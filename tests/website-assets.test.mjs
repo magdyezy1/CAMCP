@@ -61,7 +61,7 @@ test('static assets revalidate instead of downloading again, and pages stay unca
     const scripts = [...html.matchAll(/<script src="\/assets\/v\/[0-9a-f]{64}\/([^\"]+)"/g)].map(match => match[1]);
     assert.ok(scripts.includes('localization.js') && scripts.includes('app.js'));
     assert.ok(scripts.indexOf('localization.js') < scripts.indexOf('app.js'));
-    assert.match(html, /data-language-select/);
+    assert.doesNotMatch(html, /data-language-select|language-control/);
     assert.equal(page.headers.get('cache-control'), 'no-store');
     const catalog = await fetch(base + '/assets/locales/ar.json');
     assert.match(catalog.headers.get('content-type'), /application\/json/);

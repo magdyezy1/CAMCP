@@ -34,15 +34,33 @@ export function pageRoutes({router, web, options, directory, publicAssets}: Webs
   // Reviewers and users must be able to read the entire policy, terms and deletion instructions without a session or
   // JavaScript, and while the APIs are unavailable (WEB-02). Provider dashboards may already register these URLs.
   const staticPage =
-    (english: PublicPage, arabic: PublicPage, status = 200) =>
-    (req: Request, res: Response) => {
-      const language = req.query.lang === 'ar' ? 'ar' : 'en';
-      res.status(status).setHeader('Content-Language', language);
-      res.type('html').send(publicAssets.html(language === 'ar' ? arabic : english));
+    (page: PublicPage, status = 200) =>
+    (_req: Request, res: Response) => {
+      res.status(status).setHeader('Content-Language', 'en');
+      res.type('html').send(publicAssets.html(page));
     };
-  router.get('/privacy', staticPage('privacy.html', 'privacy-ar.html'));
-  router.get('/terms', staticPage('terms.html', 'terms-ar.html'));
-  router.get('/data-deletion', staticPage('data-deletion.html', 'data-deletion-ar.html'));
+  // The website is English only (owner, 2026-11-23: "Remove Arabic entirely"). `?lang=ar`, the only value that ever served
+  // the Arabic page, goes to the same English page with the other parameters kept: 301, because the Arabic page is gone for
+  // good, with a one-day lifetime so that no browser keeps it forever. The target is the route's own path, never request
+  // text. Every other value (`en`, `fr`, a repeated or encoded other form) answered in English before and still does.
+  const legalPage = (path: string, page: PublicPage) => (req: Request, res: Response) => {
+    if (req.query.lang !== 'ar') return staticPage(page)(req, res);
+    const url = req.originalUrl,
+      query = url.includes('?') ? url.slice(url.indexOf('?') + 1) : '',
+      kept = query.split('&').filter(part => {
+        if (!part) return false;
+        try {
+          return decodeURIComponent(part.split('=', 1)[0]!.replace(/\+/g, ' ')) !== 'lang';
+        } catch {
+          return true;
+        }
+      });
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    res.redirect(301, path + (kept.length ? '?' + kept.join('&') : ''));
+  };
+  router.get('/privacy', legalPage('/privacy', 'privacy.html'));
+  router.get('/terms', legalPage('/terms', 'terms.html'));
+  router.get('/data-deletion', legalPage('/data-deletion', 'data-deletion.html'));
   router.get('/about', (_req, res) => res.type('html').send(publicAssets.html('about.html')));
   router.get('/robots.txt', (_req, res) => {
     res.setHeader('Cache-Control', 'no-cache');
@@ -119,10 +137,10 @@ export function pageRoutes({router, web, options, directory, publicAssets}: Webs
         ? res.redirect(302, '/dashboard')
         : res.type('html').send(publicAssets.html('index.html')),
     );
-  // Every other page address gets the branded, localized not-found page with a real 404, never Express's default page;
+  // Every other page address gets the branded not-found page with a real 404, never Express's default page;
   // an unknown API address gets the JSON error every API caller reads. Protocol and asset paths keep their own
   // responses (WEB-02).
-  const notFound = staticPage('404.html', '404-ar.html', 404);
+  const notFound = staticPage('404.html', 404);
   router.use((req, res, next) => {
     // The shared error handler answers a plain 404 with its JSON NOT_FOUND error.
     if (/^\/api(?:\/|$)/i.test(req.path)) return next(Object.assign(new Error('Not found'), {status: 404}));

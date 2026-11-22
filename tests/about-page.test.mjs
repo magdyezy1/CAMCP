@@ -57,7 +57,10 @@ test('About provides complete authored Arabic copy and first-party-only assets',
   const scripts = [...html.matchAll(/<script src="([^"]+)" defer>/g)].map(match => match[1]);
   assert.deepEqual(scripts, ['/assets/localization.js', '/assets/about.js']);
   assert.ok(!/on(?:click|load)=|<style\b|style="|src="https?:/.test(html));
+  // R25 en-only: the page offers no language and its script never reads a stored one.
+  assert.doesNotMatch(html, /data-language-select|language-control/);
   const controller = readFileSync('web/about.js', 'utf8');
+  assert.doesNotMatch(controller, /initializeUILocale|amcp\.locale/);
   // The page is complete without any API. Its script reads only the anonymous registration options, to offer
   // sign-up where a new person can complete it (WEB-02); it reads nothing private.
   assert.deepEqual(
@@ -98,11 +101,10 @@ test('About offers sign-up only when the deployment reports that registration ca
         if (!options) throw Error('offline');
         return {ok: true, json: async () => options};
       },
-      initializeUILocale() {},
       applyUILocale: () => applied++,
     };
     const source = readFileSync('web/about.js', 'utf8'),
-      startup = 'initializeUILocale();\napplyRegistration();\n';
+      startup = 'applyRegistration();\n';
     assert.ok(source.endsWith(startup), 'About applies the registration state when it loads');
     const run = new Function(...Object.keys(context), source.slice(0, -startup.length) + '\nreturn applyRegistration;');
     await run(...Object.values(context))();

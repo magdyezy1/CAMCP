@@ -4,7 +4,7 @@ import {createHash} from 'node:crypto';
 import type {NextFunction, Request, Response} from 'express';
 import {assetEncoding, compressAsset} from './compressed-assets.js';
 
-// The Arabic font is 845 KB of TrueType, which compresses well (WEB-04).
+// The report PDFs' font (web/fonts/NotoSansArabic.ttf) is 845 KB of TrueType, which compresses well (WEB-04).
 const textTypes = new Set(['.js', '.css', '.html', '.svg', '.json', '.txt', '.ttf']);
 const sha = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex');
 const unavailable = (): never => {
@@ -38,7 +38,7 @@ export function securityTxt(origin: string, env: NodeJS.ProcessEnv) {
     contact +
     '\nExpires: ' +
     expires.toISOString() +
-    '\nPreferred-Languages: en, ar\nCanonical: ' +
+    '\nPreferred-Languages: en\nCanonical: ' +
     origin +
     '/.well-known/security.txt\n'
   );

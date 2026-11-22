@@ -795,9 +795,10 @@ test('the landing offers sign-in, not a sign-up, when registration cannot comple
   assert.match(html, /class="button primary" href="\/login"/);
   assert.match(html, /class="button primary large" href="\/login"/);
   assert.match(html, /Ask your workspace owner for access/);
-  // About stays reachable from the footer on phones, and the legal links carry the interface language.
+  // About stays reachable from the footer on phones, and the legal links name no language (R25 en-only).
   assert.match(html, /<footer class="public-footer">[\s\S]*href="\/about"/);
-  assert.match(html, /href="\/privacy\?lang=en"[\s\S]*href="\/terms\?lang=en"[\s\S]*href="\/data-deletion\?lang=en"/);
+  assert.match(html, /href="\/privacy"[\s\S]*href="\/terms"[\s\S]*href="\/data-deletion"/);
+  assert.doesNotMatch(html, /\?lang=|data-language-select/);
 
   for (const options of [
     {...closedOptions, emailEnabled: true, registrationAvailable: true},

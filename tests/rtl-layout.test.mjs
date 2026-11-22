@@ -97,7 +97,6 @@ test('the top bar keeps one row: square avatar, shortening breadcrumb, labels gi
   // Arabic buttons may wrap elsewhere; in the top bar they stay on one line.
   assert.match(localization, /html\[lang='ar'\] \.topbar \.button \{\s*white-space: nowrap;\s*\}/);
   // The hidden labels leave every control named.
-  assert.match(index, /<select data-language-select aria-label="Language" data-ui-label="Language">/);
   assert.match(index, /<select data-theme-select aria-label="Appearance" data-ui-label="Appearance">/);
   assert.match(index, /aria-labelledby="command-trigger-label command-trigger-shortcut"/);
   // An RTL workspace name starts with its own first word instead of being cut from its start.

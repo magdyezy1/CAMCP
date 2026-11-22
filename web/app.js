@@ -1524,9 +1524,9 @@ async function renderCallback() {
   }
 }
 // Privacy, Terms and Data deletion are complete static pages that need no session or JavaScript (WEB-02). A view that
-// still reaches one of them in the workspace opens the static page in the interface language.
+// still reaches one of them in the workspace opens the static page.
 function renderLegal() {
-  const target = location.pathname + '?lang=' + uiLocale;
+  const target = location.pathname + '?lang=en';
   if (location.pathname + location.search !== target) return location.replace(target);
   // A stale shell already at the static address: no reload loop, and no empty view either. target="_self" opens the
   // static page itself instead of the client router (WEB-02 review).
@@ -2588,20 +2588,18 @@ function clientNavigation(event, el) {
   if (document.readyState !== 'complete')
     await new Promise(resolve => document.addEventListener('DOMContentLoaded', resolve, {once: true}));
   try {
-    // The session is asked while the shell chunk downloads (WEB-07); the page renders once both are here.
+    // A page's own scripts start once the session says this person may open it, while the platforms load; a signed-out or
+    // out-of-scope visitor downloads nothing for a page it cannot open. The interface is English (owner, 2026-11-23):
+    // boot reads no stored language and asks for no catalog.
     const sessionRequest = api('/api/session');
-    // A page's own scripts and chunks start once the session says this person may open it, while the shell chunk and
-    // the platforms load; a signed-out or out-of-scope visitor downloads nothing for a page it cannot open.
     sessionRequest.then(
       answer => {
         if (typeof pageAssetsFor !== 'function' || !answer?.authenticated || !routeAvailable(location.pathname, answer))
           return;
         for (const file of pageAssetsFor(location.pathname)) loadPageAsset(file).catch(() => {});
-        uiPrefetchChunks(pageLocaleChunks(location.pathname));
       },
       () => {},
     );
-    await initializeUILocale();
     session = await sessionRequest;
     await refresh();
     // A fresh load at a section of a workspace page opens there once the page has its data, as an in-app link does

@@ -71,75 +71,56 @@ function fixture(saved = 'en') {
   };
 }
 
-test('selected interface language keeps policy links explicit without translating native destinations', async () => {
+// R25 en-only (owner, 2026-11-23): a policy link names no language; the locale pass leaves a native destination as it is.
+test('the locale pass keeps policy links as written without translating native destinations', () => {
   const f = fixture(),
     link = {
       href: '/privacy',
-      // The locale pass reads the link's own address (WEB-05 also rewrites /terms and /data-deletion).
       getAttribute: key => (key === 'href' ? link.href : null),
-      setAttribute: (key, value) => {
-        assert.equal(key, 'href');
-        link.href = value;
-      },
+      setAttribute: () => assert.fail('The locale pass never rewrites a policy link'),
     };
   f.privacyLinks.push(link);
   f.run('applyUILocale()');
-  assert.equal(link.href, '/privacy?lang=en');
-  const pending = f.run('changeUILocale("ar")');
-  f.respond();
-  await pending;
-  assert.equal(link.href, '/privacy?lang=ar');
-  assert.equal(f.root.lang, 'ar');
-  await f.run('changeUILocale("en")');
-  assert.equal(link.href, '/privacy?lang=en');
+  assert.equal(link.href, '/privacy');
 });
 
 // WEB-02: Terms and Data deletion were workspace views that needed JavaScript, a session and healthy APIs, and whose
 // Terms copy depended on the session's write mode. They are now static pages (tests/public-pages.test.mjs states both
-// modes); a workspace view that still reaches one opens the static page in the interface language.
-test('the workspace opens the static legal pages in its language, and the shared account notice links them', async () => {
+// modes); a workspace view that still reaches one opens the static page.
+test('the workspace opens the static legal pages, and the shared account notice links them', () => {
   const source = readFileSync('web/app.js', 'utf8'),
     start = source.indexOf('function renderLegal() {'),
     end = source.indexOf('\nasync function ', start + 10);
   assert.ok(start >= 0 && end > start);
-  const messages = JSON.parse(readFileSync('web/locales/ar.json', 'utf8'));
-  for (const locale of ['en', 'ar'])
-    for (const route of ['/privacy', '/terms', '/data-deletion']) {
-      const f = fixture(locale);
-      if (locale === 'ar') {
-        const init = f.run('initializeUILocale()');
-        f.respondChunk(0);
-        await init;
-      }
-      const replaced = [];
-      Object.assign(f.context, {
-        content: {innerHTML: ''},
-        esc: value =>
-          String(value ?? '')
-            .replaceAll('&', '&amp;')
-            .replaceAll('"', '&quot;')
-            .replaceAll('<', '&lt;'),
-        location: {pathname: route, search: '', replace: url => replaced.push(url)},
-      });
-      f.run(source.slice(start, end));
-      f.run('renderLegal()');
-      assert.deepEqual(replaced, [route + '?lang=' + locale]);
-      assert.equal(f.context.content.innerHTML, '', 'No workspace copy of the legal text remains');
-      // Already at the static address (a stale shell): no reload loop, and a link to the page rather than nothing.
-      f.context.location.search = '?lang=' + locale;
-      f.run('renderLegal()');
-      assert.equal(replaced.length, 1);
-      assert.ok(f.context.content.innerHTML.includes('href="' + route + '?lang=' + locale + '" target="_self"'));
-      assert.ok(f.context.content.innerHTML.includes(locale === 'ar' ? messages['Open this page'] : 'Open this page'));
-      const notice = f.run('authLegalNotice()');
-      assert.match(notice, new RegExp('href="/terms\\?lang=' + locale + '"'));
-      assert.match(notice, new RegExp('href="/privacy\\?lang=' + locale + '"'));
-      assert.match(notice, /AMCP/);
-      if (locale === 'ar') {
-        assert.match(notice, /[\u0600-\u06ff]/);
-        assert.doesNotMatch(notice, /By continuing|Privacy Policy/);
-      } else assert.match(notice, /By continuing/);
-    }
+  for (const route of ['/privacy', '/terms', '/data-deletion']) {
+    const f = fixture(),
+      replaced = [];
+    Object.assign(f.context, {
+      content: {innerHTML: ''},
+      esc: value =>
+        String(value ?? '')
+          .replaceAll('&', '&amp;')
+          .replaceAll('"', '&quot;')
+          .replaceAll('<', '&lt;'),
+      location: {pathname: route, search: '', replace: url => replaced.push(url)},
+    });
+    f.run(source.slice(start, end));
+    f.run('renderLegal()');
+    assert.deepEqual(replaced, [route + '?lang=en']);
+    assert.equal(f.context.content.innerHTML, '', 'No workspace copy of the legal text remains');
+    // Already at the static address (a stale shell): no reload loop, and a link to the page rather than nothing.
+    f.context.location.search = '?lang=en';
+    f.run('renderLegal()');
+    assert.equal(replaced.length, 1);
+    assert.ok(f.context.content.innerHTML.includes('href="' + route + '?lang=en" target="_self"'));
+    assert.ok(f.context.content.innerHTML.includes('Open this page'));
+    const notice = f.run('authLegalNotice()');
+    assert.match(notice, /href="\/terms"/);
+    assert.match(notice, /href="\/privacy"/);
+    assert.doesNotMatch(notice, /\?lang=/);
+    assert.match(notice, /AMCP/);
+    assert.match(notice, /By continuing/);
+  }
 });
 
 test('changing or reapplying language preserves the footer access mode established by the current session', async () => {

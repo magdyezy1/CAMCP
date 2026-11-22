@@ -27,6 +27,4 @@ async function applyRegistration() {
   for (const note of document.querySelectorAll('[data-registration-note]')) note.hidden = true;
   applyUILocale();
 }
-// localization.js already handles the language select; a second handler here changed the language twice (WEB-05).
-initializeUILocale();
 applyRegistration();

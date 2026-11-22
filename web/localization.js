@@ -264,10 +264,10 @@ function uiMarkup(message, markup = {}) {
   );
 }
 function authLegalNotice() {
-  return `<p class="auth-legal" lang="${uiLocale}" dir="${uiLocale === 'ar' ? 'rtl' : 'ltr'}">${uiEscape(uiText('By continuing, you agree to AMCP’s'))} <a href="/terms?lang=${uiLocale}">${uiEscape(uiText('Terms'))}</a> ${uiEscape(uiText('and'))} <a href="/privacy?lang=${uiLocale}">${uiEscape(uiText('Privacy Policy'))}</a>.</p>`;
+  return `<p class="auth-legal" lang="${uiLocale}" dir="${uiLocale === 'ar' ? 'rtl' : 'ltr'}">${uiEscape(uiText('By continuing, you agree to AMCP’s'))} <a href="/terms">${uiEscape(uiText('Terms'))}</a> ${uiEscape(uiText('and'))} <a href="/privacy">${uiEscape(uiText('Privacy Policy'))}</a>.</p>`;
 }
-function languageControl() {
-  return `<div class="appearance-controls"><label class="language-control"><span>${uiEscape(uiText('Language'))}</span><select data-language-select aria-label="${uiEscape(uiText('Language'))}"><option value="en" lang="en" ${uiLocale === 'en' ? 'selected' : ''}>English</option><option value="ar" lang="ar" ${uiLocale === 'ar' ? 'selected' : ''}>العربية (جزئي)</option></select></label>${themeControl()}</div>`;
+function appearanceControls() {
+  return `<div class="appearance-controls">${themeControl()}</div>`;
 }
 function themeControl() {
   const preference = typeof AMCPTheme === 'object' ? AMCPTheme.preference : 'system';
@@ -394,20 +394,7 @@ function applyUILocale() {
     document.querySelectorAll('[' + marker + ']').forEach(el => {
       el.setAttribute(attribute, uiText(el.getAttribute(marker)));
     });
-  document.querySelectorAll('[data-language-select]').forEach(el => {
-    el.value = uiLocale;
-  });
   if (typeof AMCPTheme === 'object') AMCPTheme.sync();
-  // The static policy pages follow their address, so every link to them names the current language (WEB-05).
-  document
-    .querySelectorAll(
-      ['/privacy', '/terms', '/data-deletion']
-        .flatMap(page => [page, page + '?lang=en', page + '?lang=ar'].map(href => 'a[href="' + href + '"]'))
-        .join(','),
-    )
-    .forEach(link => {
-      link.setAttribute('href', link.getAttribute('href').replace(/\?lang=(?:en|ar)$/, '') + '?lang=' + uiLocale);
-    });
 }
 async function initializeUILocale() {
   const token = ++uiLocaleSequence;
@@ -525,12 +512,3 @@ async function changeUILocale(locale) {
     applyUILocale();
   }
 }
-document.addEventListener('change', event => {
-  if (event.target.matches?.('[data-language-select]')) void changeUILocale(event.target.value);
-});
-// A language chosen in another tab applies here too, through the same unsaved-edit confirmation (WEB-05).
-if (typeof addEventListener === 'function')
-  addEventListener('storage', event => {
-    if (event.key !== 'amcp.locale' || !['en', 'ar'].includes(event.newValue) || event.newValue === uiLocale) return;
-    void changeUILocale(event.newValue);
-  });

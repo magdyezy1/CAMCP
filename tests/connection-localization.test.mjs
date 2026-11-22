@@ -303,36 +303,23 @@ test('Settings asks for the instance’s accounts for a member, never for a test
   }
 });
 
-test('Arabic setup keeps provider variables, callback URLs, sample config and localized legal policy intact', () => {
-  const legal = [];
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale);
-    f.context.platform = structuredClone(platform);
-    f.run('platforms=[platform];renderSettings()');
-    const html = f.node('#content').innerHTML;
-    assert.match(html, /AMCP_GOOGLE_CLIENT_ID<br>AMCP_GOOGLE_CLIENT_SECRET/);
-    assert.match(html, /https:\/\/amcp.invalid\/oauth\/google\/callback/);
-    assert.match(html, /https:\/\/www.googleapis.com\/auth\/adwords/);
-    if (locale === 'ar') assert.match(html, /متغيرات الخادم/);
-    // WEB-02: the terms are a static page in the interface language, readable without a session or JavaScript.
-    const replaced = [];
-    Object.assign(f.context.location, {pathname: '/terms', search: '', replace: url => replaced.push(url)});
-    f.run('renderLegal()');
-    assert.deepEqual(replaced, ['/terms?lang=' + locale]);
-    legal.push(readFileSync(locale === 'ar' ? 'web/terms-ar.html' : 'web/terms.html', 'utf8'));
-    assert.ok(legal.at(-1).includes('lang="' + locale + '" dir="' + (locale === 'ar' ? 'rtl' : 'ltr') + '"'));
-    assert.ok(
-      legal
-        .at(-1)
-        .includes(
-          locale === 'ar'
-            ? 'لا تربط إلا الحسابات والمواقع والبيانات المصرّح لك بالوصول إليها وإدارتها.'
-            : 'Connect only accounts, properties and data that you are authorized to access and manage.',
-        ),
-    );
-    assert.match(legal.at(-1), /AMCP/);
-  }
-  assert.notEqual(legal[1], legal[0]);
+test('Setup keeps provider variables, callback URLs, sample config and the legal policy intact', () => {
+  const f = fixture('en');
+  f.context.platform = structuredClone(platform);
+  f.run('platforms=[platform];renderSettings()');
+  const html = f.node('#content').innerHTML;
+  assert.match(html, /AMCP_GOOGLE_CLIENT_ID<br>AMCP_GOOGLE_CLIENT_SECRET/);
+  assert.match(html, /https:\/\/amcp.invalid\/oauth\/google\/callback/);
+  assert.match(html, /https:\/\/www.googleapis.com\/auth\/adwords/);
+  // WEB-02: the terms are a static page, readable without a session or JavaScript.
+  const replaced = [];
+  Object.assign(f.context.location, {pathname: '/terms', search: '', replace: url => replaced.push(url)});
+  f.run('renderLegal()');
+  assert.deepEqual(replaced, ['/terms?lang=en']);
+  const legal = readFileSync('web/terms.html', 'utf8');
+  assert.ok(legal.includes('lang="en" dir="ltr"'));
+  assert.ok(legal.includes('Connect only accounts, properties and data that you are authorized to access and manage.'));
+  assert.match(legal, /AMCP/);
 });
 
 test('Arabic owner access review retains original user, test flag and explicit revocation confirmation', async () => {

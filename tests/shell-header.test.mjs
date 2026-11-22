@@ -58,10 +58,11 @@ test('the header holds the logo first and the menu last, and keeps the hooks the
   assert.match(read('identity.js'), /document\.body\.classList\.(?:toggle|add|remove|contains)\('menu-open'/);
 });
 
-test('language, appearance and signing out are in the drawer, once, and the controls keep their names', () => {
+test('appearance and signing out are in the drawer, once, and the controls keep their names', () => {
   const drawer = /<div class="sidebar-prefs">([\s\S]*?)<\/div><div class="readonly-indicator">/.exec(index)?.[1];
   assert.ok(drawer, 'the drawer has its preferences');
-  assert.match(drawer, /<select data-language-select aria-label="Language" data-ui-label="Language">/);
+  // R25 en-only: the interface has one language, so there is no language select in the drawer or the header.
+  assert.doesNotMatch(index, /data-language-select|language-control/);
   assert.match(drawer, /<select data-theme-select aria-label="Appearance" data-ui-label="Appearance">/);
   assert.match(drawer, /<button type="button" class="button" data-shell-session="in" data-action="logout" hidden/);
   assert.match(drawer, /<button type="button" class="button primary" data-shell-session="out" data-action="login"/);
