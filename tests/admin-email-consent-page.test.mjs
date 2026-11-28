@@ -7,7 +7,6 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createContext, Script} from 'node:vm';
 
-const catalog = JSON.parse(readFileSync('web/locales/ar.json', 'utf8'));
 function fixture(locale) {
   const nodes = new Map(),
     listeners = new Map(),
@@ -49,7 +48,6 @@ function fixture(locale) {
     return nodes.get(selector);
   };
   const context = createContext({
-    catalog,
     Intl,
     Date,
     URL,
@@ -87,7 +85,7 @@ function fixture(locale) {
     end = app.indexOf('})();', start) + 5;
   run(app.slice(0, start) + app.slice(end));
   run(
-    `uiLocale=${JSON.stringify(locale)};uiMessages=new Map(${locale === 'ar' ? 'Object.entries(catalog)' : '[]'});session={authenticated:true,administrator:true,workspaceRole:'owner',writesEnabled:true,ownerCredentials:true,origin:'https://amcp.invalid'};`,
+    `session={authenticated:true,administrator:true,workspaceRole:'owner',writesEnabled:true,ownerCredentials:true,origin:'https://amcp.invalid'};`,
   );
   context.refresh = async () => {};
   context.confirmAction = async () => true;
@@ -129,19 +127,17 @@ const radios = html =>
   }));
 
 test('Owner access is offered last and is never preselected: the operator choice stays checked', async () => {
-  for (const locale of ['en', 'ar']) {
-    const f = await consent(locale, ownerInfo),
-      shown = radios(f.node('#content').innerHTML);
-    assert.deepEqual(
-      shown,
-      [
-        {value: 'mcp:read mcp:write', checked: true},
-        {value: 'mcp:read', checked: false},
-        {value: 'owner', checked: false},
-      ],
-      locale,
-    );
-  }
+  const f = await consent('en', ownerInfo),
+    shown = radios(f.node('#content').innerHTML);
+  assert.deepEqual(
+    shown,
+    [
+      {value: 'mcp:read mcp:write', checked: true},
+      {value: 'mcp:read', checked: false},
+      {value: 'owner', checked: false},
+    ],
+    'en',
+  );
 });
 
 test('a client that asked only to read, or a person who is not offered Owner, sees no Owner choice and no confirmation', async () => {
@@ -158,17 +154,11 @@ test('a client that asked only to read, or a person who is not offered Owner, se
 
 test('the confirmation names the app and its return host, in English and in Arabic', async () => {
   const sentence = 'I confirm that {name}, returning to {host}, gets owner access to this workspace.';
-  assert.ok(catalog[sentence], 'the sentence has its Arabic');
-  assert.ok(catalog[sentence].includes('{name}') && catalog[sentence].includes('{host}'));
-  for (const locale of ['en', 'ar']) {
-    const f = await consent(locale, {...ownerInfo, name: 'Home <img>'}),
-      html = f.node('#content').innerHTML,
-      expected = (locale === 'ar' ? catalog[sentence] : sentence)
-        .replace('{name}', 'Home &lt;img&gt;')
-        .replace('{host}', 'client.example');
-    assert.ok(html.includes('id="owner-consent-confirm"'), locale);
-    assert.ok(html.includes(expected), locale + ': ' + expected);
-  }
+  const f = await consent('en', {...ownerInfo, name: 'Home <img>'}),
+    html = f.node('#content').innerHTML,
+    expected = sentence.replace('{name}', 'Home &lt;img&gt;').replace('{host}', 'client.example');
+  assert.ok(html.includes('id="owner-consent-confirm"'), 'en');
+  assert.ok(html.includes(expected), 'en: ' + expected);
 });
 
 test('Authorize with Owner chosen sends nothing until the confirmation is ticked, and then carries it', async () => {
@@ -201,29 +191,27 @@ test('operator and read-only approvals, and a refusal, carry no owner confirmati
 });
 
 test('the token form offers Owner without calling it the default, and creates it only with its checkbox', async () => {
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale);
-    f.run("client='other'");
-    f.context.api = async (url, args) => {
-      if (args) f.calls.push({url, method: args.method, body: JSON.parse(args.body)});
-      if (url === '/api/connector-tokens') return {tokens: [], token: 'synthetic-token-001'};
-      if (url === '/api/mcp/authorizations') return {clients: []};
-      return {};
-    };
-    await f.run('renderConnectors()');
-    const html = f.node('#content').innerHTML;
-    assert.ok(html.includes('data-create-owner-token="true"'), locale);
-    assert.ok(!html.includes('Owner (default)') && !html.includes(catalog['Owner (default)'] ?? '\u0000'), locale);
-    assert.ok(html.includes(locale === 'ar' ? catalog['Read + write (default)'] : 'Read + write (default)'), locale);
-    await f.click({createOwnerToken: 'true'});
-    assert.equal(f.calls.length, 0, 'no token without the checkbox');
-    f.node('#owner-token-consent').checked = true;
-    await f.click({createOwnerToken: 'true'});
-    assert.deepEqual(
-      f.calls.map(c => c.body),
-      [{name: 'MCP client', role: 'owner', confirmed: true}],
-    );
-  }
+  const f = fixture('en');
+  f.run("client='other'");
+  f.context.api = async (url, args) => {
+    if (args) f.calls.push({url, method: args.method, body: JSON.parse(args.body)});
+    if (url === '/api/connector-tokens') return {tokens: [], token: 'synthetic-token-001'};
+    if (url === '/api/mcp/authorizations') return {clients: []};
+    return {};
+  };
+  await f.run('renderConnectors()');
+  const html = f.node('#content').innerHTML;
+  assert.ok(html.includes('data-create-owner-token="true"'), 'en');
+  assert.ok(!html.includes('Owner (default)'), 'en');
+  assert.ok(html.includes('Read + write (default)'), 'en');
+  await f.click({createOwnerToken: 'true'});
+  assert.equal(f.calls.length, 0, 'no token without the checkbox');
+  f.node('#owner-token-consent').checked = true;
+  await f.click({createOwnerToken: 'true'});
+  assert.deepEqual(
+    f.calls.map(c => c.body),
+    [{name: 'MCP client', role: 'owner', confirmed: true}],
+  );
 });
 
 test('a person who may not carry owner access is offered no owner token', async () => {

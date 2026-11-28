@@ -12,7 +12,6 @@ import {campaignRecipe} from '../dist/src/campaign-recipes.js';
 import {ownerOperations} from '../dist/src/owner-operations.js';
 
 const examples = JSON.parse(readFileSync('Skills/amcp-campaign-builder/examples/contracts.json', 'utf8'));
-const catalog = JSON.parse(readFileSync('web/locales/ar.json', 'utf8'));
 
 function workspace() {
   const tenantId = 'team-ui-' + randomUUID(),
@@ -65,7 +64,6 @@ function page(locale, call, session) {
     return nodes.get(selector);
   };
   const context = createContext({
-    catalog,
     Intl,
     Date,
     URLSearchParams,
@@ -94,7 +92,6 @@ function page(locale, call, session) {
   const run = source => new Script(source).runInContext(context);
   run(readFileSync('web/localization.js', 'utf8'));
   run(readFileSync('web/routes.js', 'utf8'));
-  run(`uiLocale=${JSON.stringify(locale)};uiMessages=new Map(${locale === 'ar' ? 'Object.entries(catalog)' : '[]'});`);
   run(readFileSync('web/workspace.js', 'utf8'));
   run(readFileSync('web/campaign-workflows.js', 'utf8'));
   context.workspaceBind = (selector, fn) => bindings.set(selector, fn);
@@ -107,40 +104,38 @@ function page(locale, call, session) {
 }
 
 test('the Campaigns list keeps its filters in the URL and shows each plan’s accounts, access and archive state', () => {
-  for (const locale of ['en', 'ar']) {
-    const p = page(locale, async () => ({}), {id: 'alice', workspaceRole: 'operator'});
-    p.context.location.search = '?state=complete&q=acme&approval=1&archived=1&state2=x';
-    const filters = p.context.campaignListFilters();
-    assert.deepEqual(JSON.parse(JSON.stringify(filters)), {
-      state: 'complete',
-      search: 'acme',
-      archived: true,
-      awaiting_approval: true,
-    });
-    p.context.location.search = '?state=not-a-state';
-    assert.deepEqual(JSON.parse(JSON.stringify(p.context.campaignListFilters())), {});
-    const form = p.context.campaignFilterForm(filters, 3);
-    assert.match(form, /<option value="complete" selected>/);
-    assert.match(form, /name="approval" type="checkbox" checked/);
-    assert.match(form, locale === 'ar' ? /جميع الحالات/ : /All states/);
-    const row = p.context.campaignPlanRow({
-      id: 'p1',
-      name: '<b>Acme</b>',
-      state: 'complete',
-      step_count: 3,
-      updated_at: 1,
-      platforms: ['snapchat'],
-      accounts: [{gateway: 'snapchat_native_action', account_id: '123'}],
-      access: 'editor',
-      archived: true,
-    });
-    assert.match(row, /&lt;b&gt;Acme&lt;\/b&gt;/);
-    assert.match(row, /Snapchat/);
-    assert.match(row, /123/);
-    assert.match(row, locale === 'ar' ? /مشتركة معك للتحرير/ : /Shared with you to edit/);
-    assert.match(row, locale === 'ar' ? /مؤرشفة/ : /Archived/);
-    assert.match(row, /data-run="p1"/);
-  }
+  const p = page('en', async () => ({}), {id: 'alice', workspaceRole: 'operator'});
+  p.context.location.search = '?state=complete&q=acme&approval=1&archived=1&state2=x';
+  const filters = p.context.campaignListFilters();
+  assert.deepEqual(JSON.parse(JSON.stringify(filters)), {
+    state: 'complete',
+    search: 'acme',
+    archived: true,
+    awaiting_approval: true,
+  });
+  p.context.location.search = '?state=not-a-state';
+  assert.deepEqual(JSON.parse(JSON.stringify(p.context.campaignListFilters())), {});
+  const form = p.context.campaignFilterForm(filters, 3);
+  assert.match(form, /<option value="complete" selected>/);
+  assert.match(form, /name="approval" type="checkbox" checked/);
+  assert.match(form, /All states/);
+  const row = p.context.campaignPlanRow({
+    id: 'p1',
+    name: '<b>Acme</b>',
+    state: 'complete',
+    step_count: 3,
+    updated_at: 1,
+    platforms: ['snapchat'],
+    accounts: [{gateway: 'snapchat_native_action', account_id: '123'}],
+    access: 'editor',
+    archived: true,
+  });
+  assert.match(row, /&lt;b&gt;Acme&lt;\/b&gt;/);
+  assert.match(row, /Snapchat/);
+  assert.match(row, /123/);
+  assert.match(row, /Shared with you to edit/);
+  assert.match(row, /Archived/);
+  assert.match(row, /data-run="p1"/);
 });
 
 test('a plan is archived, shared and unarchived from the website through the real runner', async () => {
@@ -223,22 +218,19 @@ test('a plan held for its continuation offers no Archive on the website, as the 
     const held = await w.call({action: 'get', id: plan.id, detail: 'full'});
     assert.equal(held.state, 'superseded');
     assert.equal(held.superseded_by.pending, true, 'the plan is held');
-    for (const locale of ['en', 'ar']) {
-      const actions = page(locale, w.call, {id: 'alice', workspaceRole: 'operator'}).context.campaignTeamActions(held);
-      assert.doesNotMatch(actions, /id="archive-campaign"/, locale + ': a held plan is not archived');
-      assert.match(actions, /id="share-campaign"/, locale + ': the owner still shares it');
-    }
+    const actions = page('en', w.call, {id: 'alice', workspaceRole: 'operator'}).context.campaignTeamActions(held);
+    assert.doesNotMatch(actions, /id="archive-campaign"/, 'en: a held plan is not archived');
+    assert.match(actions, /id="share-campaign"/, 'en: the owner still shares it');
     open();
     const next = await continuing;
     const superseded = await w.call({action: 'get', id: plan.id, detail: 'full'});
     assert.equal(superseded.superseded_by.id, next.id, 'the continuation finished');
     assert.equal(superseded.superseded_by.pending, undefined);
-    for (const locale of ['en', 'ar'])
-      assert.match(
-        page(locale, w.call, {id: 'alice', workspaceRole: 'operator'}).context.campaignTeamActions(superseded),
-        /id="archive-campaign"/,
-        locale + ': a superseded plan is archived as before',
-      );
+    assert.match(
+      page('en', w.call, {id: 'alice', workspaceRole: 'operator'}).context.campaignTeamActions(superseded),
+      /id="archive-campaign"/,
+      'en: a superseded plan is archived as before',
+    );
   } finally {
     CampaignRunner.prototype.handle = handle;
     w.store.close();
@@ -295,33 +287,31 @@ test('Home lists the plans needing attention, including the attention state, bes
 });
 
 test('with a distinct-approver policy, Review whole plan offers sharing instead of the approval form', async () => {
-  for (const locale of ['en', 'ar']) {
-    const w = workspace();
-    try {
-      ownerOperations(w.store, {action: 'save_plan_policy', require_distinct_approver: true, confirmed: true}, w.admin);
-      const plan = await w.call({
-        action: 'create',
-        name: 'Launch',
-        brief: 'Synthetic.',
-        steps: campaignRecipe('snapchat_website_traffic', {
-          ...examples.snapchat_traffic_business,
-          connection_id: 'snap',
-        }).steps,
-      });
-      const run = await w.call({action: 'get', id: plan.id, detail: 'full'}),
-        p = page(locale, w.call, {id: 'alice', workspaceRole: 'operator'});
-      p.context.bindCampaignWorkflow(
-        run,
-        async () => {},
-        () => true,
-      );
-      await p.bindings.get('#approve-campaign')();
-      const html = p.node('#campaign-review').innerHTML;
-      assert.match(html, locale === 'ar' ? /تتطلب مساحة العمل هذه/ : /requires someone other than the plan’s owner/);
-      assert.match(html, /id="share-for-approval"/);
-      assert.doesNotMatch(html, /approve-plan/);
-    } finally {
-      w.store.close();
-    }
+  const w = workspace();
+  try {
+    ownerOperations(w.store, {action: 'save_plan_policy', require_distinct_approver: true, confirmed: true}, w.admin);
+    const plan = await w.call({
+      action: 'create',
+      name: 'Launch',
+      brief: 'Synthetic.',
+      steps: campaignRecipe('snapchat_website_traffic', {
+        ...examples.snapchat_traffic_business,
+        connection_id: 'snap',
+      }).steps,
+    });
+    const run = await w.call({action: 'get', id: plan.id, detail: 'full'}),
+      p = page('en', w.call, {id: 'alice', workspaceRole: 'operator'});
+    p.context.bindCampaignWorkflow(
+      run,
+      async () => {},
+      () => true,
+    );
+    await p.bindings.get('#approve-campaign')();
+    const html = p.node('#campaign-review').innerHTML;
+    assert.match(html, /requires someone other than the plan’s owner/);
+    assert.match(html, /id="share-for-approval"/);
+    assert.doesNotMatch(html, /approve-plan/);
+  } finally {
+    w.store.close();
   }
 });

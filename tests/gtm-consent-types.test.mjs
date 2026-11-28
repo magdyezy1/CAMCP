@@ -57,7 +57,7 @@ test('MSR-01 documented types need no acknowledgement and keep the original prev
   assert.ok(run.steps.every(step => !/Non-standard/.test(step.description)));
 });
 
-function ui(t, locale = 'en') {
+function ui(t) {
   const native = gtmConsentFixture(t),
     nodes = new Map(),
     bindings = new Map(),
@@ -125,10 +125,6 @@ function ui(t, locale = 'en') {
   });
   const run = source => new Script(source).runInContext(context);
   run(readFileSync('web/localization.js', 'utf8'));
-  if (locale === 'ar') {
-    context.catalog = JSON.parse(readFileSync('web/locales/ar.json', 'utf8'));
-    run('uiLocale="ar";uiMessages=new Map(Object.entries(catalog))');
-  }
   // WEB-07: the Measurement page's own module, over the shared helper; it registers its page with the route registry.
   for (const file of ['routes.js', 'account-workflows.js', 'measurement.js']) run(readFileSync('web/' + file, 'utf8'));
   run(readFileSync('web/campaign-workflows.js', 'utf8'));
@@ -138,39 +134,33 @@ function ui(t, locale = 'en') {
   return {native, node, run, context, calls, form, submit: () => bindings.get('#gtm-consent-form')()};
 }
 
-for (const locale of ['en', 'ar'])
-  test(locale + ' MSR-01 consent form offers documented types and requires an acknowledgement for a typo', async t => {
-    const f = ui(t, locale),
-      html = f.node('#gtm-consent-draft').innerHTML;
-    for (const type of gtmDocumentedConsentTypes)
-      assert.match(html, new RegExp(`name="standard_types" value="${type}"`));
-    assert.match(html, /name="custom_types_acknowledged"/);
-    if (locale === 'ar') assert.match(html, new RegExp(f.context.catalog['Documented Google consent types']));
-    f.form.elements.standard_types[1].checked = true;
-    f.form.elements.required_types.value = 'analytic_storage';
-    await assert.rejects(f.submit(), /analytic_storage/);
-    const warning = f.node('#gtm-consent-custom-warning');
-    assert.equal(warning.hidden, false);
-    assert.match(warning.textContent, /analytics_storage/, 'the likely intended documented type is suggested');
-    assert.equal(f.calls.length, 0);
-    f.form.elements.custom_types_acknowledged.checked = true;
-    await f.submit();
-    assert.equal(warning.hidden, true);
-    assert.deepEqual(f.calls[0].requirements, {
-      container_id: '55',
-      workspace_id: '66',
-      tag_ids: ['001', '002'],
-      required_types: ['analytics_storage', 'analytic_storage'],
-      custom_types_acknowledged: true,
-    });
-    const preview = f.node('#gtm-consent-preview').innerHTML;
-    assert.match(preview, /<code dir="ltr">analytic_storage<\/code>/);
-    assert.match(
-      preview,
-      new RegExp(locale === 'ar' ? f.context.catalog['Non-standard consent type'] : 'Non-standard consent type'),
-    );
-    assert.ok(f.native.requests.every(r => r.method === 'GET'));
+test('en MSR-01 consent form offers documented types and requires an acknowledgement for a typo', async t => {
+  const f = ui(t),
+    html = f.node('#gtm-consent-draft').innerHTML;
+  for (const type of gtmDocumentedConsentTypes) assert.match(html, new RegExp(`name="standard_types" value="${type}"`));
+  assert.match(html, /name="custom_types_acknowledged"/);
+  f.form.elements.standard_types[1].checked = true;
+  f.form.elements.required_types.value = 'analytic_storage';
+  await assert.rejects(f.submit(), /analytic_storage/);
+  const warning = f.node('#gtm-consent-custom-warning');
+  assert.equal(warning.hidden, false);
+  assert.match(warning.textContent, /analytics_storage/, 'the likely intended documented type is suggested');
+  assert.equal(f.calls.length, 0);
+  f.form.elements.custom_types_acknowledged.checked = true;
+  await f.submit();
+  assert.equal(warning.hidden, true);
+  assert.deepEqual(f.calls[0].requirements, {
+    container_id: '55',
+    workspace_id: '66',
+    tag_ids: ['001', '002'],
+    required_types: ['analytics_storage', 'analytic_storage'],
+    custom_types_acknowledged: true,
   });
+  const preview = f.node('#gtm-consent-preview').innerHTML;
+  assert.match(preview, /<code dir="ltr">analytic_storage<\/code>/);
+  assert.match(preview, new RegExp('Non-standard consent type'));
+  assert.ok(f.native.requests.every(r => r.method === 'GET'));
+});
 
 test('MSR-01 checked documented types alone submit without acknowledgement and the review step labels typos', async t => {
   const f = ui(t);

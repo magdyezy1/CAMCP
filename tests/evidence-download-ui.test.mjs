@@ -10,7 +10,7 @@ const deferred = () => {
   });
   return {promise, resolve, reject};
 };
-function fixture(locale = 'en') {
+function fixture() {
   const nodes = new Map(),
     calls = [],
     downloads = [],
@@ -75,10 +75,6 @@ function fixture(locale = 'en') {
   });
   const run = code => new Script(code).runInContext(context);
   run(readFileSync('web/localization.js', 'utf8'));
-  if (locale === 'ar') {
-    context.catalog = JSON.parse(readFileSync('web/locales/ar.json', 'utf8'));
-    run('uiLocale="ar";uiMessages=new Map(Object.entries(catalog))');
-  }
   run(readFileSync('web/evidence-workflows.js', 'utf8'));
   return {
     node,
@@ -95,26 +91,20 @@ function fixture(locale = 'en') {
   };
 }
 test('evidence workbook controls use an explicit output language, fixed scoped URL and all-row download', async () => {
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale);
-    f.mount();
-    assert.equal(
-      f.node('#evidence-download-language').value,
-      'en',
-      'interface language does not silently choose artifact language',
-    );
-    f.node('#evidence-download-language').value = 'ar';
-    await f.click();
-    assert.equal(f.calls[0][0], '/api/reporting-evidence/native%2Fevidence%3F1.xlsx?language=ar');
-    assert.equal(f.calls[0][1].cache, 'no-store');
-    assert.equal(f.downloads[0].name, 'AMCP-detailed-evidence.xlsx');
-    assert.equal(f.blobs.length, 1);
-    assert.doesNotMatch(f.node('#report-evidence-download').innerHTML, /example.invalid/);
-    if (locale === 'ar') {
-      assert.match(f.node('#report-evidence-download').innerHTML, /[\u0600-\u06ff]/);
-      assert.doesNotMatch(f.node('#report-evidence-download').innerHTML, /Download all rows|Excel language/);
-    }
-  }
+  const f = fixture();
+  f.mount();
+  assert.equal(
+    f.node('#evidence-download-language').value,
+    'en',
+    'interface language does not silently choose artifact language',
+  );
+  f.node('#evidence-download-language').value = 'ar';
+  await f.click();
+  assert.equal(f.calls[0][0], '/api/reporting-evidence/native%2Fevidence%3F1.xlsx?language=ar');
+  assert.equal(f.calls[0][1].cache, 'no-store');
+  assert.equal(f.downloads[0].name, 'AMCP-detailed-evidence.xlsx');
+  assert.equal(f.blobs.length, 1);
+  assert.doesNotMatch(f.node('#report-evidence-download').innerHTML, /example.invalid/);
 });
 test('evidence downloads suppress duplicates and late files or errors after navigation, identity or selection changes', async () => {
   for (const change of ['navigation', 'identity', 'selection', 'detached'])

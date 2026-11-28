@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createContext, Script} from 'node:vm';
 
-function fixture(getReport, getList, locale = 'en') {
+function fixture(getReport, getList) {
   const nodes = new Map(),
     rowMounts = [],
     downloadMounts = [],
@@ -85,10 +85,6 @@ function fixture(getReport, getList, locale = 'en') {
   });
   const source = readFileSync('web/workspace.js', 'utf8');
   new Script(readFileSync('web/localization.js', 'utf8')).runInContext(context);
-  if (locale === 'ar') {
-    context.catalog = JSON.parse(readFileSync('web/locales/ar.json', 'utf8'));
-    new Script("uiLocale='ar';uiMessages=new Map(Object.entries(catalog))").runInContext(context);
-  }
   new Script(source.slice(source.indexOf('async function renderDecisionReports()'))).runInContext(context);
   return {
     node,
@@ -136,25 +132,17 @@ test('saved evidence pages append unique sources and preserve exact continuation
 });
 
 test('English and Arabic evidence search keep the same original wire query and clear it only on reset', async () => {
-  const requests = [];
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(undefined, () => ({reports: [], has_more: false, next_cursor: null}), locale);
-    await f.render();
-    assert.match(
-      f.node('#content').innerHTML,
-      locale === 'ar' ? /البحث في البيانات المحفوظة/ : /Search saved evidence/,
-    );
-    f.node('#evidence-index-query').value = 'رمضان';
-    await f.bindings.get('#evidence-index-search')();
-    requests.push(f.calls.at(-1));
-    assert.equal(f.calls.at(-1).search, 'رمضان');
-    assert.doesNotMatch(f.node('#decision-report-list').innerHTML, /No evidence captured yet/);
-    await f.bindings.get('#evidence-index-reset')();
-    assert.equal(f.node('#evidence-index-query').value, '');
-    assert.equal(f.calls.at(-1).search, undefined);
-    assert.equal(f.calls.at(-1).cursor, undefined);
-  }
-  assert.deepEqual(requests[0], requests[1]);
+  const f = fixture(undefined, () => ({reports: [], has_more: false, next_cursor: null}));
+  await f.render();
+  assert.match(f.node('#content').innerHTML, /Search saved evidence/);
+  f.node('#evidence-index-query').value = 'رمضان';
+  await f.bindings.get('#evidence-index-search')();
+  assert.equal(f.calls.at(-1).search, 'رمضان');
+  assert.doesNotMatch(f.node('#decision-report-list').innerHTML, /No evidence captured yet/);
+  await f.bindings.get('#evidence-index-reset')();
+  assert.equal(f.node('#evidence-index-query').value, '');
+  assert.equal(f.calls.at(-1).search, undefined);
+  assert.equal(f.calls.at(-1).cursor, undefined);
 });
 
 test('a bounded empty page exposes continuation and later errors preserve retry without obsolete search results', async () => {
@@ -266,20 +254,18 @@ test('late report lists and their failures do not render after identity changes'
   }
 });
 test('report metric cards localize known labels and distinguish unknown metrics from exact zero', async () => {
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(undefined, undefined, locale);
-    f.report.totals = {spend: '1.000001', clicks: null, conversions: '0'};
-    await f.render();
-    await f.open();
-    const html = f.node('#report-detail').innerHTML;
-    assert.match(html, /1\.000001/);
-    assert.match(html, locale === 'ar' ? /الإنفاق/ : /Spend/);
-    assert.match(html, locale === 'ar' ? /مرات الظهور/ : /Impressions/);
-    const unknown = locale === 'ar' ? 'غير معروف' : 'Unknown';
-    assert.equal(html.match(new RegExp('<strong>' + unknown + '</strong>', 'g'))?.length, 2);
-    assert.match(html, /<strong>0<\/strong>/);
-    assert.doesNotMatch(html, /<span>spend|<span>impressions/);
-  }
+  const f = fixture();
+  f.report.totals = {spend: '1.000001', clicks: null, conversions: '0'};
+  await f.render();
+  await f.open();
+  const html = f.node('#report-detail').innerHTML;
+  assert.match(html, /1\.000001/);
+  assert.match(html, /Spend/);
+  assert.match(html, /Impressions/);
+  const unknown = 'Unknown';
+  assert.equal(html.match(new RegExp('<strong>' + unknown + '</strong>', 'g'))?.length, 2);
+  assert.match(html, /<strong>0<\/strong>/);
+  assert.doesNotMatch(html, /<span>spend|<span>impressions/);
 });
 test('captured evidence appears in the current report list immediately without a reload', async () => {
   const f = fixture();

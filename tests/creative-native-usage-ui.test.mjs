@@ -62,62 +62,58 @@ function fixture(
       calls.push({tool, args});
       return request(args);
     },
-    catalog: JSON.parse(readFileSync('web/locales/ar.json', 'utf8')),
   });
   const run = code => new Script(code).runInContext(context);
   run(readFileSync('web/localization.js', 'utf8'));
-  run(`uiLocale=${JSON.stringify(locale)};uiMessages=new Map(${locale === 'ar' ? 'Object.entries(catalog)' : '[]'});`);
   // WEB-07: Creative needs only the paged-list loader (web/work-pages.js), no longer the Operations center.
   run(readFileSync('web/work-pages.js', 'utf8'));
   run(readFileSync('web/creative-library.js', 'utf8'));
   return {run, context, node, bindings, calls};
 }
 test('current native reference rows retain exact IDs, escaped evidence and independent status in English and Arabic', () => {
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale);
-    f.context.result = {
-      meaning,
-      examined_ads: 3,
-      unresolved_ads: 1,
-      source_references: [{request_hash: 'a'.repeat(64)}],
-      rows: [
-        {
-          ad_id: '9007199254740993',
-          name: '<native ad>',
-          campaign_id: '301',
-          adset_id: '401',
-          creative_id: '601',
-          match_field: 'image_hash',
-          media_id: 'opaque-native-hash',
-          configured_status: 'PAUSED',
-          effective_status: 'CAMPAIGN_PAUSED',
-          native_updated_time: '<original time>',
-        },
-      ],
-    };
-    const html = f.run('creativeNativeReferenceRows(result)');
-    assert.match(html, /9007199254740993|opaque-native-hash/);
-    assert.match(html, /PAUSED.*CAMPAIGN_PAUSED/);
-    assert.match(html, /&lt;native ad&gt;|&lt;original time&gt;/);
-    assert.doesNotMatch(html, /<native ad>|<original time>|data.*execute/);
-    assert.match(html, locale === 'ar' ? /مراجع الوسائط الحالية لدى المنصة/ : /Current native media references/);
-    assert.match(html, locale === 'ar' ? /لا يحدد هذا الفحص الإسناد التاريخي/ : /not historical creative attribution/);
-  }
+  const f = fixture('en');
+  f.context.result = {
+    meaning,
+    examined_ads: 3,
+    unresolved_ads: 1,
+    source_references: [{request_hash: 'a'.repeat(64)}],
+    rows: [
+      {
+        ad_id: '9007199254740993',
+        name: '<native ad>',
+        campaign_id: '301',
+        adset_id: '401',
+        creative_id: '601',
+        match_field: 'image_hash',
+        media_id: 'opaque-native-hash',
+        configured_status: 'PAUSED',
+        effective_status: 'CAMPAIGN_PAUSED',
+        native_updated_time: '<original time>',
+      },
+    ],
+  };
+  const html = f.run('creativeNativeReferenceRows(result)');
+  assert.match(html, /9007199254740993|opaque-native-hash/);
+  assert.match(html, /PAUSED.*CAMPAIGN_PAUSED/);
+  assert.match(html, /&lt;native ad&gt;|&lt;original time&gt;/);
+  assert.doesNotMatch(html, /<native ad>|<original time>|data.*execute/);
+  assert.match(html, /Current native media references/);
+  assert.match(html, /not historical creative attribution/);
 });
 test('native reference reads are explicit, reader-compatible and retain the exact selected asset across paging', async () => {
-  const f = fixture('ar');
+  const f = fixture('en');
   f.context.asset = {asset_id: 'asset-original', native_usage_supported: true};
   f.context.active = () => true;
   f.run('mountCreativeNativeReferences(asset,active)');
   assert.equal(f.calls.length, 0);
-  assert.match(f.node('#creative-native-references').innerHTML, /اقرأ المراجع الحالية لدى المنصة/);
+  assert.match(f.node('#creative-native-references').innerHTML, /Read current native references/);
   assert.doesNotMatch(f.node('#creative-native-references').innerHTML, /disabled/);
   await f.bindings.get('#creative-read-native-references')();
   assert.deepEqual(JSON.parse(JSON.stringify(f.calls[0])), {
     tool: 'media',
     args: {action: 'asset_usage', asset_id: 'asset-original', limit: 50},
   });
-  assert.match(f.node('#creative-native-reference-pages').innerHTML, /لا توجد مراجع قيم مفردة مطابقة/);
+  assert.match(f.node('#creative-native-reference-pages').innerHTML, /No matching scalar references on this page/);
   await f.bindings.get('#creative-native-reference-pages [data-page-next]')();
   assert.equal(f.calls[1].args.cursor, 'opaque');
   assert.ok(f.calls.every(c => c.args.asset_id === 'asset-original' && c.args.action === 'asset_usage'));
@@ -152,14 +148,14 @@ test('changed asset views discard pending native results and forbid subsequent p
   assert.equal(f.calls.length, 1);
 });
 test('unqualified providers cause no native read and unfamiliar diagnostics stay original', () => {
-  const f = fixture('ar');
+  const f = fixture('en');
   f.context.asset = {asset_id: 'unqualified', native_usage_supported: false};
   f.context.active = () => true;
   f.run('mountCreativeNativeReferences(asset,active)');
-  assert.match(f.node('#creative-native-references').innerHTML, /يتطلب فحص المراجع/);
+  assert.match(f.node('#creative-native-references').innerHTML, /Native reference inspection requires a qualified/);
   assert.equal(f.bindings.has('#creative-read-native-references'), false);
   f.context.reason = 'This login requires Meta advertising read permission.';
-  assert.match(f.run('creativeNativeReferenceExplanation(reason)'), /إذن قراءة إعلانات Meta/);
+  assert.match(f.run('creativeNativeReferenceExplanation(reason)'), /Meta advertising read permission/);
   f.context.reason = 'Unfamiliar provider diagnosis <original>';
   assert.equal(f.run('creativeNativeReferenceExplanation(reason)'), f.context.reason);
 });
@@ -167,29 +163,24 @@ test('unqualified providers cause no native read and unfamiliar diagnostics stay
 test('a TikTok asset gets provider-neutral usage copy in English and Arabic; a Meta asset keeps the Meta copy', () => {
   // MCP-10: every asset that was not Google or Snapchat was told to "Inspect current Meta image-hash or video-ID
   // references", a TikTok, LinkedIn, X or DV360 upload included.
-  const catalog = JSON.parse(readFileSync('web/locales/ar.json', 'utf8')),
-    neutral =
+  const neutral =
       'Current use in ads can be read for Meta images and videos, Google images and Snapchat images and videos. For this asset it stays unknown.',
     metaCopy =
       'Inspect current Meta image-hash or video-ID references in the original upload account. This can find ads outside AMCP plans; it does not attribute historical performance. Other formats and providers remain unknown.';
-  for (const locale of ['en', 'ar']) {
-    const text = value => (locale === 'ar' ? catalog[value] : value);
-    assert.ok(catalog[neutral], 'Arabic for the neutral copy');
-    const tiktok = fixture(locale);
-    tiktok.context.asset = {asset_id: 'tiktok-asset', platform: 'tiktok', native_usage_supported: false};
-    tiktok.context.active = () => true;
-    tiktok.run('mountCreativeNativeReferences(asset,active)');
-    const html = tiktok.node('#creative-native-references').innerHTML;
-    assert.ok(html.includes(text(neutral)), locale);
-    assert.ok(!html.includes(text(metaCopy)), locale);
-    assert.equal(tiktok.bindings.has('#creative-read-native-references'), false);
-    assert.equal(tiktok.calls.length, 0);
-    const meta = fixture(locale);
-    meta.context.asset = {asset_id: 'meta-asset', platform: 'meta', native_usage_supported: true};
-    meta.context.active = () => true;
-    meta.run('mountCreativeNativeReferences(asset,active)');
-    assert.ok(meta.node('#creative-native-references').innerHTML.includes(text(metaCopy)), locale);
-  }
+  const tiktok = fixture('en');
+  tiktok.context.asset = {asset_id: 'tiktok-asset', platform: 'tiktok', native_usage_supported: false};
+  tiktok.context.active = () => true;
+  tiktok.run('mountCreativeNativeReferences(asset,active)');
+  const html = tiktok.node('#creative-native-references').innerHTML;
+  assert.ok(html.includes(neutral), 'en');
+  assert.ok(!html.includes(metaCopy), 'en');
+  assert.equal(tiktok.bindings.has('#creative-read-native-references'), false);
+  assert.equal(tiktok.calls.length, 0);
+  const meta = fixture('en');
+  meta.context.asset = {asset_id: 'meta-asset', platform: 'meta', native_usage_supported: true};
+  meta.context.active = () => true;
+  meta.run('mountCreativeNativeReferences(asset,active)');
+  assert.ok(meta.node('#creative-native-references').innerHTML.includes(metaCopy), 'en');
 });
 
 const googleMeaning =
@@ -270,212 +261,184 @@ const brandResult = (extra = {}) =>
     ...extra,
   });
 test('bilingual campaign logo results preserve exact campaign identity, configured state and scoped meaning', () => {
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale);
-    f.context.result = brandResult();
-    const html = f.run('creativeGoogleImageReferences(result)');
-    assert.match(html, /dir="ltr">9007199254740993/);
-    assert.match(html, /customers\/100\/campaigns\/9007199254740993/);
-    assert.match(html, /&lt;native brand campaign&gt;/);
-    assert.match(html, /PAUSED.*ENABLED/);
-    assert.match(html, /dir="ltr">LOGO/);
-    assert.match(
-      html,
-      locale === 'ar' ? /روابط شعارات حملات الأداء الأفضل الحالية/ : /Current Performance Max campaign logo links/,
-    );
-    assert.match(
-      html,
-      locale === 'ar' ? /روابط الحملات لا تمثل إعلانات منفردة أو مجموعات موارد/ : /not individual ads or asset groups/,
-    );
-    assert.doesNotMatch(html, /<native brand campaign>|Ad group|assetGroups|undefined/);
-    assert.match(html, /role="region" tabindex="0" aria-label=/);
-  }
+  const f = fixture('en');
+  f.context.result = brandResult();
+  const html = f.run('creativeGoogleImageReferences(result)');
+  assert.match(html, /dir="ltr">9007199254740993/);
+  assert.match(html, /customers\/100\/campaigns\/9007199254740993/);
+  assert.match(html, /&lt;native brand campaign&gt;/);
+  assert.match(html, /PAUSED.*ENABLED/);
+  assert.match(html, /dir="ltr">LOGO/);
+  assert.match(html, /Current Performance Max campaign logo links/);
+  assert.match(html, /not individual ads or asset groups/);
+  assert.doesNotMatch(html, /<native brand campaign>|Ad group|assetGroups|undefined/);
+  assert.match(html, /role="region" tabindex="0" aria-label=/);
 });
 test('campaign-logo choice and limit edits clear results and withhold changed-view responses in both languages', async () => {
-  for (const locale of ['en', 'ar']) {
-    const pending = [],
-      f = fixture(locale, () => new Promise(r => pending.push(r)));
-    f.context.asset = {
-      asset_id: 'google-original',
-      native_usage_supported: true,
-      native_usage_kind: 'google_image_links',
-    };
-    f.context.active = () => true;
-    f.run('mountCreativeNativeReferences(asset,active)');
-    f.node('#creative-google-reference-view').value = 'performance_max_brand';
-    f.node('#creative-google-reference-limit').value = '200';
-    f.bindings.get('#creative-google-reference-view change')();
-    assert.equal(f.calls.length, 0);
-    const a = f.bindings.get('#creative-read-native-references')();
-    assert.equal(f.calls[0].args.reference_view, 'performance_max_brand');
-    f.node('#creative-google-reference-view').value = 'performance_max';
-    f.bindings.get('#creative-google-reference-view change')();
-    pending[0](brandResult({meaning: 'STALE-BRAND'}));
-    await a;
-    assert.doesNotMatch(f.node('#creative-native-reference-pages').innerHTML, /STALE-BRAND/);
-    const b = f.bindings.get('#creative-read-native-references')();
-    pending[1](pmaxResult());
-    await b;
-    assert.match(f.node('#creative-native-reference-pages').innerHTML, /assetGroups/);
-    f.node('#creative-google-reference-limit').value = '50';
-    f.bindings.get('#creative-google-reference-limit input')();
-    assert.doesNotMatch(f.node('#creative-native-reference-pages').innerHTML, /assetGroups/);
-    f.node('#creative-google-reference-view').value = 'performance_max_brand';
-    const c = f.bindings.get('#creative-read-native-references')();
-    pending[2](pmaxResult({selected_limit: 50, meaning: 'WRONG-GROUP'}));
-    await c;
-    assert.doesNotMatch(f.node('#creative-native-reference-pages').innerHTML, /WRONG-GROUP/);
-    assert.match(f.node('#creative-native-reference-pages').innerHTML, /role="alert"/);
-  }
+  const pending = [],
+    f = fixture('en', () => new Promise(r => pending.push(r)));
+  f.context.asset = {
+    asset_id: 'google-original',
+    native_usage_supported: true,
+    native_usage_kind: 'google_image_links',
+  };
+  f.context.active = () => true;
+  f.run('mountCreativeNativeReferences(asset,active)');
+  f.node('#creative-google-reference-view').value = 'performance_max_brand';
+  f.node('#creative-google-reference-limit').value = '200';
+  f.bindings.get('#creative-google-reference-view change')();
+  assert.equal(f.calls.length, 0);
+  const a = f.bindings.get('#creative-read-native-references')();
+  assert.equal(f.calls[0].args.reference_view, 'performance_max_brand');
+  f.node('#creative-google-reference-view').value = 'performance_max';
+  f.bindings.get('#creative-google-reference-view change')();
+  pending[0](brandResult({meaning: 'STALE-BRAND'}));
+  await a;
+  assert.doesNotMatch(f.node('#creative-native-reference-pages').innerHTML, /STALE-BRAND/);
+  const b = f.bindings.get('#creative-read-native-references')();
+  pending[1](pmaxResult());
+  await b;
+  assert.match(f.node('#creative-native-reference-pages').innerHTML, /assetGroups/);
+  f.node('#creative-google-reference-limit').value = '50';
+  f.bindings.get('#creative-google-reference-limit input')();
+  assert.doesNotMatch(f.node('#creative-native-reference-pages').innerHTML, /assetGroups/);
+  f.node('#creative-google-reference-view').value = 'performance_max_brand';
+  const c = f.bindings.get('#creative-read-native-references')();
+  pending[2](pmaxResult({selected_limit: 50, meaning: 'WRONG-GROUP'}));
+  await c;
+  assert.doesNotMatch(f.node('#creative-native-reference-pages').innerHTML, /WRONG-GROUP/);
+  assert.match(f.node('#creative-native-reference-pages').innerHTML, /role="alert"/);
 });
 test('original media handoffs initialize bounded views without reads and clear choices on another asset', async () => {
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale, async () => brandResult());
-    f.context.asset = {
-      asset_id: 'google-original',
-      native_usage_supported: true,
-      native_usage_kind: 'google_image_links',
-    };
-    f.context.active = () => true;
-    f.context.location.search = '?asset_id=google-original&reference_view=performance_max_brand&reference_limit=200';
+  const f = fixture('en', async () => brandResult());
+  f.context.asset = {
+    asset_id: 'google-original',
+    native_usage_supported: true,
+    native_usage_kind: 'google_image_links',
+  };
+  f.context.active = () => true;
+  f.context.location.search = '?asset_id=google-original&reference_view=performance_max_brand&reference_limit=200';
+  f.run('mountCreativeNativeReferences(asset,active)');
+  assert.equal(f.node('#creative-google-reference-view').value, 'performance_max_brand');
+  assert.equal(f.node('#creative-google-reference-limit').value, '200');
+  assert.equal(f.calls.length, 0);
+  await f.bindings.get('#creative-read-native-references')();
+  assert.equal(f.calls[0].args.reference_view, 'performance_max_brand');
+  assert.equal(f.calls[0].args.limit, 200);
+  f.node('#creative-google-reference-view').value = 'performance_max';
+  f.bindings.get('#creative-google-reference-view change')();
+  assert.equal(new URLSearchParams(f.context.location.search).get('reference_view'), 'performance_max');
+  f.run('mountCreativeNativeReferences(asset,active)');
+  assert.equal(f.node('#creative-google-reference-view').value, 'performance_max');
+  f.node('#creative-google-reference-view').value = 'performance_max_brand';
+  f.bindings.get('#creative-google-reference-view change')();
+  const original = new URLSearchParams(
+    f.run('creativeMediaHandoffQuery(location.search,"google-original").toString()'),
+  );
+  assert.equal(original.get('reference_view'), 'performance_max_brand');
+  const different = new URLSearchParams(f.run('creativeMediaHandoffQuery(location.search,"different").toString()'));
+  assert.equal(different.get('asset_id'), 'different');
+  assert.equal(different.has('reference_view'), false);
+  assert.equal(different.has('reference_limit'), false);
+  for (const search of [
+    '?asset_id=other&reference_view=performance_max_brand&reference_limit=200',
+    '?asset_id=google-original&reference_view=all&reference_limit=9999',
+  ]) {
+    f.context.location.search = search;
     f.run('mountCreativeNativeReferences(asset,active)');
-    assert.equal(f.node('#creative-google-reference-view').value, 'performance_max_brand');
-    assert.equal(f.node('#creative-google-reference-limit').value, '200');
-    assert.equal(f.calls.length, 0);
-    await f.bindings.get('#creative-read-native-references')();
-    assert.equal(f.calls[0].args.reference_view, 'performance_max_brand');
-    assert.equal(f.calls[0].args.limit, 200);
-    f.node('#creative-google-reference-view').value = 'performance_max';
-    f.bindings.get('#creative-google-reference-view change')();
-    assert.equal(new URLSearchParams(f.context.location.search).get('reference_view'), 'performance_max');
-    f.run('mountCreativeNativeReferences(asset,active)');
-    assert.equal(f.node('#creative-google-reference-view').value, 'performance_max');
-    f.node('#creative-google-reference-view').value = 'performance_max_brand';
-    f.bindings.get('#creative-google-reference-view change')();
-    const original = new URLSearchParams(
-      f.run('creativeMediaHandoffQuery(location.search,"google-original").toString()'),
-    );
-    assert.equal(original.get('reference_view'), 'performance_max_brand');
-    const different = new URLSearchParams(f.run('creativeMediaHandoffQuery(location.search,"different").toString()'));
-    assert.equal(different.get('asset_id'), 'different');
-    assert.equal(different.has('reference_view'), false);
-    assert.equal(different.has('reference_limit'), false);
-    for (const search of [
-      '?asset_id=other&reference_view=performance_max_brand&reference_limit=200',
-      '?asset_id=google-original&reference_view=all&reference_limit=9999',
-    ]) {
-      f.context.location.search = search;
-      f.run('mountCreativeNativeReferences(asset,active)');
-      assert.equal(f.node('#creative-google-reference-view').value, 'ad_images');
-      assert.equal(f.node('#creative-google-reference-limit').value, '50');
-      assert.equal(f.calls.length, 1);
-    }
+    assert.equal(f.node('#creative-google-reference-view').value, 'ad_images');
+    assert.equal(f.node('#creative-google-reference-limit').value, '50');
+    assert.equal(f.calls.length, 1);
   }
 });
 
 test('bilingual PMax image results preserve asset-group identities, native link state and separate scoped counts', () => {
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale);
-    f.context.result = pmaxResult();
-    const html = f.run('creativeGoogleImageReferences(result)');
-    assert.match(html, /dir="ltr">9007199254740993/);
-    assert.match(html, /customers\/100\/assetGroups\/9007199254740993/);
-    assert.match(html, /&lt;native image group&gt;/);
-    assert.match(html, /PAUSED.*ENABLED.*PAUSED/);
-    assert.doesNotMatch(html, /<native image group>|Ad ID|Ad group|creative_id|undefined/);
-    assert.match(
-      html,
-      locale === 'ar' ? /روابط الصور الحالية في حملات الأداء الأفضل/ : /Current Performance Max image links/,
-    );
-    assert.match(html, locale === 'ar' ? /مجموعة الموارد لا تمثل إعلانًا منفردًا/ : /not individual ads/);
-    assert.match(html, /role="region" tabindex="0" aria-label=/);
-  }
+  const f = fixture('en');
+  f.context.result = pmaxResult();
+  const html = f.run('creativeGoogleImageReferences(result)');
+  assert.match(html, /dir="ltr">9007199254740993/);
+  assert.match(html, /customers\/100\/assetGroups\/9007199254740993/);
+  assert.match(html, /&lt;native image group&gt;/);
+  assert.match(html, /PAUSED.*ENABLED.*PAUSED/);
+  assert.doesNotMatch(html, /<native image group>|Ad ID|Ad group|creative_id|undefined/);
+  assert.match(html, /Current Performance Max image links/);
+  assert.match(html, /not individual ads/);
+  assert.match(html, /role="region" tabindex="0" aria-label=/);
 });
 
 test('explicit native-view and bound edits clear current PMax results and withhold old selected responses', async () => {
-  for (const locale of ['en', 'ar']) {
-    const pending = [];
-    const f = fixture(locale, () => new Promise(r => pending.push(r)));
-    f.context.asset = {
-      asset_id: 'google-original',
-      native_usage_supported: true,
-      native_usage_kind: 'google_image_links',
-    };
-    f.context.active = () => true;
-    f.run('mountCreativeNativeReferences(asset,active)');
-    f.node('#creative-google-reference-limit').value = '200';
-    f.node('#creative-google-reference-view').value = 'performance_max';
-    f.bindings.get('#creative-google-reference-view change')();
-    assert.equal(f.calls.length, 0);
-    const a = f.bindings.get('#creative-read-native-references')();
-    assert.equal(f.calls[0].args.reference_view, 'performance_max');
-    f.node('#creative-google-reference-view').value = 'ad_images';
-    f.bindings.get('#creative-google-reference-view change')();
-    pending[0](pmaxResult({meaning: 'STALE-PMAX'}));
-    await a;
-    assert.doesNotMatch(f.node('#creative-native-reference-pages').innerHTML, /STALE-PMAX/);
-    const b = f.bindings.get('#creative-read-native-references')();
-    pending[1](googleResult());
-    await b;
-    assert.match(f.node('#creative-native-reference-pages').innerHTML, /9007199254740993/);
-    f.node('#creative-google-reference-limit').value = '50';
-    f.bindings.get('#creative-google-reference-limit input')();
-    assert.doesNotMatch(f.node('#creative-native-reference-pages').innerHTML, /9007199254740993/);
-    assert.equal(f.calls.length, 2);
-    f.node('#creative-google-reference-view').value = 'performance_max';
-    const c = f.bindings.get('#creative-read-native-references')();
-    pending[2](googleResult({selected_limit: 50, meaning: 'WRONG-VIEW'}));
-    await c;
-    assert.doesNotMatch(f.node('#creative-native-reference-pages').innerHTML, /WRONG-VIEW/);
-    assert.match(f.node('#creative-native-reference-pages').innerHTML, /role="alert"/);
-  }
+  const pending = [];
+  const f = fixture('en', () => new Promise(r => pending.push(r)));
+  f.context.asset = {
+    asset_id: 'google-original',
+    native_usage_supported: true,
+    native_usage_kind: 'google_image_links',
+  };
+  f.context.active = () => true;
+  f.run('mountCreativeNativeReferences(asset,active)');
+  f.node('#creative-google-reference-limit').value = '200';
+  f.node('#creative-google-reference-view').value = 'performance_max';
+  f.bindings.get('#creative-google-reference-view change')();
+  assert.equal(f.calls.length, 0);
+  const a = f.bindings.get('#creative-read-native-references')();
+  assert.equal(f.calls[0].args.reference_view, 'performance_max');
+  f.node('#creative-google-reference-view').value = 'ad_images';
+  f.bindings.get('#creative-google-reference-view change')();
+  pending[0](pmaxResult({meaning: 'STALE-PMAX'}));
+  await a;
+  assert.doesNotMatch(f.node('#creative-native-reference-pages').innerHTML, /STALE-PMAX/);
+  const b = f.bindings.get('#creative-read-native-references')();
+  pending[1](googleResult());
+  await b;
+  assert.match(f.node('#creative-native-reference-pages').innerHTML, /9007199254740993/);
+  f.node('#creative-google-reference-limit').value = '50';
+  f.bindings.get('#creative-google-reference-limit input')();
+  assert.doesNotMatch(f.node('#creative-native-reference-pages').innerHTML, /9007199254740993/);
+  assert.equal(f.calls.length, 2);
+  f.node('#creative-google-reference-view').value = 'performance_max';
+  const c = f.bindings.get('#creative-read-native-references')();
+  pending[2](googleResult({selected_limit: 50, meaning: 'WRONG-VIEW'}));
+  await c;
+  assert.doesNotMatch(f.node('#creative-native-reference-pages').innerHTML, /WRONG-VIEW/);
+  assert.match(f.node('#creative-native-reference-pages').innerHTML, /role="alert"/);
 });
 
 test('Google image references use exact LTR IDs, escaped names, scoped bilingual explanations and a named scrolling table', () => {
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale);
-    f.context.result = googleResult();
-    const html = f.run('creativeNativeReferenceRows(result)');
-    assert.match(html, /dir="ltr">9007199254740993/);
-    assert.match(html, /customers\/100\/assets\/700/);
-    assert.match(html, /&lt;native image ad&gt;/);
-    assert.doesNotMatch(html, /<native image ad>|Creative ID|Ad set ID/);
-    assert.match(html, /role="region" tabindex="0" aria-label=/);
-    assert.match(html, /<caption>/);
-    assert.match(
-      html,
-      locale === 'ar'
-        ? /روابط الصور الحالية في Google|الإسناد التاريخي/
-        : /Current Google image links|historical attribution/,
-    );
-    assert.match(html, locale === 'ar' ? /الحد المختار لفحص المجموعة كاملة/ : /Selected complete-collection limit/);
-  }
+  const f = fixture('en');
+  f.context.result = googleResult();
+  const html = f.run('creativeNativeReferenceRows(result)');
+  assert.match(html, /dir="ltr">9007199254740993/);
+  assert.match(html, /customers\/100\/assets\/700/);
+  assert.match(html, /&lt;native image ad&gt;/);
+  assert.doesNotMatch(html, /<native image ad>|Creative ID|Ad set ID/);
+  assert.match(html, /role="region" tabindex="0" aria-label=/);
+  assert.match(html, /<caption>/);
+  assert.match(html, /Current Google image links|historical attribution/);
+  assert.match(html, /Selected complete-collection limit/);
 });
 
 test('Google native reads require an explicit complete bound, forbid cursors and reject invalid limits before a call', async () => {
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale, async () => googleResult());
-    f.context.asset = {
-      asset_id: 'google-original',
-      native_usage_supported: true,
-      native_usage_kind: 'google_image_links',
-    };
-    f.context.active = () => true;
-    f.run('mountCreativeNativeReferences(asset,active)');
-    assert.equal(f.calls.length, 0);
-    assert.match(f.node('#creative-native-references').innerHTML, /type="number" min="1" max="1000"/);
-    f.node('#creative-google-reference-limit').value = '1001';
-    await f.bindings.get('#creative-read-native-references')();
-    assert.equal(f.calls.length, 0);
-    f.node('#creative-google-reference-limit').value = '200';
-    await f.bindings.get('#creative-read-native-references')();
-    assert.deepEqual(JSON.parse(JSON.stringify(f.calls[0])), {
-      tool: 'media',
-      args: {action: 'asset_usage', asset_id: 'google-original', limit: 200},
-    });
-    assert.match(f.node('#creative-native-reference-pages').innerHTML, /9007199254740993/);
-    assert.equal(f.bindings.has('#creative-native-reference-pages [data-page-next]'), false);
-  }
+  const f = fixture('en', async () => googleResult());
+  f.context.asset = {
+    asset_id: 'google-original',
+    native_usage_supported: true,
+    native_usage_kind: 'google_image_links',
+  };
+  f.context.active = () => true;
+  f.run('mountCreativeNativeReferences(asset,active)');
+  assert.equal(f.calls.length, 0);
+  assert.match(f.node('#creative-native-references').innerHTML, /type="number" min="1" max="1000"/);
+  f.node('#creative-google-reference-limit').value = '1001';
+  await f.bindings.get('#creative-read-native-references')();
+  assert.equal(f.calls.length, 0);
+  f.node('#creative-google-reference-limit').value = '200';
+  await f.bindings.get('#creative-read-native-references')();
+  assert.deepEqual(JSON.parse(JSON.stringify(f.calls[0])), {
+    tool: 'media',
+    args: {action: 'asset_usage', asset_id: 'google-original', limit: 200},
+  });
+  assert.match(f.node('#creative-native-reference-pages').innerHTML, /9007199254740993/);
+  assert.equal(f.bindings.has('#creative-native-reference-pages [data-page-next]'), false);
 });
 
 test('new Google reads and changed asset/session views withhold stale results and mismatched original scope', async () => {

@@ -1,5 +1,4 @@
-// PRV-07 A: the Live portfolio page reads one Google Ads account's change history on submit and shows a bilingual
-// timeline. A window Google cannot answer is refused before any request; a response for another account, another
+// PRV-07 A: the Live portfolio page reads one Google Ads account's change history on submit and shows a timeline. A window Google cannot answer is refused before any request; a response for another account, another
 // window or with a field the read never selects (such as who made a change) is refused rather than shown.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -67,77 +66,64 @@ async function page(locale, respond, dates = {date_from: from, date_to: to}) {
   return {f, form, submit: () => f.bindings.get('#change-history')(form)};
 }
 
-for (const locale of ['en', 'ar'])
-  test(
-    locale + ' change history sends one bounded read and shows a translated timeline with native values',
-    async () => {
-      const rows = [
-        row(2, {
-          change_date_time: to + ' 08:30:00',
-          resource_type: 'AD_GROUP_AD',
-          operation: 'CREATE',
-          client_type: 'GOOGLE_ADS_API',
-          resource_name: 'customers/001/adGroupAds/5~6',
-          changed_fields: [],
-          campaign: null,
-          ad_group: 'customers/001/adGroups/5',
-        }),
-        row(1),
-        row(3, {
-          resource_type: 'CAMPAIGN_ASSET',
-          resource_name: 'customers/001/campaignAssets/77~888~SITELINK',
-          asset: 'customers/001/assets/888',
-          operation: null,
-          client_type: null,
-        }),
-      ];
-      const {f, submit} = await page(locale, () => history(rows));
-      const markup = f.node('content').innerHTML;
-      assert.match(markup, locale === 'ar' ? /سجل تغييرات Google Ads/ : /Google Ads change history/);
-      assert.match(markup, /name="date_from" type="date" required min="\d{4}-\d{2}-\d{2}" max="\d{4}-\d{2}-\d{2}"/);
-      await submit();
-      assert.deepEqual(f.calls, [
-        {
-          action: 'change_history',
-          gateway: 'google_ads_native_action',
-          connection_id: 'google-login',
-          account_id: '001',
-          requirements: {date_from: from, date_to: to, limit: 1000},
-        },
-      ]);
-      const html = f.node('#change-history-result').innerHTML;
-      // Native values stay literal in both languages.
-      for (const native of ['AD_GROUP_AD', 'CAMPAIGN', 'CREATE', 'GOOGLE_ADS_WEB_CLIENT', 'campaign_budget', '5~6'])
-        assert.ok(html.includes(native), native);
-      if (locale === 'ar') {
-        assert.match(html, /التغييرات في كل يوم/);
-        assert.match(html, /التغييرات حسب الأداة المستخدمة/);
-        assert.match(html, /هوية من أجرى التغيير بيانات شخصية ولم تُطلب/);
-        assert.match(html, /غير مُبلّغ عنه/);
-      } else {
-        assert.match(html, /Changes per day/);
-        assert.match(html, /Changes by tool used/);
-        assert.match(html, /Who made a change is personal data and was not requested/);
-        assert.match(html, /Not reported/);
-      }
-      // The timeline is newest day first: today's change, then the two from six days ago.
-      const days = [
-        ...html.matchAll(/<th scope="row"><bdi dir="ltr">(\d{4}-\d{2}-\d{2})<\/bdi><\/th><td>(\d+)<\/td>/g),
-      ];
-      assert.deepEqual(
-        days.map(m => [m[1], m[2]]),
-        [
-          [to, '1'],
-          [from, '2'],
-        ],
-      );
-      // A changed link names its campaign and asset; a changed campaign does not repeat itself as its own context.
-      assert.ok(html.includes((locale === 'ar' ? 'الأصل' : 'Asset') + ': <code dir="ltr">customers/001/assets/888'));
-      assert.equal(html.split('customers/001/campaigns/77').length - 1, 2, 'once as a resource, once as context');
-      assert.equal(f.node('#change-history-heading').focused, true);
-      assert.doesNotMatch(html, /change-history-next/, 'three rows need no paging');
+test('en change history sends one bounded read and shows a translated timeline with native values', async () => {
+  const rows = [
+    row(2, {
+      change_date_time: to + ' 08:30:00',
+      resource_type: 'AD_GROUP_AD',
+      operation: 'CREATE',
+      client_type: 'GOOGLE_ADS_API',
+      resource_name: 'customers/001/adGroupAds/5~6',
+      changed_fields: [],
+      campaign: null,
+      ad_group: 'customers/001/adGroups/5',
+    }),
+    row(1),
+    row(3, {
+      resource_type: 'CAMPAIGN_ASSET',
+      resource_name: 'customers/001/campaignAssets/77~888~SITELINK',
+      asset: 'customers/001/assets/888',
+      operation: null,
+      client_type: null,
+    }),
+  ];
+  const {f, submit} = await page('en', () => history(rows));
+  const markup = f.node('content').innerHTML;
+  assert.match(markup, /Google Ads change history/);
+  assert.match(markup, /name="date_from" type="date" required min="\d{4}-\d{2}-\d{2}" max="\d{4}-\d{2}-\d{2}"/);
+  await submit();
+  assert.deepEqual(f.calls, [
+    {
+      action: 'change_history',
+      gateway: 'google_ads_native_action',
+      connection_id: 'google-login',
+      account_id: '001',
+      requirements: {date_from: from, date_to: to, limit: 1000},
     },
+  ]);
+  const html = f.node('#change-history-result').innerHTML;
+  // Native values stay literal.
+  for (const native of ['AD_GROUP_AD', 'CAMPAIGN', 'CREATE', 'GOOGLE_ADS_WEB_CLIENT', 'campaign_budget', '5~6'])
+    assert.ok(html.includes(native), native);
+  assert.match(html, /Changes per day/);
+  assert.match(html, /Changes by tool used/);
+  assert.match(html, /Who made a change is personal data and was not requested/);
+  assert.match(html, /Not reported/);
+  // The timeline is newest day first: today's change, then the two from six days ago.
+  const days = [...html.matchAll(/<th scope="row"><bdi dir="ltr">(\d{4}-\d{2}-\d{2})<\/bdi><\/th><td>(\d+)<\/td>/g)];
+  assert.deepEqual(
+    days.map(m => [m[1], m[2]]),
+    [
+      [to, '1'],
+      [from, '2'],
+    ],
   );
+  // A changed link names its campaign and asset; a changed campaign does not repeat itself as its own context.
+  assert.ok(html.includes('Asset: <code dir="ltr">customers/001/assets/888'));
+  assert.equal(html.split('customers/001/campaigns/77').length - 1, 2, 'once as a resource, once as context');
+  assert.equal(f.node('#change-history-heading').focused, true);
+  assert.doesNotMatch(html, /change-history-next/, 'three rows need no paging');
+});
 
 test('a window Google cannot answer is refused before any request', async () => {
   for (const dates of [
@@ -148,9 +134,9 @@ test('a window Google cannot answer is refused before any request', async () => 
     {date_from: '', date_to: to},
     {date_from: '2026-02-30', date_to: to},
   ]) {
-    const {f, submit} = await page('ar', () => assert.fail('no request'), dates);
+    const {f, submit} = await page('en', () => assert.fail('no request'), dates);
     await assert.rejects(submit(), error => {
-      assert.match(error.message, /اختر تواريخ صريحة تغطي 30 يومًا كحد أقصى/);
+      assert.match(error.message, /Choose explicit dates covering at most 30 days/);
       return true;
     });
     assert.deepEqual(f.calls, [], JSON.stringify(dates));
@@ -206,9 +192,12 @@ test('rows page locally 50 at a time without another read; a full 1,000-row read
   await f.bindings.get('#change-history-previous')();
   assert.match(f.node('#change-history-result').innerHTML, /Page 2 of 3/);
   assert.equal(f.calls.length, 1, 'paging never reads Google Ads again');
-  const full = await page('ar', () => history(Array.from({length: 1000}, (_, i) => row(i))));
+  const full = await page('en', () => history(Array.from({length: 1000}, (_, i) => row(i))));
   await full.submit();
-  assert.match(full.f.node('#change-history-result').innerHTML, /قُرئت أحدث 1,000 من التغييرات فقط/);
+  assert.match(
+    full.f.node('#change-history-result').innerHTML,
+    /Only the newest 1,000 changes in these dates were read/,
+  );
   const empty = await page('en', () => history([]));
   await empty.submit();
   assert.match(empty.f.node('#change-history-result').innerHTML, /Google Ads reported no changes in these dates\./);

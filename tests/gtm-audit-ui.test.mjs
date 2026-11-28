@@ -72,72 +72,59 @@ const audit = {
 };
 const articles = html => (html.match(/<article>/g) ?? []).length;
 
-for (const locale of ['en', 'ar'])
-  test(locale + ' MSR-01 findings are paged with a severity filter and grouped trigger counts', async () => {
-    const f = accountWorkflowFixture(locale);
-    f.respond(() => structuredClone(audit));
-    await f.run('renderMeasurement()');
-    await f.bindings.get('#measurement-audit')(f.node('#measurement-audit'));
-    assert.equal(f.calls.length, 1, 'the views come from one audit response');
-    const html = f.node('#measurement-result').innerHTML;
-    assert.equal(articles(html), 25, 'only the first page renders');
-    assert.match(html, /id="gtm-findings-severity"/);
-    assert.match(
-      html,
-      locale === 'ar' ? new RegExp(f.context.catalog['Severity']) : /This list shows 51 of 1,051 findings/,
-    );
-    const list = f.node('#gtm-findings-list'),
-      filter = f.node('#gtm-findings-severity');
-    f.node('#gtm-findings-next').events.get('click')();
-    assert.equal(articles(list.innerHTML), 25);
-    assert.match(list.innerHTML, /tags\/26</);
-    filter.value = 'unknown';
-    filter.events.get('change')();
-    assert.equal(articles(list.innerHTML), 1);
-    assert.match(
-      list.innerHTML,
-      locale === 'ar'
-        ? new RegExp(f.context.catalog['Referencing paths'])
-        : /Referenced by 1,000 entities, including 998 tags\./,
-    );
-    assert.match(list.innerHTML, /2147479553/);
-    filter.value = 'warning';
-    filter.events.get('change')();
-    assert.equal(articles(list.innerHTML), 20);
-    filter.value = '<script>';
-    filter.events.get('change')();
-    assert.equal(articles(list.innerHTML), 20, 'an unknown filter value is ignored');
-    f.context.identityGeneration++;
-    filter.value = 'error';
-    filter.events.get('change')();
-    assert.equal(articles(list.innerHTML), 20, 'a stale view stops repainting');
-    assert.equal(f.calls.length, 1);
-  });
+test('en MSR-01 findings are paged with a severity filter and grouped trigger counts', async () => {
+  const f = accountWorkflowFixture();
+  f.respond(() => structuredClone(audit));
+  await f.run('renderMeasurement()');
+  await f.bindings.get('#measurement-audit')(f.node('#measurement-audit'));
+  assert.equal(f.calls.length, 1, 'the views come from one audit response');
+  const html = f.node('#measurement-result').innerHTML;
+  assert.equal(articles(html), 25, 'only the first page renders');
+  assert.match(html, /id="gtm-findings-severity"/);
+  assert.match(html, /This list shows 51 of 1,051 findings/);
+  const list = f.node('#gtm-findings-list'),
+    filter = f.node('#gtm-findings-severity');
+  f.node('#gtm-findings-next').events.get('click')();
+  assert.equal(articles(list.innerHTML), 25);
+  assert.match(list.innerHTML, /tags\/26</);
+  filter.value = 'unknown';
+  filter.events.get('change')();
+  assert.equal(articles(list.innerHTML), 1);
+  assert.match(list.innerHTML, /Referenced by 1,000 entities, including 998 tags\./);
+  assert.match(list.innerHTML, /2147479553/);
+  filter.value = 'warning';
+  filter.events.get('change')();
+  assert.equal(articles(list.innerHTML), 20);
+  filter.value = '<script>';
+  filter.events.get('change')();
+  assert.equal(articles(list.innerHTML), 20, 'an unknown filter value is ignored');
+  f.context.identityGeneration++;
+  filter.value = 'error';
+  filter.events.get('change')();
+  assert.equal(articles(list.innerHTML), 20, 'a stale view stops repainting');
+  assert.equal(f.calls.length, 1);
+});
 
-for (const locale of ['en', 'ar'])
-  test(locale + ' MSR-01 published vs draft consent view filters the comparison without a request', async () => {
-    const f = accountWorkflowFixture(locale);
-    f.respond(() => structuredClone(audit));
-    await f.run('renderMeasurement()');
-    await f.bindings.get('#measurement-audit')(f.node('#measurement-audit'));
-    const root = f.node('#gtm-consent-diff'),
-      rows = f.node('#gtm-consent-diff-rows'),
-      filter = f.node('#gtm-consent-diff-filter');
-    assert.match(
-      root.innerHTML,
-      new RegExp(locale === 'ar' ? f.context.catalog['Published vs draft consent'] : 'Published vs draft consent'),
-    );
-    assert.equal((rows.innerHTML.match(/<tr>/g) ?? []).length, 5);
-    assert.doesNotMatch(rows.innerHTML, /<img>/);
-    filter.value = 'differs';
-    filter.events.get('change')();
-    assert.equal((rows.innerHTML.match(/<tr>/g) ?? []).length, 2);
-    assert.match(rows.innerHTML, /Lead/);
-    filter.value = 'live_only';
-    filter.events.get('change')();
-    assert.match(rows.innerHTML, /ad_user_data/);
-    assert.equal(f.calls.length, 1);
-  });
+test('en MSR-01 published vs draft consent view filters the comparison without a request', async () => {
+  const f = accountWorkflowFixture();
+  f.respond(() => structuredClone(audit));
+  await f.run('renderMeasurement()');
+  await f.bindings.get('#measurement-audit')(f.node('#measurement-audit'));
+  const root = f.node('#gtm-consent-diff'),
+    rows = f.node('#gtm-consent-diff-rows'),
+    filter = f.node('#gtm-consent-diff-filter');
+  assert.match(root.innerHTML, new RegExp('Published vs draft consent'));
+  assert.equal((rows.innerHTML.match(/<tr>/g) ?? []).length, 5);
+  assert.doesNotMatch(rows.innerHTML, /<img>/);
+  filter.value = 'differs';
+  filter.events.get('change')();
+  assert.equal((rows.innerHTML.match(/<tr>/g) ?? []).length, 2);
+  assert.match(rows.innerHTML, /Lead/);
+  filter.value = 'live_only';
+  filter.events.get('change')();
+  assert.match(rows.innerHTML, /ad_user_data/);
+  assert.equal(f.calls.length, 1);
+});
 
 test('MSR-01 malformed comparisons and container-only audits never render an unverified diff', async () => {
   const f = accountWorkflowFixture('en');

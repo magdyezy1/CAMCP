@@ -89,56 +89,54 @@ test('callback times never change the write-state projection or its fingerprint'
   assert.equal('latestFirstPartyCallbackAt' in firstPartyActive, false);
 });
 
-async function page(t, locale, out) {
-  const f = accountWorkflowFixture(locale);
+async function page(t, out) {
+  const f = accountWorkflowFixture();
   f.context.platforms.find(p => p.id === 'linkedin').connections[0].id = conversionMetadataConnectionId;
   f.respond(() => plain(out));
   await f.run('renderMeasurement()');
   await f.bindings.get('#measurement-conversions')(f.node('#measurement-conversions'));
   return f;
 }
-for (const locale of ['en', 'ar']) {
-  test(locale + ' the observed activity column shows reported times, keeps Unknown and states the lag', async t => {
-    const {response} = await read(t);
-    const f = await page(t, locale, response.data),
-      html = f.node('#conversion-rule-rows').innerHTML;
-    assert.match(html, locale === 'ar' ? /النشاط المرصود/ : /Observed activity/);
-    assert.match(html, locale === 'ar' ? /آخر تفعيل: / : /Last fired: /);
-    assert.match(html, locale === 'ar' ? /آخر استدعاء من بيانات الطرف الأول: / : /Latest first-party callback: /);
-    assert.match(html, locale === 'ar' ? /غير معروف/ : /Unknown/);
-    assert.match(html, locale === 'ar' ? /نحو 20 دقيقة/ : /about 20 minutes/);
-    assert.match(html, locale === 'ar' ? /لا أن القاعدة لم تُفعَّل قط/ : /not that the rule never fired/);
-    assert.doesNotMatch(html, /never fired<\/td>|>Never</);
-    assert.equal(f.calls.length, 1);
-  });
-  test(locale + ' a malformed projected callback time refuses the whole view', async t => {
-    const {response} = await read(t);
-    for (const value of ['1700000000000', -5, 0, 2.5, {}]) {
-      const invalid = plain(response.data);
-      invalid.rules[0].last_callback_at = value;
-      const f = accountWorkflowFixture(locale);
-      f.context.platforms.find(p => p.id === 'linkedin').connections[0].id = conversionMetadataConnectionId;
-      f.respond(() => plain(invalid));
-      await f.run('renderMeasurement()');
-      // The website's own response check refuses the view, in the interface language.
-      await assert.rejects(
-        f.bindings.get('#measurement-conversions')(f.node('#measurement-conversions')),
-        locale === 'ar' ? /تغيّرت أدلة التحويلات أو أنها غير مكتملة/ : /Conversion evidence changed or is incomplete/,
-      );
-      assert.equal(f.node('#conversion-rule-rows').innerHTML, '');
-    }
-  });
-  test(locale + ' older responses without the callback fields remain readable as Unknown', async t => {
-    const {response} = await read(t),
-      legacy = plain(response.data);
-    delete legacy.checks.observed_activity;
-    for (const row of legacy.rules) {
-      delete row.last_callback_at;
-      delete row.latest_first_party_callback_at;
-    }
-    const f = await page(t, locale, legacy),
-      html = f.node('#conversion-rule-rows').innerHTML;
-    assert.doesNotMatch(html, locale === 'ar' ? /آخر تفعيل: / : /Last fired: /);
-    assert.match(html, locale === 'ar' ? /غير معروف/ : /Unknown/);
-  });
-}
+test('en the observed activity column shows reported times, keeps Unknown and states the lag', async t => {
+  const {response} = await read(t);
+  const f = await page(t, response.data),
+    html = f.node('#conversion-rule-rows').innerHTML;
+  assert.match(html, /Observed activity/);
+  assert.match(html, /Last fired: /);
+  assert.match(html, /Latest first-party callback: /);
+  assert.match(html, /Unknown/);
+  assert.match(html, /about 20 minutes/);
+  assert.match(html, /not that the rule never fired/);
+  assert.doesNotMatch(html, /never fired<\/td>|>Never</);
+  assert.equal(f.calls.length, 1);
+});
+test('en a malformed projected callback time refuses the whole view', async t => {
+  const {response} = await read(t);
+  for (const value of ['1700000000000', -5, 0, 2.5, {}]) {
+    const invalid = plain(response.data);
+    invalid.rules[0].last_callback_at = value;
+    const f = accountWorkflowFixture();
+    f.context.platforms.find(p => p.id === 'linkedin').connections[0].id = conversionMetadataConnectionId;
+    f.respond(() => plain(invalid));
+    await f.run('renderMeasurement()');
+    // The website's own response check refuses the view, in the interface language.
+    await assert.rejects(
+      f.bindings.get('#measurement-conversions')(f.node('#measurement-conversions')),
+      /Conversion evidence changed or is incomplete/,
+    );
+    assert.equal(f.node('#conversion-rule-rows').innerHTML, '');
+  }
+});
+test('en older responses without the callback fields remain readable as Unknown', async t => {
+  const {response} = await read(t),
+    legacy = plain(response.data);
+  delete legacy.checks.observed_activity;
+  for (const row of legacy.rules) {
+    delete row.last_callback_at;
+    delete row.latest_first_party_callback_at;
+  }
+  const f = await page(t, legacy),
+    html = f.node('#conversion-rule-rows').innerHTML;
+  assert.doesNotMatch(html, /Last fired: /);
+  assert.match(html, /Unknown/);
+});

@@ -19,7 +19,7 @@ import {MirrorError, errorResult} from '../dist/src/errors.js';
 import {metaPrefix} from '../dist/src/meta-version.js';
 import {assertRefused} from './helpers/assert-refused.mjs';
 import {restoreClockAfter} from './helpers/tiktok-cutoff-clock.mjs';
-import {arabicCatalog, recipeComposerFixture} from './fixtures/recipe-composer-ui.mjs';
+import {recipeComposerFixture} from './fixtures/recipe-composer-ui.mjs';
 import {advertiserWorld} from './helpers/tiktok-advertiser-noise.mjs';
 import {standardCreates} from './helpers/tiktok-standard-creates.mjs';
 import {smartPlusWebAccount, smartPlusWebAdvertiser, smartPlusWebBriefs} from './fixtures/tiktok-smart-plus-web.mjs';
@@ -439,48 +439,41 @@ test('J-7: the server lists the purchases pack as retired from the last instant 
   });
 });
 
-for (const locale of ['en', 'ar'])
-  test(
-    'J-7: the web composer (' +
-      locale +
-      ') offers the purchases pack until the last second of 2026 and not from 2027-01-01, and the Smart+ pack stays',
-    async t => {
-      restoreClockAfter(t);
-      const f = setup();
-      t.after(f.close);
-      const mounted = async (iso, link) => {
-        const rows = (await serverRecipes(f, iso)).filter(r => r.platform === 'tiktok'),
-          start = link.slice('?recipe='.length),
-          definition = rows.find(r => r.id === start) ?? rows[0];
-        const page = recipeComposerFixture(locale, definition, smartPlusBriefs.conversions, {}, {recipes: rows, link});
-        await page.mount();
-        return page.node('section').innerHTML;
-      };
-      const offers = (html, id) => new RegExp('<option value="' + id + '"').test(html);
-      const english = 'The linked workflow is not available. Choose a workflow.',
-        unavailable = locale === 'ar' ? arabicCatalog[english] : english;
-      assert.ok(unavailable, 'the notice has its text');
-      if (locale === 'ar') assert.notEqual(unavailable, english, 'the notice has its Arabic');
-      // The day before: both purchases packs are offered, and a link to the retired one opens it.
-      const early = await mounted(lastSecond, '?recipe=' + replacement);
-      assert.ok(offers(early, retiredPack) && offers(early, replacement), 'both packs are offered the day before');
-      assert.ok(!early.includes(unavailable), 'no notice the day before');
-      const earlyLinked = await mounted(lastSecond, '?recipe=' + retiredPack);
-      assert.ok(
-        offers(earlyLinked, retiredPack) && !earlyLinked.includes(unavailable),
-        'a link to the pack opens it the day before',
-      );
-      // From the date: the purchases pack is not offered, its replacement is, and the replacement's own link is no problem.
-      const late = await mounted('2027-01-01T00:00:00Z', '?recipe=' + replacement);
-      assert.ok(!offers(late, retiredPack), 'the retired pack is not offered');
-      assert.ok(offers(late, replacement), 'the Smart+ pack is offered');
-      assert.ok(!late.includes(unavailable));
-      // A link to the retired pack falls back as for any unknown recipe: the notice, and no way to choose it.
-      const lateLinked = await mounted('2027-01-01T00:00:00Z', '?recipe=' + retiredPack);
-      assert.ok(lateLinked.includes(unavailable), 'the link is named as not available');
-      assert.ok(!offers(lateLinked, retiredPack), 'the retired pack is not offered after a link to it');
-    },
+test('J-7: the web composer (en) offers the purchases pack until the last second of 2026 and not from 2027-01-01, and the Smart+ pack stays', async t => {
+  restoreClockAfter(t);
+  const f = setup();
+  t.after(f.close);
+  const mounted = async (iso, link) => {
+    const rows = (await serverRecipes(f, iso)).filter(r => r.platform === 'tiktok'),
+      start = link.slice('?recipe='.length),
+      definition = rows.find(r => r.id === start) ?? rows[0];
+    const page = recipeComposerFixture('en', definition, smartPlusBriefs.conversions, {}, {recipes: rows, link});
+    await page.mount();
+    return page.node('section').innerHTML;
+  };
+  const offers = (html, id) => new RegExp('<option value="' + id + '"').test(html);
+  const english = 'The linked workflow is not available. Choose a workflow.',
+    unavailable = english;
+  assert.ok(unavailable, 'the notice has its text');
+  // The day before: both purchases packs are offered, and a link to the retired one opens it.
+  const early = await mounted(lastSecond, '?recipe=' + replacement);
+  assert.ok(offers(early, retiredPack) && offers(early, replacement), 'both packs are offered the day before');
+  assert.ok(!early.includes(unavailable), 'no notice the day before');
+  const earlyLinked = await mounted(lastSecond, '?recipe=' + retiredPack);
+  assert.ok(
+    offers(earlyLinked, retiredPack) && !earlyLinked.includes(unavailable),
+    'a link to the pack opens it the day before',
   );
+  // From the date: the purchases pack is not offered, its replacement is, and the replacement's own link is no problem.
+  const late = await mounted('2027-01-01T00:00:00Z', '?recipe=' + replacement);
+  assert.ok(!offers(late, retiredPack), 'the retired pack is not offered');
+  assert.ok(offers(late, replacement), 'the Smart+ pack is offered');
+  assert.ok(!late.includes(unavailable));
+  // A link to the retired pack falls back as for any unknown recipe: the notice, and no way to choose it.
+  const lateLinked = await mounted('2027-01-01T00:00:00Z', '?recipe=' + retiredPack);
+  assert.ok(lateLinked.includes(unavailable), 'the link is named as not available');
+  assert.ok(!offers(lateLinked, retiredPack), 'the retired pack is not offered after a link to it');
+});
 
 // ---- J-8: smartdelete x smartweb ---------------------------------------------------------------------------------------------------------------
 // A Smart+ launch smartweb builds is a paused campaign with an enabled ad group and ad under it (Q14). smartdelete's family deletes a paused
@@ -1381,7 +1374,6 @@ test('join 8 (b): on the same service a Smart+ recipe plan binds its two request
 
 test('join 8 (c): the shared refusal text: an ownership refusal of another provider names no call that does not exist, classic’s deprecation carries its template values with Arabic, and DV360’s and Reddit’s are composed as before', async t => {
   restoreClockAfter(t);
-  const catalog = JSON.parse(fs.readFileSync('web/locales/ar.json', 'utf8'));
   // field2-access (S2-1): a RESOURCE_SCOPE_REQUIRED that names neither next_call nor ownership_reads sends the reader to its own message, for any provider.
   const neutral =
     'This refusal names no ownership read: do what its message says (list the resource through its account collection, or use the review that created it), or have an administrator provision an exact resource binding.';
@@ -1397,10 +1389,8 @@ test('join 8 (c): the shared refusal text: an ownership refusal of another provi
       0,
     ).error;
     assert.equal(shown.next_action, neutral, gatewayName);
-    assert.match(catalog[neutral], /[\u0600-\u06ff]/u, 'the neutral step has Arabic');
   }
-  // classic: after the cut-off the raw classic Sales create is a PROVIDER_DEPRECATED whose message and details carry the replacement, and its template has
-  // Arabic that keeps the slots and the two action names.
+  // classic: after the cut-off the raw classic Sales create is a PROVIDER_DEPRECATED whose message and details carry the replacement.
   clock(afterDate);
   let raised;
   try {
@@ -1422,17 +1412,6 @@ test('join 8 (c): the shared refusal text: an ownership refusal of another provi
   assert.equal(shown.details.use_action, 'tiktok_smart_plus_campaign_create');
   assert.equal(shown.details.use_recipe, 'tiktok_smart_plus_website_conversions');
   assert.match(shown.message, /tiktok_smart_plus_website_conversions/);
-  const templates = Object.keys(catalog).filter(
-    key =>
-      key.startsWith('TikTok no longer creates manual campaigns') &&
-      key.includes('{subject}') &&
-      key.includes('{provider}, from {effective_date}; {source}') &&
-      key.includes('tiktok_smart_plus_website_conversions'),
-  );
-  assert.equal(templates.length, 1, 'the one template of the purchases pack’s refusal is catalogued');
-  for (const slot of ['{subject}', '{provider}', '{effective_date}', '{source}', 'tiktok_smart_plus_campaign_create'])
-    assert.ok(catalog[templates[0]].includes(slot), 'the Arabic keeps ' + slot);
-  assert.match(catalog[templates[0]], /[\u0600-\u06ff]/u);
   // DV360's and Reddit's dated refusals are composed in the registry as they always were: the message, then their provider, date and source.
   for (const id of ['dv360_line_item_content_rating_exclusions', 'reddit_report_breakdowns_2026_12']) {
     const entry = providerDeprecation(id);

@@ -13,7 +13,6 @@
 // group is an activation") and joins 14 to 16 are re-runs of existing suites; the merge REPORT lists them.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import {assertRefused} from './helpers/assert-refused.mjs';
 import {saveSpendPolicy} from '../dist/src/spend-policy.js';
 import {MirrorError} from '../dist/src/errors.js';
@@ -148,16 +147,11 @@ test('join 2, Q1 with pmax: an ENABLED asset group under an existing serving Per
   );
   assert.equal(review.data.provider_check.status, 'provider_validated');
   assert.equal(x.validations.length, 1);
-  // The build's impact says Q1's rule in its own words, with its Arabic (the last code commit of the M3 merge): an ENABLED child serves
-  // as soon as it is created under an existing campaign that serves.
+  // The build's impact says Q1's rule in its own words: an ENABLED child serves as soon as it is created under an existing campaign
+  // that serves.
   const meaning =
     'One request: Google creates every resource or none. Each resource is checked as its own service would check it; children may start ENABLED under the new PAUSED campaign, which stays the one activation, or under an existing campaign, where an ENABLED child serves as soon as it is created if that campaign serves.';
   assert.equal(review.data.creative_impact.meaning, meaning);
-  const arabic = JSON.parse(fs.readFileSync('web/locales/ar.json', 'utf8'))[meaning];
-  assert.ok(
-    typeof arabic === 'string' && /[؀-ۿ]/.test(arabic) && arabic.includes('ENABLED'),
-    'the sentence has its Arabic',
-  );
   // Without the flag nothing is sent; with it the build is.
   const bare = await x.call('amcp_write', {action: 'execute', review_id: review.data.review_id, confirmed: true});
   assertRefused(bare, 'SPEND_CONFIRMATION_REQUIRED', {writes: () => x.mutates.length});

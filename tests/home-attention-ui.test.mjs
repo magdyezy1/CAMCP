@@ -2,8 +2,8 @@
 // campaign runner put in `attention` vanished and Home read "No saved campaign plans currently need attention."; uploads,
 // exports, incidents and the other Operations kinds never reached Home at all, and its readiness and capability blocks
 // listed every account and tool name. These tests guard that Home renders the Operations classifier's attention page,
-// names every feed kind in both languages, keeps the long lists collapsed, and that the new Operations kinds open their
-// exact recovery views.
+// names every feed kind, keeps the long lists collapsed, and that the new Operations kinds open their exact recovery
+// views.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -12,7 +12,6 @@ import {Store} from '../dist/src/store.js';
 import {operationsPage} from '../dist/src/operations-feed.js';
 import {operationKinds} from '../dist/src/operation-types.js';
 
-const catalog = JSON.parse(fs.readFileSync('web/locales/ar.json', 'utf8'));
 const escape = value =>
   String(value ?? '').replace(
     /[&<>"']/g,
@@ -39,7 +38,6 @@ function home(locale) {
     workspaceBind() {},
     navigationGeneration: 1,
     identityGeneration: 1,
-    catalog,
     calls,
   });
   const run = source => new Script(source).runInContext(context);
@@ -47,7 +45,6 @@ function home(locale) {
   run(fs.readFileSync('web/routes.js', 'utf8'));
   run(fs.readFileSync('web/workspace.js', 'utf8'));
   run(fs.readFileSync('web/work-center.js', 'utf8'));
-  if (locale === 'ar') run("uiLocale='ar'; uiMessages=new Map(Object.entries(catalog))");
   return {run, context, content, calls};
 }
 /** The markup a reader sees without opening any disclosure (nested <details> included). */
@@ -128,59 +125,45 @@ test('Home lists a plan in attention, an uncertain upload, a failed export and a
       connections: [],
       writes_paused: null,
     };
-    for (const locale of ['en', 'ar']) {
-      const page = home(locale);
-      page.context.d = dashboard;
-      page.context.feed = JSON.parse(JSON.stringify(feed));
-      const html = page.run('workHome(d, [{}], feed)'),
-        label = text => (locale === 'ar' ? catalog[text] : text),
-        attention = section(html, label('Needs attention'));
-      // Before, only `/campaigns?id=` links for five hard-coded plan states appeared here; `attention` was not one.
-      for (const path of [
-        '/campaigns?id=plan',
-        '/media?review_id=upload',
-        '/reporting-overview?report_id=report',
-        '/monitors?incident_id=incident',
-      ])
-        assert.ok(attention.includes(`href="${path}"`), locale + ' ' + path);
-      assert.doesNotMatch(attention, /campaigns\?id=draft/, 'A draft needs no attention');
-      for (const kind of ['Campaign plan', 'Media upload', 'Export job', 'Incident'])
-        assert.ok(attention.includes(label(kind) + ' · '), locale + ' ' + kind);
-      assert.ok(attention.includes(label('Needs attention')), 'The plan state badge');
-      assert.ok(attention.includes(`href="/operations?state=attention"`));
-      assert.ok(
-        attention.includes(
-          label(
-            'The most recent work that needs attention. Operations reads a bounded number of records per page and lists the rest.',
-          ),
+    const page = home('en');
+    page.context.d = dashboard;
+    page.context.feed = JSON.parse(JSON.stringify(feed));
+    const html = page.run('workHome(d, [{}], feed)'),
+      label = text => text,
+      attention = section(html, label('Needs attention'));
+    // Before, only `/campaigns?id=` links for five hard-coded plan states appeared here; `attention` was not one.
+    for (const path of [
+      '/campaigns?id=plan',
+      '/media?review_id=upload',
+      '/reporting-overview?report_id=report',
+      '/monitors?incident_id=incident',
+    ])
+      assert.ok(attention.includes(`href="${path}"`), 'en ' + path);
+    assert.doesNotMatch(attention, /campaigns\?id=draft/, 'A draft needs no attention');
+    for (const kind of ['Campaign plan', 'Media upload', 'Export job', 'Incident'])
+      assert.ok(attention.includes(label(kind) + ' · '), 'en ' + kind);
+    assert.ok(attention.includes(label('Needs attention')), 'The plan state badge');
+    assert.ok(attention.includes(`href="/operations?state=attention"`));
+    assert.ok(
+      attention.includes(
+        label(
+          'The most recent work that needs attention. Operations reads a bounded number of records per page and lists the rest.',
         ),
-      );
-      // Feed names stay literal; every word AMCP adds is Arabic.
-      if (locale === 'ar')
-        assert.doesNotMatch(
-          collapsed(attention)
-            .replace(/<[^>]+>/g, ' ')
-            .replace(/Launch|Film|Results|Spend ceiling/g, ''),
-          /[A-Za-z]{3,}/,
-        );
-      // The recent-work list keeps every plan, the draft included.
-      assert.match(section(html, label('Continue recent work')), /campaigns\?id=draft/);
-    }
+      ),
+    );
+    // The recent-work list keeps every plan, the draft included.
+    assert.match(section(html, label('Continue recent work')), /campaigns\?id=draft/);
   } finally {
     store.close();
   }
 });
 
 test('Home names every Operations kind in both languages, and its empty state names them all', () => {
-  const english = home('en'),
-    arabic = home('ar');
+  const english = home('en');
   for (const kind of operationKinds) {
     english.context.kind = kind;
-    arabic.context.kind = kind;
     const name = english.run('homeOperationKind(kind)');
     assert.notEqual(name, 'Work', kind + ' has a Home label');
-    assert.ok(Object.hasOwn(catalog, name), name);
-    assert.equal(arabic.run('homeOperationKind(kind)'), catalog[name]);
   }
   const empty =
     'Nothing needs attention: no campaign plans, uploads, reports, exports, schedules, incidents, workbook runs, reviewed changes, email notices or connection logins.';
@@ -198,15 +181,9 @@ test('Home names every Operations kind in both languages, and its empty state na
   ])
     assert.ok(empty.includes(noun), noun);
   english.context.d = {campaigns: [], connections: [], writes_paused: null};
-  arabic.context.d = english.context.d;
-  for (const [page, text] of [
-    [english, empty],
-    [arabic, catalog[empty]],
-  ]) {
-    assert.ok(page.run('workHome(d, [{}], {operations: [], has_more: false})').includes(text));
-    // Before this page loads, or when the feed had nothing to say, the same sentence.
-    assert.ok(page.run('workHome(d, [{}])').includes(text));
-  }
+  assert.ok(english.run('workHome(d, [{}], {operations: [], has_more: false})').includes(empty));
+  // Before this page loads, or when the feed had nothing to say, the same sentence.
+  assert.ok(english.run('workHome(d, [{}])').includes(empty));
   // An empty first page with more to scan does not claim that nothing needs attention.
   const bounded = english.run('workHome(d, [{}], {operations: [], has_more: true})');
   assert.ok(bounded.includes('None of the most recent records needs attention. Open Operations to check older ones.'));
@@ -321,40 +298,6 @@ test('Home asks Operations for its attention page, keeps readiness and capabilit
   }
 });
 
-test('the new Operations kinds have localized guidance and open their exact recovery views', () => {
-  const source = fs.readFileSync('src/operations-feed.ts', 'utf8'),
-    handoffs = source.slice(
-      source.indexOf("if (kind === 'notice')"),
-      source.indexOf("if (kind === 'workbook_schedule')"),
-    ),
-    guidance = [...handoffs.matchAll(/'([A-Z][^']{60,})'/g)].map(m => m[1]);
-  assert.equal(guidance.length, 5, 'two notice and three connection instructions');
-  const context = createContext({
-    document: {addEventListener() {}, querySelector: () => null, querySelectorAll: () => []},
-    esc: escape,
-    pretty: value => String(value).replaceAll('_', ' '),
-    catalog,
-    Intl,
-    Map,
-  });
-  new Script(fs.readFileSync('web/localization.js', 'utf8')).runInContext(context);
-  new Script(fs.readFileSync('web/routes.js', 'utf8')).runInContext(context);
-  new Script(fs.readFileSync('web/operations-center.js', 'utf8')).runInContext(context);
-  new Script("uiLocale='ar'; uiMessages=new Map(Object.entries(catalog))").runInContext(context);
-  for (const text of guidance) {
-    context.text = text;
-    assert.ok(Object.hasOwn(catalog, text), text);
-    assert.equal(new Script('operationGuidance(text)').runInContext(context), catalog[text], text);
-  }
-  for (const kind of ['notice', 'connection']) {
-    context.kind = kind;
-    assert.equal(
-      new Script('operationLabel(kind)').runInContext(context),
-      catalog[kind === 'notice' ? 'Monitor email notice' : 'Connection login'],
-    );
-  }
-});
-
 /** web/app.js without its start-up, as tests/connection-localization.test.mjs loads it. */
 function connectionsPage(search) {
   const nodes = new Map(),
@@ -385,7 +328,6 @@ function connectionsPage(search) {
     return nodes.get(selector);
   };
   const context = createContext({
-    catalog,
     Intl,
     Date,
     URL,

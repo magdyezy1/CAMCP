@@ -72,7 +72,7 @@ function linkedinSource() {
   });
   return r;
 }
-function render(run, locale = 'en') {
+function render(run) {
   const records = [],
     c = createContext({
       run,
@@ -90,10 +90,6 @@ function render(run, locale = 'en') {
           .replaceAll('"', '&quot;'),
     });
   new Script(readFileSync('web/localization.js', 'utf8')).runInContext(c);
-  if (locale === 'ar') {
-    c.catalog = JSON.parse(readFileSync('web/locales/ar.json', 'utf8'));
-    new Script("uiLocale='ar';uiMessages=new Map(Object.entries(catalog))").runInContext(c);
-  }
   new Script(readFileSync('web/campaign-workflows.js', 'utf8')).runInContext(c);
   return {
     html: new Script('campaignJournal(run)').runInContext(c),
@@ -105,18 +101,16 @@ function render(run, locale = 'en') {
 }
 
 test('LinkedIn saved proposals show exact native decimals, retained source and daily overage in both languages', () => {
-  for (const locale of ['en', 'ar']) {
-    const r = linkedinSource(),
-      before = JSON.stringify(r),
-      out = render(r, locale);
-    assert.match(out.html, /urn:li:sponsoredCampaign:9007199254740993/);
-    assert.match(out.html, /62\.500001/);
-    assert.match(out.html, /150%/);
-    assert.doesNotMatch(out.html, /62500001|Native budget in micros/);
-    assert.match(out.descriptions[0], locale === 'ar' ? /الميزانية اليومية المقترحة/ : /Proposed daily budget/);
-    assert.equal(JSON.stringify(r), before);
-    assert.match(out.html, /Original native description/);
-  }
+  const r = linkedinSource(),
+    before = JSON.stringify(r),
+    out = render(r);
+  assert.match(out.html, /urn:li:sponsoredCampaign:9007199254740993/);
+  assert.match(out.html, /62\.500001/);
+  assert.match(out.html, /150%/);
+  assert.doesNotMatch(out.html, /62500001|Native budget in micros/);
+  assert.match(out.descriptions[0], /Proposed daily budget/);
+  assert.equal(JSON.stringify(r), before);
+  assert.match(out.html, /Original native description/);
 });
 
 test('LinkedIn readable budget descriptions require exact native currency, account, REST.li method, version and no additional changes', () => {
@@ -132,43 +126,39 @@ test('LinkedIn readable budget descriptions require exact native currency, accou
   ]) {
     const r = linkedinSource();
     mutate(r);
-    assert.equal(render(r, 'ar').descriptions[0], null);
+    assert.equal(render(r).descriptions[0], null);
   }
 });
 test('a saved guided Snapchat brief localizes its authored context and keeps the original source text intact', () => {
-  for (const locale of ['en', 'ar']) {
-    const run = {...source(), allocation: undefined, recipe: {id: 'snapchat_website_traffic'}};
-    const before = JSON.stringify(run),
-      html = render(run, locale).html;
-    assert.match(html, locale === 'ar' ? /مسار سناب شات المحفوظ/ : /saved Snapchat workflow/);
-    assert.match(html, /Original brief &lt;kept>/);
-    assert.match(html, locale === 'ar' ? /ملخص الخطة الأصلي/ : /Original plan brief/);
-    assert.equal(JSON.stringify(run), before);
-  }
+  const run = {...source(), allocation: undefined, recipe: {id: 'snapchat_website_traffic'}};
+  const before = JSON.stringify(run),
+    html = render(run).html;
+  assert.match(html, /saved Snapchat workflow/);
+  assert.match(html, /Original brief &lt;kept>/);
+  assert.match(html, /Original plan brief/);
+  assert.equal(JSON.stringify(run), before);
 });
 test('allocation review presents retained exact amounts and source context in both languages without changing the plan', () => {
-  for (const locale of ['en', 'ar']) {
-    const run = source(),
-      before = JSON.stringify(run),
-      r = render(run, locale);
-    assert.match(r.html, locale === 'ar' ? /مقترح الميزانية المحفوظ/ : /Retained budget proposal/);
-    assert.match(r.html, /200\.000001/);
-    assert.match(r.html, /62\.500001/);
-    assert.match(r.html, /62500001/);
-    assert.match(r.html, /<bdi dir="ltr">001-ABC<\/bdi>/);
-    assert.match(r.html, /reports\?id=original%2Freport/);
-    assert.match(r.html, /Client &lt;draft>/);
-    assert.match(r.html, /Original brief &lt;kept>/);
-    assert.match(r.html, /&lt;native name>/);
-    assert.doesNotMatch(r.html, /<native name>/);
-    assert.equal(JSON.stringify(run), before);
-    assert.equal(r.records.at(-1).allocation, run.allocation);
-  }
+  const run = source(),
+    before = JSON.stringify(run),
+    r = render(run);
+  assert.match(r.html, /Retained budget proposal/);
+  assert.match(r.html, /200\.000001/);
+  assert.match(r.html, /62\.500001/);
+  assert.match(r.html, /62500001/);
+  assert.match(r.html, /<bdi dir="ltr">001-ABC<\/bdi>/);
+  assert.match(r.html, /reports\?id=original%2Freport/);
+  assert.match(r.html, /Client &lt;draft>/);
+  assert.match(r.html, /Original brief &lt;kept>/);
+  assert.match(r.html, /&lt;native name>/);
+  assert.doesNotMatch(r.html, /<native name>/);
+  assert.equal(JSON.stringify(run), before);
+  assert.equal(r.records.at(-1).allocation, run.allocation);
 });
 test('a translated native-step description requires the exact allocation target and native amount; other descriptions remain unchanged', () => {
   const run = source(),
-    r = render(run, 'ar');
-  assert.match(r.descriptions[0], /الميزانية اليومية المقترحة/);
+    r = render(run);
+  assert.match(r.descriptions[0], /Proposed daily budget/);
   for (const mutate of [
     r => (r.steps[0].account_id = 'foreign'),
     r => (r.steps[0].arguments.path_params.ad_squad_id = 'other'),
@@ -179,13 +169,13 @@ test('a translated native-step description requires the exact allocation target 
   ]) {
     const changed = source();
     mutate(changed);
-    const result = render(changed, 'ar');
+    const result = render(changed);
     assert.equal(result.descriptions[0], null);
     assert.match(result.html, /<strong><bdi dir="auto">Original native description<\/bdi><\/strong>/);
   }
   const other = source();
   delete other.allocation;
-  assert.match(render(other, 'ar').html, /<p><bdi dir="auto">Original brief &lt;kept><\/bdi><\/p>/);
+  assert.match(render(other).html, /<p><bdi dir="auto">Original brief &lt;kept><\/bdi><\/p>/);
 });
 test('Google saved budgets preserve their average daily meaning and bind to the exact native resource and update mask', () => {
   const run = source();
@@ -212,8 +202,8 @@ test('Google saved budgets preserve their average daily meaning and bind to the 
     },
   });
   const original = JSON.stringify(run),
-    r = render(run, 'ar');
-  assert.match(r.descriptions[0], /متوسط الميزانية اليومية المقترح/);
+    r = render(run);
+  assert.match(r.descriptions[0], /Proposed average daily budget/);
   assert.match(r.html, /<bdi dir="ltr">000123<\/bdi>/);
   assert.equal(JSON.stringify(run), original);
   for (const mutate of [
@@ -225,7 +215,7 @@ test('Google saved budgets preserve their average daily meaning and bind to the 
   ]) {
     const changed = JSON.parse(original);
     mutate(changed);
-    assert.equal(render(changed, 'ar').descriptions[0], null);
+    assert.equal(render(changed).descriptions[0], null);
   }
 });
 test('unknown provider and malformed legacy allocations keep the original brief and original descriptions', () => {
@@ -240,7 +230,7 @@ test('unknown provider and malformed legacy allocations keep the original brief 
   ]) {
     const run = source();
     mutate(run);
-    const r = render(run, 'ar');
+    const r = render(run);
     assert.equal(r.descriptions[0], null);
     assert.match(r.html, /<p><bdi dir="auto">Original brief &lt;kept><\/bdi><\/p>/);
     assert.doesNotMatch(r.html, /class="allocation-proposal"/);

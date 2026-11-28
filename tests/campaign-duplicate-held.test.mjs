@@ -490,7 +490,7 @@ test('run stops at a step held at prepare, names the earlier create’s call fir
       id = await approvedPlan(f);
     const stopped = await f.call({action: 'run', id});
     assert.equal(stopped.success, true, JSON.stringify(stopped).slice(0, 1200));
-    // The stop is the one the website already words (needs_attention): a stop of its own would need website wording and Arabic.
+    // The stop is the one the website already words (needs_attention): a stop of its own would need website wording.
     assert.equal(stopped.data.run.stopped, 'needs_attention', JSON.stringify(stopped.data.run));
     assert.match(stopped.data.run.reason, /DUPLICATE_OF_UNCERTAIN_WRITE/);
     assert.deepEqual(stopped.data.run.executed, [], 'nothing was attempted');

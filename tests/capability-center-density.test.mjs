@@ -14,7 +14,6 @@ import {NativeTransport} from '../dist/src/transport.js';
 
 const tenantId = 'capability-density',
   admin = {tenantId, userId: 'owner', role: 'admin'},
-  catalog = JSON.parse(readFileSync('web/locales/ar.json', 'utf8')),
   // WEB-07: the paged-list loader is its own small module (web/work-pages.js), shared by every page that lists work.
   pager = readFileSync('web/work-pages.js', 'utf8'),
   esc = value =>
@@ -59,7 +58,7 @@ const selected = (html, name) => {
 };
 
 /** capability-center.js on a synthetic /capabilities page whose workspace calls reach the real service in-process. */
-async function capabilityPage(ws, {search = '', locale = 'en'} = {}) {
+async function capabilityPage(ws, {search = ''} = {}) {
   const requests = [],
     addresses = [],
     bindings = new Map(),
@@ -139,8 +138,6 @@ async function capabilityPage(ws, {search = '', locale = 'en'} = {}) {
   });
   const run = code => new Script(code).runInContext(context);
   run(readFileSync('web/localization.js', 'utf8'));
-  context.catalog = catalog;
-  run(`uiLocale=${JSON.stringify(locale)};uiMessages=new Map(${locale === 'ar' ? 'Object.entries(catalog)' : '[]'});`);
   run(pager);
   run(readFileSync('web/capability-center.js', 'utf8'));
   await run('renderCapabilityCenter()');
@@ -188,32 +185,6 @@ test('Capabilities loads with one graph request and shows available workflows fi
     );
     assert.match(html, /<p class="form-note"><bdi>[^<]+<\/bdi> \d+/);
     assert.deepEqual(ws.egress, [], 'no provider request');
-  } finally {
-    ws.store.close();
-  }
-});
-
-test('the Arabic page names both groups in Arabic and keeps native identifiers literal', async () => {
-  const ws = workspace();
-  try {
-    const page = await capabilityPage(ws, {locale: 'ar'}),
-      html = page.results(),
-      graph = await ws.call({action: 'capabilities', view: 'graph'}),
-      available = graph.workflows.filter(w => w.accounts.length).length;
-    assert.equal(page.graphRequests().length, 1);
-    assert.ok(html.includes(catalog['Available to me ({count})'].replace('{count}', available)), 'available heading');
-    assert.ok(
-      html.includes(catalog['Not available yet ({count})'].replace('{count}', graph.workflows.length - available)),
-      'folded heading',
-    );
-    assert.ok(
-      html.includes(
-        catalog[
-          'These workflows have no selected account on their platform. Connect a login and select an account in Connections to use them.'
-        ],
-      ),
-    );
-    assert.match(html, /workflow_id=recipe%3Agoogle_search/);
   } finally {
     ws.store.close();
   }

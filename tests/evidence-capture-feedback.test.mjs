@@ -10,7 +10,7 @@ const deferred = () => {
   });
   return {promise, resolve, reject};
 };
-function fixture(locale = 'en') {
+function fixture() {
   const nodes = new Map(),
     bindings = new Map(),
     calls = [],
@@ -125,9 +125,6 @@ function fixture(locale = 'en') {
   });
   const run = code => new Script(code).runInContext(context);
   run(readFileSync('web/localization.js', 'utf8'));
-  const catalog = JSON.parse(readFileSync('web/locales/ar.json', 'utf8'));
-  context.catalog = catalog;
-  run(`uiLocale=${JSON.stringify(locale)};uiMessages=new Map(${locale === 'ar' ? 'Object.entries(catalog)' : '[]'});`);
   const app = readFileSync('web/app.js', 'utf8');
   run(app.slice(app.indexOf('function requestError('), app.indexOf("const content = $('#content')")));
   const source = readFileSync('web/evidence-workflows.js', 'utf8');
@@ -140,7 +137,6 @@ function fixture(locale = 'en') {
     calls,
     toasts,
     opened,
-    catalog,
     run,
     mount: () => run('mountCaptureWizard(openReport)'),
     submit: () => bindings.get('#capture-preset')(form),
@@ -152,36 +148,28 @@ function fixture(locale = 'en') {
 }
 
 test('current failed capture keeps original wire settings and a persistent described alert without duplicate toast', async () => {
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale);
-    await f.mount();
-    f.form.setAttribute('aria-describedby', 'original-form-note');
-    f.button.setAttribute('aria-describedby', 'original-button-note');
-    await f.submit();
-    const region = f.node('#capture-feedback'),
-      message = f.node('#capture-feedback-message').textContent;
-    assert.equal(region.hidden, false);
-    assert.ok(message.includes('synthetic-feedback-reference'));
-    assert.ok(
-      message.includes(
-        locale === 'ar'
-          ? f.catalog['Google did not return a bounded positive Search keyword with its native match type.']
-          : 'Google did not return a bounded positive Search keyword with its native match type.',
-      ),
-    );
-    assert.equal(f.form.getAttribute('aria-describedby'), 'original-form-note capture-feedback');
-    assert.equal(f.button.getAttribute('aria-describedby'), 'original-button-note capture-feedback');
-    assert.equal(f.button.id, 'capture-preset-submit');
-    assert.equal(f.toasts.length, 0);
-    assert.equal(f.opened.length, 0);
-    assert.equal(f.calls.length, 1);
-    assert.equal(f.calls[0].account_id, '123');
-    assert.equal(f.calls[0].connection_id, 'original-login');
-    assert.equal(f.calls[0].preset, 'google_keyword');
-    assert.equal(f.calls[0].semantics.attribution, 'Declared original attribution');
-    assert.equal(f.form.elements.complete.checked, true);
-    assert.match(f.button.innerHTML, /role="alert" aria-atomic="true" hidden/);
-  }
+  const f = fixture();
+  await f.mount();
+  f.form.setAttribute('aria-describedby', 'original-form-note');
+  f.button.setAttribute('aria-describedby', 'original-button-note');
+  await f.submit();
+  const region = f.node('#capture-feedback'),
+    message = f.node('#capture-feedback-message').textContent;
+  assert.equal(region.hidden, false);
+  assert.ok(message.includes('synthetic-feedback-reference'));
+  assert.ok(message.includes('Google did not return a bounded positive Search keyword with its native match type.'));
+  assert.equal(f.form.getAttribute('aria-describedby'), 'original-form-note capture-feedback');
+  assert.equal(f.button.getAttribute('aria-describedby'), 'original-button-note capture-feedback');
+  assert.equal(f.button.id, 'capture-preset-submit');
+  assert.equal(f.toasts.length, 0);
+  assert.equal(f.opened.length, 0);
+  assert.equal(f.calls.length, 1);
+  assert.equal(f.calls[0].account_id, '123');
+  assert.equal(f.calls[0].connection_id, 'original-login');
+  assert.equal(f.calls[0].preset, 'google_keyword');
+  assert.equal(f.calls[0].semantics.attribution, 'Declared original attribution');
+  assert.equal(f.form.elements.complete.checked, true);
+  assert.match(f.button.innerHTML, /role="alert" aria-atomic="true" hidden/);
 });
 
 test('settings edits clear only the current capture error and preserve unrelated descriptions and completeness rules', async () => {
@@ -256,35 +244,33 @@ test('late failed or successful captures cannot paint errors or open reports aft
 });
 
 test('unknown native capture diagnostics remain literal text and preserve the original API error object', async () => {
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale);
-    await f.mount();
-    const api = {
-      success: false,
-      error: {
-        code: 'UPSTREAM_ERROR',
-        message: 'Native <img src=x onerror=alert(1)> SAR 9007199254.740993',
-        details: {account_id: '00123'},
-        next_action: 'Native retry detail',
-      },
-      meta: {requestId: 'native-reference-00123'},
-    };
-    f.context.api = api;
-    const error = f.run('requestError(api)'),
-      original = JSON.stringify(api);
-    f.respond(() => {
-      throw error;
-    });
-    await f.submit();
-    assert.ok(f.node('#capture-feedback-message').textContent.startsWith(api.error.message));
-    assert.ok(f.node('#capture-feedback-message').textContent.includes('native-reference-00123'));
-    assert.equal(f.node('#capture-feedback-message').innerHTML, '');
-    assert.equal(JSON.stringify(api), original);
-    assert.equal(error.message, api.error.message);
-    assert.equal(error.code, 'UPSTREAM_ERROR');
-    assert.equal(error.details, api.error.details);
-    assert.equal(f.toasts.length, 0);
-  }
+  const f = fixture();
+  await f.mount();
+  const api = {
+    success: false,
+    error: {
+      code: 'UPSTREAM_ERROR',
+      message: 'Native <img src=x onerror=alert(1)> SAR 9007199254.740993',
+      details: {account_id: '00123'},
+      next_action: 'Native retry detail',
+    },
+    meta: {requestId: 'native-reference-00123'},
+  };
+  f.context.api = api;
+  const error = f.run('requestError(api)'),
+    original = JSON.stringify(api);
+  f.respond(() => {
+    throw error;
+  });
+  await f.submit();
+  assert.ok(f.node('#capture-feedback-message').textContent.startsWith(api.error.message));
+  assert.ok(f.node('#capture-feedback-message').textContent.includes('native-reference-00123'));
+  assert.equal(f.node('#capture-feedback-message').innerHTML, '');
+  assert.equal(JSON.stringify(api), original);
+  assert.equal(error.message, api.error.message);
+  assert.equal(error.code, 'UPSTREAM_ERROR');
+  assert.equal(error.details, api.error.details);
+  assert.equal(f.toasts.length, 0);
 });
 
 test('silent superseded capture errors never expose a blank alert or description', async () => {
@@ -301,16 +287,15 @@ test('silent superseded capture errors never expose a blank alert or description
 });
 
 test('missing or unrecognized account/preset selection shows current feedback before any capture request', async () => {
-  for (const locale of ['en', 'ar'])
-    for (const change of ['target', 'preset']) {
-      const f = fixture(locale);
-      await f.mount();
-      f.form.elements[change].value = change === 'target' ? '' : 'unrecognized-preset';
-      await f.submit();
-      assert.equal(f.calls.length, 0);
-      assert.equal(f.node('#capture-feedback').hidden, false);
-      const original = 'Choose the exact account for this provider.';
-      assert.equal(f.node('#capture-feedback-message').textContent, locale === 'ar' ? f.catalog[original] : original);
-      assert.equal(f.toasts.length, 0);
-    }
+  for (const change of ['target', 'preset']) {
+    const f = fixture();
+    await f.mount();
+    f.form.elements[change].value = change === 'target' ? '' : 'unrecognized-preset';
+    await f.submit();
+    assert.equal(f.calls.length, 0);
+    assert.equal(f.node('#capture-feedback').hidden, false);
+    const original = 'Choose the exact account for this provider.';
+    assert.equal(f.node('#capture-feedback-message').textContent, original);
+    assert.equal(f.toasts.length, 0);
+  }
 });

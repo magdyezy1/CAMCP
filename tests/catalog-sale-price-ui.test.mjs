@@ -29,46 +29,39 @@ const xSource = {
 };
 
 test('an X CSV with sale columns previews the native sale and compares it exactly in English and Arabic (regression: sale columns refused)', async () => {
-  for (const locale of ['en', 'ar']) {
-    const world = setup({tenant: 'sale-ui-' + locale});
-    try {
-      const ui = accountWorkflowFixture(locale);
-      ui.context.platforms.push({
-        id: 'x',
-        gateway: 'x_ads_native_action',
-        connections: [{id: 'x', enabled: true, accounts: ['acct1']}],
-      });
-      const form = ui.node('#catalog-import');
-      form.elements.target.value = '1';
-      form.elements.catalog_id.value = '9001';
-      form.elements.allow_upsert.value = 'true';
-      const csv = Object.keys(xSource).join(',') + '\n' + Object.values(xSource).join(',');
-      form.elements.file.files = [{size: Buffer.byteLength(csv), text: async () => csv}];
-      ui.respond(async args => {
-        const result = await world.service.call('amcp_workspace', args, world.actor);
-        assert.equal(result.success, true, JSON.stringify(result).slice(0, 800));
-        return result.data;
-      });
-      await ui.run('renderCommerce()');
-      await ui.bindings.get('#catalog-import')(form);
-      const preview = ui.node('#catalog-preview').innerHTML;
-      assert.match(preview, locale === 'ar' ? /سعر التخفيض/ : /Sale price/);
-      assert.match(preview, /<bdi>15 SAR<\/bdi><br><bdi>15 SAR<\/bdi>/, 'source and native sale');
-      assert.ok(preview.includes(start), 'the literal period is shown');
-      assert.deepEqual(plain(ui.calls[0].products), [xSource], 'the sale columns are sent as written');
-      await ui.bindings.get('#compare-catalog-products')();
-      const html = ui.node('#catalog-comparison').innerHTML;
-      assert.match(
-        html,
-        locale === 'ar'
-          ? /سعر التخفيض: <bdi>غير محدد<\/bdi> → <bdi>15 SAR<\/bdi>/
-          : /Sale price: <bdi>Not set<\/bdi> → <bdi>15 SAR<\/bdi>/,
-      );
-      assert.match(html, locale === 'ar' ? /فترة التخفيض/ : /Sale period/);
-      assert.match(html, /id="save-catalog-changes"/);
-    } finally {
-      world.store.close();
-    }
+  const world = setup({tenant: 'sale-ui-en'});
+  try {
+    const ui = accountWorkflowFixture();
+    ui.context.platforms.push({
+      id: 'x',
+      gateway: 'x_ads_native_action',
+      connections: [{id: 'x', enabled: true, accounts: ['acct1']}],
+    });
+    const form = ui.node('#catalog-import');
+    form.elements.target.value = '1';
+    form.elements.catalog_id.value = '9001';
+    form.elements.allow_upsert.value = 'true';
+    const csv = Object.keys(xSource).join(',') + '\n' + Object.values(xSource).join(',');
+    form.elements.file.files = [{size: Buffer.byteLength(csv), text: async () => csv}];
+    ui.respond(async args => {
+      const result = await world.service.call('amcp_workspace', args, world.actor);
+      assert.equal(result.success, true, JSON.stringify(result).slice(0, 800));
+      return result.data;
+    });
+    await ui.run('renderCommerce()');
+    await ui.bindings.get('#catalog-import')(form);
+    const preview = ui.node('#catalog-preview').innerHTML;
+    assert.match(preview, /Sale price/);
+    assert.match(preview, /<bdi>15 SAR<\/bdi><br><bdi>15 SAR<\/bdi>/, 'source and native sale');
+    assert.ok(preview.includes(start), 'the literal period is shown');
+    assert.deepEqual(plain(ui.calls[0].products), [xSource], 'the sale columns are sent as written');
+    await ui.bindings.get('#compare-catalog-products')();
+    const html = ui.node('#catalog-comparison').innerHTML;
+    assert.match(html, /Sale price: <bdi>Not set<\/bdi> → <bdi>15 SAR<\/bdi>/);
+    assert.match(html, /Sale period/);
+    assert.match(html, /id="save-catalog-changes"/);
+  } finally {
+    world.store.close();
   }
 });
 
@@ -180,60 +173,50 @@ test('the comparison validator refuses a tampered sale change, a missing or flip
 });
 
 test('P9: a Meta product holding values the source does not send is unknown in the review set, names them and its serving note, and offers the review draft (regression: matching, out of the review set)', async () => {
-  for (const locale of ['en', 'ar']) {
-    const meta = metaWorld([
-      {
-        retailer_id: 'SKU-1',
-        name: 'Trail shoe',
-        price: 49900,
-        currency: 'SAR',
-        image_url: 'https://cdn.example.test/shoe.jpg',
-        visibility: 'staging',
-      },
-    ]);
-    try {
-      const input = metaInput([metaShoe()]),
-        out = await meta.service.call(
-          'amcp_workspace',
-          {action: 'catalog_compare', ...input},
-          {
-            tenantId: 'catalog-sale-price',
-            userId: 'operator',
-            role: 'operator',
-          },
-        );
-      assert.equal(out.success, true);
-      assert.equal(out.data.items[0].state, 'unknown');
-      assert.deepEqual(out.data.items[0].unsent_fields, ['visibility']);
-      assert.deepEqual(out.data.review_retailer_ids, ['SKU-1']);
-      const ui = accountWorkflowFixture(locale);
-      ui.context.args = [out.data, input, catalogIngestion(input)];
-      const html = ui.run('catalogComparisonMarkup(...args)');
-      assert.match(
-        html,
-        locale === 'ar' ? /سمات أصلية أخرى لها قيم: visibility/ : /Other native attributes have values: visibility/,
+  const meta = metaWorld([
+    {
+      retailer_id: 'SKU-1',
+      name: 'Trail shoe',
+      price: 49900,
+      currency: 'SAR',
+      image_url: 'https://cdn.example.test/shoe.jpg',
+      visibility: 'staging',
+    },
+  ]);
+  try {
+    const input = metaInput([metaShoe()]),
+      out = await meta.service.call(
+        'amcp_workspace',
+        {action: 'catalog_compare', ...input},
+        {
+          tenantId: 'catalog-sale-price',
+          userId: 'operator',
+          role: 'operator',
+        },
       );
-      assert.match(
-        html,
-        locale === 'ar'
-          ? /تطابق جميع الحقول المرسلة، لكن المنتج يحتاج إلى مراجعة/
-          : /Every supplied field matches; it needs review because the catalog holds values this import does not send\./,
-      );
-      assert.doesNotMatch(html, /All supplied fields have matching evidence|تتوفر أدلة مطابقة لجميع الحقول المرسلة/);
-      assert.match(
-        html,
-        locale === 'ar' ? /المنتج الحالي في وضع التجهيز/ : /The current product is in staging, so ads do not show it/,
-      );
-      assert.match(html, /id="save-catalog-changes"/, 'the product needs review, so its draft can be saved');
-      // The same evidence presented as matching, out of the review set (the reading before P9), is refused.
-      const matching = plain(out.data);
-      Object.assign(matching.items[0], {state: 'matching'});
-      Object.assign(matching.summary, {matching: 1, unknown: 0, needs_review: 0});
-      matching.review_retailer_ids = [];
-      ui.context.args = [matching, input, catalogIngestion(input)];
-      assert.throws(() => ui.run('catalogComparisonMarkup(...args)'), /changed|تغير/);
-    } finally {
-      meta.store.close();
-    }
+    assert.equal(out.success, true);
+    assert.equal(out.data.items[0].state, 'unknown');
+    assert.deepEqual(out.data.items[0].unsent_fields, ['visibility']);
+    assert.deepEqual(out.data.review_retailer_ids, ['SKU-1']);
+    const ui = accountWorkflowFixture();
+    ui.context.args = [out.data, input, catalogIngestion(input)];
+    const html = ui.run('catalogComparisonMarkup(...args)');
+    assert.match(html, /Other native attributes have values: visibility/);
+    assert.match(
+      html,
+      /Every supplied field matches; it needs review because the catalog holds values this import does not send\./,
+    );
+    assert.doesNotMatch(html, /All supplied fields have matching evidence/);
+    assert.match(html, /The current product is in staging, so ads do not show it/);
+    assert.match(html, /id="save-catalog-changes"/, 'the product needs review, so its draft can be saved');
+    // The same evidence presented as matching, out of the review set (the reading before P9), is refused.
+    const matching = plain(out.data);
+    Object.assign(matching.items[0], {state: 'matching'});
+    Object.assign(matching.summary, {matching: 1, unknown: 0, needs_review: 0});
+    matching.review_retailer_ids = [];
+    ui.context.args = [matching, input, catalogIngestion(input)];
+    assert.throws(() => ui.run('catalogComparisonMarkup(...args)'), /changed/);
+  } finally {
+    meta.store.close();
   }
 });

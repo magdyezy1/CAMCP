@@ -306,7 +306,7 @@ test('run stops at a step refused as a duplicate, then shows the new review and 
     };
     const stopped = await f.call({action: 'run', id});
     assert.equal(stopped.success, true, JSON.stringify(stopped).slice(0, 1200));
-    // The stop is the one the website already words (needs_attention): a stop reason of its own would need website wording and Arabic.
+    // The stop is the one the website already words (needs_attention): a stop reason of its own would need website wording.
     assert.equal(stopped.data.run.stopped, 'needs_attention', JSON.stringify(stopped.data.run));
     assert.deepEqual(stopped.data.run.executed, ['campaign'], 'the step was attempted once');
     assert.deepEqual(stopped.data.run.next_call, prepareNext(id));

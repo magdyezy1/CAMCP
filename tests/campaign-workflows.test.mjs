@@ -564,69 +564,48 @@ test('review summaries bound large requests and amendment fields retain dependen
   assert.match(f.run("reviewTable(payload, 'Request')"), /limited to 160/);
   assert.equal(f.run("reviewFields({campaign:{$ref:'first#/id'}})[0].reference"), true);
 });
-// CMP-01: the native review and the plan approval say what Meta's budget-sharing choice means, in both languages,
-// while the native field and value stay literal.
+// CMP-01: the native review and the plan approval say what Meta's budget-sharing choice means, while the native field
+// and value stay literal.
 test('Meta budget-sharing choices are explained in the native review and the plan approval in English and Arabic', () => {
-  const catalog = JSON.parse(readFileSync('web/locales/ar.json', 'utf8'));
-  for (const locale of ['en', 'ar']) {
-    const f = fixture();
-    f.context.catalog = locale === 'ar' ? catalog : {};
-    f.run('uiMessages = new Map(Object.entries(catalog))');
-    const review = f.run(
-      "readableReview({request:{method:'POST', path:'/v26.0/act_1/campaigns', body:{name:'C', status:'PAUSED', is_adset_budget_sharing_enabled:false}}, execute_requirements:{}}, 'Execute')",
-    );
-    assert.match(review, /is_adset_budget_sharing_enabled: false/);
-    assert.match(
-      review,
-      locale === 'ar' ? /مشاركة ميزانية المجموعات الإعلانية متوقفة/ : /Ad set budget sharing is off/,
-    );
-    // The server lists false as a setting and true (Meta may move budget) as a spending field; both are explained.
-    const approval = f.run(
-      "approvalView({plan_hash:'h', covers:'Exact steps', steps:[{id:'campaign', action:'meta_campaign_create', gateway:'meta_native_action', account_id:'1', status:[{field:'/payload/status', value:'PAUSED'}], settings:[{field:'/payload/is_adset_budget_sharing_enabled', value:false}]}, {id:'shared', action:'meta_campaign_create', gateway:'meta_native_action', account_id:'1', spend:[{field:'/payload/is_adset_budget_sharing_enabled', value:true}]}]})",
-    );
-    assert.match(approval, /is_adset_budget_sharing_enabled/);
-    assert.match(
-      approval,
-      locale === 'ar' ? /مشاركة ميزانية المجموعات الإعلانية متوقفة/ : /Ad set budget sharing is off/,
-    );
-    assert.match(
-      approval,
-      locale === 'ar' ? /مشاركة ميزانية المجموعات الإعلانية مفعّلة/ : /Ad set budget sharing is on/,
-    );
-    assert.match(approval, /plan-spend-consent/);
-    // A request without the field says nothing about it.
-    assert.doesNotMatch(
-      f.run("readableReview({request:{body:{name:'C'}}, execute_requirements:{}}, 'Execute')"),
-      /budget sharing/i,
-    );
-  }
+  const f = fixture();
+  const review = f.run(
+    "readableReview({request:{method:'POST', path:'/v26.0/act_1/campaigns', body:{name:'C', status:'PAUSED', is_adset_budget_sharing_enabled:false}}, execute_requirements:{}}, 'Execute')",
+  );
+  assert.match(review, /is_adset_budget_sharing_enabled: false/);
+  assert.match(review, /Ad set budget sharing is off/);
+  // The server lists false as a setting and true (Meta may move budget) as a spending field; both are explained.
+  const approval = f.run(
+    "approvalView({plan_hash:'h', covers:'Exact steps', steps:[{id:'campaign', action:'meta_campaign_create', gateway:'meta_native_action', account_id:'1', status:[{field:'/payload/status', value:'PAUSED'}], settings:[{field:'/payload/is_adset_budget_sharing_enabled', value:false}]}, {id:'shared', action:'meta_campaign_create', gateway:'meta_native_action', account_id:'1', spend:[{field:'/payload/is_adset_budget_sharing_enabled', value:true}]}]})",
+  );
+  assert.match(approval, /is_adset_budget_sharing_enabled/);
+  assert.match(approval, /Ad set budget sharing is off/);
+  assert.match(approval, /Ad set budget sharing is on/);
+  assert.match(approval, /plan-spend-consent/);
+  // A request without the field says nothing about it.
+  assert.doesNotMatch(
+    f.run("readableReview({request:{body:{name:'C'}}, execute_requirements:{}}, 'Execute')"),
+    /budget sharing/i,
+  );
 });
 // r25-approval-effects (lead review of the field3 merge, S2-1): the approval page shows a step that deletes, and a step the check could not
-// judge, with the badges it already has (an existing string each, with its Arabic): nothing new to translate, nothing new to ship.
+// judge, with the badges it already has (an existing string each): nothing new to ship.
 // This is a coverage guard, not a red-first test: it passes at 47f04276 too, because the page already rendered these badges for an effect it was given.
 test('the plan approval page shows a deleting step with its effect badges, in English and Arabic', () => {
-  const catalog = JSON.parse(readFileSync('web/locales/ar.json', 'utf8'));
   const labels = ['Effects that need attention:', 'Deletes or removes', 'Cannot be undone'];
-  for (const locale of ['en', 'ar']) {
-    const f = fixture();
-    f.context.catalog = locale === 'ar' ? catalog : {};
-    f.run('uiMessages = new Map(Object.entries(catalog))');
-    const say = label => (locale === 'ar' ? catalog[label] : label);
-    const step = (id, extra) =>
-      `{id:'${id}', action:'tiktok_campaign_status_update', gateway:'tiktok_native_action', account_id:'1', ${extra}}`;
-    const page = f.run(
-      `approvalView({plan_hash:'h', covers:'Exact steps', steps:[${step('pause', "status:[{field:'/payload/operation_status', value:'DISABLE'}]")}, ${step('remove', "status:[{field:'/payload/operation_status', value:'DELETE'}], effects:{destructive:true, irreversible:true}")}, ${step('odd', 'effects:{destructive:true, irreversible:true, checked:false}')}]})`,
-    );
-    const item = id => page.split('<li>').find(s => s.includes('<strong>' + id + ' '));
-    for (const label of labels) {
-      assert.ok(say(label), 'the catalogue has ' + label);
-      assert.ok(item('remove').includes(say(label)), locale + ' remove shows ' + label);
-      assert.ok(item('odd').includes(say(label)), locale + ' an unchecked step shows ' + label);
-      assert.ok(!item('pause').includes(say(label)), locale + ' pause shows none of ' + label);
-    }
-    assert.ok(item('remove').includes('operation_status') && item('remove').includes('DELETE'));
-    assert.ok(item('pause').includes('DISABLE'));
+  const f = fixture();
+  const step = (id, extra) =>
+    `{id:'${id}', action:'tiktok_campaign_status_update', gateway:'tiktok_native_action', account_id:'1', ${extra}}`;
+  const page = f.run(
+    `approvalView({plan_hash:'h', covers:'Exact steps', steps:[${step('pause', "status:[{field:'/payload/operation_status', value:'DISABLE'}]")}, ${step('remove', "status:[{field:'/payload/operation_status', value:'DELETE'}], effects:{destructive:true, irreversible:true}")}, ${step('odd', 'effects:{destructive:true, irreversible:true, checked:false}')}]})`,
+  );
+  const item = id => page.split('<li>').find(s => s.includes('<strong>' + id + ' '));
+  for (const label of labels) {
+    assert.ok(item('remove').includes(label), 'en remove shows ' + label);
+    assert.ok(item('odd').includes(label), 'en an unchecked step shows ' + label);
+    assert.ok(!item('pause').includes(label), 'en pause shows none of ' + label);
   }
+  assert.ok(item('remove').includes('operation_status') && item('remove').includes('DELETE'));
+  assert.ok(item('pause').includes('DISABLE'));
 });
 // r25-approval-effects fix round (the lead's review S3-1): the spending tick is asked for what the server offers. A summary that names the
 // spend effects (`spend_steps`) says which steps spend, so a status row alone (TikTok's operation_status DISABLE or DELETE) is no spending; a

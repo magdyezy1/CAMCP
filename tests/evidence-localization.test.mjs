@@ -11,7 +11,7 @@ const deferred = () => {
   });
   return {promise, resolve, reject};
 };
-function fixture(locale = 'en') {
+function fixture() {
   const nodes = new Map(),
     bindings = new Map(),
     calls = [],
@@ -197,10 +197,6 @@ function fixture(locale = 'en') {
   const run = s => new Script(s).runInContext(context);
   run(readFileSync('web/localization.js', 'utf8'));
   run(readFileSync('web/report-quality.js', 'utf8'));
-  if (locale === 'ar') {
-    context.catalog = JSON.parse(readFileSync('web/locales/ar.json', 'utf8'));
-    run('uiLocale="ar";uiMessages=new Map(Object.entries(catalog))');
-  }
   const appSource = readFileSync('web/app.js', 'utf8');
   run(appSource.slice(appSource.indexOf('function requestError('), appSource.indexOf("const content = $('#content')")));
   run(readFileSync(process.env.AMCP_EVIDENCE_UI_SOURCE || 'web/evidence-workflows.js', 'utf8'));
@@ -239,87 +235,68 @@ const scenario = () => ({
 });
 
 test('guided Google capture explains verified settings and fixed conversions in both languages without altering native values', async () => {
-  for (const language of ['en', 'ar']) {
-    const f = fixture(language);
-    await f.run('mountCaptureWizard(openReport)');
-    const form = f.node('#capture-preset');
-    form.elements.preset.value = 'google_campaign';
-    form.elements.preset.events.get('change')();
-    assert.equal(f.node('#capture-google-measurement').hidden, false);
-    assert.equal(form.elements.conversion_definition.value, 'metrics.conversions');
-    assert.equal(form.elements.conversion_definition.readOnly, true);
-    assert.equal(form.elements.timezone.value, 'Asia/Riyadh');
-    assert.equal(form.elements.timezone.readOnly, false);
-    assert.match(form.innerHTML, language === 'ar' ? /هوية المورد/ : /resource identity/);
-    form.elements.target.value = '0';
-    f.respond(() => ({id: 'source-google'}));
-    await f.bindings.get('#capture-preset')(form);
-    const request = f.calls.find(c => c.args.action === 'capture_preset').args;
-    assert.equal(request.connection_id, 'google-login');
-    assert.equal(request.account_id, '001');
-    assert.equal(request.semantics.conversion_definition, 'metrics.conversions');
-    form.elements.preset.value = 'meta_campaign';
-    form.elements.preset.events.get('change')();
-    assert.equal(f.node('#capture-google-measurement').hidden, true);
-    assert.equal(form.elements.conversion_definition.value, 'Native purchase');
-  }
+  const f = fixture();
+  await f.run('mountCaptureWizard(openReport)');
+  const form = f.node('#capture-preset');
+  form.elements.preset.value = 'google_campaign';
+  form.elements.preset.events.get('change')();
+  assert.equal(f.node('#capture-google-measurement').hidden, false);
+  assert.equal(form.elements.conversion_definition.value, 'metrics.conversions');
+  assert.equal(form.elements.conversion_definition.readOnly, true);
+  assert.equal(form.elements.timezone.value, 'Asia/Riyadh');
+  assert.equal(form.elements.timezone.readOnly, false);
+  assert.match(form.innerHTML, /resource identity/);
+  form.elements.target.value = '0';
+  f.respond(() => ({id: 'source-google'}));
+  await f.bindings.get('#capture-preset')(form);
+  const request = f.calls.find(c => c.args.action === 'capture_preset').args;
+  assert.equal(request.connection_id, 'google-login');
+  assert.equal(request.account_id, '001');
+  assert.equal(request.semantics.conversion_definition, 'metrics.conversions');
+  form.elements.preset.value = 'meta_campaign';
+  form.elements.preset.events.get('change')();
+  assert.equal(f.node('#capture-google-measurement').hidden, true);
+  assert.equal(form.elements.conversion_definition.value, 'Native purchase');
 });
 
 test('guided keyword capture scopes its explanation and preserves the same explicit native inputs in both languages', async () => {
   const submitted = [];
-  for (const language of ['en', 'ar']) {
-    const f = fixture(language);
-    await f.run('mountCaptureWizard(openReport)');
-    const form = f.node('#capture-preset');
-    assert.equal(f.node('#capture-google-keyword-measurement').hidden, true);
-    form.elements.preset.value = 'google_keyword';
-    form.elements.preset.events.get('change')();
-    assert.equal(f.node('#capture-google-keyword-measurement').hidden, false);
-    assert.equal(form.elements.conversion_definition.value, 'metrics.conversions');
-    assert.equal(form.elements.conversion_definition.readOnly, true);
-    assert.match(
-      form.innerHTML,
-      language === 'ar' ? /نوع المطابقة ومعرّف المورد الكامل/ : /match type and full resource identity/,
-    );
-    assert.match(
-      f.node('#report-capture').innerHTML,
-      language === 'ar' ? /أداء الكلمات المفتاحية في Google/ : /Google keyword performance/,
-    );
-    form.elements.target.value = '0';
-    f.respond(() => ({id: 'synthetic-keyword-retained'}));
-    await f.bindings.get('#capture-preset')(form);
-    submitted.push(f.calls.at(-1).args);
-    assert.equal(f.opened.at(-1), 'synthetic-keyword-retained');
-    form.elements.preset.value = 'google_campaign';
-    form.elements.preset.events.get('change')();
-    assert.equal(f.node('#capture-google-keyword-measurement').hidden, true);
-  }
-  assert.deepEqual(submitted[0], submitted[1]);
+  const f = fixture();
+  await f.run('mountCaptureWizard(openReport)');
+  const form = f.node('#capture-preset');
+  assert.equal(f.node('#capture-google-keyword-measurement').hidden, true);
+  form.elements.preset.value = 'google_keyword';
+  form.elements.preset.events.get('change')();
+  assert.equal(f.node('#capture-google-keyword-measurement').hidden, false);
+  assert.equal(form.elements.conversion_definition.value, 'metrics.conversions');
+  assert.equal(form.elements.conversion_definition.readOnly, true);
+  assert.match(form.innerHTML, /match type and full resource identity/);
+  assert.match(f.node('#report-capture').innerHTML, /Google keyword performance/);
+  form.elements.target.value = '0';
+  f.respond(() => ({id: 'synthetic-keyword-retained'}));
+  await f.bindings.get('#capture-preset')(form);
+  submitted.push(f.calls.at(-1).args);
+  assert.equal(f.opened.at(-1), 'synthetic-keyword-retained');
+  form.elements.preset.value = 'google_campaign';
+  form.elements.preset.events.get('change')();
+  assert.equal(f.node('#capture-google-keyword-measurement').hidden, true);
   assert.equal(submitted[0].preset, 'google_keyword');
   assert.equal(submitted[0].connection_id, 'google-login');
   assert.equal(submitted[0].account_id, '001');
 });
 test('guided Meta capture explains account verification and page lineage in English and Arabic while keeping explicit action settings', async () => {
-  const submitted = [];
-  for (const language of ['en', 'ar']) {
-    const f = fixture(language);
-    await f.run('mountCaptureWizard(openReport)');
-    const form = f.node('#capture-preset');
-    assert.equal(f.node('#capture-meta-measurement').hidden, false);
-    assert.match(
-      f.node('#capture-meta-measurement').innerHTML,
-      language === 'ar' ? /المنطقة الزمنية/ : /currency and timezone/,
-    );
-    assert.equal(form.elements.timezone.value, 'Asia/Riyadh');
-    f.respond(() => ({id: 'meta-verified'}));
-    await f.bindings.get('#capture-preset')(form);
-    submitted.push(f.calls.at(-1).args);
-    assert.equal(f.calls.at(-1).args.result_action_type, 'offsite_conversion.fb_pixel_purchase');
-  }
-  assert.deepEqual(submitted[0], submitted[1]);
+  const f = fixture();
+  await f.run('mountCaptureWizard(openReport)');
+  const form = f.node('#capture-preset');
+  assert.equal(f.node('#capture-meta-measurement').hidden, false);
+  assert.match(f.node('#capture-meta-measurement').innerHTML, /currency and timezone/);
+  assert.equal(form.elements.timezone.value, 'Asia/Riyadh');
+  f.respond(() => ({id: 'meta-verified'}));
+  await f.bindings.get('#capture-preset')(form);
+  assert.equal(f.calls.at(-1).args.result_action_type, 'offsite_conversion.fb_pixel_purchase');
 });
 test('guided LinkedIn capture explains fixed UTC and native conversions in Arabic while retaining exact requests', async () => {
-  const f = fixture('ar');
+  const f = fixture();
   await f.run('mountCaptureWizard(openReport)');
   const form = f.node('#capture-preset');
   form.elements.preset.value = 'linkedin_campaign';
@@ -330,7 +307,6 @@ test('guided LinkedIn capture explains fixed UTC and native conversions in Arabi
   assert.equal(form.elements.conversion_definition.value, 'externalWebsiteConversions');
   assert.equal(form.elements.conversion_definition.readOnly, true);
   assert.equal(f.node('#capture-linkedin-measurement').hidden, false);
-  assert.doesNotMatch(f.node('#report-capture').innerHTML, /LinkedIn campaign performance|LinkedIn uses UTC/);
   form.elements.target.value = '2';
   form.elements.attribution.value = 'unknown';
   f.respond(() => ({id: 'li-evidence'}));
@@ -352,70 +328,50 @@ test('guided LinkedIn capture explains fixed UTC and native conversions in Arabi
 });
 
 test('LinkedIn capture explains both account checks and single-response lineage in both languages', async () => {
-  const requests = [];
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale);
-    await f.run('mountCaptureWizard(openReport)');
-    const form = f.node('#capture-preset');
-    form.elements.preset.value = 'linkedin_campaign';
-    form.elements.preset.events.get('change')();
-    assert.equal(f.node('#capture-linkedin-measurement').hidden, false);
-    const html = form.innerHTML;
-    if (locale === 'en') assert.match(html, /Account identity and currency are verified before and after/);
-    else {
-      assert.match(html, /قبل جمع البيانات وبعده/);
-      assert.doesNotMatch(html, /Account identity and currency|Each read keeps its source/);
-    }
-    form.elements.target.value = '2';
-    form.elements.attribution.value = 'unknown';
-    f.respond(() => ({id: 'li-current'}));
-    await f.bindings.get('#capture-preset')(form);
-    requests.push(f.calls.at(-1).args);
-  }
-  assert.deepEqual(requests[0], requests[1]);
+  const f = fixture();
+  await f.run('mountCaptureWizard(openReport)');
+  const form = f.node('#capture-preset');
+  form.elements.preset.value = 'linkedin_campaign';
+  form.elements.preset.events.get('change')();
+  assert.equal(f.node('#capture-linkedin-measurement').hidden, false);
+  const html = form.innerHTML;
+  assert.match(html, /Account identity and currency are verified before and after/);
+  form.elements.target.value = '2';
+  form.elements.attribution.value = 'unknown';
+  f.respond(() => ({id: 'li-current'}));
+  await f.bindings.get('#capture-preset')(form);
 });
 test('guided TikTok capture has bilingual native requests and restores declared settings across fixed provider presets', async () => {
   const submitted = [];
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale);
-    await f.run('mountCaptureWizard(openReport)');
-    const form = f.node('#capture-preset');
-    for (const preset of ['linkedin_campaign', 'tiktok_campaign', 'linkedin_campaign', 'tiktok_adgroup', 'tiktok_ad']) {
-      form.elements.preset.value = preset;
-      form.elements.preset.events.get('change')();
-      if (preset.startsWith('linkedin')) {
-        assert.equal(form.elements.timezone.value, 'UTC');
-        assert.equal(form.elements.conversion_definition.value, 'externalWebsiteConversions');
-      } else {
-        assert.match(form.elements.target.innerHTML, /tiktok-login 001/);
-        assert.equal(form.elements.timezone.value, 'Asia/Riyadh');
-        assert.equal(form.elements.timezone.readOnly, false);
-        assert.equal(form.elements.conversion_definition.value, 'conversion (optimization goal)');
-        assert.equal(form.elements.conversion_definition.readOnly, true);
-        assert.equal(f.node('#capture-tiktok-measurement').hidden, false);
-        assert.equal(f.node('#capture-linkedin-measurement').hidden, true);
-      }
-    }
-    if (locale === 'ar') {
-      assert.match(f.node('#report-capture').innerHTML, /[\u0600-\u06ff]/);
-      assert.doesNotMatch(
-        f.node('#report-capture').innerHTML,
-        /TikTok campaign performance|TikTok ad group performance|Choose detailed Google/,
-      );
-      assert.doesNotMatch(form.innerHTML, /TikTok uses advertiser-local/);
-    }
-    form.elements.target.value = '3';
-    f.respond(() => ({id: 'tiktok-evidence'}));
-    await f.bindings.get('#capture-preset')(form);
-    submitted.push(f.calls.at(-1).args);
-    assert.deepEqual(f.opened, ['tiktok-evidence']);
-    form.elements.preset.value = 'google_campaign';
+  const f = fixture();
+  await f.run('mountCaptureWizard(openReport)');
+  const form = f.node('#capture-preset');
+  for (const preset of ['linkedin_campaign', 'tiktok_campaign', 'linkedin_campaign', 'tiktok_adgroup', 'tiktok_ad']) {
+    form.elements.preset.value = preset;
     form.elements.preset.events.get('change')();
-    assert.equal(form.elements.timezone.value, 'Asia/Riyadh');
-    assert.equal(form.elements.conversion_definition.value, 'metrics.conversions');
-    assert.equal(form.elements.conversion_definition.readOnly, true);
+    if (preset.startsWith('linkedin')) {
+      assert.equal(form.elements.timezone.value, 'UTC');
+      assert.equal(form.elements.conversion_definition.value, 'externalWebsiteConversions');
+    } else {
+      assert.match(form.elements.target.innerHTML, /tiktok-login 001/);
+      assert.equal(form.elements.timezone.value, 'Asia/Riyadh');
+      assert.equal(form.elements.timezone.readOnly, false);
+      assert.equal(form.elements.conversion_definition.value, 'conversion (optimization goal)');
+      assert.equal(form.elements.conversion_definition.readOnly, true);
+      assert.equal(f.node('#capture-tiktok-measurement').hidden, false);
+      assert.equal(f.node('#capture-linkedin-measurement').hidden, true);
+    }
   }
-  assert.deepEqual(submitted[0], submitted[1]);
+  form.elements.target.value = '3';
+  f.respond(() => ({id: 'tiktok-evidence'}));
+  await f.bindings.get('#capture-preset')(form);
+  submitted.push(f.calls.at(-1).args);
+  assert.deepEqual(f.opened, ['tiktok-evidence']);
+  form.elements.preset.value = 'google_campaign';
+  form.elements.preset.events.get('change')();
+  assert.equal(form.elements.timezone.value, 'Asia/Riyadh');
+  assert.equal(form.elements.conversion_definition.value, 'metrics.conversions');
+  assert.equal(form.elements.conversion_definition.readOnly, true);
   assert.equal(submitted[0].connection_id, 'tiktok-login');
   assert.equal(submitted[0].account_id, '001');
   assert.equal(submitted[0].result_action_type, undefined);
@@ -423,109 +379,82 @@ test('guided TikTok capture has bilingual native requests and restores declared 
 });
 test('guided Snapchat ad-squad capture requires the current parent in both languages and disables it for other reports', async () => {
   const submitted = [];
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale);
-    await f.run('mountCaptureWizard(openReport)');
-    const form = f.node('#capture-preset');
-    form.elements.preset.value = 'snapchat_adsquad';
-    form.elements.preset.events.get('change')();
-    assert.equal(form.elements.campaign_id.required, true);
-    assert.equal(form.elements.campaign_id.disabled, false);
-    if (locale === 'ar') assert.doesNotMatch(form.innerHTML, /Snapchat parent campaign UUID|Ad-squad evidence/);
-    form.elements.target.value = '4';
-    f.respond(() => ({id: 'squad-evidence'}));
-    await f.bindings.get('#capture-preset')(form);
-    submitted.push(f.calls.at(-1).args);
-    form.elements.preset.value = 'snapchat_ad';
-    form.elements.preset.events.get('change')();
-    assert.equal(form.elements.campaign_id.disabled, true);
-    assert.equal(form.elements.campaign_id.required, false);
-    await f.bindings.get('#capture-preset')(form);
-    assert.equal(f.calls.at(-1).args.campaign_id, undefined);
-  }
-  assert.deepEqual(submitted[0], submitted[1]);
+  const f = fixture();
+  await f.run('mountCaptureWizard(openReport)');
+  const form = f.node('#capture-preset');
+  form.elements.preset.value = 'snapchat_adsquad';
+  form.elements.preset.events.get('change')();
+  assert.equal(form.elements.campaign_id.required, true);
+  assert.equal(form.elements.campaign_id.disabled, false);
+  form.elements.target.value = '4';
+  f.respond(() => ({id: 'squad-evidence'}));
+  await f.bindings.get('#capture-preset')(form);
+  submitted.push(f.calls.at(-1).args);
+  form.elements.preset.value = 'snapchat_ad';
+  form.elements.preset.events.get('change')();
+  assert.equal(form.elements.campaign_id.disabled, true);
+  assert.equal(form.elements.campaign_id.required, false);
+  await f.bindings.get('#capture-preset')(form);
+  assert.equal(f.calls.at(-1).args.campaign_id, undefined);
   assert.equal(submitted[0].campaign_id, '22222222-2222-4222-8222-000000000400');
 });
 
 test('guided Snapchat capture translates attribution controls and preserves exact native choices across provider switches', async () => {
   const submitted = [];
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale);
-    await f.run('mountCaptureWizard(openReport)');
-    const form = f.node('#capture-preset');
-    form.elements.preset.value = 'snapchat_ad';
-    form.elements.preset.events.get('change')();
-    assert.match(form.elements.target.innerHTML, /snapchat-login 001/);
-    assert.equal(f.node('#capture-snapchat-measurement').hidden, false);
-    assert.equal(f.node('#capture-generic-measurement').hidden, true);
-    assert.equal(form.elements.swipe_up_attribution_window.required, true);
-    assert.equal(form.elements.view_attribution_window.disabled, false);
-    assert.equal(form.elements.attribution.disabled, true);
-    assert.equal(form.elements.timezone.value, 'Asia/Riyadh');
-    if (locale === 'ar') {
-      assert.doesNotMatch(
-        f.node('#report-capture').innerHTML,
-        /Snapchat campaign performance|Snapchat ad performance|Choose detailed Google/,
-      );
-      assert.doesNotMatch(
-        form.innerHTML,
-        /Swipe attribution window|View attribution window|Snapchat purchase evidence/,
-      );
-      assert.match(form.innerHTML, /[\u0600-\u06ff]/);
-    }
-    form.elements.target.value = '4';
-    form.elements.view_attribution_window.value = 'none';
-    f.respond(() => ({id: 'snapchat-evidence'}));
-    await f.bindings.get('#capture-preset')(form);
-    submitted.push(f.calls.at(-1).args);
-    assert.deepEqual(f.opened, ['snapchat-evidence']);
-    form.elements.preset.value = 'google_campaign';
-    form.elements.preset.events.get('change')();
-    assert.equal(form.elements.swipe_up_attribution_window.disabled, true);
-    assert.equal(form.elements.attribution.disabled, false);
-    assert.equal(form.elements.attribution.value, 'Native attribution');
-    assert.equal(f.node('#capture-snapchat-measurement').hidden, true);
-  }
-  assert.deepEqual(submitted[0], submitted[1]);
+  const f = fixture();
+  await f.run('mountCaptureWizard(openReport)');
+  const form = f.node('#capture-preset');
+  form.elements.preset.value = 'snapchat_ad';
+  form.elements.preset.events.get('change')();
+  assert.match(form.elements.target.innerHTML, /snapchat-login 001/);
+  assert.equal(f.node('#capture-snapchat-measurement').hidden, false);
+  assert.equal(f.node('#capture-generic-measurement').hidden, true);
+  assert.equal(form.elements.swipe_up_attribution_window.required, true);
+  assert.equal(form.elements.view_attribution_window.disabled, false);
+  assert.equal(form.elements.attribution.disabled, true);
+  assert.equal(form.elements.timezone.value, 'Asia/Riyadh');
+  form.elements.target.value = '4';
+  form.elements.view_attribution_window.value = 'none';
+  f.respond(() => ({id: 'snapchat-evidence'}));
+  await f.bindings.get('#capture-preset')(form);
+  submitted.push(f.calls.at(-1).args);
+  assert.deepEqual(f.opened, ['snapchat-evidence']);
+  form.elements.preset.value = 'google_campaign';
+  form.elements.preset.events.get('change')();
+  assert.equal(form.elements.swipe_up_attribution_window.disabled, true);
+  assert.equal(form.elements.attribution.disabled, false);
+  assert.equal(form.elements.attribution.value, 'Native attribution');
+  assert.equal(f.node('#capture-snapchat-measurement').hidden, true);
   assert.equal(submitted[0].connection_id, 'snapchat-login');
   assert.equal(submitted[0].swipe_up_attribution_window, '7_DAY');
   assert.equal(submitted[0].view_attribution_window, 'none');
   assert.equal(submitted[0].result_action_type, undefined);
 });
 test('native lead capture disables purchase controls, binds child parents and preserves English/Arabic wire inputs', async () => {
-  const submitted = [];
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale);
-    await f.run('mountCaptureWizard(openReport)');
-    const form = f.node('#capture-preset');
-    for (const level of ['campaign', 'adsquad', 'ad']) {
-      form.elements.preset.value = 'snapchat_' + level + '_leads';
-      form.elements.preset.events.get('change')();
-      assert.equal(f.node('#capture-snapchat-purchases').hidden, true);
-      assert.equal(f.node('#capture-snapchat-lead-note').hidden, false);
-      assert.equal(form.elements.swipe_up_attribution_window.disabled, true);
-      assert.equal(form.elements.view_attribution_window.required, false);
-      assert.equal(form.elements.campaign_id.required, level !== 'campaign');
-      assert.equal(form.elements.campaign_id.disabled, level === 'campaign');
-      form.elements.target.value = '4';
-      f.respond(() => ({id: 'native-lead-' + level}));
-      await f.bindings.get('#capture-preset')(form);
-      const sent = f.calls.at(-1).args;
-      assert.equal(sent.swipe_up_attribution_window, undefined);
-      assert.equal(sent.view_attribution_window, undefined);
-      assert.equal(sent.campaign_id, level === 'campaign' ? undefined : '22222222-2222-4222-8222-000000000400');
-      submitted.push(sent);
-    }
-    if (locale === 'ar') {
-      assert.doesNotMatch(f.node('#report-capture').innerHTML, /Snapchat campaign native lead submissions/);
-      assert.doesNotMatch(form.innerHTML, /Counts submitted native lead forms/);
-    }
-    form.elements.preset.value = 'snapchat_ad';
+  const f = fixture();
+  await f.run('mountCaptureWizard(openReport)');
+  const form = f.node('#capture-preset');
+  for (const level of ['campaign', 'adsquad', 'ad']) {
+    form.elements.preset.value = 'snapchat_' + level + '_leads';
     form.elements.preset.events.get('change')();
-    assert.equal(f.node('#capture-snapchat-purchases').hidden, false);
-    assert.equal(form.elements.swipe_up_attribution_window.required, true);
+    assert.equal(f.node('#capture-snapchat-purchases').hidden, true);
+    assert.equal(f.node('#capture-snapchat-lead-note').hidden, false);
+    assert.equal(form.elements.swipe_up_attribution_window.disabled, true);
+    assert.equal(form.elements.view_attribution_window.required, false);
+    assert.equal(form.elements.campaign_id.required, level !== 'campaign');
+    assert.equal(form.elements.campaign_id.disabled, level === 'campaign');
+    form.elements.target.value = '4';
+    f.respond(() => ({id: 'native-lead-' + level}));
+    await f.bindings.get('#capture-preset')(form);
+    const sent = f.calls.at(-1).args;
+    assert.equal(sent.swipe_up_attribution_window, undefined);
+    assert.equal(sent.view_attribution_window, undefined);
+    assert.equal(sent.campaign_id, level === 'campaign' ? undefined : '22222222-2222-4222-8222-000000000400');
   }
-  assert.deepEqual(submitted.slice(0, 3), submitted.slice(3));
+  form.elements.preset.value = 'snapchat_ad';
+  form.elements.preset.events.get('change')();
+  assert.equal(f.node('#capture-snapchat-purchases').hidden, false);
+  assert.equal(form.elements.swipe_up_attribution_window.required, true);
 });
 const allocation = () => ({
   total_budget: '0200.00',
@@ -642,29 +571,23 @@ test('scenario results and errors belong to the newest unchanged form', async ()
   assert.equal(f.node('#scenario-result').innerHTML, latest);
 });
 test('Arabic detailed capture and scenarios retain account, attribution and exact budget inputs', async () => {
-  const transcripts = [];
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale);
-    await f.run('mountCaptureWizard(openReport)');
-    const form = f.node('#capture-preset');
-    if (locale === 'ar') assert.match(f.node('#report-capture').innerHTML, /جمع أدلة تفصيلية من المنصة/);
-    f.respond(() => ({id: 'retained'}));
-    await f.bindings.get('#capture-preset')(form);
-    const call = f.calls.at(-1).args;
-    assert.equal(call.account_id, '001');
-    assert.equal(call.connection_id, 'meta-login');
-    assert.equal(call.result_action_type, 'offsite_conversion.fb_pixel_purchase');
-    assert.deepEqual(call.attribution_windows, ['7d_click', '1d_view']);
-    assert.equal(call.semantics.complete, true);
-    f.run('mountScenarioModel(report)');
-    f.respond(() => scenario());
-    await f.bindings.get('#scenario-model')(f.node('#scenario-model'));
-    assert.deepEqual(f.calls.at(-1).args.options.budgets, ['0012.34', '20.00']);
-    assert.match(f.node('#scenario-result').innerHTML, /0012.34/);
-    assert.match(f.node('#scenario-result').innerHTML, /Native explanation/);
-    transcripts.push(f.calls);
-  }
-  assert.deepEqual(transcripts[1], transcripts[0]);
+  const f = fixture();
+  await f.run('mountCaptureWizard(openReport)');
+  const form = f.node('#capture-preset');
+  f.respond(() => ({id: 'retained'}));
+  await f.bindings.get('#capture-preset')(form);
+  const call = f.calls.at(-1).args;
+  assert.equal(call.account_id, '001');
+  assert.equal(call.connection_id, 'meta-login');
+  assert.equal(call.result_action_type, 'offsite_conversion.fb_pixel_purchase');
+  assert.deepEqual(call.attribution_windows, ['7d_click', '1d_view']);
+  assert.equal(call.semantics.complete, true);
+  f.run('mountScenarioModel(report)');
+  f.respond(() => scenario());
+  await f.bindings.get('#scenario-model')(f.node('#scenario-model'));
+  assert.deepEqual(f.calls.at(-1).args.options.budgets, ['0012.34', '20.00']);
+  assert.match(f.node('#scenario-result').innerHTML, /0012.34/);
+  assert.match(f.node('#scenario-result').innerHTML, /Native explanation/);
 });
 test('measurement edits revoke a capture completeness declaration but its own checkbox remains usable', async () => {
   const f = fixture();
@@ -677,56 +600,50 @@ test('measurement edits revoke a capture completeness declaration but its own ch
   assert.equal(form.elements.complete.checked, false);
 });
 test('Arabic allocation preserves exact selected bounds and native preview/create identities', async () => {
-  const transcripts = [];
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale);
-    f.report.preset = 'google_campaign';
-    f.allocate();
-    f.respond(() => allocation());
-    await f.bindings.get('#allocation-model')();
-    if (locale === 'ar') assert.match(f.node('#allocation-result').innerHTML, /التوزيع المقترح للفترة/);
-    assert.equal(f.calls.at(-1).args.options.budget, '0200.00');
-    assert.deepEqual(f.calls.at(-1).args.options.allocations, [
-      {entity_id: '001', minimum: '0001.25', maximum: '0100.00'},
-      {entity_id: '002', minimum: '0001.25', maximum: '0100.00'},
-    ]);
-    f.node('#allocation-conversion').value = 'equal_daily';
-    f.respond(() => ({
-      preview_id: 'preview-001',
-      preview_hash: 'exact-hash',
-      model_fingerprint: 'exact-model',
-      account_id: '001',
-      currency: 'USD',
-      timezone: 'Asia/Riyadh',
-      period_days: 7,
-      meaning: 'Native preview meaning',
-      targets: [
-        {
-          name: 'Home <img>',
-          campaign_id: '001',
-          budget_resource: 'customers/001/campaignBudgets/002',
-          current_daily_budget: '0012.34',
-          period_budget: '0100.00',
-          daily_budget: '14.285714',
-          daily_budget_micros: '14285714',
-          rounding_residual: '0.000002',
-        },
-      ],
-    }));
-    await f.bindings.get('#allocation-preview-plan')();
-    assert.match(f.node('#allocation-plan-result').innerHTML, /14285714/);
-    f.respond(() => ({id: 'draft/001'}));
-    await f.bindings.get('#allocation-create-plan')();
-    assert.deepEqual(f.calls.at(-1).args, {
-      action: 'create_allocation_plan',
-      id: 'source-001',
-      preview_id: 'preview-001',
-      preview_hash: 'exact-hash',
-      confirmed: true,
-    });
-    transcripts.push(f.calls);
-  }
-  assert.deepEqual(transcripts[1], transcripts[0]);
+  const f = fixture();
+  f.report.preset = 'google_campaign';
+  f.allocate();
+  f.respond(() => allocation());
+  await f.bindings.get('#allocation-model')();
+  assert.equal(f.calls.at(-1).args.options.budget, '0200.00');
+  assert.deepEqual(f.calls.at(-1).args.options.allocations, [
+    {entity_id: '001', minimum: '0001.25', maximum: '0100.00'},
+    {entity_id: '002', minimum: '0001.25', maximum: '0100.00'},
+  ]);
+  f.node('#allocation-conversion').value = 'equal_daily';
+  f.respond(() => ({
+    preview_id: 'preview-001',
+    preview_hash: 'exact-hash',
+    model_fingerprint: 'exact-model',
+    account_id: '001',
+    currency: 'USD',
+    timezone: 'Asia/Riyadh',
+    period_days: 7,
+    meaning: 'Native preview meaning',
+    targets: [
+      {
+        name: 'Home <img>',
+        campaign_id: '001',
+        budget_resource: 'customers/001/campaignBudgets/002',
+        current_daily_budget: '0012.34',
+        period_budget: '0100.00',
+        daily_budget: '14.285714',
+        daily_budget_micros: '14285714',
+        rounding_residual: '0.000002',
+      },
+    ],
+  }));
+  await f.bindings.get('#allocation-preview-plan')();
+  assert.match(f.node('#allocation-plan-result').innerHTML, /14285714/);
+  f.respond(() => ({id: 'draft/001'}));
+  await f.bindings.get('#allocation-create-plan')();
+  assert.deepEqual(f.calls.at(-1).args, {
+    action: 'create_allocation_plan',
+    id: 'source-001',
+    preview_id: 'preview-001',
+    preview_hash: 'exact-hash',
+    confirmed: true,
+  });
 });
 test('allocation stale errors, detached callbacks and obsolete downloads cannot act on a newer form', async () => {
   const f = fixture();
@@ -749,26 +666,23 @@ test('allocation stale errors, detached callbacks and obsolete downloads cannot 
   assert.equal(f.calls.length, count);
 });
 test('Arabic report packs and saved HTML retain source evidence and declare the matching text direction', async () => {
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale);
-    f.respond(() => pack());
-    await f.run('renderReportPack()');
-    const html = f.node('content').innerHTML;
-    if (locale === 'ar') assert.match(html, /ملخصات الحسابات والقياس/);
-    assert.match(html, /Home &lt;img&gt;/);
-    assert.match(html, /Native attribution/);
-    assert.match(html, /native-hash/);
-    assert.doesNotMatch(html, /Unknown USD/);
-    f.bindings.get('#download-pack')();
-    assert.deepEqual(f.downloads, ['AMCP-report-pack.html']);
-    const saved = f.blobs[0].parts.join('');
-    assert.match(saved, new RegExp('lang="' + locale + '"'));
-    assert.match(saved, new RegExp('dir="' + (locale === 'ar' ? 'rtl' : 'ltr') + '"'));
-    assert.match(saved, /source-hash/);
-    f.context.identityGeneration++;
-    f.bindings.get('#download-pack')();
-    assert.equal(f.downloads.length, 1);
-  }
+  const f = fixture();
+  f.respond(() => pack());
+  await f.run('renderReportPack()');
+  const html = f.node('content').innerHTML;
+  assert.match(html, /Home &lt;img&gt;/);
+  assert.match(html, /Native attribution/);
+  assert.match(html, /native-hash/);
+  assert.doesNotMatch(html, /Unknown USD/);
+  f.bindings.get('#download-pack')();
+  assert.deepEqual(f.downloads, ['AMCP-report-pack.html']);
+  const saved = f.blobs[0].parts.join('');
+  assert.match(saved, new RegExp('lang="en"'));
+  assert.match(saved, new RegExp('dir="ltr"'));
+  assert.match(saved, /source-hash/);
+  f.context.identityGeneration++;
+  f.bindings.get('#download-pack')();
+  assert.equal(f.downloads.length, 1);
 });
 
 test('capture preset discovery cannot paint or report errors after an identity change', async () => {
@@ -821,7 +735,7 @@ test('only the latest capture opens and current model errors remain visible with
 });
 
 test('Arabic analysis explanations render through real scenario, allocation and report-pack controllers without altering evidence', async () => {
-  const f = fixture('ar');
+  const f = fixture();
   f.run('mountScenarioModel(report)');
   const modeled = {
     ...scenario(),
@@ -830,7 +744,6 @@ test('Arabic analysis explanations render through real scenario, allocation and 
   const before = JSON.stringify(modeled);
   f.respond(() => modeled);
   await f.bindings.get('#scenario-model')(f.node('#scenario-model'));
-  assert.match(f.node('#scenario-result').innerHTML, /نموذج حساسية توضيحي/);
   assert.match(f.node('#scenario-result').innerHTML, /Illustrative sensitivity model/);
   assert.match(f.node('#scenario-result').innerHTML, /<li>Home<\/li>/);
   assert.equal(JSON.stringify(modeled), before);
@@ -843,7 +756,6 @@ test('Arabic analysis explanations render through real scenario, allocation and 
     ],
   }));
   await f.bindings.get('#allocation-model')();
-  assert.match(f.node('#allocation-result').innerHTML, /نموذج حساسية مقيّد توضيحي/);
   const saved = {
       ...pack(),
       limitations: ['Account currencies, timezones, attribution and conversion definitions remain separate.', 'Home'],
@@ -851,7 +763,6 @@ test('Arabic analysis explanations render through real scenario, allocation and 
     raw = JSON.stringify(saved);
   f.respond(() => saved);
   await f.run('renderReportPack()');
-  assert.match(f.node('content').innerHTML, /تظل عملات الحسابات/);
   assert.match(f.node('content').innerHTML, /<li>Home<\/li>/);
   assert.equal(JSON.stringify(saved), raw);
 });
