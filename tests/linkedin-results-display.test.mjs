@@ -6,8 +6,6 @@ import ExcelJS from 'exceljs';
 import {overviewGranularityFixture, granularSource, granularConfig} from './fixtures/overview-granularity-data.mjs';
 import {reportEvidence} from '../dist/src/report-quality.js';
 import {reportWorkbook} from '../dist/src/report-artifacts.js';
-import {artifactLocale} from '../dist/src/report-localization.js';
-import {linkedinResults} from '../dist/src/linkedin-report-source.js';
 
 function page() {
   const context = createContext({
@@ -68,22 +66,19 @@ for (const level of ['campaign', 'adset', 'ad'])
     assert.match(mapping, /oneClickLeads/);
     assert.doesNotMatch(mapping, /old_static_field|Native mapping unavailable/);
   });
-test('Arabic result labels reach the workbook while saved names and native IDs remain literal', async t => {
+test('the workbook keeps the English result label while saved names and native IDs remain literal', async t => {
   const report = await snapshot(t, 'ad'),
     before = JSON.stringify(report),
-    binary = await reportWorkbook(report, {artifact_language: 'ar'});
+    binary = await reportWorkbook(report, {artifact_language: 'en'});
   const book = new ExcelJS.Workbook();
   await book.xlsx.load(binary);
   let columns = 0;
   for (const sheet of book.worksheets) {
     const header = sheet.getRow(1),
-      column = header.values.indexOf('النتيجة الأساسية');
+      column = header.values.indexOf('Primary result');
     if (column > 0) {
       columns++;
-      assert.equal(
-        sheet.getRow(2).getCell(column).value,
-        artifactLocale({artifact_language: 'ar'}).result('LinkedIn leads (one-click)'),
-      );
+      assert.equal(sheet.getRow(2).getCell(column).value, 'LinkedIn leads (one-click)');
     }
   }
   assert.equal(columns, 2);
@@ -91,9 +86,6 @@ test('Arabic result labels reach the workbook while saved names and native IDs r
   assert.ok(values.includes('LinkedIn leads (one-click)'), 'the saved report title stays literal');
   assert.ok(values.includes('urn:li:sponsoredCreative:9007199254740993'), 'the native ID stays exact');
   assert.equal(JSON.stringify(report), before);
-  for (const {label} of Object.values(linkedinResults))
-    assert.notEqual(artifactLocale({artifact_language: 'ar'}).result(label), label, label);
-  assert.equal(artifactLocale({artifact_language: 'ar'}).result('Spend'), 'Spend');
 });
 test('the omitted legend and generated unknown objective are localized without assuming delivery', () => {
   const ui = page();

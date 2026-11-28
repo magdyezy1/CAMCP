@@ -24,8 +24,7 @@ const amcpChartFS = 12,
   amcpChartTILE_CHANGE = 92,
   amcpChartKPI_SIZES = [22, 20, 18, 16, 14, 12],
   amcpChartRadius = 4,
-  amcpChartTexture = {period: 6, stripe: 2, dot: 1.2},
-  amcpChartArabic = /\p{Script=Arabic}/u;
+  amcpChartTexture = {period: 6, stripe: 2, dot: 1.2};
 const amcpChartR2 = value => Math.round(value * 100) / 100;
 const amcpChartClamp = (value, low, high) => Math.min(high, Math.max(low, value));
 
@@ -79,18 +78,11 @@ function amcpChartFigure(content, max) {
   const size = amcpChartKPI_SIZES.at(-1);
   return {text: amcpChartFit(content, max, size), size};
 }
-const amcpChartMonths = {
-  en: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'],
-  ar: ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'],
-};
-function amcpChartDate(iso, language, withYear) {
+const amcpChartMonths = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+function amcpChartDate(iso, withYear) {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
   if (!match || Number(match[2]) < 1 || Number(match[2]) > 12) return iso;
-  const month = amcpChartMonths[language][Number(match[2]) - 1],
-    day = String(Number(match[3]));
-  return language === 'ar'
-    ? `${day} ${month}${withYear ? ' ' + match[1] : ''}`
-    : `${month} ${day}${withYear ? ', ' + match[1] : ''}`;
+  return `${amcpChartMonths[Number(match[2]) - 1]} ${Number(match[3])}${withYear ? ', ' + match[1] : ''}`;
 }
 const amcpChartRatio = (value, max) => {
   const part = Number(value) / Number(max);
@@ -106,7 +98,6 @@ function amcpChartText(o, role, x, y, content, anchor, extra = {}) {
     anchor,
     size: extra.size ?? amcpChartFS,
     ...(extra.bold ? {bold: true} : {}),
-    rtl: o.language === 'ar' && amcpChartArabic.test(content),
     ...(extra.s === undefined ? {} : {s: extra.s}),
     ...(extra.i === undefined ? {} : {i: extra.i}),
     ...(extra.color === undefined ? {} : {color: extra.color}),
@@ -168,21 +159,6 @@ function amcpChartCrosses(p, q, box) {
     }
   }
   return true;
-}
-function amcpChartMirror(items, width) {
-  const flip = x => amcpChartR2(width - x),
-    side = round => (round === 'right' ? 'left' : round === 'left' ? 'right' : null);
-  return items.map(item => {
-    if (item.t === 'rect') return {...item, x: flip(item.x + item.w), round: side(item.round)};
-    if (item.t === 'line') return {...item, x1: flip(item.x1), x2: flip(item.x2)};
-    if (item.t === 'circle') return {...item, cx: flip(item.cx)};
-    if (item.t === 'polyline') return {...item, points: item.points.map(([x, y]) => [flip(x), y])};
-    return {
-      ...item,
-      x: flip(item.x),
-      anchor: item.anchor === 'left' ? 'right' : item.anchor === 'right' ? 'left' : 'center',
-    };
-  });
 }
 function amcpChartLegend(spec, o, y) {
   const items = [];
@@ -298,7 +274,7 @@ function amcpChartBars(spec, o) {
     if (target) items.push(amcpChartLine('target', px(target), y - 3, px(target), y + amcpChartBAR + 3, index));
   });
   items.push(...amcpChartValueAxis(o, scale, px, x0, top, bottom));
-  return {width: o.width, height: amcpChartR2(bottom + amcpChartAXIS), rtl: false, items};
+  return {width: o.width, height: amcpChartR2(bottom + amcpChartAXIS), items};
 }
 function amcpChartStacks(spec, o) {
   const x = spec.x,
@@ -370,17 +346,16 @@ function amcpChartStacks(spec, o) {
       );
   });
   items.push(...amcpChartValueAxis(o, scale, px, x0, top, bottom));
-  return {width: o.width, height: amcpChartR2(bottom + amcpChartAXIS), rtl: false, items};
+  return {width: o.width, height: amcpChartR2(bottom + amcpChartAXIS), items};
 }
 function amcpChartLines(spec, o) {
   const x = spec.x,
     series = spec.series[0],
     scale = spec.scale,
     count = x.items.length,
-    rtl = o.language === 'ar',
     axisWidth = Math.max(...scale.tick_labels.map(label => amcpChartTextWidth(label, amcpChartFS))) + 8,
-    plotLeft = rtl ? amcpChartPAD + 8 : amcpChartPAD + axisWidth + 4,
-    plotRight = rtl ? o.width - amcpChartPAD - axisWidth - 4 : o.width - amcpChartPAD - 8,
+    plotLeft = amcpChartPAD + axisWidth + 4,
+    plotRight = o.width - amcpChartPAD - 8,
     plotTop = 22,
     plotHeight = Math.round(amcpChartClamp(o.width * 0.38, 130, 210)),
     plotBottom = plotTop + plotHeight,
@@ -393,16 +368,7 @@ function amcpChartLines(spec, o) {
     items = [];
   scale.ticks.forEach((tick, index) => {
     items.push(amcpChartLine(index === 0 ? 'axis' : 'grid', plotLeft, py(tick), plotRight, py(tick)));
-    items.push(
-      amcpChartText(
-        o,
-        'tick',
-        rtl ? plotRight + 6 : plotLeft - 6,
-        py(tick) + 4,
-        scale.tick_labels[index],
-        rtl ? 'left' : 'right',
-      ),
-    );
+    items.push(amcpChartText(o, 'tick', plotLeft - 6, py(tick) + 4, scale.tick_labels[index], 'right'));
   });
   let segment = [];
   const joined = [];
@@ -454,15 +420,13 @@ function amcpChartLines(spec, o) {
     }
   }
   const withYear = x.items[0].key.slice(0, 4) !== x.items.at(-1).key.slice(0, 4),
-    dates = x.items.map((item, index) => ({x: px(index), text: amcpChartDate(item.label, o.language, withYear)}));
+    dates = x.items.map((item, index) => ({x: px(index), text: amcpChartDate(item.label, withYear)}));
   items.push(...amcpChartTickLabels(o, dates, plotBottom + 18, o.width));
-  return {width: o.width, height: amcpChartR2(plotBottom + amcpChartAXIS), rtl, items};
+  return {width: o.width, height: amcpChartR2(plotBottom + amcpChartAXIS), items};
 }
 function amcpChartTiles(spec, o) {
-  const rtl = o.language === 'ar',
-    columns = o.width >= 600 ? 5 : o.width >= 420 ? 3 : 2,
+  const columns = o.width >= 600 ? 5 : o.width >= 420 ? 3 : 2,
     cell = (o.width - 2 * amcpChartPAD - (columns - 1) * amcpChartGAP) / columns,
-    side = rtl ? 'right' : 'left',
     items = [];
   const caption = amcpChartWrap(o.t('Since the previous period'), cell, amcpChartFS, 2),
     changeOf = series =>
@@ -481,30 +445,29 @@ function amcpChartTiles(spec, o) {
   spec.series.forEach((series, s) => {
     const left = amcpChartPAD + (s % columns) * (cell + amcpChartGAP),
       top = amcpChartPAD + Math.floor(s / columns) * height,
-      at = rtl ? o.width - left : left,
       figure = amcpChartFigure(series.value_labels[0] ?? o.t('No data'), cell);
     items.push(
       amcpChartText(
         o,
         'kpi-label',
-        at,
+        left,
         top + 14,
         amcpChartFit(series.name_kind === 'label' ? o.t(series.name) : series.name, cell, amcpChartFS),
-        side,
+        'left',
         {s},
       ),
     );
-    items.push(amcpChartText(o, 'kpi-value', at, top + 40, figure.text, side, {size: figure.size, bold: true, s}));
+    items.push(amcpChartText(o, 'kpi-value', left, top + 40, figure.text, 'left', {size: figure.size, bold: true, s}));
     if (series.value_labels[0] && series.unit === 'currency' && series.currency)
-      items.push(amcpChartText(o, 'kpi-unit', at, top + 56, series.currency, side, {s}));
+      items.push(amcpChartText(o, 'kpi-unit', left, top + 56, series.currency, 'left', {s}));
     if (series.change) {
       const words = changeOf(series);
       words.forEach((line, index) =>
-        items.push(amcpChartText(o, 'kpi-change', at, top + 72 + amcpChartLINE * index, line, side, {s})),
+        items.push(amcpChartText(o, 'kpi-change', left, top + 72 + amcpChartLINE * index, line, 'left', {s})),
       );
       caption.forEach((line, index) =>
         items.push(
-          amcpChartText(o, 'kpi-caption', at, top + 72 + amcpChartLINE * (words.length + index), line, side, {s}),
+          amcpChartText(o, 'kpi-caption', left, top + 72 + amcpChartLINE * (words.length + index), line, 'left', {s}),
         ),
       );
     }
@@ -512,19 +475,16 @@ function amcpChartTiles(spec, o) {
   return {
     width: o.width,
     height: amcpChartR2(amcpChartPAD + Math.ceil(spec.series.length / columns) * height),
-    rtl,
     items,
   };
 }
-/** A bar's outline: square at the baseline, a quarter circle of 4px at each corner of the data end. */
+/** A bar's outline: square at the baseline, a quarter circle of 4px at each corner of the data end (the right end). */
 function amcpChartBarPath(item) {
   const r = amcpChartRadius,
     {x, y} = item,
     right = x + item.w,
     bottom = y + item.h;
-  return item.round === 'right'
-    ? `M${x},${y}H${right - r}A${r},${r} 0 0 1 ${right},${y + r}V${bottom - r}A${r},${r} 0 0 1 ${right - r},${bottom}H${x}Z`
-    : `M${right},${y}H${x + r}A${r},${r} 0 0 0 ${x},${y + r}V${bottom - r}A${r},${r} 0 0 0 ${x + r},${bottom}H${right}Z`;
+  return `M${x},${y}H${right - r}A${r},${r} 0 0 1 ${right},${y + r}V${bottom - r}A${r},${r} 0 0 1 ${right - r},${bottom}H${x}Z`;
 }
 /** The scene of a chart that is drawn, or null for one that is not (its notes and its table say why). */
 function amcpChartLayout(spec, options) {
@@ -532,8 +492,7 @@ function amcpChartLayout(spec, options) {
   if (spec.type === 'kpi') return amcpChartTiles(spec, options);
   if (!spec.x || !spec.scale || !spec.series.length) return null;
   if (spec.type === 'line') return amcpChartLines(spec, options);
-  const scene = spec.type === 'stacked_bar' ? amcpChartStacks(spec, options) : amcpChartBars(spec, options);
-  return options.language === 'ar' ? {...scene, rtl: true, items: amcpChartMirror(scene.items, scene.width)} : scene;
+  return spec.type === 'stacked_bar' ? amcpChartStacks(spec, options) : amcpChartBars(spec, options);
 }
 
 // ----- exact decimal text: a port of the parts of src/report-chart-scale.ts the table needs -----
@@ -542,7 +501,7 @@ function amcpChartParse(value) {
   return match ? {units: BigInt(match[1] + match[2] + (match[3] ?? '')), places: (match[3] ?? '').length} : null;
 }
 const amcpChartGroup = whole => whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-/** Grouped thousands, the value's own fraction without trailing zeros: Latin digits in both languages (D27). */
+/** Grouped thousands, the value's own fraction without trailing zeros: Latin digits (D27). */
 function amcpChartNumber(text) {
   const value = amcpChartParse(text);
   if (!value) return String(text);
@@ -795,12 +754,9 @@ function amcpChartDraw(svg, spec, scene, uid) {
             {
               x: item.x,
               y: item.y,
-              'text-anchor':
-                item.anchor === 'center' ? 'middle' : (item.anchor === 'left') !== item.rtl ? 'start' : 'end',
+              'text-anchor': item.anchor === 'center' ? 'middle' : item.anchor === 'left' ? 'start' : 'end',
               'font-size': item.size,
               'font-weight': item.bold ? 700 : undefined,
-              direction: item.rtl ? 'rtl' : undefined,
-              'unicode-bidi': item.rtl ? 'embed' : undefined,
               class: 'amcp-chart-text',
               'data-role': item.role,
               'data-hue': item.color === undefined ? undefined : amcpChartHue(item.color),
@@ -903,9 +859,8 @@ function amcpChartFigureOf(chart) {
     let marks = [],
       current = 0,
       scene = null;
-    const language = 'en',
-      // The tooltip of a mark: its words, hung from its bar when it has one.
-      tooltip = index => {
+    // The tooltip of a mark: its words, hung from its bar when it has one.
+    const tooltip = index => {
         const mark = marks[index];
         if (mark)
           amcpChartTip(
@@ -928,7 +883,7 @@ function amcpChartFigureOf(chart) {
       },
       hide = () => svg.querySelector('.amcp-chart-tip')?.remove();
     draw = width => {
-      scene = amcpChartLayout(chart, {width, language, t: uiText});
+      scene = amcpChartLayout(chart, {width, t: uiText});
       if (!scene) return;
       marks = amcpChartDraw(svg, chart, scene, uid);
       // A picture drawn again (the page changed width) keeps the keyboard's place.
@@ -957,9 +912,8 @@ function amcpChartFigureOf(chart) {
         hide();
         return;
       }
-      const rtlBars = scene.rtl && chart.type !== 'line',
-        forward = ['ArrowDown', rtlBars ? 'ArrowLeft' : 'ArrowRight'],
-        backward = ['ArrowUp', rtlBars ? 'ArrowRight' : 'ArrowLeft'];
+      const forward = ['ArrowDown', 'ArrowRight'],
+        backward = ['ArrowUp', 'ArrowLeft'];
       const target = forward.includes(event.key)
         ? Math.min(marks.length - 1, current + 1)
         : backward.includes(event.key)

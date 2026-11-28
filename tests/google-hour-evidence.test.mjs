@@ -66,22 +66,20 @@ test('retained hour search preserves complete totals/source and makes no new nat
   assert.equal(found.source_hash, out.source_hash);
   assert.equal(f.requests.length, before);
 });
-test('explicit first/last-hour workbook cells stay text in both languages without retained binaries or calls', async t => {
+test('explicit first/last-hour workbook cells stay text without retained binaries or calls', async t => {
   const f = fixture(t),
     out = ok(await f.call()),
     report = f.store.document(f.owner.tenantId, 'decision_report', out.id),
     before = f.requests.length;
-  for (const language of ['en', 'ar']) {
-    const wb = new ExcelJS.Workbook();
-    await wb.xlsx.load(await evidenceWorkbook({...report, id: out.id}, language));
-    const sheet = wb.getWorksheet('Native rows') ?? wb.worksheets.find(s => s.getRow(1).values.includes('native_hour'));
-    assert.ok(sheet);
-    const header = sheet.getRow(1).values,
-      at = header.indexOf('native_hour');
-    assert.ok(at > 0);
-    assert.equal(sheet.getRow(2).getCell(at).value, '0');
-    assert.equal(sheet.getRow(25).getCell(at).value, '23');
-  }
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(await evidenceWorkbook({...report, id: out.id}, 'en'));
+  const sheet = wb.getWorksheet('Native rows') ?? wb.worksheets.find(s => s.getRow(1).values.includes('native_hour'));
+  assert.ok(sheet);
+  const header = sheet.getRow(1).values,
+    at = header.indexOf('native_hour');
+  assert.ok(at > 0);
+  assert.equal(sheet.getRow(2).getCell(at).value, '0');
+  assert.equal(sheet.getRow(25).getCell(at).value, '23');
   assert.equal(f.requests.length, before);
 });
 test('same campaign/hour across distinct days is retained and absent categories never acquire invented zero rows', async t => {

@@ -64,7 +64,7 @@ export function chartSvg(spec: ChartSpec, options: ChartSvgOptions): string | nu
   const {locale} = options,
     colors: ChartColors = chartPalette[options.theme],
     width = chartSvgWidth(options.width),
-    scene = chartLayout(spec, {width, language: locale.language, t: locale.text});
+    scene = chartLayout(spec, {width, t: locale.text});
   if (!scene) return null;
   const uid = 'amcp-' + identity(spec.id + ':' + options.theme),
     texture = options.texture === true,
@@ -131,7 +131,6 @@ export function chartSvg(spec: ChartSpec, options: ChartSvgOptions): string | nu
             );
       }
       case 'text': {
-        const start = (item.anchor === 'left') !== item.rtl;
         // A label inside a patterned fill has a halo of the fill's colour, so the stripes do not run through its letters.
         const halo = texture && item.role === 'inside' && item.color !== 0;
         return element(
@@ -139,12 +138,10 @@ export function chartSvg(spec: ChartSpec, options: ChartSvgOptions): string | nu
           {
             x: item.x,
             y: item.y,
-            'text-anchor': item.anchor === 'center' ? 'middle' : start ? 'start' : 'end',
+            'text-anchor': item.anchor === 'center' ? 'middle' : item.anchor === 'left' ? 'start' : 'end',
             'font-size': item.size,
             'font-weight': item.bold ? 700 : undefined,
             fill: chartTextInk(colors, item),
-            direction: item.rtl ? 'rtl' : undefined,
-            'unicode-bidi': item.rtl ? 'embed' : undefined,
             stroke: halo ? hueColor(colors, item.color ?? null) : undefined,
             'stroke-width': halo ? 3 : undefined,
             'stroke-linejoin': halo ? 'round' : undefined,
@@ -204,8 +201,7 @@ export function chartSvg(spec: ChartSpec, options: ChartSvgOptions): string | nu
         'aria-labelledby': `${uid}-t ${uid}-d`,
         lang: locale.language,
         // The marks are placed physically (x grows to the right): the picture does not inherit the direction of a
-        // right-to-left page it is embedded in, which would turn every text-anchor around. A text that reads right to
-        // left says so itself.
+        // right-to-left page it is embedded in, which would turn every text-anchor around.
         direction: 'ltr',
         'font-family': fontFamily,
       },

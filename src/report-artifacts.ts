@@ -73,7 +73,7 @@ function summaryCoverage(
     summary,
     lines:
       report.config?.contract_version === overviewConfigV4
-        ? reportCoverageLines(summary, fields, locale.language, metric => locale.metric(metric, custom))
+        ? reportCoverageLines(summary, fields, metric => locale.metric(metric, custom))
         : [],
   }));
 }
@@ -86,14 +86,13 @@ function levelChecks(report: JsonObject, locale: ReturnType<typeof artifactLocal
       locale.text(
         reportSource(platform)?.overview?.levels?.find((item: JsonObject) => item.id === level)?.label ?? level,
       ),
-    metricName = (metric: string) =>
-      locale.rtl ? locale.metric(metric, new Set()) : (metricDefinitions[metric]?.label ?? metric);
+    metricName = (metric: string) => metricDefinitions[metric]?.label ?? metric;
   return (report.config?.sources ?? []).map((selected: JsonObject) => {
     const found = (report.sources ?? []).find((s: JsonObject) =>
       ['platform', 'connection_id', 'account_id'].every(k => s.source?.[k] === selected[k]),
     );
     return found && report.config?.contract_version === overviewConfigV4
-      ? reportLevelCheckLines(found, locale.language, levelName, metricName).map(line => line.text)
+      ? reportLevelCheckLines(found, levelName, metricName).map(line => line.text)
       : [];
   }) as string[][];
 }
@@ -112,7 +111,7 @@ export async function reportWorkbook(report: JsonObject, presentation: JsonObjec
   const pack = reportPack(report),
     style = presentationStyle(presentation),
     rows = report.rows,
-    locale = artifactLocale(style),
+    locale = artifactLocale(),
     t = locale.text,
     custom = new Set<string>((report.config.custom_metrics ?? []).map((m: JsonObject) => m.id)),
     coverage = summaryCoverage(report, pack.summary, locale, reportTableFields(report), custom),
@@ -181,8 +180,8 @@ export async function reportWorkbook(report: JsonObject, presentation: JsonObjec
         'Coverage',
         summaryIdentity(item.summary, pack.platform_names) + ': ' + item.lines.join('; '),
       ]),
-      ...(covered.length ? [['Coverage', reportCoverageHelp(locale.language)]] : []),
-      ...(kept ? [['Precision', keptAsTextNote(kept, locale.language)]] : []),
+      ...(covered.length ? [['Coverage', reportCoverageHelp()]] : []),
+      ...(kept ? [['Precision', keptAsTextNote(kept)]] : []),
       ['Snapshot ID', pack.snapshot_id],
       ['Collected at', new Date(pack.created_at ?? 0).toISOString()],
       ['Source rows', pack.row_count],
@@ -254,7 +253,7 @@ export async function reportWorkbook(report: JsonObject, presentation: JsonObjec
   const detailed = rows.some((row: JsonObject) => row.entity_level && row.entity_level !== 'campaign');
   sheet(
     detailed ? 'Entity rows' : 'Campaign rows',
-    reportTable(report, Date.now(), 2, style),
+    reportTable(report, Date.now(), 2),
     [18, 22, 24, 48, 20, 12, 28, 18, 18],
     detailed ? 16 : 10,
     metrics.length,
@@ -317,7 +316,7 @@ export async function reportWorkbook(report: JsonObject, presentation: JsonObjec
   book.modified = book.created;
   for (const {name, values, widths, metricStart, metricCount} of sheets) {
     const s = book.addWorksheet(name, {
-      views: [{state: 'frozen', ySplit: 1, ...(locale.rtl ? {rightToLeft: true} : {})}],
+      views: [{state: 'frozen', ySplit: 1}],
       properties: {defaultRowHeight: 24},
       pageSetup: {
         orientation: 'landscape',
@@ -331,7 +330,7 @@ export async function reportWorkbook(report: JsonObject, presentation: JsonObjec
     s.columns = values[0]!.map((_, i) => ({
       width: widths[i] ?? 22,
       style: {
-        alignment: {vertical: 'top', wrapText: true, ...(locale.rtl ? {readingOrder: 'ltr' as const} : {})},
+        alignment: {vertical: 'top', wrapText: true},
         ...(i + 1 >= metricStart && i + 1 < metricStart + metricCount ? {numFmt: '#,##0.00;[Red](#,##0.00);0'} : {}),
       },
     }));
@@ -347,18 +346,11 @@ export async function reportWorkbook(report: JsonObject, presentation: JsonObjec
           ),
         ),
       );
-      if (locale.rtl)
-        r.eachCell(c => {
-          c.alignment = {
-            ...c.alignment,
-            readingOrder: /[\p{Script=Arabic}]/u.test(String(c.value ?? '')) ? 'rtl' : 'ltr',
-          };
-        });
       if (i === 0) {
         r.height = 32;
         r.eachCell(c => {
           c.fill = {type: 'pattern', pattern: 'solid', fgColor: {argb: 'FF' + accent}};
-          c.font = {name: locale.rtl ? 'Arial' : 'Calibri', size: 11, bold: true, color: {argb: 'FFFFFFFF'}};
+          c.font = {name: 'Calibri', size: 11, bold: true, color: {argb: 'FFFFFFFF'}};
         });
       } else {
         let lines = 1;
@@ -366,7 +358,7 @@ export async function reportWorkbook(report: JsonObject, presentation: JsonObjec
           lines = Math.max(lines, Math.ceil(String(c.value ?? '').length / ((widths[column - 1] ?? 22) * 0.9)));
         });
         r.height = Math.min(180, Math.max(24, lines * 15));
-        r.font = {name: locale.rtl ? 'Arial' : 'Calibri', size: 11};
+        r.font = {name: 'Calibri', size: 11};
         if (i % 2 === 1)
           r.eachCell(c => {
             c.fill = {type: 'pattern', pattern: 'solid', fgColor: {argb: 'FFF1F4F8'}};
@@ -385,7 +377,7 @@ export async function reportWorkbook(report: JsonObject, presentation: JsonObjec
 export async function reportPdf(report: JsonObject, presentation: JsonObject = {}) {
   const pack = reportPack(report),
     style = presentationStyle(presentation),
-    locale = artifactLocale(style),
+    locale = artifactLocale(),
     t = locale.text;
   if (pack.summary.length > limits.pdf_groups) exceeded('PDF measurement groups');
   const checks = levelChecks(report, locale),
@@ -446,9 +438,10 @@ export async function reportPdf(report: JsonObject, presentation: JsonObject = {
         'This report contains a character outside the embedded PDF font. Use Excel or HTML to preserve the complete text.',
       );
     doc.fontSize(size).fillColor(color);
-    // A text with a combining mark is drawn by drawPdfText as Arabic is: fontkit cannot place a mark after a no-break space, and
-    // PDFKit's own text call throws for it where drawPdfText shapes the run again without mark placement (P2B-02).
-    if (locale.rtl || /[\p{Script=Arabic}\p{M}]/u.test(s)) drawPdfText(doc, s, locale.rtl);
+    // A text with Arabic letters, which a provider's name may have, or with a combining mark is drawn by drawPdfText: it shapes
+    // the letters, and fontkit cannot place a mark after a no-break space, where PDFKit's own text call throws and drawPdfText
+    // shapes the run again without mark placement (P2B-02).
+    if (/[\p{Script=Arabic}\p{M}]/u.test(s)) drawPdfText(doc, s, false);
     else doc.text(s, {width: 507, lineGap: 3});
   };
   const room = (height: number) => {
@@ -460,8 +453,7 @@ export async function reportPdf(report: JsonObject, presentation: JsonObject = {
       : typeof v === 'number'
         ? v.toLocaleString('en-US', {maximumFractionDigits: 4})
         : String(v);
-  const isolated = (v: unknown) => (locale.rtl ? '\u2068' + String(v) + '\u2069' : String(v));
-  const measure = (v: unknown, suffix = '') => isolated(amount(v) + suffix);
+  const measure = (v: unknown, suffix = '') => amount(v) + suffix;
   try {
     text(style.brand_name || pack.client_name || t('AMCP REPORT'), 12, style.accent_color);
     doc.moveDown(0.4);
@@ -473,7 +465,7 @@ export async function reportPdf(report: JsonObject, presentation: JsonObject = {
       10,
       style.accent_color,
     );
-    text(t('Collected') + ' ' + isolated(new Date(pack.created_at ?? 0).toISOString()), 9);
+    text(t('Collected') + ' ' + new Date(pack.created_at ?? 0).toISOString(), 9);
     for (const label of new Set<string>(report.rows.map(reportRollupLabel).filter(Boolean))) text(t(label), 10);
     doc.moveDown(0.5);
     if (pack.state === 'partial') {
@@ -509,11 +501,11 @@ export async function reportPdf(report: JsonObject, presentation: JsonObject = {
       text(
         t('Attribution') +
           ': ' +
-          isolated(s.attribution) +
+          s.attribution +
           ' | ' +
           t('Result') +
           ': ' +
-          isolated(locale.result(s.result_definition)) +
+          locale.result(s.result_definition) +
           ' | ' +
           t(s.complete ? 'Complete' : 'Incomplete'),
         9,
@@ -537,15 +529,18 @@ export async function reportPdf(report: JsonObject, presentation: JsonObject = {
         t('Conversions') +
           ' ' +
           measure(s.metrics.conversions) +
-          '   |   ' +
-          isolated('CPA ' + amount(s.metrics.cpa) + ' ' + (s.currency ?? '')) +
-          '   |   ' +
-          isolated('CTR ' + amount(s.metrics.ctr) + (s.metrics.ctr === null || s.metrics.ctr === undefined ? '' : '%')),
+          '   |   CPA ' +
+          amount(s.metrics.cpa) +
+          ' ' +
+          (s.currency ?? '') +
+          '   |   CTR ' +
+          amount(s.metrics.ctr) +
+          (s.metrics.ctr === null || s.metrics.ctr === undefined ? '' : '%'),
         10,
       );
-      for (const m of pack.custom_metrics) text(isolated(m.label) + ': ' + measure(s.metrics[m.id]), 9);
+      for (const m of pack.custom_metrics) text(m.label + ': ' + measure(s.metrics[m.id]), 9);
       // A figure calculated from some of its rows says so beside the figures it qualifies (F-L5-01).
-      for (const line of lines) text(isolated(line), 9, '#9A4A12');
+      for (const line of lines) text(line, 9, '#9A4A12');
       doc.moveDown(style.template === 'compact' ? 0.6 : 1.1);
     }
     // The charts the snapshot stored when it finished (V2-EXP-01): none for a report from before they existed.
@@ -565,9 +560,9 @@ export async function reportPdf(report: JsonObject, presentation: JsonObject = {
       const check = checks[index] ?? [];
       room(75 + 12 * check.length);
       text(s.platform + ' | ' + s.account_id + ' | ' + s.status + ' | ' + amount(s.row_count) + ' ' + t('rows'), 11);
-      if (s.error) text(t('Source error') + ': ' + isolated(s.error.code), 9, '#9A4A12');
+      if (s.error) text(t('Source error') + ': ' + s.error.code, 9, '#9A4A12');
       // Whether the levels of this source agree, and where they do not, by how much (F-L5-05).
-      for (const line of check) text(isolated(line), 9);
+      for (const line of check) text(line, 9);
       doc.moveDown(0.4);
     }
     room(160);
@@ -577,7 +572,7 @@ export async function reportPdf(report: JsonObject, presentation: JsonObject = {
       for (const note of pack.notes) text('- ' + t(note), 9);
     }
     for (const limitation of pack.limitations) text('- ' + t(limitation), 9);
-    if (coverage.some(item => item.lines.length)) text('- ' + reportCoverageHelp(locale.language), 9);
+    if (coverage.some(item => item.lines.length)) text('- ' + reportCoverageHelp(), 9);
     text(
       t(
         'Full source evidence is embedded as source-evidence.json. Campaign rows are available in the Excel and CSV downloads.',
@@ -585,8 +580,8 @@ export async function reportPdf(report: JsonObject, presentation: JsonObject = {
       9,
     );
     doc.moveDown(0.5);
-    text(t('Snapshot') + ': ' + isolated(pack.snapshot_id), 8);
-    text(t('Source hash') + ': ' + isolated(pack.source_hash), 8);
+    text(t('Snapshot') + ': ' + pack.snapshot_id, 8);
+    text(t('Source hash') + ': ' + pack.source_hash, 8);
     if (style.footer) {
       doc.moveDown(0.5);
       text(style.footer, 9);
@@ -607,7 +602,7 @@ export async function reportPdf(report: JsonObject, presentation: JsonObject = {
         .text('AMCP | ' + (i + 1) + ' / ' + pages.count, 44, doc.page.height - 35, {
           lineBreak: false,
           width: 507,
-          align: locale.rtl ? 'right' : 'left',
+          align: 'left',
         });
       doc.page.margins.bottom = bottom;
     }

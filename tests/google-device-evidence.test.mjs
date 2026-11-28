@@ -302,36 +302,34 @@ test('optional manual device mapping keeps missing cells unknown and unmapped ro
   assert.equal(ok(await f.call({action: 'get', id: plain.id, row_query: 'CONNECTED_TV'})).matched_row_count, 0);
 });
 
-test('bilingual device workbooks preserve all rows and append only the mapped literal native_device column', async t => {
+test('device workbooks preserve all rows and append only the mapped literal native_device column', async t => {
   const f = fixture(t),
     out = ok(await f.call()),
     saved = f.store.document(f.owner.tenantId, 'decision_report', out.id);
-  for (const language of ['en', 'ar']) {
-    const book = new ExcelJS.Workbook();
-    await book.xlsx.load(await evidenceWorkbook({...saved, id: out.id}, language));
-    const sheet = book.worksheets[1];
-    assert.equal(sheet.columnCount, 12);
-    assert.equal(sheet.rowCount, 9);
-    assert.equal(sheet.getCell('L1').value, 'native_device');
-    for (let i = 0; i < out.rows.length; i++) {
-      assert.equal(sheet.getCell(i + 2, 1).value, out.rows[i].entity_id);
-      assert.equal(sheet.getCell(i + 2, 12).value, out.rows[i].native_device);
-      assert.equal(sheet.getCell(i + 2, 12).alignment.readingOrder, 'ltr');
-    }
-    assert.equal(sheet.getCell('B2').value, 'رمضان Home <img>');
-    assert.equal(sheet.getCell('E2').value, '9007199254.740993');
-    assert.equal(sheet.getCell('H3').value, '0');
-    assert.equal(sheet.getCell('H4').value, null);
-    assert.equal(Boolean(sheet.views[0].rightToLeft), language === 'ar');
-    const both = {
-      ...saved,
-      mapping: {...saved.mapping, keyword_match_type: '/keyword/matchType'},
-      rows: saved.rows.map(r => ({...r, keyword_match_type: 'EXACT'})),
-    };
-    const combined = new ExcelJS.Workbook();
-    await combined.xlsx.load(await evidenceWorkbook({...both, id: out.id}, language));
-    assert.equal(combined.worksheets[1].columnCount, 13);
-    assert.equal(combined.worksheets[1].getCell('L1').value, 'keyword_match_type');
-    assert.equal(combined.worksheets[1].getCell('M1').value, 'native_device');
+  const book = new ExcelJS.Workbook();
+  await book.xlsx.load(await evidenceWorkbook({...saved, id: out.id}, 'en'));
+  const sheet = book.worksheets[1];
+  assert.equal(sheet.columnCount, 12);
+  assert.equal(sheet.rowCount, 9);
+  assert.equal(sheet.getCell('L1').value, 'native_device');
+  for (let i = 0; i < out.rows.length; i++) {
+    assert.equal(sheet.getCell(i + 2, 1).value, out.rows[i].entity_id);
+    assert.equal(sheet.getCell(i + 2, 12).value, out.rows[i].native_device);
+    assert.equal(sheet.getCell(i + 2, 12).alignment.readingOrder, 'ltr');
   }
+  assert.equal(sheet.getCell('B2').value, 'رمضان Home <img>');
+  assert.equal(sheet.getCell('E2').value, '9007199254.740993');
+  assert.equal(sheet.getCell('H3').value, '0');
+  assert.equal(sheet.getCell('H4').value, null);
+  assert.equal(Boolean(sheet.views[0].rightToLeft), false);
+  const both = {
+    ...saved,
+    mapping: {...saved.mapping, keyword_match_type: '/keyword/matchType'},
+    rows: saved.rows.map(r => ({...r, keyword_match_type: 'EXACT'})),
+  };
+  const combined = new ExcelJS.Workbook();
+  await combined.xlsx.load(await evidenceWorkbook({...both, id: out.id}, 'en'));
+  assert.equal(combined.worksheets[1].columnCount, 13);
+  assert.equal(combined.worksheets[1].getCell('L1').value, 'keyword_match_type');
+  assert.equal(combined.worksheets[1].getCell('M1').value, 'native_device');
 });

@@ -137,7 +137,7 @@ export function coverageNotes(group: JsonObject[], metrics: string[]): ChartNote
   return reportCoverageNotes(source, metrics).map(note => ({
     kind: 'coverage' as const,
     ...note,
-    text: reportCoverageLine(note, metricLabels[note.metric] ?? note.metric, 'en'),
+    text: reportCoverageLine(note, metricLabels[note.metric] ?? note.metric),
   }));
 }
 /**

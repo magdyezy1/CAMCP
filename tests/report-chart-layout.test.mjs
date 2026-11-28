@@ -1,7 +1,7 @@
 // V2-EXP-01: the geometry every renderer draws. One layout turns a chart spec into marks with coordinates (bars from the
 // baseline, a line over periods, a stack of segments, a grid of key figures); the SVG, the PDF and the page draw that scene,
-// so what these tests pin - bars start at zero, nothing leaves the chart, a short period is a hollow mark off the line, the
-// layout mirrors in Arabic while time stays left to right - holds for all three.
+// so what these tests pin - bars start at zero, nothing leaves the chart, a short period is a hollow mark off the line, time
+// runs left to right - holds for all three.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -31,8 +31,7 @@ import {
   weekly,
 } from './helpers/chart-specimens.mjs';
 
-const layout = (spec, width = 480, language = 'en') =>
-  chartLayout(spec, {width, language, t: text => (language === 'ar' ? 'ع:' + text : text)});
+const layout = (spec, width = 480) => chartLayout(spec, {width, t: text => text});
 const marks = (scene, role) => scene.items.filter(item => item.role === role);
 const r2 = value => Math.round(value * 100) / 100;
 
@@ -86,17 +85,11 @@ test('text is measured by one function, and a label that is too long is cut with
   assert.equal(fitChartText('x', 3, 12), '…', 'not even one letter fits: only the ellipsis');
 });
 
-test('dates read as month and day in English and Arabic, with Latin digits, and with the year when a series spans years', () => {
-  assert.equal(chartDateLabel('2026-09-07', 'en', false), 'Sep 7');
-  assert.equal(chartDateLabel('2026-09-07', 'en', true), 'Sep 7, 2026');
-  assert.equal(chartDateLabel('2026-12-31', 'ar', false), '31 ديسمبر');
-  assert.equal(chartDateLabel('2027-01-02', 'ar', true), '2 يناير 2027');
-  assert.equal(chartDateLabel('not a date', 'en', false), 'not a date');
-  assert.equal(
-    chartDateLabel('2026-13-01', 'en', false),
-    '2026-13-01',
-    'a month that does not exist is left as it came',
-  );
+test('dates read as month and day, with Latin digits, and with the year when a series spans years', () => {
+  assert.equal(chartDateLabel('2026-09-07', false), 'Sep 7');
+  assert.equal(chartDateLabel('2026-09-07', true), 'Sep 7, 2026');
+  assert.equal(chartDateLabel('not a date', false), 'not a date');
+  assert.equal(chartDateLabel('2026-13-01', false), '2026-13-01', 'a month that does not exist is left as it came');
 });
 
 test('bars start at the baseline and their lengths are the values’ shares of the scale, exactly', () => {
@@ -161,41 +154,38 @@ const everyShape = () => ({
   'big tiles': bigTilesSpec(),
 });
 
-test('nothing leaves the chart: every mark lies inside the width at every width down to a phone, for every shape and both languages', () => {
+test('nothing leaves the chart: every mark lies inside the width at every width down to a phone, for every shape', () => {
   for (const [name, spec] of Object.entries(everyShape()))
-    for (const language of ['en', 'ar'])
-      for (const width of [320, 375, 480, 640, 960]) {
-        const scene = layout(spec, width, language);
-        assert.equal(scene.width, width);
-        assert.ok(scene.items.length > 0, `${name} ${language} ${width}`);
-        for (const item of scene.items) {
-          const box = boundsOf(item);
-          const where = `${name} ${language} ${width} ${item.role} ${JSON.stringify(item).slice(0, 140)}`;
-          assert.ok(box.left >= -0.01 && box.right <= width + 0.01, where);
-          assert.ok(box.top >= -0.01 && box.bottom <= scene.height + 0.01, where + ' (vertical)');
-        }
+    for (const width of [320, 375, 480, 640, 960]) {
+      const scene = layout(spec, width);
+      assert.equal(scene.width, width);
+      assert.ok(scene.items.length > 0, `${name} ${width}`);
+      for (const item of scene.items) {
+        const box = boundsOf(item);
+        const where = `${name} ${width} ${item.role} ${JSON.stringify(item).slice(0, 140)}`;
+        assert.ok(box.left >= -0.01 && box.right <= width + 0.01, where);
+        assert.ok(box.top >= -0.01 && box.bottom <= scene.height + 0.01, where + ' (vertical)');
       }
+    }
 });
 
-test('no text lies over another text, at every width down to a phone, for every shape and both languages', () => {
+test('no text lies over another text, at every width down to a phone, for every shape', () => {
   for (const [name, spec] of Object.entries(everyShape()))
-    for (const language of ['en', 'ar'])
-      for (const width of [320, 375, 480, 640, 960])
-        assert.deepEqual(textOverlaps(layout(spec, width, language)), [], `${name} ${language} ${width}`);
+    for (const width of [320, 375, 480, 640, 960])
+      assert.deepEqual(textOverlaps(layout(spec, width)), [], `${name} ${width}`);
 });
 
-test('the names of bars and stacks start a little clear of the baseline, never touching it, in both languages', () => {
+test('the names of bars and stacks start a little clear of the baseline, never touching it', () => {
   for (const [name, spec] of Object.entries({bars: barsSpec(), cost: costSpec(), stack: stackSpec()}))
-    for (const language of ['en', 'ar'])
-      for (const width of [320, 640]) {
-        const scene = layout(spec, width, language),
-          [axis] = marks(scene, 'axis');
-        for (const label of marks(scene, 'label'))
-          assert.ok(
-            Math.abs(label.x - axis.x1) >= 4,
-            `${name} ${language} ${width}: "${label.text}" starts ${Math.abs(label.x - axis.x1)}px from the baseline`,
-          );
-      }
+    for (const width of [320, 640]) {
+      const scene = layout(spec, width),
+        [axis] = marks(scene, 'axis');
+      for (const label of marks(scene, 'label'))
+        assert.ok(
+          Math.abs(label.x - axis.x1) >= 4,
+          `${name} ${width}: "${label.text}" starts ${Math.abs(label.x - axis.x1)}px from the baseline`,
+        );
+    }
 });
 
 test('a name that does not fit is cut with an ellipsis on a phone and whole where there is room', () => {
@@ -207,98 +197,55 @@ test('a name that does not fit is cut with an ellipsis on a phone and whole wher
   assert.equal(spec.x.items[0].label, hostile[0]);
 });
 
-test('in Arabic the layout mirrors: bars grow from the right, labels sit at the right edge, and names are translated', () => {
+test('bars grow from the left: their names sit at the left edge and the rounded data end is on the right', () => {
   const spec = of(charts(campaigns([100, 50, 25])), 'spend_by_entity')[0],
-    en = layout(spec, 480, 'en'),
-    ar = layout(spec, 480, 'ar');
-  assert.equal(ar.rtl, true);
-  assert.equal(en.rtl, false);
-  const enBars = marks(en, 'bar'),
-    arBars = marks(ar, 'bar');
-  arBars.forEach((bar, index) => {
-    assert.equal(bar.w, enBars[index].w, 'the same length');
-    assert.equal(r2(bar.x + bar.w), r2(480 - enBars[index].x), 'mirrored about the middle');
-    assert.equal(bar.round, 'left', 'the rounded data end is on the left');
-    assert.equal(enBars[index].round, 'right');
-  });
-  const arLabel = marks(ar, 'label')[0],
-    enLabel = marks(en, 'label')[0];
-  assert.equal(enLabel.anchor, 'left');
-  assert.equal(arLabel.anchor, 'right');
-  assert.equal(r2(arLabel.x), r2(480 - enLabel.x));
-  // A name AMCP wrote is said in Arabic; a name a provider wrote is not touched.
-  const other = foldedBarsSpec();
-  assert.ok(marks(layout(other, 480, 'ar'), 'label').some(item => item.text === 'ع:Other'));
-  assert.ok(marks(layout(other, 480, 'ar'), 'label').some(item => item.text === 'Campaign c1'));
+    en = layout(spec, 480);
+  for (const bar of marks(en, 'bar')) assert.equal(bar.round, 'right');
+  assert.equal(marks(en, 'label')[0].anchor, 'left');
 });
 
-test('text that has Arabic letters in an Arabic report reads right to left; numbers and Latin names keep their own direction', () => {
-  const ar = layout(barsSpec(), 480, 'ar'),
-    label = text => marks(ar, 'label').find(item => item.text === text);
-  assert.equal(label('مرحبا بالعالم').rtl, true);
-  assert.equal(label('Short').rtl, false);
-  assert.ok(
-    marks(ar, 'value').every(item => item.rtl === false),
-    'a number is never reordered',
-  );
-  assert.ok(
-    layout(barsSpec(), 480, 'en')
-      .items.filter(item => item.t === 'text')
-      .every(item => item.rtl === false),
-  );
-});
-
-test('a line is drawn over its periods left to right in both languages, a short period is a hollow mark off the line, a gap is a gap', () => {
+test('a line is drawn over its periods left to right, a short period is a hollow mark off the line, a gap is a gap', () => {
   const spec = shortLineSpec(),
     series = spec.series[0];
   assert.deepEqual(series.short.map(Boolean), [false, true, false, false]);
-  for (const language of ['en', 'ar']) {
-    const scene = layout(spec, 480, language),
-      points = marks(scene, 'point'),
-      hollow = marks(scene, 'hollow'),
-      lines = marks(scene, 'line');
-    // Whole periods 1, 3 and 4 are solid; period 2 (one of two campaigns unknown) is hollow; the line joins 3 and 4 only.
-    assert.equal(points.length, 3, language);
-    assert.equal(hollow.length, 1, language);
-    assert.equal(lines.length, 1, language);
-    assert.equal(lines[0].points.length, 2);
-    const xs = [points[0], hollow[0], points[1], points[2]].map(item => item.cx);
-    assert.deepEqual(
-      [...xs].sort((p, q) => p - q),
-      xs,
-      language + ': periods run left to right in both languages',
-    );
-    assert.ok(hollow[0].cy > points[0].cy, 'the short week sits lower, off the line');
-    // Every y is inside the plot: nothing is clipped above or below.
-    for (const item of [...points, ...hollow]) assert.ok(item.cy >= 0 && item.cy <= scene.height);
-  }
-  const en = layout(spec, 480, 'en'),
-    ar = layout(spec, 480, 'ar');
+  const scene = layout(spec, 480),
+    points = marks(scene, 'point'),
+    hollow = marks(scene, 'hollow'),
+    lines = marks(scene, 'line');
+  // Whole periods 1, 3 and 4 are solid; period 2 (one of two campaigns unknown) is hollow; the line joins 3 and 4 only.
+  assert.equal(points.length, 3);
+  assert.equal(hollow.length, 1);
+  assert.equal(lines.length, 1);
+  assert.equal(lines[0].points.length, 2);
+  const xs = [points[0], hollow[0], points[1], points[2]].map(item => item.cx);
+  assert.deepEqual(
+    [...xs].sort((p, q) => p - q),
+    xs,
+    'periods run left to right',
+  );
+  assert.ok(hollow[0].cy > points[0].cy, 'the short week sits lower, off the line');
+  // Every y is inside the plot: nothing is clipped above or below.
+  for (const item of [...points, ...hollow]) assert.ok(item.cy >= 0 && item.cy <= scene.height);
   const tick = scene =>
     marks(scene, 'tick')
       .filter(item => /^\d/.test(item.text) && !item.text.includes(' '))
       .map(item => item.x);
-  assert.ok(tick(en)[0] < 100, 'English puts the value axis on the left');
-  assert.ok(tick(ar)[0] > 380, 'Arabic puts the value axis on the right');
+  assert.ok(tick(scene)[0] < 100, 'The value axis is on the left');
 });
 
 test('the date labels of a line never overlap, and the last period is always labelled', () => {
   const spec = lineSpec();
-  for (const language of ['en', 'ar'])
-    for (const width of [320, 375, 480, 960]) {
-      const scene = layout(spec, width, language),
-        dates = marks(scene, 'tick').filter(item => item.anchor === 'center');
-      assert.ok(dates.length >= 2, `${language} ${width}`);
-      const boxes = dates.map(boundsOf);
-      for (let index = 1; index < boxes.length; index++)
-        assert.ok(
-          boxes[index].left - boxes[index - 1].right >= 8,
-          `${language} ${width} labels ${index - 1} and ${index} touch`,
-        );
-      const last = chartDateLabel('2026-10-26', language, false);
-      assert.equal(dates.at(-1).text, last, `${language} ${width}: the last period is named`);
-      assert.equal(dates[0].text, chartDateLabel('2026-09-07', language, false), 'and so is the first');
-    }
+  for (const width of [320, 375, 480, 960]) {
+    const scene = layout(spec, width),
+      dates = marks(scene, 'tick').filter(item => item.anchor === 'center');
+    assert.ok(dates.length >= 2, `${width}`);
+    const boxes = dates.map(boundsOf);
+    for (let index = 1; index < boxes.length; index++)
+      assert.ok(boxes[index].left - boxes[index - 1].right >= 8, `${width} labels ${index - 1} and ${index} touch`);
+    const last = chartDateLabel('2026-10-26', false);
+    assert.equal(dates.at(-1).text, last, `${width}: the last period is named`);
+    assert.equal(dates[0].text, chartDateLabel('2026-09-07', false), 'and so is the first');
+  }
   // Dates that span a year carry it.
   const spanning = layout(lineSpec(['2026-12-21', '2026-12-28', '2027-01-04']), 960),
     labels = marks(spanning, 'tick').filter(item => item.anchor === 'center');
@@ -309,20 +256,13 @@ test('the date labels of a line never overlap, and the last period is always lab
 });
 
 test('the first and last marks of a line sit inside the plot, clear of the value axis and of the edge, with their rings', () => {
-  for (const language of ['en', 'ar'])
-    for (const width of [320, 640]) {
-      const scene = layout(lineSpec(), width, language),
-        [axis] = marks(scene, 'axis'),
-        xs = marks(scene, 'point').map(item => item.cx);
-      assert.ok(
-        Math.min(...xs) - 6 >= axis.x1,
-        `${language} ${width}: the first mark and its ring clear the plot's left edge`,
-      );
-      assert.ok(
-        Math.max(...xs) + 6 <= axis.x2,
-        `${language} ${width}: the last mark and its ring clear the plot's right edge`,
-      );
-    }
+  for (const width of [320, 640]) {
+    const scene = layout(lineSpec(), width),
+      [axis] = marks(scene, 'axis'),
+      xs = marks(scene, 'point').map(item => item.cx);
+    assert.ok(Math.min(...xs) - 6 >= axis.x1, `${width}: the first mark and its ring clear the plot's left edge`);
+    assert.ok(Math.max(...xs) + 6 <= axis.x2, `${width}: the last mark and its ring clear the plot's right edge`);
+  }
 });
 
 test('the value axis of a line starts at zero and the highest point never touches the top', () => {
@@ -369,28 +309,27 @@ test('a direct label on a line never sits on the line: above a peak, below a poi
     const spec = of(weekly(values.map((value, index) => week(dates[index], 'a', String(value)))), 'trend').find(
       item => item.title.text === 'Spend over time',
     );
-    for (const language of ['en', 'ar'])
-      for (const width of [320, 480, 640, 960]) {
-        const scene = layout(spec, width, language),
-          segments = marks(scene, 'line').flatMap(line =>
-            line.points.slice(1).map((point, k) => [line.points[k], point]),
-          ),
-          points = marks(scene, 'point'),
-          where = `${name} ${language} ${width}`;
-        const labels = marks(scene, 'value');
-        assert.equal(labels.length, spec.series[0].label_at.length, where + ': every labelled point has its label');
-        for (const label of labels) {
-          const box = boundsOf(label);
-          for (const [p, q] of segments)
-            assert.equal(crosses(p, q, box), false, `${where}: "${label.text}" is struck through`);
-          // It sits above its point or below it, never on it.
-          const point = points.find(item => item.i === label.i);
-          assert.ok(
-            label.y < point.cy - 6 || label.y - 12 > point.cy + 4,
-            `${where}: "${label.text}" overlaps its own point`,
-          );
-        }
+    for (const width of [320, 480, 640, 960]) {
+      const scene = layout(spec, width),
+        segments = marks(scene, 'line').flatMap(line =>
+          line.points.slice(1).map((point, k) => [line.points[k], point]),
+        ),
+        points = marks(scene, 'point'),
+        where = `${name} ${width}`;
+      const labels = marks(scene, 'value');
+      assert.equal(labels.length, spec.series[0].label_at.length, where + ': every labelled point has its label');
+      for (const label of labels) {
+        const box = boundsOf(label);
+        for (const [p, q] of segments)
+          assert.equal(crosses(p, q, box), false, `${where}: "${label.text}" is struck through`);
+        // It sits above its point or below it, never on it.
+        const point = points.find(item => item.i === label.i);
+        assert.ok(
+          label.y < point.cy - 6 || label.y - 12 > point.cy + 4,
+          `${where}: "${label.text}" overlaps its own point`,
+        );
       }
+    }
   }
   // The end of a falling line is below its label's point: the label goes under it. The peak's goes above.
   const zigzag = layout(lineSpec(), 640),
@@ -412,25 +351,21 @@ test('a value label is never crossed by the target mark of its own bar: it moves
     'cost_vs_target',
   )[0];
   assert.deepEqual(spec.series[0].targets, ['10.5', '10.5']);
-  for (const language of ['en', 'ar'])
-    for (const width of [320, 480, 640, 960]) {
-      const scene = layout(spec, width, language),
-        where = `${language} ${width}`;
-      for (const target of marks(scene, 'target')) {
-        const label = marks(scene, 'value').find(item => item.i === target.i),
-          box = boundsOf(label);
-        assert.ok(
-          target.x1 < box.left - 1 || target.x1 > box.right + 1,
-          `${where}: the target crosses "${label.text}"`,
-        );
-      }
-      // The label stays beside the end of its bar when nothing is in the way, and clear of the target when it is.
-      const [near, far] = marks(scene, 'bar'),
-        labels = marks(scene, 'value'),
-        ahead = (bar, label) => (language === 'ar' ? bar.x - label.x : label.x - (bar.x + bar.w));
-      assert.equal(r2(ahead(far, labels[1])), 6, where + ': the second label is right beside its bar');
-      assert.ok(ahead(near, labels[0]) > 6, where + ': the first label has been moved past the target');
+  for (const width of [320, 480, 640, 960]) {
+    const scene = layout(spec, width),
+      where = `${width}`;
+    for (const target of marks(scene, 'target')) {
+      const label = marks(scene, 'value').find(item => item.i === target.i),
+        box = boundsOf(label);
+      assert.ok(target.x1 < box.left - 1 || target.x1 > box.right + 1, `${where}: the target crosses "${label.text}"`);
     }
+    // The label stays beside the end of its bar when nothing is in the way, and clear of the target when it is.
+    const [near, far] = marks(scene, 'bar'),
+      labels = marks(scene, 'value'),
+      ahead = (bar, label) => label.x - (bar.x + bar.w);
+    assert.equal(r2(ahead(far, labels[1])), 6, where + ': the second label is right beside its bar');
+    assert.ok(ahead(near, labels[0]) > 6, where + ': the first label has been moved past the target');
+  }
 });
 
 test('a point on the baseline that the line comes down to has no label rather than one struck through by the line', () => {
@@ -480,22 +415,6 @@ test('a stack: segments from the baseline in order, a 2px gap between neighbours
   );
 });
 
-test('a stack in Arabic mirrors about the middle too, and its legend keeps the order of the series', () => {
-  const spec = stackSpec(),
-    en = layout(spec, 480, 'en'),
-    ar = layout(spec, 480, 'ar');
-  const enSegments = marks(en, 'segment'),
-    arSegments = marks(ar, 'segment');
-  arSegments.forEach((segment, index) => {
-    assert.equal(r2(segment.x + segment.w), r2(480 - enSegments[index].x));
-    assert.equal(segment.s, enSegments[index].s, 'the same series in the same row');
-  });
-  assert.deepEqual(
-    marks(ar, 'legend-text').map(item => item.s),
-    marks(en, 'legend-text').map(item => item.s),
-  );
-});
-
 test('key figures lay out as a grid of tiles: name, value and currency, then the change in words, one height for every tile', () => {
   const plain = keyFigures([money('a', '120'), money('b', '80')])[0],
     moved = tilesSpec();
@@ -536,21 +455,6 @@ test('key figures lay out as a grid of tiles: name, value and currency, then the
   // An unknown figure is said so, never drawn as zero.
   const unknown = keyFigures([money('a', null)])[0];
   assert.ok(marks(layout(unknown, 960), 'kpi-value').some(item => item.text === 'No data'));
-});
-
-test('key figures in Arabic: tiles run from the right, the caption is translated, the numbers keep their direction', () => {
-  const spec = tilesSpec(),
-    en = layout(spec, 960, 'en'),
-    ar = layout(spec, 960, 'ar');
-  const enLabels = marks(en, 'kpi-label'),
-    arLabels = marks(ar, 'kpi-label');
-  arLabels.forEach((item, index) => {
-    assert.equal(item.anchor, 'right');
-    assert.equal(r2(item.x), r2(960 - enLabels[index].x));
-  });
-  assert.equal(marks(ar, 'kpi-caption')[0].text, 'ع:Since the previous period');
-  assert.ok(marks(ar, 'kpi-change').every(item => item.rtl === false && /^[-+\d]/.test(item.text)));
-  assert.ok(marks(ar, 'kpi-value').every(item => item.rtl === false));
 });
 
 test('text is broken at its spaces into the lines a box holds, and what cannot fit is cut with an ellipsis on the last line', () => {
@@ -698,7 +602,7 @@ test('marks are drawn in one order by every renderer: grid, axis, fills, the lin
 test('a chart that is not drawn has no layout', () => {
   const [one] = of(charts(campaigns([30])), 'spend_by_entity');
   assert.equal(one.drawn, false);
-  assert.equal(chartLayout(one, {width: 480, language: 'en', t: text => text}), null);
+  assert.equal(chartLayout(one, {width: 480, t: text => text}), null);
 });
 
 test('the layout is a pure function: the same spec and width give the same scene, and the spec is not changed', () => {

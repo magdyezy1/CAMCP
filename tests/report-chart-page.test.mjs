@@ -330,7 +330,7 @@ test('a takeaway that names an entity puts the name in a bdi of its own, marked 
   assert.equal(names[0].textContent, shapes.bars.takeaway.params.name);
   assert.ok(takeaway.querySelectorAll('bdi').length >= 3, 'every value of the sentence is isolated');
   // The words are the artifacts' words: the same sentence, the values isolated by elements instead of control characters.
-  const locale = artifactLocale({artifact_language: 'en'});
+  const locale = artifactLocale();
   assert.equal(takeaway.textContent, chartMessageText(shapes.bars.takeaway, locale).replace(isolates, ''));
 });
 
@@ -338,7 +338,7 @@ test('notes are said in the page language, with their values isolated; a coverag
   const {mount} = setup(),
     spec = of(charts(campaigns([100, 90, 80, 70, 60, 50, 40, 30, 20, 10, 5, 4])), 'spend_by_entity')[0],
     figure = figureOf(mount([spec]), 'spend_by_entity'),
-    locale = artifactLocale({artifact_language: 'en'}),
+    locale = artifactLocale(),
     notes = figure.querySelectorAll('.amcp-chart-notes li');
   assert.equal(notes.length, spec.notes.length);
   spec.notes.forEach((note, index) => {

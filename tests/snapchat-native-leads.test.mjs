@@ -354,7 +354,7 @@ test('retained linked-ad performance offers native form counts separately and re
   assert.equal(nativeRequests, 0);
 });
 
-test('authenticated HTTP lead capture and English/Arabic all-row downloads preserve counts, parent references and current access', async t => {
+test('authenticated HTTP lead capture and all-row downloads preserve counts, parent references and current access', async t => {
   const f = fixture(t, 'ad', '3', 201, 'local'),
     origin = 'https://synthetic.example.test',
     masterKey = Buffer.alloc(32, 119).toString('base64');
@@ -385,27 +385,25 @@ test('authenticated HTTP lead capture and English/Arabic all-row downloads prese
   assert.equal(report.totals.conversions, '1206');
   const nativeRequests = f.requests.length;
   assert.equal(nativeRequests, 7);
-  for (const language of ['en', 'ar']) {
-    const download = await fetch(base + report.xlsx_path + '?language=' + language, {headers: {Cookie: cookie}});
-    assert.equal(download.status, 200);
-    assert.equal(download.headers.get('cache-control'), 'no-store');
-    const workbook = new ExcelJS.Workbook();
-    await workbook.xlsx.load(Buffer.from(await download.arrayBuffer()));
-    const rows = workbook.worksheets[1];
-    assert.equal(rows.rowCount, 403);
-    assert.equal(rows.getCell('H2').value, '3');
-    assert.equal(rows.getCell('H403').value, '3');
-    assert.equal(rows.views[0].rightToLeft, language === 'ar');
-    const cover = workbook.worksheets[0];
-    assert.ok(cover.getColumn(2).values.includes(campaign));
-    assert.ok(cover.getColumn(2).values.includes('native_leads (submitted native lead forms)'));
-    const references = workbook.worksheets[4];
-    assert.equal(references.getColumn(1).values.filter(v => v === 'parent_campaign').length, 3);
-    assert.equal(references.getColumn(1).values.filter(v => v === 'page').length, 2);
-    const text = [];
-    workbook.eachSheet(s => s.eachRow(r => r.eachCell(c => text.push(String(c.value)))));
-    assert.doesNotMatch(text.join('\n'), /accessToken|Authorization|Bearer/);
-  }
+  const download = await fetch(base + report.xlsx_path + '?language=en', {headers: {Cookie: cookie}});
+  assert.equal(download.status, 200);
+  assert.equal(download.headers.get('cache-control'), 'no-store');
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.load(Buffer.from(await download.arrayBuffer()));
+  const rows = workbook.worksheets[1];
+  assert.equal(rows.rowCount, 403);
+  assert.equal(rows.getCell('H2').value, '3');
+  assert.equal(rows.getCell('H403').value, '3');
+  assert.equal(rows.views[0].rightToLeft, false);
+  const cover = workbook.worksheets[0];
+  assert.ok(cover.getColumn(2).values.includes(campaign));
+  assert.ok(cover.getColumn(2).values.includes('native_leads (submitted native lead forms)'));
+  const references = workbook.worksheets[4];
+  assert.equal(references.getColumn(1).values.filter(v => v === 'parent_campaign').length, 3);
+  assert.equal(references.getColumn(1).values.filter(v => v === 'page').length, 2);
+  const text = [];
+  workbook.eachSheet(s => s.eachRow(r => r.eachCell(c => text.push(String(c.value)))));
+  assert.doesNotMatch(text.join('\n'), /accessToken|Authorization|Bearer/);
   assert.equal(f.requests.length, nativeRequests);
   f.store.putConnection(f.actor, {...f.connection, enabled: false}, f.credentials);
   const revoked = await fetch(base + report.xlsx_path, {headers: {Cookie: cookie}});

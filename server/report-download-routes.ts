@@ -20,8 +20,14 @@ export function reportDownloadRoutes({router, store, web, service}: WebsiteSite)
         id = String(req.params.id),
         language = req.query.language ?? 'en';
       assertDownloadAllowed(store, session.actor);
+      // The workbook is English only (r25-report-en, owner 2026-11-23); an old link that says "ar" is answered with it.
       if (typeof language !== 'string' || !['en', 'ar'].includes(language))
-        throw new MirrorError('INVALID_ARGUMENT', 'Choose an evidence workbook language: en or ar.', {}, 400);
+        throw new MirrorError(
+          'INVALID_ARGUMENT',
+          'Evidence workbooks are in English: leave language out or send "en" ("ar" gives English).',
+          {},
+          400,
+        );
       const report = store.document(tenant, 'decision_report', id);
       store.resolveConnection(session.actor, report.gateway, report.account_id, report.connection_id);
       const {evidenceArtifact} = await import('../src/evidence-artifacts.js');

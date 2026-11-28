@@ -16,9 +16,7 @@ import {reportTable, exportCsv} from '../dist/src/report-table.js';
 import {reportWorkbook, reportPdf} from '../dist/src/report-artifacts.js';
 import {reportPack} from '../dist/src/report-packs.js';
 import {reportEvidence} from '../dist/src/report-quality.js';
-import {artifactLocale} from '../dist/src/report-localization.js';
 import ExcelJS from 'exceljs';
-import {pdfActualText} from './helpers/pdf-actual-text.mjs';
 
 const capabilities = platform => reportSource(platform)?.overview,
   range = {since: '2026-09-01', until: '2026-09-01'};
@@ -446,7 +444,7 @@ for (const mode of ['alias', 'levels'])
     assert.deepEqual(template.config.source_defaults.meta.levels, source.levels ?? ['campaign']);
   });
 
-test('the first migration notice reaches History, CSV/Sheets, evidence and real bilingual Excel/PDF artifacts', async t => {
+test('the first migration notice reaches History, CSV/Sheets, evidence and real Excel/PDF artifacts', async t => {
   const f = objectiveReportFixture(t, {
       rows: [{campaign_id: '1', objective: 'OUTCOME_TRAFFIC', metrics: {spend: 10, impressions: 100, clicks: 2}}],
     }),
@@ -464,22 +462,15 @@ test('the first migration notice reaches History, CSV/Sheets, evidence and real 
   assert.ok(exportCsv(report).includes(objectiveMigrationNotice.message));
   assert.deepEqual(reportPack(report).notes, [objectiveMigrationNotice.message]);
   assert.deepEqual(reportEvidence(report).notices, [objectiveMigrationNotice]);
-  for (const language of ['en', 'ar']) {
-    const locale = artifactLocale({artifact_language: language}),
-      expected = locale.text(objectiveMigrationNotice.message),
-      book = new ExcelJS.Workbook();
-    await book.xlsx.load(await reportWorkbook(report, {artifact_language: language}));
-    const sheet = book.getWorksheet(locale.text('Campaign rows')),
-      noteColumn = sheet.getRow(1).values.indexOf(locale.text('Report notices')),
-      summary = book.worksheets[0].getSheetValues();
-    assert.ok(noteColumn > 0);
-    assert.equal(sheet.getRow(2).getCell(noteColumn).value, expected);
-    assert.ok(summary.some(row => row?.[1] === locale.text('Note') && row[2] === expected));
-    if (language === 'ar') {
-      assert.notEqual(expected, objectiveMigrationNotice.message);
-      assert.ok(pdfActualText(await reportPdf(report, {artifact_language: language})).includes(expected));
-    } else assert.ok((await reportPdf(report)).subarray(0, 5).equals(Buffer.from('%PDF-')));
-  }
+  const book = new ExcelJS.Workbook();
+  await book.xlsx.load(await reportWorkbook(report, {artifact_language: 'en'}));
+  const sheet = book.getWorksheet('Campaign rows'),
+    noteColumn = sheet.getRow(1).values.indexOf('Report notices'),
+    summary = book.worksheets[0].getSheetValues();
+  assert.ok(noteColumn > 0);
+  assert.equal(sheet.getRow(2).getCell(noteColumn).value, objectiveMigrationNotice.message);
+  assert.ok(summary.some(row => row?.[1] === 'Note' && row[2] === objectiveMigrationNotice.message));
+  assert.ok((await reportPdf(report)).subarray(0, 5).equals(Buffer.from('%PDF-')));
   const old = {...report, config: {...report.config, contract_version: undefined}};
   assert.equal(reportTable(old)[0].includes('Report notices'), false);
   assert.equal(reportEvidence(old).notices, undefined);

@@ -42,10 +42,16 @@ function timestamp(value: unknown) {
     throw new MirrorError('EXPORT_INVALID_VALUE', 'Evidence capture time is invalid.');
   return new Date(value).toISOString();
 }
-/** Exact retained cells: no numeric coercion, formulas, hyperlinks, provider reads or retained binary. */
+/**
+ * Exact retained cells: no numeric coercion, formulas, hyperlinks, provider reads or retained binary. The workbook is English only
+ * (r25-report-en, owner 2026-11-23): `language` "ar" is what old links still say, and gives the English workbook.
+ */
 export async function evidenceWorkbook(report: JsonObject, language = 'en') {
   if (!['en', 'ar'].includes(language))
-    throw new MirrorError('INVALID_ARGUMENT', 'Choose an evidence workbook language: en or ar.');
+    throw new MirrorError(
+      'INVALID_ARGUMENT',
+      'Evidence workbooks are in English: leave language out or send "en" ("ar" gives English).',
+    );
   if (!Array.isArray(report.rows) || report.rows.length > 10000) limit('Evidence rows');
   if (
     !object(report.semantics) ||
@@ -68,8 +74,7 @@ export async function evidenceWorkbook(report: JsonObject, language = 'en') {
       // RPT-07 dimension packs: literal native breakdown values.
       ...breakdownDimensionKeys.filter(key => Object.hasOwn(report.mapping, key)),
     ],
-    locale = artifactLocale({artifact_language: language}),
-    t = locale.text;
+    t = artifactLocale().text;
   const cover: unknown[][] = [
     [t('REPORT'), t('DETAIL')],
     [t('Title'), report.semantics.source_name],
@@ -204,7 +209,7 @@ export async function evidenceWorkbook(report: JsonObject, language = 'en') {
   book.modified = book.created;
   for (const sheet of sheets) {
     const page = book.addWorksheet(t(sheet.name), {
-      views: [{state: 'frozen', ySplit: 1, ...(locale.rtl ? {rightToLeft: true} : {})}],
+      views: [{state: 'frozen', ySplit: 1}],
       pageSetup: {
         orientation: 'landscape',
         paperSize: 9,
@@ -237,7 +242,7 @@ export async function evidenceWorkbook(report: JsonObject, language = 'en') {
       row.height = i === 0 ? 30 : Math.min(150, Math.max(28, lines * 16 + 8));
       row.eachCell(cell => {
         cell.font = {
-          name: locale.rtl ? 'Arial' : 'Calibri',
+          name: 'Calibri',
           size: 11,
           ...(i === 0 ? {bold: true, color: {argb: 'FFFFFFFF'}} : {}),
         };

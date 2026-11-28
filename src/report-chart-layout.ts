@@ -6,10 +6,10 @@ import type {ChartSpec} from './report-chart-spec.js';
  * colour a mark has; the page keeps a port of this file (web/charts.js) and tests/report-chart-parity.test.mjs fails on any
  * drift between them. `Number()` appears here and only here, for pixels: every value a reader reads is text made by the spec.
  *
- * Positions are physical (x grows to the right), so a renderer never has to know about right-to-left layout: the scene of an
- * Arabic report is already mirrored. A text mark says which of its edges sits at x (`anchor`) and, separately, the direction
- * its own letters run (`rtl`, true only for an Arabic report's text that has Arabic letters); a renderer that draws in
- * logical terms (SVG `text-anchor`) maps `left` to the end of an rtl text and `right` to its start.
+ * Positions are physical (x grows to the right). A text mark says which of its edges sits at x (`anchor`); a renderer that
+ * draws in logical terms (SVG `text-anchor`) maps `left` to the start of the text and `right` to its end. Report files are
+ * English only (r25-report-en, owner 2026-11-23), so there is no mirrored layout; a name a provider wrote in Arabic script is
+ * data, and the renderers shape and order it themselves.
  */
 
 /** The hue of a mark: 0, 1 or 2 of the three data hues, or null for the neutral "Other". */
@@ -17,8 +17,7 @@ export type SceneHue = 0 | 1 | 2 | null;
 type Physical = 'left' | 'center' | 'right';
 export interface LayoutOptions {
   width: number;
-  language: 'en' | 'ar';
-  /** Says a name AMCP wrote ("Other", "Sales", "No data") in the report's language. */
+  /** Says a name AMCP wrote ("Other", "Sales", "No data"): the English words are the keys (src/report-localization.ts). */
   t: (english: string) => string;
 }
 /** `s` is the series of a mark and `i` its entry (a bar, a period), as indexes into the spec. */
@@ -30,8 +29,8 @@ export type SceneItem =
       y: number;
       w: number;
       h: number;
-      /** The end that is rounded, if any: the data end of a bar, square at the baseline. */
-      round: 'left' | 'right' | null;
+      /** The end that is rounded, if any: the data end of a bar (its right end), square at the baseline. */
+      round: 'right' | null;
       s: number;
       i?: number;
       color: SceneHue;
@@ -68,7 +67,6 @@ export type SceneItem =
       anchor: Physical;
       size: number;
       bold?: true;
-      rtl: boolean;
       s?: number;
       i?: number;
       /** A label inside a segment: the hue it sits on, which decides its ink. */
@@ -77,7 +75,6 @@ export type SceneItem =
 export interface Scene {
   width: number;
   height: number;
-  rtl: boolean;
   items: SceneItem[];
 }
 
@@ -185,22 +182,14 @@ function fitFigure(content: string, max: number): {text: string; size: number} {
   return {text: fitChartText(content, max, size), size};
 }
 
-const months = {
-  en: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'],
-  ar: ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'],
-};
-/** An ISO day as month and day (and the year when a series spans years): Latin digits in both languages (D27). */
-export function chartDateLabel(iso: string, language: 'en' | 'ar', withYear: boolean): string {
+const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/** An ISO day as month and day (and the year when a series spans years): Latin digits (D27). */
+export function chartDateLabel(iso: string, withYear: boolean): string {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
   if (!match || Number(match[2]) < 1 || Number(match[2]) > 12) return iso;
-  const month = months[language][Number(match[2]) - 1]!,
-    day = String(Number(match[3]));
-  return language === 'ar'
-    ? `${day} ${month}${withYear ? ' ' + match[1] : ''}`
-    : `${month} ${day}${withYear ? ', ' + match[1] : ''}`;
+  return `${months[Number(match[2]) - 1]!} ${Number(match[3])}${withYear ? ', ' + match[1] : ''}`;
 }
 
-const arabicLetters = /\p{Script=Arabic}/u;
 const ratio = (value: string, max: string) => {
   const part = Number(value) / Number(max);
   return Number.isFinite(part) ? clamp(part, 0, 1) : 0;
@@ -224,7 +213,6 @@ function text(
     anchor,
     size: extra.size ?? FS,
     ...(extra.bold ? {bold: true as const} : {}),
-    rtl: o.language === 'ar' && arabicLetters.test(content),
     ...(extra.s === undefined ? {} : {s: extra.s}),
     ...(extra.i === undefined ? {} : {i: extra.i}),
     ...(extra.color === undefined ? {} : {color: extra.color}),
@@ -299,23 +287,6 @@ function crosses(p: [number, number], q: [number, number], box: Box): boolean {
     }
   }
   return true;
-}
-
-/** Mirrors every mark about the middle: the layout of a right-to-left page, for charts whose horizontal axis is a value. */
-function mirror(items: SceneItem[], width: number): SceneItem[] {
-  const flip = (x: number) => r2(width - x),
-    side = (round: 'left' | 'right' | null) => (round === 'right' ? 'left' : round === 'left' ? 'right' : null);
-  return items.map((item): SceneItem => {
-    if (item.t === 'rect') return {...item, x: flip(item.x + item.w), round: side(item.round)};
-    if (item.t === 'line') return {...item, x1: flip(item.x1), x2: flip(item.x2)};
-    if (item.t === 'circle') return {...item, cx: flip(item.cx)};
-    if (item.t === 'polyline') return {...item, points: item.points.map(([x, y]) => [flip(x), y] as [number, number])};
-    return {
-      ...item,
-      x: flip(item.x),
-      anchor: item.anchor === 'left' ? 'right' : item.anchor === 'right' ? 'left' : 'center',
-    };
-  });
 }
 
 /** One entry for each series, in series order, wrapping to more rows when the width is short. */
@@ -441,7 +412,7 @@ function bars(spec: ChartSpec, o: LayoutOptions): Scene {
     if (target) items.push(line('target', px(target), y - 3, px(target), y + BAR + 3, index));
   });
   items.push(...valueAxis(o, scale, px, x0, top, bottom));
-  return {width: o.width, height: r2(bottom + AXIS), rtl: false, items};
+  return {width: o.width, height: r2(bottom + AXIS), items};
 }
 
 /** A stack for each category: segments from the baseline in series order, 2px apart, labelled inside when the label fits. */
@@ -516,19 +487,18 @@ function stacks(spec: ChartSpec, o: LayoutOptions): Scene {
       items.push(text(o, 'total', x0 + start + 6, y + STACK / 2 + 4, item.total_label, 'left', {i: index}));
   });
   items.push(...valueAxis(o, scale, px, x0, top, bottom));
-  return {width: o.width, height: r2(bottom + AXIS), rtl: false, items};
+  return {width: o.width, height: r2(bottom + AXIS), items};
 }
 
-/** A line over periods: time runs left to right in both languages, the value axis is on the start side. */
+/** A line over periods: time runs left to right, the value axis is on the left. */
 function lines(spec: ChartSpec, o: LayoutOptions): Scene {
   const x = spec.x!,
     series = spec.series[0]!,
     scale = spec.scale!,
     count = x.items.length,
-    rtl = o.language === 'ar',
     axisWidth = Math.max(...scale.tick_labels.map(label => chartTextWidth(label, FS))) + 8,
-    plotLeft = rtl ? PAD + 8 : PAD + axisWidth + 4,
-    plotRight = rtl ? o.width - PAD - axisWidth - 4 : o.width - PAD - 8,
+    plotLeft = PAD + axisWidth + 4,
+    plotRight = o.width - PAD - 8,
     plotTop = 22,
     plotHeight = Math.round(clamp(o.width * 0.38, 130, 210)),
     plotBottom = plotTop + plotHeight,
@@ -540,16 +510,7 @@ function lines(spec: ChartSpec, o: LayoutOptions): Scene {
     items: SceneItem[] = [];
   scale.ticks.forEach((tick, index) => {
     items.push(line(index === 0 ? 'axis' : 'grid', plotLeft, py(tick), plotRight, py(tick)));
-    items.push(
-      text(
-        o,
-        'tick',
-        rtl ? plotRight + 6 : plotLeft - 6,
-        py(tick) + 4,
-        scale.tick_labels[index]!,
-        rtl ? 'left' : 'right',
-      ),
-    );
+    items.push(text(o, 'tick', plotLeft - 6, py(tick) + 4, scale.tick_labels[index]!, 'right'));
   });
   // The line joins consecutive whole points; a short point is a hollow mark off the line; a gap is a gap.
   let segment: [number, number][] = [];
@@ -605,17 +566,15 @@ function lines(spec: ChartSpec, o: LayoutOptions): Scene {
     }
   }
   const withYear = x.items[0]!.key.slice(0, 4) !== x.items.at(-1)!.key.slice(0, 4),
-    dates = x.items.map((item, index) => ({x: px(index), text: chartDateLabel(item.label, o.language, withYear)}));
+    dates = x.items.map((item, index) => ({x: px(index), text: chartDateLabel(item.label, withYear)}));
   items.push(...tickLabels(o, dates, plotBottom + 18, o.width));
-  return {width: o.width, height: r2(plotBottom + AXIS), rtl, items};
+  return {width: o.width, height: r2(plotBottom + AXIS), items};
 }
 
-/** Key figures as a grid of tiles: the name, the value and its currency, the change in words, in the language of the page. */
+/** Key figures as a grid of tiles: the name, the value and its currency, and the change in words. */
 function tiles(spec: ChartSpec, o: LayoutOptions): Scene {
-  const rtl = o.language === 'ar',
-    columns = o.width >= 600 ? 5 : o.width >= 420 ? 3 : 2,
+  const columns = o.width >= 600 ? 5 : o.width >= 420 ? 3 : 2,
     cell = (o.width - 2 * PAD - (columns - 1) * GAP) / columns,
-    side: Physical = rtl ? 'right' : 'left',
     items: SceneItem[] = [];
   // The change and its caption are words: each is broken into at most two lines that fit the tile, never cut short. Every
   // tile is as tall as the one with the most lines, so the rows of the grid line up.
@@ -636,38 +595,39 @@ function tiles(spec: ChartSpec, o: LayoutOptions): Scene {
   spec.series.forEach((series, s) => {
     const left = PAD + (s % columns) * (cell + GAP),
       top = PAD + Math.floor(s / columns) * height,
-      at = rtl ? o.width - left : left,
       figure = fitFigure(series.value_labels[0] ?? o.t('No data'), cell);
     items.push(
       text(
         o,
         'kpi-label',
-        at,
+        left,
         top + 14,
         fitChartText(series.name_kind === 'label' ? o.t(series.name) : series.name, cell, FS),
-        side,
+        'left',
         {s},
       ),
     );
-    items.push(text(o, 'kpi-value', at, top + 40, figure.text, side, {size: figure.size, bold: true, s}));
+    items.push(text(o, 'kpi-value', left, top + 40, figure.text, 'left', {size: figure.size, bold: true, s}));
     if (series.value_labels[0] && series.unit === 'currency' && series.currency)
-      items.push(text(o, 'kpi-unit', at, top + 56, series.currency, side, {s}));
+      items.push(text(o, 'kpi-unit', left, top + 56, series.currency, 'left', {s}));
     if (series.change) {
       const words = changeOf(series);
-      words.forEach((line, index) => items.push(text(o, 'kpi-change', at, top + 72 + LINE * index, line, side, {s})));
+      words.forEach((line, index) =>
+        items.push(text(o, 'kpi-change', left, top + 72 + LINE * index, line, 'left', {s})),
+      );
       caption.forEach((line, index) =>
-        items.push(text(o, 'kpi-caption', at, top + 72 + LINE * (words.length + index), line, side, {s})),
+        items.push(text(o, 'kpi-caption', left, top + 72 + LINE * (words.length + index), line, 'left', {s})),
       );
     }
   });
-  return {width: o.width, height: r2(PAD + Math.ceil(spec.series.length / columns) * height), rtl, items};
+  return {width: o.width, height: r2(PAD + Math.ceil(spec.series.length / columns) * height), items};
 }
 
 /** The size of the print texture, in pixels: a stripe of 2px every 6px, and a dot of 1.2px radius in a cell of 6px. */
 export const chartTexture = {period: 6, stripe: 2, dot: 1.2};
 /**
- * A bar's outline: square at the baseline, a quarter circle of 4px at each corner of the data end (the end `round` names),
- * moved by (dx, dy). The one path every renderer draws, so a bar is the same shape in the SVG, the PDF and the page.
+ * A bar's outline: square at the baseline, a quarter circle of 4px at each corner of the data end (the right end), moved by
+ * (dx, dy). The one path every renderer draws, so a bar is the same shape in the SVG, the PDF and the page.
  */
 export function chartBarPath(item: Extract<SceneItem, {t: 'rect'}>, dx = 0, dy = 0): string {
   const r = chartBarRadius,
@@ -675,9 +635,7 @@ export function chartBarPath(item: Extract<SceneItem, {t: 'rect'}>, dx = 0, dy =
     y = item.y + dy,
     right = x + item.w,
     bottom = y + item.h;
-  return item.round === 'right'
-    ? `M${x},${y}H${right - r}A${r},${r} 0 0 1 ${right},${y + r}V${bottom - r}A${r},${r} 0 0 1 ${right - r},${bottom}H${x}Z`
-    : `M${right},${y}H${x + r}A${r},${r} 0 0 0 ${x},${y + r}V${bottom - r}A${r},${r} 0 0 0 ${x + r},${bottom}H${right}Z`;
+  return `M${x},${y}H${right - r}A${r},${r} 0 0 1 ${right},${y + r}V${bottom - r}A${r},${r} 0 0 1 ${right - r},${bottom}H${x}Z`;
 }
 
 const layer = (item: SceneItem): number =>
@@ -711,6 +669,5 @@ export function chartLayout(spec: ChartSpec, options: LayoutOptions): Scene | nu
   if (spec.type === 'kpi') return tiles(spec, options);
   if (!spec.x || !spec.scale || !spec.series.length) return null;
   if (spec.type === 'line') return lines(spec, options);
-  const scene = spec.type === 'stacked_bar' ? stacks(spec, options) : bars(spec, options);
-  return options.language === 'ar' ? {...scene, rtl: true, items: mirror(scene.items, scene.width)} : scene;
+  return spec.type === 'stacked_bar' ? stacks(spec, options) : bars(spec, options);
 }

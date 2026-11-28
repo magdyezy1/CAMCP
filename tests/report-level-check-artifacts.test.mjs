@@ -1,6 +1,6 @@
 // F-L5-05: `get` returned the cross-level check (sources[].cross_level), and the report page drew it, but the PDF and the
 // Excel workbook said nothing of whether the levels of a source agree. They now word the same facts with the same
-// sentences, in the report's language, with the percentage cut from the server's decimal and never read as 100 when the
+// sentences, with the percentage cut from the server's decimal and never read as 100 when the
 // totals differ. The snapshots are built by the real engine (queue, worker, assembly, reconciliation, get).
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -10,7 +10,6 @@ import {reportWorkbook, reportPdf} from '../dist/src/report-artifacts.js';
 import {reportSource} from '../dist/src/report-sources.js';
 import {row} from './helpers/report-packets.mjs';
 import {reportEngine} from './helpers/report-engine.mjs';
-import {pdfActualText} from './helpers/pdf-actual-text.mjs';
 import {pdfPlainText} from './helpers/pdf-plain-text.mjs';
 import {reportPage, plainText} from './helpers/report-page.mjs';
 
@@ -29,11 +28,11 @@ const pageLines = (view, report) =>
     plainText(item[1]),
   );
 /** The 'Level check' cell of the first source of a workbook, as lines. */
-async function workbookLines(stored, language = 'en') {
+async function workbookLines(stored) {
   const book = new ExcelJS.Workbook();
-  await book.xlsx.load(await reportWorkbook(stored, {artifact_language: language}));
-  const sheet = book.getWorksheet(language === 'ar' ? 'تغطية المصادر' : 'Source coverage'),
-    column = sheet.getRow(1).values.indexOf(language === 'ar' ? 'مطابقة المستويات' : 'Level check');
+  await book.xlsx.load(await reportWorkbook(stored, {artifact_language: 'en'}));
+  const sheet = book.getWorksheet('Source coverage'),
+    column = sheet.getRow(1).values.indexOf('Level check');
   return {column, lines: column > 0 ? lineBreaks(sheet.getRow(2).getCell(column).value) : []};
 }
 
@@ -142,34 +141,27 @@ test('a source of one level, and a report that is not v4, add no level check', a
   ]);
 });
 
-for (const language of ['en', 'ar']) {
-  test(language + ': the PDF and the workbook word a shortfall and a rounded gap in the report’s language', async t => {
-    const short = await check(t, cases.short),
-      rounds = await check(t, cases.rounds),
-      ar = language === 'ar',
-      words = pdf => (ar ? pdfActualText(pdf) : pdfPlainText(pdf).join(' ')).replace(/\s+/g, ' '),
-      said = async snapshot => ({
-        workbook: (await workbookLines(snapshot.stored, language)).lines,
-        pdf: words(await reportPdf(snapshot.stored, {artifact_language: language})),
-        // The PDF without its Charts section (V2-EXP-01). A chart's table may say that a lone campaign is 100% of the
-        // spend, which is true and is not the level check's statement; what must never read 100% is a rounded gap.
-        withoutCharts: words(await reportPdf({...snapshot.stored, charts: undefined}, {artifact_language: language})),
-      }),
-      one = await said(short),
-      two = await said(rounds);
-    const covers = ar
-        ? 'تغطي صفوف الإعلان نسبة 97% من الإنفاق (spend) على مستوى الحملة.'
-        : 'Ad rows cover 97% of campaign spend.',
-      differs = ar
-        ? 'تختلف صفوف الإعلان عن صفوف الحملة في الإنفاق (spend).'
-        : 'Ad rows and campaign rows differ on spend.';
-    assert.equal(one.workbook[0], covers);
-    assert.ok(one.pdf.includes(covers), one.pdf);
-    assert.equal(two.workbook[0], differs);
-    assert.ok(two.pdf.includes(differs), two.pdf);
-    assert.ok(two.withoutCharts.includes(differs));
-    assert.doesNotMatch(two.workbook.join(' ') + two.withoutCharts, /100\s*%/);
-    // The platform's own words for the levels: Meta's ad level is an ad, its campaign a campaign.
-    assert.equal(reportSource('meta').overview.levels.find(level => level.id === 'ad').label, 'Ad');
-  });
-}
+test('en: the PDF and the workbook word a shortfall and a rounded gap', async t => {
+  const short = await check(t, cases.short),
+    rounds = await check(t, cases.rounds),
+    words = pdf => pdfPlainText(pdf).join(' ').replace(/\s+/g, ' '),
+    said = async snapshot => ({
+      workbook: (await workbookLines(snapshot.stored)).lines,
+      pdf: words(await reportPdf(snapshot.stored, {artifact_language: 'en'})),
+      // The PDF without its Charts section (V2-EXP-01). A chart's table may say that a lone campaign is 100% of the
+      // spend, which is true and is not the level check's statement; what must never read 100% is a rounded gap.
+      withoutCharts: words(await reportPdf({...snapshot.stored, charts: undefined}, {artifact_language: 'en'})),
+    }),
+    one = await said(short),
+    two = await said(rounds);
+  const covers = 'Ad rows cover 97% of campaign spend.',
+    differs = 'Ad rows and campaign rows differ on spend.';
+  assert.equal(one.workbook[0], covers);
+  assert.ok(one.pdf.includes(covers), one.pdf);
+  assert.equal(two.workbook[0], differs);
+  assert.ok(two.pdf.includes(differs), two.pdf);
+  assert.ok(two.withoutCharts.includes(differs));
+  assert.doesNotMatch(two.workbook.join(' ') + two.withoutCharts, /100\s*%/);
+  // The platform's own words for the levels: Meta's ad level is an ad, its campaign a campaign.
+  assert.equal(reportSource('meta').overview.levels.find(level => level.id === 'ad').label, 'Ad');
+});

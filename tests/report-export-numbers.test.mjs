@@ -122,18 +122,6 @@ test('with no value too long for a number, every metric cell is a number and the
   assert.equal(precision, false);
 });
 
-test('the Arabic workbook says it in Arabic, with the counts after the colon', async t => {
-  const e = reportEngine(t, {rowsFor: () => rows()}),
-    {stored} = await e.go(['campaign'], {metrics}),
-    book = new ExcelJS.Workbook();
-  await book.xlsx.load(await reportWorkbook(stored, {artifact_language: 'ar'}));
-  const notes = [];
-  book.worksheets[0].eachRow(r => {
-    if (r.getCell(1).value === 'الدقة') notes.push(r.getCell(2).value);
-  });
-  assert.deepEqual(notes, ['قيم المقاييس المحفوظة نصًّا لأن الرقم لا يتسع لكل أرقامها: 4. وسائر قيم المقاييس أرقام.']);
-});
-
 test('a report before v4 keeps the cells it had: a text value stays text', async () => {
   const report = packFixture();
   report.rows[0].metrics.spend = '12.5';

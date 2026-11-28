@@ -83,26 +83,24 @@ test('country retained search keeps complete totals and makes no additional nati
   assert.equal(f.requests.length, before);
 });
 
-test('country all-row Excel keeps exact scalar dimensions in both languages', async t => {
+test('country all-row Excel keeps exact scalar dimensions', async t => {
   const f = fixture(t),
     out = ok(await f.call()),
     report = f.store.document(f.owner.tenantId, 'decision_report', out.id),
     before = f.requests.length;
-  for (const language of ['en', 'ar']) {
-    const wb = new ExcelJS.Workbook();
-    await wb.xlsx.load(await evidenceWorkbook({...report, id: out.id}, language));
-    const sheet = wb.worksheets.find(s => s.getRow(1).values.includes('native_country_criterion_id'));
-    assert.ok(sheet);
-    const headers = sheet.getRow(1).values;
-    assert.equal(sheet.rowCount, 9);
-    assert.equal(sheet.getRow(2).getCell(headers.indexOf('native_country_criterion_id')).value, '0');
-    assert.equal(sheet.getRow(3).getCell(headers.indexOf('native_country_criterion_id')).value, '9007199254740993');
-    assert.equal(sheet.getRow(4).getCell(headers.indexOf('native_location_type')).value, 'AREA_OF_INTEREST');
-    assert.equal(
-      sheet.getRow(5).getCell(headers.indexOf('native_geographic_resource')).value,
-      'customers/123/geographicViews/2222~3',
-    );
-  }
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(await evidenceWorkbook({...report, id: out.id}, 'en'));
+  const sheet = wb.worksheets.find(s => s.getRow(1).values.includes('native_country_criterion_id'));
+  assert.ok(sheet);
+  const headers = sheet.getRow(1).values;
+  assert.equal(sheet.rowCount, 9);
+  assert.equal(sheet.getRow(2).getCell(headers.indexOf('native_country_criterion_id')).value, '0');
+  assert.equal(sheet.getRow(3).getCell(headers.indexOf('native_country_criterion_id')).value, '9007199254740993');
+  assert.equal(sheet.getRow(4).getCell(headers.indexOf('native_location_type')).value, 'AREA_OF_INTEREST');
+  assert.equal(
+    sheet.getRow(5).getCell(headers.indexOf('native_geographic_resource')).value,
+    'customers/123/geographicViews/2222~3',
+  );
   assert.equal(f.requests.length, before);
 });
 
