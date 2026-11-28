@@ -96,7 +96,7 @@ test('a stored summary is read whichever build wrote it, and an entry whose coun
   );
 });
 
-test('the words of a note: the counts first in English, after the colon in Arabic, and a reason where nothing is calculated', async () => {
+test('the words of a note: the counts first, and a reason where nothing is calculated', async () => {
   const {reportCoverageLine, reportCoverageHelp} = await import('../dist/src/report-coverage-notes.js');
   const note = (reason, more = {}) => ({metric: 'spend', known: 26, total: 28, unit: 'rows', reason, ...more});
   assert.equal(reportCoverageLine(note('missing_values'), 'spend'), 'spend: 26 of 28 rows');
@@ -105,18 +105,10 @@ test('the words of a note: the counts first in English, after the colon in Arabi
     reportCoverageLine(note('missing_values', {unit: 'measurements', known: 1, total: 2}), 'spend'),
     'spend: 1 of 2 measurements',
   );
-  assert.equal(reportCoverageLine(note('missing_inputs'), 'cpc', 'ar'), 'cpc: الصفوف 26 من 28');
-  assert.equal(
-    reportCoverageLine(note('missing_values', {unit: 'measurements'}), 'spend', 'ar'),
-    'spend: القياسات 26 من 28',
-  );
   assert.match(reportCoverageLine(note('unknown_currency'), 'spend'), /^spend: not added \(.*currencies/);
   assert.match(reportCoverageLine(note('non_additive_inputs'), 'frequency'), /cannot be calculated from several rows/);
   assert.match(reportCoverageLine(note('calculation_limit'), 'cpa'), /not calculated/);
-  for (const reason of ['unknown_currency', 'non_additive_inputs', 'calculation_limit'])
-    assert.match(reportCoverageLine(note(reason), 'spend', 'ar'), /[؀-ۿ]/);
   assert.match(reportCoverageHelp(), /never counted as 0/);
-  assert.match(reportCoverageHelp('ar'), /ولا تُحتسب صفرًا/);
 });
 
 test('a report of 28 campaigns whose cost is null on two is complete, and its spend says 26 of 28 rows', async t => {
@@ -204,47 +196,41 @@ test('a whole level with no cost is stated for that level only', async t => {
   assert.match(cell(3, 'Coverage'), /spend: 0 of 4 rows/);
 });
 
-for (const language of ['en', 'ar']) {
-  test(
-    language + ': the workbook states the coverage beside the totals, on the report sheet and in the rows',
-    async t => {
-      const {stored} = await shortSpend(t),
-        book = new ExcelJS.Workbook(),
-        ar = language === 'ar',
-        spend = ar ? 'spend\\)?: الصفوف 26 من 28' : 'spend: 26 of 28 rows';
-      await book.xlsx.load(await reportWorkbook(stored, {artifact_language: language}));
-      const sheet = book.getWorksheet(ar ? 'ملخصات الحسابات' : 'Account summaries'),
-        head = sheet.getRow(1).values,
-        coverage = head.indexOf(ar ? 'التغطية' : 'Coverage');
-      assert.ok(coverage > 0, 'the summaries have a coverage column');
-      assert.match(sheet.getRow(2).getCell(coverage).value, new RegExp(spend));
-      assert.match(sheet.getRow(2).getCell(coverage).value, ar ? /cpc\)?: الصفوف 26 من 28/ : /cpc: 26 of 28 rows/);
-      // The first sheet is where a reader starts: the coverage is there too, with what it means.
-      const first = book.worksheets[0],
-        lines = [];
-      first.eachRow(r => {
-        if (r.getCell(1).value === (ar ? 'التغطية' : 'Coverage')) lines.push(r.getCell(2).value);
-      });
-      assert.equal(lines.length, 2);
-      assert.match(lines[0], new RegExp(spend));
-      assert.match(lines[1], ar ? /ولا تُحتسب صفرًا/ : /never counted as 0/);
-      // The rows sheet carries a note row after the 28 campaigns.
-      const rows = book.getWorksheet(ar ? 'صفوف الحملات' : 'Campaign rows');
-      assert.equal(rows.rowCount, 1 + 28 + 2);
-      assert.match(rows.getRow(30).getCell(4).value, new RegExp(spend));
-      assert.equal(rows.getRow(30).getCell(1).value, ar ? 'ملاحظة التغطية' : 'Coverage note');
-      // Numbers stay numbers: the metric cells of a note row are empty, so a column of numbers is still one.
-      assert.equal(rows.getRow(30).getCell(10).value, null);
-    },
-  );
-
-  test(language + ': the PDF states the coverage under the totals it qualifies', async t => {
-    const {stored} = await shortSpend(t),
-      words = pdfWords(await reportPdf(stored, {artifact_language: language}));
-    assert.match(words, language === 'ar' ? /spend\)?: الصفوف 26 من 28/ : /spend: 26 of 28 rows/);
-    assert.match(words, language === 'ar' ? /ولا تُحتسب صفرًا/ : /never counted as 0/);
+test('en: the workbook states the coverage beside the totals, on the report sheet and in the rows', async t => {
+  const {stored} = await shortSpend(t),
+    book = new ExcelJS.Workbook(),
+    spend = 'spend: 26 of 28 rows';
+  await book.xlsx.load(await reportWorkbook(stored, {artifact_language: 'en'}));
+  const sheet = book.getWorksheet('Account summaries'),
+    head = sheet.getRow(1).values,
+    coverage = head.indexOf('Coverage');
+  assert.ok(coverage > 0, 'the summaries have a coverage column');
+  assert.match(sheet.getRow(2).getCell(coverage).value, new RegExp(spend));
+  assert.match(sheet.getRow(2).getCell(coverage).value, /cpc: 26 of 28 rows/);
+  // The first sheet is where a reader starts: the coverage is there too, with what it means.
+  const first = book.worksheets[0],
+    lines = [];
+  first.eachRow(r => {
+    if (r.getCell(1).value === 'Coverage') lines.push(r.getCell(2).value);
   });
-}
+  assert.equal(lines.length, 2);
+  assert.match(lines[0], new RegExp(spend));
+  assert.match(lines[1], /never counted as 0/);
+  // The rows sheet carries a note row after the 28 campaigns.
+  const rows = book.getWorksheet('Campaign rows');
+  assert.equal(rows.rowCount, 1 + 28 + 2);
+  assert.match(rows.getRow(30).getCell(4).value, new RegExp(spend));
+  assert.equal(rows.getRow(30).getCell(1).value, 'Coverage note');
+  // Numbers stay numbers: the metric cells of a note row are empty, so a column of numbers is still one.
+  assert.equal(rows.getRow(30).getCell(10).value, null);
+});
+
+test('en: the PDF states the coverage under the totals it qualifies', async t => {
+  const {stored} = await shortSpend(t),
+    words = pdfWords(await reportPdf(stored, {artifact_language: 'en'}));
+  assert.match(words, /spend: 26 of 28 rows/);
+  assert.match(words, /never counted as 0/);
+});
 
 test('en: the card says "26 of 28 rows" and that its coverage is limited, though its source is complete', async t => {
   const {report, bootstrap} = await shortSpend(t),

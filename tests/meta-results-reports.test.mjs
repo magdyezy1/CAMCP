@@ -11,7 +11,7 @@ import {reportTable} from '../dist/src/report-table.js';
 import {reportPack} from '../dist/src/report-packs.js';
 import {reportWorkbook} from '../dist/src/report-artifacts.js';
 import {artifactLocale} from '../dist/src/report-localization.js';
-import {metaIndicatorDefinition, metaResultIndicators, metaResultRules} from '../dist/src/meta-report-results.js';
+import {metaIndicatorDefinition} from '../dist/src/meta-report-results.js';
 
 const mappedLimitation =
   'Results shown as mapped are chosen by AMCP from the platform’s reported fields; they are not read from a result column of the platform’s own.';
@@ -436,47 +436,6 @@ test('the website names a Meta row’s result by its label, in the interface lan
   assert.equal(sourceDetails(run, {platform: 'google', result_definition: label}), label);
 });
 
-test('every label of Meta’s results has Arabic in the exports', () => {
-  const listed = [
-    'Link clicks',
-    'Post engagements',
-    'Messaging conversations started',
-    'Landing page views',
-    'Landing page views (all channels)',
-    'Website purchases',
-    'Website adds to cart',
-    'Calls placed',
-    'Event responses',
-    'Page likes',
-    'Leads',
-    'App installs',
-    '2-second continuous video plays',
-    'Profile visits',
-    'Total profile visits',
-    'Reach',
-    'Impressions',
-    'Estimated ad recall lift (people)',
-  ];
-  // And every named label the code declares, so a label added later cannot ship without its Arabic. (A result Meta adds later,
-  // and the exact action a person chooses, are named by their own value: the next tests.)
-  const declared = [...Object.values(metaResultIndicators), ...Object.values(metaResultRules.selectors[0].values)].map(
-    definition => definition.label,
-  );
-  assert.ok(declared.length >= 23);
-  assert.deepEqual(
-    declared.filter(label => !listed.includes(label)),
-    [],
-    'a declared label this test does not know',
-  );
-  const labels = [...new Set([...listed, ...declared])];
-  const arabic = artifactLocale({artifact_language: 'ar'}),
-    english = artifactLocale({});
-  for (const label of labels) {
-    assert.match(arabic.result(label), /[؀-ۿ]/u, 'Arabic export: ' + label);
-    assert.equal(english.result(label), label, 'English export: ' + label);
-  }
-});
-
 // The three results Meta adds later (a custom conversion, an action, a metric) are named by their own indicator, in the label every
 // surface shows, so two of them in one report never share a label (the lead's ruling on the table of the brief).
 const templates = [
@@ -494,13 +453,10 @@ const templates = [
   ],
   ['Meta result {indicator}', 'thruplay_views', 'Meta result thruplay_views', 'thruplay_views'],
 ];
-for (const [, indicator, label, value] of templates)
-  test('the label of ' + indicator + ' carries its own value, and has Arabic on the website and in the exports', () => {
+for (const [, indicator, label] of templates)
+  test('the label of ' + indicator + ' carries its own value, on the website and in the exports', () => {
     assert.equal(metaIndicatorDefinition(indicator).label, label);
-    const arabic = artifactLocale({artifact_language: 'ar'}).result(label);
-    assert.match(arabic, /[؀-ۿ]/u, 'Arabic export');
-    assert.ok(arabic.includes(value), 'the Arabic export keeps the value ' + value);
-    assert.equal(artifactLocale({}).result(label), label, 'English export');
+    assert.equal(artifactLocale().result(label), label, 'English export');
     assert.equal(sourceDetails(page('en'), {platform: 'meta', result_definition: label}), label, 'English website');
   });
 
@@ -511,8 +467,7 @@ test('two custom conversions, an action and a metric Meta adds later in one repo
       ['103', 'actions:onsite_conversion.post_save', 'Meta action onsite_conversion.post_save'],
       ['104', 'thruplay_views', 'Meta result thruplay_views'],
     ],
-    labels = indicators.map(([, , label]) => label),
-    arabic = label => artifactLocale({artifact_language: 'ar'}).result(label);
+    labels = indicators.map(([, , label]) => label);
   const f = overviewGranularityFixture();
   try {
     f.mutate((rows, platform) =>
@@ -539,7 +494,7 @@ test('two custom conversions, an action and a metric Meta adds later in one repo
     );
     assert.deepEqual(read.sources[0].result_definitions.map(definition => definition.label).sort(), [...labels].sort());
     assert.deepEqual([...new Set(read.summary.map(summary => summary.result_definition))].sort(), [...labels].sort());
-    // Exports: the table's Primary result column, the pack's summaries and the Arabic workbook.
+    // Exports: the table's Primary result column, the pack's summaries and the workbook.
     const table = reportTable(stored),
       column = table[0].indexOf('Primary result'),
       campaign = table[0].indexOf('Campaign ID');
@@ -559,12 +514,9 @@ test('two custom conversions, an action and a metric Meta adds later in one repo
       [...labels].sort(),
     );
     const book = new ExcelJS.Workbook();
-    await book.xlsx.load(await reportWorkbook(stored, {artifact_language: 'ar'}));
+    await book.xlsx.load(await reportWorkbook(stored, {artifact_language: 'en'}));
     const cells = book.worksheets.flatMap(sheet => sheet.getSheetValues().flat().filter(Boolean));
-    for (const label of labels) {
-      assert.ok(cells.includes(arabic(label)), 'the Arabic workbook says ' + arabic(label));
-      assert.equal(cells.includes(label), false, 'and no longer the English ' + label);
-    }
+    for (const label of labels) assert.ok(cells.includes(label), 'the workbook says ' + label);
     // Website: the source details of each row.
     const website = page('en');
     for (const [id, , label] of indicators) {
@@ -587,18 +539,13 @@ const chosen = {
   action: 'onsite_conversion.post_save',
   label: 'Selected Meta action onsite_conversion.post_save',
 };
-test('the label of a chosen action carries the action, in the English website and in the Arabic export', () => {
-  const arabic = artifactLocale({artifact_language: 'ar'}).result(chosen.label);
-  assert.match(arabic, /[؀-ۿ]/u, 'Arabic export');
-  assert.ok(arabic.includes(chosen.action), 'the Arabic export keeps the action');
-  assert.equal(artifactLocale({}).result(chosen.label), chosen.label, 'English export');
+test('the label of a chosen action carries the action, in the English website and in the exports', () => {
+  assert.equal(artifactLocale().result(chosen.label), chosen.label, 'English export');
   assert.equal(
     sourceDetails(page('en'), {platform: 'meta', result_definition: chosen.label}),
     chosen.label,
     'English website',
   );
-  // The label that named every chosen action alike has no entry of its own any more in the exports.
-  assert.equal(artifactLocale({artifact_language: 'ar'}).result('Selected Meta action'), 'Selected Meta action');
 });
 
 // A report names an account once, so two Meta sources are two Meta accounts: 100, and a second one (200) that the same synthetic
@@ -654,8 +601,7 @@ test('two sources that choose different exact actions show two labels: MCP, expo
         report_options: {complete_window: true, result_action_type: action},
       };
     }),
-    labels = ['Selected Meta action lead', 'Selected Meta action purchase'],
-    arabic = label => artifactLocale({artifact_language: 'ar'}).result(label);
+    labels = ['Selected Meta action lead', 'Selected Meta action purchase'];
   const f = overviewGranularityFixture();
   try {
     serveSecondAccount(f);
@@ -689,7 +635,7 @@ test('two sources that choose different exact actions show two labels: MCP, expo
       ['meta:action:lead', 'meta:action:purchase'],
     );
     assert.deepEqual([...new Set(read.summary.map(summary => summary.result_definition))].sort(), labels);
-    // Exports: the Primary result column, the pack's summaries and the Arabic workbook.
+    // Exports: the Primary result column, the pack's summaries and the workbook.
     const table = reportTable(stored),
       column = table[0].indexOf('Primary result');
     assert.ok(column > 0);
@@ -706,12 +652,9 @@ test('two sources that choose different exact actions show two labels: MCP, expo
     );
     assert.deepEqual([...new Set(reportPack(stored).summary.map(summary => summary.result_definition))].sort(), labels);
     const book = new ExcelJS.Workbook();
-    await book.xlsx.load(await reportWorkbook(stored, {artifact_language: 'ar'}));
+    await book.xlsx.load(await reportWorkbook(stored, {artifact_language: 'en'}));
     const cells = book.worksheets.flatMap(sheet => sheet.getSheetValues().flat().filter(Boolean));
-    for (const label of labels) {
-      assert.ok(cells.includes(arabic(label)), 'the Arabic workbook says ' + arabic(label));
-      assert.equal(cells.includes(label), false, 'and no longer the English ' + label);
-    }
+    for (const label of labels) assert.ok(cells.includes(label), 'the workbook says ' + label);
     // Website: the source details of each row.
     const website = page('en');
     for (const row of stored.rows)

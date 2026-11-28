@@ -68,55 +68,36 @@ export function reportCoverageNotes(source: JsonObject, fields?: readonly string
   return notes;
 }
 
-export type CoverageLanguage = 'en' | 'ar';
 const unitWords = {
-  en: {
-    rows: ['row', 'rows'],
-    measurements: ['measurement', 'measurements'],
-  },
-  ar: {
-    rows: ['الصفوف', 'الصفوف'],
-    measurements: ['القياسات', 'القياسات'],
-  },
+  rows: ['row', 'rows'],
+  measurements: ['measurement', 'measurements'],
 } as const;
 /**
- * One note in words, in the report's language. `name` is how the surface names the metric (its column, or its label), so
- * the line matches the heading it sits beside. The counts come after a colon in Arabic, where a number before a noun
- * would have to agree with it.
+ * One note in words. `name` is how the surface names the metric (its column, or its label), so the line matches the heading
+ * it sits beside.
  */
-export function reportCoverageLine(note: CoverageNote, name: string, language: CoverageLanguage = 'en'): string {
-  const [single, many] = unitWords[language][note.unit];
+export function reportCoverageLine(note: CoverageNote, name: string): string {
+  const [single, many] = unitWords[note.unit];
   switch (note.reason) {
     case 'unknown_currency':
-      return language === 'ar'
-        ? `${name}: لا يُجمع (عملات الصفوف مختلفة أو غير معروفة)`
-        : `${name}: not added (the rows are in different or unknown currencies)`;
+      return `${name}: not added (the rows are in different or unknown currencies)`;
     case 'non_additive_inputs':
-      return language === 'ar'
-        ? `${name}: لا يمكن حسابه من عدة صفوف`
-        : `${name}: cannot be calculated from several rows`;
+      return `${name}: cannot be calculated from several rows`;
     case 'calculation_limit':
-      return language === 'ar'
-        ? `${name}: لم يُحسب (يتجاوز ما يُسمح بحسابه في تقرير واحد)`
-        : `${name}: not calculated (it exceeds what one report may calculate)`;
+      return `${name}: not calculated (it exceeds what one report may calculate)`;
     default:
-      return language === 'ar'
-        ? `${name}: ${single} ${note.known} من ${note.total}`
-        : `${name}: ${note.known} of ${note.total} ${note.total === 1 ? single : many}`;
+      return `${name}: ${note.known} of ${note.total} ${note.total === 1 ? single : many}`;
   }
 }
 /** What "n of m" means, said once beside the lines: units without a value are left out, never counted as 0. */
-export function reportCoverageHelp(language: CoverageLanguage = 'en'): string {
-  return language === 'ar'
-    ? 'تُستبعد الصفوف التي لا قيمة لها من الإجمالي ولا تُحتسب صفرًا. وتعتمد النسب على الصفوف التي تتوفر فيها كل القيم اللازمة فقط، لذلك قد تختلف عن قسمة إجمالي على إجمالي آخر.'
-    : 'Rows with no value are left out of a total and never counted as 0. A ratio uses only the rows that have every value it needs, so it can differ from one total divided by another.';
+export function reportCoverageHelp(): string {
+  return 'Rows with no value are left out of a total and never counted as 0. A ratio uses only the rows that have every value it needs, so it can differ from one total divided by another.';
 }
-/** The lines of one summary or row: one per short metric, in the report's language. */
+/** The lines of one summary or row: one per short metric. */
 export function reportCoverageLines(
   source: JsonObject,
   fields: readonly string[] | undefined,
-  language: CoverageLanguage,
   name: (metric: string) => string,
 ): string[] {
-  return reportCoverageNotes(source, fields).map(note => reportCoverageLine(note, name(note.metric), language));
+  return reportCoverageNotes(source, fields).map(note => reportCoverageLine(note, name(note.metric)));
 }

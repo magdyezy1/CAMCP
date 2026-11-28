@@ -37,11 +37,9 @@ export function exactNumber(value: unknown): number | null {
 /** Whether a cell is an exact decimal text a number could not hold, which is therefore kept as text. */
 export const keptAsText = (value: unknown): boolean =>
   typeof value === 'string' && decimal.test(value) && exactNumber(value) === null;
-/** What the Excel report sheet says about the metric values kept as text: how many, and why. Counts follow a colon. */
-export function keptAsTextNote(count: number, language: 'en' | 'ar' = 'en'): string {
-  return language === 'ar'
-    ? `قيم المقاييس المحفوظة نصًّا لأن الرقم لا يتسع لكل أرقامها: ${count}. وسائر قيم المقاييس أرقام.`
-    : `Metric values kept as text, because a number holds fewer digits than they have: ${count}. All other metric values are numbers.`;
+/** What the Excel report sheet says about the metric values kept as text: how many, and why. */
+export function keptAsTextNote(count: number): string {
+  return `Metric values kept as text, because a number holds fewer digits than they have: ${count}. All other metric values are numbers.`;
 }
 /** The sentence a Sheets column note adds when some of the column's values are kept as text. */
 export const keptAsTextColumnNote = 'Values with more digits than a number holds exactly are kept as text.';

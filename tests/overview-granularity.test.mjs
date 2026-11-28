@@ -210,7 +210,7 @@ test('exact detail validates aligned native rows and refuses unsafe displayed to
     }),
   );
 });
-test('CSV, English/Arabic Excel and real queued Sheets batches preserve exact native IDs and original tabs', async () => {
+test('CSV, Excel and real queued Sheets batches preserve exact native IDs and original tabs', async () => {
   const f = overviewGranularityFixture();
   try {
     const report = await run(f, granularConfig()),
@@ -221,17 +221,12 @@ test('CSV, English/Arabic Excel and real queued Sheets batches preserve exact na
     assert.equal(table[1][headers.indexOf('Ad set / ad group ID')], '201');
     assert.match(exportCsv(report), /9007199254740993/);
     assert.match(exportCsv(report), /'=UNTRUSTED AD\(\)/);
-    for (const language of ['en', 'ar']) {
-      const book = new ExcelJS.Workbook();
-      await book.xlsx.load(await reportWorkbook(report, {artifact_language: language}));
-      const sheet = book.getWorksheet(language === 'ar' ? 'صفوف الكيانات الإعلانية' : 'Entity rows');
-      assert.equal(sheet.getCell(2, adColumn + 1).value, '9007199254740993');
-      assert.equal(sheet.getCell(2, headers.indexOf('Entity') + 1).type, ExcelJS.ValueType.String);
-      assert.equal(
-        sheet.getCell(1, headers.indexOf('spend') + 1).value,
-        language === 'ar' ? 'الإنفاق (spend)' : 'spend',
-      );
-    }
+    const book = new ExcelJS.Workbook();
+    await book.xlsx.load(await reportWorkbook(report, {artifact_language: 'en'}));
+    const sheet = book.getWorksheet('Entity rows');
+    assert.equal(sheet.getCell(2, adColumn + 1).value, '9007199254740993');
+    assert.equal(sheet.getCell(2, headers.indexOf('Entity') + 1).type, ExcelJS.ValueType.String);
+    assert.equal(sheet.getCell(1, headers.indexOf('spend') + 1).value, 'spend');
     const destination = await f.overview.handle(
       {
         action: 'bind_destination',

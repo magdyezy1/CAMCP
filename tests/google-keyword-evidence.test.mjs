@@ -275,30 +275,28 @@ test('optional match-type mapping rejects unit/action/format changes and unknown
     unsaved(f);
   }
 });
-test('bilingual keyword workbooks append a literal optional match-type column and preserve old rows, headers and unknown cells', async t => {
+test('keyword workbooks append a literal optional match-type column and preserve old rows, headers and unknown cells', async t => {
   const f = fixture(t),
     out = ok(await f.call()),
     stored = f.store.document(f.owner.tenantId, 'decision_report', out.id);
-  for (const language of ['en', 'ar']) {
-    const book = new ExcelJS.Workbook();
-    await book.xlsx.load(await evidenceWorkbook({...stored, id: out.id}, language));
-    const rows = book.worksheets[1];
-    assert.equal(rows.columnCount, 12);
-    assert.equal(rows.getCell('L1').value, 'keyword_match_type');
-    assert.equal(rows.getCell('L2').value, 'EXACT');
-    assert.equal(rows.getCell('L3').value, 'PHRASE');
-    assert.equal(rows.getCell('L4').value, 'BROAD');
-    assert.equal(rows.getCell('A2').value, out.rows[0].entity_id);
-    assert.equal(rows.getCell('B2').value, 'رمضان Home <img>');
-    assert.equal(rows.getCell('E2').value, '9007199254.740993');
-    assert.equal(rows.getCell('H4').value, null);
-    assert.equal(rows.getCell('L2').alignment.readingOrder, 'ltr');
-    assert.equal(rows.views[0].rightToLeft === true, language === 'ar');
-    assert.equal(rows.rowCount, 5);
-    const old = structuredClone(stored);
-    delete old.mapping.keyword_match_type;
-    const oldBook = new ExcelJS.Workbook();
-    await oldBook.xlsx.load(await evidenceWorkbook(old, language));
-    assert.equal(oldBook.worksheets[1].columnCount, 11);
-  }
+  const book = new ExcelJS.Workbook();
+  await book.xlsx.load(await evidenceWorkbook({...stored, id: out.id}, 'en'));
+  const rows = book.worksheets[1];
+  assert.equal(rows.columnCount, 12);
+  assert.equal(rows.getCell('L1').value, 'keyword_match_type');
+  assert.equal(rows.getCell('L2').value, 'EXACT');
+  assert.equal(rows.getCell('L3').value, 'PHRASE');
+  assert.equal(rows.getCell('L4').value, 'BROAD');
+  assert.equal(rows.getCell('A2').value, out.rows[0].entity_id);
+  assert.equal(rows.getCell('B2').value, 'رمضان Home <img>');
+  assert.equal(rows.getCell('E2').value, '9007199254.740993');
+  assert.equal(rows.getCell('H4').value, null);
+  assert.equal(rows.getCell('L2').alignment.readingOrder, 'ltr');
+  assert.equal(rows.views[0].rightToLeft === true, false);
+  assert.equal(rows.rowCount, 5);
+  const old = structuredClone(stored);
+  delete old.mapping.keyword_match_type;
+  const oldBook = new ExcelJS.Workbook();
+  await oldBook.xlsx.load(await evidenceWorkbook(old, 'en'));
+  assert.equal(oldBook.worksheets[1].columnCount, 11);
 });

@@ -70,15 +70,15 @@ export function reportNoticeMessages(report: JsonObject): string[] {
 /**
  * The coverage of a v4 report in table form (F-L5-01, N8): for each row, which of its figures were calculated from fewer
  * units than it has (a row built from several days that lack one reads "spend: 1 of 2 measurements", not a bare "1"), and
- * after the data rows one note per summary that is short, in the report's language. The note rows keep every metric cell
+ * after the data rows one note per summary that is short. The note rows keep every metric cell
  * empty and put their words in the campaign column, so a column of numbers stays a column of numbers. Other reports have
  * no `metrics_coverage` and get neither.
  */
-function coverageOfTable(report: JsonObject, fields: string[], presentation: JsonObject) {
-  const locale = artifactLocale(presentation),
+function coverageOfTable(report: JsonObject, fields: string[]) {
+  const locale = artifactLocale(),
     custom = new Set<string>((report.config.custom_metrics ?? []).map((metric: JsonObject) => metric.id)),
     name = (metric: string) => locale.metric(metric, custom),
-    lines = (source: JsonObject) => reportCoverageLines(source, fields, locale.language, name),
+    lines = (source: JsonObject) => reportCoverageLines(source, fields, name),
     perRow: string[][] = report.rows.map(lines),
     // A grouped report totals each account and level over its whole window, which is the sum of the column; the others
     // total each group of rows.
@@ -88,7 +88,7 @@ function coverageOfTable(report: JsonObject, fields: string[], presentation: Jso
     covered: perRow.some(item => item.length),
     perRow,
     notes: perSummary,
-    help: perSummary.length ? reportCoverageHelp(locale.language) : '',
+    help: perSummary.length ? reportCoverageHelp() : '',
     marker: locale.text('Coverage note'),
     // A total rolled up from the selected children of a parent says so in its note (F-L5-11).
     aggregation: (summary: JsonObject): string =>
@@ -97,10 +97,9 @@ function coverageOfTable(report: JsonObject, fields: string[], presentation: Jso
 }
 /**
  * `now` decides whether frozen recommendations are still current or render as expired (DEC-01). `version` is the
- * Sheets tab contract the table follows; CSV and Excel use the current one. `presentation` picks the language of the
- * coverage words (Excel only; CSV and Sheets are English).
+ * Sheets tab contract the table follows; CSV and Excel use the current one.
  */
-export function reportTable(report: JsonObject, now = Date.now(), version: 1 | 2 = 2, presentation: JsonObject = {}) {
+export function reportTable(report: JsonObject, now = Date.now(), version: 1 | 2 = 2) {
   const status = JSON.stringify(exportSourceStatus(report));
   const fields = reportTableFields(report);
   const detailed = report.rows.some((row: JsonObject) => row.entity_level && row.entity_level !== 'campaign');
@@ -108,9 +107,7 @@ export function reportTable(report: JsonObject, now = Date.now(), version: 1 | 2
   const mapped = report.rows.some((row: JsonObject) => reportResultMappedFrom(row) !== '');
   const notices = reportNoticeMessages(report);
   const coverage =
-    version >= 2 && report.config?.contract_version === overviewConfigV4
-      ? coverageOfTable(report, fields, presentation)
-      : undefined;
+    version >= 2 && report.config?.contract_version === overviewConfigV4 ? coverageOfTable(report, fields) : undefined;
   const values: any[][] = [
     [
       'Platform',

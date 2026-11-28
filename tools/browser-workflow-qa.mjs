@@ -85,8 +85,8 @@ const fixtureKinds = [
   // RPT-07: the Overview period comparison (previous equal window, Compare to, delta columns).
   'period-comparison',
   // P2B-02: a report whose provider names carry a combining mark after a space and after a no-break space, in Latin and in
-  // Arabic script (data), exported to PDF through the report pack page in both PDF languages; the download must be a PDF
-  // that opens.
+  // Arabic script (data), exported to PDF through the report pack page; the download must be a PDF that opens (report files
+  // are English only: r25-report-en).
   'report-pdf-export',
   'conditional-programs',
   'conditional-programs-denied',
@@ -408,7 +408,7 @@ async function checkProductLabels(page, selector, result) {
 }
 
 async function checkEvidenceControls(page, result) {
-  const fields = ['evidence-row-query', 'evidence-rows-page-size', 'evidence-rows-page', 'evidence-download-language'],
+  const fields = ['evidence-row-query', 'evidence-rows-page-size', 'evidence-rows-page'],
     buttons = [
       'evidence-row-apply',
       'evidence-row-clear',
@@ -425,7 +425,7 @@ async function checkEvidenceControls(page, result) {
         labels: [...(el.labels ?? [])].map(label => label.textContent.trim()),
       })),
     );
-  assert.equal(controls.length, 9, 'Saved-report controls must remain available with their original identities');
+  assert.equal(controls.length, 8, 'Saved-report controls must remain available with their original identities');
   assert.ok(
     controls.every(control => control.width >= 44 && control.height >= 44),
     'Saved-report fields and action targets need usable dimensions',
@@ -1042,41 +1042,35 @@ async function renderedCase(site, kind, route, locale, width, authenticated, wor
       await page.waitForFunction(() => document.querySelectorAll('#report-native-rows tbody tr').length === 1);
       assert.equal((await rows.first().locator('td').nth(0).innerText()).trim(), 'CONNECTED_TV');
       assert.equal(await page.locator('.workspace-metrics').innerText(), metrics);
-      // The website is English only, the report file keeps its own language (R25 en-only, D2): both workbooks are checked.
-      const workbookBytes = {};
-      for (const fileLanguage of ['en', 'ar']) {
-        await page.locator('#evidence-download-language').selectOption(fileLanguage);
-        const [download] = await Promise.all([
-          page.waitForEvent('download'),
-          page.locator('#evidence-download-xlsx').click(),
-        ]);
-        const workbookPath = path.join(output, id + '-' + fileLanguage + '.xlsx');
-        await download.saveAs(workbookPath);
-        const bytes = fs.readFileSync(workbookPath),
-          book = new ExcelJS.Workbook();
-        await book.xlsx.load(bytes);
-        const sheet = book.worksheets[1];
-        assert.equal(sheet.rowCount, 9, 'Device filtering still downloads every original row');
-        assert.equal(sheet.columnCount, 12);
-        assert.equal(sheet.getCell('L1').value, 'native_device');
-        assert.equal(Boolean(sheet.views[0].rightToLeft), fileLanguage === 'ar');
-        for (let i = 0; i < original.length; i++) {
-          assert.equal(sheet.getCell(i + 2, 1).value, original[i].campaign.resourceName);
-          assert.equal(sheet.getCell(i + 2, 2).value, original[i].campaign.name);
-          assert.equal(sheet.getCell(i + 2, 12).value, original[i].segments.device);
-        }
-        assert.equal(sheet.getCell('E2').value, '9007199254.740993');
-        assert.equal(sheet.getCell('H3').value, '0');
-        assert.equal(sheet.getCell('H4').value, null);
-        assert.ok(book.worksheets[2].getColumn(2).values.includes('9007199257.740993'));
-        workbookBytes[fileLanguage] = bytes.length;
+      // Report files are English only (r25-report-en): the one workbook is downloaded and checked.
+      const [download] = await Promise.all([
+        page.waitForEvent('download'),
+        page.locator('#evidence-download-xlsx').click(),
+      ]);
+      const workbookPath = path.join(output, id + '-en.xlsx');
+      await download.saveAs(workbookPath);
+      const bytes = fs.readFileSync(workbookPath),
+        book = new ExcelJS.Workbook();
+      await book.xlsx.load(bytes);
+      const sheet = book.worksheets[1];
+      assert.equal(sheet.rowCount, 9, 'Device filtering still downloads every original row');
+      assert.equal(sheet.columnCount, 12);
+      assert.equal(sheet.getCell('L1').value, 'native_device');
+      assert.equal(Boolean(sheet.views[0].rightToLeft), false);
+      for (let i = 0; i < original.length; i++) {
+        assert.equal(sheet.getCell(i + 2, 1).value, original[i].campaign.resourceName);
+        assert.equal(sheet.getCell(i + 2, 2).value, original[i].campaign.name);
+        assert.equal(sheet.getCell(i + 2, 12).value, original[i].segments.device);
       }
+      assert.equal(sheet.getCell('E2').value, '9007199254.740993');
+      assert.equal(sheet.getCell('H3').value, '0');
+      assert.equal(sheet.getCell('H4').value, null);
+      assert.ok(book.worksheets[2].getColumn(2).values.includes('9007199257.740993'));
       result.device_report = {
         original_rows: 8,
         filtered_rows: 1,
         workbook_rows: 8,
-        workbook_bytes: workbookBytes,
-        workbook_languages: Object.keys(workbookBytes),
+        workbook_bytes: bytes.length,
         native_devices: [...new Set(original.map(row => row.segments.device))],
       };
       await checkTables(page, result);
@@ -1396,40 +1390,34 @@ async function renderedCase(site, kind, route, locale, width, authenticated, wor
         original[1].adGroupCriterion.keyword.text,
       );
       assert.equal(await page.locator('.workspace-metrics').innerText(), metrics);
-      const workbookBytes = {};
-      for (const fileLanguage of ['en', 'ar']) {
-        await page.locator('#evidence-download-language').selectOption(fileLanguage);
-        const [download] = await Promise.all([
-          page.waitForEvent('download'),
-          page.locator('#evidence-download-xlsx').click(),
-        ]);
-        const workbookPath = path.join(output, id + '-' + fileLanguage + '.xlsx');
-        await download.saveAs(workbookPath);
-        const bytes = fs.readFileSync(workbookPath),
-          book = new ExcelJS.Workbook();
-        await book.xlsx.load(bytes);
-        const sheet = book.worksheets[1];
-        assert.equal(sheet.rowCount, 5, 'Filtering native match type must still download every keyword/day row');
-        assert.equal(sheet.columnCount, 12);
-        assert.equal(sheet.getCell('L1').value, 'keyword_match_type');
-        assert.equal(Boolean(sheet.views[0].rightToLeft), fileLanguage === 'ar');
-        for (let i = 0; i < original.length; i++) {
-          assert.equal(sheet.getCell(i + 2, 1).value, original[i].keywordView.resourceName);
-          assert.equal(sheet.getCell(i + 2, 2).value, original[i].adGroupCriterion.keyword.text);
-          assert.equal(sheet.getCell(i + 2, 12).value, original[i].adGroupCriterion.keyword.matchType);
-        }
-        assert.equal(sheet.getCell('E2').value, '9007199254.740993');
-        assert.equal(sheet.getCell('H3').value, '0');
-        assert.equal(sheet.getCell('H4').value, null);
-        assert.ok(book.worksheets[2].getColumn(2).values.includes('9007199257.740993'));
-        workbookBytes[fileLanguage] = bytes.length;
+      const [download] = await Promise.all([
+        page.waitForEvent('download'),
+        page.locator('#evidence-download-xlsx').click(),
+      ]);
+      const workbookPath = path.join(output, id + '-en.xlsx');
+      await download.saveAs(workbookPath);
+      const bytes = fs.readFileSync(workbookPath),
+        book = new ExcelJS.Workbook();
+      await book.xlsx.load(bytes);
+      const sheet = book.worksheets[1];
+      assert.equal(sheet.rowCount, 5, 'Filtering native match type must still download every keyword/day row');
+      assert.equal(sheet.columnCount, 12);
+      assert.equal(sheet.getCell('L1').value, 'keyword_match_type');
+      assert.equal(Boolean(sheet.views[0].rightToLeft), false);
+      for (let i = 0; i < original.length; i++) {
+        assert.equal(sheet.getCell(i + 2, 1).value, original[i].keywordView.resourceName);
+        assert.equal(sheet.getCell(i + 2, 2).value, original[i].adGroupCriterion.keyword.text);
+        assert.equal(sheet.getCell(i + 2, 12).value, original[i].adGroupCriterion.keyword.matchType);
       }
+      assert.equal(sheet.getCell('E2').value, '9007199254.740993');
+      assert.equal(sheet.getCell('H3').value, '0');
+      assert.equal(sheet.getCell('H4').value, null);
+      assert.ok(book.worksheets[2].getColumn(2).values.includes('9007199257.740993'));
       result.keyword_report = {
         original_rows: 4,
         filtered_rows: 1,
         workbook_rows: 4,
-        workbook_bytes: workbookBytes,
-        workbook_languages: Object.keys(workbookBytes),
+        workbook_bytes: bytes.length,
         native_match_types: ['EXACT', 'PHRASE', 'BROAD'],
       };
       await checkTables(page, result);
@@ -1484,40 +1472,33 @@ async function renderedCase(site, kind, route, locale, width, authenticated, wor
       assert.ok((await exactRowValues(page))[0].includes(original.rows[100].spend), 'The exact spend stays in the row');
       const metrics = await page.locator('.workspace-metrics').innerText();
       assert.ok((await exactMetrics(page)).includes(original.totals.spend), 'The exact total stays in the summary');
-      const language = page.locator('#evidence-download-language'),
-        workbookBytes = {};
-      for (const fileLanguage of ['en', 'ar']) {
-        await language.selectOption(fileLanguage);
-        const [download] = await Promise.all([
-          page.waitForEvent('download'),
-          page.locator('#evidence-download-xlsx').click(),
-        ]);
-        const workbookPath = path.join(output, id + '-' + fileLanguage + '.xlsx');
-        await download.saveAs(workbookPath);
-        const bytes = fs.readFileSync(workbookPath),
-          book = new ExcelJS.Workbook();
-        await book.xlsx.load(bytes);
-        const sheet = book.worksheets[1];
-        assert.equal(sheet.rowCount, 152, 'Filtered browsing must still download every retained row');
-        assert.equal(Boolean(sheet.views[0].rightToLeft), fileLanguage === 'ar');
-        assert.equal(sheet.getCell('A1').value, 'entity_id');
-        original.rows.forEach((row, i) => {
-          assert.equal(sheet.getCell(i + 2, 1).value, row.entity_id);
-          assert.equal(sheet.getCell(i + 2, 2).value, row.entity_name);
-          assert.equal(sheet.getCell(i + 2, 5).value, row.spend);
-          assert.equal(sheet.getCell(i + 2, 5).type, ExcelJS.ValueType.String);
-          assert.equal(sheet.getCell(i + 2, 7).value, '0');
-          assert.equal(sheet.getCell(i + 2, 8).value, null);
-        });
-        assert.ok(book.worksheets[2].getColumn(2).values.includes(original.totals.spend));
-        workbookBytes[fileLanguage] = bytes.length;
-      }
+      const [download] = await Promise.all([
+        page.waitForEvent('download'),
+        page.locator('#evidence-download-xlsx').click(),
+      ]);
+      const workbookPath = path.join(output, id + '-en.xlsx');
+      await download.saveAs(workbookPath);
+      const bytes = fs.readFileSync(workbookPath),
+        book = new ExcelJS.Workbook();
+      await book.xlsx.load(bytes);
+      const sheet = book.worksheets[1];
+      assert.equal(sheet.rowCount, 152, 'Filtered browsing must still download every retained row');
+      assert.equal(Boolean(sheet.views[0].rightToLeft), false);
+      assert.equal(sheet.getCell('A1').value, 'entity_id');
+      original.rows.forEach((row, i) => {
+        assert.equal(sheet.getCell(i + 2, 1).value, row.entity_id);
+        assert.equal(sheet.getCell(i + 2, 2).value, row.entity_name);
+        assert.equal(sheet.getCell(i + 2, 5).value, row.spend);
+        assert.equal(sheet.getCell(i + 2, 5).type, ExcelJS.ValueType.String);
+        assert.equal(sheet.getCell(i + 2, 7).value, '0');
+        assert.equal(sheet.getCell(i + 2, 8).value, null);
+      });
+      assert.ok(book.worksheets[2].getColumn(2).values.includes(original.totals.spend));
       result.retained_report = {
         original_rows: 151,
         filtered_rows: 1,
         workbook_rows: 151,
-        workbook_bytes: workbookBytes,
-        workbook_languages: Object.keys(workbookBytes),
+        workbook_bytes: bytes.length,
       };
       await page.locator('#evidence-columns summary').click();
       await page.locator('#evidence-column-entity_id').uncheck();

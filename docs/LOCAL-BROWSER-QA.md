@@ -120,7 +120,7 @@ populated/refusal/recovery cases documented below. The exact case count is the `
   primary action), the one focus ring and forced colours on the page and in its five states.
 - The report PDF export (`--kinds report-pdf-export`, P2B-02), at 1280 pixels: a report whose
   provider names carry a combining mark directly after a space and after a no-break space, in Latin and in Arabic script, is run
-  through the editor and the worker and exported with the report pack page's own PDF button, in both PDF languages. Each
+  through the editor and the worker and exported with the report pack page's own PDF button. Each
   download must be a PDF that opens (`tests/helpers/pdf-structure.mjs`) and carry the entities' names as the provider sent
   them; `tests/report-pdf-export-site.test.mjs` runs the same exports over HTTP without a browser.
 - Reviewer pass (`--kinds reviewer`): an invited test account opens each `testAccount` route and `/help` at 320 and

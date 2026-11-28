@@ -29,33 +29,16 @@ const plain = value => JSON.parse(JSON.stringify(value ?? null));
 const shapes = {...specimens(), 'big-tiles': bigTilesSpec()};
 const widths = [240, 320, 375, 480, 640, 960, 1280];
 // The artifact catalogue and the page's catalog say the same thing for every chart message (tests/report-charts-messages).
-const locales = {en: artifactLocale({artifact_language: 'en'})};
+const locales = {en: artifactLocale()};
 const say = language => locales[language].text;
 
-test('the page lays a chart out as the server does: every mark, coordinate, label, hue and anchor, at every width, in both languages', () => {
+test('the page lays a chart out as the server does: every mark, coordinate, label, hue and anchor, at every width', () => {
   for (const [name, spec] of Object.entries(shapes))
     for (const width of widths) {
-      const expected = plain(chartLayout(spec, {width, language: 'en', t: say('en')}));
+      const expected = plain(chartLayout(spec, {width, t: say('en')}));
       // The page says AMCP's own words through uiText.
-      const actual = page('en', 'amcpChartLayout(spec, {width, language, t: uiText})', {spec, width, language: 'en'});
+      const actual = page('en', 'amcpChartLayout(spec, {width, t: uiText})', {spec, width});
       assert.deepEqual(actual, expected, `${name} en ${width}`);
-    }
-});
-
-// The page's port keeps the right-to-left half of the layout (a report file can be asked for in Arabic), so the two stay one
-// drawing: both are fed the artifact's own Arabic words, which the page itself no longer has.
-test('the page lays a chart out in Arabic as the server does, with the artifact’s own words', () => {
-  const arabic = artifactLocale({artifact_language: 'ar'}).text;
-  for (const [name, spec] of Object.entries(shapes))
-    for (const width of widths) {
-      const expected = plain(chartLayout(spec, {width, language: 'ar', t: arabic}));
-      const actual = page('en', 'amcpChartLayout(spec, {width, language, t})', {
-        spec,
-        width,
-        language: 'ar',
-        t: arabic,
-      });
-      assert.deepEqual(actual, expected, `${name} ar ${width}`);
     }
 });
 
@@ -63,7 +46,7 @@ test('a chart that is not drawn has no layout on the page either', () => {
   const [one] = Object.values(shapes).filter(spec => spec.drawn === false);
   const undrawn = {...shapes.bars, drawn: false};
   assert.equal(one, undefined, 'the specimens are all drawn');
-  assert.equal(page('en', 'amcpChartLayout(spec, {width: 480, language: "en", t: uiText})', {spec: undrawn}), null);
+  assert.equal(page('en', 'amcpChartLayout(spec, {width: 480, t: uiText})', {spec: undrawn}), null);
 });
 
 test('the pieces the layout is made of agree: the width estimate, the ellipsis, the wrap, the dates, a bar outline', () => {
@@ -103,18 +86,14 @@ test('the pieces the layout is made of agree: the width estimate, the ellipsis, 
   }
   for (const iso of ['2026-09-07', '2026-12-31', '2027-01-02', 'not a date', '2026-13-01'])
     for (const withYear of [false, true])
-      assert.equal(
-        page('en', 'amcpChartDate(iso, language, withYear)', {iso, language: 'en', withYear}),
-        chartDateLabel(iso, 'en', withYear),
-      );
-  for (const round of ['right', 'left'])
-    assert.equal(
-      page('en', 'amcpChartBarPath(item)', {item: {x: 10.5, y: 22, w: 120.25, h: 14, round}}),
-      chartBarPath({t: 'rect', role: 'bar', x: 10.5, y: 22, w: 120.25, h: 14, round, s: 0, color: 0}),
-    );
+      assert.equal(page('en', 'amcpChartDate(iso, withYear)', {iso, withYear}), chartDateLabel(iso, withYear));
+  assert.equal(
+    page('en', 'amcpChartBarPath(item)', {item: {x: 10.5, y: 22, w: 120.25, h: 14, round: 'right'}}),
+    chartBarPath({t: 'rect', role: 'bar', x: 10.5, y: 22, w: 120.25, h: 14, round: 'right', s: 0, color: 0}),
+  );
 });
 
-test('the page says the messages of a chart as the artifacts do, in both languages: names translated, values isolated in Arabic', () => {
+test('the page says the messages of a chart as the artifacts do', () => {
   for (const [name, spec] of Object.entries(shapes)) {
     for (const message of [spec.title, spec.takeaway].filter(Boolean))
       assert.equal(
@@ -127,7 +106,7 @@ test('the page says the messages of a chart as the artifacts do, in both languag
   }
 });
 
-test('the page reads the table of a chart as the PDF lists it: the same headings and cells, in both languages', () => {
+test('the page reads the table of a chart as the PDF lists it: the same headings and cells', () => {
   for (const [name, spec] of Object.entries(shapes))
     assert.deepEqual(page('en', 'amcpChartTable(spec)', {spec}), plain(chartTableText(spec, locales.en)), `${name} en`);
   // Exact decimals: a figure a float would spoil, a minor unit of three digits, none.

@@ -92,19 +92,13 @@ test('exports name the native field a mapped result comes from, and v3 snapshots
 test('the pack, the workbook and the PDF say mapped results are not the platform’s own result column', async t => {
   const {stored} = await snapshot(t, {v4: true});
   assert.ok(reportPack(stored).limitations.includes(mappedLimitation));
-  const english = new ExcelJS.Workbook(),
-    arabic = new ExcelJS.Workbook();
+  const english = new ExcelJS.Workbook();
   await english.xlsx.load(await reportWorkbook(stored, {artifact_language: 'en'}));
-  await arabic.xlsx.load(await reportWorkbook(stored, {artifact_language: 'ar'}));
   const cells = book => book.worksheets.flatMap(sheet => sheet.getSheetValues().flat().filter(Boolean));
   assert.ok(cells(english).includes(mappedLimitation));
   assert.ok(cells(english).includes(mappedHeader));
-  const header = cells(arabic).find(value => typeof value === 'string' && /^النتيجة معيّنة من$/.test(value));
-  assert.ok(header, 'the Arabic header');
-  assert.equal(cells(arabic).includes(mappedLimitation), false);
-  assert.ok(cells(arabic).some(value => typeof value === 'string' && /لا تُقرأ من عمود نتائج/.test(value)));
   // The native field is a literal, as IDs and native names always are.
-  assert.ok(cells(arabic).includes('actions.purchase'));
+  assert.ok(cells(english).includes('actions.purchase'));
 });
 
 function page() {

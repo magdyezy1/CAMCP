@@ -98,6 +98,7 @@ import {rescheduleQueuedReviewJob} from './job-repository.js';
 import {cloneSourceWarnings} from './campaign-clone.js';
 import {DecisionReporting, decisionTool} from './decision-reporting.js';
 import {ReportingOverview, overviewTool} from './reporting-overview.js';
+import {artifactLanguageWarnings} from './report-packs.js';
 import {AdPreviews, previewTool} from './ad-previews.js';
 import {WriteVerifier} from './write-verification.js';
 import {WriteReconciler} from './write-reconciliation.js';
@@ -1129,8 +1130,14 @@ export class MirrorService {
   }
   private wrap(data: unknown, requestId: string, start: number, tool?: string, action?: unknown) {
     const meta: JsonObject = {requestId, latencyMs: Date.now() - start};
-    const warnings = this.argumentWarnings.get(requestId);
-    if (warnings) meta.argument_warnings = warnings;
+    // A presentation that still says artifact_language "ar", sent or stored and read back, is answered in English with a warning that
+    // names "en" (r25-report-en, owner 2026-11-23). Only the answers of the two tools that hold presentations are read, and only for
+    // an object under `presentation` or `report_presentation` (arabicPresentationFields), so no provider value can draw it.
+    const warnings = [
+      ...(this.argumentWarnings.get(requestId) ?? []),
+      ...(tool === overviewTool.name || tool === workspaceTool.name ? artifactLanguageWarnings(data) : []),
+    ];
+    if (warnings.length) meta.argument_warnings = warnings;
     // A first-party tool's own help (action:"help") is AMCP's text, read locally: it is no workflow step and holds no
     // provider content (F-L3-09). Help is answered before any handler, so no other result carries this action.
     const ownHelp = action === 'help';

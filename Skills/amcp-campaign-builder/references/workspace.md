@@ -191,10 +191,10 @@ catalog action executes changes. `amcp_reporting_overview {action:"report_pack",
 retained-snapshot presentation with separate measurement groups, coverage and raw-evidence paths. The website at
 `/report-pack?report_id=<id>` offers HTML preview/download, generated PDF/Excel and print controls.
 Approved client profiles can include optional `report_presentation` with `brand_name`, six-digit hex
-`accent_color`, `footer`, `template` (`standard` or `compact`) and optional `artifact_language` (`en` or `ar`).
-The artifact language is independent of website language; omitted legacy settings remain English. Native values,
-custom identifiers and source evidence do not change. Explicit Arabic files use translated authored labels and RTL
-layout; PDF mixed Latin IDs/dates remain in their original order. `presentation_profiles {id,offset?,limit?}`
+`accent_color`, `footer` and `template` (`standard` or `compact`). Report files (PDF, Excel, chart SVG) are in English only:
+an older `artifact_language: "ar"` is still accepted and stored as written, gives English, and draws a deprecation warning
+that names `en` in `meta.argument_warnings`. Native values, custom identifiers and source evidence do not change; PDF
+mixed Latin IDs/dates remain in their original order. `presentation_profiles {id,offset?,limit?}`
 lists compatible approved branding metadata; follow `next_offset` even after an empty filtered page.
 `apply_profile_presentation {id,profile_id,profile_revision,presentation_revision,confirmed:true}` copies that
 exact approved revision into the snapshot. Current source access and every nonempty profile account/login binding
@@ -1463,7 +1463,7 @@ call can do; roles are the least that can succeed (reader, operator, admin, owne
 | `bootstrap` | Accounts, metrics, entity levels, saved reports, schedules and destinations for building a report. | `profile_id` | no provider request | reader |
 | `preview_schedule` | The next three deliveries of a saved or proposed schedule, with each source’s window. | `id`, `schedule`, `config` | no provider request | reader |
 | `report_pack` | A snapshot’s summary, source evidence and PDF/XLSX download paths. | **`id`** | no provider request | reader |
-| `save_presentation` | Saves a snapshot’s presentation: brand name, accent colour, footer, layout (standard or compact) and file language. | **`id`**, **`presentation`**, **`presentation_revision`**, **`confirmed`** | no provider request; saves report_presentation | operator |
+| `save_presentation` | Saves a snapshot’s presentation: brand name, accent colour, footer and layout (standard or compact). | **`id`**, **`presentation`**, **`presentation_revision`**, **`confirmed`** | no provider request; saves report_presentation | operator |
 | `presentation_profiles` | Client profiles whose report presentation can apply to a snapshot. | **`id`**, `offset`, `limit` (1–100, default 30) | no provider request | reader |
 | `apply_profile_presentation` | Applies a client profile’s report presentation to a snapshot. | **`id`**, **`profile_id`**, **`profile_revision`**, **`presentation_revision`**, **`confirmed`** | no provider request; saves report_presentation | operator |
 | `save` | Saves a named client report definition (edits need expected_revision). | **`config`**, **`confirmed`**, `id`, `name`, `expected_revision`, `view_id`, `expected_view_revision` | no provider request; saves overview_view | operator |

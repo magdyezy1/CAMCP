@@ -1365,7 +1365,7 @@ const rows: Record<string, Row[]> = {
     ),
     row(
       'save_presentation',
-      'Saves a snapshot’s presentation: brand name, accent colour, footer, layout (standard or compact) and file language.',
+      'Saves a snapshot’s presentation: brand name, accent colour, footer and layout (standard or compact).',
       ['id', 'presentation', 'presentation_revision', 'confirmed'],
       [],
       saves('report_presentation'),
@@ -2119,7 +2119,7 @@ const argumentNotes: Record<string, Record<string, string>> = {
     resolution:
       'resolve_delivery: check rereads the tab’s delivery marker; resend requeues that report’s export once the 10-minute settle window has passed; abandon releases the tab after the same window (audited), and with no unconfirmed delivery it releases a tab with a conflicting marker. delete_report: abandon releases the unconfirmed delivery and deletes the snapshot together; without it the delete is refused.',
     file_destination:
-      'bind_file_destination: {name, formats: ["pdf"], ["xlsx"] or both, presentation?: {brand_name, accent_color, footer, template, artifact_language}}. It saves a local encrypted-file destination with no Sheets login and no external recipients; export and schedule accept its destination_id.',
+      'bind_file_destination: {name, formats: ["pdf"], ["xlsx"] or both, presentation?: {brand_name, accent_color, footer, template}}. It saves a local encrypted-file destination with no Sheets login and no external recipients; export and schedule accept its destination_id.',
     presentation_revision:
       'save_presentation and apply_profile_presentation: the snapshot’s current presentation_revision, 0 when none has been saved.',
     profile_revision:

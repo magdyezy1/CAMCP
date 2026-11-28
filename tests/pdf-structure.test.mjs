@@ -33,12 +33,10 @@ test('a PDF the library writes opens: its pages, objects and compressed streams 
   assert.ok(opened.inflated > 20, 'the streams hold something: ' + opened.inflated);
 });
 
-test('the report PDF of the product opens, in English and in Arabic', async () => {
-  for (const options of [{}, {artifact_language: 'ar'}]) {
-    const opened = openPdf(await reportPdf(packFixture(), options));
-    assert.ok(opened.pages >= 1, JSON.stringify(options) + ': pages ' + opened.pages);
-    assert.ok(opened.streams > opened.pages, JSON.stringify(options) + ': fonts and content are streams too');
-  }
+test('the report PDF of the product opens', async () => {
+  const opened = openPdf(await reportPdf(packFixture()));
+  assert.ok(opened.pages >= 1, 'pages ' + opened.pages);
+  assert.ok(opened.streams > opened.pages, 'fonts and content are streams too');
 });
 
 test('a file a reader would refuse is refused, each for its own reason', async () => {

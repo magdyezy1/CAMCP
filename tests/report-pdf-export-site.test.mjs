@@ -1,7 +1,8 @@
 // Ruling 16 (7), P2B-02 end to end without a browser: a report whose provider names carry a combining mark directly after a space and
 // after a no-break space (Latin and Arabic) is collected from the fixture's fake provider, assembled, charted and exported to PDF
-// through the website's own route, in both PDF languages. Before P2B-02 the route answered 500 on every one. The rendered kind
-// `report-pdf-export` (tools/browser-workflow-qa.mjs) does the same through the real page and download button.
+// through the website's own route, with the pack saved as English and as the old `ar`, which gives English (r25-report-en). Before
+// P2B-02 the route answered 500 on every one. The rendered kind `report-pdf-export` (tools/browser-workflow-qa.mjs) does the same
+// through the real page and download button.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {browserWorkflowSite} from './fixtures/browser-workflow-sites.mjs';
@@ -30,7 +31,7 @@ const call = async (site, tool, body) => {
   return response.json();
 };
 
-test('a report with provider names that carry a mark after a space is exported to PDF through the website, in both languages (P2B-02)', async t => {
+test('a report with provider names that carry a mark after a space is exported to PDF through the website, saved as en and as the old ar (P2B-02)', async t => {
   const site = await browserWorkflowSite('report-pdf-export');
   t.after(() => site.close());
   for (const page of ['en', 'ar']) {
@@ -44,6 +45,7 @@ test('a report with provider names that carry a mark after a space is exported t
     assert.equal(stored.state, 'complete', page + ': ' + JSON.stringify(stored.sources).slice(0, 400));
     // The provider's names reached the report as they were sent.
     assert.deepEqual(stored.rows.map(row => row.entity_name).sort(), [names.campaign, names.ad].sort(), page);
+    // `ar` is the old call shape of a PDF language that is gone: it is saved as sent, and the PDF is the English one.
     for (const language of ['en', 'ar']) {
       const pack = await call(site, 'overview', {action: 'report_pack', id}),
         saved = await call(site, 'overview', {
@@ -54,7 +56,7 @@ test('a report with provider names that carry a mark after a space is exported t
           confirmed: true,
         });
       assert.equal(saved.success, true, JSON.stringify(saved.error));
-      const label = `${page} names, ${language} PDF`,
+      const label = `${page} names, pack saved as ${language}`,
         response = await fetch(site.origin + '/api/reporting-overview/' + id + '.pdf', {headers: credentials(site)});
       assert.equal(response.status, 200, label + ' answered ' + response.status);
       assert.match(response.headers.get('content-type'), /^application\/pdf/, label);

@@ -1,7 +1,7 @@
 // V2-EXP-01: the PDF back end. A report that carries charts has a Charts section in its PDF: for each chart a title, a
 // takeaway, the picture (drawn with the layout every back end shares, in print texture), its notes and its table, so the
-// words of every chart can be read back from the file, in English and Arabic (probe 16, PDF side: a name that is markup is
-// text). A chart that cannot honestly be drawn keeps its notes and its table. A report without charts is as it was.
+// words of every chart can be read back from the file (probe 16, PDF side: a name that is markup is text). A chart that
+// cannot honestly be drawn keeps its notes and its table. A report without charts is as it was.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {inflateSync} from 'node:zlib';
@@ -10,7 +10,6 @@ import PDFDocument from 'pdfkit';
 import {reportPdf} from '../dist/src/report-artifacts.js';
 import {drawChartPdf} from '../dist/src/report-chart-pdf.js';
 import {chartLayout} from '../dist/src/report-chart-layout.js';
-import {pdfTextLines} from '../dist/src/pdf-text.js';
 import {chartMessageText, chartNoteText, chartTableText} from '../dist/src/report-chart-theme.js';
 import {artifactLocale} from '../dist/src/report-localization.js';
 import {chartRow} from './helpers/chart-rows.mjs';
@@ -31,8 +30,7 @@ import {packFixture} from './fixtures/report-pack-data.mjs';
 import {pdfActualText} from './helpers/pdf-actual-text.mjs';
 import {pdfPlainText} from './helpers/pdf-plain-text.mjs';
 
-const en = artifactLocale({artifact_language: 'en'}),
-  ar = artifactLocale({artifact_language: 'ar'});
+const en = artifactLocale();
 const withCharts = specs => ({...packFixture(), charts: specs});
 const pdfWords = bytes => (pdfPlainText(bytes).join(' ') + ' ' + pdfActualText(bytes)).replace(/\s+/g, ' ');
 const streams = bytes =>
@@ -66,30 +64,6 @@ test('a report with charts has a Charts section, and every word of every chart c
   assert.ok(!words.includes('…'), 'a text was cut with an ellipsis');
   for (const spec of specs)
     for (const word of wordsOf(spec, en)) assert.ok(words.includes(word), `${spec.kind} ${spec.id}: "${word}"`);
-});
-
-test('in Arabic the section, the titles, the sentences, the notes and the headings are in Arabic, and the numbers are as they were', async () => {
-  const specs = everyKind(),
-    bytes = await reportPdf(withCharts(specs), {artifact_language: 'ar'}),
-    words = pdfActualText(bytes);
-  assert.ok(words.includes(ar.text('Charts')));
-  assert.notEqual(ar.text('Charts'), 'Charts');
-  assert.ok(!words.includes('…'), 'a text was cut with an ellipsis');
-  for (const spec of specs)
-    for (const word of wordsOf(spec, ar)) assert.ok(words.includes(word), `${spec.kind}: "${word}"`);
-  assert.match(bytes.toString('latin1'), /\/Lang \(ar\)/);
-});
-
-test('a date and an amount in an Arabic sentence keep their own order: they are drawn as one run each', () => {
-  const sentence = chartMessageText(lineSpec().takeaway, ar),
-    [line] = pdfTextLines(sentence, 100000, text => Array.from(text).length);
-  assert.equal(line.rtl, true);
-  const runs = line.runs.map(run => run.text);
-  assert.ok(runs.includes('2026-10-19'), 'the day is not turned around: ' + JSON.stringify(runs));
-  assert.ok(runs.includes('90.00 USD'), 'nor is the amount: ' + JSON.stringify(runs));
-  // The same sentence without isolates is what went wrong: the day was drawn as 19-10-2026.
-  const bare = pdfTextLines(sentence.replace(/\p{Bidi_Control}/gu, ''), 100000, text => Array.from(text).length)[0];
-  assert.ok(!bare.runs.some(run => run.text === '2026-10-19'));
 });
 
 test('probe 16: a name that is markup is text in the PDF, and the file carries no script', async () => {
@@ -128,13 +102,6 @@ test('a name the PDF font cannot draw is shown as ? with a note, and the export 
   assert.ok(
     words.includes('Characters missing from the PDF font are shown as ?. The Excel download has every name in full.'),
   );
-  // The same names do not stop the report in Arabic.
-  const arabic = pdfActualText(await reportPdf(withCharts([spec]), {artifact_language: 'ar'}));
-  assert.ok(
-    arabic.includes(
-      ar.text('Characters missing from the PDF font are shown as ?. The Excel download has every name in full.'),
-    ),
-  );
   // A report with no such name has no such note.
   assert.ok(!pdfWords(await reportPdf(withCharts([barsSpec()]))).includes('Characters missing from the PDF font'));
 });
@@ -149,11 +116,9 @@ test('a chart that cannot honestly be drawn keeps its notes and its table', asyn
 });
 
 test('a report without charts is as it was: no Charts section, and the same few pages', async () => {
-  const bytes = await reportPdf(packFixture()),
-    arabic = await reportPdf(packFixture(), {artifact_language: 'ar'});
+  const bytes = await reportPdf(packFixture());
   assert.ok(!pdfWords(bytes).includes('Charts'));
-  assert.ok(!pdfActualText(arabic).includes(ar.text('Charts')));
-  for (const file of [bytes, arabic]) assert.ok((file.toString('latin1').match(/\/Type \/Page\b/g) ?? []).length <= 4);
+  assert.ok((bytes.toString('latin1').match(/\/Type \/Page\b/g) ?? []).length <= 4);
   // An empty list of charts is no charts.
   assert.ok(!pdfWords(await reportPdf({...packFixture(), charts: []})).includes('Charts'));
 });
@@ -196,7 +161,7 @@ test('drawChartPdf draws the chart in its box and says how tall it is, or draws 
       {x: 44, y: 100, width: 507},
       {locale: en, hasGlyph: code => font.hasGlyphForCodePoint(code)},
     ),
-    scene = chartLayout(spec, {width: 507, language: 'en', t: text => text});
+    scene = chartLayout(spec, {width: 507, t: text => text});
   assert.equal(drawn.height, scene.height);
   assert.equal(drawn.replaced, false);
   const [one] = of(charts(campaigns([30])), 'spend_by_entity');

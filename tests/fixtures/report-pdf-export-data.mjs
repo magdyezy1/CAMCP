@@ -69,7 +69,7 @@ export function reportPdfExportConfig() {
     objectives: [],
   };
 }
-/** The presentation of a report pack as its form saves it, for one PDF and Excel language. */
+/** The presentation of a report pack as a call saves it, for one `artifact_language`: `en`, or the old `ar`, which gives English. */
 export const presentationFor = language => ({
   brand_name: '',
   accent_color: '#354B67',

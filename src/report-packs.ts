@@ -10,8 +10,10 @@ import {reportResultMappedFrom} from './report-table.js';
 export const defaultPresentation = {brand_name: '', accent_color: '#354B67', footer: '', template: 'standard'};
 export function presentationStyle(value: JsonObject = {}) {
   validate(value, ['brand_name', 'accent_color', 'footer', 'template', 'artifact_language'], 4096, 'presentation');
+  // PDF and Excel files are English only (r25-report-en, owner 2026-11-23). "ar" from an earlier call is still accepted, stored as
+  // it came and never rewritten, and gives English: the answer to a call that sends or reads it carries a warning that names "en".
   if (value.artifact_language !== undefined && !['en', 'ar'].includes(value.artifact_language))
-    bad('Choose English or Arabic for PDF and Excel files.');
+    bad('PDF and Excel files are in English: send "en" or leave artifact_language out ("ar" gives English).');
   const style = {...defaultPresentation, ...value};
   for (const [key, limit] of [
     ['brand_name', 100],
@@ -22,6 +24,52 @@ export function presentationStyle(value: JsonObject = {}) {
   if (!/^#[0-9a-fA-F]{6}$/.test(style.accent_color) || !['standard', 'compact'].includes(style.template))
     bad('Choose a six-digit hex accent color and standard or compact template.');
   return style;
+}
+const presentationKeys = new Set(['brand_name', 'accent_color', 'footer', 'template', 'artifact_language']);
+/** An object of the shape `presentationStyle` accepts and AMCP stores: no key but the five of a presentation. */
+const isPresentation = (value: unknown): value is JsonObject =>
+  !!value &&
+  typeof value === 'object' &&
+  !Array.isArray(value) &&
+  Object.keys(value).every(key => presentationKeys.has(key));
+/**
+ * Where an answer holds a presentation that says `artifact_language: "ar"`, as paths from `data`. It reads one thing: an object
+ * stored under a key named `presentation` or `report_presentation` whose keys are all presentation keys, held by `data` or by a
+ * record or list of records no more than three levels below it (a pack, a destination, an export, an approved profile; a list is a
+ * level). A bare `artifact_language` key anywhere else, a provider's value, a native row, and the templates, defaults and variables of
+ * a profile (under other keys) are never read as one.
+ */
+export function arabicPresentationFields(value: unknown, path = 'data', depth = 0): string[] {
+  if (!value || typeof value !== 'object' || depth > 3) return [];
+  if (Array.isArray(value))
+    return value.flatMap((item, index) => arabicPresentationFields(item, path + '[' + index + ']', depth + 1));
+  return Object.entries(value).flatMap(([key, item]) =>
+    (key === 'presentation' || key === 'report_presentation') && isPresentation(item)
+      ? item.artifact_language === 'ar'
+        ? [path + '.' + key + '.artifact_language']
+        : []
+      : arabicPresentationFields(item, path + '.' + key, depth + 1),
+  );
+}
+/**
+ * The `meta.argument_warnings` entry (in the style of src/action-aliases.ts) of an answer that holds "ar", sent or stored and read
+ * back: one, naming the first place and how many there are. The files are English; the old value keeps working; nothing is rewritten.
+ */
+export function artifactLanguageWarnings(data: unknown): JsonObject[] {
+  const [first, ...rest] = arabicPresentationFields(data);
+  if (first === undefined) return [];
+  return [
+    {
+      code: 'ARTIFACT_LANGUAGE_DEPRECATED',
+      field: first,
+      used: 'ar',
+      canonical: 'en',
+      count: rest.length + 1,
+      message:
+        first +
+        ' is "ar": PDF and Excel files are English only, so the files are in English. Send "en", or leave artifact_language out. A later release may refuse "ar" with INVALID_ARGUMENT.',
+    },
+  ];
 }
 export function retainedPresentation(store: Store, tenant: string, id: string) {
   const record = optional(store, tenant, 'report_presentation', id);

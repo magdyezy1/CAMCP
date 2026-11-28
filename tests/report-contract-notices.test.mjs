@@ -2,13 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createContext, Script} from 'node:vm';
-import {inflateSync} from 'node:zlib';
 import ExcelJS from 'exceljs';
 import {reportSource} from '../dist/src/report-sources.js';
 import {reportPack} from '../dist/src/report-packs.js';
 import {reportWorkbook, reportPdf} from '../dist/src/report-artifacts.js';
 import {fingerprint} from '../dist/src/report-quality.js';
-import {artifactLocale} from '../dist/src/report-localization.js';
+import {pdfPlainText} from './helpers/pdf-plain-text.mjs';
 import {ReportParts, reportBudgetView} from '../dist/src/report-checkpoints.js';
 import {overviewGranularityFixture, granularSource, granularConfig} from './fixtures/overview-granularity-data.mjs';
 import {assertNamesNoProvider} from './helpers/shared-module-seams.mjs';
@@ -117,7 +116,7 @@ test('the first sight of a report reads its own History only, beyond the first H
   assert.deepEqual(report.notices, [notices.linkedin, objectiveMigrationNotice]);
 });
 
-test('a schedule carries the notice into its pack and bilingual workbook/PDF before limitations', async t => {
+test('a schedule carries the notice into its pack and workbook/PDF before limitations', async t => {
   const f = fixture(t);
   legacy(f, {view: null, schedule: 'synthetic-schedule'});
   f.store.putDocument(f.actor.tenantId, 'overview_schedule', 'synthetic-schedule', {
@@ -134,37 +133,23 @@ test('a schedule carries the notice into its pack and bilingual workbook/PDF bef
     JSON.stringify({sources: report.sources, error: f.store.job(f.actor.tenantId, queued.job_id).error}),
   );
   assert.deepEqual(reportPack(report).notes, [notices.linkedin.message]);
-  const arabic = artifactLocale({artifact_language: 'ar'});
-  for (const language of ['en', 'ar']) {
-    const book = new ExcelJS.Workbook();
-    await book.xlsx.load(await reportWorkbook(report, {artifact_language: language}));
-    const rows = book.worksheets[0].getSheetValues();
-    const note = rows.findIndex(r => r?.[1] === (language === 'ar' ? arabic.text('Note') : 'Note'));
-    const limitation = rows.findIndex(r => r?.[1] === (language === 'ar' ? 'قيد' : 'Limitation'));
-    assert.ok(note > 0 && note < limitation);
-    assert.equal(rows[note][2], language === 'ar' ? arabic.text(notices.linkedin.message) : notices.linkedin.message);
-  }
-  const bytes = await reportPdf(report, {artifact_language: 'ar'}),
-    raw = bytes.toString('latin1');
-  const streams = [...raw.matchAll(/<<[^]*?\/Length (\d+)\s*\/Filter \/FlateDecode\s*>>\s*stream\r?\n/g)].map(m =>
-    inflateSync(bytes.subarray(m.index + m[0].length, m.index + m[0].length + Number(m[1]))),
-  );
-  const actual = streams
-    .flatMap(s =>
-      [...s.toString('latin1').matchAll(/\/ActualText\s*\(((?:\\[\s\S]|[^\\)])*)\)/g)].map(m => {
-        const literal = m[1].replace(
-          /\\([\\()nrtbf])/g,
-          (_, value) => ({n: '\n', r: '\r', t: '\t', b: '\b', f: '\f'})[value] ?? value,
-        );
-        const bytes = Buffer.from(literal, 'latin1');
-        return bytes[0] === 254 && bytes[1] === 255 ? bytes.subarray(2).swap16().toString('utf16le') : literal;
-      }),
-    )
+  const book = new ExcelJS.Workbook();
+  await book.xlsx.load(await reportWorkbook(report, {artifact_language: 'en'}));
+  const rows = book.worksheets[0].getSheetValues();
+  const note = rows.findIndex(r => r?.[1] === 'Note');
+  const limitation = rows.findIndex(r => r?.[1] === 'Limitation');
+  assert.ok(note > 0 && note < limitation);
+  assert.equal(rows[note][2], notices.linkedin.message);
+  // The PDF lists the notice under Notes, before the limitations.
+  const words = pdfPlainText(await reportPdf(report, {artifact_language: 'en'}))
     .join(' ')
-    .replace(/\s+/gu, ' ');
-  assert.ok(actual.includes(arabic.text('Notes')));
-  assert.ok(actual.includes(arabic.text(notices.linkedin.message)));
-  assert.ok(actual.indexOf(arabic.text('Notes')) < actual.indexOf('تبقى عملات الحسابات ومناطقها الزمنية'));
+    .replace(/\s+/g, ' ');
+  assert.ok(words.includes('Notes'));
+  assert.ok(words.includes(notices.linkedin.message));
+  assert.ok(
+    words.indexOf('Notes') <
+      words.indexOf('Account currencies, timezones, attribution and conversion definitions remain separate.'),
+  );
 });
 
 // F-L5-16. Collection state written under another platform contract cannot be resumed (its rows mean something else

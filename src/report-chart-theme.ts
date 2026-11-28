@@ -13,7 +13,7 @@ import {
 
 /**
  * What the artifact renderers of a chart share (V2-EXP-01): the colours of both themes, the one function that escapes text
- * into markup, and the words of a spec in the report's language. The page reads the same colours from `--chart-*` tokens in
+ * into markup, and the words of a spec. The page reads the same colours from `--chart-*` tokens in
  * web/tokens-v2.css; tests/report-chart-palette.test.mjs holds the two to each other and checks them with the data
  * visualisation validator's checks in both themes.
  */
@@ -85,34 +85,24 @@ export const escapeChartText = (value: unknown): string =>
     .replace(notXml, ' ')
     .replace(/[&<>"']/g, character => entities[character]!);
 
-/** The language of an artifact: `artifactLocale()` of src/report-localization.ts satisfies it. */
+/** What a chart needs of an artifact's locale: `artifactLocale()` of src/report-localization.ts satisfies it. */
 export interface ChartLocale {
-  language: 'en' | 'ar';
+  language: 'en';
   text: (english: string) => string;
 }
-// First-strong isolate and pop-directional-isolate (U+2068, U+2069): what the report's other Arabic lines wrap their values in.
-const isolateStart = String.fromCodePoint(0x2068),
-  isolateEnd = String.fromCodePoint(0x2069);
 /**
- * A message in the report's language: names AMCP wrote are translated, provider data and numbers are kept as they are. In
- * Arabic every value is isolated from the sentence around it, so a date, a percentage or an amount keeps its own order inside
- * a right-to-left sentence (a day read as 19-10-2026 for 2026-10-19 is the mistake this prevents).
+ * A message in the artifact's words: the names AMCP wrote pass through `text`, provider data and numbers are kept as they are.
  */
 export function chartMessageText(message: ChartMessage, locale: ChartLocale): string {
   const params = {...message.params},
     words = new Set(message.labels ?? []);
-  for (const [name, value] of Object.entries(params))
-    params[name] = words.has(name)
-      ? locale.text(value)
-      : locale.language === 'ar'
-        ? isolateStart + value + isolateEnd
-        : value;
+  for (const [name, value] of Object.entries(params)) if (words.has(name)) params[name] = locale.text(value);
   return fillChartMessage(locale.text(message.key), params);
 }
-/** A note in the report's language; a coverage note is re-worded by the shared helper that wrote it. */
+/** A note in the artifact's words; a coverage note is re-worded by the shared helper that wrote it. */
 export function chartNoteText(note: ChartNote, locale: ChartLocale): string {
   if (note.kind === 'message') return chartMessageText(note, locale);
-  return reportCoverageLine(note, locale.text(metricLabels[note.metric] ?? note.metric), locale.language);
+  return reportCoverageLine(note, locale.text(metricLabels[note.metric] ?? note.metric));
 }
 /** The name of a series: AMCP's own words are translated, an entity's name is not. */
 export const chartSeriesName = (series: ChartSeries, locale: ChartLocale): string =>
@@ -124,10 +114,10 @@ export interface ChartTableText {
 }
 const numericColumn = (column: ChartColumn) => ['decimal', 'currency', 'percent'].includes(column.type);
 /**
- * The table of a chart as a reader reads it, in the report's language: a heading that names its currency, grouped thousands,
- * a currency in its minor units, a percentage with its sign, the combined remainder named by AMCP. A number nobody has says
- * "No data" and is never drawn as zero; a text cell with nothing to say is empty; a name from a provider is left exactly as it
- * came (the renderers escape it). Latin digits in both languages. Names start, numbers end.
+ * The table of a chart as a reader reads it: a heading that names its currency, grouped thousands, a currency in its minor
+ * units, a percentage with its sign, the combined remainder named by AMCP. A number nobody has says "No data" and is never
+ * drawn as zero; a text cell with nothing to say is empty; a name from a provider is left exactly as it came (the renderers
+ * escape it). Latin digits. Names start, numbers end.
  */
 export function chartTableText(spec: ChartSpec, locale: ChartLocale): ChartTableText {
   const table = spec.table;

@@ -261,7 +261,7 @@ test('new jobs refuse already-filtered retained checkpoints before another provi
   assert.deepEqual(f.store.document(f.actor.tenantId, REPORT_CHECKPOINT_KIND, queued.id + ':0').result, original);
 });
 
-test('rolled-up rows keep their scope labels in the shared CSV/Sheets table and real English/Arabic Excel cells', async t => {
+test('rolled-up rows keep their scope labels in the shared CSV/Sheets table and real Excel cells', async t => {
   const f = fixture(t),
     queued = await f.queue();
   await f.worker.once();
@@ -271,18 +271,13 @@ test('rolled-up rows keep their scope labels in the shared CSV/Sheets table and 
   assert.ok(column >= 0);
   assert.equal(table[1][column], 'Rolled up from selected ads');
   assert.match(exportCsv(report), /Rolled up from selected ads/);
-  for (const language of ['en', 'ar']) {
-    const book = new ExcelJS.Workbook();
-    await book.xlsx.load(await reportWorkbook(report, {artifact_language: language}));
-    const sheet = book.getWorksheet(language === 'ar' ? 'صفوف الحملات' : 'Campaign rows'),
-      header = sheet.getRow(1).values,
-      index = header.indexOf(language === 'ar' ? 'التجميع' : 'Aggregation');
-    assert.ok(index > 0);
-    assert.equal(
-      sheet.getRow(2).getCell(index).value,
-      language === 'ar' ? 'مجمّع من الإعلانات المحددة' : 'Rolled up from selected ads',
-    );
-  }
+  const book = new ExcelJS.Workbook();
+  await book.xlsx.load(await reportWorkbook(report, {artifact_language: 'en'}));
+  const sheet = book.getWorksheet('Campaign rows'),
+    header = sheet.getRow(1).values,
+    index = header.indexOf('Aggregation');
+  assert.ok(index > 0);
+  assert.equal(sheet.getRow(2).getCell(index).value, 'Rolled up from selected ads');
 });
 
 test('web reporting level labels disclose selected-ad aggregation', () => {

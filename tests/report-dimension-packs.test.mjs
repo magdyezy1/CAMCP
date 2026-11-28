@@ -125,20 +125,18 @@ test('Google campaign × ad network × day keeps literal native networks; absent
     assert.equal(out.breakdown.absent_buckets, 'unknown');
     assert.equal(out.breakdown.reconciles_with_parent_totals, false);
     assert.equal(out.rows.length, 3);
-    // The literal network is an export column in both languages.
+    // The literal network is an export column.
     const saved = f.store.document(actor.tenantId, 'decision_report', out.id);
-    for (const language of ['en', 'ar']) {
-      const book = new ExcelJS.Workbook();
-      await book.xlsx.load(await evidenceWorkbook(saved, language));
-      const sheet = book.worksheets[1],
-        header = sheet.getRow(1).values.slice(1),
-        column = header.indexOf('native_ad_network') + 1;
-      assert.ok(column > 0, language);
-      assert.deepEqual(
-        [2, 3, 4].map(row => sheet.getCell(row, column).value),
-        ['SEARCH', 'SEARCH_PARTNERS', 'YOUTUBE'],
-      );
-    }
+    const book = new ExcelJS.Workbook();
+    await book.xlsx.load(await evidenceWorkbook(saved, 'en'));
+    const sheet = book.worksheets[1],
+      header = sheet.getRow(1).values.slice(1),
+      column = header.indexOf('native_ad_network') + 1;
+    assert.ok(column > 0, 'en');
+    assert.deepEqual(
+      [2, 3, 4].map(row => sheet.getCell(row, column).value),
+      ['SEARCH', 'SEARCH_PARTNERS', 'YOUTUBE'],
+    );
     // Retained rows are searchable by the native network value.
     assert.equal(ok(await f.call({action: 'get', id: out.id, row_query: 'partners'})).matched_row_count, 1);
   } finally {

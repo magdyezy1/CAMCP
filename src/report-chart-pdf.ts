@@ -24,8 +24,9 @@ import {drawPdfTextAt, pdfTextWidth} from './pdf-text.js';
 /**
  * The PDF back end (V2-EXP-01): draws the scene of src/report-chart-layout.ts with pdfkit, in the light palette and in print
  * texture (the fills other than the first hue are hatched or dotted, the hatch clipped to its bar, so colour is not the only
- * encoding on paper), and lists each chart's table beneath it. Every text goes through `drawPdfTextAt`, so Arabic is shaped
- * and ordered as the rest of the report is and the words of every chart can be read back from the file.
+ * encoding on paper), and lists each chart's table beneath it. Every text goes through `drawPdfTextAt`, so a name a provider
+ * wrote in Arabic script is shaped and ordered as the rest of the report is and the words of every chart can be read back
+ * from the file.
  */
 
 type Doc = InstanceType<typeof PDFDocument>;
@@ -67,7 +68,6 @@ export function printableChartText(
   }
   return {text, replaced};
 }
-const hasArabic = /\p{Script=Arabic}/u;
 
 /**
  * Draws a chart in its box (its left, top and width; the height is the layout's, returned) and returns null for one that is
@@ -80,7 +80,7 @@ export function drawChartPdf(
   options: ChartPdfOptions,
 ): {height: number; replaced: boolean} | null {
   const {locale} = options,
-    scene = chartLayout(spec, {width: box.width, language: locale.language, t: locale.text});
+    scene = chartLayout(spec, {width: box.width, t: locale.text});
   if (!scene) return null;
   const colors = chartPalette.light,
     {period, stripe, dot} = chartTexture,
@@ -163,10 +163,12 @@ export function drawChartPdf(
         const printable = printableChartText(item.text, options.hasGlyph),
           patterned = item.role === 'inside' && item.color !== 0;
         replaced ||= printable.replaced;
+        // The text of a chart reads left to right as the report does, whatever letters a name has: its base direction is the
+        // report's, not found in the text (the letters of Arabic script are still shaped and ordered).
         drawPdfTextAt(doc, printable.text, box.x + item.x, box.y + item.y, item.anchor, {
           size: item.size,
           color: chartTextInk(colors, item),
-          rtl: item.rtl,
+          rtl: false,
           bold: item.bold,
           ...(patterned ? {halo: {color: hueColor(colors, item.color ?? null), width: 3}} : {}),
         });
@@ -193,7 +195,7 @@ interface TablePlan {
 /**
  * Where the columns of a chart's table go and how tall it is, measured with the embedded font. A column asks for what its
  * widest cell or longest heading word needs; the first column (a name) has what is left, never less than 110pt, and the others
- * give way together when they ask for more than that. In Arabic the first column is at the right.
+ * give way together when they ask for more than that.
  */
 function planChartTable(doc: Doc, spec: ChartSpec, width: number, options: ChartPdfOptions): TablePlan | null {
   const table = chartTableText(spec, options.locale);
@@ -217,11 +219,10 @@ function planChartTable(doc: Doc, spec: ChartSpec, width: number, options: Chart
     asked = asks.reduce((sum, ask) => sum + ask, 0),
     give = asked > width - 110 ? (width - 110) / asked : 1,
     widths = [width - asked * give, ...asks.map(ask => ask * give)];
-  const rtl = options.locale.language === 'ar';
-  let edge = rtl ? width : 0;
+  let edge = 0;
   const spans = widths.map(size => {
-    const span = rtl ? {left: edge - size, right: edge} : {left: edge, right: edge + size};
-    edge = rtl ? span.left : span.right;
+    const span = {left: edge, right: edge + size};
+    edge = span.right;
     return span;
   });
   const head = table.columns.map((column, index) =>
@@ -234,9 +235,8 @@ function planChartTable(doc: Doc, spec: ChartSpec, width: number, options: Chart
 export const chartTableHeight = (doc: Doc, spec: ChartSpec, width: number, options: ChartPdfOptions): number =>
   planChartTable(doc, spec, width, options)?.height ?? 0;
 /**
- * The table of a chart under it: its heading and its rows, in the report's language (numbers end, names start; in Arabic the
- * first column is at the right), with a hairline between rows. A name too long for its column is cut with an ellipsis; the
- * workbook has it whole.
+ * The table of a chart under it: its heading and its rows (numbers end, names start), with a hairline between rows. A name
+ * too long for its column is cut with an ellipsis; the workbook has it whole.
  */
 export function drawChartTablePdf(
   doc: Doc,
@@ -247,20 +247,19 @@ export function drawChartTablePdf(
   const plan = planChartTable(doc, spec, box.width, options);
   if (!plan) return {height: 0, replaced: false};
   const colors = chartPalette.light,
-    rtl = options.locale.language === 'ar',
     measure = (text: string, size: number) => pdfTextWidth(doc, text, size);
   let replaced = false;
   const cell = (text: string, index: number, baseline: number, colour: string) => {
     const printable = printableChartText(text, options.hasGlyph),
-      span = plan.spans[index]!,
-      arabic = rtl && hasArabic.test(printable.text);
+      span = plan.spans[index]!;
     replaced ||= printable.replaced;
     if (!printable.text) return;
-    const fitted = fitChartText(printable.text, span.right - span.left - 8, tableSize, measure),
-      at = box.x + (rtl || plan.table.columns[index]!.align === 'end' ? span.right - 4 : span.left + 4),
-      anchor = rtl || plan.table.columns[index]!.align === 'end' ? 'right' : 'left';
-    // Numbers are right-aligned in both languages, so their digits line up; a name starts at the edge its language starts from.
-    drawPdfTextAt(doc, fitted, at, baseline, anchor, {size: tableSize, color: colour, ...(rtl ? {rtl: arabic} : {})});
+    const end = plan.table.columns[index]!.align === 'end',
+      fitted = fitChartText(printable.text, span.right - span.left - 8, tableSize, measure),
+      at = box.x + (end ? span.right - 4 : span.left + 4),
+      anchor = end ? 'right' : 'left';
+    // Numbers are right-aligned, so their digits line up; a name starts at the left edge of its column.
+    drawPdfTextAt(doc, fitted, at, baseline, anchor, {size: tableSize, color: colour});
   };
   plan.head.forEach((lines, index) =>
     lines.forEach((line, k) => cell(line, index, box.y + 10 + headLine * k, colors.ink2)),
@@ -326,7 +325,7 @@ export function drawChartsSection(charts: ChartSpec[], deps: ChartSectionDeps): 
   deps.text(say('Charts'), 15);
   doc.moveDown(0.3);
   for (const spec of charts.slice(0, pdfChartLimit)) {
-    const scene = chartLayout(spec, {width: 507, language: locale.language, t: locale.text});
+    const scene = chartLayout(spec, {width: 507, t: locale.text});
     deps.room((scene?.height ?? 0) + 70);
     line(chartMessageText(spec.title, locale), 12, deps.accent);
     if (spec.takeaway) line(chartMessageText(spec.takeaway, locale), 10);

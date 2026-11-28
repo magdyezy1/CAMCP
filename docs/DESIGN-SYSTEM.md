@@ -696,8 +696,7 @@ only the report builder loads them.
   table make up for.
 - **Rules.** Bars and lines start at zero, with one axis. Text wears text tokens, never a series colour. There is no transition
   or animation. A mark in focus gets the `--focus` ring, 3px. Paper and forced colours draw a stripe over the second hue, the
-  opposite stripe over the third and dots over Other. The picture is placed physically; a text that reads right to left says so
-  itself.
+  opposite stripe over the third and dots over Other. The picture is placed physically.
 - **Keyboard.** One tab stop in a picture; the arrow keys, Home and End move between
   marks, hover and focus show a tooltip, Escape dismisses it. A mark is an image named by its words, in a named group inside a
   `figure`; a provider's name keeps its own direction; **Show table** (`aria-expanded`) opens the table.

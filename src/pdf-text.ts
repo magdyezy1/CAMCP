@@ -175,7 +175,7 @@ export function pdfTextWidth(doc: Doc, value: string, size: number, rtl?: boolea
 export interface PdfTextAtOptions {
   size?: number;
   color?: string;
-  /** The base direction of the text: the report's, not found in the text, so a number in an Arabic report sets as the report does. */
+  /** The base direction of the text: the report's, not found in the text, so a number sets as the report does. */
   rtl?: boolean;
   /** A figure that stands out: its letters filled and stroked a little. */
   bold?: boolean;

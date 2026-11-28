@@ -165,7 +165,7 @@ function ratioCoverageNotes(rows: JsonObject[], metric: 'cost_per_result'): Char
   return reportCoverageNotes(source, [metric]).map(note => ({
     kind: 'coverage' as const,
     ...note,
-    text: reportCoverageLine(note, metricLabels[note.metric] ?? note.metric, 'en'),
+    text: reportCoverageLine(note, metricLabels[note.metric] ?? note.metric),
   }));
 }
 export function costCharts(context: Context): ChartSpec[] {
@@ -369,7 +369,7 @@ export function kpiCharts(context: Context): ChartSpec[] {
           ...reportCoverageNotes(summary, fields).map(note => ({
             kind: 'coverage' as const,
             ...note,
-            text: reportCoverageLine(note, metricLabels[note.metric] ?? note.metric, 'en'),
+            text: reportCoverageLine(note, metricLabels[note.metric] ?? note.metric),
           })),
           ...groupNotes(context, [summary]),
         ];

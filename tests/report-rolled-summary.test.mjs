@@ -9,15 +9,13 @@ import {overviewGranularityFixture, granularConfig, granularSource} from './fixt
 import {overviewConfigV4} from '../dist/src/overview-v4.js';
 import {reportSummary, reportWindowSummary} from '../dist/src/report-summary.js';
 import {reportWorkbook, reportPdf} from '../dist/src/report-artifacts.js';
-import {pdfActualText} from './helpers/pdf-actual-text.mjs';
 import {pdfPlainText} from './helpers/pdf-plain-text.mjs';
 import {reportPage, plainText} from './helpers/report-page.mjs';
 import {row} from './helpers/report-packets.mjs';
 
 const selected = '9007199254740993',
   other = '9007199254740994',
-  label = 'Rolled up from selected ads',
-  arabicLabel = 'مجمّع من الإعلانات المحددة';
+  label = 'Rolled up from selected ads';
 const cards = html =>
   [...html.matchAll(/<article class="report-summary-card[^"]*">([\s\S]*?)<\/article>/g)].map(card => card[1]);
 
@@ -112,33 +110,27 @@ test('en: the summary tile of a rolled-up total carries the label, and the tile 
   assert.equal(drawn[2].includes(label), false, drawn[2]);
 });
 
-for (const language of ['en', 'ar']) {
-  const text = language === 'ar' ? arabicLabel : label;
-
-  test(
-    language + ': the Excel account summaries carry an aggregation column, and the PDF labels each rolled-up total',
-    async t => {
-      const {stored} = await scoped(t),
-        book = new ExcelJS.Workbook();
-      await book.xlsx.load(await reportWorkbook(stored, {artifact_language: language}));
-      const sheet = book.getWorksheet(language === 'ar' ? 'ملخصات الحسابات' : 'Account summaries'),
-        column = sheet.getRow(1).values.indexOf(language === 'ar' ? 'التجميع' : 'Aggregation');
-      assert.ok(column > 0, 'the summaries name their aggregation');
-      assert.deepEqual(
-        [2, 3, 4].map(r => sheet.getRow(r).getCell(column).value),
-        [text, text, null],
-      );
-      const pdf = await reportPdf(stored, {artifact_language: language}),
-        words = language === 'ar' ? pdfActualText(pdf) : pdfPlainText(pdf).join(' ');
-      // Once at the top for the report, and again under each of the two rolled-up totals. The Charts section that follows the
-      // summaries (V2-EXP-01) says it again on each chart of a rolled-up total, so the summaries are counted on their own.
-      const charts = words.indexOf(language === 'ar' ? 'المخططات' : 'Charts');
-      assert.ok(charts > 0, 'the PDF has a Charts section after the summaries');
-      assert.equal(words.slice(0, charts).split(text).length - 1, 3);
-      assert.ok(words.slice(charts).includes(text), 'and the charts of rolled-up totals carry the label too');
-    },
+test('en: the Excel account summaries carry an aggregation column, and the PDF labels each rolled-up total', async t => {
+  const text = label,
+    {stored} = await scoped(t),
+    book = new ExcelJS.Workbook();
+  await book.xlsx.load(await reportWorkbook(stored, {artifact_language: 'en'}));
+  const sheet = book.getWorksheet('Account summaries'),
+    column = sheet.getRow(1).values.indexOf('Aggregation');
+  assert.ok(column > 0, 'the summaries name their aggregation');
+  assert.deepEqual(
+    [2, 3, 4].map(r => sheet.getRow(r).getCell(column).value),
+    [text, text, null],
   );
-}
+  const pdf = await reportPdf(stored, {artifact_language: 'en'}),
+    words = pdfPlainText(pdf).join(' ');
+  // Once at the top for the report, and again under each of the two rolled-up totals. The Charts section that follows the
+  // summaries (V2-EXP-01) says it again on each chart of a rolled-up total, so the summaries are counted on their own.
+  const charts = words.indexOf('Charts');
+  assert.ok(charts > 0, 'the PDF has a Charts section after the summaries');
+  assert.equal(words.slice(0, charts).split(text).length - 1, 3);
+  assert.ok(words.slice(charts).includes(text), 'and the charts of rolled-up totals carry the label too');
+});
 
 test('the Sheets tab labels its rolled-up rows and the totals named in its notes', async t => {
   const {f, queued} = await scoped(t),
