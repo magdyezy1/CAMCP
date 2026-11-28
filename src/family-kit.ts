@@ -7,9 +7,7 @@ import type {CompiledRequest, DeclaredOperation, JsonObject} from './types.js';
  * lifecycle module, so a family module may use it without joining the registry's import cycle.
  *
  * `fail` is the refusal helper family modules had copied byte for byte, and the factories below build the variants that
- * modules had written with their own codes and statuses. tools/check-locales.mjs owns the reason of every call to `fail`
- * and to a refusal a factory built, as it owned each local helper's, so the Arabic coverage of those reasons is checked
- * as before. docs/ADDING-A-REVIEWED-FAMILY.md, "The family kit".
+ * modules had written with their own codes and statuses. docs/ADDING-A-REVIEWED-FAMILY.md, "The family kit".
  */
 
 /** Refuses with a family's code and reason; `status` is 400 unless the refusal says otherwise (502 for a failed read). */

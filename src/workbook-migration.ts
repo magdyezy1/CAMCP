@@ -34,7 +34,7 @@ const convertible = new Set([
 ]);
 /** compileReport's granularity (day by default) and the Overview grain that returns the same rows. */
 const grains: Record<string, string> = {day: 'daily', month: 'monthly', all: 'total'};
-/** Why a schedule cannot move as it is; the website words each code (English and Arabic). */
+/** Why a schedule cannot move as it is; the website words each code. */
 const reasons: Record<string, string> = {
   native_request:
     'This saved query is a native provider request. Reporting overview collects campaign reports; recreate it there.',

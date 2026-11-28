@@ -100,7 +100,7 @@ export function mirroredHeader(value: string | string[] | undefined): string | u
   }
 }
 
-// Fixed sentences with the specifics in details, so the Arabic inventory tracks each reason (tools/check-locales.mjs).
+// Fixed sentences with the specifics in details.
 const headerMismatch = (header: string) =>
   new MirrorError(
     'MCP_HEADER_MISMATCH',

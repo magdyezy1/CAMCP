@@ -228,11 +228,10 @@ export function collect(found: Violation[], rule: () => void): boolean {
 const maxViolations = 20;
 /**
  * Refuses once with everything a request broke. One violation is raised as it always was, with its own sentence and field. Several
- * are raised as the first one, with its own sentence as the message and its field as `details.field`, so that the answer reads, and
- * is translated, exactly as a refusal of that one rule: the website looks a message up in its catalogue as it is, and a message
- * built as a template around the sentence reached an Arabic page in English (the lead's review, S3-1). Every violation is in
+ * are raised as the first one, with its own sentence as the message and its field as `details.field`, so that the answer reads
+ * exactly as a refusal of that one rule (the lead's review, S3-1). Every violation is in
  * `details.violations`, each with its own sentence, and `details.violations_count` counts them all; that there are more is said
- * by the remedy of this code (src/tiktok-remedies.ts), written for people, which has its own Arabic (r25-field-tiktok, #6).
+ * by the remedy of this code (src/tiktok-remedies.ts), written for people (r25-field-tiktok, #6).
  */
 export function refuse(found: Violation[]): void {
   const [first, ...rest] = found;
@@ -689,7 +688,6 @@ export function checkAdConfiguration(
   darkPost: 'on' | 'any' = 'on',
 ): void {
   const at = patch ? 'ad_configuration_patch.' : 'ad_configuration.';
-  // The two sentences are direct arguments of `invalid`, because the localization inventory reads no other form (tools/check-locales.mjs).
   const object = collect(found, () => {
     if (patch) {
       if (!obj(ac) || !Object.keys(ac).length)

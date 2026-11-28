@@ -5,7 +5,7 @@ import {snapchatReportId} from './snapchat-evidence.js';
 /**
  * DEC-01: an allocation models parent-bound Snapchat ad-squad evidence only with the exact campaign ownership it was
  * read under (Snapchat's guided reporting declares it; src/report-allocation.ts asks it). Its refusal is authored
- * allocation copy (tools/check-locales.mjs).
+ * allocation copy.
  */
 export function snapchatAllocationEvidence(report: JsonObject) {
   if (

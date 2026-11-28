@@ -1062,7 +1062,7 @@ export class NativeTransport {
       const c = classify(false),
         code = c?.code ?? providerHttpErrorCode(response.status, data, response.headers.get('www-authenticate')),
         retryable = c ? c.retryable : response.status === 429 || response.status >= 500;
-      // With tokens the message is a template (so the website shows it in Arabic) filled with the tokens' words only.
+      // With tokens the message is a template filled with the tokens' words only.
       const echo = refusalOf().echo;
       throw echo
         ? new MirrorError(

@@ -918,8 +918,7 @@ export interface ContractLegacy {
 /**
  * A provider's part of the action contract ledger (src/action-contracts.ts), which keeps how every captured, supplemental
  * and delegated action is classified, in what order, and every shared row; a hook answers only where the ledger named
- * the provider before. The localization inventory reads the reasons of a declaration of this type
- * (tools/check-locales.mjs), as it read them in the ledger.
+ * the provider before.
  */
 export interface ContractHooks {
   /** What its own native reads add to their rows (DV360's targeting search, X's audience estimate and report status). */
@@ -2107,7 +2106,7 @@ export interface ParameterFacts {
   readonly nativeLimit?: RegExp;
   /**
    * A parameter that takes one value only, refused otherwise (LinkedIn's JSON body format). The provider constructs the
-   * refusal, so its reason stays a literal the localization inventory owns (tools/check-locales.mjs).
+   * refusal.
    */
   readonly onlyValue?: {readonly parameter: string; readonly value: string; refusal(parameter: string): MirrorError};
   /** Parameters dropped while another is true (X's offset and limit of a report download). */

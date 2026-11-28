@@ -35,8 +35,6 @@ export const planExample: JsonObject = {
   tool: 'amcp_campaign',
   arguments: {
     action: 'create',
-    // Not a string the Arabic catalogue holds: a literal of src/ that is one reads as a server message to localize
-    // (tools/locale-chunks.mjs), which moves it between chunks of web/locales/ar.
     name: 'Autumn launch',
     steps: [
       {
@@ -197,8 +195,8 @@ export function fillStepDefaults(steps: unknown[], top: JsonObject): string[] {
 /**
  * The fields of the top level of create that it did not use (fillStepDefaults), with the sentence that tells the caller to name them in
  * each step and where each one goes; undefined when there are none. Only the names are repeated, never their values. The sentence
- * is the refusal's `details.hint`, beside its message and not behind it: the message stays one sentence the website can show in
- * Arabic (R2.5 S3-3), and a sentence built from the names that were given has no single form to look up.
+ * is the refusal's `details.hint`, beside its message and not behind it: the message stays one sentence the website can show as
+ * written (R2.5 S3-3), and a sentence built from the names that were given has no single form to look up.
  */
 export function topLevelMoves(names: string[]): {hint: string; move: JsonObject[]} | undefined {
   if (!names.length) return undefined;

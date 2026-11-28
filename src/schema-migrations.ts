@@ -65,7 +65,7 @@ export function readSchemaState(db: DatabaseSync): SchemaState {
 export function schemaTooNew(state: SchemaState): MirrorError {
   return new MirrorError(
     'SCHEMA_TOO_NEW',
-    // One literal message (it names SCHEMA_RECOVERY_DOC, which a test holds equal), so it has an Arabic translation.
+    // One literal message (it names SCHEMA_RECOVERY_DOC, which a test holds equal).
     'This database was written by a newer AMCP release that older releases cannot read. Deploy that release (or a newer one) again, or restore a backup made by this release; see docs/OPERATIONS.md#schema-migrations-and-rollback.',
     {
       database_version: state.version,

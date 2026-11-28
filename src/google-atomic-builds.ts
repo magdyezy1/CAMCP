@@ -680,7 +680,7 @@ export function googleAtomicImpact(plan: CompiledRequest): JsonObject {
     },
     // Q1's rule (owner 2026-11-15, R2.5 M3): a child may start ENABLED under the new PAUSED campaign, which stays the one activation, or
     // under an existing campaign, where it serves as soon as it is created if that campaign serves (it then needs the spend flag, and the
-    // owner's allow_activation switch refuses it). Pinned by tests/m3-merge-joins.test.mjs (join 2); its Arabic is in web/locales/ar.json.
+    // owner's allow_activation switch refuses it). Pinned by tests/m3-merge-joins.test.mjs (join 2).
     meaning:
       'One request: Google creates every resource or none. Each resource is checked as its own service would check it; children may start ENABLED under the new PAUSED campaign, which stays the one activation, or under an existing campaign, where an ENABLED child serves as soon as it is created if that campaign serves.',
   };

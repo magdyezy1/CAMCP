@@ -84,7 +84,7 @@ export function batchItems(body: unknown, protocolVersion: string | undefined, b
   if (!Array.isArray(body)) return 1;
   if (batchMax > 1 && protocolVersion === batchProtocolVersion && body.length >= 1 && body.length <= batchMax)
     return body.length;
-  // Fixed sentences with the numbers in details, so the Arabic inventory tracks each reason (tools/check-locales.mjs).
+  // Fixed sentences with the numbers in details.
   if (batchMax > 1)
     throw new MirrorError(
       'BATCH_UNSUPPORTED',

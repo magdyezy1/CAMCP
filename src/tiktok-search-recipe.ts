@@ -18,7 +18,7 @@ import {tiktokSearchKeywordLimit, tiktokSearchMatchTypes} from './tiktok-search-
  * lead) says that after December 31, 2026 a Manual Campaign can no longer be created with /campaign/create/, the endpoint this pack
  * uses. If the guide holds, this pack works until 2026-12-31 only. Which reading holds for a Search campaign is UNVERIFIED (the lead's
  * check M4 LV-27 reads the banner page again on 2027-01-02). The lead's decision (2026-11-21): the context carries a static notice
- * (`tiktokSearchMigrationNotice`, with its Arabic) and the pack refuses nothing on that date; TikTok's own answer decides, and it is
+ * (`tiktokSearchMigrationNotice`) and the pack refuses nothing on that date; TikTok's own answer decides, and it is
  * recorded rejected when it is one of the nine definitive codes. Smart+ Search (Sales with a website destination) is planned as stage 2
  * of this package.
  *
@@ -110,7 +110,6 @@ function searchKeywords(value: unknown): {keyword: string; match_type: string}[]
     invalid('Use 1 to 1,000 keywords, each with a keyword and a match type.', 'keywords');
   const seen = new Set<string>();
   return value.map((item, index) => {
-    // The sentence is a literal argument at each raise, so that the localization inventory sees it (it reads no other form).
     const at = 'keywords[' + index + ']';
     let text: unknown, matchType: unknown;
     if (typeof item === 'string') {

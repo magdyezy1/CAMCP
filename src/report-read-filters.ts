@@ -23,7 +23,7 @@ export interface SnapshotFilters {
 /** The longest native ID `entity` and the longest client profile ID `client` take (the scope ID pattern allows 200). */
 const idLimit = 200;
 
-// Fixed sentences with the specifics in details, so the Arabic inventory tracks each reason (tools/check-locales.mjs).
+// Fixed sentences with the specifics in details.
 const notInList = (field: string, allowed: readonly string[]) =>
   new MirrorError('INVALID_ARGUMENT', 'Use one of the values the details list for this filter.', {
     field,

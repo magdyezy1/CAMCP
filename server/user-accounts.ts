@@ -233,8 +233,7 @@ export class UserAccounts {
         personalFull = !!personal && full(personal);
       if (addressFull || (personalFull && !options.quiet)) {
         if (options.device) this.web.limitDiagnostics.recordKnownDeviceRefusal();
-        // Two literal reasons, so the Arabic inventory (tools/check-locales.mjs) tracks both; accountLimitMessage equals
-        // the first and is asserted by tests/known-device-limits.test.mjs.
+        // Two literal reasons; accountLimitMessage equals the first and is asserted by tests/known-device-limits.test.mjs.
         if (!addressFull && !options.device)
           throw new MirrorError(
             'LOGIN_RATE_LIMIT',

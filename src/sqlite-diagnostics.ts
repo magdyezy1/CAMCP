@@ -47,7 +47,7 @@ export function sqliteDiagnostic(error: unknown): SqliteDiagnostic | undefined {
   if (!name) return;
   return {result_code: candidate.errcode, primary_code: primary, name};
 }
-/** English source text of the refusal when the database volume is full; the website shows its Arabic translation. */
+/** The text of the refusal when the database volume is full. */
 export const STORAGE_FULL_MESSAGE =
   'AMCP storage is full. The deployment administrator must restore capacity before sign-in or saving can continue.';
 export const DATABASE_BUSY_MESSAGE =
