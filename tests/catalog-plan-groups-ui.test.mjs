@@ -59,7 +59,7 @@ async function page(t, locale, csv, {gateway = 'meta_native_action', respond} = 
   return {ui, server, form, runs: () => server.store.documents(server.actor.tenantId, 'campaign_run')};
 }
 
-test('a canonical CSV of 120 products previews and saves three unapproved plans in one group, in English and Arabic', async t => {
+test('a canonical CSV of 120 products previews and saves three unapproved plans in one group', async t => {
   const {ui, form, runs} = await page(t, 'en', canonical(120));
   await ui.bindings.get('#catalog-import')(form);
   assert.deepEqual(
@@ -209,7 +209,7 @@ test('a pending group preview or save cannot cross an edited form, route, identi
     }
 });
 
-test('a saved part says which part of which product import it is, in English and Arabic, and shows its lineage', async t => {
+test('a saved part says which part of which product import it is, and shows its lineage', async t => {
   const server = catalogServer({tenant: 'catalog-groups-journal'});
   t.after(() => server.close());
   const group = await server.respond({

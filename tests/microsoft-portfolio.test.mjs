@@ -276,7 +276,7 @@ test('two complete Microsoft reads reconcile: matching collections, then an adde
   assert.equal(changed.provider_mutations, 0);
 });
 
-test('the Portfolio page lists Microsoft accounts and names its money in both languages', () => {
+test('the Portfolio page lists Microsoft accounts and names its money', () => {
   // WEB-07: the Live portfolio page is its own module.
   const source = readFileSync('web/portfolio.js', 'utf8');
   assert.match(source, /accountChoices\(\['google', 'meta', 'linkedin', 'snapchat', 'tiktok', 'x', 'microsoft'\]\)/);

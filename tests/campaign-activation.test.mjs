@@ -969,7 +969,7 @@ test('the activation gate error and the location refusal carry remedies', () => 
   }
 });
 
-test('the website lists the locations a Microsoft activation gate read, literal and escaped, in English and Arabic', () => {
+test('the website lists the locations a Microsoft activation gate read, literal and escaped', () => {
   const node = () => ({
     innerHTML: '',
     dataset: {},

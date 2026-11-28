@@ -1302,7 +1302,7 @@ test('a review of an unprotected account says so in the page’s words and links
 // r12-gpreview item 3 (found live 2026-11-16): a write whose provider answer did not match what AMCP reviewed told the person
 // to check access, scopes and tier. It now says the answer was not accepted and what to do, in the page's language, in words that
 // address a person and not an MCP client, so the page shows them as the server wrote them (WEB-03).
-test('a write whose provider answer did not match what was reviewed is worded for people, in both languages', () => {
+test('a write whose provider answer did not match what was reviewed is worded for people', () => {
   const message =
       'The provider answered, but its answer does not match what AMCP reviewed for this request, so AMCP did not accept it.',
     details = {

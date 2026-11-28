@@ -473,7 +473,7 @@ test('Home and Connections render stale, not-applicable and declined-permission 
   );
 });
 
-test('capability cards show each dependency status, resolution and remedy in English and Arabic', () => {
+test('capability cards show each dependency status, resolution and remedy', () => {
   const card = () => {
     const context = createContext({
       document: {addEventListener() {}, querySelectorAll: () => []},

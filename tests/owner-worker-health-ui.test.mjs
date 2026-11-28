@@ -82,7 +82,7 @@ function observations(count = 2) {
   }
 }
 
-test('English and Arabic owner health expose bounded native liveness, exact age boundaries and accessible scoped tables', () => {
+test('Owner health expose bounded native liveness, exact age boundaries and accessible scoped tables', () => {
   const f = fixture(),
     html = f.render(observations());
   assert.match(html, /Background processes recently observed/);

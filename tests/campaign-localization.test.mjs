@@ -127,7 +127,7 @@ function retainedPushFixture() {
   return {...f, source, held, requests, confirmations, choose};
 }
 
-test('guided creative retention preserves exact source/hash and local consent in both languages', async () => {
+test('guided creative retention preserves exact source/hash and local consent', async () => {
   const f = retainedPushFixture();
   await f.choose(f.source);
   const html = f.node('#push-file').innerHTML;
@@ -227,7 +227,7 @@ test('a delayed retained-source response cannot paint a departed identity', asyn
   assert.doesNotMatch(f.node('#push-file').innerHTML, /lib-11111111/);
 });
 
-test('Arabic campaign review keeps exact native fields and requires every original acknowledgement', () => {
+test('Campaign review keeps exact native fields and requires every original acknowledgement', () => {
   const f = fixture('en');
   f.context.review = {
     request: {
@@ -256,7 +256,7 @@ test('Arabic campaign review keeps exact native fields and requires every origin
   });
 });
 
-test('Arabic whole-plan approval remains bound to the displayed hash, original account and spend consent', async () => {
+test('Whole-plan approval remains bound to the displayed hash, original account and spend consent', async () => {
   const requests = [];
   const f = fixture('en');
   f.context.workspaceCall = async (tool, args) => {
@@ -293,7 +293,7 @@ test('Arabic whole-plan approval remains bound to the displayed hash, original a
   });
 });
 
-test('Arabic recipe inputs keep ad copy, precise money strings, IDs and native declaration values', () => {
+test('recipe inputs keep ad copy, precise money strings, IDs and native declaration values', () => {
   const requests = [];
   const f = fixture('en');
   const html = f.run("recipeField('name', 'Home <img>', true)");
@@ -325,7 +325,7 @@ test('Arabic recipe inputs keep ad copy, precise money strings, IDs and native d
   assert.deepEqual(requests[0].special_ad_categories, []);
 });
 
-test('Arabic creative UI keeps filenames, tags, source hashes and the exact saved upload plan', async () => {
+test('Creative UI keeps filenames, tags, source hashes and the exact saved upload plan', async () => {
   const requests = [];
   const f = fixture('en');
   f.context.asset = {
@@ -362,7 +362,7 @@ test('Arabic creative UI keeps filenames, tags, source hashes and the exact save
   assert.equal(request.args.confirmed, undefined);
 });
 
-test('Maximize Clicks ceiling input is bilingual and preserves exact decimal text', () => {
+test('Maximize Clicks ceiling input preserves exact decimal text', () => {
   const requests = [];
   const f = fixture('en'),
     html = f.run("recipeField('cpc_bid_ceiling','0001.250001',true)");
@@ -378,7 +378,7 @@ test('Maximize Clicks ceiling input is bilingual and preserves exact decimal tex
   assert.equal(requests[0].cpc_bid, undefined);
 });
 
-test('Search conversion bidding keeps exact CPA and explicit goal policy identical in both languages', () => {
+test('Search conversion bidding keeps exact CPA and explicit goal policy identical', () => {
   const requests = [];
   const f = fixture('en'),
     cpa = f.run("recipeField('target_cpa','00015.250001',true)"),
@@ -408,7 +408,7 @@ test('Search conversion bidding keeps exact CPA and explicit goal policy identic
   assert.equal(requests[0].conversion_goal_policy, 'ACCOUNT_DEFAULT');
 });
 
-test('conversion preview presents exact native money, goal limits and scope in both languages', () => {
+test('conversion preview presents exact native money, goal limits and scope', () => {
   const {cpc_bid, ...base} = JSON.parse(
     readFileSync('Skills/amcp-campaign-builder/examples/contracts.json', 'utf8'),
   ).recipe_business;
@@ -556,7 +556,7 @@ test('goal display refuses altered scope, mutation evidence, impossible counts a
   }
 });
 
-test('workspace prerequisite blockers explain the current write control in both languages and retain its diagnostic code', () => {
+test('workspace prerequisite blockers explain the current write control and retain its diagnostic code', () => {
   const f = fixture('en');
   f.context.out = {
     provider_mutations: 0,
@@ -572,7 +572,7 @@ test('workspace prerequisite blockers explain the current write control in both 
   assert.doesNotMatch(readable, /current_workspace_prerequisite/);
 });
 
-test('Arabic preview labels preserve placement enums and exact requested ad IDs', async () => {
+test('Preview labels preserve placement enums and exact requested ad IDs', async () => {
   const requests = [];
   const f = fixture('en');
   f.context.platforms = [
@@ -604,7 +604,7 @@ test('Arabic preview labels preserve placement enums and exact requested ad IDs'
   ]);
 });
 
-test('queued creative uploads retain their pending state and original review in both languages', async () => {
+test('queued creative uploads retain their pending state and original review', async () => {
   const transcripts = [];
   const f = fixture('en');
   f.context.navigationGeneration = 1;

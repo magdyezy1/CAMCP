@@ -69,7 +69,7 @@ test('creative cards escape labels and keep exact verified-plan links', () => {
   assert.doesNotMatch(usage, /<plan>|<step>|<id>/);
 });
 
-test('linked performance tables preserve exact values, explicit unknowns and escaped source labels in both languages', () => {
+test('linked performance tables preserve exact values, explicit unknowns and escaped source labels', () => {
   const context = createContext({
     document: {addEventListener() {}},
     esc: v =>

@@ -187,7 +187,7 @@ test('an obsolete comparison result or refusal cannot populate a different accou
   }
 });
 
-test('LinkedIn portfolio presents exact shared group and campaign budgets with scoped meaning in English and Arabic', async () => {
+test('LinkedIn portfolio presents exact shared group and campaign budgets with scoped meaning', async () => {
   const data = {
     gateway: 'linkedin_native_action',
     entity: 'campaign',
@@ -259,7 +259,7 @@ test('future LinkedIn portfolio budget modes stay unknown and preserve escaped n
   assert.equal(f.calls[0].action, 'portfolio');
 });
 
-test('X portfolio navigates native line-item and promoted-post IDs with exact money and independent status in both languages', async () => {
+test('X portfolio navigates native line-item and promoted-post IDs with exact money and independent status', async () => {
   const f = await fixture(args => ({
     ...page(args),
     rows: [
@@ -311,7 +311,7 @@ test('X portfolio navigates native line-item and promoted-post IDs with exact mo
   assert.equal(f.calls.length, count);
 });
 
-test('TikTok portfolio preserves native adgroup hierarchy, budget modes and separate operation/secondary statuses in both languages', async () => {
+test('TikTok portfolio preserves native adgroup hierarchy, budget modes and separate operation/secondary statuses', async () => {
   const f = await fixture(args => ({
     ...page(args),
     rows: [
@@ -355,7 +355,7 @@ test('TikTok portfolio preserves native adgroup hierarchy, budget modes and sepa
   assert.equal(f.calls.length, count);
 });
 
-test('Snapchat portfolio preserves ad-squad hierarchy, native micros and separate review/delivery statuses in both languages', async () => {
+test('Snapchat portfolio preserves ad-squad hierarchy, native micros and separate review/delivery statuses', async () => {
   const f = await fixture(async args => ({
     ...page(args),
     rows: [
@@ -479,7 +479,7 @@ test('Google portfolio keeps ad_group and ad_group_id while a newer read superse
   assert.equal(f.calls.at(-1).requirements.adset_id, undefined);
 });
 
-test('LinkedIn portfolio follows groups, campaigns and creatives with exact money and independent serving evidence in English and Arabic', async () => {
+test('LinkedIn portfolio follows groups, campaigns and creatives with exact money and independent serving evidence', async () => {
   const f = await fixture(async args => ({
     ...page(args),
     rows: [

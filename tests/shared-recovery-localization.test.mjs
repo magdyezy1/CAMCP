@@ -53,7 +53,7 @@ test('shared recovery ownership includes only literal hints in the exact authore
   assert.equal(inspectProviderCaptureRemedies(source, 'src/errors.ts').size, 8);
   assert.equal(inspectMeasurementRemedies(source, 'src/errors.ts').size, 12);
 });
-test('all 217 shared recovery hints have authored Arabic with exact native tool fields and quantities', () => {
+test('all 217 shared recovery hints keep exact native tool fields and quantities', () => {
   // 163 since SEC-08 added ACCOUNT_SCOPE_RESTRICTED's remedy, CMP-03 added LOCATION_PARENT_NOT_PAUSED's remedy
   // (Microsoft location criteria of a campaign not paused), and PRV-06 added the REDDIT_PIXEL_NOT_IN_ACCOUNT,
   // SNAPCHAT_SEGMENT_UNAVAILABLE, META_ADVANTAGE_CREATIVE_CHOICE_REQUIRED and
@@ -207,7 +207,7 @@ test('all 217 shared recovery hints have authored Arabic with exact native tool 
   assert.ok(hints.has(inventoryHint));
   assert.equal([...hints].filter(hint => hint !== inventoryHint).length, 217);
 });
-test('the actual formatter displays every shared hint in both languages without changing its original envelope', () => {
+test('the actual formatter displays every shared hint without changing its original envelope', () => {
   const f = accountWorkflowFixture();
   for (const hint of hints) {
     const response = errorResult(

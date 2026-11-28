@@ -8,7 +8,7 @@ import {leadBusiness, leadFixture} from './fixtures/snapchat-leads-data.mjs';
 import {valueInspectionFixture} from './fixtures/google-value-inspection-data.mjs';
 import {conversionActivityFixture} from './fixtures/google-conversion-activity-data.mjs';
 
-test('English and Arabic activity tables preserve original account-local times, unknowns and escaped action names', async t => {
+test('Activity tables preserve original account-local times, unknowns and escaped action names', async t => {
   for (const missing of [false, true]) {
     const native = conversionActivityFixture(t, {
         data: {customer: {timeZone: 'Asia/Riyadh'}},
@@ -59,7 +59,7 @@ test('activity views withhold incomplete, wrong-scope, malformed dates and incon
   }
 });
 const base = JSON.parse(readFileSync('Skills/amcp-campaign-builder/examples/contracts.json', 'utf8')).recipe_business;
-test('current value settings in English and Arabic preserve conversion currency, literal zero and unknown fields', async t => {
+test('current value settings preserve conversion currency, literal zero and unknown fields', async t => {
   for (const missing of [false, true]) {
     const native = valueInspectionFixture(t, {
         settings: () =>
@@ -123,7 +123,7 @@ const valueBusiness = id => ({
   ...(id === valueIds[1] ? {target_roas: '3.5'} : {}),
 });
 
-test('value bidding forms in English and Arabic require explicit values and explain ratio input without changing native units', async () => {
+test('value bidding forms require explicit values and explain ratio input without changing native units', async () => {
   for (const id of valueIds) {
     const definition = campaignRecipes.find(r => r.id === id),
       business = valueBusiness(id),
@@ -154,7 +154,7 @@ test('value bidding forms in English and Arabic require explicit values and expl
   }
 });
 
-test('value previews in both languages explain exact budget, native ratio and unknown measurement while escaping source names', async () => {
+test('value previews explain exact budget, native ratio and unknown measurement while escaping source names', async () => {
   for (const id of valueIds) {
     const f = fixture(
       'en',
@@ -605,7 +605,7 @@ test('editing an already inspected brief clears its old result immediately', asy
   assert.equal(f.node('#recipe-preview').innerHTML, '');
 });
 
-test('saving a recipe removes its unsaved preview only after a successful local save in both languages', async () => {
+test('saving a recipe removes its unsaved preview only after a successful local save', async () => {
   for (const refused of [false, true]) {
     const f = fixture('en');
     await f.mount();

@@ -191,7 +191,7 @@ test('a capture whose windows match is not refused, and native lead presets, whi
   assert.equal(result.success, true, JSON.stringify(result.error));
 });
 
-test('the Arabic of the refusal keeps its four values and the two argument names', async t => {
+test('the refusal keeps its four values and the two argument names in message_localization', async t => {
   const template =
     'Snapchat reported a swipe-up window of {swipe} and a view window of {view}, not the {requestedSwipe} and {requestedView} requested. Capture again with swipe_up_attribution_window {swipe} and view_attribution_window {view} to match it.';
   const f = fixture(t);

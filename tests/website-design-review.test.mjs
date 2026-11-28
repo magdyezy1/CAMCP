@@ -442,7 +442,7 @@ test('the measurement ledger breaks layer names between words', () => {
 
 // Before: the report builder's metric pills showed a base metric's aggregation as the raw value ("sum",
 // "non_additive", "native field").
-test('a base metric says how it combines in words, in both languages; a formula stays a literal', () => {
+test('a base metric says how it combines in words; a formula stays a literal', () => {
   const source = readFileSync('web/reporting-overview.js', 'utf8'),
     map = source.match(/^const metricAggregations = (\{[^{}]*\});$/m);
   assert.ok(map, 'reporting-overview.js names each aggregation');

@@ -174,7 +174,7 @@ function fixture() {
   };
 }
 
-test('Arabic report builder keeps client names, custom formulas, exact account IDs and save revisions unchanged', async () => {
+test('Report builder keeps client names, custom formulas, exact account IDs and save revisions unchanged', async () => {
   const f = fixture();
   f.node('#overview-config').values = {
     name: 'Home',
@@ -232,7 +232,7 @@ test('Arabic report builder keeps client names, custom formulas, exact account I
   });
 });
 
-test('Arabic file delivery keeps format and retention consent explicit and submits the same destination', async () => {
+test('File delivery keeps format and retention consent explicit and submits the same destination', async () => {
   const f = fixture();
   await f.run('renderReportDelivery()');
   const html = f.node('#report-delivery-content').innerHTML;
@@ -265,7 +265,7 @@ test('Arabic file delivery keeps format and retention consent explicit and submi
   });
 });
 
-test('Arabic report scheduling preserves separate delivery and reporting clocks and both saved revisions', async () => {
+test('Report scheduling preserves separate delivery and reporting clocks and both saved revisions', async () => {
   const f = fixture();
   f.bootstrap.views.push({id: 'view-001', revision: 7, config: f.config, schedule_id: 'schedule-001'});
   f.bootstrap.schedules.push({
@@ -322,7 +322,7 @@ test('Arabic report scheduling preserves separate delivery and reporting clocks 
   assert.equal(saved.config.partial_delivery, 'complete_only');
 });
 
-test('Arabic measurement context keeps supplied booleans, KPI direction and notes distinct from missing values', () => {
+test('Measurement context keeps supplied booleans, KPI direction and notes distinct from missing values', () => {
   const f = fixture(),
     supplied = {
       note: 'Home',
@@ -354,7 +354,7 @@ test('Arabic measurement context keeps supplied booleans, KPI direction and note
   assert.deepEqual(plain(f.run("readTargetContext('sales')")), supplied);
 });
 
-test('Arabic snapshot dates and numeric display follow the chosen language without rewriting precise strings or download identities', () => {
+test('Snapshot dates and numeric display follow the chosen language without rewriting precise strings or download identities', () => {
   const f = fixture();
   assert.equal(
     f.run("metricFormat('spend',12.34,'SAR')"),
@@ -380,7 +380,7 @@ test('Arabic snapshot dates and numeric display follow the chosen language witho
   assert.doesNotMatch(html, /javascript:/);
 });
 
-test('Arabic library deletion names the original report and cancelled confirmation sends nothing', async () => {
+test('Library deletion names the original report and cancelled confirmation sends nothing', async () => {
   const f = fixture();
   f.run("overviewState.selection={kind:'view',id:'view-001',revision:7};bindOverviewLibrary()");
   await f.bindings.get('#overview-delete')();
@@ -391,7 +391,7 @@ test('Arabic library deletion names the original report and cancelled confirmati
   assert.deepEqual(f.calls, [{action: 'delete_view', id: 'view-001', expected_revision: 7, confirmed: true}]);
 });
 
-test('Arabic rendered snapshot translates known metric labels while preserving custom labels and native source evidence', async () => {
+test('Rendered snapshot translates known metric labels while preserving custom labels and native source evidence', async () => {
   const f = fixture();
   const snapshot = {
     id: 'snapshot-001',
@@ -444,7 +444,7 @@ test('Arabic rendered snapshot translates known metric labels while preserving c
   assert.match(quality, /original-fingerprint/);
 });
 
-test('Arabic snapshot recommendations translate authored reasons and structured targets without changing rows', async () => {
+test('Snapshot recommendations translate authored reasons and structured targets without changing rows', async () => {
   const f = fixture();
   const snapshot = {
     id: 'snapshot-001',
@@ -496,7 +496,7 @@ test('Arabic snapshot recommendations translate authored reasons and structured 
   assert.match(f.node('#overview-results').innerHTML, /Performance is close to the configured target/);
 });
 
-test('RPT-02 completeness and scope labels render in English and Arabic', () => {
+test('RPT-02 completeness and scope labels render', () => {
   const expected = {
     en: [
       /Reporting window declared incomplete/,
@@ -524,7 +524,7 @@ test('RPT-02 completeness and scope labels render in English and Arabic', () => 
   assert.match(f.run('uiRecommendationReason(held)'), /has not ended in the source time zone/);
 });
 
-test('RPT-02 source warnings for an open or declared-incomplete window render in Arabic, other text unchanged', async () => {
+test('RPT-02 source warnings for an open or declared-incomplete window render as written, other text unchanged', async () => {
   // Regression: the two collector warnings had no Arabic and source health printed them raw.
   const {openWindowWarning} = await import('../dist/src/report-windows.js');
   const declared =

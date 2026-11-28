@@ -30,13 +30,13 @@ const source = fs.readFileSync(new URL('../src/operation-journal.ts', import.met
   ],
   sentences = inspectJournalSentences(source);
 
-test('every recovery sentence of the operation journal, and the one for a phase it lacks, is read from the source and has Arabic', () => {
+test('every recovery sentence of the operation journal, and the one for a phase it lacks, is read from the source', () => {
   assert.equal(sentences.size, phases.length + 1);
   for (const phase of phases) assert.ok(sentences.has(operationRecovery(phase).next_safe_action), phase);
   assert.ok(sentences.has(operationRecovery('a_phase_the_table_lacks').next_safe_action));
 });
 
-test('the gate requires them, and a sentence added without its Arabic is a missing message', () => {
+test('the inspector finds a sentence added to the journal source', () => {
   const sentence = 'A phase sentence added to the journal without its Arabic.',
     added = inspectJournalSentences(source + '\nconst more = ' + JSON.stringify(sentence) + ';\n');
   assert.ok(added.has(sentence));

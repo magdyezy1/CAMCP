@@ -34,7 +34,7 @@ async function fixture(locale = 'en', search = '') {
   return {...f, evidence, form: f.node('#woo-inventory')};
 }
 
-test('English and Arabic inventory show exact native rows, local paging/search and full safe evidence without destination actions', async () => {
+test('Inventory show exact native rows, local paging/search and full safe evidence without destination actions', async () => {
   const f = await fixture();
   assert.equal(f.calls.length, 0);
   assert.match(f.node('content').innerHTML, /aria-describedby="woo-inventory-limits"/);

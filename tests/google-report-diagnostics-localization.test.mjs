@@ -69,7 +69,7 @@ test('selected Google refusal copy excludes native fragments, fallback expressio
     assert.equal(inspectReportingFailures(sample, file).size, 0);
 });
 
-test('every selected Google collector refusal has authored Arabic and no native fallback is newly required', () => {
+test('every selected Google collector refusal is an authored sentence and no native fallback is newly required', () => {
   // RPT-07 added the Performance Max campaign and ad-network/day grain refusals.
   assert.equal(messages.size, 32);
   assert.equal(messages.has('Google report read failed.'), false);
@@ -77,7 +77,7 @@ test('every selected Google collector refusal has authored Arabic and no native 
   assert.equal(messages.has('REPORT_INCOMPLETE'), false);
 });
 
-test('device, hour and country mapping diagnostics have narrow source ownership and authored Arabic without collecting other refusals', () => {
+test('device, hour and country mapping diagnostics have narrow source ownership, without collecting other refusals', () => {
   const owned = inspectReportingFailures(
     readFileSync('src/decision-reporting.ts', 'utf8'),
     'src/decision-reporting.ts',

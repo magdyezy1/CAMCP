@@ -100,7 +100,7 @@ function render(run) {
   };
 }
 
-test('LinkedIn saved proposals show exact native decimals, retained source and daily overage in both languages', () => {
+test('LinkedIn saved proposals show exact native decimals, retained source and daily overage', () => {
   const r = linkedinSource(),
     before = JSON.stringify(r),
     out = render(r);
@@ -138,7 +138,7 @@ test('a saved guided Snapchat brief localizes its authored context and keeps the
   assert.match(html, /Original plan brief/);
   assert.equal(JSON.stringify(run), before);
 });
-test('allocation review presents retained exact amounts and source context in both languages without changing the plan', () => {
+test('allocation review presents retained exact amounts and source context without changing the plan', () => {
   const run = source(),
     before = JSON.stringify(run),
     r = render(run);

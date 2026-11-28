@@ -125,11 +125,11 @@ test('LinkedIn conversion failure selector owns only exact source helpers and li
   assert.ok(hints.has(inventoryHint));
   assert.equal([...hints].filter(hint => hint !== inventoryHint).length, 217);
 });
-test('all 26 LinkedIn authored conversion failures and four metadata/search labels have Arabic coverage', () => {
+test('the source holds exactly 26 LinkedIn authored conversion failures', () => {
   const failures = inspectMeasurementFailures(source, file);
   assert.equal(failures.size, 26);
 });
-test('all authored conversion diagnostics format bilingually without altering codes, details, references or retry authority', () => {
+test('all authored conversion diagnostics display as written, without altering codes, details, references or retry authority', () => {
   const values = [],
     walk = node => {
       if (!node || typeof node !== 'object') return;

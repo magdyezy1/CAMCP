@@ -129,7 +129,7 @@ const settings = () => ({
   unit_spend: '6',
 });
 
-test('CSV import requires an exact preview and explicit measurement declarations in both languages; only selected totals leave the browser', async () => {
+test('CSV import requires an exact preview and explicit measurement declarations; only selected totals leave the browser', async () => {
   const f = fixture();
   f.mount();
   assert.match(f.node('#reference-import').innerHTML, /Import reference totals/);

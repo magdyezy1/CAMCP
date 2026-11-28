@@ -470,7 +470,7 @@ test('the call a refusal points at works: the account moved inside arguments pre
   assert.equal(prepared.data.executed, false);
 });
 
-test('both sentences have their Arabic, with the key and the tool names kept as written', async t => {
+test('the sentence keeps its template key and the tool names as written', async t => {
   const f = harness(t),
     step = await f.write({action: 'prepare', gateway: META, kind: 'write', arguments: native()});
   assert.equal(

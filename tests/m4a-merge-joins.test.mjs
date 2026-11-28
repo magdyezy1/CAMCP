@@ -1372,7 +1372,7 @@ test('join 8 (b): on the same service a Smart+ recipe plan binds its two request
   assert.equal(typeof providerHooks(gateway).writes.activatesUnderServingParent, 'function');
 });
 
-test('join 8 (c): the shared refusal text: an ownership refusal of another provider names no call that does not exist, classic’s deprecation carries its template values with Arabic, and DV360’s and Reddit’s are composed as before', async t => {
+test('join 8 (c): the shared refusal text: an ownership refusal of another provider names no call that does not exist, classic’s deprecation carries its template values, and DV360’s and Reddit’s are composed as before', async t => {
   restoreClockAfter(t);
   // field2-access (S2-1): a RESOURCE_SCOPE_REQUIRED that names neither next_call nor ownership_reads sends the reader to its own message, for any provider.
   const neutral =

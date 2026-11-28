@@ -57,7 +57,7 @@ test('measurement refusal ownership is exact by source, helper and literal argum
   for (const file of ['src/measurement.ts', 'tests/measurement-events.ts', 'src/other-measurement-event-identity.ts'])
     assert.equal(inspectMeasurementFailures(sample, file).size, 0);
 });
-test('all 37 selected measurement refusal sentences and the two persistent feedback labels have authored Arabic', () => {
+test('the measurement sources hold exactly 37 authored refusal sentences', () => {
   const messages = new Set(files.flatMap(file => [...inspectMeasurementFailures(readFileSync(file, 'utf8'), file)]));
   assert.equal(messages.size, 37);
 });
@@ -93,7 +93,7 @@ test('measurement remedy selector adds only the four reachable owned hints and p
     "function errorRemedy(e){const stateRead={STATE_TOO_LARGE:upstream.message};return {action:e.code==='INTERNAL_ERROR'?'Internal.':upstream.message??'Native fallback.'};}";
   assert.equal(inspectMeasurementRemedies(dynamic, 'src/errors.ts').size, 0);
 });
-test('all 40 source occurrences format bilingual authored reasons and reachable hints without changing native envelopes', () => {
+test('all 40 source occurrences format authored reasons and reachable hints without changing native envelopes', () => {
   const values = ownedCodes(),
     hints = inspectMeasurementRemedies(readFileSync('src/errors.ts', 'utf8'), 'src/errors.ts'),
     reached = new Set();
@@ -157,7 +157,7 @@ test('near matching and unknown native measurement diagnostics stay literal and 
   f.context.error.message = 'Obsolete native diagnostic';
   assert.equal(f.run('errorMessage(error)'), '');
 });
-test('MSR-03 review fix: the measurement ledger response refusals are owned sentences with Arabic', () => {
+test('MSR-03 review fix: the measurement ledger response refusals are owned sentences', () => {
   // Regression: only bad() was registered for the ledger, so its invalid() refusals (MEASUREMENT_LEDGER_INVALID) were
   // missed.
   const messages = inspectMeasurementFailures(
@@ -171,7 +171,7 @@ test('MSR-03 review fix: the measurement ledger response refusals are owned sent
   ])
     assert.ok(messages.has(message), message);
 });
-test('MSR-03 P8: every measurement ledger adapter refusal is an owned sentence with Arabic', () => {
+test('MSR-03 P8: every measurement ledger adapter refusal is an owned sentence', () => {
   // The five provider adapters and the shared ledger parts refuse foreign or out-of-contract evidence with bad() and
   // invalid(); each sentence reaches the website, so each must be registered.
   for (const [file, sample] of [

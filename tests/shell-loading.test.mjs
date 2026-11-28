@@ -176,7 +176,7 @@ test('Home does not wait for the attention feed: it draws with a skeleton in tha
   }
 });
 
-test('Home keeps drawing the feed in the same pass when it has arrived, and reads in Arabic while it is on its way', async () => {
+test('Home keeps drawing the feed in the same pass when it has arrived, and shows one Loading… status while it is on its way', async () => {
   const page = homePage();
   page.context.workspaceCall = async (_tool, args) => (args.action === 'dashboard' ? dashboard : feed);
   await page.run('renderOverview()');

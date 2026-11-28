@@ -1089,7 +1089,7 @@ test('WRT-09 approval page: a group the service built shows its build digest bes
   assert.doesNotMatch(root.innerHTML, /Match 3 item ids/);
 });
 
-test("WRT-09 approval page: the reviewers' shared sign-in reads Reviewer in English and Arabic, never the door's ID", async () => {
+test("WRT-09 approval page: the reviewers' shared sign-in reads Reviewer, never the door's ID", async () => {
   const prepared = 'Prepared by Reviewer',
     approved = 'Approved by Reviewer at 1.';
   const requests = [];

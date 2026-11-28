@@ -131,7 +131,7 @@ test('saved evidence pages append unique sources and preserve exact continuation
   assert.equal(f.node('#evidence-index-next').hidden, true);
 });
 
-test('English and Arabic evidence search keep the same original wire query and clear it only on reset', async () => {
+test('evidence search keeps the same original wire query, in any script, and clears it only on reset', async () => {
   const f = fixture(undefined, () => ({reports: [], has_more: false, next_cursor: null}));
   await f.render();
   assert.match(f.node('#content').innerHTML, /Search saved evidence/);

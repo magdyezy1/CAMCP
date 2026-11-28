@@ -75,7 +75,7 @@ test('only authored report explanations translate; native values that resemble o
   assert.equal(english.run('uiReportExplanation(message)'), f.context.message);
 });
 
-test('Arabic target explanations use structured metadata and preserve unknown and legacy reasons', () => {
+test('Target explanations use structured metadata and preserve unknown and legacy reasons', () => {
   const f = fixture();
   f.context.rec = campaignRecommendation(nativeRow(), {});
   const original = JSON.stringify(f.context.rec);
@@ -95,7 +95,7 @@ test('Arabic target explanations use structured metadata and preserve unknown an
   }
 });
 
-test('a conversion value under a cost per result target says why in English and Arabic, as authored report copy (package results)', () => {
+test('a conversion value under a cost per result target says why, as authored report copy (package results)', () => {
   // A value-based row: its result is money, so it has no cost per result for a cost per result target to be compared with.
   const advice = recommendationV4(
       {

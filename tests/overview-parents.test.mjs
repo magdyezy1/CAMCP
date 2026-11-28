@@ -393,7 +393,7 @@ test('RPT-07: Snapchat ad-squad detail offers the campaigns of the newest readab
   }
 });
 
-test('RPT-07: the optional campaign reference preserves dated native IDs and escaped names in English and Arabic', () => {
+test('RPT-07: the optional campaign reference preserves dated native IDs and escaped names', () => {
   const html = (locale, account) => {
     const ctx = createContext({
       document: {addEventListener() {}},

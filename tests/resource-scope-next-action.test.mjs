@@ -167,6 +167,6 @@ test('the guard refusal of a Tag Manager account collection read carries no call
   }
 });
 
-test('the neutral step has Arabic in the catalog, and the sentence it replaced is nowhere', () => {
+test('the sentence the neutral step replaced is nowhere', () => {
   assert.ok(!fs.readFileSync('src/errors.ts', 'utf8').includes(withdrawn), 'src/errors.ts no longer says it');
 });

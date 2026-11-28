@@ -878,7 +878,7 @@ test('a tree under a new asset group or ad group is refused while its form is of
   );
 });
 
-test('a chain of temporary names over its route’s limit names its field, and the three tree and chain codes carry a remedy that names the next call, in English and in Arabic', () => {
+test('a chain of temporary names over its route’s limit names its field, and the three tree and chain codes carry a remedy that names the next call', () => {
   for (const [limit, route] of [
     [25, 'google_ads_v23_campaign_mutate_campaigns'],
     [500, pmaxAction],

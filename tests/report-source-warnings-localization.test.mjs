@@ -131,7 +131,7 @@ test('the scanner reads every position a collector puts a static warning in, and
   assert.equal(reportSourceModule('decision-reporting.ts'), false);
 });
 
-test('every static warning a report source authors translates in Arabic with the chunks the report builder loads', () => {
+test('every static warning a report source authors reaches the interface as written', () => {
   const sentences = new Map();
   for (const file of fs.readdirSync('src').filter(name => name.endsWith('.ts') && reportSourceModule(name)))
     for (const sentence of authoredWarnings(fs.readFileSync('src/' + file, 'utf8'), file))
@@ -149,7 +149,7 @@ test('every static warning a report source authors translates in Arabic with the
   for (const sentence of sentences.keys()) assert.equal(english.warning(sentence), sentence);
 });
 
-test('text that only resembles an authored warning is shown as it is, in Arabic too', () => {
+test('text that only resembles an authored warning is shown as it is', () => {
   const english = builder();
   for (const value of [
     'The reporting window was not declared complete.',

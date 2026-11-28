@@ -25,7 +25,7 @@ async function fixture(product = xImportProduct()) {
   return {...f, form, product};
 }
 
-test('X import renderer offers exact destination fields and bilingual source/native prices before optional current comparison', async () => {
+test('X import renderer offers exact destination fields and source/native prices before optional current comparison', async () => {
   const f = await fixture(xImportProduct({price: '999999999999.000002', name: 'Original <label>'}));
   assert.match(f.node('content').innerHTML, /value="1">x/);
   assert.match(f.node('#catalog-destination-help').innerHTML, /plain text description/);

@@ -431,7 +431,7 @@ test('Meta windows: 28d_click and 1d_ev are explicit choices; two click windows 
   );
 });
 
-test('the website names the packs and offers the new Meta windows in English and Arabic', () => {
+test('the website names the packs and offers the new Meta windows', () => {
   const ctx = () => {
     const c = createContext({document: {addEventListener() {}}, esc: v => String(v ?? '')});
     new Script(readFileSync('web/localization.js', 'utf8')).runInContext(c);

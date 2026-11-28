@@ -246,7 +246,7 @@ test('client deletion stays bound to the confirmed profile, form and signed-in v
   assert.deepEqual(f.calls.at(-1).args, {action: 'delete_profile', id: 'first', revision: 3, confirmed: true});
 });
 
-test('guided conversion references preserve exact strings and structured mappings in bilingual preview and revision-bound approval', async () => {
+test('guided conversion references preserve exact strings and structured mappings in preview and revision-bound approval', async () => {
   const f = fixture();
   const mappings = {
     purchase: '9007199254740993',
@@ -524,7 +524,7 @@ test('client edits revoke approval and obsolete local saves cannot reset a newer
     }
 });
 
-test('Arabic client playbooks preserve native defaults, saved values, preview and approval requests', async () => {
+test('Client playbooks preserve native defaults, saved values, preview and approval requests', async () => {
   const f = fixture();
   await f.run('renderClientPlaybooks()');
   f.select(0);
@@ -578,7 +578,7 @@ test('report and client branding expose an explicit artifact language, independe
   assert.equal(f.calls.at(-1).args.presentation.artifact_language, 'ar');
 });
 
-test('Arabic report branding preserves explicit choice, consent, revisions and artifact filenames', async () => {
+test('Report branding preserves explicit choice, consent, revisions and artifact filenames', async () => {
   const f = fixture(),
     form = await f.branding();
   assert.match(f.node('.report-pack').innerHTML, /Home &lt;img&gt;/);

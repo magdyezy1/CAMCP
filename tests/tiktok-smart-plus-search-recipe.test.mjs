@@ -158,7 +158,7 @@ test('the Search pack is a guided recipe with its declared dependencies and the 
   assert.equal(recipeObjective('tiktok_smart_plus_website_conversions'), 'sales');
 });
 
-test('the page groups the Search pack as search and labels its three dependencies, in English and in Arabic', () => {
+test('the page groups the Search pack as search and labels its three dependencies', () => {
   const f = recipeComposerFixture(definitionOf(search), clicksBrief);
   assert.equal(f.run("recipeObjectiveOf('" + search + "')"), 'search', 'en');
   for (const [code, english] of [

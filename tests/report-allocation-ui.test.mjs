@@ -128,7 +128,7 @@ const result = () => ({
   limitations: [],
 });
 
-test('LinkedIn guided allocation shows the independent budget qualification, decimal conversion and daily overage in both languages', async () => {
+test('LinkedIn guided allocation shows the independent budget qualification, decimal conversion and daily overage', async () => {
   const f = fixture(async () => result(), 'linkedin_campaign');
   await f.submit();
   const html = f.node('#allocation-result').innerHTML;
@@ -155,7 +155,7 @@ test('selected allocation candidates show Added and cannot be added again until 
 });
 // closing-fixes, WCAG 2.5.3 Label in Name: a person who says the word a button shows must reach it. Both
 // states of the candidate button (Add; Added once selected) carry their shown word in the name the page sets for them.
-test('the Add and Added candidate buttons show their word in their accessible name, in both languages', () => {
+test('the Add and Added candidate buttons show their word in their accessible name', () => {
   const f = fixture(async () => result(), 'meta_campaign');
   for (const button of f.candidateButtons) {
     assert.equal(button.textContent, 'Added');
@@ -176,7 +176,7 @@ test('Snapchat retained report exposes ad-squad allocation and the qualified dra
   assert.match(f.node('#allocation-result').innerHTML, /Only auction campaigns with ad-squad pacing/);
   assert.ok(f.bindings.has('#allocation-preview-plan'));
 });
-test('DEC-02: a Meta campaign report offers the native budget draft with Meta’s owner and overspend rules in both languages', async () => {
+test('DEC-02: a Meta campaign report offers the native budget draft with Meta’s owner and overspend rules', async () => {
   const f = fixture(async () => result(), 'meta_campaign');
   await f.submit();
   const html = f.node('#allocation-result').innerHTML;
@@ -189,7 +189,7 @@ test('DEC-02: a Meta campaign report offers the native budget draft with Meta’
   await viewer.submit();
   assert.equal(viewer.bindings.has('#allocation-preview-plan'), false, 'viewers are not offered a draft');
 });
-test('allocation results name the selected native unit in English and Arabic', async () => {
+test('allocation results name the selected native unit', async () => {
   const twoUnits = () => ({
     ...result(),
     allocations: [result().allocations[0], {...result().allocations[0], entity_id: '20', name: 'Established'}],

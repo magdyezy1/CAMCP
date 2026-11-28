@@ -207,7 +207,7 @@ test('a pointer at rest does not take the tooltip from the mark in focus when th
   assert.deepEqual(tipWords(figure), [shapes.bars.x.items[3].label, shapes.bars.series[0].value_labels[3]]);
 });
 
-test('in Arabic every line of a tooltip is set against the right edge of its box, in English against the left', () => {
+test('in English every line of a tooltip is set against the left edge of its box', () => {
   const {mount} = setup(),
     figure = figureOf(mount([shapes.cost]), 'cost_vs_target'),
     mark = marksOf(figure)[0];

@@ -391,7 +391,7 @@ function render(locale, value) {
   return run('ownerProviderAccess(value)');
 }
 
-test('the Settings panel renders the synthetic panel in English and Arabic without provider calls', t => {
+test('the Settings panel renders the synthetic panel without provider calls', t => {
   assert.ok(helper.startsWith('function ownerProviderAccess('), 'the helper is found');
   const {store, owner, now} = panelFixture(t);
   const declared = structuredClone(committed);
@@ -437,7 +437,7 @@ function renderDiscovery(locale, programs) {
   return run('capabilityDiscoveryOnly(value)');
 }
 
-test('the Capability Center lists the discovery-only programs in English and Arabic, with no check to run', async t => {
+test('the Capability Center lists the discovery-only programs, with no check to run', async t => {
   assert.ok(discoveryHelper.startsWith('function capabilityDiscoveryOnly('), 'the helper is found');
   const store = new Store(':memory:', Buffer.alloc(32, 34).toString('base64')),
     actor = {tenantId: 'acc05-center', userId: 'owner', role: 'admin'};

@@ -191,7 +191,7 @@ test('the preview of a Search plan is the compiled record, never the paused TikT
   assert.match(html, /tiktok_search_traffic/, 'the compiled plan is shown whole');
 });
 
-test('the two dependencies of the pack have a label on the recipe page and on the capability center, each with Arabic', () => {
+test('the two dependencies of the pack have a label on the recipe page and on the capability center', () => {
   const ids = ['search_keywords', 'search_ads_allowlist'],
     recipePage = fixture(definition, business),
     center = capabilityPage();

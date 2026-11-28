@@ -144,7 +144,7 @@ test('retained evidence rows render readable accessible tables with exact values
   assert.equal(f.calls.length, 0, 'initial retained page is reused without another read');
 });
 
-test('explicit retained page sizes reset to the first page and keep bounded source-identical requests in both languages', async () => {
+test('explicit retained page sizes reset to the first page and keep bounded source-identical requests', async () => {
   const f = fixture('en', 151);
   f.mount();
   assert.equal(f.calls.length, 0);
@@ -237,7 +237,7 @@ test('late size results and subsequent departed selections never repaint or read
     assert.equal(f.calls.length, 1);
   }
 });
-test('optional native keyword match types are authored bilingually without translating native enums or adding old columns', () => {
+test('optional native keyword match types are shown with their own labels, keep native enums and add no old columns', () => {
   const f = fixture();
   f.report.mapping.keyword_match_type = '/adGroupCriterion/keyword/matchType';
   f.rows[0].keyword_match_type = 'EXACT';
@@ -349,7 +349,7 @@ test('failed, changed or malformed retained pages clear stale rows and expose a 
   assert.match(f.node('#report-native-rows').innerHTML, /<table/);
 });
 
-test('retained row search sends a bounded current-view query, resets paging and keeps full-report meaning bilingual', async () => {
+test('retained row search sends a bounded current-view query, resets paging and keeps full-report meaning', async () => {
   const f = fixture();
   f.mount();
   const field = f.node('#evidence-row-query');

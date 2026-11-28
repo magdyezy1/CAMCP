@@ -108,7 +108,7 @@ test('calibration is explicit and reader-compatible, retains original IDs, and o
   assert.equal(f.calls.length, 1);
 });
 
-test('English and Arabic history renders escaped native names/IDs, exact decimals, observed sample counts and finite authored meanings', async t => {
+test('History renders escaped native names/IDs, exact decimals, observed sample counts and finite authored meanings', async t => {
   t.mock.method(Date, 'now', () => calibrationNow);
   const f = fixture(async () => result());
   await f.evaluate();

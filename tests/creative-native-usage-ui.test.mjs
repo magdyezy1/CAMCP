@@ -70,7 +70,7 @@ function fixture(
   run(readFileSync('web/creative-library.js', 'utf8'));
   return {run, context, node, bindings, calls};
 }
-test('current native reference rows retain exact IDs, escaped evidence and independent status in English and Arabic', () => {
+test('current native reference rows retain exact IDs, escaped evidence and independent status', () => {
   const f = fixture('en');
   f.context.result = {
     meaning,
@@ -160,7 +160,7 @@ test('unqualified providers cause no native read and unfamiliar diagnostics stay
   assert.equal(f.run('creativeNativeReferenceExplanation(reason)'), f.context.reason);
 });
 
-test('a TikTok asset gets provider-neutral usage copy in English and Arabic; a Meta asset keeps the Meta copy', () => {
+test('a TikTok asset gets provider-neutral usage copy; a Meta asset keeps the Meta copy', () => {
   // MCP-10: every asset that was not Google or Snapchat was told to "Inspect current Meta image-hash or video-ID
   // references", a TikTok, LinkedIn, X or DV360 upload included.
   const neutral =
@@ -260,7 +260,7 @@ const brandResult = (extra = {}) =>
     ],
     ...extra,
   });
-test('bilingual campaign logo results preserve exact campaign identity, configured state and scoped meaning', () => {
+test('campaign logo results preserve exact campaign identity, configured state and scoped meaning', () => {
   const f = fixture('en');
   f.context.result = brandResult();
   const html = f.run('creativeGoogleImageReferences(result)');
@@ -274,7 +274,7 @@ test('bilingual campaign logo results preserve exact campaign identity, configur
   assert.doesNotMatch(html, /<native brand campaign>|Ad group|assetGroups|undefined/);
   assert.match(html, /role="region" tabindex="0" aria-label=/);
 });
-test('campaign-logo choice and limit edits clear results and withhold changed-view responses in both languages', async () => {
+test('campaign-logo choice and limit edits clear results and withhold changed-view responses', async () => {
   const pending = [],
     f = fixture('en', () => new Promise(r => pending.push(r)));
   f.context.asset = {
@@ -352,7 +352,7 @@ test('original media handoffs initialize bounded views without reads and clear c
   }
 });
 
-test('bilingual PMax image results preserve asset-group identities, native link state and separate scoped counts', () => {
+test('PMax image results preserve asset-group identities, native link state and separate scoped counts', () => {
   const f = fixture('en');
   f.context.result = pmaxResult();
   const html = f.run('creativeGoogleImageReferences(result)');
@@ -403,7 +403,7 @@ test('explicit native-view and bound edits clear current PMax results and withho
   assert.match(f.node('#creative-native-reference-pages').innerHTML, /role="alert"/);
 });
 
-test('Google image references use exact LTR IDs, escaped names, scoped bilingual explanations and a named scrolling table', () => {
+test('Google image references use exact LTR IDs, escaped names, scoped explanations and a named scrolling table', () => {
   const f = fixture('en');
   f.context.result = googleResult();
   const html = f.run('creativeNativeReferenceRows(result)');

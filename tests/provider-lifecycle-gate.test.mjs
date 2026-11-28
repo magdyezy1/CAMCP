@@ -433,7 +433,7 @@ test('the website names the providers it does not offer; WooCommerce setup is re
   });
 });
 
-test('Commerce hides the WooCommerce panels and source while it is parked; an administrator can still remove a stored store connection (English and Arabic)', async () => {
+test('Commerce hides the WooCommerce panels and source while it is parked; an administrator can still remove a stored store connection', async () => {
   const stored = [
     {label: 'Store', store_origin: 'https://store.example.test', connection_id: 'wc-1', account_id: 'wc_1'},
   ];

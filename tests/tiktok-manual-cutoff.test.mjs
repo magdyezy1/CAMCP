@@ -658,7 +658,7 @@ test('the alarm opens 90 days ahead of 2027-01-01 and the entry is effective fro
 // a create is given (the Smart+ create and the pack, the Smart+ create alone, no route), with what names the request in a {subject} slot. The recipe
 // composer shows an error through the generic layer (web/app.js errorParts): the purchases pack's refusal is a fixed sentence.
 const citation = ' (tiktok, from 2027-01-01; https://business-api.tiktok.com/portal/docs/create-ads/v1.3).';
-test('the refusals of a campaign create, an ad group create and a clone are three templates with an Arabic entry, which a plan’s step shows with no English sentence', () => {
+test('the refusals of a campaign create, an ad group create and a clone are three templates, which a plan’s step shows with no English sentence', () => {
   clock(firstSecond);
   const plan = {gateway, method: 'POST', path: '/v1.3/adgroup/create/', body: {campaign_id: '300'}, accountId: '123'};
   const refusals = [];
@@ -703,7 +703,7 @@ test('the refusals of a campaign create, an ad group create and a clone are thre
   assert.equal(shownKeys.size, 3);
 });
 
-test('the purchases pack’s refusal is a fixed sentence whose whole text has an Arabic entry, which the recipe composer’s error layer looks up as it is', () => {
+test('the purchases pack’s refusal is a fixed sentence, which the recipe composer’s error layer shows as it is', () => {
   clock(firstSecond);
   const pack = refusal(() => campaignRecipe('tiktok_website_conversions', conversionBusiness));
   assertRefused(pack, 'PROVIDER_DEPRECATED');
@@ -725,7 +725,7 @@ test('the purchases pack’s refusal is a fixed sentence whose whole text has an
 // pack carries a static notice instead (the purchases pack is refused anyway), and the registry's note records the conflict.
 const trafficNotice =
   'TikTok’s Upgraded Smart+ migration guide (https://business-api.tiktok.com/portal/docs/upgraded-smart-campaign/v1.3, read 2026-11-21) says that after 2026-12-31 Manual campaigns can no longer be created with /campaign/create/, while /campaign/update/ and /campaign/status/update/ keep working. TikTok’s Create ads page names only the Sales, App Promotion and Lead Generation objectives, so the two pages differ, and AMCP does not refuse this Traffic pack: a create TikTok stops makes nothing. For a route that lasts, use tiktok_smart_plus_website_traffic, the Upgraded Smart+ website traffic pack (the CLICK goal).';
-test('the traffic pack’s context carries, with no clock, a notice of TikTok’s migration guide naming its date and the Smart+ traffic pack, with its Arabic, and the pack is not refused', () => {
+test('the traffic pack’s context carries, with no clock, a notice of TikTok’s migration guide naming its date and the Smart+ traffic pack, and the pack is not refused', () => {
   for (const iso of [lastSecond, firstSecond, '2026-11-20T00:00:00Z']) {
     clock(iso);
     assert.ok(tiktokTrafficContext.limitations.includes(trafficNotice), iso);

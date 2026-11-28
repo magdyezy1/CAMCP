@@ -223,7 +223,7 @@ test('EXP-04 A: the status bar sits after the export action at the foot of the d
   assert.doesNotMatch(readFileSync('web/theme.css', 'utf8'), /#delivery-status/);
 });
 
-test('EXP-04 A: a refused export shows the error tone, Arabic for a catalogued server message and its reference', async () => {
+test('EXP-04 A: a refused export shows the error tone, the server message and its reference', async () => {
   const f = fixture();
   f.context.snap = snapshot(f.config);
   f.run('overviewState.report = snap');

@@ -85,7 +85,7 @@ function fixture(
     create: () => bindings.get('#allocation-create-plan')(),
   };
 }
-test('Snapchat allocation preview identifies ad-squad/parent and confirms the same native request in English and Arabic', async () => {
+test('Snapchat allocation preview identifies ad-squad/parent and confirms the same native request', async () => {
   const p = {
     ...preview(),
     gateway: 'snapchat_native_action',

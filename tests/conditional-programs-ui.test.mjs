@@ -118,7 +118,7 @@ function fixture(locale = 'en', workflow = 'program:linkedin_forecast') {
     },
   };
 }
-test('English and Arabic conditional forecast forms submit identical exact native values with no implicit reads', async () => {
+test('Conditional forecast forms submit identical exact native values with no implicit reads', async () => {
   const f = fixture('en');
   assert.equal(f.calls.length, 0);
   await f.submit();

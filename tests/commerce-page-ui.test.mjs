@@ -159,7 +159,7 @@ async function metaComparison(locale, mutate) {
   return {...f, evidence};
 }
 
-test('A and C: a Meta comparison names destination-only values in both languages, reviews that product as unknown (P9), and Save all counts matching products (regression: silent destination values; matching before P9)', async () => {
+test('A and C: a Meta comparison names destination-only values, reviews that product as unknown (P9), and Save all counts matching products (regression: silent destination values; matching before P9)', async () => {
   const f = await metaComparison('en');
   await f.bindings.get('#compare-catalog-products')();
   const html = f.node('#catalog-comparison').innerHTML;
@@ -291,7 +291,7 @@ test('C: after an X comparison Save all counts matching products, and the saved 
   }
 });
 
-test('the skipped_unchanged plan status reads as settled in both languages', () => {
+test('the skipped_unchanged plan status reads as settled', () => {
   const source = readFileSync('web/workspace.js', 'utf8');
   const labels = /const statusLabels = \{[\s\S]*?\n\};/.exec(source)?.[0];
   assert.ok(labels);

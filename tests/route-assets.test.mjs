@@ -342,7 +342,7 @@ test('a page that lists work loads the paged-list loader, not the Operations cen
     );
 });
 
-test('each cold route initializes its real scripts and required handlers in English and Arabic without API traffic', async () => {
+test('each cold route initializes its real scripts and required handlers without API traffic', async () => {
   const routes = {
     '/': ['renderLanding'],
     '/login': ['renderAuthPage', 'signInComplete'],

@@ -227,7 +227,7 @@ function workspace() {
   return {run, node, reloads, context};
 }
 
-test('the page error after a deploy is titled "AMCP was updated", offers Reload (not Try again) in both languages', async () => {
+test('the page error after a deploy is titled "AMCP was updated", offers Reload (not Try again)', async () => {
   const page = workspace();
   page.context.uiHasUnsavedEdits = () => false;
   page.run(

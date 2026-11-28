@@ -32,7 +32,7 @@ async function fixture(t) {
   return {...ui, native, form};
 }
 
-test('English and Arabic catalog comparisons require explicit unchecked removal selections and save only the displayed unapproved targets', async t => {
+test('Catalog comparisons require explicit unchecked removal selections and save only the displayed unapproved targets', async t => {
   const f = await fixture(t),
     html = f.node('#catalog-comparison').innerHTML;
   assert.match(html, /id="preview-catalog-removal"/);

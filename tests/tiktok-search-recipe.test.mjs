@@ -479,7 +479,7 @@ test('recipe context names the allowlist precondition, the login and the pack’
   assert.equal(f.advertiser.requests.length, 0);
 });
 
-test('the context carries the static notice of TikTok’s migration guide, with its Arabic, and the pack refuses nothing on the date it names', async t => {
+test('the context carries the static notice of TikTok’s migration guide, and the pack refuses nothing on the date it names', async t => {
   const f = setup();
   t.after(f.close);
   const notice = recipeContext(f.store, actor, 'tiktok_search_traffic').limitations[1];

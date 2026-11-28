@@ -36,7 +36,7 @@ async function fixture() {
   return {...f, form, importForm, evidence};
 }
 
-test('English and Arabic source readers show exact scoped fields, escape native text and map only explicitly checked products', async () => {
+test('Source readers show exact scoped fields, escape native text and map only explicitly checked products', async () => {
   const f = await fixture();
   assert.match(f.node('content').innerHTML, /Original &lt;store&gt;/);
   assert.equal(f.calls.length, 0);
@@ -83,7 +83,7 @@ test('English and Arabic source readers show exact scoped fields, escape native 
   assert.deepEqual(f.visits, ['/campaigns?id=original%20source%20draft']);
 });
 
-test('surrounding native whitespace remains visible with authored bilingual blockers and cannot be selected', async () => {
+test('surrounding native whitespace remains visible with authored blockers and cannot be selected', async () => {
   const f = await fixture();
   f.evidence.items[0].sku = ' SKU-001 ';
   f.evidence.items[0].name = ' Original <shoe> ';

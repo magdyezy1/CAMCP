@@ -244,7 +244,7 @@ test('gaps in separate 30-day spans cannot cancel into a complete collection', a
   assert.match(result.collection.warnings[1], /spend 1\.00 of 0\.50/);
 });
 
-test('Arabic total-gap warnings translate the metric and comparison while retaining Latin values', async () => {
+test('Total-gap warnings translate the metric and comparison while retaining Latin values', async () => {
   const result = await campaign([nativeRow(1, '1234.50')], 1, {spend: '1300'});
   const context = createContext({document: {addEventListener() {}}});
   new Script(readFileSync('web/localization.js', 'utf8')).runInContext(context);

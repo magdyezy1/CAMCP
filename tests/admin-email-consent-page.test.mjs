@@ -152,7 +152,7 @@ test('a client that asked only to read, or a person who is not offered Owner, se
   }
 });
 
-test('the confirmation names the app and its return host, in English and in Arabic', async () => {
+test('the confirmation names the app and its return host', async () => {
   const sentence = 'I confirm that {name}, returning to {host}, gets owner access to this workspace.';
   const f = await consent('en', {...ownerInfo, name: 'Home <img>'}),
     html = f.node('#content').innerHTML,

@@ -100,7 +100,7 @@ function dashboard(store) {
   return {connections, campaigns: [], writes_paused: null, capabilities};
 }
 
-test('every capability of the server has an outcome label for the owner, with an Arabic entry', () => {
+test('every capability of the server has an outcome label for the owner', () => {
   const server = workspaceCapabilities(emptyStore, {tenantId: 'tenant-a'}),
     page = home('en'),
     outcomes = JSON.parse(page.run('JSON.stringify(homeCapabilityCopy.outcomes)'));

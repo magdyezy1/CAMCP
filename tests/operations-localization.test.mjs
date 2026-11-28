@@ -70,7 +70,7 @@ function fixture(locale) {
   return {run, context, node, bindings, calls, confirmations, respond};
 }
 
-test('resource-scoped workbook instructions localize in Arabic without changing original labels or MCP arguments', async t => {
+test('resource-scoped workbook instructions keep original labels and MCP arguments', async t => {
   const source = resourceScopeFixture();
   t.after(() => source.store.close());
   const id = source.store.enqueueReport(source.actor, {query_name: 'Home <img>', query_config: ga4ResourceConfig()});
@@ -115,7 +115,7 @@ test('original parent-scoped workbook recovery presents readable provider names 
   assert.equal(source.attempts(), 0);
 });
 
-test('Arabic workbook recovery retains original run identity and refuses a cancelled confirmation', async () => {
+test('Workbook recovery retains original run identity and refuses a cancelled confirmation', async () => {
   const transcripts = [];
   const f = fixture('en'),
     record = {
@@ -150,7 +150,7 @@ test('Arabic workbook recovery retains original run identity and refuses a cance
   });
 });
 
-test('Arabic query review preserves advanced native config and exact revision through confirmation', async () => {
+test('Query review preserves advanced native config and exact revision through confirmation', async () => {
   const transcripts = [];
   const f = fixture('en'),
     config = {
@@ -200,7 +200,7 @@ test('Arabic query review preserves advanced native config and exact revision th
   assert.equal(transcripts[0][2].args.confirmed, true);
 });
 
-test('Arabic schedule previews retain native clock values and only save the inspected version', async () => {
+test('Schedule previews retain native clock values and only save the inspected version', async () => {
   const transcripts = [];
   const f = fixture('en'),
     field = value => ({value, addEventListener() {}}),
@@ -266,7 +266,7 @@ test('Arabic schedule previews retain native clock values and only save the insp
   });
 });
 
-test('Arabic personal monitor notices retain explicit consent and original subscription or notice version', async () => {
+test('Personal monitor notices retain explicit consent and original subscription or notice version', async () => {
   const transcripts = [];
   const f = fixture('en'),
     settings = {
@@ -340,7 +340,7 @@ test('Arabic personal monitor notices retain explicit consent and original subsc
 // Design review 2026-10 (WEB-05): the next safe action on Operations' attention cards for campaign plans, uploads,
 // incidents, schedules, exports, reports and workbook schedules (src/operations-feed.ts); a value of no known kind
 // stays literal.
-test('every next safe action the operations feed returns reads in Arabic', async () => {
+test('every next safe action the operations feed returns is a literal in the source, and the page shows it as written', async () => {
   const {parsers} = await import('prettier/plugins/babel');
   const guidance = new Set();
   const visit = node => {

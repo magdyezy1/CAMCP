@@ -34,7 +34,7 @@ const noEffects = f => {
   assert.equal(f.native.store.documents(f.native.actor.tenantId, 'x_catalog_removal_preview').length, 0);
 };
 
-test('English and Arabic inspection supports bounded local paging/search and exact unselected native fields without provider rereads', async () => {
+test('Inspection supports bounded local paging/search and exact unselected native fields without provider rereads', async () => {
   const f = await fixture();
   try {
     assert.match(f.node('#catalog-preview').innerHTML, /id="inspect-catalog-inventory"/);
@@ -139,7 +139,7 @@ test('inspection renderer rejects foreign, destructive, incomplete, duplicated a
   noEffects(f);
 });
 
-test('the persistent bilingual inspection error clears only on explicit recovery and does not retry or create artifacts', async () => {
+test('the persistent inspection error clears only on explicit recovery and does not retry or create artifacts', async () => {
   const f = await fixture({fault: true});
   try {
     await f.bindings.get('#inspect-catalog-inventory')();

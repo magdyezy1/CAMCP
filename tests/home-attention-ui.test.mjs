@@ -158,7 +158,7 @@ test('Home lists a plan in attention, an uncertain upload, a failed export and a
   }
 });
 
-test('Home names every Operations kind in both languages, and its empty state names them all', () => {
+test('Home names every Operations kind, and its empty state names them all', () => {
   const english = home('en');
   for (const kind of operationKinds) {
     english.context.kind = kind;

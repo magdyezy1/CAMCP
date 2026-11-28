@@ -285,7 +285,7 @@ test('rolled-up rows keep their scope labels in the shared CSV/Sheets table and 
   }
 });
 
-test('web reporting level labels disclose selected-ad aggregation in English and Arabic', () => {
+test('web reporting level labels disclose selected-ad aggregation', () => {
   const context = createContext({document: {addEventListener() {}}});
   new Script(readFileSync('web/localization.js', 'utf8')).runInContext(context);
   new Script(readFileSync('web/reporting-overview.js', 'utf8')).runInContext(context);

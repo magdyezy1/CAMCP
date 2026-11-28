@@ -227,7 +227,7 @@ const original = access => ({
   ...(access ? {drive_access: access} : {}),
 });
 
-test('the push panel says "Drive access since revoked" on such an original, in English and Arabic', () => {
+test('the push panel says "Drive access since revoked" on such an original', () => {
   const p = panel(),
     revoked = p.context.uiText('Drive access since revoked');
   p.context.recent = [original('revoked'), {...original('selected'), source_id: 'lib-2', filename: 'Still.png'}];

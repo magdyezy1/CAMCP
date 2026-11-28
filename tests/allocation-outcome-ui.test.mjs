@@ -99,7 +99,7 @@ function metaPlan() {
   };
 }
 
-test('a Meta budget draft shows each budget owner and the exact Meta minor units in both languages', () => {
+test('a Meta budget draft shows each budget owner and the exact Meta minor units', () => {
   const plan = metaPlan(),
     before = JSON.stringify(plan),
     c = page('en'),
@@ -210,7 +210,7 @@ const complete = () => ({
   calibration_evidence: {report_id: 'out/1', website_path: '/reports?id=out%2F1', meaning: allocationOutcomeCopy[6]},
 });
 
-test('the outcome panel shows the comparison exactly, uncoloured and with its caveats, in both languages', () => {
+test('the outcome panel shows the comparison exactly, uncoloured and with its caveats', () => {
   const c = page('en'),
     out = complete(),
     before = JSON.stringify(out),
@@ -260,7 +260,7 @@ test('scheduled, due, unavailable and not-scheduled reviews say what happens nex
   assert.match(view({state: 'unavailable', reason: 'future_reason'}), /future_reason/);
 });
 
-test('the budget preview names the Meta owner and minor units and Google’s Search budget-lost share in both languages', () => {
+test('the budget preview names the Meta owner and minor units and Google’s Search budget-lost share', () => {
   const c = createContext({
     document: {addEventListener() {}},
     recordDetails: (_value, title) => '<details>' + title + '</details>',

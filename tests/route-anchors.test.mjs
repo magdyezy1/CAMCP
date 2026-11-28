@@ -342,7 +342,7 @@ async function contractPanel(f) {
   };
 }
 
-test('the contracts panel shows what each route rests on and marks an unanchored read, in English and Arabic', async t => {
+test('the contracts panel shows what each route rests on and marks an unanchored read', async t => {
   const f = fixture(t),
     unanchoredRead = executable.find(
       r => direct(r) && r.status === 'native_read' && r.anchor_status === 'captured_only',

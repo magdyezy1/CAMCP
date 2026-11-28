@@ -121,7 +121,7 @@ test('the link of a shell empty state goes to this site only: a path, never a sc
   page.context.state = {title: 'Nothing here', action: {label: 'Sign in', command: 'login'}};
   assert.ok(String(page.run('emptyBlock(state)')).includes('data-action="login"'));
 });
-test('Home’s empty panels each say what to do next, in both languages', async () => {
+test('Home’s empty panels each say what to do next', async () => {
   const sectionOf = (html, heading) => {
     const start = html.indexOf('<h2>' + heading + '</h2>');
     assert.ok(start >= 0, heading);

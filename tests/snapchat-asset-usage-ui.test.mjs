@@ -52,7 +52,7 @@ function mounted(request) {
   f.run('mountCreativeNativeReferences(asset,active)');
   return f;
 }
-test('bilingual Snapchat table keeps exact creative/media identities and separate native statuses without inventing ad hierarchy', () => {
+test('Snapchat table keeps exact creative/media identities and separate native statuses without inventing ad hierarchy', () => {
   const f = creativeNativeUsageUi();
   f.context.result = result();
   const html = f.run('creativeNativeReferenceRows(result)');
@@ -91,7 +91,7 @@ test('Snapchat handoffs restore only the exact original qualified bound and requ
     assert.equal(f.node('#creative-snapchat-reference-limit').value, '50');
   }
 });
-test('Snapchat input changes, reordered reads and departed identities/routes withhold stale evidence in both languages', async () => {
+test('Snapchat input changes, reordered reads and departed identities/routes withhold stale evidence', async () => {
   const pending = [],
     f = mounted(() => new Promise(r => pending.push(r))),
     read = f.bindings.get('#creative-read-native-references');
@@ -118,7 +118,7 @@ test('Snapchat input changes, reordered reads and departed identities/routes wit
     f.context[key]--;
   }
 });
-test('Snapchat invalid limits refuse egress and wrong native scopes do not render in either language', async () => {
+test('Snapchat invalid limits refuse egress and wrong native scopes do not render', async () => {
   const f = mounted(async () => result({account_id: ids.other, meaning: 'WRONG-ACCOUNT'}));
   f.node('#creative-snapchat-reference-limit').value = '1001';
   await f.bindings.get('#creative-read-native-references')();

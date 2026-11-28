@@ -103,7 +103,7 @@ function fixture(t) {
     edit: () => node('#gtm-consent-form').events.get('input')(),
   };
 }
-test('English and Arabic website consent review preserves native choices and saves only an unapproved original draft', async t => {
+test('website consent review preserves native choices and saves only an unapproved original draft', async t => {
   const f = fixture(t);
   f.mount();
   const html = f.node('#gtm-consent-draft').innerHTML;

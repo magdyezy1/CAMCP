@@ -2128,7 +2128,7 @@ test('S4-a: a cancel that lands between the continuation’s retirement and its 
  * templates of src/errors.ts now (supersededRefusal), six of them. A page that reads an error by its template (uiOwnedError, web/localization.js) shows each in English as
  * the server wrote it.
  */
-test('the superseded refusal, K1 and K2 are templates with their values: a page that reads an error by its template shows each in Arabic with the IDs and the person, and in English as written', async () => {
+test('the superseded refusal, K1 and K2 are templates with their values: a page that reads an error by its template shows each as written, with the IDs and the person', async () => {
   const seen = [];
   {
     // A held plan whose new plan does not exist: before the hold is stale and after, each asked by the person and by a colleague who repeats the continuation; then the

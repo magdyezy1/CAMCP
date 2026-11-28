@@ -90,7 +90,7 @@ test('catalog comparison handoffs select only current unambiguous scope and neve
   }
 });
 
-test('catalog comparison renders bilingual exact evidence and saves only eligible source products without submitting a change', async () => {
+test('catalog comparison renders exact evidence and saves only eligible source products without submitting a change', async () => {
   const f = await comparisonFixture();
   f.respond(args => (args.action === 'catalog_compare' ? f.evidence : {id: 'filtered-plan'}));
   assert.equal(f.calls.length, 1, 'local preview does not automatically compare');
@@ -312,7 +312,7 @@ test('generating a synthetic test identifier makes no native call and invalidate
   await pending;
   assert.equal(f.node('#measurement-event-identity-result').innerHTML, '');
 });
-test('test identity presentation keeps an absent count distinct from an explicit zero in both languages', async () => {
+test('test identity presentation keeps an absent count distinct from an explicit zero', async () => {
   for (const count of [null, '0']) {
     const f = fixture('en'),
       out = identityObservation();
@@ -389,7 +389,7 @@ test('a newer test identity inspection wins when earlier current-scope requests 
   assert.equal(f.node('#measurement-event-identity-result').innerHTML, html);
   assert.doesNotMatch(html, /9007199254740993/);
 });
-test('specific GA4 test identity has bilingual readable evidence with identical read arguments and exact counts', async () => {
+test('specific GA4 test identity has readable evidence with identical read arguments and exact counts', async () => {
   const f = fixture('en');
   f.respond(() => identityObservation());
   await f.run('renderMeasurement()');
@@ -453,7 +453,7 @@ const conversionEvidence = (count = 101) => ({
   })),
 });
 
-test('conversion configuration renders bounded searchable bilingual rows with exact values and no tracking-health claim', async () => {
+test('conversion configuration renders bounded searchable rows with exact values and no tracking-health claim', async () => {
   const f = fixture('en');
   f.respond(() => conversionEvidence());
   await f.run('renderMeasurement()');
@@ -583,7 +583,7 @@ test('conversion view refuses duplicated identities and imprecise or malformed p
   }
 });
 
-test('GA4 observation controls preserve exact scope in both languages and present counts without claiming tracking health', async () => {
+test('GA4 observation controls preserve exact scope and present counts without claiming tracking health', async () => {
   const f = fixture('en');
   f.respond(() => observation('purchase<img>'));
   await f.run('renderMeasurement()');
@@ -774,7 +774,7 @@ test('an obsolete product preview cannot save a plan, and a departed save cannot
   await saving;
   assert.deepEqual(f.visits, [], 'late saved plan cannot navigate a new identity');
 });
-test('Arabic measurement controls submit the original login, account and selected configuration scope', async () => {
+test('Measurement controls submit the original login, account and selected configuration scope', async () => {
   const f = fixture('en');
   await f.run('renderMeasurement()');
   await f.bindings.get('#measurement-audit')(f.node('#measurement-audit'));
@@ -789,7 +789,7 @@ test('Arabic measurement controls submit the original login, account and selecte
   ]);
 });
 
-test('measurement audit mounts consent evidence inside the current scoped result in either language', async () => {
+test('measurement audit mounts consent evidence inside the current scoped result', async () => {
   const f = fixture('en');
   f.respond(() => ({
     meaning: 'Native evidence',
@@ -848,7 +848,7 @@ test('measurement audit handoff selects only a current exact login and scope and
     assert.equal(f.calls.length, 0);
   }
 });
-test('Arabic product import preserves CSV strings, native defaults and create-only semantics through preview and saved plan', async () => {
+test('Product import preserves CSV strings, native defaults and create-only semantics through preview and saved plan', async () => {
   const f = fixture('en');
   await f.run('renderCommerce()');
   const html = f.node('content').innerHTML;
@@ -869,7 +869,7 @@ test('Arabic product import preserves CSV strings, native defaults and create-on
   ]);
 });
 
-test('column mapping loads locally and submits identical selected fields in English and Arabic through the reviewed plan', async t => {
+test('column mapping loads locally and submits identical selected fields through the reviewed plan', async t => {
   const f = fixture('en'),
     form = f.node('#catalog-import'),
     // COM-03: the real catalog workspace keeps the catalog's versioned mapping and projects the selected columns.
@@ -984,7 +984,7 @@ test('column mapping requires the loaded file and fences changed forms, departur
   assert.equal(f.calls.length, 3);
 });
 
-test('Arabic portfolio keeps native hierarchy, status, exact money and continuation tokens', async () => {
+test('Portfolio keeps native hierarchy, status, exact money and continuation tokens', async () => {
   const f = fixture('en');
   f.respond(args => ({
     account_id: args.account_id,

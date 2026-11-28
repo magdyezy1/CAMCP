@@ -95,7 +95,7 @@ test('tabs: roving tabindex, a tab for each panel, only the selected panel shown
   assert.equal(attr(panels[1], 'tabindex'), '0', 'a panel without a focusable control can still be reached');
 });
 
-test('tab keys: arrows move and wrap, Home and End jump, disabled tabs are skipped, right-to-left swaps the arrows', () => {
+test('tab keys: arrows move and wrap, Home and End jump, disabled tabs are skipped', () => {
   const {UI, json} = setup(),
     next = (key, index, extra = {}) =>
       json(UI.tabs.next({key, index, count: 4, enabled: [true, true, false, true], ...extra}));

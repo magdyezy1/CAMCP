@@ -105,7 +105,7 @@ test('the navigation has the 18 destinations the review measured', () => {
   );
 });
 
-test('every navigation label opens its own page first in the command palette, in English and Arabic', () => {
+test('every navigation label opens its own page first in the command palette', () => {
   const page = shell();
   for (const link of links) {
     page.context.query = page.run('uiText(' + JSON.stringify(link.label) + ')');
@@ -257,7 +257,7 @@ test('drift between the registry and its consumers fails check-web', () => {
 // DOC-03 (owner instruction of 2026-10-24): the members-only Help page has no sidebar link; the palette finds it by its
 // name, its former names and its description in both languages, a sign-in returns to it, and a test account's scope
 // leaves it out, as the server does (it sends a test account no guide).
-test('the palette finds Help in English and Arabic; sign-in returns to it; a test account has no Help page', () => {
+test('the palette finds Help; sign-in returns to it; a test account has no Help page', () => {
   const entry = loadRouteRegistry().find(e => e.path === '/help');
   assert.equal(entry.label, 'Help');
   assert.ok(entry.palette && !entry.nav && !entry.public && !entry.testAccount);
@@ -378,7 +378,7 @@ test('a test account is redirected from a path the registry does not list (regre
   assert.equal(member.run("routeAvailable('/not-a-page')"), true);
 });
 
-test('the scoped redirect notice reads in Arabic', async () => {
+test('the scoped redirect notice names the page the test workspace lacks', async () => {
   const f = scopedShell({authenticated: true, testAccount: true}, '/help');
   await f.run('render()');
   assert.equal(f.inserted.length, 1);

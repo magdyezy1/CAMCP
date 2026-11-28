@@ -153,7 +153,7 @@ test('DV360 advertiser selection and unknown inventory labels render without los
 });
 
 // CON-04: an empty DV360 discovery named no setup step ("The provider returned an empty list for this login.").
-test('an empty DV360 discovery names the user profile and permission to set up, in English and Arabic', () => {
+test('an empty DV360 discovery names the user profile and permission to set up', () => {
   const dv = fixture('en'),
     p = structuredClone(platform);
   Object.assign(p, {
@@ -180,7 +180,7 @@ test('an empty DV360 discovery names the user profile and permission to set up, 
   assert.match(f.node('#manage-content').innerHTML, /The provider returned an empty list for this login/);
 });
 
-test('Arabic connection selection and write grants retain exact scopes and explicit acknowledgement', async () => {
+test('Connection selection and write grants retain exact scopes and explicit acknowledgement', async () => {
   const transcripts = [];
   const f = fixture('en');
   f.context.platform = structuredClone(platform);
@@ -201,7 +201,7 @@ test('Arabic connection selection and write grants retain exact scopes and expli
   ]);
 });
 
-test('Arabic consent retains client identity, redirect URI, permission scopes and original approval request', async () => {
+test('Consent retains client identity, redirect URI, permission scopes and original approval request', async () => {
   const requests = [];
   const f = fixture('en');
   f.context.location.pathname = '/oauth/consent';
@@ -296,7 +296,7 @@ test('Setup keeps provider variables, callback URLs, sample config and the legal
   assert.match(legal, /AMCP/);
 });
 
-test('Arabic owner access review retains original user, test flag and explicit revocation confirmation', async () => {
+test('Owner access review retains original user, test flag and explicit revocation confirmation', async () => {
   const output = [];
   const f = fixture('en');
   f.context.location.pathname = '/settings';
@@ -340,7 +340,7 @@ test('Arabic owner access review retains original user, test flag and explicit r
   ]);
 });
 
-test('Arabic MCP setup preserves copied configuration and native token role/default name', async () => {
+test('MCP setup preserves copied configuration and native token role/default name', async () => {
   const output = [];
   const f = fixture('en');
   f.run("client='other'");
@@ -357,7 +357,7 @@ test('Arabic MCP setup preserves copied configuration and native token role/defa
   ]);
 });
 
-test('Arabic owner controls preserve spending units, exact account binding and confirmed retention', async () => {
+test('Owner controls preserve spending units, exact account binding and confirmed retention', async () => {
   const output = [];
   const f = fixture('en');
   f.context.location.pathname = '/settings';

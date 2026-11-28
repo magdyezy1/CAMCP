@@ -268,7 +268,7 @@ test('opening the pause control from Settings reads health only and never pauses
   assert.equal(page.confirmations.length, 0);
 });
 
-test('worker health leads with a verdict in human terms and keeps the raw observations collapsed, in English and Arabic', () => {
+test('worker health leads with a verdict in human terms and keeps the raw observations collapsed', () => {
   const page = settingsPage(),
     html = page.run(`ownerWorkerHealth(${JSON.stringify(quietWorker())})`),
     unit = (value, name) =>

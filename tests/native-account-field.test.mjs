@@ -230,7 +230,7 @@ test('every provider that compiles through the shared path gets the same remedy 
   assert.doesNotMatch(result.error.remedy.action, /per-account write grant/);
 });
 
-test('the message and the remedy have Arabic that keeps the native names', () => {
+test('the message and the remedy keep the native names', () => {
   const message =
       'AccountId in the payload is not the account_id of the call. Send the same ID as a string in both, or leave AccountId out of the payload: AMCP fills it from account_id.',
     remedy =

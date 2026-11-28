@@ -201,7 +201,7 @@ function warningRenderer() {
   };
 }
 
-test('ACC-06: the unit-unverified and publisher-network notices render in English and in Arabic', () => {
+test('ACC-06: the unit-unverified and publisher-network notices render', () => {
   const en = warningRenderer();
   assert.equal(en(redditValueUnitWarning), redditValueUnitWarning);
   assert.equal(en(xPublisherNetworkWarning(3)), xPublisherNetworkWarning(3));

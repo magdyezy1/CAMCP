@@ -535,7 +535,7 @@ test('a plan step that deletes carries the disclosure in its next_call', async (
   }
 });
 
-test('the website names the effects and the target in both languages, with provider values literal', () => {
+test('the website names the effects and the target, with provider values literal', () => {
   const context = createContext({
     document: {addEventListener() {}},
     $: () => undefined,

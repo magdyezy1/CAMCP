@@ -60,7 +60,7 @@ test('owner timing summaries translate bounds, distinguish unknown from zero and
 });
 
 // Design review 2026-10 (WEB-05): the report builder is named by its canonical name in the timing table (WEB-06).
-test('every owner timing category has an Arabic name, the report builder under its canonical name', () => {
+test('every owner timing category has a name, the report builder under its canonical name', () => {
   const controller = readFileSync('web/owner-operations.js', 'utf8'),
     block = controller.slice(controller.indexOf('function ownerServiceTimings('), controller.indexOf('const number ='));
   const labels = [...block.matchAll(/^\s+[a-z_]+: '([^']+)',$/gm)].map(m => m[1]);
@@ -69,7 +69,7 @@ test('every owner timing category has an Arabic name, the report builder under i
   assert.ok(!labels.includes('Reporting Overview'));
 });
 
-test('the owner settings sentences AMCP writes about backups and reviewer sign-in read in Arabic', () => {
+test('the owner settings sentences AMCP writes about backups and reviewer sign-in are all shown through uiText', () => {
   // Every reviewer line the server can return (setupGaps().reviewer is the web store's testPasswordProblem first): a bad
   // hash, a short password, or the administrator's password reused.
   const problems = [

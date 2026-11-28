@@ -28,7 +28,7 @@ async function groupedComparison(t, qualified = false) {
   return {out: result.data, request, preview: catalogIngestion(request)};
 }
 
-test('E: a possible hidden variant names the grouped records and the scheduled feed in English and Arabic', async t => {
+test('E: a possible hidden variant names the grouped records and the scheduled feed', async t => {
   const {out, request, preview} = await groupedComparison(t);
   assert.equal(out.items[0].blocked_reason, 'hidden_variant');
   const ui = accountWorkflowFixture();

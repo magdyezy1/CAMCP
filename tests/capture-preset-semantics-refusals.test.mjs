@@ -108,7 +108,7 @@ test('dates that are valid but in the wrong order name both keys, and are still 
   assert.equal(f.requests(), 0);
 });
 
-test('the Arabic of the date refusals keeps the field and the format, and the English template stays in the error for the website', async t => {
+test('the date refusals keep their template, the field and the format as the values of message_localization', async t => {
   const f = fixture(t);
   for (const [semanticsInput, template, values] of [
     [{}, 'Set {field} to a calendar date written YYYY-MM-DD.', {field: 'semantics.date_from'}],

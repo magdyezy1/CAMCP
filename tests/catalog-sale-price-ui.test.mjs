@@ -28,7 +28,7 @@ const xSource = {
   sale_price_end_date: end,
 };
 
-test('an X CSV with sale columns previews the native sale and compares it exactly in English and Arabic (regression: sale columns refused)', async () => {
+test('an X CSV with sale columns previews the native sale and compares it exactly (regression: sale columns refused)', async () => {
   const world = setup({tenant: 'sale-ui-en'});
   try {
     const ui = accountWorkflowFixture();

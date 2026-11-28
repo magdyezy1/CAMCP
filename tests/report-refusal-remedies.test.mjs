@@ -198,7 +198,7 @@ test('an error re-raised from an inner tool result keeps the facts its remedy is
   assert.equal(errorRemedy(timestamp).action, errorRemedy(dateRefusal({timestamp_field: 'end_time'})).action);
 });
 
-test('each remedy has its Arabic string, and none is left as the English text', () => {
+test('the five date and parent refusals each have their own remedy', () => {
   const actions = [
     ...Object.keys(timestamps).map(field => errorRemedy(dateRefusal({timestamp_field: field})).action),
     errorRemedy(parentRefusal('campaign')).action,

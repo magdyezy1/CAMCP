@@ -20,7 +20,7 @@ function builder() {
   return {warning: value => ((context.value = value), run('uiSourceWarning(value)'))};
 }
 
-test('the window pairs note names each pair in the platform’s words in Arabic and stays as written in English', () => {
+test('the window pairs note stays as written, and a pair it does not know is shown as LinkedIn’s vocabulary gave it', () => {
   const sentence = linkedinRuleWindowPairsWarning(['30d click / 7d view', '7d click / 1d view']),
     english = builder().warning(sentence);
   assert.equal(english, sentence);
@@ -32,7 +32,7 @@ test('the window pairs note names each pair in the platform’s words in Arabic 
   );
 });
 
-test('the fixed notes of the windows join reach the Arabic interface translated', () => {
+test('the fixed notes of the windows join stay as written', () => {
   const english = builder();
   for (const note of [linkedinRuleWindowsWarning, linkedinMixedWindowsWarning, linkedinCurrentMetadataWarning])
     assert.equal(english.warning(note), note);

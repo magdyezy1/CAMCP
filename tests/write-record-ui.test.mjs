@@ -258,7 +258,7 @@ test('an operations card shows what the read-only check of an uncertain change f
 
 // R2.5 r25-fr-verify (the owner's friction B1): the detail of an applied change says what its read-back found: what differs, how many resources
 // it differs on, and, where AMCP knows the provider to do it, the behaviour in the provider's words. A verified change lists nothing.
-test('a change whose read-back differs lists what differs and names the behaviour, in Arabic too; a verified one lists nothing', async () => {
+test('a change whose read-back differs lists what differs and names the behaviour; a verified one lists nothing', async () => {
   const note =
     'Google has been seen to switch on a new asset link that was sent PAUSED, so it may serve. The read-back after execute shows its status.';
   const read = {

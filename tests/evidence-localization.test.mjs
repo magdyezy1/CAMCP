@@ -234,7 +234,7 @@ const scenario = () => ({
   limitations: ['Native explanation'],
 });
 
-test('guided Google capture explains verified settings and fixed conversions in both languages without altering native values', async () => {
+test('guided Google capture explains verified settings and fixed conversions without altering native values', async () => {
   const f = fixture();
   await f.run('mountCaptureWizard(openReport)');
   const form = f.node('#capture-preset');
@@ -259,7 +259,7 @@ test('guided Google capture explains verified settings and fixed conversions in 
   assert.equal(form.elements.conversion_definition.value, 'Native purchase');
 });
 
-test('guided keyword capture scopes its explanation and preserves the same explicit native inputs in both languages', async () => {
+test('guided keyword capture scopes its explanation and preserves the same explicit native inputs', async () => {
   const submitted = [];
   const f = fixture();
   await f.run('mountCaptureWizard(openReport)');
@@ -284,7 +284,7 @@ test('guided keyword capture scopes its explanation and preserves the same expli
   assert.equal(submitted[0].connection_id, 'google-login');
   assert.equal(submitted[0].account_id, '001');
 });
-test('guided Meta capture explains account verification and page lineage in English and Arabic while keeping explicit action settings', async () => {
+test('guided Meta capture explains account verification and page lineage while keeping explicit action settings', async () => {
   const f = fixture();
   await f.run('mountCaptureWizard(openReport)');
   const form = f.node('#capture-preset');
@@ -295,7 +295,7 @@ test('guided Meta capture explains account verification and page lineage in Engl
   await f.bindings.get('#capture-preset')(form);
   assert.equal(f.calls.at(-1).args.result_action_type, 'offsite_conversion.fb_pixel_purchase');
 });
-test('guided LinkedIn capture explains fixed UTC and native conversions in Arabic while retaining exact requests', async () => {
+test('guided LinkedIn capture explains fixed UTC and native conversions while retaining exact requests', async () => {
   const f = fixture();
   await f.run('mountCaptureWizard(openReport)');
   const form = f.node('#capture-preset');
@@ -327,7 +327,7 @@ test('guided LinkedIn capture explains fixed UTC and native conversions in Arabi
   assert.equal(form.elements.conversion_definition.readOnly, true);
 });
 
-test('LinkedIn capture explains both account checks and single-response lineage in both languages', async () => {
+test('LinkedIn capture explains both account checks and single-response lineage', async () => {
   const f = fixture();
   await f.run('mountCaptureWizard(openReport)');
   const form = f.node('#capture-preset');
@@ -341,7 +341,7 @@ test('LinkedIn capture explains both account checks and single-response lineage 
   f.respond(() => ({id: 'li-current'}));
   await f.bindings.get('#capture-preset')(form);
 });
-test('guided TikTok capture has bilingual native requests and restores declared settings across fixed provider presets', async () => {
+test('guided TikTok capture has native requests and restores declared settings across fixed provider presets', async () => {
   const submitted = [];
   const f = fixture();
   await f.run('mountCaptureWizard(openReport)');
@@ -377,7 +377,7 @@ test('guided TikTok capture has bilingual native requests and restores declared 
   assert.equal(submitted[0].result_action_type, undefined);
   assert.equal(submitted[0].semantics.conversion_definition, 'conversion (optimization goal)');
 });
-test('guided Snapchat ad-squad capture requires the current parent in both languages and disables it for other reports', async () => {
+test('guided Snapchat ad-squad capture requires the current parent and disables it for other reports', async () => {
   const submitted = [];
   const f = fixture();
   await f.run('mountCaptureWizard(openReport)');
@@ -430,7 +430,7 @@ test('guided Snapchat capture translates attribution controls and preserves exac
   assert.equal(submitted[0].view_attribution_window, 'none');
   assert.equal(submitted[0].result_action_type, undefined);
 });
-test('native lead capture disables purchase controls, binds child parents and preserves English/Arabic wire inputs', async () => {
+test('native lead capture disables purchase controls, binds child parents and preserves wire inputs', async () => {
   const f = fixture();
   await f.run('mountCaptureWizard(openReport)');
   const form = f.node('#capture-preset');
@@ -570,7 +570,7 @@ test('scenario results and errors belong to the newest unchanged form', async ()
   await first;
   assert.equal(f.node('#scenario-result').innerHTML, latest);
 });
-test('Arabic detailed capture and scenarios retain account, attribution and exact budget inputs', async () => {
+test('Detailed capture and scenarios retain account, attribution and exact budget inputs', async () => {
   const f = fixture();
   await f.run('mountCaptureWizard(openReport)');
   const form = f.node('#capture-preset');
@@ -599,7 +599,7 @@ test('measurement edits revoke a capture completeness declaration but its own ch
   form.events.get('input')?.({target: form.elements.date_from});
   assert.equal(form.elements.complete.checked, false);
 });
-test('Arabic allocation preserves exact selected bounds and native preview/create identities', async () => {
+test('Allocation preserves exact selected bounds and native preview/create identities', async () => {
   const f = fixture();
   f.report.preset = 'google_campaign';
   f.allocate();
@@ -665,7 +665,7 @@ test('allocation stale errors, detached callbacks and obsolete downloads cannot 
   await f.bindings.get('#allocation-model')();
   assert.equal(f.calls.length, count);
 });
-test('Arabic report packs and saved HTML retain source evidence and declare the matching text direction', async () => {
+test('Report packs and saved HTML retain source evidence and declare the matching text direction', async () => {
   const f = fixture();
   f.respond(() => pack());
   await f.run('renderReportPack()');
@@ -734,7 +734,7 @@ test('only the latest capture opens and current model errors remain visible with
   assert.equal(f.calls.length, count);
 });
 
-test('Arabic analysis explanations render through real scenario, allocation and report-pack controllers without altering evidence', async () => {
+test('Analysis explanations render through real scenario, allocation and report-pack controllers without altering evidence', async () => {
   const f = fixture();
   f.run('mountScenarioModel(report)');
   const modeled = {

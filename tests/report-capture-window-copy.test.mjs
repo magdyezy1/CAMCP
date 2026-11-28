@@ -10,7 +10,7 @@ const bound = text => {
   return match ? [Number(match[1]), Number(match[2])] : null;
 };
 
-test('the TikTok capture note states the day bound of the TikTok presets, and its Arabic entry says the same', () => {
+test('the TikTok capture note states the day bound of the TikTok presets', () => {
   const source = fs.readFileSync('web/evidence-workflows.js', 'utf8'),
     note = /'(TikTok uses advertiser-local daily dates[^']+)'/.exec(source)?.[1];
   assert.ok(note, 'the capture note is in the page');

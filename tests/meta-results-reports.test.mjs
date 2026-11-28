@@ -436,7 +436,7 @@ test('the website names a Meta row’s result by its label, in the interface lan
   assert.equal(sourceDetails(run, {platform: 'google', result_definition: label}), label);
 });
 
-test('every label of Meta’s results has Arabic, on the website and in the Arabic exports', () => {
+test('every label of Meta’s results has Arabic in the exports', () => {
   const listed = [
     'Link clicks',
     'Post engagements',
@@ -587,7 +587,7 @@ const chosen = {
   action: 'onsite_conversion.post_save',
   label: 'Selected Meta action onsite_conversion.post_save',
 };
-test('the label of a chosen action carries the action, and has Arabic on the website and in the exports', () => {
+test('the label of a chosen action carries the action, in the English website and in the Arabic export', () => {
   const arabic = artifactLocale({artifact_language: 'ar'}).result(chosen.label);
   assert.match(arabic, /[؀-ۿ]/u, 'Arabic export');
   assert.ok(arabic.includes(chosen.action), 'the Arabic export keeps the action');

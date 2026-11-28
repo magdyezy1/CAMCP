@@ -77,7 +77,7 @@ test('provider refusal ownership includes exact collector literals and only Snap
     assert.equal(inspectReportingFailures(sample, file).size, 0);
 });
 
-test('all 78 selected provider refusal sentences have authored Arabic without codes or native fallbacks', () => {
+test('the 78 selected provider refusal sentences carry no code or native fallback', () => {
   let count = 0;
   for (const [file, expected] of Object.entries(collectors)) {
     const messages = inspectReportingFailures(readFileSync(file, 'utf8'), file);
@@ -100,7 +100,7 @@ test('additional capture remedy ownership selects required, argument and scope h
   assert.equal(inspectProviderCaptureRemedies(source, 'src/provider-errors.ts').size, 0);
 });
 
-test('all actual selected refusal codes format in English and Arabic with authored hints and unchanged structured retry semantics', () => {
+test('all actual selected refusal codes format with authored hints and unchanged structured retry semantics', () => {
   const values = ownedCodes(),
     remedies = inspectProviderCaptureRemedies(readFileSync('src/errors.ts', 'utf8'), 'src/errors.ts');
   assert.equal(values.length, 79);

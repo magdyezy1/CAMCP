@@ -162,7 +162,7 @@ test('manual matching totals are described as numerical agreement, never verifie
   assert.match(html, /9007199254740993\.13/);
   assert.match(html, /<table/);
 });
-test('retained reference form binds the chosen report and displays exact metric differences in both languages', async () => {
+test('retained reference form binds the chosen report and displays exact metric differences', async () => {
   const f = fixture();
   await f.render();
   assert.equal(typeof f.bindings.get('#reconcile-retained'), 'function');

@@ -152,7 +152,7 @@ function fixture() {
   };
 }
 
-test('country capture retains bilingual settings, precise choices and explicit native submission', async () => {
+test('country capture retains settings, precise choices and explicit native submission', async () => {
   const f = fixture();
   f.form.elements.preset.value = 'google_campaign_country';
   await f.mount();

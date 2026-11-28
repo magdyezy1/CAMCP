@@ -204,7 +204,7 @@ test('hour diagnostics translate wrapper text while keeping the original error a
   assert.equal(f.calls.length, 1);
 });
 
-test('hour mapping language ownership selects only exact authored calls and refuses missing Arabic without collecting native values', () => {
+test('hour mapping selects only exact authored calls, without collecting native values', () => {
   const sample =
     "nativeHourMappingFailure('Owned hour refusal.');nativeDeviceMappingFailure('Owned device refusal.');bad('Other refusal.');incomplete('Other collection.');nativeHourMappingFailure(native.message ?? 'Native fallback.');nativeHourMappingFailure('Hour ' + native.hour);object.nativeHourMappingFailure('Native member.');";
   const messages = inspectReportingFailures(sample, 'src/decision-reporting.ts');

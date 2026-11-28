@@ -465,7 +465,7 @@ test('prepare with a sign-in redirect says the file is not shared, as a refusal 
   }
 });
 
-test('the website carries a parameterized refusal’s template and values, so its Arabic can fill them in', async () => {
+test('the answer carries a parameterized refusal’s template and values', async () => {
   const master = Buffer.alloc(32, 53).toString('base64'),
     password = 'synthetic-test-password-only',
     origin = 'https://amcp.shop',

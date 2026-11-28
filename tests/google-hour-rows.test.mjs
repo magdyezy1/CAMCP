@@ -122,7 +122,7 @@ function fixture(locale = 'en', count = 101) {
   };
 }
 
-test('hour tables preserve native midnight, literal names and source column choices in both languages', () => {
+test('hour tables preserve native midnight, literal names and source column choices', () => {
   const f = fixture('en', 24);
   f.report.preset = 'google_campaign_hour';
   f.report.gateway = 'google_ads_native_action';

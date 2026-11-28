@@ -264,7 +264,7 @@ test('a guided collection cannot become complete after reaching its page cap', a
   assert.equal(f.calls.length, 2);
 });
 
-test('page-count diagnostics and partial counts are authored in English and Arabic', () => {
+test('page-count diagnostics and partial counts are authored', () => {
   const messages = inspectReportingFailures(
     readFileSync('src/tiktok-report-pagination.ts', 'utf8'),
     'src/tiktok-report-pagination.ts',

@@ -34,7 +34,7 @@ async function fixture(options = {}) {
   return {...ui, native, form};
 }
 
-test('English and Arabic X comparisons present exact native evidence and save only eligible supplied source rows', async () => {
+test('X comparisons present exact native evidence and save only eligible supplied source rows', async () => {
   const f = await fixture();
   try {
     assert.equal(f.native.calls.length, 0);

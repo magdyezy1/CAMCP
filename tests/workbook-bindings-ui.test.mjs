@@ -116,7 +116,7 @@ test('workbook setup route binds exact list filters and ignores old identities b
   await f.bindings.get('#workbook-binding-filter')();
   assert.equal(f.requests.length, 2);
 });
-test('workbook setup uses English/Arabic labels while review and confirmed save retain the exact original binding', async () => {
+test('workbook setup uses labels while review and confirmed save retain the exact original binding', async () => {
   const f = fixture();
   await f.load();
   assert.doesNotMatch(f.root.innerHTML, /<img/);
@@ -185,7 +185,7 @@ test('late workbook loading, preview and save failures cannot repaint a differen
     }
 });
 
-test('retirement and restoration review exact local state and require a version-bound confirmation in both languages', async () => {
+test('retirement and restoration review exact local state and require a version-bound confirmation', async () => {
   for (const retired of [false, true]) {
     const f = fixture();
     Object.assign(f.record, {retired, can_manage_state: true, can_edit: !retired, query_count: 0, queries: []});

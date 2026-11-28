@@ -160,7 +160,7 @@ test('the replace probe: changing only the maximum bid stores every other field 
   }
 });
 
-test('a weaker save names every weakening, in English and Arabic; a stricter one names none', () => {
+test('a weaker save names every weakening; a stricter one names none', () => {
   const s = server();
   try {
     s.save({

@@ -37,7 +37,7 @@ async function fixture() {
   return {...f, form, importForm, evidence};
 }
 
-test('English and Arabic variants preserve original hierarchy and require an explicit checked reviewed title before Meta handoff', async () => {
+test('Variants preserve original hierarchy and require an explicit checked reviewed title before Meta handoff', async () => {
   const f = await fixture();
   assert.equal(f.calls.length, 0);
   assert.equal(f.form.elements.parent_product_id.disabled, false);

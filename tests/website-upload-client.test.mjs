@@ -196,7 +196,7 @@ test('an upload whose parts were sealed by an interrupted completion is complete
   assert.equal(g.fetches.length, 0);
 });
 
-test('unfinished uploads are listed with Resume and Discard in both languages; Discard frees the place', async () => {
+test('unfinished uploads are listed with Resume and Discard; Discard frees the place', async () => {
   const f = fixture();
   serve(f, {chunks: 3});
   f.context.targets = [];

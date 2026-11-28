@@ -39,7 +39,7 @@ async function page(locale) {
   return {ui, native};
 }
 
-test('an individual listed product is selected explicitly, previewed against its inspection and saved with a typed count in English and Arabic', async () => {
+test('an individual listed product is selected explicitly, previewed against its inspection and saved with a typed count', async () => {
   const {ui, native} = await page('en');
   try {
     const view = ui.node('#catalog-inventory-view').innerHTML;

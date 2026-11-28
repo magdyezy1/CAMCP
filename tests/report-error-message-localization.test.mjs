@@ -23,7 +23,7 @@ test('a parameterized AMCP error keeps exact English text and its template in bo
   assert.equal(mcp.message_localization.values.from, '2026-09-01');
   values.from = '2026-09-01';
 });
-test('the Arabic display interpolates authored dates and preserves a provider’s own message', () => {
+test('the display fills authored dates into the template and preserves a provider’s own message', () => {
   const error = new MirrorError('REPORT_EMPTY_AMBIGUOUS', key, {}, 502, false, values);
   const context = createContext({
     document: {addEventListener() {}},
@@ -45,7 +45,7 @@ test('the Arabic display interpolates authored dates and preserves a provider’
 });
 // F-L8-13: with a provider message and an AMCP localization, AMCP's explanation replaced the error's next step, so the
 // "Retry the report" guidance was never shown. Both lines are shown, the explanation first; each alone is unchanged.
-test('a provider message keeps both AMCP’s explanation and the next step beneath it, in Arabic too', () => {
+test('a provider message keeps both AMCP’s explanation and the next step beneath it', () => {
   const context = createContext({
     document: {addEventListener() {}},
   });

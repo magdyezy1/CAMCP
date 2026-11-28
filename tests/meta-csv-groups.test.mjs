@@ -85,7 +85,7 @@ test('X and unknown destinations reject group CSV or mapping without coercing or
   assert.equal(current.calls.length, 0, 'Unsupported canonical X group fields stop before workspace submission');
 });
 
-test('English and Arabic canonical and supplier group forms preview exact native payloads and clear changed destination columns', async t => {
+test('Canonical and supplier group forms preview exact native payloads and clear changed destination columns', async t => {
   const f = accountWorkflowFixture(),
     server = catalogServer(),
     form = f.node('#catalog-import');

@@ -109,7 +109,7 @@ for (const [name, c] of Object.entries(cases))
     assert.equal(f.context.error.details.violations.length, 2);
   });
 
-test('one violation reads as it always did, in both languages, and the remedy of several is not its remedy', () => {
+test('one violation reads as it always did, and the remedy of several is not its remedy', () => {
   const body = {...create(), ad_configuration: {...create().ad_configuration, product_info_enabled: 'UNSET'}},
     response = refusal(() => assertTiktokSmartPlusAd({accountId: '123'}, body)),
     {message, details, next_action} = response.error;

@@ -824,7 +824,7 @@ test('a Search campaign row that does not read MANUAL is refused, whatever else 
   }
 });
 
-test('a refusal of the gate is one of four fixed sentences with Arabic, and nothing TikTok returned is in the message', async () => {
+test('a refusal of the gate is one of four fixed sentences, and nothing TikTok returned is in the message', async () => {
   const sentences = new Set(),
     f = fixture();
   try {

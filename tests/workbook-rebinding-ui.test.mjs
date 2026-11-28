@@ -87,7 +87,7 @@ function fixture() {
   };
   return {root, form, c, node, bindings, requests, confirmations, controller, load, review, query, target, preview};
 }
-test('English and Arabic workbook moves choose an exact target, review schedule impact and confirm the displayed versions', async () => {
+test('Workbook moves choose an exact target, review schedule impact and confirm the displayed versions', async () => {
   const f = fixture();
   await f.load();
   assert.doesNotMatch(f.root.innerHTML, /<query>/);

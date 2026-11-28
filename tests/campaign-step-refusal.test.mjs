@@ -94,7 +94,7 @@ test('an identifier that is not plain text is replaced by its placeholder in the
 // S3-3 (the lead's review of this package): the website calls create from its plan form and its creative push, so a person
 // can read what create refuses with. The sentence about the top level of create is in details.hint, and each message is
 // one sentence.
-test('each sentence a refusal of create says as its message has its Arabic', async t => {
+test('a refusal of create says the same message with or without a top-level value it cannot use, and the hint only with it', async t => {
   const f = harness(t);
   const refusals = [
     await f.call({action: 'create', name: ' ', steps: [step()]}),

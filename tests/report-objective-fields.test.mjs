@@ -294,7 +294,7 @@ test('bootstrap exposes the server-owned fallback choices', async t => {
   assert.deepEqual(bootstrap.objective_fallback_groups, objectiveFallbackGroups);
 });
 
-test('Arabic unused-override warnings retain exact IDs and Latin counts', () => {
+test('Unused-override warnings retain exact IDs and Latin counts', () => {
   const context = createContext({document: {addEventListener() {}}});
   new Script(readFileSync('web/localization.js', 'utf8')).runInContext(context);
   new Script(readFileSync('web/report-quality.js', 'utf8')).runInContext(context);

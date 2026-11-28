@@ -141,7 +141,7 @@ function fixture() {
     save: () => bindings.get('#search-exclusion-save')(),
   };
 }
-test('search exclusion UI preserves exact source rows in both languages and confirms only an unapproved draft', async () => {
+test('search exclusion UI preserves exact source rows and confirms only an unapproved draft', async () => {
   const f = fixture();
   await f.load();
   assert.match(f.node('#search-exclusion-rows').innerHTML, /9007199254\.740993/);

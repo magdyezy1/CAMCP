@@ -566,7 +566,7 @@ test('review summaries bound large requests and amendment fields retain dependen
 });
 // CMP-01: the native review and the plan approval say what Meta's budget-sharing choice means, while the native field
 // and value stay literal.
-test('Meta budget-sharing choices are explained in the native review and the plan approval in English and Arabic', () => {
+test('Meta budget-sharing choices are explained in the native review and the plan approval', () => {
   const f = fixture();
   const review = f.run(
     "readableReview({request:{method:'POST', path:'/v26.0/act_1/campaigns', body:{name:'C', status:'PAUSED', is_adset_budget_sharing_enabled:false}}, execute_requirements:{}}, 'Execute')",
@@ -590,7 +590,7 @@ test('Meta budget-sharing choices are explained in the native review and the pla
 // r25-approval-effects (lead review of the field3 merge, S2-1): the approval page shows a step that deletes, and a step the check could not
 // judge, with the badges it already has (an existing string each): nothing new to ship.
 // This is a coverage guard, not a red-first test: it passes at 47f04276 too, because the page already rendered these badges for an effect it was given.
-test('the plan approval page shows a deleting step with its effect badges, in English and Arabic', () => {
+test('the plan approval page shows a deleting step with its effect badges', () => {
   const labels = ['Effects that need attention:', 'Deletes or removes', 'Cannot be undone'];
   const f = fixture();
   const step = (id, extra) =>

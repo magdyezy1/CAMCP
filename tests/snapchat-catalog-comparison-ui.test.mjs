@@ -52,7 +52,7 @@ async function page() {
   return {ui, native, form};
 }
 
-test('D: a Snapchat account opens a read-only comparison that names the feed as the fix and offers no save, in English and Arabic', async () => {
+test('D: a Snapchat account opens a read-only comparison that names the feed as the fix and offers no save', async () => {
   const transcripts = [];
   const {ui, native, form} = await page();
   try {
