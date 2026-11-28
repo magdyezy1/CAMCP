@@ -1,5 +1,5 @@
 // V2-WEB-02: what the component stylesheets promise and the rendered cases cannot see from one page state: no debt on the
-// token ratchet, no custom property or colour of their own, logical properties and container queries only, one focus style,
+// token ratchet, no custom property or colour of their own, container queries only, one focus style,
 // motion that stops under prefers-reduced-motion, forced-colour rules, a 44px primary action, and no text on a colour it
 // fails on (the pairs the audit measured, and every rule that sets both a text and a background colour from tokens).
 import test from 'node:test';
@@ -7,7 +7,6 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {cssDeclarations, literalColours, themeBlocks} from '../tools/check-colours.mjs';
 import {baselinePath, designTokenCounts} from '../tools/check-design-tokens.mjs';
-import {rtlProblems} from '../tools/check-rtl.mjs';
 import {contrastRatio, cssColours} from '../tools/browser-accessibility.mjs';
 
 const sheets = [
@@ -66,7 +65,6 @@ test('the component sheets have no debt on the token ratchet and no entry in its
       /(?:^|[{;\s])--[\w-]+\s*:/,
       sheet + ' declares no custom property',
     );
-    assert.deepEqual(rtlProblems(read(sheet), sheet), [], sheet + ' names no physical side');
   }
 });
 

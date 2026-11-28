@@ -311,7 +311,7 @@ test('page templates are never served as assets, versioned or not', async () => 
       '/assets/v/' + version + '/privacy.html',
       '/assets/v/' + version + '/index.html',
       '/assets/privacy.html',
-      '/assets/terms-ar.html',
+      '/assets/terms.html',
     ]) {
       const response = await s.get(route);
       assert.equal(response.status, 404, route);

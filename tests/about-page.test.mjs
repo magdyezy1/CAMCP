@@ -47,13 +47,8 @@ test('About is publicly readable without account APIs or advertising access', as
   }
 });
 
-test('About provides complete authored Arabic copy and first-party-only assets', () => {
-  const html = readFileSync('web/about.html', 'utf8'),
-    catalog = JSON.parse(readFileSync('web/locales/ar.json', 'utf8'));
-  for (const match of html.matchAll(/data-ui-(?:text|label)="([^"]+)"/g)) {
-    assert.equal(typeof catalog[match[1]], 'string', match[1]);
-    assert.match(catalog[match[1]], /[\u0600-\u06ff]/, match[1]);
-  }
+test('About loads first-party assets only and reads only the anonymous registration options', () => {
+  const html = readFileSync('web/about.html', 'utf8');
   const scripts = [...html.matchAll(/<script src="([^"]+)" defer>/g)].map(match => match[1]);
   assert.deepEqual(scripts, ['/assets/localization.js', '/assets/about.js']);
   assert.ok(!/on(?:click|load)=|<style\b|style="|src="https?:/.test(html));

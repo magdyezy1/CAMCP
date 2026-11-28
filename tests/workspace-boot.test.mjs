@@ -1,7 +1,6 @@
 // The workspace's boot (web/app.js): who is signed in is asked first, and the files of a page start once the session
-// says this person may open it. R25 en-only (owner, 2026-11-23): the interface is English, so boot never reads a stored
-// language, never asks for a catalog and never fetches one for the page: these two tests held that order together with
-// the shell chunk of the Arabic catalog (tests/web-locale-chunks.test.mjs, now deleted); the English half is here.
+// says this person may open it. R25 en-only (owner, 2026-11-23): the interface is English, so boot reads no stored
+// language and asks for no catalog (the page defines no function for either, so a call would fail here).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -18,10 +17,6 @@ function boot(pathname, answer, available = () => true) {
     location: {hash: '', pathname},
     pageAssetsFor: path => (path === '/settings' ? ['owner-operations.js', 'account-approvals.js'] : []),
     loadPageAsset: async file => events.push('script ' + file),
-    // A boot that reads a stored language or asks for a catalog shows up as an event the tests below refuse.
-    pageLocaleChunks: () => ['workspace', 'owner-operations', 'account-approvals'],
-    uiPrefetchChunks: chunks => events.push('chunks ' + chunks.join(' ')),
-    initializeUILocale: async () => events.push('catalog requested'),
     applyUILocale: () => {},
     routeAvailable: (path, who) => available(path, who),
     api: async path => {

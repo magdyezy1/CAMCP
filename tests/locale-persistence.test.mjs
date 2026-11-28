@@ -1,17 +1,10 @@
-// WEB-05: a saved Arabic choice was lost on the way to the static policy pages (unlocalized links), did not follow
-// another tab, and a pristine /reports page claimed unsaved edits (a read-only derived field) whenever the language
-// changed. These tests guard each of those paths.
+// WEB-05: the policy pages are linked without a language and no listener changes the language; a pristine /reports page
+// claimed unsaved edits (a read-only derived field), which the navigation guard still reads. These tests guard each of
+// those paths.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {Script, createContext} from 'node:vm';
-
-// The page asks for catalog chunks (WEB-07: /assets/locales/ar/<chunk>.json); this serves the shipped ones.
-const chunkResponse = url =>
-  new Response(fs.readFileSync('web/' + String(url).replace(/^\/assets\//, ''), 'utf8'), {
-    status: 200,
-    headers: {'content-type': 'application/json'},
-  });
 
 /** Anchors of a real page, with just the attribute API applyUILocale uses. */
 function anchors(file) {
@@ -36,12 +29,10 @@ function documentWith(links, fields = [], seen = []) {
     addEventListener: type => seen.push(type),
   };
 }
-function localized({links = [], fields = [], stored = {}, confirm = true, extra = {}} = {}) {
+function localized({links = [], fields = [], stored = {}, extra = {}} = {}) {
   const storage = new Map(Object.entries(stored)),
     listeners = new Map(),
-    documentListeners = [],
-    prompts = [];
-  let renders = 0;
+    documentListeners = [];
   const context = createContext({
     URL,
     Map,
@@ -57,20 +48,12 @@ function localized({links = [], fields = [], stored = {}, confirm = true, extra 
     document: documentWith(links, fields, documentListeners),
     localStorage: {getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, String(value))},
     addEventListener: (type, listener) => listeners.set(type, listener),
-    fetch: async url => chunkResponse(url),
-    confirmAction: async options => {
-      prompts.push(options);
-      return confirm;
-    },
     toast() {},
-    render: async () => {
-      renders++;
-    },
     ...extra,
   });
   const run = source => new Script(source).runInContext(context);
   run(fs.readFileSync('web/localization.js', 'utf8'));
-  return {run, context, storage, listeners, documentListeners, prompts, renders: () => renders};
+  return {run, context, storage, listeners, documentListeners};
 }
 const legal = href => /^\/(?:privacy|terms|data-deletion)(?:\?|$)/.test(href);
 
@@ -127,7 +110,7 @@ test('no listener changes the interface language: not another tab, not a languag
   assert.match(page.run('appearanceControls()'), /data-theme-select/);
 });
 
-test('a pristine page with read-only or derived fields has no unsaved edits, so a language switch asks nothing', async () => {
+test('a pristine page with read-only or derived fields has no unsaved edits, so the navigation guard asks nothing', () => {
   const field = (props, selectors = []) => ({
     tagName: 'INPUT',
     type: 'text',
@@ -144,8 +127,6 @@ test('a pristine page with read-only or derived fields has no unsaved edits, so 
   ];
   const page = localized({fields: derived});
   assert.equal(page.run('uiHasUnsavedEdits()'), false);
-  assert.equal(await page.run("changeUILocale('ar')"), true);
-  assert.equal(page.prompts.length, 0, 'No dialog on a pristine page');
 
   const typed = localized({fields: [...derived, field({name: 'source_name', value: 'Typed name'})]});
   assert.equal(typed.run('uiHasUnsavedEdits()'), true, 'A typed value is still an unsaved edit');

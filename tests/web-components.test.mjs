@@ -152,15 +152,13 @@ test('the compact selects share one size, focus rings take the focus role, and c
   for (const [file, selector] of [
     ['theme.css', '.theme-control select'],
     ['app.css', '.working-client-control select'],
-    ['localization.css', '.language-control select'],
   ]) {
     assert.equal(declared(file, selector, 'min-height'), '36px', selector);
     assert.equal(declared(file, selector, 'border-radius'), 'var(--radius-sm)', selector);
     assert.equal(declared(file, selector, 'border'), '1px solid var(--line-strong)', selector);
   }
-  // About's header controls are touch targets of 44px, the language select and the appearance select alike.
+  // About's appearance select is a touch target of 44px.
   assert.equal(declared('about.css', '.theme-control select', 'min-height'), '44px');
-  assert.equal(declared('about.css', '.about-header .language-control select', 'min-height'), '44px');
   for (const file of ['accessibility.css', 'reporting.css', 'workflows.css', 'privacy.css'])
     for (const d of cssDeclarations(read(file)).filter(d => d.property === 'outline' && d.value !== 'none'))
       assert.match(d.value, /^\d+px solid var\(--focus\)$/, file + ' ' + d.selector);

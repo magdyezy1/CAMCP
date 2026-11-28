@@ -45,8 +45,6 @@ test('static assets revalidate instead of downloading again, and pages stay unca
       '/assets/evidence-workflows.js',
       '/assets/accessibility.css',
       '/assets/localization.js',
-      '/assets/localization.css',
-      '/assets/locales/ar.json',
     ]) {
       const first = await fetch(base + asset);
       assert.equal(first.status, 200, asset);
@@ -63,9 +61,6 @@ test('static assets revalidate instead of downloading again, and pages stay unca
     assert.ok(scripts.indexOf('localization.js') < scripts.indexOf('app.js'));
     assert.doesNotMatch(html, /data-language-select|language-control/);
     assert.equal(page.headers.get('cache-control'), 'no-store');
-    const catalog = await fetch(base + '/assets/locales/ar.json');
-    assert.match(catalog.headers.get('content-type'), /application\/json/);
-    assert.equal((await catalog.json()).Home, 'الرئيسية');
   } finally {
     await new Promise(r => listener.close(r));
     store.close();
