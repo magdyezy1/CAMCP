@@ -5,7 +5,7 @@
     "shadow": 17,
     "motion": 0,
     "type": 195,
-    "spacing": 468
+    "spacing": 465
   },
   "files": {
     "about.css": {
@@ -29,9 +29,6 @@
       "shadow": 11,
       "type": 114,
       "spacing": 183
-    },
-    "localization.css": {
-      "spacing": 3
     },
     "privacy.css": {
       "radius": 1,
