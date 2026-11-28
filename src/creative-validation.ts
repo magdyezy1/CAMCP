@@ -13,6 +13,10 @@ export const metaCreativeFields = [
   'destination_spec',
   // Advantage+ creative feature choices, one explicit enroll_status per listed feature (PRV-06 C).
   'degrees_of_freedom_spec',
+  // Placement asset customization and catalog creatives (r25-fr-meta-creatives, owner friction A1 2026-11-26): their own
+  // checks are in src/meta-creative-assets.ts.
+  'asset_feed_spec',
+  'product_set_id',
 ];
 /**
  * The one destination a creative may choose (the owner's decision of 2026-09-29). Meta's v26.0 changelog

@@ -1,0 +1,481 @@
+import {MirrorError} from './errors.js';
+import type {JsonObject} from './types.js';
+
+/**
+ * The two creative fields r25-fr-meta-creatives qualifies (the owner's friction report A1, 2026-11-26; audit L3 M9 and
+ * L3-06): `asset_feed_spec` with `asset_customization_rules` (placement asset customization) and `product_set_id` with a
+ * bounded `object_story_spec.template_data` (catalog creatives). Meta's Ad Creative reference
+ * (https://developers.facebook.com/docs/marketing-api/reference/ad-creative/) and its placement asset customization guide
+ * (https://developers.facebook.com/docs/marketing-api/ad-creative/asset-customization-rules/) describe both. The lists
+ * below are the allowlist: tests/fixtures/meta-asset-feed-spec-sdk-v26.json pins them and
+ * `node tools/meta-asset-feed-spec.mjs --source-dir <the 26.0.2 adobjects files>` checks them against Meta's Python
+ * Business SDK 26.0.2, as tools/meta-creative-features.mjs does for the Advantage+ features. Anything else stays refused
+ * with WRITE_CONTRACT_UNAVAILABLE and the path of each unsupported field.
+ */
+export const metaAssetFeedKeys: readonly string[] = Object.freeze([
+  'images',
+  'videos',
+  'bodies',
+  'titles',
+  'descriptions',
+  'link_urls',
+  'call_to_action_types',
+  'ad_formats',
+  'optimization_type',
+  'asset_customization_rules',
+]);
+export const metaAssetItemKeys: Readonly<Record<string, readonly string[]>> = Object.freeze({
+  images: Object.freeze(['hash', 'adlabels']),
+  videos: Object.freeze(['video_id', 'thumbnail_url', 'adlabels']),
+  bodies: Object.freeze(['text', 'adlabels']),
+  titles: Object.freeze(['text', 'adlabels']),
+  descriptions: Object.freeze(['text', 'adlabels']),
+  link_urls: Object.freeze(['website_url', 'display_url', 'adlabels']),
+});
+/** A rule's label field and the asset list it points at. */
+export const metaRuleLabels: Readonly<Record<string, string>> = Object.freeze({
+  image_label: 'images',
+  video_label: 'videos',
+  body_label: 'bodies',
+  title_label: 'titles',
+  description_label: 'descriptions',
+  link_url_label: 'link_urls',
+});
+export const metaRuleKeys: readonly string[] = Object.freeze([
+  'customization_spec',
+  'priority',
+  ...Object.keys(metaRuleLabels),
+]);
+/** Placements by publisher platform: Meta's Placements reference. A rule names a position only for a platform it lists. */
+export const metaPlacements: Readonly<Record<string, readonly string[]>> = Object.freeze({
+  facebook: Object.freeze([
+    'feed',
+    'right_hand_column',
+    'marketplace',
+    'video_feeds',
+    'story',
+    'search',
+    'instream_video',
+    'facebook_reels',
+    'profile_feed',
+  ]),
+  instagram: Object.freeze([
+    'stream',
+    'story',
+    'explore',
+    'reels',
+    'shop',
+    'profile_feed',
+    'ig_search',
+    'explore_home',
+  ]),
+  messenger: Object.freeze(['sponsored_messages', 'story', 'messenger_home']),
+  audience_network: Object.freeze(['classic', 'rewarded_video', 'instream_video']),
+});
+export const metaCustomizationKeys: readonly string[] = Object.freeze([
+  'publisher_platforms',
+  ...Object.keys(metaPlacements).map(platform => platform + '_positions'),
+]);
+export const metaAssetAdFormats: readonly string[] = Object.freeze([
+  'SINGLE_IMAGE',
+  'SINGLE_VIDEO',
+  'AUTOMATIC_FORMAT',
+  'CAROUSEL',
+]);
+// Language and format-automation optimization stay out: each needs its own qualified contract.
+export const metaAssetOptimizationTypes: readonly string[] = Object.freeze(['PLACEMENT', 'REGULAR']);
+/** The fields of object_story_spec.template_data a catalog creative may set. */
+export const metaTemplateDataKeys: readonly string[] = Object.freeze([
+  'message',
+  'link',
+  'name',
+  'description',
+  'call_to_action',
+  'multi_share_end_card',
+  'multi_share_optimized',
+  'show_multiple_images',
+]);
+/** Positions that show a tall (9:16) or a square (1:1) asset best: Meta's placement specifications (a hint, never a refusal). */
+const tallPositions = new Set(['story', 'reels', 'facebook_reels']),
+  squarePositions = new Set(['feed', 'stream', 'profile_feed', 'video_feeds']);
+
+const isObject = (v: unknown): v is JsonObject => !!v && typeof v === 'object' && !Array.isArray(v);
+const numeric = (v: unknown) => typeof v === 'string' && /^[1-9][0-9]{0,31}$/.test(v);
+const maxItems = 50,
+  maxText = 2000;
+const invalid = (field: string, message: string, extra: JsonObject = {}): never => {
+  throw new MirrorError('CREATIVE_INPUT_REQUIRED', message, {field, ...extra});
+};
+function unsupported(paths: string[], supported: readonly string[], field: string): void {
+  if (paths.length)
+    throw new MirrorError(
+      'WRITE_CONTRACT_UNAVAILABLE',
+      'The creative contract qualifies only the listed fields of ' +
+        field +
+        '; each other field needs its own qualified contract.',
+      {unsupported_fields: paths, supported_fields: [...supported], field},
+    );
+}
+function https(value: unknown, field: string): void {
+  let url: URL | undefined;
+  try {
+    url = typeof value === 'string' ? new URL(value) : undefined;
+  } catch {
+    url = undefined;
+  }
+  if (!url || url.protocol !== 'https:' || url.username || url.password)
+    throw new MirrorError('DESTINATION_REQUIRED', 'Use an HTTPS destination without embedded credentials.', {field});
+}
+const text = (value: unknown, field: string) => {
+  if (typeof value !== 'string' || !value.trim() || Buffer.byteLength(value) > maxText)
+    invalid(field, field + ' is a non-empty text of at most ' + maxText + ' bytes.');
+};
+const labelNames = (item: JsonObject, field: string): string[] => {
+  if (item.adlabels === undefined) return [];
+  if (!Array.isArray(item.adlabels) || !item.adlabels.length || item.adlabels.length > 10)
+    invalid(field + '.adlabels', 'adlabels lists 1 to 10 labels, each {name}.');
+  return item.adlabels.map((label: unknown, i: number) => {
+    if (!isObject(label) || typeof label.name !== 'string' || !label.name.trim() || label.name.length > 100)
+      invalid(field + '.adlabels[' + i + ']', 'A label is {name}, a non-empty text of at most 100 characters.');
+    return (label as JsonObject).name as string;
+  });
+};
+const present = (v: unknown) => v !== undefined;
+
+/**
+ * The creative's asset_feed_spec (placement asset customization): only the pinned keys, every referenced label carried by
+ * an asset of the right kind, one default rule (a rule without customization_spec), only Meta's placements, each position
+ * under a platform the rule lists, and https destinations. Whether the images and videos belong to the account is read at
+ * review (src/meta-creative-state.ts).
+ */
+export function validateMetaAssetFeedSpec(spec: unknown): void {
+  if (!isObject(spec)) invalid('asset_feed_spec', 'asset_feed_spec must be a native object.');
+  const feed = spec as JsonObject,
+    bad: string[] = [];
+  for (const key of Object.keys(feed)) if (!metaAssetFeedKeys.includes(key)) bad.push('asset_feed_spec.' + key);
+  for (const [kind, keys] of Object.entries(metaAssetItemKeys))
+    if (Array.isArray(feed[kind]))
+      (feed[kind] as unknown[]).forEach((item, i) => {
+        if (!isObject(item)) return;
+        for (const key of Object.keys(item))
+          if (!keys.includes(key)) bad.push('asset_feed_spec.' + kind + '[' + i + '].' + key);
+        if (Array.isArray(item.adlabels))
+          item.adlabels.forEach((label: unknown, j: number) => {
+            if (isObject(label))
+              for (const key of Object.keys(label))
+                if (key !== 'name') bad.push('asset_feed_spec.' + kind + '[' + i + '].adlabels[' + j + '].' + key);
+          });
+      });
+  if (Array.isArray(feed.asset_customization_rules))
+    feed.asset_customization_rules.forEach((rule: unknown, i: number) => {
+      if (!isObject(rule)) return;
+      const at = 'asset_feed_spec.asset_customization_rules[' + i + ']';
+      for (const key of Object.keys(rule)) if (!metaRuleKeys.includes(key)) bad.push(at + '.' + key);
+      if (isObject(rule.customization_spec))
+        for (const key of Object.keys(rule.customization_spec))
+          if (!metaCustomizationKeys.includes(key)) bad.push(at + '.customization_spec.' + key);
+    });
+  unsupported(bad, metaAssetFeedKeys, 'asset_feed_spec');
+
+  const names: Record<string, Set<string>> = {};
+  for (const kind of Object.keys(metaAssetItemKeys)) {
+    const list = feed[kind];
+    names[kind] = new Set();
+    if (list === undefined) continue;
+    const field = 'asset_feed_spec.' + kind;
+    if (!Array.isArray(list) || !list.length || list.length > maxItems)
+      invalid(field, field + ' lists 1 to ' + maxItems + ' items.');
+    (list as unknown[]).forEach((item, i) => {
+      const at = field + '[' + i + ']';
+      if (!isObject(item)) invalid(at, 'Each item of ' + field + ' is a native object.');
+      const it = item as JsonObject;
+      if (kind === 'images' && !(typeof it.hash === 'string' && /^[A-Za-z0-9]{8,64}$/.test(it.hash)))
+        invalid(at + '.hash', 'Use the exact image hash Meta returned for this ad account.');
+      if (kind === 'videos') {
+        if (!numeric(it.video_id))
+          invalid(at + '.video_id', 'Use the video ID from this ad account’s library, as text.');
+        if (present(it.thumbnail_url)) https(it.thumbnail_url, at + '.thumbnail_url');
+      }
+      if (['bodies', 'titles', 'descriptions'].includes(kind)) text(it.text, at + '.text');
+      if (kind === 'link_urls') {
+        https(it.website_url, at + '.website_url');
+        if (present(it.display_url)) text(it.display_url, at + '.display_url');
+      }
+      for (const name of labelNames(it, at)) names[kind]!.add(name);
+    });
+  }
+  if (!feed.images?.length && !feed.videos?.length)
+    invalid('asset_feed_spec', 'asset_feed_spec lists at least one image or video.');
+  if (present(feed.call_to_action_types)) {
+    const list = feed.call_to_action_types;
+    if (
+      !Array.isArray(list) ||
+      !list.length ||
+      list.length > 5 ||
+      list.some(v => !/^[A-Z][A-Z_]{0,63}$/.test(String(v)))
+    )
+      invalid('asset_feed_spec.call_to_action_types', 'call_to_action_types lists 1 to 5 call-to-action codes.');
+  }
+  if (present(feed.ad_formats)) {
+    const list = feed.ad_formats;
+    if (!Array.isArray(list) || !list.length || list.some(v => !metaAssetAdFormats.includes(v)))
+      invalid('asset_feed_spec.ad_formats', 'ad_formats lists only', {allowed: [...metaAssetAdFormats]});
+  }
+  if (present(feed.optimization_type) && !metaAssetOptimizationTypes.includes(feed.optimization_type as string))
+    invalid('asset_feed_spec.optimization_type', 'optimization_type is one of the qualified values.', {
+      allowed: [...metaAssetOptimizationTypes],
+    });
+  if (feed.asset_customization_rules === undefined) return;
+  const rules = feed.asset_customization_rules,
+    field = 'asset_feed_spec.asset_customization_rules';
+  if (!Array.isArray(rules) || !rules.length || rules.length > maxItems)
+    invalid(field, field + ' lists 1 to ' + maxItems + ' rules.');
+  let defaults = 0;
+  (rules as unknown[]).forEach((rule, i) => {
+    const at = field + '[' + i + ']';
+    if (!isObject(rule)) invalid(at, 'Each rule is a native object.');
+    const r = rule as JsonObject,
+      labels = Object.keys(metaRuleLabels).filter(key => present(r[key]));
+    if (!labels.length) invalid(at, 'A rule names the asset it shows with a label (image_label, video_label, …).');
+    for (const key of labels) {
+      const label = r[key];
+      if (!isObject(label) || Object.keys(label).join() !== 'name' || typeof label.name !== 'string')
+        invalid(at + '.' + key, key + ' is {name}.');
+      if (!names[metaRuleLabels[key]!]!.has((label as JsonObject).name as string))
+        invalid(
+          at + '.' + key,
+          'No ' + metaRuleLabels[key] + ' asset carries the label ' + JSON.stringify((label as JsonObject).name) + '.',
+          {
+            label: (label as JsonObject).name,
+          },
+        );
+    }
+    if (present(r.priority) && !(Number.isInteger(r.priority) && (r.priority as number) >= 1))
+      invalid(at + '.priority', 'priority is a whole number from 1.');
+    if (r.customization_spec === undefined) {
+      defaults++;
+      return;
+    }
+    const cs = r.customization_spec;
+    if (!isObject(cs) || !Object.keys(cs).length)
+      invalid(at + '.customization_spec', 'customization_spec names the placements the rule covers.');
+    const platforms = (cs as JsonObject).publisher_platforms;
+    if (
+      !Array.isArray(platforms) ||
+      !platforms.length ||
+      platforms.some(p => typeof p !== 'string' || !Object.hasOwn(metaPlacements, p))
+    )
+      invalid(at + '.customization_spec.publisher_platforms', 'publisher_platforms lists known platforms.', {
+        allowed: Object.keys(metaPlacements),
+      });
+    for (const platform of Object.keys(metaPlacements)) {
+      const key = platform + '_positions',
+        positions = (cs as JsonObject)[key];
+      if (positions === undefined) continue;
+      if (!platforms.includes(platform))
+        invalid(at + '.customization_spec.' + key, key + ' needs ' + platform + ' in publisher_platforms.');
+      if (!Array.isArray(positions) || !positions.length || positions.some(p => !metaPlacements[platform]!.includes(p)))
+        invalid(at + '.customization_spec.' + key, key + ' lists known placements.', {
+          allowed: [...metaPlacements[platform]!],
+        });
+    }
+  });
+  if (defaults !== 1)
+    invalid(
+      field,
+      'Exactly one default rule is needed: a rule without customization_spec, which shows where no other rule applies (found ' +
+        defaults +
+        ').',
+    );
+}
+
+/** The creative's template_data and product_set_id: both or neither, an owned set is read at review. */
+export function validateMetaProductSetCreative(body: JsonObject): void {
+  const story = isObject(body.object_story_spec) ? body.object_story_spec : {},
+    data = story.template_data,
+    set = body.product_set_id;
+  if (set === undefined && data === undefined) return;
+  if (set !== undefined && !numeric(set)) invalid('product_set_id', 'Use the product set ID, as text.');
+  if (set === undefined)
+    invalid('product_set_id', 'object_story_spec.template_data needs the product_set_id it shows.');
+  if (data === undefined)
+    invalid(
+      'object_story_spec.template_data',
+      'A catalog creative needs object_story_spec.template_data with its link.',
+    );
+  if (!isObject(data)) invalid('object_story_spec.template_data', 'template_data must be a native object.');
+  const td = data as JsonObject;
+  unsupported(
+    Object.keys(td)
+      .filter(key => !metaTemplateDataKeys.includes(key))
+      .map(key => 'object_story_spec.template_data.' + key),
+    metaTemplateDataKeys,
+    'object_story_spec.template_data',
+  );
+  if (
+    Object.keys(story).some(
+      key => !['page_id', 'instagram_user_id', 'instagram_actor_id', 'template_data'].includes(key),
+    )
+  )
+    invalid(
+      'object_story_spec',
+      'A catalog creative’s story holds the Page, the Instagram account and template_data only.',
+    );
+  if (
+    body.asset_feed_spec !== undefined ||
+    body.object_story_id !== undefined ||
+    body.source_instagram_media_id !== undefined
+  )
+    invalid(
+      'product_set_id',
+      'A catalog creative is its own source: do not combine it with a post, media or asset_feed_spec.',
+    );
+  if (td.link === undefined)
+    invalid('object_story_spec.template_data.link', 'template_data.link is the destination, over https.');
+  https(td.link, 'object_story_spec.template_data.link');
+  for (const key of ['message', 'name', 'description'])
+    if (td[key] !== undefined) text(td[key], 'object_story_spec.template_data.' + key);
+  for (const key of ['multi_share_end_card', 'multi_share_optimized', 'show_multiple_images'])
+    if (td[key] !== undefined && typeof td[key] !== 'boolean')
+      invalid('object_story_spec.template_data.' + key, key + ' is true or false.');
+  if (td.call_to_action !== undefined) {
+    const cta = td.call_to_action,
+      at = 'object_story_spec.template_data.call_to_action';
+    if (
+      !isObject(cta) ||
+      Object.keys(cta).some(k => !['type', 'value'].includes(k)) ||
+      !/^[A-Z][A-Z_]{0,63}$/.test(String(cta.type))
+    )
+      invalid(at, 'call_to_action is {type, value: {link}} with a call-to-action code.');
+    const value = (cta as JsonObject).value;
+    if (value !== undefined) {
+      if (!isObject(value) || Object.keys(value).join() !== 'link')
+        invalid(at + '.value', 'call_to_action.value is {link}.');
+      https((value as JsonObject).link, at + '.value.link');
+    }
+  }
+}
+
+const list = (v: unknown): JsonObject[] => (Array.isArray(v) ? v.filter(isObject) : []);
+const names = (item: JsonObject): string[] =>
+  list(item.adlabels)
+    .map(label => String(label.name))
+    .sort();
+const one = (values: string[]): string | string[] | undefined => (values.length > 1 ? values : values[0]);
+/** What an asset of the spec shows, by the label a rule names. */
+const assetOf = (feed: JsonObject, label: string, name: string): string[] => {
+  const kind = metaRuleLabels[label]!,
+    pick = kind === 'images' ? 'hash' : kind === 'videos' ? 'video_id' : kind === 'link_urls' ? 'website_url' : 'text';
+  return list(feed[kind])
+    .filter(item => names(item).includes(name))
+    .map(item => String(item[pick]));
+};
+const assetField: Record<string, string> = {
+  image_label: 'image_hash',
+  video_label: 'video_id',
+  body_label: 'body',
+  title_label: 'title',
+  description_label: 'description',
+  link_url_label: 'link_url',
+};
+
+/**
+ * The review's placement-to-asset table of a validated spec: one row per rule with the placements it covers (or the
+ * default), the assets its labels pick, and the shape that placement shows best as a hint (Feed 1:1, Stories and Reels
+ * 9:16; Meta's placement specifications). The hint is never a refusal.
+ */
+export function metaPlacementAssets(feed: JsonObject): JsonObject[] | undefined {
+  if (!Array.isArray(feed.asset_customization_rules)) return undefined;
+  return list(feed.asset_customization_rules).map((rule, i) => {
+    const cs = isObject(rule.customization_spec) ? rule.customization_spec : undefined,
+      placements: string[] = [],
+      positions: string[] = [];
+    for (const platform of Array.isArray(cs?.publisher_platforms) ? (cs!.publisher_platforms as string[]) : []) {
+      const own = Array.isArray(cs![platform + '_positions']) ? (cs![platform + '_positions'] as string[]) : [];
+      if (!own.length) placements.push(platform + ':all');
+      for (const position of own) {
+        placements.push(platform + ':' + position);
+        positions.push(position);
+      }
+    }
+    const assets: JsonObject = {};
+    for (const [label, field] of Object.entries(assetField))
+      if (isObject(rule[label])) {
+        const value = one(assetOf(feed, label, String(rule[label].name)));
+        if (value !== undefined) assets[field] = value;
+      }
+    const hint =
+      positions.length && positions.every(p => tallPositions.has(p))
+        ? '9:16'
+        : positions.length && positions.every(p => squarePositions.has(p))
+          ? '1:1'
+          : undefined;
+    return {
+      rule: i + 1,
+      default: cs === undefined,
+      placements: cs === undefined ? ['all other placements'] : placements,
+      assets,
+      ...(rule.priority !== undefined ? {priority: rule.priority} : {}),
+      ...(hint ? {ratio_hint: hint} : {}),
+    };
+  });
+}
+
+/** Every image hash and video ID the spec names, for the ownership reads. */
+export function metaFeedAssetIds(feed: JsonObject): {hashes: string[]; videos: string[]} {
+  return {
+    hashes: [...new Set(list(feed.images).map(item => String(item.hash)))],
+    videos: [...new Set(list(feed.videos).map(item => String(item.video_id)))],
+  };
+}
+
+const sorted = (values: unknown): unknown[] | undefined =>
+  Array.isArray(values) ? values.map(String).sort() : undefined;
+const byJson = (rows: JsonObject[]) => rows.sort((a, b) => (JSON.stringify(a) < JSON.stringify(b) ? -1 : 1));
+const compact = (o: JsonObject): JsonObject => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
+/**
+ * The part of an asset_feed_spec the verification compares, in a fixed order: Meta may reorder lists and add its own ids
+ * and fields to labels and assets, which are not what was reviewed. Applied to what was sent and to what is read back.
+ */
+export function canonicalAssetFeedSpec(spec: unknown): JsonObject {
+  const feed = isObject(spec) ? spec : {};
+  const assets = (kind: string, pick: string) =>
+    Array.isArray(feed[kind])
+      ? byJson(
+          list(feed[kind]).map(item =>
+            compact({[pick]: item[pick] === undefined ? undefined : String(item[pick]), labels: names(item)}),
+          ),
+        )
+      : undefined;
+  return compact({
+    images: assets('images', 'hash'),
+    videos: assets('videos', 'video_id'),
+    bodies: assets('bodies', 'text'),
+    titles: assets('titles', 'text'),
+    descriptions: assets('descriptions', 'text'),
+    link_urls: assets('link_urls', 'website_url'),
+    call_to_action_types: sorted(feed.call_to_action_types),
+    ad_formats: sorted(feed.ad_formats),
+    optimization_type: feed.optimization_type,
+    asset_customization_rules: Array.isArray(feed.asset_customization_rules)
+      ? byJson(
+          list(feed.asset_customization_rules).map(rule => {
+            const cs = isObject(rule.customization_spec) ? rule.customization_spec : undefined;
+            return compact({
+              customization_spec: cs
+                ? Object.fromEntries(
+                    metaCustomizationKeys.filter(k => cs[k] !== undefined).map(k => [k, sorted(cs[k])]),
+                  )
+                : undefined,
+              priority: rule.priority,
+              ...Object.fromEntries(
+                Object.keys(metaRuleLabels)
+                  .filter(k => isObject(rule[k]))
+                  .map(k => [k, String((rule[k] as JsonObject).name)]),
+              ),
+            });
+          }),
+        )
+      : undefined,
+  });
+}

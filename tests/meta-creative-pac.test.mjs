@@ -1,0 +1,439 @@
+// always-run: the reviewed Meta creative takes asset_feed_spec (placement asset customization) and product_set_id
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {Store} from '../dist/src/store.js';
+import {Registry} from '../dist/src/catalog.js';
+import {MirrorService} from '../dist/src/service.js';
+import {NativeTransport} from '../dist/src/transport.js';
+import {assertWriteShape} from '../dist/src/write-shape.js';
+import {MirrorError} from '../dist/src/errors.js';
+import {assertRefused} from './helpers/assert-refused.mjs';
+
+/**
+ * r25-fr-meta-creatives (the owner's friction report A1, 2026-11-26; audit L3 M9 and L3-06). Meta's Ad Creative reference
+ * (https://developers.facebook.com/docs/marketing-api/reference/ad-creative/) lists asset_feed_spec (with
+ * asset_customization_rules, the placement asset customization of Meta's "Placement Asset Customization" guide) and
+ * product_set_id with object_story_spec.template_data (catalog creatives). Every ID below is synthetic.
+ */
+const actor = {tenantId: 'meta-pac', userId: 'operator', role: 'operator'},
+  admin = {...actor, role: 'admin'},
+  gateway = 'meta_native_action';
+const HASH_SQUARE = 'a1b2c3d4e5f6a7b8',
+  HASH_TALL = 'f6e5d4c3b2a1f6e5';
+const feed = (over = {}) => ({
+  images: [
+    {hash: HASH_SQUARE, adlabels: [{name: 'sq'}]},
+    {hash: HASH_TALL, adlabels: [{name: 'tall'}]},
+  ],
+  bodies: [{text: 'Sale now'}],
+  titles: [{text: 'Big sale'}],
+  link_urls: [{website_url: 'https://example.test/sale'}],
+  call_to_action_types: ['SHOP_NOW'],
+  ad_formats: ['SINGLE_IMAGE'],
+  optimization_type: 'PLACEMENT',
+  asset_customization_rules: [
+    {
+      customization_spec: {publisher_platforms: ['instagram'], instagram_positions: ['story', 'reels']},
+      image_label: {name: 'tall'},
+      priority: 1,
+    },
+    {image_label: {name: 'sq'}},
+  ],
+  ...over,
+});
+const pacBody = (over = {}, feedOver = {}) => ({
+  name: 'PAC creative',
+  object_story_spec: {page_id: '500'},
+  asset_feed_spec: feed(feedOver),
+  ...over,
+});
+const templateData = (over = {}) => ({
+  message: 'Hello',
+  link: 'https://example.test/',
+  name: '{{product.name}}',
+  description: '{{product.price}}',
+  call_to_action: {type: 'SHOP_NOW', value: {link: 'https://example.test/'}},
+  multi_share_end_card: false,
+  multi_share_optimized: true,
+  ...over,
+});
+const catalogBody = (over = {}, templateOver = {}) => ({
+  name: 'Catalog creative',
+  product_set_id: '777',
+  object_story_spec: {page_id: '500', template_data: templateData(templateOver)},
+  ...over,
+});
+const plan = (body, version = 'v26.0') => ({
+  gateway,
+  accountId: '123',
+  action: 'meta_ad_account_id_adcreatives_create',
+  method: 'POST',
+  path: '/' + version + '/act_123/adcreatives',
+  query: {},
+  headers: {},
+  body,
+  readOnly: false,
+  destructive: false,
+  requiresConfirmation: true,
+  evidence: 'synthetic',
+  warnings: [],
+});
+const refused = (body, code, check = () => true) =>
+  assert.throws(
+    () => assertWriteShape(plan(body)),
+    e => e instanceof MirrorError && e.code === code && check(e),
+    JSON.stringify(body).slice(0, 300),
+  );
+
+test('a creative with asset_feed_spec and placement rules is accepted (regression: it was refused as an unsupported field)', () => {
+  assertWriteShape(plan(pacBody()));
+  // Videos in the library and the shop opt-out are independent fields of the same creative.
+  assertWriteShape(
+    plan(
+      pacBody(
+        {destination_spec: {destination_type: 'WEBSITE_AND_SHOP_OPT_OUT'}},
+        {
+          images: undefined,
+          videos: [{video_id: '7001', thumbnail_url: 'https://example.test/t.jpg', adlabels: [{name: 'vid'}]}],
+          ad_formats: ['SINGLE_VIDEO'],
+          asset_customization_rules: [{video_label: {name: 'vid'}}],
+        },
+      ),
+    ),
+  );
+});
+
+test('asset_feed_spec: a key, an item field or a value outside the pinned list is refused naming it', () => {
+  refused(pacBody({}, {bogus: 1}), 'WRITE_CONTRACT_UNAVAILABLE', e =>
+    e.details.unsupported_fields.includes('asset_feed_spec.bogus'),
+  );
+  refused(
+    pacBody({}, {images: [{hash: HASH_SQUARE, url: 'https://example.test/i.jpg', adlabels: [{name: 'sq'}]}]}),
+    'WRITE_CONTRACT_UNAVAILABLE',
+  );
+  refused(pacBody({}, {optimization_type: 'NOT_A_TYPE'}), 'CREATIVE_INPUT_REQUIRED');
+  refused(pacBody({}, {ad_formats: ['NOT_A_FORMAT']}), 'CREATIVE_INPUT_REQUIRED');
+  refused(pacBody({}, {images: [{hash: 'x'}]}), 'CREATIVE_INPUT_REQUIRED');
+  // A non-https destination keeps the destination refusal.
+  refused(pacBody({}, {link_urls: [{website_url: 'http://example.test/sale'}]}), 'DESTINATION_REQUIRED');
+  refused(pacBody({}, {link_urls: [{website_url: 'https://user:pass@example.test/sale'}]}), 'DESTINATION_REQUIRED');
+  // A string is not the native object.
+  refused(pacBody({asset_feed_spec: JSON.stringify(feed())}), 'CREATIVE_INPUT_REQUIRED');
+});
+
+test('placement rules: a label with no asset, a missing default, an unknown placement and a position without its platform are refused', () => {
+  const rules = list => ({asset_customization_rules: list});
+  const tall = {
+    customization_spec: {publisher_platforms: ['instagram'], instagram_positions: ['story']},
+    image_label: {name: 'tall'},
+  };
+  // A label no asset carries.
+  refused(
+    pacBody({}, rules([{...tall, image_label: {name: 'nope'}}, {image_label: {name: 'sq'}}])),
+    'CREATIVE_INPUT_REQUIRED',
+    e => /image_label/.test(String(e.details.field)),
+  );
+  // A rule that names no asset at all.
+  refused(
+    pacBody({}, rules([{customization_spec: tall.customization_spec}, {image_label: {name: 'sq'}}])),
+    'CREATIVE_INPUT_REQUIRED',
+  );
+  // No default rule (every rule has a customization_spec).
+  refused(pacBody({}, rules([tall])), 'CREATIVE_INPUT_REQUIRED', e => /default/i.test(e.message));
+  // Two default rules are ambiguous.
+  refused(
+    pacBody({}, rules([tall, {image_label: {name: 'sq'}}, {image_label: {name: 'tall'}}])),
+    'CREATIVE_INPUT_REQUIRED',
+  );
+  // An empty rule list.
+  refused(pacBody({}, rules([])), 'CREATIVE_INPUT_REQUIRED');
+  // An unknown placement, an unknown platform, a position of a platform the rule does not name.
+  for (const spec of [
+    {publisher_platforms: ['instagram'], instagram_positions: ['nowhere']},
+    {publisher_platforms: ['nowhere'], instagram_positions: ['story']},
+    {publisher_platforms: ['facebook'], instagram_positions: ['story']},
+    {publisher_platforms: ['instagram'], facebook_positions: ['feed']},
+  ])
+    refused(
+      pacBody({}, rules([{...tall, customization_spec: spec}, {image_label: {name: 'sq'}}])),
+      'CREATIVE_INPUT_REQUIRED',
+    );
+  // A customization key outside the pinned list (language and audience rules are not qualified here) is refused by name.
+  refused(
+    pacBody(
+      {},
+      rules([
+        {
+          ...tall,
+          customization_spec: {publisher_platforms: ['instagram'], instagram_positions: ['story'], locales: [6]},
+        },
+        {image_label: {name: 'sq'}},
+      ]),
+    ),
+    'WRITE_CONTRACT_UNAVAILABLE',
+    e =>
+      e.details.unsupported_fields.includes('asset_feed_spec.asset_customization_rules[0].customization_spec.locales'),
+  );
+});
+
+test('the Page identity stays required with asset_feed_spec, and its content cannot also sit in the story or a post', () => {
+  refused(pacBody({object_story_spec: {instagram_user_id: '888'}}), 'CREATIVE_INPUT_REQUIRED');
+  refused(pacBody({object_story_spec: undefined}), 'CREATIVE_INPUT_REQUIRED');
+  refused(
+    pacBody({object_story_spec: {page_id: '500', link_data: {link: 'https://example.test/', message: 'x'}}}),
+    'CREATIVE_INPUT_REQUIRED',
+  );
+  refused(pacBody({object_story_spec: undefined, object_story_id: '500_600'}), 'CREATIVE_INPUT_REQUIRED');
+});
+
+test('a top-level field that is still not allowlisted is refused and the list names the two new fields', () => {
+  refused(
+    pacBody({bogus_field: 1}),
+    'WRITE_CONTRACT_UNAVAILABLE',
+    e =>
+      e.details.unsupported_fields.join() === 'bogus_field' &&
+      e.details.supported_fields.includes('asset_feed_spec') &&
+      e.details.supported_fields.includes('product_set_id'),
+  );
+  for (const field of ['adlabels', 'platform_customizations', 'interactive_components_spec', 'branded_content'])
+    refused(pacBody({[field]: {}}), 'WRITE_CONTRACT_UNAVAILABLE', e => e.details.unsupported_fields.includes(field));
+});
+
+test('a catalog creative takes product_set_id with a bounded template_data (v26 destination_spec rule unchanged)', () => {
+  assertWriteShape(plan(catalogBody()));
+  assertWriteShape(plan(catalogBody({destination_spec: {destination_type: 'WEBSITE_AND_SHOP_OPT_OUT'}})));
+  refused(catalogBody({destination_spec: {destination_type: 'WEBSITE_AND_SHOP'}}), 'WRITE_CONTRACT_UNAVAILABLE');
+  assert.throws(
+    () =>
+      assertWriteShape(plan(catalogBody({destination_spec: {destination_type: 'WEBSITE_AND_SHOP_OPT_OUT'}}), 'v25.0')),
+    e => e.code === 'WRITE_CONTRACT_UNAVAILABLE',
+  );
+});
+
+test('a catalog creative: set without template, template without set, a bad set ID, an http link, an unknown key or a mixed story are refused', () => {
+  refused(catalogBody({object_story_spec: {page_id: '500'}}), 'CREATIVE_INPUT_REQUIRED', e =>
+    /template_data/.test(String(e.details.field ?? e.message)),
+  );
+  refused(catalogBody({product_set_id: undefined}), 'CREATIVE_INPUT_REQUIRED', e => /product_set_id/.test(e.message));
+  for (const id of ['abc', '0', '-5', 777, '777 ', '7_7', ''])
+    refused(catalogBody({product_set_id: id}), 'CREATIVE_INPUT_REQUIRED');
+  refused(catalogBody({}, {link: 'http://example.test/'}), 'DESTINATION_REQUIRED');
+  refused(catalogBody({}, {link: undefined}), 'CREATIVE_INPUT_REQUIRED');
+  refused(
+    catalogBody({}, {call_to_action: {type: 'SHOP_NOW', value: {link: 'http://example.test/'}}}),
+    'DESTINATION_REQUIRED',
+  );
+  refused(catalogBody({}, {retailer_item_ids: ['1']}), 'WRITE_CONTRACT_UNAVAILABLE', e =>
+    e.details.unsupported_fields.includes('object_story_spec.template_data.retailer_item_ids'),
+  );
+  refused(
+    catalogBody({
+      object_story_spec: {page_id: '500', template_data: templateData(), link_data: {link: 'https://example.test/'}},
+    }),
+    'CREATIVE_INPUT_REQUIRED',
+  );
+  // The Page stays required.
+  refused(catalogBody({object_story_spec: {template_data: templateData()}}), 'CREATIVE_INPUT_REQUIRED');
+  // template_data and asset_feed_spec are two different creatives.
+  refused(catalogBody({asset_feed_spec: feed()}), 'CREATIVE_INPUT_REQUIRED');
+});
+
+// --- end to end: ownership, the review table, the write and the read-back -------------------------------------------
+
+function fixture(over = {}) {
+  const store = new Store(':memory:', Buffer.alloc(32, 79).toString('base64')),
+    connection = {
+      id: 'pac-login',
+      tenantId: actor.tenantId,
+      gateway,
+      accounts: ['123'],
+      writeAccounts: ['123'],
+      enabled: true,
+      label: 'Synthetic',
+      scopes: ['ads_management', 'pages_show_list', 'pages_read_engagement'],
+    };
+  store.putConnection(admin, connection, {accessToken: 'synthetic-user-token'});
+  const state = {
+    hashes: [HASH_SQUARE, HASH_TALL],
+    videos: ['7001'],
+    setCatalog: '888',
+    catalogBusiness: 'b1',
+    accountBusiness: 'b1',
+    ...over,
+  };
+  const sent = [],
+    reads = [];
+  const service = new MirrorService(
+    new Registry(),
+    store,
+    new NativeTransport(async (url, init) => {
+      const u = new URL(String(url)),
+        path = u.pathname;
+      if (init?.method !== 'GET') {
+        const raw = String(init.body);
+        let parsed;
+        try {
+          parsed = JSON.parse(raw);
+        } catch {
+          parsed = Object.fromEntries(
+            [...new URLSearchParams(raw)].map(([k, v]) => {
+              try {
+                return [k, JSON.parse(v)];
+              } catch {
+                return [k, v];
+              }
+            }),
+          );
+        }
+        sent.push(parsed);
+        return Response.json({id: '900'});
+      }
+      reads.push(path + '?' + u.searchParams.get('fields'));
+      if (path === '/v26.0/act_123')
+        return Response.json({
+          id: 'act_123',
+          currency: 'USD',
+          account_status: 1,
+          business: {id: state.accountBusiness},
+        });
+      if (path.endsWith('/promote_pages')) return Response.json({data: [{id: '500'}]});
+      if (path === '/v26.0/act_123/adimages') {
+        const asked = JSON.parse(u.searchParams.get('hashes') ?? '[]');
+        return Response.json({
+          data: asked
+            .filter(h => state.hashes.includes(h))
+            .map(hash => ({hash, account_id: '123', width: 1080, height: 1080})),
+        });
+      }
+      if (path === '/v26.0/act_123/advideos') return Response.json({data: state.videos.map(id => ({id}))});
+      if (path === '/v26.0/777') return Response.json({id: '777', product_catalog: {id: state.setCatalog}});
+      if (path === '/v26.0/' + state.setCatalog)
+        return Response.json({id: state.setCatalog, business: {id: state.catalogBusiness}});
+      if (path === '/v26.0/900') {
+        const last = sent.at(-1);
+        return Response.json({
+          id: '900',
+          name: last.name,
+          object_story_spec: last.object_story_spec,
+          ...(last.asset_feed_spec ? {asset_feed_spec: last.asset_feed_spec} : {}),
+          ...(last.product_set_id ? {product_set_id: last.product_set_id} : {}),
+        });
+      }
+      throw Error('Unexpected synthetic route ' + path);
+    }),
+    undefined,
+    {allowWrites: true, maxBudgetChange: 0, requireBeforeState: true},
+  );
+  const call = (action, extra) => service.call('amcp_write', {action, ...extra}, actor);
+  return {
+    store,
+    state,
+    sent,
+    reads,
+    prepare: payload =>
+      call('prepare', {
+        gateway,
+        connection_id: connection.id,
+        arguments: {action: 'meta_creative_create', account_id: '123', payload},
+      }),
+    execute: r =>
+      call('execute', {review_id: r.data.review_id, idempotency_key: r.data.idempotency_key, confirmed: true}),
+    verify: r => service.call('amcp_campaign', {action: 'verify', review_id: r.data.review_id}, actor),
+  };
+}
+const ok = r => {
+  assert.equal(r.success, true, JSON.stringify(r).slice(0, 900));
+  return r;
+};
+
+test('end to end: the review shows a placement-to-asset table, execute sends asset_feed_spec as reviewed, and read-back verifies it', async () => {
+  const f = fixture();
+  try {
+    const p = ok(await f.prepare(pacBody()));
+    const rows = p.data.creative_impact.placement_assets;
+    const story = rows.find(r => r.placements?.includes('instagram:story'));
+    assert.ok(story, JSON.stringify(rows));
+    assert.deepEqual(
+      [story.placements, story.assets.image_hash, story.ratio_hint],
+      [['instagram:story', 'instagram:reels'], HASH_TALL, '9:16'],
+    );
+    assert.equal(rows.filter(r => r.default === true).length, 1, JSON.stringify(rows));
+    assert.equal(rows.find(r => r.default === true).assets.image_hash, HASH_SQUARE);
+    assert.equal(f.sent.length, 0);
+    ok(await f.execute(p));
+    assert.deepEqual(f.sent[0].asset_feed_spec, feed());
+    const v = ok(await f.verify(p));
+    assert.equal(v.data.status, 'verified', JSON.stringify(v).slice(0, 900));
+    assert.ok(f.reads.at(-1).split('?')[1].split(',').includes('asset_feed_spec'), f.reads.at(-1));
+  } finally {
+    f.store.close();
+  }
+});
+
+test('end to end: a hash the account does not own, or a video outside its library, is refused before anything is written', async () => {
+  const unowned = fixture({hashes: [HASH_SQUARE]});
+  try {
+    const r = await unowned.prepare(pacBody());
+    assert.equal(r.success, false);
+    assert.equal(r.error.code, 'CAMPAIGN_PREREQUISITE_REQUIRED', JSON.stringify(r).slice(0, 500));
+    assert.equal(unowned.sent.length, 0);
+    assert.equal(unowned.store.documents(actor.tenantId, 'write_review').length, 0);
+  } finally {
+    unowned.store.close();
+  }
+  const video = fixture({videos: ['7002']});
+  try {
+    const body = pacBody(
+      {},
+      {
+        images: undefined,
+        videos: [{video_id: '7001', adlabels: [{name: 'vid'}]}],
+        ad_formats: ['SINGLE_VIDEO'],
+        asset_customization_rules: [{video_label: {name: 'vid'}}],
+      },
+    );
+    const r = await video.prepare(body);
+    assert.equal(r.success, false);
+    assert.equal(r.error.code, 'CAMPAIGN_PREREQUISITE_REQUIRED', JSON.stringify(r).slice(0, 500));
+    assert.equal(video.sent.length, 0);
+    video.state.videos = ['7001'];
+    ok(await video.prepare(body));
+  } finally {
+    video.store.close();
+  }
+});
+
+test('end to end: ownership is read again at execute, so an image removed after the review stops the write', async () => {
+  const f = fixture();
+  try {
+    const p = ok(await f.prepare(pacBody()));
+    f.state.hashes = [HASH_SQUARE];
+    const r = await f.execute(p);
+    assertRefused(r, ['STATE_CHANGED', 'CAMPAIGN_PREREQUISITE_REQUIRED'], {writes: () => f.sent.length});
+  } finally {
+    f.store.close();
+  }
+});
+
+test('end to end: a product set of another business, or of no catalog, is refused; an owned set creates the catalog creative', async () => {
+  const foreign = fixture({catalogBusiness: 'other-business'});
+  try {
+    const r = await foreign.prepare(catalogBody());
+    assert.equal(r.success, false);
+    assert.equal(r.error.code, 'STATE_TARGET_MISMATCH', JSON.stringify(r).slice(0, 500));
+    assert.equal(foreign.sent.length, 0);
+  } finally {
+    foreign.store.close();
+  }
+  const f = fixture();
+  try {
+    const p = ok(await f.prepare(catalogBody()));
+    ok(await f.execute(p));
+    assert.equal(String(f.sent[0].product_set_id), '777'); // urlencoded form fields are parsed as JSON by this fixture
+    assert.equal(f.sent[0].object_story_spec.template_data.link, 'https://example.test/');
+    const v = ok(await f.verify(p));
+    assert.equal(v.data.status, 'verified', JSON.stringify(v).slice(0, 900));
+  } finally {
+    f.store.close();
+  }
+});

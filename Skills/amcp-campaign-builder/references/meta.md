@@ -360,10 +360,30 @@ The qualified top-level creative fields are `name`, `object_story_spec`,
 `object_story_id`, `source_instagram_media_id`, `instagram_user_id`, `url_tags`,
 `destination_spec` (only `{destination_type: "WEBSITE_AND_SHOP_OPT_OUT"}`; see API version) and
 `degrees_of_freedom_spec` (only `creative_features_spec` with the user's explicit choices; see Advantage+ creative
-features under API version).
+features under API version), `asset_feed_spec` and `product_set_id`.
 Alternate source/actor overrides, partnership fields and advanced creative modes
 return `WRITE_CONTRACT_UNAVAILABLE`; inspect the exact payload before planning a
 dependent ad. Add image/video/link configuration within the verified Page story.
+
+`asset_feed_spec` (placement asset customization) takes `images[{hash, adlabels}]`,
+`videos[{video_id, thumbnail_url, adlabels}]`, `bodies|titles|descriptions[{text, adlabels}]`,
+`link_urls[{website_url, display_url}]` (https), `call_to_action_types`, `ad_formats`
+(SINGLE_IMAGE, SINGLE_VIDEO, AUTOMATIC_FORMAT, CAROUSEL), `optimization_type` (PLACEMENT or
+REGULAR) and `asset_customization_rules[{customization_spec, <asset>_label, priority}]`.
+Every label a rule names must sit on an asset of that kind, exactly one rule has no
+`customization_spec` (the default), `customization_spec` holds `publisher_platforms` and the
+`<platform>_positions` of platforms it lists, and `object_story_spec` holds only `page_id` and
+the Instagram account (the content is the spec's). Image hashes must be in the account's image
+list and video IDs in its library, or the review stops with `CAMPAIGN_PREREQUISITE_REQUIRED`. The
+review's `creative_impact.placement_assets` is the placement-to-asset table; its `ratio_hint`
+(1:1 Feed, 9:16 Stories and Reels) is advice, never a refusal. Language and audience rules
+(`locales`, `age_min` and the like) stay refused.
+
+A catalog creative sets `product_set_id` and `object_story_spec.template_data`
+(`message`, `link` over https, `name`, `description`, `call_to_action{type, value{link}}`,
+`multi_share_end_card`, `multi_share_optimized`, `show_multiple_images`) beside the Page. The set
+must belong to a catalog of the ad account's business (`STATE_TARGET_MISMATCH` otherwise). The
+v26 `destination_spec` rule above applies to it unchanged.
 
 `META_POST_IDENTITY_REQUIRED`: resolve Page/Instagram access for the selected
 advertiser and login. `META_POST_RESPONSE_INVALID` or `META_POST_READ_INCOMPLETE`:
