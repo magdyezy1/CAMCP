@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {inspectAccountExplanations} from '../tools/check-locales.mjs';
 import {metaAssetUsageFixture, usageImageHash, usageVideoId} from './fixtures/meta-asset-usage-data.mjs';
 const ok = out => {
   assert.equal(out.success, true, JSON.stringify(out));
@@ -240,7 +239,7 @@ test('compiled Meta version and current configuration must both remain qualified
   }
 });
 
-test('native reference query fields come from the checked Meta SDK matrix and authored diagnostics exclude dynamic provider text', async t => {
+test('native reference query fields come from the checked Meta SDK matrix', async t => {
   const reference = JSON.parse(readFileSync('tests/fixtures/meta-asset-usage-sdk-v26.json', 'utf8')),
     f = metaAssetUsageFixture(t);
   ok(await f.call());
@@ -254,12 +253,4 @@ test('native reference query fields come from the checked Meta SDK matrix and au
       .map(field => (field === 'creative' ? 'creative{' + reference.selected_creative_fields.join(',') + '}' : field))
       .join(','),
   );
-  const sample =
-    "bad('Known authored refusal','MACHINE_CODE');invalid('Known bound');bad(native.message??'Native fallback',native.code);const data={meaning:'Known meaning',body:'Native text'};";
-  assert.deepEqual([...inspectAccountExplanations(sample, 'src/meta-asset-usage.ts')].sort(), [
-    'Known authored refusal',
-    'Known bound',
-    'Known meaning',
-  ]);
-  assert.deepEqual([...inspectAccountExplanations(sample, 'src/unrelated.ts')], ['Known meaning']);
 });

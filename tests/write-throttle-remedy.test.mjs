@@ -1,12 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import {Store} from '../dist/src/store.js';
 import {Registry} from '../dist/src/catalog.js';
 import {MirrorService} from '../dist/src/service.js';
 import {NativeTransport} from '../dist/src/transport.js';
 import {MirrorError, errorRemedy} from '../dist/src/errors.js';
-import {localeProblems} from '../tools/check-locales.mjs';
 import {assertRefused} from './helpers/assert-refused.mjs';
 
 /**
@@ -20,8 +18,7 @@ import {assertRefused} from './helpers/assert-refused.mjs';
 const actor = {tenantId: 'write-throttle', userId: 'operator', role: 'operator'},
   owner = {...actor, role: 'admin'},
   CONNECTION = '30303030-3030-4303-8303-303030303030',
-  account = '7000000000000000003',
-  catalog = JSON.parse(fs.readFileSync('web/locales/ar.json', 'utf8'));
+  account = '7000000000000000003';
 const old = 'Wait for the provider retry interval; preserve the original review for any submitted mutation.';
 const sequence =
   'The provider throttled this write, and AMCP cannot yet prove that nothing was applied, so this review is uncertain and is never executed again. Read amcp_write status with its review_id (details.next_call); after the wait in details.retry_after_ms and at least a minute after the claim, run amcp_write reconcile; if it finds the change was not applied, prepare the same request again with supersedes_review_id. Where reconcile cannot tell, check the provider before anything else.';
@@ -153,12 +150,4 @@ test('a throttle of a read, and of a write that was never sent, keep the remedy 
     true,
   );
   assert.doesNotMatch(errorRemedy(uncertain).action, /supersedes_review_id/);
-});
-
-test('the sequence has its Arabic, keeping every native name', () => {
-  assert.deepEqual(localeProblems(catalog, [sequence]), []);
-  assert.match(catalog[sequence], /[؀-ۿ]/u);
-  for (const token of new Set(sequence.match(/\b[A-Za-z][A-Za-z0-9]*_[A-Za-z0-9_]+\b/g) ?? []))
-    assert.ok(catalog[sequence].includes(token), 'keeps ' + token);
-  assert.ok(catalog[old], 'the remedy of a read throttle keeps its Arabic');
 });

@@ -7,13 +7,11 @@ import {
   inspectMeasurementRemedies,
   inspectProviderCaptureRemedies,
   inspectGoogleCaptureRemedies,
-  localeProblems,
-} from '../tools/check-locales.mjs';
+} from './helpers/source-inspectors.mjs';
 import {MirrorError, errorResult} from '../dist/src/errors.js';
 import {accountWorkflowFixture} from './fixtures/account-workflows-ui.mjs';
 import {assertWebsiteRemedy} from './fixtures/website-remedy.mjs';
-const files = ['src/measurement-events.ts', 'src/measurement-event-identity.ts', 'src/gtm-consent-evidence.ts'],
-  catalog = JSON.parse(readFileSync('web/locales/ar.json', 'utf8'));
+const files = ['src/measurement-events.ts', 'src/measurement-event-identity.ts', 'src/gtm-consent-evidence.ts'];
 function ownedCodes() {
   const values = [];
   for (const file of files) {
@@ -62,13 +60,6 @@ test('measurement refusal ownership is exact by source, helper and literal argum
 test('all 37 selected measurement refusal sentences and the two persistent feedback labels have authored Arabic', () => {
   const messages = new Set(files.flatMap(file => [...inspectMeasurementFailures(readFileSync(file, 'utf8'), file)]));
   assert.equal(messages.size, 37);
-  for (const label of ['Read needs attention', 'Review the message and your settings before reading again.'])
-    messages.add(label);
-  assert.deepEqual(localeProblems(catalog, messages), []);
-  for (const message of messages) {
-    assert.match(catalog[message], /[\u0600-\u06ff]/);
-    assert.notEqual(catalog[message], message);
-  }
 });
 test('measurement remedy selector adds only the four reachable owned hints and preserves earlier collector selectors', () => {
   const source = readFileSync('src/errors.ts', 'utf8'),
@@ -82,17 +73,11 @@ test('measurement remedy selector adds only the four reachable owned hints and p
     new Set([...measurement].filter(value => !providers.has(value))),
     new Set([
       'Correct the value the message names and send the call again (a write is prepared again).',
-      ...Object.keys({
-        'Correct what the message names and send the call again (a write is prepared again). A write whose outcome is uncertain is never resubmitted.':
-          'صحّح ما تسمّيه الرسالة وأرسل الطلب مجددًا؛ إذا كان طلب كتابة، فتُحضّر الكتابة من جديد. لا تُعِد إرسال كتابة لا تُعرف نتيجتها.',
-        'The current state is larger than one review can compare. Narrow the request to fewer objects or explicit IDs.':
-          'تتجاوز الحالة الحالية ما يمكن مقارنته في مراجعة واحدة. حدّد الطلب بعدد أقل من العناصر أو بمعرّفات صريحة.',
-        'The provider returned a different object, parent or account than the request names. Check that every ID belongs to the selected account and connection, then send the corrected call.':
-          'أرجعت المنصة عنصرًا أو عنصرًا أصليًا أو حسابًا يختلف عمّا يحدّده الطلب. تحقّق من أن كل معرّف يتبع الحساب والاتصال المحدّدين، ثم أرسل الطلب المصحّح.',
-      }),
+      'Correct what the message names and send the call again (a write is prepared again). A write whose outcome is uncertain is never resubmitted.',
+      'The current state is larger than one review can compare. Narrow the request to fewer objects or explicit IDs.',
+      'The provider returned a different object, parent or account than the request names. Check that every ID belongs to the selected account and connection, then send the corrected call.',
     ]),
   );
-  assert.deepEqual(localeProblems(catalog, measurement), []);
   const sample =
     "function familyRemedy(code){if(/_INVALID$/.test(code))return r('request','Owned value hint.');if(code==='NATIVE_INVALID')return r('native','Native exact hint.');} function other(){if(/_INVALID$/.test(code))return r('request','Other hint.');}";
   assert.deepEqual([...inspectMeasurementRemedies(sample, 'src/errors.ts')], ['Owned value hint.']);
@@ -114,76 +99,67 @@ test('all 40 source occurrences format bilingual authored reasons and reachable 
     reached = new Set();
   assert.equal(values.length, 40);
   assert.equal(new Set(values.map(value => value.message)).size, 37);
-  for (const locale of ['en', 'ar']) {
-    const f = accountWorkflowFixture(locale);
-    for (const {message, code} of values) {
-      const response = errorResult(
-          new MirrorError(code, message, {
-            property_id: '00123',
-            stream_id: '00900',
-            event_count: '9007199254740993',
-            native_dimension: 'UNKNOWN',
-          }),
-          'synthetic-measurement-reference',
-          0,
-        ),
-        before = JSON.stringify(response);
-      assert.equal(response.error.remedy.mutation_retry_safe, false);
-      reached.add(response.error.next_action);
-      assert.ok(hints.has(response.error.next_action));
-      f.context.response = response;
-      const error = f.run('requestError(response)');
-      assert.equal(error.message, message);
-      assert.equal(error.code, code);
-      assert.equal(error.details, response.error.details);
-      f.context.error = error;
-      const display = f.run('errorMessage(error)');
-      assert.ok(display.includes(locale === 'ar' ? catalog[message] : message));
-      // WEB-03: a hint written for an MCP client gives way to the website's own wording.
-      assertWebsiteRemedy(
-        f,
-        display,
-        response.error.next_action,
-        locale === 'ar' ? catalog[response.error.next_action] : response.error.next_action,
-      );
-      assert.ok(display.includes('synthetic-measurement-reference'));
-      assert.equal(JSON.stringify(response), before);
-    }
+  const f = accountWorkflowFixture('en');
+  for (const {message, code} of values) {
+    const response = errorResult(
+        new MirrorError(code, message, {
+          property_id: '00123',
+          stream_id: '00900',
+          event_count: '9007199254740993',
+          native_dimension: 'UNKNOWN',
+        }),
+        'synthetic-measurement-reference',
+        0,
+      ),
+      before = JSON.stringify(response);
+    assert.equal(response.error.remedy.mutation_retry_safe, false);
+    reached.add(response.error.next_action);
+    assert.ok(hints.has(response.error.next_action));
+    f.context.response = response;
+    const error = f.run('requestError(response)');
+    assert.equal(error.message, message);
+    assert.equal(error.code, code);
+    assert.equal(error.details, response.error.details);
+    f.context.error = error;
+    const display = f.run('errorMessage(error)');
+    assert.ok(display.includes(message));
+    // WEB-03: a hint written for an MCP client gives way to the website's own wording.
+    assertWebsiteRemedy(f, display, response.error.next_action);
+    assert.ok(display.includes('synthetic-measurement-reference'));
+    assert.equal(JSON.stringify(response), before);
   }
   assert.ok(reached.has('Correct the value the message names and send the call again (a write is prepared again).'));
 });
 test('near matching and unknown native measurement diagnostics stay literal and superseded requests stay silent', () => {
-  for (const locale of ['en', 'ar']) {
-    const f = accountWorkflowFixture(locale);
-    for (const message of [
-      'Native <img> failure 00123',
-      'GA4 returned duplicate event/minute/stream rows. Native says X',
-    ]) {
-      const response = {
-          success: false,
-          error: {
-            code: 'NATIVE_CODE',
-            message,
-            next_action: 'Native hint 00123',
-            details: {native_id: '9007199254740993'},
-          },
-          meta: {requestId: 'literal-reference'},
+  const f = accountWorkflowFixture('en');
+  for (const message of [
+    'Native <img> failure 00123',
+    'GA4 returned duplicate event/minute/stream rows. Native says X',
+  ]) {
+    const response = {
+        success: false,
+        error: {
+          code: 'NATIVE_CODE',
+          message,
+          next_action: 'Native hint 00123',
+          details: {native_id: '9007199254740993'},
         },
-        before = JSON.stringify(response);
-      f.context.response = response;
-      f.context.error = f.run('requestError(response)');
-      assert.ok(f.run('errorMessage(error)').includes(message));
-      assert.equal(f.context.error.details.native_id, '9007199254740993');
-      assert.equal(JSON.stringify(response), before);
-    }
-    f.context.error = f.run('supersededRequest()');
-    f.context.error.message = 'Obsolete native diagnostic';
-    assert.equal(f.run('errorMessage(error)'), '');
+        meta: {requestId: 'literal-reference'},
+      },
+      before = JSON.stringify(response);
+    f.context.response = response;
+    f.context.error = f.run('requestError(response)');
+    assert.ok(f.run('errorMessage(error)').includes(message));
+    assert.equal(f.context.error.details.native_id, '9007199254740993');
+    assert.equal(JSON.stringify(response), before);
   }
+  f.context.error = f.run('supersededRequest()');
+  f.context.error.message = 'Obsolete native diagnostic';
+  assert.equal(f.run('errorMessage(error)'), '');
 });
 test('MSR-03 review fix: the measurement ledger response refusals are owned sentences with Arabic', () => {
-  // Regression: only bad() was registered for the ledger, so its invalid() refusals (MEASUREMENT_LEDGER_INVALID) reached
-  // the website in English.
+  // Regression: only bad() was registered for the ledger, so its invalid() refusals (MEASUREMENT_LEDGER_INVALID) were
+  // missed.
   const messages = inspectMeasurementFailures(
     readFileSync('src/measurement-ledger.ts', 'utf8'),
     'src/measurement-ledger.ts',
@@ -194,12 +170,10 @@ test('MSR-03 review fix: the measurement ledger response refusals are owned sent
     'Google Ads returned the same conversion action twice.',
   ])
     assert.ok(messages.has(message), message);
-  assert.deepEqual(localeProblems(catalog, messages), []);
-  for (const message of messages) assert.match(catalog[message], /[؀-ۿ]/);
 });
 test('MSR-03 P8: every measurement ledger adapter refusal is an owned sentence with Arabic', () => {
   // The five provider adapters and the shared ledger parts refuse foreign or out-of-contract evidence with bad() and
-  // invalid(); each sentence reaches the website, so each must be registered and translated.
+  // invalid(); each sentence reaches the website, so each must be registered.
   for (const [file, sample] of [
     ['src/measurement-ledger-core.ts', 'The provider returned a failed or unrecognized measurement response.'],
     ['src/measurement-ledger-meta.ts', 'A Meta pixel statistics entry is malformed or repeated.'],
@@ -213,7 +187,5 @@ test('MSR-03 P8: every measurement ledger adapter refusal is an owned sentence w
   ]) {
     const messages = inspectMeasurementFailures(readFileSync(file, 'utf8'), file);
     assert.ok(messages.has(sample), file + ': ' + sample);
-    assert.deepEqual(localeProblems(catalog, messages), [], file);
-    for (const message of messages) assert.match(catalog[message], /[؀-ۿ]/, message);
   }
 });

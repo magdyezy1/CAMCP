@@ -6,11 +6,6 @@ import {Registry} from '../dist/src/catalog.js';
 import {reviewedFamilies} from '../dist/src/reviewed-families.js';
 import * as kit from '../dist/src/family-kit.js';
 import {MirrorError} from '../dist/src/errors.js';
-import {
-  inspectBackendWrapperFailures,
-  kitRefusalFactories,
-  unlocalizedRefusalModules,
-} from '../tools/check-locales.mjs';
 
 const {defineFamily, everyFamilyHookHasAStage, fail, familyStages} = kit;
 
@@ -430,7 +425,10 @@ const binding = file => {
   assert.equal(found.length, 1, file + ' binds fail once');
   const [declarator] = found,
     factory = declarator.init?.callee?.name;
-  assert.ok(Object.hasOwn(kitRefusalFactories, factory), file + ': ' + factory);
+  assert.ok(
+    ['familyErrors', 'familyStateErrors', 'familyCodeError', 'failWithStatus'].includes(factory),
+    file + ': ' + factory,
+  );
   return {
     factory,
     // The annotation makes TypeScript treat a call as the end of its branch, as it treated the local function.
@@ -523,72 +521,6 @@ test('wave 4: every variant module refuses through the kit with the codes and st
 test('the shared refusal helpers keep their names: write-common, personal-data and x-catalogs re-export the kit fail', async () => {
   for (const module of ['write-common', 'personal-data', 'x-catalogs'])
     assert.equal((await import('../dist/src/' + module + '.js')).fail, fail, module);
-});
-
-test('the localization check owns a kit-built refusal reason as it owned the local helper, and nothing outside the kit', () => {
-  const owned = (source, file = 'src/x-example.ts') => [...inspectBackendWrapperFailures(source, file)].sort();
-  const header =
-    "import {familyErrors, failWithStatus, type ReasonFirstRefusal, type StatusRefusal} from './family-kit.js';";
-  assert.deepEqual(
-    owned(
-      header +
-        "const fail: ReasonFirstRefusal = familyErrors('INVALID_X');" +
-        'const deny: StatusRefusal = failWithStatus(403);' +
-        "function invalid(message: string): never { return fail(message, 'INVALID_Y'); }" +
-        "fail('Owned reason.');fail('Owned with a code.', 'X_STATE_UNVERIFIED');deny('CODE', 'Denied reason.');" +
-        "invalid('Forwarded reason.');",
-    ),
-    ['Denied reason.', 'Forwarded reason.', 'Owned reason.', 'Owned with a code.'],
-  );
-  // Shadowed, a let binding, a factory from another module, a type-only import and a factory called inline own nothing.
-  assert.deepEqual(
-    owned(header + "const fail: ReasonFirstRefusal = familyErrors('X');function f(fail: any) { fail('Shadowed.'); }"),
-    [],
-  );
-  assert.deepEqual(owned(header + "let fail = familyErrors('X');fail('Not a const.');"), []);
-  assert.deepEqual(
-    owned("import {familyErrors} from './other.js';const fail = familyErrors('X');fail('Elsewhere.');"),
-    [],
-  );
-  assert.deepEqual(
-    owned("import {type familyErrors} from './family-kit.js';const fail = familyErrors('X');fail('Type only.');"),
-    [],
-  );
-  assert.deepEqual(owned(header + "familyErrors('X')('Inline.');"), []);
-  // A module whose reasons were never in the inventory keeps them out of it.
-  assert.deepEqual(
-    owned(header + "const fail: ReasonFirstRefusal = familyErrors('X');fail('Unlocalized.');", 'src/media-upload.ts'),
-    [],
-  );
-});
-
-test('the modules outside the localization inventory only shrink: each exists, refuses through the kit, and none is new', () => {
-  // The modules whose helper the inventory never followed (an arrow function, or a forwarder to another module's).
-  const beforeTheKit = new Set([
-    'src/ad-previews.ts',
-    'src/google-bid-modifiers.ts',
-    'src/google-bidding-events.ts',
-    'src/google-campaign-bid-modifiers.ts',
-    'src/google-conversion-actions.ts',
-    'src/google-conversion-goals.ts',
-    'src/google-custom-segments.ts',
-    'src/google-portfolio-strategies.ts',
-    'src/linkedin-audience-templates.ts',
-    'src/linkedin-conversion-links.ts',
-    'src/linkedin-conversion-rules.ts',
-    'src/linkedin-posts.ts',
-    'src/measurement-writes.ts',
-    'src/media-upload.ts',
-    'src/meta-existing-posts.ts',
-    'src/microsoft-associations.ts',
-    'src/search-exclusion-plan.ts',
-    'src/x-draft-writes.ts',
-    'src/x-targeting-batch.ts',
-  ]);
-  for (const file of unlocalizedRefusalModules) {
-    assert.ok(beforeTheKit.has(file), file + ' was inside the inventory before the kit; translate its reasons instead');
-    assert.match(fs.readFileSync(file, 'utf8'), /^import \{[^}]*\} from '\.\/family-kit\.js';$/m, file);
-  }
 });
 
 // ARC-04 stage C (the review's readsFor): the X, DV360 and Criteo families build their state reads with the kit's

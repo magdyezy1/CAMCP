@@ -1,26 +1,18 @@
 // Package r12-xpreview, item 3: the Preview your ads page offers X accounts and shows an X entry the way it shows the others: a
 // row with its title, the IDs that identify it, the expiry the platform states (X states none) and its links, or the reason it has
-// none, with Arabic for every sentence the page adds. The panel's own script runs in a VM with the shell's markup helpers
+// none. The panel's own script runs in a VM with the shell's markup helpers
 // (web/localization.js), as tests/ad-previews-paging-ui.test.mjs runs it.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createContext, Script} from 'node:vm';
-import {loaderFiles, chunksWith} from '../tools/locale-chunks.mjs';
 
-const catalog = JSON.parse(readFileSync('web/locales/ar.json', 'utf8')),
-  loaded = new Set(
-    [...chunksWith('ad-previews.js', loaderFiles().dependencies)].flatMap(name =>
-      Object.keys(JSON.parse(readFileSync('web/locales/ar/' + name + '.json', 'utf8'))),
-    ),
-  ),
-  arabic = /\p{Script=Arabic}/u;
 const tweet = n => '19000000000000' + String(n).padStart(5, '0'),
   link = n => 'https://ton.twimg.com/ads-manager/tweet-preview/index.html?data=H4sISYNTHETIC' + tweet(n) + '%2BAbC%3D',
   expires = 'X states no expiry for this preview link.';
 
 /** The panel's script in a VM, with a fake page and the accounts offered (X first, Snapchat second). */
-function fixture(locale = 'en') {
+function fixture() {
   const nodes = new Map(),
     calls = [];
   const node = id => {
@@ -83,11 +75,8 @@ function fixture(locale = 'en') {
     },
     workspaceCall: (_tool, args) =>
       new Promise((resolve, reject) => calls.push({args: structuredClone(args), resolve, reject})),
-    catalog,
   });
   new Script(readFileSync('web/localization.js', 'utf8')).runInContext(context);
-  if (locale === 'ar')
-    new Script("uiLocale = 'ar'; uiMessages = new Map(Object.entries(catalog));").runInContext(context);
   new Script(readFileSync('web/ad-previews.js', 'utf8')).runInContext(context);
   new Script('bindAdPreviews()').runInContext(context);
   const choose = index => {
@@ -213,48 +202,6 @@ test('an X entry shows its Tweet, the promoted Tweets that share it, the validat
   await hostile;
   assert.doesNotMatch(f.results.innerHTML, /javascript:|http:\/\//);
   assert.match(f.results.innerHTML, /href="https:\/\/ton\.twimg\.com\/ok"/);
-});
-
-test('every sentence the page adds for X has Arabic in the chunks the page loads, with its slots kept, and the page reads in Arabic', async () => {
-  const added = [
-    'Tweet {tweet}',
-    'Promoted Tweet {promoted}',
-    'Promoted Tweets {promoted}',
-    'For X, enter promoted Tweet IDs or the ID of a dark Tweet.',
-  ];
-  for (const message of added) {
-    assert.ok(Object.hasOwn(catalog, message), 'Arabic for: ' + message);
-    assert.ok(loaded.has(message), 'the page loads: ' + message);
-    assert.match(catalog[message], arabic, message);
-    assert.deepEqual(catalog[message].match(/\{\w+\}/g) ?? [], message.match(/\{\w+\}/g) ?? [], message + ': slots');
-  }
-  // The sentences X's answers carry reach the page in Arabic too (tests/ad-previews-localization.test.mjs collects them from the tool).
-  for (const message of [
-    expires,
-    'X returned no preview for this Tweet.',
-    'X returned a preview that AMCP does not accept as a safe link, so none is shown.',
-    'Not among this account’s dark Tweets; use its promoted Tweet ID.',
-  ])
-    assert.ok(Object.hasOwn(catalog, message) && catalog[message].match(arabic), message);
-  const f = fixture('ar'),
-    pending = f.submit();
-  f.calls[0].resolve(answer);
-  await pending;
-  const [promoted, dark, missing] = rows(f.results.innerHTML);
-  assert.ok(promoted.includes(catalog['Promoted Tweets {promoted}'].replace('{promoted}', 'pt1, pt2')), promoted);
-  assert.ok(promoted.includes(catalog['Tweet {tweet}'].replace('{tweet}', tweet(1))), promoted);
-  assert.ok(promoted.includes(catalog[expires]), 'the expiry sentence is in Arabic');
-  assert.ok(dark.includes(catalog['Tweet {tweet}'].replace('{tweet}', tweet(90))), dark);
-  assert.ok(missing.includes(catalog['Promoted Tweet {promoted}'].replace('{promoted}', 'pt3')), missing);
-  assert.ok(missing.includes(catalog['X returned no preview for this Tweet.']), missing);
-  // The IDs not found keep their form, and the reason the tool gives for a Tweet ID is read in Arabic.
-  assert.ok(f.results.innerHTML.includes(catalog['Not found:'] + ' ' + tweet(77)), 'the Tweet ID not found');
-  assert.ok(
-    f.results.innerHTML.includes(catalog['Not among this account’s dark Tweets; use its promoted Tweet ID.']),
-    'the reason is in Arabic',
-  );
-  // Names and IDs stay as X gave them.
-  assert.ok(dark.includes('Dark launch') && promoted.includes(tweet(1)));
 });
 
 // Review S4-1. A Tweet that is promoted twice can have its two promoted Tweets in two pages of the account's list, and an entry is

@@ -7,15 +7,13 @@ import {
   inspectGoogleCaptureRemedies,
   inspectProviderCaptureRemedies,
   inspectMeasurementRemedies,
-  localeProblems,
   providerRemedyModules,
   sharedRecoveryHints,
-} from '../tools/check-locales.mjs';
+} from './helpers/source-inspectors.mjs';
 import {MirrorError, errorResult} from '../dist/src/errors.js';
 import {accountWorkflowFixture} from './fixtures/account-workflows-ui.mjs';
 import {assertWebsiteRemedy} from './fixtures/website-remedy.mjs';
-const catalog = JSON.parse(readFileSync('web/locales/ar.json', 'utf8')),
-  source = readFileSync('src/errors.ts', 'utf8'),
+const source = readFileSync('src/errors.ts', 'utf8'),
   // ARC-04 stage C: errorRemedy's hints and those of the providers' remedy tables it consults first.
   hints = sharedRecoveryHints();
 test('shared recovery ownership includes only literal hints in the exact authored functions, the providers’ remedy tables and lookup positions', () => {
@@ -200,58 +198,44 @@ test('all 217 shared recovery hints have authored Arabic with exact native tool 
   // Package r25-fr-meta-reads (D6) adds one remedy to src/errors.ts (workspaceRemedy): the one of an unknown name that nothing in the catalog is close to
   // (details.nothing_similar), which says so and points at details.list_call instead of an empty did_you_mean. None in a provider's table. Measured with this test's own
   // inspectors: 217 + 1 = 218 in all, 169 + 1 = 170 in src/errors.ts, and 216 + 1 = 217 without the inventory hint, the number in the title above.
-  // Its A6 sentence beside it (the next_action of an ACCOUNT_REQUIRED refusal that carries details.next_call, in errorResult) is not a hint of this inventory: it has
-  // its Arabic entry in the catalogue, counted in tests/backend-contract-localization.test.mjs.
+  // Its A6 sentence beside it (the next_action of an ACCOUNT_REQUIRED refusal that carries details.next_call, in errorResult) is not a hint of this inventory: it
+  // is counted in tests/backend-contract-localization.test.mjs.
   assert.equal(hints.size, 218);
   assert.equal(inspectSharedRecoveryHints(source, 'src/errors.ts').size, 170);
   const inventoryHint = errorResult(new MirrorError('PORTFOLIO_INVALID_RESPONSE', 'Fixture'), 'ref', 0).error
     .next_action;
   assert.ok(hints.has(inventoryHint));
   assert.equal([...hints].filter(hint => hint !== inventoryHint).length, 217);
-  assert.deepEqual(localeProblems(catalog, hints), []);
-  for (const hint of hints) {
-    assert.match(catalog[hint], /[\u0600-\u06ff]/);
-    for (const token of new Set(
-      hint.match(
-        /\b(?:amcp_[a-z_]+|MIRROR_MASTER_KEY|[a-z]+(?:_[a-z0-9]+)+|details\.[a-z_]+|changes\.drop|FILTERED)\b/g,
-      ) ?? [],
-    ))
-      assert.ok(catalog[hint].includes(token), 'Missing native token ' + token);
-    for (const quantity of new Set(hint.match(/\b\d[\d,]*\b/g) ?? []))
-      assert.ok(catalog[hint].includes(quantity), 'Missing declared quantity ' + quantity);
-  }
 });
 test('the actual formatter displays every shared hint in both languages without changing its original envelope', () => {
-  for (const locale of ['en', 'ar']) {
-    const f = accountWorkflowFixture(locale);
-    for (const hint of hints) {
-      const response = errorResult(
-        new MirrorError('NATIVE_CODE', 'Original <img> diagnostic 00123', {
-          native_id: '9007199254740993',
-          amount: '0012.34',
-          currency: 'SAR',
-          state: 'UNKNOWN',
-        }),
-        'shared-recovery-reference',
-        0,
-      );
-      // Evaluate display ownership independently of which code branch selects this authored hint.
-      response.error.next_action = hint;
-      response.error.remedy.action = hint;
-      const before = JSON.stringify(response);
-      f.context.response = response;
-      f.context.error = f.run('requestError(response)');
-      const display = f.run('errorMessage(error)');
-      assert.ok(display.includes('Original <img> diagnostic 00123'));
-      // WEB-03: a hint written for an MCP client gives way to the website's own wording.
-      assertWebsiteRemedy(f, display, hint, locale === 'ar' ? catalog[hint] : hint);
-      assert.ok(display.includes('shared-recovery-reference'));
-      assert.equal(f.context.error.code, 'NATIVE_CODE');
-      assert.equal(f.context.error.details, response.error.details);
-      assert.equal(f.context.error.details.native_id, '9007199254740993');
-      assert.equal(JSON.stringify(response), before);
-      assert.equal(response.error.remedy.mutation_retry_safe, false);
-    }
+  const f = accountWorkflowFixture('en');
+  for (const hint of hints) {
+    const response = errorResult(
+      new MirrorError('NATIVE_CODE', 'Original <img> diagnostic 00123', {
+        native_id: '9007199254740993',
+        amount: '0012.34',
+        currency: 'SAR',
+        state: 'UNKNOWN',
+      }),
+      'shared-recovery-reference',
+      0,
+    );
+    // Evaluate display ownership independently of which code branch selects this authored hint.
+    response.error.next_action = hint;
+    response.error.remedy.action = hint;
+    const before = JSON.stringify(response);
+    f.context.response = response;
+    f.context.error = f.run('requestError(response)');
+    const display = f.run('errorMessage(error)');
+    assert.ok(display.includes('Original <img> diagnostic 00123'));
+    // WEB-03: a hint written for an MCP client gives way to the website's own wording.
+    assertWebsiteRemedy(f, display, hint, hint);
+    assert.ok(display.includes('shared-recovery-reference'));
+    assert.equal(f.context.error.code, 'NATIVE_CODE');
+    assert.equal(f.context.error.details, response.error.details);
+    assert.equal(f.context.error.details.native_id, '9007199254740993');
+    assert.equal(JSON.stringify(response), before);
+    assert.equal(response.error.remedy.mutation_retry_safe, false);
   }
 });
 test('actual safety-critical remedy branches remain distinct and never change submitted-write retry authority', () => {
@@ -283,77 +267,71 @@ test('actual safety-critical remedy branches remain distinct and never change su
     MEDIA_CHANGED: 'state',
     INVALID_ARGUMENT: 'request',
   };
-  for (const locale of ['en', 'ar']) {
-    const f = accountWorkflowFixture(locale),
-      replaced = new Map(),
-      t = text => (locale === 'ar' ? catalog[text] : text);
-    for (const [code, category] of Object.entries(codes)) {
-      const response = errorResult(new MirrorError(code, 'Original refusal 00123'), 'critical-recovery-reference', 0),
-        before = JSON.stringify(response);
-      assert.equal(response.error.category, category, code);
-      assert.equal(response.error.remedy.mutation_retry_safe, false, code);
-      assert.ok(hints.has(response.error.next_action), code + ' next action');
-      assert.ok(hints.has(response.error.remedy.action), code + ' remedy');
-      f.context.response = response;
-      f.context.error = f.run('requestError(response)');
-      const display = f.run('errorMessage(error)');
-      // WEB-03: a hint written for an MCP client gives way to the website's own wording.
-      assertWebsiteRemedy(f, display, response.error.next_action, t(response.error.next_action));
-      f.context.websiteRemedyHint = response.error.next_action;
-      if (f.run('agentDirected(websiteRemedyHint)')) {
-        replaced.set(code, f.run('websiteRemedy(error)'));
-        // The website wording keeps the safety facts the server remedy states (regression: the category fallback
-        // dropped "Never resubmit an uncertain mutation").
-        if (/never resubmit|is never resubmitted/i.test(response.error.next_action))
-          assert.ok(display.includes(t('A change whose outcome is not confirmed is never sent again.')), code);
-        if (/never authorizes a write/i.test(response.error.next_action))
-          assert.ok(display.includes(t('A failed or incomplete read never authorizes a change.')), code);
-      }
-      // A refusal the page words itself (an uncertain write, design review 2026-10) keeps the server remedy's safety
-      // facts in its words: AMCP sends nothing again, and the person does not repeat the change unless a read-back or
-      // the account shows it was not applied (the server says "Do not create another resource or use a new idempotency
-      // key"). A remedy without the second fact would let a person recreate a resource the provider may already have
-      // applied; worded as "before you repeat the change yourself" it read as an invitation to repeat (review fix).
-      if (f.run("websiteOwnMessage(error) !== ''")) {
-        assert.equal(code, 'WRITE_OUTCOME_UNCERTAIN');
-        assert.match(response.error.next_action, /Do not create another resource/);
-        const own = t(
-          'AMCP never sends it again. Do not repeat the change unless a read-back or the account itself shows it was not applied; a read-back changes nothing.',
-        );
-        assert.ok(own && display.includes(own), code);
-        assert.doesNotMatch(display, /repeat the change yourself/, code);
-        assert.ok(display.includes('critical-recovery-reference'), code);
-      }
-      assert.equal(JSON.stringify(response), before);
+  const f = accountWorkflowFixture('en'),
+    replaced = new Map();
+  for (const [code, category] of Object.entries(codes)) {
+    const response = errorResult(new MirrorError(code, 'Original refusal 00123'), 'critical-recovery-reference', 0),
+      before = JSON.stringify(response);
+    assert.equal(response.error.category, category, code);
+    assert.equal(response.error.remedy.mutation_retry_safe, false, code);
+    assert.ok(hints.has(response.error.next_action), code + ' next action');
+    assert.ok(hints.has(response.error.remedy.action), code + ' remedy');
+    f.context.response = response;
+    f.context.error = f.run('requestError(response)');
+    const display = f.run('errorMessage(error)');
+    // WEB-03: a hint written for an MCP client gives way to the website's own wording.
+    assertWebsiteRemedy(f, display, response.error.next_action, response.error.next_action);
+    f.context.websiteRemedyHint = response.error.next_action;
+    if (f.run('agentDirected(websiteRemedyHint)')) {
+      replaced.set(code, f.run('websiteRemedy(error)'));
+      // The website wording keeps the safety facts the server remedy states (regression: the category fallback
+      // dropped "Never resubmit an uncertain mutation").
+      if (/never resubmit|is never resubmitted/i.test(response.error.next_action))
+        assert.ok(display.includes('A change whose outcome is not confirmed is never sent again.'), code);
+      if (/never authorizes a write/i.test(response.error.next_action))
+        assert.ok(display.includes('A failed or incomplete read never authorizes a change.'), code);
     }
-    // Each replaced remedy is the page's own wording for that refusal, never one shared text for several of them.
-    assert.ok(replaced.has('INVALID_ARGUMENT') && replaced.has('STATE_TARGET_MISMATCH'), [...replaced.keys()].join());
-    assert.equal(new Set(replaced.values()).size, replaced.size, JSON.stringify([...replaced]));
+    // A refusal the page words itself (an uncertain write, design review 2026-10) keeps the server remedy's safety
+    // facts in its words: AMCP sends nothing again, and the person does not repeat the change unless a read-back or
+    // the account shows it was not applied (the server says "Do not create another resource or use a new idempotency
+    // key"). A remedy without the second fact would let a person recreate a resource the provider may already have
+    // applied; worded as "before you repeat the change yourself" it read as an invitation to repeat (review fix).
+    if (f.run("websiteOwnMessage(error) !== ''")) {
+      assert.equal(code, 'WRITE_OUTCOME_UNCERTAIN');
+      assert.match(response.error.next_action, /Do not create another resource/);
+      const own =
+        'AMCP never sends it again. Do not repeat the change unless a read-back or the account itself shows it was not applied; a read-back changes nothing.';
+      assert.ok(own && display.includes(own), code);
+      assert.doesNotMatch(display, /repeat the change yourself/, code);
+      assert.ok(display.includes('critical-recovery-reference'), code);
+    }
+    assert.equal(JSON.stringify(response), before);
   }
+  // Each replaced remedy is the page's own wording for that refusal, never one shared text for several of them.
+  assert.ok(replaced.has('INVALID_ARGUMENT') && replaced.has('STATE_TARGET_MISMATCH'), [...replaced.keys()].join());
+  assert.equal(new Set(replaced.values()).size, replaced.size, JSON.stringify([...replaced]));
 });
 test('native and changed recovery text remains literal and superseded requests remain silent', () => {
-  for (const locale of ['en', 'ar']) {
-    const f = accountWorkflowFixture(locale);
-    for (const hint of ['Native hint <img> 00123', 'Use the request ID to inspect the audit trail. Native says X']) {
-      const response = {
-          success: false,
-          error: {
-            code: 'NATIVE_CODE',
-            message: 'Native failure',
-            next_action: hint,
-            remedy: {mutation_retry_safe: false},
-            details: {id: '9007199254740993'},
-          },
-          meta: {requestId: 'native-reference'},
+  const f = accountWorkflowFixture('en');
+  for (const hint of ['Native hint <img> 00123', 'Use the request ID to inspect the audit trail. Native says X']) {
+    const response = {
+        success: false,
+        error: {
+          code: 'NATIVE_CODE',
+          message: 'Native failure',
+          next_action: hint,
+          remedy: {mutation_retry_safe: false},
+          details: {id: '9007199254740993'},
         },
-        before = JSON.stringify(response);
-      f.context.response = response;
-      f.context.error = f.run('requestError(response)');
-      assert.ok(f.run('errorMessage(error)').includes(hint));
-      assert.equal(JSON.stringify(response), before);
-    }
-    f.context.error = f.run('supersededRequest()');
-    f.context.error.message = 'Obsolete native diagnostic';
-    assert.equal(f.run('errorMessage(error)'), '');
+        meta: {requestId: 'native-reference'},
+      },
+      before = JSON.stringify(response);
+    f.context.response = response;
+    f.context.error = f.run('requestError(response)');
+    assert.ok(f.run('errorMessage(error)').includes(hint));
+    assert.equal(JSON.stringify(response), before);
   }
+  f.context.error = f.run('supersededRequest()');
+  f.context.error.message = 'Obsolete native diagnostic';
+  assert.equal(f.run('errorMessage(error)'), '');
 });

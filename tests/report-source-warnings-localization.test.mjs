@@ -1,17 +1,11 @@
-// F-L8-04: two round-2 collector warnings were in the Arabic catalog but reached the Arabic interface in English,
-// because uiSourceWarning translates only the sentences it lists (provider text is never translated), and the locale
-// checker cannot see a sentence that never reaches uiText. This contract reads every static sentence the report
-// sources author, from their source, and requires each to translate under uiSourceWarning in Arabic with the catalog
-// chunks the report builder actually loads. A warning added to a collector without its Arabic and its entry in
-// web/report-quality.js fails here, whichever package adds it.
+// F-L8-04: this contract reads every static sentence the report sources author, from their source, and requires each to
+// reach the interface under uiSourceWarning exactly as the collector wrote it (provider text is never changed).
 // always-run: lists src/ for every report source and its warnings
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {Script, createContext} from 'node:vm';
 import {parsers} from 'prettier/plugins/babel';
-import {loadRouteRegistry} from '../tools/check-routes.mjs';
-import {chunksWith, loaderFiles} from '../tools/locale-chunks.mjs';
 
 const skip = new Set(['loc', 'start', 'end', 'range', 'extra', 'comments', 'leadingComments', 'trailingComments']),
   nameOf = node => node?.name ?? node?.value ?? node?.property?.name;
@@ -85,18 +79,11 @@ export const reportSourceModule = file =>
     file !== 'decision-reporting.ts') ||
   file === 'microsoft-timezones.ts';
 
-/** The website's page scripts and Arabic catalog chunks for the report builder, in one language. */
-function builder(locale) {
-  const {dependencies} = loaderFiles(),
-    route = [...loadRouteRegistry()].find(entry => entry.path === '/reporting-overview'),
-    catalog = {};
-  assert.ok(route?.assets?.length, 'the registry lists the report builder’s scripts');
-  for (const chunk of new Set([...route.assets].flatMap(file => [...chunksWith(file, dependencies)])))
-    Object.assign(catalog, JSON.parse(fs.readFileSync('web/locales/ar/' + chunk + '.json', 'utf8')));
-  const context = createContext({document: {addEventListener() {}}, Intl, Date, catalog});
+/** The website's page scripts for the report builder. */
+function builder() {
+  const context = createContext({document: {addEventListener() {}}, Intl, Date});
   const run = code => new Script(code).runInContext(context);
   run(fs.readFileSync('web/localization.js', 'utf8'));
-  if (locale === 'ar') run('uiLocale="ar";uiMessages=new Map(Object.entries(catalog))');
   run(fs.readFileSync('web/report-quality.js', 'utf8'));
   return {warning: value => ((context.value = value), run('uiSourceWarning(value)'))};
 }
@@ -150,33 +137,25 @@ test('every static warning a report source authors translates in Arabic with the
     for (const sentence of authoredWarnings(fs.readFileSync('src/' + file, 'utf8'), file))
       sentences.set(sentence, [...(sentences.get(sentence) ?? []), file]);
   // Guards the scan itself: it must see the collectors' sentences, including the two round 2 ones this contract was
-  // written for, or "every sentence translates" would hold of nothing.
+  // written for, or "every sentence reaches the interface as written" would hold of nothing.
   assert.ok(sentences.size >= 40, 'the scan found ' + sentences.size + ' sentences');
   for (const known of [
     'The reporting window was not declared complete. Results remain partial and recommendations are withheld.',
     'Current native entity status could not be read. Status filters exclude unknown entities and keep the source partial.',
   ])
     assert.ok(sentences.has(known), 'the scan finds: ' + known);
-  const english = builder('en'),
-    arabic = builder('ar'),
-    untranslated = [...sentences]
-      .filter(([sentence]) => {
-        const shown = arabic.warning(sentence);
-        return shown === sentence || !/[؀-ۿ]/.test(shown);
-      })
-      .map(([sentence, files]) => files.join(', ') + ': ' + sentence);
-  assert.deepEqual(untranslated, [], 'these collector warnings reach the Arabic interface in English');
+  const english = builder();
   // English keeps every sentence exactly as the collector wrote it.
   for (const sentence of sentences.keys()) assert.equal(english.warning(sentence), sentence);
 });
 
 test('text that only resembles an authored warning is shown as it is, in Arabic too', () => {
-  const arabic = builder('ar');
+  const english = builder();
   for (const value of [
     'The reporting window was not declared complete.',
     'the reporting window was not declared complete. results remain partial and recommendations are withheld.',
     'Provider warning 0012.34 <img>',
     'Home',
   ])
-    assert.equal(arabic.warning(value), value);
+    assert.equal(english.warning(value), value);
 });

@@ -10,8 +10,8 @@ import {parsers} from 'prettier/plugins/babel';
 // whose English legs it carries.
 const skip = new Set(['loc', 'extra', 'comments', 'tokens']);
 
-/** The sentences, as a Set. */
-export function sourceSentences() {
+/** The sentences, as a Set: those of the given source files, or of every file of src/ and server/. */
+export function sourceSentences(files) {
   const out = new Set();
   const walk = node => {
     if (!node || typeof node !== 'object') return;
@@ -28,12 +28,11 @@ export function sourceSentences() {
     for (const [key, value] of Object.entries(node))
       if (!skip.has(key)) for (const child of Array.isArray(value) ? value : [value]) walk(child);
   };
-  for (const directory of ['src', 'server'])
-    for (const name of fs.readdirSync(directory, {recursive: true}))
-      if (name.endsWith('.ts'))
-        walk(
-          parsers['babel-ts'].parse(fs.readFileSync(directory + '/' + String(name).replaceAll('\\', '/'), 'utf8'))
-            .program,
-        );
+  const read = file => walk(parsers['babel-ts'].parse(fs.readFileSync(file, 'utf8')).program);
+  if (files) files.forEach(read);
+  else
+    for (const directory of ['src', 'server'])
+      for (const name of fs.readdirSync(directory, {recursive: true}))
+        if (name.endsWith('.ts')) read(directory + '/' + String(name).replaceAll('\\', '/'));
   return out;
 }

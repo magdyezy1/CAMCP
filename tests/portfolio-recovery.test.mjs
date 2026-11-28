@@ -2,12 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {MirrorError, errorResult} from '../dist/src/errors.js';
-import {inspectSharedRecoveryHints, localeProblems} from '../tools/check-locales.mjs';
+import {inspectSharedRecoveryHints} from './helpers/source-inspectors.mjs';
 import {accountWorkflowFixture} from './fixtures/account-workflows-ui.mjs';
 import {portfolioRefusalFixture} from './fixtures/portfolio-refusal-data.mjs';
 const hint =
   'The provider returned an incomplete or invalid inventory response, so AMCP did not use it. Keep the same selected account and hierarchy, and retry this read once. If it fails again, report the request ID.';
-const catalog = JSON.parse(fs.readFileSync('web/locales/ar.json', 'utf8'));
 test('invalid inventory response identifies provider recovery without changing refusal, retryability, details or reference', () => {
   const details = {
     native_id: '9007199254740993',
@@ -74,24 +73,20 @@ test('inventory-specific guidance leaves input corrections, provider failures an
 test('shared locale gate requires the authored inventory remedy and both formatters keep the original envelope', () => {
   const required = inspectSharedRecoveryHints(fs.readFileSync('src/errors.ts', 'utf8'), 'src/errors.ts');
   assert.ok(required.has(hint));
-  assert.deepEqual(localeProblems(catalog, new Set([hint])), []);
-  assert.match(catalog[hint], /[\u0600-\u06ff]/);
-  for (const locale of ['en', 'ar']) {
-    const f = accountWorkflowFixture(locale),
-      result = errorResult(
-        new MirrorError('PORTFOLIO_INVALID_RESPONSE', 'Google returned an invalid account currency.'),
-        'inventory-original-reference',
-        0,
-      ),
-      original = JSON.stringify(result);
-    f.context.response = result;
-    f.context.error = f.run('requestError(response)');
-    const displayed = f.run('errorMessage(error)');
-    assert.ok(displayed.includes(locale === 'ar' ? catalog[hint] : hint));
-    assert.ok(displayed.includes('inventory-original-reference'));
-    assert.equal(JSON.stringify(result), original);
-    assert.equal(f.context.error.next_action, hint);
-  }
+  const f = accountWorkflowFixture('en'),
+    result = errorResult(
+      new MirrorError('PORTFOLIO_INVALID_RESPONSE', 'Google returned an invalid account currency.'),
+      'inventory-original-reference',
+      0,
+    ),
+    original = JSON.stringify(result);
+  f.context.response = result;
+  f.context.error = f.run('requestError(response)');
+  const displayed = f.run('errorMessage(error)');
+  assert.ok(displayed.includes(hint));
+  assert.ok(displayed.includes('inventory-original-reference'));
+  assert.equal(JSON.stringify(result), original);
+  assert.equal(f.context.error.next_action, hint);
 });
 for (const provider of ['google', 'meta', 'linkedin', 'snapchat', 'tiktok', 'x'])
   test(

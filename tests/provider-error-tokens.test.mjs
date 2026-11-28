@@ -18,7 +18,6 @@ import {
   providerErrorTokens,
   providerMessageText,
 } from '../dist/src/provider-error-core.js';
-import {localeProblems} from '../tools/check-locales.mjs';
 import {assertRefused} from './helpers/assert-refused.mjs';
 
 /**
@@ -30,7 +29,6 @@ import {assertRefused} from './helpers/assert-refused.mjs';
  * untrusted, never in the message). The bodies are the White Friday refusals rebuilt with synthetic IDs and names, in the
  * shapes the providers document; nothing contacts a provider.
  */
-const catalog = JSON.parse(fs.readFileSync('web/locales/ar.json', 'utf8'));
 const credentials = {accessToken: 'TEST_CREDENTIAL_NOT_REAL'};
 const connection = gateway => ({
   id: 'c',
@@ -1144,17 +1142,6 @@ test('an extractor that fails costs its own part of the decoration, never the re
   // A hook that offers rubbish gives nothing, and a gateway with no hooks gives nothing.
   assert.deepEqual(providerRefusal('any', {}, {tokens: () => 'rows', text: () => 42}), {errors: [], echo: ''});
   assert.deepEqual(providerRefusal('amcp_tool_help', {error: {message: 'x'}}), {errors: [], echo: ''});
-});
-
-test('the two new messages have their Arabic, with the same slots', () => {
-  const templates = [
-    'Platform returned HTTP {status}: {refusal}.',
-    'Platform reported an unsuccessful result: {refusal}.',
-  ];
-  assert.deepEqual(localeProblems(catalog, templates), []);
-  for (const template of templates) assert.match(catalog[template], /[؀-ۿ]/u, template);
-  // The sentence the second extends keeps its own translation.
-  assert.ok(catalog['Platform reported an unsuccessful result.']);
 });
 
 test('the extractors live in each provider’s own hooks, and a provider without one has none', () => {

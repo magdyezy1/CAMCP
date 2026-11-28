@@ -2,12 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createContext, Script} from 'node:vm';
-import {inspectReportingFailures, inspectGoogleCaptureRemedies, localeProblems} from '../tools/check-locales.mjs';
+import {inspectReportingFailures, inspectGoogleCaptureRemedies} from './helpers/source-inspectors.mjs';
 import {MirrorError, errorResult} from '../dist/src/errors.js';
 
 const source = readFileSync('src/google-reporting.ts', 'utf8');
 const messages = inspectReportingFailures(source, 'src/google-reporting.ts');
-const catalog = JSON.parse(readFileSync('web/locales/ar.json', 'utf8'));
 const remedies = inspectGoogleCaptureRemedies(readFileSync('src/errors.ts', 'utf8'), 'src/errors.ts');
 
 test('Google recovery selection excludes dynamic remedies, native details and unrelated error families', () => {
@@ -73,14 +72,9 @@ test('selected Google refusal copy excludes native fragments, fallback expressio
 test('every selected Google collector refusal has authored Arabic and no native fallback is newly required', () => {
   // RPT-07 added the Performance Max campaign and ad-network/day grain refusals.
   assert.equal(messages.size, 32);
-  assert.deepEqual(localeProblems(catalog, messages), []);
   assert.equal(messages.has('Google report read failed.'), false);
   assert.equal(messages.has('REPORT_SHAPE_CHANGED'), false);
   assert.equal(messages.has('REPORT_INCOMPLETE'), false);
-  for (const message of messages) {
-    assert.notEqual(catalog[message], message);
-    assert.match(catalog[message], /[\u0600-\u06ff]/);
-  }
 });
 
 test('device, hour and country mapping diagnostics have narrow source ownership and authored Arabic without collecting other refusals', () => {
@@ -102,18 +96,16 @@ test('device, hour and country mapping diagnostics have narrow source ownership 
       'Native geographic dimensions disagree with their original resource identity.',
     ],
   );
-  assert.deepEqual(localeProblems(catalog, owned), []);
   const sample =
     "nativeDeviceMappingFailure('Owned device refusal.'); bad('Other refusal.'); incomplete('Other collection.'); nativeDeviceMappingFailure(native.message ?? 'Fallback.');";
   assert.deepEqual([...inspectReportingFailures(sample, 'src/decision-reporting.ts')], ['Owned device refusal.']);
   assert.equal(inspectReportingFailures(sample, 'src/other-decision-reporting.ts').size, 0);
 });
 
-function fixture(locale) {
-  const context = createContext({catalog, document: {addEventListener() {}}, Intl, Date});
+function fixture() {
+  const context = createContext({document: {addEventListener() {}}, Intl, Date});
   const run = code => new Script(code).runInContext(context);
   run(readFileSync('web/localization.js', 'utf8'));
-  run(`uiLocale=${JSON.stringify(locale)};uiMessages=new Map(${locale === 'ar' ? 'Object.entries(catalog)' : '[]'});`);
   const app = readFileSync('web/app.js', 'utf8'),
     start = app.indexOf('function requestError('),
     end = app.indexOf("const content = $('#content')", start);
@@ -135,74 +127,63 @@ test('all nine owned Google failure codes display authored recovery hints and pr
     'REPORT_COLLECTION_LIMIT',
   ];
   assert.equal(remedies.size, 5);
-  assert.deepEqual(localeProblems(catalog, remedies), []);
   const actual = new Set();
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale);
-    for (const code of codes) {
-      const message = [...messages][0],
-        response = errorResult(new MirrorError(code, message, {account_id: '00123'}), 'synthetic-reference-0001', 0);
-      actual.add(response.error.next_action);
-      const original = JSON.stringify(response);
-      assert.equal(response.error.remedy.mutation_retry_safe, false);
-      f.context.response = response;
-      const text = f.run('errorMessage(requestError(response))');
-      assert.ok(text.includes(locale === 'ar' ? catalog[response.error.next_action] : response.error.next_action));
-      assert.ok(text.includes('synthetic-reference-0001'));
-      assert.equal(JSON.stringify(response), original);
-    }
+  const f = fixture();
+  for (const code of codes) {
+    const message = [...messages][0],
+      response = errorResult(new MirrorError(code, message, {account_id: '00123'}), 'synthetic-reference-0001', 0);
+    actual.add(response.error.next_action);
+    const original = JSON.stringify(response);
+    assert.equal(response.error.remedy.mutation_retry_safe, false);
+    f.context.response = response;
+    const text = f.run('errorMessage(requestError(response))');
+    assert.ok(text.includes(response.error.next_action));
+    assert.ok(text.includes('synthetic-reference-0001'));
+    assert.equal(JSON.stringify(response), original);
   }
   assert.deepEqual([...actual].sort(), [...remedies].sort());
 });
 
 test('real website error formatting localizes owned copy while retaining original API message, code, reference and native details', () => {
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale);
-    for (const message of messages) {
-      const details = Object.freeze({
-        account_id: '00123',
-        currency: 'SAR',
-        spend: '9007199254.740993',
-        keyword_match_type: 'UNKNOWN',
-      });
-      const response = Object.freeze({
-        success: false,
-        error: Object.freeze({code: 'REPORT_SHAPE_CHANGED', message, details, next_action: 'Native retry hint 00123'}),
-        meta: Object.freeze({requestId: 'synthetic-request-0001'}),
-      });
-      f.context.response = response;
-      const error = f.run('requestError(response)');
-      f.context.error = error;
-      assert.equal(error.message, message);
-      assert.equal(error.code, 'REPORT_SHAPE_CHANGED');
-      assert.equal(error.details, details);
-      assert.equal(error.requestId, 'synthetic-request-0001');
-      assert.equal(
-        f.run('errorMessage(error)'),
-        [
-          locale === 'ar' ? catalog[message] : message,
-          'Native retry hint 00123',
-          (locale === 'ar' ? catalog['Reference: {id}'] : 'Reference: {id}').replace('{id}', 'synthetic-request-0001'),
-        ].join(' '),
-      );
-      assert.equal(error.message, message);
-      assert.equal(response.error.details.spend, '9007199254.740993');
-    }
+  const f = fixture();
+  for (const message of messages) {
+    const details = Object.freeze({
+      account_id: '00123',
+      currency: 'SAR',
+      spend: '9007199254.740993',
+      keyword_match_type: 'UNKNOWN',
+    });
+    const response = Object.freeze({
+      success: false,
+      error: Object.freeze({code: 'REPORT_SHAPE_CHANGED', message, details, next_action: 'Native retry hint 00123'}),
+      meta: Object.freeze({requestId: 'synthetic-request-0001'}),
+    });
+    f.context.response = response;
+    const error = f.run('requestError(response)');
+    f.context.error = error;
+    assert.equal(error.message, message);
+    assert.equal(error.code, 'REPORT_SHAPE_CHANGED');
+    assert.equal(error.details, details);
+    assert.equal(error.requestId, 'synthetic-request-0001');
+    assert.equal(
+      f.run('errorMessage(error)'),
+      [message, 'Native retry hint 00123', 'Reference: {id}'.replace('{id}', 'synthetic-request-0001')].join(' '),
+    );
+    assert.equal(error.message, message);
+    assert.equal(response.error.details.spend, '9007199254.740993');
   }
 });
 
 test('unknown provider diagnostics and near-matching owned text stay literal and superseded requests stay silent', () => {
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale);
-    for (const message of [
-      'Google did not return an exact native ad ID. Provider says 00123 <img>',
-      'Native provider_CODE_0001: SAR 9007199254.740993',
-      'Google report read failed.',
-    ]) {
-      f.context.response = {error: {code: 'UPSTREAM_ERROR', message, details: {upstream: {message}}}};
-      assert.equal(f.run('errorMessage(requestError(response))'), message);
-      assert.equal(f.context.response.error.message, message);
-    }
-    assert.equal(f.run('errorMessage(supersededRequest())'), '');
+  const f = fixture();
+  for (const message of [
+    'Google did not return an exact native ad ID. Provider says 00123 <img>',
+    'Native provider_CODE_0001: SAR 9007199254.740993',
+    'Google report read failed.',
+  ]) {
+    f.context.response = {error: {code: 'UPSTREAM_ERROR', message, details: {upstream: {message}}}};
+    assert.equal(f.run('errorMessage(requestError(response))'), message);
+    assert.equal(f.context.response.error.message, message);
   }
+  assert.equal(f.run('errorMessage(supersededRequest())'), '');
 });

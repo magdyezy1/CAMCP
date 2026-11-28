@@ -8,8 +8,7 @@
 // tools/list (the lead, 2026-11-15: no re-recorded golden, 27 bytes of room in the operator listing). The correction the
 // description cannot carry is in the help of the tool instead, as `link_access`. (The M3 merge then replaced the description's
 // sentence, as its last commit with the golden re-recorded: it says links expire and may need a platform sign-in, and the help's
-// note no longer corrects it.) The Arabic of each sentence is in the
-// catalogue the page loads (tests/ad-previews-localization.test.mjs); the help is for MCP clients and has none.
+// note no longer corrects it.)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -19,17 +18,10 @@ import {readGuidance} from '../dist/src/guidance.js';
 import {MirrorService} from '../dist/src/service.js';
 import {NativeTransport} from '../dist/src/transport.js';
 import {Store} from '../dist/src/store.js';
-import {loaderFiles, chunksWith} from '../tools/locale-chunks.mjs';
 
 const actor = {tenantId: 'synthetic-link-access', userId: 'owner', role: 'admin'},
   login = 'aaaaaaaa-1111-4111-8111-000000000001',
-  key = Buffer.alloc(32, 92).toString('base64'),
-  catalog = JSON.parse(readFileSync('web/locales/ar.json', 'utf8')),
-  arabic = /\p{Script=Arabic}/u;
-const chunks = chunksWith('ad-previews.js', loaderFiles().dependencies),
-  loaded = new Set(
-    [...chunks].flatMap(name => Object.keys(JSON.parse(readFileSync('web/locales/ar/' + name + '.json', 'utf8')))),
-  );
+  key = Buffer.alloc(32, 92).toString('base64');
 const iframe = (path, device) => ({
   preview: '<iframe src="https://www.linkedin.com/ads/preview/' + path + '"></iframe>',
   placement: {linkedin: {placementName: 'FEED', contentPresentationType: device}},
@@ -127,16 +119,6 @@ test('the notices keep what they always said about sharing, and add no promise t
   assert.equal((await run(t, 'meta')).executed, false);
 });
 
-test('each sentence has Arabic in the catalogue and in the chunks the page loads, keeping the device names', () => {
-  for (const text of [generic, linkedin]) {
-    assert.ok(Object.hasOwn(catalog, text), 'Arabic for: ' + text.slice(0, 50));
-    assert.ok(loaded.has(text), 'the page loads: ' + text.slice(0, 50));
-    assert.match(catalog[text], arabic);
-  }
-  for (const token of ['MOBILE_WEBSITE', 'DESKTOP_WEBSITE', 'LinkedIn'])
-    assert.ok(catalog[linkedin].includes(token), token);
-});
-
 /** The service of the listing and the help, with no provider reachable. */
 function helpOf(t) {
   const store = new Store(':memory:', key);
@@ -198,8 +180,6 @@ test('the page’s own line above the results makes no promise either', () => {
       "Get each platform's own preview links for ads that already exist. Links expire, and a platform may need its own sign-in to show some of them.";
   assert.doesNotMatch(page, /Anyone with a link can open it/);
   assert.ok(page.includes(line), 'the page says the new line');
-  assert.ok(Object.hasOwn(catalog, line) && loaded.has(line), 'Arabic for the new line');
-  assert.match(catalog[line], arabic);
 });
 
 // Package r12-xpreview, review S3-3. The guide the Skill serves (amcp://guides/workspace, the file

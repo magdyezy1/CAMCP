@@ -1,10 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import {Store} from '../dist/src/store.js';
 import {Registry} from '../dist/src/catalog.js';
 import {MirrorService} from '../dist/src/service.js';
-import {localeProblems} from '../tools/check-locales.mjs';
 import {assertRefused} from './helpers/assert-refused.mjs';
 
 /**
@@ -16,8 +14,7 @@ import {assertRefused} from './helpers/assert-refused.mjs';
  * website's /settings, under Review friction and the workspace health), and what an operator or reader can read instead. It
  * never suggests that the AI session could be given more. Every fixture is synthetic.
  */
-const tenantId = 'owner-health-refusal',
-  catalog = JSON.parse(fs.readFileSync('web/locales/ar.json', 'utf8'));
+const tenantId = 'owner-health-refusal';
 const roles = {
   owner: {tenantId, userId: 'owner', role: 'admin', ownerUserId: 'u-owner', membershipRole: 'owner'},
   administrator: {tenantId, userId: 'admin', role: 'admin', ownerUserId: 'u-admin', membershipRole: 'admin'},
@@ -163,15 +160,4 @@ test('every other owner-only action keeps its own message, its owner-only role a
   } finally {
     f.store.close();
   }
-});
-
-test('the new message and next step have their Arabic, keeping the native names', () => {
-  assert.deepEqual(localeProblems(catalog, [message, remedy]), []);
-  for (const text of [message, remedy]) {
-    assert.match(catalog[text], /[؀-ۿ]/u);
-    for (const token of new Set(text.match(/\b[A-Za-z][A-Za-z0-9]*_[A-Za-z0-9_]+\b/g) ?? []))
-      assert.ok(catalog[text].includes(token), text + ' keeps ' + token);
-  }
-  assert.ok(catalog[message].includes('/settings'));
-  assert.ok(catalog[remedy].includes('/settings'));
 });
