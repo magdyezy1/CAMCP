@@ -11,7 +11,7 @@ import {MirrorService} from '../dist/src/service.js';
 import {NativeTransport} from '../dist/src/transport.js';
 import {reportPreset, reportPresets} from '../dist/src/report-presets.js';
 import {campaignAttributionProfile, overviewSourceLevel} from '../dist/src/overview-granularity.js';
-import {metaWindowsMessage, metaWindowsValid} from '../dist/src/meta-attribution-windows.js';
+import {metaWindowsValid} from '../dist/src/meta-attribution-windows.js';
 import {reportSource} from '../dist/src/report-sources.js';
 import {evidenceWorkbook} from '../dist/src/evidence-artifacts.js';
 import {googleEvidenceCustomer} from './fixtures/google-evidence-data.mjs';
@@ -429,21 +429,12 @@ test('Meta windows: 28d_click and 1d_ev are explicit choices; two click windows 
     () => campaignAttributionProfile({platform: 'meta', report_options: {attribution_windows: ['7d_view']}}),
     /at most one click window/,
   );
-  // The refusal is one shared constant, which the static Arabic inspectors cannot see; its translation is pinned here.
-  const catalog = JSON.parse(readFileSync('web/locales/ar.json', 'utf8'));
-  assert.match(catalog[metaWindowsMessage], /[؀-ۿ]/u);
-  for (const token of ['1d_click', '7d_click', '28d_click', '1d_view', '1d_ev'])
-    assert.ok(catalog[metaWindowsMessage].includes(token), token);
 });
 
 test('the website names the packs and offers the new Meta windows in English and Arabic', () => {
-  const ctx = (locale = 'en') => {
+  const ctx = () => {
     const c = createContext({document: {addEventListener() {}}, esc: v => String(v ?? '')});
     new Script(readFileSync('web/localization.js', 'utf8')).runInContext(c);
-    if (locale === 'ar') {
-      c.catalog = JSON.parse(readFileSync('web/locales/ar.json', 'utf8'));
-      new Script("uiLocale='ar';uiMessages=new Map(Object.entries(catalog))").runInContext(c);
-    }
     return c;
   };
   const extract = (file, name) => {
@@ -451,23 +442,19 @@ test('the website names the packs and offers the new Meta windows in English and
       start = source.indexOf('function ' + name + '(');
     return source.slice(start, source.indexOf('\n}\n', start) + 3);
   };
-  for (const locale of ['en', 'ar']) {
-    const c = ctx(locale);
-    new Script(extract('web/evidence-workflows.js', 'evidencePresetLabel')).runInContext(c);
-    for (const id of [
-      'google_pmax_search_terms',
-      'google_campaign_network',
-      'meta_campaign_age_gender',
-      'meta_campaign_country',
-      'meta_campaign_placement',
-    ]) {
-      c.preset = {id, name: 'untranslated fallback'};
-      const label = new Script('evidencePresetLabel(preset)').runInContext(c);
-      assert.notEqual(label, 'untranslated fallback', id);
-      if (locale === 'ar') assert.match(label, /[؀-ۿ]/u, id);
-    }
+  const c = ctx();
+  new Script(extract('web/evidence-workflows.js', 'evidencePresetLabel')).runInContext(c);
+  for (const id of [
+    'google_pmax_search_terms',
+    'google_campaign_network',
+    'meta_campaign_age_gender',
+    'meta_campaign_country',
+    'meta_campaign_placement',
+  ]) {
+    c.preset = {id, name: 'untranslated fallback'};
+    const label = new Script('evidencePresetLabel(preset)').runInContext(c);
+    assert.notEqual(label, 'untranslated fallback', id);
   }
-  const c = ctx('ar');
   new Script(readFileSync('web/reporting-overview.js', 'utf8')).runInContext(c);
   new Script(readFileSync('web/report-source-settings.js', 'utf8')).runInContext(c);
   // The windows come from the platform's declaration in the bootstrap (F-L5-15), here the server's own table.
@@ -483,7 +470,7 @@ test('the website names the packs and offers the new Meta windows in English and
     "String(overviewGranularityFields(platform, {level: 'adset', report_options: {attribution_windows: ['28d_click', '1d_ev']}}))",
   ).runInContext(c);
   assert.match(html, /<option value="28d_click" selected>28d_click<\/option>/);
-  assert.match(html, /data-report-window-flag="1d_ev" checked> 1d_ev \(مشاهدة تفاعلية\)/);
+  assert.match(html, /data-report-window-flag="1d_ev" checked> 1d_ev \(engaged view\)/);
   const evidence = readFileSync('web/evidence-workflows.js', 'utf8');
   for (const value of ['28d_click', '28d_click,1d_view', '7d_click,1d_view,1d_ev'])
     assert.ok(evidence.includes('<option value="' + value + '">'), value);

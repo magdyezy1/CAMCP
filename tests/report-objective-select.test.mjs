@@ -36,7 +36,6 @@ function page(locale = 'en', sources = []) {
         return this.values[key] ?? null;
       }
     },
-    catalog: JSON.parse(readFileSync('web/locales/ar.json', 'utf8')),
     groups: [...objectiveFallbackGroups],
     sources,
   });
@@ -51,7 +50,7 @@ function page(locale = 'en', sources = []) {
   ])
     run(readFileSync('web/' + file + '.js', 'utf8'));
   run(
-    `uiLocale=${JSON.stringify(locale)}; uiMessages = new Map(${locale === 'ar' ? 'Object.entries(catalog)' : '[]'}); overviewState.bootstrap={platforms:[{id:'meta',name:'Meta',accounts:[]}],metrics:{},objectives:[...groups,'unknown'],objective_fallback_groups:groups}; overviewState.config={sources,targets:{},source_defaults:{}};`,
+    `overviewState.bootstrap={platforms:[{id:'meta',name:'Meta',accounts:[]}],metrics:{},objectives:[...groups,'unknown'],objective_fallback_groups:groups}; overviewState.config={sources,targets:{},source_defaults:{}};`,
   );
   node('#overview-config').values = {
     name: 'Synthetic report',
@@ -167,72 +166,52 @@ const labels = {
   user_override: 'Your choice',
   user_fallback: 'Your fallback',
 };
-for (const locale of ['en', 'ar'])
-  test(locale + ' labels each objective source and translates unknown reasons while preserving native values', () => {
-    const f = page(locale),
-      catalog = f.context.catalog;
-    for (const [source, label] of Object.entries(labels)) {
-      f.context.row = {objective_source: source};
-      assert.equal(f.run('reportObjectiveSource(row)'), locale === 'ar' ? catalog[label] : label);
-    }
-    for (const reason of [
-      'TikTok returned no objective for this campaign.',
-      'TikTok’s APP_RETARGETING has no matching AMCP objective; choose one in the report.',
-      'TikTok returned the objective FUTURE_$&_{platform}, which AMCP does not group yet; choose one in the report.',
-    ]) {
-      f.context.row = {objective_source: 'unknown', objective_reason: reason};
-      const rendered = f.run('reportObjectiveSource(row)');
-      if (locale === 'en') assert.equal(rendered, reason);
-      else {
-        assert.match(rendered, /[\u0600-\u06ff]/);
-        assert.doesNotMatch(rendered, /choose one in the report|returned no objective/);
-      }
-      if (reason.includes('APP_RETARGETING')) assert.match(rendered, /APP_RETARGETING/);
-      if (reason.includes('FUTURE_')) assert.ok(rendered.includes('FUTURE_$&_{platform}'));
-    }
-    const html = f.run('String(reportObjectiveSelect("meta", {objective:"leads"}, groups))');
-    if (locale === 'ar') {
-      assert.ok(html.includes(catalog['Objective when the platform gives none']));
-      assert.ok(html.includes(catalog['No fallback (show unknown)']));
-      assert.ok(html.includes('value="leads" selected>' + catalog.Leads));
-      assert.doesNotMatch(html, /Saved:|No fallback/);
-    }
-    assert.equal(f.run('reportLabel("mixed")'), locale === 'ar' ? catalog.Mixed : 'Mixed');
-  });
+test('en labels each objective source and translates unknown reasons while preserving native values', () => {
+  const f = page('en');
+  for (const [source, label] of Object.entries(labels)) {
+    f.context.row = {objective_source: source};
+    assert.equal(f.run('reportObjectiveSource(row)'), label);
+  }
+  for (const reason of [
+    'TikTok returned no objective for this campaign.',
+    'TikTok’s APP_RETARGETING has no matching AMCP objective; choose one in the report.',
+    'TikTok returned the objective FUTURE_$&_{platform}, which AMCP does not group yet; choose one in the report.',
+  ]) {
+    f.context.row = {objective_source: 'unknown', objective_reason: reason};
+    const rendered = f.run('reportObjectiveSource(row)');
+    assert.equal(rendered, reason);
+    if (reason.includes('APP_RETARGETING')) assert.match(rendered, /APP_RETARGETING/);
+    if (reason.includes('FUTURE_')) assert.ok(rendered.includes('FUTURE_$&_{platform}'));
+  }
+  assert.equal(f.run('reportLabel("mixed")'), 'Mixed');
+});
 
-for (const locale of ['en', 'ar'])
-  test(locale + ' explains an objective AMCP could not read, with or without a fallback covering it', () => {
-    const f = page(locale),
-      catalog = f.context.catalog,
-      cases = [
-        [
-          'unknown',
-          'AMCP could not read this campaign’s objective because the platform refused the read; choose one in the report.',
-        ],
-        [
-          'user_fallback',
-          'AMCP could not read this campaign’s objective because the platform refused the read, so your fallback is used.',
-        ],
-        [
-          'unknown',
-          'AMCP could not read this campaign’s objective because this report has more entities than AMCP reads campaign details for; choose one in the report.',
-        ],
-        [
-          'user_fallback',
-          'AMCP could not read this campaign’s objective because this report has more entities than AMCP reads campaign details for, so your fallback is used.',
-        ],
-      ];
-    for (const [source, reason] of cases) {
-      f.context.row = {objective_source: source, objective_reason: reason};
-      const rendered = f.run('reportObjectiveSource(row)');
-      if (locale === 'en') assert.equal(rendered, reason);
-      else {
-        assert.equal(rendered, catalog[reason]);
-        assert.match(rendered, /[؀-ۿ]/);
-        assert.doesNotMatch(rendered, /could not read|Your fallback/);
-      }
-    }
-  });
+test('en explains an objective AMCP could not read, with or without a fallback covering it', () => {
+  const f = page('en'),
+    cases = [
+      [
+        'unknown',
+        'AMCP could not read this campaign’s objective because the platform refused the read; choose one in the report.',
+      ],
+      [
+        'user_fallback',
+        'AMCP could not read this campaign’s objective because the platform refused the read, so your fallback is used.',
+      ],
+      [
+        'unknown',
+        'AMCP could not read this campaign’s objective because this report has more entities than AMCP reads campaign details for; choose one in the report.',
+      ],
+      [
+        'user_fallback',
+        'AMCP could not read this campaign’s objective because this report has more entities than AMCP reads campaign details for, so your fallback is used.',
+      ],
+    ];
+  for (const [source, reason] of cases) {
+    f.context.row = {objective_source: source, objective_reason: reason};
+    const rendered = f.run('reportObjectiveSource(row)');
+    assert.equal(rendered, reason);
+  }
+});
 
 test('select markup escapes platform, group and saved display values', () => {
   const f = page();

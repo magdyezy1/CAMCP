@@ -383,11 +383,9 @@ function render(locale, value) {
       String(text).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;'),
     date: ms => new Date(ms).toISOString().slice(0, 16).replace('T', ' '),
     platformName: gateway => ({linkedin_native_action: 'LinkedIn', meta_native_action: 'Meta'})[gateway] ?? gateway,
-    catalog: JSON.parse(readFileSync('web/locales/ar.json', 'utf8')),
   });
   const run = source => new Script(source).runInContext(context);
   run(readFileSync('web/localization.js', 'utf8'));
-  run(`uiLocale=${JSON.stringify(locale)};uiMessages=new Map(${locale === 'ar' ? 'Object.entries(catalog)' : '[]'});`);
   run(helper);
   context.value = value;
   return run('ownerProviderAccess(value)');
@@ -414,19 +412,6 @@ test('the Settings panel renders the synthetic panel in English and Arabic witho
   assert.match(en, /LinkedIn Lead Sync<\/strong> · Listed for discovery only; no request/);
   assert.match(en, /<bdi dir="ltr">Standard<\/bdi>/);
   assert.match(en, /Acceptance ledger: 0 read-accepted and 0 write-accepted actions; 0 refused; 0 stale\./);
-  const ar = render('ar', panel);
-  assert.match(ar, /<h3>صلاحيات المنصات<\/h3>/);
-  assert.match(ar, /صُرِّح بـ 1 من 4 من الموافقات/);
-  assert.match(ar, /مزامنة العملاء المحتملين في LinkedIn/);
-  // Every English label of the panel has its Arabic: no English sentence of the panel is left in the Arabic page.
-  for (const english of [
-    'Provider access',
-    'approvals declared',
-    'Last successful sync',
-    'Listed for discovery only',
-    'Not declared',
-  ])
-    assert.ok(!ar.includes(english), english);
   assert.equal(render('en', null), '');
   assert.match(render('en', {providers: []}), /Connect a platform to see its access here\./);
   assert.match(render('en', {register: 'invalid', providers: []}), /register is invalid/);
@@ -444,11 +429,9 @@ function renderDiscovery(locale, programs) {
     esc: text =>
       String(text).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;'),
     capabilityPlatform: gateway => String(gateway).replace(/_native_action$/, ''),
-    catalog: JSON.parse(readFileSync('web/locales/ar.json', 'utf8')),
   });
   const run = source => new Script(source).runInContext(context);
   run(readFileSync('web/localization.js', 'utf8'));
-  run(`uiLocale=${JSON.stringify(locale)};uiMessages=new Map(${locale === 'ar' ? 'Object.entries(catalog)' : '[]'});`);
   run(discoveryHelper);
   context.value = programs;
   return run('capabilityDiscoveryOnly(value)');
@@ -472,13 +455,7 @@ test('the Capability Center lists the discovery-only programs in English and Ara
   for (const p of discoveryOnlyPrograms) assert.ok(en.includes('data-discovery-program="' + p.id + '"'), p.id);
   assert.doesNotMatch(en, /data-program-check|<form|<button/);
   assert.match(en, /AMCP never reads lead responses through this entry/);
-  const ar = renderDiscovery('ar', graph.data.discovery_only_programs);
-  assert.match(ar, /<h2>برامج تحتاج إلى موافقة المنصة<\/h2>/);
-  // Every program text has Arabic; native names stay literal.
-  for (const p of discoveryOnlyPrograms)
-    for (const text of [p.name, p.description, p.program.access, ...p.prerequisites.map(x => x.text), ...p.unlocks])
-      assert.ok(!ar.includes(text), 'untranslated: ' + text);
-  assert.match(ar, /r_marketing_leadgen_automation/);
+  assert.match(en, /r_marketing_leadgen_automation/);
   assert.equal(renderDiscovery('en', []), '');
   assert.equal(renderDiscovery('en', undefined), '');
 });

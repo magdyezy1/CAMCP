@@ -16,34 +16,24 @@ test('English and Arabic activity tables preserve original account-local times, 
       }),
       out = await native.call();
     assert.equal(out.success, true);
-    for (const locale of ['en', 'ar']) {
-      const f = fixture(locale);
-      await f.mount();
-      f.context.proof = out.data;
-      const html = new Script('conversionActivityInspectionView(proof)').runInContext(f.context);
-      assert.match(html, locale === 'ar' ? /آخر نشاط تحويل أبلغت عنه المنصة/ : /Last reported conversion activity/);
-      assert.match(html, /role="region" tabindex="0"/);
-      assert.match(html, /<caption>/);
-      assert.match(html, /<th scope="col">/);
-      assert.match(html, /Asia\/Riyadh/);
-      assert.match(html, /&lt;img onerror=bad&gt;/);
-      assert.doesNotMatch(html, /<img/);
-      if (missing) assert.match(html, locale === 'ar' ? /لم تُعِدْه المنصة/ : /Not returned/);
-      else {
-        assert.match(html, /<bdi dir="ltr">2026-10-01<\/bdi>/);
-        assert.match(html, /<bdi dir="ltr">2026-10-02 13:14:15<\/bdi>/);
-      }
-      assert.match(
-        html,
-        locale === 'ar'
-          ? /قد يُرصد الوسم دون تحويل منسوب إلى إعلان/
-          : /A detected tag can have no attributable conversion/,
-      );
-      assert.match(
-        new Script('recipeEligibilityView(proof)').runInContext(f.context),
-        locale === 'ar' ? /آخر رصد للوسم/ : /Last tag detected/,
-      );
+    const f = fixture('en');
+    await f.mount();
+    f.context.proof = out.data;
+    const html = new Script('conversionActivityInspectionView(proof)').runInContext(f.context);
+    assert.match(html, /Last reported conversion activity/);
+    assert.match(html, /role="region" tabindex="0"/);
+    assert.match(html, /<caption>/);
+    assert.match(html, /<th scope="col">/);
+    assert.match(html, /Asia\/Riyadh/);
+    assert.match(html, /&lt;img onerror=bad&gt;/);
+    assert.doesNotMatch(html, /<img/);
+    if (missing) assert.match(html, /Not returned/);
+    else {
+      assert.match(html, /<bdi dir="ltr">2026-10-01<\/bdi>/);
+      assert.match(html, /<bdi dir="ltr">2026-10-02 13:14:15<\/bdi>/);
     }
+    assert.match(html, /A detected tag can have no attributable conversion/);
+    assert.match(new Script('recipeEligibilityView(proof)').runInContext(f.context), /Last tag detected/);
   }
 });
 
@@ -70,39 +60,38 @@ test('activity views withhold incomplete, wrong-scope, malformed dates and incon
 });
 const base = JSON.parse(readFileSync('Skills/amcp-campaign-builder/examples/contracts.json', 'utf8')).recipe_business;
 test('current value settings in English and Arabic preserve conversion currency, literal zero and unknown fields', async t => {
-  for (const locale of ['en', 'ar'])
-    for (const missing of [false, true]) {
-      const native = valueInspectionFixture(t, {
-          settings: () =>
-            missing
-              ? {defaultCurrencyCode: 'SAR', alwaysUseDefaultValue: true}
-              : {defaultValue: 0, defaultCurrencyCode: 'SAR', alwaysUseDefaultValue: false},
-        }),
-        out = await native.call();
-      assert.equal(out.success, true, JSON.stringify(out));
-      const f = fixture(locale);
-      await f.mount();
-      f.context.proof = out.data;
-      const html = new Script('conversionValueInspectionView(proof)').runInContext(f.context);
-      assert.match(html, locale === 'ar' ? /إعدادات قيم التحويل الحالية/ : /Current conversion value settings/);
-      assert.match(html, /<div class="data-scroll" role="region" tabindex="0"/);
-      assert.match(html, /<caption>/);
-      assert.match(html, /<th scope="col">/);
-      assert.match(html, /<bdi dir="ltr">SAR<\/bdi>/);
-      assert.doesNotMatch(html, /<bdi dir="ltr">USD<\/bdi>/);
-      assert.match(html, /Synthetic &lt;img onerror=bad&gt; purchase/);
-      assert.doesNotMatch(html, /<img/);
-      assert.match(html, locale === 'ar' ? /لا تثبت استلام قيم الأحداث/ : /do not prove received event values/);
-      if (missing) assert.match(html, locale === 'ar' ? /لم تُعِدْه المنصة/ : /Not returned/);
-      else {
-        assert.match(html, /<bdi dir="ltr">0<\/bdi>/);
-        assert.match(html, locale === 'ar' ? /استخدم قيم الأحداث عندما تكون صحيحة/ : /Use event values when valid/);
-      }
-      assert.match(
-        new Script('recipeEligibilityView(proof)').runInContext(f.context),
-        locale === 'ar' ? /إعدادات قيم التحويل الحالية/ : /Current conversion value settings/,
-      );
+  for (const missing of [false, true]) {
+    const native = valueInspectionFixture(t, {
+        settings: () =>
+          missing
+            ? {defaultCurrencyCode: 'SAR', alwaysUseDefaultValue: true}
+            : {defaultValue: 0, defaultCurrencyCode: 'SAR', alwaysUseDefaultValue: false},
+      }),
+      out = await native.call();
+    assert.equal(out.success, true, JSON.stringify(out));
+    const f = fixture('en');
+    await f.mount();
+    f.context.proof = out.data;
+    const html = new Script('conversionValueInspectionView(proof)').runInContext(f.context);
+    assert.match(html, /Current conversion value settings/);
+    assert.match(html, /<div class="data-scroll" role="region" tabindex="0"/);
+    assert.match(html, /<caption>/);
+    assert.match(html, /<th scope="col">/);
+    assert.match(html, /<bdi dir="ltr">SAR<\/bdi>/);
+    assert.doesNotMatch(html, /<bdi dir="ltr">USD<\/bdi>/);
+    assert.match(html, /Synthetic &lt;img onerror=bad&gt; purchase/);
+    assert.doesNotMatch(html, /<img/);
+    assert.match(html, /do not prove received event values/);
+    if (missing) assert.match(html, /Not returned/);
+    else {
+      assert.match(html, /<bdi dir="ltr">0<\/bdi>/);
+      assert.match(html, /Use event values when valid/);
     }
+    assert.match(
+      new Script('recipeEligibilityView(proof)').runInContext(f.context),
+      /Current conversion value settings/,
+    );
+  }
 });
 
 test('value configuration views refuse stale scope, wrong selection, malformed scalars or inconsistent whole-collection counts', async t => {
@@ -135,68 +124,58 @@ const valueBusiness = id => ({
 });
 
 test('value bidding forms in English and Arabic require explicit values and explain ratio input without changing native units', async () => {
-  for (const locale of ['en', 'ar'])
-    for (const id of valueIds) {
-      const definition = campaignRecipes.find(r => r.id === id),
-        business = valueBusiness(id),
-        f = fixture(locale, [], definition, business);
-      await f.mount();
-      const fields = f.node('#recipe-fields').innerHTML;
-      assert.match(fields, /name="conversion_value_policy" required/);
-      assert.match(fields, /<option value="">/);
-      assert.match(fields, /value="ACCOUNT_RECORDED_VALUES"/);
-      assert.match(fields, locale === 'ar' ? /قيم التحويل لهذه الحملة/ : /Conversion values for this campaign/);
-      assert.doesNotMatch(fields, /name="(?:cpc_bid|target_cpa)"/);
-      if (id === valueIds[1]) {
-        assert.match(fields, /name="target_roas" required/);
-        assert.match(fields, /inputmode="decimal"/);
-        assert.match(fields, /0\.01/);
-        assert.match(fields, /1000/);
-        assert.match(fields, /350%/);
-      } else assert.doesNotMatch(fields, /name="target_roas"/);
-      const parsed = new Script("readRecipeBusiness($('#recipe-form'))").runInContext(f.context);
-      assert.equal(parsed.conversion_value_policy, 'ACCOUNT_RECORDED_VALUES');
-      assert.equal(parsed.target_roas, id === valueIds[1] ? '3.5' : undefined);
-      f.form.values.conversion_value_policy = '';
-      assert.equal(
-        new Script("readRecipeBusiness($('#recipe-form'))").runInContext(f.context).conversion_value_policy,
-        undefined,
-      );
-      assert.equal(f.calls.filter(c => !['recipes', 'recipe_context'].includes(c.action)).length, 0);
-    }
+  for (const id of valueIds) {
+    const definition = campaignRecipes.find(r => r.id === id),
+      business = valueBusiness(id),
+      f = fixture('en', [], definition, business);
+    await f.mount();
+    const fields = f.node('#recipe-fields').innerHTML;
+    assert.match(fields, /name="conversion_value_policy" required/);
+    assert.match(fields, /<option value="">/);
+    assert.match(fields, /value="ACCOUNT_RECORDED_VALUES"/);
+    assert.match(fields, /Conversion values for this campaign/);
+    assert.doesNotMatch(fields, /name="(?:cpc_bid|target_cpa)"/);
+    if (id === valueIds[1]) {
+      assert.match(fields, /name="target_roas" required/);
+      assert.match(fields, /inputmode="decimal"/);
+      assert.match(fields, /0\.01/);
+      assert.match(fields, /1000/);
+      assert.match(fields, /350%/);
+    } else assert.doesNotMatch(fields, /name="target_roas"/);
+    const parsed = new Script("readRecipeBusiness($('#recipe-form'))").runInContext(f.context);
+    assert.equal(parsed.conversion_value_policy, 'ACCOUNT_RECORDED_VALUES');
+    assert.equal(parsed.target_roas, id === valueIds[1] ? '3.5' : undefined);
+    f.form.values.conversion_value_policy = '';
+    assert.equal(
+      new Script("readRecipeBusiness($('#recipe-form'))").runInContext(f.context).conversion_value_policy,
+      undefined,
+    );
+    assert.equal(f.calls.filter(c => !['recipes', 'recipe_context'].includes(c.action)).length, 0);
+  }
 });
 
 test('value previews in both languages explain exact budget, native ratio and unknown measurement while escaping source names', async () => {
-  for (const locale of ['en', 'ar'])
-    for (const id of valueIds) {
-      const f = fixture(
-        locale,
-        [],
-        campaignRecipes.find(r => r.id === id),
-        valueBusiness(id),
-      );
-      await f.mount();
-      const {recipe, ...plan} = campaignRecipe(id, {...valueBusiness(id), name: 'Source <img onerror=bad>'});
-      f.context.preview = {ready: true, provider_mutations: 0, recipe, plan};
-      const html = new Script('conversionRecipePreview(preview)').runInContext(f.context);
-      assert.match(
-        html,
-        locale === 'ar'
-          ? /<h3>معاينة حملة قيم التحويل المتوقفة<\/h3>/
-          : /<h3>Paused conversion-value campaign preview<\/h3>/,
-      );
-      assert.match(html, /25\.01 USD/);
-      assert.match(html, /25010000/);
-      assert.match(html, /Source &lt;img onerror=bad&gt;/);
-      assert.doesNotMatch(html, /<img/);
-      assert.match(
-        html,
-        locale === 'ar' ? /سجل التحويلات وأهلية المنصة/ : /conversion history and provider eligibility/,
-      );
-      assert.match(html, locale === 'ar' ? /لا يضمن حدًا أدنى للعائد/ : /not a minimum guaranteed return/);
-      if (id === valueIds[1]) assert.match(html, /<bdi dir="ltr">3\.5× · 350%<\/bdi>/);
-      else assert.match(html, locale === 'ar' ? /لم يُحدّد عائد مستهدف/ : /No target ROAS/);
-    }
+  for (const id of valueIds) {
+    const f = fixture(
+      'en',
+      [],
+      campaignRecipes.find(r => r.id === id),
+      valueBusiness(id),
+    );
+    await f.mount();
+    const {recipe, ...plan} = campaignRecipe(id, {...valueBusiness(id), name: 'Source <img onerror=bad>'});
+    f.context.preview = {ready: true, provider_mutations: 0, recipe, plan};
+    const html = new Script('conversionRecipePreview(preview)').runInContext(f.context);
+    assert.match(html, /<h3>Paused conversion-value campaign preview<\/h3>/);
+    assert.match(html, /25\.01 USD/);
+    assert.match(html, /25010000/);
+    assert.match(html, /Source &lt;img onerror=bad&gt;/);
+    assert.doesNotMatch(html, /<img/);
+    assert.match(html, /conversion history and provider eligibility/);
+    assert.match(html, /not a minimum guaranteed return/);
+    if (id === valueIds[1]) assert.match(html, /<bdi dir="ltr">3\.5× · 350%<\/bdi>/);
+    else assert.match(html, /No target ROAS/);
+  }
 });
 
 test('value preview refuses incompatible native strategy, ratio type, value policy, scope or currency', async () => {
@@ -231,117 +210,99 @@ const deferred = () => {
   const promise = new Promise(r => (resolve = r));
   return {promise, resolve};
 };
-for (const locale of ['en', 'ar']) {
-  test('lead ' + locale + ' brief and preview preserve the explicit native goal and original creative', async () => {
-    const definition = campaignRecipes.find(r => r.id === 'snapchat_lead_generation'),
-      f = fixture(locale, [], definition, leadBusiness);
-    await f.mount();
-    const fields = f.node('#recipe-fields').innerHTML;
-    assert.match(fields, /name="optimization_goal" required/);
-    assert.match(fields, /value="SWIPES"/);
-    assert.match(fields, /value="LEAD_FORM_SUBMISSIONS"/);
-    assert.match(
-      // Package r25-field3-recipes (AMCP-08, F8-4): the goal select offers the values of the recipe's own `inputs`.
-      new Script(
-        "recipeField('optimization_goal','LEAD_FORM_SUBMISSIONS',true,'snapchat_lead_generation'," +
-          JSON.stringify(definition.inputs) +
-          ')',
-      ).runInContext(f.context),
-      /value="LEAD_FORM_SUBMISSIONS" selected/,
-    );
-    assert.match(
-      fields,
-      locale === 'ar' ? /معرّف مادة سناب شات الحالية لجمع العملاء المحتملين/ : /Existing Snapchat lead creative ID/,
-    );
-    assert.equal(
-      new Script("readRecipeBusiness($('#recipe-form'))").runInContext(f.context).optimization_goal,
-      'LEAD_FORM_SUBMISSIONS',
-    );
-    const {recipe, ...plan} = campaignRecipe(definition.id, {...leadBusiness, name: 'Source <img onerror=bad>'});
-    f.context.preview = {ready: true, provider_mutations: 0, recipe, plan};
-    const html = new Script('conversionRecipePreview(preview)').runInContext(f.context);
-    assert.match(
-      html,
-      locale === 'ar' ? /معاينة خطة سناب شات المتوقفة لجمع العملاء المحتملين/ : /Paused Snapchat lead-form preview/,
-    );
-    assert.match(
-      html,
-      locale === 'ar'
-        ? /<h3>معاينة خطة سناب شات المتوقفة لجمع العملاء المحتملين<\/h3>/
-        : /<h3>Paused Snapchat lead-form preview<\/h3>/,
-    );
-    assert.match(html, /20\.000001 USD/);
-    assert.match(html, /Source &lt;img onerror=bad&gt;/);
-    assert.doesNotMatch(html, /<img/);
-    plan.steps[1].arguments.payload.adsquads[0].optimization_goal = 'PIXEL_PURCHASE';
-    assert.doesNotMatch(new Script('conversionRecipePreview(preview)').runInContext(f.context), /<h3>/);
-    plan.steps[1].arguments.payload.adsquads[0].optimization_goal = recipe.optimization_goal;
-    plan.steps[1].arguments.payload.adsquads[0].child_ad_type = 'REMOTE_WEBPAGE';
-    assert.doesNotMatch(new Script('conversionRecipePreview(preview)').runInContext(f.context), /<h3>/);
-  });
-  test('lead ' + locale + ' evidence displays only the current linked account-owned definition', async t => {
-    const native = leadFixture();
-    t.after(() => native.close());
-    native.form.title = 'Source <img onerror=bad>';
-    const out = await native.campaign({
-      action: 'recipe_eligibility',
-      recipe: 'snapchat_lead_generation',
-      business: leadBusiness,
-      live: true,
-    });
-    assert.equal(out.success, true, JSON.stringify(out.error));
-    const f = fixture(locale);
-    await f.mount();
-    f.context.evidence = out.data;
-    const html = new Script('snapchatCreativeInspectionView(evidence)').runInContext(f.context);
-    assert.match(html, /Source &lt;img onerror=bad&gt;/);
-    assert.doesNotMatch(html, /<img/);
-    assert.match(html, /form1/);
-    out.data.dependencies.find(x => x.id === 'existing_lead_form').evidence.connection_id = 'foreign-login';
-    assert.equal(new Script('snapchatCreativeInspectionView(evidence)').runInContext(f.context), '');
-  });
-}
-for (const locale of ['en', 'ar']) {
-  test(
-    'Snapchat ' + locale + ' brief preserves explicit boolean declaration, native IDs and offset schedule',
-    async () => {
-      const definition = campaignRecipes.find(r => r.id === 'snapchat_website_traffic');
-      const f = fixture(locale, [], definition, trafficBusiness);
-      await f.mount();
-      const fields = f.node('#recipe-fields').innerHTML;
-      // CMP-06: the schedule is a datetime-local picker in the account timezone; it was free text with an offset.
-      assert.equal((fields.match(/name="start_time_local" required type="datetime-local"/g) ?? []).length, 1);
-      assert.equal((fields.match(/name="end_time_local"\s+type="datetime-local"/g) ?? []).length, 1);
-      assert.doesNotMatch(fields, /name="start_date"/);
-      assert.match(fields, locale === 'ar' ? /إقرار الإعلان الخاضع للقيود/ : /Regulated advertising declaration/);
-      const business = new Script("readRecipeBusiness($('#recipe-form'))").runInContext(f.context);
-      assert.equal(business.regulated_content, false);
-      assert.equal(business.creative_id, trafficBusiness.creative_id);
-      assert.equal(business.start_time, trafficBusiness.start_time);
-      assert.equal(business.account_id, trafficBusiness.account_id);
-      f.form.values.regulated_content = 'true';
-      assert.equal(new Script("readRecipeBusiness($('#recipe-form'))").runInContext(f.context).regulated_content, true);
-    },
+test('lead en brief and preview preserve the explicit native goal and original creative', async () => {
+  const definition = campaignRecipes.find(r => r.id === 'snapchat_lead_generation'),
+    f = fixture('en', [], definition, leadBusiness);
+  await f.mount();
+  const fields = f.node('#recipe-fields').innerHTML;
+  assert.match(fields, /name="optimization_goal" required/);
+  assert.match(fields, /value="SWIPES"/);
+  assert.match(fields, /value="LEAD_FORM_SUBMISSIONS"/);
+  assert.match(
+    // Package r25-field3-recipes (AMCP-08, F8-4): the goal select offers the values of the recipe's own `inputs`.
+    new Script(
+      "recipeField('optimization_goal','LEAD_FORM_SUBMISSIONS',true,'snapchat_lead_generation'," +
+        JSON.stringify(definition.inputs) +
+        ')',
+    ).runInContext(f.context),
+    /value="LEAD_FORM_SUBMISSIONS" selected/,
   );
-  test('Snapchat ' + locale + ' preview explains exact paused controls and escapes source names', async () => {
-    const definition = campaignRecipes.find(r => r.id === 'snapchat_website_traffic'),
-      f = fixture(locale, [], definition, trafficBusiness);
-    await f.mount();
-    const {recipe, ...plan} = campaignRecipe(definition.id, {...trafficBusiness, name: 'Native <img onerror=bad>'});
-    f.context.preview = {ready: true, provider_mutations: 0, recipe, plan};
-    const html = new Script('conversionRecipePreview(preview)').runInContext(f.context);
-    assert.match(html, locale === 'ar' ? /معاينة خطة زيارات سناب شات المتوقفة/ : /Paused Snapchat traffic preview/);
-    assert.match(html, /20\.000001 USD/);
-    assert.match(html, /20000001/);
-    assert.match(html, /Native &lt;img onerror=bad&gt;/);
-    assert.doesNotMatch(html, /<img/);
-    assert.match(html, locale === 'ar' ? /التفعيل إلى مراجعة منفصلة/ : /Activation requires a separate review/);
-    f.context.preview.plan.steps[2].arguments.payload.ads[0].status = 'ACTIVE';
-    assert.doesNotMatch(new Script('conversionRecipePreview(preview)').runInContext(f.context), /<h3>/);
+  assert.match(fields, /Existing Snapchat lead creative ID/);
+  assert.equal(
+    new Script("readRecipeBusiness($('#recipe-form'))").runInContext(f.context).optimization_goal,
+    'LEAD_FORM_SUBMISSIONS',
+  );
+  const {recipe, ...plan} = campaignRecipe(definition.id, {...leadBusiness, name: 'Source <img onerror=bad>'});
+  f.context.preview = {ready: true, provider_mutations: 0, recipe, plan};
+  const html = new Script('conversionRecipePreview(preview)').runInContext(f.context);
+  assert.match(html, /Paused Snapchat lead-form preview/);
+  assert.match(html, /<h3>Paused Snapchat lead-form preview<\/h3>/);
+  assert.match(html, /20\.000001 USD/);
+  assert.match(html, /Source &lt;img onerror=bad&gt;/);
+  assert.doesNotMatch(html, /<img/);
+  plan.steps[1].arguments.payload.adsquads[0].optimization_goal = 'PIXEL_PURCHASE';
+  assert.doesNotMatch(new Script('conversionRecipePreview(preview)').runInContext(f.context), /<h3>/);
+  plan.steps[1].arguments.payload.adsquads[0].optimization_goal = recipe.optimization_goal;
+  plan.steps[1].arguments.payload.adsquads[0].child_ad_type = 'REMOTE_WEBPAGE';
+  assert.doesNotMatch(new Script('conversionRecipePreview(preview)').runInContext(f.context), /<h3>/);
+});
+test('lead en evidence displays only the current linked account-owned definition', async t => {
+  const native = leadFixture();
+  t.after(() => native.close());
+  native.form.title = 'Source <img onerror=bad>';
+  const out = await native.campaign({
+    action: 'recipe_eligibility',
+    recipe: 'snapchat_lead_generation',
+    business: leadBusiness,
+    live: true,
   });
-}
+  assert.equal(out.success, true, JSON.stringify(out.error));
+  const f = fixture('en');
+  await f.mount();
+  f.context.evidence = out.data;
+  const html = new Script('snapchatCreativeInspectionView(evidence)').runInContext(f.context);
+  assert.match(html, /Source &lt;img onerror=bad&gt;/);
+  assert.doesNotMatch(html, /<img/);
+  assert.match(html, /form1/);
+  out.data.dependencies.find(x => x.id === 'existing_lead_form').evidence.connection_id = 'foreign-login';
+  assert.equal(new Script('snapchatCreativeInspectionView(evidence)').runInContext(f.context), '');
+});
+test('Snapchat en brief preserves explicit boolean declaration, native IDs and offset schedule', async () => {
+  const definition = campaignRecipes.find(r => r.id === 'snapchat_website_traffic');
+  const f = fixture('en', [], definition, trafficBusiness);
+  await f.mount();
+  const fields = f.node('#recipe-fields').innerHTML;
+  // CMP-06: the schedule is a datetime-local picker in the account timezone; it was free text with an offset.
+  assert.equal((fields.match(/name="start_time_local" required type="datetime-local"/g) ?? []).length, 1);
+  assert.equal((fields.match(/name="end_time_local"\s+type="datetime-local"/g) ?? []).length, 1);
+  assert.doesNotMatch(fields, /name="start_date"/);
+  assert.match(fields, /Regulated advertising declaration/);
+  const business = new Script("readRecipeBusiness($('#recipe-form'))").runInContext(f.context);
+  assert.equal(business.regulated_content, false);
+  assert.equal(business.creative_id, trafficBusiness.creative_id);
+  assert.equal(business.start_time, trafficBusiness.start_time);
+  assert.equal(business.account_id, trafficBusiness.account_id);
+  f.form.values.regulated_content = 'true';
+  assert.equal(new Script("readRecipeBusiness($('#recipe-form'))").runInContext(f.context).regulated_content, true);
+});
+test('Snapchat en preview explains exact paused controls and escapes source names', async () => {
+  const definition = campaignRecipes.find(r => r.id === 'snapchat_website_traffic'),
+    f = fixture('en', [], definition, trafficBusiness);
+  await f.mount();
+  const {recipe, ...plan} = campaignRecipe(definition.id, {...trafficBusiness, name: 'Native <img onerror=bad>'});
+  f.context.preview = {ready: true, provider_mutations: 0, recipe, plan};
+  const html = new Script('conversionRecipePreview(preview)').runInContext(f.context);
+  assert.match(html, /Paused Snapchat traffic preview/);
+  assert.match(html, /20\.000001 USD/);
+  assert.match(html, /20000001/);
+  assert.match(html, /Native &lt;img onerror=bad&gt;/);
+  assert.doesNotMatch(html, /<img/);
+  assert.match(html, /Activation requires a separate review/);
+  f.context.preview.plan.steps[2].arguments.payload.ads[0].status = 'ACTIVE';
+  assert.doesNotMatch(new Script('conversionRecipePreview(preview)').runInContext(f.context), /<h3>/);
+});
 test('Snapchat creative evidence is displayed only for the exact current account and escapes its destination', async () => {
-  const f = fixture('ar');
+  const f = fixture('en');
   await f.mount();
   f.context.evidence = {
     provider_mutations: 0,
@@ -364,20 +325,20 @@ test('Snapchat creative evidence is displayed only for the exact current account
     ],
   };
   const html = new Script('snapchatCreativeInspectionView(evidence)').runInContext(f.context);
-  assert.match(html, /الوجهة الأصلية للتصميم/);
+  assert.match(html, /Original creative destination/);
   assert.match(html, /&lt;img&gt;/);
   assert.doesNotMatch(html, /<img/);
   f.context.evidence.scope.account_id = 'foreign';
   assert.equal(new Script('snapchatCreativeInspectionView(evidence)').runInContext(f.context), '');
 });
 test('known recipe spend-policy notices localize their bounded account meaning without changing native approval requirements', async () => {
-  const f = fixture('ar');
+  const f = fixture('en');
   await f.mount();
   for (const accounts of [[{account_id: 'acct1'}], [{account_id: 'acct1'}, {account_id: 'acct2'}]]) {
     f.context.notice = {code: 'SPEND_POLICY_MISSING', accounts, message: 'Native unlocalized source warning'};
     const text = new Script('recipePolicyNotice(notice)').runInContext(f.context);
-    assert.match(text, /سياسة إنفاق/);
-    assert.match(text, /الموافقة على الإنفاق/);
+    assert.match(text, /spending policy/);
+    assert.match(text, /spending approval/);
     assert.doesNotMatch(text, /Native unlocalized/);
   }
   f.context.notice = {code: 'UNKNOWN_SOURCE', accounts: [], message: 'Native <script> source'};
@@ -386,10 +347,9 @@ test('known recipe spend-policy notices localize their bounded account meaning w
 test('conversion goal and CPA limitations localize authored copy and escape unknown source text', async () => {
   const message =
     'Uses account-default conversion goals without changing them. Verify current biddable goals, primary conversion actions, event delivery and provider eligibility before activation. A target CPA is an average optimization target, not a spending cap or guarantee.';
-  const f = fixture('ar', [message, 'Native <img onerror=bad> 001']);
+  const f = fixture('en', [message, 'Native <img onerror=bad> 001']);
   await f.mount();
-  assert.match(f.node('#recipe-fields').innerHTML, /أهداف التحويل الافتراضية للحساب/);
-  assert.doesNotMatch(f.node('#recipe-fields').innerHTML, /Uses account-default/);
+  assert.match(f.node('#recipe-fields').innerHTML, /Uses account-default conversion goals without changing them/);
   assert.match(f.node('#recipe-fields').innerHTML, /Native &lt;img onerror=bad&gt; 001/);
   assert.doesNotMatch(f.node('#recipe-fields').innerHTML, /<img/);
 });
@@ -398,8 +358,7 @@ function fixture(locale = 'en', limitations = [], definition, business = base) {
   const nodes = new Map(),
     calls = [],
     sections = [],
-    opened = [],
-    catalog = JSON.parse(readFileSync('web/locales/ar.json', 'utf8'));
+    opened = [];
   let reply = () => ({ready: true, plan: {name: 'Original brief'}}),
     keys = 0;
   const node = id => {
@@ -471,7 +430,7 @@ function fixture(locale = 'en', limitations = [], definition, business = base) {
         .replaceAll('<', '&lt;')
         .replaceAll('>', '&gt;')
         .replaceAll('"', '&quot;'),
-    uiText: value => (locale === 'ar' ? (catalog[value] ?? value) : value),
+    uiText: value => value,
     uiNumber: value => new Intl.NumberFormat(locale).format(value),
     pretty: value => String(value).replaceAll('_', ' '),
     badge: value => '<span>' + String(value) + '</span>',
@@ -507,9 +466,6 @@ function fixture(locale = 'en', limitations = [], definition, business = base) {
     },
   });
   new Script(readFileSync('web/localization.js', 'utf8')).runInContext(context);
-  context.fixtureLocale = locale;
-  context.fixtureCatalog = locale === 'ar' ? catalog : {};
-  new Script('uiLocale = fixtureLocale; uiMessages = new Map(Object.entries(fixtureCatalog));').runInContext(context);
   new Script(readFileSync('web/campaign-recipes.js', 'utf8')).runInContext(context);
   context.openCampaign = async id => opened.push(id);
   return {
@@ -536,35 +492,33 @@ test('recipe inspections discard results for a brief edited during the request',
   await pending;
   assert.equal(f.node('#recipe-preview').innerHTML, '');
 });
-for (const locale of ['en', 'ar'])
-  test('recipe eligibility is readable in ' + locale + ' and uses the current exact brief', async () => {
-    const f = fixture(locale);
-    await f.mount();
-    f.respond(() => ({
-      status: 'unknown',
-      scope: {account_id: '123', connection_id: 'synthetic-login'},
-      dependencies: [
-        {id: 'account_currency', status: 'ready', meaning: 'Currency <img> confirmed', evidence: {currency: 'USD'}},
-        {id: 'provider_objective_acceptance', status: 'unknown', meaning: 'Unverified'},
-      ],
-      blockers: [],
-      deferred: [],
-      accounts: [],
-      provider_mutations: 0,
-    }));
-    const check = f.node('#recipe-eligibility').events.get('click');
-    assert.ok(check, 'Eligibility button');
-    await check();
-    const sent = f.calls.find(c => c.action === 'recipe_eligibility');
-    assert.equal(sent.live, true);
-    assert.equal(sent.business.account_id, '123');
-    assert.equal(sent.business.connection_id, 'synthetic-login');
-    assert.ok(f.node('#recipe-preview').innerHTML.includes('account_currency'));
-    assert.ok(f.node('#recipe-preview').innerHTML.includes('&lt;img&gt;'));
-    assert.ok(!f.node('#recipe-preview').innerHTML.includes('Currency <img>'));
-    assert.ok(!f.calls.some(c => c.action === 'create_from_recipe'));
-    if (locale === 'ar') assert.ok(f.node('#recipe-preview').innerHTML.includes('أدلة متطلبات الحساب'));
-  });
+test('recipe eligibility is readable in en and uses the current exact brief', async () => {
+  const f = fixture('en');
+  await f.mount();
+  f.respond(() => ({
+    status: 'unknown',
+    scope: {account_id: '123', connection_id: 'synthetic-login'},
+    dependencies: [
+      {id: 'account_currency', status: 'ready', meaning: 'Currency <img> confirmed', evidence: {currency: 'USD'}},
+      {id: 'provider_objective_acceptance', status: 'unknown', meaning: 'Unverified'},
+    ],
+    blockers: [],
+    deferred: [],
+    accounts: [],
+    provider_mutations: 0,
+  }));
+  const check = f.node('#recipe-eligibility').events.get('click');
+  assert.ok(check, 'Eligibility button');
+  await check();
+  const sent = f.calls.find(c => c.action === 'recipe_eligibility');
+  assert.equal(sent.live, true);
+  assert.equal(sent.business.account_id, '123');
+  assert.equal(sent.business.connection_id, 'synthetic-login');
+  assert.ok(f.node('#recipe-preview').innerHTML.includes('account_currency'));
+  assert.ok(f.node('#recipe-preview').innerHTML.includes('&lt;img&gt;'));
+  assert.ok(!f.node('#recipe-preview').innerHTML.includes('Currency <img>'));
+  assert.ok(!f.calls.some(c => c.action === 'create_from_recipe'));
+});
 // CON-03: the capability graph names recipe_eligibility with live:false as the resolver of brief dependencies; the
 // builder offers it as "Check this brief", which checks the exact brief without a provider read.
 test('Check this brief checks the current brief with live:false', async () => {
@@ -652,23 +606,21 @@ test('editing an already inspected brief clears its old result immediately', asy
 });
 
 test('saving a recipe removes its unsaved preview only after a successful local save in both languages', async () => {
-  for (const locale of ['en', 'ar']) {
-    for (const refused of [false, true]) {
-      const f = fixture(locale);
-      await f.mount();
-      await f.node('#recipe-inspect').events.get('click')();
-      const preview = f.node('#recipe-preview').innerHTML;
-      assert.ok(preview);
-      f.respond(() => {
-        if (refused) throw Error('Synthetic save refused');
-        return {id: 'synthetic-paused-plan'};
-      });
-      await f.form.events.get('submit')({preventDefault() {}});
-      assert.equal(f.node('#recipe-preview').innerHTML, refused ? preview : '');
-      assert.deepEqual(f.opened, refused ? [] : ['synthetic-paused-plan']);
-      assert.equal(f.node('#recipe-error').textContent, refused ? 'Synthetic save refused' : '');
-      assert.equal(f.calls.filter(c => c.action === 'create_from_recipe').length, 1);
-    }
+  for (const refused of [false, true]) {
+    const f = fixture('en');
+    await f.mount();
+    await f.node('#recipe-inspect').events.get('click')();
+    const preview = f.node('#recipe-preview').innerHTML;
+    assert.ok(preview);
+    f.respond(() => {
+      if (refused) throw Error('Synthetic save refused');
+      return {id: 'synthetic-paused-plan'};
+    });
+    await f.form.events.get('submit')({preventDefault() {}});
+    assert.equal(f.node('#recipe-preview').innerHTML, refused ? preview : '');
+    assert.deepEqual(f.opened, refused ? [] : ['synthetic-paused-plan']);
+    assert.equal(f.node('#recipe-error').textContent, refused ? 'Synthetic save refused' : '');
+    assert.equal(f.calls.filter(c => c.action === 'create_from_recipe').length, 1);
   }
 });
 

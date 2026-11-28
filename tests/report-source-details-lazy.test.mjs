@@ -6,7 +6,7 @@
 // page does to them.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {catalog, esc, granular, page} from './helpers/report-lazy-page.mjs';
+import {esc, granular, page} from './helpers/report-lazy-page.mjs';
 
 test('a compact row’s source details are a closed disclosure with a row key and an empty body; a full row keeps them whole', async t => {
   const s = await granular(t),
@@ -174,24 +174,20 @@ test('a failure says so with Retry; Retry asks again and a second failure keeps 
   assert.equal(view.table(s.compact), html, 'the rows table itself is as it was');
 });
 
-for (const locale of ['en', 'ar'])
-  test(locale + ': the loading and failure sentences are in the interface language', async t => {
-    const s = await granular(t),
-      want = text => (locale === 'ar' ? catalog[text] : text);
-    assert.ok(want('Loading source details…'), 'Arabic for the loading sentence');
-    assert.ok(want('The source details could not be loaded.'), 'Arabic for the failure sentence');
-    let release;
-    const gate = new Promise(resolve => (release = resolve)),
-      view = page(locale, s.bootstrap, async input => {
-        await gate;
-        throw new Error('x');
-      }),
-      {details} = view.bind(s.compact),
-      pending = details[0].toggle(true);
-    await new Promise(resolve => setImmediate(resolve));
-    assert.ok(details[0].body.innerHTML.includes(want('Loading source details…')));
-    release();
-    await pending;
-    assert.ok(details[0].body.innerHTML.includes(want('The source details could not be loaded.')));
-    assert.ok(details[0].body.innerHTML.includes('>' + want('Retry') + '<'));
-  });
+test('en: the loading and failure sentences are in the interface language', async t => {
+  const s = await granular(t);
+  let release;
+  const gate = new Promise(resolve => (release = resolve)),
+    view = page('en', s.bootstrap, async input => {
+      await gate;
+      throw new Error('x');
+    }),
+    {details} = view.bind(s.compact),
+    pending = details[0].toggle(true);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.ok(details[0].body.innerHTML.includes('Loading source details…'));
+  release();
+  await pending;
+  assert.ok(details[0].body.innerHTML.includes('The source details could not be loaded.'));
+  assert.ok(details[0].body.innerHTML.includes('>Retry<'));
+});

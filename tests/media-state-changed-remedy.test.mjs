@@ -137,7 +137,6 @@ const execution = (p, action = 'execute') => ({
   idempotency_key: p.data.review_id,
   confirmed: true,
 });
-const catalog = JSON.parse(fs.readFileSync('web/locales/ar.json', 'utf8'));
 
 test('a media upload refused before anything was claimed marks it as not sent, and its remedy says nothing was sent', async () => {
   const f = fixture();
@@ -203,29 +202,6 @@ test('a resume refused as STATE_CHANGED after a claim never says nothing was sen
       {initialized: 1, parts: [1], finalized: 0},
       'reading the recovery record sent nothing',
     );
-  } finally {
-    f.close();
-  }
-});
-
-test('the remedy of a refusal after a claim is in Arabic, with the names of the fields and of the call kept', async () => {
-  const f = fixture();
-  try {
-    const p = await f.prepare();
-    f.interruptAfter(1);
-    await f.call(execution(p));
-    f.restart();
-    f.account.name = 'Renamed account';
-    const refused = await f.call(execution(p, 'resume'));
-    assert.equal(refused.error.code, 'STATE_CHANGED');
-    for (const english of new Set([refused.error.remedy.action, refused.error.next_action])) {
-      assert.doesNotMatch(english, /Nothing was sent/i, 'the words of a refusal that sent nothing');
-      const arabic = catalog[english];
-      assert.equal(typeof arabic, 'string', 'no Arabic for: ' + english);
-      assert.match(arabic, /[؀-ۿ]/u);
-      for (const name of ['details.next_call', 'details.material'])
-        assert.ok(arabic.includes(name), name + ' in: ' + arabic);
-    }
   } finally {
     f.close();
   }

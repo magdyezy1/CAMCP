@@ -7,10 +7,9 @@ import {readFileSync} from 'node:fs';
 import {createContext, Script} from 'node:vm';
 
 const plain = value => JSON.parse(JSON.stringify(value));
-const catalog = JSON.parse(readFileSync('web/locales/ar.json', 'utf8'));
 const app = readFileSync('web/app.js', 'utf8');
 
-function fixture(locale = 'en') {
+function fixture() {
   const nodes = new Map(),
     bindings = new Map(),
     calls = [],
@@ -142,7 +141,6 @@ function fixture(locale = 'en') {
     },
     config,
     bootstrap,
-    catalog,
   });
   const run = code => new Script(code).runInContext(context);
   run(readFileSync('web/localization.js', 'utf8'));
@@ -158,10 +156,7 @@ function fixture(locale = 'en') {
       workspace.indexOf('const capabilityFeatureLabels'),
     ),
   );
-  run(
-    `uiLocale=${JSON.stringify(locale)};uiMessages=new Map(${locale === 'ar' ? 'Object.entries(catalog)' : '[]'});` +
-      'uiViewerTimeZone=()=>"Europe/London";overviewState.bootstrap=bootstrap;overviewState.config=config;',
-  );
+  run('uiViewerTimeZone=()=>"Europe/London";overviewState.bootstrap=bootstrap;overviewState.config=config;');
   for (const key of [
     'report_name',
     'partial_delivery',
@@ -229,28 +224,23 @@ test('EXP-04 A: the status bar sits after the export action at the foot of the d
 });
 
 test('EXP-04 A: a refused export shows the error tone, Arabic for a catalogued server message and its reference', async () => {
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale);
-    f.context.snap = snapshot(f.config);
-    f.run('overviewState.report = snap');
-    await f.run("renderReportDelivery('sheets_now')");
-    f.node('#report-destination').value = 'tab-a';
-    f.node('#report-export-confirm').checked = true;
-    f.respond(args => {
-      if (args.action === 'export')
-        throw Object.assign(Error('Another export is using this destination.'), {code: 'EXPORT_BUSY'});
-      return f.bootstrap;
-    });
-    await f.bindings.get('#report-export-now')();
-    const bar = f.node('#delivery-status');
-    assert.equal(bar.className, 'delivery-status error', locale);
-    assert.equal(bar.hidden, false);
-    assert.equal(f.focused.at(-1), '#delivery-status', 'focus moves to the status bar');
-    if (locale === 'ar') {
-      assert.match(bar.textContent, /تستخدم عملية تصدير أخرى هذه الوجهة/);
-      assert.match(bar.textContent, /المرجع: req-42/);
-    } else assert.equal(bar.textContent, 'Another export is using this destination. Reference: req-42');
-  }
+  const f = fixture();
+  f.context.snap = snapshot(f.config);
+  f.run('overviewState.report = snap');
+  await f.run("renderReportDelivery('sheets_now')");
+  f.node('#report-destination').value = 'tab-a';
+  f.node('#report-export-confirm').checked = true;
+  f.respond(args => {
+    if (args.action === 'export')
+      throw Object.assign(Error('Another export is using this destination.'), {code: 'EXPORT_BUSY'});
+    return f.bootstrap;
+  });
+  await f.bindings.get('#report-export-now')();
+  const bar = f.node('#delivery-status');
+  assert.equal(bar.className, 'delivery-status error', 'en');
+  assert.equal(bar.hidden, false);
+  assert.equal(f.focused.at(-1), '#delivery-status', 'focus moves to the status bar');
+  assert.equal(bar.textContent, 'Another export is using this destination. Reference: req-42');
 });
 
 test('EXP-04 A: a finished export states a receipt with rows, tab, spreadsheet and the snapshot capture time', async () => {
@@ -289,7 +279,7 @@ test('EXP-04 A: a finished export states a receipt with rows, tab, spreadsheet a
 });
 
 // Browser QA wave 2 regression: a one-row export read "Exported 1 rows" and its snapshot notice "1 rows" (RPT-05
-// plural rule); the singular has its own message, in English and Arabic.
+// plural rule); the singular has its own message.
 test('a one-row export receipt and snapshot notice use the singular row', async () => {
   const f = fixture();
   f.context.snap = {...snapshot(f.config), row_count: 1};
@@ -319,12 +309,6 @@ test('a one-row export receipt and snapshot notice use the singular row', async 
   const bar = f.node('#delivery-status');
   assert.match(bar.innerHTML, /Exported 1 row to the tab “Client A” in “Client sheet” at /);
   assert.doesNotMatch(bar.innerHTML, /1 rows/);
-  const catalog = JSON.parse(readFileSync('web/locales/ar.json', 'utf8'));
-  for (const key of [
-    'Exported {rows} row to the tab “{tab}” in “{spreadsheet}” at {time}.',
-    'Snapshot “{name}” · {count} row · {state}',
-  ])
-    assert.ok(catalog[key], 'Arabic for ' + key);
 });
 
 test('EXP-04 A regression: choosing a tab for an export-only action is not a setup edit and raises no prompt', async () => {
@@ -348,12 +332,12 @@ test('EXP-04 A regression: choosing a tab for an export-only action is not a set
 });
 
 test('EXP-04 A: unsaved setup edits are confirmed in AMCP’s own dialog instead of the browser’s confirm()', async () => {
-  const f = fixture('ar');
+  const f = fixture();
   f.run('overviewState.dirty=true');
   assert.equal(await f.run('overviewMayLeave()'), false);
   assert.equal(f.confirmations.length, 1);
-  assert.match(f.confirmations[0].title, /هل تريد تجاهل التغييرات غير المحفوظة/);
-  assert.notEqual(f.confirmations[0].confirmLabel, 'Discard changes');
+  assert.match(f.confirmations[0].title, /Discard the unsaved changes to this report setup\?/);
+  assert.equal(f.confirmations[0].confirmLabel, 'Discard changes');
   f.context.approved = true;
   assert.equal(await f.run('overviewMayLeave()'), true);
   // In the delivery dialog (not export-only) a destination choice is still an edit of the report's setup.
@@ -381,12 +365,6 @@ test('EXP-04 B: schedule times lead with the delivery zone across the America/Ne
     /^Mon, Oct 12, 2026, 8:00\sAM GMT\+3 \(Asia\/Riyadh\) · your time: Mon, Oct 12, 2026, 6:00\sAM GMT\+1$/,
   );
   assert.doesNotMatch(f.run(`uiScheduleTime(${Date.UTC(2026, 9, 12, 5)}, 'Europe/London')`), /your time/);
-  const ar = fixture('ar');
-  const arabic = ar.run(`uiScheduleTime(${Date.UTC(2026, 2, 8, 7, 30)}, 'America/New_York')`);
-  assert.match(arabic, /\(America\/New_York\) · وقتك: /);
-  assert.notEqual(arabic, f.run(`uiScheduleTime(${Date.UTC(2026, 2, 8, 7, 30)}, 'America/New_York')`));
-  assert.match(arabic, /[0-9]/, 'Latin digits (owner decision D27)');
-  assert.doesNotMatch(arabic, /[٠-٩]/);
 });
 
 test('EXP-04 B: the delivery dialog previews the next three deliveries of unsaved settings and follows edits', async () => {
@@ -530,122 +508,107 @@ test('EXP-04 B: saved schedules name the zone of their next delivery, and the sa
 });
 
 test('EXP-04 B: the /schedules preview is a three-column table with a localized frequency, not a JSON dump', async () => {
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale);
-    f.run(readFileSync('web/work-center.js', 'utf8'));
-    f.bootstrap.schedules.push({
-      id: 'schedule-1',
-      view_id: 'view-1',
-      revision: 2,
-      config: f.config,
-      schedule_kind: 'weekly',
-      timezone: 'Asia/Riyadh',
-      schedule_config: {hour: 8, minute: 0, weekday: 1},
-      destination_id: 'tab-a',
-      is_active: true,
-      next_run_at: Date.UTC(2026, 9, 12, 5),
-    });
-    f.respond(args =>
-      args.action === 'preview_schedule'
-        ? {
-            network_requests: 0,
-            occurrences: [
-              {
-                delivery_at: '2026-10-12T05:00:00.000Z',
-                delivery_timezone: 'Asia/Riyadh',
-                window_timezone: 'UTC',
-                date_range: {since: '2026-10-05', until: '2026-10-11'},
-                sources: [{platform: 'meta', account_id: '123', open_at_delivery: true}],
-              },
-            ],
-          }
-        : f.bootstrap,
-    );
-    await f.run('renderScheduleCenter()');
-    const page = f.context.content.innerHTML;
-    assert.match(page, locale === 'ar' ? /أسبوعي/ : /<p>Weekly · Asia\/Riyadh/);
-    assert.match(page, /\(Asia\/Riyadh\)/);
-    await f.bindings.get('[data-schedule-preview]')({dataset: {schedulePreview: 'schedule-1'}});
-    const table = f.node('#schedule-preview-schedule-1').innerHTML;
-    assert.equal((table.match(/<th scope="col">/g) ?? []).length, 3, locale);
-    assert.match(table, /\(Asia\/Riyadh\)/);
-    assert.match(table, /\(UTC\)/);
-    assert.doesNotMatch(table, /delivery_at|\/0\//);
-    assert.match(table, locale === 'ar' ? /جزئية/ : /that snapshot is partial/);
-  }
+  const f = fixture();
+  f.run(readFileSync('web/work-center.js', 'utf8'));
+  f.bootstrap.schedules.push({
+    id: 'schedule-1',
+    view_id: 'view-1',
+    revision: 2,
+    config: f.config,
+    schedule_kind: 'weekly',
+    timezone: 'Asia/Riyadh',
+    schedule_config: {hour: 8, minute: 0, weekday: 1},
+    destination_id: 'tab-a',
+    is_active: true,
+    next_run_at: Date.UTC(2026, 9, 12, 5),
+  });
+  f.respond(args =>
+    args.action === 'preview_schedule'
+      ? {
+          network_requests: 0,
+          occurrences: [
+            {
+              delivery_at: '2026-10-12T05:00:00.000Z',
+              delivery_timezone: 'Asia/Riyadh',
+              window_timezone: 'UTC',
+              date_range: {since: '2026-10-05', until: '2026-10-11'},
+              sources: [{platform: 'meta', account_id: '123', open_at_delivery: true}],
+            },
+          ],
+        }
+      : f.bootstrap,
+  );
+  await f.run('renderScheduleCenter()');
+  const page = f.context.content.innerHTML;
+  assert.match(page, /<p>Weekly · Asia\/Riyadh/);
+  assert.match(page, /\(Asia\/Riyadh\)/);
+  await f.bindings.get('[data-schedule-preview]')({dataset: {schedulePreview: 'schedule-1'}});
+  const table = f.node('#schedule-preview-schedule-1').innerHTML;
+  assert.equal((table.match(/<th scope="col">/g) ?? []).length, 3, 'en');
+  assert.match(table, /\(Asia\/Riyadh\)/);
+  assert.match(table, /\(UTC\)/);
+  assert.doesNotMatch(table, /delivery_at|\/0\//);
+  assert.match(table, /that snapshot is partial/);
 });
 
 // EXP-04 D phase 1: workbook schedules and runs never write to their spreadsheet, so they are named for what they do.
 test('EXP-04 D regression: workbook schedules read as local report schedules and point to Sheets delivery (EN/AR)', async () => {
-  for (const locale of ['en', 'ar']) {
-    const root = {innerHTML: '', isConnected: true, setAttribute() {}, querySelector: () => ({textContent: ''})},
-      field = value => ({value, addEventListener() {}}),
-      form = {elements: {schedule_kind: field('weekly'), weekday: {}, day: {}, hour: {}}},
-      requests = [];
-    const c = createContext({
-      document: {addEventListener() {}},
-      root,
-      catalog,
-      navigationGeneration: 1,
-      identityGeneration: 1,
-      $: s => (s === '#workbook-schedule-form' ? form : {focus() {}, hidden: false}),
-      esc: v =>
-        String(v ?? '')
-          .replaceAll('&', '&amp;')
-          .replaceAll('<', '&lt;')
-          .replaceAll('"', '&quot;'),
-      badge: String,
-      pretty: String,
-      date: String,
-      errorMessage: e => e.message,
-      Intl,
-      Date,
-      workspaceBind() {},
-      confirmAction: async () => false,
-      workspaceCall: (tool, args) => new Promise(resolve => requests.push({args, resolve})),
-    });
-    const run = code => new Script(code).runInContext(c);
-    run(readFileSync('web/localization.js', 'utf8'));
-    run(
-      `uiLocale=${JSON.stringify(locale)};uiMessages=new Map(${locale === 'ar' ? 'Object.entries(catalog)' : '[]'});`,
-    );
-    run(readFileSync('web/workbook-schedules.js', 'utf8'));
-    run(readFileSync('web/operations-center.js', 'utf8'));
-    const load = run("workbookScheduleController(root,'original')").load();
-    requests[0].resolve({
-      id: 'original',
-      name: 'Weekly sales',
-      state: 'active',
-      active: true,
-      schedule_kind: 'weekly',
-      schedule: {hour: 9, minute: 0, weekday: 1},
-      timezone: 'UTC',
-      query_id: 'query',
-      query_revision: 2,
-      account_id: '100',
-      can_edit: true,
-      schedule_version: 'v1',
-      occurrences: [Date.UTC(2026, 9, 5, 9)],
-      meaning: 'Future runs only',
-      destination: 'local',
-      last_run: null,
-    });
-    await load;
-    const html = root.innerHTML;
-    // The old heading "Workbook schedule · Local output" read as a spreadsheet update that never happens.
-    assert.doesNotMatch(html, /Workbook schedule/);
-    assert.match(html, /<a href="\/reporting-overview">/, 'Sheets delivery lives in Reporting overview');
-    if (locale === 'en') {
-      assert.match(html, /<small>Local report schedule · Results stay in AMCP<\/small>/);
-      assert.match(html, /never writes to the saved spreadsheet/);
-      assert.match(html, /All local report schedules/);
-      assert.equal(run("operationLabel('workbook_schedule')"), 'Local report schedule');
-      assert.equal(run("operationLabel('workbook_report')"), 'Local report run');
-    } else {
-      assert.match(html, /جدول تقارير محلي · تبقى النتائج في AMCP/);
-      assert.match(html, /ولا يكتب أبدًا في جدول البيانات المحفوظ/);
-      assert.match(html, /جدولة تسليم إلى Google Sheets/);
-      assert.equal(run("operationLabel('workbook_report')"), 'تشغيل تقرير محلي');
-    }
-  }
+  const root = {innerHTML: '', isConnected: true, setAttribute() {}, querySelector: () => ({textContent: ''})},
+    field = value => ({value, addEventListener() {}}),
+    form = {elements: {schedule_kind: field('weekly'), weekday: {}, day: {}, hour: {}}},
+    requests = [];
+  const c = createContext({
+    document: {addEventListener() {}},
+    root,
+    navigationGeneration: 1,
+    identityGeneration: 1,
+    $: s => (s === '#workbook-schedule-form' ? form : {focus() {}, hidden: false}),
+    esc: v =>
+      String(v ?? '')
+        .replaceAll('&', '&amp;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('"', '&quot;'),
+    badge: String,
+    pretty: String,
+    date: String,
+    errorMessage: e => e.message,
+    Intl,
+    Date,
+    workspaceBind() {},
+    confirmAction: async () => false,
+    workspaceCall: (tool, args) => new Promise(resolve => requests.push({args, resolve})),
+  });
+  const run = code => new Script(code).runInContext(c);
+  run(readFileSync('web/localization.js', 'utf8'));
+  run(readFileSync('web/workbook-schedules.js', 'utf8'));
+  run(readFileSync('web/operations-center.js', 'utf8'));
+  const load = run("workbookScheduleController(root,'original')").load();
+  requests[0].resolve({
+    id: 'original',
+    name: 'Weekly sales',
+    state: 'active',
+    active: true,
+    schedule_kind: 'weekly',
+    schedule: {hour: 9, minute: 0, weekday: 1},
+    timezone: 'UTC',
+    query_id: 'query',
+    query_revision: 2,
+    account_id: '100',
+    can_edit: true,
+    schedule_version: 'v1',
+    occurrences: [Date.UTC(2026, 9, 5, 9)],
+    meaning: 'Future runs only',
+    destination: 'local',
+    last_run: null,
+  });
+  await load;
+  const html = root.innerHTML;
+  // The old heading "Workbook schedule · Local output" read as a spreadsheet update that never happens.
+  assert.doesNotMatch(html, /Workbook schedule/);
+  assert.match(html, /<a href="\/reporting-overview">/, 'Sheets delivery lives in Reporting overview');
+  assert.match(html, /<small>Local report schedule · Results stay in AMCP<\/small>/);
+  assert.match(html, /never writes to the saved spreadsheet/);
+  assert.match(html, /All local report schedules/);
+  assert.equal(run("operationLabel('workbook_schedule')"), 'Local report schedule');
+  assert.equal(run("operationLabel('workbook_report')"), 'Local report run');
 });

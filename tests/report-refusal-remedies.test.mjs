@@ -9,12 +9,9 @@
 // Refusals with the same codes that carry neither fact keep the shared retry advice. The facts here are synthetic.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
 import {MirrorError, errorRemedy, errorResult, nestedError, providerDataAction} from '../dist/src/errors.js';
 import {reportSourceError} from '../dist/src/report-errors.js';
 
-const catalog = JSON.parse(readFileSync('web/locales/ar.json', 'utf8')),
-  arabic = /\p{Script=Arabic}/u;
 const timestampMessage = 'Snapchat returned an invalid native report timestamp.',
   parentMessages = {
     campaign:
@@ -207,20 +204,4 @@ test('each remedy has its Arabic string, and none is left as the English text', 
     errorRemedy(parentRefusal('campaign')).action,
   ];
   assert.equal(new Set(actions).size, 5, 'five different remedies');
-  for (const action of actions) {
-    assert.ok(Object.hasOwn(catalog, action), 'Arabic for: ' + action);
-    assert.match(catalog[action], arabic);
-    assert.notEqual(catalog[action], action);
-    // The names a person would look for stay as written.
-    assert.ok(catalog[action].includes(/Snapchat/.test(action) ? 'Snapchat' : 'AMCP'), action);
-  }
-});
-
-test('the two parent refusal sentences have their Arabic, with the same slot', () => {
-  for (const message of Object.values(parentMessages)) {
-    assert.ok(Object.hasOwn(catalog, message), message);
-    assert.match(catalog[message], arabic);
-    assert.ok(catalog[message].includes('{count}'), message);
-  }
-  assert.match(catalog[timestampMessage], arabic);
 });

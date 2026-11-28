@@ -309,13 +309,12 @@ test('a note appears under the native metrics when a detailed level and native m
     tiktok: false,
   });
   assert.deepEqual(state({template: [defaults('meta', ['adset'])], metrics: 'x'}), {meta: true, tiktok: false});
-  // The note itself is the server's own sentence for this refusal, with its Arabic already in the catalog.
+  // The note itself is the server's own sentence for this refusal.
   const sentence =
       'Detailed reporting uses the preset metrics. Clear additional native metrics before selecting this level.',
     markup = String(run('overviewNativeNote("meta")'));
   assert.match(markup, /<p class="form-note" role="status" data-native-detail-note="meta" hidden>/);
   assert.ok(markup.includes(sentence));
-  assert.equal(typeof JSON.parse(fs.readFileSync('web/locales/ar.json', 'utf8'))[sentence], 'string');
   assert.match(
     fs.readFileSync('src/overview-levels.ts', 'utf8'),
     /'Detailed reporting uses the preset metrics\. Clear additional native metrics before selecting this level\.'/,
@@ -323,39 +322,30 @@ test('a note appears under the native metrics when a detailed level and native m
 });
 
 // F-L8-07: every selected account has the same controls, so each group is named after its account.
-for (const language of ['en', 'ar']) {
-  test(
-    language + ': each account’s settings group is named after its account, so several are told apart (F-L8-07)',
-    () => {
-      const f = fixture(),
-        catalog = JSON.parse(fs.readFileSync('web/locales/ar.json', 'utf8'));
-      f.context.catalog = catalog;
-      f.context.language = language;
-      f.run('uiLocale=language;uiMessages=new Map(language === "ar" ? Object.entries(catalog) : [])');
-      const prefix = language === 'ar' ? catalog['Report settings for'] : 'Report settings for',
-        legend = metadata => {
-          f.context.metadata = metadata;
-          return /<legend>([\s\S]*?)<\/legend>/.exec(
-            f.run('String(overviewAccountFields(platform, {}, "key", true, metadata))'),
-          )[1];
-        };
-      assert.equal(
-        legend({label: 'Brand A', account_id: '100'}),
-        prefix + ' <bdi dir="auto" data-native>Brand A</bdi> (<bdi dir="ltr">100</bdi>)',
-      );
-      // Two accounts of one name are still told apart by their IDs.
-      assert.notEqual(legend({label: 'Shop', account_id: '100'}), legend({label: 'Shop', account_id: '200'}));
-      // The name is escaped, and an account named by its own ID is not repeated.
-      assert.equal(
-        legend({label: '<b>x</b>', account_id: '7'}),
-        prefix + ' <bdi dir="auto" data-native>&lt;b&gt;x&lt;/b&gt;</bdi> (<bdi dir="ltr">7</bdi>)',
-      );
-      assert.equal(legend({label: '100', account_id: '100'}), prefix + ' <bdi dir="auto" data-native>100</bdi>');
-      // With nothing to name it by, the group keeps its generic name.
-      assert.equal(legend({}), language === 'ar' ? catalog['Account report settings'] : 'Account report settings');
-    },
+test('en: each account’s settings group is named after its account, so several are told apart (F-L8-07)', () => {
+  const f = fixture();
+  const prefix = 'Report settings for',
+    legend = metadata => {
+      f.context.metadata = metadata;
+      return /<legend>([\s\S]*?)<\/legend>/.exec(
+        f.run('String(overviewAccountFields(platform, {}, "key", true, metadata))'),
+      )[1];
+    };
+  assert.equal(
+    legend({label: 'Brand A', account_id: '100'}),
+    prefix + ' <bdi dir="auto" data-native>Brand A</bdi> (<bdi dir="ltr">100</bdi>)',
   );
-}
+  // Two accounts of one name are still told apart by their IDs.
+  assert.notEqual(legend({label: 'Shop', account_id: '100'}), legend({label: 'Shop', account_id: '200'}));
+  // The name is escaped, and an account named by its own ID is not repeated.
+  assert.equal(
+    legend({label: '<b>x</b>', account_id: '7'}),
+    prefix + ' <bdi dir="auto" data-native>&lt;b&gt;x&lt;/b&gt;</bdi> (<bdi dir="ltr">7</bdi>)',
+  );
+  assert.equal(legend({label: '100', account_id: '100'}), prefix + ' <bdi dir="auto" data-native>100</bdi>');
+  // With nothing to name it by, the group keeps its generic name.
+  assert.equal(legend({}), 'Account report settings');
+});
 
 test('provider-configured campaign profiles and explicit false declarations survive their own account controls', () => {
   const f = fixture();
@@ -412,98 +402,77 @@ test('unavailable accounts keep their saved v4 settings for the server access ch
   assert.equal(config.delivered_only, false);
 });
 
-for (const language of ['en', 'ar']) {
-  test(language + ': terminal collection jobs replace stale running labels without relabelling retained data', () => {
-    const f = fixture(),
-      catalog = JSON.parse(fs.readFileSync('web/locales/ar.json', 'utf8'));
-    f.context.catalog = catalog;
-    f.context.language = language;
-    f.run('uiLocale=language;uiMessages=new Map(language === "ar" ? Object.entries(catalog) : [])');
-    for (const state of ['failed', 'cancelled']) {
-      f.context.report = {state: 'running', job: {state}, config: {}, row_count: 0};
-      assert.equal(f.run('reportDisplayState(report)'), f.run('reportLabel(report.job.state)'));
-      assert.ok(f.run('String(renderReportEmpty(report))').length > 0);
-      for (const retained of ['complete', 'partial']) {
-        f.context.report.state = retained;
-        f.context.report.row_count = 2;
-        assert.equal(f.run('reportDisplayState(report)'), f.run('reportLabel(report.state)'));
-      }
+test('en: terminal collection jobs replace stale running labels without relabelling retained data', () => {
+  const f = fixture();
+  for (const state of ['failed', 'cancelled']) {
+    f.context.report = {state: 'running', job: {state}, config: {}, row_count: 0};
+    assert.equal(f.run('reportDisplayState(report)'), f.run('reportLabel(report.job.state)'));
+    assert.ok(f.run('String(renderReportEmpty(report))').length > 0);
+    for (const retained of ['complete', 'partial']) {
+      f.context.report.state = retained;
+      f.context.report.row_count = 2;
+      assert.equal(f.run('reportDisplayState(report)'), f.run('reportLabel(report.state)'));
     }
-  });
-  test(language + ': empty v4 reports distinguish excluded scope, unverified scope and objective filtering', () => {
-    const f = fixture(),
-      catalog = JSON.parse(fs.readFileSync('web/locales/ar.json', 'utf8'));
-    f.context.catalog = catalog;
-    f.context.language = language;
-    f.run('uiLocale=language;uiMessages=new Map(language === "ar" ? Object.entries(catalog) : [])');
-    const text = key => (language === 'ar' ? catalog[key] : key);
-    f.context.report = {
-      state: 'complete',
-      config: {contract_version: 'overview-config-v4', date_range: {}},
-      row_count: 0,
-      source_row_count: 5,
-      scoped_row_count: 0,
-      empty_reason: 'scope_filter',
-      sources: [],
-    };
-    let markup = f.run('String(renderReportEmpty(report))');
-    assert.ok(markup.includes(text('No rows matched your source filters')));
-    assert.ok(markup.includes(text('Review the selected IDs, statuses and activity filter.')));
-    f.run('report.state="partial";report.sources=[{level_results:[{scope:{excluded_unknown_rows:1}}]}]');
-    markup = f.run('String(renderReportEmpty(report))');
-    assert.ok(markup.includes(text('Some rows could not be checked against your source filters')));
-    assert.ok(!markup.includes(text('No rows matched your source filters')));
-    f.run('report.state="complete";report.empty_reason="objective_filter";report.scoped_row_count=2');
-    markup = f.run('String(renderReportEmpty(report))');
-    assert.ok(
-      markup.includes(
-        text('{count} rows matched the source filters. Review the objective selections above.').replace('{count}', '2'),
-      ),
-    );
-    assert.doesNotMatch(markup, /5 rows were returned/);
-    assert.ok(
-      markup.includes(
-        text('There is nothing to export. CSV downloads and Google Sheets updates are disabled for this report.'),
-      ),
-    );
-  });
-  test(language + ': source cards distinguish native, derived, supporting and filtered row populations', () => {
-    const f = fixture(),
-      catalog = JSON.parse(fs.readFileSync('web/locales/ar.json', 'utf8'));
-    f.context.catalog = catalog;
-    f.context.language = language;
-    f.run('uiLocale=language;uiMessages=new Map(language === "ar" ? Object.entries(catalog) : [])');
-    const text = (key, count) => (language === 'ar' ? catalog[key] : key).replace('{count}', String(count));
-    f.context.source = {
-      source: {platform: 'meta', account_id: '100'},
-      complete: true,
-      row_count: 0,
-      scope_input_row_count: 1,
-      scoped_row_count: 1,
-      visible_row_count: 1,
-      derived_row_count: 1,
-      level_results: [{purpose: 'scope_rollup', row_count: 2}],
-      warnings: [],
-    };
-    let markup = f.run('String(renderReportSourceHealth(source,[{id:"meta",name:"Meta"}],0,{}))');
-    for (const [key, count] of [
-      ['Native rows at requested levels: {count}', 0],
-      ['Rows considered for source filters: {count}', 1],
-      ['Rows after source filters: {count}', 1],
-      ['Rolled-up rows: {count}', 1],
-      ['Rows read at supporting levels: {count}', 2],
-    ])
-      assert.ok(markup.includes(text(key, count)), key);
-    assert.equal(f.run('reportSourceHealthLabel(source)'), language === 'ar' ? catalog.Complete : 'Complete');
-    f.run('source.row_count=4;source.scoped_row_count=0;source.visible_row_count=0;source.derived_row_count=0');
-    assert.equal(
-      f.run('reportSourceHealthLabel(source)'),
-      language === 'ar' ? catalog['Filtered out'] : 'Filtered out',
-    );
-    f.run('source.complete=false');
-    assert.equal(
-      f.run('reportSourceHealthLabel(source)'),
-      language === 'ar' ? catalog['Limited coverage'] : 'Limited coverage',
-    );
-  });
-}
+  }
+});
+test('en: empty v4 reports distinguish excluded scope, unverified scope and objective filtering', () => {
+  const f = fixture();
+  f.context.report = {
+    state: 'complete',
+    config: {contract_version: 'overview-config-v4', date_range: {}},
+    row_count: 0,
+    source_row_count: 5,
+    scoped_row_count: 0,
+    empty_reason: 'scope_filter',
+    sources: [],
+  };
+  let markup = f.run('String(renderReportEmpty(report))');
+  assert.ok(markup.includes('No rows matched your source filters'));
+  assert.ok(markup.includes('Review the selected IDs, statuses and activity filter.'));
+  f.run('report.state="partial";report.sources=[{level_results:[{scope:{excluded_unknown_rows:1}}]}]');
+  markup = f.run('String(renderReportEmpty(report))');
+  assert.ok(markup.includes('Some rows could not be checked against your source filters'));
+  assert.ok(!markup.includes('No rows matched your source filters'));
+  f.run('report.state="complete";report.empty_reason="objective_filter";report.scoped_row_count=2');
+  markup = f.run('String(renderReportEmpty(report))');
+  assert.ok(
+    markup.includes(
+      '{count} rows matched the source filters. Review the objective selections above.'.replace('{count}', '2'),
+    ),
+  );
+  assert.doesNotMatch(markup, /5 rows were returned/);
+  assert.ok(
+    markup.includes(
+      'There is nothing to export. CSV downloads and Google Sheets updates are disabled for this report.',
+    ),
+  );
+});
+test('en: source cards distinguish native, derived, supporting and filtered row populations', () => {
+  const f = fixture();
+  const text = (key, count) => key.replace('{count}', String(count));
+  f.context.source = {
+    source: {platform: 'meta', account_id: '100'},
+    complete: true,
+    row_count: 0,
+    scope_input_row_count: 1,
+    scoped_row_count: 1,
+    visible_row_count: 1,
+    derived_row_count: 1,
+    level_results: [{purpose: 'scope_rollup', row_count: 2}],
+    warnings: [],
+  };
+  let markup = f.run('String(renderReportSourceHealth(source,[{id:"meta",name:"Meta"}],0,{}))');
+  for (const [key, count] of [
+    ['Native rows at requested levels: {count}', 0],
+    ['Rows considered for source filters: {count}', 1],
+    ['Rows after source filters: {count}', 1],
+    ['Rolled-up rows: {count}', 1],
+    ['Rows read at supporting levels: {count}', 2],
+  ])
+    assert.ok(markup.includes(text(key, count)), key);
+  assert.equal(f.run('reportSourceHealthLabel(source)'), 'Complete');
+  f.run('source.row_count=4;source.scoped_row_count=0;source.visible_row_count=0;source.derived_row_count=0');
+  assert.equal(f.run('reportSourceHealthLabel(source)'), 'Filtered out');
+  f.run('source.complete=false');
+  assert.equal(f.run('reportSourceHealthLabel(source)'), 'Limited coverage');
+});

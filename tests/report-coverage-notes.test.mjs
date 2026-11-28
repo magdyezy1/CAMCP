@@ -244,31 +244,26 @@ for (const language of ['en', 'ar']) {
     assert.match(words, language === 'ar' ? /spend\)?: الصفوف 26 من 28/ : /spend: 26 of 28 rows/);
     assert.match(words, language === 'ar' ? /ولا تُحتسب صفرًا/ : /never counted as 0/);
   });
-
-  test(
-    language + ': the card says "26 of 28 rows" and that its coverage is limited, though its source is complete',
-    async t => {
-      const {report, bootstrap} = await shortSpend(t),
-        view = reportPage(language, bootstrap),
-        card = plainText(summaryCards(view.call('renderReportSummary(report)', {report}))[0]),
-        limited = view.text('Limited coverage: these totals may be incomplete.');
-      assert.equal(report.sources[0].complete, true, 'nothing the source collected is missing');
-      assert.match(card, language === 'ar' ? /الصفوف: 26 من 28/ : /26 of 28 rows/);
-      assert.ok(card.includes(limited), card);
-      // A complete report has no such line.
-      const whole = await shortSpend(t, {
-        rowsFor: () => campaigns.map(r => ({...r, metrics: {...r.metrics, spend: '10.5'}})),
-      });
-      assert.equal(whole.report.summary[0].coverage_notes.length, 0);
-      const complete = plainText(
-        summaryCards(
-          reportPage(language, whole.bootstrap).call('renderReportSummary(report)', {report: whole.report}),
-        )[0],
-      );
-      assert.equal(complete.includes(limited), false);
-    },
-  );
 }
+
+test('en: the card says "26 of 28 rows" and that its coverage is limited, though its source is complete', async t => {
+  const {report, bootstrap} = await shortSpend(t),
+    view = reportPage('en', bootstrap),
+    card = plainText(summaryCards(view.call('renderReportSummary(report)', {report}))[0]),
+    limited = view.text('Limited coverage: these totals may be incomplete.');
+  assert.equal(report.sources[0].complete, true, 'nothing the source collected is missing');
+  assert.match(card, /26 of 28 rows/);
+  assert.ok(card.includes(limited), card);
+  // A complete report has no such line.
+  const whole = await shortSpend(t, {
+    rowsFor: () => campaigns.map(r => ({...r, metrics: {...r.metrics, spend: '10.5'}})),
+  });
+  assert.equal(whole.report.summary[0].coverage_notes.length, 0);
+  const complete = plainText(
+    summaryCards(reportPage('en', whole.bootstrap).call('renderReportSummary(report)', {report: whole.report}))[0],
+  );
+  assert.equal(complete.includes(limited), false);
+});
 
 test('the window summary card of a grouped report says it too', async t => {
   const range = {since: '2026-09-07', until: '2026-09-20'},

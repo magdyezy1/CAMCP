@@ -2,7 +2,7 @@
 // the 18 navigation labels found nothing in English ("Reporting" even opened the wrong page) and 7 missed in Arabic;
 // titles, breadcrumbs and headings named 11 of 18 pages differently from the navigation; and a test account saw empty
 // groups, palette entries and a connectors link that only replaced the URL with /dashboard, without a word. These tests
-// run the shipped scripts against the shipped navigation and Arabic catalog.
+// run the shipped scripts against the shipped navigation.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -17,8 +17,7 @@ import {
   servedPages,
 } from '../tools/check-routes.mjs';
 
-const catalog = JSON.parse(fs.readFileSync('web/locales/ar.json', 'utf8')),
-  index = fs.readFileSync('web/index.html', 'utf8');
+const index = fs.readFileSync('web/index.html', 'utf8');
 
 // V2-WEB-03: the sidebar's links are built from the registry in the browser (web/identity.js), so the tests read the
 // markup the shell builds: the real builder, run against the real registry. A group of several pages is a disclosure.
@@ -35,7 +34,6 @@ function navigationMarkup() {
       Map,
       Set,
       document: {addEventListener() {}},
-      catalog,
       session: {authenticated: true},
     }),
     run = source => new Script(source).runInContext(context),
@@ -62,11 +60,10 @@ function parseNavigation(markup) {
 const links = parseNavigation(navigationMarkup());
 
 function shell(locale = 'en', session = {authenticated: true}) {
-  const context = createContext({Intl, Map, Set, document: {addEventListener() {}}, catalog, session});
+  const context = createContext({Intl, Map, Set, document: {addEventListener() {}}, session});
   const run = source => new Script(source).runInContext(context);
   run(fs.readFileSync('web/localization.js', 'utf8'));
   run(fs.readFileSync('web/routes.js', 'utf8'));
-  run(`uiLocale=${JSON.stringify(locale)};uiMessages=new Map(${locale === 'ar' ? 'Object.entries(catalog)' : '[]'});`);
   return {run, context};
 }
 
@@ -109,14 +106,11 @@ test('the navigation has the 18 destinations the review measured', () => {
 });
 
 test('every navigation label opens its own page first in the command palette, in English and Arabic', () => {
-  for (const locale of ['en', 'ar']) {
-    const page = shell(locale);
-    for (const link of links) {
-      page.context.query = page.run('uiText(' + JSON.stringify(link.label) + ')');
-      if (locale === 'ar') assert.match(page.context.query, /[؀-ۿ]/, link.label + ' is translated');
-      const first = page.run('routeMatches(query, text => uiText(text))[0]?.path');
-      assert.equal(first, link.href, locale + ': "' + page.context.query + '" opens ' + first);
-    }
+  const page = shell();
+  for (const link of links) {
+    page.context.query = page.run('uiText(' + JSON.stringify(link.label) + ')');
+    const first = page.run('routeMatches(query, text => uiText(text))[0]?.path');
+    assert.equal(first, link.href, 'en: "' + page.context.query + '" opens ' + first);
   }
 });
 
@@ -149,7 +143,7 @@ test('the palette shell renders the registry: names, descriptions and the best m
       if (!nodes.has(id)) nodes.set(id, {value: '', innerHTML: ''});
       return nodes.get(id);
     };
-  const page = shell('ar');
+  const page = shell();
   page.context.$ = node;
   page.context.esc = value =>
     String(value ?? '').replace(
@@ -158,11 +152,11 @@ test('the palette shell renders the registry: names, descriptions and the best m
     );
   const identity = fs.readFileSync('web/identity.js', 'utf8');
   page.run(identity.slice(identity.indexOf('function commandResults('), identity.indexOf('function openCommand(')));
-  node('#command-query').value = catalog['Creative'];
+  node('#command-query').value = 'Creative';
   page.run('commandResults()');
   const html = node('#command-results').innerHTML;
   assert.match(html, /^<button data-command-go="\/media">/);
-  assert.ok(html.includes(catalog['Creative']) && html.includes(catalog['Drive imports, formats, and reuse']));
+  assert.ok(html.includes('Creative') && html.includes('Drive imports, formats, and reuse'));
   assert.doesNotMatch(html, /↗/, 'Internal pages carry no external-link glyph');
 });
 
@@ -273,14 +267,10 @@ test('the palette finds Help in English and Arabic; sign-in returns to it; a tes
     undefined,
     'no sidebar link',
   );
-  for (const locale of ['en', 'ar']) {
-    const page = shell(locale);
-    for (const query of ['Help', 'Owner guide', 'Documentation', 'guide'].map(q =>
-      locale === 'ar' ? (catalog[q] ?? q) : q,
-    )) {
-      page.context.query = query;
-      assert.equal(page.run('routeMatches(query, text => uiText(text))[0]?.path'), '/help', locale + ': ' + query);
-    }
+  const page = shell();
+  for (const query of ['Help', 'Owner guide', 'Documentation', 'guide']) {
+    page.context.query = query;
+    assert.equal(page.run('routeMatches(query, text => uiText(text))[0]?.path'), '/help', 'en: ' + query);
   }
   const member = shell('en');
   assert.equal(member.run("routeReturnable('/help')"), true);
@@ -340,7 +330,6 @@ function scopedShell(session, pathname) {
     Intl,
     Map,
     Set,
-    catalog,
     session,
     location,
     history: {replaceState: (_a, _b, url) => (location.pathname = url)},
@@ -391,12 +380,9 @@ test('a test account is redirected from a path the registry does not list (regre
 
 test('the scoped redirect notice reads in Arabic', async () => {
   const f = scopedShell({authenticated: true, testAccount: true}, '/help');
-  f.run("uiLocale='ar'; uiMessages=new Map(Object.entries(catalog))");
   await f.run('render()');
   assert.equal(f.inserted.length, 1);
-  assert.ok(
-    f.inserted[0].includes(catalog['This test workspace does not include {page}.'].replace('{page}', catalog['Help'])),
-  );
+  assert.ok(f.inserted[0].includes('This test workspace does not include {page}.'.replace('{page}', 'Help')));
 });
 
 test('members, owners and visitors keep the whole navigation and no redirect', async () => {

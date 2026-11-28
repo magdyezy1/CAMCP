@@ -791,7 +791,6 @@ test('a test account sees no account-page control the gate refuses, only that th
   });
   const run = code => new Script(code).runInContext(context);
   run(fs.readFileSync('web/localization.js', 'utf8'));
-  await run('initializeUILocale()');
   run(fs.readFileSync('web/routes.js', 'utf8'));
   run(fs.readFileSync('web/identity.js', 'utf8'));
   run(fs.readFileSync('web/account-security.js', 'utf8'));

@@ -40,7 +40,6 @@ const registry = new Registry(),
   readJson = file => JSON.parse(fs.readFileSync(file, 'utf8')),
   lf = file => fs.readFileSync(file, 'utf8').replaceAll('\r\n', '\n'),
   artifact = readJson(routeAnchorsFile),
-  catalog = readJson('web/locales/ar.json'),
   direct = row => registry.tools.get(row.gateway)?.mode === 'direct';
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 const esc = value =>
@@ -276,7 +275,7 @@ test('anchors stay evidence: outside the ledger, help and the anchors module not
 });
 
 /** capability-center.js on a synthetic /capabilities page whose workspace calls reach the real service in-process. */
-async function contractPanel(f, locale) {
+async function contractPanel(f) {
   const bindings = new Map(),
     node = () => ({
       innerHTML: '',
@@ -325,8 +324,6 @@ async function contractPanel(f, locale) {
   });
   const run = code => new Script(code).runInContext(context);
   run(fs.readFileSync('web/localization.js', 'utf8'));
-  context.catalog = catalog;
-  run(`uiLocale=${JSON.stringify(locale)};uiMessages=new Map(${locale === 'ar' ? 'Object.entries(catalog)' : '[]'});`);
   // WEB-07: the paged-list loader is its own small module (web/work-pages.js), as the Capabilities page loads it.
   run(fs.readFileSync('web/work-pages.js', 'utf8'));
   run(fs.readFileSync('web/capability-center.js', 'utf8'));
@@ -352,48 +349,42 @@ test('the contracts panel shows what each route rests on and marks an unanchored
     ),
     anchoredRead = executable.find(r => direct(r) && r.status === 'native_read' && r.anchor_status === 'vendor_spec'),
     documentedWrite = executable.find(r => r.anchor_status === 'documented_url');
-  for (const locale of ['en', 'ar']) {
-    const text = message => {
-      const translated = locale === 'ar' ? catalog[message] : message;
-      assert.ok(translated, message + ' has an Arabic translation');
-      return esc(translated);
-    };
-    const panel = await contractPanel(f, locale),
-      read = await panel.entry(unanchoredRead);
-    assert.ok(
-      read.page.includes(
-        text(
-          'Route evidence names the vendor source that states each method and path. “Captured catalog only” means no pinned vendor document, SDK request or dated page states them yet. Route evidence never changes what AMCP runs.',
-        ),
+  const text = message => esc(message);
+  const panel = await contractPanel(f),
+    read = await panel.entry(unanchoredRead);
+  assert.ok(
+    read.page.includes(
+      text(
+        'Route evidence names the vendor source that states each method and path. “Captured catalog only” means no pinned vendor document, SDK request or dated page states them yet. Route evidence never changes what AMCP runs.',
       ),
-    );
-    const badge = `<span data-state="attention">${text('Read route without vendor evidence')}</span>`;
-    assert.ok(read.entry.includes(badge), locale);
-    assert.ok(read.entry.includes(text('Route evidence:') + ' ' + text('Captured catalog only')), locale);
-    // Native names, methods and capture files stay literal and left-to-right.
-    assert.ok(read.entry.includes(`<bdi dir="ltr">${esc(unanchoredRead.anchor.capture)}</bdi>`), locale);
-    const anchored = await panel.entry(anchoredRead);
-    assert.ok(!anchored.entry.includes(badge), locale + ': an anchored read has no badge');
-    assert.ok(
-      anchored.entry.includes(
-        text('Pinned vendor document') +
-          ` · <bdi dir="ltr">${esc(anchoredRead.anchor.source + ' ' + anchoredRead.anchor.method)}</bdi>`,
-      ),
-      locale,
-    );
-    const documented = await panel.entry(documentedWrite);
-    assert.ok(
-      documented.entry.includes(
-        text('Dated vendor documentation page') +
-          ` · <bdi dir="ltr">${esc(documentedWrite.anchor.source + ' ' + documentedWrite.anchor.checked_at)}</bdi>`,
-      ),
-      locale,
-    );
-    // A route AMCP maps itself shows that it has no pinned vendor evidence; it is not a read, so it has no badge.
-    const mapped = await panel.entry(rows.find(r => r.anchor_status === 'unanchored'));
-    assert.ok(mapped.entry.includes(text('Route evidence:') + ' ' + text('No pinned vendor evidence')), locale);
-    assert.ok(!mapped.entry.includes(badge), locale);
-  }
+    ),
+  );
+  const badge = `<span data-state="attention">${text('Read route without vendor evidence')}</span>`;
+  assert.ok(read.entry.includes(badge), 'en');
+  assert.ok(read.entry.includes(text('Route evidence:') + ' ' + text('Captured catalog only')), 'en');
+  // Native names, methods and capture files stay literal and left-to-right.
+  assert.ok(read.entry.includes(`<bdi dir="ltr">${esc(unanchoredRead.anchor.capture)}</bdi>`), 'en');
+  const anchored = await panel.entry(anchoredRead);
+  assert.ok(!anchored.entry.includes(badge), 'en: an anchored read has no badge');
+  assert.ok(
+    anchored.entry.includes(
+      text('Pinned vendor document') +
+        ` · <bdi dir="ltr">${esc(anchoredRead.anchor.source + ' ' + anchoredRead.anchor.method)}</bdi>`,
+    ),
+    'en',
+  );
+  const documented = await panel.entry(documentedWrite);
+  assert.ok(
+    documented.entry.includes(
+      text('Dated vendor documentation page') +
+        ` · <bdi dir="ltr">${esc(documentedWrite.anchor.source + ' ' + documentedWrite.anchor.checked_at)}</bdi>`,
+    ),
+    'en',
+  );
+  // A route AMCP maps itself shows that it has no pinned vendor evidence; it is not a read, so it has no badge.
+  const mapped = await panel.entry(rows.find(r => r.anchor_status === 'unanchored'));
+  assert.ok(mapped.entry.includes(text('Route evidence:') + ' ' + text('No pinned vendor evidence')), 'en');
+  assert.ok(!mapped.entry.includes(badge), 'en');
   assert.deepEqual(f.requests, []);
 });
 

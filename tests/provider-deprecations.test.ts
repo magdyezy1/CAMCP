@@ -71,7 +71,7 @@ test('a deprecation raises an alarm while it is 90 days away or less, and is mar
   assert.deepEqual([byId('2027-01-01')[tiktok]!.effective, byId('2027-01-01')[tiktok]!.alarm], [true, false]);
 });
 
-// r25-m4-classic (the lead's review S3-1, "with Arabic"): a cited refusal may be a template, which a page looks up in its catalogue as it is.
+// r25-m4-classic (the lead's review S3-1): a cited refusal may be a template.
 test('a refusal given message values is a template with the entry’s facts as slots of its citation; one given none is composed as it always was', () => {
   const id = 'tiktok_manual_sales_app_lead_creates',
     entry = providerDeprecation(id);

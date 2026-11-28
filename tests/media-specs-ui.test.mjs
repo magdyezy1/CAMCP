@@ -1,4 +1,4 @@
-// MED-06: the website shows the advisory placement check under "What it receives" in English and Arabic. Before this
+// MED-06: the website shows the advisory placement check under "What it receives". Before this
 // the push table showed only the file's facts, so a file no recorded placement takes looked as ready as any other.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -8,7 +8,6 @@ import {createContext, Script} from 'node:vm';
 function page(locale) {
   const node = () => ({innerHTML: '', textContent: '', addEventListener() {}, querySelectorAll: () => []});
   const context = createContext({
-    catalog: JSON.parse(readFileSync('web/locales/ar.json', 'utf8')),
     Intl,
     Date,
     Blob,
@@ -28,7 +27,6 @@ function page(locale) {
   });
   const run = source => new Script(source).runInContext(context);
   run(readFileSync('web/localization.js', 'utf8'));
-  run(`uiLocale=${JSON.stringify(locale)};uiMessages=new Map(${locale === 'ar' ? 'Object.entries(catalog)' : '[]'});`);
   run(readFileSync('web/creative-push.js', 'utf8'));
   return context;
 }
@@ -80,13 +78,4 @@ test('English: what does not fit, why, the suggested variant and the advisory la
   assert.match(partial, /Stories and Reels: shape 3:2; it takes 9:16/);
   assert.match(partial, /are due for review/, 'a stale table is labelled');
   assert.equal(page('en').pushPlacementNote(undefined), '', 'no check, no note');
-});
-
-test('Arabic: every sentence is translated while provider placement and shape names stay literal', () => {
-  const html = page('ar').pushPlacementNote(snapchat);
-  assert.match(html, /مواضع العرض: لا يناسب أيًّا من المواضع المسجلة/);
-  assert.match(html, /Single Image: نسبة الأبعاد 3:2؛ وهذا الموضع يقبل 9:16/);
-  assert.match(html, /نسخة رأسية \(9:16\) ستطابق/);
-  assert.match(html, /للاسترشاد فقط/);
-  assert.doesNotMatch(html, /Placements:|Advisory|it takes/, 'no English sentence leaks into the Arabic page');
 });

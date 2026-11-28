@@ -3,7 +3,7 @@
 // `source_ref`, nests its parents and keeps its recommendation whole (ruling 14); the page rebuilds from the row and its
 // source what its renderers read, and loads the rest when a row's "Source details" opens. The snapshots are real: the
 // run, the worker, row assembly and the `get` projection over synthetic provider responses and a fake collector, drawn by
-// the page's own scripts in English and Arabic.
+// the page's own scripts.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -15,7 +15,6 @@ import {tiktokThreeLevelFixture} from './helpers/tiktok-three-level.mjs';
 import {reportSource} from '../dist/src/report-sources.js';
 import {projectOverviewV4Rows, projectOverviewV4Sources} from '../dist/src/overview-v4.js';
 
-const catalog = JSON.parse(fs.readFileSync('web/locales/ar.json', 'utf8'));
 const esc = value =>
   String(value ?? '').replace(
     /[&<>"']/g,
@@ -23,7 +22,7 @@ const esc = value =>
   );
 const wire = value => JSON.parse(JSON.stringify(value));
 
-/** The page's scripts in a VM, in one language, with the given bootstrap. */
+/** The page's scripts in a VM, with the given bootstrap. */
 function page(locale, bootstrap) {
   const context = createContext({
     Intl,
@@ -31,7 +30,6 @@ function page(locale, bootstrap) {
     URLSearchParams,
     structuredClone,
     esc,
-    catalog,
     bootstrap,
     $: () => null,
     CSS: {escape: String},
@@ -50,9 +48,7 @@ function page(locale, bootstrap) {
   );
   for (const file of ['report-library', 'report-source-settings', 'report-quality', 'reporting-overview'])
     run(fs.readFileSync('web/' + file + '.js', 'utf8'));
-  run(
-    `uiLocale=${JSON.stringify(locale)};uiMessages=new Map(${locale === 'ar' ? 'Object.entries(catalog)' : '[]'});overviewState.bootstrap=bootstrap;`,
-  );
+  run('overviewState.bootstrap=bootstrap;');
   return {
     table(report) {
       Object.assign(context, {report, keys: report.config.metrics, bootstrap});
@@ -120,7 +116,7 @@ cases.push({platform: 'snapchat', grain: 'total', levels: ['campaign', 'adset']}
 for (const c of cases)
   test(`${c.platform}, ${c.grain} grain: the compact answer draws the rows the full answer draws, in both languages`, async t => {
     const s = await snapshot(t, c);
-    for (const locale of ['en', 'ar']) compare(locale, s);
+    compare('en', s);
     // The case is real: a compact row names its account by its source and holds none of the row's account fields.
     assert.ok(
       s.compact.rows.every(r => r.source_ref !== undefined && r.platform === undefined && r.native === undefined),
@@ -165,7 +161,7 @@ test('a native metric the person chose as a column is in the compact row: it nee
     compact.rows.some(r => r.metrics.native_tiktok_metrics_cost_per_result === '0.125'),
     'the case is real: a row has a value in the chosen column',
   );
-  for (const locale of ['en', 'ar']) compare(locale, {compact, full, bootstrap});
+  compare('en', {compact, full, bootstrap});
   assert.match(page('en', bootstrap).table(compact), /title="0\.125">0\.13<\/td>/, 'the exact value is on hover');
 });
 test('a recommendation’s target and actual, and a campaign group’s results by objective, are drawn from the compact row', async t => {
@@ -211,7 +207,7 @@ test('a recommendation’s target and actual, and a campaign group’s results b
         full: wire(await get({native: true})),
         bootstrap: wire(await e.overview.handle({action: 'bootstrap'}, e.actor)),
       };
-    for (const locale of ['en', 'ar']) compare(locale, answers);
+    compare('en', answers);
     drawnCases.push([platform, page('en', answers.bootstrap).table(answers.compact)]);
   }
   const [[, meta], [, linkedin]] = drawnCases;

@@ -11,7 +11,7 @@ const deferred = () => {
   });
   return {promise, resolve, reject};
 };
-function fixture(locale = 'en') {
+function fixture() {
   const nodes = new Map(),
     bindings = new Map(),
     calls = [];
@@ -71,10 +71,6 @@ function fixture(locale = 'en') {
   run(readFileSync('web/localization.js', 'utf8'));
   run(readFileSync('web/report-reference.js', 'utf8'));
   run(readFileSync('web/report-quality.js', 'utf8'));
-  if (locale === 'ar') {
-    c.catalog = JSON.parse(readFileSync('web/locales/ar.json', 'utf8'));
-    run('uiLocale="ar";uiMessages=new Map(Object.entries(catalog))');
-  }
   const report = {
     id: 'current',
     gateway: 'google_ads_native_action',
@@ -134,35 +130,33 @@ const settings = () => ({
 });
 
 test('CSV import requires an exact preview and explicit measurement declarations in both languages; only selected totals leave the browser', async () => {
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale);
-    f.mount();
-    assert.match(f.node('#reference-import').innerHTML, locale === 'ar' ? /CSV/ : /Import reference totals/);
-    const load = f.node('#reference-csv-load');
-    load.values = {file: file('Cost,Clicks,Private\n12340000,10,not-uploaded\n'), delimiter: ','};
-    await f.bindings.get('#reference-csv-load')(load);
-    const form = f.node('#reference-csv-compare');
-    form.values = settings();
-    await assert.rejects(f.bindings.get('#reference-csv-compare')(form));
-    await f.bindings.get('#reference-csv-preview')();
-    assert.match(f.node('#reference-csv-values').innerHTML, /12\.34/);
-    await assert.rejects(f.bindings.get('#reference-csv-compare')(form));
-    form.values.complete = 'on';
-    form.values.same_entities_and_filters = 'on';
-    await f.bindings.get('#reference-csv-compare')(form);
-    assert.equal(f.calls.length, 1);
-    assert.equal(f.calls[0].totals.spend, '12.34');
-    assert.equal(f.calls[0].context.account_id, '100');
-    assert.equal(f.calls[0].context.same_entities_and_filters, true);
-    assert.equal(f.calls[0].file.money_scales.spend, 6);
-    assert.doesNotMatch(JSON.stringify(f.calls), /not-uploaded|Private|arrayBuffer/);
-    form.values.unit_spend = '0';
-    form.events.get('input')({target: {name: 'unit_spend'}});
-    assert.equal(form.values.complete, undefined);
-    assert.equal(form.values.same_entities_and_filters, undefined);
-    await assert.rejects(f.bindings.get('#reference-csv-compare')(form));
-    assert.equal(f.calls.length, 1);
-  }
+  const f = fixture();
+  f.mount();
+  assert.match(f.node('#reference-import').innerHTML, /Import reference totals/);
+  const load = f.node('#reference-csv-load');
+  load.values = {file: file('Cost,Clicks,Private\n12340000,10,not-uploaded\n'), delimiter: ','};
+  await f.bindings.get('#reference-csv-load')(load);
+  const form = f.node('#reference-csv-compare');
+  form.values = settings();
+  await assert.rejects(f.bindings.get('#reference-csv-compare')(form));
+  await f.bindings.get('#reference-csv-preview')();
+  assert.match(f.node('#reference-csv-values').innerHTML, /12\.34/);
+  await assert.rejects(f.bindings.get('#reference-csv-compare')(form));
+  form.values.complete = 'on';
+  form.values.same_entities_and_filters = 'on';
+  await f.bindings.get('#reference-csv-compare')(form);
+  assert.equal(f.calls.length, 1);
+  assert.equal(f.calls[0].totals.spend, '12.34');
+  assert.equal(f.calls[0].context.account_id, '100');
+  assert.equal(f.calls[0].context.same_entities_and_filters, true);
+  assert.equal(f.calls[0].file.money_scales.spend, 6);
+  assert.doesNotMatch(JSON.stringify(f.calls), /not-uploaded|Private|arrayBuffer/);
+  form.values.unit_spend = '0';
+  form.events.get('input')({target: {name: 'unit_spend'}});
+  assert.equal(form.values.complete, undefined);
+  assert.equal(form.values.same_entities_and_filters, undefined);
+  await assert.rejects(f.bindings.get('#reference-csv-compare')(form));
+  assert.equal(f.calls.length, 1);
 });
 
 test('late file reads and failures cannot publish columns after selection or identity changes', async () => {
@@ -185,15 +179,13 @@ test('late file reads and failures cannot publish columns after selection or ide
 });
 
 test('declared CSV comparison results say that declarations and file provenance are not independently verified', () => {
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale);
-    const html = f.result({
-      comparison_kind: 'declared_reference',
-      context_compatible: true,
-      matched: true,
-      differences: [],
-    });
-    assert.match(html, locale === 'ar' ? /الإعدادات المعلنة/ : /Declared reference settings/);
-    assert.doesNotMatch(html, /Retained report settings align|>verified</);
-  }
+  const f = fixture();
+  const html = f.result({
+    comparison_kind: 'declared_reference',
+    context_compatible: true,
+    matched: true,
+    differences: [],
+  });
+  assert.match(html, /Declared reference settings/);
+  assert.doesNotMatch(html, /Retained report settings align|>verified</);
 });

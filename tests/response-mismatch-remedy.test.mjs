@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
 import {MirrorError, errorRemedy, errorResult} from '../dist/src/errors.js';
 
 // r12-gpreview item 3, found live 2026-11-16: Google answered a shareable-preview generation with HTTP 200, AMCP did not accept
@@ -9,7 +8,6 @@ import {MirrorError, errorRemedy, errorResult} from '../dist/src/errors.js';
 // caller's to change. The remedy now says what happened, that a new request will not help, and to report it, as
 // tests/vendor-schema-remedy.test.mjs pins for UPSTREAM_RESPONSE_INVALID, whose wording it follows. Every other
 // WRITE_PARTIAL_OR_FAILED keeps the remedy it had.
-const catalog = JSON.parse(readFileSync('web/locales/ar.json', 'utf8'));
 const message =
   'The provider answered, but its answer does not match what AMCP reviewed for this request, so AMCP did not accept it.';
 const details = {
@@ -83,19 +81,4 @@ test('every other WRITE_PARTIAL_OR_FAILED keeps its remedy, and only the flag of
     errorRemedy(new MirrorError('UPSTREAM_RESPONSE_INVALID', 'Synthetic.', {vendor_method: 'Get Ad Account'})).action,
     /did not match AMCP’s pinned contract for this route/,
   );
-});
-
-test('the message and the remedy have their Arabic strings, and are not left as the English text', () => {
-  const remedy = errorRemedy(new MirrorError('WRITE_PARTIAL_OR_FAILED', message, details)).action;
-  for (const text of [message, remedy]) {
-    assert.match(catalog[text] ?? '', /[؀-ۿ]/, 'Arabic for: ' + text);
-    assert.notEqual(catalog[text], text);
-  }
-  // The Arabic keeps what the English says it does not do: it never tells the caller to correct access, scopes or tier.
-  assert.notEqual(catalog[remedy], catalog[oldRemedy]);
-  // The clause was reworded in place (S3-2): the sentence it replaced is not left in the catalogue beside it, so no count moves.
-  const earlier = Object.keys(catalog).filter(key =>
-    /and the details name the mismatch\. A new request will not help/.test(key),
-  );
-  assert.deepEqual(earlier, []);
 });

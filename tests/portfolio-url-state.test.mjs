@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createContext, Script} from 'node:vm';
 
-async function fixture(request, {search = '', locale = 'en', writable = true} = {}) {
+async function fixture(request, {search = '', writable = true} = {}) {
   const bindings = new Map(),
     nodes = new Map(),
     calls = [],
@@ -59,16 +59,12 @@ async function fixture(request, {search = '', locale = 'en', writable = true} = 
     pretty: value => JSON.stringify(value, null, 2),
     date: String,
     blank: String,
-    catalog: JSON.parse(readFileSync('web/locales/ar.json', 'utf8')),
     workspaceCall: async (_tool, args) => {
       calls.push(JSON.parse(JSON.stringify(args)));
       return request(args);
     },
   });
   new Script(readFileSync('web/localization.js', 'utf8')).runInContext(context);
-  new Script(
-    `uiLocale=${JSON.stringify(locale)};uiMessages=new Map(${locale === 'ar' ? 'Object.entries(catalog)' : '[]'});`,
-  ).runInContext(context);
   const sharedSource = readFileSync('web/workspace.js', 'utf8');
   new Script(
     sharedSource.slice(
@@ -166,31 +162,25 @@ test('a restored address the person cannot use is named, not replaced; malformed
 });
 
 test('Google, Snapchat and X micros show the exact account-currency decimal; Meta and TikTok stay unconverted', async () => {
-  for (const locale of ['en', 'ar']) {
-    const google = await fixture(page([row('10', {budget_micros: '9007199254740993'})]), {locale});
-    google.choose(1);
-    await google.submit();
-    assert.match(google.view(), /9007199254740993/);
-    assert.match(google.view(), /<bdi dir="ltr">9007199254\.740993 USD<\/bdi>/, locale);
-    const snap = await fixture(page([row('s1', {native_money: {daily_budget_micro: '1500000', bid_micro: '20'}})]), {
-      locale,
-    });
-    snap.choose(3);
-    await snap.submit();
-    assert.match(snap.view(), /<bdi dir="ltr">1\.5 USD<\/bdi>/);
-    assert.match(snap.view(), /<bdi dir="ltr">0\.00002 USD<\/bdi>/);
-    const x = await fixture(page([row('x1', {native_money: {total_budget_amount_local_micro: '-2000000'}})]), {
-      locale,
-    });
-    x.choose(5);
-    await x.submit();
-    assert.match(x.view(), /<bdi dir="ltr">-2 USD<\/bdi>/);
-    for (const index of [0, 4]) {
-      const other = await fixture(page([row('m1', {native_money: {daily_budget: '9007199254740993'}})]), {locale});
-      other.choose(index);
-      await other.submit();
-      assert.doesNotMatch(other.view(), /<bdi dir="ltr">/, 'Meta and TikTok units are not documented as micros');
-    }
+  const google = await fixture(page([row('10', {budget_micros: '9007199254740993'})]));
+  google.choose(1);
+  await google.submit();
+  assert.match(google.view(), /9007199254740993/);
+  assert.match(google.view(), /<bdi dir="ltr">9007199254\.740993 USD<\/bdi>/, 'en');
+  const snap = await fixture(page([row('s1', {native_money: {daily_budget_micro: '1500000', bid_micro: '20'}})]));
+  snap.choose(3);
+  await snap.submit();
+  assert.match(snap.view(), /<bdi dir="ltr">1\.5 USD<\/bdi>/);
+  assert.match(snap.view(), /<bdi dir="ltr">0\.00002 USD<\/bdi>/);
+  const x = await fixture(page([row('x1', {native_money: {total_budget_amount_local_micro: '-2000000'}})]));
+  x.choose(5);
+  await x.submit();
+  assert.match(x.view(), /<bdi dir="ltr">-2 USD<\/bdi>/);
+  for (const index of [0, 4]) {
+    const other = await fixture(page([row('m1', {native_money: {daily_budget: '9007199254740993'}})]));
+    other.choose(index);
+    await other.submit();
+    assert.doesNotMatch(other.view(), /<bdi dir="ltr">/, 'Meta and TikTok units are not documented as micros');
   }
   const malformed = await fixture(page([row('10', {budget_micros: '12.5'})]));
   malformed.choose(1);

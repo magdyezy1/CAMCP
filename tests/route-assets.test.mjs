@@ -427,80 +427,73 @@ test('each cold route initializes its real scripts and required handlers in Engl
     '/measurement': 'renderMeasurement',
     '/commerce': 'renderCommerce',
   };
-  for (const locale of ['en', 'ar'])
-    for (const [path, handlers] of Object.entries(routes)) {
-      const f = fixture(),
-        nodes = new Map();
-      const node = key => {
-        if (!nodes.has(key))
-          nodes.set(key, {
-            innerHTML: '',
-            textContent: '',
-            lastElementChild: {},
-            dataset: {},
-            classList: {add() {}, remove() {}, toggle() {}},
-            setAttribute() {},
-            removeAttribute() {},
-            addEventListener() {},
-            querySelector: node,
-            querySelectorAll: () => [],
-            focus() {},
-            close() {},
-          });
-        return nodes.get(key);
-      };
-      Object.assign(f.context.document, {
-        readyState: 'interactive',
-        body: node('body'),
-        querySelector: node,
-        getElementById: id => node('#' + id),
-        querySelectorAll: () => [],
-        addEventListener() {},
-      });
-      Object.assign(f.context, {
-        matchMedia: () => ({matches: false, addEventListener() {}}),
-        localStorage: {getItem: () => null},
-        history: {replaceState() {}},
-        performance,
-        AbortController,
-        TextDecoder,
-        fetch(url) {
-          // Asset traffic only: an Arabic page also downloads its catalog chunks (WEB-07). No API request.
-          if (/^\/assets\/locales\/ar\/[a-z][a-z0-9-]*\.json$/.test(url))
-            return Promise.resolve(new Response(fs.readFileSync('web/' + url.slice(8), 'utf8')));
-          throw Error('Asset initialization must not call an API');
-        },
-      });
-      Object.assign(f.context.location, {pathname: path, search: '', hash: ''});
-      for (const file of scripts())
-        if (!['routes.js', 'route-assets.js'].includes(file)) f.run(fs.readFileSync('web/' + file, 'utf8'));
-      f.context.catalog = JSON.parse(fs.readFileSync('web/locales/ar.json', 'utf8'));
-      f.run(
-        `uiLocale=${JSON.stringify(locale)};uiMessages=new Map(Object.entries(${locale === 'ar' ? 'catalog' : '{}'}));session={authenticated:true,workspaceRole:'owner'}`,
-      );
-      const pending = f.load(path),
-        finished = new Set();
-      for (let i = 0; i < 10; i++) {
-        await tick();
-        for (const script of f.appended)
-          if (!finished.has(script)) {
-            finished.add(script);
-            // A stylesheet is a link with an address and nothing to run (the report builder loads the charts' sheet and the
-            // V2 layer's: V2-EXP-01); a script is run, as the browser would.
-            if (script.src) f.run(fs.readFileSync('web/' + script.src.slice(8), 'utf8'));
-            script.onload();
-          }
-      }
-      await pending;
-      for (const handler of handlers)
-        assert.equal(f.run('typeof ' + handler), 'function', `${locale} ${path}: ${handler}`);
-      for (const handler of absent[path] ?? [])
-        assert.equal(f.run('typeof ' + handler), 'undefined', `${locale} ${path} loads another page's ${handler}`);
-      if (registered[path])
-        assert.equal(f.run(`AMCP.routes.renderer(${JSON.stringify(path)}) === ${registered[path]}`), true, path);
-      else assert.equal(f.run(`AMCP.routes.renderer(${JSON.stringify(path)})`), undefined, path);
-      if (path === '/account')
-        assert.match(f.run("mfaQr('otpauth://totp/AMCP:test?secret=JBSWY3DPEHPK3PXP&issuer=AMCP')"), /<svg/);
-      assert.equal(f.timers.size, 0);
+  for (const [path, handlers] of Object.entries(routes)) {
+    const f = fixture(),
+      nodes = new Map();
+    const node = key => {
+      if (!nodes.has(key))
+        nodes.set(key, {
+          innerHTML: '',
+          textContent: '',
+          lastElementChild: {},
+          dataset: {},
+          classList: {add() {}, remove() {}, toggle() {}},
+          setAttribute() {},
+          removeAttribute() {},
+          addEventListener() {},
+          querySelector: node,
+          querySelectorAll: () => [],
+          focus() {},
+          close() {},
+        });
+      return nodes.get(key);
+    };
+    Object.assign(f.context.document, {
+      readyState: 'interactive',
+      body: node('body'),
+      querySelector: node,
+      getElementById: id => node('#' + id),
+      querySelectorAll: () => [],
+      addEventListener() {},
+    });
+    Object.assign(f.context, {
+      matchMedia: () => ({matches: false, addEventListener() {}}),
+      localStorage: {getItem: () => null},
+      history: {replaceState() {}},
+      performance,
+      AbortController,
+      TextDecoder,
+      fetch() {
+        // Asset traffic only. No API request.
+        throw Error('Asset initialization must not call an API');
+      },
+    });
+    Object.assign(f.context.location, {pathname: path, search: '', hash: ''});
+    for (const file of scripts())
+      if (!['routes.js', 'route-assets.js'].includes(file)) f.run(fs.readFileSync('web/' + file, 'utf8'));
+    f.run("session={authenticated:true,workspaceRole:'owner'}");
+    const pending = f.load(path),
+      finished = new Set();
+    for (let i = 0; i < 10; i++) {
+      await tick();
+      for (const script of f.appended)
+        if (!finished.has(script)) {
+          finished.add(script);
+          // A stylesheet is a link with an address and nothing to run (the report builder loads the charts' sheet and the
+          // V2 layer's: V2-EXP-01); a script is run, as the browser would.
+          if (script.src) f.run(fs.readFileSync('web/' + script.src.slice(8), 'utf8'));
+          script.onload();
+        }
     }
+    await pending;
+    for (const handler of handlers) assert.equal(f.run('typeof ' + handler), 'function', `en ${path}: ${handler}`);
+    for (const handler of absent[path] ?? [])
+      assert.equal(f.run('typeof ' + handler), 'undefined', `en ${path} loads another page's ${handler}`);
+    if (registered[path])
+      assert.equal(f.run(`AMCP.routes.renderer(${JSON.stringify(path)}) === ${registered[path]}`), true, path);
+    else assert.equal(f.run(`AMCP.routes.renderer(${JSON.stringify(path)})`), undefined, path);
+    if (path === '/account')
+      assert.match(f.run("mfaQr('otpauth://totp/AMCP:test?secret=JBSWY3DPEHPK3PXP&issuer=AMCP')"), /<svg/);
+    assert.equal(f.timers.size, 0);
+  }
 });

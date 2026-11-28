@@ -6,7 +6,7 @@
 // field and counted the entry's own `value`. Two reads of one definition counted two ways are not another window of one report, not a
 // reconciliation and not to be added: they are refused with REPORT_SEMANTICS_MISMATCH naming the field. Captures with no basis on either
 // side (everything retained before, and Google's) compare and combine as they always did. The names of the fields are shown as they are
-// (they are built into an English sentence and `details.fields`; no label map and no Arabic exist for any of them). Each refusal is asserted
+// (they are built into an English sentence and `details.fields`; no label map exists for any of them). Each refusal is asserted
 // by its code, its `details.fields` and the sentence of the place that refuses (`sentences` below): the code and the fields are the same in
 // all three places, so the sentence is what shows which place refused. analyze's own call of `compatibility` (src/decision-reporting.ts,
 // which combine calls with `adds`) must not be the one that refuses a baseline: it would say combine's sentence, and nothing else would notice.

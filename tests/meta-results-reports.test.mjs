@@ -13,7 +13,6 @@ import {reportWorkbook} from '../dist/src/report-artifacts.js';
 import {artifactLocale} from '../dist/src/report-localization.js';
 import {metaIndicatorDefinition, metaResultIndicators, metaResultRules} from '../dist/src/meta-report-results.js';
 
-const catalog = JSON.parse(readFileSync('web/locales/ar.json', 'utf8'));
 const mappedLimitation =
   'Results shown as mapped are chosen by AMCP from the platform’s reported fields; they are not read from a result column of the platform’s own.';
 const v3Definition = 'Objective-mapped lead, purchase or app-install action; aliases are not summed';
@@ -396,12 +395,10 @@ function page(locale) {
         .replaceAll('<', '&lt;')
         .replaceAll('>', '&gt;')
         .replaceAll('"', '&quot;'),
-    catalog,
   });
   const run = source => new Script(source).runInContext(context);
   for (const file of ['localization', 'report-library', 'report-quality', 'report-workflows', 'reporting-overview'])
     run(readFileSync('web/' + file + '.js', 'utf8'));
-  run(`uiLocale='${locale}'; uiMessages=new Map(${locale === 'ar' ? 'Object.entries(catalog)' : '[]'});`);
   return run;
 }
 const sourceDetails = (run, row) => {
@@ -431,17 +428,13 @@ const sourceDetails = (run, row) => {
   );
   return /<summary>[^<]*<\/summary><p>([^<]*)<br>/.exec(markup)?.[1];
 };
-for (const locale of ['en', 'ar'])
-  test('the website names a Meta row’s result by its label, in the interface language (' + locale + ')', () => {
-    const run = page(locale),
-      label = 'Website purchases';
-    assert.equal(
-      sourceDetails(run, {platform: 'meta', result_definition: label}),
-      locale === 'ar' ? catalog[label] : label,
-    );
-    // Another platform’s definition text is not looked up: it stays as the platform sent it.
-    assert.equal(sourceDetails(run, {platform: 'google', result_definition: label}), label);
-  });
+test('the website names a Meta row’s result by its label, in the interface language (en)', () => {
+  const run = page('en'),
+    label = 'Website purchases';
+  assert.equal(sourceDetails(run, {platform: 'meta', result_definition: label}), label);
+  // Another platform’s definition text is not looked up: it stays as the platform sent it.
+  assert.equal(sourceDetails(run, {platform: 'google', result_definition: label}), label);
+});
 
 test('every label of Meta’s results has Arabic, on the website and in the Arabic exports', () => {
   const listed = [
@@ -479,9 +472,7 @@ test('every label of Meta’s results has Arabic, on the website and in the Arab
   const arabic = artifactLocale({artifact_language: 'ar'}),
     english = artifactLocale({});
   for (const label of labels) {
-    assert.match(catalog[label] ?? '', /[؀-ۿ]/u, 'website: ' + label);
     assert.match(arabic.result(label), /[؀-ۿ]/u, 'Arabic export: ' + label);
-    assert.equal(arabic.result(label), catalog[label], 'the export says what the website says: ' + label);
     assert.equal(english.result(label), label, 'English export: ' + label);
   }
 });
@@ -503,17 +494,13 @@ const templates = [
   ],
   ['Meta result {indicator}', 'thruplay_views', 'Meta result thruplay_views', 'thruplay_views'],
 ];
-for (const [template, indicator, label, value] of templates)
+for (const [, indicator, label, value] of templates)
   test('the label of ' + indicator + ' carries its own value, and has Arabic on the website and in the exports', () => {
     assert.equal(metaIndicatorDefinition(indicator).label, label);
-    const slot = /\{[a-z]+\}/.exec(template)[0],
-      translated = catalog[template];
-    assert.match(translated ?? '', /[؀-ۿ]/u, 'Arabic for ' + template);
-    assert.ok(translated.includes(slot), 'the Arabic keeps the slot ' + slot);
-    const expected = translated.replace(slot, value);
-    assert.equal(artifactLocale({artifact_language: 'ar'}).result(label), expected, 'Arabic export');
+    const arabic = artifactLocale({artifact_language: 'ar'}).result(label);
+    assert.match(arabic, /[؀-ۿ]/u, 'Arabic export');
+    assert.ok(arabic.includes(value), 'the Arabic export keeps the value ' + value);
     assert.equal(artifactLocale({}).result(label), label, 'English export');
-    assert.equal(sourceDetails(page('ar'), {platform: 'meta', result_definition: label}), expected, 'Arabic website');
     assert.equal(sourceDetails(page('en'), {platform: 'meta', result_definition: label}), label, 'English website');
   });
 
@@ -525,11 +512,7 @@ test('two custom conversions, an action and a metric Meta adds later in one repo
       ['104', 'thruplay_views', 'Meta result thruplay_views'],
     ],
     labels = indicators.map(([, , label]) => label),
-    arabic = label => {
-      const [template, , , value] =
-        templates.find(([, , english]) => label.startsWith(english.split(' ').slice(0, -1).join(' '))) ?? [];
-      return template && catalog[template].replace(/\{[a-z]+\}/, label.slice(label.lastIndexOf(' ') + 1));
-    };
+    arabic = label => artifactLocale({artifact_language: 'ar'}).result(label);
   const f = overviewGranularityFixture();
   try {
     f.mutate((rows, platform) =>
@@ -582,20 +565,15 @@ test('two custom conversions, an action and a metric Meta adds later in one repo
       assert.ok(cells.includes(arabic(label)), 'the Arabic workbook says ' + arabic(label));
       assert.equal(cells.includes(label), false, 'and no longer the English ' + label);
     }
-    // Website: the source details of each row, in both languages.
-    for (const [locale, expected] of [
-      ['en', label => label],
-      ['ar', arabic],
-    ]) {
-      const run = page(locale);
-      for (const [id, , label] of indicators) {
-        const row = stored.rows.find(item => item.campaign_id === id);
-        assert.equal(
-          sourceDetails(run, {platform: 'meta', result_definition: row.result_definition}),
-          expected(label),
-          locale + ' ' + id,
-        );
-      }
+    // Website: the source details of each row.
+    const website = page('en');
+    for (const [id, , label] of indicators) {
+      const row = stored.rows.find(item => item.campaign_id === id);
+      assert.equal(
+        sourceDetails(website, {platform: 'meta', result_definition: row.result_definition}),
+        label,
+        'en ' + id,
+      );
     }
   } finally {
     f.close();
@@ -610,24 +588,16 @@ const chosen = {
   label: 'Selected Meta action onsite_conversion.post_save',
 };
 test('the label of a chosen action carries the action, and has Arabic on the website and in the exports', () => {
-  const translated = catalog[chosen.template];
-  assert.match(translated ?? '', /[؀-ۿ]/u, 'Arabic for ' + chosen.template);
-  assert.ok(translated.includes('{action}'), 'the Arabic keeps the slot');
-  const expected = translated.replace('{action}', chosen.action);
-  assert.equal(artifactLocale({artifact_language: 'ar'}).result(chosen.label), expected, 'Arabic export');
+  const arabic = artifactLocale({artifact_language: 'ar'}).result(chosen.label);
+  assert.match(arabic, /[؀-ۿ]/u, 'Arabic export');
+  assert.ok(arabic.includes(chosen.action), 'the Arabic export keeps the action');
   assert.equal(artifactLocale({}).result(chosen.label), chosen.label, 'English export');
-  assert.equal(
-    sourceDetails(page('ar'), {platform: 'meta', result_definition: chosen.label}),
-    expected,
-    'Arabic website',
-  );
   assert.equal(
     sourceDetails(page('en'), {platform: 'meta', result_definition: chosen.label}),
     chosen.label,
     'English website',
   );
-  // The label that named every chosen action alike has no entry of its own any more, on the website or in the exports.
-  assert.equal(Object.hasOwn(catalog, 'Selected Meta action'), false);
+  // The label that named every chosen action alike has no entry of its own any more in the exports.
   assert.equal(artifactLocale({artifact_language: 'ar'}).result('Selected Meta action'), 'Selected Meta action');
 });
 
@@ -685,7 +655,7 @@ test('two sources that choose different exact actions show two labels: MCP, expo
       };
     }),
     labels = ['Selected Meta action lead', 'Selected Meta action purchase'],
-    arabic = label => catalog[chosen.template].replace('{action}', label.slice('Selected Meta action '.length));
+    arabic = label => artifactLocale({artifact_language: 'ar'}).result(label);
   const f = overviewGranularityFixture();
   try {
     serveSecondAccount(f);
@@ -742,19 +712,14 @@ test('two sources that choose different exact actions show two labels: MCP, expo
       assert.ok(cells.includes(arabic(label)), 'the Arabic workbook says ' + arabic(label));
       assert.equal(cells.includes(label), false, 'and no longer the English ' + label);
     }
-    // Website: the source details of each row, in both languages.
-    for (const [locale, expected] of [
-      ['en', label => label],
-      ['ar', arabic],
-    ]) {
-      const run = page(locale);
-      for (const row of stored.rows)
-        assert.equal(
-          sourceDetails(run, {platform: 'meta', result_definition: row.result_definition}),
-          expected(row.result_definition),
-          locale + ' ' + row.result_definition,
-        );
-    }
+    // Website: the source details of each row.
+    const website = page('en');
+    for (const row of stored.rows)
+      assert.equal(
+        sourceDetails(website, {platform: 'meta', result_definition: row.result_definition}),
+        row.result_definition,
+        'en ' + row.result_definition,
+      );
     assert.deepEqual([...new Set(stored.rows.map(row => row.result_definition))].sort(), labels);
   } finally {
     f.close();

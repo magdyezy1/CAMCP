@@ -6,7 +6,6 @@
 // access. The remedy is LinkedIn's own (src/linkedin-remedies.ts); the website's source card reads the same text.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
 import {Store} from '../dist/src/store.js';
 import {Registry} from '../dist/src/catalog.js';
 import {MirrorService} from '../dist/src/service.js';
@@ -16,7 +15,6 @@ import {reportSourceError} from '../dist/src/report-errors.js';
 import {providerRemedy} from '../dist/src/provider-remedies.js';
 import {assertRefused} from './helpers/assert-refused.mjs';
 
-const catalog = JSON.parse(readFileSync('web/locales/ar.json', 'utf8'));
 const actor = {tenantId: 'synthetic-empty-ambiguous', userId: 'owner', role: 'admin'},
   connectionId = 'aaaaaaaa-1111-4111-8111-111111111111';
 const day = offset => new Date(Date.now() - offset * 86400000).toISOString().slice(0, 10);
@@ -124,16 +122,4 @@ test('every other provider-data code keeps its retry action, on the MCP error an
     const card = reportSourceError(new MirrorError(code, 'm', {}, 502), {platform: 'tiktok', account_id: '7'});
     assert.equal(card.next_action, providerDataAction, code);
   }
-});
-
-test('the remedy has Arabic that keeps the names it uses, in the catalogue the website loads', () => {
-  const {action} = providerRemedy('REPORT_EMPTY_AMBIGUOUS', {});
-  assert.ok(Object.hasOwn(catalog, action), 'Arabic for the remedy');
-  assert.match(catalog[action], /\p{Script=Arabic}/u);
-  for (const token of ['LinkedIn', 'adAnalytics']) assert.ok(catalog[action].includes(token), token);
-  // The text it replaced (which named a tool and an action) is no longer in the catalogue.
-  assert.deepEqual(
-    Object.keys(catalog).filter(key => key.startsWith('No rows cannot tell no activity from missing reporting access')),
-    [action],
-  );
 });

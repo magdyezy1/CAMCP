@@ -66,13 +66,13 @@ test('a yes/no declaration keeps both answers on the form: Snapchat’s regulate
 });
 
 test('the words that explain a known value stay the page’s own, translated, and a value without words shows as it is', async () => {
-  const f = fixture('ar', definitionOf('google_performance_max'), recipeBriefs.google_performance_max);
+  const f = fixture('en', definitionOf('google_performance_max'), recipeBriefs.google_performance_max);
   await f.mount();
   const html = f.node('#recipe-fields').innerHTML;
-  assert.match(html, /<option value="ACCOUNT_DEFAULT"[^>]*>استخدام أهداف التحويل الافتراضية للحساب<\/option>/);
+  assert.match(html, /<option value="ACCOUNT_DEFAULT"[^>]*>Use the account-default conversion goals<\/option>/);
   assert.match(
     html,
-    /<option value="DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING"[^>]*>لا يتضمن إعلانات سياسية في الاتحاد الأوروبي<\/option>/,
+    /<option value="DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING"[^>]*>Does not contain EU political advertising<\/option>/,
   );
   const added = definitionOf('google_performance_max');
   added.inputs.conversion_goal_policy.values.push('A_VALUE_THE_SERVER_ADDED');

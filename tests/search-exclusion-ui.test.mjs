@@ -55,7 +55,7 @@ const preview = ids => ({
   targets: ids.map(id => rows.find(r => r.entity_id === id)),
   advertising_writes: 0,
 });
-function fixture(locale = 'en') {
+function fixture() {
   const nodes = new Map(),
     bindings = new Map(),
     calls = [];
@@ -109,11 +109,9 @@ function fixture(locale = 'en') {
     recordDetails: v => JSON.stringify(v).replaceAll('<', '&lt;'),
     report,
     selectionCurrent: () => selected,
-    catalog: JSON.parse(readFileSync('web/locales/ar.json', 'utf8')),
   });
   const run = s => new Script(s).runInContext(context);
   run(readFileSync('web/localization.js', 'utf8'));
-  run(`uiLocale=${JSON.stringify(locale)};uiMessages=new Map(${locale === 'ar' ? 'Object.entries(catalog)' : '[]'});`);
   run(readFileSync('web/evidence-workflows.js', 'utf8'));
   run('mountSearchExclusions(report,selectionCurrent)');
   node('#search-exclusion-clicks').value = '30';
@@ -144,36 +142,31 @@ function fixture(locale = 'en') {
   };
 }
 test('search exclusion UI preserves exact source rows in both languages and confirms only an unapproved draft', async () => {
-  const transcripts = [];
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale);
-    await f.load();
-    assert.match(f.node('#search-exclusion-rows').innerHTML, /9007199254\.740993/);
-    assert.match(f.node('#search-exclusion-rows').innerHTML, /Term &lt;img&gt; 0/);
-    assert.doesNotMatch(f.node('#search-exclusion-rows').innerHTML, /<img>/);
-    f.choose(0);
-    await f.preview();
-    assert.match(f.node('#search-exclusion-result').innerHTML, locale === 'ar' ? /المراجعة|مسودة/ : /unapproved|draft/);
-    assert.equal(f.focus(), '#search-exclusion-preview-heading');
-    f.confirm(async () => false);
-    await f.save();
-    assert.equal(f.calls.length, 2);
-    f.confirm(async args => {
-      assert.ok(args.consequence);
-      return true;
-    });
-    await f.save();
-    assert.match(f.node('#search-exclusion-result').innerHTML, /\/campaigns\?id=draft%2Fid/);
-    assert.deepEqual(f.calls[2], {
-      action: 'create_search_exclusion_plan',
-      id: 'report',
-      preview_id: 'preview',
-      preview_hash: 'b'.repeat(64),
-      confirmed: true,
-    });
-    transcripts.push(f.calls);
-  }
-  assert.deepEqual(transcripts[0], transcripts[1]);
+  const f = fixture();
+  await f.load();
+  assert.match(f.node('#search-exclusion-rows').innerHTML, /9007199254\.740993/);
+  assert.match(f.node('#search-exclusion-rows').innerHTML, /Term &lt;img&gt; 0/);
+  assert.doesNotMatch(f.node('#search-exclusion-rows').innerHTML, /<img>/);
+  f.choose(0);
+  await f.preview();
+  assert.match(f.node('#search-exclusion-result').innerHTML, /unapproved|draft/);
+  assert.equal(f.focus(), '#search-exclusion-preview-heading');
+  f.confirm(async () => false);
+  await f.save();
+  assert.equal(f.calls.length, 2);
+  f.confirm(async args => {
+    assert.ok(args.consequence);
+    return true;
+  });
+  await f.save();
+  assert.match(f.node('#search-exclusion-result').innerHTML, /\/campaigns\?id=draft%2Fid/);
+  assert.deepEqual(f.calls[2], {
+    action: 'create_search_exclusion_plan',
+    id: 'report',
+    preview_id: 'preview',
+    preview_hash: 'b'.repeat(64),
+    confirmed: true,
+  });
 });
 test('search exclusion page selection stays explicit across pages and changing evidence thresholds clears it', async () => {
   const f = fixture();

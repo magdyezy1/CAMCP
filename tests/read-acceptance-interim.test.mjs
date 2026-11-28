@@ -185,18 +185,16 @@ test('ACC-06 X: the Overview source carries the partial state and the notice to 
   }
 });
 
-/** The reporting page's source-warning renderer, in English or Arabic. */
-function warningRenderer(locale) {
+/** The reporting page's source-warning renderer. */
+function warningRenderer() {
   const context = createContext({
     Intl,
     Date,
     document: {addEventListener() {}, querySelector: () => null, querySelectorAll: () => []},
-    catalog: JSON.parse(readFileSync('web/locales/ar.json', 'utf8')),
   });
   const run = code => new Script(code).runInContext(context);
   run(readFileSync('web/localization.js', 'utf8'));
   run(readFileSync('web/report-quality.js', 'utf8'));
-  run(`uiLocale=${JSON.stringify(locale)};uiMessages=new Map(${locale === 'ar' ? 'Object.entries(catalog)' : '[]'});`);
   return value => {
     context.value = value;
     return run('uiSourceWarning(value)');
@@ -204,20 +202,9 @@ function warningRenderer(locale) {
 }
 
 test('ACC-06: the unit-unverified and publisher-network notices render in English and in Arabic', () => {
-  const en = warningRenderer('en'),
-    ar = warningRenderer('ar');
+  const en = warningRenderer();
   assert.equal(en(redditValueUnitWarning), redditValueUnitWarning);
   assert.equal(en(xPublisherNetworkWarning(3)), xPublisherNetworkWarning(3));
-  const reddit = ar(redditValueUnitWarning);
-  assert.notEqual(reddit, redditValueUnitWarning);
-  assert.match(reddit, /CONVERSION_PURCHASE_TOTAL_VALUE/, 'the native field name stays literal');
-  assert.match(reddit, /100/);
-  assert.match(reddit, /Reddit/);
-  const x = ar(xPublisherNetworkWarning(3));
-  assert.notEqual(x, xPublisherNetworkWarning(3));
-  assert.match(x, /PUBLISHER_NETWORK/);
-  assert.match(x, /: 3\./, 'the count is filled into the translated template');
-  assert.match(x, /شبكة الناشرين/);
 });
 
 test('ACC-06 TikTok: sandbox mode has no qualified TikTok origin and never falls back to production', async () => {

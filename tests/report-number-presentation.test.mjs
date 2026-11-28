@@ -10,7 +10,6 @@ import {rememberAccountMetadata} from '../dist/src/account-metadata.js';
 import {reportTable, sheetsPresentationRequests} from '../dist/src/google-sheets.js';
 import {granularConfig, granularSource, overviewGranularityFixture} from './fixtures/overview-granularity-data.mjs';
 
-const arabic = JSON.parse(readFileSync('web/locales/ar.json', 'utf8'));
 const esc = value =>
   String(value ?? '')
     .replaceAll('&', '&amp;')
@@ -21,10 +20,6 @@ const esc = value =>
 function localization(locale = 'en', extra = {}) {
   const context = createContext({Intl, Date, URLSearchParams, esc, document: {addEventListener() {}}, ...extra});
   new Script(readFileSync('web/localization.js', 'utf8')).runInContext(context);
-  if (locale === 'ar') {
-    context.catalog = arabic;
-    new Script("uiLocale='ar';uiMessages=new Map(Object.entries(catalog))").runInContext(context);
-  }
   return {context, run: code => new Script(code).runInContext(context)};
 }
 
@@ -54,9 +49,6 @@ test('RPT-05: currencies use their own minor units and exact decimal strings kee
     f.run("uiDecimalMarkup('12.3456', {minorUnitsOf: 'USD'})"),
     '<data value="12.3456" title="12.3456">12.35</data>',
   );
-  const ar = localization('ar');
-  assert.doesNotMatch(ar.run("uiDecimal('1234.5678', {currency: 'KWD'})"), /[٠-٩]/, 'Latin digits (D27)');
-  assert.match(ar.run("uiDecimal('1234.5678', {currency: 'KWD'})"), /1,234\.568/);
 });
 
 function overview(metrics = {}) {

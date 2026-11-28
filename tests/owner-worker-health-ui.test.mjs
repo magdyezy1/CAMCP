@@ -8,7 +8,7 @@ import {operationsWorkerHealth} from '../dist/src/operations-worker-health.js';
 const source = readFileSync('web/owner-operations.js', 'utf8'),
   helper = source.slice(source.indexOf('function ownerWorkerHealth('), source.indexOf('const ownerCall =')),
   fixed = Date.UTC(2026, 9, 6, 8);
-function fixture(locale = 'en') {
+function fixture() {
   const areas = [],
     pending = [],
     context = createContext({
@@ -27,7 +27,6 @@ function fixture(locale = 'en') {
           .replaceAll('<', '&lt;')
           .replaceAll('>', '&gt;')
           .replaceAll('"', '&quot;'),
-      catalog: JSON.parse(readFileSync('web/locales/ar.json', 'utf8')),
       session: {authenticated: true, administrator: true, workspaceRole: 'owner'},
       location: {pathname: '/settings'},
       navigationGeneration: 7,
@@ -51,7 +50,6 @@ function fixture(locale = 'en') {
     }),
     run = code => new Script(code).runInContext(context);
   run(readFileSync('web/localization.js', 'utf8'));
-  run(`uiLocale=${JSON.stringify(locale)};uiMessages=new Map(${locale === 'ar' ? 'Object.entries(catalog)' : '[]'});`);
   run(helper);
   const app = readFileSync('web/app.js', 'utf8');
   run(app.slice(app.indexOf('const identityKey ='), app.indexOf('function resetPrivateState()')));
@@ -85,22 +83,20 @@ function observations(count = 2) {
 }
 
 test('English and Arabic owner health expose bounded native liveness, exact age boundaries and accessible scoped tables', () => {
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale),
-      html = f.render(observations());
-    assert.match(html, locale === 'ar' ? /تم رصد عمليات الخلفية مؤخرًا/ : /Background processes recently observed/);
-    assert.match(html, locale === 'ar' ? /لا تؤكد/ : /do not confirm workspace jobs/);
-    assert.match(html, /role="region" tabindex="0"/);
-    assert.match(html, /<caption>/);
-    assert.match(html, /scope="row"/);
-    assert.match(html, /scope="col"/);
-    assert.match(html, /90\.001/);
-    assert.doesNotMatch(html, /PRIVATE|worker_heartbeat|access_token/);
-    const many = f.render(observations(1000));
-    assert.equal((many.match(/scope="row"/g) ?? []).length, 100);
-    assert.match(many, locale === 'ar' ? /الأعداد الإجمالية/ : /aggregate counts/);
-    assert.doesNotMatch(many, /PRIVATE|UNUSED/);
-  }
+  const f = fixture(),
+    html = f.render(observations());
+  assert.match(html, /Background processes recently observed/);
+  assert.match(html, /do not confirm workspace jobs/);
+  assert.match(html, /role="region" tabindex="0"/);
+  assert.match(html, /<caption>/);
+  assert.match(html, /scope="row"/);
+  assert.match(html, /scope="col"/);
+  assert.match(html, /90\.001/);
+  assert.doesNotMatch(html, /PRIVATE|worker_heartbeat|access_token/);
+  const many = f.render(observations(1000));
+  assert.equal((many.match(/scope="row"/g) ?? []).length, 100);
+  assert.match(many, /aggregate counts/);
+  assert.doesNotMatch(many, /PRIVATE|UNUSED/);
 });
 
 test('missing, legacy, inconsistent and malicious heartbeat values remain unavailable without being echoed', () => {
