@@ -113,6 +113,8 @@ export function spendConfirmationError(plan: CompiledRequest, state?: readonly u
   // The owner's decision of 2026-11-19 (R2.5 field fix r25-field-pausedspend): children created under a parent the review reads PAUSED can
   // start no spend. Only when a state is given; the provider decides, and answers true only for a request that holds creates alone.
   if (state !== undefined && providerHooks(plan.gateway)?.writes?.pausedChildCreation?.(plan, state)) return undefined;
+  // A removal of what the state reads as unused changes no spend (Google's budgets no campaign uses, r25-fr-live-gaps g2). Still destructive: its confirmation stays.
+  if (state !== undefined && providerHooks(plan.gateway)?.writes?.inertRemoval?.(plan, state)) return undefined;
   const spend = familyOf(plan)?.spendConfirmation;
   if (spend?.needed(plan))
     return new MirrorError(
