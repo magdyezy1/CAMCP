@@ -1,9 +1,9 @@
 'use strict';
 // DOC-03: the members-only Help page. The /help page the server sends a signed-in member carries the owner guide in a
-// hidden element (server/help-routes.ts), built at build time from docs/owner/ and docs/owner/ar/ as escaped HTML
-// (tools/help-pages.mjs). This module shows the guide in the interface language and hides it on every other page. It
-// writes no markup besides the page heading, so the guide never passes through a script. A visitor who is not signed
-// in goes to sign-in first, and comes back here.
+// hidden element (server/help-routes.ts), built at build time from docs/owner/ as escaped HTML (tools/help-pages.mjs).
+// This module shows the guide on this page and hides it on every other page. It writes no markup besides the page
+// heading, so the guide never passes through a script. A visitor who is not signed in goes to sign-in first, and comes
+// back here.
 const helpReloadKey = 'amcp.help.reload';
 function helpGuideElement() {
   return document.getElementById('help-guide');
@@ -61,9 +61,6 @@ async function renderHelp() {
     sessionStorage.removeItem(helpReloadKey);
   } catch {}
   setHtml(content, heading);
-  const language = guide.querySelector('[data-help-language="' + uiLocale + '"]') ? uiLocale : 'en';
-  for (const part of guide.querySelectorAll('[data-help-language]'))
-    part.hidden = part.dataset.helpLanguage !== language;
   guide.hidden = false;
 }
 AMCP.routes.register('/help', {render: renderHelp});

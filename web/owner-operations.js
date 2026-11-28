@@ -329,7 +329,7 @@ function ownerServiceTimings(timing) {
     workspace: 'Workspace',
     campaign: 'Campaign plans',
     analysis: 'Reporting analysis',
-    // The page's canonical name (WEB-06); "Reporting Overview" had no Arabic (design review 2026-10).
+    // The page's canonical name (WEB-06).
     overview: 'Report builder',
     preview: 'Ad previews',
     media: 'Creative preparation',

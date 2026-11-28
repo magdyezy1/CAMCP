@@ -1,7 +1,7 @@
 // CMP-07: google_serving_diagnostics. A synthetic Google customer answers the fixed GAQL projections; nothing reaches
 // Google. Every primary status and reason of the pinned v25 schema passes through as its native symbol and renders with
-// an explanation in English and Arabic; a symbol a later version adds lands in the unknown bucket as itself; policy
-// evidence is never returned; incomplete, foreign or malformed pages are refused.
+// an explanation; a symbol a later version adds lands in the unknown bucket as itself; policy evidence is never
+// returned; incomplete, foreign or malformed pages are refused.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -291,63 +291,56 @@ test('incomplete, foreign or malformed pages and unqualified options are refused
   assert.equal(f.requests.length, 0, 'option refusals happen before any read');
 });
 
-for (const locale of ['en', 'ar']) {
-  test(
-    'serving diagnostics ' + locale + ' render every pinned status and reason with its explanation and native symbol',
-    () => {
-      const ui = accountWorkflowFixture(locale),
-        catalog = JSON.parse(readFileSync('web/locales/ar.json', 'utf8')),
-        labels = ui.run('servingLabels');
-      const symbols = new Set([
-        ...servingLevels.flatMap(l => [
-          ...googleServingEnums[l].primary_status,
-          ...googleServingEnums[l].primary_status_reasons,
-        ]),
-        ...googleServingEnums.approval_status,
-        ...googleServingEnums.review_status,
-        ...googleServingEnums.policy_topic_type,
-        ...googleServingEnums.ad_strength,
-      ]);
-      for (const s of symbols) {
-        assert.ok(Object.hasOwn(labels, s), 'an explanation for ' + s);
-        assert.ok(catalog[labels[s]], 'Arabic for ' + labels[s]);
-      }
-      // One row per level carrying every reason of that level.
-      ui.context.serving = {
-        has_more: true,
-        rows: servingLevels.map(level => ({
-          level,
-          id: '1',
-          name: 'Native <img onerror=bad>',
-          primary_status: googleServingEnums[level].primary_status.at(-1),
-          primary_status_reasons: [...googleServingEnums[level].primary_status_reasons, 'A_REASON_FROM_V26'],
-          unknown_symbols: ['A_REASON_FROM_V26'],
-          ...(level === 'ad'
-            ? {
-                ad_strength: 'POOR',
-                policy: {
-                  approval_status: 'DISAPPROVED',
-                  review_status: 'REVIEWED',
-                  topics: [{topic: 'T', type: 'LIMITED'}],
-                },
-                action_items: ['Native <script> suggestion'],
-              }
-            : {}),
-        })),
-      };
-      const html = ui.run('servingDiagnosticsView(serving)');
-      for (const level of servingLevels)
-        for (const s of googleServingEnums[level].primary_status_reasons) {
-          assert.ok(html.includes(`<code dir="ltr">${s}</code>`), s + ' is shown literally');
-          const label = locale === 'ar' ? catalog[labels[s]] : labels[s];
-          assert.ok(html.includes(label), s + ' has its ' + locale + ' explanation');
-        }
-      assert.match(html, /A_REASON_FROM_V26/);
-      assert.match(html, locale === 'ar' ? /غير مسمّى في هذا الإصدار من AMCP/ : /Not named by this version of AMCP/);
-      assert.match(html, locale === 'ar' ? /تشخيص العرض في Google/ : /Google serving diagnostics/);
-      assert.match(html, /Native &lt;img onerror=bad&gt;/);
-      assert.match(html, /Native &lt;script&gt; suggestion/);
-      assert.doesNotMatch(html, /<img|<script/);
-    },
-  );
-}
+test('serving diagnostics en render every pinned status and reason with its explanation and native symbol', () => {
+  const ui = accountWorkflowFixture(),
+    labels = ui.run('servingLabels');
+  const symbols = new Set([
+    ...servingLevels.flatMap(l => [
+      ...googleServingEnums[l].primary_status,
+      ...googleServingEnums[l].primary_status_reasons,
+    ]),
+    ...googleServingEnums.approval_status,
+    ...googleServingEnums.review_status,
+    ...googleServingEnums.policy_topic_type,
+    ...googleServingEnums.ad_strength,
+  ]);
+  for (const s of symbols) {
+    assert.ok(Object.hasOwn(labels, s), 'an explanation for ' + s);
+  }
+  // One row per level carrying every reason of that level.
+  ui.context.serving = {
+    has_more: true,
+    rows: servingLevels.map(level => ({
+      level,
+      id: '1',
+      name: 'Native <img onerror=bad>',
+      primary_status: googleServingEnums[level].primary_status.at(-1),
+      primary_status_reasons: [...googleServingEnums[level].primary_status_reasons, 'A_REASON_FROM_V26'],
+      unknown_symbols: ['A_REASON_FROM_V26'],
+      ...(level === 'ad'
+        ? {
+            ad_strength: 'POOR',
+            policy: {
+              approval_status: 'DISAPPROVED',
+              review_status: 'REVIEWED',
+              topics: [{topic: 'T', type: 'LIMITED'}],
+            },
+            action_items: ['Native <script> suggestion'],
+          }
+        : {}),
+    })),
+  };
+  const html = ui.run('servingDiagnosticsView(serving)');
+  for (const level of servingLevels)
+    for (const s of googleServingEnums[level].primary_status_reasons) {
+      assert.ok(html.includes(`<code dir="ltr">${s}</code>`), s + ' is shown literally');
+      const label = labels[s];
+      assert.ok(html.includes(label), s + ' has its en explanation');
+    }
+  assert.match(html, /A_REASON_FROM_V26/);
+  assert.match(html, /Not named by this version of AMCP/);
+  assert.match(html, /Google serving diagnostics/);
+  assert.match(html, /Native &lt;img onerror=bad&gt;/);
+  assert.match(html, /Native &lt;script&gt; suggestion/);
+  assert.doesNotMatch(html, /<img|<script/);
+});

@@ -121,7 +121,7 @@ export function mergeMetricRounding(records: unknown[]): Record<string, JsonRoun
         if (Number.isSafeInteger(entry?.rows_rounded)) counts[metric] = (counts[metric] ?? 0) + entry.rows_rounded;
   return metricRoundingRecord(counts);
 }
-/** Disclosed wherever retained evidence carrying semantics.metric_rounding feeds a model. Arabic copy: web/locales/ar.json. */
+/** Disclosed wherever retained evidence carrying semantics.metric_rounding feeds a model. */
 export const metricRoundingLimitation =
   'Provider values with more than nine decimal places were rounded half to even to nine places. Each rounded value differs from the provider value by at most 0.0000000005, so totals can differ slightly from provider totals.';
 type JsonRounding = {places: number; rule: string; rows_rounded: number};

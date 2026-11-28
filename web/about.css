@@ -80,9 +80,6 @@ main {
   color: var(--iris-700);
   text-decoration-thickness: 2px;
 }
-.about-header .language-control select {
-  min-height: 44px;
-}
 /* The Appearance control; About takes every colour from tokens and loads no theme.css (WEB-07). */
 .theme-control {
   display: inline-flex;
@@ -278,11 +275,6 @@ main {
   margin-inline-start: auto;
   gap: 18px;
 }
-.about-language-status {
-  margin-inline: auto;
-  padding-inline: 20px;
-  color: var(--danger);
-}
 .skip {
   position: fixed;
   inset-inline-start: 12px;
@@ -322,9 +314,6 @@ main {
     margin-inline-start: 0;
     justify-content: space-between;
     gap: 8px;
-  }
-  .about-header .language-control {
-    margin-inline-start: auto;
   }
   .about-footer nav {
     width: 100%;

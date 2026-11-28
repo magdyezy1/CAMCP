@@ -1,8 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import fs from 'node:fs';
-import {inspectBackendContractFailures} from '../tools/check-locales.mjs';
 import {providerAdapters, retiredActionProviders} from '../dist/src/provider-adapters.js';
 import {providerHooks, providerJobFamilies, registeredProviderHooks} from '../dist/src/provider-hooks.js';
 import {
@@ -712,13 +710,9 @@ test('the parameter tables and checks answer every gateway, action and top-level
     }
 });
 
-test('the refusal a moved parameter rule raises is still a reason the localization inventory owns', () => {
-  // Regression (wave 4c round 6): LinkedIn's body-format refusal left src/parameters.ts as a string fact, which the
-  // inventory of directly owned reasons (and so its Arabic check) no longer saw; its adapter constructs it now.
+test('LinkedIn refuses a form body format with its own sentence and names the parameter', () => {
+  // LinkedIn's body-format refusal left src/parameters.ts as a string fact; its adapter constructs it now.
   const reason = 'LinkedIn form query tunneling is not implemented; use JSON requests.';
-  const owned = file => inspectBackendContractFailures(fs.readFileSync(file, 'utf8'), file);
-  assert.ok(owned('src/linkedin-adapter.ts').has(reason));
-  assert.ok(!owned('src/parameters.ts').has(reason));
   const refused = outcome(() =>
     nativeTopLevel('linkedin_native_action', {path: '/rest/adAccounts/{account_id}', raw: {}}, {body_format: 'form'}),
   );

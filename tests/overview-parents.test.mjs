@@ -393,7 +393,7 @@ test('RPT-07: Snapchat ad-squad detail offers the campaigns of the newest readab
   }
 });
 
-test('RPT-07: the optional campaign reference preserves dated native IDs and escaped names in English and Arabic', () => {
+test('RPT-07: the optional campaign reference preserves dated native IDs and escaped names', () => {
   const html = (locale, account) => {
     const ctx = createContext({
       document: {addEventListener() {}},
@@ -406,10 +406,6 @@ test('RPT-07: the optional campaign reference preserves dated native IDs and esc
       reportDay: day => 'DAY(' + day + ')',
     });
     new Script(readFileSync('web/localization.js', 'utf8')).runInContext(ctx);
-    if (locale === 'ar') {
-      ctx.catalog = JSON.parse(readFileSync('web/locales/ar.json', 'utf8'));
-      new Script("uiLocale='ar';uiMessages=new Map(Object.entries(catalog))").runInContext(ctx);
-    }
     const source = readFileSync('web/reporting-overview.js', 'utf8'),
       start = source.indexOf('function reportParentChoices(');
     new Script(source.slice(start, source.indexOf('\n}\n', start) + 3)).runInContext(ctx);
@@ -433,7 +429,6 @@ test('RPT-07: the optional campaign reference preserves dated native IDs and esc
   assert.match(en, /<bdi dir="auto" data-native>Spring &lt;launch&gt;<\/bdi>/);
   assert.match(en, /<bdi dir="auto" data-native>33333333-3333-4333-8333-000000000003<\/bdi>/);
   assert.match(en, /Campaign IDs from the report of DAY\(2026-09-03\)/);
-  assert.match(html('ar', account), /معرّفات الحملات من تقرير DAY\(2026-09-03\)/);
   assert.doesNotMatch(en, /<input|<select|required|data-report-parent/);
   const plain = html('en', {connection_id: 'c', account_id: 'a', parent_campaigns: null});
   assert.equal(plain, '');

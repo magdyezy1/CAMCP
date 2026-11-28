@@ -6,8 +6,8 @@ import {catalogDestinations} from '../dist/src/catalog-destinations.js';
 import {accountWorkflowFixture} from './fixtures/account-workflows-ui.mjs';
 import {xImportProduct, xImportInput} from './fixtures/x-catalog-import-data.mjs';
 const plain = value => JSON.parse(JSON.stringify(value));
-async function fixture(locale = 'en', product = xImportProduct()) {
-  const f = accountWorkflowFixture(locale);
+async function fixture(product = xImportProduct()) {
+  const f = accountWorkflowFixture();
   f.context.platforms.push({
     id: 'x',
     gateway: 'x_ads_native_action',
@@ -25,36 +25,28 @@ async function fixture(locale = 'en', product = xImportProduct()) {
   return {...f, form, product};
 }
 
-test('X import renderer offers exact destination fields and bilingual source/native prices before optional current comparison', async () => {
-  const transcripts = [];
-  for (const locale of ['en', 'ar']) {
-    const f = await fixture(locale, xImportProduct({price: '999999999999.000002', name: 'Original <label>'}));
-    assert.match(f.node('content').innerHTML, /value="1">x/);
-    assert.match(
-      f.node('#catalog-destination-help').innerHTML,
-      locale === 'ar' ? /الوصف النصي/ : /plain text description/,
-    );
-    assert.equal(f.calls.length, 0);
-    await f.bindings.get('#catalog-import')(f.form);
-    const html = f.node('#catalog-preview').innerHTML;
-    assert.match(html, /999999999999\.000002 SAR/);
-    assert.match(html, /000002/);
-    assert.match(html, /Original &lt;label&gt;/);
-    assert.doesNotMatch(html, /<label>Original/);
-    assert.equal(f.bindings.has('#compare-catalog-products'), true);
-    assert.match(html, /scope="col"/);
-    assert.match(html, /tabindex="0"/);
-    assert.match(html, locale === 'ar' ? /وصول مبكر|المبكر/ : /early-access/);
-    f.respond(() => ({id: 'saved / x'}));
-    await f.bindings.get('#create-catalog-plan')();
-    assert.equal(f.calls[1].action, 'catalog_plan');
-    assert.equal(f.calls[1].products[0].retailer_id, '001');
-    assert.equal(f.calls[1].products[0].price, '999999999999.000002');
-    assert.equal(f.calls[1].confirmed, undefined);
-    assert.deepEqual(f.visits, ['/campaigns?id=saved%20%2F%20x']);
-    transcripts.push(f.calls);
-  }
-  assert.deepEqual(transcripts[0], transcripts[1]);
+test('X import renderer offers exact destination fields and source/native prices before optional current comparison', async () => {
+  const f = await fixture(xImportProduct({price: '999999999999.000002', name: 'Original <label>'}));
+  assert.match(f.node('content').innerHTML, /value="1">x/);
+  assert.match(f.node('#catalog-destination-help').innerHTML, /plain text description/);
+  assert.equal(f.calls.length, 0);
+  await f.bindings.get('#catalog-import')(f.form);
+  const html = f.node('#catalog-preview').innerHTML;
+  assert.match(html, /999999999999\.000002 SAR/);
+  assert.match(html, /000002/);
+  assert.match(html, /Original &lt;label&gt;/);
+  assert.doesNotMatch(html, /<label>Original/);
+  assert.equal(f.bindings.has('#compare-catalog-products'), true);
+  assert.match(html, /scope="col"/);
+  assert.match(html, /tabindex="0"/);
+  assert.match(html, /early-access/);
+  f.respond(() => ({id: 'saved / x'}));
+  await f.bindings.get('#create-catalog-plan')();
+  assert.equal(f.calls[1].action, 'catalog_plan');
+  assert.equal(f.calls[1].products[0].retailer_id, '001');
+  assert.equal(f.calls[1].products[0].price, '999999999999.000002');
+  assert.equal(f.calls[1].confirmed, undefined);
+  assert.deepEqual(f.visits, ['/campaigns?id=saved%20%2F%20x']);
 });
 
 test('X source mapping requires explicit native fields and keeps unused supplier columns local', async () => {

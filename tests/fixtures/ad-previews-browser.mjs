@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 
 // The Preview your ads panel in a real browser (audit F-L3-05 and F-L3-06): Load more appends instead of rewriting, keeps
 // the reader's place, announces only how many previews came, and keeps the list when it fails. Every provider answer is
@@ -12,7 +11,6 @@ export const adPreviewsConnection = {
 };
 const ads = Array.from({length: 11}, (_, i) => ({
   id: String(9001 + i),
-  // One word, so that an Arabic page has no run of Latin words to count as untranslated text.
   name: 'Synthetic' + (i + 1),
   account_id: adPreviewsConnection.account,
   effective_status: 'ACTIVE',
@@ -77,13 +75,8 @@ export function adPreviewsProvider(native) {
  * live region holds one short message, not the rows; a failed Load more keeps the rows and focus on the button and says
  * why in an alert beside it; Start again lists the selection from its first page.
  */
-export async function exerciseAdPreviews({page, site, locale, result, checks, catalogPath = 'web/locales/ar.json'}) {
-  const catalog = JSON.parse(fs.readFileSync(catalogPath, 'utf8')),
-    say = (message, count) => {
-      const shown = locale === 'ar' ? catalog[message] : message;
-      assert.equal(typeof shown, 'string', 'The Arabic catalog holds ' + message);
-      return shown.replace('{count}', String(count));
-    },
+export async function exerciseAdPreviews({page, site, locale, result, checks}) {
+  const say = (message, count) => message.replace('{count}', String(count)),
     form = page.locator('#preview-form'),
     status = page.locator('#preview-status'),
     more = page.locator('#preview-load-more'),

@@ -1,11 +1,4 @@
 'use strict';
-function render() {
-  applyUILocale();
-  document.getElementById('about-language-status').textContent = '';
-}
-function toast(message) {
-  document.getElementById('about-language-status').textContent = message;
-}
 // The page ships with sign-in calls to action, which are true without JavaScript. They offer sign-up only when this
 // deployment says a new person can complete one (WEB-02).
 async function applyRegistration() {
@@ -27,6 +20,4 @@ async function applyRegistration() {
   for (const note of document.querySelectorAll('[data-registration-note]')) note.hidden = true;
   applyUILocale();
 }
-// localization.js already handles the language select; a second handler here changed the language twice (WEB-05).
-initializeUILocale();
 applyRegistration();

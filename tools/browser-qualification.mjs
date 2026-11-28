@@ -118,22 +118,20 @@ const sorted = map => Object.fromEntries(Object.entries(map).sort(([a], [b]) => 
 
 /**
  * What a run actually covered, instead of one headline case count: distinct scenarios (a fixture kind on a route),
- * presentation variants (language × width × appearance), WCAG rules left incomplete (manual review) or violated, per
- * rule and including intermediate dialog and alert states, Arabic leaks per route against the committed ratchet, write
- * journey outcomes, the fixture's own synthetic writes, and focus rings measured.
+ * presentation variants (width × appearance), WCAG rules left incomplete (manual review) or violated, per
+ * rule and including intermediate dialog and alert states, write journey outcomes, the fixture's own synthetic writes,
+ * and focus rings measured.
  */
-export function summarizeBrowserEvidence(evidence, baseline, env = process.env) {
+export function summarizeBrowserEvidence(evidence, env = process.env) {
   const cases = Array.isArray(evidence?.cases) ? evidence.cases : [],
     scenarios = new Set(),
     kinds = new Set(),
     variants = new Set(),
     incomplete = {},
     violations = {},
-    leaks = {},
     outcomes = {},
     focus = {measured: 0, below_threshold: 0, without_indicator: 0, not_focus_visible: 0},
-    intermediate = {},
-    intermediateLeaks = {};
+    intermediate = {};
   let passed = 0,
     synthetic = 0,
     providerWrites = 0,
@@ -142,7 +140,7 @@ export function summarizeBrowserEvidence(evidence, baseline, env = process.env) 
     if (item.passed === true) passed++;
     kinds.add(item.kind);
     scenarios.add(item.kind + ' ' + item.route);
-    variants.add([item.locale, item.width, item.appearance ?? 'light'].join('/'));
+    variants.add([item.width, item.appearance ?? 'light'].join('/'));
     const states = [
       item.wcag_initial,
       item.wcag_final,
@@ -154,23 +152,7 @@ export function summarizeBrowserEvidence(evidence, baseline, env = process.env) 
       if (Number.isFinite(wcag?.elapsed_ms) && (slowestWcag === null || wcag.elapsed_ms > slowestWcag.elapsed_ms))
         slowestWcag = {elapsed_ms: wcag.elapsed_ms, deadline_ms: wcag.deadline_ms ?? null, case: item.id ?? null};
     }
-    for (const state of item.intermediate_states ?? []) {
-      increment(intermediate, state.state);
-      // Dialogs, alerts and outcomes are probed too; they are reported per state, outside the per-route ratchet.
-      if (state.arabic_leaks) {
-        const entry = (intermediateLeaks[item.kind + ' ' + state.state] ??= {cases: 0, max: 0, total: 0});
-        entry.cases++;
-        entry.max = Math.max(entry.max, state.arabic_leaks.count);
-        entry.total += state.arabic_leaks.count;
-      }
-    }
-    if (item.arabic_leaks) {
-      // The ratchet key: a route of the empty workspace, or a populated fixture kind on its route.
-      const route = (leaks[item.leak_route ?? item.route] ??= {cases: 0, max: 0, total: 0});
-      route.cases++;
-      route.max = Math.max(route.max, item.arabic_leaks.count);
-      route.total += item.arabic_leaks.count;
-    }
+    for (const state of item.intermediate_states ?? []) increment(intermediate, state.state);
     synthetic += Number.isInteger(item.synthetic_writes) ? item.synthetic_writes : 0;
     providerWrites += Number.isInteger(item.provider_writes) ? item.provider_writes : 0;
     for (const journey of item.write_journeys ?? []) increment(outcomes, journey.outcome);
@@ -182,8 +164,7 @@ export function summarizeBrowserEvidence(evidence, baseline, env = process.env) 
       else if (finding.reason === 'not_focus_visible') focus.not_focus_visible++;
     }
   }
-  const critical = baseline?.critical_routes ?? [],
-    started = Date.parse(evidence?.started_at),
+  const started = Date.parse(evidence?.started_at),
     finished = Date.parse(evidence?.finished_at),
     minutes =
       Number.isFinite(started) && Number.isFinite(finished) ? Math.round((finished - started) / 600) / 100 : null,
@@ -203,13 +184,6 @@ export function summarizeBrowserEvidence(evidence, baseline, env = process.env) 
     // The slowest automated WCAG inspection against its deadline: the margin a loaded machine has before a case fails.
     wcag_slowest_inspection: slowestWcag,
     intermediate_states: sorted(intermediate),
-    arabic_leaks_by_route: sorted(leaks),
-    arabic_leaks_by_intermediate_state: sorted(intermediateLeaks),
-    arabic_critical_routes: {
-      at_zero: critical.filter(route => leaks[route] && leaks[route].max === 0),
-      with_leaks: critical.filter(route => leaks[route]?.max > 0),
-      not_probed: critical.filter(route => !leaks[route]),
-    },
     write_journey_outcomes: sorted(outcomes),
     synthetic_writes: synthetic,
     provider_writes: providerWrites,

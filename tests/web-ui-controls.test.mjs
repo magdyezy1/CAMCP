@@ -95,7 +95,7 @@ test('tabs: roving tabindex, a tab for each panel, only the selected panel shown
   assert.equal(attr(panels[1], 'tabindex'), '0', 'a panel without a focusable control can still be reached');
 });
 
-test('tab keys: arrows move and wrap, Home and End jump, disabled tabs are skipped, right-to-left swaps the arrows', () => {
+test('tab keys: arrows move and wrap, Home and End jump, disabled tabs are skipped', () => {
   const {UI, json} = setup(),
     next = (key, index, extra = {}) =>
       json(UI.tabs.next({key, index, count: 4, enabled: [true, true, false, true], ...extra}));
@@ -106,8 +106,6 @@ test('tab keys: arrows move and wrap, Home and End jump, disabled tabs are skipp
   assert.equal(next('ArrowLeft', 3), 1);
   assert.equal(next('Home', 3), 0);
   assert.equal(next('End', 0), 3);
-  assert.equal(next('ArrowRight', 0, {rtl: true}), 3, 'in right-to-left the right arrow goes to the previous tab');
-  assert.equal(next('ArrowLeft', 0, {rtl: true}), 1);
   assert.equal(next('ArrowDown', 0), null, 'a horizontal list ignores the vertical arrows');
   assert.equal(next('ArrowDown', 0, {orientation: 'vertical'}), 1);
   assert.equal(next('ArrowUp', 0, {orientation: 'vertical'}), 3);
@@ -174,25 +172,6 @@ test('tabs in the page: arrow keys move focus and (by default) select, clicks se
   mt[1].click();
   assert.equal(attr(mt[1], 'aria-selected'), 'true');
   assert.throws(() => UI.tabs({id: 'z', label: 'Z', tabs: []}), /AMCP_UI_TABS/);
-});
-
-test('tabs in a right-to-left page: the right arrow goes to the previous tab', () => {
-  const {UI, mount, key, active} = setup(),
-    root = mount('<div dir="rtl" id="rtl"></div>');
-  root.querySelector('#rtl').innerHTML = String(
-    UI.tabs({
-      id: 'r',
-      label: 'Views',
-      tabs: [
-        {id: 'a', label: 'A', panel: 'PA'},
-        {id: 'b', label: 'B', panel: 'PB'},
-      ],
-    }),
-  );
-  const tabs = root.querySelectorAll('[role=tab]');
-  tabs[0].focus();
-  key(tabs[0], 'ArrowLeft');
-  assert.equal(active(), tabs[1], 'left is forward in right-to-left');
 });
 
 const accounts = [
@@ -523,12 +502,6 @@ test('tree keys: arrows walk the visible items, Right opens or enters, Left clos
   assert.equal(act('ArrowRight', 'm2', ['meta']), null, 'a leaf has nothing to open');
   assert.deepEqual(act('ArrowLeft', 'meta', ['meta']), {type: 'collapse', id: 'meta'});
   assert.deepEqual(act('ArrowLeft', 'm2', ['meta']), {type: 'focus', id: 'meta'});
-  assert.deepEqual(
-    act('ArrowRight', 'meta', ['meta'], {rtl: true}),
-    {type: 'collapse', id: 'meta'},
-    'right-to-left swaps Right and Left',
-  );
-  assert.deepEqual(act('ArrowLeft', 'meta', [], {rtl: true}), {type: 'expand', id: 'meta'});
   assert.deepEqual(act('Home', 'tiktok'), {type: 'focus', id: 'meta'});
   assert.deepEqual(act('End', 'meta'), {type: 'focus', id: 'tiktok'});
   assert.deepEqual(act(' ', 'm2', ['meta']), {type: 'toggle', id: 'm2'});

@@ -55,7 +55,7 @@ const calibrationMeaning =
   'The outcome capture is retained guided evidence: a new proposal can use it, and calibrate_allocation can when it covers 14–31 closed days. The realized factor is where realized conversions fell on the efficiency scale the proposal used (1.0 is the evidence period’s conversions per unit of spend).';
 const notScheduledMeaning =
   'The outcome review is scheduled once every budget step of the plan has been executed and verified by read-back.';
-/** Every authored sentence an outcome record carries to the website, which shows it in English or Arabic. */
+/** Every authored sentence an outcome record carries to the website, which shows it as written. */
 export const allocationOutcomeCopy = Object.freeze([
   ...allocationOutcomeLimitations,
   missingRowsLimitation,

@@ -5,7 +5,7 @@ import {createContext, Script} from 'node:vm';
 import {calibrateAllocation} from '../dist/src/allocation-calibration.js';
 import {calibrationNow, calibrationReport, calibrationIds} from './fixtures/allocation-calibration-data.mjs';
 
-function fixture(request, locale = 'en') {
+function fixture(request) {
   const nodes = new Map(),
     bindings = new Map(),
     events = new Map(),
@@ -52,10 +52,6 @@ function fixture(request, locale = 'en') {
     },
   });
   new Script(readFileSync('web/localization.js', 'utf8')).runInContext(context);
-  if (locale === 'ar') {
-    context.catalog = JSON.parse(readFileSync('web/locales/ar.json', 'utf8'));
-    new Script("uiLocale='ar';uiMessages=new Map(Object.entries(catalog))").runInContext(context);
-  }
   new Script(readFileSync('web/report-quality.js', 'utf8')).runInContext(context);
   new Script(readFileSync('web/report-allocation.js', 'utf8')).runInContext(context);
   context.report = calibrationReport();
@@ -112,18 +108,16 @@ test('calibration is explicit and reader-compatible, retains original IDs, and o
   assert.equal(f.calls.length, 1);
 });
 
-test('English and Arabic history renders escaped native names/IDs, exact decimals, observed sample counts and finite authored meanings', async t => {
+test('History renders escaped native names/IDs, exact decimals, observed sample counts and finite authored meanings', async t => {
   t.mock.method(Date, 'now', () => calibrationNow);
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(async () => result(), locale);
-    await f.evaluate();
-    const html = f.node('#allocation-calibration-result').innerHTML;
-    assert.match(html, /Original &lt;first&gt;/);
-    assert.match(html, /9007199254740993/);
-    assert.doesNotMatch(html, /<first>|PRIVATE-CALIBRATION/);
-    assert.match(html, locale === 'ar' ? /المعايرة التاريخية للكفاءة/ : /Historical efficiency calibration/);
-    assert.match(html, locale === 'ar' ? /ليست مستوى ثقة/ : /not a confidence level/);
-  }
+  const f = fixture(async () => result());
+  await f.evaluate();
+  const html = f.node('#allocation-calibration-result').innerHTML;
+  assert.match(html, /Original &lt;first&gt;/);
+  assert.match(html, /9007199254740993/);
+  assert.doesNotMatch(html, /<first>|PRIVATE-CALIBRATION/);
+  assert.match(html, /Historical efficiency calibration/);
+  assert.match(html, /not a confidence level/);
 });
 
 test('unknown or out-of-range historical factors stay inspectable and cannot replace planning inputs', async t => {
@@ -173,7 +167,7 @@ test('pending historical results cannot repaint or apply after selection, contro
 test('selection bounds avoid even a local reporting call and errors keep original unknown diagnostics and request IDs', async () => {
   const f = fixture(async () => {
     throw Object.assign(Error('Unfamiliar provider diagnostic <original>'), {requestId: 'calibration-request'});
-  }, 'ar');
+  });
   f.state.ids = [];
   await assert.rejects(() => f.evaluate());
   assert.equal(f.calls.length, 0);

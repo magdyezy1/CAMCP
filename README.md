@@ -7,8 +7,8 @@ before and after with its money and status effects, checked the owner's spending
 approval; it then sends the change once and reads it back. Reports keep the platform's own numbers, currency, time zone
 and attribution, and never invent zeros.
 
-**Workspace owners:** start with the [owner guide](docs/owner/README.md), also in [Arabic](docs/owner/ar/README.md):
-plain language, task by task, and what stays yours to do.
+**Workspace owners:** start with the [owner guide](docs/owner/README.md): plain language, task by task, and what stays
+yours to do.
 
 **Status.** The last deployment the owner reported is branch `Work-here`, deployed to amcp.shop through Railway on
 2026-10-18 (its [deployment record](docs/records/DEPLOYMENT-2026-10-18.md) names the revision); later commits reach

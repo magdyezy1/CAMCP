@@ -452,7 +452,7 @@ h2.report-section-label {
 .report-level-check li {
   line-height: 1.6;
 }
-/* RPT-05: native evidence rows keep their row header visible while scrolling sideways (RTL-aware). */
+/* RPT-05: native evidence rows keep their row header visible while scrolling sideways. */
 #report-native-rows .evidence-rows-table td {
   min-width: 6rem;
 }
@@ -977,8 +977,7 @@ h2.report-section-label {
   font-size: var(--type-xs);
   font-weight: 400;
 }
-/* The spend, clicks and CPC figures wrap: an Arabic currency figure ("170.30 US$") is wider than "$170.30", and the
-   unwrapped row widened a 320-pixel page to 339 (RPT-07's rendered case). */
+/* The spend, clicks and CPC figures wrap: a long currency figure widened a 320-pixel page to 339 (RPT-07's rendered case). */
 .report-summary-card > div {
   display: flex;
   flex-wrap: wrap;
@@ -1283,7 +1282,7 @@ h2.report-section-label {
   margin: 10px 0;
 }
 /* Row headers of the report table keep the look of the first data column and stay visible while the metrics scroll
-   sideways (RPT-05; inline-start, so RTL too). */
+   sideways (RPT-05). */
 .report-table tbody th {
   position: sticky;
   top: auto;
@@ -1351,10 +1350,6 @@ h2.report-section-label {
   height: 36px;
   margin-top: 14px;
   color: var(--iris);
-}
-/* Time runs from the inline start in both directions. */
-html[dir='rtl'] .report-sparkline {
-  transform: scaleX(-1);
 }
 /* RPT-05: on phones each report row reads as a card: the name, its context, a metric grid and the decision. The column
    headers stay available to assistive technology, and each value is labelled by its column. */

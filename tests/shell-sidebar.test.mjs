@@ -14,9 +14,9 @@ test('the public pages take the whole window: with the sidebar hidden the shell 
 
 // V2-WEB-03 decision 2: the sidebar and the rail. A neutral frame (no coloured sidebar), persistent on wide screens,
 // collapsing to a rail with one distinct icon per link, its state remembered; the navigation scrolls inside its own
-// column and the footer stays reachable at any height (design review: nothing is clipped at 800px in either language);
+// column and the footer stays reachable at any height (design review: nothing is clipped at 800px);
 // below 851px it is the drawer. This file reads the shipped markup, stylesheets and the shell code; the rendered checks
-// (geometry at 800px, the rail, the drawer, both languages and themes) are the runner's `shell` kind.
+// (geometry at 800px, the rail, the drawer, both themes) are the runner's `shell` kind.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -25,8 +25,7 @@ import {cssDeclarations} from '../tools/check-colours.mjs';
 
 const read = file => fs.readFileSync('web/' + file, 'utf8'),
   index = read('index.html'),
-  catalog = JSON.parse(read('locales/ar.json')),
-  sheets = ['app.css', 'identity.css', 'accessibility.css', 'localization.css', 'theme.css'];
+  sheets = ['app.css', 'identity.css', 'accessibility.css', 'theme.css'];
 // A rule for several selectors is one entry per selector (commas inside :is() and :not() are not separators).
 const splitSelectors = list => {
   const parts = [];
@@ -58,7 +57,6 @@ function shell() {
       Map,
       Set,
       document: {addEventListener() {}},
-      catalog,
       session: {authenticated: true},
       localStorage: {
         getItem: key => stored.get(key) ?? null,
@@ -185,8 +183,6 @@ test('the shell’s markup: a brand with its lockup and its icon, two navigation
     index,
     /<footer class="page-footer"><span class="footer-links">[\s\S]*?href="\/privacy"[\s\S]*?href="\/terms"/,
   );
-  for (const key of ['Your account and help', 'Collapse navigation', 'Expand navigation'])
-    assert.match(catalog[key] ?? '', /[؀-ۿ]/, key + ' has Arabic');
   // The shell's rail state starts as the default for wide windows and is set by script from there.
   assert.match(index, /<div class="app-shell" data-sidebar="full">/);
 });
@@ -233,7 +229,7 @@ test('the navigation is built as disclosure groups with real controls, and the f
     assert.ok(markup.includes(`<div class="nav-group-links" id="${controls}">`), controls);
   assert.equal((markup.match(/<a href=/g) ?? []).length, 18);
   assert.match(markup, /^<a href="\/dashboard" data-route="dashboard">/);
-  // The links name their label for the language switch, and each carries one glyph.
+  // The links carry their label as the text source, and each carries one glyph.
   for (const link of markup.matchAll(
     /<a href="[^"]+" data-route="[^"]+"><span class="nav-icon">(<svg[^>]*><path d="[^"]+"\/><\/svg>)<\/span><span class="nav-text" data-ui-text="[^"]+">/g,
   ))

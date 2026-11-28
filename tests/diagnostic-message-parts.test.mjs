@@ -16,22 +16,16 @@ test('authored diagnostic base can be translated independently while exact nativ
     base: original.message,
     suffix: '9007199254740993_NATIVE_FIELD; originalField, native_enum; payload/native (UNKNOWN_NATIVE_ENUM).',
   });
-  for (const locale of ['en', 'ar']) {
-    const f = accountWorkflowFixture(locale);
-    f.context.response = result;
-    f.context.error = f.run('requestError(response)');
-    const display = f.run('errorMessage(error)');
-    assert.ok(
-      display.includes(
-        locale === 'ar' ? f.context.catalog[original.message].replace(/\.?$/, '') : result.error.message,
-      ),
-    );
-    assert.ok(display.includes(result.meta.message_parts.suffix));
-    assert.ok(display.includes('original-request-reference'));
-    assert.equal(f.context.error.message, result.error.message);
-    assert.equal(f.context.error.details, result.error.details);
-    assert.equal(JSON.stringify(result), retained);
-  }
+  const f = accountWorkflowFixture();
+  f.context.response = result;
+  f.context.error = f.run('requestError(response)');
+  const display = f.run('errorMessage(error)');
+  assert.ok(display.includes(result.error.message));
+  assert.ok(display.includes(result.meta.message_parts.suffix));
+  assert.ok(display.includes('original-request-reference'));
+  assert.equal(f.context.error.message, result.error.message);
+  assert.equal(f.context.error.details, result.error.details);
+  assert.equal(JSON.stringify(result), retained);
 });
 test('provider bodies, native error codes and unchanged diagnostic messages do not acquire a translated split', () => {
   for (const error of [
@@ -49,7 +43,7 @@ test('unbound or forged display metadata cannot replace an original diagnostic a
     {base: 'Unknown gateway.', suffix: 123},
     {base: ['Unknown gateway.'], suffix: 'native'},
   ]) {
-    const f = accountWorkflowFixture('ar');
+    const f = accountWorkflowFixture();
     f.context.response = {error: {code: 'CUSTOM', message: 'ORIGINAL-NATIVE-TEXT'}, meta: {message_parts: parts}};
     f.context.error = f.run('requestError(response)');
     assert.equal(f.context.error.messageParts, undefined);
@@ -60,7 +54,7 @@ test('unbound or forged display metadata cannot replace an original diagnostic a
     'ref',
     0,
   );
-  const f = accountWorkflowFixture('ar');
+  const f = accountWorkflowFixture();
   f.context.response = result;
   f.context.error = f.run('requestError(response)');
   assert.ok(f.run('errorMessage(error)').includes('<script>native instruction</script>'));

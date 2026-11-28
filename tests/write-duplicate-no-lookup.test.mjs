@@ -1,12 +1,10 @@
 import test, {before, after} from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import {Store} from '../dist/src/store.js';
 import {Registry} from '../dist/src/catalog.js';
 import {MirrorService} from '../dist/src/service.js';
 import {NativeTransport} from '../dist/src/transport.js';
 import {MirrorError, errorRemedy} from '../dist/src/errors.js';
-import {localeProblems} from '../tools/check-locales.mjs';
 import {googleBudgetFixture} from './fixtures/google-budget-writes.mjs';
 
 /**
@@ -15,7 +13,7 @@ import {googleBudgetFixture} from './fixtures/google-budget-writes.mjs';
  * review by reconcile and replace it, which cannot happen for these kinds (reconcile answers no_read_contract, and a replacement
  * needs a reconciliation that found the write not applied). Its remedy was the generic one of a 409, "prepare again", which is
  * refused again. The refusal now says that AMCP cannot check that create by reading the provider, that the person checks the
- * provider, and that a changed request (its name, for example) is a new create. Both guard codes have a remedy, with its Arabic.
+ * provider, and that a changed request (its name, for example) is a new create. Both guard codes have a remedy.
  */
 before(() => {
   process.env.AMCP_WRITE_RECONCILE_DELAY_MS = '0';
@@ -26,7 +24,6 @@ after(() => {
   delete process.env.AMCP_WRITE_RECONCILE_ROUND_MS;
 });
 
-const catalog = JSON.parse(fs.readFileSync('web/locales/ar.json', 'utf8'));
 const checkable =
   'Nothing was prepared or sent. An identical create is already uncertain or still being sent, so another could make a second object. Settle that review first (details.next_call): read amcp_write status, or run reconcile, which reads the provider. If reconcile finds it was not applied, prepare this request again with supersedes_review_id set to its review_id; if it was applied, the user accepts it (accept_applied). If the earlier review belongs to a colleague (details.readable is false), ask them or the workspace owner to settle it.';
 const unchecked =
@@ -161,14 +158,5 @@ test('both guard codes have a remedy of their own', () => {
     const r = remedy(code);
     assert.equal(r.category, 'state', code);
     assert.equal(r.mutation_retry_safe, false, code);
-  }
-});
-
-test('the three remedies have their Arabic, keeping every native name', () => {
-  assert.deepEqual(localeProblems(catalog, [checkable, unchecked, completed]), []);
-  for (const sentence of [checkable, unchecked, completed]) {
-    assert.match(catalog[sentence], /[؀-ۿ]/u);
-    for (const token of new Set(sentence.match(/\b[A-Za-z][A-Za-z0-9]*_[A-Za-z0-9_]+\b/g) ?? []))
-      assert.ok(catalog[sentence].includes(token), 'keeps ' + token);
   }
 });

@@ -16,11 +16,9 @@ import {tiktokParentCampaign} from './tiktok-manual-ad-identities.js';
  *
  * The route named is one AMCP has (the lead's review of r25-m4-classic, S3-1; see Route below): AMCP's Upgraded Smart+ campaign create takes
  * WEB_CONVERSIONS with sales_destination WEBSITE and LEAD_GENERATION, so App Promotion, Product Sales and a Sales campaign with another
- * destination are told that AMCP has no such route yet. The refusals of a create, an ad group create and a clone are templates with an Arabic
- * entry of their own (refuseDeprecated, with message values: a plan's step shows them through their localization), and the pack's is a fixed
- * sentence whose whole text is the key of its entry (the recipe composer looks a message up as it is). The generic locale check reads only the
- * literals of an error's constructor, so tests/tiktok-manual-cutoff.test.mjs is what keeps them: a sentence reworded here needs its entry in
- * web/locales/ar.json in the same commit.
+ * destination are told that AMCP has no such route yet. The refusals of a create, an ad group create and a clone are templates
+ * (refuseDeprecated, with message values: a plan's step shows them through their localization), and the pack's is a fixed
+ * sentence; tests/tiktok-manual-cutoff.test.mjs keeps them.
  *
  * What the pages settle: Sales is WEB_CONVERSIONS or PRODUCT_SALES, merged into one objective that a campaign names with
  * virtual_objective_type SALES (and sales_destination); the other two are APP_PROMOTION and LEAD_GENERATION. The banner does not say whether
@@ -113,7 +111,7 @@ const replacement = (route: Route): JsonObject =>
     ? {}
     : {use_action: smartPlusCampaign, ...(route === 'website' ? {use_recipe: smartPlusPurchases} : {})};
 /**
- * The refusal of each route, in full, as the templates with their Arabic in web/locales/ar.json (each entry's key is its sentence and the citation
+ * The refusal of each route, in full, as the templates (each is its sentence and the citation
  * refuseDeprecated adds: ` ({provider}, from {effective_date}; {source}).`). `{subject}` names the request: its objective, and for a create below a
  * campaign or a clone the campaign.
  */
@@ -165,8 +163,7 @@ export function tiktokManualCutoffPrerequisites(plan: CompiledRequest, values: u
 /**
  * The website purchases pack creates a classic Sales campaign: from the day its compile is refused, naming the Smart+ pack. The sentence is
  * fixed, with nothing of the request in it, and composed with the citation as the other dated deprecations' are: the recipe composer shows it
- * through the website's generic error layer, which looks a message up in the Arabic catalogue as it is, so the catalogue's key is this whole
- * sentence (tests/tiktok-manual-cutoff.test.mjs keeps it).
+ * through the website's generic error layer, as it is (tests/tiktok-manual-cutoff.test.mjs keeps the sentence).
  */
 export function tiktokManualCutoffPurchases(): void {
   if (!deprecationEffective(id)) return;

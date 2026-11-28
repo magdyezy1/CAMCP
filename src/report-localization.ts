@@ -144,8 +144,7 @@ const arabic: Record<string, string> = {
   'Full source evidence is embedded as source-evidence.json. Campaign rows are available in the Excel and CSV downloads.':
     'أدلة المصدر الكاملة مرفقة في source-evidence.json. تتوفر صفوف الحملات في تنزيلات Excel وCSV.',
   'Complete source evidence for this retained snapshot': 'أدلة المصدر الكاملة لهذه النسخة المحفوظة',
-  // Charts (V2-EXP-01): the words of src/report-chart-spec.ts, the same Arabic as the website's catalogue
-  // (tests/report-charts-messages.test.mjs keeps the two equal). Names from a provider are never in this list.
+  // Charts (V2-EXP-01): the words of src/report-chart-spec.ts. Names from a provider are never in this list.
   'Key figures': 'المؤشرات الرئيسية',
   'Spend over time': 'الإنفاق عبر الزمن',
   'Results over time': 'النتائج عبر الزمن',
@@ -185,8 +184,8 @@ const arabic: Record<string, string> = {
   'Video views': 'مشاهدات الفيديو',
   Leads: 'العملاء المحتملون',
   Sales: 'المبيعات',
-  // Merge C: one Arabic for the one website key (meta-results' result label and charts' objective name are both "App installs",
-  // and each package's test holds its own table equal to web/locales/ar.json): the website's existing "App Installs" wording.
+  // Merge C: one Arabic for the one key (meta-results' result label and charts' objective name are both "App installs"): the
+  // wording the website used before it became English only.
   'App installs': 'عمليات تثبيت التطبيق',
   'Each currency has its own chart ({currencies}). Amounts in different currencies are never combined.':
     'لكل عملة مخطط خاص بها ({currencies}). لا تُجمع المبالغ بعملات مختلفة أبدًا.',
@@ -242,7 +241,7 @@ const resultLabels: Record<string, string> = {
   'LinkedIn website conversions': 'تحويلات الموقع على LinkedIn',
   'LinkedIn talent leads': 'العملاء المحتملون للتوظيف على LinkedIn',
   // Meta’s results (src/meta-report-results.ts): the labels of the indicator table and of the mapped table, with the
-  // website’s own Arabic (web/locales/ar.json), which tests/meta-results-reports.test.mjs holds equal.
+  // Arabic the website used before it became English only.
   'Link clicks': 'النقرات على الرابط',
   'Post engagements': 'تفاعلات المنشور',
   'Messaging conversations started': 'محادثات المراسلة التي بدأت',
@@ -263,8 +262,7 @@ const resultLabels: Record<string, string> = {
   'Estimated ad recall lift (people)': 'الزيادة التقديرية في تذكّر الإعلان (أشخاص)',
 };
 // A result Meta adds later (a custom conversion, an action, a metric) and the exact action a person chose are named by their own value,
-// so the label is an English prefix and the value: the Arabic template of each prefix, which web/locales/ar.json holds under the same
-// words with the slot.
+// so the label is an English prefix and the value: the Arabic template of each prefix, with its slot.
 const resultTemplates: Record<string, string> = {
   'Custom conversion': 'تحويل مخصص {id}',
   'Meta action': 'إجراء Meta {action}',

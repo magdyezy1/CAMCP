@@ -230,8 +230,6 @@ function browserFixture(fetcher = async () => response({})) {
     // This fixture explicitly installs its reporting controllers below. Loader behavior has dedicated coverage.
     pageAssetsPending: () => false,
     ensurePageAssets: async () => {},
-    // The answers here carry no catalog sentences to wait for (r25-ar-lazy: tests/web-answer-chunks.test.mjs covers the gate).
-    uiEnsureAnswerChunks: async () => {},
     async renderAuthPage() {
       node('#content').innerHTML = 'Sign in to AMCP';
     },
@@ -576,51 +574,45 @@ test('an asset download retry stays on the page; uncertain initialization instea
 
 // V2-WEB-03 decision 5: a page that fails to open led back to Connections whatever the page was. It now follows the route
 // registry: the page's parent, Home for a hub, and no link for Home and the public pages, which have nowhere to go back to.
-test('a page that fails to open links back to its registry parent, in both languages, never always to Connections', () => {
-  const catalog = JSON.parse(readFileSync('web/locales/ar.json', 'utf8')),
-    escape = value => value.replace(/&/g, '&amp;'),
+test('a page that fails to open links back to its registry parent, never always to Connections', () => {
+  const escape = value => value.replace(/&/g, '&amp;'),
     entries = JSON.parse(
       new Script('JSON.stringify(routeRegistry.map(entry => entry.path))').runInContext(browserFixture().context),
     );
   assert.ok(entries.length > 25);
   let linked = 0;
   const parents = new Set();
-  for (const locale of ['en', 'ar']) {
-    const f = browserFixture();
-    f.context.catalog = catalog;
-    if (locale === 'ar') f.run('uiLocale = "ar"; uiMessages = new Map(Object.entries(catalog))');
-    for (const path of entries) {
-      f.updateLocation(path);
-      f.run("showPageError(Object.assign(Error('Synthetic failure.'), {code: 'INTERNAL_ERROR'}))");
-      const html = f.node('#content').innerHTML,
-        back = JSON.parse(f.run('JSON.stringify(routeBack(' + JSON.stringify(path) + ') ?? null)'));
-      if (!back) {
-        assert.doesNotMatch(html, /class="button" href=/, locale + ' ' + path + ': nowhere to go back to');
-        continue;
-      }
-      const text =
-        locale === 'ar' ? catalog['Back to {page}'].replace('{page}', catalog[back.label]) : 'Back to ' + back.label;
-      assert.ok(
-        html.includes('<a class="button" href="' + back.path + '">' + escape(text) + '</a>'),
-        locale + ' ' + path + ' leads back to ' + back.path,
-      );
-      linked++;
-      parents.add(back.path);
-      // The retry button stays next to it, and the error keeps its heading and its alert role.
-      assert.ok(html.includes('data-retry-page'), path);
-      assert.match(html, /^<section class="panel page-error" role="alert"><h1 tabindex="-1">/);
+  const f = browserFixture();
+  for (const path of entries) {
+    f.updateLocation(path);
+    f.run("showPageError(Object.assign(Error('Synthetic failure.'), {code: 'INTERNAL_ERROR'}))");
+    const html = f.node('#content').innerHTML,
+      back = JSON.parse(f.run('JSON.stringify(routeBack(' + JSON.stringify(path) + ') ?? null)'));
+    if (!back) {
+      assert.doesNotMatch(html, /class="button" href=/, 'en ' + path + ': nowhere to go back to');
+      continue;
     }
+    const text = 'Back to ' + back.label;
+    assert.ok(
+      html.includes('<a class="button" href="' + back.path + '">' + escape(text) + '</a>'),
+      'en ' + path + ' leads back to ' + back.path,
+    );
+    linked++;
+    parents.add(back.path);
+    // The retry button stays next to it, and the error keeps its heading and its alert role.
+    assert.ok(html.includes('data-retry-page'), path);
+    assert.match(html, /^<section class="panel page-error" role="alert"><h1 tabindex="-1">/);
   }
-  assert.ok(linked > 40, 'most pages lead back to a parent (' + linked + ')');
+  assert.ok(linked > 20, 'most pages lead back to a parent (' + linked + ')');
   // Not one destination for every page: the seven hubs, and Home for the pages that are hubs themselves.
   assert.ok(parents.size >= 6, [...parents].join(', '));
-  const f = browserFixture();
-  f.updateLocation('/report-pack');
-  f.run("showPageError(Error('Synthetic failure.'))");
-  assert.match(f.node('#content').innerHTML, /href="\/report-library">Back to Reporting</);
-  f.updateLocation('/dashboard');
-  f.run("showPageError(Error('Synthetic failure.'))");
-  assert.doesNotMatch(f.node('#content').innerHTML, /Back to/, 'Home has no parent');
+  const fresh = browserFixture();
+  fresh.updateLocation('/report-pack');
+  fresh.run("showPageError(Error('Synthetic failure.'))");
+  assert.match(fresh.node('#content').innerHTML, /href="\/report-library">Back to Reporting</);
+  fresh.updateLocation('/dashboard');
+  fresh.run("showPageError(Error('Synthetic failure.'))");
+  assert.doesNotMatch(fresh.node('#content').innerHTML, /Back to/, 'Home has no parent');
   assert.ok(
     !readFileSync('web/app.js', 'utf8').includes('Back to Connections'),
     'the shell names no fixed destination',
@@ -795,9 +787,10 @@ test('the landing offers sign-in, not a sign-up, when registration cannot comple
   assert.match(html, /class="button primary" href="\/login"/);
   assert.match(html, /class="button primary large" href="\/login"/);
   assert.match(html, /Ask your workspace owner for access/);
-  // About stays reachable from the footer on phones, and the legal links carry the interface language.
+  // About stays reachable from the footer on phones, and the legal links name no language (R25 en-only).
   assert.match(html, /<footer class="public-footer">[\s\S]*href="\/about"/);
-  assert.match(html, /href="\/privacy\?lang=en"[\s\S]*href="\/terms\?lang=en"[\s\S]*href="\/data-deletion\?lang=en"/);
+  assert.match(html, /href="\/privacy"[\s\S]*href="\/terms"[\s\S]*href="\/data-deletion"/);
+  assert.doesNotMatch(html, /\?lang=|data-language-select/);
 
   for (const options of [
     {...closedOptions, emailEnabled: true, registrationAvailable: true},

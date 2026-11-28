@@ -29,7 +29,7 @@ const realtimeObservation = () => ({
   captured_at: 2,
 });
 async function submit(locale, out, minutes = '10') {
-  const f = fixture(locale);
+  const f = fixture();
   f.respond(() => out);
   await f.run('renderMeasurement()');
   const form = f.node('#measurement-event-identity');
@@ -39,30 +39,26 @@ async function submit(locale, out, minutes = '10') {
   return {f, form, pending: f.bindings.get('#measurement-event-identity')(form)};
 }
 
-for (const locale of ['en', 'ar'])
-  test(
-    locale + ' realtime identity sends a minute window, labels user scope and latency, and states cleanup',
-    async () => {
-      const {f, pending} = await submit(locale, realtimeObservation());
-      await pending;
-      assert.equal(f.node('#measurement-identity-dates').hidden, true);
-      assert.equal(f.node('#measurement-identity-minutes').hidden, false);
-      assert.equal(f.calls.length, 1);
-      assert.deepEqual(f.calls[0].requirements, {
-        mode: 'realtime_user_scope',
-        event_name: 'purchase',
-        test_id: identity,
-        minutes: 10,
-        expected_count: 1,
-        stream_id: '900',
-      });
-      const html = f.node('#measurement-event-identity-result').innerHTML;
-      assert.match(html, locale === 'ar' ? /فترة الوقت الفعلي: آخر 10 دقيقة/ : /Realtime window: the last 10 minutes/);
-      assert.match(html, locale === 'ar' ? /ليس إثباتًا على مستوى الحدث/ : /not event-level proof/);
-      assert.match(html, locale === 'ar' ? /متصفحًا أو جهازًا مخصصًا/ : /dedicated test browser or device/);
-      assert.doesNotMatch(html, locale === 'ar' ? /التواريخ التقويمية للموقع/ : /Property calendar dates/);
-    },
-  );
+test('en realtime identity sends a minute window, labels user scope and latency, and states cleanup', async () => {
+  const {f, pending} = await submit('en', realtimeObservation());
+  await pending;
+  assert.equal(f.node('#measurement-identity-dates').hidden, true);
+  assert.equal(f.node('#measurement-identity-minutes').hidden, false);
+  assert.equal(f.calls.length, 1);
+  assert.deepEqual(f.calls[0].requirements, {
+    mode: 'realtime_user_scope',
+    event_name: 'purchase',
+    test_id: identity,
+    minutes: 10,
+    expected_count: 1,
+    stream_id: '900',
+  });
+  const html = f.node('#measurement-event-identity-result').innerHTML;
+  assert.match(html, /Realtime window: the last 10 minutes/);
+  assert.match(html, /not event-level proof/);
+  assert.match(html, /dedicated test browser or device/);
+  assert.doesNotMatch(html, /Property calendar dates/);
+});
 
 test('a realtime request refuses a response without the realtime labels or with another window', async () => {
   for (const change of [
@@ -91,7 +87,7 @@ test('a realtime request refuses a response without the realtime labels or with 
 });
 
 test('the core report form is unchanged: no mode or minutes are sent and a realtime response is refused', async () => {
-  const f = fixture('en');
+  const f = fixture();
   f.respond(() => realtimeObservation());
   await f.run('renderMeasurement()');
   await f.bindings.get('#measurement-event-identity')(f.node('#measurement-event-identity'));
@@ -117,7 +113,7 @@ test('a realtime handoff link prefills the minute window and mode without readin
     minutes: '10',
     expected_count: '2',
   });
-  const f = fixture('en');
+  const f = fixture();
   f.context.location.search = '?' + original;
   await f.run('renderMeasurement()');
   const form = f.node('#measurement-event-identity');
@@ -133,7 +129,7 @@ test('a realtime handoff link prefills the minute window and mode without readin
     p => p.set('date_from', '2026-10-01'),
     p => p.set('mode', 'event_trace'),
   ]) {
-    const g = fixture('en'),
+    const g = fixture(),
       p = new URLSearchParams(original);
     change(p);
     g.context.location.search = '?' + p;

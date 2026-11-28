@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import {createContext, Script} from 'node:vm';
 import {nameContainsLabel} from './helpers/label-in-name.mjs';
 
-function fixture(request, preset = 'meta_campaign', locale = 'en') {
+function fixture(request, preset = 'meta_campaign') {
   const bindings = new Map(),
     events = new Map(),
     nodes = new Map();
@@ -86,10 +86,6 @@ function fixture(request, preset = 'meta_campaign', locale = 'en') {
     },
   });
   new Script(readFileSync('web/localization.js', 'utf8')).runInContext(context);
-  if (locale === 'ar') {
-    context.catalog = JSON.parse(readFileSync('web/locales/ar.json', 'utf8'));
-    new Script("uiLocale='ar';uiMessages=new Map(Object.entries(catalog))").runInContext(context);
-  }
   new Script(readFileSync('web/report-quality.js', 'utf8')).runInContext(context);
   new Script(readFileSync('web/report-allocation.js', 'utf8')).runInContext(context);
   new Script(
@@ -132,22 +128,17 @@ const result = () => ({
   limitations: [],
 });
 
-test('LinkedIn guided allocation shows the independent budget qualification, decimal conversion and daily overage in both languages', async () => {
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(async () => result(), 'linkedin_campaign', locale);
-    await f.submit();
-    const html = f.node('#allocation-result').innerHTML;
-    assert.match(html, /LinkedIn/);
-    assert.match(html, /150%/);
-    assert.doesNotMatch(html, /Read current Google|Read current Snapchat/);
-    // WRT-07: daily amounts round down to what the currency can be charged, not to six decimal places.
-    assert.match(html, locale === 'ar' ? /أصغر وحدة في عملة الحساب/ : /smallest unit of the account currency/);
-    assert.match(
-      f.node('#allocation-selection-count').textContent,
-      locale === 'ar' ? /20 حملة LinkedIn/ : /2–20 LinkedIn campaigns/,
-    );
-    assert.equal(f.input().action, 'allocation');
-  }
+test('LinkedIn guided allocation shows the independent budget qualification, decimal conversion and daily overage', async () => {
+  const f = fixture(async () => result(), 'linkedin_campaign');
+  await f.submit();
+  const html = f.node('#allocation-result').innerHTML;
+  assert.match(html, /LinkedIn/);
+  assert.match(html, /150%/);
+  assert.doesNotMatch(html, /Read current Google|Read current Snapchat/);
+  // WRT-07: daily amounts round down to what the currency can be charged, not to six decimal places.
+  assert.match(html, /smallest unit of the account currency/);
+  assert.match(f.node('#allocation-selection-count').textContent, /2–20 LinkedIn campaigns/);
+  assert.equal(f.input().action, 'allocation');
 });
 test('selected allocation candidates show Added and cannot be added again until removed', () => {
   const f = fixture(async () => result());
@@ -162,27 +153,20 @@ test('selected allocation candidates show Added and cannot be added again until 
   assert.equal(f.candidateButtons[0].attributes['aria-label'], 'Add Efficient');
   assert.equal(f.candidateButtons[1].disabled, true);
 });
-// closing-fixes, WCAG 2.5.3 Label in Name: a person who says the word a button shows must reach it, in Arabic too. Both
+// closing-fixes, WCAG 2.5.3 Label in Name: a person who says the word a button shows must reach it. Both
 // states of the candidate button (Add; Added once selected) carry their shown word in the name the page sets for them.
-test('the Add and Added candidate buttons show their word in their accessible name, in both languages', () => {
-  const catalog = JSON.parse(readFileSync('web/locales/ar.json', 'utf8'));
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(async () => result(), 'meta_campaign', locale),
-      word = message => (locale === 'ar' ? catalog[message] : message);
-    for (const button of f.candidateButtons) {
-      assert.equal(button.textContent, word('Added'));
-      assert.ok(
-        nameContainsLabel(button.attributes['aria-label'], button.textContent),
-        button.attributes['aria-label'],
-      );
-      assert.ok(button.attributes['aria-label'].includes(button.dataset.allocationName));
-    }
-    f.bindings.get('#allocation-selection [data-allocation-remove]')({dataset: {allocationRemove: '10'}});
-    const [again] = f.candidateButtons;
-    assert.equal(again.textContent, word('Add'));
-    assert.ok(nameContainsLabel(again.attributes['aria-label'], again.textContent), again.attributes['aria-label']);
-    assert.ok(again.attributes['aria-label'].includes(again.dataset.allocationName));
+test('the Add and Added candidate buttons show their word in their accessible name', () => {
+  const f = fixture(async () => result(), 'meta_campaign');
+  for (const button of f.candidateButtons) {
+    assert.equal(button.textContent, 'Added');
+    assert.ok(nameContainsLabel(button.attributes['aria-label'], button.textContent), button.attributes['aria-label']);
+    assert.ok(button.attributes['aria-label'].includes(button.dataset.allocationName));
   }
+  f.bindings.get('#allocation-selection [data-allocation-remove]')({dataset: {allocationRemove: '10'}});
+  const [again] = f.candidateButtons;
+  assert.equal(again.textContent, 'Add');
+  assert.ok(nameContainsLabel(again.attributes['aria-label'], again.textContent), again.attributes['aria-label']);
+  assert.ok(again.attributes['aria-label'].includes(again.dataset.allocationName));
 });
 test('Snapchat retained report exposes ad-squad allocation and the qualified draft handoff', async () => {
   const f = fixture(async () => result(), 'snapchat_adsquad');
@@ -192,44 +176,30 @@ test('Snapchat retained report exposes ad-squad allocation and the qualified dra
   assert.match(f.node('#allocation-result').innerHTML, /Only auction campaigns with ad-squad pacing/);
   assert.ok(f.bindings.has('#allocation-preview-plan'));
 });
-test('DEC-02: a Meta campaign report offers the native budget draft with Meta’s owner and overspend rules in both languages', async () => {
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(async () => result(), 'meta_campaign', locale);
-    await f.submit();
-    const html = f.node('#allocation-result').innerHTML;
-    assert.ok(f.bindings.has('#allocation-preview-plan'), 'the Meta draft handoff is offered');
-    assert.match(
-      html,
-      locale === 'en' ? /one spending ad set; lifetime, mixed and split budgets/ : /مجموعة الإعلانات الوحيدة التي تنفق/,
-    );
-    assert.match(html, /75%/);
-    assert.match(html, /20/);
-  }
+test('DEC-02: a Meta campaign report offers the native budget draft with Meta’s owner and overspend rules', async () => {
+  const f = fixture(async () => result(), 'meta_campaign');
+  await f.submit();
+  const html = f.node('#allocation-result').innerHTML;
+  assert.ok(f.bindings.has('#allocation-preview-plan'), 'the Meta draft handoff is offered');
+  assert.match(html, /one spending ad set; lifetime, mixed and split budgets/);
+  assert.match(html, /75%/);
+  assert.match(html, /20/);
   const viewer = fixture(async () => result(), 'meta_campaign');
   viewer.context.session.workspaceRole = 'viewer';
   await viewer.submit();
   assert.equal(viewer.bindings.has('#allocation-preview-plan'), false, 'viewers are not offered a draft');
 });
-test('allocation results name the selected native unit in English and Arabic', async () => {
+test('allocation results name the selected native unit', async () => {
   const twoUnits = () => ({
     ...result(),
     allocations: [result().allocations[0], {...result().allocations[0], entity_id: '20', name: 'Established'}],
   });
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(async () => twoUnits(), 'snapchat_adsquad', locale);
-    await f.submit();
-    const html = f.node('#allocation-result').innerHTML;
-    if (locale === 'ar') {
-      assert.doesNotMatch(f.node('#allocation-selection').innerHTML, /للحملة/);
-      assert.doesNotMatch(html, /للحملات الأعلى/);
-    }
-    assert.match(html, locale === 'en' ? /across 2 ad squads/ : /مجموعات إعلانية/);
-    assert.match(
-      html,
-      locale === 'en' ? /Proposed ad-squad allocation, scroll for all columns/ : /توزيع ميزانية المجموعات الإعلانية/,
-    );
-    assert.doesNotMatch(html, /across 2 campaigns|Proposed campaign allocation/);
-  }
+  const f = fixture(async () => twoUnits(), 'snapchat_adsquad');
+  await f.submit();
+  const html = f.node('#allocation-result').innerHTML;
+  assert.match(html, /across 2 ad squads/);
+  assert.match(html, /Proposed ad-squad allocation, scroll for all columns/);
+  assert.doesNotMatch(html, /across 2 campaigns|Proposed campaign allocation/);
   const campaign = fixture(async () => twoUnits());
   await campaign.submit();
   assert.match(campaign.node('#allocation-result').innerHTML, /across 2 campaigns/);

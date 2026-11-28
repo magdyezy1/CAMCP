@@ -1,9 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import {MirrorError, errorRemedy, errorResult} from '../dist/src/errors.js';
 import {providerRemedy} from '../dist/src/provider-remedies.js';
-import {localeProblems} from '../tools/check-locales.mjs';
 
 /**
  * R2.5 M2 merge, the design join "one remedy table" (r25-m2-merge brief, join 4). Three packages add remedies, in three places:
@@ -11,10 +9,9 @@ import {localeProblems} from '../tools/check-locales.mjs';
  * before the shared rules), r25-m2-reconcile's remedies for the two codes of the duplicate guard (src/errors.ts, reviewRemedy), and
  * r12-gpreview's remedy for a write whose provider answer did not match what AMCP reviewed (src/errors.ts, reviewRemedy, narrowed by the
  * marker the family sets). Each package's own tests pin its own wording; this file pins what only the merged table can get wrong: that
- * each of them still answers its own refusal, that none answers another's, that every one keeps its Arabic, and that the codes the three
+ * each of them still answers its own refusal, that none answers another's, and that the codes the three
  * share (PLATFORM_ERROR, WRITE_PARTIAL_OR_FAILED) keep the remedy they had for everything else.
  */
-const catalog = JSON.parse(fs.readFileSync('web/locales/ar.json', 'utf8'));
 const remedy = (code, details = {}, status = 409) => errorRemedy(new MirrorError(code, 'Synthetic.', details, status));
 const answerMismatch = {
   native_response_valid: false,
@@ -103,16 +100,5 @@ test('what an MCP caller receives is the same remedy twice, in each row', () => 
     const sent = errorResult(error, 'request-1', 1).error;
     assert.equal(sent.remedy.action, errorRemedy(error).action, error.code);
     assert.equal(sent.next_action, sent.remedy.action, error.code);
-  }
-});
-
-test('every row has its Arabic, which keeps the native names and numbers of the English and is not the English', () => {
-  const sentences = rows.map(([, found]) => found.action);
-  assert.deepEqual(localeProblems(catalog, sentences), []);
-  for (const sentence of sentences) {
-    assert.match(catalog[sentence] ?? '', /[؀-ۿ]/u, sentence.slice(0, 60));
-    assert.notEqual(catalog[sentence], sentence);
-    for (const token of new Set(sentence.match(/\b[A-Za-z][A-Za-z0-9]*_[A-Za-z0-9_]+\b/g) ?? []))
-      assert.ok(catalog[sentence].includes(token), 'keeps ' + token + ' in: ' + sentence.slice(0, 60));
   }
 });

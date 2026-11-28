@@ -15,7 +15,7 @@ function linkedinSourceRange(sem: JsonObject) {
 /**
  * DEC-01: an allocation models LinkedIn campaign evidence only as it was captured: its original URNs, the UTC daily
  * analytics mapping and the verified account currency (LinkedIn's guided reporting declares it;
- * src/report-allocation.ts asks it). Its refusal is authored allocation copy (tools/check-locales.mjs).
+ * src/report-allocation.ts asks it). Its refusal is authored allocation copy.
  */
 export function linkedinAllocationEvidence(report: JsonObject) {
   if (

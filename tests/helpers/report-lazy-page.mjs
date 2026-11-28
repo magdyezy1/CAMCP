@@ -7,7 +7,6 @@ import {Script, createContext} from 'node:vm';
 import {overviewGranularityFixture, granularConfig, granularSource} from '../fixtures/overview-granularity-data.mjs';
 import {reportSource} from '../../dist/src/report-sources.js';
 
-export const catalog = JSON.parse(fs.readFileSync('web/locales/ar.json', 'utf8'));
 export const esc = value =>
   String(value ?? '').replace(
     /[&<>"']/g,
@@ -66,8 +65,8 @@ export class DetailsStand extends Stand {
   }
 }
 
-/** The page's scripts in a VM, in one language, with `api` answered by `reply(input)`. */
-export function page(locale, bootstrap, reply) {
+/** The page's scripts in a VM, with `api` answered by `reply(input)`. */
+export function page(bootstrap, reply) {
   const requests = [],
     elements = [],
     context = createContext({
@@ -76,7 +75,6 @@ export function page(locale, bootstrap, reply) {
       URLSearchParams,
       structuredClone,
       esc,
-      catalog,
       bootstrap,
       $: () => null,
       CSS: {escape: String},
@@ -100,9 +98,7 @@ export function page(locale, bootstrap, reply) {
   );
   for (const file of ['report-library', 'report-source-settings', 'report-quality', 'reporting-overview'])
     run(fs.readFileSync('web/' + file + '.js', 'utf8'));
-  run(
-    `uiLocale=${JSON.stringify(locale)};uiMessages=new Map(${locale === 'ar' ? 'Object.entries(catalog)' : '[]'});overviewState.bootstrap=bootstrap;`,
-  );
+  run('overviewState.bootstrap=bootstrap;');
   const raw = (expression, values = {}) => {
     Object.assign(context, values);
     return run('(' + expression + ')');

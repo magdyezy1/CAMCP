@@ -160,7 +160,7 @@ test('the policy pages take every colour from tokens, so they follow a dark syst
     ['@media print'],
     'The one literal is the printed page',
   );
-  for (const html of ['privacy.html', 'privacy-ar.html', 'terms.html', 'data-deletion.html', '404.html'])
+  for (const html of ['privacy.html', 'terms.html', 'data-deletion.html', '404.html'])
     assert.match(
       fs.readFileSync('web/' + html, 'utf8'),
       /href="\/assets\/tokens\.css"><link rel="stylesheet" href="\/assets\/public-tokens\.css">[\s\S]*href="\/assets\/privacy\.css">/,
@@ -174,7 +174,7 @@ test('the policy pages take every colour from tokens, so they follow a dark syst
   assert.doesNotMatch(fs.readFileSync('web/index.html', 'utf8'), /public-tokens\.css/);
   assert.doesNotMatch(fs.readFileSync('web/tokens.css', 'utf8'), /--policy-|prefers-color-scheme/);
   const theme = fs.readFileSync('web/theme.css', 'utf8');
-  for (const selector of ['.policy-layout', '.policy-heading', '.site-header', '.policy-languages', '.contents'])
+  for (const selector of ['.policy-layout', '.policy-heading', '.site-header', '.contents'])
     assert.ok(!theme.includes(selector), selector + ' has no dark override: its tokens carry both themes');
   // Every text colour the pages use reaches 4.5:1 on their surfaces in light, dark and system-dark.
   const text = [
@@ -469,7 +469,7 @@ test('the reviewed script colours admit no more literals than recorded, and a na
 // (media prefers-color-scheme), each its appearance's --paper, and theme.js sets both to the chosen theme.
 test('theme-color follows the system appearance before JavaScript, and the chosen theme after', () => {
   const pages = fs.readdirSync('web').filter(file => file.endsWith('.html'));
-  assert.ok(pages.length >= 10);
+  assert.ok(pages.length >= 6);
   for (const page of pages)
     assert.deepEqual(
       themeColorMetas(fs.readFileSync('web/' + page, 'utf8')).map(({light, dark, content}) => [light, dark, content]),

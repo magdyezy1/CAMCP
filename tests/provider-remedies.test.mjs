@@ -10,7 +10,7 @@ import {
   providerRemedyTables,
   remedyNamesCode,
 } from '../dist/src/provider-remedies.js';
-import {providerRemedyModules} from '../tools/check-locales.mjs';
+import {providerRemedyModules} from './helpers/source-inspectors.mjs';
 
 // ARC-04 stage C: errorRemedy (src/errors.ts) was one function of 867 lines whose provider rules sat among the shared
 // ones, so every provider's remedy was an edit of the shared chain. Each provider now declares the remedies of its own

@@ -97,8 +97,8 @@ change events for 30 days. A wider or older window is refused in the page and ag
 request. One fixed `change_event` query (at most 1,000 events from the page, 10,000 over MCP, newest first) returns
 the native resource type, operation, the tool used (`client_type`), changed field paths and the changed resource,
 campaign, ad group or asset. Who made a change (`user_email`) is personal data and is never requested; old and new
-values are not requested either. The page shows a timeline per day and counts by resource type, operation and tool
-in English or Arabic; native values stay literal, and rows page 50 at a time without another read. A full read is
+values are not requested either. The page shows a timeline per day and counts by resource type, operation and tool;
+native values stay literal, and rows page 50 at a time without another read. A full read is
 labelled: older changes in the window may exist. A response for another account, login or window, or with any
 unselected field, is refused rather than shown. Nothing is saved. MCP: `amcp_workspace {action:"change_history",
 gateway:"google_ads_native_action",account_id,connection_id?,requirements:{date_from,date_to,limit?,resource_types?}}`.
@@ -173,8 +173,8 @@ checkboxes. Any other literal type, such as the typo `analytic_storage`, needs
 otherwise). Acknowledged non-standard types are returned as `scope.custom_types` and labelled in the preview, the
 draft brief and each review step description. The draft stays additive-only, literal-only and unpublished.
 
-Portfolio scope, catalog preview guidance and selected audit explanations are available in English/Arabic.
-GTM findings show translated labels and severity beside the exact original code/path; observation limits are
+Portfolio scope, catalog preview guidance and selected audit explanations are available.
+GTM findings show labels and severity beside the exact original code/path; observation limits are
 displayed as a readable list. Dynamic findings use validated typed metadata for duplicate entity kinds, exact
 trigger IDs and missing live/latest versions. Unknown messages or unsupported metadata keep the original text.
 The expandable audit evidence retains the original messages and does not gain a live-tracking qualification.
@@ -186,7 +186,7 @@ letters/digits and underscores, starting with a letter, up to 40 characters; the
 The response preserves count strings, null for absent events, native minute/stream rows, scope, times and source hash.
 It performs a read-only realtime POST, bounded to 3 requests, 1,000 rows, 2 MiB and 30 seconds. Narrow the window,
 events or stream if the complete table exceeds that bound. Changed scope or malformed/partial evidence is refused.
-The website shows the same evidence in English/Arabic and clears it when inputs change. It never sends a test event,
+The website shows the same evidence and clears it when inputs change. It never sends a test event,
 polls automatically or saves a report snapshot. Positive counts establish reported aggregate activity only; missing
 or zero counts may reflect delayed processing. Specific test identity, consent, deduplication, attribution and overall
 tracking health remain unverified. The [delivery record](../records/DELIVERY-2026-10-02-MEASUREMENT-EVENTS.md) explains qualification.
@@ -352,8 +352,8 @@ rows, 2 MiB, 60 seconds), and `network_requests` counts every request. Nothing i
 delivery, deduplication, consent and attribution stay unverified. `AMCP_MEASUREMENT_LEDGER_OFF` (a comma-separated list
 of gateways) withdraws an adapter without a release. The website task lists Google Ads accounts and GA4 properties
 first (it follows the kind last chosen in the scope bar), then Meta, Snapchat, TikTok and Search Console accounts,
-with an optional pixel or dataset ID field that is sent only for a pixel provider. It explains each reason in English
-or Arabic, keeps native values literal, links each layer to the task that holds its detail and accepts
+with an optional pixel or dataset ID field that is sent only for a pixel provider. It explains each reason,
+keeps native values literal, links each layer to the task that holds its detail and accepts
 `/measurement?ledger=1&gateway=…&connection_id=…&account_id=…[&pixel_id=…]` handoffs without reading.
 
 Native acceptance (ACC-06) remains: one authorized read-only ledger call per adapter on a designated asset, which
@@ -492,7 +492,7 @@ and recorded Read/Read/Write key permission is required. Four bounded fixed GETs
 products and bracket native currency with current actor/origin/login/permission checks. Basic keys stay
 in headers on fresh public-DNS-checked sockets; redirects, caller URLs, incomplete/changed selections
 and sandbox routes are refused. No snapshots, writes or full inventory/variant/tax/acceptance claims
-are added. The bilingual source table exposes blockers; explicitly selected eligible simple products
+are added. The source table exposes blockers; explicitly selected eligible simple products
 enter the existing Meta supplied-product preview/comparison/unapproved draft. X retains its ten explicit
 CSV fields. MCP handoffs preselect exact source IDs/price without an automatic read. See [qualification](../records/DELIVERY-2026-10-04-WOOCOMMERCE-SOURCE.md).
 
@@ -524,7 +524,7 @@ complete-field-proof path. See [workflow and qualification](../records/DELIVERY-
 
 ### Readable recent GA4 event evidence
 
-The recent-event summary and minute/stream details have English/Arabic captions and readable event
+The recent-event summary and minute/stream details have captions and readable event
 columns. Original names, exact counts and stream IDs stay literal with explicit LTR isolation.
 No count returned remains unknown; editing scope clears old evidence and only an explicit request
 reads the native aggregate report. Existing tracking-health/runtime-consent limits remain visible.

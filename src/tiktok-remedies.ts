@@ -33,7 +33,7 @@ export const tiktokRemedies: readonly ProviderRemedy[] = [
   // `submission: rejected`, and TikTok's own code in the answer). Before it, the live check of 2026-11-16 (LV-8) was told to look at
   // access, scopes and the app tier. This says what happened in AMCP's words alone; TikTok's code and sentence, which name the
   // parameter, are in the details, the sentence marked untrusted. It names no argument, field or path, so the website shows it to a
-  // person as written, in English and in Arabic (WEB-03; tests/website-provider-remedies.test.mjs). A refusal of the login's role,
+  // person as written (WEB-03; tests/website-provider-remedies.test.mjs). A refusal of the login's role,
   // consent or eligibility is rejected too, and keeps the remedy of its own code.
   {
     codes: ['PLATFORM_ERROR'],
@@ -49,8 +49,8 @@ export const tiktokRemedies: readonly ProviderRemedy[] = [
   // A Smart+ ad edit whose ad_configuration_patch AMCP merged into the ad's current configuration (r25-m4-smartedits; QUESTIONS L4 (a)):
   // nothing is wrong with the request, and nothing was sent. The refusal carries the merged configuration (`details.fix`) and the call
   // that prepares it (`details.next_call`), so the default advice of its code (correct the argument the message names) would send the
-  // caller the wrong way. In AMCP's words alone, with no field, argument or path in it, so the website shows it to a person as written,
-  // in English and in Arabic (WEB-03).
+  // caller the wrong way. In AMCP's words alone, with no field, argument or path in it, so the website shows it to a person as written
+  // (WEB-03).
   {
     codes: ['INVALID_TIKTOK_SMART_PLUS_AD'],
     when: details => Array.isArray(details.fix) && details.field === 'ad_configuration_patch',
@@ -63,9 +63,9 @@ export const tiktokRemedies: readonly ProviderRemedy[] = [
     },
   },
   // A Smart+ ad create or edit that breaks several rules of its contract (r25-field-tiktok #6, round 2; the lead's review, S3-1). The
-  // message of such a refusal is the first rule's own sentence, so that a page translates it as it does a refusal of that one rule,
+  // message of such a refusal is the first rule's own sentence, so that a page shows it as it does a refusal of that one rule,
   // and this remedy says there are more: it is the next action, in AMCP's words alone, with no field, argument or path in it, so the
-  // website shows it to a person as written, in English and in Arabic (WEB-03). A refusal of one rule has no `violations`, and keeps
+  // website shows it to a person as written (WEB-03). A refusal of one rule has no `violations`, and keeps
   // the shared remedy of its code. The count is in `details.violations_count`, the rules in `details.violations`.
   {
     codes: ['INVALID_TIKTOK_SMART_PLUS_AD'],

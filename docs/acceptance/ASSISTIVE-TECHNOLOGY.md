@@ -3,12 +3,12 @@ status: reference
 tier: operator
 ---
 
-# Assistive-technology acceptance: screen readers and touch, English and Arabic
+# Assistive-technology acceptance: screen readers and touch
 
-The finite manual acceptance of ACC-07: seven website journeys, each run with two screen readers in two languages,
-28 recorded sessions in all. It adds what the automated browser matrix ([local browser QA](../LOCAL-BROWSER-QA.md):
+The finite manual acceptance of ACC-07: seven website journeys, each run with two screen readers, 14 recorded
+sessions in all. It adds what the automated browser matrix ([local browser QA](../LOCAL-BROWSER-QA.md):
 keyboard, reflow, focus, contrast and the pinned axe rules) cannot establish: what a person using a screen reader or
-touch actually hears and can do. Nothing here has been run yet. ACC-07 stays open until all 28 sessions are recorded
+touch actually hears and can do. Nothing here has been run yet. ACC-07 stays open until all 14 sessions are recorded
 with no blocking issue outstanding. Formal certification is out of scope; a third-party WCAG audit is optional and an
 owner decision.
 
@@ -17,8 +17,7 @@ owner decision.
 | NVDA (`nvda-chrome-windows`) | Google Chrome on Windows | Keyboard only, no mouse |
 | VoiceOver (`voiceover-safari-ios`) | Safari on iOS (an iPhone) | Touch gestures only, no keyboard; one check with VoiceOver off (C10) |
 
-Each journey runs in English (`en`) and in Arabic (`ar`): choose **Language** → **العربية (جزئي)** in the page header.
-Arabic is right to left and labelled partial until B24 acceptance (owner decision D27).
+Each journey runs in English (`en`), the website's only language (owner decision of 2026-11-23).
 
 ## The seven journeys
 
@@ -32,8 +31,8 @@ Arabic is right to left and labelled partial until B24 acceptance (owner decisio
 | `operations-recovery` | An Operations recovery item | Operations | The read-only check of one recovery item; nothing is accepted as applied or sent again. |
 | `ga4-events` | GA4 recent events | Measurement | One recent-events read; no event is sent. |
 
-Steps, with the checkpoints each step exercises. Control names are the English interface text; an Arabic session uses
-their Arabic text, which `template` lists under `listen_for`.
+Steps, with the checkpoints each step exercises. Control names are the English interface text, which `template` lists
+under `listen_for`.
 
 **`connect-account`.** (1) Open Connections from the main navigation (C1–C3). (2) Filter the platforms to Connected and
 search for one (C4, C7). (3) On a platform that is not connected, choose its connect control: on the fixture host it
@@ -84,15 +83,15 @@ such element.
 
 | ID | Checkpoint |
 |---|---|
-| C1 | On arrival the page title and main heading name the page in the session language. |
+| C1 | On arrival the page title and main heading name the page. |
 | C2 | The skip link and the banner, navigation and main landmarks are reachable (NVDA landmarks list, VoiceOver rotor). |
 | C3 | The headings list matches the sections the journey uses. |
-| C4 | Every control the journey uses announces a name in the session language, its role and its state (expanded, selected, checked, disabled). |
-| C5 | Reading and focus order follow the visual order (right to left in Arabic); nothing the journey needs is skipped or unreachable. |
+| C4 | Every control the journey uses announces a name, its role and its state (expanded, selected, checked, disabled). |
+| C5 | Reading and focus order follow the visual order; nothing the journey needs is skipped or unreachable. |
 | C6 | A dialog takes focus, keeps it until it closes, closes with Escape or its close control, and returns focus to the control that opened it. |
 | C7 | Progress, success, refusal and validation messages are announced when they appear without losing the place, and none is conveyed by colour alone. |
 | C8 | Table cells announce their column headers; a long list announces its count or page. |
-| C9 | The page is read in the voice of the session language; provider values, IDs and field names are read as written; digits are Latin. |
+| C9 | The page is read in an English voice; provider values, IDs and field names are read as written; digits are Latin. |
 | C10 | Touch: every control is reached by swiping and activated by double-tap; nothing needs a path gesture, hover or long press without an alternative; with VoiceOver off each control is tappable (at least 24 by 24 CSS pixels, or spaced); at 200% zoom the journey works without sideways scrolling. |
 | C11 | Keyboard: the journey completes without a mouse, NVDA enters focus mode in form fields by itself, and the focus indicator stays visible. |
 | C12 | The journey stops at its boundary: nothing beyond it is sent, approved or changed. |
@@ -130,7 +129,7 @@ it; a non-blocking issue leaves it passed.
    pages by route (no URL, e-mail, account ID, token or screenshot) and `status`: `open`; `fixed` with `fix_ref` (the
    fix commit) and `retested: true` after the session ran again; or `declined`, for a non-blocking issue only.
 3. `node tools/acceptance/assistive-results.mjs check assistive.json` validates the record and states its outcome:
-   `accepted` (28 sessions passed, no blocking issue open), `blocked` or `incomplete`, with the record's SHA-256.
+   `accepted` (14 sessions passed, no blocking issue open), `blocked` or `incomplete`, with the record's SHA-256.
    `summary` gives sessions and issues per journey and the median minutes, the measurable outcome of ACC-07.
 4. Fix each blocking issue in its own commit with its regression test, keeping the automated browser matrix green,
    then run the affected sessions again and update the record.

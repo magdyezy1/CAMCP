@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createContext, Script} from 'node:vm';
-import {inspectReportingFailures, localeProblems} from '../tools/check-locales.mjs';
+import {inspectReportingFailures} from './helpers/source-inspectors.mjs';
 const deferred = () => {
   let resolve, reject;
   const promise = new Promise((a, b) => {
@@ -11,7 +11,7 @@ const deferred = () => {
   });
   return {promise, resolve, reject};
 };
-function fixture(locale = 'en') {
+function fixture() {
   const nodes = new Map(),
     bindings = new Map(),
     calls = [],
@@ -131,9 +131,6 @@ function fixture(locale = 'en') {
   });
   const run = code => new Script(code).runInContext(context);
   run(readFileSync('web/localization.js', 'utf8'));
-  const catalog = JSON.parse(readFileSync('web/locales/ar.json', 'utf8'));
-  context.catalog = catalog;
-  run(`uiLocale=${JSON.stringify(locale)};uiMessages=new Map(${locale === 'ar' ? 'Object.entries(catalog)' : '[]'});`);
   const app = readFileSync('web/app.js', 'utf8');
   run(app.slice(app.indexOf('function requestError('), app.indexOf("const content = $('#content')")));
   const source = readFileSync('web/evidence-workflows.js', 'utf8');
@@ -146,7 +143,6 @@ function fixture(locale = 'en') {
     calls,
     toasts,
     opened,
-    catalog,
     run,
     mount: () => run('mountCaptureWizard(openReport)'),
     submit: () => bindings.get('#capture-preset')(form),
@@ -158,80 +154,65 @@ function fixture(locale = 'en') {
 }
 
 test('hour capture exposes a translated choice and its own scope note without changing original settings or making early reads', async () => {
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale);
-    f.form.elements.preset.value = 'google_campaign_hour';
-    await f.mount();
-    assert.equal(f.calls.length, 0);
-    assert.equal(f.node('#capture-google-hour-measurement').hidden, false);
-    assert.equal(f.node('#capture-google-device-measurement').hidden, true);
-    assert.equal(f.node('#capture-google-keyword-measurement').hidden, true);
-    assert.equal(f.form.elements.conversion_definition.value, 'metrics.conversions');
-    assert.equal(f.form.elements.conversion_definition.readOnly, true);
-    assert.equal(
-      f.run("evidencePresetLabel({id:'google_campaign_hour'})"),
-      locale === 'ar' ? f.catalog['Google campaign hourly performance'] : 'Google campaign hourly performance',
-    );
-    f.respond(input => {
-      assert.equal(input.preset, 'google_campaign_hour');
-      assert.equal(input.action, 'capture_preset');
-      assert.equal(input.account_id, '123');
-      assert.equal(input.connection_id, 'original-login');
-      assert.equal(input.semantics.timezone, 'UTC');
-      assert.equal(input.semantics.attribution, 'Declared original attribution');
-      assert.equal(input.semantics.conversion_definition, 'metrics.conversions');
-      assert.equal(input.semantics.complete, true);
-      return {id: 'complete-hour-report'};
-    });
-    await f.submit();
-    assert.equal(f.calls.length, 1);
-    assert.deepEqual(f.opened, ['complete-hour-report']);
-    assert.equal(f.node('#capture-feedback').hidden, true);
-  }
+  const f = fixture();
+  f.form.elements.preset.value = 'google_campaign_hour';
+  await f.mount();
+  assert.equal(f.calls.length, 0);
+  assert.equal(f.node('#capture-google-hour-measurement').hidden, false);
+  assert.equal(f.node('#capture-google-device-measurement').hidden, true);
+  assert.equal(f.node('#capture-google-keyword-measurement').hidden, true);
+  assert.equal(f.form.elements.conversion_definition.value, 'metrics.conversions');
+  assert.equal(f.form.elements.conversion_definition.readOnly, true);
+  assert.equal(f.run("evidencePresetLabel({id:'google_campaign_hour'})"), 'Google campaign hourly performance');
+  f.respond(input => {
+    assert.equal(input.preset, 'google_campaign_hour');
+    assert.equal(input.action, 'capture_preset');
+    assert.equal(input.account_id, '123');
+    assert.equal(input.connection_id, 'original-login');
+    assert.equal(input.semantics.timezone, 'UTC');
+    assert.equal(input.semantics.attribution, 'Declared original attribution');
+    assert.equal(input.semantics.conversion_definition, 'metrics.conversions');
+    assert.equal(input.semantics.complete, true);
+    return {id: 'complete-hour-report'};
+  });
+  await f.submit();
+  assert.equal(f.calls.length, 1);
+  assert.deepEqual(f.opened, ['complete-hour-report']);
+  assert.equal(f.node('#capture-feedback').hidden, true);
 });
 test('hour diagnostics translate wrapper text while keeping the original error and reference, and clear on an explicit settings edit', async () => {
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale);
-    f.form.elements.preset.value = 'google_campaign_hour';
-    await f.mount();
-    const original = 'Google did not return the requested native hour/day reporting grain.';
-    const error = Object.assign(Error(original), {code: 'REPORT_SHAPE_CHANGED', requestId: 'synthetic-hour-reference'});
-    f.respond(() => {
-      throw error;
-    });
-    await f.submit();
-    assert.equal(error.message, original);
-    assert.equal(f.node('#capture-feedback').hidden, false);
-    const display = f.node('#capture-feedback-message').textContent;
-    assert.ok(display.includes(locale === 'ar' ? f.catalog[original] : original));
-    assert.ok(display.includes('synthetic-hour-reference'));
-    assert.equal(f.calls.length, 1);
-    assert.equal(f.opened.length, 0);
-    assert.equal(f.toasts.length, 0);
-    f.change('date_from');
-    assert.equal(f.node('#capture-feedback').hidden, true);
-    assert.equal(f.node('#capture-feedback-message').textContent, '');
-    assert.equal(f.calls.length, 1);
-  }
+  const f = fixture();
+  f.form.elements.preset.value = 'google_campaign_hour';
+  await f.mount();
+  const original = 'Google did not return the requested native hour/day reporting grain.';
+  const error = Object.assign(Error(original), {code: 'REPORT_SHAPE_CHANGED', requestId: 'synthetic-hour-reference'});
+  f.respond(() => {
+    throw error;
+  });
+  await f.submit();
+  assert.equal(error.message, original);
+  assert.equal(f.node('#capture-feedback').hidden, false);
+  const display = f.node('#capture-feedback-message').textContent;
+  assert.ok(display.includes(original));
+  assert.ok(display.includes('synthetic-hour-reference'));
+  assert.equal(f.calls.length, 1);
+  assert.equal(f.opened.length, 0);
+  assert.equal(f.toasts.length, 0);
+  f.change('date_from');
+  assert.equal(f.node('#capture-feedback').hidden, true);
+  assert.equal(f.node('#capture-feedback-message').textContent, '');
+  assert.equal(f.calls.length, 1);
 });
 
-test('hour mapping language ownership selects only exact authored calls and refuses missing Arabic without collecting native values', () => {
+test('hour mapping selects only exact authored calls, without collecting native values', () => {
   const sample =
     "nativeHourMappingFailure('Owned hour refusal.');nativeDeviceMappingFailure('Owned device refusal.');bad('Other refusal.');incomplete('Other collection.');nativeHourMappingFailure(native.message ?? 'Native fallback.');nativeHourMappingFailure('Hour ' + native.hour);object.nativeHourMappingFailure('Native member.');";
   const messages = inspectReportingFailures(sample, 'src/decision-reporting.ts');
   assert.deepEqual([...messages], ['Owned hour refusal.', 'Owned device refusal.']);
-  assert.deepEqual(localeProblems({}, messages), [
-    'Missing Arabic message: Owned hour refusal.',
-    'Missing Arabic message: Owned device refusal.',
-  ]);
   assert.equal(inspectReportingFailures(sample, 'src/other-decision-reporting.ts').size, 0);
   const actual = inspectReportingFailures(
-      readFileSync('src/decision-reporting.ts', 'utf8'),
-      'src/decision-reporting.ts',
-    ),
-    catalog = JSON.parse(readFileSync('web/locales/ar.json', 'utf8'));
+    readFileSync('src/decision-reporting.ts', 'utf8'),
+    'src/decision-reporting.ts',
+  );
   assert.equal(actual.size, 9);
-  assert.deepEqual(localeProblems(catalog, actual), []);
-  for (const hour of ['0', '23'])
-    assert.ok(catalog['Native hour must retain an explicit integer from 0 through 23.'].includes(hour));
 });

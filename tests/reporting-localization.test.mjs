@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import {createContext, Script} from 'node:vm';
 
 const plain = value => JSON.parse(JSON.stringify(value));
-function fixture(locale) {
+function fixture() {
   const nodes = new Map(),
     lists = new Map(),
     bindings = new Map(),
@@ -119,7 +119,6 @@ function fixture(locale) {
     },
     config,
     bootstrap,
-    catalog: JSON.parse(readFileSync('web/locales/ar.json', 'utf8')),
   });
   const run = code => new Script(code).runInContext(context);
   for (const file of [
@@ -142,7 +141,7 @@ function fixture(locale) {
     ),
   );
   run(
-    `uiLocale=${JSON.stringify(locale)};uiMessages=new Map(${locale === 'ar' ? 'Object.entries(catalog)' : '[]'});overviewState.bootstrap=bootstrap;overviewState.config=config;overviewState.custom=config.custom_metrics;renderReportingOverview=async()=>{};`,
+    'overviewState.bootstrap=bootstrap;overviewState.config=config;overviewState.custom=config.custom_metrics;renderReportingOverview=async()=>{};',
   );
   for (const key of [
     'report_name',
@@ -175,40 +174,32 @@ function fixture(locale) {
   };
 }
 
-test('Arabic report builder keeps client names, custom formulas, exact account IDs and save revisions unchanged', async () => {
-  const transcripts = [];
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale);
-    f.node('#overview-config').values = {
-      name: 'Home',
-      client_name: 'Home <img>',
-      grain: 'weekly',
-      rangeMode: 'last_complete_days',
-      days: '14',
-      offset_days: '2',
-      timezone: 'Africa/Cairo',
-      partial_delivery: 'complete_only',
-    };
-    f.lists.set('[data-report-account]:checked', [{value: JSON.stringify(['google', 'login-001', '001'])}]);
-    f.lists.set('[data-report-metric]:checked', [{value: 'spend'}]);
-    f.node('[data-objective-for="google"]').value = 'sales';
-    f.node('[data-report-level="google"]').value = 'campaign';
-    f.node('[data-report-delivered="google"]').checked = false;
-    f.node('[data-report-attribution="google"]').value = 'unknown';
-    f.node('[data-native-for="google"]').value = 'metrics.cost_micros,metrics.conversions';
-    f.run(
-      "overviewState.selection={kind:'view',id:'view-001',revision:7};overviewState.destinationId='destination-001'",
-    );
-    const html = f.run('renderReportSetupFields(config)');
-    assert.match(html, /value="Home"/);
-    assert.match(html, /Home &lt;img&gt;/);
-    assert.equal(f.run('overviewDefault().name'), 'Campaign performance');
-    if (locale === 'ar') assert.match(html, /اسم العميل/);
-    await f.run('saveOverviewDefinition()');
-    transcripts.push(f.calls);
-  }
-  assert.deepEqual(transcripts[1], transcripts[0]);
-  const saved = transcripts[0][0];
+test('Report builder keeps client names, custom formulas, exact account IDs and save revisions unchanged', async () => {
+  const f = fixture();
+  f.node('#overview-config').values = {
+    name: 'Home',
+    client_name: 'Home <img>',
+    grain: 'weekly',
+    rangeMode: 'last_complete_days',
+    days: '14',
+    offset_days: '2',
+    timezone: 'Africa/Cairo',
+    partial_delivery: 'complete_only',
+  };
+  f.lists.set('[data-report-account]:checked', [{value: JSON.stringify(['google', 'login-001', '001'])}]);
+  f.lists.set('[data-report-metric]:checked', [{value: 'spend'}]);
+  f.node('[data-objective-for="google"]').value = 'sales';
+  f.node('[data-report-level="google"]').value = 'campaign';
+  f.node('[data-report-delivered="google"]').checked = false;
+  f.node('[data-report-attribution="google"]').value = 'unknown';
+  f.node('[data-native-for="google"]').value = 'metrics.cost_micros,metrics.conversions';
+  f.run("overviewState.selection={kind:'view',id:'view-001',revision:7};overviewState.destinationId='destination-001'");
+  const html = f.run('renderReportSetupFields(config)');
+  assert.match(html, /value="Home"/);
+  assert.match(html, /Home &lt;img&gt;/);
+  assert.equal(f.run('overviewDefault().name'), 'Campaign performance');
+  await f.run('saveOverviewDefinition()');
+  const saved = f.calls[0];
   assert.equal(saved.expected_revision, 7);
   assert.equal(saved.destination_id, 'destination-001');
   assert.equal(saved.config.contract_version, 'overview-config-v4');
@@ -241,34 +232,28 @@ test('Arabic report builder keeps client names, custom formulas, exact account I
   });
 });
 
-test('Arabic file delivery keeps format and retention consent explicit and submits the same destination', async () => {
-  const transcripts = [];
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale);
-    await f.run('renderReportDelivery()');
-    const html = f.node('#report-delivery-content').innerHTML;
-    assert.match(html, /value="Home files"/);
-    assert.doesNotMatch(html, /name="(?:formats|confirmed)"[^>]*checked/);
-    if (locale === 'ar') assert.match(html, /وجهة/);
-    const form = {
-      dataset: {},
-      values: {
-        name: 'Home',
-        formats: ['pdf', 'xlsx'],
-        brand_name: 'Home',
-        accent_color: '#354B67',
-        footer: 'Home <img>',
-        template: 'compact',
-      },
-    };
-    await f.bindings.get('#report-bind-files')(form);
-    assert.equal(f.calls.length, 1, 'unchecked retention consent sends no mutation');
-    form.values.confirmed = 'on';
-    await f.bindings.get('#report-bind-files')(form);
-    transcripts.push(f.calls);
-  }
-  assert.deepEqual(transcripts[1], transcripts[0]);
-  assert.deepEqual(transcripts[0][1], {
+test('File delivery keeps format and retention consent explicit and submits the same destination', async () => {
+  const f = fixture();
+  await f.run('renderReportDelivery()');
+  const html = f.node('#report-delivery-content').innerHTML;
+  assert.match(html, /value="Home files"/);
+  assert.doesNotMatch(html, /name="(?:formats|confirmed)"[^>]*checked/);
+  const form = {
+    dataset: {},
+    values: {
+      name: 'Home',
+      formats: ['pdf', 'xlsx'],
+      brand_name: 'Home',
+      accent_color: '#354B67',
+      footer: 'Home <img>',
+      template: 'compact',
+    },
+  };
+  await f.bindings.get('#report-bind-files')(form);
+  assert.equal(f.calls.length, 1, 'unchecked retention consent sends no mutation');
+  form.values.confirmed = 'on';
+  await f.bindings.get('#report-bind-files')(form);
+  assert.deepEqual(f.calls[1], {
     action: 'bind_file_destination',
     confirmed: true,
     idempotency_key: 'stable-idempotency-key',
@@ -280,52 +265,45 @@ test('Arabic file delivery keeps format and retention consent explicit and submi
   });
 });
 
-test('Arabic report scheduling preserves separate delivery and reporting clocks and both saved revisions', async () => {
-  const transcripts = [];
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale);
-    f.bootstrap.views.push({id: 'view-001', revision: 7, config: f.config, schedule_id: 'schedule-001'});
-    f.bootstrap.schedules.push({
-      id: 'schedule-001',
-      view_id: 'view-001',
-      revision: 9,
-      config: f.config,
+test('Report scheduling preserves separate delivery and reporting clocks and both saved revisions', async () => {
+  const f = fixture();
+  f.bootstrap.views.push({id: 'view-001', revision: 7, config: f.config, schedule_id: 'schedule-001'});
+  f.bootstrap.schedules.push({
+    id: 'schedule-001',
+    view_id: 'view-001',
+    revision: 9,
+    config: f.config,
+    schedule_kind: 'weekly',
+    timezone: 'Africa/Cairo',
+    schedule_config: {hour: 23, minute: 55, weekday: 0},
+    is_active: false,
+  });
+  f.run("overviewState.selection={kind:'view',id:'view-001',revision:7}");
+  await f.run('renderReportDelivery()');
+  f.node('#report-destination').value = 'destination-001';
+  f.respond(args => {
+    assert.equal(args.action, 'update_schedule');
+    // A departed view must still send the reviewed values, but cannot adopt its response.
+    f.context.identityGeneration++;
+    return {view_id: 'view-001', is_active: false};
+  });
+  await f.bindings.get('#report-schedule')({
+    dataset: {},
+    values: {
+      report_name: 'Home',
+      partial_delivery: 'complete_only',
       schedule_kind: 'weekly',
+      hour: '23',
+      minute: '55',
+      weekday: '0',
       timezone: 'Africa/Cairo',
-      schedule_config: {hour: 23, minute: 55, weekday: 0},
-      is_active: false,
-    });
-    f.run("overviewState.selection={kind:'view',id:'view-001',revision:7}");
-    await f.run('renderReportDelivery()');
-    const html = f.node('#report-delivery-content').innerHTML;
-    if (locale === 'ar') assert.match(html, /المنطقة الزمنية للتسليم/);
-    f.node('#report-destination').value = 'destination-001';
-    f.respond(args => {
-      assert.equal(args.action, 'update_schedule');
-      // A departed view must still send the reviewed values, but cannot adopt its response.
-      f.context.identityGeneration++;
-      return {view_id: 'view-001', is_active: false};
-    });
-    await f.bindings.get('#report-schedule')({
-      dataset: {},
-      values: {
-        report_name: 'Home',
-        partial_delivery: 'complete_only',
-        schedule_kind: 'weekly',
-        hour: '23',
-        minute: '55',
-        weekday: '0',
-        timezone: 'Africa/Cairo',
-        preset: 'last_complete_days',
-        days: '14',
-        offset_days: '2',
-        window_timezone: 'America/New_York',
-      },
-    });
-    transcripts.push(f.calls);
-  }
-  assert.deepEqual(transcripts[1], transcripts[0]);
-  const saved = transcripts[0][1];
+      preset: 'last_complete_days',
+      days: '14',
+      offset_days: '2',
+      window_timezone: 'America/New_York',
+    },
+  });
+  const saved = f.calls[1];
   assert.equal(saved.action, 'update_schedule');
   assert.equal(saved.expected_revision, 9);
   assert.equal(saved.expected_view_revision, 7);
@@ -344,89 +322,77 @@ test('Arabic report scheduling preserves separate delivery and reporting clocks 
   assert.equal(saved.config.partial_delivery, 'complete_only');
 });
 
-test('Arabic measurement context keeps supplied booleans, KPI direction and notes distinct from missing values', () => {
-  const contexts = [];
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale),
-      supplied = {
-        note: 'Home',
-        seasonal_event: 'Home <img>',
-        recent_change: false,
-        tracking_verified: true,
-        budget_available: false,
-        current_daily_budget: 12.34,
-        maximum_daily_budget: 100,
-        secondary_kpi: {kpi: 'cpa', target: 2.5, direction: 'lower'},
-      };
-    f.context.supplied = supplied;
-    const html = f.run("reportTargetContext('sales',supplied)");
-    assert.match(html, /Home &lt;img&gt;/);
-    assert.match(html, /value="false" selected/);
-    if (locale === 'ar') assert.match(html, /سياق العمل/);
-    f.lists.set(
-      '[data-target-context]',
-      Object.entries({...supplied, secondary_kpi: undefined, capacity_available: ''})
-        .filter(([key]) => key !== 'secondary_kpi')
-        .map(([key, value]) => ({dataset: {targetContext: 'sales:' + key}, value: String(value)})),
-    );
-    f.lists.set(
-      '[data-target-secondary]',
-      Object.entries(supplied.secondary_kpi).map(([key, value]) => ({
-        dataset: {targetSecondary: 'sales:' + key},
-        value: String(value),
-      })),
-    );
-    contexts.push(plain(f.run("readTargetContext('sales')")));
-    assert.deepEqual(contexts.at(-1), supplied);
-  }
-  assert.deepEqual(contexts[1], contexts[0]);
+test('Measurement context keeps supplied booleans, KPI direction and notes distinct from missing values', () => {
+  const f = fixture(),
+    supplied = {
+      note: 'Home',
+      seasonal_event: 'Home <img>',
+      recent_change: false,
+      tracking_verified: true,
+      budget_available: false,
+      current_daily_budget: 12.34,
+      maximum_daily_budget: 100,
+      secondary_kpi: {kpi: 'cpa', target: 2.5, direction: 'lower'},
+    };
+  f.context.supplied = supplied;
+  const html = f.run("reportTargetContext('sales',supplied)");
+  assert.match(html, /Home &lt;img&gt;/);
+  assert.match(html, /value="false" selected/);
+  f.lists.set(
+    '[data-target-context]',
+    Object.entries({...supplied, secondary_kpi: undefined, capacity_available: ''})
+      .filter(([key]) => key !== 'secondary_kpi')
+      .map(([key, value]) => ({dataset: {targetContext: 'sales:' + key}, value: String(value)})),
+  );
+  f.lists.set(
+    '[data-target-secondary]',
+    Object.entries(supplied.secondary_kpi).map(([key, value]) => ({
+      dataset: {targetSecondary: 'sales:' + key},
+      value: String(value),
+    })),
+  );
+  assert.deepEqual(plain(f.run("readTargetContext('sales')")), supplied);
 });
 
-test('Arabic snapshot dates and numeric display follow the chosen language without rewriting precise strings or download identities', () => {
-  const f = fixture('ar');
+test('Snapshot dates and numeric display follow the chosen language without rewriting precise strings or download identities', () => {
+  const f = fixture();
   assert.equal(
     f.run("metricFormat('spend',12.34,'SAR')"),
-    new Intl.NumberFormat('ar', {maximumFractionDigits: 2, style: 'currency', currency: 'SAR'}).format(12.34),
+    new Intl.NumberFormat('en', {maximumFractionDigits: 2, style: 'currency', currency: 'SAR'}).format(12.34),
   );
   // RPT-05: an exact decimal string is formatted at its exact value (no binary rounding) instead of being shown raw;
   // the table keeps the original string on hover.
   assert.equal(
     f.run("metricFormat('spend','0012.340000','SAR')"),
-    new Intl.NumberFormat('ar', {numberingSystem: 'latn', style: 'currency', currency: 'SAR'}).format('12.34'),
+    new Intl.NumberFormat('en', {numberingSystem: 'latn', style: 'currency', currency: 'SAR'}).format('12.34'),
   );
   assert.equal(
     f.run("reportDay('2026-09-07')"),
-    new Intl.DateTimeFormat('ar', {day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC'}).format(
+    new Intl.DateTimeFormat('en-GB', {day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC'}).format(
       new Date('2026-09-07T00:00:00Z'),
     ),
   );
   const html = f.run(
     "reportFileLinks({id:'original export',files:[{format:'pdf',size_bytes:1234,download_path:'javascript:private'}]})",
   );
-  assert.match(html, /تنزيل PDF/);
+  assert.match(html, /Download PDF/);
   assert.match(html, /original%20export\.pdf/);
   assert.doesNotMatch(html, /javascript:/);
 });
 
-test('Arabic library deletion names the original report and cancelled confirmation sends nothing', async () => {
-  const transcripts = [];
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale);
-    f.run("overviewState.selection={kind:'view',id:'view-001',revision:7};bindOverviewLibrary()");
-    await f.bindings.get('#overview-delete')();
-    assert.equal(f.calls.length, 0);
-    if (locale === 'ar') assert.match(f.confirmations[0].title, /حذف/);
-    assert.match(f.confirmations[0].title, /Home/);
-    f.context.approved = true;
-    await f.bindings.get('#overview-delete')();
-    transcripts.push(f.calls);
-  }
-  assert.deepEqual(transcripts[1], transcripts[0]);
-  assert.deepEqual(transcripts[0], [{action: 'delete_view', id: 'view-001', expected_revision: 7, confirmed: true}]);
+test('Library deletion names the original report and cancelled confirmation sends nothing', async () => {
+  const f = fixture();
+  f.run("overviewState.selection={kind:'view',id:'view-001',revision:7};bindOverviewLibrary()");
+  await f.bindings.get('#overview-delete')();
+  assert.equal(f.calls.length, 0);
+  assert.match(f.confirmations[0].title, /Home/);
+  f.context.approved = true;
+  await f.bindings.get('#overview-delete')();
+  assert.deepEqual(f.calls, [{action: 'delete_view', id: 'view-001', expected_revision: 7, confirmed: true}]);
 });
 
-test('Arabic rendered snapshot translates known metric labels while preserving custom labels and native source evidence', async () => {
-  const f = fixture('ar');
+test('Rendered snapshot translates known metric labels while preserving custom labels and native source evidence', async () => {
+  const f = fixture();
   const snapshot = {
     id: 'snapshot-001',
     state: 'complete',
@@ -462,7 +428,7 @@ test('Arabic rendered snapshot translates known metric labels while preserving c
   await f.run("loadOverviewReport('snapshot-001')");
   const html = f.node('#overview-results').innerHTML;
   // RPT-05: column headers carry an explicit role so the phone card layout keeps the table semantics.
-  assert.match(html, /<th scope="col" role="columnheader">الإنفاق<\/th><th scope="col" role="columnheader">Home<\/th>/);
+  assert.match(html, /<th scope="col" role="columnheader">Spend<\/th><th scope="col" role="columnheader">Home<\/th>/);
   assert.match(html, /Home &lt;img&gt;/);
   assert.match(html, /0012\.340000/);
   assert.match(html, /Original evidence/);
@@ -473,13 +439,13 @@ test('Arabic rendered snapshot translates known metric labels while preserving c
     query_fingerprint: 'original-fingerprint',
   };
   const quality = f.run('reportQualityDetails(source)');
-  assert.match(quality, /مبني على عينة/);
-  assert.match(quality, /مقاييس مقيدة: Home/);
+  assert.match(quality, /Sampled/);
+  assert.match(quality, /Restricted: Home/);
   assert.match(quality, /original-fingerprint/);
 });
 
-test('Arabic snapshot recommendations translate authored reasons and structured targets without changing rows', async () => {
-  const f = fixture('ar');
+test('Snapshot recommendations translate authored reasons and structured targets without changing rows', async () => {
+  const f = fixture();
   const snapshot = {
     id: 'snapshot-001',
     state: 'complete',
@@ -519,7 +485,7 @@ test('Arabic snapshot recommendations translate authored reasons and structured 
   const original = JSON.stringify(snapshot);
   f.respond(() => snapshot);
   await f.run("loadOverviewReport('snapshot-001')");
-  assert.match(f.node('#overview-results').innerHTML, /حدّد هدفًا لمؤشر CPA بعملة SAR/);
+  assert.match(f.node('#overview-results').innerHTML, /Set a CPA target in SAR for this objective or campaign\./);
   assert.equal(JSON.stringify(snapshot), original);
   snapshot.rows[0].recommendation = {
     decision: 'maintain',
@@ -527,10 +493,10 @@ test('Arabic snapshot recommendations translate authored reasons and structured 
     evidence: {},
   };
   await f.run("loadOverviewReport('snapshot-001')");
-  assert.match(f.node('#overview-results').innerHTML, /الأداء قريب من الهدف المحدد/);
+  assert.match(f.node('#overview-results').innerHTML, /Performance is close to the configured target/);
 });
 
-test('RPT-02 completeness and scope labels render in English and Arabic', () => {
+test('RPT-02 completeness and scope labels render', () => {
   const expected = {
     en: [
       /Reporting window declared incomplete/,
@@ -538,84 +504,66 @@ test('RPT-02 completeness and scope labels render in English and Arabic', () => 
       /Scope limit: sessions without a GA4 campaign ID/,
       /Scope limit: Search Console top rows only/,
     ],
-    ar: [/فترة التقرير مُعلَنة غير مكتملة/, /تتضمن يومًا لم ينتهِ بعد/, /حدّ النطاق: جلسات بلا معرّف حملة في GA4/],
   };
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale);
-    f.context.source = {
-      quality: {
-        reporting_window_declared_complete: false,
-        open_window: true,
-        scope_limitations: ['ga4_unattributed_sessions', 'search_console_top_rows'],
-      },
-      lineage: [],
-      query_fingerprint: 'original-fingerprint',
-    };
-    const quality = f.run('reportQualityDetails(source)');
-    for (const label of expected[locale]) assert.match(quality, label);
-    f.context.held = {
-      decision: 'wait',
-      reason: 'The reporting window includes a day that has not ended in the source time zone. Wait until it closes.',
-    };
-    assert.match(
-      f.run('uiRecommendationReason(held)'),
-      locale === 'ar' ? /تتضمن فترة التقرير يومًا لم ينتهِ بعد/ : /has not ended in the source time zone/,
-    );
-  }
+  const f = fixture();
+  f.context.source = {
+    quality: {
+      reporting_window_declared_complete: false,
+      open_window: true,
+      scope_limitations: ['ga4_unattributed_sessions', 'search_console_top_rows'],
+    },
+    lineage: [],
+    query_fingerprint: 'original-fingerprint',
+  };
+  const quality = f.run('reportQualityDetails(source)');
+  for (const label of expected.en) assert.match(quality, label);
+  f.context.held = {
+    decision: 'wait',
+    reason: 'The reporting window includes a day that has not ended in the source time zone. Wait until it closes.',
+  };
+  assert.match(f.run('uiRecommendationReason(held)'), /has not ended in the source time zone/);
 });
 
-test('RPT-02 source warnings for an open or declared-incomplete window render in Arabic, other text unchanged', async () => {
+test('RPT-02 source warnings for an open or declared-incomplete window render as written, other text unchanged', async () => {
   // Regression: the two collector warnings had no Arabic and source health printed them raw.
   const {openWindowWarning} = await import('../dist/src/report-windows.js');
   const declared =
     'The reporting window was declared incomplete. The source stays partial and recommendations are held until a complete window is collected.';
   assert.match(readFileSync('src/overview-granularity.ts', 'utf8'), new RegExp(declared.replace(/\./g, '\\.')));
-  const f = fixture('ar');
-  f.context.warnings = [openWindowWarning, declared, 'Native provider note 42.'];
-  const out = f.run('warnings.map(uiSourceWarning)');
-  assert.match(out[0], /تتضمن يومًا لم ينتهِ بعد: لم ينتهِ آخر يوم/);
-  assert.match(out[1], /أُعلِن أن فترة التقرير غير مكتملة\. يبقى المصدر جزئيًا/);
-  assert.equal(out[2], 'Native provider note 42.');
-  const en = fixture('en');
+  const en = fixture();
   en.context.warnings = [openWindowWarning];
   assert.deepEqual(plain(en.run('warnings.map(uiSourceWarning)')), [openWindowWarning]);
 });
 
 test('DEC-01 target cards show the derived direction and recommendations show as-of and expiry', () => {
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale);
-    f.run(
-      "Object.assign(overviewState.bootstrap.metrics,{ctr:{label:'Click-through rate',better:'higher'},cpa:{label:'Cost per conversion',better:'lower'},profit:{label:'Profit'}})",
-    );
-    const ar = locale === 'ar';
-    assert.match(f.run("reportTargetDirection('ctr')"), ar ? /القيمة الأعلى أفضل/ : /^Higher is better$/);
-    assert.match(f.run("reportTargetDirection('cpa')"), ar ? /القيمة الأقل أفضل/ : /^Lower is better$/);
-    assert.match(f.run("reportTargetDirection('cost_per_engagement')"), ar ? /القيمة الأقل أفضل/ : /Lower/);
-    assert.match(f.run("reportTargetDirection('profit')"), ar ? /حدّد اتجاهًا لهذا المؤشر/ : /Set a direction/);
-    assert.match(f.run("reportTargetDirection('cpa','higher')"), ar ? /القيمة الأعلى أفضل/ : /Higher/);
-    const captured = Date.now() - 3600000;
-    f.context.fresh = {
-      captured_at: captured,
-      recommendation: {decision: 'scale', as_of: captured, valid_until: captured + 48 * 3600000},
-    };
-    f.context.stale = {captured_at: captured - 72 * 3600000, recommendation: {decision: 'scale'}};
-    const fresh = f.run('reportRecommendationAsOf(fresh)'),
-      stale = f.run('reportRecommendationAsOf(stale)');
-    assert.match(fresh, ar ? /وفق بيانات/ : /As of/);
-    assert.doesNotMatch(fresh, ar ? /منتهية الصلاحية/ : /Expired/);
-    // A snapshot without valid_until expires 48 hours after its capture.
-    assert.match(stale, ar ? /منتهية الصلاحية — حدّث التقرير/ : /Expired — refresh before acting/);
-    f.context.windowed = {basis: 'entity_window', evidence: {date_from: '2026-08-01', date_to: '2026-08-03'}};
-    assert.match(
-      f.run('reportRecommendationBasis(windowed)'),
-      ar ? /بناءً على الفترة كاملة/ : /Based on the whole window/,
-    );
-    assert.equal(f.run('reportRecommendationBasis({decision: "scale"})'), '');
-  }
+  const f = fixture();
+  f.run(
+    "Object.assign(overviewState.bootstrap.metrics,{ctr:{label:'Click-through rate',better:'higher'},cpa:{label:'Cost per conversion',better:'lower'},profit:{label:'Profit'}})",
+  );
+  assert.match(f.run("reportTargetDirection('ctr')"), /^Higher is better$/);
+  assert.match(f.run("reportTargetDirection('cpa')"), /^Lower is better$/);
+  assert.match(f.run("reportTargetDirection('cost_per_engagement')"), /Lower/);
+  assert.match(f.run("reportTargetDirection('profit')"), /Set a direction/);
+  assert.match(f.run("reportTargetDirection('cpa','higher')"), /Higher/);
+  const captured = Date.now() - 3600000;
+  f.context.fresh = {
+    captured_at: captured,
+    recommendation: {decision: 'scale', as_of: captured, valid_until: captured + 48 * 3600000},
+  };
+  f.context.stale = {captured_at: captured - 72 * 3600000, recommendation: {decision: 'scale'}};
+  const fresh = f.run('reportRecommendationAsOf(fresh)'),
+    stale = f.run('reportRecommendationAsOf(stale)');
+  assert.match(fresh, /As of/);
+  assert.doesNotMatch(fresh, /Expired/);
+  // A snapshot without valid_until expires 48 hours after its capture.
+  assert.match(stale, /Expired — refresh before acting/);
+  f.context.windowed = {basis: 'entity_window', evidence: {date_from: '2026-08-01', date_to: '2026-08-03'}};
+  assert.match(f.run('reportRecommendationBasis(windowed)'), /Based on the whole window/);
+  assert.equal(f.run('reportRecommendationBasis({decision: "scale"})'), '');
 });
 
 test('DEC-01 a website save keeps MCP-only targets and saves other-currency targets with the card rules', () => {
-  const f = fixture('en');
+  const f = fixture();
   const card = (objective, target, currency, kpi) => {
     f.node('[data-target-currency="' + objective + '"]').value = currency;
     f.node('[data-target-kpi="' + objective + '"]').value = kpi;
@@ -674,6 +622,4 @@ test('DEC-01 a website save keeps MCP-only targets and saves other-currency targ
   assert.match(html, /value="40"/);
   assert.doesNotMatch(html, /value="USD"/);
   assert.match(html, /data-currency-target-add="sales"/);
-  const arabic = fixture('ar').run("reportCurrencyTargets('sales',{})");
-  assert.match(arabic, /قيمة مستهدفة لعملة أخرى/);
 });

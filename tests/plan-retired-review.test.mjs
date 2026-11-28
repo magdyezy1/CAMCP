@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
 import {admin, google, googleWorld} from '../dist/tests/helpers/google-write-fake.js';
 import {savePlanPolicy} from '../dist/src/campaign-inventory.js';
 import {saveSpendPolicy} from '../dist/src/spend-policy.js';
@@ -1339,24 +1338,15 @@ const continuation = (x, id) => x.call('amcp_campaign', {action: 'continue_as_ne
     return refused.error.details.superseded_by;
   };
 /**
- * Each of these refusals is a template of src/errors.ts with its values (the sixth follow-up, the coordinator's note on merge 12), so that the website says it in Arabic and a
- * client gets `message_localization`: the template is the key, its values are the plan IDs, the person and the minutes, the message is the template filled in, and the Arabic
- * catalog has the template with the same slots.
+ * Each of these refusals is a template of src/errors.ts with its values (the sixth follow-up, the coordinator's note on merge 12), so that a client gets
+ * `message_localization`: the template is the key, its values are the plan IDs, the person and the minutes, and the message is the template filled in.
  */
-const catalogAr = JSON.parse(readFileSync('web/locales/ar.json', 'utf8')),
-  slotsOf = text =>
-    [...text.matchAll(/\{([a-zA-Z][a-zA-Z0-9_]*)\}/g)]
-      .map(m => m[1])
-      .sort()
-      .join(','),
-  fill = (template, values) => template.replace(/\{(\w+)\}/g, (slot, name) => String(values[name] ?? slot));
+const fill = (template, values) => template.replace(/\{(\w+)\}/g, (slot, name) => String(values[name] ?? slot));
 function assertTemplate(refused, values, when) {
   const local = refused.error.message_localization;
   assert.equal(typeof local?.key, 'string', when + ': the refusal names its template');
   assert.deepEqual(local.values, values, when + ': and its values');
   assert.equal(refused.error.message, fill(local.key, values), when + ': the message is the template filled in');
-  assert.match(catalogAr[local.key] ?? '', /[\u0600-\u06ff]/u, when + ': the Arabic catalog has the template');
-  assert.equal(slotsOf(catalogAr[local.key]), slotsOf(local.key), when + ': with the same slots');
 }
 /** What a refusal of a plan held for its continuation fills its template with: the person, the plan being made and, until the hold is stale, the minutes it waits. */
 const templateValues = (message, hold) => ({
@@ -2134,12 +2124,11 @@ test('S4-a: a cancel that lands between the continuation’s retirement and its 
 });
 
 /**
- * r25-field3-errors, the sixth follow-up (the coordinator's note on merge 12): the superseded refusal and the sentences of K1 and K2 were built by concatenation, so neither
- * the catalog nor check-locales saw them, and they read in English on the Arabic site. They are templates of src/errors.ts now (supersededRefusal), six of them, each with its
- * Arabic. A page that reads an error by its template (uiOwnedError, web/localization.js) shows each in Arabic with the plan IDs, the person and the minutes filled in, and in
- * English as the server wrote it.
+ * r25-field3-errors, the sixth follow-up (the coordinator's note on merge 12): the superseded refusal and the sentences of K1 and K2 were built by concatenation. They are
+ * templates of src/errors.ts now (supersededRefusal), six of them. A page that reads an error by its template (uiOwnedError, web/localization.js) shows each in English as
+ * the server wrote it.
  */
-test('the superseded refusal, K1 and K2 are templates with their values: a page that reads an error by its template shows each in Arabic with the IDs and the person, and in English as written', async () => {
+test('the superseded refusal, K1 and K2 are templates with their values: a page that reads an error by its template shows each as written, with the IDs and the person', async () => {
   const seen = [];
   {
     // A held plan whose new plan does not exist: before the hold is stale and after, each asked by the person and by a colleague who repeats the continuation; then the
@@ -2178,22 +2167,11 @@ test('the superseded refusal, K1 and K2 are templates with their values: a page 
   }
   const keys = seen.map(refused => refused.error.message_localization.key);
   assert.equal(new Set(keys).size, 6, 'six templates: ' + keys.length + ' refusals');
-  const english = /\b(?:continuation|superseded|campaign|remaining|repeat|editor|cancel|started|finishes)\b/i;
   for (const refused of seen) {
-    const {key, values} = refused.error.message_localization;
-    for (const locale of ['en', 'ar']) {
-      const f = accountWorkflowFixture(locale);
-      f.context.response = refused;
-      f.context.error = f.run('requestError(response)');
-      const shown = f.run('uiOwnedError(error)').message;
-      if (locale === 'en') {
-        assert.equal(shown, refused.error.message);
-        continue;
-      }
-      assert.equal(shown, fill(catalogAr[key], values), 'the Arabic of ' + key);
-      assert.match(shown, /[\u0600-\u06ff]/u);
-      for (const value of Object.values(values)) assert.ok(shown.includes(String(value)), value + ' is in ' + shown);
-      assert.doesNotMatch(shown, english, 'no English sentence is left: ' + shown);
-    }
+    const f = accountWorkflowFixture();
+    f.context.response = refused;
+    f.context.error = f.run('requestError(response)');
+    const shown = f.run('uiOwnedError(error)').message;
+    assert.equal(shown, refused.error.message);
   }
 });

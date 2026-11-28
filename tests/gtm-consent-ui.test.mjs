@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createContext, Script} from 'node:vm';
-function fixture(locale = 'en') {
+function fixture() {
   const nodes = new Map(),
     node = key => {
       if (!nodes.has(key))
@@ -56,10 +56,6 @@ function fixture(locale = 'en') {
   });
   const run = code => new Script(code).runInContext(context);
   run(readFileSync('web/localization.js', 'utf8'));
-  if (locale === 'ar') {
-    context.catalog = JSON.parse(readFileSync('web/locales/ar.json', 'utf8'));
-    run('uiLocale="ar";uiMessages=new Map(Object.entries(catalog))');
-  }
   // WEB-07: the Measurement page's own module, over the shared helper; it registers its page with the route registry.
   for (const file of ['routes.js', 'account-workflows.js', 'measurement.js']) run(readFileSync('web/' + file, 'utf8'));
   return {
@@ -72,38 +68,32 @@ function fixture(locale = 'en') {
 }
 
 test('GTM consent table pages all tags, filters settings and searches exact native names/types without extra reads', () => {
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale);
-    f.mount();
-    assert.match(f.node('#gtm-consent-rows').innerHTML, /Home 49/);
-    assert.doesNotMatch(f.node('#gtm-consent-rows').innerHTML, /00050/);
-    f.event('#gtm-consent-next');
-    const html = f.node('#gtm-consent-rows').innerHTML;
-    assert.match(html, /00050/);
-    assert.match(html, /العربية &lt;img&gt;/);
-    assert.doesNotMatch(html, /<img>/);
-    assert.match(html, /analytics_storage/);
-    assert.equal(f.node('#gtm-consent-next').disabled, true);
-    f.node('#gtm-consent-filter').value = 'notSet';
-    f.event('#gtm-consent-filter', 'change');
-    assert.match(f.node('#gtm-consent-rows').innerHTML, /Home 49/);
-    assert.doesNotMatch(f.node('#gtm-consent-rows').innerHTML, /00050/);
-    f.node('#gtm-consent-filter').value = 'all';
-    f.event('#gtm-consent-filter', 'change');
-    f.node('#gtm-consent-search').value = 'analytics_storage';
-    f.event('#gtm-consent-search', 'input');
-    assert.match(f.node('#gtm-consent-rows').innerHTML, /00050/);
-    assert.doesNotMatch(f.node('#gtm-consent-rows').innerHTML, /Home 0/);
-    const root = f.node('#gtm-consent-evidence').innerHTML;
-    if (locale === 'ar') {
-      assert.match(root, /[\u0600-\u06ff]/);
-      assert.doesNotMatch(root, /Workspace consent settings|Additional consent/);
-    } else
-      assert.match(
-        root,
-        /Built-in checks, default and updated consent states, runtime timing and event delivery remain unverified/,
-      );
-  }
+  const f = fixture();
+  f.mount();
+  assert.match(f.node('#gtm-consent-rows').innerHTML, /Home 49/);
+  assert.doesNotMatch(f.node('#gtm-consent-rows').innerHTML, /00050/);
+  f.event('#gtm-consent-next');
+  const html = f.node('#gtm-consent-rows').innerHTML;
+  assert.match(html, /00050/);
+  assert.match(html, /العربية &lt;img&gt;/);
+  assert.doesNotMatch(html, /<img>/);
+  assert.match(html, /analytics_storage/);
+  assert.equal(f.node('#gtm-consent-next').disabled, true);
+  f.node('#gtm-consent-filter').value = 'notSet';
+  f.event('#gtm-consent-filter', 'change');
+  assert.match(f.node('#gtm-consent-rows').innerHTML, /Home 49/);
+  assert.doesNotMatch(f.node('#gtm-consent-rows').innerHTML, /00050/);
+  f.node('#gtm-consent-filter').value = 'all';
+  f.event('#gtm-consent-filter', 'change');
+  f.node('#gtm-consent-search').value = 'analytics_storage';
+  f.event('#gtm-consent-search', 'input');
+  assert.match(f.node('#gtm-consent-rows').innerHTML, /00050/);
+  assert.doesNotMatch(f.node('#gtm-consent-rows').innerHTML, /Home 0/);
+  const root = f.node('#gtm-consent-evidence').innerHTML;
+  assert.match(
+    root,
+    /Built-in checks, default and updated consent states, runtime timing and event delivery remain unverified/,
+  );
 });
 
 test('GTM consent controls stop repainting after an edited audit, navigation, identity change or detached root', () => {

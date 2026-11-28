@@ -4,7 +4,7 @@ import {createHash} from 'node:crypto';
 import type {NextFunction, Request, Response} from 'express';
 import {assetEncoding, compressAsset} from './compressed-assets.js';
 
-// The Arabic font is 845 KB of TrueType, which compresses well (WEB-04).
+// The report PDFs' font (web/fonts/NotoSansArabic.ttf) is 845 KB of TrueType, which compresses well (WEB-04).
 const textTypes = new Set(['.js', '.css', '.html', '.svg', '.json', '.txt', '.ttf']);
 const sha = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex');
 const unavailable = (): never => {
@@ -38,23 +38,14 @@ export function securityTxt(origin: string, env: NodeJS.ProcessEnv) {
     contact +
     '\nExpires: ' +
     expires.toISOString() +
-    '\nPreferred-Languages: en, ar\nCanonical: ' +
+    '\nPreferred-Languages: en\nCanonical: ' +
     origin +
     '/.well-known/security.txt\n'
   );
 }
 /** The HTML documents the website serves at their own addresses; each is bound to the snapshot when served. */
 export type PublicPage =
-  | 'index.html'
-  | 'about.html'
-  | 'privacy.html'
-  | 'privacy-ar.html'
-  | 'terms.html'
-  | 'terms-ar.html'
-  | 'data-deletion.html'
-  | 'data-deletion-ar.html'
-  | '404.html'
-  | '404-ar.html';
+  'index.html' | 'about.html' | 'privacy.html' | 'terms.html' | 'data-deletion.html' | '404.html';
 /** One bounded, immutable public-file snapshot per website process. No private state is part of its identity. */
 export function createPublicAssets(directory: string) {
   const root = path.resolve(directory);

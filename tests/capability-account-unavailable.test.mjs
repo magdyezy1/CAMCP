@@ -1,12 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import {Store} from '../dist/src/store.js';
 import {Registry} from '../dist/src/catalog.js';
 import {MirrorService} from '../dist/src/service.js';
 import {NativeTransport} from '../dist/src/transport.js';
 import {MirrorError, errorRemedy} from '../dist/src/errors.js';
-import {localeProblems} from '../tools/check-locales.mjs';
 import {assertRefused} from './helpers/assert-refused.mjs';
 
 /**
@@ -17,7 +15,6 @@ import {assertRefused} from './helpers/assert-refused.mjs';
  * covers the account it gives the next step CONNECTION_REQUIRED gives. Every fixture is synthetic.
  */
 const actor = {tenantId: 'capability-unavailable', userId: 'owner', role: 'admin'},
-  catalog = JSON.parse(fs.readFileSync('web/locales/ar.json', 'utf8')),
   workflow = 'recipe:meta_website_traffic';
 function fixture() {
   const store = new Store(':memory:', Buffer.alloc(32, 63).toString('base64'));
@@ -204,28 +201,5 @@ test('the values a refusal names keep no invisible format character, and are cut
     assert.equal(connection.error.message, 'Connection nope is not one of your configured connections.');
   } finally {
     f.store.close();
-  }
-});
-
-test('each new message and next step has its Arabic, with the same slots and the native names kept', () => {
-  const templates = [
-    'No configured connection covers account {account_id}.',
-    'Connection {connection_id} is not one of your configured connections.',
-    'Connection {connection_id} does not include account {account_id}.',
-    'This workflow does not run on the provider of connection {connection_id}.',
-    'Connection {connection_id} has no account selected for this workflow.',
-  ];
-  const remedies = [
-    'Pass a connection_id that amcp_platform_workspace list_accounts returns, or leave connection_id out and name the account_id alone.',
-    'Pass the connection_id of a connection that includes this account (amcp_platform_workspace list_accounts shows each connection with its accounts), or select the account on the website’s Connections page.',
-    'Choose a workflow that runs on this connection’s provider (capabilities without workflow_id lists them), or a connection of this workflow’s provider.',
-    'Select the accounts this connection may use on the website’s Connections page, then ask again.',
-    connectionRequired.action,
-  ];
-  assert.deepEqual(localeProblems(catalog, [...templates, ...remedies]), []);
-  for (const message of [...templates, ...remedies]) {
-    assert.match(catalog[message], /[؀-ۿ]/u, message);
-    for (const token of new Set(message.match(/\b[A-Za-z][A-Za-z0-9]*_[A-Za-z0-9_]+\b/g) ?? []))
-      assert.ok(catalog[message].includes(token), message + ' keeps ' + token);
   }
 });

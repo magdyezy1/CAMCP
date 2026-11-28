@@ -95,10 +95,6 @@ function fixture(locale = 'en', count = 101) {
   });
   const run = code => new Script(code).runInContext(context);
   run(readFileSync('web/localization.js', 'utf8'));
-  if (locale === 'ar') {
-    context.catalog = JSON.parse(readFileSync('web/locales/ar.json', 'utf8'));
-    run('uiLocale="ar";uiMessages=new Map(Object.entries(catalog))');
-  }
   run(readFileSync(process.env.AMCP_EVIDENCE_UI_SOURCE || 'web/evidence-workflows.js', 'utf8'));
   return {
     node,
@@ -126,22 +122,20 @@ function fixture(locale = 'en', count = 101) {
   };
 }
 
-test('hour tables preserve native midnight, literal names and source column choices in both languages', () => {
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale, 24);
-    f.report.preset = 'google_campaign_hour';
-    f.report.gateway = 'google_ads_native_action';
-    f.report.mapping.native_hour = '/segments/hour';
-    for (let i = 0; i < f.rows.length; i++) f.rows[i].native_hour = String(i);
-    f.mount();
-    const html = f.node('#report-native-rows').innerHTML;
-    assert.ok(html.includes(locale === 'ar' ? f.context.catalog['Native hour'] : 'Native hour'));
-    assert.ok(html.includes('dir="ltr">0</td>'));
-    assert.ok(html.includes('dir="ltr">23</td>'));
-    assert.ok(html.includes('Home &lt;img src=x&gt;'));
-    assert.equal(f.calls.length, 0);
-    assert.ok(html.indexOf('evidence-column-native_hour') >= 0);
-  }
+test('hour tables preserve native midnight, literal names and source column choices', () => {
+  const f = fixture('en', 24);
+  f.report.preset = 'google_campaign_hour';
+  f.report.gateway = 'google_ads_native_action';
+  f.report.mapping.native_hour = '/segments/hour';
+  for (let i = 0; i < f.rows.length; i++) f.rows[i].native_hour = String(i);
+  f.mount();
+  const html = f.node('#report-native-rows').innerHTML;
+  assert.ok(html.includes('Native hour'));
+  assert.ok(html.includes('dir="ltr">0</td>'));
+  assert.ok(html.includes('dir="ltr">23</td>'));
+  assert.ok(html.includes('Home &lt;img src=x&gt;'));
+  assert.equal(f.calls.length, 0);
+  assert.ok(html.indexOf('evidence-column-native_hour') >= 0);
 });
 test('hour search changes only source-identical displayed rows and leaves native hour out when it is unmapped', async () => {
   const f = fixture('en', 24);

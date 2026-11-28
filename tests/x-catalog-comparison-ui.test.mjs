@@ -5,10 +5,10 @@ import {xCatalogComparisonFixture, xProductSource} from './fixtures/x-catalog-co
 import {catalogIngestion} from '../dist/src/catalog-ingestion.js';
 import {product} from './x-catalog-fixture.mjs';
 const plain = value => JSON.parse(JSON.stringify(value));
-async function fixture(locale = 'en', options = {}) {
+async function fixture(options = {}) {
   const native = xCatalogComparisonFixture({writable: true, ...options});
   delete native.items[9001][2].image_link;
-  const ui = accountWorkflowFixture(locale);
+  const ui = accountWorkflowFixture();
   ui.context.platforms.push({
     id: 'x',
     gateway: 'x_ads_native_action',
@@ -34,49 +34,44 @@ async function fixture(locale = 'en', options = {}) {
   return {...ui, native, form};
 }
 
-test('English and Arabic X comparisons present exact native evidence and save only eligible supplied source rows', async () => {
-  const transcripts = [];
-  for (const locale of ['en', 'ar']) {
-    const f = await fixture(locale);
-    try {
-      assert.equal(f.native.calls.length, 0);
-      assert.match(f.node('#catalog-preview').innerHTML, /id="compare-catalog-products"/);
-      await f.bindings.get('#compare-catalog-products')();
-      const html = f.node('#catalog-comparison').innerHTML;
-      assert.match(html, /5000001/);
-      assert.match(html, /20\.00 SAR/);
-      assert.match(html, locale === 'ar' ? /أسعار عشرية|المتغيرات/ : /decimal|variants/);
-      assert.doesNotMatch(html, /native price filter|مرشح السعر الأصلي/);
-      assert.match(html, /scope="col"/);
-      assert.match(html, /tabindex="0"/);
-      assert.equal(f.node('#catalog-comparison-heading').focused, true);
-      assert.equal(f.native.writes(), 0);
-      await f.bindings.get('#save-catalog-changes')();
-      const request = f.calls.at(-1);
-      assert.equal(request.action, 'catalog_plan');
-      assert.equal(request.products.length, 3);
-      assert.deepEqual(
-        request.products.map(p => p.retailer_id),
-        ['sku-4', 'sku-1', 'sku-3'],
-      );
-      assert.equal(request.confirmed, undefined);
-      const saved = f.native.store.documents(f.native.actor.tenantId, 'campaign_run');
-      assert.equal(saved.length, 1);
-      assert.equal(saved[0].state, 'draft');
-      assert.equal(saved[0].steps.length, 3);
-      assert.equal(f.native.store.documents(f.native.actor.tenantId, 'write_review').length, 0);
-      assert.equal(f.native.writes(), 0);
-      // COM-03: the plan names the comparison its products come from (a sealed reference that differs per read), and
-      // the saved plan's lineage records that comparison.
-      assert.match(request.requirements.comparison_token, /^v1\./);
-      assert.match(saved[0].catalog_lineage.comparison_hash, /^[a-f0-9]{64}$/);
-      assert.equal(saved[0].catalog_lineage.source_kind, 'supplied_products');
-      transcripts.push({...request, name: 'same', requirements: {...request.requirements, comparison_token: 'sealed'}});
-    } finally {
-      f.native.store.close();
-    }
+test('X comparisons present exact native evidence and save only eligible supplied source rows', async () => {
+  const f = await fixture();
+  try {
+    assert.equal(f.native.calls.length, 0);
+    assert.match(f.node('#catalog-preview').innerHTML, /id="compare-catalog-products"/);
+    await f.bindings.get('#compare-catalog-products')();
+    const html = f.node('#catalog-comparison').innerHTML;
+    assert.match(html, /5000001/);
+    assert.match(html, /20\.00 SAR/);
+    assert.match(html, /decimal|variants/);
+    assert.doesNotMatch(html, /native price filter/);
+    assert.match(html, /scope="col"/);
+    assert.match(html, /tabindex="0"/);
+    assert.equal(f.node('#catalog-comparison-heading').focused, true);
+    assert.equal(f.native.writes(), 0);
+    await f.bindings.get('#save-catalog-changes')();
+    const request = f.calls.at(-1);
+    assert.equal(request.action, 'catalog_plan');
+    assert.equal(request.products.length, 3);
+    assert.deepEqual(
+      request.products.map(p => p.retailer_id),
+      ['sku-4', 'sku-1', 'sku-3'],
+    );
+    assert.equal(request.confirmed, undefined);
+    const saved = f.native.store.documents(f.native.actor.tenantId, 'campaign_run');
+    assert.equal(saved.length, 1);
+    assert.equal(saved[0].state, 'draft');
+    assert.equal(saved[0].steps.length, 3);
+    assert.equal(f.native.store.documents(f.native.actor.tenantId, 'write_review').length, 0);
+    assert.equal(f.native.writes(), 0);
+    // COM-03: the plan names the comparison its products come from (a sealed reference that differs per read), and
+    // the saved plan's lineage records that comparison.
+    assert.match(request.requirements.comparison_token, /^v1\./);
+    assert.match(saved[0].catalog_lineage.comparison_hash, /^[a-f0-9]{64}$/);
+    assert.equal(saved[0].catalog_lineage.source_kind, 'supplied_products');
+  } finally {
+    f.native.store.close();
   }
-  assert.deepEqual(transcripts[0], transcripts[1]);
 });
 
 test('X comparison renderer escapes fields, preserves supported decimal neighbors and displays grouped uncertainty without eligible drafts', async () => {

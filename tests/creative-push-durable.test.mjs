@@ -42,7 +42,6 @@ function fixture(locale = 'en') {
     return nodes.get(selector);
   };
   const context = createContext({
-    catalog: JSON.parse(readFileSync('web/locales/ar.json', 'utf8')),
     Intl,
     Date,
     Blob,
@@ -88,7 +87,6 @@ function fixture(locale = 'en') {
   });
   const run = source => new Script(source).runInContext(context);
   run(readFileSync('web/localization.js', 'utf8'));
-  run(`uiLocale=${JSON.stringify(locale)};uiMessages=new Map(${locale === 'ar' ? 'Object.entries(catalog)' : '[]'});`);
   for (const file of ['workspace', 'campaign-workflows', 'creative-push'])
     run(readFileSync('web/' + file + '.js', 'utf8'));
   context.workspaceBind = (selector, fn) => bindings.set(selector, fn);
@@ -183,98 +181,91 @@ test('without server runs each row is a durable job: a 150-second upload is foll
 });
 
 test('with server runs the push is saved as approved plans and queued; the page only reads them back', async () => {
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale);
-    // 30 accounts and two files: 60 uploads, saved as two plans of at most 50.
-    f.context.targets = Array.from({length: 30}, (_, i) => target(String(101 + i)));
-    const plans = new Map();
-    let gets = 0;
-    f.context.workspaceCall = async (tool, input) => {
-      f.calls.push({tool, ...plain(input)});
-      if (input.action === 'plan')
-        return {
-          destinations: input.destinations.map(d => ({
-            ready: true,
-            file: {sha256: 'e'.repeat(64), size: 1024, mime: 'image/png'},
-            existing_receipts: d.account_id === '101' ? [{asset_id: 'asset-1', media_id: 'm-1'}] : [],
-          })),
-        };
-      if (tool === 'campaign' && input.action === 'create') {
-        const planId = 'plan-' + (plans.size + 1);
-        plans.set(planId, input.steps);
-        return {id: planId};
-      }
-      if (input.action === 'approve' && !input.confirmed)
-        return {approval: {plan_hash: 'hash-' + input.id, summary_hash: 'summary-' + input.id}};
-      if (input.action === 'approve') return {approved: {by: 'u'}};
-      if (input.action === 'run_background') return {background: {state: 'queued', job_id: 'job-' + input.id}};
-      if (input.action === 'get') {
-        gets++;
-        // The member leaves the page while the server is still running the second plan.
-        if (gets === 3) f.context.navigationGeneration++;
-        const steps = plans.get(input.id).map((s, i) => ({
-          id: s.id,
-          kind: 'media',
-          status: i === 0 ? 'failed' : i === 1 ? 'pending' : 'verified',
-          ...(i === 0 ? {error: 'MEDIA_CHANGED'} : {}),
-          ...(i === 1 ? {waiting: 'MEDIA_MEMORY_BUSY'} : {}),
-          ...(i > 1 ? {resource_ids: ['m-' + s.id]} : {}),
-        }));
-        return {id: input.id, steps, background: {state: 'running'}};
-      }
-      throw Error('unexpected ' + tool + ' ' + input.action);
-    };
-    f.run('bindCreativePush(targets, [], [], undefined, {serverPush: true})');
-    await review(f, [source(1, 25), source(2, 25)]);
-    // The row already in account 101 offers reuse after a fresh availability check, chosen by default.
-    assert.match(
-      f.node('#push-reviews').innerHTML,
-      locale === 'ar' ? /أعد استخدامه \(فحص جديد للتوفر\)/ : /Reuse it \(fresh availability check\)/,
-    );
-    f.calls.length = 0;
-    await f.bindings.get('#push-execute')();
-    const creates = f.calls.filter(c => c.action === 'create');
-    assert.equal(creates.length, 2);
-    assert.deepEqual(
-      creates.map(c => c.steps.length),
-      [50, 10],
-    );
-    const step = creates[0].steps[0];
-    assert.equal(step.description, 'file-1.png → Meta · Account 101');
-    assert.equal(step.arguments.expected_sha256, 'e'.repeat(64));
-    assert.equal(step.arguments.reuse_existing, true);
-    assert.equal(creates[0].steps[1].arguments.reuse_existing, undefined);
-    assert.equal(creates[0].acknowledge_temporary_sources, true);
-    assert.equal(creates[0].confirmed, undefined, 'saving a plan approves nothing by itself');
-    // Each plan is approved with the exact hashes of its own summary, then queued on the server.
-    assert.deepEqual(
-      f.calls.filter(c => c.action === 'approve' && c.confirmed).map(c => [c.id, c.plan_hash, c.summary_hash]),
-      [
-        ['plan-1', 'hash-plan-1', 'summary-plan-1'],
-        ['plan-2', 'hash-plan-2', 'summary-plan-2'],
-      ],
-    );
-    assert.deepEqual(
-      f.calls.filter(c => c.action === 'run_background').map(c => c.id),
-      ['plan-1', 'plan-2'],
-    );
-    assert.equal(f.calls.filter(c => ['prepare', 'execute', 'execute_async'].includes(c.action)).length, 0);
-    // The rows show what the server reports; after the page changed nothing more is read.
-    assert.equal(gets, 3);
-    const html = f.node('#push-reviews').innerHTML;
-    assert.match(html, /\/campaigns\?id=plan-1/);
-    if (locale === 'en') {
-      assert.match(html, /Needs inspection/);
-      assert.match(html, /MEDIA_CHANGED/);
-      assert.match(html, /Waiting: AMCP is busy with other media work/);
-      assert.match(html, /Uploaded/);
-      assert.match(f.node('#push-status').textContent, /you can leave this page/);
-    } else assert.match(f.node('#push-status').textContent, /يمكنك مغادرة هذه الصفحة/);
-    assert.ok(
-      f.listeners.every(l => !l.on),
-      'once queued the push no longer holds the page',
-    );
-  }
+  const f = fixture('en');
+  // 30 accounts and two files: 60 uploads, saved as two plans of at most 50.
+  f.context.targets = Array.from({length: 30}, (_, i) => target(String(101 + i)));
+  const plans = new Map();
+  let gets = 0;
+  f.context.workspaceCall = async (tool, input) => {
+    f.calls.push({tool, ...plain(input)});
+    if (input.action === 'plan')
+      return {
+        destinations: input.destinations.map(d => ({
+          ready: true,
+          file: {sha256: 'e'.repeat(64), size: 1024, mime: 'image/png'},
+          existing_receipts: d.account_id === '101' ? [{asset_id: 'asset-1', media_id: 'm-1'}] : [],
+        })),
+      };
+    if (tool === 'campaign' && input.action === 'create') {
+      const planId = 'plan-' + (plans.size + 1);
+      plans.set(planId, input.steps);
+      return {id: planId};
+    }
+    if (input.action === 'approve' && !input.confirmed)
+      return {approval: {plan_hash: 'hash-' + input.id, summary_hash: 'summary-' + input.id}};
+    if (input.action === 'approve') return {approved: {by: 'u'}};
+    if (input.action === 'run_background') return {background: {state: 'queued', job_id: 'job-' + input.id}};
+    if (input.action === 'get') {
+      gets++;
+      // The member leaves the page while the server is still running the second plan.
+      if (gets === 3) f.context.navigationGeneration++;
+      const steps = plans.get(input.id).map((s, i) => ({
+        id: s.id,
+        kind: 'media',
+        status: i === 0 ? 'failed' : i === 1 ? 'pending' : 'verified',
+        ...(i === 0 ? {error: 'MEDIA_CHANGED'} : {}),
+        ...(i === 1 ? {waiting: 'MEDIA_MEMORY_BUSY'} : {}),
+        ...(i > 1 ? {resource_ids: ['m-' + s.id]} : {}),
+      }));
+      return {id: input.id, steps, background: {state: 'running'}};
+    }
+    throw Error('unexpected ' + tool + ' ' + input.action);
+  };
+  f.run('bindCreativePush(targets, [], [], undefined, {serverPush: true})');
+  await review(f, [source(1, 25), source(2, 25)]);
+  // The row already in account 101 offers reuse after a fresh availability check, chosen by default.
+  assert.match(f.node('#push-reviews').innerHTML, /Reuse it \(fresh availability check\)/);
+  f.calls.length = 0;
+  await f.bindings.get('#push-execute')();
+  const creates = f.calls.filter(c => c.action === 'create');
+  assert.equal(creates.length, 2);
+  assert.deepEqual(
+    creates.map(c => c.steps.length),
+    [50, 10],
+  );
+  const step = creates[0].steps[0];
+  assert.equal(step.description, 'file-1.png → Meta · Account 101');
+  assert.equal(step.arguments.expected_sha256, 'e'.repeat(64));
+  assert.equal(step.arguments.reuse_existing, true);
+  assert.equal(creates[0].steps[1].arguments.reuse_existing, undefined);
+  assert.equal(creates[0].acknowledge_temporary_sources, true);
+  assert.equal(creates[0].confirmed, undefined, 'saving a plan approves nothing by itself');
+  // Each plan is approved with the exact hashes of its own summary, then queued on the server.
+  assert.deepEqual(
+    f.calls.filter(c => c.action === 'approve' && c.confirmed).map(c => [c.id, c.plan_hash, c.summary_hash]),
+    [
+      ['plan-1', 'hash-plan-1', 'summary-plan-1'],
+      ['plan-2', 'hash-plan-2', 'summary-plan-2'],
+    ],
+  );
+  assert.deepEqual(
+    f.calls.filter(c => c.action === 'run_background').map(c => c.id),
+    ['plan-1', 'plan-2'],
+  );
+  assert.equal(f.calls.filter(c => ['prepare', 'execute', 'execute_async'].includes(c.action)).length, 0);
+  // The rows show what the server reports; after the page changed nothing more is read.
+  assert.equal(gets, 3);
+  const html = f.node('#push-reviews').innerHTML;
+  assert.match(html, /\/campaigns\?id=plan-1/);
+  assert.match(html, /Needs inspection/);
+  assert.match(html, /MEDIA_CHANGED/);
+  assert.match(html, /Waiting: AMCP is busy with other media work/);
+  assert.match(html, /Uploaded/);
+  assert.match(f.node('#push-status').textContent, /you can leave this page/);
+  assert.ok(
+    f.listeners.every(l => !l.on),
+    'once queued the push no longer holds the page',
+  );
 });
 
 test('a server push skips rows whose file is deleted within five minutes and saves only the rest', async () => {
@@ -344,93 +335,84 @@ test('a row whose file is already in the account can be uploaded again instead o
 });
 
 test('a plan shows its run-by time and server run, and a step whose file expired is given a new file', async () => {
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale),
-      deadline = new Date(Date.now() + 20 * 60000).toISOString(),
-      plan = {
-        id: 'plan-1',
-        name: 'Creative push · 2 uploads',
-        brief: 'Upload only the previewed files.',
-        state: 'attention',
-        revision: 4,
-        temporary_sources: {earliest_expires_at: deadline, sources: []},
-        background: {state: 'running'},
-        steps: [
-          {
-            id: 'upload-1',
-            kind: 'media',
-            status: 'failed',
-            error: {code: 'MEDIA_SOURCE_NOT_FOUND', message: 'The upload expired or was removed.'},
-            description: 'file-1.png → Meta · Account 101',
-            account_id: '101',
-            depends_on: [],
-            arguments: {
-              platform: 'meta',
-              account_id: '101',
-              connection_id: 'login',
-              source_id: id(1),
-              fit_to_platform: true,
-              expected_sha256: '1'.repeat(64),
-            },
-          },
-          {
-            id: 'upload-2',
-            kind: 'media',
-            status: 'verified',
-            account_id: '102',
-            depends_on: [],
-            arguments: {platform: 'meta', source_id: id(2)},
-          },
-        ],
-      };
-    const html = f.run('campaignJournal')(plan);
-    assert.match(html, locale === 'ar' ? /قابلة للتشغيل حتى/ : /Runnable until/);
-    assert.match(
-      html,
-      locale === 'ar' ? /قيد التشغيل على خادم AMCP/ : /Running on the AMCP server: you can leave this page/,
-    );
-    assert.equal((html.match(/data-replace-source=/g) ?? []).length, 1, 'only the expired step offers a new file');
-    const fresh = source(3, 28);
-    f.context.api = async url => {
-      assert.equal(url, '/api/media/sources');
-      return {sources: [source(1, 1), fresh, {...source(4, 28), state: 'receiving'}]};
-    };
-    f.context.workspaceCall = async (tool, input) => {
-      f.calls.push({tool, ...plain(input)});
-      if (input.action === 'plan')
-        return {destinations: [{ready: true, file: {sha256: '3'.repeat(64), size: 1024, mime: 'image/png'}}]};
-      if (input.action === 'recover_step') return {id: 'plan-1', state: 'draft'};
-      throw Error('unexpected ' + input.action);
-    };
-    f.context.plan = plan;
-    f.run('bindCampaignWorkflow(plan, async () => true, () => true)');
-    await f.bindings.get('[data-replace-source]')({dataset: {replaceSource: 'upload-1'}});
-    const panel = f.node('#campaign-review').innerHTML;
-    assert.match(panel, /file-3\.png/);
-    assert.doesNotMatch(
-      panel,
-      /file-1\.png|file-4\.png/,
-      'neither the expired file nor an unfinished upload is offered',
-    );
-    const form = {elements: {source: {value: '0'}, confirmed: {checked: true}}};
-    await f.bindings.get('#replace-source')(form);
-    const [planned, recovered] = f.calls;
-    assert.equal(planned.action, 'plan');
-    assert.equal(planned.source_id, fresh.source_id);
-    assert.equal(planned.stage_fits, true);
-    assert.deepEqual(planned.destinations, [{platform: 'meta', account_id: '101', connection_id: 'login'}]);
-    assert.deepEqual(recovered, {
-      tool: 'campaign',
-      action: 'recover_step',
+  const f = fixture('en'),
+    deadline = new Date(Date.now() + 20 * 60000).toISOString(),
+    plan = {
       id: 'plan-1',
-      step_id: 'upload-1',
-      expected_revision: 4,
-      confirmed: true,
-      acknowledge_temporary_sources: true,
-      patch: [
-        {path: '/source_id', value: fresh.source_id},
-        {path: '/expected_sha256', value: '3'.repeat(64)},
+      name: 'Creative push · 2 uploads',
+      brief: 'Upload only the previewed files.',
+      state: 'attention',
+      revision: 4,
+      temporary_sources: {earliest_expires_at: deadline, sources: []},
+      background: {state: 'running'},
+      steps: [
+        {
+          id: 'upload-1',
+          kind: 'media',
+          status: 'failed',
+          error: {code: 'MEDIA_SOURCE_NOT_FOUND', message: 'The upload expired or was removed.'},
+          description: 'file-1.png → Meta · Account 101',
+          account_id: '101',
+          depends_on: [],
+          arguments: {
+            platform: 'meta',
+            account_id: '101',
+            connection_id: 'login',
+            source_id: id(1),
+            fit_to_platform: true,
+            expected_sha256: '1'.repeat(64),
+          },
+        },
+        {
+          id: 'upload-2',
+          kind: 'media',
+          status: 'verified',
+          account_id: '102',
+          depends_on: [],
+          arguments: {platform: 'meta', source_id: id(2)},
+        },
       ],
-    });
-  }
+    };
+  const html = f.run('campaignJournal')(plan);
+  assert.match(html, /Runnable until/);
+  assert.match(html, /Running on the AMCP server: you can leave this page/);
+  assert.equal((html.match(/data-replace-source=/g) ?? []).length, 1, 'only the expired step offers a new file');
+  const fresh = source(3, 28);
+  f.context.api = async url => {
+    assert.equal(url, '/api/media/sources');
+    return {sources: [source(1, 1), fresh, {...source(4, 28), state: 'receiving'}]};
+  };
+  f.context.workspaceCall = async (tool, input) => {
+    f.calls.push({tool, ...plain(input)});
+    if (input.action === 'plan')
+      return {destinations: [{ready: true, file: {sha256: '3'.repeat(64), size: 1024, mime: 'image/png'}}]};
+    if (input.action === 'recover_step') return {id: 'plan-1', state: 'draft'};
+    throw Error('unexpected ' + input.action);
+  };
+  f.context.plan = plan;
+  f.run('bindCampaignWorkflow(plan, async () => true, () => true)');
+  await f.bindings.get('[data-replace-source]')({dataset: {replaceSource: 'upload-1'}});
+  const panel = f.node('#campaign-review').innerHTML;
+  assert.match(panel, /file-3\.png/);
+  assert.doesNotMatch(panel, /file-1\.png|file-4\.png/, 'neither the expired file nor an unfinished upload is offered');
+  const form = {elements: {source: {value: '0'}, confirmed: {checked: true}}};
+  await f.bindings.get('#replace-source')(form);
+  const [planned, recovered] = f.calls;
+  assert.equal(planned.action, 'plan');
+  assert.equal(planned.source_id, fresh.source_id);
+  assert.equal(planned.stage_fits, true);
+  assert.deepEqual(planned.destinations, [{platform: 'meta', account_id: '101', connection_id: 'login'}]);
+  assert.deepEqual(recovered, {
+    tool: 'campaign',
+    action: 'recover_step',
+    id: 'plan-1',
+    step_id: 'upload-1',
+    expected_revision: 4,
+    confirmed: true,
+    acknowledge_temporary_sources: true,
+    patch: [
+      {path: '/source_id', value: fresh.source_id},
+      {path: '/expected_sha256', value: '3'.repeat(64)},
+    ],
+  });
 });

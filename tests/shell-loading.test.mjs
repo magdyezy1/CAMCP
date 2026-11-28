@@ -10,16 +10,14 @@ import {Script, createContext} from 'node:vm';
 import {cssDeclarations} from '../tools/check-colours.mjs';
 import {dashboard, deferred, feed, homePage, tick} from './fixtures/shell-home.mjs';
 
-const read = file => fs.readFileSync('web/' + file, 'utf8'),
-  catalog = JSON.parse(read('locales/ar.json'));
+const read = file => fs.readFileSync('web/' + file, 'utf8');
 
-function shell({locale = 'en'} = {}) {
+function shell() {
   const context = createContext({
       Intl,
       Map,
       Set,
       document: {addEventListener() {}},
-      catalog,
       session: {authenticated: true},
     }),
     run = source => new Script(source).runInContext(context);
@@ -33,7 +31,6 @@ function shell({locale = 'en'} = {}) {
   run('function publicAssetUrl(path) { return path; }');
   // header() and the frame: the two functions that draw a page's heading before its page has loaded.
   run(app.slice(app.indexOf('function header('), app.indexOf('function connectionCount(')));
-  if (locale === 'ar') run('uiLocale = "ar"; uiMessages = new Map(Object.entries(catalog));');
   return {run, context};
 }
 
@@ -100,10 +97,6 @@ test('the frame is the page’s own heading and subtitle, from the registry, ove
     assert.ok(frame.includes('id="route-loading"'), 'the benchmark and the cases look for the frame by this id');
     assert.ok(!frame.includes('Loading this page'));
   }
-  // In Arabic the same frame reads in Arabic.
-  const arabic = shell({locale: 'ar'});
-  assert.match(String(arabic.run("pageFrame('/campaigns', uiText('Campaigns'))")), /الحملات/);
-  assert.ok(String(arabic.run("pageFrame('/campaigns', 'x')")).includes('>' + catalog['Loading…'] + '<'));
   // A page the registry does not know has a heading and no subtitle, never an empty paragraph.
   assert.doesNotMatch(String(page.run("pageFrame('/unknown-page', 'Unknown page')")), /<p>/);
 });
@@ -183,24 +176,18 @@ test('Home does not wait for the attention feed: it draws with a skeleton in tha
   }
 });
 
-test('Home keeps drawing the feed in the same pass when it has arrived, and reads in Arabic while it is on its way', async () => {
+test('Home keeps drawing the feed in the same pass when it has arrived, and shows one Loading… status while it is on its way', async () => {
   const page = homePage();
   page.context.workspaceCall = async (_tool, args) => (args.action === 'dashboard' ? dashboard : feed);
   await page.run('renderOverview()');
   assert.doesNotMatch(page.content.innerHTML, /aria-busy|skeleton/, 'an answer that is here needs no skeleton');
   assert.match(page.content.innerHTML, /href="\/campaigns\?id=plan"/);
   // The panel's skeleton says Loading… once, in the page's language.
-  for (const [locale, loading] of [
-    ['en', 'Loading…'],
-    ['ar', catalog['Loading…']],
-  ]) {
-    const early = homePage({locale});
-    early.context.d = {campaigns: [], connections: [], writes_paused: null};
-    const markup = early.run('workHome(d, [{}], {pending: true})');
-    assert.ok(markup.includes('<span class="skeleton-label">' + loading + '</span>'), locale);
-    assert.equal((markup.match(/role="status"/g) ?? []).length, 1, locale + ': one status');
-  }
-  assert.ok(catalog['Loading…'], 'the Arabic entry exists');
+  const early = homePage();
+  early.context.d = {campaigns: [], connections: [], writes_paused: null};
+  const markup = early.run('workHome(d, [{}], {pending: true})');
+  assert.ok(markup.includes('<span class="skeleton-label">Loading…</span>'), 'en');
+  assert.equal((markup.match(/role="status"/g) ?? []).length, 1, 'en: one status');
 });
 
 // V2-WEB-03 decision 4, "view transitions only where they help, and never under reduced motion": none helps here. A route

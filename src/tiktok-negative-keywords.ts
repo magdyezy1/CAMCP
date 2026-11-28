@@ -391,7 +391,7 @@ const smartSearch = (c: JsonObject | undefined): boolean =>
 /**
  * What a refusal of the gate names (the lead's review S3-2): the object, an ad group's campaign (both numeric IDs) and the automation type
  * of the campaign row, the last only when TikTok returned a plain enum (capital letters and underscores). Nothing TikTok returned is
- * written into the sentence of the refusal, which stays a fixed sentence with its Arabic: it all travels here.
+ * written into the sentence of the refusal, which stays a fixed sentence: it all travels here.
  */
 function gateDetails(objectType: string, id: unknown, campaign?: JsonObject, campaignId?: unknown): JsonObject {
   const type = campaign?.campaign_automation_type;

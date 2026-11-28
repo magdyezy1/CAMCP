@@ -7,9 +7,7 @@ import {readFileSync} from 'node:fs';
 import {createContext, Script} from 'node:vm';
 import {granularConfig, granularSource, overviewGranularityFixture} from './fixtures/overview-granularity-data.mjs';
 
-const arabic = JSON.parse(readFileSync('web/locales/ar.json', 'utf8'));
-
-function browserFixture({locale = 'en', role = 'owner', search = '', reply} = {}) {
+function browserFixture({role = 'owner', search = '', reply} = {}) {
   const root = {
       innerHTML: '',
       insertAdjacentHTML(_position, html) {
@@ -65,10 +63,6 @@ function browserFixture({locale = 'en', role = 'owner', search = '', reply} = {}
       workspace.indexOf('const capabilityFeatureLabels'),
     ),
   ).runInContext(context);
-  if (locale === 'ar') {
-    context.catalog = arabic;
-    new Script("uiLocale='ar';uiMessages=new Map(Object.entries(catalog))").runInContext(context);
-  }
   new Script(
     "overviewState.bootstrap={platforms:[{id:'meta',name:'Meta'},{id:'tiktok',name:'TikTok'},{id:'google',name:'Google Ads'}],metrics:{spend:{label:'Spend',format:'currency'},clicks:{label:'Clicks',format:'number'},cpc:{label:'CPC',format:'currency'}}}",
   ).runInContext(context);
@@ -172,15 +166,6 @@ test('RPT-05: a complete snapshot has no status strip, and a snapshot without a 
   assert.match(f.root.innerHTML, /Legacy snapshot: measurement-quality metadata was not recorded\./);
 });
 
-test('RPT-05: the partial strip, card footer and failed-source label are Arabic in the Arabic interface', async () => {
-  const f = browserFixture({locale: 'ar', reply: () => partialSnapshot()});
-  await f.run("loadOverviewReport('snapshot-partial')");
-  const html = f.root.innerHTML;
-  assert.match(html, /فشل 1 من أصل 2 مصادر: <a href="#report-source-1"><bdi>TikTok · 200<\/bdi><\/a>/);
-  assert.ok(html.includes(arabic['No quality metadata — source failed.']));
-  assert.ok(html.includes('لا تشمل: TikTok · 200 (فشل المصدر).'));
-});
-
 test('RPT-05: a run queued past the stall threshold says AMCP has not started it and links owners to worker health', async () => {
   // Before RPT-05 a snapshot queued for over an hour showed only "QUEUED · 0 rows" and "Attempt 1".
   const f = browserFixture({reply: () => queuedSnapshot({queued_ms: 10 * 60000 + 1, worker_recent: true})});
@@ -207,10 +192,11 @@ test('RPT-05: a recent queue shows its elapsed time without a stall notice unles
   assert.match(noWorker.root.innerHTML, /Queued for less than a minute/);
   assert.match(noWorker.root.innerHTML, /AMCP has not started this run yet/);
   assert.match(noWorker.root.innerHTML, /No background worker has reported in the last few minutes/);
-  const arabicStall = browserFixture({locale: 'ar', reply: () => queuedSnapshot({queued_ms: 75 * 60000})});
-  await arabicStall.run("loadOverviewReport('snapshot-queued')");
-  assert.ok(arabicStall.root.innerHTML.includes('في قائمة الانتظار منذ 1 س 15 د'));
-  assert.ok(arabicStall.root.innerHTML.includes(arabic['AMCP has not started this run yet']));
+  // Past an hour the elapsed time reads in hours and minutes (this was asserted only in the Arabic page before).
+  const long = browserFixture({reply: () => queuedSnapshot({queued_ms: 75 * 60000})});
+  await long.run("loadOverviewReport('snapshot-queued')");
+  assert.match(long.root.innerHTML, /Queued for 1 h 15 min</);
+  assert.match(long.root.innerHTML, /AMCP has not started this run yet/);
 });
 
 test('RPT-05: polling backs off from 3 s to 15 s to 60 s and stops after 30 minutes with a Refresh button', async () => {

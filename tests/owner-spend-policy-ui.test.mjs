@@ -26,16 +26,14 @@ const source = readFileSync('web/owner-operations.js', 'utf8'),
 const owner = {tenantId: 'policy-ui', userId: 'owner', role: 'admin'},
   gateway = 'google_ads_native_action',
   account = '123-456-7890';
-function vm(locale = 'en') {
+function vm() {
   const context = createContext({
       Intl,
       document: {addEventListener() {}},
       date: value => (value === undefined ? 'unknown' : new Date(value).toISOString()),
-      catalog: JSON.parse(readFileSync('web/locales/ar.json', 'utf8')),
     }),
     run = code => new Script(code).runInContext(context);
   run(readFileSync('web/localization.js', 'utf8'));
-  run(`uiLocale=${JSON.stringify(locale)};uiMessages=new Map(${locale === 'ar' ? 'Object.entries(catalog)' : '[]'});`);
   run(helpers);
   return {
     context,
@@ -162,7 +160,7 @@ test('the replace probe: changing only the maximum bid stores every other field 
   }
 });
 
-test('a weaker save names every weakening, in English and Arabic; a stricter one names none', () => {
+test('a weaker save names every weakening; a stricter one names none', () => {
   const s = server();
   try {
     s.save({
@@ -173,49 +171,41 @@ test('a weaker save names every weakening, in English and Arabic; a stricter one
       max_budget_increase_percent: 10,
       max_bid_currency: 5,
     });
-    for (const locale of ['en', 'ar']) {
-      const page = vm(locale),
-        stored = page.call('storedAccountPolicy', s.health(), gateway, 'g', account),
-        values = page.call('accountPolicyValues', stored);
-      const weaker = page.call(
-        'policyWeakenings',
-        stored,
-        page.call(
-          'accountPolicyInput',
-          {
-            ...values,
-            enforcement: 'confirm',
-            allow_activation: true,
-            allow_deletion: true,
-            max_budget: '',
-            max_budget_increase_percent: '25',
-          },
-          stored,
-        ),
-      );
-      assert.equal(weaker.length, 5, weaker.join(' | '));
-      if (locale === 'en')
-        assert.deepEqual(weaker, [
-          'A change beyond a cap is asked about instead of refused.',
-          'Activation after review becomes allowed.',
-          'Deletion after review becomes allowed, feed deletion rules included.',
-          'Removes the maximum budget (was 100).',
-          'Raises the maximum increase per change from 10 to 25.',
-        ]);
-      else {
-        assert.match(weaker[3], /^يُزيل أقصى ميزانية \(كان /);
-        assert.doesNotMatch(weaker.join(' '), /Removes|Raises|\{cap\}|\{was\}/);
-      }
-      const stricter = page.call(
-        'policyWeakenings',
-        stored,
-        page.call('accountPolicyInput', {...values, max_budget: '90', max_bid: '4', max_total_budget: '500'}, stored),
-      );
-      assert.deepEqual(stricter, []);
-    }
-    // A cap stated natively and re-entered in currency cannot be compared here: the owner is asked to check it.
     const page = vm(),
-      native = {id: 'synthetic', revision: 1, max_budget_native: 100000000},
+      stored = page.call('storedAccountPolicy', s.health(), gateway, 'g', account),
+      values = page.call('accountPolicyValues', stored);
+    const weaker = page.call(
+      'policyWeakenings',
+      stored,
+      page.call(
+        'accountPolicyInput',
+        {
+          ...values,
+          enforcement: 'confirm',
+          allow_activation: true,
+          allow_deletion: true,
+          max_budget: '',
+          max_budget_increase_percent: '25',
+        },
+        stored,
+      ),
+    );
+    assert.equal(weaker.length, 5, weaker.join(' | '));
+    assert.deepEqual(weaker, [
+      'A change beyond a cap is asked about instead of refused.',
+      'Activation after review becomes allowed.',
+      'Deletion after review becomes allowed, feed deletion rules included.',
+      'Removes the maximum budget (was 100).',
+      'Raises the maximum increase per change from 10 to 25.',
+    ]);
+    const stricter = page.call(
+      'policyWeakenings',
+      stored,
+      page.call('accountPolicyInput', {...values, max_budget: '90', max_bid: '4', max_total_budget: '500'}, stored),
+    );
+    assert.deepEqual(stricter, []);
+    // A cap stated natively and re-entered in currency cannot be compared here: the owner is asked to check it.
+    const native = {id: 'synthetic', revision: 1, max_budget_native: 100000000},
       shown = page.call('accountPolicyValues', native);
     assert.equal(shown.unit, 'native');
     assert.equal(shown.max_budget, '100000000');
@@ -361,40 +351,20 @@ test('P5: the account policy form says, at the currency field, that caps saved w
   const note =
     'Caps compare only an account that spends in this currency; AMCP never converts between currencies. Left empty, the account’s currency from its last live check is used; until AMCP has read it, caps saved without a currency refuse every budget and bid change on this account, other than lowering a budget, until you save them again with one.';
   assert.ok(source.includes("uiText('" + note + "')"), 'the form note');
-  const catalog = JSON.parse(readFileSync('web/locales/ar.json', 'utf8'));
-  assert.match(
-    catalog[note],
-    /ترفض السقوف المحفوظة دون عملة كل تغيير في الميزانية أو عرض السعر على هذا الحساب، عدا خفض الميزانية/,
-  );
-  assert.equal(
-    Object.hasOwn(
-      catalog,
-      'Caps compare only an account that spends in this currency; AMCP never converts between currencies. Left empty, the account’s currency from its last live check is used.',
-    ),
-    false,
-    'the shorter note is gone',
-  );
 });
 
 test('P5: the workspace default form states the owner rule beyond a cap, has no switch for it, and never sends the former opt-in', () => {
   // Regression: the form offered "Only the workspace owner executes a change beyond a spending cap" as a checkbox that
   // was off by default; owner decision P5 (2026-10-11) makes it the rule, which the server refuses to turn off.
-  for (const locale of ['en', 'ar']) {
-    const page = vm(locale);
-    page.context.esc = String;
-    const html = page.call('approvalPolicyControls', {
-      approval_mode: 'website_approval',
-      cap_override_owner_only: false,
-    });
-    assert.doesNotMatch(html, /name="cap_override_owner_only"/);
-    assert.match(html, /id="owner-cap-rule"/);
-    if (locale === 'en')
-      assert.match(
-        html,
-        /Beyond a spending cap, only the workspace owner executes a change.*no setting turns it off\./,
-      );
-    else assert.doesNotMatch(html, /Beyond a spending cap|no setting turns it off/);
-  }
+  const controls = vm();
+  controls.context.esc = String;
+  const html = controls.call('approvalPolicyControls', {
+    approval_mode: 'website_approval',
+    cap_override_owner_only: false,
+  });
+  assert.doesNotMatch(html, /name="cap_override_owner_only"/);
+  assert.match(html, /id="owner-cap-rule"/);
+  assert.match(html, /Beyond a spending cap, only the workspace owner executes a change.*no setting turns it off\./);
   const page = vm(),
     stored = {
       id: 'workspace_default',
@@ -470,12 +440,6 @@ test('WRT-07: the form states the currency of the caps, prefilled from the live 
       {per_gateway: {[gateway]: {max_budget_currency: 50, max_budget_native: 50000000, currency: 'USD'}}},
     );
     assert.deepEqual(cleared.per_gateway, {[gateway]: {max_budget_currency: 50}});
-    // In Arabic the removal is translated with its values.
-    const ar = vm('ar');
-    assert.doesNotMatch(
-      ar.call('policyWeakenings', stored, {...policy, currency: undefined}).join(' '),
-      /Caps|\{was\}/,
-    );
   } finally {
     s.store.close();
   }

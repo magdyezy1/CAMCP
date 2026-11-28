@@ -8,6 +8,7 @@ import {reportSource} from '../dist/src/report-sources.js';
 import {reportPack} from '../dist/src/report-packs.js';
 import {reportWorkbook, reportPdf} from '../dist/src/report-artifacts.js';
 import {fingerprint} from '../dist/src/report-quality.js';
+import {artifactLocale} from '../dist/src/report-localization.js';
 import {ReportParts, reportBudgetView} from '../dist/src/report-checkpoints.js';
 import {overviewGranularityFixture, granularSource, granularConfig} from './fixtures/overview-granularity-data.mjs';
 import {assertNamesNoProvider} from './helpers/shared-module-seams.mjs';
@@ -133,15 +134,15 @@ test('a schedule carries the notice into its pack and bilingual workbook/PDF bef
     JSON.stringify({sources: report.sources, error: f.store.job(f.actor.tenantId, queued.job_id).error}),
   );
   assert.deepEqual(reportPack(report).notes, [notices.linkedin.message]);
-  const catalog = JSON.parse(readFileSync('web/locales/ar.json', 'utf8'));
+  const arabic = artifactLocale({artifact_language: 'ar'});
   for (const language of ['en', 'ar']) {
     const book = new ExcelJS.Workbook();
     await book.xlsx.load(await reportWorkbook(report, {artifact_language: language}));
     const rows = book.worksheets[0].getSheetValues();
-    const note = rows.findIndex(r => r?.[1] === (language === 'ar' ? catalog.Note : 'Note'));
+    const note = rows.findIndex(r => r?.[1] === (language === 'ar' ? arabic.text('Note') : 'Note'));
     const limitation = rows.findIndex(r => r?.[1] === (language === 'ar' ? 'قيد' : 'Limitation'));
     assert.ok(note > 0 && note < limitation);
-    assert.equal(rows[note][2], language === 'ar' ? catalog[notices.linkedin.message] : notices.linkedin.message);
+    assert.equal(rows[note][2], language === 'ar' ? arabic.text(notices.linkedin.message) : notices.linkedin.message);
   }
   const bytes = await reportPdf(report, {artifact_language: 'ar'}),
     raw = bytes.toString('latin1');
@@ -161,9 +162,9 @@ test('a schedule carries the notice into its pack and bilingual workbook/PDF bef
     )
     .join(' ')
     .replace(/\s+/gu, ' ');
-  assert.ok(actual.includes(catalog.Notes));
-  assert.ok(actual.includes(catalog[notices.linkedin.message]));
-  assert.ok(actual.indexOf(catalog.Notes) < actual.indexOf('تبقى عملات الحسابات ومناطقها الزمنية'));
+  assert.ok(actual.includes(arabic.text('Notes')));
+  assert.ok(actual.includes(arabic.text(notices.linkedin.message)));
+  assert.ok(actual.indexOf(arabic.text('Notes')) < actual.indexOf('تبقى عملات الحسابات ومناطقها الزمنية'));
 });
 
 // F-L5-16. Collection state written under another platform contract cannot be resumed (its rows mean something else
@@ -241,7 +242,6 @@ test('a checkpoint of the current platform contract is resumed with no read and 
   assert.ok(!JSON.stringify(saved.sources).includes(restartedWarning));
 });
 test('both history displays translate authored notices and escape unknown strings', () => {
-  const catalog = JSON.parse(readFileSync('web/locales/ar.json', 'utf8'));
   const esc = value =>
     String(value ?? '')
       .replaceAll('&', '&amp;')
@@ -252,7 +252,6 @@ test('both history displays translate authored notices and escape unknown string
     document: {addEventListener() {}},
     pretty: String,
     esc,
-    catalog,
     overviewLabel: c => c.name,
     reportRangeLabel: () => '',
     reportLabel: String,
@@ -268,13 +267,10 @@ test('both history displays translate authored notices and escape unknown string
     notices: [notices.linkedin, {id: 'unknown', message: '<native> $&'}],
     exports: [{state: 'complete'}],
   };
-  for (const locale of ['en', 'ar']) {
-    run(`uiLocale='${locale}';uiMessages=new Map(${locale === 'ar' ? 'Object.entries(catalog)' : '[]'});`);
-    for (const expression of ['renderOverviewHistory([report],true)', 'renderExportHistory(report)']) {
-      const markup = run(expression);
-      assert.ok(markup.includes(esc(locale === 'ar' ? catalog[notices.linkedin.message] : notices.linkedin.message)));
-      assert.ok(markup.includes('&lt;native&gt; $&'));
-      assert.ok(!markup.includes('<native>'));
-    }
+  for (const expression of ['renderOverviewHistory([report],true)', 'renderExportHistory(report)']) {
+    const markup = run(expression);
+    assert.ok(markup.includes(esc(notices.linkedin.message)));
+    assert.ok(markup.includes('&lt;native&gt; $&'));
+    assert.ok(!markup.includes('<native>'));
   }
 });

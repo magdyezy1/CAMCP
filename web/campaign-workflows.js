@@ -1694,7 +1694,7 @@ function bindCampaignWorkflow(run, open, current, after) {
         raw = form.elements.value.value;
       const value = typeof previous === 'number' ? Number(raw) : typeof previous === 'boolean' ? raw === 'true' : raw;
       // A save that changes nothing leaves a step the guard against creating twice holds still held, and the engine refuses it in the words an agent
-      // uses (its code, next_call), with no Arabic (lead re-review S4-c): the page refuses it first, in its own words. Another step's unchanged
+      // uses (its code, next_call) (lead re-review S4-c): the page refuses it first, in its own words. Another step's unchanged
       // save is the engine's to judge (a failed step may be retried as it is).
       if (campaignHeld(step) && value === previous)
         throw Error(

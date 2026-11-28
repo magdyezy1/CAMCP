@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createContext, Script} from 'node:vm';
-import {inspectReportingFailures, localeProblems} from '../tools/check-locales.mjs';
 const deferred = () => {
   let resolve, reject;
   const promise = new Promise((a, b) => {
@@ -11,7 +10,7 @@ const deferred = () => {
   });
   return {promise, resolve, reject};
 };
-function fixture(locale = 'en') {
+function fixture() {
   const nodes = new Map(),
     bindings = new Map(),
     calls = [],
@@ -131,9 +130,6 @@ function fixture(locale = 'en') {
   });
   const run = code => new Script(code).runInContext(context);
   run(readFileSync('web/localization.js', 'utf8'));
-  const catalog = JSON.parse(readFileSync('web/locales/ar.json', 'utf8'));
-  context.catalog = catalog;
-  run(`uiLocale=${JSON.stringify(locale)};uiMessages=new Map(${locale === 'ar' ? 'Object.entries(catalog)' : '[]'});`);
   const app = readFileSync('web/app.js', 'utf8');
   run(app.slice(app.indexOf('function requestError('), app.indexOf("const content = $('#content')")));
   const source = readFileSync('web/evidence-workflows.js', 'utf8');
@@ -146,7 +142,6 @@ function fixture(locale = 'en') {
     calls,
     toasts,
     opened,
-    catalog,
     run,
     mount: () => run('mountCaptureWizard(openReport)'),
     submit: () => bindings.get('#capture-preset')(form),
@@ -157,55 +152,48 @@ function fixture(locale = 'en') {
   };
 }
 
-test('country capture retains bilingual settings, precise choices and explicit native submission', async () => {
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale);
-    f.form.elements.preset.value = 'google_campaign_country';
-    await f.mount();
-    assert.equal(f.calls.length, 0);
-    assert.equal(f.node('#capture-google-country-measurement').hidden, false);
-    assert.equal(f.node('#capture-google-hour-measurement').hidden, true);
-    assert.equal(f.form.elements.conversion_definition.value, 'metrics.conversions');
-    assert.equal(
-      f.run("evidencePresetLabel({id:'google_campaign_country'})"),
-      locale === 'ar' ? f.catalog['Google campaign country performance'] : 'Google campaign country performance',
-    );
-    f.respond(input => {
-      assert.equal(input.preset, 'google_campaign_country');
-      assert.equal(input.account_id, '123');
-      assert.equal(input.connection_id, 'original-login');
-      assert.equal(input.semantics.timezone, 'UTC');
-      return {id: 'original-country-report'};
-    });
-    await f.submit();
-    assert.equal(f.calls.length, 1);
-    assert.deepEqual(f.opened, ['original-country-report']);
-  }
+test('country capture retains settings, precise choices and explicit native submission', async () => {
+  const f = fixture();
+  f.form.elements.preset.value = 'google_campaign_country';
+  await f.mount();
+  assert.equal(f.calls.length, 0);
+  assert.equal(f.node('#capture-google-country-measurement').hidden, false);
+  assert.equal(f.node('#capture-google-hour-measurement').hidden, true);
+  assert.equal(f.form.elements.conversion_definition.value, 'metrics.conversions');
+  assert.equal(f.run("evidencePresetLabel({id:'google_campaign_country'})"), 'Google campaign country performance');
+  f.respond(input => {
+    assert.equal(input.preset, 'google_campaign_country');
+    assert.equal(input.account_id, '123');
+    assert.equal(input.connection_id, 'original-login');
+    assert.equal(input.semantics.timezone, 'UTC');
+    return {id: 'original-country-report'};
+  });
+  await f.submit();
+  assert.equal(f.calls.length, 1);
+  assert.deepEqual(f.opened, ['original-country-report']);
 });
 test('country refusal remains translated with its original reference until the user edits the current settings', async () => {
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale);
-    f.form.elements.preset.value = 'google_campaign_country';
-    await f.mount();
-    const reason = 'Google did not return the requested native country and location type.',
-      error = Object.assign(Error(reason), {code: 'REPORT_SHAPE_CHANGED', requestId: 'original-country-reference'});
-    f.respond(() => {
-      throw error;
-    });
-    await f.submit();
-    const html = f.node('#capture-feedback-message').textContent;
-    assert.ok(html.includes(locale === 'ar' ? f.catalog[reason] : reason));
-    assert.ok(html.includes(error.requestId));
-    assert.equal(error.message, reason);
-    assert.equal(f.node('#capture-feedback').hidden, false);
-    assert.equal(f.toasts.length, 0);
-    f.change('attribution');
-    assert.equal(f.node('#capture-feedback').hidden, true);
-    assert.equal(f.calls.length, 1);
-  }
+  const f = fixture();
+  f.form.elements.preset.value = 'google_campaign_country';
+  await f.mount();
+  const reason = 'Google did not return the requested native country and location type.',
+    error = Object.assign(Error(reason), {code: 'REPORT_SHAPE_CHANGED', requestId: 'original-country-reference'});
+  f.respond(() => {
+    throw error;
+  });
+  await f.submit();
+  const html = f.node('#capture-feedback-message').textContent;
+  assert.ok(html.includes(reason));
+  assert.ok(html.includes(error.requestId));
+  assert.equal(error.message, reason);
+  assert.equal(f.node('#capture-feedback').hidden, false);
+  assert.equal(f.toasts.length, 0);
+  f.change('attribution');
+  assert.equal(f.node('#capture-feedback').hidden, true);
+  assert.equal(f.calls.length, 1);
 });
 test('obsolete country failure cannot overwrite new settings or start a replacement provider read', async () => {
-  const f = fixture('ar');
+  const f = fixture();
   f.form.elements.preset.value = 'google_campaign_country';
   await f.mount();
   const d = deferred();

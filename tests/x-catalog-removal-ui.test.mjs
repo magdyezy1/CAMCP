@@ -4,9 +4,9 @@ import {accountWorkflowFixture} from './fixtures/account-workflows-ui.mjs';
 import {xCatalogRemovalFixture} from './fixtures/x-catalog-removal.mjs';
 import {catalogIngestion} from '../dist/src/catalog-ingestion.js';
 
-async function fixture(t, locale = 'en') {
+async function fixture(t) {
   const native = xCatalogRemovalFixture(t),
-    ui = accountWorkflowFixture(locale);
+    ui = accountWorkflowFixture();
   ui.context.platforms.push({
     id: 'x',
     gateway: 'x_ads_native_action',
@@ -32,38 +32,33 @@ async function fixture(t, locale = 'en') {
   return {...ui, native, form};
 }
 
-test('English and Arabic catalog comparisons require explicit unchecked removal selections and save only the displayed unapproved targets', async t => {
-  const transcripts = [];
-  for (const locale of ['en', 'ar']) {
-    const f = await fixture(t, locale),
-      html = f.node('#catalog-comparison').innerHTML;
-    assert.match(html, /id="preview-catalog-removal"/);
-    assert.match(html, /id="catalog-remove-1"/);
-    assert.doesNotMatch(html, /type="checkbox"[^>]*\schecked/);
-    assert.match(html, locale === 'ar' ? /الإزالات المحددة/ : /removal/);
-    f.node('#catalog-remove-1').checked = true;
-    f.node('#catalog-remove-2').checked = true;
-    await f.bindings.get('#preview-catalog-removal')();
-    const preview = f.node('#catalog-removal-preview').innerHTML;
-    assert.match(preview, /5000001/);
-    assert.match(preview, /5000002/);
-    assert.doesNotMatch(preview, /5000003/);
-    assert.match(preview, locale === 'ar' ? /دائمة|دائم/ : /permanent/);
-    assert.equal(f.node('#catalog-removal-heading').focused, true);
-    await f.bindings.get('#save-catalog-removal')();
-    const request = f.calls.at(-1);
-    assert.equal(request.action, 'create_catalog_removal');
-    assert.equal(request.confirmed, true);
-    assert.equal(request.products, undefined);
-    assert.equal(request.retailer_ids, undefined);
-    const run = f.native.store.documents(f.native.actor.tenantId, 'campaign_run')[0];
-    assert.equal(run.state, 'draft');
-    assert.equal(run.steps.length, 2);
-    assert.equal(f.native.store.documents(f.native.actor.tenantId, 'write_review').length, 0);
-    assert.equal(f.native.writes(), 0);
-    transcripts.push(run.steps.map(s => s.arguments));
-  }
-  assert.deepEqual(transcripts[0], transcripts[1]);
+test('Catalog comparisons require explicit unchecked removal selections and save only the displayed unapproved targets', async t => {
+  const f = await fixture(t),
+    html = f.node('#catalog-comparison').innerHTML;
+  assert.match(html, /id="preview-catalog-removal"/);
+  assert.match(html, /id="catalog-remove-1"/);
+  assert.doesNotMatch(html, /type="checkbox"[^>]*\schecked/);
+  assert.match(html, /removal/);
+  f.node('#catalog-remove-1').checked = true;
+  f.node('#catalog-remove-2').checked = true;
+  await f.bindings.get('#preview-catalog-removal')();
+  const preview = f.node('#catalog-removal-preview').innerHTML;
+  assert.match(preview, /5000001/);
+  assert.match(preview, /5000002/);
+  assert.doesNotMatch(preview, /5000003/);
+  assert.match(preview, /permanent/);
+  assert.equal(f.node('#catalog-removal-heading').focused, true);
+  await f.bindings.get('#save-catalog-removal')();
+  const request = f.calls.at(-1);
+  assert.equal(request.action, 'create_catalog_removal');
+  assert.equal(request.confirmed, true);
+  assert.equal(request.products, undefined);
+  assert.equal(request.retailer_ids, undefined);
+  const run = f.native.store.documents(f.native.actor.tenantId, 'campaign_run')[0];
+  assert.equal(run.state, 'draft');
+  assert.equal(run.steps.length, 2);
+  assert.equal(f.native.store.documents(f.native.actor.tenantId, 'write_review').length, 0);
+  assert.equal(f.native.writes(), 0);
 });
 
 test('removal preview renderer rejects altered scope, selected keys, source and destructive outcomes, and escapes exact provider text', async t => {

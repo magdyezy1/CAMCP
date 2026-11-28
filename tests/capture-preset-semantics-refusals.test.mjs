@@ -6,7 +6,6 @@
 // made before the first request, and the transport fails the test if one is sent.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
 import {Store} from '../dist/src/store.js';
 import {Registry} from '../dist/src/catalog.js';
 import {MirrorService} from '../dist/src/service.js';
@@ -16,8 +15,6 @@ import {snapchatDailyRange} from '../dist/src/snapchat-evidence.js';
 import {dateRange} from '../dist/src/workflows.js';
 import {assertRefused} from './helpers/assert-refused.mjs';
 
-const catalog = JSON.parse(readFileSync('web/locales/ar.json', 'utf8')),
-  arabic = /\p{Script=Arabic}/u;
 const actor = {tenantId: 'synthetic-preset-refusals', userId: 'reader', role: 'admin'};
 function fixture(t) {
   const store = new Store(':memory:', Buffer.alloc(32, 77).toString('base64'));
@@ -111,7 +108,7 @@ test('dates that are valid but in the wrong order name both keys, and are still 
   assert.equal(f.requests(), 0);
 });
 
-test('the Arabic of the date refusals keeps the field and the format, and the English template stays in the error for the website', async t => {
+test('the date refusals keep their template, the field and the format as the values of message_localization', async t => {
   const f = fixture(t);
   for (const [semanticsInput, template, values] of [
     [{}, 'Set {field} to a calendar date written YYYY-MM-DD.', {field: 'semantics.date_from'}],
@@ -123,11 +120,7 @@ test('the Arabic of the date refusals keeps the field and the format, and the En
   ]) {
     const result = await f.refuse({...families[2], semantics: semanticsInput});
     assert.deepEqual(result.error.message_localization, {key: template, values});
-    assert.ok(Object.hasOwn(catalog, template), 'Arabic for: ' + template);
-    assert.match(catalog[template], arabic);
-    for (const slot of template.match(/\{[a-z]+\}/g)) assert.ok(catalog[template].includes(slot), slot);
   }
-  assert.ok(catalog['Set {field} to a calendar date written YYYY-MM-DD.'].includes('YYYY-MM-DD'));
 });
 
 test('a date_range that is not a preset capture keeps the generic date messages, which name no preset field', () => {
@@ -175,8 +168,6 @@ test('TikTok: valid dates without complete:true are refused naming semantics.com
       });
     }
   assert.equal(f.requests(), 0);
-  assert.match(catalog[tiktokComplete], arabic);
-  for (const token of ['semantics.complete', 'true', '366']) assert.ok(catalog[tiktokComplete].includes(token), token);
 });
 
 test('Snapchat: valid dates without complete:true are refused naming semantics.complete, true and the window rule, on all six presets', async t => {
@@ -189,8 +180,6 @@ test('Snapchat: valid dates without complete:true are refused naming semantics.c
       });
     }
   assert.equal(f.requests(), 0);
-  assert.match(catalog[snapchatComplete], arabic);
-  for (const token of ['semantics.complete', 'true', '31']) assert.ok(catalog[snapchatComplete].includes(token), token);
 });
 
 // The gate keeps refusing what it refused. Only its wording for the missing declaration changed: a window that is not

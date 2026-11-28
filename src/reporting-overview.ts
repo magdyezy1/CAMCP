@@ -1831,8 +1831,8 @@ export class ReportingOverview {
             );
           });
         } catch (e) {
-          // A busy, locked or full database is named as AMCP names it elsewhere (src/sqlite-diagnostics.ts), with sentences that
-          // already have their Arabic.
+          // A busy, locked or full database is named as AMCP names it elsewhere (src/sqlite-diagnostics.ts), with the same
+          // sentences.
           const database = sqliteRefusal(e),
             named = e instanceof MirrorError ? e : database,
             error = named

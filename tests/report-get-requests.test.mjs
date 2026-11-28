@@ -8,7 +8,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {Script, createContext} from 'node:vm';
-import {granular, catalog, esc} from './helpers/report-lazy-page.mjs';
+import {granular, esc} from './helpers/report-lazy-page.mjs';
 
 const settle = async () => {
   for (let turn = 0; turn < 20; turn++) await new Promise(resolve => setImmediate(resolve));
@@ -34,7 +34,6 @@ function browser({reply, charts = false, bootstrap}) {
       Date,
       URLSearchParams,
       esc,
-      catalog,
       setTimeout: (fn, ms) => timers.push({fn, ms}),
       clearTimeout() {},
       pollTimer: null,

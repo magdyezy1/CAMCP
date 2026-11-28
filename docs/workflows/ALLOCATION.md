@@ -63,7 +63,7 @@ are whole Meta minor units of the pinned currency offset (`daily_budget_native`)
 a currency without a pinned offset is refused before any read. The draft is unapproved and source-bound like the other
 providers; every step still needs native review, spend acknowledgement, owner caps and read-back. On the website,
 **Prepare a native budget draft** names the owner (campaign budget or ad set) and the minor units, and the saved plan
-shows them in English and Arabic.
+shows them.
 
 ### Outcome review (DEC-02)
 
@@ -119,7 +119,7 @@ owner-bound flow (above); other providers remain unqualified for this handoff. S
 
 ### Allocation selection and browser review
 
-Candidates use compact Add/Added controls with full accessible names. Added items remain disabled until removed; selection changes preserve each remaining item's bounds and invalidate obsolete results. Report buttons identify their source, account and dates. Snapchat model/candidate responses identify `entity_kind:ad_squad` and the exact `parent_campaign_id`; daily-budget copy stays provider-specific. Conversion tables retain exact decimal strings and micros inside named horizontal scroll regions. The confirmation starts on Cancel, wraps Tab/Shift+Tab between its controls and supports Escape cancellation. Long native IDs fit the English/Arabic narrow-screen form. See [browser and keyboard qualification](../records/DELIVERY-2026-10-03-BROWSER-ALLOCATION.md).
+Candidates use compact Add/Added controls with full accessible names. Added items remain disabled until removed; selection changes preserve each remaining item's bounds and invalidate obsolete results. Report buttons identify their source, account and dates. Snapchat model/candidate responses identify `entity_kind:ad_squad` and the exact `parent_campaign_id`; daily-budget copy stays provider-specific. Conversion tables retain exact decimal strings and micros inside named horizontal scroll regions. The confirmation starts on Cancel, wraps Tab/Shift+Tab between its controls and supports Escape cancellation. Long native IDs fit the narrow-screen form. See [browser and keyboard qualification](../records/DELIVERY-2026-10-03-BROWSER-ALLOCATION.md).
 
 ### Saved budget proposal review
 

@@ -9,8 +9,8 @@ import {offerParkedProviders} from './helpers/parked-providers.mjs';
 // deployment whose AMCP_PROVIDERS names it.
 offerParkedProviders('woocommerce');
 const plain = value => JSON.parse(JSON.stringify(value));
-async function fixture(locale = 'en') {
-  const f = accountWorkflowFixture(locale),
+async function fixture() {
+  const f = accountWorkflowFixture(),
     backend = wooVariationsFixture();
   let evidence;
   try {
@@ -37,62 +37,49 @@ async function fixture(locale = 'en') {
   return {...f, form, importForm, evidence};
 }
 
-test('English and Arabic variants preserve original hierarchy and require an explicit checked reviewed title before Meta handoff', async () => {
-  const payloads = [];
-  for (const locale of ['en', 'ar']) {
-    const f = await fixture(locale);
-    assert.equal(f.calls.length, 0);
-    assert.equal(f.form.elements.parent_product_id.disabled, false);
-    assert.equal(f.form.elements.parent_product_id.required, true);
-    await f.bindings.get('#woo-source')();
-    const html = f.node('#woo-source-result').innerHTML;
-    assert.match(html, /Original &lt;shoe&gt;/);
-    assert.match(html, /GROUP-001/);
-    assert.match(html, /VAR-001/);
-    assert.match(html, /Color: Red/);
-    assert.match(html, /0012\.34 SAR/);
-    assert.doesNotMatch(html, /<shoe>|UNUSED-PRIVATE-WOO/);
-    assert.match(
-      html,
-      locale === 'ar'
-        ? /اقتراح يراجعه|عنوان المنتج في الوجهة/
-        : /operator-reviewed suggestion|Review destination title/,
-    );
-    assert.throws(() => f.bindings.get('#use-woo-products')(), locale === 'ar' ? /حدّد منتج/ : /Select at least one/);
-    f.node('#woo-product-102').checked = true;
-    f.node('#woo-title-102').value = ' Reviewed title ';
-    assert.throws(() => f.bindings.get('#use-woo-products')(), locale === 'ar' ? /راجع عنوانًا/ : /Review an exact/);
-    f.node('#woo-title-102').value = '🙂'.repeat(251);
-    assert.throws(() => f.bindings.get('#use-woo-products')(), locale === 'ar' ? /راجع عنوانًا/ : /Review an exact/);
-    f.node('#woo-title-102').value = 'My reviewed <shoe> — red, small';
-    f.bindings.get('#use-woo-products')();
-    assert.equal(f.importForm.elements.source_mode.value, 'woocommerce');
-    await f.bindings.get('#catalog-import')(f.importForm);
-    assert.deepEqual(f.calls[1].products, [
-      {
-        retailer_id: 'VAR-001',
-        name: 'My reviewed <shoe> — red, small',
-        retailer_product_group_id: 'GROUP-001',
-        price: '0012.34',
-        currency: 'SAR',
-        image_url: 'https://shop.example.test/red-shoe.jpg',
-        url: 'https://shop.example.test/product/shoe?attribute_color=red',
-        availability: 'in stock',
-      },
-    ]);
-    assert.equal(f.calls[1].action, 'catalog_preview');
-    assert.equal(f.calls[1].confirmed, undefined);
-    assert.equal(f.calls.length, 2);
-    payloads.push(f.calls);
-    f.node('#woo-title-102').events.get('input')();
-    assert.equal(f.node('#woo-product-102').checked, false);
-    assert.equal(f.node('#catalog-woo-selection').innerHTML, '');
-    await assert.rejects(
-      () => f.bindings.get('#catalog-import')(f.importForm),
-      locale === 'ar' ? /اقرأ منتجات مصدر WooCommerce/ : /Read and select/,
-    );
-  }
-  assert.deepEqual(payloads[0], payloads[1]);
+test('Variants preserve original hierarchy and require an explicit checked reviewed title before Meta handoff', async () => {
+  const f = await fixture();
+  assert.equal(f.calls.length, 0);
+  assert.equal(f.form.elements.parent_product_id.disabled, false);
+  assert.equal(f.form.elements.parent_product_id.required, true);
+  await f.bindings.get('#woo-source')();
+  const html = f.node('#woo-source-result').innerHTML;
+  assert.match(html, /Original &lt;shoe&gt;/);
+  assert.match(html, /GROUP-001/);
+  assert.match(html, /VAR-001/);
+  assert.match(html, /Color: Red/);
+  assert.match(html, /0012\.34 SAR/);
+  assert.doesNotMatch(html, /<shoe>|UNUSED-PRIVATE-WOO/);
+  assert.match(html, /operator-reviewed suggestion|Review destination title/);
+  assert.throws(() => f.bindings.get('#use-woo-products')(), /Select at least one/);
+  f.node('#woo-product-102').checked = true;
+  f.node('#woo-title-102').value = ' Reviewed title ';
+  assert.throws(() => f.bindings.get('#use-woo-products')(), /Review an exact/);
+  f.node('#woo-title-102').value = '🙂'.repeat(251);
+  assert.throws(() => f.bindings.get('#use-woo-products')(), /Review an exact/);
+  f.node('#woo-title-102').value = 'My reviewed <shoe> — red, small';
+  f.bindings.get('#use-woo-products')();
+  assert.equal(f.importForm.elements.source_mode.value, 'woocommerce');
+  await f.bindings.get('#catalog-import')(f.importForm);
+  assert.deepEqual(f.calls[1].products, [
+    {
+      retailer_id: 'VAR-001',
+      name: 'My reviewed <shoe> — red, small',
+      retailer_product_group_id: 'GROUP-001',
+      price: '0012.34',
+      currency: 'SAR',
+      image_url: 'https://shop.example.test/red-shoe.jpg',
+      url: 'https://shop.example.test/product/shoe?attribute_color=red',
+      availability: 'in stock',
+    },
+  ]);
+  assert.equal(f.calls[1].action, 'catalog_preview');
+  assert.equal(f.calls[1].confirmed, undefined);
+  assert.equal(f.calls.length, 2);
+  f.node('#woo-title-102').events.get('input')();
+  assert.equal(f.node('#woo-product-102').checked, false);
+  assert.equal(f.node('#catalog-woo-selection').innerHTML, '');
+  await assert.rejects(() => f.bindings.get('#catalog-import')(f.importForm), /Read and select/);
 });
 
 test('variant handoffs preselect exact parent children and price without reading and malformed parent scope cannot render', async () => {

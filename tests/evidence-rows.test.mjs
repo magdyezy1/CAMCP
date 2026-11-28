@@ -95,10 +95,6 @@ function fixture(locale = 'en', count = 101) {
   });
   const run = code => new Script(code).runInContext(context);
   run(readFileSync('web/localization.js', 'utf8'));
-  if (locale === 'ar') {
-    context.catalog = JSON.parse(readFileSync('web/locales/ar.json', 'utf8'));
-    run('uiLocale="ar";uiMessages=new Map(Object.entries(catalog))');
-  }
   run(readFileSync(process.env.AMCP_EVIDENCE_UI_SOURCE || 'web/evidence-workflows.js', 'utf8'));
   return {
     node,
@@ -148,33 +144,28 @@ test('retained evidence rows render readable accessible tables with exact values
   assert.equal(f.calls.length, 0, 'initial retained page is reused without another read');
 });
 
-test('explicit retained page sizes reset to the first page and keep bounded source-identical requests in both languages', async () => {
-  const requests = [];
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale, 151);
-    f.mount();
-    assert.equal(f.calls.length, 0);
-    await f.size('10');
-    assert.deepEqual(f.calls[0].args, {action: 'get', id: 'evidence', offset: 0, limit: 10});
-    await f.click('#evidence-rows-next');
-    assert.equal(f.calls.at(-1).args.offset, 10);
-    await f.select('16');
-    assert.equal(f.calls.at(-1).args.offset, 150);
-    assert.equal(f.node('#evidence-rows-next').disabled, true);
-    for (const value of ['25', '50', '100']) {
-      await f.size(value);
-      assert.equal(f.calls.at(-1).args.offset, 0);
-      assert.equal(f.calls.at(-1).args.limit, Number(value));
-      assert.equal(f.node('#evidence-rows-page-size').value, value);
-    }
-    const count = f.calls.length;
-    for (const value of ['0', '1', '101', '1000', '1e2', '25.0', ' 25', 'garbage']) await f.size(value);
-    assert.equal(f.calls.length, count);
-    assert.equal(f.node('#evidence-rows-page-size').value, '100');
-    assert.ok(f.node('#evidence-rows-status').focusCount > 0);
-    requests.push(f.calls);
+test('explicit retained page sizes reset to the first page and keep bounded source-identical requests', async () => {
+  const f = fixture('en', 151);
+  f.mount();
+  assert.equal(f.calls.length, 0);
+  await f.size('10');
+  assert.deepEqual(f.calls[0].args, {action: 'get', id: 'evidence', offset: 0, limit: 10});
+  await f.click('#evidence-rows-next');
+  assert.equal(f.calls.at(-1).args.offset, 10);
+  await f.select('16');
+  assert.equal(f.calls.at(-1).args.offset, 150);
+  assert.equal(f.node('#evidence-rows-next').disabled, true);
+  for (const value of ['25', '50', '100']) {
+    await f.size(value);
+    assert.equal(f.calls.at(-1).args.offset, 0);
+    assert.equal(f.calls.at(-1).args.limit, Number(value));
+    assert.equal(f.node('#evidence-rows-page-size').value, value);
   }
-  assert.deepEqual(requests[0], requests[1]);
+  const count = f.calls.length;
+  for (const value of ['0', '1', '101', '1000', '1e2', '25.0', ' 25', 'garbage']) await f.size(value);
+  assert.equal(f.calls.length, count);
+  assert.equal(f.node('#evidence-rows-page-size').value, '100');
+  assert.ok(f.node('#evidence-rows-status').focusCount > 0);
 });
 
 test('a retained size choice keeps the active row search and full totals while changing only bounded view pages', async () => {
@@ -246,35 +237,27 @@ test('late size results and subsequent departed selections never repaint or read
     assert.equal(f.calls.length, 1);
   }
 });
-test('optional native keyword match types are authored bilingually without translating native enums or adding old columns', () => {
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale);
-    f.report.mapping.keyword_match_type = '/adGroupCriterion/keyword/matchType';
-    f.rows[0].keyword_match_type = 'EXACT';
-    f.mount();
-    const html = f.node('#report-native-rows').innerHTML;
-    assert.ok(html.includes(locale === 'ar' ? 'نوع مطابقة الكلمة المفتاحية الأصلي' : 'Native keyword match type'));
-    assert.ok(
-      html.includes(
-        locale === 'ar'
-          ? 'ابحث عن كلمة مفتاحية أو تاريخ أو نوع المطابقة الأصلي'
-          : 'Find a keyword, date or native match type',
-      ),
-    );
-    assert.match(html, /<td dir="ltr">EXACT<\/td>/);
-    const old = fixture(locale);
-    old.mount();
-    assert.doesNotMatch(old.node('#report-native-rows').innerHTML, /keyword_match_type/);
-    const keyword = fixture(locale);
-    keyword.report.preset = 'google_keyword';
-    keyword.report.mapping.keyword_match_type = '/adGroupCriterion/keyword/matchType';
-    keyword.rows[0].keyword_match_type = 'EXACT';
-    keyword.mount();
-    assert.match(
-      keyword.node('#report-native-rows').innerHTML,
-      /<th scope="row" dir="auto">Home &lt;img src=x&gt; 0<\/th><td dir="ltr">EXACT<\/td>/,
-    );
-  }
+test('optional native keyword match types are shown with their own labels, keep native enums and add no old columns', () => {
+  const f = fixture();
+  f.report.mapping.keyword_match_type = '/adGroupCriterion/keyword/matchType';
+  f.rows[0].keyword_match_type = 'EXACT';
+  f.mount();
+  const html = f.node('#report-native-rows').innerHTML;
+  assert.ok(html.includes('Native keyword match type'));
+  assert.ok(html.includes('Find a keyword, date or native match type'));
+  assert.match(html, /<td dir="ltr">EXACT<\/td>/);
+  const old = fixture();
+  old.mount();
+  assert.doesNotMatch(old.node('#report-native-rows').innerHTML, /keyword_match_type/);
+  const keyword = fixture();
+  keyword.report.preset = 'google_keyword';
+  keyword.report.mapping.keyword_match_type = '/adGroupCriterion/keyword/matchType';
+  keyword.rows[0].keyword_match_type = 'EXACT';
+  keyword.mount();
+  assert.match(
+    keyword.node('#report-native-rows').innerHTML,
+    /<th scope="row" dir="auto">Home &lt;img src=x&gt; 0<\/th><td dir="ltr">EXACT<\/td>/,
+  );
 });
 test('retained rows navigate all pages through bounded reporting reads, direct page choice and consistent source identity', async () => {
   const f = fixture();
@@ -291,23 +274,6 @@ test('retained rows navigate all pages through bounded reporting reads, direct p
   assert.ok(f.node('#evidence-rows-status').focusCount > 0);
   for (const value of ['0', '4', '1.5', '1e2', 'garbage']) await f.select(value);
   assert.equal(f.calls.length, 3);
-});
-test('retained row paging stays bilingual while native identifiers, values and requests remain identical', async () => {
-  const requests = [];
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale);
-    f.mount();
-    await f.click('#evidence-rows-next');
-    requests.push(f.calls);
-    if (locale === 'ar') {
-      const html = f.node('#report-native-rows').innerHTML;
-      assert.match(html, /[\u0600-\u06ff]/);
-      assert.doesNotMatch(html, /Retained native rows|Entity ID|Previous page|Next page|Unknown/);
-      assert.match(html, /Home &lt;img src=x&gt; 50/);
-      assert.match(html, /9007199254740993\.123456789/);
-    }
-  }
-  assert.deepEqual(requests[0], requests[1]);
 });
 test('empty evidence has an explicit zero-row state and busy pagination prevents duplicate reads', async () => {
   const empty = fixture('en', 0);
@@ -383,33 +349,28 @@ test('failed, changed or malformed retained pages clear stale rows and expose a 
   assert.match(f.node('#report-native-rows').innerHTML, /<table/);
 });
 
-test('retained row search sends a bounded current-view query, resets paging and keeps full-report meaning bilingual', async () => {
-  const requests = [];
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale);
-    f.mount();
-    const field = f.node('#evidence-row-query');
-    field.value = 'Home <img> 100';
-    field.events.get('input')();
-    f.respond(args => ({
-      ...f.report,
-      rows: [f.page(100).rows[0]],
-      has_more: false,
-      row_query: args.row_query,
-      matched_row_count: 1,
-    }));
-    await f.node('#evidence-row-search').events.get('submit')({preventDefault() {}});
-    assert.equal(f.calls[0].args.row_query, 'Home <img> 100');
-    assert.equal(f.calls[0].args.offset, 0);
-    assert.match(f.node('#report-native-rows').innerHTML, /9007199254741093/);
-    assert.equal(f.node('#evidence-rows-next').disabled, true);
-    assert.match(f.node('#report-native-rows').innerHTML, locale === 'ar' ? /التقرير الكامل/ : /complete report/);
-    f.respond(args => ({...f.page(args.offset), row_query: '', matched_row_count: 101}));
-    await f.click('#evidence-row-clear');
-    assert.equal(f.calls.at(-1).args.row_query, undefined);
-    requests.push(f.calls);
-  }
-  assert.deepEqual(requests[0], requests[1]);
+test('retained row search sends a bounded current-view query, resets paging and keeps full-report meaning', async () => {
+  const f = fixture();
+  f.mount();
+  const field = f.node('#evidence-row-query');
+  field.value = 'Home <img> 100';
+  field.events.get('input')();
+  f.respond(args => ({
+    ...f.report,
+    rows: [f.page(100).rows[0]],
+    has_more: false,
+    row_query: args.row_query,
+    matched_row_count: 1,
+  }));
+  await f.node('#evidence-row-search').events.get('submit')({preventDefault() {}});
+  assert.equal(f.calls[0].args.row_query, 'Home <img> 100');
+  assert.equal(f.calls[0].args.offset, 0);
+  assert.match(f.node('#report-native-rows').innerHTML, /9007199254741093/);
+  assert.equal(f.node('#evidence-rows-next').disabled, true);
+  assert.match(f.node('#report-native-rows').innerHTML, /complete report/);
+  f.respond(args => ({...f.page(args.offset), row_query: '', matched_row_count: 101}));
+  await f.click('#evidence-row-clear');
+  assert.equal(f.calls.at(-1).args.row_query, undefined);
 });
 
 test('retained row columns can be focused without refetching or hiding every field, and reset remains local', async () => {

@@ -285,20 +285,14 @@ test('rolled-up rows keep their scope labels in the shared CSV/Sheets table and 
   }
 });
 
-test('web reporting level labels disclose selected-ad aggregation in English and Arabic', () => {
-  for (const language of ['en', 'ar']) {
-    const context = createContext({document: {addEventListener() {}}});
-    new Script(readFileSync('web/localization.js', 'utf8')).runInContext(context);
-    new Script(readFileSync('web/reporting-overview.js', 'utf8')).runInContext(context);
-    if (language === 'ar') {
-      context.catalog = JSON.parse(readFileSync('web/locales/ar.json', 'utf8'));
-      new Script("uiLocale='ar';uiMessages=new Map(Object.entries(catalog))").runInContext(context);
-    }
-    const label = new Script(
-      "reportLevelLabel({platforms:[{id:'meta',entity_levels:[{id:'campaign',label:'Campaign'}]}]}, {platform:'meta',entity_level:'campaign',aggregation:{kind:'rolled_up',scope_field:'ad_ids'}})",
-    ).runInContext(context);
-    assert.ok(label.endsWith(language === 'ar' ? 'مجمّع من الإعلانات المحددة' : 'Rolled up from selected ads'));
-  }
+test('web reporting level labels disclose selected-ad aggregation', () => {
+  const context = createContext({document: {addEventListener() {}}});
+  new Script(readFileSync('web/localization.js', 'utf8')).runInContext(context);
+  new Script(readFileSync('web/reporting-overview.js', 'utf8')).runInContext(context);
+  const label = new Script(
+    "reportLevelLabel({platforms:[{id:'meta',entity_levels:[{id:'campaign',label:'Campaign'}]}]}, {platform:'meta',entity_level:'campaign',aggregation:{kind:'rolled_up',scope_field:'ad_ids'}})",
+  ).runInContext(context);
+  assert.ok(label.endsWith('Rolled up from selected ads'));
 });
 
 test('unsupported descendant filters and empty provider URNs refuse at the source boundary', () => {

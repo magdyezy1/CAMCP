@@ -969,71 +969,64 @@ test('the activation gate error and the location refusal carry remedies', () => 
   }
 });
 
-test('the website lists the locations a Microsoft activation gate read, literal and escaped, in English and Arabic', () => {
-  const catalog = JSON.parse(readFileSync('web/locales/ar.json', 'utf8'));
-  for (const locale of ['en', 'ar']) {
-    const node = () => ({
-      innerHTML: '',
-      dataset: {},
-      addEventListener() {},
-      querySelector: node,
-      querySelectorAll: () => [],
-      append() {},
-      remove() {},
-    });
-    const context = createContext({
-      catalog,
-      Intl,
-      Date,
-      URLSearchParams,
-      location: {search: ''},
-      history: {replaceState() {}},
-      document: {addEventListener() {}, querySelector: node, querySelectorAll: () => [], createElement: node},
-      $: node,
-      esc: value =>
-        String(value ?? '')
-          .replaceAll('&', '&amp;')
-          .replaceAll('<', '&lt;')
-          .replaceAll('>', '&gt;')
-          .replaceAll('"', '&quot;'),
-      date: String,
-      toast() {},
-      confirmAction: async () => true,
-      session: {id: 'owner'},
-      navigationGeneration: 1,
-      identityGeneration: 1,
-    });
-    const run = source => new Script(source).runInContext(context);
-    run(readFileSync('web/localization.js', 'utf8'));
-    run(
-      `uiLocale=${JSON.stringify(locale)};uiMessages=new Map(${locale === 'ar' ? 'Object.entries(catalog)' : '[]'});`,
-    );
-    run(readFileSync('web/workspace.js', 'utf8'));
-    run(readFileSync('web/campaign-workflows.js', 'utf8'));
-    const html = context.activationLocationsView({
-      preflight: {
-        activation_gates: [
-          {
-            gate: 'microsoft_location_criteria',
-            step: 'activate_campaign',
-            status: 'gate_passed',
-            locations: [
-              {location_id: '190', name: '<b>Synthetic location</b>'},
-              {location_id: '32', name: null},
-            ],
-          },
-        ],
-      },
-    });
-    assert.match(html, /&lt;b&gt;Synthetic location&lt;\/b&gt;/);
-    assert.match(html, /<code dir="ltr">190<\/code>/);
-    assert.match(html, /<code dir="ltr">32<\/code>/);
-    assert.match(html, locale === 'ar' ? /المواقع التي تستهدفها Microsoft/ : /Locations Microsoft targets/);
-    assert.equal(
-      context.activationLocationsView({preflight: {activation_gates: [{gate: 'snapchat_creative_review'}]}}),
-      '',
-    );
-  }
+test('the website lists the locations a Microsoft activation gate read, literal and escaped', () => {
+  const node = () => ({
+    innerHTML: '',
+    dataset: {},
+    addEventListener() {},
+    querySelector: node,
+    querySelectorAll: () => [],
+    append() {},
+    remove() {},
+  });
+  const context = createContext({
+    Intl,
+    Date,
+    URLSearchParams,
+    location: {search: ''},
+    history: {replaceState() {}},
+    document: {addEventListener() {}, querySelector: node, querySelectorAll: () => [], createElement: node},
+    $: node,
+    esc: value =>
+      String(value ?? '')
+        .replaceAll('&', '&amp;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;')
+        .replaceAll('"', '&quot;'),
+    date: String,
+    toast() {},
+    confirmAction: async () => true,
+    session: {id: 'owner'},
+    navigationGeneration: 1,
+    identityGeneration: 1,
+  });
+  const run = source => new Script(source).runInContext(context);
+  run(readFileSync('web/localization.js', 'utf8'));
+  run(readFileSync('web/workspace.js', 'utf8'));
+  run(readFileSync('web/campaign-workflows.js', 'utf8'));
+  const html = context.activationLocationsView({
+    preflight: {
+      activation_gates: [
+        {
+          gate: 'microsoft_location_criteria',
+          step: 'activate_campaign',
+          status: 'gate_passed',
+          locations: [
+            {location_id: '190', name: '<b>Synthetic location</b>'},
+            {location_id: '32', name: null},
+          ],
+        },
+      ],
+    },
+  });
+  assert.match(html, /&lt;b&gt;Synthetic location&lt;\/b&gt;/);
+  assert.match(html, /<code dir="ltr">190<\/code>/);
+  assert.match(html, /<code dir="ltr">32<\/code>/);
+  assert.match(html, /Locations Microsoft targets/);
+  assert.equal(
+    context.activationLocationsView({preflight: {activation_gates: [{gate: 'snapchat_creative_review'}]}}),
+    '',
+  );
 });
 
 // ---- r25-planmodel, item 4 of the audit of 2026-11-25: a continuation is not given an activation plan's gates or its second approver ----------------------------------------

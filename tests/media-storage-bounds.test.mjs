@@ -337,9 +337,3 @@ test('media admission refuses retryably when free space is low and never refuses
     memory.close();
   }
 });
-
-test('the storage refusal has an Arabic translation for the website', () => {
-  const catalog = JSON.parse(fs.readFileSync('web/locales/ar.json', 'utf8'));
-  assert.equal(typeof catalog[STORAGE_LOW_MESSAGE], 'string');
-  assert.match(catalog[STORAGE_LOW_MESSAGE], /AMCP/);
-});

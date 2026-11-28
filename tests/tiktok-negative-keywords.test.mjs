@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
 import {Store} from '../dist/src/store.js';
 import {Registry} from '../dist/src/catalog.js';
 import {MirrorService} from '../dist/src/service.js';
@@ -825,10 +824,8 @@ test('a Search campaign row that does not read MANUAL is refused, whatever else 
   }
 });
 
-test('a refusal of the gate is one of four fixed sentences with Arabic, and nothing TikTok returned is in the message', async () => {
-  const catalog = JSON.parse(readFileSync('web/locales/ar.json', 'utf8')),
-    arabic = /[؀-ۿ]/u,
-    sentences = new Set(),
+test('a refusal of the gate is one of four fixed sentences, and nothing TikTok returned is in the message', async () => {
+  const sentences = new Set(),
     f = fixture();
   try {
     for (const [label, objectType, ids, failing, parent, message, type] of gateRefusals) {
@@ -842,7 +839,6 @@ test('a refusal of the gate is one of four fixed sentences with Arabic, and noth
       assert.equal(r.error.details.object_id, failing, label);
       assert.equal(r.error.details.campaign_id, parent, label);
       assert.equal(r.error.details.campaign_automation_type, type, label);
-      assert.match(catalog[r.error.message] ?? '', arabic, 'Arabic for: ' + r.error.message);
       sentences.add(r.error.message);
     }
     assert.equal(sentences.size, 4, [...sentences].join(' | '));

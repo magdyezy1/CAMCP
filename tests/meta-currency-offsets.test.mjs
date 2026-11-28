@@ -255,39 +255,23 @@ test('owner health lists Meta’s unit while the capture is loaded, and the sett
     assert.match(health.budget_units[meta].unit, /minor units/);
     assert.match(health.budget_units[meta].evidence, /100 USD is 10000, 100 JPY is 100/);
     assert.equal(health.budget_units.google_ads_native_action.unit, 'micros');
-    // The settings page's own unit note, in English and Arabic: Meta converts, and the evidence stays literal.
+    // The settings page's own unit note: Meta converts, and the evidence stays literal.
     const source = fs.readFileSync('web/owner-operations.js', 'utf8'),
       helpers = source.slice(source.indexOf('const platformName ='), source.indexOf('const policyMoney ='));
-    for (const locale of ['en', 'ar']) {
-      const context = createContext({
-          Intl,
-          document: {addEventListener() {}},
-          catalog: JSON.parse(fs.readFileSync('web/locales/ar.json', 'utf8')),
-        }),
-        run = code => new Script(code).runInContext(context);
-      run(fs.readFileSync('web/localization.js', 'utf8'));
-      run(
-        `uiLocale=${JSON.stringify(locale)};uiMessages=new Map(${locale === 'ar' ? 'Object.entries(catalog)' : '[]'});`,
-      );
-      run(helpers);
-      context.h = JSON.parse(JSON.stringify(health));
-      const note = run(`policyUnitNote(h, ${JSON.stringify(meta)})`);
-      assert.match(note, /100 USD is 10000, 100 JPY is 100/, locale);
-      if (locale === 'en') {
-        assert.match(note, /^Meta counts account currency minor units .*are converted/);
-        assert.match(
-          note,
-          /For Meta, AMCP converts with the currency of these caps; .*KWD or OMR.*native API units\.$/,
-        );
-      } else {
-        assert.doesNotMatch(note, /has no documented unit|لا توجد وحدة موثقة/);
-        // The Meta guidance is the website's own sentence, so it is translated; the evidence stays literal.
-        assert.match(note, /بالنسبة إلى Meta، يحوّل AMCP المبالغ وفق عملة هذه السقوف/);
-        assert.doesNotMatch(note, /For Meta, AMCP converts/);
-      }
-      // Another platform's note does not carry the Meta sentence.
-      assert.doesNotMatch(run(`policyUnitNote(h, 'google_ads_native_action')`), /KWD or OMR|KWD أو OMR/, locale);
-    }
+    const context = createContext({
+        Intl,
+        document: {addEventListener() {}},
+      }),
+      run = code => new Script(code).runInContext(context);
+    run(fs.readFileSync('web/localization.js', 'utf8'));
+    run(helpers);
+    context.h = JSON.parse(JSON.stringify(health));
+    const note = run(`policyUnitNote(h, ${JSON.stringify(meta)})`);
+    assert.match(note, /100 USD is 10000, 100 JPY is 100/, 'en');
+    assert.match(note, /^Meta counts account currency minor units .*are converted/);
+    assert.match(note, /For Meta, AMCP converts with the currency of these caps; .*KWD or OMR.*native API units\.$/);
+    // Another platform's note does not carry the Meta sentence.
+    assert.doesNotMatch(run(`policyUnitNote(h, 'google_ads_native_action')`), /KWD or OMR/, 'en');
     // Without the capture, Meta is not offered in currency and health says so.
     setMetaCurrencyOffsetsForTest(null);
     const without = ownerOperations(s, {action: 'health'}, owner);

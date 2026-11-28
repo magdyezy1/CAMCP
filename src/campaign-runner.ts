@@ -417,7 +417,7 @@ const unfinishedContinuation = (
 };
 /**
  * The refusal of a plan that is superseded or held for its continuation, one function of the run (r25-field3-errors, the sixth check K1 and K2): every sentence is a template
- * of src/errors.ts with its values, so that the website says it in Arabic (`message_localization`, and the catalog entry of each template) and no caller builds one by
+ * of src/errors.ts with its values, so that the website fills it from its values (`message_localization`) and no caller builds one by
  * concatenation. `unfinished`: the plan is held and the plan under its `to` does not exist, so the sentence says the continuation was not finished and names the repeat that
  * finishes it. `theirs`: the call is a continue_as_new of someone else's, which only the person making the continuation may repeat.
  */
@@ -2367,7 +2367,7 @@ export class CampaignRunner {
       // (execute_next with this review); no flag skips the check, and nothing here retries it.
       if (prepared.review && typeof prepared.step_id === 'string' && held.has(prepared.step_id)) {
         // The same stop for a step the guard against creating twice sent back (R2.5 M2, N7): the new review carries the warning. It
-        // stops as `needs_attention`, which the website already words: a stop reason of its own would need wording and Arabic there.
+        // stops as `needs_attention`, which the website already words: a stop reason of its own would need wording there.
         const refusal = held.get(prepared.step_id)!;
         if (!refusedByDuplicateGuard(refusal))
           return stop(prepared, 'state_changed', {
@@ -3833,7 +3833,7 @@ export class CampaignRunner {
     // connection and the account only (R2.5 field fix, call shape, the lead's decision of 2026-11-19, reversing T4 for the
     // unambiguous case). What create cannot use of them, a value that does not fit its field or one that a step contradicts, is
     // still the mistake the White Friday agent made first: the refusals a caller can correct say where each one goes (R2.5 T4), in
-    // details.hint and details.move, beside a message that stays one sentence the website can show in Arabic (R2.5 S3-3). Before
+    // details.hint and details.move, beside a message that stays one sentence the website can show as written (R2.5 S3-3). Before
     // the steps are read, only a value that cannot fit is known.
     let moved = topLevelMoves(fillStepDefaults([], input));
     const refuse = (message: string, details: JsonObject = {}): never =>
@@ -4426,8 +4426,8 @@ export class CampaignRunner {
   /**
    * A step whose review the provider rejected when it validated it at prepare (r25-field3-errors, M5-a). That review is never executed (its
    * execute is refused, PROVIDER_VALIDATION_FAILED, before anything is claimed), so the step does not wait for it as a ready review: it is failed
-   * and unsent, with the refusal an execute would raise (built by the one function the execute uses, src/provider-validation.ts, so the words and
-   * their Arabic are the same, and the provider's rows come with it), and the call it names is the step's correction. `run` stops at it as at any step
+   * and unsent, with the refusal an execute would raise (built by the one function the execute uses, src/provider-validation.ts, so the words are
+   * the same, and the provider's rows come with it), and the call it names is the step's correction. `run` stops at it as at any step
    * whose prepare failed. The step keeps its review and its ID, without the provider's whole answer. Undefined when the review's check is no rejection.
    */
   private stopRejectedReview(

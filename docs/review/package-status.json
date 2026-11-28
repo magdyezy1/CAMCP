@@ -436,8 +436,8 @@
       "blueprint_acceptance": "Complete translated critical journeys with RTL/formatting/keyboard verification",
       "source": {
         "met": false,
-        "gap": "Owned diagnostics with translations still render in English and some journeys are untranslated",
-        "tests": ["tests/website-localization.test.mjs", "tests/backend-contract-localization.test.mjs"]
+        "gap": "Withdrawn on 2026-11-23: the owner decision removed Arabic from the website, which is English only (docs/DECISIONS.md); the remainders below describe the withdrawn Arabic work",
+        "tests": ["tests/website-localization.test.mjs"]
       },
       "native": {"state": "none", "evidence": []},
       "manual": {"state": "not_recorded", "evidence": []},

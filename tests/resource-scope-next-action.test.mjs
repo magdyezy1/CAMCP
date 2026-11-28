@@ -15,7 +15,6 @@ import {assertRefused} from './helpers/assert-refused.mjs';
 // created the resource). The next_action of such a refusal now promises no call and asserts nothing about the provider: it sends
 // the reader to the refusal's own message, or to an administrator's resource binding.
 
-const catalog = JSON.parse(fs.readFileSync('web/locales/ar.json', 'utf8'));
 const neutral =
   'This refusal names no ownership read: do what its message says (list the resource through its account collection, or use the review that created it), or have an administrator provision an exact resource binding.';
 const withdrawn =
@@ -168,8 +167,6 @@ test('the guard refusal of a Tag Manager account collection read carries no call
   }
 });
 
-test('the neutral step has Arabic in the catalog, and the sentence it replaced is nowhere', () => {
-  assert.match(catalog[neutral] ?? '', /\p{Script=Arabic}/u);
-  assert.equal(catalog[withdrawn], undefined, 'no catalog entry for the withdrawn sentence');
+test('the sentence the neutral step replaced is nowhere', () => {
   assert.ok(!fs.readFileSync('src/errors.ts', 'utf8').includes(withdrawn), 'src/errors.ts no longer says it');
 });

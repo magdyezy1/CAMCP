@@ -8,14 +8,19 @@ import {pdfActualText} from '../helpers/pdf-actual-text.mjs';
 
 /**
  * P2B-02, the rendered kind `report-pdf-export`: a report whose provider names carry a combining mark directly after a space and
- * after a no-break space, in Latin and in Arabic, is run through the real editor and worker, and exported to PDF with the report pack
+ * after a no-break space, in Latin and in Arabic script, is run through the real editor and worker, and exported to PDF with the report pack
  * page's own button, in both PDF languages (a saved setting of the pack). Each download must be a PDF that opens (the structure a
  * reader needs: tests/helpers/pdf-structure.mjs) and must carry the names of the report's entities as they were sent. Before P2B-02
  * the route answered 500 for every one of them, with a generic error, and nothing was downloaded. The fake provider is the
- * granular fixture's own; nothing leaves the loopback origin.
+ * granular fixture's own; nothing leaves the loopback origin. The names come in two sets (tests/fixtures/report-pdf-export-data.mjs),
+ * one report each, so that all four names stand as an entity of a report.
  */
-export async function exerciseReportPdfExport({page, site, locale, output, id, result}) {
-  const names = providerNamesFor[locale],
+export async function exerciseReportPdfExport({page, site, output, id, result}) {
+  result.report_pdf_export = [];
+  for (const set of Object.keys(providerNamesFor)) await exportReport({page, site, output, id, result}, set);
+}
+async function exportReport({page, site, output, id, result}, set) {
+  const names = providerNamesFor[set],
     entities = [names.campaign, names.ad];
   site.granular.providerNames(names);
   // The steps of the granular-reporting case, with the two levels and the selected ad of its overview-v4 case.
@@ -63,7 +68,6 @@ export async function exerciseReportPdfExport({page, site, locale, output, id, r
   // The report pack page: the PDF language is a saved presentation setting, English until it is saved.
   const pack = site.origin + '/report-pack?report_id=' + encodeURIComponent(reportId);
   let saved = 'en';
-  result.report_pdf_export = [];
   for (const language of ['en', 'ar']) {
     await page.goto(pack, {waitUntil: 'networkidle'});
     await page.locator('#download-pack-pdf').waitFor({state: 'visible'});
@@ -94,7 +98,7 @@ export async function exerciseReportPdfExport({page, site, locale, output, id, r
       response = await answered;
     assert.equal(response.status(), 200, `${label} answered ${response.status()}`);
     assert.match(response.headers()['content-type'] ?? '', /^application\/pdf/, label);
-    const file = path.join(output, `${id}-${language}.pdf`);
+    const file = path.join(output, `${id}-${set}-${language}.pdf`);
     await (await downloading).saveAs(file);
     const bytes = fs.readFileSync(file),
       opened = openPdf(bytes),
@@ -103,6 +107,7 @@ export async function exerciseReportPdfExport({page, site, locale, output, id, r
     for (const name of entities)
       assert.ok(read.includes(asRead(name)), `${label} does not carry ${inCodePoints(name)}`);
     result.report_pdf_export.push({
+      names: set,
       pdf_language: language,
       provider_names: entities,
       file: path.basename(file),

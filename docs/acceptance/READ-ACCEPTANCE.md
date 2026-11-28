@@ -21,7 +21,7 @@ run is a provider read: no test event, conversion, Tag Manager change or write i
 
 - **Reddit.** AMCP reads `CONVERSION_PURCHASE_TOTAL_VALUE` as cents (`redditConversionValueDivisor`, one constant for
   `normalizeNativeRow` and the metric sources) while `SPEND` is in micros. A Reddit report that reads the value carries
-  the notice "Reddit conversion value and ROAS are unverified…", shown in English and Arabic on the reporting page.
+  the notice "Reddit conversion value and ROAS are unverified…", shown on the reporting page.
   Reddit's result definition stays `unknown` on purpose, so sales recommendations keep asking for review.
 - **X.** Reports request `ALL_ON_TWITTER`, `SPOTLIGHT` and `TREND` only. When X's active-entities answer names
   `PUBLISHER_NETWORK` for a campaign, the source is marked partial (budget guidance is withheld) and the notice

@@ -15,7 +15,7 @@ credential, pause or profile revision changes during collection. Confirmed depen
 stated evidence: local attribution/CPC settings, account currency or resource access do not prove objective
 acceptance, event delivery or predecessor receipts. Missing, blocked and unknown checks stay explicit.
 
-The composer offers **Check account prerequisites** and a readable bilingual result. Edits clear stale results;
+The composer offers **Check account prerequisites** and a readable result. Edits clear stale results;
 delayed inspections, errors and targeting lookups cannot cross form/account, route or identity changes. Native
 evidence and input provenance remain inspectable. Plan creation, paused status and each later native review
 retain the existing behavior.
@@ -84,7 +84,7 @@ purchases (`meta_website_sales`) and website leads (`meta_website_leads`) add ex
 choices to the image workflow. Choose a 1- or 7-day click window and explicitly include or exclude 1-day views.
 The campaign starts PAUSED; children are ACTIVE under it. Activation requires a separate reviewed change. All three
 Meta website packs send `is_adset_budget_sharing_enabled: false` on the campaign, the explicit choice Meta requires
-from Graph API v24.0 when the budget is on the ad set; the review and plan approval explain it in English and Arabic.
+from Graph API v24.0 when the budget is on the ad set; the review and plan approval explain it.
 Pixel/Page access is checked during preflight. Event delivery, objective eligibility and landing-page acceptance
 still need account-specific evidence. Regulated categories require a tailored native plan; these recipes refuse them.
 
@@ -150,7 +150,7 @@ limitation. A read-back mismatch or lost receipt cannot count as a completed lau
 Native ad creates and creative replacements also read each unique referenced creative in the original
 selected account. A missing/foreign owner fails closed. The native review freezes its content, including the
 original destination; changing it after review prevents submission. Phone forms stack their actions and retain
-readable exact IDs in English and Arabic. See the [delivery evidence](../records/DELIVERY-2026-10-03-SNAPCHAT-TRAFFIC.md).
+readable exact IDs. See the [delivery evidence](../records/DELIVERY-2026-10-03-SNAPCHAT-TRAFFIC.md).
 
 ### Snapchat lead generation with the original form
 
@@ -166,7 +166,7 @@ changed questions, title, policy URL or disclosures require a fresh review. Miss
 collections, unsafe references and revoked authority block writes. Optional policy fields stay optional; provider
 approval, goal entitlement, policy availability and consent acceptance remain unknown. No terms are accepted and
 no lead exports or webhooks are enabled. Preserve uncertain receipts; activation remains separately reviewed.
-The English/Arabic preview preserves exact native goals, micros, IDs, original title and original policy URL.
+The preview preserves exact native goals, micros, IDs, original title and original policy URL.
 See [contract, SDK and browser qualification](../records/DELIVERY-2026-10-04-SNAPCHAT-LEADS.md).
 
 ### After a launch: launch check and serving diagnostics
@@ -177,7 +177,7 @@ campaign × day capture (`reference_id`) for delivery and frequency. Missing evi
 only from reported impressions, and a paused campaign is never reported as failing. For Google accounts, Inventory
 offers **Why is it serving or not?** (`amcp_reporting serving_diagnostics`): Google's primary status and reasons, policy
 summary and ad strength per campaign, ad group, ad, asset group and asset link, each native symbol shown literally with
-its English or Arabic explanation and any symbol newer than the pinned v25 enums listed as not named. Both are reads.
+its explanation and any symbol newer than the pinned v25 enums listed as not named. Both are reads.
 
 ### Google Performance Max as one build
 
@@ -201,7 +201,7 @@ saves three reviewed creates: a `DISABLE` campaign and, under it, an `ENABLE` da
 placement and one `ENABLE` Spark Ad. Preflight reads the identity, the post and, for purchases, the pixel of this
 advertiser before anything is created; ad review, event delivery, budget minimums and objective acceptance stay with
 TikTok. **Prepare activation** enables the verified campaign as one separate reviewed status change. The website
-preview shows the UTC times TikTok receives, in English and Arabic.
+preview shows the UTC times TikTok receives.
 
 ### TikTok Smart+ website traffic and purchases with an existing post
 
@@ -258,7 +258,7 @@ account, or an archived one, blocks the plan (`CAMPAIGN_PREREQUISITE_REQUIRED`).
 acceptance, ad review and objective acceptance stay with LinkedIn, which may spend up to 150% of a daily budget on a
 day. **Prepare activation** activates the group, the campaign and the creative in that order, each as its own REST.li
 `PARTIAL_UPDATE` review; its preflight reads the form again and blocks until it is `PUBLISHED` (publish a draft form
-with its own reviewed state change). The website preview shows the UTC start LinkedIn receives, in English and Arabic.
+with its own reviewed state change). The website preview shows the UTC start LinkedIn receives.
 
 ## Google Search with Maximize Clicks
 
@@ -302,7 +302,7 @@ For any Google conversion Search recipe, complete the brief and choose Check acc
 The read-only check now shows current account-default goal biddability and matching enabled primary actions
 for the exact selected client when it uses its own conversion customer. It does not read conversion events.
 The goal table keeps readable counts first; expand View resource or Matching primary actions for exact IDs.
-English/Arabic mobile tables scroll within a named keyboard-accessible region. Missing optional primary flags,
+Mobile tables scroll within a named keyboard-accessible region. Missing optional primary flags,
 shared/manager conversion customers, changed settings, incomplete reads and collection limits stay unknown.
 
 Read access can inspect this configuration while write authority remains blocked. Saving creates an unapproved
@@ -315,7 +315,7 @@ false for a local-only check. See [batch 118 qualification](../records/DELIVERY-
 
 For either value-bidding Search recipe, Check account prerequisites now reads the matching primary actions'
 configured value, original conversion currency and event-value override flag. Expand Current conversion value
-settings for the scoped English/Arabic table. Zero and false remain explicit; missing optional fields are
+settings for the scoped table. Zero and false remain explicit; missing optional fields are
 unknown. Counts cover the whole matched collection, including undisplayed rows. Current configuration does
 not confirm received values, conversion history, eligibility or actual return. It does not edit settings or
 authorize activation. Readers can inspect it while write blockers remain. See

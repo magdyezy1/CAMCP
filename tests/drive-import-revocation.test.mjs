@@ -195,10 +195,9 @@ test('driveSelectionHeld follows the same rules as a Drive download', () => {
     assert.equal(driveSelectionHeld(login([other], {scopes: [scope]}), other), true, scope);
 });
 
-/** The push panel in a VM, in English or Arabic, with the page helpers it uses. */
-function panel(locale) {
+/** The push panel in a VM, with the page helpers it uses. */
+function panel() {
   const context = createContext({
-    catalog: JSON.parse(readFileSync('web/locales/ar.json', 'utf8')),
     Intl,
     Date,
     URLSearchParams,
@@ -213,7 +212,6 @@ function panel(locale) {
   });
   const run = source => new Script(source).runInContext(context);
   run(readFileSync('web/localization.js', 'utf8'));
-  run(`uiLocale=${JSON.stringify(locale)};uiMessages=new Map(${locale === 'ar' ? 'Object.entries(catalog)' : '[]'});`);
   run(readFileSync('web/creative-push.js', 'utf8'));
   return {context, run};
 }
@@ -229,21 +227,17 @@ const original = access => ({
   ...(access ? {drive_access: access} : {}),
 });
 
-test('the push panel says "Drive access since revoked" on such an original, in English and Arabic', () => {
-  for (const locale of ['en', 'ar']) {
-    const p = panel(locale),
-      revoked = p.context.uiText('Drive access since revoked');
-    p.context.recent = [original('revoked'), {...original('selected'), source_id: 'lib-2', filename: 'Still.png'}];
-    const html = p.run('creativePushPanel([], recent, [], [])');
-    assert.equal(html.split(revoked).length - 1, 1, locale + ': only the revoked original is marked');
-    // Arabic has its own wording; the product name Drive stays literal.
-    if (locale === 'ar') assert.equal(revoked, 'أُلغي الوصول إلى Drive منذ ذلك الحين');
-    // The chosen file explains that the frozen copy is unaffected; nothing for a selected or non-Drive original.
-    p.context.s = original('revoked');
-    assert.match(p.run('pushDriveAccessNote(s)'), new RegExp(revoked));
-    p.context.s = original('selected');
-    assert.equal(p.run('pushDriveAccessNote(s)'), '');
-    p.context.s = original(undefined);
-    assert.equal(p.run('pushDriveAccessNote(s)'), '');
-  }
+test('the push panel says "Drive access since revoked" on such an original', () => {
+  const p = panel(),
+    revoked = p.context.uiText('Drive access since revoked');
+  p.context.recent = [original('revoked'), {...original('selected'), source_id: 'lib-2', filename: 'Still.png'}];
+  const html = p.run('creativePushPanel([], recent, [], [])');
+  assert.equal(html.split(revoked).length - 1, 1, 'en: only the revoked original is marked');
+  // The chosen file explains that the frozen copy is unaffected; nothing for a selected or non-Drive original.
+  p.context.s = original('revoked');
+  assert.match(p.run('pushDriveAccessNote(s)'), new RegExp(revoked));
+  p.context.s = original('selected');
+  assert.equal(p.run('pushDriveAccessNote(s)'), '');
+  p.context.s = original(undefined);
+  assert.equal(p.run('pushDriveAccessNote(s)'), '');
 });

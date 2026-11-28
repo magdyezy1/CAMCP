@@ -193,7 +193,7 @@ export function endCardScenario(group: JsonObject | undefined, identityType: unk
 }
 
 /**
- * What the review says of end cards: one fixed sentence each, with its Arabic in web/locales/ar.json. The allowlist is TikTok's to decide
+ * What the review says of end cards: one fixed sentence each. The allowlist is TikTok's to decide
  * (the rule of the allowlist-gated capabilities of r25-m4b-COMMON: built and gated, never refused locally; 40118 is one of the nine
  * definitive refusals of src/tiktok-write-rejection.ts). TikTok documents end cards for custom identity ads on the TikTok Ad Network only, so
  * a request outside that scenario says so, and TikTok decides.

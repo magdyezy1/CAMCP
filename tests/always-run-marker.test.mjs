@@ -88,12 +88,11 @@ test('every marked test of the repository is selected for a change nothing impor
   for (const name of marks) assert.ok(marked(name).length >= 12, name + ': say why in the reason');
 });
 
-// The tests the owner's list names, each read across the code base: the catalogue, localization and inventory counts, the
-// router's layers, the contract ledgers, the tool-surface golden, the capability claims, the toast tones, the website
-// diagnostics, the remedyUses and copiedMessages tripwires (web-locale-chunks), and the docs-lint style checks.
+// The tests the owner's list names, each read across the code base: the sentences the backend writes and the inventories of
+// them, the router's layers, the contract ledgers, the tool-surface golden, the capability claims, the toast tones, the
+// website diagnostics, and the docs-lint style checks.
 const named = [
-  'backend-contract-localization.test.mjs',
-  'backend-wrapper-localization.test.mjs',
+  'error-display-corpus.test.mjs',
   'shared-recovery-localization.test.mjs',
   'linkedin-conversion-diagnostics-localization.test.mjs',
   'website-diagnostics-localization.test.mjs',
@@ -104,7 +103,6 @@ const named = [
   'tool-surface-golden.test.mjs',
   'capability-claims.test.mjs',
   'shell-toast-tone.test.mjs',
-  'web-locale-chunks.test.mjs',
   'docs-lint.test.mjs',
   'report-collect-golden.test.mjs',
   'temp-hygiene.test.mjs',

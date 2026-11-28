@@ -57,7 +57,7 @@ uploaded SHA-256. Choose a maximum of 1–1000 links, then explicitly read the c
 App, Demand Gen and Responsive Search links are covered; Responsive Display, Performance Max, Google video
 and historical attribution remain outside this selected view. Missing link flags/types stay unresolved and
 removed links are counted separately. Configured statuses do not prove serving or reuse eligibility. The
-English/Arabic table preserves exact native IDs and source names; late results cannot replace a changed view.
+table preserves exact native IDs and source names; late results cannot replace a changed view.
 Meta retains its existing reference pages. See [scope and qualification](../records/DELIVERY-2026-10-04-GOOGLE-IMAGE-REFERENCES.md).
 
 ## Performance Max image asset-group links
@@ -89,7 +89,7 @@ bracketed original account/media observations must match. Native pages have 50 r
 84-attempt/4,102-row/8MiB/60-second limits. Fixed account-scoped GETs grant no standalone ownership or
 write authority. Only literal `creative.top_snap_media_id` is inspected; other/nested media and history
 remain outside this view. Creative packaging/review and media processing do not prove ad serving.
-The bilingual table keeps exact UUIDs and separate statuses; changes clear old results, and qualified
+The table keeps exact UUIDs and separate statuses; changes clear old results, and qualified
 MCP handoffs preserve the original asset/bound without an automatic read. See [qualification](../records/DELIVERY-2026-10-04-SNAPCHAT-TOP-SNAP-REFERENCES.md).
 
 Native Meta catalog product read-back now covers all 35 accepted observable fields, including exact

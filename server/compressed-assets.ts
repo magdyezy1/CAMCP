@@ -10,7 +10,7 @@ const brotliAsync = promisify(brotliCompress),
   gzipAsync = promisify(gzip);
 /**
  * Compresses off the event loop. Brotli quality 5 matches the versioned snapshot: quality 11 took about 1.9 s for the
- * Arabic catalog on the first request after a restart and blocked sign-in and MCP handling meanwhile (WEB-04).
+ * Arabic catalog the website then had, on the first request after a restart, and blocked sign-in and MCP handling meanwhile (WEB-04).
  */
 export function compressAsset(bytes: Buffer, encoding: 'br' | 'gzip') {
   return encoding === 'br'

@@ -50,7 +50,6 @@ export async function exerciseGoogleHour({page, site, workflow, locale, output, 
           r.request().postDataJSON()?.action === 'capture_preset',
       ),
     reason = 'Google did not return the requested native hour/day reporting grain.',
-    catalog = JSON.parse(fs.readFileSync('web/locales/ar.json', 'utf8')),
     fault = workflow !== 'google-hour',
     stale = workflow.endsWith('-stale');
   const assertFailure = body => {
@@ -122,7 +121,7 @@ export async function exerciseGoogleHour({page, site, workflow, locale, output, 
     assert.equal(await feedback.getAttribute('role'), 'alert');
     assert.equal(await feedback.getAttribute('aria-atomic'), 'true');
     const message = await page.locator('#capture-feedback-message').innerText();
-    assert.ok(message.includes(locale === 'ar' ? catalog[reason] : reason));
+    assert.ok(message.includes(reason));
     assert.ok(message.includes(failed.meta.requestId));
     for (const control of [form, submit])
       assert.ok((await control.getAttribute('aria-describedby')).split(/\s+/).includes('capture-feedback'));
@@ -173,7 +172,7 @@ export async function exerciseGoogleHour({page, site, workflow, locale, output, 
   const expected = googleHourRows(),
     rows = page.locator('#report-native-rows tbody tr');
   // RPT-05: the campaign resource name starts hidden; the reader shows it with the native-ID toggle.
-  result.native_id_toggle = await showNativeIds(page, [locale === 'ar' ? catalog['Entity ID'] : 'Entity ID']);
+  result.native_id_toggle = await showNativeIds(page, ['Entity ID']);
   for (let i = 0; i < expected.length; i++) {
     assert.equal((await rows.nth(i).locator('th[scope=row]').innerText()).trim(), expected[i].campaign.name);
     for (const [index, value] of [
@@ -197,31 +196,36 @@ export async function exerciseGoogleHour({page, site, workflow, locale, output, 
   await page.waitForFunction(() => document.querySelectorAll('#report-native-rows tbody tr').length === 1);
   assert.equal((await rows.first().locator('td').nth(0).innerText()).trim(), '21');
   assert.equal(await page.locator('.workspace-metrics').innerText(), metrics);
-  await page.locator('#evidence-download-language').selectOption(locale);
-  const [download] = await Promise.all([
-      page.waitForEvent('download'),
-      page.locator('#evidence-download-xlsx').click(),
-    ]),
-    workbookPath = path.join(output, id + '.xlsx');
-  await download.saveAs(workbookPath);
-  const bytes = fs.readFileSync(workbookPath),
-    book = new ExcelJS.Workbook();
-  await book.xlsx.load(bytes);
-  const sheet = book.worksheets[1];
-  assert.equal(sheet.rowCount, 25, 'Retained hour filtering downloads all original rows');
-  assert.equal(sheet.columnCount, 12);
-  assert.equal(sheet.getCell('L1').value, 'native_hour');
-  assert.equal(Boolean(sheet.views[0].rightToLeft), locale === 'ar');
-  for (let i = 0; i < expected.length; i++) {
-    assert.equal(sheet.getCell(i + 2, 1).value, expected[i].campaign.resourceName);
-    assert.equal(sheet.getCell(i + 2, 2).value, expected[i].campaign.name);
-    assert.equal(sheet.getCell(i + 2, 12).value, String(expected[i].segments.hour));
+  // The website is English only, the report file keeps its own language (R25 en-only, D2): both workbooks are checked.
+  const workbookBytes = {};
+  for (const fileLanguage of ['en', 'ar']) {
+    await page.locator('#evidence-download-language').selectOption(fileLanguage);
+    const [download] = await Promise.all([
+        page.waitForEvent('download'),
+        page.locator('#evidence-download-xlsx').click(),
+      ]),
+      workbookPath = path.join(output, id + '-' + fileLanguage + '.xlsx');
+    await download.saveAs(workbookPath);
+    const bytes = fs.readFileSync(workbookPath),
+      book = new ExcelJS.Workbook();
+    await book.xlsx.load(bytes);
+    const sheet = book.worksheets[1];
+    assert.equal(sheet.rowCount, 25, 'Retained hour filtering downloads all original rows');
+    assert.equal(sheet.columnCount, 12);
+    assert.equal(sheet.getCell('L1').value, 'native_hour');
+    assert.equal(Boolean(sheet.views[0].rightToLeft), fileLanguage === 'ar');
+    for (let i = 0; i < expected.length; i++) {
+      assert.equal(sheet.getCell(i + 2, 1).value, expected[i].campaign.resourceName);
+      assert.equal(sheet.getCell(i + 2, 2).value, expected[i].campaign.name);
+      assert.equal(sheet.getCell(i + 2, 12).value, String(expected[i].segments.hour));
+    }
+    assert.equal(sheet.getCell('L2').value, '0');
+    assert.equal(sheet.getCell('L25').value, '23');
+    assert.equal(sheet.getCell('E2').value, '0');
+    assert.equal(sheet.getCell('H2').value, '0');
+    assert.ok(book.worksheets[2].getColumn(2).values.includes('276'));
+    workbookBytes[fileLanguage] = bytes.length;
   }
-  assert.equal(sheet.getCell('L2').value, '0');
-  assert.equal(sheet.getCell('L25').value, '23');
-  assert.equal(sheet.getCell('E2').value, '0');
-  assert.equal(sheet.getCell('H2').value, '0');
-  assert.ok(book.worksheets[2].getColumn(2).values.includes('276'));
   assert.equal(
     site.counts().nativeReads - before.nativeReads,
     fault ? 7 : 4,
@@ -234,8 +238,8 @@ export async function exerciseGoogleHour({page, site, workflow, locale, output, 
     original_rows: 24,
     filtered_rows: 1,
     workbook_rows: 24,
-    workbook_bytes: bytes.length,
-    workbook_language: locale,
+    workbook_bytes: workbookBytes,
+    workbook_languages: Object.keys(workbookBytes),
     explicit_hours: Array.from({length: 24}, (_, i) => String(i)),
     midnight_preserved: true,
     native_reads: fault ? 7 : 4,

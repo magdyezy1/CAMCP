@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import {ledgerSnapPixel, ledgerTiktokAccount, ledgerTiktokPixels} from './measurement-ledger-data.mjs';
 
 /**
@@ -10,9 +9,7 @@ import {ledgerSnapPixel, ledgerTiktokAccount, ledgerTiktokPixels} from './measur
  * read is one submit; nothing is written or saved.
  */
 export async function exerciseMeasurementLedger({page, site, locale, result, before, beforeEvidence, checks}) {
-  const catalog = JSON.parse(fs.readFileSync('web/locales/ar.json', 'utf8')),
-    text = key => (locale === 'ar' ? (catalog[key] ?? key) : key),
-    form = page.locator('#measurement-ledger'),
+  const form = page.locator('#measurement-ledger'),
     region = page.locator('#measurement-ledger-result'),
     heading = page.locator('#measurement-ledger-heading'),
     target = form.locator('select[name=target]'),
@@ -60,10 +57,7 @@ export async function exerciseMeasurementLedger({page, site, locale, result, bef
       'measurement-ledger-not_applicable',
     ],
   );
-  assert.equal(
-    rows[1].meaning,
-    text('The account lists several pixels. Enter one pixel ID and read the ledger again.'),
-  );
+  assert.equal(rows[1].meaning, 'The account lists several pixels. Enter one pixel ID and read the ledger again.');
   assert.equal(data.scope.pixel_id, null);
   await checks.intermediate('ledger-several-pixels');
   // 2. The chosen pixel: its statistics are shown as returned and stay unknown.
@@ -74,9 +68,7 @@ export async function exerciseMeasurementLedger({page, site, locale, result, bef
   assert.equal(rows[1].state, 'measurement-ledger-unknown', 'Unconfirmed fields never read as observed activity');
   assert.ok(
     rows[1].meaning.startsWith(
-      text(
-        'TikTok returned these pixel event statistics. Their field meanings are not confirmed yet, so AMCP shows them as returned and does not interpret them.',
-      ),
+      'TikTok returned these pixel event statistics. Their field meanings are not confirmed yet, so AMCP shows them as returned and does not interpret them.',
     ),
   );
   for (const literal of [
@@ -101,7 +93,7 @@ export async function exerciseMeasurementLedger({page, site, locale, result, bef
   assert.equal(reads(), 5);
   rows = await layers();
   assert.equal(rows[1].state, 'measurement-ledger-unknown');
-  assert.equal(rows[1].meaning, text('This read failed or was incomplete, so the layer stays unknown.'));
+  assert.equal(rows[1].meaning, 'This read failed or was incomplete, so the layer stays unknown.');
   assert.ok(rows[1].evidence.includes('MEASUREMENT_LEDGER_INVALID'), rows[1].evidence);
   assert.ok(!rows[1].evidence.includes('total'), 'A refused answer keeps no field');
   await checks.intermediate('ledger-foreign-statistics');
@@ -124,7 +116,7 @@ export async function exerciseMeasurementLedger({page, site, locale, result, bef
   );
   assert.equal(
     rows[1].meaning,
-    text('Snapchat reported the domains that fired the pixel in the last 7 days.'),
+    'Snapchat reported the domains that fired the pixel in the last 7 days.',
     'The website explains the reason itself',
   );
   assert.ok(rows[1].evidence.includes('shop.example.test'));

@@ -158,23 +158,17 @@ test('the Search pack is a guided recipe with its declared dependencies and the 
   assert.equal(recipeObjective('tiktok_smart_plus_website_conversions'), 'sales');
 });
 
-test('the page groups the Search pack as search and labels its three dependencies, in English and in Arabic', () => {
-  for (const locale of ['en', 'ar']) {
-    const f = recipeComposerFixture(locale, definitionOf(search), clicksBrief);
-    assert.equal(f.run("recipeObjectiveOf('" + search + "')"), 'search', locale);
-    for (const [code, english] of [
-      ['recipeDependencyLabels.search_keywords', 'Search keywords and match types'],
-      ['recipeDependencyLabels.smart_plus_search_allowlist', 'TikTok Smart+ Search allowlist for this objective'],
-      ['recipeDependencyLabels.automatic_search_bidding', 'Automatic bidding for the chosen Search goal'],
-    ]) {
-      assert.equal(f.run(code), english, locale + ' ' + code);
-      const shown = f.run('uiText(' + code + ')');
-      if (locale === 'en') assert.equal(shown, english);
-      else {
-        assert.notEqual(shown, english, 'Arabic for: ' + english);
-        assert.match(shown, /[؀-ۿ]/);
-      }
-    }
+test('the page groups the Search pack as search and labels its three dependencies', () => {
+  const f = recipeComposerFixture(definitionOf(search), clicksBrief);
+  assert.equal(f.run("recipeObjectiveOf('" + search + "')"), 'search', 'en');
+  for (const [code, english] of [
+    ['recipeDependencyLabels.search_keywords', 'Search keywords and match types'],
+    ['recipeDependencyLabels.smart_plus_search_allowlist', 'TikTok Smart+ Search allowlist for this objective'],
+    ['recipeDependencyLabels.automatic_search_bidding', 'Automatic bidding for the chosen Search goal'],
+  ]) {
+    assert.equal(f.run(code), english, 'en ' + code);
+    const shown = f.run('uiText(' + code + ')');
+    assert.equal(shown, english);
   }
 });
 

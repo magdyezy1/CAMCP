@@ -1,7 +1,6 @@
 import fs from 'node:fs';
 import {spawnSync} from 'node:child_process';
-import {checkWebLocales} from './check-locales.mjs';
-import {accountMarkupProblems, rtlProblems} from './check-rtl.mjs';
+import {accountMarkupProblems} from './check-account-markup.mjs';
 import {checkRoutes} from './check-routes.mjs';
 import {checkMarkup} from './check-markup.mjs';
 import {checkExtensions} from './check-extensions.mjs';
@@ -14,7 +13,6 @@ import {
   tokenSheets,
 } from './check-colours.mjs';
 import {checkDesignTokens} from './check-design-tokens.mjs';
-import {localeChunkProblems, planLocaleChunks} from './locale-chunks.mjs';
 import {readRouteBytesBaseline, routeBytes, routeBytesOpen, routeBytesProblems} from './web-route-bytes.mjs';
 
 // Static checks for the shipped website. The Content-Security-Policy (server/website.ts) allows scripts and styles
@@ -95,12 +93,6 @@ problems.push(...colours.problems);
 // The radius, shadow, motion and type scales: hand-written values only go down, and every token read exists.
 const designTokens = checkDesignTokens();
 problems.push(...designTokens.problems);
-// WEB-05: one set of stylesheets serves both directions; a physical left/right side needs an allow-list entry.
-for (const sheet of fs
-  .readdirSync('web', {recursive: true})
-  .filter(f => f.endsWith('.css'))
-  .sort())
-  problems.push(...rtlProblems(fs.readFileSync('web/' + sheet, 'utf8'), sheet.replaceAll('\\', '/')));
 // A live region around the whole page reads every route change aloud; announcements use #toast and alerts.
 if (/id="content"[^>]*aria-live/.test(index)) problems.push('index.html: #content must not be a live region');
 if (!/<dialog id="action-dialog"[^>]*aria-labelledby="action-title"/.test(index))
@@ -131,11 +123,6 @@ for (const file of files) {
 }
 for (const m of index.matchAll(/<dialog\b[^>]*>/g))
   if (!/\baria-(?:label|labelledby)=/.test(m[0])) problems.push('index.html: unnamed ' + m[0]);
-const localization = checkWebLocales();
-problems.push(...localization.problems);
-// WEB-07: the Arabic chunks the browser loads are generated from the catalog, bounded, and carry what each page needs.
-const chunkPlan = planLocaleChunks(process.cwd(), localization);
-problems.push(...localeChunkProblems(process.cwd(), chunkPlan));
 // WEB-06: navigation, page assets and the server's shell pages agree with the route registry.
 problems.push(...checkRoutes());
 // WEB-07: new markup is escape-by-default (html`…` and setHtml); the counts of markup escaped by hand only go down.
@@ -183,20 +170,13 @@ console.log(
     Object.values(designTokens.counts).reduce((sum, c) => sum + c.spacing, 0) +
     ' spacing values off the 4px grid, none above the baseline; every token read is defined.',
 );
-console.log(
-  'Arabic catalog covers ' +
-    localization.required_messages +
-    ' explicitly selected interface messages in ' +
-    Object.keys(chunkPlan.chunks).length +
-    ' chunks; untranslated workflows remain tracked separately.',
-);
 const openBytes = routeBytesOpen(bytesNow, bytesBaseline);
 console.log(
   'Route bytes: ' +
     (Object.keys(bytesNow).length - openBytes.length) +
     ' of ' +
     Object.keys(bytesNow).length +
-    ' pages (both languages) at or below their bytes before WEB-07' +
+    ' pages at or below their bytes before WEB-07' +
     (openBytes.length
       ? '; open: ' + openBytes.map(gap => gap.key + ' ' + gap.bytes + ' of ' + gap.baseline).join(', ')
       : '') +

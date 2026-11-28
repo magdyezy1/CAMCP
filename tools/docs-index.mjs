@@ -1,10 +1,10 @@
 // Writes docs/README.md, the map of AMCP's documentation (F-68, DOC-03), from the documents themselves: each is listed
 // with its own title, in the place its front matter gives it (tools/docs-front-matter.mjs), so there is no hand list to
 // keep. The map has three tiers, one per reader (owner decision P12: the primary audience is workspace owners at
-// agencies and in-house teams): the owner guide (in its reading order, each English page beside its Arabic
-// translation), then operating AMCP (its current pages, then the references operators consult), then changing it (the
-// engineering references, proposals and implementation records). Dated records and the archive follow, by date. Within
-// a section a page is grouped by its folder and ordered by title. A moved document's old address holds a redirect stub
+// agencies and in-house teams): the owner guide (in its reading order), then operating AMCP (its current pages, then the
+// references operators consult), then changing it (the engineering references, proposals and implementation records).
+// Dated records and the archive follow, by date. Within a section a page is grouped by its folder and ordered by title.
+// A moved document's old address holds a redirect stub
 // (docs/moved.json, tools/docs-links.mjs), which is never listed; this writes the stubs, and fails on a page without
 // valid front matter, on any broken relative link in the repository's Markdown and on a maintained page that breaks
 // the documentation freeze or a page set above its size target (tools/docs-lint.mjs). It also writes, or with --check
@@ -36,8 +36,7 @@ const folderGroups = {
   'docs/review': 'Status, reviews and policies',
   'docs/implementation': 'Generated reports',
 };
-const owner = 'owner',
-  arabic = 'owner/ar';
+const owner = 'owner';
 const platforms = [
   ['GOOGLE', 'Google'],
   ['META', 'Meta'],
@@ -82,7 +81,7 @@ const pages = documentationPages(root)
   .map(file => ({file: file.slice('docs/'.length), meta: pageMeta(root, file) ?? {}}))
   .filter(page => page.meta.status);
 
-// The owner guide: the English pages in the order its README links them, each beside its Arabic translation.
+// The owner guide: its pages in the order its README links them.
 const markdown = directory =>
   fs.existsSync(path.join(docs, directory))
     ? fs
@@ -101,14 +100,6 @@ const ownerPages = (() => {
     if (english.includes(page) && !order.includes(page)) order.push(page);
   }
   for (const page of english) if (!order.includes(page)) problems.push('docs/' + index + ' does not link docs/' + page);
-  for (const page of english) {
-    const translation = arabic + '/' + path.posix.basename(page);
-    if (!fs.existsSync(path.join(docs, translation)))
-      problems.push('docs/' + page + ' has no Arabic translation docs/' + translation);
-  }
-  for (const page of markdown(arabic))
-    if (!fs.existsSync(path.join(docs, owner, path.posix.basename(page))))
-      problems.push('docs/' + page + ' translates no English page of docs/' + owner);
   return order.filter(page => english.includes(page));
 })();
 
@@ -123,9 +114,8 @@ const lines = [
   '',
   'The documentation has three tiers, one for each reader (owner decision P12):',
   '',
-  '- **Workspace owners** at agencies and in-house teams: the [owner guide](#owner-guide), in English with a complete',
-  '  Arabic translation, which members also read on the website under **Help**. Plain language, task by task, and',
-  '  what stays the owner’s to do.',
+  '- **Workspace owners** at agencies and in-house teams: the [owner guide](#owner-guide), which members also read on',
+  '  the website under **Help**. Plain language, task by task, and what stays the owner’s to do.',
   '- **Operators** who deploy, configure and accept AMCP: [operate AMCP](#operate-amcp), the current pages, and the',
   '  [operator reference](#operator-reference) they consult on demand.',
   '- **Engineers** who change AMCP: the [engineering reference](#engineering-reference),',
@@ -149,19 +139,8 @@ const lines = [
 ];
 const row = file => '- [' + title(file) + '](' + file + ')';
 if (ownerPages.length) {
-  lines.push('## Owner guide', '', '| English | العربية |', '|---|---|');
-  for (const page of ownerPages) {
-    const translation = arabic + '/' + path.posix.basename(page);
-    lines.push(
-      '| [' +
-        cell(title(page)) +
-        '](' +
-        page +
-        ') | ' +
-        (fs.existsSync(path.join(docs, translation)) ? '[' + cell(title(translation)) + '](' + translation + ')' : '') +
-        ' |',
-    );
-  }
+  lines.push('## Owner guide', '');
+  for (const page of ownerPages) lines.push(row(page));
   lines.push('');
 }
 /**

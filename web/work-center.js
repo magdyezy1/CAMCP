@@ -76,7 +76,7 @@ function homeAttention(attention) {
 function workHome(d, accounts, attention) {
   const recent = [...d.campaigns].sort((a, b) => b.updated_at - a.updated_at).slice(0, 8);
   // A plan's or record's name is the person's own text: it keeps its direction and stays literal (WEB-05, design review
-  // 2026-10; the Arabic Home counted every English plan name as untranslated).
+  // 2026-10).
   const card = c =>
     `<a href="/campaigns?id=${encodeURIComponent(c.id)}"><strong dir="auto" data-native>${esc(c.name)}</strong><small>${badge(c.state)} · ${date(c.updated_at)}</small></a>`;
   const disabled = (d.connections ?? []).filter(c => c.enabled === false).length;

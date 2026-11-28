@@ -1,25 +1,22 @@
 // V2-WEB-03 decision 1: one registry. web/routes.js keeps driving the navigation, the server's shell routes and the asset
 // order, and now declares seven groups. Each route has its group, a unique icon, a subtitle and a parent; every path stays
 // as it was, so bookmarks keep working, and the pages the captures link to stay where they are. These tests read the
-// shipped registry, the shipped glyphs and the shipped Arabic catalog.
+// shipped registry and the shipped glyphs.
 // always-run: lists web/ for the shell registrations of every script
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {Script, createContext} from 'node:vm';
 import {loadRouteGroups, loadRouteGlyphs, loadRouteRegistry} from '../tools/check-routes.mjs';
-import {inspectLocaleSource} from '../tools/check-locales.mjs';
 
 // The registry is evaluated in its own realm; a JSON copy compares with plain literals.
 const registry = JSON.parse(JSON.stringify(loadRouteRegistry())),
   groups = loadRouteGroups(),
   glyphs = loadRouteGlyphs(),
-  catalog = JSON.parse(fs.readFileSync('web/locales/ar.json', 'utf8')),
-  navigation = registry.filter(entry => entry.nav),
-  hasArabic = text => /[؀-ۿ]/.test(text ?? '');
+  navigation = registry.filter(entry => entry.nav);
 
 function shell(session = {authenticated: true}) {
-  const context = createContext({Intl, Map, Set, document: {addEventListener() {}}, catalog, session}),
+  const context = createContext({Intl, Map, Set, document: {addEventListener() {}}, session}),
     run = source => new Script(source).runInContext(context);
   run(fs.readFileSync('web/localization.js', 'utf8'));
   run(fs.readFileSync('web/routes.js', 'utf8'));
@@ -136,43 +133,16 @@ test('every link of the shell has its own icon, and no two icons draw the same g
     assert.equal(entry.icon, undefined, entry.path + ' is in no navigation and needs no icon');
 });
 
-test('every page of the workspace has a subtitle of its own, from the registry, with its Arabic', () => {
+test('every page of the workspace has a subtitle of its own, from the registry', () => {
   const pages = registry.filter(entry => !entry.public && entry.path !== '/auth/complete'),
     subtitles = pages.map(entry => entry.subtitle);
   for (const entry of pages) {
     assert.equal(typeof entry.subtitle, 'string', entry.path + ' has no subtitle');
     assert.match(entry.subtitle, /^[A-Z].{18,}\.$/, entry.path + ': a sentence of its own');
-    assert.ok(hasArabic(catalog[entry.subtitle]), entry.path + ' has no Arabic subtitle');
   }
   assert.equal(new Set(subtitles).size, subtitles.length, 'two pages share a subtitle');
   // The generic line that every page without a heading of its own used to say (design review S8).
   assert.ok(!subtitles.includes('Plan, review and verify work across your selected accounts.'));
-  for (const group of groups) assert.ok(hasArabic(catalog[group]), group + ' has no Arabic name');
-});
-
-// Package closing-small (web-shell report, "Found and not fixed" 6): the group "Reports" and the hub link "Reporting" were both
-// "التقارير", so two names the English tells apart read as one in the Arabic sidebar. The sidebar draws a group's name where the
-// group holds several pages (a group of one page is just its link), each link's label, and the footer's Account and Help.
-test('no two names the sidebar draws, which the English tells apart, read alike in Arabic', () => {
-  const several = groups.filter(group => navigation.filter(entry => entry.group === group).length > 1),
-    drawn = new Set([
-      ...several,
-      ...navigation.map(entry => entry.label),
-      ...registry.filter(entry => entry.menu === 'user').map(entry => entry.label),
-    ]),
-    readAs = new Map();
-  for (const name of drawn) {
-    assert.ok(hasArabic(catalog[name]), name + ' has no Arabic');
-    readAs.set(catalog[name], [...(readAs.get(catalog[name]) ?? []), name]);
-  }
-  assert.deepEqual(
-    [...readAs.values()].filter(names => names.length > 1),
-    [],
-    'two names that read alike',
-  );
-  // The hub is still about reports, in words of its own.
-  assert.match(catalog.Reporting, /التقارير/);
-  assert.notEqual(catalog.Reporting, catalog.Reports);
 });
 
 test('a page heading takes its subtitle from the registry, never from a sentence written beside it', () => {
@@ -189,18 +159,6 @@ test('a page heading takes its subtitle from the registry, never from a sentence
       if (labels.has(match[1])) offenders.push(file + ': ' + match[1]);
   }
   assert.deepEqual(offenders, []);
-});
-
-test('the locale check requires Arabic for the registry’s subtitles and group names, as for its labels', () => {
-  const {required} = inspectLocaleSource(
-    "const routeGroups = Object.freeze(['A group']); const routeRegistry = [{path: '/x', label: 'A label', subtitle: 'A subtitle.', icon: 'glyph-name', menu: 'user'}];",
-    'routes.js',
-  );
-  assert.deepEqual([...required].sort(), ['A group', 'A label', 'A subtitle.']);
-  // And the shipped registry's own strings are all in the catalog (check-web fails otherwise).
-  const shipped = inspectLocaleSource(fs.readFileSync('web/routes.js', 'utf8'), 'routes.js').required;
-  for (const entry of registry.filter(entry => entry.subtitle)) assert.ok(shipped.has(entry.subtitle), entry.path);
-  for (const group of groups) assert.ok(shipped.has(group), group);
 });
 
 test('the pages the evidence captures link to are where they were', () => {

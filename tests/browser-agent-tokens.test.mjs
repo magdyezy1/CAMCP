@@ -23,12 +23,10 @@ test('the probe refuses MCP-client vocabulary and passes the website wording of 
   ])
     assert.match(agent, pattern, agent);
   // The page's own wording, as WEB-03 wrote it, run in the page's own presentation layer.
-  const catalog = JSON.parse(fs.readFileSync('web/locales/ar.json', 'utf8')),
-    app = fs.readFileSync('web/app.js', 'utf8'),
-    context = createContext({Intl, Date, catalog, document: {addEventListener() {}}});
+  const app = fs.readFileSync('web/app.js', 'utf8'),
+    context = createContext({Intl, Date, document: {addEventListener() {}}});
   const run = code => new Script(code).runInContext(context);
   run(fs.readFileSync('web/localization.js', 'utf8'));
-  run('uiLocale = "en"; uiMessages = new Map();');
   run(app.slice(app.indexOf('function requestError('), app.indexOf("const content = $('#content')")));
   run(fs.readFileSync('web/campaign-workflows.js', 'utf8').replace(/^(?:[\s\S]*?)(?=const runStopLabels)/, ''));
   const wording = [
@@ -40,10 +38,7 @@ test('the probe refuses MCP-client vocabulary and passes the website wording of 
     ...run('websiteSafetyFacts').map(([, text]) => text),
   ];
   assert.ok(wording.length > 60, String(wording.length));
-  for (const text of wording) {
-    assert.doesNotMatch(text, pattern, text);
-    assert.doesNotMatch(catalog[text], pattern, 'Arabic of: ' + text);
-  }
+  for (const text of wording) assert.doesNotMatch(text, pattern, text);
 });
 
 test('the rendered runner probes the initial, every intermediate and the final state, and leaves technical text out', () => {

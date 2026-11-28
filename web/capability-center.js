@@ -219,8 +219,8 @@ const capabilityLabels = {
   bingCountry: 'Countries and regions',
   bingCity: 'Cities',
   bingState: 'States and provinces',
-  // Reporting workflows (src/capability-graph.ts builds them from src/report-metrics.ts); listed so their Arabic is
-  // required. tests/status-labels.test.mjs fails when these drift from the server's names (WEB-05).
+  // Reporting workflows (src/capability-graph.ts builds them from src/report-metrics.ts); listed here.
+  // tests/status-labels.test.mjs fails when these drift from the server's names (WEB-05).
   'report:google': 'Google Ads reporting',
   'report:meta': 'Meta reporting',
   'report:tiktok': 'TikTok reporting',
@@ -236,8 +236,8 @@ const capabilityLabels = {
   'report-kind:measurement': 'measurement context with native metric definitions and source evidence.',
   'report-kind:organic': 'organic context with native metric definitions and source evidence.',
   // Report captures whose names the guided presets build from their level (src/meta-guided-reports.ts and the TikTok
-  // and Snapchat ones). Listed so this page carries their Arabic: before, only Evidence & analysis did, and an Arabic
-  // Capabilities page showed "Meta ad performance". tests/status-labels.test.mjs fails when these drift.
+  // and Snapchat ones). Listed so this page carries their names: before, only Evidence & analysis did, and the Capabilities
+  // page showed "Meta ad performance". tests/status-labels.test.mjs fails when these drift.
   'capture:meta_campaign': 'Meta campaign performance',
   'capture:meta_adset': 'Meta ad set performance',
   'capture:meta_ad': 'Meta ad performance',

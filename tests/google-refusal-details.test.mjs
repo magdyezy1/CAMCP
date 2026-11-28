@@ -1,11 +1,10 @@
 // R2.5 M3 (r25-m3-trees, L2-07): every input refusal of the listing group modules (Performance Max, Standard Shopping, the shared
 // tree module) and of a build's temporary names and trees names the field it is about; the operation, when one operation is at
 // fault; and `allowed`, the closed list a value was refused against, where there is one. A build spells its fields as its own
-// payload does (snake_case keys, mutate_operations). The three codes that now have a remedy name the next call, in English and in
-// Arabic. Nothing here reaches a provider.
+// payload does (snake_case keys, mutate_operations). The three codes that now have a remedy name the next call. Nothing here reaches
+// a provider.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import {assertRefused} from './helpers/assert-refused.mjs';
 import {MirrorError, errorRemedy} from '../dist/src/errors.js';
 import {
@@ -879,7 +878,7 @@ test('a tree under a new asset group or ad group is refused while its form is of
   );
 });
 
-test('a chain of temporary names over its route’s limit names its field, and the three tree and chain codes carry a remedy that names the next call, in English and in Arabic', () => {
+test('a chain of temporary names over its route’s limit names its field, and the three tree and chain codes carry a remedy that names the next call', () => {
   for (const [limit, route] of [
     [25, 'google_ads_v23_campaign_mutate_campaigns'],
     [500, pmaxAction],
@@ -889,7 +888,6 @@ test('a chain of temporary names over its route’s limit names its field, and t
     assert.deepEqual(e.details, {operations: limit + 1, limit, route, field: 'operations'});
   }
   const remedy = (code, details) => errorRemedy(new MirrorError(code, 'a message', details));
-  const catalogue = JSON.parse(fs.readFileSync(new URL('../web/locales/ar.json', import.meta.url), 'utf8'));
   const named = [
     ['INVALID_LISTING_GROUP', {field: 'operations[2].create.type'}, pmaxAction],
     [
@@ -914,10 +912,6 @@ test('a chain of temporary names over its route’s limit names its field, and t
     assert.equal(r.mutation_retry_safe, false, code + ': a refusal before any request is a new review, never a resend');
     assert.match(r.action, /^Nothing was sent/, code);
     assert.ok(r.action.includes(next), code + ' names ' + next + ': ' + r.action);
-    assert.ok(
-      typeof catalogue[r.action] === 'string' && catalogue[r.action].length > 20,
-      code + ': Arabic for ' + r.action.slice(0, 60),
-    );
   }
   // A chain refusal names the plan too, as the other way forward, and a build's own limit offers no longer build.
   assert.match(remedy('TEMP_ID_CHAIN_TOO_LONG', {limit: 25}).action, /\$ref/);

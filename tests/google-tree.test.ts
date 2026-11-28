@@ -601,7 +601,7 @@ test('Standard Shopping: a bid is on units only, a subdivision is never negative
   // A review's create takes camelCase keys (cpcBidMicros), so the field names the key the request has (R2.5 M3 round 3, N1); a build's
   // refusal spells it cpc_bid_micros (tests/google-refusal-details.test.mjs).
   assert.equal(bid.field, 'operations[0].create.cpcBidMicros');
-  // R2.5 M3 round 2, S4-5: the node is in the details, so the message is one fixed sentence (with its Arabic), whatever the node.
+  // R2.5 M3 round 2, S4-5: the node is in the details, so the message is one fixed sentence, whatever the node.
   assert.throws(
     () =>
       assertTree(

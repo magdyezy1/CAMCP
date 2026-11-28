@@ -1,7 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
-import * as localeChecks from '../tools/check-locales.mjs';
 import {catalogComparisonInput} from './fixtures/catalog-comparison-data.mjs';
 import {accountWorkflowFixture, accountWorkflowCSV as csv} from './fixtures/account-workflows-ui.mjs';
 import {catalogServer} from './fixtures/catalog-server.mjs';
@@ -33,8 +31,8 @@ const observation = (name = 'purchase') => ({
   source_hash: 'evidence-hash',
 });
 
-async function comparisonFixture(locale = 'en') {
-  const f = fixture(locale),
+async function comparisonFixture() {
+  const f = fixture('en'),
     products = structuredClone(catalogComparisonInput.products);
   products[1].name = 'Updated <img> shoe';
   const source =
@@ -77,41 +75,41 @@ async function comparisonFixture(locale = 'en') {
 
 test('catalog comparison handoffs select only current unambiguous scope and never start reads', async () => {
   for (const suffix of ['', '&account_id=999', '&catalog_id=0', '&catalog_comparison=1']) {
-    const f = fixture('ar');
+    const f = fixture('en');
     f.context.location.search = '?catalog_comparison=1&connection_id=meta-login&account_id=001&catalog_id=555' + suffix;
     await f.run('renderCommerce()');
     assert.equal(f.node('catalog-import:target').value, suffix ? '' : '0');
     if (!suffix) assert.equal(f.node('catalog-import:catalog_id').value, '555');
     assert.equal(f.calls.length, 0);
-    assert.match(f.node('#catalog-preview').innerHTML, /[\u0600-\u06ff]/);
+    assert.match(
+      f.node('#catalog-preview').innerHTML,
+      suffix
+        ? /The original catalog scope is no longer available\./
+        : /The original account and catalog are selected\./,
+    );
   }
 });
 
-test('catalog comparison renders bilingual exact evidence and saves only eligible source products without submitting a change', async () => {
-  const transcripts = [];
-  for (const locale of ['en', 'ar']) {
-    const f = await comparisonFixture(locale);
-    f.respond(args => (args.action === 'catalog_compare' ? f.evidence : {id: 'filtered-plan'}));
-    assert.equal(f.calls.length, 1, 'local preview does not automatically compare');
-    await f.bindings.get('#compare-catalog-products')();
-    const html = f.node('#catalog-comparison').innerHTML;
-    assert.match(html, /9007199254740994/);
-    assert.match(html, /Updated &lt;img&gt; shoe/);
-    assert.doesNotMatch(html, /<img>/);
-    assert.match(html, locale === 'ar' ? /حقول|الحقول/ : /Submitted fields match/);
-    assert.match(html, /role="region".*tabindex="0"/);
-    assert.match(html, /scope="row"/);
-    assert.match(html, /scope="col"/);
-    assert.match(html, /0 SAR/);
-    assert.equal(f.node('#catalog-comparison-heading').focused, true);
-    await f.bindings.get('#save-catalog-changes')();
-    assert.deepEqual(f.calls[2].products, [f.products[0], f.products[1], f.products[3]]);
-    assert.equal(f.calls[2].action, 'catalog_plan');
-    assert.equal(f.calls[2].confirmed, undefined);
-    assert.deepEqual(f.visits, ['/campaigns?id=filtered-plan']);
-    transcripts.push(f.calls);
-  }
-  assert.deepEqual(transcripts[0], transcripts[1]);
+test('catalog comparison renders exact evidence and saves only eligible source products without submitting a change', async () => {
+  const f = await comparisonFixture();
+  f.respond(args => (args.action === 'catalog_compare' ? f.evidence : {id: 'filtered-plan'}));
+  assert.equal(f.calls.length, 1, 'local preview does not automatically compare');
+  await f.bindings.get('#compare-catalog-products')();
+  const html = f.node('#catalog-comparison').innerHTML;
+  assert.match(html, /9007199254740994/);
+  assert.match(html, /Updated &lt;img&gt; shoe/);
+  assert.doesNotMatch(html, /<img>/);
+  assert.match(html, /Submitted fields match/);
+  assert.match(html, /role="region".*tabindex="0"/);
+  assert.match(html, /scope="row"/);
+  assert.match(html, /scope="col"/);
+  assert.match(html, /0 SAR/);
+  assert.equal(f.node('#catalog-comparison-heading').focused, true);
+  await f.bindings.get('#save-catalog-changes')();
+  assert.deepEqual(f.calls[2].products, [f.products[0], f.products[1], f.products[3]]);
+  assert.equal(f.calls[2].action, 'catalog_plan');
+  assert.equal(f.calls[2].confirmed, undefined);
+  assert.deepEqual(f.visits, ['/campaigns?id=filtered-plan']);
 });
 
 test('catalog comparison rejects changed scope, source, partial rows, unsafe identity, counts and unknown price precision', async () => {
@@ -138,7 +136,7 @@ test('catalog comparison rejects changed scope, source, partial rows, unsafe ide
 });
 
 test('compact import previews use one accessible row per source product and exact source/native prices', async () => {
-  const f = await comparisonFixture('ar'),
+  const f = await comparisonFixture(),
     html = f.node('#catalog-preview').innerHTML;
   assert.equal((html.match(/<tbody><tr>|<\/tr><tr>/g) ?? []).length, 4);
   assert.match(html, /1234/);
@@ -263,15 +261,13 @@ test('test identity handoffs prefill only the original selected scope with a val
     stream_id: '900',
     expected_count: '2',
   });
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale);
-    f.context.location.search = '?' + original;
-    await f.run('renderMeasurement()');
-    assert.equal(f.node('#measurement-event-identity').elements.target.value, '0');
-    for (const field of ['event_name', 'test_id', 'date_from', 'date_to', 'stream_id', 'expected_count'])
-      assert.equal(f.node('#measurement-event-identity').elements[field].value, original.get(field));
-    assert.deepEqual(f.calls, []);
-  }
+  const f = fixture('en');
+  f.context.location.search = '?' + original;
+  await f.run('renderMeasurement()');
+  assert.equal(f.node('#measurement-event-identity').elements.target.value, '0');
+  for (const field of ['event_name', 'test_id', 'date_from', 'date_to', 'stream_id', 'expected_count'])
+    assert.equal(f.node('#measurement-event-identity').elements[field].value, original.get(field));
+  assert.deepEqual(f.calls, []);
   for (const change of [
     p => p.set('connection_id', 'foreign-login'),
     p => p.set('account_id', '456'),
@@ -316,24 +312,20 @@ test('generating a synthetic test identifier makes no native call and invalidate
   await pending;
   assert.equal(f.node('#measurement-event-identity-result').innerHTML, '');
 });
-test('test identity presentation keeps an absent count distinct from an explicit zero in both languages', async () => {
-  for (const locale of ['en', 'ar'])
-    for (const count of [null, '0']) {
-      const f = fixture(locale),
-        out = identityObservation();
-      out.observation.reported_count = count;
-      out.observation.comparison = count === null ? 'not_observed' : 'below_declared';
-      out.rows = count === null ? [] : [{...out.rows[0], event_count: count}];
-      f.respond(() => out);
-      await f.run('renderMeasurement()');
-      await f.bindings.get('#measurement-event-identity')(f.node('#measurement-event-identity'));
-      const html = f.node('#measurement-event-identity-result').innerHTML;
-      assert.match(
-        html,
-        count === null ? (locale === 'ar' ? /لم يُرجع عدد/ : /No count returned/) : /<bdi dir="ltr">0<\/bdi>/,
-      );
-      assert.doesNotMatch(html, /9007199254740993/);
-    }
+test('test identity presentation keeps an absent count distinct from an explicit zero', async () => {
+  for (const count of [null, '0']) {
+    const f = fixture('en'),
+      out = identityObservation();
+    out.observation.reported_count = count;
+    out.observation.comparison = count === null ? 'not_observed' : 'below_declared';
+    out.rows = count === null ? [] : [{...out.rows[0], event_count: count}];
+    f.respond(() => out);
+    await f.run('renderMeasurement()');
+    await f.bindings.get('#measurement-event-identity')(f.node('#measurement-event-identity'));
+    const html = f.node('#measurement-event-identity-result').innerHTML;
+    assert.match(html, count === null ? /No count returned/ : /<bdi dir="ltr">0<\/bdi>/);
+    assert.doesNotMatch(html, /9007199254740993/);
+  }
 });
 test('test identity interface rejects foreign row scope, malformed counts and inconsistent totals before presenting evidence', async () => {
   for (const change of [
@@ -397,24 +389,19 @@ test('a newer test identity inspection wins when earlier current-scope requests 
   assert.equal(f.node('#measurement-event-identity-result').innerHTML, html);
   assert.doesNotMatch(html, /9007199254740993/);
 });
-test('specific GA4 test identity has bilingual readable evidence with identical read arguments and exact counts', async () => {
-  const transcripts = [];
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale);
-    f.respond(() => identityObservation());
-    await f.run('renderMeasurement()');
-    assert.ok(f.bindings.has('#measurement-event-identity'), 'The selected test identity inspection is available.');
-    await f.bindings.get('#measurement-event-identity')(f.node('#measurement-event-identity'));
-    const html = f.node('#measurement-event-identity-result').innerHTML;
-    assert.match(html, /9007199254740993/);
-    assert.match(html, /amcp-test-12345678-abcd/);
-    assert.match(html, /Asia\/Riyadh/);
-    assert.match(html, locale === 'ar' ? /لا يثبت/ : /does not establish deduplication/);
-    assert.doesNotMatch(html, /tracking is healthy|deduplication verified/i);
-    transcripts.push(f.calls);
-  }
-  assert.deepEqual(transcripts[0], transcripts[1]);
-  assert.deepEqual(transcripts[0][0].requirements, {
+test('specific GA4 test identity has readable evidence with identical read arguments and exact counts', async () => {
+  const f = fixture('en');
+  f.respond(() => identityObservation());
+  await f.run('renderMeasurement()');
+  assert.ok(f.bindings.has('#measurement-event-identity'), 'The selected test identity inspection is available.');
+  await f.bindings.get('#measurement-event-identity')(f.node('#measurement-event-identity'));
+  const html = f.node('#measurement-event-identity-result').innerHTML;
+  assert.match(html, /9007199254740993/);
+  assert.match(html, /amcp-test-12345678-abcd/);
+  assert.match(html, /Asia\/Riyadh/);
+  assert.match(html, /does not establish deduplication/);
+  assert.doesNotMatch(html, /tracking is healthy|deduplication verified/i);
+  assert.deepEqual(f.calls[0].requirements, {
     event_name: 'purchase',
     test_id: 'amcp-test-12345678-abcd',
     date_from: '2026-10-01',
@@ -466,37 +453,32 @@ const conversionEvidence = (count = 101) => ({
   })),
 });
 
-test('conversion configuration renders bounded searchable bilingual rows with exact values and no tracking-health claim', async () => {
-  const requests = [];
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale);
-    f.respond(() => conversionEvidence());
-    await f.run('renderMeasurement()');
-    const form = f.node('#measurement-conversions');
-    await f.bindings.get('#measurement-conversions')(form);
-    const result = f.node('#measurement-conversions-result').innerHTML,
-      rows = f.node('#conversion-rule-rows').innerHTML;
-    assert.match(rows, /9007199254740993\.123456789/);
-    assert.match(rows, /Purchase &lt;img&gt; 0/);
-    assert.doesNotMatch(rows, /<img>/);
-    assert.match(rows, locale === 'ar' ? /غير معروف/ : /Unknown/);
-    assert.match(result, locale === 'ar' ? /الإحالة التاريخية/ : /historical attribution/);
-    await f.node('#conversion-rule-next').events.get('click')();
-    assert.match(f.node('#conversion-rule-rows').innerHTML, /Purchase &lt;img&gt; 50/);
-    f.node('#conversion-rule-search').value = '100';
-    f.node('#conversion-rule-search').events.get('input')();
-    assert.match(f.node('#conversion-rule-rows').innerHTML, /Purchase &lt;img&gt; 100/);
-    assert.equal(f.node('#conversion-rule-next').disabled, true);
-    assert.equal(f.calls.length, 1);
-    requests.push(f.calls);
-    const oldNext = f.node('#conversion-rule-next').events.get('click');
-    form.events.get('input')();
-    f.node('#conversion-rule-rows').innerHTML = 'Current selection';
-    oldNext();
-    assert.equal(f.node('#conversion-rule-rows').innerHTML, 'Current selection');
-  }
-  assert.deepEqual(requests[0], requests[1]);
-  assert.deepEqual(requests[0], [
+test('conversion configuration renders bounded searchable rows with exact values and no tracking-health claim', async () => {
+  const f = fixture('en');
+  f.respond(() => conversionEvidence());
+  await f.run('renderMeasurement()');
+  const form = f.node('#measurement-conversions');
+  await f.bindings.get('#measurement-conversions')(form);
+  const result = f.node('#measurement-conversions-result').innerHTML,
+    rows = f.node('#conversion-rule-rows').innerHTML;
+  assert.match(rows, /9007199254740993\.123456789/);
+  assert.match(rows, /Purchase &lt;img&gt; 0/);
+  assert.doesNotMatch(rows, /<img>/);
+  assert.match(rows, /Unknown/);
+  assert.match(result, /historical attribution/);
+  await f.node('#conversion-rule-next').events.get('click')();
+  assert.match(f.node('#conversion-rule-rows').innerHTML, /Purchase &lt;img&gt; 50/);
+  f.node('#conversion-rule-search').value = '100';
+  f.node('#conversion-rule-search').events.get('input')();
+  assert.match(f.node('#conversion-rule-rows').innerHTML, /Purchase &lt;img&gt; 100/);
+  assert.equal(f.node('#conversion-rule-next').disabled, true);
+  assert.equal(f.calls.length, 1);
+  const oldNext = f.node('#conversion-rule-next').events.get('click');
+  form.events.get('input')();
+  f.node('#conversion-rule-rows').innerHTML = 'Current selection';
+  oldNext();
+  assert.equal(f.node('#conversion-rule-rows').innerHTML, 'Current selection');
+  assert.deepEqual(f.calls, [
     {
       action: 'measurement_conversions',
       gateway: 'linkedin_native_action',
@@ -531,13 +513,16 @@ test('conversion reads discard late responses and failures after edits, identity
 
 test('conversion handoffs preselect only exact currently selected accounts and never start a read', async () => {
   for (const suffix of ['', '&account_id=999', '&conversion_rules=1']) {
-    const f = fixture('ar');
+    const f = fixture('en');
     f.context.location.search = '?conversion_rules=1&connection_id=linkedin-login&account_id=100' + suffix;
     await f.run('renderMeasurement()');
     const form = f.node('#measurement-conversions');
     assert.equal(form.elements.target.value, suffix ? '' : '0');
     assert.equal(f.calls.length, 0);
-    assert.match(f.node('#measurement-conversions-result').innerHTML, /[\u0600-\u06ff]/);
+    assert.match(
+      f.node('#measurement-conversions-result').innerHTML,
+      suffix ? /The linked conversion account is unavailable\./ : /Account selected from a conversion link\./,
+    );
     assert.equal(
       f.node('measurement-audit:container_id').value,
       '001',
@@ -598,30 +583,19 @@ test('conversion view refuses duplicated identities and imprecise or malformed p
   }
 });
 
-test('GA4 observation controls preserve exact scope in both languages and present counts without claiming tracking health', async () => {
-  const transcripts = [];
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale);
-    f.respond(() => observation('purchase<img>'));
-    await f.run('renderMeasurement()');
-    const form = f.node('#measurement-events');
-    await f.bindings.get('#measurement-events')(form);
-    const html = f.node('#measurement-events-result').innerHTML;
-    assert.match(html, /9007199254740995/);
-    assert.match(html, /purchase&lt;img&gt;/);
-    assert.doesNotMatch(html, /<img>|tracking is healthy/i);
-    if (locale === 'ar') {
-      assert.match(f.node('content').innerHTML, /أحداث GA4 الحديثة/);
-      assert.match(html, /لم يُرجع عدد/);
-      assert.match(html, /الموافقة/);
-    } else {
-      assert.match(html, /No count returned/);
-      assert.match(html, /deduplication, consent or attribution/);
-    }
-    transcripts.push(f.calls);
-  }
-  assert.deepEqual(transcripts[0], transcripts[1]);
-  assert.deepEqual(transcripts[0], [
+test('GA4 observation controls preserve exact scope and present counts without claiming tracking health', async () => {
+  const f = fixture('en');
+  f.respond(() => observation('purchase<img>'));
+  await f.run('renderMeasurement()');
+  const form = f.node('#measurement-events');
+  await f.bindings.get('#measurement-events')(form);
+  const html = f.node('#measurement-events-result').innerHTML;
+  assert.match(html, /9007199254740995/);
+  assert.match(html, /purchase&lt;img&gt;/);
+  assert.doesNotMatch(html, /<img>|tracking is healthy/i);
+  assert.match(html, /No count returned/);
+  assert.match(html, /deduplication, consent or attribution/);
+  assert.deepEqual(f.calls, [
     {
       action: 'measurement_events',
       gateway: 'ga4_native_action',
@@ -800,18 +774,12 @@ test('an obsolete product preview cannot save a plan, and a departed save cannot
   await saving;
   assert.deepEqual(f.visits, [], 'late saved plan cannot navigate a new identity');
 });
-test('Arabic measurement controls submit the original login, account and selected configuration scope', async () => {
-  const transcripts = [];
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale);
-    await f.run('renderMeasurement()');
-    if (locale === 'ar') assert.match(f.node('content').innerHTML, /أدلة القياس/);
-    await f.bindings.get('#measurement-audit')(f.node('#measurement-audit'));
-    assert.match(f.node('#measurement-result').innerHTML, /Native evidence/);
-    transcripts.push(f.calls);
-  }
-  assert.deepEqual(transcripts[1], transcripts[0]);
-  assert.deepEqual(transcripts[0], [
+test('Measurement controls submit the original login, account and selected configuration scope', async () => {
+  const f = fixture('en');
+  await f.run('renderMeasurement()');
+  await f.bindings.get('#measurement-audit')(f.node('#measurement-audit'));
+  assert.match(f.node('#measurement-result').innerHTML, /Native evidence/);
+  assert.deepEqual(f.calls, [
     {
       action: 'measurement_audit',
       connection_id: 'gtm-login',
@@ -821,89 +789,76 @@ test('Arabic measurement controls submit the original login, account and selecte
   ]);
 });
 
-test('measurement audit mounts consent evidence inside the current scoped result in either language', async () => {
-  const transcripts = [];
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale);
-    f.respond(() => ({
-      meaning: 'Native evidence',
-      configuration: {
-        complete: true,
-        findings: [],
-        consent_evidence: {
-          scope: 'workspace_configuration',
-          workspace_path: 'accounts/001/containers/001/workspaces/002',
-          configuration_hash: 'a'.repeat(64),
-          tag_count: 1,
-          counts: {notSet: 0, notNeeded: 0, needed: 1, unknown: 0},
-          rows: [
-            {
-              path: 'native-path',
-              tag_id: '007',
-              name: 'Native consent tag',
-              type: 'html',
-              paused: false,
-              setting: 'needed',
-              required_types: ['ad_storage'],
-              reason: null,
-            },
-          ],
-          checks: {built_in_consent: 'unverified'},
-        },
+test('measurement audit mounts consent evidence inside the current scoped result', async () => {
+  const f = fixture('en');
+  f.respond(() => ({
+    meaning: 'Native evidence',
+    configuration: {
+      complete: true,
+      findings: [],
+      consent_evidence: {
+        scope: 'workspace_configuration',
+        workspace_path: 'accounts/001/containers/001/workspaces/002',
+        configuration_hash: 'a'.repeat(64),
+        tag_count: 1,
+        counts: {notSet: 0, notNeeded: 0, needed: 1, unknown: 0},
+        rows: [
+          {
+            path: 'native-path',
+            tag_id: '007',
+            name: 'Native consent tag',
+            type: 'html',
+            paused: false,
+            setting: 'needed',
+            required_types: ['ad_storage'],
+            reason: null,
+          },
+        ],
+        checks: {built_in_consent: 'unverified'},
       },
-    }));
-    await f.run('renderMeasurement()');
-    await f.bindings.get('#measurement-audit')(f.node('#measurement-audit'));
-    assert.match(f.node('#measurement-result').innerHTML, /id="gtm-consent-evidence"/);
-    assert.match(f.node('#gtm-consent-rows').innerHTML, /Native consent tag/);
-    assert.match(f.node('#gtm-consent-rows').innerHTML, /ad_storage/);
-    transcripts.push(f.calls);
-  }
-  assert.deepEqual(transcripts[0], transcripts[1]);
+    },
+  }));
+  await f.run('renderMeasurement()');
+  await f.bindings.get('#measurement-audit')(f.node('#measurement-audit'));
+  assert.match(f.node('#measurement-result').innerHTML, /id="gtm-consent-evidence"/);
+  assert.match(f.node('#gtm-consent-rows').innerHTML, /Native consent tag/);
+  assert.match(f.node('#gtm-consent-rows').innerHTML, /ad_storage/);
 });
 
 test('measurement audit handoff selects only a current exact login and scope and never starts an automatic read', async () => {
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale);
-    f.context.location.search = '?connection_id=gtm-login&account_id=001&container_id=055&workspace_id=066';
+  const f = fixture('en');
+  f.context.location.search = '?connection_id=gtm-login&account_id=001&container_id=055&workspace_id=066';
+  await f.run('renderMeasurement()');
+  assert.equal(f.node('#measurement-audit').elements.target.value, '0');
+  assert.equal(f.node('#measurement-audit').elements.container_id.value, '055');
+  assert.equal(f.node('#measurement-audit').elements.workspace_id.value, '066');
+  assert.equal(f.calls.length, 0);
+  for (const search of [
+    '?connection_id=missing&account_id=001&container_id=055',
+    '?connection_id=gtm-login&account_id=999',
+    '?connection_id=gtm-login&account_id=001&workspace_id=066',
+    '?connection_id=gtm-login&account_id=001&container_id=..%2Fbad',
+    '?connection_id=gtm-login&account_id=001&account_id=999',
+  ]) {
+    f.context.location.search = search;
     await f.run('renderMeasurement()');
-    assert.equal(f.node('#measurement-audit').elements.target.value, '0');
-    assert.equal(f.node('#measurement-audit').elements.container_id.value, '055');
-    assert.equal(f.node('#measurement-audit').elements.workspace_id.value, '066');
+    assert.equal(f.node('#measurement-audit').elements.target.value, '');
+    assert.equal(f.node('#measurement-audit').elements.container_id.value, '');
+    assert.equal(f.node('#measurement-audit').elements.workspace_id.value, '');
     assert.equal(f.calls.length, 0);
-    for (const search of [
-      '?connection_id=missing&account_id=001&container_id=055',
-      '?connection_id=gtm-login&account_id=999',
-      '?connection_id=gtm-login&account_id=001&workspace_id=066',
-      '?connection_id=gtm-login&account_id=001&container_id=..%2Fbad',
-      '?connection_id=gtm-login&account_id=001&account_id=999',
-    ]) {
-      f.context.location.search = search;
-      await f.run('renderMeasurement()');
-      assert.equal(f.node('#measurement-audit').elements.target.value, '');
-      assert.equal(f.node('#measurement-audit').elements.container_id.value, '');
-      assert.equal(f.node('#measurement-audit').elements.workspace_id.value, '');
-      assert.equal(f.calls.length, 0);
-    }
   }
 });
-test('Arabic product import preserves CSV strings, native defaults and create-only semantics through preview and saved plan', async () => {
-  const transcripts = [];
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale);
-    await f.run('renderCommerce()');
-    const html = f.node('content').innerHTML;
-    assert.match(html, /value="Product catalog import"/);
-    if (locale === 'ar') assert.match(html, /استيراد منتجات الكتالوج/);
-    await f.bindings.get('#catalog-import')(f.node('#catalog-import'));
-    f.respond(() => ({id: 'plan / 001'}));
-    await f.bindings.get('#create-catalog-plan')();
-    transcripts.push(f.calls);
-    assert.deepEqual(f.visits, ['/campaigns?id=plan%20%2F%20001']);
-  }
-  assert.deepEqual(transcripts[1], transcripts[0]);
-  const {action, ...preview} = transcripts[0][0],
-    {action: savedAction, ...saved} = transcripts[0][1];
+test('Product import preserves CSV strings, native defaults and create-only semantics through preview and saved plan', async () => {
+  const f = fixture('en');
+  await f.run('renderCommerce()');
+  const html = f.node('content').innerHTML;
+  assert.match(html, /value="Product catalog import"/);
+  await f.bindings.get('#catalog-import')(f.node('#catalog-import'));
+  f.respond(() => ({id: 'plan / 001'}));
+  await f.bindings.get('#create-catalog-plan')();
+  assert.deepEqual(f.visits, ['/campaigns?id=plan%20%2F%20001']);
+  const {action, ...preview} = f.calls[0],
+    {action: savedAction, ...saved} = f.calls[1];
   assert.equal(action, 'catalog_preview');
   assert.equal(savedAction, 'catalog_plan');
   assert.deepEqual(saved, preview);
@@ -914,50 +869,44 @@ test('Arabic product import preserves CSV strings, native defaults and create-on
   ]);
 });
 
-test('column mapping loads locally and submits identical selected fields in English and Arabic through the reviewed plan', async t => {
-  const transcripts = [];
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale),
-      form = f.node('#catalog-import'),
-      // COM-03: the real catalog workspace keeps the catalog's versioned mapping and projects the selected columns.
-      server = catalogServer({tenant: 'account-localization-mapping-' + locale});
-    t.after(() => server.close());
-    f.respond(server.respond);
-    const source =
-      'SKU,Name,Regular price,Images,Private\n001,Home,0012.34,"https://example.test/a.png, https://example.test/b.png",SECRET-UNMAPPED\n';
-    form.elements.file.files = [{size: source.length, text: async () => source}];
-    form.elements.column_mode.value = 'mapped';
-    await f.run('renderCommerce()');
-    await f.bindings.get('#catalog-load-columns')();
-    // The file is read in the browser; AMCP is asked only for this catalog's saved mapping, never for its rows.
-    assert.deepEqual(
-      f.calls.map(c => c.action),
-      ['catalog_mapping'],
-    );
-    assert.doesNotMatch(JSON.stringify(f.calls), /SKU|Home|0012\.34|SECRET-UNMAPPED/);
-    assert.match(f.node('#catalog-mapping').innerHTML, /SKU/);
-    if (locale === 'ar') assert.match(f.node('content').innerHTML, /تعيين أعمدة CSV/);
-    assert.equal(f.node('#catalog-map-price').value, '', 'price is never guessed from regular/sale columns');
-    f.node('#catalog-map-retailer_id').value = 'SKU';
-    f.node('#catalog-map-name').value = 'Name';
-    f.node('#catalog-map-price').value = 'Regular price';
-    f.node('#catalog-map-image_url').value = 'Images';
-    form.elements.fixed_currency.value = 'SAR';
-    form.elements.image_mode.value = 'first_list';
-    await f.bindings.get('#catalog-import')(form);
-    assert.doesNotMatch(JSON.stringify(f.calls), /SECRET-UNMAPPED|b.png/);
-    assert.match(f.node('#catalog-preview').innerHTML, /0012.34/);
-    f.respond(() => ({id: 'mapped-plan'}));
-    await f.bindings.get('#create-catalog-plan')();
-    assert.deepEqual(f.visits, ['/campaigns?id=mapped-plan']);
-    transcripts.push(f.calls);
-  }
-  assert.deepEqual(transcripts[0], transcripts[1]);
+test('column mapping loads locally and submits identical selected fields through the reviewed plan', async t => {
+  const f = fixture('en'),
+    form = f.node('#catalog-import'),
+    // COM-03: the real catalog workspace keeps the catalog's versioned mapping and projects the selected columns.
+    server = catalogServer({tenant: 'account-localization-mapping-en'});
+  t.after(() => server.close());
+  f.respond(server.respond);
+  const source =
+    'SKU,Name,Regular price,Images,Private\n001,Home,0012.34,"https://example.test/a.png, https://example.test/b.png",SECRET-UNMAPPED\n';
+  form.elements.file.files = [{size: source.length, text: async () => source}];
+  form.elements.column_mode.value = 'mapped';
+  await f.run('renderCommerce()');
+  await f.bindings.get('#catalog-load-columns')();
+  // The file is read in the browser; AMCP is asked only for this catalog's saved mapping, never for its rows.
   assert.deepEqual(
-    transcripts[0].map(c => c.action),
+    f.calls.map(c => c.action),
+    ['catalog_mapping'],
+  );
+  assert.doesNotMatch(JSON.stringify(f.calls), /SKU|Home|0012\.34|SECRET-UNMAPPED/);
+  assert.match(f.node('#catalog-mapping').innerHTML, /SKU/);
+  assert.equal(f.node('#catalog-map-price').value, '', 'price is never guessed from regular/sale columns');
+  f.node('#catalog-map-retailer_id').value = 'SKU';
+  f.node('#catalog-map-name').value = 'Name';
+  f.node('#catalog-map-price').value = 'Regular price';
+  f.node('#catalog-map-image_url').value = 'Images';
+  form.elements.fixed_currency.value = 'SAR';
+  form.elements.image_mode.value = 'first_list';
+  await f.bindings.get('#catalog-import')(form);
+  assert.doesNotMatch(JSON.stringify(f.calls), /SECRET-UNMAPPED|b.png/);
+  assert.match(f.node('#catalog-preview').innerHTML, /0012.34/);
+  f.respond(() => ({id: 'mapped-plan'}));
+  await f.bindings.get('#create-catalog-plan')();
+  assert.deepEqual(f.visits, ['/campaigns?id=mapped-plan']);
+  assert.deepEqual(
+    f.calls.map(c => c.action),
     ['catalog_mapping', 'save_catalog_mapping', 'catalog_preview', 'catalog_plan'],
   );
-  const [, mapping, preview, plan] = transcripts[0];
+  const [, mapping, preview, plan] = f.calls;
   // The saved mapping names the selected columns only; the price is the chosen column, never a guessed one.
   assert.deepEqual(mapping.requirements.columns, {
     retailer_id: 'SKU',
@@ -1035,44 +984,38 @@ test('column mapping requires the loaded file and fences changed forms, departur
   assert.equal(f.calls.length, 3);
 });
 
-test('Arabic portfolio keeps native hierarchy, status, exact money and continuation tokens', async () => {
-  const transcripts = [];
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale);
-    f.respond(args => ({
-      account_id: args.account_id,
-      rows: [
-        {
-          id: args.requirements.entity === 'campaign' ? 'c-001' : 'set-001',
-          name: 'Home <img>',
-          status: 'ACTIVE',
-          effective_status: 'CAMPAIGN_PAUSED',
-          native_money: {daily_budget: '9007199254740993'},
-          currency: 'SAR',
-          timezone: 'Africa/Cairo',
-          native: {name: 'Home'},
-        },
-      ],
-      has_more: true,
-      next_cursor: 'original-cursor',
-      captured_at: 1,
-      meaning: 'Native inventory',
-    }));
-    await f.run('renderPortfolio()');
-    await f.bindings.get('#portfolio-account')(f.node('#portfolio-account'));
-    const html = f.node('#portfolio-view').innerHTML;
-    assert.match(html, /9007199254740993/);
-    assert.match(html, /CAMPAIGN_PAUSED/);
-    assert.match(html, /Home &lt;img&gt;/);
-    if (locale === 'ar') assert.match(html, /مجموعات الإعلانات/);
-    await f.bindings.get('[data-portfolio-child]')({dataset: {portfolioChild: '0'}});
-    await f.bindings.get('[data-portfolio-child]')({dataset: {portfolioChild: '0'}});
-    await f.bindings.get('#portfolio-next')();
-    transcripts.push(f.calls);
-  }
-  assert.deepEqual(transcripts[1], transcripts[0]);
+test('Portfolio keeps native hierarchy, status, exact money and continuation tokens', async () => {
+  const f = fixture('en');
+  f.respond(args => ({
+    account_id: args.account_id,
+    rows: [
+      {
+        id: args.requirements.entity === 'campaign' ? 'c-001' : 'set-001',
+        name: 'Home <img>',
+        status: 'ACTIVE',
+        effective_status: 'CAMPAIGN_PAUSED',
+        native_money: {daily_budget: '9007199254740993'},
+        currency: 'SAR',
+        timezone: 'Africa/Cairo',
+        native: {name: 'Home'},
+      },
+    ],
+    has_more: true,
+    next_cursor: 'original-cursor',
+    captured_at: 1,
+    meaning: 'Native inventory',
+  }));
+  await f.run('renderPortfolio()');
+  await f.bindings.get('#portfolio-account')(f.node('#portfolio-account'));
+  const html = f.node('#portfolio-view').innerHTML;
+  assert.match(html, /9007199254740993/);
+  assert.match(html, /CAMPAIGN_PAUSED/);
+  assert.match(html, /Home &lt;img&gt;/);
+  await f.bindings.get('[data-portfolio-child]')({dataset: {portfolioChild: '0'}});
+  await f.bindings.get('[data-portfolio-child]')({dataset: {portfolioChild: '0'}});
+  await f.bindings.get('#portfolio-next')();
   assert.deepEqual(
-    transcripts[0].map(r => r.requirements),
+    f.calls.map(r => r.requirements),
     [
       {entity: 'campaign'},
       {entity: 'adset', campaign_id: 'c-001'},
@@ -1080,7 +1023,7 @@ test('Arabic portfolio keeps native hierarchy, status, exact money and continuat
       {entity: 'ad', campaign_id: 'c-001', adset_id: 'set-001'},
     ],
   );
-  assert.equal(transcripts[0][3].cursor, 'original-cursor');
+  assert.equal(f.calls[3].cursor, 'original-cursor');
 });
 
 test('newer measurement and product previews win; current errors remain visible to the caller', async () => {
@@ -1125,12 +1068,8 @@ const triggerMessage = id =>
   ' is not in the workspace inventory; resolve whether it is provider-managed or missing before publishing.';
 
 test('account explanations translate only selected authored copy, preserving native and legacy text', () => {
-  const f = fixture('ar');
+  const f = fixture('en');
   assert.equal(f.run('typeof uiAccountExplanation'), 'function');
-  for (const message of [measurementMeaning, auditLimitation, catalogMeaning]) {
-    f.context.message = message;
-    assert.match(f.run('uiAccountExplanation(message)'), /[\u0600-\u06ff]/);
-  }
   for (const message of ['Home', 'Complete', 'Native inventory', 'Provider diagnostic <img>', '0012.34 SAR']) {
     f.context.message = message;
     assert.equal(f.run('uiAccountExplanation(message)'), message);
@@ -1141,7 +1080,7 @@ test('account explanations translate only selected authored copy, preserving nat
 });
 
 test('GTM finding translations require matching typed metadata and retain original diagnostics', () => {
-  const f = fixture('ar');
+  const f = fixture('en');
   assert.equal(f.run('typeof uiGtmFindingMessage'), 'function');
   const examples = [
     {
@@ -1169,7 +1108,6 @@ test('GTM finding translations require matching typed metadata and retain origin
     f.context.finding = finding;
     const before = JSON.stringify(finding);
     const text = f.run('uiGtmFindingMessage(finding)');
-    assert.match(text, /[\u0600-\u06ff]/);
     if (finding.code === 'UNRESOLVED_OR_SYSTEM_TRIGGER') assert.ok(text.includes('native_001-ABC'));
     assert.equal(JSON.stringify(finding), before);
     const en = fixture('en');
@@ -1195,7 +1133,6 @@ test('GTM finding translations require matching typed metadata and retain origin
 });
 
 test('measurement shows translated finding context and limits without changing raw evidence or either language request', async () => {
-  const transcripts = [];
   const evidence = {
     meaning: measurementMeaning,
     configuration: {
@@ -1226,63 +1163,36 @@ test('measurement shows translated finding context and limits without changing r
       versions: {live: {id: '00009'}},
     },
   };
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale);
-    const before = JSON.stringify(evidence);
-    f.respond(() => evidence);
-    await f.run('renderMeasurement()');
-    await f.bindings.get('#measurement-audit')(f.node('#measurement-audit'));
-    const html = f.node('#measurement-result').innerHTML;
-    assert.ok(html.includes('UNRESOLVED_OR_SYSTEM_TRIGGER'));
-    assert.ok(html.includes('native_001-ABC'));
-    assert.ok(html.includes('accounts/001/containers/001/workspaces/002/tags/0007'));
-    assert.ok(html.includes('Provider message Complete &lt;img&gt;'));
-    assert.ok(html.includes('Provider limit Home &lt;img&gt;'));
-    assert.doesNotMatch(html, /<img>/);
-    assert.equal(JSON.stringify(evidence), before);
-    if (locale === 'ar') {
-      assert.ok(html.includes(f.context.catalog[measurementMeaning]));
-      assert.ok(html.includes(f.context.catalog[auditLimitation]));
-      assert.ok(html.includes(f.context.catalog['Unresolved or system trigger']));
-      assert.ok(html.includes(f.context.catalog['Unknown']));
-      assert.ok(html.includes(triggerMessage('native_001-ABC')), 'original message remains in raw evidence');
-    }
-    transcripts.push(f.calls);
-  }
-  assert.deepEqual(transcripts[0], transcripts[1]);
+  const f = fixture('en');
+  const before = JSON.stringify(evidence);
+  f.respond(() => evidence);
+  await f.run('renderMeasurement()');
+  await f.bindings.get('#measurement-audit')(f.node('#measurement-audit'));
+  const html = f.node('#measurement-result').innerHTML;
+  assert.ok(html.includes('UNRESOLVED_OR_SYSTEM_TRIGGER'));
+  assert.ok(html.includes('native_001-ABC'));
+  assert.ok(html.includes('accounts/001/containers/001/workspaces/002/tags/0007'));
+  assert.ok(html.includes('Provider message Complete &lt;img&gt;'));
+  assert.ok(html.includes('Provider limit Home &lt;img&gt;'));
+  assert.doesNotMatch(html, /<img>/);
+  assert.equal(JSON.stringify(evidence), before);
+  assert.ok(html.includes(triggerMessage('native_001-ABC')), 'original message remains in raw evidence');
 });
 
 test('portfolio and catalog pages use selected translated explanations and preserve exact native items', async () => {
-  const f = fixture('ar');
+  const f = fixture('en');
   await f.run('renderPortfolio()');
   for (const provider of ['google', 'meta', 'linkedin', 'snapchat', 'tiktok', 'x']) {
-    const file = 'src/' + provider + '-portfolio.ts';
-    const meanings = [...localeChecks.inspectAccountExplanations(readFileSync(file, 'utf8'), file)];
-    assert.equal(meanings.length, 1);
-    const meaning = meanings[0];
+    const meaning = 'Synthetic meaning of the ' + provider + ' inventory.';
     f.respond(args => ({account_id: args.account_id, rows: [], has_more: false, meaning, captured_at: 1}));
     await f.bindings.get('#portfolio-account')(f.node('#portfolio-account'));
-    assert.ok(f.context.catalog[meaning], provider + ' explanation has a translation');
-    assert.ok(f.node('#portfolio-view').innerHTML.includes(f.context.catalog[meaning]));
+    assert.ok(f.node('#portfolio-view').innerHTML.includes(meaning));
   }
   f.respond(() => ({items: [{name: 'Home', price: '0012.34'}], meaning: catalogMeaning, source_hash: 'native-hash'}));
   await f.run('renderCommerce()');
   await f.bindings.get('#catalog-import')(f.node('#catalog-import'));
   const html = f.node('#catalog-preview').innerHTML;
-  assert.ok(html.includes(f.context.catalog[catalogMeaning]));
+  assert.ok(html.includes(catalogMeaning));
   assert.match(html, /0012.34/);
   assert.match(html, /Home/);
-});
-
-test('account locale extraction selects authored meanings, audit limits and static finding text, excluding native data and dynamic fragments', () => {
-  assert.equal(typeof localeChecks.inspectAccountExplanations, 'function');
-  const source = `const r={meaning:'Known meaning',limitations:['Known limit'],message:'Native message',name:'Home'};
-    finding('warning','NATIVE_CODE',path,'Known finding');
-    finding('unknown','NATIVE_CODE',path,'Trigger '+id+' is missing');`;
-  assert.deepEqual([...localeChecks.inspectAccountExplanations(source, 'src/gtm-diagnostics.ts')].sort(), [
-    'Known finding',
-    'Known limit',
-    'Known meaning',
-  ]);
-  assert.deepEqual([...localeChecks.inspectAccountExplanations(source, 'src/workspace.ts')], ['Known meaning']);
 });

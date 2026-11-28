@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
 import {downloadDriveMedia, MAX_MEDIA_BYTES} from '../src/drive-media.js';
 import {readMediaBody} from '../src/media-buffer.js';
 import {downloadMediaLink, type LinkRequest} from '../src/media-link.js';
@@ -11,7 +10,7 @@ import {Registry} from '../src/catalog.js';
 import {MirrorService} from '../src/service.js';
 import {NativeTransport} from '../src/transport.js';
 import {MediaSources} from '../src/media-sources.js';
-import {MirrorError, errorResult} from '../src/errors.js';
+import {MirrorError} from '../src/errors.js';
 import {createHttpApp} from '../server/http-app.js';
 import type {Actor} from '../src/types.js';
 import {listenForFetch} from './http-listener.js';
@@ -21,19 +20,11 @@ import {confirmationPage, counting, drive, file, html, png, share, type Reply} f
 /**
  * R2.5 field fix r25-media-drive-large, item 2 (2026-11-19): what a refused Drive download says. DRIVE_FILE_UNAVAILABLE
  * names why in a closed `reason` (not_shared, download_quota, flagged, unrecognized_page); a file that is too large says
- * "too large" with its size and the maximum (size_bytes when AMCP knows it, maximum_bytes); and every sentence has its
- * Arabic. All pages and sizes are synthetic and written by hand.
+ * "too large" with its size and the maximum (size_bytes when AMCP knows it, maximum_bytes). All pages and sizes are
+ * synthetic and written by hand.
  */
 const key = Buffer.alloc(32, 52).toString('base64'),
-  operator: Actor = {tenantId: 't', userId: 'u', role: 'operator'},
-  catalog = JSON.parse(readFileSync('web/locales/ar.json', 'utf8')) as Record<string, string>,
-  slots = (text: string) =>
-    [...text.matchAll(/\{([a-zA-Z][a-zA-Z0-9_]*)\}/g)]
-      .map(m => m[1])
-      .sort()
-      .join(',');
-/** What a message says in the catalog's key space: the template of a parameterized message, else the message itself. */
-const keyOf = (e: MirrorError) => e.localization?.key ?? e.message;
+  operator: Actor = {tenantId: 't', userId: 'u', role: 'operator'};
 /** The refusal a promise ends in; anything else, including success, fails the test. */
 async function refusal(run: Promise<unknown>): Promise<MirrorError> {
   try {
@@ -474,41 +465,7 @@ test('prepare with a sign-in redirect says the file is not shared, as a refusal 
   }
 });
 
-test('every sentence a refused download or a too-large file says has its Arabic, with the same slots', async () => {
-  const errors: MirrorError[] = [];
-  for (const [, replies] of reasons) errors.push(await refusal(downloadDriveMedia(share, drive(...replies).fetcher)));
-  errors.push(
-    await refusal(
-      downloadDriveMedia(
-        share,
-        drive(() => body(MAX_MEDIA_BYTES + 1, {'Content-Length': String(MAX_MEDIA_BYTES + 1)}).response).fetcher,
-      ),
-    ),
-  );
-  errors.push(await refusal(downloadDriveMedia(share, drive(() => body(MAX_MEDIA_BYTES + 1).response).fetcher)));
-  // A download whose place in the shared media budget lapsed has a sentence of its own (fix round 2, S4-1).
-  const lapsed = {
-    write() {
-      throw new MirrorError('MEDIA_ADMISSION_LOST', 'Fixture');
-    },
-    finish: () => Buffer.alloc(0),
-  };
-  errors.push(await refusal(readMediaBody(new Response(new Uint8Array(png)), MAX_MEDIA_BYTES, lapsed)));
-  const sentences = new Set<string>();
-  for (const e of errors) {
-    sentences.add(keyOf(e));
-    // A remedy is a sentence the website shows as well.
-    sentences.add(errorResult(e, 'request', 1).error.remedy.action);
-  }
-  assert.ok(sentences.size >= 12, 'sentences: ' + [...sentences].join(' | '));
-  for (const sentence of sentences) {
-    assert.ok(Object.hasOwn(catalog, sentence), 'no Arabic for: ' + sentence);
-    assert.equal(slots(catalog[sentence]!), slots(sentence), 'the slots of the Arabic differ: ' + sentence);
-    assert.match(catalog[sentence]!, /[؀-ۿ]/, 'the Arabic has no Arabic letters: ' + sentence);
-  }
-});
-
-test('the website carries a parameterized refusal’s template and values, so its Arabic can fill them in', async () => {
+test('the answer carries a parameterized refusal’s template and values', async () => {
   const master = Buffer.alloc(32, 53).toString('base64'),
     password = 'synthetic-test-password-only',
     origin = 'https://amcp.shop',
@@ -542,7 +499,6 @@ test('the website carries a parameterized refusal’s template and values, so it
       size: mebibytes(MAX_MEDIA_BYTES + 1),
       maximum: mebibytes(MAX_MEDIA_BYTES),
     });
-    assert.ok(Object.hasOwn(catalog, answer.error.message_localization.key));
     assert.equal(
       answer.error.message,
       answer.error.message_localization.key

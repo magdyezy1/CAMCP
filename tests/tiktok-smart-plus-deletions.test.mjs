@@ -8,7 +8,6 @@ import {saveSpendPolicy} from '../dist/src/spend-policy.js';
 import {approveReview} from '../dist/src/write-approval.js';
 import {applyExecutionRisk} from '../dist/src/execution-risk.js';
 import {familyOf} from '../dist/src/reviewed-families.js';
-import {readFileSync} from 'node:fs';
 import {assertRefused} from './helpers/assert-refused.mjs';
 
 /**
@@ -212,17 +211,14 @@ function fixture({deleted = 'listed', reply = '', mode = '', readBack} = {}) {
   };
 }
 const reads = f => f.requests.filter(r => r.startsWith('GET '));
-/** The Arabic catalogue: a deletion's effect sentence is shown in both languages. */
-const arabic = JSON.parse(readFileSync('web/locales/ar.json', 'utf8'));
 /**
  * The effect of a deletion says what TikTok's pages say of the children (lead review, 2026-11-21): they are not deleted
- * themselves, can no longer change status, and read their parent's deletion; and it has its Arabic.
+ * themselves, can no longer change status, and read their parent's deletion.
  */
 const effectSays = (impact, words) => {
   assert.match(impact.effect, /AMCP cannot undo a deletion/);
   for (const w of words) assert.ok(impact.effect.includes(w), w + ' in ' + impact.effect);
   assert.doesNotMatch(impact.effect, /are deleted or stop/);
-  assert.equal(typeof arabic[impact.effect], 'string', 'Arabic for: ' + impact.effect);
   // Its source is the kind's own status page (lead review S3-3).
   assert.match(
     impact.source,

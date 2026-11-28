@@ -30,14 +30,14 @@ paused at the owner's 2026-10-04 direction; this command starts no hosted workfl
   site's certificate or headers. It is required where security software injects a script into plain-HTTP pages: the
   runner counts that script as external egress and fails every case. It combines with `--kinds` and `--qualification`.
 - `results.json` carries a `summary`: distinct scenarios (a fixture kind on a route), fixture kinds, presentation
-  variants, WCAG rules left incomplete or violated per rule (intermediate states included), Arabic leaks per route,
-  write-journey outcomes, synthetic and provider writes, focus rings measured, and the run's duration against the
-  budget. Cite these figures, not the headline case count.
+  variants, WCAG rules left incomplete or violated per rule (intermediate states included), write-journey outcomes,
+  synthetic and provider writes, focus rings measured, and the run's duration against the budget. Cite these figures,
+  not the headline case count.
 
-## Synthetic write journeys, Arabic leak probe and focus contrast (QA-03)
+## Synthetic write journeys and focus contrast (QA-03)
 
 Owner decision D26 lets the browser fixture accept its own synthetic mutations. Three fixture kinds run at 320 and
-1280 pixels in English and Arabic, light appearance only, to bound runtime:
+1280 pixels, light appearance only, to bound runtime:
 
 - `write-journey` (`/campaigns`): for each outcome (accepted, uncertain, refused) a saved one-step plan is prepared,
   reviewed, refused without consent (the refusal is announced; nothing is sent), consented and executed. Accepted
@@ -56,28 +56,10 @@ existing invariant is unchanged: zero provider writes and zero external egress p
 must report zero synthetic writes. `tests/browser-synthetic-writes.test.mjs` runs the same journeys over the fixture's
 HTTP website without a browser, so the default suite covers them.
 
-Every Arabic case, including the shell-chrome and version-skew cases, runs a rendered leak probe
-(`tools/browser-arabic-leaks.mjs`). It counts visible text nodes in `main` with two or more Latin words that
-`tools/arabic-literal-allowlist.json` does not cover. Selectors there keep text literal (`code`, `bdi`, `dir=ltr`,
-`data-native` and similar), and terms list brand, provider and format names. User and provider values are marked
-`data-native` where they render. Open dialogs and shown status messages are probed at intermediate states and
-reported per state. `tools/arabic-leak-baseline.json` holds a per-route limit that may only go down. Home
-(`/dashboard`), Connections, Campaigns, Reports, Capabilities and Measurement are critical routes held at zero. A
-route without a limit is report-only. After a passing run, `node tools/browser-arabic-leaks.mjs --ratchet
-.runtime/<run>/results.json --write` lowers limits to the measured maximum and adds new routes. It refuses to absorb
-a rise.
-
-Provenance: the committed limits are those of the first passing full qualification after the wave 1, 2 and 3a merges
-([Wave 3a integration qualification](records/LOCAL-BROWSER-QA-HISTORY-2026-10.md#wave-3a-integration-qualification-2026-10-16)); the full qualification after the wave 3b merges
-([Wave 3b integration qualification](records/LOCAL-BROWSER-QA-HISTORY-2026-10.md#wave-3b-integration-qualification-2026-10-17)) measured each of the 92 routes at
-exactly its limit. A limit that fails is now a regression from a measured state. Two known gaps make the counts a
-lower bound: the allow-list skips `option` elements (closed select options are not visible text nodes, so they are
-never probed) and every `bdi`, not only `bdi[data-native]`.
-
 Every case also focuses the skip link, a sidebar link, a primary button, a form field, the landing page's closing call
 to action and a focusable command block in its own appearance. It requires each focus ring to reach 3:1 against the
 opaque surface behind it, with the worst gradient stop counting (WCAG 1.4.11). A focused control with no outline and no
-shadow fails. Accessibility semantics, the pinned WCAG rules (when configured) and the leak probe also run after a
+shadow fails. Accessibility semantics and the pinned WCAG rules (when configured) also run after a
 dialog opens, an alert is shown and an outcome renders in the write journeys. Report panels and evidence controls use
 the theme focus colour.
 
@@ -98,7 +80,7 @@ unmirrored, with half the icon's height of clear space and 4.5:1 against what is
 opened and measured, and print must show no White lockup. The not-found page (a real 404) is a case of its own, and
 About, Privacy and the not-found page are also read without JavaScript, where `prefers-color-scheme` alone picks the
 variant. The first screen of landing, sign-in, workspace, About, Privacy and not found, at 320 and 1,280 px in both
-languages and themes, is saved under `screens/` in the run's output directory.
+themes, is saved under `screens/` in the run's output directory.
 
 The qualification records of waves 2 to 4a below stay where they were written. Record the next run in
 `docs/records/` (for example `QUALIFICATION-<wave>-<date>.md`, with its revision, digests and figures) and link
@@ -119,57 +101,50 @@ The runner selects its cases across 31 distinct page paths, including light/dark
 populated/refusal/recovery cases documented below. The exact case count is the `total` field of each run's
 `results.json`; cite that record rather than a number retyped here. Its initial page selection covers:
 
-- About Us and the public landing page at 320, 375, 768 and 1280 CSS pixels in English and Arabic.
+- About Us and the public landing page at 320, 375, 768 and 1280 CSS pixels.
 - Sign-in and signup at 320 and 1280 pixels (sign-in also at 375 and 768, where a visible About link and visible
-  Privacy and Terms links are asserted), and the static Terms and Data deletion pages (`?lang=`, one script, the
-  published contact) at 320 and 1280 pixels, in both selected languages.
-- The complete standalone privacy policy at all four widths in English and Arabic. Actual language
-  links, skip focus, ten sections and the original published date are checked. Both versions remain
-  complete static HTML without login or JavaScript; the optional pre-style appearance script does not supply policy content.
-- Eighteen workspace views with an empty synthetic owner workspace, in both selected languages at
+  Privacy and Terms links are asserted), and the static Terms and Data deletion pages (one script, the published
+  contact) at 320 and 1280 pixels.
+- The complete standalone privacy policy at all four widths. Skip focus, ten sections, the original published date and
+  the absence of any language link are checked. It remains complete static HTML without login or JavaScript; the
+  optional pre-style appearance script does not supply policy content.
+- Eighteen workspace views with an empty synthetic owner workspace, at
   320 and 1280 pixels: home, campaigns, reports, report builder, operations, capabilities, report
   library, report pack, monitors, portfolio, measurement, schedules, profiles, connections,
   connectors, settings, account and audit activity.
-- The members-only Help page (`/help`, DOC-03), signed in, which shows the owner guide in the interface language, at
-  all four widths in English and Arabic.
+- The members-only Help page (`/help`, DOC-03), signed in, which shows the owner guide, at all four widths.
 - The members-only component state page (`/design-system`, V2-WEB-02; `--kinds components`), signed in on an empty
-  workspace, at all four widths in English and Arabic and in both themes: every component in every state, driven with
+  workspace, at all four widths and in both themes: every component in every state, driven with
   real keys (chips, tabs, the searchable list, the scope tree, the table's column chooser and density toggle, the dialog
   and side sheet with an inert page and focus returned, toasts that never take focus), target sizes of 24 pixels (44 for a
-  primary action), the one focus ring, forced colours and the Arabic leak probe on the page and in its five states.
-- The report PDF export (`--kinds report-pdf-export`, P2B-02), at 1280 pixels in English and Arabic: a report whose
-  provider names carry a combining mark directly after a space and after a no-break space, in Latin and in Arabic, is run
+  primary action), the one focus ring and forced colours on the page and in its five states.
+- The report PDF export (`--kinds report-pdf-export`, P2B-02), at 1280 pixels: a report whose
+  provider names carry a combining mark directly after a space and after a no-break space, in Latin and in Arabic script, is run
   through the editor and the worker and exported with the report pack page's own PDF button, in both PDF languages. Each
   download must be a PDF that opens (`tests/helpers/pdf-structure.mjs`) and carry the entities' names as the provider sent
   them; `tests/report-pdf-export-site.test.mjs` runs the same exports over HTTP without a browser.
 - Reviewer pass (`--kinds reviewer`): an invited test account opens each `testAccount` route and `/help` at 320 and
-  1280 pixels in both languages; its navigation lists only those, no API response fails while a page loads, and Help
+  1280 pixels; its navigation lists only those, no API response fails while a page loads, and Help
   lands on Home; `tests/reviewer-page-apis.test.mjs` checks their scripts against the test-account gate.
 - Original Snapchat top-snap references, selected WooCommerce products and Meta supplied-product
-  comparisons at all four widths in English and Arabic, using actual served controllers and APIs.
-- Deploy version skew (WEB-04) at 375 and 1280 pixels in English and Arabic: a tab opened on Connections sees its
+  comparisons at all four widths, using actual served controllers and APIs.
+- Deploy version skew (WEB-04) at 375 and 1280 pixels: a tab opened on Connections sees its
   asset snapshot answer 409, opens `/reports`, must show "AMCP was updated" with **Reload page** (never "Try
   again"), and the reload must open the page.
-- Shell chrome (WEB-05) on Home, Capabilities and the report builder at 851, 1024, 1150 and 1280 pixels in English
-  and Arabic: every top-bar control stays inside one 78-pixel row, the avatar is square, the page never scrolls
-  sideways, the workspace name takes its own direction (`dir="auto"`, right-to-left for an Arabic name), and Arabic
-  state badges carry Arabic words.
-- The shell itself (V2-WEB-03; `--kinds shell`), signed in on an empty workspace, in both languages and both themes
+- Shell chrome (WEB-05) on Home, Capabilities and the report builder at 851, 1024, 1150 and 1280 pixels: every top-bar
+  control stays inside one 78-pixel row, the avatar is square, the page never scrolls sideways, and the workspace name
+  takes its own direction (`dir="auto"`, so a name in Arabic script starts at its own first word).
+- The shell itself (V2-WEB-03; `--kinds shell`), signed in on an empty workspace, in both themes
   (`AMCP_QA_SHELL_CASES` and `AMCP_QA_SHELL_MATCH` narrow a development run): the one-row header and the end-edge
   drawer at 320, 375 and 768 pixels, with the logo at the start edge and never mirrored; the neutral sidebar, its seven
   groups and one glyph per link at 1280; no clipped link and a reachable footer at 800 pixels of height; the rail and its
   memory across routes and reloads; loading with the page's script and data held (the shell and header stay, one
   skeleton, focus lands on the heading, a late answer never paints over a newer route, a slow or failed Home feed stays
   in its panel); the toast above the page, an error toast that stays until dismissed, a failed page's way back to its parent
-  and the empty states' one action; the Arabic refusal chunks (`early-server-error-ar`, R25 ar-lazy, ar-answers: a
-  refusal answering the report builder's first data call, its sentence in either chunk, with the chunks held, refused
-  or not needed, never in English); and the logo's
-  variant under forced colours on the workspace, a policy page and the connection result. The reviewer pass covers the
-  access gates.
+  and the empty states' one action; and the logo's variant under forced colours on the workspace, a policy page and
+  the connection result. The reviewer pass covers the access gates.
 
-Every empty-workspace route must also open pristine (`uiHasUnsavedEdits()` is false, so a language switch asks
-nothing), and in Arabic `/dashboard`, `/reports`, `/capabilities` and `/reporting-overview` show no `.status` badge
-made only of Latin text.
+Every empty-workspace route must also open pristine (`uiHasUnsavedEdits()` is false, so leaving it asks nothing).
 
 Cases check one visible page heading, keyboard skip links, narrow navigation opening, Tab/Shift+Tab
 boundaries, Escape focus restoration and switching from an open drawer to workspace search. They
@@ -197,9 +172,9 @@ source change does not qualify that change; run again at the clean committed sou
 
 The October 4 run uses local Chromium 148.0.7778.96 and Playwright 1.62.1 with an explicit existing
 test executable. It establishes those observed local cases. It does not establish another browser,
-touch device, assistive technology, complete Arabic editorial acceptance, production deployment,
+touch device, assistive technology, production deployment,
 live provider acceptance or current Linux/Docker qualification. The screen-reader and touch acceptance is the finite
-manual protocol of ACC-07 ([assistive-technology acceptance](acceptance/ASSISTIVE-TECHNOLOGY.md): 28 sessions, none
+manual protocol of ACC-07 ([assistive-technology acceptance](acceptance/ASSISTIVE-TECHNOLOGY.md): 14 sessions, none
 recorded yet); its `serve` command starts these same synthetic fixture kinds for a person to use.
 
 The checks apply the [W3C reflow guidance](https://www.w3.org/WAI/WCAG22/Understanding/reflow.html),
@@ -216,9 +191,9 @@ All selected public/workspace and populated/refusal journeys run in both light a
 ## Pending rendered journeys
 
 - The multi-provider measurement ledger (MSR-03): the rendered `measurement-ledger` kind covers the TikTok and Snapchat
-  choices in both languages and appearances at 320 to 1280 pixels
+  choices in both appearances at 320 to 1280 pixels
   ([Wave 3b local remainders](records/LOCAL-BROWSER-QA-HISTORY-2026-10.md#wave-3b-local-remainders-2026-10-17)). Choosing a Meta pixel or dataset or a Search
-  Console site in the ledger task is covered in English and Arabic by the DOM fixture tests
+  Console site in the ledger task is covered by the DOM fixture tests
   (`tests/measurement-ledger-ui.test.mjs`), and the Adjust adapter by the backend tests
   (`tests/measurement-ledger-providers.test.mjs`); this runner covers neither yet.
 

@@ -14,8 +14,7 @@ How a build is qualified and its record kept, the provenance of generated artifa
 - **Stages.** The deterministic freshness gates run first: TypeScript build, release identity, format check, the
   test-oracle ratchet (`check:oracles`), the `generate:*` checks (the Google bid-field and Cloudflare range checks
   included), `provenance:check` ([generated-artifact provenance](#generated-artifacts-and-catalog-provenance-arc-03)),
-  `report -- --check`, `contracts:check`, `contracts:actions:check`, `docs:index:check`, the Arabic chunk check
-  (`locale_chunks_check`: `node tools/locale-chunks.mjs`, read-only, about 15 seconds) and the architecture ratchet
+  `report -- --check`, `contracts:check`, `contracts:actions:check`, `docs:index:check` and the architecture ratchet
   (`architecture:check`, [architecture](../review/ARCHITECTURE.md#8-architecture-ratchet)). The full profile then probes
   FFmpeg and ffprobe, runs the suite with
   `AMCP_REQUIRE_FFMPEG=true`, the capture tests, the mutant catalogue (`mutant_catalogue`), the wire-contract sweep, the
@@ -80,7 +79,7 @@ How a build is qualified and its record kept, the provenance of generated artifa
   change to any `web/` file selects it), a small critical set, prints selected and possible counts, runs the selection in batches of 60 files so that a long one fits any host's command line, and appends the freshness checks when `src/`,
   `server/`, `tools/`, `docs/`, `generated/`, `codegen/` or `.mirror/` change. It also selects the suites that list
   their inputs when they run (`dynamicSuites`): `tests/mutants.test.mjs` for a catalogued module or killing test,
-  `tests/web-locale-chunks.test.mjs` for `web/` and backend sources, `tests/storage-boundary.test.mjs` for `src/`
+  `tests/storage-boundary.test.mjs` for `src/`
   and `server/` modules, and `tests/root-independent-cli.test.mjs` for any test, `tools/`, `server/`, `src/` or
   `deploy/` file. Every test that marks itself `// always-run: <reason>` in its leading comments is selected whatever
   changed, once anything has: those tests list `src/`, `server/` or `web/` or count across many files, so no import
@@ -121,8 +120,8 @@ How a build is qualified and its record kept, the provenance of generated artifa
 
 `npm run provenance` (`tools/generated-provenance.mjs`) lists every tracked generated artifact: all of `generated/`,
 the captured catalog, the action ledger, `docs/CONTRACTS.md`, the tracked report under `.mirror/REPORTS`, the
-generated guides, the architecture ratchet's baseline (`docs/review/architecture-baseline.json`), the Arabic catalog
-chunks (`web/locales/ar/`) and the website ratchets' baselines (`tools/web-markup-baseline.json`,
+generated guides, the architecture ratchet's baseline (`docs/review/architecture-baseline.json`), the website
+ratchets' baselines (`tools/web-markup-baseline.json`,
 `tools/web-colour-baseline.json`, `tools/web-route-bytes-baseline.json`; `check-web` and their tests compare them), the
 redirect stubs of moved documents (`docs/moved.json`), the documentation freeze's baseline
 (`tools/docs-lint-baseline.json`), the status page (`docs/STATUS.md`) and the findings register's two views

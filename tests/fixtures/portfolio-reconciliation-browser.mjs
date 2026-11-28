@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import path from 'node:path';
 
 export async function exercisePortfolioComparison({page, site, workflow, locale, output, id, result, before, checks}) {
@@ -11,8 +10,7 @@ export async function exercisePortfolioComparison({page, site, workflow, locale,
   await form.locator('button[type=submit]').click();
   await page.locator('#portfolio-heading').waitFor();
   assert.equal(site.counts().nativeReads - before.nativeReads, 1);
-  const catalog = JSON.parse(fs.readFileSync('web/locales/ar.json', 'utf8')),
-    reason = 'Google returned inconsistent account metadata or an unordered inventory continuation.';
+  const reason = 'Google returned inconsistent account metadata or an unordered inventory continuation.';
   const responseFor = () =>
     page.waitForResponse(
       r =>
@@ -85,7 +83,7 @@ export async function exercisePortfolioComparison({page, site, workflow, locale,
     const alert = page.locator('#portfolio-comparison [role=alert]');
     await alert.waitFor();
     const shown = await alert.innerText();
-    assert.ok(shown.includes(locale === 'ar' ? catalog[reason] : reason));
+    assert.ok(shown.includes(reason));
     assert.ok(shown.includes(body.meta.requestId));
     assert.equal(site.counts().nativeReads - before.nativeReads, 2);
     await page.waitForTimeout(6600);

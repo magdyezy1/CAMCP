@@ -1,32 +1,20 @@
 // QA-03: the browser qualification's checks that do not need a browser: run options (axe mandatory in qualification
-// mode), the honest run summary, the rendered Arabic leak classifier and its ratchet, and focus-indicator contrast.
-// The rendered runner (tools/browser-workflow-qa.mjs) applies the same functions to real pages.
+// mode), the honest run summary and focus-indicator contrast. The rendered runner (tools/browser-workflow-qa.mjs)
+// applies the same functions to real pages.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {browserQaArguments, runFixtureLanes, summarizeBrowserEvidence} from '../tools/browser-qualification.mjs';
-import {
-  arabicLeakFindings,
-  leakRatchet,
-  ratchetLeakBaseline,
-  leakedWords,
-  readLeakAllowlist,
-  readLeakBaseline,
-} from '../tools/browser-arabic-leaks.mjs';
 import {
   contrastRatio,
   cssColours,
   focusIndicatorFindings,
   focusIndicatorProblems,
 } from '../tools/browser-accessibility.mjs';
-import {removeTestDirectory} from '../dist/tests/temp.js';
 
 const kinds = ['empty', 'write-journey', 'spend-policy-edit', 'export-outcomes'];
-const allowlist = readLeakAllowlist();
-const catalog = JSON.parse(fs.readFileSync('web/locales/ar.json', 'utf8'));
 
 test('run options: an output directory, a development subset, or a qualification with the pinned axe engine', () => {
   assert.deepEqual(browserQaArguments(['--output-dir', '.runtime/x'], {}, kinds), {
@@ -94,7 +82,7 @@ test('the runner exits non-zero before any browser or output when --qualificatio
   assert.equal(fs.existsSync(output), false, 'nothing is created');
 });
 
-test('the summary reports distinct scenarios, variants, incomplete rules per rule and leaks per route', () => {
+test('the summary reports distinct scenarios, variants and incomplete rules per rule', () => {
   const wcag = (incomplete, violations = []) => ({
     incomplete: incomplete.map(id => ({id})),
     violations: violations.map(id => ({id})),
@@ -107,12 +95,10 @@ test('the summary reports distinct scenarios, variants, incomplete rules per rul
       {
         kind: 'empty',
         route: '/dashboard',
-        locale: 'ar',
+        locale: 'en',
         width: 320,
         appearance: 'dark',
         passed: true,
-        leak_route: '/dashboard',
-        arabic_leaks: {count: 0},
         wcag_initial: wcag(['color-contrast']),
         wcag_final: wcag(['color-contrast', 'aria-valid-attr-value']),
         focus_indicators: [
@@ -123,11 +109,9 @@ test('the summary reports distinct scenarios, variants, incomplete rules per rul
       {
         kind: 'empty',
         route: '/reports',
-        locale: 'ar',
+        locale: 'en',
         width: 1280,
         passed: false,
-        leak_route: '/reports',
-        arabic_leaks: {count: 2},
         focus_indicators: [
           {measured: true, passed: false},
           {measured: false, reason: 'no_indicator'},
@@ -136,22 +120,18 @@ test('the summary reports distinct scenarios, variants, incomplete rules per rul
       {
         kind: 'write-journey',
         route: '/campaigns',
-        locale: 'ar',
+        locale: 'en',
         width: 1280,
         appearance: 'light',
         passed: true,
-        leak_route: 'write-journey /campaigns',
-        arabic_leaks: {count: 1},
         synthetic_writes: 2,
         provider_writes: 0,
         write_journeys: [{outcome: 'accepted'}, {outcome: 'uncertain'}, {outcome: 'refused'}],
-        intermediate_states: [
-          {state: 'review-open', wcag: wcag(['color-contrast'], ['region']), arabic_leaks: {count: 2}},
-        ],
+        intermediate_states: [{state: 'review-open', wcag: wcag(['color-contrast'], ['region'])}],
       },
     ],
   };
-  const summary = summarizeBrowserEvidence(evidence, {critical_routes: ['/dashboard', '/reports', '/measurement']});
+  const summary = summarizeBrowserEvidence(evidence);
   assert.equal(summary.total, 4);
   // D26: the run's duration against the qualification runtime budget (75 minutes proposed, pending the owner).
   assert.deepEqual(
@@ -159,11 +139,11 @@ test('the summary reports distinct scenarios, variants, incomplete rules per rul
     [59.5, 75, true],
   );
   // Review fix: the budget is configurable until the owner sets it; an invalid value is refused, never ignored.
-  const tight = summarizeBrowserEvidence(evidence, {critical_routes: []}, {AMCP_QA_RUNTIME_BUDGET_MINUTES: '50'});
+  const tight = summarizeBrowserEvidence(evidence, {AMCP_QA_RUNTIME_BUDGET_MINUTES: '50'});
   assert.deepEqual([tight.runtime_budget_minutes, tight.within_runtime_budget], [50, false]);
   for (const value of ['0', '75.5', 'ninety', '601'])
     assert.throws(
-      () => summarizeBrowserEvidence(evidence, {critical_routes: []}, {AMCP_QA_RUNTIME_BUDGET_MINUTES: value}),
+      () => summarizeBrowserEvidence(evidence, {AMCP_QA_RUNTIME_BUDGET_MINUTES: value}),
       /AMCP_QA_RUNTIME_BUDGET_MINUTES/,
       value,
     );
@@ -172,23 +152,10 @@ test('the summary reports distinct scenarios, variants, incomplete rules per rul
   assert.equal(summary.failed, 1);
   assert.equal(summary.distinct_scenarios, 3);
   assert.equal(summary.fixture_kinds, 2);
-  assert.equal(summary.presentation_variants, 3, 'ar/1280/light appears twice');
+  assert.equal(summary.presentation_variants, 3, '1280/light appears twice');
   assert.deepEqual(summary.wcag_incomplete_by_rule, {'aria-valid-attr-value': 1, 'color-contrast': 3});
   assert.deepEqual(summary.wcag_violations_by_rule, {region: 1});
   assert.deepEqual(summary.intermediate_states, {'review-open': 1});
-  assert.deepEqual(summary.arabic_leaks_by_intermediate_state, {
-    'write-journey review-open': {cases: 1, max: 2, total: 2},
-  });
-  assert.deepEqual(summary.arabic_leaks_by_route, {
-    '/dashboard': {cases: 1, max: 0, total: 0},
-    '/reports': {cases: 1, max: 2, total: 2},
-    'write-journey /campaigns': {cases: 1, max: 1, total: 1},
-  });
-  assert.deepEqual(summary.arabic_critical_routes, {
-    at_zero: ['/dashboard'],
-    with_leaks: ['/reports'],
-    not_probed: ['/measurement'],
-  });
   assert.deepEqual(summary.write_journey_outcomes, {accepted: 1, refused: 1, uncertain: 1});
   assert.equal(summary.synthetic_writes, 2);
   assert.equal(summary.provider_writes, 0);
@@ -206,31 +173,28 @@ test('the summary reports distinct scenarios, variants, incomplete rules per rul
 // inspection now records how long it took, and the summary names the slowest one with its deadline.
 test('the summary names the slowest WCAG inspection, intermediate states included, against its deadline', () => {
   const timed = (elapsed_ms, deadline_ms = 20000) => ({incomplete: [], violations: [], elapsed_ms, deadline_ms});
-  const summary = summarizeBrowserEvidence(
-    {
-      cases: [
-        {id: 'a', kind: 'empty', route: '/', wcag_initial: timed(900), wcag_final: timed(4200)},
-        {
-          id: 'b',
-          kind: 'export-outcomes',
-          route: '/reporting-overview',
-          wcag_initial: timed(1100),
-          intermediate_states: [{state: 'delivery-dialog-complete', wcag: timed(5100)}],
-        },
-      ],
-    },
-    {critical_routes: []},
-  );
+  const summary = summarizeBrowserEvidence({
+    cases: [
+      {id: 'a', kind: 'empty', route: '/', wcag_initial: timed(900), wcag_final: timed(4200)},
+      {
+        id: 'b',
+        kind: 'export-outcomes',
+        route: '/reporting-overview',
+        wcag_initial: timed(1100),
+        intermediate_states: [{state: 'delivery-dialog-complete', wcag: timed(5100)}],
+      },
+    ],
+  });
   assert.deepEqual(summary.wcag_slowest_inspection, {elapsed_ms: 5100, deadline_ms: 20000, case: 'b'});
 });
 
 // Browser QA wave 3: a browser promise that rejected after its case closed its context ended the whole run without a
 // record. The runner keeps such rejections in the record, and the summary counts them so the run still fails.
 test('the summary counts unhandled browser rejections kept in the record', () => {
-  const summary = summarizeBrowserEvidence(
-    {cases: [], unhandled_rejections: ['page.waitForEvent: Target page, context or browser has been closed']},
-    {critical_routes: []},
-  );
+  const summary = summarizeBrowserEvidence({
+    cases: [],
+    unhandled_rejections: ['page.waitForEvent: Target page, context or browser has been closed'],
+  });
   assert.equal(summary.unhandled_rejections, 1);
   const source = fs.readFileSync('tools/browser-workflow-qa.mjs', 'utf8');
   assert.match(source, /process\.on\('unhandledRejection'/);
@@ -314,94 +278,6 @@ test('fixture lanes finish the other kinds after a failure, discard parked sites
   await assert.rejects(runFixtureLanes(['x1'], {lanes: 0, open: async () => ({}), run: async () => {}}), /lanes/);
 });
 
-test('the leak probe flags the English Home capability block that WEB-05 translated, and not its Arabic', () => {
-  // The Home "Capabilities and evidence" block once rendered AMCP's own capability vocabulary untranslated.
-  const source = fs.readFileSync('web/workspace.js', 'utf8'),
-    block = source.slice(
-      source.indexOf('const capabilityFeatureLabels'),
-      source.indexOf('async function workspaceCall'),
-    );
-  const english = [...block.matchAll(/'([^']{12,})'/g)].map(match => match[1]);
-  assert.ok(english.length >= 10);
-  const leaks = arabicLeakFindings(
-    english.map((text, index) => ({text, path: 'main > div.token-row:nth-child(' + index + ')'})),
-    allowlist,
-  );
-  assert.ok(leaks.length >= english.length - 2, 'nearly every untranslated line is a leak');
-  const arabic = english.map(text => ({text: catalog[text]}));
-  assert.ok(arabic.every(node => typeof node.text === 'string' && node.text.length));
-  assert.deepEqual(arabicLeakFindings(arabic, allowlist), []);
-});
-
-test('brand names, native identifiers, constants and single words are not leaks; English sentences are', () => {
-  for (const text of [
-    'Google Ads · Meta · TikTok',
-    'meta_native_action meta_ad_account_id_campaigns_create',
-    '/v26.0/act_123/campaigns',
-    'عند عدم تحديده، يرفض AMCP الحذف (DELETE في TikTok وDELETED في Meta)',
-    'ظهر X-Real-IP خلال الساعة الأخيرة. ظهر CF-Connecting-IP',
-    'Superseded',
-    'تصدير إلى Google Sheets عبر API · CSV · PDF',
-    'Ctrl K',
-  ])
-    assert.deepEqual(arabicLeakFindings([{text}], allowlist), [], text);
-  assert.deepEqual(leakedWords('The write response was lost.', allowlist), ['The', 'write', 'response', 'was', 'lost']);
-  assert.equal(
-    arabicLeakFindings([{text: 'دخول المراجع: Set AMCP_TEST_PASSWORD to give reviewers a sign-in button.'}], allowlist)
-      .length,
-    1,
-    'an English sentence inside an Arabic line is still a leak',
-  );
-});
-
-test('the committed allow-list and baseline are valid; the ratchet only lets counts go down', () => {
-  assert.ok(allowlist.selectors.includes('[data-native]'));
-  assert.ok(allowlist.selectors.includes('bdi'));
-  assert.match(allowlist.sha256, /^[0-9a-f]{64}$/);
-  const baseline = readLeakBaseline();
-  for (const route of ['/dashboard', '/connections', '/campaigns', '/reports', '/capabilities', '/measurement']) {
-    assert.ok(baseline.critical_routes.includes(route), route);
-    // QA-03 acceptance: the critical routes are ratcheted to zero non-allow-listed leaks.
-    assert.equal(baseline.routes[route], 0, route);
-  }
-  const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'amcp-leaks-'));
-  try {
-    const write = value => {
-      const file = path.join(temporary, 'baseline.json');
-      fs.writeFileSync(file, JSON.stringify(value));
-      return file;
-    };
-    for (const invalid of [
-      {schema_version: 2, critical_routes: [], routes: {}},
-      {schema_version: 1, critical_routes: ['/dashboard'], routes: {}},
-      {schema_version: 1, critical_routes: [], routes: {'/x': -1}},
-      {schema_version: 1, critical_routes: [], routes: {'/x': 1.5}},
-    ])
-      assert.throws(() => readLeakBaseline(write(invalid)), /ARABIC_LEAK_BASELINE_INVALID/);
-    const fixture = readLeakBaseline(
-      write({schema_version: 1, critical_routes: ['/dashboard'], routes: {'/dashboard': 0, '/x': 3}}),
-    );
-    assert.equal(leakRatchet('/dashboard', 0, fixture).exceeded, false);
-    assert.equal(leakRatchet('/dashboard', 1, fixture).exceeded, true);
-    assert.equal(leakRatchet('/x', 3, fixture).exceeded, false);
-    assert.equal(leakRatchet('/x', 4, fixture).exceeded, true);
-    assert.deepEqual(leakRatchet('/unlisted', 9, fixture), {
-      route: '/unlisted',
-      count: 9,
-      limit: null,
-      critical: false,
-      exceeded: false,
-    });
-    fs.writeFileSync(
-      path.join(temporary, 'allow.json'),
-      JSON.stringify({schema_version: 1, selectors: [''], terms: []}),
-    );
-    assert.throws(() => readLeakAllowlist(path.join(temporary, 'allow.json')), /ARABIC_LEAK_ALLOWLIST_INVALID/);
-  } finally {
-    removeTestDirectory(temporary, 'amcp-leaks-');
-  }
-});
-
 test('focus contrast flags the 2.32:1 iris ring on the dark sidebar that WEB-01 fixed, and passes its on-dark ring', () => {
   const sidebar = 'rgb(32, 29, 48)',
     sample = ring => ({
@@ -464,28 +340,6 @@ test('focus findings: the worst gradient stop counts; missing, hidden and shadow
   assert.equal(Math.round(contrastRatio({r: 0, g: 0, b: 0}, {r: 255, g: 255, b: 255})), 21);
 });
 
-test('ratcheting a baseline lowers limits to the measured maximum, adds new routes and never raises one', () => {
-  const baseline = {schema_version: 1, critical_routes: ['/dashboard'], routes: {'/dashboard': 2, '/settings': 3}};
-  const lowered = ratchetLeakBaseline(baseline, {
-    arabic_leaks_by_route: {
-      '/dashboard': {cases: 4, max: 0, total: 0},
-      '/settings': {cases: 4, max: 1, total: 3},
-      'write-journey /campaigns': {cases: 2, max: 4, total: 6},
-    },
-  });
-  assert.deepEqual(lowered, {
-    baseline: {
-      schema_version: 1,
-      critical_routes: ['/dashboard'],
-      routes: {'/dashboard': 0, '/settings': 1, 'write-journey /campaigns': 4},
-    },
-    rose: [],
-  });
-  const rose = ratchetLeakBaseline(baseline, {arabic_leaks_by_route: {'/settings': {cases: 1, max: 5, total: 5}}});
-  assert.equal(rose.baseline.routes['/settings'], 3, 'a rise is never absorbed into the baseline');
-  assert.deepEqual(rose.rose, [{route: '/settings', limit: 3, measured: 5}]);
-});
-
 test('report panels and evidence controls use the theme focus colour; the fixed purple measured 2.57:1 in dark mode', () => {
   const tokens = fs.readFileSync('web/tokens.css', 'utf8'),
     dark = tokens.slice(tokens.indexOf(":root[data-theme='dark']")),
@@ -520,7 +374,7 @@ test('report panels and evidence controls use the theme focus colour; the fixed 
   assert.match(fs.readFileSync('web/tokens.css', 'utf8'), /--focus: var\(--iris-700\);/);
 });
 
-test('names and native values the leak probe met are marked literal where rendered, and step errors are translated', () => {
+test('names and native values are marked literal where rendered, and a step error shows the page’s own wording first', () => {
   const read = file => fs.readFileSync('web/' + file, 'utf8');
   for (const [file, marked] of [
     // CMP-05 renders campaign plan rows in campaignPlanRow.
@@ -537,18 +391,9 @@ test('names and native values the leak probe met are marked literal where render
     ['measurement.js', '<code dir="ltr">$1</code>'],
   ])
     assert.ok(read(file).includes(marked), file + ': ' + marked);
-  // Regression: a failed or uncertain step showed AMCP's English message raw in the Arabic interface.
-  // WEB-03 (design review 2026-10): a step error the page words itself (an uncertain write) comes first, translated.
+  // WEB-03 (design review 2026-10): a step error the page words itself (an uncertain write) comes first.
   assert.match(
     read('campaign-workflows.js'),
     /<p class="error">\$\{esc\(\(typeof websiteOwnMessage === 'function' && websiteOwnMessage\(s\.error\)\) \|\| uiOwnedError\(s\.error\)\.message\)\}<\/p>/,
   );
-  for (const message of [
-    'The provider configuration changed after preparation. Prepare and review a fresh request.',
-    'The write response was lost. Do not retry with a new key; inspect platform state.',
-  ]) {
-    assert.equal(typeof catalog[message], 'string', message);
-    assert.deepEqual(arabicLeakFindings([{text: catalog[message]}], allowlist), [], message);
-    assert.equal(arabicLeakFindings([{text: message}], allowlist).length, 1, 'the English message is a leak');
-  }
 });

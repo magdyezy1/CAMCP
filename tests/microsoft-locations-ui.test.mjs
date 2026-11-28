@@ -1,7 +1,7 @@
-// CMP-03: the Microsoft Search brief's location field and lookup in the website's recipe composer, in English and
-// Arabic. Before, the form labelled location_ids "TikTok location IDs" (CMP-03 and CMP-07 each added the key to one
-// label map and the later one won), and the brief had no way to find a Microsoft location ID by name. Synthetic
-// browser context; nothing reaches a server or provider.
+// CMP-03: the Microsoft Search brief's location field and lookup in the website's recipe composer. Before, the form
+// labelled location_ids "TikTok location IDs" (CMP-03 and CMP-07 each added the key to one label map and the later one
+// won), and the brief had no way to find a Microsoft location ID by name. Synthetic browser context; nothing reaches a
+// server or provider.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -40,7 +40,7 @@ const cairo = [
 ];
 /** The composer with the lookup answering `answer`; the result list's Add buttons are collected to be clicked. */
 async function composer(locale, answer, context = available) {
-  const f = recipeComposerFixture(locale, definition(), business, {}, {context, reply: answer});
+  const f = recipeComposerFixture(definition(), business, {}, {context, reply: answer});
   await f.mount();
   const results = f.node('#recipe-ms-location-results');
   results.buttons = [];
@@ -66,80 +66,62 @@ async function composer(locale, answer, context = available) {
   };
 }
 
-for (const locale of ['en', 'ar']) {
-  test('the Microsoft Search brief labels its location IDs as Microsoft’s in ' + locale, async () => {
-    const f = await composer(locale, () => assert.fail('nothing is looked up'));
-    const fields = f.node('#recipe-fields').innerHTML;
-    // Regression: the label map named TikTok here.
-    assert.match(
-      fields,
-      locale === 'ar' ? /معرّفات مواقع Microsoft — معرّف واحد في كل سطر/ : /Microsoft location IDs — one per line/,
-    );
-    assert.doesNotMatch(fields, /TikTok location IDs|معرّفات مواقع تيك توك/);
-    assert.match(fields, /<textarea name="location_ids" required/);
-    // A field shared by every workflow that takes it (a playbook's shared default) names no platform.
-    assert.equal(f.run("recipeFieldLabel('location_ids')"), 'Location IDs of the workflow’s platform — one per line');
-    assert.equal(
-      f.run("recipeFieldLabel('location_ids', 'tiktok_website_traffic')"),
-      'TikTok location IDs — one per line',
-    );
-    assert.equal(
-      f.run("recipeFieldLabel('location_ids', 'other')"),
-      'Location IDs of the workflow’s platform — one per line',
-    );
-  });
-
-  test(
-    'a search in ' + locale + ' shows literal locations, offers Add only for Active ones and explains the rest',
-    async () => {
-      const f = await composer(locale, () => search(cairo, {match_count: 7}));
-      assert.match(f.node('#recipe-fields').innerHTML, /id="recipe-ms-locations"/);
-      await f.search(' Cairo ');
-      assert.deepEqual(f.lookups(), [
-        {
-          action: 'recipe_lookup',
-          lookup_kind: 'microsoft_location',
-          connection_id: 'synthetic-login',
-          account_id: '123',
-          query: 'Cairo',
-        },
-      ]);
-      const html = f.results.innerHTML;
-      // Native names, types and statuses stay literal (and escaped); AMCP's explanations are translated.
-      assert.match(
-        html,
-        /<bdi dir="auto">Cairo, Cairo, Egypt<\/bdi> · <code dir="ltr">151261<\/code> · <bdi dir="auto">City<\/bdi> · <bdi dir="auto">Active<\/bdi>/,
-      );
-      assert.match(html, /New Cairo &lt;b&gt;, Cairo, Egypt/);
-      assert.doesNotMatch(html, /<b>/);
-      assert.deepEqual(
-        f.results.buttons.map(b => b.dataset.msLocation),
-        ['151261', '151264'],
-      );
-      assert.match(
-        html,
-        locale === 'ar'
-          ? /تَسِم Microsoft هذا الموقع بأنه قيد الإهمال/
-          : /Microsoft marks this location as pending deprecation, and its pages disagree/,
-      );
-      assert.match(html, locale === 'ar' ? /معروض ٣ من ٧\.|معروض 3 من 7\./ : /3 of 7 shown\./);
-      assert.match(
-        html,
-        locale === 'ar'
-          ? /aria-label="أضف Cairo, Cairo, Egypt \(151261\)"/
-          : /aria-label="Add Cairo, Cairo, Egypt \(151261\)"/,
-      );
-      assert.equal(f.node('#recipe-error').textContent, '');
-      // Add puts the ID in the brief once and keeps the other results for the next one.
-      f.form.values.location_ids = '190';
-      f.results.buttons[0].handlers.get('click')();
-      f.results.buttons[0].handlers.get('click')();
-      f.results.buttons[1].handlers.get('click')();
-      assert.equal(f.form.values.location_ids, '190\n151261\n151264');
-      assert.match(f.results.innerHTML, /151264/);
-    },
+test('the Microsoft Search brief labels its location IDs as Microsoft’s in en', async () => {
+  const f = await composer('en', () => assert.fail('nothing is looked up'));
+  const fields = f.node('#recipe-fields').innerHTML;
+  // Regression: the label map named TikTok here.
+  assert.match(fields, /Microsoft location IDs — one per line/);
+  assert.doesNotMatch(fields, /TikTok location IDs/);
+  assert.match(fields, /<textarea name="location_ids" required/);
+  // A field shared by every workflow that takes it (a playbook's shared default) names no platform.
+  assert.equal(f.run("recipeFieldLabel('location_ids')"), 'Location IDs of the workflow’s platform — one per line');
+  assert.equal(
+    f.run("recipeFieldLabel('location_ids', 'tiktok_website_traffic')"),
+    'TikTok location IDs — one per line',
   );
-}
+  assert.equal(
+    f.run("recipeFieldLabel('location_ids', 'other')"),
+    'Location IDs of the workflow’s platform — one per line',
+  );
+});
+
+test('a search in en shows literal locations, offers Add only for Active ones and explains the rest', async () => {
+  const f = await composer('en', () => search(cairo, {match_count: 7}));
+  assert.match(f.node('#recipe-fields').innerHTML, /id="recipe-ms-locations"/);
+  await f.search(' Cairo ');
+  assert.deepEqual(f.lookups(), [
+    {
+      action: 'recipe_lookup',
+      lookup_kind: 'microsoft_location',
+      connection_id: 'synthetic-login',
+      account_id: '123',
+      query: 'Cairo',
+    },
+  ]);
+  const html = f.results.innerHTML;
+  // Native names, types and statuses stay literal (and escaped).
+  assert.match(
+    html,
+    /<bdi dir="auto">Cairo, Cairo, Egypt<\/bdi> · <code dir="ltr">151261<\/code> · <bdi dir="auto">City<\/bdi> · <bdi dir="auto">Active<\/bdi>/,
+  );
+  assert.match(html, /New Cairo &lt;b&gt;, Cairo, Egypt/);
+  assert.doesNotMatch(html, /<b>/);
+  assert.deepEqual(
+    f.results.buttons.map(b => b.dataset.msLocation),
+    ['151261', '151264'],
+  );
+  assert.match(html, /Microsoft marks this location as pending deprecation, and its pages disagree/);
+  assert.match(html, /3 of 7 shown\./);
+  assert.match(html, /aria-label="Add Cairo, Cairo, Egypt \(151261\)"/);
+  assert.equal(f.node('#recipe-error').textContent, '');
+  // Add puts the ID in the brief once and keeps the other results for the next one.
+  f.form.values.location_ids = '190';
+  f.results.buttons[0].handlers.get('click')();
+  f.results.buttons[0].handlers.get('click')();
+  f.results.buttons[1].handlers.get('click')();
+  assert.equal(f.form.values.location_ids, '190\n151261\n151264');
+  assert.match(f.results.innerHTML, /151264/);
+});
 
 test('without the pinned request the brief offers no search, and its location note still says where IDs come from', async () => {
   for (const context of [{location_lookup: {available: false, code: 'MICROSOFT_LOCATIONS_UNPINNED'}}, {}]) {

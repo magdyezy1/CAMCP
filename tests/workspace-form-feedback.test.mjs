@@ -1,49 +1,39 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
 import {workspaceFormUIFixture, deferred} from './fixtures/workspace-form-ui.mjs';
-const catalog = JSON.parse(readFileSync('web/locales/ar.json', 'utf8'));
-for (const locale of ['en', 'ar'])
-  test(
-    locale + ' shared form failure keeps original reason, authored hint, reference and settings in a described alert',
-    async () => {
-      const f = workspaceFormUIFixture(locale),
-        error = f.error('Native <img src="owned-test"> refusal');
-      f.form.setAttribute('aria-describedby', 'form-instructions');
-      f.button.setAttribute('aria-describedby', 'button-instructions');
-      let calls = 0;
-      f.bind(async () => {
-        calls++;
-        throw error;
-      });
-      await f.submit();
-      const region = f.region(),
-        text = f.message().textContent,
-        hint = error.next_action;
-      assert.equal(calls, 1);
-      assert.equal(region.hidden, false);
-      assert.equal(region.getAttribute('aria-atomic'), 'true');
-      assert.ok(text.includes(error.message));
-      assert.ok(text.includes(locale === 'ar' ? catalog[hint] : hint));
-      assert.ok(text.includes(error.requestId));
-      assert.ok(text.includes(locale === 'ar' ? 'المرجع:' : 'Reference:'));
-      assert.equal(f.message().innerHTML, '');
-      assert.equal(error.code, 'PROVIDER_ACCESS_DENIED');
-      assert.equal(error.retryable, false);
-      assert.equal(f.form.getAttribute('aria-describedby'), 'form-instructions ' + region.id);
-      assert.equal(f.button.getAttribute('aria-describedby'), 'button-instructions ' + region.id);
-      assert.equal(f.target.value, '0');
-      assert.equal(f.nativeId.value, '9007199254740993');
-      assert.deepEqual(f.toasts, []);
-      assert.deepEqual(f.focus, ['settings-submit']);
-      assert.equal(f.button.disabled, false);
-      assert.ok(
-        f.insertions[0].html.includes(
-          locale === 'ar' ? catalog['This step needs attention.'] : 'This step needs attention.',
-        ),
-      );
-    },
-  );
+test('en shared form failure keeps original reason, authored hint, reference and settings in a described alert', async () => {
+  const f = workspaceFormUIFixture(),
+    error = f.error('Native <img src="owned-test"> refusal');
+  f.form.setAttribute('aria-describedby', 'form-instructions');
+  f.button.setAttribute('aria-describedby', 'button-instructions');
+  let calls = 0;
+  f.bind(async () => {
+    calls++;
+    throw error;
+  });
+  await f.submit();
+  const region = f.region(),
+    text = f.message().textContent,
+    hint = error.next_action;
+  assert.equal(calls, 1);
+  assert.equal(region.hidden, false);
+  assert.equal(region.getAttribute('aria-atomic'), 'true');
+  assert.ok(text.includes(error.message));
+  assert.ok(text.includes(hint));
+  assert.ok(text.includes(error.requestId));
+  assert.ok(text.includes('Reference:'));
+  assert.equal(f.message().innerHTML, '');
+  assert.equal(error.code, 'PROVIDER_ACCESS_DENIED');
+  assert.equal(error.retryable, false);
+  assert.equal(f.form.getAttribute('aria-describedby'), 'form-instructions ' + region.id);
+  assert.equal(f.button.getAttribute('aria-describedby'), 'button-instructions ' + region.id);
+  assert.equal(f.target.value, '0');
+  assert.equal(f.nativeId.value, '9007199254740993');
+  assert.deepEqual(f.toasts, []);
+  assert.deepEqual(f.focus, ['settings-submit']);
+  assert.equal(f.button.disabled, false);
+  assert.ok(f.insertions[0].html.includes('This step needs attention.'));
+});
 for (const event of ['input', 'change'])
   test(event + ' clears only the shared description, preserves edited values and makes no new request', async () => {
     const f = workspaceFormUIFixture();
@@ -166,7 +156,7 @@ test('a current form refusal keeps focus on another connected control', async ()
   assert.equal(f.document.activeElement, f.other);
 });
 test('shared feedback reuses its region and listeners and preserves existing control IDs', async () => {
-  const f = workspaceFormUIFixture('en', {buttonId: 'existing-submit'});
+  const f = workspaceFormUIFixture({buttonId: 'existing-submit'});
   f.bind(async () => {
     throw f.error();
   });
@@ -181,7 +171,7 @@ test('shared feedback reuses its region and listeners and preserves existing con
   assert.deepEqual(f.focus, ['existing-submit']);
 });
 test('a form without an ID or submit button still retains its current failure', async () => {
-  const f = workspaceFormUIFixture('en', {formId: '', noButton: true});
+  const f = workspaceFormUIFixture({formId: '', noButton: true});
   f.bind(async () => {
     throw f.error();
   });
@@ -205,7 +195,7 @@ for (const context of ['current', 'navigation', 'identity', 'detached'])
   test(
     'a ' + context + ' non-form control retains its original toast policy with current identity guards',
     async () => {
-      const f = workspaceFormUIFixture('en', {binding: 'button', buttonId: 'original-action'}),
+      const f = workspaceFormUIFixture({binding: 'button', buttonId: 'original-action'}),
         pending = deferred();
       f.bind(async () => await pending.promise);
       const completion = f.submit();

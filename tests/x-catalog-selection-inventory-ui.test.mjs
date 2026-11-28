@@ -4,9 +4,9 @@ import {accountWorkflowFixture} from './fixtures/account-workflows-ui.mjs';
 import {xCatalogInventoryFixture, catalogInventoryReason} from './fixtures/x-catalog-selection-inventory-data.mjs';
 import {catalogIngestion} from '../dist/src/catalog-ingestion.js';
 
-async function fixture(locale = 'en', options = {}) {
+async function fixture(options = {}) {
   const native = xCatalogInventoryFixture({writable: true, ...options}),
-    ui = accountWorkflowFixture(locale);
+    ui = accountWorkflowFixture();
   ui.context.platforms.push({
     id: 'x',
     gateway: 'x_ads_native_action',
@@ -34,60 +34,50 @@ const noEffects = f => {
   assert.equal(f.native.store.documents(f.native.actor.tenantId, 'x_catalog_removal_preview').length, 0);
 };
 
-test('English and Arabic inspection supports bounded local paging/search and exact unselected native fields without provider rereads', async () => {
-  for (const locale of ['en', 'ar']) {
-    const f = await fixture(locale);
-    try {
-      assert.match(f.node('#catalog-preview').innerHTML, /id="inspect-catalog-inventory"/);
-      assert.match(
-        f.node('#catalog-preview').innerHTML,
-        /aria-describedby="catalog-inspection-limits catalog-inspection-feedback"/,
-      );
-      assert.equal(f.native.calls.length, 0);
-      await f.bindings.get('#inspect-catalog-inventory')();
-      const request = f.calls.at(-1),
-        html = f.node('#catalog-comparison').innerHTML;
-      assert.equal(request.inspect_other_listed_products, true);
-      assert.equal(request.absent_source_policy, 'retain');
-      assert.match(
-        html,
-        locale === 'ar'
-          ? /منتجات X الأخرى المدرجة|خارج المجموعة المقدمة/
-          : /Other listed X products|outside this supplied selection/,
-      );
-      assert.match(f.node('#catalog-inventory-view').innerHTML, /999999999999\.000001 SAR/);
-      assert.match(f.node('#catalog-inventory-view').innerHTML, /000020\.000000 SAR/);
-      assert.match(f.node('#catalog-inventory-view').innerHTML, /900719925474099312345/);
-      assert.match(f.node('#catalog-inventory-view').innerHTML, /Literal &lt;img/);
-      assert.doesNotMatch(html, /<img src=x|UNSELECTED-PRIVATE/);
-      assert.equal(f.native.calls.length, 10);
-      await f.bindings.get('#catalog-inventory-next')();
-      assert.match(f.node('#catalog-inventory-view').innerHTML, /sku-53/);
-      await f.bindings.get('#catalog-inventory-previous')();
-      assert.match(f.node('#catalog-inventory-view').innerHTML, /sku-3/);
-      f.node('#catalog-inventory-search').value = 'sku-123';
-      await f.bindings.get('#catalog-inventory-find')();
-      const found = f.node('#catalog-inventory-view').innerHTML;
-      assert.match(found, /sku-123/);
-      assert.doesNotMatch(found, /sku-3<\/code>/);
-      await f.bindings.get('#catalog-inventory-clear')();
-      assert.equal(f.node('#catalog-inventory-search').focused, true);
-      f.node('#catalog-inventory-search').value = locale === 'ar' ? 'منتج ضمن مجموعة' : 'Grouped product';
-      await f.bindings.get('#catalog-inventory-find')();
-      assert.match(f.node('#catalog-inventory-view').innerHTML, /sku-3<\/code>/);
-      assert.doesNotMatch(f.node('#catalog-inventory-view').innerHTML, /sku-4<\/code>/);
-      f.node('#catalog-inventory-search').value = 'not-returned-by-X';
-      await f.node('#catalog-inventory-search').events.get('keydown')({key: 'Enter', preventDefault() {}});
-      assert.match(
-        f.node('#catalog-inventory-view').innerHTML,
-        locale === 'ar' ? /لا يثبت ذلك غيابها/ : /does not establish whole-store absence/,
-      );
-      assert.equal(f.native.calls.length, 10);
-      assert.equal(f.native.store.documents(f.native.actor.tenantId, 'campaign_run').length, 0);
-      noEffects(f);
-    } finally {
-      f.native.store.close();
-    }
+test('Inspection supports bounded local paging/search and exact unselected native fields without provider rereads', async () => {
+  const f = await fixture();
+  try {
+    assert.match(f.node('#catalog-preview').innerHTML, /id="inspect-catalog-inventory"/);
+    assert.match(
+      f.node('#catalog-preview').innerHTML,
+      /aria-describedby="catalog-inspection-limits catalog-inspection-feedback"/,
+    );
+    assert.equal(f.native.calls.length, 0);
+    await f.bindings.get('#inspect-catalog-inventory')();
+    const request = f.calls.at(-1),
+      html = f.node('#catalog-comparison').innerHTML;
+    assert.equal(request.inspect_other_listed_products, true);
+    assert.equal(request.absent_source_policy, 'retain');
+    assert.match(html, /Other listed X products|outside this supplied selection/);
+    assert.match(f.node('#catalog-inventory-view').innerHTML, /999999999999\.000001 SAR/);
+    assert.match(f.node('#catalog-inventory-view').innerHTML, /000020\.000000 SAR/);
+    assert.match(f.node('#catalog-inventory-view').innerHTML, /900719925474099312345/);
+    assert.match(f.node('#catalog-inventory-view').innerHTML, /Literal &lt;img/);
+    assert.doesNotMatch(html, /<img src=x|UNSELECTED-PRIVATE/);
+    assert.equal(f.native.calls.length, 10);
+    await f.bindings.get('#catalog-inventory-next')();
+    assert.match(f.node('#catalog-inventory-view').innerHTML, /sku-53/);
+    await f.bindings.get('#catalog-inventory-previous')();
+    assert.match(f.node('#catalog-inventory-view').innerHTML, /sku-3/);
+    f.node('#catalog-inventory-search').value = 'sku-123';
+    await f.bindings.get('#catalog-inventory-find')();
+    const found = f.node('#catalog-inventory-view').innerHTML;
+    assert.match(found, /sku-123/);
+    assert.doesNotMatch(found, /sku-3<\/code>/);
+    await f.bindings.get('#catalog-inventory-clear')();
+    assert.equal(f.node('#catalog-inventory-search').focused, true);
+    f.node('#catalog-inventory-search').value = 'Grouped product';
+    await f.bindings.get('#catalog-inventory-find')();
+    assert.match(f.node('#catalog-inventory-view').innerHTML, /sku-3<\/code>/);
+    assert.doesNotMatch(f.node('#catalog-inventory-view').innerHTML, /sku-4<\/code>/);
+    f.node('#catalog-inventory-search').value = 'not-returned-by-X';
+    await f.node('#catalog-inventory-search').events.get('keydown')({key: 'Enter', preventDefault() {}});
+    assert.match(f.node('#catalog-inventory-view').innerHTML, /does not establish whole-store absence/);
+    assert.equal(f.native.calls.length, 10);
+    assert.equal(f.native.store.documents(f.native.actor.tenantId, 'campaign_run').length, 0);
+    noEffects(f);
+  } finally {
+    f.native.store.close();
   }
 });
 
@@ -149,27 +139,25 @@ test('inspection renderer rejects foreign, destructive, incomplete, duplicated a
   noEffects(f);
 });
 
-test('the persistent bilingual inspection error clears only on explicit recovery and does not retry or create artifacts', async () => {
-  for (const locale of ['en', 'ar']) {
-    const f = await fixture(locale, {fault: true});
-    try {
-      await f.bindings.get('#inspect-catalog-inventory')();
-      assert.equal(f.node('#catalog-inspection-feedback').hidden, false);
-      const text = f.node('#catalog-inspection-feedback').innerHTML;
-      assert.match(text, locale === 'ar' ? /تغيرت مشاهدات الكتالوج/ : /listed catalog observations changed/);
-      assert.match(text, /12345678-1234-4123-8123-123456789abc/);
-      assert.equal(f.node('#catalog-comparison').innerHTML, '');
-      assert.equal(f.native.calls.length, 10);
-      assert.equal(f.native.store.documents(f.native.actor.tenantId, 'campaign_run').length, 0);
-      f.native.setFault(false);
-      await f.bindings.get('#inspect-catalog-inventory')();
-      assert.equal(f.node('#catalog-inspection-feedback').hidden, true);
-      assert.match(f.node('#catalog-comparison').innerHTML, /catalog-inventory-heading/);
-      assert.equal(f.native.calls.length, 20);
-      noEffects(f);
-    } finally {
-      f.native.store.close();
-    }
+test('the persistent inspection error clears only on explicit recovery and does not retry or create artifacts', async () => {
+  const f = await fixture({fault: true});
+  try {
+    await f.bindings.get('#inspect-catalog-inventory')();
+    assert.equal(f.node('#catalog-inspection-feedback').hidden, false);
+    const text = f.node('#catalog-inspection-feedback').innerHTML;
+    assert.match(text, /listed catalog observations changed/);
+    assert.match(text, /12345678-1234-4123-8123-123456789abc/);
+    assert.equal(f.node('#catalog-comparison').innerHTML, '');
+    assert.equal(f.native.calls.length, 10);
+    assert.equal(f.native.store.documents(f.native.actor.tenantId, 'campaign_run').length, 0);
+    f.native.setFault(false);
+    await f.bindings.get('#inspect-catalog-inventory')();
+    assert.equal(f.node('#catalog-inspection-feedback').hidden, true);
+    assert.match(f.node('#catalog-comparison').innerHTML, /catalog-inventory-heading/);
+    assert.equal(f.native.calls.length, 20);
+    noEffects(f);
+  } finally {
+    f.native.store.close();
   }
 });
 

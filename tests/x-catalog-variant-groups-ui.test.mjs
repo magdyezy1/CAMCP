@@ -28,20 +28,15 @@ async function groupedComparison(t, qualified = false) {
   return {out: result.data, request, preview: catalogIngestion(request)};
 }
 
-test('E: a possible hidden variant names the grouped records and the scheduled feed in English and Arabic', async t => {
+test('E: a possible hidden variant names the grouped records and the scheduled feed', async t => {
   const {out, request, preview} = await groupedComparison(t);
   assert.equal(out.items[0].blocked_reason, 'hidden_variant');
-  for (const [locale, feed] of [
-    ['en', /scheduled feed/],
-    ['ar', /الموجز المجدول/],
-  ]) {
-    const ui = accountWorkflowFixture(locale);
-    ui.context.args = [out, request, preview];
-    const html = ui.run('catalogComparisonMarkup(...args)');
-    assert.match(html, feed, locale);
-    assert.match(html, /\(1 [^:]+: sku-3\)/, locale + ': the grouped record is named with its count');
-    assert.match(html, locale === 'ar' ? /متغيرًا مخفيًا/ : /hidden variant/, locale);
-  }
+  const ui = accountWorkflowFixture();
+  ui.context.args = [out, request, preview];
+  const html = ui.run('catalogComparisonMarkup(...args)');
+  assert.match(html, /scheduled feed/, 'en');
+  assert.match(html, /\(1 [^:]+: sku-3\)/, 'en: the grouped record is named with its count');
+  assert.match(html, /hidden variant/, 'en');
 });
 
 test('E: no notice once every group was read in full, and tampered variant-group evidence is refused', async t => {

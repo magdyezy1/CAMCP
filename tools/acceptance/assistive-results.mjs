@@ -1,12 +1,13 @@
 // ACC-07: the finite manual assistive-technology acceptance of the website. Seven journeys, each run with two screen
-// readers (NVDA with Chrome on Windows by keyboard, VoiceOver with Safari on iOS by touch) in English and in Arabic:
-// 28 sessions, each recorded as pass, fail or not run against twelve checkpoints, with every issue found. This tool
+// readers (NVDA with Chrome on Windows by keyboard, VoiceOver with Safari on iOS by touch) in English (the website has
+// no other language, owner decision of 2026-11-23): 14 sessions, each recorded as pass, fail or not run against twelve
+// checkpoints, with every issue found. This tool
 // prints the blank record, validates a filled one (references only: no person, account ID, URL, token or production
 // host) and summarizes it per journey. `serve` starts one journey's synthetic fixture host on this computer with a
 // one-time sign-in link, for the NVDA sessions; every provider request is answered or refused by the fixture.
 // docs/acceptance/ASSISTIVE-TECHNOLOGY.md is the protocol.
 // Usage (after `npm run build`):
-//   node tools/acceptance/assistive-results.mjs template               the blank 28-session record
+//   node tools/acceptance/assistive-results.mjs template               the blank 14-session record
 //   node tools/acceptance/assistive-results.mjs check <record.json>    validate a filled record and state its outcome
 //   node tools/acceptance/assistive-results.mjs summary <record.json>  sessions and issues per journey
 //   node tools/acceptance/assistive-results.mjs serve <journey>        the synthetic fixture host of one journey
@@ -21,7 +22,7 @@ const root = fileURLToPath(new URL('../..', import.meta.url));
 /**
  * The seven journeys: the page each starts on (its canonical name in web/routes.js), the controls the tester listens
  * for, where it stops and the synthetic fixture kind `serve` starts for it. Control names are the literal interface
- * strings; the Arabic session hears their translations (web/locales/ar.json).
+ * strings.
  */
 export const assistiveJourneys = [
   {
@@ -99,13 +100,13 @@ export const assistiveTechnologies = [
   {id: 'nvda-chrome-windows', screen_reader: 'NVDA', browser: 'Google Chrome', platform: 'Windows', input: 'keyboard'},
   {id: 'voiceover-safari-ios', screen_reader: 'VoiceOver', browser: 'Safari', platform: 'iOS', input: 'touch'},
 ];
-export const assistiveLanguages = ['en', 'ar'];
+export const assistiveLanguages = ['en'];
 /**
  * What every session checks. `always` checkpoints apply to every journey; `only` names the one technology a checkpoint
  * applies to (it is not_applicable for the other); the rest are not_applicable when the journey has no such element.
  */
 export const assistiveCheckpoints = [
-  {id: 'C1', always: true, text: 'On arrival the page title and main heading name the page in the session language.'},
+  {id: 'C1', always: true, text: 'On arrival the page title and main heading name the page.'},
   {
     id: 'C2',
     always: true,
@@ -115,12 +116,12 @@ export const assistiveCheckpoints = [
   {
     id: 'C4',
     always: true,
-    text: 'Every control the journey uses announces a name in the session language, its role and its state (expanded, selected, checked, disabled).',
+    text: 'Every control the journey uses announces a name, its role and its state (expanded, selected, checked, disabled).',
   },
   {
     id: 'C5',
     always: true,
-    text: 'Reading and focus order follow the visual order (right to left in Arabic); nothing the journey needs is skipped or unreachable.',
+    text: 'Reading and focus order follow the visual order; nothing the journey needs is skipped or unreachable.',
   },
   {
     id: 'C6',
@@ -134,7 +135,7 @@ export const assistiveCheckpoints = [
   {
     id: 'C9',
     always: true,
-    text: 'The page is read in the voice of the session language; provider values, IDs and field names are read as written; digits are Latin.',
+    text: 'The page is read in an English voice; provider values, IDs and field names are read as written; digits are Latin.',
   },
   {
     id: 'C10',
@@ -166,7 +167,7 @@ const plain = v => !!v && typeof v === 'object' && !Array.isArray(v);
 const sha256 = value => createHash('sha256').update(value).digest('hex');
 const sessionKey = s => [s?.journey, s?.assistive_technology, s?.language].join(' / ');
 
-/** The 28 sessions in a fixed order: each journey with each technology in each language. */
+/** The 14 sessions in a fixed order: each journey with each technology (in each language: English only). */
 export function assistiveSessions() {
   return assistiveJourneys.flatMap(j =>
     assistiveTechnologies.flatMap(t =>
@@ -191,21 +192,9 @@ export function protocolDigest() {
 /** Whether a checkpoint applies to a technology: not_applicable is required where it does not. */
 const appliesTo = (checkpoint, technology) => !checkpoint.only || checkpoint.only === technology;
 
-/** The page and control names of each journey in both languages, from the Arabic catalog; null where none exists. */
-export function journeyLabels(catalog = readCatalog()) {
-  return Object.fromEntries(
-    assistiveJourneys.map(j => [
-      j.id,
-      [j.page, ...j.controls].map(en => ({en, ar: typeof catalog[en] === 'string' ? catalog[en] : null})),
-    ]),
-  );
-}
-function readCatalog() {
-  try {
-    return JSON.parse(fs.readFileSync(path.join(root, 'web/locales/ar.json'), 'utf8'));
-  } catch {
-    return {};
-  }
+/** The page and control names of each journey: the literal interface strings the tester listens for. */
+export function journeyLabels() {
+  return Object.fromEntries(assistiveJourneys.map(j => [j.id, [j.page, ...j.controls]]));
 }
 
 /** The blank record: every session not run, every value the tester supplies REPLACE. */
@@ -333,7 +322,7 @@ export function validateAssistiveRecord(record, today = new Date().toISOString()
     else if (byId.has(issue.id)) at(issue.id + ' is listed once');
     else byId.set(issue.id, issue);
     if (!assistiveSessions().some(s => sessionKey(s) === sessionKey(issue)))
-      at('journey, assistive_technology and language name one of the 28 sessions');
+      at('journey, assistive_technology and language name one of the 14 sessions');
     if (!assistiveCheckpoints.some(c => c.id === issue.checkpoint)) at('checkpoint is one of C1 to C12');
     if (!severities.includes(issue.severity)) at('severity is blocking or non_blocking');
     if (!statuses.includes(issue.status)) at('status is open, fixed or declined');
@@ -363,7 +352,7 @@ export function validateAssistiveRecord(record, today = new Date().toISOString()
       continue;
     }
     if (!assistiveSessions().some(s => sessionKey(s) === name)) {
-      at('not one of the 28 sessions');
+      at('not one of the 14 sessions');
       continue;
     }
     for (const key of Object.keys(session))
@@ -460,7 +449,7 @@ export function validateAssistiveRecord(record, today = new Date().toISOString()
 }
 
 /**
- * accepted when all 28 sessions passed and no blocking issue is open, blocked while one is, incomplete otherwise.
+ * accepted when all 14 sessions passed and no blocking issue is open, blocked while one is, incomplete otherwise.
  * Call it on a valid record only.
  */
 export function assistiveOutcome(record) {

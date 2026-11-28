@@ -565,26 +565,6 @@ test('EXP-03 website: Superseded history, Retry only for retryable failures, loc
   assert.match(html, /Last delivery: Failed · at-5 · SHEETS_PERMISSION_DENIED · 2 failed in a row/);
   assert.match(html, /data-schedule-delivery-retry="j9"/);
   assert.doesNotMatch(health({last_delivery: {state: 'complete', at: 5}}), /data-schedule-delivery-retry/);
-  // The same surfaces in Arabic.
-  const catalog = JSON.parse(readFileSync('web/locales/ar.json', 'utf8'));
-  run('uiMessages = new Map(Object.entries(catalog))', {catalog});
-  html = history([{id: 'e1', job_id: 'j1', state: 'complete', outcome: 'superseded', newer_captured_at: 200}]);
-  assert.ok(html.includes(esc(catalog['Superseded'])));
-  assert.ok(
-    html.includes(
-      esc(
-        catalog['Not written — this tab already holds a newer snapshot (captured {date}).'].replace('{date}', 'at-200'),
-      ),
-    ),
-  );
-  const arabicOptions = run('reportDestinationOptions(d, s).html', {d: destinations, s: snapshot});
-  for (const message of ['Tabs for this report', 'Other reports’ tabs (locked)'])
-    assert.ok(arabicOptions.includes(esc(catalog[message])), message);
-  assert.ok(
-    health({last_delivery: {state: 'failed', at: 5, job_id: 'j9', retry_available: true}}).includes(
-      esc(catalog['Retry delivery']),
-    ),
-  );
 });
 
 test('EXP-03 D/E: an unavailable scheduled destination fails the delivery, not the collected snapshot', async () => {

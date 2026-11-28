@@ -25,7 +25,7 @@ const inline = (cards, index) =>
 
 test('a compact source card’s evidence is a closed disclosure with the source’s reference and an empty body; a full answer’s card has it whole', async t => {
   const s = await granular(t),
-    view = page('en', s.bootstrap, s.reply),
+    view = page(s.bootstrap, s.reply),
     {cards, lineage} = view.bind(s.compact);
   assert.equal(lineage.length, s.compact.sources.length);
   assert.deepEqual(
@@ -47,7 +47,7 @@ test('a compact source card’s evidence is a closed disclosure with the source�
 
 test('opening a source card’s evidence asks for the report’s lineage once, and draws what a full answer’s card draws', async t => {
   const s = await granular(t),
-    view = page('en', s.bootstrap, s.reply),
+    view = page(s.bootstrap, s.reply),
     {lineage} = view.bind(s.compact);
   await lineage[0].toggle(true);
   assert.deepEqual(view.requests, [{action: 'get', id: s.compact.id, limit: 1, include: {lineage: true}}]);
@@ -64,7 +64,7 @@ test('opening a source card’s evidence asks for the report’s lineage once, a
 
 test('one request carries the lineage of every source of the report, so the second card asks for nothing', async t => {
   const s = await granular(t, {platforms: ['meta', 'tiktok']}),
-    view = page('en', s.bootstrap, s.reply),
+    view = page(s.bootstrap, s.reply),
     {lineage} = view.bind(s.compact);
   assert.equal(lineage.length, 2);
   await Promise.all(lineage.map(details => details.toggle(true)));
@@ -78,7 +78,7 @@ test('the loading state, a failure with Retry and a retry are the row details’
   let release,
     fail = 1;
   const gate = new Promise(resolve => (release = resolve)),
-    view = page('en', s.bootstrap, async input => {
+    view = page(s.bootstrap, async input => {
       await gate;
       if (fail-- > 0) throw new Error('The report request failed.');
       return s.reply(input);
@@ -108,7 +108,7 @@ test('a source of an earlier contract keeps its evidence inline, whatever the an
   await f.worker.once();
   const plain = wire(await f.overview.handle({action: 'get', id: queued.id}, f.actor)),
     bootstrap = wire(await f.overview.handle({action: 'bootstrap'}, f.actor)),
-    view = page('en', bootstrap, input => f.overview.handle(input, f.actor));
+    view = page(bootstrap, input => f.overview.handle(input, f.actor));
   assert.notEqual(plain.config.contract_version, 'overview-config-v4');
   const cards = view.cards(plain);
   assert.equal(cards.includes('data-report-lineage'), false);

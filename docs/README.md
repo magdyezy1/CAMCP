@@ -12,9 +12,8 @@ document is listed with its own title, where its status and tier place it. Start
 
 The documentation has three tiers, one for each reader (owner decision P12):
 
-- **Workspace owners** at agencies and in-house teams: the [owner guide](#owner-guide), in English with a complete
-  Arabic translation, which members also read on the website under **Help**. Plain language, task by task, and
-  what stays the owner’s to do.
+- **Workspace owners** at agencies and in-house teams: the [owner guide](#owner-guide), which members also read on
+  the website under **Help**. Plain language, task by task, and what stays the owner’s to do.
 - **Operators** who deploy, configure and accept AMCP: [operate AMCP](#operate-amcp), the current pages, and the
   [operator reference](#operator-reference) they consult on demand.
 - **Engineers** who change AMCP: the [engineering reference](#engineering-reference),
@@ -37,18 +36,16 @@ it and writes the stub.
 
 ## Owner guide
 
-| English | العربية |
-|---|---|
-| [AMCP owner guide](owner/README.md) | [دليل المالك في AMCP](owner/ar/README.md) |
-| [Connect your accounts](owner/connect.md) | [اربط حساباتك](owner/ar/connect.md) |
-| [Check that an account is ready](owner/readiness.md) | [تحقّق من جاهزية الحساب](owner/ar/readiness.md) |
-| [Launch a paused campaign through review](owner/campaigns.md) | [أطلق حملة موقوفة مؤقتًا عبر المراجعة](owner/ar/campaigns.md) |
-| [Reports and exports](owner/results.md) | [التقارير والتصدير](owner/ar/results.md) |
-| [The measurement hub](owner/measurement.md) | [مركز القياس](owner/ar/measurement.md) |
-| [When something needs attention](owner/recovery.md) | [عندما يحتاج أمرٌ ما إلى متابعة](owner/ar/recovery.md) |
-| [Your team and your clients](owner/team.md) | [فريقك وعملاؤك](owner/ar/team.md) |
-| [Privacy and retention](owner/privacy.md) | [الخصوصية والاحتفاظ بالبيانات](owner/ar/privacy.md) |
-| [What stays with you](owner/owner-run.md) | [ما يبقى من مسؤوليتك](owner/ar/owner-run.md) |
+- [AMCP owner guide](owner/README.md)
+- [Connect your accounts](owner/connect.md)
+- [Check that an account is ready](owner/readiness.md)
+- [Launch a paused campaign through review](owner/campaigns.md)
+- [Reports and exports](owner/results.md)
+- [The measurement hub](owner/measurement.md)
+- [When something needs attention](owner/recovery.md)
+- [Your team and your clients](owner/team.md)
+- [Privacy and retention](owner/privacy.md)
+- [What stays with you](owner/owner-run.md)
 
 ## Operate AMCP
 
@@ -127,7 +124,7 @@ it and writes the stub.
 ### Acceptance runbooks
 
 - [AI-client interoperability matrix](acceptance/CLIENT-INTEROP.md)
-- [Assistive-technology acceptance: screen readers and touch, English and Arabic](acceptance/ASSISTIVE-TECHNOLOGY.md)
+- [Assistive-technology acceptance: screen readers and touch](acceptance/ASSISTIVE-TECHNOLOGY.md)
 - [Provider programs: LinkedIn Media Planning, Audience Insights and Display & Video 360](acceptance/PROVIDER-PROGRAMS.md)
 - [Read acceptance: measurement, TikTok, Reddit value unit, X placement](acceptance/READ-ACCEPTANCE.md)
 - [Round 2 Task 12: owner read acceptance](acceptance/ROUND2-TASK12-READ-ACCEPTANCE.md)

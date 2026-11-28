@@ -1,7 +1,7 @@
 // V2-EXP-01: the page draws a chart with a port of the layout the SVG and the PDF share, so a chart is the same picture on
 // the page, in the SVG and on paper. This feeds the server's layout (src/report-chart-layout.ts) and the page's port
-// (web/charts.js, run in the page's own context with its real Arabic catalog) the same chart, at every width and in both
-// languages, and compares every coordinate, label, colour and anchor; then the words (messages, table cells) the same way.
+// (web/charts.js, run in the page's own context) the same chart, at every width, and compares every coordinate, label,
+// colour and anchor; then the words (messages, table cells) the same way.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -20,10 +20,8 @@ import {bigTilesSpec, specimens} from './helpers/chart-specimens.mjs';
 
 const pages = {},
   charts = fs.readFileSync('web/charts.js', 'utf8');
-for (const language of ['en', 'ar']) {
-  pages[language] = reportPage(language, {metrics: {}, platforms: []});
-  pages[language].run(charts);
-}
+pages.en = reportPage({metrics: {}, platforms: []});
+pages.en.run(charts);
 /** What the page's port makes of an expression, as plain data: the context's own objects have prototypes of their own. */
 const page = (language, expression, values = {}) =>
   JSON.parse(JSON.stringify(pages[language].raw(expression, values) ?? null));
@@ -31,18 +29,34 @@ const plain = value => JSON.parse(JSON.stringify(value ?? null));
 const shapes = {...specimens(), 'big-tiles': bigTilesSpec()};
 const widths = [240, 320, 375, 480, 640, 960, 1280];
 // The artifact catalogue and the page's catalog say the same thing for every chart message (tests/report-charts-messages).
-const locales = {en: artifactLocale({artifact_language: 'en'}), ar: artifactLocale({artifact_language: 'ar'})};
+const locales = {en: artifactLocale({artifact_language: 'en'})};
 const say = language => locales[language].text;
 
 test('the page lays a chart out as the server does: every mark, coordinate, label, hue and anchor, at every width, in both languages', () => {
   for (const [name, spec] of Object.entries(shapes))
-    for (const language of ['en', 'ar'])
-      for (const width of widths) {
-        const expected = plain(chartLayout(spec, {width, language, t: say(language)}));
-        // The page says AMCP's own words through uiText: the page's real Arabic catalog.
-        const actual = page(language, 'amcpChartLayout(spec, {width, language, t: uiText})', {spec, width, language});
-        assert.deepEqual(actual, expected, `${name} ${language} ${width}`);
-      }
+    for (const width of widths) {
+      const expected = plain(chartLayout(spec, {width, language: 'en', t: say('en')}));
+      // The page says AMCP's own words through uiText.
+      const actual = page('en', 'amcpChartLayout(spec, {width, language, t: uiText})', {spec, width, language: 'en'});
+      assert.deepEqual(actual, expected, `${name} en ${width}`);
+    }
+});
+
+// The page's port keeps the right-to-left half of the layout (a report file can be asked for in Arabic), so the two stay one
+// drawing: both are fed the artifact's own Arabic words, which the page itself no longer has.
+test('the page lays a chart out in Arabic as the server does, with the artifact’s own words', () => {
+  const arabic = artifactLocale({artifact_language: 'ar'}).text;
+  for (const [name, spec] of Object.entries(shapes))
+    for (const width of widths) {
+      const expected = plain(chartLayout(spec, {width, language: 'ar', t: arabic}));
+      const actual = page('en', 'amcpChartLayout(spec, {width, language, t})', {
+        spec,
+        width,
+        language: 'ar',
+        t: arabic,
+      });
+      assert.deepEqual(actual, expected, `${name} ar ${width}`);
+    }
 });
 
 test('a chart that is not drawn has no layout on the page either', () => {
@@ -88,12 +102,11 @@ test('the pieces the layout is made of agree: the width estimate, the ellipsis, 
         );
   }
   for (const iso of ['2026-09-07', '2026-12-31', '2027-01-02', 'not a date', '2026-13-01'])
-    for (const language of ['en', 'ar'])
-      for (const withYear of [false, true])
-        assert.equal(
-          page('en', 'amcpChartDate(iso, language, withYear)', {iso, language, withYear}),
-          chartDateLabel(iso, language, withYear),
-        );
+    for (const withYear of [false, true])
+      assert.equal(
+        page('en', 'amcpChartDate(iso, language, withYear)', {iso, language: 'en', withYear}),
+        chartDateLabel(iso, 'en', withYear),
+      );
   for (const round of ['right', 'left'])
     assert.equal(
       page('en', 'amcpChartBarPath(item)', {item: {x: 10.5, y: 22, w: 120.25, h: 14, round}}),
@@ -102,37 +115,21 @@ test('the pieces the layout is made of agree: the width estimate, the ellipsis, 
 });
 
 test('the page says the messages of a chart as the artifacts do, in both languages: names translated, values isolated in Arabic', () => {
-  for (const [name, spec] of Object.entries(shapes))
-    for (const language of ['en', 'ar']) {
-      for (const message of [spec.title, spec.takeaway].filter(Boolean))
-        assert.equal(
-          page(language, 'amcpChartMessage(message)', {message}),
-          chartMessageText(message, locales[language]),
-          `${name} ${language}`,
-        );
-      for (const note of spec.notes.filter(item => item.kind === 'message'))
-        assert.equal(page(language, 'amcpChartNote(note)', {note}), chartMessageText(note, locales[language]));
-    }
+  for (const [name, spec] of Object.entries(shapes)) {
+    for (const message of [spec.title, spec.takeaway].filter(Boolean))
+      assert.equal(
+        page('en', 'amcpChartMessage(message)', {message}),
+        chartMessageText(message, locales.en),
+        `${name} en`,
+      );
+    for (const note of spec.notes.filter(item => item.kind === 'message'))
+      assert.equal(page('en', 'amcpChartNote(note)', {note}), chartMessageText(note, locales.en));
+  }
 });
 
 test('the page reads the table of a chart as the PDF lists it: the same headings and cells, in both languages', () => {
-  // "Campaign" was translated twice before charts existed, in two words, in the page's catalog and the artifacts' (the one
-  // difference tests/report-charts-messages.test.mjs allows): the heading that holds it is compared as the word itself.
-  const campaign = {
-    page: page('ar', 'uiText("Campaign")'),
-    artifact: locales.ar.text('Campaign'),
-  };
-  const same = (table, word) => ({
-    ...table,
-    columns: table.columns.map(column => ({...column, label: column.label === word ? 'Campaign' : column.label})),
-  });
   for (const [name, spec] of Object.entries(shapes))
-    for (const language of ['en', 'ar'])
-      assert.deepEqual(
-        same(page(language, 'amcpChartTable(spec)', {spec}), campaign.page),
-        same(plain(chartTableText(spec, locales[language])), campaign.artifact),
-        `${name} ${language}`,
-      );
+    assert.deepEqual(page('en', 'amcpChartTable(spec)', {spec}), plain(chartTableText(spec, locales.en)), `${name} en`);
   // Exact decimals: a figure a float would spoil, a minor unit of three digits, none.
   const spec = {
     table: {

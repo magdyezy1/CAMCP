@@ -1,13 +1,11 @@
-import fs from 'node:fs';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 export async function exercisePortfolioDiagnostic(
   page,
   site,
-  {output, id, locale, width, before, beforeEvidence, result, catalogPath = 'web/locales/ar.json'},
+  {output, id, locale, width, before, beforeEvidence, result},
 ) {
   const {provider, input, message, code} = site.portfolioRefusal,
-    catalog = JSON.parse(fs.readFileSync(catalogPath, 'utf8')),
     form = page.locator('#portfolio-account'),
     select = form.locator('select[name="target"]'),
     submit = form.locator('button[type="submit"]'),
@@ -30,7 +28,7 @@ export async function exercisePortfolioDiagnostic(
   assert.equal(typeof body.meta.requestId, 'string');
   assert.ok(body.meta.requestId.length > 0);
   await feedback.waitFor({state: 'visible'});
-  const display = locale === 'ar' ? catalog[message] : message,
+  const display = message,
     reference = body.meta.requestId,
     hint = body.error.next_action,
     shown = await feedback.innerText();
@@ -40,10 +38,9 @@ export async function exercisePortfolioDiagnostic(
   assert.equal(body.error.retryable, false);
   assert.equal(typeof hint, 'string');
   assert.match(hint, /same selected account and hierarchy/);
-  if (locale === 'ar') assert.ok(Object.hasOwn(catalog, hint), 'Inventory recovery must have authored Arabic copy');
-  assert.ok(shown.includes(display), 'Actual persistent form displays the owned sentence in its current language');
+  assert.ok(shown.includes(display), 'Actual persistent form displays the owned sentence');
   assert.ok(shown.includes(reference), 'Original request reference remains visible');
-  if (typeof hint === 'string') assert.ok(shown.includes(locale === 'ar' ? (catalog[hint] ?? hint) : hint));
+  if (typeof hint === 'string') assert.ok(shown.includes(hint));
   assert.equal(await feedback.getAttribute('role'), 'alert');
   assert.equal(await feedback.getAttribute('aria-atomic'), 'true');
   for (const control of [form, submit])

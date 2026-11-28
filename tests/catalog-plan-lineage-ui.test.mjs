@@ -13,7 +13,7 @@ import {catalogIngestion} from '../dist/src/catalog-ingestion.js';
 async function page(t) {
   const native = xCatalogComparisonFixture({writable: true, tenant: 'catalog-lineage-ui'});
   t.after(() => native.store.close());
-  const ui = accountWorkflowFixture('en');
+  const ui = accountWorkflowFixture();
   ui.context.platforms.push({
     id: 'x',
     gateway: 'x_ads_native_action',

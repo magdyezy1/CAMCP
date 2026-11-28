@@ -19,8 +19,7 @@ function invalid(message: string, details: Record<string, unknown> = {}): never 
 }
 /**
  * A refusal of operation `index`: `field` is relative to that operation (`create.keyword.text`), its path in the request is
- * built here. It is a forwarder of `invalid` that takes its message as a parameter, so the locale inventory
- * (tools/check-locales.mjs) still finds every literal sentence passed to it, as it found those passed to `invalid`.
+ * built here. It is a forwarder of `invalid` that takes its message as a parameter.
  */
 function refuse(index: number, message: string, field: string, extra: Record<string, unknown> = {}): never {
   return invalid(message, {

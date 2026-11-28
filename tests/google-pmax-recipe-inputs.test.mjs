@@ -181,11 +181,7 @@ test('the new image lists are judged like the others: numeric IDs, each once, an
 });
 
 test('the website previews a plan with the new inputs as the paused pack, counts included, and never one whose counts do not match its links', async () => {
-  const f = fixture(
-    'en',
-    JSON.parse(JSON.stringify(campaignRecipes.find(r => r.id === 'google_performance_max'))),
-    business,
-  );
+  const f = fixture(JSON.parse(JSON.stringify(campaignRecipes.find(r => r.id === 'google_performance_max'))), business);
   await f.mount();
   const {recipe, ...plan} = pmax({
     asset_group_name: 'Named group',

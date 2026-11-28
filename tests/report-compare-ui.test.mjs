@@ -22,10 +22,6 @@ function context(locale = 'en', extra = {}) {
     ...extra,
   });
   new Script(readFileSync('web/localization.js', 'utf8')).runInContext(ctx);
-  if (locale === 'ar') {
-    ctx.catalog = JSON.parse(readFileSync('web/locales/ar.json', 'utf8'));
-    new Script("uiLocale='ar';uiMessages=new Map(Object.entries(catalog))").runInContext(ctx);
-  }
   return ctx;
 }
 const comparison = {
@@ -81,18 +77,6 @@ test('delta columns show this window, the earlier window and the change, with un
   assert.match(html, /1 entity not compared: measurement definitions differ.*c5.*Currency/s);
   assert.match(html, /1 entity only in the earlier window.*c3.*Not in this window/s);
   assert.match(html, /does not establish causality/);
-});
-
-test('the comparison reads in Arabic with literal native values', () => {
-  const ctx = context('ar');
-  new Script(readFileSync('web/report-workflows.js', 'utf8')).runInContext(ctx);
-  ctx.out = comparison;
-  const html = new Script('renderSnapshotComparison(out)').runInContext(ctx);
-  assert.match(html, /سابقًا: /);
-  assert.match(html, /التغيّر:/);
-  assert.match(html, /لا يُجمع عبر الأيام/);
-  assert.match(html, /c5/);
-  assert.match(html, /الأدلة الرصدية لا تثبت السببية/);
 });
 
 test('"Compare to" lists compatible snapshots, disables the others with the reason and opens the pair', async () => {

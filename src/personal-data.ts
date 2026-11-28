@@ -119,7 +119,6 @@ export function personalDataRead(plan: Pick<CompiledRequest, 'gateway' | 'path'>
 /** Refuses a read of submitted leads before any provider request, scope binding or preview. */
 export function assertNotPersonalDataRead(plan: Pick<CompiledRequest, 'gateway' | 'path'>): void {
   if (personalDataRead(plan))
-    // A literal sentence, so the Arabic inventory (tools/check-locales.mjs) requires its translation.
     fail(
       'PERSONAL_DATA_READ_FORBIDDEN',
       'Personal data: this read returns submitted leads, the answers people gave in lead forms. The personal-data policy keeps lead retrieval blocked for every caller; no resource binding or grant opens it.',

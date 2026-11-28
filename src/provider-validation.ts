@@ -185,7 +185,7 @@ export async function runProviderValidation(
 }
 /**
  * The refusal of a review the provider rejected when it validated it at prepare (WRT-06): the one `PROVIDER_VALIDATION_FAILED` that
- * every place raises, so that its words, its details and their Arabic are written once (r25-field3-errors, AMCP-03 and M5-a): the
+ * every place raises, so that its words and its details are written once (r25-field3-errors, AMCP-03 and M5-a): the
  * execute of a review and a group's admit (src/write-review.ts), a group's prepare (src/write-groups.ts) and a plan step's
  * prepare (src/campaign-runner.ts). It carries what the provider named: the rows (at most 20, and how many were left out),
  * the field paths, the provider's sentence, its HTTP status and request reference, and the review. Nothing was sent: the

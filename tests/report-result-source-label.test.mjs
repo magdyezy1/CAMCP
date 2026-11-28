@@ -14,7 +14,6 @@ import {reportWorkbook} from '../dist/src/report-artifacts.js';
  * exports, from what the row's result already carries (`result_context.source` and the definition's native field). A row
  * read from `results` says nothing: tests/meta-results-reports.test.mjs.
  */
-const catalog = JSON.parse(readFileSync('web/locales/ar.json', 'utf8'));
 const mappedLimitation =
   'Results shown as mapped are chosen by AMCP from the platform’s reported fields; they are not read from a result column of the platform’s own.';
 const mappedHeader = 'Result mapped from';
@@ -108,7 +107,7 @@ test('the pack, the workbook and the PDF say mapped results are not the platform
   assert.ok(cells(arabic).includes('actions.purchase'));
 });
 
-function page(locale) {
+function page() {
   const context = createContext({
     document: {addEventListener() {}},
     pretty: String,
@@ -119,12 +118,10 @@ function page(locale) {
         .replaceAll('<', '&lt;')
         .replaceAll('>', '&gt;')
         .replaceAll('"', '&quot;'),
-    catalog,
   });
   const run = source => new Script(source).runInContext(context);
   for (const file of ['localization', 'report-library', 'report-quality', 'report-workflows', 'reporting-overview'])
     run(readFileSync('web/' + file + '.js', 'utf8'));
-  run(`uiLocale='${locale}'; uiMessages=new Map(${locale === 'ar' ? 'Object.entries(catalog)' : '[]'});`);
   return {context, run};
 }
 const row = (more = {}) => ({
@@ -150,31 +147,26 @@ const render = (ui, rows) => {
   return String(ui.run('renderReportTable(report,[],{platforms:[{id:"meta",name:"Meta"}],metrics:{}})'));
 };
 
-for (const locale of ['en', 'ar'])
-  test('the website says a mapped result comes from a field, in ' + locale, () => {
-    const ui = page(locale),
-      mapped = {
-        result_context: {source: 'mapped', definition: {native_metric: 'actions.onsite_conversion.lead_grouped'}},
-      },
-      markup = render(ui, [row(mapped)]),
-      sentence = 'Result mapped by AMCP from {field}, not read from a platform result column.';
-    const expected = (locale === 'ar' ? catalog[sentence] : sentence).replace(
-      '{field}',
-      'actions.onsite_conversion.lead_grouped',
-    );
-    assert.ok(markup.includes(expected), expected);
-    if (locale === 'ar') assert.match(expected, /[؀-ۿ]/u);
-    const prefix = (locale === 'ar' ? catalog[sentence] : sentence).split('{field}')[0];
-    // Rows whose result the platform supplied, rows with no v4 result, and a missing field say nothing.
-    for (const quiet of [
-      {result_context: {source: 'provider', definition: {native_metric: 'metrics.result'}}},
-      {result_context: {source: 'unknown'}},
-      {result_context: {source: 'mapped'}},
-      {},
-    ])
-      assert.equal(render(ui, [row(quiet)]).includes(prefix), false, JSON.stringify(quiet));
-    // A native field is text, never markup.
-    const hostile = render(ui, [row({result_context: {source: 'mapped', definition: {native_metric: '<img src=x>'}}})]);
-    assert.doesNotMatch(hostile, /<img src=x>/);
-    assert.match(hostile, /&lt;img src=x&gt;/);
-  });
+test('the website says a mapped result comes from a field, in en', () => {
+  const ui = page(),
+    mapped = {
+      result_context: {source: 'mapped', definition: {native_metric: 'actions.onsite_conversion.lead_grouped'}},
+    },
+    markup = render(ui, [row(mapped)]),
+    sentence = 'Result mapped by AMCP from {field}, not read from a platform result column.';
+  const expected = sentence.replace('{field}', 'actions.onsite_conversion.lead_grouped');
+  assert.ok(markup.includes(expected), expected);
+  const prefix = sentence.split('{field}')[0];
+  // Rows whose result the platform supplied, rows with no v4 result, and a missing field say nothing.
+  for (const quiet of [
+    {result_context: {source: 'provider', definition: {native_metric: 'metrics.result'}}},
+    {result_context: {source: 'unknown'}},
+    {result_context: {source: 'mapped'}},
+    {},
+  ])
+    assert.equal(render(ui, [row(quiet)]).includes(prefix), false, JSON.stringify(quiet));
+  // A native field is text, never markup.
+  const hostile = render(ui, [row({result_context: {source: 'mapped', definition: {native_metric: '<img src=x>'}}})]);
+  assert.doesNotMatch(hostile, /<img src=x>/);
+  assert.match(hostile, /&lt;img src=x&gt;/);
+});

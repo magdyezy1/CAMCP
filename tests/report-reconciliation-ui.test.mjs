@@ -10,7 +10,7 @@ const deferred = () => {
   });
   return {promise, resolve, reject};
 };
-function fixture(locale = 'en') {
+function fixture() {
   const nodes = new Map(),
     bindings = new Map(),
     calls = [];
@@ -113,10 +113,6 @@ function fixture(locale = 'en') {
   const run = value => new Script(value).runInContext(context);
   run(readFileSync('web/localization.js', 'utf8'));
   run(readFileSync('web/report-quality.js', 'utf8'));
-  if (locale === 'ar') {
-    context.catalog = JSON.parse(readFileSync('web/locales/ar.json', 'utf8'));
-    run('uiLocale="ar";uiMessages=new Map(Object.entries(catalog))');
-  }
   const source = readFileSync(process.env.AMCP_RECONCILIATION_UI_SOURCE || 'web/workspace.js', 'utf8');
   run(source.slice(source.indexOf('async function renderDecisionReports()')));
   return {
@@ -155,40 +151,33 @@ test('CSV imports use the current report action and lose pending results after e
   assert.equal(f.calls.length, before);
 });
 test('manual matching totals are described as numerical agreement, never verified evidence', async () => {
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale);
-    await f.render();
-    await f.bindings.get('#reconcile-report')({
-      values: {label: 'Reference', spend: '9007199254740993.13', clicks: '', conversions: ''},
-    });
-    const html = f.node('#report-result').innerHTML;
-    assert.doesNotMatch(html, />verified<|>تم التحقق</);
-    assert.match(html, locale === 'ar' ? /تطابق عددي فقط/ : /Numerical agreement only/);
-    assert.match(html, /9007199254740993\.13/);
-    assert.match(html, /<table/);
-  }
+  const f = fixture();
+  await f.render();
+  await f.bindings.get('#reconcile-report')({
+    values: {label: 'Reference', spend: '9007199254740993.13', clicks: '', conversions: ''},
+  });
+  const html = f.node('#report-result').innerHTML;
+  assert.doesNotMatch(html, />verified</);
+  assert.match(html, /Numerical agreement only/);
+  assert.match(html, /9007199254740993\.13/);
+  assert.match(html, /<table/);
 });
-test('retained reference form binds the chosen report and displays exact metric differences in both languages', async () => {
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale);
-    await f.render();
-    assert.equal(typeof f.bindings.get('#reconcile-retained'), 'function');
-    f.respond(() => ({
-      ...f.outcome,
-      comparison_kind: 'retained_reports',
-      context_compatible: true,
-      reference_report_id: 'reference',
-    }));
-    await f.bindings.get('#reconcile-retained')({values: {reference_id: 'reference'}});
-    assert.equal(f.calls.at(-1).action, 'reconcile_report');
-    assert.equal(f.calls.at(-1).id, 'current');
-    assert.equal(f.calls.at(-1).reference_id, 'reference');
-    assert.match(
-      f.node('#report-result').innerHTML,
-      locale === 'ar' ? /إعدادات التقارير المحفوظة متوافقة/ : /Retained report settings align/,
-    );
-    assert.match(f.node('#report-result').innerHTML, /9007199254740993\.13/);
-  }
+test('retained reference form binds the chosen report and displays exact metric differences', async () => {
+  const f = fixture();
+  await f.render();
+  assert.equal(typeof f.bindings.get('#reconcile-retained'), 'function');
+  f.respond(() => ({
+    ...f.outcome,
+    comparison_kind: 'retained_reports',
+    context_compatible: true,
+    reference_report_id: 'reference',
+  }));
+  await f.bindings.get('#reconcile-retained')({values: {reference_id: 'reference'}});
+  assert.equal(f.calls.at(-1).action, 'reconcile_report');
+  assert.equal(f.calls.at(-1).id, 'current');
+  assert.equal(f.calls.at(-1).reference_id, 'reference');
+  assert.match(f.node('#report-result').innerHTML, /Retained report settings align/);
+  assert.match(f.node('#report-result').innerHTML, /9007199254740993\.13/);
 });
 test('reconciliation results and errors cannot outlive edited inputs or overwrite a newer comparison', async () => {
   const f = fixture();

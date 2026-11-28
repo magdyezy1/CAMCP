@@ -45,12 +45,6 @@ test('the setup QR draws exactly the encoder modules of the otpauth URI, with a 
   assert.equal(drawn.size, dark, 'nothing drawn outside the symbol');
   // No inline style: the CSP allows none; colours are SVG presentation attributes.
   assert.doesNotMatch(svg, /style=/);
-  context.catalog = JSON.parse(readFileSync('web/locales/ar.json', 'utf8'));
-  const arabic = new Script("uiLocale='ar';uiMessages=new Map(Object.entries(catalog));mfaQr(uri)").runInContext(
-    context,
-  );
-  assert.match(arabic, /رمز QR/);
-  assert.equal(arabic.match(/<path d="([^"]+)"/)[1], svg.match(/<path d="([^"]+)"/)[1]);
 });
 
 test('without the encoder the setup falls back to the link and the key', () => {

@@ -3,19 +3,8 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createContext, Script} from 'node:vm';
 import {gtmConsentFixture, gateway, path} from './fixtures/gtm-consent-data.mjs';
-import {inspectAccountExplanations} from '../tools/check-locales.mjs';
 
-test('consent localization selects authored refusals while excluding native fallbacks, technical codes and other workflows', () => {
-  const source = `bad('Choose a new preview.', 'CONSENT_PREVIEW_CHANGED');
-    bad(result.error?.message ?? 'Native fallback', result.error?.code);
-    invalid('The tag changed.'); const args = {action:'UPDATE_TAG',path:'accounts/44'};`;
-  assert.deepEqual(
-    [...inspectAccountExplanations(source, 'src/gtm-consent-plans.ts')],
-    ['Choose a new preview.', 'The tag changed.'],
-  );
-  assert.deepEqual([...inspectAccountExplanations(source, 'src/other-workflow.ts')], []);
-});
-function fixture(t, locale = 'en') {
+function fixture(t) {
   const native = gtmConsentFixture(t),
     nodes = new Map(),
     bindings = new Map(),
@@ -89,10 +78,6 @@ function fixture(t, locale = 'en') {
   });
   const run = source => new Script(source).runInContext(context);
   run(readFileSync('web/localization.js', 'utf8'));
-  if (locale === 'ar') {
-    context.catalog = JSON.parse(readFileSync('web/locales/ar.json', 'utf8'));
-    run('uiLocale="ar";uiMessages=new Map(Object.entries(catalog))');
-  }
   // WEB-07: the Measurement page's own module, over the shared helper; it registers its page with the route registry.
   for (const file of ['routes.js', 'account-workflows.js', 'measurement.js']) run(readFileSync('web/' + file, 'utf8'));
   run(readFileSync('web/campaign-workflows.js', 'utf8'));
@@ -118,47 +103,44 @@ function fixture(t, locale = 'en') {
     edit: () => node('#gtm-consent-form').events.get('input')(),
   };
 }
-test('English and Arabic website consent review preserves native choices and saves only an unapproved original draft', async t => {
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(t, locale);
-    f.mount();
-    const html = f.node('#gtm-consent-draft').innerHTML;
-    assert.doesNotMatch(html, /<img>|<tag>| selected[ >]/);
-    assert.match(html, /value="003" disabled/);
-    assert.match(html, /Original &lt;tag&gt; العربية 001/);
-    if (locale === 'ar') assert.doesNotMatch(html, /Draft additional consent requirements|Preview consent additions/);
-    f.choose(
-      ['001', '002'],
-      locale === 'ar' ? 'ad_storage، personalization_storage' : 'ad_storage, personalization_storage',
-    );
-    await f.submit();
-    const preview = f.node('#gtm-consent-preview').innerHTML;
-    assert.match(preview, /analytics_storage, ad_storage, personalization_storage/);
-    assert.doesNotMatch(preview, /PRIVATE-SYNTHETIC-SCRIPT/);
-    assert.equal(f.node('#gtm-consent-preview-title').focused, true);
-    assert.deepEqual(f.calls[0].requirements, {
-      container_id: '55',
-      workspace_id: '66',
-      tag_ids: ['001', '002'],
-      required_types: ['ad_storage', 'personalization_storage'],
-    });
-    await f.save();
-    const run = f.native.store.documents(f.native.actor.tenantId, 'campaign_run')[0];
-    assert.equal(run.state, 'draft');
-    assert.match(f.node('#gtm-consent-preview').innerHTML, new RegExp('/campaigns\\?id=' + run.id));
-    assert.equal(f.calls[1].action, 'create_consent_plan');
-    assert.equal(f.calls[1].confirmed, true);
-    assert.equal(f.native.requests.length, 12);
-    assert.ok(f.native.requests.every(r => r.method === 'GET'));
-    f.context.savedRun = run;
-    const journal = f.run('campaignJournal(savedRun)');
-    assert.match(journal, /analytics_storage, ad_storage, personalization_storage/);
-    assert.match(journal, /Original &lt;tag&gt; العربية 001/);
-    assert.match(journal, /Original plan brief|ملخص الخطة الأصلي/);
-    if (locale === 'ar') assert.doesNotMatch(journal, /<h2[^>]*><bdi[^>]*>Tag consent draft|Saved consent additions/);
-    run.steps[0].arguments.arguments.payload.consentSettings.consentType.list.push({type: 'template', value: 'other'});
-    assert.equal(f.run('consentStepDescription(savedRun.steps[0],consentReviewContext(savedRun))'), null);
-  }
+test('website consent review preserves native choices and saves only an unapproved original draft', async t => {
+  const f = fixture(t);
+  f.mount();
+  const html = f.node('#gtm-consent-draft').innerHTML;
+  assert.doesNotMatch(html, /<img>|<tag>| selected[ >]/);
+  assert.match(html, /value="003" disabled/);
+  assert.match(html, /Original &lt;tag&gt; العربية 001/);
+  assert.match(html, /Draft additional consent requirements/);
+  assert.match(html, /Preview consent additions/);
+  f.choose(['001', '002'], 'ad_storage, personalization_storage');
+  await f.submit();
+  const preview = f.node('#gtm-consent-preview').innerHTML;
+  assert.match(preview, /analytics_storage, ad_storage, personalization_storage/);
+  assert.doesNotMatch(preview, /PRIVATE-SYNTHETIC-SCRIPT/);
+  assert.equal(f.node('#gtm-consent-preview-title').focused, true);
+  assert.deepEqual(f.calls[0].requirements, {
+    container_id: '55',
+    workspace_id: '66',
+    tag_ids: ['001', '002'],
+    required_types: ['ad_storage', 'personalization_storage'],
+  });
+  await f.save();
+  const run = f.native.store.documents(f.native.actor.tenantId, 'campaign_run')[0];
+  assert.equal(run.state, 'draft');
+  assert.match(f.node('#gtm-consent-preview').innerHTML, new RegExp('/campaigns\\?id=' + run.id));
+  assert.equal(f.calls[1].action, 'create_consent_plan');
+  assert.equal(f.calls[1].confirmed, true);
+  assert.equal(f.native.requests.length, 12);
+  assert.ok(f.native.requests.every(r => r.method === 'GET'));
+  f.context.savedRun = run;
+  const journal = f.run('campaignJournal(savedRun)');
+  assert.match(journal, /analytics_storage, ad_storage, personalization_storage/);
+  assert.match(journal, /Original &lt;tag&gt; العربية 001/);
+  assert.match(journal, /Original plan brief/);
+  assert.match(journal, /<h2[^>]*><bdi[^>]*>Tag consent draft/);
+  assert.match(journal, /Saved consent additions/);
+  run.steps[0].arguments.arguments.payload.consentSettings.consentType.list.push({type: 'template', value: 'other'});
+  assert.equal(f.run('consentStepDescription(savedRun.steps[0],consentReviewContext(savedRun))'), null);
 });
 test('consent form refuses malformed scope, unknown tags and invalid literal choices without provider reads', async t => {
   const f = fixture(t);

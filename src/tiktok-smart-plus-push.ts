@@ -150,7 +150,7 @@ export const darkPostMeaning = (status: 'ON' | 'OFF'): string =>
  * What the review says of keeping a creative by its ad_material_id, and what a refusal of it says to do (matrix A16, and the rule of the
  * allowlist-gated capabilities of r25-m4b-COMMON: built and gated, never refused locally; TikTok's code 40118 is one of the nine
  * definitive refusals of src/tiktok-write-rejection.ts). "Update an Upgraded Smart+ Ad": "Using ad_material_id to update Upgraded Smart+
- * Ads is currently an allowlist-only feature." One fixed sentence each, with its Arabic in web/locales/ar.json.
+ * Ads is currently an allowlist-only feature." One fixed sentence each.
  */
 export const tiktokMaterialAllowlistNotice =
   'Keeping a creative by its ad_material_id is an allowlist-only feature of TikTok: an advertiser that is not on its allowlist is refused with code 40118, and nothing is changed.';

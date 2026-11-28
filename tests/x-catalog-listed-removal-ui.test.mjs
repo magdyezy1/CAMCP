@@ -14,7 +14,7 @@ const plain = value => JSON.parse(JSON.stringify(value));
 async function page(locale) {
   const native = xCatalogComparisonFixture({writable: true, tenant: 'synthetic-x-listed-ui-' + locale});
   native.items[9001].push(product(4, {item_group_id: 'group-4'}));
-  const ui = accountWorkflowFixture(locale);
+  const ui = accountWorkflowFixture();
   ui.context.platforms.push({
     id: 'x',
     gateway: 'x_ads_native_action',
@@ -39,54 +39,44 @@ async function page(locale) {
   return {ui, native};
 }
 
-test('an individual listed product is selected explicitly, previewed against its inspection and saved with a typed count in English and Arabic', async () => {
-  const transcripts = [];
-  for (const locale of ['en', 'ar']) {
-    const {ui, native} = await page(locale);
-    try {
-      const view = ui.node('#catalog-inventory-view').innerHTML;
-      assert.match(view, /id="catalog-listed-remove-5000003"/, 'the individual listed product can be selected');
-      assert.doesNotMatch(view, /id="catalog-listed-remove-5000003" checked/, 'nothing is preselected');
-      assert.doesNotMatch(view, /id="catalog-listed-remove-5000004"/, 'a grouped product offers no selection');
-      assert.doesNotMatch(view, /catalog-listed-remove-500000[12]/, 'supplied products are not in this list');
-      await assert.rejects(ui.bindings.get('#preview-listed-removal')(), /Select at least one|حدد منتجًا فرديًا/);
-      const box = ui.node('#catalog-listed-remove-5000003');
-      box.checked = true;
-      box.events.get('change')();
-      const before = ui.calls.length;
-      await ui.bindings.get('#preview-listed-removal')();
-      const request = plain(ui.calls[before]);
-      assert.equal(request.action, 'preview_catalog_removal');
-      assert.equal(request.requirements.selection_source, 'listed_inventory');
-      assert.deepEqual(request.requirements.product_keys, ['5000003']);
-      assert.match(request.requirements.listed_inventory_hash, /^[a-f0-9]{64}$/);
-      assert.equal(request.products, undefined, 'no supplied source rows are invented');
-      const preview = ui.node('#catalog-listed-removal-preview').innerHTML;
-      assert.match(preview, /5000003/);
-      assert.match(
-        preview,
-        locale === 'ar'
-          ? /لأنك حددتها، لا لأن مصدرك يفتقدها/
-          : /because you selected them, not because your source lacks them/,
-      );
-      ui.node('#catalog-listed-removal-count').value = '2';
-      await assert.rejects(ui.bindings.get('#save-listed-removal')(), /Type the number|اكتب عدد/);
-      assert.equal(native.store.documents(native.actor.tenantId, 'campaign_run').length, 0);
-      ui.node('#catalog-listed-removal-count').value = '1';
-      await ui.bindings.get('#save-listed-removal')();
-      const saved = plain(ui.calls.at(-1));
-      assert.equal(saved.action, 'create_catalog_removal');
-      assert.equal(saved.confirmed_count, 1);
-      const plans = native.store.documents(native.actor.tenantId, 'campaign_run');
-      assert.equal(plans.length, 1);
-      assert.deepEqual(ui.visits, ['/campaigns?id=' + plans[0].id]);
-      assert.equal(native.writes(), 0, 'saving deletes nothing');
-      transcripts.push(ui.calls.map(c => c.action));
-    } finally {
-      native.store.close();
-    }
+test('an individual listed product is selected explicitly, previewed against its inspection and saved with a typed count', async () => {
+  const {ui, native} = await page('en');
+  try {
+    const view = ui.node('#catalog-inventory-view').innerHTML;
+    assert.match(view, /id="catalog-listed-remove-5000003"/, 'the individual listed product can be selected');
+    assert.doesNotMatch(view, /id="catalog-listed-remove-5000003" checked/, 'nothing is preselected');
+    assert.doesNotMatch(view, /id="catalog-listed-remove-5000004"/, 'a grouped product offers no selection');
+    assert.doesNotMatch(view, /catalog-listed-remove-500000[12]/, 'supplied products are not in this list');
+    await assert.rejects(ui.bindings.get('#preview-listed-removal')(), /Select at least one/);
+    const box = ui.node('#catalog-listed-remove-5000003');
+    box.checked = true;
+    box.events.get('change')();
+    const before = ui.calls.length;
+    await ui.bindings.get('#preview-listed-removal')();
+    const request = plain(ui.calls[before]);
+    assert.equal(request.action, 'preview_catalog_removal');
+    assert.equal(request.requirements.selection_source, 'listed_inventory');
+    assert.deepEqual(request.requirements.product_keys, ['5000003']);
+    assert.match(request.requirements.listed_inventory_hash, /^[a-f0-9]{64}$/);
+    assert.equal(request.products, undefined, 'no supplied source rows are invented');
+    const preview = ui.node('#catalog-listed-removal-preview').innerHTML;
+    assert.match(preview, /5000003/);
+    assert.match(preview, /because you selected them, not because your source lacks them/);
+    ui.node('#catalog-listed-removal-count').value = '2';
+    await assert.rejects(ui.bindings.get('#save-listed-removal')(), /Type the number/);
+    assert.equal(native.store.documents(native.actor.tenantId, 'campaign_run').length, 0);
+    ui.node('#catalog-listed-removal-count').value = '1';
+    await ui.bindings.get('#save-listed-removal')();
+    const saved = plain(ui.calls.at(-1));
+    assert.equal(saved.action, 'create_catalog_removal');
+    assert.equal(saved.confirmed_count, 1);
+    const plans = native.store.documents(native.actor.tenantId, 'campaign_run');
+    assert.equal(plans.length, 1);
+    assert.deepEqual(ui.visits, ['/campaigns?id=' + plans[0].id]);
+    assert.equal(native.writes(), 0, 'saving deletes nothing');
+  } finally {
+    native.store.close();
   }
-  assert.deepEqual(transcripts[0], transcripts[1]);
 });
 
 test('changing the selection clears its preview, and a preview that differs from the inspection is refused', async () => {

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createContext, Script} from 'node:vm';
 
-async function fixture(locale = 'en') {
+async function fixture() {
   const nodes = new Map(),
     bindings = new Map(),
     calls = [];
@@ -49,12 +49,10 @@ async function fixture(locale = 'en') {
       calls.push(url);
       return handler(url);
     },
-    catalog: JSON.parse(readFileSync('web/locales/ar.json', 'utf8')),
   });
   const run = s => new Script(s).runInContext(context);
   run(readFileSync('web/localization.js', 'utf8'));
   run(readFileSync('web/routes.js', 'utf8'));
-  run(`uiLocale=${JSON.stringify(locale)};uiMessages=new Map(${locale === 'ar' ? 'Object.entries(catalog)' : '[]'});`);
   const source = readFileSync('web/app.js', 'utf8');
   run(
     source.slice(source.indexOf('async function renderActivity()'), source.indexOf('async function renderCallback()')),
@@ -72,23 +70,21 @@ async function fixture(locale = 'en') {
 }
 
 test('Activity pages, filters and refresh preserve exact cursors and render translated metadata controls', async () => {
-  for (const locale of ['en', 'ar']) {
-    const f = await fixture(locale);
-    assert.ok(f.bindings.has('#activity-next'));
-    await f.bindings.get('#activity-next')();
-    assert.match(f.calls.at(-1), /cursor=next/);
-    f.node('#activity-filter').elements.search.value = 'native_read';
-    f.node('#activity-filter').elements.account_id.value = 'act_100';
-    await f.bindings.get('#activity-filter')(f.node('#activity-filter'));
-    assert.match(f.calls.at(-1), /search=native_read/);
-    assert.match(f.calls.at(-1), /account_id=act_100/);
-    assert.doesNotMatch(f.calls.at(-1), /cursor=/);
-    const html = f.node('content').innerHTML + f.node('#activity-results').innerHTML;
-    assert.match(html, locale === 'ar' ? /مرجع الطلب/ : /Request reference/);
-    assert.doesNotMatch(html, /undefined/);
-    await f.bindings.get('#activity-refresh')();
-    assert.doesNotMatch(f.calls.at(-1), /cursor=/);
-  }
+  const f = await fixture();
+  assert.ok(f.bindings.has('#activity-next'));
+  await f.bindings.get('#activity-next')();
+  assert.match(f.calls.at(-1), /cursor=next/);
+  f.node('#activity-filter').elements.search.value = 'native_read';
+  f.node('#activity-filter').elements.account_id.value = 'act_100';
+  await f.bindings.get('#activity-filter')(f.node('#activity-filter'));
+  assert.match(f.calls.at(-1), /search=native_read/);
+  assert.match(f.calls.at(-1), /account_id=act_100/);
+  assert.doesNotMatch(f.calls.at(-1), /cursor=/);
+  const html = f.node('content').innerHTML + f.node('#activity-results').innerHTML;
+  assert.match(html, /Request reference/);
+  assert.doesNotMatch(html, /undefined/);
+  await f.bindings.get('#activity-refresh')();
+  assert.doesNotMatch(f.calls.at(-1), /cursor=/);
 });
 
 test('Activity failed pagination can retry the same cursor and late or departed requests cannot affect a new identity', async () => {

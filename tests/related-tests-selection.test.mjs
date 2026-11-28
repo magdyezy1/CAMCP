@@ -205,7 +205,7 @@ test('the status of the batches is the run’s: the first failing batch, a kille
   );
 });
 
-// Wave 4a follow-up: the mutant catalogue, the Arabic locale chunks and the storage boundary enumerate their inputs
+// Wave 4a follow-up: the mutant catalogue and the storage boundary enumerate their inputs
 // when they run, so no import edge led to them and a change that broke them passed test:related. The root-handling
 // guard of the admin CLI spawns (tests/root-independent-cli.test.mjs) scans the tests and entry points the same way.
 test('the suites that enumerate their inputs are selected when one of their inputs changes', () => {
@@ -214,7 +214,6 @@ test('the suites that enumerate their inputs are selected when one of their inpu
     'tests/mutants.test.mjs',
     'tests/root-independent-cli.test.mjs',
     'tests/storage-boundary.test.mjs',
-    'tests/web-locale-chunks.test.mjs',
   ]);
   for (const suite of dynamicSuites) assert.ok(fs.existsSync(suite.test), suite.test);
   // A suite that marks itself always-run (r25-testhyg) is selected whatever changed, so the plan cannot say which change
@@ -233,28 +232,20 @@ test('the suites that enumerate their inputs are selected when one of their inpu
   assert.ok(dynamic([catalogue.mutants[1].file]).includes('tests/mutants.test.mjs'));
   assert.ok(dynamic([catalogue.mutants[1].tests[0]]).includes('tests/mutants.test.mjs'));
   assert.ok(dynamic([catalogueFile]).includes('tests/mutants.test.mjs'));
-  // Every backend module is scanned for SQL and for the literals that assign Arabic messages to chunks, and a shared
-  // module may hold a root check for the entry points that import it.
+  // Every backend module is scanned for SQL, and a shared module may hold a root check for the entry points that import it.
   assert.deepEqual(dynamic(['src/guidance.ts']), [
     'tests/root-independent-cli.test.mjs',
     'tests/storage-boundary.test.mjs',
-    'tests/web-locale-chunks.test.mjs',
   ]);
   // A server module may also be an entry point that checks for root.
   assert.deepEqual(dynamic(['server/workspace-search.ts']), [
     'tests/root-independent-cli.test.mjs',
     'tests/storage-boundary.test.mjs',
-    'tests/web-locale-chunks.test.mjs',
   ]);
   assert.deepEqual(dynamic(['tests/fixtures/storage-boundary-allowance.json']), ['tests/storage-boundary.test.mjs']);
-  // A page script or a locale file changes which chunk carries a message. Every change under web/ also selects the mutants
-  // suite, for another reason: it imports tools/qualify.mjs, which snapshots web/ for the public asset version (closing-small:
-  // the tests that reach a file that reads web/ when it runs are selected for any change under it).
-  assert.deepEqual(dynamic(['web/owner-operations.js']), [
-    'tests/mutants.test.mjs',
-    'tests/web-locale-chunks.test.mjs',
-  ]);
-  assert.deepEqual(dynamic(['web/locales/ar.json']), ['tests/mutants.test.mjs', 'tests/web-locale-chunks.test.mjs']);
+  // Every change under web/ selects the mutants suite: it imports tools/qualify.mjs, which snapshots web/ for the public asset
+  // version (closing-small: the tests that reach a file that reads web/ when it runs are selected for any change under it).
+  assert.deepEqual(dynamic(['web/owner-operations.js']), ['tests/mutants.test.mjs']);
   // A test could spawn the admin CLI bare, and a tool could check for root.
   assert.deepEqual(dynamic(['tests/operations.test.ts']), ['tests/root-independent-cli.test.mjs']);
   assert.deepEqual(dynamic(['tools/docs-index.mjs']), ['tests/root-independent-cli.test.mjs']);
@@ -359,7 +350,6 @@ test('the readers Merge C missed are selected for any change under web/, and tes
     'tests/web-ui-dom.test.mjs',
     'tests/web-ui-overlays.test.mjs',
     'tests/web-ui-table.test.mjs',
-    'tests/locale-persistence.test.mjs',
     'tests/product-browser-helpers.test.mjs',
     'tests/report-library-ui.test.mjs',
     'tests/report-retry-deep-link.test.mjs',
@@ -370,7 +360,7 @@ test('the readers Merge C missed are selected for any change under web/, and tes
     'tests/user-accounts.test.ts',
     'tests/deployment-smoke.test.ts',
   ];
-  for (const changed of ['web/app.js', 'web/identity.css', 'web/locales/ar/shell.json', 'web/mark.svg']) {
+  for (const changed of ['web/app.js', 'web/identity.css', 'web/localization.js', 'web/mark.svg']) {
     const {selected} = relatedPlan({changed: [changed]});
     for (const file of missed) assert.ok(selected.includes(file), `${changed} selects ${file}`);
     // Neither reads web/: the stdio transport, the test-oracle check and the TypeScript build stay out of a web-only change.
@@ -395,7 +385,7 @@ test('the patterns that say a file builds web/ paths when it runs', async () => 
     'readFileSync(`web/${name}`)',
     "path.join(root, 'web', 'app.js')",
     "fs.readdirSync('web', {recursive: true})",
-    "fs.readdirSync('web/locales/ar')",
+    "fs.readdirSync('web/fonts')",
     "createPublicAssets('web')",
     "new URL('../web/', import.meta.url)",
     "new URL('../web', import.meta.url)",

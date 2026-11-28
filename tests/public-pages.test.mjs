@@ -43,7 +43,9 @@ async function site(authEnv = {}) {
   };
 }
 
-test('Terms and Data deletion are complete static pages in English and Arabic without a session or JavaScript', async () => {
+// R25 en-only (owner, 2026-11-23: "Remove Arabic entirely"): the website is English only. Every address that answered in
+// Arabic (`?lang=ar` on a legal page) goes to the English page; every address that answered in English still does.
+test('Terms and Data deletion are complete static pages in English without a session or JavaScript', async () => {
   const s = await site(),
     publicAssets = createPublicAssets('web');
   try {
@@ -51,26 +53,20 @@ test('Terms and Data deletion are complete static pages in English and Arabic wi
       ['/terms', 'terms'],
       ['/data-deletion', 'data-deletion'],
     ])
-      for (const [query, locale] of [
-        ['', 'en'],
-        ['?lang=en', 'en'],
-        ['?lang=ar', 'ar'],
-        ['?lang=fr', 'en'],
-        ['?lang=en&lang=ar', 'en'],
-      ])
+      for (const query of ['', '?lang=en', '?lang=fr', '?lang=en&lang=ar', '?LANG=ar', '?lang=ar&lang=en'])
         for (const method of ['GET', 'HEAD']) {
           const response = await s.get(route + query, {method}),
             body = await response.text();
           assert.equal(response.status, 200, route + query);
           assert.equal(response.headers.get('set-cookie'), null);
-          assert.equal(response.headers.get('content-language'), locale);
+          assert.equal(response.headers.get('content-language'), 'en');
           assert.match(response.headers.get('content-type'), /^text\/html/);
           assert.match(response.headers.get('content-security-policy'), /script-src 'self'/);
           if (method === 'HEAD') {
             assert.equal(body, '');
             continue;
           }
-          const file = name + (locale === 'ar' ? '-ar' : '') + '.html';
+          const file = name + '.html';
           assert.equal(body, publicAssets.html(file));
           assert.equal(
             body.replace(/\/assets\/v\/[0-9a-f]{64}\//g, '/assets/'),
@@ -82,7 +78,7 @@ test('Terms and Data deletion are complete static pages in English and Arabic wi
             [...body.matchAll(/<script\b[^>]*>/gi)].map(m => m[0]),
             ['<script src="/assets/v/' + publicAssets.version + '/theme.js">'],
           );
-          assert.match(body, locale === 'ar' ? /<html lang="ar" dir="rtl">/ : /<html lang="en" dir="ltr">/);
+          assert.match(body, /<html lang="en" dir="ltr">/);
           // The contact the privacy policy already publishes, and a dated document.
           assert.match(body, /mailto:privacy@amcp\.shop/);
           // Data deletion was updated for self-service deletion and the P3 retention periods (SEC-07). The Terms take
@@ -91,8 +87,8 @@ test('Terms and Data deletion are complete static pages in English and Arabic wi
             body,
             name === 'data-deletion' ? /<time datetime="2026-10-12">/ : /<time datetime="2026-10-18">/,
           );
-          assert.match(body, new RegExp('href="' + route + '\\?lang=en"'));
-          assert.match(body, new RegExp('href="' + route + '\\?lang=ar"'));
+          // One language: no language choice, no alternate language and no link that names one.
+          assert.doesNotMatch(body, /policy-languages|data-locale-choice|hreflang|lang=(?:en|ar)/);
           assert.match(body, /href="\/about"/);
           for (const anchor of body.matchAll(/href="#([^"]+)"/g)) assert.ok(body.includes('id="' + anchor[1] + '"'));
         }
@@ -103,20 +99,60 @@ test('Terms and Data deletion are complete static pages in English and Arabic wi
   }
 });
 
-test('the Terms state both deployment modes, independent of any session, and both languages keep one structure', () => {
+test('the Arabic address of a legal page (?lang=ar) redirects to the English page and keeps the other parameters', async () => {
+  const s = await site();
+  try {
+    for (const route of ['/privacy', '/terms', '/data-deletion'])
+      for (const method of ['GET', 'HEAD'])
+        for (const [query, location] of [
+          ['?lang=ar', route],
+          ['?lang=%61r', route],
+          ['/?lang=ar', route],
+          ['?lang=ar&utm_source=a%20b&x=1', route + '?utm_source=a%20b&x=1'],
+          ['?x=1&lang=ar', route + '?x=1'],
+          ['?x=1&lang=ar&y=%C3%A9', route + '?x=1&y=%C3%A9'],
+        ]) {
+          const response = await s.get(route + query, {method}),
+            body = await response.text();
+          assert.equal(response.status, 301, method + ' ' + route + query);
+          assert.equal(response.headers.get('location'), location, method + ' ' + route + query);
+          assert.equal(response.headers.get('cache-control'), 'public, max-age=86400');
+          assert.equal(response.headers.get('set-cookie'), null);
+          assert.doesNotMatch(body, /<html/);
+          // The address followed lands on the English page.
+          const followed = await s.get(location);
+          assert.equal(followed.status, 200);
+          assert.equal(followed.headers.get('content-language'), 'en');
+          await followed.arrayBuffer();
+        }
+    // Only what served Arabic redirects: an address that answered in English still answers there, with no redirect.
+    for (const route of ['/privacy', '/terms', '/data-deletion'])
+      for (const query of [
+        '',
+        '?lang=en',
+        '?lang=fr',
+        '?lang=../../private',
+        '?LANG=ar',
+        '?lang=en&lang=ar',
+        '?lang[]=ar',
+      ]) {
+        const response = await s.get(route + query);
+        assert.equal(response.status, 200, route + query);
+        assert.equal(response.headers.get('location'), null);
+        await response.arrayBuffer();
+      }
+    assert.equal(s.sessions(), 0);
+    assert.equal(s.providerCalls(), 0);
+  } finally {
+    await s.close();
+  }
+});
+
+test('the Terms and Data deletion state both deployment modes, independent of any session', () => {
   for (const name of ['terms', 'data-deletion']) {
-    const en = fs.readFileSync('web/' + name + '.html', 'utf8'),
-      ar = fs.readFileSync('web/' + name + '-ar.html', 'utf8'),
-      article = html => html.match(/<article>[\s\S]*?<\/article>/)[0],
-      // Linked destinations must match; only the language of a same-site page differs.
-      tags = html => [...article(html).matchAll(/<[^>]+>/g)].map(m => m[0].replace(/\?lang=(?:en|ar)"/, '?lang="')),
-      sections = html => [...html.matchAll(/<section id="([^"]+)"/g)].map(m => m[1]);
-    assert.deepEqual(sections(ar), sections(en), name);
-    assert.deepEqual(tags(ar), tags(en), name + ': every paragraph, list and link has a translated counterpart');
-    for (const html of [en, ar]) {
-      assert.ok(html.includes('privacy@amcp.shop'));
-      for (const anchor of html.matchAll(/href="#([^"]+)"/g)) assert.ok(html.includes('id="' + anchor[1] + '"'));
-    }
+    const en = fs.readFileSync('web/' + name + '.html', 'utf8');
+    assert.ok(en.includes('privacy@amcp.shop'));
+    for (const anchor of en.matchAll(/href="#([^"]+)"/g)) assert.ok(en.includes('id="' + anchor[1] + '"'));
   }
   const terms = fs.readFileSync('web/terms.html', 'utf8');
   assert.match(terms, /Read-only:/);
@@ -147,6 +183,8 @@ test('robots.txt and security.txt answer with their own types; security.txt take
     const text = await security.text();
     assert.match(text, /^Contact: mailto:security@example\.test$/m);
     assert.match(text, /^Canonical: https:\/\/amcp\.invalid\/\.well-known\/security\.txt$/m);
+    // R25 en-only (D4, 2026-11-23): the published contact reads English.
+    assert.match(text, /^Preferred-Languages: en$/m);
     // Expires is the reviewed date, the same on every response, not renewed 90 days ahead each time (RFC 9116).
     const expiresLine = new RegExp('^Expires: ' + securityTxtExpires.replaceAll('.', '\\.') + '$', 'm');
     assert.match(text, expiresLine);
@@ -224,20 +262,18 @@ test('favicon.ico and apple-touch-icon.png answer at their root addresses and un
 test('unknown pages get the branded 404 with the website policy; API, MCP, assets and OAuth discovery keep theirs', async () => {
   const s = await site();
   try {
-    for (const [route, locale] of [
-      ['/no-such-page', 'en'],
-      ['/no-such-page?lang=ar', 'ar'],
-      ['/Privacy', 'en'],
-      ['/deep/unknown/path', 'en'],
-    ]) {
+    // An unknown address asked for in Arabic (?lang=ar) gets the English 404 itself: a redirect to an error adds a hop only.
+    for (const route of ['/no-such-page', '/no-such-page?lang=ar', '/Privacy', '/deep/unknown/path']) {
       const response = await s.get(route),
         body = await response.text();
       assert.equal(response.status, 404, route);
+      assert.equal(response.headers.get('location'), null, route);
       assert.match(response.headers.get('content-type'), /^text\/html/);
       assert.equal(response.headers.get('cache-control'), 'no-store');
-      assert.equal(response.headers.get('content-language'), locale);
+      assert.equal(response.headers.get('content-language'), 'en');
       assert.match(response.headers.get('content-security-policy'), /frame-ancestors 'none'/);
-      assert.match(body, locale === 'ar' ? /الصفحة غير موجودة/ : /Page not found/);
+      assert.match(body, /Page not found/);
+      assert.doesNotMatch(body, /policy-languages|hreflang|lang=(?:en|ar)/);
       assert.doesNotMatch(body, /Cannot GET/);
     }
     const api = await s.get('/api/unknown');
@@ -275,7 +311,7 @@ test('page templates are never served as assets, versioned or not', async () => 
       '/assets/v/' + version + '/privacy.html',
       '/assets/v/' + version + '/index.html',
       '/assets/privacy.html',
-      '/assets/terms-ar.html',
+      '/assets/terms.html',
     ]) {
       const response = await s.get(route);
       assert.equal(response.status, 404, route);

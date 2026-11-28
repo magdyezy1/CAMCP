@@ -119,16 +119,7 @@ test('the static public pages load the V2 sheet third; the shell and About leave
         .replace(/<noscript>[\s\S]*?<\/noscript>/g, '')
         .matchAll(/<link rel="stylesheet" href="\/assets\/([^"]+)">/g),
     ].map(match => match[1]);
-  for (const page of [
-    'privacy.html',
-    'privacy-ar.html',
-    'terms.html',
-    'terms-ar.html',
-    'data-deletion.html',
-    'data-deletion-ar.html',
-    '404.html',
-    '404-ar.html',
-  ])
+  for (const page of ['privacy.html', 'terms.html', 'data-deletion.html', '404.html'])
     assert.deepEqual(links(page).slice(0, 3), ['tokens.css', 'public-tokens.css', 'tokens-v2.css'], page);
   // The sheet would add its bytes to every route that loads the shell or About, and a recorded route budget is never raised for
   // a sheet, so neither links it (docs/DESIGN-SYSTEM.md, "Where it loads"; the room of each route is in web-route-bytes).

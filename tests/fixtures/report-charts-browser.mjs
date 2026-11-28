@@ -41,9 +41,7 @@ export async function exerciseReportCharts({
   result,
   checks,
 }) {
-  const catalog = JSON.parse(fs.readFileSync('web/locales/ar.json', 'utf8')),
-    text = key => (locale === 'ar' ? (catalog[key] ?? key) : key),
-    dialogs = [],
+  const dialogs = [],
     section = page.locator('#report-charts'),
     figures = section.locator('figure.amcp-chart');
   // Probe 16 on the page: nothing a chart draws may open a dialog.
@@ -56,7 +54,7 @@ export async function exerciseReportCharts({
   await figures.first().waitFor();
   const real = await figures.evaluateAll(list => list.map(figure => figure.dataset.kind));
   assert.ok(real.includes('kpi') && real.includes('trend'), 'the charts of the real snapshot are on the page: ' + real);
-  assert.equal((await section.locator('h2.amcp-chart-heading').innerText()).trim(), text('Charts'));
+  assert.equal((await section.locator('h2.amcp-chart-heading').innerText()).trim(), 'Charts');
   assert.equal(
     await page.locator('#overview-results .report-sparkline').count(),
     0,
@@ -73,7 +71,7 @@ export async function exerciseReportCharts({
   assert.deepEqual(await boxes.evaluateAll(list => list.map(box => box.checked)), Array(6).fill(true));
   assert.equal(await page.evaluate(() => overviewConfig().charts), undefined, 'every chart on is no setting');
   const trendPill = options.locator('label:has(input[data-report-chart=trend]) span');
-  assert.equal((await trendPill.innerText()).trim(), text('Spend and results over time'));
+  assert.equal((await trendPill.innerText()).trim(), 'Spend and results over time');
   await trendPill.click();
   assert.deepEqual(await page.evaluate(() => overviewConfig().charts), {disabled: ['trend']});
   await trendPill.click();
@@ -91,17 +89,15 @@ export async function exerciseReportCharts({
 }
 
 /**
- * What a reader meets on the page that drew `rich` (richCharts): a figure for each chart, titled in the page's language;
- * every picture inside the page and every label inside its picture at this width; the colours of this theme as the browser
- * painted them; texture on paper; Arabic with time left to right in Latin digits and bars from the right; a name that is
- * markup staying text; the keyboard (one tab stop, the arrows, Home, End, Escape, Tab out and back); the tooltip on hover;
- * the table behind its button; and the accessibility and Arabic leak inspections with a mark in focus and the table open.
- * It needs `#report-charts` and nothing else of the report builder, so it can also look at a page of the charts alone.
+ * What a reader meets on the page that drew `rich` (richCharts): a figure for each chart, titled; every picture inside the
+ * page and every label inside its picture at this width; the colours of this theme as the browser painted them; texture on
+ * paper; time left to right in Latin digits and bars from the left; a name that is markup staying text; the keyboard (one
+ * tab stop, the arrows, Home, End, Escape, Tab out and back); the tooltip on hover; the table behind its button; and the
+ * accessibility inspection with a mark in focus and the table open. It needs `#report-charts` and nothing else of the
+ * report builder, so it can also look at a page of the charts alone.
  */
 export async function inspectCharts({page, locale, width, appearance, output, id, result, checks, dialogs, rich}) {
-  const catalog = JSON.parse(fs.readFileSync('web/locales/ar.json', 'utf8')),
-    text = key => (locale === 'ar' ? (catalog[key] ?? key) : key),
-    palette = chartPalette[appearance],
+  const palette = chartPalette[appearance],
     section = page.locator('#report-charts'),
     figures = section.locator('figure.amcp-chart');
   assert.equal(await figures.count(), rich.length, 'a figure for each chart');
@@ -111,7 +107,7 @@ export async function inspectCharts({page, locale, width, appearance, output, id
   );
   assert.deepEqual(
     (await figures.locator('figcaption h3').allInnerTexts()).map(title => title.trim()),
-    rich.map(spec => text(spec.title.key)),
+    rich.map(spec => spec.title.key),
     'each chart is titled in the page language',
   );
   assert.equal(
@@ -127,7 +123,7 @@ export async function inspectCharts({page, locale, width, appearance, output, id
   // Every picture is inside the page, and every label inside its picture: no clipped text at this width.
   const pictures = await page.evaluate(() => {
     // The ink of a text, not the box of its font's line: that is taller than the digits it holds, and differs from face to
-    // face (the Arabic face of the page has a line box 1.4em tall).
+    // face.
     const canvas = document.createElement('canvas').getContext('2d');
     return [...document.querySelectorAll('#report-charts figure.amcp-chart')].map(figure => {
       const svg = figure.querySelector('svg.amcp-chart-svg');
@@ -220,7 +216,7 @@ export async function inspectCharts({page, locale, width, appearance, output, id
   );
   await page.emulateMedia({media: null});
 
-  // Arabic keeps time left to right with Latin digits, and the bars start at the right.
+  // Time runs left to right with Latin digits, and the bars start at the left.
   const direction = await page.evaluate(() => {
     const line = document.querySelector("#report-charts figure[data-kind='trend'] svg.amcp-chart-svg"),
       bar = document.querySelector(
@@ -228,32 +224,27 @@ export async function inspectCharts({page, locale, width, appearance, output, id
       ),
       svg = bar.closest('svg'),
       ticks = [...line.querySelectorAll("text[data-role='tick']")]
-        .filter(tick => /\d/.test(tick.textContent) && /[A-Za-z\p{Script=Arabic}]/u.test(tick.textContent))
+        .filter(tick => /\d/.test(tick.textContent) && /[A-Za-z]/.test(tick.textContent))
         .map(tick => ({text: tick.textContent, x: tick.getBBox().x}));
     return {
       lineDirection: getComputedStyle(line).direction,
       ticks,
-      barNearRight: svg.getBoundingClientRect().right - bar.getBoundingClientRect().right < 24,
       barNearLeft: bar.getBoundingClientRect().left - svg.getBoundingClientRect().left < 24,
     };
   });
-  assert.equal(direction.lineDirection, 'ltr', 'a picture is placed physically, whatever the page direction');
+  assert.equal(direction.lineDirection, 'ltr', 'a picture is placed physically');
   assert.ok(direction.ticks.length >= 2, 'the time axis is named: ' + JSON.stringify(direction.ticks));
   assert.deepEqual(
     direction.ticks.map(tick => tick.x),
     [...direction.ticks.map(tick => tick.x)].sort((a, b) => a - b),
-    'time runs left to right in both languages',
+    'time runs left to right',
   );
   for (const tick of direction.ticks)
     assert.ok(
       ![...tick.text.matchAll(/\p{Nd}/gu)].some(digit => !/^[0-9]$/.test(digit[0])),
       'Latin digits: ' + tick.text,
     );
-  assert.equal(
-    locale === 'ar' ? direction.barNearRight : direction.barNearLeft,
-    true,
-    'bars grow from the reading side',
-  );
+  assert.equal(direction.barNearLeft, true, 'bars grow from the reading side');
 
   // A name that is markup is text, in the picture, in the tooltip and in the table.
   const bars = page.locator("figure.amcp-chart[data-kind='spend_by_entity']").first(),
@@ -278,8 +269,8 @@ export async function inspectCharts({page, locale, width, appearance, output, id
     tipWords = () => bars.locator('.amcp-chart-tip text').allTextContents(),
     spec = rich.find(item => item.kind === 'spend_by_entity'),
     words = index => [spec.x.items[index].label, spec.series[0].value_labels[index]],
-    forward = locale === 'ar' ? 'ArrowLeft' : 'ArrowRight',
-    backward = locale === 'ar' ? 'ArrowRight' : 'ArrowLeft';
+    forward = 'ArrowRight',
+    backward = 'ArrowLeft';
   assert.equal(count, spec.x.items.length, 'a mark for each entry');
   assert.equal(await bars.locator('svg [data-mark][tabindex="0"]').count(), 1, 'one tab stop');
   assert.equal(await bars.locator('.amcp-chart-tip').count(), 0, 'no tooltip until a mark is reached');
@@ -336,10 +327,10 @@ export async function inspectCharts({page, locale, width, appearance, output, id
     panel = bars.locator('.amcp-chart-table');
   assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
   assert.equal(await panel.isVisible(), false);
-  assert.equal((await toggle.innerText()).trim(), text('Show table'));
+  assert.equal((await toggle.innerText()).trim(), 'Show table');
   await toggle.click();
   assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
-  assert.equal((await toggle.innerText()).trim(), text('Hide table'));
+  assert.equal((await toggle.innerText()).trim(), 'Hide table');
   assert.equal(await panel.isVisible(), true);
   assert.ok(
     (await panel.locator('th[scope=row], td').allInnerTexts()).some(cell => cell.includes(markup)),
@@ -362,13 +353,6 @@ export async function inspectCharts({page, locale, width, appearance, output, id
   if (width === 320 || width === 1280)
     await section.screenshot({path: path.join(screens, `charts-${locale}-${width}-${appearance}.png`)});
   await checks.intermediate('report charts');
-  const inspected = result.intermediate_states.at(-1);
-  if (locale === 'ar')
-    assert.equal(
-      inspected.arabic_leaks.count,
-      0,
-      'no sentence of AMCP’s is left in English: ' + JSON.stringify(inspected.arabic_leaks.leaks),
-    );
   await toggle.click();
   result.report_charts = {
     figures: rich.length,

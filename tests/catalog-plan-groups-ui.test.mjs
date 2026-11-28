@@ -8,9 +8,9 @@ import {catalogServer} from './fixtures/catalog-server.mjs';
 /**
  * COM-03 Phase 3 on the Commerce page. Before, the website refused a CSV of more than 50 products ("Import at most 50
  * products in each reviewed plan"), so a larger store had to be split by hand into unrelated plans. A CSV of 51–500
- * products is now validated by AMCP part by part and saved as one plan group of unapproved plans of at most 50, in
- * English and Arabic; the website confirms the group against the source it sent before offering to save it, and every
- * saved part says which part of which import it is.
+ * products is now validated by AMCP part by part and saved as one plan group of unapproved plans of at most 50; the
+ * website confirms the group against the source it sent before offering to save it, and every saved part says which
+ * part of which import it is.
  */
 const plain = value => JSON.parse(JSON.stringify(value));
 const canonical = (count, row = i => `SKU-${i},Product ${i},${i}.50,SAR,https://cdn.example.test/${i}.jpg`) =>
@@ -36,7 +36,7 @@ const xColumns = {
   description: 'About',
 };
 async function page(t, locale, csv, {gateway = 'meta_native_action', respond} = {}) {
-  const ui = accountWorkflowFixture(locale),
+  const ui = accountWorkflowFixture(),
     server = catalogServer({tenant: 'catalog-groups-ui-' + locale});
   t.after(() => server.close());
   ui.context.platforms.push(
@@ -59,47 +59,42 @@ async function page(t, locale, csv, {gateway = 'meta_native_action', respond} = 
   return {ui, server, form, runs: () => server.store.documents(server.actor.tenantId, 'campaign_run')};
 }
 
-test('a canonical CSV of 120 products previews and saves three unapproved plans in one group, in English and Arabic', async t => {
-  const transcripts = [];
-  for (const locale of ['en', 'ar']) {
-    const {ui, form, runs} = await page(t, locale, canonical(120));
-    await ui.bindings.get('#catalog-import')(form);
-    assert.deepEqual(
-      ui.calls.map(c => c.action),
-      ['catalog_preview'],
-    );
-    const sent = ui.calls[0];
-    assert.equal(sent.products, undefined, 'the whole CSV is the group source; no product list is sent');
-    assert.deepEqual(sent.requirements, {
-      source: {kind: 'csv', text: canonical(120), columns: 'canonical'},
-      chunked: true,
-    });
-    const html = ui.node('#catalog-preview').innerHTML;
-    assert.match(html, locale === 'ar' ? /أجزاء مجموعة الخطط/ : /120 products in 3 plans of at most 50/);
-    for (const id of ['SKU-1', 'SKU-50', 'SKU-51', 'SKU-100', 'SKU-101', 'SKU-120']) assert.match(html, new RegExp(id));
-    assert.match(html, /id="create-catalog-plan-group"/);
-    assert.doesNotMatch(html, /id="compare-catalog-products"|id="create-catalog-plan"/);
-    assert.match(html, /scope="col"/);
-    assert.match(html, /tabindex="0"/);
-    assert.equal(ui.node('#catalog-plan-group-heading').focused, true);
-    assert.equal(runs().length, 0, 'the preview saved nothing');
-    await ui.bindings.get('#create-catalog-plan-group')();
-    assert.deepEqual(
-      ui.calls.map(c => c.action),
-      ['catalog_preview', 'catalog_plan'],
-    );
-    assert.deepEqual(ui.calls[1].requirements, sent.requirements);
-    const saved = runs();
-    assert.equal(saved.length, 3);
-    assert.ok(saved.every(run => run.state === 'draft' && run.catalog_lineage.lineage_group.parts === 3));
-    const done = ui.node('#catalog-preview').innerHTML;
-    assert.equal((done.match(/href="\/campaigns\?id=/g) ?? []).length, 3);
-    assert.match(done, locale === 'ar' ? /الجزء 1 من 3/ : /Part 1 of 3: 50 products/);
-    assert.equal(ui.node('#catalog-plan-group-saved-heading').focused, true);
-    assert.equal(ui.visits.length, 0);
-    transcripts.push(ui.calls);
-  }
-  assert.deepEqual(transcripts[0], transcripts[1], 'both languages send the same requests');
+test('a canonical CSV of 120 products previews and saves three unapproved plans in one group', async t => {
+  const {ui, form, runs} = await page(t, 'en', canonical(120));
+  await ui.bindings.get('#catalog-import')(form);
+  assert.deepEqual(
+    ui.calls.map(c => c.action),
+    ['catalog_preview'],
+  );
+  const sent = ui.calls[0];
+  assert.equal(sent.products, undefined, 'the whole CSV is the group source; no product list is sent');
+  assert.deepEqual(sent.requirements, {
+    source: {kind: 'csv', text: canonical(120), columns: 'canonical'},
+    chunked: true,
+  });
+  const html = ui.node('#catalog-preview').innerHTML;
+  assert.match(html, /120 products in 3 plans of at most 50/);
+  for (const id of ['SKU-1', 'SKU-50', 'SKU-51', 'SKU-100', 'SKU-101', 'SKU-120']) assert.match(html, new RegExp(id));
+  assert.match(html, /id="create-catalog-plan-group"/);
+  assert.doesNotMatch(html, /id="compare-catalog-products"|id="create-catalog-plan"/);
+  assert.match(html, /scope="col"/);
+  assert.match(html, /tabindex="0"/);
+  assert.equal(ui.node('#catalog-plan-group-heading').focused, true);
+  assert.equal(runs().length, 0, 'the preview saved nothing');
+  await ui.bindings.get('#create-catalog-plan-group')();
+  assert.deepEqual(
+    ui.calls.map(c => c.action),
+    ['catalog_preview', 'catalog_plan'],
+  );
+  assert.deepEqual(ui.calls[1].requirements, sent.requirements);
+  const saved = runs();
+  assert.equal(saved.length, 3);
+  assert.ok(saved.every(run => run.state === 'draft' && run.catalog_lineage.lineage_group.parts === 3));
+  const done = ui.node('#catalog-preview').innerHTML;
+  assert.equal((done.match(/href="\/campaigns\?id=/g) ?? []).length, 3);
+  assert.match(done, /Part 1 of 3: 50 products/);
+  assert.equal(ui.node('#catalog-plan-group-saved-heading').focused, true);
+  assert.equal(ui.visits.length, 0);
 });
 
 test('a mapped X export of 80 products saves its mapping, sends only the selected columns and saves two plans', async t => {
@@ -140,14 +135,12 @@ test('a CSV of at most 50 products keeps the single-plan preview, and Snapchat r
   assert.equal(single.ui.calls[0].products.length, 50);
   assert.equal(single.ui.calls[0].requirements, undefined);
   assert.match(single.ui.node('#catalog-preview').innerHTML, /id="compare-catalog-products"/);
-  for (const locale of ['en', 'ar']) {
-    const snap = await page(t, locale, canonical(60), {gateway: 'snapchat_native_action'});
-    await assert.rejects(
-      () => snap.ui.bindings.get('#catalog-import')(snap.form),
-      locale === 'ar' ? /قارن 50 منتجًا من Snapchat/ : /Compare at most 50 Snapchat products at a time/,
-    );
-    assert.equal(snap.ui.calls.length, 0);
-  }
+  const snap = await page(t, 'en', canonical(60), {gateway: 'snapchat_native_action'});
+  await assert.rejects(
+    () => snap.ui.bindings.get('#catalog-import')(snap.form),
+    /Compare at most 50 Snapchat products at a time/,
+  );
+  assert.equal(snap.ui.calls.length, 0);
   const tooMany = await page(t, 'en', canonical(501));
   await assert.rejects(() => tooMany.ui.bindings.get('#catalog-import')(tooMany.form), /192 KiB and 500 products/);
   assert.equal(tooMany.ui.calls.length, 0);
@@ -216,7 +209,7 @@ test('a pending group preview or save cannot cross an edited form, route, identi
     }
 });
 
-test('a saved part says which part of which product import it is, in English and Arabic, and shows its lineage', async t => {
+test('a saved part says which part of which product import it is, and shows its lineage', async t => {
   const server = catalogServer({tenant: 'catalog-groups-journal'});
   t.after(() => server.close());
   const group = await server.respond({
@@ -233,42 +226,30 @@ test('a saved part says which part of which product import it is, in English and
     (await server.service.call('amcp_campaign', {action: 'get', id: group.plans[1].id, detail: 'full'}, server.actor))
       .data,
   );
-  const catalog = JSON.parse(readFileSync('web/locales/ar.json', 'utf8'));
-  for (const locale of ['en', 'ar']) {
-    const context = createContext({
-      catalog,
-      Intl,
-      Date,
-      URLSearchParams,
-      location: {search: ''},
-      document: {addEventListener() {}, querySelector: () => null, querySelectorAll: () => []},
-      esc: value =>
-        String(value ?? '')
-          .replaceAll('&', '&amp;')
-          .replaceAll('<', '&lt;')
-          .replaceAll('>', '&gt;')
-          .replaceAll('"', '&quot;'),
-      date: String,
-      session: {id: 'operator', workspaceRole: 'operator'},
-      navigationGeneration: 1,
-      identityGeneration: 1,
-    });
-    const load = source => new Script(source).runInContext(context);
-    load(readFileSync('web/localization.js', 'utf8'));
-    load(
-      `uiLocale=${JSON.stringify(locale)};uiMessages=new Map(${locale === 'ar' ? 'Object.entries(catalog)' : '[]'});`,
-    );
-    load(readFileSync('web/workspace.js', 'utf8'));
-    load(readFileSync('web/campaign-workflows.js', 'utf8'));
-    context.run = run;
-    const html = load('campaignJournal(run)');
-    assert.match(
-      html,
-      locale === 'ar'
-        ? /هذه الخطة هي الجزء 2 من 3 من استيراد منتجات واحد يضم 120 منتجًا/
-        : /This plan is part 2 of 3 of one product import of 120 products/,
-    );
-    assert.match(html, /catalog_lineage/);
-    assert.match(html, new RegExp(group.lineage_group_id));
-  }
+  const context = createContext({
+    Intl,
+    Date,
+    URLSearchParams,
+    location: {search: ''},
+    document: {addEventListener() {}, querySelector: () => null, querySelectorAll: () => []},
+    esc: value =>
+      String(value ?? '')
+        .replaceAll('&', '&amp;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;')
+        .replaceAll('"', '&quot;'),
+    date: String,
+    session: {id: 'operator', workspaceRole: 'operator'},
+    navigationGeneration: 1,
+    identityGeneration: 1,
+  });
+  const load = source => new Script(source).runInContext(context);
+  load(readFileSync('web/localization.js', 'utf8'));
+  load(readFileSync('web/workspace.js', 'utf8'));
+  load(readFileSync('web/campaign-workflows.js', 'utf8'));
+  context.run = run;
+  const html = load('campaignJournal(run)');
+  assert.match(html, /This plan is part 2 of 3 of one product import of 120 products/);
+  assert.match(html, /catalog_lineage/);
+  assert.match(html, new RegExp(group.lineage_group_id));
 });

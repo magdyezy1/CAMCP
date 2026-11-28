@@ -151,7 +151,7 @@ export function assertTiktokSmartPlusAdgroupUpdate(plan: CompiledRequest, body: 
     invalid('dayparting', 'dayparting is 336 characters of 0 and 1, one per half hour from Monday 00:00.');
   for (const k of ['comment_disabled', 'share_disabled'])
     if (body[k] !== undefined && typeof body[k] !== 'boolean') invalid(k, k + ' must be true or false.');
-  // The keywords' shape is the create's rule, raised here with this family's code (R2.5 M4); its sentence is the create's, with its Arabic.
+  // The keywords' shape is the create's rule, raised here with this family's code (R2.5 M4); its sentence is the create's.
   if (body.search_keywords !== undefined)
     try {
       assertTiktokSmartPlusSearchKeywords(body.search_keywords);

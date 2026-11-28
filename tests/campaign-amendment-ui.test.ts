@@ -16,9 +16,8 @@ import {actor, campaignStep, createPlan, fixture, squadStep} from './snapchat-pl
  * field) showed the raw state "draft" with the recover_step call buried in JSON. The real server responses below drive
  * the real page script; the form's correction goes back through recover_step.
  */
-const catalog = JSON.parse(readFileSync('web/locales/ar.json', 'utf8'));
 type Call = (tool: string, input: JsonObject) => Promise<JsonObject>;
-function page(call: Call, locale: 'en' | 'ar') {
+function page(call: Call) {
   const nodes = new Map<string, JsonObject>(),
     bindings = new Map<string, (el?: unknown) => Promise<void>>();
   const node = (id: string) => {
@@ -51,12 +50,9 @@ function page(call: Call, locale: 'en' | 'ar') {
       if (!r.success) throw Error(r.error.message);
       return r.data;
     },
-    fixtureCatalog: locale === 'ar' ? catalog : {},
-    fixtureLocale: locale,
   });
   const run = (source: string) => new Script(source).runInContext(context);
   run(readFileSync('web/localization.js', 'utf8'));
-  run('uiLocale = fixtureLocale; uiMessages = new Map(Object.entries(fixtureCatalog));');
   // The shell's error presentation (WEB-03), which the plan view uses to word a blocked step's remedy.
   const app = readFileSync('web/app.js', 'utf8');
   run(app.slice(app.indexOf('function requestError('), app.indexOf("const content = $('#content')")));
@@ -65,74 +61,66 @@ function page(call: Call, locale: 'en' | 'ar') {
 }
 
 test('a plan blocked at preflight offers the correction on the website, and its form amends the named field', async () => {
-  for (const locale of ['en', 'ar'] as const) {
-    const f = fixture({pixels: ['pixel-own', 'pixel-own-2']});
-    try {
-      const id = (await createPlan(f, [campaignStep(), squadStep(1, {}, {pixel_id: 'pixel-foreign'})])).data.id;
-      const p = page(f.call, locale);
-      // A plan approval saved earlier for this exact plan: amending a step must void it.
-      const {id: _id, revision: _revision, ...saved} = f.store.document(actor.tenantId, 'campaign_run', id);
-      f.store.putDocument(actor.tenantId, 'campaign_run', id, {
-        ...saved,
-        approval: {plan_hash: saved.plan_hash, by: actor.userId, at: Date.now(), spend_change_confirmed: true},
-      });
-      // What the website's "Check prerequisites" receives, then what it loads to render the plan.
-      const preflight = (await f.call('amcp_campaign', {action: 'preflight', id, detail: 'full'})).data;
-      assert.equal(preflight.blocked, true);
-      const stored = (await f.call('amcp_campaign', {action: 'get', id, detail: 'full'})).data;
-      assert.equal(stored.preflight.status, 'blocked');
-      assert.equal(stored.preflight.blocked, undefined, 'the field the old check read is not stored');
-      Object.assign(p.context, {stored, preflight});
-      assert.equal(p.run('campaignNeedsAmendment(stored)'), true);
-      assert.equal(
-        p.run("campaignNeedsAmendment({steps: [{status: 'pending'}], preflight: {status: 'ready'}})"),
-        false,
-      );
-      assert.equal(p.run("campaignNeedsAmendment({steps: [{status: 'failed'}]})"), true);
-      assert.equal(stored.approval.plan_hash, stored.plan_hash);
-      let reopened = 0;
-      p.context.open = async () => ++reopened > 0;
-      p.run('bindCampaignWorkflow(stored, open, () => true, preflight)');
-      const html = String(p.node('#campaign-review').innerHTML);
-      assert.match(
-        html,
-        locale === 'ar' ? /المتطلبات المسبقة التي توقف هذه الخطة/ : /Prerequisites that block this plan/,
-      );
-      assert.match(html, /<code dir="ltr">squad_1<\/code>/);
-      // WEB-03: the server's remedy names recover_step and next_call for MCP clients; the page shows its own wording
-      // for the refusal instead (this assertion used to require the MCP call name on the page).
-      assert.doesNotMatch(html, /recover_step|next_call|details\./);
-      const remedy = p.run(
-        'websiteRemedies.find(([code]) => code.test(preflight.missing_requirements[0].error.code))[1]',
-      ) as string;
-      assert.ok(html.includes(locale === 'ar' ? catalog[remedy] : remedy), remedy);
-      assert.match(html, /id="amend-step"/);
-      assert.match(html, /\/payload\/adsquads\/0\/pixel_id/);
-      assert.doesNotMatch(html, /id="amend-arguments"/, 'a named choice is a patch, not free-form arguments');
-      const choice = String(p.node('#amend-value').innerHTML);
-      assert.match(choice, /pixel-foreign/);
-      assert.match(choice, /<option value="pixel-own-2">/);
-      const form = p.node('#amend-step');
-      form.elements.value.value = 'pixel-own-2';
-      form.elements.confirmed.checked = true;
-      await p.bindings.get('#amend-step')!();
-      assert.equal(reopened, 1);
-      // The step whole (r25-field3-errors, AMCP-11: get with a step_id is the default view; the stored step is detail: full).
-      const amended = (await f.call('amcp_campaign', {action: 'get', id, step_id: 'squad_1', detail: 'full'})).data;
-      assert.equal(amended.step.status, 'pending');
-      assert.deepEqual(amended.step.previous_attempts[0].patch, [
-        {path: '/payload/adsquads/0/pixel_id', from: 'pixel-foreign', to: 'pixel-own-2'},
-      ]);
-      assert.notEqual(amended.plan_hash, stored.plan_hash);
-      const full = (await f.call('amcp_campaign', {action: 'get', id, detail: 'full'})).data;
-      assert.equal(full.preflight, undefined);
-      assert.equal((await f.call('amcp_campaign', {action: 'run', id})).error.code, 'APPROVAL_REQUIRED');
-      // Preflight runs again and now passes.
-      assert.equal((await f.call('amcp_campaign', {action: 'preflight', id})).data.preflight.status, 'ready');
-      assert.equal(f.writes.length, 0);
-    } finally {
-      f.close();
-    }
+  const f = fixture({pixels: ['pixel-own', 'pixel-own-2']});
+  try {
+    const id = (await createPlan(f, [campaignStep(), squadStep(1, {}, {pixel_id: 'pixel-foreign'})])).data.id;
+    const p = page(f.call);
+    // A plan approval saved earlier for this exact plan: amending a step must void it.
+    const {id: _id, revision: _revision, ...saved} = f.store.document(actor.tenantId, 'campaign_run', id);
+    f.store.putDocument(actor.tenantId, 'campaign_run', id, {
+      ...saved,
+      approval: {plan_hash: saved.plan_hash, by: actor.userId, at: Date.now(), spend_change_confirmed: true},
+    });
+    // What the website's "Check prerequisites" receives, then what it loads to render the plan.
+    const preflight = (await f.call('amcp_campaign', {action: 'preflight', id, detail: 'full'})).data;
+    assert.equal(preflight.blocked, true);
+    const stored = (await f.call('amcp_campaign', {action: 'get', id, detail: 'full'})).data;
+    assert.equal(stored.preflight.status, 'blocked');
+    assert.equal(stored.preflight.blocked, undefined, 'the field the old check read is not stored');
+    Object.assign(p.context, {stored, preflight});
+    assert.equal(p.run('campaignNeedsAmendment(stored)'), true);
+    assert.equal(p.run("campaignNeedsAmendment({steps: [{status: 'pending'}], preflight: {status: 'ready'}})"), false);
+    assert.equal(p.run("campaignNeedsAmendment({steps: [{status: 'failed'}]})"), true);
+    assert.equal(stored.approval.plan_hash, stored.plan_hash);
+    let reopened = 0;
+    p.context.open = async () => ++reopened > 0;
+    p.run('bindCampaignWorkflow(stored, open, () => true, preflight)');
+    const html = String(p.node('#campaign-review').innerHTML);
+    assert.match(html, /Prerequisites that block this plan/);
+    assert.match(html, /<code dir="ltr">squad_1<\/code>/);
+    // WEB-03: the server's remedy names recover_step and next_call for MCP clients; the page shows its own wording
+    // for the refusal instead (this assertion used to require the MCP call name on the page).
+    assert.doesNotMatch(html, /recover_step|next_call|details\./);
+    const remedy = p.run(
+      'websiteRemedies.find(([code]) => code.test(preflight.missing_requirements[0].error.code))[1]',
+    ) as string;
+    assert.ok(html.includes(remedy), remedy);
+    assert.match(html, /id="amend-step"/);
+    assert.match(html, /\/payload\/adsquads\/0\/pixel_id/);
+    assert.doesNotMatch(html, /id="amend-arguments"/, 'a named choice is a patch, not free-form arguments');
+    const choice = String(p.node('#amend-value').innerHTML);
+    assert.match(choice, /pixel-foreign/);
+    assert.match(choice, /<option value="pixel-own-2">/);
+    const form = p.node('#amend-step');
+    form.elements.value.value = 'pixel-own-2';
+    form.elements.confirmed.checked = true;
+    await p.bindings.get('#amend-step')!();
+    assert.equal(reopened, 1);
+    // The step whole (r25-field3-errors, AMCP-11: get with a step_id is the default view; the stored step is detail: full).
+    const amended = (await f.call('amcp_campaign', {action: 'get', id, step_id: 'squad_1', detail: 'full'})).data;
+    assert.equal(amended.step.status, 'pending');
+    assert.deepEqual(amended.step.previous_attempts[0].patch, [
+      {path: '/payload/adsquads/0/pixel_id', from: 'pixel-foreign', to: 'pixel-own-2'},
+    ]);
+    assert.notEqual(amended.plan_hash, stored.plan_hash);
+    const full = (await f.call('amcp_campaign', {action: 'get', id, detail: 'full'})).data;
+    assert.equal(full.preflight, undefined);
+    assert.equal((await f.call('amcp_campaign', {action: 'run', id})).error.code, 'APPROVAL_REQUIRED');
+    // Preflight runs again and now passes.
+    assert.equal((await f.call('amcp_campaign', {action: 'preflight', id})).data.preflight.status, 'ready');
+    assert.equal(f.writes.length, 0);
+  } finally {
+    f.close();
   }
 });
 
@@ -140,7 +128,7 @@ test('a preflight response without a step to correct shows its outcome, not an e
   const f = fixture();
   try {
     const id = (await createPlan(f, [campaignStep()])).data.id;
-    const p = page(f.call, 'en');
+    const p = page(f.call);
     const ready = (await f.call('amcp_campaign', {action: 'preflight', id, detail: 'full'})).data;
     assert.equal(ready.blocked, false);
     Object.assign(p.context, {ready});
@@ -214,13 +202,13 @@ test('a saved Meta draft without the budget-sharing choice is corrected through 
     assert.equal(preflight.missing_requirements[0].error.code, 'INVALID_META_CAMPAIGN');
     assert.deepEqual(preflight.next_call.add_after_correction.arguments.payload, payload);
     const stored = (await call('amcp_campaign', {action: 'get', id, detail: 'full'})).data;
-    for (const locale of ['en', 'ar'] as const) {
-      const p = page(call, locale);
+    {
+      const p = page(call);
       Object.assign(p.context, {stored, preflight});
       p.run('bindCampaignWorkflow(stored, async () => true, () => true, preflight)');
       const html = String(p.node('#campaign-review').innerHTML);
       assert.match(html, /is_adset_budget_sharing_enabled/);
-      assert.match(html, locale === 'ar' ? /الوسائط الأصلية المصحّحة/ : /Corrected native arguments/);
+      assert.match(html, /Corrected native arguments/);
       assert.match(html, /id="amend-arguments"/);
       assert.match(html, /&quot;special_ad_categories&quot;/, 'the textarea starts from the saved arguments');
     }
@@ -241,11 +229,11 @@ test('a saved Meta draft without the budget-sharing choice is corrected through 
         },
       },
     };
-    const large = page(call, 'en');
+    const large = page(call);
     Object.assign(large.context, {stored, preflight: omitted});
     large.run('bindCampaignWorkflow(stored, async () => true, () => true, preflight)');
     assert.match(String(large.node('#campaign-review').innerHTML), /id="amend-arguments"/);
-    const p = page(call, 'en');
+    const p = page(call);
     Object.assign(p.context, {stored, preflight});
     p.run('bindCampaignWorkflow(stored, async () => true, () => true, preflight)');
     const form = p.node('#amend-arguments');

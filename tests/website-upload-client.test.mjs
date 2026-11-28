@@ -11,7 +11,7 @@ const plain = value => JSON.parse(JSON.stringify(value));
 const hex = bytes => createHash('sha256').update(bytes).digest('hex');
 const sourceId = 'src-22222222-2222-2222-2222-222222222222';
 
-function fixture(locale = 'en') {
+function fixture() {
   const nodes = new Map(),
     bindings = new Map(),
     requests = [],
@@ -42,7 +42,6 @@ function fixture(locale = 'en') {
     return nodes.get(selector);
   };
   const context = createContext({
-    catalog: JSON.parse(readFileSync('web/locales/ar.json', 'utf8')),
     Intl,
     Date,
     Blob,
@@ -80,7 +79,6 @@ function fixture(locale = 'en') {
   });
   const run = source => new Script(source).runInContext(context);
   run(readFileSync('web/localization.js', 'utf8'));
-  run(`uiLocale=${JSON.stringify(locale)};uiMessages=new Map(${locale === 'ar' ? 'Object.entries(catalog)' : '[]'});`);
   run(readFileSync('web/creative-push.js', 'utf8'));
   context.workspaceBind = (selector, fn) => bindings.set(selector, fn);
   return {run, context, node, bindings, requests, fetches, stored};
@@ -198,37 +196,35 @@ test('an upload whose parts were sealed by an interrupted completion is complete
   assert.equal(g.fetches.length, 0);
 });
 
-test('unfinished uploads are listed with Resume and Discard in both languages; Discard frees the place', async () => {
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale);
-    serve(f, {chunks: 3});
-    f.context.targets = [];
-    f.context.unfinished = [
-      {
-        source_id: sourceId,
-        filename: 'Draft <video>.mp4',
-        state: 'receiving',
-        chunks: 3,
-        received_chunks: 1,
-        released_if_idle_at: '2026-10-09T10:10:00Z',
-        expires_at: '2026-10-09T10:30:00Z',
-      },
-    ];
-    f.node('#push-review').elements = {name: {value: ''}, owner_urn: {value: ''}, fit: {checked: true}};
-    f.run('bindCreativePush(targets, [], unfinished)');
-    const html = f.node('#push-unfinished').innerHTML;
-    assert.match(html, /data-push-resume="src-2222/);
-    assert.match(html, /data-push-discard="src-2222/);
-    assert.doesNotMatch(html, /<video>/);
-    assert.match(html, locale === 'ar' ? /عمليات الرفع غير المكتملة/ : /Unfinished uploads/);
-    assert.match(html, locale === 'ar' ? /تجاهل/ : /Discard/);
-    // Resume without the file in this page asks for it again.
-    await f.bindings.get('[data-push-resume]')({dataset: {pushResume: sourceId}});
-    assert.equal(f.node('#push-resume-file').clicked, 1);
-    await f.bindings.get('[data-push-discard]')({dataset: {pushDiscard: sourceId}});
-    assert.deepEqual(plain(f.requests.filter(r => r.method === 'DELETE')), [
-      {url: '/api/media/sources/' + sourceId, method: 'DELETE'},
-    ]);
-    assert.equal(f.node('#push-unfinished').innerHTML, '');
-  }
+test('unfinished uploads are listed with Resume and Discard; Discard frees the place', async () => {
+  const f = fixture();
+  serve(f, {chunks: 3});
+  f.context.targets = [];
+  f.context.unfinished = [
+    {
+      source_id: sourceId,
+      filename: 'Draft <video>.mp4',
+      state: 'receiving',
+      chunks: 3,
+      received_chunks: 1,
+      released_if_idle_at: '2026-10-09T10:10:00Z',
+      expires_at: '2026-10-09T10:30:00Z',
+    },
+  ];
+  f.node('#push-review').elements = {name: {value: ''}, owner_urn: {value: ''}, fit: {checked: true}};
+  f.run('bindCreativePush(targets, [], unfinished)');
+  const html = f.node('#push-unfinished').innerHTML;
+  assert.match(html, /data-push-resume="src-2222/);
+  assert.match(html, /data-push-discard="src-2222/);
+  assert.doesNotMatch(html, /<video>/);
+  assert.match(html, /Unfinished uploads/);
+  assert.match(html, /Discard/);
+  // Resume without the file in this page asks for it again.
+  await f.bindings.get('[data-push-resume]')({dataset: {pushResume: sourceId}});
+  assert.equal(f.node('#push-resume-file').clicked, 1);
+  await f.bindings.get('[data-push-discard]')({dataset: {pushDiscard: sourceId}});
+  assert.deepEqual(plain(f.requests.filter(r => r.method === 'DELETE')), [
+    {url: '/api/media/sources/' + sourceId, method: 'DELETE'},
+  ]);
+  assert.equal(f.node('#push-unfinished').innerHTML, '');
 });

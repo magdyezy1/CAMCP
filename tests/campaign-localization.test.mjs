@@ -29,7 +29,6 @@ function fixture(locale) {
     return nodes.get(selector);
   };
   const context = createContext({
-    catalog: JSON.parse(readFileSync('web/locales/ar.json', 'utf8')),
     Intl,
     Date,
     URLSearchParams,
@@ -57,7 +56,6 @@ function fixture(locale) {
   });
   const run = source => new Script(source).runInContext(context);
   run(readFileSync('web/localization.js', 'utf8'));
-  run(`uiLocale=${JSON.stringify(locale)};uiMessages=new Map(${locale === 'ar' ? 'Object.entries(catalog)' : '[]'});`);
   for (const file of [
     'workspace',
     'campaign-workflows',
@@ -76,23 +74,20 @@ function fixture(locale) {
   return {run, context, node, calls, bindings};
 }
 
-test('every executable campaign recipe has Arabic discovery copy without translating its identity', () => {
-  const f = fixture('ar');
+test('every executable campaign recipe is shown as written, is found by its own name and not by an absent phrase, and keeps its identity', () => {
+  const f = fixture('en');
   for (const recipe of campaignRecipes) {
     f.context.recipe = recipe;
-    assert.notEqual(f.run('uiText(recipe.name)'), recipe.name);
-    assert.notEqual(f.run('uiText(recipe.description)'), recipe.description);
-    const translated = f.run('uiText(recipe.name)');
-    f.context.search = translated;
-    assert.equal(f.run('capabilityMatches(recipe,search)'), true);
+    assert.equal(f.run('uiText(recipe.name)'), recipe.name);
+    assert.equal(f.run('uiText(recipe.description)'), recipe.description);
     assert.equal(f.run('capabilityMatches(recipe,recipe.name)'), true);
     assert.equal(f.run("capabilityMatches(recipe,'absent-phrase-001')"), false);
     assert.equal(f.run('recipe.id'), recipe.id);
   }
 });
 
-function retainedPushFixture(locale = 'en') {
-  const f = fixture(locale);
+function retainedPushFixture() {
+  const f = fixture('en');
   const source = {
     source_id: 'src-11111111-1111-1111-1111-111111111111',
     filename: 'Exact <original>.png',
@@ -132,26 +127,21 @@ function retainedPushFixture(locale = 'en') {
   return {...f, source, held, requests, confirmations, choose};
 }
 
-test('guided creative retention preserves exact source/hash and local consent in both languages', async () => {
-  const transcripts = [];
-  for (const locale of ['en', 'ar']) {
-    const f = retainedPushFixture(locale);
-    await f.choose(f.source);
-    const html = f.node('#push-file').innerHTML;
-    assert.match(html, /data-push-retain/);
-    assert.doesNotMatch(html, /<original>/);
-    await f.bindings.get('[data-push-retain]')({dataset: {pushRetain: '0'}, isConnected: true});
-    const request = f.requests.find(r => r.method === 'POST');
-    assert.equal(request.url, '/api/media/sources/' + f.source.source_id + '/retain');
-    assert.deepEqual(JSON.parse(request.body), {confirmed: true, expected_sha256: f.source.sha256});
-    assert.match(f.confirmations[0].consequence, new RegExp(f.source.sha256));
-    assert.match(f.node('#push-file').innerHTML, locale === 'ar' ? /حتى يزيله مالك/ : /until an owner removes/);
-    assert.doesNotMatch(f.node('#push-file').innerHTML, /kept until.*null/);
-    assert.match(f.node('#push-file').innerHTML, /lib-11111111/);
-    assert.equal(f.calls.length, 0);
-    transcripts.push(f.requests.filter(r => r.method === 'POST'));
-  }
-  assert.deepEqual(transcripts[0], transcripts[1]);
+test('guided creative retention preserves exact source/hash and local consent', async () => {
+  const f = retainedPushFixture();
+  await f.choose(f.source);
+  const html = f.node('#push-file').innerHTML;
+  assert.match(html, /data-push-retain/);
+  assert.doesNotMatch(html, /<original>/);
+  await f.bindings.get('[data-push-retain]')({dataset: {pushRetain: '0'}, isConnected: true});
+  const request = f.requests.find(r => r.method === 'POST');
+  assert.equal(request.url, '/api/media/sources/' + f.source.source_id + '/retain');
+  assert.deepEqual(JSON.parse(request.body), {confirmed: true, expected_sha256: f.source.sha256});
+  assert.match(f.confirmations[0].consequence, new RegExp(f.source.sha256));
+  assert.match(f.node('#push-file').innerHTML, /until an owner removes/);
+  assert.doesNotMatch(f.node('#push-file').innerHTML, /kept until.*null/);
+  assert.match(f.node('#push-file').innerHTML, /lib-11111111/);
+  assert.equal(f.calls.length, 0);
 });
 
 test('retained-file removal names permanent consequence and sends owner-confirmed exact hash', async () => {
@@ -237,66 +227,59 @@ test('a delayed retained-source response cannot paint a departed identity', asyn
   assert.doesNotMatch(f.node('#push-file').innerHTML, /lib-11111111/);
 });
 
-test('Arabic campaign review keeps exact native fields and requires every original acknowledgement', () => {
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale);
-    f.context.review = {
-      request: {
-        action: 'native_update',
-        name: 'Home',
-        budget_micros: '0001234567890123456789',
-        status: 'ACTIVE',
-        account_id: '001',
-      },
-      execute_requirements: {spend_change_confirmed: true, cap_override_confirmed: true, creative_edit_confirmed: true},
-    };
-    const html = f.run("readableReview(review, uiText('Execute reviewed request'))");
-    assert.match(html, /Home/);
-    assert.match(html, /0001234567890123456789/);
-    assert.match(html, /ACTIVE/);
-    assert.doesNotMatch(html, /type="checkbox" checked/);
-    if (locale === 'ar') assert.match(html, /مراجعة هذا التغيير/);
-    assert.throws(() => f.run('readReviewConsents(review)'));
-    for (const id of ['review-consent', 'spend-consent', 'cap-consent']) f.node('#' + id).checked = true;
-    assert.throws(() => f.run('readReviewConsents(review)'));
-    f.node('#creative-consent').checked = true;
-    assert.deepEqual(plain(f.run('readReviewConsents(review)')), {
-      confirmed: true,
-      spend_change_confirmed: true,
-      cap_override_confirmed: true,
-      creative_edit_confirmed: true,
-    });
-  }
+test('Campaign review keeps exact native fields and requires every original acknowledgement', () => {
+  const f = fixture('en');
+  f.context.review = {
+    request: {
+      action: 'native_update',
+      name: 'Home',
+      budget_micros: '0001234567890123456789',
+      status: 'ACTIVE',
+      account_id: '001',
+    },
+    execute_requirements: {spend_change_confirmed: true, cap_override_confirmed: true, creative_edit_confirmed: true},
+  };
+  const html = f.run("readableReview(review, uiText('Execute reviewed request'))");
+  assert.match(html, /Home/);
+  assert.match(html, /0001234567890123456789/);
+  assert.match(html, /ACTIVE/);
+  assert.doesNotMatch(html, /type="checkbox" checked/);
+  assert.throws(() => f.run('readReviewConsents(review)'));
+  for (const id of ['review-consent', 'spend-consent', 'cap-consent']) f.node('#' + id).checked = true;
+  assert.throws(() => f.run('readReviewConsents(review)'));
+  f.node('#creative-consent').checked = true;
+  assert.deepEqual(plain(f.run('readReviewConsents(review)')), {
+    confirmed: true,
+    spend_change_confirmed: true,
+    cap_override_confirmed: true,
+    creative_edit_confirmed: true,
+  });
 });
 
-test('Arabic whole-plan approval remains bound to the displayed hash, original account and spend consent', async () => {
+test('Whole-plan approval remains bound to the displayed hash, original account and spend consent', async () => {
   const requests = [];
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale);
-    f.context.workspaceCall = async (tool, args) => {
-      f.calls.push({tool, args: plain(args)});
-      return args.confirmed
-        ? {state: 'approved'}
-        : {
-            approval: {
-              plan_hash: 'hash-001',
-              summary_hash: 'summary-001',
-              covers: 'Native exact scope',
-              steps: [{id: 'Home', gateway: 'meta', account_id: '001', status: [{field: '/status', value: 'ACTIVE'}]}],
-            },
-          };
-    };
-    f.run("bindCampaignWorkflow({id:'plan-001',steps:[]},async()=>false,()=>true)");
-    await f.bindings.get('#approve-campaign')();
-    if (locale === 'ar') assert.match(f.node('#campaign-review').innerHTML, /اعتماد هذه الخطة كاملة/);
-    f.node('#plan-consent').checked = true;
-    await assert.rejects(f.bindings.get('#approve-plan')());
-    assert.equal(f.calls.length, 1);
-    f.node('#plan-spend-consent').checked = true;
-    await f.bindings.get('#approve-plan')();
-    requests.push(f.calls);
-  }
-  assert.deepEqual(requests[1], requests[0]);
+  const f = fixture('en');
+  f.context.workspaceCall = async (tool, args) => {
+    f.calls.push({tool, args: plain(args)});
+    return args.confirmed
+      ? {state: 'approved'}
+      : {
+          approval: {
+            plan_hash: 'hash-001',
+            summary_hash: 'summary-001',
+            covers: 'Native exact scope',
+            steps: [{id: 'Home', gateway: 'meta', account_id: '001', status: [{field: '/status', value: 'ACTIVE'}]}],
+          },
+        };
+  };
+  f.run("bindCampaignWorkflow({id:'plan-001',steps:[]},async()=>false,()=>true)");
+  await f.bindings.get('#approve-campaign')();
+  f.node('#plan-consent').checked = true;
+  await assert.rejects(f.bindings.get('#approve-plan')());
+  assert.equal(f.calls.length, 1);
+  f.node('#plan-spend-consent').checked = true;
+  await f.bindings.get('#approve-plan')();
+  requests.push(f.calls);
   assert.deepEqual(requests[0][1], {
     tool: 'campaign',
     args: {
@@ -310,75 +293,67 @@ test('Arabic whole-plan approval remains bound to the displayed hash, original a
   });
 });
 
-test('Arabic recipe inputs keep ad copy, precise money strings, IDs and native declaration values', () => {
+test('recipe inputs keep ad copy, precise money strings, IDs and native declaration values', () => {
   const requests = [];
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale);
-    const html = f.run("recipeField('name', 'Home <img>', true)");
-    assert.match(html, /name="name"/);
-    assert.match(html, /value="Home &lt;img&gt;"/);
-    if (locale === 'ar') assert.match(html, /اسم الحملة/);
-    // Package r25-field3-recipes (AMCP-08, F8-4): a select of a fixed set offers the values of the recipe's own `inputs`, which the form passes as the
-    // fifth argument; the page keeps no list of its own.
-    const declaration = f.run(
-      "recipeField('contains_eu_political_advertising','DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING',true,'google_search'," +
-        JSON.stringify(campaignRecipes.find(r => r.id === 'google_search').inputs) +
-        ')',
-    );
-    assert.match(declaration, /value="DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING" selected/);
-    f.context.form = {
-      values: {
-        name: 'Home',
-        message: 'إعلان العميل Home',
-        daily_budget: '0012.340000',
-        target: '{"connection_id":"login-001","account_id":"001"}',
-        headlines: 'Home\nالعرض الجديد',
-        special_ad_categories: 'none',
-        contains_eu_political_advertising: 'DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING',
-      },
-    };
-    requests.push(plain(f.run('readRecipeBusiness(form)')));
-  }
-  assert.deepEqual(requests[1], requests[0]);
+  const f = fixture('en');
+  const html = f.run("recipeField('name', 'Home <img>', true)");
+  assert.match(html, /name="name"/);
+  assert.match(html, /value="Home &lt;img&gt;"/);
+  // Package r25-field3-recipes (AMCP-08, F8-4): a select of a fixed set offers the values of the recipe's own `inputs`, which the form passes as the
+  // fifth argument; the page keeps no list of its own.
+  const declaration = f.run(
+    "recipeField('contains_eu_political_advertising','DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING',true,'google_search'," +
+      JSON.stringify(campaignRecipes.find(r => r.id === 'google_search').inputs) +
+      ')',
+  );
+  assert.match(declaration, /value="DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING" selected/);
+  f.context.form = {
+    values: {
+      name: 'Home',
+      message: 'إعلان العميل Home',
+      daily_budget: '0012.340000',
+      target: '{"connection_id":"login-001","account_id":"001"}',
+      headlines: 'Home\nالعرض الجديد',
+      special_ad_categories: 'none',
+      contains_eu_political_advertising: 'DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING',
+    },
+  };
+  requests.push(plain(f.run('readRecipeBusiness(form)')));
   assert.equal(requests[0].daily_budget, '0012.340000');
   assert.equal(requests[0].message, 'إعلان العميل Home');
   assert.deepEqual(requests[0].headlines, ['Home', 'العرض الجديد']);
   assert.deepEqual(requests[0].special_ad_categories, []);
 });
 
-test('Arabic creative UI keeps filenames, tags, source hashes and the exact saved upload plan', async () => {
+test('Creative UI keeps filenames, tags, source hashes and the exact saved upload plan', async () => {
   const requests = [];
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale);
-    f.context.asset = {
-      name: 'Home <img>',
-      platform: 'meta',
-      connection_id: 'login-001',
-      account_id: '001',
-      tags: ['Home'],
-      media_id: '00091',
-      asset_id: 'asset-001',
-    };
-    f.context.recordAccountLabelHtml = () => '<bdi>Home 001</bdi>';
-    const html = f.run('creativeAssetCard(asset)');
-    assert.match(html, /Home &lt;img&gt;/);
-    assert.match(html, /00091/);
-    if (locale === 'ar') assert.match(html, /فحص المورد واستخدامه/);
-    f.context.rows = [
-      {
-        state: 'ready',
-        name: 'Home',
-        destination: {platform: 'meta', account_id: '001', connection_id: 'login-001'},
-        source: {source_id: 'source-001'},
-        file: {sha256: 'exact-source-hash'},
-        fit: true,
-      },
-    ];
-    await f.run('saveCreativePushPlan(rows)');
-    assert.equal(f.run("pushName('Home.png')"), 'Home');
-    requests.push(f.calls);
-  }
-  assert.deepEqual(requests[1], requests[0]);
+  const f = fixture('en');
+  f.context.asset = {
+    name: 'Home <img>',
+    platform: 'meta',
+    connection_id: 'login-001',
+    account_id: '001',
+    tags: ['Home'],
+    media_id: '00091',
+    asset_id: 'asset-001',
+  };
+  f.context.recordAccountLabelHtml = () => '<bdi>Home 001</bdi>';
+  const html = f.run('creativeAssetCard(asset)');
+  assert.match(html, /Home &lt;img&gt;/);
+  assert.match(html, /00091/);
+  f.context.rows = [
+    {
+      state: 'ready',
+      name: 'Home',
+      destination: {platform: 'meta', account_id: '001', connection_id: 'login-001'},
+      source: {source_id: 'source-001'},
+      file: {sha256: 'exact-source-hash'},
+      fit: true,
+    },
+  ];
+  await f.run('saveCreativePushPlan(rows)');
+  assert.equal(f.run("pushName('Home.png')"), 'Home');
+  requests.push(f.calls);
   const request = requests[0][0];
   assert.equal(request.tool, 'campaign');
   assert.equal(request.args.action, 'create');
@@ -387,59 +362,53 @@ test('Arabic creative UI keeps filenames, tags, source hashes and the exact save
   assert.equal(request.args.confirmed, undefined);
 });
 
-test('Maximize Clicks ceiling input is bilingual and preserves exact decimal text', () => {
+test('Maximize Clicks ceiling input preserves exact decimal text', () => {
   const requests = [];
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale),
-      html = f.run("recipeField('cpc_bid_ceiling','0001.250001',true)");
-    assert.match(html, /name="cpc_bid_ceiling" required/);
-    assert.match(html, /value="0001.250001"/);
-    assert.match(html, /inputmode="decimal"/);
-    assert.match(html, locale === 'ar' ? /الحد الأقصى للنقرة على مستوى الحملة/ : /Campaign CPC ceiling/);
-    f.context.form = {
-      values: {cpc_bid_ceiling: '0001.250001', target: '{"connection_id":"login-001","account_id":"001"}'},
-    };
-    requests.push(plain(f.run('readRecipeBusiness(form)')));
-  }
-  assert.deepEqual(requests[0], requests[1]);
+  const f = fixture('en'),
+    html = f.run("recipeField('cpc_bid_ceiling','0001.250001',true)");
+  assert.match(html, /name="cpc_bid_ceiling" required/);
+  assert.match(html, /value="0001.250001"/);
+  assert.match(html, /inputmode="decimal"/);
+  assert.match(html, /Campaign CPC ceiling/);
+  f.context.form = {
+    values: {cpc_bid_ceiling: '0001.250001', target: '{"connection_id":"login-001","account_id":"001"}'},
+  };
+  requests.push(plain(f.run('readRecipeBusiness(form)')));
   assert.equal(requests[0].cpc_bid_ceiling, '0001.250001');
   assert.equal(requests[0].cpc_bid, undefined);
 });
 
-test('Search conversion bidding keeps exact CPA and explicit goal policy identical in both languages', () => {
+test('Search conversion bidding keeps exact CPA and explicit goal policy identical', () => {
   const requests = [];
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale),
-      cpa = f.run("recipeField('target_cpa','00015.250001',true)"),
-      // Package r25-field3-recipes (AMCP-08, F8-4): the goal policy select offers the values of the recipe's own `inputs`.
-      goals = f.run(
-        "recipeField('conversion_goal_policy',undefined,true,'google_search_conversions'," +
-          JSON.stringify(campaignRecipes.find(r => r.id === 'google_search_conversions').inputs) +
-          ')',
-      );
-    assert.match(cpa, /name="target_cpa" required/);
-    assert.match(cpa, /value="00015\.250001"/);
-    assert.match(cpa, /inputmode="decimal"/);
-    assert.match(goals, /name="conversion_goal_policy" required/);
-    assert.match(goals, /value="ACCOUNT_DEFAULT"/);
-    assert.doesNotMatch(goals, /selected/);
-    assert.match(cpa, locale === 'ar' ? /التكلفة المستهدفة لكل تحويل/ : /Target cost per conversion/);
-    assert.match(goals, locale === 'ar' ? /أهداف التحويل الافتراضية للحساب/ : /account-default conversion goals/);
-    f.context.form = {
-      values: {
-        target_cpa: '00015.250001',
-        conversion_goal_policy: 'ACCOUNT_DEFAULT',
-        target: '{"connection_id":"login-001","account_id":"001"}',
-      },
-    };
-    requests.push(plain(f.run('readRecipeBusiness(form)')));
-  }
-  assert.deepEqual(requests[0], requests[1]);
+  const f = fixture('en'),
+    cpa = f.run("recipeField('target_cpa','00015.250001',true)"),
+    // Package r25-field3-recipes (AMCP-08, F8-4): the goal policy select offers the values of the recipe's own `inputs`.
+    goals = f.run(
+      "recipeField('conversion_goal_policy',undefined,true,'google_search_conversions'," +
+        JSON.stringify(campaignRecipes.find(r => r.id === 'google_search_conversions').inputs) +
+        ')',
+    );
+  assert.match(cpa, /name="target_cpa" required/);
+  assert.match(cpa, /value="00015\.250001"/);
+  assert.match(cpa, /inputmode="decimal"/);
+  assert.match(goals, /name="conversion_goal_policy" required/);
+  assert.match(goals, /value="ACCOUNT_DEFAULT"/);
+  assert.doesNotMatch(goals, /selected/);
+  assert.match(cpa, /Target cost per conversion/);
+  assert.match(goals, /account-default conversion goals/);
+  f.context.form = {
+    values: {
+      target_cpa: '00015.250001',
+      conversion_goal_policy: 'ACCOUNT_DEFAULT',
+      target: '{"connection_id":"login-001","account_id":"001"}',
+    },
+  };
+  requests.push(plain(f.run('readRecipeBusiness(form)')));
   assert.equal(requests[0].target_cpa, '00015.250001');
   assert.equal(requests[0].conversion_goal_policy, 'ACCOUNT_DEFAULT');
 });
 
-test('conversion preview presents exact native money, goal limits and scope in both languages', () => {
+test('conversion preview presents exact native money, goal limits and scope', () => {
   const {cpc_bid, ...base} = JSON.parse(
     readFileSync('Skills/amcp-campaign-builder/examples/contracts.json', 'utf8'),
   ).recipe_business;
@@ -450,23 +419,21 @@ test('conversion preview presents exact native money, goal limits and scope in b
       conversion_goal_policy: 'ACCOUNT_DEFAULT',
       ...(id.endsWith('target_cpa') ? {target_cpa: '9007199254.740991'} : {}),
     });
-    for (const locale of ['en', 'ar']) {
-      const f = fixture(locale);
-      f.context.out = {ready: true, provider_mutations: 0, plan, recipe};
-      const html = f.run('conversionRecipePreview(out)');
-      assert.match(html, /conversion-recipe-preview/);
-      assert.match(html, /Native &lt;img onerror=bad&gt;/);
-      assert.doesNotMatch(html, /<img/);
-      assert.match(html, new RegExp(base.account_id));
-      assert.match(html, new RegExp(base.connection_id));
-      if (id.endsWith('target_cpa')) {
-        assert.match(html, /9007199254\.740991 USD/);
-        assert.match(html, /9007199254740991/);
-      } else assert.match(html, locale === 'ar' ? /دون تكلفة مستهدفة/ : /No target CPA/);
-      assert.match(html, locale === 'ar' ? /معاينة حملة تحويل موقوفة مؤقتًا/ : /Paused conversion campaign preview/);
-      assert.match(html, locale === 'ar' ? /ليست حدًا للإنفاق/ : /not a per-conversion spending cap/);
-      assert.equal(f.calls.length, 0);
-    }
+    const f = fixture('en');
+    f.context.out = {ready: true, provider_mutations: 0, plan, recipe};
+    const html = f.run('conversionRecipePreview(out)');
+    assert.match(html, /conversion-recipe-preview/);
+    assert.match(html, /Native &lt;img onerror=bad&gt;/);
+    assert.doesNotMatch(html, /<img/);
+    assert.match(html, new RegExp(base.account_id));
+    assert.match(html, new RegExp(base.connection_id));
+    if (id.endsWith('target_cpa')) {
+      assert.match(html, /9007199254\.740991 USD/);
+      assert.match(html, /9007199254740991/);
+    } else assert.match(html, /No target CPA/);
+    assert.match(html, /Paused conversion campaign preview/);
+    assert.match(html, /not a per-conversion spending cap/);
+    assert.equal(f.calls.length, 0);
   }
 });
 
@@ -544,38 +511,31 @@ const conversionGoalView = () => ({
 });
 
 test('conversion configuration view localizes counts and scrollable goal settings while preserving native IDs and escaped names', () => {
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale);
-    f.context.out = conversionGoalView();
-    const html = f.run('conversionGoalInspectionView(out)');
-    assert.match(html, /role="region" tabindex="0"/);
-    assert.match(html, /scope="col"/);
-    assert.match(html, /dir="ltr" class="goal-resource"/);
-    assert.match(html, /customers\/123\/customerConversionGoals\/PURCHASE~WEBSITE/);
-    assert.match(html, /SUBMIT_LEAD_FORM~WEBSITE/);
-    assert.match(html, /Native &lt;img onerror=bad&gt;/);
-    assert.doesNotMatch(html, /<img/);
-    assert.match(html, locale === 'ar' ? /إعدادات التحويل الحالية/ : /Current conversion configuration/);
-    assert.match(html, locale === 'ar' ? /الأداء بحاجة إلى تحقق/ : /performance still need verification/);
-    assert.match(
-      html,
-      locale === 'ar' ? /لا يعرض الجدول 0 صفوف أهداف و5 صفوف/ : /Display omits 0 goal rows and 5 primary-action rows/,
-    );
-    assert.equal(f.calls.length, 0);
-  }
+  const f = fixture('en');
+  f.context.out = conversionGoalView();
+  const html = f.run('conversionGoalInspectionView(out)');
+  assert.match(html, /role="region" tabindex="0"/);
+  assert.match(html, /scope="col"/);
+  assert.match(html, /dir="ltr" class="goal-resource"/);
+  assert.match(html, /customers\/123\/customerConversionGoals\/PURCHASE~WEBSITE/);
+  assert.match(html, /SUBMIT_LEAD_FORM~WEBSITE/);
+  assert.match(html, /Native &lt;img onerror=bad&gt;/);
+  assert.doesNotMatch(html, /<img/);
+  assert.match(html, /Current conversion configuration/);
+  assert.match(html, /performance still need verification/);
+  assert.match(html, /Display omits 0 goal rows and 5 primary-action rows/);
+  assert.equal(f.calls.length, 0);
 });
 
 test('incomplete shared conversion state gives a localized reason without rendering partial goal evidence', () => {
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale),
-      out = conversionGoalView();
-    out.conversion_goal_inspection.complete = false;
-    out.conversion_goal_inspection.reason = 'shared_conversion_customer';
-    f.context.out = out;
-    const html = f.run('conversionGoalInspectionView(out)');
-    assert.match(html, locale === 'ar' ? /تتبع تحويلات مشتركًا/ : /shared conversion tracking/);
-    assert.doesNotMatch(html, /<table|PURCHASE~WEBSITE|Native &lt;img/);
-  }
+  const f = fixture('en'),
+    out = conversionGoalView();
+  out.conversion_goal_inspection.complete = false;
+  out.conversion_goal_inspection.reason = 'shared_conversion_customer';
+  f.context.out = out;
+  const html = f.run('conversionGoalInspectionView(out)');
+  assert.match(html, /shared conversion tracking/);
+  assert.doesNotMatch(html, /<table|PURCHASE~WEBSITE|Native &lt;img/);
 });
 
 test('goal display refuses altered scope, mutation evidence, impossible counts and non-primary action rows', () => {
@@ -596,46 +556,39 @@ test('goal display refuses altered scope, mutation evidence, impossible counts a
   }
 });
 
-test('workspace prerequisite blockers explain the current write control in both languages and retain its diagnostic code', () => {
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale);
-    f.context.out = {
-      provider_mutations: 0,
-      status: 'blocked',
-      dependencies: [],
-      blockers: [{code: 'deployment_writes_disabled', source: 'current_workspace_prerequisite'}],
-    };
-    const html = f.run('recipeEligibilityView(out)');
-    const readable = html.split('<details class="workspace-details">')[0],
-      reason = f.run("uiText('Reviewed writes are disabled in this deployment')");
-    if (locale === 'ar') assert.notEqual(reason, 'Reviewed writes are disabled in this deployment');
-    assert.ok(readable.includes(reason));
-    assert.match(html, /deployment_writes_disabled/);
-    assert.doesNotMatch(readable, /current_workspace_prerequisite/);
-  }
+test('workspace prerequisite blockers explain the current write control and retain its diagnostic code', () => {
+  const f = fixture('en');
+  f.context.out = {
+    provider_mutations: 0,
+    status: 'blocked',
+    dependencies: [],
+    blockers: [{code: 'deployment_writes_disabled', source: 'current_workspace_prerequisite'}],
+  };
+  const html = f.run('recipeEligibilityView(out)');
+  const readable = html.split('<details class="workspace-details">')[0],
+    reason = f.run("uiText('Reviewed writes are disabled in this deployment')");
+  assert.ok(readable.includes(reason));
+  assert.match(html, /deployment_writes_disabled/);
+  assert.doesNotMatch(readable, /current_workspace_prerequisite/);
 });
 
-test('Arabic preview labels preserve placement enums and exact requested ad IDs', async () => {
+test('Preview labels preserve placement enums and exact requested ad IDs', async () => {
   const requests = [];
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale);
-    f.context.platforms = [
-      {gateway: 'meta_native_action', connections: [{id: 'login-001', enabled: true, accounts: ['001']}]},
-    ];
-    const html = f.run('adPreviewsPanel()');
-    assert.match(html, /value="INSTAGRAM_STORY"/);
-    if (locale === 'ar') assert.match(html, /معاينة إعلاناتك/);
-    const form = f.node('#preview-form');
-    form.elements = {target: {value: '0'}, ad_ids: {value: '0001,0002'}, ad_format: {value: 'INSTAGRAM_STORY'}};
-    f.context.workspaceCall = async (tool, args) => {
-      f.calls.push({tool, args: plain(args)});
-      return {previews: [], meaning: 'Provider explanation'};
-    };
-    f.run('bindAdPreviews()');
-    await f.bindings.get('#preview-form')(form);
-    requests.push(f.calls);
-  }
-  assert.deepEqual(requests[1], requests[0]);
+  const f = fixture('en');
+  f.context.platforms = [
+    {gateway: 'meta_native_action', connections: [{id: 'login-001', enabled: true, accounts: ['001']}]},
+  ];
+  const html = f.run('adPreviewsPanel()');
+  assert.match(html, /value="INSTAGRAM_STORY"/);
+  const form = f.node('#preview-form');
+  form.elements = {target: {value: '0'}, ad_ids: {value: '0001,0002'}, ad_format: {value: 'INSTAGRAM_STORY'}};
+  f.context.workspaceCall = async (tool, args) => {
+    f.calls.push({tool, args: plain(args)});
+    return {previews: [], meaning: 'Provider explanation'};
+  };
+  f.run('bindAdPreviews()');
+  await f.bindings.get('#preview-form')(form);
+  requests.push(f.calls);
   assert.deepEqual(requests[0], [
     {
       tool: 'previews',
@@ -651,54 +604,51 @@ test('Arabic preview labels preserve placement enums and exact requested ad IDs'
   ]);
 });
 
-test('queued creative uploads retain their pending state and original review in both languages', async () => {
+test('queued creative uploads retain their pending state and original review', async () => {
   const transcripts = [];
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale);
-    f.context.navigationGeneration = 1;
-    const source = {
-      source_id: 'source-001',
-      filename: 'Home.png',
-      kind: 'image',
-      state: 'complete',
-      mime: 'image/png',
-      size: 200,
-    };
-    f.context.api = async () => ({sources: [source]});
-    f.context.targets = [{platform: 'meta', account_id: '001', connection_id: 'login-001', label: 'Home 001'}];
-    const form = f.node('#push-review');
-    form.elements = {name: {value: ''}, owner_urn: {value: ''}, fit: {checked: true}};
-    form.querySelectorAll = selector => (selector === 'input[name=target]:checked' ? [{value: '0'}] : []);
-    f.node('#push-reviews').insertAdjacentHTML = (_position, html) => {
-      f.node('#push-reviews').innerHTML += html;
-    };
-    f.context.workspaceCall = async (tool, args) => {
-      f.calls.push({tool, args: plain(args)});
-      if (args.action === 'plan')
-        return {destinations: [{ready: true, file: {sha256: 'exact-source-hash', size: 200, mime: 'image/png'}}]};
-      if (args.action === 'prepare') return {review_id: 'original-review'};
-      return {state: 'queued', job_id: 'job-001'};
-    };
-    // MED-03 A: the row is queued as a durable job and followed by polling; the member leaves the page while it is
-    // still queued (the poll's wait ends on another page), so the row keeps its queued state and original review.
-    f.context.setTimeout = fn => {
-      f.context.navigationGeneration++;
-      fn();
-    };
-    f.run('bindCreativePush(targets,[])');
-    await f.bindings.get('[data-push-source]')({dataset: {pushSource: 'source-001'}});
-    await f.bindings.get('#push-review')();
-    await assert.rejects(f.bindings.get('#push-execute')());
-    assert.equal(f.calls.length, 1);
-    f.node('#push-consent').checked = true;
-    await f.bindings.get('#push-execute')();
-    const html = f.node('#push-reviews').innerHTML;
-    assert.match(html, locale === 'ar' ? /في قائمة الانتظار/ : /Queued/);
-    assert.match(html, /original-review/);
-    assert.doesNotMatch(html, locale === 'ar' ? />تم الرفع</ : />Uploaded</);
-    transcripts.push(f.calls);
-  }
-  assert.deepEqual(transcripts[1], transcripts[0]);
+  const f = fixture('en');
+  f.context.navigationGeneration = 1;
+  const source = {
+    source_id: 'source-001',
+    filename: 'Home.png',
+    kind: 'image',
+    state: 'complete',
+    mime: 'image/png',
+    size: 200,
+  };
+  f.context.api = async () => ({sources: [source]});
+  f.context.targets = [{platform: 'meta', account_id: '001', connection_id: 'login-001', label: 'Home 001'}];
+  const form = f.node('#push-review');
+  form.elements = {name: {value: ''}, owner_urn: {value: ''}, fit: {checked: true}};
+  form.querySelectorAll = selector => (selector === 'input[name=target]:checked' ? [{value: '0'}] : []);
+  f.node('#push-reviews').insertAdjacentHTML = (_position, html) => {
+    f.node('#push-reviews').innerHTML += html;
+  };
+  f.context.workspaceCall = async (tool, args) => {
+    f.calls.push({tool, args: plain(args)});
+    if (args.action === 'plan')
+      return {destinations: [{ready: true, file: {sha256: 'exact-source-hash', size: 200, mime: 'image/png'}}]};
+    if (args.action === 'prepare') return {review_id: 'original-review'};
+    return {state: 'queued', job_id: 'job-001'};
+  };
+  // MED-03 A: the row is queued as a durable job and followed by polling; the member leaves the page while it is
+  // still queued (the poll's wait ends on another page), so the row keeps its queued state and original review.
+  f.context.setTimeout = fn => {
+    f.context.navigationGeneration++;
+    fn();
+  };
+  f.run('bindCreativePush(targets,[])');
+  await f.bindings.get('[data-push-source]')({dataset: {pushSource: 'source-001'}});
+  await f.bindings.get('#push-review')();
+  await assert.rejects(f.bindings.get('#push-execute')());
+  assert.equal(f.calls.length, 1);
+  f.node('#push-consent').checked = true;
+  await f.bindings.get('#push-execute')();
+  const html = f.node('#push-reviews').innerHTML;
+  assert.match(html, /Queued/);
+  assert.match(html, /original-review/);
+  assert.doesNotMatch(html, />Uploaded</);
+  transcripts.push(f.calls);
   assert.equal(transcripts[0][1].args.expected_sha256, 'exact-source-hash');
   assert.equal(transcripts[0][1].args.name, 'Home');
   // MED-03 A: a durable job (execute_async) followed by job_status, not a synchronous execute held open in the tab.

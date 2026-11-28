@@ -21,7 +21,6 @@ const answerRules = [
 // Rules that may follow TikTok's own data still moving (a total that changed between pages, rows short of the total):
 // a retry can help, so they keep the shared retry advice.
 const movingRules = ['total_changed', 'fewer_rows_than_declared', 'totals_mismatch'];
-const catalog = JSON.parse(readFileSync('web/locales/ar.json', 'utf8'));
 const tiktok = {platform: 'tiktok', account_id: '1', connection_id: 'c'};
 
 for (const rule of answerRules)
@@ -98,12 +97,4 @@ test('every rule of the TikTok page-count check is classified, so a new rule mus
   const classified = [...answerRules, ...movingRules, 'duplicate_tuple', 'total_page_basis_mismatch', 'empty_report'];
   assert.ok(rules.length >= 11, 'the rules were read from the source: ' + rules);
   assert.deepEqual([...rules].sort(), [...classified].sort());
-});
-
-test('the remedy has its Arabic string, and is not left as the English text', () => {
-  const action = errorRemedy(refusal('page_not_echoed')).action;
-  assert.match(catalog[action] ?? '', /[؀-ۿ]/, 'Arabic for: ' + action);
-  assert.notEqual(catalog[action], action);
-  // The refusal's own message already has one.
-  assert.match(catalog[tiktokPageCountMessage], /[؀-ۿ]/);
 });

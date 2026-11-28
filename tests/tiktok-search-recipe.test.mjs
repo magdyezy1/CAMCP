@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {readFileSync} from 'node:fs';
 import {Store} from '../dist/src/store.js';
 import {Registry} from '../dist/src/catalog.js';
 import {MirrorService} from '../dist/src/service.js';
@@ -480,7 +479,7 @@ test('recipe context names the allowlist precondition, the login and the pack’
   assert.equal(f.advertiser.requests.length, 0);
 });
 
-test('the context carries the static notice of TikTok’s migration guide, with its Arabic, and the pack refuses nothing on the date it names', async t => {
+test('the context carries the static notice of TikTok’s migration guide, and the pack refuses nothing on the date it names', async t => {
   const f = setup();
   t.after(f.close);
   const notice = recipeContext(f.store, actor, 'tiktok_search_traffic').limitations[1];
@@ -489,12 +488,6 @@ test('the context carries the static notice of TikTok’s migration guide, with 
   assert.equal(
     notice,
     'TikTok’s migration guide to Upgraded Smart+ (read 2026-11-21) says that after December 31, 2026 Manual Campaigns can no longer be created with /campaign/create/, the endpoint this pack uses, while the notice on TikTok’s create pages (read 2026-11-20) names only Sales, App Promotion and Lead Generation campaigns that are not Search campaigns. Which reading holds for a Search campaign is not confirmed, so this pack may stop working after 2026-12-31. AMCP refuses nothing on that date; a Smart+ Search route is planned.',
-  );
-  const arabic = JSON.parse(readFileSync('web/locales/ar.json', 'utf8'))[notice];
-  assert.match(arabic, /[\u0600-\u06ff]/u, 'the notice has Arabic');
-  assert.ok(
-    arabic.includes('2026-12-31') && arabic.includes('/campaign/create/') && arabic.includes('Smart+ Search'),
-    arabic,
   );
   // Nothing is refused on that date: with the clock after December 31, 2026 the same brief compiles to the same plan. The clock is the
   // deprecation clock, the one the dated refusals of package r25-m4-classic read (the Date global is not), and the Date mock stays for

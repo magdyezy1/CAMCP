@@ -8,7 +8,6 @@
 // beside the normalization every provider's account IDs share. All IDs below are synthetic.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
 import {Store} from '../dist/src/store.js';
 import {Registry} from '../dist/src/catalog.js';
 import {MirrorService} from '../dist/src/service.js';
@@ -18,8 +17,6 @@ import {compileMicrosoft, microsoftGateway, microsoftScope} from '../dist/src/mi
 import {sameNativeAccount} from '../dist/src/account-id.js';
 import {assertRefused} from './helpers/assert-refused.mjs';
 
-const catalog = JSON.parse(readFileSync('web/locales/ar.json', 'utf8')),
-  arabic = /\p{Script=Arabic}/u;
 const account = '4120987654',
   payload = more => ({CampaignType: 'Search', ...more});
 const call = more => ({action: 'GetCampaignsByAccountId', account_id: account, payload: payload(more)});
@@ -233,23 +230,13 @@ test('every provider that compiles through the shared path gets the same remedy 
   assert.doesNotMatch(result.error.remedy.action, /per-account write grant/);
 });
 
-// ---- Arabic ----
-
-test('the message and the remedy have Arabic that keeps the native names', () => {
+test('the message and the remedy keep the native names', () => {
   const message =
       'AccountId in the payload is not the account_id of the call. Send the same ID as a string in both, or leave AccountId out of the payload: AMCP fills it from account_id.',
     remedy =
       'Nothing was sent, and no permission needs to change. The request names an account ID that is not the account_id of the call. Send the same ID in both, or leave it out of the request: AMCP fills it from account_id.';
   assert.equal(compileMicrosoftMessage(), message);
   assert.equal(errorRemedy(new MirrorError('ACCOUNT_SCOPE_MISMATCH', 'm', {account_conflict: true})).action, remedy);
-  for (const [text, tokens] of [
-    [message, ['AccountId', 'account_id', 'AMCP']],
-    [remedy, ['account_id', 'AMCP']],
-  ]) {
-    assert.ok(Object.hasOwn(catalog, text), 'Arabic for: ' + text.slice(0, 60));
-    assert.match(catalog[text], arabic);
-    for (const token of tokens) assert.ok(catalog[text].includes(token), token);
-  }
 });
 function compileMicrosoftMessage() {
   try {

@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import path from 'node:path';
 import {catalogInventoryReason} from './x-catalog-selection-inventory-data.mjs';
 
@@ -39,8 +38,7 @@ export async function exerciseXCatalogInventory({page, site, workflow, locale, o
       assert.equal(body.error.code, 'CATALOG_COMPARISON_CHANGED');
       assert.equal(body.error.message, catalogInventoryReason);
       assert.ok(body.meta.requestId);
-    },
-    catalog = JSON.parse(fs.readFileSync('web/locales/ar.json', 'utf8'));
+    };
   assert.ok((await button.getAttribute('aria-describedby')).split(/\s+/).includes('catalog-inspection-limits'));
   if (stale) {
     let release, ready, timer;
@@ -103,7 +101,7 @@ export async function exerciseXCatalogInventory({page, site, workflow, locale, o
     assert.equal(await feedback.getAttribute('role'), 'alert');
     assert.equal(await feedback.getAttribute('aria-atomic'), 'true');
     const message = await feedback.innerText();
-    assert.ok(message.includes(locale === 'ar' ? catalog[catalogInventoryReason] : catalogInventoryReason));
+    assert.ok(message.includes(catalogInventoryReason));
     assert.ok(message.includes(body.meta.requestId));
     assert.equal(await page.locator('#catalog-inventory-heading').count(), 0);
     assert.equal(await page.locator('#toast').isVisible(), false);
@@ -167,7 +165,7 @@ export async function exerciseXCatalogInventory({page, site, workflow, locale, o
   assert.equal(await page.locator('#catalog-inventory-view tbody tr').count(), 1);
   assert.ok((await page.locator('#catalog-inventory-view table').innerText()).includes('sku-123'));
   await page.locator('#catalog-inventory-clear').click();
-  await page.locator('#catalog-inventory-search').fill(locale === 'ar' ? 'منتج ضمن مجموعة' : 'Grouped product');
+  await page.locator('#catalog-inventory-search').fill('Grouped product');
   await page.locator('#catalog-inventory-search').press('Enter');
   assert.equal(await page.locator('#catalog-inventory-view tbody tr').count(), 1);
   assert.ok((await page.locator('#catalog-inventory-view table').innerText()).includes('sku-3'));
@@ -175,9 +173,7 @@ export async function exerciseXCatalogInventory({page, site, workflow, locale, o
   await page.locator('#catalog-inventory-find').click();
   assert.equal(await page.locator('#catalog-inventory-view table').count(), 0);
   const noMatch = 'No other listed products match this view. This does not establish whole-store absence.';
-  assert.ok(
-    (await page.locator('#catalog-inventory-view').innerText()).includes(locale === 'ar' ? catalog[noMatch] : noMatch),
-  );
+  assert.ok((await page.locator('#catalog-inventory-view').innerText()).includes(noMatch));
   await page.locator('#catalog-inventory-clear').click();
   assert.equal(await page.locator('#catalog-inventory-view tbody tr').count(), 50);
   assert.equal(site.counts().nativeReads, loaded);

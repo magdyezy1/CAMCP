@@ -1,10 +1,7 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import {selectAppearance} from './shell-browser.mjs';
 
 export async function exerciseMeasurementTrace({page, site, locale, result, before, beforeEvidence, checks}) {
-  const catalog = JSON.parse(fs.readFileSync('web/locales/ar.json', 'utf8'));
-  const text = v => (locale === 'ar' ? catalog[v] : v);
   const form = page.locator('#measurement-trace'),
     region = page.locator('#measurement-trace-result');
   const requests = [];
@@ -27,14 +24,14 @@ export async function exerciseMeasurementTrace({page, site, locale, result, befo
     assert.equal(await region.locator('tbody tr').count(), 4);
     assert.ok(
       (await region.innerText()).includes(
-        text('No selected issue was observed in the supplied trace. Live acceptance remains unverified.'),
+        'No selected issue was observed in the supplied trace. Live acceptance remains unverified.',
       ),
     );
     const row2 = await region.locator('tbody tr').nth(1).innerText();
-    assert.ok(row2.includes(text('Denied')));
+    assert.ok(row2.includes('Denied'));
     const row4 = await region.locator('tbody tr').nth(3).innerText();
-    assert.ok(row4.includes(text('Granted')));
-    assert.ok(row4.includes(text('Denied')));
+    assert.ok(row4.includes('Granted'));
+    assert.ok(row4.includes('Denied'));
     const opposite = (await page.locator('html').getAttribute('data-theme')) === 'dark' ? 'light' : 'dark';
     await selectAppearance(page, opposite);
     assert.equal(await form.locator('[name=trace]').inputValue(), example);
@@ -72,8 +69,8 @@ export async function exerciseMeasurementTrace({page, site, locale, result, befo
     await form.locator('button[type=submit]').click();
     assert.equal(await region.locator('tbody tr').count(), 25);
     const observations = await region.innerText();
-    assert.ok(observations.includes(text('Declared analytics storage write under denied analytics consent')));
-    assert.ok(observations.includes(text('Repeated hashed purchase key')));
+    assert.ok(observations.includes('Declared analytics storage write under denied analytics consent'));
+    assert.ok(observations.includes('Repeated hashed purchase key'));
     assert.ok(!observations.includes('opaque-'));
     await page.locator('#measurement-trace-next').click();
     assert.equal((await region.locator('tbody th[scope=row]').first().innerText()).trim(), '26');
@@ -90,9 +87,7 @@ export async function exerciseMeasurementTrace({page, site, locale, result, befo
     assert.equal(await region.locator('table').count(), 0);
     assert.ok(
       (await feedback.innerText()).includes(
-        text(
-          'Use trace version 1, the selected GA4 property, an exact stream, a synthetic test identifier and 1–1000 steps.',
-        ),
+        'Use trace version 1, the selected GA4 property, an exact stream, a synthetic test identifier and 1–1000 steps.',
       ),
     );
     await page.locator('#measurement-trace-clear').click();

@@ -5,7 +5,7 @@ import {accountWorkflowFixture} from './fixtures/account-workflows-ui.mjs';
 import {measurementReadRefusalFixture} from './fixtures/measurement-read-refusal-data.mjs';
 const forms = {events: 'measurement-events', identity: 'measurement-event-identity'};
 async function setup(kind, locale = 'en', connectionId = 'ga4-login') {
-  const f = accountWorkflowFixture(locale),
+  const f = accountWorkflowFixture(),
     id = forms[kind];
   f.context.platforms.find(platform => platform.id === 'ga4').connections[0].id = connectionId;
   await f.run('renderMeasurement()');
@@ -31,56 +31,52 @@ function failure(f, kind, message) {
   return f.run('requestError(response)');
 }
 for (const kind of Object.keys(forms)) {
-  for (const locale of ['en', 'ar'])
-    test(
-      kind + ' current ' + locale + ' refusal describes its form, preserves values, and clears on input and change',
-      async () => {
-        const f = await setup(kind, locale),
-          original = snapshot(f),
-          error = failure(f, kind);
-        f.form.setAttribute('aria-describedby', 'original-form-help');
-        f.button.setAttribute('aria-describedby', 'original-submit-help');
-        const wire = JSON.stringify(f.context.response);
-        f.respond(() => {
-          throw error;
-        });
-        await f.submit();
-        assert.equal(f.region.hidden, false);
-        assert.equal(f.region.getAttribute('role'), 'alert');
-        assert.equal(f.region.getAttribute('aria-atomic'), 'true');
-        assert.ok(f.message.textContent.includes('synthetic-read-reference'));
-        assert.ok(f.message.textContent.includes(locale === 'ar' ? f.context.catalog[error.message] : error.message));
-        assert.equal(snapshot(f), original);
-        assert.equal(JSON.stringify(f.context.response), wire);
-        assert.equal(f.region.focused, undefined, 'An error does not move focus');
-        assert.equal(f.button.id, f.id + '-submit');
-        for (const [control, originalHelp] of [
-          [f.form, 'original-form-help'],
-          [f.button, 'original-submit-help'],
-        ])
-          assert.deepEqual(control.getAttribute('aria-describedby').split(/\s+/), [originalHelp, f.id + '-feedback']);
-        await f.submit();
-        assert.equal(f.calls.length, 2, 'Only explicit submissions read again');
-        assert.equal(
-          f.form
-            .getAttribute('aria-describedby')
-            .split(/\s+/)
-            .filter(id => id === f.id + '-feedback').length,
-          1,
-        );
-        for (const event of ['input', 'change']) {
-          f.result.innerHTML = 'Previous evidence';
-          f.form.events.get(event)();
-          assert.equal(f.region.hidden, true);
-          assert.equal(f.message.textContent, '');
-          assert.equal(f.result.innerHTML, '');
-          assert.equal(f.form.getAttribute('aria-describedby'), 'original-form-help');
-          assert.equal(f.button.getAttribute('aria-describedby'), 'original-submit-help');
-          await f.submit();
-        }
-        assert.equal(snapshot(f), original);
-      },
+  test(kind + ' current en refusal describes its form, preserves values, and clears on input and change', async () => {
+    const f = await setup(kind, 'en'),
+      original = snapshot(f),
+      error = failure(f, kind);
+    f.form.setAttribute('aria-describedby', 'original-form-help');
+    f.button.setAttribute('aria-describedby', 'original-submit-help');
+    const wire = JSON.stringify(f.context.response);
+    f.respond(() => {
+      throw error;
+    });
+    await f.submit();
+    assert.equal(f.region.hidden, false);
+    assert.equal(f.region.getAttribute('role'), 'alert');
+    assert.equal(f.region.getAttribute('aria-atomic'), 'true');
+    assert.ok(f.message.textContent.includes('synthetic-read-reference'));
+    assert.ok(f.message.textContent.includes(error.message));
+    assert.equal(snapshot(f), original);
+    assert.equal(JSON.stringify(f.context.response), wire);
+    assert.equal(f.region.focused, undefined, 'An error does not move focus');
+    assert.equal(f.button.id, f.id + '-submit');
+    for (const [control, originalHelp] of [
+      [f.form, 'original-form-help'],
+      [f.button, 'original-submit-help'],
+    ])
+      assert.deepEqual(control.getAttribute('aria-describedby').split(/\s+/), [originalHelp, f.id + '-feedback']);
+    await f.submit();
+    assert.equal(f.calls.length, 2, 'Only explicit submissions read again');
+    assert.equal(
+      f.form
+        .getAttribute('aria-describedby')
+        .split(/\s+/)
+        .filter(id => id === f.id + '-feedback').length,
+      1,
     );
+    for (const event of ['input', 'change']) {
+      f.result.innerHTML = 'Previous evidence';
+      f.form.events.get(event)();
+      assert.equal(f.region.hidden, true);
+      assert.equal(f.message.textContent, '');
+      assert.equal(f.result.innerHTML, '');
+      assert.equal(f.form.getAttribute('aria-describedby'), 'original-form-help');
+      assert.equal(f.button.getAttribute('aria-describedby'), 'original-submit-help');
+      await f.submit();
+    }
+    assert.equal(snapshot(f), original);
+  });
   test(kind + ' explicit recovery renders original qualified native values and clears the refusal', async t => {
     const native = measurementReadRefusalFixture(kind),
       f = await setup(kind, 'en', native.input.connection_id);

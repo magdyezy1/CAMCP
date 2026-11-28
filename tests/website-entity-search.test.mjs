@@ -10,15 +10,13 @@ import {createContext, Script} from 'node:vm';
  * navigates, a newer query or another identity discards an older answer, and signing out or switching workspace clears
  * the cached results. tests/workspace-search.test.ts covers the server side (identity scope, no provider request).
  */
-const catalog = JSON.parse(readFileSync('web/locales/ar.json', 'utf8')),
-  identity = readFileSync('web/identity.js', 'utf8'),
+const identity = readFileSync('web/identity.js', 'utf8'),
   app = readFileSync('web/app.js', 'utf8'),
   palette = identity.slice(
     identity.indexOf('// The palette lists the route registry'),
     identity.indexOf('function openCommand('),
   ),
   privateState = app.slice(app.indexOf('let session ='), app.indexOf('function resetTabState('));
-const t = (locale, text) => (locale === 'ar' ? catalog[text] : text);
 
 function fixture(
   locale = 'en',
@@ -40,7 +38,6 @@ function fixture(
     return nodes.get(selector);
   };
   const context = createContext({
-    catalog,
     Intl,
     Date,
     URLSearchParams,
@@ -63,7 +60,6 @@ function fixture(
   });
   const run = source => new Script(source).runInContext(context);
   run(readFileSync('web/localization.js', 'utf8'));
-  run(`uiLocale=${JSON.stringify(locale)};uiMessages=new Map(${locale === 'ar' ? 'Object.entries(catalog)' : '[]'});`);
   run(privateState);
   context.fixtureSession = session;
   run('session = fixtureSession;');
@@ -102,50 +98,44 @@ const found = {
   ],
 };
 
-for (const locale of ['en', 'ar'])
-  test(
-    locale + ': the palette finds pages at once and workspace entities after a pause, with one search request',
-    async () => {
-      const f = fixture(locale);
-      f.respond(async () => found);
-      f.type('acme');
-      assert.match(f.results(), /id="command-entities"/);
-      assert.ok(f.results().includes(t(locale, 'In this workspace')));
-      assert.ok(f.entities().includes(t(locale, 'Searching this workspace…')));
-      assert.equal(f.requests.length, 0, 'nothing is sent until the pause ends');
-      assert.equal(f.timers.length, 1);
-      await f.timers[0]();
-      assert.deepEqual(f.requests, [{url: '/api/workspace-search', method: 'POST', body: '{"q":"acme"}'}]);
-      const html = f.entities();
-      assert.deepEqual(
-        [...html.matchAll(/data-command-go="([^"]+)"/g)].map(m => m[1]),
-        ['/campaigns?id=plan-1', '/reporting-overview?view_id=view-1', '/connections?connection_id=c1'],
-      );
-      assert.ok(html.includes(t(locale, 'Campaign plan')));
-      assert.ok(html.includes(t(locale, 'Saved report')));
-      assert.ok(html.includes('<bdi dir="auto">Acme &lt;Main&gt;</bdi>'), 'names are escaped and isolated');
-      assert.ok(html.includes('<bdi dir="ltr">123</bdi>'), 'IDs are isolated left to right');
-      assert.doesNotMatch(html, /Ignored kind/);
-      assert.doesNotMatch(html, /<button(?![^>]*data-command-go)/, 'every result only navigates');
-      // The same query again is answered from this identity's cache, without another request.
-      f.type('acme');
-      assert.equal(f.requests.length, 1);
-      assert.equal(f.entities(), html);
-      // An empty answer and a refused search say so; the pages stay listed.
-      f.respond(async () => ({results: []}));
-      f.type('zzzz');
-      await f.timers.at(-1)();
-      assert.ok(f.entities().includes(t(locale, 'Nothing in this workspace matches.')));
-      f.respond(async () => {
-        throw Object.assign(Error('Refused'), {code: 'TEST_ACCOUNT_SCOPE'});
-      });
-      f.type('yyyy');
-      await f.timers.at(-1)();
-      assert.ok(
-        f.entities().includes(t(locale, 'Workspace search is unavailable right now. Pages are still listed above.')),
-      );
-    },
+test('en: the palette finds pages at once and workspace entities after a pause, with one search request', async () => {
+  const f = fixture();
+  f.respond(async () => found);
+  f.type('acme');
+  assert.match(f.results(), /id="command-entities"/);
+  assert.ok(f.results().includes('In this workspace'));
+  assert.ok(f.entities().includes('Searching this workspace…'));
+  assert.equal(f.requests.length, 0, 'nothing is sent until the pause ends');
+  assert.equal(f.timers.length, 1);
+  await f.timers[0]();
+  assert.deepEqual(f.requests, [{url: '/api/workspace-search', method: 'POST', body: '{"q":"acme"}'}]);
+  const html = f.entities();
+  assert.deepEqual(
+    [...html.matchAll(/data-command-go="([^"]+)"/g)].map(m => m[1]),
+    ['/campaigns?id=plan-1', '/reporting-overview?view_id=view-1', '/connections?connection_id=c1'],
   );
+  assert.ok(html.includes('Campaign plan'));
+  assert.ok(html.includes('Saved report'));
+  assert.ok(html.includes('<bdi dir="auto">Acme &lt;Main&gt;</bdi>'), 'names are escaped and isolated');
+  assert.ok(html.includes('<bdi dir="ltr">123</bdi>'), 'IDs are isolated left to right');
+  assert.doesNotMatch(html, /Ignored kind/);
+  assert.doesNotMatch(html, /<button(?![^>]*data-command-go)/, 'every result only navigates');
+  // The same query again is answered from this identity's cache, without another request.
+  f.type('acme');
+  assert.equal(f.requests.length, 1);
+  assert.equal(f.entities(), html);
+  // An empty answer and a refused search say so; the pages stay listed.
+  f.respond(async () => ({results: []}));
+  f.type('zzzz');
+  await f.timers.at(-1)();
+  assert.ok(f.entities().includes('Nothing in this workspace matches.'));
+  f.respond(async () => {
+    throw Object.assign(Error('Refused'), {code: 'TEST_ACCOUNT_SCOPE'});
+  });
+  f.type('yyyy');
+  await f.timers.at(-1)();
+  assert.ok(f.entities().includes('Workspace search is unavailable right now. Pages are still listed above.'));
+});
 
 test('a newer query wins, short queries stay local, and reviewers can search their workspace', async () => {
   const f = fixture();

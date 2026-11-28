@@ -7,7 +7,6 @@ import {registeredProviderHooks} from '../dist/src/provider-hooks.js';
 import {providerOf} from '../dist/src/provider-adapters.js';
 import {providerWorkflows} from '../dist/src/provider-workflows.js';
 import {isProviderModule, providerRegistries} from '../tools/architecture-map.mjs';
-import {contractExplanationSources, inspectContractExplanations} from '../tools/check-locales.mjs';
 
 // ARC-01 phase B, the action contract ledger (wave 4c): src/action-contracts.ts keeps how every captured, supplemental
 // and delegated action is classified, in what order, and every shared row; what only a provider says about its rows
@@ -71,41 +70,6 @@ test('the providers’ contract hooks and workflows: frozen, of the contract, on
             ).length <= 1,
             tool.name + ' ' + op.operation + ' ' + action + ' at ' + stage,
           );
-});
-
-test('the localization inventory reads the reasons that moved with the providers’ rules', () => {
-  const sources = contractExplanationSources('.');
-  for (const file of [
-    'src/dv360-adapter.ts',
-    'src/google-ads-adapter.ts',
-    'src/tiktok-adapter.ts',
-    'src/x-adapter.ts',
-    'src/provider-workflows.ts',
-  ])
-    assert.ok(sources.includes(file), file);
-  const read = file => inspectContractExplanations(fs.readFileSync(file, 'utf8'), {declarations: true});
-  assert.ok(
-    read('src/dv360-adapter.ts').has(
-      'Native advertiser-scoped POST search for geo regions, POIs and business chains; exact body variants, current scopes, bounded pagination and explicit completeness. It creates no targeting assignments.',
-    ),
-  );
-  const workflows = read('src/provider-workflows.ts'),
-    google = read('src/google-ads-adapter.ts');
-  assert.ok(
-    workflows.has(
-      'AMCP scoped read-only configuration audit or local reviewed-write verification job status. This workflow never publishes or resubmits a mutation.',
-    ),
-  );
-  assert.ok(
-    google.has(
-      'An explicit legacy adapter exists, but its route depends on the requested scope/type. Inspect the exact payload; each selected destination retains its own reviewed contract.',
-    ),
-  );
-  // Only the contract declarations count: TikTok's paging meaning is no contract explanation.
-  assert.equal(
-    [...read('src/tiktok-adapter.ts')].every(message => !/integrated report/i.test(message)),
-    true,
-  );
 });
 
 test('a provider’s read notes reach its own native reads only, in the ledger’s order', () => {

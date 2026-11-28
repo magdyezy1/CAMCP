@@ -24,9 +24,9 @@ not write `element.style`). Everything below is therefore a class, a token or an
 3. **Accessible by default.** Text reaches 4.5:1 and controls, borders that carry meaning and focus rings 3:1 against
    what they sit on, in both themes (WCAG 2.1 AA 1.4.3, 1.4.11). Readable text is at least 12px. Primary touch targets
    are 44 by 44 CSS pixels, nothing is below 24 (WCAG 2.2 2.5.8). Every control shows a visible focus ring.
-4. **Both directions.** Layout uses logical properties (`inset-inline-start`, `margin-inline-end`, `padding-block`), so
-   Arabic right-to-left needs no override; `tools/check-rtl.mjs` refuses a physical side without an allow-list entry.
-   Native values (IDs, URLs, amounts) keep their own direction (`dir="ltr"`, `<bdi>`, `data-native`).
+4. **Names keep their own direction.** The website is English only (owner decision of 2026-11-23), and its layout still uses
+   logical properties (`inset-inline-start`, `margin-inline-end`, `padding-block`). Native values (IDs, URLs, amounts)
+   and names a provider writes in any script keep their own direction (`dir="ltr"`, `<bdi>`, `data-native`).
 5. **State is semantic first.** A selected toggle says `aria-pressed`, a current page `aria-current`, a busy region
    `aria-busy`, an error `role="alert"`; the class that styles it is secondary.
 6. **Motion is optional.** `prefers-reduced-motion: reduce` turns transitions and animations off.
@@ -41,7 +41,6 @@ not write `element.style`). Everything below is therefore a class, a token or an
 | `identity.css` | workspace and sign-in | the components' skin, the sidebar, the landing page and the sign-in screens |
 | `workflows.css` | workspace | workflow pages: review tables, campaign steps, measurement, feedback alerts |
 | `reporting.css` | workspace | report builder, report tables, delivery dialog, owner Settings |
-| `localization.css` | workspace, About | the language control, the Arabic font and right-to-left exceptions |
 | `theme.css` | workspace, policy pages | the Appearance control and the dark override layer that remains (below) |
 | `accessibility.css` | workspace, About, last | focus rings, input borders, the 12px floor, target sizes |
 | `about.css`, `privacy.css` | About; Privacy, Terms, Data deletion and 404 | those pages' own layout, from tokens only |
@@ -64,7 +63,7 @@ resolves every token in light, dark and, where the page has it, system-dark, wit
 components choose the V2 names below. Its explicit dark theme and system-dark theme have equal declarations; both are
 checked independently of the loaded token sheets.
 
-**Where it loads.** The static public pages (Privacy, Terms, Data deletion and 404, in both languages) link it third,
+**Where it loads.** The static public pages (Privacy, Terms, Data deletion and 404) link it third,
 after `public-tokens.css`. The workspace shell (`index.html`) and About do not: the sheet would add its bytes to every
 route that loads them, and a recorded route budget (`tools/web-route-bytes-baseline.json`) is never raised for a sheet;
 `node tools/web-route-bytes.mjs` prints each route's room. A route that uses V2 lists the sheet among its page assets, directly or
@@ -280,11 +279,8 @@ them (`accessibility.css`).
 | `--type-xl` | 22px | section headings (`h2`) |
 
 Page titles and display type (26 to 75px) stay with their page. The interface font is Aptos (Aptos Display for
-headings) with Segoe UI as fallback; Arabic uses Noto Sans Arabic (`localization.css`), with letter spacing reset.
-The website's local WOFF2 subset is 68,180 bytes and covers the declared Arabic ranges, with weights 100–900 and
-width fixed at 100. Latin text uses the system stack. The original TTF remains the PDF font; its bytes are unchanged.
-Both browser font faces swap on load. Tool versions, glyph coverage and hashes are in
-[the font reference](../web/fonts/README.md).
+headings) with Segoe UI as fallback; the website loads no web font. The Noto Sans Arabic TTF remains the font of the
+report PDFs; its bytes are unchanged ([the font reference](../web/fonts/README.md)).
 Some decorative text (the landing illustrations, the sidebar's section labels) is still below 12px; new readable text
 uses `--type-xs` or larger.
 
@@ -330,7 +326,7 @@ with an arrow; hover `--link`) and About's own `.about-button` (a pill) follow t
 ### Icon button
 
 `<button class="icon-button" aria-label="Close">×</button>`: dialog close buttons, the menu toggle, the drawer's close
-button. `--text-secondary` glyph, `--radius-sm`; hover `--surface-subtle` with `--text`. Always named with `aria-label` (and `data-ui-label` for Arabic).
+button. `--text-secondary` glyph, `--radius-sm`; hover `--surface-subtle` with `--text`. Always named with `aria-label` (and `data-ui-label`).
 
 ### Toggle groups: filter tabs, client tabs, asset tabs
 
@@ -350,14 +346,13 @@ button. `--text-secondary` glyph, `--radius-sm`; hover `--surface-subtle` with `
   submit to the workspace use `.workspace-form`; the sign-in pages `.auth-form`.
 - **Look.** Text inputs, selects and textareas: `--border-strong` (3:1 against the field and the page; the search
   field's frame too), `--surface-raised`, `--radius-md`; the report builder's and delivery dialog's fields are 40px
-  tall, the report library's selects and the evidence row controls 44px. The compact select of the top bar (language,
-  appearance, working client) is 36px with `--radius-sm`; About's header selects are 44px. Checkboxes and radios are
+  tall, the report library's selects and the evidence row controls 44px. The compact select of the top bar (appearance,
+  working client) is 36px with `--radius-sm`; About's header selects are 44px. Checkboxes and radios are
   the browser's own, at least 18px; checkboxes take `--iris` as accent colour (`--link` in the report builder's account
   lists).
 - **States.** Focus: the shared ring. Disabled: the browser's disabled look. Invalid: the form's feedback alert (below)
   names the field and what to do; a single field can carry an `.error` line.
 - **Accessibility.** Every field has a name; an error is announced (`role="alert"`) and its summary takes focus once.
-  In Arabic, identifiers, URLs, amounts and codes are typed left to right (`localization.css` lists the fields).
 - **Don't** use a placeholder as the label, or rely on the red border alone.
 
 ### Status badge
@@ -367,8 +362,7 @@ button. `--text-secondary` glyph, `--radius-sm`; hover `--surface-subtle` with `
 - **Variants.** `online` (the success pair: connected, verified, "You" on the owner's own access row, WEB-08),
   `attention` (the warning pair: needs review, failed, uncertain), `offline` (neutral, with a grey dot); without a
   variant it is neutral (transparent, `--line` border). The variants keep their pairs in the dark theme.
-- **Accessibility.** The word carries the meaning, never the colour alone; Arabic shows Arabic labels (the rendered
-  qualification refuses a Latin-only badge on the critical Arabic routes).
+- **Accessibility.** The word carries the meaning, never the colour alone.
 
 Related badges: `.default-badge` (the default login), `.creative-tag`, `.measurement-ledger-state` (observed or
 unknown), and `.recommendation-pill` with its decision pairs, each with a symbol before the label (↑ → ↓ ‖ •).
@@ -444,7 +438,7 @@ builder, with a chevron), `.native-settings`. The summary takes Enter and Space;
 - **Sidebar** (`.sidebar`): a neutral frame on the raised surface, drawn from the route registry (The shell, below); the
   current page has `.active` and `aria-current="page"`; the page's own focus ring. Below 851px it is a drawer from the
   end edge with a focus trap, Escape and a scrim.
-- **Top bar**: one row at every width in both languages (the phone header is 64px: the logo or the icon, the client
+- **Top bar**: one row at every width (the phone header is 64px: the logo or the icon, the client
   switcher, search and the menu); visible labels give way before anything wraps, and every control keeps its
   accessible name.
 - **Skip link** (`.skip`): the first focusable element; it moves focus to `main` without changing the address.
@@ -461,12 +455,12 @@ glyph for each link: a test refuses two that share one), its `subtitle` (the sen
 `/design-system` is in no group, the navigation or the palette.
 
 - **Sidebar and rail.** A group of one page is a plain link; a group of several is a disclosure, closed until its page is
-  current. The navigation scrolls inside its column and the footer stays in view at 800px of height in both languages. The
+  current. The navigation scrolls inside its column and the footer stays in view at 800px of height. The
   rail (72px: icons alone, each link keeping its name as clipped text and a title) is the default from 851 to 1023px and a
   choice at any wide width, remembered across routes (`amcp.sidebar` in local storage). In the rail the brand is `mark.svg`
   at 32px; the lockup is never drawn under 160px.
 - **Header and drawer.** At 850px and below the header is one row: the logo (the icon alone under 520px) at the start
-  edge, then the client switcher, search and the menu. The drawer opens from the end edge, holds language, appearance and
+  edge, then the client switcher, search and the menu. The drawer opens from the end edge, holds appearance and
   sign out, and is one scrolling panel. The logo is never mirrored or recoloured; under forced colours the visible variant
   follows `prefers-color-scheme` (`accessibility.css` and `privacy.css`).
 - **What the shell loads.** None of the V2 layer. The V2 core (`tokens-v2.css` 2,590, `components.css` 3,863 and
@@ -492,8 +486,7 @@ already has its primary action uses a secondary one.
 The V2 component layer (V2-WEB-02) is a set of classic scripts and stylesheets that pages adopt as they are rewritten. It
 rewrites no page: the components above stay on their pages until those pages move (V2-WEB-03 to 05), and none of the
 V2 sheets is linked by the workspace shell or About. The members-only state page `/design-system` (not in the
-navigation, answered by the shell like every workspace page) shows every component in every state, in English and
-Arabic and in both themes; it is the review surface for the visual sign-off.
+navigation, answered by the shell like every workspace page) shows every component in every state, in both themes; it is the review surface for the visual sign-off.
 
 ### How it is built
 
@@ -520,7 +513,7 @@ Arabic and in both themes; it is the review surface for the visual sign-off.
   cast a shadow. No gradients, glows or icons in tinted squares.
 - **Icons.** `AmcpUI.icon(name)` draws one of eleven glyphs (`check`, `close`, `minus`, `plus`, `chevron`, `next`, `info`,
   `warning`, `error`, `search`, `dot`) as an inline SVG on a 24px grid in the text colour; it is decoration beside words, so it is
-  hidden from assistive technology, and `next` mirrors in right-to-left.
+  hidden from assistive technology.
 - **Dark layer.** `theme.css` paints native inputs, selects and textareas and recolours `label`, `p`, `th`, `dt` and
   `summary` in the dark theme at a specificity a class cannot beat. A field therefore keeps its state on its wrapper (border,
   dimming, never a fill), its muted words sit in spans and divs, and a table gives its header text the colour of its row.
@@ -532,7 +525,7 @@ Arabic and in both themes; it is the review surface for the visual sign-off.
   of fills). The state page draws hover, active and focus with `data-state` so they can be seen at rest.
 - **Tests.** `tests/web-ui-*.test.mjs` read state, ARIA and keyboard behaviour back from the markup in a test DOM
   (`tests/helpers/web-ui-dom.mjs`); `node tools/browser-workflow-qa.mjs --kinds components` drives every component with real
-  keys on the state page at 320, 375, 768 and 1280 pixels, in both languages and themes (axe, the Arabic leak probe, target
+  keys on the state page at 320, 375, 768 and 1280 pixels, in both themes (axe, target
   sizes, focus rings, the open dialog and sheet, toasts, forced colours).
 
 ### Button
@@ -571,7 +564,7 @@ A status tone has an icon and its word; `marker` is a peach dot beside the word.
 | `.creative-tag` | `neutral` |
 | `.measurement-ledger-state` | `info` |
 
-**Don't** use colour alone, put a badge's word in the glossary's other language, or write text on a peach fill.
+**Don't** use colour alone, or write text on a peach fill.
 
 ### Filter chips
 
@@ -588,7 +581,7 @@ previous chip, or to the group when none is left. A page reads `amcp-change` (`i
   the control, a hint and an error linked by `aria-describedby`; `aria-required` and a visible asterisk; an error is an icon and
   words with `role="alert"`, and sets `aria-invalid`.
 - **Number.** A number is typed as text (`inputmode="decimal"`, `dir="ltr"`) so the digits stay exactly as typed: no float
-  conversion, no locale digits, in both languages. `AmcpUI.decimal(text)` returns `{valid, value}` for a decimal with Latin
+  conversion, no locale digits. `AmcpUI.decimal(text)` returns `{valid, value}` for a decimal with Latin
   digits (thousands separators dropped, no exponent). Money and metrics stay decimal strings.
 - **Date.** The native date control.
 - **States.** The border darkens on hover, takes the focus colour with the inset ring on focus, turns danger on error, and a
@@ -623,7 +616,7 @@ named by the title; a selected card has a violet border and a peach bar at its s
   enters the group once and the arrow keys move and select, as the browser does it.
 - **Tabs.** `AmcpUI.tabs({id, label, tabs, selected, activation, orientation})`: roving tab stop, a panel for each tab
   (`aria-controls`, `aria-labelledby`). Arrow keys move and, by default, select (`activation: 'manual'` waits for Enter or
-  Space); they wrap, skip a disabled tab, and swap in right-to-left; Home and End jump. `AmcpUI.tabs.next` is the pure rule.
+  Space); they wrap, skip a disabled tab; Home and End jump. `AmcpUI.tabs.next` is the pure rule.
 - **Do** keep tab labels short and give every panel a heading or a first line that says where you are.
 
 ### Searchable list (combobox)
@@ -650,7 +643,7 @@ onSelect})` gives it its options (or an asynchronous `search(query)`) and return
 A `role="tree"` (`aria-multiselectable`) of `treeitem`s with `aria-level`, `aria-setsize`, `aria-posinset`, `aria-expanded` and
 `aria-checked` (`true`, `false` or `mixed`); one tab stop that follows the focus. A parent is checked when every selectable leaf
 under it is, mixed when some are; checking a parent checks or clears them all; a disabled item is never checked and does not
-count. Keys: Down and Up, Right to open or enter, Left to close or go to the parent (swapped in right-to-left), Home, End,
+count. Keys: Down and Up, Right to open or enter, Left to close or go to the parent, Home, End,
 Space and Enter to check, `*` to open the siblings, a letter to jump. The pure rules are `AmcpUI.tree.states`, `toggle`, `visible`
 and `keyAction`. A page reads `amcp-change` (`id`, `checkedIds`). Branches that are closed are not in the document.
 
@@ -679,7 +672,7 @@ and `keyAction`. A page reads `amcp-change` (`id`, `checkedIds`). Branches that 
   starts focus on the safe choice. A busy dialog disables its actions and sets `aria-busy`; an error shows in a `role="alert"` line
   without closing it. `dismissible: false` ignores Escape and the backdrop.
 - **Side sheet.** `AmcpUI.sheet.open({…, side: 'end' | 'start', modal})` is the same panel against an edge (the end edge by
-  default: the right in English, the left in Arabic); non-modal it leaves the page usable beside it, and closes on Escape itself.
+  default, the right); non-modal it leaves the page usable beside it, and closes on Escape itself.
 - **Toast.** `AmcpUI.toasts.mount(host)` returns `{show, dismiss, clear}`. The host is in the page's flow at the block start,
   so a toast pushes content down instead of covering it, and on a phone it is the first thing. A labelled region with a
   polite `aria-live` list; it never takes focus; each toast has an icon, its words and a Dismiss button; success and information
@@ -705,7 +698,7 @@ only the report builder loads them.
   or animation. A mark in focus gets the `--focus` ring, 3px. Paper and forced colours draw a stripe over the second hue, the
   opposite stripe over the third and dots over Other. The picture is placed physically; a text that reads right to left says so
   itself.
-- **Keyboard.** One tab stop in a picture; the arrow keys (Left and Right reversed in Arabic bars), Home and End move between
+- **Keyboard.** One tab stop in a picture; the arrow keys, Home and End move between
   marks, hover and focus show a tooltip, Escape dismisses it. A mark is an image named by its words, in a named group inside a
   `figure`; a provider's name keeps its own direction; **Show table** (`aria-expanded`) opens the table.
 
@@ -760,7 +753,7 @@ Proof: a computed-style comparison in the dark theme of every element and its `:
 `::placeholder` (the colour, border, radius, outline, shadow, opacity, size and padding properties), with and without
 the entries, on the public and workspace pages of the empty fixture and 26 populated kinds plus 8 scripted states (an
 export dialog, a write review and its outcome, a run report, a spending-policy confirmation, a callback refusal, worker
-health), in English and Arabic at 375 and 1280 pixels, at rest, with every disclosure open and with every element
+health), at 375 and 1280 pixels, at rest, with every disclosure open and with every element
 forced into hover, focus and active, after each rule's removal in turn (2,080 page states per rule, from 256 page
 loads): no difference. The four removed members no state rendered are dead or covered by a member that stays
 (`.auth-art-label` and `.overview-welcome` have no markup, `code` covers `.native-field-tags code`, and no rule gives
@@ -794,8 +787,8 @@ deployed before wave 4b, both themes) found these differences and no other:
   report packs 16 or 18 to 17px; dialogs 16 or 20 to 22px, as are the account hero and monogram. Status badges, the
   default badge, creative tags and About's buttons became `--radius-pill` (the same shape). A hovered platform card's
   shadow is `--elevation-2` (10px 35px instead of 9px 30px), and the phone drawer slides in 0.18s instead of 0.2s.
-- **Control sizes.** The top bar's appearance and working-client selects are 36px like its language select (they were
-  32px with 7px side padding); About's appearance select is 44px like its language select.
+- **Control sizes.** The top bar's appearance and working-client selects are 36px (they were 32px with 7px side
+  padding); About's appearance select is 44px.
 - **States.** Icon buttons, filter tabs, client tabs, asset tabs and the Settings section links show hover; a disabled
   button keeps its look under the pointer; a busy button shows a progress cursor; selected toggles say
   `aria-pressed`; an error notice has the danger border and ink; the search field's frame and the report actions'
@@ -838,13 +831,13 @@ reviewed:
 | `tools/check-design-tokens.mjs` | a radius, shadow, duration or type size written by hand, or a padding, margin or gap off the 4px grid, above its stylesheet's count; a custom property read by a stylesheet and defined in no token sheet that every page loading it loads (the workspace has no `public-tokens.css`) | `tools/web-design-token-baseline.json` (only goes down); `tests/web-design-tokens.test.mjs`, which also requires every token to be documented here |
 | `tools/web-route-bytes.mjs` | a page that downloads more (Brotli) before it renders than its recorded value | `tools/web-route-bytes-baseline.json`; `tests/web-route-bytes.test.mjs` |
 | `tools/check-markup.mjs` | new markup escaped by hand instead of `` html`…` `` | `tools/web-markup-baseline.json` |
-| `tools/check-rtl.mjs` | a physical left or right side in a stylesheet | its allow-list |
+| `tools/check-account-markup.mjs` | an account name, login or ID written into markup without its isolating helper | — |
 | `check-web` itself | inline scripts, styles and handlers; a token defined outside the token sheets; the stylesheet order; an unnamed dialog; `confirm()` | — |
 | `tests/website-contrast.test.mjs` | shell colour pairs below 4.5:1 (text) or 3:1 (focus) in either theme | — |
 | `tests/web-components.test.mjs` | a button hover rule without the disabled guard; a toggle without `aria-pressed`; a field border below 3:1; a dark group member that re-colours a button, badge, notice variant, feedback alert, metric pill, dialog, client tab or platform card; more than 87 dark members; a button variant or the Settings section links below 4.5:1 | — |
 | `tests/web-ui-*.test.mjs`, `tests/route-assets-styles.test.mjs`, `tests/web-tokens-v2-components.test.mjs`, `tests/web-design-tokens-routes.test.mjs` | a V2 component's state, ARIA or keyboard handling that is wrong (over the test DOM); a stylesheet that reaches a page without its bytes counted; a V2 surface or status below its contrast, or one of the pairs listed above adopted; a legacy token that moves when the V2 sheet loads; a component sheet read on a route that does not load the V2 tokens | — |
-| `tests/web-components-css.test.mjs` | a component sheet with debt on the token ratchet, a colour or custom property of its own, a physical side or a viewport breakpoint; a focus ring that is not the shared one; an animation that does not stop under reduced motion; no forced-colour rules; a primary action under 44px or a control under 24px; a text colour on a fill it fails on (4.5:1, 3:1 when disabled) or on one of the pairs listed above; peach behind words | — |
-| rendered qualification | WCAG rules (axe-core), focus rings below 3:1, a focused control hidden by a sticky layer, sideways scrolling, Arabic leaks; for `--kinds components` also targets below 24px (44px for a primary action), the focus style of each component, the keyboard model of each, the open dialog and sheet, toasts, forced colours | [local browser QA](LOCAL-BROWSER-QA.md) |
+| `tests/web-components-css.test.mjs` | a component sheet with debt on the token ratchet, a colour or custom property of its own or a viewport breakpoint; a focus ring that is not the shared one; an animation that does not stop under reduced motion; no forced-colour rules; a primary action under 44px or a control under 24px; a text colour on a fill it fails on (4.5:1, 3:1 when disabled) or on one of the pairs listed above; peach behind words | — |
+| rendered qualification | WCAG rules (axe-core), focus rings below 3:1, a focused control hidden by a sticky layer, sideways scrolling; for `--kinds components` also targets below 24px (44px for a primary action), the focus style of each component, the keyboard model of each, the open dialog and sheet, toasts, forced colours | [local browser QA](LOCAL-BROWSER-QA.md) |
 
 `node tools/check-colours.mjs --explain web/<sheet>.css` and `node tools/check-design-tokens.mjs --explain
 web/<sheet>.css` list what a sheet still writes by hand; `--write` lowers a baseline after a migration and refuses a
@@ -861,7 +854,7 @@ count above its limit.
 - **A component.** Build it from the roles and scales, give it hover, focus, disabled, busy and error states where it
   has them, name its controls, and document it here. Its dark appearance comes from its tokens: never add a
   `theme.css` entry. A V2 component goes in `web/components*.js` and its sheet, as [above](#v2-components-amcpui): written
-  with `` html`…` ``, with a test over the test DOM, a section on the state page in English and Arabic, and a case in
+  with `` html`…` ``, with a test over the test DOM, a section on the state page, and a case in
   `tests/fixtures/components-browser.mjs`.
 - **Removing a `theme.css` entry.** Prove it: a computed-style comparison of every element (and `::before`,
   `::after`, `::marker`, `::placeholder`), at the rendered pages' states and with forced hover, focus and active

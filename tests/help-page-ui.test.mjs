@@ -1,20 +1,18 @@
 // DOC-03 (owner instruction of 2026-10-24: "DOCS AND HELP ARE MEMBERS ONLY"): the shell's Help page and its footer link.
-// The server puts the owner guide in a member's /help page (tests/help-route.test.mjs); web/help.js shows the part in
-// the interface language, hides the guide on every other page, takes it out of the page once the session may no longer
-// read it (a sign-out, a test account, two-step setup owed), sends a visitor who is not signed in to sign-in, and loads
-// /help from the server once when the page was opened from another one. The footer link is offered only to a signed-in
-// person whose workspace includes the page. These run the shipped scripts against a minimal document.
+// The server puts the owner guide in a member's /help page (tests/help-route.test.mjs); web/help.js shows it, hides it
+// on every other page, takes it out of the page once the session may no longer read it (a sign-out, a test account,
+// two-step setup owed), sends a visitor who is not signed in to sign-in, and loads /help from the server once when the
+// page was opened from another one. The footer link is offered only to a signed-in person whose workspace includes the
+// page. These run the shipped scripts against a minimal document.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {Script, createContext} from 'node:vm';
 
-const catalog = JSON.parse(fs.readFileSync('web/locales/ar.json', 'utf8'));
-
-function shell({session = {authenticated: true}, locale = 'en', guide = 'member'} = {}) {
-  const parts = ['en', 'ar'].map(language => ({dataset: {helpLanguage: language}, hidden: false})),
+function shell({session = {authenticated: true}, guide = 'member'} = {}) {
+  const parts = [{dataset: {helpLanguage: 'en'}, hidden: false}],
     attributes = new Set(guide === 'unavailable' ? ['data-help-unavailable'] : []),
-    // The #help-guide element the server put in the page: its language parts are its children, which setting its
+    // The #help-guide element the server put in the page: the guide's content is its children, which setting its
     // textContent removes, as it does in a browser.
     element =
       guide === 'absent'
@@ -28,15 +26,6 @@ function shell({session = {authenticated: true}, locale = 'en', guide = 'member'
             },
             hasAttribute: name => attributes.has(name),
             setAttribute: name => void attributes.add(name),
-            querySelector(selector) {
-              return (
-                this.children.find(part => selector === '[data-help-language="' + part.dataset.helpLanguage + '"]') ??
-                null
-              );
-            },
-            querySelectorAll(selector) {
-              return selector === '[data-help-language]' ? this.children : [];
-            },
           },
     storage = new Map(),
     calls = {login: 0, reload: 0};
@@ -45,7 +34,6 @@ function shell({session = {authenticated: true}, locale = 'en', guide = 'member'
     Map,
     Set,
     Date,
-    catalog,
     session,
     content: {innerHTML: ''},
     location: {pathname: '/help', search: '', hash: '', reload: () => calls.reload++},
@@ -54,7 +42,7 @@ function shell({session = {authenticated: true}, locale = 'en', guide = 'member'
     document: {
       addEventListener() {},
       getElementById: id => (id === 'help-guide' ? element : null),
-      // The guide's language parts are the only elements of the page that hold it.
+      // The guide's content is the only part of the page that holds it.
       querySelectorAll: selector => (selector === '[data-help-language]' && element ? element.children : []),
     },
   });
@@ -62,38 +50,25 @@ function shell({session = {authenticated: true}, locale = 'en', guide = 'member'
   const run = source => new Script(source).runInContext(context);
   run(fs.readFileSync('web/localization.js', 'utf8'));
   run(fs.readFileSync('web/routes.js', 'utf8'));
-  run(`uiLocale=${JSON.stringify(locale)};uiMessages=new Map(${locale === 'ar' ? 'Object.entries(catalog)' : '[]'});`);
   run(fs.readFileSync('web/help.js', 'utf8'));
   return {run, context, element, parts, calls, storage, render: () => run("AMCP.routes.renderer('/help')()")};
 }
 
-test('a member sees the guide in the interface language, with the page heading, and it hides on other pages', async () => {
-  for (const locale of ['en', 'ar']) {
-    const f = shell({locale});
-    await f.render();
-    assert.equal(f.element.hidden, false, locale);
-    assert.deepEqual(
-      f.parts.map(part => [part.dataset.helpLanguage, part.hidden]),
-      [
-        ['en', locale !== 'en'],
-        ['ar', locale !== 'ar'],
-      ],
-    );
-    const heading = f.context.content.innerHTML;
-    assert.match(heading, /^<div class="page-heading"><div><h1>/);
-    assert.ok(heading.includes(locale === 'ar' ? catalog['Help'] : '<h1>Help</h1>'), locale);
-    assert.equal(f.calls.reload + f.calls.login, 0);
-    // Every render starts by hiding the guide; only the Help page shows it again.
-    f.run('AMCP.hooks.runBefore()');
-    assert.equal(f.element.hidden, true);
-  }
-  // An interface language the guide has no part for shows the English guide.
-  const other = shell({locale: 'fr'});
-  await other.render();
+test('a member sees the guide, with the page heading, and it hides on other pages', async () => {
+  const f = shell();
+  await f.render();
+  assert.equal(f.element.hidden, false);
   assert.deepEqual(
-    other.parts.map(part => part.hidden),
-    [false, true],
+    f.parts.map(part => [part.dataset.helpLanguage, part.hidden]),
+    [['en', false]],
   );
+  const heading = f.context.content.innerHTML;
+  assert.match(heading, /^<div class="page-heading"><div><h1>/);
+  assert.ok(heading.includes('<h1>Help</h1>'));
+  assert.equal(f.calls.reload + f.calls.login, 0);
+  // Every render starts by hiding the guide; only the Help page shows it again.
+  f.run('AMCP.hooks.runBefore()');
+  assert.equal(f.element.hidden, true);
 });
 
 // The review of wave 4c: web/app.js signs out without reloading the page (it asks the server for the signed-out session
@@ -109,11 +84,11 @@ test('after a sign-out, or as a test account or before two-step setup, no part o
       label = JSON.stringify(next);
     await f.render();
     assert.equal(f.element.hidden, false, label);
-    assert.equal(f.context.document.querySelectorAll('[data-help-language]').length, 2, label);
+    assert.equal(f.context.document.querySelectorAll('[data-help-language]').length, 1, label);
     // A member who leaves Help keeps the guide in the page, hidden, for the next visit.
     f.run('AMCP.hooks.runBefore()');
     assert.equal(f.element.hidden, true, label);
-    assert.equal(f.context.document.querySelectorAll('[data-help-language]').length, 2, label);
+    assert.equal(f.context.document.querySelectorAll('[data-help-language]').length, 1, label);
     // The session changes (a sign-out, or another identity in this tab) and the next page renders.
     f.context.session = next;
     f.run('AMCP.hooks.runBefore()');

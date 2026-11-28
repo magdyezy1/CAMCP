@@ -1,15 +1,13 @@
-// The website's recipe composer (web/campaign-recipes.js) in a synthetic browser context, in English or Arabic, for
-// the guided packs' brief forms and paused-launch previews (CMP-07). Nothing reaches a server or provider.
+// The website's recipe composer (web/campaign-recipes.js) in a synthetic browser context, for the guided packs' brief
+// forms and paused-launch previews (CMP-07). Nothing reaches a server or provider.
 import {readFileSync} from 'node:fs';
 import {createContext, Script} from 'node:vm';
-
-export const arabicCatalog = JSON.parse(readFileSync('web/locales/ar.json', 'utf8'));
 
 // `options.context` adds fields to the recipe_context answer and `options.reply(args)` answers every other action
 // (CMP-03's Microsoft location lookup); `calls` keeps every request the page sent. `options.recipes` is the list the
 // `recipes` action answers (the one `definition` by default) and `options.link` the query string of the page's address
 // (none by default), both for a test of what the composer offers (R2.5 M4a merge, join 7).
-export function recipeComposerFixture(locale, definition, business, target = {}, options = {}) {
+export function recipeComposerFixture(definition, business, target = {}, options = {}) {
   const calls = [];
   const nodes = new Map();
   const node = id => {
@@ -78,8 +76,6 @@ export function recipeComposerFixture(locale, definition, business, target = {},
         .replaceAll('<', '&lt;')
         .replaceAll('>', '&gt;')
         .replaceAll('"', '&quot;'),
-    uiText: value => (locale === 'ar' ? (arabicCatalog[value] ?? value) : value),
-    uiNumber: value => new Intl.NumberFormat(locale).format(value),
     pretty: value => String(value).replaceAll('_', ' '),
     badge: value => '<span>' + String(value) + '</span>',
     date: value => String(value),
@@ -113,9 +109,6 @@ export function recipeComposerFixture(locale, definition, business, target = {},
     },
   });
   new Script(readFileSync('web/localization.js', 'utf8')).runInContext(context);
-  context.fixtureLocale = locale;
-  context.fixtureCatalog = locale === 'ar' ? arabicCatalog : {};
-  new Script('uiLocale = fixtureLocale; uiMessages = new Map(Object.entries(fixtureCatalog));').runInContext(context);
   new Script(readFileSync('web/campaign-recipes.js', 'utf8')).runInContext(context);
   return {
     context,

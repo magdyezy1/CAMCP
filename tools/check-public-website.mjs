@@ -3,19 +3,10 @@ import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
 import {createPublicAssets} from '../dist/server/public-assets.js';
-import {catalogSourceLimit} from './check-locales.mjs';
 
 const resources = [
   {name: 'public_liveness', route: '/healthz', maxBytes: 32768, json: true, liveness: true},
-  {name: 'about', route: '/about', maxBytes: 262144, file: 'web/about.html'},
-  {
-    name: 'arabic_catalog',
-    route: '/assets/locales/ar.json',
-    // The build's own bound (tools/check-locales.mjs): one value, so the deployed comparison reads the catalog the build allows.
-    maxBytes: catalogSourceLimit,
-    file: 'web/locales/ar.json',
-    json: true,
-  },
+  {name: 'about', route: '/about', maxBytes: 262144},
 ];
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const refused = code => Object.assign(new Error(code), {diagnosticCode: code});
@@ -122,19 +113,14 @@ async function boundedResponse(response, maximumBytes) {
   }
 }
 
-/** Compare public liveness, the exact locally rendered versioned About HTML and the catalog bytes. */
+/** Compare public liveness and the exact locally rendered versioned About HTML. */
 export async function comparePublicWebsite({origin, root = process.cwd(), timeoutMs = 15000, fetcher = fetch}) {
   const exactOrigin = publicWebsiteOrigin(origin);
   if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 30000) throw refused('INVALID_PUBLIC_READ_TIMEOUT');
   const observations = [],
     publicAssets = createPublicAssets(path.join(root, 'web'));
   for (const resource of resources) {
-    const local =
-      resource.name === 'about'
-        ? Buffer.from(publicAssets.html('about.html'))
-        : resource.file
-          ? await fs.readFile(path.join(root, resource.file))
-          : undefined;
+    const local = resource.name === 'about' ? Buffer.from(publicAssets.html('about.html')) : undefined;
     const result = {
       name: resource.name,
       route: resource.route,
@@ -203,7 +189,7 @@ export async function comparePublicWebsite({origin, root = process.cwd(), timeou
     passed: observations.every(result => result.passed),
     observations,
     comparison_scope:
-      'Public HTTP liveness, exact locally rendered About HTML and static catalog byte comparisons only; not deployed backend Git/image, provider permissions or full production acceptance.',
+      'Public HTTP liveness and the exact locally rendered About HTML only; not deployed backend Git/image, provider permissions or full production acceptance.',
     credentials_sent: false,
     redirects_followed: false,
   };

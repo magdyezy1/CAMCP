@@ -9,8 +9,7 @@ import {createContext, Script} from 'node:vm';
  * distinct-approver policy shows the saved choice and asks before either change. Both save through amcp_workspace.
  */
 const source = readFileSync('web/owner-operations.js', 'utf8');
-const catalog = JSON.parse(readFileSync('web/locales/ar.json', 'utf8'));
-function fixture(health = {}, {confirmed = true, locale = 'en'} = {}) {
+function fixture(health = {}, {confirmed = true} = {}) {
   const areas = [],
     pending = [],
     saves = [],
@@ -18,7 +17,6 @@ function fixture(health = {}, {confirmed = true, locale = 'en'} = {}) {
     bindings = new Map();
   const context = createContext({
     Intl,
-    catalog,
     document: {
       addEventListener() {},
       createElement: () => ({}),
@@ -56,7 +54,6 @@ function fixture(health = {}, {confirmed = true, locale = 'en'} = {}) {
   });
   const run = code => new Script(code).runInContext(context);
   run(readFileSync('web/localization.js', 'utf8'));
-  run(`uiLocale=${JSON.stringify(locale)};uiMessages=new Map(${locale === 'ar' ? 'Object.entries(catalog)' : '[]'});`);
   const app = readFileSync('web/app.js', 'utf8');
   run(app.slice(app.indexOf('const identityKey ='), app.indexOf('function resetPrivateState()')));
   // WEB-07: the shell's Settings page renders its shared part (stubbed above), then the parts scripts registered.
@@ -125,11 +122,8 @@ test('CMP-05: the owner Settings show the saved plan retention and approval poli
     counted.areas[0].innerHTML,
     /<p id="owner-plan-inventory">498 of 500 campaign plans in use; 12 archived plans do not count\.<\/p>/,
   );
-  const ar = fixture({plan_inventory: {active: 498, archived: 12, limit: 500}}, {locale: 'ar'});
-  await ar.render();
-  assert.match(ar.areas[0].innerHTML, new RegExp(catalog['Campaign plans']));
-  assert.match(ar.areas[0].innerHTML, new RegExp(catalog['Save plan retention']));
-  assert.match(ar.areas[0].innerHTML, /خطط الحملات المستخدمة: 498 من 500/);
+  assert.match(counted.areas[0].innerHTML, /Campaign plans/);
+  assert.match(counted.areas[0].innerHTML, /Save plan retention/);
 });
 
 test('CMP-05: turning on archived-plan deletion asks first; declining sends nothing; 0 turns it off without asking', async () => {
@@ -174,10 +168,4 @@ test('CMP-05: the distinct-approver policy asks first and saves the checked choi
   await declined.settle();
   assert.equal(declined.confirmations.length, 1);
   assert.deepEqual(declined.saves, []);
-  // The confirmation is translated.
-  const ar = fixture({}, {locale: 'ar'});
-  await ar.render();
-  void ar.bindings.get('#owner-plan-policy')({values: {distinct: 'on'}});
-  await ar.settle();
-  assert.equal(ar.confirmations[0].title, catalog['Require a different approver for spending plans?']);
 });

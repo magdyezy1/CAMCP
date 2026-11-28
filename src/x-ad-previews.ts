@@ -55,8 +55,8 @@ type Reason = keyof typeof xPreviewReasons;
 /**
  * Why Tweet IDs a caller named are not found, when every one of them was searched for among the account's dark Tweets (`GET tweets`,
  * `timeline_type: NULLCAST`, the default user's) and none was there. The shared "Not in this account" is untrue of a Tweet that is the
- * account's own and promoted rather than dark, so this says what was searched and what to name instead. A closed sentence, with
- * Arabic, never any text of X's.
+ * account's own and promoted rather than dark, so this says what was searched and what to name instead. A closed sentence,
+ * never any text of X's.
  */
 export const xDarkTweetNotFound = 'Not among this account’s dark Tweets; use its promoted Tweet ID.';
 

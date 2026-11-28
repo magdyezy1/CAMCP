@@ -366,7 +366,7 @@ export function tiktokSmartPlusDeletionPrerequisites(p: CompiledRequest, state: 
 /**
  * What a deletion does, in TikTok's words (the status pages and the Enumerations appendix, read 2026-11-21): the
  * children of a deleted campaign or ad group are not deleted themselves; they can no longer change status and read
- * their parent's deletion. One sentence per kind, each with its Arabic in web/locales/ar.json.
+ * their parent's deletion. One sentence per kind.
  */
 const deletionEffect: Record<Kind, string> = {
   campaign:

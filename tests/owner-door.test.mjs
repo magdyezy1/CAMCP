@@ -100,11 +100,9 @@ test('SEC-05: a pending (unapproved) sign-up does not hide the door, and with no
   }
 });
 
-/** The sign-in page as web/account-security.js renders it, in English or Arabic, for these account options. */
-async function signInPage(options, search = '', locale = 'en') {
-  const preferences = new Map([['amcp.locale', locale]]),
-    requests = [],
-    nodes = new Map();
+/** The sign-in page as web/account-security.js renders it, for these account options. */
+async function signInPage(options, search = '') {
+  const nodes = new Map();
   const node = selector => {
     if (!nodes.has(selector)) nodes.set(selector, {innerHTML: '', textContent: '', addEventListener() {}, focus() {}});
     return nodes.get(selector);
@@ -116,10 +114,8 @@ async function signInPage(options, search = '', locale = 'en') {
       querySelector: () => null,
       addEventListener() {},
     },
-    localStorage: {getItem: k => preferences.get(k), setItem: (k, v) => preferences.set(k, v)},
     navigationGeneration: 1,
     identityGeneration: 1,
-    fetch: (url, args) => new Promise((resolve, reject) => requests.push({url, args, resolve, reject})),
     render: async () => {},
     toast() {},
     Intl,
@@ -156,13 +152,6 @@ async function signInPage(options, search = '', locale = 'en') {
   });
   const run = code => new Script(code).runInContext(context);
   run(readFileSync('web/localization.js', 'utf8'));
-  const initializing = run('initializeUILocale()');
-  // The sign-in page needs only the shell's catalog chunk (WEB-07).
-  if (locale === 'ar') {
-    assert.equal(requests[0].url, '/assets/locales/ar/shell.json');
-    requests[0].resolve(new Response(readFileSync('web/locales/ar/shell.json', 'utf8')));
-  }
-  await initializing;
   // account-security.js registers its part of /account with the route registry's extension points (WEB-07).
   run(readFileSync('web/routes.js', 'utf8'));
   run(readFileSync('web/account-security.js', 'utf8'));
@@ -185,7 +174,4 @@ test('SEC-05: the sign-in page has no owner section once the door cannot open, h
     assert.match(html, /<section class="owner-entry">.*Owner sign-in.*data-open-admin/);
     assert.doesNotMatch(html, /Claim this deployment|OWNER SETUP/);
   }
-  const arabic = await signInPage({...base, administratorEnabled: true, administratorListed: false}, '?owner=1', 'ar');
-  assert.match(arabic, /تسجيل دخول المالك/);
-  assert.doesNotMatch(arabic, /Owner sign-in/);
 });

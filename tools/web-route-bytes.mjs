@@ -5,9 +5,8 @@ import {Script, createContext} from 'node:vm';
 import {brotliCompressSync, constants} from 'node:zlib';
 
 // WEB-07: transferred bytes per route, recorded so a change to how the website is split can only lower them. For each
-// page and language this sums what the browser downloads from the public snapshot before the page renders: the
-// document's stylesheets and scripts, the page's feature scripts with their dependencies, and in Arabic the catalog
-// (one ar.json before WEB-07, the shell chunk and the page's chunks after). Each file is Brotli-compressed on its own
+// page this sums what the browser downloads from the public snapshot before the page renders: the document's
+// stylesheets and scripts and the page's feature scripts with their dependencies. Each file is Brotli-compressed on its own
 // at quality 5, as server/compressed-assets.ts serves it. Fonts, images, API responses and HTTP headers are excluded:
 // this is a byte count of the website's own code and copy, not a browser timing. A stylesheet inside <noscript> is
 // not counted: a browser that runs scripts never downloads it.
@@ -28,9 +27,6 @@ function loader(root) {
       `\n;globalThis.__plan = JSON.stringify({
         routes: Object.keys(pageAssetRoutes),
         assets: Object.fromEntries(routeRegistry.map(entry => [entry.path, pageAssetsFor(entry.path)])),
-        chunks: typeof pageLocaleChunks === 'function'
-          ? Object.fromEntries(routeRegistry.map(entry => [entry.path, pageLocaleChunks(entry.path)]))
-          : null,
         registry: routeRegistry.map(entry => entry.path),
       });`,
   ).runInContext(context);
@@ -44,11 +40,7 @@ const linked = (html, kind) =>
         kind === 'css' ? /<link rel="stylesheet" href="\/assets\/([^"]+)">/g : /<script src="\/assets\/([^"]+)"/g,
       ),
   ].map(match => match[1]);
-/** The Arabic chunks each route waits for before it renders (web/route-assets.js pageLocaleChunks): {"<path>": ["workspace", …]}. */
-export function routeLocaleChunks(root = process.cwd()) {
-  return loader(root).chunks ?? {};
-}
-/** Brotli bytes per route and language: {"<locale> <path>": {bytes, files}}. */
+/** Brotli bytes per route: {"en <path>": {bytes, files}} (the website is English only; the keys keep their record's form). */
 export function routeBytes(root = process.cwd()) {
   const sizes = new Map(),
     size = file => {
@@ -62,7 +54,6 @@ export function routeBytes(root = process.cwd()) {
       return sizes.get(file);
     },
     plan = loader(root),
-    chunked = fs.existsSync(path.join(root, 'web/locales/ar/shell.json')),
     index = fs.readFileSync(path.join(root, 'web/index.html'), 'utf8'),
     about = fs.readFileSync(path.join(root, 'web/about.html'), 'utf8'),
     out = {};
@@ -71,23 +62,9 @@ export function routeBytes(root = process.cwd()) {
     out[key] = {bytes: unique.reduce((sum, file) => sum + size(file), 0), files: unique.length};
   };
   const routes = [...new Set([...publicPages, ...plan.registry.filter(route => !route.includes('oauth'))])];
-  for (const locale of ['en', 'ar'])
-    for (const route of routes) {
-      const files = [...linked(index, 'css'), ...linked(index, 'js'), ...(plan.assets[route] ?? [])];
-      if (locale === 'ar')
-        files.push(
-          ...(chunked
-            ? ['shell', ...(plan.chunks?.[route] ?? [])].map(chunk => 'locales/ar/' + chunk + '.json')
-            : ['locales/ar.json']),
-        );
-      record(locale + ' ' + route, files);
-    }
-  for (const locale of ['en', 'ar'])
-    record(locale + ' /about', [
-      ...linked(about, 'css'),
-      ...linked(about, 'js'),
-      ...(locale === 'ar' ? [chunked ? 'locales/ar/shell.json' : 'locales/ar.json'] : []),
-    ]);
+  for (const route of routes)
+    record('en ' + route, [...linked(index, 'css'), ...linked(index, 'js'), ...(plan.assets[route] ?? [])]);
+  record('en /about', [...linked(about, 'css'), ...linked(about, 'js')]);
   return out;
 }
 export function readRouteBytesBaseline(root = process.cwd()) {
@@ -142,7 +119,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       JSON.stringify(
         {
           meaning:
-            'WEB-07: Brotli (quality 5) bytes of the stylesheets, scripts, feature scripts and Arabic catalog each page downloads before it renders, per language. A route may not exceed its recorded value unless it is an open gap, which may not exceed its own limit and leaves the list once it is back at its baseline (node tools/web-route-bytes.mjs, part of check-web).',
+            'WEB-07: Brotli (quality 5) bytes of the stylesheets, scripts and feature scripts each page downloads before it renders. A route may not exceed its recorded value unless it is an open gap, which may not exceed its own limit and leaves the list once it is back at its baseline (node tools/web-route-bytes.mjs, part of check-web).',
           recorded_from: process.argv[process.argv.indexOf('--label') + 1] ?? 'unlabelled tree',
           routes: Object.fromEntries(
             Object.entries(current).map(([key, value]) => [

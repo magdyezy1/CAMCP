@@ -50,7 +50,6 @@ function fixture(locale) {
     identityGeneration: 1,
     session: {workspaceRole: 'operator'},
     toast() {},
-    catalog: JSON.parse(readFileSync('web/locales/ar.json', 'utf8')),
     approved: false,
     workspaceBind: (selector, fn) => bindings.set(selector, fn),
     confirmAction: async options => {
@@ -60,7 +59,6 @@ function fixture(locale) {
   });
   const run = source => new Script(source).runInContext(context);
   run(readFileSync('web/localization.js', 'utf8'));
-  run(`uiLocale=${JSON.stringify(locale)};uiMessages=new Map(${locale === 'ar' ? 'Object.entries(catalog)' : '[]'});`);
   run(readFileSync('web/operations-center.js', 'utf8'));
   run(readFileSync('web/workbook-schedules.js', 'utf8'));
   const respond = handler => {
@@ -72,31 +70,23 @@ function fixture(locale) {
   return {run, context, node, bindings, calls, confirmations, respond};
 }
 
-test('resource-scoped workbook instructions localize in Arabic without changing original labels or MCP arguments', async t => {
+test('resource-scoped workbook instructions keep original labels and MCP arguments', async t => {
   const source = resourceScopeFixture();
   t.after(() => source.store.close());
   const id = source.store.enqueueReport(source.actor, {query_name: 'Home <img>', query_config: ga4ResourceConfig()});
   const lease = source.store.leaseJob();
   source.store.finishJob(id, lease.lease_token, {marker: 'Synthetic resource result'});
   const retained = source.store.db.prepare('SELECT input,result FROM jobs WHERE id=?').get(id),
-    record = reportRunStatus(source.store, source.actor, id),
-    transcripts = [];
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale);
-    f.respond(() => record);
-    await f.run('workbookRunController(root,' + JSON.stringify(id) + ')').load();
-    assert.match(f.node('root').innerHTML, /Home &lt;img&gt;/);
-    assert.match(f.node('root').innerHTML, /100/);
-    if (locale === 'ar') {
-      assert.match(f.node('root').innerHTML, /اكتمل التشغيل الأصلي/);
-      assert.doesNotMatch(f.node('root').innerHTML, /The original run is complete|\bunknown\b/);
-    } else assert.match(f.node('root').innerHTML, /The original run is complete/);
-    f.context.originalNext = record.next_call;
-    assert.deepEqual(plain(f.context.originalNext), record.next_call);
-    assert.equal(f.run("operationGuidance('Home <img>')"), 'Home <img>');
-    transcripts.push(f.calls);
-  }
-  assert.deepEqual(transcripts[1], transcripts[0]);
+    record = reportRunStatus(source.store, source.actor, id);
+  const f = fixture('en');
+  f.respond(() => record);
+  await f.run('workbookRunController(root,' + JSON.stringify(id) + ')').load();
+  assert.match(f.node('root').innerHTML, /Home &lt;img&gt;/);
+  assert.match(f.node('root').innerHTML, /100/);
+  assert.match(f.node('root').innerHTML, /The original run is complete/);
+  f.context.originalNext = record.next_call;
+  assert.deepEqual(plain(f.context.originalNext), record.next_call);
+  assert.equal(f.run("operationGuidance('Home <img>')"), 'Home <img>');
   assert.deepEqual(source.store.db.prepare('SELECT input,result FROM jobs WHERE id=?').get(id), retained);
   assert.equal(source.attempts(), 0);
 });
@@ -104,200 +94,168 @@ test('resource-scoped workbook instructions localize in Arabic without changing 
 test('original parent-scoped workbook recovery presents readable provider names while preserving source identities', async t => {
   const source = parentScopeFixture();
   t.after(() => source.store.close());
-  for (const [config, english, arabic] of [
-    [gtmParentConfig(), 'Google Tag Manager', 'مدير العلامات من Google'],
-    [businessParentConfig(), 'Google Business Profile', 'الملف التجاري على Google'],
+  for (const [config, english] of [
+    [gtmParentConfig(), 'Google Tag Manager'],
+    [businessParentConfig(), 'Google Business Profile'],
   ]) {
     const id = source.store.enqueueReport(source.actor, {query_name: 'Source <tag>', query_config: config}),
       lease = source.store.leaseJob();
     source.store.finishJob(id, lease.lease_token, {marker: 'Original synthetic result'});
     const record = reportRunStatus(source.store, source.actor, id),
-      before = source.store.db.prepare('SELECT input,result FROM jobs WHERE id=?').get(id),
-      transcripts = [];
-    for (const locale of ['en', 'ar']) {
-      const f = fixture(locale);
-      f.respond(() => record);
-      await f.run('workbookRunController(root,' + JSON.stringify(id) + ')').load();
-      assert.match(f.node('root').innerHTML, new RegExp(locale === 'ar' ? arabic : english));
-      assert.match(f.node('root').innerHTML, /Source &lt;tag&gt;/);
-      assert.match(f.node('root').innerHTML, new RegExp(record.account_id));
-      assert.ok(f.node('root').innerHTML.includes(f.context.recordDetails(record.next_call)));
-      transcripts.push(f.calls);
-    }
-    assert.deepEqual(transcripts[1], transcripts[0]);
+      before = source.store.db.prepare('SELECT input,result FROM jobs WHERE id=?').get(id);
+    const f = fixture('en');
+    f.respond(() => record);
+    await f.run('workbookRunController(root,' + JSON.stringify(id) + ')').load();
+    assert.match(f.node('root').innerHTML, new RegExp(english));
+    assert.match(f.node('root').innerHTML, /Source &lt;tag&gt;/);
+    assert.match(f.node('root').innerHTML, new RegExp(record.account_id));
+    assert.ok(f.node('root').innerHTML.includes(f.context.recordDetails(record.next_call)));
     assert.deepEqual(source.store.db.prepare('SELECT input,result FROM jobs WHERE id=?').get(id), before);
   }
   assert.equal(source.attempts(), 0);
 });
 
-test('Arabic workbook recovery retains original run identity and refuses a cancelled confirmation', async () => {
+test('Workbook recovery retains original run identity and refuses a cancelled confirmation', async () => {
   const transcripts = [];
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale),
-      record = {
-        id: 'run-001',
-        name: 'Home <img>',
-        state: 'prepared',
-        gateway: 'meta_native_action',
-        account_id: '001',
-        connection_id: 'login-001',
-        query_id: 'query-001',
-        query_revision: 7,
-        attempts: 1,
-        can_resume: true,
-        run_version: 'exact-version',
-        next_safe_action: 'Provider guidance',
-        created_at: 1,
-        updated_at: 2,
-      };
-    f.respond(args => (args.action === 'report_run' ? record : {}));
-    const controller = f.run("workbookRunController(root,'run-001')");
-    await controller.load();
-    assert.match(f.node('root').innerHTML, /Home &lt;img&gt;/);
-    if (locale === 'ar') assert.match(f.node('root').innerHTML, /استئناف التقرير/);
-    await f.bindings.get('#workbook-run-resume')();
-    assert.equal(f.calls.length, 1);
-    f.context.approved = true;
-    await f.bindings.get('#workbook-run-resume')();
-    assert.match(f.confirmations[1].consequence, /001/);
-    if (locale === 'ar') assert.match(f.confirmations[1].title, /استئناف/);
-    transcripts.push(f.calls);
-  }
-  assert.deepEqual(transcripts[1], transcripts[0]);
+  const f = fixture('en'),
+    record = {
+      id: 'run-001',
+      name: 'Home <img>',
+      state: 'prepared',
+      gateway: 'meta_native_action',
+      account_id: '001',
+      connection_id: 'login-001',
+      query_id: 'query-001',
+      query_revision: 7,
+      attempts: 1,
+      can_resume: true,
+      run_version: 'exact-version',
+      next_safe_action: 'Provider guidance',
+      created_at: 1,
+      updated_at: 2,
+    };
+  f.respond(args => (args.action === 'report_run' ? record : {}));
+  const controller = f.run("workbookRunController(root,'run-001')");
+  await controller.load();
+  assert.match(f.node('root').innerHTML, /Home &lt;img&gt;/);
+  await f.bindings.get('#workbook-run-resume')();
+  assert.equal(f.calls.length, 1);
+  f.context.approved = true;
+  await f.bindings.get('#workbook-run-resume')();
+  assert.match(f.confirmations[1].consequence, /001/);
+  transcripts.push(f.calls);
   assert.deepEqual(transcripts[0][1], {
     tool: 'workspace',
     args: {action: 'resume_report_run', id: 'run-001', run_version: 'exact-version', confirmed: true},
   });
 });
 
-test('Arabic query review preserves advanced native config and exact revision through confirmation', async () => {
+test('Query review preserves advanced native config and exact revision through confirmation', async () => {
   const transcripts = [];
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale),
-      config = {
-        gateway: 'meta_native_action',
-        account_id: '001',
-        connection_id: 'login-001',
-        action: 'meta_insights',
-        fields: ['spend', 'clicks'],
-        name: 'Home',
-        custom_amount: '0012.340000',
-      },
-      record = {
-        id: 'query-001',
-        name: 'Home',
-        query_version: 'exact-query-version',
-        can_edit: true,
-        account_id: '001',
-        gateway: 'meta_native_action',
-        connection_id: 'login-001',
-        schedules: [],
-        query_config: config,
-      };
-    f.respond(args =>
-      args.action === 'report_query'
-        ? record
-        : args.action === 'preview_report_query'
-          ? {
-              query: args.query,
-              query_version: record.query_version,
-              schedules_to_pause: 2,
-              changes: ['name', 'query_config'],
-            }
-          : {prepared_run_id: 'prepared-001'},
-    );
-    const controller = f.run("workbookQueryController(root,'query-001')");
-    await controller.load();
-    if (locale === 'ar') assert.match(f.node('root').innerHTML, /إعدادات الاستعلام المتقدمة/);
-    const form = {elements: {name: {value: 'Home <img>'}, configuration: {value: JSON.stringify(config)}}};
-    await f.bindings.get('#workbook-query-form')(form);
-    await f.bindings.get('#workbook-query-save')();
-    assert.equal(f.calls.length, 2);
-    f.context.approved = true;
-    await f.bindings.get('#workbook-query-save')();
-    assert.match(f.confirmations[1].consequence, /2/);
-    if (locale === 'ar') assert.match(f.confirmations[1].title, /حفظ/);
-    transcripts.push(f.calls);
-  }
-  assert.deepEqual(transcripts[1], transcripts[0]);
+  const f = fixture('en'),
+    config = {
+      gateway: 'meta_native_action',
+      account_id: '001',
+      connection_id: 'login-001',
+      action: 'meta_insights',
+      fields: ['spend', 'clicks'],
+      name: 'Home',
+      custom_amount: '0012.340000',
+    },
+    record = {
+      id: 'query-001',
+      name: 'Home',
+      query_version: 'exact-query-version',
+      can_edit: true,
+      account_id: '001',
+      gateway: 'meta_native_action',
+      connection_id: 'login-001',
+      schedules: [],
+      query_config: config,
+    };
+  f.respond(args =>
+    args.action === 'report_query'
+      ? record
+      : args.action === 'preview_report_query'
+        ? {
+            query: args.query,
+            query_version: record.query_version,
+            schedules_to_pause: 2,
+            changes: ['name', 'query_config'],
+          }
+        : {prepared_run_id: 'prepared-001'},
+  );
+  const controller = f.run("workbookQueryController(root,'query-001')");
+  await controller.load();
+  const form = {elements: {name: {value: 'Home <img>'}, configuration: {value: JSON.stringify(config)}}};
+  await f.bindings.get('#workbook-query-form')(form);
+  await f.bindings.get('#workbook-query-save')();
+  assert.equal(f.calls.length, 2);
+  f.context.approved = true;
+  await f.bindings.get('#workbook-query-save')();
+  assert.match(f.confirmations[1].consequence, /2/);
+  transcripts.push(f.calls);
   assert.equal(transcripts[0][2].args.query.query_config.custom_amount, '0012.340000');
   assert.equal(transcripts[0][2].args.query_version, 'exact-query-version');
   assert.equal(transcripts[0][2].args.confirmed, true);
 });
 
-test('Arabic schedule previews retain native clock values and only save the inspected version', async () => {
+test('Schedule previews retain native clock values and only save the inspected version', async () => {
   const transcripts = [];
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale),
-      field = value => ({value, addEventListener() {}}),
-      form = f.node('#workbook-schedule-form');
-    form.elements = {
-      name: field('Home'),
-      timezone: field('Africa/Cairo'),
-      schedule_kind: field('weekly'),
-      weekday: field('0'),
-      day: field('1'),
-      hour: field('23'),
-      minute: field('55'),
-      active: {checked: false},
-    };
-    const record = {
-      id: 'schedule-001',
-      name: 'Home',
-      state: 'active',
-      active: true,
-      schedule_kind: 'weekly',
-      schedule: {hour: 9, minute: 0, weekday: 1},
-      timezone: 'UTC',
-      query_id: 'query-001',
-      query_revision: 7,
-      account_id: '001',
-      can_edit: true,
-      schedule_version: 'exact-schedule-version',
-      occurrences: [Date.UTC(2026, 9, 5, 9)],
-      meaning: 'Original semantics',
-      last_run: null,
-    };
-    f.respond(args =>
-      args.action === 'report_schedule'
-        ? record
-        : args.action === 'preview_report_schedule'
-          ? {
-              id: record.id,
-              active: args.active,
-              account_id: '001',
-              query_revision: 7,
-              schedule: args.schedule,
-              occurrences: record.occurrences,
-              changes: [{field: 'active', from: true, to: false}],
-            }
-          : {},
-    );
-    const controller = f.run("workbookScheduleController(root,'schedule-001')");
-    await controller.load();
-    if (locale === 'ar') {
-      assert.match(f.node('root').innerHTML, /مراجعة تغييرات الجدول/);
-      assert.ok(
-        f
-          .node('root')
-          .innerHTML.includes(
-            new Intl.DateTimeFormat('ar', {timeZone: 'UTC', dateStyle: 'medium', timeStyle: 'short'}).format(
-              record.occurrences[0],
-            ),
-          ),
-      );
-      assert.match(f.node('root').innerHTML, /value="weekly"/);
-    }
-    await f.bindings.get('#workbook-schedule-form')(form);
-    assert.equal(f.calls.length, 2);
-    f.context.approved = true;
-    await f.bindings.get('#workbook-schedule-form')(form);
-    assert.match(f.confirmations[1].consequence, /Africa\/Cairo/);
-    assert.match(f.confirmations[1].consequence, /Home/);
-    if (locale === 'ar') assert.match(f.confirmations[1].title, /حفظ/);
-    transcripts.push(f.calls);
-  }
-  assert.deepEqual(transcripts[1], transcripts[0]);
+  const f = fixture('en'),
+    field = value => ({value, addEventListener() {}}),
+    form = f.node('#workbook-schedule-form');
+  form.elements = {
+    name: field('Home'),
+    timezone: field('Africa/Cairo'),
+    schedule_kind: field('weekly'),
+    weekday: field('0'),
+    day: field('1'),
+    hour: field('23'),
+    minute: field('55'),
+    active: {checked: false},
+  };
+  const record = {
+    id: 'schedule-001',
+    name: 'Home',
+    state: 'active',
+    active: true,
+    schedule_kind: 'weekly',
+    schedule: {hour: 9, minute: 0, weekday: 1},
+    timezone: 'UTC',
+    query_id: 'query-001',
+    query_revision: 7,
+    account_id: '001',
+    can_edit: true,
+    schedule_version: 'exact-schedule-version',
+    occurrences: [Date.UTC(2026, 9, 5, 9)],
+    meaning: 'Original semantics',
+    last_run: null,
+  };
+  f.respond(args =>
+    args.action === 'report_schedule'
+      ? record
+      : args.action === 'preview_report_schedule'
+        ? {
+            id: record.id,
+            active: args.active,
+            account_id: '001',
+            query_revision: 7,
+            schedule: args.schedule,
+            occurrences: record.occurrences,
+            changes: [{field: 'active', from: true, to: false}],
+          }
+        : {},
+  );
+  const controller = f.run("workbookScheduleController(root,'schedule-001')");
+  await controller.load();
+  await f.bindings.get('#workbook-schedule-form')(form);
+  assert.equal(f.calls.length, 2);
+  f.context.approved = true;
+  await f.bindings.get('#workbook-schedule-form')(form);
+  assert.match(f.confirmations[1].consequence, /Africa\/Cairo/);
+  assert.match(f.confirmations[1].consequence, /Home/);
+  transcripts.push(f.calls);
   assert.deepEqual(transcripts[0][3].args, {
     action: 'save_report_schedule',
     id: 'schedule-001',
@@ -308,68 +266,62 @@ test('Arabic schedule previews retain native clock values and only save the insp
   });
 });
 
-test('Arabic personal monitor notices retain explicit consent and original subscription or notice version', async () => {
+test('Personal monitor notices retain explicit consent and original subscription or notice version', async () => {
   const transcripts = [];
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale),
-      settings = {
-        eligible: true,
-        enabled: false,
-        subscription_version: 'exact-subscription-version',
-        deliveries: [
-          {
-            id: 'notice-001',
-            incident_id: 'incident-001',
-            event: 'opened',
-            state: 'failed',
-            attempts: 5,
-            created_at: 1,
-            retry_available: true,
-            notification_version: 'exact-notice-version',
-          },
-        ],
-      };
-    f.respond(args => (args.action === 'monitor_notifications' ? settings : {}));
-    const controller = f.run("monitorNotificationController(root,'rule-001')");
-    await controller.load();
-    if (locale === 'ar') assert.match(f.node('root').innerHTML, /إشعاراتك عبر البريد/);
-    await f.bindings.get('#monitor-email-toggle')();
-    assert.equal(f.calls.length, 1);
-    f.context.approved = true;
-    await f.bindings.get('#monitor-email-toggle')();
-    await f.bindings.get('[data-retry-monitor-notice]')({dataset: {retryMonitorNotice: 'notice-001'}});
-    if (locale === 'ar') assert.match(f.confirmations[1].title, /تفعيل/);
-    f.context.monitorContext = {
-      platform: 'meta',
-      connection_id: 'login-001',
-      account_id: '001',
-      currency: 'USD',
-      timezone: 'Africa/Cairo',
-      result_definition: 'Home',
-      attribution: '7d_click',
+  const f = fixture('en'),
+    settings = {
+      eligible: true,
+      enabled: false,
+      subscription_version: 'exact-subscription-version',
+      deliveries: [
+        {
+          id: 'notice-001',
+          incident_id: 'incident-001',
+          event: 'opened',
+          state: 'failed',
+          attempts: 5,
+          created_at: 1,
+          retry_available: true,
+          notification_version: 'exact-notice-version',
+        },
+      ],
     };
-    f.context.form = {
-      elements: {
-        name: {value: 'Home'},
-        metric: {value: 'spend'},
-        comparison: {value: 'above'},
-        threshold: {value: '0012.340000'},
-        max_age_hours: {value: '24'},
-      },
-    };
-    assert.deepEqual(plain(f.run('monitorValues(form,monitorContext)')), {
-      ...f.context.monitorContext,
-      name: 'Home',
-      metric: 'spend',
-      comparison: 'above',
-      threshold: '0012.340000',
-      max_age_hours: 24,
-    });
-    assert.equal(f.run("operationLabel('native_unknown_code')"), 'native unknown code');
-    if (locale === 'ar') assert.match(f.run("operationLabel('sent')"), /قبله مزوّد البريد/);
-    transcripts.push(f.calls);
-  }
-  assert.deepEqual(transcripts[1], transcripts[0]);
+  f.respond(args => (args.action === 'monitor_notifications' ? settings : {}));
+  const controller = f.run("monitorNotificationController(root,'rule-001')");
+  await controller.load();
+  await f.bindings.get('#monitor-email-toggle')();
+  assert.equal(f.calls.length, 1);
+  f.context.approved = true;
+  await f.bindings.get('#monitor-email-toggle')();
+  await f.bindings.get('[data-retry-monitor-notice]')({dataset: {retryMonitorNotice: 'notice-001'}});
+  f.context.monitorContext = {
+    platform: 'meta',
+    connection_id: 'login-001',
+    account_id: '001',
+    currency: 'USD',
+    timezone: 'Africa/Cairo',
+    result_definition: 'Home',
+    attribution: '7d_click',
+  };
+  f.context.form = {
+    elements: {
+      name: {value: 'Home'},
+      metric: {value: 'spend'},
+      comparison: {value: 'above'},
+      threshold: {value: '0012.340000'},
+      max_age_hours: {value: '24'},
+    },
+  };
+  assert.deepEqual(plain(f.run('monitorValues(form,monitorContext)')), {
+    ...f.context.monitorContext,
+    name: 'Home',
+    metric: 'spend',
+    comparison: 'above',
+    threshold: '0012.340000',
+    max_age_hours: 24,
+  });
+  assert.equal(f.run("operationLabel('native_unknown_code')"), 'native unknown code');
+  transcripts.push(f.calls);
   assert.deepEqual(transcripts[0][1].args, {
     action: 'set_monitor_notifications',
     id: 'rule-001',
@@ -385,11 +337,10 @@ test('Arabic personal monitor notices retain explicit consent and original subsc
   });
 });
 
-// Design review 2026-10 (WEB-05): Operations' attention cards for campaign plans, uploads, incidents, schedules,
-// exports, reports and workbook schedules showed their next safe action in English on the Arabic page; only some kinds
-// of src/operations-feed.ts had a translation. Every guidance the feed can return is translated, and a value of no
-// known kind stays literal.
-test('every next safe action the operations feed returns reads in Arabic', async () => {
+// Design review 2026-10 (WEB-05): the next safe action on Operations' attention cards for campaign plans, uploads,
+// incidents, schedules, exports, reports and workbook schedules (src/operations-feed.ts); a value of no known kind
+// stays literal.
+test('every next safe action the operations feed returns is a literal in the source, and the page shows it as written', async () => {
   const {parsers} = await import('prettier/plugins/babel');
   const guidance = new Set();
   const visit = node => {
@@ -410,13 +361,6 @@ test('every next safe action the operations feed returns reads in Arabic', async
   for (const file of ['src/operations-feed.ts', 'src/write-records.ts'])
     visit(parsers['babel-ts'].parse(readFileSync(file, 'utf8')).program);
   assert.ok(guidance.size >= 13, [...guidance].join('\n'));
-  const ar = fixture('ar'),
-    catalog = ar.context.catalog;
-  for (const text of guidance) {
-    assert.ok(Object.hasOwn(catalog, text), 'No Arabic for: ' + text);
-    ar.context.value = text;
-    assert.equal(ar.run('operationGuidance(value)'), catalog[text], text);
-  }
   assert.equal(
     fixture('en').run("operationGuidance('Inspect collection evidence, completeness and retained delivery receipts.')"),
     'Inspect collection evidence, completeness and retained delivery receipts.',

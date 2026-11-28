@@ -60,9 +60,7 @@ the one lookup of the role, asked by the state stage and by the `material` a `ST
 
 `src/family-kit.ts` (ARC-04 stage C) holds what family modules used to copy:
 
-- `fail(code, message, details = {}, status = 400)`, the refusal helper. Import it instead of declaring a local copy;
-  `tools/check-locales.mjs` owns the reason of every call to it exactly as it owned a local copy's, so each reason still
-  needs its Arabic. A local `invalid(message)` that forwards to it stays recognized too.
+- `fail(code, message, details = {}, status = 400)`, the refusal helper. Import it instead of declaring a local copy.
 - Refusal factories for a family with its own codes. Bind the refusal once at the top of the module, with its type, so
   TypeScript treats each call as the end of its branch:
 
@@ -73,8 +71,6 @@ the one lookup of the role, asked by the state stage and by the `material` a `ST
   | `familyCodeError(code, status = 400)` | `const fail: OneCodeRefusal = familyCodeError('INVALID_X');` | `fail(reason, details?)` |
   | `failWithStatus(status)` | `const fail: StatusRefusal = failWithStatus(409);` | `fail(code, reason, details?, status?)`, 409 unless the call names a status |
 
-  The localization check owns the reason of a call to a binding built this way, at the argument the factory's refusal
-  takes it in (`kitRefusalFactories`), and of a forwarder to it, as for `fail`.
 - `defineFamily(declaration)` checks a declaration when its module loads (a ledger family name, `src/` implementation
   modules, at least one test, a `kind` hook, no member outside the stages) and returns it unchanged. Every registered
   family is declared through it (`tests/family-kit.test.mjs`). It takes a `FamilyDeclaration`, the five stages below
@@ -106,10 +102,7 @@ the one lookup of the role, asked by the state stage and by the `material` a `ST
 Every module is on the kit: the byte-identical copies moved in waves 1 to 3 (X, then TikTok, Google Ads, Criteo, DV360,
 LinkedIn, Meta and Snapchat), and wave 4 moved the variants with their own codes and statuses onto the factories, each
 with the code and status its helper gave (`tests/family-kit.test.mjs`). A module that declares its own `fail` again is
-a regression `npm run architecture:check` names (`local_fail_copies`, 0). Nineteen modules whose former helper the
-localization inventory never followed (an arrow function, or a forwarder to another module's helper) are listed in
-`unlocalizedRefusalModules` (`tools/check-locales.mjs`): their reasons still have no Arabic and stay outside the
-inventory until they are translated. The list only shrinks; a new module never joins it.
+a regression `npm run architecture:check` names (`local_fail_copies`, 0).
 
 ### Remedies of a family's refusals
 
@@ -131,9 +124,8 @@ stage C). To give a new code its own remedy, add a rule to that table rather tha
   a refusal that carries the provider's reply (`details.upstream`).
 - The table is a leaf: it imports only the `ProviderRemedy` type, because `src/errors.ts`, which every module imports,
   imports the registry.
-- The `action` is a shared recovery hint the website shows: add its Arabic to `web/locales/ar.json`
-  (`node tools/check-locales.mjs` lists a missing one). A new provider's table is listed in `src/provider-remedies.ts`
-  and in `providerRemedyModules` (`tools/check-locales.mjs`).
+- The `action` is a shared recovery hint the website shows. A new provider's table is listed in
+  `src/provider-remedies.ts` and in `providerRemedyModules` (`tests/helpers/source-inspectors.mjs`).
 
 ## What a family module imports
 

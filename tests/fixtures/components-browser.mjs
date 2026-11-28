@@ -1,8 +1,8 @@
-﻿// V2-WEB-02 rendered cases for the component state page (/design-system): every component is driven with the keys a person
-// uses, in English and Arabic, light and dark, at 320, 375, 768 and 1280 pixels. The runner has already run the generic
-// checks on the page (axe, focus rings, overflow, the Arabic leak probe); this adds what only a component knows: target
-// sizes, the one focus style, the keyboard model of each component, right-to-left behaviour, the open dialog and sheet
-// (inert page, trapped Tab, Escape, focus returned), toasts that never take focus, and forced colours.
+// V2-WEB-02 rendered cases for the component state page (/design-system): every component is driven with the keys a person
+// uses, light and dark, at 320, 375, 768 and 1280 pixels. The runner has already run the generic checks on the page (axe,
+// focus rings, overflow); this adds what only a component knows: target sizes, the one focus style, the keyboard model of
+// each component, the open dialog and sheet (inert page, trapped Tab, Escape, focus returned), toasts that never take
+// focus, and forced colours.
 import assert from 'node:assert/strict';
 import path from 'node:path';
 
@@ -140,9 +140,8 @@ async function expectRing(page, name) {
 }
 
 async function exerciseKeyboard(page, locale, result) {
-  const rtl = locale === 'ar',
-    forward = rtl ? 'ArrowLeft' : 'ArrowRight',
-    back = rtl ? 'ArrowRight' : 'ArrowLeft';
+  const forward = 'ArrowRight',
+    back = 'ArrowLeft';
   // Buttons: the shared focus style.
   const primary = page
     .locator('#section-buttons .amcp-button[data-variant=primary]:not([data-state]):not([disabled])')
@@ -329,7 +328,6 @@ async function exerciseCards(page, width, result) {
 }
 
 async function exerciseOverlays(page, locale, output, id, checks, result) {
-  const rtl = locale === 'ar';
   const inertShell = () => page.evaluate(() => document.querySelector('.app-shell')?.inert === true),
     gone = () => page.locator('dialog.amcp-dialog').waitFor({state: 'detached'});
   // A confirmation dialog.
@@ -396,23 +394,17 @@ async function exerciseOverlays(page, locale, output, id, checks, result) {
   await page.locator('dialog.amcp-dialog[open] [data-dialog-action=save]').click();
   await page.locator('dialog.amcp-dialog').waitFor({state: 'detached'});
 
-  // The modal sheet sits at the end edge: the right in English, the left in Arabic.
+  // The modal sheet sits at the end edge: the right.
   await page.locator('[data-ds-action=sheet-modal]').click();
   const sheet = page.locator('dialog.amcp-dialog[data-kind=sheet][open]');
   await sheet.waitFor();
   const box = await sheet.boundingBox(),
     viewport = page.viewportSize();
   result.sheet_box = {left: Math.round(box.x), right: Math.round(box.x + box.width), width: viewport.width};
-  if (rtl)
-    assert.ok(
-      result.sheet_box.left <= 2,
-      'the Arabic sheet is against the left edge: ' + JSON.stringify(result.sheet_box),
-    );
-  else
-    assert.ok(
-      result.sheet_box.right >= viewport.width - 2,
-      'the sheet is against the right edge: ' + JSON.stringify(result.sheet_box),
-    );
+  assert.ok(
+    result.sheet_box.right >= viewport.width - 2,
+    'the sheet is against the right edge: ' + JSON.stringify(result.sheet_box),
+  );
   await page.screenshot({path: path.join(output, id + '-sheet.png')});
   await checks.intermediate('sheet-open');
   await key(page, 'Escape');
@@ -485,10 +477,7 @@ export async function exerciseComponents({page, locale, width, output, id, resul
       1,
       'The state page has the ' + section + ' section',
     );
-  assert.equal(
-    await page.evaluate(() => getComputedStyle(document.querySelector('.amcp-ds')).direction),
-    locale === 'ar' ? 'rtl' : 'ltr',
-  );
+  assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.amcp-ds')).direction), 'ltr');
   await checkGeometry(page, result);
   await exerciseCards(page, width, result);
   await exerciseKeyboard(page, locale, result);

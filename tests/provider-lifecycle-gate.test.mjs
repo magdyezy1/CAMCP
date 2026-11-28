@@ -433,68 +433,61 @@ test('the website names the providers it does not offer; WooCommerce setup is re
   });
 });
 
-test('Commerce hides the WooCommerce panels and source while it is parked; an administrator can still remove a stored store connection (English and Arabic)', async () => {
+test('Commerce hides the WooCommerce panels and source while it is parked; an administrator can still remove a stored store connection', async () => {
   const stored = [
     {label: 'Store', store_origin: 'https://store.example.test', connection_id: 'wc-1', account_id: 'wc_1'},
   ];
-  for (const locale of ['en', 'ar']) {
-    // Parked, no stored connection: nothing of WooCommerce, and the import offers only the CSV source.
-    const f = accountWorkflowFixture(locale);
-    f.context.session.workspaceRole = 'owner';
-    f.context.providersNotOffered = ['woocommerce'];
-    await f.run('renderCommerce()');
-    const html = f.node('content').innerHTML;
-    for (const id of ['woo-source', 'woo-inventory', 'woo-connect', 'woo-connections', 'commerce-store-sources'])
-      assert.doesNotMatch(html, new RegExp('id="' + id + '"'), id);
-    assert.doesNotMatch(html, /<option value="woocommerce">/);
-    assert.match(html, /id="catalog-import"/, 'the reviewed import stays');
-    assert.equal(f.calls.length, 0);
-    // Parked with a stored connection: an administrator sees only its removal, with the reason.
-    const s = accountWorkflowFixture(locale);
-    s.context.session.workspaceRole = 'owner';
-    s.context.providersNotOffered = ['woocommerce'];
-    s.context.commerceSources = stored;
-    await s.run('renderCommerce()');
-    const panel = s.node('content').innerHTML;
-    assert.match(panel, /id="woo-parked"/);
-    assert.match(
-      panel,
-      locale === 'ar'
-        ? /لا يوفّر هذا النشر مصادر متاجر WooCommerce: العمل عليها متوقف حاليًا\./
-        : /This deployment does not offer WooCommerce store sources: their work is parked\./,
-    );
-    assert.match(panel, /id="woo-remove"/);
-    for (const id of ['woo-connect', 'woo-source', 'woo-inventory'])
-      assert.doesNotMatch(panel, new RegExp('id="' + id + '"'), id);
-    s.node('woo-remove:target').value = '0';
-    s.node('woo-remove:confirmed').checked = true;
-    s.apiRespond(call => {
-      assert.deepEqual(call, {url: '/api/commerce/stores/wc-1', method: 'DELETE', body: {confirmed: true}});
-      return {
-        success: true,
-        disconnected: true,
-        connection_id: 'wc-1',
-        gateway: 'commerce_native_action',
-        network_requests: 0,
-        provider_changes: 0,
-      };
-    });
-    await s.bindings.get('#woo-remove')();
-    assert.equal(s.httpCalls.length, 1);
-    assert.match(s.node('#woo-remove-result').innerHTML, /id="woo-remove-heading"/);
-    // A member who is not an administrator sees no store panel at all.
-    const viewer = accountWorkflowFixture(locale);
-    viewer.context.providersNotOffered = ['woocommerce'];
-    viewer.context.commerceSources = stored;
-    await viewer.run('renderCommerce()');
-    assert.doesNotMatch(viewer.node('content').innerHTML, /id="woo-connections"/);
-  }
+  // Parked, no stored connection: nothing of WooCommerce, and the import offers only the CSV source.
+  const f = accountWorkflowFixture();
+  f.context.session.workspaceRole = 'owner';
+  f.context.providersNotOffered = ['woocommerce'];
+  await f.run('renderCommerce()');
+  let html = f.node('content').innerHTML;
+  for (const id of ['woo-source', 'woo-inventory', 'woo-connect', 'woo-connections', 'commerce-store-sources'])
+    assert.doesNotMatch(html, new RegExp('id="' + id + '"'), id);
+  assert.doesNotMatch(html, /<option value="woocommerce">/);
+  assert.match(html, /id="catalog-import"/, 'the reviewed import stays');
+  assert.equal(f.calls.length, 0);
+  // Parked with a stored connection: an administrator sees only its removal, with the reason.
+  const s = accountWorkflowFixture();
+  s.context.session.workspaceRole = 'owner';
+  s.context.providersNotOffered = ['woocommerce'];
+  s.context.commerceSources = stored;
+  await s.run('renderCommerce()');
+  const panel = s.node('content').innerHTML;
+  assert.match(panel, /id="woo-parked"/);
+  assert.match(panel, /This deployment does not offer WooCommerce store sources: their work is parked\./);
+  assert.match(panel, /id="woo-remove"/);
+  for (const id of ['woo-connect', 'woo-source', 'woo-inventory'])
+    assert.doesNotMatch(panel, new RegExp('id="' + id + '"'), id);
+  s.node('woo-remove:target').value = '0';
+  s.node('woo-remove:confirmed').checked = true;
+  s.apiRespond(call => {
+    assert.deepEqual(call, {url: '/api/commerce/stores/wc-1', method: 'DELETE', body: {confirmed: true}});
+    return {
+      success: true,
+      disconnected: true,
+      connection_id: 'wc-1',
+      gateway: 'commerce_native_action',
+      network_requests: 0,
+      provider_changes: 0,
+    };
+  });
+  await s.bindings.get('#woo-remove')();
+  assert.equal(s.httpCalls.length, 1);
+  assert.match(s.node('#woo-remove-result').innerHTML, /id="woo-remove-heading"/);
+  // A member who is not an administrator sees no store panel at all.
+  const viewer = accountWorkflowFixture();
+  viewer.context.providersNotOffered = ['woocommerce'];
+  viewer.context.commerceSources = stored;
+  await viewer.run('renderCommerce()');
+  assert.doesNotMatch(viewer.node('content').innerHTML, /id="woo-connections"/);
   // Offered, the page is unchanged: the store panels and the WooCommerce source are there.
   const offered = accountWorkflowFixture();
   offered.context.session.workspaceRole = 'owner';
   offered.context.providersNotOffered = ['amazon', 'criteo'];
   await offered.run('renderCommerce()');
-  const html = offered.node('content').innerHTML;
+  html = offered.node('content').innerHTML;
   for (const id of ['woo-source', 'woo-inventory', 'woo-connect', 'commerce-store-sources'])
     assert.match(html, new RegExp('id="' + id + '"'), id);
   assert.match(html, /<option value="woocommerce">/);

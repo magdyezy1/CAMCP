@@ -45,11 +45,10 @@ media-job errors keep their remedy and request reference.
 
 ### Shared recovery guidance in your interface language
 
-All 122 static shared recovery hints now have authored Arabic, including media/upload handling,
-recipe inputs, review/idempotency, connection discovery, report tasks, owner controls and delivery.
-The formatter retains the native reason, code, reference and retry metadata. Unknown text stays
-literal. A 403 remains a provider access denial and does not establish a missing OAuth scope.
-A translated instruction does not start a reconnect, grant access or retry an uncertain write.
+The static shared recovery hints cover media/upload handling, recipe inputs, review/idempotency, connection
+discovery, report tasks, owner controls and delivery. The formatter retains the native reason, code, reference and
+retry metadata. Unknown text stays literal. A 403 remains a provider access denial and does not establish a missing
+OAuth scope. An instruction does not start a reconnect, grant access or retry an uncertain write.
 See [delivery](../records/DELIVERY-2026-10-05-SHARED-RECOVERY-GUIDANCE.md) and the
 [current completion walkthrough](../CURRENT-READINESS.md).
 
@@ -70,8 +69,8 @@ columns; configuration values and unknown measurement claims retain their origin
 
 ## Account inventory recovery language
 
-The six supported inventory collectors and dispatcher now require Arabic for all 131 selected
-AMCP-authored direct refusal/instruction sentences. Native/dynamic diagnostics and original
+The six supported inventory collectors and dispatcher say their AMCP-authored direct refusal/instruction
+sentences in the website's words. Native/dynamic diagnostics and original
 codes/IDs/amounts/selectors remain separate. The existing persistent described form alert retains
 reason, recovery hint and reference; edit clearing makes no new read. See [account inventory diagnostic evidence](../records/DELIVERY-2026-10-05-PORTFOLIO-DIAGNOSTICS.md).
 
@@ -85,5 +84,5 @@ qualification remain separate. Unknown/nonversioned/independent help retains its
 
 A malformed native inventory response now identifies provider-owned recovery: keep the original
 selected account/hierarchy, retry that read once, and report the original request ID if it recurs.
-Its authored Arabic hint is required by the existing locale gate. No elapsed time, edit, navigation
+No elapsed time, edit, navigation
 or help read triggers an automatic provider retry. See [operation help and inventory recovery evidence](../records/DELIVERY-2026-10-05-DISCOVERY-RECOVERY.md).

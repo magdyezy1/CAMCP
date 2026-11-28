@@ -12,7 +12,7 @@ const deferred = () => {
   });
   return {promise, resolve, reject};
 };
-function fixture(locale = 'en') {
+function fixture() {
   const nodes = new Map(),
     bindings = new Map(),
     calls = [],
@@ -167,10 +167,6 @@ function fixture(locale = 'en') {
   });
   const run = s => new Script(s).runInContext(context);
   run(readFileSync('web/localization.js', 'utf8'));
-  if (locale === 'ar') {
-    context.catalog = JSON.parse(readFileSync('web/locales/ar.json', 'utf8'));
-    run('uiLocale="ar"; uiMessages=new Map(Object.entries(catalog))');
-  }
   run(readFileSync(process.env.AMCP_CLIENT_UI_SOURCE || 'web/client-playbooks.js', 'utf8'));
   run(readFileSync(process.env.AMCP_BRANDING_UI_SOURCE || 'web/report-presentation.js', 'utf8'));
   const select = i => bindings.get('[data-edit-profile]')({dataset: {editProfile: String(i)}});
@@ -250,39 +246,31 @@ test('client deletion stays bound to the confirmed profile, form and signed-in v
   assert.deepEqual(f.calls.at(-1).args, {action: 'delete_profile', id: 'first', revision: 3, confirmed: true});
 });
 
-test('guided conversion references preserve exact strings and structured mappings in bilingual preview and revision-bound approval', async () => {
-  const transcripts = [];
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale);
-    const mappings = {
-      purchase: '9007199254740993',
-      lead: 'customers/123/conversionActions/456',
-      legacy: {account_id: '001', value: '0012.34'},
-    };
-    f.profiles[0].conversion_mappings = mappings;
-    const source = JSON.stringify(f.profiles[0]);
-    f.respond(args => ({naming: 'Client', conversion_mappings: args.profile.conversion_mappings}));
-    await f.run('renderClientPlaybooks()');
-    f.select(0);
-    assert.match(f.node('content').innerHTML, /id="profile-conversion-fields"/);
-    assert.equal(f.node('#profile-conversion-name-0').value, 'purchase');
-    assert.equal(f.node('#profile-conversion-value-0').value, '9007199254740993');
-    assert.deepEqual(JSON.parse(f.form.elements.additional.value).conversion_mappings, {legacy: mappings.legacy});
-    await f.bindings.get('#preview-profile')();
-    assert.match(f.node('#profile-preview').innerHTML, /9007199254740993/);
-    assert.match(
-      f.node('#profile-preview').innerHTML,
-      locale === 'ar' ? /مراجع التحويل المصرّح بها/ : /Declared conversion references/,
-    );
-    assert.match(f.node('#profile-preview').innerHTML, locale === 'ar' ? /لم يتم التحقق/ : /not verified/);
-    f.form.elements.approve.checked = true;
-    await f.bindings.get('#profile-form')();
-    assert.deepEqual(f.calls.at(-1).args.profile.conversion_mappings, mappings);
-    assert.equal(f.calls.at(-1).args.revision, 3);
-    assert.equal(JSON.stringify(f.profiles[0]), source);
-    transcripts.push(f.calls);
-  }
-  assert.deepEqual(transcripts[0], transcripts[1]);
+test('guided conversion references preserve exact strings and structured mappings in preview and revision-bound approval', async () => {
+  const f = fixture();
+  const mappings = {
+    purchase: '9007199254740993',
+    lead: 'customers/123/conversionActions/456',
+    legacy: {account_id: '001', value: '0012.34'},
+  };
+  f.profiles[0].conversion_mappings = mappings;
+  const source = JSON.stringify(f.profiles[0]);
+  f.respond(args => ({naming: 'Client', conversion_mappings: args.profile.conversion_mappings}));
+  await f.run('renderClientPlaybooks()');
+  f.select(0);
+  assert.match(f.node('content').innerHTML, /id="profile-conversion-fields"/);
+  assert.equal(f.node('#profile-conversion-name-0').value, 'purchase');
+  assert.equal(f.node('#profile-conversion-value-0').value, '9007199254740993');
+  assert.deepEqual(JSON.parse(f.form.elements.additional.value).conversion_mappings, {legacy: mappings.legacy});
+  await f.bindings.get('#preview-profile')();
+  assert.match(f.node('#profile-preview').innerHTML, /9007199254740993/);
+  assert.match(f.node('#profile-preview').innerHTML, /Declared conversion references/);
+  assert.match(f.node('#profile-preview').innerHTML, /not verified/);
+  f.form.elements.approve.checked = true;
+  await f.bindings.get('#profile-form')();
+  assert.deepEqual(f.calls.at(-1).args.profile.conversion_mappings, mappings);
+  assert.equal(f.calls.at(-1).args.revision, 3);
+  assert.equal(JSON.stringify(f.profiles[0]), source);
 });
 test('conversion reference edits and local add/remove clear approval and refuse obsolete handlers without provider calls', async () => {
   const f = fixture();
@@ -412,28 +400,21 @@ test('Search conversion playbooks retain exact CPA defaults without supplying go
   assert.equal(f.profiles[0].defaults.recipes.google_search_target_cpa.target_cpa, '00015.250001');
 });
 test('playbook preview includes exact recipe defaults and translated first-party context while unknown diagnostic text stays original', async () => {
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale);
-    f.profiles[0].defaults = {recipes: {google_search_clicks: {daily_budget: '25', cpc_bid_ceiling: '2.000001'}}};
-    f.respond(args => ({
-      naming: 'Client',
-      defaults: args.profile.defaults,
-      meaning:
-        'Preview only. Defaults are copied into a new draft; existing plans and schedules keep their recorded profile revision. Account bindings do not grant access.',
-    }));
-    await f.run('renderClientPlaybooks()');
-    f.select(0);
-    await f.bindings.get('#preview-profile')();
-    assert.match(f.node('#profile-preview').innerHTML, /2\.000001/);
-    if (locale === 'ar') {
-      assert.match(f.node('content').innerHTML, /مصدر UTM/);
-      assert.match(f.node('#profile-preview').innerHTML, /المعاينة فقط/);
-      assert.doesNotMatch(f.node('#profile-preview').innerHTML, /Preview only\./);
-    }
-    f.respond(() => ({meaning: 'Unknown provider diagnostic Home'}));
-    await f.bindings.get('#preview-profile')();
-    assert.match(f.node('#profile-preview').innerHTML, /Unknown provider diagnostic Home/);
-  }
+  const f = fixture();
+  f.profiles[0].defaults = {recipes: {google_search_clicks: {daily_budget: '25', cpc_bid_ceiling: '2.000001'}}};
+  f.respond(args => ({
+    naming: 'Client',
+    defaults: args.profile.defaults,
+    meaning:
+      'Preview only. Defaults are copied into a new draft; existing plans and schedules keep their recorded profile revision. Account bindings do not grant access.',
+  }));
+  await f.run('renderClientPlaybooks()');
+  f.select(0);
+  await f.bindings.get('#preview-profile')();
+  assert.match(f.node('#profile-preview').innerHTML, /2\.000001/);
+  f.respond(() => ({meaning: 'Unknown provider diagnostic Home'}));
+  await f.bindings.get('#preview-profile')();
+  assert.match(f.node('#profile-preview').innerHTML, /Unknown provider diagnostic Home/);
 });
 test('declared conversion reference preview escapes names, text and structured evidence without altering the source', () => {
   const f = fixture(),
@@ -543,116 +524,101 @@ test('client edits revoke approval and obsolete local saves cannot reset a newer
     }
 });
 
-test('Arabic client playbooks preserve native defaults, saved values, preview and approval requests', async () => {
-  const transcripts = [];
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale);
-    await f.run('renderClientPlaybooks()');
-    f.select(0);
-    const markup = f.node('content').innerHTML;
-    assert.match(markup, /value="Autumn launch"/);
-    assert.match(markup, /Home &lt;img&gt;/);
-    if (locale === 'ar') assert.match(markup, /العملاء وأدلة العمل المعتمدة/);
-    assert.equal(f.form.elements.naming.value, '{{market}}_{{campaign_name}}');
-    assert.equal(f.form.elements.utm_term.value, '001');
-    f.respond(() => ({
-      naming: 'Home',
-      meaning: 'Native diagnostic Home',
-      destination_url: 'https://example.test/?id=001',
-    }));
-    await f.bindings.get('#preview-profile')();
-    assert.match(f.node('#profile-preview').innerHTML, /Native diagnostic Home/);
-    f.form.elements.approve.checked = true;
-    await f.bindings.get('#profile-form')();
-    const saved = f.calls.at(-1).args;
-    assert.equal(saved.profile.templates.Home.steps[0].amount, '0012.34');
-    assert.equal(saved.profile.report_presentation.brand_name, 'Home');
-    assert.equal(saved.confirmed, true);
-    assert.equal(saved.revision, 3);
-    f.confirm(async () => true);
-    await f.bindings.get('#delete-profile')();
-    if (locale === 'ar') assert.match(f.confirmations.at(-1).title, /[\u0600-\u06ff]/);
-    transcripts.push(f.calls);
-  }
-  assert.deepEqual(transcripts[1], transcripts[0]);
+test('Client playbooks preserve native defaults, saved values, preview and approval requests', async () => {
+  const f = fixture();
+  await f.run('renderClientPlaybooks()');
+  f.select(0);
+  const markup = f.node('content').innerHTML;
+  assert.match(markup, /value="Autumn launch"/);
+  assert.match(markup, /Home &lt;img&gt;/);
+  assert.equal(f.form.elements.naming.value, '{{market}}_{{campaign_name}}');
+  assert.equal(f.form.elements.utm_term.value, '001');
+  f.respond(() => ({
+    naming: 'Home',
+    meaning: 'Native diagnostic Home',
+    destination_url: 'https://example.test/?id=001',
+  }));
+  await f.bindings.get('#preview-profile')();
+  assert.match(f.node('#profile-preview').innerHTML, /Native diagnostic Home/);
+  f.form.elements.approve.checked = true;
+  await f.bindings.get('#profile-form')();
+  const saved = f.calls.at(-1).args;
+  assert.equal(saved.profile.templates.Home.steps[0].amount, '0012.34');
+  assert.equal(saved.profile.report_presentation.brand_name, 'Home');
+  assert.equal(saved.confirmed, true);
+  assert.equal(saved.revision, 3);
+  f.confirm(async () => true);
+  await f.bindings.get('#delete-profile')();
 });
 
 test('report and client branding expose an explicit artifact language, independently of interface language', async () => {
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale);
-    await f.run('renderClientPlaybooks()');
-    f.select(0);
-    assert.match(f.node('content').innerHTML, /name="report_artifact_language"/);
-    assert.equal(f.form.elements.report_artifact_language.value, 'en');
-    f.form.elements.report_artifact_language.value = 'ar';
-    f.edit('report_artifact_language');
-    assert.equal(f.form.elements.approve.checked, false);
-    f.form.elements.approve.checked = true;
-    await f.bindings.get('#profile-form')();
-    assert.equal(f.calls.at(-1).args.profile.report_presentation.artifact_language, 'ar');
-    await f.branding();
-    assert.match(f.node('.report-pack').innerHTML, /name="artifact_language"/);
-    const presentation = f.node('#report-presentation');
-    presentation.values = {
-      brand_name: 'Home',
-      accent_color: '#123ABC',
-      footer: '',
-      template: 'compact',
-      artifact_language: 'ar',
-      confirmed: 'on',
-    };
-    await f.bindings.get('#report-presentation')(presentation);
-    assert.equal(f.calls.at(-1).args.presentation.artifact_language, 'ar');
-  }
+  const f = fixture();
+  await f.run('renderClientPlaybooks()');
+  f.select(0);
+  assert.match(f.node('content').innerHTML, /name="report_artifact_language"/);
+  assert.equal(f.form.elements.report_artifact_language.value, 'en');
+  f.form.elements.report_artifact_language.value = 'ar';
+  f.edit('report_artifact_language');
+  assert.equal(f.form.elements.approve.checked, false);
+  f.form.elements.approve.checked = true;
+  await f.bindings.get('#profile-form')();
+  assert.equal(f.calls.at(-1).args.profile.report_presentation.artifact_language, 'ar');
+  await f.branding();
+  assert.match(f.node('.report-pack').innerHTML, /name="artifact_language"/);
+  const presentation = f.node('#report-presentation');
+  presentation.values = {
+    brand_name: 'Home',
+    accent_color: '#123ABC',
+    footer: '',
+    template: 'compact',
+    artifact_language: 'ar',
+    confirmed: 'on',
+  };
+  await f.bindings.get('#report-presentation')(presentation);
+  assert.equal(f.calls.at(-1).args.presentation.artifact_language, 'ar');
 });
 
-test('Arabic report branding preserves explicit choice, consent, revisions and artifact filenames', async () => {
-  const transcripts = [];
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale),
-      form = await f.branding();
-    if (locale === 'ar') assert.match(f.node('.report-pack').innerHTML, /هوية العميل وتنسيق التنزيل/);
-    assert.match(f.node('.report-pack').innerHTML, /Home &lt;img&gt;/);
-    await assert.rejects(f.bindings.get('#apply-profile-branding')());
-    assert.equal(
-      f.calls.some(c => c.args.action === 'apply_profile_presentation'),
-      false,
-    );
-    form.elements.profile_id.value = 'first';
-    form.elements.confirmed.checked = true;
-    form.elements.profile_id.events.get('change')();
-    assert.equal(form.elements.confirmed.checked, false);
-    assert.match(f.node('#selected-profile-branding').innerHTML, /Home/);
-    form.elements.confirmed.checked = true;
-    await f.bindings.get('#apply-profile-branding')();
-    assert.deepEqual(f.calls.at(-1).args, {
-      action: 'apply_profile_presentation',
-      id: 'snapshot-001',
-      profile_id: 'first',
-      profile_revision: 3,
-      presentation_revision: 7,
-      confirmed: true,
-    });
-    const presentation = f.node('#report-presentation');
-    presentation.values = {
-      brand_name: 'Home',
-      accent_color: '#123ABC',
-      footer: 'Native footer',
-      template: 'compact',
-      confirmed: 'on',
-    };
-    await f.bindings.get('#report-presentation')(presentation);
-    assert.deepEqual(f.calls.at(-1).args.presentation, {
-      brand_name: 'Home',
-      accent_color: '#123ABC',
-      footer: 'Native footer',
-      template: 'compact',
-    });
-    for (const format of ['pdf', 'xlsx']) await f.bindings.get('#download-pack-' + format)();
-    assert.deepEqual(f.downloads, ['AMCP-report-pack.pdf', 'AMCP-report-pack.xlsx']);
-    transcripts.push(f.calls);
-  }
-  assert.deepEqual(transcripts[1], transcripts[0]);
+test('Report branding preserves explicit choice, consent, revisions and artifact filenames', async () => {
+  const f = fixture(),
+    form = await f.branding();
+  assert.match(f.node('.report-pack').innerHTML, /Home &lt;img&gt;/);
+  await assert.rejects(f.bindings.get('#apply-profile-branding')());
+  assert.equal(
+    f.calls.some(c => c.args.action === 'apply_profile_presentation'),
+    false,
+  );
+  form.elements.profile_id.value = 'first';
+  form.elements.confirmed.checked = true;
+  form.elements.profile_id.events.get('change')();
+  assert.equal(form.elements.confirmed.checked, false);
+  assert.match(f.node('#selected-profile-branding').innerHTML, /Home/);
+  form.elements.confirmed.checked = true;
+  await f.bindings.get('#apply-profile-branding')();
+  assert.deepEqual(f.calls.at(-1).args, {
+    action: 'apply_profile_presentation',
+    id: 'snapshot-001',
+    profile_id: 'first',
+    profile_revision: 3,
+    presentation_revision: 7,
+    confirmed: true,
+  });
+  const presentation = f.node('#report-presentation');
+  presentation.values = {
+    brand_name: 'Home',
+    accent_color: '#123ABC',
+    footer: 'Native footer',
+    template: 'compact',
+    confirmed: 'on',
+  };
+  await f.bindings.get('#report-presentation')(presentation);
+  assert.deepEqual(f.calls.at(-1).args.presentation, {
+    brand_name: 'Home',
+    accent_color: '#123ABC',
+    footer: 'Native footer',
+    template: 'compact',
+  });
+  for (const format of ['pdf', 'xlsx']) await f.bindings.get('#download-pack-' + format)();
+  assert.deepEqual(f.downloads, ['AMCP-report-pack.pdf', 'AMCP-report-pack.xlsx']);
 });
 
 test('departed report branding handlers do not submit or expose stale errors', async () => {
@@ -785,7 +751,7 @@ const storedWithDeclarations = {
   },
 };
 function declarationsFixture(locale = 'en', {declared = playbookDeclarations, defaults = storedWithDeclarations} = {}) {
-  const f = fixture(locale);
+  const f = fixture();
   f.context.workspaceCall = async (tool, args) => {
     f.calls.push({tool, args: plain(args)});
     if (args.action === 'profiles')
@@ -894,23 +860,6 @@ test('S3-5 (b): a playbook with no declaration is sent exactly as it was, with n
     g.toasts.at(-1),
     'Approved playbook saved. Existing campaigns and report packs keep their original settings.',
   );
-});
-
-test('S3-5 (b): the notice is in Arabic on the Arabic page, and the page keeps the field names as they are', async () => {
-  const f = declarationsFixture('ar');
-  await f.run('renderClientPlaybooks()');
-  f.select(0);
-  f.form.elements.approve.checked = true;
-  await f.bindings.get('#profile-form')();
-  const message = f.toasts.at(-1);
-  assert.match(message, /لا تُحفظ الإقرارات في دليل العمل: فكل موجز حملة يصرّح بها بنفسه\. أُزيل قبل الحفظ:/);
-  assert.ok(
-    message.includes('contains_eu_political_advertising') &&
-      message.includes('political_intent') &&
-      message.includes('regulated_content'),
-    message,
-  );
-  assert.doesNotMatch(message, /Declarations are not kept/);
 });
 
 test('an older server without recipe fields still opens the page; a refused recipe list hides only the defaults', async () => {

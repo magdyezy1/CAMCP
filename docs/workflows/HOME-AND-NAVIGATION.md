@@ -20,7 +20,7 @@ for administrators, a login to reauthorize. Home shows the eight most recent, be
 number of records; **All operations** opens `/operations?state=attention`. The states that mean attention are
 `attentionStates` in `src/operation-types.ts`, and a test keeps every campaign runner plan state classified. Account
 readiness is a count with the accounts in a disclosure. **Capabilities and evidence** names each capability by what it
-does for the owner ("Prepare campaigns that start paused", in English and Arabic, from Home's own script
+does for the owner ("Prepare campaigns that start paused", from Home's own script
 `web/work-center.js`) with one sentence on what verified means; the capability names, coverage, tool names and
 evidence states sit under **Technical details** (DOC-03), so Home stays short on a phone and shows no tool name outside
 that disclosure (`tests/home-capability-cards.test.mjs`). **Continue recent work** still lists recent plans.
@@ -159,22 +159,11 @@ before using `program_check`; already captured native read operations remain usa
 
 ## Interface language
 
-Choose **English** or **العربية (جزئي)** in the top bar, public navigation or sign-in screen. The choice is saved
-in this browser. Arabic currently covers the public introduction, authentication and MFA, account/security/team
-controls, Home, navigation and schedule-center labels. Connections, asset selection/write permissions, MCP setup
-and consent, owner access review, health, spending and retention controls also have Arabic interface copy. The shell
-uses right-to-left layout and the existing local Arabic font. Principal campaign, creative, reporting, operations,
-client and account workflow controls also have Arabic copy, including selected authored explanations and typed
-GTM findings. Remaining diagnostic copy and legacy dynamic reasons can still be English; provider/user text
-keeps its original value. Full editorial, visual, keyboard and assistive-technology acceptance remains unfinished.
-Existing legal agreements remain English and retain their original wording.
-
-Switching language refreshes the current view. Changed inputs, visible recovery codes or one-time connector tokens require confirmation;
-save them first. Saved records remain available. Account names, campaign names, identifiers, exact numeric strings,
-native request fields and technical codes keep their original values. Dates use the chosen interface locale while
-report/schedule timezones keep their own meaning. The fixed local catalog is requested only for Arabic; if it
-cannot load, English remains usable. See the [foundation](../records/DELIVERY-2026-10-01-ARABIC-FOUNDATION.md) and
-[connection/control localization record](../records/DELIVERY-2026-10-01-ARABIC-CONNECTIONS.md).
+The website is in English only (owner decision of 2026-11-23): there is no language choice, and one stored by an earlier visit
+is ignored. An old `?lang=ar` address of a public page redirects to the English page. Account names, campaign names,
+identifiers, exact numeric strings, native request fields and technical codes keep their original values, a name a provider
+writes in any script keeps its own direction, and report/schedule timezones keep their own meaning. Existing legal
+agreements retain their original wording.
 
 ## Opening website pages
 

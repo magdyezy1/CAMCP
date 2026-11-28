@@ -45,106 +45,87 @@ const result = (extra = {}) => ({
   ],
   ...extra,
 });
-function mounted(locale, request) {
-  const f = creativeNativeUsageUi(locale, request);
+function mounted(request) {
+  const f = creativeNativeUsageUi(request);
   f.context.asset = structuredClone(asset);
   f.context.active = () => true;
   f.run('mountCreativeNativeReferences(asset,active)');
   return f;
 }
-test('bilingual Snapchat table keeps exact creative/media identities and separate native statuses without inventing ad hierarchy', () => {
-  for (const locale of ['en', 'ar']) {
-    const f = creativeNativeUsageUi(locale);
-    f.context.result = result();
-    const html = f.run('creativeNativeReferenceRows(result)');
-    assert.match(html, /&lt;native creative&gt;/);
-    assert.match(html, new RegExp('dir="ltr">' + ids.creative));
-    assert.match(html, new RegExp('dir="ltr">' + ids.media));
-    assert.match(html, /SUCCESS.*PENDING_REVIEW/);
-    assert.match(html, /READY/);
-    assert.match(html, /role="region" tabindex="0" aria-label=/);
-    assert.match(
-      html,
-      locale === 'ar'
-        ? /مراجع المواد الإبداعية الحالية لمورد سناب شات العلوي/
-        : /Current Snapchat top-snap creative references/,
-    );
-    assert.match(html, locale === 'ar' ? /لا تثبت حالات التجهيز/ : /do not establish ad delivery/);
-    assert.doesNotMatch(html, /<native creative>|Ad ID:|Ad group|Ad set|Campaign ID:|undefined/);
-    f.context.result = result({rows: []});
-    assert.match(
-      f.run('creativeNativeReferenceRows(result)'),
-      locale === 'ar' ? /لم يُرصد مرجع علوي مباشر/ : /No literal top-snap reference/,
-    );
-  }
+test('Snapchat table keeps exact creative/media identities and separate native statuses without inventing ad hierarchy', () => {
+  const f = creativeNativeUsageUi();
+  f.context.result = result();
+  const html = f.run('creativeNativeReferenceRows(result)');
+  assert.match(html, /&lt;native creative&gt;/);
+  assert.match(html, new RegExp('dir="ltr">' + ids.creative));
+  assert.match(html, new RegExp('dir="ltr">' + ids.media));
+  assert.match(html, /SUCCESS.*PENDING_REVIEW/);
+  assert.match(html, /READY/);
+  assert.match(html, /role="region" tabindex="0" aria-label=/);
+  assert.match(html, /Current Snapchat top-snap creative references/);
+  assert.match(html, /do not establish ad delivery/);
+  assert.doesNotMatch(html, /<native creative>|Ad ID:|Ad group|Ad set|Campaign ID:|undefined/);
+  f.context.result = result({rows: []});
+  assert.match(f.run('creativeNativeReferenceRows(result)'), /No literal top-snap reference/);
 });
 test('Snapchat handoffs restore only the exact original qualified bound and require an explicit read', async () => {
-  for (const locale of ['en', 'ar']) {
-    const f = creativeNativeUsageUi(locale, args => result({selected_limit: args.limit}));
-    f.context.asset = structuredClone(asset);
-    f.context.active = () => true;
-    f.context.location.search = '?asset_id=asset-147&reference_view=snapchat_top_snap&reference_limit=200';
+  const f = creativeNativeUsageUi(args => result({selected_limit: args.limit}));
+  f.context.asset = structuredClone(asset);
+  f.context.active = () => true;
+  f.context.location.search = '?asset_id=asset-147&reference_view=snapchat_top_snap&reference_limit=200';
+  f.run('mountCreativeNativeReferences(asset,active)');
+  assert.equal(f.node('#creative-snapchat-reference-limit').value, '200');
+  assert.equal(f.calls.length, 0);
+  await f.bindings.get('#creative-read-native-references')();
+  assert.equal(f.calls[0].args.reference_view, 'snapchat_top_snap');
+  assert.equal(f.calls[0].args.limit, 200);
+  assert.equal(f.calls[0].args.cursor, undefined);
+  assert.match(f.node('#creative-native-reference-pages').innerHTML, /creative.top_snap_media_id/);
+  for (const search of [
+    '?asset_id=other&reference_view=snapchat_top_snap&reference_limit=200',
+    '?asset_id=asset-147&reference_view=ad_images&reference_limit=200',
+    '?asset_id=asset-147&reference_view=snapchat_top_snap&reference_limit=200&reference_limit=300',
+  ]) {
+    f.context.location.search = search;
     f.run('mountCreativeNativeReferences(asset,active)');
-    assert.equal(f.node('#creative-snapchat-reference-limit').value, '200');
-    assert.equal(f.calls.length, 0);
-    await f.bindings.get('#creative-read-native-references')();
-    assert.equal(f.calls[0].args.reference_view, 'snapchat_top_snap');
-    assert.equal(f.calls[0].args.limit, 200);
-    assert.equal(f.calls[0].args.cursor, undefined);
-    assert.match(f.node('#creative-native-reference-pages').innerHTML, /creative.top_snap_media_id/);
-    for (const search of [
-      '?asset_id=other&reference_view=snapchat_top_snap&reference_limit=200',
-      '?asset_id=asset-147&reference_view=ad_images&reference_limit=200',
-      '?asset_id=asset-147&reference_view=snapchat_top_snap&reference_limit=200&reference_limit=300',
-    ]) {
-      f.context.location.search = search;
-      f.run('mountCreativeNativeReferences(asset,active)');
-      assert.equal(f.node('#creative-snapchat-reference-limit').value, '50');
-    }
+    assert.equal(f.node('#creative-snapchat-reference-limit').value, '50');
   }
 });
-test('Snapchat input changes, reordered reads and departed identities/routes withhold stale evidence in both languages', async () => {
-  for (const locale of ['en', 'ar']) {
-    const pending = [],
-      f = mounted(locale, () => new Promise(r => pending.push(r))),
-      read = f.bindings.get('#creative-read-native-references');
-    const first = read();
-    f.node('#creative-snapchat-reference-limit').value = '200';
-    f.bindings.get('#creative-snapchat-reference-limit input')();
-    pending[0](result({meaning: 'STALE-FIRST'}));
-    await first;
-    assert.doesNotMatch(f.node('#creative-native-reference-pages').innerHTML, /STALE-FIRST/);
-    const second = read(),
-      third = read();
-    pending[2](result({selected_limit: 200, meaning: 'LATEST'}));
-    await third;
-    pending[1](result({selected_limit: 200, meaning: 'OLD-ORDER'}));
-    await second;
-    assert.match(f.node('#creative-native-reference-pages').innerHTML, /LATEST/);
-    assert.doesNotMatch(f.node('#creative-native-reference-pages').innerHTML, /OLD-ORDER/);
-    for (const key of ['identityGeneration', 'navigationGeneration']) {
-      const p = read();
-      f.context[key]++;
-      pending.at(-1)(result({selected_limit: 200, meaning: 'DEPARTED'}));
-      await p;
-      assert.doesNotMatch(f.node('#creative-native-reference-pages').innerHTML, /DEPARTED/);
-      f.context[key]--;
-    }
+test('Snapchat input changes, reordered reads and departed identities/routes withhold stale evidence', async () => {
+  const pending = [],
+    f = mounted(() => new Promise(r => pending.push(r))),
+    read = f.bindings.get('#creative-read-native-references');
+  const first = read();
+  f.node('#creative-snapchat-reference-limit').value = '200';
+  f.bindings.get('#creative-snapchat-reference-limit input')();
+  pending[0](result({meaning: 'STALE-FIRST'}));
+  await first;
+  assert.doesNotMatch(f.node('#creative-native-reference-pages').innerHTML, /STALE-FIRST/);
+  const second = read(),
+    third = read();
+  pending[2](result({selected_limit: 200, meaning: 'LATEST'}));
+  await third;
+  pending[1](result({selected_limit: 200, meaning: 'OLD-ORDER'}));
+  await second;
+  assert.match(f.node('#creative-native-reference-pages').innerHTML, /LATEST/);
+  assert.doesNotMatch(f.node('#creative-native-reference-pages').innerHTML, /OLD-ORDER/);
+  for (const key of ['identityGeneration', 'navigationGeneration']) {
+    const p = read();
+    f.context[key]++;
+    pending.at(-1)(result({selected_limit: 200, meaning: 'DEPARTED'}));
+    await p;
+    assert.doesNotMatch(f.node('#creative-native-reference-pages').innerHTML, /DEPARTED/);
+    f.context[key]--;
   }
 });
-test('Snapchat invalid limits refuse egress and wrong native scopes do not render in either language', async () => {
-  for (const locale of ['en', 'ar']) {
-    const f = mounted(locale, async () => result({account_id: ids.other, meaning: 'WRONG-ACCOUNT'}));
-    f.node('#creative-snapchat-reference-limit').value = '1001';
-    await f.bindings.get('#creative-read-native-references')();
-    assert.equal(f.calls.length, 0);
-    assert.match(f.node('#creative-native-reference-pages').innerHTML, /role="alert"/);
-    f.node('#creative-snapchat-reference-limit').value = '50';
-    await f.bindings.get('#creative-read-native-references')();
-    assert.doesNotMatch(f.node('#creative-native-reference-pages').innerHTML, /WRONG-ACCOUNT|native creative/);
-    assert.match(
-      f.node('#creative-native-reference-pages').innerHTML,
-      locale === 'ar' ? /تغير مورد سناب شات الأصلي/ : /original Snapchat asset/,
-    );
-  }
+test('Snapchat invalid limits refuse egress and wrong native scopes do not render', async () => {
+  const f = mounted(async () => result({account_id: ids.other, meaning: 'WRONG-ACCOUNT'}));
+  f.node('#creative-snapchat-reference-limit').value = '1001';
+  await f.bindings.get('#creative-read-native-references')();
+  assert.equal(f.calls.length, 0);
+  assert.match(f.node('#creative-native-reference-pages').innerHTML, /role="alert"/);
+  f.node('#creative-snapchat-reference-limit').value = '50';
+  await f.bindings.get('#creative-read-native-references')();
+  assert.doesNotMatch(f.node('#creative-native-reference-pages').innerHTML, /WRONG-ACCOUNT|native creative/);
+  assert.match(f.node('#creative-native-reference-pages').innerHTML, /original Snapchat asset/);
 });

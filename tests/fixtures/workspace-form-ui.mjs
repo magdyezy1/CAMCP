@@ -1,10 +1,7 @@
 import {readFileSync} from 'node:fs';
 import {createContext, Script} from 'node:vm';
 
-export function workspaceFormUIFixture(
-  locale = 'en',
-  {buttonId = '', formId = 'settings', noButton = false, binding = 'form'} = {},
-) {
+export function workspaceFormUIFixture({buttonId = '', formId = 'settings', noButton = false, binding = 'form'} = {}) {
   const nodes = new Set(),
     toasts = [],
     focus = [],
@@ -110,7 +107,6 @@ export function workspaceFormUIFixture(
     location: {search: ''},
     URL,
     URLSearchParams,
-    catalog: JSON.parse(readFileSync('web/locales/ar.json', 'utf8')),
     esc: value =>
       String(value ?? '')
         .replaceAll('&', '&amp;')
@@ -125,13 +121,6 @@ export function workspaceFormUIFixture(
   });
   const run = source => new Script(source).runInContext(context);
   run(readFileSync('web/localization.js', 'utf8'));
-  run(
-    'uiLocale=' +
-      JSON.stringify(locale) +
-      ';uiMessages=new Map(' +
-      (locale === 'ar' ? 'Object.entries(catalog)' : '[]') +
-      ');',
-  );
   const app = readFileSync('web/app.js', 'utf8'),
     appStart = app.indexOf('function requestError('),
     appEnd = app.indexOf("const content = $('#content')", appStart);

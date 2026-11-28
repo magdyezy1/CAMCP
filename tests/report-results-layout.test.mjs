@@ -9,9 +9,7 @@ import {createContext, Script} from 'node:vm';
 import {reportSummary, reportWindowSummary} from '../dist/src/report-summary.js';
 import {granularConfig, granularSource, overviewGranularityFixture} from './fixtures/overview-granularity-data.mjs';
 
-const arabic = JSON.parse(readFileSync('web/locales/ar.json', 'utf8'));
-
-function browserFixture({locale = 'en', reply} = {}) {
+function browserFixture({reply} = {}) {
   const root = {
       innerHTML: '',
       insertAdjacentHTML(_position, html) {
@@ -51,10 +49,6 @@ function browserFixture({locale = 'en', reply} = {}) {
       workspace.indexOf('const capabilityFeatureLabels'),
     ),
   ).runInContext(context);
-  if (locale === 'ar') {
-    context.catalog = arabic;
-    new Script("uiLocale='ar';uiMessages=new Map(Object.entries(catalog))").runInContext(context);
-  }
   new Script(
     "overviewState.bootstrap={platforms:[{id:'meta',name:'Meta',entity_levels:[{id:'ad',label:'Ads'}]}],metrics:{spend:{label:'Spend',format:'currency'},clicks:{label:'Clicks',format:'number'},conversions:{label:'Primary conversions',format:'number'},cpc:{label:'Cost per click',format:'currency'},cpa:{label:'Cost per conversion',format:'currency'},roas:{label:'Return on ad spend',format:'decimal'}}}",
   ).runInContext(context);
@@ -275,17 +269,6 @@ test('RPT-05: daily grain has one Date column with one date; weekly grain keeps 
   assert.match(f.root.innerHTML, /<td role="cell" class="recommendation" data-label="Recommended next move">/);
 });
 
-test('RPT-05: the window tile, sparkline summary and Date column are Arabic in the Arabic interface', async () => {
-  const f = browserFixture({locale: 'ar', reply: () => groupedSnapshot()});
-  await f.run("loadOverviewReport('snapshot-daily')");
-  const html = f.root.innerHTML;
-  assert.ok(html.includes('عدد الفترات: 3'), 'period count');
-  assert.ok(html.includes(arabic['{count} entity/resource'].replace('{count}', '1')));
-  assert.match(html, /aria-label="الإنفاق لكل فترة من /);
-  assert.ok(html.includes(`<th scope="col" role="columnheader">${arabic.Date}</th>`));
-  assert.doesNotMatch(html, /[٠-٩]/, 'Latin digits (D27)');
-});
-
 test('RPT-05: row headers stay visible while scrolling and phones read report rows as cards', () => {
   // Before RPT-05 the identity column was static (only the header row stuck) and phones scrolled a 1,706 px table.
   const css = readFileSync('web/reporting.css', 'utf8'),
@@ -305,7 +288,6 @@ test('RPT-05: row headers stay visible while scrolling and phones read report ro
     /\.report-rows-table thead \{\n\s+position: absolute;/,
     'column headers stay for assistive technology',
   );
-  assert.match(css, /html\[dir='rtl'\] \.report-sparkline \{\n\s+transform: scaleX\(-1\);/, 'time runs from the start');
 });
 
 test('RPT-07: a summary card’s spend, clicks and CPC figures wrap instead of widening a phone page', () => {

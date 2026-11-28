@@ -11,8 +11,7 @@ import {createContext, Script} from 'node:vm';
 import {parsers} from 'prettier/plugins/babel';
 
 const read = file => fs.readFileSync('web/' + file, 'utf8'),
-  app = read('app.js'),
-  catalog = JSON.parse(read('locales/ar.json'));
+  app = read('app.js');
 const slice = (from, to) => {
   const start = app.indexOf(from),
     end = app.indexOf(to, start);
@@ -21,7 +20,7 @@ const slice = (from, to) => {
 };
 
 /** The shell's toast in a VM: #toast and the page heading are fake nodes, timers are recorded and fired by hand. */
-function fixture({locale = 'en'} = {}) {
+function fixture() {
   const timers = [],
     document = {activeElement: null},
     nodes = new Map();
@@ -84,7 +83,7 @@ function fixture({locale = 'en'} = {}) {
       createElement: tag => make(tag),
       querySelectorAll: () => [],
     },
-    uiText: text => (locale === 'ar' ? (catalog[text] ?? text) : text),
+    uiText: text => text,
     // The shell's own (web/app.js, tested in tests/website-navigation.test.mjs): focus on the page heading.
     focusPageHeading: () => node('#content h1').focus(),
     setTimeout: (fn, ms) => timers.push({fn, ms, cleared: false, fired: false}),
@@ -161,28 +160,25 @@ test('only the error tone stays: any other tone, or none, leaves after six secon
 });
 
 test('an error toast stays until it is dismissed: no timer, a labelled Dismiss button, and focus is not moved', () => {
-  for (const locale of ['en', 'ar']) {
-    const f = fixture({locale}),
-      page = f.node('#save');
-    page.focus();
-    const focusedBefore = f.document.activeElement;
-    f.toast('The report could not be saved.', 'error');
-    assert.equal(f.shown(), true, locale);
-    assert.ok(f.box.textContent.startsWith('The report could not be saved.'), locale);
-    assert.equal(f.pending().length, 0, locale + ': nothing is waiting to hide it');
-    f.fireAll();
-    assert.equal(f.shown(), true, locale + ': time passing changes nothing');
-    const button = f.box.button();
-    assert.ok(button, locale + ': a Dismiss button');
-    assert.equal(button.getAttribute('type') ?? button.type, 'button', locale);
-    // The label is the catalogue's, so the Arabic page reads it in Arabic; the glyph is decoration.
-    assert.equal(button.getAttribute('aria-label'), locale === 'ar' ? catalog.Dismiss : 'Dismiss');
-    assert.notEqual(button.getAttribute('aria-label'), '');
-    assert.equal(button.focused, 0, locale + ': focus is never moved to the button');
-    assert.equal(f.box.focused, 0);
-    assert.equal(f.document.activeElement, focusedBefore, locale + ': nor away from where the person was');
-  }
-  assert.ok(catalog.Dismiss, 'the Arabic catalogue has the label');
+  const f = fixture(),
+    page = f.node('#save');
+  page.focus();
+  const focusedBefore = f.document.activeElement;
+  f.toast('The report could not be saved.', 'error');
+  assert.equal(f.shown(), true, 'en');
+  assert.ok(f.box.textContent.startsWith('The report could not be saved.'), 'en');
+  assert.equal(f.pending().length, 0, 'en: nothing is waiting to hide it');
+  f.fireAll();
+  assert.equal(f.shown(), true, 'en: time passing changes nothing');
+  const button = f.box.button();
+  assert.ok(button, 'en: a Dismiss button');
+  assert.equal(button.getAttribute('type') ?? button.type, 'button', 'en');
+  // The glyph is decoration.
+  assert.equal(button.getAttribute('aria-label'), 'Dismiss');
+  assert.notEqual(button.getAttribute('aria-label'), '');
+  assert.equal(button.focused, 0, 'en: focus is never moved to the button');
+  assert.equal(f.box.focused, 0);
+  assert.equal(f.document.activeElement, focusedBefore, 'en: nor away from where the person was');
 });
 
 test('the live region is written with the toast and never rewritten: nothing runs later to announce it again', () => {
@@ -374,8 +370,6 @@ test('the failure toasts are exactly these; every other toast, a confirmation or
       'creative-push.js | errorMessage(e)',
       'evidence-workflows.js | Copy is unavailable in this browser. Select the ID from its tooltip instead.',
       'identity.js | errorMessage(err)',
-      'localization.js | The language could not be loaded. Your current view is unchanged.',
-      'localization.js | error.message',
       'reporting-overview.js | Use a label, unique identifier and formula.',
       'reporting-overview.js | errorMessage(e)',
       'reporting-overview.js | errorMessage(e)',

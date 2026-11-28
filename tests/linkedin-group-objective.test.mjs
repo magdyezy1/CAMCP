@@ -407,82 +407,63 @@ test('a member without delivery and without any result is not listed as another 
 });
 
 test('the website shows separate Mixed results and translates the explanation and labels while escaping native text', () => {
-  for (const locale of ['en', 'ar']) {
-    const context = createContext({
-      document: {addEventListener() {}},
-      esc: value =>
-        String(value ?? '')
-          .replaceAll('&', '&amp;')
-          .replaceAll('<', '&lt;')
-          .replaceAll('>', '&gt;')
-          .replaceAll('"', '&quot;'),
-      catalog: JSON.parse(readFileSync('web/locales/ar.json', 'utf8')),
-      row: {
-        objective_source: 'provider',
-        objective_reason: 'This campaign group’s campaigns have different objectives: LEAD_GENERATION, VIDEO_VIEW.',
-        results_by_objective: [
-          {objective: 'LEAD_GENERATION', result_definition: 'LinkedIn leads (one-click)', value: '3.3'},
-          {objective: 'VIDEO_VIEW', result_definition: 'LinkedIn video views', value: '7'},
-          {objective: '<img src=x>', result_definition: 'LinkedIn video views', value: null},
-        ],
-      },
-    });
-    const run = source => new Script(source).runInContext(context);
-    for (const file of ['localization', 'report-quality', 'reporting-overview'])
-      run(readFileSync('web/' + file + '.js', 'utf8'));
-    run(`uiLocale = '${locale}'; uiMessages = new Map(${locale === 'ar' ? 'Object.entries(catalog)' : '[]'});`);
-    const output = String(run('reportObjectiveResults(row)'));
-    assert.match(output, /3\.3/);
-    assert.match(output, /&lt;img src=x&gt;/);
-    assert.doesNotMatch(output, /<img src=x>|10\.3/);
-    const explanation = run('reportObjectiveSource(row)');
-    assert.match(explanation, /LEAD_GENERATION, VIDEO_VIEW/);
-    if (locale === 'ar') {
-      assert.match(explanation, /[\u0600-\u06ff]/u);
-      assert.match(output, /[\u0600-\u06ff]/u);
-      assert.doesNotMatch(output, /LinkedIn leads|LinkedIn video views/);
-    } else assert.match(output, /LinkedIn leads \(one-click\)/);
-    assert.equal(String(run('reportObjectiveResults({})')), '');
-  }
+  const context = createContext({
+    document: {addEventListener() {}},
+    esc: value =>
+      String(value ?? '')
+        .replaceAll('&', '&amp;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;')
+        .replaceAll('"', '&quot;'),
+    row: {
+      objective_source: 'provider',
+      objective_reason: 'This campaign group’s campaigns have different objectives: LEAD_GENERATION, VIDEO_VIEW.',
+      results_by_objective: [
+        {objective: 'LEAD_GENERATION', result_definition: 'LinkedIn leads (one-click)', value: '3.3'},
+        {objective: 'VIDEO_VIEW', result_definition: 'LinkedIn video views', value: '7'},
+        {objective: '<img src=x>', result_definition: 'LinkedIn video views', value: null},
+      ],
+    },
+  });
+  const run = source => new Script(source).runInContext(context);
+  for (const file of ['localization', 'report-quality', 'reporting-overview'])
+    run(readFileSync('web/' + file + '.js', 'utf8'));
+  const output = String(run('reportObjectiveResults(row)'));
+  assert.match(output, /3\.3/);
+  assert.match(output, /&lt;img src=x&gt;/);
+  assert.doesNotMatch(output, /<img src=x>|10\.3/);
+  const explanation = run('reportObjectiveSource(row)');
+  assert.match(explanation, /LEAD_GENERATION, VIDEO_VIEW/);
+  assert.match(output, /LinkedIn leads \(one-click\)/);
+  assert.equal(String(run('reportObjectiveResults({})')), '');
 });
 
 test('the website lists other results apart from the primary one, translated and with native text escaped', () => {
-  for (const locale of ['en', 'ar']) {
-    const context = createContext({
-      document: {addEventListener() {}},
-      esc: value =>
-        String(value ?? '')
-          .replaceAll('&', '&amp;')
-          .replaceAll('<', '&lt;')
-          .replaceAll('>', '&gt;')
-          .replaceAll('"', '&quot;'),
-      catalog: JSON.parse(readFileSync('web/locales/ar.json', 'utf8')),
-      row: {
-        other_results: [
-          {
-            objective: '<img src=x>',
-            group: 'sales',
-            result_definition: 'LinkedIn website conversions',
-            value: '7',
-          },
-        ],
-      },
-    });
-    const run = source => new Script(source).runInContext(context);
-    for (const file of ['localization', 'report-quality', 'reporting-overview'])
-      run(readFileSync('web/' + file + '.js', 'utf8'));
-    run(`uiLocale = '${locale}'; uiMessages = new Map(${locale === 'ar' ? 'Object.entries(catalog)' : '[]'});`);
-    const output = String(run('reportObjectiveResults(row)'));
-    assert.match(output, /&lt;img src=x&gt;/);
-    assert.doesNotMatch(output, /<img src=x>/);
-    assert.match(output, /7/);
-    if (locale === 'ar') {
-      assert.match(output, /[\u0600-\u06ff]/u);
-      assert.doesNotMatch(output, /Other results|LinkedIn website conversions/);
-    } else
-      assert.match(
-        output,
-        /Other results, from campaigns with no activity in this window.*LinkedIn website conversions/,
-      );
-  }
+  const context = createContext({
+    document: {addEventListener() {}},
+    esc: value =>
+      String(value ?? '')
+        .replaceAll('&', '&amp;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;')
+        .replaceAll('"', '&quot;'),
+    row: {
+      other_results: [
+        {
+          objective: '<img src=x>',
+          group: 'sales',
+          result_definition: 'LinkedIn website conversions',
+          value: '7',
+        },
+      ],
+    },
+  });
+  const run = source => new Script(source).runInContext(context);
+  for (const file of ['localization', 'report-quality', 'reporting-overview'])
+    run(readFileSync('web/' + file + '.js', 'utf8'));
+  const output = String(run('reportObjectiveResults(row)'));
+  assert.match(output, /&lt;img src=x&gt;/);
+  assert.doesNotMatch(output, /<img src=x>/);
+  assert.match(output, /7/);
+  assert.match(output, /Other results, from campaigns with no activity in this window.*LinkedIn website conversions/);
 });

@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import {MirrorError, errorResult} from '../dist/src/errors.js';
 import {standardCreates, standardBodies} from './helpers/tiktok-standard-creates.mjs';
 import {advertiserWorld} from './helpers/tiktok-advertiser-noise.mjs';
@@ -160,7 +159,6 @@ test('the call that prepares again does not replay the creative-edit acknowledge
   }
 });
 
-const catalog = JSON.parse(fs.readFileSync('web/locales/ar.json', 'utf8'));
 /** What the refusal of a changed state must tell a reader, in this order, whatever its wording. */
 const remedyMeaning = [
   /Nothing was sent/,
@@ -182,18 +180,6 @@ test('the refusal says that nothing was sent, what to check, how to prepare agai
       ['next_action', nextAction],
     ])
       for (const part of remedyMeaning) assert.match(text, part, what);
-  });
-});
-
-test('both words of the refusal are in Arabic, with the names of the fields and of the call kept', async () => {
-  await changedCurrency('diff-remedy-ar', ({refused}) => {
-    for (const english of new Set([refused.error.remedy.action, refused.error.next_action])) {
-      const arabic = catalog[english];
-      assert.equal(typeof arabic, 'string', 'no Arabic for: ' + english);
-      assert.match(arabic, /[؀-ۿ]/u);
-      for (const name of ['details.material', 'details.next_call', 'before_state', 'details.recurring_paths'])
-        assert.ok(arabic.includes(name), name + ' in: ' + arabic);
-    }
   });
 });
 

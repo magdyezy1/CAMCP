@@ -6,14 +6,12 @@
 // in both themes, focus rings, 320 px, axe) is the rendered case of the `granular-reporting` kind (tests/fixtures/report-charts-browser.mjs).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import {loadUI} from './helpers/web-ui-dom.mjs';
 import {chartMessageText} from '../dist/src/report-chart-theme.js';
 import {artifactLocale} from '../dist/src/report-localization.js';
 import {campaigns, charts, hostile, of, specimens} from './helpers/chart-specimens.mjs';
 import {chartRow} from './helpers/chart-rows.mjs';
 
-const catalog = JSON.parse(fs.readFileSync('web/locales/ar.json', 'utf8'));
 const esc = value =>
   String(value ?? '').replace(
     /[&<>"']/g,
@@ -22,12 +20,9 @@ const esc = value =>
 const isolates = new RegExp(`[${String.fromCodePoint(0x2068)}${String.fromCodePoint(0x2069)}]`, 'g');
 const files = ['components.js', 'components-table.js', 'report-quality.js', 'charts.js'];
 
-/** The page's scripts in the test DOM, in one language. The DOM has no SVG parts of its own: they are plain elements here. */
-function setup(language = 'en') {
-  const dom = loadUI(files, {esc, catalog});
-  dom.run(
-    `uiLocale=${JSON.stringify(language)};uiMessages=new Map(${language === 'ar' ? 'Object.entries(catalog)' : '[]'})`,
-  );
+/** The page's scripts in the test DOM. The DOM has no SVG parts of its own: they are plain elements here. */
+function setup() {
+  const dom = loadUI(files, {esc});
   const prototype = Object.getPrototypeOf(dom.document.createElement('div'));
   prototype.replaceChildren ??= function (...nodes) {
     for (const node of this.childNodes) node.parentNode = null;
@@ -41,7 +36,7 @@ function setup(language = 'en') {
     dom.run('mountReportCharts').call(null, root, list);
     return root;
   };
-  return {...dom, mount, text: key => (language === 'ar' ? catalog[key] : key)};
+  return {...dom, mount, text: key => key};
 }
 /** The figure of the first chart of a kind. */
 const figureOf = (root, kind) => root.querySelector(`figure[data-kind=${kind}]`);
@@ -141,6 +136,16 @@ test('every mark is reachable by keyboard with one tab stop: arrow keys move bet
     }
 });
 
+// The line half of a test that ran only in Arabic: time runs left to right, so Right is the next period.
+test('the arrow keys of a line follow time: Right is the next period', () => {
+  const line = setup(),
+    points = marksOf(figureOf(line.mount([shapes.line]), 'trend'));
+  assert.ok(points.length >= 2, 'the line is drawn, a mark for each period');
+  points[0].focus();
+  line.key(line.document.activeElement, 'ArrowRight');
+  assert.equal(line.document.activeElement, points[1], 'time runs left to right, so Right is the next period');
+});
+
 test('the tooltip says what the mark says: its entry, its value and where it comes from', () => {
   const {mount} = setup(),
     spec = shapes.bars,
@@ -158,26 +163,21 @@ test('the tooltip says what the mark says: its entry, its value and where it com
 });
 
 test('an entry with no bar to see is reached like the others, and a cost says its target in its tooltip', () => {
-  for (const language of ['en', 'ar']) {
-    const {mount, text} = setup(language),
-      zero = of(charts(campaigns([40, 0])), 'spend_by_entity')[0],
-      figure = figureOf(mount([zero]), 'spend_by_entity'),
-      rows = marksOf(figure);
-    assert.equal(zero.series[0].values[1], '0', 'a campaign that spent nothing is a value of zero');
-    assert.equal(rows.length, 2, 'a mark for the zero as well');
-    rows[1].focus();
-    assert.deepEqual(tipWords(figure), [zero.x.items[1].label, zero.series[0].value_labels[1]]);
-    const cost = figureOf(mount([shapes.cost]), 'cost_vs_target'),
-      withTarget = marksOf(cost)[0];
-    withTarget.focus();
-    const target = shapes.cost.series[0].target_labels.find(Boolean);
-    assert.ok(target, 'the specimen has a target');
-    assert.ok(
-      tipWords(cost).includes(text('Target') + ': ' + target),
-      'the tooltip names the target: ' + tipWords(cost),
-    );
-    assert.ok(withTarget.getAttribute('aria-label').includes(target));
-  }
+  const {mount, text} = setup(),
+    zero = of(charts(campaigns([40, 0])), 'spend_by_entity')[0],
+    figure = figureOf(mount([zero]), 'spend_by_entity'),
+    rows = marksOf(figure);
+  assert.equal(zero.series[0].values[1], '0', 'a campaign that spent nothing is a value of zero');
+  assert.equal(rows.length, 2, 'a mark for the zero as well');
+  rows[1].focus();
+  assert.deepEqual(tipWords(figure), [zero.x.items[1].label, zero.series[0].value_labels[1]]);
+  const cost = figureOf(mount([shapes.cost]), 'cost_vs_target'),
+    withTarget = marksOf(cost)[0];
+  withTarget.focus();
+  const target = shapes.cost.series[0].target_labels.find(Boolean);
+  assert.ok(target, 'the specimen has a target');
+  assert.ok(tipWords(cost).includes(text('Target') + ': ' + target), 'the tooltip names the target: ' + tipWords(cost));
+  assert.ok(withTarget.getAttribute('aria-label').includes(target));
 });
 
 test('hovering a mark shows its tooltip and leaving the picture hides it', () => {
@@ -207,107 +207,71 @@ test('a pointer at rest does not take the tooltip from the mark in focus when th
   assert.deepEqual(tipWords(figure), [shapes.bars.x.items[3].label, shapes.bars.series[0].value_labels[3]]);
 });
 
-test('in Arabic every line of a tooltip is set against the right edge of its box, in English against the left', () => {
-  for (const language of ['en', 'ar']) {
-    const {mount} = setup(language),
-      figure = figureOf(mount([shapes.cost]), 'cost_vs_target'),
-      mark = marksOf(figure)[0];
-    mark.focus();
-    const box = tip(figure).querySelector('rect'),
-      left = Number(box.getAttribute('x')),
-      right = left + Number(box.getAttribute('width')),
-      lines = tip(figure).querySelectorAll('text');
-    assert.ok(lines.length >= 3, 'a name, a cost and a target');
-    for (const line of lines) {
-      const x = Number(line.getAttribute('x')),
-        anchor = line.getAttribute('text-anchor'),
-        rtl = line.getAttribute('direction') === 'rtl';
-      if (language === 'en') assert.deepEqual([x, anchor], [left + 8, 'start'], line.textContent);
-      // `start` is the right edge of a line that reads right to left, and `end` the right edge of one that reads left to right.
-      else assert.deepEqual([x, anchor], [right - 8, rtl ? 'start' : 'end'], line.textContent);
-    }
-    if (language === 'ar')
-      assert.ok(
-        lines.some(line => line.getAttribute('direction') === 'rtl'),
-        'the target line reads right to left',
-      );
+test('in English every line of a tooltip is set against the left edge of its box', () => {
+  const {mount} = setup(),
+    figure = figureOf(mount([shapes.cost]), 'cost_vs_target'),
+    mark = marksOf(figure)[0];
+  mark.focus();
+  const box = tip(figure).querySelector('rect'),
+    left = Number(box.getAttribute('x')),
+    lines = tip(figure).querySelectorAll('text');
+  assert.ok(lines.length >= 3, 'a name, a cost and a target');
+  for (const line of lines) {
+    const x = Number(line.getAttribute('x')),
+      anchor = line.getAttribute('text-anchor');
+    assert.deepEqual([x, anchor], [left + 8, 'start'], line.textContent);
   }
-});
-
-test('in Arabic the bars read right to left, so the arrow keys follow the picture; a line keeps time left to right', () => {
-  const {mount, key, document} = setup('ar'),
-    bars = figureOf(mount([shapes.bars]), 'spend_by_entity'),
-    marks = marksOf(bars);
-  marks[0].focus();
-  key(document.activeElement, 'ArrowLeft');
-  assert.equal(document.activeElement, marks[1], 'Left is forward where the bars grow from the right');
-  key(document.activeElement, 'ArrowRight');
-  assert.equal(document.activeElement, marks[0]);
-  const line = setup('ar'),
-    points = marksOf(figureOf(line.mount([shapes.line]), 'trend'));
-  assert.ok(points.length >= 2, 'the line is drawn in Arabic too, a mark for each period');
-  points[0].focus();
-  line.key(line.document.activeElement, 'ArrowRight');
-  assert.equal(
-    line.document.activeElement,
-    points[1],
-    'time runs left to right in Arabic, so Right is the next period',
-  );
 });
 
 test('a week with one unknown campaign is a hollow mark off the line, not a dip: the page keeps it out of the line and says how many rows it has', () => {
-  for (const language of ['en', 'ar']) {
-    const {mount, run} = setup(language),
-      spec = shapes['short-line'],
-      figure = figureOf(mount([spec]), 'trend'),
-      svg = figure.querySelector('svg'),
-      short = spec.series[0].short.findIndex(Boolean);
-    assert.ok(short >= 0, 'the specimen has a period calculated from some of its rows');
-    const hollow = svg.querySelectorAll('circle[data-role=hollow]');
-    assert.equal(hollow.length, 1, 'one hollow mark');
-    // The line is drawn through whole periods only: its points are the known ones that are not short, and none is the short one's.
-    const whole = spec.series[0].values.filter((value, index) => value !== null && !spec.series[0].short[index]).length,
-      drawn = svg.querySelectorAll('polyline').flatMap(line => line.getAttribute('points').split(' '));
-    assert.equal(svg.querySelectorAll('circle[data-role=point]').length, whole, 'a solid mark for each whole period');
-    assert.ok(drawn.length <= whole, 'the line has no vertex at the short period');
-    const marks = marksOf(figure),
-      at = marks.findIndex(mark => mark.getAttribute('data-role') === 'hollow');
-    assert.ok(at >= 0, 'the hollow mark can be reached by keyboard');
-    marks[at].focus();
-    const counts = run('reportCoverageLabel')({
-      known_rows: spec.series[0].short[short].known,
-      total_rows: spec.series[0].short[short].total,
-      basis: 'report_rows',
-    });
-    assert.ok(counts, 'the page words the coverage');
-    assert.ok(tipWords(figure).includes(counts), 'the tooltip says how many rows the period has: ' + tipWords(figure));
-  }
+  const {mount, run} = setup(),
+    spec = shapes['short-line'],
+    figure = figureOf(mount([spec]), 'trend'),
+    svg = figure.querySelector('svg'),
+    short = spec.series[0].short.findIndex(Boolean);
+  assert.ok(short >= 0, 'the specimen has a period calculated from some of its rows');
+  const hollow = svg.querySelectorAll('circle[data-role=hollow]');
+  assert.equal(hollow.length, 1, 'one hollow mark');
+  // The line is drawn through whole periods only: its points are the known ones that are not short, and none is the short one's.
+  const whole = spec.series[0].values.filter((value, index) => value !== null && !spec.series[0].short[index]).length,
+    drawn = svg.querySelectorAll('polyline').flatMap(line => line.getAttribute('points').split(' '));
+  assert.equal(svg.querySelectorAll('circle[data-role=point]').length, whole, 'a solid mark for each whole period');
+  assert.ok(drawn.length <= whole, 'the line has no vertex at the short period');
+  const marks = marksOf(figure),
+    at = marks.findIndex(mark => mark.getAttribute('data-role') === 'hollow');
+  assert.ok(at >= 0, 'the hollow mark can be reached by keyboard');
+  marks[at].focus();
+  const counts = run('reportCoverageLabel')({
+    known_rows: spec.series[0].short[short].known,
+    total_rows: spec.series[0].short[short].total,
+    basis: 'report_rows',
+  });
+  assert.ok(counts, 'the page words the coverage');
+  assert.ok(tipWords(figure).includes(counts), 'the tooltip says how many rows the period has: ' + tipWords(figure));
 });
 
 test('the table is behind a button that says whether it is open, and its words are the page language’s', () => {
-  for (const language of ['en', 'ar']) {
-    const {mount, text} = setup(language),
-      figure = figureOf(mount([shapes.bars]), 'spend_by_entity'),
-      toggle = figure.querySelector('button'),
-      panel = figure.querySelector('.amcp-chart-table');
-    assert.equal(toggle.getAttribute('aria-expanded'), 'false');
-    assert.equal(toggle.getAttribute('aria-controls'), panel.id);
-    assert.equal(toggle.textContent.trim(), text('Show table'));
-    assert.equal(panel.hidden, true);
-    toggle.click();
-    assert.equal(toggle.getAttribute('aria-expanded'), 'true');
-    assert.equal(toggle.textContent.trim(), text('Hide table'));
-    assert.equal(panel.hidden, false);
-    const table = panel.querySelector('table');
-    assert.ok(
-      table.querySelectorAll('tbody tr').length >= shapes.bars.table.rows.length,
-      'a real table, a row for each entry',
-    );
-    assert.ok(table.querySelectorAll('thead th').length >= 2);
-    toggle.click();
-    assert.equal(toggle.getAttribute('aria-expanded'), 'false');
-    assert.equal(panel.hidden, true);
-  }
+  const {mount, text} = setup(),
+    figure = figureOf(mount([shapes.bars]), 'spend_by_entity'),
+    toggle = figure.querySelector('button'),
+    panel = figure.querySelector('.amcp-chart-table');
+  assert.equal(toggle.getAttribute('aria-expanded'), 'false');
+  assert.equal(toggle.getAttribute('aria-controls'), panel.id);
+  assert.equal(toggle.textContent.trim(), text('Show table'));
+  assert.equal(panel.hidden, true);
+  toggle.click();
+  assert.equal(toggle.getAttribute('aria-expanded'), 'true');
+  assert.equal(toggle.textContent.trim(), text('Hide table'));
+  assert.equal(panel.hidden, false);
+  const table = panel.querySelector('table');
+  assert.ok(
+    table.querySelectorAll('tbody tr').length >= shapes.bars.table.rows.length,
+    'a real table, a row for each entry',
+  );
+  assert.ok(table.querySelectorAll('thead th').length >= 2);
+  toggle.click();
+  assert.equal(toggle.getAttribute('aria-expanded'), 'false');
+  assert.equal(panel.hidden, true);
 });
 
 test('a name from a provider that is markup is text everywhere on the page: the picture, the tooltip, the table', () => {
@@ -333,7 +297,7 @@ test('a name from a provider that is markup is text everywhere on the page: the 
 });
 
 test('a provider’s name is marked as the provider’s own words, an Other that AMCP wrote is not', () => {
-  const {mount} = setup('ar'),
+  const {mount} = setup(),
     figure = figureOf(mount([shapes['folded-bars']]), 'spend_by_entity'),
     labels = figure.querySelectorAll('svg text[data-role=label]');
   assert.equal(labels.length, shapes['folded-bars'].x.items.length);
@@ -353,44 +317,39 @@ test('a provider’s name is marked as the provider’s own words, an Other that
     'a name in the table keeps its own direction',
   );
   // A stacked bar's series are names AMCP wrote (objectives): they are not marked.
-  const stack = figureOf(setup('ar').mount([shapes.stack]), 'spend_by_objective');
+  const stack = figureOf(setup().mount([shapes.stack]), 'spend_by_objective');
   assert.equal(stack.querySelectorAll('svg text[data-role=legend-text][data-native]').length, 0);
 });
 
 test('a takeaway that names an entity puts the name in a bdi of its own, marked as data; the sentence around it is AMCP’s', () => {
-  for (const language of ['en', 'ar']) {
-    const {mount, run} = setup(language),
-      root = mount([shapes.bars]),
-      takeaway = figureOf(root, 'spend_by_entity').querySelector('.amcp-chart-takeaway'),
-      names = takeaway.querySelectorAll('bdi[data-native]');
-    assert.equal(names.length, 1);
-    assert.equal(names[0].textContent, shapes.bars.takeaway.params.name);
-    assert.ok(takeaway.querySelectorAll('bdi').length >= 3, 'every value of the sentence is isolated');
-    // The words are the artifacts' words: the same sentence, the values isolated by elements instead of control characters.
-    const locale = artifactLocale({artifact_language: language});
-    assert.equal(takeaway.textContent, chartMessageText(shapes.bars.takeaway, locale).replace(isolates, ''));
-    assert.equal(run('uiLocale'), language);
-  }
+  const {mount} = setup(),
+    root = mount([shapes.bars]),
+    takeaway = figureOf(root, 'spend_by_entity').querySelector('.amcp-chart-takeaway'),
+    names = takeaway.querySelectorAll('bdi[data-native]');
+  assert.equal(names.length, 1);
+  assert.equal(names[0].textContent, shapes.bars.takeaway.params.name);
+  assert.ok(takeaway.querySelectorAll('bdi').length >= 3, 'every value of the sentence is isolated');
+  // The words are the artifacts' words: the same sentence, the values isolated by elements instead of control characters.
+  const locale = artifactLocale({artifact_language: 'en'});
+  assert.equal(takeaway.textContent, chartMessageText(shapes.bars.takeaway, locale).replace(isolates, ''));
 });
 
 test('notes are said in the page language, with their values isolated; a coverage note is re-worded with the page’s own words', () => {
-  for (const language of ['en', 'ar']) {
-    const {mount} = setup(language),
-      spec = of(charts(campaigns([100, 90, 80, 70, 60, 50, 40, 30, 20, 10, 5, 4])), 'spend_by_entity')[0],
-      figure = figureOf(mount([spec]), 'spend_by_entity'),
-      locale = artifactLocale({artifact_language: language}),
-      notes = figure.querySelectorAll('.amcp-chart-notes li');
-    assert.equal(notes.length, spec.notes.length);
-    spec.notes.forEach((note, index) => {
-      if (note.kind === 'message')
-        assert.equal(notes[index].textContent, chartMessageText(note, locale).replace(isolates, ''));
-      else assert.ok(notes[index].textContent.length > 0);
-    });
-  }
+  const {mount} = setup(),
+    spec = of(charts(campaigns([100, 90, 80, 70, 60, 50, 40, 30, 20, 10, 5, 4])), 'spend_by_entity')[0],
+    figure = figureOf(mount([spec]), 'spend_by_entity'),
+    locale = artifactLocale({artifact_language: 'en'}),
+    notes = figure.querySelectorAll('.amcp-chart-notes li');
+  assert.equal(notes.length, spec.notes.length);
+  spec.notes.forEach((note, index) => {
+    if (note.kind === 'message')
+      assert.equal(notes[index].textContent, chartMessageText(note, locale).replace(isolates, ''));
+    else assert.ok(notes[index].textContent.length > 0);
+  });
 });
 
 test('the table of a chart holds every entry in the page language, numbers right-aligned as numbers', () => {
-  const {mount, text} = setup('ar'),
+  const {mount, text} = setup(),
     figure = figureOf(mount([shapes.cost]), 'cost_vs_target'),
     table = figure.querySelector('table'),
     headings = table.querySelectorAll('thead th').map(heading => heading.textContent);
@@ -407,7 +366,7 @@ test('the table of a chart holds every entry in the page language, numbers right
 });
 
 test('the report builder lists a box for each chart kind the server draws; a switched-off chart is unchecked and saved as such', () => {
-  const dom = loadUI([...files], {esc, catalog});
+  const dom = loadUI([...files], {esc});
   const host = dom.mount('<div id="report-chart-settings"></div>').querySelector('#report-chart-settings'),
     kinds = [
       {id: 'kpi', label: 'Key figures'},

@@ -12,7 +12,7 @@ import {ReportWorker} from '../dist/src/worker.js';
  * accept it" cannot be done when its latest check is `undated_match` (it can be neither accepted nor replaced), or its automatic checks ran
  * out. The refusal now adds the way that is open: check the provider and, if that object is not the one wanted, change the request (its
  * name, for example), because a changed request is a new create and is not held back. It says so only then; an earlier create that can
- * still be settled keeps its message. No new Arabic: the message is built the same way as the guard's others.
+ * still be settled keeps its message.
  */
 before(() => {
   process.env.AMCP_WRITE_RECONCILE_DELAY_MS = '0';

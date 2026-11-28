@@ -1,10 +1,10 @@
-// WEB-07: time to the first content render per page and language on the synthetic fixture, under a throttled profile,
+// WEB-07: time to the first content render per page on the synthetic fixture, under a throttled profile,
 // with the bytes each page transferred. Opt-in, like the rendered browser checks (docs/LOCAL-BROWSER-QA.md):
 //   npm run build && node tools/benchmark-web-first-render.mjs --output-dir .runtime/<fresh-directory>
 //     [--runs 3] [--routes /,/about,/login,/dashboard] [--web <directory holding a web/ tree to serve instead>]
 // It needs AMCP_QA_PLAYWRIGHT_MODULE and AMCP_QA_BROWSER_PATH (absolute paths). The website is the owned in-memory
 // fixture (tests/fixtures/browser-workflow-sites.mjs, the empty workspace); every request to another origin is refused.
-// "First render" is the first moment the page shows its own heading in the chosen language with no loading placeholder.
+// "First render" is the first moment the page shows its own heading with no loading placeholder.
 // Profile: 150 ms round trips, 1.6 Mbit/s down, 750 kbit/s up, a 4x slower CPU. A timing describes this machine and
 // profile only; compare a change with a baseline measured in the same session (--web serves an exported tree).
 import fs from 'node:fs';
@@ -48,77 +48,67 @@ const browser = await chromium.launch({executablePath, headless: true, args: ['-
 const publicRoutes = new Set(['/', '/about', '/login', '/signup', '/forgot-password']);
 const results = {};
 try {
-  for (const locale of ['ar', 'en'])
-    for (const route of routes) {
-      const samples = [];
-      for (let run = 0; run < runs; run++) {
-        const context = await browser.newContext({
-          viewport: {width: 1280, height: 900},
-          reducedMotion: 'reduce',
-          serviceWorkers: 'block',
-        });
-        await context.route('**/*', request =>
-          new URL(request.request().url()).origin === site.origin
-            ? request.continue()
-            : request.abort('blockedbyclient'),
-        );
-        if (!publicRoutes.has(route)) await context.addCookies([site.cookie]);
-        await context.addInitScript(locale => {
-          localStorage.setItem('amcp.locale', locale);
-          const done = () => {
-            const heading = document.querySelector('#content h1, main h1');
-            if (
-              heading &&
-              document.documentElement.lang === locale &&
-              (locale === 'en' || /[؀-ۿ]/.test(heading.textContent)) &&
-              !document.querySelector('#route-loading') &&
-              !window.__firstRender
-            )
-              window.__firstRender = performance.now();
-          };
-          new MutationObserver(done).observe(document, {
-            subtree: true,
-            childList: true,
-            characterData: true,
-            attributes: true,
-          });
-        }, locale);
-        const page = await context.newPage(),
-          cdp = await context.newCDPSession(page);
-        await cdp.send('Network.enable');
-        await cdp.send('Network.emulateNetworkConditions', {
-          offline: false,
-          latency: 150,
-          downloadThroughput: (1.6 * 1024 * 1024) / 8,
-          uploadThroughput: (750 * 1024) / 8,
-        });
-        await cdp.send('Emulation.setCPUThrottlingRate', {rate: 4});
-        const types = new Map(),
-          transferred = {};
-        cdp.on('Network.responseReceived', event =>
-          types.set(event.requestId, /\/locales\//.test(event.response.url) ? 'locale' : event.type),
-        );
-        cdp.on('Network.loadingFinished', event => {
-          const type = types.get(event.requestId) ?? 'other';
-          transferred[type] = (transferred[type] ?? 0) + event.encodedDataLength;
-        });
-        await page.goto(site.origin + route, {waitUntil: 'load', timeout: 120000});
-        await page.waitForFunction(() => window.__firstRender, null, {timeout: 120000, polling: 50}).catch(() => {});
-        await page.waitForLoadState('networkidle', {timeout: 120000}).catch(() => {});
-        const firstRender = await page.evaluate(() => window.__firstRender ?? null);
-        samples.push({first_render_ms: firstRender === null ? null : Math.round(firstRender), transferred});
-        await context.close();
-      }
-      const times = samples
-        .map(sample => sample.first_render_ms)
-        .filter(value => value !== null)
-        .sort((a, b) => a - b);
-      results[locale + ' ' + route] = {median_first_render_ms: times[Math.floor(times.length / 2)] ?? null, samples};
-      console.log(
-        (locale + ' ' + route).padEnd(26),
-        String(results[locale + ' ' + route].median_first_render_ms) + ' ms',
+  for (const route of routes) {
+    const samples = [];
+    for (let run = 0; run < runs; run++) {
+      const context = await browser.newContext({
+        viewport: {width: 1280, height: 900},
+        reducedMotion: 'reduce',
+        serviceWorkers: 'block',
+      });
+      await context.route('**/*', request =>
+        new URL(request.request().url()).origin === site.origin ? request.continue() : request.abort('blockedbyclient'),
       );
+      if (!publicRoutes.has(route)) await context.addCookies([site.cookie]);
+      await context.addInitScript(() => {
+        const done = () => {
+          const heading = document.querySelector('#content h1, main h1');
+          if (
+            heading &&
+            document.documentElement.lang === 'en' &&
+            !document.querySelector('#route-loading') &&
+            !window.__firstRender
+          )
+            window.__firstRender = performance.now();
+        };
+        new MutationObserver(done).observe(document, {
+          subtree: true,
+          childList: true,
+          characterData: true,
+          attributes: true,
+        });
+      });
+      const page = await context.newPage(),
+        cdp = await context.newCDPSession(page);
+      await cdp.send('Network.enable');
+      await cdp.send('Network.emulateNetworkConditions', {
+        offline: false,
+        latency: 150,
+        downloadThroughput: (1.6 * 1024 * 1024) / 8,
+        uploadThroughput: (750 * 1024) / 8,
+      });
+      await cdp.send('Emulation.setCPUThrottlingRate', {rate: 4});
+      const types = new Map(),
+        transferred = {};
+      cdp.on('Network.responseReceived', event => types.set(event.requestId, event.type));
+      cdp.on('Network.loadingFinished', event => {
+        const type = types.get(event.requestId) ?? 'other';
+        transferred[type] = (transferred[type] ?? 0) + event.encodedDataLength;
+      });
+      await page.goto(site.origin + route, {waitUntil: 'load', timeout: 120000});
+      await page.waitForFunction(() => window.__firstRender, null, {timeout: 120000, polling: 50}).catch(() => {});
+      await page.waitForLoadState('networkidle', {timeout: 120000}).catch(() => {});
+      const firstRender = await page.evaluate(() => window.__firstRender ?? null);
+      samples.push({first_render_ms: firstRender === null ? null : Math.round(firstRender), transferred});
+      await context.close();
     }
+    const times = samples
+      .map(sample => sample.first_render_ms)
+      .filter(value => value !== null)
+      .sort((a, b) => a - b);
+    results['en ' + route] = {median_first_render_ms: times[Math.floor(times.length / 2)] ?? null, samples};
+    console.log(('en ' + route).padEnd(26), String(results['en ' + route].median_first_render_ms) + ' ms');
+  }
 } finally {
   await browser.close();
   await site.close();

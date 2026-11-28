@@ -28,7 +28,6 @@ const preview = () => ({
 function fixture(
   request = async args => (args.action === 'preview_allocation_plan' ? preview() : {id: 'draft/id'}),
   snap = false,
-  language = 'en',
 ) {
   const bindings = new Map(),
     nodes = new Map(),
@@ -62,10 +61,6 @@ function fixture(
     recordDetails: (data, label) => '<details><summary>' + label + '</summary>' + JSON.stringify(data) + '</details>',
   });
   new Script(readFileSync('web/localization.js', 'utf8')).runInContext(context);
-  if (language === 'ar') {
-    context.arabic = JSON.parse(readFileSync('web/locales/ar.json', 'utf8'));
-    new Script('uiLocale="ar";uiMessages=new Map(Object.entries(arabic))').runInContext(context);
-  }
   new Script(readFileSync('web/report-quality.js', 'utf8')).runInContext(context);
   new Script(
     readFileSync(path.join(process.env.AMCP_TEST_WEB_ROOT ?? 'web', 'report-allocation.js'), 'utf8'),
@@ -90,80 +85,72 @@ function fixture(
     create: () => bindings.get('#allocation-create-plan')(),
   };
 }
-test('Snapchat allocation preview identifies ad-squad/parent and confirms the same native request in English and Arabic', async () => {
-  for (const language of ['en', 'ar']) {
-    const p = {
-      ...preview(),
-      gateway: 'snapchat_native_action',
-      parent_campaign_id: 'parent',
-      targets: preview().targets.map(t => ({
-        ...t,
-        campaign_id: 'parent',
-        entity_id: 'squad',
-        budget_resource: '/v1/campaigns/parent/adsquads/squad',
-      })),
-    };
-    const f = fixture(async args => (args.action === 'preview_allocation_plan' ? p : {id: 'draft/id'}), true, language);
-    f.node('#allocation-conversion').value = 'equal_daily';
-    await f.preview();
-    const html = f.node('#allocation-plan-result').innerHTML;
-    assert.match(html, /squad/);
-    assert.match(html, /parent/);
-    assert.match(html, language === 'ar' ? /مجموعة إعلانية/ : /Ad squad/);
-    f.confirm(async args => {
-      assert.match(args.consequence, /Snapchat/);
-      assert.doesNotMatch(args.consequence, /Google/);
-      return true;
-    });
-    await f.create();
-    assert.equal(f.calls[1].args.action, 'create_allocation_plan');
-    assert.equal(f.calls[1].args.preview_id, 'original');
-  }
+test('Snapchat allocation preview identifies ad-squad/parent and confirms the same native request', async () => {
+  const p = {
+    ...preview(),
+    gateway: 'snapchat_native_action',
+    parent_campaign_id: 'parent',
+    targets: preview().targets.map(t => ({
+      ...t,
+      campaign_id: 'parent',
+      entity_id: 'squad',
+      budget_resource: '/v1/campaigns/parent/adsquads/squad',
+    })),
+  };
+  const f = fixture(async args => (args.action === 'preview_allocation_plan' ? p : {id: 'draft/id'}), true);
+  f.node('#allocation-conversion').value = 'equal_daily';
+  await f.preview();
+  const html = f.node('#allocation-plan-result').innerHTML;
+  assert.match(html, /squad/);
+  assert.match(html, /parent/);
+  assert.match(html, /Ad squad/);
+  f.confirm(async args => {
+    assert.match(args.consequence, /Snapchat/);
+    assert.doesNotMatch(args.consequence, /Google/);
+    return true;
+  });
+  await f.create();
+  assert.equal(f.calls[1].args.action, 'create_allocation_plan');
+  assert.equal(f.calls[1].args.preview_id, 'original');
 });
 
 test('LinkedIn budget previews retain exact campaign URNs and decimal currency without labelling them native micros', async () => {
-  for (const language of ['en', 'ar']) {
-    const p = {
-      ...preview(),
-      gateway: 'linkedin_native_action',
-      native_source_references: [{source_hash: 'source'}],
-      targets: preview().targets.map(t => ({
-        ...t,
-        entity_id: 'urn:li:sponsoredCampaign:9007199254740993',
-        campaign_id: '9007199254740993',
-        parent: {id: '400'},
-        daily_budget: '62.500001',
-        daily_budget_micros: '62500001',
-      })),
-    };
-    const f = fixture(
-      async args => (args.action === 'preview_allocation_plan' ? p : {id: 'draft/id'}),
-      'linkedin',
-      language,
-    );
-    f.node('#allocation-conversion').value = 'equal_daily';
-    await f.preview();
-    const html = f.node('#allocation-plan-result').innerHTML;
-    assert.match(html, /9007199254740993/);
-    assert.match(html, /62\.500001/);
-    assert.match(html, /400/);
-    assert.match(html, language === 'ar' ? /المبلغ العشري المرسل للمنصة/ : /Native decimal amount/);
-    assert.doesNotMatch(html, /62500001|micros/);
-    assert.match(html, /&lt;img src=x>/);
-    f.confirm(async args => {
-      assert.match(args.consequence, /LinkedIn/);
-      assert.doesNotMatch(args.consequence, /Google|Snapchat/);
-      return true;
-    });
-    await f.create();
-    assert.equal(f.calls[1].args.preview_id, 'original');
-    assert.equal(f.calls[1].args.preview_hash, 'hash');
-  }
+  const p = {
+    ...preview(),
+    gateway: 'linkedin_native_action',
+    native_source_references: [{source_hash: 'source'}],
+    targets: preview().targets.map(t => ({
+      ...t,
+      entity_id: 'urn:li:sponsoredCampaign:9007199254740993',
+      campaign_id: '9007199254740993',
+      parent: {id: '400'},
+      daily_budget: '62.500001',
+      daily_budget_micros: '62500001',
+    })),
+  };
+  const f = fixture(async args => (args.action === 'preview_allocation_plan' ? p : {id: 'draft/id'}), 'linkedin');
+  f.node('#allocation-conversion').value = 'equal_daily';
+  await f.preview();
+  const html = f.node('#allocation-plan-result').innerHTML;
+  assert.match(html, /9007199254740993/);
+  assert.match(html, /62\.500001/);
+  assert.match(html, /400/);
+  assert.match(html, /Native decimal amount/);
+  assert.doesNotMatch(html, /62500001|micros/);
+  assert.match(html, /&lt;img src=x>/);
+  f.confirm(async args => {
+    assert.match(args.consequence, /LinkedIn/);
+    assert.doesNotMatch(args.consequence, /Google|Snapchat/);
+    return true;
+  });
+  await f.create();
+  assert.equal(f.calls[1].args.preview_id, 'original');
+  assert.equal(f.calls[1].args.preview_hash, 'hash');
 });
 
 test('a budget preview that expires during confirmation requires a new current read and never saves a draft', async () => {
   const p = {...preview(), expires_at: Date.now() + 600000},
-    f = fixture(async () => p, 'linkedin', 'ar');
+    f = fixture(async () => p, 'linkedin');
   f.node('#allocation-conversion').value = 'equal_daily';
   await f.preview();
   f.confirm(async () => {
@@ -172,7 +159,7 @@ test('a budget preview that expires during confirmation requires a new current r
   });
   await f.create();
   assert.equal(f.calls.length, 1);
-  assert.match(f.node('#allocation-plan-result').textContent, /انتهت صلاحية معاينة الميزانية/);
+  assert.match(f.node('#allocation-plan-result').textContent, /The budget preview expired/);
 });
 test('allocation draft UI requires explicit conversion, shows exact native amounts and confirms only a local draft', async () => {
   const f = fixture();

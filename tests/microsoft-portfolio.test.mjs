@@ -276,18 +276,16 @@ test('two complete Microsoft reads reconcile: matching collections, then an adde
   assert.equal(changed.provider_mutations, 0);
 });
 
-test('the Portfolio page lists Microsoft accounts and names its money in both languages', () => {
+test('the Portfolio page lists Microsoft accounts and names its money', () => {
   // WEB-07: the Live portfolio page is its own module.
   const source = readFileSync('web/portfolio.js', 'utf8');
   assert.match(source, /accountChoices\(\['google', 'meta', 'linkedin', 'snapchat', 'tiktok', 'x', 'microsoft'\]\)/);
-  const catalog = JSON.parse(readFileSync('web/locales/ar.json', 'utf8'));
   for (const text of [
     'Browse current Google Ads, Meta, LinkedIn, Snapchat, TikTok, X and Microsoft Advertising inventory. Inventory is read-only; provider changes require a separate review.',
     'Microsoft native decimal account-currency amounts · unconverted',
     'The Microsoft inventory changed since the first page. Restart from the first page.',
   ]) {
     assert.ok(source.includes(text) || text.startsWith('The Microsoft'), text);
-    assert.match(catalog[text], /[؀-ۿ]/u, text);
   }
   // The hierarchy follows Google's ad_group naming, so drill-down and URL state work unchanged.
   const ctx = createContext({uiText: s => s, pretty: s => s});
