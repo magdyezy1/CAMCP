@@ -7,7 +7,7 @@ import {accountWorkflowFixture} from './fixtures/account-workflows-ui.mjs';
 import {xImportProduct, xImportInput} from './fixtures/x-catalog-import-data.mjs';
 const plain = value => JSON.parse(JSON.stringify(value));
 async function fixture(product = xImportProduct()) {
-  const f = accountWorkflowFixture('en');
+  const f = accountWorkflowFixture();
   f.context.platforms.push({
     id: 'x',
     gateway: 'x_ads_native_action',

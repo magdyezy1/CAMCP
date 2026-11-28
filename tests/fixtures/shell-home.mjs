@@ -3,8 +3,7 @@
 import fs from 'node:fs';
 import {Script, createContext} from 'node:vm';
 
-const read = file => fs.readFileSync('web/' + file, 'utf8'),
-  catalog = JSON.parse(read('locales/ar.json'));
+const read = file => fs.readFileSync('web/' + file, 'utf8');
 
 export const tick = () => new Promise(resolve => setTimeout(resolve, 0)),
   deferred = () => {
@@ -14,7 +13,7 @@ export const tick = () => new Promise(resolve => setTimeout(resolve, 0)),
   };
 
 /** Home's scripts in a page whose attention panel is a slot we can watch (the fake DOM keeps `content` as a string). */
-export function homePage({locale = 'en'} = {}) {
+export function homePage() {
   const content = {innerHTML: ''},
     slot = {
       isConnected: true,
@@ -31,7 +30,6 @@ export function homePage({locale = 'en'} = {}) {
       Map,
       Set,
       content,
-      catalog,
       document: {addEventListener() {}, querySelector: () => null, querySelectorAll: () => []},
       $: selector => (selector === '#home-attention' ? slot : null),
       esc: value =>
@@ -49,7 +47,6 @@ export function homePage({locale = 'en'} = {}) {
     }),
     run = source => new Script(source).runInContext(context);
   for (const file of ['localization.js', 'routes.js', 'workspace.js', 'work-center.js']) run(read(file));
-  if (locale === 'ar') run('uiLocale = "ar"; uiMessages = new Map(Object.entries(catalog));');
   run(
     'globalThis.draw = value => html`<p>${value}</p>`; globalThis.failed = error => html`<p class="error">${error.message}</p>`;',
   );

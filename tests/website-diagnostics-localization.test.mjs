@@ -38,7 +38,7 @@ test('the website sources are read: the formatter below has their sentences to s
   assert.ok(owned.size > 150, 'sentences read: ' + owned.size);
 });
 test('actual en formatter translates every selected website sentence and retains original authority and native data', () => {
-  const f = accountWorkflowFixture('en');
+  const f = accountWorkflowFixture();
   for (const message of owned) {
     const result = errorResult(
         new MirrorError('WEBSITE_ORIGINAL_CODE', message, {

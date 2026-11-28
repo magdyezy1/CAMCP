@@ -1,6 +1,6 @@
 import {readFileSync} from 'node:fs';
 import {Script, createContext} from 'node:vm';
-export function creativeNativeUsageUi(locale = 'en', request = async () => {}) {
+export function creativeNativeUsageUi(request = async () => {}) {
   const nodes = new Map(),
     bindings = new Map(),
     calls = [];
@@ -50,11 +50,9 @@ export function creativeNativeUsageUi(locale = 'en', request = async () => {}) {
       calls.push({tool, args});
       return request(args);
     },
-    catalog: JSON.parse(readFileSync('web/locales/ar.json', 'utf8')),
   });
   const run = code => new Script(code).runInContext(context);
   run(readFileSync('web/localization.js', 'utf8'));
-  run(`uiLocale=${JSON.stringify(locale)};uiMessages=new Map(${locale === 'ar' ? 'Object.entries(catalog)' : '[]'});`);
   // WEB-07: Creative needs only the paged-list loader (web/work-pages.js), no longer the Operations center.
   run(readFileSync('web/work-pages.js', 'utf8'));
   run(readFileSync('web/creative-library.js', 'utf8'));

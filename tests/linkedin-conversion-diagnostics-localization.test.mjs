@@ -148,7 +148,7 @@ test('all authored conversion diagnostics format bilingually without altering co
     };
   walk(parsers['babel-ts'].parse(source));
   assert.equal(new Set(values.map(v => v.message)).size, 26);
-  const f = accountWorkflowFixture('en');
+  const f = accountWorkflowFixture();
   for (const {message, code} of values) {
     const response = errorResult(
         new MirrorError(code, message, {

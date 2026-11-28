@@ -83,7 +83,7 @@ const har = {
   },
 };
 function setup(locale, options = {}) {
-  const f = accountWorkflowFixture(locale),
+  const f = accountWorkflowFixture(),
     storage = [];
   f.context.location.search = '';
   f.context.location.pathname = '/measurement';

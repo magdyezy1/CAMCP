@@ -31,7 +31,7 @@ async function groupedComparison(t, qualified = false) {
 test('E: a possible hidden variant names the grouped records and the scheduled feed in English and Arabic', async t => {
   const {out, request, preview} = await groupedComparison(t);
   assert.equal(out.items[0].blocked_reason, 'hidden_variant');
-  const ui = accountWorkflowFixture('en');
+  const ui = accountWorkflowFixture();
   ui.context.args = [out, request, preview];
   const html = ui.run('catalogComparisonMarkup(...args)');
   assert.match(html, /scheduled feed/, 'en');

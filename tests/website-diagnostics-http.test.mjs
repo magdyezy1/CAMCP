@@ -72,7 +72,7 @@ for (const c of cases)
         assert.match(result.meta.requestId, uuid);
         assert.notEqual(result.meta.requestId, 'PRIVATE-CLIENT-REFERENCE');
         const original = JSON.stringify(result);
-        const ui = accountWorkflowFixture('en');
+        const ui = accountWorkflowFixture();
         ui.context.response = result;
         ui.context.error = ui.run('requestError(response)');
         const displayed = ui.run('errorMessage(error)');

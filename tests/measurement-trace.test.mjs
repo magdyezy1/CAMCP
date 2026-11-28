@@ -40,7 +40,7 @@ function inspect(f, value) {
   return plain(f.run('measurementTraceInspect(traceInput,{account_id:"123"})'));
 }
 test('en trace retains precise input order, consent inheritance and explicit evidence limits without any call', () => {
-  const f = accountWorkflowFixture('en'),
+  const f = accountWorkflowFixture(),
     out = inspect(f, example());
   assert.equal(out.scope.property_id, '123');
   assert.equal(out.coverage, 'partial');
@@ -57,7 +57,7 @@ test('en trace retains precise input order, consent inheritance and explicit evi
   assert.equal(f.calls.length + f.httpCalls.length, 0);
 });
 test('en identifies declared ordering, storage conflicts and repeated purchase keys without assuming native deduplication', () => {
-  const f = accountWorkflowFixture('en'),
+  const f = accountWorkflowFixture(),
     trace = example();
   trace.steps[0] = {sequence: 1, at_ms: 0, kind: 'event', event_name: 'page_view', test_id: scope.test_id};
   trace.steps[1] = {sequence: 2, at_ms: 10, kind: 'consent_default', consent: {...consent}};
@@ -90,7 +90,7 @@ test('en identifies declared ordering, storage conflicts and repeated purchase k
   assert.equal(f.calls.length + f.httpCalls.length, 0);
 });
 test('en rejects foreign scope, native personal data, ambiguous fields, invalid clocks and unbounded traces', () => {
-  const f = accountWorkflowFixture('en');
+  const f = accountWorkflowFixture();
   const mutations = [
     v => (v.scope.property_id = '999'),
     v => (v.scope.stream_id = 100),
@@ -135,7 +135,7 @@ test('en rejects foreign scope, native personal data, ambiguous fields, invalid 
   assert.equal(f.calls.length + f.httpCalls.length, 0);
 });
 test('en bounded trace inspection preserves drafts and refuses stale paging after identity, input or navigation changes', async () => {
-  const f = accountWorkflowFixture('en');
+  const f = accountWorkflowFixture();
   await f.run('renderMeasurement()');
   const form = f.node('#measurement-trace');
   form.elements.target.value = '0';

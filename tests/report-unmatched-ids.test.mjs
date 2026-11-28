@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {overviewV4Scope} from '../dist/src/overview-v4.js';
 import {row} from './helpers/report-packets.mjs';
 import {reportEngine} from './helpers/report-engine.mjs';
-import {locales, plainText, reportPage} from './helpers/report-page.mjs';
+import {plainText, reportPage} from './helpers/report-page.mjs';
 
 // A selected ID that matched nothing is named (F-L5-27): a mistyped or stale ID narrows a total, and the reader has to
 // be able to tell. The levels answer for the lists they can: an ad ID is matched by ad rows alone.
@@ -80,33 +80,28 @@ test('a source with every selected ID matched carries no unmatched IDs and no wa
   );
 });
 
-for (const locale of locales) {
-  test(`the source card says how many selected IDs matched nothing, and which (${locale})`, async t => {
-    const e = reportEngine(t, {rowsFor});
-    const queued = await e.queue(['campaign', 'ad'], {}, {ad_ids: ['a1', 'mistyped-id', 'stale-id']});
-    await e.worker.once();
-    const report = await e.overview.handle(
-        {action: 'get', id: queued.id, limit: 500, include: {native: true}},
-        e.actor,
-      ),
-      bootstrap = await e.overview.handle({action: 'bootstrap'}, e.actor),
-      view = reportPage(locale, bootstrap),
-      card = plainText(
-        view.call('renderReportSourceHealth(source, platforms, 0, range, report)', {
-          source: report.sources[0],
-          platforms: bootstrap.platforms,
-          range: report.config.date_range,
-          report,
-        }),
-      );
-    const label = view.call("uiText('Selected IDs that matched no returned row ({count}):', {count: uiNumber(2)})");
-    assert.ok(card.includes(label), card);
-    assert.match(card, /mistyped-id/);
-    assert.match(card, /stale-id/);
-    assert.doesNotMatch(card, /a1/, 'an ID that matched is not listed');
-    assert.ok(
-      !card.includes(view.call("uiSourceWarning('2 selected IDs matched no returned row.')")),
-      'the server sentence is not repeated beside the line that shows the IDs',
+test('the source card says how many selected IDs matched nothing, and which (en)', async t => {
+  const e = reportEngine(t, {rowsFor});
+  const queued = await e.queue(['campaign', 'ad'], {}, {ad_ids: ['a1', 'mistyped-id', 'stale-id']});
+  await e.worker.once();
+  const report = await e.overview.handle({action: 'get', id: queued.id, limit: 500, include: {native: true}}, e.actor),
+    bootstrap = await e.overview.handle({action: 'bootstrap'}, e.actor),
+    view = reportPage(bootstrap),
+    card = plainText(
+      view.call('renderReportSourceHealth(source, platforms, 0, range, report)', {
+        source: report.sources[0],
+        platforms: bootstrap.platforms,
+        range: report.config.date_range,
+        report,
+      }),
     );
-  });
-}
+  const label = view.call("uiText('Selected IDs that matched no returned row ({count}):', {count: uiNumber(2)})");
+  assert.ok(card.includes(label), card);
+  assert.match(card, /mistyped-id/);
+  assert.match(card, /stale-id/);
+  assert.doesNotMatch(card, /a1/, 'an ID that matched is not listed');
+  assert.ok(
+    !card.includes(view.call("uiSourceWarning('2 selected IDs matched no returned row.')")),
+    'the server sentence is not repeated beside the line that shows the IDs',
+  );
+});

@@ -58,7 +58,7 @@ const reply = (overrides = {}) => ({
   ...overrides,
 });
 function setup(locale, search = '') {
-  const f = accountWorkflowFixture(locale);
+  const f = accountWorkflowFixture();
   f.context.location.search = search;
   f.context.location.pathname = '/measurement';
   f.context.history = {state: null, replaceState() {}};

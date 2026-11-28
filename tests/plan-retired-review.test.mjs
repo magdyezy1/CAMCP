@@ -2168,7 +2168,7 @@ test('the superseded refusal, K1 and K2 are templates with their values: a page 
   const keys = seen.map(refused => refused.error.message_localization.key);
   assert.equal(new Set(keys).size, 6, 'six templates: ' + keys.length + ' refusals');
   for (const refused of seen) {
-    const f = accountWorkflowFixture('en');
+    const f = accountWorkflowFixture();
     f.context.response = refused;
     f.context.error = f.run('requestError(response)');
     const shown = f.run('uiOwnedError(error)').message;

@@ -29,7 +29,7 @@ const realtimeObservation = () => ({
   captured_at: 2,
 });
 async function submit(locale, out, minutes = '10') {
-  const f = fixture(locale);
+  const f = fixture();
   f.respond(() => out);
   await f.run('renderMeasurement()');
   const form = f.node('#measurement-event-identity');
@@ -87,7 +87,7 @@ test('a realtime request refuses a response without the realtime labels or with 
 });
 
 test('the core report form is unchanged: no mode or minutes are sent and a realtime response is refused', async () => {
-  const f = fixture('en');
+  const f = fixture();
   f.respond(() => realtimeObservation());
   await f.run('renderMeasurement()');
   await f.bindings.get('#measurement-event-identity')(f.node('#measurement-event-identity'));
@@ -113,7 +113,7 @@ test('a realtime handoff link prefills the minute window and mode without readin
     minutes: '10',
     expected_count: '2',
   });
-  const f = fixture('en');
+  const f = fixture();
   f.context.location.search = '?' + original;
   await f.run('renderMeasurement()');
   const form = f.node('#measurement-event-identity');
@@ -129,7 +129,7 @@ test('a realtime handoff link prefills the minute window and mode without readin
     p => p.set('date_from', '2026-10-01'),
     p => p.set('mode', 'event_trace'),
   ]) {
-    const g = fixture('en'),
+    const g = fixture(),
       p = new URLSearchParams(original);
     change(p);
     g.context.location.search = '?' + p;

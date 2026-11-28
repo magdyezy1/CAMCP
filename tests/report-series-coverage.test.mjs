@@ -53,7 +53,7 @@ test('a series point calculated from fewer units than it has carries its coverag
 
 test('en: the sparkline draws a v4 series, leaves the short week off the line and says so', async t => {
   const {report, bootstrap} = await threeWeeks(t),
-    view = reportPage('en', bootstrap),
+    view = reportPage(bootstrap),
     svg = view.call('reportSparkline(g)', {g: report.window_summary[0]});
   assert.match(svg, /^<svg class="report-sparkline"/, 'a v4 series is drawn');
   // The two whole weeks are points of their own, with the short week between them outside the line.
@@ -67,7 +67,7 @@ test('en: the sparkline draws a v4 series, leaves the short week off the line an
   assert.equal(/\b30\b/.test(label), false, 'the partial 30 is neither the lowest nor the highest');
   assert.ok(
     label.includes(
-      view.text('Hollow marks are periods calculated from some of their rows only: {count}.').replace('{count}', '1'),
+      'Hollow marks are periods calculated from some of their rows only: {count}.'.replace('{count}', '1'),
     ),
     label,
   );
@@ -75,7 +75,7 @@ test('en: the sparkline draws a v4 series, leaves the short week off the line an
 
 test('a series of decimal text with no short period is a line, and a single whole period draws nothing', async t => {
   const {bootstrap} = await threeWeeks(t),
-    view = reportPage('en', bootstrap),
+    view = reportPage(bootstrap),
     series = spends => ({
       currency: 'USD',
       series: spends.map((spend, index) => ({date_from: `2026-09-0${index + 1}`, spend})),
@@ -95,7 +95,7 @@ test('a series of decimal text with no short period is a line, and a single whol
 });
 
 test('the report pack draws the click-through chart of a v4 report and states the coverage of a short figure', async () => {
-  const f = reportPage('en', {platforms: [], metrics: {}}),
+  const f = reportPage({platforms: [], metrics: {}}),
     source = readFileSync('web/evidence-workflows.js', 'utf8');
   f.run(source.slice(source.indexOf('function reportPackBody('), source.indexOf('async function renderReportPack(')));
   const summary = {

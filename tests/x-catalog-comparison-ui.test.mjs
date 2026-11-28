@@ -8,7 +8,7 @@ const plain = value => JSON.parse(JSON.stringify(value));
 async function fixture(options = {}) {
   const native = xCatalogComparisonFixture({writable: true, ...options});
   delete native.items[9001][2].image_link;
-  const ui = accountWorkflowFixture('en');
+  const ui = accountWorkflowFixture();
   ui.context.platforms.push({
     id: 'x',
     gateway: 'x_ads_native_action',

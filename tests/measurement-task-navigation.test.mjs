@@ -14,7 +14,7 @@ const plain = value => JSON.parse(JSON.stringify(value)),
     ['measurement-section-' + id + '-return', 'measurement-task-heading'],
   ]);
 function setup(locale) {
-  const f = accountWorkflowFixture(locale),
+  const f = accountWorkflowFixture(),
     focuses = [],
     scrolls = [];
   f.context.platforms.find(p => p.id === 'linkedin').connections[0].id = conversionMetadataConnectionId;

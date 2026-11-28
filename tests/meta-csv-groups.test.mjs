@@ -71,7 +71,7 @@ test('X and unknown destinations reject group CSV or mapping without coercing or
   f.context.settings.gateway = 'foreign_native_action';
   assert.throws(() => f.run('selectedCatalogSource(parseProductCSVTable(supplier),settings)'), /exact account/);
   assert.equal(f.calls.length, 0);
-  const current = accountWorkflowFixture('en'),
+  const current = accountWorkflowFixture(),
     form = current.node('#catalog-import');
   current.context.platforms.push({
     id: 'x',
@@ -86,7 +86,7 @@ test('X and unknown destinations reject group CSV or mapping without coercing or
 });
 
 test('English and Arabic canonical and supplier group forms preview exact native payloads and clear changed destination columns', async t => {
-  const f = accountWorkflowFixture('en'),
+  const f = accountWorkflowFixture(),
     server = catalogServer(),
     form = f.node('#catalog-import');
   t.after(() => server.close());

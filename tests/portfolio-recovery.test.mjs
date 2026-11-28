@@ -73,7 +73,7 @@ test('inventory-specific guidance leaves input corrections, provider failures an
 test('shared locale gate requires the authored inventory remedy and both formatters keep the original envelope', () => {
   const required = inspectSharedRecoveryHints(fs.readFileSync('src/errors.ts', 'utf8'), 'src/errors.ts');
   assert.ok(required.has(hint));
-  const f = accountWorkflowFixture('en'),
+  const f = accountWorkflowFixture(),
     result = errorResult(
       new MirrorError('PORTFOLIO_INVALID_RESPONSE', 'Google returned an invalid account currency.'),
       'inventory-original-reference',

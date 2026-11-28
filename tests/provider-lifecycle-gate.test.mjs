@@ -438,7 +438,7 @@ test('Commerce hides the WooCommerce panels and source while it is parked; an ad
     {label: 'Store', store_origin: 'https://store.example.test', connection_id: 'wc-1', account_id: 'wc_1'},
   ];
   // Parked, no stored connection: nothing of WooCommerce, and the import offers only the CSV source.
-  const f = accountWorkflowFixture('en');
+  const f = accountWorkflowFixture();
   f.context.session.workspaceRole = 'owner';
   f.context.providersNotOffered = ['woocommerce'];
   await f.run('renderCommerce()');
@@ -449,7 +449,7 @@ test('Commerce hides the WooCommerce panels and source while it is parked; an ad
   assert.match(html, /id="catalog-import"/, 'the reviewed import stays');
   assert.equal(f.calls.length, 0);
   // Parked with a stored connection: an administrator sees only its removal, with the reason.
-  const s = accountWorkflowFixture('en');
+  const s = accountWorkflowFixture();
   s.context.session.workspaceRole = 'owner';
   s.context.providersNotOffered = ['woocommerce'];
   s.context.commerceSources = stored;
@@ -477,7 +477,7 @@ test('Commerce hides the WooCommerce panels and source while it is parked; an ad
   assert.equal(s.httpCalls.length, 1);
   assert.match(s.node('#woo-remove-result').innerHTML, /id="woo-remove-heading"/);
   // A member who is not an administrator sees no store panel at all.
-  const viewer = accountWorkflowFixture('en');
+  const viewer = accountWorkflowFixture();
   viewer.context.providersNotOffered = ['woocommerce'];
   viewer.context.commerceSources = stored;
   await viewer.run('renderCommerce()');

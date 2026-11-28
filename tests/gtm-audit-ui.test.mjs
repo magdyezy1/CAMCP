@@ -127,7 +127,7 @@ test('en MSR-01 published vs draft consent view filters the comparison without a
 });
 
 test('MSR-01 malformed comparisons and container-only audits never render an unverified diff', async () => {
-  const f = accountWorkflowFixture('en');
+  const f = accountWorkflowFixture();
   const broken = structuredClone(audit);
   broken.configuration.consent_diff.rows[0].state = 'verified';
   f.respond(() => broken);

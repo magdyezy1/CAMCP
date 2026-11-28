@@ -37,7 +37,7 @@ function inspect(f, value, streams) {
 const codes = out => out.findings.map(f => f.code + '@' + f.step);
 
 test('en MSR-03 v2 applies the most specific regional default and merges undeclared types', () => {
-  const f = accountWorkflowFixture('en'),
+  const f = accountWorkflowFixture(),
     steps = [
       {sequence: 1, at_ms: 0, kind: 'consent_default', consent: all('denied')},
       {sequence: 2, at_ms: 0, kind: 'consent_default', region: ['US'], consent: {analytics_storage: 'granted'}},
@@ -73,7 +73,7 @@ test('en MSR-03 v2 applies the most specific regional default and merges undecla
 });
 
 test('en MSR-03 v2 keeps a regional default unknown when the visitor region is undeclared', () => {
-  const f = accountWorkflowFixture('en'),
+  const f = accountWorkflowFixture(),
     out = inspect(
       f,
       trace(
@@ -100,7 +100,7 @@ test('en MSR-03 v2 keeps a regional default unknown when the visitor region is u
 });
 
 test('en MSR-03 v2 reports a default after an update as ordering_ambiguous, never a conflict', () => {
-  const f = accountWorkflowFixture('en'),
+  const f = accountWorkflowFixture(),
     steps = [
       {sequence: 1, at_ms: 0, kind: 'consent_default', consent: all('denied')},
       {sequence: 2, at_ms: 10, kind: 'consent_update', consent: {analytics_storage: 'granted'}},
@@ -119,7 +119,7 @@ test('en MSR-03 v2 reports a default after an update as ordering_ambiguous, neve
 });
 
 test('en MSR-03 v2 wait_for_update leaves events inside the wait window unknown', () => {
-  const f = accountWorkflowFixture('en'),
+  const f = accountWorkflowFixture(),
     out = inspect(
       f,
       trace([
@@ -139,7 +139,7 @@ test('en MSR-03 v2 wait_for_update leaves events inside the wait window unknown'
 });
 
 test('en MSR-03 the hash of an empty transaction ID is flagged in v1 and v2', () => {
-  const f = accountWorkflowFixture('en'),
+  const f = accountWorkflowFixture(),
     purchase = (sequence, extra) => event(sequence, sequence * 10, {event_name: 'purchase', ...extra});
   const v1 = inspect(
     f,
@@ -177,7 +177,7 @@ test('en MSR-03 the hash of an empty transaction ID is flagged in v1 and v2', ()
 });
 
 test('en MSR-03 declared storage-write observations are rendered as their own columns', () => {
-  const f = accountWorkflowFixture('en'),
+  const f = accountWorkflowFixture(),
     out = inspect(
       f,
       trace(
@@ -204,7 +204,7 @@ test('en MSR-03 declared storage-write observations are rendered as their own co
 });
 
 test('en MSR-03 v2 refuses malformed regions, waits and empty-ID declarations; v1 stays strict', () => {
-  const f = accountWorkflowFixture('en'),
+  const f = accountWorkflowFixture(),
     base = () =>
       trace([
         {sequence: 1, at_ms: 0, kind: 'consent_default', consent: all('denied'), region: ['US']},
@@ -273,7 +273,7 @@ test('en MSR-03 v2 refuses malformed regions, waits and empty-ID declarations; v
 });
 
 test('en MSR-03 the trace stream is compared with synchronized data streams without a request', async () => {
-  const f = accountWorkflowFixture('en'),
+  const f = accountWorkflowFixture(),
     value = trace([event(1, 0)], null, 1),
     t = text => f.run('uiText(' + JSON.stringify(text) + ')');
   assert.deepEqual(inspect(f, value).stream_check, {state: 'inventory_unavailable', stream_type: null});
@@ -312,7 +312,7 @@ test('en MSR-03 the trace stream is compared with synchronized data streams with
 });
 
 test('en MSR-03 a pasted trace over 128 KiB reports its size instead of invalid JSON', async () => {
-  const f = accountWorkflowFixture('en');
+  const f = accountWorkflowFixture();
   await f.run('renderMeasurement()');
   // The field no longer truncates a paste at the parser's limit, which used to surface as "Use valid JSON".
   const limit = Number(/name="trace"[^>]*maxlength="(\d+)"/.exec(f.node('content').innerHTML)[1]);

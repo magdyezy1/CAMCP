@@ -109,7 +109,7 @@ test('B: an X comparison handoff preselects its X account and catalog; old Meta 
 });
 
 async function metaComparison(locale, mutate) {
-  const f = accountWorkflowFixture(locale),
+  const f = accountWorkflowFixture(),
     products = structuredClone(catalogComparisonInput.products);
   const source =
     'retailer_id,name,price,currency,image_url\n' +

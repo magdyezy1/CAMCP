@@ -10,7 +10,7 @@ offerParkedProviders('woocommerce');
 
 const plain = value => JSON.parse(JSON.stringify(value));
 async function fixture(locale = 'en', search = '') {
-  const f = accountWorkflowFixture(locale),
+  const f = accountWorkflowFixture(),
     backend = wooInventoryBrowserFixture();
   let evidence;
   try {

@@ -39,7 +39,7 @@ for (const kind of ['administrator', 'reviewer'])
       assert.equal(site.logs[0].code, 'STORAGE_FULL');
       assert.equal(site.logs[0].requestId, body.meta.requestId);
       assert.deepEqual(site.logs[0].database, {result_code: 13, primary_code: 13, name: 'SQLITE_FULL'});
-      const ui = accountWorkflowFixture('en');
+      const ui = accountWorkflowFixture();
       ui.context.response = body;
       const text = ui.run('errorMessage(requestError(response))');
       assert.ok(text.includes(message));

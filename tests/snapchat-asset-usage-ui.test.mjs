@@ -46,14 +46,14 @@ const result = (extra = {}) => ({
   ...extra,
 });
 function mounted(request) {
-  const f = creativeNativeUsageUi('en', request);
+  const f = creativeNativeUsageUi(request);
   f.context.asset = structuredClone(asset);
   f.context.active = () => true;
   f.run('mountCreativeNativeReferences(asset,active)');
   return f;
 }
 test('bilingual Snapchat table keeps exact creative/media identities and separate native statuses without inventing ad hierarchy', () => {
-  const f = creativeNativeUsageUi('en');
+  const f = creativeNativeUsageUi();
   f.context.result = result();
   const html = f.run('creativeNativeReferenceRows(result)');
   assert.match(html, /&lt;native creative&gt;/);
@@ -69,7 +69,7 @@ test('bilingual Snapchat table keeps exact creative/media identities and separat
   assert.match(f.run('creativeNativeReferenceRows(result)'), /No literal top-snap reference/);
 });
 test('Snapchat handoffs restore only the exact original qualified bound and require an explicit read', async () => {
-  const f = creativeNativeUsageUi('en', args => result({selected_limit: args.limit}));
+  const f = creativeNativeUsageUi(args => result({selected_limit: args.limit}));
   f.context.asset = structuredClone(asset);
   f.context.active = () => true;
   f.context.location.search = '?asset_id=asset-147&reference_view=snapchat_top_snap&reference_limit=200';

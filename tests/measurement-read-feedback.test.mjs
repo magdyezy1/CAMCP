@@ -5,7 +5,7 @@ import {accountWorkflowFixture} from './fixtures/account-workflows-ui.mjs';
 import {measurementReadRefusalFixture} from './fixtures/measurement-read-refusal-data.mjs';
 const forms = {events: 'measurement-events', identity: 'measurement-event-identity'};
 async function setup(kind, locale = 'en', connectionId = 'ga4-login') {
-  const f = accountWorkflowFixture(locale),
+  const f = accountWorkflowFixture(),
     id = forms[kind];
   f.context.platforms.find(platform => platform.id === 'ga4').connections[0].id = connectionId;
   await f.run('renderMeasurement()');

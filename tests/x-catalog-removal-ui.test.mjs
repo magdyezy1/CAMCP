@@ -6,7 +6,7 @@ import {catalogIngestion} from '../dist/src/catalog-ingestion.js';
 
 async function fixture(t) {
   const native = xCatalogRemovalFixture(t),
-    ui = accountWorkflowFixture('en');
+    ui = accountWorkflowFixture();
   ui.context.platforms.push({
     id: 'x',
     gateway: 'x_ads_native_action',

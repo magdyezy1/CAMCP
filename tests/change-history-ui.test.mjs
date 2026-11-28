@@ -56,7 +56,7 @@ function history(rows, overrides = {}) {
   };
 }
 async function page(locale, respond, dates = {date_from: from, date_to: to}) {
-  const f = fixture(locale);
+  const f = fixture();
   f.respond(respond);
   await f.run('renderPortfolio()');
   const form = f.node('#change-history');

@@ -51,7 +51,7 @@ const cases = {
 test('the workbook words the cross-level check of a source as the report page does', async t => {
   for (const [name, rowsFor] of Object.entries(cases)) {
     const {stored, report, bootstrap} = await check(t, rowsFor),
-      view = reportPage('en', bootstrap),
+      view = reportPage(bootstrap),
       {lines} = await workbookLines(stored);
     assert.ok(lines.length, name);
     assert.deepEqual(lines, pageLines(view, report), name);
@@ -101,10 +101,7 @@ test('a level that is partial or failed gives its reason in words', async t => {
     (await workbookLines(failed.stored)).lines[0],
     'Spend, Impressions, and Clicks / taps / swipes cannot be compared between Campaign and Ad rows: a level could not be collected.',
   );
-  assert.deepEqual(
-    (await workbookLines(failed.stored)).lines,
-    pageLines(reportPage('en', failed.bootstrap), failed.report),
-  );
+  assert.deepEqual((await workbookLines(failed.stored)).lines, pageLines(reportPage(failed.bootstrap), failed.report));
 });
 
 test('the percentage is cut from the decimal text, exactly as the page cuts it', async () => {

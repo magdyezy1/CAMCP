@@ -14,7 +14,7 @@ const plain = value => JSON.parse(JSON.stringify(value));
 async function page(locale) {
   const native = xCatalogComparisonFixture({writable: true, tenant: 'synthetic-x-listed-ui-' + locale});
   native.items[9001].push(product(4, {item_group_id: 'group-4'}));
-  const ui = accountWorkflowFixture(locale);
+  const ui = accountWorkflowFixture();
   ui.context.platforms.push({
     id: 'x',
     gateway: 'x_ads_native_action',

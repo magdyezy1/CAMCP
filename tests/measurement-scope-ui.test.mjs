@@ -5,7 +5,7 @@ import {accountWorkflowFixture} from './fixtures/account-workflows-ui.mjs';
 // MSR-02: one measurement scope, inventory pickers, the audit's own discovery lists, consistent empty states and the
 // Google Ads conversion goals task. Every case runs the actual website module; choosing never starts a read.
 function setup(locale = 'en', search = '') {
-  const f = accountWorkflowFixture(locale),
+  const f = accountWorkflowFixture(),
     urls = [];
   f.context.location.search = search;
   f.context.location.pathname = '/measurement';

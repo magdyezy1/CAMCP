@@ -10,7 +10,7 @@ import {offerParkedProviders} from './helpers/parked-providers.mjs';
 offerParkedProviders('woocommerce');
 const plain = v => JSON.parse(JSON.stringify(v));
 async function fixture() {
-  const f = accountWorkflowFixture('en'),
+  const f = accountWorkflowFixture(),
     backend = wooSourceFixture();
   let evidence;
   try {

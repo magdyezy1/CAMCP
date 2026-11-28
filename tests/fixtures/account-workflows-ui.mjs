@@ -3,7 +3,7 @@ import {createContext, Script} from 'node:vm';
 const plain = value => JSON.parse(JSON.stringify(value));
 export const accountWorkflowCSV =
   'retailer_id,name,price,currency,image_url\r\n001,Home,0012.34,SAR,https://example.test/image.png\r\n';
-export function accountWorkflowFixture(locale = 'en') {
+export function accountWorkflowFixture() {
   const nodes = new Map(),
     bindings = new Map(),
     calls = [],
@@ -213,11 +213,9 @@ export function accountWorkflowFixture(locale = 'en') {
     blank: String,
     recordDetails: value => JSON.stringify(value).replaceAll('<', '&lt;').replaceAll('>', '&gt;'),
     reviewTable: JSON.stringify,
-    catalog: JSON.parse(readFileSync('web/locales/ar.json', 'utf8')),
   });
   const run = s => new Script(s).runInContext(context);
   run(readFileSync('web/localization.js', 'utf8'));
-  run(`uiLocale=${JSON.stringify(locale)};uiMessages=new Map(${locale === 'ar' ? 'Object.entries(catalog)' : '[]'});`);
   const appSource = readFileSync('web/app.js', 'utf8'),
     appStart = appSource.indexOf('function requestError('),
     appEnd = appSource.indexOf("const content = $('#content')", appStart);

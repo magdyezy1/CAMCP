@@ -18,7 +18,7 @@ test('the portfolio sources are read: the formatter below has their sentences to
   assert.ok(owned.size > 100, 'sentences read: ' + owned.size);
 });
 test('actual en formatter translates owned portfolio copy while retaining envelopes, hints, references and native values', () => {
-  const f = accountWorkflowFixture('en');
+  const f = accountWorkflowFixture();
   for (const message of owned) {
     const result = errorResult(
         new MirrorError('PORTFOLIO_INVALID_RESPONSE', message, {
@@ -76,7 +76,7 @@ for (const provider of ['google', 'meta', 'linkedin', 'snapchat', 'tiktok', 'x']
         assert.equal(f.store.documents(f.actor.tenantId, 'campaign_plan').length, 0);
         assert.equal(f.store.documents(f.actor.tenantId, 'write_review').length, 0);
         const before = JSON.stringify(result);
-        const ui = accountWorkflowFixture('en');
+        const ui = accountWorkflowFixture();
         ui.context.response = result;
         ui.context.error = ui.run('requestError(response)');
         const text = ui.run('errorMessage(error)');

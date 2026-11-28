@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {MirrorError} from '../dist/src/errors.js';
 import {row} from './helpers/report-packets.mjs';
 import {reportEngine} from './helpers/report-engine.mjs';
-import {locales, plainText, reportPage} from './helpers/report-page.mjs';
+import {plainText, reportPage} from './helpers/report-page.mjs';
 
 // What a source says when some, or all, of its levels failed (F-L5-10, F-L5-30): the source is failed only when every
 // level it was asked for failed, a partial source names the levels that did, and a failed level says why a comparison
@@ -98,63 +98,59 @@ test('a comparison with a failed level says the level failed and names the failu
   assert.ok(reasons.every(item => item.unavailable_reason === 'level_failed'));
 });
 
-for (const locale of locales) {
-  test(`the page draws a partial source with its failed level, and excludes only a wholly failed source (${locale})`, async t => {
-    const e = reportEngine(t, {
-      accounts: ['100', '200', '300'],
-      rowsFor,
-      // 100 loses its ad level, 200 every level, 300 only its campaign level.
-      fail: source =>
-        source.account_id === '200' ||
-        (source.account_id === '100' && source.level === 'ad') ||
-        (source.account_id === '300' && source.level === 'campaign')
-          ? refused()
-          : undefined,
-    });
-    const sources = ['100', '200', '300'].map(account_id => ({
-      ...e.config.sources[0],
-      account_id,
-      levels: ['campaign', 'adset', 'ad'],
-      report_options: {complete_window: true},
-    }));
-    const queued = await e.queue(['campaign'], {sources});
-    await e.worker.once();
-    const report = await e.overview.handle(
-        {action: 'get', id: queued.id, limit: 500, include: {native: true}},
-        e.actor,
-      ),
-      bootstrap = await e.overview.handle({action: 'bootstrap'}, e.actor),
-      view = reportPage(locale, bootstrap);
-    assert.equal(report.state, 'partial');
-    const [partial, failed, campaignLost] = report.sources;
-    assert.equal(partial.error, undefined);
-    assert.equal(failed.error.code, 'PLATFORM_ERROR');
-    const excludes = plainText(view.call('reportSummaryExcludes(report)', {report}));
-    assert.match(excludes, /200/, 'the wholly failed account is named');
-    assert.doesNotMatch(excludes, /100|300/, 'an account that only lost a level keeps its rows in the totals');
-    const platforms = bootstrap.platforms;
-    const card = (source, index) =>
-      plainText(
-        view.call('renderReportSourceHealth(source, platforms, index, range, report)', {
-          source,
-          platforms,
-          index,
-          range: report.config.date_range,
-          report,
-        }),
-      );
-    const partialCard = card(partial, 0),
-      failedCard = card(failed, 1),
-      named = view
-        .text('These levels could not be collected: {levels}.')
-        .replace('{levels}', view.call("reportLevelName('meta', 'ad')"));
-    assert.ok(partialCard.includes(named), partialCard);
-    assert.match(partialCard, /PLATFORM_ERROR/, 'the failed level carries its own error');
-    assert.doesNotMatch(partialCard, new RegExp(view.text('Source failed')));
-    assert.match(failedCard, new RegExp(view.text('Source failed')));
-    assert.ok(!failedCard.includes(named), 'a failed source shows its error, not a list of levels');
-    const lostCard = card(campaignLost, 2);
-    assert.match(lostCard, /PLATFORM_ERROR/);
-    assert.doesNotMatch(lostCard, new RegExp(view.text('Source failed')));
+test('the page draws a partial source with its failed level, and excludes only a wholly failed source (en)', async t => {
+  const e = reportEngine(t, {
+    accounts: ['100', '200', '300'],
+    rowsFor,
+    // 100 loses its ad level, 200 every level, 300 only its campaign level.
+    fail: source =>
+      source.account_id === '200' ||
+      (source.account_id === '100' && source.level === 'ad') ||
+      (source.account_id === '300' && source.level === 'campaign')
+        ? refused()
+        : undefined,
   });
-}
+  const sources = ['100', '200', '300'].map(account_id => ({
+    ...e.config.sources[0],
+    account_id,
+    levels: ['campaign', 'adset', 'ad'],
+    report_options: {complete_window: true},
+  }));
+  const queued = await e.queue(['campaign'], {sources});
+  await e.worker.once();
+  const report = await e.overview.handle({action: 'get', id: queued.id, limit: 500, include: {native: true}}, e.actor),
+    bootstrap = await e.overview.handle({action: 'bootstrap'}, e.actor),
+    view = reportPage(bootstrap);
+  assert.equal(report.state, 'partial');
+  const [partial, failed, campaignLost] = report.sources;
+  assert.equal(partial.error, undefined);
+  assert.equal(failed.error.code, 'PLATFORM_ERROR');
+  const excludes = plainText(view.call('reportSummaryExcludes(report)', {report}));
+  assert.match(excludes, /200/, 'the wholly failed account is named');
+  assert.doesNotMatch(excludes, /100|300/, 'an account that only lost a level keeps its rows in the totals');
+  const platforms = bootstrap.platforms;
+  const card = (source, index) =>
+    plainText(
+      view.call('renderReportSourceHealth(source, platforms, index, range, report)', {
+        source,
+        platforms,
+        index,
+        range: report.config.date_range,
+        report,
+      }),
+    );
+  const partialCard = card(partial, 0),
+    failedCard = card(failed, 1),
+    named = 'These levels could not be collected: {levels}.'.replace(
+      '{levels}',
+      view.call("reportLevelName('meta', 'ad')"),
+    );
+  assert.ok(partialCard.includes(named), partialCard);
+  assert.match(partialCard, /PLATFORM_ERROR/, 'the failed level carries its own error');
+  assert.doesNotMatch(partialCard, new RegExp('Source failed'));
+  assert.match(failedCard, new RegExp('Source failed'));
+  assert.ok(!failedCard.includes(named), 'a failed source shows its error, not a list of levels');
+  const lostCard = card(campaignLost, 2);
+  assert.match(lostCard, /PLATFORM_ERROR/);
+  assert.doesNotMatch(lostCard, new RegExp('Source failed'));
+});

@@ -94,7 +94,7 @@ for (const [name, c] of Object.entries(cases))
   test(`${name}: an Arabic page shows a refusal of two violations with no English sentence, and an English page shows it as written`, () => {
     const response = refusal(c.refuse),
       {message, next_action} = response.error;
-    const f = accountWorkflowFixture('en');
+    const f = accountWorkflowFixture();
     f.context.response = response;
     f.context.error = f.run('requestError(response)');
     const shown = f.run('errorMessage(error)');
@@ -119,7 +119,7 @@ test('one violation reads as it always did, in both languages, and the remedy of
   assert.equal(details.violations_count, undefined);
   assert.equal(response.error.message_localization, undefined);
   assert.notEqual(next_action, refusal(cases.create.refuse).error.next_action);
-  const f = accountWorkflowFixture('en');
+  const f = accountWorkflowFixture();
   f.context.response = response;
   f.context.error = f.run('requestError(response)');
   assert.equal(f.run('errorParts(error)').message, message);

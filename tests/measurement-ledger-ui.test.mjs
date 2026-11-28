@@ -81,7 +81,7 @@ function ga4Reply() {
   };
 }
 function setup(locale, search = '') {
-  const f = accountWorkflowFixture(locale),
+  const f = accountWorkflowFixture(),
     urls = [];
   f.context.location.search = search;
   f.context.location.pathname = '/measurement';

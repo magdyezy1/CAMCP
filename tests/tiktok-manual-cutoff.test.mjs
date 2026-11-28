@@ -693,7 +693,7 @@ test('the refusals of a campaign create, an ad group create and a clone are thre
   for (const [what, e] of refusals) {
     if (shownKeys.has(e.localization.key)) continue;
     shownKeys.add(e.localization.key);
-    const f = accountWorkflowFixture('en');
+    const f = accountWorkflowFixture();
     f.context.stepError = errorResult(e, 'synthetic-reference-0002', 0).error;
     const shown = f.run('uiOwnedError(stepError)').message,
       expected = e.localization.key.replace(/\{([a-zA-Z_]+)\}/g, (_, k) => String(e.localization.values[k]));
@@ -709,7 +709,7 @@ test('the purchases pack’s refusal is a fixed sentence whose whole text has an
   assertRefused(pack, 'PROVIDER_DEPRECATED');
   assert.equal(pack.localization, undefined, 'a composed sentence, with nothing of the request in it');
   assert.ok(pack.message.endsWith(citation), pack.message);
-  const f = accountWorkflowFixture('en');
+  const f = accountWorkflowFixture();
   f.context.response = errorResult(pack, 'synthetic-reference-0003', 0);
   f.context.error = f.run('requestError(response)');
   const shown = f.run('errorParts(error)').message;

@@ -496,7 +496,7 @@ test('objective grouping: the purchases pack is sales and the traffic pack is tr
   assert.equal(recipeObjective(conversions), 'sales');
   assert.equal(recipeObjective(traffic), 'traffic');
   assert.equal(recipeObjective('tiktok_website_conversions'), 'sales');
-  const f = recipeComposerFixture('en', definitionOf(conversions), conversionBrief);
+  const f = recipeComposerFixture(definitionOf(conversions), conversionBrief);
   assert.equal(f.run("recipeObjectiveOf('" + conversions + "')"), 'sales', 'en');
   assert.equal(f.run("recipeObjectiveOf('" + traffic + "')"), 'traffic', 'en');
   // The brief's new input and the two new dependencies are labelled, as written.

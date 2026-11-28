@@ -31,7 +31,7 @@ const csvOf = rows =>
 
 async function page() {
   const native = snapWorld([snapProduct(1), snapProduct(2, {title: 'Old name'})], {tenant: 'snap-ui-en'});
-  const ui = accountWorkflowFixture('en');
+  const ui = accountWorkflowFixture();
   ui.context.platforms.push({
     id: 'snapchat',
     gateway: 'snapchat_native_action',

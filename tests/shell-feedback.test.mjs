@@ -43,7 +43,7 @@ test('the toast is in the page flow at the block start of the main region, not f
 });
 
 test('an empty state names one next action: a title, its words and exactly one link or button; none without one', () => {
-  const page = homePage({locale: 'en'});
+  const page = homePage();
   for (const [action, variant] of [
     [{label: 'New campaign plan', href: '/campaigns#campaign-create'}, 'button primary'],
     [{label: 'Sign in →', command: 'login'}, 'button primary'],
@@ -127,7 +127,7 @@ test('Home’s empty panels each say what to do next, in both languages', async 
     assert.ok(start >= 0, heading);
     return html.slice(start, html.indexOf('</section>', start));
   };
-  const page = homePage({locale: 'en'});
+  const page = homePage();
   // No account yet and no plan: the two panels that had only a sentence.
   page.context.workspaceCall = async (_tool, args) =>
     args.action === 'dashboard' ? dashboard : {operations: [], has_more: false};

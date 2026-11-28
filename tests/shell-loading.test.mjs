@@ -183,7 +183,7 @@ test('Home keeps drawing the feed in the same pass when it has arrived, and read
   assert.doesNotMatch(page.content.innerHTML, /aria-busy|skeleton/, 'an answer that is here needs no skeleton');
   assert.match(page.content.innerHTML, /href="\/campaigns\?id=plan"/);
   // The panel's skeleton says Loading… once, in the page's language.
-  const early = homePage({locale: 'en'});
+  const early = homePage();
   early.context.d = {campaigns: [], connections: [], writes_paused: null};
   const markup = early.run('workHome(d, [{}], {pending: true})');
   assert.ok(markup.includes('<span class="skeleton-label">Loading…</span>'), 'en');

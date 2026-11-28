@@ -40,7 +40,7 @@ const cairo = [
 ];
 /** The composer with the lookup answering `answer`; the result list's Add buttons are collected to be clicked. */
 async function composer(locale, answer, context = available) {
-  const f = recipeComposerFixture(locale, definition(), business, {}, {context, reply: answer});
+  const f = recipeComposerFixture(definition(), business, {}, {context, reply: answer});
   await f.mount();
   const results = f.node('#recipe-ms-location-results');
   results.buttons = [];

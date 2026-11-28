@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {workspaceFormUIFixture, deferred} from './fixtures/workspace-form-ui.mjs';
 test('en shared form failure keeps original reason, authored hint, reference and settings in a described alert', async () => {
-  const f = workspaceFormUIFixture('en'),
+  const f = workspaceFormUIFixture(),
     error = f.error('Native <img src="owned-test"> refusal');
   f.form.setAttribute('aria-describedby', 'form-instructions');
   f.button.setAttribute('aria-describedby', 'button-instructions');
@@ -156,7 +156,7 @@ test('a current form refusal keeps focus on another connected control', async ()
   assert.equal(f.document.activeElement, f.other);
 });
 test('shared feedback reuses its region and listeners and preserves existing control IDs', async () => {
-  const f = workspaceFormUIFixture('en', {buttonId: 'existing-submit'});
+  const f = workspaceFormUIFixture({buttonId: 'existing-submit'});
   f.bind(async () => {
     throw f.error();
   });
@@ -171,7 +171,7 @@ test('shared feedback reuses its region and listeners and preserves existing con
   assert.deepEqual(f.focus, ['existing-submit']);
 });
 test('a form without an ID or submit button still retains its current failure', async () => {
-  const f = workspaceFormUIFixture('en', {formId: '', noButton: true});
+  const f = workspaceFormUIFixture({formId: '', noButton: true});
   f.bind(async () => {
     throw f.error();
   });
@@ -195,7 +195,7 @@ for (const context of ['current', 'navigation', 'identity', 'detached'])
   test(
     'a ' + context + ' non-form control retains its original toast policy with current identity guards',
     async () => {
-      const f = workspaceFormUIFixture('en', {binding: 'button', buttonId: 'original-action'}),
+      const f = workspaceFormUIFixture({binding: 'button', buttonId: 'original-action'}),
         pending = deferred();
       f.bind(async () => await pending.promise);
       const completion = f.submit();

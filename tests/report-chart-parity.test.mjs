@@ -20,7 +20,7 @@ import {bigTilesSpec, specimens} from './helpers/chart-specimens.mjs';
 
 const pages = {},
   charts = fs.readFileSync('web/charts.js', 'utf8');
-pages.en = reportPage('en', {metrics: {}, platforms: []});
+pages.en = reportPage({metrics: {}, platforms: []});
 pages.en.run(charts);
 /** What the page's port makes of an expression, as plain data: the context's own objects have prototypes of their own. */
 const page = (language, expression, values = {}) =>

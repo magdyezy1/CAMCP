@@ -208,7 +208,7 @@ test('all 217 shared recovery hints have authored Arabic with exact native tool 
   assert.equal([...hints].filter(hint => hint !== inventoryHint).length, 217);
 });
 test('the actual formatter displays every shared hint in both languages without changing its original envelope', () => {
-  const f = accountWorkflowFixture('en');
+  const f = accountWorkflowFixture();
   for (const hint of hints) {
     const response = errorResult(
       new MirrorError('NATIVE_CODE', 'Original <img> diagnostic 00123', {
@@ -267,7 +267,7 @@ test('actual safety-critical remedy branches remain distinct and never change su
     MEDIA_CHANGED: 'state',
     INVALID_ARGUMENT: 'request',
   };
-  const f = accountWorkflowFixture('en'),
+  const f = accountWorkflowFixture(),
     replaced = new Map();
   for (const [code, category] of Object.entries(codes)) {
     const response = errorResult(new MirrorError(code, 'Original refusal 00123'), 'critical-recovery-reference', 0),
@@ -312,7 +312,7 @@ test('actual safety-critical remedy branches remain distinct and never change su
   assert.equal(new Set(replaced.values()).size, replaced.size, JSON.stringify([...replaced]));
 });
 test('native and changed recovery text remains literal and superseded requests remain silent', () => {
-  const f = accountWorkflowFixture('en');
+  const f = accountWorkflowFixture();
   for (const hint of ['Native hint <img> 00123', 'Use the request ID to inspect the audit trail. Native says X']) {
     const response = {
         success: false,

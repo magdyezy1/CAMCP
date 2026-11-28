@@ -104,7 +104,7 @@ test('a summary of rolled-up rows says so, and a native total of the same level 
 
 test('en: the summary tile of a rolled-up total carries the label, and the tile of a native total does not', async t => {
   const {report, bootstrap} = await scoped(t),
-    view = reportPage('en', bootstrap),
+    view = reportPage(bootstrap),
     drawn = cards(view.call('renderReportSummary(report)', {report})).map(plainText);
   assert.equal(drawn.length, 3);
   assert.ok(drawn[0].includes(label), drawn[0]);

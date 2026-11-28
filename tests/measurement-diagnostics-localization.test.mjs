@@ -99,7 +99,7 @@ test('all 40 source occurrences format bilingual authored reasons and reachable 
     reached = new Set();
   assert.equal(values.length, 40);
   assert.equal(new Set(values.map(value => value.message)).size, 37);
-  const f = accountWorkflowFixture('en');
+  const f = accountWorkflowFixture();
   for (const {message, code} of values) {
     const response = errorResult(
         new MirrorError(code, message, {
@@ -131,7 +131,7 @@ test('all 40 source occurrences format bilingual authored reasons and reachable 
   assert.ok(reached.has('Correct the value the message names and send the call again (a write is prepared again).'));
 });
 test('near matching and unknown native measurement diagnostics stay literal and superseded requests stay silent', () => {
-  const f = accountWorkflowFixture('en');
+  const f = accountWorkflowFixture();
   for (const message of [
     'Native <img> failure 00123',
     'GA4 returned duplicate event/minute/stream rows. Native says X',

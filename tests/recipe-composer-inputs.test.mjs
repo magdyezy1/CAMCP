@@ -26,7 +26,7 @@ const selects = [
 ];
 /** The values a form's select offers, in order, without its "Choose explicitly" placeholder. */
 async function offered(definition, field) {
-  const f = fixture('en', definition, recipeBriefs[definition.id]);
+  const f = fixture(definition, recipeBriefs[definition.id]);
   await f.mount();
   const html = f.node('#recipe-fields').innerHTML,
     select = new RegExp('<select name="' + field + '"[^>]*>(.*?)</select>', 's').exec(html);
@@ -66,7 +66,7 @@ test('a yes/no declaration keeps both answers on the form: Snapchat’s regulate
 });
 
 test('the words that explain a known value stay the page’s own, translated, and a value without words shows as it is', async () => {
-  const f = fixture('en', definitionOf('google_performance_max'), recipeBriefs.google_performance_max);
+  const f = fixture(definitionOf('google_performance_max'), recipeBriefs.google_performance_max);
   await f.mount();
   const html = f.node('#recipe-fields').innerHTML;
   assert.match(html, /<option value="ACCOUNT_DEFAULT"[^>]*>Use the account-default conversion goals<\/option>/);
@@ -76,7 +76,7 @@ test('the words that explain a known value stay the page’s own, translated, an
   );
   const added = definitionOf('google_performance_max');
   added.inputs.conversion_goal_policy.values.push('A_VALUE_THE_SERVER_ADDED');
-  const g = fixture('en', added, recipeBriefs.google_performance_max);
+  const g = fixture(added, recipeBriefs.google_performance_max);
   await g.mount();
   assert.match(
     g.node('#recipe-fields').innerHTML,

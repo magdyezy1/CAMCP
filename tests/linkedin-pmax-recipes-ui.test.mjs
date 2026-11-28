@@ -12,7 +12,7 @@ const definitionOf = id => JSON.parse(JSON.stringify(campaignRecipes.find(r => r
 
 test('LinkedIn en brief offers the lead form calls to action and the political declaration literally', async () => {
   const business = examples.linkedin_lead_business,
-    f = fixture('en', definitionOf('linkedin_lead_generation'), business);
+    f = fixture(definitionOf('linkedin_lead_generation'), business);
   await f.mount();
   const fields = f.node('#recipe-fields').innerHTML;
   assert.match(fields, /LinkedIn location URNs — one per line/);
@@ -37,7 +37,7 @@ test('LinkedIn en brief offers the lead form calls to action and the political d
 
 test('LinkedIn en preview shows the paused launch and refuses a plan that is not exactly the pack', async () => {
   const business = examples.linkedin_lead_business,
-    f = fixture('en', definitionOf('linkedin_lead_generation'), business);
+    f = fixture(definitionOf('linkedin_lead_generation'), business);
   await f.mount();
   const {recipe, ...plan} = campaignRecipe('linkedin_lead_generation', {
     ...business,
@@ -73,7 +73,7 @@ test('LinkedIn en preview shows the paused launch and refuses a plan that is not
 
 test('Performance Max en brief and preview show the one paused build with its asset counts', async () => {
   const business = examples.google_pmax_business,
-    f = fixture('en', definitionOf('google_performance_max'), business);
+    f = fixture(definitionOf('google_performance_max'), business);
   await f.mount();
   const fields = f.node('#recipe-fields').innerHTML;
   assert.match(fields, /Performance Max headlines — one per line \(3–15/);
@@ -108,7 +108,7 @@ test('Performance Max en brief and preview show the one paused build with its as
 });
 
 test('Performance Max is its own workflow, not one of the Google Search bidding choices', () => {
-  const f = fixture('en', definitionOf('google_performance_max'), examples.google_pmax_business);
+  const f = fixture(definitionOf('google_performance_max'), examples.google_pmax_business);
   f.context.recipesList = campaignRecipes.map(r => JSON.parse(JSON.stringify(r)));
   const sales = f.run("recipeOptions(recipesList, 'sales', 'google_performance_max')"),
     search = f.run("recipeOptions(recipesList, 'search', 'google_search_conversions')");

@@ -6,7 +6,7 @@ import {catalogIngestion} from '../dist/src/catalog-ingestion.js';
 
 async function fixture(options = {}) {
   const native = xCatalogInventoryFixture({writable: true, ...options}),
-    ui = accountWorkflowFixture('en');
+    ui = accountWorkflowFixture();
   ui.context.platforms.push({
     id: 'x',
     gateway: 'x_ads_native_action',

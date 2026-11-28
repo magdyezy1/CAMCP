@@ -447,7 +447,7 @@ test('J-7: the web composer (en) offers the purchases pack until the last second
     const rows = (await serverRecipes(f, iso)).filter(r => r.platform === 'tiktok'),
       start = link.slice('?recipe='.length),
       definition = rows.find(r => r.id === start) ?? rows[0];
-    const page = recipeComposerFixture('en', definition, smartPlusBriefs.conversions, {}, {recipes: rows, link});
+    const page = recipeComposerFixture(definition, smartPlusBriefs.conversions, {}, {recipes: rows, link});
     await page.mount();
     return page.node('section').innerHTML;
   };

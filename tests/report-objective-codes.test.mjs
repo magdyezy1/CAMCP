@@ -81,13 +81,13 @@ test('a v4 snapshot returns the code and its values in the row’s objective blo
 });
 
 test('en: the page words an unknown objective from its code, and reads an older snapshot’s sentence as it always did', () => {
-  const view = reportPage('en', {platforms: [], metrics: {}}),
+  const view = reportPage({platforms: [], metrics: {}}),
     source = (objective, flat = {}) =>
       view.call('reportObjectiveSource(row)', {
         row: {objective: 'X', objective_group: 'unknown', ...flat, ...(objective ? {objective} : {})},
       }),
     said = (key, values) =>
-      Object.entries(values).reduce((text, [name, value]) => text.replace('{' + name + '}', value), view.text(key));
+      Object.entries(values).reduce((text, [name, value]) => text.replace('{' + name + '}', value), key);
   const unmatched = '{platform}’s {native} has no matching AMCP objective; choose one in the report.',
     ungrouped = '{platform} returned the objective {native}, which AMCP does not group yet; choose one in the report.';
   // The code and its values decide: the sentence beside them is not looked at.
@@ -121,7 +121,7 @@ test('en: the page words an unknown objective from its code, and reads an older 
   // Any other code is a fixed sentence.
   assert.equal(
     source(block('platform_returned_none', undefined, 'Meta returned no objective for this campaign.')),
-    view.text('Meta returned no objective for this campaign.'),
+    'Meta returned no objective for this campaign.',
   );
   // A v4 snapshot recorded before the code, and a snapshot recorded before v4, are read from their sentence as before.
   const old = {

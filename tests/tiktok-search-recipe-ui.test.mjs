@@ -42,7 +42,7 @@ function capabilityPage() {
 }
 
 test('the page groups every recipe as the server does, and the Search pack, whose ID ends in _traffic, under search', () => {
-  const f = fixture('en', definition, business);
+  const f = fixture(definition, business);
   for (const {id} of campaignRecipes)
     assert.equal(f.run('recipeObjectiveOf(' + JSON.stringify(id) + ')'), recipeObjective(id), id);
   assert.equal(f.run("recipeObjectiveOf('tiktok_search_traffic')"), 'search');
@@ -50,7 +50,7 @@ test('the page groups every recipe as the server does, and the Search pack, whos
 });
 
 test('Search en brief reads its keywords one per line as MATCH_TYPE: keyword and compiles them to the ad group', async () => {
-  const f = fixture('en', definition, business);
+  const f = fixture(definition, business);
   await f.mount();
   const fields = f.node('#recipe-fields').innerHTML;
   assert.match(
@@ -85,7 +85,7 @@ test('Search en brief reads its keywords one per line as MATCH_TYPE: keyword and
 });
 
 test('Search en form shows the keyword records of a brief saved through MCP as lines', async () => {
-  const f = fixture('en', definition, business, {}, {context: {defaults: {keywords: business.keywords}}});
+  const f = fixture(definition, business, {}, {context: {defaults: {keywords: business.keywords}}});
   await f.mount();
   const fields = f.node('#recipe-fields').innerHTML;
   assert.match(
@@ -104,7 +104,7 @@ test('Search en form shows the keyword records of a brief saved through MCP as l
 // without a word, possibly in the middle of a keyword (a real, different keyword). The field has no length limit now, the note under it
 // counts the lines, and a list over the 1,000 the pack takes is refused where the person reads it.
 test('Search en keywords box holds 1,000 keywords, counts them, and refuses a longer list visibly', async () => {
-  const f = fixture('en', definition, business);
+  const f = fixture(definition, business);
   const lines = n =>
     Array.from({length: n}, (_, i) => ['PRECISE_WORD', 'PHRASE_WORD', 'BROAD_WORD'][i % 3] + ': keyword number ' + i);
   const field = n => f.run('recipeField("keywords", ' + JSON.stringify(lines(n)) + ', true, "tiktok_search_traffic")');
@@ -182,7 +182,7 @@ test('Search en keywords box holds 1,000 keywords, counts them, and refuses a lo
 });
 
 test('the preview of a Search plan is the compiled record, never the paused TikTok traffic or purchases preview', async () => {
-  const f = fixture('en', definition, business);
+  const f = fixture(definition, business);
   await f.mount();
   const {recipe, ...plan} = campaignRecipe('tiktok_search_traffic', business);
   f.context.preview = {ready: true, provider_mutations: 0, recipe, plan};
@@ -193,7 +193,7 @@ test('the preview of a Search plan is the compiled record, never the paused TikT
 
 test('the two dependencies of the pack have a label on the recipe page and on the capability center, each with Arabic', () => {
   const ids = ['search_keywords', 'search_ads_allowlist'],
-    recipePage = fixture('en', definition, business),
+    recipePage = fixture(definition, business),
     center = capabilityPage();
   for (const id of ids) assert.ok(recipeDependencies.tiktok_search_traffic.objects.includes(id), id);
   // Every object the pack declares is labelled on both pages.
@@ -220,7 +220,7 @@ const smartPlusLabel =
   'TikTok Smart+ Search keywords — one per line, as MATCH_TYPE: keyword (PRECISE_WORD, PHRASE_WORD or BROAD_WORD). TikTok refuses hyphens, underscores and other special characters in a keyword.';
 
 test('Smart+ Search en keywords box is TikTok’s own, says that hyphens and underscores are refused, and shows a saved brief as lines', async () => {
-  const f = fixture('en', smartPlusDefinition, smartPlusBusiness);
+  const f = fixture(smartPlusDefinition, smartPlusBusiness);
   await f.mount();
   const fields = f.node('#recipe-fields').innerHTML;
   assert.ok(fields.includes(smartPlusLabel), 'the English label is shown');
@@ -231,7 +231,6 @@ test('Smart+ Search en keywords box is TikTok’s own, says that hyphens and und
   assert.doesNotMatch(f.run("recipeFieldLabel('keywords', 'tiktok_search_traffic')"), /hyphen/);
   // A brief saved through MCP shows its keyword records as lines.
   const saved = fixture(
-    'en',
     smartPlusDefinition,
     smartPlusBusiness,
     {},
@@ -245,7 +244,7 @@ test('Smart+ Search en keywords box is TikTok’s own, says that hyphens and und
 });
 
 test('Smart+ Search en keywords box holds 1,000 keywords, counts them, refuses a longer list visibly, and keeps the whole list on submit', async () => {
-  const f = fixture('en', smartPlusDefinition, smartPlusBusiness);
+  const f = fixture(smartPlusDefinition, smartPlusBusiness);
   const lines = n =>
     Array.from({length: n}, (_, i) => ['PRECISE_WORD', 'PHRASE_WORD', 'BROAD_WORD'][i % 3] + ': keyword number ' + i);
   const field = n => f.run('recipeField("keywords", ' + JSON.stringify(lines(n)) + ', true, "' + smartPlusId + '")');

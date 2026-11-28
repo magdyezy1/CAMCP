@@ -36,7 +36,7 @@ const xColumns = {
   description: 'About',
 };
 async function page(t, locale, csv, {gateway = 'meta_native_action', respond} = {}) {
-  const ui = accountWorkflowFixture(locale),
+  const ui = accountWorkflowFixture(),
     server = catalogServer({tenant: 'catalog-groups-ui-' + locale});
   t.after(() => server.close());
   ui.context.platforms.push(

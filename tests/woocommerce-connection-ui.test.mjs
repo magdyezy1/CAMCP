@@ -27,7 +27,7 @@ const receipt = (input = wooConnectionInput(), extra = {}) => ({
   ...extra,
 });
 function owner(locale = 'en', sources = []) {
-  const f = accountWorkflowFixture(locale);
+  const f = accountWorkflowFixture();
   f.run("session.workspaceRole='owner';");
   f.context.commerceSources = structuredClone(sources);
   f.run('renderCommerce()');

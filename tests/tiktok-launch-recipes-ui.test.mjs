@@ -18,7 +18,7 @@ const examples = JSON.parse(readFileSync('Skills/amcp-campaign-builder/examples/
 test('TikTok en brief offers literal native choices with translated explanations', async () => {
   const definition = JSON.parse(JSON.stringify(campaignRecipes.find(r => r.id === 'tiktok_website_conversions'))),
     business = examples.tiktok_conversion_business,
-    f = fixture('en', definition, business);
+    f = fixture(definition, business);
   await f.mount();
   const fields = f.node('#recipe-fields').innerHTML;
   assert.match(fields, /Existing TikTok post ID/);
@@ -52,7 +52,7 @@ test('TikTok en preview shows the paused launch and refuses a plan that is not e
     const definition = JSON.parse(JSON.stringify(campaignRecipes.find(r => r.id === id))),
       business =
         id === 'tiktok_website_traffic' ? examples.tiktok_traffic_business : examples.tiktok_conversion_business,
-      f = fixture('en', definition, business);
+      f = fixture(definition, business);
     await f.mount();
     const {recipe, ...plan} = campaignRecipe(id, {...business, name: 'Native <img onerror=bad>'});
     f.context.preview = {ready: true, provider_mutations: 0, recipe, plan};

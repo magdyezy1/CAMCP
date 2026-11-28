@@ -248,9 +248,9 @@ for (const language of ['en', 'ar']) {
 
 test('en: the card says "26 of 28 rows" and that its coverage is limited, though its source is complete', async t => {
   const {report, bootstrap} = await shortSpend(t),
-    view = reportPage('en', bootstrap),
+    view = reportPage(bootstrap),
     card = plainText(summaryCards(view.call('renderReportSummary(report)', {report}))[0]),
-    limited = view.text('Limited coverage: these totals may be incomplete.');
+    limited = 'Limited coverage: these totals may be incomplete.';
   assert.equal(report.sources[0].complete, true, 'nothing the source collected is missing');
   assert.match(card, /26 of 28 rows/);
   assert.ok(card.includes(limited), card);
@@ -260,7 +260,7 @@ test('en: the card says "26 of 28 rows" and that its coverage is limited, though
   });
   assert.equal(whole.report.summary[0].coverage_notes.length, 0);
   const complete = plainText(
-    summaryCards(reportPage('en', whole.bootstrap).call('renderReportSummary(report)', {report: whole.report}))[0],
+    summaryCards(reportPage(whole.bootstrap).call('renderReportSummary(report)', {report: whole.report}))[0],
   );
   assert.equal(complete.includes(limited), false);
 });
@@ -277,7 +277,7 @@ test('the window summary card of a grouped report says it too', async t => {
     unit: 'rows',
     reason: 'missing_values',
   });
-  const view = reportPage('en', bootstrap),
+  const view = reportPage(bootstrap),
     card = plainText(summaryCards(view.call('renderReportWindowSummary(report)', {report}))[0]);
   assert.match(card, /52 of 56 rows/);
   assert.ok(card.includes('Limited coverage: these totals may be incomplete.'), card);
