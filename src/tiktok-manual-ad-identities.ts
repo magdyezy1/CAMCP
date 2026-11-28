@@ -83,6 +83,8 @@ interface EditRoute {
   readonly use: string;
   readonly fields?: readonly string[];
   readonly list?: string;
+  /** The body's id list of a status route whose Smart+ payload cannot carry the ids over (a Smart+ ad has its own ID). */
+  readonly listed?: string;
 }
 const editRoutes: Readonly<Record<string, EditRoute>> = Object.freeze({
   '/v1.3/campaign/update/': {
@@ -106,7 +108,7 @@ const editRoutes: Readonly<Record<string, EditRoute>> = Object.freeze({
     list: 'adgroup_ids',
   },
   '/v1.3/ad/update/': {kind: 'ad', use: 'tiktok_smart_plus_ad_update'},
-  '/v1.3/ad/status/update/': {kind: 'ad', use: 'tiktok_smart_plus_ad_status_update'},
+  '/v1.3/ad/status/update/': {kind: 'ad', use: 'tiktok_smart_plus_ad_status_update', listed: 'ad_ids'},
 });
 const entityName = {campaign: 'campaign', adgroup: 'ad group', ad: 'ad'};
 /**
@@ -131,6 +133,9 @@ function tiktokManualEditRoute(plan: CompiledRequest, values: unknown[]): void {
     unmapped = route.fields
       ? Object.keys(body).filter(k => k !== 'advertiser_id' && k !== idKey && !route.fields!.includes(k))
       : [];
+  // A status list that mixes upgraded and classic ids is refused whole; the classic ones stay on the classic route (lead's review of bba4f3cf).
+  const listKey = route.list ?? route.listed,
+    classic = listKey && Array.isArray(body[listKey]) ? body[listKey].map(String).filter(i => !ids.includes(i)) : [];
   const payload: JsonObject = route.list
     ? {[route.list]: ids, ...(body.operation_status !== undefined ? {operation_status: body.operation_status} : {})}
     : route.fields
@@ -149,6 +154,7 @@ function tiktokManualEditRoute(plan: CompiledRequest, values: unknown[]): void {
       use_action: route.use,
       field: route.list ?? idKey,
       ...(unmapped.length ? {unmapped_fields: unmapped} : {}),
+      ...(classic.length ? {classic_ids: classic} : {}),
       next_call: {
         tool: 'amcp_write',
         arguments: {
@@ -163,7 +169,8 @@ function tiktokManualEditRoute(plan: CompiledRequest, values: unknown[]): void {
             : '') +
           (unmapped.length
             ? ' The fields in unmapped_fields have no same-named field here; inspect lists what this action takes.'
-            : ''),
+            : '') +
+          (classic.length ? ' The ids in classic_ids stay on the classic route, as a separate call.' : ''),
       },
     },
     400,

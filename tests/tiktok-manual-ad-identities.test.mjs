@@ -642,6 +642,47 @@ test('classic edits of manual, legacy Smart+ and unlabelled objects keep their r
   }
 });
 
+test('a status list that mixes upgraded and classic ids is refused whole: next_call holds only the upgraded ids and classic_ids names the rest', async () => {
+  const f = fixture();
+  try {
+    f.groups[206] = {...f.groups[204], adgroup_id: '206'};
+    f.ads['502'] = {
+      ad_id: '502',
+      adgroup_id: '204',
+      advertiser_id: account,
+      campaign_automation_type: 'UPGRADED_SMART_PLUS',
+    };
+    f.ads['503'] = {ad_id: '503', adgroup_id: '204', advertiser_id: account};
+    const cases = [
+      ['tiktok_adgroup_status_update', 'adgroup_ids', ['204', '203', '206'], ['203'], ['204', '206']],
+      ['tiktok_campaign_status_update', 'campaign_ids', ['301', '300'], ['300'], ['301']],
+      ['tiktok_ad_status_update', 'ad_ids', ['503', '502'], null, ['503']],
+    ];
+    for (const [action, key, ids, upgraded, classic] of cases) {
+      const r = await f.prep(action, {advertiser_id: account, [key]: ids, operation_status: 'DISABLE'});
+      assertRefused(r, 'TIKTOK_SMART_PLUS_ROUTE_REQUIRED', {writes: () => f.writes.length});
+      assert.deepEqual(r.error.details.classic_ids, classic, action);
+      assert.match(
+        r.error.details.next_call.meaning,
+        /classic_ids stay on the classic route, as a separate call/,
+        action,
+      );
+      if (upgraded) assert.deepEqual(r.error.details.next_call.arguments.arguments.payload[key], upgraded, action);
+    }
+    // An all-upgraded list names no classic ids.
+    const all = await f.prep('tiktok_adgroup_status_update', {
+      advertiser_id: account,
+      adgroup_ids: ['203'],
+      operation_status: 'DISABLE',
+    });
+    assertRefused(all, 'TIKTOK_SMART_PLUS_ROUTE_REQUIRED', {writes: () => f.writes.length});
+    assert.equal(all.error.details.classic_ids, undefined);
+    onlyReads(f);
+  } finally {
+    f.store.close();
+  }
+});
+
 test('the route of a classic edit is checked again before execution', async () => {
   const f = fixture();
   try {
