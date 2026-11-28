@@ -304,28 +304,24 @@ function mountEvidenceDownload(report, selectionCurrent) {
     root.innerHTML = `<p class="form-note">${esc(uiText('Report file downloads are limited to operators in this workspace. Ask an operator, or ask the workspace owner to allow viewer downloads.'))}</p>`;
     return;
   }
-  root.innerHTML = `<div class="report-pagination"><label>${esc(uiText('Excel language'))}<select id="evidence-download-language"><option value="en">${esc(uiText('English'))}</option><option value="ar">${esc(uiText('Arabic'))}</option></select></label><button type="button" class="button small" id="evidence-download-xlsx">${esc(uiText('Download all rows as Excel'))}</button></div><p class="form-note">${esc(uiText('Includes all retained rows, totals, field mappings and source references. Numeric values remain text to preserve precision.'))}</p><p id="evidence-download-status" role="status"></p>`;
-  const language = $('#evidence-download-language'),
-    button = $('#evidence-download-xlsx'),
+  root.innerHTML = `<div class="report-pagination"><button type="button" class="button small" id="evidence-download-xlsx">${esc(uiText('Download all rows as Excel'))}</button></div><p class="form-note">${esc(uiText('Includes all retained rows, totals, field mappings and source references. Numeric values remain text to preserve precision.'))}</p><p id="evidence-download-status" role="status"></p>`;
+  const button = $('#evidence-download-xlsx'),
     status = $('#evidence-download-status');
-  language.value = 'en';
   let busy = false;
   button.addEventListener('click', async () => {
     if (!current() || busy) return;
-    if (!['en', 'ar'].includes(language.value) || typeof report.id !== 'string' || !report.id) {
-      status.textContent = uiText('Choose English or Arabic for the workbook.');
+    if (typeof report.id !== 'string' || !report.id) {
+      status.textContent = uiText('The evidence workbook could not be downloaded. Retry or reopen the report.');
       return;
     }
     busy = true;
     button.disabled = true;
-    language.disabled = true;
     root.setAttribute('aria-busy', 'true');
     status.textContent = uiText('Preparing all retained rows…');
     try {
-      const response = await fetch(
-        '/api/reporting-evidence/' + encodeURIComponent(report.id) + '.xlsx?language=' + language.value,
-        {cache: 'no-store'},
-      );
+      const response = await fetch('/api/reporting-evidence/' + encodeURIComponent(report.id) + '.xlsx', {
+        cache: 'no-store',
+      });
       if (!current()) return;
       if (
         !response.ok ||
@@ -354,7 +350,6 @@ function mountEvidenceDownload(report, selectionCurrent) {
       busy = false;
       if (current()) {
         button.disabled = false;
-        language.disabled = false;
         root.setAttribute('aria-busy', 'false');
       }
     }

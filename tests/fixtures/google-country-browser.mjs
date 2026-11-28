@@ -207,41 +207,36 @@ export async function exerciseGoogleCountry({page, site, workflow, locale, outpu
   assert.equal((await rows.first().locator('td').nth(0).innerText()).trim(), '2222');
   assert.equal(await nativeCellValue(rows.first().locator('td').nth(1)), 'AREA_OF_INTEREST');
   assert.equal(await page.locator('.workspace-metrics').innerText(), metrics);
-  // The website is English only, the report file keeps its own language (R25 en-only, D2): both workbooks are checked.
-  const workbookBytes = {};
-  for (const fileLanguage of ['en', 'ar']) {
-    await page.locator('#evidence-download-language').selectOption(fileLanguage);
-    const [download] = await Promise.all([
-        page.waitForEvent('download'),
-        page.locator('#evidence-download-xlsx').click(),
-      ]),
-      workbookPath = path.join(output, id + '-' + fileLanguage + '.xlsx');
-    await download.saveAs(workbookPath);
-    const bytes = fs.readFileSync(workbookPath),
-      book = new ExcelJS.Workbook();
-    await book.xlsx.load(bytes);
-    const sheet = book.worksheets[1];
-    assert.equal(sheet.rowCount, 9, 'Retained country filtering downloads all original rows');
-    assert.equal(sheet.columnCount, 14);
-    assert.equal(sheet.getCell('L1').value, 'native_country_criterion_id');
-    assert.equal(Boolean(sheet.views[0].rightToLeft), fileLanguage === 'ar');
-    for (let i = 0; i < expected.length; i++) {
-      assert.equal(sheet.getCell(i + 2, 1).value, expected[i].campaign.resourceName);
-      assert.equal(sheet.getCell(i + 2, 2).value, expected[i].campaign.name);
-      assert.equal(sheet.getCell(i + 2, 12).value, expected[i].geographicView.countryCriterionId);
-      assert.equal(sheet.getCell(i + 2, 13).value, expected[i].geographicView.locationType);
-      assert.equal(sheet.getCell(i + 2, 14).value, expected[i].geographicView.resourceName);
-    }
-    assert.equal(sheet.getCell('L2').value, '0');
-    assert.equal(sheet.getCell('L9').value, '2222');
-    assert.equal(sheet.getCell('M2').value, 'UNSPECIFIED');
-    assert.equal(sheet.getCell('M4').value, 'AREA_OF_INTEREST');
-    assert.equal(sheet.getCell('M5').value, 'LOCATION_OF_PRESENCE');
-    assert.equal(sheet.getCell('E2').value, '9007199254.740993');
-    assert.equal(sheet.getCell('H2').value, '2');
-    assert.ok(book.worksheets[2].getColumn(2).values.includes('72057594037.927944'));
-    workbookBytes[fileLanguage] = bytes.length;
+  // Report files are English only (r25-report-en): the one workbook is downloaded and checked.
+  const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.locator('#evidence-download-xlsx').click(),
+    ]),
+    workbookPath = path.join(output, id + '-en.xlsx');
+  await download.saveAs(workbookPath);
+  const bytes = fs.readFileSync(workbookPath),
+    book = new ExcelJS.Workbook();
+  await book.xlsx.load(bytes);
+  const sheet = book.worksheets[1];
+  assert.equal(sheet.rowCount, 9, 'Retained country filtering downloads all original rows');
+  assert.equal(sheet.columnCount, 14);
+  assert.equal(sheet.getCell('L1').value, 'native_country_criterion_id');
+  assert.equal(Boolean(sheet.views[0].rightToLeft), false);
+  for (let i = 0; i < expected.length; i++) {
+    assert.equal(sheet.getCell(i + 2, 1).value, expected[i].campaign.resourceName);
+    assert.equal(sheet.getCell(i + 2, 2).value, expected[i].campaign.name);
+    assert.equal(sheet.getCell(i + 2, 12).value, expected[i].geographicView.countryCriterionId);
+    assert.equal(sheet.getCell(i + 2, 13).value, expected[i].geographicView.locationType);
+    assert.equal(sheet.getCell(i + 2, 14).value, expected[i].geographicView.resourceName);
   }
+  assert.equal(sheet.getCell('L2').value, '0');
+  assert.equal(sheet.getCell('L9').value, '2222');
+  assert.equal(sheet.getCell('M2').value, 'UNSPECIFIED');
+  assert.equal(sheet.getCell('M4').value, 'AREA_OF_INTEREST');
+  assert.equal(sheet.getCell('M5').value, 'LOCATION_OF_PRESENCE');
+  assert.equal(sheet.getCell('E2').value, '9007199254.740993');
+  assert.equal(sheet.getCell('H2').value, '2');
+  assert.ok(book.worksheets[2].getColumn(2).values.includes('72057594037.927944'));
   assert.equal(
     site.counts().nativeReads - before.nativeReads,
     fault ? 7 : 4,
@@ -254,8 +249,7 @@ export async function exerciseGoogleCountry({page, site, workflow, locale, outpu
     original_rows: 8,
     filtered_rows: 2,
     workbook_rows: 8,
-    workbook_bytes: workbookBytes,
-    workbook_languages: Object.keys(workbookBytes),
+    workbook_bytes: bytes.length,
     native_countries: [...new Set(expected.map(row => row.geographicView.countryCriterionId))],
     native_location_types: [...new Set(expected.map(row => row.geographicView.locationType))],
     presence_and_interest_preserved: true,

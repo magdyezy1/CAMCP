@@ -58,7 +58,6 @@ function fixture() {
     'report_accent_color',
     'report_footer',
     'report_template',
-    'report_artifact_language',
     'additional',
     'templates',
     'preview_template',
@@ -551,31 +550,20 @@ test('Client playbooks preserve native defaults, saved values, preview and appro
   await f.bindings.get('#delete-profile')();
 });
 
-test('report and client branding expose an explicit artifact language, independently of interface language', async () => {
+test('report and client branding offer no file language: neither form has the field, nor does what it saves carry one', async () => {
   const f = fixture();
   await f.run('renderClientPlaybooks()');
   f.select(0);
-  assert.match(f.node('content').innerHTML, /name="report_artifact_language"/);
-  assert.equal(f.form.elements.report_artifact_language.value, 'en');
-  f.form.elements.report_artifact_language.value = 'ar';
-  f.edit('report_artifact_language');
-  assert.equal(f.form.elements.approve.checked, false);
+  assert.doesNotMatch(f.node('content').innerHTML, /artifact_language/);
   f.form.elements.approve.checked = true;
   await f.bindings.get('#profile-form')();
-  assert.equal(f.calls.at(-1).args.profile.report_presentation.artifact_language, 'ar');
+  assert.equal(Object.hasOwn(f.calls.at(-1).args.profile.report_presentation, 'artifact_language'), false);
   await f.branding();
-  assert.match(f.node('.report-pack').innerHTML, /name="artifact_language"/);
+  assert.doesNotMatch(f.node('.report-pack').innerHTML, /artifact_language/);
   const presentation = f.node('#report-presentation');
-  presentation.values = {
-    brand_name: 'Home',
-    accent_color: '#123ABC',
-    footer: '',
-    template: 'compact',
-    artifact_language: 'ar',
-    confirmed: 'on',
-  };
+  presentation.values = {brand_name: 'Home', accent_color: '#123ABC', footer: '', template: 'compact', confirmed: 'on'};
   await f.bindings.get('#report-presentation')(presentation);
-  assert.equal(f.calls.at(-1).args.presentation.artifact_language, 'ar');
+  assert.equal(Object.hasOwn(f.calls.at(-1).args.presentation, 'artifact_language'), false);
 });
 
 test('Report branding preserves explicit choice, consent, revisions and artifact filenames', async () => {

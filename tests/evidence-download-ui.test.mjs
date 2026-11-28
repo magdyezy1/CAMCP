@@ -90,17 +90,12 @@ function fixture() {
     click: () => node('#evidence-download-xlsx').events.get('click')(),
   };
 }
-test('evidence workbook controls use an explicit output language, fixed scoped URL and all-row download', async () => {
+test('evidence workbook controls have no language to choose, a fixed scoped URL and an all-row download', async () => {
   const f = fixture();
   f.mount();
-  assert.equal(
-    f.node('#evidence-download-language').value,
-    'en',
-    'interface language does not silently choose artifact language',
-  );
-  f.node('#evidence-download-language').value = 'ar';
+  assert.doesNotMatch(f.node('#report-evidence-download').innerHTML, /<select|language/i);
   await f.click();
-  assert.equal(f.calls[0][0], '/api/reporting-evidence/native%2Fevidence%3F1.xlsx?language=ar');
+  assert.equal(f.calls[0][0], '/api/reporting-evidence/native%2Fevidence%3F1.xlsx');
   assert.equal(f.calls[0][1].cache, 'no-store');
   assert.equal(f.downloads[0].name, 'AMCP-detailed-evidence.xlsx');
   assert.equal(f.blobs.length, 1);
@@ -132,13 +127,9 @@ test('evidence downloads suppress duplicates and late files or errors after navi
       assert.equal(f.node('#evidence-download-status').textContent, 'Current destination');
     }
 });
-test('evidence download refuses wrong content, oversized files and unsupported language and allows a safe retry', async () => {
+test('evidence download refuses wrong content and oversized files and allows a safe retry', async () => {
   const f = fixture();
   f.mount();
-  f.node('#evidence-download-language').value = 'fr';
-  await f.click();
-  assert.equal(f.calls.length, 0);
-  f.node('#evidence-download-language').value = 'en';
   for (const response of [
     {ok: false},
     {...f.good(), headers: new Map([['content-type', 'text/html']])},
