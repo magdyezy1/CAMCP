@@ -3,6 +3,11 @@ import {metaShopDestinationImpact} from './meta-contracts.js';
 import type {CompiledRequest, JsonObject} from './types.js';
 // Wave 4c round 6 (w4c-arc6-versions): the creative contract's fields and destination, which its check reads.
 import {metaCreativeDestinations, metaCreativeFields, metaShopChangelog} from './creative-validation.js';
+import {
+  metaPlacementAssets,
+  validateMetaAssetFeedSpec,
+  validateMetaProductSetCreative,
+} from './meta-creative-assets.js';
 
 /**
  * Advantage+ creative features chosen one by one (PRV-06 C). Meta's Standard Enhancements page (read by the engineering
@@ -179,8 +184,26 @@ export function metaCreativeFeaturesImpact(plan: CompiledRequest): JsonObject | 
 /** The creative impact of a new Meta creative: its shop destination and its Advantage+ creative feature choices. */
 export function metaCreativeImpact(plan: CompiledRequest): JsonObject | undefined {
   const shop = metaShopDestinationImpact(plan),
-    features = metaCreativeFeaturesImpact(plan);
-  return features ? {...(shop ?? {provider: 'meta'}), creative_features: features} : shop;
+    features = metaCreativeFeaturesImpact(plan),
+    body = creativeCreate(plan) && isObject(plan.body) ? plan.body : {},
+    rows = isObject(body.asset_feed_spec) ? metaPlacementAssets(body.asset_feed_spec) : undefined;
+  const base = features ? {...(shop ?? {provider: 'meta'}), creative_features: features} : shop;
+  if (rows)
+    return {
+      ...(base ?? {provider: 'meta'}),
+      placement_assets: rows,
+      placement_note:
+        'Each rule shows its assets on the listed placements and the default rule shows its assets everywhere else. Feed placements show a 1:1 image best and Stories and Reels 9:16; the ratio_hint is advice, not a check.',
+    };
+  if (body.product_set_id !== undefined)
+    return {
+      ...(base ?? {provider: 'meta'}),
+      catalog_creative: {
+        product_set_id: body.product_set_id,
+        note: 'This creative shows the products of this set; the set was read as belonging to a catalog of the ad account’s business.',
+      },
+    };
+  return base;
 }
 
 /**
@@ -248,6 +271,21 @@ export function validateMetaCreative(body: JsonObject, path?: string) {
     body.object_story_spec && typeof body.object_story_spec === 'object' && !Array.isArray(body.object_story_spec)
       ? body.object_story_spec
       : {};
+  if (body.asset_feed_spec !== undefined) {
+    validateMetaAssetFeedSpec(body.asset_feed_spec);
+    // The Page (and Instagram account) identify the advertiser; the content is the spec's, never also a story or a post.
+    if (
+      body.object_story_id !== undefined ||
+      body.source_instagram_media_id !== undefined ||
+      Object.keys(story).some(key => !['page_id', 'instagram_user_id', 'instagram_actor_id'].includes(key))
+    )
+      throw new MirrorError(
+        'CREATIVE_INPUT_REQUIRED',
+        'With asset_feed_spec the story holds only the Page and the Instagram account: the content is the spec’s.',
+        {field: 'object_story_spec'},
+      );
+  }
+  validateMetaProductSetCreative(body);
   const missing: string[] = [];
   if (
     body.object_story_spec !== undefined &&

@@ -1,0 +1,56 @@
+{
+  "api_version": "v26.0",
+  "sdk_tag": "26.0.2",
+  "evidence": "transcribed",
+  "checked_at": null,
+  "sources": {},
+  "accepted": {
+    "feed": [
+      "ad_formats",
+      "asset_customization_rules",
+      "bodies",
+      "call_to_action_types",
+      "descriptions",
+      "images",
+      "link_urls",
+      "optimization_type",
+      "titles",
+      "videos"
+    ],
+    "rule": [
+      "body_label",
+      "customization_spec",
+      "description_label",
+      "image_label",
+      "link_url_label",
+      "priority",
+      "title_label",
+      "video_label"
+    ],
+    "spec": [
+      "audience_network_positions",
+      "facebook_positions",
+      "instagram_positions",
+      "messenger_positions",
+      "publisher_platforms"
+    ],
+    "label": ["name"],
+    "image": ["adlabels", "hash"],
+    "video": ["adlabels", "thumbnail_url", "video_id"],
+    "body": ["adlabels", "text"],
+    "title": ["adlabels", "text"],
+    "description": ["adlabels", "text"],
+    "link": ["adlabels", "display_url", "website_url"],
+    "template": [
+      "call_to_action",
+      "description",
+      "link",
+      "message",
+      "multi_share_end_card",
+      "multi_share_optimized",
+      "name",
+      "show_multiple_images"
+    ]
+  },
+  "meaning": "Transcribed from Meta's Ad Creative and placement asset customization reference pages; not yet pinned from the SDK 26.0.2 files. It only narrows what AMCP sends. Pin it with: node tools/meta-asset-feed-spec.mjs --source-dir <the 26.0.2 adobjects files>."
+}

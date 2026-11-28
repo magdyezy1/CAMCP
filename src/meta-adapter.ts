@@ -59,6 +59,7 @@ import {metaAdSetAudienceChoice} from './meta-contracts.js';
 import {metaCreativeCreate, metaCreativeState} from './meta-creative-state.js';
 import {metaOperation, metaStateReads} from './meta-state-reads.js';
 import {metaCreativeImpact} from './meta-creative-features.js';
+import {canonicalAssetFeedSpec} from './meta-creative-assets.js';
 import {metaActivationGates, metaActivationRecord, metaActivationSteps} from './meta-recipe-activation.js';
 import {metaPreflight} from './meta-preflight.js';
 import type {MutationResponse} from './provider-adapter.js';
@@ -232,9 +233,15 @@ function metaVerification(
   // Meta's reference does not say whether a creative read returns destination_spec (the owner's condition of
   // 2026-09-29: verify it on read-back, else against the write response, never silently). The Advantage+ creative
   // feature choices (PRV-06 C) are compared the same way, and the features Meta shows on its own are reported.
+  // A creative's asset_feed_spec is compared in its canonical form (the same one metaObserved gives the read), since Meta
+  // may reorder its lists and add ids to its labels (r25-fr-meta-creatives).
+  if (expected.asset_feed_spec && typeof expected.asset_feed_spec === 'object')
+    expected.asset_feed_spec = canonicalAssetFeedSpec(expected.asset_feed_spec);
   const creative = /\/adcreatives$/.test(plan.path),
     readOptional = creative
-      ? ['destination_spec', 'degrees_of_freedom_spec'].filter(field => Object.hasOwn(expected, field))
+      ? ['destination_spec', 'degrees_of_freedom_spec', 'asset_feed_spec', 'product_set_id'].filter(field =>
+          Object.hasOwn(expected, field),
+        )
       : [];
   return [
     {
@@ -362,7 +369,15 @@ export const metaHooks: ProviderHooks = Object.freeze({
       },
     }),
   }),
-  review: Object.freeze({verification: metaVerification, volatile: metaReviewVolatile}),
+  review: Object.freeze({
+    verification: metaVerification,
+    volatile: metaReviewVolatile,
+    // A creative read back with an asset_feed_spec shows it in the canonical form the verification compares.
+    observed: (_plan: CompiledRequest, data: JsonObject) =>
+      data.asset_feed_spec && typeof data.asset_feed_spec === 'object'
+        ? {...data, asset_feed_spec: canonicalAssetFeedSpec(data.asset_feed_spec)}
+        : data,
+  }),
   reads: Object.freeze({
     batch: (key: string) => key === 'batch',
     // GET act_<id>/value_rule_set. The fixed act_ path binds it, so it has no authorizer of its own.

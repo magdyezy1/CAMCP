@@ -6,6 +6,8 @@ import type {NativeTransport} from './transport.js';
 import type {CredentialProvider} from './auth.js';
 import type {Actor, CompiledRequest, Connection, JsonObject} from './types.js';
 import {loginStamp} from './connection-authority.js';
+import {metaFeedAssetIds} from './meta-creative-assets.js';
+import {assertMetaCatalogOfBusiness, metaCatalogFields, metaCatalogView} from './meta-catalogs.js';
 
 const object = (v: unknown): v is JsonObject => !!v && typeof v === 'object' && !Array.isArray(v);
 const numeric = (v: unknown): v is string => typeof v === 'string' && /^[1-9][0-9]{0,39}$/.test(v);
@@ -79,7 +81,8 @@ export async function metaCreativeState(
   let bytes = 0,
     requests = 0;
   const entries = metaCreativeIdentityReads(p);
-  const list = async (read: CompiledRequest) => {
+  // `done` ends a long list as soon as it holds what the caller looks for (a video library may be large).
+  const list = async (read: CompiledRequest, done?: (rows: JsonObject[]) => boolean) => {
     const rows: JsonObject[] = [],
       ids = new Set<string>(),
       cursors = new Set<string>();
@@ -134,12 +137,28 @@ export async function metaCreativeState(
               ))))
       )
         fail('Meta returned unrecognized identity pagination.');
-      if (!paging?.next) return rows;
+      if (!paging?.next || done?.(rows)) return rows;
       after = paging.cursors?.after;
       if (!after || !d.data.length || cursors.has(after)) fail('Meta identity pagination is incomplete or repeated.');
       cursors.add(after!);
     }
     return fail('Creative identity discovery exceeded 25 pages.');
+  };
+  // One bounded read of any single Graph node or edge, within the same request, byte and time limits as the lists.
+  const get = async (read: CompiledRequest): Promise<JsonObject> => {
+    if (++requests > 50 || performance.now() - started > 60000)
+      fail('Creative asset discovery exceeded its bounded request/time limit.');
+    const response = await transport.request(read, access(), auth, undefined, {
+      beforeAttempt: () => {
+        access();
+      },
+    });
+    access();
+    const size = Buffer.byteLength(JSON.stringify(response.data) ?? '');
+    bytes += size;
+    if (response.status !== 200 || !object(response.data) || size > 2 * 1024 * 1024 || bytes > 8 * 1024 * 1024)
+      fail('Meta did not return a complete answer for a creative asset.');
+    return response.data as JsonObject;
   };
   const pages = await list(entries[0]!);
   if (!page && ig) {
@@ -166,7 +185,10 @@ export async function metaCreativeState(
       );
   }
   const identity = {page_id: page, ...(ig ? {instagram_user_id: ig} : {})};
-  if (!b.object_story_id && !b.source_instagram_media_id) return identity;
+  // r25-fr-meta-creatives: the images, videos and product set the creative names belong to this account (read again
+  // at execute, since this state is part of the review's hash).
+  const owned = await metaCreativeAssetState(p, entries[0]!, get, list);
+  if (!b.object_story_id && !b.source_instagram_media_id) return owned ? {...identity, assets: owned} : identity;
   const result = await fetchMetaExistingPosts(
     store,
     transport,
@@ -188,5 +210,87 @@ export async function metaCreativeState(
   access();
   if (!result.complete || result.posts.length !== 1) fail('Meta did not verify the exact existing creative content.');
   // Counters, request metadata, tokens and unrelated identities never enter the hash.
-  return {...identity, content: result.posts[0]};
+  return {...identity, content: result.posts[0], ...(owned ? {assets: owned} : {})};
+}
+
+/**
+ * The assets of a creative's asset_feed_spec and product_set_id, read against the ad account: every image hash is in the
+ * account's image list, every video ID in its library, and the product set belongs to a catalog of the account's business
+ * (the rule of src/meta-catalogs.ts). Undefined when the creative names none. Codes: an asset the account does not return
+ * is CAMPAIGN_PREREQUISITE_REQUIRED, a set of another business STATE_TARGET_MISMATCH.
+ */
+async function metaCreativeAssetState(
+  p: CompiledRequest,
+  base: CompiledRequest,
+  get: (read: CompiledRequest) => Promise<JsonObject>,
+  list: (read: CompiledRequest, done?: (rows: JsonObject[]) => boolean) => Promise<JsonObject[]>,
+): Promise<JsonObject | undefined> {
+  const b = p.body as JsonObject,
+    feed = object(b.asset_feed_spec) ? b.asset_feed_spec : undefined,
+    set = b.product_set_id;
+  if (!feed && set === undefined) return undefined;
+  const account = p.path.replace(/\/adcreatives$/, ''),
+    at = (path: string, query: JsonObject): CompiledRequest => ({...base, path, query}),
+    node = (id: string) => p.path.replace(/\/act_[0-9]+\/adcreatives$/, '/' + id),
+    missing = (type: string, ids: string[], field: string) =>
+      new MirrorError(
+        'CAMPAIGN_PREREQUISITE_REQUIRED',
+        'The selected account did not return ' +
+          (ids.length > 1 ? 'these ' + type + 's' : 'this ' + type) +
+          '. Use ' +
+          type +
+          ' IDs from this ad account.',
+        {asset_type: type, asset_ids: ids, account_id: p.accountId, missing_fields: [field]},
+      );
+  const state: JsonObject = {};
+  if (feed) {
+    const {hashes, videos} = metaFeedAssetIds(feed);
+    if (hashes.length) {
+      const read = await get(
+          at(account + '/adimages', {hashes: JSON.stringify(hashes), fields: 'hash,account_id', limit: 100}),
+        ),
+        found = new Set(
+          (Array.isArray(read.data) ? read.data : [])
+            .filter(
+              (row: unknown) =>
+                object(row) && (row.account_id === undefined || String(row.account_id) === String(p.accountId)),
+            )
+            .map((row: JsonObject) => String(row.hash)),
+        );
+      const absent = hashes.filter(h => !found.has(h));
+      if (absent.length) throw missing('Meta image', absent, 'asset_feed_spec.images');
+      state.image_hashes = [...hashes].sort();
+    }
+    if (videos.length) {
+      const rows = await list(at(account + '/advideos', {fields: 'id', limit: 100}), r =>
+        videos.every(id => r.some(row => row.id === id)),
+      );
+      const absent = videos.filter(id => !rows.some(row => row.id === id));
+      if (absent.length) throw missing('Meta video', absent, 'asset_feed_spec.videos');
+      state.video_ids = [...videos].sort();
+    }
+  }
+  if (set !== undefined) {
+    const id = String(set),
+      row = await get(at(node(id), {fields: 'id,product_catalog{id}'})),
+      catalog = object(row.product_catalog) ? String(row.product_catalog.id ?? '') : '',
+      account_ = await get(at(account, {fields: 'id,business{id}'}));
+    if (String(row.id) !== id || !/^[1-9][0-9]*$/.test(catalog))
+      throw new MirrorError(
+        'STATE_NOT_FOUND',
+        'Product set ' + id + ' was not found with a catalog.',
+        {product_set_id: id},
+        404,
+      );
+    const read = await get(at(node(catalog), {fields: metaCatalogFields}));
+    assertMetaCatalogOfBusiness(
+      {
+        catalog: metaCatalogView(read, catalog),
+        business: object(account_.business) && account_.business.id !== undefined ? String(account_.business.id) : null,
+      },
+      catalog,
+    );
+    state.product_set = {id, catalog};
+  }
+  return state;
 }
