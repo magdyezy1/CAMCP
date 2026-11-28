@@ -662,7 +662,20 @@ export function validateGoogleShoppingTreePrerequisites(plan: CompiledRequest, s
     });
   const final = finalOf(plan, stateNodes(state[1]));
   assertTree(shoppingTree, final);
-  assertUnitBids(final.values(), campaign.bidding_strategy_type);
+  try {
+    assertUnitBids(final.values(), campaign.bidding_strategy_type);
+  } catch (e) {
+    // r25-fr-live-gaps g1: a tree AMCP built from AMCP_MATCH_LISTING_GROUPS or AMCP_COPY_LISTING_GROUPS has no operation the caller wrote, so the
+    // refusal names the caller's field. A match takes the bid in payload.cpc_bid_micros; a copy takes none, so the unit without one is the source's.
+    if (!plan.treeBuild) throw e;
+    const copying = plan.treeBuild.by === 'AMCP_COPY_LISTING_GROUPS';
+    invalid(
+      copying
+        ? "The tree to copy has a unit without cpc_bid_micros, and the target's campaign bids Manual CPC: Google refuses a unit without a bid (REQUIRED). Give the units of the source tree a bid, or use AMCP_MATCH_LISTING_GROUPS with payload.cpc_bid_micros."
+        : "The target's campaign bids Manual CPC, so every product unit needs a bid and Google refuses one without it (REQUIRED). Add cpc_bid_micros to the payload, as a whole number of micros in a decimal string.",
+      {field: copying ? 'payload.source' : 'payload.cpc_bid_micros', bidding_strategy_type: 'MANUAL_CPC'},
+    );
+  }
 }
 export function googleShoppingTreeImpact(plan: CompiledRequest, state: unknown[]): JsonObject | undefined {
   if (!googleShoppingTreeKind(plan)) return;
