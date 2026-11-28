@@ -118,12 +118,15 @@ test('detailed evidence XLSX exports every retained row as exact literal text wi
   assert.doesNotMatch(text.join('\n'), /PRIVATE/);
   assert.match(text.join('\n'), /text.*precision/i);
 });
-test('detailed evidence workbook language is explicit and changes labels and view direction without changing native cell values', async () => {
+test('detailed evidence workbook language "ar" from an old link gives the English workbook, and any other language is refused', async () => {
   const {evidenceWorkbook} = await import('../dist/src/evidence-artifacts.js');
   const en = await read(await evidenceWorkbook(evidence(1), 'en')),
     ar = await read(await evidenceWorkbook(evidence(1), 'ar'));
-  assert.equal(ar.worksheets[1].views[0].rightToLeft, true);
-  assert.match(ar.worksheets[0].name, /[\u0600-\u06ff]/);
+  assert.notEqual(ar.worksheets[1].views[0].rightToLeft, true);
+  assert.deepEqual(
+    ar.worksheets.map(s => s.name),
+    en.worksheets.map(s => s.name),
+  );
   assert.deepEqual(ar.worksheets[1].getRow(2).values, en.worksheets[1].getRow(2).values);
   assert.deepEqual(
     ar.worksheets[1].getRow(1).values,
@@ -162,14 +165,12 @@ test('parent-scoped evidence exports exact campaign identity and bounded parent 
     id: parentId,
     checks: [{source_hash: 'd'.repeat(64), captured_at: 1790900000002, source_request: {private: 'PRIVATE-PARENT'}}],
   };
-  for (const language of ['en', 'ar']) {
-    const book = await read(await evidenceWorkbook(report, language));
-    assert.ok(book.worksheets[0].getColumn(2).values.includes(parentId));
-    const refs = book.worksheets[4];
-    assert.ok(refs.getColumn(1).values.includes('parent_campaign'));
-    assert.ok(refs.getColumn(4).values.includes('d'.repeat(64)));
-    assert.doesNotMatch(JSON.stringify(refs.getSheetValues()), /PRIVATE/);
-  }
+  const book = await read(await evidenceWorkbook(report, 'en'));
+  assert.ok(book.worksheets[0].getColumn(2).values.includes(parentId));
+  const refs = book.worksheets[4];
+  assert.ok(refs.getColumn(1).values.includes('parent_campaign'));
+  assert.ok(refs.getColumn(4).values.includes('d'.repeat(64)));
+  assert.doesNotMatch(JSON.stringify(refs.getSheetValues()), /PRIVATE/);
   for (const checks of [
     null,
     {},
@@ -247,6 +248,36 @@ test('evidence download requires a session, current account access and returns a
   out = await fetch(f.base + f.path, {headers: {Cookie: f.cookie}});
   await out.arrayBuffer();
   assert.notEqual(out.status, 200);
+});
+// r25-report-en (owner, 2026-11-23): the workbook is English only. A link written before that says ?language=ar and still works:
+// it answers 200 with the English workbook, cell for cell; any other language is still refused.
+test('an old link with ?language=ar answers 200 with the English workbook, and another language is refused', async t => {
+  const f = await httpFixture(t),
+    get = async language => {
+      const out = await fetch(f.base + f.path + (language ? '?language=' + language : ''), {
+        headers: {Cookie: f.cookie},
+      });
+      return {out, bytes: Buffer.from(await out.arrayBuffer())};
+    };
+  const english = await get('en'),
+    old = await get('ar');
+  assert.equal(old.out.status, 200, old.bytes.toString());
+  assert.match(
+    old.out.headers.get('content-type'),
+    /^application\/vnd\.openxmlformats-officedocument\.spreadsheetml\.sheet/,
+  );
+  assert.equal(old.out.headers.get('x-content-sha256'), createHash('sha256').update(old.bytes).digest('hex'));
+  const [kept, said] = [await read(english.bytes), await read(old.bytes)],
+    native = book => book.getWorksheet('Native rows');
+  assert.deepEqual(
+    said.worksheets.map(s => s.name),
+    ['Report', 'Native rows', 'Metric totals', 'Field mappings', 'Source references'],
+  );
+  for (const sheet of said.worksheets) assert.notEqual(sheet.views[0].rightToLeft, true, sheet.name);
+  for (const row of [1, 2]) assert.deepEqual(native(said).getRow(row).values, native(kept).getRow(row).values);
+  assert.deepEqual(said.worksheets[0].getColumn(1).values, kept.worksheets[0].getColumn(1).values);
+  const other = await get('fr');
+  assert.equal(other.out.status, 400);
 });
 test('evidence export rechecks session, account access and document revision after asynchronous workbook generation', async t => {
   for (const mode of ['access', 'revision', 'session']) {
