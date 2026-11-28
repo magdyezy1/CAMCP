@@ -134,12 +134,15 @@ export function writeEffects(plan: CompiledRequest, state?: unknown[]): WriteEff
     statuses = state ? targetStatuses(plan, state) : undefined,
     differs = (value: string) => !statuses || statuses.some(status => status !== value.toUpperCase()),
     changes = delivery.stops.filter(s => differs(s.value)),
+    // A removal the provider reads as unused (Google's budgets no campaign uses, r25-fr-live-gaps g2) stops nothing, whatever its status.
+    inert = state !== undefined && providerHooks(plan.gateway)?.writes?.inertRemoval?.(plan, state) === true,
     // Deleting what is already paused, archived or removed stops nothing; an unknown current status may serve.
     stops =
-      changes.length > 0 ||
-      (destructive &&
-        delivery.serving &&
-        (!statuses || statuses.some(status => !(status && delivery.idle.includes(status)))));
+      !inert &&
+      (changes.length > 0 ||
+        (destructive &&
+          delivery.serving &&
+          (!statuses || statuses.some(status => !(status && delivery.idle.includes(status))))));
   if (!destructive && !publishes && !stops) return undefined;
   return {destructive, irreversible: destructive, publishes_live: publishes, stops_delivery: stops};
 }

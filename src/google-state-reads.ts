@@ -59,7 +59,9 @@ export function googleStateReads(plan: CompiledRequest, base: StateReadBuilder):
         campaign: ['name', 'status', 'campaign_budget', 'advertising_channel_type'],
         ad_group: ['name', 'status', 'campaign', 'cpc_bid_micros'],
         ad_group_ad: ['status', 'ad.id', 'ad.final_urls'],
-        campaign_budget: ['name', 'amount_micros', 'delivery_method'],
+        // The budget's status is what a removal's read-back compares (/status REMOVED: r25-fr-live-gaps g4, the lead's live check of 2026-11-28 read it as missing).
+        // reference_count is Google's number of campaigns actively using the budget (v25 CampaignBudget.reference_count, .mirror/VENDOR/google-ads-v25.json): g2.
+        campaign_budget: ['name', 'status', 'amount_micros', 'delivery_method', 'reference_count'],
         ad: ['name', 'final_urls'],
         asset_group: ['name', 'status', 'campaign'],
       };

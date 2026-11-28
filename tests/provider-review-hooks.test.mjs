@@ -89,6 +89,9 @@ test('each provider declares exactly the review hooks of the parts the review na
       'build',
       'confirms',
       'createdLookup',
+      // r25-fr-live-gaps (g2): the removal of budgets that no campaign uses, asked by the spending acknowledgement (src/preflight.ts) and the
+      // effects (src/write-effects.ts) when they are given the review's state.
+      'inertRemoval',
       'moneyFields',
       'namedTargets',
       // r25-field-pausedspend (the owner's decision of 2026-11-19): the creates under a parent the review reads PAUSED, asked by the

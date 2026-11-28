@@ -1737,6 +1737,13 @@ export interface WriteReviewHooks {
    */
   pausedChildCreation?(plan: CompiledRequest, state: readonly unknown[]): boolean;
   /**
+   * Whether a write only removes what the review's state reads as unused, so that it changes no spend and stops no delivery (Google Ads: budgets
+   * that no campaign uses, R2.5 r25-fr-live-gaps g2). The removal stays destructive and keeps its confirmation. Asked only when the review's state
+   * is given (src/preflight.ts, src/write-effects.ts), as pausedChildCreation is; it only ever removes the spend acknowledgement and the
+   * stop-delivery claim, and answers false for anything it cannot read.
+   */
+  inertRemoval?(plan: CompiledRequest, state: readonly unknown[]): boolean;
+  /**
    * Whether a write creates a child that starts active under parents the review's state reads as serving, so that it serves as soon as it
    * is created and needs spend_change_confirmed whatever the stateless rules said (Q1, owner 2026-11-15; R2.5 M4, the lead's design (b) of
    * L5: TikTok's child creates, whose ENABLE the stateless Q14 exemption lets through because a parent read paused covers it). Asked only

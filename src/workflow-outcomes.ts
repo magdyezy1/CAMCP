@@ -188,6 +188,8 @@ function writeOutcomeState(data: JsonObject, action: unknown): JsonObject {
       ...base('attention_required', 'rejected'),
       ...(statusCall(data.review_id) ? {next_call: statusCall(data.review_id)} : {}),
     };
+  // A build whose targets already have what it would make prepared no review (r25-fr-live-gaps g3): nothing to approve, nothing to call.
+  if (action === 'prepare' && data.no_change === true) return base('complete', 'no_change');
   if (action === 'prepare') return base('review_required', data.state ?? 'prepared');
   const verification = data.verification?.status;
   if (data.success === false)

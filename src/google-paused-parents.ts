@@ -166,3 +166,30 @@ export function validateGooglePausedParents(plan: CompiledRequest, states: unkno
     );
   }
 }
+
+/**
+ * Whether a request removes campaign budgets that no campaign uses, so that the removal changes no spend and stops no delivery (R2.5
+ * r25-fr-live-gaps g2, the lead's live check of 2026-11-28: the removal of a budget whose only campaign was already REMOVED asked for
+ * spend_change_confirmed and claimed to stop delivery). The removal stays destructive and irreversible and keeps its `confirmed`.
+ * `campaign_budget.reference_count` is Google's "number of campaigns actively using the budget" (v25 CampaignBudget, .mirror/VENDOR/google-ads-v25.json),
+ * which the removal's state read selects (src/google-state-reads.ts). Asked only with the review's state, and it fails closed: false for a
+ * request that holds anything but removals, for a budget the review did not read, and for a count that is not exactly zero (absent, null,
+ * negative, fractional, text, any other number), so one budget in use makes the whole batch the spend change it was.
+ */
+export function googleRemovesUnusedBudgets(plan: CompiledRequest, state: readonly unknown[]): boolean {
+  if (plan.gateway !== 'google_ads_native_action' || plan.method !== 'POST' || !Array.isArray(state)) return false;
+  if (!/^\/v\d+\/customers\/\d+\/campaignBudgets:mutate$/.test(plan.path) || !object(plan.body)) return false;
+  const operations = plan.body.operations;
+  if (!Array.isArray(operations) || !operations.length) return false;
+  const rows = state
+    .flatMap(s => (object(s) && Array.isArray(s.results) ? s.results : []))
+    .filter(object)
+    .map(r => r.campaign_budget ?? r.campaignBudget)
+    .filter(object);
+  return operations.every(op => {
+    if (!object(op) || Object.keys(op).length !== 1 || typeof op.remove !== 'string') return false;
+    const read = rows.filter(r => (r.resource_name ?? r.resourceName) === op.remove);
+    // Google's int64 is a decimal string in JSON; a number is accepted as the review's own state may hold either.
+    return read.length === 1 && [0, '0'].includes((read[0]!.reference_count ?? read[0]!.referenceCount) as 0 | '0');
+  });
+}
