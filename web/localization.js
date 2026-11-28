@@ -1,25 +1,14 @@
 'use strict';
-// Only author-selected messages are translated. Provider values, IDs, payloads and user content stay untouched.
-let uiLocale = 'en',
-  uiMessages = new Map(),
-  uiLocaleSequence = 0;
-const uiCatalogs = new Map();
-// The Arabic catalog chunks this document has needed (WEB-07: 'shell' is every page's), and those in uiMessages.
-const uiCatalogChunks = new Set(['shell']);
-let uiLoadedChunks = new Set();
-const uiSlots = text =>
-  [...text.matchAll(/\{([a-zA-Z][a-zA-Z0-9_]*)\}/g)]
-    .map(m => m[1])
-    .sort()
-    .join(',');
+// The website is English only (owner decision of 2026-11-23). A message is written once, in English, and fills its
+// {slots}; provider values, IDs, payloads and user content stay untouched.
+const uiLocale = 'en';
 function uiText(message, values = {}) {
-  message = String(message ?? '');
-  return (uiMessages.get(message) ?? message).replace(/\{([a-zA-Z][a-zA-Z0-9_]*)\}/g, (placeholder, key) =>
+  return String(message ?? '').replace(/\{([a-zA-Z][a-zA-Z0-9_]*)\}/g, (placeholder, key) =>
     Object.hasOwn(values, key) ? String(values[key]) : placeholder,
   );
 }
 /**
- * First-party templates use the interface language. Provider messages stay literal, with AMCP's explanation and next step below.
+ * First-party templates fill their slots. Provider messages stay literal, with AMCP's explanation and next step below.
  */
 function uiOwnedError(error) {
   if (!error || typeof error !== 'object') return {message: '', nextAction: ''};
@@ -64,7 +53,7 @@ function uiWorkspaceName(name, owner) {
     ? uiText('{name}’s workspace', {name: owner})
     : name;
 }
-/** A list in the interface language's own conjunction and separators (Arabic uses "،" and "و"). */
+/** A list with English's conjunction and separators. */
 function uiList(items) {
   const values = [...items].map(String);
   try {
@@ -73,8 +62,7 @@ function uiList(items) {
     return values.join(', ');
   }
 }
-// Digits are Latin in both languages (owner decision D27); naming the numbering system keeps a runtime whose Arabic
-// default is Arabic-Indic from changing them (WEB-05).
+// Digits are Latin (owner decision D27); the numbering system is named so that no runtime default changes them (WEB-05).
 function uiNumber(value, options = {}) {
   return (typeof value === 'number' && Number.isFinite(value)) || typeof value === 'bigint'
     ? new Intl.NumberFormat(uiLocale, {numberingSystem: 'latn', ...options}).format(value)
@@ -252,19 +240,19 @@ const {html, raw, setHtml, insertHtml, isSafeHtml} = (() => {
 })();
 /**
  * Escaped text in its own direction (WEB-05): a name or label decides its direction from its first strong character,
- * and an identifier, address or native value (`'ltr'`) always reads left to right inside Arabic text.
+ * and an identifier, address or native value (`'ltr'`) always reads left to right inside right-to-left text.
  */
 function uiBidi(value, direction = 'auto') {
   return (direction === 'ltr' ? '<bdi dir="ltr">' : '<bdi>') + uiEscape(value ?? '') + '</bdi>';
 }
-/** A translated message as markup: its text is escaped and each {slot} receives the given markup (WEB-05). */
+/** A message as markup: its text is escaped and each {slot} receives the given markup (WEB-05). */
 function uiMarkup(message, markup = {}) {
   return uiEscape(uiText(message)).replace(/\{([a-zA-Z][a-zA-Z0-9_]*)\}/g, (placeholder, key) =>
     Object.hasOwn(markup, key) ? String(markup[key]) : placeholder,
   );
 }
 function authLegalNotice() {
-  return `<p class="auth-legal" lang="${uiLocale}" dir="${uiLocale === 'ar' ? 'rtl' : 'ltr'}">${uiEscape(uiText('By continuing, you agree to AMCP’s'))} <a href="/terms">${uiEscape(uiText('Terms'))}</a> ${uiEscape(uiText('and'))} <a href="/privacy">${uiEscape(uiText('Privacy Policy'))}</a>.</p>`;
+  return `<p class="auth-legal" lang="en" dir="ltr">${uiEscape(uiText('By continuing, you agree to AMCP’s'))} <a href="/terms">${uiEscape(uiText('Terms'))}</a> ${uiEscape(uiText('and'))} <a href="/privacy">${uiEscape(uiText('Privacy Policy'))}</a>.</p>`;
 }
 function appearanceControls() {
   return `<div class="appearance-controls">${themeControl()}</div>`;
@@ -281,108 +269,8 @@ function themeControl() {
     )
     .join('')}</select></label>`;
 }
-/** One catalog chunk, downloaded once per document within time and byte bounds. */
-async function uiCatalog(locale, chunk = 'shell') {
-  if (locale === 'en') return new Map();
-  if (locale !== 'ar') throw Error('Unsupported interface language');
-  if (typeof chunk !== 'string' || !/^[a-z][a-z0-9-]{0,63}$/.test(chunk)) throw Error('Invalid language catalog chunk');
-  const key = locale + ':' + chunk;
-  if (!uiCatalogs.has(key)) {
-    const pending = (async () => {
-      const controller = new AbortController(),
-        deadline = performance.now() + 15000,
-        timer = setTimeout(() => controller.abort(), 15000);
-      const checkDeadline = () => {
-        if (controller.signal.aborted || performance.now() >= deadline) throw Error('Language catalog unavailable');
-      };
-      const bounded = async operation => {
-        checkDeadline();
-        let refuse;
-        const expired = new Promise((_, reject) => {
-          refuse = () => reject(Error('Language catalog unavailable'));
-          controller.signal.addEventListener('abort', refuse, {once: true});
-        });
-        try {
-          const result = await Promise.race([operation(), expired]);
-          checkDeadline();
-          return result;
-        } finally {
-          controller.signal.removeEventListener('abort', refuse);
-        }
-      };
-      let reader;
-      try {
-        const original = '/assets/locales/ar/' + chunk + '.json',
-          address = typeof AMCPAssets === 'object' ? AMCPAssets.url(original) : original;
-        const response = await bounded(() =>
-          fetch(address, {
-            credentials: 'same-origin',
-            // A versioned address never changes; an unversioned (legacy) one is revalidated.
-            cache: address === original ? 'no-cache' : 'default',
-            redirect: 'error',
-            signal: controller.signal,
-          }),
-        );
-        // The page's asset snapshot was replaced by a deploy: this address can never succeed again (WEB-04).
-        if (response.status === 409)
-          throw Object.assign(Error(uiText('AMCP was updated. Reload to continue.')), {
-            code: 'PAGE_ASSET_RELOAD_REQUIRED',
-            updated: true,
-          });
-        if (!response.body) throw Error('Language catalog unavailable');
-        reader = response.body.getReader();
-        if (!response.ok) throw Error('Language catalog unavailable');
-        const decoder = new TextDecoder('utf-8', {fatal: true});
-        let bytes = 0,
-          emptyChunks = 0,
-          text = '';
-        while (true) {
-          const next = await bounded(() => reader.read());
-          if (next.done) break;
-          bytes += next.value.byteLength;
-          emptyChunks = next.value.byteLength ? 0 : emptyChunks + 1;
-          // A chunk is at most 1 MiB (tools/locale-chunks.mjs).
-          if (bytes > 1048576 || emptyChunks > 64) throw Error('Language catalog too large');
-          text += decoder.decode(next.value, {stream: true});
-        }
-        text += decoder.decode();
-        const data = JSON.parse(text);
-        if (!data || Array.isArray(data) || typeof data !== 'object') throw Error('Invalid language catalog');
-        const entries = Object.entries(data);
-        for (const [key, value] of entries)
-          if (typeof value !== 'string' || !value.trim() || uiSlots(key) !== uiSlots(value) || /[<>]/.test(value))
-            throw Error('Invalid translated message');
-        checkDeadline();
-        return new Map(entries);
-      } finally {
-        clearTimeout(timer);
-        controller.abort();
-        if (reader) {
-          reader.cancel().catch(() => {});
-          reader.releaseLock();
-        }
-      }
-    })();
-    uiCatalogs.set(key, pending);
-    pending.catch(() => uiCatalogs.delete(key));
-  }
-  return uiCatalogs.get(key);
-}
-/** Several chunks' messages as one map. */
-async function uiCatalogMessages(locale, chunks = uiCatalogChunks) {
-  const maps = await Promise.all([...chunks].map(chunk => uiCatalog(locale, chunk)));
-  return new Map(maps.flatMap(map => [...map]));
-}
-function uiUseMessages(locale, messages, chunks) {
-  uiMessages = messages;
-  uiLocale = locale;
-  uiLoadedChunks = new Set(locale === 'en' ? [] : [...chunks].map(chunk => locale + ':' + chunk));
-}
+/** Writes the text of the elements that carry their message as an attribute (`data-ui-text` and the label markers). */
 function applyUILocale() {
-  if (document.documentElement) {
-    document.documentElement.lang = uiLocale;
-    document.documentElement.dir = uiLocale === 'ar' ? 'rtl' : 'ltr';
-  }
   document.querySelectorAll('[data-ui-text]').forEach(el => {
     el.textContent = uiText(el.getAttribute('data-ui-text'));
   });
@@ -396,32 +284,12 @@ function applyUILocale() {
     });
   if (typeof AMCPTheme === 'object') AMCPTheme.sync();
 }
-async function initializeUILocale() {
-  const token = ++uiLocaleSequence;
-  let saved;
-  try {
-    saved = localStorage.getItem('amcp.locale');
-  } catch {
-    /* Private modes may deny storage. English remains usable. */
-  }
-  try {
-    const locale = saved === 'ar' ? 'ar' : 'en',
-      chunks = [...uiCatalogChunks];
-    const messages = await uiCatalogMessages(locale, chunks);
-    if (token !== uiLocaleSequence) return;
-    uiUseMessages(locale, messages, chunks);
-  } catch {
-    if (token !== uiLocaleSequence) return;
-    uiUseMessages('en', new Map(), []);
-  }
-  applyUILocale();
-}
 function uiHasUnsavedEdits() {
   if (document.querySelector('.recovery-key') || document.querySelector('.token-secret')) return true;
   return [...document.querySelectorAll('input,select,textarea')].some(el => {
     // A read-only or derived field holds what the page computed, never something the person typed (WEB-05).
     if (
-      el.matches('[data-language-select],[data-theme-select],[data-derived]') ||
+      el.matches('[data-theme-select],[data-derived]') ||
       el.readOnly ||
       ['hidden', 'button', 'submit', 'reset'].includes(el.type)
     )
@@ -452,63 +320,4 @@ function uiMarkPristine(root) {
     if (field.tagName === 'SELECT') for (const option of field.options) option.defaultSelected = option.selected;
     else if (['checkbox', 'radio'].includes(field.type)) field.defaultChecked = field.checked;
     else if (field.type !== 'file') field.defaultValue = field.value;
-}
-async function changeUILocale(locale) {
-  if (!['en', 'ar'].includes(locale)) return false;
-  if (locale === uiLocale) {
-    uiLocaleSequence++;
-    applyUILocale();
-    return false;
-  }
-  const token = ++uiLocaleSequence,
-    generation = typeof navigationGeneration === 'number' ? navigationGeneration : 0,
-    identity = typeof identityGeneration === 'number' ? identityGeneration : 0;
-  const current = () =>
-    token === uiLocaleSequence &&
-    generation === (typeof navigationGeneration === 'number' ? navigationGeneration : 0) &&
-    identity === (typeof identityGeneration === 'number' ? identityGeneration : 0);
-  try {
-    if (uiHasUnsavedEdits()) {
-      const confirmed = await confirmAction({
-        title: uiText('Change interface language?'),
-        consequence: uiText(
-          'Changing language refreshes this view. Unsaved edits will be cleared. Save any recovery codes or one-time tokens first. Saved work is kept.',
-        ),
-        confirmLabel: uiText('Change language'),
-      });
-      if (!confirmed || !current()) return false;
-    }
-    // Every chunk needed so far, so the page re-renders whole.
-    const chunks = [...uiCatalogChunks],
-      messages = await uiCatalogMessages(locale, chunks);
-    if (!current()) return false;
-    uiUseMessages(locale, messages, chunks);
-    try {
-      localStorage.setItem('amcp.locale', locale);
-    } catch {
-      /* The current view can still use the selected language. */
-    }
-    applyUILocale();
-    await render();
-    (
-      document.querySelector('#content [data-language-select]') ?? document.querySelector('[data-language-select]')
-    )?.focus?.();
-    return true;
-  } catch (error) {
-    if (!current()) return false;
-    // After a deploy the catalog exists only in the new snapshot: offer the reload, and open it in the chosen language.
-    if (error?.code === 'PAGE_ASSET_RELOAD_REQUIRED' && typeof reloadForUpdate === 'function')
-      await reloadForUpdate(() => {
-        try {
-          localStorage.setItem('amcp.locale', locale);
-        } catch {
-          /* The reloaded page opens in the previous language. */
-        }
-      });
-    else if (error?.code === 'PAGE_ASSET_RELOAD_REQUIRED') toast(error.message, 'error');
-    else toast(uiText('The language could not be loaded. Your current view is unchanged.'), 'error');
-    return false;
-  } finally {
-    applyUILocale();
-  }
 }

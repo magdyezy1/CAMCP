@@ -1287,7 +1287,7 @@ async function renderReportPack(focus = false) {
   workspaceBind('#download-pack', () => {
     if (!current()) return;
     const html =
-      `<!doctype html><html lang="${uiLocale}" dir="${uiLocale === 'ar' ? 'rtl' : 'ltr'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>` +
+      `<!doctype html><html lang="en" dir="ltr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>` +
       esc(pack.title) +
       `</title><style>body{font:15px/1.55 system-ui,sans-serif;color:#252336;max-width:1200px;margin:auto;padding:40px}h1{font-size:36px}h2{margin-top:36px}table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:start;padding:10px;border-bottom:1px solid #ddd;vertical-align:top}small{display:block;font-weight:normal;margin-top:6px}.data-scroll{overflow-x:auto}.review-table{min-width:760px}.review-table th:first-child{min-width:180px}.pack-value{white-space:nowrap}.pack-evidence{border-top:1px solid #ddd;padding:12px 0}.pack-evidence dl{display:grid;grid-template-columns:1fr 3fr;gap:8px}.pack-evidence dd{margin:0;overflow-wrap:anywhere}figure{max-width:650px}.pack-track{fill:#ebe9f6}.pack-bar{fill:#5a43ad}code{overflow-wrap:anywhere;direction:ltr;unicode-bidi:isolate}summary{cursor:pointer}pre{white-space:pre-wrap}thead{display:table-header-group}@media print{body{padding:0}.data-scroll{overflow:visible}.review-table{min-width:0;font-size:9pt}.review-table th:first-child{min-width:0;width:25%}td,th{padding:5pt}tr,figure{break-inside:avoid}}</style></head><body>` +
       reportPackBody(pack) +

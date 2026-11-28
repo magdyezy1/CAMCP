@@ -1,7 +1,7 @@
 'use strict';
 // Page headings use the route registry's canonical names (web/routes.js, WEB-06).
 // First-party labels for the state values AMCP itself assigns (WEB-05). tests/status-labels.test.mjs reads the value
-// lists from src and fails when one lacks a label here or an Arabic entry. Provider values never pass through here.
+// lists from src and fails when one lacks a label here. Provider values never pass through here.
 const statusLabels = {
   complete: 'Complete',
   incomplete: 'Incomplete',
@@ -118,7 +118,7 @@ function renderSourceDiagnostic(error) {
       }[error.request?.stage] ?? uiText('Provider request');
   return `<div class="source-diagnostic"><strong><code>${esc(p.code ?? error.code)}</code>${status ? ` · HTTP ${esc(status)}` : ''}</strong><p>${esc(owned.message)}</p>${owned.nextAction ? `<p class="source-next-action">${esc(owned.nextAction)}</p>` : ''}${error.request ? `<small>${esc(phase)} · <code>${esc(error.request.method)} ${esc(error.request.path)}</code></small>` : ''}${Object.hasOwn(error, 'login_customer_id') ? `<small>${esc(uiText('Google login customer ID:'))} ${esc(error.login_customer_id ?? uiText('not sent'))}</small>` : ''}${p.request_id ? `<small>${esc(uiText('Provider request ID:'))} <code>${esc(p.request_id)}</code></small>` : ''}${p.errors?.length > 1 ? `<ul>${p.errors.map(e => `<li><code>${esc(e.code ?? '')}</code> ${esc(e.message ?? '')}${e.field ? ` · ${esc(e.field)}` : ''}</li>`).join('')}</ul>` : ''}</div>`;
 }
-// AMCP's own capability vocabulary from src/capabilities.ts, listed so its Arabic is required. The server's text is what
+// AMCP's own capability vocabulary from src/capabilities.ts, listed here. The server's text is what
 // is shown; tests/status-labels.test.mjs fails when the two drift apart.
 const capabilityFeatureLabels = {
   campaign_builder: [

@@ -1,11 +1,4 @@
 'use strict';
-function render() {
-  applyUILocale();
-  document.getElementById('about-language-status').textContent = '';
-}
-function toast(message) {
-  document.getElementById('about-language-status').textContent = message;
-}
 // The page ships with sign-in calls to action, which are true without JavaScript. They offer sign-up only when this
 // deployment says a new person can complete one (WEB-02).
 async function applyRegistration() {

@@ -130,7 +130,6 @@ const backendSource = file => scanRoots.some(root => file.startsWith(root + '/')
  * Suites that enumerate the files they check when they run, so no import edge leads to them (three wave 4a merge
  * follow-ups came from these). Each is selected when a changed file is one of its inputs:
  *   mutants               a catalogued module or killing test, or the catalogue: every edit must still apply exactly once
- *   web-locale-chunks     web/ files and the TypeScript sources whose literals assign Arabic messages to chunks
  *   storage-boundary      the src/ and server/ modules it scans for SQL, its allowance and the document-kind registry
  *   root-independent-cli  every test file, which it scans for a bare admin CLI spawn, and the tools/, server/, src/ and
  *                         deploy/ modules it scans for an entry point that refuses root
@@ -150,10 +149,6 @@ export const dynamicSuites = [
     },
   },
   {
-    test: 'tests/web-locale-chunks.test.mjs',
-    inputs: file => file.startsWith('web/') || (/^(?:src|server)\//.test(file) && /\.ts$/.test(file)),
-  },
-  {
     test: 'tests/storage-boundary.test.mjs',
     inputs: file => backendSource(file) || file === allowanceFile || file === registryFile,
   },
@@ -169,7 +164,7 @@ const posix = file => file.replaceAll('\\', '/');
  * How a file reads web/ without naming one file the planner could match (closing-small, after Merge C found tests outside the
  * selection): a path built when it runs (`'web/' + name`, `` `web/${name}` ``), the directory itself given to a call, listed in a
  * list of roots or defaulted (`path.join(root, 'web', name)`, `readdirSync('web')`, `['docs', 'web']`, `dir ?? 'web'`,
- * `'web/locales'`, `'../web'`), the website's asset server over it (`createPublicAssets(...)`), an asset URL built when it
+ * `'web/fonts'`, `'../web'`), the website's asset server over it (`createPublicAssets(...)`), an asset URL built when it
  * runs (`'/assets/' + name`) or the `AMCP_TEST_WEB_ROOT` switch. Any file under web/ may break such a reader, so every change
  * under web/ selects the tests that reach one. These are the tests, helpers, fixtures and tools; `webServingReads` are the
  * few patterns for src/ and server/, where a bare 'web' is also a data value (a list of directories, a content type) and the

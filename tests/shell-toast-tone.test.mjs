@@ -370,8 +370,6 @@ test('the failure toasts are exactly these; every other toast, a confirmation or
       'creative-push.js | errorMessage(e)',
       'evidence-workflows.js | Copy is unavailable in this browser. Select the ID from its tooltip instead.',
       'identity.js | errorMessage(err)',
-      'localization.js | The language could not be loaded. Your current view is unchanged.',
-      'localization.js | error.message',
       'reporting-overview.js | Use a label, unique identifier and formula.',
       'reporting-overview.js | errorMessage(e)',
       'reporting-overview.js | errorMessage(e)',

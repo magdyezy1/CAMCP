@@ -1456,7 +1456,7 @@ dialog {
   font-size: var(--type-xs);
   color: var(--muted);
 }
-/* The compact select of the top bar (with the language and appearance selects: docs/DESIGN-SYSTEM.md). */
+/* The compact select of the top bar (with the appearance select: docs/DESIGN-SYSTEM.md). */
 .working-client-control select {
   font: inherit;
   min-height: 36px;

@@ -59,9 +59,6 @@
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-.amcp-icon[data-mirror]:dir(rtl) {
-  transform: scaleX(-1);
-}
 
 /* Buttons. The primary action is at least 44px high and wide; every other button reaches the 24px minimum or more. */
 .amcp-button {

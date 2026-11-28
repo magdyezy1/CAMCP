@@ -93,17 +93,7 @@ test('V2 dark and system blocks are equal, parity is independent, and only the p
     .filter(
       file => /\.(?:html|js|css)$/.test(file) && file !== 'tokens-v2.css' && read(file).includes('tokens-v2.css'),
     );
-  assert.deepEqual(references, [
-    '404-ar.html',
-    '404.html',
-    'data-deletion-ar.html',
-    'data-deletion.html',
-    'privacy-ar.html',
-    'privacy.html',
-    'route-assets.js',
-    'terms-ar.html',
-    'terms.html',
-  ]);
+  assert.deepEqual(references, ['404.html', 'data-deletion.html', 'privacy.html', 'route-assets.js', 'terms.html']);
 });
 test('every V2 token is documented in DESIGN-SYSTEM.md', () => {
   const doc = fs.readFileSync('docs/DESIGN-SYSTEM.md', 'utf8'),

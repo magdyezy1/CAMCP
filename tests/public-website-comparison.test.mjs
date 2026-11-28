@@ -1,15 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import {comparePublicWebsite, publicWebsiteOrigin, explainAboutInjection} from '../tools/check-public-website.mjs';
-import {catalogSourceLimit} from '../tools/check-locales.mjs';
 import {listenForFetch} from '../dist/tests/http-listener.js';
 import {createPublicAssets} from '../dist/server/public-assets.js';
 
-const local = {
-  '/about': Buffer.from(createPublicAssets('web').html('about.html')),
-  '/assets/locales/ar.json': fs.readFileSync('web/locales/ar.json'),
-};
+const local = {'/about': Buffer.from(createPublicAssets('web').html('about.html'))};
 async function site(overrides = {}) {
   const requests = [],
     timers = [];
@@ -120,7 +115,6 @@ function originalPublicRequests(requests) {
     [
       ['GET', '/healthz'],
       ['GET', '/about'],
-      ['GET', '/assets/locales/ar.json'],
     ],
   );
   for (const request of requests) {
@@ -129,14 +123,14 @@ function originalPublicRequests(requests) {
     assert.equal(request.headers.origin, undefined);
   }
 }
-test('actual loopback public comparison reads only three original credential-free GET routes and proves two static byte matches', async () => {
+test('actual loopback public comparison reads only two original credential-free GET routes and proves one static byte match', async () => {
   const s = await site();
   try {
     const proof = await comparePublicWebsite({origin: s.origin});
     assert.equal(proof.passed, true);
     assert.equal(proof.credentials_sent, false);
     assert.equal(proof.redirects_followed, false);
-    assert.equal(proof.observations.length, 3);
+    assert.equal(proof.observations.length, 2);
     assert.equal(proof.observations[0].local_sha256, null);
     assert.equal(proof.observations[0].matches_local_bytes, null);
     for (const record of proof.observations.slice(1)) {
@@ -152,25 +146,9 @@ test('actual loopback public comparison reads only three original credential-fre
     await s.close();
   }
 });
-test('an actual stale valid public locale is a byte mismatch, despite HTTP success and a matching About page', async () => {
-  const s = await site({'/assets/locales/ar.json': {body: '{"Old authored sentence.":"نص قديم."}'}});
-  try {
-    const proof = await comparePublicWebsite({origin: s.origin});
-    assert.equal(proof.passed, false);
-    assert.equal(proof.observations[1].passed, true);
-    const locale = proof.observations[2];
-    assert.equal(locale.status, 200);
-    assert.equal(locale.matches_local_bytes, false);
-    assert.equal(locale.error_code, 'PUBLIC_SOURCE_BYTES_DIFFER');
-    assert.notEqual(locale.observed_sha256, locale.local_sha256);
-    originalPublicRequests(s.requests);
-  } finally {
-    await s.close();
-  }
-});
 test('public redirects are refused without following or copying a Location containing private values', async () => {
   const s = await site({
-    '/assets/locales/ar.json': {
+    '/about': {
       status: 302,
       headers: {Location: 'https://private.invalid/oauth?token=PRIVATE-REDIRECT'},
       body: 'PRIVATE-REDIRECT-BODY',
@@ -179,10 +157,10 @@ test('public redirects are refused without following or copying a Location conta
   try {
     const proof = await comparePublicWebsite({origin: s.origin});
     assert.equal(proof.passed, false);
-    assert.equal(proof.observations[2].status, 302);
-    assert.equal(proof.observations[2].error_code, 'PUBLIC_REDIRECT_REFUSED');
-    assert.equal(proof.observations[2].byte_length, null);
-    assert.equal(proof.observations[2].observed_sha256, null);
+    assert.equal(proof.observations[1].status, 302);
+    assert.equal(proof.observations[1].error_code, 'PUBLIC_REDIRECT_REFUSED');
+    assert.equal(proof.observations[1].byte_length, null);
+    assert.equal(proof.observations[1].observed_sha256, null);
     assert.doesNotMatch(JSON.stringify(proof), /PRIVATE|private\.invalid/);
     originalPublicRequests(s.requests);
   } finally {
@@ -260,23 +238,17 @@ test('public origin validation excludes credentials, arbitrary cleartext hosts a
     });
 });
 
-// R2.5 M4a merge (the lead's decision of 2026-11-21): the deployed comparison reads the Arabic catalog up to the build's own
-// bound, tools/check-locales.mjs `catalogSourceLimit`, which is one value for both checks (the bound was 2 MiB before; it is
-// 2,359,296 bytes now, pinned in tests/catalog-source-limit.test.mjs). This pin used to hold the literal 2097152.
+// The per-resource bound is exact: an About response at the limit is read and compared, one byte over is refused. (The
+// Arabic catalogue had this pin, against the build's own bound for it, until the catalogue went on 2026-11-23.)
 for (const excess of [0, 1])
   test(
-    'actual Arabic response ' +
-      (excess ? 'over' : 'at') +
-      ' the catalog byte limit (check-locales catalogSourceLimit) has the expected bounded outcome',
+    'an actual About response ' + (excess ? 'over' : 'at') + ' the byte limit has the expected bounded outcome',
     async () => {
-      const maximum = catalogSourceLimit,
-        empty = JSON.stringify({Boundary: ''}),
-        body = JSON.stringify({Boundary: 'a'.repeat(maximum - Buffer.byteLength(empty) + excess)});
-      assert.equal(Buffer.byteLength(body), maximum + excess);
-      const s = await site({'/assets/locales/ar.json': {body}});
+      const maximum = 262144,
+        s = await site({'/about': {headers: {'Content-Type': 'text/html'}, body: 'x'.repeat(maximum + excess)}});
       try {
         const proof = await comparePublicWebsite({origin: s.origin}),
-          record = proof.observations[2];
+          record = proof.observations[1];
         assert.equal(proof.passed, false);
         assert.equal(record.error_code, excess ? 'PUBLIC_RESPONSE_TOO_LARGE' : 'PUBLIC_SOURCE_BYTES_DIFFER');
         assert.equal(record.byte_length, excess ? null : maximum);
@@ -327,7 +299,6 @@ for (const status of ['unavailable', 'down', 'UP', 'PRIVATE-STATE', null, {}, 42
         assert.equal(record.reported_liveness, undefined);
         assert.doesNotMatch(JSON.stringify(proof), /PRIVATE|secret|unavailable|down/);
         assert.equal(proof.observations[1].passed, true);
-        assert.equal(proof.observations[2].passed, true);
         originalPublicRequests(s.requests);
       } finally {
         await s.close();

@@ -22,7 +22,6 @@ const version = 'a'.repeat(64);
 const tick = async () => {
   for (let i = 0; i < 20; i++) await Promise.resolve();
 };
-const catalog = JSON.parse(fs.readFileSync('web/locales/ar.json', 'utf8'));
 
 /** The real theme (asset identity) and lazy loader, in a page delivered with snapshot `version`. */
 function loader(fetcher) {
@@ -167,90 +166,8 @@ test('an unversioned page never probes: only snapshot addresses can be supersede
   await refused;
 });
 
-/** localization.js with a catalog fetch answered by `answer`, and the page's reload prompt stubbed. */
-function localized(answer, {withReloadPrompt = true, confirm = true} = {}) {
-  const stored = new Map(),
-    toasts = [],
-    prompts = [];
-  let reloads = 0;
-  const context = createContext({
-    URL,
-    Map,
-    Set,
-    Promise,
-    Error,
-    TextDecoder,
-    AbortController,
-    performance,
-    setTimeout,
-    clearTimeout,
-    localStorage: {getItem: key => stored.get(key) ?? null, setItem: (key, value) => stored.set(key, value)},
-    fetch: async (...args) => answer(...args),
-    toast: message => toasts.push(message),
-    confirmAction: async () => true,
-    render: async () => {},
-    document: {
-      documentElement: {},
-      querySelector: () => null,
-      querySelectorAll: () => [],
-      addEventListener() {},
-    },
-    ...(withReloadPrompt
-      ? {
-          reloadForUpdate: async prepare => {
-            prompts.push(prepare);
-            if (!confirm) return false;
-            prepare?.();
-            reloads++;
-            return true;
-          },
-        }
-      : {}),
-  });
-  new Script(fs.readFileSync('web/localization.js', 'utf8')).runInContext(context);
-  const run = text => new Script(text).runInContext(context);
-  return {run, stored, toasts, prompts, reloads: () => reloads};
-}
-
-test('the Arabic catalog refused after a deploy (409) asks for a reload and reopens in Arabic once confirmed', async () => {
-  const requested = [];
-  const page = localized(async (url, options) => {
-    requested.push({url, options});
-    return {status: 409, ok: false, body: null};
-  });
-  await assert.rejects(
-    page.run("uiCatalog('ar')"),
-    error => error.code === 'PAGE_ASSET_RELOAD_REQUIRED' && error.message === 'AMCP was updated. Reload to continue.',
-  );
-  assert.equal(await page.run("changeUILocale('ar')"), false);
-  assert.equal(page.prompts.length, 1, 'The update prompt is offered instead of "Language catalog unavailable"');
-  assert.equal(page.reloads(), 1);
-  assert.equal(page.stored.get('amcp.locale'), 'ar', 'The reloaded page opens in the chosen language');
-  assert.deepEqual(page.toasts, []);
-  assert.equal(page.run('uiLocale'), 'en', 'The current view stays in its language until the reload');
-
-  const declined = localized(async () => ({status: 409, ok: false, body: null}), {confirm: false});
-  assert.equal(await declined.run("changeUILocale('ar')"), false);
-  assert.equal(declined.prompts.length, 1);
-  assert.equal(declined.reloads(), 0);
-  assert.equal(declined.stored.has('amcp.locale'), false, 'Declining keeps the saved language unchanged');
-
-  // A page without the workspace prompt still says why, instead of a generic catalog failure.
-  const plain = localized(async () => ({status: 409, ok: false, body: null}), {withReloadPrompt: false});
-  await plain.run("changeUILocale('ar')");
-  assert.deepEqual(plain.toasts, ['AMCP was updated. Reload to continue.']);
-
-  // Other failures keep the existing message.
-  const offline = localized(async () => {
-    throw TypeError('Failed to fetch');
-  });
-  await offline.run("changeUILocale('ar')");
-  assert.equal(offline.prompts.length, 0);
-  assert.deepEqual(offline.toasts, ['The language could not be loaded. Your current view is unchanged.']);
-});
-
 /** app.js page-error and reload behavior, with only the DOM it touches. */
-function workspace(locale = 'en') {
+function workspace() {
   const elements = new Map(),
     reloads = [];
   const node = selector => {
@@ -307,27 +224,22 @@ function workspace(locale = 'en') {
     startup = app.indexOf('(async () => {'),
     startupEnd = app.indexOf('})();', startup) + '})();'.length;
   run(app.slice(0, startup) + app.slice(startupEnd));
-  context.catalog = catalog;
-  if (locale === 'ar') run("uiLocale='ar'; uiMessages=new Map(Object.entries(catalog))");
   return {run, node, reloads, context};
 }
 
 test('the page error after a deploy is titled "AMCP was updated", offers Reload (not Try again) in both languages', async () => {
-  for (const locale of ['en', 'ar']) {
-    const page = workspace(locale),
-      text = key => (locale === 'ar' ? catalog[key] : key);
-    page.context.uiHasUnsavedEdits = () => false;
-    page.run(
-      "showPageError(Object.assign(Error(uiText('AMCP was updated. Reload to continue.')), {code:'PAGE_ASSET_RELOAD_REQUIRED', updated:true}))",
-    );
-    const html = page.node('#content').innerHTML;
-    assert.ok(html.includes(text('AMCP was updated') + '</h1>'), locale);
-    assert.ok(html.includes(text('AMCP was updated. Reload to continue.')), locale);
-    assert.ok(html.includes(text('Reload page')), locale);
-    assert.ok(!html.includes(text('Try again')), locale);
-    await page.node('[data-retry-page]').click();
-    assert.equal(page.reloads.length, 1, 'A pristine page reloads at once');
-  }
+  const page = workspace();
+  page.context.uiHasUnsavedEdits = () => false;
+  page.run(
+    "showPageError(Object.assign(Error(uiText('AMCP was updated. Reload to continue.')), {code:'PAGE_ASSET_RELOAD_REQUIRED', updated:true}))",
+  );
+  const html = page.node('#content').innerHTML;
+  assert.ok(html.includes('AMCP was updated</h1>'), 'en');
+  assert.ok(html.includes('AMCP was updated. Reload to continue.'), 'en');
+  assert.ok(html.includes('Reload page'), 'en');
+  assert.ok(!html.includes('Try again'), 'en');
+  await page.node('[data-retry-page]').click();
+  assert.equal(page.reloads.length, 1, 'A pristine page reloads at once');
 });
 
 test('a reload never discards unsaved edits silently: the person confirms, or the page stays', async () => {
@@ -396,15 +308,20 @@ const raw = (url, headers = {}, method = 'GET') =>
   });
 
 test('the first unversioned Brotli request compresses off the event loop (no stall above 100 ms)', async () => {
-  // Before WEB-04 this path ran brotliCompressSync at quality 11: about 1.9 s of blocked event loop for the Arabic
-  // catalog, on every attempt. A cold process and other processes competing for the CPU can also delay this loop, so
-  // the server and zlib are warmed first, each attempt uses fresh (cold-cache) middleware, and the best of up to three
-  // attempts must stay under 100 ms.
+  // Before WEB-04 this path ran brotliCompressSync at quality 11: about 1.9 s of blocked event loop for a 2 MB text
+  // asset, on every attempt. The asset here is the site's scripts together (about 2 MB). A cold process and other
+  // processes competing for the CPU can also delay this loop, so the server and zlib are warmed first, each attempt uses
+  // fresh (cold-cache) middleware, and the best of up to three attempts must stay under 100 ms.
   const f = scratch(),
-    bytes = fs.readFileSync('web/locales/ar.json'),
+    bytes = Buffer.concat(
+      fs
+        .readdirSync('web')
+        .filter(name => name.endsWith('.js'))
+        .sort()
+        .map(name => fs.readFileSync(path.join('web', name))),
+    ),
     delays = [];
-  fs.mkdirSync(path.join(f.directory, 'locales'));
-  fs.writeFileSync(path.join(f.directory, 'locales/ar.json'), bytes);
+  fs.writeFileSync(path.join(f.directory, 'bundle.js'), bytes);
   fs.writeFileSync(path.join(f.directory, 'warm.txt'), 'warm');
   try {
     for (let attempt = 0; attempt < 3 && !(delays.length && Math.min(...delays) < 100); attempt++) {
@@ -414,7 +331,7 @@ test('the first unversioned Brotli request compresses off the event loop (no sta
         histogram = monitorEventLoopDelay({resolution: 5});
       try {
         const origin = 'http://127.0.0.1:' + listener.address().port,
-          url = origin + '/assets/locales/ar.json';
+          url = origin + '/assets/bundle.js';
         assert.equal((await raw(origin + '/assets/warm.txt', {'accept-encoding': 'br'})).status, 200);
         histogram.enable();
         const [first, second] = await Promise.all([
@@ -482,7 +399,7 @@ test('versioned stylesheets bind their url() files to the same snapshot; the ver
       'accept-encoding': 'br',
     });
     assert.equal(fontResponse.status, 200);
-    assert.equal(fontResponse.headers['content-encoding'], 'br', 'The Arabic font is compressed');
+    assert.equal(fontResponse.headers['content-encoding'], 'br', 'A font is compressed');
     assert.match(fontResponse.headers['cache-control'], /immutable/);
     assert.deepEqual(brotliDecompressSync(fontResponse.body), font);
     assert.ok(fontResponse.body.length < font.length);
@@ -547,18 +464,7 @@ test('binary files (the icons) are served from the snapshot as they are: no text
 test('served HTML, CSS and JavaScript reference /assets/ only through the page snapshot (allow-listed builders aside)', async () => {
   const bundle = createPublicAssets('web'),
     unversioned = text => [...text.matchAll(/\/assets\/(?!v\/[0-9a-f]{64}\/)[^"'()\s]*/g)].map(m => m[0]);
-  for (const page of [
-    'index.html',
-    'about.html',
-    'privacy.html',
-    'privacy-ar.html',
-    'terms.html',
-    'terms-ar.html',
-    'data-deletion.html',
-    'data-deletion-ar.html',
-    '404.html',
-    '404-ar.html',
-  ])
+  for (const page of ['index.html', 'about.html', 'privacy.html', 'terms.html', 'data-deletion.html', '404.html'])
     assert.deepEqual(unversioned(bundle.html(page)), [], page);
   const app = express();
   app.use('/assets', (req, res, next) => bundle.middleware(req, res, next));
@@ -577,12 +483,10 @@ test('served HTML, CSS and JavaScript reference /assets/ only through the page s
     await new Promise(resolve => listener.close(resolve));
   }
   // JavaScript builds addresses at run time, so its literals must pass through the snapshot helpers. The allow-list
-  // holds the helpers themselves and the locale fallback for a page served without a snapshot.
+  // holds the helpers themselves.
   const allowed = [
     ['theme.js', "return version ? '/assets/v/' + version + '/' + path.slice(8) : path;"],
     ['route-assets.js', "originalPath = '/assets/' + file,"],
-    // WEB-07: one catalog chunk's address, which the next line passes through AMCPAssets.url.
-    ['localization.js', "const original = '/assets/locales/ar/' + chunk + '.json',"],
   ];
   const offenders = [];
   for (const file of fs.readdirSync('web', {recursive: true}).filter(name => String(name).endsWith('.js'))) {

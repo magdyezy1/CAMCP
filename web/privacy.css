@@ -13,25 +13,6 @@
   background: var(--policy-surface);
   font-synthesis: none;
 }
-@font-face {
-  font-family: 'Noto Sans Arabic';
-  src: url('/assets/fonts/NotoSansArabic-subset.woff2') format('woff2');
-  font-weight: 100 900;
-  font-display: swap;
-  unicode-range: U+0020, U+00A0, U+0600-06FF, U+200C-200F, U+2066-2069;
-}
-html[lang='ar'] {
-  font-family: 'Noto Sans Arabic', ui-sans-serif, system-ui, sans-serif;
-}
-html[lang='ar'] h1,
-html[lang='ar'] h2,
-html[lang='ar'] .eyebrow,
-html[lang='ar'] .contents strong {
-  letter-spacing: normal;
-}
-html[lang='ar'] article {
-  line-height: 1.95;
-}
 code,
 article a[href^='https:'],
 article a[href^='mailto:'] {
@@ -88,16 +69,6 @@ footer {
 .site-header {
   border-bottom: 1px solid var(--policy-border);
   flex-wrap: wrap;
-}
-.policy-languages {
-  margin-inline-start: auto;
-}
-.policy-languages a {
-  padding: 6px 0;
-}
-.policy-languages [aria-current] {
-  font-weight: 700;
-  text-decoration-thickness: 2px;
 }
 .brand {
   display: flex;

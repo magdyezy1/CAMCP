@@ -469,7 +469,7 @@ test('the reviewed script colours admit no more literals than recorded, and a na
 // (media prefers-color-scheme), each its appearance's --paper, and theme.js sets both to the chosen theme.
 test('theme-color follows the system appearance before JavaScript, and the chosen theme after', () => {
   const pages = fs.readdirSync('web').filter(file => file.endsWith('.html'));
-  assert.ok(pages.length >= 10);
+  assert.ok(pages.length >= 6);
   for (const page of pages)
     assert.deepEqual(
       themeColorMetas(fs.readFileSync('web/' + page, 'utf8')).map(({light, dark, content}) => [light, dark, content]),

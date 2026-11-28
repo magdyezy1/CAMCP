@@ -1,14 +1,13 @@
 // V2-WEB-02: a page's stylesheets are page assets. A registry entry lists them among its `assets`; the loader requests
 // them with the page's scripts (the route renders only after both are ready), places the link before accessibility.css,
-// which stays the last stylesheet, keeps them out of the Arabic catalog chunks (only scripts carry messages), and the
-// route byte tool counts them, so a stylesheet cannot reach a page without its bytes measured against the page's budget.
+// which stays the last stylesheet, and the route byte tool counts them, so a stylesheet cannot reach a page without its
+// bytes measured against the page's budget.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {Script, createContext} from 'node:vm';
-import {loaderFiles} from '../tools/locale-chunks.mjs';
 import {documentScripts} from '../tools/check-extensions.mjs';
 import {routeBytes} from '../tools/web-route-bytes.mjs';
 import {removeTestPath} from '../dist/tests/temp.js';
@@ -77,11 +76,9 @@ function fixture() {
   };
 }
 
-test('a page lists its stylesheets among its assets, and its Arabic chunks ignore them', () => {
+test('a page lists its stylesheets among its assets', () => {
   const f = fixture();
   assert.deepEqual(Array.from(f.run("pageAssetsFor('/styled')")), ['components.css', 'help.js']);
-  // `providers` is no page's before it renders (r25-ar-lazy): an answer that carries a refusal loads it.
-  assert.deepEqual(Array.from(f.run("pageLocaleChunks('/styled')")), ['workspace', 'help']);
   assert.equal(f.run("pageAssetsPending('/styled')"), true);
 });
 
@@ -135,7 +132,7 @@ test('a stylesheet that fails to download is removed and retried alone', async (
   await retry;
 });
 
-test('the catalog and extension tools treat a stylesheet in the loader list as a stylesheet, not a script', () => {
+test('the extension tool treats a stylesheet in the loader list as a stylesheet, not a script', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'amcp-style-tools-')),
     web = path.join(root, 'web');
   try {
@@ -151,7 +148,6 @@ test('the catalog and extension tools treat a stylesheet in the loader list as a
     fs.writeFileSync(path.join(web, 'index.html'), '<script src="/assets/app.js" defer></script>');
     fs.writeFileSync(path.join(web, 'styled.css'), '.styled { color: red; }\n');
     fs.writeFileSync(path.join(web, 'styled.js'), "'use strict';\n");
-    assert.deepEqual(loaderFiles(root).modules, ['styled.js']);
     assert.deepEqual(documentScripts(root)['index.html'], ['app.js', 'styled.js']);
   } finally {
     removeTestPath(root);
@@ -178,8 +174,6 @@ test('the route byte tool counts a route’s stylesheets with its scripts', () =
     );
     fs.writeFileSync(path.join(web, 'index.html'), '<link rel="stylesheet" href="/assets/tokens.css">');
     fs.writeFileSync(path.join(web, 'about.html'), '<link rel="stylesheet" href="/assets/tokens.css">');
-    fs.mkdirSync(path.join(web, 'locales'));
-    fs.writeFileSync(path.join(web, 'locales', 'ar.json'), '{}');
     fs.writeFileSync(path.join(web, 'tokens.css'), ':root{--a:1}');
     fs.writeFileSync(path.join(web, 'help.js'), "'use strict';");
     fs.writeFileSync(path.join(web, 'styled.css'), '.styled { color: red; }\n'.repeat(200));

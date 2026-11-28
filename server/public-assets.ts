@@ -45,16 +45,7 @@ export function securityTxt(origin: string, env: NodeJS.ProcessEnv) {
 }
 /** The HTML documents the website serves at their own addresses; each is bound to the snapshot when served. */
 export type PublicPage =
-  | 'index.html'
-  | 'about.html'
-  | 'privacy.html'
-  | 'privacy-ar.html'
-  | 'terms.html'
-  | 'terms-ar.html'
-  | 'data-deletion.html'
-  | 'data-deletion-ar.html'
-  | '404.html'
-  | '404-ar.html';
+  'index.html' | 'about.html' | 'privacy.html' | 'terms.html' | 'data-deletion.html' | '404.html';
 /** One bounded, immutable public-file snapshot per website process. No private state is part of its identity. */
 export function createPublicAssets(directory: string) {
   const root = path.resolve(directory);

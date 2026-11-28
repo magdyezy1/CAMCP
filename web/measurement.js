@@ -14,18 +14,6 @@ const gtmFindingLabels = {
   VERSION_CHANGED_DURING_AUDIT: 'Version changed during audit',
   CONSENT_CONFIGURATION_UNINTERPRETABLE: 'Unrecognized consent configuration',
 };
-const gtmEntityLabels = {
-  tag: 'Tag',
-  trigger: 'Trigger',
-  variable: 'Variable',
-  folder: 'Folder',
-  customTemplate: 'Custom template',
-  client: 'Client',
-  transformation: 'Transformation',
-  zone: 'Zone',
-  gtagConfig: 'Google tag configuration',
-  builtInVariable: 'Built-in variable',
-};
 function uiGtmFindingLabel(code) {
   return Object.hasOwn(gtmFindingLabels, code) ? uiText(gtmFindingLabels[code]) : String(code ?? '');
 }
@@ -42,49 +30,7 @@ function uiGtmFindingSeverity(value) {
   }
 }
 function uiGtmFindingMessage(finding) {
-  const message = String(finding.message ?? ''),
-    meta = finding.message_localization;
-  if (uiLocale !== 'ar' || !meta || typeof meta !== 'object' || Array.isArray(meta))
-    return uiAccountExplanation(message);
-  if (
-    meta.key === 'duplicate_name' &&
-    finding.code === 'DUPLICATE_NAME' &&
-    typeof meta.kind === 'string' &&
-    Object.hasOwn(gtmEntityLabels, meta.kind) &&
-    message === 'Another ' + meta.kind + ' has this same name; choose IDs explicitly.'
-  )
-    return uiText('Another {kind} has this same name; choose IDs explicitly.', {
-      kind: uiText(gtmEntityLabels[meta.kind]),
-    });
-  if (
-    meta.key === 'unresolved_trigger' &&
-    finding.code === 'UNRESOLVED_OR_SYSTEM_TRIGGER' &&
-    typeof meta.trigger_id === 'string' &&
-    /^[A-Za-z0-9_-]+$/.test(meta.trigger_id) &&
-    message ===
-      'Trigger ' +
-        meta.trigger_id +
-        ' is not in the workspace inventory; resolve whether it is provider-managed or missing before publishing.'
-  )
-    return uiText(
-      'Trigger {id} is not in the workspace inventory; resolve whether it is provider-managed or missing before publishing.',
-      {id: meta.trigger_id},
-    );
-  if (meta.key === 'missing_version') {
-    if (
-      meta.version === 'live' &&
-      finding.code === 'NO_LIVE_VERSION' &&
-      message === 'No live version was returned (scoped 404).'
-    )
-      return uiText('No live version was returned (scoped 404).');
-    if (
-      meta.version === 'latest' &&
-      finding.code === 'NO_LATEST_VERSION' &&
-      message === 'No latest version was returned (scoped 404).'
-    )
-      return uiText('No latest version was returned (scoped 404).');
-  }
-  return uiAccountExplanation(message);
+  return uiAccountExplanation(String(finding.message ?? ''));
 }
 function measurementReadFeedback(form) {
   const generation = navigationGeneration,

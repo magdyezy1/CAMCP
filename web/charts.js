@@ -587,22 +587,16 @@ const amcpChartMetricNames = {
   primary_result: 'Results',
   cost_per_result: 'Cost per result',
 };
-const amcpChartIsolate = value => String.fromCodePoint(0x2068) + value + String.fromCodePoint(0x2069);
-/**
- * A message of the spec said in the page's language: names AMCP wrote are translated, provider data and numbers are not, and
- * in Arabic every value is isolated from the sentence around it, so a date or an amount keeps its own order.
- */
+/** A message of the spec said in the page's words: names AMCP wrote go through uiText, provider data and numbers do not. */
 function amcpChartMessage(message) {
   const params = {...message.params},
     words = new Set(message.labels ?? []);
-  for (const [name, value] of Object.entries(params))
-    params[name] = words.has(name) ? uiText(value) : uiLocale === 'ar' ? amcpChartIsolate(value) : value;
+  for (const [name, value] of Object.entries(params)) params[name] = words.has(name) ? uiText(value) : value;
   return uiText(message.key, params);
 }
 /**
- * The same message as nodes for the page: AMCP's sentence is text, a value is a `bdi` (it keeps its own direction inside an
- * Arabic sentence), and a name from a provider is a `bdi` marked `data-native` too, so the Arabic leak probe and assistive
- * technology take it for the provider's words and not for a sentence AMCP forgot to translate.
+ * The same message as nodes for the page: AMCP's sentence is text, a value is a `bdi` (it keeps its own direction), and a
+ * name from a provider is a `bdi` marked `data-native` too, so assistive technology takes it for the provider's words.
  */
 function amcpChartMessageNodes(message) {
   const words = new Set(message.labels ?? []),
@@ -624,7 +618,7 @@ function amcpChartMessageNodes(message) {
     });
   return nodes;
 }
-/** A note said in the page's language; a coverage note is re-worded from its counts with the page's own coverage words. */
+/** A note said in the page's words; a coverage note is re-worded from its counts with the page's own coverage words. */
 function amcpChartNote(note) {
   if (note.kind !== 'coverage') return amcpChartMessage(note);
   const name = uiText(amcpChartMetricNames[note.metric] ?? note.metric),
@@ -858,22 +852,15 @@ function amcpChartTip(svg, scene, words, element, native = false) {
     top = above ? box.y - height - 6 : Math.min(box.y + box.height + 6, Math.max(2, scene.height - height - 2));
   tip.append(amcpChartSvg('rect', {x: left, y: top, width, height, rx: 4, class: 'amcp-chart-tip-box'}));
   words.forEach((line, index) => {
-    // In Arabic every line is set against the right edge of the box: a line that reads right to left starts there, and a name or
-    // a number (which reads left to right) ends there. In English every line starts at the left edge.
-    const arabic = uiLocale === 'ar',
-      rtl = arabic && amcpChartArabic.test(line);
     tip.append(
       amcpChartSvg(
         'text',
         {
-          x: arabic ? left + width - 8 : left + 8,
+          x: left + 8,
           y: top + (size + 4) * (index + 1),
           'font-size': size,
           class: 'amcp-chart-tip-text',
-          direction: rtl ? 'rtl' : undefined,
-          'unicode-bidi': rtl ? 'embed' : undefined,
-          // `start` is the left edge of a left-to-right line and the right edge of one that reads right to left.
-          'text-anchor': arabic && !rtl ? 'end' : 'start',
+          'text-anchor': 'start',
           // The first line of a bar's tooltip is the name of its entry.
           'data-native': index === 0 && native ? 'true' : undefined,
         },
@@ -916,7 +903,7 @@ function amcpChartFigureOf(chart) {
     let marks = [],
       current = 0,
       scene = null;
-    const language = uiLocale === 'ar' ? 'ar' : 'en',
+    const language = 'en',
       // The tooltip of a mark: its words, hung from its bar when it has one.
       tooltip = index => {
         const mark = marks[index];

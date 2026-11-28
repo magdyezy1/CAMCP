@@ -69,7 +69,7 @@
   cursor: progress;
 }
 
-/* A side sheet is the same panel against an edge: the end edge by default (the right in English, the left in Arabic). */
+/* A side sheet is the same panel against an edge: the end edge by default. */
 .amcp-dialog[data-kind='sheet'] {
   inline-size: min(28rem, 100vw);
   block-size: 100dvh;

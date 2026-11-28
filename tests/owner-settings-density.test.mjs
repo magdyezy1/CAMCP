@@ -243,7 +243,6 @@ test('a fresh load of a link to the pause control opens Settings there once the 
         document: {readyState: 'complete', body: {classList: {contains: name => name === 'public-view' && publicView}}},
         location: {hash},
         session: undefined,
-        initializeUILocale: async () => {},
         api: async () => ({authenticated: true}),
         refresh: async () => {
           // The whole Settings chain (owner controls, then the access list) renders before refresh resolves.

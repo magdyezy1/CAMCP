@@ -18,11 +18,10 @@ AmcpUI.define('segmented', ({name, label, options, value, id = AmcpUI.uid('segme
 });
 
 // Tabs: a tab list with a roving tab stop, and a panel for each tab. Arrow keys move (and by default select), Home and End
-// jump, a disabled tab is skipped, and a right-to-left page swaps the arrows. activation "manual" waits for Enter or Space.
-function amcpTabsNext({key, index, count, enabled = [], rtl = false, orientation = 'horizontal'}) {
+// jump, a disabled tab is skipped. activation "manual" waits for Enter or Space.
+function amcpTabsNext({key, index, count, enabled = [], orientation = 'horizontal'}) {
   const usable = position => enabled[position] !== false,
-    steps =
-      orientation === 'vertical' ? {ArrowDown: 1, ArrowUp: -1} : {ArrowRight: rtl ? -1 : 1, ArrowLeft: rtl ? 1 : -1};
+    steps = orientation === 'vertical' ? {ArrowDown: 1, ArrowUp: -1} : {ArrowRight: 1, ArrowLeft: -1};
   if (Object.hasOwn(steps, key))
     for (let distance = 1; distance <= count; distance++) {
       const position = (((index + steps[key] * distance) % count) + count) % count;
@@ -80,7 +79,6 @@ AmcpUI.behave('tabs', {
         index: tabs.indexOf(tab),
         count: tabs.length,
         enabled: tabs.map(other => !other.disabled),
-        rtl: getComputedStyle(list).direction === 'rtl',
         orientation: list.getAttribute('aria-orientation') ?? 'horizontal',
       });
     if (next === null) return false;
@@ -460,15 +458,13 @@ function amcpTreeVisible(nodes, expanded) {
   visit(nodes, 1, null);
   return out;
 }
-function amcpTreeKeyAction({key, id, nodes, expanded, rtl = false}) {
+function amcpTreeKeyAction({key, id, nodes, expanded}) {
   const items = amcpTreeVisible(nodes, expanded),
     at = items.findIndex(item => item.id === id),
     item = items[at];
   if (!item) return null;
   const focus = target => (target && target.id !== id ? {type: 'focus', id: target.id} : null),
-    open = expanded.has(id) && item.hasChildren,
-    forward = rtl ? 'ArrowLeft' : 'ArrowRight',
-    back = rtl ? 'ArrowRight' : 'ArrowLeft';
+    open = expanded.has(id) && item.hasChildren;
   switch (key) {
     case 'ArrowDown':
       return focus(items[at + 1]);
@@ -478,10 +474,10 @@ function amcpTreeKeyAction({key, id, nodes, expanded, rtl = false}) {
       return focus(items[0]);
     case 'End':
       return focus(items.at(-1));
-    case forward:
+    case 'ArrowRight':
       if (!item.hasChildren) return null;
       return open ? focus(items[at + 1]) : {type: 'expand', id};
-    case back:
+    case 'ArrowLeft':
       if (open) return {type: 'collapse', id};
       return item.parent ? {type: 'focus', id: item.parent} : null;
     case ' ':
@@ -580,7 +576,6 @@ AmcpUI.behave('tree', {
         id,
         nodes: state.nodes,
         expanded: state.expanded,
-        rtl: getComputedStyle(host).direction === 'rtl',
       });
     if (!action) return false;
     event.preventDefault();

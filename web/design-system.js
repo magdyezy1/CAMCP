@@ -1,7 +1,7 @@
 'use strict';
 // V2-WEB-02: the component state page (docs/DESIGN-SYSTEM.md). Members only, not in the navigation: every component of
-// web/components*.js in every state it has, to be read in English and Arabic and in both themes (the language and
-// appearance controls of the shell). States that need the pointer or the keyboard (hover, active, focus) are drawn with
+// web/components*.js in every state it has, to be read in both themes (the appearance control of
+// the shell). States that need the pointer or the keyboard (hover, active, focus) are drawn with
 // data-state, so they can be seen at rest and compared. It is the review surface for the owner's sign-off.
 const designSystemStates = {
   rest: () => uiText('Rest'),

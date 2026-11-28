@@ -135,7 +135,7 @@ Generated from [package-status.json](review/package-status.json), status as of 2
 | B21 | Commerce ingestion and destination reconciliation | met | none | not recorded |
 | B22 | Controlled bulk jobs and creative performance lineage | met | none | not recorded |
 | B23 | Measured scaling, caching and module simplification | met | none | not recorded |
-| B24 | Full Arabic localization | not met: Owned diagnostics with translations still render in English and some journeys are untranslated | none | not recorded |
+| B24 | Full Arabic localization | not met: Withdrawn on 2026-11-23: the owner decision removed Arabic from the website, which is English only (docs/DECISIONS.md); the remainders below describe the withdrawn Arabic work | none | not recorded |
 | B25 | Conditional provider programs and enterprise/reporting bridges | not met: No requested workflow has qualified: LinkedIn programs are denied for the owner-selected account and no DV360 advertiser is configured | none | not recorded |
 | B26 | Scenario planning and more advanced optimization proposals | met | none | not recorded |
 | B27 | Live account portfolio and qualified entity/dimension reporting | met | none | not recorded |

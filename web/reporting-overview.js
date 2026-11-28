@@ -505,9 +505,7 @@ async function openReportDelivery(mode = 'delivery') {
     load = overviewState.loadSequence,
     report = overviewState.report,
     selection = overviewState.selection;
-  await Promise.all([loadPageAsset('report-delivery.js'), uiNeedChunks(['report-delivery'])]);
-  // A language change during the script download may need the newly selected language's chunk.
-  await uiNeedChunks(['report-delivery']);
+  await loadPageAsset('report-delivery.js');
   if (
     generation === navigationGeneration &&
     identity === identityGeneration &&
@@ -725,7 +723,7 @@ async function renderReportingOverview() {
   if (typeof overviewGranularityFields !== 'function') {
     const generation = navigationGeneration,
       identity = identityGeneration;
-    await Promise.all([loadPageAsset('report-source-settings.js'), uiNeedChunks(['report-source-settings'])]);
+    await loadPageAsset('report-source-settings.js');
     if (generation !== navigationGeneration || identity !== identityGeneration) return;
   }
   const [b, history] = await Promise.all([overviewCall({action: 'bootstrap'}), overviewCall({action: 'list'})]);
@@ -1591,7 +1589,6 @@ function reportFileLinks(e) {
 
 /** Dates read in the viewer's language; outside a browser (and when it is unavailable) the long British form stays. */
 function reportLocale() {
-  if (uiLocale === 'ar') return 'ar';
   try {
     return navigator.languages?.[0] ?? navigator.language ?? 'en-GB';
   } catch {

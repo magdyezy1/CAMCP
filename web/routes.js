@@ -18,7 +18,7 @@
 // the hub of its group (the group's first page) for a page of the navigation, the page it belongs to for a child page
 // (its breadcrumb, its highlighted navigation link and where a failed page offers to go); section is the page key the
 // renderer dispatches on when it differs from the path; assets are the files web/route-assets.js loads for it. Only
-// English interface text is written here; the Arabic catalog translates it like every other message.
+// English interface text is written here.
 const routeGroups = Object.freeze([
   'Home',
   'Reports',

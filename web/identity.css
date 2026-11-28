@@ -474,9 +474,6 @@ input[type='checkbox'] {
 .sidebar-toggle {
   cursor: pointer;
 }
-html[dir='rtl'] .sidebar-toggle .glyph {
-  transform: scaleX(-1);
-}
 @media (min-width: 851px) {
   .app-shell[data-sidebar='rail'] .sidebar {
     padding-inline: 12px;
@@ -531,11 +528,6 @@ html[dir='rtl'] .sidebar-toggle .glyph {
 }
 .main-shell {
   min-width: 0;
-}
-/* Letter-spacing cuts the joins of Arabic letters. */
-html[lang='ar'] :is(.brand-note, .nav-group-toggle, .workspace-menu-title) {
-  letter-spacing: normal;
-  text-transform: none;
 }
 .topbar {
   height: 78px;
@@ -599,9 +591,9 @@ html[lang='ar'] :is(.brand-note, .nav-group-toggle, .workspace-menu-title) {
 .topbar .button {
   font-size: var(--type-xs);
 }
-/* The top bar stays one row at every width in both languages (WEB-05): the avatar keeps its square, the breadcrumb
-   shortens with an ellipsis, and the visible control labels give way before anything wraps. Every control keeps its
-   accessible name (aria-label or aria-labelledby). */
+/* The top bar stays one row at every width (WEB-05): the avatar keeps its square, the breadcrumb shortens with an
+   ellipsis, and the visible control labels give way before anything wraps. Every control keeps its accessible name
+   (aria-label or aria-labelledby). */
 .topbar {
   container: topbar / inline-size;
 }
@@ -619,7 +611,6 @@ html[lang='ar'] :is(.brand-note, .nav-group-toggle, .workspace-menu-title) {
   white-space: nowrap;
 }
 @container topbar (max-width: 800px) {
-  .top-actions .language-control > span,
   .top-actions .theme-control > span {
     display: none;
   }
@@ -1949,14 +1940,13 @@ body.public-view {
     gap: 8px;
     padding: 8px 12px;
   }
-  .sidebar-prefs :is(.language-control, .theme-control) {
+  .sidebar-prefs .theme-control {
     display: grid;
     gap: 4px;
   }
-  .sidebar-prefs :is(.language-control, .theme-control) > span {
+  .sidebar-prefs .theme-control > span {
     display: block;
   }
-  .sidebar-prefs .language-control select,
   .sidebar-prefs .theme-control select {
     width: 100%;
     max-width: none;
@@ -2012,7 +2002,6 @@ body.public-view {
     width: 100%;
     max-width: none;
   }
-  .top-actions .language-control,
   .top-actions .theme-control,
   #login-button,
   #logout-button,
@@ -2696,5 +2685,18 @@ body.public-view {
   }
   .owner-entry h2 {
     font-size: var(--type-xl);
+  }
+}
+/* The sign-in page's brand row keeps its gap and may wrap (it once held the language select beside the logo). */
+.auth-brand {
+  gap: 16px;
+  flex-wrap: wrap;
+}
+@media (max-width: 850px) {
+  .top-actions {
+    gap: 6px;
+  }
+  .auth-brand {
+    gap: 12px;
   }
 }
