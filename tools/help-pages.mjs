@@ -1,9 +1,9 @@
 // The members-only Help page (DOC-03; owner instruction of 2026-10-24: "DOCS AND HELP ARE MEMBERS ONLY"). The owner
-// guide is written in Markdown in docs/owner/ and its Arabic translation in docs/owner/ar/. This generator turns it, at
-// build time, into one escaped HTML fragment per language, written to generated/help-guide.json; server/help-routes.ts
-// places the fragments in the /help page it sends a signed-in member, and sends nobody else the guide. Nothing parses
-// Markdown at run time, and the fragments hold only headings, paragraphs, lists, tables, emphasis and links, with no
-// script, style or event attribute, so the website's strict Content-Security-Policy is unchanged; they take the
+// guide is written in Markdown in docs/owner/, in English only (owner decision of 2026-11-23). This generator turns it,
+// at build time, into one escaped HTML fragment, written to generated/help-guide.json; server/help-routes.ts places the
+// fragment in the /help page it sends a signed-in member, and sends nobody else the guide. Nothing parses
+// Markdown at run time, and the fragment holds only headings, paragraphs, lists, tables, emphasis and links, with no
+// script, style or event attribute, so the website's strict Content-Security-Policy is unchanged; it takes the
 // website's existing document and table styles (.document, .review-table). One rule (web/workflows.css, `.help-guide
 // .review-table`) lets the guide's two-column tables reflow at phone widths: below 720px a review table otherwise keeps
 // the minimum width of a data table inside a scrolling region, and the guide's tables sit in the page itself, which
@@ -27,10 +27,7 @@ import {headingSlug, markdownLinks, parseTarget, resolveLink} from './docs-links
 import {stripFrontMatter} from './docs-front-matter.mjs';
 
 export const helpFile = 'generated/help-guide.json';
-export const helpLanguages = Object.freeze({
-  en: {folder: 'docs/owner', direction: 'ltr'},
-  ar: {folder: 'docs/owner/ar', direction: 'rtl'},
-});
+export const helpLanguages = Object.freeze({en: {folder: 'docs/owner', direction: 'ltr'}});
 /** The website's own pages a guide link may open besides the workspace pages: the public policy pages. */
 export const staticPages = Object.freeze(['/about', '/privacy', '/terms', '/data-deletion']);
 const siteOrigin = 'https://amcp.shop';
@@ -157,9 +154,8 @@ export function sitePath(target, routes) {
   } catch {
     return undefined;
   }
-  if (url.origin !== siteOrigin || url.hash || url.username || url.password) return undefined;
-  if (url.search && url.search !== '?lang=ar') return undefined;
-  return routes.includes(url.pathname) ? url.pathname + url.search : undefined;
+  if (url.origin !== siteOrigin || url.search || url.hash || url.username || url.password) return undefined;
+  return routes.includes(url.pathname) ? url.pathname : undefined;
 }
 
 /** Inline Markdown as escaped HTML: links, code, strong and emphasis; everything else is text. */
@@ -178,15 +174,13 @@ function inline(text, link) {
   return out + escapeHtml(rest);
 }
 
-/** One language's fragment: a section per page, in the guide's order, each heading with its own id. */
+/** The guide's fragment: a section per page, in the guide's order, each heading with its own id. */
 function languageFragment(root, language, order, routes) {
   const {folder, direction} = helpLanguages[language],
     id = (page, n) => 'help-' + language + '-' + pageId(page) + (n ? '-' + n : ''),
     pages = order.map(page => {
       const file = folder + '/' + page,
-        source = path.join(root, file);
-      if (!fs.existsSync(source)) fail(file, 0, 'is missing: every page of the guide has its translation');
-      const text = fs.readFileSync(source, 'utf8'),
+        text = fs.readFileSync(path.join(root, file), 'utf8'),
         blocks = guideBlocks(text, file),
         // A section's anchor, as a Markdown link names it (its GitHub slug), to the id it has on the Help page.
         anchors = new Map();
@@ -218,7 +212,7 @@ function languageFragment(root, language, order, routes) {
       }
       const resolved = parsed.kind === 'section' ? file : resolveLink(file, parsed.file),
         to = pages.find(p => p.file === resolved);
-      if (!to) fail(file, 0, 'links ' + target + ', which is no page of this guide in this language');
+      if (!to) fail(file, 0, 'links ' + target + ', which is no page of this guide');
       if (!parsed.fragment) return '#' + id(to.page);
       let fragment = parsed.fragment;
       try {
@@ -288,7 +282,7 @@ function languageFragment(root, language, order, routes) {
   };
 }
 
-/** The generated file's text: both languages' fragments and the digest of every page they were built from. */
+/** The generated file's text: the guide's fragment and the digest of every page it was built from. */
 export function helpGuideText(root = process.cwd()) {
   const order = guideOrder(root),
     routes = [...loadRouteRegistry(root).map(entry => entry.path), ...staticPages],
@@ -303,7 +297,7 @@ export function helpGuideText(root = process.cwd()) {
     JSON.stringify(
       {
         meaning:
-          'DOC-03: the owner guide (docs/owner/, docs/owner/ar/) as escaped HTML fragments for the members-only /help page (server/help-routes.ts). Generated by node tools/help-pages.mjs, run by npm run docs:index; npm run docs:index:check fails when it differs from the guide.',
+          'DOC-03: the owner guide (docs/owner/) as an escaped HTML fragment for the members-only /help page (server/help-routes.ts). Generated by node tools/help-pages.mjs, run by npm run docs:index; npm run docs:index:check fails when it differs from the guide.',
         generator: 'tools/help-pages.mjs',
         sources,
         languages,

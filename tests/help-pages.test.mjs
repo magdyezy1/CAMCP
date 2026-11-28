@@ -1,7 +1,7 @@
 // DOC-03 (owner instruction of 2026-10-24: "DOCS AND HELP ARE MEMBERS ONLY"): the website had no help and no link to
-// documentation, so an owner met the guide only on GitHub. tools/help-pages.mjs turns the owner guide into escaped HTML
-// fragments at build time for the members-only /help page. These checks hold the fragments to what the page may show:
-// the committed file is the guide as it is now, every character is escaped, only headings, paragraphs, lists, tables,
+// documentation, so an owner met the guide only on GitHub. tools/help-pages.mjs turns the owner guide into an escaped
+// HTML fragment at build time for the members-only /help page. These checks hold it to what the page may show: the
+// committed file is the guide as it is now, every character is escaped, only headings, paragraphs, lists, tables,
 // emphasis and links reach the page, no script, style or event attribute can, and a link opens another part of the
 // guide or a page of the website.
 import test from 'node:test';
@@ -49,11 +49,11 @@ const allowedAttributes = new Set([
   'scope',
 ]);
 
-/** A temporary repository with the guide's two languages and the route registry the links are checked against. */
+/** A temporary repository with the guide and the route registry the links are checked against. */
 function tree(t, pages) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'amcp-help-pages-'));
   t.after(() => removeTestDirectory(root, 'amcp-help-pages-'));
-  fs.mkdirSync(path.join(root, 'docs/owner/ar'), {recursive: true});
+  fs.mkdirSync(path.join(root, 'docs/owner'), {recursive: true});
   fs.mkdirSync(path.join(root, 'web'), {recursive: true});
   fs.copyFileSync('web/routes.js', path.join(root, 'web/routes.js'));
   for (const [file, text] of Object.entries(pages)) fs.writeFileSync(path.join(root, 'docs/owner', file), text);
@@ -61,65 +61,60 @@ function tree(t, pages) {
 }
 const front = '---\nstatus: current\ntier: owner\n---\n\n';
 
-test('the committed fragments are the owner guide as it is now, in both languages', () => {
+test('the committed fragment is the owner guide as it is now', () => {
   assert.deepEqual(helpGuideProblems('.'), []);
   assert.equal(helpGuideText('.'), fs.readFileSync(helpFile, 'utf8').replaceAll('\r\n', '\n'));
   assert.equal(committed.generator, 'tools/help-pages.mjs');
-  assert.deepEqual(Object.keys(committed.languages), ['en', 'ar']);
-  // Every page of both languages is a source, with its digest.
+  assert.deepEqual(Object.keys(committed.languages), ['en']);
+  // Every page is a source, with its digest.
   const order = guideOrder('.');
   assert.equal(order[0], 'README.md');
-  assert.deepEqual(Object.keys(committed.sources), [
-    ...order.map(p => 'docs/owner/' + p),
-    ...order.map(p => 'docs/owner/ar/' + p),
-  ]);
+  assert.deepEqual(
+    Object.keys(committed.sources),
+    order.map(p => 'docs/owner/' + p),
+  );
   for (const digest of Object.values(committed.sources)) assert.match(digest, /^sha256:[0-9a-f]{64}$/);
 });
 
-test('the fragments hold only the guide’s own markup: no script, style, event attribute or unknown element', () => {
-  for (const [language, {html}] of Object.entries(committed.languages)) {
-    assert.ok(html.startsWith('<div class="help-guide-language" lang="' + language + '" dir="'), language);
-    assert.match(html, language === 'ar' ? / dir="rtl"/ : / dir="ltr"/);
-    for (const m of html.matchAll(/<\/?([a-z0-9]+)([^>]*)>/g)) {
-      assert.ok(allowedTags.has(m[1]), language + ': <' + m[1] + '>');
-      for (const attribute of m[2].matchAll(/\s([a-z-]+)="([^"]*)"/g)) {
-        assert.ok(allowedAttributes.has(attribute[1]), language + ': ' + attribute[1]);
-        assert.doesNotMatch(attribute[2], /[<>]/);
-      }
-      // Nothing but attributes in quotes: no bare attribute, no event handler, no style.
-      assert.equal(m[2].replace(/\s[a-z-]+="[^"]*"/g, ''), '', language + ': ' + m[0]);
+test('the fragment holds only the guide’s own markup: no script, style, event attribute or unknown element', () => {
+  const {html} = committed.languages.en;
+  assert.ok(html.startsWith('<div class="help-guide-language" lang="en" dir="'));
+  assert.match(html, / dir="ltr"/);
+  for (const m of html.matchAll(/<\/?([a-z0-9]+)([^>]*)>/g)) {
+    assert.ok(allowedTags.has(m[1]), '<' + m[1] + '>');
+    for (const attribute of m[2].matchAll(/\s([a-z-]+)="([^"]*)"/g)) {
+      assert.ok(allowedAttributes.has(attribute[1]), attribute[1]);
+      assert.doesNotMatch(attribute[2], /[<>]/);
     }
-    assert.doesNotMatch(html, /<script|<style|javascript:|\son[a-z]+=|style=/i);
-    // The text is escaped: an apostrophe of the English guide is an entity, never markup.
-    if (language === 'en') assert.match(html, /clients&#39; ad accounts/);
-    // Every heading has an id of its own language, and every page is a section named by its title.
-    const ids = [...html.matchAll(/\sid="([^"]+)"/g)].map(m => m[1]);
-    assert.equal(new Set(ids).size, ids.length, language + ': ids are unique');
-    for (const id of ids) assert.match(id, new RegExp('^help-' + language + '-[a-z-]+(?:-\\d+)?$'));
-    assert.equal((html.match(/<section /g) ?? []).length, guideOrder('.').length, language);
+    // Nothing but attributes in quotes: no bare attribute, no event handler, no style.
+    assert.equal(m[2].replace(/\s[a-z-]+="[^"]*"/g, ''), '', m[0]);
   }
-  // The two languages can sit in one page: no id is shared.
-  const all = Object.values(committed.languages).flatMap(({html}) => [...html.matchAll(/\sid="([^"]+)"/g)]);
-  assert.equal(new Set(all.map(m => m[1])).size, all.length);
+  assert.doesNotMatch(html, /<script|<style|javascript:|\son[a-z]+=|style=/i);
+  // The text is escaped: an apostrophe of the guide is an entity, never markup.
+  assert.match(html, /clients&#39; ad accounts/);
+  // Every heading has an id, and every page is a section named by its title.
+  const ids = [...html.matchAll(/\sid="([^"]+)"/g)].map(m => m[1]);
+  assert.equal(new Set(ids).size, ids.length, 'ids are unique');
+  for (const id of ids) assert.match(id, /^help-en-[a-z-]+(?:-\d+)?$/);
+  assert.equal((html.match(/<section /g) ?? []).length, guideOrder('.').length);
 });
 
-test('every link opens a heading of the guide in the same language or a page of this website', () => {
-  const routes = [...loadRouteRegistry().map(entry => entry.path), ...staticPages];
-  for (const [language, {html}] of Object.entries(committed.languages)) {
-    const ids = new Set([...html.matchAll(/\sid="([^"]+)"/g)].map(m => m[1])),
-      links = [...html.matchAll(/<a href="([^"]+)">/g)].map(m => m[1]);
-    assert.ok(links.length >= 10, language + ': the start page links every task');
-    for (const href of links)
-      if (href.startsWith('#')) assert.ok(ids.has(href.slice(1)), language + ': ' + href);
-      else {
-        assert.ok(routes.includes(href.split('?')[0]), language + ': ' + href);
-        assert.doesNotMatch(href, /^\/\/|^[a-z]+:/i, 'a same-site address');
-      }
-  }
+test('every link opens a heading of the guide or a page of this website', () => {
+  const routes = [...loadRouteRegistry().map(entry => entry.path), ...staticPages],
+    {html} = committed.languages.en,
+    ids = new Set([...html.matchAll(/\sid="([^"]+)"/g)].map(m => m[1])),
+    links = [...html.matchAll(/<a href="([^"]+)">/g)].map(m => m[1]);
+  assert.ok(links.length >= 10, 'the start page links every task');
+  for (const href of links)
+    if (href.startsWith('#')) assert.ok(ids.has(href.slice(1)), href);
+    else {
+      assert.ok(routes.includes(href), href);
+      assert.doesNotMatch(href, /^\/\/|^[a-z]+:/i, 'a same-site address');
+    }
   assert.equal(sitePath('https://amcp.shop/privacy', ['/privacy']), '/privacy');
-  assert.equal(sitePath('https://amcp.shop/privacy?lang=ar', ['/privacy']), '/privacy?lang=ar');
   for (const target of [
     'https://amcp.shop/unknown',
+    'https://amcp.shop/privacy?lang=ar',
     'https://amcp.shop/privacy?next=x',
     'https://amcp.shop/privacy#top',
     'https://user@amcp.shop/privacy',
@@ -132,13 +127,11 @@ test('every link opens a heading of the guide in the same language or a page of 
 test('the generator escapes every character and refuses what the Help page cannot show', t => {
   const page = text => ({'README.md': front + '# Guide\n\n' + text + '\n'});
   const html = root => JSON.parse(helpGuideText(root)).languages.en.html;
-  // A page needs its translation, and then escapes markup as text.
+  // A page escapes markup as text.
   const root = tree(
     t,
     page('Use <script>alert(1)</script> & "quotes" in **bold** and *one* `code` [Privacy](https://amcp.shop/privacy).'),
   );
-  assert.match(helpGuideProblems(root)[0], /docs\/owner\/ar\/README\.md: is missing/);
-  fs.writeFileSync(path.join(root, 'docs/owner/ar/README.md'), front + '# دليل\n\nنص.\n');
   const out = html(root);
   assert.ok(
     out.includes('Use &lt;script&gt;alert(1)&lt;/script&gt; &amp; &quot;quotes&quot; in <strong>bold</strong>'),
@@ -165,27 +158,22 @@ test('the generator escapes every character and refuses what the Help page canno
   }
 });
 
-test('a link to a section opens that heading; a changed page makes the fragments stale until they are written', t => {
+test('a link to a section opens that heading; a changed page makes the fragment stale until it is written', t => {
   const root = tree(t, {
-    'README.md': front + '# Guide\n\n1. [Team](team.md)\n2. [Roles](team.md#roles)\n',
-    'team.md': front + '# Team\n\n## Roles\n\n| Role | Can |\n|---|---|\n| Owner | Everything |\n',
+    'README.md':
+      front + '# Guide\n\n1. [Team](team.md)\n2. [Roles](team.md#roles)\n3. [Café](team.md#caf%C3%A9-hours)\n',
+    'team.md':
+      front + '# Team\n\n## Roles\n\n| Role | Can |\n|---|---|\n| Owner | Everything |\n\n## Café hours\n\nText.\n',
   });
-  fs.writeFileSync(
-    path.join(root, 'docs/owner/ar/README.md'),
-    front + '# دليل\n\n1. [الفريق](team.md)\n2. [الأدوار](team.md#الأدوار)\n',
-  );
-  fs.writeFileSync(
-    path.join(root, 'docs/owner/ar/team.md'),
-    front + '# الفريق\n\n## الأدوار\n\n| الدور | يستطيع |\n|---|---|\n| مالك | كل شيء |\n',
-  );
   assert.match(helpGuideProblems(root)[0], /out of date/);
   assert.deepEqual(helpGuideProblems(root, {write: true}), []);
   assert.deepEqual(helpGuideProblems(root), []);
-  const {en, ar} = JSON.parse(fs.readFileSync(path.join(root, helpFile), 'utf8')).languages;
+  const {en} = JSON.parse(fs.readFileSync(path.join(root, helpFile), 'utf8')).languages;
   assert.ok(
     en.html.includes('<a href="#help-en-team">Team</a>') && en.html.includes('<a href="#help-en-team-1">Roles</a>'),
   );
-  assert.ok(ar.html.includes('<a href="#help-ar-team-1">الأدوار</a>'), 'an Arabic heading anchor resolves');
+  // A percent-encoded fragment names its heading by the decoded text.
+  assert.ok(en.html.includes('<a href="#help-en-team-2">Café</a>'), 'an encoded heading anchor resolves');
   assert.ok(
     en.html.includes('<th scope="col">Role</th>') && en.html.includes('<th scope="row">Owner</th><td>Everything</td>'),
   );
@@ -206,17 +194,11 @@ test('a former section anchor shows nothing on the Help page, and a link to it o
     'team.md':
       front + '# Team\n\n## Roles\n\n<a id="old-roles"></a><a id="old-members"></a>\n\nOwners do everything.\n',
   });
-  fs.writeFileSync(path.join(root, 'docs/owner/ar/README.md'), front + '# Guide (ar)\n\n1. [Old](team.md#old-roles)\n');
-  fs.writeFileSync(
-    path.join(root, 'docs/owner/ar/team.md'),
-    front + '# Team (ar)\n\n## Roles (ar)\n\n<a id="old-roles"></a>\n\nText.\n',
-  );
   assert.deepEqual(helpGuideProblems(root, {write: true}), []);
-  const {en, ar} = JSON.parse(fs.readFileSync(path.join(root, helpFile), 'utf8')).languages;
+  const {en} = JSON.parse(fs.readFileSync(path.join(root, helpFile), 'utf8')).languages;
   assert.ok(en.html.includes('<a href="#help-en-team-1">Old section</a>'));
-  assert.ok(ar.html.includes('<a href="#help-ar-team-1">Old</a>'));
   assert.ok(en.html.includes('<h3 id="help-en-team-1">Roles</h3><p>Owners do everything.</p>'));
-  for (const {html} of [en, ar]) assert.doesNotMatch(html, /old-roles|old-members/);
+  assert.doesNotMatch(en.html, /old-roles|old-members/);
   for (const [text, reason] of [
     ['## Roles\n<a id="old"></a>\n\nText.', /stands alone, between blank lines/],
     ['## Roles\n\n<a id="old"></a>\nText.', /stands alone, between blank lines/],
@@ -245,13 +227,12 @@ test('the guide’s tables reflow at phone widths instead of widening the Help p
   // The guide reaches the page inside the element that rule names, for a member (server/help-routes.ts).
   assert.match(fs.readFileSync('server/help-routes.ts', 'utf8'), /<div id="help-guide" class="help-guide" hidden>/);
   let tables = 0;
-  for (const {html} of Object.values(committed.languages))
-    for (const table of html.matchAll(/<table([^>]*)>/g)) {
-      tables++;
-      // Every table of the guide takes the review table's style, so the rule above reaches it, and none sits in a
-      // scrolling region of its own.
-      assert.equal(table[1], ' class="review-table"');
-    }
+  for (const table of committed.languages.en.html.matchAll(/<table([^>]*)>/g)) {
+    tables++;
+    // Every table of the guide takes the review table's style, so the rule above reaches it, and none sits in a
+    // scrolling region of its own.
+    assert.equal(table[1], ' class="review-table"');
+  }
   assert.ok(tables >= 2, String(tables));
   assert.doesNotMatch(JSON.stringify(committed.languages), /data-scroll|role=\\"region\\"/);
 });

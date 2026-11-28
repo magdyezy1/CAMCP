@@ -127,7 +127,7 @@ test('every documentation page is listed once, in the section its status and tie
   assert.ok(listed > 400, String(listed));
 });
 
-test('the owner guide is listed in its reading order, each English page beside its Arabic translation', () => {
+test('the owner guide is listed in its reading order', () => {
   const owner = sections.get('Owner guide'),
     readme = fs.readFileSync('docs/owner/README.md', 'utf8'),
     order = [
@@ -136,10 +136,7 @@ test('the owner guide is listed in its reading order, each English page beside i
         .map(m => m[1])
         .filter((f, i, all) => all.indexOf(f) === i),
     ].filter(f => fs.existsSync('docs/owner/' + f));
-  const rows = owner.split('\n').filter(line => line.startsWith('| ['));
+  const rows = owner.split('\n').filter(line => line.startsWith('- ['));
   assert.equal(rows.length, order.length);
-  rows.forEach((row, i) => {
-    assert.ok(row.includes('](owner/' + order[i] + ')'), row);
-    assert.ok(row.includes('](owner/ar/' + order[i] + ')'), row + ' has its translation');
-  });
+  rows.forEach((row, i) => assert.ok(row.includes('](owner/' + order[i] + ')'), row));
 });

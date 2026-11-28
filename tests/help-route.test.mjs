@@ -1,6 +1,6 @@
 // DOC-03 (owner instruction of 2026-10-24: "DOCS AND HELP ARE MEMBERS ONLY"): the owner guide is shown on the website at
 // /help to signed-in members only. Before it, the website had no help page and no link to documentation. These checks
-// run the real website: a member's /help carries the guide in both languages; a visitor who is not signed in, a test
+// run the real website: a member's /help carries the guide; a visitor who is not signed in, a test
 // account and a member who must first set up two-step verification get the workspace shell without it (the shell sends
 // them to sign-in, Home or Account); the answer is never cached and
 // is keyed by the session cookie; the strict security headers are those of every page; and the guide is in no public
@@ -23,9 +23,8 @@ import {listenForFetch} from '../dist/tests/http-listener.js';
 
 const varyCookie = /(?:^|,)\s*cookie\s*(?:,|$)/i,
   guide = JSON.parse(fs.readFileSync('generated/help-guide.json', 'utf8')).languages;
-// One sentence of each language that only the guide holds.
-const english = 'Nothing changes without a review.',
-  arabic = 'لا يتغير شيء دون مراجعة.';
+// One sentence that only the guide holds.
+const english = 'Nothing changes without a review.';
 
 async function site() {
   const master = Buffer.alloc(32, 63).toString('base64'),
@@ -64,7 +63,7 @@ async function site() {
   };
 }
 
-test('a signed-in member’s /help carries the owner guide in English and Arabic, never cached', async () => {
+test('a signed-in member’s /help carries the owner guide, never cached', async () => {
   const s = await site();
   try {
     assert.equal(helpPath, '/help');
@@ -76,13 +75,12 @@ test('a signed-in member’s /help carries the owner guide in English and Arabic
     assert.match(response.headers.get('vary') ?? '', varyCookie);
     // The workspace shell, with the guide hidden beside the page content until the Help page script shows it.
     const shell = createPublicAssets('web').html('index.html'),
-      embedded = '<div id="help-guide" class="help-guide" hidden>' + guide.en.html + guide.ar.html + '</div>';
+      embedded = '<div id="help-guide" class="help-guide" hidden>' + guide.en.html + '</div>';
     assert.equal(
       page,
       shell.replace('</main>', () => embedded + '</main>'),
     );
-    assert.ok(page.includes(english) && page.includes(arabic));
-    assert.match(page, /<div class="help-guide-language" lang="ar" dir="rtl" data-help-language="ar">/);
+    assert.ok(page.includes(english));
     // The same strict security headers as every page: the guide needs no script or style of its own.
     const home = await s.get('/dashboard', {cookie: s.member});
     for (const header of ['content-security-policy', 'referrer-policy', 'x-frame-options', 'permissions-policy'])
@@ -107,7 +105,7 @@ test('a visitor who is not signed in, or a test account, gets the shell without 
       assert.equal(response.headers.get('cache-control'), 'no-store', who);
       assert.match(response.headers.get('vary') ?? '', varyCookie, who);
       assert.ok(page.includes('<div id="help-guide" class="help-guide" data-help-unavailable hidden></div>'), who);
-      assert.ok(!page.includes(english) && !page.includes(arabic), who + ' receives no part of the guide');
+      assert.ok(!page.includes(english), who + ' receives no part of the guide');
       assert.ok(!page.includes('help-guide-language'), who);
     }
   } finally {
@@ -142,10 +140,10 @@ test('a member who must first set up two-step verification gets the shell withou
     assert.equal(response.status, 200);
     assert.equal(response.headers.get('cache-control'), 'no-store');
     assert.ok(page.includes('<div id="help-guide" class="help-guide" data-help-unavailable hidden></div>'));
-    assert.ok(!page.includes(english) && !page.includes(arabic), 'no part of the guide before enrollment');
+    assert.ok(!page.includes(english), 'no part of the guide before enrollment');
     // The owner, who uses two-step verification, still reads the guide.
     const ownerPage = await (await s.get('/help', {cookie: s.cookie(enrolled)})).text();
-    assert.ok(ownerPage.includes(english) && ownerPage.includes(arabic));
+    assert.ok(ownerPage.includes(english));
   } finally {
     await s.close();
   }

@@ -221,8 +221,8 @@ export const generatedArtifacts = [
     outputs: ['generated/help-guide.json'],
     generator: 'tools/help-pages.mjs',
     regenerate: 'npm run docs:index (or node tools/help-pages.mjs)',
-    inputs: ['docs/owner/*.md', 'docs/owner/ar/*.md', 'web/routes.js (the pages a guide link may open)'],
-    provenance: 'sources: the SHA-256 of every guide page the fragments were built from; its generator names itself.',
+    inputs: ['docs/owner/*.md', 'web/routes.js (the pages a guide link may open)'],
+    provenance: 'sources: the SHA-256 of every guide page the fragment was built from; its generator names itself.',
     check: gates.docs,
   },
   {
@@ -332,25 +332,9 @@ export const generatedArtifacts = [
       'The ratcheted measurements and the runtime import cycles; docs/review/ARCHITECTURE.md shows them in the table between its architecture-map markers, which the check compares with this file.',
     check: gates.architecture,
   },
-  // WEB-07, merged beside this inventory in wave 3b: the Arabic catalog chunks the browser loads and the three website
-  // ratchets' recorded baselines. check-web (a full-qualification stage, so not a freshness gate here) and the suite
-  // regenerate or compare each; the named test fails when one is stale or edited past its limits. The chunks are also a
-  // freshness gate of their own, `locale_chunks_check` (closing-small), as a stale chunk is a missing translation.
-  {
-    id: 'arabic_catalog_chunks',
-    outputs: ['web/locales/ar/*.json'],
-    generator: 'tools/locale-chunks.mjs',
-    regenerate:
-      'node tools/locale-chunks.mjs --write, after a change to web/locales/ar.json or to the messages a page writes',
-    inputs: [
-      'web/locales/ar.json (the authored catalog)',
-      'web/*.js and web/*.html (the messages each page writes)',
-      'src/ and server/ (the messages the services send to the website)',
-    ],
-    provenance:
-      'None embedded: check-web plans the chunks again and refuses a stale, stray or oversized one and a script whose chunks lack a message it requires.',
-    check: {test: 'tests/web-locale-chunks.test.mjs', argv: ['tools/locale-chunks.mjs']},
-  },
+  // WEB-07, merged beside this inventory in wave 3b: the three website ratchets' recorded baselines. check-web (a
+  // full-qualification stage, so not a freshness gate here) and the suite regenerate or compare each; the named test fails
+  // when one is stale or edited past its limits.
   {
     id: 'web_markup_baseline',
     outputs: ['tools/web-markup-baseline.json'],
