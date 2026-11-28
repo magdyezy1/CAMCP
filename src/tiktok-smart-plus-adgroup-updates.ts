@@ -71,6 +71,8 @@ const editable = [
   'search_keywords',
   'automated_keywords_enabled',
 ];
+/** The fields the classic ad group edit shares by name, for the route refusal of src/tiktok-manual-ad-identities.ts (r25-fr-tiktok-route). */
+export const tiktokSmartPlusAdgroupEditable: readonly string[] = editable;
 /** Edits that change when or at what price the ad group can spend, or where it can serve. */
 const spending = [
   'schedule_type',

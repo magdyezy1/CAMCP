@@ -1,5 +1,6 @@
 import {MirrorError} from './errors.js';
 import type {CompiledRequest, JsonObject} from './types.js';
+import {tiktokSmartPlusAdgroupEditable} from './tiktok-smart-plus-adgroup-updates.js';
 
 /**
  * Manual ads with a custom identity, per API for Business v1.3 "Create ads" and "Update ads" (checked 2026-09-26):
@@ -72,6 +73,112 @@ function tiktokManualAdgroupRoute(plan: CompiledRequest, values: unknown[]): voi
   );
 }
 /**
+ * The classic edit and status routes, with what the Upgraded Smart+ route of the same object is called (r25-fr-tiktok-route, owner friction
+ * B4: two end-date edits of Upgraded Smart+ ad groups passed review on the classic route although the review's own before-state read
+ * UPGRADED_SMART_PLUS). `fields` are the body fields the Smart+ edit takes under the same name, so they carry over one to one; the rest are
+ * named as `unmapped_fields`. A Smart+ ad is named by its own `smart_plus_ad_id`, not the classic ad_id, so an ad gets the action but no payload.
+ */
+interface EditRoute {
+  readonly kind: 'campaign' | 'adgroup' | 'ad';
+  readonly use: string;
+  readonly fields?: readonly string[];
+  readonly list?: string;
+  /** The body's id list of a status route whose Smart+ payload cannot carry the ids over (a Smart+ ad has its own ID). */
+  readonly listed?: string;
+}
+const editRoutes: Readonly<Record<string, EditRoute>> = Object.freeze({
+  '/v1.3/campaign/update/': {
+    kind: 'campaign',
+    use: 'tiktok_smart_plus_campaign_update',
+    fields: ['campaign_name', 'budget', 'po_number'],
+  },
+  '/v1.3/campaign/status/update/': {
+    kind: 'campaign',
+    use: 'tiktok_smart_plus_campaign_status_update',
+    list: 'campaign_ids',
+  },
+  '/v1.3/adgroup/update/': {
+    kind: 'adgroup',
+    use: 'tiktok_smart_plus_adgroup_update',
+    fields: tiktokSmartPlusAdgroupEditable,
+  },
+  '/v1.3/adgroup/status/update/': {
+    kind: 'adgroup',
+    use: 'tiktok_smart_plus_adgroup_status_update',
+    list: 'adgroup_ids',
+  },
+  '/v1.3/ad/update/': {kind: 'ad', use: 'tiktok_smart_plus_ad_update'},
+  '/v1.3/ad/status/update/': {kind: 'ad', use: 'tiktok_smart_plus_ad_status_update', listed: 'ad_ids'},
+});
+const entityName = {campaign: 'campaign', adgroup: 'ad group', ad: 'ad'};
+/**
+ * A classic edit or status change of an object whose row (read for the review) says UPGRADED_SMART_PLUS is refused, before any request. A row
+ * without the field, or MANUAL or SMART_PLUS, keeps what it did: the check never refuses on a guess (fail closed to today's behaviour).
+ * Whether "Get ads" rows carry the field is not documented where this was read, so an ad is refused only when its row does.
+ */
+function tiktokManualEditRoute(plan: CompiledRequest, values: unknown[]): void {
+  const route = editRoutes[plan.path];
+  if (!route || !obj(plan.body)) return;
+  const body = plan.body,
+    idKey = route.kind + '_id',
+    upgraded = values
+      .flatMap(v => (obj(v) && obj(v.data) && Array.isArray(v.data.list) ? v.data.list : []))
+      .filter(
+        (r: unknown): r is JsonObject =>
+          obj(r) && r[idKey] !== undefined && r.campaign_automation_type === 'UPGRADED_SMART_PLUS',
+      );
+  if (!upgraded.length) return;
+  const ids = upgraded.map(r => String(r[idKey])),
+    id = ids[0]!,
+    unmapped = route.fields
+      ? Object.keys(body).filter(k => k !== 'advertiser_id' && k !== idKey && !route.fields!.includes(k))
+      : [];
+  // A status list that mixes upgraded and classic ids is refused whole; the classic ones stay on the classic route (lead's review of bba4f3cf).
+  const listKey = route.list ?? route.listed,
+    classic = listKey && Array.isArray(body[listKey]) ? body[listKey].map(String).filter(i => !ids.includes(i)) : [];
+  const payload: JsonObject = route.list
+    ? {[route.list]: ids, ...(body.operation_status !== undefined ? {operation_status: body.operation_status} : {})}
+    : route.fields
+      ? {[idKey]: id, ...Object.fromEntries(route.fields.filter(k => body[k] !== undefined).map(k => [k, body[k]]))}
+      : {};
+  throw new MirrorError(
+    'TIKTOK_SMART_PLUS_ROUTE_REQUIRED',
+    'The ' +
+      entityName[route.kind] +
+      ' {' +
+      idKey +
+      '} is an Upgraded Smart+ object (campaign_automation_type UPGRADED_SMART_PLUS), and the classic edit route does not support it. Make this change with {use_action} (details.next_call). Nothing was sent.',
+    {
+      [idKey]: id,
+      campaign_automation_type: 'UPGRADED_SMART_PLUS',
+      use_action: route.use,
+      field: route.list ?? idKey,
+      ...(unmapped.length ? {unmapped_fields: unmapped} : {}),
+      ...(classic.length ? {classic_ids: classic} : {}),
+      next_call: {
+        tool: 'amcp_write',
+        arguments: {
+          action: 'inspect',
+          gateway: plan.gateway,
+          arguments: {action: route.use, account_id: plan.accountId, payload},
+        },
+        meaning:
+          'The same change on the Upgraded Smart+ route.' +
+          (route.kind === 'ad'
+            ? ' A Smart+ ad is named by its smart_plus_ad_id; inspect lists the fields it needs.'
+            : '') +
+          (unmapped.length
+            ? ' The fields in unmapped_fields have no same-named field here; inspect lists what this action takes.'
+            : '') +
+          (classic.length ? ' The ids in classic_ids stay on the classic route, as a separate call.' : ''),
+      },
+    },
+    400,
+    false,
+    {[idKey]: id, use_action: route.use},
+  );
+}
+/**
  * A classic ad create in an ad group of an Upgraded Smart+ campaign is refused, with the Smart+ route named and the call
  * that goes on (the same ad group); so is a classic ad group create in such a campaign (above). A row without
  * `campaign_automation_type`, and one that is MANUAL or SMART_PLUS (the legacy Smart+ campaigns), keep what they did before
@@ -80,7 +187,7 @@ function tiktokManualAdgroupRoute(plan: CompiledRequest, values: unknown[]): voi
 export function tiktokManualAdRoutePrerequisites(plan: CompiledRequest, values: unknown[]): void {
   if (plan.gateway !== 'tiktok_native_action' || plan.method !== 'POST' || !obj(plan.body)) return;
   if (plan.path === '/v1.3/adgroup/create/') return tiktokManualAdgroupRoute(plan, values);
-  if (plan.path !== '/v1.3/ad/create/') return;
+  if (plan.path !== '/v1.3/ad/create/') return tiktokManualEditRoute(plan, values);
   const group = values
     .flatMap(v => (obj(v) && obj(v.data) && Array.isArray(v.data.list) ? v.data.list : []))
     .find((r: JsonObject) => String(r?.adgroup_id) === String((plan.body as JsonObject).adgroup_id)) as

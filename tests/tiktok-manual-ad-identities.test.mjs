@@ -229,7 +229,14 @@ function fixture() {
     });
   const execute = id => call('amcp_write', {action: 'execute', review_id: id, idempotency_key: id, confirmed: true});
   const verify = id => call('amcp_campaign', {action: 'verify', review_id: id});
-  return {store, groups, campaigns, requests, writes, prepare, prepareBody, prepareGroup, execute, verify};
+  const prep = (action, payload) =>
+    call('amcp_write', {
+      action: 'prepare',
+      gateway,
+      connection_id: TIKTOK,
+      arguments: {action, account_id: account, payload},
+    });
+  return {store, groups, campaigns, ads, requests, writes, prepare, prepareBody, prepareGroup, prep, execute, verify};
 }
 
 test('custom identity ads are refused in ad groups that deliver on TikTok, before any write', async () => {
@@ -497,6 +504,198 @@ test('the campaign row "Get campaigns" returns names its automation type: a Smar
     const p = await f.prepareGroup('306');
     assert.equal(p.success, true, JSON.stringify(p.error ?? p.data).slice(0, 300));
     assert.match(JSON.stringify(p.data.before_state), /"campaign_automation_type":"MANUAL"/);
+  } finally {
+    f.store.close();
+  }
+});
+
+// ---- r25-fr-tiktok-route (friction B4): a classic edit of an Upgraded Smart+ object ------------------------------------------
+
+const onlyReads = f =>
+  assert.ok(
+    f.requests.every(r => r.startsWith('GET ')),
+    'only reads were sent: ' + f.requests.join(', '),
+  );
+
+test('a classic ad group edit or status change of an Upgraded Smart+ ad group is refused at prepare, naming the Smart+ action and its payload', async () => {
+  const f = fixture();
+  try {
+    const edit = await f.prep('tiktok_adgroup_update', {
+      advertiser_id: account,
+      adgroup_id: '203',
+      schedule_end_time: '2027-06-30 23:59:59',
+      budget: 90,
+    });
+    assertRefused(edit, 'TIKTOK_SMART_PLUS_ROUTE_REQUIRED', {
+      writes: () => f.writes.length,
+      message: /tiktok_smart_plus_adgroup_update/,
+    });
+    const d = edit.error.details;
+    assert.equal(d.adgroup_id, '203');
+    assert.equal(d.campaign_automation_type, 'UPGRADED_SMART_PLUS');
+    assert.equal(d.use_action, 'tiktok_smart_plus_adgroup_update');
+    // The fields that map one to one are carried over; the budget has its own Smart+ family, so it is named, not sent.
+    assert.deepEqual(d.next_call.arguments.arguments, {
+      action: 'tiktok_smart_plus_adgroup_update',
+      account_id: account,
+      payload: {adgroup_id: '203', schedule_end_time: '2027-06-30 23:59:59'},
+    });
+    assert.deepEqual(d.unmapped_fields, ['budget']);
+    const status = await f.prep('tiktok_adgroup_status_update', {
+      advertiser_id: account,
+      adgroup_ids: ['204', '203'],
+      operation_status: 'ENABLE',
+    });
+    assertRefused(status, 'TIKTOK_SMART_PLUS_ROUTE_REQUIRED', {writes: () => f.writes.length});
+    assert.equal(status.error.details.use_action, 'tiktok_smart_plus_adgroup_status_update');
+    assert.deepEqual(status.error.details.next_call.arguments.arguments.payload, {
+      adgroup_ids: ['203'],
+      operation_status: 'ENABLE',
+    });
+    onlyReads(f);
+  } finally {
+    f.store.close();
+  }
+});
+
+test('a classic campaign edit or status change of an Upgraded Smart+ campaign is refused at prepare, naming the Smart+ action', async () => {
+  const f = fixture();
+  try {
+    const edit = await f.prep('tiktok_campaign_update', {
+      advertiser_id: account,
+      campaign_id: '300',
+      campaign_name: 'Renamed',
+    });
+    assertRefused(edit, 'TIKTOK_SMART_PLUS_ROUTE_REQUIRED', {writes: () => f.writes.length});
+    assert.equal(edit.error.details.use_action, 'tiktok_smart_plus_campaign_update');
+    assert.deepEqual(edit.error.details.next_call.arguments.arguments.payload, {
+      campaign_id: '300',
+      campaign_name: 'Renamed',
+    });
+    const status = await f.prep('tiktok_campaign_status_update', {
+      advertiser_id: account,
+      campaign_ids: ['300'],
+      operation_status: 'DISABLE',
+    });
+    assertRefused(status, 'TIKTOK_SMART_PLUS_ROUTE_REQUIRED', {writes: () => f.writes.length});
+    assert.equal(status.error.details.use_action, 'tiktok_smart_plus_campaign_status_update');
+    onlyReads(f);
+  } finally {
+    f.store.close();
+  }
+});
+
+test('a classic ad edit or status change of an Upgraded Smart+ ad is refused at prepare, naming the Smart+ action', async () => {
+  const f = fixture();
+  try {
+    f.ads['500'] = {
+      ad_id: '500',
+      adgroup_id: '203',
+      advertiser_id: account,
+      ad_name: 'Old',
+      campaign_automation_type: 'UPGRADED_SMART_PLUS',
+    };
+    const edit = await f.prep('tiktok_ad_update', {
+      advertiser_id: account,
+      adgroup_id: '203',
+      patch_update: true,
+      creatives: [{ad_id: '500', ad_name: 'New'}],
+    });
+    assertRefused(edit, 'TIKTOK_SMART_PLUS_ROUTE_REQUIRED', {writes: () => f.writes.length});
+    assert.equal(edit.error.details.use_action, 'tiktok_smart_plus_ad_update');
+    assert.equal(edit.error.details.ad_id, '500');
+    const status = await f.prep('tiktok_ad_status_update', {
+      advertiser_id: account,
+      ad_ids: ['500'],
+      operation_status: 'DISABLE',
+    });
+    assertRefused(status, 'TIKTOK_SMART_PLUS_ROUTE_REQUIRED', {writes: () => f.writes.length});
+    assert.equal(status.error.details.use_action, 'tiktok_smart_plus_ad_status_update');
+    onlyReads(f);
+  } finally {
+    f.store.close();
+  }
+});
+
+test('classic edits of manual, legacy Smart+ and unlabelled objects keep their review: the route check refuses only a row that reads UPGRADED_SMART_PLUS', async () => {
+  const f = fixture();
+  try {
+    f.ads['501'] = {ad_id: '501', adgroup_id: '204', advertiser_id: account, ad_name: 'Old'};
+    const cases = [
+      ['tiktok_adgroup_update', {adgroup_id: '204', adgroup_name: 'Renamed'}],
+      ['tiktok_adgroup_update', {adgroup_id: '205', adgroup_name: 'Renamed'}],
+      ['tiktok_adgroup_update', {adgroup_id: '202', adgroup_name: 'Renamed'}],
+      ['tiktok_adgroup_status_update', {adgroup_ids: ['204', '205'], operation_status: 'DISABLE'}],
+      ['tiktok_campaign_update', {campaign_id: '301', campaign_name: 'Renamed'}],
+      ['tiktok_campaign_update', {campaign_id: '302', campaign_name: 'Renamed'}],
+      ['tiktok_campaign_update', {campaign_id: '303', campaign_name: 'Renamed'}],
+      ['tiktok_campaign_status_update', {campaign_ids: ['301'], operation_status: 'DISABLE'}],
+      ['tiktok_ad_update', {adgroup_id: '204', patch_update: true, creatives: [{ad_id: '501', ad_name: 'New'}]}],
+    ];
+    for (const [action, payload] of cases) {
+      const r = await f.prep(action, {advertiser_id: account, ...payload});
+      assert.notEqual(r.error?.code, 'TIKTOK_SMART_PLUS_ROUTE_REQUIRED', action + ' ' + JSON.stringify(payload));
+      assert.equal(r.success, true, action + ' ' + JSON.stringify(r.error));
+    }
+  } finally {
+    f.store.close();
+  }
+});
+
+test('a status list that mixes upgraded and classic ids is refused whole: next_call holds only the upgraded ids and classic_ids names the rest', async () => {
+  const f = fixture();
+  try {
+    f.groups[206] = {...f.groups[204], adgroup_id: '206'};
+    f.ads['502'] = {
+      ad_id: '502',
+      adgroup_id: '204',
+      advertiser_id: account,
+      campaign_automation_type: 'UPGRADED_SMART_PLUS',
+    };
+    f.ads['503'] = {ad_id: '503', adgroup_id: '204', advertiser_id: account};
+    const cases = [
+      ['tiktok_adgroup_status_update', 'adgroup_ids', ['204', '203', '206'], ['203'], ['204', '206']],
+      ['tiktok_campaign_status_update', 'campaign_ids', ['301', '300'], ['300'], ['301']],
+      ['tiktok_ad_status_update', 'ad_ids', ['503', '502'], null, ['503']],
+    ];
+    for (const [action, key, ids, upgraded, classic] of cases) {
+      const r = await f.prep(action, {advertiser_id: account, [key]: ids, operation_status: 'DISABLE'});
+      assertRefused(r, 'TIKTOK_SMART_PLUS_ROUTE_REQUIRED', {writes: () => f.writes.length});
+      assert.deepEqual(r.error.details.classic_ids, classic, action);
+      assert.match(
+        r.error.details.next_call.meaning,
+        /classic_ids stay on the classic route, as a separate call/,
+        action,
+      );
+      if (upgraded) assert.deepEqual(r.error.details.next_call.arguments.arguments.payload[key], upgraded, action);
+    }
+    // An all-upgraded list names no classic ids.
+    const all = await f.prep('tiktok_adgroup_status_update', {
+      advertiser_id: account,
+      adgroup_ids: ['203'],
+      operation_status: 'DISABLE',
+    });
+    assertRefused(all, 'TIKTOK_SMART_PLUS_ROUTE_REQUIRED', {writes: () => f.writes.length});
+    assert.equal(all.error.details.classic_ids, undefined);
+    onlyReads(f);
+  } finally {
+    f.store.close();
+  }
+});
+
+test('the route of a classic edit is checked again before execution', async () => {
+  const f = fixture();
+  try {
+    const p = await f.prep('tiktok_adgroup_update', {
+      advertiser_id: account,
+      adgroup_id: '204',
+      adgroup_name: 'Renamed',
+    });
+    assert.equal(p.success, true, JSON.stringify(p.error));
+    f.groups[204].campaign_automation_type = 'UPGRADED_SMART_PLUS';
+    assertRefused(await f.execute(p.data.review_id), 'TIKTOK_SMART_PLUS_ROUTE_REQUIRED', {
+      writes: () => f.writes.length,
+    });
   } finally {
     f.store.close();
   }
