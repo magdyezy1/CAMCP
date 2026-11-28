@@ -2,7 +2,7 @@
   "meaning": "WEB-07 ratchet: per shipped script, HTML writes that bypass setHtml/insertHtml and markup values inserted without escaping. Counts may only go down (node tools/check-markup.mjs --write).",
   "totals": {
     "sinks": 302,
-    "unescaped": 1137
+    "unescaped": 1116
   },
   "files": {
     "account-approvals.js": {
@@ -23,7 +23,7 @@
     },
     "campaign-recipes.js": {
       "sinks": 7,
-      "unescaped": 105
+      "unescaped": 91
     },
     "campaign-workflows.js": {
       "sinks": 8,
@@ -55,15 +55,15 @@
     },
     "evidence-workflows.js": {
       "sinks": 27,
-      "unescaped": 41
+      "unescaped": 40
     },
     "identity.js": {
       "sinks": 4,
-      "unescaped": 51
+      "unescaped": 48
     },
     "localization.js": {
       "sinks": 0,
-      "unescaped": 5
+      "unescaped": 2
     },
     "measurement.js": {
       "sinks": 42,
