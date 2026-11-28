@@ -1,12 +1,10 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import path from 'node:path';
 
 /** Owner setup and local removal against an owned fixture. Every native response and credential is synthetic. */
 export async function exerciseWooConnection({page, site, workflow, locale, output, id, result, before}) {
-  const catalog = JSON.parse(fs.readFileSync('web/locales/ar.json', 'utf8')),
-    input = site.wooConnection.input,
-    label = locale === 'ar' ? 'متجر <أصلي>' : 'Synthetic <store>',
+  const input = site.wooConnection.input,
+    label = 'Synthetic <store>',
     initial = site.evidenceCounts(),
     form = page.locator('#woo-connect'),
     feedback = page.locator('#woo-connect-workspace-feedback');
@@ -19,7 +17,7 @@ export async function exerciseWooConnection({page, site, workflow, locale, outpu
     assert.equal(await sources.evaluate(element => element.open), false, 'Parked store panels start collapsed');
     assert.equal(
       (await sources.locator(':scope > summary').innerText()).trim(),
-      locale === 'ar' ? catalog['Connect a store source (administrators)'] : 'Connect a store source (administrators)',
+      'Connect a store source (administrators)',
     );
     await sources.locator(':scope > summary').focus();
     await page.keyboard.press('Enter');
@@ -56,7 +54,7 @@ export async function exerciseWooConnection({page, site, workflow, locale, outpu
     await feedback.waitFor({state: 'visible'});
     assert.equal(await feedback.getAttribute('role'), 'alert');
     const message = await feedback.innerText();
-    assert.ok(message.includes(locale === 'ar' ? catalog[body.error.message] : body.error.message));
+    assert.ok(message.includes(body.error.message));
     assert.ok(message.includes(body.meta.requestId));
     assert.equal(await form.locator('[name=consumer_key]').inputValue(), '');
     assert.equal(await form.locator('[name=consumer_secret]').inputValue(), '');

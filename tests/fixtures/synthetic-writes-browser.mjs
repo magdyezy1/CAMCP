@@ -1,23 +1,20 @@
 // Rendered synthetic write journeys (QA-03): review → consent → execute with accepted, uncertain and refused outcomes;
 // a spending-policy edit round trip; an export that completes and one that is superseded. Each runs against the
 // fixture's own fake provider (tests/fixtures/synthetic-writes-data.mjs); intermediate dialog and alert states are
-// inspected with the same accessibility, WCAG and Arabic leak checks as a page's initial and final states.
-import fs from 'node:fs';
+// inspected with the same accessibility and WCAG checks as a page's initial and final states.
 import assert from 'node:assert/strict';
 import {spendPolicyConnection, spendPolicySeed} from './synthetic-writes-data.mjs';
 
-const catalog = JSON.parse(fs.readFileSync('web/locales/ar.json', 'utf8'));
-const translate = locale => key => (locale === 'ar' ? (catalog[key] ?? key) : key);
 const pattern = text => new RegExp(text.replace(/[.?*+^$()[\]{}|\\]/g, '\\$&'));
 /** EXP-04 A: a finished export states a receipt (rows, tab, spreadsheet, time) instead of "Export complete.". */
-const receiptPattern = text =>
+const receiptPattern = () =>
   new RegExp(
     [
       'Exported {rows} row to the tab “{tab}” in “{spreadsheet}” at {time}.',
       'Exported {rows} rows to the tab “{tab}” in “{spreadsheet}” at {time}.',
     ]
       .map(key =>
-        text(key)
+        key
           .replace(/[.?*+^$()[\]|\\]/g, '\\$&')
           .replace('{rows}', '[0-9]+')
           .replace('{tab}', '[^”]+')
@@ -34,8 +31,7 @@ const workspaceResponse = (page, tool, action) =>
 
 /** One plan per outcome; the person reviews, is refused without consent, consents and executes. */
 export async function exerciseWriteJourney({page, site, locale, result, checks}) {
-  const text = translate(locale),
-    steps = page.locator('#campaign-detail .campaign-steps');
+  const steps = page.locator('#campaign-detail .campaign-steps');
   result.write_journeys = [];
   for (const outcome of ['accepted', 'uncertain', 'refused']) {
     const id = await site.writeJourney.seed(outcome),
@@ -50,7 +46,7 @@ export async function exerciseWriteJourney({page, site, locale, result, checks})
     assert.equal((await (await prepared).json()).success, true);
     const panel = page.locator('#campaign-review .review-panel');
     await panel.waitFor();
-    assert.equal((await panel.locator('h2').innerText()).trim(), text('Review this change'));
+    assert.equal((await panel.locator('h2').innerText()).trim(), 'Review this change');
     assert.equal(await page.locator('#review-consent').isChecked(), false, 'Consent starts unchecked');
     assert.equal(await page.locator('#spend-consent').count(), 0, 'A paused create asks for consent only');
     assert.equal(site.counts().syntheticWrites, before.syntheticWrites, 'Preparing a review sends no mutation');
@@ -62,7 +58,7 @@ export async function exerciseWriteJourney({page, site, locale, result, checks})
     actions++;
     const refusal = page.locator('#review-consent-error');
     await refusal.waitFor({state: 'visible'});
-    assert.equal((await refusal.innerText()).trim(), text('Tick the authorization above to execute this request.'));
+    assert.equal((await refusal.innerText()).trim(), 'Tick the authorization above to execute this request.');
     assert.equal(await refusal.getAttribute('role'), 'alert');
     assert.equal(await page.evaluate(() => document.activeElement?.id), 'review-consent');
     assert.match(
@@ -91,7 +87,7 @@ export async function exerciseWriteJourney({page, site, locale, result, checks})
       expected = {accepted: 'verified', uncertain: 'uncertain', refused: 'pending'}[outcome];
     assert.equal(step.status, expected, outcome);
     await steps.locator('.status').first().waitFor();
-    assert.equal((await steps.locator('.status').first().textContent()).trim(), text(statusText[expected]));
+    assert.equal((await steps.locator('.status').first().textContent()).trim(), statusText[expected]);
     if (outcome === 'uncertain') {
       assert.equal(step.error, 'WRITE_OUTCOME_UNCERTAIN');
       // The way out of an uncertain step is a read-back of the same review, never a second send.
@@ -101,18 +97,16 @@ export async function exerciseWriteJourney({page, site, locale, result, checks})
     // Design review 2026-10: the outcome says what happened. Before, a step that failed or whose result was lost was
     // announced as "Saved." (role=status), the same word as a plan saved without any execution.
     const said = (await page.locator('#campaign-review .run-outcome').innerText()).trim();
-    assert.notEqual(said, text('Saved.'));
+    assert.notEqual(said, 'Saved.');
     assert.ok(
       said.includes(
-        text(
-          {
-            accepted: 'Every step of this plan is done.',
-            uncertain:
-              'The provider’s answer to this step was lost, so AMCP cannot confirm the change. It is never sent again: use Read back submitted step to check the account.',
-            refused:
-              'The account changed after this step was prepared, so nothing was sent. Review the step again to see its current state. Nothing skips this check.',
-          }[outcome],
-        ),
+        {
+          accepted: 'Every step of this plan is done.',
+          uncertain:
+            'The provider’s answer to this step was lost, so AMCP cannot confirm the change. It is never sent again: use Read back submitted step to check the account.',
+          refused:
+            'The account changed after this step was prepared, so nothing was sent. Review the step again to see its current state. Nothing skips this check.',
+        }[outcome],
       ),
       outcome + ': ' + said,
     );
@@ -167,8 +161,7 @@ const duplicateHeld = {
  * create, where "Read back submitted step" settles it. Nothing is sent, and the state is inspected like every other.
  */
 async function exerciseDuplicateHeld({page, site, locale, result, checks, earlier}) {
-  const text = translate(locale),
-    id = await site.writeJourney.seed('uncertain', {identicalTo: 'uncertain'}),
+  const id = await site.writeJourney.seed('uncertain', {identicalTo: 'uncertain'}),
     before = site.counts(),
     steps = page.locator('#campaign-detail .campaign-steps'),
     href = '/campaigns?id=' + encodeURIComponent(earlier);
@@ -191,13 +184,13 @@ async function exerciseDuplicateHeld({page, site, locale, result, checks, earlie
   const outcome = page.locator('#campaign-review .run-outcome');
   await outcome.waitFor();
   await steps.locator('.status').first().waitFor();
-  assert.equal((await steps.locator('.status').first().textContent()).trim(), text(statusText.pending));
-  assert.equal((await steps.locator('.error').first().innerText()).trim(), text(duplicateHeld.message));
+  assert.equal((await steps.locator('.status').first().textContent()).trim(), statusText.pending);
+  assert.equal((await steps.locator('.error').first().innerText()).trim(), duplicateHeld.message);
   const said = (await outcome.innerText()).trim();
   for (const sentence of [duplicateHeld.message, duplicateHeld.remedy])
-    assert.ok(said.includes(text(sentence)), 'The outcome says: ' + said);
+    assert.ok(said.includes(sentence), 'The outcome says: ' + said);
   assert.ok(
-    !(await page.locator('#campaign-detail').innerText()).includes(text(duplicateHeld.generic)),
+    !(await page.locator('#campaign-detail').innerText()).includes(duplicateHeld.generic),
     'Not the generic remedy of the state category',
   );
   // The emphasized action is the plan that holds the earlier create, in the outcome and beside the step; the correction is only offered.
@@ -208,7 +201,7 @@ async function exerciseDuplicateHeld({page, site, locale, result, checks, earlie
       link + ' is the emphasized action',
     );
     assert.equal(await page.locator(link).getAttribute('href'), href, link);
-    assert.equal((await page.locator(link).innerText()).trim(), text(duplicateHeld.open), link);
+    assert.equal((await page.locator(link).innerText()).trim(), duplicateHeld.open, link);
   }
   for (const control of ['#amend-campaign', '#next-campaign'])
     assert.doesNotMatch(
@@ -220,7 +213,7 @@ async function exerciseDuplicateHeld({page, site, locale, result, checks, earlie
   // No Amend panel is open: neither of its forms, nor the outcome's own correction controls.
   for (const gone of ['#amend-step', '#amend-arguments', '#outcome-amend', '#outcome-correct-step'])
     assert.equal(await page.locator(gone).count(), 0, gone + ' is not shown');
-  assert.ok(!(await page.locator('#campaign-review').innerText()).includes(text('Amend')), 'No Amend panel');
+  assert.ok(!(await page.locator('#campaign-review').innerText()).includes('Amend'), 'No Amend panel');
   const after = site.counts();
   assert.equal(after.syntheticWrites, before.syntheticWrites, 'Nothing was sent');
   assert.equal(after.writes, 0, 'Synthetic journeys never write to a provider');
@@ -260,8 +253,7 @@ const duplicateWarned = {
  * with nothing sent, and a plan opened with that review ready leads with the review, not with Run. Nothing is executed.
  */
 async function exerciseDuplicateWarned({page, site, locale, result, checks}) {
-  const text = translate(locale),
-    id = await site.writeJourney.seed('accepted', {identicalTo: 'accepted'}),
+  const id = await site.writeJourney.seed('accepted', {identicalTo: 'accepted'}),
     before = site.counts(),
     open = () => page.goto(site.origin + '/campaigns?id=' + encodeURIComponent(id), {waitUntil: 'networkidle'});
   let actions = 0;
@@ -279,10 +271,10 @@ async function exerciseDuplicateWarned({page, site, locale, result, checks}) {
   );
   const panel = page.locator('#campaign-review .review-panel'),
     // The review also carries the spending-policy notice of an account no policy protects, in the same class: this one is told by its words.
-    notice = panel.locator('.notice.warning').filter({hasText: text(duplicateWarned.notice)});
+    notice = panel.locator('.notice.warning').filter({hasText: duplicateWarned.notice});
   await panel.waitFor();
   assert.equal(await notice.count(), 1, 'The warning is shown once');
-  assert.equal((await notice.innerText()).trim(), text(duplicateWarned.notice));
+  assert.equal((await notice.innerText()).trim(), duplicateWarned.notice);
   assert.ok(!(await panel.innerText()).includes('Check with the user'), 'Not the server’s text for an MCP client');
   assert.equal(
     (
@@ -291,7 +283,7 @@ async function exerciseDuplicateWarned({page, site, locale, result, checks}) {
         .filter({has: page.locator('#duplicate-consent')})
         .innerText()
     ).trim(),
-    text(duplicateWarned.tick),
+    duplicateWarned.tick,
   );
   assert.equal(await page.locator('#duplicate-consent').isChecked(), false, 'The acknowledgement starts unchecked');
   assert.equal(await page.locator('#review-consent').isChecked(), false, 'Consent starts unchecked');
@@ -304,7 +296,7 @@ async function exerciseDuplicateWarned({page, site, locale, result, checks}) {
   actions++;
   const refusal = page.locator('#review-consent-error');
   await refusal.waitFor({state: 'visible'});
-  assert.equal((await refusal.innerText()).trim(), text(duplicateWarned.authorization));
+  assert.equal((await refusal.innerText()).trim(), duplicateWarned.authorization);
   assert.equal(await page.evaluate(() => document.activeElement?.id), 'duplicate-consent');
   assert.equal(
     site.counts().syntheticWrites,
@@ -336,8 +328,7 @@ async function exerciseDuplicateWarned({page, site, locale, result, checks}) {
  * weakening asks first, names what weakens, and saves nothing when cancelled.
  */
 export async function exerciseSpendPolicyEdit({page, site, locale, result, checks}) {
-  const text = translate(locale),
-    seeded = await site.spendPolicy.reset(),
+  const seeded = await site.spendPolicy.reset(),
     binding = JSON.stringify(['meta_native_action', spendPolicyConnection, '123']);
   await page.reload({waitUntil: 'networkidle'});
   const form = page.locator('#owner-spend-policy'),
@@ -399,7 +390,7 @@ export async function exerciseSpendPolicyEdit({page, site, locale, result, check
   await page.waitForFunction(() => document.getElementById('action-dialog').open);
   assert.equal(
     (await dialog.locator('#action-title').innerText()).trim(),
-    text('Weaken the spending policy of this account?'),
+    'Weaken the spending policy of this account?',
   );
   assert.equal(await dialog.locator('#action-items li').count(), 1);
   await checks.intermediate('weakening-dialog');
@@ -429,8 +420,7 @@ export async function exerciseSpendPolicyEdit({page, site, locale, result, check
 
 /** EXP-03: the newer snapshot's export completes; the older one's is superseded, says so, and writes nothing. */
 export async function exerciseExportOutcomes({page, site, locale, result, checks}) {
-  const text = translate(locale),
-    {older, newer, destination} = site.exportOutcomes.seed(),
+  const {older, newer, destination} = site.exportOutcomes.seed(),
     status = page.locator('#delivery-status');
   result.export_outcomes = [];
   for (const [report, outcome] of [
@@ -482,15 +472,15 @@ export async function exerciseExportOutcomes({page, site, locale, result, checks
       await watching.tab.close();
       result.export_status_polls = {polls: polls.length, rows_asked_for_by_a_poll: 0};
     }
-    const expected = outcome === 'complete' ? receiptPattern(text).source : pattern(text('Export to a new tab')).source;
+    const expected = outcome === 'complete' ? receiptPattern().source : pattern('Export to a new tab').source;
     await page.waitForFunction(
       expected => new RegExp(expected).test(document.getElementById('delivery-status')?.textContent ?? ''),
       expected,
       {timeout: 10000},
     );
     if (outcome === 'superseded') {
-      assert.doesNotMatch(await status.innerText(), pattern(text('Export complete.')));
-      assert.doesNotMatch(await status.innerText(), receiptPattern(text), 'A superseded export states no receipt');
+      assert.doesNotMatch(await status.innerText(), pattern('Export complete.'));
+      assert.doesNotMatch(await status.innerText(), receiptPattern(), 'A superseded export states no receipt');
       assert.equal(await status.locator('#delivery-new-tab').isVisible(), true);
     } else assert.equal(await status.locator('a[href*="docs.google.com"]').count(), 1);
     await checks.intermediate('export-' + outcome);

@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 
 // OWNER-REVIEWER-QA: the workspace as Meta's app reviewers see it, signed in with an invited test account in its own
 // workspace (tests/fixtures/reviewer-workspace-data.mjs). The pages come from the route registry (web/routes.js),
@@ -64,11 +63,10 @@ export function captureApiResponses(page) {
  * sign-in return opens Home.
  */
 export async function exerciseReviewerPage({page, route, locale, result, api, scope}) {
-  const catalog = JSON.parse(fs.readFileSync('web/locales/ar.json', 'utf8')),
-    text = (key, values = {}) =>
-      (locale === 'ar' ? (catalog[key] ?? key) : key).replace(/\{([a-zA-Z][a-zA-Z0-9_]*)\}/g, (slot, name) =>
-        Object.hasOwn(values, name) ? String(values[name]) : slot,
-      );
+  const text = (key, values = {}) =>
+    key.replace(/\{([a-zA-Z][a-zA-Z0-9_]*)\}/g, (slot, name) =>
+      Object.hasOwn(values, name) ? String(values[name]) : slot,
+    );
   const loading = await api.loading(),
     evidence = (result.reviewer = {
       api_responses: loading.map(({method, path, status, code}) => ({method, path, status, ...(code ? {code} : {})})),

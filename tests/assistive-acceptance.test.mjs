@@ -1,7 +1,7 @@
 // ACC-07: the finite manual assistive-technology acceptance (tools/acceptance/assistive-results.mjs). Before it, the
 // accessibility acceptance was open-ended ("full accessibility certification") and no screen-reader session could be
-// recorded or closed. The protocol is now 7 journeys x 2 screen readers x 2 languages = 28 sessions on registered pages;
-// a record is accepted only with all 28 passed and no blocking issue open, and it holds references only. The fixture
+// recorded or closed. The protocol is now 7 journeys x 2 screen readers, in English, = 14 sessions on registered pages;
+// a record is accepted only with all 14 passed and no blocking issue open, and it holds references only. The fixture
 // host serves one journey's synthetic workspace on loopback with a one-time sign-in and reaches no provider.
 // always-run: lists web/ for the scripts the assistive-technology criteria read
 import test from 'node:test';
@@ -33,7 +33,7 @@ const today = '2026-10-15',
   ios = 'voiceover-safari-ios',
   nvda = 'nvda-chrome-windows';
 
-/** A record of 28 passed sessions; `mutate` changes it before it is returned. */
+/** A record of 14 passed sessions; `mutate` changes it before it is returned. */
 function filled(mutate) {
   const record = assistiveTemplate();
   record.release = {...release};
@@ -47,7 +47,7 @@ function filled(mutate) {
       s.assistive_technology === ios
         ? {screen_reader: 'VoiceOver', browser: 'Safari 26', os: 'iOS 26.0'}
         : {screen_reader: 'NVDA 2026.2', browser: 'Chrome 141', os: 'Windows 11'},
-    minutes: s.language === 'ar' ? 14 : 10,
+    minutes: s.assistive_technology === ios ? 14 : 10,
     checkpoints: Object.fromEntries(
       assistiveCheckpoints.map(c => [c.id, c.only && c.only !== s.assistive_technology ? 'not_applicable' : 'pass']),
     ),
@@ -67,20 +67,20 @@ const blocking = {
   id: 'AT-001',
   journey: 'report-export',
   assistive_technology: ios,
-  language: 'ar',
+  language: 'en',
   checkpoint: 'C6',
   severity: 'blocking',
   summary: 'The export confirmation dialog on /reporting-overview does not take VoiceOver focus.',
   status: 'open',
 };
 
-test('ACC-07 protocol: 28 sessions on registered pages, with Arabic for every page and control the tester hears', () => {
+test('ACC-07 protocol: 14 sessions on registered pages, each page and control the tester hears is interface text', () => {
   assert.equal(assistiveJourneys.length, 7);
   assert.equal(assistiveTechnologies.length, 2);
-  assert.deepEqual(assistiveLanguages, ['en', 'ar']);
+  assert.deepEqual(assistiveLanguages, ['en']);
   const sessions = assistiveSessions();
-  assert.equal(sessions.length, 28);
-  assert.equal(new Set(sessions.map(s => JSON.stringify(s))).size, 28);
+  assert.equal(sessions.length, 14);
+  assert.equal(new Set(sessions.map(s => JSON.stringify(s))).size, 14);
   // Every journey starts on a page of the route registry, under its canonical name (owner decision D27).
   const context = vm.createContext({});
   vm.runInContext(fs.readFileSync('web/routes.js', 'utf8') + ';this.registry = routeRegistry;', context);
@@ -89,7 +89,7 @@ test('ACC-07 protocol: 28 sessions on registered pages, with Arabic for every pa
     assert.equal(routes.get(journey.route)?.label, journey.page, journey.id);
     assert.ok(routes.get(journey.route).nav, journey.id + ' starts on a navigation page');
   }
-  // The page and controls the tester listens for are literal interface strings with an Arabic translation.
+  // The page and controls the tester listens for are literal interface strings.
   const web = fs
     .readdirSync('web')
     .filter(f => f.endsWith('.js') || f.endsWith('.html'))
@@ -97,13 +97,11 @@ test('ACC-07 protocol: 28 sessions on registered pages, with Arabic for every pa
     .join('\n');
   for (const [id, labels] of Object.entries(journeyLabels())) {
     assert.ok(labels.length >= 2, id);
-    for (const {en, ar} of labels) {
+    for (const name of labels)
       assert.ok(
-        web.includes("'" + en + "'") || web.includes('"' + en + '"'),
-        id + ': ' + en + ' is not interface text',
+        web.includes("'" + name + "'") || web.includes('"' + name + '"'),
+        id + ': ' + name + ' is not interface text',
       );
-      assert.ok(ar && ar !== en, id + ': ' + en + ' has no Arabic');
-    }
   }
   // Each journey's fixture kind is one the browser fixture serves.
   const sites = fs.readFileSync('tests/fixtures/browser-workflow-sites.mjs', 'utf8');
@@ -148,25 +146,25 @@ test('ACC-07 protocol: 28 sessions on registered pages, with Arabic for every pa
 
 test('ACC-07 template: refused until its release is filled, then valid and incomplete with nothing run', () => {
   const template = assistiveTemplate();
-  assert.equal(template.sessions.length, 28);
+  assert.equal(template.sessions.length, 14);
   assert.ok(template.sessions.every(s => s.result === 'not_run'));
   // The checkpoint of the other technology is pre-marked not_applicable.
-  assert.equal(sessionOf(template, 'ga4-events', nvda, 'ar').checkpoints.C10, 'not_applicable');
-  assert.equal(sessionOf(template, 'ga4-events', ios, 'ar').checkpoints.C11, 'not_applicable');
+  assert.equal(sessionOf(template, 'ga4-events', nvda, 'en').checkpoints.C10, 'not_applicable');
+  assert.equal(sessionOf(template, 'ga4-events', ios, 'en').checkpoints.C11, 'not_applicable');
   assert.ok(validateAssistiveRecord(template, today).some(p => /release is/.test(p)));
   template.release = {...release};
   assert.deepEqual(validateAssistiveRecord(template, today), []);
   assert.equal(assistiveOutcome(template), 'incomplete');
-  assert.deepEqual(assistiveSummary(template).total.sessions, {pass: 0, fail: 0, not_run: 28});
+  assert.deepEqual(assistiveSummary(template).total.sessions, {pass: 0, fail: 0, not_run: 14});
 });
 
-test('ACC-07 record: all 28 passed with only non-blocking issues is accepted, and the summary counts per journey', () => {
+test('ACC-07 record: all 14 passed with only non-blocking issues is accepted, and the summary counts per journey', () => {
   const record = filled(r => {
     addIssue(r, {
       id: 'AT-002',
       journey: 'connect-account',
       assistive_technology: nvda,
-      language: 'ar',
+      language: 'en',
       checkpoint: 'C4',
       severity: 'non_blocking',
       summary: 'The asset search field on /connections repeats its label twice.',
@@ -187,10 +185,10 @@ test('ACC-07 record: all 28 passed with only non-blocking issues is accepted, an
   assert.equal(assistiveOutcome(record), 'accepted');
   const summary = assistiveSummary(record);
   assert.equal(summary.outcome, 'accepted');
-  assert.deepEqual(summary.total.sessions, {pass: 28, fail: 0, not_run: 0});
+  assert.deepEqual(summary.total.sessions, {pass: 14, fail: 0, not_run: 0});
   assert.deepEqual(summary.total.non_blocking, {open: 1, fixed: 0, declined: 1});
   const connect = summary.journeys.find(j => j.journey === 'connect-account');
-  assert.deepEqual(connect.sessions, {pass: 4, fail: 0, not_run: 0});
+  assert.deepEqual(connect.sessions, {pass: 2, fail: 0, not_run: 0});
   assert.deepEqual(connect.non_blocking, {open: 1, fixed: 0, declined: 1});
   assert.equal(connect.median_minutes, 12);
   assert.equal(summary.journeys.length, 7);
@@ -207,7 +205,7 @@ test('ACC-07 record: an open blocking issue blocks acceptance until it is fixed 
   assert.equal(assistiveOutcome(blocked), 'blocked');
   const summary = assistiveSummary(blocked);
   assert.deepEqual(summary.total.blocking, {open: 1, fixed: 0});
-  assert.deepEqual(summary.journeys.find(j => j.journey === 'report-export').sessions, {pass: 3, fail: 1, not_run: 0});
+  assert.deepEqual(summary.journeys.find(j => j.journey === 'report-export').sessions, {pass: 1, fail: 1, not_run: 0});
   // An unrun session keeps the record incomplete, never accepted.
   const partial = filled(r => (sessionOf(r, 'ga4-events', ios, 'en').result = 'not_run'));
   assert.deepEqual(validateAssistiveRecord(partial, today), []);
@@ -228,7 +226,7 @@ test('ACC-07 record: missing, repeated or inconsistent sessions, unsupported cla
   const cases = [
     ['a missing session', r => r.sessions.pop(), /is missing/],
     ['a repeated session', r => r.sessions.push(structuredClone(r.sessions[0])), /recorded 2 times/],
-    ['an unknown journey', r => (r.sessions[0].journey = 'checkout'), /not one of the 28 sessions/],
+    ['an unknown journey', r => (r.sessions[0].journey = 'checkout'), /not one of the 14 sessions/],
     ['a pass with a failed checkpoint', r => (ga4(r).checkpoints.C7 = 'fail'), /no failed checkpoint/],
     ['a failed checkpoint without its blocking issue', r => (ga4(r).checkpoints.C7 = 'fail'), /C7 failed: list/],
     ['a fail with nothing failed', r => (ga4(r).result = 'fail'), /marks the checkpoint that failed/],
@@ -297,12 +295,12 @@ test('ACC-07 record: missing, repeated or inconsistent sessions, unsupported cla
   ]);
 });
 
-test('ACC-07 CLI: template prints 28 sessions; check states the outcome and the record digest, and fails an invalid record', () => {
+test('ACC-07 CLI: template prints 14 sessions; check states the outcome and the record digest, and fails an invalid record', () => {
   const template = spawnSync(process.execPath, ['tools/acceptance/assistive-results.mjs', 'template'], {
     encoding: 'utf8',
   });
   assert.equal(template.status, 0, template.stderr);
-  assert.equal(JSON.parse(template.stdout).sessions.length, 28);
+  assert.equal(JSON.parse(template.stdout).sessions.length, 14);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'amcp-acc07-'));
   try {
     const file = path.join(dir, 'assistive.json'),
@@ -316,7 +314,7 @@ test('ACC-07 CLI: template prints 28 sessions; check states the outcome and the 
     assert.equal(out.valid, true);
     assert.equal(out.outcome, 'accepted');
     assert.equal(out.record_sha256, createHash('sha256').update(bytes).digest('hex'));
-    assert.deepEqual(out.total.sessions, {pass: 28, fail: 0, not_run: 0});
+    assert.deepEqual(out.total.sessions, {pass: 14, fail: 0, not_run: 0});
     const summary = spawnSync(process.execPath, ['tools/acceptance/assistive-results.mjs', 'summary', file], {
       encoding: 'utf8',
     });

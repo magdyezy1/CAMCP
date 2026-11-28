@@ -54,15 +54,6 @@ import {
 } from './browser-qualification.mjs';
 import {loopbackCertificate, loopbackHttpsListener} from './browser-qa-tls.mjs';
 import {
-  arabicLeakFindings,
-  arabicLeakProbe,
-  leakedWords,
-  leakRatchet,
-  readLeakAllowlist,
-  readLeakBaseline,
-} from './browser-arabic-leaks.mjs';
-import {MirrorError, errorResult} from '../dist/src/errors.js';
-import {
   exerciseWriteJourney,
   exerciseSpendPolicyEdit,
   exerciseExportOutcomes,
@@ -84,7 +75,7 @@ import {loadRouteRegistry} from './check-routes.mjs';
 
 const fixtureKinds = [
   'empty',
-  // V2-WEB-02: the component state page, every component in every state, in both languages and themes.
+  // V2-WEB-02: the component state page, every component in every state, in both themes.
   'components',
   // V2-WEB-03: the shell itself on an empty signed-in workspace: sidebar, rail, drawer, header, loading, feedback.
   'shell',
@@ -94,7 +85,8 @@ const fixtureKinds = [
   // RPT-07: the Overview period comparison (previous equal window, Compare to, delta columns).
   'period-comparison',
   // P2B-02: a report whose provider names carry a combining mark after a space and after a no-break space, in Latin and in
-  // Arabic, exported to PDF through the report pack page in both PDF languages; the download must be a PDF that opens.
+  // Arabic script (data), exported to PDF through the report pack page in both PDF languages; the download must be a PDF
+  // that opens.
   'report-pdf-export',
   'conditional-programs',
   'conditional-programs-denied',
@@ -161,7 +153,7 @@ const fixtureKinds = [
   'provider-refusal-tiktok',
   'provider-refusal-snapchat',
   // QA-03 synthetic write journeys: the fixture's own fake provider accepts its declared mutations (owner decision
-  // D26). They run at 320 and 1280 pixels in both languages, light theme, to bound runtime.
+  // D26). They run at 320 and 1280 pixels, light theme, to bound runtime.
   'write-journey',
   'spend-policy-edit',
   'export-outcomes',
@@ -173,15 +165,10 @@ const syntheticJourneyRoutes = {
 };
 
 const root = fs.realpathSync(fileURLToPath(new URL('..', import.meta.url))),
-  arabicCatalog = JSON.parse(fs.readFileSync(path.join(root, 'web/locales/ar.json'), 'utf8')),
-  /** A website-owned English message as the case's locale shows it. */
-  arabicOr = (locale, text) => (locale === 'ar' ? arabicCatalog[text] : text),
   options = browserQaArguments(process.argv.slice(2), process.env, fixtureKinds),
   configuredModule = process.env.AMCP_QA_PLAYWRIGHT_MODULE,
   executablePath = process.env.AMCP_QA_BROWSER_PATH,
   wcagEngine = readPinnedWcagEngine(process.env.AMCP_QA_AXE_PATH),
-  leakAllowlist = readLeakAllowlist(),
-  leakBaseline = readLeakBaseline(),
   // OWNER-REVIEWER-QA: the pages a test account opens, read from the route registry itself.
   reviewerScope = reviewerRoutes(loadRouteRegistry(root));
 if (!configuredModule || !path.isAbsolute(configuredModule) || !executablePath || !path.isAbsolute(executablePath))
@@ -241,12 +228,6 @@ const require = createRequire(import.meta.url),
           certificate_errors_ignored: 'this run only, for this certificate; other origins remain blocked',
         }
       : {protocol: 'http'},
-    arabic_leak_probe: {
-      allowlist_sha256: leakAllowlist.sha256,
-      baseline_sha256: leakBaseline.sha256,
-      critical_routes: leakBaseline.critical_routes,
-      rule: 'Visible text nodes in main with two or more Latin words outside the allow-list; counts per route may only go down.',
-    },
     fixture_concurrency: 2,
     cases_per_fixture: 'sequential',
     fixture_tenant_isolation:
@@ -294,24 +275,12 @@ process.on('unhandledRejection', error => {
   console.error('Unhandled rejection kept in the record:', error);
 });
 // The summary reports what the run covered (distinct scenarios, presentation variants, WCAG rules left incomplete per
-// rule, Arabic leaks per route, synthetic writes) instead of a headline case count (QA-03).
+// rule, synthetic writes) instead of a headline case count (QA-03).
 const save = () =>
   fs.writeFileSync(
     path.join(output, 'results.json'),
-    JSON.stringify({...evidence, summary: summarizeBrowserEvidence(evidence, leakBaseline)}, null, 2) + '\n',
+    JSON.stringify({...evidence, summary: summarizeBrowserEvidence(evidence)}, null, 2) + '\n',
   );
-/** The ratchet key of a case: a route of the empty workspace, or the populated fixture kind on its route. */
-const leakRoute = (kind, route) => (kind === 'empty' ? route : kind + ' ' + route);
-/** Records a case's Arabic leak probe under its ratchet key and refuses a count above the committed limit. */
-function leakCheck(result, route, leaks) {
-  const ratchet = leakRatchet(route, leaks.count, leakBaseline);
-  Object.assign(result, {leak_route: route, arabic_leaks: leaks, arabic_leak_limit: ratchet.limit});
-  assert.ok(
-    !ratchet.exceeded,
-    `Arabic leak count on ${route} rose to ${ratchet.count} (limit ${ratchet.limit}): ` +
-      JSON.stringify(leaks.leaks.slice(0, 3)),
-  );
-}
 
 // Contrast of the focused element's ring (or its text) against the nearest opaque background behind it, in the page.
 // Gradient backgrounds count every stop, so the result is the worst case across the surface (WEB-01).
@@ -680,7 +649,6 @@ async function renderedCase(site, kind, route, locale, width, authenticated, wor
     return intercepted.abort('blockedbyclient');
   });
   if (authenticated) await context.addCookies([site.cookie]);
-  await context.addInitScript(locale => localStorage.setItem('amcp.locale', locale), locale);
   page.on('pageerror', error => result.errors.push(error.message));
   page.on('response', response => {
     if (
@@ -705,10 +673,7 @@ async function renderedCase(site, kind, route, locale, width, authenticated, wor
           : workflow === 'reviewer'
             ? await reviewerQuery(site, route)
             : '';
-    // The legal pages are static documents in one language each (WEB-02); their address carries the language.
-    const staticLegal = ['/privacy', '/terms', '/data-deletion'].includes(route),
-      routeQuery = staticLegal ? '?lang=' + locale : query;
-    await page.goto(site.origin + route + routeQuery, {waitUntil: 'networkidle'});
+    await page.goto(site.origin + route + query, {waitUntil: 'networkidle'});
     await page.waitForFunction(locale => document.documentElement.lang === locale, locale);
     await page.evaluate(() => document.fonts.ready);
     await page.locator('h1').first().waitFor({state: 'visible'});
@@ -716,23 +681,12 @@ async function renderedCase(site, kind, route, locale, width, authenticated, wor
     assert.equal(await page.locator('h1').count(), 1, 'Page needs one primary heading');
     assert.equal(await page.locator('h1').isVisible(), true, 'Primary heading must be visible');
     assert.equal(site.counts().nativeReads, before.nativeReads, 'Navigation must not silently read provider data');
-    // WEB-05: every route as first rendered is pristine, so a language switch never asks to discard edits.
+    // WEB-05: every route as first rendered is pristine, so leaving it never asks to discard edits.
     if (kind === 'empty' || kind === 'reviewer')
       assert.equal(
         await page.evaluate(() => typeof uiHasUnsavedEdits !== 'function' || !uiHasUnsavedEdits()),
         true,
         'A freshly rendered page must not report unsaved edits',
-      );
-    // WEB-05: an Arabic reader sees state badges in Arabic; a raw English enum value means a label is missing.
-    if (locale === 'ar' && ['/dashboard', '/reports', '/capabilities', '/reporting-overview'].includes(route))
-      assert.deepEqual(
-        await page.evaluate(() =>
-          [...document.querySelectorAll('.status')]
-            .map(element => element.textContent.trim())
-            .filter(text => text && !/[؀-ۿ]/.test(text)),
-        ),
-        [],
-        'Arabic state badges carry Arabic labels',
       );
     assert.equal(await page.locator('html').getAttribute('data-theme'), appearance);
     if (appearance === 'dark') {
@@ -781,8 +735,6 @@ async function renderedCase(site, kind, route, locale, width, authenticated, wor
     assert.deepEqual(site.counts(), focusCounts, 'Focus inspection must not read or mutate providers');
     // Package brand: the lockup of every page of the empty workspace (brandChecks).
     if (kind === 'empty') await brandChecks(page, {route, locale, width, appearance, result, shell: authenticated});
-    // QA-03: the rendered Arabic leak probe runs in every Arabic case; a route's count may only go down.
-    if (locale === 'ar') leakCheck(result, leakRoute(kind, route), await arabicLeakProbe(page, leakAllowlist));
     if (['/', '/login'].includes(route) && !authenticated) {
       // WEB-02: About stays reachable on phones, and Privacy and Terms stay visible without a menu.
       assert.ok((await page.locator('a[href="/about"]:visible').count()) > 0, 'About needs a visible link at ' + width);
@@ -793,10 +745,7 @@ async function renderedCase(site, kind, route, locale, width, authenticated, wor
         );
     }
     if (route === '/terms' || route === '/data-deletion') {
-      assert.equal(
-        await page.locator('link[rel=canonical]').getAttribute('href'),
-        'https://amcp.shop' + route + (locale === 'ar' ? '?lang=ar' : ''),
-      );
+      assert.equal(await page.locator('link[rel=canonical]').getAttribute('href'), 'https://amcp.shop' + route);
       assert.equal(
         await page.locator('script').count(),
         1,
@@ -805,10 +754,7 @@ async function renderedCase(site, kind, route, locale, width, authenticated, wor
       assert.match(await page.locator('main').innerText(), /privacy@amcp\.shop/);
     }
     if (route === '/privacy') {
-      assert.equal(
-        await page.locator('link[rel=canonical]').getAttribute('href'),
-        locale === 'ar' ? 'https://amcp.shop/privacy?lang=ar' : 'https://amcp.shop/privacy',
-      );
+      assert.equal(await page.locator('link[rel=canonical]').getAttribute('href'), 'https://amcp.shop/privacy');
       assert.equal(
         await page.locator('script').count(),
         1,
@@ -819,15 +765,10 @@ async function renderedCase(site, kind, route, locale, width, authenticated, wor
       // retention and erasure revision; tests/privacy-language.test.mjs pins the same date and sections.
       assert.equal(await page.locator('time').getAttribute('datetime'), '2026-10-30');
       assert.equal(await page.locator('article section').count(), 10);
-      const other = locale === 'ar' ? 'en' : 'ar';
-      await page.locator('.policy-languages a[hreflang=' + other + ']').click();
-      assert.equal(await page.locator('html').getAttribute('lang'), other);
-      await keyboardNavigation(page, width);
-      await page.locator('.policy-languages a[hreflang=' + locale + ']').click();
-      assert.equal(await page.locator('html').getAttribute('lang'), locale);
+      assert.equal(await page.locator('.policy-languages').count(), 0, 'The policy offers no language');
     }
-    // QA-03: an open dialog, a shown alert or an outcome is inspected like an initial state: accessibility semantics,
-    // WCAG rules when the engine is configured, and (in Arabic) the leak probe including dialogs and status messages.
+    // QA-03: an open dialog, a shown alert or an outcome is inspected like an initial state: accessibility semantics
+    // and WCAG rules when the engine is configured.
     const intermediate = async state => {
       const counts = site.counts(),
         entry = {state};
@@ -847,7 +788,6 @@ async function renderedCase(site, kind, route, locale, width, authenticated, wor
           'Intermediate state ' + state + ': automated WCAG rules refused',
         );
       }
-      if (locale === 'ar') entry.arabic_leaks = await arabicLeakProbe(page, leakAllowlist, {intermediate: true});
       // WCAG 2.4.11 where the reader is: the axe runs scroll to the document start, so the focused control is checked
       // against the sticky top bar at the position the interaction left the page in.
       entry.focus_obscured = await focusObscured(page);
@@ -1080,7 +1020,7 @@ async function renderedCase(site, kind, route, locale, width, authenticated, wor
       const rows = page.locator('#report-native-rows tbody tr'),
         original = googleDeviceRows();
       // RPT-05: the campaign resource name starts hidden; the reader shows it with the native-ID toggle.
-      result.native_id_toggle = await showNativeIds(page, [arabicOr(locale, 'Entity ID')]);
+      result.native_id_toggle = await showNativeIds(page, ['Entity ID']);
       for (let i = 0; i < original.length; i++) {
         assert.equal((await rows.nth(i).locator('th[scope=row]').innerText()).trim(), original[i].campaign.name);
         assert.equal((await rows.nth(i).locator('td').nth(0).innerText()).trim(), original[i].segments.device);
@@ -1102,36 +1042,41 @@ async function renderedCase(site, kind, route, locale, width, authenticated, wor
       await page.waitForFunction(() => document.querySelectorAll('#report-native-rows tbody tr').length === 1);
       assert.equal((await rows.first().locator('td').nth(0).innerText()).trim(), 'CONNECTED_TV');
       assert.equal(await page.locator('.workspace-metrics').innerText(), metrics);
-      await page.locator('#evidence-download-language').selectOption(locale);
-      const [download] = await Promise.all([
-        page.waitForEvent('download'),
-        page.locator('#evidence-download-xlsx').click(),
-      ]);
-      const workbookPath = path.join(output, id + '.xlsx');
-      await download.saveAs(workbookPath);
-      const bytes = fs.readFileSync(workbookPath),
-        book = new ExcelJS.Workbook();
-      await book.xlsx.load(bytes);
-      const sheet = book.worksheets[1];
-      assert.equal(sheet.rowCount, 9, 'Device filtering still downloads every original row');
-      assert.equal(sheet.columnCount, 12);
-      assert.equal(sheet.getCell('L1').value, 'native_device');
-      assert.equal(Boolean(sheet.views[0].rightToLeft), locale === 'ar');
-      for (let i = 0; i < original.length; i++) {
-        assert.equal(sheet.getCell(i + 2, 1).value, original[i].campaign.resourceName);
-        assert.equal(sheet.getCell(i + 2, 2).value, original[i].campaign.name);
-        assert.equal(sheet.getCell(i + 2, 12).value, original[i].segments.device);
+      // The website is English only, the report file keeps its own language (R25 en-only, D2): both workbooks are checked.
+      const workbookBytes = {};
+      for (const fileLanguage of ['en', 'ar']) {
+        await page.locator('#evidence-download-language').selectOption(fileLanguage);
+        const [download] = await Promise.all([
+          page.waitForEvent('download'),
+          page.locator('#evidence-download-xlsx').click(),
+        ]);
+        const workbookPath = path.join(output, id + '-' + fileLanguage + '.xlsx');
+        await download.saveAs(workbookPath);
+        const bytes = fs.readFileSync(workbookPath),
+          book = new ExcelJS.Workbook();
+        await book.xlsx.load(bytes);
+        const sheet = book.worksheets[1];
+        assert.equal(sheet.rowCount, 9, 'Device filtering still downloads every original row');
+        assert.equal(sheet.columnCount, 12);
+        assert.equal(sheet.getCell('L1').value, 'native_device');
+        assert.equal(Boolean(sheet.views[0].rightToLeft), fileLanguage === 'ar');
+        for (let i = 0; i < original.length; i++) {
+          assert.equal(sheet.getCell(i + 2, 1).value, original[i].campaign.resourceName);
+          assert.equal(sheet.getCell(i + 2, 2).value, original[i].campaign.name);
+          assert.equal(sheet.getCell(i + 2, 12).value, original[i].segments.device);
+        }
+        assert.equal(sheet.getCell('E2').value, '9007199254.740993');
+        assert.equal(sheet.getCell('H3').value, '0');
+        assert.equal(sheet.getCell('H4').value, null);
+        assert.ok(book.worksheets[2].getColumn(2).values.includes('9007199257.740993'));
+        workbookBytes[fileLanguage] = bytes.length;
       }
-      assert.equal(sheet.getCell('E2').value, '9007199254.740993');
-      assert.equal(sheet.getCell('H3').value, '0');
-      assert.equal(sheet.getCell('H4').value, null);
-      assert.ok(book.worksheets[2].getColumn(2).values.includes('9007199257.740993'));
       result.device_report = {
         original_rows: 8,
         filtered_rows: 1,
         workbook_rows: 8,
-        workbook_bytes: bytes.length,
-        workbook_language: locale,
+        workbook_bytes: workbookBytes,
+        workbook_languages: Object.keys(workbookBytes),
         native_devices: [...new Set(original.map(row => row.segments.device))],
       };
       await checkTables(page, result);
@@ -1143,7 +1088,6 @@ async function renderedCase(site, kind, route, locale, width, authenticated, wor
       );
     } else if (workflow?.startsWith('provider-refusal-')) {
       const {provider, input, message} = site.captureRefusal;
-      const catalog = JSON.parse(fs.readFileSync(path.join(root, 'web/locales/ar.json'), 'utf8'));
       const capture = page.locator('#report-capture');
       await capture.waitFor();
       if (!(await capture.evaluate(el => el.open))) await capture.locator(':scope > summary').click();
@@ -1202,13 +1146,10 @@ async function renderedCase(site, kind, route, locale, width, authenticated, wor
       assert.equal(await feedback.isVisible(), true);
       assert.equal(await feedback.getAttribute('role'), 'alert');
       assert.equal(await feedback.getAttribute('aria-atomic'), 'true');
-      assert.equal(
-        await feedback.locator('strong').innerText(),
-        locale === 'ar' ? catalog['Capture needs attention'] : 'Capture needs attention',
-      );
+      assert.equal(await feedback.locator('strong').innerText(), 'Capture needs attention');
       const display = await page.locator('#capture-feedback-message').innerText();
-      assert.ok(display.includes(locale === 'ar' ? catalog[message] : message));
-      assert.ok(display.includes(locale === 'ar' ? catalog[body.error.next_action] : body.error.next_action));
+      assert.ok(display.includes(message));
+      assert.ok(display.includes(body.error.next_action));
       assert.ok(display.includes(body.meta.requestId));
       assert.equal(await page.evaluate(() => document.activeElement.id), 'capture-preset-submit');
       for (const node of [form, form.locator('button[type=submit]')])
@@ -1333,25 +1274,18 @@ async function renderedCase(site, kind, route, locale, width, authenticated, wor
         await form.locator('button[type=submit]').click();
         const failed = await (await failedCapture).json(),
           ownedMessage = 'Google did not return a bounded positive Search keyword with its native match type.',
-          reference = failed.meta?.requestId ?? failed.meta?.request_id ?? failed.request_id,
-          displayed =
-            locale === 'ar'
-              ? JSON.parse(fs.readFileSync(path.join(root, 'web/locales/ar.json'), 'utf8'))[ownedMessage]
-              : ownedMessage;
+          reference = failed.meta?.requestId ?? failed.meta?.request_id ?? failed.request_id;
         assert.equal(failed.success, false);
         assert.equal(failed.error.code, 'REPORT_SHAPE_CHANGED');
         assert.equal(failed.error.message, ownedMessage, 'The original API diagnostic stays exact');
         assert.ok(reference, 'A failed capture must retain its request reference');
-        const hint =
-          locale === 'ar'
-            ? JSON.parse(fs.readFileSync(path.join(root, 'web/locales/ar.json'), 'utf8'))[failed.error.next_action]
-            : failed.error.next_action;
+        const hint = failed.error.next_action;
         assert.ok(hint, 'The selected recovery hint must have authored display copy');
         await page.waitForFunction(
           message =>
             !document.querySelector('#capture-feedback').hidden &&
             document.querySelector('#capture-feedback-message').textContent.includes(message),
-          displayed,
+          ownedMessage,
         );
         const feedback = page.locator('#capture-feedback');
         assert.equal(await feedback.getAttribute('role'), 'alert');
@@ -1365,7 +1299,6 @@ async function renderedCase(site, kind, route, locale, width, authenticated, wor
             .includes('capture-feedback'),
         );
         assert.equal(await page.locator('#toast').isVisible(), false, 'The same capture failure is not toasted twice');
-        if (locale === 'ar') assert.equal((await feedback.innerText()).includes(failed.error.next_action), false);
         await page.waitForFunction(() => !document.querySelector('#capture-preset button[type=submit]').disabled);
         assert.equal(
           await form.locator('button[type=submit]').evaluate(button => document.activeElement === button),
@@ -1433,7 +1366,7 @@ async function renderedCase(site, kind, route, locale, width, authenticated, wor
       const rows = page.locator('#report-native-rows tbody tr'),
         original = googleKeywordRows();
       // RPT-05: the keyword view resource name starts hidden; the reader shows it with the native-ID toggle.
-      result.native_id_toggle = await showNativeIds(page, [arabicOr(locale, 'Entity ID')]);
+      result.native_id_toggle = await showNativeIds(page, ['Entity ID']);
       for (let i = 0; i < original.length; i++) {
         assert.equal(
           (await rows.nth(i).locator('th[scope=row]').innerText()).trim(),
@@ -1463,36 +1396,40 @@ async function renderedCase(site, kind, route, locale, width, authenticated, wor
         original[1].adGroupCriterion.keyword.text,
       );
       assert.equal(await page.locator('.workspace-metrics').innerText(), metrics);
-      await page.locator('#evidence-download-language').selectOption(locale);
-      const [download] = await Promise.all([
-        page.waitForEvent('download'),
-        page.locator('#evidence-download-xlsx').click(),
-      ]);
-      const workbookPath = path.join(output, id + '.xlsx');
-      await download.saveAs(workbookPath);
-      const bytes = fs.readFileSync(workbookPath),
-        book = new ExcelJS.Workbook();
-      await book.xlsx.load(bytes);
-      const sheet = book.worksheets[1];
-      assert.equal(sheet.rowCount, 5, 'Filtering native match type must still download every keyword/day row');
-      assert.equal(sheet.columnCount, 12);
-      assert.equal(sheet.getCell('L1').value, 'keyword_match_type');
-      assert.equal(Boolean(sheet.views[0].rightToLeft), locale === 'ar');
-      for (let i = 0; i < original.length; i++) {
-        assert.equal(sheet.getCell(i + 2, 1).value, original[i].keywordView.resourceName);
-        assert.equal(sheet.getCell(i + 2, 2).value, original[i].adGroupCriterion.keyword.text);
-        assert.equal(sheet.getCell(i + 2, 12).value, original[i].adGroupCriterion.keyword.matchType);
+      const workbookBytes = {};
+      for (const fileLanguage of ['en', 'ar']) {
+        await page.locator('#evidence-download-language').selectOption(fileLanguage);
+        const [download] = await Promise.all([
+          page.waitForEvent('download'),
+          page.locator('#evidence-download-xlsx').click(),
+        ]);
+        const workbookPath = path.join(output, id + '-' + fileLanguage + '.xlsx');
+        await download.saveAs(workbookPath);
+        const bytes = fs.readFileSync(workbookPath),
+          book = new ExcelJS.Workbook();
+        await book.xlsx.load(bytes);
+        const sheet = book.worksheets[1];
+        assert.equal(sheet.rowCount, 5, 'Filtering native match type must still download every keyword/day row');
+        assert.equal(sheet.columnCount, 12);
+        assert.equal(sheet.getCell('L1').value, 'keyword_match_type');
+        assert.equal(Boolean(sheet.views[0].rightToLeft), fileLanguage === 'ar');
+        for (let i = 0; i < original.length; i++) {
+          assert.equal(sheet.getCell(i + 2, 1).value, original[i].keywordView.resourceName);
+          assert.equal(sheet.getCell(i + 2, 2).value, original[i].adGroupCriterion.keyword.text);
+          assert.equal(sheet.getCell(i + 2, 12).value, original[i].adGroupCriterion.keyword.matchType);
+        }
+        assert.equal(sheet.getCell('E2').value, '9007199254.740993');
+        assert.equal(sheet.getCell('H3').value, '0');
+        assert.equal(sheet.getCell('H4').value, null);
+        assert.ok(book.worksheets[2].getColumn(2).values.includes('9007199257.740993'));
+        workbookBytes[fileLanguage] = bytes.length;
       }
-      assert.equal(sheet.getCell('E2').value, '9007199254.740993');
-      assert.equal(sheet.getCell('H3').value, '0');
-      assert.equal(sheet.getCell('H4').value, null);
-      assert.ok(book.worksheets[2].getColumn(2).values.includes('9007199257.740993'));
       result.keyword_report = {
         original_rows: 4,
         filtered_rows: 1,
         workbook_rows: 4,
-        workbook_bytes: bytes.length,
-        workbook_language: locale,
+        workbook_bytes: workbookBytes,
+        workbook_languages: Object.keys(workbookBytes),
         native_match_types: ['EXACT', 'PHRASE', 'BROAD'],
       };
       await checkTables(page, result);
@@ -1547,36 +1484,40 @@ async function renderedCase(site, kind, route, locale, width, authenticated, wor
       assert.ok((await exactRowValues(page))[0].includes(original.rows[100].spend), 'The exact spend stays in the row');
       const metrics = await page.locator('.workspace-metrics').innerText();
       assert.ok((await exactMetrics(page)).includes(original.totals.spend), 'The exact total stays in the summary');
-      const language = page.locator('#evidence-download-language');
-      await language.selectOption(locale);
-      const [download] = await Promise.all([
-        page.waitForEvent('download'),
-        page.locator('#evidence-download-xlsx').click(),
-      ]);
-      const workbookPath = path.join(output, id + '.xlsx');
-      await download.saveAs(workbookPath);
-      const bytes = fs.readFileSync(workbookPath),
-        book = new ExcelJS.Workbook();
-      await book.xlsx.load(bytes);
-      const sheet = book.worksheets[1];
-      assert.equal(sheet.rowCount, 152, 'Filtered browsing must still download every retained row');
-      assert.equal(Boolean(sheet.views[0].rightToLeft), locale === 'ar');
-      assert.equal(sheet.getCell('A1').value, 'entity_id');
-      original.rows.forEach((row, i) => {
-        assert.equal(sheet.getCell(i + 2, 1).value, row.entity_id);
-        assert.equal(sheet.getCell(i + 2, 2).value, row.entity_name);
-        assert.equal(sheet.getCell(i + 2, 5).value, row.spend);
-        assert.equal(sheet.getCell(i + 2, 5).type, ExcelJS.ValueType.String);
-        assert.equal(sheet.getCell(i + 2, 7).value, '0');
-        assert.equal(sheet.getCell(i + 2, 8).value, null);
-      });
-      assert.ok(book.worksheets[2].getColumn(2).values.includes(original.totals.spend));
+      const language = page.locator('#evidence-download-language'),
+        workbookBytes = {};
+      for (const fileLanguage of ['en', 'ar']) {
+        await language.selectOption(fileLanguage);
+        const [download] = await Promise.all([
+          page.waitForEvent('download'),
+          page.locator('#evidence-download-xlsx').click(),
+        ]);
+        const workbookPath = path.join(output, id + '-' + fileLanguage + '.xlsx');
+        await download.saveAs(workbookPath);
+        const bytes = fs.readFileSync(workbookPath),
+          book = new ExcelJS.Workbook();
+        await book.xlsx.load(bytes);
+        const sheet = book.worksheets[1];
+        assert.equal(sheet.rowCount, 152, 'Filtered browsing must still download every retained row');
+        assert.equal(Boolean(sheet.views[0].rightToLeft), fileLanguage === 'ar');
+        assert.equal(sheet.getCell('A1').value, 'entity_id');
+        original.rows.forEach((row, i) => {
+          assert.equal(sheet.getCell(i + 2, 1).value, row.entity_id);
+          assert.equal(sheet.getCell(i + 2, 2).value, row.entity_name);
+          assert.equal(sheet.getCell(i + 2, 5).value, row.spend);
+          assert.equal(sheet.getCell(i + 2, 5).type, ExcelJS.ValueType.String);
+          assert.equal(sheet.getCell(i + 2, 7).value, '0');
+          assert.equal(sheet.getCell(i + 2, 8).value, null);
+        });
+        assert.ok(book.worksheets[2].getColumn(2).values.includes(original.totals.spend));
+        workbookBytes[fileLanguage] = bytes.length;
+      }
       result.retained_report = {
         original_rows: 151,
         filtered_rows: 1,
         workbook_rows: 151,
-        workbook_bytes: bytes.length,
-        workbook_language: locale,
+        workbook_bytes: workbookBytes,
+        workbook_languages: Object.keys(workbookBytes),
       };
       await page.locator('#evidence-columns summary').click();
       await page.locator('#evidence-column-entity_id').uncheck();
@@ -1641,8 +1582,7 @@ async function renderedCase(site, kind, route, locale, width, authenticated, wor
     } else if (workflow?.startsWith('portfolio-diagnostic-')) {
       await exercisePortfolioDiagnostic(page, site, {output, id, locale, width, before, beforeEvidence, result});
     } else if (workflow?.startsWith('conversion-metadata-')) {
-      const catalog = JSON.parse(fs.readFileSync(path.join(root, 'web/locales/ar.json'), 'utf8')),
-        {scenario, input, reset, recover} = site.conversionMetadata,
+      const {scenario, input, reset, recover} = site.conversionMetadata,
         form = page.locator('#measurement-conversions'),
         submit = form.locator('button[type=submit]'),
         target = form.locator('[name=target]'),
@@ -1693,26 +1633,16 @@ async function renderedCase(site, kind, route, locale, width, authenticated, wor
         assert.equal(await table.locator('thead th').count(), 10);
         assert.equal(await table.locator('tbody tr').count(), Math.min(out.rule_count, 50));
         for (const label of ['Registration method', 'Reported ownership', 'Observed activity'])
-          assert.ok((await table.locator('thead').innerText()).includes(locale === 'ar' ? catalog[label] : label));
+          assert.ok((await table.locator('thead').innerText()).includes(label));
         assert.ok(
-          (await page.locator('#conversion-collection-scope').innerText()).includes(
-            locale === 'ar'
-              ? catalog[
-                  "This view requests LinkedIn's default owned-rule selection. Shared rules are not requested. Missing method or ownership fields stay unknown."
-                ]
-              : 'Shared rules are not requested.',
-          ),
+          (await page.locator('#conversion-collection-scope').innerText()).includes('Shared rules are not requested.'),
         );
         assert.equal(
           await page.locator('#conversion-rule-search').getAttribute('aria-describedby'),
           'conversion-rule-search-help',
         );
-        assert.ok(
-          (await page.locator('#conversion-rule-search-help').innerText()).includes(
-            locale === 'ar' ? catalog['Search name, ID, type, method or ownership.'] : 'method or ownership',
-          ),
-        );
-        const unknown = locale === 'ar' ? catalog.Unknown : 'Unknown',
+        assert.ok((await page.locator('#conversion-rule-search-help').innerText()).includes('method or ownership'));
+        const unknown = 'Unknown',
           first = table.locator('tbody tr').first();
         for (const [index, field] of [
           [1, 'conversion_method'],
@@ -1727,15 +1657,7 @@ async function renderedCase(site, kind, route, locale, width, authenticated, wor
         assert.ok((await table.innerText()).includes('Metadata rule <img> 0'));
         assert.ok(await first.locator('th[scope=row]').evaluate(el => el.getBoundingClientRect().width >= 120));
         const text = await region.innerText();
-        assert.ok(
-          text.includes(
-            locale === 'ar'
-              ? catalog[
-                  'These are current rule settings. Campaign links, event delivery, deduplication, consent and historical attribution remain unverified. Omitted fields stay unknown. No rule was changed and no snapshot was saved.'
-                ]
-              : 'historical attribution remain unverified',
-          ),
-        );
+        assert.ok(text.includes('historical attribution remain unverified'));
       };
       if (scenario === 'stale') {
         let releaseResponse, signalReady, readyTimer;
@@ -1802,17 +1724,14 @@ async function renderedCase(site, kind, route, locale, width, authenticated, wor
           assert.equal(await feedback.isVisible(), true);
           assert.equal(await feedback.getAttribute('role'), 'alert');
           const message = await feedback.innerText();
-          assert.ok(message.includes(locale === 'ar' ? catalog[body.error.message] : body.error.message));
+          assert.ok(message.includes(body.error.message));
           // WEB-03: this server remedy addresses an MCP client ("send the call again"); the page shows its own wording
-          // for the request category instead, in the page's language, and keeps the server's text under Technical
-          // details (collapsed, so not part of the visible text).
+          // for the request category instead, and keeps the server's text under Technical details (collapsed, so not
+          // part of the visible text).
           const remedy = 'Check the values you entered or selected, correct what the message names, then try again.';
           assert.equal(body.error.category, 'request');
           assert.match(body.error.next_action, /\bsend the call again\b/);
-          assert.ok(
-            message.includes(locale === 'ar' ? catalog[remedy] : remedy),
-            'What to do: ' + JSON.stringify(message),
-          );
+          assert.ok(message.includes(remedy), 'What to do: ' + JSON.stringify(message));
           assert.ok(!message.includes(body.error.next_action), 'The MCP-client remedy stays off the page');
           assert.ok(message.includes(body.meta.requestId));
           for (const control of [form, submit])
@@ -1931,8 +1850,7 @@ async function renderedCase(site, kind, route, locale, width, authenticated, wor
         feedbackId = formId + '-workspace-feedback',
         form = page.locator('#' + formId),
         submit = form.locator('button[type=submit]'),
-        feedback = page.locator('#' + feedbackId),
-        catalog = JSON.parse(fs.readFileSync(path.join(root, 'web/locales/ar.json'), 'utf8'));
+        feedback = page.locator('#' + feedbackId);
       await form.locator('[name=target]').selectOption('0');
       const snapshot = () =>
           form.evaluate(el =>
@@ -2027,13 +1945,10 @@ async function renderedCase(site, kind, route, locale, width, authenticated, wor
         assert.equal(await feedback.isVisible(), true);
         assert.equal(await feedback.getAttribute('role'), 'alert');
         assert.equal(await feedback.getAttribute('aria-atomic'), 'true');
-        assert.equal(
-          await feedback.locator('strong').innerText(),
-          locale === 'ar' ? catalog['This step needs attention.'] : 'This step needs attention.',
-        );
+        assert.equal(await feedback.locator('strong').innerText(), 'This step needs attention.');
         const display = await page.locator('#' + feedbackId + '-message').innerText();
         assert.ok(display.includes(message));
-        assert.ok(display.includes(locale === 'ar' ? catalog[failed.error.next_action] : failed.error.next_action));
+        assert.ok(display.includes(failed.error.next_action));
         assert.ok(display.includes(failed.meta.requestId));
         // WEB-03: the message, what to do, the provider's allow-listed facts (owner decision D21) and the reference are
         // separate lines; nothing promises details "below"; the provider's HTTP status and request ID are named, never
@@ -2049,18 +1964,11 @@ async function renderedCase(site, kind, route, locale, width, authenticated, wor
         assert.equal(typeof facts.request_id, 'string', 'The refusal carries the provider request ID');
         assert.equal(facts.upstream, undefined, 'The provider body never reaches the page');
         assert.ok(
-          lines.includes(
-            [
-              arabicOr(locale, 'Provider response: HTTP {status}.').replace('{status}', '403'),
-              arabicOr(locale, 'Provider request ID: {id}.').replace('{id}', facts.request_id),
-            ].join(' '),
-          ),
+          lines.includes(['Provider response: HTTP 403.', 'Provider request ID: ' + facts.request_id + '.'].join(' ')),
           'The provider facts are one line: ' + JSON.stringify(lines),
         );
         const feedbackText = await feedback.innerText();
         assert.doesNotMatch(feedbackText, /\bbelow\b/i);
-        if (locale === 'ar' && catalog['Review the message below before continuing.'])
-          assert.ok(!feedbackText.includes(catalog['Review the message below before continuing.']));
         assert.equal(await page.evaluate(() => document.activeElement.id), formId + '-submit');
         for (const control of [form, submit])
           assert.ok((await control.getAttribute('aria-describedby')).split(/\s+/).includes(feedbackId));
@@ -2161,8 +2069,7 @@ async function renderedCase(site, kind, route, locale, width, authenticated, wor
         feedbackId = formId + '-feedback',
         form = page.locator('#' + formId),
         submit = form.locator('button[type=submit]'),
-        feedback = page.locator('#' + feedbackId),
-        catalog = JSON.parse(fs.readFileSync(path.join(root, 'web/locales/ar.json'), 'utf8'));
+        feedback = page.locator('#' + feedbackId);
       await form.locator('[name=target]').selectOption('0');
       for (const [key, value] of Object.entries(input.requirements))
         await form.locator('[name=' + key + ']').fill(Array.isArray(value) ? value.join(', ') : String(value));
@@ -2246,15 +2153,12 @@ async function renderedCase(site, kind, route, locale, width, authenticated, wor
         assert.equal(await feedback.isVisible(), true);
         assert.equal(await feedback.getAttribute('role'), 'alert');
         assert.equal(await feedback.getAttribute('aria-atomic'), 'true');
-        assert.equal(
-          await feedback.locator('strong').innerText(),
-          locale === 'ar' ? catalog['Read needs attention'] : 'Read needs attention',
-        );
+        assert.equal(await feedback.locator('strong').innerText(), 'Read needs attention');
         const display = await page.locator('#' + feedbackId + '-message').innerText();
-        assert.ok(display.includes(locale === 'ar' && !permission ? catalog[message] : message));
+        assert.ok(display.includes(message));
         // WEB-03: the GA4 refusals' server remedy addresses an MCP client ("send the call again"), so the page shows its
-        // own wording for the remedy's category, in the page's language; the provider permission refusal's remedy is
-        // written for people and is shown as written. The MCP wording never reaches the page.
+        // own wording for the remedy's category; the provider permission refusal's remedy is written for people and is
+        // shown as written. The MCP wording never reaches the page.
         const remedy = permission
           ? failed.error.next_action
           : 'Check the values you entered or selected, correct what the message names, then try again.';
@@ -2263,10 +2167,7 @@ async function renderedCase(site, kind, route, locale, width, authenticated, wor
           assert.match(failed.error.next_action, /\bsend the call again\b/);
           assert.ok(!display.includes(failed.error.next_action), 'The MCP-client remedy stays off the page');
         }
-        assert.ok(
-          display.includes(locale === 'ar' ? catalog[remedy] : remedy),
-          'What to do: ' + JSON.stringify(display),
-        );
+        assert.ok(display.includes(remedy), 'What to do: ' + JSON.stringify(display));
         assert.ok(display.includes(failed.meta.requestId));
         assert.equal(await page.evaluate(() => document.activeElement.id), formId + '-submit');
         for (const control of [form, submit])
@@ -2314,7 +2215,7 @@ async function renderedCase(site, kind, route, locale, width, authenticated, wor
           assert.equal(out.events[0].reported_count, '9007199254740995');
           assert.equal(out.events[1].reported_count, null);
           assert.ok(html.includes('9007199254740995'));
-          assert.ok(html.includes(locale === 'ar' ? catalog['No count returned'] : 'No count returned'));
+          assert.ok(html.includes('No count returned'));
           assert.deepEqual(
             out.rows.map(row => row.minutes_ago),
             [0, 1],
@@ -2394,7 +2295,7 @@ async function renderedCase(site, kind, route, locale, width, authenticated, wor
             .first()
             .innerText()
         ).trim(),
-        locale === 'ar' ? 'لم يُرجع عدد' : 'No count returned',
+        'No count returned',
         'An unreturned event must stay unknown rather than becoming zero',
       );
       await page
@@ -2548,7 +2449,7 @@ async function renderedCase(site, kind, route, locale, width, authenticated, wor
       direction: getComputedStyle(document.documentElement).direction,
     }));
     result.layout = layout;
-    assert.equal(layout.direction, locale === 'ar' ? 'rtl' : 'ltr');
+    assert.equal(layout.direction, 'ltr');
     assert.ok(
       layout.scrollWidth <= layout.width + 1,
       `Page requires horizontal scroll: ${layout.scrollWidth}/${layout.width}`,
@@ -2621,9 +2522,7 @@ async function versionSkewCase(site, locale, width) {
       serviceWorkers: 'block',
     }),
     page = await context.newPage(),
-    result = {id, kind: 'version-skew', route: '/reports', locale, width, errors: [], blocked_external_requests: []},
-    catalog = JSON.parse(fs.readFileSync(path.join(root, 'web/locales/ar.json'), 'utf8')),
-    text = key => (locale === 'ar' ? catalog[key] : key);
+    result = {id, kind: 'version-skew', route: '/reports', locale, width, errors: [], blocked_external_requests: []};
   page.setDefaultTimeout(10000);
   try {
     await context.route('**/*', intercepted => {
@@ -2633,7 +2532,6 @@ async function versionSkewCase(site, locale, width) {
       return intercepted.abort('blockedbyclient');
     });
     await context.addCookies([site.cookie]);
-    await context.addInitScript(locale => localStorage.setItem('amcp.locale', locale), locale);
     page.on('pageerror', error => result.errors.push(error.message));
     await page.goto(site.origin + '/connections', {waitUntil: 'networkidle'});
     await page.waitForFunction(locale => document.documentElement.lang === locale, locale);
@@ -2652,15 +2550,10 @@ async function versionSkewCase(site, locale, width) {
     await page.evaluate(() => navigate('/reports'));
     const heading = page.locator('.page-error h1');
     await heading.waitFor({state: 'visible'});
-    assert.equal((await heading.innerText()).trim(), text('AMCP was updated'));
+    assert.equal((await heading.innerText()).trim(), 'AMCP was updated');
     const action = page.locator('[data-retry-page]');
-    assert.equal((await action.innerText()).trim(), text('Reload page'));
-    assert.match(
-      await page.locator('.page-error').innerText(),
-      new RegExp(text('AMCP was updated. Reload to continue.').replace(/[.?*+^$()[\]{}|\\]/g, '\\$&')),
-    );
-    // QA-03: the update notice is probed in Arabic too; it has its own report-only ratchet key until a run sets one.
-    if (locale === 'ar') leakCheck(result, 'version-skew /reports', await arabicLeakProbe(page, leakAllowlist));
+    assert.equal((await action.innerText()).trim(), 'Reload page');
+    assert.match(await page.locator('.page-error').innerText(), /AMCP was updated\. Reload to continue\./);
     await page.unroute('**/assets/v/' + version + '/**', superseded);
     await Promise.all([page.waitForEvent('load'), action.click()]);
     await page.waitForFunction(locale => document.documentElement.lang === locale, locale);
@@ -2682,9 +2575,8 @@ async function versionSkewCase(site, locale, width) {
   }
 }
 
-// WEB-05: the workspace top bar is one row at the widths where the sidebar stays open, in both languages; the avatar
-// is square, nothing leaves the bar, the RTL workspace name starts with its first word, and the state badges an Arabic
-// reader sees carry Arabic words rather than raw English enum values.
+// WEB-05: the workspace top bar is one row at the widths where the sidebar stays open; the avatar is square, nothing
+// leaves the bar, and the workspace name takes the direction of its own first strong character.
 async function shellChromeCase(site, route, locale, width) {
   const id = `shell-chrome-${route.slice(1)}-${locale}-${width}`,
     context = await newContext({
@@ -2703,7 +2595,6 @@ async function shellChromeCase(site, route, locale, width) {
       return intercepted.abort('blockedbyclient');
     });
     await context.addCookies([site.cookie]);
-    await context.addInitScript(locale => localStorage.setItem('amcp.locale', locale), locale);
     page.on('pageerror', error => result.errors.push(error.message));
     await page.goto(site.origin + route, {waitUntil: 'networkidle'});
     await page.waitForFunction(locale => document.documentElement.lang === locale, locale);
@@ -2717,7 +2608,7 @@ async function shellChromeCase(site, route, locale, width) {
         bar = box(document.querySelector('.topbar')),
         items = [
           ...document.querySelectorAll(
-            '.topbar .breadcrumb, .topbar .language-control, .topbar .theme-control, .topbar .command-trigger, .topbar .button, #user-avatar',
+            '.topbar .breadcrumb, .topbar .theme-control, .topbar .command-trigger, .topbar .button, #user-avatar',
           ),
         ]
           .filter(element => element.getClientRects().length)
@@ -2727,11 +2618,7 @@ async function shellChromeCase(site, route, locale, width) {
         items,
         avatar: box(document.getElementById('user-avatar')),
         overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-        nameDirection: getComputedStyle(document.getElementById('workspace-name')).direction,
         nameDir: document.getElementById('workspace-name').getAttribute('dir'),
-        asciiStatuses: [...document.querySelectorAll('.status')]
-          .map(element => element.textContent.trim())
-          .filter(text => text && !/[؀-ۿ]/.test(text)),
         rail: document.querySelector('.app-shell').dataset.sidebar === 'rail',
         // Design review 2026-10: each navigation label (groups opened) takes the row beside its icon, from its start.
         // The icon's 20 px box once applied to the label too, so "Evidence & analysis" broke into three centred lines.
@@ -2771,12 +2658,6 @@ async function shellChromeCase(site, route, locale, width) {
     }
     assert.equal(result.geometry.overflow, 0, 'The page does not scroll sideways');
     assert.equal(result.geometry.nameDir, 'auto', 'The workspace name takes its own direction');
-    if (locale === 'ar') {
-      assert.equal(result.geometry.nameDirection, 'rtl', 'The Arabic workspace name starts with its first word');
-      assert.deepEqual(result.geometry.asciiStatuses, [], 'Arabic state badges carry Arabic labels');
-      // QA-03: the same empty-workspace route at the shell widths shares that route's ratchet.
-      leakCheck(result, leakRoute('empty', route), await arabicLeakProbe(page, leakAllowlist));
-    }
     // Package brand: the sidebar's lockup at the widths where it is 215px wide, and at 1280.
     await brandChecks(page, {route, locale, width, appearance: 'light', result, shell: true, keep: false});
     assert.deepEqual(result.errors, []);
@@ -2795,14 +2676,12 @@ async function shellChromeCase(site, route, locale, width) {
 }
 
 // V2-WEB-03, kind `shell`: the shell's own behaviour in a browser, on an empty signed-in workspace. The frame (the sidebar,
-// its rail and the drawer, the one-row header, the logo at the start edge), no clipped link at 800px of height in both
-// languages (Probe 21), loading (the shell and the page's header stay, focus lands on the new heading, a late answer never
+// its rail and the drawer, the one-row header, the logo at the start edge), no clipped link at 800px of height
+// (Probe 21), loading (the shell and the page's header stay, focus lands on the new heading, a late answer never
 // paints over a newer route, one section's failure stays in its section: Probe 20), feedback (a toast in the flow, a failed
 // page's way back, the empty states' one action) and the logo's variant under forced colours. The access gates are the
 // reviewer kind's (Probe 22). AMCP_QA_SHELL_CASES=frame,height,rail,loading,feedback,forced runs a subset while developing,
-// and AMCP_QA_SHELL_MATCH=ar-375 only the cases whose id contains that text; the committed run is every case. The subset
-// also names early-server-error-ar (R25 ar-lazy, ar-answers: a refusal that answers a page's first data call, with its Arabic
-// chunk, of provider refusals or of what only an error shows, held, refused, one of the two lost, or not needed).
+// and AMCP_QA_SHELL_MATCH=en-375 only the cases whose id contains that text; the committed run is every case.
 const shellCaseFilter = (process.env.AMCP_QA_SHELL_CASES ?? '').split(',').filter(Boolean),
   shellCaseMatch = process.env.AMCP_QA_SHELL_MATCH ?? '',
   shellCaseSelected = name => !shellCaseFilter.length || shellCaseFilter.includes(name),
@@ -2851,7 +2730,6 @@ async function shellCase(site, meta, body) {
       return intercepted.abort('blockedbyclient');
     });
     if (signedIn) await context.addCookies([site.cookie]);
-    await context.addInitScript(locale => localStorage.setItem('amcp.locale', locale), locale);
     page.on('pageerror', error => result.errors.push(error.message));
     await body({page, context, result, route, locale, width, height, appearance});
     assert.deepEqual(result.errors, []);
@@ -2967,9 +2845,7 @@ async function shellFrameBody({page, result, route, locale, width, appearance}, 
           element.id ||
           (element.hasAttribute('data-theme-select')
             ? 'theme'
-            : element.hasAttribute('data-language-select')
-              ? 'language'
-              : element.getAttribute('aria-label') || element.className || element.tagName),
+            : element.getAttribute('aria-label') || element.className || element.tagName),
         id: element.id,
         label: element.getAttribute('aria-label') ?? '',
         ...box(element),
@@ -3006,8 +2882,7 @@ async function shellFrameBody({page, result, route, locale, width, appearance}, 
   });
   result.frame = frame;
   assert.equal(frame.overflow, 0, 'The page does not scroll sideways');
-  const rtl = locale === 'ar',
-    {bar, controls} = frame;
+  const {bar, controls} = frame;
   // The navigation is the registry's: seven groups, in order, one distinct glyph for every link.
   assert.deepEqual(
     frame.navigation.rendered,
@@ -3017,13 +2892,13 @@ async function shellFrameBody({page, result, route, locale, width, appearance}, 
   assert.equal(frame.navigation.expected.length, 7, 'seven groups');
   assert.equal(new Set(frame.navigation.icons).size, frame.navigation.icons.length, 'no two links share a glyph');
   assert.ok(frame.navigation.links >= 18, 'every page has its link: ' + frame.navigation.links);
-  // The logo never mirrors or recolours, in either direction.
+  // The logo never mirrors or recolours.
   for (const brand of frame.brands)
     for (const image of brand.images)
       assert.equal(image.mirrored, false, brand.where + ' logo ' + image.file + ' is mirrored or filtered');
   if (width <= 850) {
-    // One row of four at most: the logo (or the icon), the client switcher, search and the menu. Language and appearance
-    // are in the drawer; the header keeps no sign-in, sign-out or avatar.
+    // One row of four at most: the logo (or the icon), the client switcher, search and the menu. Appearance is in the
+    // drawer; the header keeps no sign-in, sign-out or avatar.
     assert.ok(bar.height <= 65, 'the header is one row: ' + bar.height + 'px high');
     for (const control of controls) {
       assert.ok(
@@ -3033,20 +2908,15 @@ async function shellFrameBody({page, result, route, locale, width, appearance}, 
       assert.ok(control.left >= -1 && control.right <= width + 1, control.name + ' stays inside the window');
     }
     const names = controls.map(control => control.id || control.name);
-    for (const absent of ['theme', 'language', 'login-button', 'logout-button', 'user-avatar'])
+    for (const absent of ['theme', 'login-button', 'logout-button', 'user-avatar'])
       assert.ok(!names.includes(absent), absent + ' is not in the phone header: ' + names.join(', '));
     assert.ok(names.includes('menu-toggle'), 'the menu button is in the header');
     const brand = frame.brands.find(item => item.where === 'header'),
       menu = controls.find(control => control.id === 'menu-toggle');
     assert.ok(brand && !brand.hidden && brand.images.length === 1, 'the header shows one logo image');
-    // The logo sits at the start edge and the menu at the end edge, in both directions.
-    if (rtl) {
-      assert.ok(brand.right >= width - 24, 'the logo is at the right (start) edge in Arabic: ' + brand.right);
-      assert.ok(menu.left <= 24, 'the menu is at the left (end) edge in Arabic: ' + menu.left);
-    } else {
-      assert.ok(brand.left <= 24, 'the logo is at the left (start) edge: ' + brand.left);
-      assert.ok(menu.right >= width - 24, 'the menu is at the right (end) edge: ' + menu.right);
-    }
+    // The logo sits at the start edge and the menu at the end edge.
+    assert.ok(brand.left <= 24, 'the logo is at the left (start) edge: ' + brand.left);
+    assert.ok(menu.right >= width - 24, 'the menu is at the right (end) edge: ' + menu.right);
     // Below 520px the icon alone stands for the lockup; it is at least 24px (and 160px is the lockup's floor).
     const image = brand.images[0];
     assert.ok(
@@ -3054,7 +2924,7 @@ async function shellFrameBody({page, result, route, locale, width, appearance}, 
       'the logo is large enough: ' + image.file + ' ' + image.width,
     );
     if (width === 320) await shot('header', {clip: {x: 0, y: 0, width, height: 96}});
-    // The drawer: from the end edge, as tall as the window, with the language, appearance and sign-out controls.
+    // The drawer: from the end edge, as tall as the window, with the appearance and sign-out controls.
     await shellOpenDrawer(page);
     const drawer = await page.evaluate(() => {
       const sidebar = document.querySelector('#workspace-sidebar'),
@@ -3065,21 +2935,15 @@ async function shellFrameBody({page, result, route, locale, width, appearance}, 
         right: r.right,
         height: r.height,
         viewport: innerHeight,
-        language: shown(sidebar.querySelector('[data-language-select]')),
         appearance: shown(sidebar.querySelector('[data-theme-select]')),
         signOut: shown(sidebar.querySelector('[data-shell-session="in"]')),
         scrolls: getComputedStyle(sidebar).overflowY,
       };
     });
     result.drawer = drawer;
-    if (rtl)
-      assert.ok(Math.abs(drawer.left) <= 1, 'the drawer opens from the left (end) edge in Arabic: ' + drawer.left);
-    else assert.ok(Math.abs(drawer.right - width) <= 1, 'the drawer opens from the right (end) edge: ' + drawer.right);
+    assert.ok(Math.abs(drawer.right - width) <= 1, 'the drawer opens from the right (end) edge: ' + drawer.right);
     assert.ok(drawer.height <= drawer.viewport + 1, 'the drawer is no taller than the window: ' + drawer.height);
-    assert.ok(
-      drawer.language && drawer.appearance && drawer.signOut,
-      'language, appearance and sign out are in the drawer',
-    );
+    assert.ok(drawer.appearance && drawer.signOut, 'appearance and sign out are in the drawer');
     assert.ok(['auto', 'scroll'].includes(drawer.scrolls), 'the drawer scrolls as one panel');
     await shellAccessibility(page, result, 'drawer', {semantics: false});
     if (width === 375) await shot('drawer');
@@ -3107,7 +2971,7 @@ async function shellFrameBody({page, result, route, locale, width, appearance}, 
   await brandChecks(page, {route, locale, width, appearance, result, shell: true, keep: false});
 }
 
-// Probe 21: no clipped link at 800px of height in either language. The navigation scrolls inside its column and the footer
+// Probe 21: no clipped link at 800px of height. The navigation scrolls inside its column and the footer
 // stays reachable; below 851px the drawer is one scrolling panel.
 async function shellHeightBody({page, result, route, locale, width, height, appearance}, site) {
   await shellOpen(page, site, route, locale);
@@ -3171,7 +3035,7 @@ async function shellHeightBody({page, result, route, locale, width, height, appe
     );
     assert.ok(after <= height + 1, 'the footer stays in view when the page scrolls: ' + after);
     await page.evaluate(() => window.scrollTo(0, 0));
-    if (appearance === 'light' || locale === 'ar')
+    if (appearance === 'light')
       await page.screenshot({
         path: path.join(shellScreens(), `shell-sidebar-open-${locale}-${width}x${height}-${appearance}.png`),
       });
@@ -3181,7 +3045,7 @@ async function shellHeightBody({page, result, route, locale, width, height, appe
       measured.signOut.top >= 0 && measured.signOut.bottom <= measured.viewport + 1,
       'sign out is in the window at the end of the drawer',
     );
-    if (locale === 'ar' || appearance === 'light')
+    if (appearance === 'light')
       await page.screenshot({
         path: path.join(shellScreens(), `shell-drawer-open-${locale}-${width}x${height}-${appearance}.png`),
       });
@@ -3261,7 +3125,6 @@ async function shellRailBody({page, result, route, locale, width, appearance}, s
 // failure stays in its section.
 async function shellLoadingBody({page, context, result, route, locale, width, appearance}, site) {
   await shellOpen(page, site, route, locale);
-  const label = key => arabicOr(locale, key);
   let holding = false,
     held = 0,
     releaseAsset;
@@ -3320,15 +3183,15 @@ async function shellLoadingBody({page, context, result, route, locale, width, ap
     true,
     'the header, the sidebar and the main region are the same elements during the route change',
   );
-  assert.equal(loading.heading, label('Operations'), 'the new page’s heading is on screen at once');
-  assert.equal(loading.subtitle, label(await page.evaluate(() => routeSubtitle('/operations'))), 'and its subtitle');
+  assert.equal(loading.heading, 'Operations', 'the new page’s heading is on screen at once');
+  assert.equal(loading.subtitle, await page.evaluate(() => routeSubtitle('/operations')), 'and its subtitle');
   assert.ok(
     loading.blocks >= 3 && loading.statuses === 1,
     'skeleton blocks with one busy status: ' +
       JSON.stringify({blocks: loading.blocks, statuses: loading.statuses, held, text: loading.text.slice(0, 200)}),
   );
   assert.equal(loading.previous, 0, 'the previous page’s controls are gone');
-  assert.ok(!/Loading this page|جارٍ تحميل هذه الصفحة/.test(loading.text), 'the old loading sentence is gone');
+  assert.ok(!/Loading this page/.test(loading.text), 'the old loading sentence is gone');
   assert.ok(!loading.focus.endsWith('in content'), 'focus is not inside the page that is going away');
   if (width >= 851) assert.equal(loading.current, 'operations', 'the navigation already marks the new page');
   await page.screenshot({path: path.join(shellScreens(), `shell-loading-${locale}-${width}-${appearance}.png`)});
@@ -3358,7 +3221,6 @@ async function shellLoadingBody({page, context, result, route, locale, width, ap
 // Loading a page whose own files are slow: the frame shows while its script downloads. Home fills the attention panel late
 // and keeps every other panel; a failed attention feed stays in its panel (one section's failure does not blank the page).
 async function shellSectionsBody({page, context, result, locale, width, appearance}, site) {
-  const label = key => arabicOr(locale, key);
   let mode = 'fast';
   const gate = new Promise(resolve => (shellSectionsBody.release = resolve));
   await context.route('**/api/workspace/workspace', async intercepted => {
@@ -3385,7 +3247,7 @@ async function shellSectionsBody({page, context, result, locale, width, appearan
   }));
   result.sections_waiting = waiting;
   for (const heading of ['Needs attention', 'Continue recent work', 'Account readiness', 'Capabilities and evidence'])
-    assert.ok(waiting.panels.includes(label(heading)), 'Home shows ' + heading + ' before the feed has answered');
+    assert.ok(waiting.panels.includes(heading), 'Home shows ' + heading + ' before the feed has answered');
   assert.ok(waiting.skeleton >= 3 && waiting.statuses === 1, 'the attention panel is a skeleton');
   if (width >= 851)
     await page.screenshot({path: path.join(shellScreens(), `shell-home-waiting-${locale}-${width}-${appearance}.png`)});
@@ -3393,9 +3255,7 @@ async function shellSectionsBody({page, context, result, locale, width, appearan
   await page.waitForFunction(() => !document.querySelector('#home-attention[aria-busy="true"]'));
   assert.ok(
     (await page.locator('#home-attention').innerText()).includes(
-      label(
-        'Nothing needs attention: no campaign plans, uploads, reports, exports, schedules, incidents, workbook runs, reviewed changes, email notices or connection logins.',
-      ),
+      'Nothing needs attention: no campaign plans, uploads, reports, exports, schedules, incidents, workbook runs, reviewed changes, email notices or connection logins.',
     ),
     'the panel fills with its answer',
   );
@@ -3405,13 +3265,9 @@ async function shellSectionsBody({page, context, result, locale, width, appearan
   await page.locator('#home-attention [role="alert"]').waitFor({state: 'visible'});
   assert.equal(
     await page.locator('#home-attention [role="alert"]').innerText(),
-    label('Could not load the work that needs attention. Open Operations to see it.'),
+    'Could not load the work that needs attention. Open Operations to see it.',
   );
-  assert.equal(
-    await page.locator('#content h2', {hasText: label('Account readiness')}).count(),
-    1,
-    'the rest of Home stays',
-  );
+  assert.equal(await page.locator('#content h2', {hasText: 'Account readiness'}).count(), 1, 'the rest of Home stays');
   assert.equal(await page.locator('.page-error').count(), 0, 'one section’s failure never opens the page error');
   if (width >= 851)
     await page.screenshot({
@@ -3427,14 +3283,13 @@ async function shellSectionsBody({page, context, result, locale, width, appearan
   });
   await shellClickNavigation(page, 'operations');
   await page.locator('#route-loading').waitFor({state: 'visible'});
-  assert.equal(await page.locator('#content h1').innerText(), label('Operations'));
+  assert.equal(await page.locator('#content h1').innerText(), 'Operations');
   releaseAsset();
   await page.waitForFunction(() => !document.querySelector('#route-loading'));
 }
 
 // Feedback: a toast in the flow (never over content), a failed page's way back, and the empty states' one action.
 async function shellFeedbackBody({page, context, result, locale, width, appearance}, site) {
-  const label = key => arabicOr(locale, key);
   await shellOpen(page, site, '/connections', locale);
   // A toast pushes the page down instead of covering it, and stays in view when the page has scrolled.
   await page.locator('[data-action="refresh"]').click();
@@ -3491,8 +3346,8 @@ async function shellFeedbackBody({page, context, result, locale, width, appearan
     });
   const failure = await readToast();
   result.error_toast = failure;
-  assert.equal(failure.text, label('That connection is no longer in this workspace.'));
-  assert.deepEqual(failure.buttons, [{name: label('Dismiss'), glyph: '×'}], 'one labelled Dismiss button');
+  assert.equal(failure.text, 'That connection is no longer in this workspace.');
+  assert.deepEqual(failure.buttons, [{name: 'Dismiss', glyph: '×'}], 'one labelled Dismiss button');
   assert.equal(failure.focusInside, false, 'focus is not moved to the toast');
   await page.evaluate(() => {
     window.toastWrites = 0;
@@ -3522,7 +3377,7 @@ async function shellFeedbackBody({page, context, result, locale, width, appearan
   const empty = page.locator('#platform-grid .empty');
   await empty.waitFor({state: 'visible'});
   assert.equal(await empty.locator('a, button').count(), 1, 'one next action in the empty list');
-  assert.equal(await empty.locator('button').innerText(), label('Clear search'));
+  assert.equal(await empty.locator('button').innerText(), 'Clear search');
   await empty.locator('button').click();
   await page.locator('#platform-grid .platform-card').first().waitFor({state: 'visible'});
   assert.equal(await page.locator('#platform-search').inputValue(), '', 'the search is cleared');
@@ -3555,16 +3410,16 @@ async function shellFeedbackBody({page, context, result, locale, width, appearan
         readiness: read(block(readiness)),
       };
     },
-    [label('Continue recent work'), label('Account readiness')],
+    ['Continue recent work', 'Account readiness'],
   );
   result.home_empty = home;
   // One primary action on the page (Set up connections, until an account is connected); each empty panel has one secondary.
-  assert.deepEqual(home.primaries, [label('Set up connections')], 'Home keeps its one primary action');
+  assert.deepEqual(home.primaries, ['Set up connections'], 'Home keeps its one primary action');
   for (const [state, title, href] of [
     [home.recent, 'No saved campaign plans yet', '/campaigns#campaign-create'],
     [home.readiness, 'No accounts to check yet', '/connections'],
   ]) {
-    assert.equal(state?.title, label(title));
+    assert.equal(state?.title, title);
     assert.equal(state.actions.length, 1, title + ': one next action');
     assert.equal(state.actions[0].href, href);
     assert.equal(state.actions[0].primary, false, title + ': secondary beside the page’s own primary action');
@@ -3586,7 +3441,7 @@ async function shellFeedbackBody({page, context, result, locale, width, appearan
     '/report-library',
     'a child page leads back to its parent, not to Connections',
   );
-  assert.equal(await back.innerText(), label('Back to {page}').replace('{page}', label('Reporting')));
+  assert.equal(await back.innerText(), 'Back to Reporting');
   assert.equal(
     await page.evaluate(() => document.activeElement?.closest('.page-error') !== null),
     true,
@@ -3605,289 +3460,15 @@ async function shellFeedbackBody({page, context, result, locale, width, appearan
   assert.equal(await page.locator('.page-error').count(), 0);
 }
 
-// R25 ar-lazy (study point 6), R25 ar-answers: the Arabic sentences of provider refusals (providers.json) and of what only an error
-// shows (answers.json: remedies, next steps, the core's refusals) are two chunks no page waits for. They are fetched together when
-// an answer carries a sentence of either, and when the browser is idle after a page has rendered. A refusal that answers a page's
-// first data call must therefore wait for both before the page reads the answer. Runs of the report builder, whose first call is
-// answered with a refusal carrying a real sentence of one of the chunks, made by the server's own error envelope; `held` names the
-// chunk the sentence is in and the run holds or refuses (the other is served at once):
-//   hold     the chunk is held for 1,500 ms after the refusal asked for it: #content shows the page's frame and never the English
-//            sentence (every text node added to it is recorded and put through the Arabic leak check), then the Arabic one;
-//   abort    the chunk cannot load: the page says the fixed Arabic sentence with its Try again button, never English, and Try
-//            again opens the page once the chunk and the answer are fine;
-//   partial-abort  (fix round, S3-1) the chunk cannot load and the other one arrives, for a refusal whose message is a sentence of the
-//            workspace chunk, which every page has, and whose remedy is a sentence only `answers` has: the message reads in Arabic
-//            whichever chunk is lost, the remedy reads in Arabic when `answers` arrived and is the fixed sentence when it did not,
-//            the server's English stays under Technical details, and Try again opens the page;
-//   success  an ordinary load asks for neither providers.json nor answers.json before the page is ready; the idle fetch asks for
-//            each once afterwards;
-//   english  the same refusal in English: the English sentence, and no catalog request at all.
-// hold, abort and partial-abort run once for each chunk, success and english once (they do not depend on the chunk).
-const earlyServerErrorChunks = ['providers.json', 'answers.json'];
-async function earlyServerErrorBody(
-  {page, context, result, route, locale, width, appearance},
-  site,
-  run,
-  held = 'providers',
-) {
-  // A partial-abort run refuses with a sentence of the workspace chunk, which is loaded, and a remedy of `answers`, whose chunk or
-  // `providers` is the one that cannot load: the code WRITE_ACCOUNT_FORBIDDEN has a remedy only `answers` has, written for a person.
-  const partial = run === 'partial-abort',
-    home = partial ? 'workspace' : held,
-    chunk = name => JSON.parse(fs.readFileSync(path.join(root, 'web/locales/ar', name + '.json'), 'utf8')),
-    chunks = Object.fromEntries(['providers', 'answers', 'workspace', 'shell'].map(name => [name, chunk(name)])),
-    // A plain English sentence of six words or more that only that chunk has: shown in English it would be a leak.
-    key = Object.keys(chunks[home]).find(
-      message =>
-        /^[A-Z][A-Za-z]+(?: [A-Za-z]+){5,}\.$/.test(message) &&
-        Object.entries(chunks).every(([name, other]) => name === home || !(message in other)),
-    ),
-    fallbackKey = 'The details of this message could not be loaded. Try again.',
-    refusal = errorResult(
-      new MirrorError(partial ? 'WRITE_ACCOUNT_FORBIDDEN' : 'INVALID_ARGUMENT', key ?? ''),
-      'qa-early-server-error',
-      1,
-    ),
-    step = refusal.error.next_action;
-  assert.ok(key, 'the ' + home + ' chunk has a plain English sentence to refuse with');
-  assert.ok(leakedWords(key, leakAllowlist).length >= 2, 'the Arabic leak check would catch that sentence in English');
-  assert.ok(arabicCatalog[key] && arabicCatalog[fallbackKey], 'the sentence and the fallback have Arabic');
-  if (partial) {
-    assert.ok(
-      Object.entries(chunks).every(([name, other]) => (name === 'answers') === step in other),
-      'the remedy is a sentence only the answers chunk has',
-    );
-    assert.ok(leakedWords(step, leakAllowlist).length >= 2 && arabicCatalog[step], 'the remedy would leak in English');
-  }
-  const t0 = Date.now(),
-    catalog = [],
-    refusals = {answered: null};
-  let mode = run === 'success' ? 'success' : partial ? 'abort' : run;
-  page.on('request', request => {
-    const file = /\/locales\/ar\/([^/?]+)$/.exec(new URL(request.url()).pathname)?.[1];
-    if (file) catalog.push({file, at: Date.now() - t0});
-  });
-  // The chunks: the held one is held, refused, or served; the other is served at once (slowly in an ordinary load, below).
-  for (const file of earlyServerErrorChunks)
-    await context.route('**/locales/ar/' + file, async intercepted => {
-      if (file === held + '.json') {
-        if (mode === 'hold') {
-          await new Promise(resolve => setTimeout(resolve, 1500));
-          return intercepted.continue();
-        }
-        if (mode === 'abort') return intercepted.abort('failed');
-      }
-      // A slow answer, as on a busy machine: the request is seen well before the page's resource timing has an entry for it.
-      if (mode === 'success') await new Promise(resolve => setTimeout(resolve, 300));
-      return intercepted.continue();
-    });
-  // The page's first data call (the report builder's bootstrap) is refused once, at once.
-  await context.route('**/api/workspace/overview', intercepted => {
-    if (
-      run === 'success' ||
-      refusals.answered !== null ||
-      intercepted.request().postDataJSON?.()?.action !== 'bootstrap'
-    )
-      return intercepted.continue();
-    refusals.answered = Date.now() - t0;
-    return intercepted.fulfill({status: 400, contentType: 'application/json', body: JSON.stringify(refusal)});
-  });
-  // Every text node added to #content, outside the elements whose text stays literal (code, pre, dir=ltr, data-native).
-  await context.addInitScript(skip => {
-    window.__qaTexts = [];
-    const record = node => {
-      const text = node.data.replace(/\s+/g, ' ').trim(),
-        parent = node.parentElement;
-      if (text && parent?.closest('#content') && !parent.closest(skip))
-        window.__qaTexts.push({at: Math.round(performance.now()), text});
-    };
-    // The moment the report builder's own heading is first added: the page is ready (the same clock as the resource timings).
-    const visit = node => {
-      if (node.nodeType === 3) return record(node);
-      if (node.nodeType !== 1) return;
-      if (node.matches('.report-heading') || node.querySelector('.report-heading'))
-        window.__qaReadyAt ??= performance.now();
-      const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
-      for (let text = walker.nextNode(); text; text = walker.nextNode()) record(text);
-    };
-    new MutationObserver(mutations => {
-      for (const mutation of mutations) {
-        if (mutation.type === 'characterData') record(mutation.target);
-        for (const added of mutation.addedNodes) visit(added);
-      }
-    }).observe(document, {childList: true, subtree: true, characterData: true});
-  }, leakAllowlist.selectors.join(','));
-  const texts = () => page.evaluate(() => window.__qaTexts),
-    leaks = async () =>
-      arabicLeakFindings(
-        (await texts()).map(({text}) => ({text, path: '#content'})),
-        leakAllowlist,
-      ),
-    chunkRequests = file => catalog.filter(request => request.file === file),
-    heldRequests = () => chunkRequests(held + '.json');
-  await page.goto(site.origin + route, {waitUntil: 'domcontentloaded'});
-  await page.waitForFunction(locale => document.documentElement.lang === locale, locale);
-  if (run === 'hold') {
-    // The refusal asks for both chunks, together; for 1.5 seconds the page has its frame and nothing of the refusal.
-    for (let wait = 0; wait < 100 && !heldRequests().length; wait++) await page.waitForTimeout(50);
-    for (const file of earlyServerErrorChunks) {
-      assert.equal(chunkRequests(file).length, 1, 'the refusal asks for ' + file);
-      assert.ok(
-        chunkRequests(file)[0].at >= refusals.answered,
-        file + ' is asked for only once the refusal has arrived',
-      );
-    }
-    await page.waitForTimeout(700);
-    assert.equal(await page.locator('.page-error').count(), 0, 'the refusal is not read while its sentence is held');
-    assert.equal(await page.locator('#content h1').count(), 1, 'the page shows its frame');
-    assert.ok(
-      !(await texts()).some(({text}) => text.includes(key)),
-      'the English sentence is not on the page while held',
-    );
-    await page.locator('.page-error').waitFor({state: 'visible'});
-    assert.equal(
-      await page.locator('.page-error p').first().innerText(),
-      arabicCatalog[key],
-      'the refusal reads in Arabic',
-    );
-    for (const file of earlyServerErrorChunks)
-      assert.equal(chunkRequests(file).length, 1, 'one request for ' + file + ', however many places asked');
-    assert.deepEqual(await leaks(), [], 'no English sentence was ever added to #content');
-    assert.ok(!(await texts()).some(({text}) => text.includes(key)));
-    await page.screenshot({
-      path: path.join(shellScreens(), `shell-early-error-${held}-hold-${locale}-${width}-${appearance}.png`),
-    });
-  } else if (run === 'abort') {
-    await page.locator('.page-error').waitFor({state: 'visible'});
-    assert.equal(await page.locator('.page-error p').first().innerText(), arabicCatalog[fallbackKey]);
-    assert.ok(!(await texts()).some(({text}) => text.includes(key)), 'the English sentence is never shown');
-    assert.deepEqual(await leaks(), []);
-    const retry = page.locator('[data-retry-page]');
-    assert.equal(await retry.count(), 1, 'the existing retry');
-    assert.equal((await retry.innerText()).trim(), arabicCatalog['Try again']);
-    await page.screenshot({
-      path: path.join(shellScreens(), `shell-early-error-${held}-abort-${locale}-${width}-${appearance}.png`),
-    });
-    // Try again, with the chunk reachable: the page opens.
-    mode = 'success';
-    await retry.click();
-    await page.locator('.report-heading').waitFor({state: 'visible'});
-    assert.equal(await page.locator('.page-error').count(), 0);
-    result.early_server_error_retry = 'the report builder opens';
-  } else if (partial) {
-    await page.locator('.page-error').waitFor({state: 'visible'});
-    const lines = page.locator('.page-error p'),
-      served = held === 'providers' ? 'answers' : 'providers';
-    assert.equal(
-      await lines.nth(0).innerText(),
-      arabicCatalog[key],
-      'the message reads in Arabic, whichever chunk was lost',
-    );
-    assert.equal(
-      await lines.nth(1).innerText(),
-      held === 'answers' ? arabicCatalog[fallbackKey] : arabicCatalog[step],
-      held === 'answers'
-        ? 'the remedy of the lost chunk is the fixed sentence'
-        : 'the remedy that arrived reads in Arabic',
-    );
-    const shown = await texts();
-    assert.ok(
-      !shown.some(({text}) => text.includes(key) || text.includes(step)),
-      'the English sentences are never shown',
-    );
-    assert.equal(
-      shown.some(({text}) => text.includes(arabicCatalog[fallbackKey])),
-      held === 'answers',
-      'the fixed sentence is shown only in place of a remedy that could not load',
-    );
-    assert.deepEqual(await leaks(), []);
-    // The server's own words stay under Technical details, in English, whatever the page could say.
-    assert.deepEqual(JSON.parse(await page.locator('.page-error .error-technical pre').first().textContent()), {
-      code: refusal.error.code,
-      message: key,
-      next_action: step,
-    });
-    assert.equal(chunkRequests(served + '.json').length, 1, 'the chunk that was reachable is asked for once');
-    await page.screenshot({
-      path: path.join(shellScreens(), `shell-early-error-${held}-partial-abort-${locale}-${width}-${appearance}.png`),
-    });
-    // Try again, with the chunk reachable: the page opens.
-    mode = 'success';
-    await page.locator('[data-retry-page]').click();
-    await page.locator('.report-heading').waitFor({state: 'visible'});
-    assert.equal(await page.locator('.page-error').count(), 0);
-    result.early_server_error_retry = 'the report builder opens';
-  } else {
-    // An ordinary load (success), or the refusal in English: no chunk of the lazy kind is asked for before the page is ready.
-    if (run === 'success') {
-      await page.locator('.report-heading').waitFor({state: 'visible'});
-      const readyAt = await page.evaluate(() => window.__qaReadyAt),
-        starts = () =>
-          page.evaluate(() =>
-            performance.getEntriesByType('resource').flatMap(entry => {
-              const file = /\/locales\/ar\/([^/?]+)$/.exec(new URL(entry.name).pathname)?.[1];
-              return file ? [{file, at: entry.startTime}] : [];
-            }),
-          );
-      assert.ok(readyAt > 0, 'the report builder was drawn');
-      // The browser is idle once the page has rendered: both chunks are fetched then, once each. The page's resource timing has an
-      // entry for a request only once its answer has ended, long after the request event, so wait for the entries and then for a
-      // quiet second.
-      let timings = [];
-      for (let wait = 0; wait < 80; wait++) {
-        timings = await starts();
-        if (earlyServerErrorChunks.every(file => timings.some(timing => timing.file === file))) break;
-        await page.waitForTimeout(100);
-      }
-      await page.waitForTimeout(1000);
-      timings = await starts();
-      for (const file of earlyServerErrorChunks) {
-        const asked = timings.filter(timing => timing.file === file);
-        assert.equal(asked.length, 1, 'the idle fetch asks for ' + file + ' once');
-        assert.ok(
-          asked[0].at >= readyAt,
-          'no ' + file + ' before the page is ready: asked at ' + asked[0].at + ' ms, ready at ' + readyAt + ' ms',
-        );
-      }
-      for (const file of ['shell.json', 'workspace.json'])
-        assert.ok(
-          timings.some(timing => timing.file === file && timing.at < readyAt),
-          file + ' comes before the page is ready, as before',
-        );
-      result.early_server_error_timings = {ready_at_ms: readyAt, catalog: timings};
-    } else {
-      await page.locator('.page-error').waitFor({state: 'visible'});
-      assert.equal(await page.locator('.page-error p').first().innerText(), key, 'English shows the sentence as it is');
-      // Time for an idle fetch, which English must not make.
-      await page.waitForTimeout(2000);
-      assert.deepEqual(catalog, [], 'English makes no catalog request at all');
-    }
-  }
-  Object.assign(result, {
-    early_server_error: {
-      run,
-      held,
-      sentence: key,
-      catalog_requests: catalog,
-      refusal_answered_at_ms: refusals.answered,
-    },
-  });
-}
-
 // The logo under forced colours: the variant follows the forced palette (prefers-color-scheme), whatever the site's theme.
 // The connection result (package closing-small) is shown for a refused callback, which needs no provider answer: its
 // address names the refusal. Its header is a dark fill in both themes that forced colours replace with the palette's
 // canvas, so its lockup must follow the palette like the others (the White one was white on white under a light palette).
-const shellForcedAddress = (route, locale) =>
-  route === '/privacy'
-    ? '/privacy?lang=' + locale
-    : route === '/oauth/result'
-      ? route + '?error=OAUTH_STATE_INVALID&platform=meta'
-      : route;
+const shellForcedAddress = route =>
+  route === '/oauth/result' ? route + '?error=OAUTH_STATE_INVALID&platform=meta' : route;
 async function shellForcedBody({page, result, route, locale, width, appearance, scheme}, site) {
   await page.addInitScript(theme => localStorage.setItem('amcp.theme', theme), appearance);
-  // The policy pages are static documents in one language each; their address carries it.
-  await shellOpen(page, site, shellForcedAddress(route, locale), locale);
+  await shellOpen(page, site, shellForcedAddress(route), locale);
   if (route === '/oauth/result') await page.locator('.callback-top .brand img').first().waitFor({state: 'attached'});
   assert.equal(await page.evaluate(() => matchMedia('(forced-colors: active)').matches), true, 'forced colours are on');
   assert.equal(
@@ -3966,8 +3547,8 @@ async function shellPublicBody({page, result, route, locale, width}, site) {
     'the page takes the whole window: ' + layout.main.width + ' of ' + layout.viewport,
   );
   assert.ok(layout.main.left <= 1 && layout.main.left >= -1, 'from the first pixel: ' + layout.main.left);
-  // The logo is at the start edge, with its own margin there (the left in English, the right in Arabic).
-  const start = locale === 'ar' ? layout.viewport - layout.brand.right : layout.brand.left;
+  // The logo is at the start edge (the left), with its own margin there.
+  const start = layout.brand.left;
   assert.ok(start >= 20 && start < width / 4, 'the logo keeps its own margin at the start edge: ' + start);
   assert.equal(layout.overflow, 0, 'the page does not scroll sideways');
   await page.screenshot({
@@ -3976,7 +3557,7 @@ async function shellPublicBody({page, result, route, locale, width}, site) {
 }
 
 async function runShellKind(site) {
-  const locales = ['en', 'ar'],
+  const locales = ['en'],
     appearances = ['light', 'dark'];
   if (shellCaseSelected('public'))
     for (const route of ['/login', '/'])
@@ -4021,31 +3602,6 @@ async function runShellKind(site) {
         await shellCase(site, {name: 'feedback', route: '/connections', locale, width, appearance: 'light'}, args =>
           shellFeedbackBody(args, site),
         );
-  if (shellCaseSelected('early-server-error-ar'))
-    // R25 ar-answers: hold and abort run once for a sentence of each lazy chunk; success and english once (the cases of
-    // R25 ar-lazy keep their ids, the answers ones say so). The fix round adds partial-abort for each chunk: one is lost, the other
-    // arrives, and the message of the refusal is the workspace's.
-    for (const [run, locale, held] of [
-      ['hold', 'ar', 'providers'],
-      ['abort', 'ar', 'providers'],
-      ['partial-abort', 'ar', 'providers'],
-      ['hold', 'ar', 'answers'],
-      ['abort', 'ar', 'answers'],
-      ['partial-abort', 'ar', 'answers'],
-      ['success', 'ar', 'providers'],
-      ['english', 'en', 'providers'],
-    ])
-      await shellCase(
-        site,
-        {
-          name: 'early-server-error-' + (held === 'answers' ? 'answers-' : '') + run,
-          route: '/reporting-overview',
-          locale,
-          width: 1280,
-          appearance: 'light',
-        },
-        args => earlyServerErrorBody(args, site, run, held),
-      );
   if (shellCaseSelected('forced'))
     for (const route of ['/dashboard', '/privacy', '/oauth/result'])
       for (const appearance of appearances)
@@ -4097,13 +3653,12 @@ async function notFoundCase(site, locale, width, appearance) {
       result.blocked_external_requests.push(url.origin + url.pathname);
       return intercepted.abort('blockedbyclient');
     });
-    await context.addInitScript(locale => localStorage.setItem('amcp.locale', locale), locale);
     page.on('pageerror', error => result.errors.push(error.message));
     page.on('response', response => {
       if (response.status() >= 400)
         result.failed_responses.push({path: new URL(response.url()).pathname, status: response.status()});
     });
-    const response = await page.goto(site.origin + notFoundRoute + '?lang=' + locale, {waitUntil: 'networkidle'});
+    const response = await page.goto(site.origin + notFoundRoute, {waitUntil: 'networkidle'});
     assert.equal(response.status(), 404, 'An unknown page address is a real 404');
     await page.waitForFunction(locale => document.documentElement.lang === locale, locale);
     await page.evaluate(() => document.fonts.ready);
@@ -4131,7 +3686,7 @@ async function notFoundCase(site, locale, width, appearance) {
       direction: getComputedStyle(document.documentElement).direction,
     }));
     result.layout = layout;
-    assert.equal(layout.direction, locale === 'ar' ? 'rtl' : 'ltr');
+    assert.equal(layout.direction, 'ltr');
     assert.ok(
       layout.scrollWidth <= layout.width + 1,
       `Page requires horizontal scroll: ${layout.scrollWidth}/${layout.width}`,
@@ -4179,8 +3734,7 @@ async function noScriptBrandCase(site, route, locale, appearance) {
       result.blocked_external_requests.push(url.origin + url.pathname);
       return intercepted.abort('blockedbyclient');
     });
-    // About is one English document; the other pages take their language from the address.
-    await page.goto(site.origin + route + (route === '/about' ? '' : '?lang=' + locale), {waitUntil: 'load'});
+    await page.goto(site.origin + route, {waitUntil: 'load'});
     await page.evaluate(() => document.fonts.ready);
     assert.equal(await page.locator('html').getAttribute('data-theme'), null, 'No script, so no data-theme');
     const lockups = await page.evaluate(collectBrandLockups);
@@ -4224,7 +3778,7 @@ async function runFixture(kind, site) {
   try {
     if (kind === 'empty') {
       for (const appearance of ['light', 'dark']) {
-        for (const locale of ['en', 'ar'])
+        for (const locale of ['en'])
           for (const width of [320, 375, 768, 1280])
             await renderedCase(site, kind, '/about', locale, width, false, undefined, appearance);
         const publicRoutes = ['/', '/login', '/signup', '/privacy', '/terms', '/data-deletion'],
@@ -4247,43 +3801,42 @@ async function runFixture(kind, site) {
             '/settings',
             '/account',
             '/activity',
-            // DOC-03: the members-only Help page, with the owner guide in both languages, at every shell width.
+            // DOC-03: the members-only Help page, with the owner guide, at every shell width.
             '/help',
           ];
         for (const route of publicRoutes)
-          for (const locale of ['en', 'ar'])
+          for (const locale of ['en'])
             for (const width of ['/', '/login', '/privacy'].includes(route) ? [320, 375, 768, 1280] : [320, 1280])
               await renderedCase(site, kind, route, locale, width, false, undefined, appearance);
         for (const route of workspaceRoutes)
-          for (const locale of ['en', 'ar'])
+          for (const locale of ['en'])
             for (const width of route === '/help' ? [320, 375, 768, 1280] : [320, 1280])
               await renderedCase(site, kind, route, locale, width, true, undefined, appearance);
         // Package brand: the not-found page, and the pages read without JavaScript.
-        for (const locale of ['en', 'ar'])
+        for (const locale of ['en'])
           for (const width of [320, 375, 768, 1280]) await notFoundCase(site, locale, width, appearance);
         for (const route of ['/about', '/privacy', notFoundRoute])
-          for (const locale of route === '/about' ? ['en'] : ['en', 'ar'])
-            await noScriptBrandCase(site, route, locale, appearance);
+          for (const locale of ['en']) await noScriptBrandCase(site, route, locale, appearance);
       }
-      for (const locale of ['en', 'ar']) for (const width of [375, 1280]) await versionSkewCase(site, locale, width);
+      for (const locale of ['en']) for (const width of [375, 1280]) await versionSkewCase(site, locale, width);
       for (const route of ['/dashboard', '/capabilities', '/reporting-overview'])
-        for (const locale of ['en', 'ar'])
+        for (const locale of ['en'])
           for (const width of [851, 1024, 1150, 1280]) await shellChromeCase(site, route, locale, width);
     } else if (kind === 'shell') {
       await runShellKind(site);
     } else if (kind === 'report-pdf-export') {
-      // A download is not laid out by the width of the page: one wide case for each language of the page, light theme.
-      for (const locale of ['en', 'ar'])
+      // A download is not laid out by the width of the page: one wide case, light theme.
+      for (const locale of ['en'])
         await renderedCase(site, kind, '/reporting-overview', locale, 1280, true, kind, 'light');
     } else if (kind === 'reviewer') {
       // OWNER-REVIEWER-QA: every page the registry opens to a test account, then each member page it leaves out, at
-      // the reduced matrix (two widths, both languages, light theme).
+      // the reduced matrix (two widths, light theme).
       for (const route of [...reviewerScope.routes, ...reviewerScope.excluded])
-        for (const locale of ['en', 'ar'])
+        for (const locale of ['en'])
           for (const width of [320, 1280]) await renderedCase(site, kind, route, locale, width, true, kind, 'light');
     } else if (Object.hasOwn(syntheticJourneyRoutes, kind)) {
-      // QA-03: the reduced matrix (two widths, both languages, light theme) bounds the added runtime.
-      for (const locale of ['en', 'ar'])
+      // QA-03: the reduced matrix (two widths, light theme) bounds the added runtime.
+      for (const locale of ['en'])
         for (const width of [320, 1280])
           await renderedCase(site, kind, syntheticJourneyRoutes[kind], locale, width, true, kind, 'light');
     } else {
@@ -4324,7 +3877,7 @@ async function runFixture(kind, site) {
                         ? '/reports'
                         : '/commerce';
       for (const appearance of ['light', 'dark'])
-        for (const locale of ['en', 'ar'])
+        for (const locale of ['en'])
           for (const width of [320, 375, 768, 1280])
             await renderedCase(site, kind, route, locale, width, true, kind, appearance);
     }
@@ -4359,7 +3912,7 @@ console.log(
 );
 if (evidence.failed || evidence.unhandled_rejections.length) process.exitCode = 1;
 // D26: a qualification record shows the run within the owner's runtime budget; a development run only reports it.
-const {duration_minutes: minutes, runtime_budget_minutes: budget} = summarizeBrowserEvidence(evidence, leakBaseline);
+const {duration_minutes: minutes, runtime_budget_minutes: budget} = summarizeBrowserEvidence(evidence);
 if (options.qualification && minutes > budget) {
   console.error('Qualification exceeded the runtime budget: ' + minutes + ' of ' + budget + ' minutes.');
   process.exitCode = 1;

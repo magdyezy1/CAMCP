@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import {selectAppearance} from './shell-browser.mjs';
 
 /** Real browser → authenticated HTTP → worker → synthetic native reports → owned synthetic Sheets tab. */
@@ -20,9 +19,7 @@ export async function exerciseGranularOverview({page, site, locale, result, chec
       },
       {id, name},
     );
-  const catalog = JSON.parse(fs.readFileSync('web/locales/ar.json', 'utf8')),
-    text = key => (locale === 'ar' ? (catalog[key] ?? key) : key),
-    form = page.locator('#overview-config'),
+  const form = page.locator('#overview-config'),
     meta = page.locator('.report-platform').filter({has: page.locator('[data-report-level=meta]')}),
     // Every `get` the page sends the report service, as it sent it (website-get).
     gets = [];
@@ -48,7 +45,7 @@ export async function exerciseGranularOverview({page, site, locale, result, chec
     placement.top >= Math.max(0, placement.covered) && placement.bottom <= placement.viewport,
     'The Pull refusal is inside the viewport: ' + JSON.stringify(placement),
   );
-  assert.equal((await runError.innerText()).trim(), text('Choose at least one account above, then pull the report.'));
+  assert.equal((await runError.innerText()).trim(), 'Choose at least one account above, then pull the report.');
   assert.deepEqual(site.counts(), beforePull, 'A refused Pull sends nothing');
   result.report_run_preflight = {focused: true, in_viewport: true, ...placement, provider_requests: 0};
   await form.locator('[name=name]').fill('Original snapshot name');
@@ -104,9 +101,9 @@ export async function exerciseGranularOverview({page, site, locale, result, chec
   await page.keyboard.press('Enter');
   await details.locator('[role=alert]').waitFor();
   assert.equal(await details.evaluate(el => el.open), true);
-  assert.match(await details.innerText(), new RegExp(text('The source details could not be loaded.')));
+  assert.match(await details.innerText(), new RegExp('The source details could not be loaded.'));
   await page.keyboard.press('Tab');
-  assert.equal(await page.evaluate(() => document.activeElement?.textContent), text('Retry'));
+  assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Retry');
   await page.keyboard.press('Enter');
   await details.locator('[data-report-details-body] > pre').waitFor();
   await page.unroute('**/api/workspace/overview', refuse);
@@ -123,7 +120,7 @@ export async function exerciseGranularOverview({page, site, locale, result, chec
     assert.equal(body.entity, '9007199254740993');
     assert.equal(body.platform, 'meta');
   }
-  assert.match(await details.innerText(), new RegExp(text('Quality and source evidence')));
+  assert.match(await details.innerText(), new RegExp('Quality and source evidence'));
   assert.match(
     await details.locator('[data-report-details-body] > pre').innerText(),
     /9007199254740993/,
@@ -165,7 +162,7 @@ export async function exerciseGranularOverview({page, site, locale, result, chec
   await dialog.locator('#report-export-now').click();
   await page.waitForFunction(
     expected => document.getElementById('delivery-status').textContent === expected,
-    text('Confirm exporting this snapshot to Google Sheets first.'),
+    'Confirm exporting this snapshot to Google Sheets first.',
   );
   assert.deepEqual(site.counts(), beforeConfirmation, 'Unchecked export consent issues no Sheets requests');
   await dialog.locator('#report-export-confirm').check();
@@ -178,7 +175,7 @@ export async function exerciseGranularOverview({page, site, locale, result, chec
   await dialog.locator('#delivery-status a').waitFor();
   // EXP-04 A replaced the bare "Export complete." with a receipt naming the rows, tab, spreadsheet and time; the one
   // exported row reads in the singular.
-  const receipt = text('Exported {rows} row to the tab “{tab}” in “{spreadsheet}” at {time}.')
+  const receipt = 'Exported {rows} row to the tab “{tab}” in “{spreadsheet}” at {time}.'
     .replace(/[.*+?^$()[\]\\|]/g, '\\$&')
     .replace('{rows}', '1')
     .replace('{tab}', '[^”]*Original snapshot name[^”]*')

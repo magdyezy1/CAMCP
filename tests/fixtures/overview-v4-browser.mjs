@@ -1,14 +1,11 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import {randomUUID} from 'node:crypto';
 import {granularConfig, granularSource} from './overview-granularity-data.mjs';
 import {exerciseReportCharts} from './report-charts-browser.mjs';
 
 /** Actual editor → HTTP → worker checks; the site's providers and Sheets tab are synthetic. */
 export async function exerciseOverviewV4({page, site, locale, width, appearance, output, id, result, checks}) {
-  const catalog = JSON.parse(fs.readFileSync('web/locales/ar.json', 'utf8')),
-    text = key => (locale === 'ar' ? (catalog[key] ?? key) : key),
-    form = page.locator('#overview-config'),
+  const form = page.locator('#overview-config'),
     meta = page.locator('.report-platform').filter({has: page.locator('[data-report-level=meta]')});
   const waitSnapshot = id =>
     page.waitForFunction(
@@ -30,7 +27,7 @@ export async function exerciseOverviewV4({page, site, locale, width, appearance,
   // several selected accounts are told apart.
   const accountName = (await meta.locator('.report-account bdi[data-native]').first().innerText()).trim(),
     accountId = (await meta.locator('.report-account small').first().innerText()).trim(),
-    groupName = text('Report settings for') + ' ' + accountName + ' (' + accountId + ')';
+    groupName = 'Report settings for' + ' ' + accountName + ' (' + accountId + ')';
   assert.ok(
     (await source.ariaSnapshot()).startsWith('- group ' + JSON.stringify(groupName)),
     'the account settings group is named after its account: ' + (await source.ariaSnapshot()).split('\n')[0],
@@ -58,7 +55,7 @@ export async function exerciseOverviewV4({page, site, locale, width, appearance,
   assert.equal(parent.aggregation.kind, 'rolled_up');
   assert.equal(parent.aggregation.scope_field, 'ad_ids');
   assert.equal(parent.metrics.spend, ad.metrics.spend);
-  assert.ok((await page.locator('#overview-results').innerText()).includes(text('Rolled up from selected ads')));
+  assert.ok((await page.locator('#overview-results').innerText()).includes('Rolled up from selected ads'));
   // F-L8-02, F-L8-03, F-L8-06: the real page draws the v4 snapshot's objective, levels and cross-level check.
   const results = await page.locator('#overview-results').innerText(),
     objective = (
@@ -66,14 +63,14 @@ export async function exerciseOverviewV4({page, site, locale, width, appearance,
     ).map(line => line.trim());
   // The fixture's Meta source falls back to Sales when the platform gives no objective: the row's objective cell shows
   // that group and where it came from (it was blank when the page read the flat fields the server no longer sends).
-  assert.deepEqual(objective.slice(0, 2), [text('Sales'), text('Your fallback')], 'the objective cell: ' + objective);
+  assert.deepEqual(objective.slice(0, 2), ['Sales', 'Your fallback'], 'the objective cell: ' + objective);
   for (const level of ['Campaign', 'Ad'])
     assert.ok(
-      results.includes(text('Reporting level: {level}').replace('{level}', text(level))),
+      results.includes('Reporting level: {level}'.replace('{level}', level)),
       'a summary card names its level: ' + level,
     );
   assert.ok(
-    results.includes(text('the parent rows are rolled up from the selected child rows')),
+    results.includes('the parent rows are rolled up from the selected child rows'),
     'the cross-level check says why rolled-up parents are not compared',
   );
   response = next('save_template');
@@ -149,7 +146,7 @@ export async function exerciseOverviewV4({page, site, locale, width, appearance,
   await waitSnapshot(envelope.data.id);
   assert.equal(JSON.stringify(definition.config), original);
   assert.equal(first.notices.filter(item => item.id === 'objective-fallback-v4').length, 1);
-  assert.ok((await page.locator('#overview-results').innerText()).includes(text(notice)));
+  assert.ok((await page.locator('#overview-results').innerText()).includes(notice));
   await form.locator('[name=name]').fill('Edited after capture');
   response = next('save');
   await page.locator('#overview-save').click();
@@ -166,7 +163,7 @@ export async function exerciseOverviewV4({page, site, locale, width, appearance,
   await waitSnapshot(envelope.data.id);
   const second = site.granular.store.document(site.granular.tenant, 'overview_report', envelope.data.id);
   assert.equal((second.notices ?? []).filter(item => item.id === 'objective-fallback-v4').length, 0);
-  assert.ok(!(await page.locator('#overview-results').innerText()).includes(text(notice)));
+  assert.ok(!(await page.locator('#overview-results').innerText()).includes(notice));
   result.v4_saved_migration = {
     original_config_preserved: true,
     notice_once: true,
@@ -207,8 +204,8 @@ export async function exerciseOverviewV4({page, site, locale, width, appearance,
   const card = page.locator('#overview-results .source-health').first();
   await card.locator('[data-report-retry]').waitFor();
   assert.deepEqual(await card.locator('.report-actions button, .report-actions a').allInnerTexts(), [
-    text('Retry'),
-    text('Copy error details'),
+    'Retry',
+    'Copy error details',
   ]);
   const runs = [],
     track = request => {

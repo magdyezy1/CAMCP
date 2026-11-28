@@ -13,8 +13,8 @@ export const hostileNames = Object.freeze({
   arabicNoBreak: 'حملة ً الصيف',
 });
 /**
- * The campaign, ad set and ad of the report, by the language of the page that runs it. Over the two pages all four names stand
- * as an entity of the report; the entity rows (the campaign and the ad) are what the PDF names.
+ * The campaign, ad set and ad of a report, in two sets (one report each). Over the two sets all four names stand as an entity of
+ * the report; the entity rows (the campaign and the ad) are what the PDF names.
  */
 export const providerNamesFor = Object.freeze({
   en: Object.freeze({

@@ -50,7 +50,6 @@ export async function exerciseGoogleCountry({page, site, workflow, locale, outpu
           r.request().postDataJSON()?.action === 'capture_preset',
       ),
     reason = 'Google did not return the requested native country and location type.',
-    catalog = JSON.parse(fs.readFileSync('web/locales/ar.json', 'utf8')),
     fault = workflow !== 'google-country',
     stale = workflow.endsWith('-stale');
   const assertFailure = body => {
@@ -122,7 +121,7 @@ export async function exerciseGoogleCountry({page, site, workflow, locale, outpu
     assert.equal(await feedback.getAttribute('role'), 'alert');
     assert.equal(await feedback.getAttribute('aria-atomic'), 'true');
     const message = await page.locator('#capture-feedback-message').innerText();
-    assert.ok(message.includes(locale === 'ar' ? catalog[reason] : reason));
+    assert.ok(message.includes(reason));
     assert.ok(message.includes(failed.meta.requestId));
     for (const control of [form, submit])
       assert.ok((await control.getAttribute('aria-describedby')).split(/\s+/).includes('capture-feedback'));
@@ -172,11 +171,10 @@ export async function exerciseGoogleCountry({page, site, workflow, locale, outpu
   await page.waitForFunction(() => document.querySelectorAll('#report-native-rows tbody tr').length === 8);
   const expected = googleCountryRows(),
     rows = page.locator('#report-native-rows tbody tr'),
-    text = value => (locale === 'ar' ? catalog[value] : value),
     // RPT-05: location types read as plain labels; the native enum stays exact in the label's tooltip.
-    locationLabels = {LOCATION_OF_PRESENCE: text('Physical presence'), AREA_OF_INTEREST: text('Area of interest')};
+    locationLabels = {LOCATION_OF_PRESENCE: 'Physical presence', AREA_OF_INTEREST: 'Area of interest'};
   // RPT-05: the campaign and geographic resource names start hidden; the reader shows them with the native-ID toggle.
-  result.native_id_toggle = await showNativeIds(page, [text('Entity ID'), text('Native geographic resource')]);
+  result.native_id_toggle = await showNativeIds(page, ['Entity ID', 'Native geographic resource']);
   for (let i = 0; i < expected.length; i++) {
     assert.equal((await rows.nth(i).locator('th[scope=row]').innerText()).trim(), expected[i].campaign.name);
     for (const [index, value] of [
@@ -209,36 +207,41 @@ export async function exerciseGoogleCountry({page, site, workflow, locale, outpu
   assert.equal((await rows.first().locator('td').nth(0).innerText()).trim(), '2222');
   assert.equal(await nativeCellValue(rows.first().locator('td').nth(1)), 'AREA_OF_INTEREST');
   assert.equal(await page.locator('.workspace-metrics').innerText(), metrics);
-  await page.locator('#evidence-download-language').selectOption(locale);
-  const [download] = await Promise.all([
-      page.waitForEvent('download'),
-      page.locator('#evidence-download-xlsx').click(),
-    ]),
-    workbookPath = path.join(output, id + '.xlsx');
-  await download.saveAs(workbookPath);
-  const bytes = fs.readFileSync(workbookPath),
-    book = new ExcelJS.Workbook();
-  await book.xlsx.load(bytes);
-  const sheet = book.worksheets[1];
-  assert.equal(sheet.rowCount, 9, 'Retained country filtering downloads all original rows');
-  assert.equal(sheet.columnCount, 14);
-  assert.equal(sheet.getCell('L1').value, 'native_country_criterion_id');
-  assert.equal(Boolean(sheet.views[0].rightToLeft), locale === 'ar');
-  for (let i = 0; i < expected.length; i++) {
-    assert.equal(sheet.getCell(i + 2, 1).value, expected[i].campaign.resourceName);
-    assert.equal(sheet.getCell(i + 2, 2).value, expected[i].campaign.name);
-    assert.equal(sheet.getCell(i + 2, 12).value, expected[i].geographicView.countryCriterionId);
-    assert.equal(sheet.getCell(i + 2, 13).value, expected[i].geographicView.locationType);
-    assert.equal(sheet.getCell(i + 2, 14).value, expected[i].geographicView.resourceName);
+  // The website is English only, the report file keeps its own language (R25 en-only, D2): both workbooks are checked.
+  const workbookBytes = {};
+  for (const fileLanguage of ['en', 'ar']) {
+    await page.locator('#evidence-download-language').selectOption(fileLanguage);
+    const [download] = await Promise.all([
+        page.waitForEvent('download'),
+        page.locator('#evidence-download-xlsx').click(),
+      ]),
+      workbookPath = path.join(output, id + '-' + fileLanguage + '.xlsx');
+    await download.saveAs(workbookPath);
+    const bytes = fs.readFileSync(workbookPath),
+      book = new ExcelJS.Workbook();
+    await book.xlsx.load(bytes);
+    const sheet = book.worksheets[1];
+    assert.equal(sheet.rowCount, 9, 'Retained country filtering downloads all original rows');
+    assert.equal(sheet.columnCount, 14);
+    assert.equal(sheet.getCell('L1').value, 'native_country_criterion_id');
+    assert.equal(Boolean(sheet.views[0].rightToLeft), fileLanguage === 'ar');
+    for (let i = 0; i < expected.length; i++) {
+      assert.equal(sheet.getCell(i + 2, 1).value, expected[i].campaign.resourceName);
+      assert.equal(sheet.getCell(i + 2, 2).value, expected[i].campaign.name);
+      assert.equal(sheet.getCell(i + 2, 12).value, expected[i].geographicView.countryCriterionId);
+      assert.equal(sheet.getCell(i + 2, 13).value, expected[i].geographicView.locationType);
+      assert.equal(sheet.getCell(i + 2, 14).value, expected[i].geographicView.resourceName);
+    }
+    assert.equal(sheet.getCell('L2').value, '0');
+    assert.equal(sheet.getCell('L9').value, '2222');
+    assert.equal(sheet.getCell('M2').value, 'UNSPECIFIED');
+    assert.equal(sheet.getCell('M4').value, 'AREA_OF_INTEREST');
+    assert.equal(sheet.getCell('M5').value, 'LOCATION_OF_PRESENCE');
+    assert.equal(sheet.getCell('E2').value, '9007199254.740993');
+    assert.equal(sheet.getCell('H2').value, '2');
+    assert.ok(book.worksheets[2].getColumn(2).values.includes('72057594037.927944'));
+    workbookBytes[fileLanguage] = bytes.length;
   }
-  assert.equal(sheet.getCell('L2').value, '0');
-  assert.equal(sheet.getCell('L9').value, '2222');
-  assert.equal(sheet.getCell('M2').value, 'UNSPECIFIED');
-  assert.equal(sheet.getCell('M4').value, 'AREA_OF_INTEREST');
-  assert.equal(sheet.getCell('M5').value, 'LOCATION_OF_PRESENCE');
-  assert.equal(sheet.getCell('E2').value, '9007199254.740993');
-  assert.equal(sheet.getCell('H2').value, '2');
-  assert.ok(book.worksheets[2].getColumn(2).values.includes('72057594037.927944'));
   assert.equal(
     site.counts().nativeReads - before.nativeReads,
     fault ? 7 : 4,
@@ -251,8 +254,8 @@ export async function exerciseGoogleCountry({page, site, workflow, locale, outpu
     original_rows: 8,
     filtered_rows: 2,
     workbook_rows: 8,
-    workbook_bytes: bytes.length,
-    workbook_language: locale,
+    workbook_bytes: workbookBytes,
+    workbook_languages: Object.keys(workbookBytes),
     native_countries: [...new Set(expected.map(row => row.geographicView.countryCriterionId))],
     native_location_types: [...new Set(expected.map(row => row.geographicView.locationType))],
     presence_and_interest_preserved: true,

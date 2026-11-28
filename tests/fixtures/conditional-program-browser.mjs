@@ -22,8 +22,7 @@ export async function exerciseConditionalPrograms({page, site, workflow, locale,
   await form.locator('[name=date_to]').fill(toDate(requirements.endDateOn));
   await form.locator('[name=locations]').fill('urn:li:geo:105080838');
   assert.equal(site.counts().nativeReads, before.nativeReads, 'Selecting the workflow and editing inputs stays local');
-  if (locale === 'ar') assert.match(await card.innerText(), /النتائج المتوقعة تقديرات إرشادية/);
-  else assert.match(await card.innerText(), /directional estimates/);
+  assert.match(await card.innerText(), /directional estimates/);
   const snapshot = site.evidenceCounts();
   const response = page.waitForResponse(
     r => r.url().endsWith('/api/workspace/workspace') && r.request().postDataJSON()?.action === 'program_check',
@@ -61,10 +60,7 @@ export async function exerciseConditionalPrograms({page, site, workflow, locale,
       assert.equal(envelope.data.owner_action.kind, 'request_provisioning');
       // The chip is a status badge, which every page sets in capitals with CSS; innerText follows that transform,
       // while the label people and assistive technology get is the DOM text.
-      assert.match(
-        await card.locator('[data-program-status]').first().textContent(),
-        locale === 'ar' ? /رفضت المنصة/ : /Provider refused/,
-      );
+      assert.match(await card.locator('[data-program-status]').first().textContent(), /Provider refused/);
     }
     assert.doesNotMatch(await output.innerText(), /accessToken|synthetic-/);
   }
@@ -111,7 +107,7 @@ export async function exerciseConditionalPrograms({page, site, workflow, locale,
       if (!workflow.endsWith('-denied'))
         assert.match(
           await nextOutput.innerText(),
-          program.startsWith('linkedin') ? /420[,.\s]?000|٤٢٠[٬,.\s]?٠٠٠/ : /ENTITY_STATUS_PAUSED/,
+          program.startsWith('linkedin') ? /420[,.\s]?000/ : /ENTITY_STATUS_PAUSED/,
         );
       assert.doesNotMatch(await nextOutput.innerText(), /accessToken|synthetic-|private display name|billingConfig/);
       await checks.tables(page, result);

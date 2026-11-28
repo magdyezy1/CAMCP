@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import path from 'node:path';
 import {wooInventoryInput, wooInventoryChangedReason} from './woocommerce-inventory-data.mjs';
 
@@ -16,8 +15,7 @@ export async function exerciseWooInventory({page, site, workflow, locale, output
         r =>
           new URL(r.url()).pathname === '/api/workspace/workspace' &&
           r.request().postDataJSON()?.requirements?.source_kind === 'inventory',
-      ),
-    catalog = JSON.parse(fs.readFileSync('web/locales/ar.json', 'utf8'));
+      );
   site.wooInventory.setFault(fault);
   await form.locator('[name=target]').selectOption('0');
   await form.locator('[name=price_field]').selectOption('price');
@@ -86,7 +84,7 @@ export async function exerciseWooInventory({page, site, workflow, locale, output
     assert.equal(await feedback.getAttribute('role'), 'alert');
     assert.equal(await feedback.getAttribute('aria-atomic'), 'true');
     const message = await feedback.innerText();
-    assert.ok(message.includes(locale === 'ar' ? catalog[wooInventoryChangedReason] : wooInventoryChangedReason));
+    assert.ok(message.includes(wooInventoryChangedReason));
     assert.ok(message.includes(body.meta.requestId));
     assert.ok(
       (await button.getAttribute('aria-describedby')).split(/\s+/).includes('woo-inventory-workspace-feedback'),
@@ -162,7 +160,7 @@ export async function exerciseWooInventory({page, site, workflow, locale, output
   await page.locator('#woo-inventory-search').fill('SKU-121');
   await page.locator('#woo-inventory-find').click();
   assert.equal(await page.locator('#woo-inventory-view tbody tr').count(), 1);
-  await page.locator('#woo-inventory-search').fill(locale === 'ar' ? 'تنويعة أصلية' : 'Native variation');
+  await page.locator('#woo-inventory-search').fill('Native variation');
   await page.locator('#woo-inventory-search').press('Enter');
   assert.equal(await page.locator('#woo-inventory-view tbody tr').count(), 3);
   await page.locator('#woo-inventory-search').fill('no-such-product');
@@ -170,9 +168,7 @@ export async function exerciseWooInventory({page, site, workflow, locale, output
   assert.equal(await page.locator('#woo-inventory-view table').count(), 0);
   const noMatch =
     'No collected rows match this local view. Unpublished products and whole-store absence are not established.';
-  assert.ok(
-    (await page.locator('#woo-inventory-view').innerText()).includes(locale === 'ar' ? catalog[noMatch] : noMatch),
-  );
+  assert.ok((await page.locator('#woo-inventory-view').innerText()).includes(noMatch));
   await page.locator('#woo-inventory-clear').click();
   assert.equal(await page.locator('#woo-inventory-view tbody tr').count(), 50);
   assert.equal(site.counts().nativeReads, loaded);

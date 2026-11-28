@@ -1,11 +1,8 @@
-import fs from 'node:fs';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 
 export async function exerciseMeasurementNavigation(page, site, options) {
   const {output, id, locale, width, mode, before, beforeEvidence, result} = options,
-    catalog = JSON.parse(fs.readFileSync(options.catalogPath ?? 'web/locales/ar.json', 'utf8')),
-    translated = text => (locale === 'ar' ? catalog[text] : text),
     sectionIds = ['ledger', 'gtm', 'events', 'identity', 'ga4config', 'conversions', 'goals', 'trace'],
     headingIds = ['measurement-task-heading', ...sectionIds.map(value => 'measurement-section-' + value)],
     formIds = [
@@ -134,13 +131,10 @@ export async function exerciseMeasurementNavigation(page, site, options) {
     const navigation = page.locator('#measurement-task-navigation');
     assert.equal(await navigation.getAttribute('aria-labelledby'), 'measurement-task-heading');
     assert.equal(await navigation.getAttribute('aria-describedby'), 'measurement-task-help');
-    assert.equal(
-      (await page.locator('#measurement-task-heading').innerText()).trim(),
-      translated('Choose a measurement task'),
-    );
+    assert.equal((await page.locator('#measurement-task-heading').innerText()).trim(), 'Choose a measurement task');
     assert.equal(
       (await page.locator('#measurement-task-help').innerText()).trim(),
-      translated('Jump between sections without changing your entries. Reads start only when you submit a form.'),
+      'Jump between sections without changing your entries. Reads start only when you submit a form.',
     );
     for (const target of ['measurement-task-heading', 'measurement-task-help']) {
       const geometry = await page.locator('#' + target).evaluate(node => {
@@ -172,7 +166,7 @@ export async function exerciseMeasurementNavigation(page, site, options) {
     for (const [index, section] of sectionIds.entries()) {
       const link = page.locator('#measurement-task-link-' + section);
       assert.equal(await link.getAttribute('href'), '#measurement-section-' + section);
-      assert.equal((await link.innerText()).trim(), translated(targets[index]));
+      assert.equal((await link.innerText()).trim(), targets[index]);
       const rectangle = await link.boundingBox();
       assert.ok(rectangle.height >= 44 && rectangle.width >= 44);
       assert.ok(rectangle.x >= -1 && rectangle.x + rectangle.width <= width + 1);
@@ -200,7 +194,7 @@ export async function exerciseMeasurementNavigation(page, site, options) {
     }
     const related = page
       .locator('details.workspace-details > summary')
-      .filter({hasText: translated('Related measurement workflows')});
+      .filter({hasText: 'Related measurement workflows'});
     assert.equal(await related.count(), 1);
     assert.equal(await related.evaluate(node => node.closest('details').open), false);
     await related.click();

@@ -1,4 +1,3 @@
-import fs from 'node:fs';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import {operationsWorkerHealth} from '../../dist/src/operations-worker-health.js';
@@ -44,9 +43,7 @@ export function workerHealthBrowserFixture(store, tenant) {
 }
 
 export async function exerciseWorkerHealth({page, site, locale, output, id, result, before, checks}) {
-  const catalog = JSON.parse(fs.readFileSync('web/locales/ar.json', 'utf8')),
-    translated = text => (locale === 'ar' ? catalog[text] : text),
-    labels = {
+  const labels = {
       active: 'Background processes recently observed',
       stale: 'Only older process observations',
       uncertain: 'Process observations uncertain',
@@ -57,16 +54,16 @@ export async function exerciseWorkerHealth({page, site, locale, output, id, resu
     settings = site.workerHealth.settingsCounts(),
     observations = [];
   await panel.waitFor();
-  assert.equal((await panel.locator('strong').innerText()).trim(), translated(labels.active));
+  assert.equal((await panel.locator('strong').innerText()).trim(), labels.active);
   // WEB-08: a verdict leads (the newest report's age and the threshold); the raw observations start collapsed.
   assert.match(
     await panel.locator('.worker-health-verdict').innerText(),
-    locale === 'ar' ? /أحدث تقرير قبل/ : /Newest report .+ ago; reports older than 90 seconds are not recent\./,
+    /Newest report .+ ago; reports older than 90 seconds are not recent\./,
   );
   assert.equal(await panel.locator('details.worker-health-details').evaluate(node => node.open), false);
   assert.equal(await panel.locator('tbody tr').count(), 100);
   assert.equal(await panel.locator('input,button,select').count(), 0);
-  assert.match(await panel.innerText(), locale === 'ar' ? /لا تؤكد/ : /do not confirm workspace jobs/);
+  assert.match(await panel.innerText(), /do not confirm workspace jobs/);
   assert.doesNotMatch(await page.locator('body').innerText(), /PRIVATE-SYNTHETIC|UNUSED-PRIVATE-HEARTBEAT/);
   for (const scenario of ['stale', 'uncertain', 'unavailable', 'not_observed', 'active']) {
     site.workerHealth.setScenario(scenario);
@@ -88,7 +85,7 @@ export async function exerciseWorkerHealth({page, site, locale, output, id, resu
     );
     await page.waitForFunction(
       expected => document.querySelector('#owner-worker-health strong')?.textContent.trim() === expected,
-      translated(labels[scenario]),
+      labels[scenario],
     );
     const observed = body.data.operations.worker;
     assert.equal(

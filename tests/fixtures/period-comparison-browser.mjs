@@ -1,9 +1,5 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import {comparisonBaselineWindow, comparisonWindow} from './period-comparison-data.mjs';
-
-// Bidirectional controls the Arabic number and currency formats may add around signs and symbols.
-const plain = value => String(value).replace(/[؜‎‏‪-‮⁦-⁩]/g, '');
 
 /**
  * RPT-07 period comparison in a real browser: the run bar collects the previous equal window with the report, the
@@ -12,9 +8,7 @@ const plain = value => String(value).replace(/[؜‎‏‪-‮⁦-⁩]/g, '');
  * change for each entity found in both. Choosing and comparing read retained snapshots only.
  */
 export async function exercisePeriodComparison({page, site, locale, result, checks}) {
-  const catalog = JSON.parse(fs.readFileSync('web/locales/ar.json', 'utf8')),
-    text = key => (locale === 'ar' ? (catalog[key] ?? key) : key),
-    fixture = site.periodComparison;
+  const fixture = site.periodComparison;
   // Each case starts from the same retained snapshots (an overlapping and a shorter window), then opens the page anew.
   const seeded = await fixture.reset();
   await page.reload({waitUntil: 'networkidle'});
@@ -57,7 +51,7 @@ export async function exercisePeriodComparison({page, site, locale, result, chec
   await choices.waitFor({state: 'visible', timeout: 15000});
   assert.equal(
     (await page.locator('#snapshot-compare h2').innerText()).trim(),
-    text('Compare periods'),
+    'Compare periods',
     'The comparison section is in the page language',
   );
   const beforeCompare = site.counts();
@@ -77,14 +71,14 @@ export async function exercisePeriodComparison({page, site, locale, result, chec
   assert.equal(listed[0].value, '', 'Nothing is chosen without an explicit option');
   const paired = listed.find(option => option.value === envelope.data.comparison.baseline_id);
   assert.ok(paired && paired.selected && !paired.disabled, JSON.stringify(listed));
-  assert.ok(paired.text.includes(text('previous equal window')));
+  assert.ok(paired.text.includes('previous equal window'));
   for (const [key, reason] of [
     ['overlap', 'The baseline must end before the current window starts.'],
     ['shorter', 'The windows have different lengths.'],
   ]) {
     const option = listed.find(o => o.value === seeded[key]);
     assert.ok(option?.disabled, key + ' is offered disabled: ' + JSON.stringify(listed));
-    assert.ok(option.text.includes(text(reason)), key + ' names its reason: ' + option.text);
+    assert.ok(option.text.includes(reason), key + ' names its reason: ' + option.text);
   }
   assert.equal(
     listed.filter(o => o.value && !o.disabled).length,
@@ -95,40 +89,35 @@ export async function exercisePeriodComparison({page, site, locale, result, chec
   const headers = await table.locator('thead th').allInnerTexts();
   assert.equal(headers.length, 7, JSON.stringify(headers));
   const rowText = async name =>
-    plain(await table.locator('tbody tr').filter({hasText: name}).innerText()).replace(/\s+/g, ' ');
+    (await table.locator('tbody tr').filter({hasText: name}).innerText()).replace(/\s+/g, ' ');
   const first = await rowText('Spring <sale> العربية'),
     second = await rowText('Second campaign');
   for (const expected of [
     '170.30',
-    text('Earlier: {value}').replace('{value}', ''),
+    'Earlier: {value}'.replace('{value}', ''),
     '100.10',
-    text('Change:'),
+    'Change:',
     '70.20',
     '+70.13%',
     '-10',
     '-20%',
     '+20%',
   ])
-    assert.ok(first.includes(plain(expected).trim()), 'First row shows ' + expected + ': ' + first);
+    assert.ok(first.includes(expected.trim()), 'First row shows ' + expected + ': ' + first);
   // A zero earlier value has no percentage, and a ratio with an unknown side is unavailable, never zero.
   assert.ok(second.includes('12.50') && second.includes('—'), second);
-  assert.ok(second.includes(text('Unavailable')), second);
+  assert.ok(second.includes('Unavailable'), second);
   const noPercent = table.locator('tbody tr').filter({hasText: 'Second campaign'}).locator('span[title]').first();
-  assert.equal(await noPercent.getAttribute('title'), text('The earlier value is zero, so there is no percentage.'));
+  assert.equal(await noPercent.getAttribute('title'), 'The earlier value is zero, so there is no percentage.');
   // Native names stay literal and take their own direction.
   const name = table.locator('tbody th span[data-native]').first();
   assert.equal(await name.getAttribute('dir'), 'auto');
   assert.equal(await name.innerText(), 'Spring <sale> العربية');
   const view = page.locator('#snapshot-compare-result');
-  assert.ok(
-    plain(await view.innerText()).includes(text('Not compared:')),
-    'Reach is named as not compared over seven days',
-  );
-  assert.ok(
-    plain(await view.innerText()).includes(text('Not additive across days; compared only for single-day windows')),
-  );
+  assert.ok((await view.innerText()).includes('Not compared:'), 'Reach is named as not compared over seven days');
+  assert.ok((await view.innerText()).includes('Not additive across days; compared only for single-day windows'));
   const onlyEarlier = view.locator('details > summary').filter({
-    hasText: text('{count} entity only in the earlier window').replace('{count}', '').trim(),
+    hasText: '{count} entity only in the earlier window'.replace('{count}', '').trim(),
   });
   assert.equal(await onlyEarlier.count(), 1, 'The campaign of the earlier window only is listed, not counted as zero');
   await onlyEarlier.click();

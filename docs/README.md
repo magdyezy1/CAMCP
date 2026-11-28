@@ -124,7 +124,7 @@ it and writes the stub.
 ### Acceptance runbooks
 
 - [AI-client interoperability matrix](acceptance/CLIENT-INTEROP.md)
-- [Assistive-technology acceptance: screen readers and touch, English and Arabic](acceptance/ASSISTIVE-TECHNOLOGY.md)
+- [Assistive-technology acceptance: screen readers and touch](acceptance/ASSISTIVE-TECHNOLOGY.md)
 - [Provider programs: LinkedIn Media Planning, Audience Insights and Display & Video 360](acceptance/PROVIDER-PROGRAMS.md)
 - [Read acceptance: measurement, TikTok, Reddit value unit, X placement](acceptance/READ-ACCEPTANCE.md)
 - [Round 2 Task 12: owner read acceptance](acceptance/ROUND2-TASK12-READ-ACCEPTANCE.md)
