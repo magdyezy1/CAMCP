@@ -795,7 +795,7 @@ receives the same data. A snapshot from before charts, and every v3 snapshot, ha
   never share one (the later takes the next free hue). Paper and forced colours add a stripe or dot texture, and every chart
   has a table.
 - **The sentence.** One takeaway from the data, no model: `{key, params, text}`, said through the artifact
-  catalogue (Arabic in the same commit).
+  locale (src/report-localization.ts: the English words are the keys).
 - **Reading.** `get` returns `charts` only with `include:{charts:true}` (about 6 KB for the audit's three-level TikTok
   report), and `list` and `compare_candidates` never. A key figure's change since the previous period is read at `get` time
   from the linked baseline (`comparison.baseline_id`, through `comparisonEligibility` and `compareSnapshots`, because the
@@ -805,7 +805,7 @@ receives the same data. A snapshot from before charts, and every v3 snapshot, ha
 - **Where.** The report results page (a drawn trend replaces the small spend line on each summary card), the **Charts**
   section of the PDF (the first 24, each with picture, notes and table) and `chartSvg` for round 3's HTML report. A picture
   has one tab stop: the arrow keys, Home and End move between marks, hover and focus show a tooltip, Escape dismisses it, and
-  **Show table** opens a real table (`aria-expanded`). In an Arabic report file the layout mirrors; time stays left to right in Latin digits.
+  **Show table** opens a real table (`aria-expanded`).
 - **Rendered checks.** The `granular-reporting` kind of the [browser qualification](LOCAL-BROWSER-QA.md) reads the charts of
   the run it made, then a snapshot with a chart of every shape, in both themes at four widths: the palette as
   painted, every label inside its picture, keyboard, tooltip, table, paper textures and axe.
@@ -852,8 +852,7 @@ Formats change how a cell shows, not what it holds; which cells are numbers is d
 [numbers in files](#levels-coverage-and-failures-in-a-v4-snapshot). A trailing **Recommendation basis**
 column states what each recommendation rests on (its row or the entity's whole window, as-of time and validity,
 confidence and limitations; advisory only); CSV and Excel include it too, always: the version 1 rollback below covers
-Sheets deliveries only. The basis sentences are English in every artifact, including `?language=ar` Excel files, where
-only the column header is translated (like the recommendation reasons). The tab carries `amcp_table_version` developer
+Sheets deliveries only. The basis sentences are English in every artifact. The tab carries `amcp_table_version` developer
 metadata `"2"` and, once, a warning-only protected range (when AMCP creates the tab, or on the first version 2 delivery
 to an existing tab that has no protection): a collaborator who edits the tab is warned that AMCP replaces it on every
 delivery. A protection its users remove is not added again. A delivery first sent under the earlier unmarked layout

@@ -64,7 +64,7 @@ clear the table. The source-details panel includes account checks, per-page evid
 available. Labels keep native names and values unchanged.
 
 Use **Download all rows as Excel** for all retained mapped rows, totals, mappings, measurement settings and
-selected source hashes. Choose English or Arabic explicitly for the file; it defaults to English. Native headers and
+selected source hashes. The file is English (an old `?language=ar` link still works). Native headers and
 cell values remain unchanged. Numeric values are text to retain precision; missing
 values stay blank and coverage distinguishes unknown from unmapped. Downloads recheck current session/account
 access and report revision after generation. They make no provider request and do not save a binary copy.
@@ -160,7 +160,7 @@ campaign rows cannot, through the same verified collectors:
 | `meta_campaign_country`    | campaign × country × day                              | `native_country`                                        |
 | `meta_campaign_placement`  | campaign × publisher platform × placement × day       | `native_publisher_platform`, `native_platform_position` |
 
-Values stay the literal provider values (never translated or merged) in the table, row search and English and Arabic
+Values stay the literal provider values (never translated or merged) in the table, row search and the
 Excel exports. A value outside the documented native set (Google's AdNetworkType enum; Meta's age buckets, genders,
 publisher platforms, ISO country codes or `unknown`, and lower-case placement names), a duplicate bucket/day row, an
 unrequested breakdown field, an extra segment or a Performance Max term outside a `PERFORMANCE_MAX` campaign or under a
@@ -330,7 +330,7 @@ presets require campaign_id. Omit swipe/view attribution windows. Generated defi
 incompatible purchase and native-form evidence cannot reconcile. Missing counts stay unknown. Lead quality,
 off-platform attribution and historical creative assignments are not established by this capture.
 
-Inspect/search/page retained rows or download all rows with an explicit English or Arabic file language. Parent-scoped
+Inspect/search/page retained rows or download all rows as an English Excel file. Parent-scoped
 downloads include original campaign identity and retained parent/account/page hashes, without native request
 bodies. Creative library linked-ad performance separately offers compatible retained purchase or native-form
 snapshots for exact verified ad IDs; metric labels distinguish otherwise identical saved names. It makes no
@@ -371,7 +371,7 @@ qualification](../records/DELIVERY-2026-10-05-GOOGLE-KEYWORD-EVIDENCE.md).
 
 ### Readable saved-report controls
 
-Retained row search, Rows per page, direct page choice and Excel language now use readable labels/type,
+Retained row search, Rows per page and direct page choice now use readable labels/type,
 roomier fields and visible keyboard focus. Search/actions wrap into a phone layout; original values,
 source identity, complete totals and every-row Excel remain. See [measurement and scope](../records/DELIVERY-2026-10-05-EVIDENCE-CONTROL-LAYOUT.md).
 
