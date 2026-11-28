@@ -1013,10 +1013,6 @@
       "codeless": 0,
       "bare": 2
     },
-    "tests/website-catalog-loading.test.mjs": {
-      "codeless": 0,
-      "bare": 2
-    },
     "tests/website.test.ts": {
       "codeless": 0,
       "bare": 9
