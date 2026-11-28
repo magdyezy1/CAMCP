@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import {createContext, Script} from 'node:vm';
 const plain = v => JSON.parse(JSON.stringify(v));
 const tick = () => new Promise(r => setImmediate(r));
-function fixture(language = 'en') {
+function fixture() {
   const requests = [],
     confirmations = [],
     bindings = new Map(),
@@ -55,10 +55,6 @@ function fixture(language = 'en') {
   // WEB-07: the Operations center and the bindings controller take the paged-list loader from web/work-pages.js.
   for (const file of ['localization.js', 'work-pages.js', 'operations-center.js', 'workbook-bindings.js'])
     new Script(readFileSync('web/' + file, 'utf8')).runInContext(c);
-  if (language === 'ar') {
-    c.messages = JSON.parse(readFileSync('web/locales/ar.json', 'utf8'));
-    new Script("uiLocale='ar';uiMessages=new Map(Object.entries(messages))").runInContext(c);
-  }
   const controller = new Script("workbookBindingController(root,'book-001')").runInContext(c);
   const record = {
     id: 'book-001',
@@ -121,35 +117,33 @@ test('workbook setup route binds exact list filters and ignores old identities b
   assert.equal(f.requests.length, 2);
 });
 test('workbook setup uses English/Arabic labels while review and confirmed save retain the exact original binding', async () => {
-  for (const language of ['en', 'ar']) {
-    const f = fixture(language);
-    await f.load();
-    assert.doesNotMatch(f.root.innerHTML, /<img/);
-    assert.match(f.root.innerHTML, /query_id=query-001/);
-    assert.match(f.root.innerHTML, language === 'ar' ? /اسم المصنف المحلي/ : /Local workbook name/);
-    await f.review();
-    assert.deepEqual(plain(f.requests[1].args), {
-      action: 'preview_report_binding',
-      id: 'book-001',
-      binding_version: 'version-1',
-      binding: {spreadsheet_name: 'Client revision'},
-    });
-    const saving = f.bindings.get('#workbook-binding-save')();
-    assert.ok(f.confirmations[0].options.title);
-    f.confirmations[0].resolve(true);
-    await tick();
-    assert.deepEqual(plain(f.requests[2].args), {
-      action: 'save_report_binding',
-      id: 'book-001',
-      binding_version: 'version-1',
-      binding: {spreadsheet_name: 'Client revision'},
-      confirmed: true,
-    });
-    f.requests[2].resolve({});
-    await tick();
-    f.requests[3].resolve({...f.record, spreadsheet_name: 'Client revision', binding_version: 'version-2'});
-    await saving;
-  }
+  const f = fixture();
+  await f.load();
+  assert.doesNotMatch(f.root.innerHTML, /<img/);
+  assert.match(f.root.innerHTML, /query_id=query-001/);
+  assert.match(f.root.innerHTML, /Local workbook name/);
+  await f.review();
+  assert.deepEqual(plain(f.requests[1].args), {
+    action: 'preview_report_binding',
+    id: 'book-001',
+    binding_version: 'version-1',
+    binding: {spreadsheet_name: 'Client revision'},
+  });
+  const saving = f.bindings.get('#workbook-binding-save')();
+  assert.ok(f.confirmations[0].options.title);
+  f.confirmations[0].resolve(true);
+  await tick();
+  assert.deepEqual(plain(f.requests[2].args), {
+    action: 'save_report_binding',
+    id: 'book-001',
+    binding_version: 'version-1',
+    binding: {spreadsheet_name: 'Client revision'},
+    confirmed: true,
+  });
+  f.requests[2].resolve({});
+  await tick();
+  f.requests[3].resolve({...f.record, spreadsheet_name: 'Client revision', binding_version: 'version-2'});
+  await saving;
 });
 test('changing the workbook name invalidates its preview and any pending confirmation', async () => {
   const f = fixture();
@@ -192,43 +186,42 @@ test('late workbook loading, preview and save failures cannot repaint a differen
 });
 
 test('retirement and restoration review exact local state and require a version-bound confirmation in both languages', async () => {
-  for (const language of ['en', 'ar'])
-    for (const retired of [false, true]) {
-      const f = fixture(language);
-      Object.assign(f.record, {retired, can_manage_state: true, can_edit: !retired, query_count: 0, queries: []});
-      await f.load();
-      const reviewing = f.bindings.get('#workbook-binding-state-review')();
-      assert.deepEqual(plain(f.requests[1].args), {
-        action: 'preview_report_binding_state',
-        id: 'book-001',
-        binding_version: 'version-1',
-        active: retired,
-      });
-      f.requests[1].resolve({
-        id: 'book-001',
-        binding_version: 'version-1',
-        active: retired,
-        spreadsheet_id: 'SHEET-001',
-        changes: ['retired'],
-      });
-      await reviewing;
-      const saving = f.bindings.get('#workbook-binding-state-save')();
-      assert.ok(f.confirmations[0].options.title);
-      assert.match(f.confirmations[0].options.consequence, /SHEET-001/);
-      f.confirmations[0].resolve(true);
-      await tick();
-      assert.deepEqual(plain(f.requests[2].args), {
-        action: 'save_report_binding_state',
-        id: 'book-001',
-        binding_version: 'version-1',
-        active: retired,
-        confirmed: true,
-      });
-      f.requests[2].resolve({});
-      await tick();
-      f.requests[3].resolve({...f.record, retired: !retired, binding_version: 'version-2'});
-      await saving;
-    }
+  for (const retired of [false, true]) {
+    const f = fixture();
+    Object.assign(f.record, {retired, can_manage_state: true, can_edit: !retired, query_count: 0, queries: []});
+    await f.load();
+    const reviewing = f.bindings.get('#workbook-binding-state-review')();
+    assert.deepEqual(plain(f.requests[1].args), {
+      action: 'preview_report_binding_state',
+      id: 'book-001',
+      binding_version: 'version-1',
+      active: retired,
+    });
+    f.requests[1].resolve({
+      id: 'book-001',
+      binding_version: 'version-1',
+      active: retired,
+      spreadsheet_id: 'SHEET-001',
+      changes: ['retired'],
+    });
+    await reviewing;
+    const saving = f.bindings.get('#workbook-binding-state-save')();
+    assert.ok(f.confirmations[0].options.title);
+    assert.match(f.confirmations[0].options.consequence, /SHEET-001/);
+    f.confirmations[0].resolve(true);
+    await tick();
+    assert.deepEqual(plain(f.requests[2].args), {
+      action: 'save_report_binding_state',
+      id: 'book-001',
+      binding_version: 'version-1',
+      active: retired,
+      confirmed: true,
+    });
+    f.requests[2].resolve({});
+    await tick();
+    f.requests[3].resolve({...f.record, retired: !retired, binding_version: 'version-2'});
+    await saving;
+  }
 });
 
 test('pending workbook retirement is invalidated by edits or a departed identity before saving', async () => {

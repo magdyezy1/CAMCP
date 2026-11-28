@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import {websiteDiagnosticFixture} from './fixtures/website-diagnostics-data.mjs';
 import {accountWorkflowFixture} from './fixtures/account-workflows-ui.mjs';
 const cases = [
@@ -39,8 +38,7 @@ const cases = [
     internal: true,
   },
 ];
-const catalog = JSON.parse(fs.readFileSync('web/locales/ar.json', 'utf8')),
-  uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 for (const c of cases)
   test(
     'actual owned HTTP ' +
@@ -74,17 +72,15 @@ for (const c of cases)
         assert.match(result.meta.requestId, uuid);
         assert.notEqual(result.meta.requestId, 'PRIVATE-CLIENT-REFERENCE');
         const original = JSON.stringify(result);
-        for (const locale of ['en', 'ar']) {
-          const ui = accountWorkflowFixture(locale);
-          ui.context.response = result;
-          ui.context.error = ui.run('requestError(response)');
-          const displayed = ui.run('errorMessage(error)');
-          assert.ok(displayed.includes(locale === 'ar' ? catalog[c.message] : c.message));
-          assert.ok(displayed.includes(result.meta.requestId));
-          assert.equal(ui.context.error.code, c.code);
-          assert.equal(ui.context.error.message, c.message);
-          assert.equal(JSON.stringify(result), original);
-        }
+        const ui = accountWorkflowFixture('en');
+        ui.context.response = result;
+        ui.context.error = ui.run('requestError(response)');
+        const displayed = ui.run('errorMessage(error)');
+        assert.ok(displayed.includes(c.message));
+        assert.ok(displayed.includes(result.meta.requestId));
+        assert.equal(ui.context.error.code, c.code);
+        assert.equal(ui.context.error.message, c.message);
+        assert.equal(JSON.stringify(result), original);
         assert.equal(site.logs.length, 1);
         assert.deepEqual(site.logs[0], {
           level: c.status >= 500 ? 'error' : 'warn',

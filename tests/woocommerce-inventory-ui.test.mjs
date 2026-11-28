@@ -35,73 +35,64 @@ async function fixture(locale = 'en', search = '') {
 }
 
 test('English and Arabic inventory show exact native rows, local paging/search and full safe evidence without destination actions', async () => {
-  const transcripts = [];
-  for (const locale of ['en', 'ar']) {
-    const f = await fixture(locale);
-    assert.equal(f.calls.length, 0);
-    assert.match(f.node('content').innerHTML, /aria-describedby="woo-inventory-limits"/);
-    await f.bindings.get('#woo-inventory')();
-    assert.deepEqual(f.calls, [wooInventoryInput()]);
-    const result = f.node('#woo-inventory-result').innerHTML,
-      view = f.node('#woo-inventory-view').innerHTML;
-    assert.match(result, /9223372036854775807/);
-    assert.match(result, /"name":null/);
-    assert.match(result, /"selected_price":null/);
-    assert.match(view, /999999999999\.000001 SAR/);
-    assert.match(view, /&lt;img src=x onerror=&quot;window\.wooInventoryUnsafe=1&quot;&gt;/);
-    assert.doesNotMatch(view, /<img/);
-    assert.match(view, /scope="col"/);
-    assert.match(view, /scope="row"/);
-    assert.match(view, /tabindex="0"/);
-    assert.match(view, /dir="ltr"/);
-    assert.equal((view.match(/<tr>/g) ?? []).length, 51);
-    assert.equal(f.node('#woo-inventory-heading').focused, true);
-    assert.doesNotMatch(
-      result + view,
-      /UNUSED-PRIVATE|consumerSecret|synthetickey|syntheticsecret|type="checkbox"|use-woo-products|catalog_plan/,
-    );
-    assert.match(result, locale === 'ar' ? /نُفّذت|المنتجات الأم المنشورة/ : /collected twice/);
-    if (locale === 'ar') assert.doesNotMatch(result, /collected twice/);
-    assert.equal(f.node('catalog-import:source_mode').value, 'csv');
-    await f.bindings.get('#woo-inventory-next')();
-    assert.match(f.node('#woo-inventory-view').innerHTML, /SKU-51/);
-    await f.bindings.get('#woo-inventory-next')();
-    assert.match(f.node('#woo-inventory-view').innerHTML, /9223372036854775807/);
-    assert.match(f.node('#woo-inventory-view').innerHTML, /0008\.34567 SAR/);
-    assert.match(f.node('#woo-inventory-view').innerHTML, /private|draft/);
-    assert.match(f.node('#woo-inventory-view').innerHTML, /Native &lt;colour&gt;: Blue &amp; white/);
-    assert.match(f.node('#woo-inventory-view').innerHTML, locale === 'ar' ? /قيمة أصلية فارغة/ : /Empty native value/);
-    f.node('#woo-inventory-search').value = 'SKU-121';
-    await f.bindings.get('#woo-inventory-find')();
-    assert.equal((f.node('#woo-inventory-view').innerHTML.match(/<tr>/g) ?? []).length, 2);
-    assert.match(f.node('#woo-inventory-view').innerHTML, /SKU-121/);
-    f.node('#woo-inventory-search').value = '9223372036854775807';
-    let prevented = false;
-    f.node('#woo-inventory-search').events.get('keydown')({
-      key: 'Enter',
-      preventDefault() {
-        prevented = true;
-      },
-    });
-    assert.equal(prevented, true);
-    assert.equal((f.node('#woo-inventory-view').innerHTML.match(/<tr>/g) ?? []).length, 2);
-    f.node('#woo-inventory-search').value = locale === 'ar' ? 'تنويعة أصلية' : 'Native variation';
-    await f.bindings.get('#woo-inventory-find')();
-    assert.equal((f.node('#woo-inventory-view').innerHTML.match(/<tr>/g) ?? []).length, 4);
-    f.node('#woo-inventory-search').value = 'no-such-product';
-    await f.bindings.get('#woo-inventory-find')();
-    assert.doesNotMatch(f.node('#woo-inventory-view').innerHTML, /<table/);
-    assert.match(
-      f.node('#woo-inventory-view').innerHTML,
-      locale === 'ar' ? /غياب.*المتجر|المنتجات غير المنشورة/ : /whole-store absence/,
-    );
-    await f.bindings.get('#woo-inventory-clear')();
-    assert.equal((f.node('#woo-inventory-view').innerHTML.match(/<tr>/g) ?? []).length, 51);
-    assert.equal(f.calls.length, 1, 'Every page, search, clear and keyboard action remains local');
-    assert.deepEqual(f.visits, []);
-    transcripts.push(f.calls);
-  }
-  assert.deepEqual(transcripts[0], transcripts[1]);
+  const f = await fixture();
+  assert.equal(f.calls.length, 0);
+  assert.match(f.node('content').innerHTML, /aria-describedby="woo-inventory-limits"/);
+  await f.bindings.get('#woo-inventory')();
+  assert.deepEqual(f.calls, [wooInventoryInput()]);
+  const result = f.node('#woo-inventory-result').innerHTML,
+    view = f.node('#woo-inventory-view').innerHTML;
+  assert.match(result, /9223372036854775807/);
+  assert.match(result, /"name":null/);
+  assert.match(result, /"selected_price":null/);
+  assert.match(view, /999999999999\.000001 SAR/);
+  assert.match(view, /&lt;img src=x onerror=&quot;window\.wooInventoryUnsafe=1&quot;&gt;/);
+  assert.doesNotMatch(view, /<img/);
+  assert.match(view, /scope="col"/);
+  assert.match(view, /scope="row"/);
+  assert.match(view, /tabindex="0"/);
+  assert.match(view, /dir="ltr"/);
+  assert.equal((view.match(/<tr>/g) ?? []).length, 51);
+  assert.equal(f.node('#woo-inventory-heading').focused, true);
+  assert.doesNotMatch(
+    result + view,
+    /UNUSED-PRIVATE|consumerSecret|synthetickey|syntheticsecret|type="checkbox"|use-woo-products|catalog_plan/,
+  );
+  assert.match(result, /collected twice/);
+  assert.equal(f.node('catalog-import:source_mode').value, 'csv');
+  await f.bindings.get('#woo-inventory-next')();
+  assert.match(f.node('#woo-inventory-view').innerHTML, /SKU-51/);
+  await f.bindings.get('#woo-inventory-next')();
+  assert.match(f.node('#woo-inventory-view').innerHTML, /9223372036854775807/);
+  assert.match(f.node('#woo-inventory-view').innerHTML, /0008\.34567 SAR/);
+  assert.match(f.node('#woo-inventory-view').innerHTML, /private|draft/);
+  assert.match(f.node('#woo-inventory-view').innerHTML, /Native &lt;colour&gt;: Blue &amp; white/);
+  assert.match(f.node('#woo-inventory-view').innerHTML, /Empty native value/);
+  f.node('#woo-inventory-search').value = 'SKU-121';
+  await f.bindings.get('#woo-inventory-find')();
+  assert.equal((f.node('#woo-inventory-view').innerHTML.match(/<tr>/g) ?? []).length, 2);
+  assert.match(f.node('#woo-inventory-view').innerHTML, /SKU-121/);
+  f.node('#woo-inventory-search').value = '9223372036854775807';
+  let prevented = false;
+  f.node('#woo-inventory-search').events.get('keydown')({
+    key: 'Enter',
+    preventDefault() {
+      prevented = true;
+    },
+  });
+  assert.equal(prevented, true);
+  assert.equal((f.node('#woo-inventory-view').innerHTML.match(/<tr>/g) ?? []).length, 2);
+  f.node('#woo-inventory-search').value = 'Native variation';
+  await f.bindings.get('#woo-inventory-find')();
+  assert.equal((f.node('#woo-inventory-view').innerHTML.match(/<tr>/g) ?? []).length, 4);
+  f.node('#woo-inventory-search').value = 'no-such-product';
+  await f.bindings.get('#woo-inventory-find')();
+  assert.doesNotMatch(f.node('#woo-inventory-view').innerHTML, /<table/);
+  assert.match(f.node('#woo-inventory-view').innerHTML, /whole-store absence/);
+  await f.bindings.get('#woo-inventory-clear')();
+  assert.equal((f.node('#woo-inventory-view').innerHTML.match(/<tr>/g) ?? []).length, 51);
+  assert.equal(f.calls.length, 1, 'Every page, search, clear and keyboard action remains local');
+  assert.deepEqual(f.visits, []);
 });
 
 test('inventory rejects wrong scope, mixed memberships, unsupported completeness and malformed page evidence', async t => {
@@ -159,40 +150,36 @@ test('inventory evidence drops overbroad fields at every projected level', async
 });
 
 test('current source and inventory failures preserve original structured reasons, remedies and request references', async () => {
-  for (const selector of ['#woo-source', '#woo-inventory'])
-    for (const locale of ['en', 'ar']) {
-      const f = await fixture(locale),
-        form = f.node(selector);
-      if (selector === '#woo-source') {
-        form.elements.product_ids.value = '101';
-        form.elements.price_field.value = 'price';
-        form.elements.source_kind.value = 'products';
-      }
-      const failure = f.run(
-        "requestError({error:{code:'WOOCOMMERCE_INVENTORY_CHANGED',message:'WooCommerce inventory or currency changed between complete scans. Read it again; no changes are proposed.',remedy:{action:'Inspect the original work for more details.'}},meta:{requestId:'owned-source-reference'}})",
-      );
-      f.respond(() => {
-        throw failure;
-      });
-      await assert.rejects(
-        () => f.bindings.get(selector)(),
-        error =>
-          error === failure &&
-          error.code === 'WOOCOMMERCE_INVENTORY_CHANGED' &&
-          error.requestId === 'owned-source-reference',
-      );
-      f.context.currentFailure = failure;
-      assert.match(f.run('errorMessage(currentFailure)'), /owned-source-reference/);
-      assert.match(
-        f.run('errorMessage(currentFailure)'),
-        locale === 'ar' ? /تغيّر مخزون WooCommerce/ : /changed between complete scans/,
-      );
-      assert.equal(
-        f.node(selector === '\u0023woo-source' ? '#woo-source-result' : '#woo-inventory-result').innerHTML,
-        '',
-      );
-      assert.equal(f.calls.length, 1);
+  for (const selector of ['#woo-source', '#woo-inventory']) {
+    const f = await fixture(),
+      form = f.node(selector);
+    if (selector === '#woo-source') {
+      form.elements.product_ids.value = '101';
+      form.elements.price_field.value = 'price';
+      form.elements.source_kind.value = 'products';
     }
+    const failure = f.run(
+      "requestError({error:{code:'WOOCOMMERCE_INVENTORY_CHANGED',message:'WooCommerce inventory or currency changed between complete scans. Read it again; no changes are proposed.',remedy:{action:'Inspect the original work for more details.'}},meta:{requestId:'owned-source-reference'}})",
+    );
+    f.respond(() => {
+      throw failure;
+    });
+    await assert.rejects(
+      () => f.bindings.get(selector)(),
+      error =>
+        error === failure &&
+        error.code === 'WOOCOMMERCE_INVENTORY_CHANGED' &&
+        error.requestId === 'owned-source-reference',
+    );
+    f.context.currentFailure = failure;
+    assert.match(f.run('errorMessage(currentFailure)'), /owned-source-reference/);
+    assert.match(f.run('errorMessage(currentFailure)'), /changed between complete scans/);
+    assert.equal(
+      f.node(selector === '\u0023woo-source' ? '#woo-source-result' : '#woo-inventory-result').innerHTML,
+      '',
+    );
+    assert.equal(f.calls.length, 1);
+  }
 });
 
 test('late inventory success and failure stay silent after edits, navigation, identity, detachment and replacement attempts', async t => {

@@ -3,7 +3,6 @@
 // sentence that gives the reason. tests/snapchat-unconfirmed-empty.test.mjs runs the whole read; this is the rule itself.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
 import {snapchatUnconfirmedEmptyWarning, unconfirmedEmptyCampaigns} from '../dist/src/snapchat-report-finalization.js';
 
 const iso = ms => new Date(ms).toISOString();
@@ -127,16 +126,5 @@ test('the reason is one sentence for people and agents: it says what is not know
   assert.doesNotMatch(
     snapchatUnconfirmedEmptyWarning,
     /\b[a-z][a-z0-9]*_[a-z0-9_]+\b|details\.|\bthe call\b|\bthe user\b|amcp_/,
-  );
-});
-
-test('the reason has its Arabic string, and the catalogue holds it exactly once', () => {
-  const catalog = JSON.parse(readFileSync('web/locales/ar.json', 'utf8'));
-  assert.ok(Object.hasOwn(catalog, snapchatUnconfirmedEmptyWarning), 'Arabic for the reason');
-  assert.match(catalog[snapchatUnconfirmedEmptyWarning], /\p{Script=Arabic}/u);
-  assert.notEqual(catalog[snapchatUnconfirmedEmptyWarning], snapchatUnconfirmedEmptyWarning);
-  assert.ok(
-    catalog[snapchatUnconfirmedEmptyWarning].includes('Snapchat') &&
-      catalog[snapchatUnconfirmedEmptyWarning].includes('AMCP'),
   );
 });

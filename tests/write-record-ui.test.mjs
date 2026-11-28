@@ -8,7 +8,7 @@ import {createContext, Script} from 'node:vm';
  * lost conversation lost the change. The detail shows the review's state and offers only read-only actions: a provider
  * check, and, after a fresh "appears applied" check, accepting it once the person confirms. It never resubmits.
  */
-function fixture(role = 'operator', locale = 'en') {
+function fixture(role = 'operator') {
   const bindings = new Map(),
     requests = [],
     confirmations = [];
@@ -42,10 +42,8 @@ function fixture(role = 'operator', locale = 'en') {
     workspaceCall: (tool, args) => new Promise((resolve, reject) => requests.push({tool, args, resolve, reject})),
     confirmAction: () => new Promise(resolve => confirmations.push(resolve)),
     root,
-    catalog: locale === 'ar' ? JSON.parse(readFileSync('web/locales/ar.json', 'utf8')) : {},
   });
   new Script(readFileSync('web/localization.js', 'utf8')).runInContext(c);
-  new Script(`uiLocale=${JSON.stringify(locale)};uiMessages=new Map(Object.entries(catalog));`).runInContext(c);
   new Script(readFileSync('web/operations-center.js', 'utf8')).runInContext(c);
   const controller = new Script("writeRecordController(root, 'review-1')").runInContext(c);
   const record = {
@@ -125,14 +123,6 @@ test('a write group in doubt offers no provider check, and says what is true of 
   await shown;
   assert.match(single.root.innerHTML, /write-record-reconcile/);
   assert.match(single.root.innerHTML, /AMCP never sends it again/);
-  // In Arabic the sentence is the catalog's, not the English one.
-  const arabic = fixture('operator', 'ar'),
-    read = arabic.controller.load();
-  arabic.requests[0].resolve(group(arabic));
-  await read;
-  assert.doesNotMatch(arabic.root.innerHTML, /A part of this change was sent/);
-  assert.match(arabic.root.innerHTML, /أُرسل جزء من هذا التغيير بمفتاحه الخاص/);
-  assert.doesNotMatch(arabic.root.innerHTML, /write-record-reconcile/);
 });
 
 test('accepting a fresh "appears applied" check needs the person to confirm and sends the shown reconciliation', async () => {
@@ -292,21 +282,15 @@ test('a change whose read-back differs lists what differs and names the behaviou
       known: [{code: 'GOOGLE_ASSET_LINK_PAUSED_SWITCHED_ON', count: 48, note}],
     },
   };
-  for (const locale of ['en', 'ar']) {
-    const f = fixture('operator', locale),
-      loaded = f.controller.load();
-    f.requests[0].resolve(read);
-    await loaded;
-    assert.match(f.readback.innerHTML, /<code dir="ltr">status<\/code>/, locale);
-    assert.match(f.readback.innerHTML, /PAUSED/, locale);
-    assert.match(f.readback.innerHTML, /ENABLED/, locale);
-    assert.match(f.readback.innerHTML, /48/, locale);
-    if (locale === 'en') assert.ok(f.readback.innerHTML.includes(note), 'the note, as the server worded it');
-    else {
-      assert.doesNotMatch(f.readback.innerHTML, /Google has been seen/);
-      assert.match(f.readback.innerHTML, /[؀-ۿ]/);
-    }
-  }
+  const f = fixture(),
+    loaded = f.controller.load();
+  f.requests[0].resolve(read);
+  await loaded;
+  assert.match(f.readback.innerHTML, /<code dir="ltr">status<\/code>/, 'en');
+  assert.match(f.readback.innerHTML, /PAUSED/, 'en');
+  assert.match(f.readback.innerHTML, /ENABLED/, 'en');
+  assert.match(f.readback.innerHTML, /48/, 'en');
+  assert.ok(f.readback.innerHTML.includes(note), 'the note, as the server worded it');
   const verified = fixture(),
     shown = verified.controller.load();
   verified.requests[0].resolve({

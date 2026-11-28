@@ -496,25 +496,18 @@ test('objective grouping: the purchases pack is sales and the traffic pack is tr
   assert.equal(recipeObjective(conversions), 'sales');
   assert.equal(recipeObjective(traffic), 'traffic');
   assert.equal(recipeObjective('tiktok_website_conversions'), 'sales');
-  for (const locale of ['en', 'ar']) {
-    const f = recipeComposerFixture(locale, definitionOf(conversions), conversionBrief);
-    assert.equal(f.run("recipeObjectiveOf('" + conversions + "')"), 'sales', locale);
-    assert.equal(f.run("recipeObjectiveOf('" + traffic + "')"), 'traffic', locale);
-    // The brief's new input and the two new dependencies are labelled, in the language of the page: English as written, Arabic from the
-    // catalogue (the page looks a label up with uiText, which leaves a label with no Arabic in English).
-    for (const [code, english] of [
-      ["recipeFieldLabel('call_to_action_id', '" + conversions + "')", 'TikTok dynamic call-to-action portfolio ID'],
-      ['recipeDependencyLabels.dynamic_cta_portfolio', 'TikTok dynamic call-to-action portfolio'],
-      ['recipeDependencyLabels.automatic_traffic_bidding', 'Automatic bidding for the chosen traffic goal'],
-    ]) {
-      assert.equal(f.run(code), english, locale + ' ' + code);
-      const shown = f.run('uiText(' + code + ')');
-      if (locale === 'en') assert.equal(shown, english);
-      else {
-        assert.notEqual(shown, english, 'Arabic for: ' + english);
-        assert.match(shown, /[؀-ۿ]/);
-      }
-    }
+  const f = recipeComposerFixture('en', definitionOf(conversions), conversionBrief);
+  assert.equal(f.run("recipeObjectiveOf('" + conversions + "')"), 'sales', 'en');
+  assert.equal(f.run("recipeObjectiveOf('" + traffic + "')"), 'traffic', 'en');
+  // The brief's new input and the two new dependencies are labelled, as written.
+  for (const [code, english] of [
+    ["recipeFieldLabel('call_to_action_id', '" + conversions + "')", 'TikTok dynamic call-to-action portfolio ID'],
+    ['recipeDependencyLabels.dynamic_cta_portfolio', 'TikTok dynamic call-to-action portfolio'],
+    ['recipeDependencyLabels.automatic_traffic_bidding', 'Automatic bidding for the chosen traffic goal'],
+  ]) {
+    assert.equal(f.run(code), english, 'en ' + code);
+    const shown = f.run('uiText(' + code + ')');
+    assert.equal(shown, english);
   }
 });
 

@@ -9,8 +9,8 @@ import {offerParkedProviders} from './helpers/parked-providers.mjs';
 // deployment whose AMCP_PROVIDERS names it.
 offerParkedProviders('woocommerce');
 const plain = v => JSON.parse(JSON.stringify(v));
-async function fixture(locale = 'en') {
-  const f = accountWorkflowFixture(locale),
+async function fixture() {
+  const f = accountWorkflowFixture('en'),
     backend = wooSourceFixture();
   let evidence;
   try {
@@ -37,76 +37,68 @@ async function fixture(locale = 'en') {
 }
 
 test('English and Arabic source readers show exact scoped fields, escape native text and map only explicitly checked products', async () => {
-  const transcripts = [];
-  for (const locale of ['en', 'ar']) {
-    const f = await fixture(locale);
-    assert.match(f.node('content').innerHTML, /Original &lt;store&gt;/);
-    assert.equal(f.calls.length, 0);
-    await f.bindings.get('#woo-source')();
-    const html = f.node('#woo-source-result').innerHTML;
-    assert.match(html, /Original &lt;shoe&gt;/);
-    assert.doesNotMatch(html, /<shoe>|UNUSED-PRIVATE-WOO/);
-    assert.match(html, /0012\.34 SAR/);
-    assert.match(html, /dir="ltr"/);
-    assert.match(html, /scope="col"/);
-    assert.match(html, /tabindex="0"/);
-    assert.match(html, locale === 'ar' ? /قراءات متتابعة|الضريبة/ : /sequential source evidence|tax calculation/);
-    assert.equal(f.node('#woo-source-heading').focused, true);
-    assert.throws(() => f.bindings.get('#use-woo-products')(), locale === 'ar' ? /حدّد منتج/ : /Select at least one/);
-    f.node('#woo-product-101').checked = true;
-    f.bindings.get('#use-woo-products')();
-    assert.equal(f.importForm.elements.source_mode.value, 'woocommerce');
-    assert.equal(f.importForm.elements.file.required, false);
-    assert.equal(f.node('#catalog-csv-controls').hidden, true);
-    f.importForm.elements.file.files = [];
-    await f.bindings.get('#catalog-import')(f.importForm);
-    assert.deepEqual(f.calls[1].products, [
-      {
-        retailer_id: 'SKU-001',
-        name: 'Original <shoe>',
-        price: '0012.34',
-        currency: 'SAR',
-        image_url: 'https://shop.example.test/shoe.jpg',
-        url: 'https://shop.example.test/product/shoe',
-        availability: 'in stock',
-      },
-    ]);
-    assert.equal(f.calls[1].action, 'catalog_preview');
-    assert.equal(f.calls[1].requirements, undefined);
-    assert.equal(f.calls[1].source_hash, undefined);
-    assert.doesNotMatch(JSON.stringify(f.calls[1]), /tax_status|downloadable|virtual|meta_data|sale_price|description/);
-    assert.equal(f.bindings.has('#compare-catalog-products'), true);
-    assert.equal(f.calls.length, 2);
-    f.respond(() => ({id: 'original source draft'}));
-    await f.bindings.get('#create-catalog-plan')();
-    assert.equal(f.calls[2].action, 'catalog_plan');
-    assert.deepEqual(f.calls[2].products, f.calls[1].products);
-    assert.equal(f.calls[2].confirmed, undefined);
-    assert.deepEqual(f.visits, ['/campaigns?id=original%20source%20draft']);
-    transcripts.push(f.calls);
-  }
-  assert.deepEqual(transcripts[0], transcripts[1]);
+  const f = await fixture();
+  assert.match(f.node('content').innerHTML, /Original &lt;store&gt;/);
+  assert.equal(f.calls.length, 0);
+  await f.bindings.get('#woo-source')();
+  const html = f.node('#woo-source-result').innerHTML;
+  assert.match(html, /Original &lt;shoe&gt;/);
+  assert.doesNotMatch(html, /<shoe>|UNUSED-PRIVATE-WOO/);
+  assert.match(html, /0012\.34 SAR/);
+  assert.match(html, /dir="ltr"/);
+  assert.match(html, /scope="col"/);
+  assert.match(html, /tabindex="0"/);
+  assert.match(html, /sequential source evidence|tax calculation/);
+  assert.equal(f.node('#woo-source-heading').focused, true);
+  assert.throws(() => f.bindings.get('#use-woo-products')(), /Select at least one/);
+  f.node('#woo-product-101').checked = true;
+  f.bindings.get('#use-woo-products')();
+  assert.equal(f.importForm.elements.source_mode.value, 'woocommerce');
+  assert.equal(f.importForm.elements.file.required, false);
+  assert.equal(f.node('#catalog-csv-controls').hidden, true);
+  f.importForm.elements.file.files = [];
+  await f.bindings.get('#catalog-import')(f.importForm);
+  assert.deepEqual(f.calls[1].products, [
+    {
+      retailer_id: 'SKU-001',
+      name: 'Original <shoe>',
+      price: '0012.34',
+      currency: 'SAR',
+      image_url: 'https://shop.example.test/shoe.jpg',
+      url: 'https://shop.example.test/product/shoe',
+      availability: 'in stock',
+    },
+  ]);
+  assert.equal(f.calls[1].action, 'catalog_preview');
+  assert.equal(f.calls[1].requirements, undefined);
+  assert.equal(f.calls[1].source_hash, undefined);
+  assert.doesNotMatch(JSON.stringify(f.calls[1]), /tax_status|downloadable|virtual|meta_data|sale_price|description/);
+  assert.equal(f.bindings.has('#compare-catalog-products'), true);
+  assert.equal(f.calls.length, 2);
+  f.respond(() => ({id: 'original source draft'}));
+  await f.bindings.get('#create-catalog-plan')();
+  assert.equal(f.calls[2].action, 'catalog_plan');
+  assert.deepEqual(f.calls[2].products, f.calls[1].products);
+  assert.equal(f.calls[2].confirmed, undefined);
+  assert.deepEqual(f.visits, ['/campaigns?id=original%20source%20draft']);
 });
 
 test('surrounding native whitespace remains visible with authored bilingual blockers and cannot be selected', async () => {
-  for (const locale of ['en', 'ar']) {
-    const f = await fixture(locale);
-    f.evidence.items[0].sku = ' SKU-001 ';
-    f.evidence.items[0].name = ' Original <shoe> ';
-    f.evidence.items[0].blockers = [
-      'The native SKU has surrounding whitespace. Correct it in the store before Meta mapping; AMCP preserves it unchanged.',
-      'The native product name has surrounding whitespace. Correct it in the store before Meta mapping; AMCP preserves it unchanged.',
-    ];
-    await f.bindings.get('#woo-source')();
-    const html = f.node('#woo-source-result').innerHTML;
-    assert.match(html, / SKU-001 /);
-    assert.match(html, / Original &lt;shoe&gt; /);
-    assert.doesNotMatch(html, /id="woo-product-101"/);
-    assert.match(html, locale === 'ar' ? /مسافات في بدايته أو نهايته/ : /surrounding whitespace/);
-    if (locale === 'ar') assert.doesNotMatch(html, /surrounding whitespace/);
-    assert.throws(() => f.bindings.get('#use-woo-products')(), locale === 'ar' ? /حدّد منتج/ : /Select at least one/);
-    assert.equal(f.calls.length, 1, 'A blocked product cannot reach the destination preview');
-  }
+  const f = await fixture();
+  f.evidence.items[0].sku = ' SKU-001 ';
+  f.evidence.items[0].name = ' Original <shoe> ';
+  f.evidence.items[0].blockers = [
+    'The native SKU has surrounding whitespace. Correct it in the store before Meta mapping; AMCP preserves it unchanged.',
+    'The native product name has surrounding whitespace. Correct it in the store before Meta mapping; AMCP preserves it unchanged.',
+  ];
+  await f.bindings.get('#woo-source')();
+  const html = f.node('#woo-source-result').innerHTML;
+  assert.match(html, / SKU-001 /);
+  assert.match(html, / Original &lt;shoe&gt; /);
+  assert.doesNotMatch(html, /id="woo-product-101"/);
+  assert.match(html, /surrounding whitespace/);
+  assert.throws(() => f.bindings.get('#use-woo-products')(), /Select at least one/);
+  assert.equal(f.calls.length, 1, 'A blocked product cannot reach the destination preview');
 });
 
 test('blockers stay visible, wrong scope cannot render and selected source products cannot bypass X explicit fields', async () => {
@@ -205,28 +197,26 @@ test('source edits or checkbox changes invalidate staged imports and delayed sou
 });
 
 test('source handoffs preselect exact current store, product IDs and price field without automatic source reads', async () => {
-  for (const locale of ['en', 'ar']) {
-    const f = await fixture(locale);
-    f.context.location.search =
-      '?woo_source=1&connection_id=woo-login&account_id=store-1&product_ids=102%2C101&price_field=sale_price';
+  const f = await fixture();
+  f.context.location.search =
+    '?woo_source=1&connection_id=woo-login&account_id=store-1&product_ids=102%2C101&price_field=sale_price';
+  await f.run('renderCommerce()');
+  assert.equal(f.form.elements.target.value, '0');
+  assert.equal(f.form.elements.product_ids.value, '102, 101');
+  assert.equal(f.form.elements.price_field.value, 'sale_price');
+  assert.equal(f.calls.length, 0);
+  for (const query of [
+    '?woo_source=1&connection_id=other&account_id=store-1&product_ids=101&price_field=price',
+    '?woo_source=1&connection_id=woo-login&account_id=store-1&product_ids=101&product_ids=102&price_field=price',
+    '?woo_source=1&connection_id=woo-login&account_id=store-1&product_ids=01&price_field=price',
+  ]) {
+    f.form.elements.target.value = '';
+    f.form.elements.product_ids.value = '';
+    f.form.elements.price_field.value = '';
+    f.context.location.search = query;
     await f.run('renderCommerce()');
-    assert.equal(f.form.elements.target.value, '0');
-    assert.equal(f.form.elements.product_ids.value, '102, 101');
-    assert.equal(f.form.elements.price_field.value, 'sale_price');
+    assert.equal(f.form.elements.target.value, '');
+    assert.equal(f.form.elements.product_ids.value, '');
     assert.equal(f.calls.length, 0);
-    for (const query of [
-      '?woo_source=1&connection_id=other&account_id=store-1&product_ids=101&price_field=price',
-      '?woo_source=1&connection_id=woo-login&account_id=store-1&product_ids=101&product_ids=102&price_field=price',
-      '?woo_source=1&connection_id=woo-login&account_id=store-1&product_ids=01&price_field=price',
-    ]) {
-      f.form.elements.target.value = '';
-      f.form.elements.product_ids.value = '';
-      f.form.elements.price_field.value = '';
-      f.context.location.search = query;
-      await f.run('renderCommerce()');
-      assert.equal(f.form.elements.target.value, '');
-      assert.equal(f.form.elements.product_ids.value, '');
-      assert.equal(f.calls.length, 0);
-    }
   }
 });

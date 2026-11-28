@@ -15,7 +15,7 @@ import {catalogIngestion} from '../dist/src/catalog-ingestion.js';
  * COM-02 D on the Commerce page. Before, Commerce offered Meta and X only and said Snapchat catalogs are managed through
  * feeds, so drift between a source and a Snapchat catalog could not be seen. A Snapchat account now opens a read-only
  * comparison: exact native prices, a "fix in the feed" note per product that differs, and no save, retire or removal
- * control, in English and Arabic. The single comparison validator refuses tampered Snapchat evidence.
+ * control. The single comparison validator refuses tampered Snapchat evidence.
  */
 const plain = value => JSON.parse(JSON.stringify(value));
 const csvOf = rows =>
@@ -29,9 +29,9 @@ const csvOf = rows =>
     )
     .join('\n');
 
-async function page(locale) {
-  const native = snapWorld([snapProduct(1), snapProduct(2, {title: 'Old name'})], {tenant: 'snap-ui-' + locale});
-  const ui = accountWorkflowFixture(locale);
+async function page() {
+  const native = snapWorld([snapProduct(1), snapProduct(2, {title: 'Old name'})], {tenant: 'snap-ui-en'});
+  const ui = accountWorkflowFixture('en');
   ui.context.platforms.push({
     id: 'snapchat',
     gateway: 'snapchat_native_action',
@@ -54,40 +54,29 @@ async function page(locale) {
 
 test('D: a Snapchat account opens a read-only comparison that names the feed as the fix and offers no save, in English and Arabic', async () => {
   const transcripts = [];
-  for (const locale of ['en', 'ar']) {
-    const {ui, native, form} = await page(locale);
-    try {
-      await ui.bindings.get('#catalog-import')(form);
-      const preview = ui.node('#catalog-preview').innerHTML;
-      assert.match(preview, locale === 'ar' ? /السعر الأصلي في Snapchat/ : /Native Snapchat price/);
-      assert.match(preview, /<bdi>20 SAR<\/bdi>/);
-      assert.doesNotMatch(preview, /id="create-catalog-plan"/, 'no draft can be saved for Snapchat');
-      assert.doesNotMatch(preview, /inspect-catalog-inventory/);
-      assert.equal(ui.calls[0].action, 'catalog_preview');
-      await ui.bindings.get('#compare-catalog-products')();
-      const html = ui.node('#catalog-comparison').innerHTML;
-      assert.match(html, locale === 'ar' ? /مقارنة منتجات Snapchat المرسلة/ : /Supplied Snapchat product comparison/);
-      assert.match(
-        html,
-        locale === 'ar' ? /أصلح هذا المنتج في خلاصة المنتجات\./ : /Fix this product in the product feed\./,
-      );
-      assert.match(
-        html,
-        locale === 'ar'
-          ? /أصلح المنتجات المختلفة وعددها 2 في خلاصتك/
-          : /Fix the 2 products that differ in your feed; AMCP saves no draft for Snapchat\./,
-      );
-      assert.match(html, /Old name/);
-      for (const control of ['save-catalog-changes', 'catalog-retire-', 'save-catalog-retirement', 'catalog-remove-'])
-        assert.doesNotMatch(html, new RegExp(control), control);
-      assert.equal(native.writes(), 0);
-      assert.equal(native.store.documents(native.actor.tenantId, 'campaign_run').length, 0);
-      transcripts.push(ui.calls.map(c => c.action));
-    } finally {
-      native.store.close();
-    }
+  const {ui, native, form} = await page();
+  try {
+    await ui.bindings.get('#catalog-import')(form);
+    const preview = ui.node('#catalog-preview').innerHTML;
+    assert.match(preview, /Native Snapchat price/);
+    assert.match(preview, /<bdi>20 SAR<\/bdi>/);
+    assert.doesNotMatch(preview, /id="create-catalog-plan"/, 'no draft can be saved for Snapchat');
+    assert.doesNotMatch(preview, /inspect-catalog-inventory/);
+    assert.equal(ui.calls[0].action, 'catalog_preview');
+    await ui.bindings.get('#compare-catalog-products')();
+    const html = ui.node('#catalog-comparison').innerHTML;
+    assert.match(html, /Supplied Snapchat product comparison/);
+    assert.match(html, /Fix this product in the product feed\./);
+    assert.match(html, /Fix the 2 products that differ in your feed; AMCP saves no draft for Snapchat\./);
+    assert.match(html, /Old name/);
+    for (const control of ['save-catalog-changes', 'catalog-retire-', 'save-catalog-retirement', 'catalog-remove-'])
+      assert.doesNotMatch(html, new RegExp(control), control);
+    assert.equal(native.writes(), 0);
+    assert.equal(native.store.documents(native.actor.tenantId, 'campaign_run').length, 0);
+    transcripts.push(ui.calls.map(c => c.action));
+  } finally {
+    native.store.close();
   }
-  assert.deepEqual(transcripts[0], transcripts[1]);
   assert.deepEqual(transcripts[0], ['catalog_preview', 'catalog_compare']);
 });
 

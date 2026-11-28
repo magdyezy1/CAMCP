@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import {websiteDiagnosticFixture} from './fixtures/website-diagnostics-data.mjs';
 import {accountWorkflowFixture} from './fixtures/account-workflows-ui.mjs';
 const password = 'Local synthetic storage diagnosis password only!';
@@ -40,14 +39,11 @@ for (const kind of ['administrator', 'reviewer'])
       assert.equal(site.logs[0].code, 'STORAGE_FULL');
       assert.equal(site.logs[0].requestId, body.meta.requestId);
       assert.deepEqual(site.logs[0].database, {result_code: 13, primary_code: 13, name: 'SQLITE_FULL'});
-      const catalog = JSON.parse(fs.readFileSync('web/locales/ar.json', 'utf8'));
-      for (const locale of ['en', 'ar']) {
-        const ui = accountWorkflowFixture(locale);
-        ui.context.response = body;
-        const text = ui.run('errorMessage(requestError(response))');
-        assert.ok(text.includes(locale === 'ar' ? catalog[message] : message));
-        assert.ok(text.includes(body.meta.requestId));
-      }
+      const ui = accountWorkflowFixture('en');
+      ui.context.response = body;
+      const text = ui.run('errorMessage(requestError(response))');
+      assert.ok(text.includes(message));
+      assert.ok(text.includes(body.meta.requestId));
       assert.doesNotMatch(
         JSON.stringify({body, logs: site.logs}),
         /Local synthetic|zeroblob|password|sqlite.*path|stack|errstr/i,

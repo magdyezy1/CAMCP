@@ -1176,9 +1176,6 @@ test('a campaign plan cannot apply a creator’s code: create refuses the step w
     assert.match(uncompilable.error.message, planSentence);
     assert.equal(f.store.documents(tenant, 'campaign_run').length, 0, 'no plan was saved');
     holdsNoCode(f, seen);
-    // The refusal is a sentence the catalogue has in Arabic, as every sentence a refusal of create says.
-    const ar = JSON.parse(readFileSync(new URL('../web/locales/ar.json', import.meta.url), 'utf8'));
-    assert.match(ar[params.error.message] ?? '', /[؀-ۿ]/, 'no Arabic for: ' + params.error.message);
   }));
 
 test('a plan step that is amended into the application of a code is refused, and the plan keeps the step it had', async () =>

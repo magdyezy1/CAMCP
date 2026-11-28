@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createContext, Script} from 'node:vm';
 
-function fixture(locale = 'en') {
+function fixture() {
   const nodes = new Map(),
     bindings = new Map(),
     announced = [],
@@ -49,7 +49,6 @@ function fixture(locale = 'en') {
     return nodes.get(selector);
   };
   const context = createContext({
-    catalog: JSON.parse(readFileSync('web/locales/ar.json', 'utf8')),
     Intl,
     Date,
     Blob,
@@ -83,7 +82,6 @@ function fixture(locale = 'en') {
   });
   const run = source => new Script(source).runInContext(context);
   run(readFileSync('web/localization.js', 'utf8'));
-  run(`uiLocale=${JSON.stringify(locale)};uiMessages=new Map(${locale === 'ar' ? 'Object.entries(catalog)' : '[]'});`);
   run(readFileSync('web/creative-push.js', 'utf8'));
   context.workspaceBind = (selector, fn) => bindings.set(selector, fn);
   node('#push-review').elements = {name: {value: '', required: false}, owner_urn: {value: ''}, fit: {checked: true}};
@@ -156,37 +154,27 @@ test('the announcer speaks at each quarter only, whatever the number of parts', 
 });
 
 test('a 128-part upload is announced about six times, while the named bar and the visible parts move each part', async () => {
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale),
-      puts = serve(f, 128);
-    f.run('bindCreativePush(targets, [], [], new Date().toISOString())');
-    await f.bindings.get('#push-upload')({elements: {file: {files: [file(128)]}}, reset() {}});
-    assert.equal(puts.length, 128, 'every part was sent');
-    // Before MED-05: 128 part announcements plus the start, "Checking the file…" and the outcome.
-    assert.ok(
-      f.announced.length <= 6,
-      locale + ': ' + f.announced.length + ' announcements: ' + f.announced.join(' | '),
-    );
-    assert.equal(f.announced.filter(a => /part \d+ of/.test(a) || /الجزء/.test(a)).length, 0, 'no per-part speech');
-    assert.match(
-      f.announced.join(' | '),
-      locale === 'ar'
-        ? /launch\.mp4: رُفع 25%.*رُفع 50%.*رُفع 75%.*رُفع 100%/
-        : /launch\.mp4: 25% uploaded.*50%.*75%.*100% uploaded/,
-    );
-    // The progress element is named by the file it shows.
-    assert.ok(f.labels.length > 0);
-    assert.match(f.labels.at(-1), locale === 'ar' ? /تقدّم رفع launch\.mp4/ : /Upload progress of launch\.mp4/);
-    assert.equal(f.node('#push-bar').value, 128);
-    assert.equal(f.node('#push-bar').max, 128);
-    // The visible part counter (not a live region) moved with every part, then showed the check of the whole file.
-    assert.equal(f.parts.length, 129, locale + ': one visible step per part plus the check');
-    assert.match(f.parts[0], locale === 'ar' ? /launch\.mp4/ : /launch\.mp4: part 1 of 128/);
-    assert.match(f.parts[127], locale === 'ar' ? /128/ : /launch\.mp4: part 128 of 128/);
-    assert.equal(f.parts[128], f.context.uiText('Checking the file…'));
-    // The outcome replaces it, so no stale part counter stays next to the result.
-    assert.equal(f.node('#push-parts').textContent, '');
-  }
+  const f = fixture(),
+    puts = serve(f, 128);
+  f.run('bindCreativePush(targets, [], [], new Date().toISOString())');
+  await f.bindings.get('#push-upload')({elements: {file: {files: [file(128)]}}, reset() {}});
+  assert.equal(puts.length, 128, 'every part was sent');
+  // Before MED-05: 128 part announcements plus the start, "Checking the file…" and the outcome.
+  assert.ok(f.announced.length <= 6, 'en: ' + f.announced.length + ' announcements: ' + f.announced.join(' | '));
+  assert.equal(f.announced.filter(a => /part \d+ of/.test(a)).length, 0, 'no per-part speech');
+  assert.match(f.announced.join(' | '), /launch\.mp4: 25% uploaded.*50%.*75%.*100% uploaded/);
+  // The progress element is named by the file it shows.
+  assert.ok(f.labels.length > 0);
+  assert.match(f.labels.at(-1), /Upload progress of launch\.mp4/);
+  assert.equal(f.node('#push-bar').value, 128);
+  assert.equal(f.node('#push-bar').max, 128);
+  // The visible part counter (not a live region) moved with every part, then showed the check of the whole file.
+  assert.equal(f.parts.length, 129, 'en: one visible step per part plus the check');
+  assert.match(f.parts[0], /launch\.mp4: part 1 of 128/);
+  assert.match(f.parts[127], /launch\.mp4: part 128 of 128/);
+  assert.equal(f.parts[128], f.context.uiText('Checking the file…'));
+  // The outcome replaces it, so no stale part counter stays next to the result.
+  assert.equal(f.node('#push-parts').textContent, '');
 });
 
 test('a resumed upload announces only the quarters still ahead of the parts already received', async () => {

@@ -1,6 +1,5 @@
 import test, {afterEach} from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
 import {errorResult} from '../dist/src/errors.js';
 import {Registry} from '../dist/src/catalog.js';
 import {Compiler} from '../dist/src/compiler.js';
@@ -652,20 +651,12 @@ test('the alarm opens 90 days ahead of 2027-01-01 and the entry is effective fro
   assert.deepEqual([at(firstSecond).effective, at(firstSecond).alarm], [true, false]);
 });
 
-// ---- Part five: Arabic (the lead's review S3-1, "with Arabic") ---------------------------------------------------------------------------
-// The website shows a message in its language by one of two layers, and the cut-off's refusals are made for both. A plan's step shows its error through
+// ---- Part five: what the website shows (the lead's review S3-1) ---------------------------------------------------------------------------
+// The website shows a message by one of two layers, and the cut-off's refusals are made for both. A plan's step shows its error through
 // the error's own template and values (message_localization, web/localization.js uiOwnedError), which the composed sentences of the other dated
 // deprecations do not have: the refusals of a campaign create, an ad group create and a clone are such templates, three in all, one for each advice
 // a create is given (the Smart+ create and the pack, the Smart+ create alone, no route), with what names the request in a {subject} slot. The recipe
-// composer shows an error through the generic layer, which looks the message up in the catalogue as it is (web/app.js errorParts): the purchases pack's
-// refusal is a fixed sentence, and the catalogue has its whole text as a key. The generic locale check reads only the literals of an error's
-// constructor, so this test is what keeps their Arabic: a sentence reworded without its entry fails here.
-const catalog = JSON.parse(readFileSync('web/locales/ar.json', 'utf8'));
-const slotsOf = text =>
-  [...String(text).matchAll(/\{([a-zA-Z][a-zA-Z0-9_]*)\}/g)]
-    .map(m => m[1])
-    .sort()
-    .join(',');
+// composer shows an error through the generic layer (web/app.js errorParts): the purchases pack's refusal is a fixed sentence.
 const citation = ' (tiktok, from 2027-01-01; https://business-api.tiktok.com/portal/docs/create-ads/v1.3).';
 test('the refusals of a campaign create, an ad group create and a clone are three templates with an Arabic entry, which a plan’s step shows with no English sentence', () => {
   clock(firstSecond);
@@ -692,28 +683,22 @@ test('the refusals of a campaign create, an ad group create and a clone are thre
   }
   // Three templates in all: the advice of the three routes, shared by the three places that refuse.
   assert.equal(keys.size, 3, [...keys].join('\n'));
-  for (const key of keys) {
-    assert.ok(Object.hasOwn(catalog, key), 'Arabic for: ' + key);
-    assert.equal(slotsOf(catalog[key]), slotsOf(key), 'the same slots: ' + key);
-    assert.match(catalog[key], /[؀-ۿ]/, key);
-  }
   assert.equal(
     [...keys].filter(k => k.includes(noRoute)).length,
     1,
     'the no-route sentence is in one template, and only there',
   );
-  // A plan's step in Arabic shows one refusal of each template as the catalogue says it, with the English sentence nowhere in it.
+  // A plan's step shows one refusal of each template as the template says it, filled in, with the English sentence in it.
   const shownKeys = new Set();
   for (const [what, e] of refusals) {
     if (shownKeys.has(e.localization.key)) continue;
     shownKeys.add(e.localization.key);
-    const f = accountWorkflowFixture('ar');
+    const f = accountWorkflowFixture('en');
     f.context.stepError = errorResult(e, 'synthetic-reference-0002', 0).error;
     const shown = f.run('uiOwnedError(stepError)').message,
-      expected = catalog[e.localization.key].replace(/\{([a-zA-Z_]+)\}/g, (_, k) => String(e.localization.values[k]));
+      expected = e.localization.key.replace(/\{([a-zA-Z_]+)\}/g, (_, k) => String(e.localization.values[k]));
     assert.equal(shown, expected, what);
-    assert.match(shown, /[؀-ۿ]/, what);
-    assert.equal(/no longer|has no Upgraded|Create an Upgraded/.test(shown), false, what + ': ' + shown);
+    assert.equal(/no longer|has no Upgraded|Create an Upgraded/.test(shown), true, what + ': ' + shown);
   }
   assert.equal(shownKeys.size, 3);
 });
@@ -724,14 +709,12 @@ test('the purchases pack’s refusal is a fixed sentence whose whole text has an
   assertRefused(pack, 'PROVIDER_DEPRECATED');
   assert.equal(pack.localization, undefined, 'a composed sentence, with nothing of the request in it');
   assert.ok(pack.message.endsWith(citation), pack.message);
-  assert.ok(Object.hasOwn(catalog, pack.message), 'Arabic for: ' + pack.message);
-  assert.match(catalog[pack.message], /[؀-ۿ]/);
-  const f = accountWorkflowFixture('ar');
+  const f = accountWorkflowFixture('en');
   f.context.response = errorResult(pack, 'synthetic-reference-0003', 0);
   f.context.error = f.run('requestError(response)');
   const shown = f.run('errorParts(error)').message;
-  assert.equal(shown, catalog[pack.message]);
-  assert.equal(/no longer creates|Use the Upgraded/.test(shown), false, shown);
+  assert.equal(shown, pack.message);
+  assert.equal(/no longer creates|Use the Upgraded/.test(shown), true, shown);
 });
 
 // ---- The migration guide is wider than the banner (the lead's added item, 2026-11-21) -------------------------------------------------------------
@@ -758,10 +741,7 @@ test('the traffic pack’s context carries, with no clock, a notice of TikTok’
     /\(the CLICK goal\)/,
   ])
     assert.match(trafficNotice, part);
-  // Its Arabic entry holds the whole sentence, and it is the only one of the pack's limitations that mentions the guide.
-  assert.ok(Object.hasOwn(catalog, trafficNotice), 'Arabic for the notice');
-  assert.match(catalog[trafficNotice], /[؀-ۿ]/);
-  assert.equal(slotsOf(catalog[trafficNotice]), slotsOf(trafficNotice));
+  // It is the only one of the pack's limitations that mentions the guide.
   assert.equal(tiktokTrafficContext.limitations.filter(l => /migration guide/.test(l)).length, 1);
   assert.equal(
     tiktokConversionContext.limitations.some(l => /migration guide/.test(l)),

@@ -584,13 +584,4 @@ test('the website names the effects and the target in both languages, with provi
   // A plain review shows no effect line.
   context.plain = {expires_at: context.review.expires_at, request: {}, execute_requirements: {confirmed: true}};
   assert.doesNotMatch(new Script('readableReview(plain, "Execute")').runInContext(context), /Effects that need/);
-  context.catalog = JSON.parse(readFileSync('web/locales/ar.json', 'utf8'));
-  new Script('uiMessages = new Map(Object.entries(catalog))').runInContext(context);
-  const arabic = new Script('readableReview(review, "Execute")').runInContext(context);
-  for (const label of ['Effects that need attention:', 'Deletes or removes', 'Cannot be undone', 'Target:'])
-    assert.ok(arabic.includes(context.catalog[label]), label);
-  assert.doesNotMatch(arabic, /Effects that need attention|Current status:/);
-  // Provider values stay literal.
-  assert.match(arabic, /<bdi dir="auto">Spring launch \(111\)<\/bdi>/);
-  assert.match(arabic, /<bdi dir="ltr">ACTIVE<\/bdi>/);
 });

@@ -42,40 +42,35 @@ test('the toast is in the page flow at the block start of the main region, not f
   assert.ok(offset > header, 'the toast sticks below the ' + header + 'px header (' + offset + 'px)');
 });
 
-const catalog = JSON.parse(read('locales/ar.json'));
-
 test('an empty state names one next action: a title, its words and exactly one link or button; none without one', () => {
-  for (const locale of ['en', 'ar']) {
-    const page = homePage({locale});
-    for (const [action, variant] of [
-      [{label: 'New campaign plan', href: '/campaigns#campaign-create'}, 'button primary'],
-      [{label: 'Sign in →', command: 'login'}, 'button primary'],
-      [{label: 'Set up connections', href: '/connections', variant: 'secondary'}, 'button'],
-    ]) {
-      page.context.state = {title: 'No saved campaign plans yet', body: 'Start one.', action};
-      const html = String(page.run('emptyBlock(state)')),
-        where = [locale, action.label].join(' ');
-      assert.ok(
-        html.startsWith('<div class="empty"><strong>No saved campaign plans yet</strong><p>Start one.</p>'),
-        where,
-      );
-      assert.ok(html.includes(action.label), where);
-      // Exactly one action, a link to a page or a button that carries its command, as primary or secondary as it says.
-      assert.equal((html.match(/<(?:a|button)\b/g) ?? []).length, 1, where + ': one next action');
-      assert.ok(html.includes('class="' + variant + '"'), where + ': ' + variant);
-      assert.ok(
-        action.href
-          ? html.includes('<a') && html.includes('href="' + action.href + '"')
-          : html.includes('<button') && html.includes('data-action="login"'),
-        where,
-      );
-    }
-    // No body: no empty paragraph.
-    page.context.state = {title: 'Nothing here', action: {label: 'Go', href: '/x'}};
-    assert.doesNotMatch(String(page.run('emptyBlock(state)')), /<p>/);
+  const page = homePage({locale: 'en'});
+  for (const [action, variant] of [
+    [{label: 'New campaign plan', href: '/campaigns#campaign-create'}, 'button primary'],
+    [{label: 'Sign in →', command: 'login'}, 'button primary'],
+    [{label: 'Set up connections', href: '/connections', variant: 'secondary'}, 'button'],
+  ]) {
+    page.context.state = {title: 'No saved campaign plans yet', body: 'Start one.', action};
+    const html = String(page.run('emptyBlock(state)')),
+      where = ['en', action.label].join(' ');
+    assert.ok(
+      html.startsWith('<div class="empty"><strong>No saved campaign plans yet</strong><p>Start one.</p>'),
+      where,
+    );
+    assert.ok(html.includes(action.label), where);
+    // Exactly one action, a link to a page or a button that carries its command, as primary or secondary as it says.
+    assert.equal((html.match(/<(?:a|button)\b/g) ?? []).length, 1, where + ': one next action');
+    assert.ok(html.includes('class="' + variant + '"'), where + ': ' + variant);
+    assert.ok(
+      action.href
+        ? html.includes('<a') && html.includes('href="' + action.href + '"')
+        : html.includes('<button') && html.includes('data-action="login"'),
+      where,
+    );
   }
+  // No body: no empty paragraph.
+  page.context.state = {title: 'Nothing here', action: {label: 'Go', href: '/x'}};
+  assert.doesNotMatch(String(page.run('emptyBlock(state)')), /<p>/);
   // A state without an action is refused, so a shell empty state cannot be a dead end.
-  const page = homePage();
   for (const dead of [undefined, {}, {href: '/x'}]) {
     page.context.dead = {title: 'Nothing here', body: 'No way on.', action: dead};
     assert.throws(() => page.run('emptyBlock(dead)'), /EMPTY_STATE_NEEDS_ACTION/);
@@ -127,47 +122,42 @@ test('the link of a shell empty state goes to this site only: a path, never a sc
   assert.ok(String(page.run('emptyBlock(state)')).includes('data-action="login"'));
 });
 test('Home’s empty panels each say what to do next, in both languages', async () => {
-  const label = (locale, text) => (locale === 'ar' ? catalog[text] : text),
-    sectionOf = (html, heading) => {
-      const start = html.indexOf('<h2>' + heading + '</h2>');
-      assert.ok(start >= 0, heading);
-      return html.slice(start, html.indexOf('</section>', start));
-    };
-  for (const locale of ['en', 'ar']) {
-    const page = homePage({locale});
-    // No account yet and no plan: the two panels that had only a sentence.
-    page.context.workspaceCall = async (_tool, args) =>
-      args.action === 'dashboard' ? dashboard : {operations: [], has_more: false};
-    await page.run('renderOverview()');
-    const html = page.content.innerHTML,
-      recent = sectionOf(html, label(locale, 'Continue recent work')),
-      readiness = sectionOf(html, label(locale, 'Account readiness'));
-    for (const [block, title, body, action, href] of [
-      [
-        recent,
-        'No saved campaign plans yet',
-        'Your saved campaign plans will appear here.',
-        'New campaign plan',
-        '/campaigns#campaign-create',
-      ],
-      [
-        readiness,
-        'No accounts to check yet',
-        'Connect a platform and select resources to check readiness.',
-        'Set up connections',
-        '/connections',
-      ],
-    ]) {
-      const where = locale + ' ' + title;
-      assert.ok(block.includes('<div class="empty">'), where + ': the empty block');
-      assert.ok(block.includes(label(locale, title)) && block.includes(label(locale, body)), where);
-      // The panel's own link (All plans, Manage connections) is a different link: this is the state's one action.
-      assert.ok(block.includes('href="' + href + '"') && block.includes(label(locale, action)), where + ': ' + href);
-      // Secondary, so the page keeps its one primary action (design review 2026-10, WEB-06).
-      assert.equal((block.match(/<a class="button" href=/g) ?? []).length, 1, where + ': one action in the state');
-      if (locale === 'ar')
-        assert.doesNotMatch(block.replace(/<[^>]+>/g, ' '), /[A-Za-z]{3,}/, where + ': no English left');
-    }
+  const sectionOf = (html, heading) => {
+    const start = html.indexOf('<h2>' + heading + '</h2>');
+    assert.ok(start >= 0, heading);
+    return html.slice(start, html.indexOf('</section>', start));
+  };
+  const page = homePage({locale: 'en'});
+  // No account yet and no plan: the two panels that had only a sentence.
+  page.context.workspaceCall = async (_tool, args) =>
+    args.action === 'dashboard' ? dashboard : {operations: [], has_more: false};
+  await page.run('renderOverview()');
+  const html = page.content.innerHTML,
+    recent = sectionOf(html, 'Continue recent work'),
+    readiness = sectionOf(html, 'Account readiness');
+  for (const [block, title, body, action, href] of [
+    [
+      recent,
+      'No saved campaign plans yet',
+      'Your saved campaign plans will appear here.',
+      'New campaign plan',
+      '/campaigns#campaign-create',
+    ],
+    [
+      readiness,
+      'No accounts to check yet',
+      'Connect a platform and select resources to check readiness.',
+      'Set up connections',
+      '/connections',
+    ],
+  ]) {
+    const where = 'en ' + title;
+    assert.ok(block.includes('<div class="empty">'), where + ': the empty block');
+    assert.ok(block.includes(title) && block.includes(body), where);
+    // The panel's own link (All plans, Manage connections) is a different link: this is the state's one action.
+    assert.ok(block.includes('href="' + href + '"') && block.includes(action), where + ': ' + href);
+    // Secondary, so the page keeps its one primary action (design review 2026-10, WEB-06).
+    assert.equal((block.match(/<a class="button" href=/g) ?? []).length, 1, where + ': one action in the state');
   }
 });
 

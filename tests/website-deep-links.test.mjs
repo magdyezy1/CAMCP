@@ -244,7 +244,6 @@ function capture(search) {
   });
   const run = code => new Script(code).runInContext(context);
   run(readFileSync('web/localization.js', 'utf8'));
-  run('uiLocale="en";uiMessages=new Map();');
   const app = readFileSync('web/app.js', 'utf8');
   run(app.slice(app.indexOf('function requestError('), app.indexOf("const content = $('#content')")));
   const source = readFileSync('web/evidence-workflows.js', 'utf8');

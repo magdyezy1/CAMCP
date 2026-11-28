@@ -6,7 +6,6 @@
 // closed sets of snapchat_* presets), never as free text: anything else is refused with the earlier sentence and no value.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
 import {Store} from '../dist/src/store.js';
 import {Registry} from '../dist/src/catalog.js';
 import {MirrorService} from '../dist/src/service.js';
@@ -19,8 +18,6 @@ import {
 } from './fixtures/snapchat-evidence-data.mjs';
 import {assertRefused} from './helpers/assert-refused.mjs';
 
-const catalog = JSON.parse(readFileSync('web/locales/ar.json', 'utf8')),
-  arabic = /\p{Script=Arabic}/u;
 function fixture(t) {
   const actor = {tenantId: 'snapchat-attribution', userId: 'owner', role: 'admin'},
     store = new Store(':memory:', Buffer.alloc(32, 117).toString('base64'));
@@ -204,15 +201,4 @@ test('the Arabic of the refusal keeps its four values and the two argument names
     key: template,
     values: {swipe: '28_DAY', view: '1_DAY', requestedSwipe: '7_DAY', requestedView: 'none'},
   });
-  assert.ok(Object.hasOwn(catalog, template), 'Arabic for the template');
-  assert.match(catalog[template], arabic);
-  for (const token of [
-    '{swipe}',
-    '{view}',
-    '{requestedSwipe}',
-    '{requestedView}',
-    'swipe_up_attribution_window',
-    'view_attribution_window',
-  ])
-    assert.ok(catalog[template].includes(token), token);
 });

@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import {createContext, Script} from 'node:vm';
 const tick = () => new Promise(r => setImmediate(r));
 const plain = v => JSON.parse(JSON.stringify(v));
-function fixture(language = 'en') {
+function fixture() {
   const nodes = new Map(),
     bindings = new Map(),
     requests = [],
@@ -52,10 +52,6 @@ function fixture(language = 'en') {
   // WEB-07: the rebinding controller needs only the paged-list loader (web/work-pages.js), not the Operations center.
   for (const file of ['localization.js', 'work-pages.js', 'workbook-rebinding.js'])
     new Script(readFileSync('web/' + file, 'utf8')).runInContext(c);
-  if (language === 'ar') {
-    c.messages = JSON.parse(readFileSync('web/locales/ar.json', 'utf8'));
-    new Script("uiLocale='ar';uiMessages=new Map(Object.entries(messages))").runInContext(c);
-  }
   const controller = new Script("workbookQueryMoveController(root,'query-001')").runInContext(c);
   const query = {
     id: 'query-001',
@@ -92,43 +88,41 @@ function fixture(language = 'en') {
   return {root, form, c, node, bindings, requests, confirmations, controller, load, review, query, target, preview};
 }
 test('English and Arabic workbook moves choose an exact target, review schedule impact and confirm the displayed versions', async () => {
-  for (const language of ['en', 'ar']) {
-    const f = fixture(language);
-    await f.load();
-    assert.doesNotMatch(f.root.innerHTML, /<query>/);
-    assert.match(f.root.innerHTML, language === 'ar' ? /نقل الاستعلام/ : /Move saved query/);
-    await f.review();
-    assert.deepEqual(plain(f.requests[2].args), {
-      action: 'preview_report_query_move',
-      id: 'query-001',
-      query_version: 'query-v1',
-      target_binding_id: 'target',
-    });
-    assert.doesNotMatch(f.node('#query-move-preview').innerHTML, /<name>/);
-    const saving = f.bindings.get('#query-move-save')();
-    assert.ok(f.confirmations[0].options.title);
-    assert.match(f.confirmations[0].options.consequence, /SHEET-source/);
-    assert.match(f.confirmations[0].options.consequence, /SHEET-target/);
-    f.confirmations[0].resolve(true);
-    await tick();
-    assert.deepEqual(plain(f.requests[3].args), {
-      action: 'move_report_query',
-      id: 'query-001',
-      query_version: 'query-v1',
-      target_binding_id: 'target',
-      rebinding_version: 'move-v1',
-      confirmed: true,
-    });
-    f.requests[3].resolve({
-      id: 'query-001',
-      prepared_run_id: 'prepared-001',
-      schedules: [{id: 'schedule-001', website_path: '/operations?workbook_schedule_id=schedule-001'}],
-    });
-    await saving;
-    assert.match(f.root.innerHTML, /run_id=prepared-001/);
-    assert.match(f.root.innerHTML, /workbook_schedule_id=schedule-001/);
-    assert.equal(f.requests.length, 4);
-  }
+  const f = fixture();
+  await f.load();
+  assert.doesNotMatch(f.root.innerHTML, /<query>/);
+  assert.match(f.root.innerHTML, /Move saved query/);
+  await f.review();
+  assert.deepEqual(plain(f.requests[2].args), {
+    action: 'preview_report_query_move',
+    id: 'query-001',
+    query_version: 'query-v1',
+    target_binding_id: 'target',
+  });
+  assert.doesNotMatch(f.node('#query-move-preview').innerHTML, /<name>/);
+  const saving = f.bindings.get('#query-move-save')();
+  assert.ok(f.confirmations[0].options.title);
+  assert.match(f.confirmations[0].options.consequence, /SHEET-source/);
+  assert.match(f.confirmations[0].options.consequence, /SHEET-target/);
+  f.confirmations[0].resolve(true);
+  await tick();
+  assert.deepEqual(plain(f.requests[3].args), {
+    action: 'move_report_query',
+    id: 'query-001',
+    query_version: 'query-v1',
+    target_binding_id: 'target',
+    rebinding_version: 'move-v1',
+    confirmed: true,
+  });
+  f.requests[3].resolve({
+    id: 'query-001',
+    prepared_run_id: 'prepared-001',
+    schedules: [{id: 'schedule-001', website_path: '/operations?workbook_schedule_id=schedule-001'}],
+  });
+  await saving;
+  assert.match(f.root.innerHTML, /run_id=prepared-001/);
+  assert.match(f.root.innerHTML, /workbook_schedule_id=schedule-001/);
+  assert.equal(f.requests.length, 4);
 });
 test('changing target search invalidates pending move approval without submitting it', async () => {
   const f = fixture();

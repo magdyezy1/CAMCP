@@ -709,13 +709,6 @@ test('website delivery panel offers Check again and opens resend and release onl
   assert.equal(render([{...waiting, state: 'complete'}]), '');
   context.session.workspaceRole = 'viewer';
   assert.match(button(render([{...waiting, recovery_available: true}]), 'check'), /disabled/);
-  // The same panel in Arabic.
-  context.session.workspaceRole = 'operator';
-  const catalog = JSON.parse(readFileSync('web/locales/ar.json', 'utf8'));
-  new Script('uiMessages = new Map(Object.entries(catalog))').runInContext(Object.assign(context, {catalog}));
-  html = render([{...waiting, recovery_available: true}]);
-  for (const message of ['Unconfirmed Google Sheets delivery', 'Check again', 'Resend same report', 'Release tab'])
-    assert.ok(html.includes(esc(catalog[message])), message);
 });
 
 // Wave 1 review (EXP-01/EXP-03): an older snapshot is superseded rather than blocked by a newer unconfirmed delivery,

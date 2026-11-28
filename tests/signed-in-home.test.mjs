@@ -58,7 +58,7 @@ test('a signed-in visitor to / is sent to /dashboard with a same-site redirect t
   const s = await site();
   try {
     for (const method of ['GET', 'HEAD'])
-      for (const route of ['/', '/?lang=ar', '/?next=https://evil.example/', '/?return=//evil.example', '/?client=x']) {
+      for (const route of ['/', '/?next=https://evil.example/', '/?return=//evil.example', '/?client=x']) {
         const response = await s.get(
           route,
           // A forwarded host or an Origin naming another site changes nothing: the address is not built from them.

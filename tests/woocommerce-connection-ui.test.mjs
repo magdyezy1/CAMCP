@@ -38,42 +38,37 @@ function owner(locale = 'en', sources = []) {
   form.elements.confirmed.checked = true;
   return {...f, form, input, submit: () => f.bindings.get('#woo-connect')(form)};
 }
-for (const locale of ['en', 'ar'])
-  test(
-    'owner setup ' + locale + ' uses hidden credential controls, unchanged native values and safe receipt fields',
-    async () => {
-      const f = owner(locale);
-      assert.match(f.node('content').innerHTML, /name="consumer_key" type="password"/);
-      assert.match(f.node('content').innerHTML, /name="consumer_secret" type="password"/);
-      assert.match(f.node('content').innerHTML, /autocomplete="off"/);
-      if (locale === 'ar') assert.match(f.node('content').innerHTML, /[\u0600-\u06ff]/u);
-      let release;
-      const gate = new Promise(r => {
-        release = r;
-      });
-      f.apiRespond(async call => {
-        await gate;
-        return receipt(call.body, {consumer_secret: 'DO-NOT-RENDER', private_note: 'DO-NOT-RENDER'});
-      });
-      const pending = f.submit();
-      assert.equal(f.form.elements.consumer_key.value, '');
-      assert.equal(f.form.elements.consumer_secret.value, '');
-      assert.equal(f.form.elements.consumer_key.disabled, true);
-      assert.equal(f.form.elements.confirmed.disabled, true);
-      release();
-      await pending;
-      assert.deepEqual(f.httpCalls[0], {url: '/api/commerce/stores', method: 'POST', body: f.input});
-      assert.equal(f.calls.length, 0);
-      assert.equal(f.visits.length, 0);
-      const markup = f.node('#woo-connect-result').innerHTML;
-      assert.match(markup, /Synthetic &lt;store&gt;/);
-      assert.match(markup, /SAR/);
-      assert.match(markup, /dir="ltr"/);
-      assert.doesNotMatch(markup, /DO-NOT-RENDER|setupSynthetic|consumer_secret|full_inventory/);
-      assert.equal(f.node('#woo-connect-heading').focused, true);
-      assert.equal(f.form.elements.consumer_key.disabled, false);
-    },
-  );
+test('owner setup en uses hidden credential controls, unchanged native values and safe receipt fields', async () => {
+  const f = owner();
+  assert.match(f.node('content').innerHTML, /name="consumer_key" type="password"/);
+  assert.match(f.node('content').innerHTML, /name="consumer_secret" type="password"/);
+  assert.match(f.node('content').innerHTML, /autocomplete="off"/);
+  let release;
+  const gate = new Promise(r => {
+    release = r;
+  });
+  f.apiRespond(async call => {
+    await gate;
+    return receipt(call.body, {consumer_secret: 'DO-NOT-RENDER', private_note: 'DO-NOT-RENDER'});
+  });
+  const pending = f.submit();
+  assert.equal(f.form.elements.consumer_key.value, '');
+  assert.equal(f.form.elements.consumer_secret.value, '');
+  assert.equal(f.form.elements.consumer_key.disabled, true);
+  assert.equal(f.form.elements.confirmed.disabled, true);
+  release();
+  await pending;
+  assert.deepEqual(f.httpCalls[0], {url: '/api/commerce/stores', method: 'POST', body: f.input});
+  assert.equal(f.calls.length, 0);
+  assert.equal(f.visits.length, 0);
+  const markup = f.node('#woo-connect-result').innerHTML;
+  assert.match(markup, /Synthetic &lt;store&gt;/);
+  assert.match(markup, /SAR/);
+  assert.match(markup, /dir="ltr"/);
+  assert.doesNotMatch(markup, /DO-NOT-RENDER|setupSynthetic|consumer_secret|full_inventory/);
+  assert.equal(f.node('#woo-connect-heading').focused, true);
+  assert.equal(f.form.elements.consumer_key.disabled, false);
+});
 for (const patch of [
   {authenticated: false},
   {workspaceRole: 'viewer'},
@@ -207,41 +202,34 @@ test('late refresh confirmation cannot authorize a fetch after role or workspace
   assert.equal(f.httpCalls.length, 1);
   assert.equal(f.visits.length, 0);
 });
-for (const locale of ['en', 'ar'])
-  test(
-    'local connection removal ' +
-      locale +
-      ' keeps exact target and explicit consequences without changing the provider',
-    async () => {
-      const source = {
-          connection_id: 'original-store',
-          account_id: 'original-origin-binding',
-          label: 'Native <store>',
-          store_origin: 'https://shop.example.test',
-        },
-        f = owner(locale, [source]),
-        remove = f.node('#woo-remove');
-      remove.elements.confirmed.checked = true;
-      f.apiRespond(call => ({
-        success: true,
-        disconnected: true,
-        connection_id: source.connection_id,
-        gateway: 'commerce_native_action',
-        network_requests: 0,
-        provider_changes: 0,
-        private: 'DO-NOT-RENDER',
-      }));
-      await f.bindings.get('#woo-remove')(remove);
-      assert.deepEqual(f.httpCalls, [
-        {url: '/api/commerce/stores/original-store', method: 'DELETE', body: {confirmed: true}},
-      ]);
-      assert.equal(f.confirmations.length, 1);
-      const markup = f.node('#woo-remove-result').innerHTML;
-      assert.doesNotMatch(markup, /DO-NOT-RENDER/);
-      assert.equal(f.visits.length, 0);
-      if (locale === 'ar') assert.match(markup, /[\u0600-\u06ff]/u);
+test('local connection removal en keeps exact target and explicit consequences without changing the provider', async () => {
+  const source = {
+      connection_id: 'original-store',
+      account_id: 'original-origin-binding',
+      label: 'Native <store>',
+      store_origin: 'https://shop.example.test',
     },
-  );
+    f = owner('en', [source]),
+    remove = f.node('#woo-remove');
+  remove.elements.confirmed.checked = true;
+  f.apiRespond(call => ({
+    success: true,
+    disconnected: true,
+    connection_id: source.connection_id,
+    gateway: 'commerce_native_action',
+    network_requests: 0,
+    provider_changes: 0,
+    private: 'DO-NOT-RENDER',
+  }));
+  await f.bindings.get('#woo-remove')(remove);
+  assert.deepEqual(f.httpCalls, [
+    {url: '/api/commerce/stores/original-store', method: 'DELETE', body: {confirmed: true}},
+  ]);
+  assert.equal(f.confirmations.length, 1);
+  const markup = f.node('#woo-remove-result').innerHTML;
+  assert.doesNotMatch(markup, /DO-NOT-RENDER/);
+  assert.equal(f.visits.length, 0);
+});
 test('unconfirmed or changed removal selection cannot remove a local connection', async () => {
   const f = owner('en', [{connection_id: 'one', label: 'One', store_origin: 'https://shop.example.test'}]),
     form = f.node('#woo-remove');

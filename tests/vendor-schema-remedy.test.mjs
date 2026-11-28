@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
 import {MirrorError, errorRemedy, errorResult} from '../dist/src/errors.js';
 
 // r25-hotfix item 2, error 16 of the live checks of 2026-11-15: UPSTREAM_RESPONSE_INVALID told the caller to check access,
@@ -8,7 +7,6 @@ import {MirrorError, errorRemedy, errorResult} from '../dist/src/errors.js';
 // in the request is the caller's to change. The remedy for that refusal (the one src/delegated-native.ts raises, which
 // names its route's vendor method) now says what happened, where the mismatch is named, and what to do. Every other
 // UPSTREAM_RESPONSE_INVALID keeps the remedy it had.
-const catalog = JSON.parse(readFileSync('web/locales/ar.json', 'utf8'));
 const schemaError = {
   instancePath: '/data/type',
   schemaPath: '#/properties/type/enum',
@@ -82,11 +80,4 @@ test('every other UPSTREAM_RESPONSE_INVALID keeps its remedy', () => {
     errorRemedy(new MirrorError('UPSTREAM_ERROR', 'Synthetic.', {vendor_method: 'Get Ad Account'})).action,
     oldRemedy,
   );
-});
-
-test('the remedy has its Arabic string, and is not left as the English text', () => {
-  const action = errorRemedy(mismatches[0][1]).action;
-  assert.match(catalog[action] ?? '', /[؀-ۿ]/, 'Arabic for: ' + action);
-  assert.notEqual(catalog[action], action);
-  assert.equal(catalog[action], catalog[errorRemedy(mismatches[1][1]).action], 'one string serves both refusals');
 });

@@ -484,8 +484,8 @@ test('a named ID the account does not hold is reported not found and never reach
   assert.deepEqual(promotedOnly.previews, []);
   assert.deepEqual(promotedOnly.not_found, [tweet(3)]);
   // Review S4-5. "Not in this account" is untrue of that Tweet, which can be the account's own: what was searched is said, and what
-  // to name instead, in one closed sentence (it has Arabic: tests/ad-previews-localization.test.mjs). The same for a Tweet ID no list
-  // of the account holds, which the search cannot tell from it.
+  // to name instead, in one closed sentence. The same for a Tweet ID no list of the account holds, which the search cannot tell
+  // from it.
   assert.equal(xDarkTweetNotFound, 'Not among this account’s dark Tweets; use its promoted Tweet ID.');
   assert.equal(promotedOnly.not_found_reason, xDarkTweetNotFound);
   const stranger = ok(await f.previews({ad_ids: [tweet(77)]}));

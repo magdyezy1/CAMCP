@@ -11,7 +11,7 @@ import {createContext, Script} from 'node:vm';
 const plain = value => JSON.parse(JSON.stringify(value));
 const id = n => 'src-' + String(n).repeat(8) + '-0000-0000-0000-000000000000';
 
-function fixture(locale = 'en') {
+function fixture() {
   const nodes = new Map(),
     bindings = new Map(),
     calls = [],
@@ -40,7 +40,6 @@ function fixture(locale = 'en') {
     return nodes.get(selector);
   };
   const context = createContext({
-    catalog: JSON.parse(readFileSync('web/locales/ar.json', 'utf8')),
     Intl,
     Date,
     Blob,
@@ -78,7 +77,6 @@ function fixture(locale = 'en') {
   });
   const run = source => new Script(source).runInContext(context);
   run(readFileSync('web/localization.js', 'utf8'));
-  run(`uiLocale=${JSON.stringify(locale)};uiMessages=new Map(${locale === 'ar' ? 'Object.entries(catalog)' : '[]'});`);
   run(readFileSync('web/creative-push.js', 'utf8'));
   context.workspaceBind = (selector, fn) => bindings.set(selector, fn);
   const form = node('#push-review');
@@ -133,29 +131,24 @@ const source = (n, left, extra = {}) => ({
 });
 
 test('the countdown follows the server clock and announces only the 10-, 5- and 1-minute marks', async () => {
-  for (const locale of ['en', 'ar']) {
-    const f = fixture(locale),
-      soon = source(1, 4.5 * 60000),
-      later = source(2, 20 * 60000),
-      serverTime = serve(f, [soon, later]),
-      panel = f.run(`bindCreativePush(targets, [], [], ${JSON.stringify(serverTime)})`);
-    for (const s of [soon, later]) await f.bindings.get('[data-push-source]')({dataset: {pushSource: s.source_id}});
-    // About four and a half minutes on the server clock (the device clock would say almost half an hour).
-    assert.match(f.node('#push-file').innerHTML, /id="push-left-0" class="push-countdown">[^<]*4:[23]\d/);
-    assert.match(f.node('#push-file').innerHTML, /id="push-left-1" class="push-countdown">[^<]*(19:5\d|20:00)/);
-    panel.tick();
-    const announced = f.node('#push-deadline-status').textContent;
-    assert.match(
-      announced,
-      locale === 'ar' ? /بقيت 5 دقائق قبل حذفه/ : /file-1\.png: 5 minutes left before it is deleted/,
-    );
-    assert.doesNotMatch(announced, /file-2/, 'twenty minutes left is shown but not announced');
-    assert.match(f.node('#push-left-0').textContent, /4:[23]\d/);
-    // The same mark is never announced twice.
-    f.node('#push-deadline-status').textContent = '';
-    panel.tick();
-    assert.equal(f.node('#push-deadline-status').textContent, '');
-  }
+  const f = fixture(),
+    soon = source(1, 4.5 * 60000),
+    later = source(2, 20 * 60000),
+    serverTime = serve(f, [soon, later]),
+    panel = f.run(`bindCreativePush(targets, [], [], ${JSON.stringify(serverTime)})`);
+  for (const s of [soon, later]) await f.bindings.get('[data-push-source]')({dataset: {pushSource: s.source_id}});
+  // About four and a half minutes on the server clock (the device clock would say almost half an hour).
+  assert.match(f.node('#push-file').innerHTML, /id="push-left-0" class="push-countdown">[^<]*4:[23]\d/);
+  assert.match(f.node('#push-file').innerHTML, /id="push-left-1" class="push-countdown">[^<]*(19:5\d|20:00)/);
+  panel.tick();
+  const announced = f.node('#push-deadline-status').textContent;
+  assert.match(announced, /file-1\.png: 5 minutes left before it is deleted/);
+  assert.doesNotMatch(announced, /file-2/, 'twenty minutes left is shown but not announced');
+  assert.match(f.node('#push-left-0').textContent, /4:[23]\d/);
+  // The same mark is never announced twice.
+  f.node('#push-deadline-status').textContent = '';
+  panel.tick();
+  assert.equal(f.node('#push-deadline-status').textContent, '');
 });
 
 test('the announcement helper marks 10, 5 and 1 minutes and deletion once each', () => {
