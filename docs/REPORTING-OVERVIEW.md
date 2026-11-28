@@ -764,8 +764,8 @@ snapshots only: no provider request and no saved change.
 - **On the page.** The comparison is a captioned table in a named region that scrolls sideways (keyboard arrows move
   it); each cell shows this window's value, then "Earlier" and "Change" with Δ%, and a zero earlier value shows "—"
   with the reason on hover. Native entity names keep their own direction. The rendered qualification's
-  `period-comparison` kind runs the whole journey (pull a pair, the worker collects both windows, compare) in English
-  and Arabic, light and dark, at 320, 375, 768 and 1280 pixels ([local browser QA](LOCAL-BROWSER-QA.md)).
+  `period-comparison` kind runs the whole journey (pull a pair, the worker collects both windows, compare) in light
+  and dark, at 320, 375, 768 and 1280 pixels ([local browser QA](LOCAL-BROWSER-QA.md)).
 
 On **Evidence and analysis** (`/reports`), the **Earlier comparison report** select applies the same rule as the server
 (same account, report type, grain and measurement definitions, equal length, ending before this report starts) and
@@ -794,8 +794,8 @@ receives the same data. A snapshot from before charts, and every v3 snapshot, ha
   [design system](DESIGN-SYSTEM.md#charts)). A series takes its hue from its key, never its rank, and two series on one chart
   never share one (the later takes the next free hue). Paper and forced colours add a stripe or dot texture, and every chart
   has a table.
-- **The sentence.** One takeaway from the data, no model: `{key, params, text}`, said through the website's catalog and the
-  artifact catalogue (Arabic in the same commit).
+- **The sentence.** One takeaway from the data, no model: `{key, params, text}`, said through the artifact
+  catalogue (Arabic in the same commit).
 - **Reading.** `get` returns `charts` only with `include:{charts:true}` (about 6 KB for the audit's three-level TikTok
   report), and `list` and `compare_candidates` never. A key figure's change since the previous period is read at `get` time
   from the linked baseline (`comparison.baseline_id`, through `comparisonEligibility` and `compareSnapshots`, because the
@@ -805,10 +805,10 @@ receives the same data. A snapshot from before charts, and every v3 snapshot, ha
 - **Where.** The report results page (a drawn trend replaces the small spend line on each summary card), the **Charts**
   section of the PDF (the first 24, each with picture, notes and table) and `chartSvg` for round 3's HTML report. A picture
   has one tab stop: the arrow keys, Home and End move between marks, hover and focus show a tooltip, Escape dismisses it, and
-  **Show table** opens a real table (`aria-expanded`). Arabic mirrors the layout; time stays left to right in Latin digits.
+  **Show table** opens a real table (`aria-expanded`). In an Arabic report file the layout mirrors; time stays left to right in Latin digits.
 - **Rendered checks.** The `granular-reporting` kind of the [browser qualification](LOCAL-BROWSER-QA.md) reads the charts of
-  the run it made, then a snapshot with a chart of every shape, in both languages and themes at four widths: the palette as
-  painted, every label inside its picture, keyboard, tooltip, table, paper textures, axe and the Arabic leak probe.
+  the run it made, then a snapshot with a chart of every shape, in both themes at four widths: the palette as
+  painted, every label inside its picture, keyboard, tooltip, table, paper textures and axe.
 
 ## Coverage
 

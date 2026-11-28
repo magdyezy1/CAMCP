@@ -67,50 +67,31 @@ with `/reporting-overview` and with the report modules that use its state and la
 own page code runs only on that page, whose route lists the other report modules. The helpers the shell and many
 modules share (`overviewCall`, `pretty`, `renderSourceDiagnostic`) are in `workspace.js`.
 
-The Arabic catalog travels in chunks. `web/locales/ar.json` stays the authored catalog (`check-locales` bounds it at
-2.25 MiB, 2,359,296 bytes, and the deployed byte comparison of `tools/check-public-website.mjs` reads the same constant);
-`node tools/locale-chunks.mjs --write` generates `web/locales/ar/`: `shell` (the shell scripts, the public
-pages and the website server's messages; every page), `workspace` (what `src/` and the provider contracts say that a
-success answer shows; every signed-in page), `answers` (remedies, next steps and core refusals: what only a declared error
-source, or a file that only throws it, writes), `providers` and one chunk per feature script, a message going to the
-first chunk whose sources write it. `providers` holds refusal sentences only (those the backend writes solely as the
-message of a call that throws). No page waits for either (R25 ar-lazy, ar-answers): an Arabic answer carrying a sentence
-not yet loaded fetches both first, a signed-in page fetches them when idle after rendering, and a failed load shows one
-fixed Arabic sentence with **Try again**. `check-web` refuses a stale or stray chunk, a chunk over 1 MiB (the browser's
-bound per chunk), a script whose chunks lack a message it requires and a `workspace` holding a key only an error shows;
-no script may rely on either lazy chunk (`web/route-assets.js`). `providers` is 742,339 bytes (71% of that bound) and
-grows with the provider families; it is to be split per family before it reaches about 90% (package status B24).
-`web/locales/ar.json` itself stays in the public snapshot although no page requests it any more:
-`tools/check-public-website.mjs` compares the deployed catalog's bytes with the authored one, and it leaves the
-snapshot once that comparison reads the chunks. A page requests its chunks together with its scripts; a chunk that
-cannot be downloaded offers **Try again** like a script, and a deploy offers the reload. A language chosen later loads
-every chunk the page has needed. The workspace asks `/api/session` while the shell chunk downloads (it used to wait
-for the catalog) and starts the first page's scripts and chunks as soon as the session says this person may open that
-page, while the shell chunk and the platforms load; a signed-out visitor, or a test account outside the page's scope,
-downloads none of them. The chunk loading a page needs beyond the shell chunk is part of the workspace's page loader
-(`web/route-assets.js`), so About and the policy pages do not download it. A versioned chunk address may be answered
-from the browser cache; an unversioned one is revalidated.
+The workspace asks `/api/session` first and starts the first page's scripts as soon as the session says this person may
+open that page, while the platforms load; a signed-out visitor, or a test account outside the page's scope, downloads none
+of them. The page loader (`web/route-assets.js`) loads a page's own scripts and stylesheets, so About and the policy pages do
+not download it. A versioned file may be answered from the browser cache; an unversioned one is revalidated.
 
 Each page binds every file it uses to one public snapshot (`/assets/v/<version>/…`): HTML `src`/`href`, stylesheet
 `url()` references (fonts, images) and the addresses scripts build through `AMCPAssets.url`. A deploy that changes
 `web/` replaces the snapshot, and the server answers `409 ASSET_VERSION_CHANGED` for the old one. When a feature
-script or an Arabic catalog chunk then fails, the page sends one `HEAD` probe (5-second bound); a 409 shows "AMCP was
+script then fails, the page sends one `HEAD` probe (5-second bound); a 409 shows "AMCP was
 updated" with **Reload page** instead of "Try again", and a reload with unsaved edits on the page asks first. Unversioned
 `/assets/…` paths (legacy links only) stay `no-cache` and are compressed off the event loop at Brotli quality 5.
 
 Run `node tools/benchmark-web-assets.mjs` from the repository for exact file hashes and raw/gzip/Brotli bytes per
-route. This excludes CSS/fonts/locale JSON/headers and is not a browser timing test. The normal regression suite
-covers the manifest, cold English/Arabic source initialization and HTTP revalidation. See
+route. This excludes CSS/fonts/headers and is not a browser timing test. The normal regression suite
+covers the manifest, cold source initialization and HTTP revalidation. See
 [qualification and limits](../records/DELIVERY-2026-10-02-ROUTE-ASSETS.md) before making performance claims.
 
-`node tools/web-route-bytes.mjs` adds the stylesheets and the Arabic chunks: the Brotli (quality 5) bytes each page
-downloads before it renders, per language (a stylesheet inside `<noscript>` is not counted), against
+`node tools/web-route-bytes.mjs` adds the stylesheets: the Brotli (quality 5) bytes each page
+downloads before it renders (a stylesheet inside `<noscript>` is not counted), against
 `tools/web-route-bytes-baseline.json`, recorded on the merged Work-here tree before WEB-07 (36742651, which already
 held the other wave 3b packages' additions). `check-web` refuses a page above its recorded value unless the baseline
 lists it under `open`: an acceptance gap WEB-07 has not closed (not an accepted exception), with the value it may not
 exceed while open and the reason. An open page fails above that value and fails once it is back at or below its
 baseline, so the list only shrinks; `--write --label <why>` records a new baseline from a tree and keeps each open
-page's target. On 2026-10-17 every Arabic page was 11–85% below it (the public pages 69%, About 85%); in English the
+page's target. On 2026-10-17 the
 public and sign-in pages were 15.4% below, Live portfolio 43.8%, Commerce 35.5%, Capabilities 25.0%, Measurement
 23.7%, Creative 20.6% and most other pages 11–14%; Home, Schedules, Report library and Report builder 37 bytes below.
 Those four were 2,750 bytes above until the shell lost most of the commentary WEB-07 had added to it (about 3.5 KB of
@@ -123,20 +104,18 @@ same in dark mode with and without JavaScript; no page is open. Moving every com
 docs/AMCP-IDENTITY.md) grew `tokens.css` from 1,000 to 1,642 bytes (its comments shortened) and shrank the
 workspace's other stylesheets by 1,619 (the declarations a later rule always overrides left first): Home, Schedules,
 Report library and Report builder were 1,014 bytes below their baseline and English About 146 (0.9%, 15,702 bytes)
-below, every Arabic page 10.9–85% below. The measurement task links' hover and focus fix (wave 4a review) added 22
+below. The measurement task links' hover and focus fix (wave 4a review) added 22
 bytes to the workspace pages, which are 992 bytes below. `tests/web-route-bytes.test.mjs` checks the same and keeps the split's gains, each with a
 wide margin.
 
 `npm run build && node tools/benchmark-web-first-render.mjs --output-dir .runtime/<fresh-directory>` times the first
-content render (the page's own heading in the chosen language, no loading placeholder) on the synthetic fixture under
+content render (the page's own heading, no loading placeholder) on the synthetic fixture under
 a throttled profile (150 ms round trips, 1.6 Mbit/s down, 4× slower CPU), with the bytes each page transferred; it
 needs the browser QA variables, and `--web <directory>` serves an exported tree, so a baseline is measured in the same
-session. Measured on 2026-10-17 (median of three) against Work-here: Arabic first render 15–45% sooner on every page
-measured (the landing page 4,838 → 2,683 ms, About 3,035 → 1,716 ms, Home 5,152 → 4,199 ms, Report builder 5,505 →
-4,662 ms); English 3–29% sooner (About unchanged at 470 ms, Home 2,381 → 2,066 ms). With every component colour from
-tokens (2026-10-18, both trees served from exports in one session, median of three) each page measured rendered as
-soon as or sooner than on Work-here: English About 456 → 453 ms, Arabic About 1,718 → 1,217 ms, Home 2,256 → 2,223 ms
-in English and 4,697 → 4,653 ms in Arabic, Report builder 2,585 → 2,554 ms in English. A timing describes that
+session. Measured on 2026-10-17 (median of three) against Work-here: first render 3–29% sooner (About unchanged at 470 ms, Home
+2,381 → 2,066 ms). With every component colour from tokens (2026-10-18, both trees served from exports in one session,
+median of three) each page measured rendered as soon as or sooner than on Work-here: About 456 → 453 ms, Home 2,256 →
+2,223 ms, Report builder 2,585 → 2,554 ms. A timing describes that
 machine and profile only.
 
 ### Owner tool timings

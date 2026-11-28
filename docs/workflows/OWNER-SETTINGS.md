@@ -10,7 +10,7 @@ The owner's Settings sections and the tool timings of workspace health. Sections
 ### Tool timings in workspace health
 
 Owners/administrators can open Settings or use the existing MCP health action to inspect completed tool
-attempts in the current 15-minute interval. The bilingual named table separates fixed tool groups, success/error
+attempts in the current 15-minute interval. The named table separates fixed tool groups, success/error
 response counts, means, approximate median/p95 buckets and omitted measurements. It scrolls inside the page
 and supports keyboard access. A successful response may contain a blocked/pending/failed workflow. Handler
 time excludes timing storage and response delivery; it does not measure end-to-end network latency.

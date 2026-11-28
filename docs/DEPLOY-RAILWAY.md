@@ -167,7 +167,7 @@ For `www`, use Cloudflare's documented proxied CNAME and a redirect to `https://
 
 Cloudflare caching must respect AMCP's own headers. In **Caching → Configuration**, set **Browser Cache TTL** to
 **Respect Existing Headers** (owner-run; not yet applied). With an override, Cloudflare rewrote the origin's
-`no-cache` on unversioned `/assets/app.js`, `/assets/mark.svg` and the Arabic font to `max-age=14400`. Pages
+`no-cache` on unversioned `/assets/app.js` and `/assets/mark.svg` to `max-age=14400`. Pages
 reference only `/assets/v/<version>/…` addresses, which are `immutable`, so the setting matters for legacy links
 and bookmarks. To check it after the change, a `HEAD` request on `https://amcp.shop/assets/app.js` should return
 `Cache-Control: no-cache`, and the landing page's network log should show only versioned asset addresses. Also
@@ -243,7 +243,7 @@ Apple Ads uses server-side API credentials and has no browser callback. See [mea
 
 Each platform reads `AMCP_<STEM>_CLIENT_ID` and `AMCP_<STEM>_CLIENT_SECRET` with the stem the table shows (Business Profile's is `GBP`). X uses its consumer/API key and secret in these variables. Google Ads API access belongs to the Google Cloud project containing that OAuth client after the September 9, 2026 migration. Google sunset developer tokens on 2026-09-09 and will reject the header in a future major version, so AMCP never sends `AMCP_GOOGLE_DEVELOPER_TOKEN`; while it is set, startup and owner health warn. Remove it from the Railway variables. Check **Google Cloud → Google Ads API → Overview** for Explorer or higher access to production accounts. An optional manager context uses `AMCP_GOOGLE_LOGIN_CUSTOMER_ID`; synced accounts retain their verified login manager. Meta Login for Business can use `AMCP_META_CONFIG_ID`. TikTok's developer portal may provide `redirect_uri` or `redirect_url`; match it using `AMCP_TIKTOK_REDIRECT_PARAMETER`. LinkedIn API version defaults to `202609`. `AMCP_LINKEDIN_API_VERSION` may only name a version AMCP has reviewed (`linkedinVersions` in `src/linkedin-version.ts`, now 202609 only) before its sunset; the server refuses to start with any other value (unset, the default's own sunset refuses LinkedIn requests only, never startup or other providers), and owner health (`linkedin_version`, `provider_version_alarms`) flags an override and a sunset within 90 days. Leave it unset unless rolling back to another reviewed version.
 
-Privacy URL: `https://amcp.shop/privacy`; terms: `/terms`; deletion instructions: `/data-deletion`. All three are complete static pages in English and Arabic (`?lang=ar`), readable without a session, JavaScript or a working API, and they name `privacy@amcp.shop` as the contact. They describe this private workspace deployment. The Terms wording was drafted by engineering; on 2026-10-18 the owner approved publishing it unchanged, with the operator named as the operator of AMCP at amcp.shop, the deletion process (`web/data-deletion*.html`) and the privacy policy, and an effective date of the day of the push that published them (18 October 2026 in `web/terms*.html`) (D3). A change to the wording, the effective date or the operator's legal name and jurisdiction is an owner decision. Provider access approval and app review remain external requirements.
+Privacy URL: `https://amcp.shop/privacy`; terms: `/terms`; deletion instructions: `/data-deletion`. All three are complete static pages in English (an old `?lang=ar` address redirects to the English page), readable without a session, JavaScript or a working API, and they name `privacy@amcp.shop` as the contact. They describe this private workspace deployment. The Terms wording was drafted by engineering; on 2026-10-18 the owner approved publishing it unchanged, with the operator named as the operator of AMCP at amcp.shop, the deletion process (`web/data-deletion.html`) and the privacy policy, and an effective date of the day of the push that published them (18 October 2026 in `web/terms.html`) (D3). A change to the wording, the effective date or the operator's legal name and jurisdiction is an owner decision. Provider access approval and app review remain external requirements.
 
 The public surface also answers `/robots.txt`, `/favicon.ico` and `/apple-touch-icon.png` (temporary redirects to the versioned brand-kit files) and `/.well-known/security.txt`; set `AMCP_SECURITY_CONTACT` (a `mailto:` or `https:` URI) to the security contact, which otherwise falls back to `mailto:privacy@amcp.shop` (the owner kept that fallback on 2026-10-18). Its `Expires` is the date the contact was last reviewed for (`securityTxtExpires` in `server/public-assets.ts`, or `AMCP_SECURITY_TXT_EXPIRES` as an ISO date), not a date renewed on every response; review the contact and move the date forward before it passes (owner action, D3). Unknown page addresses return a branded 404 (`web/404*.html`), unknown `/api` addresses a JSON `NOT_FOUND`, and page templates are never served under `/assets`. HSTS stays without `includeSubDomains` until the owner confirms every subdomain is HTTPS-only.
 
@@ -438,8 +438,8 @@ npm run check:public-website -- --origin https://amcp.shop
 npm run check:public-website -- --origin https://amcp.shop --expect-record .runtime/qualifications/<hash>.json
 ```
 
-The command reads only public /healthz, /about and /assets/locales/ar.json, follows no redirect
-and sends no credential. It checks liveness plus exact local About/Arabic file bytes. Exit 0
+The command reads only public /healthz and /about, follows no redirect
+and sends no credential. It checks liveness plus exact local About file bytes. Exit 0
 passes those selected observations; exit 1 reports an observed refusal/timeout/invalid response
 or static byte difference; exit 2 indicates invalid usage or unavailable local comparison.
 A byte difference does not identify deployed backend Git/image or the failure cause. Use the
@@ -456,7 +456,7 @@ On October 5 at 12:14 UTC the About response had one additional 367-byte fragmen
 Cloudflare beacon script; removing that fragment left the local page byte-for-byte. The tool
 correctly reports the raw difference. That alone does not mean a changed About source, failed
 Docker build or different backend image. Inspect the actual difference and authenticated service
-history. The separately observed Arabic asset still matches an older known locale file. Never
+history. Never
 normalize away an unknown insertion or turn liveness/static observations into backend acceptance.
 See [bounded public evidence](records/DELIVERY-2026-10-05-BROWSER-SEMANTICS.md).
 

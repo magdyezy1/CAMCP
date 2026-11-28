@@ -111,7 +111,6 @@ References: [OWASP authentication](https://cheatsheetseries.owasp.org/cheatsheet
 Keep the error code and request reference displayed by AMCP, with a short description of the
 action you attempted. The reference lets the operator find its matching http_refused/http_failed
 event without sending passwords, OAuth tokens, callback query parameters or request payloads.
-Known authored website reasons are displayed in your selected English/Arabic language.
 A reference records a refused or failed attempt; it does not authorize a retry, change your role
 or prove provider eligibility. Follow the original reason before explicitly trying again. See
 [website diagnostic evidence](records/DELIVERY-2026-10-05-WEBSITE-DIAGNOSTICS.md).

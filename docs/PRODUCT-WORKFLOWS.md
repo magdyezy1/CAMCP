@@ -31,8 +31,7 @@ The sections that named their delivery batch are kept as written in [Workflow gu
 ## Qualification boundaries
 
 All additions use synthetic fixtures and existing provider contracts. No new OAuth scope, provider program,
-advertising mutation, notification destination or deployment is authorized by this guide. Full Arabic translation,
-broader objective recipes, additional portfolio providers, broader creative performance lineage and calibrated optimization
+advertising mutation, notification destination or deployment is authorized by this guide. Broader objective recipes, additional portfolio providers, broader creative performance lineage and calibrated optimization
 retain unfinished scope in the implementation matrix. See the dated implementation record for actual tests, browser checks and deployment
 limitations rather than treating a capability card as live acceptance.
 

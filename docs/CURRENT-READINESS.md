@@ -65,7 +65,7 @@ record](records/QUALIFICATION-4b-2026-10-24.md)); no deployment of it has been r
 instructed on 2026-10-24, was pushed to `Work-here` on 2026-10-30 once the same checks had passed ([qualification
 record](records/QUALIFICATION-4c-2026-10-30.md)): the documentation consolidation (each page's front matter, the
 generated index and status page, the findings register as data, the operations and workflow task pages and the size
-budget), the members-only Help page with the owner guide condensed in English and Arabic, Home's outcome labels, and
+budget), the members-only Help page with the owner guide condensed (in English and, until 2026-11-23, Arabic), Home's outcome labels, and
 the ARC-01 and ARC-04 work (provider facts and hooks in the provider adapters, and no backend function of 400 lines or
 more). Its last part is merged into `Work-here`: ARC-01's local targets (no shared module imports a provider module), a
 reviewer pass in the browser qualification, with a test account no longer shown the account controls and report-job
@@ -153,9 +153,10 @@ integration records of each wave and in [package status](review/PACKAGE-STATUS.m
   for owners and administrators of write-enabled workspaces (P2); invitations that last 7 days; owner, administrator,
   operator and viewer roles; a working client per workspace and optional client access sets (P1); self-service
   account deletion with an erasure receipt; retention of sign-ups, revoked accounts and reports per document kind,
-  designed to GDPR and the KSA PDPL (P3); System, Light and Dark appearance; English and Arabic.
-- **Owner-run.** Walkthroughs on amcp.shop, counsel review of the privacy and data-deletion pages, the Arabic editorial
-  review, and the 28 assistive-technology sessions of [ACC-07](acceptance/ASSISTIVE-TECHNOLOGY.md).
+  designed to GDPR and the KSA PDPL (P3); System, Light and Dark appearance; English only (owner decision of
+  2026-11-23).
+- **Owner-run.** Walkthroughs on amcp.shop, counsel review of the privacy and data-deletion pages, and the 14
+  assistive-technology sessions of [ACC-07](acceptance/ASSISTIVE-TECHNOLOGY.md).
 
 ### Connections
 
@@ -258,15 +259,8 @@ integration records of each wave and in [package status](review/PACKAGE-STATUS.m
   literal colours and page bytes (D26). [Architecture](review/ARCHITECTURE.md) shows the ratchet table.
 - **Remaining, local.** ARC-01's target (fewer shared modules naming a provider or importing a provider module),
   ARC-04's review that re-exports keep public import paths and its sign-off of the deliberate removals the
-  architecture record lists (its long functions are split), ARC-03's route anchors for five gateways, and B23's and
-  B24's web items, each listed in [package status](review/PACKAGE-STATUS.md).
-
-### Arabic
-
-- **In source.** The website in English and Arabic with right-to-left layout, and Arabic for the owned refusal
-  reasons in the localization inventory.
-- **Remaining.** Owned text some journeys still show in English, and the refusal reasons of the family modules outside
-  the inventory (B24); then the Arabic editorial and assistive-technology reviews (owner-run).
+  architecture record lists (its long functions are split), ARC-03's route anchors for five gateways, and B23's web
+  items, each listed in [package status](review/PACKAGE-STATUS.md).
 
 ## 5. Public documentation pins
 

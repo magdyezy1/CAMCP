@@ -424,7 +424,7 @@ its clicks and spend. Use the account's own currency and time zone. A capture mu
 another page, narrow the dates. Rows cannot be given inline; `analyze` reads a captured report. A refused request
 names the argument it did not accept and lists the accepted ones.
 
-`reconcile_report` compares `id` with `reference_id` using retained guided reports or the same frozen Overview definition/group. Account, period, currency, timezone, attribution, conversion definition, completeness, native grain and field mapping must align. Unknown settings and incompatible sources are refused. It records both source hashes and exact additive differences, with optional `options.tolerance` decimals, and makes no new provider request. `context_compatible` describes saved measurement declarations, not independent verification of provider attribution. Missing values stay unknown; reach and frequency are not additive. The Reports page offers the retained reference picker and an exact difference/tolerance table in English and Arabic.
+`reconcile_report` compares `id` with `reference_id` using retained guided reports or the same frozen Overview definition/group. Account, period, currency, timezone, attribution, conversion definition, completeness, native grain and field mapping must align. Unknown settings and incompatible sources are refused. It records both source hashes and exact additive differences, with optional `options.tolerance` decimals, and makes no new provider request. `context_compatible` describes saved measurement declarations, not independent verification of provider attribution. Missing values stay unknown; reach and frequency are not additive. The Reports page offers the retained reference picker and an exact difference/tolerance table.
 
 For an external declared reference, `reconcile` accepts `reference.context` with `gateway`, `account_id`, `currency`, `timezone`, `date_from`, `date_to`, `attribution`, `conversion_definition`, `grain`, `complete:true` and `same_entities_and_filters:true`. These must match a known guided report or Overview group. It returns `comparison_kind:"declared_reference"`, `context_compatible:true` and `independently_verified:false`. These are supplied declarations, not independent evidence of the original file or provider settings. Optional `reference.file` is bounded metadata only: `sha256`, `bytes` (1–65536), `encoding` (`utf-8`, `utf-16le`, `utf-16be`), `delimiter` (comma, semicolon or tab), `rows:1`, `number_format` (`decimal_dot` or `decimal_comma`), exact metric-to-header `columns`, and `money_scales` (0 for currency units, 2 for hundredths, 6 for micros). Send normalized decimal totals, never file bytes or unselected columns. The browser performs explicit mapping and exact scale conversion and requires preview plus measurement acknowledgements. `file_hash_verified_by_server:false` remains explicit; null values cannot count as zero.
 
@@ -986,7 +986,7 @@ account snapshot. See [qualification and limits](../../../docs/records/DELIVERY-
 For ad-squad evidence choose `snapchat_adsquad` and supply the exact `campaign_id` from Portfolio. The server
 observes the campaign in this account's bounded native campaign collection, checks its exact ownership before/after
 all stats pages, and retains every parent/account/page request, hash and time. This preset uses the campaign stats
-route and native `AD_SQUAD` rows. English/Arabic forms require the parent only for this preset; other presets refuse
+route and native `AD_SQUAD` rows. Forms require the parent only for this preset; other presets refuse
 the unsupported filter. Comparisons require the same parent campaign. Collection membership is a positive ownership
 observation, not complete inventory or an atomic snapshot. See [ad-squad qualification](../../../docs/records/DELIVERY-2026-10-03-SNAPCHAT-SQUAD-EVIDENCE.md).
 
@@ -1013,14 +1013,14 @@ flow. See [qualification and limits](../../../docs/records/DELIVERY-2026-10-03-S
 
 ### Allocation selection and browser review
 
-Candidates use compact Add/Added controls with full accessible names. Added items remain disabled until removed; selection changes preserve each remaining item's bounds and invalidate obsolete results. Report buttons identify their source, account and dates. Snapchat model/candidate responses identify `entity_kind:ad_squad` and the exact `parent_campaign_id`; daily-budget copy stays provider-specific. Conversion tables retain exact decimal strings and micros inside named horizontal scroll regions. The confirmation starts on Cancel, wraps Tab/Shift+Tab between its controls and supports Escape cancellation. Long native IDs fit the English/Arabic narrow-screen form. See [browser and keyboard qualification](../../../docs/records/DELIVERY-2026-10-03-BROWSER-ALLOCATION.md).
+Candidates use compact Add/Added controls with full accessible names. Added items remain disabled until removed; selection changes preserve each remaining item's bounds and invalidate obsolete results. Report buttons identify their source, account and dates. Snapchat model/candidate responses identify `entity_kind:ad_squad` and the exact `parent_campaign_id`; daily-budget copy stays provider-specific. Conversion tables retain exact decimal strings and micros inside named horizontal scroll regions. The confirmation starts on Cancel, wraps Tab/Shift+Tab between its controls and supports Escape cancellation. Long native IDs fit the narrow-screen form. See [browser and keyboard qualification](../../../docs/records/DELIVERY-2026-10-03-BROWSER-ALLOCATION.md).
 
 
 ### Saved budget proposal review
 
 Opening a recognized allocation draft shows **Retained budget proposal** with the exact provider/account, currency, timezone, reference duration and Snapchat parent. Its keyboard-accessible table compares the saved budgets at preview with the proposed native daily/average-daily amounts and micros. These settings are retained evidence, not a new live read. Inspect the original report for its date window and measurement definitions. Reference-period amounts are not an ongoing spending cap or end date.
 
-The original plan brief and original native step descriptions remain expandable. A readable translated step is shown only for an exact matched single native budget request; additional/changed fields or older/unqualified bindings keep their stored descriptions. Language changes do not modify the original plan or request. Every advertising effect still needs the existing separate native review, spending acknowledgement and execution/read-back. Report metric cards and plan counts are available in both languages. See [review qualification](../../../docs/records/DELIVERY-2026-10-03-ALLOCATION-REVIEW.md).
+The original plan brief and original native step descriptions remain expandable. A readable translated step is shown only for an exact matched single native budget request; additional/changed fields or older/unqualified bindings keep their stored descriptions. Every advertising effect still needs the existing separate native review, spending acknowledgement and execution/read-back. See [review qualification](../../../docs/records/DELIVERY-2026-10-03-ALLOCATION-REVIEW.md).
 
 ### Discovering saved evidence
 
@@ -1037,7 +1037,7 @@ Changed access or query requires restarting. Do not log opaque cursor tokens. No
 
 Use `action:"get",id:<original report ID>` for its complete source definitions and retained row paging; discovery
 does not replace evidence inspection. Website search/reset/load-more updates comparison choices while preserving
-the open report. Language changes preserve native IDs, source text and wire arguments. No provider call or saved
+the open report. Native IDs, source text and wire arguments are preserved. No provider call or saved
 change is made by index search. See [qualification and limits](../../../docs/records/DELIVERY-2026-10-04-EVIDENCE-INDEX.md).
 
 ## LinkedIn independent daily-budget allocation drafts
@@ -1273,7 +1273,7 @@ and recorded Read/Read/Write key permission is required. Four bounded fixed GETs
 products and bracket native currency with current actor/origin/login/permission checks. Basic keys stay
 in headers on fresh public-DNS-checked sockets; redirects, caller URLs, incomplete/changed selections
 and sandbox routes are refused. No snapshots, writes or full inventory/variant/tax/acceptance claims
-are added. The bilingual source table exposes blockers; explicitly selected eligible simple products
+are added. The source table exposes blockers; explicitly selected eligible simple products
 enter the existing Meta supplied-product preview/comparison/unapproved draft. X retains its ten explicit
 CSV fields. MCP handoffs preselect exact source IDs/price without an automatic read. See [qualification](../../../docs/records/DELIVERY-2026-10-04-WOOCOMMERCE-SOURCE.md).
 
@@ -1287,7 +1287,7 @@ bracketed original account/media observations must match. Native pages have 50 r
 84-attempt/4,102-row/8MiB/60-second limits. Fixed account-scoped GETs grant no standalone ownership or
 write authority. Only literal `creative.top_snap_media_id` is inspected; other/nested media and history
 remain outside this view. Creative packaging/review and media processing do not prove ad serving.
-The bilingual table keeps exact UUIDs and separate statuses; changes clear old results, and qualified
+The table keeps exact UUIDs and separate statuses; changes clear old results, and qualified
 MCP handoffs preserve the original asset/bound without an automatic read. See [qualification](../../../docs/records/DELIVERY-2026-10-04-SNAPCHAT-TOP-SNAP-REFERENCES.md).
 
 Native Meta catalog product read-back now covers all 35 accepted observable fields, including exact

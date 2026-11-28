@@ -63,7 +63,7 @@ authorize, in writing, one at a time. None has been run yet ([acceptance runbook
 - the AI assistants the team uses, on a staging copy of AMCP ([AI-client checks](../acceptance/CLIENT-INTEROP.md));
 - one delivery to a disposable Google Sheets file ([Sheets delivery](../acceptance/SHEETS-DELIVERY.md));
 - read checks on accounts and properties the owner names ([read acceptance](../acceptance/READ-ACCEPTANCE.md));
-- screen-reader sessions in English and Arabic, with testers the owner chooses
+- screen-reader sessions, with testers the owner chooses
   ([assistive technology](../acceptance/ASSISTIVE-TECHNOLOGY.md)).
 
 ## Decisions only the owner can make

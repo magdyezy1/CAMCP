@@ -61,11 +61,11 @@ Detailed evidence includes a readable table of every retained mapped row, 50 at 
 direct page selection. Exact IDs and decimal strings are preserved; missing metrics remain unknown. Paging reads
 retained data under current account access and does not call the provider. Source/account/hash/count mismatches
 clear the table. The source-details panel includes account checks, per-page evidence and Overview lineage when
-available. English/Arabic labels keep native names and values unchanged.
+available. Labels keep native names and values unchanged.
 
 Use **Download all rows as Excel** for all retained mapped rows, totals, mappings, measurement settings and
-selected source hashes. Choose English or Arabic explicitly; it defaults to English independently of interface
-language. Native headers and cell values remain unchanged. Numeric values are text to retain precision; missing
+selected source hashes. Choose English or Arabic explicitly for the file; it defaults to English. Native headers and
+cell values remain unchanged. Numeric values are text to retain precision; missing
 values stay blank and coverage distinguishes unknown from unmapped. Downloads recheck current session/account
 access and report revision after generation. They make no provider request and do not save a binary copy.
 The reporting capture/get response also exposes an authenticated relative `xlsx_path` handoff.
@@ -302,7 +302,7 @@ account snapshot. See [qualification and limits](../records/DELIVERY-2026-10-02-
 For ad-squad evidence choose `snapchat_adsquad` and supply the exact `campaign_id` from Portfolio. The server
 observes the campaign in this account's bounded native campaign collection, checks its exact ownership before/after
 all stats pages, and retains every parent/account/page request, hash and time. This preset uses the campaign stats
-route and native `AD_SQUAD` rows. English/Arabic forms require the parent only for this preset; other presets refuse
+route and native `AD_SQUAD` rows. Forms require the parent only for this preset; other presets refuse
 the unsupported filter. Comparisons require the same parent campaign. Collection membership is a positive ownership
 observation, not complete inventory or an atomic snapshot. See [ad-squad qualification](../records/DELIVERY-2026-10-03-SNAPCHAT-SQUAD-EVIDENCE.md).
 
@@ -330,7 +330,7 @@ presets require campaign_id. Omit swipe/view attribution windows. Generated defi
 incompatible purchase and native-form evidence cannot reconcile. Missing counts stay unknown. Lead quality,
 off-platform attribution and historical creative assignments are not established by this capture.
 
-Inspect/search/page retained rows or download all rows with an explicit English/Arabic language. Parent-scoped
+Inspect/search/page retained rows or download all rows with an explicit English or Arabic file language. Parent-scoped
 downloads include original campaign identity and retained parent/account/page hashes, without native request
 bodies. Creative library linked-ad performance separately offers compatible retained purchase or native-form
 snapshots for exact verified ad IDs; metric labels distinguish otherwise identical saved names. It makes no
@@ -412,7 +412,7 @@ A reply from an older form/scope cannot paint a new error. See [scope and qualif
 
 ### Provider capture refusals
 
-Guided Meta, LinkedIn, TikTok and Snapchat capture refusals now display authored English or Arabic
+Guided Meta, LinkedIn, TikTok and Snapchat capture refusals now display authored
 reason and recovery text through the current persistent capture feedback. Native API messages,
 codes, identifiers, measurement settings and request references remain original. Feedback stays
 until settings change or another explicit submit; edits do not automatically read the provider.
