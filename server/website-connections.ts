@@ -4,6 +4,7 @@ import {clientViews} from '../src/client-scope.js';
 import {credentialHealth} from '../src/connection-health.js';
 import {MirrorError} from '../src/errors.js';
 import {providerOf} from '../src/provider-adapters.js';
+import {providerHooks} from '../src/provider-hooks.js';
 import {grantedScopes, publicGrants} from '../src/provider-grants.js';
 import {providerJobGateways, reportJobAccounts} from '../src/provider-jobs.js';
 import {providerLogin} from '../src/provider-logins.js';
@@ -237,6 +238,8 @@ function publicConnectionView({
       // RPT-06: whether this provider has report or export job families, and the accounts granted report jobs.
       reportJobsAvailable: providerJobGateways.includes(c.gateway),
       reportJobAccounts: reportJobAccounts(store, c),
+      // r25-m4b-catalogs: whether an administrator may bind a Business Center or catalog to this login (TikTok).
+      resourceBindings: providerHooks(c.gateway)?.resourceBindings !== undefined,
       // The login's own expiry: null while AMCP renews access automatically (CON-02).
       expiresAt: health.login_expires_at,
       credentialHealth: health,

@@ -42,6 +42,7 @@ let session = {authenticated: false, csrf: null},
   writeSelected = new Set(),
   // The accounts checked in the report-job panel (RPT-06).
   reportJobSelected = new Set(),
+  resourceBindings = {},
   // The last Save and check access result of each login, shown inline in the asset manager (CON-05).
   accessChecks = new Map(),
   assetSearch = '',
@@ -1094,7 +1095,7 @@ function renderManage() {
     html`<div class="oauth-login"><span class="avatar">${login.name.slice(0, 1).toUpperCase()}</span><div><button class="button quiet small" data-select-login="${login.id}"><strong>${login.name}</strong></button>${login.isDefault ? html`<span class="default-badge">${uiText('Default')}</span>` : ''}<small>${loginHealthLine(login)}${reviewerLoginLine(login)} · ${login.enabled ? uiText('Enabled in AMCP') : uiText('Choose assets')}${login.duplicateOf ? ' · ' + uiText('Same identity as another login') : ''}</small></div><div class="actions"><button class="button small" data-sync="${login.id}">${uiText('↻ Sync')}</button>${login.reauthorizeAvailable ? html`<button class="button small ${login.status === 'reauthorization_required' ? 'primary' : ''}" data-reauthorize="${login.id}">${uiText('Reauthorize')}</button>` : ''}${!login.isDefault && login.enabled ? html`<button class="button small" data-default="${login.id}">${uiText('Make default')}</button>` : ''}<button class="button small danger" data-disconnect="${login.id}" aria-label="${uiText('Disconnect {name}', {name: login.name})}">↗</button></div></div>`;
   setHtml(
     $('#manage-content'),
-    html`<div class="manage-header"><div class="platform-identity">${logo(p)}<div><h3>${p.name} ${uiText('assets')}</h3><div class="platform-kind">${uiText('Manage logins and access inside AMCP')}</div></div></div><button class="icon-button" data-close="manage-dialog" aria-label="${uiText('Close asset manager')}">×</button></div><div class="manage-body"><div class="panel-header"><div><h3>${uiText('Connected logins')}</h3><p class="muted login-caption">${uiText('Each login keeps its own encrypted credentials and permissions.')}</p></div><button class="button dark small" data-connect="${p.id}">${uiText('+ Connect another')}</button></div><div class="login-list">${p.connections.length ? p.connections.map(loginRow) : html`<div class="empty"><strong>${uiText('No logins connected')}</strong>${uiText('Connect your account to discover its advertising assets.')}</div>`}</div>${renderDefaultPrompt(p)}${c ? html`${renderLoginIdentity(c)}${renderCredentialHealth(c)}${renderGrantedPermissions(c)}${raw(renderConnectionSyncStatus(c))}${renderAccessChecks(p, c)}${raw(renderGoogleAuthorization(c))}<div class="notice asset-notice"><span>✓</span><p>${uiText('Select')} ${uiText(labels[p.selectionKind] ?? p.selectionKind ?? 'Resources').toLowerCase()} ${uiText('to grant MCP access to their data. Other tabs show related asset inventory. Saving this selection changes AMCP access only.')}</p></div>${session.writesEnabled && p.reviewedWrites !== false ? html`<label class="form-note"><input type="checkbox" id="selection-write-access" ${c.defaultWriteAccess ? 'checked' : ''}> ${uiText('Enable read + reviewed write access for all selected resources')}</label>` : ''}${p.reviewedWrites === false ? '' : writeAccessPanel(c)}${reportJobPanel(c)}<div class="asset-tabs" role="group" aria-label="${uiText('Asset types')}">${p.assetKinds.map(k => html`<button data-asset-kind="${k}" class="${assetKind === k ? 'active' : ''}" aria-pressed="${String(assetKind === k)}">${uiText(labels[k] ?? k)} <span class="asset-count">${c.groups.find(g => g.kind === k)?.assets.length ?? '—'}</span></button>`)}</div><div class="asset-toolbar"><label class="search"><span>⌕</span><input id="asset-search" type="search" value="${assetSearch}" placeholder="${uiText('Search {kind}…', {kind: uiText(labels[assetKind] ?? assetKind)})}" aria-label="${uiText('Search assets')}"></label><button class="button small" data-sync-kind="${assetKind}">${uiText('↻ Sync this tab')}</button></div>${raw(renderAssetSyncDiagnostics(group))}<div id="asset-rows">${assetRows(assets, group)}</div>` : ''}</div><div class="manage-footer"><span class="muted small-text">${c ? uiText('Last sync: {date}', {date: date(c.lastSync)}) : uiText('Your provider opens in a secure authorization flow.')}</span>${c && selectableKind(assetKind) ? html`<div class="platform-actions"><button class="button small" data-select-all="true">${uiText('Select visible')}</button><button class="button primary" data-save-assets="true">${uiText('Save selection')}</button>${p.accountRead ? html`<button class="button" data-save-assets="check">${uiText('Save and check access')}</button>` : ''}</div>` : ''}</div>`,
+    html`<div class="manage-header"><div class="platform-identity">${logo(p)}<div><h3>${p.name} ${uiText('assets')}</h3><div class="platform-kind">${uiText('Manage logins and access inside AMCP')}</div></div></div><button class="icon-button" data-close="manage-dialog" aria-label="${uiText('Close asset manager')}">×</button></div><div class="manage-body"><div class="panel-header"><div><h3>${uiText('Connected logins')}</h3><p class="muted login-caption">${uiText('Each login keeps its own encrypted credentials and permissions.')}</p></div><button class="button dark small" data-connect="${p.id}">${uiText('+ Connect another')}</button></div><div class="login-list">${p.connections.length ? p.connections.map(loginRow) : html`<div class="empty"><strong>${uiText('No logins connected')}</strong>${uiText('Connect your account to discover its advertising assets.')}</div>`}</div>${renderDefaultPrompt(p)}${c ? html`${renderLoginIdentity(c)}${renderCredentialHealth(c)}${renderGrantedPermissions(c)}${raw(renderConnectionSyncStatus(c))}${renderAccessChecks(p, c)}${raw(renderGoogleAuthorization(c))}<div class="notice asset-notice"><span>✓</span><p>${uiText('Select')} ${uiText(labels[p.selectionKind] ?? p.selectionKind ?? 'Resources').toLowerCase()} ${uiText('to grant MCP access to their data. Other tabs show related asset inventory. Saving this selection changes AMCP access only.')}</p></div>${session.writesEnabled && p.reviewedWrites !== false ? html`<label class="form-note"><input type="checkbox" id="selection-write-access" ${c.defaultWriteAccess ? 'checked' : ''}> ${uiText('Enable read + reviewed write access for all selected resources')}</label>` : ''}${p.reviewedWrites === false ? '' : writeAccessPanel(c)}${reportJobPanel(c)}${resourceBindingPanel(c)}<div class="asset-tabs" role="group" aria-label="${uiText('Asset types')}">${p.assetKinds.map(k => html`<button data-asset-kind="${k}" class="${assetKind === k ? 'active' : ''}" aria-pressed="${String(assetKind === k)}">${uiText(labels[k] ?? k)} <span class="asset-count">${c.groups.find(g => g.kind === k)?.assets.length ?? '—'}</span></button>`)}</div><div class="asset-toolbar"><label class="search"><span>⌕</span><input id="asset-search" type="search" value="${assetSearch}" placeholder="${uiText('Search {kind}…', {kind: uiText(labels[assetKind] ?? assetKind)})}" aria-label="${uiText('Search assets')}"></label><button class="button small" data-sync-kind="${assetKind}">${uiText('↻ Sync this tab')}</button></div>${raw(renderAssetSyncDiagnostics(group))}<div id="asset-rows">${assetRows(assets, group)}</div>` : ''}</div><div class="manage-footer"><span class="muted small-text">${c ? uiText('Last sync: {date}', {date: date(c.lastSync)}) : uiText('Your provider opens in a secure authorization flow.')}</span>${c && selectableKind(assetKind) ? html`<div class="platform-actions"><button class="button small" data-select-all="true">${uiText('Select visible')}</button><button class="button primary" data-save-assets="true">${uiText('Save selection')}</button>${p.accountRead ? html`<button class="button" data-save-assets="check">${uiText('Save and check access')}</button>` : ''}</div>` : ''}</div>`,
   );
 }
 /**
@@ -1135,7 +1136,27 @@ function reportJobPanel(c) {
     editable = session.providerJobs === true;
   return html`<section class="panel consent-panel"><h3>${uiText('Report jobs')}</h3><p>${editable ? uiText('Report and export jobs create a processing job at the provider and use its quota; they change no campaign, budget or spend. Choose the accounts on which AI clients and members, readers included, may create them. Each job is still prepared and executed as a review.') : uiText('This deployment does not allow report jobs outside reviewed writes. You can revoke existing report-job grants below.')}</p>${c.accounts.length ? c.accounts.map(id => html`<label class="token-row"><span>${assets.find(a => a.id === id)?.name ?? id}<small>${id}</small></span><input type="checkbox" data-report-job-account="${id}" aria-label="${uiText('Allow report jobs on {id}', {id})}" ${reportJobSelected.has(id) ? 'checked' : ''} ${editable ? '' : 'disabled'}></label>`) : html`<p class="muted">${uiText('Save a resource selection before granting report jobs.')}</p>`}${editable && c.accounts.length ? html`<label class="form-note"><input type="checkbox" id="confirm-report-jobs"> ${uiText('I allow report jobs on the checked accounts.')}</label>` : ''}<div class="dialog-actions">${c.reportJobAccounts?.length ? html`<button class="button danger" data-revoke-report-jobs="true">${uiText('Revoke report jobs')}</button>` : ''}${editable && c.accounts.length ? html`<button class="button" data-save-report-jobs="true">${uiText('Save report jobs')}</button>` : ''}</div></section>`;
 }
-function assetRows(assets, group) {
+/**
+ * Business Center and catalog bindings (r25-m4b-catalogs, QUESTIONS L5): where a provider keeps catalogs under a Business
+ * Center, an administrator names the exact Business Center, or the Business Center and catalog, an advertiser of this login
+ * may use. Without a binding AMCP refuses every catalog read and write; a catalog AMCP creates is bound by its receipt.
+ */
+function resourceBindingPanel(c) {
+  if (!c.resourceBindings) return '';
+  const rows = resourceBindings[c.id];
+  const bindings = Array.isArray(rows) ? rows : [];
+  return html`<section class="panel consent-panel"><h3>${uiText('Business Center and catalog access')}</h3><p>${uiText('AMCP reads and changes a catalog only inside a Business Center and catalog you bind here for one advertiser of this login. A catalog AMCP creates is bound by its receipt. Binding changes nothing at the provider.')}</p>${bindings.length ? html`<table class="asset-table"><thead><tr><th scope="col">${uiText('Advertiser')}</th><th scope="col">${uiText('Business Center')}</th><th scope="col">${uiText('Catalog')}</th><th scope="col">${uiText('Bound by')}</th><th scope="col"></th></tr></thead><tbody>${bindings.map(b => html`<tr><td>${b.account_id}</td><td>${b.bc_id}</td><td>${b.catalog_id || uiText('Whole Business Center')}</td><td>${b.origin === 'receipt' ? uiText('Created by AMCP') : uiText('Administrator')}</td><td><button class="button quiet small" data-remove-binding="${b.account_id}|${b.bc_id}|${b.catalog_id}">${uiText('Remove')}</button></td></tr>`)}</tbody></table>` : html`<p class="muted">${uiText('Nothing is bound yet.')}</p>`}<div class="login-identity"><label for="binding-account">${uiText('Advertiser')}</label><div class="copy-row"><input id="binding-account" type="text" maxlength="40" value="${c.accounts[0] ?? ''}" autocomplete="off"></div><label for="binding-bc">${uiText('Business Center ID')}</label><div class="copy-row"><input id="binding-bc" type="text" maxlength="40" autocomplete="off"></div><label for="binding-catalog">${uiText('Catalog ID (optional)')}</label><div class="copy-row"><input id="binding-catalog" type="text" maxlength="40" autocomplete="off"><button class="button small" data-save-binding="1">${uiText('Bind')}</button></div></div></section>`;
+}
+async function loadResourceBindings(connectionId) {
+  const c = platforms.flatMap(p => p.connections).find(x => x.id === connectionId);
+  if (!c?.resourceBindings) return;
+  try {
+    resourceBindings[connectionId] = (await api('/api/connections/' + encodeURIComponent(connectionId) + '/resource-bindings')).bindings;
+  } catch {
+    resourceBindings[connectionId] = [];
+  }
+  if ($('#manage-dialog').open && currentConnection === connectionId) renderManage();
+}function assetRows(assets, group) {
   // DV360 discovers advertisers through partners: an empty list names the user profile to set up (CON-04).
   if (!assets.length && group?.complete && currentPlatform === 'dv360')
     return html`<div class="empty"><strong>${uiText('No Display & Video 360 advertisers found')}</strong>${uiText('AMCP lists advertisers through the partners this Google identity can access. Ask a Display & Video 360 administrator to give it a user profile with Admin, Standard or Read only access to the partner or advertiser, keep the Display & Video 360 permission granted at sign-in, then sync again.')}</div>`;
@@ -1154,6 +1175,7 @@ function openManage(id, connectionId) {
   reportJobSelected = new Set(p.connections.find(c => c.id === currentConnection)?.reportJobAccounts ?? []);
   assetSearch = '';
   renderManage();
+  if (currentConnection) loadResourceBindings(currentConnection);
   if (!$('#manage-dialog').open) $('#manage-dialog').showModal();
 }
 /**
@@ -2293,7 +2315,42 @@ document.addEventListener('click', async event => {
       );
       return;
     }
-    if (el.dataset.saveReportJobs || el.dataset.revokeReportJobs) {
+    if (el.dataset.saveBinding) {
+      const account_id = $('#binding-account')?.value,
+        bc_id = $('#binding-bc')?.value.trim(),
+        catalog_id = $('#binding-catalog')?.value.trim();
+      if (!bc_id) {
+        toast(uiText('Enter the Business Center ID.'), 'error');
+        return;
+      }
+      disableControl();
+      await api('/api/connections/' + encodeURIComponent(currentConnection) + '/resource-bindings', {
+        method: 'PUT',
+        body: JSON.stringify({account_id, bc_id, ...(catalog_id ? {catalog_id} : {})}),
+      });
+      await loadResourceBindings(currentConnection);
+      toast(uiText('Bound. Nothing was changed at the provider.'));
+      return;
+    }
+    if (el.dataset.removeBinding) {
+      const [account_id, bc_id, catalog_id] = el.dataset.removeBinding.split('|');
+      if (
+        !(await confirmAction({
+          title: uiText('Remove this binding?'),
+          consequence: uiText('AMCP can no longer read or change this Business Center or catalog for the advertiser. Nothing is deleted at the provider.'),
+          confirmLabel: uiText('Remove binding'),
+        }))
+      )
+        return;
+      disableControl();
+      await api('/api/connections/' + encodeURIComponent(currentConnection) + '/resource-bindings', {
+        method: 'DELETE',
+        body: JSON.stringify({account_id, bc_id, ...(catalog_id ? {catalog_id} : {})}),
+      });
+      await loadResourceBindings(currentConnection);
+      toast(uiText('Binding removed.'));
+      return;
+    }    if (el.dataset.saveReportJobs || el.dataset.revokeReportJobs) {
       const accounts = el.dataset.revokeReportJobs ? [] : [...reportJobSelected];
       if (accounts.length && !$('#confirm-report-jobs')?.checked) {
         toast(uiText('Confirm report-job access before saving.'), 'error');
