@@ -174,17 +174,15 @@ export class ScopeGuard {
       )
         return id;
     }
-    const reads = ownershipReads(
-      plan.gateway,
-      decoded,
-      id,
-      connection.id,
-      this.registry.action(plan.gateway, plan.action)?.path ?? undefined,
-    );
+    const template = this.registry.action(plan.gateway, plan.action)?.path ?? undefined;
+    const reads = ownershipReads(plan.gateway, decoded, id, connection.id, template);
+    const refusal = reads.length ? this.hooks(plan.gateway)?.scope?.ownershipRefusal?.(template) : undefined;
     throw new MirrorError(
       'RESOURCE_SCOPE_REQUIRED',
       'Resource ownership is not established. ' +
-        (reads.length
+        (refusal
+          ? refusal.message
+          : reads.length
           ? 'List it through ' +
             (reads.length === 1 ? 'its account collection' : 'the account collection of its type') +
             ' with this connection (details.ownership_reads); the IDs that read returns are usable for five minutes (Meta campaigns, ad sets and ads: six hours). Page through the collection if the ID is not on the first page.'
@@ -193,6 +191,7 @@ export class ScopeGuard {
         gateway: plan.gateway,
         path: plan.path,
         account_id: id,
+        ...(refusal ? {field: refusal.field} : {}),
         ...(reads.length ? {ownership_reads: reads, ...(reads.length === 1 ? {next_call: reads[0]} : {})} : {}),
       },
       403,

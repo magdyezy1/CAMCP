@@ -44,6 +44,8 @@ test('the read authorizers are the chain’s, each its provider’s, at the stag
       // V2-PRV-01 admits only the two-field ad identity probe; the observer refuses foreign ownership.
       ['meta_native_action', 'meta_ad_identity_read', 'before_families'],
       ['meta_native_action', 'meta_dataset_read', 'before_families'],
+      // Package r25-meta-catalog-reads: the catalog and product-set reads of the account's business.
+      ['meta_native_action', 'meta_catalog_read', 'before_families'],
       // Package r25-field2-access, B1 (the lead's decision D5, 2026-11-21): the node of a pixel the account listed, for six fields.
       ['meta_native_action', 'meta_pixel_node_read', 'before_families'],
       ['tiktok_native_action', 'tiktok_qualified_read', 'before_families'],
@@ -85,6 +87,9 @@ test('each authorizer claims its own documented requests, and none of another pr
       query: {fields: 'id,account_id'},
     }),
     meta_dataset_read: plan('meta_native_action', 'GET', '/v26.0/123456/stats', {query: {aggregation: 'event'}}),
+    meta_catalog_read: plan('meta_native_action', 'GET', '/v26.0/123456/products', {
+      action: 'meta_product_set_id_products_get',
+    }),
     meta_pixel_node_read: plan('meta_native_action', 'GET', '/v26.0/123456', {
       action: 'meta_pixel_id_get',
       query: {fields: 'id,name'},
