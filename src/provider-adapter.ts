@@ -1744,6 +1744,12 @@ export interface WriteReviewHooks {
    */
   inertRemoval?(plan: CompiledRequest, state: readonly unknown[]): boolean;
   /**
+   * Whether a write only removes what the review's state reads as already removed (Google Ads, R2.5 r25-fr-gleft L2), so that preparing it answers
+   * "no change" (no review, nothing sent) as a build whose targets already have the tree does. Asked once, at prepare, with the review's state; it
+   * answers false for anything it cannot read, so a target not read, or read with another status, keeps its review.
+   */
+  alreadyRemoved?(plan: CompiledRequest, state: readonly unknown[]): boolean;
+  /**
    * Whether a write creates a child that starts active under parents the review's state reads as serving, so that it serves as soon as it
    * is created and needs spend_change_confirmed whatever the stateless rules said (Q1, owner 2026-11-15; R2.5 M4, the lead's design (b) of
    * L5: TikTok's child creates, whose ENABLE the stateless Q14 exemption lets through because a parent read paused covers it). Asked only

@@ -124,6 +124,66 @@ test("g1 negative: a hand-written tree edit keeps today's message and field (the
   assert.equal(ok.success, true, JSON.stringify(ok).slice(0, 500));
 });
 
+// r25-fr-gleft L1: the remedy of the g1 refusal names the call the caller made, not the hand-written review it never sent.
+test('gleft L1: the missing-bid remedy and next_action name AMCP_MATCH_LISTING_GROUPS, and a copy names AMCP_COPY_LISTING_GROUPS', async t => {
+  const x = shoppingCustomer({...adGroups('MANUAL_CPC', '55'), criteria: flatTree('55', ids(1))});
+  t.after(() => x.store.close());
+  const m = await build(x, match, {targets: [{ad_group_id: '55'}], list: {item_ids: ids(3)}});
+  assertRefused(m, 'INVALID_SHOPPING_LISTING_GROUP');
+  for (const text of [m.error.remedy.action, m.error.next_action]) {
+    assert.match(text, /AMCP_MATCH_LISTING_GROUPS/);
+    assert.match(text, /cpc_bid_micros/);
+    assert.doesNotMatch(text, /google_ads_v23_ad_group_criterion_mutate_ad_group_criteria/);
+  }
+  const bare = [
+    node('60', 1, 'SUBDIVISION'),
+    node('60', 2, 'UNIT', 1, {product_item_id: {value: 'SKU-00001'}}),
+    node('60', 3, 'UNIT', 1, {product_item_id: {}}, {negative: true}),
+  ];
+  const y = shoppingCustomer({...adGroups('MANUAL_CPC', '60', '61'), criteria: bare});
+  t.after(() => y.store.close());
+  const c = await build(y, copy, {source: {ad_group_id: '60'}, targets: [{ad_group_id: '61'}]});
+  assertRefused(c, 'INVALID_SHOPPING_LISTING_GROUP');
+  for (const text of [c.error.remedy.action, c.error.next_action]) {
+    assert.match(text, /AMCP_COPY_LISTING_GROUPS/);
+    assert.doesNotMatch(text, /google_ads_v23_ad_group_criterion_mutate_ad_group_criteria/);
+  }
+  // Negative: a hand-written tree keeps the text that names its own review.
+  const z = shoppingCustomer({...adGroups('MANUAL_CPC', '55')});
+  t.after(() => z.store.close());
+  const hand = await z.prepareEdit(
+    treeEdit({
+      adGroup: '55',
+      nodes: [
+        {number: 0, name: at('adGroupCriteria', '55~-1'), type: 'SUBDIVISION'},
+        {
+          number: 1,
+          name: at('adGroupCriteria', '55~-2'),
+          type: 'UNIT',
+          parent: at('adGroupCriteria', '55~-1'),
+          caseValue: {product_item_id: {value: 'SKU-1'}},
+        },
+        {
+          number: 2,
+          name: at('adGroupCriteria', '55~-3'),
+          type: 'UNIT',
+          parent: at('adGroupCriteria', '55~-1'),
+          caseValue: {product_item_id: {}},
+          negative: true,
+        },
+      ],
+    }),
+  );
+  assertRefused(hand, 'INVALID_SHOPPING_LISTING_GROUP');
+  for (const text of [hand.error.remedy.action, hand.error.next_action]) {
+    assert.match(
+      text,
+      /call amcp_write with action prepare for google_ads_v23_ad_group_criterion_mutate_ad_group_criteria again/,
+    );
+    assert.doesNotMatch(text, /AMCP_(MATCH|COPY)_LISTING_GROUPS/);
+  }
+});
+
 test('g3: a match or a copy whose targets already have the tree answers no_change with the terminal state "complete", no review and no next_call; a prepare that makes a review is still review_required', async t => {
   const x = shoppingCustomer({
     ...adGroups('MANUAL_CPC', '55', '60', '61'),

@@ -167,6 +167,40 @@ export function validateGooglePausedParents(plan: CompiledRequest, states: unkno
   }
 }
 
+/** The resources whose removal state read selects `status` (src/google-state-reads.ts deletionFields): the collection of the route, and the key of a row. */
+const removalReadsStatus: Record<string, string> = {
+  campaigns: 'campaign',
+  adGroups: 'adGroup',
+  adGroupAds: 'adGroupAd',
+  campaignBudgets: 'campaignBudget',
+  assetGroups: 'assetGroup',
+};
+/**
+ * Whether a request only removes what the review's state read shows Google has already removed (R2.5 r25-fr-gleft L2, the lead's live check of 2026-11-29:
+ * Google removes a non-shared budget with its only campaign, and the next removal of the budget read it as REMOVED and was still offered for approval).
+ * Fails closed: false unless every operation is exactly `{remove: <resource name>}`, and each named target is read exactly once with a `status` that is
+ * the string REMOVED. A target not read, read twice, read with another status or with none, or a batch that also holds a live target, is false.
+ */
+export function googleRemovalsAlreadyDone(plan: CompiledRequest, state: readonly unknown[]): boolean {
+  if (plan.gateway !== 'google_ads_native_action' || plan.method !== 'POST' || !Array.isArray(state)) return false;
+  const collection = /^\/v\d+\/customers\/\d+\/([A-Za-z]+):mutate$/.exec(plan.path)?.[1],
+    key = collection ? removalReadsStatus[collection] : undefined;
+  if (!key || !object(plan.body)) return false;
+  const operations = plan.body.operations;
+  if (!Array.isArray(operations) || !operations.length) return false;
+  const snake = key.replace(/[A-Z]/g, c => '_' + c.toLowerCase()),
+    rows = state
+      .flatMap(s => (object(s) && Array.isArray(s.results) ? s.results : []))
+      .filter(object)
+      .map(r => r[snake] ?? r[key])
+      .filter(object);
+  return operations.every(op => {
+    if (!object(op) || Object.keys(op).length !== 1 || typeof op.remove !== 'string') return false;
+    const read = rows.filter(r => (r.resource_name ?? r.resourceName) === op.remove);
+    return read.length === 1 && read[0]!.status === 'REMOVED';
+  });
+}
+
 /**
  * Whether a request removes campaign budgets that no campaign uses, so that the removal changes no spend and stops no delivery (R2.5
  * r25-fr-live-gaps g2, the lead's live check of 2026-11-28: the removal of a budget whose only campaign was already REMOVED asked for

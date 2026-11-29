@@ -77,6 +77,7 @@ import {
 import {validateGoogleTargetingState} from './google-targeting-writes.js';
 import {
   googleCreatesUnderPausedParents,
+  googleRemovalsAlreadyDone,
   googleRemovesUnusedBudgets,
   validateGooglePausedParents,
 } from './google-paused-parents.js';
@@ -971,6 +972,8 @@ export const googleAdsHooks: ProviderHooks = Object.freeze({
     pausedChildCreation: googleCreatesUnderPausedParents,
     // A budget removal that no campaign uses is no spend change (r25-fr-live-gaps g2).
     inertRemoval: googleRemovesUnusedBudgets,
+    // A removal of what Google already removed is no change at prepare (r25-fr-gleft L2).
+    alreadyRemoved: googleRemovalsAlreadyDone,
     // A per-service mutate refused outright applied nothing (src/write-rejection.ts, the rejected outcome).
     rejectionIsNonApplied: googleRejectionIsNonApplied,
     // An uncertain write's reconciliation (src/write-reconciliation.ts): its named creates found by name, the
