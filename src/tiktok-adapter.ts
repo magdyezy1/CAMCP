@@ -79,12 +79,15 @@ import {
   tiktokTrafficRecipe,
 } from './tiktok-launch-recipes.js';
 import {
+  buildTiktokSmartPlusInstantFormRecipe,
   buildTiktokSmartPlusRecipe,
   buildTiktokSmartPlusSearchRecipe,
   tiktokBindToPlan,
   tiktokSmartPlusConversionContext,
   tiktokSmartPlusConversionRecipe,
   tiktokSmartPlusDependencyEvidence,
+  tiktokSmartPlusInstantFormContext,
+  tiktokSmartPlusInstantFormRecipe,
   tiktokSmartPlusRecipePrerequisites,
   tiktokSmartPlusSearchContext,
   tiktokSmartPlusSearchRecipe,
@@ -717,6 +720,12 @@ export const tiktokHooks: ProviderHooks = Object.freeze({
         definition: tiktokSmartPlusSearchRecipe,
         build: (b: JsonObject) => buildTiktokSmartPlusSearchRecipe(b),
         context: tiktokSmartPlusSearchContext,
+      }),
+      // R2.5 M4b (package r25-m4b-smartlead): the Smart+ Instant Form lead generation pack.
+      Object.freeze({
+        definition: tiktokSmartPlusInstantFormRecipe,
+        build: (b: JsonObject) => buildTiktokSmartPlusInstantFormRecipe(b),
+        context: tiktokSmartPlusInstantFormContext,
       }),
     ]),
     // A campaign, its ad groups and their ads, read and recreated disabled (src/campaign-clone.ts).

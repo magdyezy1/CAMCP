@@ -1100,9 +1100,11 @@ test('violations inside the keys, the creatives, the destination and the configu
         ['landing_page_url_list', 'page_list'],
       ],
       [
-        'a configuration that is no object, and a body with no creatives and no landing page',
+        // r25-m4b-smartlead: a body with no destination list is a lead ad whose destination is its ad group's (instant messaging apps), so a website
+        // ad group's own rule asks for the landing page, once its state is read (tests/tiktok-smart-plus-lead-destinations.test.mjs).
+        'a configuration that is no object, and a body with no creatives',
         ad({creative_list: undefined, landing_page_url_list: undefined, ad_configuration: 'on'}),
-        ['creative_list', 'landing_page_url_list', 'ad_configuration'],
+        ['creative_list', 'ad_configuration'],
       ],
     ];
     for (const [name, payload, fields] of cases) {

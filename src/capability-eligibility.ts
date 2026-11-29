@@ -152,6 +152,24 @@ export const recipeDependencies: Record<string, JsonObject> = {
     effects:
       'Creates a DISABLE Upgraded Smart+ Search campaign with no budget of its own, an ENABLE keyword ad group with one daily budget and an ENABLE Spark Ad under it. Smart+ Search is allowlist-only. Activation is one reviewed change of the campaign.',
   },
+  // R2.5 M4b (package r25-m4b-smartlead): the Smart+ Instant Form lead generation pack (src/tiktok-smart-plus-recipe.ts). Preflight reads the
+  // identity, post, CTA portfolio and the published form.
+  tiktok_smart_plus_instant_form: {
+    objective: 'lead_generation',
+    objects: [
+      'tiktok_spark_identity',
+      'existing_tiktok_post',
+      'dynamic_cta_portfolio',
+      'published_instant_form',
+      'lead_form_policy_acceptance',
+      'account_currency',
+      'location_targeting',
+      'automatic_lead_bidding',
+    ],
+    actions: ['tiktok_smart_plus_campaign_create', 'tiktok_smart_plus_adgroup_create', 'tiktok_smart_plus_ad_create'],
+    effects:
+      'Creates a DISABLE Upgraded Smart+ lead generation campaign with one daily budget, an ENABLE Instant Form ad group and an ENABLE Spark Ad with your published form under it. Identity, post, CTA portfolio and form are read before creation; form policy acceptance, ad review and objective acceptance remain unverified. Activation is one reviewed change of the campaign.',
+  },
   meta_website_traffic: {
     objective: 'website_traffic',
     objects: ['page_identity', 'media_receipt', 'landing_page', 'account_currency'],
