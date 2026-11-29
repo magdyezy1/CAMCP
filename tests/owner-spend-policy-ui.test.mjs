@@ -429,10 +429,7 @@ test('r25-approval-modes: "When AMCP asks for approval" renders with never check
   for (const ask of ['spending', 'every_change'])
     assert.equal(page.call('accountPolicyInput', {ask_mode: ask}, undefined).ask_mode, ask);
   assert.equal(page.call('accountPolicyInput', {ask_mode: 'never'}, {ask_mode: 'spending'}).ask_mode, 'never');
-  assert.ok(
-    source.includes('askModeControls(undefined)}<button class="button primary">'),
-    'the account form has the radios',
-  );
+  assert.ok(source.includes('askModeControls(undefined) +'), 'the account form has the radios');
   // Choosing less asking than stored is named before the save.
   assert.deepEqual(page.call('policyWeakenings', {ask_mode: 'every_change'}, {ask_mode: 'never'}), [
     'Fewer changes are asked about before they run.',
