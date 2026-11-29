@@ -82,6 +82,7 @@ import {
   validateGooglePausedParents,
 } from './google-paused-parents.js';
 import {googleReferencedBudget, googleStateReads} from './google-state-reads.js';
+import {googleBatch as googleReadBatch} from './google-batched-reads.js';
 import {googleClone, googleCloneSelection, googleCloneShrinkAdvice} from './google-campaign-clone.js';
 import {composeGoogleBuild} from './google-atomic-builds.js';
 import {googleActivationGates, googleActivationRecord, googleActivationSteps} from './google-recipe-activation.js';
@@ -567,7 +568,8 @@ function googleVerification(
       if (!resource) bad('Removal has no exact state read.', 'VERIFICATION_UNSUPPORTED');
       p.googleState = {resource, names: [r.resourceName], allowMissing: true, removedAsAbsent: true};
     }
-    return {read: p, expected, id: r.resourceName};
+    // The operations of one resource type are read back together, each judged on its own row (R2.5 M5, r25-m5-readbacks, L2-11).
+    return {read: p, expected, id: r.resourceName, batch: googleReadBatch(p, r.resourceName)};
   });
 }
 /**

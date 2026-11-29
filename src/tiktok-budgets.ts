@@ -1,6 +1,7 @@
 import {assertNoMethodOverride, object} from './write-common.js';
 import {normalizeAccount} from './account-id.js';
 import type {ReviewedFamily} from './reviewed-family.js';
+import {tiktokBatch} from './tiktok-batched-reads.js';
 import {MirrorError} from './errors.js';
 import type {CompiledRequest, JsonObject} from './types.js';
 import {defineFamily} from './family-kit.js';
@@ -184,9 +185,10 @@ export const tiktokBudgetFamily: ReviewedFamily = defineFamily({
   },
   impact: tiktokBudgetImpact,
   verification: (plan, result, before, verificationRead) =>
-    tiktokBudgetVerification(plan).map(v => ({
-      ...v,
-      read: {...verificationRead(v.path, v.query), action: 'tiktok_adgroup_get'},
-    })),
+    tiktokBudgetVerification(plan).map(v => {
+      const read = {...verificationRead(v.path, v.query), action: 'tiktok_adgroup_get'};
+      // The ad groups are read back together (R2.5 M5, r25-m5-readbacks, L1-17), each judged on its own row.
+      return {...v, read, batch: tiktokBatch(read, 'adgroup_ids', 'adgroup_id', v.id)};
+    }),
   policyAmounts: (plan, before) => tiktokBudgetPolicyAmounts(plan, before),
 });

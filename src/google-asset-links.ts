@@ -1,5 +1,6 @@
 import {assertNoMethodOverride} from './write-common.js';
-import type {ReviewedFamily} from './reviewed-family.js';
+import type {ReviewedFamily, VerificationBatch} from './reviewed-family.js';
+import {googleBatch} from './google-batched-reads.js';
 import {MirrorError} from './errors.js';
 import {googleJson} from './google-contracts.js';
 import type {CompiledRequest, JsonObject} from './types.js';
@@ -861,13 +862,16 @@ const pausedImage = (op: JsonObject): boolean =>
   !!op.create && op.create.status === 'PAUSED' && assetTypes[op.create.fieldType] === 'IMAGE';
 export function googleAssetLinkVerification(
   plan: CompiledRequest,
-): {read: CompiledRequest; expected: JsonObject; id: string; known?: string}[] {
+): {read: CompiledRequest; expected: JsonObject; id: string; known?: string; batch?: VerificationBatch}[] {
   const kind = googleAssetLinkKind(plan)!;
   return (googleJson(plan.body).operations as JsonObject[]).map((op, i) => {
     const t = identity(plan, op, i),
-      removed = typeof op.remove === 'string';
+      removed = typeof op.remove === 'string',
+      read = search(plan, googleAssetLinkContracts[kind].resource, linkFields(kind), [t.name], removed, removed);
     return {
-      read: search(plan, googleAssetLinkContracts[kind].resource, linkFields(kind), [t.name], removed, removed),
+      read,
+      // The links of one type are read back together, each judged on its own row (R2.5 M5, r25-m5-readbacks, L2-11).
+      batch: googleBatch(read, t.name),
       expected: removed ? {status: 'REMOVED'} : (op.create ?? op.update),
       id: t.name,
       ...(pausedImage(op) ? {known: switchedOn} : {}),

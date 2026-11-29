@@ -1,6 +1,7 @@
 import {MirrorError} from './errors.js';
 import {assertNoMethodOverride, object, responseData} from './write-common.js';
-import type {ReviewedFamily} from './reviewed-family.js';
+import type {ReviewedFamily, VerificationBatch} from './reviewed-family.js';
+import {tiktokBatch} from './tiktok-batched-reads.js';
 import type {TransportResult} from './transport.js';
 import type {CompiledRequest, JsonObject} from './types.js';
 import {defineFamily} from './family-kit.js';
@@ -340,7 +341,7 @@ export function tiktokEntityStatusVerification(
   _result: JsonObject,
   _before: unknown[],
   verificationRead: (path: string, query?: JsonObject) => CompiledRequest,
-): {read: CompiledRequest; expected: JsonObject; id: string}[] {
+): {read: CompiledRequest; expected: JsonObject; id: string; batch?: VerificationBatch}[] {
   const {kind, ids: list, status} = request(p);
   return list.map(id => {
     const read: Read = {
@@ -351,7 +352,14 @@ export function tiktokEntityStatusVerification(
       }),
       action: 'tiktok_' + kind + '_get',
     };
-    if (status !== 'DELETE') return {read, expected: {[idField[kind]]: id, operation_status: status}, id};
+    // An ENABLE or DISABLE is read back once for the whole list (R2.5 M5, r25-m5-readbacks, L1-17); a DELETE keeps its own absence proof per ID.
+    if (status !== 'DELETE')
+      return {
+        read,
+        expected: {[idField[kind]]: id, operation_status: status},
+        id,
+        batch: tiktokBatch(read, ids[kind], idField[kind], id),
+      };
     read.tiktokStatusRead = {role: 'deleted', kind, id};
     return {read, expected: {id, deleted: true}, id};
   });

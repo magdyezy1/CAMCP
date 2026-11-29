@@ -1,4 +1,4 @@
-import test from 'node:test';
+﻿import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {Registry} from '../src/catalog.js';
@@ -946,12 +946,14 @@ test('R1 (B1): 48 image links sent PAUSED that Google switches on are warned of 
   }
 });
 
+// r25-m5-readbacks: each part is read back with one request now (it was one per link), so what does not fit in the wait is a whole part's read: the
+// read takes 150 ms, the wait 200, and the second part's read is cut short. The property is the same (a partial answer, the jobs read the rest).
 test('R1c (B1): when the 48 reads do not fit in the wait, the answer is a mismatch for what was read, says it is not complete, and the queued jobs read the rest', async () => {
   const x = setup({inlineVerifyMs: 200}, 1000);
   try {
     x.mode('google_enables');
     const p = await x.prepare('adGroupAssets', images(48, 'PAUSED'));
-    x.delay(30);
+    x.delay(150);
     const e = await x.execute(p);
     assert.equal(e.success, true, JSON.stringify(e).slice(0, 800));
     const v = e.data.verification;
@@ -966,7 +968,8 @@ test('R1c (B1): when the 48 reads do not fit in the wait, the answer is a mismat
     const atAnswer = x.reads();
     await new Promise(resolve => setTimeout(resolve, 400));
     assert.ok(x.reads() - atAnswer <= 1, 'only the read in flight ended: ' + (x.reads() - atAnswer));
-    assert.ok(!hasReceipt(x, p.data.parts[0].review_id));
+    assert.ok(hasReceipt(x, p.data.parts[0].review_id), 'the first part was read in full in the wait');
+    assert.ok(!hasReceipt(x, p.data.parts[1].review_id), 'the second part was cut short');
     // The queued jobs read each part and store its receipt.
     await runVerificationJobs(x);
     for (const part of p.data.parts) assert.equal((await receiptOf(x, part.review_id)).status, 'mismatch');
@@ -988,7 +991,11 @@ test('R1d (B1, S3): a group of 48 links is read once: its parts jobs wait for th
     assert.equal(e.data.verification.status, 'verified', JSON.stringify(e.data.verification).slice(0, 600));
     assert.deepEqual([e.data.verification.checked, e.data.verification.total], [48, 48]);
     const read = x.reads() - before;
-    assert.ok(read >= 48, 'every link was read: ' + read);
+    // r25-m5-readbacks: every link is checked (48 of 48 above) with one read-back request for each of the two parts (25 and 23 links), where it was one per link.
+    assert.ok(
+      read < 12,
+      'far fewer reads than the 48 links (one read-back for each part, and the execute-time state reads): ' + read,
+    );
     const jobs = x.store.db
       .prepare("SELECT available_at FROM jobs WHERE kind='write_verification' AND state='queued'")
       .all() as JsonObject[];
@@ -1269,7 +1276,8 @@ test('N12: the wait is cut to what is left of the 25 seconds a call may take', a
   const x = setup({inlineVerifyMs: 5000});
   try {
     const p = await x.prepare();
-    x.delayAfterWrite(300);
+    // r25-m5-readbacks: the eleven links are read back with one request, so that one request takes the 1500 ms the eleven reads took together.
+    x.delayAfterWrite(1500);
     const real = Date.now.bind(Date);
     let first = true;
     t.mock.method(Date, 'now', () => {
@@ -1280,7 +1288,7 @@ test('N12: the wait is cut to what is left of the 25 seconds a call may take', a
     const e = await x.execute(p);
     assert.ok(e.meta.latencyMs >= 24_000, 'the call began 24 seconds ago: ' + e.meta.latencyMs);
     const v = e.data.verification;
-    assert.equal(v.status, 'checking', 'eleven reads of 300 ms do not fit in what is left: ' + JSON.stringify(v));
+    assert.equal(v.status, 'checking', 'a read of 1500 ms does not fit in what is left: ' + JSON.stringify(v));
     assert.ok(
       v.waited_ms < 1500,
       'it waited for the second left of the budget, not the 5 seconds of the policy: ' + v.waited_ms,

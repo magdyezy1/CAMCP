@@ -6,6 +6,7 @@ import {fingerprint, obj} from './workspace-core.js';
 import type {CompiledRequest, JsonObject} from './types.js';
 import {familyOf, familyOfRead} from './reviewed-families.js';
 import {providerHooks} from './provider-hooks.js';
+import type {VerificationBatch} from './reviewed-family.js';
 // The read normalization lives in the leaf src/verification-core.ts, which the providers' created-resource lookups
 // import (ARC-01 phase B, wave 4c); this import path keeps it.
 import {normalize, snake} from './verification-core.js';
@@ -53,6 +54,8 @@ export function verificationReads(
   observe?: (actual: unknown) => JsonObject | undefined;
   /** The known behaviour (src/known-behaviours.ts) of a status this create sent that its provider has been seen to ignore. */
   known?: string;
+  /** Reads of one key share a request (src/reviewed-family.ts, `VerificationBatch`). */
+  batch?: VerificationBatch;
 }[] {
   // The provider's part of this plan (ARC-01 phase B, its adapter's `review`): the headers a verification read keeps
   // and the reads of a write no family verifies.
