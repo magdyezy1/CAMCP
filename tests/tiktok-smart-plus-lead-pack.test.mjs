@@ -1,0 +1,212 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {Store} from '../dist/src/store.js';
+import {Registry} from '../dist/src/catalog.js';
+import {MirrorService} from '../dist/src/service.js';
+import {NativeTransport} from '../dist/src/transport.js';
+import {campaignRecipe, campaignRecipes} from '../dist/src/campaign-recipes.js';
+import {recipeDependencies} from '../dist/src/capability-eligibility.js';
+import {recipeObjective} from '../dist/src/recipe-context.js';
+import {smartPlusWebAccount, smartPlusWebAdvertiser, smartPlusWebBriefs} from './fixtures/tiktok-smart-plus-web.mjs';
+
+/**
+ * The Smart+ Instant Form lead generation pack, `tiktok_smart_plus_instant_form` (package r25-m4b-smartlead, matrix R13): a paused LEAD_GENERATION
+ * campaign, an Instant Form ad group and a Spark Ad with the published form, the last two starting ENABLE under the disabled campaign so that the
+ * go-live is one reviewed change of the campaign. Its preflight reads the form, the identity, the post and the CTA portfolio. Synthetic advertiser
+ * (tests/fixtures/tiktok-smart-plus-web.mjs) with a list of published forms added; nothing reaches TikTok.
+ */
+const gateway = 'tiktok_native_action',
+  CONNECTION = '32323232-3232-4323-8323-323232323232',
+  actor = {tenantId: 'tiktok-smart-plus-lead-pack', userId: 'operator', role: 'operator'},
+  admin = {...actor, role: 'admin'},
+  account = smartPlusWebAccount,
+  pack = 'tiktok_smart_plus_instant_form',
+  placeholder = 'assigned when the plan is saved';
+const {traffic} = smartPlusWebBriefs(CONNECTION);
+const {destination_url: _url, ...base} = traffic;
+const brief = {...base, name: 'Synthetic Smart+ leads', page_id: '7700149'};
+
+function setup({forms = [{page_id: '7700149', status: 'PUBLISHED'}]} = {}) {
+  const store = new Store(':memory:', Buffer.alloc(32, 74).toString('base64'));
+  store.putConnection(
+    admin,
+    {
+      id: CONNECTION,
+      tenantId: actor.tenantId,
+      gateway,
+      accounts: [account],
+      writeAccounts: [account],
+      enabled: true,
+      label: 'TikTok login',
+      scopes: [],
+    },
+    {accessToken: 'synthetic'},
+  );
+  const advertiser = smartPlusWebAdvertiser({
+    routes: (method, path) =>
+      method === 'GET' && path === '/v1.3/page/get/'
+        ? Response.json({
+            code: 0,
+            message: 'OK',
+            request_id: 'r',
+            data: {list: forms, page_info: {page: 1, page_size: 100, total_number: forms.length, total_page: 1}},
+          })
+        : undefined,
+  });
+  // The fixture stores an ad's landing pages; a lead ad has its form: keep it as TikTok reads it back.
+  const fetch = async (raw, init = {}) => {
+    const out = await advertiser.fetch(raw, init);
+    if (init.method === 'POST' && String(raw).includes('/smart_plus/ad/create/')) {
+      const body = JSON.parse(String(init.body)),
+        row = [...advertiser.ads.values()].at(-1);
+      if (body.page_list) Object.assign(row, {page_list: body.page_list, landing_page_url_list: []});
+    }
+    return out;
+  };
+  const service = new MirrorService(
+    new Registry(),
+    store,
+    new NativeTransport(fetch, undefined, undefined, undefined, 10000),
+    undefined,
+    {
+      allowWrites: true,
+      requireBeforeState: true,
+      maxBudgetChange: 0,
+    },
+  );
+  const calls = [];
+  const call = input => {
+    calls.push(input.action);
+    return service.call('amcp_campaign', input, actor);
+  };
+  return {store, call, calls, ...advertiser, close: () => store.close()};
+}
+async function launch(f, business) {
+  const created = await f.call({action: 'create_from_recipe', recipe: pack, business});
+  if (!created.success) return {created};
+  const id = created.data.id,
+    preview = await f.call({action: 'approve', id}),
+    approved = await f.call({
+      action: 'approve',
+      id,
+      confirmed: true,
+      plan_hash: preview.data.plan_hash,
+      summary_hash: preview.data.summary_hash,
+    });
+  assert.equal(approved.success, true, JSON.stringify(approved).slice(0, 1200));
+  return {created, id, result: await f.call({action: 'run', id})};
+}
+
+test('the pack is a guided recipe that groups as leads and names the form among its dependencies', () => {
+  const definition = campaignRecipes.find(r => r.id === pack);
+  assert.ok(definition, 'registered');
+  assert.equal(definition.platform, 'tiktok');
+  for (const key of [
+    'name',
+    'account_id',
+    'connection_id',
+    'currency',
+    'daily_budget',
+    'location_ids',
+    'tiktok_item_id',
+    'identity_type',
+    'identity_id',
+    'call_to_action_id',
+    'start_time',
+    'page_id',
+  ])
+    assert.ok(definition.required.includes(key), 'requires ' + key);
+  assert.ok(
+    !definition.required.includes('destination_url') && !definition.required.includes('pixel_id'),
+    'a form has no landing page or pixel',
+  );
+  assert.equal(recipeObjective(pack), 'leads');
+  assert.ok(recipeDependencies[pack].objects.includes('published_instant_form'));
+  assert.deepEqual(recipeDependencies[pack].actions, [
+    'tiktok_smart_plus_campaign_create',
+    'tiktok_smart_plus_adgroup_create',
+    'tiktok_smart_plus_ad_create',
+  ]);
+});
+
+test('a brief compiles to a DISABLE lead campaign, an ENABLE Instant Form ad group and an ENABLE Spark Ad with the form; the plan’s keys are placeholders', () => {
+  const plan = campaignRecipe(pack, brief);
+  assert.deepEqual(
+    plan.steps.map(s => [s.id, s.depends_on]),
+    [
+      ['smart_plus_campaign', []],
+      ['smart_plus_adgroup', ['smart_plus_campaign']],
+      ['smart_plus_ad', ['smart_plus_adgroup']],
+    ],
+  );
+  const [c, g, a] = plan.steps.map(s => s.arguments.payload);
+  assert.equal(c.objective_type, 'LEAD_GENERATION');
+  assert.equal(c.sales_destination, undefined);
+  assert.equal(c.operation_status, 'DISABLE');
+  assert.equal(c.request_id, placeholder);
+  assert.equal(c.budget, 25.5);
+  assert.equal(g.request_id, placeholder);
+  assert.equal(g.operation_status, 'ENABLE');
+  assert.equal(g.promotion_type, 'LEAD_GENERATION');
+  assert.equal(g.promotion_target_type, 'INSTANT_PAGE');
+  assert.equal(g.optimization_goal, 'LEAD_GENERATION');
+  assert.equal(g.billing_event, 'OCPM');
+  assert.equal(g.pixel_id, undefined);
+  assert.deepEqual(a.page_list, [{page_id: '7700149'}]);
+  assert.equal(a.landing_page_url_list, undefined);
+  assert.deepEqual(plan.steps[2].prerequisites, ['tiktok_spark_post', 'tiktok_cta_portfolio', 'tiktok_instant_form']);
+  for (const [extra, field] of [
+    [{destination_url: 'https://example.com/'}, 'destination_url'],
+    [{pixel_id: '8800'}, 'pixel_id'],
+    [{end_time: '2026-12-31T10:00:00+03:00'}, 'end_time'],
+  ])
+    assert.throws(
+      () => campaignRecipe(pack, {...brief, ...extra}),
+      e => e.details?.field === field,
+      field,
+    );
+  // A brief without its form is the generic incomplete-brief refusal.
+  assert.throws(() => campaignRecipe(pack, {...brief, page_id: undefined}), /Complete the brief/);
+});
+
+test('a launch builds the three objects, preflight reads the form, and the go-live is one reviewed change of the campaign', async t => {
+  const f = setup();
+  t.after(f.close);
+  const {id, result} = await launch(f, brief);
+  assert.equal(result.success, true, JSON.stringify(result).slice(0, 1500));
+  assert.ok(f.requests.includes('GET /v1.3/page/get/'), 'the published forms were read before any create');
+  assert.ok(
+    f.requests.indexOf('GET /v1.3/page/get/') < f.requests.findIndex(r => r.startsWith('POST')),
+    'read before the first write',
+  );
+  assert.deepEqual(
+    f.writes.map(w => w.path),
+    ['/v1.3/smart_plus/campaign/create/', '/v1.3/smart_plus/adgroup/create/', '/v1.3/smart_plus/ad/create/'],
+  );
+  const [c, g, a] = f.writes.map(w => w.body);
+  assert.match(c.request_id, /^[1-9][0-9]{0,18}$/);
+  assert.notEqual(c.request_id, g.request_id);
+  assert.deepEqual(a.page_list, [{page_id: '7700149'}]);
+  const plan = (await f.call({action: 'get', id, detail: 'full'})).data;
+  assert.ok(
+    plan.steps.every(s => s.status === 'verified'),
+    JSON.stringify(plan.steps.map(s => s.status)),
+  );
+  const activation = await f.call({action: 'activation_plan', id});
+  assert.equal(activation.success, true, JSON.stringify(activation).slice(0, 800));
+  const draft = (await f.call({action: 'get', id: activation.data.id, detail: 'full'})).data;
+  assert.deepEqual(
+    draft.steps.map(s => [s.id, s.arguments.action]),
+    [['activate_campaign', 'tiktok_smart_plus_campaign_status_update']],
+  );
+});
+
+test('a form TikTok does not return for the advertiser blocks the plan before anything is created', async t => {
+  const f = setup({forms: [{page_id: '7700150', status: 'PUBLISHED'}]});
+  t.after(f.close);
+  const {created, result} = await launch(f, brief);
+  const out = result ?? created;
+  assert.equal(out.success, false, 'blocked');
+  assert.equal(f.writes.length, 0, 'nothing was created');
+  assert.match(JSON.stringify(out), /did not return a published Instant Form/);
+});
