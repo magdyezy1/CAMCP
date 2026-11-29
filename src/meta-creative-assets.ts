@@ -442,6 +442,19 @@ export function metaUncoveredPlacements(feed: JsonObject): string[] {
   );
 }
 
+const storedNameSuffix = /^([\s\S]*) \d{4}-\d{2}-\d{2}-[0-9a-f]{32}$/;
+/**
+ * Meta stores a creative's name with one  YYYY-MM-DD-<32 lowercase hex> suffix appended (the lead's live check of
+ * 2026-11-29: sent "<name>", read back "<name> 2026-11-28-<hex>"; every creative of the account carries it). A read-back name
+ * equal to the sent name plus exactly one such suffix is the sent name; anything else is returned as read, so a different
+ * prefix or suffix shape stays a mismatch, and so does a second suffix on a sent name that already ends in one.
+ */
+export function metaCreativeStoredName(sent: unknown, read: unknown): unknown {
+  if (typeof sent !== 'string' || typeof read !== 'string' || storedNameSuffix.test(sent)) return read;
+  const m = storedNameSuffix.exec(read);
+  return m && m[1] === sent ? sent : read;
+}
+
 /** Every image hash and video ID the spec names, for the ownership reads. */
 export function metaFeedAssetIds(feed: JsonObject): {hashes: string[]; videos: string[]} {
   return {

@@ -344,7 +344,7 @@ function fixture(over = {}) {
         const last = sent.at(-1);
         return Response.json({
           id: '900',
-          name: last.name,
+          name: state.readName ? state.readName(last.name) : last.name,
           object_story_spec: last.object_story_spec,
           ...(last.asset_feed_spec ? {asset_feed_spec: last.asset_feed_spec} : {}),
           ...(last.product_set_id ? {product_set_id: last.product_set_id} : {}),
@@ -575,6 +575,42 @@ test('end to end: a nonexistent product set is STATE_TARGET_MISMATCH on product_
       assert.equal(r.success, false);
       assert.notEqual(r.error.code, 'STATE_TARGET_MISMATCH', JSON.stringify(setRead));
       assert.equal(f.sent.length, 0);
+    } finally {
+      f.store.close();
+    }
+  }
+});
+
+// r25-fr-meta-fix F: Meta stores a creative name with one ` YYYY-MM-DD-<32 hex>` suffix; only that is a match.
+const HEX = '1ec6ed8c192bc5feee3b7f3f4fdacc15',
+  suffix = ' 2026-11-28-' + HEX;
+test('verification: the name Meta stores with one date-hex suffix is the name that was sent; any other difference is a mismatch', async () => {
+  const cases = [
+    ['plain', 'Plain creative', n => n + suffix, 'verified'],
+    ['catalog', 'Catalog creative', n => n + suffix, 'verified'],
+    ['other prefix', 'Plain creative', n => 'Other ' + n + suffix, 'differs'],
+    ['uppercase hex', 'Plain creative', n => n + ' 2026-11-28-' + HEX.toUpperCase(), 'differs'],
+    ['short hex', 'Plain creative', n => n + ' 2026-11-28-' + HEX.slice(1), 'differs'],
+    ['no date', 'Plain creative', n => n + ' ' + HEX, 'differs'],
+    ['two suffixes', 'Plain creative', n => n + suffix + ' 2026-11-29-' + HEX, 'differs'],
+    ['sent name already suffixed, a second added', 'Named' + suffix, n => n + ' 2026-11-29-' + HEX, 'differs'],
+    ['unchanged', 'Plain creative', n => n, 'verified'],
+  ];
+  for (const [label, name, readName, status] of cases) {
+    const f = fixture();
+    try {
+      f.state.readName = readName;
+      const body = label === 'catalog' ? catalogBody({name}) : pacBody({name});
+      const p = ok(await f.prepare(body));
+      ok(await f.execute(p));
+      const v = ok(await f.verify(p));
+      if (status === 'verified')
+        assert.equal(v.data.status, 'verified', label + ': ' + JSON.stringify(v).slice(0, 600));
+      else {
+        // A different name is never verified; the check names /name (it settles to a mismatch on a repeated read).
+        assert.notEqual(v.data.status, 'verified', label);
+        assert.deepEqual(v.data.checks[0].changed_fields, ['/name'], label);
+      }
     } finally {
       f.store.close();
     }
