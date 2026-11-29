@@ -82,6 +82,8 @@ export interface Spec {
   /** True for a route that names no catalog yet (the migration): a Business Center binding is enough. */
   bcOnly?(p: CompiledRequest): boolean;
   created?(plan: CompiledRequest, read: StateReadBuilder, context: CreatedLookupContext): CreatedLookup | undefined;
+  /** True for a family scoped by the selected advertiser alone (pixel events): no Business Center or catalog binding. */
+  advertiserScoped?: true;
   /** Milliseconds a caller should wait before reading an asynchronous write's log again. */
   retryReadAfterMs?: number;
 }
@@ -153,8 +155,12 @@ export function catalogFamily(spec: Spec): ReviewedFamily {
         invalid(spec.code, 'advertiser_id', 'advertiser_id must equal the selected advertiser.');
       r.check(b, p);
     },
-    authorize: (p, c: Connection, account: string, store: Store) =>
-      authorizeTiktokCatalog(p, c, account, store, q => !!route(q), spec.bcOnly),
+    ...(spec.advertiserScoped
+      ? {}
+      : {
+          authorize: (p: CompiledRequest, c: Connection, account: string, store: Store) =>
+            authorizeTiktokCatalog(p, c, account, store, q => !!route(q), spec.bcOnly),
+        }),
     snapshots: p =>
       route(p)!
         .reads(body(p))

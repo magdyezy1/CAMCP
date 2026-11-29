@@ -78,6 +78,8 @@ export function catalogFixture({provider, state = {}, bindBc = true, bindCatalog
       actor,
     );
   const verify = p => service.call('amcp_campaign', {action: 'verify', review_id: p.data.review_id}, actor);
+  const inspect = (action, payload) =>
+    service.call('amcp_write', {action: 'inspect', gateway, connection_id: TIKTOK, arguments: {action, account_id: account, payload}}, actor);
   return {
     store,
     connection,
@@ -88,6 +90,7 @@ export function catalogFixture({provider, state = {}, bindBc = true, bindCatalog
     prepare,
     execute,
     verify,
+    inspect,
     writes: () => writes,
     setPolicy: p =>
       saveSpendPolicy(store, owner, {gateway, account_id: account, connection_id: TIKTOK, confirmed: true, policy: p}),

@@ -136,6 +136,7 @@ import {tiktokCatalogMigrationFamily} from './tiktok-catalog-migrations.js';
 import {tiktokCatalogProductFamily} from './tiktok-catalog-products.js';
 import {tiktokCatalogSetFamily} from './tiktok-catalog-sets.js';
 import {tiktokCatalogVideoFamily} from './tiktok-catalog-videos.js';
+import {tiktokPixelEventFamily} from './tiktok-pixel-events.js';
 import {tiktokChangeLogFamily} from './tiktok-change-logs.js';
 import {tiktokCtaPortfolioFamily} from './tiktok-cta-portfolios.js';
 import {tiktokConversionEditFamily} from './tiktok-conversion-edits.js';
@@ -345,6 +346,7 @@ export function reviewedFamilies(): readonly ReviewedFamily[] {
     withTiktokAccountNegativeKeywords(tiktokNegativeKeywordFamily),
     tiktokReportFamily, // tiktok_report_jobs
     tiktokRuleAudienceFamily, // tiktok_rule_audiences
+    tiktokPixelEventFamily, // tiktok_pixel_events
     tiktokPixelFamily, // tiktok_pixels
     tiktokSavedAudienceFamily, // tiktok_saved_audiences
     tiktokSmartPlusAdUpdateFamily, // tiktok_smart_plus_ad_edits
