@@ -137,11 +137,20 @@ export function askModeFill(
   account: string,
   required: unknown,
   input: JsonObject,
+  // The review was prepared as acknowledging a creative edit: `never` supplies that acknowledgement too (coordinator decision, 2026-11-29);
+  // `spending` and `every_change` leave it to the client.
+  creativeEdit = false,
 ): JsonObject {
   const mode = reviewApprovalPolicy(store, tenant, gateway, account).ask_mode,
     named = Array.isArray(required) ? required : [];
   if (mode === 'every_change') return input;
-  if (mode === 'never') return {...input, confirmed: true, spend_change_confirmed: true};
+  if (mode === 'never')
+    return {
+      ...input,
+      confirmed: true,
+      spend_change_confirmed: true,
+      ...(creativeEdit ? {creative_edit_confirmed: true} : {}),
+    };
   return named.includes('spend_change_confirmed') || named.includes('cap_override_confirmed')
     ? input
     : {...input, confirmed: true};

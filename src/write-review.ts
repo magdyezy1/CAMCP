@@ -507,7 +507,8 @@ export function executeRequirements(
         '. It is not refused; the user decides.',
       exceeded,
     });
-  if (creativeEdit)
+  // `never` waives the creative-edit acknowledgement (coordinator decision, 2026-11-29): the review still carries it, execute supplies it.
+  if (creativeEdit && askMode !== 'never')
     reasons.push({
       flag: 'creative_edit_confirmed',
       reason:
@@ -520,7 +521,8 @@ export function executeRequirements(
       reason:
         'The owner requires an explicit acknowledgement before anything is deleted on this account. Show the user what this review deletes, and set destructive_confirmed=true only after they approve.',
     });
-  const flagged = spend || creativeEdit || exceeded.length > 0 || destructiveTier,
+  const asksCreative = creativeEdit && askMode !== 'never',
+    flagged = spend || asksCreative || exceeded.length > 0 || destructiveTier,
     // `confirmed` is asked for under every_change, and under `spending` for a review that spends or goes beyond a cap.
     confirmed = askMode === 'every_change' || (askMode === 'spending' && (spend || exceeded.length > 0));
   return {
@@ -528,7 +530,7 @@ export function executeRequirements(
     idempotency_key: reviewId,
     spend_change_confirmed: spend,
     cap_override_confirmed: exceeded.length > 0,
-    creative_edit_confirmed: creativeEdit,
+    creative_edit_confirmed: asksCreative,
     ...(destructiveTier ? {destructive_confirmed: true} : {}),
     ask_mode: askMode,
     reasons,
@@ -1021,6 +1023,7 @@ export class WriteReviewService {
       plan.accountId ?? '',
       review.required_acknowledgements,
       flags,
+      review.creative_edit_confirmed === true,
     );
     authorizeExecution(
       actor,
@@ -1370,7 +1373,13 @@ export class WriteReviewService {
         'INVALID_ARGUMENT',
         'creative_edit_confirmed is only for an X creative edit or deletion, or a TikTok Smart+ ad edit.',
       );
-    const creativeImpact = writeImpact(plan, state, input.creative_edit_confirmed === true, c.id);
+    // Under ask_mode `never` (coordinator decision, 2026-11-29) AMCP asks for no creative_edit_confirmed: a creative edit the family names is
+    // prepared as acknowledged and executes on its own. `spending` and `every_change` keep asking for it.
+    const approvalPolicy = reviewApprovalPolicy(this.store, actor.tenantId, plan.gateway, plan.accountId ?? ''),
+      creativeGiven =
+        input.creative_edit_confirmed === true ||
+        (approvalPolicy.ask_mode === 'never' && !!familyOf(plan)?.creativeEditConfirmation?.(plan));
+    const creativeImpact = writeImpact(plan, state, creativeGiven, c.id);
     // A creative edit changes every ad that uses the creative: its provider names them, from a bounded read (WRT-05;
     // Snapchat's, whose impact lists the creatives and leaves the ads to this read).
     const affected =
@@ -1391,7 +1400,7 @@ export class WriteReviewService {
     reviewHooks(plan.gateway)?.ownedReferences?.(plan, state, resource =>
       this.store.ownsResource(c, normalizeAccount(plan.gateway, plan.accountId!), resource),
     );
-    const override = input.creative_edit_confirmed === true ? {creative_edit_confirmed: true} : {};
+    const override = creativeGiven ? {creative_edit_confirmed: true} : {};
     // What already exists of what a create would make, frozen with the review (R2.5 M2, lead re-review N3).
     const existing = await this.freezeExisting(actor, plan, c.id);
     const fingerprint = sha256(
@@ -1400,7 +1409,6 @@ export class WriteReviewService {
       expiresAt = Date.now() + 300000;
     // WRT-09 (P5's opt-in tier): a deletion on an account whose owner turned the destructive_confirmed tier on.
     const destructive = destructiveRequest(plan, state),
-      approvalPolicy = reviewApprovalPolicy(this.store, actor.tenantId, plan.gateway, plan.accountId ?? ''),
       destructiveTier = destructive && approvalPolicy.require_destructive_confirmation;
     const stateHash = reviewStateHash(state, reviewVolatile(plan.gateway)),
       spendPolicy = checkSpendPolicy(this.store, actor, plan, state),
@@ -1409,7 +1417,7 @@ export class WriteReviewService {
         plan,
         this.policy,
         reviewId,
-        input.creative_edit_confirmed === true,
+        creativeGiven,
         exceededCaps(spendPolicy),
         destructiveTier,
         state,
@@ -1657,6 +1665,7 @@ export class WriteReviewService {
       plan.accountId ?? '',
       review.required_acknowledgements,
       input,
+      review.creative_edit_confirmed === true,
     );
     // The state the review froze (R2.5 field fix r25-field-pausedspend): the first look, before anything is read again. A parent that read
     // PAUSED then and reads otherwise now is stopped at the state check in `submit` (STATE_CHANGED), before anything is claimed or sent.

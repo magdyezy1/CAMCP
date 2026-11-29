@@ -245,6 +245,21 @@ test('an unknown ask_mode is refused, naming the three values', () => {
   }
 });
 
+test('creative_edit_confirmed: waived under never (when the review holds it), asked under spending and every_change', () => {
+  const f = tiktok(),
+    fill = (creative, input = {}) => askModeFill(f.store, tenant, gateway, account, [], input, creative);
+  try {
+    assert.equal(fill(true).creative_edit_confirmed, true, 'never supplies it for a review prepared as acknowledging');
+    assert.equal(fill(false).creative_edit_confirmed, undefined, 'never adds it to no review that lacks it (that would be REVIEW_CHANGED)');
+    f.workspacePolicy({ask_mode: 'spending'});
+    assert.equal(fill(true).creative_edit_confirmed, undefined, 'spending keeps asking');
+    f.workspacePolicy({ask_mode: 'every_change'});
+    assert.equal(fill(true).creative_edit_confirmed, undefined, 'every_change keeps asking');
+  } finally {
+    f.store.close();
+  }
+});
+
 test('askModeFill waives exactly what each mode waives', () => {
   const f = tiktok(),
     fill = (required, input = {}) => askModeFill(f.store, tenant, gateway, account, required, input);
