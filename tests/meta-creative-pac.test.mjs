@@ -336,8 +336,15 @@ function fixture(over = {}) {
       }
       if (path === '/v26.0/act_123/advideos') return Response.json({data: state.videos.map(id => ({id}))});
       // r25-meta-catalog-writes: the account business's shared-in catalogs (a list the fixture does not serve when unset).
-      if (path === '/v26.0/' + state.accountBusiness + '/client_product_catalogs' && state.clientCatalogs) {
-        const {status = 200, body = state.clientCatalogs} = state.clientCatalogs;
+      if (path === '/v26.0/' + state.accountBusiness + '/client_product_catalogs') {
+        (state.clientReads ??= []).push(u.search);
+        // Unset: Meta refuses the read (Graph 100/33), as for any route the fixture does not serve.
+        const given = state.clientCatalogs ?? {
+          status: 400,
+          body: {error: {message: 'Unsupported get request.', code: 100, error_subcode: 33}},
+        };
+        const answer = typeof given === 'function' ? given(u.searchParams.get('after')) : given;
+        const {status = 200, body = answer} = answer;
         return Response.json(body, {status});
       }
       if (path === '/v26.0/777' && state.setRead)
@@ -504,10 +511,49 @@ test('end to end: a set of a shared-in catalog creates the catalog creative, and
     assert.equal(note.shared_in.owner_business, 'owner-business', JSON.stringify(note));
     assert.match(note.note, /shared in.*owner-business/);
     assert.equal(f.sent.length, 0);
+    // The shared-in list read was sent, with exactly the fields and page size the families use (no `after` on a first page).
+    assert.deepEqual(
+      f.state.clientReads.map(s => [...new URLSearchParams(s)].sort().join(';')),
+      ['fields,id;limit,100'],
+    );
     ok(await f.execute(p));
     assert.equal(String(f.sent[0].product_set_id), '777');
   } finally {
     f.store.close();
+  }
+});
+
+test('end to end: a shared-in list that never ends, or a Graph 5xx on it, is not read as a clean refusal', async () => {
+  // Page cap: 25 pages without the catalog is truncated, and the refusal says the list was not read to the end.
+  const long = fixture({
+    catalogBusiness: 'owner-business',
+    clientCatalogs: after => {
+      const n = Number(after ?? 0);
+      return {data: [{id: String(100 + n)}], paging: {next: 'https://graph.example.test/n', cursors: {after: String(n + 1)}}};
+    },
+  });
+  try {
+    const r = await long.prepare(catalogBody());
+    assertRefused(r, 'STATE_TARGET_MISMATCH', {writes: () => long.sent.length});
+    assert.match(r.error.message, /to the end/);
+    assert.equal(r.error.details.shared_in, 'truncated');
+    assert.equal(r.error.details.field, 'product_set_id');
+    assert.equal(long.state.clientReads.length, 25);
+  } finally {
+    long.store.close();
+  }
+  // Only Meta's own refusal is `unreadable`; a server error stays its own error, not STATE_TARGET_MISMATCH.
+  const down = fixture({
+    catalogBusiness: 'owner-business',
+    clientCatalogs: {status: 500, body: {error: {message: 'Down', code: 2}}},
+  });
+  try {
+    const r = await down.prepare(catalogBody());
+    assert.equal(r.success, false);
+    assert.notEqual(r.error.code, 'STATE_TARGET_MISMATCH', JSON.stringify(r).slice(0, 400));
+    assert.equal(down.sent.length, 0);
+  } finally {
+    down.store.close();
   }
 });
 
