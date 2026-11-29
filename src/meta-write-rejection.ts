@@ -21,12 +21,28 @@ export const metaRefusalCodes: ReadonlySet<number> = new Set([100, 200]);
 
 const object = (v: unknown): v is JsonObject => !!v && typeof v === 'object' && !Array.isArray(v);
 
+/**
+ * A write of many objects may apply part of its work before Meta answers 4xx, and Meta does not document otherwise (the lead's
+ * review, 2026-11-29): a deep copy (/copies), a Graph batch (the API root, or a `batch` field) and the batch and async-batch
+ * routes (a path naming `batch`) stay uncertain.
+ */
+const multiObject = (plan: CompiledRequest): boolean => {
+  const body = object(plan.body) ? plan.body : {};
+  return (
+    /\/copies$|batch/i.test(plan.path) ||
+    /^\/(?:v[0-9.]+)?\/?$/.test(plan.path) ||
+    Object.hasOwn(body, 'batch') ||
+    Object.hasOwn(plan.query ?? {}, 'batch')
+  );
+};
+
 /** Whether a Meta write's refusal provably applied nothing. `body` is the Graph answer; `status` its HTTP status. */
 export function metaRejectionIsNonApplied(plan: CompiledRequest, status: number, body: JsonObject): boolean {
   const error = body.error;
   return (
     plan.gateway === 'meta_native_action' &&
     !plan.readOnly &&
+    !multiObject(plan) &&
     definitiveRefusalStatuses.includes(status) &&
     object(error) &&
     error.is_transient !== true &&

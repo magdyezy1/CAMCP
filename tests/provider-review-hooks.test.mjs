@@ -639,6 +639,16 @@ test('a refusal after dispatch asks the provider for its proof after the family:
     [400, {}, false],
   ])
     assert.equal(nonAppliedRejection(meta, graph(status, error)), want, JSON.stringify([status, error]));
+  // A deep copy and a Graph batch (or a catalog or async batch) may apply part of their work: stay uncertain (lead, 2026-11-29).
+  const ok100 = graph(400, {code: 100, is_transient: false});
+  assert.equal(nonAppliedRejection({...meta, path: '/v26.0/123/copies'}, ok100), false, 'copies');
+  assert.equal(nonAppliedRejection({...meta, path: '/v26.0', body: {batch: '[]'}}, ok100), false, 'graph batch');
+  assert.equal(nonAppliedRejection({...meta, path: '/v26.0/act_1/async_batch_requests'}, ok100), false, 'async batch');
+  assert.equal(nonAppliedRejection({...meta, path: '/v26.0/9/items_batch'}, ok100), false, 'catalog batch');
+  assert.equal(nonAppliedRejection({...meta, path: '/v26.0/act_1/adsets', body: {batch: '[]'}}, ok100), false);
+  // Single-object creates and updates keep the proof.
+  assert.equal(nonAppliedRejection({...meta, path: '/v26.0/act_1/customaudiences'}, ok100), true);
+  assert.equal(nonAppliedRejection({...meta, path: '/v26.0/77'}, ok100), true);
   assert.equal(nonAppliedRejection(meta, refused(400, {upstream: {}})), false);
   assert.equal(nonAppliedRejection({...meta, readOnly: true}, graph(400, {code: 100})), false);
 });
