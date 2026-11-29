@@ -47,6 +47,16 @@ function fixture(options = {}) {
     ],
     ['7002', {id: '7002', name: 'Bags', filter: JSON.stringify(bags), product_catalog: {id: '555'}, product_count: 5}],
   ]);
+  // r25-meta-catalog-answers: a catalog of many sets (synthetic names and filters), and a catalog shared in with business 900.
+  for (let i = 0; i < (options.many ?? 0); i++)
+    sets.set(String(8000 + i), {
+      id: String(8000 + i),
+      name: 'Set ' + i,
+      filter: JSON.stringify({brand: {eq: 'brand' + i}}),
+      product_catalog: {id: '555'},
+    });
+  if (options.sharedIn)
+    sets.set('7300', {id: '7300', name: 'Partner set', filter: '{"brand":{"eq":"p"}}', product_catalog: {id: '556'}});
   const adsets = options.adsets ?? [
     {id: '221', name: 'Shoes DPA', status: 'ACTIVE', promoted_object: {product_set_id: '7001'}},
   ];
@@ -69,6 +79,8 @@ function fixture(options = {}) {
         if (path === '/v26.0/act_123') return Response.json({id: 'act_123', business: {id: '900'}});
         if (path === '/v26.0/act_123/adsets') return Response.json({data: adsets});
         if (path === '/v26.0/act_123/adcreatives') return Response.json({data: creatives});
+        if (options.sharedIn && /^\/v26\.0\/900\/client_product_catalogs$/.test(path))
+          return Response.json({data: [{id: '556'}]});
         let m = /^\/v26\.0\/(\d+)\/product_sets$/.exec(path);
         if (m) return Response.json({data: [...sets.values()].filter(s => s.product_catalog.id === m[1])});
         m = /^\/v26\.0\/(\d+)\/products$/.exec(path);
@@ -89,6 +101,11 @@ function fixture(options = {}) {
       writes++;
       const raw = Object.fromEntries(new URLSearchParams(String(init.body ?? '')));
       let m = /^\/v26\.0\/(\d+)\/product_sets$/.exec(path);
+      if (method === 'POST' && m && options.refuseWrite)
+        return Response.json(
+          {error: {message: 'Invalid parameter', type: 'OAuthException', code: 100, ...options.refuseWrite}},
+          {status: 400},
+        );
       if (method === 'POST' && m) {
         const id = String(7100 + writes);
         if (!options.ignore)
@@ -199,9 +216,13 @@ test("Meta's own reading of the filter, the catalog's business, names and filter
     refused(await f.create({name: 'Other', filter: shoes}, '556'), 'STATE_TARGET_MISMATCH');
     refused(await f.create({name: 'shoes', filter: {color: {eq: 'red'}}}), 'CONFIGURATION_EXISTS');
     refused(await f.create({name: 'Shoes two', filter: shoes}), 'CONFIGURATION_EXISTS');
-    const empty = ok(await f.create({name: 'Nothing yet', filter: {brand: {eq: 'nomatch'}}}));
-    assert.match(empty.data.creative_impact.warning, /do not deliver/);
+    // r25-meta-catalog-answers (live check 2026-11-29): Meta refuses an empty set (error 1798130), so an empty create is refused here,
+    // where it used to be prepared with a warning and refused at execute.
+    const empty = await f.create({name: 'Nothing yet', filter: {brand: {eq: 'nomatch'}}});
+    refused(empty, 'PRODUCT_SET_EMPTY');
+    assert.match(empty.error.message, /Meta does not allow an empty product set.*at least one product of the catalog/);
     assert.equal(f.writes(), 0);
+    assert.ok(!f.calls.some(c => c.method !== 'GET'));
   } finally {
     f.store.close();
   }
@@ -276,4 +297,109 @@ test('writes need catalog_management and ads_management; the ledger lists the th
     'meta_product_set_id_delete',
     'meta_product_set_id_update',
   ]);
+});
+
+// r25-meta-catalog-answers, item 1 (live check 2026-11-29): the review of a catalog of 414 sets was about 870,000 characters,
+// because before_state listed every set with its filter. The answer names the target set and counts the others; the stored
+// state, its hash, the duplicate checks and the reconciliation keep the whole list.
+test('a catalog of 500 sets gives a small review that still finds a duplicate name or filter, and executes', async () => {
+  const f = fixture({many: 500});
+  try {
+    const p = ok(await f.create({name: 'Fresh', filter: {brand: {eq: 'fresh'}}}));
+    const size = JSON.stringify(p).length;
+    assert.ok(size < 20000, 'the prepare answer is ' + size + ' characters');
+    const shown = p.data.before_state[0];
+    assert.equal(shown.sets.count, 502);
+    assert.ok(Array.isArray(shown.sets.sample) && shown.sets.sample.length <= 5);
+    assert.ok(shown.sets.sample.every(s => Object.keys(s).join() === 'id,name'));
+    refused(await f.create({name: 'set 499', filter: {brand: {eq: 'other'}}}), 'CONFIGURATION_EXISTS');
+    refused(await f.create({name: 'Other', filter: {brand: {eq: 'brand321'}}}), 'CONFIGURATION_EXISTS');
+    ok(await f.execute(p));
+    assert.equal(f.writes(), 1);
+    assert.equal((await f.verify(p)).data.status, 'verified');
+    // A set made by someone else after the review still stops it: the state hash holds the whole list.
+    const q = ok(await f.create({name: 'Second', filter: {brand: {eq: 'second'}}}));
+    f.sets.set('9999', {id: '9999', name: 'Elsewhere', filter: '{}', product_catalog: {id: '555'}});
+    const stale = await f.execute(q);
+    assert.equal(stale.success, false);
+    assert.equal(stale.error?.code, 'STATE_CHANGED');
+  } finally {
+    f.store.close();
+  }
+});
+
+test('the review of a delete or an update shows the target set and a count of the catalog’s sets, not the list', async () => {
+  const f = fixture({many: 500});
+  try {
+    const del = ok(await f.remove('7002'));
+    assert.ok(JSON.stringify(del).length < 20000);
+    assert.equal(del.data.before_state[0].set.id, '7002');
+    assert.equal(del.data.before_state[0].sets.count, 502);
+    const upd = ok(await f.update('7002', {name: 'Satchels'}));
+    assert.ok(JSON.stringify(upd).length < 20000);
+    assert.equal(upd.data.before_state[0].set.name, 'Bags');
+  } finally {
+    f.store.close();
+  }
+});
+
+// Item 2: Meta refuses to create an empty product set (HTTP 400, code 100, subcode 1798130), so the review refuses it first.
+test('a set whose filter selects nothing is refused at prepare, one that selects a product is prepared', async () => {
+  const f = fixture();
+  try {
+    const none = await f.create({name: 'Empty', filter: {brand: {eq: 'nomatch'}}});
+    refused(none, 'PRODUCT_SET_EMPTY');
+    assert.match(none.error.remedy.action, /at least one product/);
+    // An update to a filter that selects nothing is refused while live ad sets deliver from the set; with none it is prepared with
+    // a warning (Meta's refusal is evidenced for a create only; lead review 2026-11-29).
+    refused(await f.update('7001', {filter: {brand: {eq: 'nomatch'}}}), 'PRODUCT_SET_EMPTY');
+    const free = ok(await f.update('7002', {filter: {brand: {eq: 'nomatch'}}}));
+    assert.equal(
+      free.data.creative_impact.warning,
+      'The new filter selects no product today: ads that use this set would show nothing.',
+    );
+    assert.equal(f.calls.filter(c => c.method !== 'GET').length, 0);
+    ok(await f.create({name: 'Shoes again', filter: {brand: {eq: 'match'}}}));
+  } finally {
+    f.store.close();
+  }
+});
+
+// Item 3: the remedy of Meta's refusal names the cause (the live check showed the generic scopes advice beside a clear error_user_msg).
+test('a refusal of an empty set by Meta at execute names the cause, not the scopes advice', async () => {
+  const f = fixture({
+    refuseWrite: {
+      error_subcode: 1798130,
+      error_user_title: 'Empty product set',
+      error_user_msg: 'We disallow the creation of empty product sets.',
+    },
+  });
+  try {
+    const p = ok(await f.create({name: 'Racing', filter: {brand: {eq: 'match'}}}));
+    const r = await f.execute(p);
+    refused(r, 'UPSTREAM_ERROR');
+    assert.match(
+      r.error.remedy.action,
+      /filter that matches at least one product/,
+      JSON.stringify(r.error).slice(0, 900),
+    );
+    assert.doesNotMatch(r.error.remedy.action, /granted scopes/);
+  } finally {
+    f.store.close();
+  }
+});
+
+// Item 4: a product set has no serving status; "shared" is the catalog's shared-in proof.
+test('the delete reason of a set in a shared-in catalog does not call the set "shared"', async () => {
+  const f = fixture({sharedIn: true});
+  try {
+    const p = ok(await f.remove('7300'));
+    const reasons = p.data.execute_requirements.reasons.map(r => r.reason).join(' ');
+    assert.ok(reasons.length > 0);
+    assert.doesNotMatch(reasons, /current status/i);
+    assert.match(reasons, /product set "Partner set" \(7300\)/);
+    assert.equal(p.data.creative_impact.shared_in.owner_business, '901');
+  } finally {
+    f.store.close();
+  }
 });

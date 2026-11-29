@@ -1,5 +1,5 @@
 import {MirrorError} from './errors.js';
-import type {CompiledRequest, Connection, JsonObject} from './types.js';
+import type {CompiledRequest, Connection, DeclaredOperation, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 
 /**
@@ -110,6 +110,20 @@ export async function readMetaSharedIn(
     if (typeof after !== 'string' || !after) return {status: 'truncated'};
     q = {...q, query: {...q.query, after}};
   }
+}
+/**
+ * What a catalog-family deletion declares of its target (r25-meta-catalog-answers): id and name, never a status. A catalog, feed or
+ * product set has no serving status, and the reason once took `shared_in.status` ("shared", the catalog's proof) for it.
+ */
+export function metaCatalogDeleteOperation(entity: string, id: string, node: unknown): DeclaredOperation {
+  const name = object(node) && node.present !== false ? node.name : undefined;
+  return {
+    operation: 'delete',
+    entity,
+    ...(object(node) && node.present !== false
+      ? {targets: [{id, ...(typeof name === 'string' && name ? {name} : {})}]}
+      : {}),
+  };
 }
 /** The business-mismatch case of a read catalog: the proof to keep in the state, or undefined when no proof is asked for. */
 export const metaNeedsSharedIn = (business: string | null, catalog: JsonObject) =>

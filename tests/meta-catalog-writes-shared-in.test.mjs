@@ -104,7 +104,9 @@ function fixture(options = {}) {
       if (/^\/v26\.0\/(\d+)\/(product_sets|adsets|adcreatives)$/.test(path) || /\/adsets$|\/adcreatives$/.test(path))
         return Response.json({data: []});
       m = /^\/v26\.0\/(\d+)\/products$/.exec(path);
-      if (m) return Response.json({data: []});
+      // The product set family's read of what its filter selects (fields=id, limit=1) finds a product: Meta refuses an empty
+      // product set, so the review does too (r25-meta-catalog-answers). The product family's own reads find none.
+      if (m) return Response.json({data: query.fields === 'id' && query.limit === '1' ? [{id: '1'}] : []});
       m = /^\/v26\.0\/(\d+)$/.exec(path);
       if (m && catalogs.has(m[1])) return Response.json(catalogs.get(m[1]));
       if (m && feeds.has(m[1])) return Response.json(feeds.get(m[1]));
@@ -154,6 +156,7 @@ function fixture(options = {}) {
     feedUpdate: id => prepare('meta_product_feed_id_update', {product_feed_id: id}, {name: 'Renamed'}),
     rename: catalog => prepare('meta_product_catalog_id_update', {product_catalog_id: catalog}, {name: 'Renamed shop'}),
     remove: catalog => prepare('meta_product_catalog_id_delete', {product_catalog_id: catalog}),
+    feedRemove: id => prepare('meta_product_feed_id_delete', {product_feed_id: id}),
     create: business =>
       prepare('meta_business_id_owned_product_catalogs_create', {business_id: business}, {name: 'New'}),
   };
@@ -271,6 +274,25 @@ test('deleting a shared-in catalog follows the same proof and lists its feeds; o
     f.store.close();
   }
 });
+
+// r25-meta-catalog-answers: "shared" is the catalog's shared-in proof, not the status of what is deleted.
+for (const [label, method, id, name] of [
+  ['a shared-in catalog', 'remove', '556', 'Shared shop'],
+  ['a feed of a shared-in catalog', 'feedRemove', '6100', 'Partner'],
+]) {
+  test('the delete reason of ' + label + ' names the target and no "current status"', async () => {
+    const f = fixture();
+    try {
+      const p = ok(await f[method](id));
+      const reasons = p.data.execute_requirements.reasons.map(r => r.reason).join(' ');
+      assert.ok(reasons.length > 0);
+      assert.doesNotMatch(reasons, /current status/i);
+      assert.ok(reasons.includes('"' + name + '" (' + id + ')'), reasons);
+    } finally {
+      f.store.close();
+    }
+  });
+}
 
 test('catalog creation stays under the account business: another business is refused even when it shares catalogs in', async () => {
   const f = fixture();

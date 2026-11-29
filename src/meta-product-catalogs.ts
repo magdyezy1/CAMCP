@@ -1,11 +1,12 @@
 import {stable} from './security.js';
-import type {CompiledRequest, Connection, JsonObject} from './types.js';
+import type {CompiledRequest, Connection, DeclaredOperation, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {metaPrefix, metaRoute} from './meta-version.js';
 import {
   assertMetaCatalogOfBusiness,
   assertMetaCatalogScope,
+  metaCatalogDeleteOperation,
   metaCatalogInScope,
   metaNeedsSharedIn,
   metaSharedInFields,
@@ -431,6 +432,16 @@ export function metaProductCatalogObserved(_read: CompiledRequest, data: JsonObj
   return {catalog: object(data.catalog) ? data.catalog : null};
 }
 
+export function metaProductCatalogDeleteTarget(
+  plan: CompiledRequest,
+  state?: unknown[],
+): DeclaredOperation | undefined {
+  const first = state?.[0];
+  return metaProductCatalogKind(plan) === 'delete'
+    ? metaCatalogDeleteOperation('catalog', idOf(plan), object(first) ? first.catalog : undefined)
+    : undefined;
+}
+
 /** Registers this family with the reviewed write lifecycle (src/reviewed-families.ts). */
 export const metaProductCatalogFamily: ReviewedFamily = defineFamily({
   name: 'meta_product_catalogs',
@@ -444,6 +455,8 @@ export const metaProductCatalogFamily: ReviewedFamily = defineFamily({
   validateState: validateMetaProductCatalogState,
   prerequisites: metaProductCatalogPrerequisites,
   impact: metaProductCatalogImpact,
+  // A catalog has no serving status: the deletion's reason names the catalog only (r25-meta-catalog-answers).
+  operation: metaProductCatalogDeleteTarget,
   outcome: metaProductCatalogOutcome,
   verification: metaProductCatalogVerification,
   observed: metaProductCatalogObserved,
