@@ -119,7 +119,7 @@ test('every code a provider declares is raised by AMCP, and each prefix covers o
 // round 2, S3-4), read `limit`.
 // TikTok's rule for a Smart+ ad create or edit that breaks several rules (r25-field-tiktok #6, round 2) reads `violations`.
 // TikTok's rule for a Smart+ ad edit whose ad_configuration_patch AMCP merged (r25-m4-smartedits) reads `fix` and `field`.
-// Google's two rules for a refusal of a tree AMCP built (r25-fr-gleft L1) read the ield that names the caller's own payload field.
+// Google's two rules for a refusal of a tree AMCP built (r25-fr-gleft L1) read the `field` that names the caller's own payload field.
 // A rule none of them satisfies fails the test below, so a new `when` names its sample here.
 const whenSamples = [
   {field: 'mutate_operations[7].asset_group_listing_group_filter_operation.create.type'},
