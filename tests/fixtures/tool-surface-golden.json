@@ -2006,8 +2006,8 @@
     },
     "amcp_ad_previews": "Use this to see existing ads as the platform shows them, with links that expire. For media files use amcp_media. Safety: reads only; nothing is saved. Core: platform, account_id, ad_ids or statuses, campaign_ids and adset_ids, limit (default 5, at most 10), cursor; ad_format selects a Meta placement. Help: {action:\"help\"}.",
     "amcp_write": {
-     "sha256": "9008c9dfb1c4a5760820de126bec5995050e237e5484470ddc2558481d897d32",
-     "length": 930
+     "sha256": "75ad21cb29721900073973e0f5463fe1e83d98848bcece5966423a785bfe8d4a",
+     "length": 895
     },
     "amcp_media": {
      "sha256": "30b6afa7808bd4546398f600b70352d0aa4b55df03f1c552385f21da10de932a",
@@ -2015,8 +2015,8 @@
     }
    },
    "whole": {
-    "sha256": "7fb9acee06c167fb9a3f7a0c4e8dab811ab6a819db46e61fb3d2847ebbd5fdc0",
-    "length": 92640
+    "sha256": "c7e467eac2969550402dd93da73307799148092601d6de6760d798e0764de28a",
+    "length": 92605
    }
   },
   "writes/full_descriptions": {
@@ -2091,12 +2091,12 @@
     "amcp_media"
    ],
    "descriptions": {
-    "sha256": "dc534304c313d8a553df344b3250c98f1b8b9eccc75c846926721aadb8266242",
-    "length": 18983
+    "sha256": "9874b7bad70e9647af7e92b9f7230c41901b9781ebf137dd1a311db179df3d60",
+    "length": 18948
    },
    "whole": {
-    "sha256": "242a17e8313f095f78b68086ee26274d15464aedfa08f9d58fc31b7350774973",
-    "length": 88852
+    "sha256": "c01eed27b1b8db70d508bf8f4f13a361f1ed081f39be4517bf4a362fc2267189",
+    "length": 88817
    }
   },
   "provider_jobs/strict": {
