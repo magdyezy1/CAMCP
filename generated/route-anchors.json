@@ -18,7 +18,7 @@
     "generated/vendor-routes.json": "5b7c8e8d4ea28837ac4c6d7d30a874c5fcf692e30f0803ea1d4c117eea5374a4",
     "tests/fixtures/meta-activities-sdk-v26.json": "30a8180a5fc3d79f15859d56c611f939afedae7212aa54dbbae829a99a0b5eab",
     "tests/fixtures/meta-sdk-changes-v26.json": "2524545545ff2a93893d314162c349d44111036c4ba0a70975ff1e0b67abb922",
-    "tools/route-anchor-documents.json": "242872641b24680769fd6bd633b43818f8df2a406af65c8aeddd7656b86f7d99"
+    "tools/route-anchor-documents.json": "41bd282463a06c71aececd197304fe21bcc74c7feb8fdf8d4e3619949a44ee9e"
   },
   "sources": {
     "apple-ads-platform-api-node@f90ac18b616e0ba2bbf2d17d73f54deeb2dd7af1": {
@@ -148,6 +148,14 @@
       "kind": "documented_url",
       "url": "https://business-api.tiktok.com/portal/docs/apply-an-authorization-code/v1.3"
     },
+    "https://business-api.tiktok.com/portal/docs/create-a-catalog/v1.3": {
+      "kind": "documented_url",
+      "url": "https://business-api.tiktok.com/portal/docs/create-a-catalog/v1.3"
+    },
+    "https://business-api.tiktok.com/portal/docs/delete-a-catalog/v1.3": {
+      "kind": "documented_url",
+      "url": "https://business-api.tiktok.com/portal/docs/delete-a-catalog/v1.3"
+    },
     "https://business-api.tiktok.com/portal/docs/get-spark-ad-posts/v1.3": {
       "kind": "documented_url",
       "url": "https://business-api.tiktok.com/portal/docs/get-spark-ad-posts/v1.3"
@@ -155,6 +163,10 @@
     "https://business-api.tiktok.com/portal/docs/unbind-a-spark-ad-post/v1.3": {
       "kind": "documented_url",
       "url": "https://business-api.tiktok.com/portal/docs/unbind-a-spark-ad-post/v1.3"
+    },
+    "https://business-api.tiktok.com/portal/docs/update-the-name-of-a-catalog/v1.3": {
+      "kind": "documented_url",
+      "url": "https://business-api.tiktok.com/portal/docs/update-the-name-of-a-catalog/v1.3"
     },
     "https://developers.facebook.com/docs/marketing-api/ad-rules/guides/api-calls/": {
       "kind": "documented_url",
@@ -492,19 +504,19 @@
     {
       "gateway": "tiktok_native_action",
       "routes": 561,
-      "executable": 386,
-      "anchored_executable": 3,
+      "executable": 389,
+      "anchored_executable": 6,
       "read_unanchored": 312,
       "by_anchor_status": {
-        "captured_only": 558,
-        "documented_url": 3
+        "captured_only": 555,
+        "documented_url": 6
       },
       "executable_by_anchor_status": {
         "captured_only": 383,
-        "documented_url": 3
+        "documented_url": 6
       },
       "target": {
-        "anchored_executable": 386,
+        "anchored_executable": 389,
         "met": false
       },
       "target_path": "No pinned TikTok artifact yet: pin the official TikTok Business API SDK or record dated documentation pages."
@@ -3106,8 +3118,8 @@
     "tiktok_native_action//tiktok_campaign_update": {"status":"reviewed_write_family","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0002.json","reason":"captured_catalog_only"}},
     "tiktok_native_action//tiktok_catalog_available_country_get": {"status":"native_read","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0002.json","reason":"captured_catalog_only"}},
     "tiktok_native_action//tiktok_catalog_capitalize_migrate": {"status":"blocked_write","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0002.json","reason":"captured_catalog_only"}},
-    "tiktok_native_action//tiktok_catalog_create": {"status":"blocked_write","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0002.json","reason":"captured_catalog_only"}},
-    "tiktok_native_action//tiktok_catalog_delete": {"status":"blocked_write","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0002.json","reason":"captured_catalog_only"}},
+    "tiktok_native_action//tiktok_catalog_create": {"status":"reviewed_write_family","anchor_status":"documented_url","anchor":{"source":"https://business-api.tiktok.com/portal/docs/create-a-catalog/v1.3","checked_at":"2026-11-29"}},
+    "tiktok_native_action//tiktok_catalog_delete": {"status":"reviewed_write_family","anchor_status":"documented_url","anchor":{"source":"https://business-api.tiktok.com/portal/docs/delete-a-catalog/v1.3","checked_at":"2026-11-29"}},
     "tiktok_native_action//tiktok_catalog_eventsource_bind": {"status":"blocked_write","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0002.json","reason":"captured_catalog_only"}},
     "tiktok_native_action//tiktok_catalog_eventsource_bind_get": {"status":"native_read","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0002.json","reason":"captured_catalog_only"}},
     "tiktok_native_action//tiktok_catalog_eventsource_unbind": {"status":"blocked_write","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0002.json","reason":"captured_catalog_only"}},
@@ -3139,7 +3151,7 @@
     "tiktok_native_action//tiktok_catalog_set_product_get": {"status":"native_read","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0002.json","reason":"captured_catalog_only"}},
     "tiktok_native_action//tiktok_catalog_set_update": {"status":"blocked_write","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0003.json","reason":"captured_catalog_only"}},
     "tiktok_native_action//tiktok_catalog_set_upload": {"status":"blocked_write","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0008.json","reason":"captured_catalog_only"}},
-    "tiktok_native_action//tiktok_catalog_update": {"status":"blocked_write","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0003.json","reason":"captured_catalog_only"}},
+    "tiktok_native_action//tiktok_catalog_update": {"status":"reviewed_write_family","anchor_status":"documented_url","anchor":{"source":"https://business-api.tiktok.com/portal/docs/update-the-name-of-a-catalog/v1.3","checked_at":"2026-11-29"}},
     "tiktok_native_action//tiktok_catalog_video_delete": {"status":"blocked_write","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0003.json","reason":"captured_catalog_only"}},
     "tiktok_native_action//tiktok_catalog_video_file_upload": {"status":"blocked_write","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0003.json","reason":"captured_catalog_only"}},
     "tiktok_native_action//tiktok_catalog_video_get": {"status":"native_read","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0003.json","reason":"captured_catalog_only"}},

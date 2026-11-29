@@ -129,6 +129,7 @@ import {tiktokAudienceEditFamily} from './tiktok-audience-edits.js';
 import {tiktokBlockedWordFamily} from './tiktok-blocked-words.js';
 import {tiktokBrandSafetyFamily} from './tiktok-brand-safety.js';
 import {tiktokBudgetFamily} from './tiktok-budgets.js';
+import {tiktokCatalogFamily} from './tiktok-catalogs.js';
 import {tiktokChangeLogFamily} from './tiktok-change-logs.js';
 import {tiktokCtaPortfolioFamily} from './tiktok-cta-portfolios.js';
 import {tiktokConversionEditFamily} from './tiktok-conversion-edits.js';
@@ -317,6 +318,7 @@ export function reviewedFamilies(): readonly ReviewedFamily[] {
     tiktokBlockedWordFamily, // tiktok_blocked_words
     tiktokBrandSafetyFamily, // tiktok_brand_safety
     tiktokBudgetFamily, // tiktok_budgets
+    tiktokCatalogFamily, // tiktok_catalogs
     tiktokChangeLogFamily, // tiktok_change_log_tasks
     tiktokCtaPortfolioFamily, // tiktok_cta_portfolios
     tiktokConversionEditFamily, // tiktok_custom_conversion_edits

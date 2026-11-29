@@ -65,7 +65,8 @@ const cases = [
     'tiktok_native_action',
     'tiktok_catalog_set_create',
     {payload: {advertiser_id: '1', bc_id: '2', catalog_id: '3', product_set_name: 'Shoes'}},
-    /Reporting and Authentication pages without signing in/,
+    // r25-m4b-catalogs: the 2026-09 reason (an unreadable portal) was stale; the pages are readable, the family is not built yet.
+    /Not built yet.*readable/,
   ],
   [
     'google_ads_native_action',
@@ -210,8 +211,13 @@ test('the remaining X, Meta, TikTok and LinkedIn candidates carry their reason',
     r => r.gateway === 'tiktok_native_action' && r.status === 'blocked_write' && /^Blocked on evidence/.test(r.reason),
   );
   // 40 since r25-m4b-smartpush (A2): tiktok_tt_video_authorize_apply and tiktok_tt_video_unbind have reviewed families, so they are no
-  // longer blocked on evidence (42 before).
-  assert.equal(tiktok.length, 40, tiktok.map(r => r.action).join(' '));
+  // longer blocked on evidence (42 before). 20 since r25-m4b-catalogs: the 20 catalog writes left this list (their 2026-09 reason, an unreadable
+  // portal, was stale): three have a reviewed family, and the other 17 say 'Not built yet' (checked below), so the 20 that remain are
+  // exactly the non-catalog rows this count held before.
+  assert.equal(tiktok.length, 20, tiktok.map(r => r.action).join(' '));
+  const unbuilt = rows.filter(r => r.gateway === 'tiktok_native_action' && /^Not built yet/.test(r.reason ?? ''));
+  assert.equal(unbuilt.length, 17, unbuilt.map(r => r.action).join(' '));
+  assert.ok(unbuilt.every(r => r.action.startsWith('tiktok_catalog_') && r.status === 'blocked_write'));
   // The refusal says it too, before any request.
   const store = new Store(':memory:'),
     calls = [],

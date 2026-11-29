@@ -4,6 +4,33 @@
   "routes": [
     {
       "gateway": "tiktok_native_action",
+      "action": "tiktok_catalog_create",
+      "method": "POST",
+      "path": "/v1.3/catalog/create/",
+      "url": "https://business-api.tiktok.com/portal/docs/create-a-catalog/v1.3",
+      "checked_at": "2026-11-29",
+      "note": "Create a catalog: bc_id, name (128), catalog_type and catalog_conf (region_code, currency); the answer is data.catalog_id (src/tiktok-catalogs.ts)."
+    },
+    {
+      "gateway": "tiktok_native_action",
+      "action": "tiktok_catalog_update",
+      "method": "POST",
+      "path": "/v1.3/catalog/update/",
+      "url": "https://business-api.tiktok.com/portal/docs/update-the-name-of-a-catalog/v1.3",
+      "checked_at": "2026-11-29",
+      "note": "Update the name of a catalog: bc_id, catalog_id and the new name (128); the answer is data.catalog_id (src/tiktok-catalogs.ts)."
+    },
+    {
+      "gateway": "tiktok_native_action",
+      "action": "tiktok_catalog_delete",
+      "method": "POST",
+      "path": "/v1.3/catalog/delete/",
+      "url": "https://business-api.tiktok.com/portal/docs/delete-a-catalog/v1.3",
+      "checked_at": "2026-11-29",
+      "note": "Delete a catalog: bc_id and catalog_id; the answer is data.catalog_id; what a deletion removes is not documented, so AMCP deletes only an empty catalog (src/tiktok-catalogs.ts)."
+    },
+    {
+      "gateway": "tiktok_native_action",
       "action": "tiktok_tt_video_authorize_apply",
       "method": "POST",
       "path": "/v1.3/tt_video/authorize/",

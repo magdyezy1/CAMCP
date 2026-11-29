@@ -1933,10 +1933,23 @@ Reference: [Dynamic Product Ads](https://developers.snap.com/marketing-api/Ads-A
 
 ## TikTok catalogs
 
-TikTok's catalog writes (catalogs, feeds, product sets, products, catalog videos) stay blocked on evidence. TikTok's
-documentation portal shows only its Reporting and Authentication pages without signing in (read 2026-09-29), and
-TikTok's official SDK gives these requests their fields but no responses or meaning. So no review could state their
-effect or read them back. Each refusal carries this reason; manage TikTok catalogs in TikTok Catalog Manager for now.
+A catalog belongs to a TikTok Business Center, not to an advertiser. An administrator binds the exact Business Center (and,
+for an existing catalog, the exact catalog) to the advertiser and login on the website (`PUT
+/api/connections/<id>/resource-bindings` with `account_id`, `bc_id` and optionally `catalog_id`; audited). Without that
+binding every catalog read and write is refused `RESOURCE_SCOPE_REQUIRED`, before any request. A catalog AMCP creates is
+bound by the create's receipt, so AMCP can then read, rename and delete it.
+
+Reviewed today (TikTok's pages, read 2026-11-29): `tiktok_catalog_create` (`bc_id`, `name` up to 128 characters,
+`catalog_type`, and `catalog_conf` with `region_code` and `currency`, which cannot be changed afterwards),
+`tiktok_catalog_update` (rename) and `tiktok_catalog_delete`. A delete reads the catalog's products, product sets and feeds
+first and is refused while it holds any: TikTok does not document what a deletion removes, so AMCP deletes only an empty
+catalog, and it cannot see which ads use one. Delete is destructive (`allow_deletion`, the owner's tier, a read-back).
+`channel`, `additional_config_list` and `is_multi_country` stay out: the page does not say where the first two sit, and a
+multi-country catalog has its own steps. Entertainment and mini series catalogs need TikTok's allowlist; without it TikTok
+refuses with 40118 and nothing is created.
+
+Still blocked (TikTok's pages are readable now; the families are not built yet): feeds, products, product sets, catalog
+videos, event source bind and unbind, and capitalize. Manage those in TikTok Catalog Manager for now.
 
 ## Guided Snapchat website traffic
 

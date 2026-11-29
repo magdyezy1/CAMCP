@@ -1,0 +1,555 @@
+import type {CompiledRequest, Connection, DeclaredOperation, JsonObject} from './types.js';
+import type {TransportResult} from './transport.js';
+import type {ReviewedFamily} from './reviewed-family.js';
+import type {Store} from './store.js';
+import type {CreatedLookup, CreatedLookupContext, StateReadBuilder} from './provider-adapter.js';
+import {assertNoMethodOverride} from './write-common.js';
+import {defineFamily, fail, stateReadOf} from './family-kit.js';
+import {
+  auditTiktokCatalogBinding,
+  authorizeTiktokCatalog,
+  bindTiktokCatalog,
+  tiktokCatalogIdPattern,
+} from './tiktok-catalog-scope.js';
+import {agrees, lookupKey} from './created-agreement.js';
+
+/**
+ * TikTok catalogs: create, rename and delete one (r25-m4b-catalogs, stage B; the owner's "full coverage", 2026-11-21, and
+ * O5, 2026-11-29: test catalogs are created and deleted through AMCP). Pages read 2026-11-29 on business-api.tiktok.com,
+ * signed out (the 2026-09 "unreadable" reason of src/withheld-writes.ts no longer holds):
+ *  - https://business-api.tiktok.com/portal/docs/create-a-catalog/v1.3 : POST /v1.3/catalog/create/ with `bc_id`, `name`
+ *    (at most 128 characters), `catalog_type` (ECOM, HOTEL, FLIGHT, DESTINATION, ENTERTAINMENT, AUTO_VEHICLE, AUTO_MODEL,
+ *    MINI_SERIES, GENERIC, ONLINE_TO_OFFLINE; ENTERTAINMENT and MINI_SERIES are allowlist-only) and `catalog_conf`
+ *    (`region_code` and `currency`, "Once set, this field cannot be updated"); the answer is `data.catalog_id`.
+ *    The page lists `channel`, `additional_config_list` and `catalog_conf.is_multi_country` too, but its text does not say
+ *    whether the first two sit inside `catalog_conf`, and a multi-country catalog needs its own documented steps, so this
+ *    family leaves all three out (REPORT: open fields).
+ *  - https://business-api.tiktok.com/portal/docs/update-the-name-of-a-catalog/v1.3 : POST /v1.3/catalog/update/ with `bc_id`,
+ *    `catalog_id` and the new `name` (128 characters); answer `data.catalog_id`.
+ *  - https://business-api.tiktok.com/portal/docs/delete-a-catalog/v1.3 : POST /v1.3/catalog/delete/ with `bc_id` and
+ *    `catalog_id`; answer `data.catalog_id`. The page says only "delete an existing catalog": what a deletion removes is not
+ *    documented (DOCS-EVIDENCE section 8 searched for it as well), so a delete is accepted only for a catalog that holds no
+ *    product, product set or feed, read first, and it is destructive (allow_deletion, the owner's tier, the read-back).
+ *  - https://business-api.tiktok.com/portal/docs/get-catalogs/v1.3 : GET /v1.3/catalog/get/ (`bc_id`, optional `catalog_id`,
+ *    `page`, `page_size` 1 to 1,000): `data.list[]` of `catalog_id`, `catalog_name`, `catalog_type`, `catalog_conf`
+ *    (`country`, `currency`) and `create_time`, and `data.page_info`. Product sets: GET /v1.3/catalog/set/get/ ->
+ *    `data.list`; feeds: GET /v1.3/catalog/feed/get/ -> `data.feed_list`; products: GET /v1.3/catalog/product/get/ ->
+ *    `data.list` and `data.page_info.total_number`.
+ * Which Business Center and catalog a login may touch is src/tiktok-catalog-scope.ts: the create needs a bound Business
+ * Center, every other request a bound catalog, and the create's receipt binds the new catalog (`retain`).
+ * Not read: the ads that use a catalog (TikTok documents no ad read by catalog), the catalog's event sources, and its
+ * videos; a delete says so in its review.
+ */
+type Role = 'catalogs' | 'sets' | 'feeds' | 'products';
+type State = {role: Role; bc: string; catalog?: string; created?: {name: string; before: string[]; id?: string}};
+type Read = CompiledRequest & {tiktokCatalogState?: State};
+type Kind = 'create' | 'update' | 'delete';
+const gateway = 'tiktok_native_action',
+  pageSize = 100,
+  maxPages = 10,
+  nameLimit = 128,
+  paths: Record<string, Kind> = {
+    '/v1.3/catalog/create/': 'create',
+    '/v1.3/catalog/update/': 'update',
+    '/v1.3/catalog/delete/': 'delete',
+  },
+  readPath: Record<Role, string> = {
+    catalogs: '/v1.3/catalog/get/',
+    sets: '/v1.3/catalog/set/get/',
+    feeds: '/v1.3/catalog/feed/get/',
+    products: '/v1.3/catalog/product/get/',
+  },
+  readAction: Record<Role, string> = {
+    catalogs: 'tiktok_catalog_get',
+    sets: 'tiktok_catalog_set_get',
+    feeds: 'tiktok_catalog_feed_get',
+    products: 'tiktok_catalog_product_get',
+  },
+  /** The page's `catalog_type` values; the two allowlist-only types are built and gated by TikTok's 40118. */
+  catalogTypes = [
+    'ECOM',
+    'HOTEL',
+    'FLIGHT',
+    'DESTINATION',
+    'ENTERTAINMENT',
+    'AUTO_VEHICLE',
+    'AUTO_MODEL',
+    'MINI_SERIES',
+    'GENERIC',
+    'ONLINE_TO_OFFLINE',
+  ],
+  allowed: Record<Kind, string[]> = {
+    create: ['bc_id', 'name', 'catalog_type', 'catalog_conf'],
+    update: ['bc_id', 'catalog_id', 'name'],
+    delete: ['bc_id', 'catalog_id'],
+  },
+  source = 'https://business-api.tiktok.com/portal/docs/';
+const obj = (v: unknown): v is JsonObject => !!v && typeof v === 'object' && !Array.isArray(v);
+const body = (p: CompiledRequest): JsonObject => (obj(p.body) ? p.body : {});
+const same = (a: unknown, b: unknown) =>
+  typeof a === 'string' && typeof b === 'string' && a.trim().toLowerCase() === b.trim().toLowerCase();
+function invalid(field: string, message: string): never {
+  return fail('INVALID_TIKTOK_CATALOG', message, {field});
+}
+function unverified(message: string): never {
+  return fail('INCOMPLETE_STATE', message, {}, 502);
+}
+export function tiktokCatalogKind(p: CompiledRequest): Kind | undefined {
+  if (p.gateway !== gateway || p.method !== 'POST' || p.specialTransport) return;
+  return Object.hasOwn(paths, p.path) ? paths[p.path] : undefined;
+}
+export function assertTiktokCatalog(p: CompiledRequest, gatewayShape: () => void): void {
+  const kind = tiktokCatalogKind(p);
+  if (!kind) return;
+  assertNoMethodOverride(p);
+  gatewayShape();
+  const b = body(p);
+  for (const key of Object.keys(b))
+    if (!allowed[kind].includes(key))
+      invalid(
+        key,
+        ['channel', 'additional_config_list', 'is_multi_country'].includes(key)
+          ? '"' +
+              key +
+              '" is outside the reviewed catalog contract: the page does not say where it sits in the request, or needs its own documented steps.'
+          : '"' + key + '" is not a field of this catalog route.',
+      );
+  if (typeof b.bc_id !== 'string' || !tiktokCatalogIdPattern.test(b.bc_id))
+    invalid('bc_id', 'bc_id must be the Business Center ID.');
+  if (kind !== 'create' && (typeof b.catalog_id !== 'string' || !tiktokCatalogIdPattern.test(b.catalog_id)))
+    invalid('catalog_id', 'catalog_id must be the catalog ID from /catalog/get/.');
+  if (kind === 'delete') return;
+  if (typeof b.name !== 'string' || !b.name.trim() || b.name.length > nameLimit)
+    invalid('name', 'name must be 1 to ' + nameLimit + ' characters.');
+  if (kind === 'update') return;
+  if (!catalogTypes.includes(b.catalog_type as string))
+    invalid('catalog_type', 'catalog_type must be one of ' + catalogTypes.join(', ') + '.');
+  const conf = b.catalog_conf;
+  if (!obj(conf)) return invalid('catalog_conf', 'catalog_conf must hold region_code and currency.');
+  for (const key of Object.keys(conf))
+    if (!['region_code', 'currency'].includes(key))
+      invalid('catalog_conf.' + key, '"' + key + '" is outside the reviewed catalog contract.');
+  for (const key of ['region_code', 'currency'])
+    if (typeof conf[key] !== 'string' || !(conf[key] as string).trim())
+      invalid('catalog_conf.' + key, 'catalog_conf.' + key + ' is required and cannot be changed after the create.');
+}
+
+const read = (p: CompiledRequest, state: State): Read =>
+  stateReadOf<Read>(
+    p,
+    readAction[state.role],
+    readPath[state.role],
+    {
+      bc_id: state.bc,
+      ...(state.catalog ? {catalog_id: state.catalog} : {}),
+      ...(state.role === 'catalogs' ? {page: 1, page_size: pageSize} : {}),
+      ...(state.role === 'sets' ? {return_product_count: false} : {}),
+      ...(state.role === 'products' ? {page: 1, page_size: 1} : {}),
+    },
+    {tiktokCatalogState: state},
+  );
+export function tiktokCatalogSnapshots(p: CompiledRequest): Read[] {
+  const kind = tiktokCatalogKind(p),
+    b = body(p),
+    bc = String(b.bc_id);
+  if (kind === 'create') return [read(p, {role: 'catalogs', bc})];
+  const catalog = String(b.catalog_id);
+  return kind === 'update'
+    ? [read(p, {role: 'catalogs', bc, catalog})]
+    : [
+        read(p, {role: 'catalogs', bc, catalog}),
+        read(p, {role: 'sets', bc, catalog}),
+        read(p, {role: 'feeds', bc, catalog}),
+        read(p, {role: 'products', bc, catalog}),
+      ];
+}
+export function isTiktokCatalogRead(p: CompiledRequest): p is Read {
+  return p.gateway === gateway && !!(p as Read).tiktokCatalogState;
+}
+const okEnvelope = (r: TransportResult): JsonObject | undefined =>
+  r.status === 200 && obj(r.data) && r.data.code === 0 && obj(r.data.data) ? r.data.data : undefined;
+/** The catalogs of the Business Center (or the one asked for) in bounded pages, a section's count, or a product total. */
+export async function readTiktokCatalogs(
+  p: CompiledRequest,
+  request: (p: CompiledRequest) => Promise<TransportResult>,
+): Promise<TransportResult> {
+  const s = (p as Read).tiktokCatalogState;
+  if (!s) return request(p);
+  const out = (data: JsonObject): TransportResult => ({status: 200, headers: {}, data});
+  const once = (p2: CompiledRequest) => request({...(p2 as Read), tiktokCatalogState: undefined} as Read);
+  if (s.role !== 'catalogs') {
+    const d = okEnvelope(await once(p));
+    const list = s.role === 'feeds' ? d?.feed_list : d?.list;
+    if (!d || !Array.isArray(list)) unverified('TikTok did not list the catalog’s ' + s.role + '.');
+    if (s.role === 'products') {
+      const total = obj(d.page_info) ? d.page_info.total_number : undefined;
+      if (typeof total !== 'number' || !Number.isInteger(total) || total < 0)
+        unverified('TikTok did not say how many products the catalog holds.');
+      return out({role: s.role, count: total});
+    }
+    return out({role: s.role, count: list.length});
+  }
+  const rows: JsonObject[] = [];
+  let total = 1;
+  for (let page = 1; page <= total; page++) {
+    if (page > maxPages)
+      unverified('The Business Center has more catalogs than one review reads (' + maxPages * pageSize + ').');
+    const d = okEnvelope(await once({...p, query: {...p.query, page}} as CompiledRequest));
+    if (!d || !Array.isArray(d.list)) unverified('TikTok did not list the catalogs.');
+    const n = Number(obj(d.page_info) ? (d.page_info.total_page ?? 1) : 1);
+    if (!Number.isInteger(n) || n < 0) unverified('TikTok returned an invalid page count.');
+    if (page === 1) total = Math.max(n, 1);
+    for (const row of d.list as unknown[]) {
+      if (!obj(row) || typeof row.catalog_id !== 'string' || !tiktokCatalogIdPattern.test(row.catalog_id))
+        unverified('A catalog row is malformed.');
+      rows.push(row);
+    }
+  }
+  const catalogs = rows
+    .map(x => {
+      const conf = obj(x.catalog_conf) ? x.catalog_conf : {};
+      return {
+        catalog_id: x.catalog_id as string,
+        name: typeof x.catalog_name === 'string' ? x.catalog_name : null,
+        catalog_type: typeof x.catalog_type === 'string' ? x.catalog_type : null,
+        region_code: typeof conf.country === 'string' ? conf.country : null,
+        currency: typeof conf.currency === 'string' ? conf.currency : null,
+      };
+    })
+    .sort((a, b) => a.catalog_id.localeCompare(b.catalog_id));
+  if (new Set(catalogs.map(x => x.catalog_id)).size !== catalogs.length) unverified('TikTok listed a catalog twice.');
+  if (s.created) {
+    const created = catalogs.filter(
+      x =>
+        same(x.name, s.created!.name) &&
+        !s.created!.before.includes(x.catalog_id) &&
+        (!s.created!.id || x.catalog_id === s.created!.id),
+    );
+    return out({role: s.role, created: {count: created.length, catalog_id: created[0]?.catalog_id ?? null}});
+  }
+  if (s.catalog) {
+    const row = catalogs.find(x => x.catalog_id === s.catalog);
+    return out({role: s.role, catalog: row ? {present: true, ...row} : {present: false, catalog_id: s.catalog}});
+  }
+  return out({role: s.role, catalogs});
+}
+export function validateTiktokCatalogState(p: CompiledRequest, r: TransportResult): void {
+  const s = (p as Read).tiktokCatalogState,
+    d = r.data;
+  if (
+    !s ||
+    r.status !== 200 ||
+    !obj(d) ||
+    (s.role !== 'catalogs'
+      ? typeof d.count !== 'number'
+      : s.created
+        ? !obj(d.created)
+        : s.catalog
+          ? !obj(d.catalog)
+          : !Array.isArray(d.catalogs))
+  )
+    unverified('Missing verified catalog state.');
+}
+export function tiktokCatalogPrerequisites(p: CompiledRequest, states: unknown[]): void {
+  const kind = tiktokCatalogKind(p);
+  if (!kind) return;
+  const b = body(p),
+    first = states[0];
+  if (!obj(first)) unverified('Missing verified catalog state.');
+  if (kind === 'create') {
+    const taken = (Array.isArray(first.catalogs) ? (first.catalogs as JsonObject[]) : []).find(x =>
+      same(x.name, b.name),
+    );
+    if (taken)
+      fail(
+        'CONFIGURATION_EXISTS',
+        'The Business Center already has a catalog named "' +
+          String(taken.name) +
+          '" (' +
+          taken.catalog_id +
+          '). Reuse it or choose another name.',
+        {catalog_id: taken.catalog_id},
+      );
+    return;
+  }
+  const catalog = obj(first.catalog) ? first.catalog : undefined;
+  if (!catalog) unverified('Missing verified catalog state.');
+  if (catalog.present !== true)
+    fail('STATE_NOT_FOUND', 'Catalog ' + b.catalog_id + ' is not a catalog of Business Center ' + b.bc_id + '.', {
+      catalog_id: b.catalog_id,
+    });
+  if (kind === 'update') {
+    if (catalog.name === b.name) invalid('name', 'Catalog ' + b.catalog_id + ' is already named "' + b.name + '".');
+    return;
+  }
+  const counts = Object.fromEntries(
+    states.slice(1).map(s => [obj(s) ? String(s.role) : '', obj(s) && typeof s.count === 'number' ? s.count : NaN]),
+  );
+  for (const role of ['sets', 'feeds', 'products'])
+    if (!Number.isInteger(counts[role])) unverified('Missing verified catalog state.');
+  if (counts.sets || counts.feeds || counts.products)
+    fail(
+      'STATE_TARGET_MISMATCH',
+      'Catalog ' +
+        b.catalog_id +
+        ' still holds ' +
+        counts.products +
+        ' product(s), ' +
+        counts.sets +
+        ' product set(s) and ' +
+        counts.feeds +
+        ' feed(s). TikTok does not document what a catalog delete removes, so AMCP deletes only an empty catalog: remove those first.',
+      {catalog_id: b.catalog_id, products: counts.products, product_sets: counts.sets, feeds: counts.feeds},
+      409,
+    );
+}
+export function tiktokCatalogImpact(p: CompiledRequest, state: unknown[]): JsonObject | undefined {
+  const kind = tiktokCatalogKind(p);
+  if (!kind) return;
+  const b = body(p),
+    first: JsonObject = obj(state[0]) ? state[0] : {},
+    current = obj(first.catalog) ? first.catalog : null;
+  const common = {provider: 'tiktok', scope: 'catalog', operation: kind, bc_id: b.bc_id, may_affect_serving: false};
+  if (kind === 'create')
+    return {
+      ...common,
+      catalog_name: b.name,
+      catalog_type: b.catalog_type,
+      region_code: obj(b.catalog_conf) ? b.catalog_conf.region_code : null,
+      currency: obj(b.catalog_conf) ? b.catalog_conf.currency : null,
+      existing_catalogs: Array.isArray(first.catalogs) ? first.catalogs.length : null,
+      effect:
+        'Creates an empty catalog in the Business Center. Its region and currency cannot be changed afterwards. A catalog TikTok allowlists (entertainment, mini series) is refused by TikTok, with nothing created, for an advertiser without the allowlist: ask TikTok to allowlist this advertiser for that catalog type.',
+      binding:
+        'The create’s receipt binds the new catalog to this advertiser and login, so AMCP can read, rename and delete it.',
+      verification: 'Lists the Business Center’s catalogs again and expects one new catalog with this name.',
+      source: source + 'create-a-catalog/v1.3',
+    };
+  if (kind === 'update')
+    return {
+      ...common,
+      catalog: current,
+      new_name: b.name,
+      effect: 'Renames the catalog. Its products, product sets, feeds and ads are unchanged.',
+      verification: 'Reads the catalog again and compares its name.',
+      source: source + 'update-the-name-of-a-catalog/v1.3',
+    };
+  const count = (role: string) => {
+    const s = state.find(x => obj(x) && x.role === role);
+    return obj(s) ? s.count : null;
+  };
+  return {
+    ...common,
+    catalog: current,
+    products: count('products'),
+    product_sets: count('sets'),
+    feeds: count('feeds'),
+    effect:
+      'Deletes the catalog. It holds no product, product set or feed. TikTok’s page says only “delete an existing catalog” and does not document what a deletion removes; AMCP does not read which ads use the catalog, bound event sources or catalog videos. A deletion cannot be undone.',
+    verification: 'Lists the catalog again and expects it gone.',
+    source: source + 'delete-a-catalog/v1.3',
+  };
+}
+const idOf = (r: TransportResult) => (obj(r.data) && obj(r.data.data) ? r.data.data.catalog_id : undefined);
+export function tiktokCatalogOutcome(p: CompiledRequest, r: TransportResult): boolean {
+  if (r.status !== 200 || !obj(r.data) || r.data.code !== 0) return false;
+  const id = idOf(r),
+    kind = tiktokCatalogKind(p);
+  return typeof id === 'string' && tiktokCatalogIdPattern.test(id) && (kind === 'create' || id === body(p).catalog_id);
+}
+export function tiktokCatalogVerification(
+  p: CompiledRequest,
+  result: JsonObject,
+  before: unknown[],
+): {read: CompiledRequest; expected: JsonObject; id: string}[] {
+  const kind = tiktokCatalogKind(p),
+    b = body(p),
+    bc = String(b.bc_id);
+  if (kind === 'update')
+    return [
+      {
+        read: read(p, {role: 'catalogs', bc, catalog: String(b.catalog_id)}),
+        expected: {catalog: {present: true, name: b.name}},
+        id: 'catalog ' + b.catalog_id,
+      },
+    ];
+  if (kind === 'delete')
+    return [
+      {
+        read: read(p, {role: 'catalogs', bc, catalog: String(b.catalog_id)}),
+        expected: {catalog: {present: false}},
+        id: 'catalog ' + b.catalog_id,
+      },
+    ];
+  const first: JsonObject = obj(before[0]) ? before[0] : {},
+    id = result.data?.data?.catalog_id,
+    ids = Array.isArray(first.catalogs) ? (first.catalogs as JsonObject[]).map(x => String(x.catalog_id)) : [];
+  if (typeof id !== 'string' || !tiktokCatalogIdPattern.test(id))
+    fail('VERIFICATION_UNSUPPORTED', 'The creation receipt names no valid catalog.');
+  return [
+    {
+      read: read(p, {role: 'catalogs', bc, created: {name: String(b.name), before: ids, id}}),
+      expected: {created: {count: 1}},
+      id: 'catalog ' + id,
+    },
+  ];
+}
+export function tiktokCatalogObserved(_read: CompiledRequest, data: JsonObject): JsonObject {
+  if (obj(data.created)) return {created: {count: data.created.count}};
+  return {
+    catalog: obj(data.catalog)
+      ? {present: data.catalog.present, ...(data.catalog.present === true ? {name: data.catalog.name ?? null} : {})}
+      : null,
+  };
+}
+/** The create's receipt binds the catalog it made, under the person who prepared it (the website binding is the administrator's). */
+export function retainTiktokCatalog(
+  p: CompiledRequest,
+  response: TransportResult,
+  store: Store,
+  connection: Connection,
+  actor: string,
+): void {
+  if (tiktokCatalogKind(p) !== 'create' || !tiktokCatalogOutcome(p, response)) return;
+  const binding = bindTiktokCatalog(
+    store,
+    {userId: actor},
+    connection,
+    {account_id: p.accountId, bc_id: body(p).bc_id, catalog_id: idOf(response)},
+    'receipt',
+  );
+  auditTiktokCatalogBinding(store, connection.tenantId, 'tiktok_catalog_bound', binding, actor);
+}
+
+/**
+ * Looks a lost create up again (src/tiktok-write-reconciliation.ts): the Business Center's catalog list, matched by name.
+ * Prepare refuses a name the Business Center already holds, so one catalog of that name created after the claim is this
+ * write's. `create_time` is read as UTC and its zone is unconfirmed, so a row dated outside the claim window, or not at all,
+ * is a doubt (undated), never created and never proof of absence.
+ */
+export function tiktokCatalogCreated(
+  plan: CompiledRequest,
+  read_: StateReadBuilder,
+  context: CreatedLookupContext,
+): CreatedLookup | undefined {
+  if (tiktokCatalogKind(plan) !== 'create') return undefined;
+  const b = body(plan),
+    name = typeof b.name === 'string' ? b.name.trim() : '',
+    bc = typeof b.bc_id === 'string' && tiktokCatalogIdPattern.test(b.bc_id) ? b.bc_id : '';
+  if (!name || !bc) return undefined;
+  const skew = 2 * 60000,
+    after = 15 * 60000,
+    zone = 14 * 3600000,
+    from = context.claimedAt - skew,
+    to = context.claimedAt + after;
+  const list = read_(readPath.catalogs, {bc_id: bc, page: 1, page_size: pageSize});
+  list.action = readAction.catalogs;
+  const dataOf = (r: {data?: unknown} | undefined) => (obj(r?.data) && obj(r.data.data) ? r.data.data : {});
+  const time = (v: unknown) => {
+    const m = typeof v === 'string' ? /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})$/.exec(v) : null;
+    return m ? Date.UTC(+m[1]!, +m[2]! - 1, +m[3]!, +m[4]!, +m[5]!, +m[6]!) : undefined;
+  };
+  return {
+    reads: [list],
+    keys: [lookupKey('catalog', bc, name)],
+    more(responses) {
+      const last = dataOf(responses.at(-1)),
+        counts = obj(last.page_info) ? last.page_info : {};
+      return Array.isArray(last.list) &&
+        typeof counts.total_page === 'number' &&
+        counts.page === responses.length &&
+        responses.length < counts.total_page
+        ? [{...list, query: {...list.query, page: responses.length + 1}}]
+        : [];
+    },
+    match(responses) {
+      const answers = responses.map(dataOf),
+        seen = new Set<string>(),
+        rows = answers
+          .flatMap(a => (Array.isArray(a.list) ? a.list : []))
+          .filter((r: unknown): r is JsonObject => obj(r))
+          .filter(r => {
+            const key = String(r.catalog_id);
+            if (seen.has(key)) return false;
+            seen.add(key);
+            return true;
+          }),
+        pages = obj(answers.at(-1)?.page_info) ? (answers.at(-1)!.page_info as JsonObject) : {};
+      const found: JsonObject[] = [],
+        undated: JsonObject[] = [];
+      for (const row of rows) {
+        if (typeof row.catalog_name !== 'string' || row.catalog_name.trim() !== name) continue;
+        const at = time(row.create_time),
+          id = String(row.catalog_id);
+        if (at !== undefined && (at < from - zone || at > to + zone)) continue;
+        const requested = {catalog_type: b.catalog_type, ...(obj(b.catalog_conf) ? b.catalog_conf : {})};
+        if (
+          !agrees(
+            requested,
+            {
+              ...row,
+              ...(obj(row.catalog_conf)
+                ? {region_code: row.catalog_conf.country, currency: row.catalog_conf.currency}
+                : {}),
+            },
+            [
+              ['catalog_type', 'catalog_type'],
+              ['region_code', 'region_code'],
+              ['currency', 'currency'],
+            ],
+          )
+        ) {
+          undated.push({id, name});
+          continue;
+        }
+        if (at !== undefined && at >= from && at <= to)
+          found.push({index: found.length, id, name, created_time: row.create_time});
+        else undated.push({id, name});
+      }
+      return {
+        found,
+        undated,
+        expected: 1,
+        complete:
+          answers.length > 0 &&
+          answers.every((a, i) => Array.isArray(a.list) && obj(a.page_info) && a.page_info.page === i + 1) &&
+          typeof pages.total_page === 'number' &&
+          answers.length === Math.max(1, pages.total_page) &&
+          (typeof pages.total_number !== 'number' || pages.total_number <= rows.length),
+      };
+    },
+    receipt: resources => ({code: 0, message: 'OK', data: {catalog_id: String(resources[0]!.id)}}),
+  };
+}
+
+/** What the review's one-line summary says each route does. */
+export function tiktokCatalogOperation(plan: CompiledRequest): DeclaredOperation | undefined {
+  const kind = tiktokCatalogKind(plan);
+  return kind ? {operation: kind, entity: 'catalog'} : undefined;
+}
+
+/** Registers this family with the reviewed write lifecycle (src/reviewed-families.ts). */
+export const tiktokCatalogFamily: ReviewedFamily = defineFamily({
+  name: 'tiktok_catalogs',
+  files: ['src/tiktok-catalogs.ts', ['tests/tiktok-catalogs.test.mjs']],
+  kind: tiktokCatalogKind,
+  assert: assertTiktokCatalog,
+  authorize: (plan, connection, account, store) =>
+    authorizeTiktokCatalog(plan, connection, account, store, p => !!tiktokCatalogKind(p)),
+  snapshots: tiktokCatalogSnapshots,
+  isRead: isTiktokCatalogRead,
+  reader: readTiktokCatalogs,
+  validateState: validateTiktokCatalogState,
+  prerequisites: tiktokCatalogPrerequisites,
+  impact: tiktokCatalogImpact,
+  outcome: tiktokCatalogOutcome,
+  retain: (plan, response, result, submission) => {
+    if (result.success === true)
+      retainTiktokCatalog(plan, response, submission.store, submission.connection, 'review ' + submission.reviewId);
+  },
+  verification: tiktokCatalogVerification,
+  observed: tiktokCatalogObserved,
+  destructive: plan => tiktokCatalogKind(plan) === 'delete',
+  operation: tiktokCatalogOperation,
+  exemptFromSpendTextMatch: true,
+});
