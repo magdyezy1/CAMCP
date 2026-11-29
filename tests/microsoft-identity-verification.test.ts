@@ -54,8 +54,8 @@ test('the Microsoft identity association is served at its well-known address as 
     assert.equal(response.headers.get('location'), null);
     assert.equal(response.headers.get('set-cookie'), null);
     assert.match(response.headers.get('content-type') ?? '', /^application\/json(?:;|$)/i);
-    // Revalidated on every fetch, as robots.txt and security.txt are: the app's blanket `no-store` is replaced.
-    assert.equal(response.headers.get('cache-control'), 'no-cache');
+    // Revalidated on every fetch, as robots.txt and security.txt are (the app's blanket `no-store` is replaced), and never transformed by the edge.
+    assert.equal(response.headers.get('cache-control'), 'no-cache, no-transform');
     assert.deepEqual(actual, expected);
     const listed = (JSON.parse(actual.toString('utf8')) as {associatedApplications?: {applicationId?: unknown}[]})
       .associatedApplications;
@@ -73,7 +73,7 @@ test('the Microsoft identity association answers HEAD with the same headers and 
     assert.equal(response.headers.get('location'), null);
     assert.equal(response.headers.get('set-cookie'), null);
     assert.match(response.headers.get('content-type') ?? '', /^application\/json(?:;|$)/i);
-    assert.equal(response.headers.get('cache-control'), 'no-cache');
+    assert.equal(response.headers.get('cache-control'), 'no-cache, no-transform');
     assert.equal(response.headers.get('content-length'), String(expected.length));
     assert.equal(sessionRows(store), 0);
   });
@@ -89,5 +89,19 @@ test('the Microsoft identity association is served at no other address', async (
       assert.equal(other.headers.get('location'), null, route);
       assert.notDeepEqual(body, expected, route);
     }
+  });
+});
+
+test('the Microsoft identity association is not compressed, so it keeps its Content-Length', async () => {
+  await withWebsite(async (base, _store, expected) => {
+    // Microsoft's validator reported the 111-byte file as too large when the edge compressed it and dropped the length.
+    const response = await fetch(base + address, {
+      headers: {'accept-encoding': 'gzip, deflate, br'},
+      redirect: 'manual',
+    });
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('content-encoding'), null);
+    assert.equal(response.headers.get('content-length'), String(expected.length));
+    assert.deepEqual(Buffer.from(await response.arrayBuffer()), expected);
   });
 });
