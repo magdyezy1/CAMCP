@@ -338,7 +338,10 @@ test('10: a field that would return an excluded edge inline, or nest, is refused
         fields + ' on ' + plan.action,
       );
       // The guard authorizes before it observes, so the refused read teaches nothing.
-      assert.throws(() => f.observe(withFields(plan, fields), {data: [{id: '7777'}]}));
+      assert.throws(
+        () => f.observe(withFields(plan, fields), {data: [{id: '7777'}]}),
+        e => assertRefused(e, 'INVALID_ARGUMENT'),
+      );
     }
   for (const key of ['product_catalogs/7777', 'product_sets/7777', '7777'])
     assert.equal(f.store.ownsResource(f.connection(), '123', key), false, key);
