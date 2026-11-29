@@ -242,7 +242,8 @@ test('a Facebook Login for Business grant of catalog_management passes the catal
     'Product sets',
   );
   assert.throws(
-    () => assertMetaCatalogScope(connection('meta_native_action', ['ads_read', 'ads_management']), true, 'Product sets'),
+    () =>
+      assertMetaCatalogScope(connection('meta_native_action', ['ads_read', 'ads_management']), true, 'Product sets'),
     e =>
       e.code === 'INSUFFICIENT_SCOPE' &&
       /Reconnect the Meta login/.test(e.message) &&
@@ -254,9 +255,16 @@ test('a Facebook Login for Business grant of catalog_management passes the catal
 test('Meta asks for catalog_management and pages_manage_ads exactly when reviewed writes are allowed', () => {
   const oauth = writes => new PlatformOAuth({origin: 'https://amcp.shop'}, {}, undefined, writes);
   const meta = platforms.find(p => p.id === 'meta');
-  assert.deepEqual(oauth(false).config(meta).scopes.filter(s => /catalog|pages_manage/.test(s)), []);
+  assert.deepEqual(
+    oauth(false)
+      .config(meta)
+      .scopes.filter(s => /catalog|pages_manage/.test(s)),
+    [],
+  );
   const write = oauth(true).config(meta).scopes;
-  assert.ok(write.includes('catalog_management') && write.includes('pages_manage_ads') && write.includes('ads_management'));
+  assert.ok(
+    write.includes('catalog_management') && write.includes('pages_manage_ads') && write.includes('ads_management'),
+  );
 });
 
 const tokenOAuth = (body, env = {}) => {
