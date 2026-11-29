@@ -1327,6 +1327,21 @@ export class WriteReviewService {
     const reads = snapshotPlans(plan, this.registry),
       state = await this.state(actor, plan, c.id, reads);
     familyOf(plan)?.stateChecks?.(plan, state, true);
+    // r25-fr-gleft L2: a removal of what the provider already removed prepares nothing, as a build whose targets already have the tree does (src/service.ts
+    // groupBuild). Only a call of a person or client (a plan's step or a group's part keeps its review), and never a replacement of an uncertain review.
+    if (
+      origin === 'standalone' &&
+      input.supersedes_review_id === undefined &&
+      reviewHooks(plan.gateway)?.alreadyRemoved?.(plan, state)
+    )
+      return {
+        success: true,
+        executed: false,
+        no_change: true,
+        summary: 'Every target is already removed, so nothing was prepared and nothing was sent.',
+        meaning:
+          'The provider already removed these targets (some go with their parent): there is no review to approve, and preparing the removal again changes nothing.',
+      };
     // The concurrency token a route takes from the state, unless the family owns it (Tag Manager's fingerprint).
     if (!familyOf(plan)?.ownsConcurrency)
       reviewHooks(plan.gateway)?.concurrency?.(plan, state, this.delegated.data.routes);

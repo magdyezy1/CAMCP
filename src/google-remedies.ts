@@ -42,6 +42,30 @@ export const googleRemedies: readonly ProviderRemedy[] = [
       mutation_retry_safe: false,
     },
   },
+  // r25-fr-gleft L1: the missing-bid refusal of a tree AMCP built (src/google-shopping-tree.ts) names the caller's own field, so its next call is the
+  // caller's action, not the hand-written review the caller never sent. Only that refusal carries these two fields; a hand-written tree keeps the text below.
+  {
+    codes: ['INVALID_SHOPPING_LISTING_GROUP'],
+    when: details => details.field === 'payload.cpc_bid_micros',
+    remedy: {
+      category: 'request',
+      owner: 'operator',
+      action:
+        'Nothing was sent. Add cpc_bid_micros to the payload (a whole number of micros in a decimal string), then call AMCP_MATCH_LISTING_GROUPS again with amcp_write action prepare.',
+      mutation_retry_safe: false,
+    },
+  },
+  {
+    codes: ['INVALID_SHOPPING_LISTING_GROUP'],
+    when: details => details.field === 'payload.source',
+    remedy: {
+      category: 'request',
+      owner: 'operator',
+      action:
+        'Nothing was sent. Give the units of the source tree a bid, or use AMCP_MATCH_LISTING_GROUPS with payload.cpc_bid_micros, then call AMCP_COPY_LISTING_GROUPS again with amcp_write action prepare.',
+      mutation_retry_safe: false,
+    },
+  },
   {
     codes: ['INVALID_SHOPPING_LISTING_GROUP'],
     remedy: {
