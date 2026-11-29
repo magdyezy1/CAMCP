@@ -130,7 +130,7 @@ const policyText = v => (typeof v === 'number' && Number.isFinite(v) ? String(v)
 function accountPolicyValues(stored, accountCurrency, inheritedAsk = 'never') {
   if (!stored)
     return {
-      ask_mode: inheritedAsk,
+      ask_mode: accountAskShown(undefined, inheritedAsk),
       enforcement: 'confirm',
       unit: 'currency',
       currency: accountCurrency ?? '',
@@ -145,7 +145,7 @@ function accountPolicyValues(stored, accountCurrency, inheritedAsk = 'never') {
   const set = Object.values(policyMoney).filter(([n, c]) => stored[n] !== undefined || stored[c] !== undefined),
     unit = set.every(([, c]) => stored[c] !== undefined) ? 'currency' : 'native',
     values = {
-      ask_mode: askModeOf(stored),
+      ask_mode: accountAskShown(stored, inheritedAsk),
       enforcement: stored.enforcement === 'block' ? 'block' : 'confirm',
       unit,
       currency: typeof stored.currency === 'string' ? stored.currency : (accountCurrency ?? ''),
@@ -162,7 +162,7 @@ function accountPolicyValues(stored, accountCurrency, inheritedAsk = 'never') {
  * setting the stored policy left out stays out while the form keeps its meaning (confirm, activation and deletion
  * allowed), so an unchanged field is stored as it was.
  */
-function accountPolicyInput(values, stored) {
+function accountPolicyInput(values, stored, inheritedAsk = 'never') {
   const policy = {},
     kept = (key, value, meaning) => {
       if (!stored || stored[key] !== undefined || value !== meaning) policy[key] = value;
@@ -188,7 +188,7 @@ function accountPolicyInput(values, stored) {
   // A choice left at what the stored policy already means (never, by default) is not stored: an unchanged form stores nothing new.
   if (
     askModeValues.includes(values.ask_mode) &&
-    (stored?.ask_mode !== undefined || values.ask_mode !== askModeOf(stored))
+    (stored?.ask_mode !== undefined || values.ask_mode !== accountAskShown(stored, inheritedAsk))
   )
     policy.ask_mode = values.ask_mode;
   return policy;
@@ -228,8 +228,19 @@ const askModeOf = stored =>
     : (stored?.approval_mode ?? 'assistant_ack') !== 'assistant_ack'
       ? 'spending'
       : 'never';
+/** The stricter of two ask modes. */
+const stricterAsk = (a, b) => (askModeValues.indexOf(b) > askModeValues.indexOf(a) ? b : a);
+/**
+ * What an account's form shows (owner 2026-11-21/29; the server takes the stricter of the account's and the workspace's): its own explicit
+ * ask_mode when it has one, otherwise the effective value, the stricter of the workspace default and the spending its own stricter
+ * approval_mode implies. Saved only when the owner changes it, so an account that has no choice of its own is never pinned.
+ */
+const accountAskShown = (stored, inheritedAsk = 'never') =>
+  askModeValues.includes(stored?.ask_mode) ? stored.ask_mode : stricterAsk(inheritedAsk, askModeOf(stored));
+/** The ask mode that applies to a policy under the workspace default `inheritedAsk`: the stricter of the two. */
+const effectiveAsk = (policy, inheritedAsk = 'never') => stricterAsk(inheritedAsk, askModeOf(policy));
 /** "When AMCP asks for approval": three radio buttons, `never` checked unless the stored policy says otherwise. */
-function askModeControls(stored) {
+function askModeControls(stored, account = false) {
   const mode = askModeOf(stored),
     radios = [
       ['never', 'Never: changes run when the AI sends them'],
@@ -244,6 +255,9 @@ function askModeControls(stored) {
   return (
     `<fieldset class="ask-mode"><legend>${esc(uiText('When AMCP asks for approval'))}</legend>` +
     radios +
+    (account
+      ? `<p class="form-note">${esc(uiText('The stricter of this account’s choice and the workspace default applies.'))}</p>`
+      : '') +
     `<p class="form-note">${esc(uiText('Always on, in every choice: no duplicate changes, read-back checks, the audit log, your caps and activation switch when you set them, and deletion confirmation if you switch it on.'))}</p></fieldset>`
   );
 }
@@ -311,7 +325,7 @@ function workspacePolicyInput(values, stored) {
   return policy;
 }
 /** Each way `next` is weaker than `stored`, in words, for the confirmation that comes before the save. */
-function policyWeakenings(stored, next, platform = g => g) {
+function policyWeakenings(stored, next, platform = g => g, inheritedAsk = 'never') {
   if (!stored) return [];
   const out = [],
     fmt = v => uiNumber(v, {maximumFractionDigits: 6});
@@ -324,7 +338,9 @@ function policyWeakenings(stored, next, platform = g => g) {
   // WRT-09: fewer people approve, or deletions no longer need their own acknowledgement.
   if (approvalModeRank(next.approval_mode) < approvalModeRank(stored.approval_mode))
     out.push(uiText('Fewer approvals are needed before spending, cap and deletion changes are executed.'));
-  if (askModeValues.indexOf(askModeOf(next)) < askModeValues.indexOf(askModeOf(stored)))
+  if (
+    askModeValues.indexOf(effectiveAsk(next, inheritedAsk)) < askModeValues.indexOf(effectiveAsk(stored, inheritedAsk))
+  )
     out.push(uiText('Fewer changes are asked about before they run.'));
   if (stored.require_destructive_confirmation === true && next.require_destructive_confirmation !== true)
     out.push(uiText('Deletions no longer need an explicit acknowledgement.'));
@@ -650,7 +666,7 @@ async function renderOwnerSettings() {
       .join(
         '',
       )}</select></label><label>${esc(uiText('When a change goes beyond a cap'))}<select name="enforcement"><option value="confirm" selected>${esc(uiText('Ask for confirmation (recommended)'))}</option><option value="block">${esc(uiText('Refuse the change'))}</option></select></label><label>${esc(uiText('Amounts are in'))}<select name="unit"><option value="currency">${esc(uiText('Account currency (where the platform unit is documented)'))}</option><option value="native">${esc(uiText('Native API units'))}</option></select></label><label>${esc(uiText('Currency of these caps'))}<input name="currency" maxlength="3" pattern="[A-Za-z]{3}" autocomplete="off" placeholder="USD"></label><p class="form-note">${esc(uiText('Caps compare only an account that spends in this currency; AMCP never converts between currencies. Left empty, the account’s currency from its last live check is used; until AMCP has read it, caps saved without a currency refuse every budget and bid change on this account, other than lowering a budget, until you save them again with one.'))}</p><p class="form-note" id="owner-policy-unit" aria-live="polite">${policyUnitNote(h, '')}</p><p class="form-note" id="owner-policy-existing" aria-live="polite">${esc(uiText('Choose an account to see its stored policy.'))}</p><label>${esc(uiText('Maximum budget'))}<input name="max_budget" type="number" min="0" step="any"></label><label>${esc(uiText('Maximum increase per change, %'))}<input name="max_budget_increase_percent" type="number" min="0" max="10000" step="any" value="20"></label><label>${esc(uiText('Cumulative daily increases'))}<input name="max_daily_increase" type="number" min="0" step="any"></label><label>${esc(uiText('Maximum bid'))}<input name="max_bid" type="number" min="0" step="any"></label><label>${esc(uiText('Maximum lifetime or total budget'))}<input name="max_total_budget" type="number" min="0" step="any"></label><label class="check"><input name="allow_activation" type="checkbox" checked> ${esc(uiText('Allow activation after review'))}</label><label class="check"><input name="allow_deletion" type="checkbox"> ${esc(uiText('Allow deletion after review'))}</label><p class="form-note">${esc(uiText('Without it, AMCP also refuses deletion sent as a status value (TikTok DELETE, Meta DELETED) and Meta product feed deletion rules: turning feed deletion on, or a new file address or fetch interval for a feed whose deletion is on.'))}</p><p class="form-note">${esc(uiText('With “Ask for confirmation”, a change beyond a cap is still prepared; the reviewer sees which cap and by how much, and it runs only after they confirm, and only when the workspace owner executes it or approved it on the AMCP website first. Activation and deletion rules always refuse.'))}</p>` +
-    askModeControls(undefined) +
+    askModeControls(undefined, true) +
     `<button class="button primary">${esc(uiText('Save account policy'))}</button></form><form id="owner-workspace-policy" class="workspace-form"><h4>${esc(uiText('Workspace default'))}</h4><p class="form-note">${esc(workspaceDefault ? uiText('Existing default · revision {revision} · last updated {time}', {revision: workspaceDefault.revision, time: date(workspaceDefault.updated_at)}) : uiText('No workspace default yet; saving creates one.'))}</p><p class="form-note">${esc(uiText('Covers every account without a policy of its own. Budget caps are per platform in account currency, because each platform counts money in its own unit.'))}</p><label>${esc(uiText('When a change goes beyond a cap'))}<select name="enforcement"><option value="confirm"${workspaceDefault?.enforcement === 'block' ? '' : ' selected'}>${esc(uiText('Ask for confirmation (recommended)'))}</option><option value="block"${workspaceDefault?.enforcement === 'block' ? ' selected' : ''}>${esc(uiText('Refuse the change'))}</option></select></label><label>${esc(uiText('Maximum increase per change, %'))}<input name="max_budget_increase_percent" type="number" min="0" max="10000" step="any" value="${esc(policyText(workspaceDefault?.max_budget_increase_percent))}"></label>${approvalPolicyControls(workspaceDefault)}${Object.entries(
       h.budget_units ?? {},
     )
@@ -845,8 +861,14 @@ async function renderOwnerSettings() {
     values.allow_deletion = d.has('allow_deletion');
     values.ask_mode = String(d.get('ask_mode') ?? '');
     // A new account policy replaces the workspace default for this account, so it is compared with that default.
-    const policy = accountPolicyInput(values, stored),
-      weaker = policyWeakenings(stored ?? workspaceDefaultFor(workspaceDefault, gateway), policy);
+    const inheritedAsk = askModeOf(workspaceDefault),
+      policy = accountPolicyInput(values, stored, inheritedAsk),
+      weaker = policyWeakenings(
+        stored ?? workspaceDefaultFor(workspaceDefault, gateway),
+        policy,
+        undefined,
+        inheritedAsk,
+      );
     if (
       weaker.length &&
       !(await confirmAction({

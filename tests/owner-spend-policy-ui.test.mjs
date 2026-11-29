@@ -429,13 +429,42 @@ test('r25-approval-modes: "When AMCP asks for approval" renders with never check
   for (const ask of ['spending', 'every_change'])
     assert.equal(page.call('accountPolicyInput', {ask_mode: ask}, undefined).ask_mode, ask);
   assert.equal(page.call('accountPolicyInput', {ask_mode: 'never'}, {ask_mode: 'spending'}).ask_mode, 'never');
-  assert.ok(source.includes('askModeControls(undefined) +'), 'the account form has the radios');
+  assert.ok(source.includes('askModeControls(undefined, true)'), 'the account form has the radios');
   // Choosing less asking than stored is named before the save.
   assert.deepEqual(page.call('policyWeakenings', {ask_mode: 'every_change'}, {ask_mode: 'never'}), [
     'Fewer changes are asked about before they run.',
   ]);
 });
 
+test('r25-approval-modes: an account shows its effective ask_mode and is pinned only by a change the owner makes', () => {
+  const page = vm();
+  // No policy of its own, workspace spending: the form shows spending, and an unchanged save stores no ask_mode.
+  const shown = page.call('accountPolicyValues', undefined, 'KWD', 'spending');
+  assert.equal(shown.ask_mode, 'spending');
+  assert.equal(Object.hasOwn(page.call('accountPolicyInput', shown, undefined, 'spending'), 'ask_mode'), false);
+  // A caps-only account under workspace spending shows spending, and saves unchanged without pinning it.
+  const caps = {id: 'p', revision: 1, max_budget_native: 5};
+  const capsShown = page.call('accountPolicyValues', caps, 'KWD', 'spending');
+  assert.equal(capsShown.ask_mode, 'spending');
+  assert.equal(Object.hasOwn(page.call('accountPolicyInput', capsShown, caps, 'spending'), 'ask_mode'), false);
+  // An approval_mode the owner chose implies spending, whatever the workspace says.
+  assert.equal(
+    page.call('accountPolicyValues', {approval_mode: 'website_approval'}, 'KWD', 'never').ask_mode,
+    'spending',
+  );
+  // An explicit account every_change round-trips, and is shown over a looser workspace default.
+  const own = {id: 'p', revision: 2, max_budget_native: 5, ask_mode: 'every_change'};
+  const ownShown = page.call('accountPolicyValues', own, 'KWD', 'never');
+  assert.equal(ownShown.ask_mode, 'every_change');
+  assert.equal(page.call('accountPolicyInput', ownShown, own, 'never').ask_mode, 'every_change');
+  // Choosing looser than the workspace is no weakening (the stricter applies); looser than the account's own effective mode is.
+  const next = page.call('accountPolicyInput', {...capsShown, ask_mode: 'never'}, caps, 'spending');
+  assert.deepEqual(page.call('policyWeakenings', {...caps, ask_mode: 'never'}, next, undefined, 'spending'), []);
+  assert.deepEqual(page.call('policyWeakenings', own, {...own, ask_mode: 'never'}, undefined, 'never'), [
+    'Fewer changes are asked about before they run.',
+  ]);
+  assert.ok(source.includes('The stricter of this account’s choice and the workspace default applies.'));
+});
 test('WRT-07: the form states the currency of the caps, prefilled from the live check, and names its removal', () => {
   const s = server(),
     page = vm();
