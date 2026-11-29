@@ -83,6 +83,8 @@ test('each provider declares exactly the review hooks of the parts the review na
     google_ads_native_action: [
       // The spending policy's (src/spend-policy.ts): its user-access switches and its money fields.
       'accessPolicy',
+      // r25-fr-gleft L2: a remove-only prepare whose every target the state read shows REMOVED answers no_change (src/google-paused-parents.ts).
+      'alreadyRemoved',
       'batch',
       // r25-fr-listings (the owner's friction report A2): the copy of product trees and the match of a list of item ids, built from the trees
       // the service reads and prepared as one write group (src/google-listing-group-build.ts). The review names no provider for it.

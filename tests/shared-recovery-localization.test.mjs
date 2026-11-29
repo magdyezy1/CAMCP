@@ -53,7 +53,7 @@ test('shared recovery ownership includes only literal hints in the exact authore
   assert.equal(inspectProviderCaptureRemedies(source, 'src/errors.ts').size, 8);
   assert.equal(inspectMeasurementRemedies(source, 'src/errors.ts').size, 12);
 });
-test('all 217 shared recovery hints keep exact native tool fields and quantities', () => {
+test('all 219 shared recovery hints keep exact native tool fields and quantities', () => {
   // 163 since SEC-08 added ACCOUNT_SCOPE_RESTRICTED's remedy, CMP-03 added LOCATION_PARENT_NOT_PAUSED's remedy
   // (Microsoft location criteria of a campaign not paused), and PRV-06 added the REDDIT_PIXEL_NOT_IN_ACCOUNT,
   // SNAPCHAT_SEGMENT_UNAVAILABLE, META_ADVANTAGE_CREATIVE_CHOICE_REQUIRED and
@@ -198,14 +198,15 @@ test('all 217 shared recovery hints keep exact native tool fields and quantities
   // Package r25-fr-meta-reads (D6) adds one remedy to src/errors.ts (workspaceRemedy): the one of an unknown name that nothing in the catalog is close to
   // (details.nothing_similar), which says so and points at details.list_call instead of an empty did_you_mean. None in a provider's table. Measured with this test's own
   // inspectors: 217 + 1 = 218 in all, 169 + 1 = 170 in src/errors.ts, and 216 + 1 = 217 without the inventory hint, the number in the title above.
+  // Package r25-fr-gleft (L1) adds two remedies to Google's own table (src/google-remedies.ts), none to src/errors.ts: the missing-bid refusal of a tree AMCP built (details.field payload.cpc_bid_micros) and the one of a copy whose source units have no bid (payload.source), each naming the caller's action. Measured with this test's own inspectors: 218 + 2 = 220 in all, 170 in src/errors.ts (unchanged), and 217 + 2 = 219 without the inventory hint, the number in the title above.
   // Its A6 sentence beside it (the next_action of an ACCOUNT_REQUIRED refusal that carries details.next_call, in errorResult) is not a hint of this inventory: it
   // is counted in tests/backend-contract-localization.test.mjs.
-  assert.equal(hints.size, 218);
+  assert.equal(hints.size, 220);
   assert.equal(inspectSharedRecoveryHints(source, 'src/errors.ts').size, 170);
   const inventoryHint = errorResult(new MirrorError('PORTFOLIO_INVALID_RESPONSE', 'Fixture'), 'ref', 0).error
     .next_action;
   assert.ok(hints.has(inventoryHint));
-  assert.equal([...hints].filter(hint => hint !== inventoryHint).length, 217);
+  assert.equal([...hints].filter(hint => hint !== inventoryHint).length, 219);
 });
 test('the actual formatter displays every shared hint without changing its original envelope', () => {
   const f = accountWorkflowFixture();
