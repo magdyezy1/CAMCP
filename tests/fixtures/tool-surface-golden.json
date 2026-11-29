@@ -1826,8 +1826,8 @@
      "length": 1215
     },
     "amcp_campaign": {
-     "sha256": "357279048c8b85b7f218ae4cde02ded08eee54f348ca43fbedafd5e6cb60a18a",
-     "length": 1318
+     "sha256": "4125435c651e7ea531637000fd94ae9934fe58af99258772d10701418f6f9871",
+     "length": 1355
     },
     "amcp_reporting": {
      "sha256": "658aa01866d097b0a538138679bb74507bf90551d898585a3a937690601b0cb1",
@@ -1842,8 +1842,8 @@
     "amcp_media": "Use this to inspect account-scoped retained media metadata, original-source availability, verified AMCP plan usage and compatible retained ad performance. Actions: list, library, asset, asset_performance and asset_usage (bounded current Meta v26 image/video references, complete Google v25 image asset links with reference_view ad_images, performance_max or performance_max_brand, and the Snapchat snapchat_top_snap view). These reads create no snapshot, plan, ownership or write grant and need no upload write grant. This deployment exposes media reads only; uploading, source retention/removal and metadata changes require their separately enabled workflow. Help: {action:\"help\"}; one action: {action:\"help\",topic:\"<action>\"}."
    },
    "whole": {
-    "sha256": "a454b74b5e59318298f47eac7c2184c64de4747aedb60951652c268ea55ddd47",
-    "length": 90209
+    "sha256": "c53ccaada5ef403faf01d887e0d956989a4cd7bb676859ab8e0661bfeac35e5e",
+    "length": 90246
    }
   },
   "read_only/full_descriptions": {
@@ -1918,12 +1918,12 @@
     "amcp_media"
    ],
    "descriptions": {
-    "sha256": "4170f899da13a452fd0312b6dd4f4834566f48f8701de88ca7262e3396d859a6",
-    "length": 17562
+    "sha256": "baf3bf294722f5cf5d3fad84f64f208784cf94461860cecab12fee1523339fdb",
+    "length": 17599
    },
    "whole": {
-    "sha256": "5a91c998873a4e6123c4a47c022fdc7588a6b7d110b7063713d686f2e1a1f654",
-    "length": 86421
+    "sha256": "b76cdfaa10cd1a09d1b6a2155a5198872a8810736ec8c4e3f5584a0c2ced0d2d",
+    "length": 86458
    }
   },
   "writes/strict": {
@@ -1993,8 +1993,8 @@
      "length": 1215
     },
     "amcp_campaign": {
-     "sha256": "357279048c8b85b7f218ae4cde02ded08eee54f348ca43fbedafd5e6cb60a18a",
-     "length": 1318
+     "sha256": "4125435c651e7ea531637000fd94ae9934fe58af99258772d10701418f6f9871",
+     "length": 1355
     },
     "amcp_reporting": {
      "sha256": "658aa01866d097b0a538138679bb74507bf90551d898585a3a937690601b0cb1",
@@ -2006,17 +2006,17 @@
     },
     "amcp_ad_previews": "Use this to see existing ads as the platform shows them, with links that expire. For media files use amcp_media. Safety: reads only; nothing is saved. Core: platform, account_id, ad_ids or statuses, campaign_ids and adset_ids, limit (default 5, at most 10), cursor; ad_format selects a Meta placement. Help: {action:\"help\"}.",
     "amcp_write": {
-     "sha256": "75ad21cb29721900073973e0f5463fe1e83d98848bcece5966423a785bfe8d4a",
-     "length": 895
+     "sha256": "fa23ad2f801deda2cbd6bafa90cb655cfb307890d448f5f9622dfa28bcf2b2d4",
+     "length": 965
     },
     "amcp_media": {
-     "sha256": "30b6afa7808bd4546398f600b70352d0aa4b55df03f1c552385f21da10de932a",
-     "length": 1415
+     "sha256": "bc8c810fa31908b3252b87ea3b5986d280572ad9538d1db195b68f14125035b2",
+     "length": 1461
     }
    },
    "whole": {
-    "sha256": "c7e467eac2969550402dd93da73307799148092601d6de6760d798e0764de28a",
-    "length": 92605
+    "sha256": "e5f61e9c47ee59d93827db7752e791b10f9c62e7f58d41aa546d8284d4315ba1",
+    "length": 92758
    }
   },
   "writes/full_descriptions": {
@@ -2091,12 +2091,12 @@
     "amcp_media"
    ],
    "descriptions": {
-    "sha256": "9874b7bad70e9647af7e92b9f7230c41901b9781ebf137dd1a311db179df3d60",
-    "length": 18948
+    "sha256": "45c9fbeaf75a868cba8d2be46a4af103927367aa5750758b99ced16dd7956844",
+    "length": 19101
    },
    "whole": {
-    "sha256": "c01eed27b1b8db70d508bf8f4f13a361f1ed081f39be4517bf4a362fc2267189",
-    "length": 88817
+    "sha256": "6e1b6f215fee8f4a4e58a1d8082aaf966b7dbaa46062e57f1eb9e2b11bed859b",
+    "length": 88970
    }
   },
   "provider_jobs/strict": {
@@ -2169,8 +2169,8 @@
      "length": 1215
     },
     "amcp_campaign": {
-     "sha256": "357279048c8b85b7f218ae4cde02ded08eee54f348ca43fbedafd5e6cb60a18a",
-     "length": 1318
+     "sha256": "4125435c651e7ea531637000fd94ae9934fe58af99258772d10701418f6f9871",
+     "length": 1355
     },
     "amcp_reporting": {
      "sha256": "658aa01866d097b0a538138679bb74507bf90551d898585a3a937690601b0cb1",
@@ -2185,8 +2185,8 @@
     "amcp_media": "Use this to inspect account-scoped retained media metadata, original-source availability, verified AMCP plan usage and compatible retained ad performance. Actions: list, library, asset, asset_performance and asset_usage (bounded current Meta v26 image/video references, complete Google v25 image asset links with reference_view ad_images, performance_max or performance_max_brand, and the Snapchat snapchat_top_snap view). These reads create no snapshot, plan, ownership or write grant and need no upload write grant. This deployment exposes media reads only; uploading, source retention/removal and metadata changes require their separately enabled workflow. Help: {action:\"help\"}; one action: {action:\"help\",topic:\"<action>\"}."
    },
    "whole": {
-    "sha256": "de5693106252e7547475b2ae455cf4e3f61678047b31ff3cf2dd5ce8806f7247",
-    "length": 90741
+    "sha256": "5c45a31a04a0648b8f7c8ded3a449479912a30d0fa63e24a18f38c73d2fd6642",
+    "length": 90778
    }
   },
   "provider_jobs/full_descriptions": {
@@ -2261,12 +2261,12 @@
     "amcp_media"
    ],
    "descriptions": {
-    "sha256": "cd8b6ef505ccfa5b6f499d063cec249d9b5fe0c7dde3a39f34b5ac90b5a89330",
-    "length": 18066
+    "sha256": "c717555c2062e7c24dbdd0946c78d65a101d9aeacfa488de92085a6a8a16752d",
+    "length": 18103
    },
    "whole": {
-    "sha256": "561979b1f372871f55eb192d843dbe735e7a37b9ee2d759a36755330af080de6",
-    "length": 86953
+    "sha256": "55bc4af0382727b340a5bb08b16d442751c5981ad80d8e03156e04ebb88a1ac4",
+    "length": 86990
    }
   }
  },
