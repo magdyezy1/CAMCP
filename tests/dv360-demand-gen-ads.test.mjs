@@ -291,6 +291,8 @@ const ok = r => {
 test('a paused video ad is created once and verifies against a read with output-only fields; activation needs confirmation', async () => {
   const f = fixture();
   try {
+    // r25-approval-modes: this test is about the spending gate; the default is never.
+    saveSpendPolicy(f.store, owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
     const p = ok(await f.create(ad('demandGenVideoAd', video()))),
       impact = p.data.creative_impact;
     assert.equal(impact.scope, 'demand_gen_ad');

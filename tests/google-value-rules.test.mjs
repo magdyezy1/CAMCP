@@ -4,6 +4,7 @@ import {Store} from '../dist/src/store.js';
 import {Registry} from '../dist/src/catalog.js';
 import {MirrorService} from '../dist/src/service.js';
 import {NativeTransport} from '../dist/src/transport.js';
+import {saveSpendPolicy} from '../dist/src/spend-policy.js';
 
 /**
  * Google Ads conversion value rules and rule sets (v23, checked 2026-09-26). A set applies the first matching rule in
@@ -41,6 +42,8 @@ function fixture({readBack} = {}) {
     scopes: ['https://www.googleapis.com/auth/adwords'],
   };
   store.putConnection(owner, connection, {accessToken: 'synthetic', developerToken: 'synthetic'});
+  // r25-approval-modes: these tests are about the spending gate; the default is never.
+  saveSpendPolicy(store, owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
   const seed = (name, value) => records.set(name, {resourceName: name, ...value});
   seed(rule('901'), {
     action: {operation: 'MULTIPLY', value: 1.5},

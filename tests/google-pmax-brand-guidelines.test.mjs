@@ -5,6 +5,7 @@ import {Store} from '../dist/src/store.js';
 import {Registry} from '../dist/src/catalog.js';
 import {MirrorService} from '../dist/src/service.js';
 import {NativeTransport} from '../dist/src/transport.js';
+import {saveSpendPolicy} from '../dist/src/spend-policy.js';
 import {actionContracts} from '../dist/src/action-contracts.js';
 
 /**
@@ -200,6 +201,8 @@ const explicit = (id, extra = {}) => ({
 test('explicit brand assets are enabled once after confirmation and verify: the campaign links, colors and font', async () => {
   const f = fixture();
   try {
+    // r25-approval-modes: this test is about the spending gate; the default is never.
+    saveSpendPolicy(f.store, owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
     const p = ok(await f.prepare([explicit(1001), explicit(1002)])),
       impact = p.data.creative_impact;
     assert.equal(impact.scope, 'pmax_brand_guidelines');

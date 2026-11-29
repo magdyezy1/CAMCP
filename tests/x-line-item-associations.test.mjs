@@ -234,6 +234,8 @@ const ok = r => {
 test('a user is promoted once after spending confirmation and verifies; removing the promotion verifies too', async () => {
   const x = setup();
   try {
+    // r25-approval-modes: this test is about the spending gate; the default is never.
+    saveSpendPolicy(x.store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
     const p = ok(await x.prepare(actions.promote, {line_item_id: 'follow', user_id: '756201191646691328'})),
       impact = p.data.creative_impact;
     assert.equal(impact.scope, 'promoted_accounts');
@@ -295,6 +297,8 @@ test('preroll and banner media creatives follow the landing URL rules, are creat
 test('a scheduled Tweet is promoted once after confirmation and verifies; published, already promoted and unknown scheduled Tweets and media line items are refused', async () => {
   const x = setup();
   try {
+    // r25-approval-modes: this test is about the spending gate; the default is never.
+    saveSpendPolicy(x.store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
     const p = ok(await x.prepare(actions.schedule, {line_item_id: 'tweets', scheduled_tweet_id: '870358555227860992'})),
       impact = p.data.creative_impact;
     assert.equal(impact.scope, 'scheduled_promoted_tweets');

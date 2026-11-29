@@ -331,6 +331,8 @@ const edit = (extra: JsonObject = {}) => ({
 test('a bulk edit reads every page of the edited types and the assigned lists, then updates both line items once and verifies', async () => {
   const f = fixture();
   try {
+    // r25-approval-modes: this test is about the spending gate; the default is never.
+    saveSpendPolicy(f.store, owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
     const p = await f.bulk(edit());
     assert.equal(p.success, true, JSON.stringify(p).slice(0, 800));
     const reads = f.calls.map(c => c.method + ' ' + c.path);

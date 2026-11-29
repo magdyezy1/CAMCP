@@ -1115,7 +1115,7 @@ function reviewRemedy(e: MirrorError): ErrorRemedy | undefined {
       category: 'request',
       owner: 'operator',
       action: e.details.next_call
-        ? 'Nothing was sent: this tool only reads. Run details.next_call (amcp_write inspect with the same arguments), then prepare, show the review to the user and execute it only after they approve.'
+        ? 'Nothing was sent: this tool only reads. Run details.next_call (amcp_write inspect with the same arguments), then prepare, show the user the review when its execute_requirements lists an acknowledgement, then execute it.'
         : 'Mutations go through amcp_write: inspect, prepare, then execute the returned review.',
       mutation_retry_safe: false,
     };
@@ -1126,7 +1126,7 @@ function reviewRemedy(e: MirrorError): ErrorRemedy | undefined {
       category: 'request',
       owner: 'operator',
       action: e.details.next_call
-        ? 'Nothing was fetched, saved or sent: native gateways only read. Run details.next_call (amcp_media prepare for the same file), show the review to the user and execute it only after they approve.'
+        ? 'Nothing was fetched, saved or sent: native gateways only read. Run details.next_call (amcp_media prepare for the same file), show the user the review when its execute_requirements lists an acknowledgement, then execute it.'
         : 'Uploads go through amcp_media: prepare, then execute the returned review.',
       mutation_retry_safe: false,
     };

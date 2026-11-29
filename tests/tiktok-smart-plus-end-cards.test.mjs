@@ -8,7 +8,8 @@ import {
   providerDeprecation,
   setDeprecationClock,
 } from '../dist/src/provider-deprecations.js';
-import {pushFixture, ad, post, video, texts, endCards} from './fixtures/tiktok-smart-plus-push.mjs';
+import {pushFixture, ad, post, video, texts, endCards, owner} from './fixtures/tiktok-smart-plus-push.mjs';
+import {saveSpendPolicy} from '../dist/src/spend-policy.js';
 // The module of the review's end card sentences and of the scenario TikTok documents them for, as a namespace: a name it does not export yet
 // fails only the test that calls it.
 import * as endCardModule from '../dist/src/tiktok-smart-plus-end-cards.js';
@@ -339,6 +340,8 @@ test('what the contract refused around end cards stays refused: interactive add-
 
 test('an enabled ad with end cards needs the spend flag under parents that serve, and none under a paused parent, as an ad without them does (Q1, Q14)', async () =>
   withFixture(async f => {
+    // r25-approval-modes: this test is about the spending gate; the default is never.
+    saveSpendPolicy(f.store, owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
     f.behaviour.endCardsAllowlisted = true;
     const enabled = withCards(['8801'], {operation_status: 'ENABLE'});
     const paused = await f.prepared(enabled);

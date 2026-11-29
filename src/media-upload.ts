@@ -2,6 +2,7 @@ import {nativeAuthority} from './native-authority.js';
 import {createHash, randomUUID} from 'node:crypto';
 import {AsyncLocalStorage} from 'node:async_hooks';
 import {MirrorError} from './errors.js';
+import {askModeFill} from './write-approval.js';
 import {fail} from './family-kit.js';
 import {websiteUploadDeadline, withWebsiteUploadDeadline} from './media-retention.js';
 import {Registry} from './catalog.js';
@@ -1311,7 +1312,13 @@ export class MediaUploadService {
     const previous = writeClaimFingerprint(this.store, actor.tenantId, input.review_id);
     const call: ReviewCall = {input, actor, review, plan: p, fingerprint, previous};
     if (onReview) return onReview(call);
-    if (input.confirmed !== true || (input.idempotency_key ?? input.review_id) !== input.review_id)
+    // A media upload spends nothing: only ask_mode every_change asks for `confirmed` (r25-approval-modes, owner 2026-11-21/29).
+    const asked = {
+      ...input,
+      confirmed: askModeFill(this.store, actor.tenantId, p.platform + '_native_action', p.account_id ?? '', [], input)
+        .confirmed,
+    };
+    if (asked.confirmed !== true || (input.idempotency_key ?? input.review_id) !== input.review_id)
       fail(
         'CONFIRMATION_REQUIRED',
         'Use the returned review_id (and, when given, the same idempotency_key) with confirmed:true.',
@@ -1349,7 +1356,7 @@ export class MediaUploadService {
     // claim (MED-01 Stage D), which never outlasts a website upload's absolute deadline; older reviews keep theirs.
     const confirmBy = resuming ? (review.transfer_expires_at ?? review.expires_at) : review.expires_at;
     if (confirmBy <= Date.now()) fail('REVIEW_EXPIRED', 'Prepare and review the media again.');
-    return confirmed!({...call, resumable, resuming, confirmBy});
+    return confirmed!({...call, input: asked, resumable, resuming, confirmBy});
   }
   /** The actions that name no frozen review (ARC-04 stage D): sources, listings, the library, plans, variants, prepare. */
   private readonly unreviewedActions: ActionTable<MediaCall> = {

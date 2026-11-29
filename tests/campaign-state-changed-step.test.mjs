@@ -8,6 +8,7 @@ import {MirrorError, refusedByStateCheck} from '../dist/src/errors.js';
 import {unsentStateChange} from '../dist/src/campaign-runner.js';
 import {advertiserWorld, advertiserAnswer, answer} from './helpers/tiktok-advertiser-noise.mjs';
 import {standardBodies} from './helpers/tiktok-standard-creates.mjs';
+import {saveSpendPolicy} from '../dist/src/spend-policy.js';
 import {assertRefused} from './helpers/assert-refused.mjs';
 
 /**
@@ -303,6 +304,8 @@ test('a step refused as STATE_CHANGED is amended in place with recover_step: it 
   // prepared again. The step provably never reached the provider, so it accepts the amendment a failed step accepts, and
   // the changed arguments still need a new approval of the plan.
   const f = setup();
+  // r25-approval-modes: this test is about the every_change gate; the default is never.
+  saveSpendPolicy(f.store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'every_change'}});
   try {
     const id = await approvedPlan(f);
     await refusedStep(f, id);

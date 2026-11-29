@@ -48,6 +48,8 @@ function setup(mode = '') {
     },
     secret,
   );
+  // r25-approval-modes: this test is about the spending gate; the default is never.
+  saveSpendPolicy(store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
   const ready = (media_key, media_type) => ({
     media_key,
     media_type,

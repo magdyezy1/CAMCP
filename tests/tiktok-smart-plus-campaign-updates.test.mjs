@@ -72,6 +72,8 @@ function fixture({readDrift} = {}) {
       scopes: [],
     };
   store.putConnection(owner, connection, {accessToken: 'synthetic'});
+  // r25-approval-modes: this test is about the spending gate; the default is never.
+  saveSpendPolicy(store, owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
   const campaigns = seed(),
     requests = [],
     writes = [];
@@ -204,7 +206,8 @@ test('a campaign budget edit needs confirmation and is compared with the current
     saveSpendPolicy(f.store, owner, {
       scope: 'workspace',
       confirmed: true,
-      policy: {enforcement: 'block', max_budget_increase_percent: 50},
+      // r25-approval-modes: this test is about the spending gate; the default is never.
+      policy: {enforcement: 'block', max_budget_increase_percent: 50, ask_mode: 'spending'},
     });
     assert.equal((await f.prepare({campaign_id: '80', budget: 800})).error?.code, 'POLICY_INCREASE_LIMIT');
     const p = await f.prepare({campaign_id: '80', budget: 700});

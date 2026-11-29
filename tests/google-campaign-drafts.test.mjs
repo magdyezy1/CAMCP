@@ -200,6 +200,8 @@ test('drafts are created, renamed and removed once without spending confirmation
 test('promotion needs spending confirmation, verifies once PROMOTED, stays open while PROMOTING and fails on PROMOTE_FAILED; owner policy treats it as activation', async () => {
   const f = fixture();
   try {
+    // r25-approval-modes: this test is about the spending gate; the default is never.
+    saveSpendPolicy(f.store, owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
     const p = ok(await f.promote(draft(1001, 11)));
     assert.equal(p.data.creative_impact.operation, 'promote');
     assert.match(p.data.creative_impact.effect, /enabled and serving/);

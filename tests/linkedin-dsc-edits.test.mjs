@@ -5,6 +5,7 @@ import {Registry} from '../dist/src/catalog.js';
 import {MirrorService} from '../dist/src/service.js';
 import {NativeTransport} from '../dist/src/transport.js';
 import {actionContracts} from '../dist/src/action-contracts.js';
+import {saveSpendPolicy} from '../dist/src/spend-policy.js';
 
 /**
  * Editing and deleting LinkedIn Direct Sponsored Content posts ("Posts API", li-lms-2026-09, checked 2026-09-28).
@@ -37,6 +38,8 @@ function fixture(o = {}) {
     },
     {accessToken: 'synthetic'},
   );
+  // r25-approval-modes: this test is about the spending gate; the default is never.
+  saveSpendPolicy(store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
   const keep = (urn, account = '123') =>
     store.putDocument(actor.tenantId, 'linkedin_post', 'login/' + urn, {
       account_id: account,

@@ -5,6 +5,7 @@ import {Registry} from '../dist/src/catalog.js';
 import {MirrorService} from '../dist/src/service.js';
 import {NativeTransport} from '../dist/src/transport.js';
 import {actionContracts} from '../dist/src/action-contracts.js';
+import {saveSpendPolicy} from '../dist/src/spend-policy.js';
 
 /**
  * Snapchat ad squad targeting specs, Snap's Audience Targeting page, "Targeting Specs - Greater than 500 rows" (read
@@ -37,6 +38,8 @@ function fixture({mode} = {}) {
     },
     {accessToken: 'synthetic'},
   );
+  // r25-approval-modes: these tests are about the spending gate; the default is never.
+  saveSpendPolicy(store, owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
   const squads = {
     'sq-big': {campaign_id: 'camp-1', status: 'ACTIVE', name: 'Postcodes', targeting: {separated_types: ['GEO']}},
     'sq-small': {campaign_id: 'camp-1', status: 'ACTIVE', name: 'Countries', targeting: {geos: [{country_code: 'us'}]}},

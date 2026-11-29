@@ -25,13 +25,15 @@ import * as pmax from './fixtures/google-pmax-retail-build.mjs';
 
 /** The production policy (server/runtime.ts): the default provider check is on, so a Google prepare sends one validate-only request. */
 const production = {providerCheckByDefault: true};
-const switchOff = (x, f) =>
+// r25-approval-modes: these tests are about the spending gate; the default is never.
+const askSpending = (x, f, policy = {}) =>
   saveSpendPolicy(x.store, f.admin, {
     gateway: f.google,
     account_id: f.account,
     confirmed: true,
-    policy: {allow_activation: false},
+    policy: {ask_mode: 'spending', ...policy},
   });
+const switchOff = (x, f) => askSpending(x, f, {allow_activation: false});
 const sent = x => ({reads: x.queries.length, validations: x.validations.length, writes: x.mutates.length});
 const withoutStatus = ({status: _status, ...rest}) => rest;
 
@@ -138,6 +140,7 @@ const underExistingCampaign = ({status = 'ENABLED', tree = []} = {}) =>
 test('join 2, Q1 with pmax: an ENABLED asset group under an existing serving Performance Max campaign prepares, asks for the spend flag, and is refused by allow_activation false', async t => {
   const x = retail.retailCustomer({campaigns: {[existingCampaign]: pmaxCampaign()}, policy: production});
   t.after(() => x.store.close());
+  askSpending(x, retail);
   const review = await x.prepare(underExistingCampaign());
   assert.equal(review.success, true, JSON.stringify(review).slice(0, 800));
   assert.equal(
@@ -252,10 +255,7 @@ test('join 3, Q1 with trees: the same tree under a serving, a paused or an unrea
         routeB = shop.shoppingCustomer({...world.routeB, policy: production});
       t.after(() => build.store.close());
       t.after(() => routeB.store.close());
-      if (policy === 'owner forbids activation') {
-        switchOff(build, shop);
-        switchOff(routeB, shop);
-      }
+      for (const x of [build, routeB]) (policy === 'owner forbids activation' ? switchOff : askSpending)(x, shop);
       const viaBuild = await build.prepare(shoppingUnder(world.build.group)),
         viaRouteB = await routeB.prepareEdit(shop.treeEdit());
       answers[state + ' / ' + policy] = [answerOf(viaBuild), answerOf(viaRouteB)];

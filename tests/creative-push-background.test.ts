@@ -7,6 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {Store} from '../src/store.js';
+import {saveSpendPolicy} from '../src/spend-policy.js';
 import {Registry} from '../src/catalog.js';
 import {MirrorService} from '../src/service.js';
 import {NativeTransport} from '../src/transport.js';
@@ -276,6 +277,8 @@ test('one failed upload holds none of the others, and a replacement file is revi
     assert.equal(amended.steps[1].previous_attempts.at(-1).error.code, 'MEDIA_SOURCE_NOT_FOUND');
     assert.ok(amended.temporary_sources.sources.some((s: JsonObject) => s.source_id === fresh.source_id));
     // The amendment voided the approval: the plan is reviewed again before anything is sent.
+    // r25-approval-modes: this part is about the every_change gate (the plan's approval); the default is never.
+    saveSpendPolicy(f.store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'every_change'}});
     assert.equal((await f.campaign({action: 'run_background', id})).error.code, 'APPROVAL_REQUIRED');
     const summary = await f.campaign({action: 'approve', id});
     await f.campaign({
@@ -285,6 +288,8 @@ test('one failed upload holds none of the others, and a replacement file is revi
       summary_hash: summary.data.approval.summary_hash,
       confirmed: true,
     });
+    // The run itself is the background run of the default, with no stop at each step.
+    saveSpendPolicy(f.store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'never'}});
     assert.equal((await f.campaign({action: 'run_background', id})).success, true);
     await f.worker.once();
     assert.equal(f.uploads(), 3);
@@ -367,6 +372,8 @@ test('one background run per person at a time: a second plan waits for the first
 
 test('run_background refuses an unapproved plan, a plan with other steps, and a deployment that turned it off', async () => {
   const f = fixture();
+  // r25-approval-modes: this test is about the every_change gate; the default is never.
+  saveSpendPolicy(f.store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'every_change'}});
   try {
     const source = await upload(f.sources, 'a.png'),
       saved = await f.campaign({

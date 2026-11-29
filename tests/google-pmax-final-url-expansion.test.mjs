@@ -6,7 +6,8 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {campaignRecipe, campaignRecipes} from '../dist/src/campaign-recipes.js';
 import {assertRefused} from './helpers/assert-refused.mjs';
-import {pmaxCustomer} from './fixtures/google-pmax-data.mjs';
+import {pmaxAdmin, pmaxCustomer} from './fixtures/google-pmax-data.mjs';
+import {saveSpendPolicy} from '../dist/src/spend-policy.js';
 
 const examples = JSON.parse(readFileSync('Skills/amcp-campaign-builder/examples/contracts.json', 'utf8'));
 const business = {...examples.google_pmax_business, connection_id: 'g'};
@@ -95,6 +96,8 @@ test('left out or blank, the create is unchanged: no setting, and the keys a bri
 test('the plan with final_url_expansion passes the build’s review, runs under the spend confirmation, and the campaign is created paused with the setting', async t => {
   const x = pmaxCustomer();
   t.after(() => x.store.close());
+  // r25-approval-modes: this test is about the spending gate; the default is never.
+  saveSpendPolicy(x.store, pmaxAdmin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
   const created = await x.call('amcp_campaign', {
     action: 'create_from_recipe',
     recipe: 'google_performance_max',

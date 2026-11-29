@@ -194,6 +194,8 @@ test('an asset group whose descriptions are all longer than 60 characters is ref
 test('a whole Performance Max build is one review, one request and one read-back; the campaign stays PAUSED', async t => {
   const x = setup();
   t.after(() => x.store.close());
+  // r25-approval-modes: this test is about the spending gate; the default is never.
+  saveSpendPolicy(x.store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
   const review = await x.prepare(pmax());
   assert.equal(review.success, true, JSON.stringify(review).slice(0, 1500));
   assert.equal(x.mutates.length, 0);

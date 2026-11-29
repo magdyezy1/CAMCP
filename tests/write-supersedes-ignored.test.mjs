@@ -1,6 +1,7 @@
 import test, {before, after} from 'node:test';
 import assert from 'node:assert/strict';
 import {account, budgetAction, budgetName, gateway, googleBudgetFixture} from './fixtures/google-budget-writes.mjs';
+import {saveSpendPolicy} from '../dist/src/spend-policy.js';
 import {assertRefused} from './helpers/assert-refused.mjs';
 
 /**
@@ -77,6 +78,12 @@ test('an unsent review named in supersedes_review_id does not fail the prepare: 
 
 test('a review that was refused at execute before anything was sent, and one that expired, are ignored too', async () => {
   const f = googleBudgetFixture();
+  // r25-approval-modes: this test is about the spending gate; the default is never.
+  saveSpendPolicy(
+    f.store,
+    {...f.actor, role: 'admin'},
+    {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}},
+  );
   try {
     const refused = await prepare(f, update(95000000));
     // No spend confirmation: execute refuses before it claims anything.

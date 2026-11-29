@@ -43,6 +43,8 @@ function fixture({mode, segmentsPaged = false} = {}) {
     },
     {accessToken: 'synthetic'},
   );
+  // r25-approval-modes: this test is about the spending gate; the default is never.
+  saveSpendPolicy(store, owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
   const campaigns = {
     'camp-1': {ad_account_id: ACCT, status: 'ACTIVE', name: 'Campaign'},
     'camp-9': {ad_account_id: 'other-account', status: 'ACTIVE', name: 'Foreign'},

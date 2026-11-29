@@ -75,6 +75,8 @@ function fixture(file = ':memory:') {
     scopes: [],
   };
   store.putConnection(admin, connection, credentials);
+  // r25-approval-modes: this test is about the spending gate; the default is never.
+  saveSpendPolicy(store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
   const cards = new Map<string, JsonObject>(),
     tweets = new Map<string, JsonObject>(),
     library = new Map<string, JsonObject>(),

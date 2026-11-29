@@ -46,6 +46,8 @@ async function fixture(kind: string = 'stores', allowWrites = true, db = ':memor
     scopes: ['RetailMedia_Campaign_Read', 'RetailMedia_Campaign_Manage'],
   };
   store.putConnection(owner, c, {accessToken: 'synthetic'});
+  // r25-approval-modes: this test is about the spending gate; the default is never.
+  saveSpendPolicy(store, owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
   const key = kind === 'audiences' ? 'audienceIds' : kind === 'stores' ? 'storeIds' : 'productIds';
   let targets: JsonObject = {
       scope: 'include',

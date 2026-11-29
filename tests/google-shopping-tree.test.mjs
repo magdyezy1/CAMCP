@@ -85,6 +85,8 @@ test('the family claims a mutation that creates a listing group, in either spell
 test('a five-node tree on an existing PAUSED ad group is one review, one mutate request, and is read back by its shape', async t => {
   const x = shoppingCustomer(existingAdGroup());
   t.after(() => x.store.close());
+  // r25-approval-modes: this test is about the spending gate; the default is never.
+  saveSpendPolicy(x.store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
   const p = await x.prepareEdit(treeEdit());
   assert.equal(p.success, true, JSON.stringify(p).slice(0, 1200));
   assert.equal(p.data.state_reads.length, 2, 'the ad group with its campaign, and its whole tree');
@@ -469,6 +471,8 @@ test('a removal is a deletion for the owner’s switch, and a change under a ser
     }),
   );
   t.after(() => y.store.close());
+  // r25-approval-modes: this test is about the spending gate; the default is never.
+  saveSpendPolicy(y.store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
   saveSpendPolicy(y.store, admin, {
     gateway: google,
     account_id: account,

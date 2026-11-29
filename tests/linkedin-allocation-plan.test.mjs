@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {linkedinAllocationFixture, linkedinAllocationIds} from './fixtures/linkedin-allocation-data.mjs';
+import {saveSpendPolicy} from '../dist/src/spend-policy.js';
 const ok = out => {
   assert.equal(out.success, true, JSON.stringify(out));
   return out.data;
@@ -387,6 +388,8 @@ test('LinkedIn budget proposals refuse mid-read authority rotation and inconsist
 });
 test('LinkedIn budget execution uses the existing spending acknowledgement and independent native read-back', async t => {
   const f = linkedinAllocationFixture(t);
+  // r25-approval-modes: this test is about the spending gate; the default is never.
+  saveSpendPolicy(f.store, f.owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
   ok(await f.captureReport());
   const p = ok(await f.preview()),
     saved = ok(await f.create(p));

@@ -658,10 +658,16 @@
       "raised": [
         "reference_words 168647 → 168756"
       ]
+    },
+    {
+      "reason": "ask_mode documented in WRITE-OPERATIONS and DECISIONS (r25-approval-modes, owner decisions 2026-11-21 and 2026-11-29)",
+      "raised": [
+        "reference_words 167515 → 167810"
+      ]
     }
   ],
   "totals": {
-    "reference_words": 167515
+    "reference_words": 167810
   },
   "pages": {
     "docs/DEPLOY-RAILWAY.md": {

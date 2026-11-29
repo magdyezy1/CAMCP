@@ -6,6 +6,7 @@ import {MirrorService} from '../src/service.js';
 import {NativeTransport} from '../src/transport.js';
 import {downloadDriveMedia, driveDownloadUrl, MAX_MEDIA_BYTES} from '../src/drive-media.js';
 import {sha256} from '../src/security.js';
+import {saveSpendPolicy} from '../src/spend-policy.js';
 import type {Actor, JsonObject} from '../src/types.js';
 const key = Buffer.alloc(32, 19).toString('base64'),
   actor: Actor = {tenantId: 't', userId: 'u', role: 'operator'},
@@ -571,6 +572,9 @@ test('media reviews enforce confirmation, actor, configuration, revocation, expi
   for (const reason of ['confirm', 'actor', 'state', 'revoke', 'expire', 'tamper', 'cancel']) {
     const f = fixture('snapchat');
     try {
+      // r25-approval-modes: this test is about the every_change gate (execute without confirmed); the default is never.
+      if (reason === 'confirm')
+        saveSpendPolicy(f.store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'every_change'}});
       const r = (await f.prepare()).data,
         input = {
           action: 'execute',

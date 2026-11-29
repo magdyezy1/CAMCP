@@ -14,12 +14,16 @@ import {
 } from './snapchat-plan-fixture.js';
 import {approvalSpends, approvalStep, approvalSummary} from '../src/plan-approval.js';
 import {savePlanPolicy} from '../src/campaign-inventory.js';
+import {saveSpendPolicy} from '../src/spend-policy.js';
 
 /**
  * The owner's item 5 (2026-09-29): a 19-step build needed 19 approvals. A plan can now be approved once: approve
  * shows what the approval covers, approve with confirmed records it for that exact plan, and run prepares and
  * executes every step under it, each still a frozen review with its own state check, idempotency key and read-back.
  */
+// r25-approval-modes: the tests that call this are about the spending gate; the default is never.
+const spendingGate = (f: ReturnType<typeof fixture>) =>
+  saveSpendPolicy(f.store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
 const approveAndRun = async (f: ReturnType<typeof fixture>, id: string, spend = true) => {
   const summary = (await f.call('amcp_campaign', {action: 'approve', id})).data;
   const approved = await f.call('amcp_campaign', {
@@ -68,6 +72,7 @@ test('an 11-step plan is approved once and run in one call', async () => {
 test('run needs a current approval for this exact plan', async () => {
   const f = fixture({pixels: ['pixel-own']});
   try {
+    spendingGate(f);
     const id = (await createPlan(f, squadPlan(3))).data.id;
     const unapproved = await f.call('amcp_campaign', {action: 'run', id});
     assert.equal(unapproved.error.code, 'APPROVAL_REQUIRED');
@@ -85,6 +90,7 @@ test('run needs a current approval for this exact plan', async () => {
 test('an approval without the spending acknowledgement stops at the first budget', async () => {
   const f = fixture();
   try {
+    spendingGate(f);
     const id = (await createPlan(f, squadPlan(3))).data.id;
     const {ran} = await approveAndRun(f, id, false);
     assert.equal(ran.data.run.stopped, 'needs_spend_change_confirmed');
@@ -101,6 +107,7 @@ test('amending a step voids the approval', async () => {
   const pixels = ['pixel-own', 'pixel-2'];
   const f = fixture({pixels});
   try {
+    spendingGate(f);
     const id = (await createPlan(f, [campaignStep(), squadStep(1), squadStep(2, {}, {pixel_id: 'pixel-2'})])).data.id;
     const summary = (await f.call('amcp_campaign', {action: 'approve', id})).data;
     await f.call('amcp_campaign', {...summary.next_call.arguments, spend_change_confirmed: true});

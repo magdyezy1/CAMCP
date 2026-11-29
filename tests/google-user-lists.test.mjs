@@ -4,6 +4,7 @@ import {Store} from '../dist/src/store.js';
 import {Registry} from '../dist/src/catalog.js';
 import {MirrorService} from '../dist/src/service.js';
 import {NativeTransport} from '../dist/src/transport.js';
+import {saveSpendPolicy} from '../dist/src/spend-policy.js';
 
 /**
  * Rule-based Google Ads user lists (v23, checked 2026-09-26). Google reads 64-bit numbers back as strings, fills the
@@ -66,6 +67,8 @@ function fixture({readBack} = {}) {
     scopes: ['https://www.googleapis.com/auth/adwords'],
   };
   store.putConnection(owner, connection, {accessToken: 'synthetic', developerToken: 'synthetic'});
+  // r25-approval-modes: this test is about the spending gate; the default is never.
+  saveSpendPolicy(store, owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
   records.set(name('77'), {
     resourceName: name('77'),
     name: 'Existing visitors',

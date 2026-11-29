@@ -41,6 +41,8 @@ function fixture() {
     },
     {accessToken: 'synthetic'},
   );
+  // r25-approval-modes: this test is about the spending gate; the default is never.
+  saveSpendPolicy(store, owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
   const lineItems = {
     555: {
       lineItemType: 'LINE_ITEM_TYPE_DEMAND_GEN',

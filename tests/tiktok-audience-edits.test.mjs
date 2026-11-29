@@ -265,6 +265,8 @@ test('unused, unshared audiences are deleted and verify gone; used, shared and s
 test('an audience is included, excluded and disconnected in ad groups and verifies; applying needs spend confirmation', async () => {
   const f = fixture();
   try {
+    // r25-approval-modes: this test is about the spending gate; the default is never.
+    saveSpendPolicy(f.store, owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
     const inc = ok(
       await f.prepare(actions.apply, {
         custom_audience_id: '602',

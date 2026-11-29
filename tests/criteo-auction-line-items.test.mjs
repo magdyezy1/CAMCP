@@ -82,6 +82,8 @@ function fixture() {
       scopes: ['RetailMedia_Accounts_Read', 'RetailMedia_Campaign_Read', 'RetailMedia_Campaign_Manage'],
     };
   store.putConnection(owner, c, {accessToken: 'synthetic'});
+  // r25-approval-modes: this test is about the every_change gate; the default is never.
+  saveSpendPolicy(store, owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'every_change'}});
   const campaigns = {
     '456': {name: 'Summer', type: 'auction', retailerId: null},
     '457': {name: 'Retailer billed', type: 'auction', retailerId: 77},
