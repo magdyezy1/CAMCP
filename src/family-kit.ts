@@ -180,6 +180,7 @@ export const familyStages = Object.freeze({
     'validateState',
     'snapshotState',
     'snapshotValue',
+    'shownState',
     'followUps',
     'prerequisites',
     'stateChecks',

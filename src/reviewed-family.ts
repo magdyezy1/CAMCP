@@ -214,6 +214,11 @@ export interface ReviewedFamily {
    * `gateway` returns the state the gateway keeps from the read.
    */
   snapshotState?(read: CompiledRequest, data: JsonObject, gateway: () => unknown): unknown;
+  /**
+   * The before-state a prepare answer shows, where the whole state is too large to return (r25-meta-catalog-answers: every set of a
+   * catalog). Only the answer is shortened: the stored state, its hash, the prerequisites and the reconciliation keep the whole.
+   */
+  shownState?(plan: CompiledRequest, state: unknown[]): unknown[];
   /** The state kept from one of the plan's own snapshot reads, or undefined to keep the read's normalized state. */
   snapshotValue?(plan: CompiledRequest, read: CompiledRequest, data: JsonObject): unknown;
   /** More reads the review makes once a read names what the write also depends on. */

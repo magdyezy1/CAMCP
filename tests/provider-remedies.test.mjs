@@ -228,3 +228,47 @@ test('errorRemedy answers a provider’s refusal with the remedy it declares, be
   answer.action = 'Changed.';
   assert.notEqual(errorRemedy(new MirrorError('PRODUCT_SET_EMPTY', 'Synthetic.')).action, 'Changed.');
 });
+
+// r25-meta-catalog-answers (live check 2026-11-29): Meta's refusal of an empty product set said what was wrong in error_user_msg,
+// and the remedy told the reader to check scopes and access tier. A subcode AMCP maps has its own remedy; a Meta refusal that
+// explains itself points to that text; every other refusal keeps the generic advice.
+const generic = /Check account access, granted scopes, app access tier and payload/;
+const metaRefusal = (error, details = {}) => ({
+  provider_code: 100,
+  upstream: {error: {message: 'Invalid parameter', type: 'OAuthException', code: 100, ...error}},
+  ...details,
+});
+test('Meta’s refusals: a mapped subcode names the cause, an unmapped one points to Meta’s own words, others keep the generic advice', () => {
+  const remedy = details => errorRemedy(new MirrorError('UPSTREAM_ERROR', 'Platform returned HTTP 400', details, 400));
+  const empty = remedy(
+    metaRefusal(
+      {error_subcode: 1798130, error_user_msg: 'We disallow the creation of empty product sets.'},
+      {provider_subcode: 1798130, provider_message: 'We disallow the creation of empty product sets.'},
+    ),
+  );
+  assert.match(empty.action, /filter that matches at least one product/);
+  assert.doesNotMatch(empty.action, generic);
+  assert.equal(empty.mutation_retry_safe, false);
+  const said = remedy(
+    metaRefusal(
+      {error_subcode: 2000001, error_user_title: 'Synthetic title', error_user_msg: 'Synthetic: fix the thing.'},
+      {provider_subcode: 2000001, provider_message: 'Synthetic: fix the thing.'},
+    ),
+  );
+  assert.match(said.action, /Meta says: .*Synthetic: fix the thing\./);
+  assert.doesNotMatch(said.action, generic);
+  // The provider's sentence is third-party text: kept within the 200 characters the refusal already allows.
+  const long = remedy(metaRefusal({error_user_msg: 'x'.repeat(500)}, {provider_message: 'x'.repeat(200)}));
+  assert.ok(long.action.length < 700, String(long.action.length));
+  // No explanation from Meta, or a refusal of another provider: today's text.
+  for (const details of [
+    metaRefusal({error_subcode: 2000001}, {provider_subcode: 2000001}),
+    {
+      provider_code: 40002,
+      provider_message: 'Synthetic parameter error.',
+      upstream: {code: 40002, message: 'Synthetic parameter error.'},
+    },
+    {upstream: {error: {message: 'Synthetic.', error_user_msg: 'Looks like Meta but carries no sentence.'}}},
+  ])
+    assert.match(remedy(details).action, generic, JSON.stringify(details));
+});

@@ -104,7 +104,9 @@ function fixture(options = {}) {
       if (/^\/v26\.0\/(\d+)\/(product_sets|adsets|adcreatives)$/.test(path) || /\/adsets$|\/adcreatives$/.test(path))
         return Response.json({data: []});
       m = /^\/v26\.0\/(\d+)\/products$/.exec(path);
-      if (m) return Response.json({data: []});
+      // The product set family's read of what its filter selects (fields=id, limit=1) finds a product: Meta refuses an empty
+      // product set, so the review does too (r25-meta-catalog-answers). The product family's own reads find none.
+      if (m) return Response.json({data: query.fields === 'id' && query.limit === '1' ? [{id: '1'}] : []});
       m = /^\/v26\.0\/(\d+)$/.exec(path);
       if (m && catalogs.has(m[1])) return Response.json(catalogs.get(m[1]));
       if (m && feeds.has(m[1])) return Response.json(feeds.get(m[1]));

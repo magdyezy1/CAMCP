@@ -1,5 +1,5 @@
 import {stable} from './security.js';
-import type {CompiledRequest, Connection, JsonObject} from './types.js';
+import type {CompiledRequest, Connection, DeclaredOperation, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {metaPrefix, metaRoute} from './meta-version.js';
@@ -418,6 +418,38 @@ export function validateMetaProductSetState(p: CompiledRequest, r: TransportResu
   if (!s || r.status !== 200 || !object(d) || !object(d.set)) unverified('Missing verified product set state.');
 }
 const matchesNone = (m: unknown) => object(m) && m.any === false;
+/** The most sets a prepare answer lists as a sample, beside their count. */
+const shownSample = 5;
+/**
+ * What a prepare answer shows of the state (r25-meta-catalog-answers, live check 2026-11-29): the review of a catalog of 414 sets
+ * was about 870,000 characters because every set came back with its filter. The target set stays whole (`set`); the catalog's sets
+ * become their count and a few ids and names. The stored state and its hash keep the whole list.
+ */
+export function metaProductSetShownState(_p: CompiledRequest, state: unknown[]): unknown[] {
+  return state.map(s =>
+    object(s) && Array.isArray(s.sets)
+      ? {
+          ...s,
+          sets: {
+            count: s.sets.length,
+            sample: (s.sets as JsonObject[]).slice(0, shownSample).map(x => ({id: String(x.id), name: x.name ?? null})),
+          },
+        }
+      : s,
+  );
+}
+/** The target of a deletion by name, so the reason names the set and no status (a set has none; `shared_in.status` is the catalog's proof). */
+export function metaProductSetOperation(p: CompiledRequest, state?: unknown[]): DeclaredOperation | undefined {
+  if (metaProductSetKind(p) !== 'delete') return;
+  const first = state?.[0],
+    s: JsonObject = object(first) ? first : {},
+    set = object(s.set) && s.set.present !== false ? s.set : undefined;
+  return {
+    operation: 'delete',
+    entity: 'product set',
+    ...(set ? {targets: [{id: idOf(p), ...(typeof set.name === 'string' ? {name: set.name} : {})}]} : {}),
+  };
+}
 export function metaProductSetPrerequisites(p: CompiledRequest, states: unknown[]): void {
   const kind = metaProductSetKind(p);
   if (!kind) return;
@@ -474,18 +506,26 @@ export function metaProductSetPrerequisites(p: CompiledRequest, states: unknown[
       fail('CONFIGURATION_EXISTS', 'Product set ' + String(twin.id) + ' already has this filter (Meta error 10803).', {
         product_set_id: String(twin.id),
       });
-    if (kind === 'update' && matchesNone(s.matching)) {
+    // Meta refuses an empty set: HTTP 400, code 100, subcode 1798130, "We disallow the creation of empty product sets" (live check
+    // 2026-11-29, r25-meta-catalog-answers). It was prepared with a warning and refused at execute. PRODUCT_SET_EMPTY (409, a state
+    // conflict) is the code this family already uses for a filter that selects nothing; an update is refused the same way.
+    if (matchesNone(s.matching)) {
       const live =
-        used && Array.isArray(used.ad_sets) ? (used.ad_sets as JsonObject[]).filter(a => a.status === 'ACTIVE') : [];
-      if (live.length)
-        fail(
-          'PRODUCT_SET_EMPTY',
-          'The new filter selects no product, and ' +
-            live.map(a => 'ad set ' + String(a.id)).join(', ') +
-            ' deliver from this set: "ads tied to this product set will not deliver". Fix the filter, or pause them first.',
-          {ad_sets: live.map(a => String(a.id))},
-          409,
-        );
+        kind === 'update' && used && Array.isArray(used.ad_sets)
+          ? (used.ad_sets as JsonObject[]).filter(a => a.status === 'ACTIVE')
+          : [];
+      fail(
+        'PRODUCT_SET_EMPTY',
+        live.length
+          ? 'The new filter selects no product, and ' +
+              live.map(a => 'ad set ' + String(a.id)).join(', ') +
+              ' deliver from this set: "ads tied to this product set will not deliver". Fix the filter, or pause them first.'
+          : kind === 'create'
+            ? 'Meta does not allow an empty product set: the filter must match at least one product of the catalog.'
+            : 'The new filter selects no product, and Meta does not allow an empty product set: the filter must match at least one product of the catalog.',
+        live.length ? {ad_sets: live.map(a => String(a.id))} : {},
+        409,
+      );
     }
   }
 }
@@ -506,7 +546,6 @@ export function metaProductSetImpact(p: CompiledRequest, state: unknown[]): Json
           filter: filter ?? before.filter ?? {},
           retailer_id: b.retailer_id ?? before.retailer_id ?? null,
         };
-  const matching = s.matching;
   return {
     provider: 'meta',
     scope: 'product_set',
@@ -519,15 +558,10 @@ export function metaProductSetImpact(p: CompiledRequest, state: unknown[]): Json
           selects:
             object(filter) && !Object.keys(filter).length
               ? 'Every item of the catalog.'
-              : matchesNone(matching)
-                ? 'No product of the catalog today.'
-                : 'Products of the catalog today (Meta found at least one).',
+              : 'Products of the catalog today (Meta found at least one).',
         }
       : {}),
     ...(kind !== 'create' ? {used_by: s.used_by ?? null} : {}),
-    ...(kind === 'create' && matchesNone(matching)
-      ? {warning: 'The filter selects no product today: ads tied to an empty product set do not deliver.'}
-      : {}),
     may_affect_serving: kind === 'update' && live.length > 0,
     effect:
       kind === 'create'
@@ -603,6 +637,8 @@ export const metaProductSetFamily: ReviewedFamily = defineFamily({
   validateState: validateMetaProductSetState,
   prerequisites: metaProductSetPrerequisites,
   impact: metaProductSetImpact,
+  shownState: metaProductSetShownState,
+  operation: metaProductSetOperation,
   outcome: metaProductSetOutcome,
   verification: metaProductSetVerification,
   observed: metaProductSetObserved,
