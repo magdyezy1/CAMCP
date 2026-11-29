@@ -72,7 +72,9 @@ export function pageRoutes({router, web, options, directory, publicAssets}: Webs
   });
   // Microsoft Entra publisher-domain verification of the Microsoft Advertising app (must be application/json).
   router.get('/.well-known/microsoft-identity-association.json', (_req, res) => {
-    res.setHeader('Cache-Control', 'no-cache');
+    // no-transform keeps the edge from compressing the file and dropping its Content-Length (RFC 9111 5.2.2.6;
+    // https://developers.cloudflare.com/speed/optimization/content/compression/).
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
     res.type('application/json').sendFile('microsoft-identity-association.json', {root: directory});
   });
   // Browsers ask for /favicon.ico, and iOS for /apple-touch-icon.png, without any markup. Both are the brand kit's own
