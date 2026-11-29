@@ -9,7 +9,7 @@ import {
   metaCatalogFields,
   metaCatalogView,
   metaNeedsSharedIn,
-  metaRefusal,
+  metaReadRefused,
   metaSharedInFields,
   metaSharedInImpact,
   optionalMetaRead,
@@ -357,7 +357,7 @@ export async function readMetaProductFeeds(
           1,
         );
       } catch (e) {
-        if (!metaRefusal(e)) throw e;
+        if (!metaReadRefused(e)) throw e;
       }
       if (shared.length > maxCatalogs)
         unverified('The business has more shared-in catalogs than one review reads (' + maxCatalogs + ').');
@@ -374,7 +374,12 @@ export async function readMetaProductFeeds(
   if (metaNeedsSharedIn(business, out.catalog))
     out.shared_in = (await readMetaSharedIn(
       fetch,
-      graph(p, business + '/client_product_catalogs', {fields: metaSharedInFields, limit: pageSize}, {business: business!}),
+      graph(
+        p,
+        business + '/client_product_catalogs',
+        {fields: metaSharedInFields, limit: pageSize},
+        {business: business!},
+      ),
       out.catalog,
       maxFeedPages,
     )) as JsonObject;

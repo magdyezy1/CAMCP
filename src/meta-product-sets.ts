@@ -348,7 +348,12 @@ export async function readMetaProductSets(
   if (metaNeedsSharedIn(business, out.catalog))
     out.shared_in = (await readMetaSharedIn(
       fetch,
-      graph(p, business + '/client_product_catalogs', {fields: metaSharedInFields, limit: pageSize}, {business: business!}),
+      graph(
+        p,
+        business + '/client_product_catalogs',
+        {fields: metaSharedInFields, limit: pageSize},
+        {business: business!},
+      ),
       out.catalog,
       maxPages,
     )) as JsonObject;

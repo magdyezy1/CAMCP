@@ -27,6 +27,9 @@ export function metaRefusal(e: unknown): JsonObject | undefined {
   const up = object(e.details?.upstream) ? (e.details.upstream as JsonObject) : {};
   return object(up.error) ? up.error : undefined;
 }
+/** Meta's own refusal of a read: its native error (HTTP 400), or the permission refusal the transport names for code 10 and 200-299. */
+export const metaReadRefused = (e: unknown) =>
+  !!metaRefusal(e) || (e instanceof MirrorError && e.code === 'PROVIDER_PERMISSION_MISSING');
 /** "Unsupported get request" (code 100, subcode 33): the object does not exist or is not visible. */
 export function metaAbsent(e: unknown): boolean {
   const err = metaRefusal(e);
@@ -95,7 +98,7 @@ export async function readMetaSharedIn(
     try {
       r = await fetch(q);
     } catch (e) {
-      if (metaRefusal(e)) return {status: 'unreadable'};
+      if (metaReadRefused(e)) return {status: 'unreadable'};
       throw e;
     }
     const d = r.data;

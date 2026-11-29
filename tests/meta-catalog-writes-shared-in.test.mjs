@@ -89,7 +89,12 @@ function fixture(options = {}) {
         return Response.json({
           data: page.map(id => ({id})),
           ...(state.client[index + 1] || state.cursorless
-            ? {paging: {next: 'https://graph.example.test/next', ...(state.cursorless ? {} : {cursors: {after: String(index + 1)}})}}
+            ? {
+                paging: {
+                  next: 'https://graph.example.test/next',
+                  ...(state.cursorless ? {} : {cursors: {after: String(index + 1)}}),
+                },
+              }
             : {}),
         });
       }
@@ -134,7 +139,11 @@ function fixture(options = {}) {
     execute,
     writes: () => writes,
     set: catalog =>
-      prepare('meta_product_catalog_id_product_sets_create', {product_catalog_id: catalog}, {name: 'Running', filter: {}}),
+      prepare(
+        'meta_product_catalog_id_product_sets_create',
+        {product_catalog_id: catalog},
+        {name: 'Running', filter: {}},
+      ),
     product: catalog => prepare('meta_product_catalog_id_products_create', {product_catalog_id: catalog}, shoe),
     feed: catalog =>
       prepare(
@@ -145,7 +154,8 @@ function fixture(options = {}) {
     feedUpdate: id => prepare('meta_product_feed_id_update', {product_feed_id: id}, {name: 'Renamed'}),
     rename: catalog => prepare('meta_product_catalog_id_update', {product_catalog_id: catalog}, {name: 'Renamed shop'}),
     remove: catalog => prepare('meta_product_catalog_id_delete', {product_catalog_id: catalog}),
-    create: business => prepare('meta_business_id_owned_product_catalogs_create', {business_id: business}, {name: 'New'}),
+    create: business =>
+      prepare('meta_business_id_owned_product_catalogs_create', {business_id: business}, {name: 'New'}),
   };
 }
 const ok = r => {

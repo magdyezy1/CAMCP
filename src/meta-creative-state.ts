@@ -308,8 +308,7 @@ async function metaCreativeAssetState(
       );
     const read = await get(at(node(catalog), {fields: metaCatalogFields})),
       view = metaCatalogView(read, catalog),
-      business =
-        object(account_.business) && account_.business.id !== undefined ? String(account_.business.id) : null;
+      business = object(account_.business) && account_.business.id !== undefined ? String(account_.business.id) : null;
     // A catalog of another business is in scope when that business's client_product_catalogs lists it (r25-meta-catalog-writes,
     // owner 2026-11-29). Any failure to read the list, or a list that ends before the catalog, leaves it out of scope and refuses.
     // One implementation with the families: readMetaSharedIn folds only Meta's own refusal into `unreadable`, a page cap or a

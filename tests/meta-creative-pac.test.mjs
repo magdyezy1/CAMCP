@@ -529,7 +529,10 @@ test('end to end: a shared-in list that never ends, or a Graph 5xx on it, is not
     catalogBusiness: 'owner-business',
     clientCatalogs: after => {
       const n = Number(after ?? 0);
-      return {data: [{id: String(100 + n)}], paging: {next: 'https://graph.example.test/n', cursors: {after: String(n + 1)}}};
+      return {
+        data: [{id: String(100 + n)}],
+        paging: {next: 'https://graph.example.test/n', cursors: {after: String(n + 1)}},
+      };
     },
   });
   try {
