@@ -651,8 +651,8 @@ account's business or are shared in with it (listed in the business's `client_pr
 prepare and again at execute; the review names the owning business). A catalog in neither list, or one whose list
 cannot be read to the end, is `STATE_TARGET_MISMATCH` with `details.field` naming the catalog field, and nothing is
 sent. The same rule holds for catalog products, feeds, catalog changes and catalog creatives. The connection needs `ads_management`
-and `catalog_management` (`INSUFFICIENT_SCOPE` otherwise). Add them to `AMCP_META_SCOPES` and reconnect; Meta grants
-`catalog_management` only after app review.
+and `catalog_management` (`INSUFFICIENT_SCOPE` otherwise). AMCP asks for both when reviewed writes are allowed; a login connected before that keeps its
+recorded grants, so reconnect the Meta login and approve catalog management.
 
 - `meta_product_catalog_id_product_sets_create` with `params: {product_catalog_id}` and `payload: {name, filter?,
   retailer_id?}` creates a set. `filter` is Meta's rule, as an object or its JSON text; `{}` selects every item of the

@@ -43,6 +43,13 @@ test('new Meta and LinkedIn authorizations request write scopes only when enable
       const state = f.web.consumeOAuth(f.session, id, url.searchParams.get('state')!);
       assert.deepEqual(state.requestedScopes, writeConfig.scopes);
     }
+    // r25-meta-catalog-scope: the authorize URL carries the catalog and Page-ads permissions only with writes allowed.
+    const metaScope = async (o: PlatformOAuth) =>
+      new URL((await o.start(f.session, 'meta')).url).searchParams.get('scope')!.split(',');
+    const withWrites = await metaScope(writer),
+      withoutWrites = await metaScope(reader);
+    assert.ok(withWrites.includes('catalog_management') && withWrites.includes('pages_manage_ads'));
+    assert.ok(!withoutWrites.includes('catalog_management') && !withoutWrites.includes('pages_manage_ads'));
     const website = createWebsite(f.store, {origin, masterKey: master}, true);
     assert.ok(
       website.oauth

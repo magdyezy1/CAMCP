@@ -2,7 +2,7 @@
   "schema_version": 1,
   "providers": {
     "google": {"contract_version": 29, "reviewed_at": "2026-11-22", "contract_digest": "sha256:5271fd6f141116a5fe70db9af2030a88af86d46a4e8ff856a969b0dc4038d853"},
-    "meta": {"contract_version": 22, "reviewed_at": "2026-11-29", "contract_digest": "sha256:7efb516a6500280f3256f46ee2fb709dae3bf8ef98672c0c225eb06ee4d659b7"},
+    "meta": {"contract_version": 23, "reviewed_at": "2026-11-29", "contract_digest": "sha256:1a4c1088ab552d0916f9398f39e273a9f20cb8ddf611102e8f813a621c5fee4c"},
     "tiktok": {"contract_version": 43, "reviewed_at": "2026-11-22", "contract_digest": "sha256:1ba69aa24c8b1b0866d23a143302da84dd4cb34f00c22fef2ca3e60a183ab43e"},
     "snapchat": {"contract_version": 18, "reviewed_at": "2026-10-15", "contract_digest": "sha256:eca52dfcbb74662d1e651fed9e012698b6599436ca08f9379876591e35d9a542"},
     "linkedin": {"contract_version": 18, "reviewed_at": "2026-10-09", "contract_digest": "sha256:8552c5d747ae672048481f4e655456dd9a7df8b8a3349602db9097d5778ec706"},
