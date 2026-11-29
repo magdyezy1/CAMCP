@@ -127,9 +127,10 @@ const policyText = v => (typeof v === 'number' && Number.isFinite(v) ? String(v)
  * Form values that show a stored account policy as it is; the earlier defaults for an account without one. The currency
  * of the caps (WRT-07) is the stored one, else the account's currency from its last live check (accountCurrency).
  */
-function accountPolicyValues(stored, accountCurrency) {
+function accountPolicyValues(stored, accountCurrency, inheritedAsk = 'never') {
   if (!stored)
     return {
+      ask_mode: inheritedAsk,
       enforcement: 'confirm',
       unit: 'currency',
       currency: accountCurrency ?? '',
@@ -144,6 +145,7 @@ function accountPolicyValues(stored, accountCurrency) {
   const set = Object.values(policyMoney).filter(([n, c]) => stored[n] !== undefined || stored[c] !== undefined),
     unit = set.every(([, c]) => stored[c] !== undefined) ? 'currency' : 'native',
     values = {
+      ask_mode: askModeOf(stored),
       enforcement: stored.enforcement === 'block' ? 'block' : 'confirm',
       unit,
       currency: typeof stored.currency === 'string' ? stored.currency : (accountCurrency ?? ''),
@@ -181,6 +183,9 @@ function accountPolicyInput(values, stored) {
   // cap_override_owner_only is not resent: the owner rule beyond a cap is no setting (owner decision P5).
   for (const key of ['approval_mode', 'require_destructive_confirmation'])
     if (stored?.[key] !== undefined) policy[key] = stored[key];
+  // r25-approval-modes: the account's own "When AMCP asks for approval", as the form shows it. The workspace default's applies where an
+  // account has none, and the stricter of the two wins on the server.
+  if (askModeValues.includes(values.ask_mode)) policy.ask_mode = values.ask_mode;
   return policy;
 }
 /**
@@ -192,7 +197,25 @@ function accountPolicyInput(values, stored) {
 function approvalPolicyControls(stored) {
   const mode = stored?.approval_mode ?? 'assistant_ack',
     option = (value, label) => `<option value="${value}"${mode === value ? ' selected' : ''}>${esc(label)}</option>`;
-  return `<label>${esc(uiText('Who approves spending, cap and deletion changes'))}<select name="approval_mode">${option('assistant_ack', uiText('The user, in the AI client (default)'))}${option('website_approval', uiText('A member, on the AMCP website'))}${option('distinct_approver', uiText('Another member than the preparer, or the owner'))}</select></label><p class="form-note">${esc(uiText('With approval on the website, a reviewed change to spending, beyond a cap or deleting something runs only after a member approves that exact review on the Operations page. This applies to every account, also one with a policy of its own.'))}</p><label class="check"><input name="require_destructive_confirmation" type="checkbox"${stored?.require_destructive_confirmation === true ? ' checked' : ''}> ${esc(uiText('Require an explicit acknowledgement before deletions'))}</label><p class="form-note" id="owner-cap-rule">${esc(uiText('Beyond a spending cap, only the workspace owner executes a change, or another member after the owner approves that exact review on the AMCP website. This always applies; no setting turns it off.'))}</p>`;
+  return `${askModeControls(stored)}<label>${esc(uiText('Who approves, when AMCP asks'))}<select name="approval_mode">${option('assistant_ack', uiText('The user, in the AI client (default)'))}${option('website_approval', uiText('A member, on the AMCP website'))}${option('distinct_approver', uiText('Another member than the preparer, or the owner'))}</select></label><p class="form-note">${esc(uiText('Under “Never” this choice has no effect. With approval on the website, a reviewed change to spending, beyond a cap or deleting something runs only after a member approves that exact review on the Operations page. This applies to every account, also one with a policy of its own.'))}</p><label class="check"><input name="require_destructive_confirmation" type="checkbox"${stored?.require_destructive_confirmation === true ? ' checked' : ''}> ${esc(uiText('Require an explicit acknowledgement before deletions'))}</label><p class="form-note" id="owner-cap-rule">${esc(uiText('Beyond a spending cap, only the workspace owner executes a change, or another member after the owner approves that exact review on the AMCP website. This always applies; no setting turns it off.'))}</p>`;
+}
+const askModeValues = ['never', 'spending', 'every_change'];
+/**
+ * The ask_mode a stored policy shows (r25-approval-modes; owner 2026-11-21/29): its own, `spending` where the owner chose a stricter
+ * approval_mode and said nothing of ask_mode (the server keeps that choice), else `never`, the default.
+ */
+const askModeOf = stored =>
+  askModeValues.includes(stored?.ask_mode)
+    ? stored.ask_mode
+    : (stored?.approval_mode ?? 'assistant_ack') !== 'assistant_ack'
+      ? 'spending'
+      : 'never';
+/** "When AMCP asks for approval": three radio buttons, `never` checked unless the stored policy says otherwise. */
+function askModeControls(stored) {
+  const mode = askModeOf(stored),
+    radio = (value, label) =>
+      `<label class="check"><input name="ask_mode" type="radio" value="${value}"${mode === value ? ' checked' : ''}> ${esc(uiText(label))}</label>`;
+  return `<fieldset class="ask-mode"><legend>${esc(uiText('When AMCP asks for approval'))}</legend>${radio('never', 'Never: changes run when the AI sends them')}${radio('spending', 'Only changes that spend money or start delivery')}${radio('every_change', 'Every change, one step at a time')}<p class="form-note">${esc(uiText('Always on, in every choice: no duplicate changes, read-back checks, the audit log, your caps and activation switch when you set them, and deletion confirmation if you switch it on.'))}</p></fieldset>`;
 }
 const approvalModeRank = mode =>
   ['assistant_ack', 'website_approval', 'distinct_approver'].indexOf(mode ?? 'assistant_ack');
@@ -216,6 +239,7 @@ function workspacePolicyInput(values, stored) {
     policy.enforcement = values.enforcement === 'block' ? 'block' : 'confirm';
   if (String(values.max_budget_increase_percent ?? '') !== '')
     policy.max_budget_increase_percent = Number(values.max_budget_increase_percent);
+  if (askModeValues.includes(values.ask_mode)) policy.ask_mode = values.ask_mode;
   // WRT-09: the approval settings the form shows; a default left at its meaning is not stored.
   if (values.approval_mode !== undefined) {
     if (values.approval_mode !== 'assistant_ack' || stored?.approval_mode !== undefined)
@@ -266,6 +290,8 @@ function policyWeakenings(stored, next, platform = g => g) {
   // WRT-09: fewer people approve, or deletions no longer need their own acknowledgement.
   if (approvalModeRank(next.approval_mode) < approvalModeRank(stored.approval_mode))
     out.push(uiText('Fewer approvals are needed before spending, cap and deletion changes are executed.'));
+  if (askModeValues.indexOf(askModeOf(next)) < askModeValues.indexOf(askModeOf(stored)))
+    out.push(uiText('Fewer changes are asked about before they run.'));
   if (stored.require_destructive_confirmation === true && next.require_destructive_confirmation !== true)
     out.push(uiText('Deletions no longer need an explicit acknowledgement.'));
   const caps = (from, to, prefix) => {
@@ -588,7 +614,7 @@ async function renderOwnerSettings() {
     )
     .join(
       '',
-    )}</select></label><label>${esc(uiText('When a change goes beyond a cap'))}<select name="enforcement"><option value="confirm" selected>${esc(uiText('Ask for confirmation (recommended)'))}</option><option value="block">${esc(uiText('Refuse the change'))}</option></select></label><label>${esc(uiText('Amounts are in'))}<select name="unit"><option value="currency">${esc(uiText('Account currency (where the platform unit is documented)'))}</option><option value="native">${esc(uiText('Native API units'))}</option></select></label><label>${esc(uiText('Currency of these caps'))}<input name="currency" maxlength="3" pattern="[A-Za-z]{3}" autocomplete="off" placeholder="USD"></label><p class="form-note">${esc(uiText('Caps compare only an account that spends in this currency; AMCP never converts between currencies. Left empty, the account’s currency from its last live check is used; until AMCP has read it, caps saved without a currency refuse every budget and bid change on this account, other than lowering a budget, until you save them again with one.'))}</p><p class="form-note" id="owner-policy-unit" aria-live="polite">${policyUnitNote(h, '')}</p><p class="form-note" id="owner-policy-existing" aria-live="polite">${esc(uiText('Choose an account to see its stored policy.'))}</p><label>${esc(uiText('Maximum budget'))}<input name="max_budget" type="number" min="0" step="any"></label><label>${esc(uiText('Maximum increase per change, %'))}<input name="max_budget_increase_percent" type="number" min="0" max="10000" step="any" value="20"></label><label>${esc(uiText('Cumulative daily increases'))}<input name="max_daily_increase" type="number" min="0" step="any"></label><label>${esc(uiText('Maximum bid'))}<input name="max_bid" type="number" min="0" step="any"></label><label>${esc(uiText('Maximum lifetime or total budget'))}<input name="max_total_budget" type="number" min="0" step="any"></label><label class="check"><input name="allow_activation" type="checkbox" checked> ${esc(uiText('Allow activation after review'))}</label><label class="check"><input name="allow_deletion" type="checkbox"> ${esc(uiText('Allow deletion after review'))}</label><p class="form-note">${esc(uiText('Without it, AMCP also refuses deletion sent as a status value (TikTok DELETE, Meta DELETED) and Meta product feed deletion rules: turning feed deletion on, or a new file address or fetch interval for a feed whose deletion is on.'))}</p><p class="form-note">${esc(uiText('With “Ask for confirmation”, a change beyond a cap is still prepared; the reviewer sees which cap and by how much, and it runs only after they confirm, and only when the workspace owner executes it or approved it on the AMCP website first. Activation and deletion rules always refuse.'))}</p><button class="button primary">${esc(uiText('Save account policy'))}</button></form><form id="owner-workspace-policy" class="workspace-form"><h4>${esc(uiText('Workspace default'))}</h4><p class="form-note">${esc(workspaceDefault ? uiText('Existing default · revision {revision} · last updated {time}', {revision: workspaceDefault.revision, time: date(workspaceDefault.updated_at)}) : uiText('No workspace default yet; saving creates one.'))}</p><p class="form-note">${esc(uiText('Covers every account without a policy of its own. Budget caps are per platform in account currency, because each platform counts money in its own unit.'))}</p><label>${esc(uiText('When a change goes beyond a cap'))}<select name="enforcement"><option value="confirm"${workspaceDefault?.enforcement === 'block' ? '' : ' selected'}>${esc(uiText('Ask for confirmation (recommended)'))}</option><option value="block"${workspaceDefault?.enforcement === 'block' ? ' selected' : ''}>${esc(uiText('Refuse the change'))}</option></select></label><label>${esc(uiText('Maximum increase per change, %'))}<input name="max_budget_increase_percent" type="number" min="0" max="10000" step="any" value="${esc(policyText(workspaceDefault?.max_budget_increase_percent))}"></label>${approvalPolicyControls(workspaceDefault)}${Object.entries(
+    )}</select></label><label>${esc(uiText('When a change goes beyond a cap'))}<select name="enforcement"><option value="confirm" selected>${esc(uiText('Ask for confirmation (recommended)'))}</option><option value="block">${esc(uiText('Refuse the change'))}</option></select></label><label>${esc(uiText('Amounts are in'))}<select name="unit"><option value="currency">${esc(uiText('Account currency (where the platform unit is documented)'))}</option><option value="native">${esc(uiText('Native API units'))}</option></select></label><label>${esc(uiText('Currency of these caps'))}<input name="currency" maxlength="3" pattern="[A-Za-z]{3}" autocomplete="off" placeholder="USD"></label><p class="form-note">${esc(uiText('Caps compare only an account that spends in this currency; AMCP never converts between currencies. Left empty, the account’s currency from its last live check is used; until AMCP has read it, caps saved without a currency refuse every budget and bid change on this account, other than lowering a budget, until you save them again with one.'))}</p><p class="form-note" id="owner-policy-unit" aria-live="polite">${policyUnitNote(h, '')}</p><p class="form-note" id="owner-policy-existing" aria-live="polite">${esc(uiText('Choose an account to see its stored policy.'))}</p><label>${esc(uiText('Maximum budget'))}<input name="max_budget" type="number" min="0" step="any"></label><label>${esc(uiText('Maximum increase per change, %'))}<input name="max_budget_increase_percent" type="number" min="0" max="10000" step="any" value="20"></label><label>${esc(uiText('Cumulative daily increases'))}<input name="max_daily_increase" type="number" min="0" step="any"></label><label>${esc(uiText('Maximum bid'))}<input name="max_bid" type="number" min="0" step="any"></label><label>${esc(uiText('Maximum lifetime or total budget'))}<input name="max_total_budget" type="number" min="0" step="any"></label><label class="check"><input name="allow_activation" type="checkbox" checked> ${esc(uiText('Allow activation after review'))}</label><label class="check"><input name="allow_deletion" type="checkbox"> ${esc(uiText('Allow deletion after review'))}</label><p class="form-note">${esc(uiText('Without it, AMCP also refuses deletion sent as a status value (TikTok DELETE, Meta DELETED) and Meta product feed deletion rules: turning feed deletion on, or a new file address or fetch interval for a feed whose deletion is on.'))}</p><p class="form-note">${esc(uiText('With “Ask for confirmation”, a change beyond a cap is still prepared; the reviewer sees which cap and by how much, and it runs only after they confirm, and only when the workspace owner executes it or approved it on the AMCP website first. Activation and deletion rules always refuse.'))}</p>${askModeControls(undefined)}<button class="button primary">${esc(uiText('Save account policy'))}</button></form><form id="owner-workspace-policy" class="workspace-form"><h4>${esc(uiText('Workspace default'))}</h4><p class="form-note">${esc(workspaceDefault ? uiText('Existing default · revision {revision} · last updated {time}', {revision: workspaceDefault.revision, time: date(workspaceDefault.updated_at)}) : uiText('No workspace default yet; saving creates one.'))}</p><p class="form-note">${esc(uiText('Covers every account without a policy of its own. Budget caps are per platform in account currency, because each platform counts money in its own unit.'))}</p><label>${esc(uiText('When a change goes beyond a cap'))}<select name="enforcement"><option value="confirm"${workspaceDefault?.enforcement === 'block' ? '' : ' selected'}>${esc(uiText('Ask for confirmation (recommended)'))}</option><option value="block"${workspaceDefault?.enforcement === 'block' ? ' selected' : ''}>${esc(uiText('Refuse the change'))}</option></select></label><label>${esc(uiText('Maximum increase per change, %'))}<input name="max_budget_increase_percent" type="number" min="0" max="10000" step="any" value="${esc(policyText(workspaceDefault?.max_budget_increase_percent))}"></label>${approvalPolicyControls(workspaceDefault)}${Object.entries(
     h.budget_units ?? {},
   )
     .filter(([g]) => platforms.some(p => p.connections.some(c => (c.gateway ?? p.gateway) === g)))
@@ -750,7 +776,10 @@ async function renderOwnerSettings() {
       ? storedPolicyNote(stored)
       : uiText('Choose an account to see its stored policy.');
     if (b[0])
-      fillPolicyForm($('#owner-spend-policy'), accountPolicyValues(stored, bindingCurrency(h, b[0], b[1], b[2])));
+      fillPolicyForm(
+        $('#owner-spend-policy'),
+        accountPolicyValues(stored, bindingCurrency(h, b[0], b[1], b[2]), askModeOf(workspaceDefault)),
+      );
   };
   picker?.addEventListener('change', showPolicy);
   if (picker && pendingPolicyBinding) {
@@ -777,6 +806,7 @@ async function renderOwnerSettings() {
       );
     values.allow_activation = d.has('allow_activation');
     values.allow_deletion = d.has('allow_deletion');
+    values.ask_mode = String(d.get('ask_mode') ?? '');
     // A new account policy replaces the workspace default for this account, so it is compared with that default.
     const policy = accountPolicyInput(values, stored),
       weaker = policyWeakenings(stored ?? workspaceDefaultFor(workspaceDefault, gateway), policy);
@@ -822,6 +852,7 @@ async function renderOwnerSettings() {
           max_budget_increase_percent: String(d.get('max_budget_increase_percent') ?? ''),
           caps,
           currencies,
+          ask_mode: String(d.get('ask_mode') ?? ''),
           approval_mode: String(d.get('approval_mode') ?? 'assistant_ack'),
           require_destructive_confirmation: d.has('require_destructive_confirmation'),
         },

@@ -23,10 +23,12 @@ import {effectClass, reviewedProviderJob} from './effect-class.js';
 import {admitProviderJob, assertProviderJobAccount, beginProviderJob, settleProviderJob} from './provider-jobs.js';
 import {
   approvalNotice,
+  askModeFill,
   assertCapOverrideOwner,
   assertExecutionApproval,
   destructiveRequest,
   reviewApprovalPolicy,
+  type AskMode,
 } from './write-approval.js';
 import {guardInput, redactCredentialShapesWithPaths, sha256, stable} from './security.js';
 import type {Actor, CallOptions, CompiledRequest, Connection, Credentials, JsonObject} from './types.js';
@@ -298,7 +300,7 @@ const reviewedPrepare = (plan: CompiledRequest, state: unknown) => {
 export const writeTool = {
   name: 'amcp_write',
   description:
-    'Use this for any single advertising or measurement change; use amcp_campaign when later steps need IDs that earlier steps create. Inspect, prepare and execute a reviewed native mutation. inspect checks local write-contract support without credentials or network calls; for an offline conversion upload it also returns a local rehearsal (provider time limits, request hashes, the provider no-execution flag) that is never sent or executed. Preparation reads account/resource state and returns a five-minute, actor-bound frozen request, with execute_requirements naming every acknowledgement execute will need. Execution requires its review_id and confirmed=true; idempotency_key defaults to the review_id. Operator role and administrator account write grants are required. A Google Ads mutation or Snapchat batch of more than 25 records is prepared as one review of parts of 25 (group: true) and approved and executed once; execution stops at the first part that does not succeed. status {review_id} reads a retained review back without a provider request: its claim, receipt, read-back and next call. reconcile {review_id} checks an uncertain write with read-only provider lookups and never sends it again; with accept_applied=true and its reconciliation_id it records the observed result as the receipt. This is an AMCP extension, not a captured AMCP tool.',
+    'Use this for any single advertising or measurement change; use amcp_campaign when later steps need IDs that earlier steps create. Inspect, prepare and execute a reviewed native mutation. inspect checks local write-contract support without credentials or network calls; for an offline conversion upload it also returns a local rehearsal (provider time limits, request hashes, the provider no-execution flag) that is never sent or executed. Preparation reads account/resource state and returns a five-minute, actor-bound frozen request, with execute_requirements naming every acknowledgement execute will need. Execution requires its review_id, and confirmed=true when execute_requirements lists it; idempotency_key defaults to the review_id. Operator role and administrator account write grants are required. A Google Ads mutation or Snapchat batch of more than 25 records is prepared as one review of parts of 25 (group: true) and approved and executed once; execution stops at the first part that does not succeed. status {review_id} reads a retained review back without a provider request: its claim, receipt, read-back and next call. reconcile {review_id} checks an uncertain write with read-only provider lookups and never sends it again; with accept_applied=true and its reconciliation_id it records the observed result as the receipt. This is an AMCP extension, not a captured AMCP tool.',
   inputSchema: {
     type: 'object',
     required: ['action'],
@@ -479,6 +481,8 @@ export function executeRequirements(
   exceeded: JsonObject[] = [],
   destructiveTier = false,
   state?: readonly unknown[],
+  // r25-approval-modes (owner 2026-11-21/29): the account's ask_mode. Called without one, every acknowledgement is listed, as before.
+  askMode: AskMode = 'every_change',
 ): JsonObject {
   const reasons: JsonObject[] = [];
   let spend = false;
@@ -486,9 +490,10 @@ export function executeRequirements(
     authorizeExecution(actor, plan, {dry_run: false, confirmed: true, idempotency_key: reviewId}, policy, true, state);
   } catch (e) {
     if (!(e instanceof MirrorError) || e.code !== 'SPEND_CONFIRMATION_REQUIRED') throw e;
-    spend = true;
+    // Under `never` the spend is still named, as information; AMCP asks for no flag for it.
+    spend = askMode !== 'never';
     reasons.push({
-      flag: 'spend_change_confirmed',
+      ...(spend ? {flag: 'spend_change_confirmed'} : {effect: 'spend'}),
       reason: e.message,
       ...(e.details.fields ? {fields: e.details.fields} : {}),
     });
@@ -515,18 +520,25 @@ export function executeRequirements(
       reason:
         'The owner requires an explicit acknowledgement before anything is deleted on this account. Show the user what this review deletes, and set destructive_confirmed=true only after they approve.',
     });
+  const flagged = spend || creativeEdit || exceeded.length > 0 || destructiveTier,
+    // `confirmed` is asked for under every_change, and under `spending` for a review that spends or goes beyond a cap.
+    confirmed = askMode === 'every_change' || (askMode === 'spending' && (spend || exceeded.length > 0));
   return {
-    confirmed: true,
+    confirmed,
     idempotency_key: reviewId,
     spend_change_confirmed: spend,
     cap_override_confirmed: exceeded.length > 0,
     creative_edit_confirmed: creativeEdit,
     ...(destructiveTier ? {destructive_confirmed: true} : {}),
+    ask_mode: askMode,
     reasons,
-    user_approval:
-      spend || creativeEdit || exceeded.length || destructiveTier
-        ? 'Show the user before_state, the impact and the reasons, and set these flags only after they approve.'
-        : 'Execute after the user approves this review.',
+    user_approval: flagged
+      ? 'Show the user before_state, the impact and the reasons, and set these flags only after they approve.'
+      : confirmed
+        ? 'Execute after the user approves this review.'
+        : 'AMCP asks for no approval of this review (ask_mode ' +
+          askMode +
+          '). Execute it when it is what the user asked for.',
   };
 }
 /** A prepare or inspect call of amcp_write (ARC-04 stage D), with its evidence form and who prepares it. */
@@ -1002,6 +1014,14 @@ export class WriteReviewService {
     this.access(actor, plan, review.connection_id);
     // The state the part froze, as its own execute reads it first: a part of children under a parent that read PAUSED asks for nothing here
     // that it will not ask for itself (R2.5 field fix r25-field-pausedspend); the part's execute still reads the state again.
+    flags = askModeFill(
+      this.store,
+      actor.tenantId,
+      plan.gateway,
+      plan.accountId ?? '',
+      review.required_acknowledgements,
+      flags,
+    );
     authorizeExecution(
       actor,
       plan,
@@ -1380,10 +1400,8 @@ export class WriteReviewService {
       expiresAt = Date.now() + 300000;
     // WRT-09 (P5's opt-in tier): a deletion on an account whose owner turned the destructive_confirmed tier on.
     const destructive = destructiveRequest(plan, state),
-      destructiveTier =
-        destructive &&
-        reviewApprovalPolicy(this.store, actor.tenantId, plan.gateway, plan.accountId ?? '')
-          .require_destructive_confirmation;
+      approvalPolicy = reviewApprovalPolicy(this.store, actor.tenantId, plan.gateway, plan.accountId ?? ''),
+      destructiveTier = destructive && approvalPolicy.require_destructive_confirmation;
     const stateHash = reviewStateHash(state, reviewVolatile(plan.gateway)),
       spendPolicy = checkSpendPolicy(this.store, actor, plan, state),
       requirements = executeRequirements(
@@ -1395,6 +1413,7 @@ export class WriteReviewService {
         exceededCaps(spendPolicy),
         destructiveTier,
         state,
+        approvalPolicy.ask_mode,
       );
     if (plan.personalData)
       Object.assign(requirements, {
@@ -1412,12 +1431,23 @@ export class WriteReviewService {
       const flagged = requirements.reasons.length > 0;
       requirements.effects = effects;
       requirements.reasons = [...requirements.reasons, ...effectReasons(plan, state, effects)];
-      requirements.user_approval =
-        'This change ' +
-        effectNames(effects).join(', ') +
-        '. Show the user the target, its current status and the reasons' +
-        (flagged ? ', set the flags only after they approve,' : '') +
-        ' and execute only after they approve.';
+      // Under ask_mode `never` (and `spending` for a change that spends nothing) AMCP asks for nothing: the effects are told, no approval is ordered.
+      const asks =
+        requirements.confirmed === true ||
+        ['spend_change_confirmed', 'cap_override_confirmed', 'creative_edit_confirmed', 'destructive_confirmed'].some(
+          k => requirements[k] === true,
+        );
+      requirements.user_approval = asks
+        ? 'This change ' +
+          effectNames(effects).join(', ') +
+          '. Show the user the target, its current status and the reasons' +
+          (flagged ? ', set the flags only after they approve,' : '') +
+          ' and execute only after they approve.'
+        : 'This change ' +
+          effectNames(effects).join(', ') +
+          '. AMCP asks for no approval of it (ask_mode ' +
+          approvalPolicy.ask_mode +
+          '); tell the user the target, its current status and the reasons.';
     }
     // A create the provider has been seen to change although the request did not ask for it (src/known-behaviours.ts; R2.5 r25-fr-verify, the owner's friction
     // B1): one reason beside the others, so the agent, and the person approving on the website, read it before anything is sent. It asks for no flag.
@@ -1618,6 +1648,16 @@ export class WriteReviewService {
     this.access(actor, plan, review.connection_id);
     if (input.idempotency_key !== input.review_id)
       fail('IDEMPOTENCY_REQUIRED', 'Use the exact idempotency_key returned by prepare.');
+    // The account's ask_mode waives the acknowledgements AMCP no longer demands (r25-approval-modes); every check below, and the call a
+    // plan's step makes, reads the filled input. The floors (caps, the owner's deletion switch, duplicates, read-back, audit) are not input.
+    input = askModeFill(
+      this.store,
+      actor.tenantId,
+      plan.gateway,
+      plan.accountId ?? '',
+      review.required_acknowledgements,
+      input,
+    );
     // The state the review froze (R2.5 field fix r25-field-pausedspend): the first look, before anything is read again. A parent that read
     // PAUSED then and reads otherwise now is stopped at the state check in `submit` (STATE_CHANGED), before anything is claimed or sent.
     authorizeExecution(actor, plan, {...input, dry_run: false}, this.policy, true, review.state);
@@ -1987,8 +2027,12 @@ export class WriteReviewService {
     let completed = false,
       dispatched = false;
     try {
+      // The mode that applied is stated in the audit and in the answer, next to approval_mode (r25-approval-modes).
+      const applied = reviewApprovalPolicy(this.store, actor.tenantId, plan.gateway, plan.accountId ?? '');
       this.store.appendAudit(actor.tenantId, input.review_id, {
         event: 'write_started',
+        ask_mode: applied.ask_mode,
+        approval_mode: applied.approval_mode,
         request: auditedPlan(plan),
         fingerprint,
         before_state: auditedState(plan, current),
@@ -2035,6 +2079,8 @@ export class WriteReviewService {
         review_id: input.review_id,
         action: plan.action,
         fingerprint,
+        ask_mode: applied.ask_mode,
+        approval_mode: applied.approval_mode,
         ...(creativeImpact ? {creative_impact: creativeImpact} : {}),
       };
       // A tree the server built answers by the count of its results, as the group's receipt does: its outcome is kept, replayed and audited whole.

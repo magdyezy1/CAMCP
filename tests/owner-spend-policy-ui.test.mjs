@@ -394,6 +394,38 @@ test('P5: the workspace default form states the owner rule beyond a cap, has no 
   }
 });
 
+test('r25-approval-modes: "When AMCP asks for approval" renders with never checked, saves the chosen value, and states what always applies', () => {
+  const page = vm();
+  page.context.esc = String;
+  const checked = html => [...html.matchAll(/<input name="ask_mode" type="radio" value="(\w+)" checked>/g)].map(m => m[1]);
+  const fresh = page.call('approvalPolicyControls', undefined);
+  assert.deepEqual(checked(fresh), ['never'], 'never is checked when nothing is stored');
+  assert.deepEqual(
+    [...fresh.matchAll(/name="ask_mode" type="radio" value="(\w+)"/g)].map(m => m[1]),
+    ['never', 'spending', 'every_change'],
+  );
+  assert.match(fresh, /When AMCP asks for approval/);
+  assert.match(fresh, /Who approves, when AMCP asks/);
+  assert.match(fresh, /Under “Never” this choice has no effect/);
+  assert.match(fresh, /Always on, in every choice: no duplicate changes, read-back checks, the audit log/);
+  assert.deepEqual(checked(page.call('approvalPolicyControls', {ask_mode: 'every_change'})), ['every_change']);
+  // A stricter approval_mode the owner chose is kept: the form shows spending, as the server reads it.
+  assert.deepEqual(checked(page.call('approvalPolicyControls', {approval_mode: 'website_approval'})), ['spending']);
+  // The workspace default saves the chosen value.
+  for (const ask of ['never', 'spending', 'every_change'])
+    assert.equal(page.call('workspacePolicyInput', {enforcement: 'confirm', ask_mode: ask}, undefined).ask_mode, ask);
+  // The account form does the same, and shows an account without a policy as the workspace default does.
+  assert.equal(page.call('accountPolicyValues', undefined, 'KWD', 'every_change').ask_mode, 'every_change');
+  assert.equal(page.call('accountPolicyValues', {max_budget_native: 5}, 'KWD').ask_mode, 'never');
+  for (const ask of ['never', 'spending', 'every_change'])
+    assert.equal(page.call('accountPolicyInput', {ask_mode: ask}, undefined).ask_mode, ask);
+  assert.ok(source.includes('askModeControls(undefined)}<button class="button primary">'), 'the account form has the radios');
+  // Choosing less asking than stored is named before the save.
+  assert.deepEqual(page.call('policyWeakenings', {ask_mode: 'every_change'}, {ask_mode: 'never'}), [
+    'Fewer changes are asked about before they run.',
+  ]);
+});
+
 test('WRT-07: the form states the currency of the caps, prefilled from the live check, and names its removal', () => {
   const s = server(),
     page = vm();

@@ -7,7 +7,13 @@ import {observedHash} from './write-verification.js';
 import {checkGroupSpendPolicy, describeExceeded} from './spend-policy.js';
 import {assertWritesNotPaused} from './owner-operations.js';
 import {groupPartSeconds, retiredRefusal} from './write-common.js';
-import {approvalNotice, assertCapOverrideOwner, assertGroupApproval} from './write-approval.js';
+import {
+  approvalNotice,
+  askModeFill,
+  assertCapOverrideOwner,
+  assertGroupApproval,
+  type AskMode,
+} from './write-approval.js';
 import {providerRejection} from './provider-validation.js';
 import {repeatedGroupWarning} from './write-duplicates.js';
 import {writeClaim, writeClaimed} from './job-repository.js';
@@ -323,8 +329,11 @@ export class WriteGroups {
             ]),
           )
         : undefined;
-    const requirements: JsonObject = {
-      confirmed: true,
+    // The parts' account is one, so they share its ask_mode (r25-approval-modes): `confirmed` is asked for as a single review's is.
+    const askMode = (parts[0]?.execute_requirements?.ask_mode ?? 'every_change') as AskMode,
+      requirements: JsonObject = {
+      confirmed: askMode === 'every_change' || (askMode === 'spending' && (union('spend_change_confirmed') || cap)),
+      ask_mode: askMode,
       ...(union('spend_change_confirmed') ? {spend_change_confirmed: true} : {}),
       ...(cap ? {cap_override_confirmed: true} : {}),
       ...(union('creative_edit_confirmed') ? {creative_edit_confirmed: true} : {}),
@@ -468,6 +477,15 @@ export class WriteGroups {
       throw new MirrorError('IDEMPOTENCY_REQUIRED', 'Use the exact idempotency_key returned by prepare.', {
         field: 'idempotency_key',
       });
+    // The account's ask_mode waives what AMCP no longer demands (r25-approval-modes); the parts read the filled flags.
+    input = askModeFill(
+      this.store,
+      actor.tenantId,
+      String(group.gateway),
+      String(group.account_id ?? ''),
+      group.required_acknowledgements,
+      input,
+    );
     if (input.confirmed !== true)
       throw new MirrorError('CONFIRMATION_REQUIRED', 'Set confirmed: true to execute every part of this review.', {
         field: 'confirmed',
