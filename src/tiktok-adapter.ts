@@ -11,6 +11,7 @@ import {
   type StateTarget,
 } from './provider-adapter.js';
 import type {CompiledRequest, Connection, JsonObject} from './types.js';
+import type {Store} from './store.js';
 import type {ReviewVolatile} from './review-state-core.js';
 import type {TransportResult} from './transport.js';
 import {MirrorError} from './errors.js';
@@ -112,6 +113,7 @@ import {
   tiktokStateReads,
 } from './tiktok-state-reads.js';
 import {tiktokCreated} from './tiktok-write-reconciliation.js';
+import {isTiktokCatalogBound, tiktokCatalogBindingHooks} from './tiktok-catalog-scope.js';
 import {tiktokAdvertiserInfoPath, tiktokAdvertiserQuery, tiktokAdvertiserState} from './tiktok-advertiser-state.js';
 import {tiktokClone} from './tiktok-campaign-clone.js';
 import {tiktokActivationSteps} from './tiktok-recipe-activation.js';
@@ -222,7 +224,7 @@ const denied = (message: string): never => {
   throw new MirrorError('RESOURCE_SCOPE_REQUIRED', message, {}, 403);
 };
 /** A qualified TikTok read names the selected advertiser, or an administrator bound its exact identifiers. */
-function authorizeQualifiedTikTokRead(p: CompiledRequest, c: Connection, account: string): boolean {
+function authorizeQualifiedTikTokRead(p: CompiledRequest, c: Connection, account: string, store?: Store): boolean {
   const fields = qualifiedTikTokReadPaths[p.path]!;
   if (fields.some(k => typeof p.query[k] !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(p.query[k])))
     denied('Select the exact native business/catalog identifiers for this read.');
@@ -237,7 +239,12 @@ function authorizeQualifiedTikTokRead(p: CompiledRequest, c: Connection, account
       fields.every(k => b.query?.[k] === p.query[k]) &&
       Object.entries(b.query ?? {}).every(([k, v]) => stable(v) === stable(p.query[k])),
   );
-  if (!bound)
+  // r25-m4b-catalogs: a catalog an administrator bound on the website, or that AMCP created, opens the two catalog set reads.
+  const catalogBound =
+    !!store &&
+    fields[0] === 'bc_id' &&
+    isTiktokCatalogBound(store, c, account, String(p.query.bc_id), String(p.query.catalog_id));
+  if (!bound && !catalogBound)
     denied(
       'An administrator must bind this exact read path and its native business/catalog/store/identity/message-account identifiers to the selected account and connection. Advertiser access alone does not grant access to these additional resources.',
     );
@@ -507,7 +514,13 @@ const tiktokCompile: CompileHooks = Object.freeze({
   required: Object.freeze({unchecked: (route: string) => tiktokPreviewVariantPath('tiktok_native_action', route)}),
   request(draft: CompileDraft, input: JsonObject) {
     if (draft.accountId) {
-      if (['GET', 'HEAD', 'DELETE'].includes(draft.method)) draft.query.advertiser_id ??= draft.accountId;
+      // r25-m4b-catalogs: a catalog route names its Business Center and catalog, and its page lists no advertiser_id unless the
+      // route requires one (capitalize, event source bind), so the selected advertiser is not added to it; the scope is the
+      // binding of src/tiktok-catalog-scope.ts.
+      const bcRoute = /^\/v1\.3\/catalog\//.test(draft.route) && !draft.action.required.includes('advertiser_id');
+      if (bcRoute) {
+        /* the Business Center binding is the scope */
+      } else if (['GET', 'HEAD', 'DELETE'].includes(draft.method)) draft.query.advertiser_id ??= draft.accountId;
       else if (!Array.isArray(draft.body)) draft.body = {advertiser_id: draft.accountId, ...plain(draft.body)};
       // A Spark Ad Push says ads only unless its request says otherwise (r25-m4b-smartpush, the owner's O1).
       tiktokSmartPlusAdDefaults(draft.route, draft.body);
@@ -532,6 +545,8 @@ const tiktokContracts: ContractHooks = Object.freeze({
 
 export const tiktokHooks: ProviderHooks = Object.freeze({
   gateway: 'tiktok_native_action',
+  // The Business Centers and catalogs an administrator binds to a login (r25-m4b-catalogs, stage A).
+  resourceBindings: tiktokCatalogBindingHooks,
   // Its ads and their previews for amcp_ad_previews (src/ad-previews.ts).
   previews: tiktokAdPreviews,
   compile: tiktokCompile,

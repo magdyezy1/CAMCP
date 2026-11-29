@@ -23,6 +23,7 @@ import {sessionRoutes} from './session-routes.js';
 import {mcpConsentRoutes} from './mcp-consent-routes.js';
 import {platformRoutes} from './platform-routes.js';
 import {connectionRoutes} from './connection-routes.js';
+import {resourceBindingRoutes} from './resource-binding-routes.js';
 import {accessRoutes} from './access-routes.js';
 import {activityRoutes} from './activity-routes.js';
 import {helpRoutes} from './help-routes.js';
@@ -61,6 +62,7 @@ export const websiteRoutes: readonly WebsiteRoutes[] = Object.freeze([
   mcpConsentRoutes,
   platformRoutes,
   connectionRoutes,
+  resourceBindingRoutes,
   accessRoutes,
   activityRoutes,
   helpRoutes,

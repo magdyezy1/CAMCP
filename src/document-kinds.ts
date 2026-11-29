@@ -894,6 +894,16 @@ export const documentKindSpecs = {
     fields: {ordinal: 'integer', at: 'number'},
     retention: {rule: 'replaced', summary: 'One document per workspace, rewritten in place.'},
   },
+  tiktok_catalog_binding: {
+    scope: 'tenant',
+    owner: 'src/tiktok-catalog-scope.ts',
+    version: 1,
+    summary:
+      'A TikTok Business Center, or one catalog of it, that an administrator (or the receipt of a catalog AMCP created) bound to an advertiser on one login (r25-m4b-catalogs).',
+    fields: {connection_id: 'string', account_id: 'string', bc_id: 'string', catalog_id: 'string'},
+    retention: workspace('Kept while the workspace and the login exist, until an administrator removes the binding.'),
+    connection: {match: 'field', field: 'connection_id'},
+  },
   tiktok_report_quota: {
     scope: 'service',
     partition: 'limits',
