@@ -54,7 +54,7 @@ test('the Microsoft identity association is served at its well-known address as 
     assert.equal(response.headers.get('location'), null);
     assert.equal(response.headers.get('set-cookie'), null);
     assert.match(response.headers.get('content-type') ?? '', /^application\/json(?:;|$)/i);
-
+    // Revalidated on every fetch, as robots.txt and security.txt are (the app's blanket `no-store` is replaced), and never transformed by the edge.
     assert.equal(response.headers.get('cache-control'), 'no-cache, no-transform');
     assert.deepEqual(actual, expected);
     const listed = (JSON.parse(actual.toString('utf8')) as {associatedApplications?: {applicationId?: unknown}[]})
