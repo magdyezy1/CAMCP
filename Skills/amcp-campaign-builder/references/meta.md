@@ -370,9 +370,9 @@ dependent ad. Add image/video/link configuration within the verified Page story.
 `link_urls[{website_url, display_url}]` (https), `call_to_action_types`, `ad_formats`
 (SINGLE_IMAGE, SINGLE_VIDEO, AUTOMATIC_FORMAT, CAROUSEL), `optimization_type` (PLACEMENT or
 REGULAR) and `asset_customization_rules[{customization_spec, <asset>_label, priority}]`.
-Every label a rule names must sit on an asset of that kind, exactly one rule has no
-`customization_spec` (the default), `customization_spec` holds `publisher_platforms` and the
-`<platform>_positions` of platforms it lists, and `object_story_spec` holds only `page_id` and
+Every label a rule names must sit on an asset of that kind, at least two rules are needed and
+every rule carries a `customization_spec` (Meta marks it required) holding
+`publisher_platforms` and the `<platform>_positions` of each platform it lists, and `object_story_spec` holds only `page_id` and
 the Instagram account (the content is the spec's). Image hashes must be in the account's image
 list and video IDs in its library, or the review stops with `CAMPAIGN_PREREQUISITE_REQUIRED`. The
 review's `creative_impact.placement_assets` is the placement-to-asset table; its `ratio_hint`

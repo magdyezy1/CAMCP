@@ -37,10 +37,22 @@ const feed = (over = {}) => ({
       image_label: {name: 'tall'},
       priority: 1,
     },
-    {image_label: {name: 'sq'}},
+    {
+      customization_spec: {
+        publisher_platforms: ['facebook', 'instagram'],
+        facebook_positions: ['feed'],
+        instagram_positions: ['stream'],
+      },
+      image_label: {name: 'sq'},
+    },
   ],
   ...over,
 });
+// A rule as Meta documents it (r25-fr-meta-fix): a customization_spec with its platform and that platform's positions.
+const sqRule = {
+  customization_spec: {publisher_platforms: ['facebook'], facebook_positions: ['feed']},
+  image_label: {name: 'sq'},
+};
 const pacBody = (over = {}, feedOver = {}) => ({
   name: 'PAC creative',
   object_story_spec: {page_id: '500'},
@@ -96,7 +108,16 @@ test('a creative with asset_feed_spec and placement rules is accepted (regressio
           images: undefined,
           videos: [{video_id: '7001', thumbnail_url: 'https://example.test/t.jpg', adlabels: [{name: 'vid'}]}],
           ad_formats: ['SINGLE_VIDEO'],
-          asset_customization_rules: [{video_label: {name: 'vid'}}],
+          asset_customization_rules: [
+            {
+              customization_spec: {publisher_platforms: ['facebook'], facebook_positions: ['feed']},
+              video_label: {name: 'vid'},
+            },
+            {
+              customization_spec: {publisher_platforms: ['instagram'], instagram_positions: ['story']},
+              video_label: {name: 'vid'},
+            },
+          ],
         },
       ),
     ),
@@ -128,21 +149,31 @@ test('placement rules: a label with no asset, a missing default, an unknown plac
     image_label: {name: 'tall'},
   };
   // A label no asset carries.
-  refused(
-    pacBody({}, rules([{...tall, image_label: {name: 'nope'}}, {image_label: {name: 'sq'}}])),
-    'CREATIVE_INPUT_REQUIRED',
-    e => /image_label/.test(String(e.details.field)),
+  refused(pacBody({}, rules([{...tall, image_label: {name: 'nope'}}, sqRule])), 'CREATIVE_INPUT_REQUIRED', e =>
+    /image_label/.test(String(e.details.field)),
   );
   // A rule that names no asset at all.
-  refused(
-    pacBody({}, rules([{customization_spec: tall.customization_spec}, {image_label: {name: 'sq'}}])),
-    'CREATIVE_INPUT_REQUIRED',
+  refused(pacBody({}, rules([{customization_spec: tall.customization_spec}, sqRule])), 'CREATIVE_INPUT_REQUIRED');
+  // Meta needs at least two rules, each with a customization_spec (r25-fr-meta-fix): a single rule, a rule without one,
+  // an empty one, and a platform without its positions are refused with the rule named and nothing sent.
+  refused(pacBody({}, rules([tall])), 'CREATIVE_INPUT_REQUIRED', e =>
+    /asset_customization_rules$/.test(e.details.field),
   );
-  // No default rule (every rule has a customization_spec).
-  refused(pacBody({}, rules([tall])), 'CREATIVE_INPUT_REQUIRED', e => /default/i.test(e.message));
-  // Two default rules are ambiguous.
+  refused(pacBody({}, rules([tall, {image_label: {name: 'sq'}}])), 'CREATIVE_INPUT_REQUIRED', e =>
+    e.details.field.endsWith('asset_customization_rules[1].customization_spec'),
+  );
   refused(
-    pacBody({}, rules([tall, {image_label: {name: 'sq'}}, {image_label: {name: 'tall'}}])),
+    pacBody({}, rules([tall, {customization_spec: {}, image_label: {name: 'sq'}}])),
+    'CREATIVE_INPUT_REQUIRED',
+    e => e.details.field.endsWith('asset_customization_rules[1].customization_spec'),
+  );
+  refused(
+    pacBody({}, rules([tall, {customization_spec: {publisher_platforms: ['facebook']}, image_label: {name: 'sq'}}])),
+    'CREATIVE_INPUT_REQUIRED',
+    e => e.details.field.endsWith('[1].customization_spec.facebook_positions'),
+  );
+  refused(
+    pacBody({}, rules([tall, {customization_spec: {facebook_positions: ['feed']}, image_label: {name: 'sq'}}])),
     'CREATIVE_INPUT_REQUIRED',
   );
   // An empty rule list.
@@ -154,10 +185,7 @@ test('placement rules: a label with no asset, a missing default, an unknown plac
     {publisher_platforms: ['facebook'], instagram_positions: ['story']},
     {publisher_platforms: ['instagram'], facebook_positions: ['feed']},
   ])
-    refused(
-      pacBody({}, rules([{...tall, customization_spec: spec}, {image_label: {name: 'sq'}}])),
-      'CREATIVE_INPUT_REQUIRED',
-    );
+    refused(pacBody({}, rules([{...tall, customization_spec: spec}, sqRule])), 'CREATIVE_INPUT_REQUIRED');
   // A customization key outside the pinned list (language and audience rules are not qualified here) is refused by name.
   refused(
     pacBody(
@@ -167,7 +195,7 @@ test('placement rules: a label with no asset, a missing default, an unknown plac
           ...tall,
           customization_spec: {publisher_platforms: ['instagram'], instagram_positions: ['story'], locales: [6]},
         },
-        {image_label: {name: 'sq'}},
+        sqRule,
       ]),
     ),
     'WRITE_CONTRACT_UNAVAILABLE',
@@ -286,6 +314,7 @@ function fixture(over = {}) {
           );
         }
         sent.push(parsed);
+        if (state.refuse) return Response.json(state.refuse.body, {status: state.refuse.status});
         return Response.json({id: '900'});
       }
       reads.push(path + '?' + u.searchParams.get('fields'));
@@ -306,6 +335,8 @@ function fixture(over = {}) {
         });
       }
       if (path === '/v26.0/act_123/advideos') return Response.json({data: state.videos.map(id => ({id}))});
+      if (path === '/v26.0/777' && state.setRead)
+        return Response.json(state.setRead.body, {status: state.setRead.status});
       if (path === '/v26.0/777') return Response.json({id: '777', product_catalog: {id: state.setCatalog}});
       if (path === '/v26.0/' + state.setCatalog)
         return Response.json({id: state.setCatalog, business: {id: state.catalogBusiness}});
@@ -313,7 +344,7 @@ function fixture(over = {}) {
         const last = sent.at(-1);
         return Response.json({
           id: '900',
-          name: last.name,
+          name: state.readName ? state.readName(last.name) : last.name,
           object_story_spec: last.object_story_spec,
           ...(last.asset_feed_spec ? {asset_feed_spec: last.asset_feed_spec} : {}),
           ...(last.product_set_id ? {product_set_id: last.product_set_id} : {}),
@@ -357,8 +388,19 @@ test('end to end: the review shows a placement-to-asset table, execute sends ass
       [story.placements, story.assets.image_hash, story.ratio_hint],
       [['instagram:story', 'instagram:reels'], HASH_TALL, '9:16'],
     );
-    assert.equal(rows.filter(r => r.default === true).length, 1, JSON.stringify(rows));
-    assert.equal(rows.find(r => r.default === true).assets.image_hash, HASH_SQUARE);
+    // Every rule lists its own placements; there is no default rule and no 'all other placements' row.
+    assert.equal(rows.length, 2);
+    assert.ok(
+      rows.every(r => r.default === undefined && r.placements.length),
+      JSON.stringify(rows),
+    );
+    assert.ok(!JSON.stringify(rows).includes('all other placements'));
+    assert.deepEqual(rows[1].placements, ['facebook:feed', 'instagram:stream']);
+    assert.equal(rows[1].assets.image_hash, HASH_SQUARE);
+    // Uncovered documented placements of the listed platforms are advice, never a refusal.
+    const impact = p.data.creative_impact;
+    assert.ok(impact.uncovered_placements.includes('facebook:marketplace'), JSON.stringify(impact));
+    assert.ok(!impact.uncovered_placements.includes('facebook:feed'));
     assert.equal(f.sent.length, 0);
     ok(await f.execute(p));
     assert.deepEqual(f.sent[0].asset_feed_spec, feed());
@@ -389,7 +431,16 @@ test('end to end: a hash the account does not own, or a video outside its librar
         images: undefined,
         videos: [{video_id: '7001', adlabels: [{name: 'vid'}]}],
         ad_formats: ['SINGLE_VIDEO'],
-        asset_customization_rules: [{video_label: {name: 'vid'}}],
+        asset_customization_rules: [
+          {
+            customization_spec: {publisher_platforms: ['facebook'], facebook_positions: ['feed']},
+            video_label: {name: 'vid'},
+          },
+          {
+            customization_spec: {publisher_platforms: ['instagram'], instagram_positions: ['story']},
+            video_label: {name: 'vid'},
+          },
+        ],
       },
     );
     const r = await video.prepare(body);
@@ -435,5 +486,133 @@ test('end to end: a product set of another business, or of no catalog, is refuse
     assert.equal(v.data.status, 'verified', JSON.stringify(v).slice(0, 900));
   } finally {
     f.store.close();
+  }
+});
+
+// r25-fr-meta-fix B: Meta's clear refusal is "not applied", not "uncertain".
+const graphRefusal = (over = {}) => ({
+  status: 400,
+  body: {
+    error: {
+      message: 'Invalid parameter',
+      type: 'OAuthException',
+      code: 100,
+      error_subcode: 1487390,
+      is_transient: false,
+      fbtrace_id: 'synthetic',
+      ...over,
+    },
+  },
+});
+
+test('end to end: a clear Graph refusal is rejected, not uncertain, and its key is never sent again', async () => {
+  const f = fixture();
+  try {
+    f.state.refuse = graphRefusal();
+    const p = ok(await f.prepare(pacBody()));
+    const r = await f.execute(p);
+    assertRefused(r, 'UPSTREAM_ERROR', {writes: () => f.sent.length - 1});
+    assert.equal(r.error.details.submission, 'rejected', JSON.stringify(r).slice(0, 700));
+    assert.equal(r.error.details.key_retired, true);
+    assert.equal(f.sent.length, 1);
+    // The retired key is not sent again, even if Meta would now accept the call.
+    f.state.refuse = undefined;
+    assertRefused(await f.execute(p), 'WRITE_REJECTED');
+    assert.equal(f.sent.length, 1);
+  } finally {
+    f.store.close();
+  }
+});
+
+test('end to end: a Graph answer that may have applied the write stays uncertain', async () => {
+  for (const refuse of [
+    {status: 500, body: {error: {code: 1, message: 'Unknown', is_transient: false}}},
+    graphRefusal({is_transient: true}),
+    graphRefusal({code: 1}),
+    graphRefusal({code: 2}),
+    {status: 400, body: 'not json'},
+    {status: 400, body: {}},
+  ]) {
+    const f = fixture();
+    try {
+      f.state.refuse = refuse;
+      const p = ok(await f.prepare(pacBody()));
+      const r = await f.execute(p);
+      assert.notEqual(r.error?.details?.submission, 'rejected', JSON.stringify(refuse));
+      assert.equal(f.sent.length >= 1, true);
+    } finally {
+      f.store.close();
+    }
+  }
+});
+
+// r25-fr-meta-fix C: a product set Meta cannot find (Graph 100/33 on the state read) is AMCP's own refusal.
+test('end to end: a nonexistent product set is STATE_TARGET_MISMATCH on product_set_id; any other read error stays as it was', async () => {
+  const gone = fixture();
+  try {
+    gone.state.setRead = {
+      status: 400,
+      body: {error: {message: 'Unsupported get request', type: 'GraphMethodException', code: 100, error_subcode: 33}},
+    };
+    const r = await gone.prepare(catalogBody());
+    assert.equal(r.success, false);
+    assert.equal(r.error.code, 'STATE_TARGET_MISMATCH', JSON.stringify(r).slice(0, 600));
+    assert.equal(r.error.details.field, 'product_set_id');
+    assert.match(r.error.message, /not found for this ad account’s business/);
+    assert.equal(gone.sent.length, 0);
+  } finally {
+    gone.store.close();
+  }
+  for (const setRead of [
+    {status: 400, body: {error: {message: 'Invalid parameter', type: 'OAuthException', code: 100}}},
+    {status: 400, body: {error: {message: 'Unknown', type: 'OAuthException', code: 1}}},
+    {status: 500, body: {error: {message: 'Down', type: 'OAuthException', code: 100, error_subcode: 33}}},
+  ]) {
+    const f = fixture();
+    try {
+      f.state.setRead = setRead;
+      const r = await f.prepare(catalogBody());
+      assert.equal(r.success, false);
+      assert.notEqual(r.error.code, 'STATE_TARGET_MISMATCH', JSON.stringify(setRead));
+      assert.equal(f.sent.length, 0);
+    } finally {
+      f.store.close();
+    }
+  }
+});
+
+// r25-fr-meta-fix F: Meta stores a creative name with one ` YYYY-MM-DD-<32 hex>` suffix; only that is a match.
+const HEX = '1ec6ed8c192bc5feee3b7f3f4fdacc15',
+  suffix = ' 2026-11-28-' + HEX;
+test('verification: the name Meta stores with one date-hex suffix is the name that was sent; any other difference is a mismatch', async () => {
+  const cases = [
+    ['plain', 'Plain creative', n => n + suffix, 'verified'],
+    ['catalog', 'Catalog creative', n => n + suffix, 'verified'],
+    ['other prefix', 'Plain creative', n => 'Other ' + n + suffix, 'differs'],
+    ['uppercase hex', 'Plain creative', n => n + ' 2026-11-28-' + HEX.toUpperCase(), 'differs'],
+    ['short hex', 'Plain creative', n => n + ' 2026-11-28-' + HEX.slice(1), 'differs'],
+    ['no date', 'Plain creative', n => n + ' ' + HEX, 'differs'],
+    ['two suffixes', 'Plain creative', n => n + suffix + ' 2026-11-29-' + HEX, 'differs'],
+    ['sent name already suffixed, a second added', 'Named' + suffix, n => n + ' 2026-11-29-' + HEX, 'differs'],
+    ['unchanged', 'Plain creative', n => n, 'verified'],
+  ];
+  for (const [label, name, readName, status] of cases) {
+    const f = fixture();
+    try {
+      f.state.readName = readName;
+      const body = label === 'catalog' ? catalogBody({name}) : pacBody({name});
+      const p = ok(await f.prepare(body));
+      ok(await f.execute(p));
+      const v = ok(await f.verify(p));
+      if (status === 'verified')
+        assert.equal(v.data.status, 'verified', label + ': ' + JSON.stringify(v).slice(0, 600));
+      else {
+        // A different name is never verified; the check names /name (it settles to a mismatch on a repeated read).
+        assert.notEqual(v.data.status, 'verified', label);
+        assert.deepEqual(v.data.checks[0].changed_fields, ['/name'], label);
+      }
+    } finally {
+      f.store.close();
+    }
   }
 });

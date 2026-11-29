@@ -497,6 +497,7 @@ test('rejected, empty or lost copy receipts never submit a second copy', async (
       assert.equal(p.success, true, mode);
       // A Meta-declared error is reported once; its outcome is then held as uncertain, never retried.
       const [first, again] = {
+        // A deep copy may apply part of its work before Meta answers 4xx, so it stays uncertain (r25-fr-meta-fix B, lead 2026-11-29).
         error: ['UPSTREAM_ERROR', 'WRITE_OUTCOME_UNCERTAIN'],
         empty_receipt: ['WRITE_PARTIAL_OR_FAILED', 'WRITE_PARTIAL_OR_FAILED'],
         lost: ['WRITE_OUTCOME_UNCERTAIN', 'WRITE_OUTCOME_UNCERTAIN'],

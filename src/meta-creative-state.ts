@@ -272,7 +272,23 @@ async function metaCreativeAssetState(
   }
   if (set !== undefined) {
     const id = String(set),
-      row = await get(at(node(id), {fields: 'id,product_catalog{id}'})),
+      row = await get(at(node(id), {fields: 'id,product_catalog{id}'})).catch(e => {
+        // Graph 100/33 on this read: the set does not exist for this login (Meta's error reference: `Unsupported post request`;
+        // r25-fr-meta-fix C, 2026-11-29). Any other error stays Meta's own.
+        const error =
+          e instanceof MirrorError && e.details?.http_status === 400
+            ? (e.details.upstream as JsonObject | undefined)?.error
+            : undefined;
+        if (object(error) && error.code === 100 && error.error_subcode === 33)
+          throw new MirrorError(
+            'STATE_TARGET_MISMATCH',
+            'Product set ' +
+              id +
+              ' was not found for this ad account’s business; AMCP uses only product sets of that business’s catalogs.',
+            {field: 'product_set_id', product_set_id: id},
+          );
+        throw e;
+      }),
       catalog = object(row.product_catalog) ? String(row.product_catalog.id ?? '') : '',
       account_ = await get(at(account, {fields: 'id,business{id}'}));
     if (String(row.id) !== id || !/^[1-9][0-9]*$/.test(catalog))

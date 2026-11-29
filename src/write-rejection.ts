@@ -27,7 +27,7 @@ const object = (v: unknown): v is JsonObject => !!v && typeof v === 'object' && 
  * that owns the request (familyOf) decides; a request no family proves follows its provider's rule where the provider
  * declares one (its adapter's `writes.rejectionIsNonApplied`, ARC-01 phase B: Google Ads' per-service rule,
  * src/google-write-rejection.ts; TikTok's closed set of return codes in an HTTP 200 answer, src/tiktok-write-rejection.ts,
- * R2.5 M2 Q16). Meta, Snapchat, Microsoft and the others declare no proof yet, so their refusals stay uncertain.
+ * R2.5 M2 Q16). Meta's is a closed set of Graph error codes in a 4xx answer (src/meta-write-rejection.ts, r25-fr-meta-fix B). Snapchat, Microsoft and the others declare no proof yet, so their refusals stay uncertain.
  *
  * The status gate lets a 2xx answer reach a provider's proof, because TikTok reports its refusals in the body of an HTTP 200
  * answer. It decides nothing by itself: no proof but TikTok's accepts a 2xx (Google's asks for a definitive 4xx first).

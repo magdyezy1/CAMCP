@@ -75,7 +75,7 @@ export function assetFeedEvidence({sources, text}, accepted, checkedAt) {
     sources,
     classes: fields,
     meaning:
-      'Field names of the official SDK generated from Meta’s API specification: the accepted fields exist at this release. The placement values, label closure, the one-default rule and live acceptance are not SDK evidence; they come from Meta’s placement asset customization guide and native acceptance.',
+      'Field names of the official SDK generated from Meta’s API specification: the accepted fields exist at this release. The placement values, label closure, the two-rule minimum and live acceptance are not SDK evidence; they come from Meta’s placement asset customization guide and native acceptance.',
   };
 }
 

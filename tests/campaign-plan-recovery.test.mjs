@@ -234,8 +234,8 @@ test('(d) only a parsed, definitive refusal with a declared proof is rejected: a
   // Partial failure or validate-only proves nothing about the other operations.
   for (const body of [{partial_failure: true}, {partialFailure: 'true'}, {validate_only: true}, {validateOnly: true}])
     assert.equal(nonAppliedRejection({...google, body: {...google.body, ...body}}, refusal(400)), false);
-  // A family without a declared proof (Meta) stays uncertain even for a parsed 400.
-  const meta = {gateway: 'meta_native_action', method: 'POST', path: '/v25.0/act_1/adsets', body: {}};
+  // A provider without a declared proof (Snapchat; Meta declared one in r25-fr-meta-fix B) stays uncertain even for a parsed 400.
+  const meta = {gateway: 'snapchat_native_action', method: 'POST', path: '/v1/adaccounts/1/campaigns', body: {}};
   assert.equal(nonAppliedRejection(meta, refusal(400, {upstream: {error: {code: 100}}})), false);
   assert.equal(nonAppliedRejection(meta, refusal(400), {rejectionIsNonApplied: () => false}), false);
 });

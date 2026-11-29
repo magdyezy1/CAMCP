@@ -5,6 +5,7 @@ import type {CompiledRequest, JsonObject} from './types.js';
 import {metaCreativeDestinations, metaCreativeFields, metaShopChangelog} from './creative-validation.js';
 import {
   metaPlacementAssets,
+  metaUncoveredPlacements,
   validateMetaAssetFeedSpec,
   validateMetaProductSetCreative,
 } from './meta-creative-assets.js';
@@ -186,14 +187,22 @@ export function metaCreativeImpact(plan: CompiledRequest): JsonObject | undefine
   const shop = metaShopDestinationImpact(plan),
     features = metaCreativeFeaturesImpact(plan),
     body = creativeCreate(plan) && isObject(plan.body) ? plan.body : {},
-    rows = isObject(body.asset_feed_spec) ? metaPlacementAssets(body.asset_feed_spec) : undefined;
+    rows = isObject(body.asset_feed_spec) ? metaPlacementAssets(body.asset_feed_spec) : undefined,
+    uncovered = isObject(body.asset_feed_spec) ? metaUncoveredPlacements(body.asset_feed_spec) : [];
   const base = features ? {...(shop ?? {provider: 'meta'}), creative_features: features} : shop;
   if (rows)
     return {
       ...(base ?? {provider: 'meta'}),
       placement_assets: rows,
       placement_note:
-        'Each rule shows its assets on the listed placements and the default rule shows its assets everywhere else. Feed placements show a 1:1 image best and Stories and Reels 9:16; the ratio_hint is advice, not a check.',
+        'Each rule shows its assets on the placements it lists. Feed placements show a 1:1 image best and Stories and Reels 9:16; the ratio_hint is advice, not a check.',
+      ...(uncovered.length
+        ? {
+            uncovered_placements: uncovered,
+            uncovered_note:
+              'Advice, not a check: these placements of the listed platforms are in no rule, and Meta does not document what it shows there.',
+          }
+        : {}),
     };
   if (body.product_set_id !== undefined)
     return {

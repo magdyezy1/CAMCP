@@ -22,6 +22,7 @@ import {metaActivityActions} from './meta-activities.js';
 import {metaCreativeFeaturesObserved} from './meta-creative-features.js';
 import {pausedParentChildStatuses} from './paused-parents.js';
 import {currentMetaCapture, metaActionVersion, metaApiVersion, metaPrefix, metaRoute} from './meta-version.js';
+import {metaRejectionIsNonApplied} from './meta-write-rejection.js';
 import {MirrorError} from './errors.js';
 import {metaAbsent} from './meta-catalogs.js';
 import {metaOwnedFor, metaOwnedMs} from './meta-ownership.js';
@@ -59,7 +60,7 @@ import {metaAdSetAudienceChoice} from './meta-contracts.js';
 import {metaCreativeCreate, metaCreativeState} from './meta-creative-state.js';
 import {metaOperation, metaStateReads} from './meta-state-reads.js';
 import {metaCreativeImpact} from './meta-creative-features.js';
-import {canonicalAssetFeedSpec} from './meta-creative-assets.js';
+import {canonicalAssetFeedSpec, metaCreativeStoredName} from './meta-creative-assets.js';
 import {metaActivationGates, metaActivationRecord, metaActivationSteps} from './meta-recipe-activation.js';
 import {metaPreflight} from './meta-preflight.js';
 import type {MutationResponse} from './provider-adapter.js';
@@ -217,6 +218,8 @@ function observeMeta(plan: CompiledRequest, connection: Connection, id: string, 
   }
 }
 
+/** The name a creative write sent, by its verification read (the read object is the key its read-back is shaped by). */
+const sentCreativeNames = new WeakMap<CompiledRequest, string>();
 /** The read that shows a Meta write took effect: its node, read back with the fields the write sent. */
 function metaVerification(
   plan: CompiledRequest,
@@ -243,9 +246,13 @@ function metaVerification(
           Object.hasOwn(expected, field),
         )
       : [];
+  const verifyRead = read(metaPrefix + id, {fields: ['id', ...Object.keys(expected)].join(',')});
+  // Meta appends its own suffix to a stored creative name (r25-fr-meta-fix F); the rename gets the same rule as a precaution.
+  if ((creative || /^meta_creative(_id)?_update$/.test(plan.action)) && typeof expected.name === 'string')
+    sentCreativeNames.set(verifyRead, expected.name);
   return [
     {
-      read: read(metaPrefix + id, {fields: ['id', ...Object.keys(expected)].join(',')}),
+      read: verifyRead,
       expected,
       id,
       ...(readOptional.length ? {readOptional} : {}),
@@ -373,10 +380,14 @@ export const metaHooks: ProviderHooks = Object.freeze({
     verification: metaVerification,
     volatile: metaReviewVolatile,
     // A creative read back with an asset_feed_spec shows it in the canonical form the verification compares.
-    observed: (_plan: CompiledRequest, data: JsonObject) =>
-      data.asset_feed_spec && typeof data.asset_feed_spec === 'object'
+    observed(read: CompiledRequest, data: JsonObject) {
+      const sent = sentCreativeNames.get(read);
+      if (sent !== undefined && Object.hasOwn(data, 'name'))
+        data = {...data, name: metaCreativeStoredName(sent, data.name)};
+      return data.asset_feed_spec && typeof data.asset_feed_spec === 'object'
         ? {...data, asset_feed_spec: canonicalAssetFeedSpec(data.asset_feed_spec)}
-        : data,
+        : data;
+    },
   }),
   reads: Object.freeze({
     batch: (key: string) => key === 'batch',
@@ -563,6 +574,8 @@ export const metaHooks: ProviderHooks = Object.freeze({
     namedTargets: metaNamedTargets,
     // The owner's spending policy (src/spend-policy.ts): a currency cap its offsets cannot convert.
     currencyCapRefusal: metaCurrencyCapRefusal,
+    // A clear Graph refusal applied nothing (src/meta-write-rejection.ts, r25-fr-meta-fix B).
+    rejectionIsNonApplied: metaRejectionIsNonApplied,
   }),
   // Wave 4c round 6 (w4c-arc6-versions): the Graph API version it sends (src/meta-version.ts: AMCP_META_API_VERSION,
   // read at load) and the versions that setting may name; its tool description; and DESCRIBE_ACTION of the account ad
