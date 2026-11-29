@@ -350,10 +350,14 @@ test('a set whose filter selects nothing is refused at prepare, one that selects
     const none = await f.create({name: 'Empty', filter: {brand: {eq: 'nomatch'}}});
     refused(none, 'PRODUCT_SET_EMPTY');
     assert.match(none.error.remedy.action, /at least one product/);
-    // An update to a filter that selects nothing is refused too, whether or not live ad sets use the set.
-    const free = await f.update('7002', {filter: {brand: {eq: 'nomatch'}}});
-    refused(free, 'PRODUCT_SET_EMPTY');
-    assert.match(free.error.message, /selects no product/);
+    // An update to a filter that selects nothing is refused while live ad sets deliver from the set; with none it is prepared with
+    // a warning (Meta's refusal is evidenced for a create only; lead review 2026-11-29).
+    refused(await f.update('7001', {filter: {brand: {eq: 'nomatch'}}}), 'PRODUCT_SET_EMPTY');
+    const free = ok(await f.update('7002', {filter: {brand: {eq: 'nomatch'}}}));
+    assert.equal(
+      free.data.creative_impact.warning,
+      'The new filter selects no product today: ads that use this set would show nothing.',
+    );
     assert.equal(f.calls.filter(c => c.method !== 'GET').length, 0);
     ok(await f.create({name: 'Shoes again', filter: {brand: {eq: 'match'}}}));
   } finally {

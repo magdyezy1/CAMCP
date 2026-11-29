@@ -156,6 +156,7 @@ function fixture(options = {}) {
     feedUpdate: id => prepare('meta_product_feed_id_update', {product_feed_id: id}, {name: 'Renamed'}),
     rename: catalog => prepare('meta_product_catalog_id_update', {product_catalog_id: catalog}, {name: 'Renamed shop'}),
     remove: catalog => prepare('meta_product_catalog_id_delete', {product_catalog_id: catalog}),
+    feedRemove: id => prepare('meta_product_feed_id_delete', {product_feed_id: id}),
     create: business =>
       prepare('meta_business_id_owned_product_catalogs_create', {business_id: business}, {name: 'New'}),
   };
@@ -273,6 +274,25 @@ test('deleting a shared-in catalog follows the same proof and lists its feeds; o
     f.store.close();
   }
 });
+
+// r25-meta-catalog-answers: "shared" is the catalog's shared-in proof, not the status of what is deleted.
+for (const [label, method, id, name] of [
+  ['a shared-in catalog', 'remove', '556', 'Shared shop'],
+  ['a feed of a shared-in catalog', 'feedRemove', '6100', 'Partner'],
+]) {
+  test('the delete reason of ' + label + ' names the target and no "current status"', async () => {
+    const f = fixture();
+    try {
+      const p = ok(await f[method](id));
+      const reasons = p.data.execute_requirements.reasons.map(r => r.reason).join(' ');
+      assert.ok(reasons.length > 0);
+      assert.doesNotMatch(reasons, /current status/i);
+      assert.ok(reasons.includes('"' + name + '" (' + id + ')'), reasons);
+    } finally {
+      f.store.close();
+    }
+  });
+}
 
 test('catalog creation stays under the account business: another business is refused even when it shares catalogs in', async () => {
   const f = fixture();

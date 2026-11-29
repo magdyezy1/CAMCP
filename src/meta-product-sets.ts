@@ -7,6 +7,7 @@ import {
   assertMetaCatalogOfBusiness,
   assertMetaCatalogScope,
   metaAbsent,
+  metaCatalogDeleteOperation,
   metaCatalogFields,
   metaCatalogView,
   metaNeedsSharedIn,
@@ -441,14 +442,8 @@ export function metaProductSetShownState(_p: CompiledRequest, state: unknown[]):
 /** The target of a deletion by name, so the reason names the set and no status (a set has none; `shared_in.status` is the catalog's proof). */
 export function metaProductSetOperation(p: CompiledRequest, state?: unknown[]): DeclaredOperation | undefined {
   if (metaProductSetKind(p) !== 'delete') return;
-  const first = state?.[0],
-    s: JsonObject = object(first) ? first : {},
-    set = object(s.set) && s.set.present !== false ? s.set : undefined;
-  return {
-    operation: 'delete',
-    entity: 'product set',
-    ...(set ? {targets: [{id: idOf(p), ...(typeof set.name === 'string' ? {name: set.name} : {})}]} : {}),
-  };
+  const first = state?.[0];
+  return metaCatalogDeleteOperation('product set', idOf(p), object(first) ? first.set : undefined);
 }
 export function metaProductSetPrerequisites(p: CompiledRequest, states: unknown[]): void {
   const kind = metaProductSetKind(p);
@@ -514,18 +509,19 @@ export function metaProductSetPrerequisites(p: CompiledRequest, states: unknown[
         kind === 'update' && used && Array.isArray(used.ad_sets)
           ? (used.ad_sets as JsonObject[]).filter(a => a.status === 'ACTIVE')
           : [];
-      fail(
-        'PRODUCT_SET_EMPTY',
-        live.length
-          ? 'The new filter selects no product, and ' +
-              live.map(a => 'ad set ' + String(a.id)).join(', ') +
-              ' deliver from this set: "ads tied to this product set will not deliver". Fix the filter, or pause them first.'
-          : kind === 'create'
-            ? 'Meta does not allow an empty product set: the filter must match at least one product of the catalog.'
-            : 'The new filter selects no product, and Meta does not allow an empty product set: the filter must match at least one product of the catalog.',
-        live.length ? {ad_sets: live.map(a => String(a.id))} : {},
-        409,
-      );
+      // An update that leaves the set empty with no live ad set is prepared, with a warning in the impact: Meta's refusal is evidenced
+      // for a create only, and a refusal on a guess is a false alarm (lead review, 2026-11-29).
+      if (kind === 'create' || live.length)
+        fail(
+          'PRODUCT_SET_EMPTY',
+          live.length
+            ? 'The new filter selects no product, and ' +
+                live.map(a => 'ad set ' + String(a.id)).join(', ') +
+                ' deliver from this set: "ads tied to this product set will not deliver". Fix the filter, or pause them first.'
+            : 'Meta does not allow an empty product set: the filter must match at least one product of the catalog.',
+          live.length ? {ad_sets: live.map(a => String(a.id))} : {},
+          409,
+        );
     }
   }
 }
@@ -558,8 +554,13 @@ export function metaProductSetImpact(p: CompiledRequest, state: unknown[]): Json
           selects:
             object(filter) && !Object.keys(filter).length
               ? 'Every item of the catalog.'
-              : 'Products of the catalog today (Meta found at least one).',
+              : matchesNone(s.matching)
+                ? 'No product of the catalog today.'
+                : 'Products of the catalog today (Meta found at least one).',
         }
+      : {}),
+    ...(kind === 'update' && matchesNone(s.matching)
+      ? {warning: 'The new filter selects no product today: ads that use this set would show nothing.'}
       : {}),
     ...(kind !== 'create' ? {used_by: s.used_by ?? null} : {}),
     may_affect_serving: kind === 'update' && live.length > 0,

@@ -6,6 +6,7 @@ import {metaPrefix, metaRoute} from './meta-version.js';
 import {
   assertMetaCatalogOfBusiness,
   assertMetaCatalogScope,
+  metaCatalogDeleteOperation,
   metaCatalogFields,
   metaCatalogView,
   metaNeedsSharedIn,
@@ -571,6 +572,13 @@ export const metaProductFeedFamily: ReviewedFamily = defineFamily({
   validateState: validateMetaProductFeedState,
   prerequisites: metaProductFeedPrerequisites,
   impact: metaProductFeedImpact,
+  // A feed has no status of its own: the deletion's reason names the feed only (r25-meta-catalog-answers).
+  operation: (plan, state) => {
+    const first = state?.[0];
+    return metaProductFeedKind(plan) === 'delete'
+      ? metaCatalogDeleteOperation('product feed', idOf(plan), object(first) ? first.feed : undefined)
+      : undefined;
+  },
   outcome: metaProductFeedOutcome,
   verification: metaProductFeedVerification,
   observed: metaProductFeedObserved,

@@ -6,6 +6,7 @@ import {metaPrefix, metaRoute} from './meta-version.js';
 import {
   assertMetaCatalogOfBusiness,
   assertMetaCatalogScope,
+  metaCatalogDeleteOperation,
   metaCatalogInScope,
   metaNeedsSharedIn,
   metaSharedInFields,
@@ -444,6 +445,13 @@ export const metaProductCatalogFamily: ReviewedFamily = defineFamily({
   validateState: validateMetaProductCatalogState,
   prerequisites: metaProductCatalogPrerequisites,
   impact: metaProductCatalogImpact,
+  // A catalog has no serving status: the deletion's reason names the catalog only (r25-meta-catalog-answers).
+  operation: (plan, state) => {
+    const first = state?.[0];
+    return metaProductCatalogKind(plan) === 'delete'
+      ? metaCatalogDeleteOperation('catalog', idOf(plan), object(first) ? first.catalog : undefined)
+      : undefined;
+  },
   outcome: metaProductCatalogOutcome,
   verification: metaProductCatalogVerification,
   observed: metaProductCatalogObserved,
