@@ -6,7 +6,8 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {campaignRecipe, campaignRecipes} from '../dist/src/campaign-recipes.js';
 import {assertRefused} from './helpers/assert-refused.mjs';
-import {existing, pmaxCustomer} from './fixtures/google-pmax-data.mjs';
+import {existing, pmaxAdmin, pmaxCustomer} from './fixtures/google-pmax-data.mjs';
+import {saveSpendPolicy} from '../dist/src/spend-policy.js';
 import {recipeComposerFixture as fixture} from './fixtures/recipe-composer-ui.mjs';
 
 const examples = JSON.parse(readFileSync('Skills/amcp-campaign-builder/examples/contracts.json', 'utf8'));
@@ -238,6 +239,8 @@ test('N1 (pipeline): the plan with the new inputs creates a paused campaign, its
   Object.assign(existing, {'customers/123/assets/505': 'IMAGE', 'customers/123/assets/506': 'IMAGE'});
   const x = pmaxCustomer();
   t.after(() => x.store.close());
+  // r25-approval-modes: this test is about the spending gate; the default is never.
+  saveSpendPolicy(x.store, pmaxAdmin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
   const created = await x.call('amcp_campaign', {
     action: 'create_from_recipe',
     recipe: 'google_performance_max',

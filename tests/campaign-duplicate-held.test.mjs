@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Store} from '../dist/src/store.js';
+import {saveSpendPolicy} from '../dist/src/spend-policy.js';
 import {Registry} from '../dist/src/catalog.js';
 import {MirrorService} from '../dist/src/service.js';
 import {NativeTransport} from '../dist/src/transport.js';
@@ -805,6 +806,8 @@ test('an amendment that changes nothing does not lift the hold of a step held at
 test('a real change still recovers a held step, and the changed plan needs its approval again', async () => {
   const f = setup();
   try {
+    // r25-approval-modes: this test is about the spending gate; the default is never.
+    saveSpendPolicy(f.store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
     await f.lostStandalone();
     const id = await approvedPlan(f);
     assert.equal(row(await f.call({action: 'prepare_next', id})).status, 'pending');

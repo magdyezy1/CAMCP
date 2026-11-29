@@ -486,6 +486,9 @@ test('X targeting batch preserves authorization, review immutability, expiry and
         const c = x.store.listConnections(actor.tenantId)[0];
         x.store.putConnection(admin, {...c, ...(kind === 'grant' ? {writeAccounts: []} : {enabled: false})}, secret);
       }
+      // r25-approval-modes: this test is about the every_change gate (execute without confirmed); the default is never.
+      if (kind === 'confirm')
+        saveSpendPolicy(x.store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'every_change'}});
       if (kind === 'deletion')
         saveSpendPolicy(x.store, admin, {
           gateway,

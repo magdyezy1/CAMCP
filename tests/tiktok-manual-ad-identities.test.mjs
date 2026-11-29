@@ -5,6 +5,7 @@ import {Registry} from '../dist/src/catalog.js';
 import {MirrorService} from '../dist/src/service.js';
 import {NativeTransport} from '../dist/src/transport.js';
 import {assertRefused} from './helpers/assert-refused.mjs';
+import {saveSpendPolicy} from '../dist/src/spend-policy.js';
 
 /**
  * Manual TikTok ads (API for Business v1.3, checked 2026-09-26): new non-Spark ads with a CUSTOMIZED_USER identity are
@@ -55,6 +56,8 @@ function fixture() {
       scopes: [],
     };
   store.putConnection(owner, connection, {accessToken: 'synthetic'});
+  // r25-approval-modes: these tests are about the spending gate; the default is never.
+  saveSpendPolicy(store, owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
   const groups = {
     200: {
       adgroup_id: '200',

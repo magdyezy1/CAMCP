@@ -203,6 +203,8 @@ const members = (f, g) => [...f.groups.get(g).assigned.values()].sort();
 test('a group is created, renamed and deleted, each verified; creation needs no spending confirmation and a replay sends nothing', async () => {
   const f = fixture();
   try {
+    // r25-approval-modes: this test is about the spending gate; the default is never.
+    saveSpendPolicy(f.store, owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
     const created = ok(await f.prepare(G + 'CREATE', {advertiserId: '123'}, {displayName: 'Sports deals'}));
     assert.equal(created.data.creative_impact.scope, 'inventory_source_group');
     assert.equal(created.data.creative_impact.may_affect_serving, false);
@@ -240,6 +242,8 @@ test('a group is created, renamed and deleted, each verified; creation needs no 
 test("sources are assigned and removed one by one and in bulk after reading every assignment and the advertiser's sources page by page, each verified", async () => {
   const f = fixture();
   try {
+    // r25-approval-modes: this test is about the spending gate; the default is never.
+    saveSpendPolicy(f.store, owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
     const add = ok(
       await f.prepare(S + 'CREATE', {advertiserId: '123', inventorySourceGroupId: '501'}, {inventorySourceId: '305'}),
     );

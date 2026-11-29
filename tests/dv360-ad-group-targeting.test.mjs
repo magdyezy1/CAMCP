@@ -39,6 +39,8 @@ function fixture() {
     },
     {accessToken: 'synthetic'},
   );
+  // r25-approval-modes: this test is about the every_change gate; the default is never.
+  saveSpendPolicy(store, owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'every_change'}});
   // Line item 555 puts location and language on its ad groups; 556 keeps them on the line item.
   const lineItems = {
     555: {

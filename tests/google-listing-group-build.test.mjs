@@ -262,6 +262,8 @@ test('a caller cannot send the mark: a hand-sent tree review with treeBuild is r
 test('3,047 item ids matched onto an ad group that has an "All products" root: one group of one part, one mutate of 3,050 operations, a digest of a few kilobytes, verified; a repeat changes nothing', async t => {
   const x = shoppingCustomer({...adGroups('55'), criteria: allProducts('55'), policy: {providerCheckByDefault: true}});
   t.after(() => x.store.close());
+  // r25-approval-modes: this test is about the spending gate; the default is never.
+  saveSpendPolicy(x.store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
   const list = ids(3047);
   const p = await build(x, match, {targets: [{ad_group_id: '55'}], list: {item_ids: list}, cpc_bid_micros: '500000'});
   assert.equal(p.success, true, JSON.stringify(p).slice(0, 900));
@@ -376,6 +378,8 @@ test('a tree of 3,047 units is copied to 10 ad groups as one group of 10 parts: 
     targets = ['61', '62', '63', '64', '65', '66', '67', '68', '69', '70'];
   const x = shoppingCustomer({...adGroups('60', ...targets), criteria: source});
   t.after(() => x.store.close());
+  // r25-approval-modes: this test is about the spending gate; the default is never.
+  saveSpendPolicy(x.store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
   const p = await build(x, copy, {source: {ad_group_id: '60'}, targets: targets.map(ad_group_id => ({ad_group_id}))});
   assert.equal(p.success, true, JSON.stringify(p).slice(0, 900));
   assert.equal(p.data.group, true);
@@ -561,7 +565,13 @@ test('the gates of a tree review stay: a removal under a no-deletion policy, a s
   const x = shoppingCustomer({...adGroups('55', '56'), criteria: flatTree('55', ids(5))});
   t.after(() => x.store.close());
   const policy = p =>
-    saveSpendPolicy(x.store, admin, {gateway: google, account_id: account, confirmed: true, policy: p});
+    // r25-approval-modes: this test is about the spending gate; the default is never.
+    saveSpendPolicy(x.store, admin, {
+      gateway: google,
+      account_id: account,
+      confirmed: true,
+      policy: {...p, ask_mode: 'spending'},
+    });
   const spec = {targets: [{ad_group_id: '55'}], list: {item_ids: ids(5, 3)}, cpc_bid_micros: '500000'};
   policy({enforcement: 'block', allow_deletion: false, allow_activation: true});
   assertRefused(await build(x, match, spec), 'POLICY_DELETION_FORBIDDEN', {writes: x.mutates.length});

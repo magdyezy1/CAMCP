@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Store} from '../dist/src/store.js';
+import {saveSpendPolicy} from '../dist/src/spend-policy.js';
 import {Registry} from '../dist/src/catalog.js';
 import {MirrorService} from '../dist/src/service.js';
 import {NativeTransport} from '../dist/src/transport.js';
@@ -39,6 +40,8 @@ function setup(options = {}) {
     },
     {accessToken: 'synthetic', developerToken: 'synthetic'},
   );
+  // r25-approval-modes: this test is about the every_change gate; the default is never.
+  saveSpendPolicy(store, owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'every_change'}});
   const service = new MirrorService(
     new Registry(),
     store,

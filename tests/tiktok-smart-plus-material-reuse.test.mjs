@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {assertRefused} from './helpers/assert-refused.mjs';
-import {pushFixture, ad, post, video} from './fixtures/tiktok-smart-plus-push.mjs';
+import {saveSpendPolicy} from '../dist/src/spend-policy.js';
+import {pushFixture, ad, post, video, owner} from './fixtures/tiktok-smart-plus-push.mjs';
 
 /**
  * Keeping a creative of an Upgraded Smart+ ad by its ad_material_id (package r25-m4b-smartpush, matrix A16). "Update an Upgraded
@@ -91,6 +92,8 @@ test('an ad of posts keeps a post by its ad_material_id too, and keeping every c
 
 test('dropping a creative of an enabled ad by leaving its material out still needs creative_edit_confirmed', async () =>
   withFixture(async f => {
+    // r25-approval-modes: this test is about the every_change gate; the default is never.
+    saveSpendPolicy(f.store, owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'every_change'}});
     f.behaviour.allowlisted = true;
     const dropping = {smart_plus_ad_id: '5112', creative_list: [keep('m0')]};
     const refused = await edit(f, dropping);

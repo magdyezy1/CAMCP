@@ -114,7 +114,8 @@ test('a Reddit ad group budget raise is measured against the reviewed goal, incl
     saveSpendPolicy(f.store, owner, {
       scope: 'workspace',
       confirmed: true,
-      policy: {enforcement: 'block', max_budget_increase_percent: 20},
+      // r25-approval-modes: this test is about the spending gate; the default is never.
+      policy: {enforcement: 'block', max_budget_increase_percent: 20, ask_mode: 'spending'},
     });
     // The update names only goal_value; the ad group's current DAILY_SPEND goal makes it a budget.
     const raise = await f.prepare('UPDATE_AD_GROUP', {goal_value: 150000000}, {ad_group_id: '200'});

@@ -4,6 +4,7 @@ import {Store} from '../dist/src/store.js';
 import {Registry} from '../dist/src/catalog.js';
 import {MirrorService} from '../dist/src/service.js';
 import {NativeTransport} from '../dist/src/transport.js';
+import {saveSpendPolicy} from '../dist/src/spend-policy.js';
 
 /**
  * Upgraded Smart+ ad group edits (API for Business v1.3, checked 2026-09-26). A bid change on one ad group changes the
@@ -50,6 +51,8 @@ function fixture({readBack} = {}) {
       scopes: [],
     };
   store.putConnection(owner, connection, {accessToken: 'synthetic'});
+  // r25-approval-modes: these tests are about the spending gate; the default is never.
+  saveSpendPolicy(store, owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
   const groups = {
     300: group('300', '80'),
     301: group('301', '80', {adgroup_name: 'Sibling'}),

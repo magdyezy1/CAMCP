@@ -6,6 +6,7 @@ import {Store} from '../src/store.js';
 import {MirrorService} from '../src/service.js';
 import {NativeTransport} from '../src/transport.js';
 import {ReportWorker} from '../src/worker.js';
+import {saveSpendPolicy} from '../src/spend-policy.js';
 import {createHttpApp} from '../server/http-app.js';
 import type {Actor, JsonObject} from '../src/types.js';
 const registry = new Registry(),
@@ -36,6 +37,8 @@ function setup() {
       scopes: ['ads_management'],
     };
   store.putConnection(admin, connection, {accessToken: 'synthetic'});
+  // r25-approval-modes: these tests are about the spending gate (plan approval, spend flags); the default is never.
+  saveSpendPolicy(store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
   const records = new Map<string, JsonObject>(),
     calls: JsonObject[] = [];
   let rows: JsonObject[] = [

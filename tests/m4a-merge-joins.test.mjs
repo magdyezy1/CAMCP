@@ -182,6 +182,8 @@ function setup({
     },
     {accessToken: 'synthetic'},
   );
+  // r25-approval-modes: this test is about the spending gate; the default is never.
+  saveSpendPolicy(store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
   const advertiser = world;
   const service = new MirrorService(
     new Registry(),

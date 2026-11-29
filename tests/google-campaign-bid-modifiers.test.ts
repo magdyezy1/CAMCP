@@ -353,6 +353,8 @@ test('verification catches account or Ads-scope revocation during an in-flight r
 test('spend acknowledgement, deletion policy and activation prohibition cover call-bid changes', async () => {
   const f = fixture();
   try {
+    // r25-approval-modes: this test is about the spending gate; the default is never.
+    saveSpendPolicy(f.store, owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
     let r = await prepared(f);
     assert.equal((await f.execute(r, {spend_change_confirmed: false})).success, false);
     saveSpendPolicy(f.store, owner, {account_id: '123', gateway, confirmed: true, policy: {allow_deletion: false}});

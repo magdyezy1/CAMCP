@@ -3,7 +3,14 @@ import assert from 'node:assert/strict';
 import {saveSpendPolicy} from '../src/spend-policy.js';
 import type {JsonObject} from '../src/types.js';
 import {assertRefused} from './helpers/assert-refused.js';
-import {admin, adGroup, assetGroup, campaign, google, googleWorld} from './helpers/google-write-fake.js';
+import {
+  admin,
+  adGroup,
+  assetGroup,
+  campaign,
+  google,
+  googleWorld as baseGoogleWorld,
+} from './helpers/google-write-fake.js';
 
 /**
  * R2.5 M3, G8 under Q1 (owner 2026-11-15): a child (an ad group, an asset group, an ad, an ad-group criterion) may be created
@@ -80,12 +87,18 @@ const worldOf = (campaignStatus: string, groupStatus = 'ENABLED') => ({
   adGroups: {[adGroup(100)]: {status: reading(groupStatus), campaign: campaign(9)}},
   assetGroups: {[assetGroup(7)]: {status: 'ENABLED', campaign: campaign(9)}},
 });
+// r25-approval-modes: these tests are about the spending gate; the default is never.
+const googleWorld = (...args: Parameters<typeof baseGoogleWorld>) => {
+  const x = baseGoogleWorld(...args);
+  saveSpendPolicy(x.store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
+  return x;
+};
 const forbidActivation = (x: ReturnType<typeof googleWorld>) =>
   saveSpendPolicy(x.store, admin, {
     confirmed: true,
     gateway: google,
     account_id: '123',
-    policy: {enforcement: 'block', allow_activation: false, allow_deletion: false},
+    policy: {ask_mode: 'spending', enforcement: 'block', allow_activation: false, allow_deletion: false},
   });
 
 const article = (label: string) => (/^[aeiou]/i.test(label) ? 'an ' : 'a ');

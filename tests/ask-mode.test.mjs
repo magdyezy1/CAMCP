@@ -89,9 +89,11 @@ function tiktok() {
       as,
     );
   // The execute a client sends with nothing but the review: no confirmed, no acknowledgement.
-  const bare = (id, extra = {}, as = operator) => service.call('amcp_write', {action: 'execute', review_id: id, ...extra}, as);
+  const bare = (id, extra = {}, as = operator) =>
+    service.call('amcp_write', {action: 'execute', review_id: id, ...extra}, as);
   const workspacePolicy = policy => saveSpendPolicy(store, owner, {scope: 'workspace', confirmed: true, policy});
-  const accountPolicy = policy => saveSpendPolicy(store, owner, {gateway, account_id: account, confirmed: true, policy});
+  const accountPolicy = policy =>
+    saveSpendPolicy(store, owner, {gateway, account_id: account, confirmed: true, policy});
   const audit = () => store.audit(tenant, 1000).map(row => JSON.parse(row.event));
   return {store, service, writes, prepare, bare, workspacePolicy, accountPolicy, audit};
 }
@@ -205,7 +207,10 @@ test('the approval_mode has no effect under never, and is kept as spending when 
     assert.equal(reviewApprovalPolicy(f.store, tenant, gateway, account).ask_mode, 'spending');
     r = await f.prepare(1300);
     assert.equal(r.data.execute_requirements.confirmed, true);
-    assertRefused(await f.bare(r.data.review_id, {confirmed: true, spend_change_confirmed: true}), 'HUMAN_APPROVAL_REQUIRED');
+    assertRefused(
+      await f.bare(r.data.review_id, {confirmed: true, spend_change_confirmed: true}),
+      'HUMAN_APPROVAL_REQUIRED',
+    );
   } finally {
     f.store.close();
   }
@@ -237,7 +242,11 @@ test('an unknown ask_mode is refused, naming the three values', () => {
     for (const save of [f.workspacePolicy, f.accountPolicy])
       assert.throws(
         () => save({ask_mode: 'sometimes'}),
-        e => e.code === 'INVALID_POLICY' && /never/.test(e.message) && /spending/.test(e.message) && /every_change/.test(e.message),
+        e =>
+          e.code === 'INVALID_POLICY' &&
+          /never/.test(e.message) &&
+          /spending/.test(e.message) &&
+          /every_change/.test(e.message),
       );
     assert.equal(f.workspacePolicy({ask_mode: 'every_change'}).ask_mode, 'every_change');
   } finally {
@@ -250,7 +259,11 @@ test('creative_edit_confirmed: waived under never (when the review holds it), as
     fill = (creative, input = {}) => askModeFill(f.store, tenant, gateway, account, [], input, creative);
   try {
     assert.equal(fill(true).creative_edit_confirmed, true, 'never supplies it for a review prepared as acknowledging');
-    assert.equal(fill(false).creative_edit_confirmed, undefined, 'never adds it to no review that lacks it (that would be REVIEW_CHANGED)');
+    assert.equal(
+      fill(false).creative_edit_confirmed,
+      undefined,
+      'never adds it to no review that lacks it (that would be REVIEW_CHANGED)',
+    );
     f.workspacePolicy({ask_mode: 'spending'});
     assert.equal(fill(true).creative_edit_confirmed, undefined, 'spending keeps asking');
     f.workspacePolicy({ask_mode: 'every_change'});
@@ -266,8 +279,16 @@ test('askModeFill waives exactly what each mode waives', () => {
   try {
     // never: confirmed and the spend flag; nothing else.
     assert.deepEqual(fill([]), {confirmed: true, spend_change_confirmed: true});
-    assert.equal(fill(['cap_override_confirmed']).cap_override_confirmed, undefined, 'a cap acknowledgement stays the client’s');
-    assert.equal(fill(['destructive_confirmed']).destructive_confirmed, undefined, 'the owner’s deletion switch stays the client’s');
+    assert.equal(
+      fill(['cap_override_confirmed']).cap_override_confirmed,
+      undefined,
+      'a cap acknowledgement stays the client’s',
+    );
+    assert.equal(
+      fill(['destructive_confirmed']).destructive_confirmed,
+      undefined,
+      'the owner’s deletion switch stays the client’s',
+    );
     f.workspacePolicy({ask_mode: 'spending'});
     // spending: a rename (no spend, no cap) needs no confirmed; a spend or cap review keeps it.
     assert.equal(fill([]).confirmed, true);

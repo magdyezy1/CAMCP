@@ -601,6 +601,8 @@ test('LinkedIn templates require unexpired immutable reviews, current grants, wr
   ]) {
     const f = fixture();
     try {
+      // r25-approval-modes: this test is about the every_change gate (the 'confirm' case); the default is never.
+      saveSpendPolicy(f.store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'every_change'}});
       const p = await f.prepare(mode === 'deletion' ? args('delete') : args());
       assert.equal(p.success, true, JSON.stringify(p));
       if (['grant', 'scope', 'connection'].includes(mode))

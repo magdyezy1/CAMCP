@@ -21,6 +21,12 @@ function account(groups) {
   f.row('campaign', {resource_name: campaign, name: 'Existing campaign', status: 'PAUSED'});
   for (let i = 1; i <= groups; i++)
     f.row('ad_group', {resource_name: at('adGroups', String(20 + i)), name: 'Group ' + i, status: 'PAUSED', campaign});
+  // r25-approval-modes: this test is about the spending gate; the default is never.
+  saveSpendPolicy(
+    f.store,
+    {tenantId: f.actor.tenantId, userId: 'owner', role: 'admin'},
+    {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}},
+  );
   return f;
 }
 const step = (id, arguments_) => ({
@@ -222,7 +228,8 @@ test('a deletion under the owner’s destructive tier still stops for its own ac
         gateway: 'google_ads_native_action',
         account_id: '123',
         confirmed: true,
-        policy: {allow_deletion: true, require_destructive_confirmation: true},
+        // r25-approval-modes: this test is about the spending gate; the default is never.
+        policy: {allow_deletion: true, require_destructive_confirmation: true, ask_mode: 'spending'},
       },
     );
     const a = await agent(f, [

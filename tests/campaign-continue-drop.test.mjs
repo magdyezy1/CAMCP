@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {Store} from '../dist/src/store.js';
 import {CampaignRunner} from '../dist/src/campaign-runner.js';
+import {saveSpendPolicy} from '../dist/src/spend-policy.js';
 import {assertRefused} from './helpers/assert-refused.mjs';
 
 /**
@@ -55,6 +56,8 @@ function fixture() {
     },
     {accessToken: 'synthetic'},
   );
+  // r25-approval-modes: this test is about the every_change gate; the default is never.
+  saveSpendPolicy(store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'every_change'}});
   // `uncertain`: steps whose execute is sent and whose answer is lost. `refused`: steps whose prepare is refused before anything is sent.
   const state = {reviews: new Map(), sent: [], uncertain: new Set(), refused: new Set(), count: 0};
   const runner = new CampaignRunner(

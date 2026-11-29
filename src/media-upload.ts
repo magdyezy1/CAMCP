@@ -1315,14 +1315,8 @@ export class MediaUploadService {
     // A media upload spends nothing: only ask_mode every_change asks for `confirmed` (r25-approval-modes, owner 2026-11-21/29).
     const asked = {
       ...input,
-      confirmed: askModeFill(
-        this.store,
-        actor.tenantId,
-        p.platform + '_native_action',
-        p.account_id ?? '',
-        [],
-        input,
-      ).confirmed,
+      confirmed: askModeFill(this.store, actor.tenantId, p.platform + '_native_action', p.account_id ?? '', [], input)
+        .confirmed,
     };
     if (asked.confirmed !== true || (input.idempotency_key ?? input.review_id) !== input.review_id)
       fail(

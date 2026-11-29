@@ -263,6 +263,8 @@ const brandSafety = () => ({
 test('an advertiser edit reads the advertiser, every page of its targeting of the edited types and the assigned channel, then writes once and verifies', async () => {
   const f = fixture();
   try {
+    // r25-approval-modes: this test is about the spending gate; the default is never.
+    saveSpendPolicy(f.store, owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
     const p = await f.edit(brandSafety());
     assert.equal(p.success, true, JSON.stringify(p).slice(0, 800));
     const reads = f.calls.map(c => c.method + ' ' + c.path);

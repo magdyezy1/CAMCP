@@ -59,6 +59,8 @@ function setup(options = {}) {
     },
     {accessToken: 'synthetic'},
   );
+  // r25-approval-modes: this test is about the spending gate; the default is never.
+  saveSpendPolicy(store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
   const advertiser = smartPlusWebAdvertiser(options),
     mcpCalls = [];
   const service = new MirrorService(

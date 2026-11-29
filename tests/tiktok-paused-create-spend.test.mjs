@@ -287,6 +287,8 @@ test('an ENABLE ad group or ad under serving parents asks for spend_change_confi
     ['ad', creativeStatus('ENABLE')],
   ])
     await withCreates(async f => {
+      // r25-approval-modes: this test is about the spending gate; the default is never.
+      ownerPolicy(f, {ask_mode: 'spending'});
       f.parents.campaign = 'ENABLE';
       f.parents.adgroup = 'ENABLE';
       const review = await reviewOf(f, kind, edit);
@@ -379,6 +381,8 @@ for (const [what, args] of [
 ])
   test(what + ' is still refused at execute without spend_change_confirmed, and sent with it', async () => {
     await withCreates(async f => {
+      // r25-approval-modes: this test is about the spending gate; the default is never.
+      ownerPolicy(f, {ask_mode: 'spending'});
       const prepared = await f.write({
         action: 'prepare',
         arguments: {account_id: f.world.id, action: args.action, payload: {advertiser_id: f.world.id, ...args.payload}},

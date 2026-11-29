@@ -40,6 +40,8 @@ function fixture() {
     },
     {accessToken: 'synthetic'},
   );
+  // r25-approval-modes: this test is about the every_change gate; the default is never.
+  saveSpendPolicy(store, owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'every_change'}});
   const lists = new Map([
     [
       'ADVERTISER:' + account,

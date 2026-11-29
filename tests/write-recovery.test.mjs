@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {gateway, account, budgetAction, budgetName, googleBudgetFixture} from './fixtures/google-budget-writes.mjs';
 import {MirrorError} from '../dist/src/errors.js';
+import {saveSpendPolicy} from '../dist/src/spend-policy.js';
 
 /**
  * WRT-08: standalone reviewed writes are recoverable without the conversation that made them. Before, a review
@@ -391,6 +392,8 @@ test('the Meta lookup of a create matches the frozen name created after the clai
 test('prepare names its retained record and an execute call that leaves every acknowledgement to the user', async () => {
   const f = googleBudgetFixture();
   try {
+    // r25-approval-modes: this test is about the spending gate; the default is never.
+    saveSpendPolicy(f.store, f.actor, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
     const review = await f.update(100000000);
     const workflow = review.meta.workflow;
     assert.equal(workflow.state, 'review_required');
@@ -426,6 +429,8 @@ test('prepare names its retained record and an execute call that leaves every ac
 test('status reads a review back with zero provider requests, the same fingerprint and expiry, and no secrets', async () => {
   const f = googleBudgetFixture();
   try {
+    // r25-approval-modes: this test is about the spending gate; the default is never.
+    saveSpendPolicy(f.store, f.actor, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
     const review = await f.update(100000000),
       id = review.data.review_id,
       before = f.requests.length;

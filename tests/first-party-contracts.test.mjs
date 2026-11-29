@@ -6,6 +6,7 @@ import {Ajv} from 'ajv';
 import {Client} from '@modelcontextprotocol/client';
 import {InMemoryTransport} from '@modelcontextprotocol/client';
 import {Store} from '../dist/src/store.js';
+import {saveSpendPolicy} from '../dist/src/spend-policy.js';
 import {Registry} from '../dist/src/catalog.js';
 import {MirrorService} from '../dist/src/service.js';
 import {NativeTransport} from '../dist/src/transport.js';
@@ -465,6 +466,8 @@ test('tools/list of a writes deployment (strict) stays within 256 KiB with every
 test('amcp_write outcomes: inspect, review_required, running then complete, attention_required when uncertain, blocked when not sent', async () => {
   const f = fixture();
   try {
+    // r25-approval-modes: this test is about the every_change gate; the default is never.
+    saveSpendPolicy(f.store, owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'every_change'}});
     const inspected = await f.call('amcp_write', {
       action: 'inspect',
       gateway,

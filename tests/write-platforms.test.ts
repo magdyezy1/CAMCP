@@ -5,6 +5,7 @@ import {Store} from '../src/store.js';
 import {MirrorService} from '../src/service.js';
 import {NativeTransport} from '../src/transport.js';
 import {writeOutcome} from '../src/write-outcome.js';
+import {saveSpendPolicy} from '../src/spend-policy.js';
 import type {Actor, JsonObject, CompiledRequest} from '../src/types.js';
 const registry = new Registry(),
   key = Buffer.alloc(32, 24).toString('base64'),
@@ -414,6 +415,8 @@ test('Snapchat JSON Patch cannot change account scope or activate without spend 
     };
   store.putConnection(admin, connection, {accessToken: 'synthetic'});
   store.rememberResource(connection, '123', 'campaigns/111');
+  // r25-approval-modes: this test is about the spending gate; the default is never.
+  saveSpendPolicy(store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
   let calls = 0;
   const service = new MirrorService(
     registry,

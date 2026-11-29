@@ -265,8 +265,10 @@ test('a Meta budget mode that changes during inspection, before the draft or bef
 });
 
 test('a Meta allocation step executes only through review, spend confirmation, owner caps and read-back', async t => {
-  const f = fixture(t),
-    p = ok(await f.preview()),
+  const f = fixture(t);
+  // r25-approval-modes: this test is about the spending gate; the default is never.
+  saveSpendPolicy(f.store, f.owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
+  const p = ok(await f.preview()),
     created = ok(await f.create(p)),
     review = ok(await f.service.call('amcp_campaign', {action: 'prepare_next', id: created.id}, f.actor));
   f.allowWrite();

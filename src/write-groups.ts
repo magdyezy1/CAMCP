@@ -332,15 +332,15 @@ export class WriteGroups {
     // The parts' account is one, so they share its ask_mode (r25-approval-modes): `confirmed` is asked for as a single review's is.
     const askMode = (parts[0]?.execute_requirements?.ask_mode ?? 'every_change') as AskMode,
       requirements: JsonObject = {
-      confirmed: askMode === 'every_change' || (askMode === 'spending' && (union('spend_change_confirmed') || cap)),
-      ask_mode: askMode,
-      ...(union('spend_change_confirmed') ? {spend_change_confirmed: true} : {}),
-      ...(cap ? {cap_override_confirmed: true} : {}),
-      ...(union('creative_edit_confirmed') ? {creative_edit_confirmed: true} : {}),
-      ...(union('destructive_confirmed') ? {destructive_confirmed: true} : {}),
-      ...(reasons.length ? {reasons} : {}),
-      ...(effects ? {effects} : {}),
-    };
+        confirmed: askMode === 'every_change' || (askMode === 'spending' && (union('spend_change_confirmed') || cap)),
+        ask_mode: askMode,
+        ...(union('spend_change_confirmed') ? {spend_change_confirmed: true} : {}),
+        ...(cap ? {cap_override_confirmed: true} : {}),
+        ...(union('creative_edit_confirmed') ? {creative_edit_confirmed: true} : {}),
+        ...(union('destructive_confirmed') ? {destructive_confirmed: true} : {}),
+        ...(reasons.length ? {reasons} : {}),
+        ...(effects ? {effects} : {}),
+      };
     const last = together.parts.at(-1)!;
     const spendPolicy: JsonObject =
       last.configured === true

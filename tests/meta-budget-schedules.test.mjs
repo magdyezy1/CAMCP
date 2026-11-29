@@ -45,7 +45,8 @@ function fixture(options = {}) {
       gateway,
       account_id: '123',
       confirmed: true,
-      policy: options.policy ?? {enforcement: 'block', max_budget_native: 100000},
+      // r25-approval-modes: this test is about the spending gate; the default is never.
+      policy: options.policy ?? {ask_mode: 'spending', enforcement: 'block', max_budget_native: 100000},
     });
   const account = {
     id: 'act_123',

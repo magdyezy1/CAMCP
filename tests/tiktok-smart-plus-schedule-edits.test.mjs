@@ -1,7 +1,8 @@
 import test, {mock} from 'node:test';
 import assert from 'node:assert/strict';
 import {assertRefused} from './helpers/assert-refused.mjs';
-import {editsFixture, gateway, TIKTOK, utcText} from './fixtures/tiktok-smart-plus-edits.mjs';
+import {editsFixture, gateway, owner, TIKTOK, utcText} from './fixtures/tiktok-smart-plus-edits.mjs';
+import {saveSpendPolicy} from '../dist/src/spend-policy.js';
 
 /**
  * T6 (r25-m4-smartedits): the schedule of an Upgraded Smart+ ad group. TikTok's "Update an Upgraded Smart+ Ad Group" (read 2026-11-20,
@@ -21,7 +22,12 @@ const now = Date.UTC(2026, 10, 21, 12, 0, 0),
 mock.timers.enable({apis: ['Date'], now});
 test.after(() => mock.timers.reset());
 
-const fixture = () => editsFixture({now});
+// r25-approval-modes: these tests are about the spending gate; the default is never.
+const fixture = () => {
+  const f = editsFixture({now});
+  saveSpendPolicy(f.store, owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
+  return f;
+};
 const at = days => utcText(now + days * day);
 const START_END = 'SCHEDULE_START_END',
   FROM_NOW = 'SCHEDULE_FROM_NOW';

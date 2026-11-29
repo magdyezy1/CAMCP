@@ -412,6 +412,8 @@ test('LinkedIn image upload and existing-post creatives use intendedStatus and h
         .error.code,
       'INVALID_ARGUMENT',
     );
+    // r25-approval-modes: this test is about the spending gate; the default is never.
+    saveSpendPolicy(f.store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
     const args = {
         action: 'linkedin_rest_ad_accounts_ad_account_id_creatives_creative_id_post',
         path_params: {creative_id: '400'},

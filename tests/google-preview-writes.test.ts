@@ -478,6 +478,9 @@ test('review binding, role, scopes, per-account grants, current login and confir
   for (const mode of ['reader', 'scope', 'grant', 'disabled', 'tenant', 'unconfirmed', 'changed_login'] as const) {
     const f = fixture();
     try {
+      // r25-approval-modes: this test is about the every_change gate (execute without confirmed); the default is never.
+      if (mode === 'unconfirmed')
+        saveSpendPolicy(f.store, owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'every_change'}});
       const r = await f.prepare();
       assert.equal(r.success, true, JSON.stringify(r));
       if (mode === 'scope') f.store.putConnection(owner, {...f.c, scopes: ['openid']}, {accessToken: 'synthetic'});

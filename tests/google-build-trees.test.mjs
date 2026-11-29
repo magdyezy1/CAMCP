@@ -26,6 +26,8 @@ const treeQuery = q => / FROM asset_group_listing_group_filter WHERE /.test(q);
 test('J10, the tree part: a retail asset group with its 24-node tree is one review, one mutate request and one read-back read for the tree', async t => {
   const x = retailCustomer();
   t.after(() => x.store.close());
+  // r25-approval-modes: this test is about the spending gate; the default is never.
+  saveSpendPolicy(x.store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
   const review = await x.prepare(retailPmaxBuild());
   assert.equal(review.success, true, JSON.stringify(review).slice(0, 1500));
   assert.equal(x.mutates.length, 0);
@@ -355,6 +357,8 @@ test('the gates of a build hold for a tree: spending is confirmed, a refused bui
   // Spend: the build asks for it, and execute without it sends nothing.
   const x = retailCustomer();
   t.after(() => x.store.close());
+  // r25-approval-modes: this test is about the spending gate; the default is never.
+  saveSpendPolicy(x.store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
   const review = await x.prepare(retailPmaxBuild());
   assert.equal(review.success, true);
   const refused = await x.call('amcp_write', {action: 'execute', review_id: review.data.review_id, confirmed: true});
@@ -421,6 +425,8 @@ const pausedShopping = (options = {}) => {
 test('J11: a Standard Shopping campaign with its 5-node product tree is one review, one mutate request and one read-back read for the tree', async t => {
   const x = shop.shoppingCustomer();
   t.after(() => x.store.close());
+  // r25-approval-modes: this test is about the spending gate; the default is never.
+  saveSpendPolicy(x.store, shop.admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
   const review = await x.prepare(shop.shoppingBuild());
   assert.equal(review.success, true, JSON.stringify(review).slice(0, 1500));
   assert.equal(x.mutates.length, 0);
@@ -807,6 +813,8 @@ test('the gates of a build hold for a Shopping tree: spending is confirmed, the 
   // Spend: the build asks for it, and execute without it sends nothing.
   const x = shop.shoppingCustomer();
   t.after(() => x.store.close());
+  // r25-approval-modes: this test is about the spending gate; the default is never.
+  saveSpendPolicy(x.store, shop.admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
   const review = await x.prepare(shop.shoppingBuild());
   assert.equal(review.success, true);
   assertRefused(

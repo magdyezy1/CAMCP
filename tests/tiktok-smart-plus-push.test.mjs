@@ -1,8 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {assertRefused} from './helpers/assert-refused.mjs';
+import {saveSpendPolicy} from '../dist/src/spend-policy.js';
 import {
   pushFixture,
+  owner,
   gateway,
   TIKTOK,
   ad,
@@ -543,6 +545,8 @@ test('a Push ad in an Instant Form lead ad group takes its form, as an ad of pos
 
 test('an enabled Push ad needs the spend flag under parents that serve, and none under a paused parent (Q1, Q14), as an ad of posts does', async () =>
   withFixture(async f => {
+    // r25-approval-modes: this test is about the spending gate; the default is never.
+    saveSpendPolicy(f.store, owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
     const enabled = ad([video('v-1', 'img-1')], {operation_status: 'ENABLE', ad_text_list: texts('A')});
     const paused = await f.prepared(enabled);
     assert.ok(!paused.data.execute_requirements.spend_change_confirmed);
@@ -749,6 +753,8 @@ test('if TikTok appends the ad texts it is sent instead of replacing them, the e
 
 test('removing creatives from an enabled Push ad needs creative_edit_confirmed at review and execution; adding needs nothing', async () =>
   withFixture(async f => {
+    // r25-approval-modes: this test is about the spending gate; the default is never.
+    saveSpendPolicy(f.store, owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
     const removing = {smart_plus_ad_id: '5112', creative_list: [video('v-1', 'img-1')]};
     const refused = await edit(f, removing);
     assertRefused(refused, 'CREATIVE_EDIT_CONFIRMATION_REQUIRED', {writes: () => f.writes.length});

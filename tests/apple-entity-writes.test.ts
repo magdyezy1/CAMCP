@@ -103,6 +103,8 @@ function fixture(s: Scenario = cases[0]) {
     },
     credentials = {accessToken: 'synthetic'};
   store.putConnection(owner, connection, credentials);
+  // r25-approval-modes: this test is about the spending gate; the default is never.
+  saveSpendPolicy(store, owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
   for (const account of [77, 88, 99])
     records.set('/v1/ad-accounts/' + account, {id: account, orgId: 5, name: 'Synthetic ' + account, currency: 'USD'});
   records.set('/v1/campaigns/101', {

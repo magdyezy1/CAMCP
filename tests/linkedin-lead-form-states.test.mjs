@@ -5,6 +5,7 @@ import {Registry} from '../dist/src/catalog.js';
 import {MirrorService} from '../dist/src/service.js';
 import {NativeTransport} from '../dist/src/transport.js';
 import {actionContracts} from '../dist/src/action-contracts.js';
+import {saveSpendPolicy} from '../dist/src/spend-policy.js';
 
 /**
  * Publishing and archiving LinkedIn lead gen forms ("Lead Syncing", Updating Form Status; li-lms-2026-09, checked
@@ -108,6 +109,8 @@ const ok = r => {
 test('a draft form is published and a published one archived, each after spending confirmation; both verify and a replay sends nothing', async () => {
   const f = fixture();
   try {
+    // r25-approval-modes: this test is about the spending gate; the default is never.
+    saveSpendPolicy(f.store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
     const pub = ok(await f.prepare(701, {state: 'PUBLISHED'}));
     assert.equal(pub.data.creative_impact.operation, 'publish');
     assert.equal(pub.data.creative_impact.may_affect_serving, true);

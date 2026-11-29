@@ -7,7 +7,8 @@ import {Store} from '../src/store.js';
 import {MirrorService} from '../src/service.js';
 import {NativeTransport} from '../src/transport.js';
 import type {Actor, JsonObject} from '../src/types.js';
-import {actor, campaignStep, createPlan, fixture, squadStep} from './snapchat-plan-fixture.js';
+import {saveSpendPolicy} from '../src/spend-policy.js';
+import {actor, admin, campaignStep, createPlan, fixture, squadStep} from './snapchat-plan-fixture.js';
 
 /**
  * CMP-02 (a) regression: the website showed "Correct blocked step" only when a step failed or `run.preflight.blocked`
@@ -63,6 +64,8 @@ function page(call: Call) {
 test('a plan blocked at preflight offers the correction on the website, and its form amends the named field', async () => {
   const f = fixture({pixels: ['pixel-own', 'pixel-own-2']});
   try {
+    // r25-approval-modes: this test is about the every_change gate (a plan needs its approval); the default is never.
+    saveSpendPolicy(f.store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'every_change'}});
     const id = (await createPlan(f, [campaignStep(), squadStep(1, {}, {pixel_id: 'pixel-foreign'})])).data.id;
     const p = page(f.call);
     // A plan approval saved earlier for this exact plan: amending a step must void it.
