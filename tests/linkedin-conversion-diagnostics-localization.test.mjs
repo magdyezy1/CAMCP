@@ -121,9 +121,10 @@ test('LinkedIn conversion failure selector owns only exact source helpers and li
   // Package r25-fr-meta-reads (D6) adds one in src/errors.ts (workspaceRemedy): the next step of an unknown name that nothing in the catalog is close to
   // (details.nothing_similar), as tests/shared-recovery-localization.test.mjs counts it. Measured with this test's own inspector: 217 + 1 = 218 in all, and 216 + 1 = 217
   // without the inventory hint.
-  assert.equal(hints.size, 218);
+  // Package r25-fr-gleft (L1) adds two remedies to Google's own table (src/google-remedies.ts), as tests/shared-recovery-localization.test.mjs counts them. Measured with this test's own inspector: 218 + 2 = 220 in all, and 217 + 2 = 219 without the inventory hint.
+  assert.equal(hints.size, 220);
   assert.ok(hints.has(inventoryHint));
-  assert.equal([...hints].filter(hint => hint !== inventoryHint).length, 217);
+  assert.equal([...hints].filter(hint => hint !== inventoryHint).length, 219);
 });
 test('the source holds exactly 26 LinkedIn authored conversion failures', () => {
   const failures = inspectMeasurementFailures(source, file);
