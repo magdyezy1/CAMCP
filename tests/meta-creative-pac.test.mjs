@@ -37,10 +37,22 @@ const feed = (over = {}) => ({
       image_label: {name: 'tall'},
       priority: 1,
     },
-    {image_label: {name: 'sq'}},
+    {
+      customization_spec: {
+        publisher_platforms: ['facebook', 'instagram'],
+        facebook_positions: ['feed'],
+        instagram_positions: ['stream'],
+      },
+      image_label: {name: 'sq'},
+    },
   ],
   ...over,
 });
+// A rule as Meta documents it (r25-fr-meta-fix): a customization_spec with its platform and that platform's positions.
+const sqRule = {
+  customization_spec: {publisher_platforms: ['facebook'], facebook_positions: ['feed']},
+  image_label: {name: 'sq'},
+};
 const pacBody = (over = {}, feedOver = {}) => ({
   name: 'PAC creative',
   object_story_spec: {page_id: '500'},
@@ -96,7 +108,16 @@ test('a creative with asset_feed_spec and placement rules is accepted (regressio
           images: undefined,
           videos: [{video_id: '7001', thumbnail_url: 'https://example.test/t.jpg', adlabels: [{name: 'vid'}]}],
           ad_formats: ['SINGLE_VIDEO'],
-          asset_customization_rules: [{video_label: {name: 'vid'}}],
+          asset_customization_rules: [
+            {
+              customization_spec: {publisher_platforms: ['facebook'], facebook_positions: ['feed']},
+              video_label: {name: 'vid'},
+            },
+            {
+              customization_spec: {publisher_platforms: ['instagram'], instagram_positions: ['story']},
+              video_label: {name: 'vid'},
+            },
+          ],
         },
       ),
     ),
@@ -128,21 +149,31 @@ test('placement rules: a label with no asset, a missing default, an unknown plac
     image_label: {name: 'tall'},
   };
   // A label no asset carries.
-  refused(
-    pacBody({}, rules([{...tall, image_label: {name: 'nope'}}, {image_label: {name: 'sq'}}])),
-    'CREATIVE_INPUT_REQUIRED',
-    e => /image_label/.test(String(e.details.field)),
+  refused(pacBody({}, rules([{...tall, image_label: {name: 'nope'}}, sqRule])), 'CREATIVE_INPUT_REQUIRED', e =>
+    /image_label/.test(String(e.details.field)),
   );
   // A rule that names no asset at all.
-  refused(
-    pacBody({}, rules([{customization_spec: tall.customization_spec}, {image_label: {name: 'sq'}}])),
-    'CREATIVE_INPUT_REQUIRED',
+  refused(pacBody({}, rules([{customization_spec: tall.customization_spec}, sqRule])), 'CREATIVE_INPUT_REQUIRED');
+  // Meta needs at least two rules, each with a customization_spec (r25-fr-meta-fix): a single rule, a rule without one,
+  // an empty one, and a platform without its positions are refused with the rule named and nothing sent.
+  refused(pacBody({}, rules([tall])), 'CREATIVE_INPUT_REQUIRED', e =>
+    /asset_customization_rules$/.test(e.details.field),
   );
-  // No default rule (every rule has a customization_spec).
-  refused(pacBody({}, rules([tall])), 'CREATIVE_INPUT_REQUIRED', e => /default/i.test(e.message));
-  // Two default rules are ambiguous.
+  refused(pacBody({}, rules([tall, {image_label: {name: 'sq'}}])), 'CREATIVE_INPUT_REQUIRED', e =>
+    e.details.field.endsWith('asset_customization_rules[1].customization_spec'),
+  );
   refused(
-    pacBody({}, rules([tall, {image_label: {name: 'sq'}}, {image_label: {name: 'tall'}}])),
+    pacBody({}, rules([tall, {customization_spec: {}, image_label: {name: 'sq'}}])),
+    'CREATIVE_INPUT_REQUIRED',
+    e => e.details.field.endsWith('asset_customization_rules[1].customization_spec'),
+  );
+  refused(
+    pacBody({}, rules([tall, {customization_spec: {publisher_platforms: ['facebook']}, image_label: {name: 'sq'}}])),
+    'CREATIVE_INPUT_REQUIRED',
+    e => e.details.field.endsWith('[1].customization_spec.facebook_positions'),
+  );
+  refused(
+    pacBody({}, rules([tall, {customization_spec: {facebook_positions: ['feed']}, image_label: {name: 'sq'}}])),
     'CREATIVE_INPUT_REQUIRED',
   );
   // An empty rule list.
@@ -154,10 +185,7 @@ test('placement rules: a label with no asset, a missing default, an unknown plac
     {publisher_platforms: ['facebook'], instagram_positions: ['story']},
     {publisher_platforms: ['instagram'], facebook_positions: ['feed']},
   ])
-    refused(
-      pacBody({}, rules([{...tall, customization_spec: spec}, {image_label: {name: 'sq'}}])),
-      'CREATIVE_INPUT_REQUIRED',
-    );
+    refused(pacBody({}, rules([{...tall, customization_spec: spec}, sqRule])), 'CREATIVE_INPUT_REQUIRED');
   // A customization key outside the pinned list (language and audience rules are not qualified here) is refused by name.
   refused(
     pacBody(
@@ -167,7 +195,7 @@ test('placement rules: a label with no asset, a missing default, an unknown plac
           ...tall,
           customization_spec: {publisher_platforms: ['instagram'], instagram_positions: ['story'], locales: [6]},
         },
-        {image_label: {name: 'sq'}},
+        sqRule,
       ]),
     ),
     'WRITE_CONTRACT_UNAVAILABLE',
@@ -357,8 +385,19 @@ test('end to end: the review shows a placement-to-asset table, execute sends ass
       [story.placements, story.assets.image_hash, story.ratio_hint],
       [['instagram:story', 'instagram:reels'], HASH_TALL, '9:16'],
     );
-    assert.equal(rows.filter(r => r.default === true).length, 1, JSON.stringify(rows));
-    assert.equal(rows.find(r => r.default === true).assets.image_hash, HASH_SQUARE);
+    // Every rule lists its own placements; there is no default rule and no 'all other placements' row.
+    assert.equal(rows.length, 2);
+    assert.ok(
+      rows.every(r => r.default === undefined && r.placements.length),
+      JSON.stringify(rows),
+    );
+    assert.ok(!JSON.stringify(rows).includes('all other placements'));
+    assert.deepEqual(rows[1].placements, ['facebook:feed', 'instagram:stream']);
+    assert.equal(rows[1].assets.image_hash, HASH_SQUARE);
+    // Uncovered documented placements of the listed platforms are advice, never a refusal.
+    const impact = p.data.creative_impact;
+    assert.ok(impact.uncovered_placements.includes('facebook:marketplace'), JSON.stringify(impact));
+    assert.ok(!impact.uncovered_placements.includes('facebook:feed'));
     assert.equal(f.sent.length, 0);
     ok(await f.execute(p));
     assert.deepEqual(f.sent[0].asset_feed_spec, feed());
@@ -389,7 +428,16 @@ test('end to end: a hash the account does not own, or a video outside its librar
         images: undefined,
         videos: [{video_id: '7001', adlabels: [{name: 'vid'}]}],
         ad_formats: ['SINGLE_VIDEO'],
-        asset_customization_rules: [{video_label: {name: 'vid'}}],
+        asset_customization_rules: [
+          {
+            customization_spec: {publisher_platforms: ['facebook'], facebook_positions: ['feed']},
+            video_label: {name: 'vid'},
+          },
+          {
+            customization_spec: {publisher_platforms: ['instagram'], instagram_positions: ['story']},
+            video_label: {name: 'vid'},
+          },
+        ],
       },
     );
     const r = await video.prepare(body);

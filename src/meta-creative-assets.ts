@@ -144,8 +144,12 @@ const present = (v: unknown) => v !== undefined;
 
 /**
  * The creative's asset_feed_spec (placement asset customization): only the pinned keys, every referenced label carried by
- * an asset of the right kind, one default rule (a rule without customization_spec), only Meta's placements, each position
- * under a platform the rule lists, and https destinations. Whether the images and videos belong to the account is read at
+ * an asset of the right kind, at least two rules each with a customization_spec (r25-fr-meta-fix, 2026-11-29: Meta's
+ * placement asset customization guide, https://developers.facebook.com/docs/marketing-api/dynamic-creative/placement-asset-customization/,
+ * marks customization_spec Required and asks for more than one rule; its asset customization rules page,
+ * https://developers.facebook.com/documentation/ads-commerce/marketing-api/ad-creative/asset-feed-spec/asset-customization-rules,
+ * says at least two; publisher_platforms is required and each <platform>_positions is required when its platform is
+ * listed; a live send with a default rule got code 100 subcode 1487390), only Meta's placements, and https destinations. Whether the images and videos belong to the account is read at
  * review (src/meta-creative-state.ts).
  */
 export function validateMetaAssetFeedSpec(spec: unknown): void {
@@ -228,9 +232,8 @@ export function validateMetaAssetFeedSpec(spec: unknown): void {
   if (feed.asset_customization_rules === undefined) return;
   const rules = feed.asset_customization_rules,
     field = 'asset_feed_spec.asset_customization_rules';
-  if (!Array.isArray(rules) || !rules.length || rules.length > maxItems)
-    invalid(field, field + ' lists 1 to ' + maxItems + ' rules.');
-  let defaults = 0;
+  if (!Array.isArray(rules) || rules.length < 2 || rules.length > maxItems)
+    invalid(field, field + ' lists 2 to ' + maxItems + ' rules: Meta refuses an asset_feed_spec with fewer than two.');
   (rules as unknown[]).forEach((rule, i) => {
     const at = field + '[' + i + ']';
     if (!isObject(rule)) invalid(at, 'Each rule is a native object.');
@@ -252,13 +255,9 @@ export function validateMetaAssetFeedSpec(spec: unknown): void {
     }
     if (present(r.priority) && !(Number.isInteger(r.priority) && (r.priority as number) >= 1))
       invalid(at + '.priority', 'priority is a whole number from 1.');
-    if (r.customization_spec === undefined) {
-      defaults++;
-      return;
-    }
     const cs = r.customization_spec;
     if (!isObject(cs) || !Object.keys(cs).length)
-      invalid(at + '.customization_spec', 'customization_spec names the placements the rule covers.');
+      invalid(at + '.customization_spec', 'Every rule needs a customization_spec naming the placements it covers.');
     const platforms = (cs as JsonObject).publisher_platforms;
     if (
       !Array.isArray(platforms) ||
@@ -271,7 +270,15 @@ export function validateMetaAssetFeedSpec(spec: unknown): void {
     for (const platform of Object.keys(metaPlacements)) {
       const key = platform + '_positions',
         positions = (cs as JsonObject)[key];
-      if (positions === undefined) continue;
+      if (positions === undefined) {
+        // Meta: each <platform>_positions is required when its platform is in publisher_platforms.
+        if (platforms.includes(platform))
+          invalid(
+            at + '.customization_spec.' + key,
+            key + ' is required when ' + platform + ' is in publisher_platforms.',
+          );
+        continue;
+      }
       if (!platforms.includes(platform))
         invalid(at + '.customization_spec.' + key, key + ' needs ' + platform + ' in publisher_platforms.');
       if (!Array.isArray(positions) || !positions.length || positions.some(p => !metaPlacements[platform]!.includes(p)))
@@ -280,13 +287,6 @@ export function validateMetaAssetFeedSpec(spec: unknown): void {
         });
     }
   });
-  if (defaults !== 1)
-    invalid(
-      field,
-      'Exactly one default rule is needed: a rule without customization_spec, which shows where no other rule applies (found ' +
-        defaults +
-        ').',
-    );
 }
 
 /** The creative's template_data and product_set_id: both or neither, an owned set is read at review. */
@@ -412,13 +412,34 @@ export function metaPlacementAssets(feed: JsonObject): JsonObject[] | undefined 
           : undefined;
     return {
       rule: i + 1,
-      default: cs === undefined,
-      placements: cs === undefined ? ['all other placements'] : placements,
+      placements,
       assets,
       ...(rule.priority !== undefined ? {priority: rule.priority} : {}),
       ...(hint ? {ratio_hint: hint} : {}),
     };
   });
+}
+
+/**
+ * Documented placements of the platforms the rules list that no rule covers, as `platform:position`. Advice only: Meta
+ * does not document coverage as mandatory (r25-fr-meta-fix, 2026-11-29).
+ */
+export function metaUncoveredPlacements(feed: JsonObject): string[] {
+  const covered = new Set<string>(),
+    platforms = new Set<string>();
+  for (const rule of list(feed.asset_customization_rules)) {
+    const cs = isObject(rule.customization_spec) ? rule.customization_spec : {};
+    for (const platform of Array.isArray(cs.publisher_platforms) ? (cs.publisher_platforms as string[]) : []) {
+      platforms.add(platform);
+      for (const position of Array.isArray(cs[platform + '_positions'])
+        ? (cs[platform + '_positions'] as string[])
+        : [])
+        covered.add(platform + ':' + position);
+    }
+  }
+  return [...platforms].flatMap(platform =>
+    (metaPlacements[platform] ?? []).map(position => platform + ':' + position).filter(p => !covered.has(p)),
+  );
 }
 
 /** Every image hash and video ID the spec names, for the ownership reads. */
