@@ -28,13 +28,13 @@ export const routingSummaries: Readonly<Record<string, string>> = Object.freeze(
     'Core actions: recipes, recipe_context, recipe_eligibility, recipe_lookup, preview_recipe, create_from_recipe; create, get, list, preflight; ' +
     'prepare_next and execute_next (one reviewed step at a time, read back); verify; approval_summary (read-only: what an approval covers), approve (confirmed with its plan_hash records it) and run (every step under it, stopping for anything that needs a person; run_background runs an approved plan of media uploads on the server); ' +
     'recover_step, reconcile_step, confirm_absent and continue_as_new for blocked, refused or uncertain steps; activation_plan; archive, unarchive, assign and unassign; clone (Snapchat, Google Search, TikTok or LinkedIn into a paused draft); validate_provider; cancel. ' +
-    'Confirmation: confirmed:true for execute_next, continue_as_new, archive (operator). ' +
+    'Confirmation: confirmed:true for execute_next (when execute_requirements lists it), continue_as_new, archive (operator). ' +
     help,
   amcp_write:
     'Use this for any single advertising or measurement change; use amcp_campaign when later steps need IDs that earlier steps create. ' +
-    'Safety: inspect needs no credentials or network; prepare reads state and freezes a five-minute, actor-bound review whose execute_requirements name every acknowledgement; execute sends it once after confirmed:true (idempotency_key defaults to the review_id) and never retries it; operator role and account write grants apply. ' +
+    'Safety: inspect needs no credentials or network; prepare reads state and freezes a five-minute, actor-bound review whose execute_requirements name every acknowledgement; execute sends it once, with confirmed:true when execute_requirements lists it (idempotency_key defaults to the review_id) and never retries it; operator role and account write grants apply. ' +
     'Core actions: inspect, prepare and execute (a Google Ads or Snapchat batch over 25 records is one review of parts of 25), status (a retained review read back without a provider request) and reconcile (read-only checks of an uncertain write; accept_applied with its reconciliation_id records what was observed). ' +
-    'Confirmation: confirmed:true for execute (operator). ' +
+    'Confirmation: confirmed:true for execute when execute_requirements lists it (operator). ' +
     help,
   amcp_reporting:
     'Use this to analyse captured native report metrics: reconciliation, comparisons and recommendations. ' +
@@ -65,7 +65,7 @@ export const routingSummaries: Readonly<Record<string, string>> = Object.freeze(
     'prepare fetches and encrypts the exact file for a five-minute review (fit_to_platform:true converts it); execute uploads those frozen bytes after explicit confirmation; execute_async and job_status queue and follow it; status reads provider processing; recovery and resume continue an interrupted upload within its original review, never an uncertain part. ' +
     'Other actions: plan (per-account variants), variant, inspect_eligibility (checks a file against a placement before any upload), prepare_library, reuse, cancel, list, library, asset, asset_usage (current Meta, Google and Snapchat references to an uploaded asset), asset_performance, save_asset_metadata, and retain_source and remove_source (workspace owner only). ' +
     'Supports PNG/JPEG and MP4/MOV. ' +
-    'Confirmation: confirmed:true for execute, resume, execute_async, save_asset_metadata (operator); retain_source, remove_source (owner). ' +
+    'Confirmation: confirmed:true for execute, resume, execute_async (only when the owner asks about every change), save_asset_metadata (operator); retain_source, remove_source (owner). ' +
     help,
   'amcp_media:read_only':
     'Use this to inspect account-scoped retained media metadata, original-source availability, verified AMCP plan usage and compatible retained ad performance. ' +
