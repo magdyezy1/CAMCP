@@ -11,8 +11,9 @@ import {
   leadAdProjection,
   leadCtaOnly,
   multiInstantForm,
+  tiktokAutoMessageState,
 } from './tiktok-smart-plus-lead-ads.js';
-import {tiktokLeadDestination, tiktokLeadGoals} from './tiktok-smart-plus-adgroups.js';
+import {leadSafeError, leadSafeOutcome, tiktokLeadDestination, tiktokLeadGoals} from './tiktok-smart-plus-adgroups.js';
 import {
   tiktokAdPixel,
   tiktokAdPixelImpact,
@@ -1046,6 +1047,8 @@ const adsOfGroup = (adgroup: string, count: number): JsonObject => ({
 export function tiktokSmartPlusAdState(read: CompiledRequest, d: JsonObject): JsonObject | undefined {
   const asset = assetState(read, d);
   if (asset) return asset;
+  const message = tiktokAutoMessageState(read, d);
+  if (message) return message;
   // The end cards a request names keep their IDs and types, never the preview link: no write depends on it, and a review holds no link
   // (r25-m4b-endcards).
   const cards = endCardState(read, d);
@@ -1613,7 +1616,8 @@ export const tiktokSmartPlusAdFamily: ReviewedFamily = defineFamily({
   },
   // TikTok's 40118 on a create that uses end cards says what to ask TikTok (r25-m4b-endcards; any other refusal is returned as it is). A create
   // that uses none has no allowlist-gated feature of its own (it has no ad_material_id), and `withAllowlistHint` answers it as TikTok gave it.
-  safeError: withAllowlistHint,
+  safeError: (e, plan) => leadSafeError(withAllowlistHint(e, plan), plan),
+  safeOutcome: leadSafeOutcome,
   verification: (plan, result, before, verificationRead) =>
     tiktokSmartPlusAdVerification(plan, result).map(({kind, ...v}) => ({
       ...v,

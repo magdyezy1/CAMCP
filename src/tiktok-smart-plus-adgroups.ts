@@ -2,6 +2,7 @@ import {normalizeAccount} from './account-id.js';
 import {responseData, assertNoMethodOverride, object} from './write-common.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {MirrorError} from './errors.js';
+import {scrubSecretError} from './secret-fields.js';
 import {tiktokAudienceGetPath} from './tiktok-paths.js';
 import {tiktokConversionGetPath, tiktokPixelListPath} from './tiktok-custom-conversions.js';
 import {
@@ -195,7 +196,8 @@ export const tiktokSmartPlusAdgroupKind = (p: CompiledRequest) =>
  *   Page ID in messaging_app_account_id), WHATSAPP (phone_info), ZALO (zalo_id_type ZALO_OFFICIAL_ACCOUNT with the account ID, or ZALO_PHONE_ACCOUNT
  *   with phone_info and the CLICK goal only), LINE (account ID, CLICK only) or IM_URL (nothing else, CLICK only, the default for CLICK);
  *   CONVERSATION takes MESSENGER, WHATSAPP and Zalo only; message_event_set_id is for CONVERSATION and is filled in by TikTok when the account
- *   matches one event set (`/ctm/message_event_set/get/`: matched_event_set, message_event_set_list);
+ *   matches one event set. That read (`/ctm/message_event_set/get/`) is one an administrator must bind to the account first (RESOURCE_SCOPE_REQUIRED,
+ *   tested 2026-11-30 offline), so a review does not read it and TikTok's own answer decides the event set;
  * - phone call: LEAD_GEN_CLICK_TO_CALL, goal CLICK, CPC with bid_price, no promotion_target_type; the number is the ad's, not the ad group's;
  * - several destinations: LEAD_GENERATION_MULTI_DESTINATION (allowlist-only), goal LEADS, optimization_event FORM, `optimization_locations` of at
  *   least two of the Website, Instant form and TikTok direct messages locations, a pixel when the website one is chosen, OCPM. The page spells
@@ -400,7 +402,10 @@ function assertLeadDestination(b: JsonObject, destination: TiktokLeadDestination
   if (destination === 'direct_message') {
     const given = identityFields.filter(k => b[k] !== undefined);
     if (given.length) {
-      if (!['TT_USER', 'BC_AUTH_TT'].includes(b.identity_type as string) || !tiktokNumericIdLike(b.identity_id))
+      if (
+        !['TT_USER', 'BC_AUTH_TT'].includes(b.identity_type as string) ||
+        !(typeof b.identity_id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(b.identity_id))
+      )
         invalid(
           'identity_type',
           'Choosing the TikTok account takes identity_type TT_USER or BC_AUTH_TT and its identity_id (allowlist-only at TikTok).',
@@ -762,12 +767,6 @@ export function assertTiktokSmartPlusAdgroup(plan: CompiledRequest, body: JsonOb
     if (body[k] !== undefined && typeof body[k] !== 'boolean') invalid(k, k + ' must be true or false.');
 }
 
-export const tiktokMessageEventSetPath = '/v1.3/ctm/message_event_set/get/';
-/** A CONVERSATION ad group on an account that is no phone number: its message event set is read. */
-const messageEventSetRead = (b: JsonObject) =>
-  tiktokLeadDestination(b) === 'im_app' &&
-  b.optimization_goal === 'CONVERSATION' &&
-  (b.messaging_app_type === 'MESSENGER' || b.zalo_id_type === 'ZALO_OFFICIAL_ACCOUNT');
 export function tiktokSmartPlusAdgroupReads(
   plan: CompiledRequest,
 ): {path: string; query: JsonObject; action: string}[] {
@@ -784,22 +783,6 @@ export function tiktokSmartPlusAdgroupReads(
     // Only a conversion ad group optimizes for a pixel event: a lead generation or click ad group reads no pixel (R2.5 M4).
     ...(usesPixel(b)
       ? [{path: tiktokPixelListPath, query: {advertiser_id, pixel_id: b.pixel_id}, action: 'tiktok_pixel_list_get'}]
-      : []),
-    // The message event sets of a Messenger or Zalo official account (r25-m4b-smartlead; `/ctm/message_event_set/get/`, read 2026-11-29): its
-    // `matched_event_set` and `message_event_set_list` say whether the one the request names exists. A WhatsApp or Zalo phone account is read
-    // by its number, which is no query of a review (a number is never kept in a stored read), so TikTok's own answer decides for those.
-    ...(messageEventSetRead(b)
-      ? [
-          {
-            path: tiktokMessageEventSetPath,
-            query: {
-              advertiser_id,
-              messaging_app_type: b.messaging_app_type,
-              messaging_app_account_id: b.messaging_app_account_id,
-            },
-            action: 'tiktok_ctm_message_event_set_get',
-          },
-        ]
       : []),
     ...(b.custom_conversion_id !== undefined
       ? [
@@ -992,24 +975,6 @@ export function tiktokSmartPlusAdgroupImpact(plan: CompiledRequest, state: unkno
     );
   if (lead && b.bid_type === 'BID_TYPE_CUSTOM' && !dynamic)
     invalid('bid_type', 'A target CPA (BID_TYPE_CUSTOM) needs a dynamic daily budget on the campaign or the ad group.');
-  // The message event set a CONVERSATION ad group optimizes for (r25-m4b-smartlead): read for a Messenger or Zalo official account.
-  if (messageEventSetRead(b)) {
-    const sets = state
-      .map(s => (obj(s) && obj(s.data) && Array.isArray(s.data.message_event_set_list) ? s.data : undefined))
-      .find(d => d !== undefined);
-    if (!sets)
-      throw new MirrorError('STATE_READ_FAILED', 'The message event sets of the messaging account were not read.');
-    const matched = obj(sets.matched_event_set) ? String(sets.matched_event_set.message_event_set_id ?? '') : '';
-    const listed = (sets.message_event_set_list as JsonObject[]).map(r => String(r?.message_event_set_id ?? ''));
-    // A matched set is filled in by TikTok and the ID sent is ignored (the ad group page); otherwise the request names one the account has.
-    if (!matched && (b.message_event_set_id === undefined || !listed.includes(String(b.message_event_set_id))))
-      invalid(
-        'message_event_set_id',
-        'The messaging account matches no message event set, so message_event_set_id must name one of the ' +
-          listed.length +
-          ' the advertiser has for it.',
-      );
-  }
   const pixel = usesPixel(b)
     ? (state
         .flatMap(s => (obj(s) && obj(s.data) && Array.isArray(s.data.pixels) ? s.data.pixels : []))
@@ -1225,6 +1190,76 @@ export function tiktokSmartPlusAdgroupProjection(row: unknown): JsonObject | und
   };
 }
 
+/**
+ * TikTok's 40118 on a lead create that uses an allowlist-only setting says what to ask TikTok (the rule of r25-m4b-COMMON: built and gated, never
+ * refused locally; 40118 is one of the nine definitive refusals, so nothing was created). Multiple location selection (the ad group, and the ad's
+ * `multi_dest_list`) and choosing the TikTok account of a direct message ad group are the allowlist-only settings of this package. Any other error, and a
+ * 40118 of a request that uses neither, is returned as it came.
+ */
+export function leadAllowlistHint(e: unknown, plan?: CompiledRequest): unknown {
+  if (!(e instanceof MirrorError) || e.details?.provider_code !== 40118 || e.details?.allowlist !== undefined) return e;
+  const b = plan && obj(plan.body) ? plan.body : {};
+  const feature =
+    b.promotion_type === 'LEAD_GENERATION_MULTI_DESTINATION' || b.multi_dest_list !== undefined
+      ? 'multiple location selection in lead generation'
+      : b.promotion_type === 'LEAD_GEN_CLICK_TO_TT_DIRECT_MESSAGE' && b.identity_type !== undefined
+        ? 'selecting a TikTok account in TikTok Direct Messaging Ads'
+        : undefined;
+  if (!feature) return e;
+  return new MirrorError(
+    e.code,
+    e.message,
+    {
+      ...e.details,
+      allowlist:
+        'TikTok refused this request with code 40118: the advertiser is not on its allowlist for ' +
+        feature +
+        ', and nothing was created. Ask TikTok to allowlist this advertiser for ' +
+        feature +
+        '.',
+    },
+    e.status,
+    e.retryable,
+  );
+}
+
+/** Every business phone number a request carries (its `phone_info` objects, at any depth). */
+function phoneNumbersOf(v: unknown, out = new Set<string>()): Set<string> {
+  if (Array.isArray(v)) for (const x of v) phoneNumbersOf(x, out);
+  else if (obj(v))
+    for (const [k, x] of Object.entries(v)) {
+      if (k === 'phone_info' && obj(x) && typeof x.phone_number === 'string' && x.phone_number) out.add(x.phone_number);
+      phoneNumbersOf(x, out);
+    }
+  return out;
+}
+/**
+ * The outcome of a lead create without the business phone number TikTok echoes in its answer (`phone_info.phone_number`): masked but for the last
+ * four digits, as the review shows it (the owner's O4, 2026-11-29). A request with no number returns its outcome as it is.
+ */
+export function leadSafeOutcome(outcome: JsonObject, plan: CompiledRequest): JsonObject {
+  const numbers = phoneNumbersOf(plan.body);
+  if (!numbers.size) return outcome;
+  const mask = (v: unknown): unknown => {
+    if (Array.isArray(v)) return v.map(mask);
+    if (!obj(v)) return v;
+    return Object.fromEntries(
+      Object.entries(v).map(([k, x]) => [
+        k,
+        k === 'phone_info' && obj(x) && x.phone_number !== undefined
+          ? {...x, phone_number: maskedPhone(x.phone_number)}
+          : mask(x),
+      ]),
+    );
+  };
+  return mask(outcome) as JsonObject;
+}
+/** A refusal that echoes the business phone number (a provider sentence may quote it) is returned with the number hidden. */
+export function leadSafeError(e: unknown, plan?: CompiledRequest): unknown {
+  const hinted = leadAllowlistHint(e, plan),
+    numbers = plan ? phoneNumbersOf(plan.body) : new Set<string>();
+  return numbers.size ? scrubSecretError(hinted, numbers) : hinted;
+}
 /** Registers this family with the reviewed write lifecycle (src/reviewed-families.ts). */
 export const tiktokSmartPlusAdgroupFamily: ReviewedFamily = defineFamily({
   name: 'tiktok_smart_plus_adgroups',
@@ -1262,6 +1297,9 @@ export const tiktokSmartPlusAdgroupFamily: ReviewedFamily = defineFamily({
     ];
   },
   impact: tiktokSmartPlusAdgroupImpact,
+  // 40118 on multiple location selection or on choosing the TikTok account of a direct message group says what to ask TikTok (r25-m4b-smartlead).
+  safeError: leadSafeError,
+  safeOutcome: leadSafeOutcome,
   outcome: (plan, result) => {
     const d = responseData(result);
     return d.code === 0 && !!tiktokSmartPlusAdgroupId(d);

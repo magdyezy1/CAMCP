@@ -176,13 +176,16 @@ const reviewHooks = (gateway: unknown): WriteReviewHooks | undefined => provider
  * their SHA-256) stands for. Three events of one review each carry the plan, and 3,000 operations are a 700 KB row in a hash chain. Any other
  * plan is kept whole, as it was.
  */
-const auditedPlan = (plan: CompiledRequest): CompiledRequest =>
-  plan.treeBuild
+const auditedPlan = (plan: CompiledRequest): CompiledRequest => {
+  const kept: CompiledRequest = plan.treeBuild
     ? {
         ...plan,
         body: {operations: plan.treeBuild.operations + ' operations, SHA-256 ' + plan.treeBuild.operations_sha256},
       }
     : plan;
+  // A provider that shows its request with a value hidden or made safe (a business phone number, a place action link) keeps it so in the audit row too.
+  return (reviewHooks(plan.gateway)?.shownRequest?.(kept) ?? kept) as CompiledRequest;
+};
 /** The state a review read, as its audit row keeps it: whole, but for a built plan's, which a size and a hash stand for. */
 const auditedState = (plan: CompiledRequest, state: unknown): unknown => {
   if (!plan.treeBuild) return state;

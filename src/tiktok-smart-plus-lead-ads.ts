@@ -1,6 +1,6 @@
 import {MirrorError} from './errors.js';
 import {assertTiktokPhoneInfo, maskedPhone, tiktokLeadDestination} from './tiktok-smart-plus-adgroups.js';
-import type {JsonObject} from './types.js';
+import type {CompiledRequest, JsonObject} from './types.js';
 
 /**
  * Smart+ lead generation ads for each destination (package r25-m4b-smartlead; matrix A8's `auto_message_list`, `phone_info` and
@@ -228,9 +228,7 @@ export function leadAdPrerequisites(b: JsonObject, group: JsonObject, data: Json
   // The welcome message the ad names exists for the advertiser and was not rejected.
   if (d === 'direct_message') {
     const id = (b.auto_message_list as JsonObject[])[0]!.auto_message_id as string;
-    const rows = data
-      .flatMap(x => [x.list, x.auto_message_list])
-      .flatMap(l => (Array.isArray(l) ? l : [])) as JsonObject[];
+    const rows = data.flatMap(x => (Array.isArray(x.auto_messages) ? x.auto_messages : [])) as JsonObject[];
     const row = rows.find(r => obj(r) && String(r.auto_message_id) === id);
     if (!row)
       throw new MirrorError(
@@ -240,7 +238,7 @@ export function leadAdPrerequisites(b: JsonObject, group: JsonObject, data: Json
           auto_message_id: id,
         },
       );
-    if (row.audit_status === 'REJECTED')
+    if (row.rejected === true)
       invalid('auto_message_list', 'Welcome message ' + id + ' was rejected in review and cannot be used.');
   }
 }
@@ -292,4 +290,61 @@ export function leadAdProjection(out: JsonObject, row: JsonObject): void {
         : {},
     };
   }
+}
+/**
+ * The state read of a welcome message: TikTok confirms success and lists the messages of the advertiser (`list` in the page's table and
+ * `auto_message_list` in its example, so either holds them). Whether the message the ad names is among them is the prerequisites' to say.
+ */
+export function validateTiktokAutoMessageState(read: CompiledRequest, data: JsonObject): boolean {
+  if (read.path !== autoMessagePath) return false;
+  const rows = obj(data.data)
+    ? Array.isArray(data.data.list)
+      ? data.data.list
+      : data.data.auto_message_list
+    : undefined;
+  if (data.code !== 0 || !Array.isArray(rows))
+    throw new MirrorError('STATE_READ_FAILED', 'TikTok state must confirm success and contain its welcome messages.');
+  return true;
+}
+/**
+ * The request of a lead create as a review shows it and its audit row keeps it (the adapter's `shownRequest`; the plan itself, which is sent, is
+ * untouched): each `phone_info` holds its number masked but for the last four digits, so the approver can check which number it is and no review,
+ * audit row or log carries the whole number (the owner's O4, 2026-11-29). A request with no `phone_info` is returned as it is.
+ */
+export function tiktokShownRequest(plan: CompiledRequest): unknown {
+  const mask = (v: unknown): unknown => {
+    if (Array.isArray(v)) return v.map(mask);
+    if (!obj(v)) return v;
+    return Object.fromEntries(
+      Object.entries(v).map(([k, x]) => [
+        k,
+        k === 'phone_info' && obj(x) && x.phone_number !== undefined
+          ? {...x, phone_number: maskedPhone(x.phone_number)}
+          : mask(x),
+      ]),
+    );
+  };
+  return obj(plan.body) && JSON.stringify(plan.body).includes('"phone_info"') ? {...plan, body: mask(plan.body)} : plan;
+}
+/**
+ * What a review keeps of the welcome messages a read returned: each ID and whether TikTok rejected it. The review state drops `audit_status` by name (it
+ * moves by itself, src/tiktok-adapter.ts `tiktokReviewVolatile`), so a gate that needs it keeps it as this fact, which does not move when a message
+ * goes from AUDITING to PASS.
+ */
+export function tiktokAutoMessageState(read: CompiledRequest, d: JsonObject): JsonObject | undefined {
+  if (read.path !== autoMessagePath || !obj(d.data)) return undefined;
+  const rows = Array.isArray(d.data.list)
+    ? d.data.list
+    : Array.isArray(d.data.auto_message_list)
+      ? d.data.auto_message_list
+      : undefined;
+  if (!rows) return undefined;
+  return {
+    data: {
+      auto_messages: rows
+        .filter((r: JsonObject) => obj(r))
+        .map((r: JsonObject) => ({auto_message_id: String(r.auto_message_id), rejected: r.audit_status === 'REJECTED'}))
+        .sort((a: JsonObject, b: JsonObject) => (a.auto_message_id < b.auto_message_id ? -1 : 1)),
+    },
+  };
 }
