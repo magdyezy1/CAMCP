@@ -335,6 +335,8 @@ function fixture(over = {}) {
         });
       }
       if (path === '/v26.0/act_123/advideos') return Response.json({data: state.videos.map(id => ({id}))});
+      if (path === '/v26.0/777' && state.setRead)
+        return Response.json(state.setRead.body, {status: state.setRead.status});
       if (path === '/v26.0/777') return Response.json({id: '777', product_catalog: {id: state.setCatalog}});
       if (path === '/v26.0/' + state.setCatalog)
         return Response.json({id: state.setCatalog, business: {id: state.catalogBusiness}});
@@ -539,6 +541,41 @@ test('end to end: a Graph answer that may have applied the write stays uncertain
       const r = await f.execute(p);
       assert.notEqual(r.error?.details?.submission, 'rejected', JSON.stringify(refuse));
       assert.equal(f.sent.length >= 1, true);
+    } finally {
+      f.store.close();
+    }
+  }
+});
+
+// r25-fr-meta-fix C: a product set Meta cannot find (Graph 100/33 on the state read) is AMCP's own refusal.
+test('end to end: a nonexistent product set is STATE_TARGET_MISMATCH on product_set_id; any other read error stays as it was', async () => {
+  const gone = fixture();
+  try {
+    gone.state.setRead = {
+      status: 400,
+      body: {error: {message: 'Unsupported get request', type: 'GraphMethodException', code: 100, error_subcode: 33}},
+    };
+    const r = await gone.prepare(catalogBody());
+    assert.equal(r.success, false);
+    assert.equal(r.error.code, 'STATE_TARGET_MISMATCH', JSON.stringify(r).slice(0, 600));
+    assert.equal(r.error.details.field, 'product_set_id');
+    assert.match(r.error.message, /not found for this ad account’s business/);
+    assert.equal(gone.sent.length, 0);
+  } finally {
+    gone.store.close();
+  }
+  for (const setRead of [
+    {status: 400, body: {error: {message: 'Invalid parameter', type: 'OAuthException', code: 100}}},
+    {status: 400, body: {error: {message: 'Unknown', type: 'OAuthException', code: 1}}},
+    {status: 500, body: {error: {message: 'Down', type: 'OAuthException', code: 100, error_subcode: 33}}},
+  ]) {
+    const f = fixture();
+    try {
+      f.state.setRead = setRead;
+      const r = await f.prepare(catalogBody());
+      assert.equal(r.success, false);
+      assert.notEqual(r.error.code, 'STATE_TARGET_MISMATCH', JSON.stringify(setRead));
+      assert.equal(f.sent.length, 0);
     } finally {
       f.store.close();
     }

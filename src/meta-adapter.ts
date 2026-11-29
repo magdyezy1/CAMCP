@@ -11,7 +11,6 @@ import type {
 import type {CompiledRequest, Connection, JsonObject} from './types.js';
 import type {ReviewVolatile} from './review-state-core.js';
 import {flatResourceTelemetry} from './review-flat-telemetry.js';
-import {metaRejectionIsNonApplied} from './meta-write-rejection.js';
 import type {Store} from './store.js';
 import type {TransportResult} from './transport.js';
 // The write-shape and state refusals keep the write stages' own helper (src/write-common.ts).
