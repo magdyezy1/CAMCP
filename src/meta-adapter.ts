@@ -31,6 +31,12 @@ import {accountListCall, normalizeAccount} from './account-id.js';
 import {metaAdLibraryRead} from './meta-ad-library-contract.js';
 import {assertMetaLabelScope, metaLabelIdentities} from './meta-label-writes.js';
 import {
+  authorizeMetaCatalogRead,
+  metaCatalogRefusal,
+  metaCatalogRoute,
+  observeMetaCatalogs,
+} from './meta-catalog-reads.js';
+import {
   authorizeMetaDatasetRead,
   authorizeMetaPixelNodeRead,
   metaDatasetRead,
@@ -184,6 +190,7 @@ export function validateMetaAccountList(plan: CompiledRequest): void {
 /** Meta's ownership learning from a successful account-scoped read or an exact identity proof. */
 function observeMeta(plan: CompiledRequest, connection: Connection, id: string, data: unknown, store: Store) {
   observeMetaPixels(plan, connection, id, data, store);
+  observeMetaCatalogs(plan, connection, id, data, store);
   const d = data as JsonObject;
   const probe = plan.nested ? metaAdIdentityRead(plan) : undefined;
   if (probe) {
@@ -421,6 +428,14 @@ export const metaHooks: ProviderHooks = Object.freeze({
         claims: (p: CompiledRequest) => metaDatasetRead(p) !== undefined,
         authorize: authorizeMetaDatasetRead,
       }),
+      // The business, catalog and product-set reads of the account's own business (r25-meta-catalog-reads): namespaced keys the
+      // guard's own reads taught, so it claims only its exact action names and no pixel, node or write route.
+      Object.freeze({
+        name: 'meta_catalog_read',
+        stage: 'before_families' as const,
+        claims: (p: CompiledRequest) => metaCatalogRoute(p) !== undefined,
+        authorize: authorizeMetaCatalogRead,
+      }),
       // The pixel node (r25-field2-access, B1; the lead's decision D5): the list that opens a pixel's aggregates opens its
       // node for the six pinned fields; its action and path are not the aggregate routes', so the claims stay disjoint.
       Object.freeze({
@@ -461,6 +476,8 @@ export const metaHooks: ProviderHooks = Object.freeze({
             },
           },
         ];
+      // The catalog reads start from the account's business (r25-meta-catalog-reads); the refusal's message names the rest of the chain.
+      if (metaCatalogRefusal(template)) return [call('meta_ad_account_id_get', {query: {fields: 'id,business{id}'}})];
       if (!/^\/v[^/]+\/\d+(?:\/|$)/.test(path)) return [];
       // A typed action names its object's type in its route ({campaign_id}, {ad_set_id}...), so one list read
       // establishes its ownership (MCP-09); a bare ID of unknown type still offers each candidate list.
@@ -471,6 +488,7 @@ export const metaHooks: ProviderHooks = Object.freeze({
           : ['meta_campaign_list', 'meta_adset_list', 'meta_ad_list', 'meta_creative_list', 'meta_custom_audience_list']
       ).map(a => call(a, {query: {fields: 'id'}}));
     },
+    ownershipRefusal: metaCatalogRefusal,
     observe: observeMeta,
     // Meta object IDs are global: a creation on an account edge is owned by that account unless it names another.
     observeCreated(plan: CompiledRequest, connection: Connection, id: string, d: JsonObject, store: Store) {

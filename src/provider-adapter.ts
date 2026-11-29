@@ -434,6 +434,8 @@ export interface ScopeHooks {
     template: string | undefined,
     call: ScopeCallBuilder,
   ): ScopeCall[];
+  /** The field and the message a RESOURCE_SCOPE_REQUIRED refusal of a route adds (r25-meta-catalog-reads); undefined for any other route. */
+  ownershipRefusal?(template: string | undefined): {field: string; message: string} | undefined;
   /** Learns resource ownership from a successful account-scoped read, which ScopeGuard.observe has authorized. */
   observe?(plan: CompiledRequest, connection: Connection, account: string, data: unknown, store: Store): void;
   /** Learns ownership of what a verified, successful creation made; never from caller-supplied data. */
