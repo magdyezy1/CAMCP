@@ -59,7 +59,8 @@ test('each provider declares its own projections, frozen', () => {
       // Criteo gained a review declaration of the table alone.
       google_ads_native_action: ['snapshot', 'verification', 'observed', 'verificationVersion', 'volatile'],
       google_business_native_action: ['volatile'],
-      meta_native_action: ['verification', 'volatile'],
+      // r25-fr-meta-creatives: Meta also declares observed, the canonical asset_feed_spec read-back hook.
+      meta_native_action: ['verification', 'volatile', 'observed'],
       // r25-m0-t1 (T1): TikTok also declares the advertiser read an amcp_media upload keeps the state of (accountState).
       // r25-m1-hash (L5-01): `identity` keeps the read of an ACCOUNT to its identity, whichever family built it: X's,
       // LinkedIn's and DV360's. A parent is a target (S2-1): TikTok declares no `identity`, X's answers for the account only.
