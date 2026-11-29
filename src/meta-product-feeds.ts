@@ -1,5 +1,5 @@
 import {stable} from './security.js';
-import type {CompiledRequest, Connection, JsonObject} from './types.js';
+import type {CompiledRequest, Connection, DeclaredOperation, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {metaPrefix, metaRoute} from './meta-version.js';
@@ -558,6 +558,13 @@ export function metaProductFeedObserved(_read: CompiledRequest, data: JsonObject
   return {feed: rest};
 }
 
+export function metaProductFeedDeleteTarget(plan: CompiledRequest, state?: unknown[]): DeclaredOperation | undefined {
+  const first = state?.[0];
+  return metaProductFeedKind(plan) === 'delete'
+    ? metaCatalogDeleteOperation('product feed', idOf(plan), object(first) ? first.feed : undefined)
+    : undefined;
+}
+
 /** Registers this family with the reviewed write lifecycle (src/reviewed-families.ts). */
 export const metaProductFeedFamily: ReviewedFamily = defineFamily({
   name: 'meta_product_feeds',
@@ -573,12 +580,7 @@ export const metaProductFeedFamily: ReviewedFamily = defineFamily({
   prerequisites: metaProductFeedPrerequisites,
   impact: metaProductFeedImpact,
   // A feed has no status of its own: the deletion's reason names the feed only (r25-meta-catalog-answers).
-  operation: (plan, state) => {
-    const first = state?.[0];
-    return metaProductFeedKind(plan) === 'delete'
-      ? metaCatalogDeleteOperation('product feed', idOf(plan), object(first) ? first.feed : undefined)
-      : undefined;
-  },
+  operation: metaProductFeedDeleteTarget,
   outcome: metaProductFeedOutcome,
   verification: metaProductFeedVerification,
   observed: metaProductFeedObserved,
