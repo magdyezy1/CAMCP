@@ -109,21 +109,23 @@ export function metaCatalogRoute(p: CompiledRequest): {kind: MetaCatalogKind; id
     (p.origin && p.origin !== 'https://graph.facebook.com')
   )
     return;
-  const m = metaRoute('([1-9][0-9]{0,31})/([a-z_]+)$').exec(p.path);
-  if (!m) return;
+  const [, id = '', edge = ''] = metaRoute('([1-9][0-9]{0,31})/([a-z_]+)$').exec(p.path) ?? [];
+  if (!id) return;
   for (const kind of Object.keys(kinds) as MetaCatalogKind[])
     if (
-      (kinds[kind].edges as readonly string[]).includes(m[2]) &&
-      p.action === 'meta_' + kinds[kind].action + '_id_' + m[2] + '_get'
+      (kinds[kind].edges as readonly string[]).includes(edge) &&
+      p.action === 'meta_' + kinds[kind].action + '_id_' + edge + '_get'
     )
-      return {kind, id: m[1], edge: m[2]};
+      return {kind, id, edge};
   return;
 }
 /** True when `fields`, if sent, is a comma-separated list of plain identifiers none of which is an excluded edge. */
 const plainFields = (fields: unknown) =>
   fields === undefined ||
   (typeof fields === 'string' &&
-    fields.split(',').every(f => /^[A-Za-z_][A-Za-z0-9_]*$/.test(f) && !metaCatalogExcludedEdges.includes(f.toLowerCase())));
+    fields
+      .split(',')
+      .every(f => /^[A-Za-z_][A-Za-z0-9_]*$/.test(f) && !metaCatalogExcludedEdges.includes(f.toLowerCase())));
 /** The catalog-data read a request is: its route, with no field that would return another edge inline. */
 export function metaCatalogRead(p: CompiledRequest): {kind: MetaCatalogKind; id: string; edge: string} | undefined {
   return plainFields(p.query.fields) ? metaCatalogRoute(p) : undefined;
@@ -171,9 +173,10 @@ export function observeMetaCatalogs(p: CompiledRequest, c: Connection, account: 
 }
 /** What a refused catalog read says (field and message), from its action's route template; undefined for any other route. */
 export function metaCatalogRefusal(template: string | undefined): {field: string; message: string} | undefined {
-  const m = /^\/v[^/]+\/\{(business_id|product_catalog_id|product_set_id)\}\/([a-z_]+)$/.exec(template ?? '');
-  const kind = (Object.keys(kinds) as MetaCatalogKind[]).find(k => kinds[k].field === m?.[1]);
-  if (!kind || !(kinds[kind].edges as readonly string[]).includes(m![2])) return;
+  const [, param, edge = ''] =
+    /^\/v[^/]+\/\{(business_id|product_catalog_id|product_set_id)\}\/([a-z_]+)$/.exec(template ?? '') ?? [];
+  const kind = (Object.keys(kinds) as MetaCatalogKind[]).find(k => kinds[k].field === param);
+  if (!kind || !(kinds[kind].edges as readonly string[]).includes(edge)) return;
   return {
     field: kinds[kind].field,
     message:

@@ -477,8 +477,7 @@ export const metaHooks: ProviderHooks = Object.freeze({
           },
         ];
       // The catalog reads start from the account's business (r25-meta-catalog-reads); the refusal's message names the rest of the chain.
-      if (metaCatalogRefusal(template))
-        return [call('meta_ad_account_id_get', {query: {fields: 'id,business{id}'}})];
+      if (metaCatalogRefusal(template)) return [call('meta_ad_account_id_get', {query: {fields: 'id,business{id}'}})];
       if (!/^\/v[^/]+\/\d+(?:\/|$)/.test(path)) return [];
       // A typed action names its object's type in its route ({campaign_id}, {ad_set_id}...), so one list read
       // establishes its ownership (MCP-09); a bare ID of unknown type still offers each candidate list.

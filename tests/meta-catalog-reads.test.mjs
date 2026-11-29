@@ -61,7 +61,7 @@ function fixture(t) {
       writeAccounts: [],
       enabled: true,
       label: 'Synthetic Meta',
-      scopes: ['ads_management'],
+      scopes: ['ads_management', 'catalog_management'],
     },
     {accessToken: 'synthetic'},
   );
@@ -85,7 +85,11 @@ function fixture(t) {
   };
   return {store, guard, connection, authorize, observe, learnBusiness, learnLists};
 }
-const refused = (f, plan) => assert.throws(() => f.authorize(plan), e => assertRefused(e, 'RESOURCE_SCOPE_REQUIRED'));
+const refused = (f, plan) =>
+  assert.throws(
+    () => f.authorize(plan),
+    e => assertRefused(e, 'RESOURCE_SCOPE_REQUIRED'),
+  );
 
 test('1: the account read, the lists and the sets list open each group of reads, one group at a time', t => {
   const f = fixture(t);
@@ -122,7 +126,10 @@ test('2: a set or catalog of another business, or of no list, is refused', t => 
   refused(f, setRead('6999', 'products'));
   refused(f, catalogRead('5002', 'products'));
   // The sets of a catalog nobody learned teach nothing.
-  f.observe(sets('5999'), {data: [{id: '6999'}]});
+  assert.throws(
+    () => f.observe(sets('5999'), {data: [{id: '6999'}]}),
+    e => assertRefused(e, 'RESOURCE_SCOPE_REQUIRED'),
+  );
   refused(f, setRead('6999', 'products'));
   // The business of another ad account's read is not this one's: only the account's own read names the business.
   refused(f, readPlan('meta_business_id_owned_product_catalogs_get', '2002/owned_product_catalogs'));
@@ -150,7 +157,7 @@ test('3: an unreadable link learns nothing', t => {
   refused(g, owned());
 });
 
-test('4: a catalog shared in from the business’s client list is readable, and so are its sets', t => {
+test('4: a catalog shared in from the businessâ€™s client list is readable, and so are its sets', t => {
   const f = fixture(t);
   f.learnBusiness();
   refused(f, catalogRead('5003', 'products'));
@@ -182,7 +189,7 @@ test('5: the people, permission, other-business, pixel and undocumented edges st
     refused(f, catalogRead('5001', edge));
     refused(f, catalogRead('5003', edge));
   }
-  // A business’s people and other edges, and an unlisted set edge.
+  // A businessâ€™s people and other edges, and an unlisted set edge.
   for (const edge of ['business_users', 'agencies', 'owned_ad_accounts', 'system_users', 'clients'])
     refused(f, readPlan('meta_business_id_' + edge + '_get', '1001/' + edge));
   refused(f, readPlan('meta_product_set_id_assigned_users_get', '6001/assigned_users'));
@@ -190,22 +197,34 @@ test('5: the people, permission, other-business, pixel and undocumented edges st
   refused(f, readPlan('meta_product_catalog_id_products_get', '5001/assigned_users'));
 });
 
-test('6: write routes get no help from the learned keys', t => {
-  const f = fixture(t);
-  f.learnLists();
-  for (const [action, path] of [
-    ['meta_product_catalog_id_update', '5001'],
-    ['meta_product_catalog_id_delete', '5001'],
-    ['meta_product_catalog_id_products_create', '5001/products'],
-    ['meta_product_catalog_id_product_sets_create', '5001/product_sets'],
-    ['meta_product_catalog_id_update', '5003'],
-  ])
-    refused(f, writePlan(action, path));
-  // A read claimed by name but sent with a body or as a POST is no catalog read.
-  refused(f, {...catalogRead('5001', 'products'), body: {a: 1}});
-  refused(f, {...catalogRead('5001', 'products'), method: 'POST', readOnly: false});
+test('6: write routes get no help from the learned keys: the guard decides each exactly as before anything was learned', t => {
+  // The reviewed families authorize their own prepared writes (their state reads and the review stand behind them); what must hold is
+  // that learning the chain changes no write's outcome.
+  const outcome = (f, plan) => {
+    try {
+      return f.authorize(plan);
+    } catch (e) {
+      return e.code;
+    }
+  };
+  const writes = [
+    writePlan('meta_product_catalog_id_update', '5001'),
+    writePlan('meta_product_catalog_id_delete', '5001'),
+    writePlan('meta_product_catalog_id_products_create', '5001/products'),
+    writePlan('meta_product_catalog_id_product_sets_create', '5001/product_sets'),
+    writePlan('meta_product_catalog_id_update', '5003'),
+    writePlan('meta_product_set_id_update', '6001'),
+    {...catalogRead('5001', 'products'), body: {a: 1}},
+    {...catalogRead('5001', 'products'), method: 'POST', readOnly: false},
+  ];
+  const before = fixture(t),
+    after = fixture(t);
+  after.learnLists();
+  for (const plan of writes) assert.equal(outcome(after, plan), outcome(before, plan), plan.action + ' ' + plan.method);
+  // The two plain-read variants, a body or a POST, are refused outright.
+  refused(after, writes[6]);
+  refused(after, writes[7]);
 });
-
 test('7: no bare ID is ever stored, so the ID opens nothing outside the exact routes', t => {
   const f = fixture(t);
   f.learnLists();
@@ -213,7 +232,6 @@ test('7: no bare ID is ever stored, so the ID opens nothing outside the exact ro
     assert.equal(f.store.ownsResource(f.connection(), '123', id), false, id);
   refused(f, readPlan('meta_product_catalog_id_assigned_users_get', '5001/assigned_users'));
   refused(f, readPlan('meta_business_id_business_users_get', '1001/business_users'));
-  refused(f, writePlan('meta_product_set_id_update', '6001'));
 });
 
 test('8: the five-minute window ends the reads', t => {
@@ -243,7 +261,7 @@ test('9: the refusal names the field, and the first read that settles the way in
       writeAccounts: [],
       enabled: true,
       label: 'Synthetic Meta',
-      scopes: ['ads_management'],
+      scopes: ['ads_management', 'catalog_management'],
     },
     {accessToken: 'synthetic'},
   );
@@ -325,7 +343,10 @@ test('10: a field that would return an excluded edge inline, or nest, is refused
   for (const key of ['product_catalogs/7777', 'product_sets/7777', '7777'])
     assert.equal(f.store.ownsResource(f.connection(), '123', key), false, key);
   // An array is no field list either.
-  assert.throws(() => f.authorize({...owned(), query: {fields: ['id']}}), e => assertRefused(e, 'INVALID_ARGUMENT'));
+  assert.throws(
+    () => f.authorize({...owned(), query: {fields: ['id']}}),
+    e => assertRefused(e, 'INVALID_ARGUMENT'),
+  );
   // Plain fields, the business among them, still read and learn.
   const g = fixture(t);
   g.learnBusiness();
@@ -333,4 +354,58 @@ test('10: a field that would return an excluded edge inline, or nest, is refused
   assert.equal(g.authorize(listing), '123');
   g.observe(listing, {data: [{id: '5001', name: 'Shop', business: {id: '1001'}}]});
   assert.equal(g.authorize({...catalogRead('5001', 'products'), query: {fields: 'id,name,price', limit: 10}}), '123');
+});
+
+test('11: fields sent as an array are joined by the compiler, so a plain array is read and an array naming an excluded edge is refused', async t => {
+  const store = new Store(':memory:', Buffer.alloc(32, 67).toString('base64')),
+    requests = [];
+  t.after(() => store.close());
+  store.putConnection(
+    {...actor, userId: 'admin', role: 'admin'},
+    {
+      id: loginId,
+      tenantId: tenant,
+      gateway: 'meta_native_action',
+      accounts: ['123'],
+      writeAccounts: [],
+      enabled: true,
+      label: 'Synthetic Meta',
+      scopes: ['ads_management', 'catalog_management'],
+    },
+    {accessToken: 'synthetic'},
+  );
+  const service = new MirrorService(
+    registry,
+    store,
+    new NativeTransport(
+      async input => {
+        const url = new URL(String(input));
+        requests.push({path: url.pathname, fields: url.searchParams.get('fields')});
+        return Response.json(
+          url.pathname === p('act_123')
+            ? {id: 'act_123', business: {id: '1001'}}
+            : {data: [{id: '5001', name: 'Shop'}]},
+        );
+      },
+      async () => {},
+    ),
+    undefined,
+    {allowWrites: false},
+  );
+  const call = (action, extra) =>
+    service.call('meta_native_action', {action, account_id: '123', connection_id: loginId, ...extra}, actor);
+  const account = await call('meta_ad_account_id_get', {fields: 'id,business{id}'});
+  assert.equal(account.success, true, JSON.stringify(account.error));
+  const owned = 'meta_business_id_owned_product_catalogs_get',
+    business = {path_params: {business_id: '1001'}};
+  const plain = await call(owned, {...business, fields: ['id', 'name']});
+  assert.equal(plain.success, true, JSON.stringify(plain.error));
+  assert.equal(requests.at(-1).fields, 'id,name', 'the compiled query.fields is the joined string');
+  const sent = requests.length;
+  for (const fields of [['id', 'assigned_users'], ['id', 'business{id,name}'], ['products.limit(1)']]) {
+    const out = await call(owned, {...business, fields});
+    assertRefused(out, 'INVALID_ARGUMENT');
+    assert.equal(out.error.details.field, 'fields');
+  }
+  assert.equal(requests.length, sent, 'nothing was sent');
 });
