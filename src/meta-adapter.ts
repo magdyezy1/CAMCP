@@ -66,7 +66,7 @@ import {metaAdSetAudienceChoice} from './meta-contracts.js';
 import {metaCreativeCreate, metaCreativeState} from './meta-creative-state.js';
 import {metaOperation, metaStateReads} from './meta-state-reads.js';
 import {metaCreativeImpact} from './meta-creative-features.js';
-import {canonicalAssetFeedSpec, metaCreativeStoredName} from './meta-creative-assets.js';
+import {canonicalAssetFeedSpec, metaCreativeStoredLinks, metaCreativeStoredName} from './meta-creative-assets.js';
 import {metaActivationGates, metaActivationRecord, metaActivationSteps} from './meta-recipe-activation.js';
 import {metaPreflight} from './meta-preflight.js';
 import type {MutationResponse} from './provider-adapter.js';
@@ -227,6 +227,8 @@ function observeMeta(plan: CompiledRequest, connection: Connection, id: string, 
 
 /** The name a creative write sent, by its verification read (the read object is the key its read-back is shaped by). */
 const sentCreativeNames = new WeakMap<CompiledRequest, string>();
+/** The object_story_spec a creative write sent, by its verification read: a bare-origin link Meta reads back with "/" is the sent link. */
+const sentCreativeStories = new WeakMap<CompiledRequest, JsonObject>();
 /** The read that shows a Meta write took effect: its node, read back with the fields the write sent. */
 function metaVerification(
   plan: CompiledRequest,
@@ -257,6 +259,8 @@ function metaVerification(
   // Meta appends its own suffix to a stored creative name (r25-fr-meta-fix F); the rename gets the same rule as a precaution.
   if ((creative || /^meta_creative(_id)?_update$/.test(plan.action)) && typeof expected.name === 'string')
     sentCreativeNames.set(verifyRead, expected.name);
+  if (creative && expected.object_story_spec && typeof expected.object_story_spec === 'object')
+    sentCreativeStories.set(verifyRead, expected.object_story_spec);
   return [
     {
       read: verifyRead,
@@ -391,6 +395,9 @@ export const metaHooks: ProviderHooks = Object.freeze({
       const sent = sentCreativeNames.get(read);
       if (sent !== undefined && Object.hasOwn(data, 'name'))
         data = {...data, name: metaCreativeStoredName(sent, data.name)};
+      const story = sentCreativeStories.get(read);
+      if (story !== undefined && Object.hasOwn(data, 'object_story_spec'))
+        data = {...data, object_story_spec: metaCreativeStoredLinks(story, data.object_story_spec)};
       return data.asset_feed_spec && typeof data.asset_feed_spec === 'object'
         ? {...data, asset_feed_spec: canonicalAssetFeedSpec(data.asset_feed_spec)}
         : data;

@@ -455,6 +455,47 @@ export function metaCreativeStoredName(sent: unknown, read: unknown): unknown {
   return m && m[1] === sent ? sent : read;
 }
 
+/** Whether two URLs differ only by an empty path against "/" (RFC 3986 6.2.3, http and https); equal URLs are not "differ". */
+const emptyPathOnly = (a: string, b: string): boolean => {
+  try {
+    const x = new URL(a),
+      y = new URL(b);
+    if (!/^https?:$/.test(x.protocol) || x.protocol !== y.protocol) return false;
+    const bare = (u: string, url: URL) => url.pathname === '/' && !u.slice(url.origin.length).startsWith('/');
+    return (
+      x.origin === y.origin &&
+      x.search === y.search &&
+      x.hash === y.hash &&
+      (bare(a, x) ? y.pathname === '/' : bare(b, y) && x.pathname === '/')
+    );
+  } catch {
+    return false;
+  }
+};
+/**
+ * Meta reads a bare-origin link back with a "/" (the lead's live check of 2026-11-29: "https://a.com" came back
+ * "https://a.com/"). In a creative's story links (link, and call_to_action.value.link, of template_data, link_data and
+ * video_data) a read-back link that differs from the sent one only by that is returned as sent; any other difference stays.
+ */
+export function metaCreativeStoredLinks(sent: unknown, read: unknown): unknown {
+  if (!isObject(sent) || !isObject(read)) return read;
+  const same = (s: unknown, r: unknown) =>
+    typeof s === 'string' && typeof r === 'string' && emptyPathOnly(s, r) ? s : r;
+  const out: JsonObject = {...read};
+  for (const part of ['template_data', 'link_data', 'video_data']) {
+    const s = sent[part],
+      r = read[part];
+    if (!isObject(s) || !isObject(r)) continue;
+    const p: JsonObject = {...r};
+    if (Object.hasOwn(r, 'link')) p.link = same(s.link, r.link);
+    const sv = isObject(s.call_to_action) && isObject(s.call_to_action.value) ? s.call_to_action.value : undefined,
+      rc = r.call_to_action;
+    if (sv && isObject(rc) && isObject(rc.value) && Object.hasOwn(rc.value, 'link'))
+      p.call_to_action = {...rc, value: {...rc.value, link: same(sv.link, rc.value.link)}};
+    out[part] = p;
+  }
+  return out;
+}
 /** Every image hash and video ID the spec names, for the ownership reads. */
 export function metaFeedAssetIds(feed: JsonObject): {hashes: string[]; videos: string[]} {
   return {
