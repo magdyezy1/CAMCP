@@ -37,8 +37,18 @@ import {metaRoute} from './meta-version.js';
  * before ownership is looked at, as the pixel reads refuse theirs (src/meta-dataset-scope.ts).
  */
 const gateway = 'meta_native_action';
-/** Every excluded edge of the table above; a field of this name would return it inline. */
+/**
+ * Every excluded edge of the table above, and the Product Catalog edge agencies that no action routes; a field of this name would return it inline.
+ * Meta's Fields and Edges tables (read 2026-11-29): https://developers.facebook.com/docs/marketing-api/reference/product-catalog/ (fields id,
+ * business, checkout_urls, da_display_settings, default_image_url, fallback_image_url, feed_count, is_catalog_segment, is_local_catalog, name,
+ * product_count, vertical: none names a person; edges agencies, assigned_users, collaborative_ads_share_settings, data_sources,
+ * external_event_sources are excluded here) and https://developers.facebook.com/docs/marketing-api/reference/product-item/ (85 fields, none a
+ * person but capabilities_disabled_by_user; product_catalog and product_feed return nodes with their default fields). The Product Set page
+ * has no reachable reference (HTTP 404), so a name pattern backs the list (personOrAccountField).
+ * business and owner_business stay readable: other businesses' catalog ownership is visible by the owner's acceptance.
+ */
 export const metaCatalogExcludedEdges: readonly string[] = Object.freeze([
+  'agencies',
   'assigned_users',
   'user_tasks',
   'connected_businesses',
@@ -119,13 +129,20 @@ export function metaCatalogRoute(p: CompiledRequest): {kind: MetaCatalogKind; id
       return {kind, id, edge};
   return;
 }
-/** True when `fields`, if sent, is a comma-separated list of plain identifiers none of which is an excluded edge. */
+/** Belt and braces: a field whose name suggests a user, agency, ad account, share settings, permission or access is refused, listed or not. */
+const personOrAccountField = /user|agenc|ad_account|share_setting|permission|access/i;
+/** True when `fields`, if sent, is a comma-separated list of plain identifiers, none an excluded edge or matching the pattern above. */
 const plainFields = (fields: unknown) =>
   fields === undefined ||
   (typeof fields === 'string' &&
     fields
       .split(',')
-      .every(f => /^[A-Za-z_][A-Za-z0-9_]*$/.test(f) && !metaCatalogExcludedEdges.includes(f.toLowerCase())));
+      .every(
+        f =>
+          /^[A-Za-z_][A-Za-z0-9_]*$/.test(f) &&
+          !metaCatalogExcludedEdges.includes(f.toLowerCase()) &&
+          !personOrAccountField.test(f),
+      ));
 /** The catalog-data read a request is: its route, with no field that would return another edge inline. */
 export function metaCatalogRead(p: CompiledRequest): {kind: MetaCatalogKind; id: string; edge: string} | undefined {
   return plainFields(p.query.fields) ? metaCatalogRoute(p) : undefined;

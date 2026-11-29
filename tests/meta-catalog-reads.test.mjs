@@ -314,6 +314,12 @@ test('10: a field that would return an excluded edge inline, or nest, is refused
   f.learnLists();
   const bad = [
     'id,assigned_users',
+    'id,agencies',
+    'id,agency_collaborative_ads_share_settings',
+    'id,capabilities_disabled_by_user',
+    'id,Creator_User',
+    'id,ad_account_x',
+    'id,access_token',
     'id,user_tasks',
     'ASSIGNED_USERS',
     'business{id,name}',
