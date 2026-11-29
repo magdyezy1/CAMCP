@@ -91,6 +91,8 @@ export function approvalRoom(run: JsonObject): number {
   return planViewBudget - size(view) + 2;
 }
 const distinctShown = 5;
+/** The accounts a rolled row of the summary names; the rest are counted. */
+const rolledAccounts = 40;
 /** The rows of what a step changes that it lists: an edit lists more than a create, which sets many fields of an object that does not exist yet. */
 export const changesShown = 12;
 export const createChangesShown = 4;
@@ -390,7 +392,9 @@ export function approvalSummary(
   // in the account's currency after it is signed (48 bytes at most).
   let cutAll = false;
   const cutSteps: number[] = [],
-    effectsList = () => steps.filter(s => s.effects).map(s => ({step_id: s.id, ...s.effects})),
+    // A rolled row (below) stands for count steps that share its effects.
+    effectsList = () =>
+      steps.filter(s => s.effects).map(s => ({step_id: s.id, ...(s.rolled ? {steps: s.count} : {}), ...s.effects})),
     assemble = (sized = false): JsonObject => {
       const effects = effectsList();
       return {
@@ -413,7 +417,10 @@ export function approvalSummary(
           : {}),
         ...(effects.length ? {effects} : {}),
         // The steps whose spend effect this approval shows, once: what spend_change_confirmed given with it covers.
-        ...(spendEffects ? {spend_steps: steps.filter(s => s.spend_effect === true).map(s => s.id)} : {}),
+        // By entry, not by row: a rolled row stands for many steps, and the approval covers each by its id.
+        ...(spendEffects
+          ? {spend_steps: entries.filter((e: Entry) => e.base.spend_effect === true).map((e: Entry) => e.base.id)}
+          : {}),
         // A step that lists fewer rows than it has (`changes_total`), or none (cut), has them all in the read of its own: this call with the step's id. It
         // names no plan and no step, so that two plans that change the same things have the same summary.
         ...(cutAll || steps.some(s => (s.changes_total !== undefined || s.truncated) && !s.all_fields)
@@ -496,6 +503,43 @@ export function approvalSummary(
       cutSteps.splice(0, cutSteps.length, ...had.cut);
     }
   }
+  // A plan of up to 200 steps can be over the bound whatever is cut of each step (r25-m5-engine): the steps are rolled into one row per kind of change, with
+  // the accounts, the money and status values and the count, and one digest of every step's own entry, so that the hash binds what the rows leave out. The
+  // spend steps stay listed by id in spend_steps, and one call reads each step whole (step_fields). Only where it makes the summary fit: a plan that
+  // fits without it keeps its summary and its hash.
+  if (!fits() && steps.length > 1) {
+    const kinds = new Map<string, number[]>();
+    entries.forEach((e: Entry, i: number) => {
+      const key = JSON.stringify([e.base.gateway, e.base.action, e.base.spend_effect ?? null, e.base.effects ?? null]);
+      kinds.set(key, [...(kinds.get(key) ?? []), i]);
+    });
+    const rows = [...kinds.values()].map(members => {
+      const first = (entries[members[0]!] as Entry).base,
+        accountIds = [...new Set(members.map(i => String((entries[i] as Entry).base.account_id)))];
+      return {
+        id: first.id,
+        rolled: true,
+        count: members.length,
+        gateway: first.gateway,
+        action: first.action,
+        ...(accountIds.length === 1 ? {account_id: accountIds[0]} : {}),
+        accounts: accountIds.slice(0, rolledAccounts),
+        accounts_total: accountIds.length,
+        fields_total: members.reduce((n, i) => n + (entries[i] as Entry).fields.length, 0),
+        ...(first.effects ? {effects: first.effects} : {}),
+        ...(first.spend_effect !== undefined ? {spend_effect: first.spend_effect} : {}),
+        truncated: true,
+        aggregates: aggregateFields(members.flatMap(i => (entries[i] as Entry).fields)),
+        rows_digest: fingerprint(
+          members.map(i => [(entries[i] as Entry).base, (entries[i] as Entry).fields, (entries[i] as Entry).changes]),
+        ).slice(0, 16),
+      };
+    });
+    groups.length = 0;
+    cutSteps.length = 0;
+    cutAll = false;
+    steps.splice(0, steps.length, ...rows);
+  }
   const summary = assemble();
   return {...readable(run, summary, accounts), summary_hash: fingerprint(summary)};
 }
@@ -561,7 +605,9 @@ function readable(run: JsonObject, summary: JsonObject, accounts?: ReadonlyMap<s
     ...summary,
     steps,
     ...(groups ? {groups} : {}),
-    ...(listed.size ? {accounts: [...listed.values()]} : {}),
+    // At most 40 accounts are described (r25-m5-engine: a 200-step plan can name 200); the rest are counted.
+    ...(listed.size ? {accounts: [...listed.values()].slice(0, rolledAccounts)} : {}),
+    ...(listed.size > rolledAccounts ? {accounts_total: listed.size} : {}),
   };
 }
 /**

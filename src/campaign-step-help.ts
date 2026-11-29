@@ -18,8 +18,9 @@ export const stepShape =
 
 /** The note of the steps argument in the help of create: the shape of a step, and where its worked example is. */
 export const stepsNote =
-  'create: 1–50 explicit steps, in order' +
+  'create: 1–200 explicit steps, in order' +
   stepShape +
+  ' A step with foreach [{account_id, connection_id, vars?}] becomes one step per entry (ids <id>-1, <id>-2, ...; {{each.name}} takes the entry’s vars).' +
   ' A media step has no gateway: its arguments are the amcp_media prepare inputs and its platform names the gateway. help create returns a worked example (worked_example).';
 
 /** The call that returns the worked example: where every refusal of create that a caller can correct points. */

@@ -10,7 +10,8 @@ import {admin, alice, approve, fixture, tenantId, writes} from './helpers/campai
  * names its ask_mode (never relies on the default). The stand-in of tests/helpers/campaign-run-fixture.mjs sends no request: its
  * `sent` list is what the provider would have received.
  */
-const mode = (f, ask_mode) => saveSpendPolicy(f.store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode}});
+const mode = (f, ask_mode) =>
+  saveSpendPolicy(f.store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode}});
 const ids = ['s1', 's2', 's3'];
 const asEnvelope = f => async (_tool, input, actor) => {
   try {
@@ -20,8 +21,16 @@ const asEnvelope = f => async (_tool, input, actor) => {
   }
 };
 /** One worker turn of the queued job, as src/reporting-overview.ts calls it. */
-const turn = (f, jobId) =>
-  backgroundRunTurn(f.store, asEnvelope(f), tenantId, {...f.store.job(tenantId, jobId).input, __job_id: jobId}, () => {});
+const inputs = new Map();
+const turn = (f, jobId, leaseCheck = () => {}) => {
+  // The worker leases the job and passes its stored input, which holds the authority of the person who queued it (the public job view hides it).
+  if (!inputs.has(jobId)) {
+    const job = f.store.leaseJob(60000);
+    assert.equal(job?.id, jobId);
+    inputs.set(jobId, {...job.input, __job_id: jobId});
+  }
+  return backgroundRunTurn(f.store, asEnvelope(f), tenantId, inputs.get(jobId), leaseCheck);
+};
 const queue = (f, id) => enqueueBackgroundRun(f.store, alice, id);
 const jobs = f => f.store.db.prepare("SELECT count(*) AS n FROM jobs WHERE kind='campaign_run'").get().n;
 
@@ -142,20 +151,22 @@ test('the owner’s write pause ends a turn before the next write: the job waits
   }
 });
 
-test('the person’s access removed: the job ends before it prepares anything', async () => {
+test('the person’s access ended (the worker’s check of the person fails): the job ends before it prepares anything', async () => {
   const f = fixture();
   try {
     mode(f, 'never');
     const id = await f.plan(ids);
     const job = (await f.alice({action: 'run_background', id})).background.job_id;
-    f.store.db.prepare('DELETE FROM workspace_memberships WHERE tenant_id=? AND user_id=?').run(tenantId, 'alice');
-    await assert.rejects(turn(f, job));
+    const ended = () => {
+      throw Object.assign(new Error('Workspace access changed.'), {code: 'MEMBERSHIP_REVOKED'});
+    };
+    await assert.rejects(turn(f, job, ended), e => e.code === 'MEMBERSHIP_REVOKED');
     assert.deepEqual(writes(f), []);
+    assert.equal(f.state.prepares.length, 0);
   } finally {
     f.store.close();
   }
 });
-
 test('a step the run skipped as unchanged counts as settled in the job’s progress and its summary', async () => {
   const f = fixture();
   try {

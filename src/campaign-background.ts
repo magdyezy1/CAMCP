@@ -24,8 +24,8 @@ export const BACKGROUND_TURN_LIMIT = 500;
 const CONTINUES = 'CAMPAIGN_RUN_CONTINUES';
 /** Step states in which an upload still has work to do in the run (not settled, failed, uncertain or processing). */
 const runnable = ['pending', 'review_ready', 'executing'];
-/** Step states in which an upload is settled: read back and verified, or complete. */
-const settledSteps = ['verified', 'verified_with_acceptance', 'complete'];
+/** Step states in which a step is settled, as the plan view counts them: read back and verified (also with acceptance), unchanged since it was reviewed, or complete. */
+const settledSteps = ['verified', 'verified_with_acceptance', 'skipped_unchanged', 'complete'];
 
 /** A plan of independent uploads: every step a media upload with no predecessor, so none waits for another. */
 export function independentUploads(run: JsonObject): boolean {
@@ -194,6 +194,8 @@ export async function backgroundRunTurn(
         steps: steps.length,
         settled: count(settledSteps),
         processing: count(['processing']),
+        // A step whose read-back the provider has not caught up with: the run waits for it and reads it again (r25-m5-engine).
+        verifying: count(['verifying']),
         attention: count(['failed', 'uncertain', 'mismatch']),
         remaining: count(runnable),
       };
@@ -214,9 +216,19 @@ export async function backgroundRunTurn(
       const stopped = out.data?.blocked === true ? 'blocked' : String(out.data?.run?.stopped ?? 'unknown');
       if (stopped === 'complete') return summary(stopped);
       const left = summary(stopped);
-      // Nothing left to move: the rest needs a person (failed or uncertain rows) or the provider (processing).
-      if (!left.remaining) return left;
+      // Nothing left to move: the rest needs a person (failed or uncertain rows) or the provider (processing). A step still verifying is not
+      // nothing: the run reads it again after the wait the stop names, at least a second (r25-m5-engine).
+      if (!left.remaining && !left.verifying) return left;
       if (stopped === 'not_sent') throw continues(Number(out.data?.run?.retry_after_ms) || 5000, 'not_sent');
+      if (stopped === 'waiting')
+        throw continues(
+          Number(
+            out.data?.run?.retry_after_ms ??
+              out.data?.retry_read_after_ms ??
+              out.data?.current?.verification?.retry_read_after_ms,
+          ) || 2000,
+          'waiting',
+        );
       if (['time', 'limit'].includes(stopped)) {
         if (Date.now() - started < BACKGROUND_TURN_MS) continue;
         throw continues(1000, 'turn');

@@ -19,30 +19,35 @@ for (const [name, status] of [
   ['mid-run', i => (i < 120 ? 'verified' : 'pending')],
   ['complete', 'verified'],
 ]) {
-  test('a 200-step plan: the compact view and the approval summary view stay within the budget at ' + name, async () => {
-    const f = snapchatPlan();
-    try {
-      const id = (await createPlan(f, squadPlan(200))).data.id;
-      stateOf(f, id, status);
-      const view = await f.call('amcp_campaign', {action: 'get', id});
-      assert.equal(view.success, true, JSON.stringify(view).slice(0, 400));
-      assert.ok(bytes(view) <= envelope, 'get: ' + bytes(view));
-      const shown = await f.call('amcp_campaign', {action: 'approval_summary', id});
-      assert.equal(shown.success, true, JSON.stringify(shown).slice(0, 400));
-      assert.ok(bytes(shown) <= envelope, 'approval_summary: ' + bytes(shown));
-      assert.match(shown.data.approval.summary_hash, /^[0-9a-f]{64}$/);
-      // The summary names every step it covers: the spend steps are listed whole, and the rest is bound by the plan_hash.
-      assert.equal(shown.data.approval.plan_hash, view.data.plan_hash);
-    } finally {
-      f.close();
-    }
-  });
+  test(
+    'a 200-step plan: the compact view and the approval summary view stay within the budget at ' + name,
+    async () => {
+      const f = snapchatPlan();
+      try {
+        const id = (await createPlan(f, squadPlan(200))).data.id;
+        stateOf(f, id, status);
+        const view = await f.call('amcp_campaign', {action: 'get', id});
+        assert.equal(view.success, true, JSON.stringify(view).slice(0, 400));
+        assert.ok(bytes(view) <= envelope, 'get: ' + bytes(view));
+        const shown = await f.call('amcp_campaign', {action: 'approval_summary', id});
+        assert.equal(shown.success, true, JSON.stringify(shown).slice(0, 400));
+        assert.ok(bytes(shown) <= envelope, 'approval_summary: ' + bytes(shown));
+        assert.match(shown.data.approval.summary_hash, /^[0-9a-f]{64}$/);
+        // The summary names every step it covers: the spend steps are listed whole, and the rest is bound by the plan_hash.
+        assert.equal(shown.data.approval.plan_hash, view.data.plan_hash);
+      } finally {
+        f.close();
+      }
+    },
+  );
 }
 
 test('a view that does not fit lists the first rows, counts by status, and pages the rest with steps_cursor', async () => {
   const f = snapchatPlan();
   try {
-    const id = (await createPlan(f, squadPlan(200))).data.id;
+    // Ids of the length a launch gives its steps (up to 51 characters): 200 rows of them do not fit the view.
+    const plan = squadPlan(200).map((s, i) => (i ? {...s, id: 'squad_for_one_account_with_a_long_name_' + String(i).padStart(3, '0')} : s)),
+      id = (await createPlan(f, plan)).data.id;
     const view = (await f.call('amcp_campaign', {action: 'get', id})).data;
     assert.ok(view.steps_cursor, 'the cursor is offered');
     assert.deepEqual(view.steps_by_status, {pending: 200});

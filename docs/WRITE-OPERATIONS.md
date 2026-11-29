@@ -218,3 +218,9 @@ normalization is not guessed. Product-group identity does not prove full variant
 Earlier partial proof is retired with meta-catalog-product-fields-v2; verification and pending continuation
 use original accepted receipts and keys for read-only inspection, never mutation resubmission.
 [Contract and upgrade](implementation/META-CATALOG-PRODUCT-FIELDS-2026-10-04.md).
+
+## Plans of up to 200 steps, foreach, background runs and receipts (r25-m5-engine)
+
+- A plan holds up to 200 steps. A step with `foreach: [{account_id, connection_id, gateway?, vars?}]` becomes one literal step per entry at create (ids `<id>-1`, `<id>-2`; `{{each.name}}` takes the entry's `vars`); the stored plan never holds `foreach`.
+- `run_background` queues an approved plan of write steps, media steps or both. It runs as `run` does, as the same person under the same approval, and stops at every step that needs a person, at the first failed, uncertain or mismatched step, at the write pause and when access ends. A step still verifying makes it wait and read again. It is refused at queue time (`BACKGROUND_RUN_UNSUPPORTED`, reason `ask_mode_every_change`) when an account the plan changes asks for approval of every change: each step needs the user's own confirmation, so use `run`.
+- `get` with `topic: receipts` lists one row per operation of every settled or uncertain write step, 100 a page, continued by `next_cursor`. A plan too large for its view returns counts by status and account and a `steps_cursor`; `get` with it pages the rows.

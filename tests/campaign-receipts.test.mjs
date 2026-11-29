@@ -88,7 +88,8 @@ test('rows come in pages of at most 100 within the view budget, each row once, c
     });
     f.store.putDocument(actor.tenantId, 'campaign_run', id, plan);
     const seen = [];
-    let cursor, pages = 0;
+    let cursor,
+      pages = 0;
     do {
       const page = await receipts(f, {id, ...(cursor ? {cursor} : {})});
       assert.equal(page.success, true, JSON.stringify(page).slice(0, 400));

@@ -1,6 +1,7 @@
 import type {JsonObject} from './types.js';
 import {maxViewedFieldPaths, providerCheckView, viewProviderErrors} from './provider-error-core.js';
 import {sha256, stable} from './security.js';
+import {invalidCursor} from './page-cursor.js';
 
 /**
  * What an agent receives from a campaign plan (Snapchat S1). In the owner's live test on 2026-09-29 every
@@ -54,6 +55,43 @@ export function stepResources(step: JsonObject): string[] {
   add(step.result?.created_id);
   add(step.result?.media_id);
   return [...ids];
+}
+/** The statuses of a write step that was sent: its operations have a receipt row (a failed step created nothing; a pending one was never sent). */
+const sentSteps = [
+  'verified',
+  'verified_with_acceptance',
+  'skipped_unchanged',
+  'complete',
+  'verifying',
+  'mismatch',
+  'uncertain',
+];
+/**
+ * One row per operation of every settled or uncertain write step (r25-m5-engine, `get` with topic receipts), from the step's own verification checks and
+ * receipt, in the order the step names them; nothing is stored. A step that names no resource (uncertain, or unchanged) has one row without one.
+ * `operation_index` is the place of the resource in the provider's reply where that reply is in operation order (Google's mutateOperationResponses).
+ */
+export function receiptRows(run: JsonObject): JsonObject[] {
+  const rows: JsonObject[] = [];
+  for (const s of run.steps) {
+    if (s.kind !== 'write' || !sentSteps.includes(s.status)) continue;
+    const replies: JsonObject[] = s.result?.data?.mutateOperationResponses ?? s.result?.mutateOperationResponses ?? [],
+      names = replies.map(r => Object.values(r ?? {}).map(v => (v as JsonObject)?.resourceName)[0]),
+      resources = stepResources(s);
+    for (const [index, resource] of (resources.length ? resources : [null]).entries()) {
+      const at = resource === null ? -1 : names.indexOf(resource);
+      rows.push({
+        step_id: s.id,
+        account_id: s.account_id,
+        gateway: s.gateway,
+        index,
+        resource_id: resource,
+        status: s.status,
+        ...(at >= 0 ? {operation_index: at} : {}),
+      });
+    }
+  }
+  return rows;
 }
 /** One short row per step: enough to see where the plan stands and which resources exist. */
 function row(step: JsonObject, ids: number): JsonObject {
@@ -207,6 +245,55 @@ function grouped(requirements: JsonObject[]): JsonObject[] {
   }
   return [...out.values()];
 }
+/** The rows a level-5 view keeps, and the accounts it names (the rest are counted). */
+const firstRows = 20,
+  firstAccounts = 10,
+  stepsPageRows = 100;
+const countBy = (steps: JsonObject[], key: (s: JsonObject) => string) => {
+  const out: Record<string, number> = {};
+  for (const s of steps) out[key(s)] = (out[key(s)] ?? 0) + 1;
+  return out;
+};
+/** The cursor that pages a plan's step rows: the plan and the offset. The rows are the plan's own, which `get` has checked the caller may see. */
+const stepsCursor = (id: string, offset: number) =>
+  Buffer.from(JSON.stringify({v: 1, plan: id, offset})).toString('base64url');
+/** The counts of a plan too large for its rows: by status and by account (the first ten), and the cursor of the rest. */
+function pagedSteps(run: JsonObject, listed: number): JsonObject {
+  const accounts = new Map<string, JsonObject[]>();
+  for (const s of run.steps) accounts.set(String(s.account_id), [...(accounts.get(String(s.account_id)) ?? []), s]);
+  return {
+    steps_total: run.steps.length,
+    steps_by_status: countBy(run.steps, s => String(s.status)),
+    steps_by_account: [...accounts].slice(0, firstAccounts).map(([account_id, steps]) => ({
+      account_id,
+      steps: countBy(steps, s => String(s.status)),
+    })),
+    ...(accounts.size > firstAccounts ? {accounts_total: accounts.size} : {}),
+    steps_listed: Math.min(listed, firstRows),
+    steps_cursor: stepsCursor(run.id, 0),
+  };
+}
+/** One page of a plan's step rows, for `get` with a `steps_cursor`: at most 100 rows and within the view budget. */
+export function stepsPage(run: JsonObject, cursor: string): JsonObject {
+  let offset = -1;
+  try {
+    const parsed = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8'));
+    if (parsed?.v === 1 && parsed.plan === run.id && Number.isSafeInteger(parsed.offset) && parsed.offset >= 0)
+      offset = parsed.offset;
+  } catch {
+    // An unreadable cursor is refused below, with every other one that is not this plan's.
+  }
+  if (offset < 0 || offset > run.steps.length) throw invalidCursor('steps');
+  const rows = run.steps.slice(offset, offset + stepsPageRows).map((s: JsonObject) => row(s, 1)),
+    head = {view: 'steps', id: run.id, revision: run.revision, state: run.state, steps_total: run.steps.length};
+  while (
+    rows.length > 1 &&
+    size({...head, rows, next_cursor: stepsCursor(run.id, offset + rows.length)}) > planViewBudget
+  )
+    rows.pop();
+  const next = offset + rows.length;
+  return {...head, rows, ...(next < run.steps.length ? {next_cursor: stepsCursor(run.id, next)} : {})};
+}
 /**
  * The compact response for any plan action. `current` names the step the call acted on; `extra` carries the
  * action's own fields (next_call, blocked, missing_requirements, notice, ...). When a view would exceed the budget,
@@ -216,11 +303,14 @@ function grouped(requirements: JsonObject[]): JsonObject[] {
 export function compactPlan(run: JsonObject, current?: string, extra: JsonObject = {}): JsonObject {
   const step = current ? run.steps.find((s: JsonObject) => s.id === current) : undefined;
   let view: JsonObject = {};
-  for (let level = 0; level <= 4; level++) {
-    const rows =
+  for (let level = 0; level <= 5; level++) {
+    // Level 5 (r25-m5-engine, plans of up to 200 steps): the rows left are counted by status and account, the first rows are kept and the
+    // rest is paged by `steps_cursor` (`get` with it). It applies only where level 4 was over the budget, so a plan that fits keeps its view.
+    const open = run.steps.filter((s: JsonObject) => !done(s) && !unchanged(s)),
+      rows =
         level < 4
           ? run.steps.map((s: JsonObject) => row(s, level < 2 ? 3 : 1))
-          : run.steps.filter((s: JsonObject) => !done(s) && !unchanged(s)).map((s: JsonObject) => row(s, 1)),
+          : open.slice(0, level === 4 ? open.length : firstRows).map((s: JsonObject) => row(s, 1)),
       more =
         level >= 3 && Array.isArray(extra.missing_requirements)
           ? {...extra, missing_requirements: grouped(extra.missing_requirements)}
@@ -288,10 +378,11 @@ export function compactPlan(run: JsonObject, current?: string, extra: JsonObject
           }
         : {}),
       steps: rows,
-      ...(level >= 4 ? {verified_steps: run.steps.filter(done).map((s: JsonObject) => s.id)} : {}),
-      ...(level >= 4 && run.steps.some(unchanged)
+      ...(level === 4 ? {verified_steps: run.steps.filter(done).map((s: JsonObject) => s.id)} : {}),
+      ...(level === 4 && run.steps.some(unchanged)
         ? {skipped_unchanged_steps: run.steps.filter(unchanged).map((s: JsonObject) => s.id)}
         : {}),
+      ...(level === 5 ? pagedSteps(run, open.length) : {}),
       ...(step ? {current: currentStep(run, step, level)} : {}),
       ...more,
     };

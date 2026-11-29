@@ -80,7 +80,10 @@ test('a $ref to a foreach step of the same length follows the entry', async () =
         ...template('b'),
         foreach: each,
         depends_on: ['a'],
-        arguments: {action: 'snapchat_campaign_create', payload: {campaigns: [{name: {$ref: 'a#/data/campaigns/0/campaign/id'}}]}},
+        arguments: {
+          action: 'snapchat_campaign_create',
+          payload: {campaigns: [{name: {$ref: 'a#/data/campaigns/0/campaign/id'}}]},
+        },
       },
       made = await steps(f, {steps: [{...template('a'), foreach: each}, child]});
     assert.equal(made.success, true, JSON.stringify(made).slice(0, 600));
@@ -131,11 +134,11 @@ test('{{each.x}} is filled from vars and an unknown name is refused', async () =
   }
 });
 
-test('a secret-looking value in vars is refused (noSecrets)', async () => {
+test('a credential-looking name in vars is refused (noSecrets)', async () => {
   const f = snapchatPlan();
   try {
     const made = await steps(f, {
-      steps: [{...template(), foreach: [entry(1, {vars: {n: 'Bearer abcdefghijklmnopqrstuvwxyz0123456789ABCDEF'}})]}],
+      steps: [{...template(), foreach: [entry(1, {vars: {n: '1', access_token: 'synthetic'}})]}],
     });
     assert.equal(made.success, false, JSON.stringify(made).slice(0, 400));
   } finally {
