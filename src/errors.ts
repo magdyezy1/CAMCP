@@ -930,6 +930,7 @@ function reviewRemedy(e: MirrorError): ErrorRemedy | undefined {
       'UPSTREAM_RESPONSE_INVALID',
       'WRITE_PARTIAL_OR_FAILED',
     ].includes(e.code);
+  const said = provider ? explainedRefusal(e.details) : undefined;
   if (provider)
     return {
       category: 'provider',
@@ -944,8 +945,9 @@ function reviewRemedy(e: MirrorError): ErrorRemedy | undefined {
               'The provider throttled this write, and AMCP cannot yet prove that nothing was applied, so this review is uncertain and is never executed again. Read amcp_write status with its review_id (details.next_call); after the wait in details.retry_after_ms and at least a minute after the claim, run amcp_write reconcile; if it finds the change was not applied, prepare the same request again with supersedes_review_id. Where reconcile cannot tell, check the provider before anything else.'
             : e.code === 'PLATFORM_RATE_LIMIT'
               ? 'Wait for the provider retry interval; preserve the original review for any submitted mutation.'
-              : (explainedRefusal(e.details) ??
-                'Inspect the native error and request ID. Check account access, granted scopes, app access tier and payload against the named endpoint; HTTP status alone does not identify the cause.'),
+              : said
+                ? said
+                : 'Inspect the native error and request ID. Check account access, granted scopes, app access tier and payload against the named endpoint; HTTP status alone does not identify the cause.',
       mutation_retry_safe: false,
     };
   if (
