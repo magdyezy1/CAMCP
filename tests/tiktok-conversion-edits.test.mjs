@@ -261,3 +261,20 @@ test('an error reply is never resubmitted, ignored edits are not verified, and t
     assert.equal(rows[0].family, 'tiktok_custom_conversion_edits', action);
   }
 });
+
+test('the review of a rename and a delete says "custom conversion" and names the conversion, not the route (owner, 2026-11-30)', async () => {
+  const f = fixture();
+  try {
+    const u = ok(await f.prepare(actions.update, {custom_conversion_id: '9001', name: 'Renamed conversion'}));
+    assert.equal(u.data.summary.entity, 'custom conversion');
+    assert.match(u.data.summary.text, /^Update 1 custom conversion in account /);
+    const d = ok(await f.prepare(actions.remove, {custom_conversion_id: '9001'}));
+    assert.equal(d.data.summary.entity, 'custom conversion');
+    assert.match(d.data.summary.text, /^Delete 1 custom conversion in account /);
+    const reason = d.data.execute_requirements.reasons.find(r => r.effect === 'destructive').reason;
+    assert.match(reason, /^This deletes or removes "Checkout over 50" \(9001\)/);
+    assert.doesNotMatch(reason, /POST|\/v1\.3\//);
+  } finally {
+    f.store.close();
+  }
+});

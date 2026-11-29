@@ -152,3 +152,19 @@ test('visitor event uploads stay blocked: the pixel, app and Events API sends ar
     f.close();
   }
 });
+
+test('the review says "pixel event" and names the event, not the route (owner, 2026-11-30)', async () => {
+  const f = fixture();
+  try {
+    const u = ok(await f.prepare('tiktok_pixel_event_update', {advertiser_id: account, event_id: 'e1', event_name: 'Cart renamed'}));
+    assert.equal(u.data.summary.entity, 'pixel event');
+    assert.match(u.data.summary.text, /^Update 1 pixel event in account /);
+    const d = ok(await f.prepare('tiktok_pixel_event_delete', {advertiser_id: account, event_id: 'e1'}));
+    assert.match(d.data.summary.text, /^Delete 1 pixel event in account /);
+    const reason = d.data.execute_requirements.reasons.find(r => r.effect === 'destructive').reason;
+    assert.match(reason, /^This deletes or removes "Existing" \(e1\)/);
+    assert.doesNotMatch(reason, /POST|\/v1\.3\//);
+  } finally {
+    f.close();
+  }
+});

@@ -534,9 +534,18 @@ export function tiktokCatalogCreated(
 }
 
 /** What the review's one-line summary says each route does. */
-export function tiktokCatalogOperation(plan: CompiledRequest): DeclaredOperation | undefined {
+export function tiktokCatalogOperation(plan: CompiledRequest, state?: unknown[]): DeclaredOperation | undefined {
   const kind = tiktokCatalogKind(plan);
-  return kind ? {operation: kind, entity: 'catalog'} : undefined;
+  if (!kind) return undefined;
+  const first = state?.[0],
+    c = obj(first) && obj(first.catalog) ? first.catalog : undefined;
+  return {
+    operation: kind,
+    entity: 'catalog',
+    ...(kind !== 'create' && body(plan).catalog_id
+      ? {targets: [{id: String(body(plan).catalog_id), ...(typeof c?.name === 'string' ? {name: c.name} : {})}]}
+      : {}),
+  };
 }
 
 /** Registers this family with the reviewed write lifecycle (src/reviewed-families.ts). */

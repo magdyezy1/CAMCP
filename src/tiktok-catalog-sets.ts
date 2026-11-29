@@ -363,6 +363,11 @@ const routes: Record<string, Route> = {
       },
     ],
     destructive: () => true,
+    targets: (b, states) =>
+      (b.product_set_ids as string[]).map(id => {
+        const s = setsOf(states).find(x => x.set_id === id);
+        return {id, ...(s?.name ? {name: s.name} : {})};
+      }),
   },
 };
 

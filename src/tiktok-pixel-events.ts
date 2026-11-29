@@ -173,6 +173,10 @@ const eventOf = (states: JsonObject[], id: unknown) => {
   }
   return undefined;
 };
+const eventTarget = (b: JsonObject, states: JsonObject[]) => {
+  const e = eventOf(states, b.event_id)?.event;
+  return [{id: String(b.event_id), ...(e?.name ? {name: e.name} : {})}];
+};
 const reads = (b: JsonObject) => [{role: 'pixels', ctx: {account: b.advertiser_id}}];
 const absent = (b: JsonObject): never =>
   fail('STATE_NOT_FOUND', 'Event ' + b.event_id + ' is not an event of a pixel of the selected advertiser.', {
@@ -303,6 +307,7 @@ const routes: Record<string, Route> = {
       source: source + 'update-a-pixel-event/v1.3',
     }),
     outcome: () => true,
+    targets: (b, states) => eventTarget(b, states),
     verification: b => [
       {
         role: 'event',
@@ -368,6 +373,7 @@ const routes: Record<string, Route> = {
       {role: 'event', ctx: {account: b.advertiser_id, event: b.event_id}, expected: {event: {present: false}}, id: 'pixel event ' + b.event_id},
     ],
     destructive: () => true,
+    targets: (b, states) => eventTarget(b, states),
   },
 };
 

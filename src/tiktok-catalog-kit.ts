@@ -69,6 +69,8 @@ export interface Route {
   /** What to read afterwards and what it must show. */
   verification(b: JsonObject, receipt: JsonObject, before: JsonObject[]): (Step & {expected: JsonObject; id: string})[];
   destructive?(b: JsonObject): boolean;
+  /** What the write acts on, named from the review's reads, for the summary and the destructive reason. */
+  targets?(b: JsonObject, states: JsonObject[]): {id: string; name?: string}[];
   /** Binds a catalog this write made reachable (a migrated one). */
   bindsReceipt?(b: JsonObject, receipt: JsonObject): {catalog_id: string} | undefined;
 }
@@ -139,6 +141,12 @@ export function catalogFamily(spec: Spec): ReviewedFamily {
     return out(role.project({list: rows}, m.ctx));
   };
   const states = (s: unknown[]): JsonObject[] => s.map(x => (obj(x) ? x : {}));
+  function catalogDeclaredOperation(p: CompiledRequest, state?: unknown[]): DeclaredOperation | undefined {
+    const r = route(p);
+    if (!r) return undefined;
+    const targets = state && r.targets ? r.targets(body(p), states(state)) : [];
+    return {operation: r.operation, entity: r.entity, ...(targets.length ? {targets} : {})};
+  }
   return defineFamily({
     name: spec.name,
     files: [spec.module, spec.tests],
@@ -184,10 +192,7 @@ export function catalogFamily(spec: Spec): ReviewedFamily {
     },
     observed: (_r, data) => data,
     destructive: p => !!route(p)?.destructive?.(body(p)),
-    operation: p => {
-      const r = route(p);
-      return r ? {operation: r.operation, entity: r.entity} : undefined;
-    },
+    operation: catalogDeclaredOperation,
     retain(p, response, result, submission) {
       const r = route(p),
         d = okData(response);

@@ -376,6 +376,10 @@ const routes: Record<string, Route> = {
     outcome: feedLog,
     verification: (b, receipt) => [logStep(b, receipt)],
     destructive: () => true,
+    targets(b) {
+      const key = Object.keys(deleteLists).find(k => b[k] !== undefined);
+      return key ? (b[key] as string[]).slice(0, 20).map(id => ({id})) : [];
+    },
   },
 };
 

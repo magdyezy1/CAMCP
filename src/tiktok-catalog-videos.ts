@@ -203,6 +203,7 @@ const routes: Record<string, Route> = {
       },
     ],
     destructive: () => true,
+    targets: b => (b.catalog_video_ids as string[]).map(id => ({id})),
   },
 };
 

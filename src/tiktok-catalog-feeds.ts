@@ -357,6 +357,10 @@ const routes: Record<string, Route> = {
       {role: 'feed', ctx: {...read(b), feed: b.feed_id}, expected: {feed: {present: false}}, id: 'feed ' + b.feed_id},
     ],
     destructive: () => true,
+    targets: (b, states) => {
+      const f = feedsOf(states).find(x => x.feed_id === b.feed_id);
+      return [{id: String(b.feed_id), ...(typeof f?.name === 'string' ? {name: f.name} : {})}];
+    },
   },
 };
 
