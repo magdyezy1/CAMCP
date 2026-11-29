@@ -116,6 +116,8 @@ test('each provider declares exactly the review hooks of the parts the review na
       'operation',
       'ownState',
       'parentChecks',
+      // The rejected outcome (r25-fr-meta-fix B): a closed set of Graph error codes in a 4xx answer, src/meta-write-rejection.ts.
+      'rejectionIsNonApplied',
       'snapshots',
     ],
     // R2.5 M2 (L1-07): its created lookup, src/tiktok-write-reconciliation.ts.
@@ -596,12 +598,14 @@ test('a refusal after dispatch asks the provider for its proof after the family:
   const core = await import('../dist/src/write-rejection-core.js');
   const {googleRejectionIsNonApplied} = await import('../dist/src/google-write-rejection.js');
   const {tiktokRejectionIsNonApplied} = await import('../dist/src/tiktok-write-rejection.js');
-  // Only Google Ads and TikTok declare a proof, each its module's own (TikTok's, r25-m2-refusal: a closed set of return codes
+  const {metaRejectionIsNonApplied} = await import('../dist/src/meta-write-rejection.js');
+  // Only Google Ads, Meta (r25-fr-meta-fix B) and TikTok declare a proof, each its module's own (TikTok's, r25-m2-refusal: a closed set of return codes
   // in an HTTP 200 answer); the statuses keep their import path.
   assert.deepEqual(
     registeredProviderHooks.filter(h => h.writes?.rejectionIsNonApplied).map(h => h.gateway),
-    ['google_ads_native_action', 'tiktok_native_action'],
+    ['google_ads_native_action', 'meta_native_action', 'tiktok_native_action'],
   );
+  assert.equal(writes('meta_native_action').rejectionIsNonApplied, metaRejectionIsNonApplied);
   assert.equal(writes('google_ads_native_action').rejectionIsNonApplied, googleRejectionIsNonApplied);
   assert.equal(writes('tiktok_native_action').rejectionIsNonApplied, tiktokRejectionIsNonApplied);
   assert.equal(definitiveRefusalStatuses, core.definitiveRefusalStatuses);
@@ -617,8 +621,26 @@ test('a refusal after dispatch asks the provider for its proof after the family:
   assert.equal(nonAppliedRejection({...google, body: {partial_failure: true}}, refused(400)), false);
   assert.equal(nonAppliedRejection({...google, body: {validateOnly: 'true'}}, refused(400)), false);
   assert.equal(nonAppliedRejection(google, refused(429)), false);
-  for (const gateway of ['meta_native_action', 'snapchat_native_action', 'microsoft_ads_native_action'])
+  for (const gateway of ['snapchat_native_action', 'microsoft_ads_native_action'])
     assert.equal(nonAppliedRejection({...google, gateway}, refused(400)), false, gateway);
+  // Meta (r25-fr-meta-fix B): a 4xx Graph error of code 100 or 200 that is not transient; nothing else.
+  const meta = plan('meta_native_action', 'POST', '/v26.0/act_1/adcreatives', {body: {name: 'c'}}),
+    graph = (status, error) => refused(status, {upstream: {error}});
+  for (const [status, error, want] of [
+    [400, {code: 100, error_subcode: 1487390, is_transient: false}, true],
+    [400, {code: 200, error_subcode: 1487194, is_transient: false}, true],
+    [400, {code: 100, error_subcode: 33}, true],
+    [400, {code: 100, is_transient: true}, false],
+    [400, {code: 1}, false],
+    [400, {code: 2}, false],
+    [400, {code: 4}, false],
+    [400, {code: 190}, false],
+    [500, {code: 100}, false],
+    [400, {}, false],
+  ])
+    assert.equal(nonAppliedRejection(meta, graph(status, error)), want, JSON.stringify([status, error]));
+  assert.equal(nonAppliedRejection(meta, refused(400, {upstream: {}})), false);
+  assert.equal(nonAppliedRejection({...meta, readOnly: true}, graph(400, {code: 100})), false);
 });
 
 test('a verification asks the provider for the accounts its write changes and the phase its reads show', async () => {

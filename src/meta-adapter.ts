@@ -11,6 +11,7 @@ import type {
 import type {CompiledRequest, Connection, JsonObject} from './types.js';
 import type {ReviewVolatile} from './review-state-core.js';
 import {flatResourceTelemetry} from './review-flat-telemetry.js';
+import {metaRejectionIsNonApplied} from './meta-write-rejection.js';
 import type {Store} from './store.js';
 import type {TransportResult} from './transport.js';
 // The write-shape and state refusals keep the write stages' own helper (src/write-common.ts).
@@ -22,6 +23,7 @@ import {metaActivityActions} from './meta-activities.js';
 import {metaCreativeFeaturesObserved} from './meta-creative-features.js';
 import {pausedParentChildStatuses} from './paused-parents.js';
 import {currentMetaCapture, metaActionVersion, metaApiVersion, metaPrefix, metaRoute} from './meta-version.js';
+import {metaRejectionIsNonApplied} from './meta-write-rejection.js';
 import {MirrorError} from './errors.js';
 import {metaAbsent} from './meta-catalogs.js';
 import {metaOwnedFor, metaOwnedMs} from './meta-ownership.js';
@@ -563,6 +565,8 @@ export const metaHooks: ProviderHooks = Object.freeze({
     namedTargets: metaNamedTargets,
     // The owner's spending policy (src/spend-policy.ts): a currency cap its offsets cannot convert.
     currencyCapRefusal: metaCurrencyCapRefusal,
+    // A clear Graph refusal applied nothing (src/meta-write-rejection.ts, r25-fr-meta-fix B).
+    rejectionIsNonApplied: metaRejectionIsNonApplied,
   }),
   // Wave 4c round 6 (w4c-arc6-versions): the Graph API version it sends (src/meta-version.ts: AMCP_META_API_VERSION,
   // read at load) and the versions that setting may name; its tool description; and DESCRIBE_ACTION of the account ad

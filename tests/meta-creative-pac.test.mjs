@@ -314,6 +314,7 @@ function fixture(over = {}) {
           );
         }
         sent.push(parsed);
+        if (state.refuse) return Response.json(state.refuse.body, {status: state.refuse.status});
         return Response.json({id: '900'});
       }
       reads.push(path + '?' + u.searchParams.get('fields'));
@@ -483,5 +484,63 @@ test('end to end: a product set of another business, or of no catalog, is refuse
     assert.equal(v.data.status, 'verified', JSON.stringify(v).slice(0, 900));
   } finally {
     f.store.close();
+  }
+});
+
+// r25-fr-meta-fix B: Meta's clear refusal is "not applied", not "uncertain".
+const graphRefusal = (over = {}) => ({
+  status: 400,
+  body: {
+    error: {
+      message: 'Invalid parameter',
+      type: 'OAuthException',
+      code: 100,
+      error_subcode: 1487390,
+      is_transient: false,
+      fbtrace_id: 'synthetic',
+      ...over,
+    },
+  },
+});
+
+test('end to end: a clear Graph refusal is rejected, not uncertain, and its key is never sent again', async () => {
+  const f = fixture();
+  try {
+    f.state.refuse = graphRefusal();
+    const p = ok(await f.prepare(pacBody()));
+    const r = await f.execute(p);
+    assert.equal(r.success, false);
+    assert.equal(r.error.details.submission, 'rejected', JSON.stringify(r).slice(0, 700));
+    assert.equal(r.error.details.key_retired, true);
+    assert.equal(f.sent.length, 1);
+    // The retired key is not sent again, even if Meta would now accept the call.
+    f.state.refuse = undefined;
+    const again = await f.execute(p);
+    assert.equal(again.success, false);
+    assert.equal(f.sent.length, 1);
+  } finally {
+    f.store.close();
+  }
+});
+
+test('end to end: a Graph answer that may have applied the write stays uncertain', async () => {
+  for (const refuse of [
+    {status: 500, body: {error: {code: 1, message: 'Unknown', is_transient: false}}},
+    graphRefusal({is_transient: true}),
+    graphRefusal({code: 1}),
+    graphRefusal({code: 2}),
+    {status: 400, body: 'not json'},
+    {status: 400, body: {}},
+  ]) {
+    const f = fixture();
+    try {
+      f.state.refuse = refuse;
+      const p = ok(await f.prepare(pacBody()));
+      const r = await f.execute(p);
+      assert.notEqual(r.error?.details?.submission, 'rejected', JSON.stringify(refuse));
+      assert.equal(f.sent.length >= 1, true);
+    } finally {
+      f.store.close();
+    }
   }
 });
