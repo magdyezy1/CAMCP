@@ -46,7 +46,8 @@ const legacy = {
     dv360: [g('display-video')],
   },
   writeAdditions: {
-    meta: ['ads_management'],
+    // r25-meta-catalog-scope (owner 2026-11-29): catalog_management and pages_manage_ads, approved in Meta app review.
+    meta: ['ads_management', 'catalog_management', 'pages_manage_ads'],
     linkedin: ['rw_ads'],
     gtm: ['tagmanager.edit.containers', 'tagmanager.delete.containers', 'tagmanager.edit.containerversions'].map(g),
     gsc: [g('webmasters')],
@@ -233,14 +234,29 @@ test('a Facebook Login for Business grant of catalog_management passes the catal
     }),
   );
   assertMetaCatalogScope(connection('meta_native_action', granted), true, 'Product sets');
-  // The default request never asks for catalog_management, so before CON-03 this gate always refused.
-  refusal(() =>
-    assertMetaCatalogScope(
-      connection('meta_native_action', requestedScopes('meta_native_action', true)),
-      true,
-      'Product sets',
-    ),
+  // r25-meta-catalog-scope: a login that was asked for the writes request passes; one without catalog_management is
+  // told to reconnect, with the same details.required.
+  assertMetaCatalogScope(
+    connection('meta_native_action', requestedScopes('meta_native_action', true)),
+    true,
+    'Product sets',
   );
+  assert.throws(
+    () => assertMetaCatalogScope(connection('meta_native_action', ['ads_read', 'ads_management']), true, 'Product sets'),
+    e =>
+      e.code === 'INSUFFICIENT_SCOPE' &&
+      /Reconnect the Meta login/.test(e.message) &&
+      /approve catalog management/.test(e.message) &&
+      JSON.stringify(e.details.required) === JSON.stringify(['catalog_management', 'ads_management']),
+  );
+});
+
+test('Meta asks for catalog_management and pages_manage_ads exactly when reviewed writes are allowed', () => {
+  const oauth = writes => new PlatformOAuth({origin: 'https://amcp.shop'}, {}, undefined, writes);
+  const meta = platforms.find(p => p.id === 'meta');
+  assert.deepEqual(oauth(false).config(meta).scopes.filter(s => /catalog|pages_manage/.test(s)), []);
+  const write = oauth(true).config(meta).scopes;
+  assert.ok(write.includes('catalog_management') && write.includes('pages_manage_ads') && write.includes('ads_management'));
 });
 
 const tokenOAuth = (body, env = {}) => {

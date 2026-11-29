@@ -889,7 +889,8 @@ export const providerAdapters: readonly ProviderAdapter[] = Object.freeze([
     grant: {
       platform: 'meta',
       requestedRead: ['ads_read', 'pages_show_list', 'pages_read_engagement', 'business_management'],
-      requestedWrite: ['ads_management'],
+      // catalog_management and pages_manage_ads: approved in Meta's app review 2026-11-16; asked for when reviewed writes are allowed (owner, 2026-11-29).
+      requestedWrite: ['ads_management', 'catalog_management', 'pages_manage_ads'],
       read: {any: ['ads_read', 'ads_management']},
       write: {all: ['ads_management']},
       grantSource: 'permissions_endpoint',

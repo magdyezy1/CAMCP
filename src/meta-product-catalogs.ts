@@ -350,7 +350,7 @@ export function metaProductCatalogImpact(p: CompiledRequest, state: unknown[]): 
       may_affect_serving: false,
       effect:
         'Creates an empty commerce catalog owned by the business; feeds and product writes fill it, and ads use it through product sets.',
-      note: 'Catalog changes need catalog_management with ads_management, which Meta grants after app review.',
+      note: 'Catalog changes need catalog_management with ads_management, which the Meta login must have been connected with and approved (reconnect an older login).',
       verification: 'Reads the new catalog and compares name, vertical, business and display settings.',
       source,
     };

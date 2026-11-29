@@ -15,7 +15,7 @@ export function assertMetaCatalogScope(c: Connection, write: boolean, what: stri
       'INSUFFICIENT_SCOPE',
       write
         ? what +
-            ' need the recorded catalog_management and ads_management permissions. Select a login already authorized for catalog changes.'
+            ' need the recorded catalog_management and ads_management permissions. Reconnect the Meta login with reviewed writes allowed and approve catalog management, then retry.'
         : what + ' need ads_read or ads_management. Select a login already authorized for account reads.',
       write ? {required: ['catalog_management', 'ads_management']} : {required_any: ['ads_read', 'ads_management']},
       403,
