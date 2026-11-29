@@ -8,7 +8,12 @@ import {
   assertMetaCatalogScope,
   metaCatalogFields,
   metaCatalogView,
+  metaNeedsSharedIn,
+  metaRefusal,
+  metaSharedInFields,
+  metaSharedInImpact,
   optionalMetaRead,
+  readMetaSharedIn,
 } from './meta-catalogs.js';
 import {defineFamily, fail, readOf} from './family-kit.js';
 
@@ -236,6 +241,9 @@ export function authorizeMetaProductFeed(p: CompiledRequest, c: Connection, sele
   if (p.path === metaPrefix + 'act_' + selected) return keys === 'fields' && p.query.fields === 'id,business{id}';
   if (page.business && numeric(page.business) && p.path === metaPrefix + page.business + '/owned_product_catalogs')
     return paged('id');
+  // The account business's shared-in catalogs: to find a feed's catalog and to prove a catalog is shared in (r25-meta-catalog-writes).
+  if (page.business && numeric(page.business) && p.path === metaPrefix + page.business + '/client_product_catalogs')
+    return paged(metaSharedInFields);
   if (page.catalog && numeric(page.catalog)) {
     if (p.path === metaPrefix + page.catalog) return keys === 'fields' && p.query.fields === metaCatalogFields;
     if (p.path === metaPrefix + page.catalog + '/product_feeds') return paged(feedFields);
@@ -330,13 +338,30 @@ export async function readMetaProductFeeds(
     );
     if (catalogs.length > maxCatalogs)
       unverified('The business has more catalogs than one review reads (' + maxCatalogs + ').');
-    for (const c of catalogs) {
-      const id = String(c.id);
-      if (!numeric(id)) unverified('Meta listed a malformed catalog.');
-      if ((await feedsOf(id)).some(f => String(f.id) === s.feed)) {
-        catalogId = id;
-        break;
+    // The business's own catalogs first, then the ones shared in with it (owner 2026-11-29); a refused shared-in list adds none.
+    let shared: JsonObject[] = [];
+    const find = async (rows: JsonObject[]) => {
+      for (const c of rows) {
+        const id = String(c.id);
+        if (!numeric(id)) unverified('Meta listed a malformed catalog.');
+        if ((await feedsOf(id)).some(f => String(f.id) === s.feed)) return id;
       }
+      return undefined;
+    };
+    catalogId = await find(catalogs);
+    if (!catalogId) {
+      try {
+        shared = await list(
+          graph(p, business + '/client_product_catalogs', {fields: metaSharedInFields, limit: pageSize}, {business}),
+          'shared-in catalogs of the business',
+          1,
+        );
+      } catch (e) {
+        if (!metaRefusal(e)) throw e;
+      }
+      if (shared.length > maxCatalogs)
+        unverified('The business has more shared-in catalogs than one review reads (' + maxCatalogs + ').');
+      catalogId = await find(shared);
     }
     if (!catalogId) return {status: 200, headers: {}, data: {...out, catalog: {present: false, id: null}}};
   }
@@ -346,6 +371,13 @@ export async function readMetaProductFeeds(
     'catalog',
   );
   out.catalog = metaCatalogView(c, catalogId!);
+  if (metaNeedsSharedIn(business, out.catalog))
+    out.shared_in = (await readMetaSharedIn(
+      fetch,
+      graph(p, business + '/client_product_catalogs', {fields: metaSharedInFields, limit: pageSize}, {business: business!}),
+      out.catalog,
+      maxFeedPages,
+    )) as JsonObject;
   if (c && s.kind === 'create')
     out.feeds = (await feedsOf(catalogId!)).map(feedView).sort((a, b) => String(a.id).localeCompare(String(b.id)));
   return {status: 200, headers: {}, data: out};
@@ -367,10 +399,14 @@ export function metaProductFeedPrerequisites(p: CompiledRequest, states: unknown
     fail(
       'STATE_TARGET_MISMATCH',
       'Product feed ' + idOf(p) + " is not in a catalog of the selected ad account's business.",
-      {product_feed_id: idOf(p)},
+      {field: 'product_feed_id', product_feed_id: idOf(p)},
       409,
     );
-  assertMetaCatalogOfBusiness(s, kind === 'create' ? idOf(p) : null);
+  assertMetaCatalogOfBusiness(
+    s,
+    kind === 'create' ? idOf(p) : null,
+    kind === 'create' ? 'product_catalog_id' : 'product_feed_id',
+  );
   const b = body(p);
   if (kind === 'create') {
     if (!Array.isArray(s.feeds)) unverified('Missing the feeds of the catalog.');
@@ -423,6 +459,7 @@ export function metaProductFeedImpact(p: CompiledRequest, state: unknown[]): Jso
     scope: 'product_feed',
     operation: kind,
     catalog: s.catalog ?? null,
+    ...metaSharedInImpact(s.shared_in),
     ...(kind === 'create'
       ? {creating: {...b}}
       : kind === 'update'

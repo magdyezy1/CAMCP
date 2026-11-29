@@ -585,7 +585,7 @@ export const metaHooks: ProviderHooks = Object.freeze({
     }),
     parentChecks: metaAdSetAudienceChoice,
     // A creative's shop destination and creative feature choices (src/write-impact.ts).
-    impact: (plan: CompiledRequest) => metaCreativeImpact(plan),
+    impact: (plan: CompiledRequest, state: unknown[]) => metaCreativeImpact(plan, state),
     // An uncertain write's reconciliation (src/write-reconciliation.ts): a campaign, ad set or ad create found by name
     // and creation time, a node edit's ID as the receipt.
     createdLookup: metaCreated,

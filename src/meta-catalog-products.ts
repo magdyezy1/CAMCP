@@ -9,7 +9,12 @@ import {
   assertMetaCatalogScope,
   metaCatalogFields,
   metaCatalogView,
+  metaNeedsSharedIn,
+  metaSharedInFields,
+  metaSharedInImpact,
+  metaSharedInPageSize,
   optionalMetaRead,
+  readMetaSharedIn,
 } from './meta-catalogs.js';
 import {defineFamily, fail, readOf} from './family-kit.js';
 
@@ -30,11 +35,12 @@ import {defineFamily, fail, readOf} from './family-kit.js';
  * all currencies").
  */
 type State = {catalog: string; retailer: string; verify?: {id: string; price: number; sale?: number}};
-type Page = {catalog: string};
+type Page = {catalog?: string; business?: string};
 type Read = CompiledRequest & {metaCatalogProductState?: State; metaCatalogProductPage?: Page};
 const gateway = 'meta_native_action',
   action = 'meta_product_catalog_id_products_create',
   marker = 'AMCP_META_CATALOG_PRODUCT_READ',
+  maxSharedPages = 3,
   source = 'https://developers.facebook.com/docs/marketing-api/reference/product-catalog/products/';
 const enums: Record<string, string[]> = {
   availability: [
@@ -240,6 +246,13 @@ export function authorizeMetaCatalogProduct(p: CompiledRequest, c: Connection, s
   const keys = Object.keys(p.query).sort().join(),
     page = r.metaCatalogProductPage;
   if (p.path === metaPrefix + 'act_' + selected) return keys === 'fields' && p.query.fields === 'id,business{id}';
+  // The account business's shared-in catalogs, to prove a catalog is shared in (r25-meta-catalog-writes).
+  if (page && numeric(page.business) && p.path === metaPrefix + page.business + '/client_product_catalogs')
+    return (
+      p.query.fields === metaSharedInFields &&
+      String(p.query.limit) === String(metaSharedInPageSize) &&
+      ['fields,limit', 'after,fields,limit'].includes(keys)
+    );
   if (!page || !numeric(page.catalog)) return false;
   if (p.path === metaPrefix + page.catalog) return keys === 'fields' && p.query.fields === metaCatalogFields;
   return (
@@ -311,8 +324,22 @@ async function catalogState(
         unverified('Meta returned malformed catalog metadata.');
   }
   const catalog = metaCatalogView(nativeCatalog, catalogId);
-  assertMetaCatalogOfBusiness({business, catalog}, catalogId);
-  return {account_id: account(p.accountId), business, catalog};
+  // A catalog of another business is in scope only when that business shares it in (r25-meta-catalog-writes, owner 2026-11-29).
+  const shared_in = metaNeedsSharedIn(business, catalog)
+    ? ((await readMetaSharedIn(
+        fetch,
+        graph(
+          p,
+          business + '/client_product_catalogs',
+          {fields: metaSharedInFields, limit: metaSharedInPageSize},
+          {business: business!},
+        ),
+        catalog,
+        maxSharedPages,
+      )) as JsonObject)
+    : undefined;
+  assertMetaCatalogOfBusiness({business, catalog, shared_in}, catalogId);
+  return {account_id: account(p.accountId), business, catalog, ...(shared_in ? {shared_in} : {})};
 }
 async function catalogProducts(
   p: CompiledRequest,
@@ -550,6 +577,7 @@ export function metaCatalogProductImpact(p: CompiledRequest, state: unknown[]): 
     scope: 'catalog_product',
     operation: replaces ? 'update' : 'create',
     catalog: s.catalog ?? null,
+    ...metaSharedInImpact(s.shared_in),
     ...(replaces ? {before: existing, after} : {creating: after}),
     ...(notSent.length ? {unsent_fields: notSent} : {}),
     ...(warnings.length ? {warnings} : {}),

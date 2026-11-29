@@ -7,7 +7,14 @@ import type {CredentialProvider} from './auth.js';
 import type {Actor, CompiledRequest, Connection, JsonObject} from './types.js';
 import {loginStamp} from './connection-authority.js';
 import {metaFeedAssetIds} from './meta-creative-assets.js';
-import {assertMetaCatalogOfBusiness, metaCatalogFields, metaCatalogView} from './meta-catalogs.js';
+import {
+  assertMetaCatalogOfBusiness,
+  metaCatalogFields,
+  metaCatalogView,
+  metaNeedsSharedIn,
+  metaSharedInFields,
+  metaSharedInPageSize,
+} from './meta-catalogs.js';
 
 const object = (v: unknown): v is JsonObject => !!v && typeof v === 'object' && !Array.isArray(v);
 const numeric = (v: unknown): v is string => typeof v === 'string' && /^[1-9][0-9]{0,39}$/.test(v);
@@ -298,15 +305,27 @@ async function metaCreativeAssetState(
         {product_set_id: id},
         404,
       );
-    const read = await get(at(node(catalog), {fields: metaCatalogFields}));
-    assertMetaCatalogOfBusiness(
-      {
-        catalog: metaCatalogView(read, catalog),
-        business: object(account_.business) && account_.business.id !== undefined ? String(account_.business.id) : null,
-      },
-      catalog,
-    );
-    state.product_set = {id, catalog};
+    const read = await get(at(node(catalog), {fields: metaCatalogFields})),
+      view = metaCatalogView(read, catalog),
+      business =
+        object(account_.business) && account_.business.id !== undefined ? String(account_.business.id) : null;
+    // A catalog of another business is in scope when that business's client_product_catalogs lists it (r25-meta-catalog-writes,
+    // owner 2026-11-29). Any failure to read the list, or a list that ends before the catalog, leaves it out of scope and refuses.
+    let shared_in: JsonObject | undefined;
+    if (metaNeedsSharedIn(business, view))
+      try {
+        const rows = await list(
+          at(node(business!) + '/client_product_catalogs', {fields: metaSharedInFields, limit: metaSharedInPageSize}),
+          r => r.some(row => row.id === catalog),
+        );
+        shared_in = rows.some(row => row.id === catalog)
+          ? {status: 'shared', owner: typeof view.business === 'string' ? view.business : null}
+          : {status: 'absent'};
+      } catch {
+        shared_in = {status: 'unreadable'};
+      }
+    assertMetaCatalogOfBusiness({catalog: view, business, shared_in}, catalog, 'product_set_id');
+    state.product_set = {id, catalog, ...(shared_in?.status === 'shared' ? {shared_in} : {})};
   }
   return state;
 }

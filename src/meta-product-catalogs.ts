@@ -3,7 +3,16 @@ import type {CompiledRequest, Connection, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {metaPrefix, metaRoute} from './meta-version.js';
-import {assertMetaCatalogOfBusiness, assertMetaCatalogScope, optionalMetaRead} from './meta-catalogs.js';
+import {
+  assertMetaCatalogOfBusiness,
+  assertMetaCatalogScope,
+  metaCatalogInScope,
+  metaNeedsSharedIn,
+  metaSharedInFields,
+  metaSharedInImpact,
+  optionalMetaRead,
+  readMetaSharedIn,
+} from './meta-catalogs.js';
 import {defineFamily, fail, readOf} from './family-kit.js';
 
 /**
@@ -178,6 +187,13 @@ export function authorizeMetaProductCatalog(p: CompiledRequest, c: Connection, s
   // The business a catalog create names: its catalogs, to find the one a lost create made (R2.5 M2).
   if (page.business && numeric(page.business) && p.path === metaPrefix + page.business + '/owned_product_catalogs')
     return paged;
+  // The business's shared-in catalogs, to prove a catalog is shared in (r25-meta-catalog-writes).
+  if (page.business && numeric(page.business) && p.path === metaPrefix + page.business + '/client_product_catalogs')
+    return (
+      p.query.fields === metaSharedInFields &&
+      String(p.query.limit) === String(pageSize) &&
+      ['fields,limit', 'after,fields,limit'].includes(keys)
+    );
   if (page.catalog && numeric(page.catalog)) {
     if (p.path === metaPrefix + page.catalog) return keys === 'fields' && p.query.fields === catalogFields;
     if (
@@ -237,7 +253,15 @@ export async function readMetaProductCatalogs(
   if (s.catalog) {
     const c = catalogView(await catalogRead(s.catalog), s.catalog);
     out.catalog = c;
-    if (s.kind === 'delete' && c.present && c.business === business) {
+    // Another business's catalog is in scope only when it is shared in with the account's business (owner 2026-11-29).
+    if (metaNeedsSharedIn(business, c))
+      out.shared_in = (await readMetaSharedIn(
+        fetch,
+        graph(p, business + '/client_product_catalogs', {fields: metaSharedInFields, limit: pageSize}, {business: business!}),
+        c,
+        maxPages,
+      )) as JsonObject;
+    if (s.kind === 'delete' && c.present && metaCatalogInScope(out, c)) {
       const list = async (edge: string) => {
         const rows: JsonObject[] = [];
         let q = graph(p, s.catalog + '/' + edge, {fields: 'id,name', limit: pageSize}, {catalog: s.catalog});
@@ -286,7 +310,7 @@ export function metaProductCatalogPrerequisites(p: CompiledRequest, states: unkn
       );
     return;
   }
-  assertMetaCatalogOfBusiness(s, idOf(p));
+  assertMetaCatalogOfBusiness(s, idOf(p), 'product_catalog_id');
   if (kind === 'delete') {
     if (!Array.isArray(s.product_sets) || !Array.isArray(s.feeds)) unverified('Missing the product sets and feeds.');
     return;
@@ -331,6 +355,7 @@ export function metaProductCatalogImpact(p: CompiledRequest, state: unknown[]): 
       scope: 'product_catalog',
       operation: 'update',
       business: s.business ?? null,
+      ...metaSharedInImpact(s.shared_in),
       before: c ? Object.fromEntries(Object.keys(b).map(k => [k, c[k] ?? null])) : null,
       after: Object.fromEntries(
         Object.keys(b).map(k => [
@@ -351,6 +376,7 @@ export function metaProductCatalogImpact(p: CompiledRequest, state: unknown[]): 
     scope: 'product_catalog',
     operation: 'delete',
     business: s.business ?? null,
+    ...metaSharedInImpact(s.shared_in),
     deleting: c,
     product_sets: sets,
     feeds,

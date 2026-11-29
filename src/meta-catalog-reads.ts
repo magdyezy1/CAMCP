@@ -13,7 +13,7 @@ import {metaRoute} from './meta-version.js';
  *   act_{id} read (data.business.id)            -> business/{id}
  *   business owned_product_catalogs list         -> product_catalogs/{id} per row (a row naming another business learns nothing)
  *   business client_product_catalogs list        -> product_catalogs/{id} per row: shared-in catalogs (owner decision, 2026-11-29: every
- *                                                   shared-in catalog; the write families still compare the catalog's business with the account's)
+ *                                                   shared-in catalog; the write families follow the same rule, src/meta-catalogs.ts)
  *   product catalog product_sets list            -> product_sets/{id} per row, of an owned or a shared-in catalog
  * Each learned key lasts the store's five minutes. Only the account's own business path starts the chain; a link that cannot be read
  * learns nothing, so the read stays refused.

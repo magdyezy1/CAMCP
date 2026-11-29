@@ -183,7 +183,7 @@ export function metaCreativeFeaturesImpact(plan: CompiledRequest): JsonObject | 
 }
 
 /** The creative impact of a new Meta creative: its shop destination and its Advantage+ creative feature choices. */
-export function metaCreativeImpact(plan: CompiledRequest): JsonObject | undefined {
+export function metaCreativeImpact(plan: CompiledRequest, state: unknown[] = []): JsonObject | undefined {
   const shop = metaShopDestinationImpact(plan),
     features = metaCreativeFeaturesImpact(plan),
     body = creativeCreate(plan) && isObject(plan.body) ? plan.body : {},
@@ -204,14 +204,25 @@ export function metaCreativeImpact(plan: CompiledRequest): JsonObject | undefine
           }
         : {}),
     };
-  if (body.product_set_id !== undefined)
+  if (body.product_set_id !== undefined) {
+    // The set's catalog, when it is shared in with the account's business: the state names the owning business (r25-meta-catalog-writes).
+    const own = state[1],
+      source = isObject(own) && isObject(own.creative_source) ? own.creative_source : {},
+      set = isObject(source.assets) && isObject(source.assets.product_set) ? source.assets.product_set : {},
+      shared = isObject(set.shared_in) ? set.shared_in : undefined;
     return {
       ...(base ?? {provider: 'meta'}),
       catalog_creative: {
         product_set_id: body.product_set_id,
-        note: 'This creative shows the products of this set; the set was read as belonging to a catalog of the ad account’s business.',
+        note: shared
+          ? 'This creative shows the products of this set. Its catalog is shared in: it belongs to business ' +
+            String(shared.owner ?? 'unknown') +
+            ', not to the ad account’s business.'
+          : 'This creative shows the products of this set; the set was read as belonging to a catalog of the ad account’s business.',
+        ...(shared ? {shared_in: {owner_business: shared.owner ?? null}} : {}),
       },
     };
+  }
   return base;
 }
 

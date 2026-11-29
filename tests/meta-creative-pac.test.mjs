@@ -335,6 +335,11 @@ function fixture(over = {}) {
         });
       }
       if (path === '/v26.0/act_123/advideos') return Response.json({data: state.videos.map(id => ({id}))});
+      // r25-meta-catalog-writes: the account business's shared-in catalogs (a list the fixture does not serve when unset).
+      if (path === '/v26.0/' + state.accountBusiness + '/client_product_catalogs' && state.clientCatalogs) {
+        const {status = 200, body = state.clientCatalogs} = state.clientCatalogs;
+        return Response.json(body, {status});
+      }
       if (path === '/v26.0/777' && state.setRead)
         return Response.json(state.setRead.body, {status: state.setRead.status});
       if (path === '/v26.0/777') return Response.json({id: '777', product_catalog: {id: state.setCatalog}});
@@ -484,6 +489,55 @@ test('end to end: a product set of another business, or of no catalog, is refuse
     assert.equal(f.sent[0].object_story_spec.template_data.link, 'https://example.test/');
     const v = ok(await f.verify(p));
     assert.equal(v.data.status, 'verified', JSON.stringify(v).slice(0, 900));
+  } finally {
+    f.store.close();
+  }
+});
+
+// r25-meta-catalog-writes (owner 2026-11-29: every shared-in catalog): a set of a catalog listed in the account business's
+// client_product_catalogs is in scope, with the owning business named in the review; every other case is refused as before.
+test('end to end: a set of a shared-in catalog creates the catalog creative, and the review names the owning business', async () => {
+  const f = fixture({catalogBusiness: 'owner-business', clientCatalogs: {data: [{id: '888'}]}});
+  try {
+    const p = ok(await f.prepare(catalogBody()));
+    const note = p.data.creative_impact.catalog_creative;
+    assert.equal(note.shared_in.owner_business, 'owner-business', JSON.stringify(note));
+    assert.match(note.note, /shared in.*owner-business/);
+    assert.equal(f.sent.length, 0);
+    ok(await f.execute(p));
+    assert.equal(String(f.sent[0].product_set_id), '777');
+  } finally {
+    f.store.close();
+  }
+});
+
+test('end to end: a set of a catalog in neither list, an unreadable or truncated shared-in list, or no readable business is refused, nothing sent', async () => {
+  const gone = {status: 400, body: {error: {message: 'Permission', type: 'OAuthException', code: 10}}};
+  const cases = [
+    ['not listed', {clientCatalogs: {data: [{id: '999'}]}}],
+    ['unreadable', {clientCatalogs: gone}],
+    ['no list served', {}],
+    ['truncated', {clientCatalogs: {data: [{id: '999'}], paging: {next: 'https://graph.example.test/next'}}}],
+    ['no readable business', {accountBusiness: undefined, clientCatalogs: {data: [{id: '888'}]}}],
+  ];
+  for (const [label, over] of cases) {
+    const f = fixture({catalogBusiness: 'owner-business', ...over});
+    try {
+      const r = await f.prepare(catalogBody());
+      assertRefused(r, 'STATE_TARGET_MISMATCH', {writes: () => f.sent.length});
+      assert.equal(r.error.details.field, 'product_set_id', label);
+    } finally {
+      f.store.close();
+    }
+  }
+});
+
+test('end to end: a catalog shared in at prepare but gone from the list at execute stops the write', async () => {
+  const f = fixture({catalogBusiness: 'owner-business', clientCatalogs: {data: [{id: '888'}]}});
+  try {
+    const p = ok(await f.prepare(catalogBody()));
+    f.state.clientCatalogs = {data: []};
+    assertRefused(await f.execute(p), ['STATE_CHANGED', 'STATE_TARGET_MISMATCH'], {writes: () => f.sent.length});
   } finally {
     f.store.close();
   }
