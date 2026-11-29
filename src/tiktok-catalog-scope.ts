@@ -128,6 +128,7 @@ export function authorizeTiktokCatalog(
   account: string,
   store: Store,
   isWrite: (p: CompiledRequest) => boolean,
+  bcOnly?: (p: CompiledRequest) => boolean,
 ): boolean {
   if (p.gateway !== gateway || (p.origin && p.origin !== origin) || !catalogRoute.test(p.path)) return false;
   const read = p.readOnly && p.method === 'GET';
@@ -139,7 +140,8 @@ export function authorizeTiktokCatalog(
   if (p.accountId !== account) denied('Select an explicit account_id for this catalog request.', {account_id: account});
   if (typeof bc !== 'string' || !tiktokCatalogIdPattern.test(bc))
     denied('Name the exact Business Center (bc_id) of this catalog request.', {field: 'bc_id'});
-  const catalog = a?.catalog_id;
+  // A route that names no catalog yet (the migration of one into the Business Center) needs the Business Center alone.
+  const catalog = bcOnly?.(p) ? undefined : a?.catalog_id;
   if (catalog !== undefined && (typeof catalog !== 'string' || !tiktokCatalogIdPattern.test(catalog)))
     denied('catalog_id must be one catalog ID.', {field: 'catalog_id'});
   const bound = isTiktokCatalogBound(store, c, account, bc, catalog as string | undefined);

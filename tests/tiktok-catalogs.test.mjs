@@ -310,6 +310,8 @@ test('a delete is refused while the catalog holds products, product sets or feed
       const r = await f.prepare('tiktok_catalog_delete', {bc_id: bc, catalog_id: '5001'});
       assertRefused(r, 'STATE_TARGET_MISMATCH', {writes: f.writes});
       assert.equal(r.error.details[held === 'sets' ? 'product_sets' : held], 2);
+      assert.equal(r.error.details.next_calls.length, 3);
+      assert.match(r.error.details.next_calls[0], /tiktok_catalog_product_delete/);
     } finally {
       f.store.close();
     }

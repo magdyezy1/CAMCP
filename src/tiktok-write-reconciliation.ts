@@ -4,6 +4,8 @@ import {normalizeAccount} from './account-id.js';
 import {object} from './write-common.js';
 import {agrees, lookupKey, type Echo} from './created-agreement.js';
 import {tiktokCatalogCreated} from './tiktok-catalogs.js';
+import {tiktokFeedCreated} from './tiktok-catalog-feeds.js';
+import {tiktokSetCreated} from './tiktok-catalog-sets.js';
 
 /**
  * TikTok's part of the read-only reconciliation of an uncertain write (R2.5 M2, L1-07 created-lookup part, L5-05): the
@@ -175,6 +177,8 @@ export function tiktokCreated(
 ): CreatedLookup | undefined {
   // r25-m4b-catalogs: a catalog create is looked up on the Business Center's catalog list, by name (src/tiktok-catalogs.ts).
   if (plan.path === '/v1.3/catalog/create/') return tiktokCatalogCreated(plan, read_, context);
+  if (plan.path === '/v1.3/catalog/feed/create/') return tiktokFeedCreated(plan, read_, context);
+  if (plan.path === '/v1.3/catalog/set/create/') return tiktokSetCreated(plan, read_, context);
   const spec = plan.method === 'POST' && Object.hasOwn(kinds, plan.path) ? kinds[plan.path] : undefined,
     body = object(plan.body);
   if (!spec || !plan.accountId) return undefined;

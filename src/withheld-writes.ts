@@ -75,32 +75,13 @@ for (const [action, reason] of Object.entries(linkedinAccountScoped))
   evidenceWithheld['linkedin_native_action ' + action] = reason;
 /**
  * TikTok catalogs, opened by the owner on 2026-09-29. The 2026-09 reason (the documentation portal showed only its Reporting
- * and Authentication pages signed out) no longer holds: every catalog page renders signed out (read 2026-11-29). Package
- * r25-m4b-catalogs opens them family by family, each from its own pages (catalog create, rename and delete:
- * src/tiktok-catalogs.ts); the writes below are not built yet.
+ * and Authentication pages signed out) no longer holds: every catalog page renders signed out (read 2026-11-29), and package
+ * r25-m4b-catalogs built a reviewed family for every catalog write its pages let AMCP review (src/tiktok-catalogs.ts,
+ * src/tiktok-catalog-*.ts). One is left: the product set upload.
  */
-const tiktokCatalog =
-  "Not built yet: TikTok's documentation pages for this catalog write are readable (read 2026-11-29) and AMCP opens catalog writes one reviewed family at a time (create, rename and delete are open). Manage this one in TikTok Catalog Manager for now.";
-for (const action of [
-  'tiktok_catalog_capitalize_migrate',
-  'tiktok_catalog_eventsource_bind',
-  'tiktok_catalog_eventsource_unbind',
-  'tiktok_catalog_feed_create',
-  'tiktok_catalog_feed_delete',
-  'tiktok_catalog_feed_switch_update',
-  'tiktok_catalog_feed_update',
-  'tiktok_catalog_product_delete',
-  'tiktok_catalog_product_file_upload',
-  'tiktok_catalog_product_update',
-  'tiktok_catalog_product_upload',
-  'tiktok_catalog_set_create',
-  'tiktok_catalog_set_delete',
-  'tiktok_catalog_set_update',
-  'tiktok_catalog_set_upload',
-  'tiktok_catalog_video_delete',
-  'tiktok_catalog_video_file_upload',
-])
-  evidenceWithheld['tiktok_native_action ' + action] = tiktokCatalog;
+const tiktokCatalogSetUpload =
+  "Not built: TikTok's Create a product set by file page (read 2026-11-29) sends the SKU list as a multipart/form-data CSV file with its MD5 signature, and AMCP has no file-body path for this route, so a review could not hold the file. Create the set by conditions with the reviewed tiktok_catalog_set_create, or upload the file in TikTok Catalog Manager.";
+evidenceWithheld['tiktok_native_action tiktok_catalog_set_upload'] = tiktokCatalogSetUpload;
 /**
  * Batch 41: the remaining candidates of X, Meta, TikTok and LinkedIn whose sources (read 2026-09-29) leave no review
  * to build, or put them under an owner decision.

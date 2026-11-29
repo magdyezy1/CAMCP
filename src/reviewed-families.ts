@@ -130,6 +130,12 @@ import {tiktokBlockedWordFamily} from './tiktok-blocked-words.js';
 import {tiktokBrandSafetyFamily} from './tiktok-brand-safety.js';
 import {tiktokBudgetFamily} from './tiktok-budgets.js';
 import {tiktokCatalogFamily} from './tiktok-catalogs.js';
+import {tiktokCatalogEventSourceFamily} from './tiktok-catalog-event-sources.js';
+import {tiktokCatalogFeedFamily} from './tiktok-catalog-feeds.js';
+import {tiktokCatalogMigrationFamily} from './tiktok-catalog-migrations.js';
+import {tiktokCatalogProductFamily} from './tiktok-catalog-products.js';
+import {tiktokCatalogSetFamily} from './tiktok-catalog-sets.js';
+import {tiktokCatalogVideoFamily} from './tiktok-catalog-videos.js';
 import {tiktokChangeLogFamily} from './tiktok-change-logs.js';
 import {tiktokCtaPortfolioFamily} from './tiktok-cta-portfolios.js';
 import {tiktokConversionEditFamily} from './tiktok-conversion-edits.js';
@@ -319,6 +325,12 @@ export function reviewedFamilies(): readonly ReviewedFamily[] {
     tiktokBrandSafetyFamily, // tiktok_brand_safety
     tiktokBudgetFamily, // tiktok_budgets
     tiktokCatalogFamily, // tiktok_catalogs
+    tiktokCatalogEventSourceFamily, // tiktok_catalog_event_sources
+    tiktokCatalogFeedFamily, // tiktok_catalog_feeds
+    tiktokCatalogMigrationFamily, // tiktok_catalog_migrations
+    tiktokCatalogProductFamily, // tiktok_catalog_products
+    tiktokCatalogSetFamily, // tiktok_catalog_sets
+    tiktokCatalogVideoFamily, // tiktok_catalog_videos
     tiktokChangeLogFamily, // tiktok_change_log_tasks
     tiktokCtaPortfolioFamily, // tiktok_cta_portfolios
     tiktokConversionEditFamily, // tiktok_custom_conversion_edits

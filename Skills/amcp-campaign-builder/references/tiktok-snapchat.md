@@ -1948,8 +1948,15 @@ catalog, and it cannot see which ads use one. Delete is destructive (`allow_dele
 multi-country catalog has its own steps. Entertainment and mini series catalogs need TikTok's allowlist; without it TikTok
 refuses with 40118 and nothing is created.
 
-Still blocked (TikTok's pages are readable now; the families are not built yet): feeds, products, product sets, catalog
-videos, event source bind and unbind, and capitalize. Manage those in TikTok Catalog Manager for now.
+Also reviewed, each from its own TikTok pages (read 2026-11-29): feeds (`tiktok_catalog_feed_create`, `_feed_update`,
+`_feed_switch_update`, `_feed_delete`; a password-protected feed is left out), products (`tiktok_catalog_product_upload`,
+`_product_update`, `_product_file_upload`, `_product_delete`: asynchronous, read back from the product handling log; only the
+fields TikTok's pages list; the review keeps IDs and a digest), product sets by conditions (`tiktok_catalog_set_create`,
+`_set_update`, `_set_delete`: E-commerce catalogs, the operators and values of TikTok's operators page), catalog videos
+(`tiktok_catalog_video_file_upload` from a CSV address, `_video_delete`), event sources (`tiktok_catalog_eventsource_bind` and
+`_unbind`: a pixel of the advertiser or an app) and `tiktok_catalog_capitalize_migrate` (moves an ad account's catalog into a
+bound Business Center). Deletes, and a feed or file upload in OVERWRITE mode, are destructive (`allow_deletion`). The product
+set upload from a CSV file body (`tiktok_catalog_set_upload`) is not built: create the set by conditions instead.
 
 ## Guided Snapchat website traffic
 

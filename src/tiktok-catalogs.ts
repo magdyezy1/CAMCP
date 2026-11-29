@@ -298,8 +298,19 @@ export function tiktokCatalogPrerequisites(p: CompiledRequest, states: unknown[]
         counts.sets +
         ' product set(s) and ' +
         counts.feeds +
-        ' feed(s). TikTok does not document what a catalog delete removes, so AMCP deletes only an empty catalog: remove those first.',
-      {catalog_id: b.catalog_id, products: counts.products, product_sets: counts.sets, feeds: counts.feeds},
+        ' feed(s). TikTok does not document what a catalog delete removes, so AMCP deletes only an empty catalog: delete or move the products, product sets and feeds first (details.next_calls).',
+      {
+        catalog_id: b.catalog_id,
+        products: counts.products,
+        product_sets: counts.sets,
+        feeds: counts.feeds,
+        // The next calls: list what the catalog holds, then remove it with the reviewed families (the lead may revisit this refusal).
+        next_calls: [
+          'tiktok_native_action tiktok_catalog_product_get {bc_id, catalog_id}, then amcp_write tiktok_catalog_product_delete {bc_id, catalog_id, sku_ids}',
+          'tiktok_native_action tiktok_catalog_set_get {bc_id, catalog_id}, then amcp_write tiktok_catalog_set_delete {bc_id, catalog_id, product_set_ids}',
+          'tiktok_native_action tiktok_catalog_feed_get {bc_id, catalog_id}, then amcp_write tiktok_catalog_feed_delete {bc_id, catalog_id, feed_id}',
+        ],
+      },
       409,
     );
 }

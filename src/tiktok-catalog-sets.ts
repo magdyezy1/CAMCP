@@ -1,0 +1,398 @@
+import type {CompiledRequest, JsonObject} from './types.js';
+import type {CreatedLookupContext, StateReadBuilder} from './provider-adapter.js';
+import {
+  body,
+  catalogFamily,
+  catalogRole,
+  checkIds,
+  invalid,
+  namedCreated,
+  obj,
+  requireCatalog,
+  same,
+  unverified,
+  type Role,
+  type Route,
+} from './tiktok-catalog-kit.js';
+import {tiktokCatalogIdPattern} from './tiktok-catalog-scope.js';
+import {fail} from './family-kit.js';
+
+/**
+ * TikTok product sets: create by conditions, update and delete (r25-m4b-catalogs, stage C). Pages read 2026-11-29 on
+ * business-api.tiktok.com (/portal/docs/<slug>/v1.3):
+ *  - create-a-product-set-by-conditions: POST /v1.3/catalog/set/create/ `bc_id`, `catalog_id`, `product_set_name` (128
+ *    characters) and `conditions` { `and` | `or`: [{`field`, `operation`, `value`}] }; at most 1,024 values in all ("a
+ *    timeout is likely" beyond it). The answer is `data.product_set_id`, `product_set_name` and `product_count`.
+ *  - update-a-product-set: POST /catalog/set/update/ with `product_set_id` and at least a name or conditions.
+ *  - delete-product-sets: POST /catalog/set/delete/ `product_set_ids` (1 to 10); the answer is `data.product_set_ids`.
+ *  - product-set-operators-and-fields: the 18 operators and, per field, the operators it takes and the values some
+ *    take (read for the E-commerce catalog: title, description, availability, brand, item_group_id,
+ *    google_product_category, condition, age_group, color, gender, material, pattern, product_type, size, price,
+ *    sale_price, the two sale price dates and custom_label_0 to 4). The tables of the hotel, flight and other catalog
+ *    types were NOT read, so conditions are accepted for an E-commerce catalog (catalog_type ECOM) only.
+ *  - get-product-sets: GET /catalog/set/get/ -> `data.list[]` (`product_set_id`, `product_set_name`, `product_count`).
+ * Not built: the product set upload (`/catalog/set/upload/`, multipart/form-data with a CSV file body: AMCP has no file-body
+ * path for this route). The review cannot see which Smart+ ads use a set (TikTok documents no ad read by product set), and
+ * says so on a delete. The set's own `product_count` is read in the review and the read-back is the set's existence and name.
+ */
+const code = 'INVALID_TIKTOK_CATALOG_SET',
+  source = 'https://business-api.tiktok.com/portal/docs/',
+  maxValues = 1024;
+const single = ['EQUAL', 'NOT_EQUAL', 'GT', 'LT', 'GTE', 'LTE'],
+  lists = ['CONTAIN', 'I_CONTAIN', 'EXCLUDE', 'I_EXCLUDE'],
+  strings = ['WILDCARD', 'I_WILDCARD', 'NOT_WILDCARD', 'I_NOT_WILDCARD', 'PREFIX', 'I_PREFIX'],
+  allOperators = [...single, ...lists, ...strings];
+const textOps = ['EQUAL', 'NOT_EQUAL', ...strings],
+  listOps = [...lists, ...strings],
+  enumOps = ['EQUAL', 'NOT_EQUAL'],
+  numberOps = ['GT', 'GTE', 'LT', 'LTE', 'EQUAL'],
+  labelOps = [...lists, ...strings, 'NOT_EQUAL'];
+/** The operators of each E-commerce field, and the values an enumerated one takes (the operators page). */
+const fields: Record<string, {ops: string[]; values?: string[]}> = {
+  title: {ops: textOps},
+  description: {ops: textOps},
+  availability: {ops: enumOps, values: ['IN_STOCK', 'AVAILABLE_FOR_ORDER', 'PREORDER', 'OUT_OF_STOCK', 'DISCONTINUED']},
+  brand: {ops: [...lists, ...strings, 'NOT_EQUAL']},
+  item_group_id: {ops: listOps},
+  google_product_category: {ops: listOps},
+  condition: {ops: enumOps, values: ['NEW', 'REFURBISHED', 'USED']},
+  age_group: {ops: enumOps, values: ['NEW_BORN', 'INFANT', 'TODDLER', 'KIDS', 'ADULT']},
+  color: {ops: textOps},
+  gender: {ops: enumOps, values: ['MALE', 'FEMALE', 'UNISEX']},
+  material: {ops: textOps},
+  pattern: {ops: textOps},
+  product_type: {ops: listOps},
+  size: {ops: textOps},
+  price: {ops: numberOps},
+  sale_price: {ops: numberOps},
+  sale_price_effective_start_date: {ops: numberOps},
+  sale_price_effective_end_date: {ops: numberOps},
+  ...Object.fromEntries([0, 1, 2, 3, 4].map(i => [`custom_label_${i}`, {ops: labelOps}])),
+};
+const scalar = (v: unknown) => (typeof v === 'string' && v.length > 0) || (typeof v === 'number' && Number.isFinite(v));
+const setId = (v: unknown): v is string => typeof v === 'string' && tiktokCatalogIdPattern.test(v);
+/** Validates a conditions object; returns the number of values it carries. */
+function checkConditions(c: unknown, field: string): number {
+  if (!obj(c)) return invalid(code, field, 'conditions must be an object with one "and" or "or" list.');
+  const keys = Object.keys(c);
+  if (keys.length !== 1 || !['and', 'or'].includes(keys[0]!))
+    invalid(code, field, 'conditions must hold exactly one of "and" or "or".');
+  const list = c[keys[0]!];
+  if (!Array.isArray(list) || !list.length)
+    invalid(code, field, 'The "' + keys[0] + '" list needs at least one condition.');
+  let values = 0;
+  (list as unknown[]).forEach((item, i) => {
+    const at = field + '.' + keys[0] + '[' + i + ']';
+    if (!obj(item)) return invalid(code, at, 'Each condition must be an object.');
+    for (const key of Object.keys(item))
+      if (!['field', 'operation', 'value'].includes(key))
+        invalid(code, at + '.' + key, '"' + key + '" is not a condition field.');
+    const spec = typeof item.field === 'string' && Object.hasOwn(fields, item.field) ? fields[item.field] : undefined;
+    if (!spec)
+      return invalid(
+        code,
+        at + '.field',
+        '"' + String(item.field) + '" is not an E-commerce filter field on TikTok’s operators page.',
+      );
+    if (typeof item.operation !== 'string' || !allOperators.includes(item.operation))
+      return invalid(
+        code,
+        at + '.operation',
+        'operation must be one of TikTok’s operators: ' + allOperators.join(', ') + '.',
+      );
+    if (!spec.ops.includes(item.operation))
+      return invalid(
+        code,
+        at + '.operation',
+        item.field + ' takes only ' + spec.ops.join(', ') + ' (the operators page).',
+      );
+    const v = item.value;
+    const many = Array.isArray(v);
+    if (single.includes(item.operation) && !scalar(v))
+      invalid(code, at + '.value', item.operation + ' takes one value.');
+    if (lists.includes(item.operation) && !(many && v.length > 0 && v.every(scalar)))
+      invalid(code, at + '.value', item.operation + ' takes a list of values.');
+    if (
+      strings.includes(item.operation) &&
+      !(typeof v === 'string' && v) &&
+      !(many && v.length > 0 && v.every(x => typeof x === 'string' && x))
+    )
+      invalid(code, at + '.value', item.operation + ' takes a text or a list of texts.');
+    for (const x of many ? v : [v])
+      if (spec.values && !spec.values.includes(String(x)))
+        invalid(code, at + '.value', item.field + ' takes ' + spec.values.join(', ') + '.');
+    values += many ? v.length : 1;
+  });
+  if (values > maxValues)
+    invalid(code, field, 'The conditions carry ' + values + ' values; the page recommends at most ' + maxValues + '.');
+  return values;
+}
+
+const roles: Record<string, Role> = {
+  catalog: catalogRole,
+  sets: {
+    path: '/v1.3/catalog/set/get/',
+    action: 'tiktok_catalog_set_get',
+    query: c => ({bc_id: String(c.bc), catalog_id: String(c.catalog), return_product_count: false}),
+    project(data) {
+      if (!Array.isArray(data.list)) unverified('TikTok did not list the catalog’s product sets.');
+      return {
+        sets: (data.list as unknown[])
+          .filter(obj)
+          .map(r => ({
+            set_id: String(r.product_set_id),
+            name:
+              typeof r.product_set_name === 'string' ? r.product_set_name : typeof r.name === 'string' ? r.name : null,
+          }))
+          .sort((a, b) => a.set_id.localeCompare(b.set_id)),
+      };
+    },
+  },
+  // The read-backs project exactly the facts a route expects.
+  set: {
+    path: '/v1.3/catalog/set/get/',
+    action: 'tiktok_catalog_set_get',
+    query: c => ({bc_id: String(c.bc), catalog_id: String(c.catalog), return_product_count: false}),
+    project(data, c) {
+      if (!Array.isArray(data.list)) unverified('TikTok did not list the catalog’s product sets.');
+      const row = (data.list as unknown[]).filter(obj).find(r => String(r.product_set_id) === String(c.set));
+      if (!row) return {set: {present: false}};
+      return {
+        set: {
+          present: true,
+          ...(c.name
+            ? {name: typeof row.product_set_name === 'string' ? row.product_set_name : (row.name ?? null)}
+            : {}),
+        },
+      };
+    },
+  },
+  gone: {
+    path: '/v1.3/catalog/set/get/',
+    action: 'tiktok_catalog_set_get',
+    query: c => ({bc_id: String(c.bc), catalog_id: String(c.catalog), return_product_count: false}),
+    project(data, c) {
+      if (!Array.isArray(data.list)) unverified('TikTok did not list the catalog’s product sets.');
+      const present = new Set((data.list as unknown[]).filter(obj).map(r => String(r.product_set_id)));
+      return {still_present: (c.ids as string[]).filter(id => present.has(id)).sort()};
+    },
+  },
+};
+const ctx = (b: JsonObject) => ({bc: b.bc_id, catalog: b.catalog_id});
+const setsOf = (states: JsonObject[]): {set_id: string; name: string | null}[] => {
+  const s = states[1]?.sets;
+  if (!Array.isArray(s)) unverified('Missing verified product set state.');
+  return s as {set_id: string; name: string | null}[];
+};
+function ecom(b: JsonObject, states: JsonObject[]): void {
+  const c = requireCatalog(b, states);
+  if (c.catalog_type !== 'ECOM')
+    invalid(
+      code,
+      'catalog_id',
+      'Conditions are built for E-commerce catalogs (ECOM): TikTok’s operators page was read for those fields only, and catalog ' +
+        b.catalog_id +
+        ' is ' +
+        String(c.catalog_type) +
+        '.',
+    );
+}
+const baseReads = (b: JsonObject) => [
+  {role: 'catalog', ctx: ctx(b)},
+  {role: 'sets', ctx: ctx(b)},
+];
+
+const routes: Record<string, Route> = {
+  '/v1.3/catalog/set/create/': {
+    kind: 'create',
+    operation: 'create',
+    entity: 'product set',
+    allowed: ['bc_id', 'catalog_id', 'product_set_name', 'conditions'],
+    check(b) {
+      checkIds(b, code);
+      if (typeof b.product_set_name !== 'string' || !b.product_set_name.trim() || b.product_set_name.length > 128)
+        invalid(code, 'product_set_name', 'product_set_name must be 1 to 128 characters.');
+      checkConditions(b.conditions, 'conditions');
+    },
+    reads: baseReads,
+    prerequisites(b, states) {
+      ecom(b, states);
+      const taken = setsOf(states).find(s => same(s.name, b.product_set_name));
+      if (taken)
+        fail(
+          'CONFIGURATION_EXISTS',
+          'The catalog already has a product set named "' + taken.name + '" (' + taken.set_id + ').',
+          {
+            product_set_id: taken.set_id,
+          },
+        );
+    },
+    impact: (b, states) => ({
+      provider: 'tiktok',
+      scope: 'product_set',
+      operation: 'create',
+      catalog_id: b.catalog_id,
+      product_set_name: b.product_set_name,
+      conditions: b.conditions,
+      existing_sets: setsOf(states).length,
+      may_affect_serving: false,
+      effect:
+        'Creates a product set that holds the catalog’s products matching the conditions. TikTok answers with the set and its product count.',
+      verification: 'Reads the catalog’s product sets again and expects the new set with this name.',
+      source: source + 'create-a-product-set-by-conditions/v1.3',
+    }),
+    outcome: (_b, d) => setId(d.product_set_id),
+    verification: (b, receipt) => [
+      {
+        role: 'set',
+        ctx: {...ctx(b), set: receipt.product_set_id, name: true},
+        expected: {set: {present: true, name: b.product_set_name}},
+        id: 'product set ' + receipt.product_set_id,
+      },
+    ],
+  },
+  '/v1.3/catalog/set/update/': {
+    kind: 'update',
+    operation: 'update',
+    entity: 'product set',
+    allowed: ['bc_id', 'catalog_id', 'product_set_id', 'product_set_name', 'conditions'],
+    check(b) {
+      checkIds(b, code);
+      if (!setId(b.product_set_id)) invalid(code, 'product_set_id', 'product_set_id must be the product set ID.');
+      if (b.product_set_name === undefined && b.conditions === undefined)
+        invalid(code, 'product_set_name', 'Pass at least product_set_name or conditions (TikTok’s page).');
+      if (
+        b.product_set_name !== undefined &&
+        (typeof b.product_set_name !== 'string' || !b.product_set_name.trim() || b.product_set_name.length > 128)
+      )
+        invalid(code, 'product_set_name', 'product_set_name must be 1 to 128 characters.');
+      if (b.conditions !== undefined) checkConditions(b.conditions, 'conditions');
+    },
+    reads: baseReads,
+    prerequisites(b, states) {
+      if (b.conditions !== undefined) ecom(b, states);
+      else requireCatalog(b, states);
+      const sets = setsOf(states);
+      if (!sets.some(s => s.set_id === b.product_set_id))
+        fail(
+          'STATE_NOT_FOUND',
+          'Product set ' + b.product_set_id + ' is not a product set of catalog ' + b.catalog_id + '.',
+          {
+            product_set_id: b.product_set_id,
+          },
+        );
+      const clash = sets.find(s => s.set_id !== b.product_set_id && same(s.name, b.product_set_name));
+      if (clash)
+        fail(
+          'CONFIGURATION_EXISTS',
+          'Another product set is already named "' + clash.name + '" (' + clash.set_id + ').',
+          {},
+        );
+    },
+    impact: (b, states) => ({
+      provider: 'tiktok',
+      scope: 'product_set',
+      operation: 'update',
+      catalog_id: b.catalog_id,
+      product_set: setsOf(states).find(s => s.set_id === b.product_set_id) ?? null,
+      new_name: b.product_set_name ?? null,
+      new_conditions: b.conditions ?? null,
+      may_affect_serving: b.conditions !== undefined,
+      effect:
+        b.conditions === undefined
+          ? 'Renames the product set.'
+          : 'Replaces the set’s conditions: the products in the set change, and so do the ads that show it.',
+      verification: 'Reads the product set again and expects it to exist, with the new name when one is given.',
+      source: source + 'update-a-product-set/v1.3',
+    }),
+    outcome: (b, d) => String(d.product_set_id) === b.product_set_id,
+    verification: b => [
+      {
+        role: 'set',
+        ctx: {...ctx(b), set: b.product_set_id, name: b.product_set_name !== undefined},
+        expected: {set: {present: true, ...(b.product_set_name !== undefined ? {name: b.product_set_name} : {})}},
+        id: 'product set ' + b.product_set_id,
+      },
+    ],
+  },
+  '/v1.3/catalog/set/delete/': {
+    kind: 'delete',
+    operation: 'delete',
+    entity: 'product set',
+    allowed: ['bc_id', 'catalog_id', 'product_set_ids'],
+    check(b) {
+      checkIds(b, code);
+      const l = b.product_set_ids;
+      if (!Array.isArray(l) || !l.length || l.length > 10 || !l.every(setId) || new Set(l).size !== l.length)
+        invalid(code, 'product_set_ids', 'product_set_ids must list 1 to 10 unique product set IDs.');
+    },
+    reads: baseReads,
+    prerequisites(b, states) {
+      requireCatalog(b, states);
+      const have = setsOf(states).map(s => s.set_id),
+        gone = (b.product_set_ids as string[]).filter(id => !have.includes(id));
+      if (gone.length)
+        fail('STATE_NOT_FOUND', 'Not product sets of catalog ' + b.catalog_id + ': ' + gone.join(', ') + '.', {
+          product_set_ids: gone,
+        });
+    },
+    impact: (b, states) => ({
+      provider: 'tiktok',
+      scope: 'product_set',
+      operation: 'delete',
+      catalog_id: b.catalog_id,
+      product_sets: (b.product_set_ids as string[]).map(
+        id => setsOf(states).find(s => s.set_id === id) ?? {set_id: id},
+      ),
+      may_affect_serving: true,
+      effect:
+        'Deletes the product sets; their products stay in the catalog. AMCP cannot read which ads use a set (TikTok documents no ad read by product set): an ad that shows a deleted set may stop delivering. A deletion cannot be undone.',
+      verification: 'Reads the catalog’s product sets again and expects them gone.',
+      source: source + 'delete-product-sets/v1.3',
+    }),
+    outcome: (b, d) =>
+      Array.isArray(d.product_set_ids) &&
+      [...(d.product_set_ids as unknown[]).map(String)].sort().join() ===
+        [...(b.product_set_ids as string[])].sort().join(),
+    verification: b => [
+      {
+        role: 'gone',
+        ctx: {...ctx(b), ids: b.product_set_ids},
+        expected: {still_present: []},
+        id: 'product sets ' + (b.product_set_ids as string[]).join(','),
+      },
+    ],
+    destructive: () => true,
+  },
+};
+
+/** A lost set create is looked up in the catalog's set list by name (the list dates no set). */
+export function tiktokSetCreated(plan: CompiledRequest, read_: StateReadBuilder, context: CreatedLookupContext) {
+  const b = body(plan);
+  if (plan.path !== '/v1.3/catalog/set/create/' || typeof b.product_set_name !== 'string') return undefined;
+  if (typeof b.bc_id !== 'string' || typeof b.catalog_id !== 'string') return undefined;
+  return namedCreated(plan, read_, context, {
+    entity: 'product_set',
+    list: {
+      path: '/v1.3/catalog/set/get/',
+      action: 'tiktok_catalog_set_get',
+      query: {bc_id: b.bc_id, catalog_id: b.catalog_id, return_product_count: false},
+    },
+    rows: d =>
+      Array.isArray(d.list) ? d.list.map(r => (obj(r) ? {...r, name: r.product_set_name ?? r.name} : r)) : [],
+    idKey: 'product_set_id',
+    nameKey: 'name',
+    name: b.product_set_name.trim(),
+    parent: b.catalog_id,
+    receipt: id => ({product_set_id: id}),
+  });
+}
+
+export const tiktokCatalogSetFamily = catalogFamily({
+  name: 'tiktok_catalog_sets',
+  module: 'src/tiktok-catalog-sets.ts',
+  tests: ['tests/tiktok-catalog-sets.test.mjs'],
+  code,
+  roles,
+  routes,
+});
