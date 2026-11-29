@@ -300,7 +300,8 @@ test('rejected, empty or lost lookalike receipts never submit a second audience'
       const p = await f.prepare(body());
       assert.equal(p.success, true, mode);
       const [first, again] = {
-        error: ['UPSTREAM_ERROR', 'WRITE_OUTCOME_UNCERTAIN'],
+        // r25-fr-meta-fix B: a Graph error of code 100 or 200 is a clear refusal, so the key is retired (WRITE_REJECTED) and still never sent again.
+        error: ['UPSTREAM_ERROR', 'WRITE_REJECTED'],
         empty_receipt: ['WRITE_PARTIAL_OR_FAILED', 'WRITE_PARTIAL_OR_FAILED'],
         lost: ['WRITE_OUTCOME_UNCERTAIN', 'WRITE_OUTCOME_UNCERTAIN'],
       }[mode];

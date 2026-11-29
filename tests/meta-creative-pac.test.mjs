@@ -511,14 +511,13 @@ test('end to end: a clear Graph refusal is rejected, not uncertain, and its key 
     f.state.refuse = graphRefusal();
     const p = ok(await f.prepare(pacBody()));
     const r = await f.execute(p);
-    assert.equal(r.success, false);
+    assertRefused(r, 'UPSTREAM_ERROR', {writes: () => f.sent.length - 1});
     assert.equal(r.error.details.submission, 'rejected', JSON.stringify(r).slice(0, 700));
     assert.equal(r.error.details.key_retired, true);
     assert.equal(f.sent.length, 1);
     // The retired key is not sent again, even if Meta would now accept the call.
     f.state.refuse = undefined;
-    const again = await f.execute(p);
-    assert.equal(again.success, false);
+    assertRefused(await f.execute(p), 'WRITE_REJECTED');
     assert.equal(f.sent.length, 1);
   } finally {
     f.store.close();

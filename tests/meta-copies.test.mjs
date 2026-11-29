@@ -495,9 +495,10 @@ test('rejected, empty or lost copy receipts never submit a second copy', async (
     try {
       const p = await campaignCopy(f);
       assert.equal(p.success, true, mode);
-      // A Meta-declared error is reported once; its outcome is then held as uncertain, never retried.
+      // A Meta-declared error is reported once; its key is then retired as rejected, never retried.
       const [first, again] = {
-        error: ['UPSTREAM_ERROR', 'WRITE_OUTCOME_UNCERTAIN'],
+        // r25-fr-meta-fix B: a Graph error of code 100 or 200 is a clear refusal, so the key is retired (WRITE_REJECTED) and still never sent again.
+        error: ['UPSTREAM_ERROR', 'WRITE_REJECTED'],
         empty_receipt: ['WRITE_PARTIAL_OR_FAILED', 'WRITE_PARTIAL_OR_FAILED'],
         lost: ['WRITE_OUTCOME_UNCERTAIN', 'WRITE_OUTCOME_UNCERTAIN'],
       }[mode];
