@@ -98,7 +98,15 @@ test('1: the account read, the lists and the sets list open each group of reads,
   assert.equal(f.authorize(shared()), '123');
   refused(f, catalogRead('5001', 'products'));
   f.observe(owned(), {data: [{id: '5001', business: {id: '1001'}}]});
-  for (const edge of ['products', 'diagnostics', 'event_stats', 'categories', 'check_batch_request_status', 'product_sets_batch'])
+  for (const edge of [
+    'products',
+    'diagnostics',
+    'event_stats',
+    'categories',
+    'da_checks',
+    'check_batch_request_status',
+    'product_sets_batch',
+  ])
     assert.equal(f.authorize(catalogRead('5001', edge)), '123', edge);
   refused(f, setRead('6001', 'products'));
   f.observe(sets('5001'), {data: [{id: '6001'}]});
@@ -169,7 +177,6 @@ test('5: the people, permission, other-business, pixel and undocumented edges st
     'data_sources',
     'external_event_sources',
     'smart_pixel_settings',
-    'da_checks',
     'facets',
   ]) {
     refused(f, catalogRead('5001', edge));
@@ -282,4 +289,48 @@ test('9: the refusal names the field, and the first read that settles the way in
   const other = await call('meta_campaign_id_get', {campaign_id: '777'});
   assertRefused(other, 'RESOURCE_SCOPE_REQUIRED');
   assert.equal(other.error.details.field, undefined);
+});
+
+test('10: a field that would return an excluded edge inline, or nest, is refused INVALID_ARGUMENT, even for an owned catalog, and teaches nothing', t => {
+  const f = fixture(t);
+  f.learnLists();
+  const bad = [
+    'id,assigned_users',
+    'id,user_tasks',
+    'ASSIGNED_USERS',
+    'business{id,name}',
+    'products.limit(1)',
+    'id,products{id}',
+    'id,,name',
+    '',
+    'id name',
+  ];
+  const withFields = (plan, fields) => ({...plan, query: {fields}});
+  for (const fields of bad)
+    for (const plan of [
+      owned(),
+      shared(),
+      sets('5001'),
+      catalogRead('5001', 'products'),
+      setRead('6001', 'products'),
+    ]) {
+      assert.throws(
+        () => f.authorize(withFields(plan, fields)),
+        e => assertRefused(e, 'INVALID_ARGUMENT') && e.details.field === 'fields',
+        fields + ' on ' + plan.action,
+      );
+      // The guard authorizes before it observes, so the refused read teaches nothing.
+      assert.throws(() => f.observe(withFields(plan, fields), {data: [{id: '7777'}]}));
+    }
+  for (const key of ['product_catalogs/7777', 'product_sets/7777', '7777'])
+    assert.equal(f.store.ownsResource(f.connection(), '123', key), false, key);
+  // An array is no field list either.
+  assert.throws(() => f.authorize({...owned(), query: {fields: ['id']}}), e => assertRefused(e, 'INVALID_ARGUMENT'));
+  // Plain fields, the business among them, still read and learn.
+  const g = fixture(t);
+  g.learnBusiness();
+  const listing = {...owned(), query: {fields: 'id,name,business'}};
+  assert.equal(g.authorize(listing), '123');
+  g.observe(listing, {data: [{id: '5001', name: 'Shop', business: {id: '1001'}}]});
+  assert.equal(g.authorize({...catalogRead('5001', 'products'), query: {fields: 'id,name,price', limit: 10}}), '123');
 });

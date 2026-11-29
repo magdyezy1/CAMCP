@@ -32,8 +32,8 @@ import {metaAdLibraryRead} from './meta-ad-library-contract.js';
 import {assertMetaLabelScope, metaLabelIdentities} from './meta-label-writes.js';
 import {
   authorizeMetaCatalogRead,
-  metaCatalogRead,
   metaCatalogRefusal,
+  metaCatalogRoute,
   observeMetaCatalogs,
 } from './meta-catalog-reads.js';
 import {
@@ -433,7 +433,7 @@ export const metaHooks: ProviderHooks = Object.freeze({
       Object.freeze({
         name: 'meta_catalog_read',
         stage: 'before_families' as const,
-        claims: (p: CompiledRequest) => metaCatalogRead(p) !== undefined,
+        claims: (p: CompiledRequest) => metaCatalogRoute(p) !== undefined,
         authorize: authorizeMetaCatalogRead,
       }),
       // The pixel node (r25-field2-access, B1; the lead's decision D5): the list that opens a pixel's aggregates opens its

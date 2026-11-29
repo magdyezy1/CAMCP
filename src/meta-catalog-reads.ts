@@ -1,5 +1,6 @@
 import type {CompiledRequest, Connection, JsonObject} from './types.js';
 import type {Store} from './store.js';
+import {MirrorError} from './errors.js';
 import {metaRoute} from './meta-version.js';
 
 /**
@@ -20,18 +21,35 @@ import {metaRoute} from './meta-version.js';
  * Edges covered are Meta's reference pages (read 2026-11-29) under https://developers.facebook.com/docs/marketing-api/reference/ :
  * product-catalog/{edge} for each catalog edge below, product-set/{edge}, business/owned_product_catalogs and
  * business/client_product_catalogs. diagnostics, event_stats and categories return diagnostics groups, daily aggregate counts per event
- * and source, and category nodes; check_batch_request_status returns handle, status, warnings and error counts; the three *_batch edges
+ * and source, and category nodes; da_checks returns DACheck nodes (action_uri, description, key, result, title, user_message: Meta's DACheck reference); check_batch_request_status returns handle, status, warnings and error counts; the three *_batch edges
  * read a batch by its handle (their reference names no person). Nothing covered names a person, another business's account or pixel rows.
  * Excluded, with the reason (they stay refused):
  *   assigned_users, user_tasks                                           people and permission edges
  *   connected_businesses, collaborative_ads_share_settings,
  *   dpa_eligible_ad_accounts, check_marketplace_partner_sellers_status   name other businesses or accounts
  *   data_sources, external_event_sources, smart_pixel_settings           pixel and event-source data, which has its own gate (adspixels/)
- *   da_checks, facets                                                    Meta's reference has no page for either edge (HTTP 404 on every
- *                                                                        URL form tried, 2026-11-29), so nothing shows what they return
+ *   facets                                                               no return type in Meta's reference (no page, not in the Product Catalog edges
+ *                                                                        table, not in the pinned SDK or the vendor mirror), so nothing shows what it returns
  * Every POST and DELETE, and every other business edge, is not claimed.
+ *
+ * Graph returns an edge inline when it is named as a field (fields=id,assigned_users) and nests further with {...} or .limit(n), so a
+ * covered read may name only plain field identifiers, none of them an excluded edge: any other `fields` is refused INVALID_ARGUMENT
+ * before ownership is looked at, as the pixel reads refuse theirs (src/meta-dataset-scope.ts).
  */
 const gateway = 'meta_native_action';
+/** Every excluded edge of the table above; a field of this name would return it inline. */
+export const metaCatalogExcludedEdges: readonly string[] = Object.freeze([
+  'assigned_users',
+  'user_tasks',
+  'connected_businesses',
+  'collaborative_ads_share_settings',
+  'dpa_eligible_ad_accounts',
+  'check_marketplace_partner_sellers_status',
+  'data_sources',
+  'external_event_sources',
+  'smart_pixel_settings',
+  'facets',
+]);
 const businessEdges = ['owned_product_catalogs', 'client_product_catalogs'];
 const catalogEdges = [
   'automotive_models',
@@ -40,6 +58,7 @@ const catalogEdges = [
   'catalog_segments',
   'categories',
   'check_batch_request_status',
+  'da_checks',
   'destinations',
   'diagnostics',
   'event_stats',
@@ -79,8 +98,8 @@ const emptyBody = (body: unknown) =>
   (!!body && typeof body === 'object' && !Array.isArray(body) && Object.keys(body as JsonObject).length === 0);
 const key = (kind: MetaCatalogKind, id: string) => kinds[kind].key + id;
 
-/** The catalog-data read a request is (its kind, object and edge), or undefined for any other request. */
-export function metaCatalogRead(p: CompiledRequest): {kind: MetaCatalogKind; id: string; edge: string} | undefined {
+/** The catalog-data route a request is (its kind, object and edge), whatever it asks for, or undefined for any other request. */
+export function metaCatalogRoute(p: CompiledRequest): {kind: MetaCatalogKind; id: string; edge: string} | undefined {
   if (
     p.gateway !== gateway ||
     p.method !== 'GET' ||
@@ -100,10 +119,31 @@ export function metaCatalogRead(p: CompiledRequest): {kind: MetaCatalogKind; id:
       return {kind, id: m[1], edge: m[2]};
   return;
 }
-/** True for a catalog-data read of an object this account's reads proved, in the last five minutes. */
+/** True when `fields`, if sent, is a comma-separated list of plain identifiers none of which is an excluded edge. */
+const plainFields = (fields: unknown) =>
+  fields === undefined ||
+  (typeof fields === 'string' &&
+    fields.split(',').every(f => /^[A-Za-z_][A-Za-z0-9_]*$/.test(f) && !metaCatalogExcludedEdges.includes(f.toLowerCase())));
+/** The catalog-data read a request is: its route, with no field that would return another edge inline. */
+export function metaCatalogRead(p: CompiledRequest): {kind: MetaCatalogKind; id: string; edge: string} | undefined {
+  return plainFields(p.query.fields) ? metaCatalogRoute(p) : undefined;
+}
+/**
+ * True for a catalog-data read of an object this account's reads proved, in the last five minutes. A read whose `fields` could return
+ * an excluded edge or nest is refused INVALID_ARGUMENT before the ownership is looked at and before any request, owned or not.
+ */
 export function authorizeMetaCatalogRead(p: CompiledRequest, c: Connection, account: string, store: Store): boolean {
-  const read = metaCatalogRead(p);
-  return !!read && store.ownsResource(c, account, key(read.kind, read.id));
+  const route = metaCatalogRoute(p);
+  if (!route) return false;
+  if (!plainFields(p.query.fields))
+    throw new MirrorError(
+      'INVALID_ARGUMENT',
+      'A catalog read names only plain fields: comma-separated names, with no braces, parentheses or dots, and none of the people, permission, other-business or pixel edges (' +
+        metaCatalogExcludedEdges.join(', ') +
+        ').',
+      {field: 'fields'},
+    );
+  return store.ownsResource(c, account, key(route.kind, route.id));
 }
 /** Learns the business, catalogs and sets of successful reads the guard authorized (see the table at the top). */
 export function observeMetaCatalogs(p: CompiledRequest, c: Connection, account: string, data: unknown, store: Store) {
