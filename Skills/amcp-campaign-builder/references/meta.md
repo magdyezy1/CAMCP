@@ -382,7 +382,8 @@ review's `creative_impact.placement_assets` is the placement-to-asset table; its
 A catalog creative sets `product_set_id` and `object_story_spec.template_data`
 (`message`, `link` over https, `name`, `description`, `call_to_action{type, value{link}}`,
 `multi_share_end_card`, `multi_share_optimized`, `show_multiple_images`) beside the Page. The set
-must belong to a catalog of the ad account's business (`STATE_TARGET_MISMATCH` otherwise). The
+must belong to a catalog of the ad account's business, owned or shared in with it (listed in the business's
+`client_product_catalogs`; the review names the owning business). Any other set is `STATE_TARGET_MISMATCH`. The
 v26 `destination_spec` rule above applies to it unchanged.
 
 `META_POST_IDENTITY_REQUIRED`: resolve Page/Instagram access for the selected
@@ -646,7 +647,10 @@ Demand Period" references, checked 2026-09-29.
 ## Product sets of catalogs
 
 The owner opened catalogs on 2026-09-29. AMCP changes product sets of catalogs that belong to the selected ad
-account's business; a catalog of another business is `STATE_TARGET_MISMATCH`. The connection needs `ads_management`
+account's business or are shared in with it (listed in the business's `client_product_catalogs`, which AMCP pages at
+prepare and again at execute; the review names the owning business). A catalog in neither list, or one whose list
+cannot be read to the end, is `STATE_TARGET_MISMATCH` with `details.field` naming the catalog field, and nothing is
+sent. The same rule holds for catalog products, feeds, catalog changes and catalog creatives. The connection needs `ads_management`
 and `catalog_management` (`INSUFFICIENT_SCOPE` otherwise). Add them to `AMCP_META_SCOPES` and reconnect; Meta grants
 `catalog_management` only after app review.
 
@@ -721,7 +725,7 @@ Reference: the Marketing API v25.0 "Product Catalog Products" reference and the 
 
 ## Product feeds
 
-Scheduled feeds fetch a product file into a catalog of the selected ad account's business. They need the same
+Scheduled feeds fetch a product file into a catalog of the selected ad account's business, owned or shared in. They need the same
 permissions as product sets.
 
 - `meta_product_catalog_id_product_feeds_create` with `params: {product_catalog_id}` needs `name`, `schedule` and
@@ -753,7 +757,7 @@ Refused with `INVALID_META_PRODUCT_FEED`:
 - feed types other than `PRODUCTS`.
 
 Meta's feed does not name its catalog, so for a change or deletion AMCP finds the feed among the catalogs the business
-owns (at most 50). A feed elsewhere is `STATE_TARGET_MISMATCH`, and feed names are unique in a catalog
+owns, then among the ones shared in with it (at most 50 of each). A feed elsewhere is `STATE_TARGET_MISMATCH`, and feed names are unique in a catalog
 (`CONFIGURATION_EXISTS`).
 
 The review says when Meta fetches, in which time zone and from where, and what deletion does. Deleting a feed quotes
@@ -785,8 +789,10 @@ Refused with `INVALID_META_PRODUCT_CATALOG`:
 - `allow_delete_catalog_with_live_product_set`. Meta blocks deleting a catalog whose product sets are live, and
   AMCP never overrides that block.
 
-A catalog of another business is `STATE_TARGET_MISMATCH`, and a business other than the account's is refused for
-creation. The deletion review lists the catalog's product sets and feeds, and warns that other ad accounts of the
+A catalog of another business is `STATE_TARGET_MISMATCH` unless it is shared in with the account's business (listed in
+its `client_product_catalogs`); then renaming, changing settings and deleting follow Meta's share permission, and the
+review names the owning business. A business other than the account's is refused for creation, which always makes an
+owned catalog. The deletion review lists the catalog's product sets and feeds, and warns that other ad accounts of the
 business may use the catalog. Meta also requires the deleting user to be an admin of the catalog. Verification reads
 the catalog again and compares what was sent (Meta reads `fallback_image_url` back as a list), or expects a deleted
 catalog to be gone.

@@ -335,6 +335,18 @@ function fixture(over = {}) {
         });
       }
       if (path === '/v26.0/act_123/advideos') return Response.json({data: state.videos.map(id => ({id}))});
+      // r25-meta-catalog-writes: the account business's shared-in catalogs (a list the fixture does not serve when unset).
+      if (path === '/v26.0/' + state.accountBusiness + '/client_product_catalogs') {
+        (state.clientReads ??= []).push(u.search);
+        // Unset: Meta refuses the read (Graph 100/33), as for any route the fixture does not serve.
+        const given = state.clientCatalogs ?? {
+          status: 400,
+          body: {error: {message: 'Unsupported get request.', code: 100, error_subcode: 33}},
+        };
+        const answer = typeof given === 'function' ? given(u.searchParams.get('after')) : given;
+        const {status = 200, body = answer} = answer;
+        return Response.json(body, {status});
+      }
       if (path === '/v26.0/777' && state.setRead)
         return Response.json(state.setRead.body, {status: state.setRead.status});
       if (path === '/v26.0/777') return Response.json({id: '777', product_catalog: {id: state.setCatalog}});
@@ -484,6 +496,97 @@ test('end to end: a product set of another business, or of no catalog, is refuse
     assert.equal(f.sent[0].object_story_spec.template_data.link, 'https://example.test/');
     const v = ok(await f.verify(p));
     assert.equal(v.data.status, 'verified', JSON.stringify(v).slice(0, 900));
+  } finally {
+    f.store.close();
+  }
+});
+
+// r25-meta-catalog-writes (owner 2026-11-29: every shared-in catalog): a set of a catalog listed in the account business's
+// client_product_catalogs is in scope, with the owning business named in the review; every other case is refused as before.
+test('end to end: a set of a shared-in catalog creates the catalog creative, and the review names the owning business', async () => {
+  const f = fixture({catalogBusiness: 'owner-business', clientCatalogs: {data: [{id: '888'}]}});
+  try {
+    const p = ok(await f.prepare(catalogBody()));
+    const note = p.data.creative_impact.catalog_creative;
+    assert.equal(note.shared_in.owner_business, 'owner-business', JSON.stringify(note));
+    assert.match(note.note, /shared in.*owner-business/);
+    assert.equal(f.sent.length, 0);
+    // The shared-in list read was sent, with exactly the fields and page size the families use (no `after` on a first page).
+    assert.deepEqual(
+      f.state.clientReads.map(s => [...new URLSearchParams(s)].sort().join(';')),
+      ['fields,id;limit,100'],
+    );
+    ok(await f.execute(p));
+    assert.equal(String(f.sent[0].product_set_id), '777');
+  } finally {
+    f.store.close();
+  }
+});
+
+test('end to end: a shared-in list that never ends, or a Graph 5xx on it, is not read as a clean refusal', async () => {
+  // Page cap: 25 pages without the catalog is truncated, and the refusal says the list was not read to the end.
+  const long = fixture({
+    catalogBusiness: 'owner-business',
+    clientCatalogs: after => {
+      const n = Number(after ?? 0);
+      return {
+        data: [{id: String(100 + n)}],
+        paging: {next: 'https://graph.example.test/n', cursors: {after: String(n + 1)}},
+      };
+    },
+  });
+  try {
+    const r = await long.prepare(catalogBody());
+    assertRefused(r, 'STATE_TARGET_MISMATCH', {writes: () => long.sent.length});
+    assert.match(r.error.message, /to the end/);
+    assert.equal(r.error.details.shared_in, 'truncated');
+    assert.equal(r.error.details.field, 'product_set_id');
+    assert.equal(long.state.clientReads.length, 25);
+  } finally {
+    long.store.close();
+  }
+  // Only Meta's own refusal is `unreadable`; a server error stays its own error, not STATE_TARGET_MISMATCH.
+  const down = fixture({
+    catalogBusiness: 'owner-business',
+    clientCatalogs: {status: 500, body: {error: {message: 'Down', code: 2}}},
+  });
+  try {
+    const r = await down.prepare(catalogBody());
+    assert.equal(r.success, false);
+    assert.notEqual(r.error.code, 'STATE_TARGET_MISMATCH', JSON.stringify(r).slice(0, 400));
+    assert.equal(down.sent.length, 0);
+  } finally {
+    down.store.close();
+  }
+});
+
+test('end to end: a set of a catalog in neither list, an unreadable or truncated shared-in list, or no readable business is refused, nothing sent', async () => {
+  const gone = {status: 400, body: {error: {message: 'Permission', type: 'OAuthException', code: 10}}};
+  const cases = [
+    ['not listed', {clientCatalogs: {data: [{id: '999'}]}}],
+    ['unreadable', {clientCatalogs: gone}],
+    ['no list served', {}],
+    ['truncated', {clientCatalogs: {data: [{id: '999'}], paging: {next: 'https://graph.example.test/next'}}}],
+    ['no readable business', {accountBusiness: undefined, clientCatalogs: {data: [{id: '888'}]}}],
+  ];
+  for (const [label, over] of cases) {
+    const f = fixture({catalogBusiness: 'owner-business', ...over});
+    try {
+      const r = await f.prepare(catalogBody());
+      assertRefused(r, 'STATE_TARGET_MISMATCH', {writes: () => f.sent.length});
+      assert.equal(r.error.details.field, 'product_set_id', label);
+    } finally {
+      f.store.close();
+    }
+  }
+});
+
+test('end to end: a catalog shared in at prepare but gone from the list at execute stops the write', async () => {
+  const f = fixture({catalogBusiness: 'owner-business', clientCatalogs: {data: [{id: '888'}]}});
+  try {
+    const p = ok(await f.prepare(catalogBody()));
+    f.state.clientCatalogs = {data: []};
+    assertRefused(await f.execute(p), ['STATE_CHANGED', 'STATE_TARGET_MISMATCH'], {writes: () => f.sent.length});
   } finally {
     f.store.close();
   }

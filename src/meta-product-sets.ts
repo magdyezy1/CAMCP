@@ -9,8 +9,12 @@ import {
   metaAbsent,
   metaCatalogFields,
   metaCatalogView,
+  metaNeedsSharedIn,
   metaRefusal,
+  metaSharedInFields,
+  metaSharedInImpact,
   optionalMetaRead,
+  readMetaSharedIn,
 } from './meta-catalogs.js';
 import {defineFamily, fail, readOf} from './family-kit.js';
 
@@ -23,7 +27,8 @@ import {defineFamily, fail, readOf} from './family-kit.js';
  * will not deliver." The ProductSet node's update (the same fields) and delete (`allow_live_product_set_deletion`)
  * come from Meta's official Business SDK 26.0.2; the node's reference page is not readable here.
  *
- * AMCP writes only sets of catalogs that belong to the selected ad account's business. It refuses shop publishing and
+ * AMCP writes only sets of catalogs that belong to the selected ad account's business or are shared in with it
+ * (r25-meta-catalog-writes, owner 2026-11-29; src/meta-catalogs.ts). It refuses shop publishing and
  * collection metadata (commerce storefronts), and deleting a live set. Before a write it reads the catalog's sets, the
  * products the filter selects, and for a change or deletion the account's ad sets (promoted_object.product_set_id) and
  * creatives (product_set_id) that use the set.
@@ -31,7 +36,7 @@ import {defineFamily, fail, readOf} from './family-kit.js';
 type Kind = 'create' | 'update' | 'delete';
 type State = {kind: Kind; catalog?: string; set?: string; filter?: string; verify?: boolean};
 /** A server-built read, tagged with the only catalog and set it may name. */
-type Page = {catalog?: string; set?: string};
+type Page = {catalog?: string; set?: string; business?: string};
 type Read = CompiledRequest & {metaProductSetState?: State; metaProductSetPage?: Page};
 const marker = 'AMCP_META_PRODUCT_SET_READ';
 const gateway = 'meta_native_action',
@@ -231,6 +236,9 @@ export function authorizeMetaProductSet(p: CompiledRequest, c: Connection, selec
   if (p.path === act + '/adcreatives') return paged(creativeFields);
   if (page.set && numeric(page.set) && p.path === metaPrefix + page.set)
     return keys === 'fields' && p.query.fields === setFields;
+  // The account business's shared-in catalogs, to prove a catalog is shared in (r25-meta-catalog-writes).
+  if (page.business && numeric(page.business) && p.path === metaPrefix + page.business + '/client_product_catalogs')
+    return paged(metaSharedInFields);
   if (page.catalog && numeric(page.catalog)) {
     const catalog = metaPrefix + page.catalog;
     if (p.path === catalog) return keys === 'fields' && p.query.fields === catalogFields;
@@ -337,6 +345,18 @@ export async function readMetaProductSets(
   );
   out.catalog = metaCatalogView(c, catalogId);
   if (!c) return {status: 200, headers: {}, data: out};
+  if (metaNeedsSharedIn(business, out.catalog))
+    out.shared_in = (await readMetaSharedIn(
+      fetch,
+      graph(
+        p,
+        business + '/client_product_catalogs',
+        {fields: metaSharedInFields, limit: pageSize},
+        {business: business!},
+      ),
+      out.catalog,
+      maxPages,
+    )) as JsonObject;
   out.sets = (
     await all(
       graph(p, catalogId + '/product_sets', {fields: setFields, limit: pageSize}, {catalog: catalogId}),
@@ -405,7 +425,11 @@ export function metaProductSetPrerequisites(p: CompiledRequest, states: unknown[
   if (!object(s) || !object(s.set)) unverified('Missing verified product set state.');
   if (kind !== 'create' && s.set.present === false)
     fail('STATE_NOT_FOUND', 'Product set ' + idOf(p) + ' was not found.', {product_set_id: idOf(p)}, 404);
-  assertMetaCatalogOfBusiness(s, kind === 'create' ? idOf(p) : null);
+  assertMetaCatalogOfBusiness(
+    s,
+    kind === 'create' ? idOf(p) : null,
+    kind === 'create' ? 'product_catalog_id' : 'product_set_id',
+  );
   if (!Array.isArray(s.sets)) unverified('Missing the product sets of the catalog.');
   if (typeof s.filter_refused === 'string')
     invalid('Meta refused this filter: ' + s.filter_refused, {meta_message: s.filter_refused});
@@ -488,6 +512,7 @@ export function metaProductSetImpact(p: CompiledRequest, state: unknown[]): Json
     scope: 'product_set',
     operation: kind,
     catalog: s.catalog ?? null,
+    ...metaSharedInImpact(s.shared_in),
     ...(kind === 'create' ? {creating: after} : kind === 'update' ? {before: s.set, after} : {deleting: s.set}),
     ...(filter !== undefined
       ? {
