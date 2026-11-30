@@ -307,8 +307,7 @@ test('3,047 item ids matched onto an ad group that has an "All products" root: o
   assert.deepEqual(p.data.next_call, {
     tool: 'amcp_write',
     arguments: {action: 'execute', review_id: p.data.review_id, idempotency_key: p.data.idempotency_key},
-    // Nothing is added: the ad group is PAUSED (no spend flag, R2.5 M5 S4-11) and the mode is the default (never).
-    add_after_user_approval: {},
+    // Nothing is added, and the key is left out (askmode parity): the ad group is PAUSED (no spend flag, R2.5 M5 S4-11) and the mode is the default (never).
   });
   // The default validate-only request ran once, with the same operations, and applied nothing.
   assert.equal(x.mutates.length, 0);
