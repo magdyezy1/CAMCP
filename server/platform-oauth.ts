@@ -308,6 +308,15 @@ export function platform(id: string) {
 export function selectionKind(gateway: string) {
   return platforms.find(p => p.gateway === gateway)?.selectionKind ?? 'ad_accounts';
 }
+/**
+ * The kinds the automatic run discovers for a login's accounts (r25-auto-attach): every kind of the platform except the
+ * accounts themselves and the kinds a person selects (Drive's folders, Business Profile's business accounts).
+ */
+export function attachKinds(p: PlatformDefinition) {
+  return p.assetKinds.filter(k => k !== (p.selectionKind ?? 'ad_accounts') && !(p.alsoSelectable ?? []).includes(k));
+}
+/** The accounts one automatic run reads (the rest is recorded as an incomplete group, never read silently). */
+export const attachAccountLimit = 100;
 /** Every kind a login of this gateway may select: its primary kind first. */
 export function selectableKinds(gateway: string) {
   return [selectionKind(gateway), ...(platforms.find(p => p.gateway === gateway)?.alsoSelectable ?? [])];

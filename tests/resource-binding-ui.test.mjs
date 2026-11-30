@@ -209,9 +209,44 @@ test('a member who is not an administrator sees the bindings without Bind or Rem
   assert.match(admin, /aria-label="Remove the binding of 123 \/ 9001 \/ 5001"/);
   assert.match(admin, /data-save-binding/);
   const g = fixture();
-  g.run('session.administrator=false');
+  // r25-auto-attach: the role test is the page's own (owner or admin); a member who is neither sees the list only.
+  g.run("session.administrator=false;session.workspaceRole='operator'");
   const member = manage(g, rows);
   assert.match(member, /9001/);
   assert.doesNotMatch(member, /data-save-binding|data-remove-binding/);
   assert.match(manage(fixture(), null), /The bindings could not be loaded/);
+});
+
+test('a workspace owner or admin who is not the deployment administrator sees the binding form (server/user-accounts.ts reports every real account as administrator false)', () => {
+  const rows = [{account_id: '123', bc_id: '9001', catalog_id: '5001', origin: 'administrator'}];
+  for (const role of ['owner', 'admin']) {
+    const f = fixture();
+    f.run("session.administrator=false;session.workspaceRole='" + role + "'");
+    const html = manage(f, rows);
+    assert.match(html, /data-save-binding/, role);
+    assert.match(html, /data-remove-binding="123\|9001\|5001"/, role);
+  }
+  for (const role of ['viewer', 'operator', undefined]) {
+    const f = fixture();
+    f.run('session.administrator=false;session.workspaceRole=' + JSON.stringify(role ?? null));
+    assert.doesNotMatch(manage(f, rows), /data-save-binding|data-remove-binding/, String(role));
+  }
+});
+
+test('a catalog TikTok assigns is listed as such, and the attached assets of another kind name their account', () => {
+  const f = fixture(),
+    p = platform();
+  p.assetKinds = ['ad_accounts', 'pixels'];
+  p.connections[0].groups.push({
+    kind: 'pixels',
+    complete: true,
+    assets: [{id: 'px1', kind: 'pixels', name: 'Pixel one', parentId: '123', source: 'vendor'}],
+  });
+  const html = manage(f, [{account_id: '123', bc_id: '9001', catalog_id: '5001', origin: 'provider_assignment'}], p);
+  assert.match(html, /Assigned in TikTok/);
+  assert.match(html, /<span class="asset-count">1<\/span>/);
+  f.run("assetKind='pixels';renderManage()");
+  const pixels = f.node('#manage-content').innerHTML;
+  assert.match(pixels, /Pixel one/);
+  assert.match(pixels, /Account <bdi dir="ltr">123<\/bdi>/);
 });

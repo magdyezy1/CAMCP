@@ -85,16 +85,17 @@ export function connectionRoutes(site: WebsiteSite) {
         (!Array.isArray(kinds) || kinds.length > 8 || kinds.some((k: unknown) => typeof k !== 'string'))
       )
         throw new MirrorError('INVALID_ARGUMENT', 'Select valid asset types.');
-      res.json(
-        await sync(
-          s.actor.tenantId,
-          c,
-          () => {
-            web.requireAdminMutation(req);
-          },
-          kinds,
-        ),
+      const synced = await sync(
+        s.actor.tenantId,
+        c,
+        () => {
+          web.requireAdminMutation(req);
+        },
+        kinds,
       );
+      // r25-auto-attach: an account sync (no kinds named) refreshes what is attached to the accounts, in the background.
+      if (kinds === undefined && !synced.error) void views.attach(s.actor.tenantId, c.id);
+      res.json(synced);
     }),
   );
   router.patch('/api/connections/:id/assets', express.json({limit: '256kb'}), selectAssets(site));

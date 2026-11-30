@@ -322,6 +322,7 @@ export const tiktokCatalogBindingHooks: ResourceBindingHooks = {
    * complete group removes the assignment bindings it no longer shows.
    */
   attach(store, connection, group) {
+    if (group.kind !== 'catalogs') return;
     const repo = store.repo(kind, connection.tenantId),
       keep = new Set<string>(),
       at = new Date(group.readAt).toISOString();

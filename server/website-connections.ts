@@ -20,6 +20,8 @@ import {
   platform,
   platforms,
   providerDisplayName,
+  attachAccountLimit,
+  attachKinds,
   selectableKinds,
   selectionKind,
   type PlatformDefinition,
@@ -27,7 +29,8 @@ import {
 } from './platform-oauth.js';
 import type {WebStore, WebsiteOptions} from './web-store.js';
 import {writeConnectionLabel} from './website-repository.js';
-import {googleAdsGateway} from './website-site.js';
+import {commerceGateway, googleAdsGateway} from './website-site.js';
+import {runWithQuotaPurpose} from '../src/provider-quota.js';
 
 /**
  * The website's views of a workspace's logins (ARC-04 stage D, moved from createWebsite): a login by ID, its saved
@@ -148,12 +151,82 @@ export function connectionViews(
       selected: view.selected.filter((s: string) =>
         kinds.some(kind => s.startsWith(kind + ':') && inSet(s.slice(kind.length + 1))),
       ),
-      groups: view.groups
-        .filter((g: JsonObject) => kinds.includes(g.kind))
-        .map((g: JsonObject) => ({...g, assets: (g.assets ?? []).filter((a: JsonObject) => inSet(a.id))})),
+      // r25-auto-attach: an account's attachments (pixels, Pages, catalogs...) follow the account: a member limited to an
+      // access set sees an attached asset only when its parent account is in the set. An asset with no parent, or another
+      // account's, stays out, and so do the diagnostics of those kinds (they may name other accounts).
+      groups: view.groups.map((g: JsonObject) =>
+        kinds.includes(g.kind)
+          ? {...g, assets: (g.assets ?? []).filter((a: JsonObject) => inSet(a.id))}
+          : {
+              ...g,
+              diagnostics: undefined,
+              assets: (g.assets ?? []).filter((a: JsonObject) => a.parentId !== undefined && inSet(a.parentId)),
+            },
+      ),
     };
   };
   const sync = assetSync(parts, publicConnection);
+  const running = new Set<string>(),
+    again = new Set<string>(),
+    pending = new Set<Promise<void>>();
+  /**
+   * The automatic attachment (r25-auto-attach, owner 2026-12-01): after a login connects, is reauthorized or syncs its
+   * accounts, every other asset kind of its platform is discovered for every account the login holds, in the background
+   * and one run per login at a time. It stores like a manual tab sync (`sync`), never blocks the login and records a
+   * failed kind on its group; the run itself never throws. The returned promise resolves when the run has ended.
+   */
+  const attach = (tenant: string, id: string): Promise<void> => {
+    const key = tenant + ':' + id;
+    // A request during a run asks for one more run when this one ends, so a refresh is never dropped.
+    if (running.has(key)) {
+      again.add(key);
+      return Promise.resolve();
+    }
+    running.add(key);
+    const run = (async () => {
+      try {
+        const c = connection(tenant, id),
+          p = platforms.find(p => p.gateway === c.gateway),
+          kinds = p ? attachKinds(p) : [];
+        if (!p || !kinds.length || c.gateway === commerceGateway) return;
+        const held = (savedAssets(tenant, c).groups ?? [])
+            .filter((g: AssetGroup) => g.kind === selectionKind(c.gateway))
+            .flatMap((g: AssetGroup) => g.assets)
+            .filter((a: JsonObject) => a.source === 'vendor')
+            .map((a: JsonObject) => String(a.id)),
+          accounts = [...new Set<string>(held)];
+        if (!accounts.length) return;
+        await runWithQuotaPurpose('standard', () =>
+          sync(
+            tenant,
+            c,
+            () => {},
+            kinds,
+            accounts.length > attachAccountLimit
+              ? {accounts: accounts.slice(0, attachAccountLimit), truncated: true}
+              : {accounts},
+          ),
+        );
+      } catch (e) {
+        // A kind's failure is on its group; this is the run itself (the login was removed or changed): nothing to keep.
+        store.appendAudit(tenant, randomUUID(), {
+          event: 'website_asset_attach_failed',
+          connection_id: id,
+          error: {
+            code: e instanceof MirrorError ? e.code : 'ASSET_ATTACH_FAILED',
+            message: e instanceof MirrorError ? e.message : 'Automatic attachment could not run.',
+          },
+          vendor_writes: 0,
+        });
+      } finally {
+        running.delete(key);
+        if (again.delete(key)) void attach(tenant, id);
+      }
+    })().catch(() => {});
+    pending.add(run);
+    void run.finally(() => pending.delete(run));
+    return run;
+  };
   return {
     connection,
     readDocument,
@@ -168,6 +241,11 @@ export function connectionViews(
     actorConnection,
     visibleConnection,
     sync,
+    attach,
+    /** Resolves when every automatic run started so far has ended (tests, shutdown). */
+    attachSettled: async () => {
+      while (pending.size) await Promise.all([...pending]);
+    },
   };
 }
 export type ConnectionViews = ReturnType<typeof connectionViews>;
@@ -411,8 +489,24 @@ function assetSync(
       selected: selection,
       lastSync: Date.now(),
       // One refusal that fails several groups (Business Profile accounts and locations, CON-06) is stated once.
-      error: failed.length ? [...new Set(failed.map(g => g.error))].join(' ') : null,
+      // The automatic run reports a failed kind on its group (diagnostics) and leaves the login's own status alone.
+      error: attach
+        ? (previous.error ?? null)
+        : failed.length
+          ? [...new Set(failed.map(g => g.error))].join(' ')
+          : null,
     });
+    // What a provider's own read assigns to the login's accounts is recorded as its resource bindings (r25-auto-attach);
+    // only an automatic run's complete group may also remove the bindings it no longer shows.
+    const bindingHooks = providerHooks(c.gateway)?.resourceBindings;
+    if (bindingHooks?.attach)
+      for (const group of result.groups)
+        bindingHooks.attach(store, attach ? {...c, accounts: attach.accounts} : c, {
+          kind: group.kind,
+          assets: group.assets as unknown as JsonObject[],
+          complete: group.complete && !!attach,
+          readAt: group.checkedAt ?? Date.now(),
+        });
     // A login keeps the name an administrator gave it; otherwise it is named "<Platform> · <user>" (CON-05).
     const named = platforms.find(p => p.gateway === c.gateway);
     if (displayName && named && readDocument(tenant, 'website_connection', c.id, {}).labelCustom !== true) {
@@ -425,6 +519,7 @@ function assetSync(
       connection_id: c.id,
       kinds: result.groups.map(g => g.kind),
       complete: failed.length === 0,
+      ...(attach ? {automatic: true} : {}),
       ...(droppedAccounts.length
         ? {dropped_accounts: droppedAccounts, dropped_write_accounts: droppedWriteAccounts}
         : {}),

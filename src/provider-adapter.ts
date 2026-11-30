@@ -1106,7 +1106,11 @@ export interface ResourceBindingHooks {
    * Records what the automatic run attached (r25-auto-attach): the catalogs a provider's own read assigns to the login's
    * advertisers, as bindings of origin `provider_assignment`. A complete group also removes the ones it no longer shows.
    */
-  attach?(store: Store, connection: Connection, group: {assets: JsonObject[]; complete: boolean; readAt: number}): void;
+  attach?(
+    store: Store,
+    connection: Connection,
+    group: {kind: string; assets: JsonObject[]; complete: boolean; readAt: number},
+  ): void;
 }
 export interface ProviderHooks {
   /** The gateway of the provider adapter these hooks belong to. */

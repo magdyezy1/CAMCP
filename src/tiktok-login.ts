@@ -72,7 +72,7 @@ async function tiktokDiscovery(kind: string, c: DiscoveryContext): Promise<Works
           kind,
           id,
         );
-        return c.attach ? {...asset, proof: path + ' (advertiser_id)'} : asset;
+        return c.attach ? {...asset, proof: path, proofReadAt: Date.now()} : asset;
       }),
     );
   }
@@ -140,6 +140,7 @@ async function tiktokCatalogs(c: DiscoveryContext): Promise<AssetGroup> {
               ...c.asset({id, name: catalog.asset_name ?? catalog.catalog_name ?? id}, 'catalogs', advertiser),
               containerId: bc,
               proof: assignedPath,
+              proofReadAt: Date.now(),
             });
       }
     } catch (e) {

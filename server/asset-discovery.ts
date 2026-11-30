@@ -366,7 +366,7 @@ export class AssetDiscovery {
       // An attached asset records the read that listed it (its path, never its query: the query may carry a secret).
       asset: (row: JsonObject, kind: string, parentId?: string) => ({
         ...this.asset(row, kind, parentId),
-        ...(attach && parentId !== undefined && lastRead ? {proof: lastRead} : {}),
+        ...(attach && parentId !== undefined && lastRead ? {proof: lastRead, proofReadAt: Date.now()} : {}),
       }),
       failure,
       parents: (kind: string, spec: DiscoveryParents) => this.parents(p, connection, kind, spec, pages),
