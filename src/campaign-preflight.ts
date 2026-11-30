@@ -1,7 +1,7 @@
 import {standInArguments} from './plan-reference-standins.js';
 import {assertAccountWrite} from './write-access.js';
 import type {MirrorService} from './service.js';
-import type {Actor, JsonObject} from './types.js';
+import type {Actor, CompiledRequest, JsonObject} from './types.js';
 import {MirrorError} from './errors.js';
 import {assertWriteShape} from './write-shape.js';
 import {snapshotPlans} from './write-snapshots.js';
@@ -17,7 +17,7 @@ import {
   accountName,
   rememberAccountMetadata,
 } from './account-metadata.js';
-import {assertActivationAllowedByRequest, unprotectedAccounts} from './spend-policy.js';
+import {assertActivationAllowedByRequest, judgePlanCaps, unprotectedAccounts} from './spend-policy.js';
 import {groupLimitRefusal, groupParts, needsGroup} from './write-groups.js';
 import {fingerprint} from './workspace-core.js';
 import {validateState} from './write-state.js';
@@ -42,7 +42,9 @@ export async function campaignPreflight(
     currencies = new Map<string, string | null>(),
     // What each provider keeps for this preflight (Snapchat's pixel lists), by gateway.
     caches = new Map<string, Map<string, unknown>>(),
-    accountEvidence: JsonObject[] = [];
+    accountEvidence: JsonObject[] = [],
+    // Each write step's compiled request, in plan order, for the caps judged over the whole plan below.
+    compiled: {step: string; plan: CompiledRequest}[] = [];
   const cache = (gateway: string) => {
     if (!caches.has(gateway)) caches.set(gateway, new Map());
     return caches.get(gateway)!;
@@ -206,6 +208,7 @@ export async function campaignPreflight(
             : service.compiler.compile(gateway, part, service.options),
         );
         assertWriteShape(plan);
+        compiled.push({step: step.id, plan});
         // The owner's "nothing goes live" switch, judged on the request alone (R2.5 M4, S3-3, the lead's review of eb0c133f): a step that names an active
         // status would be refused at its review, so the plan is blocked here, naming the step, before an earlier step creates anything that is left behind.
         assertActivationAllowedByRequest(service.store, actor, plan);
@@ -244,6 +247,11 @@ export async function campaignPreflight(
       error(step.id, e);
     }
   }
+  // r25-m5-planapproval: the owner's caps judged for the whole plan, so that a plan whose second create crosses a cap is named (confirm) or refused (block)
+  // here, before the first step creates anything that would be left behind. A step that already failed is judged by its own blocked check.
+  const judged = judgePlanCaps(service.store, actor, compiled);
+  for (const {step, error: e} of judged.blocked)
+    if (!checks.some(c => c.step === step && c.status === 'blocked')) error(step, e);
   // One notice per plan when no spending policy covers an account it writes to (Snapchat S13). It never blocks:
   // each review still shows its spending effect and asks for spend_change_confirmed as before.
   const planned = new Set(
@@ -273,6 +281,7 @@ export async function campaignPreflight(
   return {
     status: checks.some(c => c.status === 'blocked') ? 'blocked' : 'ready',
     checked_at: Date.now(),
+    ...(judged.ownerSteps.length ? {owner_required_steps: judged.ownerSteps} : {}),
     ...(warnings.length ? {warnings} : {}),
     plan_hash: fingerprint(
       steps.map(s => ({id: s.id, arguments: s.arguments, account_id: s.account_id, connection_id: s.connection_id})),

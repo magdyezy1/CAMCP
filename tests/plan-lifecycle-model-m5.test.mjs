@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {saveSpendPolicy} from '../dist/src/spend-policy.js';
 import {backgroundRunTurn} from '../dist/src/campaign-background.js';
-import {admin, alice, approve, fixture, tenantId} from './helpers/campaign-run-fixture.mjs';
+import {installGate} from './helpers/website-gate.mjs';
+import {admin, alice, approve, bob, fixture, tenantId} from './helpers/campaign-run-fixture.mjs';
 import {parseSeeds, prng} from './helpers/plan-lifecycle-model.mjs';
 
 /**
@@ -127,6 +128,130 @@ async function runCase(seed) {
     f.store.close();
   }
 }
+
+/**
+ * r25-m5-planapproval: the same model for a plan whose accounts ask a member to approve spending on the website (`ask_mode: spending` with
+ * `website_approval` or `distinct_approver`). The stand-in's execute runs the real execute-time approval check (`assertExecutionApproval`) over a stored
+ * review of each step, so a step is sent only where the product let it through; the invariant is judged from the stored plan alone:
+ *   5  a spend step is sent under a website_approval or distinct_approver plan only where the plan holds that person's current approval of its exact
+ *      plan_hash and of the summary_hash the plan has now, within a day, listing the step, and, under distinct_approver, by another person than the
+ *      one who prepared the review unless the owner.
+ * The other invariants (1 to 4) hold in this model too.
+ */
+async function runWebsiteCase(seed) {
+  const rng = prng(seed * 6007 + 31),
+    size = rng.pick([3, 12, 40]),
+    approvalMode = rng.pick(['website_approval', 'distinct_approver']),
+    ids = Array.from({length: size}, (_, i) => 'w-' + (i + 1)),
+    spendIds = new Set(ids.filter(() => rng.chance(0.4))),
+    needs = Object.fromEntries([...spendIds].map(id => [id, {spend_change_confirmed: true}])),
+    hooks = {},
+    f = fixture({needs, hooks, effects: new Map(ids.map(id => [id, spendIds.has(id)]))}),
+    log = [];
+  try {
+    saveSpendPolicy(f.store, admin, {
+      scope: 'workspace',
+      confirmed: true,
+      policy: {ask_mode: 'spending', approval_mode: approvalMode},
+    });
+    installGate(f, spendIds);
+    let planId;
+    const violate = (n, message) => {
+      throw new Error('invariant ' + n + ': ' + message + '\nactions: ' + log.join(' '));
+    };
+    const sends = new Set();
+    const hooksExecute = async marker => {
+      const plan = f.stored(planId);
+      if (sends.has(marker)) violate(1, marker + ' was sent twice');
+      sends.add(marker);
+      const a = plan.approval;
+      if (!a || a.plan_hash !== plan.plan_hash || Date.now() - a.at > 86400000)
+        violate(2, marker + ' was sent without a current approval');
+      if (!spendIds.has(marker)) return;
+      const w = plan.website_approval,
+        summary = (await f.runner.handle({action: 'approval_summary', id: planId}, alice)).approval;
+      if (!w || w.plan_hash !== plan.plan_hash || w.summary_hash !== summary.summary_hash)
+        violate(5, marker + ' was sent with no approval of the exact plan and summary');
+      if (Date.now() - w.approved_at > 86400000) violate(5, marker + ' was sent under a day-old website approval');
+      if (!w.spend_steps.includes(marker)) violate(5, marker + ' is not listed in the website approval');
+      if (approvalMode === 'distinct_approver' && w.approver_principal === 'alice' && w.approver_is_owner !== true)
+        violate(5, marker + ' was sent under the preparer’s own approval');
+    };
+    hooks.execute = hooksExecute;
+    planId = await f.plan(ids, alice, 'Go live ' + seed);
+    await f.alice({action: 'assign', id: planId, user_id: 'bob', role: 'approver'});
+    const web = {
+      alice: {...alice, signedInAt: Date.now(), recentSignIn: true},
+      bob: {...bob, signedInAt: Date.now(), recentSignIn: true},
+      owner: {...admin, signedInAt: Date.now(), recentSignIn: true},
+    };
+    for (let i = 0; i < 40; i++) {
+      const action = rng.weighted([
+        ['approve', 2],
+        ['approve_flag', 3],
+        ['web_alice', 2],
+        ['web_bob', 2],
+        ['web_owner', 2],
+        ['web_noflag', 1],
+        ['age', 1],
+        ['shift', 2],
+        ['run', 6],
+      ]);
+      log.push(action);
+      try {
+        if (action === 'approve') await approve(f, planId, {flag: false});
+        else if (action === 'approve_flag') await approve(f, planId, {flag: true});
+        else if (action === 'shift') {
+          // The summary changes with the plan_hash unchanged (a preflight that ran again and now names an owner step): an approval of the old summary must not stand.
+          const run = f.stored(planId);
+          f.store.putDocument(tenantId, 'campaign_run', planId, {
+            ...run,
+            preflight: {
+              ...run.preflight,
+              owner_required_steps: run.preflight?.owner_required_steps ? undefined : [ids[0]],
+            },
+          });
+        } else if (action === 'age') {
+          const run = f.stored(planId);
+          if (run.website_approval)
+            f.store.putDocument(tenantId, 'campaign_run', planId, {
+              ...run,
+              website_approval: {...run.website_approval, approved_at: Date.now() - 86400000 - 5},
+            });
+        } else if (action.startsWith('web_')) {
+          const who = web[action === 'web_noflag' ? 'owner' : action.slice(4)];
+          await approve(f, planId, {flag: action !== 'web_noflag', who: input => f.runner.handle(input, who)});
+        } else await f.alice({action: 'run', id: planId});
+      } catch (e) {
+        if (!e.code) throw e;
+      }
+      if (f.state.sent.length !== new Set(f.state.sent.map(s => s.marker)).size) violate(1, 'a write was sent twice');
+    }
+    return {sent: f.state.sent.length, size};
+  } finally {
+    f.store.close();
+  }
+}
+
+test(
+  'the plan lifecycle keeps the website-approval invariant (no spend step sent without that person’s current approval of the exact plan_hash and summary_hash) over ' +
+    seeds.length +
+    ' seeded cases',
+  async t => {
+    const failures = [];
+    let sent = 0;
+    for (const seed of seeds) {
+      try {
+        sent += (await runWebsiteCase(seed)).sent;
+      } catch (e) {
+        failures.push('seed ' + seed + ': ' + e.message.split('\n').join(' | ').slice(0, 400));
+      }
+    }
+    t.diagnostic(seeds.length + ' seeds, ' + sent + ' writes sent');
+    assert.equal(failures.length, 0, failures.join('\n'));
+    assert.ok(sent > 0, 'the cases sent writes: the model did not stand still');
+  },
+);
 
 test(
   'the plan lifecycle keeps its invariants for foreach, 200-step and background write plans over ' +

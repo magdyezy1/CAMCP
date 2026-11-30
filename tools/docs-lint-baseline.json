@@ -682,10 +682,16 @@
       "raised": [
         "reference_words 168006 → 168058"
       ]
+    },
+    {
+      "reason": "r25-m5-planapproval: reference pages +148 words over verify's 168058: one paragraph in docs/WRITE-OPERATIONS.md that says what the plan's website approval covers and never covers, and the caps check at preflight (owner-visible approval behaviour), and one row in docs/DECISIONS.md",
+      "raised": [
+        "reference_words 168058 → 168206"
+      ]
     }
   ],
   "totals": {
-    "reference_words": 168058
+    "reference_words": 168206
   },
   "pages": {
     "docs/DEPLOY-RAILWAY.md": {

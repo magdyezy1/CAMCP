@@ -5,6 +5,8 @@ import {connectionDisconnectKind, connectionDisconnect} from './connection-disco
 import {nativeAuthority} from './native-authority.js';
 import {campaignPreflight} from './campaign-preflight.js';
 import {stepEffects, stepsWithSecretFields} from './campaign-spend-effects.js';
+import {approvalSummary} from './plan-approval.js';
+import {registerPlanSummaryHash} from './write-approval.js';
 import {
   assetUsageReader,
   campaignProviderSteps,
@@ -416,6 +418,26 @@ export class MirrorService {
     this.compiler = new Compiler(registry);
     this.introspection = new Introspection(registry);
     this.credentials = new CredentialProvider(store);
+    // The plan approval's summary, as the runner works it out, is known from the start, not from the first amcp_campaign call of the process: a direct
+    // execute of a plan step's review reads it (src/write-approval.ts planCoverage; lead review S3-9).
+    const hashes = new Map<string, string>();
+    registerPlanSummaryHash(store, run => {
+      const key = stable([run.id, run.plan_hash, run.preflight?.owner_required_steps ?? null]);
+      let hash = hashes.get(key);
+      if (hash === undefined) {
+        let effects: ReturnType<typeof stepEffects>;
+        try {
+          const found: unknown = stepEffects(this, run.steps);
+          effects = found instanceof Map ? found : new Map();
+        } catch {
+          effects = new Map();
+        }
+        hash = String(approvalSummary(run, effects).summary_hash);
+        if (hashes.size > 500) hashes.clear();
+        hashes.set(key, hash);
+      }
+      return hash;
+    });
   }
   /** Website administrator setup only; provider requests use the same guarded WooCommerce GET transport. */
   connectWooCommerce(actor: Actor, input: unknown, signal?: AbortSignal) {
