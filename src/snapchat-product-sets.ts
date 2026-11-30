@@ -637,7 +637,7 @@ export function snapProductSetOperation(p: CompiledRequest, state?: unknown[]): 
   return {
     operation: kind,
     entity: 'product set',
-    count: ids.length,
+    count: ids.length || 1,
     targets: ids.map(id => {
       const row = sets['s' + id];
       return {id, ...(object(row) && typeof row.name === 'string' ? {name: row.name} : {})};
