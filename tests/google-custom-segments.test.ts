@@ -308,6 +308,8 @@ test('segment updates and deletions obey current scopes, grants, confirmation an
     const f = fixture(mode === 'deletion');
     try {
       f.seed();
+      // r25-approval-modes: this test is about the every_change gate (its 'confirmation' mode); the default is never.
+      saveSpendPolicy(f.store, owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'every_change'}});
       const r = await f.prepare([
         {
           update: {
@@ -324,7 +326,7 @@ test('segment updates and deletions obey current scopes, grants, confirmation an
         saveSpendPolicy(f.store, owner, {
           gateway,
           account_id: '123',
-          policy: {[mode === 'deletion' ? 'allow_deletion' : 'allow_activation']: false},
+          policy: {ask_mode: 'every_change', [mode === 'deletion' ? 'allow_deletion' : 'allow_activation']: false},
           confirmed: true,
         });
       if (mode === 'revoke' || mode === 'scope_revoke') f.setMode(mode);

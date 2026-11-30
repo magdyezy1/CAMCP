@@ -398,6 +398,8 @@ test('bulk removal and replace are destructive under owner policy even though th
 test('shared-list edits require spend acknowledgement, provider scope and unchanged account grants', async () => {
   const row = cases[0],
     f = fixture(row);
+  // r25-approval-modes: this test is about the spending gate; the default is never.
+  saveSpendPolicy(f.store, owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
   try {
     const p = await f.prepare('CREATE', true, row.add);
     assert.equal(p.success, true);

@@ -156,6 +156,8 @@ const acquisition = (value_settings: JsonObject = {value_multiplier: 1.5, high_l
 
 test('a new customer acquisition goal is created and read back; a second one of the type is refused', async () => {
   const x = setup();
+  // r25-approval-modes: this test is about the spending gate; the default is never.
+  saveSpendPolicy(x.store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
   try {
     const unconfirmed = await x.prepare(goals, [acquisition()]);
     assert.equal(unconfirmed.data.execute_requirements.spend_change_confirmed, true);

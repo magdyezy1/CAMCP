@@ -7,6 +7,7 @@ import {applyExecutionRisk} from '../dist/src/execution-risk.js';
 import {assertWriteShape} from '../dist/src/write-shape.js';
 import {campaignRecipe} from '../dist/src/campaign-recipes.js';
 import {Store} from '../dist/src/store.js';
+import {saveSpendPolicy} from '../dist/src/spend-policy.js';
 import {MirrorService} from '../dist/src/service.js';
 import {NativeTransport} from '../dist/src/transport.js';
 import {
@@ -340,6 +341,12 @@ test('an ad create is never refused by the cut-off, and a classic child under a 
     tenant: 'cutoff-ad',
     parentExtra: () => ({objective_type: 'WEB_CONVERSIONS'}),
   });
+  // r25-approval-modes: this test is about the spending gate; the default is never.
+  saveSpendPolicy(
+    f.store,
+    {...f.actor, role: 'admin'},
+    {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}},
+  );
   try {
     clock(firstSecond);
     // Its campaign and its ad group name the Sales objective: TikTok's own refusal of the ad create applies nothing, and M2 records it.
@@ -360,6 +367,11 @@ test('an ad create is never refused by the cut-off, and a classic child under a 
     f.close();
   }
   const traffic = standardCreates(world, {tenant: 'cutoff-serving', parentExtra: () => ({objective_type: 'TRAFFIC'})});
+  saveSpendPolicy(
+    traffic.store,
+    {...traffic.actor, role: 'admin'},
+    {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}},
+  );
   try {
     clock(firstSecond);
     traffic.parents.campaign = 'ENABLE';

@@ -8,6 +8,7 @@ import {Registry} from '../dist/src/catalog.js';
 import {Store} from '../dist/src/store.js';
 import {MirrorService} from '../dist/src/service.js';
 import {NativeTransport} from '../dist/src/transport.js';
+import {saveSpendPolicy} from '../dist/src/spend-policy.js';
 import {account, at, google, shoppingCustomer, treeEdit} from './fixtures/google-shopping-build.mjs';
 
 const copy = 'AMCP_COPY_LISTING_GROUPS',
@@ -240,6 +241,8 @@ function budgets(rows, {afterRemoval} = {}) {
     {accessToken: 'synthetic', developerToken: 'synthetic'},
   );
   store.rememberResource({id: 'c', tenantId: actor.tenantId, gateway: google}, account, '111');
+  // r25-approval-modes: these tests are about the every_change gate (confirmed on a destructive write, the spend flag on a budget removal); the default is never.
+  saveSpendPolicy(store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'every_change'}});
   const mutates = [],
     queries = [];
   let removed = false;

@@ -246,6 +246,8 @@ test('an Events segment and an empty contact list segment are created and verify
 test('event rules change with spending confirmation and count as activation; a rename needs neither; deletion counts as a deletion and verifies gone', async () => {
   const f = fixture();
   try {
+    // r25-approval-modes: this test is about the spending gate; the default is never.
+    saveSpendPolicy(f.store, owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
     const rules = ok(
       await f.call(actions.update, [
         {id: '701', attributes: {events: {lookbackDays: 'Last90Days', brandIds: ['5'], maxPrice: {value: 50}}}},

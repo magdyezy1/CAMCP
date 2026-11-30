@@ -84,8 +84,11 @@ function fixture(exclusion = false, file = ':memory:') {
     label: 'Synthetic selected account',
     scopes: ['https://www.googleapis.com/auth/adwords'],
   };
-  if (!store.listConnections(actor.tenantId).length)
+  if (!store.listConnections(actor.tenantId).length) {
     store.putConnection(owner, c, {accessToken: 'synthetic', developerToken: 'synthetic'});
+    // r25-approval-modes: this test is about the spending gate; the default is never.
+    saveSpendPolicy(store, owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
+  }
   let mode = 'success',
     reads = 0,
     next = 500,

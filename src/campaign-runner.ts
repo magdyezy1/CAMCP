@@ -14,6 +14,7 @@ import {
 import {expandTemplate as substitute} from './client-playbooks.js';
 import {assertAccountWrite} from './write-access.js';
 import {workspaceOwner} from './spend-policy.js';
+import {askModeFill, askModes, reviewApprovalPolicy, type AskMode} from './write-approval.js';
 import {normalizeAccount} from './scope.js';
 import {
   assertRecipeDraftCurrent,
@@ -2205,8 +2206,68 @@ export class CampaignRunner {
       next_call: get,
     });
   }
+  /**
+   * The strictest ask_mode of the accounts the plan's steps change (r25-approval-modes; owner 2026-11-21/29): one account asking for every
+   * change makes the plan ask for every change. A plan with no account step follows the workspace default.
+   */
+  private planAskMode(actor: Actor, run: JsonObject): AskMode {
+    let mode: AskMode = 'never';
+    const accounts = new Set<string>();
+    for (const s of run.steps) {
+      const gateway = s.kind === 'media' ? s.arguments?.platform + '_native_action' : s.gateway;
+      if (typeof gateway === 'string') accounts.add(JSON.stringify([gateway, String(s.account_id ?? '')]));
+    }
+    for (const key of accounts.size ? accounts : new Set([JSON.stringify(['', ''])])) {
+      const [gateway, account] = JSON.parse(key) as [string, string],
+        found = reviewApprovalPolicy(this.store, actor.tenantId, gateway, account).ask_mode;
+      if (askModes.indexOf(found) > askModes.indexOf(mode)) mode = found;
+    }
+    return mode;
+  }
+  /**
+   * The plan's own approval where the owner's ask_mode asks for none (r25-approval-modes): under `never` every plan, and under `spending` a
+   * plan that changes no spending and starts no delivery, runs without a separate `approve`. The approval is recorded and audited as any is,
+   * marked `implicit`, and under `never` it covers the steps that spend. A plan under every_change, a plan that spends under `spending`, and one
+   * the distinct-approver policy governs (a second person's approval, CMP-05) still wait for a person's `approve`.
+   */
+  private impliedApproval(actor: Actor, run: JsonObject): void {
+    const mode = this.planAskMode(actor, run);
+    if (mode === 'every_change') return;
+    const {summary, spending, checker} = this.approvalFacts(actor, run);
+    if (checker || (mode === 'spending' && (spending || approvalMoney(summary)))) return;
+    const shown: string[] | undefined = Array.isArray(summary.spend_steps) ? summary.spend_steps : undefined,
+      covered = mode === 'never';
+    run.approval = {
+      plan_hash: run.plan_hash,
+      summary_hash: summary.summary_hash,
+      by: actor.userId,
+      principal: principalOf(actor),
+      at: Date.now(),
+      implicit: 'ask_mode_' + mode,
+      spend_change_confirmed: covered,
+      ...(shown ? {spend_steps: covered ? shown : [], spend_effect_steps: shown} : {}),
+    };
+    audit(this.store, actor, 'campaign_plan_approved', {
+      id: run.id,
+      plan_hash: run.plan_hash,
+      summary_hash: summary.summary_hash,
+      steps: run.steps.length,
+      implicit: true,
+      ask_mode: mode,
+      spend_change_confirmed: covered,
+      approver: principalOf(actor),
+      plan_owner: run.principal ?? run.user_id ?? null,
+    });
+    const saved = this.save(actor, run);
+    // The caller's copy follows the save, so that its next save does not meet a revision it has outgrown.
+    run.approval = saved.approval;
+    run.revision = saved.revision;
+    run.updated_at = saved.updated_at;
+  }
   /** The plan's current approval, recorded from this person's connection (or an administrator's), within a day. */
   private assertApproval(actor: Actor, run: JsonObject) {
+    if (!run.approval || run.approval.plan_hash !== run.plan_hash || Date.now() - run.approval.at > 86400000)
+      this.impliedApproval(actor, run);
     if (!run.approval || run.approval.plan_hash !== run.plan_hash || Date.now() - run.approval.at > 86400000)
       bad(
         'This plan has no current approval. Show the user the summary (approval_summary), then approve it with confirmed: true.',
@@ -2420,6 +2481,29 @@ export class CampaignRunner {
           ...(spend?.extra ?? {}),
         });
       }
+      // r25-approval-modes (owner 2026-11-21): under every_change the plan's approval covers no step on its own. Each step stops for the
+      // person's own `confirmed`, so a whole-plan approve never covers the next step. A step a crash left executing resumes as it was decided.
+      const row = current.steps.find((s: JsonObject) => s.id === prepared.step_id);
+      if (!resume && row && this.stepAskMode(actor, row) === 'every_change')
+        return stop(prepared, 'needs_attention', {
+          reason:
+            'Step ' +
+            prepared.step_id +
+            ' needs the user’s approval on its own: this account asks for approval of every change (ask_mode every_change), and a plan approval does not cover a step. Show the user this review; execute_next with it runs the step, then run continues the plan.',
+          next_call: {
+            tool: 'amcp_campaign',
+            arguments: {
+              action: 'execute_next',
+              id: run.id,
+              review_id: prepared.review.review_id,
+              idempotency_key: prepared.review.idempotency_key,
+            },
+            add_after_user_approval: {
+              confirmed: true,
+              ...(needs.spend_change_confirmed ? {spend_change_confirmed: true} : {}),
+            },
+          },
+        });
       const execute: JsonObject = this.approved({
         action: 'execute_next',
         id: run.id,
@@ -4818,6 +4902,33 @@ export class CampaignRunner {
       ),
     });
   }
+  /**
+   * A step's execute_next call with what its account's ask_mode waives filled in (r25-approval-modes): `confirmed` is the person's under
+   * every_change, and under `spending` for a step that spends; otherwise AMCP asks for none and the step runs on the call alone.
+   */
+  private askedStep(actor: Actor, next: JsonObject, input: JsonObject): JsonObject {
+    let review: JsonObject | undefined;
+    for (const kind of ['write_review', 'write_review_group'])
+      try {
+        review ??= this.store.document(actor.tenantId, kind, String(next.review_id));
+      } catch {
+        // Not that kind of record: a media step has neither, and its mode is read from its account alone.
+      }
+    const gateway = next.kind === 'media' ? next.arguments?.platform + '_native_action' : next.gateway;
+    return askModeFill(
+      this.store,
+      actor.tenantId,
+      String(gateway),
+      String(next.account_id ?? ''),
+      review?.required_acknowledgements,
+      input,
+    );
+  }
+  /** The ask_mode of the account a plan step changes (r25-approval-modes). */
+  private stepAskMode(actor: Actor, step: JsonObject): AskMode {
+    const gateway = step.kind === 'media' ? step.arguments?.platform + '_native_action' : step.gateway;
+    return reviewApprovalPolicy(this.store, actor.tenantId, String(gateway), String(step.account_id ?? '')).ask_mode;
+  }
   /** execute_next: the exact review prepared for the next step, executed and read back. */
   private async executeNext({input, actor, run, next}: StepCall): Promise<JsonObject> {
     // A write group that stopped part-way (every part that was sent applied) is resumed here too (the third re-review P4): the parts not sent are sent, and
@@ -4827,7 +4938,7 @@ export class CampaignRunner {
       (next.status !== 'review_ready' && next.status !== 'executing' && !resuming) ||
       input.review_id !== next.review_id ||
       (input.idempotency_key ?? next.review_id) !== next.review_id ||
-      input.confirmed !== true
+      this.askedStep(actor, next, input).confirmed !== true
     )
       bad('Execute the exact returned review with confirmation.');
     this.assertReviewHolder(actor, run, next);

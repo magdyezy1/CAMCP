@@ -202,6 +202,8 @@ const ok = r => {
 
 test('keyword recommendations are applied after spending confirmation, as recommended and with another match type, and verify; a replay sends nothing', async () => {
   const f = fixture();
+  // r25-approval-modes: this test is about the spending gate; the default is never.
+  saveSpendPolicy(f.store, owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
   try {
     const p = ok(
       await f.apply([

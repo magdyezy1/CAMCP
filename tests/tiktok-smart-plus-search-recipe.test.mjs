@@ -566,6 +566,8 @@ test('the owner’s budget cap reads the Search pack’s ad group budget: its ca
 test('a Search plan for purchases reads its pixel first, runs every create to verified, and one reviewed change turns it on, which needs the spend flag', async t => {
   const f = setup();
   t.after(f.close);
+  // r25-approval-modes: this test is about the spending gate; the default is never.
+  saveSpendPolicy(f.store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
   const {id, result} = await launch(f, search, conversionsBrief);
   assert.equal(result.success, true, JSON.stringify(result).slice(0, 1500));
   const plan = await planOf(f, id);

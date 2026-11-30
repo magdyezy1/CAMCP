@@ -120,6 +120,11 @@ export const workspaceDefaultPolicyId = 'workspace_default';
 /** The approval modes a spending policy may set (WRT-09; enforced in src/write-approval.ts). */
 export const approvalModes = ['assistant_ack', 'website_approval', 'distinct_approver'] as const;
 /**
+ * "When AMCP asks for approval" (r25-approval-modes; owner 2026-11-21 and 2026-11-29), least to most asking. `never` is the default:
+ * a prepared review executes with no acknowledgement demanded by AMCP. Read in src/write-approval.ts (`reviewApprovalPolicy`).
+ */
+export const askModes = ['never', 'spending', 'every_change'] as const;
+/**
  * Native money limits. Each platform counts them in its own unit, so a workspace default states them per platform.
  * max_total_budget_native caps lifetime and custom-period total amounts (owner decision D7, budget-units.ts
  * lifetimeAmounts); without it they are held to max_budget_native.
@@ -230,6 +235,13 @@ function validatePolicy(
       if (!approvalModes.includes(value))
         throw invalidPolicy(
           'approval_mode is assistant_ack (the user approves in the AI client, the default), website_approval (a member approves on the AMCP website) or distinct_approver (another member than the preparer, or the owner).',
+        );
+      out[key] = value;
+    } else if (key === 'ask_mode') {
+      if (!askModes.includes(value))
+        throw invalidPolicy(
+          'ask_mode is never (changes run when the AI sends them, the default), spending (only changes that spend money or start delivery are asked about) or every_change (every change, one step at a time).',
+          {field: 'ask_mode', accepted: [...askModes]},
         );
       out[key] = value;
     } else if (key === 'enforcement') {

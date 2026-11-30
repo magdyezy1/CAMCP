@@ -464,6 +464,8 @@ test('current draft grants, disabled connection, confirmation, deletion and read
   for (const mode of ['revoke', 'disabled', 'no_confirm', 'delete_policy', 'reader']) {
     const f = fixture();
     try {
+      // r25-approval-modes: this test is about the every_change gate (the 'no_confirm' case); the default is never.
+      saveSpendPolicy(f.store, owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'every_change'}});
       f.seed();
       const kind = mode === 'delete_policy' ? 'delete' : 'preview',
         r = await f.prepare(kind, {});

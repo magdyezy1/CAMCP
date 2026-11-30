@@ -172,6 +172,8 @@ test('tracking settings, the name and call reporting are updated once and verify
 
 test('a video suitability change needs spending confirmation; a broader one counts as activation, a narrower one does not', async () => {
   const f = fixture();
+  // r25-approval-modes: this test is about the spending gate; the default is never.
+  saveSpendPolicy(f.store, owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
   try {
     const wider = ok(
       await f.update({videoBrandSafetySuitability: 'EXPANDED_INVENTORY'}, 'videoBrandSafetySuitability'),

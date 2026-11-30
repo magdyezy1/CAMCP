@@ -841,6 +841,8 @@ test('definitions changing during discovery invalidate the snapshot', async () =
 test('conversion values do not become budgets, while serving and deletion policies remain enforced', async () => {
   const f = fixture();
   try {
+    // r25-approval-modes: this test is about the spending gate; the default is never.
+    saveSpendPolicy(f.store, owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
     saveSpendPolicy(f.store, owner, {
       gateway,
       account_id: '123',
@@ -1625,6 +1627,8 @@ test('a campaign goal that Google adds to the Smart campaign after the create ma
 test('the spend confirmation and the activation policy still bind the create on the Smart-only account', async () => {
   const f = smartOnly(fixture());
   try {
+    // r25-approval-modes: this test is about the spending gate; the default is never.
+    saveSpendPolicy(f.store, owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
     const p = await f.prepare([{create: ownerCreate()}]);
     assert.equal(p.success, true, JSON.stringify(p.error));
     assert.equal(p.data.execute_requirements.spend_change_confirmed, true);

@@ -8,6 +8,7 @@ import {ReportWorker} from '../src/worker.js';
 import {PlatformOAuth} from '../server/platform-oauth.js';
 import {WebStore} from '../server/web-store.js';
 import {gtmWriteActions, gtmWriteScopes} from '../src/measurement-writes.js';
+import {saveSpendPolicy} from '../src/spend-policy.js';
 import {writeOutcome} from '../src/write-outcome.js';
 import {validateState} from '../src/write-state.js';
 import type {Actor, JsonObject, CompiledRequest} from '../src/types.js';
@@ -354,6 +355,8 @@ test('stale state, lost grants, absent-target changes and missing explicit confi
   for (const s of [ga(), gtm('UPDATE_TAG'), sc(), ap('update')]) {
     const f = fixture(s);
     try {
+      // r25-approval-modes: this test is about the every_change gate; the default is never.
+      saveSpendPolicy(f.store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'every_change'}});
       const prepared = await prepare(f, s);
       assert.equal(prepared.success, true, JSON.stringify(prepared));
       assert.equal((await execute(f, prepared.data, {confirmed: false})).error.code, 'CONFIRMATION_REQUIRED');

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Store} from '../src/store.js';
+import {saveSpendPolicy} from '../src/spend-policy.js';
 import {Registry} from '../src/catalog.js';
 import {MirrorService} from '../src/service.js';
 import {NativeTransport} from '../src/transport.js';
@@ -30,6 +31,8 @@ function fixture(platform: Platform) {
       scopes: platform === 'meta' ? ['ads_management'] : [],
     };
   store.putConnection(admin, connection, {accessToken: 'synthetic'});
+  // r25-approval-modes: this test is about the spending gate; the default is never.
+  saveSpendPolicy(store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
   // Parents observed in the account before, as an agent's earlier reads would have recorded them.
   for (const r of ['300', '200', 'campaigns/300', 'adsquads/200', 'creatives/creative-1'])
     store.rememberResource(connection, '123', r);

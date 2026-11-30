@@ -10,6 +10,7 @@ import {NativeTransport} from '../src/transport.js';
 import {MirrorService} from '../src/service.js';
 import {writeOutcome} from '../src/write-outcome.js';
 import {validateState} from '../src/write-state.js';
+import {saveSpendPolicy} from '../src/spend-policy.js';
 import {removeTestDirectory} from './temp.js';
 import type {Actor, JsonObject} from '../src/types.js';
 import {assertRefused} from './helpers/assert-refused.js';
@@ -82,6 +83,8 @@ const execution = (r: JsonObject) => ({
 });
 test('review reads state, requires exact approval, executes once and replays without egress', async () => {
   const x = setup();
+  // r25-approval-modes: this test is about the every_change gate; the default is never.
+  saveSpendPolicy(x.store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'every_change'}});
   try {
     const r = await prepare(x.service);
     assert.equal(r.executed, false);

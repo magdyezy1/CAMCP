@@ -347,6 +347,8 @@ test('LinkedIn conversion writes retain current scopes, grants, policy and confi
   for (const mode of ['scope', 'grant', 'activation', 'deletion', 'confirmation', 'revoked', 'scope_revoked']) {
     const f = fixture();
     try {
+      // r25-approval-modes: this test is about the every_change gate (the 'confirmation' case); the default is never.
+      saveSpendPolicy(f.store, owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'every_change'}});
       const r = await f.prepare(args(mode === 'deletion' ? singleDelete : singlePut));
       assert.equal(r.success, true);
       if (mode === 'scope') f.store.putConnection(owner, {...f.c, scopes: ['r_ads']}, {accessToken: 'synthetic'});

@@ -57,6 +57,8 @@ function fixture() {
       scopes: ['RetailMedia_Accounts_Read', 'RetailMedia_Campaign_Read', 'RetailMedia_Campaign_Manage'],
     };
   store.putConnection(owner, c, {accessToken: 'synthetic'});
+  // r25-approval-modes: this test is about the spending gate; the default is never.
+  saveSpendPolicy(store, owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
   // Catalog IDs are case-sensitive: sku-A and Sku-a are different products.
   const lines = new Map([
     [

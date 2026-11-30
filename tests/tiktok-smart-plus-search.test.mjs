@@ -47,6 +47,8 @@ function setup(options = {}) {
     },
     {accessToken: 'synthetic'},
   );
+  // r25-approval-modes: these tests are about the spending gate; the default is never.
+  saveSpendPolicy(store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
   const advertiser = smartPlusSearchAdvertiser(options);
   const service = new MirrorService(
     new Registry(),
@@ -821,7 +823,7 @@ test('a Search ad group carries its own daily budget, the owner’s budget cap r
   saveSpendPolicy(f.store, admin, {
     scope: 'workspace',
     confirmed: true,
-    policy: {enforcement: 'block', max_budget_native: 40},
+    policy: {enforcement: 'block', max_budget_native: 40, ask_mode: 'spending'}, // r25-approval-modes: the spending gate; the default is never.
   });
   // A numeric policy reads amounts. budget_optimize_on names a budget but is a boolean choice (campaign budget optimization), not a cap that is
   // being cleared: the campaign create of the Search pack, which carries no amount, is not refused as one (POLICY_AMOUNT_UNSUPPORTED).

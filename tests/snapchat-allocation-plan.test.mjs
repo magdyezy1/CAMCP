@@ -4,6 +4,7 @@ import {Store} from '../dist/src/store.js';
 import {Registry} from '../dist/src/catalog.js';
 import {MirrorService} from '../dist/src/service.js';
 import {NativeTransport} from '../dist/src/transport.js';
+import {saveSpendPolicy} from '../dist/src/spend-policy.js';
 import {snapchatAllocationData} from './fixtures/snapchat-allocation-data.mjs';
 function fixture(t) {
   const data = snapchatAllocationData(),
@@ -208,6 +209,8 @@ test('Snapchat daily allocation keeps rounding residuals, exact floors and the n
 test('Snapchat allocation executes only through the original reviewed lifecycle and verified receipt', async t => {
   const f = fixture(t);
   f.squads.forEach(s => (s.daily_budget_micro = 20000000));
+  // r25-approval-modes: this test is about the spending gate; the default is never.
+  saveSpendPolicy(f.store, f.owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
   const p = good(await f.preview()),
     created = good(await f.create(p)),
     review = good(await f.service.call('amcp_campaign', {action: 'prepare_next', id: created.id}, f.actor));

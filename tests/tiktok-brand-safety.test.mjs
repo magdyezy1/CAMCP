@@ -29,6 +29,8 @@ function fixture() {
       scopes: [],
     };
   store.putConnection(owner, connection, {accessToken: 'synthetic'});
+  // r25-approval-modes: this test is about the spending gate; the default is never.
+  saveSpendPolicy(store, owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
   let apps = ['com.example.casino', '1234567890'],
     hub = {
       cover_all_ad_objectives: false,

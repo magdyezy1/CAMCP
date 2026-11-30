@@ -33,7 +33,7 @@ const stored = list =>
     material_operation_status: 'ENABLE',
     creative_info: {...c.creative_info, aigc_disclosure_type: 'NOT_DECLARED'},
   }));
-function fixture({readBack} = {}) {
+function fixture({readBack, ask = 'every_change'} = {}) {
   const store = new Store(':memory:', key),
     connection = {
       id: TIKTOK,
@@ -46,6 +46,8 @@ function fixture({readBack} = {}) {
       scopes: [],
     };
   store.putConnection(owner, connection, {accessToken: 'synthetic'});
+  // r25-approval-modes: this test is about the every_change gate; the default is never.
+  saveSpendPolicy(store, owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: ask}});
   const ads = {
     5100: {
       smart_plus_ad_id: '5100',
@@ -359,6 +361,38 @@ test('removing posts from an enabled ad needs creative_edit_confirmed at review 
   }
 });
 
+// r25-approval-modes (coordinator, 2026-11-29): creative_edit_confirmed by ask_mode. Never waives it, spending and every_change ask for it.
+test('removing posts from an enabled ad: under never it prepares and executes with no creative_edit_confirmed', async () => {
+  const f = fixture({ask: 'never'});
+  try {
+    const p = await f.prepare({smart_plus_ad_id: '5101', creative_list: [post('9001'), post('9004')]});
+    assert.equal(p.success, true, JSON.stringify(p).slice(0, 600));
+    assert.equal(p.data.execute_requirements.creative_edit_confirmed, false);
+    const done = await f.execute(p.data.review_id);
+    assert.equal(done.success, true, JSON.stringify(done).slice(0, 600));
+    assert.equal(f.writes.length, 1);
+    assert.equal((await f.verify(p.data.review_id)).data.status, 'verified');
+  } finally {
+    f.store.close();
+  }
+});
+
+test('removing posts from an enabled ad: under spending it is refused without creative_edit_confirmed and runs with it', async () => {
+  const f = fixture({ask: 'spending'});
+  try {
+    const edit = {smart_plus_ad_id: '5101', creative_list: [post('9001'), post('9004')]};
+    assert.equal((await f.prepare(edit)).error?.code, 'CREATIVE_EDIT_CONFIRMATION_REQUIRED');
+    const p = await f.prepare(edit, {creative_edit_confirmed: true});
+    assert.equal(p.success, true, JSON.stringify(p).slice(0, 600));
+    assert.equal(p.data.execute_requirements.creative_edit_confirmed, true);
+    assert.equal((await f.execute(p.data.review_id)).error?.code, 'CREATIVE_EDIT_CONFIRMATION_REQUIRED');
+    assert.equal(f.writes.length, 0);
+    assert.equal((await f.execute(p.data.review_id, {creative_edit_confirmed: true})).success, true);
+    assert.equal(f.writes.length, 1);
+  } finally {
+    f.store.close();
+  }
+});
 // R2.5 r25-fr-verify, fix round (the Opus review, S2): the owner's activation switch is about what goes live, and an edit that leaves an enabled ad enabled
 // activates nothing. The switch looks the review's impact up for a behaviour a provider has been seen to show (src/known-behaviours.ts), and that lookup
 // must not ask for the confirmation again: a removal the person confirmed prepares and executes under the switch as it does without it.

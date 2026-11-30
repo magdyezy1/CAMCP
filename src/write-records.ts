@@ -520,7 +520,7 @@ function nextCall(
 }
 const guidance: Record<string, string> = {
   unsubmitted:
-    'Prepared and not executed. Show the user the review; execute it only after they approve, before it expires.',
+    'Prepared and not executed. Show the user the review when its execute_requirements lists an acknowledgement; execute it before it expires.',
   not_sent:
     'An execute was refused before anything reached the provider and the claim was released. Execute the same review again inside its window once the cause clears.',
   expired: 'Nothing was submitted and the review expired. Prepare the same request again to review it.',
@@ -554,17 +554,17 @@ const guidance: Record<string, string> = {
   // A review a plan holds that was not sent (the lead's item 8): the plan executes it, never a direct execute, which skips the plan's approvals and is
   // refused where the owner requires another person to approve a plan that changes spending.
   plan_unsubmitted:
-    'Prepared and not executed. It is a step of a plan: execute it through the plan (next_call, execute_next) after the user approves and before it expires, which applies the plan’s approvals and checks. A direct amcp_write execute is refused where the owner requires another person’s approval of a plan that changes spending.',
+    'Prepared and not executed. It is a step of a plan: execute it through the plan (next_call, execute_next) before it expires (ask the user first only when execute_requirements lists an acknowledgement), which applies the plan’s approvals and checks. A direct amcp_write execute is refused where the owner requires another person’s approval of a plan that changes spending.',
   plan_not_sent:
     'Nothing reached the provider. It is a step of a plan: execute the same review through the plan again (next_call, execute_next) before it expires.',
   // A review whose step the plan left executing (r25-planmodel, F3 and F4): the call that sent it ended before it saved the outcome.
   plan_resume:
-    'Applied. It is a step of a plan that is left executing: the call that sent it ended before it saved the outcome. Resume it through the plan (next_call, execute_next, after the user approves): the receipt recorded for this review is replayed and read back, and nothing is sent a second time.',
+    'Applied. It is a step of a plan that is left executing: the call that sent it ended before it saved the outcome. Resume it through the plan (next_call, execute_next; ask the user first only when execute_requirements lists an acknowledgement): the receipt recorded for this review is replayed and read back, and nothing is sent a second time.',
   plan_resume_open:
-    'The request may have reached the provider and its outcome was not recorded. It is a step of a plan that is left executing: resume it through the plan (next_call, execute_next, after the user approves). Nothing is sent again: the step then reads uncertain, and the plan names the read-only lookups that settle it. Never prepare the same request again outside the plan.',
+    'The request may have reached the provider and its outcome was not recorded. It is a step of a plan that is left executing: resume it through the plan (next_call, execute_next; ask the user first only when execute_requirements lists an acknowledgement). Nothing is sent again: the step then reads uncertain, and the plan names the read-only lookups that settle it. Never prepare the same request again outside the plan.',
   // The call that was executing the step ended before it claimed the review: nothing reached the provider, and the resume sends the approved change (r25-planmodel, M6, second round).
   plan_resume_unsent:
-    'Nothing of this review reached the provider: the call that was executing its step ended before it claimed the review. It is a step of a plan that is left executing: execute it through the plan (next_call, execute_next, after the user approves). That sends the approved change, once, and reads it back. Never prepare the same request again outside the plan.',
+    'Nothing of this review reached the provider: the call that was executing its step ended before it claimed the review. It is a step of a plan that is left executing: execute it through the plan (next_call, execute_next; ask the user first only when execute_requirements lists an acknowledgement). That sends the approved change, once, and reads it back. Never prepare the same request again outside the plan.',
   // A call of the plan is executing the step now (r25-planmodel, M2, second round): read it again, never execute it a second time.
   plan_in_flight:
     'A call of its plan is executing this step now, and has not ended (it began less than two minutes ago, or its request is still going out). Read the step in its plan again in a moment (next_call): once that call has ended without saving its outcome, the plan names the call that settles it. Never execute the review a second time, and never prepare the same request again outside the plan.',
@@ -589,7 +589,7 @@ const guidance: Record<string, string> = {
     'The provider refused a part of this change without applying it, and no other part was sent, so nothing of this change was applied. The refused part’s key is retired and this review is never executed. Read amcp_write status of the refused part for the rows the provider named (next_call); correcting the request is a new reviewed write.',
   // The same group when every part that was sent applied (the second re-review, choices 2 and 3).
   group_resumable:
-    'Part of this change was sent and applied under its parts’ own keys, and this review is still open. Execute it again after the user approves (next_call): the parts already applied are replayed, never sent twice, and only the parts not sent are sent. Never prepare the same change again.',
+    'Part of this change was sent and applied under its parts’ own keys, and this review is still open. Execute it again (next_call; ask the user first only when execute_requirements lists an acknowledgement): the parts already applied are replayed, never sent twice, and only the parts not sent are sent. Never prepare the same change again.',
   group_unsent:
     'Part of this change was applied under its parts’ own keys, and the group itself can no longer be executed (its review ended, or it stopped), so each part not sent is sent on its own: parts lists the call of each, its own records prepared and approved like any other review. The applied parts are never sent again; never prepare the whole change again.',
   group_in_plan:

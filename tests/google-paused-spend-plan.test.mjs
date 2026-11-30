@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {campaign, googleWorld} from '../dist/tests/helpers/google-write-fake.js';
+import {admin, campaign, googleWorld} from '../dist/tests/helpers/google-write-fake.js';
+import {saveSpendPolicy} from '../dist/src/spend-policy.js';
 
 /**
  * R2.5 field fix r25-field-pausedspend (the owner's "yes", 2026-11-19), the plan of the owner's report: a Google launch of 16 steps (a
@@ -231,6 +232,8 @@ test('children under an existing campaign that serves still stop run at the firs
     const x = googleWorld({
       world: {campaigns: {[campaign(9)]: {status: 'ENABLED', channel: 'SEARCH'}}, adGroups: {}, assetGroups: {}},
     });
+    // r25-approval-modes: this test is about the spending gate; the default is never.
+    saveSpendPolicy(x.store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
     try {
       const id = await plan(x, family(1, campaign(9), []));
       await approve(x, id, spend);
@@ -258,6 +261,8 @@ test('enabling an existing campaign, in a plan, still stops run for the flag, an
       campaignBudgets: {'customers/123/campaignBudgets/1': {}},
     },
   });
+  // r25-approval-modes: this test is about the spending gate; the default is never.
+  saveSpendPolicy(x.store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
   try {
     for (const [label, steps] of [
       [
@@ -305,6 +310,8 @@ test('enabling an existing campaign, in a plan, still stops run for the flag, an
 
 test('a campaign enabled between two steps of the plan takes the exemption from the steps after it', async () => {
   const x = googleWorld({world: noParents});
+  // r25-approval-modes: this test is about the spending gate; the default is never.
+  saveSpendPolicy(x.store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
   try {
     const id = await plan(x, sixteenSteps());
     await approve(x, id);
@@ -336,6 +343,8 @@ test('a plan step execute_next without the flag is refused when its review asks 
   const x = googleWorld({
     world: {campaigns: {[campaign(9)]: {status: 'ENABLED', channel: 'SEARCH'}}, adGroups: {}, assetGroups: {}},
   });
+  // r25-approval-modes: this test is about the spending gate; the default is never.
+  saveSpendPolicy(x.store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
   try {
     const id = await plan(x, family(1, campaign(9), []));
     await approve(x, id);

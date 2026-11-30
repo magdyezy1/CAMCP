@@ -4,6 +4,7 @@ import {randomUUID} from 'node:crypto';
 import {Store} from '../dist/src/store.js';
 import {CampaignRunner} from '../dist/src/campaign-runner.js';
 import {savePlanPolicy} from '../dist/src/campaign-inventory.js';
+import {saveSpendPolicy} from '../dist/src/spend-policy.js';
 import {assertRefused} from './helpers/assert-refused.mjs';
 
 /**
@@ -654,6 +655,8 @@ test('run reads the approval as it stands before each step: one re-recorded with
       ]),
     });
     try {
+      // r25-approval-modes: this test is about the spending gate; the default is never.
+      saveSpendPolicy(f.store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
       const id = await f.plan(['go_a', 'go_b']);
       await approve(f, id);
       assert.deepEqual(f.stored(id).approval.spend_steps, ['go_a', 'go_b']);

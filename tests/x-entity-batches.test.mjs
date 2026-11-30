@@ -259,6 +259,8 @@ const pausedLine = (extra = {}) =>
 test('paused campaigns and line items are created in one batch each, entities are updated and deleted, each verifies; a replay sends nothing', async () => {
   const f = setup();
   try {
+    // r25-approval-modes: this test is about the spending gate; the default is never.
+    saveSpendPolicy(f.store, owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
     const c = ok(
       await f.prepare('campaigns', [
         pausedCampaign(),

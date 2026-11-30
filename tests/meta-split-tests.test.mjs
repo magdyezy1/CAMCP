@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Store} from '../dist/src/store.js';
+import {saveSpendPolicy} from '../dist/src/spend-policy.js';
 import {Registry} from '../dist/src/catalog.js';
 import {MirrorService} from '../dist/src/service.js';
 import {NativeTransport} from '../dist/src/transport.js';
@@ -48,6 +49,8 @@ function fixture(o = {}) {
     },
     {accessToken: 'synthetic'},
   );
+  // r25-approval-modes: this test is about the every_change gate; the default is never.
+  saveSpendPolicy(store, owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'every_change'}});
   const adsets = new Map([
     ['601', {account_id: '123', name: 'Feed placements', status: 'ACTIVE'}],
     ['602', {account_id: '123', name: 'Stories placements', status: 'ACTIVE'}],

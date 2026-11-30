@@ -80,7 +80,11 @@ function fixture(file = ':memory:') {
       scopes: ['rw_ads'],
       label: 'Synthetic',
     };
-  if (!store.listConnections(actor.tenantId).length) store.putConnection(owner, c, {accessToken: 'synthetic'});
+  if (!store.listConnections(actor.tenantId).length) {
+    store.putConnection(owner, c, {accessToken: 'synthetic'});
+    // r25-approval-modes: this test is about the spending gate; the default is never.
+    saveSpendPolicy(store, owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
+  }
   let mode = 'success',
     counter = 900,
     reads = 0,

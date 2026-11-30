@@ -6,6 +6,7 @@ import {Registry} from '../dist/src/catalog.js';
 import {Store} from '../dist/src/store.js';
 import {MirrorService} from '../dist/src/service.js';
 import {NativeTransport} from '../dist/src/transport.js';
+import {saveSpendPolicy} from '../dist/src/spend-policy.js';
 import {writeEffects, effectReasons} from '../dist/src/write-effects.js';
 import {SNAP, campaignStep, createPlan, fixture as snapFixture} from '../dist/tests/snapchat-plan-fixture.js';
 
@@ -457,6 +458,8 @@ test('a deletion of several audiences or Microsoft campaigns says what it delete
 test('an ordinary write keeps its plain review: no effects and no effect reasons', async () => {
   const f = service('meta_native_action', metaRead('PAUSED'));
   try {
+    // r25-approval-modes: this test is about the every_change gate; the default is never.
+    saveSpendPolicy(f.store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'every_change'}});
     const r = await f.prepare({
       action: 'meta_campaign_update',
       path_params: {campaign_id: '111'},

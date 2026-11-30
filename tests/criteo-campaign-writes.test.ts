@@ -781,7 +781,12 @@ test('owner activation policy, spend confirmation and native/deployment bypass c
   try {
     saveSpendPolicy(f.store, owner, {scope: 'workspace', confirmed: true, policy: {allow_activation: false}});
     assert.equal((await f.prepare()).error?.code, 'POLICY_ACTIVATION_FORBIDDEN');
-    saveSpendPolicy(f.store, owner, {scope: 'workspace', confirmed: true, policy: {allow_activation: true}});
+    // r25-approval-modes: this test is about the spending gate; the default is never.
+    saveSpendPolicy(f.store, owner, {
+      scope: 'workspace',
+      confirmed: true,
+      policy: {allow_activation: true, ask_mode: 'spending'},
+    });
     const p = await f.prepare();
     assert.equal(p.success, true);
     assert.equal((await f.execute(p, {spend_change_confirmed: false})).error?.code, 'SPEND_CONFIRMATION_REQUIRED');

@@ -35,6 +35,8 @@ function fixture({receipt, readBack} = {}) {
       scopes: [],
     };
   store.putConnection(owner, connection, {accessToken: 'synthetic'});
+  // r25-approval-modes: this test is about the every_change gate; the default is never.
+  saveSpendPolicy(store, owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'every_change'}});
   const ads = {
     5200: {
       smart_plus_ad_id: '5200',

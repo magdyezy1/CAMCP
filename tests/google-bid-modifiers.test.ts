@@ -353,6 +353,8 @@ test('scope and grant revocation, including during reads, and owner activation/d
     const f = fixture();
     try {
       seed(f);
+      // r25-approval-modes: this test is about the every_change gate (its 'confirmation' mode); the default is never.
+      saveSpendPolicy(f.store, owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'every_change'}});
       const r = await f.prepare([{remove: name}]);
       assert.equal(r.success, true, JSON.stringify(r));
       if (mode === 'scope') f.store.putConnection(owner, {...f.c, scopes: ['openid']}, {accessToken: 'synthetic'});
@@ -363,7 +365,7 @@ test('scope and grant revocation, including during reads, and owner activation/d
           gateway,
           account_id: '123',
           confirmed: true,
-          policy: {[mode === 'activation' ? 'allow_activation' : 'allow_deletion']: false},
+          policy: {ask_mode: 'every_change', [mode === 'activation' ? 'allow_activation' : 'allow_deletion']: false},
         });
       const e = await f.execute(r, mode === 'confirmation' ? {spend_change_confirmed: false} : {});
       assert.equal(e.success, false, mode);

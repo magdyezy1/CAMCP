@@ -4,6 +4,7 @@ import {Registry} from '../src/catalog.js';
 import {Store} from '../src/store.js';
 import {MirrorService} from '../src/service.js';
 import {NativeTransport} from '../src/transport.js';
+import {saveSpendPolicy} from '../src/spend-policy.js';
 import type {JsonObject} from '../src/types.js';
 import {assertRefused} from './helpers/assert-refused.js';
 const registry = new Registry(),
@@ -36,6 +37,8 @@ function setup(parents: 'PAUSED' | 'ENABLED' = 'PAUSED') {
     },
     {accessToken: 'synthetic', developerToken: 'synthetic'},
   );
+  // r25-approval-modes: these tests are about the spending gate; the default is never.
+  saveSpendPolicy(store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
   let writes = 0,
     reads = 0,
     changed = false;

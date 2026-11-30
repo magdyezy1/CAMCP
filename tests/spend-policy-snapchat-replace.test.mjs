@@ -293,7 +293,8 @@ test('through amcp_write: a name-only campaign PUT is refused under a numeric ca
     f.store.close();
   }
   // No policy: prepared, and the review needs spend_change_confirmed, naming the two caps it would reset.
-  f = reviewed(undefined, held);
+  // r25-approval-modes: this test is about the spending gate (a policy with no cap, only the mode); the default is never.
+  f = reviewed({ask_mode: 'spending'}, held);
   try {
     const review = await f.prepare(rename);
     assert.equal(review.success, true, JSON.stringify(review));

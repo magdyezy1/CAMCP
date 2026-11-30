@@ -10,6 +10,7 @@ import {withContractProfile} from '../dist/src/contract-profile.js';
 import {actionContracts} from '../dist/src/action-contracts.js';
 import {unsupportedProviderAliases} from '../dist/src/retired-provider-actions.js';
 import {providerHooks} from '../dist/src/provider-hooks.js';
+import {saveSpendPolicy} from '../dist/src/spend-policy.js';
 import {assertRefused} from './helpers/assert-refused.mjs';
 
 /**
@@ -709,6 +710,8 @@ test('a write alias keeps every gate its canonical name has: an ambiguous or unk
 test('a spend-changing write prepared through a near-miss name needs the approval its canonical name needs, and sends nothing without it', async () => {
   const f = fixture();
   try {
+    // r25-approval-modes: this test is about the spending gate; the default is never.
+    saveSpendPolicy(f.store, owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
     // ENABLE of a paused campaign is a spend change: its review says it needs the approval, and execute refuses without it.
     f.campaigns.set('100', {...f.campaigns.get('100'), operation_status: 'DISABLE'});
     const codes = [];

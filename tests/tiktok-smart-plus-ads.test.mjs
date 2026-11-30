@@ -4,6 +4,7 @@ import {Store} from '../dist/src/store.js';
 import {Registry} from '../dist/src/catalog.js';
 import {MirrorService} from '../dist/src/service.js';
 import {NativeTransport} from '../dist/src/transport.js';
+import {saveSpendPolicy} from '../dist/src/spend-policy.js';
 import {assertRefused} from './helpers/assert-refused.mjs';
 import {tiktokSmartPlusAdState} from '../dist/src/tiktok-smart-plus-ads.js';
 
@@ -761,6 +762,8 @@ test('every ad-level gate still refuses on a CLICK ad group, before any write', 
 // campaign it now prepares and asks for the spend flag; a campaign whose status cannot be read still refuses it (`parent_unread`).
 test('an ENABLE Spark Ad in the CLICK ad group that serves asks for the spend flag while its campaign serves, is refused while the campaign is unread, and asks nothing once it is paused', async () => {
   const f = fixture();
+  // r25-approval-modes: this test is about the spending gate; the default is never.
+  saveSpendPolicy(f.store, owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
   try {
     f.groups[304].operation_status = 'ENABLE';
     f.campaigns[80].operation_status = 'ENABLE';
@@ -850,6 +853,8 @@ test('the ad group is read again at execution: a CLICK ad group that became a ca
 
 test('enabling the Spark Ad created in a CLICK ad group still needs spending confirmation', async () => {
   const f = fixture();
+  // r25-approval-modes: this test is about the spending gate; the default is never.
+  saveSpendPolicy(f.store, owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
   try {
     const p = await f.prepare(ad({adgroup_id: '304'}));
     assert.equal((await f.execute(p.data.review_id)).success, true);

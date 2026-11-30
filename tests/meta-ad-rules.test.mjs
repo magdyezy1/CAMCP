@@ -32,7 +32,14 @@ function fixture({policy = {enforcement: 'block', max_budget_native: 20000}} = {
     },
     {accessToken: 'synthetic'},
   );
-  if (policy) saveSpendPolicy(store, owner, {gateway, account_id: '123', confirmed: true, policy});
+  // r25-approval-modes: this test is about the spending gate; the default is never.
+  if (policy)
+    saveSpendPolicy(store, owner, {
+      gateway,
+      account_id: '123',
+      confirmed: true,
+      policy: {...policy, ask_mode: 'spending'},
+    });
   const objects = new Map([
     ['201', {id: '201', account_id: '123', name: 'Riyadh', status: 'ACTIVE', daily_budget: '5000', bid_amount: '200'}],
     ['202', {id: '202', account_id: '123', name: 'Jeddah', status: 'PAUSED', daily_budget: '3000', bid_amount: '150'}],

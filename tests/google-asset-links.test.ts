@@ -296,6 +296,8 @@ for (const surface of ['rpc', 'legacy'])
 
 test('Google implicit enabled asset associations require separate spend confirmation', async () => {
   const x = setup();
+  // r25-approval-modes: this test is about the spending gate; the default is never.
+  saveSpendPolicy(x.store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
   try {
     const p = await x.prepare();
     assert.equal(p.success, true, JSON.stringify(p));
