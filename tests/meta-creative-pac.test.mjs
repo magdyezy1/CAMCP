@@ -502,6 +502,66 @@ test('end to end: a product set of another business, or of no catalog, is refuse
   }
 });
 
+// r25-meta-creative-contract (lead review 2026-11-30): every ID inside creative_sourcing_spec and an intro card is read
+// against the account, like the top-level product_set_id and the feed's assets.
+test('end to end: a foreign associated_product_set_id, a boosted set and an intro-card image or video the account lacks are refused', async () => {
+  const story = {page_id: '500', link_data: {link: 'https://example.test/', message: 'x'}};
+  const own = fixture(),
+    foreign = fixture({catalogBusiness: 'other-business'});
+  try {
+    const p = ok(
+      await own.prepare({
+        name: 'Sourced',
+        object_story_spec: story,
+        creative_sourcing_spec: {associated_product_set_id: '777'},
+      }),
+    );
+    assert.ok(p.data.review_id);
+    const r = await foreign.prepare({
+      name: 'Sourced',
+      object_story_spec: story,
+      creative_sourcing_spec: {associated_product_set_id: '777'},
+    });
+    assert.equal(r.error.code, 'STATE_TARGET_MISMATCH', JSON.stringify(r).slice(0, 500));
+    assert.equal(r.error.details.field.includes('associated_product_set_id'), true);
+    assert.equal(foreign.sent.length, 0);
+    const boosted = await fixture({catalogBusiness: 'other-business'}).prepare(
+      catalogBody({product_set_id: '777'}, {boosted_product_set_id: '777'}),
+    );
+    assert.equal(boosted.error.code, 'STATE_TARGET_MISMATCH');
+  } finally {
+    own.store.close();
+    foreign.store.close();
+  }
+  const card = {image_hash: 'ffffffffffffffff', link: 'https://example.test/c'};
+  for (const [extra, field] of [
+    [{child_attachments: [card, {...card, image_hash: HASH_SQUARE}]}, 'template_data'],
+    [{image_hash: 'ffffffffffffffff'}, 'template_data'],
+  ]) {
+    const f = fixture();
+    try {
+      const r = await f.prepare(catalogBody({}, extra));
+      assert.equal(r.error.code, 'CAMPAIGN_PREREQUISITE_REQUIRED', JSON.stringify(r).slice(0, 500));
+      assert.deepEqual(r.error.details.asset_ids, ['ffffffffffffffff']);
+      assert.ok(r.error.details.missing_fields[0].includes(field));
+      assert.equal(f.sent.length, 0);
+    } finally {
+      f.store.close();
+    }
+  }
+  // An intro card's video outside the account's library is refused too; the library's own video passes.
+  const v = fixture();
+  try {
+    const bad = await v.prepare(
+      catalogBody({}, {child_attachments: [{video_id: '9999', link: 'https://example.test/c'}]}),
+    );
+    assert.equal(bad.error.code, 'CAMPAIGN_PREREQUISITE_REQUIRED', JSON.stringify(bad).slice(0, 500));
+    ok(await v.prepare(catalogBody({}, {child_attachments: [{video_id: '7001', link: 'https://example.test/c'}]})));
+  } finally {
+    v.store.close();
+  }
+});
+
 // r25-meta-catalog-writes (owner 2026-11-29: every shared-in catalog): a set of a catalog listed in the account business's
 // client_product_catalogs is in scope, with the owning business named in the review; every other case is refused as before.
 test('end to end: a set of a shared-in catalog creates the catalog creative, and the review names the owning business', async () => {

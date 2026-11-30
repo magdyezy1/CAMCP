@@ -8,6 +8,7 @@ import {
   metaPlacementAssets,
   metaUncoveredPlacements,
   validateMetaAssetFeedSpec,
+  validateMetaSourcingAndContextual,
   validateMetaProductSetCreative,
 } from './meta-creative-assets.js';
 
@@ -319,9 +320,7 @@ export function validateMetaCreative(body: JsonObject, path?: string) {
       {field: 'destination_spec', source: metaShopChangelog},
     );
   validateMetaCreativeFeatures(body.degrees_of_freedom_spec, path);
-  for (const key of ['contextual_multi_ads', 'creative_sourcing_spec'])
-    if (body[key] !== undefined && !isObject(body[key]))
-      throw new MirrorError('CREATIVE_INPUT_REQUIRED', key + ' must be a native object.', {field: key});
+  validateMetaSourcingAndContextual(body);
   const story =
     body.object_story_spec && typeof body.object_story_spec === 'object' && !Array.isArray(body.object_story_spec)
       ? body.object_story_spec

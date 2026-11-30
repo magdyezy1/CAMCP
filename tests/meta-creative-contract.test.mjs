@@ -139,6 +139,58 @@ test('contextual_multi_ads and creative_sourcing_spec are objects', () => {
   refused({...rest, creative_sourcing_spec: [1]}, e => e.details.field === 'creative_sourcing_spec');
 });
 
+test('creative_sourcing_spec and contextual_multi_ads take only their documented sub-fields; every other path is refused by name', () => {
+  const {id, account_id, status, effective_object_story_id, thumbnail_url, object_story_id, ...rest} = read();
+  assertWriteShape(plan({...rest, creative_sourcing_spec: {associated_product_set_id: '777'}}));
+  assertWriteShape(plan({...rest, contextual_multi_ads: {enroll_status: 'OPT_IN'}}));
+  // Documented by Meta but not qualified here (no ownership check for what they hold): refused with the path.
+  for (const key of ['source', 'duplication_source', 'site_links_spec', 'pca_spec'])
+    refused(
+      {...rest, creative_sourcing_spec: {[key]: 'x'}},
+      e =>
+        e.code === 'WRITE_CONTRACT_UNAVAILABLE' &&
+        e.details.unsupported_fields.join() === 'creative_sourcing_spec.' + key,
+    );
+  refused(
+    {...rest, creative_sourcing_spec: {associated_product_set_id: 777}},
+    e => e.details.field === 'creative_sourcing_spec.associated_product_set_id',
+  );
+  refused(
+    {...rest, contextual_multi_ads: {enroll_status: 'OPT_OUT', extra: 1}},
+    e => e.details.unsupported_fields.join() === 'contextual_multi_ads.extra',
+  );
+  refused(
+    {...rest, contextual_multi_ads: {enroll_status: 'MAYBE'}},
+    e => e.details.field === 'contextual_multi_ads.enroll_status',
+  );
+});
+
+test('template_data and card fields that name another Page, event, offer or referral are refused by path', () => {
+  const {id, account_id, status, effective_object_story_id, thumbnail_url, object_story_id, ...rest} = read();
+  const withData = over => ({
+    ...rest,
+    object_story_spec: {...rest.object_story_spec, template_data: {...rest.object_story_spec.template_data, ...over}},
+  });
+  for (const key of ['branded_content_sponsor_page_id', 'event_id', 'offer_id'])
+    refused(
+      withData({[key]: '999'}),
+      e => e.details.unsupported_fields.join() === 'object_story_spec.template_data.' + key,
+    );
+  for (const key of ['referral_id', 'caption_ids'])
+    refused(
+      withData({child_attachments: [card({[key]: key === 'caption_ids' ? ['1'] : '1'})]}),
+      e => e.details.unsupported_fields.join() === 'object_story_spec.template_data.child_attachments[0].' + key,
+    );
+  refused(
+    withData({boosted_product_set_id: 7}),
+    e => e.details.field === 'object_story_spec.template_data.boosted_product_set_id',
+  );
+  refused(
+    withData({child_attachments: [card({video_id: 7})]}),
+    e => e.details.field === 'object_story_spec.template_data.child_attachments[0].video_id',
+  );
+});
+
 test('a creative read goes back as a create minus its read-only fields, and passes the contract', () => {
   const copy = metaCreativeCopyBody(read());
   for (const key of metaCreativeReadOnlyFields) assert.ok(!(key in copy), key);

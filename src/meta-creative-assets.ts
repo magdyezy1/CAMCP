@@ -367,11 +367,13 @@ export function validateMetaProductSetCreative(body: JsonObject): void {
   const td = data as JsonObject;
   unsupported(
     Object.keys(td)
-      .filter(key => !metaTemplateDataKeys.includes(key))
+      .filter(key => !metaTemplateDataKeys.includes(key) || metaTemplateUncheckedIdKeys.includes(key))
       .map(key => 'object_story_spec.template_data.' + key),
-    metaTemplateDataKeys,
+    metaTemplateDataKeys.filter(key => !metaTemplateUncheckedIdKeys.includes(key)),
     'object_story_spec.template_data',
   );
+  if (td.boosted_product_set_id !== undefined && !numeric(td.boosted_product_set_id))
+    invalid('object_story_spec.template_data.boosted_product_set_id', 'Use the product set ID, as text.');
   if (
     Object.keys(story).some(
       key => !['page_id', 'instagram_user_id', 'instagram_actor_id', 'template_data'].includes(key),
@@ -412,11 +414,13 @@ export function validateMetaProductSetCreative(body: JsonObject): void {
       const card = item as JsonObject;
       unsupported(
         Object.keys(card)
-          .filter(key => !metaChildAttachmentKeys.includes(key))
+          .filter(key => !metaChildAttachmentKeys.includes(key) || metaChildUncheckedIdKeys.includes(key))
           .map(key => here + '.' + key),
-        metaChildAttachmentKeys,
+        metaChildAttachmentKeys.filter(key => !metaChildUncheckedIdKeys.includes(key)),
         here,
       );
+      if (card.video_id !== undefined && !numeric(card.video_id))
+        invalid(here + '.video_id', 'Use the video ID from this ad account’s library, as text.');
       if (card.image_hash !== undefined) imageHash(card.image_hash, here + '.image_hash');
       if (card.picture !== undefined) https(card.picture, here + '.picture');
       if (card.link !== undefined) https(card.link, here + '.link');
@@ -431,6 +435,80 @@ export function validateMetaProductSetCreative(body: JsonObject): void {
     callToAction(td.call_to_action, 'object_story_spec.template_data.call_to_action');
 }
 
+/**
+ * Documented fields that name another identity or object (a sponsor Page, an event, an offer, a referral, caption IDs) and
+ * that no ownership check covers yet: refused with their path, as the other unqualified fields are (r25-meta-creative-contract,
+ * lead review 2026-11-30). The image hashes, videos and product sets in a card are read against the account at review.
+ */
+export const metaTemplateUncheckedIdKeys: readonly string[] = Object.freeze([
+  'branded_content_shared_to_sponsor_status',
+  'branded_content_sponsor_page_id',
+  'branded_content_sponsor_relationship',
+  'event_id',
+  'offer_id',
+]);
+export const metaChildUncheckedIdKeys: readonly string[] = Object.freeze(['caption_ids', 'referral_id']);
+/**
+ * creative_sourcing_spec has 12 documented fields (Meta's AdCreativeSourcingSpec reference,
+ * https://developers.facebook.com/docs/marketing-api/reference/ad-creative-sourcing-spec/). Only associated_product_set_id is
+ * qualified: its set is read against the account's business at review (like product_set_id). The other 11 each hold nested
+ * objects, URLs or IDs of their own and are refused by path until each has its own check. Meta's SDK 26.0.2
+ * AdCreativeContextualMultiAds has one field, enroll_status (adcreativecontextualmultiads.py).
+ */
+export const metaSourcingSpecKeys: readonly string[] = Object.freeze(['associated_product_set_id']);
+export function validateMetaSourcingAndContextual(body: JsonObject): void {
+  const spec = body.creative_sourcing_spec;
+  if (spec !== undefined) {
+    if (!isObject(spec)) invalid('creative_sourcing_spec', 'creative_sourcing_spec must be a native object.');
+    const s = spec as JsonObject;
+    unsupported(
+      Object.keys(s)
+        .filter(key => !metaSourcingSpecKeys.includes(key))
+        .map(key => 'creative_sourcing_spec.' + key),
+      metaSourcingSpecKeys,
+      'creative_sourcing_spec',
+    );
+    if (s.associated_product_set_id !== undefined && !numeric(s.associated_product_set_id))
+      invalid('creative_sourcing_spec.associated_product_set_id', 'Use the product set ID, as text.');
+  }
+  const multi = body.contextual_multi_ads;
+  if (multi !== undefined) {
+    if (!isObject(multi)) invalid('contextual_multi_ads', 'contextual_multi_ads must be a native object.');
+    const m = multi as JsonObject;
+    unsupported(
+      Object.keys(m)
+        .filter(key => key !== 'enroll_status')
+        .map(key => 'contextual_multi_ads.' + key),
+      ['enroll_status'],
+      'contextual_multi_ads',
+    );
+    if (m.enroll_status !== 'OPT_IN' && m.enroll_status !== 'OPT_OUT')
+      invalid('contextual_multi_ads.enroll_status', 'enroll_status is OPT_IN or OPT_OUT.');
+  }
+}
+/** Every image hash, video ID and product set ID a creative names outside its asset_feed_spec's own lists, read at review. */
+export function metaCreativeAssetIds(body: JsonObject): {hashes: string[]; videos: string[]; sets: string[]} {
+  const feed = isObject(body.asset_feed_spec) ? metaFeedAssetIds(body.asset_feed_spec) : {hashes: [], videos: []},
+    story = isObject(body.object_story_spec) ? body.object_story_spec : {},
+    td = isObject(story.template_data) ? story.template_data : {},
+    cards = list(td.child_attachments),
+    hashes = [feed.hashes, [td.image_hash, ...cards.map(c => c.image_hash)]],
+    videos = [feed.videos, cards.map(c => c.video_id)],
+    sets = [
+      body.product_set_id,
+      td.boosted_product_set_id,
+      isObject(body.creative_sourcing_spec) ? body.creative_sourcing_spec.associated_product_set_id : undefined,
+    ];
+  const ids = (v: unknown[]) => [
+    ...new Set(
+      v
+        .flat()
+        .filter(x => x !== undefined)
+        .map(String),
+    ),
+  ];
+  return {hashes: ids(hashes), videos: ids(videos), sets: ids(sets)};
+}
 /** An asset_feed_spec of {optimization_type: FORMAT_AUTOMATION, ad_formats} with no asset list. */
 export const isFormatAutomationFeed = (feed: unknown): boolean =>
   isObject(feed) &&
