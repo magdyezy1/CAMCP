@@ -1,3 +1,5 @@
+import {accountReadKey, sharedAccountRead} from './account-read-memo.js';
+import {readRole} from './review-state-core.js';
 import {unsupportedProviderAlias} from './retired-provider-actions.js';
 import {checkSpendPolicy, describeExceeded, exceededCaps, workspaceOwner} from './spend-policy.js';
 import {randomUUID} from 'node:crypto';
@@ -817,6 +819,8 @@ export class WriteReviewService {
     plan: CompiledRequest,
     connectionId: string,
     reads: CompiledRequest[],
+    // Only a prepare shares the account read (src/account-read-memo.ts); an execute always reads the state itself.
+    shareAccountRead = false,
   ): Promise<unknown[]> {
     const family = familyOf(plan);
     if (family?.state)
@@ -859,13 +863,19 @@ export class WriteReviewService {
       this.access(actor, plan, connectionId);
       let result: TransportResult;
       try {
-        result = await readThroughFamilies(read, async page => {
-          const current = this.access(actor, plan, connectionId);
-          new ScopeGuard(this.registry, this.store).authorize(page, current);
-          const response = await this.request(actor, plan, page, current, auth);
-          this.access(actor, plan, connectionId);
-          return response;
-        });
+        const load = () =>
+          readThroughFamilies(read, async page => {
+            const current = this.access(actor, plan, connectionId);
+            new ScopeGuard(this.registry, this.store).authorize(page, current);
+            const response = await this.request(actor, plan, page, current, auth);
+            this.access(actor, plan, connectionId);
+            return response;
+          });
+        // The account's own read, at prepare, is shared for a minute (R2.5 M5, L5-07 a); the connection and the read were authorized above.
+        result =
+          shareAccountRead && readRole(read) === 'account'
+            ? await sharedAccountRead(accountReadKey(actor.tenantId, c.id, read), load)
+            : await load();
       } catch (e) {
         const absent = optionalMissingState(read, e);
         if (!absent) throw e;
@@ -1351,7 +1361,7 @@ export class WriteReviewService {
     if (plan.personalData)
       assertPersonalDataAllowed(this.store, actor, plan, (plan.personalData as PersonalDataRecord).direction, false);
     const reads = snapshotPlans(plan, this.registry),
-      state = await this.state(actor, plan, c.id, reads);
+      state = await this.state(actor, plan, c.id, reads, true);
     familyOf(plan)?.stateChecks?.(plan, state, true);
     // r25-fr-gleft L2: a removal of what the provider already removed prepares nothing, as a build whose targets already have the tree does (src/service.ts
     // groupBuild). Only a call of a person or client (a plan's step or a group's part keeps its review), and never a replacement of an uncertain review.

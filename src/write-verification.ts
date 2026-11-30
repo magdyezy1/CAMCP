@@ -6,7 +6,8 @@ import {CredentialProvider} from './auth.js';
 import {ScopeGuard} from './scope.js';
 import {independentlyReadOnly} from './execution-risk.js';
 import {MirrorError, mismatchedAnswerDetails} from './errors.js';
-import {readConsistently} from './read-consistency.js';
+import {readConsistently, readEachConsistently} from './read-consistency.js';
+import {maxBatchNames} from './reviewed-family.js';
 import {optionalMissingState} from './write-common.js';
 import {validateState} from './write-state.js';
 import {audit, bad, fingerprint, obj, optional, read} from './workspace-core.js';
@@ -24,6 +25,9 @@ import {writeClaim} from './job-repository.js';
 // shared budget) and the phase its reads show (GA4's provider jobs), from its adapter's `writes` hooks.
 import {providerHooks} from './provider-hooks.js';
 
+type Readback = {value?: JsonObject; attempts: number; consistent: boolean; stable?: boolean};
+/** What a read that finds nothing says (the codes `readConsistently` retries on, with a 404): the item is not in the answer yet. */
+const missingCodes = ['STATE_NOT_FOUND', 'STATE_TARGET_MISMATCH'];
 /** A guarded-reader binding: the connection's login (its revision, not token bytes) must stay the one the first read used. */
 const sameLogin = (message: string) => ({
   value: (credentials: Credentials) => loginStamp(credentials),
@@ -220,68 +224,130 @@ export class WriteVerifier {
       } else {
         reads = verificationReads(plan, result, this.registry, review.state);
         if (sink) sink.total += reads.length;
+        // What changes by itself in this provider's lists is left out of each item on both sides, as it always was.
+        const volatile = reviewVolatile(plan.gateway),
+          compare = (item: (typeof reads)[number]) => {
+            if (!obj(item.expected) || !Object.keys(item.expected).length || !independentlyReadOnly(item.read))
+              bad('No complete configuration read contract exists for this write.', 'VERIFICATION_UNSUPPORTED');
+            const planned = normalize(item.expected, volatile),
+              optional = item.readOptional ?? [],
+              // A read-optional field the read omits is compared with the write response instead.
+              split = (actual: unknown) => {
+                const exp = {...planned},
+                  ack = {...(item.acknowledged ?? {})};
+                for (const field of optional)
+                  if (obj(actual) && actual[field] === undefined && Object.hasOwn(exp, field)) {
+                    ack[field] = {sent: exp[field], echoed: obj(result.data) ? result.data[field] : undefined};
+                    delete exp[field];
+                  }
+                return {exp, ack};
+              },
+              // The provider has been seen to ignore the status this create sends (src/known-behaviours.ts): a read that differs in exactly that field, from what was
+              // sent to what the provider is known to set, is a finding at its first read and not a disagreement that may still be settling.
+              known = item.known ? knownBehaviours[item.known] : undefined,
+              explains = (actual: unknown) => !!known && explainedBy(known, split(actual).exp, actual);
+            return {
+              split,
+              explains,
+              matches: (actual: unknown) => differing(split(actual).exp, actual).length === 0 || explains(actual),
+            };
+          };
+        // One page-by-page read with every actor, scope and login check of a read-back, whichever request it is (an item's own, or a batch's shared one).
+        const fetchRead = async (request: CompiledRequest) => {
+          live();
+          this.store.assertActorActive(actor);
+          checkSharedAccounts();
+          const current = this.store.resolveConnection(actor, plan.gateway, plan.accountId, c.id);
+          this.authorize(request, current);
+          const auth = await this.credentials.get(current);
+          this.store.assertActorActive(actor);
+          this.authorize(request, this.store.resolveConnection(actor, plan.gateway, plan.accountId, c.id));
+          let response;
+          try {
+            response = await readThroughFamilies(request, async page => {
+              this.store.assertActorActive(actor);
+              const latest = this.store.resolveConnection(actor, plan.gateway, plan.accountId, c.id);
+              family?.readCheck?.(latest);
+              this.authorize(page, latest);
+              const result = await this.request(actor, page, latest, auth);
+              this.store.assertActorActive(actor);
+              const current = this.store.resolveConnection(actor, plan.gateway, plan.accountId, c.id);
+              family?.readCheck?.(current);
+              this.authorize(page, current);
+              return result;
+            });
+          } catch (e) {
+            const absent = optionalMissingState(request, e);
+            if (!absent) throw e;
+            response = absent;
+          }
+          this.store.assertActorActive(actor);
+          this.authorize(request, this.store.resolveConnection(actor, plan.gateway, plan.accountId, c.id));
+          return response;
+        };
+        // Items that share a batch key are read together, at most `maxBatchNames` to a request (R2.5 M5, r25-m5-readbacks). Each keeps its own
+        // check: an item the shared answer leaves out has no value, so it can only be inconclusive, and a partial answer never verifies it.
+        const chunkOf = new Map<(typeof reads)[number], typeof reads>(),
+          batchReadbacks = new Map<(typeof reads)[number], Readback>(),
+          byKey = new Map<string, typeof reads>();
+        for (const item of reads)
+          if (item.batch) byKey.set(item.batch.key, [...(byKey.get(item.batch.key) ?? []), item]);
+        for (const group of byKey.values())
+          for (
+            let size = Math.min(group[0]!.batch!.max ?? maxBatchNames, maxBatchNames), at = 0;
+            at < group.length;
+            at += size
+          ) {
+            const chunk = group.slice(at, at + size);
+            for (const member of chunk) chunkOf.set(member, chunk);
+          }
+        const bound = new Set<(typeof reads)[number]>(),
+          bind = (item: (typeof reads)[number]) => {
+            if (bound.has(item)) return;
+            bound.add(item);
+            family?.bindVerificationRead?.(plan, item.read, reviewId);
+          };
+        const readChunk = async (chunk: typeof reads) => {
+          for (const member of chunk) bind(member);
+          const compared = chunk.map(compare),
+            shared = chunk[0]!.batch!.merge(chunk.map(member => member.read));
+          if (!independentlyReadOnly(shared))
+            bad('No complete configuration read contract exists for this write.', 'VERIFICATION_UNSUPPORTED');
+          const results = await readEachConsistently<JsonObject>(
+            chunk.length,
+            async () => {
+              const response = await fetchRead(shared);
+              checkSharedAccounts();
+              return chunk.map(member => {
+                try {
+                  const answer = {...response, data: member.batch!.find(response.data as JsonObject)};
+                  validateState(member.read, answer);
+                  return normalize(entity(member.read, answer.data as JsonObject), volatile);
+                } catch (e) {
+                  // The same refusals a lone read treats as not read yet (src/read-consistency.ts): this item is missing from the answer.
+                  if (e instanceof MirrorError && (e.status === 404 || missingCodes.includes(e.code))) return undefined;
+                  throw e;
+                }
+              });
+            },
+            (i, actual) => compared[i]!.matches(actual),
+          );
+          chunk.forEach((member, i) => batchReadbacks.set(member, results[i]!));
+        };
         for (const item of reads) {
           live();
-          family?.bindVerificationRead?.(plan, item.read, reviewId);
-          if (!obj(item.expected) || !Object.keys(item.expected).length || !independentlyReadOnly(item.read))
-            bad('No complete configuration read contract exists for this write.', 'VERIFICATION_UNSUPPORTED');
-          // What changes by itself in this provider's lists is left out of each item on both sides, as it always was.
-          const volatile = reviewVolatile(plan.gateway),
-            planned = normalize(item.expected, volatile),
-            optional = item.readOptional ?? [],
-            // A read-optional field the read omits is compared with the write response instead.
-            split = (actual: unknown) => {
-              const exp = {...planned},
-                ack = {...(item.acknowledged ?? {})};
-              for (const field of optional)
-                if (obj(actual) && actual[field] === undefined && Object.hasOwn(exp, field)) {
-                  ack[field] = {sent: exp[field], echoed: obj(result.data) ? result.data[field] : undefined};
-                  delete exp[field];
-                }
-              return {exp, ack};
-            },
-            // The provider has been seen to ignore the status this create sends (src/known-behaviours.ts): a read that differs in exactly that field, from what was
-            // sent to what the provider is known to set, is a finding at its first read and not a disagreement that may still be settling.
-            known = item.known ? knownBehaviours[item.known] : undefined,
-            explains = (actual: unknown) => !!known && explainedBy(known, split(actual).exp, actual),
-            readback = await readConsistently(
-              async () => {
-                live();
-                this.store.assertActorActive(actor);
-                checkSharedAccounts();
-                const current = this.store.resolveConnection(actor, plan.gateway, plan.accountId, c.id);
-                this.authorize(item.read, current);
-                const auth = await this.credentials.get(current);
-                this.store.assertActorActive(actor);
-                this.authorize(item.read, this.store.resolveConnection(actor, plan.gateway, plan.accountId, c.id));
-                let response;
-                try {
-                  response = await readThroughFamilies(item.read, async page => {
-                    this.store.assertActorActive(actor);
-                    const latest = this.store.resolveConnection(actor, plan.gateway, plan.accountId, c.id);
-                    family?.readCheck?.(latest);
-                    this.authorize(page, latest);
-                    const result = await this.request(actor, page, latest, auth);
-                    this.store.assertActorActive(actor);
-                    const current = this.store.resolveConnection(actor, plan.gateway, plan.accountId, c.id);
-                    family?.readCheck?.(current);
-                    this.authorize(page, current);
-                    return result;
-                  });
-                } catch (e) {
-                  const absent = optionalMissingState(item.read, e);
-                  if (!absent) throw e;
-                  response = absent;
-                }
-                this.store.assertActorActive(actor);
-                this.authorize(item.read, this.store.resolveConnection(actor, plan.gateway, plan.accountId, c.id));
-                validateState(item.read, response);
-                checkSharedAccounts();
-                return normalize(entity(item.read, response.data as JsonObject), volatile);
-              },
-              actual => differing(split(actual).exp, actual).length === 0 || explains(actual),
-            );
-          const actual = readback.value,
+          bind(item);
+          const {split, explains, matches} = compare(item);
+          if (item.batch && !batchReadbacks.has(item)) await readChunk(chunkOf.get(item)!);
+          const readback =
+            batchReadbacks.get(item) ??
+            (await readConsistently(async () => {
+              const response = await fetchRead(item.read);
+              validateState(item.read, response);
+              checkSharedAccounts();
+              return normalize(entity(item.read, response.data as JsonObject), volatile);
+            }, matches));
+          const actual = readback.value as JsonObject,
             {exp: expected, ack: acknowledged} = split(actual),
             changed = differing(expected, actual),
             explained = changed.length > 0 && explains(actual),
