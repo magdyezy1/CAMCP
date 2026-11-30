@@ -944,6 +944,17 @@ const rows: Record<string, Row[]> = {
       'reader',
       [[C, 'get']],
     ),
+    // R2.5 M5 (r25-m5-verify, L6-34): reads every settled write step back, by resource type and account; it saves and sends nothing.
+    row(
+      'verify_plan',
+      'Read-only: reads back what a plan wrote, per field; saves and sends no write.',
+      ['id'],
+      ['limit', 'cursor'],
+      reads(),
+      'reader',
+      [[C, 'get']],
+      {limit: {maximum: 100, default: 40, note: 'Steps per page.'}},
+    ),
     row(
       'cancel',
       'Cancels a plan; steps already sent stay as created.',

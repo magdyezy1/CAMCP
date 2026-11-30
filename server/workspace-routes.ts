@@ -13,7 +13,7 @@ import {commerceGateway, handler, type WebsiteSite} from './website-site.js';
  * MCP), the workspace search, media sources, WooCommerce store setup and removal, and media variant previews. Only
  * where the MCP service runs.
  */
-export function workspaceRoutes({router, store, web, options, service}: WebsiteSite) {
+export function workspaceRoutes({router, store, web, options, service, webAccounts}: WebsiteSite) {
   if (!service) return;
   router.post(
     '/api/workspace/:tool',
@@ -31,9 +31,19 @@ export function workspaceRoutes({router, store, web, options, service}: WebsiteS
         };
       const tool = tools[String(req.params.tool)];
       if (!tool) throw new MirrorError('NOT_FOUND', 'Unknown workspace operation.', {}, 404);
+      // A plan approval that records the website's own approval of the plan (r25-m5-planapproval, lead review S2-1) needs the same recent sign-in as the approval
+      // of one review (SEC-06, 15 minutes): the runner refuses it as REAUTH_REQUIRED without this proof.
+      let recentSignIn = false;
+      try {
+        webAccounts.fresh(session);
+        recentSignIn = true;
+      } catch {
+        recentSignIn = false;
+      }
       const actor = {
         ...session.actor,
         role: session.actor.testAccount && session.actor.role === 'admin' ? ('operator' as const) : session.actor.role,
+        recentSignIn,
       };
       store.bindActorCheck(actor, () => {
         web.requireMutation(req);
@@ -41,6 +51,9 @@ export function workspaceRoutes({router, store, web, options, service}: WebsiteS
       const result = await service.call(tool, req.body, actor);
       web.requireMutation(req);
       res.setHeader('Cache-Control', 'no-store');
+      // The house pattern for a refusal that wants a recent sign-in (connection-routes, access-routes): a 403, which the page answers with its "Confirm it’s you"
+      // step and sends the same request once more (web/app.js api; lead review S3-7).
+      if (result.success === false && result.error?.code === 'REAUTH_REQUIRED') res.status(403);
       res.json(result);
     }),
   );

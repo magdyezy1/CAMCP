@@ -2060,6 +2060,57 @@ function checkAccountSpendPolicy(
     });
   });
 }
+/**
+ * The owner's caps judged for a whole plan before anything is sent (r25-m5-planapproval, SPLIT row 37): each create of the plan, in order, is checked as its
+ * review will check it, with the increases of the earlier creates of the same account counted as reserved on top of what the store already holds for the day.
+ * Nothing is reserved or read from a provider. Only creates are judged: an update's increase is measured against the budget it replaces, which only the
+ * step's own review reads (a preflight judging an update with no prior would name a cut as a raise). Under `block` a cap refuses (`blocked`); under `confirm`
+ * the step needs the owner (`ownerSteps`). A refusal that is no cap (activation, deletion, a missing policy) is the review's and is left to it.
+ */
+export function judgePlanCaps(
+  store: Store,
+  actor: Actor,
+  steps: {step: string; plan: CompiledRequest}[],
+): {blocked: {step: string; error: MirrorError}[]; ownerSteps: string[]} {
+  const pending = new Map<string, PolicyDecimal>(),
+    blocked: {step: string; error: MirrorError}[] = [],
+    ownerSteps: string[] = [];
+  for (const {step, plan} of steps) {
+    if (typeof plan.accountId !== 'string' || !createsOnly(plan)) continue;
+    const key = plan.gateway + ':' + plan.accountId;
+    try {
+      const result = checkSpendPolicy(
+        store,
+        actor,
+        plan,
+        [],
+        undefined,
+        false,
+        decimalText(pending.get(key) ?? decimalZero),
+      );
+      if (exceededCaps(result).length && !ownerSteps.includes(step)) ownerSteps.push(step);
+      if (typeof result.requested_increase_decimal === 'string')
+        pending.set(key, addDecimal(pending.get(key) ?? decimalZero, policyDecimal(result.requested_increase_decimal)));
+    } catch (e) {
+      if (e instanceof MirrorError && capRules.has(e.code)) blocked.push({step, error: e});
+    }
+  }
+  return {blocked, ownerSteps};
+}
+/** Whether the request creates its record (a family's own word, else its action's name), as `amountBaseline` reads it. */
+function createsOnly(plan: CompiledRequest): boolean {
+  let family: ReturnType<typeof familyPolicyAmounts>;
+  try {
+    family = familyPolicyAmounts(plan, [], {});
+  } catch {
+    family = undefined;
+  }
+  const restli = (plan.headers['X-RestLi-Method'] ?? '').toUpperCase(),
+    updatesExisting =
+      ['UPDATE', 'BATCH_UPDATE', 'PARTIAL_UPDATE', 'BATCH_PARTIAL_UPDATE'].includes(restli) ||
+      /_(?:id|urn)_post$/.test(plan.action);
+  return family?.creating ?? (!updatesExisting && /create/i.test(plan.action));
+}
 /** Every cap the checked request exceeds, across the accounts of an Apple shared budget as well. */
 export function exceededCaps(result: JsonObject): JsonObject[] {
   return Array.isArray(result.affected_accounts)
