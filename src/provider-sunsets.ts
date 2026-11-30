@@ -34,13 +34,13 @@ export const providerSunsets: ProviderSunset[] = [
     sunset: '2027-08',
     checked: '2026-11-30',
     adopted: '2026-09-28',
-    note: 'Released 2026-07-22, sunsets August 2027 (Google Ads API "Sunset dates" timetable, read 2026-11-30). v23, which AMCP sent until 2026-09-28, sunsets in 2027-02. Newer: v26 (2026-10-14), v26.1 (2026-10-28) and v26.2 (2026-11-11) sunset November 2027; the upgrade is wave 3.',
+    note: 'Released 2026-07-22 (Google Ads API "Sunset dates", read 2026-11-30). v23, which AMCP sent until 2026-09-28, sunsets in 2027-02. v26 to v26.2 are out (November 2027): wave 3.',
   },
   {
     ...unknown(
       'meta',
       'v26.0',
-      'Released 2026-07-29, available until "TBD" (Marketing API versions table, read 2026-11-30, which also lists v27.0 from 2026-11-04, end TBD; the upgrade is wave 3). AMCP_META_API_VERSION=v25.0 moves back to v25.0 (its own entry below).',
+      'Released 2026-07-29, until "TBD" (Marketing API versions table, read 2026-11-30); v27.0 is out: wave 3. AMCP_META_API_VERSION=v25.0 moves back to v25.0 (its own entry below).',
     ),
     checked: '2026-11-30',
     adopted: '2026-09-28',
@@ -81,7 +81,7 @@ export const providerSunsets: ProviderSunset[] = [
     sunset: '2027-07',
     checked: '2026-11-30',
     adopted: '2026-09-29',
-    note: 'Criteo supports each version for 12 months (Versioning Policy, read 2026-11-30); 2026-07 was released in July 2026 and the page states no end date for it, so 2027-07 is the policy date. 2026-01, which AMCP sent until 2026-09-29, ends 2027-02-02 on that page (the registry said 2027-01-27).',
+    note: 'Criteo supports each version for 12 months (Versioning Policy, read 2026-11-30); 2026-07 was released in July 2026, no end stated. 2026-01, which AMCP sent until 2026-09-29, ends 2027-02-02 (the same page).',
   },
   {
     ...unknown(
