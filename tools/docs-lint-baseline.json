@@ -672,14 +672,14 @@
       ]
     },
     {
-      "reason": "verify_plan, Smart+ previews and the DECISIONS row: 63 words of reference pages (r25-m5-verify)",
+      "reason": "verify_plan, Smart+ previews and one decisions row, plus the go-live guide: 52 words of reference pages over the integration baseline (r25-m5-verify)",
       "raised": [
-        "reference_words 167998 → 168061"
+        "reference_words 167998 → 168050"
       ]
     }
   ],
   "totals": {
-    "reference_words": 168061
+    "reference_words": 168050
   },
   "pages": {
     "docs/DEPLOY-RAILWAY.md": {
