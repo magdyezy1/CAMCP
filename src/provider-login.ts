@@ -240,11 +240,11 @@ export interface WorkspaceAsset {
   /** Tag Manager containers: the public ID and the Google tag IDs that refer to the container (MSR-03). */
   publicId?: string;
   tagIds?: string[];
-  /**
-   * Automatic attachment (r25-auto-attach): the provider read that showed this asset belongs to, or is assigned to, its
-   * parent account (the path, never a query), and the container it is read through (a Business Center), when there is one.
-   */
+  /** An account-scoped attachment (r25-auto-attach): the provider's own ID, the read that proved it, and when it was read. */
+  providerId?: string;
   proof?: string;
+  proofReadAt?: number;
+  /** The container the asset is read through (a Business Center), when there is one (core, r25-auto-attach). */
   containerId?: string;
   source: 'vendor' | 'configured_binding';
 }
