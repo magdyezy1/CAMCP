@@ -108,6 +108,10 @@ function fixture(over = {}) {
         return state.clientCatalogs
           ? Response.json(state.clientCatalogs)
           : Response.json({error: {message: 'Unsupported get request.', code: 100, error_subcode: 33}}, {status: 400});
+      if (path === '/v26.0/500/leadgen_forms') {
+        queries.push({path});
+        return Response.json({data: (state.forms ?? ['4242']).map(id => ({id}))});
+      }
       if (path === '/v26.0/act_123/advertisable_applications') {
         queries.push({apps: true, ...Object.fromEntries(u.searchParams)});
         if (state.appsFail) return Response.json({error: {message: 'boom', code: 1}}, {status: 500});
@@ -899,6 +903,12 @@ test('end to end: an app of the ad account passes and joins the review state; a 
   await withFixture({appsFail: true}, async f => {
     const r = await f.prepare(catalog({app_link_spec: app}));
     assert.notEqual(r.success, true);
+    // The failed read names every app path, as a missing app does (phase-2 review S2-1).
+    assert.deepEqual(r.error?.details?.missing_fields, [
+      AL + '.android[0].package',
+      AL + '.ios[0].app_store_id',
+      AL + '.iphone[0].app_store_id',
+    ]);
     assert.equal(f.sent.length, 0);
   });
   await withFixture({apps: []}, async f => {
@@ -1065,4 +1075,220 @@ test('a shared-in product set: the element is read on that set’s catalog, not 
     assert.equal(r.error?.code, 'STATE_TARGET_MISMATCH', JSON.stringify(r).slice(0, 500));
     assert.equal(f.queries.length, 0);
   });
+});
+
+// ================= phase-2 review: a Page story's link_data, video_data, photo_data and text_data =================
+
+const story = over => ({name: 'Page story', object_story_spec: {page_id: '500', ...over}});
+const LD = 'object_story_spec.link_data';
+const VD = 'object_story_spec.video_data';
+const ld = over => story({link_data: {link: 'https://example.test/', message: 'Hi', ...over}});
+const vd = over => story({video_data: {video_id: '7001', ...over}});
+const missingAt = async (body, code, fields, over = {}) =>
+  withFixture(over, async f => {
+    const r = await f.prepare(body);
+    assert.equal(r.error?.code, code, JSON.stringify(r).slice(0, 600));
+    assert.deepEqual(r.error.details.missing_fields, fields);
+    assert.equal(f.sent.length, 0);
+  });
+
+test('link_data.app_link_spec: the same shape and scheme rules, collected under its own path', () => {
+  passes(ld({app_link_spec: app}));
+  refused(
+    ld({app_link_spec: {ios: [{app_store_id: '123456789', url: 'javascript:alert(1)'}]}}),
+    'DESTINATION_REQUIRED',
+    e => e.details.field === LD + '.app_link_spec.ios[0].url',
+  );
+  refused(
+    ld({app_link_spec: {ios: [{url: 'myapp://x'}]}}),
+    'CREATIVE_INPUT_REQUIRED',
+    e => e.details.field === LD + '.app_link_spec.ios[0].app_store_id',
+  );
+  const ids = metaCreativeAssetIds(ld({app_link_spec: app}));
+  assert.deepEqual(ids.apps, ['android:com.example.app', 'ios:123456789']);
+  assert.deepEqual(ids.paths['app:android:com.example.app'], [LD + '.app_link_spec.android[0].package']);
+});
+
+test('end to end: link_data.app_link_spec reads the account’s applications; a foreign app is refused at its path', async () => {
+  await withFixture({}, async f => {
+    const r = await f.prepare(ld({app_link_spec: app}));
+    assert.equal(r.success, true, JSON.stringify(r).slice(0, 500));
+    assert.ok(f.queries.some(q => q.apps));
+  });
+  await missingAt(ld({app_link_spec: {ios: [{app_store_id: '987654321'}]}}), 'CAMPAIGN_PREREQUISITE_REQUIRED', [
+    LD + '.app_link_spec.ios[0].app_store_id',
+  ]);
+  // A failed read names the path too.
+  await withFixture({appsFail: true}, async f => {
+    const r = await f.prepare(ld({app_link_spec: {ios: [{app_store_id: '123456789'}]}}));
+    assert.notEqual(r.success, true);
+    assert.deepEqual(r.error.details.missing_fields, [LD + '.app_link_spec.ios[0].app_store_id']);
+    assert.equal(f.sent.length, 0);
+  });
+});
+
+test('link_data: the story keys, the link_data keys and the refused-by-path fields', () => {
+  passes(
+    ld({
+      name: 'N',
+      description: 'D',
+      image_hash: OWN,
+      call_to_action: {type: 'SHOP_NOW', value: {link: 'https://example.test/'}},
+    }),
+  );
+  refused(
+    ld({not_a_field: 1}),
+    'WRITE_CONTRACT_UNAVAILABLE',
+    e => e.details.unsupported_fields.join() === LD + '.not_a_field',
+  );
+  for (const key of ['event_id', 'offer_id', 'branded_content_sponsor_page_id'])
+    refused(
+      ld({[key]: '5555'}),
+      'WRITE_CONTRACT_UNAVAILABLE',
+      e => e.details.unsupported_fields.join() === LD + '.' + key,
+    );
+  refused(
+    story({link_data: {link: 'https://example.test/'}, product_data: []}),
+    'WRITE_CONTRACT_UNAVAILABLE',
+    e => e.details.unsupported_fields.join() === 'object_story_spec.product_data',
+  );
+  refused(ld({link: 'http://example.test/'}), 'DESTINATION_REQUIRED');
+  refused(ld({image_hash: '!'}), 'CREATIVE_INPUT_REQUIRED', e => e.details.field === LD + '.image_hash');
+  // A phone number to dial is a valid CALL_NOW value, as before.
+  passes(ld({call_to_action: {type: 'CALL_NOW', value: {link: 'tel:+16505550100'}}}));
+  refused(ld({call_to_action: {type: 'SHOP_NOW', value: {link: 'tel:+16505550100'}}}), 'DESTINATION_REQUIRED');
+});
+
+test('link_data call to action: another Page, an unlisted lead form or application, and the API-limit keys are refused', async () => {
+  const cta = value => ld({call_to_action: {type: 'SIGN_UP', value: {link: 'https://example.test/', ...value}}});
+  const V = LD + '.call_to_action.value';
+  refused(cta({page: '4343'}), 'CREATIVE_INPUT_REQUIRED', e => e.details.field === V + '.page');
+  passes(cta({page: '500'}));
+  for (const key of ['event_id', 'whatsapp_number', 'land_on_whatsapp_catalog', 'land_on_whatsapp_profile'])
+    refused(
+      cta({[key]: '1'}),
+      'WRITE_CONTRACT_UNAVAILABLE',
+      e => e.details.unsupported_fields.join() === V + '.' + key,
+    );
+  refused(cta({lead_gen_form_id: 4242}), 'CREATIVE_INPUT_REQUIRED', e => e.details.field === V + '.lead_gen_form_id');
+  // the reads
+  await withFixture({}, async f => {
+    const r = await f.prepare(cta({page: '500', lead_gen_form_id: '4242'}));
+    assert.equal(r.success, true, JSON.stringify(r).slice(0, 500));
+    assert.ok(f.queries.some(q => q.path === '/v26.0/500/leadgen_forms'));
+  });
+  await missingAt(cta({lead_gen_form_id: '4343'}), 'CAMPAIGN_PREREQUISITE_REQUIRED', [V + '.lead_gen_form_id']);
+  await withFixture({}, async f => {
+    const r = await f.prepare(cta({application: '3001'}));
+    assert.equal(r.success, true, JSON.stringify(r).slice(0, 500));
+  });
+  await missingAt(cta({application: '3999'}), 'CAMPAIGN_PREREQUISITE_REQUIRED', [V + '.application']);
+});
+
+test('end to end: link_data hashes and card videos of another account are refused at their path; own objects are sent unchanged', async () => {
+  await missingAt(ld({image_hash: FOREIGN_HASH}), 'CAMPAIGN_PREREQUISITE_REQUIRED', [LD + '.image_hash']);
+  await missingAt(
+    ld({
+      child_attachments: [
+        {image_hash: OWN, link: 'https://example.test/c'},
+        {video_id: FOREIGN_VIDEO, link: 'https://example.test/c'},
+      ],
+    }),
+    'CAMPAIGN_PREREQUISITE_REQUIRED',
+    [LD + '.child_attachments[1].video_id'],
+  );
+  await missingAt(ld({customization_rules_spec: [rule({video_id: FOREIGN_VIDEO})]}), 'CAMPAIGN_PREREQUISITE_REQUIRED', [
+    LD + '.customization_rules_spec[0].video_id',
+  ]);
+  const own = ld({
+    image_hash: OWN,
+    child_attachments: [
+      {image_hash: OWN, link: 'https://example.test/c'},
+      {video_id: '7001', link: 'https://example.test/c'},
+    ],
+    call_to_action: {type: 'SIGN_UP', value: {link: 'https://example.test/', page: '500', lead_gen_form_id: '4242'}},
+  });
+  await withFixture({}, async f => {
+    const p = await f.prepare(own);
+    assert.equal(p.success, true, JSON.stringify(p).slice(0, 500));
+    await f.execute(p);
+    assert.deepEqual(f.sent[0].object_story_spec, own.object_story_spec);
+  });
+});
+
+test('video_data: the SDK keys, an owned video and call to action; a foreign video or Page is refused at its path', async () => {
+  passes(
+    vd({
+      image_hash: OWN,
+      message: 'm',
+      title: 't',
+      call_to_action: {type: 'LEARN_MORE', value: {link: 'https://example.test/'}},
+    }),
+  );
+  refused(story({video_data: {image_hash: OWN}}), 'CREATIVE_INPUT_REQUIRED', e => e.details.field === VD + '.video_id');
+  refused(
+    vd({targeting: {geo_locations: {countries: ['US']}}}),
+    'WRITE_CONTRACT_UNAVAILABLE',
+    e => e.details.unsupported_fields.join() === VD + '.targeting',
+  );
+  for (const key of ['offer_id', 'branded_content_sponsor_page_id'])
+    refused(
+      vd({[key]: '5'}),
+      'WRITE_CONTRACT_UNAVAILABLE',
+      e => e.details.unsupported_fields.join() === VD + '.' + key,
+    );
+  refused(
+    vd({call_to_action: {type: 'SIGN_UP', value: {page: '4343'}}}),
+    'CREATIVE_INPUT_REQUIRED',
+    e => e.details.field === VD + '.call_to_action.value.page',
+  );
+  await missingAt(vd({video_id: FOREIGN_VIDEO}), 'CAMPAIGN_PREREQUISITE_REQUIRED', [VD + '.video_id']);
+  await missingAt(vd({image_hash: FOREIGN_HASH}), 'CAMPAIGN_PREREQUISITE_REQUIRED', [VD + '.image_hash']);
+  await missingAt(
+    vd({call_to_action: {type: 'SIGN_UP', value: {lead_gen_form_id: '4343'}}}),
+    'CAMPAIGN_PREREQUISITE_REQUIRED',
+    [VD + '.call_to_action.value.lead_gen_form_id'],
+  );
+  const own = vd({image_hash: OWN, call_to_action: {type: 'SIGN_UP', value: {page: '500', lead_gen_form_id: '4242'}}});
+  await withFixture({}, async f => {
+    const p = await f.prepare(own);
+    assert.equal(p.success, true, JSON.stringify(p).slice(0, 500));
+    await f.execute(p);
+    assert.deepEqual(f.sent[0].object_story_spec, own.object_story_spec);
+  });
+});
+
+test('photo_data and text_data: the SDK keys; a foreign hash is refused at its path', async () => {
+  passes(story({photo_data: {image_hash: OWN, caption: 'c'}}));
+  passes(story({photo_data: {url: 'https://example.test/p.png'}}));
+  passes(story({text_data: {message: 'Hello'}}));
+  refused(
+    story({photo_data: {caption: 'c'}}),
+    'CREATIVE_INPUT_REQUIRED',
+    e => e.details.field === 'object_story_spec.photo_data.image_hash',
+  );
+  refused(story({photo_data: {url: 'http://example.test/p.png'}}), 'DESTINATION_REQUIRED');
+  refused(
+    story({photo_data: {image_hash: OWN, branded_content_sponsor_page_id: '5'}}),
+    'WRITE_CONTRACT_UNAVAILABLE',
+    e => e.details.unsupported_fields.join() === 'object_story_spec.photo_data.branded_content_sponsor_page_id',
+  );
+  refused(
+    story({text_data: {message: 5}}),
+    'CREATIVE_INPUT_REQUIRED',
+    e => e.details.field === 'object_story_spec.text_data.message',
+  );
+  refused(
+    story({text_data: {message: 'x', page_id: '1'}}),
+    'WRITE_CONTRACT_UNAVAILABLE',
+    e => e.details.unsupported_fields.join() === 'object_story_spec.text_data.page_id',
+  );
+  await missingAt(story({photo_data: {image_hash: FOREIGN_HASH}}), 'CAMPAIGN_PREREQUISITE_REQUIRED', [
+    'object_story_spec.photo_data.image_hash',
+  ]);
+  refused(
+    {name: 'n', object_story_spec: {page_id: '500', link_data: {link: 'https://example.test/'}, surprise: {}}},
+    'WRITE_CONTRACT_UNAVAILABLE',
+    e => e.details.unsupported_fields.join() === 'object_story_spec.surprise',
+  );
 });

@@ -221,6 +221,17 @@ export async function metaCreativeState(
   return {...identity, content: result.posts[0], ...(owned ? {assets: owned} : {})};
 }
 
+/** Re-throws a failed read with the exact paths it was needed for: same code and details, plus missing_fields. */
+async function refusedAt<T>(run: () => Promise<T>, fields: string[]): Promise<T> {
+  try {
+    return await run();
+  } catch (e) {
+    if (e instanceof MirrorError)
+      throw new MirrorError(e.code, e.message, {...e.details, missing_fields: fields}, e.status, e.retryable);
+    throw e;
+  }
+}
+
 /**
  * The assets of a creative's asset_feed_spec and product_set_id, read against the ad account: every image hash is in the
  * account's image list, every video ID in its library, and the product set belongs to a catalog of the account's business
@@ -239,9 +250,10 @@ async function metaCreativeAssetState(
     feed = object(b.asset_feed_spec) ? b.asset_feed_spec : undefined,
     // Feed assets, intro-card images and videos, and every product set (product_set_id, boosted_product_set_id,
     // creative_sourcing_spec.associated_product_set_id) are read against the account (r25-meta-creative-contract).
-    {hashes, videos, sets, elements, apps, paths} = metaCreativeAssetIds(b),
+    {hashes, videos, sets, elements, apps, forms, paths} = metaCreativeAssetIds(b),
     pathsOf = (kind: string, ids: string[]) => ids.flatMap(id => paths[kind + ':' + id] ?? []);
-  if (!feed && !hashes.length && !videos.length && !sets.length && !elements.length && !apps.length) return undefined;
+  if (!feed && !hashes.length && !videos.length && !sets.length && !elements.length && !apps.length && !forms.length)
+    return undefined;
   const account = p.path.replace(/\/adcreatives$/, ''),
     at = (path: string, query: JsonObject): CompiledRequest => ({...base, path, query}),
     node = (id: string) => p.path.replace(/\/act_[0-9]+\/adcreatives$/, '/' + id),
@@ -342,17 +354,37 @@ async function metaCreativeAssetState(
   if (apps.length) {
     const found = new Map<string, string>(),
       collect = (rows: JsonObject[]) => {
-        for (const row of rows)
-          for (const key of metaAppStoreKeys(row))
+        for (const row of rows) {
+          for (const key of [...metaAppStoreKeys(row), 'application:' + String(row.id)])
             if (apps.includes(key) && !found.has(key)) found.set(key, String(row.id));
+        }
         return apps.every(key => found.has(key));
       };
-    collect(
-      await list(at(account + '/advertisable_applications', {fields: 'id,object_store_urls', limit: 100}), collect),
+    // A failed read (a 400 or a 500) is refused naming every app path, as a missing app is (phase-2 review S2-1).
+    await refusedAt(
+      async () =>
+        collect(
+          await list(at(account + '/advertisable_applications', {fields: 'id,object_store_urls', limit: 100}), collect),
+        ),
+      pathsOf('app', apps),
     );
     const absent = apps.filter(key => !found.has(key));
     if (absent.length) throw missing('Meta app', absent, pathsOf('app', absent));
     state.apps = apps.map(key => ({key, application_id: found.get(key)!})).sort((x, y) => x.key.localeCompare(y.key));
+  }
+  // A call to action's lead form must be a form of the story's own Page (Page edge leadgen_forms).
+  if (forms.length) {
+    const page = String(((b.object_story_spec as JsonObject | undefined) ?? {}).page_id);
+    const rows = await refusedAt(
+      () =>
+        list(at(node(page) + '/leadgen_forms', {fields: 'id', limit: 100}), r =>
+          forms.every(id => r.some(row => row.id === id)),
+        ),
+      pathsOf('form', forms),
+    );
+    const absent = forms.filter(id => !rows.some(row => row.id === id));
+    if (absent.length) throw missing('Meta lead form', absent, pathsOf('form', absent));
+    state.lead_form_ids = [...forms].sort();
   }
   if (elements.length) {
     if (!setCatalog) throw missing('Meta catalog product', elements, pathsOf('element', elements));

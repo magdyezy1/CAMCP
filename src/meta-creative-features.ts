@@ -10,6 +10,7 @@ import {
   validateMetaAssetFeedSpec,
   validateMetaSourcingAndContextual,
   validateMetaProductSetCreative,
+  validateMetaPageStory,
 } from './meta-creative-assets.js';
 
 /**
@@ -421,6 +422,8 @@ export function validateMetaCreative(body: JsonObject, path?: string) {
       );
   }
   validateMetaProductSetCreative(body);
+  // A Page story's link_data, video_data, photo_data and text_data: allow-listed, value-checked, IDs read at review.
+  validateMetaPageStory(story);
   const missing: string[] = [];
   if (
     body.object_story_spec !== undefined &&
