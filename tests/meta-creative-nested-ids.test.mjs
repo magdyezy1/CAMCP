@@ -7,6 +7,7 @@ import {MirrorService} from '../dist/src/service.js';
 import {NativeTransport} from '../dist/src/transport.js';
 import {assertWriteShape} from '../dist/src/write-shape.js';
 import {metaCreativeAssetIds} from '../dist/src/meta-creative-assets.js';
+import {metaPreflight} from '../dist/src/meta-preflight.js';
 import {metaCreativeCopyBody, metaCreativeReadOnlyFields} from '../dist/src/creative-validation.js';
 
 /**
@@ -96,7 +97,9 @@ function fixture(over = {}) {
       reads.push(path);
       if (path === '/v26.0/act_123')
         return Response.json({id: 'act_123', currency: 'USD', account_status: 1, business: {id: 'b1'}});
-      if (path.endsWith('/promote_pages')) return Response.json({data: [{id: '500'}]});
+      if (path.endsWith('/promote_pages')) return Response.json({data: state.pages ?? [{id: '500'}]});
+      if (path === '/v26.0/act_123/instagram_accounts')
+        return Response.json({data: (state.igAccounts ?? ['888']).map(id => ({id}))});
       if (path === '/v26.0/act_123/adimages') {
         const asked = JSON.parse(u.searchParams.get('hashes') ?? '[]');
         return Response.json({
@@ -1291,4 +1294,81 @@ test('photo_data and text_data: the SDK keys; a foreign hash is refused at its p
     'WRITE_CONTRACT_UNAVAILABLE',
     e => e.details.unsupported_fields.join() === 'object_story_spec.surprise',
   );
+});
+
+// ================= item 5: the Instagram identity is proved by the ad account's instagram_accounts list =================
+// Live finding 2026-11-30: promote_pages returned no instagram_business_account (Meta returns it only to a login with
+// instagram_basic), so every creative naming an Instagram account was refused.
+const withIg = (ig = '888') => {
+  const b = catalog();
+  return {...b, object_story_spec: {...b.object_story_spec, instagram_user_id: ig}};
+};
+const IG_REFUSAL = 'META_CREATIVE_IDENTITY_REQUIRED';
+test('an Instagram account listed for the ad account passes when the Page row carries no Instagram link; the review says which proof applied', async () => {
+  await withFixture({}, async f => {
+    const r = await f.prepare(withIg());
+    assert.equal(r.success, true, JSON.stringify(r).slice(0, 500));
+    assert.match(
+      r.data.creative_impact.instagram_identity,
+      /888 is listed for this ad account; Meta did not return the Page’s Instagram link/,
+    );
+  });
+  // Meta returns the link and it matches: both proofs are named.
+  await withFixture({pages: [{id: '500', instagram_business_account: {id: '888'}}]}, async f => {
+    const r = await f.prepare(withIg());
+    assert.equal(r.success, true, JSON.stringify(r).slice(0, 500));
+    assert.match(r.data.creative_impact.instagram_identity, /returned it as the Page’s Instagram link/);
+  });
+});
+
+test('an Instagram account the ad account does not list, or that the Page link contradicts, is still refused', async () => {
+  await withFixture({igAccounts: ['111']}, async f => {
+    const r = await f.prepare(withIg());
+    assert.equal(r.error?.code, IG_REFUSAL, JSON.stringify(r).slice(0, 500));
+    assert.equal(f.sent.length, 0);
+  });
+  await withFixture({pages: [{id: '500', instagram_business_account: {id: '111'}}]}, async f => {
+    const r = await f.prepare(withIg());
+    assert.equal(r.error?.code, IG_REFUSAL, JSON.stringify(r).slice(0, 500));
+    assert.equal(f.sent.length, 0);
+  });
+});
+
+test('execute re-checks the Instagram identity: an account removed from instagram_accounts after prepare is refused and nothing is sent', async () => {
+  await withFixture({}, async f => {
+    const p = await f.prepare(withIg());
+    assert.equal(p.success, true, JSON.stringify(p).slice(0, 500));
+    f.state.igAccounts = [];
+    const r = await f.execute(p);
+    assert.notEqual(r.success, true, JSON.stringify(r).slice(0, 500));
+    assert.equal(f.sent.length, 0);
+  });
+});
+
+// ================= deferred references: skipped at plan time through a placeholder, checked at the step's prepare =================
+test('a reference to an earlier step’s image hash takes a hash-shaped placeholder at plan time; a literal bad hash is still refused', async () => {
+  const stand = ordinal =>
+    metaPreflight.reference({
+      path: '/payload/object_story_spec/link_data/image_hash',
+      ordinal,
+      ref: 'image#/image_hash',
+    });
+  assert.match(stand(1), /^[A-Za-z0-9]{8,64}$/);
+  assert.notEqual(stand(1), stand(2));
+  for (const path of [
+    '/payload/object_story_spec/template_data/image_hash',
+    '/payload/object_story_spec/template_data/child_attachments/0/image_hash',
+  ])
+    assert.match(metaPreflight.reference({path, ordinal: 3, ref: 'image#/image_hash'}), /^[A-Za-z0-9]{8,64}$/);
+  // Every other reference keeps the generic number.
+  assert.equal(metaPreflight.reference({path: '/payload/campaign_id', ordinal: 1, ref: 'c#/data/id'}), undefined);
+  // The plan-time check passes with the placeholder (the way a ref'd hash is checked) ...
+  passes(ld({image_hash: stand(1)}));
+  // ... and a literal that is no hash is refused at its path, with or without a placeholder in the plan.
+  refused(ld({image_hash: '1'}), 'CREATIVE_INPUT_REQUIRED', e => e.details.field === LD + '.image_hash');
+  // After substitution the hash is read against the account at the step's prepare: owned passes, foreign is refused, nothing sent.
+  await withFixture({}, async f => {
+    assert.equal((await f.prepare(ld({image_hash: OWN}))).success, true);
+  });
+  await missingAt(ld({image_hash: FOREIGN_HASH}), 'CAMPAIGN_PREREQUISITE_REQUIRED', [LD + '.image_hash']);
 });

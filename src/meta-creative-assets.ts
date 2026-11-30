@@ -540,8 +540,8 @@ export function validateMetaPageStory(story: JsonObject): void {
   };
   const link = part('link_data', metaLinkDataKeys, metaTemplateUncheckedIdKeys);
   if (link) {
-    if (link.link === undefined) invalid(at + '.link_data.link', 'link_data.link is the destination, over https.');
-    https(link.link, at + '.link_data.link');
+    // A missing link is reported with the other missing fields by validateMetaCreative (missing_fields), as before.
+    if (link.link !== undefined) https(link.link, at + '.link_data.link');
     linkDataValues(link, at + '.link_data.', ctx);
   }
   const video = part('video_data', metaVideoDataKeys, []);

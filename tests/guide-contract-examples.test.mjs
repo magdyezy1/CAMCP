@@ -379,9 +379,8 @@ test('all recipes validate their contracts, including the maximum 30 Google targ
       };
       const plan = campaignRecipe(recipe.id, b),
         steps = plan.steps.filter(s => s.kind !== 'media');
-      if (recipe.platform === 'meta')
-        steps.find(s => s.id === 'creative').arguments.payload.object_story_spec.link_data.image_hash =
-          'synthetic-hash';
+      // The creative's image_hash is the $ref of the image step (src/meta-website-recipes.ts). It used to be replaced by a literal here; it now
+      // takes the Meta preflight's 32-character placeholder, so the recipe is checked as it is planned (phase-2 review, 2026-11-30).
       // R2.5 M4 (r25-m4-smartweb, S4-1): a compiled recipe's step may leave a field a provider derives from the plan's ID at a placeholder no
       // request can carry (TikTok's request_id of a Smart+ create). The eligibility check gives such a step a probe before it preflights it, and so
       // does this test; the preflight itself binds nothing, so a saved plan's placeholder is blocked there.
