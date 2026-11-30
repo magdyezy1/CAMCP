@@ -292,9 +292,9 @@ const reviewedRequest = (plan: CompiledRequest) => {
  * with nothing to say that a value was hidden. `redacted` lists the hidden values of both: the request's paths as they were
  * (from the root of the request) and the before-state's under a `before_state` root, so the reader can tell them apart.
  */
-const reviewedPrepare = (plan: CompiledRequest, state: unknown) => {
+const reviewedPrepare = (plan: CompiledRequest, state: unknown[]) => {
   const request = redactCredentialShapesWithPaths(shownRequest(plan)),
-    before = redactCredentialShapesWithPaths({before_state: state}),
+    before = redactCredentialShapesWithPaths({before_state: familyOf(plan)?.shownState?.(plan, state) ?? state}),
     redacted = [...request.redacted, ...before.redacted];
   return {request: request.value, before_state: before.value.before_state, ...(redacted.length ? {redacted} : {})};
 };
