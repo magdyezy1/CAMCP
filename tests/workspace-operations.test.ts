@@ -74,6 +74,9 @@ function setup() {
         JSON.stringify({data: rows, ...(paging ? {paging: {next: 'https://graph.facebook.com/next'}} : {})}),
       );
     if (u.pathname.endsWith('/promote_pages')) return Response.json({data: [{id: '500'}]});
+    // A creative's link_data.image_hash is read against the ad account's images at review (phase-2 review, 2026-11-30).
+    if (u.pathname.endsWith('/adimages'))
+      return Response.json({data: [{hash: '0123456789abcdef0123456789abcdef', account_id: '123'}]});
     if (method === 'GET') {
       const id = u.pathname.split('/').at(-1)!;
       return new Response(
@@ -764,7 +767,7 @@ test('campaign runner verifies the full Meta creative and paused-ad chain using 
             name: 'Creative',
             object_story_spec: {
               page_id: '500',
-              link_data: {image_hash: 'existing_hash', link: 'https://example.com', message: 'test'},
+              link_data: {image_hash: '0123456789abcdef0123456789abcdef', link: 'https://example.com', message: 'test'},
             },
           },
         }),

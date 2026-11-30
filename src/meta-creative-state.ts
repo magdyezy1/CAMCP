@@ -6,7 +6,7 @@ import type {NativeTransport} from './transport.js';
 import type {CredentialProvider} from './auth.js';
 import type {Actor, CompiledRequest, Connection, JsonObject} from './types.js';
 import {loginStamp} from './connection-authority.js';
-import {metaCreativeAssetIds} from './meta-creative-assets.js';
+import {metaAppStoreKeys, metaCreativeAssetIds} from './meta-creative-assets.js';
 import {
   assertMetaCatalogOfBusiness,
   metaCatalogFields,
@@ -173,7 +173,7 @@ export async function metaCreativeState(
     const linked = pages.filter(row => row.instagram_business_account?.id === ig);
     if (linked.length !== 1)
       fail(
-        'The advertiser did not return one Page linked to the selected Instagram identity. Discover or reconnect its professional Instagram/Page link.',
+        'The advertiser did not return one Page linked to the selected Instagram identity. Meta returns a Page’s Instagram link only to a login with instagram_basic, so supply object_story_spec.page_id (the Page that owns the account) and the Instagram identity is checked against the ad account’s instagram_accounts.',
         'META_CREATIVE_IDENTITY_REQUIRED',
       );
     page = linked[0]!.id;
@@ -184,15 +184,23 @@ export async function metaCreativeState(
       'The selected advertiser and login cannot promote the supplied Facebook Page.',
       'META_CREATIVE_IDENTITY_REQUIRED',
     );
+  // The proof of an Instagram identity is the ad account's own instagram_accounts list. A Page's instagram_business_account
+  // is returned only to a login with instagram_basic (UNVERIFIED against Meta's docs, which could not be fetched; observed live
+  // on 2026-11-30: the field was absent for a Page whose account the ad account lists), so it is a second proof only when Meta
+  // returns it: if it names another account the identity is refused, if it is absent the list alone decides.
+  let instagramProof: string | undefined;
   if (ig) {
-    const identities = await list(entries[1]!);
-    if (!identities.some(row => row.id === ig) || selected!.instagram_business_account?.id !== ig)
+    const identities = await list(entries[1]!),
+      linked = selected!.instagram_business_account;
+    const pageLink = object(linked) && linked.id !== undefined ? String(linked.id) : undefined;
+    if (!identities.some(row => row.id === ig) || (pageLink !== undefined && pageLink !== ig))
       fail(
-        'The supplied Instagram identity must belong to the advertiser and the selected Page.',
+        'The supplied Instagram identity must be listed for the advertiser (instagram_accounts) and, when Meta returns the Page’s Instagram link, belong to the selected Page.',
         'META_CREATIVE_IDENTITY_REQUIRED',
       );
+    instagramProof = pageLink === undefined ? 'ad_account_list' : 'ad_account_list_and_page_link';
   }
-  const identity = {page_id: page, ...(ig ? {instagram_user_id: ig} : {})};
+  const identity = {page_id: page, ...(ig ? {instagram_user_id: ig, instagram_proof: instagramProof} : {})};
   // r25-fr-meta-creatives: the images, videos and product set the creative names belong to this account (read again
   // at execute, since this state is part of the review's hash).
   const owned = await metaCreativeAssetState(p, entries[0]!, get, list);
@@ -221,11 +229,24 @@ export async function metaCreativeState(
   return {...identity, content: result.posts[0], ...(owned ? {assets: owned} : {})};
 }
 
+/** Re-throws a failed read with the exact paths it was needed for: same code and details, plus missing_fields. */
+async function refusedAt<T>(run: () => Promise<T>, fields: string[]): Promise<T> {
+  try {
+    return await run();
+  } catch (e) {
+    if (e instanceof MirrorError)
+      throw new MirrorError(e.code, e.message, {...e.details, missing_fields: fields}, e.status, e.retryable);
+    throw e;
+  }
+}
+
 /**
  * The assets of a creative's asset_feed_spec and product_set_id, read against the ad account: every image hash is in the
  * account's image list, every video ID in its library, and the product set belongs to a catalog of the account's business
  * (the rule of src/meta-catalogs.ts). Undefined when the creative names none. Codes: an asset the account does not return
- * is CAMPAIGN_PREREQUISITE_REQUIRED, a set of another business STATE_TARGET_MISMATCH.
+ * is CAMPAIGN_PREREQUISITE_REQUIRED, a set of another business STATE_TARGET_MISMATCH. Also read: each collection thumbnail's
+ * element_id as a product of the product set's catalog (/{catalog}/products filtered by id) and each app of an app_link_spec
+ * against /act_{id}/advertisable_applications.
  */
 async function metaCreativeAssetState(
   p: CompiledRequest,
@@ -237,9 +258,10 @@ async function metaCreativeAssetState(
     feed = object(b.asset_feed_spec) ? b.asset_feed_spec : undefined,
     // Feed assets, intro-card images and videos, and every product set (product_set_id, boosted_product_set_id,
     // creative_sourcing_spec.associated_product_set_id) are read against the account (r25-meta-creative-contract).
-    {hashes, videos, sets, paths} = metaCreativeAssetIds(b),
+    {hashes, videos, sets, elements, apps, forms, paths} = metaCreativeAssetIds(b),
     pathsOf = (kind: string, ids: string[]) => ids.flatMap(id => paths[kind + ':' + id] ?? []);
-  if (!feed && !hashes.length && !videos.length && !sets.length) return undefined;
+  if (!feed && !hashes.length && !videos.length && !sets.length && !elements.length && !apps.length && !forms.length)
+    return undefined;
   const account = p.path.replace(/\/adcreatives$/, ''),
     at = (path: string, query: JsonObject): CompiledRequest => ({...base, path, query}),
     node = (id: string) => p.path.replace(/\/act_[0-9]+\/adcreatives$/, '/' + id),
@@ -330,5 +352,60 @@ async function metaCreativeAssetState(
     else related.push(entry);
   }
   if (related.length) state.related_product_sets = related;
+  // A collection thumbnail's element_id must be a product of the creative's own product set's catalog: one read filtered by
+  // product id, and the row returned must carry that id, so an answer that ignores the filter admits nothing
+  // (r25-meta-creative-coverage, 2026-11-30; what element_id names is UNVERIFIED until a live check on a real collection creative).
+  const setCatalog = object(state.product_set) ? String(state.product_set.catalog) : undefined;
+  // Every app an app_link_spec names (App Store ID or package) must be an application of the account's advertisable_applications
+  // (SDK 26.0.2 AdAccount edge, Application.object_store_urls). A read failure fails closed; the matched Application IDs join the
+  // review state (r25-meta-creative-coverage addendum, 2026-11-30).
+  if (apps.length) {
+    const found = new Map<string, string>(),
+      collect = (rows: JsonObject[]) => {
+        for (const row of rows) {
+          for (const key of [...metaAppStoreKeys(row), 'application:' + String(row.id)])
+            if (apps.includes(key) && !found.has(key)) found.set(key, String(row.id));
+        }
+        return apps.every(key => found.has(key));
+      };
+    // A failed read (a 400 or a 500) is refused naming every app path, as a missing app is (phase-2 review S2-1).
+    await refusedAt(
+      async () =>
+        collect(
+          await list(at(account + '/advertisable_applications', {fields: 'id,object_store_urls', limit: 100}), collect),
+        ),
+      pathsOf('app', apps),
+    );
+    const absent = apps.filter(key => !found.has(key));
+    if (absent.length) throw missing('Meta app', absent, pathsOf('app', absent));
+    state.apps = apps.map(key => ({key, application_id: found.get(key)!})).sort((x, y) => x.key.localeCompare(y.key));
+  }
+  // A call to action's lead form must be a form of the story's own Page (Page edge leadgen_forms).
+  if (forms.length) {
+    const page = String(((b.object_story_spec as JsonObject | undefined) ?? {}).page_id);
+    const rows = await refusedAt(
+      () =>
+        list(at(node(page) + '/leadgen_forms', {fields: 'id', limit: 100}), r =>
+          forms.every(id => r.some(row => row.id === id)),
+        ),
+      pathsOf('form', forms),
+    );
+    const absent = forms.filter(id => !rows.some(row => row.id === id));
+    if (absent.length) throw missing('Meta lead form', absent, pathsOf('form', absent));
+    state.lead_form_ids = [...forms].sort();
+  }
+  if (elements.length) {
+    if (!setCatalog) throw missing('Meta catalog product', elements, pathsOf('element', elements));
+    const absent: string[] = [];
+    for (const id of elements) {
+      const read = await get(
+        at(node(setCatalog) + '/products', {filter: JSON.stringify({id: {eq: id}}), fields: 'id', limit: 1}),
+      );
+      if (!(Array.isArray(read.data) && read.data.some((row: unknown) => object(row) && String(row.id) === id)))
+        absent.push(id);
+    }
+    if (absent.length) throw missing('Meta catalog product', absent, pathsOf('element', absent));
+    state.element_ids = [...elements].sort();
+  }
   return state;
 }

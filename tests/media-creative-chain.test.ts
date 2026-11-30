@@ -29,7 +29,8 @@ test('Meta campaign → adset → Drive image → creative → paused ad shares 
   store.putConnection(admin, connection, {accessToken: 'synthetic'});
   const ids: Record<string, string> = {campaigns: '100', adsets: '200', adcreatives: '300', ads: '400'},
     writes: JsonObject[] = [];
-  let downloads = 0;
+  let downloads = 0,
+    uploadedHash = false;
   const service = new MirrorService(
     registry,
     store,
@@ -38,6 +39,10 @@ test('Meta campaign → adset → Drive image → creative → paused ad shares 
       assert.equal(u.hostname, 'graph.facebook.com');
       if (init?.method === 'GET') {
         if (u.pathname === '/v26.0/act_123/promote_pages') return Response.json({data: [{id: '500'}]});
+        // The creative's link_data.image_hash is read against the ad account's images at review (phase-2 review, 2026-11-30): the account lists
+        // the hash once the upload has put it there, and no other.
+        if (u.pathname === '/v26.0/act_123/adimages')
+          return Response.json({data: uploadedHash ? [{hash: 'imagehash123', account_id: '123'}] : []});
         const id = u.pathname.split('/').at(-1);
         return Response.json(
           id === 'act_123' ? {id, account_status: 1, currency: 'USD'} : {id, name: 'Target', status: 'PAUSED'},
@@ -48,6 +53,7 @@ test('Meta campaign → adset → Drive image → creative → paused ad shares 
       writes.push({kind, body});
       if (kind === 'adimages') {
         assert.equal(body.bytes, png.toString('base64'));
+        uploadedHash = true;
         return Response.json({images: {asset: {hash: 'imagehash123'}}});
       }
       if (kind === 'adcreatives') {
@@ -123,6 +129,31 @@ test('Meta campaign → adset → Drive image → creative → paused ad shares 
       ['campaigns', 'adsets', 'adimages', 'adcreatives', 'ads'],
     );
     assert.equal(downloads, 1);
+    // The negative twin: a hash the account does not list is refused at its path, and nothing is created.
+    const before = writes.length,
+      foreign = await service.call(
+        'amcp_write',
+        {
+          action: 'prepare',
+          gateway: 'meta_native_action',
+          connection_id: 'c',
+          arguments: {
+            action: 'meta_creative_create',
+            account_id: 'act_123',
+            payload: {
+              name: 'Creative',
+              object_story_spec: {
+                page_id: '500',
+                link_data: {image_hash: 'foreignhash999', link: 'https://example.com/product'},
+              },
+            },
+          },
+        },
+        actor,
+      );
+    assert.equal(foreign.error?.code, 'CAMPAIGN_PREREQUISITE_REQUIRED', JSON.stringify(foreign));
+    assert.deepEqual(foreign.error.details.missing_fields, ['object_story_spec.link_data.image_hash']);
+    assert.equal(writes.length, before);
     assert.equal(store.verifyAudit(), true);
     for (const payload of [
       {name: 'Missing identity'},

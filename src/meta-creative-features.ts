@@ -10,6 +10,7 @@ import {
   validateMetaAssetFeedSpec,
   validateMetaSourcingAndContextual,
   validateMetaProductSetCreative,
+  validateMetaPageStory,
 } from './meta-creative-assets.js';
 
 /**
@@ -240,6 +241,14 @@ export function metaCreativeImpact(plan: CompiledRequest, state: unknown[] = [])
     source = isObject(own) && isObject(own.creative_source) ? own.creative_source : {},
     assets = isObject(source.assets) ? source.assets : {},
     others = Array.isArray(assets.related_product_sets) ? assets.related_product_sets.filter(isObject) : [],
+    template =
+      isObject(body.object_story_spec) && isObject(body.object_story_spec.template_data)
+        ? body.object_story_spec.template_data
+        : {},
+    sponsor =
+      isObject(template.sponsorship_info) && typeof template.sponsorship_info.sponsor_name === 'string'
+        ? template.sponsorship_info.sponsor_name
+        : undefined,
     extra: JsonObject = {
       ...(others.length
         ? {
@@ -251,6 +260,38 @@ export function metaCreativeImpact(plan: CompiledRequest, state: unknown[] = [])
                   ', not to the ad account’s business.'
                 : 'Read as belonging to a catalog of the ad account’s business.',
             })),
+          }
+        : {}),
+      // Which proof of the Instagram identity applied (the Page's own link is returned only to a login with instagram_basic).
+      ...(source.instagram_user_id !== undefined
+        ? {
+            instagram_identity:
+              'Instagram account ' +
+              String(source.instagram_user_id) +
+              (source.instagram_proof === 'ad_account_list_and_page_link'
+                ? ' is listed for this ad account and Meta returned it as the Page’s Instagram link.'
+                : ' is listed for this ad account; Meta did not return the Page’s Instagram link.'),
+          }
+        : {}),
+      // sponsorship_info shows another brand on the ad: the review says whose (r25-meta-creative-coverage addendum).
+      ...(sponsor ? {sponsor: 'Sponsor shown on the ad: ' + sponsor} : {}),
+      // image_template_id: no read of a template exists; Meta itself refuses one that is not the product set's catalog's.
+      ...(isObject(body.creative_sourcing_spec) && isObject(body.creative_sourcing_spec.product_media_metadata_spec)
+        ? {
+            image_template:
+              'Image template ' +
+              String(body.creative_sourcing_spec.product_media_metadata_spec.image_template_id) +
+              ' is applied to the products of catalog ' +
+              String(isObject(assets.product_set) ? assets.product_set.catalog : 'unknown') +
+              '; AMCP cannot read a template, Meta checks that it belongs to that catalog and refuses it otherwise.',
+          }
+        : {}),
+      // The apps the creative links, with the Application each was read as (app_link_spec).
+      ...(Array.isArray(assets.apps) && assets.apps.length
+        ? {
+            apps: assets.apps
+              .filter(isObject)
+              .map(a => String(a.key) + ' is application ' + String(a.application_id) + ' of the ad account'),
           }
         : {}),
       ...(isObject(body.contextual_multi_ads) && body.contextual_multi_ads.enroll_status === 'OPT_IN'
@@ -392,6 +433,8 @@ export function validateMetaCreative(body: JsonObject, path?: string) {
       );
   }
   validateMetaProductSetCreative(body);
+  // A Page story's link_data, video_data, photo_data and text_data: allow-listed, value-checked, IDs read at review.
+  validateMetaPageStory(story);
   const missing: string[] = [];
   if (
     body.object_story_spec !== undefined &&
