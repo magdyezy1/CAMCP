@@ -137,6 +137,6 @@ test('a Smart+ row of another advertiser, a repeated one or a non-boolean smart_
     'PORTFOLIO_INVALID_RESPONSE',
   );
   const f = fixture(t);
-  assert.equal((await f.call({entity: 'campaign', smart_plus: 'yes'})).success, false);
+  assertRefused(await f.call({entity: 'campaign', smart_plus: 'yes'}), 'INVALID_ARGUMENT');
   assert.equal(f.requests.length, 0, 'refused before any request');
 });

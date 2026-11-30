@@ -146,7 +146,7 @@ test('a row of another account, or one without its campaign, is refused and noth
     try {
       f.setChange((b, r) => (r === '/act_100/adsets' ? {data: [adset('201', bad)]} : b));
       const r = await f.call({requirements: {entity: 'adset'}});
-      assert.equal(r.success, false, JSON.stringify(bad) + JSON.stringify(r).slice(0, 300));
+      assertRefused(r, 'PORTFOLIO_INVALID_RESPONSE');
       // Only a row of another account must never be observed as the account's (the generic read observes the account's own rows).
       if (bad.account_id !== undefined) assert.equal(f.store.ownsResource(f.connection, '100', '201'), false);
     } finally {
@@ -164,7 +164,7 @@ test('the parent-bound form is unchanged, and a half-named parent is still refus
       {entity: 'ad', adset_id: '201'},
       {entity: 'adset', adset_id: '201'},
     ])
-      assert.equal((await f.call({requirements})).success, false);
+      assertRefused(await f.call({requirements}), 'INVALID_ARGUMENT');
     assert.equal(f.requests.length, count, 'refused before any request');
   } finally {
     f.store.close();
