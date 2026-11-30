@@ -137,9 +137,10 @@ test('the shapes that were broken: before, a Google Ads row kept the wrong field
   const old = projectResponse(google.list, {fields: google.fields}, 'google_ads_native_action').data.results[0];
   assert.deepEqual(old.campaign, {status: 'PAUSED'});
   assert.equal(old.metrics.impressions, '0');
-  // A list under a name the base set does not know is a record to the old rule, and a field list drops its rows.
+  // r25-result-projection (2026-11-30): a list under a name the base set does not know used to be taken for a record and a field
+  // list dropped every row without a word. The rows are now kept and projected row by row, in legacy too (nothing is lost silently).
   const lost = projectResponse(dv.list, {fields: dv.fields}, 'dv360_native_action').data;
-  assert.equal(lost.lineItems, undefined);
+  assert.deepEqual(lost.lineItems, [0, 1, 2, 3, 4].map(dv.row));
   assert.equal(lost.nextPageToken, 'token');
 });
 

@@ -119,6 +119,16 @@ function failure(value: unknown): boolean {
       (typeof v === 'object' && failure(v)),
   );
 }
+function hasField(value: JsonObject, fields: string[]): boolean {
+  return fields.some(path => {
+    let source: unknown = value;
+    for (const key of path.split('.')) {
+      if (!object(source) || !Object.hasOwn(source, key)) return false;
+      source = source[key];
+    }
+    return true;
+  });
+}
 function select(value: JsonObject, fields: string[]): JsonObject {
   const out: JsonObject = {};
   for (const path of fields) {
@@ -152,11 +162,16 @@ export function projectResponse(
     structural = controls.shape === 'structural' && !gatewayContainers[gateway ?? ''];
   // By shape (v2): a container holds a list or an envelope; the root of a response that holds lists of objects and names no
   // identity of its own (a record has an id, a name, a resource name) is an envelope, whatever its lists are called.
-  const holdsRows = (v: unknown): boolean => Array.isArray(v) || (object(v) && isEnvelope(v, false)),
+  const holdsList = (v: JsonObject): boolean => Object.values(v).some(x => Array.isArray(x) && x.some(object)),
+    holdsRows = (v: unknown): boolean => Array.isArray(v) || (object(v) && isEnvelope(v, false)),
     identity = ['id', 'name', 'resourceName', 'resource_name', 'urn'],
     isEnvelope = (value: JsonObject, root: boolean): boolean =>
       structural
-        ? Object.keys(value).some(k => containers.has(k) && holdsRows(value[k])) ||
+        ? Object.keys(value).some(
+            // `data` holding a list under a name we do not know ({data:{pixels:[…]}}) still holds the rows.
+            k =>
+              containers.has(k) && (holdsRows(value[k]) || (k === 'data' && object(value[k]) && holdsList(value[k]))),
+          ) ||
           (root &&
             !identity.some(k => k in value) &&
             Object.values(value).some(v => Array.isArray(v) && v.some(x => object(x) || Array.isArray(x))))
@@ -176,17 +191,25 @@ export function projectResponse(
     }
     if (!object(value)) return value;
     // A container with some failed children still allows shaping its successful siblings.
-    const envelope = isEnvelope(value, root);
+    // An object that has none of the requested fields but holds lists of objects under names we do not know (TikTok's
+    // pixel list: {pixels:[…], page_info}) is an envelope: its lists are the rows. Projecting it as one record dropped them all.
+    const unknownRows =
+      projectRecords && !!controls!.fields && record && !isEnvelope(value, root) && !hasField(value, controls!.fields)
+        ? Object.keys(value).filter(
+            k => !metadata.test(k) && Array.isArray(value[k]) && (value[k] as unknown[]).some(object),
+          )
+        : [];
+    const envelope = isEnvelope(value, root) || unknownRows.length > 0;
     if (!envelope && failure(value)) return value;
     const didProject = projectRecords && !!controls!.fields && record && !envelope;
     const selected = didProject ? select(value, controls!.fields!) : value;
     const out: JsonObject = {};
     for (const [key, v] of Object.entries(selected)) {
-      if (metadata.test(key) || (failure(v) && !containers.has(key))) {
+      if (metadata.test(key) || (failure(v) && !containers.has(key) && !unknownRows.includes(key))) {
         out[key] = v;
         continue;
       }
-      const shaped = visit(v, containers.has(key), projectRecords && !didProject);
+      const shaped = visit(v, containers.has(key) || unknownRows.includes(key), projectRecords && !didProject);
       if (compactOn && (shaped === null || shaped === '' || (object(shaped) && !Object.keys(shaped).length))) continue;
       out[key] = shaped;
     }
