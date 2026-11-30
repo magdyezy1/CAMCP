@@ -136,6 +136,8 @@ test('each provider declares exactly the review hooks of the parts the review na
       'prerequisites',
       // The rejected outcome (r25-m2-refusal, L1-07): TikTok's closed set of return codes in an HTTP 200 answer.
       'rejectionIsNonApplied',
+      // r25-m4b-smartlead: a business phone number is shown and audited masked but for its last four digits (src/tiktok-smart-plus-lead-ads.ts).
+      'shownRequest',
       'snapshots',
     ],
     snapchat_native_action: [

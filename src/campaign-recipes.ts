@@ -45,14 +45,18 @@ export const campaignRecipes: RecipeDefinition[] = [...recipeTable.values()].map
  * the definition itself, so nothing a client reads changes until the day.
  */
 export function campaignRecipeListing(): RecipeDefinition[] {
-  return [...recipeTable.values()].map(({definition, retiredBy}) =>
-    retiredBy !== undefined && deprecationEffective(retiredBy)
-      ? {
-          ...definition,
-          retired: {deprecation: retiredBy, effective_date: providerDeprecation(retiredBy).effective_date},
-        }
-      : definition,
-  );
+  // r25-m4b-smartlead (COMMON, the lead's reviews S3-3 and S4-b): a row is id, name, platform, required, optional and inputs. The description is
+  // the one `recipe_context` gives (its `recipe` is the whole definition), so that every pack added to the catalog costs a client a row and not a
+  // paragraph: with the two lead packs the listing was 25,027 bytes against its 25,000 bound and the Snapchat journey 45,299 against 44,000.
+  return [...recipeTable.values()].map(({definition, retiredBy}) => {
+    const {description: _description, ...row} = definition;
+    void _description;
+    return (
+      retiredBy !== undefined && deprecationEffective(retiredBy)
+        ? {...row, retired: {deprecation: retiredBy, effective_date: providerDeprecation(retiredBy).effective_date}}
+        : row
+    ) as RecipeDefinition;
+  });
 }
 /** A recipe as its provider declares it (its builder and its recipe_context facts), or undefined for an unknown ID. */
 export function campaignRecipeOf(id: string): CampaignRecipe | undefined {

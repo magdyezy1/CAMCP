@@ -7,7 +7,12 @@ import {NativeTransport} from '../dist/src/transport.js';
 import {campaignRecipe, campaignRecipes} from '../dist/src/campaign-recipes.js';
 import {recipeDependencies} from '../dist/src/capability-eligibility.js';
 import {recipeObjective} from '../dist/src/recipe-context.js';
-import {smartPlusWebAccount, smartPlusWebAdvertiser, smartPlusWebBriefs} from './fixtures/tiktok-smart-plus-web.mjs';
+import {saveSpendPolicy} from '../dist/src/spend-policy.js';
+import {
+  smartPlusLeadAccount,
+  smartPlusLeadAdvertiser,
+  smartPlusLeadBriefs,
+} from './fixtures/tiktok-smart-plus-lead.mjs';
 
 /**
  * The Smart+ Instant Form lead generation pack, `tiktok_smart_plus_instant_form` (package r25-m4b-smartlead, matrix R13): a paused LEAD_GENERATION
@@ -19,14 +24,11 @@ const gateway = 'tiktok_native_action',
   CONNECTION = '32323232-3232-4323-8323-323232323232',
   actor = {tenantId: 'tiktok-smart-plus-lead-pack', userId: 'operator', role: 'operator'},
   admin = {...actor, role: 'admin'},
-  account = smartPlusWebAccount,
+  account = smartPlusLeadAccount,
   pack = 'tiktok_smart_plus_instant_form',
   placeholder = 'assigned when the plan is saved';
-const {traffic} = smartPlusWebBriefs(CONNECTION);
-const {destination_url: _url, ...base} = traffic;
-const brief = {...base, name: 'Synthetic Smart+ leads', page_id: '7700149'};
-
-function setup({forms = [{page_id: '7700149', status: 'PUBLISHED'}]} = {}) {
+const {form: brief, search: searchBrief} = smartPlusLeadBriefs(CONNECTION);
+function setup(options = {}) {
   const store = new Store(':memory:', Buffer.alloc(32, 74).toString('base64'));
   store.putConnection(
     admin,
@@ -42,38 +44,11 @@ function setup({forms = [{page_id: '7700149', status: 'PUBLISHED'}]} = {}) {
     },
     {accessToken: 'synthetic'},
   );
-  const advertiser = smartPlusWebAdvertiser({
-    routes: (method, path) =>
-      method === 'GET' && path === '/v1.3/page/get/'
-        ? Response.json({
-            code: 0,
-            message: 'OK',
-            request_id: 'r',
-            data: {list: forms, page_info: {page: 1, page_size: 100, total_number: forms.length, total_page: 1}},
-          })
-        : undefined,
-  });
-  // The fixture stores an ad's landing pages; a lead ad has its form: keep it as TikTok reads it back.
-  const fetch = async (raw, init = {}) => {
-    const out = await advertiser.fetch(raw, init);
-    // TikTok reads a Search campaign back with is_search_campaign true (the fixture of the other packs stores false).
-    if (
-      init.method === 'POST' &&
-      String(raw).includes('/smart_plus/campaign/create/') &&
-      JSON.parse(String(init.body)).is_search_campaign
-    )
-      [...advertiser.campaigns.values()].at(-1).is_search_campaign = true;
-    if (init.method === 'POST' && String(raw).includes('/smart_plus/ad/create/')) {
-      const body = JSON.parse(String(init.body)),
-        row = [...advertiser.ads.values()].at(-1);
-      if (body.page_list) Object.assign(row, {page_list: body.page_list, landing_page_url_list: []});
-    }
-    return out;
-  };
+  const advertiser = smartPlusLeadAdvertiser(options);
   const service = new MirrorService(
     new Registry(),
     store,
-    new NativeTransport(fetch, undefined, undefined, undefined, 10000),
+    new NativeTransport(advertiser.fetch, undefined, undefined, undefined, 10000),
     undefined,
     {
       allowWrites: true,
@@ -162,11 +137,7 @@ test('a brief compiles to a DISABLE lead campaign, an ENABLE Instant Form ad gro
   assert.deepEqual(a.page_list, [{page_id: '7700149'}]);
   assert.equal(a.landing_page_url_list, undefined);
   assert.deepEqual(plan.steps[2].prerequisites, ['tiktok_spark_post', 'tiktok_cta_portfolio', 'tiktok_instant_form']);
-  for (const [extra, field] of [
-    [{destination_url: 'https://example.com/'}, 'destination_url'],
-    [{pixel_id: '8800'}, 'pixel_id'],
-    [{end_time: '2026-12-31T10:00:00+03:00'}, 'end_time'],
-  ])
+  for (const [extra, field] of [[{end_time: '2026-12-31T10:00:00+03:00'}, 'end_time']])
     assert.throws(
       () => campaignRecipe(pack, {...brief, ...extra}),
       e => e.details?.field === field,
@@ -224,11 +195,7 @@ test('a form TikTok does not return for the advertiser blocks the plan at prefli
   assert.equal(f.writes.length, 0, 'nothing was created');
 });
 const searchPack = 'tiktok_smart_plus_instant_form_search';
-const records = [
-  {keyword: 'repair shop', match_type: 'PHRASE_WORD'},
-  {keyword: 'phone repair', match_type: 'PRECISE_WORD'},
-];
-const searchBrief = {...brief, name: 'Synthetic Smart+ lead search', keywords: records};
+const records = searchBrief.keywords;
 
 test('the Lead Search pack groups as leads, compiles a Search campaign with the keywords on its Instant Form ad group, and the plain pack takes no keywords', () => {
   const definition = campaignRecipes.find(r => r.id === searchPack);
@@ -248,9 +215,10 @@ test('the Lead Search pack groups as leads, compiles a Search campaign with the 
   assert.equal(g.budget_mode, 'BUDGET_MODE_DYNAMIC_DAILY_BUDGET');
   assert.equal(g.budget, 25.5);
   assert.deepEqual(a.page_list, [{page_id: '7700149'}]);
-  assert.throws(
-    () => campaignRecipe(pack, {...brief, keywords: records}),
-    e => e.details?.field === 'keywords',
+  // Keys the pack does not use are not read (a landing page, a pixel, keywords on the plain pack), as in every other pack: the plan is the same.
+  assert.deepEqual(
+    campaignRecipe(pack, {...brief, destination_url: 'https://example.com/', pixel_id: '8800', keywords: records}),
+    campaignRecipe(pack, brief),
   );
   assert.throws(
     () => campaignRecipe(searchPack, {...searchBrief, keywords: [{keyword: 'bad!', match_type: 'PHRASE_WORD'}]}),
@@ -280,4 +248,35 @@ test('a Lead Search launch builds the three objects with its keywords and goes l
     draft.steps.map(s => s.id),
     ['activate_campaign'],
   );
+});
+test('the go-live of a Lead Search launch is one reviewed change of the campaign that needs the spend flag when AMCP asks for spending approvals', async t => {
+  const f = setup();
+  t.after(f.close);
+  // r25-approval-modes: this test is about the spending gate; the default is never.
+  saveSpendPolicy(f.store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
+  const {id, result} = await launch(f, searchBrief, searchPack);
+  assert.equal(result.success, true, JSON.stringify(result).slice(0, 1200));
+  const activation = await f.call({action: 'activation_plan', id});
+  assert.equal(activation.success, true, JSON.stringify(activation).slice(0, 800));
+  const before = f.writes.length,
+    preview = await f.call({action: 'approve', id: activation.data.id});
+  const approve = extra =>
+    f.call({
+      action: 'approve',
+      id: activation.data.id,
+      confirmed: true,
+      plan_hash: preview.data.plan_hash,
+      summary_hash: preview.data.summary_hash,
+      ...extra,
+    });
+  assert.equal((await approve({})).success, true);
+  const stopped = await f.call({action: 'run', id: activation.data.id});
+  assert.equal(stopped.data?.run?.stopped, 'needs_spend_change_confirmed', JSON.stringify(stopped).slice(0, 800));
+  assert.equal(f.writes.length, before, 'nothing is sent without spend_change_confirmed');
+  assert.equal((await approve({spend_change_confirmed: true})).success, true);
+  const live = await f.call({action: 'run', id: activation.data.id});
+  assert.equal(live.success, true, JSON.stringify(live).slice(0, 1200));
+  assert.equal(f.writes.length, before + 1, 'exactly one status change');
+  assert.equal(f.writes.at(-1).path, '/v1.3/smart_plus/campaign/status/update/');
+  assert.equal([...f.campaigns.values()][0].operation_status, 'ENABLE');
 });

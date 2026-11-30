@@ -376,6 +376,9 @@ test('the recipe context names no provider and imports no provider module; each 
       'tiktok_search_traffic',
       // R2.5 M4 (r25-m4-search2): the Upgraded Smart+ Search pack, with its own prerequisite (the Search allowlist, a post, an identity, a CTA portfolio and keywords).
       'tiktok_smart_plus_search_website',
+      // R2.5 M4b (r25-m4b-smartlead): the Instant Form pack and its Search twin, each with a published form among its prerequisites.
+      'tiktok_smart_plus_instant_form',
+      'tiktok_smart_plus_instant_form_search',
       'linkedin_lead_generation',
     ],
   );

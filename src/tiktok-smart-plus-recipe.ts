@@ -162,7 +162,7 @@ export const tiktokSmartPlusInstantFormRecipe = {
     start_time: recipeTimestampInput,
   },
   description:
-    'Creates a paused Upgraded Smart+ lead generation campaign with one daily budget, an ad group that optimizes form submissions of your published Instant Form, and a Spark Ad from an existing post with that form and a dynamic CTA portfolio. Preflight reads the form, identity, post and CTA portfolio. The ad group and ad start enabled under the disabled campaign, so activation is one reviewed change of the campaign.',
+    'Creates a paused Smart+ lead campaign with one daily budget, an Instant Form ad group and a Spark Ad from an existing post with your published form. Activation is one reviewed change.',
 };
 /**
  * The Lead Search pack, `tiktok_smart_plus_instant_form_search` (matrix C9): the Instant Form pack with a Search campaign and the advertiser's keywords,
@@ -179,7 +179,7 @@ export const tiktokSmartPlusInstantFormSearchRecipe = {
   optional: ['identity_authorized_bc_id'],
   inputs: tiktokSmartPlusInstantFormRecipe.inputs,
   description:
-    'Creates a paused Upgraded Smart+ lead generation Search campaign with no budget of its own, an ad group with one daily budget and your keywords that optimizes form submissions of your published Instant Form, and a Spark Ad from an existing post with that form. Smart+ Search is allowlist-only: TikTok refuses other advertisers with code 40118 or with code 40002 and nothing is created. Activation is one reviewed change of the campaign.',
+    'Creates a paused Smart+ lead Search campaign with your keywords, an Instant Form ad group with the one daily budget and a Spark Ad with your form. Allowlist-only (40118 or 40002 refuses). Activation is one reviewed change.',
 };
 export const tiktokSmartPlusRecipes = [
   tiktokSmartPlusTrafficRecipe,
@@ -321,18 +321,13 @@ export function buildTiktokSmartPlusInstantFormRecipe(
     );
   if (!numeric(b.call_to_action_id))
     invalid('Use the numeric ID of a dynamic CTA portfolio of this advertiser.', 'call_to_action_id');
-  // An Instant Form has no landing page, and a pack runs from its start under one daily budget (the rule of the other packs).
-  for (const key of ['destination_url', 'end_time', 'pixel_id', 'optimization_event', 'optimization_goal'])
-    if (given(b[key]))
-      invalid(
-        'The Instant Form lead workflow takes no ' +
-          key +
-          ': its form is the destination, it optimizes form submissions with no pixel, and it runs from its start.',
-        key,
-      );
-  // The keywords are checked as the Search pack's are (the ad group contract's own rule); a plain Instant Form brief takes none.
-  if (!search && given(b.keywords))
-    invalid('The Instant Form workflow takes no keywords; choose the Search workflow for keywords.', 'keywords');
+  // A pack runs from its start under one daily budget (the rule of the other packs). A brief's other keys that the pack does not use (a landing page,
+  // a pixel, an event, keywords on the plain pack) are not read, as in every other pack: its form is the destination and it optimizes form submissions.
+  if (given(b.end_time))
+    invalid(
+      'A Smart+ pack runs from its start under one daily budget; end it with a reviewed status change.',
+      'end_time',
+    );
   const keywords = search ? searchKeywords(b.keywords) : undefined;
   const budget = tiktokBudget(b.daily_budget, b.currency),
     start = utc(b.start_time, 'start_time');

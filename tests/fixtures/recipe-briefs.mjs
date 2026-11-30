@@ -29,5 +29,8 @@ export const recipeBriefs = {
   tiktok_smart_plus_website_traffic: examples.tiktok_smart_plus_traffic_business,
   tiktok_smart_plus_website_conversions: examples.tiktok_smart_plus_conversion_business,
   tiktok_smart_plus_search_website: examples.tiktok_smart_plus_search_business,
+  // R2.5 M4b (r25-m4b-smartlead): the Smart+ Instant Form pack and its Search twin, from their own checked examples.
+  tiktok_smart_plus_instant_form: examples.tiktok_smart_plus_instant_form_business,
+  tiktok_smart_plus_instant_form_search: examples.tiktok_smart_plus_instant_form_search_business,
   linkedin_lead_generation: examples.linkedin_lead_business,
 };
