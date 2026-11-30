@@ -123,9 +123,10 @@ test('LinkedIn conversion failure selector owns only exact source helpers and li
   // without the inventory hint.
   // Package r25-fr-gleft (L1) adds two remedies to Google's own table (src/google-remedies.ts), as tests/shared-recovery-localization.test.mjs counts them. Measured with this test's own inspector: 218 + 2 = 220 in all, and 217 + 2 = 219 without the inventory hint.
   // Package r25-ask-mode-hints adds one in src/errors.ts (reviewRemedy): the remedy of TikTok's code 40001 "advertiser does not grant you <route> permission", as tests/shared-recovery-localization.test.mjs counts it. Measured with this test's own inspector: 220 + 1 = 221 in all, and 219 + 1 = 220 without the inventory hint.
-  assert.equal(hints.size, 221);
+  // Package r25-askmode-parity (a6176d16, merged before this gate) adds one in src/errors.ts (reviewRemedy): the remedy of REVIEW_CHANGED with details.reason approval_rules_changed ("What this review needs changed after it was prepared (details.flag)"). r25-gatefix moved the pin: 221 + 1 = 222 in all, 221 without the inventory hint.
+  assert.equal(hints.size, 222);
   assert.ok(hints.has(inventoryHint));
-  assert.equal([...hints].filter(hint => hint !== inventoryHint).length, 220);
+  assert.equal([...hints].filter(hint => hint !== inventoryHint).length, 221);
 });
 test('the source holds exactly 26 LinkedIn authored conversion failures', () => {
   const failures = inspectMeasurementFailures(source, file);
