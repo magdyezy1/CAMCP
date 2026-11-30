@@ -1,5 +1,6 @@
 import {responseData, assertNoMethodOverride, object} from './write-common.js';
 import type {ReviewedFamily} from './reviewed-family.js';
+import {tiktokBatch} from './tiktok-batched-reads.js';
 import {MirrorError} from './errors.js';
 import type {CompiledRequest, JsonObject} from './types.js';
 import {defineFamily} from './family-kit.js';
@@ -322,9 +323,10 @@ export const tiktokSmartPlusStatusFamily: ReviewedFamily = defineFamily({
     return d.code === 0 && tiktokSmartPlusStatusOutcome(plan, d);
   },
   verification: (plan, result, before, verificationRead) =>
-    tiktokSmartPlusStatusVerification(plan).map(v => ({
-      read: {...verificationRead(v.path, v.query), action: v.action},
-      expected: v.expected,
-      id: v.id,
-    })),
+    tiktokSmartPlusStatusVerification(plan).map(v => {
+      const read = {...verificationRead(v.path, v.query), action: v.action},
+        {kind} = request(plan);
+      // The entities are read back together (R2.5 M5, r25-m5-readbacks, L1-17), each judged on its own row.
+      return {read, expected: v.expected, id: v.id, batch: tiktokBatch(read, ids[kind], idField[kind], v.id)};
+    }),
 });

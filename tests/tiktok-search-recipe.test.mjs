@@ -155,6 +155,8 @@ test('the objective of every recipe is as it was, and the Search pack, whose ID 
     // Merge r25-m4a-merge, merge 7: the Smart+ Search pack of r25-m4-search2. Its ID ends in _website and no rule names it, so it falls through
     // to the search default, which is where it belongs (its own suite pins the same).
     tiktok_smart_plus_search_website: 'search',
+    tiktok_smart_plus_instant_form: 'leads',
+    tiktok_smart_plus_instant_form_search: 'leads',
     linkedin_lead_generation: 'leads',
   });
 });

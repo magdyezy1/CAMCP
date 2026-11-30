@@ -779,6 +779,11 @@ export interface CatalogHooks {
   /** Its captured catalog's actions as AMCP reads them (Meta's documented overrides), before any version move. */
   action?(action: Action): Action;
   /**
+   * A captured LIST_ACTIONS page or DESCRIBE_ACTION response as AMCP answers it where AMCP corrects the capture (TikTok's file actions, which the capture
+   * files under Custom Conversions): the same correction as `action`, for the pages the capture verification and tests/catalog.test.ts replay.
+   */
+  capture?(data: JsonObject): JsonObject;
+  /**
    * Its captured catalog moved to the newer version AMCP sends (Google Ads', Meta's, LinkedIn's), which
    * src/catalog-versions.ts lists for the registry, introspection and the capture verification.
    */
@@ -1088,9 +1093,21 @@ export interface AdPreviewHooks {
  * src/<provider>-adapter.ts and registered in src/provider-hooks.ts. The facts any module may read are the
  * ProviderAdapter of the leaf registry; a hook only supplies a provider fact to the shared stage that asks for it.
  */
+/**
+ * The resources beyond an advertiser that an administrator binds to a login on the website (r25-m4b-catalogs, stage A): TikTok's
+ * Business Centers and catalogs. Each call checks and audits itself and returns the binding as the website shows it.
+ */
+export interface ResourceBindingHooks {
+  list(store: Store, connection: Connection): JsonObject[];
+  bind(store: Store, actor: Pick<Actor, 'userId'>, connection: Connection, input: JsonObject): JsonObject;
+  /** True when a binding was removed. */
+  unbind(store: Store, actor: Pick<Actor, 'userId'>, connection: Connection, input: JsonObject): boolean;
+}
 export interface ProviderHooks {
   /** The gateway of the provider adapter these hooks belong to. */
   readonly gateway: string;
+  /** What an administrator may bind to a login on the website beyond its advertisers (TikTok's Business Centers and catalogs). */
+  readonly resourceBindings?: ResourceBindingHooks;
   // Wave 4c (transport and catalog).
   readonly compile?: CompileHooks;
   readonly catalog?: CatalogHooks;

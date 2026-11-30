@@ -111,8 +111,29 @@ export interface Verified {
   resources?: JsonObject[];
 }
 
+/**
+ * How a read-back shares one request with the others of its key (R2.5 M5, package r25-m5-readbacks, L2-11 and L1-17). The verifier reads
+ * the items of a key together, at most `maxBatchNames` a request, and gives each item the answer for its own resource only, as if it had
+ * read it alone: its `read` still validates it, and its own check, hashes and outcome come from that answer. An item the answer leaves out
+ * has no answer: its check is `inconclusive`, never verified (only a removal reads absence as removed, through its own `find`).
+ */
+export interface VerificationBatch {
+  /** Items with the same key share a request. */
+  key: string;
+  /** The most items one request takes, when the provider's list holds fewer than `maxBatchNames`. */
+  max?: number;
+  /** The one read that serves these items' reads (never more than `max` or `maxBatchNames` of them). */
+  merge(reads: CompiledRequest[]): CompiledRequest;
+  /** The answer of the shared read, narrowed to this item's resource and shaped as the answer of the item's own read. */
+  find(data: JsonObject): JsonObject;
+}
+/** The most names one shared read-back request holds (Google's GAQL IN list, TikTok's page size): the owner's brief, 2026-11-29. */
+export const maxBatchNames = 100;
+
 /** A read the verifier performs after execution, and the fields it expects to find. */
 export interface VerificationRead {
+  /** Set when this read may share a request with the others of its key. */
+  batch?: VerificationBatch;
   read: CompiledRequest;
   expected: JsonObject;
   id: string;

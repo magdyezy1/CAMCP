@@ -172,7 +172,8 @@ test('every tracking_info key but the pixel is refused with its own field, befor
       click_tracking_url: 'https://track.example.test/c',
       tracking_app_id: '5000',
       tracking_offline_event_set_ids: ['6000'],
-      tracking_message_event_set_id: '6001',
+      // tracking_message_event_set_id is an Instant Messaging ad's key (r25-m4b-smartlead): a create names it, and the ad group's kind judges it
+      // (tests/tiktok-smart-plus-lead-destinations.test.mjs); an edit refuses it, as below.
       app_tracking_info_list: [{app_type: 'APP_ANDROID', app_id: '5000'}],
       surprise: 'x',
     };

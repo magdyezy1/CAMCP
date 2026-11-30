@@ -523,6 +523,8 @@ export function clientBriefs(store: Store, actor: Actor, input: JsonObject): Jso
 }
 /** The business objective a recipe serves, for grouping briefs and the website's objective-first chooser. */
 export function recipeObjective(id: string): string {
+  // r25-m4b-smartlead: the objective, not an ID's words, decides for the Smart+ Instant Form packs: the Lead Search pack's ID holds `search` and groups as leads.
+  if (id.includes('instant_form')) return 'leads';
   // R2.5 M4 (package r25-m4-search): a Search pack is search acquisition, though its ID may end in _traffic (the rule below).
   if (id.includes('search')) return 'search';
   if (id.includes('lead')) return 'leads';

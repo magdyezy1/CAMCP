@@ -2,6 +2,7 @@ import {assertNoMethodOverride, object} from './write-common.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {MirrorError} from './errors.js';
 import {tiktokPortfolioGetPath, tiktokCtaPortfolioCheck} from './tiktok-cta-portfolios.js';
+import {tiktokInstantFormRead, tiktokInstantFormCheck} from './tiktok-instant-forms.js';
 import {
   tiktokAdPixel,
   tiktokAdPixelImpact,
@@ -21,6 +22,7 @@ import {
   checkAdTexts,
   checkEndCards,
   checkLandingPage,
+  assertInstantFormPages,
   checkAdConfiguration,
   collect,
   refuse,
@@ -75,24 +77,28 @@ const width = (s: string) => [...s].reduce((n, c) => n + (/[぀-ヿ㐀-鿿豈-�
 // `ad_configuration_patch` (r25-m4-smartedits, QUESTIONS L4 (a)) is no key of TikTok's request: AMCP merges it into the ad's current
 // configuration at review and hands the whole configuration back, so it never reaches TikTok.
 const editable = [
-    'ad_name',
-    'creative_list',
-    'ad_text_list',
-    // r25-m4b-endcards: "Update an Upgraded Smart+ Ad" (read 2026-11-22) takes `end_card_list` ("You can only use this field to update
-    // existing end cards in your ads"): it replaces the end cards an ad holds (src/tiktok-smart-plus-end-cards.ts).
-    'end_card_list',
-    'landing_page_url_list',
-    'ad_configuration',
-    'ad_configuration_patch',
-  ],
-  content = [
-    'creative_list',
-    'ad_text_list',
-    'end_card_list',
-    'landing_page_url_list',
-    'ad_configuration',
-    'ad_configuration_patch',
-  ];
+  'ad_name',
+  'creative_list',
+  'ad_text_list',
+  // r25-m4b-endcards: "Update an Upgraded Smart+ Ad" (read 2026-11-22) takes `end_card_list` ("You can only use this field to update
+  // existing end cards in your ads"): it replaces the end cards an ad holds (src/tiktok-smart-plus-end-cards.ts).
+  'end_card_list',
+  'landing_page_url_list',
+  // r25-m4b-smartlead (E12): the Instant Form of an Instant Form lead ad. "Update an Upgraded Smart+ Ad" (read 2026-11-29) takes `page_list`
+  // ({page_id}, size range 0-3: AMCP sends exactly one), and the form is read published as at create.
+  'page_list',
+  'ad_configuration',
+  'ad_configuration_patch',
+];
+const content = [
+  'creative_list',
+  'ad_text_list',
+  'end_card_list',
+  'landing_page_url_list',
+  'page_list',
+  'ad_configuration',
+  'ad_configuration_patch',
+];
 
 export const tiktokSmartPlusAdUpdateKind = (p: CompiledRequest) =>
   p.gateway === 'tiktok_native_action' && p.method === 'POST' && p.path === tiktokSmartPlusAdUpdatePath;
@@ -129,7 +135,7 @@ export function assertTiktokSmartPlusAdUpdate(plan: CompiledRequest, body: JsonO
     if (!editable.some(k => body[k] !== undefined))
       invalid(
         'ad_name',
-        'Send at least one of ad_name, creative_list, ad_text_list, end_card_list, landing_page_url_list and ad_configuration.',
+        'Send at least one of ad_name, creative_list, ad_text_list, end_card_list, landing_page_url_list, page_list and ad_configuration.',
       );
   });
   collect(found, () => {
@@ -163,6 +169,13 @@ export function assertTiktokSmartPlusAdUpdate(plan: CompiledRequest, body: JsonO
   const darkPost = kind === 'pull' ? 'on' : 'any';
   const url =
     body.landing_page_url_list !== undefined ? checkLandingPage(body.landing_page_url_list, found) : undefined;
+  if (body.page_list !== undefined) {
+    collect(found, () => assertInstantFormPages(body.page_list));
+    if (body.landing_page_url_list !== undefined)
+      collect(found, () =>
+        invalid('landing_page_url_list', 'An edit names an Instant Form in page_list or a landing page, not both.'),
+      );
+  }
   if (body.ad_configuration !== undefined) checkAdConfiguration(body.ad_configuration, url, found, false, darkPost);
   if (body.ad_configuration_patch !== undefined) {
     collect(found, () => {
@@ -198,6 +211,8 @@ export function tiktokSmartPlusAdUpdateReads(plan: CompiledRequest): Read[] {
     reads.push(...sparkReads(id, b.creative_list as JsonObject[]), ...(assetReads(id, b.creative_list) as AssetRead[]));
   // The end cards an edit names are read as a create's are, from the advertiser's own portfolio list (r25-m4b-endcards).
   reads.push(...endCardReads(id, b.end_card_list));
+  // The Instant Form an edit names is read among the advertiser's published forms, as a create's is (r25-m4b-smartlead, E12).
+  if (b.page_list !== undefined) reads.push(tiktokInstantFormRead(id));
   // The CTA portfolio the edit names (a patch names one only when it changes it), and the pixel list when it names a pixel (r25-m4-smartedits, T5);
   // the ad's ad group is read after the ad (`followUps`).
   const named = namedConfiguration(b);
@@ -723,8 +738,20 @@ export function tiktokSmartPlusAdUpdatePrerequisites(plan: CompiledRequest, valu
       'smart_plus_ad_id',
       'Smart+ ad ' +
         ad +
-        ' collects leads with an Instant Form; under this contract its name and its ad_configuration can be edited, not its posts or a landing page.',
+        ' collects leads with an Instant Form; under this contract its name, its Instant Form (page_list) and its ad_configuration can be edited, not its posts or a landing page.',
     );
+  // The form of an Instant Form ad (r25-m4b-smartlead, E12): an ad that collects leads in a form changes its form, one published for the
+  // advertiser; a website ad has a landing page and no form to change.
+  if (b.page_list !== undefined) {
+    if (spark.dest !== 'form')
+      invalid(
+        'page_list',
+        'Smart+ ad ' +
+          ad +
+          ' is a website ad with a landing page: page_list changes the Instant Form of an Instant Form lead ad.',
+      );
+    tiktokInstantFormCheck((b.page_list as JsonObject[])[0]!.page_id as string, values, invalid);
+  }
   const push = spark.kind === 'push';
   // An edit keeps the ad's kind (r25-m4b-smartpush): an ad of uploads takes no posts, an ad of posts takes no uploads, and the texts of an
   // ad are an upload's ("Upgraded Smart+ ad creative combinations by identity and ad type": an ad of posts has none).
@@ -866,6 +893,11 @@ export function tiktokSmartPlusAdUpdateImpact(plan: CompiledRequest, state: unkn
   // The end cards before and after, each as a set of IDs (TikTok states no order for the list; r25-m4b-endcards).
   if (b.end_card_list !== undefined)
     changes.end_card_list = {before: endCardProjection(row.end_card_list), after: endCardProjection(b.end_card_list)};
+  if (b.page_list !== undefined)
+    changes.instant_form = {
+      before: (Array.isArray(row.page_list) ? row.page_list : []).map((p: JsonObject) => String(p?.page_id ?? '')),
+      after: (b.page_list as JsonObject[]).map(p => p.page_id),
+    };
   if (b.landing_page_url_list !== undefined)
     changes.landing_page_url = {
       before: (row.landing_page_url_list as JsonObject[] | undefined)?.[0]?.landing_page_url ?? null,
@@ -1001,6 +1033,7 @@ export const tiktokSmartPlusAdUpdateFamily: ReviewedFamily = defineFamily({
       'tests/tiktok-smart-plus-push.test.mjs',
       'tests/tiktok-smart-plus-material-reuse.test.mjs',
       'tests/tiktok-smart-plus-end-cards.test.mjs',
+      'tests/tiktok-smart-plus-instant-form-edits.test.mjs',
     ],
   ],
   kind: tiktokSmartPlusAdUpdateKind,

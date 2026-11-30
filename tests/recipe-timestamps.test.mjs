@@ -151,6 +151,8 @@ const schedules = {
   tiktok_smart_plus_website_traffic: ['timestamp', ['start_time']],
   tiktok_smart_plus_website_conversions: ['timestamp', ['start_time']],
   tiktok_smart_plus_search_website: ['timestamp', ['start_time']],
+  tiktok_smart_plus_instant_form: ['timestamp', ['start_time']],
+  tiktok_smart_plus_instant_form_search: ['timestamp', ['start_time']],
 };
 
 test('every recipe declares the schedule it takes, as the one spec of its kind, and names it as an input', () => {

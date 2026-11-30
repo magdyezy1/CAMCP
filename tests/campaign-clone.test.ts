@@ -459,9 +459,9 @@ function googleSource(channel = 'SEARCH', bidding = 'MAXIMIZE_CONVERSIONS', refu
           const from = / FROM ([a-z_]+)/.exec(body.query)?.[1] ?? '';
           if (from === 'customer')
             return Response.json({results: [{customer: {id: '123', currencyCode: 'USD', timeZone: 'UTC'}}]});
-          // Read-back of what a build created, by name, as Google answers it (an ad's text assets carry Google's own
+          // Read-back of what a build created, by every name of the IN list (r25-m5-readbacks reads a resource type with one query), as Google answers it (an ad's text assets carry Google's own
           // findings); otherwise the source campaign's rows.
-          const names = [...String(body.query).matchAll(/IN \('(customers\/[^']+)'\)/g)].map(m => m[1]!);
+          const names = [...String(body.query).matchAll(/'(customers\/[^']+)'/g)].map(m => m[1]!);
           if (names.length && names.every(n => created.has(n)))
             return Response.json({
               results: names.map(n => {

@@ -114,6 +114,70 @@
   ],
   "inspections": [
     {
+      "gateway": "tiktok_native_action",
+      "arguments": {
+        "action": "tiktok_catalog_update",
+        "account_id": "123",
+        "payload": {"bc_id":"9001","catalog_id":"5001","name":"Renamed catalog"}
+      }
+    },
+    {
+      "gateway": "tiktok_native_action",
+      "arguments": {
+        "action": "tiktok_catalog_feed_delete",
+        "account_id": "123",
+        "payload": {"bc_id":"9001","catalog_id":"5001","feed_id":"801"}
+      }
+    },
+    {
+      "gateway": "tiktok_native_action",
+      "arguments": {
+        "action": "tiktok_catalog_product_delete",
+        "account_id": "123",
+        "payload": {"bc_id":"9001","catalog_id":"5001","sku_ids":["SKU-1"]}
+      }
+    },
+    {
+      "gateway": "tiktok_native_action",
+      "arguments": {
+        "action": "tiktok_catalog_set_delete",
+        "account_id": "123",
+        "payload": {"bc_id":"9001","catalog_id":"5001","product_set_ids":["31"]}
+      }
+    },
+    {
+      "gateway": "tiktok_native_action",
+      "arguments": {
+        "action": "tiktok_catalog_video_delete",
+        "account_id": "123",
+        "payload": {"bc_id":"9001","catalog_id":"5001","catalog_video_ids":["11_22_33_aa"]}
+      }
+    },
+    {
+      "gateway": "tiktok_native_action",
+      "arguments": {
+        "action": "tiktok_catalog_eventsource_bind",
+        "account_id": "123",
+        "payload": {"bc_id":"9001","catalog_id":"5001","pixel_code":"CPIX1"}
+      }
+    },
+    {
+      "gateway": "tiktok_native_action",
+      "arguments": {
+        "action": "tiktok_catalog_capitalize_migrate",
+        "account_id": "123",
+        "payload": {"bc_id":"9001","catalog_id":"6001"}
+      }
+    },
+    {
+      "gateway": "tiktok_native_action",
+      "arguments": {
+        "action": "tiktok_pixel_event_delete",
+        "account_id": "123",
+        "payload": {"event_id":"e1"}
+      }
+    },
+    {
       "gateway": "x_ads_native_action",
       "arguments": {
         "action": "x_stats_jobs_accounts_account_id_post",
@@ -4631,6 +4695,38 @@
       {"keyword": "running shoes", "match_type": "PHRASE_WORD"},
       {"keyword": "trail running shoes", "match_type": "PRECISE_WORD"},
       {"keyword": "shoes", "match_type": "BROAD_WORD"}
+    ]
+  },
+  "tiktok_smart_plus_instant_form_business": {
+    "name": "Synthetic TikTok Smart+ lead form",
+    "account_id": "123",
+    "connection_id": "22222222-2222-4222-8222-222222222222",
+    "currency": "USD",
+    "daily_budget": "25.50",
+    "location_ids": ["6252001"],
+    "tiktok_item_id": "7300000000000000001",
+    "identity_type": "TT_USER",
+    "identity_id": "synthetic-identity",
+    "page_id": "7700149",
+    "call_to_action_id": "700",
+    "start_time": "2026-12-01T10:00:00+03:00"
+  },
+  "tiktok_smart_plus_instant_form_search_business": {
+    "name": "Synthetic TikTok Smart+ lead form Search",
+    "account_id": "123",
+    "connection_id": "22222222-2222-4222-8222-222222222222",
+    "currency": "USD",
+    "daily_budget": "25.50",
+    "location_ids": ["6252001"],
+    "tiktok_item_id": "7300000000000000001",
+    "identity_type": "TT_USER",
+    "identity_id": "synthetic-identity",
+    "page_id": "7700149",
+    "call_to_action_id": "700",
+    "start_time": "2026-12-01T10:00:00+03:00",
+    "keywords": [
+      {"keyword": "synthetic repair shop", "match_type": "PHRASE_WORD"},
+      {"keyword": "synthetic phone repair", "match_type": "PRECISE_WORD"}
     ]
   },
   "tiktok_smart_plus_search_business": {

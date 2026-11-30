@@ -361,6 +361,12 @@ const previewBindings = [
   continuationBindings = [...previewBindings, 'activation_of'] as const,
   hasBinding = (run: JsonObject, keys: readonly string[]) => keys.some(key => !!run[key]),
   refusesContinuation = (run: JsonObject) => hasBinding(run, continuationBindings);
+/**
+ * `confirmed` for an execute_next call a hint names (r25-ask-mode-hints): only where the review's execute_requirements ask for it, so that under
+ * ask_mode `never` an AI client following the hint is not sent to the user. Requirements that say nothing keep asking, as before.
+ */
+const confirmedFor = (requirements: JsonObject | undefined): JsonObject =>
+  requirements?.confirmed === false ? {} : {confirmed: true};
 /** The call that cancels a plan, which the person approves (confirmed) before it is made. */
 const cancelCall = (id: string): JsonObject => ({
   tool: 'amcp_campaign',
@@ -1819,7 +1825,7 @@ export class CampaignRunner {
         id: run.id,
         review_id: step.review_id,
         idempotency_key: step.review_id,
-        confirmed: true,
+        ...confirmedFor(need),
       },
       ...(Object.keys(flags).length ? {add_after_user_approval: flags} : {}),
     };
@@ -2767,7 +2773,7 @@ export class CampaignRunner {
                     id: run.id,
                     review_id: execute.review_id,
                     idempotency_key: execute.idempotency_key,
-                    confirmed: true,
+                    ...confirmedFor(needs),
                   },
                   add_after_user_approval: {
                     destructive_confirmed: true,
@@ -3717,7 +3723,7 @@ export class CampaignRunner {
   }
   /** The recipe catalog and its lookups: no plan, and no recipe-argument check yet. */
   private readonly recipeActions: ActionTable<CampaignCall> = {
-    recipes: () => ({recipes: campaignRecipeListing()}),
+    recipes: () => ({recipes: campaignRecipeListing(), description: 'Each recipe’s description is in recipe_context.'}),
     recipe_lookup: call => this.recipeLookup(call),
     recipe_context: ({input, actor}) => recipeContextCall(this.store, actor, input),
   };
@@ -4826,7 +4832,7 @@ export class CampaignRunner {
             id: run.id,
             review_id: next.review_id,
             idempotency_key: next.review_id,
-            confirmed: true,
+            ...confirmedFor(next.review?.execute_requirements),
           },
         },
       };
@@ -4847,7 +4853,7 @@ export class CampaignRunner {
               id: run.id,
               review_id: next.review_id,
               idempotency_key: next.review_id,
-              confirmed: true,
+              ...confirmedFor(next.review.execute_requirements),
             },
           },
         }
@@ -5092,7 +5098,7 @@ export class CampaignRunner {
           id: run.id,
           review_id: review.review_id,
           idempotency_key: review.idempotency_key,
-          confirmed: true,
+          ...confirmedFor(review.execute_requirements),
         },
         ...(review.execute_requirements?.spend_change_confirmed === true ||
         review.execute_requirements?.cap_override_confirmed === true ||

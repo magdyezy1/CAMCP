@@ -672,14 +672,20 @@
       ]
     },
     {
-      "reason": "r25-m5-planapproval: one website approval per plan and caps at preflight documented in WRITE-OPERATIONS (294 words)",
+      "reason": "r25-m4b-catalogs: the generated route anchor list names 19 more TikTok routes (8 words)",
       "raised": [
-        "reference_words 167998 → 168292"
+        "reference_words 167998 → 168006"
+      ]
+    },
+    {
+      "reason": "r25-m5-planapproval: the plan website approval and preflight caps paragraph in WRITE-OPERATIONS (294 words), on integration d4e8b119",
+      "raised": [
+        "reference_words 168006 → 168300"
       ]
     }
   ],
   "totals": {
-    "reference_words": 168292
+    "reference_words": 168300
   },
   "pages": {
     "docs/DEPLOY-RAILWAY.md": {

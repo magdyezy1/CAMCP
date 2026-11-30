@@ -44,17 +44,34 @@ export const campaignRecipes: RecipeDefinition[] = [...recipeTable.values()].map
  * clock and a corrected date move it): its row is the definition with `retired: {deprecation, effective_date}`. Before the date every row is
  * the definition itself, so nothing a client reads changes until the day.
  */
-export function campaignRecipeListing(): RecipeDefinition[] {
-  return [...recipeTable.values()].map(({definition, retiredBy}) =>
-    retiredBy !== undefined && deprecationEffective(retiredBy)
-      ? {
-          ...definition,
-          retired: {deprecation: retiredBy, effective_date: providerDeprecation(retiredBy).effective_date},
-        }
-      : definition,
-  );
+/** The most characters of a row's `summary`. */
+export const recipeSummaryLength = 90;
+/**
+ * A recipe's one-line summary: the first clause of its description (up to the first full stop, semicolon or colon), cut at a word boundary when it is
+ * longer than `recipeSummaryLength`. It comes from the description itself, so the two cannot disagree; the whole description is `recipe_context`'s.
+ */
+export function recipeSummary(description: string): string {
+  const clause = (description.split(/[.;:]/)[0] ?? '').trim();
+  if (clause.length <= recipeSummaryLength) return clause || description.trim().slice(0, recipeSummaryLength);
+  // The last comma that leaves a phrase of some length, else the last word boundary.
+  const cut = clause.slice(0, recipeSummaryLength + 1),
+    comma = cut.lastIndexOf(','),
+    space = cut.lastIndexOf(' ');
+  return cut.slice(0, comma >= 40 ? comma : space > 0 ? space : recipeSummaryLength).replace(/[\s,]+$/, '');
 }
-/** A recipe as its provider declares it (its builder and its recipe_context facts), or undefined for an unknown ID. */
+export function campaignRecipeListing(): RecipeDefinition[] {
+  // r25-m4b-smartlead (COMMON, the lead's reviews S3-3 and S4-b): a row is id, name, platform, required, optional, inputs and a `summary` of at most 90
+  // characters; the whole description is the one `recipe_context` gives (its `recipe` is the whole definition). Every pack added to the catalog then
+  // costs a client a row and one line, not a paragraph: with the two lead packs the listing was 25,027 bytes against its 25,000 bound and the Snapchat
+  // journey 45,299 against 44,000.
+  return [...recipeTable.values()].map(({definition, retiredBy}) => {
+    const {description, ...rest} = definition,
+      row = {...rest, summary: recipeSummary(String(description))};
+    return (retiredBy !== undefined && deprecationEffective(retiredBy)
+      ? {...row, retired: {deprecation: retiredBy, effective_date: providerDeprecation(retiredBy).effective_date}}
+      : row) as unknown as RecipeDefinition;
+  });
+} /** A recipe as its provider declares it (its builder and its recipe_context facts), or undefined for an unknown ID. */
 export function campaignRecipeOf(id: string): CampaignRecipe | undefined {
   return recipeTable.get(id);
 }

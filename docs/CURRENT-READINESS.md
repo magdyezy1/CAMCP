@@ -189,8 +189,8 @@ integration records of each wave and in [package status](review/PACKAGE-STATUS.m
   the current state, its effect and its spend, then execute once with idempotency, read back and verify. Owner
   spending policies with caps in the account currency (P5); only the owner executes beyond a cap; an opt-in tier for
   destructive confirmation and opt-in approval modes; a write pause; recovery of uncertain writes without sending
-  again. <!-- fact:reviewed_families -->173<!-- /fact --> reviewed write families cover
-  <!-- fact:ledger_reviewed_writes -->807<!-- /fact --> ledger actions ([adding a family](ADDING-A-REVIEWED-FAMILY.md)
+  again. <!-- fact:reviewed_families -->181<!-- /fact --> reviewed write families cover
+  <!-- fact:ledger_reviewed_writes -->829<!-- /fact --> ledger actions ([adding a family](ADDING-A-REVIEWED-FAMILY.md)
   lists them). A write to a route with a pinned vendor request schema is compared with it in `shadow` mode, which
   records differences without refusing (`AMCP_WIRE_CONTRACTS`).
 - **Owner-run.** [ACC-01](acceptance/WRITE-ACCEPTANCE.md): one paused campaign created and verified on a designated
@@ -199,7 +199,7 @@ integration records of each wave and in [package status](review/PACKAGE-STATUS.m
 
 ### Campaigns
 
-- **In source.** <!-- fact:campaign_recipes -->20<!-- /fact --> guided recipes (<!-- fact:campaign_recipe_platforms -->Google Ads 7, TikTok 6, Meta 3, Snapchat 2, LinkedIn 1 and Microsoft Advertising 1<!-- /fact -->),
+- **In source.** <!-- fact:campaign_recipes -->22<!-- /fact --> guided recipes (<!-- fact:campaign_recipe_platforms -->TikTok 8, Google Ads 7, Meta 3, Snapchat 2, LinkedIn 1 and Microsoft Advertising 1<!-- /fact -->),
   each with a synthetic run to read-back; campaign plans with preflight, step recovery, handoff to named colleagues,
   client naming and UTM conventions, and post-launch checks. The Microsoft Search recipe targets locations and finds
   them by name through Microsoft's geographical locations file, which became available when its Microsoft Learn
@@ -293,7 +293,7 @@ is offered only where `AMCP_PROVIDERS` names it.
 | Google Ads | `google_ads_native_action` | active | v25 | 2027-08 (published) | 28 | 462 | 221 |
 | Google Business Profile | `google_business_native_action` | active | v1 | no date recorded | 5 | 59 | 14 |
 | Meta | `meta_native_action` | active | v26.0 | no date recorded | 21 | 594 | 74 |
-| TikTok | `tiktok_native_action` | active | v1.3 | no date recorded | 32 | 561 | 73 |
+| TikTok | `tiktok_native_action` | active | v1.3 | no date recorded | 40 | 561 | 95 |
 | Snapchat | `snapchat_native_action` | active | v1 | no date recorded | 13 | 412 | 72 |
 | LinkedIn | `linkedin_native_action` | active | 202609 | 2027-09 (support period) | 18 | 287 | 68 |
 | X | `x_ads_native_action` | active | 12 | no date recorded | 17 | 186 | 67 |

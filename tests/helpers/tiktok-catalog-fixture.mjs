@@ -1,0 +1,132 @@
+import assert from 'node:assert/strict';
+import {Store} from '../../dist/src/store.js';
+import {Registry} from '../../dist/src/catalog.js';
+import {MirrorService} from '../../dist/src/service.js';
+import {NativeTransport} from '../../dist/src/transport.js';
+import {saveSpendPolicy} from '../../dist/src/spend-policy.js';
+import {bindTiktokCatalog} from '../../dist/src/tiktok-catalog-scope.js';
+
+/**
+ * A synthetic TikTok Business API for the catalog write families (r25-m4b-catalogs). Every ID is synthetic. `provider`
+ * answers each request: `({method, path, query, body, state}) => data | Response | undefined`; a GET sees its query, a POST
+ * its JSON body. The login holds the administrator's binding of the Business Center and the catalog unless told otherwise.
+ */
+export const TIKTOK = '39393939-3939-4393-9393-393939393939',
+  gateway = 'tiktok_native_action',
+  account = '123',
+  bc = '9001',
+  catalog = '5001';
+const registry = new Registry(),
+  key = Buffer.alloc(32, 97).toString('base64');
+export const ok = r => {
+  assert.equal(r.success, true, JSON.stringify(r).slice(0, 1200));
+  return r;
+};
+export function catalogFixture({
+  provider,
+  state = {},
+  bindBc = true,
+  bindCatalog = true,
+  policy = {},
+  tenant = 'catalog-writes',
+}) {
+  const actor = {tenantId: tenant, userId: 'operator', role: 'operator'},
+    owner = {...actor, role: 'admin'},
+    store = new Store(':memory:', key);
+  const connection = {
+    id: TIKTOK,
+    tenantId: tenant,
+    gateway,
+    accounts: [account],
+    writeAccounts: [account],
+    enabled: true,
+    label: 'Synthetic TikTok',
+    scopes: [],
+  };
+  store.putConnection(owner, connection, {accessToken: 'synthetic'});
+  if (bindBc) bindTiktokCatalog(store, owner, connection, {account_id: account, bc_id: bc});
+  if (bindCatalog) bindTiktokCatalog(store, owner, connection, {account_id: account, bc_id: bc, catalog_id: catalog});
+  saveSpendPolicy(store, owner, {gateway, account_id: account, connection_id: TIKTOK, confirmed: true, policy});
+  let n = 0,
+    writes = 0;
+  const requests = [],
+    sent = [];
+  const transport = new NativeTransport(async (raw, init = {}) => {
+    const u = new URL(String(raw)),
+      path = u.pathname.replace(/^\/open_api/, ''),
+      method = init.method ?? 'GET',
+      query = Object.fromEntries(u.searchParams.entries()),
+      body = method === 'POST' ? JSON.parse(init.body) : undefined;
+    requests.push(method + ' ' + path);
+    if (method === 'POST') {
+      writes++;
+      sent.push({path, body});
+    }
+    const answer = await provider({method, path, query, body, state, url: u});
+    if (answer instanceof Response) return answer;
+    if (answer === undefined) throw new Error('Unexpected TikTok request ' + method + ' ' + path);
+    return Response.json({code: 0, message: 'OK', request_id: 'r' + ++n, data: answer});
+  });
+  const service = new MirrorService(registry, store, transport, undefined, {
+    allowWrites: true,
+    requireBeforeState: true,
+    maxBudgetChange: 0,
+  });
+  const prepare = (action, payload) =>
+    service.call(
+      'amcp_write',
+      {action: 'prepare', gateway, connection_id: TIKTOK, arguments: {action, account_id: account, payload}},
+      actor,
+    );
+  const execute = (p, extra = {}) =>
+    service.call(
+      'amcp_write',
+      {
+        action: 'execute',
+        review_id: p.data.review_id,
+        idempotency_key: p.data.idempotency_key,
+        confirmed: true,
+        ...extra,
+      },
+      actor,
+    );
+  const verify = p => service.call('amcp_campaign', {action: 'verify', review_id: p.data.review_id}, actor);
+  const inspect = (action, payload) =>
+    service.call(
+      'amcp_write',
+      {action: 'inspect', gateway, connection_id: TIKTOK, arguments: {action, account_id: account, payload}},
+      actor,
+    );
+  const read = (action, params) =>
+    service.call('tiktok_native_action', {action, advertiser_id: account, connection_id: TIKTOK, params}, actor);
+  return {
+    store,
+    connection,
+    owner,
+    state,
+    requests,
+    sent,
+    prepare,
+    execute,
+    verify,
+    inspect,
+    read,
+    writes: () => writes,
+    setPolicy: p =>
+      saveSpendPolicy(store, owner, {gateway, account_id: account, connection_id: TIKTOK, confirmed: true, policy: p}),
+    close: () => store.close(),
+  };
+}
+/** The catalog row TikTok's "Get catalogs" returns. */
+export const catalogRow = (id = catalog, type = 'ECOM', name = 'Store catalog') => ({
+  catalog_id: id,
+  catalog_name: name,
+  catalog_type: type,
+  catalog_conf: {country: 'US', currency: 'USD'},
+  create_time: '2026-01-01 00:00:00',
+});
+/** The answer of "Get catalogs": one page. */
+export const catalogList = rows => ({
+  list: rows,
+  page_info: {page: 1, page_size: 10, total_number: rows.length, total_page: 1},
+});

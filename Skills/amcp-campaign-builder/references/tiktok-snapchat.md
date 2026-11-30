@@ -1933,11 +1933,24 @@ Reference: [Dynamic Product Ads](https://developers.snap.com/marketing-api/Ads-A
 
 ## TikTok catalogs
 
-TikTok's catalog writes (catalogs, feeds, product sets, products, catalog videos) stay blocked on evidence. TikTok's
-documentation portal shows only its Reporting and Authentication pages without signing in (read 2026-09-29), and
-TikTok's official SDK gives these requests their fields but no responses or meaning. So no review could state their
-effect or read them back. Each refusal carries this reason; manage TikTok catalogs in TikTok Catalog Manager for now.
+A catalog belongs to a Business Center. An administrator binds the exact Business Center (and, for an existing catalog,
+the catalog) to the advertiser and login on the website (Connections, Manage; `PUT /api/connections/<id>/resource-bindings`).
+Without it every catalog read and write is refused `RESOURCE_SCOPE_REQUIRED`. A catalog AMCP creates or migrates is bound by
+its receipt.
 
+Reviewed, from TikTok's pages (read 2026-11-29): `tiktok_catalog_create`, `_update` (rename) and `_delete` (only an empty
+catalog: TikTok documents no delete effect; the refusal names the next calls); feeds (`tiktok_catalog_feed_create`,
+`_update`, `_switch_update`, `_delete`; no password-protected feed); products (`tiktok_catalog_product_upload`, `_update`,
+`_file_upload`, `_delete`: asynchronous, read back from the handling log); product sets by conditions on E-commerce
+catalogs (`tiktok_catalog_set_create`, `_update`, `_delete`); catalog videos (`tiktok_catalog_video_file_upload` from a CSV
+address, `_delete`); event sources (`tiktok_catalog_eventsource_bind`, `_unbind`); `tiktok_catalog_capitalize_migrate`.
+Deletes and OVERWRITE feeds or files are destructive (`allow_deletion`). Left out because the pages leave them open: a
+catalog's `channel`, `additional_config_list` and `is_multi_country`. `tiktok_catalog_set_upload` (a multipart CSV file) is
+not built: create the set by conditions.
+
+Pixel events (read 2026-11-30): `tiktok_pixel_event_create`, `_update`, `_delete` make and change Standard events by rule;
+TikTok says a Custom Pixel Event cannot be created there. Use binds TikTok's Business Products (Data) Terms. Visitor event
+uploads stay blocked.
 ## Guided Snapchat website traffic
 
 Use `amcp_campaign recipes` and select `snapchat_website_traffic`. Preview the explicit business brief before
@@ -2159,6 +2172,24 @@ that stays through the API if the migration guide holds. It is a different shape
   LV-18), and the allowlist of the test advertiser for Smart+ Search (live check M4b LV-30). A daily hard cap on the
   campaign (`BUDGET_MODE_DAY` with the same amount) is the other documented structure; the pack sends none.
 
+## TikTok Smart+ lead generation destinations
+
+Read from TikTok's guides "Create an Upgraded Smart+ Lead Generation Campaign with ..." (Location as Instant Form, Location as Website, optimization location as TikTok direct messages, instant messaging apps, phone call, multiple location selection) on 2026-11-29. A lead campaign is `objective_type LEAD_GENERATION` with no catalog and no sales destination; the ad group's `promotion_type` is the destination. All build paused (a child created ENABLE under a paused campaign is a paused creation).
+
+| Destination | Ad group | Goal, billing | Its ad |
+| --- | --- | --- | --- |
+| Instant Form | `LEAD_GENERATION` + `INSTANT_PAGE` | `LEAD_GENERATION`, OCPM, no pixel | `page_list` with one published form (editable) |
+| Website form | `LEAD_GENERATION` + `EXTERNAL_WEBSITE`, `pixel_id`, `optimization_event` | `CONVERT` (windows allowed) or `WEBSITE_ENGAGEMENT` (no windows), OCPM | `landing_page_url_list` |
+| TikTok direct messages | `LEAD_GEN_CLICK_TO_TT_DIRECT_MESSAGE` | `CLICK` (CPC, `bid_price`) or `CONVERSATION` (OCPM, `conversion_bid_price`), no pixel | `auto_message_list` (one welcome message, read to exist and not rejected) and `call_to_action_list [{call_to_action: SEND_MESSAGE}]`, no `call_to_action_id` |
+| Instant messaging apps | `LEAD_GEN_CLICK_TO_SOCIAL_MEDIA_APP_MESSAGE`, `messaging_app_type` MESSENGER (`messaging_app_account_id` a Page ID), WHATSAPP (`phone_info`), ZALO (`zalo_id_type`), LINE or IM_URL | `CLICK` or `CONVERSATION` (MESSENGER, WHATSAPP, ZALO official only) | a dynamic CTA; no destination (TikTok fills it) except IM_URL, which names `landing_page_url_list`; `tracking_message_event_set_id` only for CLICK with MESSENGER or WHATSAPP |
+| Phone call | `LEAD_GEN_CLICK_TO_CALL` | `CLICK`, CPC | `ad_configuration.phone_info` and `call_to_action_list [{call_to_action: CALL_NOW}]` |
+| Several destinations (allowlisted) | `LEAD_GENERATION_MULTI_DESTINATION`, goal `LEADS`, `optimization_locations` (website and Instant form), `pixel_id` | OCPM | `multi_dest_list`, one record per location |
+
+The business's phone number and messaging accounts may be sent to TikTok (the owner's decision O4, 2026-11-29). A review shows a number masked but for its last four digits; no result, audit row or error carries it. Allowlisted settings (several destinations, choosing the TikTok account of a direct message group) are built and gated: an advertiser without the allowlist gets TikTok's code 40118, recorded rejected with nothing created. Left out because a page leaves it open: the direct message location of a multiple-destination group (its destination type is spelled `TT_DIRECT_MESSAGAE`), an Instant Page in `page_list` of a website, messaging or phone ad, the custom URL scheme deeplink of an IM_URL ad, deep funnel optimization, and the message event set read (it needs an administrator's binding). Under a Search campaign the same destinations take keywords as the Search pack's ad groups do (a website form only with `CONVERT`; several destinations have no Search page).
+
+### Smart+ Instant Form pack
+
+`tiktok_smart_plus_instant_form`: a paused lead campaign with one daily budget, an Instant Form ad group and a Spark Ad from an existing post with `page_id` of a published form. Preflight reads the form, identity, post and CTA portfolio; go-live is one reviewed change of the campaign. 	iktok_smart_plus_instant_form_search is the same pack with a Search campaign (no campaign budget, the daily budget on the ad group, custom targeting, the TikTok placement) and keywords; Smart+ Search is allowlist-only.
 ## Snapchat aggregate native-form submission evidence
 
 Discover amcp_reporting capture_presets and choose snapchat_campaign_leads, snapchat_adsquad_leads or

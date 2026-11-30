@@ -171,7 +171,13 @@ export class WriteGroups {
       return {tool: 'amcp_write', arguments: {action: 'prepare', ...review.prepare_input}};
     return {
       tool: 'amcp_write',
-      arguments: {action: 'execute', review_id: part, idempotency_key: part, confirmed: true},
+      arguments: {
+        action: 'execute',
+        review_id: part,
+        idempotency_key: part,
+        // Named only where the part's review asks for it (r25-ask-mode-hints); a review kept before it carries no such mark and keeps asking.
+        ...(review.confirmed_required === false ? {} : {confirmed: true}),
+      },
       ...(Object.keys(approved).length ? {add_after_user_approval: approved} : {}),
     };
   }
@@ -369,7 +375,8 @@ export class WriteGroups {
         p.duplicate_warning ? [{part: i + 1, warning: p.duplicate_warning as JsonObject}] : [],
       );
     // WRT-09: one website approval covers every part, as one acknowledgement does.
-    const acknowledgements = Object.keys(requirements).filter(k => requirements[k] === true && k !== 'confirmed'),
+    const asked = Object.keys(requirements).filter(k => requirements[k] === true),
+      acknowledgements = asked.filter(k => k !== 'confirmed'),
       approval = approvalNotice(this.store, actor, first.plan, id, acknowledgements, effects?.destructive === true);
     this.store.putDocument(actor.tenantId, 'write_review_group', id, {
       user_id: actor.userId,
@@ -389,6 +396,8 @@ export class WriteGroups {
       // the acknowledgements of the whole group (a cap only the parts together cross included).
       approval_context: {reasons, effects: effects ?? null},
       required_acknowledgements: acknowledgements,
+      // Whether execute asks for `confirmed` (r25-ask-mode-hints): the calls that later name this group follow it.
+      confirmed_required: requirements.confirmed === true,
       // A group of built trees keeps its digest (counts, a sample, hashes): execute answers each part by its count, never by the 3,000 results.
       ...(build ? {build} : {}),
       prepare_input: built?.prepareInput ?? {
@@ -439,7 +448,8 @@ export class WriteGroups {
           'Each part needs this much of its own review window when its turn comes. Execute before execute_by, or the group is refused before its first part is sent.',
       },
       contract_evidence: parts[0]!.contract_evidence,
-      confirmation_required: true,
+      // True only when execute_requirements lists an acknowledgement (r25-ask-mode-hints; under ask_mode `never` it asks for none).
+      confirmation_required: requirements.confirmed === true || acknowledgements.length > 0,
       execute_requirements: requirements,
       // A built group offers the call that executes it, as a review's prepare does (r25-fr-listings, journey J25): the acknowledgements it asks for are
       // added after the person approves, never pre-filled. A group split from a long list keeps its answer as it was.
@@ -448,7 +458,7 @@ export class WriteGroups {
             next_call: {
               tool: 'amcp_write',
               arguments: {action: 'execute', review_id: id, idempotency_key: id},
-              add_after_user_approval: Object.fromEntries(Object.entries(requirements).filter(([, v]) => v === true)),
+              ...(asked.length ? {add_after_user_approval: Object.fromEntries(asked.map(k => [k, true]))} : {}),
             },
           }
         : {}),

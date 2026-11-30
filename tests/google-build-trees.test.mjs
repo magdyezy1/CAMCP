@@ -63,7 +63,7 @@ test('J10, the tree part: a retail asset group with its 24-node tree is one revi
   // The journey's budget (J10, M3 merge), on the same basis as J11's: "build: 2 calls, N requests; verify: 1 call, M reads". The build is
   // 2 MCP calls, prepare and execute, and 7 provider requests: prepare reads the customer, the existing image assets the build links, and
   // the names of the new campaign and asset group (4 reads); execute reads the customer and the image assets again and sends the one
-  // mutate (3). Its verification is a third call of 21 reads: one per operation but the tree's (20), and one of the whole tree. (R2.5 M3
+  // mutate (3). Its verification is a third call of 6 reads (r25-m5-readbacks; it was 21): one per resource type, and one of the whole tree. (R2.5 M3
   // round 2, S4-1: J10 was counted with its verification and J11 without, and J10 was not pinned.)
   const requests = x.queries.length + x.mutates.length;
   assert.equal(requests, 7, 'provider requests of prepare and execute: ' + x.queries.join(' | ').slice(0, 800));
@@ -73,11 +73,15 @@ test('J10, the tree part: a retail asset group with its 24-node tree is one revi
   const reads = x.queries.slice(before).filter(treeQuery);
   assert.equal(reads.length, 1, 'one read for the whole tree, not one per node');
   assert.match(reads[0], new RegExp("asset_group = '" + group.replace(/\//g, '\\/') + "'$"));
-  assert.equal(x.queries.length + x.mutates.length - requests, 21, 'the verification: 20 reads and 1 read of the tree');
+  assert.equal(
+    x.queries.length + x.mutates.length - requests,
+    6,
+    'the verification (r25-m5-readbacks): one read for each resource type of the build, and 1 read of the tree; it was 20 and 1',
+  );
   t.diagnostic(
     'retail build: 2 MCP calls (prepare, execute) and ' +
       requests +
-      ' provider requests; verification: 1 call, 21 reads',
+      ' provider requests; verification: 1 call, 6 reads',
   );
 });
 
