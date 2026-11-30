@@ -854,7 +854,7 @@ test('a refusal from TikTok that quotes the phone number is returned and audited
     f.behaviour.mode = 'echo-number';
     const p = await f.prepareAd(JSON.parse(JSON.stringify(adCases['phone call'])));
     const x = await f.execute(p.data.review_id);
-    assert.equal(x.success, false);
+    assertRefused(x, 'PLATFORM_ERROR');
     assert.ok(!(JSON.stringify(x) + f.audit()).includes(PHONE), 'the error and the audit never repeat the number');
   } finally {
     f.store.close();
