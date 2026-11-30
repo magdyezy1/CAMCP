@@ -66,7 +66,8 @@ function fixture(over = {}) {
   // Set 777 is in catalog 888 (business b1, the account's); set 778 is in catalog 999 (business other-business).
   const state = {hashes: [OWN], videos: ['7001'], ...over};
   const sent = [],
-    reads = [];
+    reads = [],
+    queries = [];
   const service = new MirrorService(
     new Registry(),
     store,
@@ -107,6 +108,12 @@ function fixture(over = {}) {
         return state.clientCatalogs
           ? Response.json(state.clientCatalogs)
           : Response.json({error: {message: 'Unsupported get request.', code: 100, error_subcode: 33}}, {status: 400});
+      if (path === '/v26.0/888/products') {
+        const want = String(JSON.parse(u.searchParams.get('filter') ?? '{}')?.id?.eq);
+        queries.push(Object.fromEntries(u.searchParams));
+        const own = state.products ?? ['5001'];
+        return Response.json({data: (state.ignoreFilter ? own : own.filter(id => id === want)).map(id => ({id}))});
+      }
       if (path === '/v26.0/777') return Response.json({id: '777', product_catalog: {id: '888'}});
       if (path === '/v26.0/778') return Response.json({id: '778', product_catalog: {id: '999'}});
       if (path === '/v26.0/888') return Response.json({id: '888', business: {id: 'b1'}});
@@ -121,6 +128,7 @@ function fixture(over = {}) {
     store,
     sent,
     reads,
+    queries,
     prepare: payload =>
       call('prepare', {
         gateway,
@@ -139,14 +147,12 @@ const withFixture = async (over, run) => {
 };
 
 // ---- S1-1, S1-4, S2-3: fields no ownership read covers are refused by path ----
-test('template_data fields that hold a video, Page, Instagram account, app or element ID, or another brand, are refused by path', () => {
+// r25-meta-creative-coverage (2026-11-30): customization_rules_spec, collection_thumbnails, image_overlay_spec and
+// post_click_configuration are qualified now (tests below); these two stay refused until the owner decides.
+test('template_data fields that hold an app or another brand are refused by path', () => {
   const foreign = {
-    customization_rules_spec: [{image_hash: FOREIGN_HASH, video_id: FOREIGN_VIDEO, link: 'http://evil.test/'}],
     app_link_spec: {ios: [{app_store_id: '5555', url: 'javascript:x'}]},
-    collection_thumbnails: [{element_id: '6666', element_child_index: 0}],
     sponsorship_info: {sponsor_name: 'Another Brand', sponsor_image_url: 'http://other.test/logo.png'},
-    image_overlay_spec: {page_id: '7777'},
-    post_click_configuration: {instagram_user_id: '8888'},
   };
   for (const [key, value] of Object.entries(foreign))
     refused(
@@ -517,4 +523,224 @@ test('the copy helper strips every SDK read-only field and the nested ones, so a
   assert.equal('message' in copy.object_story_spec.template_data, false);
   assert.equal('name' in copy.object_story_spec.template_data.child_attachments[0], false);
   passes(copy);
+});
+
+// ================= r25-meta-creative-coverage (2026-11-30): the four fields opened =================
+
+test('image_overlay_spec: the 8 SDK keys, enums, a boolean and string tags; anything else is refused at its path', () => {
+  const ok = {
+    custom_text_type: 'free_form',
+    float_with_margin: true,
+    overlay_template: 'pill',
+    position: 'top_left',
+    text_font: 'sans_serif',
+    text_template_tags: ['price'],
+    text_type: 'price',
+    theme_color: 'blue',
+  };
+  passes(catalog({image_overlay_spec: ok}));
+  const at = TD + 'image_overlay_spec';
+  refused(
+    catalog({image_overlay_spec: {...ok, page_id: '7777'}}),
+    'WRITE_CONTRACT_UNAVAILABLE',
+    e => e.details.unsupported_fields.join() === at + '.page_id',
+  );
+  for (const [key, value] of [
+    ['position', 'ARE YOU SURE'],
+    ['text_font', 12],
+    ['float_with_margin', 'yes'],
+    ['text_template_tags', 'price'],
+    ['text_template_tags', [{}]],
+  ])
+    refused(catalog({image_overlay_spec: {...ok, [key]: value}}), 'CREATIVE_INPUT_REQUIRED', e =>
+      e.details.field.startsWith(at + '.' + key),
+    );
+  refused(catalog({image_overlay_spec: [ok]}), 'CREATIVE_INPUT_REQUIRED', e => e.details.field === at);
+});
+
+test('post_click_configuration: its 2 text fields; another key or a non-text value is refused at its path', () => {
+  const ok = {post_click_item_headline: 'Sale', post_click_item_description: 'Ends soon'};
+  passes(catalog({post_click_configuration: ok}));
+  const at = TD + 'post_click_configuration';
+  refused(
+    catalog({post_click_configuration: {...ok, instagram_user_id: '8888'}}),
+    'WRITE_CONTRACT_UNAVAILABLE',
+    e => e.details.unsupported_fields.join() === at + '.instagram_user_id',
+  );
+  refused(
+    catalog({post_click_configuration: {post_click_item_headline: 5}}),
+    'CREATIVE_INPUT_REQUIRED',
+    e => e.details.field === at + '.post_click_item_headline',
+  );
+});
+
+const rule = over => ({
+  image_hash: OWN,
+  video_id: '7001',
+  link: 'https://example.test/r',
+  message: 'm',
+  name: 'n',
+  description: 'd',
+  caption: 'c',
+  priority: 1,
+  customization_spec: {publisher_platforms: ['facebook'], facebook_positions: ['feed']},
+  ...over,
+});
+const CR = TD + 'customization_rules_spec';
+test('customization_rules_spec: each item is shape-checked; a video may be a whole number; template_url_spec stays refused', () => {
+  passes(catalog({customization_rules_spec: [rule(), rule({video_id: 7001, priority: 2})]}));
+  const bad = [
+    ['link', 'http://evil.test/', 'DESTINATION_REQUIRED'],
+    ['link', 'javascript:alert(1)', 'DESTINATION_REQUIRED'],
+    ['image_hash', '!', 'CREATIVE_INPUT_REQUIRED'],
+    ['video_id', '0', 'CREATIVE_INPUT_REQUIRED'],
+    ['video_id', 1.5, 'CREATIVE_INPUT_REQUIRED'],
+    ['video_id', -3, 'CREATIVE_INPUT_REQUIRED'],
+    ['video_id', 'abc', 'CREATIVE_INPUT_REQUIRED'],
+    ['priority', 0, 'CREATIVE_INPUT_REQUIRED'],
+    ['priority', '1', 'CREATIVE_INPUT_REQUIRED'],
+    ['message', {}, 'CREATIVE_INPUT_REQUIRED'],
+    ['customization_spec', {publisher_platforms: ['nowhere']}, 'CREATIVE_INPUT_REQUIRED'],
+    [
+      'customization_spec',
+      {publisher_platforms: ['facebook'], facebook_positions: ['no_such_position']},
+      'CREATIVE_INPUT_REQUIRED',
+    ],
+    ['customization_spec', {publisher_platforms: ['facebook'], facebook_positions: ['feed'], page_id: '1'}, null],
+  ];
+  for (const [key, value, code] of bad) {
+    if (code)
+      refused(catalog({customization_rules_spec: [rule({[key]: value})]}), code, e =>
+        e.details.field.startsWith(CR + '[0].' + key),
+      );
+    else
+      refused(
+        catalog({customization_rules_spec: [rule({[key]: value})]}),
+        'WRITE_CONTRACT_UNAVAILABLE',
+        e => e.details.unsupported_fields.join() === CR + '[0].customization_spec.page_id',
+      );
+  }
+  refused(
+    catalog({customization_rules_spec: [rule({template_url_spec: {facebook: {}}})]}),
+    'WRITE_CONTRACT_UNAVAILABLE',
+    e => e.details.unsupported_fields.join() === CR + '[0].template_url_spec',
+  );
+  refused(
+    catalog({customization_rules_spec: [rule({page_id: '1'})]}),
+    'WRITE_CONTRACT_UNAVAILABLE',
+    e => e.details.unsupported_fields.join() === CR + '[0].page_id',
+  );
+  refused(catalog({customization_rules_spec: []}), 'CREATIVE_INPUT_REQUIRED', e => e.details.field === CR);
+  refused(catalog({customization_rules_spec: {}}), 'CREATIVE_INPUT_REQUIRED', e => e.details.field === CR);
+});
+
+test('customization_rules_spec: its hashes and videos are collected, a numeric video as text', () => {
+  const ids = metaCreativeAssetIds(
+    catalog({customization_rules_spec: [rule({image_hash: 'aaaaaaaa11', video_id: 7002}), rule({video_id: '7003'})]}),
+  );
+  assert.deepEqual(ids.hashes, ['aaaaaaaa11', OWN]);
+  assert.deepEqual(ids.videos, ['7002', '7003']);
+  assert.deepEqual(ids.paths['video:7002'], [CR + '[0].video_id']);
+  assert.deepEqual(ids.paths['hash:' + OWN], [CR + '[1].image_hash']);
+});
+
+test('end to end: a foreign hash or video inside customization_rules_spec is refused naming its path; own assets pass', async () => {
+  const cases = [
+    [rule({image_hash: FOREIGN_HASH}), CR + '[0].image_hash'],
+    [rule({video_id: FOREIGN_VIDEO}), CR + '[0].video_id'],
+    [rule({video_id: 9999}), CR + '[0].video_id'],
+  ];
+  for (const [item, field] of cases)
+    await withFixture({}, async f => {
+      const r = await f.prepare(catalog({customization_rules_spec: [item]}));
+      assert.equal(r.error?.code, 'CAMPAIGN_PREREQUISITE_REQUIRED', JSON.stringify(r).slice(0, 500));
+      assert.deepEqual(r.error.details.missing_fields, [field]);
+      assert.equal(f.sent.length, 0);
+    });
+  await withFixture({}, async f => {
+    const r = await f.prepare(catalog({customization_rules_spec: [rule({video_id: 7001})]}));
+    assert.equal(r.success, true, JSON.stringify(r).slice(0, 500));
+  });
+});
+
+const CT = TD + 'collection_thumbnails';
+const cards = n =>
+  Array.from({length: n}, (_, i) => ({image_hash: OWN, link: 'https://example.test/c' + i, name: 'Card ' + i}));
+const crop = {
+  '191x100': [
+    [0, 0],
+    [600, 314],
+  ],
+};
+test('collection_thumbnails: index below the card count, crops checked, element_id numeric; unknown keys refused', () => {
+  const thumb = over => ({element_child_index: 1, element_crops: crop, element_id: '5001', ...over});
+  passes(catalog({child_attachments: cards(2), collection_thumbnails: [thumb(), thumb({element_id: undefined})]}));
+  const bad = [
+    ['element_child_index', 2],
+    ['element_child_index', -1],
+    ['element_child_index', '1'],
+    ['element_crops', {'191x100': 'x'}],
+    ['element_id', 5001],
+    ['element_id', 'abc'],
+  ];
+  for (const [key, value] of bad)
+    refused(
+      catalog({child_attachments: cards(2), collection_thumbnails: [thumb({[key]: value})]}),
+      'CREATIVE_INPUT_REQUIRED',
+      e => e.details.field.startsWith(CT + '[0].' + key),
+    );
+  refused(
+    catalog({child_attachments: cards(2), collection_thumbnails: [thumb({page_id: '1'})]}),
+    'WRITE_CONTRACT_UNAVAILABLE',
+    e => e.details.unsupported_fields.join() === CT + '[0].page_id',
+  );
+  // No cards, no index to point at.
+  refused(
+    catalog({collection_thumbnails: [thumb({element_child_index: 0})]}),
+    'CREATIVE_INPUT_REQUIRED',
+    e => e.details.field === CT + '[0].element_child_index',
+  );
+  refused(catalog({child_attachments: cards(2), collection_thumbnails: []}), 'CREATIVE_INPUT_REQUIRED');
+});
+
+test('end to end: a collection thumbnail element_id must be a product of the set’s catalog, read filtered by id', async () => {
+  const body = id =>
+    catalog({
+      child_attachments: cards(2),
+      collection_thumbnails: [{element_child_index: 0, element_id: id}],
+    });
+  await withFixture({}, async f => {
+    const r = await f.prepare(body('5001'));
+    assert.equal(r.success, true, JSON.stringify(r).slice(0, 500));
+    assert.equal(f.queries.length, 1);
+    assert.deepEqual(JSON.parse(f.queries[0].filter), {id: {eq: '5001'}});
+  });
+  await withFixture({}, async f => {
+    const r = await f.prepare(body('6666'));
+    assert.equal(r.error?.code, 'CAMPAIGN_PREREQUISITE_REQUIRED', JSON.stringify(r).slice(0, 500));
+    assert.deepEqual(r.error.details.missing_fields, [CT + '[0].element_id']);
+    assert.equal(f.sent.length, 0);
+  });
+  // A Graph answer that ignores the filter must not let a foreign product through.
+  await withFixture({ignoreFilter: true}, async f => {
+    const r = await f.prepare(body('6666'));
+    assert.equal(r.error?.code, 'CAMPAIGN_PREREQUISITE_REQUIRED', JSON.stringify(r).slice(0, 500));
+    assert.equal(f.sent.length, 0);
+  });
+});
+
+test('creative_sourcing_spec opaque leaves and duplication_source refuse an uppercase-hex hash or a long digit run', () => {
+  const at = 'creative_sourcing_spec.';
+  for (const v of ['ABCDEF0123456789ABCDEF0123456789', 'A1234567890123456', 'ABCDEF0123456789'])
+    refused(
+      catalog({}, {creative_sourcing_spec: {pca_spec: {x: v}}}),
+      'CREATIVE_INPUT_REQUIRED',
+      e => e.details.field === at + 'pca_spec.x',
+    );
+  refused(
+    catalog({}, {creative_sourcing_spec: {duplication_source: 'ABCDEF0123456789ABCDEF0123456789'}}),
+    'CREATIVE_INPUT_REQUIRED',
+    e => e.details.field === at + 'duplication_source',
+  );
+  passes(catalog({}, {creative_sourcing_spec: {pca_spec: {x: 'OPT_IN', y: 'DUPLICATED_AD', z: 'V2_FEED'}}}));
 });

@@ -317,40 +317,39 @@ export function validateMetaAssetFeedSpec(spec: unknown): void {
     }
     if (present(r.priority) && !(Number.isInteger(r.priority) && (r.priority as number) >= 1))
       invalid(at + '.priority', 'priority is a whole number from 1.');
-    const cs = r.customization_spec;
-    if (!isObject(cs) || !Object.keys(cs).length)
-      invalid(at + '.customization_spec', 'Every rule needs a customization_spec naming the placements it covers.');
-    const platforms = (cs as JsonObject).publisher_platforms;
-    if (
-      !Array.isArray(platforms) ||
-      !platforms.length ||
-      platforms.some(p => typeof p !== 'string' || !Object.hasOwn(metaPlacements, p))
-    )
-      invalid(at + '.customization_spec.publisher_platforms', 'publisher_platforms lists known platforms.', {
-        allowed: Object.keys(metaPlacements),
-      });
-    for (const platform of Object.keys(metaPlacements)) {
-      const key = platform + '_positions',
-        positions = (cs as JsonObject)[key];
-      if (positions === undefined) {
-        // Meta: each <platform>_positions is required when its platform is in publisher_platforms.
-        if (platforms.includes(platform))
-          invalid(
-            at + '.customization_spec.' + key,
-            key + ' is required when ' + platform + ' is in publisher_platforms.',
-          );
-        continue;
-      }
-      if (!platforms.includes(platform))
-        invalid(at + '.customization_spec.' + key, key + ' needs ' + platform + ' in publisher_platforms.');
-      if (platform === 'messenger' && Array.isArray(positions) && positions.includes('story'))
-        throw metaMessengerStoryRemoved(at + '.customization_spec.' + key);
-      if (!Array.isArray(positions) || !positions.length || positions.some(p => !metaPlacements[platform]!.includes(p)))
-        invalid(at + '.customization_spec.' + key, key + ' lists known placements.', {
-          allowed: [...metaPlacements[platform]!],
-        });
-    }
+    placementSpec(r.customization_spec, at + '.customization_spec');
   });
+}
+
+/** One customization_spec: known platforms, each <platform>_positions required for its platform and known (asset rules and customization_rules_spec). */
+function placementSpec(cs: unknown, field: string): void {
+  if (!isObject(cs) || !Object.keys(cs).length)
+    invalid(field, 'Every rule needs a customization_spec naming the placements it covers.');
+  const platforms = (cs as JsonObject).publisher_platforms;
+  if (
+    !Array.isArray(platforms) ||
+    !platforms.length ||
+    platforms.some(p => typeof p !== 'string' || !Object.hasOwn(metaPlacements, p))
+  )
+    invalid(field + '.publisher_platforms', 'publisher_platforms lists known platforms.', {
+      allowed: Object.keys(metaPlacements),
+    });
+  for (const platform of Object.keys(metaPlacements)) {
+    const key = platform + '_positions',
+      positions = (cs as JsonObject)[key];
+    if (positions === undefined) {
+      // Meta: each <platform>_positions is required when its platform is in publisher_platforms.
+      if (platforms.includes(platform))
+        invalid(field + '.' + key, key + ' is required when ' + platform + ' is in publisher_platforms.');
+      continue;
+    }
+    if (!platforms.includes(platform))
+      invalid(field + '.' + key, key + ' needs ' + platform + ' in publisher_platforms.');
+    if (platform === 'messenger' && Array.isArray(positions) && positions.includes('story'))
+      throw metaMessengerStoryRemoved(field + '.' + key);
+    if (!Array.isArray(positions) || !positions.length || positions.some(p => !metaPlacements[platform]!.includes(p)))
+      invalid(field + '.' + key, key + ' lists known placements.', {allowed: [...metaPlacements[platform]!]});
+  }
 }
 
 /** The creative's template_data and product_set_id: both or neither, an owned set is read at review. */
@@ -423,6 +422,13 @@ export function validateMetaProductSetCreative(body: JsonObject): void {
   if (td.image_crops !== undefined) imageCrops(td.image_crops, tdAt + 'image_crops');
   if (td.image_layer_specs !== undefined) imageLayers(td.image_layer_specs, tdAt + 'image_layer_specs');
   if (td.static_fallback_spec !== undefined) staticFallback(td.static_fallback_spec, tdAt + 'static_fallback_spec');
+  if (td.image_overlay_spec !== undefined) imageOverlay(td.image_overlay_spec, tdAt + 'image_overlay_spec');
+  if (td.post_click_configuration !== undefined)
+    postClick(td.post_click_configuration, tdAt + 'post_click_configuration');
+  if (td.customization_rules_spec !== undefined)
+    customizationRules(td.customization_rules_spec, tdAt + 'customization_rules_spec');
+  if (td.collection_thumbnails !== undefined)
+    collectionThumbnails(td.collection_thumbnails, tdAt + 'collection_thumbnails', td.child_attachments);
   if (td.child_attachments !== undefined) {
     const at = 'object_story_spec.template_data.child_attachments',
       cards = td.child_attachments;
@@ -468,15 +474,9 @@ export const metaTemplateUncheckedIdKeys: readonly string[] = Object.freeze([
   'branded_content_sponsor_relationship',
   'event_id',
   'offer_id',
-  // Nested objects with no value check or ownership read yet (lead review S1/S2-3): customization_rules_spec (video_id,
-  // template_url_spec), app_link_spec (app_store_id, url), collection_thumbnails (element_id), image_overlay_spec and
-  // post_click_configuration (undocumented nested objects). sponsorship_info is not a field of SDK 26.0.2 and shows
-  // another brand's name and image.
-  'customization_rules_spec',
+  // Still refused until the owner decides (r25-meta-creative-coverage, 2026-11-30): app_link_spec (must the app be the
+  // advertiser's own? no app read exists) and sponsorship_info (not a field of SDK 26.0.2; shows another brand's name and image).
   'app_link_spec',
-  'collection_thumbnails',
-  'image_overlay_spec',
-  'post_click_configuration',
   'sponsorship_info',
 ]);
 export const metaChildUncheckedIdKeys: readonly string[] = Object.freeze(['caption_ids', 'referral_id']);
@@ -569,6 +569,136 @@ function imageLayers(value: unknown, field: string): void {
       invalid(at + '.frame_auto_show_enroll_status', 'enroll status is OPT_IN or OPT_OUT.');
   });
 }
+/** AdCreativeLinkDataImageOverlaySpec (SDK 26.0.2 adcreativelinkdataimageoverlayspec.py): 8 fields, no IDs. */
+const metaImageOverlayKeys = [
+  'custom_text_type',
+  'float_with_margin',
+  'overlay_template',
+  'position',
+  'text_font',
+  'text_template_tags',
+  'text_type',
+  'theme_color',
+];
+function imageOverlay(value: unknown, field: string): void {
+  if (!isObject(value)) invalid(field, 'image_overlay_spec must be a native object.');
+  const s = value as JsonObject;
+  unsupported(
+    Object.keys(s)
+      .filter(key => !metaImageOverlayKeys.includes(key))
+      .map(key => field + '.' + key),
+    metaImageOverlayKeys,
+    field,
+  );
+  for (const key of ['custom_text_type', 'overlay_template', 'position', 'text_font', 'text_type', 'theme_color'])
+    if (s[key] !== undefined && !/^[a-z][a-z0-9_]{0,63}$/.test(String(s[key])))
+      invalid(field + '.' + key, key + ' is a lowercase enum value.');
+  if (s.float_with_margin !== undefined && typeof s.float_with_margin !== 'boolean')
+    invalid(field + '.float_with_margin', 'float_with_margin is true or false.');
+  if (s.text_template_tags !== undefined) stringList(s.text_template_tags, field + '.text_template_tags', 100);
+}
+/** AdCreativePostClickConfiguration (SDK 26.0.2): two texts, no IDs. */
+const metaPostClickKeys = ['post_click_item_description', 'post_click_item_headline'];
+function postClick(value: unknown, field: string): void {
+  if (!isObject(value)) invalid(field, 'post_click_configuration must be a native object.');
+  const s = value as JsonObject;
+  unsupported(
+    Object.keys(s)
+      .filter(key => !metaPostClickKeys.includes(key))
+      .map(key => field + '.' + key),
+    metaPostClickKeys,
+    field,
+  );
+  for (const key of metaPostClickKeys) if (s[key] !== undefined) text(s[key], field + '.' + key);
+}
+/**
+ * AdCustomizationRuleSpec (SDK 26.0.2): the image hash and the video are read against the account at review
+ * (metaCreativeAssetIds). The SDK types video_id as an int, so a whole number is accepted as well as text. template_url_spec
+ * (per-platform URL templates) stays refused by path.
+ */
+const metaCustomizationRuleKeys = [
+  'caption',
+  'customization_spec',
+  'description',
+  'image_hash',
+  'link',
+  'message',
+  'name',
+  'priority',
+  'video_id',
+];
+/** A video ID as text, from a numeric string or a whole number (SDK int). */
+const videoIdText = (v: unknown): string | undefined =>
+  numeric(v) ? (v as string) : typeof v === 'number' && Number.isSafeInteger(v) && v >= 1 ? String(v) : undefined;
+function customizationRules(value: unknown, field: string): void {
+  if (!Array.isArray(value) || !value.length || value.length > maxItems)
+    invalid(field, field + ' lists 1 to ' + maxItems + ' rules.');
+  (value as unknown[]).forEach((item, i) => {
+    const at = field + '[' + i + ']';
+    if (!isObject(item)) invalid(at, 'Each rule is a native object.');
+    const r = item as JsonObject;
+    unsupported(
+      Object.keys(r)
+        .filter(key => !metaCustomizationRuleKeys.includes(key))
+        .map(key => at + '.' + key),
+      metaCustomizationRuleKeys,
+      at,
+    );
+    if (r.image_hash !== undefined) imageHash(r.image_hash, at + '.image_hash');
+    if (r.video_id !== undefined && videoIdText(r.video_id) === undefined)
+      invalid(at + '.video_id', 'Use the video ID from this ad account’s library, as text or a whole number.');
+    if (r.link !== undefined) https(r.link, at + '.link');
+    for (const key of ['caption', 'description', 'message', 'name'])
+      if (r[key] !== undefined) text(r[key], at + '.' + key);
+    if (r.priority !== undefined && !integer(r.priority, 1, 1000))
+      invalid(at + '.priority', 'priority is a whole number from 1.');
+    if (isObject(r.customization_spec))
+      unsupported(
+        Object.keys(r.customization_spec)
+          .filter(key => !metaCustomizationKeys.includes(key))
+          .map(key => at + '.customization_spec.' + key),
+        metaCustomizationKeys,
+        at + '.customization_spec',
+      );
+    placementSpec(r.customization_spec, at + '.customization_spec');
+  });
+}
+/**
+ * AdCreativeCollectionThumbnailInfo (SDK 26.0.2): element_child_index points at one of the creative's own cards, element_crops
+ * is an image-crops map, and element_id must name a product of the product set's catalog (read at review, filtered by id;
+ * what element_id means is UNVERIFIED until the lead's live check on a real collection creative).
+ */
+const metaThumbnailKeys = ['element_child_index', 'element_crops', 'element_id'];
+function collectionThumbnails(value: unknown, field: string, cards: unknown): void {
+  if (!Array.isArray(value) || !value.length || value.length > 10) invalid(field, field + ' lists 1 to 10 thumbnails.');
+  (value as unknown[]).forEach((item, i) => {
+    const at = field + '[' + i + ']';
+    if (!isObject(item)) invalid(at, 'Each thumbnail is a native object.');
+    const t = item as JsonObject;
+    unsupported(
+      Object.keys(t)
+        .filter(key => !metaThumbnailKeys.includes(key))
+        .map(key => at + '.' + key),
+      metaThumbnailKeys,
+      at,
+    );
+    const count = Array.isArray(cards) ? cards.length : 0;
+    if (
+      t.element_child_index !== undefined &&
+      !(integer(t.element_child_index, 0, 9) && (t.element_child_index as number) < count)
+    )
+      invalid(
+        at + '.element_child_index',
+        'element_child_index is the position of one of this creative’s child_attachments.',
+        {
+          cards: count,
+        },
+      );
+    if (t.element_crops !== undefined) imageCrops(t.element_crops, at + '.element_crops');
+    if (t.element_id !== undefined && !numeric(t.element_id))
+      invalid(at + '.element_id', 'Use the product ID from the product set’s catalog, as text.');
+  });
+}
 function staticFallback(value: unknown, field: string): void {
   if (!isObject(value)) invalid(field, 'static_fallback_spec must be a native object.');
   const s = value as JsonObject;
@@ -605,7 +735,7 @@ function opaqueSpec(value: unknown, field: string): void {
     }
     if (++leaves > 50) invalid(field, field + ' has more than 50 values.');
     if (typeof v === 'boolean' || integer(v, 0, 10000)) return;
-    if (typeof v === 'string' && /^[A-Z][A-Z0-9_]{0,63}$/.test(v)) return;
+    if (enumLike(v)) return;
     if (typeof v === 'string' && /^[a-z][a-z0-9+.-]*:/i.test(v)) return https(v, at);
     invalid(
       at,
@@ -614,6 +744,9 @@ function opaqueSpec(value: unknown, field: string): void {
   };
   walk(value, field, 0);
 }
+/** An enum-shaped value: uppercase, and not a hash or an ID in disguise (an uppercase-hex run of 16 or more, or 6 or more digits in a row; r25-meta-creative-coverage S3). */
+const enumLike = (v: unknown): boolean =>
+  typeof v === 'string' && /^[A-Z][A-Z0-9_]{0,63}$/.test(v) && !/[0-9]{6,}/.test(v) && !/^[0-9A-F]{16,}$/.test(v);
 const metaOpaqueSourcingKeys = [
   'ad_extensions_relevancy_spec',
   'destination_screenshot_spec',
@@ -673,7 +806,7 @@ export function validateMetaSourcingAndContextual(body: JsonObject): void {
     );
     if (s.associated_product_set_id !== undefined && !numeric(s.associated_product_set_id))
       invalid(at + '.associated_product_set_id', 'Use the product set ID, as text.');
-    if (s.duplication_source !== undefined && !/^[A-Z][A-Z0-9_]{0,63}$/.test(String(s.duplication_source)))
+    if (s.duplication_source !== undefined && !enumLike(s.duplication_source))
       invalid(at + '.duplication_source', 'duplication_source is an enum such as OPT_IN; an ID is refused.');
     if (s.selected_video_id !== undefined && !numeric(s.selected_video_id))
       invalid(at + '.selected_video_id', 'Use the video ID from this ad account’s library, as text.');
@@ -733,19 +866,21 @@ export function metaCreativeAssetIds(body: JsonObject): {
   hashes: string[];
   videos: string[];
   sets: string[];
+  elements: string[];
   paths: Record<string, string[]>;
 } {
   const out = {
     hashes: [] as string[],
     videos: [] as string[],
     sets: [] as string[],
+    elements: [] as string[],
     paths: {} as Record<string, string[]>,
   };
-  const add = (kind: 'hash' | 'video' | 'set', value: unknown, path: string) => {
+  const add = (kind: 'hash' | 'video' | 'set' | 'element', value: unknown, path: string) => {
     if (value === undefined) return;
     const id = String(value),
       key = kind + ':' + id,
-      group = kind === 'hash' ? out.hashes : kind === 'video' ? out.videos : out.sets;
+      group = kind === 'hash' ? out.hashes : kind === 'video' ? out.videos : kind === 'set' ? out.sets : out.elements;
     if (!group.includes(id)) group.push(id);
     (out.paths[key] ??= []).push(path);
   };
@@ -768,6 +903,15 @@ export function metaCreativeAssetIds(body: JsonObject): {
   });
   if (isObject(td.static_fallback_spec))
     add('hash', td.static_fallback_spec.image_hash, at + '.static_fallback_spec.image_hash');
+  (Array.isArray(td.customization_rules_spec) ? td.customization_rules_spec : []).forEach((r, i) => {
+    if (!isObject(r)) return;
+    const here = at + '.customization_rules_spec[' + i + ']';
+    add('hash', r.image_hash, here + '.image_hash');
+    add('video', videoIdText(r.video_id) ?? r.video_id, here + '.video_id');
+  });
+  (Array.isArray(td.collection_thumbnails) ? td.collection_thumbnails : []).forEach(
+    (t, i) => isObject(t) && add('element', t.element_id, at + '.collection_thumbnails[' + i + '].element_id'),
+  );
   (Array.isArray(td.image_layer_specs) ? td.image_layer_specs : []).forEach(
     (l, i) => isObject(l) && add('hash', l.frame_image_hash, at + '.image_layer_specs[' + i + '].frame_image_hash'),
   );

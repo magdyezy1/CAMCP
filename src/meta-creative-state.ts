@@ -237,9 +237,9 @@ async function metaCreativeAssetState(
     feed = object(b.asset_feed_spec) ? b.asset_feed_spec : undefined,
     // Feed assets, intro-card images and videos, and every product set (product_set_id, boosted_product_set_id,
     // creative_sourcing_spec.associated_product_set_id) are read against the account (r25-meta-creative-contract).
-    {hashes, videos, sets, paths} = metaCreativeAssetIds(b),
+    {hashes, videos, sets, elements, paths} = metaCreativeAssetIds(b),
     pathsOf = (kind: string, ids: string[]) => ids.flatMap(id => paths[kind + ':' + id] ?? []);
-  if (!feed && !hashes.length && !videos.length && !sets.length) return undefined;
+  if (!feed && !hashes.length && !videos.length && !sets.length && !elements.length) return undefined;
   const account = p.path.replace(/\/adcreatives$/, ''),
     at = (path: string, query: JsonObject): CompiledRequest => ({...base, path, query}),
     node = (id: string) => p.path.replace(/\/act_[0-9]+\/adcreatives$/, '/' + id),
@@ -330,5 +330,22 @@ async function metaCreativeAssetState(
     else related.push(entry);
   }
   if (related.length) state.related_product_sets = related;
+  // A collection thumbnail's element_id must be a product of the creative's own product set's catalog: one read filtered by
+  // product id, and the row returned must carry that id, so an answer that ignores the filter admits nothing
+  // (r25-meta-creative-coverage, 2026-11-30; what element_id names is UNVERIFIED until a live check on a real collection creative).
+  const setCatalog = object(state.product_set) ? String(state.product_set.catalog) : undefined;
+  if (elements.length) {
+    if (!setCatalog) throw missing('Meta catalog product', elements, pathsOf('element', elements));
+    const absent: string[] = [];
+    for (const id of elements) {
+      const read = await get(
+        at(node(setCatalog) + '/products', {filter: JSON.stringify({id: {eq: id}}), fields: 'id', limit: 1}),
+      );
+      if (!(Array.isArray(read.data) && read.data.some((row: unknown) => object(row) && String(row.id) === id)))
+        absent.push(id);
+    }
+    if (absent.length) throw missing('Meta catalog product', absent, pathsOf('element', absent));
+    state.element_ids = [...elements].sort();
+  }
   return state;
 }
