@@ -18,6 +18,13 @@ import {firstPartyContract, toolActions} from './first-party-contracts.js';
 import {planExample, planShapeLine, writeShapeLine} from './campaign-step-help.js';
 import {capturePresetHelp} from './report-presets.js';
 import {previewLinkAccessHelp} from './ad-previews.js';
+import {
+  CUSTOM_VARIANT_MAX_SIDE,
+  MEDIA_BATCH_MAX,
+  variantPresetMinimums,
+  variantPresetRatios,
+  variantPresets,
+} from './media-variants.js';
 
 /**
  * What the help of one first-party action adds to its contract, by tool and action (R25 M0, owner 2026-11-15), kept out of
@@ -43,6 +50,32 @@ const helpAdditions: Readonly<Record<string, () => JsonObject>> = {
     without_a_plan:
       'To send one file to one account now, call prepare with source_url or drive_url and that account: prepare downloads the file itself.',
     next_call: {tool: 'amcp_media', arguments: {action: 'list', include_assets: false}},
+  }),
+  // r25-media-frictions F7c, owner 2026-11-30: the variant help names every preset with its exact size, which only `list` did.
+  'amcp_media variant': () => ({
+    presets: Object.entries(variantPresets).map(([preset, [width, height]]) => ({
+      preset,
+      width,
+      height,
+      ratio: variantPresetRatios[preset] ?? null,
+      ...(variantPresetMinimums[preset]
+        ? {minimum_source: variantPresetMinimums[preset]![0] + '×' + variantPresetMinimums[preset]![1]}
+        : {}),
+    })),
+    custom_crop:
+      'Instead of a preset, pass aspect_ratio ("1.91:1", between 1:5 and 5:1) for the largest crop of that shape at the source resolution, aspect_ratio with width for that shape at an exact width, or width and height (even, 2 to ' +
+      CUSTOM_VARIANT_MAX_SIDE +
+      ' pixels) for an exact size. fit is crop (center crop) or contain (black padding). A preset and a custom crop are not given together.',
+    previews:
+      'A preview holds its own small pool (3 per workspace), never an upload review slot. Free one at once with cancel and its variant_id.',
+    sources:
+      'Google’s landscape marketing image, 1.91:1: 1200×628 recommended, 600×314 minimum (support.google.com/google-ads/answer/17091269).',
+  }),
+  'amcp_media prepare_batch': () => ({
+    batch:
+      'files is 1 to ' +
+      MEDIA_BATCH_MAX +
+      ' items, each {source_id | source_url | drive_url | variant_id, name?}; platform, account_id and the other arguments are shared. Each file is its own review (review_id, receipt, read-back); a file that is refused is reported on its own line. execute_batch takes the review_ids; queue:true queues each one.',
   }),
   'amcp_campaign create': () => ({worked_example: structuredClone(planExample), other_tool_shape: writeShapeLine}),
   'amcp_write prepare': () => ({other_tool_shape: planShapeLine}),

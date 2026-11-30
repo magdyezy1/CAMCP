@@ -74,6 +74,7 @@ function purgeReportContent(store: Store, tenant: string, id: string) {
  */
 export const disconnectedKinds = [
   'account_metadata',
+  'catalog_resource_binding',
   'conditional_program_observation',
   'connection_health',
   'decision_report',
@@ -136,6 +137,8 @@ export function disconnectLocalConnection(
       // Account names read live, readiness evidence and the login's connect progress describe only this login (CON-05).
       metadata = store.repo('account_metadata', tenant).deleteBy('connection_id', id),
       readiness = store.repo('readiness', tenant).deleteBy('connection_id', id),
+      // The Business Center and catalog bindings of this login go with it (r25-m4b-catalogs).
+      catalogBindings = store.repo('catalog_resource_binding', tenant).deleteBy('connection_id', id),
       progress = store.repo('oauth_progress', tenant).deleteBy('connectionId', id);
     deleteConnectionRow(store, tenant, id);
     const receipt = {
@@ -151,6 +154,7 @@ export function disconnectLocalConnection(
         ...(observations ? {program_observations: observations} : {}),
         ...(metadata ? {account_metadata: metadata} : {}),
         ...(readiness ? {readiness_records: readiness} : {}),
+        ...(catalogBindings ? {catalog_bindings: catalogBindings} : {}),
         ...(progress ? {connect_progress: progress} : {}),
       },
       ...(revocation

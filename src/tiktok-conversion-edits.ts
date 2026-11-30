@@ -3,7 +3,7 @@ import {
   tiktokConversionListPath,
   tiktokPixelListPath,
 } from './tiktok-custom-conversions.js';
-import type {CompiledRequest, JsonObject} from './types.js';
+import type {CompiledRequest, DeclaredOperation, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {defineFamily, fail, stateReadOf} from './family-kit.js';
@@ -279,6 +279,22 @@ export function tiktokConversionEditObserved(_read: CompiledRequest, data: JsonO
   return {conversion: obj(data.conversion) ? data.conversion : {}};
 }
 
+/**
+ * What the review's summary and destructive reason say (owner, 2026-11-30): the entity is a custom conversion, and the target is
+ * named by its name and ID, not by the route.
+ */
+export function tiktokConversionEditOperation(plan: CompiledRequest, state?: unknown[]): DeclaredOperation | undefined {
+  const kind = tiktokConversionEditKind(plan);
+  if (!kind) return undefined;
+  const first = state?.[0],
+    c = obj(first) && obj(first.conversion) ? first.conversion : undefined;
+  return {
+    operation: kind,
+    entity: 'custom conversion',
+    targets: [{id: conversionOf(plan), ...(typeof c?.name === 'string' ? {name: c.name} : {})}],
+  };
+}
+
 /** Registers this family with the reviewed write lifecycle (src/reviewed-families.ts). */
 export const tiktokConversionEditFamily: ReviewedFamily = defineFamily({
   name: 'tiktok_custom_conversion_edits',
@@ -294,5 +310,6 @@ export const tiktokConversionEditFamily: ReviewedFamily = defineFamily({
   outcome: tiktokConversionEditOutcome,
   verification: tiktokConversionEditVerification,
   observed: tiktokConversionEditObserved,
+  operation: tiktokConversionEditOperation,
   exemptFromSpendTextMatch: true,
 });

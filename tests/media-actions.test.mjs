@@ -64,6 +64,11 @@ test('every amcp_media business action has one table entry, in the stage whose c
       inspect_eligibility: 'unreviewed',
       variant: 'unreviewed',
       prepare: 'unreviewed',
+      // r25-media-frictions: the batch and Drive folder actions name no frozen review.
+      prepare_batch: 'unreviewed',
+      execute_batch: 'unreviewed',
+      drive_folder: 'unreviewed',
+      import_drive: 'unreviewed',
       prepare_library: 'review',
       job_status: 'review',
       cancel: 'review',

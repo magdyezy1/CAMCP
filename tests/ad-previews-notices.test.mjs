@@ -37,15 +37,20 @@ const answers = {
       ? {data: [{id: '1', name: 'A', account_id: '100', effective_status: 'ACTIVE'}]}
       : {data: [{body: '<iframe src="https://www.facebook.com/ads/preview/1"></iframe>'}]},
   tiktok: input =>
-    input.action === 'tiktok_ad_list'
+    input.action === 'tiktok_smart_plus_ad_get' /* r25-m5-verify: no Smart+ ads */
       ? {
           code: 0,
-          data: {
-            list: [{ad_id: '1', ad_name: 'A', advertiser_id: '100', operation_status: 'ENABLE'}],
-            page_info: {page: 1, page_size: input.query.page_size, total_number: 1, total_page: 1},
-          },
+          data: {list: [], page_info: {page: 1, page_size: input.query.page_size, total_number: 0, total_page: 0}},
         }
-      : {code: 0, data: {preview_link: 'https://ads.tiktok.com/preview/1'}},
+      : input.action === 'tiktok_ad_list'
+        ? {
+            code: 0,
+            data: {
+              list: [{ad_id: '1', ad_name: 'A', advertiser_id: '100', operation_status: 'ENABLE'}],
+              page_info: {page: 1, page_size: input.query.page_size, total_number: 1, total_page: 1},
+            },
+          }
+        : {code: 0, data: {preview_link: 'https://ads.tiktok.com/preview/1'}},
   snapchat: input => {
     if (input.action === 'snapchat_ad_list')
       return {

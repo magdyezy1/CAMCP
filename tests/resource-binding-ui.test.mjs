@@ -1,0 +1,217 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {createContext, Script} from 'node:vm';
+import {parsers} from 'prettier/plugins/babel';
+
+function fixture(locale = 'en', {authenticated = true} = {}) {
+  const nodes = new Map(),
+    listeners = new Map(),
+    calls = [],
+    workspaceCalls = [],
+    confirmations = [];
+  const node = selector => {
+    if (!nodes.has(selector))
+      nodes.set(selector, {
+        innerHTML: '',
+        textContent: '',
+        value: '',
+        checked: false,
+        dataset: {},
+        isConnected: true,
+        classList: {add() {}, remove() {}, toggle() {}},
+        getAttribute() {
+          return null;
+        },
+        setAttribute() {},
+        listeners: {},
+        addEventListener(event, fn) {
+          this.listeners[event] = fn;
+        },
+        querySelector: node,
+        querySelectorAll: () => [],
+        append() {},
+        after() {},
+        focus() {},
+        insertAdjacentHTML(_position, html) {
+          this.innerHTML += html;
+        },
+        close() {
+          this.open = false;
+        },
+        showModal() {
+          this.open = true;
+        },
+      });
+    return nodes.get(selector);
+  };
+  const context = createContext({
+    Intl,
+    Date,
+    URL,
+    URLSearchParams,
+    location: {pathname: '/connections', search: '', hash: '', assign() {}},
+    history: {replaceState() {}, pushState() {}},
+    window: {addEventListener() {}, scrollTo() {}},
+    document: {
+      querySelector: node,
+      getElementById: id => node('#' + id),
+      querySelectorAll: () => [],
+      createElement: () => node('section'),
+      body: {classList: {toggle() {}}},
+      addEventListener: (event, fn) => {
+        const list = listeners.get(event) ?? [];
+        list.push(fn);
+        listeners.set(event, list);
+      },
+    },
+    setTimeout: () => 1,
+    clearTimeout() {},
+    authBind() {},
+    pretty: value => String(value).replaceAll('_', ' '),
+  });
+  const run = code => new Script(code).runInContext(context);
+  run(readFileSync('web/localization.js', 'utf8'));
+  const app = readFileSync('web/app.js', 'utf8'),
+    start = app.indexOf('(async () => {'),
+    end = app.indexOf('})();', start) + 5;
+  run(app.slice(0, start) + app.slice(end));
+  run(
+    `session={authenticated:${authenticated},administrator:${authenticated},workspaceRole:'owner',writesEnabled:true,origin:'https://amcp.invalid'};`,
+  );
+  context.api = async (url, args) => {
+    if (args) calls.push({url, method: args.method, body: args.body ? JSON.parse(args.body) : undefined});
+    return {};
+  };
+  context.refresh = async () => {};
+  context.confirmAction = async value => {
+    confirmations.push(value);
+    return context.confirmAnswer ?? true;
+  };
+  // workspace.js helpers the asset manager uses for Save and check access.
+  context.workspaceCall = async (tool, args) => {
+    workspaceCalls.push({tool, args});
+    return {
+      record_kind: 'readiness_batch',
+      results: args.account_ids.map(id => ({
+        account_id: id,
+        ready: id !== '005678',
+        checks: id === '005678' ? [{key: 'provider_read', status: 'blocked', message: 'Connection disabled.'}] : [],
+      })),
+    };
+  };
+  context.readinessBadge = r => (r.ready ? '[ready]' : '[blocked]');
+  context.publicAssetUrl = path => path;
+  const click = async dataset => {
+    const el = {dataset, isConnected: true, tagName: 'BUTTON', getAttribute: () => null};
+    for (const fn of listeners.get('click') ?? []) await fn({target: {closest: () => el}, preventDefault() {}});
+  };
+  return {run, context, node, calls, workspaceCalls, confirmations, click};
+}
+
+const platform = () => ({
+  id: 'tiktok',
+  name: 'TikTok',
+  kind: 'Advertising',
+  configured: true,
+  accountRead: true,
+  selectionKind: 'ad_accounts',
+  selectableKinds: ['ad_accounts'],
+  assetKinds: ['ad_accounts'],
+  gateway: 'tiktok_native_action',
+  connections: [
+    {
+      id: 'login-001',
+      name: 'TikTok login',
+      identity: null,
+      gateway: 'tiktok_native_action',
+      enabled: true,
+      isDefault: true,
+      accounts: ['123'],
+      writeAccounts: [],
+      defaultWriteAccess: false,
+      resourceBindings: true,
+      selected: ['ad_accounts:123'],
+      groups: [{kind: 'ad_accounts', complete: true, assets: [{id: '123', name: '123'}]}],
+      credentialHealth: {state: 'healthy'},
+    },
+  ],
+});
+const manage = (f, bindings, p = platform()) => {
+  f.context.platform = p;
+  f.context.bindings = bindings;
+  f.run(
+    "platforms=[platform];currentPlatform=platform.id;currentConnection='login-001';assetKind='ad_accounts';selected=new Set(platform.connections[0].selected);resourceBindings['login-001']=bindings;renderManage()",
+  );
+  return f.node('#manage-content').innerHTML;
+};
+
+/**
+ * r25-m4b-catalogs, stage A (QUESTIONS L5), website side: the Business Center and catalog access panel of a TikTok login.
+ * Runs web/app.js in the small fake DOM of the connection management tests.
+ */
+test('the panel appears only for a login that can bind resources, lists the bindings and says who made each', () => {
+  const f = fixture(),
+    html = manage(f, [
+      {account_id: '123', bc_id: '9001', catalog_id: '', origin: 'administrator'},
+      {account_id: '123', bc_id: '9001', catalog_id: '5001', origin: 'receipt'},
+    ]);
+  assert.match(html, /Business Center and catalog access/);
+  assert.match(html, /Whole Business Center/);
+  assert.match(html, /Created by AMCP/);
+  assert.match(html, /data-remove-binding="123\|9001\|5001"/);
+  const p = platform();
+  p.connections[0].resourceBindings = false;
+  assert.doesNotMatch(manage(fixture(), [], p), /Business Center and catalog access/);
+});
+
+test('Bind sends the advertiser, the Business Center and an optional catalog; an empty Business Center is not sent', async () => {
+  const f = fixture();
+  manage(f, []);
+  f.node('#binding-account').value = '123';
+  f.node('#binding-bc').value = '  ';
+  await f.click({saveBinding: '1'});
+  assert.equal(f.calls.length, 0);
+  f.node('#binding-bc').value = ' 9001 ';
+  f.node('#binding-catalog').value = '5001';
+  await f.click({saveBinding: '1'});
+  const put = f.calls.find(c => c.method === 'PUT');
+  assert.deepEqual(put, {
+    url: '/api/connections/login-001/resource-bindings',
+    method: 'PUT',
+    body: {account_id: '123', bc_id: '9001', catalog_id: '5001'},
+  });
+});
+
+test('Remove asks first, then deletes exactly that binding', async () => {
+  const f = fixture();
+  manage(f, [{account_id: '123', bc_id: '9001', catalog_id: '5001', origin: 'administrator'}]);
+  f.context.confirmAnswer = false;
+  await f.click({removeBinding: '123|9001|5001'});
+  assert.equal(f.calls.length, 0);
+  assert.equal(f.confirmations.length, 1);
+  f.context.confirmAnswer = true;
+  await f.click({removeBinding: '123|9001|5001'});
+  assert.deepEqual(
+    f.calls.find(c => c.method === 'DELETE'),
+    {
+      url: '/api/connections/login-001/resource-bindings',
+      method: 'DELETE',
+      body: {account_id: '123', bc_id: '9001', catalog_id: '5001'},
+    },
+  );
+});
+
+test('a member who is not an administrator sees the bindings without Bind or Remove; a failed load says so; Remove names its row (review S4)', () => {
+  const f = fixture(),
+    rows = [{account_id: '123', bc_id: '9001', catalog_id: '5001', origin: 'administrator'}];
+  const admin = manage(f, rows);
+  assert.match(admin, /aria-label="Remove the binding of 123 \/ 9001 \/ 5001"/);
+  assert.match(admin, /data-save-binding/);
+  const g = fixture();
+  g.run('session.administrator=false');
+  const member = manage(g, rows);
+  assert.match(member, /9001/);
+  assert.doesNotMatch(member, /data-save-binding|data-remove-binding/);
+  assert.match(manage(fixture(), null), /The bindings could not be loaded/);
+});

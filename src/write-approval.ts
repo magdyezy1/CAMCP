@@ -14,6 +14,7 @@ import {optional} from './workspace-core.js';
 import {doorPrincipal, principalOf, viaReviewerDoor} from './actor-identity.js';
 import {reviewSummary} from './review-summary.js';
 import {storedAccountOf} from './account-metadata.js';
+import {planStepNaming} from './write-record-repository.js';
 import type {Store} from './store.js';
 import type {Actor, CompiledRequest, JsonObject} from './types.js';
 
@@ -441,12 +442,16 @@ function modeApproval(
       'The website approval of this review is bound to another request: the review changed after it was approved. Nothing was sent; a person approves this exact review on the AMCP website.',
     );
   const approval = found.approval;
-  if (!approval)
+  if (!approval) {
+    // A review without a website approval of its own may be a step of a plan whose one website approval covers it (r25-m5-planapproval, owner Q3).
+    const byPlan = planCoverage(store, actor.tenantId, reviewId, mode, classes, preparer);
+    if (byPlan) return byPlan;
     throw humanApprovalRequired(
       found.subject,
       {mode, classes},
       'The owner requires a person’s approval on the AMCP website before this change is executed. Nothing was sent. Ask a member to open website_path and approve this exact review, then execute it again.',
     );
+  }
   if (mode === 'distinct_approver' && approval.approver_is_owner !== true && approval.approver_principal === preparer)
     throw humanApprovalRequired(
       found.subject,
@@ -462,6 +467,87 @@ function modeApproval(
       'This review was prepared through a shared administrator sign-in or a key approved from one, which AMCP cannot tie to one person, so only the workspace owner’s approval counts. Nothing was sent.',
     );
   return approval;
+}
+/** Whether a review (or its group) holds a website approval of its own, bound to its current fingerprint: the person approved that step on its page. */
+export function hasOwnWebsiteApproval(store: Store, tenant: string, reviewId: string): boolean {
+  try {
+    return !!approvalFor(store, tenant, reviewId).approval;
+  } catch {
+    return false;
+  }
+}
+/** The runner's account of a plan's summary hash as it is now, by store (it registers when it is made); absent where no runner is. */
+const planSummaryHashes = new WeakMap<Store, (run: JsonObject) => string>();
+export const registerPlanSummaryHash = (store: Store, hash: (run: JsonObject) => string) =>
+  planSummaryHashes.set(store, hash);
+/** The plan's summary hash now, by the runner of this store; undefined where there is none, and 'unknown' where it cannot be worked out (never equal to an approved one: fail closed). */
+export function currentPlanSummaryHash(store: Store, run: JsonObject): string | undefined {
+  const hash = planSummaryHashes.get(store);
+  if (!hash) return undefined;
+  try {
+    return hash(run);
+  } catch {
+    return 'unknown';
+  }
+}
+/** How long a website approval of a plan stands: the plan approval's own day (owner decision Q3 and the drafter's call 8, 2026-11-29). */
+const planApprovalWindowMs = 86400000;
+/**
+ * The website approval a plan holds now (r25-m5-planapproval): one recorded by a person's website session, of the plan's current `plan_hash`, less than a
+ * day old. An amendment changes the `plan_hash`, so it voids the approval; a plan that never had one holds none.
+ */
+export function currentWebsiteApproval(run: JsonObject | undefined): JsonObject | undefined {
+  const w = run?.website_approval;
+  return w &&
+    typeof w === 'object' &&
+    w.plan_hash === run!.plan_hash &&
+    Number.isFinite(w.approved_at) &&
+    Date.now() - w.approved_at <= planApprovalWindowMs
+    ? w
+    : undefined;
+}
+/**
+ * The plan's website approval standing in for a step's own (r25-m5-planapproval, owner Q3 of 2026-11-20): undefined unless the review is the one a plan
+ * step holds, the plan's current website approval lists that step for each class the review needs, and the approver meets the mode. It never covers
+ * `cap_override` (P5: the owner decides per review) or `every_change` (owner, 2026-11-21), and a step the approval did not show (a spend or destructive effect not
+ * in its lists) is not covered, so it stops for its own approval as before.
+ */
+function planCoverage(
+  store: Store,
+  tenant: string,
+  reviewId: string,
+  mode: ApprovalMode,
+  classes: ApprovalClass[],
+  preparer: unknown,
+): JsonObject | undefined {
+  if (classes.includes('cap_override') || classes.includes('every_change')) return undefined;
+  const named = planStepNaming(store, tenant, reviewId);
+  if (!named?.held) return undefined;
+  const run = optional(store, tenant, 'campaign_run', named.plan),
+    w = currentWebsiteApproval(run);
+  if (!w) return undefined;
+  // The approval is of the summary it showed: a plan whose summary is another now (a preflight that ran again, a build that composes it differently) is not covered,
+  // whichever call executes the review (lead review S2-3: a direct execute reaches here without the runner's own check).
+  const now = currentPlanSummaryHash(store, run!);
+  // Fail closed (lead review S3-9): no account of the summary (no service registered one for this store) is no cover.
+  if (now === undefined || now !== w.summary_hash) return undefined;
+  const lists = (field: string) => Array.isArray(w[field]) && (w[field] as unknown[]).includes(named.step);
+  if (classes.includes('spend_affecting') && !lists('spend_steps')) return undefined;
+  if (classes.includes('destructive') && !lists('destructive_steps')) return undefined;
+  // As a review's own approval under distinct_approver: not the person who prepared it, unless the owner, and only the owner for a door's preparer.
+  if (
+    mode === 'distinct_approver' &&
+    w.approver_is_owner !== true &&
+    (w.approver_principal === preparer || unidentifiedPreparer(preparer))
+  )
+    return undefined;
+  return {
+    approver: w.approver,
+    approver_principal: w.approver_principal,
+    approver_is_owner: w.approver_is_owner === true,
+    approved_at: w.approved_at,
+    plan_id: named.plan,
+  };
 }
 /**
  * Whether a review's preparer is a person AMCP can tell apart from the members who approve: a door sign-in and every
