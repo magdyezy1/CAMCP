@@ -6,7 +6,7 @@ import {Registry} from '../dist/src/catalog.js';
 import {MirrorService} from '../dist/src/service.js';
 import {NativeTransport} from '../dist/src/transport.js';
 import {assertWriteShape} from '../dist/src/write-shape.js';
-import {metaCreativeAssetIds} from '../dist/src/meta-creative-assets.js';
+import {metaAppStoreKeys, metaCreativeAssetIds} from '../dist/src/meta-creative-assets.js';
 import {metaPreflight} from '../dist/src/meta-preflight.js';
 import {metaCreativeCopyBody, metaCreativeReadOnlyFields} from '../dist/src/creative-validation.js';
 
@@ -1371,4 +1371,50 @@ test('a reference to an earlier step’s image hash takes a hash-shaped placehol
     assert.equal((await f.prepare(ld({image_hash: OWN}))).success, true);
   });
   await missingAt(ld({image_hash: FOREIGN_HASH}), 'CAMPAIGN_PREREQUISITE_REQUIRED', [LD + '.image_hash']);
+});
+
+// ---- phase-2 S3 pins ----
+test('phase-2 S3 pins: a position without its platform, promotion enums, attachment_style type, store hosts', () => {
+  // S3-1: a customization_spec position needs its platform in publisher_platforms (the check in placementSpec).
+  refused(
+    catalog({
+      customization_rules_spec: [
+        rule({
+          customization_spec: {
+            publisher_platforms: ['facebook'],
+            facebook_positions: ['feed'],
+            instagram_positions: ['stream'],
+          },
+        }),
+      ],
+    }),
+    'CREATIVE_INPUT_REQUIRED',
+    e => e.details.field === CR + '[0].customization_spec.instagram_positions',
+  );
+  // S3-2: a promotion enum carries no ID-shaped digit run or hash.
+  const promo = over => catalog({}, {creative_sourcing_spec: {promotion_metadata_spec: [over]}});
+  for (const v of ['A1234567', 'a1b2c3d4e5f6a7b8c9'])
+    refused(
+      promo({promotion_type: v}),
+      'CREATIVE_INPUT_REQUIRED',
+      e => e.details.field === 'creative_sourcing_spec.promotion_metadata_spec[0].promotion_type',
+    );
+  // S3-3: attachment_style must be a string.
+  refused(
+    catalog({attachment_style: ['default']}),
+    'CREATIVE_INPUT_REQUIRED',
+    e => e.details.field === TD + 'attachment_style',
+  );
+  // S3-4: only Apple and Play hosts, under the documented keys.
+  assert.deepEqual(metaAppStoreKeys({object_store_urls: {itunes: 'https://evil.test/app/id123456789'}}), []);
+  assert.deepEqual(metaAppStoreKeys({object_store_urls: {google_play: 'https://evil.test/d?id=com.a.b'}}), []);
+  assert.deepEqual(
+    metaAppStoreKeys({
+      object_store_urls: {
+        itunes: 'https://apps.apple.com/app/id123456789',
+        google_play: 'https://play.google.com/store/apps/details?id=com.a.b',
+      },
+    }),
+    ['ios:123456789', 'android:com.a.b'],
+  );
 });

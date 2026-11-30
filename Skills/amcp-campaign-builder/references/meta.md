@@ -67,7 +67,7 @@ review of a new creative that chooses none says so (`creative_impact.creative_fe
   catalog products (`collection_thumbnails[].element_id`, read on the set's catalog; what it means is unverified) and product sets (`product_set_id`, `boosted_product_set_id`,
   `creative_sourcing_spec.associated_product_set_id`) are read, and a missing one is refused with its own path. Refused
   by path until each has a check: `customization_rules_spec[].template_url_spec`, the `branded_content_*` fields, `event_id`,
-  `offer_id`, a card's `referral_id` and `caption_ids`, and and a promotion's `id` in
+  `offer_id`, a card's `referral_id` and `caption_ids`, and a promotion's `id` in
   `creative_sourcing_spec.promotion_metadata_spec` (an API limit: no page documents what it references or a read for it).
   `product_media_metadata_spec.image_template_id` is open with a `product_set_id`: AMCP cannot read a template, Meta refuses one
   that is not of that set's catalog, and the review names the catalog. `app_link_spec` is open:

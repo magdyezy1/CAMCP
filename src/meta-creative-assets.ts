@@ -840,7 +840,8 @@ function promotionMetadata(value: unknown, field: string): void {
         !(
           typeof p[key] === 'string' &&
           /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(p[key] as string) &&
-          !/[0-9]{6,}/.test(p[key] as string)
+          !/[0-9]{6,}/.test(p[key] as string) &&
+          !/[0-9a-f]{16,}/i.test(p[key] as string)
         )
       )
         invalid(at + '.' + key, key + ' is an enum value.');
