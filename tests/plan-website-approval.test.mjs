@@ -358,7 +358,7 @@ function covered(
     ...base,
     website_approval: {
       plan_hash: hash,
-      summary_hash: summaryOf(f, base),
+      summary_hash: website.summary_hash ?? summaryOf(f, base),
       approver: 'member',
       approver_principal: 'member',
       approver_is_owner: false,
@@ -604,6 +604,20 @@ test('a review whose own website approval is bound to another fingerprint is nev
       run,
       e => e.code === 'HUMAN_APPROVAL_REQUIRED' && e.details.reason === 'approval_fingerprint_mismatch',
     );
+  } finally {
+    f.close();
+  }
+});
+
+test('S3-9: a service no amcp_campaign call has reached yet already refuses plan cover for a step whose approval is of another summary', () => {
+  // A restart: the service is new and nothing has built a campaign runner in this process (no warm-up call).
+  const f = snapchatPlan();
+  try {
+    const run = covered(f, {
+      acknowledgements: ['spend_change_confirmed'],
+      website: {summary_hash: 'composed-by-an-older-build'},
+    });
+    assert.throws(run, e => e.code === 'HUMAN_APPROVAL_REQUIRED');
   } finally {
     f.close();
   }
