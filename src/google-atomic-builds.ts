@@ -45,6 +45,21 @@ import {
 } from './google-build-trees.js';
 import {isValidateOnlyKey, validateOnlySentence, type TreeNode} from './google-tree.js';
 import {googleStateReads} from './google-state-reads.js';
+import {
+  groupEditExpected,
+  groupEditImpact,
+  groupEditOps,
+  groupEditOutcome,
+  groupEditPrerequisites,
+  groupEditQueries,
+  groupEditServes,
+  groupLinksObserved,
+  groupLinksOf,
+  groupLinksState,
+  linksQuery,
+  validateGroupLinks,
+  type GroupEdit,
+} from './google-asset-group-edit.js';
 
 /**
  * All-or-nothing Google builds (the owner's item 5 and decision 1, 2026-09-29): one reviewed `googleAds:mutate` that
@@ -412,6 +427,21 @@ function operations(plan: CompiledRequest): Op[] {
  * The mutate shape is Google's `MutateOperation` with `campaign_operation: {update, update_mask}` and `{remove}` (the pinned v25 discovery document, as the
  * one-service reviews send them); UNVERIFIED here: that Google accepts these inside one `googleAds:mutate`, which its validate-only check at prepare settles.
  */
+/**
+ * The edit of an existing Performance Max asset group a request is (R2.5 M5, owner friction F5; src/google-asset-group-edit.ts), or undefined. Asked first by every hook: its
+ * removals and its links to an existing group are no create and no edit of the five types.
+ */
+function groupEdit(plan: CompiledRequest): GroupEdit | undefined {
+  const {account, body} = envelope(plan);
+  if (!Array.isArray(body.mutate_operations)) return undefined;
+  const edit = groupEditOps(account, body.mutate_operations);
+  if (edit && edit.ops.length > maxOperations)
+    invalid(
+      'A build has 1–' + maxOperations + ' operations; this one has ' + edit.ops.length + '.',
+      'mutate_operations',
+    );
+  return edit;
+}
 const editKinds = ['campaigns', 'campaignBudgets', 'adGroups', 'adGroupAds', 'assetGroups'];
 interface EditOp {
   index: number;
@@ -869,6 +899,7 @@ const treeOps = (ops: Op[]): BuildTreeOp[] =>
     ...(o.node ? {node: o.node} : {}),
   }));
 export function assertGoogleAtomicBuild(plan: CompiledRequest, _gateway: () => void, shape: WriteShape) {
+  if (groupEdit(plan)) return;
   const edits = editOperations(plan);
   if (edits) {
     // Each edit, as the one-operation request its own service would receive (R2.5 M5, L2-10): nothing is checked less than one service at a time.
@@ -948,6 +979,18 @@ export function googleAtomicSnapshots(
   _stateRead: ReadBuilder,
   classify: Classify,
 ): CompiledRequest[] {
+  const own = groupEdit(plan);
+  if (own) {
+    const reads = [
+      search(classify, plan, 'SELECT customer.id, customer.currency_code, customer.time_zone FROM customer LIMIT 1'),
+    ];
+    for (const q of groupEditQueries(own)) {
+      const read = search(classify, plan, q.query);
+      if (q.links) Object.assign(read, {googleGroupEditLinks: {group: own.group}});
+      reads.push(read);
+    }
+    return reads;
+  }
   const edits = editOperations(plan);
   if (edits) return editSnapshots(plan, classify, edits);
   const reads = [
@@ -997,6 +1040,8 @@ export function googleAtomicSnapshots(
  * on the build's own records for temporary ones: a temporary campaign's status is the one this build sends.
  */
 export function googleAtomicPrerequisites(plan: CompiledRequest, state: unknown[]) {
+  const own = groupEdit(plan);
+  if (own) return groupEditPrerequisites(own, state);
   const edits = editOperations(plan);
   if (edits) return editPrerequisites(plan, state, edits);
   const ops = operations(plan),
@@ -1106,6 +1151,8 @@ export function googleAtomicPrerequisites(plan: CompiledRequest, state: unknown[
   assertBuildTreeBids(treeOps(ops), rows);
 }
 export function googleAtomicImpact(plan: CompiledRequest, state: unknown[] = []): JsonObject {
+  const own = groupEdit(plan);
+  if (own) return groupEditImpact(own, state);
   const edits = editOperations(plan);
   if (edits) return editImpact(edits, state);
   const ops = operations(plan),
@@ -1194,6 +1241,8 @@ export function googleBuildLookup(
 }
 /** Every operation has its result, in order, naming a resource of its type in this customer. */
 export function googleAtomicOutcome(plan: CompiledRequest, result: TransportResult): boolean {
+  const own = groupEdit(plan);
+  if (own) return groupEditOutcome(own, responses(result), plan.accountId!);
   const edits = editOperations(plan);
   if (edits) return editOutcome(edits, result);
   const ops = operations(plan),
@@ -1279,6 +1328,13 @@ export function googleAtomicVerification(
   _verificationRead: ReadBuilder,
   classify: Classify,
 ): VerificationRead[] {
+  const own = groupEdit(plan);
+  if (own) {
+    // One read of the group's links shows it as it now is, per field and by name (src/google-asset-group-edit.ts).
+    const read = search(classify, plan, linksQuery(own.group));
+    Object.assign(read, {googleGroupEditLinks: {group: own.group}});
+    return [{read, expected: groupEditExpected(own, _before, responses(result)), id: own.group}];
+  }
   const edits = editOperations(plan);
   if (edits) return editVerification(plan, edits, classify);
   const ops = operations(plan),
@@ -1364,6 +1420,7 @@ export function googleAtomicVerification(
 }
 /** A build that starts anything ENABLED activates it, which an owner policy with allow_activation false forbids. */
 export function googleAtomicActivates(plan: CompiledRequest, before?: unknown): boolean {
+  if (groupEdit(plan)) return false;
   const edits = editOperations(plan);
   if (edits) return edits.some(op => op.record.status === 'ENABLED');
   const ops = operations(plan);
@@ -1397,6 +1454,8 @@ export function googleAtomicActivates(plan: CompiledRequest, before?: unknown): 
 export function googleAtomicNeedsSpend(plan: CompiledRequest, state?: readonly unknown[]): boolean {
   if (state === undefined) return true;
   try {
+    const own = groupEdit(plan);
+    if (own) return groupEditServes(own, state);
     const edits = editOperations(plan);
     return edits ? editNeedsSpend(edits, state) : buildServesAtOnce(operations(plan), state);
   } catch {
@@ -1406,6 +1465,8 @@ export function googleAtomicNeedsSpend(plan: CompiledRequest, state?: readonly u
 /** An edit build that removes anything is destructive: it needs the user's confirmation, and the owner's deletion switch decides (allow_deletion). */
 export function googleAtomicDestructive(plan: CompiledRequest): boolean {
   try {
+    const own = groupEdit(plan);
+    if (own) return own.ops.some(op => op.kind === 'remove');
     return !!editOperations(plan)?.some(op => op.mode === 'remove');
   } catch {
     return false;
@@ -1413,6 +1474,7 @@ export function googleAtomicDestructive(plan: CompiledRequest): boolean {
 }
 /** The budgets a build creates, in micros, for the owner's spending caps. */
 export function googleAtomicPolicyAmounts(plan: CompiledRequest, before?: unknown): PolicyAmounts | undefined {
+  if (groupEdit(plan)) return undefined;
   const edits = editOperations(plan);
   if (edits) return editPolicyAmounts(edits, before);
   const budgets = operations(plan).filter(
@@ -1554,6 +1616,11 @@ export const googleAtomicFamily: ReviewedFamily = defineFamily({
   },
   exemptFromSpendTextMatch: true,
   destructive: googleAtomicDestructive,
+  // The live links of the asset group an asset group edit changes are this family's own read (R2.5 M5, F5).
+  isRead: read => !!groupLinksOf(read),
+  validateState: (read, result) => validateGroupLinks(read, result),
+  snapshotState: (read, data) => groupLinksState(read, data),
+  observed: (read, data, gateway) => (groupLinksOf(read) ? groupLinksObserved(data) : gateway()),
   activates: googleAtomicActivates,
   policyAmounts: googleAtomicPolicyAmounts,
 });

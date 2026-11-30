@@ -664,6 +664,51 @@ const plain = (v: unknown): JsonObject => (v && typeof v === 'object' && !Array.
  * supplies after review, and a missing one names its action's version change; a request's body is the field its RPC
  * maps; its requests carry their Discovery route evidence and the generation drafts' checks.
  */
+/**
+ * `result_fields` of a GAQL search (R2.5 M5, owner friction F7a, 2026-11-30: the first read of a Performance Max asset group was 82 KB): the paths are GAQL field
+ * paths as the query writes them (`asset_group_asset.field_type`), projected per row in the camelCase Google answers with. A path the query does not select
+ * (nor a part or a child of one that it does) is refused by name with what the query selects, instead of projecting every row to nothing. The projection only ever
+ * removes fields: the full result is never larger than it was.
+ */
+function googleResultFields(draft: CompileDraft, input: JsonObject): JsonObject | undefined {
+  const query = obj(draft.body) ? draft.body.query : undefined;
+  if (
+    !Array.isArray(input.result_fields) ||
+    !/googleAds:search(?:Stream)?$/.test(draft.route) ||
+    typeof query !== 'string'
+  )
+    return undefined;
+  const select = /^\s*SELECT\s+(.+?)\s+FROM\s/is.exec(query)?.[1],
+    selected = select ? select.split(',').map(f => f.trim()) : [];
+  if (!selected.length || input.result_fields.some(f => typeof f !== 'string' || !f)) return undefined;
+  const camel = (path: string) =>
+    path
+      .split('.')
+      .map(p => p.replace(/_([a-z])/g, (_m, c: string) => c.toUpperCase()))
+      .join('.');
+  const fields = (input.result_fields as string[]).map(f => {
+    const path = f.split('.').map(snake).join('.');
+    if (!selected.some(s => s === path || s.startsWith(path + '.') || path.startsWith(s + '.')))
+      throw new MirrorError(
+        'INVALID_PARAMETER',
+        'result_fields names ' +
+          f +
+          ', which the query does not select. The query selects: ' +
+          selected.join(', ') +
+          '.',
+        {field: 'result_fields', path: f, selected},
+      );
+    return camel(path);
+  });
+  // The same controls the compiler made from the paths as sent (it validated max_items and compact), with the paths in Google's spelling.
+  return {
+    responseControls: {
+      fields,
+      ...(input.max_items !== undefined ? {maxItems: input.max_items} : {}),
+      compact: input.compact === true,
+    },
+  };
+}
 const googleAdsCompile: CompileHooks = Object.freeze({
   legacy: adaptGoogleLegacy,
   accountValues(values: JsonObject, accountId: string) {
@@ -690,13 +735,13 @@ const googleAdsCompile: CompileHooks = Object.freeze({
       );
     },
   }),
-  request(draft: CompileDraft, _input: JsonObject, registry: Registry) {
+  request(draft: CompileDraft, input: JsonObject, registry: Registry) {
     const desc = registry.data.descriptions[draft.gateway + '/' + draft.action.name];
     if (desc?.body_mapping && desc.body_mapping !== '*')
       draft.body = plain(draft.body)[desc.body_mapping] ?? draft.body;
     // R2.5 M3, G4a: a tree create that omits its listing source is a retail one; the default is in the compiled body.
     draft.body = withDefaultListingSource(draft.route, draft.body);
-    return undefined;
+    return googleResultFields(draft, input);
   },
   beforeJob: (plan: CompiledRequest) => googleGenerationPlan(googleContractEvidence(plan)),
 });

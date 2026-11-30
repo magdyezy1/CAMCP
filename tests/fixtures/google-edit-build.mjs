@@ -83,6 +83,13 @@ export function editCustomer({
         return Response.json({results: [{customer: {id: account, currencyCode: 'USD', timeZone: 'UTC'}}]});
       const from = / FROM ([a-z_]+)/.exec(q)[1],
         names = [...q.matchAll(/'(customers\/[^']+)'/g)].map(m => m[1]);
+      // The live links of an asset group (the status filter of the query: ENABLED or PAUSED).
+      if (from === 'asset_group_asset')
+        return Response.json({
+          results: Object.values(table.asset_group_asset ?? {})
+            .filter(r => names.includes(r.asset_group) && ['ENABLED', 'PAUSED'].includes(r.status))
+            .map(r => ({assetGroupAsset: r})),
+        });
       return Response.json({
         results: names
           .filter(n => table[from]?.[n])
@@ -92,6 +99,8 @@ export function editCustomer({
               [camel(from)]: row,
               // An ad group is read with its campaign's status beside it.
               ...(from === 'ad_group' ? {campaign: {status: table.campaign?.[row.campaign]?.status}} : {}),
+              // An asset group is read with its campaign (channel, status, brand guideline mode).
+              ...(from === 'asset_group' ? {campaign: table.campaign?.[row.campaign] ?? {}} : {}),
             };
           }),
       });
@@ -119,7 +128,38 @@ export function editCustomer({
         {error: {code: 400, status: 'INVALID_ARGUMENT', message: 'Request contains an invalid argument.'}},
         {status: 400},
       );
+    const temps = new Map();
     const responses = body.mutate_operations.map(op => {
+      // An asset group edit: text assets, links to create and links to remove (F5).
+      if (op.asset_operation) {
+        const name = at('assets', next++);
+        table.asset ??= {};
+        table.asset[name] = {resource_name: name, type: 'TEXT', text_asset: op.asset_operation.create.text_asset};
+        temps.set(op.asset_operation.create.resource_name, name);
+        return {assetResult: {resourceName: name}};
+      }
+      if (op.asset_group_asset_operation) {
+        const inner = op.asset_group_asset_operation;
+        table.asset_group_asset ??= {};
+        if (inner.remove) {
+          delete table.asset_group_asset[inner.remove];
+          return {assetGroupAssetResult: {resourceName: inner.remove}};
+        }
+        const asset = temps.get(inner.create.asset) ?? inner.create.asset,
+          name = at(
+            'assetGroupAssets',
+            inner.create.asset_group.split('/').at(-1) + '~' + asset.split('/').at(-1) + '~' + inner.create.field_type,
+          );
+        table.asset_group_asset[name] = {
+          resource_name: name,
+          asset_group: inner.create.asset_group,
+          asset,
+          field_type: inner.create.field_type,
+          status: 'ENABLED',
+          source: 'ADVERTISER',
+        };
+        return {assetGroupAssetResult: {resourceName: name}};
+      }
       const key = Object.keys(op)[0],
         [, resource, result] = keys[key],
         inner = op[key],
@@ -214,3 +254,66 @@ export const campaignName = i => at('campaigns', 2000 + i),
   budgetName = i => at('campaignBudgets', 1000 + i),
   adGroupName = i => at('adGroups', 3000 + i),
   adName = i => at('adGroupAds', 3000 + i + '~' + (4000 + i));
+/**
+ * A Performance Max campaign (`status`) with one asset group (`groupStatus`) that links `headlines` headlines and the other minimums: 2 descriptions, a long
+ * headline, a business name, a marketing image, a square image and a logo (asset 7001 to 7003 are the images, which exist). Names are synthetic.
+ */
+export function pmaxGroup({headlines = 3, status = 'PAUSED', groupStatus = 'ENABLED'} = {}) {
+  const group = at('assetGroups', 5000),
+    links = {},
+    assets = {};
+  const link = (field, n, type = 'TEXT') => {
+    const asset = at('assets', 6000 + n + field.length * 100),
+      name = at('assetGroupAssets', '5000~' + (6000 + n + field.length * 100) + '~' + field);
+    assets[asset] = {resource_name: asset, type, ...(type === 'TEXT' ? {text_asset: {text: field + ' ' + n}} : {})};
+    links[name] = {
+      resource_name: name,
+      asset_group: group,
+      asset,
+      field_type: field,
+      status: 'ENABLED',
+      source: 'ADVERTISER',
+    };
+    return name;
+  };
+  const headlineLinks = Array.from({length: headlines}, (_, i) => link('HEADLINE', i + 1));
+  for (const [field, n, type] of [
+    ['DESCRIPTION', 1, 'TEXT'],
+    ['DESCRIPTION', 2, 'TEXT'],
+    ['LONG_HEADLINE', 1, 'TEXT'],
+    ['BUSINESS_NAME', 1, 'TEXT'],
+    ['MARKETING_IMAGE', 1, 'IMAGE'],
+    ['SQUARE_MARKETING_IMAGE', 1, 'IMAGE'],
+    ['LOGO', 1, 'IMAGE'],
+  ])
+    link(field, n, type);
+  // The assets a swap may link without creating them: an existing text asset and an image.
+  assets[at('assets', 7001)] = {resource_name: at('assets', 7001), type: 'TEXT', text_asset: {text: 'Spare'}};
+  return {
+    group,
+    headlineLinks,
+    rows: {
+      campaign: {
+        [at('campaigns', 4000)]: {
+          resource_name: at('campaigns', 4000),
+          name: 'PMax',
+          status,
+          advertising_channel_type: 'PERFORMANCE_MAX',
+          brand_guidelines_enabled: false,
+        },
+      },
+      asset_group: {
+        [group]: {resource_name: group, name: 'Group', status: groupStatus, campaign: at('campaigns', 4000)},
+      },
+      asset_group_asset: links,
+      asset: assets,
+    },
+  };
+}
+export const newAsset = (n, text) => ({
+  asset_operation: {create: {resource_name: at('assets', -n), text_asset: {text}}},
+});
+export const linkTo = (group, asset, field_type) => ({
+  asset_group_asset_operation: {create: {asset_group: group, asset, field_type}},
+});
+export const unlink = name => ({asset_group_asset_operation: {remove: name}});
