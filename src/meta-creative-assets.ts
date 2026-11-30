@@ -403,6 +403,22 @@ export function validateMetaProductSetCreative(body: JsonObject): void {
       invalid('object_story_spec.template_data.' + key, key + ' is true or false.');
   if (td.image_hash !== undefined) imageHash(td.image_hash, 'object_story_spec.template_data.image_hash');
   if (td.picture !== undefined) https(td.picture, 'object_story_spec.template_data.picture');
+  // Every other accepted field is value-checked here, so none passes by its name alone (lead review S2-3).
+  const tdAt = 'object_story_spec.template_data.';
+  for (const key of ['page_welcome_message', 'ad_context']) if (td[key] !== undefined) text(td[key], tdAt + key);
+  if (td.additional_image_index !== undefined && !integer(td.additional_image_index, 0, 100))
+    invalid(tdAt + 'additional_image_index', 'additional_image_index is a whole number from 0 to 100.');
+  if (td.use_flexible_image_aspect_ratio !== undefined && typeof td.use_flexible_image_aspect_ratio !== 'boolean')
+    invalid(tdAt + 'use_flexible_image_aspect_ratio', 'use_flexible_image_aspect_ratio is true or false.');
+  if (td.format_option !== undefined && !metaFormatOptions.includes(td.format_option as string))
+    invalid(tdAt + 'format_option', 'format_option is one of Meta’s values.', {allowed: metaFormatOptions});
+  if (td.attachment_style !== undefined && !/^[a-z_]{1,32}$/.test(String(td.attachment_style)))
+    invalid(tdAt + 'attachment_style', 'attachment_style is a lowercase enum value.');
+  for (const key of ['retailer_item_ids', 'preferred_image_tags', 'preferred_video_tags'])
+    if (td[key] !== undefined) stringList(td[key], tdAt + key, 100);
+  if (td.image_crops !== undefined) imageCrops(td.image_crops, tdAt + 'image_crops');
+  if (td.image_layer_specs !== undefined) imageLayers(td.image_layer_specs, tdAt + 'image_layer_specs');
+  if (td.static_fallback_spec !== undefined) staticFallback(td.static_fallback_spec, tdAt + 'static_fallback_spec');
   if (td.child_attachments !== undefined) {
     const at = 'object_story_spec.template_data.child_attachments',
       cards = td.child_attachments;
@@ -422,6 +438,7 @@ export function validateMetaProductSetCreative(body: JsonObject): void {
       if (card.video_id !== undefined && !numeric(card.video_id))
         invalid(here + '.video_id', 'Use the video ID from this ad account’s library, as text.');
       if (card.image_hash !== undefined) imageHash(card.image_hash, here + '.image_hash');
+      if (card.image_crops !== undefined) imageCrops(card.image_crops, here + '.image_crops');
       if (card.picture !== undefined) https(card.picture, here + '.picture');
       if (card.link !== undefined) https(card.link, here + '.link');
       for (const key of ['name', 'description', 'caption'])
@@ -441,35 +458,253 @@ export function validateMetaProductSetCreative(body: JsonObject): void {
  * lead review 2026-11-30). The image hashes, videos and product sets in a card are read against the account at review.
  */
 export const metaTemplateUncheckedIdKeys: readonly string[] = Object.freeze([
+  // Another identity: a sponsor Page, an event, an offer.
   'branded_content_shared_to_sponsor_status',
   'branded_content_sponsor_page_id',
   'branded_content_sponsor_relationship',
   'event_id',
   'offer_id',
+  // Nested objects whose IDs (video, Page, Instagram account, app, element) no ownership read covers yet (lead review S1/S2-3):
+  // customization_rules_spec (video_id, template_url_spec), app_link_spec (app_store_id, url), collection_thumbnails
+  // (element_id), image_overlay_spec (page_id), post_click_configuration (instagram_user_id). sponsorship_info is not a
+  // field of SDK 26.0.2 and shows another brand's name and image.
+  'customization_rules_spec',
+  'app_link_spec',
+  'collection_thumbnails',
+  'image_overlay_spec',
+  'post_click_configuration',
+  'sponsorship_info',
 ]);
 export const metaChildUncheckedIdKeys: readonly string[] = Object.freeze(['caption_ids', 'referral_id']);
+const metaFormatOptions = [
+  'carousel_ar_effects',
+  'carousel_images_multi_items',
+  'carousel_images_single_item',
+  'carousel_slideshows',
+  'collection_video',
+  'single_image',
+];
+/** AdCreativeLinkDataImageLayerSpec (SDK 26.0.2 adcreativelinkdataimagelayerspec.py), without `content`, an opaque Object. */
+const metaImageLayerKeys = [
+  'blending_mode',
+  'frame_auto_show_enroll_status',
+  'frame_image_hash',
+  'frame_source',
+  'image_source',
+  'layer_type',
+  'opacity',
+  'overlay_position',
+  'overlay_shape',
+  'scale',
+  'shape_color',
+  'text_color',
+  'text_font',
+];
+/** AdCreativeStaticFallbackSpec (SDK 26.0.2 adcreativestaticfallbackspec.py). */
+const metaStaticFallbackKeys = ['call_to_action', 'description', 'image_hash', 'link', 'message', 'name'];
+const integer = (v: unknown, min: number, max: number) =>
+  Number.isInteger(v) && (v as number) >= min && (v as number) <= max;
+const stringList = (value: unknown, field: string, max: number) => {
+  if (
+    !Array.isArray(value) ||
+    !value.length ||
+    value.length > max ||
+    value.some(v => typeof v !== 'string' || !/^[^\u0000-\u001f]{1,100}$/.test(v))
+  )
+    invalid(field, field + ' lists 1 to ' + max + ' texts of at most 100 characters.');
+};
+/** AdsImageCrops: {"<w>x<h>": [[x, y], [x, y]]} (Meta's image crops reference). */
+function imageCrops(value: unknown, field: string): void {
+  if (!isObject(value) || !Object.keys(value).length || Object.keys(value).length > 10)
+    invalid(field, 'image_crops is {"<width>x<height>": [[x, y], [x, y]]}.');
+  for (const [key, box] of Object.entries(value as JsonObject))
+    if (
+      !/^\d{1,4}x\d{1,4}$/.test(key) ||
+      !Array.isArray(box) ||
+      box.length !== 2 ||
+      box.some(point => !Array.isArray(point) || point.length !== 2 || point.some(n => !integer(n, 0, 20000)))
+    )
+      invalid(field + '.' + key, 'image_crops is {"<width>x<height>": [[x, y], [x, y]]}.');
+}
+function imageLayers(value: unknown, field: string): void {
+  if (!Array.isArray(value) || !value.length || value.length > 10) invalid(field, field + ' lists 1 to 10 layers.');
+  (value as unknown[]).forEach((item, i) => {
+    const at = field + '[' + i + ']';
+    if (!isObject(item)) invalid(at, 'Each layer is a native object.');
+    const layer = item as JsonObject;
+    unsupported(
+      Object.keys(layer)
+        .filter(key => !metaImageLayerKeys.includes(key))
+        .map(key => at + '.' + key),
+      metaImageLayerKeys,
+      at,
+    );
+    // The frame image is read against the account at review (metaCreativeAssetIds).
+    if (layer.frame_image_hash !== undefined) imageHash(layer.frame_image_hash, at + '.frame_image_hash');
+    for (const key of [
+      'blending_mode',
+      'frame_source',
+      'image_source',
+      'layer_type',
+      'overlay_position',
+      'overlay_shape',
+      'text_font',
+    ])
+      if (layer[key] !== undefined && !/^[a-z][a-z0-9_]{0,63}$/.test(String(layer[key])))
+        invalid(at + '.' + key, key + ' is a lowercase enum value.');
+    for (const key of ['opacity', 'scale'])
+      if (layer[key] !== undefined && !integer(layer[key], 0, 1000))
+        invalid(at + '.' + key, key + ' is a whole number.');
+    for (const key of ['shape_color', 'text_color'])
+      if (layer[key] !== undefined && !/^#?[0-9A-Fa-f]{3,8}$/.test(String(layer[key])))
+        invalid(at + '.' + key, key + ' is a hex colour.');
+    if (
+      layer.frame_auto_show_enroll_status !== undefined &&
+      !['OPT_IN', 'OPT_OUT'].includes(String(layer.frame_auto_show_enroll_status))
+    )
+      invalid(at + '.frame_auto_show_enroll_status', 'enroll status is OPT_IN or OPT_OUT.');
+  });
+}
+function staticFallback(value: unknown, field: string): void {
+  if (!isObject(value)) invalid(field, 'static_fallback_spec must be a native object.');
+  const s = value as JsonObject;
+  unsupported(
+    Object.keys(s)
+      .filter(key => !metaStaticFallbackKeys.includes(key))
+      .map(key => field + '.' + key),
+    metaStaticFallbackKeys,
+    field,
+  );
+  if (s.image_hash !== undefined) imageHash(s.image_hash, field + '.image_hash');
+  if (s.link !== undefined) https(s.link, field + '.link');
+  for (const key of ['message', 'name', 'description']) if (s[key] !== undefined) text(s[key], field + '.' + key);
+  // The same call to action as the card's: {type, value: {link}} with an https link, never a Page, form or app.
+  if (s.call_to_action !== undefined) callToAction(s.call_to_action, field + '.call_to_action');
+}
 /**
- * creative_sourcing_spec has 12 documented fields (Meta's AdCreativeSourcingSpec reference,
- * https://developers.facebook.com/docs/marketing-api/reference/ad-creative-sourcing-spec/). Only associated_product_set_id is
- * qualified: its set is read against the account's business at review (like product_set_id). The other 11 each hold nested
- * objects, URLs or IDs of their own and are refused by path until each has its own check. Meta's SDK 26.0.2
- * AdCreativeContextualMultiAds has one field, enroll_status (adcreativecontextualmultiads.py).
+ * An undocumented sub-spec (every sub-type of creative_sourcing_spec is typed Object in SDK 26.0.2, and 9 have no reference
+ * page): lowercase keys, depth 4 or less, 50 leaves or fewer, and every leaf a boolean, a small whole number, an
+ * enum-shaped string or an https URL. Anything else, an ID-shaped string above all, is refused with its path
+ * (lead review 2026-11-30, the opaque-spec rule).
  */
-export const metaSourcingSpecKeys: readonly string[] = Object.freeze(['associated_product_set_id']);
+function opaqueSpec(value: unknown, field: string): void {
+  let leaves = 0;
+  const walk = (v: unknown, at: string, depth: number): void => {
+    if (depth > 4) invalid(at, at + ' is nested deeper than 4 levels.');
+    if (Array.isArray(v)) return v.forEach((x, i) => walk(x, at + '[' + i + ']', depth + 1));
+    if (isObject(v)) {
+      for (const [key, x] of Object.entries(v)) {
+        if (!/^[a-z][a-z0-9_]{0,63}$/.test(key)) invalid(at + '.' + key, 'Use a lowercase field name.');
+        walk(x, at + '.' + key, depth + 1);
+      }
+      return;
+    }
+    if (++leaves > 50) invalid(field, field + ' has more than 50 values.');
+    if (typeof v === 'boolean' || integer(v, 0, 10000)) return;
+    if (typeof v === 'string' && /^[A-Z][A-Z0-9_]{0,63}$/.test(v)) return;
+    if (typeof v === 'string' && /^[a-z][a-z0-9+.-]*:/i.test(v)) return https(v, at);
+    invalid(
+      at,
+      'Only true or false, a small whole number, an enum such as OPT_IN, or an https URL; an ID is checked only where its field is qualified.',
+    );
+  };
+  walk(value, field, 0);
+}
+const metaOpaqueSourcingKeys = [
+  'ad_extensions_relevancy_spec',
+  'destination_screenshot_spec',
+  'dynamic_site_links_spec',
+  'intent',
+  'pca_spec',
+  'site_links_data_consented',
+  'website_media_spec',
+  'website_summary_spec',
+  // SDK 26.0.2 only (adcreativesourcingspec.py), typed Object:
+  'brand',
+  'featured_offering_spec',
+  'ncs_testimonial',
+];
+const metaSiteLinkKeys = [
+  'is_site_link_sticky',
+  'site_link_image_hash',
+  'site_link_image_url',
+  'site_link_title',
+  'site_link_url',
+];
+/**
+ * creative_sourcing_spec (Meta's AdCreativeSourcingSpec reference,
+ * https://developers.facebook.com/docs/marketing-api/reference/ad-creative-sourcing-spec/, and SDK 26.0.2
+ * adcreativesourcingspec.py, 19 fields). Per field:
+ * - associated_product_set_id: read against the account's business at review (like product_set_id).
+ * - site_links_spec (AdCreativeSiteLinksSpec): its image hash is read against the account, URLs are https, the title is text;
+ *   site_link_hash is Meta-computed and refused (metaCreativeCopyBody strips it).
+ * - duplication_source: an enum-shaped string. selected_video_id: read against the account's videos. source_url: https.
+ * - the sub-specs above: the opaque-spec rule. enable_social_feedback_preservation: false only, since true could carry a
+ *   post's likes and comments into another creative.
+ * - product_media_metadata_spec (image_template_id of a catalog) and promotion_metadata_spec (an id): refused by path until
+ *   a read of the template or the promotion exists.
+ * Meta's SDK 26.0.2 AdCreativeContextualMultiAds has one field, enroll_status (adcreativecontextualmultiads.py).
+ */
+export const metaSourcingSpecKeys: readonly string[] = Object.freeze([
+  'associated_product_set_id',
+  'duplication_source',
+  'site_links_spec',
+  'selected_video_id',
+  'source_url',
+  'enable_social_feedback_preservation',
+  ...metaOpaqueSourcingKeys,
+]);
 export function validateMetaSourcingAndContextual(body: JsonObject): void {
   const spec = body.creative_sourcing_spec;
   if (spec !== undefined) {
     if (!isObject(spec)) invalid('creative_sourcing_spec', 'creative_sourcing_spec must be a native object.');
-    const s = spec as JsonObject;
+    const s = spec as JsonObject,
+      at = 'creative_sourcing_spec';
     unsupported(
       Object.keys(s)
         .filter(key => !metaSourcingSpecKeys.includes(key))
-        .map(key => 'creative_sourcing_spec.' + key),
+        .map(key => at + '.' + key),
       metaSourcingSpecKeys,
-      'creative_sourcing_spec',
+      at,
     );
     if (s.associated_product_set_id !== undefined && !numeric(s.associated_product_set_id))
-      invalid('creative_sourcing_spec.associated_product_set_id', 'Use the product set ID, as text.');
+      invalid(at + '.associated_product_set_id', 'Use the product set ID, as text.');
+    if (s.duplication_source !== undefined && !/^[A-Z][A-Z0-9_]{0,63}$/.test(String(s.duplication_source)))
+      invalid(at + '.duplication_source', 'duplication_source is an enum such as OPT_IN; an ID is refused.');
+    if (s.selected_video_id !== undefined && !numeric(s.selected_video_id))
+      invalid(at + '.selected_video_id', 'Use the video ID from this ad account’s library, as text.');
+    if (s.source_url !== undefined) https(s.source_url, at + '.source_url');
+    if (s.enable_social_feedback_preservation !== undefined && s.enable_social_feedback_preservation !== false)
+      invalid(
+        at + '.enable_social_feedback_preservation',
+        'enable_social_feedback_preservation true would carry a post’s likes and comments into this creative; only false is accepted.',
+      );
+    for (const key of metaOpaqueSourcingKeys) if (s[key] !== undefined) opaqueSpec(s[key], at + '.' + key);
+    if (s.site_links_spec !== undefined) {
+      const links = s.site_links_spec,
+        here = at + '.site_links_spec';
+      if (!Array.isArray(links) || !links.length || links.length > 50)
+        invalid(here, 'site_links_spec lists 1 to 50 site links.');
+      (links as unknown[]).forEach((item, i) => {
+        const one = here + '[' + i + ']';
+        if (!isObject(item)) invalid(one, 'Each site link is a native object.');
+        const link = item as JsonObject;
+        unsupported(
+          Object.keys(link)
+            .filter(key => !metaSiteLinkKeys.includes(key))
+            .map(key => one + '.' + key),
+          metaSiteLinkKeys,
+          one,
+        );
+        if (link.is_site_link_sticky !== undefined && typeof link.is_site_link_sticky !== 'boolean')
+          invalid(one + '.is_site_link_sticky', 'is_site_link_sticky is true or false.');
+        if (link.site_link_image_hash !== undefined)
+          imageHash(link.site_link_image_hash, one + '.site_link_image_hash');
+        for (const key of ['site_link_image_url', 'site_link_url'])
+          if (link[key] !== undefined) https(link[key], one + '.' + key);
+        if (link.site_link_title !== undefined) text(link.site_link_title, one + '.site_link_title');
+      });
+    }
   }
   const multi = body.contextual_multi_ads;
   if (multi !== undefined) {
@@ -486,28 +721,62 @@ export function validateMetaSourcingAndContextual(body: JsonObject): void {
       invalid('contextual_multi_ads.enroll_status', 'enroll_status is OPT_IN or OPT_OUT.');
   }
 }
-/** Every image hash, video ID and product set ID a creative names outside its asset_feed_spec's own lists, read at review. */
-export function metaCreativeAssetIds(body: JsonObject): {hashes: string[]; videos: string[]; sets: string[]} {
-  const feed = isObject(body.asset_feed_spec) ? metaFeedAssetIds(body.asset_feed_spec) : {hashes: [], videos: []},
+/**
+ * Every image hash, video ID and product set ID a creative names, each with the paths that name it, read against the
+ * account at review: `paths` is keyed "hash:<id>", "video:<id>" or "set:<id>" (the refusal names the exact path).
+ */
+export function metaCreativeAssetIds(body: JsonObject): {
+  hashes: string[];
+  videos: string[];
+  sets: string[];
+  paths: Record<string, string[]>;
+} {
+  const out = {
+    hashes: [] as string[],
+    videos: [] as string[],
+    sets: [] as string[],
+    paths: {} as Record<string, string[]>,
+  };
+  const add = (kind: 'hash' | 'video' | 'set', value: unknown, path: string) => {
+    if (value === undefined) return;
+    const id = String(value),
+      key = kind + ':' + id,
+      group = kind === 'hash' ? out.hashes : kind === 'video' ? out.videos : out.sets;
+    if (!group.includes(id)) group.push(id);
+    (out.paths[key] ??= []).push(path);
+  };
+  const feed = isObject(body.asset_feed_spec) ? body.asset_feed_spec : {},
     story = isObject(body.object_story_spec) ? body.object_story_spec : {},
     td = isObject(story.template_data) ? story.template_data : {},
-    cards = list(td.child_attachments),
-    hashes = [feed.hashes, [td.image_hash, ...cards.map(c => c.image_hash)]],
-    videos = [feed.videos, cards.map(c => c.video_id)],
-    sets = [
-      body.product_set_id,
-      td.boosted_product_set_id,
-      isObject(body.creative_sourcing_spec) ? body.creative_sourcing_spec.associated_product_set_id : undefined,
-    ];
-  const ids = (v: unknown[]) => [
-    ...new Set(
-      v
-        .flat()
-        .filter(x => x !== undefined)
-        .map(String),
-    ),
-  ];
-  return {hashes: ids(hashes), videos: ids(videos), sets: ids(sets)};
+    at = 'object_story_spec.template_data',
+    sourcing = isObject(body.creative_sourcing_spec) ? body.creative_sourcing_spec : {};
+  (Array.isArray(feed.images) ? feed.images : []).forEach(
+    (x, i) => isObject(x) && add('hash', x.hash, 'asset_feed_spec.images[' + i + '].hash'),
+  );
+  (Array.isArray(feed.videos) ? feed.videos : []).forEach(
+    (x, i) => isObject(x) && add('video', x.video_id, 'asset_feed_spec.videos[' + i + '].video_id'),
+  );
+  add('hash', td.image_hash, at + '.image_hash');
+  (Array.isArray(td.child_attachments) ? td.child_attachments : []).forEach((c, i) => {
+    if (!isObject(c)) return;
+    add('hash', c.image_hash, at + '.child_attachments[' + i + '].image_hash');
+    add('video', c.video_id, at + '.child_attachments[' + i + '].video_id');
+  });
+  if (isObject(td.static_fallback_spec))
+    add('hash', td.static_fallback_spec.image_hash, at + '.static_fallback_spec.image_hash');
+  (Array.isArray(td.image_layer_specs) ? td.image_layer_specs : []).forEach(
+    (l, i) => isObject(l) && add('hash', l.frame_image_hash, at + '.image_layer_specs[' + i + '].frame_image_hash'),
+  );
+  (Array.isArray(sourcing.site_links_spec) ? sourcing.site_links_spec : []).forEach(
+    (l, i) =>
+      isObject(l) &&
+      add('hash', l.site_link_image_hash, 'creative_sourcing_spec.site_links_spec[' + i + '].site_link_image_hash'),
+  );
+  add('video', sourcing.selected_video_id, 'creative_sourcing_spec.selected_video_id');
+  add('set', body.product_set_id, 'product_set_id');
+  add('set', td.boosted_product_set_id, at + '.boosted_product_set_id');
+  add('set', sourcing.associated_product_set_id, 'creative_sourcing_spec.associated_product_set_id');
+  return out;
 }
 /** An asset_feed_spec of {optimization_type: FORMAT_AUTOMATION, ad_formats} with no asset list. */
 export const isFormatAutomationFeed = (feed: unknown): boolean =>

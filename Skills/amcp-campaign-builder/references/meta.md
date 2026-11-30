@@ -59,6 +59,15 @@ review of a new creative that chooses none says so (`creative_impact.creative_fe
   `degrees_of_freedom_spec`, `contextual_multi_ads` and `creative_sourcing_spec`. The code's list is
   `metaCreativeReadOnlyFields` in `src/creative-validation.ts`. A refused card field names its path, for example
   `object_story_spec.template_data.child_attachments[0].image_hash`.
+- **Nested ownership** (lead review 2026-11-30): every accepted field is value-checked or its IDs are read against the
+  account at review. Image hashes (card, `static_fallback_spec`, `image_layer_specs[].frame_image_hash`, site links),
+  videos (card `video_id`, `selected_video_id`) and product sets (`product_set_id`, `boosted_product_set_id`,
+  `creative_sourcing_spec.associated_product_set_id`) are read, and a missing one is refused with its own path. Refused
+  by path until each has a check: `customization_rules_spec`, `app_link_spec`, `collection_thumbnails`,
+  `image_overlay_spec`, `post_click_configuration`, `sponsorship_info`, the `branded_content_*` fields, `event_id`,
+  `offer_id`, a card's `referral_id` and `caption_ids`, and `creative_sourcing_spec.product_media_metadata_spec` and
+  `promotion_metadata_spec`. Calls to action carry an https `link` only. The asset-free `FORMAT_AUTOMATION` feed needs
+  `product_set_id`.
 - Verification reads the creative back and compares every choice. `provider_creative_features` in the check shows what
   Meta reports for the features the request left out (Meta's own setting). A read that leaves out
   `degrees_of_freedom_spec` is inconclusive with it in `unacknowledged_fields`, never verified.

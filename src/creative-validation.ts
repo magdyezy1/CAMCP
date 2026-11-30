@@ -40,11 +40,36 @@ export const metaCreativeReadOnlyFields = [
   'video_id',
   'created_time',
   'updated_time',
+  // The other AdCreative fields SDK 26.0.2 reads and create_ad_creative does not take (lead review S3-5).
+  'auto_update',
+  'call_to_action_type',
+  'enable_direct_install',
+  'collaborative_ads_lsb_image_bank_id',
+  'photo_album_source_object_story_id',
+  'link_deep_link_url',
+  'link_destination_display_url',
+  'messenger_sponsored_message',
+  'object_store_url',
+  'product_data',
 ];
+/** Fields Meta adds inside a nested spec of a read (a site link's computed hash). */
+const metaCreativeNestedReadOnly = ['site_link_hash'];
+const dropNested = (v: unknown): unknown =>
+  Array.isArray(v)
+    ? v.map(dropNested)
+    : v && typeof v === 'object'
+      ? Object.fromEntries(
+          Object.entries(v)
+            .filter(([k, x]) => x !== null && !metaCreativeNestedReadOnly.includes(k))
+            .map(([k, x]) => [k, dropNested(x)]),
+        )
+      : v;
 /** A creative read as a create body: the read without its read-only fields. A name keeps Meta's stored suffix; rename it. */
 export const metaCreativeCopyBody = (read: Record<string, unknown>) =>
   Object.fromEntries(
-    Object.entries(read).filter(([key, v]) => v !== null && !metaCreativeReadOnlyFields.includes(key)),
+    Object.entries(read)
+      .filter(([key, v]) => v !== null && !metaCreativeReadOnlyFields.includes(key))
+      .map(([key, v]) => [key, dropNested(v)]),
   );
 /**
  * The one destination a creative may choose (the owner's decision of 2026-09-29). Meta's v26.0 changelog

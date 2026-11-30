@@ -237,12 +237,13 @@ async function metaCreativeAssetState(
     feed = object(b.asset_feed_spec) ? b.asset_feed_spec : undefined,
     // Feed assets, intro-card images and videos, and every product set (product_set_id, boosted_product_set_id,
     // creative_sourcing_spec.associated_product_set_id) are read against the account (r25-meta-creative-contract).
-    {hashes, videos, sets} = metaCreativeAssetIds(b);
+    {hashes, videos, sets, paths} = metaCreativeAssetIds(b),
+    pathsOf = (kind: string, ids: string[]) => ids.flatMap(id => paths[kind + ':' + id] ?? []);
   if (!feed && !hashes.length && !videos.length && !sets.length) return undefined;
   const account = p.path.replace(/\/adcreatives$/, ''),
     at = (path: string, query: JsonObject): CompiledRequest => ({...base, path, query}),
     node = (id: string) => p.path.replace(/\/act_[0-9]+\/adcreatives$/, '/' + id),
-    missing = (type: string, ids: string[], field: string) =>
+    missing = (type: string, ids: string[], fields: string[]) =>
       new MirrorError(
         'CAMPAIGN_PREREQUISITE_REQUIRED',
         'The selected account did not return ' +
@@ -250,7 +251,7 @@ async function metaCreativeAssetState(
           '. Use ' +
           type +
           ' IDs from this ad account.',
-        {asset_type: type, asset_ids: ids, account_id: p.accountId, missing_fields: [field]},
+        {asset_type: type, asset_ids: ids, account_id: p.accountId, missing_fields: fields},
       );
   const state: JsonObject = {};
   {
@@ -267,8 +268,7 @@ async function metaCreativeAssetState(
             .map((row: JsonObject) => String(row.hash)),
         );
       const absent = hashes.filter(h => !found.has(h));
-      if (absent.length)
-        throw missing('Meta image', absent, feed ? 'asset_feed_spec.images' : 'object_story_spec.template_data');
+      if (absent.length) throw missing('Meta image', absent, pathsOf('hash', absent));
       state.image_hashes = [...hashes].sort();
     }
     if (videos.length) {
@@ -276,17 +276,13 @@ async function metaCreativeAssetState(
         videos.every(id => r.some(row => row.id === id)),
       );
       const absent = videos.filter(id => !rows.some(row => row.id === id));
-      if (absent.length)
-        throw missing('Meta video', absent, feed ? 'asset_feed_spec.videos' : 'object_story_spec.template_data');
+      if (absent.length) throw missing('Meta video', absent, pathsOf('video', absent));
       state.video_ids = [...videos].sort();
     }
   }
   const related: JsonObject[] = [];
   for (const id of sets) {
-    const field =
-      id === String(b.product_set_id)
-        ? 'product_set_id'
-        : 'object_story_spec.template_data.boosted_product_set_id or creative_sourcing_spec.associated_product_set_id';
+    const field = paths['set:' + id]![0]!; // the exact path that names this set (product_set_id comes first)
     const row = await get(at(node(id), {fields: 'id,product_catalog{id}'})).catch(e => {
         // Graph 100/33 on this read: the set does not exist for this login (Meta's error reference: `Unsupported post request`;
         // r25-fr-meta-fix C, 2026-11-29). Any other error stays Meta's own.

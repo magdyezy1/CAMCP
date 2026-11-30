@@ -143,8 +143,8 @@ test('creative_sourcing_spec and contextual_multi_ads take only their documented
   const {id, account_id, status, effective_object_story_id, thumbnail_url, object_story_id, ...rest} = read();
   assertWriteShape(plan({...rest, creative_sourcing_spec: {associated_product_set_id: '777'}}));
   assertWriteShape(plan({...rest, contextual_multi_ads: {enroll_status: 'OPT_IN'}}));
-  // Documented by Meta but not qualified here (no ownership check for what they hold): refused with the path.
-  for (const key of ['source', 'duplication_source', 'site_links_spec', 'pca_spec'])
+  // An unknown key, and two documented fields with no read yet (a catalog image template, a promotion id): refused with the path.
+  for (const key of ['source', 'product_media_metadata_spec', 'promotion_metadata_spec'])
     refused(
       {...rest, creative_sourcing_spec: {[key]: 'x'}},
       e =>

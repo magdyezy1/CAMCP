@@ -21,13 +21,17 @@ import {
  * adds a feature, or the field, on its own. The review lists each choice; verification reads the creative back and
  * compares every listed choice, and reports what Meta shows for the features the request left out.
  *
- * Only the single features in metaCreativeFeatures are accepted: fields of AdCreativeFeaturesSpec in Meta's official
- * Python Business SDK at 26.0.2, the release that describes Graph API v26.0. tests/fixtures/meta-creative-features-sdk-v26.json
- * pins the list, and `node tools/meta-creative-features.mjs --source-dir <the 26.0.2 adobjects files>` checks it against
- * the SDK files and records their hashes. Feature names change between versions, so a request to another Graph API
- * version may not set degrees_of_freedom_spec. Bundles, catalog and shop features, feature customizations and the older
- * transformation fields of degrees_of_freedom_spec stay refused: each needs its own qualified contract.
+ * OPT_OUT is accepted for any lowercase feature name (owner friction F2, 2026-11-30). OPT_IN changes what the ad shows, so
+ * it needs a name in metaCreativeOptInFeatures: the fields of AdCreativeFeaturesSpec in Meta's official Python Business SDK
+ * at 26.0.2, the release that describes Graph API v26.0 (bundles included). metaCreativeFeatures is the 16 reviewed single
+ * features the evidence tool pins. tests/fixtures/meta-creative-features-sdk-v26.json pins both lists, and
+ * `node tools/meta-creative-features.mjs --source-dir <the 26.0.2 adobjects files>` checks them against the SDK files and
+ * records their hashes. Feature names change between versions, so a request to another Graph API version may not set
+ * degrees_of_freedom_spec. Feature customizations and the older transformation fields of degrees_of_freedom_spec stay
+ * refused: each needs its own qualified contract. dynamic_partner_content (SDK only, may show partner content) is an
+ * OPT_IN the owner decides on.
  */
+const maxOptOutNames = 200;
 export const metaCreativeFeatureSdkTag = '26.0.2';
 const reviewedVersion = 26;
 export const metaCreativeFeatures: readonly string[] = Object.freeze([
@@ -96,7 +100,8 @@ function choices(value: unknown): JsonObject | undefined {
 
 /**
  * The creative contract's check of degrees_of_freedom_spec: only creative_features_spec, only at Graph API v26.0, only
- * reviewed single features, and for each an explicit enroll_status of OPT_IN or OPT_OUT and nothing else.
+ * an OPT_IN only for a name of the SDK release (any lowercase name for OPT_OUT, at most maxOptOutNames in all), and for each
+ * an explicit enroll_status of OPT_IN or OPT_OUT and nothing else.
  */
 export function validateMetaCreativeFeatures(value: unknown, path?: string): void {
   if (value === undefined) return;
@@ -128,7 +133,13 @@ export function validateMetaCreativeFeatures(value: unknown, path?: string): voi
     throw new MirrorError(
       'WRITE_CONTRACT_UNAVAILABLE',
       'creative_features_spec names at least one Advantage+ creative feature, each with its own enroll_status.',
-      {field, supported_features: [...metaCreativeFeatures]},
+      {field, supported_features: [...metaCreativeOptInFeatures]},
+    );
+  if (Object.keys(features).length > maxOptOutNames)
+    throw new MirrorError(
+      'WRITE_CONTRACT_UNAVAILABLE',
+      'creative_features_spec lists at most ' + maxOptOutNames + ' features.',
+      {field, limit: maxOptOutNames},
     );
   // OPT_OUT needs no list: Meta's answer decides (owner friction F2, 2026-11-30). Only OPT_IN, which changes what the ad
   // shows, must name a feature of the pinned SDK release.
@@ -223,9 +234,36 @@ export function metaCreativeImpact(plan: CompiledRequest, state: unknown[] = [])
     rows = isObject(body.asset_feed_spec) ? metaPlacementAssets(body.asset_feed_spec) : undefined,
     uncovered = isObject(body.asset_feed_spec) ? metaUncoveredPlacements(body.asset_feed_spec) : [];
   const base = features ? {...(shop ?? {provider: 'meta'}), creative_features: features} : shop;
+  // The other sets the creative shows (boosted_product_set_id, creative_sourcing_spec.associated_product_set_id) and an
+  // OPT_IN to contextual multi-advertiser ads, named in the review (lead review S2-2, S3-7).
+  const own = state[1],
+    source = isObject(own) && isObject(own.creative_source) ? own.creative_source : {},
+    assets = isObject(source.assets) ? source.assets : {},
+    others = Array.isArray(assets.related_product_sets) ? assets.related_product_sets.filter(isObject) : [],
+    extra: JsonObject = {
+      ...(others.length
+        ? {
+            related_product_sets: others.map(set => ({
+              product_set_id: set.id,
+              note: isObject(set.shared_in)
+                ? 'Its catalog is shared in: it belongs to business ' +
+                  String(set.shared_in.owner ?? 'unknown') +
+                  ', not to the ad account’s business.'
+                : 'Read as belonging to a catalog of the ad account’s business.',
+            })),
+          }
+        : {}),
+      ...(isObject(body.contextual_multi_ads) && body.contextual_multi_ads.enroll_status === 'OPT_IN'
+        ? {
+            contextual_multi_ads:
+              'OPT_IN enrols this ad in contextual multi-advertiser ads, which show it with ads of other advertisers.',
+          }
+        : {}),
+    };
   if (rows)
     return {
       ...(base ?? {provider: 'meta'}),
+      ...extra,
       placement_assets: rows,
       placement_note:
         'Each rule shows its assets on the placements it lists. Feed placements show a 1:1 image best and Stories and Reels 9:16; the ratio_hint is advice, not a check.',
@@ -239,12 +277,11 @@ export function metaCreativeImpact(plan: CompiledRequest, state: unknown[] = [])
     };
   if (body.product_set_id !== undefined) {
     // The set's catalog, when it is shared in with the account's business: the state names the owning business (r25-meta-catalog-writes).
-    const own = state[1],
-      source = isObject(own) && isObject(own.creative_source) ? own.creative_source : {},
-      set = isObject(source.assets) && isObject(source.assets.product_set) ? source.assets.product_set : {},
+    const set = isObject(assets.product_set) ? assets.product_set : {},
       shared = isObject(set.shared_in) ? set.shared_in : undefined;
     return {
       ...(base ?? {provider: 'meta'}),
+      ...extra,
       catalog_creative: {
         product_set_id: body.product_set_id,
         note: shared
@@ -256,7 +293,7 @@ export function metaCreativeImpact(plan: CompiledRequest, state: unknown[] = [])
       },
     };
   }
-  return base;
+  return Object.keys(extra).length ? {...(base ?? {provider: 'meta'}), ...extra} : base;
 }
 
 /**
@@ -327,6 +364,13 @@ export function validateMetaCreative(body: JsonObject, path?: string) {
       : {};
   if (body.asset_feed_spec !== undefined) {
     validateMetaAssetFeedSpec(body.asset_feed_spec);
+    // The asset-free format-automation feed shows the products of a catalog: without a set it is a creative with no content.
+    if (isFormatAutomationFeed(body.asset_feed_spec) && body.product_set_id === undefined)
+      throw new MirrorError(
+        'CREATIVE_INPUT_REQUIRED',
+        'An asset_feed_spec of {optimization_type: FORMAT_AUTOMATION, ad_formats} needs the product_set_id it shows.',
+        {field: 'product_set_id'},
+      );
     // The Page (and Instagram account) identify the advertiser; the content is the spec's, never also a story or a post.
     if (
       body.object_story_id !== undefined ||
