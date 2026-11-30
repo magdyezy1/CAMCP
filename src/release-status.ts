@@ -111,7 +111,13 @@ export function createReleaseStatus({
   root = process.cwd(),
   clock = Date.now,
   intervalMs = 10000,
-}: {root?: string; clock?: () => number; intervalMs?: number} = {}): () => Promise<ReleaseStatus> {
+  verifyTimeoutMs,
+}: {
+  root?: string;
+  clock?: () => number;
+  intervalMs?: number;
+  verifyTimeoutMs?: number;
+} = {}): () => Promise<ReleaseStatus> {
   if (!Number.isSafeInteger(intervalMs) || intervalMs < 1000 || intervalMs > 300000)
     throw Error('INVALID_IDENTITY_INTERVAL');
   let last: {at: number; body: ReleaseStatus} | undefined, pending: Promise<ReleaseStatus> | undefined;
@@ -138,7 +144,10 @@ export function createReleaseStatus({
       try {
         const build = readBuildRecord(root);
         if (!build) return unavailable(at);
-        const runtime = await verifyPackagedRuntime(root);
+        const runtime = await verifyPackagedRuntime(
+          root,
+          verifyTimeoutMs === undefined ? {} : {timeoutMs: verifyTimeoutMs},
+        );
         if (!runtime) return unavailable(at);
         const same =
           build.sha256 === runtime.sha256 &&

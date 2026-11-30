@@ -6,6 +6,9 @@ import os from 'node:os';
 import {packagedIdentity} from '../dist/src/release-identity.js';
 import {readBuildRecord} from '../dist/src/release-status.js';
 import {createReleaseStatus} from '../dist/src/release-status.js';
+// H-FLAKE-1 (r25 m5-hygiene): the verification worker is given the longest deadline the API allows in these tests, so a gate that runs the suite at concurrency 8
+// does not turn a slow worker start into unavailable. Production keeps its 10 s default.
+const createReleaseStatus2 = (options = {}) => createReleaseStatus({verifyTimeoutMs: 30000, ...options});
 import {removeFixture, removeTestDirectory, removeTestPath} from '../dist/tests/temp.js';
 const temporary = () => fs.mkdtempSync(path.join(os.tmpdir(), 'amcp-status-'));
 // Retried, and logged rather than thrown: the gate's container step once failed here with an EPERM on the junction below
@@ -34,7 +37,7 @@ test('actual packaged bytes are verified independently of the reported build rev
   const {root, record} = fixture(temporary());
   let now = 0;
   try {
-    const status = createReleaseStatus({root, clock: () => now});
+    const status = createReleaseStatus2({root, clock: () => now});
     const initial = await status();
     assert.equal(initial.status, 'matches_build');
     assert.equal(initial.build.source_revision, 'a'.repeat(40));
@@ -69,7 +72,7 @@ test('malformed, oversized or private build records return only fixed unavailabl
     ]) {
       fs.writeFileSync(file, value);
       assert.equal(readBuildRecord(root), null);
-      const result = await createReleaseStatus({root, clock: () => 0})();
+      const result = await createReleaseStatus2({root, clock: () => 0})();
       assert.equal(result.status, 'unavailable');
       assert.equal(result.code, 'RELEASE_IDENTITY_UNAVAILABLE');
       assert.equal(result.build, null);
@@ -89,7 +92,7 @@ test('a valid-looking altered component cannot claim a runtime match from the ag
     const altered = structuredClone(record);
     altered.components[0].sha256 = 'f'.repeat(64);
     fs.writeFileSync(path.join(root, 'dist', 'release-identity.json'), JSON.stringify(altered));
-    const result = await createReleaseStatus({root, clock: () => 0})();
+    const result = await createReleaseStatus2({root, clock: () => 0})();
     assert.equal(result.status, 'payload_mismatch');
     assert.equal(result.build.sha256, result.runtime.sha256);
     assert.notEqual(result.build.components[0].sha256, result.runtime.components[0].sha256);
@@ -107,7 +110,7 @@ test('a junction replacing the metadata parent refuses without reading the exter
     fs.renameSync(link, original);
     fs.symlinkSync(external, link, 'junction');
     assert.equal(readBuildRecord(root), null);
-    const result = await createReleaseStatus({root, clock: () => 0})();
+    const result = await createReleaseStatus2({root, clock: () => 0})();
     assert.equal(result.status, 'unavailable');
     assert.ok(!JSON.stringify(result).includes('PRIVATE'));
   } finally {
@@ -118,7 +121,7 @@ test('a junction replacing the metadata parent refuses without reading the exter
 });
 test('invalid observation clock or refresh bounds cannot disclose arbitrary caller text', async () => {
   for (const intervalMs of [0, 999, 300001, 1.5, 'PRIVATE', NaN])
-    assert.throws(() => createReleaseStatus({intervalMs}), /INVALID_IDENTITY_INTERVAL/);
+    assert.throws(() => createReleaseStatus2({intervalMs}), /INVALID_IDENTITY_INTERVAL/);
   for (const clock of [
     () => NaN,
     () => Infinity,
@@ -126,7 +129,7 @@ test('invalid observation clock or refresh bounds cannot disclose arbitrary call
       throw Error('PRIVATE');
     },
   ]) {
-    const result = await createReleaseStatus({clock})();
+    const result = await createReleaseStatus2({clock})();
     assert.equal(result.status, 'unavailable');
     assert.equal(result.observed_at, null);
     assert.ok(!JSON.stringify(result).includes('PRIVATE'));
@@ -151,7 +154,7 @@ test('valid metadata field order does not change the independently verified iden
       schema_version: record.schema_version,
     };
     fs.writeFileSync(path.join(root, 'dist/release-identity.json'), JSON.stringify(reordered));
-    const result = await createReleaseStatus({root, clock: () => 0})();
+    const result = await createReleaseStatus2({root, clock: () => 0})();
     assert.equal(result.status, 'matches_build');
     assert.equal(result.runtime.sha256, record.sha256);
   } finally {
