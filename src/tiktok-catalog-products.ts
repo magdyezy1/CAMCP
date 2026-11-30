@@ -189,8 +189,8 @@ const idsOfBody = (b: JsonObject): string[] =>
 const routes: Record<string, Route> = {
   '/v1.3/catalog/product/upload/': {
     kind: 'upload',
-    operation: 'create',
-    entity: 'product upload',
+    operation: 'update',
+    entity: 'catalog products',
     allowed: ['bc_id', 'catalog_id', 'feed_id', 'products'],
     check: b => void checkProducts(b, true),
     reads: b => readsFor(b, idsOfBody(b)),
@@ -262,8 +262,8 @@ const routes: Record<string, Route> = {
   },
   '/v1.3/catalog/product/file/': {
     kind: 'file',
-    operation: 'create',
-    entity: 'product file upload',
+    operation: 'update',
+    entity: 'catalog products',
     allowed: ['bc_id', 'catalog_id', 'feed_id', 'file_url', 'update_mode'],
     check(b) {
       checkIds(b, code);

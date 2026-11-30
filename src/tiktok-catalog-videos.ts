@@ -84,8 +84,8 @@ const roles: Record<string, Role> = {
 const routes: Record<string, Route> = {
   '/v1.3/catalog/video/file/': {
     kind: 'upload',
-    operation: 'create',
-    entity: 'catalog video upload',
+    operation: 'update',
+    entity: 'catalog videos',
     allowed: ['bc_id', 'catalog_id', 'file_url', 'advertiser_ids'],
     check(b, p) {
       checkIds(b, code);

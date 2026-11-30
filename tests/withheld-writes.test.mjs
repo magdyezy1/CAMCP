@@ -63,10 +63,19 @@ const cases = [
   ],
   [
     'tiktok_native_action',
-    'tiktok_catalog_set_create',
-    {payload: {advertiser_id: '1', bc_id: '2', catalog_id: '3', product_set_name: 'Shoes'}},
-    // r25-m4b-catalogs: the 2026-09 reason (an unreadable portal) was stale; the pages are readable, the family is not built yet.
-    /Not built yet.*readable/,
+    'tiktok_catalog_set_upload',
+    {
+      payload: {
+        advertiser_id: '1',
+        bc_id: '2',
+        catalog_id: '3',
+        product_set_name: 'Shoes',
+        file: 'x',
+        file_signature: 'y',
+      },
+    },
+    // r25-m4b-catalogs: the 2026-09 reason (an unreadable portal) was stale; every catalog write but the multipart set upload has a family.
+    /multipart\/form-data/,
   ],
   [
     'google_ads_native_action',
@@ -96,8 +105,17 @@ const cases = [
   ],
   [
     'tiktok_native_action',
-    'tiktok_catalog_product_upload',
-    {payload: {advertiser_id: '1', bc_id: '2', catalog_id: '3', products: []}},
+    'tiktok_catalog_set_upload',
+    {
+      payload: {
+        advertiser_id: '1',
+        bc_id: '2',
+        catalog_id: '3',
+        product_set_name: 'Shoes',
+        file: 'x',
+        file_signature: 'y',
+      },
+    },
     /Catalog Manager/,
   ],
 ];
@@ -212,12 +230,18 @@ test('the remaining X, Meta, TikTok and LinkedIn candidates carry their reason',
   );
   // 40 since r25-m4b-smartpush (A2): tiktok_tt_video_authorize_apply and tiktok_tt_video_unbind have reviewed families, so they are no
   // longer blocked on evidence (42 before). 20 since r25-m4b-catalogs: the 20 catalog writes left this list (their 2026-09 reason, an unreadable
-  // portal, was stale): three have a reviewed family, and the other 17 say 'Not built yet' (checked below), so the 20 that remain are
+  // portal, was stale): nineteen have a reviewed family and the multipart set upload says why it is blocked (checked below), so the 20 that remain are
   // exactly the non-catalog rows this count held before.
   assert.equal(tiktok.length, 20, tiktok.map(r => r.action).join(' '));
-  const unbuilt = rows.filter(r => r.gateway === 'tiktok_native_action' && /^Not built yet/.test(r.reason ?? ''));
-  assert.equal(unbuilt.length, 17, unbuilt.map(r => r.action).join(' '));
-  assert.ok(unbuilt.every(r => r.action.startsWith('tiktok_catalog_') && r.status === 'blocked_write'));
+  // Every other catalog write has a reviewed family: only the multipart product set upload stays blocked, with its own reason.
+  const blocked = rows.filter(
+    r => r.gateway === 'tiktok_native_action' && r.action.startsWith('tiktok_catalog_') && r.status === 'blocked_write',
+  );
+  assert.deepEqual(
+    blocked.map(r => r.action),
+    ['tiktok_catalog_set_upload'],
+  );
+  assert.match(blocked[0].reason, /multipart\/form-data/);
   // The refusal says it too, before any request.
   const store = new Store(':memory:'),
     calls = [],

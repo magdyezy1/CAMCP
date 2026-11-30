@@ -124,10 +124,12 @@ test('the router is the one createWebsite built before the split, in every deplo
   // last of the shell pages in server/page-routes.ts, right after /oauth/consent). Merge B: both are in the merged
   // router, 99 + 2 and 86 + 2, measured on the merged recording. Package r25-ms-identity added the one layer of the
   // Microsoft domain verification file (route /.well-known/microsoft-identity-association.json, server/page-routes.ts),
-  // right after /.well-known/security.txt, in every shape: 101 + 1 and 88 + 1, measured on the live router.
-  assert.equal(fixture.shapes.writes_with_service.length, 102);
+  // right after /.well-known/security.txt, in every shape: 101 + 1 and 88 + 1, measured on the live router. Package r25-m4b-catalogs added
+  // the three routes of the Business Center and catalog bindings (server/resource-binding-routes.ts), after the connection
+  // routes, in every shape: 105 and 92.
+  assert.equal(fixture.shapes.writes_with_service.length, 105);
   assert.deepEqual(fixture.shapes.reads_with_service, fixture.shapes.writes_with_service);
-  assert.equal(fixture.shapes.reads_without_service.length, 89);
+  assert.equal(fixture.shapes.reads_without_service.length, 92);
   assert.equal(
     fixture.shapes.writes_with_service[
       fixture.shapes.writes_with_service.indexOf('route /favicon.ico get <anonymous>') + 1
