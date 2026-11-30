@@ -804,6 +804,17 @@ test('app_link_spec: the SDK keys and an app identity per item; javascript:, dat
     'CREATIVE_INPUT_REQUIRED',
     e => e.details.field === AL + '.ios[0].app_store_id',
   );
+  // An array would coerce to the same text with String(); it must be refused as not a string.
+  refused(
+    ios({app_store_id: ['123456789']}),
+    'CREATIVE_INPUT_REQUIRED',
+    e => e.details.field === AL + '.ios[0].app_store_id',
+  );
+  refused(
+    catalog({app_link_spec: {android: [{package: ['com.example.app']}]}}),
+    'CREATIVE_INPUT_REQUIRED',
+    e => e.details.field === AL + '.android[0].package',
+  );
   refused(
     ios({package: 'com.example.app'}),
     'WRITE_CONTRACT_UNAVAILABLE',
@@ -1000,7 +1011,8 @@ test('product_media_metadata_spec: image_template_id as a numeric string, only w
 
 test('opaque keys that look like an ID or a hash are refused at their path', () => {
   const at = 'creative_sourcing_spec.pca_spec.';
-  for (const key of ['abcdef0123456789abcdef0123456789', 'x123456789012'])
+  // The first key has no 6-digit run, so only the hex-run rule refuses it; the second only the digit-run rule.
+  for (const key of ['abcdefabcdefabcdefabcd', 'x123456789012'])
     refused(
       catalog({}, {creative_sourcing_spec: {pca_spec: {[key]: true}}}),
       'CREATIVE_INPUT_REQUIRED',
