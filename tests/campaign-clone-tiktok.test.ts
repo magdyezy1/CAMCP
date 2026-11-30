@@ -313,6 +313,40 @@ test('a TikTok clone of more than 200 steps is refused as before: its advice doe
   }
 });
 
+// r25-m5-engine: a plan holds 200 steps. The source is a campaign, and one ad group with its ad is two steps: 99 pairs are 201 steps (refused, naming 200), 98 are 199 (a plan).
+test('a TikTok clone of 201 steps is refused naming 200, and one of 199 steps becomes a plan', async () => {
+  for (const [pairs, steps] of [
+    [99, 201],
+    [98, 199],
+  ] as const) {
+    const x = setup();
+    try {
+      for (let i = 1; i <= pairs; i++) {
+        x.adgroups.set(String(400 + i), {...source.adgroup, adgroup_id: String(400 + i), adgroup_name: 'Group ' + i});
+        x.ads.set(String(500 + i), {
+          ...source.ad,
+          ad_id: String(500 + i),
+          adgroup_id: String(400 + i),
+          ad_name: 'Ad ' + i,
+        });
+      }
+      const r = await x.clone();
+      if (steps > 200) {
+        assertRefused(r, 'CLONE_SOURCE_TOO_LARGE', {writes: x.writes.length});
+        assert.equal(
+          r.error.message,
+          'The clone has 201 steps; a plan holds at most 200. Leave some out with changes.drop.',
+        );
+      } else {
+        assert.equal(r.success, true, JSON.stringify(r).slice(0, 400));
+        // 199 rows do not fit the view: it counts them (steps_total) and pages the rest.
+        assert.equal(r.data.steps_total, 199);
+      }
+    } finally {
+      x.store.close();
+    }
+  }
+});
 // ---- r25-m4-classic (L1-16, acceptance 7): AMCP clones manual campaigns only ----------------------------------------------------------------
 // The clone reads the classic lists and recreates classic objects (a classic campaign, ad groups and ads). A Smart+ source gives thin rows
 // there (T8) and would come back as a different campaign type, so a campaign row that names an automation type other than MANUAL is refused

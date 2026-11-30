@@ -1141,6 +1141,8 @@ test('a Google clone too large for one plan or one build is advised source.ad_gr
     const build100 = await w.call({source: {campaign_id: '55', ad_group_ids: ids}});
     assert.equal(build100.success, true, JSON.stringify(build100).slice(0, 800));
     assert.equal(build100.data.clone.source.ad_groups, 100);
+    // r25-m5-engine: 302 resources are above the 200 steps a plan holds, and an all-or-nothing copy is still one step (the cap counts steps, not resources).
+    assert.equal(build100.data.steps.length, 1);
     const plan10 = await w.call({atomic: false, source: {campaign_id: '55', ad_group_ids: ids.slice(0, 10)}});
     assert.equal(plan10.success, true, JSON.stringify(plan10).slice(0, 800));
     assert.equal(plan10.data.steps.length, 32);
