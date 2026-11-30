@@ -1152,7 +1152,13 @@ dialog {
   align-items: flex-start;
   gap: 8px;
 }
-.workspace-form input:not([type='checkbox']),
+/* The "When AMCP asks for approval" choices (r25-approval-modes): a radio sits beside its words like a checkbox. */
+.workspace-form label:where(:has(> input[type='radio'])) {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.workspace-form input:not([type='checkbox']):not([type='radio']),
 .workspace-form select,
 .workspace-form textarea {
   width: 100%;
