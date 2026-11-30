@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {saveSpendPolicy} from '../dist/src/spend-policy.js';
-import {assertExecutionApproval} from '../dist/src/write-approval.js';
+import {assertExecutionApproval, currentPlanSummaryHash} from '../dist/src/write-approval.js';
 import {
   actor as operator,
   admin,
@@ -288,6 +288,35 @@ test('the summary says what a website approval covers, and a plan that needs non
  * The execute-time check itself, over a stored plan step and review: what a plan's website approval stands in for, by class. These run the real
  * `assertExecutionApproval`, so each class's own refusal is pinned where the flow tests above stop earlier (a cap is refused before it).
  */
+// A plan step as the summary reads it (the unit tests store plans by hand): a write step that holds the named review.
+const step = (review, extra = {}) => ({
+  id: 's1',
+  kind: 'write',
+  gateway: 'snapchat_native_action',
+  connection_id: 'c',
+  account_id: 'acct1',
+  description: '',
+  depends_on: [],
+  review_id: review,
+  arguments: {action: 'snapchat_adsquad_update', payload: {}},
+  ...extra,
+});
+// The plan's own summary hash, as the runner works it out now: what an approval of this plan binds.
+const summaryOf = (f, doc) => {
+  const hash = currentPlanSummaryHash(f.store, doc);
+  assert.ok(hash && hash !== 'unknown', 'the stored plan can be summarised');
+  return hash;
+};
+// The runner of the store registers its summary hash when the first plan call is made.
+const warm = f => call(f, operator, {action: 'list'});
+function replaceSteps(f, steps) {
+  const doc = f.store.document(tenant, 'campaign_run', 'plan1');
+  f.store.putDocument(tenant, 'campaign_run', 'plan1', {
+    ...doc,
+    steps,
+    website_approval: {...doc.website_approval, summary_hash: summaryOf(f, {...doc, steps})},
+  });
+}
 function covered(
   f,
   {
@@ -324,13 +353,12 @@ function covered(
       expires_at: Date.now() + 300000,
     };
   f.store.putDocument(tenant, 'write_review', 'rv1', review);
+  const base = {id: 'plan1', plan_hash: hash, steps: [step('rv1')]};
   f.store.putDocument(tenant, 'campaign_run', 'plan1', {
-    id: 'plan1',
-    plan_hash: hash,
-    steps: [{id: 's1', review_id: 'rv1'}],
+    ...base,
     website_approval: {
       plan_hash: hash,
-      summary_hash: 's',
+      summary_hash: summaryOf(f, base),
       approver: 'member',
       approver_principal: 'member',
       approver_is_owner: false,
@@ -344,8 +372,9 @@ function covered(
 }
 const refuses = run => assert.throws(run, e => e.code === 'HUMAN_APPROVAL_REQUIRED');
 
-test('by class: a spend step is covered where listed, and not where it is not', () => {
+test('by class: a spend step is covered where listed, and not where it is not', async () => {
   const f = snapchatPlan();
+  await warm(f);
   try {
     assert.equal(covered(f, {acknowledgements: ['spend_change_confirmed']})().approver, 'member');
     refuses(covered(f, {acknowledgements: ['spend_change_confirmed'], website: {spend_steps: []}}));
@@ -354,8 +383,9 @@ test('by class: a spend step is covered where listed, and not where it is not', 
   }
 });
 
-test('by class: a destructive step is covered only where the approval lists it as destructive', () => {
+test('by class: a destructive step is covered only where the approval lists it as destructive', async () => {
   const f = snapchatPlan();
+  await warm(f);
   try {
     const args = {acknowledgements: [], action: 'snapchat_adsquad_delete', method: 'DELETE', destructive: true};
     assert.equal(covered(f, args)().approver, 'member');
@@ -365,8 +395,9 @@ test('by class: a destructive step is covered only where the approval lists it a
   }
 });
 
-test('by class: a change beyond a cap is never covered, and neither is any step under every_change', () => {
+test('by class: a change beyond a cap is never covered, and neither is any step under every_change', async () => {
   const f = snapchatPlan();
+  await warm(f);
   try {
     refuses(covered(f, {acknowledgements: ['spend_change_confirmed', 'cap_override_confirmed']}));
     refuses(covered(f, {acknowledgements: ['spend_change_confirmed'], askMode: 'every_change'}));
@@ -375,28 +406,24 @@ test('by class: a change beyond a cap is never covered, and neither is any step 
   }
 });
 
-test('a review the step went on from (no longer the step’s own) is not covered', () => {
+test('a review the step went on from (no longer the step’s own) is not covered', async () => {
   const f = snapchatPlan();
+  await warm(f);
   try {
     const run = covered(f, {acknowledgements: ['spend_change_confirmed']});
-    f.store.putDocument(tenant, 'campaign_run', 'plan1', {
-      ...f.store.document(tenant, 'campaign_run', 'plan1'),
-      steps: [{id: 's1', review_id: 'rv2', previous_attempts: [{review_id: 'rv1'}]}],
-    });
+    replaceSteps(f, [step('rv2', {previous_attempts: [{review_id: 'rv1'}]})]);
     refuses(run);
   } finally {
     f.close();
   }
 });
 
-test('a review that no plan step holds is not covered by any plan’s approval', () => {
+test('a review that no plan step holds is not covered by any plan’s approval', async () => {
   const f = snapchatPlan();
+  await warm(f);
   try {
     const run = covered(f, {acknowledgements: ['spend_change_confirmed']});
-    f.store.putDocument(tenant, 'campaign_run', 'plan1', {
-      ...f.store.document(tenant, 'campaign_run', 'plan1'),
-      steps: [{id: 's1', review_id: 'another-review'}],
-    });
+    replaceSteps(f, [step('another-review')]);
     refuses(run);
   } finally {
     f.close();
@@ -415,6 +442,10 @@ test('a stale sign-in: the plan’s website approval is refused with REAUTH_REQU
     assert.equal(stale.error.code, 'REAUTH_REQUIRED', JSON.stringify(stale).slice(0, 300));
     assert.equal(stored(f, id).website_approval, undefined);
     assert.equal(stored(f, id).revision, before.revision, 'nothing was saved');
+    assert.ok(
+      !f.store.audit(tenant, 1000).some(r => JSON.parse(r.event).event === 'campaign_plan_website_approved'),
+      'a refused approval leaves no audit row of an approval',
+    );
     assert.equal((await approveAs(f, site(owner), id)).success, true);
     assert.ok(stored(f, id).website_approval);
   } finally {
@@ -442,6 +473,136 @@ test('a changed summary_hash voids the website approval: a preflight that runs a
     assert.ok(approved.summary_hash);
     assert.ok(
       f.store.audit(tenant, 1000).some(r => JSON.parse(r.event).event === 'campaign_plan_website_approval_voided'),
+    );
+  } finally {
+    f.close();
+  }
+});
+
+/** A plan under website_approval, approved by the AI client and the owner's website session, with squad_1 prepared and left ready (the campaign step done). */
+async function readyForSquad(f) {
+  policy(f, mode('website_approval'));
+  const id = await plan(f, 3);
+  assert.equal((await approveAs(f, operator, id)).success, true);
+  assert.equal((await approveAs(f, site(owner), id)).success, true);
+  const p1 = await call(f, operator, {action: 'prepare_next', id});
+  await call(f, operator, {...p1.data.next_call.arguments, ...(p1.data.next_call.add_after_user_approval ?? {})});
+  const next = (await call(f, operator, {action: 'prepare_next', id})).data.next_call;
+  assert.equal(next.arguments.action, 'execute_next');
+  return {id, next};
+}
+const direct = (f, next) =>
+  f.service.call(
+    'amcp_write',
+    {
+      action: 'execute',
+      review_id: next.arguments.review_id,
+      idempotency_key: next.arguments.idempotency_key,
+      confirmed: true,
+      spend_change_confirmed: true,
+    },
+    operator,
+  );
+
+test('S2-3: a preflight that runs again and changes the summary voids the approval (audited), and a direct amcp_write execute sends nothing under the old one', async () => {
+  const f = snapchatPlan();
+  try {
+    const {id, next} = await readyForSquad(f);
+    policy(f, mode('website_approval', {max_daily_increase_native: 300000000}));
+    assert.equal((await call(f, operator, {action: 'preflight', id})).success, true);
+    assert.equal(
+      stored(f, id).website_approval,
+      undefined,
+      'the approval of the old summary is voided by the preflight',
+    );
+    assert.ok(
+      f.store.audit(tenant, 1000).some(r => JSON.parse(r.event).event === 'campaign_plan_website_approval_voided'),
+    );
+    const before = f.writes.length;
+    const out = await direct(f, next);
+    assert.equal(f.writes.length, before, 'a spend step was sent under the approval of the old summary');
+    assert.equal(out.error?.code, 'HUMAN_APPROVAL_REQUIRED', JSON.stringify(out).slice(0, 300));
+  } finally {
+    f.close();
+  }
+});
+
+test('S2-3: with the record left standing (a build that composes the summary differently), a direct execute is refused, and execute_next voids it', async () => {
+  for (const route of ['direct', 'execute_next']) {
+    const f = snapchatPlan();
+    try {
+      const {id, next} = await readyForSquad(f);
+      const run = stored(f, id);
+      f.store.putDocument(tenant, 'campaign_run', id, {
+        ...run,
+        website_approval: {...run.website_approval, summary_hash: 'the-summary-of-an-older-build'},
+      });
+      const before = f.writes.length;
+      const out =
+        route === 'direct'
+          ? await direct(f, next)
+          : await call(f, operator, {...next.arguments, confirmed: true, spend_change_confirmed: true});
+      assert.equal(f.writes.length, before, route + ': a spend step was sent under an approval of another summary');
+      if (route === 'execute_next')
+        assert.equal(stored(f, id).website_approval, undefined, 'execute_next voids the stale approval');
+      else assert.equal(out.error?.code, 'HUMAN_APPROVAL_REQUIRED', JSON.stringify(out).slice(0, 300));
+    } finally {
+      f.close();
+    }
+  }
+});
+
+test('a skipped two-step is not silent: the approval is refused with MFA_STEP_REQUIRED and records nothing; a verified one records', async () => {
+  const f = snapchatPlan();
+  try {
+    policy(f, mode('website_approval'));
+    const id = await plan(f, 3);
+    assert.equal((await approveAs(f, operator, id)).success, true);
+    const refused = await approveAs(f, {...site(owner), mfaPolicy: true}, id);
+    assert.equal(refused.error?.code, 'MFA_STEP_REQUIRED', JSON.stringify(refused).slice(0, 300));
+    assert.equal(stored(f, id).website_approval, undefined);
+    assert.equal((await approveAs(f, {...site(owner), mfaPolicy: true, mfaVerified: true}, id)).success, true);
+    assert.ok(stored(f, id).website_approval);
+  } finally {
+    f.close();
+  }
+});
+
+test('a member’s later approval never replaces the owner’s: the owner’s record stands', async () => {
+  const f = snapchatPlan();
+  try {
+    policy(f, mode('website_approval'));
+    addMember(f);
+    const id = await plan(f, 3);
+    await call(f, operator, {action: 'assign', id, user_id: 'member', role: 'approver'});
+    assert.equal((await approveAs(f, operator, id)).success, true);
+    assert.equal((await approveAs(f, site(owner), id)).success, true);
+    assert.equal((await approveAs(f, site(member), id)).success, true);
+    assert.equal(stored(f, id).website_approval.approver_is_owner, true);
+    assert.equal(stored(f, id).website_approval.approver, 'owner-admin');
+  } finally {
+    f.close();
+  }
+});
+
+test('a review whose own website approval is bound to another fingerprint is never covered by the plan’s', async () => {
+  const f = snapchatPlan();
+  await warm(f);
+  try {
+    const run = covered(f, {acknowledgements: ['spend_change_confirmed']});
+    f.store.putDocument(tenant, 'write_approval', 'rv1', {
+      review_id: 'rv1',
+      fingerprint: 'the-fingerprint-of-an-earlier-review',
+      approver: 'member',
+      approver_principal: 'member',
+      approver_is_owner: false,
+      approved_at: Date.now(),
+      expires_at: Date.now() + 300000,
+      classes: ['spend_affecting'],
+    });
+    assert.throws(
+      run,
+      e => e.code === 'HUMAN_APPROVAL_REQUIRED' && e.details.reason === 'approval_fingerprint_mismatch',
     );
   } finally {
     f.close();

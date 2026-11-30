@@ -19,6 +19,7 @@ import {
   askModes,
   currentWebsiteApproval,
   hasOwnWebsiteApproval,
+  registerPlanSummaryHash,
   reviewApprovalPolicy,
   type AskMode,
 } from './write-approval.js';
@@ -1283,7 +1284,10 @@ export class CampaignRunner {
      * written, so create and an amendment refuse such a step. It comes AFTER `runPlan`; absent, no step is refused for it.
      */
     private secretSteps?: (steps: JsonObject[], only?: ReadonlySet<string>) => string[],
-  ) {}
+  ) {
+    // A direct execute of a plan step's review reads the plan's website approval without this runner: it asks for the summary as it is now (lead review S2-3).
+    registerPlanSummaryHash(store, run => this.currentSummaryHash(run));
+  }
   /**
    * A plan the actor may act on with one of `rights` (CMP-05): its owner and administrators always; a collaborator by
    * role, within current account access. Reading needs `view`.
@@ -2111,11 +2115,8 @@ export class CampaignRunner {
         {},
         403,
       );
-    try {
-      assertTwoStepSession(actor, 'approve_review');
-    } catch {
-      return undefined;
-    }
+    // The workspace's two-step rule, as the approval of one review has it: a session without it is refused, never quietly left without the approval it asked for.
+    assertTwoStepSession(actor, 'approve_review');
     const owner = workspaceOwner(this.store, actor),
       held = currentWebsiteApproval(run);
     if (held && held.approver_is_owner === true && !owner) return undefined;
@@ -3561,6 +3562,8 @@ export class CampaignRunner {
         });
       }
       run = this.save(actor, run);
+      // A preflight that ran again may have changed the summary (an owner step named): the approval of the old one is voided now, audited (lead review S2-3).
+      if (run.website_approval) run = this.voidStaleWebsiteApproval(actor, run);
       if (input.action === 'preflight' || run.preflight.status === 'blocked') return blockedBy(run);
     }
     // r25-m5-planapproval (lead review S2-2): a website approval covers that exact plan_hash and summary_hash. A summary that changed since (a preflight that ran

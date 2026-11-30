@@ -415,6 +415,20 @@ export function hasOwnWebsiteApproval(store: Store, tenant: string, reviewId: st
     return false;
   }
 }
+/** The runner's account of a plan's summary hash as it is now, by store (it registers when it is made); absent where no runner is. */
+const planSummaryHashes = new WeakMap<Store, (run: JsonObject) => string>();
+export const registerPlanSummaryHash = (store: Store, hash: (run: JsonObject) => string) =>
+  planSummaryHashes.set(store, hash);
+/** The plan's summary hash now, by the runner of this store; undefined where there is none, and 'unknown' where it cannot be worked out (never equal to an approved one: fail closed). */
+export function currentPlanSummaryHash(store: Store, run: JsonObject): string | undefined {
+  const hash = planSummaryHashes.get(store);
+  if (!hash) return undefined;
+  try {
+    return hash(run);
+  } catch {
+    return 'unknown';
+  }
+}
 /** How long a website approval of a plan stands: the plan approval's own day (owner decision Q3 and the drafter's call 8, 2026-11-29). */
 const planApprovalWindowMs = 86400000;
 /**
@@ -451,6 +465,10 @@ function planCoverage(
   const run = optional(store, tenant, 'campaign_run', named.plan),
     w = currentWebsiteApproval(run);
   if (!w) return undefined;
+  // The approval is of the summary it showed: a plan whose summary is another now (a preflight that ran again, a build that composes it differently) is not covered,
+  // whichever call executes the review (lead review S2-3: a direct execute reaches here without the runner's own check).
+  const now = currentPlanSummaryHash(store, run!);
+  if (now !== undefined && now !== w.summary_hash) return undefined;
   const lists = (field: string) => Array.isArray(w[field]) && (w[field] as unknown[]).includes(named.step);
   if (classes.includes('spend_affecting') && !lists('spend_steps')) return undefined;
   if (classes.includes('destructive') && !lists('destructive_steps')) return undefined;

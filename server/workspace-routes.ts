@@ -51,6 +51,9 @@ export function workspaceRoutes({router, store, web, options, service, webAccoun
       const result = await service.call(tool, req.body, actor);
       web.requireMutation(req);
       res.setHeader('Cache-Control', 'no-store');
+      // The house pattern for a refusal that wants a recent sign-in (connection-routes, access-routes): a 403, which the page answers with its "Confirm it’s you"
+      // step and sends the same request once more (web/app.js api; lead review S3-7).
+      if (result.success === false && result.error?.code === 'REAUTH_REQUIRED') res.status(403);
       res.json(result);
     }),
   );
