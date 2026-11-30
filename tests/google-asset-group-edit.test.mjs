@@ -244,6 +244,13 @@ test('S3-9: the destructive reason names the link that is removed, not the asset
   assert.match(reason, /asset link/, reason);
   assert.ok(reason.includes(g.headlineLinks[0]), reason);
   assert.ok(!reason.includes('"Group"'), 'the group is not what is deleted: ' + reason);
+  // Nits of the final re-check: a removed link is not gone for good, and the asset stays.
+  assert.doesNotMatch(reason, /cannot be undone/, reason);
+  assert.match(reason, /asset itself stays/, reason);
+  assert.ok(
+    !JSON.stringify(review.data.user_approval ?? '').includes('cannot be undone'),
+    'the approval line does not say it either',
+  );
 });
 
 test('S3-10: only ENABLED links count toward the minimums (UNVERIFIED whether Google counts PAUSED ones): removing an ENABLED headline from 2 ENABLED + 2 PAUSED is refused', async t => {
@@ -281,4 +288,31 @@ test('F3: a link to an asset group of another customer is refused by the build i
   assert.equal(r.error.details.operation, 1);
   assert.equal(x.requests.search.length, 0, 'nothing was read');
   assert.ok(g.group);
+});
+
+test('S2-4b: the text of the asset the swap created is read: another change with the same shape but another headline is never reconciled as applied', async t => {
+  const {g, x} = world({}, {lose: 'dropped'});
+  t.after(() => x.store.close());
+  const review = await x.prepare([
+    newAsset(1, 'Fresh headline'),
+    linkTo(g.group, at('assets', -1), 'HEADLINE'),
+    unlink(g.headlineLinks[0]),
+  ]);
+  assertRefused(await x.execute(review), 'WRITE_OUTCOME_UNCERTAIN');
+  // Someone else removes link A and links a headline of their own, with text of their own.
+  delete x.table.asset_group_asset[g.headlineLinks[0]];
+  const asset = at('assets', 7003),
+    link = at('assetGroupAssets', '5000~7003~HEADLINE');
+  x.table.asset[asset] = {resource_name: asset, type: 'TEXT', text_asset: {text: 'Somebody else’s headline'}};
+  x.table.asset_group_asset[link] = {
+    resource_name: link,
+    asset_group: g.group,
+    asset,
+    field_type: 'HEADLINE',
+    status: 'ENABLED',
+    source: 'ADVERTISER',
+  };
+  const settled = await x.call('amcp_write', {action: 'reconcile', review_id: review.data.review_id});
+  assert.notEqual(settled.data.classification, 'appears_applied', JSON.stringify(settled.data));
+  assert.equal(x.requests.mutate.length, 1, 'reconcile sends nothing');
 });

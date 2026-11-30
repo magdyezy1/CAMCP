@@ -496,26 +496,72 @@ export function groupEditLookup(
     adds = names(edit.ops),
     removed = edit.ops.flatMap(o => (o.kind === 'remove' ? [o.name] : [])),
     before = links.map(l => l.name).sort();
+  const search = (query: string) => read(googleAdsCustomers + id + '/googleAds:search', {}, {query}, 'POST'),
+    created = edit.ops.flatMap(o => (o.kind === 'asset' ? [o] : [])),
+    linksOfAnswer = (r?: TransportResult) =>
+      linksOf(object(r?.data) ? (r!.data as JsonObject) : {}).filter(l => l.source === 'ADVERTISER'),
+    freshOf = (r?: TransportResult) => linksOfAnswer(r).filter(l => !before.includes(l.name)),
+    textsOf = (r?: TransportResult): Map<string, string> =>
+      new Map(
+        (((object(r?.data) ? r!.data.results : undefined) ?? []) as unknown[]).flatMap(row => {
+          const a = object(row) ? row.asset : undefined,
+            text = object(a) && object(a.textAsset ?? a.text_asset) ? (a.textAsset ?? a.text_asset).text : undefined;
+          return object(a) && typeof text === 'string'
+            ? [[String(a.resourceName ?? a.resource_name), text] as [string, string]]
+            : [];
+        }),
+      );
   return {
-    reads: [read(googleAdsCustomers + id + '/googleAds:search', {}, {query: linksQuery(edit.group)}, 'POST')],
+    reads: [search(linksQuery(edit.group))],
+    // The review S2-4b: the text of what is linked new is read too, once the links are known, and must be the text this build created.
+    more(responses) {
+      if (responses.length !== 1 || !created.length) return [];
+      const assets = [...new Set(freshOf(responses[0]).map(l => l.asset))].sort();
+      return assets.length
+        ? [
+            search(
+              'SELECT asset.resource_name, asset.text_asset.text FROM asset WHERE asset.resource_name IN (' +
+                assets.map(a => "'" + a + "'").join(', ') +
+                ')',
+            ),
+          ]
+        : [];
+    },
     match(responses) {
-      const data = object(responses[0]?.data) ? (responses[0]!.data as JsonObject) : {},
-        whole = responses[0]?.status === 200 && !data.nextPageToken && Array.isArray(data.results ?? []),
-        now = linksOf(data).filter(l => l.source === 'ADVERTISER'),
+      const first = responses[0],
+        data = object(first?.data) ? (first!.data as JsonObject) : {},
+        whole = first?.status === 200 && !data.nextPageToken && Array.isArray(data.results ?? []),
+        now = linksOfAnswer(first),
         names = now.map(l => l.name).sort(),
-        fresh = now.filter(l => !before.includes(l.name)),
+        fresh = freshOf(first),
+        // Each asset this build created, linked as the field it was linked as: a new link of that field whose asset reads with exactly that text.
+        texts = textsOf(responses[1]),
+        spent = new Set<string>(),
+        made = adds.every(a => {
+          if (!/\/-\d+$/.test(a.asset)) return fresh.some(l => l.asset === a.asset && l.field_type === a.field_type);
+          const text = created.find(c => c.temp === a.asset)?.text,
+            hit = fresh.find(
+              l =>
+                !spent.has(l.name) &&
+                l.field_type === a.field_type &&
+                text !== undefined &&
+                texts.get(l.asset) === text,
+            );
+          if (hit) spent.add(hit.name);
+          return !!hit;
+        }),
         // The review S2-4: another change can leave the counts and the names the swap would, so the links new since the review must be exactly the adds
-        // (as many as there are, and each existing asset linked in its field), besides the removals being gone.
+        // (as many as there are, each existing asset linked in its field, each created text read), besides the removals being gone.
         applied =
           removed.every(n => !names.includes(n)) &&
           JSON.stringify(countsOf(now.map(l => l.field_type))) === JSON.stringify(after) &&
           fresh.length === adds.length &&
-          adds.every(
-            a => /\/-\d+$/.test(a.asset) || fresh.some(l => l.asset === a.asset && l.field_type === a.field_type),
-          ) &&
+          made &&
           JSON.stringify(fresh.map(l => l.field_type).sort()) === JSON.stringify(adds.map(a => a.field_type).sort()),
-        unapplied = JSON.stringify(names) === JSON.stringify(before);
-      if (!whole || applied === unapplied) return {found: [], expected: 1, complete: false};
+        unapplied = JSON.stringify(names) === JSON.stringify(before),
+        // A created text that could not be read cannot be told from another: nothing is settled.
+        unread = created.length > 0 && fresh.length > 0 && responses.length < 2;
+      if (!whole || unread || applied === unapplied) return {found: [], expected: 1, complete: false};
       return {found: applied ? [{index: 0, id: edit!.group + ' links'}] : [], expected: 1, complete: true};
     },
     receipt: found => ({results: found.map(f => ({resourceName: f.id}))}),
@@ -541,6 +587,7 @@ export function groupEditOperation(edit: GroupEdit, state: unknown[]): DeclaredO
     count: edit.ops.filter(o => o.kind !== 'asset').length,
     ...(removes.length
       ? {
+          keeps: 'The link is removed; the asset itself stays, so it can be linked again.',
           targets: removes.map(o => ({
             id: o.name,
             detail: o.field_type,

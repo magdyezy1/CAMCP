@@ -136,6 +136,11 @@ export interface DeclaredOperation {
    * name apart (a negative keyword's match type); `status` is the entity's current status, when the review read it.
    */
   targets?: {id: string; name?: string; detail?: string; status?: string}[];
+  /**
+   * What stays when the removal leaves the thing it removes from (a link removed, its asset kept), said in place of "It cannot be undone.": such a removal is
+   * destructive for the owner's switches but is no irreversible effect, since the link can be made again.
+   */
+  keeps?: string;
 }
 export interface CompiledRequest {
   gateway: string;

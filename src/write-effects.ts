@@ -144,7 +144,12 @@ export function writeEffects(plan: CompiledRequest, state?: unknown[]): WriteEff
           delivery.serving &&
           (!statuses || statuses.some(status => !(status && delivery.idle.includes(status))))));
   if (!destructive && !publishes && !stops) return undefined;
-  return {destructive, irreversible: destructive, publishes_live: publishes, stops_delivery: stops};
+  return {
+    destructive,
+    irreversible: destructive && declaredOperation(plan, state)?.keeps === undefined,
+    publishes_live: publishes,
+    stops_delivery: stops,
+  };
 }
 /**
  * The first record of the review's before-state, as id, name and status, for the reason text. `skip` names a record that is
@@ -334,7 +339,8 @@ export function effectReasons(plan: CompiledRequest, state: unknown[], effects: 
           : label) +
         current +
         (also.length ? ', and the same request ' + also.join(' and ') : '') +
-        '. It cannot be undone.',
+        '. ' +
+        (declared?.keeps ?? 'It cannot be undone.'),
       ...(target ? {target} : {}),
     });
   }

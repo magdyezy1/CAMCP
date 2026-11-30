@@ -208,7 +208,7 @@ const world = () => {
   return {store, actor, service, close: () => store.close()};
 };
 
-test('a Google Ads search under v2: compact by default, result_fields and max_items work, compact:false opts out; legacy is as it was', async () => {
+test('a Google Ads search under v2: compact by default, result_fields and max_items work, compact:false opts out; legacy keeps its answer and selects what result_fields asks', async () => {
   const w = world();
   try {
     // As the MCP layer makes a client's call: in the client's profile, naming the arguments of the call as its own.
