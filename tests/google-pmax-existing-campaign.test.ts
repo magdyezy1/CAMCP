@@ -84,7 +84,11 @@ test('the J10 build without its tree, under an existing PAUSED retail campaign, 
   const verified = await x.verify(review);
   assert.equal(verified.data.status, 'verified', JSON.stringify(verified.data).slice(0, 1500));
   assert.equal(verified.data.checks.length, 66);
-  assert.deepEqual({mcp: x.calls(), reads: searches()}, {mcp: 3, reads: 73}, 'verify reads each of the 66 resources');
+  assert.deepEqual(
+    {mcp: x.calls(), reads: searches()},
+    {mcp: 3, reads: 10},
+    'verify reads the 66 resources with one search for each resource type (3 searches; it was 66), r25-m5-readbacks',
+  );
   assert.ok(
     x.log.queries.some((q: string) =>
       /asset_group\.primary_status, asset_group\.ad_strength FROM asset_group WHERE/.test(q),
