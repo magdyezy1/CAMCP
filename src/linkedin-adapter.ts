@@ -53,7 +53,7 @@ import {
   linkedinLeadRecipe,
   linkedinRecipePrerequisites,
 } from './linkedin-lead-recipe.js';
-import {linkedinClone} from './linkedin-campaign-clone.js';
+import {linkedinClone, linkedinCloneFinish} from './linkedin-campaign-clone.js';
 import {
   linkedinActivationGates,
   linkedinActivationRecord,
@@ -429,7 +429,7 @@ export const linkedinHooks: ProviderHooks = Object.freeze({
       Object.freeze({definition: linkedinLeadRecipe, build: buildLinkedinLeadRecipe, context: linkedinLeadContext}),
     ]),
     // A campaign group, its campaigns and their creatives, read and recreated paused (src/campaign-clone.ts).
-    clone: Object.freeze({build: linkedinClone}),
+    clone: Object.freeze({build: linkedinClone, finish: linkedinCloneFinish}),
     // A lead launch's campaign group, campaign and creative activated in turn, gated on its lead form's state.
     activation: Object.freeze({
       steps: linkedinActivationSteps,

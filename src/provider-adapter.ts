@@ -1602,6 +1602,11 @@ export interface CampaignClone {
    */
   build(call: ToolCall, actor: Actor, input: JsonObject): Promise<ClonedCampaign>;
   /**
+   * Run after the caller's `changes` are applied, before anything is saved: throws to refuse the clone, returns plain
+   * sentences the answer carries as clone.notes (r25-gatefix: LinkedIn's politicalIntent). `built` is the steps as `build` made them.
+   */
+  finish?(steps: JsonObject[], built: JsonObject[]): string[];
+  /**
    * The one all-or-nothing build a clone becomes unless the caller asks for step-by-step (`atomic: false`), which
    * also lifts the 50-step plan limit (Google's atomic build, src/campaign-runner.ts); without it a clone is steps.
    */

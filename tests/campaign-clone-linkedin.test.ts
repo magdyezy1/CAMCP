@@ -53,6 +53,7 @@ const source = {
     version: {versionTag: '3'},
     test: false,
     storyDeliveryEnabled: false,
+    politicalIntent: 'NOT_POLITICAL',
   },
   creatives: [
     {
@@ -323,6 +324,70 @@ test('a reference prefix is only a LinkedIn URN prefix, and only a numeric ID be
     );
     assert.equal(after.steps.find((s: JsonObject) => s.id === 'after_creative').review_id, undefined);
     assert.equal(x.writes.length, 3, 'the step with the bad reference was never sent');
+  } finally {
+    x.store.close();
+  }
+});
+
+// r25-gatefix: LinkedIn requires politicalIntent on every campaign create (2026-12-15); AMCP copies the source's declared value or asks.
+test('the clone copies the source campaign’s declared politicalIntent and says so in its notes', async () => {
+  const x = setup();
+  try {
+    const r = await x.clone();
+    assert.equal(r.success, true, JSON.stringify(r).slice(0, 900));
+    assert.match(
+      JSON.stringify(r.data.clone.notes),
+      /politicalIntent NOT_POLITICAL on campaign_1 is copied from the source campaign; change it with changes/,
+    );
+    const plan = (await x.call('amcp_campaign', {action: 'get', id: r.data.id, detail: 'full'})).data;
+    assert.equal(
+      plan.steps.find((s: JsonObject) => s.id === 'campaign_1').arguments.payload.politicalIntent,
+      'NOT_POLITICAL',
+    );
+  } finally {
+    x.store.close();
+  }
+});
+
+test('a source with no declared politicalIntent is refused before anything is saved, naming the override path', async () => {
+  for (const declared of [undefined, 'NOT_DECLARED']) {
+    const x = setup();
+    try {
+      if (declared) x.campaigns.get('456')!.politicalIntent = declared;
+      else delete x.campaigns.get('456')!.politicalIntent;
+      const r = await x.clone();
+      assertRefused(r, 'LINKEDIN_POLITICAL_INTENT_REQUIRED', {writes: x.writes.length});
+      assert.equal(r.error.details.path, '/payload/politicalIntent');
+      assert.equal(r.error.details.step_id, 'campaign_1');
+      assert.equal(x.store.documents(actor.tenantId, 'campaign_run').length, 0, 'no plan was saved');
+    } finally {
+      x.store.close();
+    }
+  }
+});
+
+test('changes.set of politicalIntent wins over the source value, and fills an undeclared source', async () => {
+  const x = setup();
+  try {
+    delete x.campaigns.get('456')!.politicalIntent;
+    const r = await x.clone({
+      changes: {set: [{step_id: 'campaign_1', path: '/payload/politicalIntent', value: 'POLITICAL'}]},
+    });
+    assert.equal(r.success, true, JSON.stringify(r).slice(0, 900));
+    assert.match(JSON.stringify(r.data.clone.notes), /politicalIntent POLITICAL on campaign_1 is set by changes\.set/);
+    const y = setup();
+    try {
+      const o = await y.clone({
+        changes: {set: [{step_id: 'campaign_1', path: '/payload/politicalIntent', value: 'POLITICAL'}]},
+      });
+      const plan = (await y.call('amcp_campaign', {action: 'get', id: o.data.id, detail: 'full'})).data;
+      assert.equal(
+        plan.steps.find((s: JsonObject) => s.id === 'campaign_1').arguments.payload.politicalIntent,
+        'POLITICAL',
+      );
+    } finally {
+      y.store.close();
+    }
   } finally {
     x.store.close();
   }
