@@ -470,7 +470,11 @@ test('join 9: J10 with its tree, composed from trees’ builder, is 2 MCP calls 
   const before = x.queries.length;
   const verified = await x.call('amcp_campaign', {action: 'verify', review_id: review.data.review_id});
   assert.equal(verified.data.status, 'verified', JSON.stringify(verified.data).slice(0, 1200));
-  assert.equal(x.queries.length - before, 21, 'the verification: 20 reads and one of the whole tree, a third call');
+  assert.equal(
+    x.queries.length - before,
+    6,
+    'the verification (r25-m5-readbacks): one read for each resource type and one of the whole tree, a third call; it was 20 and one',
+  );
   // pmax's builder (an asset group under an existing campaign, no tree): 7 reads and one mutate, and the validate-only request.
   const own = pmax.pmaxRetailWorld({policy: production});
   t.after(() => own.close());
