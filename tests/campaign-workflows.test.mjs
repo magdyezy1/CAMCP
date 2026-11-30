@@ -725,3 +725,17 @@ test('the clone form sends one creation key per exact clone request, reused only
   assert.equal(sent[6].idempotency_key, sent[5].idempotency_key, 'the newer request is retried under its own key');
   assert.notEqual(sent[5].idempotency_key, sent[4].idempotency_key);
 });
+
+test('r25-m5-engine: the approval page renders a rolled row (many steps of one kind) with its count, accounts and aggregates, and nothing to open', () => {
+  const f = fixture();
+  f.context.uiNumber = String;
+  const page = f.run(
+    "approvalView({plan_hash:'h', covers:'Exact steps', spend_steps:[], rolled_steps:200, steps:[{id:'camp-1', rolled:true, count:200, gateway:'snapchat_native_action', action:'snapchat_campaign_create', accounts:['a1','a2'], accounts_total:200, fields_total:200, spend_effect:false, truncated:true, aggregates:[{field:'/payload/daily_budget_micro', kind:'spend', count:200, distinct_count:1, values:[179260000], min:179260000, max:179260000}], rows_digest:'0123456789abcdef'}]})",
+  );
+  assert.match(page, /200 steps/);
+  assert.match(page, /snapchat_campaign_create/);
+  assert.match(page, /a1, a2/);
+  assert.match(page, /\+198 more/);
+  assert.match(page, /daily_budget_micro/);
+  assert.ok(!page.includes('approval-all-fields') && !page.includes(' disabled'), 'a rolled row has no list to open');
+});

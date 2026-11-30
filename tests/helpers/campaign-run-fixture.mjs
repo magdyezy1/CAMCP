@@ -81,6 +81,7 @@ export function fixture({needs = {}, effects = new Map(), preflight = readyPrefl
     sent: [],
     verified: [],
     readBack: undefined,
+    refuse: {},
     count: 0,
   };
   const call = async (name, input) => {
@@ -117,6 +118,9 @@ export function fixture({needs = {}, effects = new Map(), preflight = readyPrefl
         success: false,
         error: {code: 'SPEND_CONFIRMATION_REQUIRED', message: 'This review needs ' + missing + '.', details: {}},
       };
+    // `refuse` (r25-m5-engine): by step, the error its execute answers (WRITE_OUTCOME_UNCERTAIN, WRITES_PAUSED); a step with one is never sent.
+    if (state.refuse[marker])
+      return {success: false, error: {message: 'Refused.', details: {}, ...state.refuse[marker]}};
     // The claim is the idempotency record every executed write leaves; a stop must never leave one pending.
     store.claim(tenantId, input.review_id, 'request');
     await hooks.execute?.(marker);
