@@ -533,8 +533,12 @@ test('P5: the opt-in destructive_confirmed tier is named at prepare and required
       confirmed: true,
       policy: {allow_deletion: true, require_destructive_confirmation: true},
     });
-    // A review prepared before the owner turned the tier on is held to it at execute too.
-    assert.equal((await execute(off.data.review_id)).error.code, 'DESTRUCTIVE_CONFIRMATION_REQUIRED');
+    // A review prepared before the owner turned the tier on is held to it at execute too. r25-askmode-parity: it did not list the flag, so it is
+    // refused as a stale review that names it (still nothing sent), not as a bare missing flag.
+    const stale = await execute(off.data.review_id);
+    assert.equal(stale.error.code, 'REVIEW_CHANGED');
+    assert.equal(stale.error.details.flag, 'destructive_confirmed');
+    assert.equal(writes, 0);
     const r = await prepare();
     assert.equal(r.data.execute_requirements.destructive_confirmed, true);
     assert.ok(r.data.execute_requirements.reasons.some(x => x.flag === 'destructive_confirmed'));

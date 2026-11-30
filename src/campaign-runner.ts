@@ -21,6 +21,7 @@ import {
   hasOwnWebsiteApproval,
   registerPlanSummaryHash,
   reviewApprovalPolicy,
+  unlistedFlagRefusal,
   type AskMode,
 } from './write-approval.js';
 import {normalizeAccount} from './scope.js';
@@ -603,7 +604,9 @@ const refusalOutcome = (error: JsonObject | undefined): {status: string; unsent:
           // A create identical to this one is still being sent (R2.5 M2, lead re-review N7): the review waits for it.
           (unsent && duplicateOfExecuting(error))
         ? 'review_ready'
-        : error?.code === 'REVIEW_EXPIRED'
+        : // r25-askmode-parity: a review that lacks a flag the account's rules now need is prepared again, as an expired one is.
+          error?.code === 'REVIEW_EXPIRED' ||
+            (error?.code === 'REVIEW_CHANGED' && error.details?.reason === 'approval_rules_changed')
           ? 'pending'
           : 'failed',
   };
@@ -2437,6 +2440,13 @@ export class CampaignRunner {
   }
   /** The plan's current approval, recorded from this person's connection (or an administrator's), within a day. */
   private assertApproval(actor: Actor, run: JsonObject) {
+    // r25-askmode-parity (lead review S1-1): an approval implied under one ask_mode is not one under another. When the account's mode moved since,
+    // it counts as absent and is implied again under the mode now (or the plan asks for a person's approve, as a new plan would).
+    if (
+      typeof run.approval?.implicit === 'string' &&
+      run.approval.implicit !== 'ask_mode_' + this.planAskMode(actor, run)
+    )
+      run.approval = undefined;
     if (!run.approval || run.approval.plan_hash !== run.plan_hash || Date.now() - run.approval.at > 86400000)
       this.impliedApproval(actor, run);
     if (!run.approval || run.approval.plan_hash !== run.plan_hash || Date.now() - run.approval.at > 86400000)
@@ -2733,6 +2743,28 @@ export class CampaignRunner {
         }
         return stop(out, 'state_changed', {
           reason: stateChangedReason(prepared.step_id, false),
+          next_call: {tool: 'amcp_campaign', arguments: {action: 'prepare_next', id: run.id}},
+        });
+      }
+      // r25-askmode-parity (lead review S1-1 b): a step that needed a flag its review did not list went back to pending, unsent. As for a changed state,
+      // the run does not prepare and send it again in this call: the person sees the new review, which lists what it needs.
+      // The reason is read from the stored step: the compact row of the answer carries the error code alone.
+      const storedError: JsonObject | undefined =
+        step?.status === 'pending' && refusal === 'REVIEW_CHANGED'
+          ? this.owned(actor, run.id).steps.find((s: JsonObject) => s.id === prepared.step_id)?.error
+          : undefined;
+      if (storedError?.details?.reason === 'approval_rules_changed') {
+        if (uploads) {
+          refusedHere = out;
+          continue;
+        }
+        return stop(out, 'state_changed', {
+          reason:
+            'Step ' +
+            prepared.step_id +
+            ' needs a flag its review did not list (' +
+            String(storedError.details.flag) +
+            '), so it was not sent. Prepare it again to see what it needs; run does not send it on its own.',
           next_call: {tool: 'amcp_campaign', arguments: {action: 'prepare_next', id: run.id}},
         });
       }
@@ -5256,13 +5288,7 @@ export class CampaignRunner {
    * every_change, and under `spending` for a step that spends; otherwise AMCP asks for none and the step runs on the call alone.
    */
   private askedStep(actor: Actor, next: JsonObject, input: JsonObject): JsonObject {
-    let review: JsonObject | undefined;
-    for (const kind of ['write_review', 'write_review_group'])
-      try {
-        review ??= this.store.document(actor.tenantId, kind, String(next.review_id));
-      } catch {
-        // Not that kind of record: a media step has neither, and its mode is read from its account alone.
-      }
+    const review = this.stepReview(actor, next);
     const gateway = next.kind === 'media' ? next.arguments?.platform + '_native_action' : next.gateway;
     return askModeFill(
       this.store,
@@ -5272,6 +5298,17 @@ export class CampaignRunner {
       review?.required_acknowledgements,
       input,
     );
+  }
+  /** The review, group or media review a step holds. */
+  private stepReview(actor: Actor, next: JsonObject): JsonObject | undefined {
+    let review: JsonObject | undefined;
+    for (const kind of ['write_review', 'write_review_group', 'media_review'])
+      try {
+        review ??= this.store.document(actor.tenantId, kind, String(next.review_id));
+      } catch {
+        // Not that kind of record.
+      }
+    return review;
   }
   /** The ask_mode of the account a plan step changes (r25-approval-modes). */
   private stepAskMode(actor: Actor, step: JsonObject): AskMode {
@@ -5286,10 +5323,22 @@ export class CampaignRunner {
     if (
       (next.status !== 'review_ready' && next.status !== 'executing' && !resuming) ||
       input.review_id !== next.review_id ||
-      (input.idempotency_key ?? next.review_id) !== next.review_id ||
-      this.askedStep(actor, next, input).confirmed !== true
+      (input.idempotency_key ?? next.review_id) !== next.review_id
     )
       bad('Execute the exact returned review with confirmation.');
+    // r25-askmode-parity: a `confirmed` the step's review did not list (a stricter ask_mode was saved after it was prepared) is a stale review that
+    // names the flag and the call that prepares the step again; one it listed keeps the refusal it had.
+    if (this.askedStep(actor, next, input).confirmed !== true) {
+      const review = this.stepReview(actor, next),
+        asked = new MirrorError('CONFIRMATION_REQUIRED', 'Execute the exact returned review with confirmation.');
+      const stale =
+        review &&
+        unlistedFlagRefusal(review, String(next.review_id), asked, () => ({
+          next_call: {tool: 'amcp_campaign', arguments: {action: 'prepare_next', id: run.id}},
+        }));
+      if (stale !== asked && stale) throw stale;
+      bad('Execute the exact returned review with confirmation.');
+    }
     this.assertReviewHolder(actor, run, next);
     // A step a crash left executing resumes under the decision already made; a new execution, and the resume of a stopped group, which sends what was never
     // sent, need the second person.
