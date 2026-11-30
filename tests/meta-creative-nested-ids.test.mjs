@@ -731,7 +731,14 @@ test('end to end: a collection thumbnail element_id must be a product of the set
 
 test('creative_sourcing_spec opaque leaves and duplication_source refuse an uppercase-hex hash or a long digit run', () => {
   const at = 'creative_sourcing_spec.';
-  for (const v of ['ABCDEF0123456789ABCDEF0123456789', 'A1234567890123456', 'ABCDEF0123456789'])
+  // Each value trips one rule only: a hex run without a 6-digit run, and a digit run too short to be a hash.
+  for (const v of [
+    'ABCDEF0123456789ABCDEF0123456789',
+    'A1234567890123456',
+    'ABCDEF0123456789',
+    'ABCDEFABCDEF1234',
+    'A1234567',
+  ])
     refused(
       catalog({}, {creative_sourcing_spec: {pca_spec: {x: v}}}),
       'CREATIVE_INPUT_REQUIRED',
