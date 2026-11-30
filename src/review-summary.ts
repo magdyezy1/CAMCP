@@ -123,10 +123,11 @@ function namesOtherMethod(plan: CompiledRequest): boolean {
 /**
  * A collection the route spells in the API's own words ('product_sets', 'custom-audiences') read as one object of it ('product set'), so that the head says
  * "Create 1 product set" and not "Create 1 product_sets" (the owner's live check of 2026-11-30, r25-ask-mode-hints). A name with no separator is left as it
- * is ('adaccounts'), since a bare word cannot be told from a singular that ends in s ('status').
+ * is ('adaccounts'), since a bare word cannot be told from a singular that ends in s ('status'). Only lower-case words joined by separators are a
+ * collection name: an identifier ('VIDEO_ADS'), a segment with a custom method ('version_headers:latest') or a digit ('act_1') is left as it was.
  */
 const collectionEntity = (name: string) =>
-  /[-_]/.test(name) ? name.replace(/[-_]+/g, ' ').replace(/(?<=ch|sh|x)es$|(?<![su])s$/, '') : name;
+  /^[a-z]+(?:[-_][a-z]+)+$/.test(name) ? name.replace(/[-_]+/g, ' ').replace(/(?<=ch|sh|x)es$|(?<![su])s$/, '') : name;
 /** What the request does: an operation and the entities it acts on (also asked by the guard against a repeated create). */
 export function operationOf(plan: CompiledRequest): {
   operation: string;

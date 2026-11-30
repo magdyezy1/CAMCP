@@ -1,3 +1,4 @@
+// always-run: replays the captured TikTok catalogue pages in .mirror/RAW against LIST_ACTIONS
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

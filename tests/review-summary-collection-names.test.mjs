@@ -40,6 +40,10 @@ test('a raw snake_case or kebab-case collection is read as one object of it; a b
   // A segment with no separator cannot be told from a singular that ends in s ('status'): left as it is.
   assert.equal(entity('/v1/accounts/1/status'), 'status');
   assert.equal(entity('/v1/accounts/1/pixels'), 'pixels');
+  // An identifier is no collection name either.
+  assert.equal(entity('/rest/sourceTypes/VIDEO_ADS'), 'VIDEO_ADS');
+  // A segment with a custom method is no collection name.
+  assert.equal(entity('/v2/accounts/1/version_headers:latest'), 'version_headers:latest');
   // The verb-last route of an RPC create names its noun the same way.
   assert.equal(entity('/open_api/v1.3/custom_audiences/create/'), 'custom audience');
 });

@@ -302,7 +302,8 @@ test('a group whose sent parts all applied is resumed by its own execute while i
     // The call is the group's execute, after the user approves.
     assert.equal(s.next_call.tool, 'amcp_write');
     assert.deepEqual(s.next_call.arguments, {action: 'execute', review_id: id});
-    assert.deepEqual(s.next_call.add_after_user_approval, {confirmed: true});
+    // r25-ask-mode-hints: under the default ask_mode never the group asks for no acknowledgement, so nothing is added after the user approves.
+    assert.equal(s.next_call.add_after_user_approval, undefined);
     assert.match(s.next_safe_action, /replayed, never sent twice/);
     assert.match(s.next_safe_action, /only the parts not sent are sent/);
     assert.match(s.next_safe_action, /never prepare the same change again/i);
