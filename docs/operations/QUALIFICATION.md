@@ -176,9 +176,14 @@ locally in about half a minute with zero egress. A real MCP SDK client talks to 
 transport. The website API runs on a loopback listener over the same store, and every provider is a synthetic
 in-process fake that refuses and counts any other host.
 
-- **Journeys** (`tests/journeys/journeys.mjs`). J1 first visit to readiness, J2 brief to reviewed outcome, J3 creative
+- **Journeys** (`tests/journeys/journeys.mjs`; there is no J13 and no J19 to J23). J1 first visit to readiness, J2 brief to reviewed outcome, J3 creative
   source to lineage, J4 evidence to recommendation, J5 snapshot export, receipt and safe retry, J6 measurement repair,
-  J7 failure to resume, and J8 multi-client ownership. Each has four branches: success, failure, unavailable account
+  J7 failure to resume, J8 multi-client ownership, J9 bootstrap to a typed report run, a filtered get and an export (and an older client's definition),
+  J10 a retail Performance Max asset group with its product tree in one reviewed build, J11 a Standard Shopping campaign with its product tree in one
+  reviewed build, J12 a Demand Gen launch in one reviewed build, J14 an uncertain write settled by an automatic check and one reconcile or replacement,
+  J15 a TikTok Smart+ website brief to one reviewed launch and one reviewed go-live, J16 a TikTok Search brief with keywords to the same two steps,
+  J17 two Smart+ edits (a pixel on a lead ad, the start of an ad group), J18 the native `tiktok_ad_update` of two ads, J24 a Smart+ Search brief to its
+  launch and go-live, and J25 a list of 3,047 product item ids matched onto a Shopping ad group in one reviewed build. (Switchover adds J26 to J28 later.) Each has four branches: success, failure, unavailable account
   and incomplete evidence. A run records user actions, website actions, MCP tool calls, refused and repeated refused
   calls, provider requests and mutations, response bytes, approvals, and its end state. The end state is one of
   success, a handled failure (the last response offered a next step) or a dead end.
