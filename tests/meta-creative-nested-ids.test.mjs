@@ -115,10 +115,10 @@ function fixture(over = {}) {
           data: state.apps ?? [
             {
               id: '3001',
-              object_store_urls: [
-                'https://apps.apple.com/us/app/example/id123456789',
-                'https://play.google.com/store/apps/details?id=com.example.app',
-              ],
+              object_store_urls: {
+                itunes: 'https://apps.apple.com/us/app/example/id123456789',
+                google_play: 'https://play.google.com/store/apps/details?id=com.example.app',
+              },
             },
           ],
         });
@@ -433,8 +433,8 @@ test('creative_sourcing_spec: documented fields take their checks, an ID-shaped 
   );
   refused(spec({source_url: 'http://example.test/'}), 'DESTINATION_REQUIRED');
   refused(spec({selected_video_id: 12}), 'CREATIVE_INPUT_REQUIRED', e => e.details.field === at + 'selected_video_id');
-  // promotion_metadata_spec is open except its id (tests at the end); product_media_metadata_spec stays refused: an API limit.
-  for (const key of ['product_media_metadata_spec', 'not_a_field'])
+  // promotion_metadata_spec is open except its id and product_media_metadata_spec needs a product set (tests at the end).
+  for (const key of ['not_a_field'])
     refused(
       spec({[key]: {image_template_id: '55'}}),
       'WRITE_CONTRACT_UNAVAILABLE',
@@ -853,6 +853,28 @@ test('end to end: an app of the ad account passes and joins the review state; a 
     const r = await f.prepare(catalog({app_link_spec: {ios: [{app_store_id: '12345678'}]}}));
     assert.equal(r.error?.code, 'CAMPAIGN_PREREQUISITE_REQUIRED', JSON.stringify(r).slice(0, 500));
   });
+  // Only the documented keys count: an App Store URL under another key (here fb_canvas) is no iOS identity.
+  await withFixture(
+    {
+      apps: [
+        {
+          id: '3002',
+          object_store_urls: {fb_canvas: 'https://apps.apple.com/us/app/example/id555555555', amazon_app_store: 'x'},
+        },
+      ],
+    },
+    async f => {
+      const r = await f.prepare(catalog({app_link_spec: {ios: [{app_store_id: '555555555'}]}}));
+      assert.equal(r.error?.code, 'CAMPAIGN_PREREQUISITE_REQUIRED', JSON.stringify(r).slice(0, 500));
+    },
+  );
+  await withFixture(
+    {apps: [{id: '3003', object_store_urls: {itunes_ipad: 'https://itunes.apple.com/app/id777777777?mt=8'}}]},
+    async f => {
+      const r = await f.prepare(catalog({app_link_spec: {ipad: [{app_store_id: '777777777'}]}}));
+      assert.equal(r.success, true, JSON.stringify(r).slice(0, 500));
+    },
+  );
   // A read that fails, or an account with no applications, admits nothing.
   await withFixture({appsFail: true}, async f => {
     const r = await f.prepare(catalog({app_link_spec: app}));
@@ -928,9 +950,41 @@ test('promotion_metadata_spec: its 6 fields are checked, its id and product_medi
   );
   refused(spec({}), 'CREATIVE_INPUT_REQUIRED', e => e.details.field === at);
   refused(spec([]), 'CREATIVE_INPUT_REQUIRED', e => e.details.field === at);
+});
+
+test('product_media_metadata_spec: image_template_id as a numeric string, only with a product set; the review names the catalog', async () => {
+  const at = 'creative_sourcing_spec.product_media_metadata_spec';
+  const spec = over => catalog({}, {creative_sourcing_spec: {product_media_metadata_spec: over}});
+  passes(spec({image_template_id: '5500'}));
   refused(
-    catalog({}, {creative_sourcing_spec: {product_media_metadata_spec: {image_template_id: '55'}}}),
-    'WRITE_CONTRACT_UNAVAILABLE',
-    e => e.details.unsupported_fields.join() === 'creative_sourcing_spec.product_media_metadata_spec',
+    spec({image_template_id: 'abc'}),
+    'CREATIVE_INPUT_REQUIRED',
+    e => e.details.field === at + '.image_template_id',
   );
+  refused(
+    spec({image_template_id: 5500}),
+    'CREATIVE_INPUT_REQUIRED',
+    e => e.details.field === at + '.image_template_id',
+  );
+  refused(
+    spec({image_template_id: '5500', page_id: '1'}),
+    'WRITE_CONTRACT_UNAVAILABLE',
+    e => e.details.unsupported_fields.join() === at + '.page_id',
+  );
+  refused(spec({}), 'CREATIVE_INPUT_REQUIRED', e => e.details.field === at + '.image_template_id');
+  // Without a product set there is no catalog to own the template.
+  refused(
+    {
+      name: 'n',
+      object_story_id: '500_600',
+      creative_sourcing_spec: {product_media_metadata_spec: {image_template_id: '5500'}},
+    },
+    'CREATIVE_INPUT_REQUIRED',
+    e => e.details.field === at + '.image_template_id',
+  );
+  await withFixture({}, async f => {
+    const r = await f.prepare(spec({image_template_id: '5500'}));
+    assert.equal(r.success, true, JSON.stringify(r).slice(0, 500));
+    assert.match(r.data.creative_impact.image_template, /template 5500 .*catalog 888.*Meta checks/);
+  });
 });

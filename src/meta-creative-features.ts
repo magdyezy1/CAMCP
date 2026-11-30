@@ -263,6 +263,17 @@ export function metaCreativeImpact(plan: CompiledRequest, state: unknown[] = [])
         : {}),
       // sponsorship_info shows another brand on the ad: the review says whose (r25-meta-creative-coverage addendum).
       ...(sponsor ? {sponsor: 'Sponsor shown on the ad: ' + sponsor} : {}),
+      // image_template_id: no read of a template exists; Meta itself refuses one that is not the product set's catalog's.
+      ...(isObject(body.creative_sourcing_spec) && isObject(body.creative_sourcing_spec.product_media_metadata_spec)
+        ? {
+            image_template:
+              'Image template ' +
+              String(body.creative_sourcing_spec.product_media_metadata_spec.image_template_id) +
+              ' is applied to the products of catalog ' +
+              String(isObject(assets.product_set) ? assets.product_set.catalog : 'unknown') +
+              '; AMCP cannot read a template, Meta checks that it belongs to that catalog and refuses it otherwise.',
+          }
+        : {}),
       // The apps the creative links, with the Application each was read as (app_link_spec).
       ...(Array.isArray(assets.apps) && assets.apps.length
         ? {

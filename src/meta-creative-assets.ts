@@ -640,37 +640,40 @@ function appLinkSpec(value: unknown, field: string): void {
   }
 }
 /**
- * The store identities one Application of /advertisable_applications carries: "ios:<App Store ID>" and "android:<package>", taken
- * from every string of its object_store_urls (an App Store URL's /id<digits> segment, a Play URL's id= parameter). Exact
- * matches only; the shape of object_store_urls is UNVERIFIED against Meta (SDK 26.0.2 types it Object).
+ * The store identities one Application of /advertisable_applications carries: "ios:<App Store ID>" from its object_store_urls
+ * `itunes` and `itunes_ipad`, "android:<package>" from `google_play` (the documented keys of that object:
+ * https://developers.facebook.com/docs/marketing-api/reference/application-object-store-urls/, read 2026-11-30). Other keys are
+ * not looked at. The URL formats are not documented, so the match is exact on an App Store `/id<digits>` segment and a Play
+ * `id=<package>` parameter; those formats are UNVERIFIED until a live check.
  */
 export function metaAppStoreKeys(row: unknown): string[] {
-  const urls: string[] = [],
-    walk = (v: unknown, depth: number): void => {
-      if (typeof v === 'string') urls.push(v);
-      else if (depth < 4 && Array.isArray(v)) v.forEach(x => walk(x, depth + 1));
-      else if (depth < 4 && isObject(v)) Object.values(v).forEach(x => walk(x, depth + 1));
-    };
-  if (isObject(row)) walk(row.object_store_urls, 0);
-  const keys: string[] = [];
-  for (const raw of urls) {
+  const urls = isObject(row) && isObject(row.object_store_urls) ? row.object_store_urls : {},
+    keys: string[] = [];
+  for (const [name, platform] of [
+    ['itunes', 'ios'],
+    ['itunes_ipad', 'ios'],
+    ['google_play', 'android'],
+  ] as const) {
     let url: URL;
     try {
-      url = new URL(raw);
+      url = new URL(String(urls[name]));
     } catch {
       continue;
     }
-    const ios = /\/id([0-9]{5,15})(?:[/?#]|$)/.exec(url.pathname);
-    if (/(^|\.)apple\.com$/.test(url.hostname) && ios) keys.push('ios:' + ios[1]);
-    const pkg = url.searchParams.get('id');
-    if (url.hostname === 'play.google.com' && pkg) keys.push('android:' + pkg);
+    if (platform === 'ios') {
+      const id = /\/id([0-9]{5,15})(?:[/?#]|$)/.exec(url.pathname);
+      if (/(^|\.)apple\.com$/.test(url.hostname) && id) keys.push('ios:' + id[1]);
+    } else {
+      const pkg = url.searchParams.get('id');
+      if (url.hostname === 'play.google.com' && pkg) keys.push('android:' + pkg);
+    }
   }
   return keys;
 }
-
 /**
- * AdCreativeLinkDataSponsorshipInfoSpec (SDK 26.0.2 adcreativelinkdatasponsorshipinfospec.py): sponsor_name and
- * sponsor_image_url, no IDs. The review names the sponsor (metaCreativeImpact).
+ * AdCreativeLinkDataSponsorshipInfoSpec (SDK 26.0.2 adcreativelinkdatasponsorshipinfospec.py: sponsor_name and
+ * sponsor_image_url; the live link-data page lists sponsorship_info, "Details of the sponsor for the event ad", read
+ * 2026-11-30, but no type page is reachable), no IDs. The review names the sponsor (metaCreativeImpact).
  */
 function sponsorshipInfo(value: unknown, field: string): void {
   if (!isObject(value)) invalid(field, 'sponsorship_info must be a native object.');
@@ -943,10 +946,15 @@ const metaSiteLinkKeys = [
  * - duplication_source: an enum-shaped string. selected_video_id: read against the account's videos. source_url: https.
  * - the sub-specs above: the opaque-spec rule. enable_social_feedback_preservation: false only, since true could carry a
  *   post's likes and comments into another creative.
- * - product_media_metadata_spec (image_template_id of a catalog) and promotion_metadata_spec[].id: refused by path, an API limit:
- *   the pinned SDK 26.0.2 (doc-pins-20261017/fb-26.0.2) has no read of an image template or of a promotion by ID, and no
- *   ProductCatalog, AdAccount or Page edge that ties either to the advertiser (checked 2026-11-30, SDK pin only; Meta's live
- *   reference pages were not fetched). The other 6 promotion fields are checked.
+ * - product_media_metadata_spec {image_template_id} (https://developers.facebook.com/docs/marketing-api/reference/ad-creative-product-media-metadata-spec/):
+ *   open only with an owner-checked product_set_id. API limit: Meta documents no read of an image template. The check is Meta's
+ *   own server rule (https://developers.facebook.com/documentation/ads-commerce/marketing-api/advantage-catalog-ads/image-templates):
+ *   the template must belong to the catalog that supplies the ad's products (error 100 "You do not have access to the catalog
+ *   that owns image_template_id."), and AMCP proves that catalog is the advertiser's. The review names the catalog.
+ * - promotion_metadata_spec[].id: refused by path, an API limit. The live reference page
+ *   (https://developers.facebook.com/docs/marketing-api/reference/ad-creative-sourcing-spec/, v27.0, read 2026-11-30) does not
+ *   list promotion_metadata_spec at all (the SDK 26.0.2 pin has it), and no page documents what the id references or a read for
+ *   it. The other 6 promotion fields are checked.
  * Meta's SDK 26.0.2 AdCreativeContextualMultiAds has one field, enroll_status (adcreativecontextualmultiads.py).
  */
 export const metaSourcingSpecKeys: readonly string[] = Object.freeze([
@@ -957,6 +965,7 @@ export const metaSourcingSpecKeys: readonly string[] = Object.freeze([
   'source_url',
   'enable_social_feedback_preservation',
   'promotion_metadata_spec',
+  'product_media_metadata_spec',
   ...metaOpaqueSourcingKeys,
 ]);
 export function validateMetaSourcingAndContextual(body: JsonObject): void {
@@ -985,6 +994,25 @@ export function validateMetaSourcingAndContextual(body: JsonObject): void {
         'enable_social_feedback_preservation true would carry a post’s likes and comments into this creative; only false is accepted.',
       );
     for (const key of metaOpaqueSourcingKeys) if (s[key] !== undefined) opaqueSpec(s[key], at + '.' + key);
+    if (s.product_media_metadata_spec !== undefined) {
+      const m = s.product_media_metadata_spec,
+        here = at + '.product_media_metadata_spec';
+      if (!isObject(m)) invalid(here, 'product_media_metadata_spec must be a native object.');
+      unsupported(
+        Object.keys(m as JsonObject)
+          .filter(key => key !== 'image_template_id')
+          .map(key => here + '.' + key),
+        ['image_template_id'],
+        here,
+      );
+      if (!numeric((m as JsonObject).image_template_id))
+        invalid(here + '.image_template_id', 'Use the image template ID, as text.');
+      if (!numeric(body.product_set_id))
+        invalid(
+          here + '.image_template_id',
+          'image_template_id needs the product_set_id whose catalog owns the template: Meta applies a template only from the catalog that supplies the ad’s products.',
+        );
+    }
     if (s.promotion_metadata_spec !== undefined)
       promotionMetadata(s.promotion_metadata_spec, at + '.promotion_metadata_spec');
     if (s.site_links_spec !== undefined) {
