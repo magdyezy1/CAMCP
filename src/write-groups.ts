@@ -12,6 +12,7 @@ import {
   askModeFill,
   assertCapOverrideOwner,
   assertGroupApproval,
+  unlistedFlagRefusal,
   type AskMode,
 } from './write-approval.js';
 import {providerRejection} from './provider-validation.js';
@@ -496,10 +497,19 @@ export class WriteGroups {
       group.required_acknowledgements,
       input,
     );
+    // r25-askmode-parity: a `confirmed` the group did not list (a stricter ask_mode was saved after it was prepared) is a stale review, not a bare refusal.
     if (input.confirmed !== true)
-      throw new MirrorError('CONFIRMATION_REQUIRED', 'Set confirmed: true to execute every part of this review.', {
-        field: 'confirmed',
-      });
+      throw unlistedFlagRefusal(
+        group,
+        id,
+        new MirrorError('CONFIRMATION_REQUIRED', 'Set confirmed: true to execute every part of this review.', {
+          field: 'confirmed',
+        }),
+        () =>
+          group.prepare_input
+            ? {next_call: {tool: 'amcp_write', arguments: {action: 'prepare', ...group.prepare_input}}}
+            : {},
+      );
     const flags = {
       ...(input.spend_change_confirmed !== undefined ? {spend_change_confirmed: input.spend_change_confirmed} : {}),
       ...(input.cap_override_confirmed !== undefined ? {cap_override_confirmed: input.cap_override_confirmed} : {}),
@@ -619,7 +629,16 @@ export class WriteGroups {
     // part needs. A refusal here sends nothing and claims nothing.
     if (this.admit) {
       assertWritesNotPaused(this.store, actor.tenantId);
-      const admitted = (group.parts as string[]).map(part => this.admit!(actor, part, flags));
+      // r25-askmode-parity: a part's stale-review refusal (a flag it did not list) names the call that prepares the group again.
+      const admitted = (group.parts as string[]).map(part => {
+        try {
+          return this.admit!(actor, part, flags);
+        } catch (e) {
+          if (e instanceof MirrorError && e.code === 'REVIEW_CHANGED' && e.details.reason === 'approval_rules_changed')
+            Object.assign(e.details, sendAgain('unsubmitted'));
+          throw e;
+        }
+      });
       // The caps count the parts still to send only (the second re-review, S4-d): the reservation of a part that was applied is kept, so it is already
       // counted as reserved today, and counting its increase again asked for a cap acknowledgement a resume that fits the cap does not need. Each part
       // is named by its place in the group.
@@ -631,12 +650,17 @@ export class WriteGroups {
           toSpend.map(t => t.place),
         );
       if (together.exceeded.length && flags.cap_override_confirmed !== true)
-        throw new MirrorError(
-          'CAP_CONFIRMATION_REQUIRED',
-          'Together, the parts of this change go beyond a spending cap the owner set: ' +
-            describeExceeded(together.exceeded) +
-            '. Nothing was sent. Show the user and, once they approve, execute again with cap_override_confirmed=true.',
-          {exceeded: together.exceeded, group: true},
+        throw unlistedFlagRefusal(
+          group,
+          id,
+          new MirrorError(
+            'CAP_CONFIRMATION_REQUIRED',
+            'Together, the parts of this change go beyond a spending cap the owner set: ' +
+              describeExceeded(together.exceeded) +
+              '. Nothing was sent. Show the user and, once they approve, execute again with cap_override_confirmed=true.',
+            {exceeded: together.exceeded, group: true},
+          ),
+          () => sendAgain('unsubmitted'),
         );
       // WRT-09 (owner decision P5, always on): beyond a cap, only the workspace owner executes, or
       // approves the group on the website. A group kept before groups recorded their acknowledgements counts as having

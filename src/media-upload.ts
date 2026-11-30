@@ -2,7 +2,7 @@ import {nativeAuthority} from './native-authority.js';
 import {createHash, randomUUID} from 'node:crypto';
 import {AsyncLocalStorage} from 'node:async_hooks';
 import {MirrorError} from './errors.js';
-import {askModeFill, reviewApprovalPolicy} from './write-approval.js';
+import {askModeFill, reviewApprovalPolicy, unlistedFlagRefusal} from './write-approval.js';
 import {fail} from './family-kit.js';
 import {websiteUploadDeadline, withWebsiteUploadDeadline} from './media-retention.js';
 import {Registry} from './catalog.js';
@@ -1318,6 +1318,18 @@ export class MediaUploadService {
       confirmed: askModeFill(this.store, actor.tenantId, p.platform + '_native_action', p.account_id ?? '', [], input)
         .confirmed,
     };
+    if (asked.confirmed !== true && (input.idempotency_key ?? input.review_id) === input.review_id)
+      throw unlistedFlagRefusal(
+        review,
+        input.review_id,
+        new MirrorError(
+          'CONFIRMATION_REQUIRED',
+          'Use the returned review_id (and, when given, the same idempotency_key) with confirmed:true.',
+          {},
+          400,
+        ),
+        () => ({}),
+      );
     if (asked.confirmed !== true || (input.idempotency_key ?? input.review_id) !== input.review_id)
       fail(
         'CONFIRMATION_REQUIRED',
@@ -1708,6 +1720,8 @@ export class MediaUploadService {
         state_hash: stateHash,
         fingerprint,
         expires_at: expires,
+        // Whether execute asks for `confirmed` (r25-askmode-parity): a stricter ask_mode saved later makes this review stale, not a bare refusal.
+        confirmed_required: this.asksConfirmed(actor, p),
       });
       this.store.appendAudit(actor.tenantId, reviewId, {
         event: 'media_prepared',
