@@ -231,17 +231,17 @@ test('2: a definite refusal in a 200 answer (request_status ERROR, sub-request E
   }
 });
 
-for (const [name, mode, state = 'uncertain'] of [
-  ['a lost response', {lose: true}],
-  ['an HTTP 502 without a body', {status: 502}],
-  ['a SUCCESS answer without the catalog', {empty: true}, 'failed'],
+for (const [name, mode, code, state = 'uncertain'] of [
+  ['a lost response', {lose: true}, 'WRITE_OUTCOME_UNCERTAIN'],
+  ['an HTTP 502 without a body', {status: 502}, 'UPSTREAM_ERROR'],
+  ['a SUCCESS answer without the catalog', {empty: true}, 'WRITE_PARTIAL_OR_FAILED', 'failed'],
 ])
   test('2: ' + name + ' is never recorded as rejected', async () => {
     const f = fixture(mode);
     try {
       const p = ok(await f.update(shop));
       const first = await f.execute(p);
-      assert.equal(first.success, false);
+      assertRefused(first, code);
       assert.notEqual(first.error.details?.submission, 'rejected', JSON.stringify(first.error).slice(0, 500));
       assert.equal((await f.status(p)).data.state, state);
     } finally {
