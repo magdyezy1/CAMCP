@@ -18,7 +18,7 @@
     "generated/vendor-routes.json": "5b7c8e8d4ea28837ac4c6d7d30a874c5fcf692e30f0803ea1d4c117eea5374a4",
     "tests/fixtures/meta-activities-sdk-v26.json": "30a8180a5fc3d79f15859d56c611f939afedae7212aa54dbbae829a99a0b5eab",
     "tests/fixtures/meta-sdk-changes-v26.json": "2524545545ff2a93893d314162c349d44111036c4ba0a70975ff1e0b67abb922",
-    "tools/route-anchor-documents.json": "41bd282463a06c71aececd197304fe21bcc74c7feb8fdf8d4e3619949a44ee9e"
+    "tools/route-anchor-documents.json": "dec0d3e3291af2c5eb78f558275c16cf381b840980e41a04d647b7701ca249fc"
   },
   "sources": {
     "apple-ads-platform-api-node@f90ac18b616e0ba2bbf2d17d73f54deeb2dd7af1": {
@@ -148,25 +148,101 @@
       "kind": "documented_url",
       "url": "https://business-api.tiktok.com/portal/docs/apply-an-authorization-code/v1.3"
     },
+    "https://business-api.tiktok.com/portal/docs/bind-an-event-source-to-a-catalog/v1.3": {
+      "kind": "documented_url",
+      "url": "https://business-api.tiktok.com/portal/docs/bind-an-event-source-to-a-catalog/v1.3"
+    },
     "https://business-api.tiktok.com/portal/docs/create-a-catalog/v1.3": {
       "kind": "documented_url",
       "url": "https://business-api.tiktok.com/portal/docs/create-a-catalog/v1.3"
+    },
+    "https://business-api.tiktok.com/portal/docs/create-a-feed/v1.3": {
+      "kind": "documented_url",
+      "url": "https://business-api.tiktok.com/portal/docs/create-a-feed/v1.3"
+    },
+    "https://business-api.tiktok.com/portal/docs/create-a-product-set-by-conditions/v1.3": {
+      "kind": "documented_url",
+      "url": "https://business-api.tiktok.com/portal/docs/create-a-product-set-by-conditions/v1.3"
+    },
+    "https://business-api.tiktok.com/portal/docs/create-pixel-events/v1.3": {
+      "kind": "documented_url",
+      "url": "https://business-api.tiktok.com/portal/docs/create-pixel-events/v1.3"
     },
     "https://business-api.tiktok.com/portal/docs/delete-a-catalog/v1.3": {
       "kind": "documented_url",
       "url": "https://business-api.tiktok.com/portal/docs/delete-a-catalog/v1.3"
     },
+    "https://business-api.tiktok.com/portal/docs/delete-a-feed/v1.3": {
+      "kind": "documented_url",
+      "url": "https://business-api.tiktok.com/portal/docs/delete-a-feed/v1.3"
+    },
+    "https://business-api.tiktok.com/portal/docs/delete-a-pixel-event/v1.3": {
+      "kind": "documented_url",
+      "url": "https://business-api.tiktok.com/portal/docs/delete-a-pixel-event/v1.3"
+    },
+    "https://business-api.tiktok.com/portal/docs/delete-product-sets/v1.3": {
+      "kind": "documented_url",
+      "url": "https://business-api.tiktok.com/portal/docs/delete-product-sets/v1.3"
+    },
+    "https://business-api.tiktok.com/portal/docs/delete-uploaded-catalog-videos/v1.3": {
+      "kind": "documented_url",
+      "url": "https://business-api.tiktok.com/portal/docs/delete-uploaded-catalog-videos/v1.3"
+    },
     "https://business-api.tiktok.com/portal/docs/get-spark-ad-posts/v1.3": {
       "kind": "documented_url",
       "url": "https://business-api.tiktok.com/portal/docs/get-spark-ad-posts/v1.3"
+    },
+    "https://business-api.tiktok.com/portal/docs/migrate-a-catalog-to-a-bc/v1.3": {
+      "kind": "documented_url",
+      "url": "https://business-api.tiktok.com/portal/docs/migrate-a-catalog-to-a-bc/v1.3"
+    },
+    "https://business-api.tiktok.com/portal/docs/remove-products/v1.3": {
+      "kind": "documented_url",
+      "url": "https://business-api.tiktok.com/portal/docs/remove-products/v1.3"
     },
     "https://business-api.tiktok.com/portal/docs/unbind-a-spark-ad-post/v1.3": {
       "kind": "documented_url",
       "url": "https://business-api.tiktok.com/portal/docs/unbind-a-spark-ad-post/v1.3"
     },
+    "https://business-api.tiktok.com/portal/docs/unbind-an-event-source-from-a-catalog/v1.3": {
+      "kind": "documented_url",
+      "url": "https://business-api.tiktok.com/portal/docs/unbind-an-event-source-from-a-catalog/v1.3"
+    },
+    "https://business-api.tiktok.com/portal/docs/update-a-feed/v1.3": {
+      "kind": "documented_url",
+      "url": "https://business-api.tiktok.com/portal/docs/update-a-feed/v1.3"
+    },
+    "https://business-api.tiktok.com/portal/docs/update-a-pixel-event/v1.3": {
+      "kind": "documented_url",
+      "url": "https://business-api.tiktok.com/portal/docs/update-a-pixel-event/v1.3"
+    },
+    "https://business-api.tiktok.com/portal/docs/update-a-product-set/v1.3": {
+      "kind": "documented_url",
+      "url": "https://business-api.tiktok.com/portal/docs/update-a-product-set/v1.3"
+    },
+    "https://business-api.tiktok.com/portal/docs/update-products/v1.3": {
+      "kind": "documented_url",
+      "url": "https://business-api.tiktok.com/portal/docs/update-products/v1.3"
+    },
     "https://business-api.tiktok.com/portal/docs/update-the-name-of-a-catalog/v1.3": {
       "kind": "documented_url",
       "url": "https://business-api.tiktok.com/portal/docs/update-the-name-of-a-catalog/v1.3"
+    },
+    "https://business-api.tiktok.com/portal/docs/update-the-schedule-status-of-a-feed/v1.3": {
+      "kind": "documented_url",
+      "url": "https://business-api.tiktok.com/portal/docs/update-the-schedule-status-of-a-feed/v1.3"
+    },
+    "https://business-api.tiktok.com/portal/docs/upload-catalog-videos-via-a-file-url/v1.3": {
+      "kind": "documented_url",
+      "url": "https://business-api.tiktok.com/portal/docs/upload-catalog-videos-via-a-file-url/v1.3"
+    },
+    "https://business-api.tiktok.com/portal/docs/upload-products-via-a-file-url/v1.3": {
+      "kind": "documented_url",
+      "url": "https://business-api.tiktok.com/portal/docs/upload-products-via-a-file-url/v1.3"
+    },
+    "https://business-api.tiktok.com/portal/docs/upload-products-via-a-json-schema/v1.3": {
+      "kind": "documented_url",
+      "url": "https://business-api.tiktok.com/portal/docs/upload-products-via-a-json-schema/v1.3"
     },
     "https://developers.facebook.com/docs/marketing-api/ad-rules/guides/api-calls/": {
       "kind": "documented_url",
@@ -504,19 +580,19 @@
     {
       "gateway": "tiktok_native_action",
       "routes": 561,
-      "executable": 389,
-      "anchored_executable": 6,
+      "executable": 408,
+      "anchored_executable": 25,
       "read_unanchored": 312,
       "by_anchor_status": {
-        "captured_only": 555,
-        "documented_url": 6
+        "captured_only": 536,
+        "documented_url": 25
       },
       "executable_by_anchor_status": {
         "captured_only": 383,
-        "documented_url": 6
+        "documented_url": 25
       },
       "target": {
-        "anchored_executable": 389,
+        "anchored_executable": 408,
         "met": false
       },
       "target_path": "No pinned TikTok artifact yet: pin the official TikTok Business API SDK or record dated documentation pages."
@@ -3117,18 +3193,18 @@
     "tiktok_native_action//tiktok_campaign_status_update": {"status":"reviewed_write_family","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0002.json","reason":"captured_catalog_only"}},
     "tiktok_native_action//tiktok_campaign_update": {"status":"reviewed_write_family","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0002.json","reason":"captured_catalog_only"}},
     "tiktok_native_action//tiktok_catalog_available_country_get": {"status":"native_read","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0002.json","reason":"captured_catalog_only"}},
-    "tiktok_native_action//tiktok_catalog_capitalize_migrate": {"status":"blocked_write","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0002.json","reason":"captured_catalog_only"}},
+    "tiktok_native_action//tiktok_catalog_capitalize_migrate": {"status":"reviewed_write_family","anchor_status":"documented_url","anchor":{"source":"https://business-api.tiktok.com/portal/docs/migrate-a-catalog-to-a-bc/v1.3","checked_at":"2026-11-29"}},
     "tiktok_native_action//tiktok_catalog_create": {"status":"reviewed_write_family","anchor_status":"documented_url","anchor":{"source":"https://business-api.tiktok.com/portal/docs/create-a-catalog/v1.3","checked_at":"2026-11-29"}},
     "tiktok_native_action//tiktok_catalog_delete": {"status":"reviewed_write_family","anchor_status":"documented_url","anchor":{"source":"https://business-api.tiktok.com/portal/docs/delete-a-catalog/v1.3","checked_at":"2026-11-29"}},
-    "tiktok_native_action//tiktok_catalog_eventsource_bind": {"status":"blocked_write","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0002.json","reason":"captured_catalog_only"}},
+    "tiktok_native_action//tiktok_catalog_eventsource_bind": {"status":"reviewed_write_family","anchor_status":"documented_url","anchor":{"source":"https://business-api.tiktok.com/portal/docs/bind-an-event-source-to-a-catalog/v1.3","checked_at":"2026-11-29"}},
     "tiktok_native_action//tiktok_catalog_eventsource_bind_get": {"status":"native_read","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0002.json","reason":"captured_catalog_only"}},
-    "tiktok_native_action//tiktok_catalog_eventsource_unbind": {"status":"blocked_write","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0002.json","reason":"captured_catalog_only"}},
-    "tiktok_native_action//tiktok_catalog_feed_create": {"status":"blocked_write","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0002.json","reason":"captured_catalog_only"}},
-    "tiktok_native_action//tiktok_catalog_feed_delete": {"status":"blocked_write","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0002.json","reason":"captured_catalog_only"}},
+    "tiktok_native_action//tiktok_catalog_eventsource_unbind": {"status":"reviewed_write_family","anchor_status":"documented_url","anchor":{"source":"https://business-api.tiktok.com/portal/docs/unbind-an-event-source-from-a-catalog/v1.3","checked_at":"2026-11-29"}},
+    "tiktok_native_action//tiktok_catalog_feed_create": {"status":"reviewed_write_family","anchor_status":"documented_url","anchor":{"source":"https://business-api.tiktok.com/portal/docs/create-a-feed/v1.3","checked_at":"2026-11-29"}},
+    "tiktok_native_action//tiktok_catalog_feed_delete": {"status":"reviewed_write_family","anchor_status":"documented_url","anchor":{"source":"https://business-api.tiktok.com/portal/docs/delete-a-feed/v1.3","checked_at":"2026-11-29"}},
     "tiktok_native_action//tiktok_catalog_feed_get": {"status":"native_read","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0002.json","reason":"captured_catalog_only"}},
     "tiktok_native_action//tiktok_catalog_feed_log_get": {"status":"native_read","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0002.json","reason":"captured_catalog_only"}},
-    "tiktok_native_action//tiktok_catalog_feed_switch_update": {"status":"blocked_write","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0002.json","reason":"captured_catalog_only"}},
-    "tiktok_native_action//tiktok_catalog_feed_update": {"status":"blocked_write","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0002.json","reason":"captured_catalog_only"}},
+    "tiktok_native_action//tiktok_catalog_feed_switch_update": {"status":"reviewed_write_family","anchor_status":"documented_url","anchor":{"source":"https://business-api.tiktok.com/portal/docs/update-the-schedule-status-of-a-feed/v1.3","checked_at":"2026-11-29"}},
+    "tiktok_native_action//tiktok_catalog_feed_update": {"status":"reviewed_write_family","anchor_status":"documented_url","anchor":{"source":"https://business-api.tiktok.com/portal/docs/update-a-feed/v1.3","checked_at":"2026-11-29"}},
     "tiktok_native_action//tiktok_catalog_get": {"status":"native_read","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0002.json","reason":"captured_catalog_only"}},
     "tiktok_native_action//tiktok_catalog_insight_category_get": {"status":"native_read","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0002.json","reason":"captured_catalog_only"}},
     "tiktok_native_action//tiktok_catalog_insight_filter_get": {"status":"native_read","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0002.json","reason":"captured_catalog_only"}},
@@ -3137,23 +3213,23 @@
     "tiktok_native_action//tiktok_catalog_list": {"status":"native_read","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0010.json","reason":"captured_catalog_only"}},
     "tiktok_native_action//tiktok_catalog_location_currency_get": {"status":"native_read","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0002.json","reason":"captured_catalog_only"}},
     "tiktok_native_action//tiktok_catalog_overview_get": {"status":"native_read","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0002.json","reason":"captured_catalog_only"}},
-    "tiktok_native_action//tiktok_catalog_product_delete": {"status":"blocked_write","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0002.json","reason":"captured_catalog_only"}},
-    "tiktok_native_action//tiktok_catalog_product_file_upload": {"status":"blocked_write","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0002.json","reason":"captured_catalog_only"}},
+    "tiktok_native_action//tiktok_catalog_product_delete": {"status":"reviewed_write_family","anchor_status":"documented_url","anchor":{"source":"https://business-api.tiktok.com/portal/docs/remove-products/v1.3","checked_at":"2026-11-29"}},
+    "tiktok_native_action//tiktok_catalog_product_file_upload": {"status":"reviewed_write_family","anchor_status":"documented_url","anchor":{"source":"https://business-api.tiktok.com/portal/docs/upload-products-via-a-file-url/v1.3","checked_at":"2026-11-29"}},
     "tiktok_native_action//tiktok_catalog_product_get": {"status":"native_read","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0002.json","reason":"captured_catalog_only"}},
     "tiktok_native_action//tiktok_catalog_product_list": {"status":"native_read","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0010.json","reason":"captured_catalog_only"}},
     "tiktok_native_action//tiktok_catalog_product_log_get": {"status":"native_read","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0002.json","reason":"captured_catalog_only"}},
-    "tiktok_native_action//tiktok_catalog_product_update": {"status":"blocked_write","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0002.json","reason":"captured_catalog_only"}},
-    "tiktok_native_action//tiktok_catalog_product_upload": {"status":"blocked_write","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0002.json","reason":"captured_catalog_only"}},
-    "tiktok_native_action//tiktok_catalog_set_create": {"status":"blocked_write","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0002.json","reason":"captured_catalog_only"}},
-    "tiktok_native_action//tiktok_catalog_set_delete": {"status":"blocked_write","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0002.json","reason":"captured_catalog_only"}},
+    "tiktok_native_action//tiktok_catalog_product_update": {"status":"reviewed_write_family","anchor_status":"documented_url","anchor":{"source":"https://business-api.tiktok.com/portal/docs/update-products/v1.3","checked_at":"2026-11-29"}},
+    "tiktok_native_action//tiktok_catalog_product_upload": {"status":"reviewed_write_family","anchor_status":"documented_url","anchor":{"source":"https://business-api.tiktok.com/portal/docs/upload-products-via-a-json-schema/v1.3","checked_at":"2026-11-29"}},
+    "tiktok_native_action//tiktok_catalog_set_create": {"status":"reviewed_write_family","anchor_status":"documented_url","anchor":{"source":"https://business-api.tiktok.com/portal/docs/create-a-product-set-by-conditions/v1.3","checked_at":"2026-11-29"}},
+    "tiktok_native_action//tiktok_catalog_set_delete": {"status":"reviewed_write_family","anchor_status":"documented_url","anchor":{"source":"https://business-api.tiktok.com/portal/docs/delete-product-sets/v1.3","checked_at":"2026-11-29"}},
     "tiktok_native_action//tiktok_catalog_set_get": {"status":"native_read","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0002.json","reason":"captured_catalog_only"}},
     "tiktok_native_action//tiktok_catalog_set_list": {"status":"native_read","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0010.json","reason":"captured_catalog_only"}},
     "tiktok_native_action//tiktok_catalog_set_product_get": {"status":"native_read","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0002.json","reason":"captured_catalog_only"}},
-    "tiktok_native_action//tiktok_catalog_set_update": {"status":"blocked_write","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0003.json","reason":"captured_catalog_only"}},
+    "tiktok_native_action//tiktok_catalog_set_update": {"status":"reviewed_write_family","anchor_status":"documented_url","anchor":{"source":"https://business-api.tiktok.com/portal/docs/update-a-product-set/v1.3","checked_at":"2026-11-29"}},
     "tiktok_native_action//tiktok_catalog_set_upload": {"status":"blocked_write","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0008.json","reason":"captured_catalog_only"}},
     "tiktok_native_action//tiktok_catalog_update": {"status":"reviewed_write_family","anchor_status":"documented_url","anchor":{"source":"https://business-api.tiktok.com/portal/docs/update-the-name-of-a-catalog/v1.3","checked_at":"2026-11-29"}},
-    "tiktok_native_action//tiktok_catalog_video_delete": {"status":"blocked_write","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0003.json","reason":"captured_catalog_only"}},
-    "tiktok_native_action//tiktok_catalog_video_file_upload": {"status":"blocked_write","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0003.json","reason":"captured_catalog_only"}},
+    "tiktok_native_action//tiktok_catalog_video_delete": {"status":"reviewed_write_family","anchor_status":"documented_url","anchor":{"source":"https://business-api.tiktok.com/portal/docs/delete-uploaded-catalog-videos/v1.3","checked_at":"2026-11-29"}},
+    "tiktok_native_action//tiktok_catalog_video_file_upload": {"status":"reviewed_write_family","anchor_status":"documented_url","anchor":{"source":"https://business-api.tiktok.com/portal/docs/upload-catalog-videos-via-a-file-url/v1.3","checked_at":"2026-11-29"}},
     "tiktok_native_action//tiktok_catalog_video_get": {"status":"native_read","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0003.json","reason":"captured_catalog_only"}},
     "tiktok_native_action//tiktok_catalog_video_log_get": {"status":"native_read","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0003.json","reason":"captured_catalog_only"}},
     "tiktok_native_action//tiktok_catalog_video_package_get": {"status":"native_read","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0003.json","reason":"captured_catalog_only"}},
@@ -3318,10 +3394,10 @@
     "tiktok_native_action//tiktok_payment_portfolio_user_get": {"status":"native_read","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0005.json","reason":"captured_catalog_only"}},
     "tiktok_native_action//tiktok_pixel_batch": {"status":"blocked_write","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0008.json","reason":"captured_catalog_only"}},
     "tiktok_native_action//tiktok_pixel_create": {"status":"reviewed_write_family","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0005.json","reason":"captured_catalog_only"}},
-    "tiktok_native_action//tiktok_pixel_event_create": {"status":"blocked_write","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0005.json","reason":"captured_catalog_only"}},
-    "tiktok_native_action//tiktok_pixel_event_delete": {"status":"blocked_write","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0005.json","reason":"captured_catalog_only"}},
+    "tiktok_native_action//tiktok_pixel_event_create": {"status":"reviewed_write_family","anchor_status":"documented_url","anchor":{"source":"https://business-api.tiktok.com/portal/docs/create-pixel-events/v1.3","checked_at":"2026-11-30"}},
+    "tiktok_native_action//tiktok_pixel_event_delete": {"status":"reviewed_write_family","anchor_status":"documented_url","anchor":{"source":"https://business-api.tiktok.com/portal/docs/delete-a-pixel-event/v1.3","checked_at":"2026-11-30"}},
     "tiktok_native_action//tiktok_pixel_event_stats": {"status":"native_read","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0008.json","reason":"captured_catalog_only"}},
-    "tiktok_native_action//tiktok_pixel_event_update": {"status":"blocked_write","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0005.json","reason":"captured_catalog_only"}},
+    "tiktok_native_action//tiktok_pixel_event_update": {"status":"reviewed_write_family","anchor_status":"documented_url","anchor":{"source":"https://business-api.tiktok.com/portal/docs/update-a-pixel-event/v1.3","checked_at":"2026-11-30"}},
     "tiktok_native_action//tiktok_pixel_instant_page_event_get": {"status":"native_read","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0005.json","reason":"captured_catalog_only"}},
     "tiktok_native_action//tiktok_pixel_list": {"status":"native_read","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0010.json","reason":"captured_catalog_only"}},
     "tiktok_native_action//tiktok_pixel_list_get": {"status":"native_read","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0005.json","reason":"captured_catalog_only"}},
