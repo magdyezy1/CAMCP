@@ -926,8 +926,7 @@ export class WriteGroups {
     };
   }
 }
-/** A part's shown request with its 
-equiresConfirmation (when it has one) set to what the group asks. The stored part review is untouched. */
+/** A part's shown request with its requiresConfirmation (when it has one) set to what the group asks. The stored part review is untouched. */
 const askingBlock = (request: unknown, asks: boolean): unknown =>
   request && typeof request === 'object' && 'requiresConfirmation' in request
     ? {...request, requiresConfirmation: asks}
