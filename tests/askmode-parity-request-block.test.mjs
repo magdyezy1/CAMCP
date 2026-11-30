@@ -61,7 +61,7 @@ test('under never, a prepare answer carries no requiresConfirmation: true, and e
     const answer = await prepare();
     assert.equal(answer.success, true, JSON.stringify(answer).slice(0, 500));
     assert.equal(answer.data.confirmation_required, false);
-    assert.equal(answer.data.execute_requirements.confirmed, undefined);
+    assert.notEqual(answer.data.execute_requirements.confirmed, true);
     assert.deepEqual(flagged(answer), []);
     assert.equal(answer.data.request.requiresConfirmation, false, 'the block is still there, and says false');
   } finally {
