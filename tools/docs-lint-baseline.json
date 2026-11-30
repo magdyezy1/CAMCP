@@ -670,10 +670,16 @@
       "raised": [
         "reference_words 167810 → 167998"
       ]
+    },
+    {
+      "reason": "verify_plan, Smart+ previews and the DECISIONS row: 63 words of reference pages (r25-m5-verify)",
+      "raised": [
+        "reference_words 167998 → 168061"
+      ]
     }
   ],
   "totals": {
-    "reference_words": 167998
+    "reference_words": 168061
   },
   "pages": {
     "docs/DEPLOY-RAILWAY.md": {
