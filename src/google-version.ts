@@ -170,7 +170,8 @@ export function extendGoogleAdsTool(original: ToolDefinition): ToolDefinition {
   // owner friction F7a (2026-11-30): the captured schema does not declare result_fields, so a client sent it as text and the read was refused. Declared as Meta and TikTok do.
   // The common arguments the Meta and TikTok gateways declare and AMCP accepts for Google (the same types and descriptions), so a client sends them typed.
   Object.assign(tool.inputSchema.properties, {
-    connection_id: {type: 'string', format: 'uuid', description: 'Optional Google Ads OAuth connection ID.'},
+    // No format: AMCP accepted any connection ID string for Google before F7a (gate r25-frictions-batch, 2026-11-30).
+    connection_id: {type: 'string', description: 'Optional Google Ads OAuth connection ID.'},
     aggregate_pages: {type: 'boolean', default: false, description: 'Fetch additional list pages when true.'},
     max_pages: {
       type: 'integer',

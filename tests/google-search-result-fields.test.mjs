@@ -175,3 +175,12 @@ test('the common arguments of the native gateways are declared on Google’s too
   });
   assert.deepEqual(alias.data.data.results, [{campaign: {name: 'Campaign 0'}}]);
 });
+
+// Gate r25-frictions-batch (2026-11-30): F7a declared connection_id with format uuid, which refused every non-UUID connection ID Google accepted before.
+test('a Google SEARCH with a non-UUID connection_id that names an existing connection reaches the transport', async t => {
+  const x = setup();
+  t.after(() => x.store.close());
+  const r = await x.search({connection_id: 'g'});
+  assert.equal(r.success, true, JSON.stringify(r).slice(0, 400));
+  assert.equal(x.sent.length, 1);
+});
