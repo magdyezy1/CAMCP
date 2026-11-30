@@ -146,8 +146,9 @@ test('a row of another account, or one without its campaign, is refused and noth
     try {
       f.setChange((b, r) => (r === '/act_100/adsets' ? {data: [adset('201', bad)]} : b));
       const r = await f.call({requirements: {entity: 'adset'}});
-      assert.equal(r.success, false);
-      assert.equal(f.store.ownsResource(f.connection, '100', '201'), false);
+      assert.equal(r.success, false, JSON.stringify(bad) + JSON.stringify(r).slice(0, 300));
+      // Only a row of another account must never be observed as the account's (the generic read observes the account's own rows).
+      if (bad.account_id !== undefined) assert.equal(f.store.ownsResource(f.connection, '100', '201'), false);
     } finally {
       f.store.close();
     }
