@@ -168,6 +168,32 @@ const roles: Record<string, Role> = {
       };
     },
   },
+  // The advertiser's Upgraded Smart+ ads: a catalog ad names its product set in `ad_configuration.product_set_id` (the Get Upgraded Smart+ Ads
+  // page, read 2026-11-30), so an enabled one that names a set about to be deleted is found here (review S2-3).
+  smart_ads: {
+    path: '/v1.3/smart_plus/ad/get/',
+    action: 'tiktok_smart_plus_ad_get',
+    query: c => ({advertiser_id: String(c.account), page: 1, page_size: 100}),
+    paged: true,
+    project(data) {
+      return {
+        enabled_ads: (data.list as unknown[])
+          .filter(obj)
+          .filter(
+            a =>
+              a.operation_status === 'ENABLE' &&
+              obj(a.ad_configuration) &&
+              a.ad_configuration.product_set_id !== undefined,
+          )
+          .map(a => ({
+            ad_id: String(a.smart_plus_ad_id),
+            name: typeof a.ad_name === 'string' ? a.ad_name : null,
+            product_set_id: String((a.ad_configuration as JsonObject).product_set_id),
+          }))
+          .sort((x, y) => x.ad_id.localeCompare(y.ad_id)),
+      };
+    },
+  },
   gone: {
     path: '/v1.3/catalog/set/get/',
     action: 'tiktok_catalog_set_get',
@@ -327,7 +353,7 @@ const routes: Record<string, Route> = {
       if (!Array.isArray(l) || !l.length || l.length > 10 || !l.every(setId) || new Set(l).size !== l.length)
         invalid(code, 'product_set_ids', 'product_set_ids must list 1 to 10 unique product set IDs.');
     },
-    reads: baseReads,
+    reads: (b, p) => [...baseReads(b), {role: 'smart_ads', ctx: {account: p.accountId}}],
     prerequisites(b, states) {
       requireCatalog(b, states);
       const have = setsOf(states).map(s => s.set_id),
@@ -336,6 +362,20 @@ const routes: Record<string, Route> = {
         fail('STATE_NOT_FOUND', 'Not product sets of catalog ' + b.catalog_id + ': ' + gone.join(', ') + '.', {
           product_set_ids: gone,
         });
+      const ads = states[2]?.enabled_ads;
+      if (!Array.isArray(ads)) unverified('Missing verified Smart+ ad state.');
+      const using = (ads as JsonObject[]).filter(a =>
+        (b.product_set_ids as string[]).includes(String(a.product_set_id)),
+      );
+      if (using.length)
+        fail(
+          'STATE_TARGET_MISMATCH',
+          'An enabled Upgraded Smart+ ad shows a product set that would be deleted: ' +
+            using.map(a => a.ad_id + ' (set ' + a.product_set_id + ')').join(', ') +
+            '. Pause or change it first.',
+          {ad_ids: using.map(a => a.ad_id), product_set_ids: [...new Set(using.map(a => a.product_set_id))]},
+          409,
+        );
     },
     impact: (b, states) => ({
       provider: 'tiktok',
@@ -347,7 +387,7 @@ const routes: Record<string, Route> = {
       ),
       may_affect_serving: true,
       effect:
-        'Deletes the product sets; their products stay in the catalog. AMCP cannot read which ads use a set (TikTok documents no ad read by product set): an ad that shows a deleted set may stop delivering. A deletion cannot be undone.',
+        'Deletes the product sets; their products stay in the catalog. No enabled Upgraded Smart+ ad of this advertiser shows these sets (read first); AMCP does not read classic ads, whose pages name no product set, so one that shows a deleted set may stop delivering. A deletion cannot be undone.',
       verification: 'Reads the catalog’s product sets again and expects them gone.',
       source: source + 'delete-product-sets/v1.3',
     }),

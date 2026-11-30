@@ -185,3 +185,39 @@ test('allow_deletion:false refuses a set delete at prepare; a lost set create is
     f.close();
   }
 });
+
+test('a set delete is refused while an enabled Upgraded Smart+ ad shows the set, and allowed once it is paused (review S2-3)', async () => {
+  const f = catalogFixture({
+    state: {
+      sets: [{product_set_id: '31', product_set_name: 'Old set'}],
+      ads: [
+        {
+          smart_plus_ad_id: '5201',
+          ad_name: 'Catalog ad',
+          operation_status: 'ENABLE',
+          ad_configuration: {product_set_id: '31', product_specific_type: 'PRODUCT_SET'},
+        },
+      ],
+    },
+    provider({method, path, state}) {
+      if (method === 'GET' && path === '/v1.3/catalog/get/') return catalogList([catalogRow()]);
+      if (method === 'GET' && path === '/v1.3/catalog/set/get/') return {list: state.sets.map(s => ({...s}))};
+      if (method === 'GET' && path === '/v1.3/smart_plus/ad/get/')
+        return {
+          list: state.ads.map(a => ({...a})),
+          page_info: {page: 1, page_size: 100, total_number: state.ads.length, total_page: 1},
+        };
+      if (method === 'POST' && path === '/v1.3/catalog/set/delete/') return {product_set_ids: ['31']};
+    },
+  });
+  try {
+    const del = {bc_id: bc, catalog_id: catalog, product_set_ids: ['31']};
+    const r = await f.prepare('tiktok_catalog_set_delete', del);
+    assertRefused(r, 'STATE_TARGET_MISMATCH', {writes: f.writes});
+    assert.deepEqual(r.error.details.ad_ids, ['5201']);
+    f.state.ads[0].operation_status = 'DISABLE';
+    ok(await f.prepare('tiktok_catalog_set_delete', del));
+  } finally {
+    f.close();
+  }
+});
