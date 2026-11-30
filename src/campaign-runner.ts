@@ -3858,6 +3858,7 @@ export class CampaignRunner {
           unreadable: rows.filter(r => r.state === 'unreadable').length,
         },
         rows,
+        has_more: from + n < writes.length,
         ...(from + n < writes.length ? {next_cursor: encodeOffsetCursor(binding, from + n)} : {}),
       };
     };

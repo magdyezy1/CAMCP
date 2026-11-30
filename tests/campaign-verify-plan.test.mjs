@@ -205,6 +205,7 @@ test('rows come a page of steps at a time with next_cursor; each step once; a cu
       assert.equal(out.success, true, JSON.stringify(out).slice(0, 600));
       seen.push(...out.data.steps.map(s => s.step_id));
       assert.ok(JSON.stringify(out).length <= 12 * 1024);
+      assert.equal(out.data.has_more, !!out.data.next_cursor);
       cursor = out.data.next_cursor;
       pages++;
     } while (cursor && pages < 10);
