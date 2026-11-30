@@ -247,7 +247,8 @@ export function connectionViews(
      * must count provider reads (tests, shutdown); production leaves the runs in the background.
      */
     attachIdle: async (tenant?: string, id?: string) => {
-      const mine = () => [...pending].filter(([, k]) => !tenant || k === tenant + ':' + (id ?? k.slice(tenant.length + 1)));
+      const mine = () =>
+        [...pending].filter(([, k]) => !tenant || k === tenant + ':' + (id ?? k.slice(tenant.length + 1)));
       while (mine().length) await Promise.all(mine().map(([run]) => run));
     },
   };

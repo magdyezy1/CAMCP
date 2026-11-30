@@ -95,7 +95,10 @@ async function site({catalogsFail = true} = {}) {
   const view = async (id, cookie, kind) => {
     await app.locals.website.attachIdle();
     const v = await (await request('/api/connections/' + id, 'GET', undefined, cookie)).json();
-    assert.ok(v.groups?.some(g => g.kind === kind), 'the automatic run stored ' + kind);
+    assert.ok(
+      v.groups?.some(g => g.kind === kind),
+      'the automatic run stored ' + kind,
+    );
     return v;
   };
   return {
