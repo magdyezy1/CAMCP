@@ -332,8 +332,38 @@ Campaign-level lists (`offsitePreferences.publisherRestrictionFiles` on campaign
 Verification lists the files again, or reads the preferences and compares both lists.
 `INVALID_LINKEDIN_PUBLISHER_RESTRICTION` names the field to correct.
 
+**Surface (LinkedIn-Version 202611, AMCP's default).** A registered list needs `surface` in the payload:
+`LAN` (LinkedIn Audience Network) or `CTV` (Connected TV). Ask the user which; `BOTH` is not accepted, and the
+surface is set once, when the list is created. A create without it, or with `BOTH`, is refused before any request with
+`INVALID_LINKEDIN_PUBLISHER_RESTRICTION` naming `surface`; on an earlier version (the 202609 rollback) `surface` is
+refused instead. Lists made before surfaces existed are legacy (`BOTH` or no surface): they stay readable and keep
+applying where they are attached, but from 2026-12-15 LinkedIn refuses, on every version, to add a legacy list to the
+account preferences or to update one. AMCP refuses that add the same way, and the review says so; to change what a
+legacy list covers, register a new list with `LAN` or `CTV`.
+
 Reference: [Manage Audience Restrictions](https://learn.microsoft.com/en-us/linkedin/marketing/integrations/ads/advertising-targeting/manage-audience-restrictions),
-checked 2026-09-27.
+checked 2026-11-30.
+
+## LinkedIn campaigns: the political intent declaration
+
+`LINKEDIN_POLITICAL_INTENT_REQUIRED` is raised before any request when a campaign create
+(`linkedin_rest_ad_accounts_ad_account_id_ad_campaigns_post`), or a partial update whose `patch.$set` replaces
+`targetingCriteria`, carries no `politicalIntent`, or carries `NOT_DECLARED`. Send `politicalIntent` in the same body
+(in the same `patch.$set` for an update): `NOT_POLITICAL` or `POLITICAL`. It applies from LinkedIn-Version 202611 on
+(AMCP's default), and AMCP asks for it on every create and targeting update because a location URN does not say whether
+it is in the EU.
+
+Why: LinkedIn rejects, from 2026-12-15, EU-targeted campaigns created without a political intent declaration (HTTP 400),
+and requires the advertiser to see and confirm this text: "I confirm this is not political advertising. None of my ads
+qualify as political advertising under the law of the targeted countries, including EU law for ads targeted to the EU."
+LinkedIn still prohibits political advertising.
+
+What to do: ask the advertiser for the declaration. AMCP never picks the value for them, and an agent must not either.
+Then prepare the write again with `politicalIntent` set.
+
+Reference: [Create and Manage Campaigns](https://learn.microsoft.com/en-us/linkedin/marketing/integrations/ads/account-structure/create-and-manage-campaigns)
+and [Recent Marketing API changes](https://learn.microsoft.com/en-us/linkedin/marketing/integrations/recent-changes),
+checked 2026-11-30.
 
 ## Reviewed LinkedIn A/B tests
 
