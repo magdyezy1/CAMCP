@@ -117,7 +117,9 @@ test('refused: no session, no CSRF, another advertiser, a bad ID, and a login th
       403,
     );
     // An advertiser outside the login: refused by the route's own scope check, before the binding is looked at (review S1-1).
-    assert.equal((await s.request(route, 'PUT', {account_id: '999', bc_id: '9001'}, s.session)).status, 403);
+    const outside = await s.request(route, 'PUT', {account_id: '999', bc_id: '9001'}, s.session);
+    assert.equal(outside.status, 403);
+    assert.equal(outside.json.error.code, 'ACCOUNT_SCOPE_MISMATCH');
     for (const body of [
       {account_id: account, bc_id: '../9001'},
       {account_id: account, bc_id: '9001', catalog_id: 'a b'},
