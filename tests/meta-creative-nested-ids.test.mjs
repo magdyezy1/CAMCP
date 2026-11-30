@@ -438,6 +438,13 @@ test('creative_sourcing_spec: documented fields take their checks, an ID-shaped 
   );
   refused(spec({site_links_spec: [{site_link_url: 'http://example.test/'}]}), 'DESTINATION_REQUIRED');
   // The opaque-spec rule: an ID-shaped leaf, an http URL, a deep or long value is refused with its path.
+  // An ID-shaped string inside a list, and a whole number above the small-number bound, are refused at the leaf path.
+  refused(
+    spec({pca_spec: [{x: '123456789'}]}),
+    'CREATIVE_INPUT_REQUIRED',
+    e => e.details.field === at + 'pca_spec[0].x',
+  );
+  refused(spec({pca_spec: {id: 123456789012}}), 'CREATIVE_INPUT_REQUIRED', e => e.details.field === at + 'pca_spec.id');
   refused(spec({pca_spec: {page: '4343'}}), 'CREATIVE_INPUT_REQUIRED', e => e.details.field === at + 'pca_spec.page');
   refused(spec({website_media_spec: {url: 'http://example.test/'}}), 'DESTINATION_REQUIRED');
   refused(spec({intent: {a: {b: {c: {d: {e: true}}}}}}), 'CREATIVE_INPUT_REQUIRED');

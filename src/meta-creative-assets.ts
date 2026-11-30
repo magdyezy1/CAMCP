@@ -464,10 +464,10 @@ export const metaTemplateUncheckedIdKeys: readonly string[] = Object.freeze([
   'branded_content_sponsor_relationship',
   'event_id',
   'offer_id',
-  // Nested objects whose IDs (video, Page, Instagram account, app, element) no ownership read covers yet (lead review S1/S2-3):
-  // customization_rules_spec (video_id, template_url_spec), app_link_spec (app_store_id, url), collection_thumbnails
-  // (element_id), image_overlay_spec (page_id), post_click_configuration (instagram_user_id). sponsorship_info is not a
-  // field of SDK 26.0.2 and shows another brand's name and image.
+  // Nested objects with no value check or ownership read yet (lead review S1/S2-3): customization_rules_spec (video_id,
+  // template_url_spec), app_link_spec (app_store_id, url), collection_thumbnails (element_id), image_overlay_spec and
+  // post_click_configuration (undocumented nested objects). sponsorship_info is not a field of SDK 26.0.2 and shows
+  // another brand's name and image.
   'customization_rules_spec',
   'app_link_spec',
   'collection_thumbnails',
