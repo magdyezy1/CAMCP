@@ -468,7 +468,8 @@ function planCoverage(
   // The approval is of the summary it showed: a plan whose summary is another now (a preflight that ran again, a build that composes it differently) is not covered,
   // whichever call executes the review (lead review S2-3: a direct execute reaches here without the runner's own check).
   const now = currentPlanSummaryHash(store, run!);
-  if (now !== undefined && now !== w.summary_hash) return undefined;
+  // Fail closed (lead review S3-9): no account of the summary (no service registered one for this store) is no cover.
+  if (now === undefined || now !== w.summary_hash) return undefined;
   const lists = (field: string) => Array.isArray(w[field]) && (w[field] as unknown[]).includes(named.step);
   if (classes.includes('spend_affecting') && !lists('spend_steps')) return undefined;
   if (classes.includes('destructive') && !lists('destructive_steps')) return undefined;
