@@ -25,7 +25,57 @@ async function select(request: AdPreviewRequest): Promise<AdPreviewSelection> {
       : statuses.includes('archived')
         ? 'STATUS_DELETE'
         : 'STATUS_NOT_DELETE';
-  const pageOf = async (_after: string | null, page: number, named = false): Promise<AdPreviewPage> => {
+  // R2.5 M5 (r25-m5-verify, L1-13): after the standard ads, the Upgraded Smart+ ads follow in the same list, as pages whose token is `sp:<page>`; each of
+  // their rows says `smart_plus: true` and is previewed from the Smart+ route. Both lists page by number and keep TikTok's own paging checks.
+  const smartPage = async (n: number, named?: string[]): Promise<AdPreviewPage> => {
+    const size = named ? named.length : listPageSize,
+      response = await read({
+        action: 'tiktok_smart_plus_ad_get',
+        ...base,
+        query: {
+          advertiser_id: account,
+          filtering: {...(named ? {smart_plus_ad_ids: named} : {}), ...(adsets.length ? {adgroup_ids: adsets} : {})},
+          page: n,
+          page_size: size,
+        },
+      }),
+      data = response?.data,
+      p = data?.page_info;
+    if (
+      !Array.isArray(data?.list) ||
+      data.list.length > size ||
+      !object(p) ||
+      p.page !== n ||
+      p.page_size !== size ||
+      !Number.isSafeInteger(p.total_number) ||
+      !Number.isSafeInteger(p.total_page) ||
+      (p.total_number === 0
+        ? n !== 1 || data.list.length !== 0
+        : p.total_page !== Math.ceil(p.total_number / size) ||
+          n > p.total_page ||
+          data.list.length !== Math.min(size, p.total_number - (n - 1) * size))
+    )
+      fail('REPORT_SHAPE_CHANGED', 'The platform returned an invalid preview list or continuation.');
+    const rows: AdPreviewRow[] = data.list.map((row: JsonObject) => {
+      if (!object(row) || typeof row.smart_plus_ad_id !== 'string' || !/^[1-9][0-9]{0,31}$/.test(row.smart_plus_ad_id))
+        fail('REPORT_SHAPE_CHANGED', 'The platform returned an invalid preview list or continuation.');
+      if (row.advertiser_id !== undefined && row.advertiser_id !== account)
+        fail('ACCOUNT_SCOPE_MISMATCH', 'Not in this account');
+      return {
+        id: row.smart_plus_ad_id,
+        key: 'smart_plus:' + row.smart_plus_ad_id,
+        name: text(row.ad_name),
+        campaign: row.campaign_id,
+        adset: row.adgroup_id,
+        fields: {smart_plus: true},
+        status: ({ENABLE: 'active', DISABLE: 'paused'} as Record<string, string>)[row.operation_status],
+      };
+    });
+    const more = n < p.total_page;
+    return {rows, after: more ? 'sp:' + (n + 1) : null, more, byNumber: true};
+  };
+  const pageOf = async (after: string | null, page: number, named = false): Promise<AdPreviewPage> => {
+    if (after !== null && /^sp:[1-9][0-9]{0,3}$/.test(after)) return smartPage(Number(after.slice(3)));
     const size = named ? wanted!.length : listPageSize,
       response = await read({
         action: 'tiktok_ad_list',
@@ -87,21 +137,27 @@ async function select(request: AdPreviewRequest): Promise<AdPreviewSelection> {
             : ({ENABLE: 'active', DISABLE: 'paused'} as Record<string, string>)[row.operation_status],
       };
     });
-    return {rows, after: null, more: page < p.total_page, byNumber: true};
+    // The standard list's last page hands on to the Smart+ list.
+    return page < p.total_page || named
+      ? {rows, after: null, more: page < p.total_page, byNumber: true}
+      : {rows, after: 'sp:1', more: true, byNumber: true};
   };
   let rows: AdPreviewRow[],
     paging: JsonObject = {},
     missing: string[] = [];
   if (wanted) {
-    const page = await pageOf(null, 1, true);
+    const page = await pageOf(null, 1, true),
+      smart = await smartPage(1, [...wanted]);
+    page.rows.push(...smart.rows);
     if (
       page.more ||
-      new Set(page.rows.map(row => row.id)).size !== page.rows.length ||
+      smart.more ||
+      new Set(page.rows.map(row => row.key ?? row.id)).size !== page.rows.length ||
       page.rows.some(row => !wanted.includes(row.id))
     )
       fail('REPORT_SHAPE_CHANGED', 'The platform returned an invalid preview list or continuation.');
-    const found = new Map(page.rows.map(row => [row.id, row]));
-    rows = wanted.flatMap(id => (found.has(id) && matches(found.get(id)!, true) ? [found.get(id)!] : []));
+    rows = page.rows.filter(row => matches(row, true));
+    const found = new Set(page.rows.map(row => row.id));
     missing = wanted.filter(id => !found.has(id));
   } else {
     const selected = await pageSelection(pageOf);
@@ -111,6 +167,19 @@ async function select(request: AdPreviewRequest): Promise<AdPreviewSelection> {
   return {
     rows,
     preview: async row => {
+      if (row.fields?.smart_plus === true) {
+        // `POST smart_plus/ad/preview/` with preview_type AD (src/tiktok-preview-reads.ts); UNVERIFIED that its answer names the link `preview_link` as the standard route does.
+        const r = await read({
+            action: 'tiktok_smart_plus_ad_preview',
+            ...base,
+            payload: {advertiser_id: account, preview_type: 'AD', smart_plus_ad_id: row.id},
+          }),
+          link = r?.data?.preview_link;
+        return {
+          links: typeof link === 'string' ? previewLinksOn(linkHosts, link) : [],
+          expires: 'TikTok keeps an ad preview link for 30 days.',
+        };
+      }
       const r = await read({
           action: 'tiktok_ad_preview',
           ...base,
