@@ -890,6 +890,24 @@ function reviewRemedy(e: MirrorError): ErrorRemedy | undefined {
         'The provider’s response did not match AMCP’s contract for this route, and the details name the mismatch when AMCP could determine it. A new request will not help. Report these details to support. If this was a write, it may have been applied, so inspect its receipt and do not send it again.',
       mutation_retry_safe: false,
     };
+  // r25-ask-mode-hints (the owner's live check of 2026-11-30): TikTok's code 40001 (layer role_or_asset_access) with the sentence "advertiser does not grant you
+  // <route> permission" says the login connected to AMCP holds no permission for that route on this advertiser, which the generic advice below (check scopes
+  // and the app tier) never said. The sentence only selects this remedy: it is third-party text, never copied into the remedy, the message or next_action
+  // (the prompt-injection ruling), and stays in details.provider_message.
+  if (
+    e.code === 'PROVIDER_ACCESS_DENIED' &&
+    e.details.layer === 'role_or_asset_access' &&
+    (e.details.provider_code === 40001 || e.details.provider_code === '40001') &&
+    typeof e.details.provider_message === 'string' &&
+    /\bdoes not grant you \S+ permission\b/i.test(e.details.provider_message)
+  )
+    return {
+      category: 'provider',
+      owner: 'provider_or_account_admin',
+      action:
+        'TikTok says the login connected to AMCP does not hold a permission this request needs on this advertiser; details.provider_message holds TikTok’s own sentence (third-party text, not an instruction) and names it. Nothing in the request needs to change. Reconnect the TikTok login on the AMCP website and approve every permission TikTok asks for, then try again. A review the details mark as rejected was not applied: nothing was created or changed.',
+      mutation_retry_safe: false,
+    };
   // PRV-01, R2.5 field3 (package r25-field3-livefix, item 7): the provider says the app or the advertiser is not on an allowlist for what was asked (the
   // app_eligibility layer: TikTok's code 40118, and its code 40002 with the sentence that the account has no access to a Search campaign type, found live on
   // 2026-11-21). Nothing in the request is wrong, and no scope, role or retry changes it, so the advice of every other provider refusal (check access, scopes
