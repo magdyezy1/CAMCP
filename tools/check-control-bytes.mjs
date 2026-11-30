@@ -5,7 +5,7 @@
 //   node tools/check-control-bytes.mjs [--root <dir>]
 import fs from 'node:fs';
 import path from 'node:path';
-import {execFileSync} from 'node:child_process';
+import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 
 export const directories = ['src', 'server', 'web', 'tests', 'tools', 'codegen', 'docs', 'Skills'];
@@ -55,10 +55,24 @@ export function scanFiles(root, files, allowed = allowlist) {
   return out;
 }
 export function trackedFiles(root) {
-  return execFileSync('git', ['ls-files', '-z', '--', ...directories], {cwd: root, maxBuffer: 1 << 28})
-    .toString()
-    .split('\0')
-    .filter(Boolean);
+  const git = spawnSync('git', ['ls-files', '-z', '--', ...directories], {cwd: root, maxBuffer: 1 << 28});
+  if (git.status === 0) return git.stdout.toString().split('\0').filter(Boolean);
+  // The release copy (container parity, Railway) has no .git and holds only the release scope, so there a walk of the same directories is the tracked set.
+  // Any other failure (git missing, a broken checkout) still throws.
+  if (git.error || fs.existsSync(path.join(root, '.git')))
+    throw git.error ?? new Error(`git ls-files failed (status ${git.status}): ${git.stderr}`);
+  return directories.flatMap(d => walk(root, d)).sort();
+}
+function walk(root, dir) {
+  const out = [];
+  if (!fs.existsSync(path.join(root, dir))) return out;
+  for (const e of fs.readdirSync(path.join(root, dir), {withFileTypes: true})) {
+    const rel = `${dir}/${e.name}`;
+    if (e.isSymbolicLink() || ['node_modules', 'dist', '.git'].includes(e.name)) continue;
+    if (e.isDirectory()) out.push(...walk(root, rel));
+    else if (e.isFile()) out.push(rel);
+  }
+  return out;
 }
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
   const at = process.argv.indexOf('--root'),
