@@ -1,0 +1,356 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {at, googleReconcileFixture} from './helpers/google-reconcile-fixture.mjs';
+import {saveSpendPolicy} from '../dist/src/spend-policy.js';
+import {Store} from '../dist/src/store.js';
+import {Registry} from '../dist/src/catalog.js';
+import {MirrorService} from '../dist/src/service.js';
+import {NativeTransport} from '../dist/src/transport.js';
+import {assertRefused} from './helpers/assert-refused.mjs';
+
+/**
+ * r25-askmode-parity, the paths beyond a single amcp_write review (lead's follow-up, 2026-11-30): a plan's execute_next and run, an
+ * amcp_media execute, the owner's shape (a Google asset group asset REMOVE) and a googleAds:mutate build, each under ask_mode never.
+ * A floor that appears after prepare is a stale review (REVIEW_CHANGED naming the flag, nothing sent), and the step goes back to pending.
+ * Synthetic data only.
+ */
+const gateway = 'google_ads_native_action',
+  adGroupAction = 'google_ads_v23_ad_group_mutate_ad_groups',
+  linkAction = 'google_ads_v23_asset_group_asset_mutate_asset_group_assets',
+  buildAction = 'google_ads_v23_google_ads_mutate',
+  campaign = at('campaigns', '100'),
+  group = at('adGroups', '21');
+let tenants = 0;
+const strict = {allow_deletion: true, max_budget_native: 40000000};
+const policyOf = (f, p) =>
+  saveSpendPolicy(f.store, f.owner, {gateway, account_id: '123', confirmed: true, policy: {...strict, ...p}});
+
+function world(policy) {
+  const f = googleReconcileFixture({tenant: 'askmode-paths-' + ++tenants});
+  f.owner = {...f.actor, userId: 'owner', role: 'admin'};
+  f.row('campaign', {
+    resource_name: campaign,
+    name: 'PMax campaign',
+    status: 'PAUSED',
+    advertising_channel_type: 'PERFORMANCE_MAX',
+    campaign_budget: at('campaignBudgets', '10'),
+  });
+  f.row('ad_group', {resource_name: group, name: 'Group', status: 'PAUSED', campaign});
+  f.row('asset_group', {
+    resource_name: at('assetGroups', '102'),
+    name: 'Asset group',
+    status: 'PAUSED',
+    campaign,
+  });
+  for (const [type, asset] of [
+    ['HEADLINE', '310'],
+    ['HEADLINE', '311'],
+    ['HEADLINE', '312'],
+    ['HEADLINE', '320'],
+    ['LONG_HEADLINE', '313'],
+    ['DESCRIPTION', '314'],
+    ['DESCRIPTION', '315'],
+    ['BUSINESS_NAME', '316'],
+    ['MARKETING_IMAGE', '317'],
+    ['SQUARE_MARKETING_IMAGE', '318'],
+    ['LOGO', '319'],
+  ]) {
+    f.row('asset', {
+      resource_name: at('assets', asset),
+      type: 'TEXT',
+      source: 'ADVERTISER',
+      text_asset: {text: 'Text ' + asset},
+    });
+    f.row('asset_group_asset', {
+      resource_name: at('assetGroupAssets', '102~' + asset + '~' + type),
+      asset_group: at('assetGroups', '102'),
+      asset: at('assets', asset),
+      field_type: type,
+      status: 'ENABLED',
+      source: 'ADVERTISER',
+    });
+  }
+  policyOf(f, policy);
+  const prepare = (action, payload) =>
+    f.call(
+      'amcp_write',
+      {action: 'prepare', gateway, connection_id: 'g', arguments: {action, account_id: '123', payload}},
+      f.owner,
+    );
+  const execute = (id, flags = {}) =>
+    f.call('amcp_write', {action: 'execute', review_id: id, idempotency_key: id, ...flags}, f.owner);
+  return {...f, prepare, execute, policy: p => policyOf(f, p)};
+}
+const removeLink = {operations: [{remove: at('assetGroupAssets', '102~320~HEADLINE')}]};
+const stale = (r, flag) => {
+  assertRefused(r, 'REVIEW_CHANGED');
+  assert.equal(r.error.details.flag, flag);
+  assert.equal(r.error.details.reason, 'approval_rules_changed');
+  assert.equal(r.error.details.submission, 'not_sent');
+};
+
+test('d. an asset group asset REMOVE under never: switch off lists nothing and needs nothing', async () => {
+  const f = world({ask_mode: 'never', require_destructive_confirmation: false});
+  try {
+    const r = await f.prepare(linkAction, removeLink);
+    assert.equal(r.success, true, JSON.stringify(r).slice(0, 700));
+    const need = r.data.execute_requirements;
+    assert.equal(need.destructive_confirmed, undefined);
+    assert.notEqual(need.spend_change_confirmed, true);
+    assert.equal(need.confirmed, false);
+    const done = await f.execute(r.data.review_id);
+    assert.equal(done.success, true, JSON.stringify(done).slice(0, 700));
+    assert.equal(f.writes.length, 1);
+  } finally {
+    f.close();
+  }
+});
+test('d. an asset group asset REMOVE under never: switch on lists destructive_confirmed and execute demands exactly that', async () => {
+  const f = world({ask_mode: 'never', require_destructive_confirmation: true});
+  try {
+    const r = await f.prepare(linkAction, removeLink);
+    assert.equal(r.success, true, JSON.stringify(r).slice(0, 700));
+    const need = r.data.execute_requirements;
+    assert.equal(need.destructive_confirmed, true);
+    assert.equal(need.confirmed, false);
+    assert.notEqual(need.spend_change_confirmed, true);
+    assert.equal(need.cap_override_confirmed, false);
+    assertRefused(await f.execute(r.data.review_id), 'DESTRUCTIVE_CONFIRMATION_REQUIRED', {
+      writes: () => f.writes.length,
+    });
+    // Exactly that flag, and nothing else, is enough.
+    assert.equal((await f.execute(r.data.review_id, {destructive_confirmed: true})).success, true);
+  } finally {
+    f.close();
+  }
+});
+test('d. an asset group asset REMOVE under never: the switch turned on after prepare is REVIEW_CHANGED naming destructive_confirmed', async () => {
+  const f = world({ask_mode: 'never', require_destructive_confirmation: false});
+  try {
+    const r = await f.prepare(linkAction, removeLink);
+    assert.equal(r.success, true, JSON.stringify(r).slice(0, 700));
+    f.policy({ask_mode: 'never', require_destructive_confirmation: true});
+    stale(await f.execute(r.data.review_id), 'destructive_confirmed');
+    assert.equal(f.writes.length, 0);
+    const again = await f.prepare(linkAction, removeLink);
+    assert.equal(again.data.execute_requirements.destructive_confirmed, true);
+  } finally {
+    f.close();
+  }
+});
+
+const budgetOp = {
+  campaign_budget_operation: {
+    create: {
+      resource_name: at('campaignBudgets', '-1'),
+      name: 'Build budget',
+      amount_micros: '30000000',
+      delivery_method: 'STANDARD',
+    },
+  },
+};
+const campaignOp = {
+  campaign_operation: {
+    create: {
+      resource_name: at('campaigns', '-2'),
+      name: 'Build campaign',
+      status: 'PAUSED',
+      advertising_channel_type: 'SEARCH',
+      campaign_budget: at('campaignBudgets', '-1'),
+      manual_cpc: {},
+      network_settings: {target_google_search: true, target_search_network: false, target_content_network: false},
+      contains_eu_political_advertising: 'DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING',
+    },
+  },
+};
+const build = {mutate_operations: [budgetOp, campaignOp]};
+
+test('e. a googleAds:mutate build under never: nothing listed and nothing needed with the switch off or on (it deletes nothing)', async () => {
+  for (const on of [false, true]) {
+    const f = world({ask_mode: 'never', require_destructive_confirmation: on});
+    try {
+      const r = await f.prepare(buildAction, build);
+      assert.equal(r.success, true, JSON.stringify(r).slice(0, 700));
+      const need = r.data.execute_requirements;
+      assert.equal(need.destructive_confirmed, undefined, 'switch ' + on);
+      assert.notEqual(need.spend_change_confirmed, true);
+      assert.equal(need.confirmed, false);
+      const done = await f.execute(r.data.review_id);
+      assert.equal(done.success, true, JSON.stringify(done).slice(0, 700));
+    } finally {
+      f.close();
+    }
+  }
+});
+test('e. a googleAds:mutate build: the switch turned on after prepare asks nothing (no deletion); a stricter ask_mode makes it a stale review naming what it needs', async () => {
+  const f = world({ask_mode: 'never', require_destructive_confirmation: false});
+  try {
+    const r = await f.prepare(buildAction, build);
+    f.policy({ask_mode: 'never', require_destructive_confirmation: true});
+    const same = await f.execute(r.data.review_id);
+    assert.equal(same.success, true, JSON.stringify(same).slice(0, 700));
+  } finally {
+    f.close();
+  }
+  const g = world({ask_mode: 'never'});
+  try {
+    const r = await g.prepare(buildAction, build);
+    g.policy({ask_mode: 'every_change'});
+    stale(await g.execute(r.data.review_id), 'confirmed');
+    assert.equal(g.writes.length, 0);
+  } finally {
+    g.close();
+  }
+});
+
+// ----- a plan: execute_next and run -----
+const step = (id, args) => ({
+  id,
+  kind: 'write',
+  gateway,
+  connection_id: 'g',
+  account_id: '123',
+  description: id,
+  arguments: args,
+});
+async function plan(f, actor = f.actor) {
+  const call = input => f.call('amcp_campaign', input, actor);
+  const made = await call({
+    action: 'create',
+    name: 'Cleanup',
+    brief: 'Synthetic.',
+    steps: [step('remove_link', {action: linkAction, payload: removeLink})],
+  });
+  assert.equal(made.success, true, JSON.stringify(made).slice(0, 700));
+  return {id: made.data.id, call};
+}
+const stepStatus = async (p, id) => {
+  const read = await p.call({action: 'get', id: p.id, detail: 'full'});
+  const steps = read.data?.steps ?? read.steps;
+  assert.ok(Array.isArray(steps), JSON.stringify(read).slice(0, 500));
+  return steps.find(s => s.id === id)?.status;
+};
+
+test('a. execute_next with the switch turned on after prepare_next: REVIEW_CHANGED, nothing sent, the step returns to pending', async () => {
+  const f = world({ask_mode: 'never', require_destructive_confirmation: false});
+  try {
+    const p = await plan(f);
+    const prepared = await p.call({action: 'prepare_next', id: p.id});
+    assert.equal(prepared.success, true, JSON.stringify(prepared).slice(0, 900));
+    assert.equal(prepared.data.execute_requirements.destructive_confirmed, undefined);
+    f.policy({ask_mode: 'never', require_destructive_confirmation: true});
+    const call = prepared.data.next_call;
+    const out = await p.call({...call.arguments});
+    assert.equal(f.writes.length, 0, 'nothing sent');
+    const error = out.error ?? out.data?.current?.error ?? out.data?.steps?.find(s => s.id === 'remove_link')?.error;
+    assert.equal(error?.code ?? error, 'REVIEW_CHANGED', JSON.stringify(out).slice(0, 1200));
+    assert.equal(await stepStatus(p, 'remove_link'), 'pending');
+  } finally {
+    f.close();
+  }
+});
+test('b. run over a review that was ready before the switch was turned on: nothing sent, the step is prepared again and stops for destructive_confirmed', async () => {
+  const f = world({ask_mode: 'never', require_destructive_confirmation: false});
+  try {
+    const p = await plan(f);
+    const prepared = await p.call({action: 'prepare_next', id: p.id});
+    assert.equal(prepared.success, true, JSON.stringify(prepared).slice(0, 900));
+    f.policy({ask_mode: 'never', require_destructive_confirmation: true});
+    const stopped = [];
+    for (let i = 0; i < 4; i++) {
+      const ran = await p.call({action: 'run', id: p.id});
+      assert.equal(ran.success, true, JSON.stringify(ran).slice(0, 900));
+      stopped.push(ran.data.run.stopped);
+      if (ran.data.run.stopped === 'needs_destructive_confirmed') break;
+    }
+    assert.equal(f.writes.length, 0, 'nothing sent without destructive_confirmed: ' + stopped.join(','));
+    assert.ok(stopped.includes('needs_destructive_confirmed'), stopped.join(','));
+  } finally {
+    f.close();
+  }
+});
+
+// ----- amcp_media -----
+const owner = {tenantId: 'askmode-media', userId: 'owner', role: 'admin'},
+  png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=',
+    'base64',
+  );
+function media() {
+  const store = new Store(':memory:', Buffer.alloc(32, 85).toString('base64'));
+  store.putConnection(
+    owner,
+    {
+      id: 'm',
+      tenantId: owner.tenantId,
+      gateway: 'meta_native_action',
+      accounts: ['123'],
+      writeAccounts: ['123'],
+      enabled: true,
+      label: 'Synthetic Meta',
+      scopes: ['ads_management'],
+    },
+    {accessToken: 'synthetic'},
+  );
+  const uploads = [];
+  const transport = new NativeTransport(async (raw, init = {}) => {
+    const path = new URL(String(raw)).pathname,
+      method = init.method ?? 'GET';
+    if (method === 'GET') {
+      if (path.endsWith('/adimages')) return Response.json({data: [{hash: 'hash456'}]});
+      return Response.json({id: 'act_123', account_status: 1, currency: 'USD', name: 'Account'});
+    }
+    if (method === 'POST' && path === '/v26.0/act_123/adimages') {
+      uploads.push(path);
+      return Response.json({images: {image: {hash: 'hash456'}}});
+    }
+    throw new Error('Unexpected synthetic Meta request: ' + method + ' ' + path);
+  });
+  const service = new MirrorService(
+    new Registry(),
+    store,
+    transport,
+    undefined,
+    {allowWrites: true, requireBeforeState: true, maxBudgetChange: 0},
+    async () => new Response(new Uint8Array(png), {headers: {'Content-Type': 'application/octet-stream'}}),
+  );
+  const call = input => service.call('amcp_media', input, owner);
+  const prepare = () =>
+    call({
+      action: 'prepare',
+      platform: 'meta',
+      account_id: '123',
+      drive_url: 'https://drive.google.com/file/d/abcdefghijklmno/view?usp=sharing',
+      name: 'Reviewed media',
+    });
+  const execute = (id, extra = {}) => call({action: 'execute', review_id: id, idempotency_key: id, ...extra});
+  const mode = ask_mode => saveSpendPolicy(store, owner, {scope: 'workspace', confirmed: true, policy: {ask_mode}});
+  return {store, uploads, prepare, execute, mode};
+}
+test('c. amcp_media execute: a stricter ask_mode saved after prepare is REVIEW_CHANGED naming confirmed, nothing uploaded', async () => {
+  const f = media();
+  try {
+    const r = await f.prepare();
+    assert.equal(r.success, true, JSON.stringify(r).slice(0, 700));
+    assert.equal(r.data.confirmation_required, false);
+    f.mode('every_change');
+    stale(await f.execute(r.data.review_id), 'confirmed');
+    assert.equal(f.uploads.length, 0);
+    // Sending the flag anyway is let through, as before.
+    assert.equal((await f.execute(r.data.review_id, {confirmed: true})).success, true);
+  } finally {
+    f.store.close();
+  }
+});
+test('c. amcp_media execute: a review prepared under every_change still refuses a missing confirmed with CONFIRMATION_REQUIRED', async () => {
+  const f = media();
+  try {
+    f.mode('every_change');
+    const r = await f.prepare();
+    assert.equal(r.data.confirmation_required, true);
+    assertRefused(await f.execute(r.data.review_id), 'CONFIRMATION_REQUIRED');
+    assert.equal(f.uploads.length, 0);
+  } finally {
+    f.store.close();
+  }
+});
