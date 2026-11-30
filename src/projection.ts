@@ -76,6 +76,12 @@ export function responseControls(gateway: string, action: Action, input: JsonObj
   const alias = !nativeFields(gateway, action) ? input.fields : undefined;
   assertSameAlias(input.result_fields, alias, 'result_fields/fields');
   const fields = input.result_fields ?? alias;
+  // A list of paths is an array of text; anything else is told so, by example (a client that cannot type the argument sends it as text).
+  if (fields !== undefined && !Array.isArray(fields))
+    throw new MirrorError(
+      'INVALID_PARAMETER',
+      'result_fields must be an array of field paths, for example [\"campaign.name\"].',
+    );
   if (
     fields !== undefined &&
     (!Array.isArray(fields) ||

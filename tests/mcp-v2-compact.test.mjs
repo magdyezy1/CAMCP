@@ -241,7 +241,13 @@ test('a Google Ads search under v2: compact by default, result_fields and max_it
     assert.equal(picked.data.response_truncated, true);
     assert.equal(picked.data.data.nextPageToken, 'tok2');
     const old = await ask('legacy', {result_fields: ['campaign.id', 'metrics.clicks']});
-    assert.deepEqual(results(old)[0].campaign, {status: 'PAUSED'}, 'legacy keeps the old selection');
+    // R2.5 M5 (r25-m5-google, F7a, 2026-11-30): a Google search finds its rows by shape in every profile, so the selection is no longer the one the name-based
+    // containers made of `campaign` (`{status}`): the owner's connector is a legacy client and asked for campaign.name.
+    assert.deepEqual(
+      results(old)[0],
+      {campaign: {id: '1000'}, metrics: {clicks: '0'}},
+      'legacy selects what was asked',
+    );
     // No profile at all, as the website and the workers call it, is legacy.
     assert.deepEqual((await w.service.call('google_ads_native_action', search({}), w.actor)).data, legacy.data);
     // A call that is not the client's own, though made inside its profile (what a workflow makes while serving it), is as it was.

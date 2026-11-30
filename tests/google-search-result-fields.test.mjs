@@ -9,9 +9,11 @@ import {Registry} from '../dist/src/catalog.js';
 import {MirrorService} from '../dist/src/service.js';
 import {NativeTransport} from '../dist/src/transport.js';
 import {withContractProfile} from '../dist/src/contract-profile.js';
+import {responseControls} from '../dist/src/projection.js';
 
 const actor = {tenantId: 'search', userId: 'operator', role: 'operator'};
 const rows = Array.from({length: 4}, (_, i) => ({
+  campaign: {id: String(1000 + i), name: 'Campaign ' + i, status: 'PAUSED'},
   assetGroupAsset: {
     resourceName: 'customers/123/assetGroupAssets/1~' + i + '~HEADLINE',
     fieldType: 'HEADLINE',
@@ -53,49 +55,87 @@ function setup() {
     undefined,
     {allowWrites: false, requireBeforeState: true, maxBudgetChange: 0},
   );
-  // As the MCP layer makes a client's call: in the v2 profile, naming the arguments of the call as its own (legacy keeps its selection).
-  const search = (extra, profile = 'v2') => {
+  // The client's call in a profile: legacy is the default, v2 names the arguments of the call as its own (as the MCP layer does).
+  const search = (extra, profile = 'legacy') => {
     const args = {action: 'SEARCH', account_id: '123', payload: {query: gaql}, ...extra};
-    return withContractProfile(profile, () => service.call('google_ads_native_action', args, actor), args);
+    return profile === 'v2'
+      ? withContractProfile(profile, () => service.call('google_ads_native_action', args, actor), args)
+      : service.call('google_ads_native_action', args, actor);
   };
   return {store, sent, search};
 }
 
-test('result_fields as GAQL paths keeps only those fields of each row, and the full result is larger', async t => {
+for (const profile of ['legacy', 'v2']) {
+  test(
+    'result_fields as GAQL paths keeps only those fields of each row, and the full result is larger (' + profile + ')',
+    async t => {
+      const x = setup();
+      t.after(() => x.store.close());
+      const full = await x.search({}, profile);
+      const some = await x.search({result_fields: ['asset_group_asset.field_type', 'asset.text_asset.text']}, profile);
+      assert.equal(some.success, true, JSON.stringify(some).slice(0, 600));
+      assert.deepEqual(some.data.data.results[1], {
+        assetGroupAsset: {fieldType: 'HEADLINE'},
+        asset: {textAsset: {text: 'Headline 1'}},
+      });
+      assert.ok(JSON.stringify(some).length < JSON.stringify(full).length, 'a projection is never larger');
+      assert.equal(full.data.data.results.length, 4, 'without result_fields the whole result is returned, as before');
+      // A part of a selected field and the camelCase spelling Google answers with are accepted too.
+      const camel = await x.search({result_fields: ['assetGroupAsset.fieldType']}, profile);
+      assert.deepEqual(camel.data.data.results[0], {assetGroupAsset: {fieldType: 'HEADLINE'}});
+      const parent = await x.search({result_fields: ['asset.text_asset']}, profile);
+      assert.deepEqual(parent.data.data.results[0], {asset: {textAsset: {text: 'Headline 0'}}});
+    },
+  );
+
+  test('max_items caps the rows, with result_fields (' + profile + ')', async t => {
+    const x = setup();
+    t.after(() => x.store.close());
+    const r = await x.search({result_fields: ['asset_group_asset.field_type'], max_items: 2}, profile);
+    assert.equal(r.success, true, JSON.stringify(r).slice(0, 600));
+    assert.equal(r.data.data.results.length, 2);
+    assert.deepEqual(r.data.data.results[0], {assetGroupAsset: {fieldType: 'HEADLINE'}});
+  });
+
+  test(
+    'a path the query does not select is refused by name, with what the query selects, and nothing is sent (' +
+      profile +
+      ')',
+    async t => {
+      const x = setup();
+      t.after(() => x.store.close());
+      const r = await x.search({result_fields: ['asset_group_asset.field_type', 'campaign.name']}, profile);
+      assertRefused(r, 'INVALID_PARAMETER', {
+        message: /result_fields names campaign\.name.*selects: asset_group_asset\.field_type, asset\.text_asset\.text/,
+      });
+      assert.equal(r.error.details.path, 'campaign.name');
+      assert.equal(x.sent.length, 0);
+    },
+  );
+}
+test('the owner’s case in the default profile: campaign.name is kept, and a client value typed as text is refused by name', async t => {
   const x = setup();
   t.after(() => x.store.close());
-  const full = await x.search({});
-  const some = await x.search({result_fields: ['asset_group_asset.field_type', 'asset.text_asset.text']});
-  assert.equal(some.success, true, JSON.stringify(some).slice(0, 600));
-  assert.deepEqual(some.data.data.results[1], {
-    assetGroupAsset: {fieldType: 'HEADLINE'},
-    asset: {textAsset: {text: 'Headline 1'}},
-  });
-  assert.ok(JSON.stringify(some).length < JSON.stringify(full).length, 'a projection is never larger');
-  assert.equal(full.data.data.results.length, 4, 'without result_fields the whole result is returned, as before');
-  // A part of a selected field and the camelCase spelling Google answers with are accepted too.
-  const camel = await x.search({result_fields: ['assetGroupAsset.fieldType']});
-  assert.deepEqual(camel.data.data.results[0], {assetGroupAsset: {fieldType: 'HEADLINE'}});
-  const parent = await x.search({result_fields: ['asset.text_asset']});
-  assert.deepEqual(parent.data.data.results[0], {asset: {textAsset: {text: 'Headline 0'}}});
+  const ok = await x.search({payload: {query: 'SELECT campaign.name FROM campaign'}, result_fields: ['campaign.name']});
+  assert.equal(ok.success, true, JSON.stringify(ok).slice(0, 500));
+  assert.deepEqual(ok.data.data.results[0], {campaign: {name: 'Campaign 0'}});
+  const text = await x.search({payload: {query: 'SELECT campaign.name FROM campaign'}, result_fields: 'campaign.name'});
+  assertRefused(text, 'INVALID_ARGUMENT', {message: /schema/});
+  assert.equal(text.error.details.field, 'result_fields');
+  assert.equal(x.sent.length, 1, 'the refused call sent nothing');
 });
 
-test('max_items caps the rows, with result_fields', async t => {
-  const x = setup();
-  t.after(() => x.store.close());
-  const r = await x.search({result_fields: ['asset_group_asset.field_type'], max_items: 2});
-  assert.equal(r.success, true, JSON.stringify(r).slice(0, 600));
-  assert.equal(r.data.data.results.length, 2);
-  assert.deepEqual(r.data.data.results[0], {assetGroupAsset: {fieldType: 'HEADLINE'}});
-});
-
-test('a path the query does not select is refused by name, with what the query selects, and nothing is sent', async t => {
-  const x = setup();
-  t.after(() => x.store.close());
-  const r = await x.search({result_fields: ['asset_group_asset.field_type', 'campaign.name']});
-  assertRefused(r, 'INVALID_PARAMETER', {
-    message: /result_fields names campaign\.name.*selects: asset_group_asset\.field_type, asset\.text_asset\.text/,
-  });
-  assert.equal(r.error.details.path, 'campaign.name');
-  assert.equal(x.sent.length, 0);
+test('a result_fields that is no array says so, by example, where the schema is not asked (a call that reaches the compiler)', () => {
+  const action = new Registry().action('google_ads_native_action', 'google_ads_v23_google_ads_search');
+  assert.throws(
+    () => responseControls('google_ads_native_action', action, {result_fields: 'campaign.name'}),
+    e =>
+      assertRefused(e, 'INVALID_PARAMETER', {
+        message: /must be an array of field paths, for example \["campaign\.name"\]/,
+      }),
+  );
+  assert.throws(
+    () => responseControls('google_ads_native_action', action, {result_fields: ['campaign..name']}),
+    e => assertRefused(e, 'INVALID_PARAMETER', {message: /nonempty field paths/}),
+  );
 });

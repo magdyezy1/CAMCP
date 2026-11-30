@@ -167,6 +167,12 @@ export function extendGoogleAdsTool(original: ToolDefinition): ToolDefinition {
     describe('dry_run', 'the exact v23 request', 'the exact ' + v + ' request');
   };
   restate(tool as unknown as JsonObject);
+  // owner friction F7a (2026-11-30): the captured schema does not declare result_fields, so a client sent it as text and the read was refused. Declared as Meta and TikTok do.
+  tool.inputSchema.properties.result_fields = {
+    type: 'array',
+    items: {type: 'string'},
+    description: 'Project MCP result records to these fields.',
+  };
   if (tool.help?.inputSchema) {
     restate(tool.help);
     if (typeof tool.help.usage === 'string')

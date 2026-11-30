@@ -83,7 +83,6 @@ import {
 } from './google-paused-parents.js';
 import {googleReferencedBudget, googleStateReads} from './google-state-reads.js';
 import {googleBatch as googleReadBatch} from './google-batched-reads.js';
-import {currentContractProfile} from './contract-profile.js';
 import {googleClone, googleCloneSelection, googleCloneShrinkAdvice} from './google-campaign-clone.js';
 import {composeGoogleBuild} from './google-atomic-builds.js';
 import {googleActivationGates, googleActivationRecord, googleActivationSteps} from './google-recipe-activation.js';
@@ -673,10 +672,9 @@ const plain = (v: unknown): JsonObject => (v && typeof v === 'object' && !Array.
  */
 function googleResultFields(draft: CompileDraft, input: JsonObject): JsonObject | undefined {
   const query = obj(draft.body) ? draft.body.query : undefined;
-  // Under the v2 contract profile only, as the structural controls are (src/service.ts v2Controls); legacy keeps its selection. A legacy action name (SEARCH)
-  // reaches this hook with a copy of the client's input, so the call is not told by its identity here; no workflow of AMCP names result_fields for a Google read.
+  // In every profile (owner friction F7a, 2026-11-30: the connector's profile is the legacy one): the rows of a Google search are found by shape, so that a path under
+  // campaign or metrics keeps those fields (the name-based containers read campaign as a wrapper and dropped them).
   if (
-    currentContractProfile() !== 'v2' ||
     !Array.isArray(input.result_fields) ||
     !/googleAds:search(?:Stream)?$/.test(draft.route) ||
     typeof query !== 'string'
@@ -710,6 +708,7 @@ function googleResultFields(draft: CompileDraft, input: JsonObject): JsonObject 
       fields,
       ...(input.max_items !== undefined ? {maxItems: input.max_items} : {}),
       compact: input.compact === true,
+      shape: 'structural' as const,
     },
   };
 }
