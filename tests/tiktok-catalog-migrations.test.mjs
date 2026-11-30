@@ -35,8 +35,10 @@ test('a catalog is migrated into a bound Business Center, verified in its list, 
     assert.equal(isTiktokCatalogBound(f.store, f.connection, account, bc, '6001'), false);
     ok(await f.execute(p));
     assert.deepEqual(f.sent, [{path: '/v1.3/catalog/capitalize/', body: move}]);
-    assert.equal(isTiktokCatalogBound(f.store, f.connection, account, bc, '6001'), true);
+    // Bound only once the read-back shows the catalog in the Business Center (review S3-3), not on the empty answer.
+    assert.equal(isTiktokCatalogBound(f.store, f.connection, account, bc, '6001'), false);
     assert.equal(ok(await f.verify(p)).data.status, 'verified');
+    assert.equal(isTiktokCatalogBound(f.store, f.connection, account, bc, '6001'), true);
   } finally {
     f.close();
   }
@@ -69,6 +71,22 @@ test('refused: an unbound Business Center, a catalog already in it, another adve
       await f.prepare('tiktok_catalog_capitalize_migrate', {...move, extra: 1}),
       'INVALID_TIKTOK_CATALOG_MIGRATION',
       {writes: f.writes},
+    );
+  } finally {
+    f.close();
+  }
+});
+
+test('the migration family’s Business Center rule opens no catalog read: a product read of an unbound catalog is still refused (review S3-4)', async () => {
+  const f = fixture();
+  try {
+    assertRefused(
+      await f.read('tiktok_catalog_product_get', {bc_id: bc, catalog_id: '5002'}),
+      'RESOURCE_SCOPE_REQUIRED',
+    );
+    assertRefused(
+      await f.read('tiktok_catalog_product_get', {bc_id: bc, catalog_id: '6001'}),
+      'RESOURCE_SCOPE_REQUIRED',
     );
   } finally {
     f.close();

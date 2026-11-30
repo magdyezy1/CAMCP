@@ -67,7 +67,7 @@ export function bindTiktokCatalog(
   if (typeof account !== 'string' || !connection.accounts.includes(account))
     invalid('account_id must be an advertiser granted to this login.', {field: 'account_id'});
   if (typeof bc !== 'string' || !tiktokCatalogIdPattern.test(bc))
-    invalid('bc_id must be the numeric Business Center ID.', {field: 'bc_id'});
+    invalid('bc_id must be the Business Center ID.', {field: 'bc_id'});
   if (typeof catalog !== 'string' || (catalog !== '' && !tiktokCatalogIdPattern.test(catalog)))
     invalid('catalog_id must be a catalog ID, or absent to bind the Business Center.', {field: 'catalog_id'});
   const binding: TiktokCatalogBinding = {
@@ -141,7 +141,7 @@ export function authorizeTiktokCatalog(
   if (typeof bc !== 'string' || !tiktokCatalogIdPattern.test(bc))
     denied('Name the exact Business Center (bc_id) of this catalog request.', {field: 'bc_id'});
   // A route that names no catalog yet (the migration of one into the Business Center) needs the Business Center alone.
-  const catalog = bcOnly?.(p) ? undefined : a?.catalog_id;
+  const catalog = !read && bcOnly?.(p) ? undefined : a?.catalog_id;
   if (catalog !== undefined && (typeof catalog !== 'string' || !tiktokCatalogIdPattern.test(catalog)))
     denied('catalog_id must be one catalog ID.', {field: 'catalog_id'});
   const bound = isTiktokCatalogBound(store, c, account, bc, catalog as string | undefined);

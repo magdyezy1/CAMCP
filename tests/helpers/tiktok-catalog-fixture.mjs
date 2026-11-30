@@ -97,6 +97,8 @@ export function catalogFixture({
       {action: 'inspect', gateway, connection_id: TIKTOK, arguments: {action, account_id: account, payload}},
       actor,
     );
+  const read = (action, params) =>
+    service.call('tiktok_native_action', {action, advertiser_id: account, connection_id: TIKTOK, params}, actor);
   return {
     store,
     connection,
@@ -108,6 +110,7 @@ export function catalogFixture({
     execute,
     verify,
     inspect,
+    read,
     writes: () => writes,
     setPolicy: p =>
       saveSpendPolicy(store, owner, {gateway, account_id: account, connection_id: TIKTOK, confirmed: true, policy: p}),

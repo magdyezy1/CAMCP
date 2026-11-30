@@ -161,6 +161,9 @@ function route(kind: 'bind' | 'unbind'): Route {
       source: source + (bind ? 'bind-an-event-source-to-a-catalog/v1.3' : 'unbind-an-event-source-from-a-catalog/v1.3'),
     }),
     outcome: () => true,
+    // An unbind removes what catalog ads optimise on: allow_deletion and the owner's tier cover it, as for the other unbinds (review S3-2).
+    destructive: () => !bind,
+    targets: b => [{id: String(b.pixel_code ?? b.app_id)}],
     verification: b => [
       {
         role: 'bound',

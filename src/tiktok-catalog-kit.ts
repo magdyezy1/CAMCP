@@ -60,7 +60,7 @@ export interface Route {
   /** Validates the body's values (throws the family's refusal). */
   check(b: JsonObject, p: CompiledRequest): void;
   /** The reads taken at prepare and execute. */
-  reads(b: JsonObject): Step[];
+  reads(b: JsonObject, p: CompiledRequest): Step[];
   prerequisites?(b: JsonObject, states: JsonObject[]): void;
   impact(b: JsonObject, states: JsonObject[]): JsonObject;
   /** True when the response data confirms the write. */
@@ -70,8 +70,8 @@ export interface Route {
   destructive?(b: JsonObject): boolean;
   /** What the write acts on, named from the review's reads, for the summary and the destructive reason. */
   targets?(b: JsonObject, states: JsonObject[]): {id: string; name?: string}[];
-  /** Binds a catalog this write made reachable (a migrated one). */
-  bindsReceipt?(b: JsonObject, receipt: JsonObject): {catalog_id: string} | undefined;
+  /** Binds a catalog this write made reachable (a migrated one), once the read-back shows it there (review S3-3). */
+  bindsReceipt?(b: JsonObject): {catalog_id: string} | undefined;
 }
 export interface Spec {
   name: string;
@@ -172,7 +172,7 @@ export function catalogFamily(spec: Spec): FamilyDeclaration {
         }),
     snapshots: p =>
       route(p)!
-        .reads(body(p))
+        .reads(body(p), p)
         .map(s => read(p, s)),
     isRead: p => p.gateway === gateway && !!marker(p),
     reader,
@@ -194,21 +194,20 @@ export function catalogFamily(spec: Spec): FamilyDeclaration {
     observed: (_r, data) => data,
     destructive: p => !!route(p)?.destructive?.(body(p)),
     operation: catalogDeclaredOperation,
-    retain(p, response, result, submission) {
+    afterReadBack(p, check, verification) {
       const r = route(p),
-        d = okData(response);
-      if (result.success !== true || !r?.bindsReceipt || !d) return;
-      const bound = r.bindsReceipt(body(p), d);
+        bound = check.consistent ? r?.bindsReceipt?.(body(p)) : undefined;
       if (!bound) return;
-      const by = 'review ' + submission.reviewId,
+      const connection = verification.current(),
+        by = 'verified read-back',
         binding = bindTiktokCatalog(
-          submission.store,
+          verification.store,
           {userId: by},
-          submission.connection,
+          connection,
           {account_id: p.accountId, bc_id: body(p).bc_id, catalog_id: bound.catalog_id},
           'receipt',
         );
-      auditTiktokCatalogBinding(submission.store, submission.connection.tenantId, 'tiktok_catalog_bound', binding, by);
+      auditTiktokCatalogBinding(verification.store, connection.tenantId, 'tiktok_catalog_bound', binding, by);
     },
     ...(spec.retryReadAfterMs ? {retryReadAfterMs: spec.retryReadAfterMs} : {}),
     ...(spec.verifyEveryTime ? {verifyEveryTime: true} : {}),

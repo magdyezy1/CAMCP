@@ -96,3 +96,20 @@ test('refused: unbound catalog, no source named, a pixel the advertiser does not
     f.close();
   }
 });
+
+test('an unbind is destructive: allow_deletion:false refuses it, and a bind is not affected (review S3-2)', async () => {
+  const f = fixture();
+  try {
+    f.setPolicy({allow_deletion: false});
+    assertRefused(
+      await f.prepare('tiktok_catalog_eventsource_unbind', {...bind, pixel_code: undefined, app_id: '7001'}),
+      'POLICY_DELETION_FORBIDDEN',
+      {
+        writes: f.writes,
+      },
+    );
+    ok(await f.prepare('tiktok_catalog_eventsource_bind', bind));
+  } finally {
+    f.close();
+  }
+});
