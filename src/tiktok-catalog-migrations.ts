@@ -31,12 +31,14 @@ const roles: Record<string, Role> = {
       };
     },
   },
+  // The read-back lists the Business Center's catalogs (a read that names no catalog, so the Business Center binding is enough): the
+  // catalog has no binding until this read-back sees it there (review S3-3, S3-4).
   presence: {
     path: '/v1.3/catalog/get/',
     action: 'tiktok_catalog_get',
-    query: c => ({bc_id: String(c.bc), catalog_id: String(c.catalog), page: 1, page_size: 10}),
+    query: c => ({bc_id: String(c.bc), page: 1, page_size: 100}),
+    paged: true,
     project(data, c) {
-      if (!Array.isArray(data.list)) unverified('TikTok did not list the catalog.');
       return {
         catalog: {present: (data.list as unknown[]).filter(obj).some(r => String(r.catalog_id) === String(c.catalog))},
       };

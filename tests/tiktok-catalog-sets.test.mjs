@@ -22,6 +22,8 @@ function fixture(extra = {}) {
     ...extra,
     provider({method, path, body, state}) {
       if (method === 'GET' && path === '/v1.3/catalog/get/') return catalogList([catalogRow(catalog, state.type)]);
+      if (method === 'GET' && path === '/v1.3/smart_plus/ad/get/')
+        return {list: [], page_info: {page: 1, page_size: 100, total_number: 0, total_page: 1}};
       if (method === 'GET' && path === '/v1.3/catalog/set/get/')
         return {list: state.sets.map(s => ({...s, product_count: 3}))};
       if (method === 'POST' && path === '/v1.3/catalog/set/create/') {
@@ -63,7 +65,7 @@ test('a product set is created by conditions, renamed and deleted; each is verif
     const del = ok(
       await f.prepare('tiktok_catalog_set_delete', {bc_id: bc, catalog_id: catalog, product_set_ids: ['40', '31']}),
     );
-    assert.match(del.data.creative_impact.effect, /cannot read which ads use a set/);
+    assert.match(del.data.creative_impact.effect, /No enabled Upgraded Smart\+ ad/);
     ok(await f.execute(del));
     assert.equal(ok(await f.verify(del)).data.status, 'verified');
     assert.equal(f.state.sets.length, 0);

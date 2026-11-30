@@ -52,6 +52,8 @@ function fixture(extra = {}) {
           ],
           page_info: {page: 1, page_size: 20, total_number: 1, total_page: 1},
         };
+      if (method === 'GET' && path === '/v1.3/smart_plus/adgroup/get/')
+        return {list: [], page_info: {page: 1, page_size: 100, total_number: 0, total_page: 1}};
       if (method === 'GET' && path === '/v1.3/adgroup/get/')
         return {
           list: state.adgroups.map(g => ({...g})),

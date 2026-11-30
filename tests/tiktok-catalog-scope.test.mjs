@@ -116,8 +116,9 @@ test('refused: no session, no CSRF, another advertiser, a bad ID, and a login th
       (await s.request(route, 'PUT', {account_id: account, bc_id: '9001'}, {Cookie: s.session.Cookie})).status,
       403,
     );
+    // An advertiser outside the login: refused by the route's own scope check, before the binding is looked at (review S1-1).
+    assert.equal((await s.request(route, 'PUT', {account_id: '999', bc_id: '9001'}, s.session)).status, 403);
     for (const body of [
-      {account_id: '999', bc_id: '9001'},
       {account_id: account, bc_id: '../9001'},
       {account_id: account, bc_id: '9001', catalog_id: 'a b'},
       {account_id: account},
