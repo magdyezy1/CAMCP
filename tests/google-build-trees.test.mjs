@@ -35,7 +35,8 @@ test('J10, the tree part: a retail asset group with its 24-node tree is one revi
   assert.equal(trees.length, 1);
   assert.deepEqual([trees[0].asset_group, trees[0].nodes, trees[0].final_tree.length], ['All products', 24, 24]);
   assert.ok(trees[0].final_tree.includes('root [SUBDIVISION]'));
-  assert.equal(review.data.execute_requirements.spend_change_confirmed, true);
+  // R2.5 M5 (r25-m5-google, row 32; owner 2026-11-19, Q14): the build's own campaign is PAUSED, so nothing under it serves and no flag is asked.
+  assert.equal(review.data.execute_requirements.spend_change_confirmed, false);
   const before = x.queries.length;
   const done = await x.execute(review);
   assert.equal(done.success, true, JSON.stringify(done).slice(0, 1500));
@@ -365,8 +366,10 @@ test('the gates of a build hold for a tree: spending is confirmed, a refused bui
   saveSpendPolicy(x.store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
   const review = await x.prepare(retailPmaxBuild());
   assert.equal(review.success, true);
-  const refused = await x.call('amcp_write', {action: 'execute', review_id: review.data.review_id, confirmed: true});
-  assertRefused(refused, 'SPEND_CONFIRMATION_REQUIRED', {writes: x.mutates.length});
+  // R2.5 M5 (r25-m5-google, row 32; owner 2026-11-19, Q14): the build's own campaign is PAUSED, so nothing under it serves and no flag is asked. The gate itself, for a child that serves under a serving parent: tests/google-build-spend-state.test.mjs.
+  assert.equal(review.data.execute_requirements.spend_change_confirmed, false);
+  const ran = await x.call('amcp_write', {action: 'execute', review_id: review.data.review_id, confirmed: true});
+  assert.equal(ran.success, true, JSON.stringify(ran).slice(0, 600));
   // Activation: an asset group that starts ENABLED is the owner's switch.
   const y = retailCustomer();
   t.after(() => y.store.close());
@@ -441,7 +444,8 @@ test('J11: a Standard Shopping campaign with its 5-node product tree is one revi
   assert.ok(trees[0].final_tree.includes('root [SUBDIVISION]'));
   assert.ok(trees[0].final_tree.includes('root > productBrand=acme [UNIT bid=1500000]'));
   assert.ok(trees[0].final_tree.includes('root > productBrand=zeta [UNIT_EXCLUDED]'));
-  assert.equal(review.data.execute_requirements.spend_change_confirmed, true);
+  // R2.5 M5 (r25-m5-google, row 32; owner 2026-11-19, Q14): the build's own campaign is PAUSED, so nothing under it serves and no flag is asked.
+  assert.equal(review.data.execute_requirements.spend_change_confirmed, false);
   const before = x.queries.length;
   const done = await x.execute(review);
   assert.equal(done.success, true, JSON.stringify(done).slice(0, 1500));
@@ -821,11 +825,10 @@ test('the gates of a build hold for a Shopping tree: spending is confirmed, the 
   saveSpendPolicy(x.store, shop.admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
   const review = await x.prepare(shop.shoppingBuild());
   assert.equal(review.success, true);
-  assertRefused(
-    await x.call('amcp_write', {action: 'execute', review_id: review.data.review_id, confirmed: true}),
-    'SPEND_CONFIRMATION_REQUIRED',
-    {writes: x.mutates.length},
-  );
+  // R2.5 M5 (r25-m5-google, row 32; owner 2026-11-19, Q14): the build's own campaign is PAUSED, so nothing under it serves and no flag is asked.
+  assert.equal(review.data.execute_requirements.spend_change_confirmed, false);
+  const ran = await x.call('amcp_write', {action: 'execute', review_id: review.data.review_id, confirmed: true});
+  assert.equal(ran.success, true, JSON.stringify(ran).slice(0, 600));
   // Activation: an ad group and an ad that start ENABLED are the owner's switch; the same build PAUSED passes.
   const y = shop.shoppingCustomer();
   t.after(() => y.store.close());

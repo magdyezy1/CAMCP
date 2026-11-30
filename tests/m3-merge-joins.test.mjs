@@ -265,7 +265,8 @@ test('join 3, Q1 with trees: the same tree under a serving, a paused or an unrea
       ]) {
         const label = state + ', ' + policy + ', ' + name;
         if (r.success) {
-          assert.equal(r.data.execute_requirements.spend_change_confirmed, true, label);
+          // R2.5 M5 (r25-m5-google; owner 2026-11-19, Q14): under a PAUSED parent nothing serves, so neither route asks the flag.
+          assert.equal(r.data.execute_requirements.spend_change_confirmed, state !== 'paused', label);
           assert.equal(r.data.provider_check.status, 'provider_validated', label);
           assert.equal(x.validations.length, 1, label);
         } else {

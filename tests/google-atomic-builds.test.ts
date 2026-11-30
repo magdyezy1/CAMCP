@@ -377,7 +377,8 @@ test('builds outside the contract are refused before any request, naming the ope
       [
         [{campaign_operation: {update: {resource_name: 'customers/123/campaigns/5', name: 'x'}}}],
         {},
-        /must be \{create/,
+        // R2.5 M5 (r25-m5-google, L2-10): an update of a campaign is an edit now, and this one sends no update_mask.
+        /the mask is required/,
       ],
       // CMP-07 made asset_group_operation part of the Performance Max build; another service stays outside the contract.
       [[{campaign_asset_operation: {create: {campaign: 'customers/123/campaigns/77'}}}], {}, /must be exactly one of/],

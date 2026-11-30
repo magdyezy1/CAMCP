@@ -417,14 +417,15 @@ test('a negative criterion, a status-free criterion and a PAUSED one under a PAU
   );
 });
 
-test('a Shopping tree node (a create that carries listing_group) is no covered child: it asks under a PAUSED ad group', () => {
+test('a Shopping tree node (a create that carries listing_group) is no covered child of the one-service rule: its tree family decides, and asks under a serving ad group only (R2.5 M5, S4-11)', () => {
   const group = stateOf(adGroupRow(100, 'PAUSED', 'PAUSED'));
   const node = {
     create: {adGroup: adGroup(100), status: 'ENABLED', listingGroup: {type: 'UNIT_INCLUDED'}},
   };
-  assert.equal(asks(compile('ad_group_criterion_mutate_ad_group_criteria', [node]), group), true);
+  assert.equal(asks(compile('ad_group_criterion_mutate_ad_group_criteria', [node]), group), false);
+  // The serving case is judged on the review's normalized state, which this unit's raw rows are not: tests/google-build-spend-state.test.mjs.
   const snake = {create: {ad_group: adGroup(100), status: 'ENABLED', listing_group: {type: 'UNIT_INCLUDED'}}};
-  assert.equal(asks(compile('ad_group_criterion_mutate_ad_group_criteria', [snake]), group), true);
+  assert.equal(asks(compile('ad_group_criterion_mutate_ad_group_criteria', [snake]), group), false);
 });
 
 test('a create that names its parent in both spellings reads nothing, and asks', () => {

@@ -93,7 +93,8 @@ test('the J12 build is two MCP calls, one provider mutate and six provider reque
       {reads: x.count('read'), validations: x.count('validation'), writes: x.count('write'), requests: x.requests()},
       {reads: 3, validations: 1, writes: 0, requests: 4},
     );
-    assert.equal(review.data.execute_requirements.spend_change_confirmed, true);
+    // R2.5 M5 (r25-m5-google, row 32; owner 2026-11-19, Q14): the build's own campaign is PAUSED, so nothing under it serves and no flag is asked.
+    assert.equal(review.data.execute_requirements.spend_change_confirmed, false);
     const done = await x.execute(review);
     assert.equal(done.success, true, JSON.stringify(done).slice(0, 900));
     // The whole build: two MCP calls, and the execute reads the customer again and sends the one all-or-nothing request. The read-back
@@ -125,12 +126,11 @@ test('the J12 build is two MCP calls, one provider mutate and six provider reque
   }
 });
 
-test('the J12 build asks for the spend flag at execute, and a second execute replays instead of sending again', async () => {
+test('the J12 build asks no spend flag (its campaign is PAUSED: R2.5 M5, row 32), and a second execute replays instead of sending again', async () => {
   const x = setup();
   try {
     const review = await x.prepare();
-    assertRefused(await x.execute(review, {}), 'SPEND_CONFIRMATION_REQUIRED', {writes: () => x.count('write')});
-    assert.equal((await x.execute(review)).success, true);
+    assert.equal((await x.execute(review, {})).success, true);
     assert.equal((await x.execute(review)).data.replayed, true);
     assert.equal(x.count('write'), 1);
   } finally {
