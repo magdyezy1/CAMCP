@@ -1842,8 +1842,8 @@
     "amcp_media": "Use this to inspect account-scoped retained media metadata, original-source availability, verified AMCP plan usage and compatible retained ad performance. Actions: list, library, asset, asset_performance and asset_usage (bounded current Meta v26 image/video references, complete Google v25 image asset links with reference_view ad_images, performance_max or performance_max_brand, and the Snapchat snapchat_top_snap view). These reads create no snapshot, plan, ownership or write grant and need no upload write grant. This deployment exposes media reads only; uploading, source retention/removal and metadata changes require their separately enabled workflow. Help: {action:\"help\"}; one action: {action:\"help\",topic:\"<action>\"}."
    },
    "whole": {
-    "sha256": "0e486f7d62abbff0dba96a36cb7ee8bcf0e50df4c0c6f9179ef99092718e7d7b",
-    "length": 90209
+    "sha256": "0a64ce53b78505136c2d1b2f60fd0077ff24402bfcabac0d43732d9f7c7cebb0",
+    "length": 90884
    }
   },
   "read_only/full_descriptions": {
@@ -1882,8 +1882,8 @@
     "length": 71764
    },
    "whole": {
-    "sha256": "b8b4999006b09d39d2c829df7c9169e1596bb73d86d06060ab12fa405a7af6ec",
-    "length": 144426
+    "sha256": "b1a9c3f36a2fdcbd664f0a86f8e3d48d1423aabfbed9fd63cabb6800c8bd4bc6",
+    "length": 145101
    }
   },
   "read_only/enhanced_all": {
@@ -1922,8 +1922,8 @@
     "length": 17547
    },
    "whole": {
-    "sha256": "1d30feb9437b2a9917fcfa362b53a51c6d42e739854fba23ab8a820b9d2eca9a",
-    "length": 86421
+    "sha256": "360d1f590c7d6b9a3ff97abd5476c3553ee09a1f5f6fcbd16546c6cec87f017e",
+    "length": 87096
    }
   },
   "writes/strict": {
@@ -2010,13 +2010,13 @@
      "length": 895
     },
     "amcp_media": {
-     "sha256": "30b6afa7808bd4546398f600b70352d0aa4b55df03f1c552385f21da10de932a",
-     "length": 1415
+     "sha256": "0a52907457eb14509851bae3d8f76a7e8c83c8e363b8f495d465f2eac88c1cdc",
+     "length": 1503
     }
    },
    "whole": {
-    "sha256": "a2b128b6fb5d33b6326fc7aa14df6f62a0c002007368e9c572a1a7a1faa6b212",
-    "length": 92605
+    "sha256": "21d4498d352383cd86cbdf407f63c75806c76d470a36a9c5cc1e0d8396659d4c",
+    "length": 93430
    }
   },
   "writes/full_descriptions": {
@@ -2055,8 +2055,8 @@
     "length": 76457
    },
    "whole": {
-    "sha256": "80b574ac712b762925fbff7c4ccacf48643d98510f46d385cefd3eb6d5eeabd9",
-    "length": 150129
+    "sha256": "4e4bc7971aadb19d7192dfe5f831cf8309fd63923692aa001b84f6cfc3dd2232",
+    "length": 150866
    }
   },
   "writes/enhanced_all": {
@@ -2091,12 +2091,12 @@
     "amcp_media"
    ],
    "descriptions": {
-    "sha256": "c6913e41da819661fc3d6ca9c7b2452fed040a5d5acf1392314ff4bb4768c9c2",
-    "length": 18933
+    "sha256": "93f9847ec20c33e05184c013a5ed920add37bd2c9e273a9c07dd66b02aed7cef",
+    "length": 19021
    },
    "whole": {
-    "sha256": "d742bd14f049115954383e0c62688721e24595a8e7d6d47f58eb461c17156950",
-    "length": 88817
+    "sha256": "3119c31b7982695f2cf947ccea6b0f9fe9468e3f90d5f679fa4e64c80515790d",
+    "length": 89642
    }
   },
   "provider_jobs/strict": {
@@ -2185,8 +2185,8 @@
     "amcp_media": "Use this to inspect account-scoped retained media metadata, original-source availability, verified AMCP plan usage and compatible retained ad performance. Actions: list, library, asset, asset_performance and asset_usage (bounded current Meta v26 image/video references, complete Google v25 image asset links with reference_view ad_images, performance_max or performance_max_brand, and the Snapchat snapchat_top_snap view). These reads create no snapshot, plan, ownership or write grant and need no upload write grant. This deployment exposes media reads only; uploading, source retention/removal and metadata changes require their separately enabled workflow. Help: {action:\"help\"}; one action: {action:\"help\",topic:\"<action>\"}."
    },
    "whole": {
-    "sha256": "cef3ec9eec6c9638480471ee8c0a2ecf43a62233f76835fced575b91a9bd8e2c",
-    "length": 90741
+    "sha256": "5f8df7fb5ceebc1ee84d984f9bdd2e61903c05a639622b6fbfd4bac5c7c02ab6",
+    "length": 91416
    }
   },
   "provider_jobs/full_descriptions": {
@@ -2225,8 +2225,8 @@
     "length": 72154
    },
    "whole": {
-    "sha256": "b7820766b8b0df3ee651fbd0be9ea5e19fd2d64c44160d2f582f4d7b6945e57f",
-    "length": 144844
+    "sha256": "fd0a4fdff39dfa0cb9d32553cad1c7ee96f8692677898669619d6287ee3d6567",
+    "length": 145519
    }
   },
   "provider_jobs/enhanced_all": {
@@ -2265,8 +2265,8 @@
     "length": 18051
    },
    "whole": {
-    "sha256": "3007d802b39ff1fda975d15bcdbc6aeee313971bb83d810c1aa4aeb5b37f3cec",
-    "length": 86953
+    "sha256": "0e48da055eb1ee12cf56ef21bae68173c7d1415a4b85fe12069a3bdb5a4ad279",
+    "length": 87628
    }
   }
  },

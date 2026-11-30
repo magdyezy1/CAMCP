@@ -29,6 +29,7 @@ const pushPresetLabel = preset =>
     portrait: () => uiText('portrait (4:5)'),
     vertical: () => uiText('vertical (9:16)'),
     landscape: () => uiText('landscape (16:9)'),
+    landscape_191: () => uiText('landscape (1.91:1)'),
   })[preset]?.() ?? String(preset);
 /** Why one recorded placement does not take the planned file (MED-06). Shape names stay the provider's own. */
 const pushPlacementIssue = issue =>

@@ -169,13 +169,13 @@ const cases: {
     issues: {'Single image ads': ['max_bytes']},
   },
   {
-    name: 'a 3:1 DV360 Demand Gen ad asset fits nothing; of the presets that fit, square is nearest its shape',
+    name: 'a 3:1 DV360 Demand Gen ad asset fits nothing; of the presets that fit, 1.91:1 is nearest its shape (r25-media-frictions: it was square before that preset existed)',
     platform: 'dv360',
     target: 'ad_asset',
     file: image(1500, 500),
     fits: [],
     issues: {'Demand Gen image asset': ['aspect_ratio']},
-    preset: 'square',
+    preset: 'landscape_191',
   },
 ];
 for (const c of cases)

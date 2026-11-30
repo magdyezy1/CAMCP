@@ -63,9 +63,9 @@ export const routingSummaries: Readonly<Record<string, string>> = Object.freeze(
     'Use this to put an image or video into an ad account as a reviewed upload: a file uploaded on the website (source_id; list returns them under sources), a public HTTPS link (source_url), or a public or selected private Google Drive file (drive_url). ' +
     'Safety: the MCP client never downloads bytes; nothing publishes ads or posts; operator role, account write grants and durable idempotency apply; website uploads expire 30 minutes after the upload starts. ' +
     'prepare fetches and encrypts the exact file for a five-minute review (fit_to_platform:true converts it); execute uploads those frozen bytes after explicit confirmation; execute_async and job_status queue and follow it; status reads provider processing; recovery and resume continue an interrupted upload within its original review, never an uncertain part. ' +
-    'Other actions: plan (per-account variants), variant, inspect_eligibility (checks a file against a placement before any upload), prepare_library, reuse, cancel, list, library, asset, asset_usage (current Meta, Google and Snapchat references to an uploaded asset), asset_performance, save_asset_metadata, and retain_source and remove_source (workspace owner only). ' +
+    'Other actions: plan (per-account variants), prepare_batch and execute_batch (ten files), drive_folder, import_drive, variant, inspect_eligibility (checks a file against a placement before any upload), prepare_library, reuse, cancel, list, library, asset, asset_usage (current Meta, Google and Snapchat references to an uploaded asset), asset_performance, save_asset_metadata, and retain_source and remove_source (workspace owner only). ' +
     'Supports PNG/JPEG and MP4/MOV. ' +
-    'Confirmation: confirmed:true for execute, resume, execute_async, save_asset_metadata (operator); retain_source, remove_source (owner). ' +
+    'Confirmation: confirmed:true for execute, execute_batch, resume, execute_async, save_asset_metadata (operator); retain_source, remove_source (owner). ' +
     help,
   'amcp_media:read_only':
     'Use this to inspect account-scoped retained media metadata, original-source availability, verified AMCP plan usage and compatible retained ad performance. ' +
