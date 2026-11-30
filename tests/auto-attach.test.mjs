@@ -25,6 +25,7 @@ async function site({catalogsFail = true} = {}) {
   const store = new Store(':memory:', key),
     authEnv = {AMCP_EMAIL_API_KEY: 'synthetic-email-key', AMCP_EMAIL_FROM: 'AMCP <accounts@example.test>'},
     emails = [],
+    traces = [],
     calls = [];
   for (const p of platforms) {
     authEnv['AMCP_' + p.env + '_CLIENT_ID'] = 'synthetic-' + p.id + '-client';
@@ -34,6 +35,7 @@ async function site({catalogsFail = true} = {}) {
     const url = new URL(String(input)),
       path = url.pathname.replace('/v26.0', '');
     calls.push((init?.method ?? 'GET') + ' ' + path);
+    traces.push({path, wire: url.search + JSON.stringify(init?.headers ?? {})});
     if (url.hostname !== 'graph.facebook.com') {
       emails.push(JSON.parse(String(init?.body)));
       return json({id: 'mail'});
@@ -62,7 +64,8 @@ async function site({catalogsFail = true} = {}) {
   const options = {origin, masterKey: key, adminPassword: password, fetcher, authEnv},
     web = new WebStore(store, options),
     service = new MirrorService(new Registry(), store, undefined, undefined, readOnlyPolicy),
-    listener = await listenForFetch(createHttpApp(service, store, {website: options})),
+    app = createHttpApp(service, store, {website: options}),
+    listener = await listenForFetch(app),
     base = 'http://127.0.0.1:' + listener.address().port;
   const request = async (path, method = 'GET', body, extra = {}) =>
     fetch(base + path, {
@@ -90,12 +93,10 @@ async function site({catalogsFail = true} = {}) {
   };
   /** The connection as a cookie holder sees it, once the background run has stored the group of `kind`. */
   const view = async (id, cookie, kind) => {
-    for (let i = 0; i < 200; i++) {
-      const v = await (await request('/api/connections/' + id, 'GET', undefined, cookie)).json();
-      if (v.groups?.some(g => g.kind === kind)) return v;
-      await new Promise(r => setTimeout(r, 25));
-    }
-    assert.fail('the automatic run never stored ' + kind);
+    await app.locals.website.attachIdle();
+    const v = await (await request('/api/connections/' + id, 'GET', undefined, cookie)).json();
+    assert.ok(v.groups?.some(g => g.kind === kind), 'the automatic run stored ' + kind);
+    return v;
   };
   return {
     store,
@@ -103,6 +104,8 @@ async function site({catalogsFail = true} = {}) {
     options,
     emails,
     calls,
+    traces,
+    website: app.locals.website,
     request,
     session,
     connect,
@@ -252,14 +255,67 @@ test('a manual account sync refreshes the attachments too, and its own failure s
     const before = s.calls.filter(c => c.endsWith('/act_111/adspixels')).length;
     const synced = await s.request('/api/connections/' + id + '/sync', 'POST', {}, s.session);
     assert.equal(synced.status, 200);
-    for (let i = 0; i < 200 && s.calls.filter(c => c.endsWith('/act_111/adspixels')).length === before; i++)
-      await new Promise(r => setTimeout(r, 25));
+    await s.website.attachIdle();
     assert.equal(s.calls.filter(c => c.endsWith('/act_111/adspixels')).length, before + 1);
     // A tab sync names its kinds and does not start a run.
     const tab = s.calls.length;
     await s.request('/api/connections/' + id + '/sync', 'POST', {kinds: ['ad_accounts']}, s.session);
-    await new Promise(r => setTimeout(r, 100));
+    await s.website.attachIdle();
     assert.ok(!s.calls.slice(tab).some(c => c.endsWith('/adspixels')));
+  } finally {
+    await s.close();
+  }
+});
+
+test('a run started for one login reads only that login’s accounts with that login’s credentials, in every workspace', async () => {
+  const s = await site();
+  try {
+    const mine = await s.connect();
+    await s.website.attachIdle();
+    // A login of another workspace, with its own token and its own account, known only to that workspace.
+    const other = {tenantId: 'other-workspace', userId: 'other-admin', role: 'admin'};
+    s.store.ensureTenant(other.tenantId);
+    s.store.putConnection(
+      other,
+      {
+        id: 'other-login',
+        tenantId: other.tenantId,
+        gateway: 'meta_native_action',
+        accounts: [],
+        enabled: false,
+        label: 'Other workspace login',
+        scopes: ['ads_read'],
+      },
+      {accessToken: 'synthetic-other-workspace-token', expiresAt: Date.now() + 3600000},
+    );
+    s.store.putDocument(other.tenantId, 'website_assets', 'other-login', {
+      groups: [
+        {
+          kind: 'ad_accounts',
+          complete: true,
+          assets: [{id: '333', kind: 'ad_accounts', name: 'Other account', source: 'vendor'}],
+        },
+      ],
+      selected: [],
+      lastSync: Date.now(),
+    });
+    s.traces.length = 0;
+    await Promise.all([s.website.attach(other.tenantId, 'other-login'), s.website.attach('local', mine)]);
+    await s.website.attachIdle();
+    const reads = s.traces.filter(t => /^\/act_\d+\//.test(t.path));
+    assert.ok(reads.length > 0);
+    for (const t of reads) {
+      const own = t.wire.includes('synthetic-other-workspace-token');
+      assert.equal(/^\/act_333\//.test(t.path), own, t.path + ' read with the wrong login’s token');
+    }
+    assert.ok(reads.some(t => t.path.startsWith('/act_333/')));
+    assert.ok(reads.some(t => t.path.startsWith('/act_111/')));
+    // Each workspace stored the result under its own login only.
+    assert.ok(s.store.document(other.tenantId, 'website_assets', 'other-login').groups.some(g => g.kind === 'pixels'));
+    assert.ok(
+      !JSON.stringify(s.store.document('local', 'website_assets', mine)).includes('333'),
+      'the other workspace’s account never reached this login’s inventory',
+    );
   } finally {
     await s.close();
   }

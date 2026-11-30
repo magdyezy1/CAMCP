@@ -90,7 +90,10 @@ async function site(kind: 'shared' | 'named' = 'shared', allowWrites = false) {
   const web = new WebStore(store, options),
     accounts = new UserAccounts(web);
   const service = new MirrorService(new Registry(), store, undefined, undefined, {...readOnlyPolicy, allowWrites});
-  const listener = await listenForFetch(createHttpApp(service, store, {website: options}));
+  const app = createHttpApp(service, store, {website: options});
+  const listener = await listenForFetch(app);
+  // r25-auto-attach: resolves when no automatic attach run is active or queued (their reads add provider calls).
+  const idle = (): Promise<void> => app.locals.website.attachIdle();
 
   const base = 'http://127.0.0.1:' + (listener.address() as {port: number}).port;
   const request = async (path: string, method = 'GET', body?: unknown, headers: Headers = {}) => {
@@ -174,6 +177,7 @@ async function site(kind: 'shared' | 'named' = 'shared', allowWrites = false) {
     start,
     complete,
     seed,
+    idle,
     calls,
     control,
     close: async () => {
@@ -243,10 +247,7 @@ for (const kind of ['shared', 'named'] as const)
       ];
       // The automatic attach run (r25-auto-attach) of the logins above reads in the background and adds discovery reads; the
       // claim below is about the forbidden requests, so let that run end before counting.
-      for (let last = -1; last !== s.calls.length;) {
-        last = s.calls.length;
-        await new Promise(r => setTimeout(r, 1000));
-      }
+      await s.idle();
       const before = s.calls.length;
       for (const [method, suffix] of forbidden) {
         const r = await s.request(

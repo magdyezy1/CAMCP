@@ -168,7 +168,7 @@ export function connectionViews(
   const sync = assetSync(parts, publicConnection);
   const running = new Set<string>(),
     again = new Set<string>(),
-    pending = new Set<Promise<void>>();
+    pending = new Map<Promise<void>, string>();
   /**
    * The automatic attachment (r25-auto-attach, owner 2026-12-01): after a login connects, is reauthorized or syncs its
    * accounts, every other asset kind of its platform is discovered for every account the login holds, in the background
@@ -223,7 +223,7 @@ export function connectionViews(
         if (again.delete(key)) void attach(tenant, id);
       }
     })().catch(() => {});
-    pending.add(run);
+    pending.set(run, key);
     void run.finally(() => pending.delete(run));
     return run;
   };
@@ -242,9 +242,13 @@ export function connectionViews(
     visibleConnection,
     sync,
     attach,
-    /** Resolves when every automatic run started so far has ended (tests, shutdown). */
-    attachSettled: async () => {
-      while (pending.size) await Promise.all([...pending]);
+    /**
+     * Resolves when no automatic run is active or queued, for one login or (with no arguments) every login. For callers that
+     * must count provider reads (tests, shutdown); production leaves the runs in the background.
+     */
+    attachIdle: async (tenant?: string, id?: string) => {
+      const mine = () => [...pending].filter(([, k]) => !tenant || k === tenant + ':' + (id ?? k.slice(tenant.length + 1)));
+      while (mine().length) await Promise.all(mine().map(([run]) => run));
     },
   };
 }
