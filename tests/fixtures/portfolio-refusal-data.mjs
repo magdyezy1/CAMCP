@@ -4,6 +4,7 @@ import {Registry} from '../../dist/src/catalog.js';
 import {MirrorService} from '../../dist/src/service.js';
 import {NativeTransport} from '../../dist/src/transport.js';
 import {googleAdsVersion} from '../../dist/src/google-version.js';
+import {linkedinVersion} from '../../dist/src/linkedin-version.js';
 export const portfolioRefusalMessages = {
   google: 'Google returned an invalid account currency.',
   meta: 'Meta returned an invalid account currency.',
@@ -134,7 +135,7 @@ export function portfolioRefusalFixture(provider) {
         assert.equal(url.pathname, d.path);
         assert.equal(init.method, d.method);
         if (provider === 'linkedin')
-          assert.equal(init.headers['LinkedIn-Version'] ?? init.headers['linkedin-version'], '202609');
+          assert.equal(init.headers['LinkedIn-Version'] ?? init.headers['linkedin-version'], linkedinVersion());
         return Response.json(body(url, init));
       },
       async () => {},
