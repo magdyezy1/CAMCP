@@ -1,4 +1,4 @@
-﻿---
+---
 status: reference
 tier: engineering
 ---
@@ -14,7 +14,7 @@ in `src/reviewed-families.ts`. The lifecycle modules consult the registry; they 
 
 ## The lifecycle, and the hook each stage calls
 
-`amcp_write inspect` â†’ `prepare` â†’ (user review) â†’ `execute` â†’ `amcp_campaign verify`.
+`amcp_write inspect` → `prepare` → (user review) → `execute` → `amcp_campaign verify`.
 
 | Stage | Hook | Called from | Must |
 |---|---|---|---|
@@ -29,7 +29,7 @@ in `src/reviewed-families.ts`. The lifecycle modules consult the registry; they 
 | Whole state | `state(plan, readers)` | `WriteReviewer.state` | Optional, instead of `snapshots`: read everything the write depends on through `readers.guarded(...)`. |
 | Snapshot read | `reader(read, next)` | `readThroughFamilies` (prepare, execute, verification) | Handle only reads carrying its marker; pass every other read to `next` unchanged. Project the provider response to a small, stable shape. |
 | Read recognition | `isRead(read)` | `familyOfRead` | Be true only for reads it marked (check the gateway and the marker). |
-| State check | `validateState(read, result, gateway)` | `validateState` (`write-state.ts`) | Refuse incomplete, paginated or foreign results (`STATE_â€¦` codes). `gateway(identity)` runs the gateway's checks, with `identity` replacing its target check. |
+| State check | `validateState(read, result, gateway)` | `validateState` (`write-state.ts`) | Refuse incomplete, paginated or foreign results (`STATE_…` codes). `gateway(identity)` runs the gateway's checks, with `identity` replacing its target check. |
 | Snapshot state | `snapshotState(read, data, gateway)`, `snapshotValue(plan, read, data)` | `normalizeSnapshot`, `WriteReviewer.state` | Optional: the part of a marked read kept as state (`gateway()` gives the gateway's), or a projection that depends on the plan. |
 | Follow-up reads | `followUps(plan, read, data)` | `WriteReviewer.state` | Optional: more reads once a read names what the write also depends on. |
 | Prerequisites | `prerequisites(plan, state, reads)`, `stateChecks(plan, state, preparing)` | `WriteReviewer.state`; prepare, and execute once the state is unchanged | Refuse a request the current state does not allow. |
@@ -40,7 +40,7 @@ in `src/reviewed-families.ts`. The lifecycle modules consult the registry; they 
 | Secret fields | `secretFields` | `WriteReviewer` inspect, prepare and execute (`write-review.ts`, `secret-fields.ts`) | Optional: name the body fields that hold a secret-like value (a creator's authorization code) and, as `wire`, how the request spells one. The review keeps their SHA-256 digests in `plan.heldSecrets` and a body without them, so the stored, shown and audited request has no such value and no answer shows a digest; `assert` sees the value at prepare and its digest at execute; execute takes the values again in `arguments.payload`, refuses another value (`REVIEW_CHANGED`), none, or a placeholder that AMCP shows where it hides a value, such as `[secret]` (`INVALID_ARGUMENT`; prepare and inspect refuse it too), before anything is claimed, and scrubs an echo of them from the reply and from errors. Mark no read with the digests but the family's own lookup, and clear `heldSecrets` from the reads it builds. |
 | Outcome | `outcome(plan, result, before)`, `receipt`, `safeOutcome` | `writeOutcome` (`write-outcome.ts`) | Return true only when the response confirms every mutation of the request; add the provider's receipt; remove what must not be stored or shown. |
 | Refusal | `rejectionIsNonApplied(plan, status, body)` | `WriteReviewer` execute (`write-rejection.ts`) | Optional (CMP-04): true only when a primary document or authorized live observation proves that this definitive refusal (HTTP 4xx, or the refusal a provider reports in the body of a 2xx answer, which only its own proof can accept: TikTok's, `src/tiktok-write-rejection.ts`) applied nothing. The claim becomes `rejected`, its spend reservation is released and a plan step can be amended under a new key. Without it the outcome stays uncertain, unless the provider declares a proof for the requests no family proves (its adapter's `writes.rejectionIsNonApplied`: Google Ads' per-service rule, `src/google-write-rejection.ts`). |
-| Verification | `verification(plan, result, before, verificationRead, classify)`, `observed(read, data, gateway)` | `WriteVerifier` | Name the reads and expected fields that show the result, and project each read to the shape of its `expected`; `classify` as for snapshots. A read may also return `observe(actual)`: what it shows beyond the expected fields (the post an applied authorization code found), reported in the check and never compared. A read may also name a atch (VerificationBatch: a key, merge(reads) to the one shared read, ind(data) to the answer for its own resource, and max when the provider's list is shorter than 100 names): reads of one key share a request, each keeps its own check, and a resource the answer leaves out is inconclusive, never verified. |
+| Verification | `verification(plan, result, before, verificationRead, classify)`, `observed(read, data, gateway)` | `WriteVerifier` | Name the reads and expected fields that show the result, and project each read to the shape of its `expected`; `classify` as for snapshots. A read may also return `observe(actual)`: what it shows beyond the expected fields (the post an applied authorization code found), reported in the check and never compared. |
 | Own verification | `verify(plan, verification)` | `WriteVerifier` | Optional, instead of the read-back: verify with the family's own reads (report jobs, previews, account access). |
 | Created resources | `verifiedResources(plan, actual)`, `afterReadBack(plan, check, verification)` | `WriteVerifier` | Optional: IDs a consistent read-back proves the write created; they become readable for the account after `scope` with `write`. |
 | Ledger | `name`, `files` | `action-contracts.ts` | Name the family as the ledger does and list its implementation and tests. |

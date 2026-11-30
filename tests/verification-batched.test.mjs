@@ -4,6 +4,7 @@ import {Registry} from '../dist/src/catalog.js';
 import {CredentialProvider} from '../dist/src/auth.js';
 import {MirrorError} from '../dist/src/errors.js';
 import {WriteVerifier} from '../dist/src/write-verification.js';
+import {assertRefused} from './helpers/assert-refused.mjs';
 import {fixture, name, rename} from './helpers/google-batched-fixture.mjs';
 
 /**
@@ -79,7 +80,7 @@ test('the actor deactivated between two batches stops the loop: the second batch
     f.store.bindActorCheck(f.actor, () => {
       if (f.queries.length >= 1) throw new MirrorError('MEMBERSHIP_REVOKED', 'Workspace access changed.', {}, 403);
     });
-    await assert.rejects(verify(), e => e instanceof MirrorError && e.code === 'MEMBERSHIP_REVOKED');
+    await assert.rejects(verify(), e => assertRefused(e, 'MEMBERSHIP_REVOKED'));
     assert.equal(f.queries.length, 1, 'only the first batch was asked for');
   } finally {
     f.store.close();
@@ -91,9 +92,16 @@ test('an inline read-back stopped between batches asks for nothing more and stor
   try {
     const sink = {total: 0, checks: []};
     Object.defineProperty(sink, 'stopped', {get: () => f.queries.length >= 1});
-    await assert.rejects(verify(sink), /The inline read-back stopped\./);
+    const stopped = await verify(sink).then(
+      () => undefined,
+      e => e,
+    );
+    assert.equal(stopped?.message, 'The inline read-back stopped.');
     assert.equal(f.queries.length, 1);
-    assert.throws(() => f.store.document(f.actor.tenantId, 'write_verification', id));
+    assert.equal(
+      f.store.sql().prepare("SELECT 1 FROM documents WHERE kind='write_verification' AND id=?").get(id),
+      undefined,
+    );
   } finally {
     f.store.close();
   }

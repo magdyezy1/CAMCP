@@ -1,4 +1,6 @@
 import test from 'node:test';
+import {MirrorError} from '../dist/src/errors.js';
+import {assertRefused} from './helpers/assert-refused.mjs';
 import assert from 'node:assert/strict';
 import {
   accountReadKey,
@@ -68,8 +70,9 @@ test('a failed read is not kept, and each asker gets its own copy of the answer'
   const key = accountReadKey('t', 'c1', read());
   await assert.rejects(
     sharedAccountRead(key, async () => {
-      throw new Error('synthetic');
+      throw new MirrorError('UPSTREAM_ERROR', 'synthetic');
     }),
+    e => assertRefused(e, 'UPSTREAM_ERROR'),
   );
   const c = counting();
   const first = await sharedAccountRead(key, c.load);

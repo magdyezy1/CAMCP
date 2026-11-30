@@ -1,4 +1,4 @@
-﻿import {accountReadKey, sharedAccountRead} from './account-read-memo.js';
+import {accountReadKey, sharedAccountRead} from './account-read-memo.js';
 import {readRole} from './review-state-core.js';
 import {unsupportedProviderAlias} from './retired-provider-actions.js';
 import {checkSpendPolicy, describeExceeded, exceededCaps, workspaceOwner} from './spend-policy.js';

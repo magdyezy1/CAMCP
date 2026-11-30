@@ -1,4 +1,4 @@
-﻿/**
+/**
  * The account read of a review, shared for a minute (R2.5 M5, package r25-m5-readbacks, L5-07 a; SPLIT row 14 and the lead's decision LQ7).
  * The read a review keeps as the account's (`readRole(read) === 'account'`) is the same request for every prepare of one account, so
  * prepares of one plan's steps, or two at once, make one provider request. It is single-flight (a second asker waits for the first), kept

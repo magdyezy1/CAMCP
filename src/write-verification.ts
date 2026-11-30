@@ -1,4 +1,4 @@
-﻿import type {VerificationReadOptions} from './reviewed-family.js';
+import type {VerificationReadOptions} from './reviewed-family.js';
 import {Store} from './store.js';
 import {Registry} from './catalog.js';
 import {NativeTransport, type TransportResult} from './transport.js';
