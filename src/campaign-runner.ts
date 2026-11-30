@@ -4229,7 +4229,9 @@ export class CampaignRunner {
       }
     }
     const source = await clonePlan(this.call, actor, {...input, connection_id: connection.id}),
+      built = structuredClone(source.steps), // changes.set edits the steps in place
       changed = applyCloneChanges(source.steps, input.changes),
+      notes = providerHooks(input.gateway)?.campaign?.clone?.finish?.(changed.steps, built) ?? [],
       allOrNothing = providerHooks(input.gateway)?.campaign?.clone?.allOrNothing,
       // Where the provider's clone can choose what to copy, that is offered beside dropping steps (round 2, the lead 2026-11-20).
       shrink = providerHooks(input.gateway)?.campaign?.clone?.shrinkAdvice;
@@ -4269,6 +4271,7 @@ export class CampaignRunner {
       // What the caller chose, in the normal form the identity uses: a later plan that copies this one reads it here.
       ...(selection ? {selection} : {}),
       not_copied: source.notCopied,
+      ...(notes.length ? {notes} : {}),
       // Which step is which ad group of the source (field fix r25-field-gclone, owner 2026-11-19). A group whose step
       // changes.drop left out stays in the list, marked, so a drop made by position can be checked against the group.
       ...(source.adGroups?.length

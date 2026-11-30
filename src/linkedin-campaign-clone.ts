@@ -2,6 +2,7 @@ import {MirrorError} from './errors.js';
 import type {Actor, JsonObject} from './types.js';
 import {obj, type ToolCall} from './workspace-core.js';
 import {pick, read, type Step} from './campaign-clone-core.js';
+import {linkedinPoliticalIntentValues} from './linkedin-political-intent.js';
 
 // LinkedIn's campaign clone, its adapter's `campaign.clone` (ARC-01 phase B, wave 4c: moved verbatim from
 // src/campaign-clone.ts, which keeps the checks every clone passes and the spec's changes).
@@ -69,6 +70,53 @@ const linkedinSystem = [
   'servingHoldReasons',
   'changeAuditStamps',
 ];
+/**
+ * politicalIntent on every campaign create (r25-gatefix, from r25-provider-deadlines): the clone copies the value the source
+ * campaign declares, says so, and is refused before it is saved when the source declares none (absent or NOT_DECLARED). AMCP
+ * never picks a value. The check reads the steps after `changes.set`, so an override of the field wins.
+ * The source read carries the field: adCampaigns "politicalIntent" (Create and Manage Campaigns, 202611, read 2026-11-30,
+ * https://learn.microsoft.com/en-us/linkedin/marketing/integrations/ads/account-structure/create-and-manage-campaigns).
+ */
+const isCampaignStep = (s: JsonObject) =>
+  obj(s.arguments) && s.arguments.action === 'linkedin_rest_ad_accounts_ad_account_id_ad_campaigns_post';
+const intentOf = (s: JsonObject) =>
+  obj(s.arguments) && obj(s.arguments.payload) ? s.arguments.payload.politicalIntent : undefined;
+export function linkedinCloneFinish(steps: JsonObject[], built: JsonObject[]): string[] {
+  const notes: string[] = [];
+  for (const s of steps.filter(isCampaignStep)) {
+    const value = intentOf(s),
+      path = '/payload/politicalIntent',
+      override =
+        'changes: {set: [{step_id: "' + s.id + '", path: "' + path + '", value: "NOT_POLITICAL" or "POLITICAL"}]}';
+    if (typeof value !== 'string' || !linkedinPoliticalIntentValues.includes(value))
+      throw new MirrorError(
+        'LINKEDIN_POLITICAL_INTENT_REQUIRED',
+        'The source campaign declares no political intent (none, or NOT_DECLARED), and LinkedIn requires one on every new campaign from 2026-12-15. AMCP does not choose it. Ask the advertiser, then clone again with ' +
+          override +
+          '.',
+        {
+          field: 'changes.set',
+          step_id: s.id,
+          path,
+          allowed: linkedinPoliticalIntentValues,
+          source_value: value ?? null,
+        },
+      );
+    const original = built.find(b => b.id === s.id);
+    notes.push(
+      original && intentOf(original) === value
+        ? 'politicalIntent ' +
+            value +
+            ' on ' +
+            s.id +
+            ' is copied from the source campaign; change it with ' +
+            override +
+            '.'
+        : 'politicalIntent ' + value + ' on ' + s.id + ' is set by changes.set, not copied from the source campaign.',
+    );
+  }
+  return notes;
+}
 export async function linkedinClone(call: ToolCall, actor: Actor, input: JsonObject) {
   const account = String(input.account_id),
     id = String(input.source.campaign_id);

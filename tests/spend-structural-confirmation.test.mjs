@@ -70,6 +70,8 @@ const delivery = [
     () =>
       linkedin({
         targetingCriteria: {include: {and: [{or: {'urn:li:adTargetingFacet:locations': ['urn:li:geo:103644278']}}]}},
+        // r25-gatefix: a targeting replace meets the political-intent rule first (tests/linkedin-political-intent.test.mjs)
+        politicalIntent: 'NOT_POLITICAL',
       }),
     'targeting_criteria',
   ],
