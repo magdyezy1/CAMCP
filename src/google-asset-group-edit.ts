@@ -1,6 +1,6 @@
 import {MirrorError} from './errors.js';
 import type {TransportResult} from './transport.js';
-import type {CompiledRequest, JsonObject} from './types.js';
+import type {CompiledRequest, DeclaredOperation, JsonObject} from './types.js';
 import {parseTempName} from './google-temp-names.js';
 import {
   assertPmaxExistingAssets,
@@ -103,6 +103,12 @@ export function groupEditOps(account: string, list: unknown[]): GroupEdit | unde
         );
       if (!(text as string).trim() || /[\x00-\x1f\x7f]/.test(text as string))
         refuse(at + ': a text asset needs plain text.', at + '.create.text_asset.text');
+      // The review S3-11: Google keeps one text asset for one text, so two creates of the same text would count twice toward a minimum it counts once.
+      if (ops.some(o => o.kind === 'asset' && o.text === text))
+        refuse(
+          at + ': the same text is created twice in this build; create it once and link it once.',
+          at + '.create.text_asset.text',
+        );
       if (temps.has(name as string))
         refuse(
           'Each temporary name needs its own negative number; ' + name + ' is used twice.',
@@ -336,14 +342,19 @@ const groupRow = (state: unknown[], group: string) => {
   const g = (row?.assetGroup ?? row?.asset_group) as JsonObject | undefined;
   return row && g ? {status: g.status as string | undefined, campaign: row.campaign} : undefined;
 };
-/** The end state of the group by field type: the live links, minus the removes, plus the adds. */
-export function endCounts(edit: GroupEdit, links: Link[]) {
+/**
+ * The end state of the group by field type: the live links, minus the removes, plus the adds. The counts judged against the requirements (enabledOnly) are of
+ * ENABLED links only (the review S3-10): whether Google counts a PAUSED link toward a minimum is UNVERIFIED, and counting it could pass a build Google refuses.
+ * The read-back and the lookup count every link they read, as the read shows them.
+ */
+export function endCounts(edit: GroupEdit, links: Link[], enabledOnly = false) {
   const removed = new Set(edit.ops.flatMap(o => (o.kind === 'remove' ? [o.name] : []))),
     kept = links.filter(l => !removed.has(l.name)),
+    counted = (list: Link[]) => (enabledOnly ? list.filter(l => l.status === 'ENABLED') : list),
     added = names(edit.ops);
   return {
-    before: countsOf(links.map(l => l.field_type)),
-    after: countsOf([...kept.map(l => l.field_type), ...added.map(a => a.field_type)]),
+    before: countsOf(counted(links).map(l => l.field_type)),
+    after: countsOf([...counted(kept).map(l => l.field_type), ...added.map(a => a.field_type)]),
     kept,
   };
 }
@@ -389,7 +400,7 @@ export function groupEditPrerequisites(edit: GroupEdit, state: unknown[]): void 
       );
   }
   assertPmaxExistingAssets(pmaxOpsOf(edit), rowsOf(state));
-  const {after} = endCounts(edit, links!),
+  const {after} = endCounts(edit, links!, true),
     live = links!.length > 0 || names(edit.ops).length > 0;
   refusePmaxCounts(
     {index: 0, kind: 'assetGroups', create: {name: edit.group}, temp: edit.group},
@@ -406,7 +417,7 @@ export function groupEditServes(edit: GroupEdit, state: readonly unknown[]): boo
 }
 export function groupEditImpact(edit: GroupEdit, state: unknown[]): JsonObject {
   const links = currentLinks(state) ?? [],
-    {before, after} = endCounts(edit, links);
+    {before, after} = endCounts(edit, links, true);
   return {
     build: {
       operations: edit.ops.length,
@@ -482,6 +493,7 @@ export function groupEditLookup(
   if (!edit || !links) return undefined;
   const id = normalizeAccount(plan.gateway, plan.accountId!),
     {after} = endCounts(edit, links),
+    adds = names(edit.ops),
     removed = edit.ops.flatMap(o => (o.kind === 'remove' ? [o.name] : [])),
     before = links.map(l => l.name).sort();
   return {
@@ -491,10 +503,17 @@ export function groupEditLookup(
         whole = responses[0]?.status === 200 && !data.nextPageToken && Array.isArray(data.results ?? []),
         now = linksOf(data).filter(l => l.source === 'ADVERTISER'),
         names = now.map(l => l.name).sort(),
+        fresh = now.filter(l => !before.includes(l.name)),
+        // The review S2-4: another change can leave the counts and the names the swap would, so the links new since the review must be exactly the adds
+        // (as many as there are, and each existing asset linked in its field), besides the removals being gone.
         applied =
           removed.every(n => !names.includes(n)) &&
           JSON.stringify(countsOf(now.map(l => l.field_type))) === JSON.stringify(after) &&
-          JSON.stringify(names) !== JSON.stringify(before),
+          fresh.length === adds.length &&
+          adds.every(
+            a => /\/-\d+$/.test(a.asset) || fresh.some(l => l.asset === a.asset && l.field_type === a.field_type),
+          ) &&
+          JSON.stringify(fresh.map(l => l.field_type).sort()) === JSON.stringify(adds.map(a => a.field_type).sort()),
         unapplied = JSON.stringify(names) === JSON.stringify(before);
       if (!whole || applied === unapplied) return {found: [], expected: 1, complete: false};
       return {found: applied ? [{index: 0, id: edit!.group + ' links'}] : [], expected: 1, complete: true};
@@ -511,3 +530,23 @@ const snakeOperation = (v: unknown): unknown =>
           Object.entries(v).map(([k, x]) => [k.replace(/[A-Z]/g, c => '_' + c.toLowerCase()), snakeOperation(x)]),
         )
       : v;
+/** What the request does, for the reason an approver reads: it changes the links of one asset group, and what it removes are links (the review S3-9), not the group. */
+export function groupEditOperation(edit: GroupEdit, state: unknown[]): DeclaredOperation {
+  const links = currentLinks(state) ?? [],
+    removes = edit.ops.flatMap(o => (o.kind === 'remove' ? [o] : []));
+  return {
+    operation: 'change',
+    entity: 'asset link',
+    plural: 'asset links',
+    count: edit.ops.filter(o => o.kind !== 'asset').length,
+    ...(removes.length
+      ? {
+          targets: removes.map(o => ({
+            id: o.name,
+            detail: o.field_type,
+            ...(links.find(l => l.name === o.name)?.status ? {status: links.find(l => l.name === o.name)!.status} : {}),
+          })),
+        }
+      : {}),
+  };
+}

@@ -51,6 +51,7 @@ import type {CreatedLookup, CreatedLookupContext, StateReadBuilder} from './prov
 import {
   groupEditExpected,
   groupEditImpact,
+  groupEditOperation,
   groupEditOps,
   groupEditOutcome,
   groupEditPrerequisites,
@@ -1425,7 +1426,10 @@ export function googleAtomicVerification(
 }
 /** A build that starts anything ENABLED activates it, which an owner policy with allow_activation false forbids. */
 export function googleAtomicActivates(plan: CompiledRequest, before?: unknown): boolean {
-  if (groupEdit(plan)) return false;
+  // The review S1-2: a link added to a group that serves is an activation (the one-service route counts every link create); with no state, or a group that was
+  // not read, it counts. A removal activates nothing.
+  const own = groupEdit(plan);
+  if (own) return own.ops.some(o => o.kind === 'add') && groupEditServes(own, Array.isArray(before) ? before : []);
   const edits = editOperations(plan);
   if (edits) return edits.some(op => op.record.status === 'ENABLED');
   const ops = operations(plan);
@@ -1711,6 +1715,14 @@ export const googleAtomicFamily: ReviewedFamily = defineFamily({
   },
   exemptFromSpendTextMatch: true,
   destructive: googleAtomicDestructive,
+  operation: (plan, state) => {
+    try {
+      const own = groupEdit(plan);
+      return own ? groupEditOperation(own, state ?? []) : undefined;
+    } catch {
+      return undefined;
+    }
+  },
   // The live links of the asset group an asset group edit changes are this family's own read (R2.5 M5, F5).
   isRead: read => !!groupLinksOf(read),
   validateState: (read, result) => validateGroupLinks(read, result),

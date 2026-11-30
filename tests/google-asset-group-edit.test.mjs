@@ -184,3 +184,101 @@ for (const [lose, classification] of [
     },
   );
 }
+
+// R2.5 M5, the re-check of a413e362: S1-2 (activation), S2-4 (the lookup), S3-9, S3-10, S3-11 and F3.
+test('S1-2: allow_activation false refuses a link added to a group that serves (as the one-service route does) and lets a PAUSED group, and a removal, through', async t => {
+  const policy = x => x.policySave({enforcement: 'block', allow_activation: false, allow_deletion: true});
+  const serving = world({status: 'ENABLED', groupStatus: 'ENABLED', headlines: 4});
+  t.after(() => serving.x.store.close());
+  policy(serving.x);
+  const add = await serving.x.prepare([linkTo(serving.g.group, at('assets', 7001), 'HEADLINE')]);
+  assertRefused(
+    add.success ? await serving.x.execute(add, {spend_change_confirmed: true}) : add,
+    'POLICY_ACTIVATION_FORBIDDEN',
+    {
+      writes: serving.x.requests.mutate.length,
+    },
+  );
+  // A removal alone activates nothing (the group keeps its minimum).
+  const removal = await serving.x.prepare([unlink(serving.g.headlineLinks[0])]);
+  assert.equal(removal.success, true, JSON.stringify(removal).slice(0, 500));
+  const paused = world({status: 'PAUSED', groupStatus: 'ENABLED'});
+  t.after(() => paused.x.store.close());
+  policy(paused.x);
+  const ok = await paused.x.prepare([linkTo(paused.g.group, at('assets', 7001), 'HEADLINE')]);
+  assert.equal((ok.success ? await paused.x.execute(ok) : ok).success, true, 'a PAUSED campaign serves nothing');
+});
+
+test('S2-4: another change that mimics the swap is never reconciled as applied: the swap adds asset 7001 and removes link A, but another person changed the group the same way with asset 7002', async t => {
+  const {g, x} = world({}, {lose: 'dropped'});
+  t.after(() => x.store.close());
+  const review = await x.prepare([linkTo(g.group, at('assets', 7001), 'HEADLINE'), unlink(g.headlineLinks[0])]);
+  assert.equal(review.success, true, JSON.stringify(review).slice(0, 500));
+  assertRefused(await x.execute(review), 'WRITE_OUTCOME_UNCERTAIN');
+  // Someone else removes link A and links another headline: the counts and the names are those of the swap, the add is not there.
+  delete x.table.asset_group_asset[g.headlineLinks[0]];
+  const other = at('assetGroupAssets', '5000~7002~HEADLINE');
+  x.table.asset_group_asset[other] = {
+    resource_name: other,
+    asset_group: g.group,
+    asset: at('assets', 7002),
+    field_type: 'HEADLINE',
+    status: 'ENABLED',
+    source: 'ADVERTISER',
+  };
+  const settled = await x.call('amcp_write', {action: 'reconcile', review_id: review.data.review_id});
+  assert.notEqual(settled.data.classification, 'appears_applied', JSON.stringify(settled.data));
+  assert.equal(x.requests.mutate.length, 1, 'reconcile sends nothing');
+});
+
+test('S3-9: the destructive reason names the link that is removed, not the asset group', async t => {
+  const {g, x} = world();
+  t.after(() => x.store.close());
+  const review = await x.prepare([
+    newAsset(1, 'Swap'),
+    linkTo(g.group, at('assets', -1), 'HEADLINE'),
+    unlink(g.headlineLinks[0]),
+  ]);
+  const text = JSON.stringify(review.data);
+  const reason = /This deletes or removes[^"]*/.exec(text)?.[0] ?? '';
+  assert.match(reason, /asset link/, reason);
+  assert.ok(reason.includes(g.headlineLinks[0]), reason);
+  assert.ok(!reason.includes('"Group"'), 'the group is not what is deleted: ' + reason);
+});
+
+test('S3-10: only ENABLED links count toward the minimums (UNVERIFIED whether Google counts PAUSED ones): removing an ENABLED headline from 2 ENABLED + 2 PAUSED is refused', async t => {
+  const {g, x} = world({headlines: 4, pausedHeadlines: 2});
+  t.after(() => x.store.close());
+  const r = await x.prepare([unlink(g.headlineLinks[3])]);
+  assertRefused(r, 'PMAX_ASSET_MINIMUMS', {writes: x.requests.mutate.length});
+  assert.deepEqual(
+    r.error.details.outside_range.map(o => [o.field_type, o.min, o.found]),
+    [['HEADLINE', 3, 1]],
+  );
+  // A PAUSED link may be removed, and one more ENABLED link brings the count to the minimum.
+  const ok = await x.prepare([unlink(g.headlineLinks[0]), linkTo(g.group, at('assets', 7001), 'HEADLINE')]);
+  assert.equal(ok.success, true, JSON.stringify(ok).slice(0, 500));
+});
+
+test('S3-11: the same text created twice in one build is refused (it would count twice toward a minimum Google counts once)', async t => {
+  const {g, x} = world();
+  t.after(() => x.store.close());
+  const r = await x.prepare([
+    newAsset(1, 'Same words'),
+    newAsset(2, 'Same words'),
+    linkTo(g.group, at('assets', -1), 'HEADLINE'),
+    linkTo(g.group, at('assets', -2), 'HEADLINE'),
+  ]);
+  assertRefused(r, 'INVALID_GOOGLE_BUILD', {writes: x.requests.mutate.length, message: /same text/});
+  assert.equal(r.error.details.operation, 1);
+});
+
+test('F3: a link to an asset group of another customer is refused by the build itself, before any read', async t => {
+  const {g, x} = world();
+  t.after(() => x.store.close());
+  const r = await x.prepare([newAsset(1, 'A'), linkTo('customers/999/assetGroups/5000', at('assets', -1), 'HEADLINE')]);
+  assertRefused(r, 'INVALID_GOOGLE_BUILD', {writes: x.requests.mutate.length, message: /asset group of this customer/});
+  assert.equal(r.error.details.operation, 1);
+  assert.equal(x.requests.search.length, 0, 'nothing was read');
+  assert.ok(g.group);
+});

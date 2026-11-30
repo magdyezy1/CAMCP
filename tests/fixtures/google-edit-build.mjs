@@ -261,7 +261,7 @@ export const campaignName = i => at('campaigns', 2000 + i),
  * A Performance Max campaign (`status`) with one asset group (`groupStatus`) that links `headlines` headlines and the other minimums: 2 descriptions, a long
  * headline, a business name, a marketing image, a square image and a logo (asset 7001 to 7003 are the images, which exist). Names are synthetic.
  */
-export function pmaxGroup({headlines = 3, status = 'PAUSED', groupStatus = 'ENABLED'} = {}) {
+export function pmaxGroup({headlines = 3, status = 'PAUSED', groupStatus = 'ENABLED', pausedHeadlines = 0} = {}) {
   const group = at('assetGroups', 5000),
     links = {},
     assets = {};
@@ -280,6 +280,7 @@ export function pmaxGroup({headlines = 3, status = 'PAUSED', groupStatus = 'ENAB
     return name;
   };
   const headlineLinks = Array.from({length: headlines}, (_, i) => link('HEADLINE', i + 1));
+  for (const name of headlineLinks.slice(0, pausedHeadlines)) links[name].status = 'PAUSED';
   for (const [field, n, type] of [
     ['DESCRIPTION', 1, 'TEXT'],
     ['DESCRIPTION', 2, 'TEXT'],
