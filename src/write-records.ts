@@ -282,10 +282,12 @@ function executeCall(id: string, review: JsonObject): JsonObject {
   const flags = (Array.isArray(review.required_acknowledgements) ? review.required_acknowledgements : []).filter(
     (k: unknown) => typeof k === 'string' && k !== 'confirmed',
   );
+  // `confirmed` only where the review's ask_mode asks for it (r25-ask-mode-hints); a review kept before the mark existed keeps asking.
+  const asked = review.confirmed_required === false ? flags : ['confirmed', ...flags];
   return {
     tool: 'amcp_write',
     arguments: {action: 'execute', review_id: id},
-    add_after_user_approval: Object.fromEntries(['confirmed', ...flags].map((k: string) => [k, true])),
+    ...(asked.length ? {add_after_user_approval: Object.fromEntries(asked.map((k: string) => [k, true]))} : {}),
   };
 }
 /**
@@ -298,7 +300,13 @@ function planExecuteCall(plan: string, id: string, review: JsonObject): JsonObje
   );
   return {
     tool: 'amcp_campaign',
-    arguments: {action: 'execute_next', id: plan, review_id: id, idempotency_key: id, confirmed: true},
+    arguments: {
+      action: 'execute_next',
+      id: plan,
+      review_id: id,
+      idempotency_key: id,
+      ...(review.confirmed_required === false ? {} : {confirmed: true}),
+    },
     ...(flags.length ? {add_after_user_approval: Object.fromEntries(flags.map((k: string) => [k, true]))} : {}),
   };
 }

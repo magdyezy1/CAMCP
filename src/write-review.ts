@@ -1503,6 +1503,8 @@ export class WriteReviewService {
       fingerprint,
       expires_at: expiresAt,
       required_acknowledgements: acknowledgements,
+      // Whether execute asks for `confirmed` (the ask_mode of prepare): the calls that later name this review follow it (r25-ask-mode-hints).
+      confirmed_required: requirements.confirmed === true,
       // What a person approving on the website is shown (WRT-09): the reasons and effects, never the request body.
       approval_context: {reasons: requirements.reasons, effects: effects ?? null},
       ...(supersedes ? {supersedes_uncertain: supersedes} : {}),
@@ -1555,7 +1557,8 @@ export class WriteReviewService {
       state_hash: stateHash,
       state_reads: reads.map(r => ({method: r.method, path: r.path})),
       fingerprint,
-      confirmation_required: true,
+      // True only when execute_requirements lists an acknowledgement (r25-ask-mode-hints; under ask_mode `never` it asks for none).
+      confirmation_required: requirements.confirmed === true || acknowledgements.length > 0,
       expires_in_seconds: 300,
       // A review the provider rejected is returned as before (success and the old fields), and says it cannot be executed
       // (r25-field3-errors, AMCP-03): an agent that reads only the top of the answer is no longer left with a ready review.

@@ -2,7 +2,7 @@ import {nativeAuthority} from './native-authority.js';
 import {createHash, randomUUID} from 'node:crypto';
 import {AsyncLocalStorage} from 'node:async_hooks';
 import {MirrorError} from './errors.js';
-import {askModeFill} from './write-approval.js';
+import {askModeFill, reviewApprovalPolicy} from './write-approval.js';
 import {fail} from './family-kit.js';
 import {websiteUploadDeadline, withWebsiteUploadDeadline} from './media-retention.js';
 import {Registry} from './catalog.js';
@@ -1727,7 +1727,7 @@ export class MediaUploadService {
         state_hash: stateHash,
         fingerprint,
         matching_assets: matches.map(a => ({asset_id: a.id, media_id: a.media_id, sha256: a.sha256})),
-        confirmation_required: true,
+        confirmation_required: this.asksConfirmed(actor, p),
         steps: [
           'Upload the reviewed file to ' + p.platform,
           ...(p.platform === 'google_ads' && p.kind === 'video'
@@ -2541,6 +2541,13 @@ export class MediaUploadService {
       processing_status: library.data.media_status ?? 'UNKNOWN',
     };
   }
+  /** Whether execute asks for `confirmed` of this upload: a media upload spends nothing, so only ask_mode every_change does (r25-ask-mode-hints). */
+  private asksConfirmed(actor: Actor, p: UploadPlan): boolean {
+    return (
+      reviewApprovalPolicy(this.store, actor.tenantId, p.platform + '_native_action', p.account_id ?? '').ask_mode ===
+      'every_change'
+    );
+  }
   private async prepareLibrary(
     actor: Actor,
     p: UploadPlan,
@@ -2555,18 +2562,19 @@ export class MediaUploadService {
     const pending = source.library_review_id
       ? this.store.document(actor.tenantId, 'media_review', source.library_review_id)
       : undefined;
-    const view = (r: JsonObject, id: string) => ({
-      success: true,
-      executed: false,
-      review_id: id,
-      idempotency_key: id,
-      expires_at: new Date(r.expires_at).toISOString(),
-      request: r.plan,
-      before_state: r.state,
-      state_hash: r.state_hash,
-      fingerprint: r.fingerprint,
-      confirmation_required: true,
-    });
+    const asks = this.asksConfirmed(actor, p),
+      view = (r: JsonObject, id: string) => ({
+        success: true,
+        executed: false,
+        review_id: id,
+        idempotency_key: id,
+        expires_at: new Date(r.expires_at).toISOString(),
+        request: r.plan,
+        before_state: r.state,
+        state_hash: r.state_hash,
+        fingerprint: r.fingerprint,
+        confirmation_required: asks,
+      });
     if (pending) {
       const claimed = writeClaim(this.store, actor.tenantId, source.library_review_id);
       if (claimed) {
