@@ -235,7 +235,7 @@ test('N1: the recipe still creates the campaign PAUSED, and the build still need
   ]);
 });
 
-test('N1 (pipeline): the plan with the new inputs creates a paused campaign, its named asset group and its links, and stops for the spend confirmation first', async t => {
+test('N1 (pipeline): the plan with the new inputs creates a paused campaign, its named asset group and its links, and runs without a spend flag (its campaign is PAUSED)', async t => {
   Object.assign(existing, {'customers/123/assets/505': 'IMAGE', 'customers/123/assets/506': 'IMAGE'});
   const x = pmaxCustomer();
   t.after(() => x.store.close());
@@ -264,18 +264,8 @@ test('N1 (pipeline): the plan with the new inputs creates a paused campaign, its
     summary_hash: preview.data.summary_hash,
   });
   assert.equal(approved.success, true, JSON.stringify(approved).slice(0, 1500));
-  // Approved without spend_change_confirmed: the run stops for it, and nothing has been sent.
-  let result = await x.call('amcp_campaign', {action: 'run', id});
-  assert.equal(result.success, true, JSON.stringify(result).slice(0, 1500));
-  assert.equal(result.data.run?.stopped, 'needs_spend_change_confirmed');
-  assert.equal(x.mutates.length, 0, 'nothing is sent before the spend is confirmed');
-  const again = await x.call(result.data.next_call.tool, {
-    ...result.data.next_call.arguments,
-    confirmed: true,
-    spend_change_confirmed: true,
-  });
-  assert.equal(again.success, true, JSON.stringify(again).slice(0, 1500));
-  result = await x.call('amcp_campaign', {action: 'run', id});
+  // R2.5 M5 (r25-m5-google, row 32; owner 2026-11-19, Q14): the build's own campaign is PAUSED, so no spend flag is asked and one run completes.
+  const result = await x.call('amcp_campaign', {action: 'run', id});
   assert.equal(result.success, true, JSON.stringify(result).slice(0, 1500));
   const full = (await x.call('amcp_campaign', {action: 'get', id, detail: 'full'})).data;
   assert.equal(

@@ -6,7 +6,8 @@ import {normalize} from './verification-core.js';
 import {googleAdsReviewVolatile} from './google-review-volatile.js';
 import {object} from './write-common.js';
 import {agrees, frozen, lookupKey, type Echo} from './created-agreement.js';
-import {googleBuildLookup} from './google-atomic-builds.js';
+import {googleBuildLookup, googleEditLookup} from './google-atomic-builds.js';
+import {groupEditLookup} from './google-asset-group-edit.js';
 import {googleAssetLinkCreates} from './google-asset-links.js';
 import {googleListingGroupLookup, googleListingGroupTree} from './google-listing-groups.js';
 import {googleShoppingTree, googleShoppingTreeKind, googleShoppingTreeLookup} from './google-shopping-tree.js';
@@ -167,6 +168,9 @@ function googleBuildCreated(
   read: StateReadBuilder,
   context?: CreatedLookupContext,
 ): CreatedLookup | undefined {
+  // An edit build, and an edit of an existing asset group, are looked up by their own read-back (R2.5 M5, S2-3).
+  const edit = googleEditLookup(plan, read, context) ?? groupEditLookup(plan, read, context);
+  if (edit) return edit;
   const build = googleBuildLookup(plan);
   if (!build?.anchors.length || !build.anchors.every(a => gaqlText(a.name))) return undefined;
   const id = normalizeAccount(plan.gateway, plan.accountId!),

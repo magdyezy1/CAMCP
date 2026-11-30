@@ -403,6 +403,7 @@ Answered by the owner on 2026-09-28, and "do what is best" on 2026-09-29 (moved 
 | 2026-09-29 | List `https://claude.ai` in `AMCP_MCP_ALLOWED_ORIGINS` (F-88) | Deferred | Added only when the refusal log shows it refused |
 | 2026-09-29 | A documented provider validation refusal after submission counts as "not applied" | Accepted where the contract proves it | A refused all-or-nothing Google build is amended under a new key (F-109) |
 | 2026-09-29 | Who sees `health`, and the mismatch acceptance design (Snapchat S7, S5) | Accepted as built | — |
+| 2026-11-30 | M5 calls 3 and 4 | One-service Google reviews stay at 25; the edit build takes up to 1,000 updates or removals, never mixed with creates | Q28 reopened | L2-10 |
 
 ## Dispositions of earlier recommendations
 

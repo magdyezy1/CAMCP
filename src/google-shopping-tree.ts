@@ -1,3 +1,4 @@
+import {parentReading} from './google-paused-parents.js';
 import {fail, readOf} from './family-kit.js';
 import {googleBody, googleJson, validateGoogleRequest} from './google-contracts.js';
 import {assertChainWithin} from './google-temp-names.js';
@@ -757,13 +758,16 @@ export function googleShoppingTreeLookup(
   try {
     const {adGroup} = operations(plan),
       current = stateNodes(state[1]),
-      body = search(plan, 'tree', adGroup).body;
+      body = search(plan, 'tree', adGroup).body,
+      final = finalOf(plan, current);
     return {
       group: adGroupName(account(plan), adGroup),
       query: String(object(body) ? body.query : ''),
       before: shape(shoppingTree, new Map(current.map(n => [n.name, n]))),
-      after: shape(shoppingTree, finalOf(plan, current)),
-      existing: current.map(n => n.name),
+      after: shape(shoppingTree, final),
+      // The nodes the edit leaves in place: a node it removes is not "existing", because Google may give a created node the ID of a removed one
+      // (the live check LV-15), and that node is created all the same (R2.5 M5, S4-4: the receipt of a reconciled edit lists it).
+      existing: current.map(n => n.name).filter(name => final.has(name)),
     };
   } catch {
     return undefined;
@@ -781,11 +785,12 @@ export function googleShoppingTree(results: unknown): {shape: string[]; names: s
 export function googleShoppingTreeRemoves(p: CompiledRequest): boolean {
   return googleShoppingTreeKind(p) && (bodyOperations(p) as JsonObject[]).some(op => op.remove !== undefined);
 }
-/** An enabled ad group of an enabled campaign serves at once; unknown state counts as serving. */
+/** An ad group that no one reads as PAUSED serves at once (its campaign too); unknown state counts as serving. */
 export function googleShoppingTreeServing(p: CompiledRequest, before: unknown): boolean {
   if (!googleShoppingTreeKind(p)) return false;
   const parent = Array.isArray(before) && object(before[0]) ? before[0] : undefined;
-  return !parent || (parent.ad_group?.status === 'ENABLED' && parent.campaign?.status === 'ENABLED');
+  // Fails closed (R2.5 M5, the lead review S3-1): serving unless the ad group or its campaign reads PAUSED; a status that is missing, or a state of another shape, serves.
+  return !parent || parentReading([parent.ad_group?.status, parent.campaign?.status]) !== 'paused';
 }
 /**
  * What the spend confirmation of a Standard Shopping tree review says. The review is served by the registered family

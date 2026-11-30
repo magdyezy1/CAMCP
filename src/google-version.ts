@@ -167,6 +167,36 @@ export function extendGoogleAdsTool(original: ToolDefinition): ToolDefinition {
     describe('dry_run', 'the exact v23 request', 'the exact ' + v + ' request');
   };
   restate(tool as unknown as JsonObject);
+  // owner friction F7a (2026-11-30): the captured schema does not declare result_fields, so a client sent it as text and the read was refused. Declared as Meta and TikTok do.
+  // The common arguments the Meta and TikTok gateways declare and AMCP accepts for Google (the same types and descriptions), so a client sends them typed.
+  Object.assign(tool.inputSchema.properties, {
+    connection_id: {type: 'string', format: 'uuid', description: 'Optional Google Ads OAuth connection ID.'},
+    aggregate_pages: {type: 'boolean', default: false, description: 'Fetch additional list pages when true.'},
+    max_pages: {
+      type: 'integer',
+      minimum: 1,
+      maximum: 100,
+      default: 25,
+      description: 'Page cap for aggregate_pages.',
+    },
+    result_fields: {type: 'array', items: {type: 'string'}, description: 'Project MCP result records to these fields.'},
+    fields: {
+      type: 'array',
+      items: {type: 'string'},
+      description: 'Alias for result_fields unless the action has a native fields parameter.',
+    },
+    max_items: {
+      type: 'integer',
+      minimum: 1,
+      maximum: 10000,
+      description: 'Cap returned arrays in the MCP result.',
+    },
+    compact: {
+      type: 'boolean',
+      default: false,
+      description: 'Remove null, empty string, and empty object values from the MCP result.',
+    },
+  });
   if (tool.help?.inputSchema) {
     restate(tool.help);
     if (typeof tool.help.usage === 'string')

@@ -412,18 +412,13 @@ test('N2: a step that names the build’s campaign and switches it on is still r
       preview.approval.steps.filter(s => s.spend_effect === true).map(s => s.id),
       ['ar_build', 'ar_live'],
     );
-    // The run stops at the build, which needs the flag: nothing is sent.
+    // R2.5 M5 (r25-m5-google, row 32; owner 2026-11-19, Q14): the build creates its own PAUSED campaign and asks no flag, so the run sends it and stops at the
+    // step that switches the campaign on, which still needs the person's flag.
     const first = await p.call({action: 'run'});
     assert.equal(first.success, true, JSON.stringify(first).slice(0, 800));
     assert.equal(first.data.run.stopped, 'needs_spend_change_confirmed');
-    assert.equal(first.data.step_id, 'ar_build');
-    assert.equal(f.writes.length, 0, 'nothing was sent');
-    // The person authorizes the build alone: its own call, with the flag its review asked for.
-    const own = first.data.run.step_call;
-    assert.equal(own.arguments.action, 'execute_next');
-    const built = await f.call('amcp_campaign', {...own.arguments, ...own.add_after_user_approval});
-    assert.equal(built.success, true, JSON.stringify(built).slice(0, 800));
-    assert.equal(f.writes.length, 1, 'the build was sent');
+    assert.match(first.data.run.reason, /ar_live/);
+    assert.equal(f.writes.length, 1, 'the build was sent, and nothing after it');
     assert.equal((await p.step('ar_build')).status, 'verified');
     // The plan goes on to the step that names the build’s campaign. Its review asks for the flag, and the approval does not give it: the run stops, nothing more is sent.
     const second = await p.call({action: 'run'});

@@ -688,10 +688,16 @@
       "raised": [
         "reference_words 168058 → 168206"
       ]
+    },
+    {
+      "reason": "M5 google: +35 words: one decision row for the edit build (L2-10, drafter's calls 3 and 4)",
+      "raised": [
+        "reference_words 168206 → 168241"
+      ]
     }
   ],
   "totals": {
-    "reference_words": 168206
+    "reference_words": 168241
   },
   "pages": {
     "docs/DEPLOY-RAILWAY.md": {

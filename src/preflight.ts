@@ -116,7 +116,7 @@ export function spendConfirmationError(plan: CompiledRequest, state?: readonly u
   // A removal of what the state reads as unused changes no spend (Google's budgets no campaign uses, r25-fr-live-gaps g2). Still destructive: its confirmation stays.
   if (state !== undefined && providerHooks(plan.gateway)?.writes?.inertRemoval?.(plan, state)) return undefined;
   const spend = familyOf(plan)?.spendConfirmation;
-  if (spend?.needed(plan))
+  if (spend?.needed(plan, state))
     return new MirrorError(
       'SPEND_CONFIRMATION_REQUIRED',
       typeof spend.message === 'function' ? spend.message(plan) : spend.message,

@@ -390,7 +390,9 @@ function refuseEnableLocalOnCreate(create: JsonObject, operation: number) {
 function googleWriteShape(plan: CompiledRequest, body: JsonObject, expect: ExpectState) {
   // Operations linked by temporary names are one chain: they are never split, so they meet this limit as one request and
   // are refused with their own code, whose message the splitter does not read (R2.5 M3, L2-06 and G4c). Google's 25 for
-  // independent operations is not raised (Q28, owner 2026-11-15).
+  // independent operations is not raised (Q28, owner 2026-11-15). L2-02, the lead's decision of 2026-11-30 (R2.5 M5): a one-service review stays at 25;
+  // the volume of a go-live goes through the atomic edit build (src/google-atomic-builds.ts), which takes the updates and removals of one account in one
+  // all-or-nothing request, up to 1,000 operations.
   assertChainWithin(body.operations, chainLimits.oneService, plan.action);
   if (!Array.isArray(body.operations) || !body.operations.length || body.operations.length > 25)
     fail('WRITE_CONTRACT_UNAVAILABLE', 'Reviewed Google mutations require 1–25 homogeneous native operations.');
@@ -517,9 +519,19 @@ function googleVerification(
   return (d.results ?? []).map((r: JsonObject, i: number) => {
     const op = b.operations[i],
       record = op.create ?? op.update,
+      // R2.5 M5 (row 20 of the split; the finding of the M3 live check F1, as builds already apply it): Google names a campaign budget created with
+      // `explicitly_shared: false` after the campaign that uses it, so its `name` is neither read back nor compared; a shared budget keeps comparing it.
+      namedByItsCampaign =
+        !!op.create &&
+        /\/campaignBudgets:mutate$/.test(plan.path) &&
+        (op.create.explicitly_shared ?? op.create.explicitlyShared) === false,
       expected = op.remove
         ? {status: 'REMOVED'}
-        : Object.fromEntries(Object.entries(record).filter(([k]) => !['resource_name', 'resourceName'].includes(k)));
+        : Object.fromEntries(
+            Object.entries(record).filter(
+              ([k]) => !['resource_name', 'resourceName'].includes(k) && !(namedByItsCampaign && k === 'name'),
+            ),
+          );
     // An empty bidding message has no scalar leaves. Prove its oneof through Google's selectable native enum,
     // rather than letting an empty object compare successfully with any or no strategy (F-185).
     if (/\/campaigns:mutate$/.test(plan.path) && !op.remove) {
@@ -652,6 +664,52 @@ const plain = (v: unknown): JsonObject => (v && typeof v === 'object' && !Array.
  * supplies after review, and a missing one names its action's version change; a request's body is the field its RPC
  * maps; its requests carry their Discovery route evidence and the generation drafts' checks.
  */
+/**
+ * `result_fields` of a GAQL search (R2.5 M5, owner friction F7a, 2026-11-30: the first read of a Performance Max asset group was 82 KB): the paths are GAQL field
+ * paths as the query writes them (`asset_group_asset.field_type`), projected per row in the camelCase Google answers with. A path the query does not select
+ * (nor a part or a child of one that it does) is refused by name with what the query selects, instead of projecting every row to nothing. The projection only ever
+ * removes fields: the full result is never larger than it was.
+ */
+function googleResultFields(draft: CompileDraft, input: JsonObject): JsonObject | undefined {
+  // `fields` is the alias of result_fields where the action has no native fields parameter, and a search has none (src/projection.ts).
+  const requested = input.result_fields ?? input.fields,
+    query = obj(draft.body) ? draft.body.query : undefined;
+  // In every profile (owner friction F7a, 2026-11-30: the connector's profile is the legacy one): the rows of a Google search are found by shape, so that a path under
+  // campaign or metrics keeps those fields (the name-based containers read campaign as a wrapper and dropped them).
+  if (!Array.isArray(requested) || !/googleAds:search(?:Stream)?$/.test(draft.route) || typeof query !== 'string')
+    return undefined;
+  const select = /^\s*SELECT\s+(.+?)\s+FROM\s/is.exec(query)?.[1],
+    selected = select ? select.split(',').map(f => f.trim()) : [];
+  if (!selected.length || requested.some(f => typeof f !== 'string' || !f)) return undefined;
+  const camel = (path: string) =>
+    path
+      .split('.')
+      .map(p => p.replace(/_([a-z])/g, (_m, c: string) => c.toUpperCase()))
+      .join('.');
+  const fields = (requested as string[]).map(f => {
+    const path = f.split('.').map(snake).join('.');
+    if (!selected.some(s => s === path || s.startsWith(path + '.') || path.startsWith(s + '.')))
+      throw new MirrorError(
+        'INVALID_PARAMETER',
+        'result_fields names ' +
+          f +
+          ', which the query does not select. The query selects: ' +
+          selected.join(', ') +
+          '.',
+        {field: 'result_fields', path: f, selected},
+      );
+    return camel(path);
+  });
+  // The same controls the compiler made from the paths as sent (it validated max_items and compact), with the paths in Google's spelling.
+  return {
+    responseControls: {
+      fields,
+      ...(input.max_items !== undefined ? {maxItems: input.max_items} : {}),
+      compact: input.compact === true,
+      shape: 'structural' as const,
+    },
+  };
+}
 const googleAdsCompile: CompileHooks = Object.freeze({
   legacy: adaptGoogleLegacy,
   accountValues(values: JsonObject, accountId: string) {
@@ -678,13 +736,13 @@ const googleAdsCompile: CompileHooks = Object.freeze({
       );
     },
   }),
-  request(draft: CompileDraft, _input: JsonObject, registry: Registry) {
+  request(draft: CompileDraft, input: JsonObject, registry: Registry) {
     const desc = registry.data.descriptions[draft.gateway + '/' + draft.action.name];
     if (desc?.body_mapping && desc.body_mapping !== '*')
       draft.body = plain(draft.body)[desc.body_mapping] ?? draft.body;
     // R2.5 M3, G4a: a tree create that omits its listing source is a retail one; the default is in the compiled body.
     draft.body = withDefaultListingSource(draft.route, draft.body);
-    return undefined;
+    return googleResultFields(draft, input);
   },
   beforeJob: (plan: CompiledRequest) => googleGenerationPlan(googleContractEvidence(plan)),
 });

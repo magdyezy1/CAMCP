@@ -167,7 +167,13 @@ function linkCounts(links: PmaxOp[]): Record<string, number> {
   return counts;
 }
 /** The refusal of a group whose counts are outside what the pinned requirements allow in its mode; nothing when they are not. */
-function refuseCounts(group: PmaxOp, counts: Record<string, number>, found: PmaxCountProblems, extra: JsonObject = {}) {
+/** Also the refusal of the asset group edit build (src/google-asset-group-edit.ts), which judges the end state of an existing group. */
+export function refuseCounts(
+  group: PmaxOp,
+  counts: Record<string, number>,
+  found: PmaxCountProblems,
+  extra: JsonObject = {},
+) {
   if (!found.outside_range.length && !found.combined_over.length) return;
   // A brand asset linked to the group of a brand-guideline campaign has a maximum of 0 (round 2, S3-1): say where it belongs.
   const brandLevel = found.outside_range.some(r => r.max === 0 && r.found > 0);
@@ -450,3 +456,4 @@ export function pmaxImpact(ops: PmaxOp[]): JsonObject[] {
       };
     });
 }
+export {refuseCounts as refusePmaxCounts};

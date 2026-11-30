@@ -261,6 +261,7 @@ test('a caller cannot send the mark: a hand-sent tree review with treeBuild is r
 
 test('3,047 item ids matched onto an ad group that has an "All products" root: one group of one part, one mutate of 3,050 operations, a digest of a few kilobytes, verified; a repeat changes nothing', async t => {
   const x = shoppingCustomer({...adGroups('55'), criteria: allProducts('55'), policy: {providerCheckByDefault: true}});
+  saveSpendPolicy(x.store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}}); // the mode the pin below is about (never the default)
   t.after(() => x.store.close());
   // r25-approval-modes: this test is about the spending gate; the default is never.
   saveSpendPolicy(x.store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
@@ -300,22 +301,19 @@ test('3,047 item ids matched onto an ad group that has an "All products" root: o
   assert.equal(p.data.before_state, undefined);
   assert.equal(part.request, undefined);
   assert.ok(size(p) < 16 * 1024, 'the answer is ' + size(p) + ' bytes');
-  // Spend: a tree change asks for the confirmation, whatever it holds.
-  assert.equal(p.data.execute_requirements.spend_change_confirmed, true);
+  // Spend (R2.5 M5, S4-11): the ad group is PAUSED, so the tree change asks no confirmation; under a serving ad group it does.
+  assert.equal(p.data.execute_requirements.spend_change_confirmed ?? false, false);
   // The execute the person approves is offered, as a review's prepare offers its own: the acknowledgements are added after the approval, never pre-filled.
   assert.deepEqual(p.data.next_call, {
     tool: 'amcp_write',
     arguments: {action: 'execute', review_id: p.data.review_id, idempotency_key: p.data.idempotency_key},
-    add_after_user_approval: {confirmed: true, spend_change_confirmed: true},
+    // Nothing is added, and the key is left out (askmode parity): the ad group is PAUSED (no spend flag, R2.5 M5 S4-11) and the mode is the default (never).
   });
   // The default validate-only request ran once, with the same operations, and applied nothing.
   assert.equal(x.mutates.length, 0);
   assert.equal(x.validations.length, 1);
   assert.equal(x.validations[0].body.operations.length, 3050);
-  assertRefused(await x.execute(p, {spend_change_confirmed: false}), 'SPEND_CONFIRMATION_REQUIRED', {
-    writes: x.mutates.length,
-  });
-  const e = await x.execute(p);
+  const e = await x.execute(p, {spend_change_confirmed: false});
   assert.equal(e.success, true, JSON.stringify(e).slice(0, 900));
   assert.equal(x.mutates.length, 1, 'one mutate request for the one tree');
   assert.equal(x.mutates[0].body.operations.length, 3050);
@@ -377,6 +375,7 @@ test('a tree of 3,047 units is copied to 10 ad groups as one group of 10 parts: 
   const source = flatTree('60', ids(3047)),
     targets = ['61', '62', '63', '64', '65', '66', '67', '68', '69', '70'];
   const x = shoppingCustomer({...adGroups('60', ...targets), criteria: source});
+  saveSpendPolicy(x.store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}}); // the mode the pin below is about (never the default)
   t.after(() => x.store.close());
   // r25-approval-modes: this test is about the spending gate; the default is never.
   saveSpendPolicy(x.store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
@@ -398,7 +397,7 @@ test('a tree of 3,047 units is copied to 10 ad groups as one group of 10 parts: 
   assert.deepEqual(p.data.build.source, {ad_group_id: '60', nodes: 3049});
   assert.equal(treeReads(x, '60').length, 1, 'the source tree is read once');
   assert.ok(size(p) < 32 * 1024, 'the answer is ' + size(p) + ' bytes');
-  assert.equal(p.data.execute_requirements.spend_change_confirmed, true);
+  assert.equal(p.data.execute_requirements.spend_change_confirmed ?? false, false, 'paused ad groups (R2.5 M5, S4-11)');
   assert.equal(x.mutates.length, 0);
   const e = await x.execute(p);
   assert.equal(e.success, true, JSON.stringify(e).slice(0, 900));
@@ -563,6 +562,7 @@ test('a spec that is wrong is refused before anything is read: no target, too ma
 
 test('the gates of a tree review stay: a removal under a no-deletion policy, a serving ad group under a no-activation policy, a bid over the cap, and an ad group that is not a Shopping ad group are each refused, and nothing is sent', async t => {
   const x = shoppingCustomer({...adGroups('55', '56'), criteria: flatTree('55', ids(5))});
+  saveSpendPolicy(x.store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}}); // the mode the pin below is about (never the default)
   t.after(() => x.store.close());
   const policy = p =>
     // r25-approval-modes: this test is about the spending gate; the default is never.
@@ -589,7 +589,11 @@ test('the gates of a tree review stay: a removal under a no-deletion policy, a s
     cpc_bid_micros: '300000',
   });
   assert.equal(ok.success, true, JSON.stringify(ok).slice(0, 600));
-  assert.equal(ok.data.execute_requirements.spend_change_confirmed, true);
+  assert.equal(
+    ok.data.execute_requirements.spend_change_confirmed ?? false,
+    false,
+    'a paused ad group (R2.5 M5, S4-11)',
+  );
   // A serving ad group is an activation: ENABLED ad group of an ENABLED campaign under allow_activation false.
   const live = shoppingCustomer({
     adGroups: {[group('77')]: {status: 'ENABLED', type: 'SHOPPING_PRODUCT_ADS', campaign: at('campaigns', '41')}},
@@ -687,10 +691,12 @@ test('the combined mutate names the action that takes an edit: a remove or an up
     'remove',
     pmaxRoute,
   );
+  // R2.5 M5 (r25-m5-google, L2-10): a campaign is one of the five types the atomic edit build takes, so its removal is no longer refused here; the
+  // route of a type with no edit build (a campaign criterion) is still named, as the same refusal.
   await refusedAt(
-    [{campaign_operation: {remove: at('campaigns', '40')}}],
+    [{campaign_criterion_operation: {remove: at('campaignCriteria', '40~7')}}],
     'remove',
-    'google_ads_v23_campaign_mutate_campaigns',
+    'google_ads_v23_campaign_criterion_mutate_campaign_criteria',
   );
   // What a build refused before it still refuses: a partial failure, and a validation-only request (which names provider_check).
   const sent = payload =>
