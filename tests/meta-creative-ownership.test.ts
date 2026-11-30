@@ -145,7 +145,9 @@ test('alternate native source and actor fields cannot bypass the qualified owner
       {instagram_permalink_url: 'https://www.instagram.com/p/Synthetic/'},
       {actor_id: '111'},
       {branded_content: {sponsor_page_id: '111'}},
-      {creative_sourcing_spec: {source: 'foreign'}},
+      // r25-meta-creative-contract (owner friction F1, 2026-11-30): creative_sourcing_spec is a documented AdCreative
+      // field (associated product set, site links), accepted as an object; it names no post or actor, so it is no
+      // source override. The four fields above stay refused.
     ]) {
       const r = await f.prepare({...story, ...extra});
       assert.equal(r.error.code, 'WRITE_CONTRACT_UNAVAILABLE');
