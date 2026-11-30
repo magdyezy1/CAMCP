@@ -1,5 +1,6 @@
 import {MirrorError} from './errors.js';
 import type {JsonObject} from './types.js';
+import {metaMessengerStoryRemoved} from './meta-contracts.js';
 
 /**
  * The two creative fields r25-fr-meta-creatives qualifies (the owner's friction report A1, 2026-11-26; audit L3 M9 and
@@ -69,7 +70,8 @@ export const metaPlacements: Readonly<Record<string, readonly string[]>> = Objec
     'ig_search',
     'explore_home',
   ]),
-  messenger: Object.freeze(['sponsored_messages', 'story', 'messenger_home']),
+  // `story` was removed by Meta on 2026-10-27 (metaMessengerStoryRemoved, src/meta-contracts.ts).
+  messenger: Object.freeze(['sponsored_messages', 'messenger_home']),
   audience_network: Object.freeze(['classic', 'rewarded_video', 'instream_video']),
 });
 export const metaCustomizationKeys: readonly string[] = Object.freeze([
@@ -281,6 +283,8 @@ export function validateMetaAssetFeedSpec(spec: unknown): void {
       }
       if (!platforms.includes(platform))
         invalid(at + '.customization_spec.' + key, key + ' needs ' + platform + ' in publisher_platforms.');
+      if (platform === 'messenger' && Array.isArray(positions) && positions.includes('story'))
+        throw metaMessengerStoryRemoved(at + '.customization_spec.' + key);
       if (!Array.isArray(positions) || !positions.length || positions.some(p => !metaPlacements[platform]!.includes(p)))
         invalid(at + '.customization_spec.' + key, key + ' lists known placements.', {
           allowed: [...metaPlacements[platform]!],

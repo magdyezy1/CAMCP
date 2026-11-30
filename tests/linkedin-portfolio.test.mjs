@@ -107,7 +107,7 @@ test('LinkedIn portfolio reads exact native groups and cursor pages with unconve
   assert.match(list.searchParams.get('search'), /PENDING_DELETION/);
   assert.equal(list.searchParams.has('start'), false);
   assert.equal(list.searchParams.has('count'), false);
-  assert.match(new Headers(f.requests[0].init.headers).get('LinkedIn-Version') ?? '', /^202609$/);
+  assert.match(new Headers(f.requests[0].init.headers).get('LinkedIn-Version') ?? '', /^202611$/);
   const next = ok(await f.call({cursor: first.next_cursor}));
   assert.deepEqual(
     next.rows.map(r => r.id),
