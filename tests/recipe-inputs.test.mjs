@@ -453,6 +453,16 @@ test('R3: recipes and recipe_context return the inputs, compactly, and stay unde
   for (const row of listing.data.recipes) {
     assert.equal(typeof row.inputs, 'object', row.id + ' lists its inputs');
     assert.deepEqual(row.inputs, campaignRecipes.find(r => r.id === row.id).inputs, row.id);
+    // r25-m4b-smartlead (the lead's review): every row has a one-line summary of at most 90 characters, taken from the start of its description;
+    // the whole description is recipe_context's.
+    const definition = campaignRecipes.find(r => r.id === row.id);
+    assert.equal(typeof row.summary, 'string', row.id + ' has a summary');
+    assert.ok(
+      row.summary.length > 0 && row.summary.length <= 90,
+      row.id + ' summary is ' + row.summary.length + ' characters',
+    );
+    assert.ok(definition.description.startsWith(row.summary), row.id + ' summary is the start of its description');
+    assert.equal(row.description, undefined, row.id + ' lists no description');
   }
   // The serialized tool result is what a client receives, and the repo reads D14's 10,000-token warning as 25,000 characters (src/guidance.ts
   // campaignPromptBudget). Measured after follow-up S4-a (package r25-field3-recipes), with the 20 recipes: the tool result is 22,856 bytes and its

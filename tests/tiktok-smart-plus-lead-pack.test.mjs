@@ -136,7 +136,7 @@ test('a brief compiles to a DISABLE lead campaign, an ENABLE Instant Form ad gro
   assert.equal(g.pixel_id, undefined);
   assert.deepEqual(a.page_list, [{page_id: '7700149'}]);
   assert.equal(a.landing_page_url_list, undefined);
-  assert.deepEqual(plan.steps[2].prerequisites, ['tiktok_spark_post', 'tiktok_cta_portfolio', 'tiktok_instant_form']);
+  assert.deepEqual(plan.steps[2].prerequisites, ['tiktok_spark_post', 'tiktok_cta_portfolio']);
   for (const [extra, field] of [[{end_time: '2026-12-31T10:00:00+03:00'}, 'end_time']])
     assert.throws(
       () => campaignRecipe(pack, {...brief, ...extra}),

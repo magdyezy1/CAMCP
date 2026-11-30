@@ -431,7 +431,7 @@ export function buildTiktokSmartPlusInstantFormRecipe(
           },
         },
         ['smart_plus_adgroup'],
-        ['tiktok_spark_post', 'tiktok_cta_portfolio', 'tiktok_instant_form'],
+        ['tiktok_spark_post', 'tiktok_cta_portfolio'],
       ),
     ],
     recipe: {
@@ -887,8 +887,8 @@ export async function tiktokSmartPlusRecipePrerequisites(
       });
     }
   }
-  // The Instant Form of an Instant Form pack's ad (r25-m4b-smartlead): one of the advertiser's published forms, read page by page as the ad's own review reads them.
-  if (plan.path === '/v1.3/smart_plus/ad/create/' && prerequisites.includes('tiktok_instant_form')) {
+  // The Instant Form of an Instant Form pack's ad (r25-m4b-smartlead; the ad names it in page_list, so no marker is declared): one of the advertiser's published forms, read page by page as the ad's own review reads them.
+  if (plan.path === '/v1.3/smart_plus/ad/create/' && Array.isArray(plan.body.page_list)) {
     const page =
       Array.isArray(plan.body.page_list) && obj(plan.body.page_list[0]) ? plan.body.page_list[0].page_id : undefined;
     if (numeric(page)) assets.push(await instantFormAsset(service, actor, scope, connectionId, page));
