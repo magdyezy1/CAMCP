@@ -173,7 +173,7 @@ export async function metaCreativeState(
     const linked = pages.filter(row => row.instagram_business_account?.id === ig);
     if (linked.length !== 1)
       fail(
-        'The advertiser did not return one Page linked to the selected Instagram identity. Discover or reconnect its professional Instagram/Page link.',
+        'The advertiser did not return one Page linked to the selected Instagram identity. Meta returns a Page’s Instagram link only to a login with instagram_basic, so supply object_story_spec.page_id (the Page that owns the account) and the Instagram identity is checked against the ad account’s instagram_accounts.',
         'META_CREATIVE_IDENTITY_REQUIRED',
       );
     page = linked[0]!.id;
@@ -184,15 +184,23 @@ export async function metaCreativeState(
       'The selected advertiser and login cannot promote the supplied Facebook Page.',
       'META_CREATIVE_IDENTITY_REQUIRED',
     );
+  // The proof of an Instagram identity is the ad account's own instagram_accounts list. A Page's instagram_business_account
+  // is returned only to a login with instagram_basic (UNVERIFIED against Meta's docs, which could not be fetched; observed live
+  // on 2026-11-30: the field was absent for a Page whose account the ad account lists), so it is a second proof only when Meta
+  // returns it: if it names another account the identity is refused, if it is absent the list alone decides.
+  let instagramProof: string | undefined;
   if (ig) {
-    const identities = await list(entries[1]!);
-    if (!identities.some(row => row.id === ig) || selected!.instagram_business_account?.id !== ig)
+    const identities = await list(entries[1]!),
+      linked = selected!.instagram_business_account;
+    const pageLink = object(linked) && linked.id !== undefined ? String(linked.id) : undefined;
+    if (!identities.some(row => row.id === ig) || (pageLink !== undefined && pageLink !== ig))
       fail(
-        'The supplied Instagram identity must belong to the advertiser and the selected Page.',
+        'The supplied Instagram identity must be listed for the advertiser (instagram_accounts) and, when Meta returns the Page’s Instagram link, belong to the selected Page.',
         'META_CREATIVE_IDENTITY_REQUIRED',
       );
+    instagramProof = pageLink === undefined ? 'ad_account_list' : 'ad_account_list_and_page_link';
   }
-  const identity = {page_id: page, ...(ig ? {instagram_user_id: ig} : {})};
+  const identity = {page_id: page, ...(ig ? {instagram_user_id: ig, instagram_proof: instagramProof} : {})};
   // r25-fr-meta-creatives: the images, videos and product set the creative names belong to this account (read again
   // at execute, since this state is part of the review's hash).
   const owned = await metaCreativeAssetState(p, entries[0]!, get, list);

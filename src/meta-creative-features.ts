@@ -262,6 +262,17 @@ export function metaCreativeImpact(plan: CompiledRequest, state: unknown[] = [])
             })),
           }
         : {}),
+      // Which proof of the Instagram identity applied (the Page's own link is returned only to a login with instagram_basic).
+      ...(source.instagram_user_id !== undefined
+        ? {
+            instagram_identity:
+              'Instagram account ' +
+              String(source.instagram_user_id) +
+              (source.instagram_proof === 'ad_account_list_and_page_link'
+                ? ' is listed for this ad account and Meta returned it as the Page’s Instagram link.'
+                : ' is listed for this ad account; Meta did not return the Page’s Instagram link.'),
+          }
+        : {}),
       // sponsorship_info shows another brand on the ad: the review says whose (r25-meta-creative-coverage addendum).
       ...(sponsor ? {sponsor: 'Sponsor shown on the ad: ' + sponsor} : {}),
       // image_template_id: no read of a template exists; Meta itself refuses one that is not the product set's catalog's.
