@@ -891,7 +891,8 @@ test('WRT-09: run stops at a plan step that needs a website approval, names its 
     // r25-m5-planapproval: the plan's first spend step stops once for the plan's one website approval (the plan page); the step's own page still
     // approves just that step, as below (a person who approves a step on its own page is not asked again for it).
     assert.equal(ran.data.run.website_path, '/campaigns?id=' + id);
-    assert.equal(ran.data.run.next_call.arguments.action, 'run');
+    // r25-m5-planapproval (lead review S2-2): the plan-level stop names the summary to approve again, not run, which would stop at once again.
+    assert.equal(ran.data.run.next_call.arguments.action, 'approval_summary');
     const view = approvalView(f.store, snapAdmin, step.review_id);
     approveReview(f.store, snapAdmin, step.review_id, {fingerprint: view.fingerprint, confirmed: true});
     const next = await f.call('amcp_campaign', {action: 'run', id});
