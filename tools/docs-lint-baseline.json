@@ -676,10 +676,16 @@
       "raised": [
         "reference_words 167998 → 168006"
       ]
+    },
+    {
+      "reason": "verify_plan, Smart+ previews and one decisions row, plus the go-live guide (r25-m5-verify): reference pages (+52 words over the catalogs entry's 168006, as docs-lint measures)",
+      "raised": [
+        "reference_words 168006 → 168058"
+      ]
     }
   ],
   "totals": {
-    "reference_words": 168006
+    "reference_words": 168058
   },
   "pages": {
     "docs/DEPLOY-RAILWAY.md": {

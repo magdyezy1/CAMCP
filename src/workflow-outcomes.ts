@@ -13,6 +13,7 @@ const campaignPlanActions = new Set([
   'prepare_next',
   'execute_next',
   'verify',
+  'verify_plan',
   'cancel',
   'validate_provider',
   'preflight',

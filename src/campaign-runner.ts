@@ -86,6 +86,8 @@ import {
   stepView,
 } from './campaign-view.js';
 import {cursorBinding, decodeOffsetCursor, encodeOffsetCursor, invalidCursor} from './page-cursor.js';
+import type {Inspection} from './write-verification.js';
+import {lastPlanner, ownedItems, rankRows, stepRows, verifyPlanBudgetMs, type PlanStep} from './plan-verification.js';
 import {redactCredentialShapesWithPaths, stable} from './security.js';
 import {
   accountKey,
@@ -175,6 +177,7 @@ export const campaignTool = tool(
     'prepare_next',
     'execute_next',
     'verify',
+    'verify_plan',
     'cancel',
     'validate_provider',
     'preflight',
@@ -1275,6 +1278,11 @@ export class CampaignRunner {
      * written, so create and an amendment refuse such a step. It comes AFTER `runPlan`; absent, no step is refused for it.
      */
     private secretSteps?: (steps: JsonObject[], only?: ReadonlySet<string>) => string[],
+    /**
+     * The reads of the writes a plan made, without saving anything (r25-m5-verify, MirrorService.inspectWrites): verify_plan's one source. It comes AFTER
+     * `secretSteps`; absent, verify_plan is refused.
+     */
+    private inspectWrites?: (actor: Actor, entries: {key: string; review_id: string}[]) => Inspection,
   ) {}
   /**
    * A plan the actor may act on with one of `rights` (CMP-05): its owner and administrators always; a collaborator by
@@ -3555,6 +3563,7 @@ export class CampaignRunner {
     preview_recipe: call => this.fromRecipe(call),
     create_from_recipe: call => this.fromRecipe(call),
     verify: ({input, actor}) => this.verifyWrite(actor, input.review_id),
+    verify_plan: call => this.verifyPlan(call),
     validate_provider: ({input, actor}) => this.providerValidation(actor, input),
     // Newest first, filtered, as an SQL projection with one account summary per plan (CMP-05).
     list: ({input, actor}) => listPlans(this.store, actor, input),
@@ -3788,7 +3797,99 @@ export class CampaignRunner {
       rows.pop();
     return {...head, rows, ...next()};
   }
-  /** get: one plan, compact or in full, or one of its steps, with the execution journal. */
+  /**
+   * verify_plan (r25-m5-verify, L6-34): is everything as the plan set it? Every settled write step's reads run again, together by resource type and
+   * account (`inspectWrites`), and each field the plan set answers `as_planned`, `differs` (with the planned and the live value) or `unreadable`
+   * (with why). It reads only: no plan, step, review or verification record is saved, no write is sent and none is repeated. A page is `limit` steps
+   * (default 40), fewer when their rows would pass the view budget or the time (`verifyPlanBudgetMs`) runs out; `next_cursor` is the step after the
+   * last one answered, bound to the plan's revision. Under the plan's `view` right, like get.
+   */
+  private async verifyPlan({input, actor}: CampaignCall): Promise<JsonObject> {
+    const run = this.owned(actor, input.id);
+    if (!this.inspectWrites) bad('This deployment cannot read a plan back.', 'VERIFICATION_UNSUPPORTED');
+    const started = Date.now(),
+      writes = run.steps.filter(
+        (s: JsonObject) =>
+          s.kind === 'write' && ['verified', 'verified_with_acceptance', 'skipped_unchanged'].includes(s.status),
+      ),
+      limit = Number.isInteger(input.limit) ? input.limit : 40,
+      binding = cursorBinding(this.store, actor, {action: 'verify_plan', id: run.id, revision: run.revision, limit}),
+      from = decodeOffsetCursor(input.cursor, binding, 'verify_plan');
+    if (from > writes.length) throw invalidCursor('verify_plan');
+    // What the plan planned of each field comes from every settled step, so a later step's value is the planned one even when it is on another page.
+    const inspection = this.inspectWrites(
+        actor,
+        writes
+          .filter((s: JsonObject) => s.status !== 'skipped_unchanged' && typeof s.review_id === 'string')
+          .map((s: JsonObject) => ({key: s.id, review_id: s.review_id})),
+      ),
+      steps: PlanStep[] = writes.map((s: JsonObject) => ({
+        step_id: s.id,
+        scope: s.gateway + '\0' + s.account_id,
+        skipped: s.status === 'skipped_unchanged',
+        items: inspection.items.filter(i => i.key === s.id),
+      })),
+      owner = lastPlanner(steps),
+      page = steps.slice(from, from + limit),
+      read = await inspection.read(
+        page.flatMap(p => ownedItems(p, owner)),
+        started + verifyPlanBudgetMs,
+      ),
+      // The page ends before the first step the time did not reach (and holds at least one step).
+      cut = page.findIndex(p => p.items.some(i => i.unread)),
+      answered = page.slice(0, cut < 0 ? page.length : Math.max(1, cut)),
+      perStep = answered.map(p => stepRows(p, owner));
+    // Rows come whole step by step within the view budget, and always at least one step.
+    const answer = (n: number): JsonObject => {
+      const rows = rankRows(perStep.slice(0, n).flat());
+      return {
+        view: 'verify_plan',
+        id: run.id,
+        name: run.name,
+        revision: run.revision,
+        state: run.state,
+        requests: read.requests,
+        steps_total: writes.length,
+        steps: answered.slice(0, n).map(p => ({
+          step_id: p.step_id,
+          gateway: writes.find((s: JsonObject) => s.id === p.step_id).gateway,
+          account_id: writes.find((s: JsonObject) => s.id === p.step_id).account_id,
+          resources_read: p.items.filter(i => i.live).length,
+          // Every field this step set was set again by a later step: that step's row is the planned one.
+          ...(!p.skipped && !ownedItems(p, owner).length ? {superseded: true} : {}),
+        })),
+        counts: {
+          as_planned: rows.filter(r => r.state === 'as_planned').length,
+          differs: rows.filter(r => r.state === 'differs').length,
+          unreadable: rows.filter(r => r.state === 'unreadable').length,
+        },
+        rows,
+        has_more: from + n < writes.length,
+        ...(from + n < writes.length ? {next_cursor: encodeOffsetCursor(binding, from + n)} : {}),
+      };
+    };
+    let n = answered.length;
+    while (n > 1 && Buffer.byteLength(JSON.stringify(answer(n))) > planViewBudget) n--;
+    const notChecked = run.steps
+      .filter((s: JsonObject) => !writes.includes(s))
+      .map((s: JsonObject) => ({
+        step_id: s.id,
+        status: s.status,
+        reason:
+          s.kind === 'write'
+            ? 'Nothing is settled for this step, so there is nothing to read back.'
+            : 'Not a provider write.',
+      }));
+    return {
+      ...answer(n),
+      ...(from === 0 && notChecked.length
+        ? {
+            not_checked: notChecked.slice(0, 25),
+            ...(notChecked.length > 25 ? {not_checked_total: notChecked.length} : {}),
+          }
+        : {}),
+    };
+  } /** get: one plan, compact or in full, or one of its steps, with the execution journal. */
   private getPlan({input, actor}: CampaignCall): JsonObject {
     const run = this.owned(actor, input.id),
       // A plan an earlier release made from a plan bound to something a continuation does not carry says so, and names its cancel, not the calls that are refused (N6).

@@ -1826,8 +1826,8 @@
      "length": 1215
     },
     "amcp_campaign": {
-     "sha256": "357279048c8b85b7f218ae4cde02ded08eee54f348ca43fbedafd5e6cb60a18a",
-     "length": 1318
+     "sha256": "2ecba2f9917abc91ae7c4b90c22fe05cfe7406cc9f65cd5a2675bf9abc5d227c",
+     "length": 1303
     },
     "amcp_reporting": {
      "sha256": "658aa01866d097b0a538138679bb74507bf90551d898585a3a937690601b0cb1",
@@ -1842,8 +1842,8 @@
     "amcp_media": "Use this to inspect account-scoped retained media metadata, original-source availability, verified AMCP plan usage and compatible retained ad performance. Actions: list, library, asset, asset_performance and asset_usage (bounded current Meta v26 image/video references, complete Google v25 image asset links with reference_view ad_images, performance_max or performance_max_brand, and the Snapchat snapchat_top_snap view). These reads create no snapshot, plan, ownership or write grant and need no upload write grant. This deployment exposes media reads only; uploading, source retention/removal and metadata changes require their separately enabled workflow. Help: {action:\"help\"}; one action: {action:\"help\",topic:\"<action>\"}."
    },
    "whole": {
-    "sha256": "cc76718e122d7846d77b1abca5b7e6c21df3dc61214ff5145075bb35bfbf48f7",
-    "length": 90210
+    "sha256": "0e486f7d62abbff0dba96a36cb7ee8bcf0e50df4c0c6f9179ef99092718e7d7b",
+    "length": 90209
    }
   },
   "read_only/full_descriptions": {
@@ -1882,8 +1882,8 @@
     "length": 71764
    },
    "whole": {
-    "sha256": "fda22671eedcf4452c702b34b96565d91ddc4522bffc05c78456ab8e06a6f41f",
-    "length": 144412
+    "sha256": "b8b4999006b09d39d2c829df7c9169e1596bb73d86d06060ab12fa405a7af6ec",
+    "length": 144426
    }
   },
   "read_only/enhanced_all": {
@@ -1918,12 +1918,12 @@
     "amcp_media"
    ],
    "descriptions": {
-    "sha256": "4170f899da13a452fd0312b6dd4f4834566f48f8701de88ca7262e3396d859a6",
-    "length": 17562
+    "sha256": "3b289c1243809b2a8c2adb461cf006c7465da21a6ea9d6fd70b543c0e594ec07",
+    "length": 17547
    },
    "whole": {
-    "sha256": "1101942ca775ac6dbf0ea0917b794190e8f9dc7b3ac1a3c9b936b59e9ad40a8d",
-    "length": 86422
+    "sha256": "1d30feb9437b2a9917fcfa362b53a51c6d42e739854fba23ab8a820b9d2eca9a",
+    "length": 86421
    }
   },
   "writes/strict": {
@@ -1993,8 +1993,8 @@
      "length": 1215
     },
     "amcp_campaign": {
-     "sha256": "357279048c8b85b7f218ae4cde02ded08eee54f348ca43fbedafd5e6cb60a18a",
-     "length": 1318
+     "sha256": "2ecba2f9917abc91ae7c4b90c22fe05cfe7406cc9f65cd5a2675bf9abc5d227c",
+     "length": 1303
     },
     "amcp_reporting": {
      "sha256": "658aa01866d097b0a538138679bb74507bf90551d898585a3a937690601b0cb1",
@@ -2015,8 +2015,8 @@
     }
    },
    "whole": {
-    "sha256": "62b9c3edba93305495965080765c70a03617368e6b67487545eb0ffb3003c136",
-    "length": 92606
+    "sha256": "a2b128b6fb5d33b6326fc7aa14df6f62a0c002007368e9c572a1a7a1faa6b212",
+    "length": 92605
    }
   },
   "writes/full_descriptions": {
@@ -2055,8 +2055,8 @@
     "length": 76457
    },
    "whole": {
-    "sha256": "d28bcaadd4bd0f49a05aa95abadbf3408ffc42ce3538e4094ff7c7f42b60167b",
-    "length": 150115
+    "sha256": "80b574ac712b762925fbff7c4ccacf48643d98510f46d385cefd3eb6d5eeabd9",
+    "length": 150129
    }
   },
   "writes/enhanced_all": {
@@ -2091,12 +2091,12 @@
     "amcp_media"
    ],
    "descriptions": {
-    "sha256": "9874b7bad70e9647af7e92b9f7230c41901b9781ebf137dd1a311db179df3d60",
-    "length": 18948
+    "sha256": "c6913e41da819661fc3d6ca9c7b2452fed040a5d5acf1392314ff4bb4768c9c2",
+    "length": 18933
    },
    "whole": {
-    "sha256": "024abe584f065f1061faaf0cc6f152ab596461f810eea99bc8d2e96a501f3c93",
-    "length": 88818
+    "sha256": "d742bd14f049115954383e0c62688721e24595a8e7d6d47f58eb461c17156950",
+    "length": 88817
    }
   },
   "provider_jobs/strict": {
@@ -2169,8 +2169,8 @@
      "length": 1215
     },
     "amcp_campaign": {
-     "sha256": "357279048c8b85b7f218ae4cde02ded08eee54f348ca43fbedafd5e6cb60a18a",
-     "length": 1318
+     "sha256": "2ecba2f9917abc91ae7c4b90c22fe05cfe7406cc9f65cd5a2675bf9abc5d227c",
+     "length": 1303
     },
     "amcp_reporting": {
      "sha256": "658aa01866d097b0a538138679bb74507bf90551d898585a3a937690601b0cb1",
@@ -2185,8 +2185,8 @@
     "amcp_media": "Use this to inspect account-scoped retained media metadata, original-source availability, verified AMCP plan usage and compatible retained ad performance. Actions: list, library, asset, asset_performance and asset_usage (bounded current Meta v26 image/video references, complete Google v25 image asset links with reference_view ad_images, performance_max or performance_max_brand, and the Snapchat snapchat_top_snap view). These reads create no snapshot, plan, ownership or write grant and need no upload write grant. This deployment exposes media reads only; uploading, source retention/removal and metadata changes require their separately enabled workflow. Help: {action:\"help\"}; one action: {action:\"help\",topic:\"<action>\"}."
    },
    "whole": {
-    "sha256": "1d9876890329ccb0d48bde178e92c872732bdc411afed19d8fc1fccca18e409b",
-    "length": 90742
+    "sha256": "cef3ec9eec6c9638480471ee8c0a2ecf43a62233f76835fced575b91a9bd8e2c",
+    "length": 90741
    }
   },
   "provider_jobs/full_descriptions": {
@@ -2225,8 +2225,8 @@
     "length": 72154
    },
    "whole": {
-    "sha256": "3b15f4350a0302ba4604084550a8ac4caf1e4456bae49d56a5aeacf14f8a969a",
-    "length": 144830
+    "sha256": "b7820766b8b0df3ee651fbd0be9ea5e19fd2d64c44160d2f582f4d7b6945e57f",
+    "length": 144844
    }
   },
   "provider_jobs/enhanced_all": {
@@ -2261,12 +2261,12 @@
     "amcp_media"
    ],
    "descriptions": {
-    "sha256": "cd8b6ef505ccfa5b6f499d063cec249d9b5fe0c7dde3a39f34b5ac90b5a89330",
-    "length": 18066
+    "sha256": "2d66456302afde1f8f1a542945ee7d075f89d43ff946814e75a4fbb83c38fca3",
+    "length": 18051
    },
    "whole": {
-    "sha256": "1e26b252d109c48b22b95206a8af32ec17bb29e25127463acfaabe2ac9d88681",
-    "length": 86954
+    "sha256": "3007d802b39ff1fda975d15bcdbc6aeee313971bb83d810c1aa4aeb5b37f3cec",
+    "length": 86953
    }
   }
  },
