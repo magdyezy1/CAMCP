@@ -13,7 +13,7 @@
       "generated/vendor-routes.json": "5b7c8e8d4ea28837ac4c6d7d30a874c5fcf692e30f0803ea1d4c117eea5374a4",
       "src/acceptance-ledger.json": "bd349c43a8039831620a4df23fb14c83577447ba6170596357bce8762d9ebfe4",
       "src/google-legacy-mapping.json": "eaba43d7f2d51c6310b3417f1b98a2e1941219c9e49543144a0ea6c0d88997b2",
-      "tools/route-anchor-documents.json": "242872641b24680769fd6bd633b43818f8df2a406af65c8aeddd7656b86f7d99"
+      "tools/route-anchor-documents.json": "dec0d3e3291af2c5eb78f558275c16cf381b840980e41a04d647b7701ca249fc"
     },
     "vendor_documents": "The SHA-256 of every pinned vendor document is in VENDOR-METHOD-COVERAGE.json summary.",
     "code": "The built classification modules under dist/src; the check reruns them, so a code change also makes it stale."
@@ -242,10 +242,10 @@
       "gateway": "tiktok_native_action",
       "actions": 561,
       "counts": {
-        "blocked_write": 162,
+        "blocked_write": 140,
         "media_workflow": 4,
         "native_read": 313,
-        "reviewed_write_family": 73,
+        "reviewed_write_family": 95,
         "unqualified_read": 9
       },
       "captured_catalog_complete": true,
@@ -270,7 +270,7 @@
   "acceptance_layers": {
     "catalog": 3264,
     "pinned": 3162,
-    "locally_qualified": 2635,
+    "locally_qualified": 2657,
     "read_accepted": 0,
     "write_accepted": 0,
     "refused": 0,
@@ -81465,16 +81465,19 @@
       "aliases": [],
       "method": "POST",
       "path": "/v1.3/catalog/capitalize/",
-      "status": "blocked_write",
-      "implementation": "src/reviewed-routes.ts",
-      "reason": "Blocked on evidence: TikTok's documentation portal shows only its Reporting and Authentication pages without signing in (read 2026-09-29), and TikTok's official SDK gives this catalog request its fields but no response or meaning, so no review could state its effect or read it back. Manage TikTok catalogs in TikTok Catalog Manager for now.",
+      "status": "reviewed_write_family",
+      "implementation": "src/tiktok-catalog-migrations.ts",
+      "reason": "Route belongs to a reviewed family. Only amcp_write inspect with the exact payload can establish request support; family fixtures do not test every field or variant.",
       "source": "OBSERVED",
-      "tests": [],
+      "tests": [
+        "tests/tiktok-catalog-migrations.test.mjs"
+      ],
       "live_qualification": "unverified",
-      "anchor_status": "captured_only",
+      "family": "tiktok_catalog_migrations",
+      "anchor_status": "documented_url",
       "anchor": {
-        "capture": ".mirror/RAW/tiktok_native_action/catalog-0002.json",
-        "reason": "captured_catalog_only"
+        "source": "https://business-api.tiktok.com/portal/docs/migrate-a-catalog-to-a-bc/v1.3",
+        "checked_at": "2026-11-29"
       }
     },
     {
@@ -81483,16 +81486,19 @@
       "aliases": [],
       "method": "POST",
       "path": "/v1.3/catalog/create/",
-      "status": "blocked_write",
-      "implementation": "src/reviewed-routes.ts",
-      "reason": "Blocked on evidence: TikTok's documentation portal shows only its Reporting and Authentication pages without signing in (read 2026-09-29), and TikTok's official SDK gives this catalog request its fields but no response or meaning, so no review could state its effect or read it back. Manage TikTok catalogs in TikTok Catalog Manager for now.",
+      "status": "reviewed_write_family",
+      "implementation": "src/tiktok-catalogs.ts",
+      "reason": "Route belongs to a reviewed family. Only amcp_write inspect with the exact payload can establish request support; family fixtures do not test every field or variant.",
       "source": "OBSERVED",
-      "tests": [],
+      "tests": [
+        "tests/tiktok-catalogs.test.mjs"
+      ],
       "live_qualification": "unverified",
-      "anchor_status": "captured_only",
+      "family": "tiktok_catalogs",
+      "anchor_status": "documented_url",
       "anchor": {
-        "capture": ".mirror/RAW/tiktok_native_action/catalog-0002.json",
-        "reason": "captured_catalog_only"
+        "source": "https://business-api.tiktok.com/portal/docs/create-a-catalog/v1.3",
+        "checked_at": "2026-11-29"
       }
     },
     {
@@ -81501,16 +81507,19 @@
       "aliases": [],
       "method": "POST",
       "path": "/v1.3/catalog/delete/",
-      "status": "blocked_write",
-      "implementation": "src/reviewed-routes.ts",
-      "reason": "Blocked on evidence: TikTok's documentation portal shows only its Reporting and Authentication pages without signing in (read 2026-09-29), and TikTok's official SDK gives this catalog request its fields but no response or meaning, so no review could state its effect or read it back. Manage TikTok catalogs in TikTok Catalog Manager for now.",
+      "status": "reviewed_write_family",
+      "implementation": "src/tiktok-catalogs.ts",
+      "reason": "Route belongs to a reviewed family. Only amcp_write inspect with the exact payload can establish request support; family fixtures do not test every field or variant.",
       "source": "OBSERVED",
-      "tests": [],
+      "tests": [
+        "tests/tiktok-catalogs.test.mjs"
+      ],
       "live_qualification": "unverified",
-      "anchor_status": "captured_only",
+      "family": "tiktok_catalogs",
+      "anchor_status": "documented_url",
       "anchor": {
-        "capture": ".mirror/RAW/tiktok_native_action/catalog-0002.json",
-        "reason": "captured_catalog_only"
+        "source": "https://business-api.tiktok.com/portal/docs/delete-a-catalog/v1.3",
+        "checked_at": "2026-11-29"
       }
     },
     {
@@ -81519,16 +81528,19 @@
       "aliases": [],
       "method": "POST",
       "path": "/v1.3/catalog/eventsource/bind/",
-      "status": "blocked_write",
-      "implementation": "src/reviewed-routes.ts",
-      "reason": "Blocked on evidence: TikTok's documentation portal shows only its Reporting and Authentication pages without signing in (read 2026-09-29), and TikTok's official SDK gives this catalog request its fields but no response or meaning, so no review could state its effect or read it back. Manage TikTok catalogs in TikTok Catalog Manager for now.",
+      "status": "reviewed_write_family",
+      "implementation": "src/tiktok-catalog-event-sources.ts",
+      "reason": "Route belongs to a reviewed family. Only amcp_write inspect with the exact payload can establish request support; family fixtures do not test every field or variant.",
       "source": "OBSERVED",
-      "tests": [],
+      "tests": [
+        "tests/tiktok-catalog-event-sources.test.mjs"
+      ],
       "live_qualification": "unverified",
-      "anchor_status": "captured_only",
+      "family": "tiktok_catalog_event_sources",
+      "anchor_status": "documented_url",
       "anchor": {
-        "capture": ".mirror/RAW/tiktok_native_action/catalog-0002.json",
-        "reason": "captured_catalog_only"
+        "source": "https://business-api.tiktok.com/portal/docs/bind-an-event-source-to-a-catalog/v1.3",
+        "checked_at": "2026-11-29"
       }
     },
     {
@@ -81570,16 +81582,19 @@
       "aliases": [],
       "method": "POST",
       "path": "/v1.3/catalog/eventsource/unbind/",
-      "status": "blocked_write",
-      "implementation": "src/reviewed-routes.ts",
-      "reason": "Blocked on evidence: TikTok's documentation portal shows only its Reporting and Authentication pages without signing in (read 2026-09-29), and TikTok's official SDK gives this catalog request its fields but no response or meaning, so no review could state its effect or read it back. Manage TikTok catalogs in TikTok Catalog Manager for now.",
+      "status": "reviewed_write_family",
+      "implementation": "src/tiktok-catalog-event-sources.ts",
+      "reason": "Route belongs to a reviewed family. Only amcp_write inspect with the exact payload can establish request support; family fixtures do not test every field or variant.",
       "source": "OBSERVED",
-      "tests": [],
+      "tests": [
+        "tests/tiktok-catalog-event-sources.test.mjs"
+      ],
       "live_qualification": "unverified",
-      "anchor_status": "captured_only",
+      "family": "tiktok_catalog_event_sources",
+      "anchor_status": "documented_url",
       "anchor": {
-        "capture": ".mirror/RAW/tiktok_native_action/catalog-0002.json",
-        "reason": "captured_catalog_only"
+        "source": "https://business-api.tiktok.com/portal/docs/unbind-an-event-source-from-a-catalog/v1.3",
+        "checked_at": "2026-11-29"
       }
     },
     {
@@ -81588,16 +81603,19 @@
       "aliases": [],
       "method": "POST",
       "path": "/v1.3/catalog/feed/create/",
-      "status": "blocked_write",
-      "implementation": "src/reviewed-routes.ts",
-      "reason": "Blocked on evidence: TikTok's documentation portal shows only its Reporting and Authentication pages without signing in (read 2026-09-29), and TikTok's official SDK gives this catalog request its fields but no response or meaning, so no review could state its effect or read it back. Manage TikTok catalogs in TikTok Catalog Manager for now.",
+      "status": "reviewed_write_family",
+      "implementation": "src/tiktok-catalog-feeds.ts",
+      "reason": "Route belongs to a reviewed family. Only amcp_write inspect with the exact payload can establish request support; family fixtures do not test every field or variant.",
       "source": "OBSERVED",
-      "tests": [],
+      "tests": [
+        "tests/tiktok-catalog-feeds.test.mjs"
+      ],
       "live_qualification": "unverified",
-      "anchor_status": "captured_only",
+      "family": "tiktok_catalog_feeds",
+      "anchor_status": "documented_url",
       "anchor": {
-        "capture": ".mirror/RAW/tiktok_native_action/catalog-0002.json",
-        "reason": "captured_catalog_only"
+        "source": "https://business-api.tiktok.com/portal/docs/create-a-feed/v1.3",
+        "checked_at": "2026-11-29"
       }
     },
     {
@@ -81606,16 +81624,19 @@
       "aliases": [],
       "method": "POST",
       "path": "/v1.3/catalog/feed/delete/",
-      "status": "blocked_write",
-      "implementation": "src/reviewed-routes.ts",
-      "reason": "Blocked on evidence: TikTok's documentation portal shows only its Reporting and Authentication pages without signing in (read 2026-09-29), and TikTok's official SDK gives this catalog request its fields but no response or meaning, so no review could state its effect or read it back. Manage TikTok catalogs in TikTok Catalog Manager for now.",
+      "status": "reviewed_write_family",
+      "implementation": "src/tiktok-catalog-feeds.ts",
+      "reason": "Route belongs to a reviewed family. Only amcp_write inspect with the exact payload can establish request support; family fixtures do not test every field or variant.",
       "source": "OBSERVED",
-      "tests": [],
+      "tests": [
+        "tests/tiktok-catalog-feeds.test.mjs"
+      ],
       "live_qualification": "unverified",
-      "anchor_status": "captured_only",
+      "family": "tiktok_catalog_feeds",
+      "anchor_status": "documented_url",
       "anchor": {
-        "capture": ".mirror/RAW/tiktok_native_action/catalog-0002.json",
-        "reason": "captured_catalog_only"
+        "source": "https://business-api.tiktok.com/portal/docs/delete-a-feed/v1.3",
+        "checked_at": "2026-11-29"
       }
     },
     {
@@ -81690,16 +81711,19 @@
       "aliases": [],
       "method": "POST",
       "path": "/v1.3/catalog/feed/switch/",
-      "status": "blocked_write",
-      "implementation": "src/reviewed-routes.ts",
-      "reason": "Blocked on evidence: TikTok's documentation portal shows only its Reporting and Authentication pages without signing in (read 2026-09-29), and TikTok's official SDK gives this catalog request its fields but no response or meaning, so no review could state its effect or read it back. Manage TikTok catalogs in TikTok Catalog Manager for now.",
+      "status": "reviewed_write_family",
+      "implementation": "src/tiktok-catalog-feeds.ts",
+      "reason": "Route belongs to a reviewed family. Only amcp_write inspect with the exact payload can establish request support; family fixtures do not test every field or variant.",
       "source": "OBSERVED",
-      "tests": [],
+      "tests": [
+        "tests/tiktok-catalog-feeds.test.mjs"
+      ],
       "live_qualification": "unverified",
-      "anchor_status": "captured_only",
+      "family": "tiktok_catalog_feeds",
+      "anchor_status": "documented_url",
       "anchor": {
-        "capture": ".mirror/RAW/tiktok_native_action/catalog-0002.json",
-        "reason": "captured_catalog_only"
+        "source": "https://business-api.tiktok.com/portal/docs/update-the-schedule-status-of-a-feed/v1.3",
+        "checked_at": "2026-11-29"
       }
     },
     {
@@ -81708,16 +81732,19 @@
       "aliases": [],
       "method": "POST",
       "path": "/v1.3/catalog/feed/update/",
-      "status": "blocked_write",
-      "implementation": "src/reviewed-routes.ts",
-      "reason": "Blocked on evidence: TikTok's documentation portal shows only its Reporting and Authentication pages without signing in (read 2026-09-29), and TikTok's official SDK gives this catalog request its fields but no response or meaning, so no review could state its effect or read it back. Manage TikTok catalogs in TikTok Catalog Manager for now.",
+      "status": "reviewed_write_family",
+      "implementation": "src/tiktok-catalog-feeds.ts",
+      "reason": "Route belongs to a reviewed family. Only amcp_write inspect with the exact payload can establish request support; family fixtures do not test every field or variant.",
       "source": "OBSERVED",
-      "tests": [],
+      "tests": [
+        "tests/tiktok-catalog-feeds.test.mjs"
+      ],
       "live_qualification": "unverified",
-      "anchor_status": "captured_only",
+      "family": "tiktok_catalog_feeds",
+      "anchor_status": "documented_url",
       "anchor": {
-        "capture": ".mirror/RAW/tiktok_native_action/catalog-0002.json",
-        "reason": "captured_catalog_only"
+        "source": "https://business-api.tiktok.com/portal/docs/update-a-feed/v1.3",
+        "checked_at": "2026-11-29"
       }
     },
     {
@@ -81992,16 +82019,19 @@
       "aliases": [],
       "method": "POST",
       "path": "/v1.3/catalog/product/delete/",
-      "status": "blocked_write",
-      "implementation": "src/reviewed-routes.ts",
-      "reason": "Blocked on evidence: TikTok's documentation portal shows only its Reporting and Authentication pages without signing in (read 2026-09-29), and TikTok's official SDK gives this catalog request its fields but no response or meaning, so no review could state its effect or read it back. Manage TikTok catalogs in TikTok Catalog Manager for now.",
+      "status": "reviewed_write_family",
+      "implementation": "src/tiktok-catalog-products.ts",
+      "reason": "Route belongs to a reviewed family. Only amcp_write inspect with the exact payload can establish request support; family fixtures do not test every field or variant.",
       "source": "OBSERVED",
-      "tests": [],
+      "tests": [
+        "tests/tiktok-catalog-products.test.mjs"
+      ],
       "live_qualification": "unverified",
-      "anchor_status": "captured_only",
+      "family": "tiktok_catalog_products",
+      "anchor_status": "documented_url",
       "anchor": {
-        "capture": ".mirror/RAW/tiktok_native_action/catalog-0002.json",
-        "reason": "captured_catalog_only"
+        "source": "https://business-api.tiktok.com/portal/docs/remove-products/v1.3",
+        "checked_at": "2026-11-29"
       }
     },
     {
@@ -82010,16 +82040,19 @@
       "aliases": [],
       "method": "POST",
       "path": "/v1.3/catalog/product/file/",
-      "status": "blocked_write",
-      "implementation": "src/reviewed-routes.ts",
-      "reason": "Blocked on evidence: TikTok's documentation portal shows only its Reporting and Authentication pages without signing in (read 2026-09-29), and TikTok's official SDK gives this catalog request its fields but no response or meaning, so no review could state its effect or read it back. Manage TikTok catalogs in TikTok Catalog Manager for now.",
+      "status": "reviewed_write_family",
+      "implementation": "src/tiktok-catalog-products.ts",
+      "reason": "Route belongs to a reviewed family. Only amcp_write inspect with the exact payload can establish request support; family fixtures do not test every field or variant.",
       "source": "OBSERVED",
-      "tests": [],
+      "tests": [
+        "tests/tiktok-catalog-products.test.mjs"
+      ],
       "live_qualification": "unverified",
-      "anchor_status": "captured_only",
+      "family": "tiktok_catalog_products",
+      "anchor_status": "documented_url",
       "anchor": {
-        "capture": ".mirror/RAW/tiktok_native_action/catalog-0002.json",
-        "reason": "captured_catalog_only"
+        "source": "https://business-api.tiktok.com/portal/docs/upload-products-via-a-file-url/v1.3",
+        "checked_at": "2026-11-29"
       }
     },
     {
@@ -82129,16 +82162,19 @@
       "aliases": [],
       "method": "POST",
       "path": "/v1.3/catalog/product/update/",
-      "status": "blocked_write",
-      "implementation": "src/reviewed-routes.ts",
-      "reason": "Blocked on evidence: TikTok's documentation portal shows only its Reporting and Authentication pages without signing in (read 2026-09-29), and TikTok's official SDK gives this catalog request its fields but no response or meaning, so no review could state its effect or read it back. Manage TikTok catalogs in TikTok Catalog Manager for now.",
+      "status": "reviewed_write_family",
+      "implementation": "src/tiktok-catalog-products.ts",
+      "reason": "Route belongs to a reviewed family. Only amcp_write inspect with the exact payload can establish request support; family fixtures do not test every field or variant.",
       "source": "OBSERVED",
-      "tests": [],
+      "tests": [
+        "tests/tiktok-catalog-products.test.mjs"
+      ],
       "live_qualification": "unverified",
-      "anchor_status": "captured_only",
+      "family": "tiktok_catalog_products",
+      "anchor_status": "documented_url",
       "anchor": {
-        "capture": ".mirror/RAW/tiktok_native_action/catalog-0002.json",
-        "reason": "captured_catalog_only"
+        "source": "https://business-api.tiktok.com/portal/docs/update-products/v1.3",
+        "checked_at": "2026-11-29"
       }
     },
     {
@@ -82147,16 +82183,19 @@
       "aliases": [],
       "method": "POST",
       "path": "/v1.3/catalog/product/upload/",
-      "status": "blocked_write",
-      "implementation": "src/reviewed-routes.ts",
-      "reason": "Blocked on evidence: TikTok's documentation portal shows only its Reporting and Authentication pages without signing in (read 2026-09-29), and TikTok's official SDK gives this catalog request its fields but no response or meaning, so no review could state its effect or read it back. Manage TikTok catalogs in TikTok Catalog Manager for now.",
+      "status": "reviewed_write_family",
+      "implementation": "src/tiktok-catalog-products.ts",
+      "reason": "Route belongs to a reviewed family. Only amcp_write inspect with the exact payload can establish request support; family fixtures do not test every field or variant.",
       "source": "OBSERVED",
-      "tests": [],
+      "tests": [
+        "tests/tiktok-catalog-products.test.mjs"
+      ],
       "live_qualification": "unverified",
-      "anchor_status": "captured_only",
+      "family": "tiktok_catalog_products",
+      "anchor_status": "documented_url",
       "anchor": {
-        "capture": ".mirror/RAW/tiktok_native_action/catalog-0002.json",
-        "reason": "captured_catalog_only"
+        "source": "https://business-api.tiktok.com/portal/docs/upload-products-via-a-json-schema/v1.3",
+        "checked_at": "2026-11-29"
       }
     },
     {
@@ -82165,16 +82204,19 @@
       "aliases": [],
       "method": "POST",
       "path": "/v1.3/catalog/set/create/",
-      "status": "blocked_write",
-      "implementation": "src/reviewed-routes.ts",
-      "reason": "Blocked on evidence: TikTok's documentation portal shows only its Reporting and Authentication pages without signing in (read 2026-09-29), and TikTok's official SDK gives this catalog request its fields but no response or meaning, so no review could state its effect or read it back. Manage TikTok catalogs in TikTok Catalog Manager for now.",
+      "status": "reviewed_write_family",
+      "implementation": "src/tiktok-catalog-sets.ts",
+      "reason": "Route belongs to a reviewed family. Only amcp_write inspect with the exact payload can establish request support; family fixtures do not test every field or variant.",
       "source": "OBSERVED",
-      "tests": [],
+      "tests": [
+        "tests/tiktok-catalog-sets.test.mjs"
+      ],
       "live_qualification": "unverified",
-      "anchor_status": "captured_only",
+      "family": "tiktok_catalog_sets",
+      "anchor_status": "documented_url",
       "anchor": {
-        "capture": ".mirror/RAW/tiktok_native_action/catalog-0002.json",
-        "reason": "captured_catalog_only"
+        "source": "https://business-api.tiktok.com/portal/docs/create-a-product-set-by-conditions/v1.3",
+        "checked_at": "2026-11-29"
       }
     },
     {
@@ -82183,16 +82225,19 @@
       "aliases": [],
       "method": "POST",
       "path": "/v1.3/catalog/set/delete/",
-      "status": "blocked_write",
-      "implementation": "src/reviewed-routes.ts",
-      "reason": "Blocked on evidence: TikTok's documentation portal shows only its Reporting and Authentication pages without signing in (read 2026-09-29), and TikTok's official SDK gives this catalog request its fields but no response or meaning, so no review could state its effect or read it back. Manage TikTok catalogs in TikTok Catalog Manager for now.",
+      "status": "reviewed_write_family",
+      "implementation": "src/tiktok-catalog-sets.ts",
+      "reason": "Route belongs to a reviewed family. Only amcp_write inspect with the exact payload can establish request support; family fixtures do not test every field or variant.",
       "source": "OBSERVED",
-      "tests": [],
+      "tests": [
+        "tests/tiktok-catalog-sets.test.mjs"
+      ],
       "live_qualification": "unverified",
-      "anchor_status": "captured_only",
+      "family": "tiktok_catalog_sets",
+      "anchor_status": "documented_url",
       "anchor": {
-        "capture": ".mirror/RAW/tiktok_native_action/catalog-0002.json",
-        "reason": "captured_catalog_only"
+        "source": "https://business-api.tiktok.com/portal/docs/delete-product-sets/v1.3",
+        "checked_at": "2026-11-29"
       }
     },
     {
@@ -82305,16 +82350,19 @@
       "aliases": [],
       "method": "POST",
       "path": "/v1.3/catalog/set/update/",
-      "status": "blocked_write",
-      "implementation": "src/reviewed-routes.ts",
-      "reason": "Blocked on evidence: TikTok's documentation portal shows only its Reporting and Authentication pages without signing in (read 2026-09-29), and TikTok's official SDK gives this catalog request its fields but no response or meaning, so no review could state its effect or read it back. Manage TikTok catalogs in TikTok Catalog Manager for now.",
+      "status": "reviewed_write_family",
+      "implementation": "src/tiktok-catalog-sets.ts",
+      "reason": "Route belongs to a reviewed family. Only amcp_write inspect with the exact payload can establish request support; family fixtures do not test every field or variant.",
       "source": "OBSERVED",
-      "tests": [],
+      "tests": [
+        "tests/tiktok-catalog-sets.test.mjs"
+      ],
       "live_qualification": "unverified",
-      "anchor_status": "captured_only",
+      "family": "tiktok_catalog_sets",
+      "anchor_status": "documented_url",
       "anchor": {
-        "capture": ".mirror/RAW/tiktok_native_action/catalog-0003.json",
-        "reason": "captured_catalog_only"
+        "source": "https://business-api.tiktok.com/portal/docs/update-a-product-set/v1.3",
+        "checked_at": "2026-11-29"
       }
     },
     {
@@ -82325,7 +82373,7 @@
       "path": "/v1.3/catalog/set/upload/",
       "status": "blocked_write",
       "implementation": "src/reviewed-routes.ts",
-      "reason": "Blocked on evidence: TikTok's documentation portal shows only its Reporting and Authentication pages without signing in (read 2026-09-29), and TikTok's official SDK gives this catalog request its fields but no response or meaning, so no review could state its effect or read it back. Manage TikTok catalogs in TikTok Catalog Manager for now.",
+      "reason": "Not built: TikTok's Create a product set by file page (read 2026-11-29) sends the SKU list as a multipart/form-data CSV file with its MD5 signature, and AMCP has no file-body path for this route, so a review could not hold the file. Create the set by conditions with the reviewed tiktok_catalog_set_create, or upload the file in TikTok Catalog Manager.",
       "source": "OBSERVED",
       "tests": [],
       "live_qualification": "unverified",
@@ -82341,16 +82389,19 @@
       "aliases": [],
       "method": "POST",
       "path": "/v1.3/catalog/update/",
-      "status": "blocked_write",
-      "implementation": "src/reviewed-routes.ts",
-      "reason": "Blocked on evidence: TikTok's documentation portal shows only its Reporting and Authentication pages without signing in (read 2026-09-29), and TikTok's official SDK gives this catalog request its fields but no response or meaning, so no review could state its effect or read it back. Manage TikTok catalogs in TikTok Catalog Manager for now.",
+      "status": "reviewed_write_family",
+      "implementation": "src/tiktok-catalogs.ts",
+      "reason": "Route belongs to a reviewed family. Only amcp_write inspect with the exact payload can establish request support; family fixtures do not test every field or variant.",
       "source": "OBSERVED",
-      "tests": [],
+      "tests": [
+        "tests/tiktok-catalogs.test.mjs"
+      ],
       "live_qualification": "unverified",
-      "anchor_status": "captured_only",
+      "family": "tiktok_catalogs",
+      "anchor_status": "documented_url",
       "anchor": {
-        "capture": ".mirror/RAW/tiktok_native_action/catalog-0003.json",
-        "reason": "captured_catalog_only"
+        "source": "https://business-api.tiktok.com/portal/docs/update-the-name-of-a-catalog/v1.3",
+        "checked_at": "2026-11-29"
       }
     },
     {
@@ -82359,16 +82410,19 @@
       "aliases": [],
       "method": "POST",
       "path": "/v1.3/catalog/video/delete/",
-      "status": "blocked_write",
-      "implementation": "src/reviewed-routes.ts",
-      "reason": "Blocked on evidence: TikTok's documentation portal shows only its Reporting and Authentication pages without signing in (read 2026-09-29), and TikTok's official SDK gives this catalog request its fields but no response or meaning, so no review could state its effect or read it back. Manage TikTok catalogs in TikTok Catalog Manager for now.",
+      "status": "reviewed_write_family",
+      "implementation": "src/tiktok-catalog-videos.ts",
+      "reason": "Route belongs to a reviewed family. Only amcp_write inspect with the exact payload can establish request support; family fixtures do not test every field or variant.",
       "source": "OBSERVED",
-      "tests": [],
+      "tests": [
+        "tests/tiktok-catalog-videos.test.mjs"
+      ],
       "live_qualification": "unverified",
-      "anchor_status": "captured_only",
+      "family": "tiktok_catalog_videos",
+      "anchor_status": "documented_url",
       "anchor": {
-        "capture": ".mirror/RAW/tiktok_native_action/catalog-0003.json",
-        "reason": "captured_catalog_only"
+        "source": "https://business-api.tiktok.com/portal/docs/delete-uploaded-catalog-videos/v1.3",
+        "checked_at": "2026-11-29"
       }
     },
     {
@@ -82377,16 +82431,19 @@
       "aliases": [],
       "method": "POST",
       "path": "/v1.3/catalog/video/file/",
-      "status": "blocked_write",
-      "implementation": "src/reviewed-routes.ts",
-      "reason": "Blocked on evidence: TikTok's documentation portal shows only its Reporting and Authentication pages without signing in (read 2026-09-29), and TikTok's official SDK gives this catalog request its fields but no response or meaning, so no review could state its effect or read it back. Manage TikTok catalogs in TikTok Catalog Manager for now.",
+      "status": "reviewed_write_family",
+      "implementation": "src/tiktok-catalog-videos.ts",
+      "reason": "Route belongs to a reviewed family. Only amcp_write inspect with the exact payload can establish request support; family fixtures do not test every field or variant.",
       "source": "OBSERVED",
-      "tests": [],
+      "tests": [
+        "tests/tiktok-catalog-videos.test.mjs"
+      ],
       "live_qualification": "unverified",
-      "anchor_status": "captured_only",
+      "family": "tiktok_catalog_videos",
+      "anchor_status": "documented_url",
       "anchor": {
-        "capture": ".mirror/RAW/tiktok_native_action/catalog-0003.json",
-        "reason": "captured_catalog_only"
+        "source": "https://business-api.tiktok.com/portal/docs/upload-catalog-videos-via-a-file-url/v1.3",
+        "checked_at": "2026-11-29"
       }
     },
     {
@@ -86788,16 +86845,19 @@
       "aliases": [],
       "method": "POST",
       "path": "/v1.3/pixel/event/create/",
-      "status": "blocked_write",
-      "implementation": "src/reviewed-routes.ts",
-      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "status": "reviewed_write_family",
+      "implementation": "src/tiktok-pixel-events.ts",
+      "reason": "Route belongs to a reviewed family. Only amcp_write inspect with the exact payload can establish request support; family fixtures do not test every field or variant.",
       "source": "OBSERVED",
-      "tests": [],
+      "tests": [
+        "tests/tiktok-pixel-events.test.mjs"
+      ],
       "live_qualification": "unverified",
-      "anchor_status": "captured_only",
+      "family": "tiktok_pixel_events",
+      "anchor_status": "documented_url",
       "anchor": {
-        "capture": ".mirror/RAW/tiktok_native_action/catalog-0005.json",
-        "reason": "captured_catalog_only"
+        "source": "https://business-api.tiktok.com/portal/docs/create-pixel-events/v1.3",
+        "checked_at": "2026-11-30"
       }
     },
     {
@@ -86806,16 +86866,19 @@
       "aliases": [],
       "method": "POST",
       "path": "/v1.3/pixel/event/delete/",
-      "status": "blocked_write",
-      "implementation": "src/reviewed-routes.ts",
-      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "status": "reviewed_write_family",
+      "implementation": "src/tiktok-pixel-events.ts",
+      "reason": "Route belongs to a reviewed family. Only amcp_write inspect with the exact payload can establish request support; family fixtures do not test every field or variant.",
       "source": "OBSERVED",
-      "tests": [],
+      "tests": [
+        "tests/tiktok-pixel-events.test.mjs"
+      ],
       "live_qualification": "unverified",
-      "anchor_status": "captured_only",
+      "family": "tiktok_pixel_events",
+      "anchor_status": "documented_url",
       "anchor": {
-        "capture": ".mirror/RAW/tiktok_native_action/catalog-0005.json",
-        "reason": "captured_catalog_only"
+        "source": "https://business-api.tiktok.com/portal/docs/delete-a-pixel-event/v1.3",
+        "checked_at": "2026-11-30"
       }
     },
     {
@@ -86857,16 +86920,19 @@
       "aliases": [],
       "method": "POST",
       "path": "/v1.3/pixel/event/update/",
-      "status": "blocked_write",
-      "implementation": "src/reviewed-routes.ts",
-      "reason": "Mapping exists, but there is no reviewed write family. Add exact scope, prerequisites, state projection, spending rules, receipt, recovery and negative tests before execution.",
+      "status": "reviewed_write_family",
+      "implementation": "src/tiktok-pixel-events.ts",
+      "reason": "Route belongs to a reviewed family. Only amcp_write inspect with the exact payload can establish request support; family fixtures do not test every field or variant.",
       "source": "OBSERVED",
-      "tests": [],
+      "tests": [
+        "tests/tiktok-pixel-events.test.mjs"
+      ],
       "live_qualification": "unverified",
-      "anchor_status": "captured_only",
+      "family": "tiktok_pixel_events",
+      "anchor_status": "documented_url",
       "anchor": {
-        "capture": ".mirror/RAW/tiktok_native_action/catalog-0005.json",
-        "reason": "captured_catalog_only"
+        "source": "https://business-api.tiktok.com/portal/docs/update-a-pixel-event/v1.3",
+        "checked_at": "2026-11-30"
       }
     },
     {

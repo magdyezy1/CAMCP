@@ -672,14 +672,20 @@
       ]
     },
     {
-      "reason": "verify_plan, Smart+ previews and one decisions row, plus the go-live guide: 52 words of reference pages over the integration baseline (r25-m5-verify)",
+      "reason": "r25-m4b-catalogs: the generated route anchor list names 19 more TikTok routes (8 words)",
       "raised": [
-        "reference_words 167998 → 168050"
+        "reference_words 167998 → 168006"
+      ]
+    },
+    {
+      "reason": "verify_plan, Smart+ previews and one decisions row, plus the go-live guide (r25-m5-verify): reference pages (+52 words over the catalogs entry's 168006, as docs-lint measures)",
+      "raised": [
+        "reference_words 168006 → 168058"
       ]
     }
   ],
   "totals": {
-    "reference_words": 168050
+    "reference_words": 168058
   },
   "pages": {
     "docs/DEPLOY-RAILWAY.md": {

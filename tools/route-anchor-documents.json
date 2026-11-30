@@ -4,6 +4,204 @@
   "routes": [
     {
       "gateway": "tiktok_native_action",
+      "action": "tiktok_catalog_capitalize_migrate",
+      "method": "POST",
+      "path": "/v1.3/catalog/capitalize/",
+      "url": "https://business-api.tiktok.com/portal/docs/migrate-a-catalog-to-a-bc/v1.3",
+      "checked_at": "2026-11-29",
+      "note": "Migrate a catalog to a BC: bc_id, advertiser_id and catalog_id; data is empty (src/tiktok-catalog-migrations.ts)."
+    },
+    {
+      "gateway": "tiktok_native_action",
+      "action": "tiktok_catalog_eventsource_bind",
+      "method": "POST",
+      "path": "/v1.3/catalog/eventsource/bind/",
+      "url": "https://business-api.tiktok.com/portal/docs/bind-an-event-source-to-a-catalog/v1.3",
+      "checked_at": "2026-11-29",
+      "note": "Bind an event source: advertiser_id, bc_id, catalog_id and app_id or pixel_code (src/tiktok-catalog-event-sources.ts)."
+    },
+    {
+      "gateway": "tiktok_native_action",
+      "action": "tiktok_catalog_eventsource_unbind",
+      "method": "POST",
+      "path": "/v1.3/catalog/eventsource/unbind/",
+      "url": "https://business-api.tiktok.com/portal/docs/unbind-an-event-source-from-a-catalog/v1.3",
+      "checked_at": "2026-11-29",
+      "note": "Unbind an event source: the same fields as bind (src/tiktok-catalog-event-sources.ts)."
+    },
+    {
+      "gateway": "tiktok_native_action",
+      "action": "tiktok_catalog_feed_create",
+      "method": "POST",
+      "path": "/v1.3/catalog/feed/create/",
+      "url": "https://business-api.tiktok.com/portal/docs/create-a-feed/v1.3",
+      "checked_at": "2026-11-29",
+      "note": "Create a feed: feed_name, update_mode and schedule_param; the answer is data.feed_id (src/tiktok-catalog-feeds.ts)."
+    },
+    {
+      "gateway": "tiktok_native_action",
+      "action": "tiktok_catalog_feed_update",
+      "method": "POST",
+      "path": "/v1.3/catalog/feed/update/",
+      "url": "https://business-api.tiktok.com/portal/docs/update-a-feed/v1.3",
+      "checked_at": "2026-11-29",
+      "note": "Update a feed: feed_id, update_mode (also SUPPLEMENT) and schedule_param (src/tiktok-catalog-feeds.ts)."
+    },
+    {
+      "gateway": "tiktok_native_action",
+      "action": "tiktok_catalog_feed_switch_update",
+      "method": "POST",
+      "path": "/v1.3/catalog/feed/switch/",
+      "url": "https://business-api.tiktok.com/portal/docs/update-the-schedule-status-of-a-feed/v1.3",
+      "checked_at": "2026-11-29",
+      "note": "Update the schedule status of a feed: feed_id and status ON or OFF; data is empty (src/tiktok-catalog-feeds.ts)."
+    },
+    {
+      "gateway": "tiktok_native_action",
+      "action": "tiktok_catalog_feed_delete",
+      "method": "POST",
+      "path": "/v1.3/catalog/feed/delete/",
+      "url": "https://business-api.tiktok.com/portal/docs/delete-a-feed/v1.3",
+      "checked_at": "2026-11-29",
+      "note": "Delete a feed: feed_id; the answer is data.feed_id (src/tiktok-catalog-feeds.ts)."
+    },
+    {
+      "gateway": "tiktok_native_action",
+      "action": "tiktok_catalog_product_upload",
+      "method": "POST",
+      "path": "/v1.3/catalog/product/upload/",
+      "url": "https://business-api.tiktok.com/portal/docs/upload-products-via-a-json-schema/v1.3",
+      "checked_at": "2026-11-29",
+      "note": "Upload products via JSON: products (max 5,000 for E-commerce); the answer is data.feed_log_id (src/tiktok-catalog-products.ts)."
+    },
+    {
+      "gateway": "tiktok_native_action",
+      "action": "tiktok_catalog_product_update",
+      "method": "POST",
+      "path": "/v1.3/catalog/product/update/",
+      "url": "https://business-api.tiktok.com/portal/docs/update-products/v1.3",
+      "checked_at": "2026-11-29",
+      "note": "Update products: the same fields with only the ID required; the answer is data.feed_log_id (src/tiktok-catalog-products.ts)."
+    },
+    {
+      "gateway": "tiktok_native_action",
+      "action": "tiktok_catalog_product_file_upload",
+      "method": "POST",
+      "path": "/v1.3/catalog/product/file/",
+      "url": "https://business-api.tiktok.com/portal/docs/upload-products-via-a-file-url/v1.3",
+      "checked_at": "2026-11-29",
+      "note": "Upload products via a CSV file URL: file_url, feed_id, update_mode; the answer is data.feed_log_id (src/tiktok-catalog-products.ts)."
+    },
+    {
+      "gateway": "tiktok_native_action",
+      "action": "tiktok_catalog_product_delete",
+      "method": "POST",
+      "path": "/v1.3/catalog/product/delete/",
+      "url": "https://business-api.tiktok.com/portal/docs/remove-products/v1.3",
+      "checked_at": "2026-11-29",
+      "note": "Remove products: one list of IDs by catalog type and an optional feed_id; the answer is data.feed_log_id (src/tiktok-catalog-products.ts)."
+    },
+    {
+      "gateway": "tiktok_native_action",
+      "action": "tiktok_catalog_set_create",
+      "method": "POST",
+      "path": "/v1.3/catalog/set/create/",
+      "url": "https://business-api.tiktok.com/portal/docs/create-a-product-set-by-conditions/v1.3",
+      "checked_at": "2026-11-29",
+      "note": "Create a product set by conditions: product_set_name and conditions; the answer is data.product_set_id (src/tiktok-catalog-sets.ts)."
+    },
+    {
+      "gateway": "tiktok_native_action",
+      "action": "tiktok_catalog_set_update",
+      "method": "POST",
+      "path": "/v1.3/catalog/set/update/",
+      "url": "https://business-api.tiktok.com/portal/docs/update-a-product-set/v1.3",
+      "checked_at": "2026-11-29",
+      "note": "Update a product set: product_set_id and a name or conditions (src/tiktok-catalog-sets.ts)."
+    },
+    {
+      "gateway": "tiktok_native_action",
+      "action": "tiktok_catalog_set_delete",
+      "method": "POST",
+      "path": "/v1.3/catalog/set/delete/",
+      "url": "https://business-api.tiktok.com/portal/docs/delete-product-sets/v1.3",
+      "checked_at": "2026-11-29",
+      "note": "Delete product sets: product_set_ids (1 to 10); the answer is data.product_set_ids (src/tiktok-catalog-sets.ts)."
+    },
+    {
+      "gateway": "tiktok_native_action",
+      "action": "tiktok_catalog_video_file_upload",
+      "method": "POST",
+      "path": "/v1.3/catalog/video/file/",
+      "url": "https://business-api.tiktok.com/portal/docs/upload-catalog-videos-via-a-file-url/v1.3",
+      "checked_at": "2026-11-29",
+      "note": "Upload catalog videos via a CSV file URL and optional advertiser_ids; the answer is data.feed_log_id (src/tiktok-catalog-videos.ts)."
+    },
+    {
+      "gateway": "tiktok_native_action",
+      "action": "tiktok_catalog_video_delete",
+      "method": "POST",
+      "path": "/v1.3/catalog/video/delete/",
+      "url": "https://business-api.tiktok.com/portal/docs/delete-uploaded-catalog-videos/v1.3",
+      "checked_at": "2026-11-29",
+      "note": "Delete uploaded catalog videos: catalog_video_ids (max 1); data is empty (src/tiktok-catalog-videos.ts)."
+    },
+    {
+      "gateway": "tiktok_native_action",
+      "action": "tiktok_pixel_event_create",
+      "method": "POST",
+      "path": "/v1.3/pixel/event/create/",
+      "url": "https://business-api.tiktok.com/portal/docs/create-pixel-events/v1.3",
+      "checked_at": "2026-11-30",
+      "note": "Create Pixel Events: pixel_id and pixel_events[]; creates Standard events only, a Custom Pixel Event cannot be created here; data is empty (src/tiktok-pixel-events.ts)."
+    },
+    {
+      "gateway": "tiktok_native_action",
+      "action": "tiktok_pixel_event_update",
+      "method": "POST",
+      "path": "/v1.3/pixel/event/update/",
+      "url": "https://business-api.tiktok.com/portal/docs/update-a-pixel-event/v1.3",
+      "checked_at": "2026-11-30",
+      "note": "Update a Pixel Event: event_id and event_name required, currency and currency_value optional (src/tiktok-pixel-events.ts)."
+    },
+    {
+      "gateway": "tiktok_native_action",
+      "action": "tiktok_pixel_event_delete",
+      "method": "POST",
+      "path": "/v1.3/pixel/event/delete/",
+      "url": "https://business-api.tiktok.com/portal/docs/delete-a-pixel-event/v1.3",
+      "checked_at": "2026-11-30",
+      "note": "Delete a Pixel Event: event_id (src/tiktok-pixel-events.ts)."
+    },
+    {
+      "gateway": "tiktok_native_action",
+      "action": "tiktok_catalog_create",
+      "method": "POST",
+      "path": "/v1.3/catalog/create/",
+      "url": "https://business-api.tiktok.com/portal/docs/create-a-catalog/v1.3",
+      "checked_at": "2026-11-29",
+      "note": "Create a catalog: bc_id, name (128), catalog_type and catalog_conf (region_code, currency); the answer is data.catalog_id (src/tiktok-catalogs.ts)."
+    },
+    {
+      "gateway": "tiktok_native_action",
+      "action": "tiktok_catalog_update",
+      "method": "POST",
+      "path": "/v1.3/catalog/update/",
+      "url": "https://business-api.tiktok.com/portal/docs/update-the-name-of-a-catalog/v1.3",
+      "checked_at": "2026-11-29",
+      "note": "Update the name of a catalog: bc_id, catalog_id and the new name (128); the answer is data.catalog_id (src/tiktok-catalogs.ts)."
+    },
+    {
+      "gateway": "tiktok_native_action",
+      "action": "tiktok_catalog_delete",
+      "method": "POST",
+      "path": "/v1.3/catalog/delete/",
+      "url": "https://business-api.tiktok.com/portal/docs/delete-a-catalog/v1.3",
+      "checked_at": "2026-11-29",
+      "note": "Delete a catalog: bc_id and catalog_id; the answer is data.catalog_id; what a deletion removes is not documented, so AMCP deletes only an empty catalog (src/tiktok-catalogs.ts)."
+    },
+    {
+      "gateway": "tiktok_native_action",
       "action": "tiktok_tt_video_authorize_apply",
       "method": "POST",
       "path": "/v1.3/tt_video/authorize/",

@@ -357,6 +357,7 @@ test('the failure toasts are exactly these; every other toast, a confirmation or
       'app.js | Confirm owner access before creating this token.',
       'app.js | Confirm owner access for this app before authorizing.',
       'app.js | Confirm report-job access before saving.',
+      'app.js | Enter the Business Center ID.',
       'app.js | Login disconnected from AMCP.',
       'app.js | Sync needs attention',
       'app.js | That connection is no longer in this workspace.',

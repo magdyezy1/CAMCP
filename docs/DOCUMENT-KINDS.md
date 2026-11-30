@@ -18,7 +18,7 @@ long its documents are kept. Code reads and writes a kind through a repository b
 (`store.repo(kind, workspace)`) or, for a service record, to its reserved partition (`store.serviceRepo(kind)`), so
 one workspace can never read, change or delete another workspace’s documents through it.
 
-95 kinds are declared: 87 belong to a workspace and 8 to the service.
+96 kinds are declared: 88 belong to a workspace and 8 to the service.
 
 ## Retention
 
@@ -37,7 +37,7 @@ encrypted backups) expire on their own schedule; see docs/OPERATIONS.md, "Accoun
 | Fixed period | 6 | Deleted a fixed number of days after its clock field. |
 | Owner opt-in | 1 | Deleted only after a period the workspace owner opts in to; kept otherwise. |
 | Rewritten in place | 6 | One small document per key, rewritten in place: it does not grow. |
-| While the workspace exists | 52 | Kept while the workspace exists; deleted when its account and workspace are erased. |
+| While the workspace exists | 53 | Kept while the workspace exists; deleted when its account and workspace are erased. |
 | With the deployment | 2 | Kept with the deployment: needed to re-apply erasures to a restored copy or to recognise the volume. |
 
 ### The hourly report cleanup
@@ -64,7 +64,7 @@ workspace's audit, with counts per kind.
 ### What follows a person, a login or a backup
 
 - **Account erasure** also deletes, in other workspaces, the documents that belong to the erased person: `mcp_task`, `member_access_set`, `member_grant`, `monitor_notice`, `monitor_subscription`, `workspace_invite`.
-- **A local disconnect** deletes the documents read through the login: `account_metadata`, `conditional_program_observation`, `connection_health`, `decision_report`, `microsoft_report`, `oauth_progress`, `overview_report`, `readiness`, `report_incident`, `website_assets`, `website_connection`.
+- **A local disconnect** deletes the documents read through the login: `account_metadata`, `catalog_resource_binding`, `conditional_program_observation`, `connection_health`, `decision_report`, `microsoft_report`, `oauth_progress`, `overview_report`, `readiness`, `report_incident`, `website_assets`, `website_connection`.
 - **Encrypted backups** leave out: `media_source`, `media_variant`, `retained_media_source` (website uploads), `upload_session`.
 
 ## Workspace kinds
@@ -80,6 +80,7 @@ workspace's audit, with counts per kind.
 | `campaign_run` | A campaign plan: its steps, reviews and run state. | **Owner opt-in** (setting `archived_campaign_plans_days`). Archived plans are deleted after the owner’s archived-plan period (7–3650 days, off by default); plans that are not archived are kept. | `src/campaign-runner.ts` | 1 | Store contract: `state` string, `archived` object? |
 | `catalog_lineage_binding` | A short-lived binding of a catalog comparison to the plan it seeds (COM-03). | **Expires** (`expires_at` reached, by its owner module when it saves the next one). Valid 90 seconds; deleted by the next binding. | `src/catalog-lineage.ts` | 1 | Store contract: `expires_at` number |
 | `catalog_mapping_profile` | A saved catalog column mapping and its version (COM-03). | **While the workspace exists**. | `src/catalog-mapping.ts` | 1 |  |
+| `catalog_resource_binding` | A TikTok Business Center, or one catalog of it, that an administrator (or the receipt of a catalog AMCP created) bound to an advertiser on one login (r25-m4b-catalogs). | **While the workspace exists**. Kept while the workspace and the login exist, until an administrator removes the binding. | `src/tiktok-catalog-scope.ts` | 1 | Store contract: `connection_id` string, `account_id` string, `bc_id` string, `catalog_id` string; Deleted with its login (`connection_id`) |
 | `client_brief` | A client brief saved for guided campaign recipes. | **While the workspace exists**. | `src/recipe-context.ts` | 1 |  |
 | `client_profile` | A client of the workspace: its name, account bindings and approved report presentation (SEC-08). | **While the workspace exists**. | `src/client-scope.ts` | 1 |  |
 | `conditional_program_observation` | A timestamped observation of a conditional provider program, never a grant (D20). | **Expires** (`expires_at` reached, by its owner module when it saves the next one). Kept 30 days; deleted once expired when the next observation is saved. | `src/conditional-programs.ts` | 1 | Store contract: `connection_id` string, `expires_at` number; Deleted with its login (`connection_id`) |
