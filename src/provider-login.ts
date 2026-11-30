@@ -240,6 +240,12 @@ export interface WorkspaceAsset {
   /** Tag Manager containers: the public ID and the Google tag IDs that refer to the container (MSR-03). */
   publicId?: string;
   tagIds?: string[];
+  /**
+   * Automatic attachment (r25-auto-attach): the provider read that showed this asset belongs to, or is assigned to, its
+   * parent account (the path, never a query), and the container it is read through (a Business Center), when there is one.
+   */
+  proof?: string;
+  containerId?: string;
   source: 'vendor' | 'configured_binding';
 }
 /** The assets of one kind: complete, or with the error and diagnostics of what could not be read. */
@@ -299,6 +305,11 @@ export interface DiscoveryContext {
   readonly credentials: Credentials;
   /** What the step learns of the login; the stage returns it with the groups. */
   readonly found: DiscoveryFindings;
+  /**
+   * True when the automatic run attaches assets to the login's accounts (r25-auto-attach): `connection.accounts` then
+   * holds every account the login holds, and a kind lists only what the provider ties to those accounts.
+   */
+  readonly attach: boolean;
   /** The stage's transport, for a step that reads with other credentials (Google Ads' login customers). */
   readonly transport: NativeTransport;
   check(): void;

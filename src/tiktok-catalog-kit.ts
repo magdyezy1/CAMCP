@@ -9,6 +9,7 @@ import {
   authorizeTiktokCatalog,
   bindTiktokCatalog,
   tiktokCatalogIdPattern,
+  verifyTiktokAssignment,
 } from './tiktok-catalog-scope.js';
 import {lookupKey} from './created-agreement.js';
 
@@ -119,6 +120,8 @@ export function catalogFamily(spec: Spec): FamilyDeclaration {
   const reader = async (p: CompiledRequest, request: (p: CompiledRequest) => Promise<TransportResult>) => {
     const m = marker(p);
     if (!m) return request(p);
+    // A catalog only TikTok's assignment admits is re-read first, at prepare and at execute (r25-auto-attach).
+    await verifyTiktokAssignment(p, request);
     const role = spec.roles[m.role]!;
     const once = (q: CompiledRequest) => request({...(q as Read), tiktokCatalogKit: undefined} as Read);
     const out = (data: JsonObject): TransportResult => ({status: 200, headers: {}, data});

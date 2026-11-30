@@ -175,6 +175,13 @@ export interface CompiledRequest {
    * the caller's comment_scope, validated by that family and never sent with the update.
    */
   tiktokCommentScope?: JsonObject;
+  /**
+   * Set by the catalog scope check (src/tiktok-catalog-scope.ts), never by a caller: this request was authorized only by a
+   * `provider_assignment` binding, so every read of its review re-reads TikTok's assignment first (r25-auto-attach).
+   */
+  tiktokCatalogAssignment?: {bc_id: string; catalog_id: string};
+  /** The assignment re-read itself (the one request the scope check admits for a provider_assignment binding). */
+  tiktokAssignmentRead?: true;
   /** Server-derived original TikTok task binding and process-local deadline. */
   tiktokReportRead?: JsonObject;
   tiktokReportDeadline?: number;

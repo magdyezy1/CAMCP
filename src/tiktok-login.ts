@@ -1,4 +1,5 @@
 import type {
+  AssetGroup,
   DiscoveryContext,
   OAuthContext,
   OAuthTokenRequest,
@@ -7,6 +8,8 @@ import type {
 } from './provider-login.js';
 import type {JsonObject} from './types.js';
 import {MirrorError} from './errors.js';
+import {assetSyncDiagnostic} from './report-errors.js';
+import {assignedAdvertisers, assignedPath, assignmentQuery, tiktokCatalogIdPattern} from './tiktok-catalog-scope.js';
 
 /**
  * TikTok's website login steps (ARC-01 phase B; registered in src/provider-logins.ts). OAuth: TikTok for Business's
@@ -16,7 +19,7 @@ import {MirrorError} from './errors.js';
  * authorization reaches (a read with the app's credentials), and the pixels or identities of the selected advertisers,
  * which must fit one page.
  */
-async function tiktokDiscovery(kind: string, c: DiscoveryContext): Promise<WorkspaceAsset[]> {
+async function tiktokDiscovery(kind: string, c: DiscoveryContext): Promise<WorkspaceAsset[] | AssetGroup> {
   if (kind === 'ad_accounts') {
     if (!c.credentials.clientId || !c.credentials.clientSecret)
       throw new MirrorError(
@@ -33,16 +36,24 @@ async function tiktokDiscovery(kind: string, c: DiscoveryContext): Promise<Works
       throw new MirrorError('ASSET_RESPONSE_INVALID', 'TikTok did not return an advertiser list.', {}, 502);
     return rows.map((r: JsonObject) => c.asset(r, kind));
   }
-  const assets: WorkspaceAsset[] = [];
   if (!c.connection.accounts.length)
     throw new MirrorError('SELECT_ACCOUNT_FIRST', 'Select an advertiser before syncing its assets.', {}, 409);
+  if (kind === 'catalogs') return tiktokCatalogs(c);
+  const assets: WorkspaceAsset[] = [];
+  // Every one of these reads names one advertiser, so what it lists belongs to that advertiser (r25-auto-attach). The
+  // app list (/v1.3/app/list/) and the Instant Form pages (/v1.3/page/get/) are read from the fields their catalog entries
+  // list; their answers' field names are UNVERIFIED (no page text was readable on 2026-12-01), so a shape this does not
+  // recognize is a failed kind, never a guess.
+  const path = {
+    pixels: '/v1.3/pixel/list/',
+    identities: '/v1.3/identity/get/',
+    apps: '/v1.3/app/list/',
+    instant_pages: '/v1.3/page/get/',
+  }[kind];
+  if (!path) throw new MirrorError('ASSET_KIND_INVALID', 'This asset type is not available for TikTok.', {}, 400);
   for (const id of c.connection.accounts) {
     const result = await c.request(
-        c.plan(kind === 'pixels' ? '/v1.3/pixel/list/' : '/v1.3/identity/get/', {
-          advertiser_id: id,
-          page: 1,
-          page_size: 100,
-        }),
+        c.plan(path, kind === 'apps' ? {advertiser_id: id} : {advertiser_id: id, page: 1, page_size: 100}),
       ),
       data = (result.data as JsonObject).data,
       rows = data?.pixels ?? data?.identity_list ?? data?.list;
@@ -51,16 +62,101 @@ async function tiktokDiscovery(kind: string, c: DiscoveryContext): Promise<Works
     if (data.page_info?.total_page > 1)
       throw new MirrorError('ASSET_SYNC_LIMIT', 'This TikTok asset list requires further pagination.', {}, 409);
     assets.push(
-      ...rows.map((r: JsonObject) =>
-        c.asset(
-          {...r, id: r.pixel_id ?? r.identity_id ?? r.id, name: r.pixel_name ?? r.display_name ?? r.name},
+      ...rows.map((r: JsonObject) => {
+        const asset = c.asset(
+          {
+            ...r,
+            id: r.pixel_id ?? r.identity_id ?? r.app_id ?? r.page_id ?? r.id,
+            name: r.pixel_name ?? r.display_name ?? r.app_name ?? r.title ?? r.name,
+          },
           kind,
           id,
-        ),
-      ),
+        );
+        return c.attach ? {...asset, proof: path + ' (advertiser_id)'} : asset;
+      }),
     );
   }
   return assets;
+}
+
+/** A page of a Business Center read: TikTok's envelope (code 0) and its `data.list`, followed by `page_info.total_page`. */
+async function tiktokList(c: DiscoveryContext, path: string, query: JsonObject, rowsOf: (d: JsonObject) => unknown) {
+  const out: JsonObject[] = [];
+  for (let page = 1; page <= 10; page++) {
+    const body = (await c.request(c.plan(path, {...query, page, page_size: 100}))).data as JsonObject,
+      data = body?.code === 0 && body.data && typeof body.data === 'object' ? (body.data as JsonObject) : undefined,
+      rows = data ? rowsOf(data) : undefined;
+    if (!Array.isArray(rows) || rows.some(r => !r || typeof r !== 'object'))
+      throw new MirrorError('ASSET_RESPONSE_INVALID', 'TikTok did not return the requested list.', {}, 502);
+    out.push(...(rows as JsonObject[]));
+    const total = data!.page_info?.total_page;
+    if (!(typeof total === 'number' && total > page)) return out;
+  }
+  throw new MirrorError('ASSET_SYNC_LIMIT', 'This TikTok list has more pages than one sync reads.', {}, 409);
+}
+const assignmentReadsPerRun = 200;
+/**
+ * The catalogs TikTok assigns to the advertisers this login holds. A catalog belongs to a Business Center, not to an advertiser,
+ * so the Business Center is never the proof: the login's Business Centers (/v1.3/bc/get/), each one's catalogs
+ * (/v1.3/bc/asset/get/ with asset_type CATALOG) and, per catalog, the advertisers TikTok assigns it to
+ * (/v1.3/bc/asset/advertiser/assigned/). A catalog becomes one asset per held advertiser it is assigned to; a catalog assigned to
+ * no held advertiser, and every Business Center, is left out. Answer field names are UNVERIFIED (see tiktok-catalog-scope.ts).
+ */
+async function tiktokCatalogs(c: DiscoveryContext): Promise<AssetGroup> {
+  const held = new Set(c.connection.accounts),
+    bcs = await tiktokList(c, '/v1.3/bc/get/', {}, d => d.list),
+    assets: WorkspaceAsset[] = [],
+    diagnostics: JsonObject[] = [];
+  if (bcs.length > 100)
+    throw new MirrorError('ASSET_SYNC_LIMIT', 'This login has more than 100 Business Centers.', {}, 409);
+  let reads = 0;
+  for (const row of bcs) {
+    const bc = String((row.bc_info as JsonObject | undefined)?.bc_id ?? row.bc_id ?? '');
+    try {
+      if (!tiktokCatalogIdPattern.test(bc))
+        throw new MirrorError('ASSET_ID_INVALID', 'TikTok returned an invalid Business Center.', {}, 502);
+      for (const catalog of await tiktokList(c, '/v1.3/bc/asset/get/', {bc_id: bc, asset_type: 'CATALOG'}, d => d.list)) {
+        const id = String(catalog.asset_id ?? catalog.catalog_id ?? '');
+        if (!tiktokCatalogIdPattern.test(id))
+          throw new MirrorError('ASSET_ID_INVALID', 'TikTok returned an invalid catalog.', {}, 502);
+        if (++reads > assignmentReadsPerRun)
+          throw new MirrorError('ASSET_SYNC_LIMIT', 'More catalogs than one run reads the assignment of.', {}, 409);
+        const advertisers = new Set<string>();
+        for (let page = 1; ; page++) {
+          const body = (await c.request(c.plan(assignedPath, assignmentQuery(bc, id, page)))).data as JsonObject,
+            data = body?.code === 0 && body.data && typeof body.data === 'object' ? (body.data as JsonObject) : undefined,
+            ids = assignedAdvertisers(data);
+          if (!data || !ids)
+            throw new MirrorError('ASSET_RESPONSE_INVALID', 'TikTok did not return the catalog’s assignment.', {}, 502);
+          ids.forEach(a => advertisers.add(a));
+          const total = (data.page_info as JsonObject | undefined)?.total_page;
+          if (!(typeof total === 'number' && total > page)) break;
+          if (page >= 10)
+            throw new MirrorError('ASSET_SYNC_LIMIT', 'More assigned advertisers than one run reads.', {}, 409);
+        }
+        for (const advertiser of advertisers)
+          if (held.has(advertiser))
+            assets.push({
+              ...c.asset({id, name: catalog.asset_name ?? catalog.catalog_name ?? id}, 'catalogs', advertiser),
+              containerId: bc,
+              proof: assignedPath,
+            });
+      }
+    } catch (e) {
+      diagnostics.push({...assetSyncDiagnostic(e, 'tiktok', c.connection.id, 'catalogs'), parent_id: bc});
+    }
+  }
+  // One catalog may be assigned to several held advertisers: the key is the catalog and its advertiser.
+  const unique = [...new Map(assets.map(a => [a.id + ':' + a.parentId, a])).values()];
+  return diagnostics.length
+    ? {
+        kind: 'catalogs',
+        assets: unique,
+        complete: false,
+        error: 'Some Business Centers could not be read. Available catalogs are retained.',
+        diagnostics,
+      }
+    : {kind: 'catalogs', assets: unique, complete: true};
 }
 
 export const tiktokLogin: ProviderLogin = Object.freeze({

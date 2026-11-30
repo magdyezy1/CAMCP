@@ -120,7 +120,7 @@ import {
   tiktokStateReads,
 } from './tiktok-state-reads.js';
 import {tiktokCreated} from './tiktok-write-reconciliation.js';
-import {isTiktokCatalogBound, tiktokCatalogBindingHooks} from './tiktok-catalog-scope.js';
+import {tiktokCatalogBindingHooks, tiktokCatalogOrigin} from './tiktok-catalog-scope.js';
 import {tiktokAdvertiserInfoPath, tiktokAdvertiserQuery, tiktokAdvertiserState} from './tiktok-advertiser-state.js';
 import {tiktokClone} from './tiktok-campaign-clone.js';
 import {tiktokActivationSteps} from './tiktok-recipe-activation.js';
@@ -250,7 +250,10 @@ function authorizeQualifiedTikTokRead(p: CompiledRequest, c: Connection, account
   const catalogBound =
     !!store &&
     fields[0] === 'bc_id' &&
-    isTiktokCatalogBound(store, c, account, String(p.query.bc_id), String(p.query.catalog_id));
+    // A provider assignment is re-read by the review's readers (src/tiktok-catalog-scope.ts); a native read has none, so it is not enough here.
+    [undefined, 'provider_assignment'].includes(
+      tiktokCatalogOrigin(store, c, account, String(p.query.bc_id), String(p.query.catalog_id)),
+    ) === false;
   if (!bound && !catalogBound)
     denied(
       'An administrator must bind this exact read path and its native business/catalog/store/identity/message-account identifiers to the selected account and connection. Advertiser access alone does not grant access to these additional resources.',

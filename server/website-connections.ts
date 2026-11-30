@@ -281,9 +281,15 @@ function assetSync(
   {store, discovery, connection, readDocument, savedAssets, sameIdentity, writeLabel}: ViewParts,
   publicConnection: ReturnType<typeof publicConnectionView>,
 ) {
-  return async (tenant: string, c: Connection, assertActive: () => void, kinds?: string[]) => {
+  return async (
+    tenant: string,
+    c: Connection,
+    assertActive: () => void,
+    kinds?: string[],
+    attach?: {accounts: string[]; truncated?: boolean},
+  ) => {
     const revision = authorizationRevision(store, tenant, c.id);
-    const result = await discovery.sync(c, kinds, assertActive);
+    const result = await discovery.sync(c, kinds, assertActive, attach);
     result.assertCurrent();
     // A newer authorization also prevents an older in-flight sync from replacing its asset inventory (CON-02).
     if (authorizationRevision(store, tenant, c.id) !== revision)
@@ -332,7 +338,15 @@ function assetSync(
       const old = groups.findIndex(g => g.kind === group.kind);
       const replacement =
         !group.complete && old >= 0
-          ? {...group, assets: [...new Map([...groups[old]!.assets, ...group.assets].map(a => [a.id, a])).values()]}
+          ? {
+              ...group,
+              // An attached asset may belong to several accounts: its key is the asset and its parent (r25-auto-attach).
+              assets: [
+                ...new Map(
+                  [...groups[old]!.assets, ...group.assets].map(a => [a.id + '\u0000' + (a.parentId ?? ''), a]),
+                ).values(),
+              ],
+            }
           : group;
       if (old >= 0) groups[old] = replacement;
       else groups.push(replacement);

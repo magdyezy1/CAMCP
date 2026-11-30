@@ -57,6 +57,21 @@ async function metaDiscovery(kind: string, c: DiscoveryContext): Promise<Workspa
         checked_at: Date.now(),
       };
     }
+  } else if (c.attach && (kind === 'pages' || kind === 'instagram')) {
+    // The automatic run (r25-auto-attach): a Page or Instagram account is attached to an ad account only when the ad account's
+    // own edge lists it (`promote_pages`, `instagram_accounts`), never because the login can merely see it (me/accounts).
+    // Edge names are from Meta's AdAccount reference as known to this code base; not re-read on 2026-12-01 (UNVERIFIED).
+    if (!c.connection.accounts.length)
+      throw new MirrorError('SELECT_ACCOUNT_FIRST', 'Select an ad account before syncing its assets.', {}, 409);
+    const edge = kind === 'pages' ? 'promote_pages' : 'instagram_accounts';
+    for (const id of c.connection.accounts) {
+      const rows = await c.pages(
+        metaPrefix + 'act_' + encodeURIComponent(id) + '/' + edge,
+        {fields: kind === 'pages' ? 'id,name' : 'id,username', limit: 100},
+        d => d.data,
+      );
+      assets.push(...rows.map(r => c.asset(r, kind, id)));
+    }
   } else if (kind === 'pages' || kind === 'instagram') {
     const rows = await c.pages(
       metaPrefix + 'me/accounts',

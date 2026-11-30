@@ -10,6 +10,7 @@ import {
   authorizeTiktokCatalog,
   bindTiktokCatalog,
   tiktokCatalogIdPattern,
+  verifyTiktokAssignment,
 } from './tiktok-catalog-scope.js';
 import {agrees, lookupKey} from './created-agreement.js';
 
@@ -175,6 +176,8 @@ export async function readTiktokCatalogs(
 ): Promise<TransportResult> {
   const s = (p as Read).tiktokCatalogState;
   if (!s) return request(p);
+  // A catalog only TikTok's assignment admits is re-read first, at prepare and at execute (r25-auto-attach).
+  await verifyTiktokAssignment(p, request);
   const out = (data: JsonObject): TransportResult => ({status: 200, headers: {}, data});
   const once = (p2: CompiledRequest) => request({...(p2 as Read), tiktokCatalogState: undefined} as Read);
   if (s.role !== 'catalogs') {

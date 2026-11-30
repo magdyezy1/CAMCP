@@ -224,10 +224,16 @@ export class AssetDiscovery {
       return {kind, assets: [...new Map(assets.map(a => [a.id, a])).values()], complete: true, diagnostics: coverage};
     return assets;
   }
+  /**
+   * `attach` (r25-auto-attach) is the automatic run: `attach.accounts` are every account the login holds, which the
+   * providers' per-account kinds read in place of the saved selection, and `truncated` says the login holds more than
+   * the run reads, so no kind of it is complete.
+   */
   async sync(
     connection: Connection,
     kinds?: string[],
     assertActive: () => void = () => {},
+    attach?: {accounts: string[]; truncated?: boolean},
   ): Promise<{
     groups: AssetGroup[];
     label?: string;
@@ -269,7 +275,29 @@ export class AssetDiscovery {
       return {groups: selected.map(kind => failure(kind, e)), assertCurrent: check};
     }
     check();
-    const found = await this.discover(p, connection, credentials, selected, check);
+    const found = await this.discover(
+      p,
+      attach ? {...connection, accounts: attach.accounts} : connection,
+      credentials,
+      selected,
+      check,
+      !!attach,
+    );
+    if (attach?.truncated)
+      found.groups = found.groups.map(g => {
+        const diagnostic = assetSyncDiagnostic(
+          new MirrorError('ASSET_SYNC_LIMIT', 'This login holds more accounts than one automatic run reads.', {}, 409),
+          p.id,
+          connection.id,
+          g.kind,
+        );
+        return {
+          ...g,
+          complete: false,
+          error: g.error ?? assetSyncErrorMessage(diagnostic),
+          diagnostics: [...(g.diagnostics ?? []), diagnostic],
+        };
+      });
     return {...found, assertCurrent: check};
   }
   private failure(p: PlatformDefinition, connection: Connection, kind: string, error: unknown): AssetGroup {
@@ -306,13 +334,16 @@ export class AssetDiscovery {
     credentials: Credentials,
     selected: string[],
     check: () => void,
+    attach = false,
   ): Promise<{groups: AssetGroup[]; label?: string; identity?: string; grants?: JsonObject}> {
     const groups: AssetGroup[] = [],
       found: DiscoveryFindings = {},
       discovery = providerLogin(connection.gateway)?.discovery;
     const failure = (kind: string, error: unknown) => this.failure(p, connection, kind, error);
     // Guards are operation-local: this discovery instance serves concurrent workspaces.
+    let lastRead = '';
     const request = async (plan: CompiledRequest) => {
+      lastRead = plan.path;
       check();
       const out = await this.transport.request(plan, connection, credentials, undefined, {beforeAttempt: check});
       check();
@@ -324,6 +355,7 @@ export class AssetDiscovery {
       connection,
       credentials,
       found,
+      attach,
       transport: this.transport,
       check,
       plan: (path: string, query?: JsonObject, method?: string, body?: unknown) =>
@@ -331,7 +363,11 @@ export class AssetDiscovery {
       request,
       read: async (plan: CompiledRequest) => (await request(plan)).data,
       pages,
-      asset: (row: JsonObject, kind: string, parentId?: string) => this.asset(row, kind, parentId),
+      // An attached asset records the read that listed it (its path, never its query: the query may carry a secret).
+      asset: (row: JsonObject, kind: string, parentId?: string) => ({
+        ...this.asset(row, kind, parentId),
+        ...(attach && parentId !== undefined && lastRead ? {proof: lastRead} : {}),
+      }),
       failure,
       parents: (kind: string, spec: DiscoveryParents) => this.parents(p, connection, kind, spec, pages),
     });

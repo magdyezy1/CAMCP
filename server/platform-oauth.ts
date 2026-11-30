@@ -138,7 +138,7 @@ export const platforms: PlatformDefinition[] = [
     authorize: oauthOf('tiktok').authorize,
     token: oauthOf('tiktok').token,
     scopes: [],
-    assetKinds: ['ad_accounts', 'pixels', 'identities'],
+    assetKinds: ['ad_accounts', 'pixels', 'identities', 'catalogs', 'apps', 'instant_pages'],
   },
   {
     id: 'snapchat',

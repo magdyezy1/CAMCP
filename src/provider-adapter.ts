@@ -1102,6 +1102,11 @@ export interface ResourceBindingHooks {
   bind(store: Store, actor: Pick<Actor, 'userId'>, connection: Connection, input: JsonObject): JsonObject;
   /** True when a binding was removed. */
   unbind(store: Store, actor: Pick<Actor, 'userId'>, connection: Connection, input: JsonObject): boolean;
+  /**
+   * Records what the automatic run attached (r25-auto-attach): the catalogs a provider's own read assigns to the login's
+   * advertisers, as bindings of origin `provider_assignment`. A complete group also removes the ones it no longer shows.
+   */
+  attach?(store: Store, connection: Connection, group: {assets: JsonObject[]; complete: boolean; readAt: number}): void;
 }
 export interface ProviderHooks {
   /** The gateway of the provider adapter these hooks belong to. */
