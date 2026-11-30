@@ -140,7 +140,7 @@ export function assertExecutesThroughItsPlan(store: Store, actor: Actor, reviewI
   if (held && run && (run.activation_of || approvalMoney(approvalSummary(run))))
     fail(
       'DISTINCT_APPROVER_REQUIRED',
-      'This review is a step of a campaign plan that changes spending or activates a launch, and this workspace requires another personâ€™s approval of such a plan. It is executed through its plan, which checks that approval: read its step in the plan (details.next_call), which names the call that executes it, or says what is left when it can no longer be executed.',
+      'This review is a step of a campaign plan that changes spending or activates a launch, and this workspace requires another person’s approval of such a plan. It is executed through its plan, which checks that approval: read its step in the plan (details.next_call), which names the call that executes it, or says what is left when it can no longer be executed.',
       {
         policy: 'require_distinct_approver',
         plan_id: held.plan,
@@ -388,7 +388,7 @@ export const readOnlyWriteTool = {
 export const providerJobWriteTool = {
   name: 'amcp_write',
   description:
-    'Use this to check whether a single advertising or measurement change has a reviewed write contract, and to create a provider report or export job. inspect checks local write-contract support for the exact native arguments, without credentials or network calls, and saves nothing. This deployment is read-only for advertising changes; its owner allows provider report and export jobs (X, TikTok and Meta report jobs, Criteo reports, DV360 SDF exports, TikTok change logs and GA4 report tasks). For a job, prepare reads state and freezes a five-minute review, execute submits it once after confirmed=true and never resubmits it, and status reads a retained review back. A job needs the accountâ€™s report-job grant (AMCP Connections). This is an AMCP extension, not a captured AMCP tool.',
+    'Use this to check whether a single advertising or measurement change has a reviewed write contract, and to create a provider report or export job. inspect checks local write-contract support for the exact native arguments, without credentials or network calls, and saves nothing. This deployment is read-only for advertising changes; its owner allows provider report and export jobs (X, TikTok and Meta report jobs, Criteo reports, DV360 SDF exports, TikTok change logs and GA4 report tasks). For a job, prepare reads state and freezes a five-minute review, execute submits it once after confirmed=true and never resubmits it, and status reads a retained review back. A job needs the account’s report-job grant (AMCP Connections). This is an AMCP extension, not a captured AMCP tool.',
   inputSchema: {
     type: 'object',
     required: ['action'],
@@ -421,8 +421,8 @@ const executeFields = [
   'destructive_confirmed',
   'people (the same people, for a review that sends data about people)',
   'arguments (for a review that holds a secret-like value, such as an authorization code: the same value alone in payload, or the arguments that prepared the review with it put back)',
-  'gateway (the reviewâ€™s own)',
-  'connection_id (the reviewâ€™s own)',
+  'gateway (the review’s own)',
+  'connection_id (the review’s own)',
 ];
 /** Same-target serialization (WRT-04): a hold outlasts state reads plus one transport timeout and is renewed at
  * dispatch; a crashed holder's lock lapses on its own. A second execution waits briefly, then is refused unsent. */
@@ -1088,7 +1088,7 @@ export class WriteReviewService {
         // T2 (R25 M1): at execute it is not a flag to pass. It asks the provider to validate, and never skips AMCP's check.
         // Every other refusal of it keeps the sentence it always had (inspect and the rest are no place to meet a state check).
         input.action === 'execute'
-          ? 'provider_check is an argument of prepare only: it asks the provider to validate a request without applying it. It does not skip AMCPâ€™s state check, which no flag skips.'
+          ? 'provider_check is an argument of prepare only: it asks the provider to validate a request without applying it. It does not skip AMCP’s state check, which no flag skips.'
           : 'provider_check is a boolean that prepare takes.',
         {field: 'provider_check'},
       );
@@ -1283,8 +1283,8 @@ export class WriteReviewService {
                   provider_jobs_switch: this.policy.providerJobs === true ? 'on' : 'off',
                   provider_job_authority:
                     this.policy.providerJobs === true
-                      ? 'The accountâ€™s report-job grant, or while live writes are on an operatorâ€™s account write grant.'
-                      : 'A reviewed write: live writes on, an operator role and the accountâ€™s write grant.',
+                      ? 'The account’s report-job grant, or while live writes are on an operator’s account write grant.'
+                      : 'A reviewed write: live writes on, an operator role and the account’s write grant.',
                 }
               : {}),
             ...(familyOf(plan)?.administratorRequired
@@ -1589,9 +1589,9 @@ export class WriteReviewService {
                   : providerCheck.status === 'not_run'
                     ? // R2.5 M3 round 2, S4-1: a refusal of the login or the route is not what a later prepare gets past.
                       checkRefusedForAccess(providerCheck)
-                      ? 'The provider refused the validation request for this login or route (reason is the error code), so the review is prepared without that check. Nothing was rejected and nothing was applied. Preparing again will not help: execute will be refused the same way unless the access changes (the loginâ€™s permission for this account, or the route).'
+                      ? 'The provider refused the validation request for this login or route (reason is the error code), so the review is prepared without that check. Nothing was rejected and nothing was applied. Preparing again will not help: execute will be refused the same way unless the access changes (the login’s permission for this account, or the route).'
                       : 'The provider could not be asked to validate this request just now (reason is the error code), so the review is prepared without that check. Nothing was rejected and nothing was applied. Prepare again to try the check again; execute still reads the state again, and the provider may still refuse the write.'
-                    : 'The provider rejected this request without applying it. This review cannot be executed: correct what provider_errors and field_paths name (the response holds the providerâ€™s whole answer when it is small enough), and prepare it again.',
+                    : 'The provider rejected this request without applying it. This review cannot be executed: correct what provider_errors and field_paths name (the response holds the provider’s whole answer when it is small enough), and prepare it again.',
             },
           }
         : {}),
