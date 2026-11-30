@@ -145,11 +145,16 @@ test('alternate native source and actor fields cannot bypass the qualified owner
       {instagram_permalink_url: 'https://www.instagram.com/p/Synthetic/'},
       {actor_id: '111'},
       {branded_content: {sponsor_page_id: '111'}},
+      // r25-meta-creative-contract: creative_sourcing_spec is accepted only with its documented, checked sub-fields, so a
+      // foreign `source` is refused by its path (creative_sourcing_spec.source).
       {creative_sourcing_spec: {source: 'foreign'}},
     ]) {
       const r = await f.prepare({...story, ...extra});
       assert.equal(r.error.code, 'WRITE_CONTRACT_UNAVAILABLE');
-      assert.deepEqual(r.error.details.unsupported_fields, Object.keys(extra));
+      assert.deepEqual(
+        r.error.details.unsupported_fields,
+        extra.creative_sourcing_spec ? ['creative_sourcing_spec.source'] : Object.keys(extra),
+      );
     }
     assert.equal(f.state.reads.length, 0);
     assert.equal(f.state.writes, 0);

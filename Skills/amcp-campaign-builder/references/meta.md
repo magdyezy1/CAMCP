@@ -14,7 +14,7 @@ Meta's v26.0 changelog (read 2026-09-29) adds behavior the SDK comparison cannot
 - Creatives of an advertiser with a shop default to `destination_spec.destination_type: WEBSITE_AND_SHOP`. AMCP
   cannot read whether the advertiser has a shop, so the review of a new creative that chooses no destination carries a
   `creative_impact.warning` saying so. Only if the user asks, set `destination_spec: {destination_type:
-  "WEBSITE_AND_SHOP_OPT_OUT"}`: the review then says "People go to your website only, not your Meta shop". AMCP never
+"WEBSITE_AND_SHOP_OPT_OUT"}`: the review then says "People go to your website only, not your Meta shop". AMCP never
   adds it on its own. It is the only destination the creative contract accepts (`WEBSITE_AND_SHOP`, other keys and
   other values are refused), and only at Graph API v26.0, the version that documents it (a deployment moved back to
   v25.0 refuses it). Verification reads it back; if Meta's read leaves it out, the check compares it with Meta's write
@@ -44,17 +44,32 @@ review of a new creative that chooses none says so (`creative_impact.creative_fe
 
 - **Ask the user** which features Meta may apply before you create a creative. Never choose for them, and leave out a
   feature they have no view on. Set each answer as `degrees_of_freedom_spec: {creative_features_spec: {<feature>:
-  {enroll_status: "OPT_IN" | "OPT_OUT"}}}`; the review lists `opted_in` and `opted_out`.
-- The contract reviews these single features of Meta's SDK 26.0.2 (`tests/fixtures/meta-creative-features-sdk-v26.json`,
-  pinned from the hashed release files), at Graph API v26.0 only (a deployment moved back to v25.0 refuses the field):
-  `adapt_to_placement`, `add_text_overlay`, `audio`, `description_automation`, `enhance_cta`, `image_animation`,
-  `image_background_gen`, `image_brightness_and_contrast`, `image_templates`, `image_touchups`, `image_uncrop`,
-  `inline_comment`, `reveal_details_over_time`, `site_extensions`, `text_optimizations` and `video_auto_crop`.
-- Refusals, before any read: another feature or a bundle (`standard_enhancements`, `standard_enhancements_catalog`,
-  `advantage_plus_creative`) is `META_ADVANTAGE_CREATIVE_FEATURE_UNAVAILABLE` (`details.supported_features` lists the
-  reviewed ones); a listed feature without exactly `{enroll_status: "OPT_IN"}` or `{enroll_status: "OPT_OUT"}`
+{enroll_status: "OPT_IN" | "OPT_OUT"}}}`; the review lists `opted_in` and `opted_out`.
+- `OPT_OUT` is accepted for any lowercase feature name, bundles included (`standard_enhancements_catalog`,
+  `advantage_plus_creative`, ...): Meta's answer decides. `OPT_IN` changes what the ad shows, so it needs a name of
+  Meta's SDK 26.0.2 `AdCreativeFeaturesSpec` (`tests/fixtures/meta-creative-features-sdk-v26.json`, pinned from the
+  hashed release files), at Graph API v26.0 only (a deployment moved back to v25.0 refuses the field).
+- Refusals, before any read: an `OPT_IN` of a name outside that list is `META_ADVANTAGE_CREATIVE_FEATURE_UNAVAILABLE`
+  (the message names it and says OPT_OUT is always accepted; `details.supported_features` lists the OPT_IN names); a listed feature without exactly `{enroll_status: "OPT_IN"}` or `{enroll_status: "OPT_OUT"}`
   (customizations included) is `META_ADVANTAGE_CREATIVE_CHOICE_REQUIRED` (ask the user about `details.features`); any
   other `degrees_of_freedom_spec` key is `WRITE_CONTRACT_UNAVAILABLE`.
+- **Copying a creative** (owner friction F1, 2026-11-30): read it (`GET /{creative_id}` with the fields you need), drop what
+  Meta sets (`id`, `account_id`, `status`, `effective_*`, `thumbnail_url`, `thumbnail_id`, `image_url`, `video_id`,
+  `created_time`, `updated_time`) and every `null`, rename it (Meta stores a name with a date suffix), and send the rest as
+  `meta_ad_account_id_adcreatives_create`. A catalog copy keeps `product_set_id`, `object_story_spec.template_data`
+  (with `child_attachments`), `asset_feed_spec: {optimization_type: FORMAT_AUTOMATION, ad_formats}` (no images needed),
+  `degrees_of_freedom_spec`, `contextual_multi_ads` and `creative_sourcing_spec`. The code's list is
+  `metaCreativeReadOnlyFields` in `src/creative-validation.ts`. A refused card field names its path, for example
+  `object_story_spec.template_data.child_attachments[0].image_hash`.
+- **Nested ownership** (lead review 2026-11-30): every accepted field is value-checked or its IDs are read against the
+  account at review. Image hashes (card, `static_fallback_spec`, `image_layer_specs[].frame_image_hash`, site links),
+  videos (card `video_id`, `selected_video_id`) and product sets (`product_set_id`, `boosted_product_set_id`,
+  `creative_sourcing_spec.associated_product_set_id`) are read, and a missing one is refused with its own path. Refused
+  by path until each has a check: `customization_rules_spec`, `app_link_spec`, `collection_thumbnails`,
+  `image_overlay_spec`, `post_click_configuration`, `sponsorship_info`, the `branded_content_*` fields, `event_id`,
+  `offer_id`, a card's `referral_id` and `caption_ids`, and `creative_sourcing_spec.product_media_metadata_spec` and
+  `promotion_metadata_spec`. Calls to action carry an https `link` only. The asset-free `FORMAT_AUTOMATION` feed needs
+  `product_set_id`.
 - Verification reads the creative back and compares every choice. `provider_creative_features` in the check shows what
   Meta reports for the features the request left out (Meta's own setting). A read that leaves out
   `degrees_of_freedom_spec` is inconclusive with it in `unacknowledged_fields`, never verified.
@@ -458,6 +473,7 @@ structures instead of re-creating each object.
 
   and exactly one of `country` (two-letter code) or `location_spec.geo_locations.countries`.
   Country groups and other spec keys are refused.
+
 - List the seed first with `meta_ad_account_id_customaudiences_get` and `fields` including
   `account_id`. Only rows naming the selected account become owned; audiences shared from another
   account cannot seed a lookalike.
@@ -480,7 +496,7 @@ of the selected account change here, never audiences shared from other accounts.
 - `meta_creative_id_update` (or `meta_creative_update`) with `params: {creative_id}` and
   `payload: {name}` (up to 100 characters); `meta_creative_id_delete` deletes the creative.
 - `meta_custom_audience_id_update` (or `meta_custom_audience_update`) with `params:
-  {custom_audience_id}` and `payload: {name, description}` (either or both);
+{custom_audience_id}` and `payload: {name, description}` (either or both);
   `meta_custom_audience_id_delete` (or `meta_custom_audience_delete`) deletes the audience.
 
 Status, rules, retention, opt-out links and customer lists are outside these requests. AMCP reads
@@ -513,7 +529,7 @@ Deleting), checked 2026-09-27.
   counts under owner deletion policies; verification lists the library again and expects the video
   gone. `INVALID_META_AD_VIDEO` names the field to correct.
 - `meta_ad_account_id_customconversions_create` with `payload: {name, event_source_id, rule,
-  custom_event_type, default_conversion_value, description, action_source_type}` creates a custom
+custom_event_type, default_conversion_value, description, action_source_type}` creates a custom
   conversion. AMCP asks for a name of up to 100 characters, a pixel of the ad account in
   `event_source_id` (listed first) and an explicit `rule`: a JSON object in a string, for example
   `{"url":{"i_contains":"thank-you"}}`. Names are unique among the account's custom conversions in
@@ -585,8 +601,7 @@ Reference: the Marketing API v25.0 "Ad Account" reference (Reading, Updating), c
 selected ad account) creates a split test from a payload of `type: "SPLIT_TEST"`, `name`, optional
 `description`, `start_time` and `end_time` (Unix seconds) and `cells`: 2–10 cells of `{name,
 treatment_percentage, adsets}` or `{name, treatment_percentage, campaigns}`, every cell at the same
-level, each naming 1–10 IDs (at most 20 in the study), each at least 10 percent and together at most
-100. An ad set or campaign belongs to one cell. Lift studies, creative tests (`SPLIT_TEST_V2` with a
+level, each naming 1–10 IDs (at most 20 in the study), each at least 10 percent and together at most 100. An ad set or campaign belongs to one cell. Lift studies, creative tests (`SPLIT_TEST_V2` with a
 test budget), whole ad accounts as cells, objectives and viewers are refused with
 `INVALID_META_SPLIT_TEST`.
 
@@ -657,7 +672,7 @@ and `catalog_management` (`INSUFFICIENT_SCOPE` otherwise). AMCP asks for both wh
 recorded grants, so reconnect the Meta login and approve catalog management.
 
 - `meta_product_catalog_id_product_sets_create` with `params: {product_catalog_id}` and `payload: {name, filter?,
-  retailer_id?}` creates a set. `filter` is Meta's rule, as an object or its JSON text; `{}` selects every item of the
+retailer_id?}` creates a set. `filter` is Meta's rule, as an object or its JSON text; `{}` selects every item of the
   catalog.
 - `meta_product_set_id_update` with `params: {product_set_id}` changes `name`, `filter` and/or `retailer_id`.
 - `meta_product_set_id_delete` with `params: {product_set_id}` deletes a set that no ad set or creative of the account
@@ -809,7 +824,7 @@ they follow the personal-data rules in the workspace guide: the owner's switch f
 `people` beside the request, confirmations for adding people, and the owner executing each upload.
 
 - `meta_ad_account_id_customaudiences_create` with `payload: {name, subtype: "CUSTOM",
-  customer_file_source, description?}` creates an empty list. `customer_file_source` is
+customer_file_source, description?}` creates an empty list. `customer_file_source` is
   USER_PROVIDED_ONLY, PARTNER_PROVIDED_ONLY or BOTH_USER_AND_PARTNER_PROVIDED. No people are sent,
   so the switch is not needed; verification reads the list back.
 - `meta_custom_audience_id_users_create` with `params: {custom_audience_id}` and `people` adds up to
@@ -872,7 +887,7 @@ The owner unblocked Meta's Ad Rules Engine on 2026-09-30. A rule acts later, on 
 rule, not each change it makes.
 
 - `meta_ad_account_id_adrules_library_create` with `params: {ad_account_id}` and `payload: {name, status,
-  evaluation_spec, execution_spec, schedule_spec}`. `status` is required (ENABLED or DISABLED), and
+evaluation_spec, execution_spec, schedule_spec}`. `status` is required (ENABLED or DISABLED), and
   `schedule_spec` belongs to SCHEDULE rules only.
 - `meta_ad_rule_id_update` with `params: {ad_rule_id}`: either `{status}` alone to enable or disable, or the whole rule
   ("To update a spec, provide all fields, including those that are unchanged").

@@ -251,9 +251,14 @@ function metaVerification(
     expected.asset_feed_spec = canonicalAssetFeedSpec(expected.asset_feed_spec);
   const creative = /\/adcreatives$/.test(plan.path),
     readOptional = creative
-      ? ['destination_spec', 'degrees_of_freedom_spec', 'asset_feed_spec', 'product_set_id'].filter(field =>
-          Object.hasOwn(expected, field),
-        )
+      ? [
+          'destination_spec',
+          'degrees_of_freedom_spec',
+          'asset_feed_spec',
+          'product_set_id',
+          'contextual_multi_ads',
+          'creative_sourcing_spec',
+        ].filter(field => Object.hasOwn(expected, field))
       : [];
   const verifyRead = read(metaPrefix + id, {fields: ['id', ...Object.keys(expected)].join(',')});
   // Meta appends its own suffix to a stored creative name (r25-fr-meta-fix F); the rename gets the same rule as a precaution.

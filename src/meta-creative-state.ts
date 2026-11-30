@@ -6,7 +6,7 @@ import type {NativeTransport} from './transport.js';
 import type {CredentialProvider} from './auth.js';
 import type {Actor, CompiledRequest, Connection, JsonObject} from './types.js';
 import {loginStamp} from './connection-authority.js';
-import {metaFeedAssetIds} from './meta-creative-assets.js';
+import {metaCreativeAssetIds} from './meta-creative-assets.js';
 import {
   assertMetaCatalogOfBusiness,
   metaCatalogFields,
@@ -235,12 +235,15 @@ async function metaCreativeAssetState(
 ): Promise<JsonObject | undefined> {
   const b = p.body as JsonObject,
     feed = object(b.asset_feed_spec) ? b.asset_feed_spec : undefined,
-    set = b.product_set_id;
-  if (!feed && set === undefined) return undefined;
+    // Feed assets, intro-card images and videos, and every product set (product_set_id, boosted_product_set_id,
+    // creative_sourcing_spec.associated_product_set_id) are read against the account (r25-meta-creative-contract).
+    {hashes, videos, sets, paths} = metaCreativeAssetIds(b),
+    pathsOf = (kind: string, ids: string[]) => ids.flatMap(id => paths[kind + ':' + id] ?? []);
+  if (!feed && !hashes.length && !videos.length && !sets.length) return undefined;
   const account = p.path.replace(/\/adcreatives$/, ''),
     at = (path: string, query: JsonObject): CompiledRequest => ({...base, path, query}),
     node = (id: string) => p.path.replace(/\/act_[0-9]+\/adcreatives$/, '/' + id),
-    missing = (type: string, ids: string[], field: string) =>
+    missing = (type: string, ids: string[], fields: string[]) =>
       new MirrorError(
         'CAMPAIGN_PREREQUISITE_REQUIRED',
         'The selected account did not return ' +
@@ -248,11 +251,10 @@ async function metaCreativeAssetState(
           '. Use ' +
           type +
           ' IDs from this ad account.',
-        {asset_type: type, asset_ids: ids, account_id: p.accountId, missing_fields: [field]},
+        {asset_type: type, asset_ids: ids, account_id: p.accountId, missing_fields: fields},
       );
   const state: JsonObject = {};
-  if (feed) {
-    const {hashes, videos} = metaFeedAssetIds(feed);
+  {
     if (hashes.length) {
       const read = await get(
           at(account + '/adimages', {hashes: JSON.stringify(hashes), fields: 'hash,account_id', limit: 100}),
@@ -266,7 +268,7 @@ async function metaCreativeAssetState(
             .map((row: JsonObject) => String(row.hash)),
         );
       const absent = hashes.filter(h => !found.has(h));
-      if (absent.length) throw missing('Meta image', absent, 'asset_feed_spec.images');
+      if (absent.length) throw missing('Meta image', absent, pathsOf('hash', absent));
       state.image_hashes = [...hashes].sort();
     }
     if (videos.length) {
@@ -274,13 +276,14 @@ async function metaCreativeAssetState(
         videos.every(id => r.some(row => row.id === id)),
       );
       const absent = videos.filter(id => !rows.some(row => row.id === id));
-      if (absent.length) throw missing('Meta video', absent, 'asset_feed_spec.videos');
+      if (absent.length) throw missing('Meta video', absent, pathsOf('video', absent));
       state.video_ids = [...videos].sort();
     }
   }
-  if (set !== undefined) {
-    const id = String(set),
-      row = await get(at(node(id), {fields: 'id,product_catalog{id}'})).catch(e => {
+  const related: JsonObject[] = [];
+  for (const id of sets) {
+    const field = paths['set:' + id]![0]!; // the exact path that names this set (product_set_id comes first)
+    const row = await get(at(node(id), {fields: 'id,product_catalog{id}'})).catch(e => {
         // Graph 100/33 on this read: the set does not exist for this login (Meta's error reference: `Unsupported post request`;
         // r25-fr-meta-fix C, 2026-11-29). Any other error stays Meta's own.
         const error =
@@ -293,7 +296,7 @@ async function metaCreativeAssetState(
             'Product set ' +
               id +
               ' was not found for this ad account’s business; AMCP uses only product sets of that business’s catalogs.',
-            {field: 'product_set_id', product_set_id: id},
+            {field, product_set_id: id},
           );
         throw e;
       }),
@@ -321,8 +324,11 @@ async function metaCreativeAssetState(
           25,
         )) as JsonObject)
       : undefined;
-    assertMetaCatalogOfBusiness({catalog: view, business, shared_in}, catalog, 'product_set_id');
-    state.product_set = {id, catalog, ...(shared_in?.status === 'shared' ? {shared_in} : {})};
+    assertMetaCatalogOfBusiness({catalog: view, business, shared_in}, catalog, field);
+    const entry = {id, catalog, ...(shared_in?.status === 'shared' ? {shared_in} : {})};
+    if (id === String(b.product_set_id)) state.product_set = entry;
+    else related.push(entry);
   }
+  if (related.length) state.related_product_sets = related;
   return state;
 }

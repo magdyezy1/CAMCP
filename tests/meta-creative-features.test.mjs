@@ -16,6 +16,7 @@ import {
   metaCreativeFeatureBundles,
   metaCreativeFeatureSdkTag,
   metaCreativeFeatures,
+  metaCreativeOptInFeatures,
   metaEnrollStatuses,
 } from '../dist/src/meta-creative-features.js';
 import {metaSdkTag} from '../tools/meta-sdk.mjs';
@@ -85,26 +86,39 @@ test('explicit Advantage+ creative feature choices are accepted at Graph API v26
 });
 
 test('a feature the contract does not review, or a bundle, is refused naming it before anything is read', () => {
+  // r25-meta-creative-contract (owner friction F2, 2026-11-30): only an OPT_IN of an unknown name is refused; OPT_OUT takes any name.
   refused(
-    creative({degrees_of_freedom_spec: spec({image_touchups: choice('OPT_OUT'), not_a_feature: choice('OPT_OUT')})}),
+    creative({degrees_of_freedom_spec: spec({image_touchups: choice('OPT_OUT'), not_a_feature: choice('OPT_IN')})}),
     'META_ADVANTAGE_CREATIVE_FEATURE_UNAVAILABLE',
     e =>
       e.details.field === 'degrees_of_freedom_spec.creative_features_spec.not_a_feature' &&
       e.details.unsupported_features.join() === 'not_a_feature' &&
-      e.details.supported_features.length === metaCreativeFeatures.length &&
+      e.details.supported_features.includes('image_enhancement') &&
+      /not_a_feature/.test(e.message) &&
+      /OPT_OUT is always accepted/.test(e.message) &&
       e.details.sdk_tag === '26.0.2',
   );
-  for (const bundle of metaCreativeFeatureBundles)
-    refused(
-      creative({degrees_of_freedom_spec: spec({[bundle]: choice('OPT_OUT')})}),
-      'META_ADVANTAGE_CREATIVE_FEATURE_UNAVAILABLE',
-      e => e.details.bundles.join() === bundle,
-    );
-  // Case matters: Meta's field names are lowercase.
-  refused(
-    creative({degrees_of_freedom_spec: spec({IMAGE_TOUCHUPS: choice('OPT_OUT')})}),
-    'META_ADVANTAGE_CREATIVE_FEATURE_UNAVAILABLE',
+  assertWriteShape(
+    creative({
+      degrees_of_freedom_spec: spec({not_a_feature: choice('OPT_OUT'), advantage_plus_creative: choice('OPT_OUT')}),
+    }),
   );
+  for (const bundle of metaCreativeFeatureBundles)
+    assertWriteShape(creative({degrees_of_freedom_spec: spec({[bundle]: choice('OPT_OUT')})}));
+  // OPT_IN takes the SDK's names, among them the ones the owner hit.
+  for (const name of [
+    'advantage_plus_creative',
+    'standard_enhancements_catalog',
+    'image_enhancement',
+    'text_generation',
+  ])
+    assertWriteShape(creative({degrees_of_freedom_spec: spec({[name]: choice('OPT_IN')})}));
+  // Case matters: Meta's field names are lowercase, for either choice.
+  for (const status of ['OPT_OUT', 'OPT_IN'])
+    refused(
+      creative({degrees_of_freedom_spec: spec({IMAGE_TOUCHUPS: choice(status)})}),
+      'META_ADVANTAGE_CREATIVE_FEATURE_UNAVAILABLE',
+    );
 });
 
 test('every listed feature needs an explicit OPT_IN or OPT_OUT and nothing else; the remedy says to ask the user', () => {
@@ -367,6 +381,8 @@ test('the accepted features are the pinned SDK 26.0.2 list, hashed from the rele
   assert.deepEqual(Object.keys(evidence.sources).sort(), [...sdkModules].sort());
   for (const source of Object.values(evidence.sources)) assert.ok(source.url.includes('/' + metaSdkTag + '/'));
   for (const bundle of metaCreativeFeatureBundles) assert.ok(!metaCreativeFeatures.includes(bundle), bundle);
+  // r25-meta-creative-contract: the OPT_IN list is exactly the release's features, so no name is taken on trust.
+  assert.deepEqual([...metaCreativeOptInFeatures].sort(), [...evidence.sdk_features].sort());
   assert.equal(evidence.evidence, 'sdk_files');
   assert.match(evidence.checked_at, /^\d{4}-\d{2}-\d{2}$/);
   for (const source of Object.values(evidence.sources)) assert.match(source.sha256, /^[0-9a-f]{64}$/);
