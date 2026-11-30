@@ -240,6 +240,14 @@ export function metaCreativeImpact(plan: CompiledRequest, state: unknown[] = [])
     source = isObject(own) && isObject(own.creative_source) ? own.creative_source : {},
     assets = isObject(source.assets) ? source.assets : {},
     others = Array.isArray(assets.related_product_sets) ? assets.related_product_sets.filter(isObject) : [],
+    template =
+      isObject(body.object_story_spec) && isObject(body.object_story_spec.template_data)
+        ? body.object_story_spec.template_data
+        : {},
+    sponsor =
+      isObject(template.sponsorship_info) && typeof template.sponsorship_info.sponsor_name === 'string'
+        ? template.sponsorship_info.sponsor_name
+        : undefined,
     extra: JsonObject = {
       ...(others.length
         ? {
@@ -251,6 +259,16 @@ export function metaCreativeImpact(plan: CompiledRequest, state: unknown[] = [])
                   ', not to the ad account’s business.'
                 : 'Read as belonging to a catalog of the ad account’s business.',
             })),
+          }
+        : {}),
+      // sponsorship_info shows another brand on the ad: the review says whose (r25-meta-creative-coverage addendum).
+      ...(sponsor ? {sponsor: 'Sponsor shown on the ad: ' + sponsor} : {}),
+      // The apps the creative links, with the Application each was read as (app_link_spec).
+      ...(Array.isArray(assets.apps) && assets.apps.length
+        ? {
+            apps: assets.apps
+              .filter(isObject)
+              .map(a => String(a.key) + ' is application ' + String(a.application_id) + ' of the ad account'),
           }
         : {}),
       ...(isObject(body.contextual_multi_ads) && body.contextual_multi_ads.enroll_status === 'OPT_IN'

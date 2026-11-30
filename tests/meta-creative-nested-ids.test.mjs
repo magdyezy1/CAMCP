@@ -108,6 +108,21 @@ function fixture(over = {}) {
         return state.clientCatalogs
           ? Response.json(state.clientCatalogs)
           : Response.json({error: {message: 'Unsupported get request.', code: 100, error_subcode: 33}}, {status: 400});
+      if (path === '/v26.0/act_123/advertisable_applications') {
+        queries.push({apps: true, ...Object.fromEntries(u.searchParams)});
+        if (state.appsFail) return Response.json({error: {message: 'boom', code: 1}}, {status: 500});
+        return Response.json({
+          data: state.apps ?? [
+            {
+              id: '3001',
+              object_store_urls: [
+                'https://apps.apple.com/us/app/example/id123456789',
+                'https://play.google.com/store/apps/details?id=com.example.app',
+              ],
+            },
+          ],
+        });
+      }
       if (path === '/v26.0/888/products') {
         const want = String(JSON.parse(u.searchParams.get('filter') ?? '{}')?.id?.eq);
         queries.push(Object.fromEntries(u.searchParams));
@@ -147,20 +162,7 @@ const withFixture = async (over, run) => {
 };
 
 // ---- S1-1, S1-4, S2-3: fields no ownership read covers are refused by path ----
-// r25-meta-creative-coverage (2026-11-30): customization_rules_spec, collection_thumbnails, image_overlay_spec and
-// post_click_configuration are qualified now (tests below); these two stay refused until the owner decides.
-test('template_data fields that hold an app or another brand are refused by path', () => {
-  const foreign = {
-    app_link_spec: {ios: [{app_store_id: '5555', url: 'javascript:x'}]},
-    sponsorship_info: {sponsor_name: 'Another Brand', sponsor_image_url: 'http://other.test/logo.png'},
-  };
-  for (const [key, value] of Object.entries(foreign))
-    refused(
-      catalog({[key]: value}),
-      'WRITE_CONTRACT_UNAVAILABLE',
-      e => e.details.unsupported_fields.join() === TD + key,
-    );
-});
+// app_link_spec and sponsorship_info were refused here; the addendum of 2026-11-30 opens them (tests at the end).
 
 // ---- S1-2: static_fallback_spec ----
 test('static_fallback_spec: a javascript: link, another Page, lead form or app in its call to action and unknown keys are refused', () => {
@@ -431,7 +433,8 @@ test('creative_sourcing_spec: documented fields take their checks, an ID-shaped 
   );
   refused(spec({source_url: 'http://example.test/'}), 'DESTINATION_REQUIRED');
   refused(spec({selected_video_id: 12}), 'CREATIVE_INPUT_REQUIRED', e => e.details.field === at + 'selected_video_id');
-  for (const key of ['product_media_metadata_spec', 'promotion_metadata_spec', 'not_a_field'])
+  // promotion_metadata_spec is open except its id (tests at the end); product_media_metadata_spec stays refused: an API limit.
+  for (const key of ['product_media_metadata_spec', 'not_a_field'])
     refused(
       spec({[key]: {image_template_id: '55'}}),
       'WRITE_CONTRACT_UNAVAILABLE',
@@ -750,4 +753,184 @@ test('creative_sourcing_spec opaque leaves and duplication_source refuse an uppe
     e => e.details.field === at + 'duplication_source',
   );
   passes(catalog({}, {creative_sourcing_spec: {pca_spec: {x: 'OPT_IN', y: 'DUPLICATED_AD', z: 'V2_FEED'}}}));
+});
+
+// ================= r25-meta-creative-coverage addendum (2026-11-30): app_link_spec, sponsorship_info, promotion_metadata_spec =================
+
+const AL = TD + 'app_link_spec';
+const app = {
+  ios: [{app_name: 'Example', app_store_id: '123456789', url: 'myapp://item/1'}],
+  iphone: [{app_store_id: '123456789', url: 'https://example.test/app'}],
+  android: [{app_name: 'Example', package: 'com.example.app', class: 'com.example.app.Main', url: 'myapp://item/1'}],
+};
+test('app_link_spec: the SDK keys and an app identity per item; javascript:, data:, vbscript:, file: and http: urls are refused', () => {
+  passes(catalog({app_link_spec: app}));
+  const badUrls = [
+    'javascript:alert(1)',
+    ' JavaScript:alert(1)',
+    'DATA:text/html,x',
+    'vbscript:x',
+    'file:///etc/passwd',
+    'http://example.test/',
+    'java\tscript:alert(1)',
+    'https://user:pw@example.test/',
+    'no scheme',
+    5,
+  ];
+  for (const url of badUrls)
+    refused(
+      catalog({app_link_spec: {ios: [{app_store_id: '123456789', url}]}}),
+      'DESTINATION_REQUIRED',
+      e => e.details.field === AL + '.ios[0].url',
+    );
+  const ios = over => catalog({app_link_spec: {ios: [{app_store_id: '123456789', ...over}]}});
+  refused(
+    ios({app_store_id: undefined}),
+    'CREATIVE_INPUT_REQUIRED',
+    e => e.details.field === AL + '.ios[0].app_store_id',
+  );
+  refused(ios({app_store_id: 'abc'}), 'CREATIVE_INPUT_REQUIRED', e => e.details.field === AL + '.ios[0].app_store_id');
+  refused(
+    ios({app_store_id: 123456789}),
+    'CREATIVE_INPUT_REQUIRED',
+    e => e.details.field === AL + '.ios[0].app_store_id',
+  );
+  refused(
+    ios({package: 'com.example.app'}),
+    'WRITE_CONTRACT_UNAVAILABLE',
+    e => e.details.unsupported_fields.join() === AL + '.ios[0].package',
+  );
+  const android = over => catalog({app_link_spec: {android: [{package: 'com.example.app', ...over}]}});
+  refused(android({package: 'nodots'}), 'CREATIVE_INPUT_REQUIRED', e => e.details.field === AL + '.android[0].package');
+  refused(
+    android({package: undefined}),
+    'CREATIVE_INPUT_REQUIRED',
+    e => e.details.field === AL + '.android[0].package',
+  );
+  refused(
+    android({app_store_id: '123456789'}),
+    'WRITE_CONTRACT_UNAVAILABLE',
+    e => e.details.unsupported_fields.join() === AL + '.android[0].app_store_id',
+  );
+  refused(
+    catalog({app_link_spec: {windows: []}}),
+    'WRITE_CONTRACT_UNAVAILABLE',
+    e => e.details.unsupported_fields.join() === AL + '.windows',
+  );
+  refused(catalog({app_link_spec: {ios: []}}), 'CREATIVE_INPUT_REQUIRED', e => e.details.field === AL + '.ios');
+});
+
+test('every app an app_link_spec names is collected with its exact path (ipad and iphone are iOS)', () => {
+  const ids = metaCreativeAssetIds(catalog({app_link_spec: app}));
+  assert.deepEqual(ids.apps, ['ios:123456789', 'android:com.example.app']);
+  assert.deepEqual(ids.paths['app:ios:123456789'], [AL + '.ios[0].app_store_id', AL + '.iphone[0].app_store_id']);
+  assert.deepEqual(ids.paths['app:android:com.example.app'], [AL + '.android[0].package']);
+});
+
+test('end to end: an app of the ad account passes and joins the review state; a foreign app or a failed read is refused at its path', async () => {
+  await withFixture({}, async f => {
+    const r = await f.prepare(catalog({app_link_spec: app}));
+    assert.equal(r.success, true, JSON.stringify(r).slice(0, 500));
+    assert.ok(f.queries.some(q => q.apps && q.fields === 'id,object_store_urls'));
+    assert.deepEqual(r.data.creative_impact.apps, [
+      'android:com.example.app is application 3001 of the ad account',
+      'ios:123456789 is application 3001 of the ad account',
+    ]);
+  });
+  for (const [spec, field] of [
+    [{ios: [{app_store_id: '987654321'}]}, AL + '.ios[0].app_store_id'],
+    [{iphone: [{app_store_id: '987654321'}]}, AL + '.iphone[0].app_store_id'],
+    [{android: [{package: 'com.other.app'}]}, AL + '.android[0].package'],
+  ])
+    await withFixture({}, async f => {
+      const r = await f.prepare(catalog({app_link_spec: spec}));
+      assert.equal(r.error?.code, 'CAMPAIGN_PREREQUISITE_REQUIRED', JSON.stringify(r).slice(0, 500));
+      assert.deepEqual(r.error.details.missing_fields, [field]);
+      assert.equal(f.sent.length, 0);
+    });
+  // No match by prefix or substring: an App Store ID that only contains an own ID is another app.
+  await withFixture({}, async f => {
+    const r = await f.prepare(catalog({app_link_spec: {ios: [{app_store_id: '12345678'}]}}));
+    assert.equal(r.error?.code, 'CAMPAIGN_PREREQUISITE_REQUIRED', JSON.stringify(r).slice(0, 500));
+  });
+  // A read that fails, or an account with no applications, admits nothing.
+  await withFixture({appsFail: true}, async f => {
+    const r = await f.prepare(catalog({app_link_spec: app}));
+    assert.notEqual(r.success, true);
+    assert.equal(f.sent.length, 0);
+  });
+  await withFixture({apps: []}, async f => {
+    const r = await f.prepare(catalog({app_link_spec: app}));
+    assert.equal(r.error?.code, 'CAMPAIGN_PREREQUISITE_REQUIRED', JSON.stringify(r).slice(0, 500));
+    assert.equal(f.sent.length, 0);
+  });
+});
+
+test('sponsorship_info: exactly sponsor_name and an https sponsor_image_url; the review names the sponsor', async () => {
+  const ok = {sponsor_name: 'Other Brand', sponsor_image_url: 'https://example.test/logo.png'};
+  passes(catalog({sponsorship_info: ok}));
+  const SI = TD + 'sponsorship_info';
+  refused(
+    catalog({sponsorship_info: {...ok, page_id: '1'}}),
+    'WRITE_CONTRACT_UNAVAILABLE',
+    e => e.details.unsupported_fields.join() === SI + '.page_id',
+  );
+  refused(
+    catalog({sponsorship_info: {...ok, sponsor_image_url: 'http://example.test/logo.png'}}),
+    'DESTINATION_REQUIRED',
+    e => e.details.field === SI + '.sponsor_image_url',
+  );
+  refused(
+    catalog({sponsorship_info: {sponsor_image_url: ok.sponsor_image_url}}),
+    'CREATIVE_INPUT_REQUIRED',
+    e => e.details.field === SI + '.sponsor_name',
+  );
+  refused(catalog({sponsorship_info: {sponsor_name: 'x'}}), 'DESTINATION_REQUIRED');
+  refused(catalog({sponsorship_info: 'Other Brand'}), 'CREATIVE_INPUT_REQUIRED', e => e.details.field === SI);
+  await withFixture({}, async f => {
+    const r = await f.prepare(catalog({sponsorship_info: ok}));
+    assert.equal(r.success, true, JSON.stringify(r).slice(0, 500));
+    assert.equal(r.data.creative_impact.sponsor, 'Sponsor shown on the ad: Other Brand');
+  });
+});
+
+test('promotion_metadata_spec: its 6 fields are checked, its id and product_media_metadata_spec stay refused by path (API limit)', () => {
+  const at = 'creative_sourcing_spec.promotion_metadata_spec';
+  const spec = list => catalog({}, {creative_sourcing_spec: {promotion_metadata_spec: list}});
+  const ok = {
+    start_date: 1796000000,
+    end_date: 1797000000,
+    promotion_source: 'ADVERTISER',
+    promotion_type: 'PERCENT_OFF',
+    promotion_value: 20.5,
+    required_code: 'SAVE20',
+  };
+  passes(spec([ok, {promotion_type: 'free_shipping'}]));
+  refused(
+    spec([{...ok, id: '5555'}]),
+    'WRITE_CONTRACT_UNAVAILABLE',
+    e => e.details.unsupported_fields.join() === at + '[0].id',
+  );
+  for (const [key, value] of [
+    ['start_date', '1796000000'],
+    ['end_date', -1],
+    ['promotion_source', 'a b'],
+    ['promotion_type', '1234567890'],
+    ['promotion_value', '20'],
+    ['promotion_value', Infinity],
+    ['required_code', ''],
+  ])
+    refused(spec([{...ok, [key]: value}]), 'CREATIVE_INPUT_REQUIRED', e => e.details.field === at + '[0].' + key);
+  refused(
+    spec([{...ok, page_id: '1'}]),
+    'WRITE_CONTRACT_UNAVAILABLE',
+    e => e.details.unsupported_fields.join() === at + '[0].page_id',
+  );
+  refused(spec({}), 'CREATIVE_INPUT_REQUIRED', e => e.details.field === at);
+  refused(spec([]), 'CREATIVE_INPUT_REQUIRED', e => e.details.field === at);
+  refused(
+    catalog({}, {creative_sourcing_spec: {product_media_metadata_spec: {image_template_id: '55'}}}),
+    'WRITE_CONTRACT_UNAVAILABLE',
+    e => e.details.unsupported_fields.join() === 'creative_sourcing_spec.product_media_metadata_spec',
+  );
 });

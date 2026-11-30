@@ -6,7 +6,7 @@ import type {NativeTransport} from './transport.js';
 import type {CredentialProvider} from './auth.js';
 import type {Actor, CompiledRequest, Connection, JsonObject} from './types.js';
 import {loginStamp} from './connection-authority.js';
-import {metaCreativeAssetIds} from './meta-creative-assets.js';
+import {metaAppStoreKeys, metaCreativeAssetIds} from './meta-creative-assets.js';
 import {
   assertMetaCatalogOfBusiness,
   metaCatalogFields,
@@ -237,9 +237,9 @@ async function metaCreativeAssetState(
     feed = object(b.asset_feed_spec) ? b.asset_feed_spec : undefined,
     // Feed assets, intro-card images and videos, and every product set (product_set_id, boosted_product_set_id,
     // creative_sourcing_spec.associated_product_set_id) are read against the account (r25-meta-creative-contract).
-    {hashes, videos, sets, elements, paths} = metaCreativeAssetIds(b),
+    {hashes, videos, sets, elements, apps, paths} = metaCreativeAssetIds(b),
     pathsOf = (kind: string, ids: string[]) => ids.flatMap(id => paths[kind + ':' + id] ?? []);
-  if (!feed && !hashes.length && !videos.length && !sets.length && !elements.length) return undefined;
+  if (!feed && !hashes.length && !videos.length && !sets.length && !elements.length && !apps.length) return undefined;
   const account = p.path.replace(/\/adcreatives$/, ''),
     at = (path: string, query: JsonObject): CompiledRequest => ({...base, path, query}),
     node = (id: string) => p.path.replace(/\/act_[0-9]+\/adcreatives$/, '/' + id),
@@ -334,6 +334,24 @@ async function metaCreativeAssetState(
   // product id, and the row returned must carry that id, so an answer that ignores the filter admits nothing
   // (r25-meta-creative-coverage, 2026-11-30; what element_id names is UNVERIFIED until a live check on a real collection creative).
   const setCatalog = object(state.product_set) ? String(state.product_set.catalog) : undefined;
+  // Every app an app_link_spec names (App Store ID or package) must be an application of the account's advertisable_applications
+  // (SDK 26.0.2 AdAccount edge, Application.object_store_urls). A read failure fails closed; the matched Application IDs join the
+  // review state (r25-meta-creative-coverage addendum, 2026-11-30).
+  if (apps.length) {
+    const found = new Map<string, string>(),
+      collect = (rows: JsonObject[]) => {
+        for (const row of rows)
+          for (const key of metaAppStoreKeys(row))
+            if (apps.includes(key) && !found.has(key)) found.set(key, String(row.id));
+        return apps.every(key => found.has(key));
+      };
+    collect(
+      await list(at(account + '/advertisable_applications', {fields: 'id,object_store_urls', limit: 100}), collect),
+    );
+    const absent = apps.filter(key => !found.has(key));
+    if (absent.length) throw missing('Meta app', absent, pathsOf('app', absent));
+    state.apps = apps.map(key => ({key, application_id: found.get(key)!})).sort((x, y) => x.key.localeCompare(y.key));
+  }
   if (elements.length) {
     if (!setCatalog) throw missing('Meta catalog product', elements, pathsOf('element', elements));
     const absent: string[] = [];

@@ -425,6 +425,8 @@ export function validateMetaProductSetCreative(body: JsonObject): void {
   if (td.image_overlay_spec !== undefined) imageOverlay(td.image_overlay_spec, tdAt + 'image_overlay_spec');
   if (td.post_click_configuration !== undefined)
     postClick(td.post_click_configuration, tdAt + 'post_click_configuration');
+  if (td.app_link_spec !== undefined) appLinkSpec(td.app_link_spec, tdAt + 'app_link_spec');
+  if (td.sponsorship_info !== undefined) sponsorshipInfo(td.sponsorship_info, tdAt + 'sponsorship_info');
   if (td.customization_rules_spec !== undefined)
     customizationRules(td.customization_rules_spec, tdAt + 'customization_rules_spec');
   if (td.collection_thumbnails !== undefined)
@@ -474,10 +476,8 @@ export const metaTemplateUncheckedIdKeys: readonly string[] = Object.freeze([
   'branded_content_sponsor_relationship',
   'event_id',
   'offer_id',
-  // Still refused until the owner decides (r25-meta-creative-coverage, 2026-11-30): app_link_spec (must the app be the
-  // advertiser's own? no app read exists) and sponsorship_info (not a field of SDK 26.0.2; shows another brand's name and image).
-  'app_link_spec',
-  'sponsorship_info',
+  // app_link_spec and sponsorship_info are open since the owner's decision of 2026-11-30 ("If they can be open open them"): the
+  // app is read against the ad account's advertisable_applications; the sponsor carries no ID and is named in the review.
 ]);
 export const metaChildUncheckedIdKeys: readonly string[] = Object.freeze(['caption_ids', 'referral_id']);
 const metaFormatOptions = [
@@ -569,6 +569,171 @@ function imageLayers(value: unknown, field: string): void {
       invalid(at + '.frame_auto_show_enroll_status', 'enroll status is OPT_IN or OPT_OUT.');
   });
 }
+/**
+ * AdCreativeLinkDataAppLinkSpec (SDK 26.0.2 adcreativelinkdataapplinkspec.py): android (AndroidAppLink: app_name, class, package,
+ * url) and ios, ipad, iphone (IosAppLink: app_name, app_store_id, url). Every app_store_id and package must name an app of the ad
+ * account's advertisable_applications (SDK 26.0.2 AdAccount edge /advertisable_applications, Application.object_store_urls),
+ * read at review, so each item needs one. A url may be https or an app's own scheme, never javascript:, data:, vbscript:,
+ * file: or plain http (r25-meta-creative-coverage addendum, owner 2026-11-30).
+ */
+const metaAppLinkPlatforms = ['android', 'ios', 'ipad', 'iphone'];
+const metaIosAppKeys = ['app_name', 'app_store_id', 'url'],
+  metaAndroidAppKeys = ['app_name', 'class', 'package', 'url'];
+function appUrl(value: unknown, field: string): void {
+  const v = typeof value === 'string' ? value.trim() : '';
+  if (/^https:/i.test(v)) return https(v, field);
+  // Whitespace or control characters inside the value let a browser read a different scheme than the one checked.
+  if (
+    !/^[a-z][a-z0-9+.-]{0,31}:[^\s\u0000-\u001f]{1,2000}$/i.test(v) ||
+    /^(javascript|data|vbscript|file|http):/i.test(v)
+  )
+    throw new MirrorError(
+      'DESTINATION_REQUIRED',
+      'Use an https link or the app’s own scheme (for example myapp://path).',
+      {field},
+    );
+}
+function appLinkSpec(value: unknown, field: string): void {
+  if (!isObject(value)) invalid(field, 'app_link_spec must be a native object.');
+  const spec = value as JsonObject;
+  unsupported(
+    Object.keys(spec)
+      .filter(key => !metaAppLinkPlatforms.includes(key))
+      .map(key => field + '.' + key),
+    metaAppLinkPlatforms,
+    field,
+  );
+  for (const platform of metaAppLinkPlatforms) {
+    const list = spec[platform];
+    if (list === undefined) continue;
+    const here = field + '.' + platform,
+      keys = platform === 'android' ? metaAndroidAppKeys : metaIosAppKeys;
+    if (!Array.isArray(list) || !list.length || list.length > 10) invalid(here, here + ' lists 1 to 10 app links.');
+    (list as unknown[]).forEach((item, i) => {
+      const at = here + '[' + i + ']';
+      if (!isObject(item)) invalid(at, 'Each app link is a native object.');
+      const link = item as JsonObject;
+      unsupported(
+        Object.keys(link)
+          .filter(key => !keys.includes(key))
+          .map(key => at + '.' + key),
+        keys,
+        at,
+      );
+      if (link.app_name !== undefined) text(link.app_name, at + '.app_name');
+      if (link.url !== undefined) appUrl(link.url, at + '.url');
+      // The app is read against the account at review (metaCreativeAssetIds), so each link names its store identity.
+      if (platform === 'android') {
+        if (
+          !/^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$/.test(String(link.package)) ||
+          String(link.package).length > 255
+        )
+          invalid(
+            at + '.package',
+            'Use the Android package name of an app of this ad account, for example com.example.app.',
+          );
+        if (link.class !== undefined && !/^[A-Za-z][A-Za-z0-9_.$]{0,254}$/.test(String(link.class)))
+          invalid(at + '.class', 'class is an Android class name.');
+      } else if (!/^[0-9]{5,15}$/.test(String(link.app_store_id)))
+        invalid(at + '.app_store_id', 'Use the numeric App Store ID of an app of this ad account, as text.');
+    });
+  }
+}
+/**
+ * The store identities one Application of /advertisable_applications carries: "ios:<App Store ID>" and "android:<package>", taken
+ * from every string of its object_store_urls (an App Store URL's /id<digits> segment, a Play URL's id= parameter). Exact
+ * matches only; the shape of object_store_urls is UNVERIFIED against Meta (SDK 26.0.2 types it Object).
+ */
+export function metaAppStoreKeys(row: unknown): string[] {
+  const urls: string[] = [],
+    walk = (v: unknown, depth: number): void => {
+      if (typeof v === 'string') urls.push(v);
+      else if (depth < 4 && Array.isArray(v)) v.forEach(x => walk(x, depth + 1));
+      else if (depth < 4 && isObject(v)) Object.values(v).forEach(x => walk(x, depth + 1));
+    };
+  if (isObject(row)) walk(row.object_store_urls, 0);
+  const keys: string[] = [];
+  for (const raw of urls) {
+    let url: URL;
+    try {
+      url = new URL(raw);
+    } catch {
+      continue;
+    }
+    const ios = /\/id([0-9]{5,15})(?:[/?#]|$)/.exec(url.pathname);
+    if (/(^|\.)apple\.com$/.test(url.hostname) && ios) keys.push('ios:' + ios[1]);
+    const pkg = url.searchParams.get('id');
+    if (url.hostname === 'play.google.com' && pkg) keys.push('android:' + pkg);
+  }
+  return keys;
+}
+
+/**
+ * AdCreativeLinkDataSponsorshipInfoSpec (SDK 26.0.2 adcreativelinkdatasponsorshipinfospec.py): sponsor_name and
+ * sponsor_image_url, no IDs. The review names the sponsor (metaCreativeImpact).
+ */
+function sponsorshipInfo(value: unknown, field: string): void {
+  if (!isObject(value)) invalid(field, 'sponsorship_info must be a native object.');
+  const s = value as JsonObject;
+  unsupported(
+    Object.keys(s)
+      .filter(key => !['sponsor_image_url', 'sponsor_name'].includes(key))
+      .map(key => field + '.' + key),
+    ['sponsor_image_url', 'sponsor_name'],
+    field,
+  );
+  text(s.sponsor_name, field + '.sponsor_name');
+  https(s.sponsor_image_url, field + '.sponsor_image_url');
+}
+/**
+ * AdCreativePromotionMetadataSpec (SDK 26.0.2 adcreativepromotionmetadataspec.py): dates as unix seconds, two enum-like
+ * strings, a number and the code text are checked. `id` stays refused by path, an API limit: SDK 26.0.2 has no read of a
+ * promotion by ID, and none on AdAccount, Page or ProductCatalog that ties one to the advertiser.
+ */
+const metaPromotionKeys = [
+  'end_date',
+  'promotion_source',
+  'promotion_type',
+  'promotion_value',
+  'required_code',
+  'start_date',
+];
+function promotionMetadata(value: unknown, field: string): void {
+  if (!Array.isArray(value) || !value.length || value.length > 50) invalid(field, field + ' lists 1 to 50 promotions.');
+  (value as unknown[]).forEach((item, i) => {
+    const at = field + '[' + i + ']';
+    if (!isObject(item)) invalid(at, 'Each promotion is a native object.');
+    const p = item as JsonObject;
+    unsupported(
+      Object.keys(p)
+        .filter(key => !metaPromotionKeys.includes(key))
+        .map(key => at + '.' + key),
+      metaPromotionKeys,
+      at,
+    );
+    for (const key of ['start_date', 'end_date'])
+      if (p[key] !== undefined && !integer(p[key], 0, 4102444800))
+        invalid(at + '.' + key, key + ' is a unix time in seconds.');
+    for (const key of ['promotion_source', 'promotion_type'])
+      if (
+        p[key] !== undefined &&
+        !(/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(String(p[key])) && !/[0-9]{6,}/.test(String(p[key])))
+      )
+        invalid(at + '.' + key, key + ' is an enum value.');
+    if (
+      p.promotion_value !== undefined &&
+      !(
+        typeof p.promotion_value === 'number' &&
+        Number.isFinite(p.promotion_value) &&
+        p.promotion_value >= 0 &&
+        p.promotion_value <= 1e9
+      )
+    )
+      invalid(at + '.promotion_value', 'promotion_value is a number.');
+    if (p.required_code !== undefined) text(p.required_code, at + '.required_code');
+  });
+}
+
 /** AdCreativeLinkDataImageOverlaySpec (SDK 26.0.2 adcreativelinkdataimageoverlayspec.py): 8 fields, no IDs. */
 const metaImageOverlayKeys = [
   'custom_text_type',
@@ -778,8 +943,10 @@ const metaSiteLinkKeys = [
  * - duplication_source: an enum-shaped string. selected_video_id: read against the account's videos. source_url: https.
  * - the sub-specs above: the opaque-spec rule. enable_social_feedback_preservation: false only, since true could carry a
  *   post's likes and comments into another creative.
- * - product_media_metadata_spec (image_template_id of a catalog) and promotion_metadata_spec (an id): refused by path until
- *   a read of the template or the promotion exists.
+ * - product_media_metadata_spec (image_template_id of a catalog) and promotion_metadata_spec[].id: refused by path, an API limit:
+ *   the pinned SDK 26.0.2 (doc-pins-20261017/fb-26.0.2) has no read of an image template or of a promotion by ID, and no
+ *   ProductCatalog, AdAccount or Page edge that ties either to the advertiser (checked 2026-11-30, SDK pin only; Meta's live
+ *   reference pages were not fetched). The other 6 promotion fields are checked.
  * Meta's SDK 26.0.2 AdCreativeContextualMultiAds has one field, enroll_status (adcreativecontextualmultiads.py).
  */
 export const metaSourcingSpecKeys: readonly string[] = Object.freeze([
@@ -789,6 +956,7 @@ export const metaSourcingSpecKeys: readonly string[] = Object.freeze([
   'selected_video_id',
   'source_url',
   'enable_social_feedback_preservation',
+  'promotion_metadata_spec',
   ...metaOpaqueSourcingKeys,
 ]);
 export function validateMetaSourcingAndContextual(body: JsonObject): void {
@@ -817,6 +985,8 @@ export function validateMetaSourcingAndContextual(body: JsonObject): void {
         'enable_social_feedback_preservation true would carry a post’s likes and comments into this creative; only false is accepted.',
       );
     for (const key of metaOpaqueSourcingKeys) if (s[key] !== undefined) opaqueSpec(s[key], at + '.' + key);
+    if (s.promotion_metadata_spec !== undefined)
+      promotionMetadata(s.promotion_metadata_spec, at + '.promotion_metadata_spec');
     if (s.site_links_spec !== undefined) {
       const links = s.site_links_spec,
         here = at + '.site_links_spec';
@@ -867,6 +1037,7 @@ export function metaCreativeAssetIds(body: JsonObject): {
   videos: string[];
   sets: string[];
   elements: string[];
+  apps: string[];
   paths: Record<string, string[]>;
 } {
   const out = {
@@ -874,13 +1045,23 @@ export function metaCreativeAssetIds(body: JsonObject): {
     videos: [] as string[],
     sets: [] as string[],
     elements: [] as string[],
+    apps: [] as string[],
     paths: {} as Record<string, string[]>,
   };
-  const add = (kind: 'hash' | 'video' | 'set' | 'element', value: unknown, path: string) => {
+  const add = (kind: 'hash' | 'video' | 'set' | 'element' | 'app', value: unknown, path: string) => {
     if (value === undefined) return;
     const id = String(value),
       key = kind + ':' + id,
-      group = kind === 'hash' ? out.hashes : kind === 'video' ? out.videos : kind === 'set' ? out.sets : out.elements;
+      group =
+        kind === 'hash'
+          ? out.hashes
+          : kind === 'video'
+            ? out.videos
+            : kind === 'set'
+              ? out.sets
+              : kind === 'element'
+                ? out.elements
+                : out.apps;
     if (!group.includes(id)) group.push(id);
     (out.paths[key] ??= []).push(path);
   };
@@ -912,6 +1093,18 @@ export function metaCreativeAssetIds(body: JsonObject): {
   (Array.isArray(td.collection_thumbnails) ? td.collection_thumbnails : []).forEach(
     (t, i) => isObject(t) && add('element', t.element_id, at + '.collection_thumbnails[' + i + '].element_id'),
   );
+  // An app is named "ios:<App Store ID>" or "android:<package>" (ipad and iphone are iOS).
+  if (isObject(td.app_link_spec))
+    for (const platform of metaAppLinkPlatforms)
+      (Array.isArray(td.app_link_spec[platform]) ? (td.app_link_spec[platform] as unknown[]) : []).forEach((l, i) => {
+        if (!isObject(l)) return;
+        const android = platform === 'android';
+        add(
+          'app',
+          (android ? 'android:' : 'ios:') + String(android ? l.package : l.app_store_id),
+          at + '.app_link_spec.' + platform + '[' + i + '].' + (android ? 'package' : 'app_store_id'),
+        );
+      });
   (Array.isArray(td.image_layer_specs) ? td.image_layer_specs : []).forEach(
     (l, i) => isObject(l) && add('hash', l.frame_image_hash, at + '.image_layer_specs[' + i + '].frame_image_hash'),
   );
