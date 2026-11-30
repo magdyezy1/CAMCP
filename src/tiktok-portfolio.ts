@@ -80,11 +80,18 @@ function paging(d: JsonObject, page: number, limit: number) {
   return {rows: d.list as unknown[], total: p.total_number as number, more: page < p.total_page};
 }
 
-/** Standard advertiser-scoped list routes. Smart+, GMV Max and other specialized routes remain independent. */
+/** The fields of a Smart+ row as the standard ones are named, with the ad's own ID field (smart_plus_ad_id, as its get route filters and returns it). */
+const smartFields = (entity: string) =>
+  fields[entity]!.map(f => (entity === 'ad' && f === 'ad_id' ? 'smart_plus_ad_id' : f));
+/** Standard advertiser-scoped list routes, and with smart_plus the Upgraded Smart+ ones. GMV Max and other specialized routes remain independent. */
 export async function tiktokPortfolioPage(store: Store, call: ToolCall, actor: Actor, input: JsonObject) {
   const config = input.requirements ?? {};
-  validate(config, ['entity', 'campaign_id', 'adgroup_id']);
-  const entity = config.entity ?? 'campaign',
+  validate(config, ['entity', 'campaign_id', 'adgroup_id', 'smart_plus']);
+  // R2.5 M5 (r25-m5-verify, L1-13): smart_plus: true lists the Upgraded Smart+ campaigns, ad groups or ads (their own get routes, the ones the Smart+ writes read) in
+  // place of the standard ones; each row says smart_plus: true. Without it the standard rows are exactly as before.
+  if (config.smart_plus !== undefined && typeof config.smart_plus !== 'boolean') bad('smart_plus is true or false.');
+  const smart = config.smart_plus === true,
+    entity = config.entity ?? 'campaign',
     limit = input.limit ?? 50,
     account = input.account_id;
   if (!Object.hasOwn(fields, entity)) bad('For TikTok choose campaign, adgroup or ad.');
@@ -145,6 +152,8 @@ export async function tiktokPortfolioPage(store: Store, call: ToolCall, actor: A
     }
   }
   current();
+  const listed = smart ? smartFields(entity) : fields[entity]!,
+    idField = smart && entity === 'ad' ? 'smart_plus_ad_id' : entity + '_id';
   const send = portfolioReader(call, actor, gateway, current, error =>
     bad(error?.message ?? 'TikTok inventory read failed.', error?.code ?? 'PORTFOLIO_FAILED'),
   );
@@ -195,15 +204,18 @@ export async function tiktokPortfolioPage(store: Store, call: ToolCall, actor: A
       const currency = text(info.list[0].currency, 3),
         timezone = text(info.list[0].timezone, 100);
       if (currency !== null && !/^[A-Z]{3}$/.test(currency)) invalid('TikTok returned an invalid account currency.');
+      // UNVERIFIED for Smart+: whether its get routes take a primary_status filter, so none is sent and a deleted row shows its own status.
+      // A Smart+ ad list is filtered by its ad group alone, as the Smart+ ad reads of the writes filter it (src/tiktok-smart-plus-ads.ts).
       const filtering = {
-        primary_status: 'STATUS_NOT_DELETE',
-        ...(config.campaign_id ? {campaign_ids: [config.campaign_id]} : {}),
+        ...(smart ? {} : {primary_status: 'STATUS_NOT_DELETE'}),
+        ...(config.campaign_id && !(smart && entity === 'ad') ? {campaign_ids: [config.campaign_id]} : {}),
         ...(config.adgroup_id ? {adgroup_ids: [config.adgroup_id]} : {}),
       };
-      const data = await read('tiktok_' + entity + '_get', {
+      const data = await read('tiktok_' + (smart ? 'smart_plus_' : '') + entity + '_get', {
         advertiser_id: account,
         filtering,
-        fields: fields[entity],
+        // UNVERIFIED for Smart+: its fields parameter, so none is sent and the row's own keys are read.
+        ...(smart ? {} : {fields: listed}),
         page,
         page_size: limit,
       });
@@ -214,12 +226,15 @@ export async function tiktokPortfolioPage(store: Store, call: ToolCall, actor: A
       const seen = new Set<string>();
       const rows = inventory.rows.map(value => {
         if (!obj(value)) return invalid('TikTok returned a malformed inventory item.');
-        const id = value[entity + '_id'];
+        const id = value[idField];
         if (
           !nativeId(id) ||
-          value.advertiser_id !== account ||
-          !nativeId(value.campaign_id) ||
-          (entity !== 'campaign' && value.campaign_id !== config.campaign_id) ||
+          (smart
+            ? value.advertiser_id !== undefined && value.advertiser_id !== account
+            : value.advertiser_id !== account) ||
+          // A Smart+ ad row may leave out its campaign (the list is filtered by ad group): it is then the one the request named.
+          (smart && entity === 'ad' && value.campaign_id === undefined ? false : !nativeId(value.campaign_id)) ||
+          (entity !== 'campaign' && value.campaign_id !== undefined && value.campaign_id !== config.campaign_id) ||
           (entity === 'adgroup' && !nativeId(value.adgroup_id)) ||
           (entity === 'ad' && value.adgroup_id !== config.adgroup_id) ||
           seen.has(id) ||
@@ -228,18 +243,19 @@ export async function tiktokPortfolioPage(store: Store, call: ToolCall, actor: A
           invalid('TikTok returned a foreign, duplicate or overlapping inventory entity.');
         seen.add(id);
         const native: JsonObject = {};
-        for (const field of fields[entity]!)
+        for (const field of listed)
           native[field] = ['budget', 'scheduled_budget', 'bid_price'].includes(field)
             ? money(value[field])
             : text(value[field], field.endsWith('_id') ? 32 : 2000);
         const nativeMoney: JsonObject = {};
         for (const field of ['budget', 'scheduled_budget', 'bid_price'])
-          if (fields[entity]!.includes(field)) nativeMoney[field] = native[field];
+          if (listed.includes(field)) nativeMoney[field] = native[field];
         return {
           id,
           name: native[entity + '_name'] ?? id,
+          ...(smart ? {smart_plus: true} : {}),
           entity,
-          campaign_id: value.campaign_id,
+          campaign_id: value.campaign_id ?? config.campaign_id,
           adgroup_id: entity === 'campaign' ? null : value.adgroup_id,
           status: native.operation_status,
           secondary_status: native.secondary_status,
@@ -274,7 +290,7 @@ export async function tiktokPortfolioPage(store: Store, call: ToolCall, actor: A
         next_cursor: cursor ? sealCursor(cursor, authorization) : null,
         captured_at: Date.now(),
         meaning:
-          'Current TikTok standard campaign/ad-group/ad route inventory, excluding deleted entities. Native money keeps its JSON type and account-currency units, without conversion; budget_mode determines its meaning. Operation and secondary status remain separate and do not prove serving. Smart+, GMV Max and specialized route coverage is not implied. Page counts may change; this is not a point-in-time snapshot. This read grants no write authority.',
+          'Current TikTok standard campaign/ad-group/ad route inventory, excluding deleted entities. Native money keeps its JSON type and account-currency units, without conversion; budget_mode determines its meaning. Operation and secondary status remain separate and do not prove serving. Smart+ rows come only with smart_plus: true; GMV Max and specialized route coverage is not implied. Page counts may change; this is not a point-in-time snapshot. This read grants no write authority.',
       };
     },
   );

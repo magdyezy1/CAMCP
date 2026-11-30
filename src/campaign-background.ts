@@ -47,7 +47,11 @@ export function independentUploads(run: JsonObject): boolean {
  * `heldDuplicate`), so `refusedByDuplicateGuard` holds the step the same way.
  */
 export const heldByStateCheck = (step: JsonObject): boolean =>
-  step?.status === 'pending' && (refusedByStateCheck(step.error) || refusedByDuplicateGuard(step.error));
+  step?.status === 'pending' &&
+  (refusedByStateCheck(step.error) ||
+    refusedByDuplicateGuard(step.error) ||
+    // r25-askmode-parity (lead review S1-1 b): a review that needed a flag it did not list waits to be shown again, not to be re-prepared unseen.
+    (step.error?.code === 'REVIEW_CHANGED' && step.error.details?.reason === 'approval_rules_changed'));
 /**
  * The next upload of such a plan the run can move: one left executing (resumed first), then a ready review, then pending. An
  * upload held by a refusal of the state check is not one: it holds none of the others, and waits for a person (lead review

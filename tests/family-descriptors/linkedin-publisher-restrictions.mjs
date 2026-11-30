@@ -4,7 +4,14 @@
 // preferences: a list added in Campaign Manager after the review would be silently dropped.
 import {account, empty, restliError} from './_linkedin.mjs';
 
-const file = (id, type) => ({id, entity: account, fileName: 'list-' + id + '.csv', type, dataId: 'urn:li:media:' + id});
+const file = (id, type) => ({
+  id,
+  entity: account,
+  fileName: 'list-' + id + '.csv',
+  type,
+  dataId: 'urn:li:media:' + id,
+  surface: 'LAN',
+});
 
 export default {
   family: 'linkedin_publisher_restrictions',

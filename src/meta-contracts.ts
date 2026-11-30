@@ -76,6 +76,21 @@ const isObject = (v: unknown): v is JsonObject => !!v && typeof v === 'object' &
 const pathVersion = (path: string) => Number(/^\/v(\d+)\.0\//.exec(path)?.[1] ?? 0);
 /** 2026-10-27, when Meta refuses poll components on every Marketing API version. */
 export const metaPollEndAllVersions = Date.UTC(2026, 9, 27);
+/** The Delivery Estimate fields Meta removed on every version on 2026-10-27 (v26.0 changelog). */
+export const metaRemovedDeliveryEstimateFields = ['daily_outcomes_curve', 'budget_guardrail', 'estimate_dau'];
+/** The Messenger Stories placement (`story` in messenger_positions), removed by Meta on every version on 2026-10-27. */
+export const metaMessengerStoryRemoved = (field: string) =>
+  new MirrorError(
+    'META_PLACEMENT_UNAVAILABLE',
+    'Meta removed the Messenger Stories placement (story in messenger_positions) on 2026-10-27, for every Graph API version.',
+    {
+      field,
+      value: 'story',
+      source: v26Changelog,
+      next_action:
+        'Remove story from messenger_positions (sponsored_messages and messenger_home remain) and prepare a new review.',
+    },
+  );
 const adSetCreate = (plan: CompiledRequest) => /^\/v[^/]+\/act_[^/]+\/adsets$/.test(plan.path);
 const adSetUpdate = (plan: CompiledRequest) => ['meta_ad_set_id_update', 'meta_adset_update'].includes(plan.action);
 const adUpdate = (plan: CompiledRequest) => ['meta_ad_id_update', 'meta_ad_update'].includes(plan.action);
@@ -117,7 +132,30 @@ function pollField(value: unknown, path: string, depth = 0): string | undefined 
  * placements, and poll components in creatives and ads (on every version from 2026-10-27).
  */
 export function validateMetaV26(plan: CompiledRequest, now = Date.now()) {
-  if (plan.gateway !== 'meta_native_action' || plan.method !== 'POST') return;
+  if (plan.gateway !== 'meta_native_action') return;
+  // r25-provider-deadlines: three Delivery Estimate fields are gone on every version since 2026-10-27.
+  if (
+    plan.method === 'GET' &&
+    /^\/v[^/]+\/[^/]+\/delivery_estimate$/.test(plan.path) &&
+    now >= metaPollEndAllVersions
+  ) {
+    const named = String(plan.query?.fields ?? '')
+      .split(',')
+      .map(f => f.trim())
+      .filter(f => metaRemovedDeliveryEstimateFields.includes(f));
+    if (named.length)
+      throw new MirrorError(
+        'META_FIELD_UNAVAILABLE',
+        'Meta removed ' + named.join(', ') + ' from Delivery Estimate responses on 2026-10-27 (every version).',
+        {
+          field: 'fields',
+          removed: named,
+          source: v26Changelog,
+          next_action: 'Remove ' + named.join(', ') + ' from fields and send the read again.',
+        },
+      );
+  }
+  if (plan.method !== 'POST') return;
   const body = isObject(plan.body) ? plan.body : {},
     v26 = pathVersion(plan.path) >= 26;
   if (v26 && (adSetCreate(plan) || adSetUpdate(plan))) {
@@ -134,6 +172,11 @@ export function validateMetaV26(plan: CompiledRequest, now = Date.now()) {
             'Remove explore from targeting.instagram_positions (explore_home and the other positions remain) and prepare a new review.',
         },
       );
+  }
+  if ((v26 || now >= metaPollEndAllVersions) && (adSetCreate(plan) || adSetUpdate(plan))) {
+    const positions = isObject(body.targeting) ? body.targeting.messenger_positions : undefined;
+    if (Array.isArray(positions) && positions.includes('story'))
+      throw metaMessengerStoryRemoved('targeting.messenger_positions');
   }
   if ((v26 || now >= metaPollEndAllVersions) && (adOrCreativeCreate(plan) || adUpdate(plan))) {
     const field = pollField(body, '');

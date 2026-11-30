@@ -29,6 +29,7 @@ import {
   assertCapOverrideOwner,
   assertExecutionApproval,
   destructiveRequest,
+  listedFlagsOnly,
   reviewApprovalPolicy,
   type AskMode,
 } from './write-approval.js';
@@ -67,6 +68,7 @@ import {
   type WriteOrigin,
 } from './write-records.js';
 import {planStepNaming} from './write-record-repository.js';
+import {writeClaimed} from './job-repository.js';
 import {optional} from './workspace-core.js';
 import {actionHandler, type ActionTable, type ToolContext} from './tool-actions.js';
 import {WriteReconciler, findCreated} from './write-reconciliation.js';
@@ -1038,21 +1040,35 @@ export class WriteReviewService {
       flags,
       review.creative_edit_confirmed === true,
     );
-    authorizeExecution(
-      actor,
-      plan,
-      {...flags, confirmed: true, idempotency_key: reviewId, dry_run: false},
-      this.policy,
-      true,
-      review.state,
+    // r25-askmode-parity: as a review's own execute, a flag the part did not list is a stale review (the group's `confirmed` is the group's, checked
+    // there). The call that prepares it again is the group's, which the group adds (src/write-groups.ts), never the part's own.
+    const listedOnly = <T>(check: () => T): T =>
+      listedFlagsOnly(
+        review,
+        reviewId,
+        () => ({}),
+        check,
+        () => writeClaimed(this.store, actor.tenantId, reviewId),
+      );
+    listedOnly(() =>
+      authorizeExecution(
+        actor,
+        plan,
+        {...flags, confirmed: true, idempotency_key: reviewId, dry_run: false},
+        this.policy,
+        true,
+        review.state,
+      ),
     );
     if (review.creative_edit_confirmed === true && flags.creative_edit_confirmed !== true)
-      fail(
-        'CREATIVE_EDIT_CONFIRMATION_REQUIRED',
-        'This review permits a potentially destructive creative edit. Also provide creative_edit_confirmed=true to execute.',
+      listedOnly(() =>
+        fail(
+          'CREATIVE_EDIT_CONFIRMATION_REQUIRED',
+          'This review permits a potentially destructive creative edit. Also provide creative_edit_confirmed=true to execute.',
+        ),
       );
     // WRT-09: a part needs the destructive tier's acknowledgement and its group's website approval like a review.
-    assertExecutionApproval(this.store, actor, review, reviewId, flags);
+    listedOnly(() => assertExecutionApproval(this.store, actor, review, reviewId, flags));
     return {plan, state: review.state, expiresAt: review.expires_at};
   }
   /** A retained review's read-only reconciliation (WRT-08 Stage B), through this service's own guarded reads. */
@@ -1516,6 +1532,8 @@ export class WriteReviewService {
       fingerprint,
       expires_at: expiresAt,
       required_acknowledgements: acknowledgements,
+      // Whether execute asks for `confirmed` (the ask_mode of prepare): the calls that later name this review follow it (r25-ask-mode-hints).
+      confirmed_required: requirements.confirmed === true,
       // What a person approving on the website is shown (WRT-09): the reasons and effects, never the request body.
       approval_context: {reasons: requirements.reasons, effects: effects ?? null},
       ...(supersedes ? {supersedes_uncertain: supersedes} : {}),
@@ -1568,7 +1586,8 @@ export class WriteReviewService {
       state_hash: stateHash,
       state_reads: reads.map(r => ({method: r.method, path: r.path})),
       fingerprint,
-      confirmation_required: true,
+      // True only when execute_requirements lists an acknowledgement (r25-ask-mode-hints; under ask_mode `never` it asks for none).
+      confirmation_required: requirements.confirmed === true || acknowledgements.length > 0,
       expires_in_seconds: 300,
       // A review the provider rejected is returned as before (success and the old fields), and says it cannot be executed
       // (r25-field3-errors, AMCP-03): an agent that reads only the top of the answer is no longer left with a ready review.
@@ -1682,12 +1701,23 @@ export class WriteReviewService {
     );
     // The state the review froze (R2.5 field fix r25-field-pausedspend): the first look, before anything is read again. A parent that read
     // PAUSED then and reads otherwise now is stopped at the state check in `submit` (STATE_CHANGED), before anything is claimed or sent.
-    authorizeExecution(actor, plan, {...input, dry_run: false}, this.policy, true, review.state);
+    // r25-askmode-parity: an acknowledgement this review did not list is a stale review, never a bare missing flag (every check below that asks for one).
+    const listedOnly = <T>(check: () => T): T =>
+      listedFlagsOnly(
+        review,
+        input.review_id,
+        () => this.again(actor, review),
+        check,
+        () => writeClaimed(this.store, actor.tenantId, input.review_id),
+      );
+    listedOnly(() => authorizeExecution(actor, plan, {...input, dry_run: false}, this.policy, true, review.state));
     assertWritesNotPaused(this.store, actor.tenantId, pauseEffect(plan));
     if (review.creative_edit_confirmed === true && input.creative_edit_confirmed !== true)
-      fail(
-        'CREATIVE_EDIT_CONFIRMATION_REQUIRED',
-        'This review permits a potentially destructive creative edit. Also provide creative_edit_confirmed=true to execute.',
+      listedOnly(() =>
+        fail(
+          'CREATIVE_EDIT_CONFIRMATION_REQUIRED',
+          'This review permits a potentially destructive creative edit. Also provide creative_edit_confirmed=true to execute.',
+        ),
       );
     if (input.creative_edit_confirmed === true && review.creative_edit_confirmed !== true)
       fail('REVIEW_CHANGED', 'Prepare a new review to acknowledge creative-edit risk. Execute cannot add an override.');
@@ -1720,13 +1750,14 @@ export class WriteReviewService {
     // WRT-09 (owner decisions P1 and P5; both settings opt-in): the destructive tier's acknowledgement and, under an
     // approval mode, a person's website approval of this exact review. Checked after expiry (an expired review is prepared again, not
     // approved) and before anything is claimed or sent; the review stays valid.
-    const approved = assertExecutionApproval(this.store, actor, review, input.review_id, input);
+    const approved = listedOnly(() => assertExecutionApproval(this.store, actor, review, input.review_id, input));
     if (approved)
       this.store.appendAudit(actor.tenantId, input.review_id, {
         event: 'write_approval_presented',
         approver: approved.approver,
         approver_is_owner: approved.approver_is_owner === true,
         approved_at: approved.approved_at,
+        ...(approved.plan_id ? {covered_by_plan: approved.plan_id} : {}),
         actor: actor.userId,
       });
     // A personal-data review kept only counts and a digest: the people come again, hashed again in memory, and must be
@@ -2015,7 +2046,14 @@ export class WriteReviewService {
       // the other sees it: a claim the plan found keeps the review out of its retirement, and a mark found here keeps it out of the claim.
       const retired = this.store.document(actor.tenantId, 'write_review', input.review_id as string).retired;
       if (retired) retiredRefusal(retired, input.review_id as string);
-      checkSpendPolicy(this.store, actor, plan, current, input.review_id, input.cap_override_confirmed === true);
+      // r25-askmode-parity: a cap another review crossed since prepare is a stale review, not a bare missing flag.
+      listedFlagsOnly(
+        review,
+        input.review_id,
+        () => this.again(actor, review),
+        () =>
+          checkSpendPolicy(this.store, actor, plan, current, input.review_id, input.cap_override_confirmed === true),
+      );
       const claim = this.store.claim(actor.tenantId, input.idempotency_key, fingerprint);
       if (claim.fresh) {
         // R2.5 M2 (lead review S2-1): an identical create that is unresolved, or completed since this review was prepared, is
@@ -2070,7 +2108,13 @@ export class WriteReviewService {
           keepTargets();
           assertWritesNotPaused(this.store, actor.tenantId, pauseEffect(plan));
           // The state read again, which the state check above has shown to be the reviewed one (R2.5 field fix r25-field-pausedspend).
-          authorizeExecution(actor, plan, {...input, dry_run: false}, this.policy, true, current);
+          // r25-askmode-parity: a flag the state read again needs and the review did not list is a stale review (nothing is sent either way).
+          listedFlagsOnly(
+            review,
+            input.review_id,
+            () => this.again(actor, review),
+            () => authorizeExecution(actor, plan, {...input, dry_run: false}, this.policy, true, current),
+          );
           if (record) assertPersonalDataAllowed(this.store, actor, plan, record.direction, true);
           if (review.expires_at <= Date.now())
             fail(
@@ -2078,9 +2122,22 @@ export class WriteReviewService {
               'The review expired before dispatch. Nothing was submitted.',
               this.again(actor, review),
             );
-          this.store.transaction(() => {
-            checkSpendPolicy(this.store, actor, plan, current, input.review_id, input.cap_override_confirmed === true);
-          });
+          listedFlagsOnly(
+            review,
+            input.review_id,
+            () => this.again(actor, review),
+            () =>
+              this.store.transaction(() => {
+                checkSpendPolicy(
+                  this.store,
+                  actor,
+                  plan,
+                  current,
+                  input.review_id,
+                  input.cap_override_confirmed === true,
+                );
+              }),
+          );
         },
         () => {
           dispatched = true;

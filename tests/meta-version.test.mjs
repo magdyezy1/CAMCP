@@ -120,7 +120,14 @@ test('nothing AMCP sends to Meta is a field, parameter or value that v26.0 remov
   // it: the write-shape stage refuses a Meta write that carries it. Meta's state reads (src/meta-state-reads.ts) name the
   // removed execution_options only to leave the edit's option out of the node read's fields. Every other removed name,
   // and every other literal of those modules, is checked as before.
-  const keptOut = {budget_schedule_specs: 'src/meta-write-shape.ts', execution_options: 'src/meta-state-reads.ts'};
+  // r25-provider-deadlines: src/meta-contracts.ts names the Delivery Estimate fields Meta removed on 2026-10-27 only to
+  // refuse a read that asks for them (META_FIELD_UNAVAILABLE, tests/meta-removals-2026-10-27.test.mjs).
+  const keptOut = {
+    budget_schedule_specs: 'src/meta-write-shape.ts',
+    execution_options: 'src/meta-state-reads.ts',
+    daily_outcomes_curve: 'src/meta-contracts.ts',
+    estimate_dau: 'src/meta-contracts.ts',
+  };
   for (const [name, where] of Object.entries(keptOut)) assert.ok(sent.get(name)?.has(where), where + ' names ' + name);
   const write = (action, path, body) => ({
     gateway,

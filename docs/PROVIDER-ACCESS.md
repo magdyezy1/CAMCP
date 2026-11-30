@@ -43,7 +43,7 @@ counted on its own; none implies another.
 |---|---:|
 | Catalog (listed) | 3264 |
 | Pinned (an exact request mapping) | 3162 |
-| Locally qualified (a contract with tests) | 2635 |
+| Locally qualified (a contract with tests) | 2657 |
 | Read-accepted (ledger, current contract) | 0 |
 | Write-accepted (ledger, current contract) | 0 |
 | Refused (ledger) | 0 |
@@ -61,7 +61,7 @@ so this document reads the same in every deployment.
 | [Meta](#meta) | v26.0 | yes | 0 of 3 | 0 | 0 | 0 | 0 | — |
 | [TikTok](#tiktok) | v1.3 | yes | 0 of 2 | 0 | 0 | 0 | 0 | — |
 | [Snapchat](#snapchat) | v1 | yes | 0 of 2 | 0 | 0 | 0 | 0 | — |
-| [LinkedIn](#linkedin) | 202609 | yes | 0 of 4 | 2 | 3 | 0 | 0 | — |
+| [LinkedIn](#linkedin) | 202611 | yes | 0 of 4 | 2 | 3 | 0 | 0 | — |
 | [X](#x) | 12 | yes | 0 of 1 | 0 | 1 | 0 | 0 | — |
 | [Microsoft Advertising](#microsoft-advertising) | v13 | yes | 0 of 1 | 0 | 0 | 0 | 0 | — |
 | [Apple Ads](#apple-ads) | v1 | yes | 0 of 1 | 0 | 0 | 0 | 0 | — |
@@ -126,7 +126,7 @@ Acceptance ledger: no owner-authorized live acceptance is recorded; every action
 
 ## LinkedIn
 
-Gateway `linkedin_native_action`, API version 202609.
+Gateway `linkedin_native_action`, API version 202611.
 
 | Approval | Status | Value | Declared | Confirm again by |
 |---|---|---|---|---|

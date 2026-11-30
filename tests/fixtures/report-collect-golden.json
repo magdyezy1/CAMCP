@@ -5058,7 +5058,7 @@
       "path": "/rest/adAccounts/507",
       "query": {},
       "headers": {
-       "LinkedIn-Version": "202609",
+       "LinkedIn-Version": "202611",
        "X-Restli-Protocol-Version": "2.0.0"
       },
       "readOnly": true,
@@ -5091,7 +5091,7 @@
       "body": "$undefined",
       "origin": "$undefined",
       "headers": {
-       "LinkedIn-Version": "202609",
+       "LinkedIn-Version": "202611",
        "X-Restli-Protocol-Version": "2.0.0"
       },
       "readOnly": true,
@@ -5124,7 +5124,7 @@
       "body": "$undefined",
       "origin": "$undefined",
       "headers": {
-       "LinkedIn-Version": "202609",
+       "LinkedIn-Version": "202611",
        "X-Restli-Protocol-Version": "2.0.0"
       },
       "readOnly": true,
@@ -5160,7 +5160,7 @@
       "body": "$undefined",
       "origin": "$undefined",
       "headers": {
-       "LinkedIn-Version": "202609",
+       "LinkedIn-Version": "202611",
        "X-Restli-Protocol-Version": "2.0.0"
       },
       "readOnly": true,
@@ -5195,7 +5195,7 @@
        "pageSize": 100
       },
       "headers": {
-       "LinkedIn-Version": "202609",
+       "LinkedIn-Version": "202611",
        "X-Restli-Protocol-Version": "2.0.0"
       },
       "readOnly": true,
@@ -5225,7 +5225,7 @@
       "method": "GET",
       "path": "/rest/adAccounts/507",
       "origin": null,
-      "api_version": "202609",
+      "api_version": "202611",
       "query_fingerprint": "5c9791367fde8665df136579d37e706bf9051292e0161e874c004f2b9509d0b6",
       "response_fingerprint": "c463f9c0d5d8ae33cbc4d719043b89b0d13b2929cd6a303cd26258050f2163b5",
       "captured_at": "<epoch-ms>"
@@ -5235,7 +5235,7 @@
       "method": "GET",
       "path": "/rest/adAnalytics",
       "origin": null,
-      "api_version": "202609",
+      "api_version": "202611",
       "query_fingerprint": "53f1d34ec3ed297f8f68b8c4aaf648c02203e746a761bdeeddf1bd73df94540f",
       "response_fingerprint": "365cf87495206c65ede6ef672b22183d13057e905ad80a26906326c5f04986f0",
       "captured_at": "<epoch-ms>"
@@ -5245,7 +5245,7 @@
       "method": "GET",
       "path": "/rest/adAnalytics",
       "origin": null,
-      "api_version": "202609",
+      "api_version": "202611",
       "query_fingerprint": "6ee440e3cdccbb6228f902222f2fe6da9dadeab06cdfdab5e93c29384984ec44",
       "response_fingerprint": "ab90bc23bc4b96680b7ee07ae56ef6f0f1fbd4b77d1e70d940fa3aac7e54a1b6",
       "captured_at": "<epoch-ms>"
@@ -5255,7 +5255,7 @@
       "method": "GET",
       "path": "/rest/adAccounts/507/adCampaigns",
       "origin": null,
-      "api_version": "202609",
+      "api_version": "202611",
       "query_fingerprint": "e2226afa42f4ce4160ff2c7b9104ee3590d4fb8c673390584c15d615877d975f",
       "response_fingerprint": "11171ef820d29eb0600bd62a581254a524ba00eb39d5274823c8eabbc29ab0f3",
       "captured_at": "<epoch-ms>"
@@ -5265,7 +5265,7 @@
       "method": "GET",
       "path": "/rest/adAccounts/507/adCampaignGroups",
       "origin": null,
-      "api_version": "202609",
+      "api_version": "202611",
       "query_fingerprint": "878f4139c5bd098123b1be183ae517c94cc5706f366d54f529bbb91eb2c4f0b1",
       "response_fingerprint": "de291611037ba24b2457600895e385b410efa9ecbc3ab09f84a50fd25f7a892d",
       "captured_at": "<epoch-ms>"
@@ -5454,7 +5454,7 @@
       "path": "/rest/adAccounts/507",
       "query": {},
       "headers": {
-       "LinkedIn-Version": "202609",
+       "LinkedIn-Version": "202611",
        "X-Restli-Protocol-Version": "2.0.0"
       },
       "readOnly": true,
@@ -5487,7 +5487,7 @@
       "body": "$undefined",
       "origin": "$undefined",
       "headers": {
-       "LinkedIn-Version": "202609",
+       "LinkedIn-Version": "202611",
        "X-Restli-Protocol-Version": "2.0.0"
       },
       "readOnly": true,
@@ -5520,7 +5520,7 @@
       "body": "$undefined",
       "origin": "$undefined",
       "headers": {
-       "LinkedIn-Version": "202609",
+       "LinkedIn-Version": "202611",
        "X-Restli-Protocol-Version": "2.0.0"
       },
       "readOnly": true,
@@ -5556,7 +5556,7 @@
       "body": "$undefined",
       "origin": "$undefined",
       "headers": {
-       "LinkedIn-Version": "202609",
+       "LinkedIn-Version": "202611",
        "X-Restli-Protocol-Version": "2.0.0"
       },
       "readOnly": true,
@@ -5591,7 +5591,7 @@
        "pageSize": 100
       },
       "headers": {
-       "LinkedIn-Version": "202609",
+       "LinkedIn-Version": "202611",
        "X-Restli-Protocol-Version": "2.0.0"
       },
       "readOnly": true,
@@ -5621,7 +5621,7 @@
       "method": "GET",
       "path": "/rest/adAccounts/507",
       "origin": null,
-      "api_version": "202609",
+      "api_version": "202611",
       "query_fingerprint": "5c9791367fde8665df136579d37e706bf9051292e0161e874c004f2b9509d0b6",
       "response_fingerprint": "c463f9c0d5d8ae33cbc4d719043b89b0d13b2929cd6a303cd26258050f2163b5",
       "captured_at": "<epoch-ms>"
@@ -5631,7 +5631,7 @@
       "method": "GET",
       "path": "/rest/adAnalytics",
       "origin": null,
-      "api_version": "202609",
+      "api_version": "202611",
       "query_fingerprint": "53f1d34ec3ed297f8f68b8c4aaf648c02203e746a761bdeeddf1bd73df94540f",
       "response_fingerprint": "365cf87495206c65ede6ef672b22183d13057e905ad80a26906326c5f04986f0",
       "captured_at": "<epoch-ms>"
@@ -5641,7 +5641,7 @@
       "method": "GET",
       "path": "/rest/adAnalytics",
       "origin": null,
-      "api_version": "202609",
+      "api_version": "202611",
       "query_fingerprint": "6ee440e3cdccbb6228f902222f2fe6da9dadeab06cdfdab5e93c29384984ec44",
       "response_fingerprint": "ab90bc23bc4b96680b7ee07ae56ef6f0f1fbd4b77d1e70d940fa3aac7e54a1b6",
       "captured_at": "<epoch-ms>"
@@ -5651,7 +5651,7 @@
       "method": "GET",
       "path": "/rest/adAccounts/507/adCampaigns",
       "origin": null,
-      "api_version": "202609",
+      "api_version": "202611",
       "query_fingerprint": "e2226afa42f4ce4160ff2c7b9104ee3590d4fb8c673390584c15d615877d975f",
       "response_fingerprint": "11171ef820d29eb0600bd62a581254a524ba00eb39d5274823c8eabbc29ab0f3",
       "captured_at": "<epoch-ms>"
@@ -5843,7 +5843,7 @@
       "path": "/rest/adAccounts/507",
       "query": {},
       "headers": {
-       "LinkedIn-Version": "202609",
+       "LinkedIn-Version": "202611",
        "X-Restli-Protocol-Version": "2.0.0"
       },
       "readOnly": true,
@@ -5876,7 +5876,7 @@
       "body": "$undefined",
       "origin": "$undefined",
       "headers": {
-       "LinkedIn-Version": "202609",
+       "LinkedIn-Version": "202611",
        "X-Restli-Protocol-Version": "2.0.0"
       },
       "readOnly": true,
@@ -5909,7 +5909,7 @@
       "body": "$undefined",
       "origin": "$undefined",
       "headers": {
-       "LinkedIn-Version": "202609",
+       "LinkedIn-Version": "202611",
        "X-Restli-Protocol-Version": "2.0.0"
       },
       "readOnly": true,
@@ -5945,7 +5945,7 @@
       "body": "$undefined",
       "origin": "$undefined",
       "headers": {
-       "LinkedIn-Version": "202609",
+       "LinkedIn-Version": "202611",
        "X-Restli-Protocol-Version": "2.0.0"
       },
       "readOnly": true,
@@ -5980,7 +5980,7 @@
        "pageSize": 100
       },
       "headers": {
-       "LinkedIn-Version": "202609",
+       "LinkedIn-Version": "202611",
        "X-Restli-Protocol-Version": "2.0.0"
       },
       "readOnly": true,
@@ -6017,7 +6017,7 @@
       "path": "/rest/adAccounts/507",
       "query": {},
       "headers": {
-       "LinkedIn-Version": "202609",
+       "LinkedIn-Version": "202611",
        "X-Restli-Protocol-Version": "2.0.0"
       },
       "readOnly": true,
@@ -6054,7 +6054,7 @@
       "path": "/rest/adAccounts/507",
       "query": {},
       "headers": {
-       "LinkedIn-Version": "202609",
+       "LinkedIn-Version": "202611",
        "X-Restli-Protocol-Version": "2.0.0"
       },
       "readOnly": true,
@@ -6091,7 +6091,7 @@
       "path": "/rest/adAccounts/507",
       "query": {},
       "headers": {
-       "LinkedIn-Version": "202609",
+       "LinkedIn-Version": "202611",
        "X-Restli-Protocol-Version": "2.0.0"
       },
       "readOnly": true,
@@ -6128,7 +6128,7 @@
       "path": "/rest/adAccounts/507",
       "query": {},
       "headers": {
-       "LinkedIn-Version": "202609",
+       "LinkedIn-Version": "202611",
        "X-Restli-Protocol-Version": "2.0.0"
       },
       "readOnly": true,
@@ -6161,7 +6161,7 @@
       "body": "$undefined",
       "origin": "$undefined",
       "headers": {
-       "LinkedIn-Version": "202609",
+       "LinkedIn-Version": "202611",
        "X-Restli-Protocol-Version": "2.0.0"
       },
       "readOnly": true,
@@ -6194,7 +6194,7 @@
       "body": "$undefined",
       "origin": "$undefined",
       "headers": {
-       "LinkedIn-Version": "202609",
+       "LinkedIn-Version": "202611",
        "X-Restli-Protocol-Version": "2.0.0"
       },
       "readOnly": true,
@@ -6230,7 +6230,7 @@
       "body": "$undefined",
       "origin": "$undefined",
       "headers": {
-       "LinkedIn-Version": "202609",
+       "LinkedIn-Version": "202611",
        "X-Restli-Protocol-Version": "2.0.0"
       },
       "readOnly": true,
@@ -6265,7 +6265,7 @@
        "pageSize": 100
       },
       "headers": {
-       "LinkedIn-Version": "202609",
+       "LinkedIn-Version": "202611",
        "X-Restli-Protocol-Version": "2.0.0"
       },
       "readOnly": true,
@@ -6298,7 +6298,7 @@
       "body": "$undefined",
       "origin": "$undefined",
       "headers": {
-       "LinkedIn-Version": "202609",
+       "LinkedIn-Version": "202611",
        "X-Restli-Protocol-Version": "2.0.0"
       },
       "readOnly": true,
@@ -6331,7 +6331,7 @@
       "body": "$undefined",
       "origin": "$undefined",
       "headers": {
-       "LinkedIn-Version": "202609",
+       "LinkedIn-Version": "202611",
        "X-Restli-Protocol-Version": "2.0.0"
       },
       "readOnly": true,
@@ -6355,7 +6355,7 @@
       "path": "/rest/adAccounts/507",
       "query": {},
       "headers": {
-       "LinkedIn-Version": "202609",
+       "LinkedIn-Version": "202611",
        "X-Restli-Protocol-Version": "2.0.0"
       },
       "readOnly": true,
@@ -6385,7 +6385,7 @@
       "method": "GET",
       "path": "/rest/adAccounts/507",
       "origin": null,
-      "api_version": "202609",
+      "api_version": "202611",
       "query_fingerprint": "5c9791367fde8665df136579d37e706bf9051292e0161e874c004f2b9509d0b6",
       "response_fingerprint": "c463f9c0d5d8ae33cbc4d719043b89b0d13b2929cd6a303cd26258050f2163b5",
       "captured_at": "<epoch-ms>"
@@ -6395,7 +6395,7 @@
       "method": "GET",
       "path": "/rest/adAnalytics",
       "origin": null,
-      "api_version": "202609",
+      "api_version": "202611",
       "query_fingerprint": "53f1d34ec3ed297f8f68b8c4aaf648c02203e746a761bdeeddf1bd73df94540f",
       "response_fingerprint": "365cf87495206c65ede6ef672b22183d13057e905ad80a26906326c5f04986f0",
       "captured_at": "<epoch-ms>"
@@ -6405,7 +6405,7 @@
       "method": "GET",
       "path": "/rest/adAnalytics",
       "origin": null,
-      "api_version": "202609",
+      "api_version": "202611",
       "query_fingerprint": "6ee440e3cdccbb6228f902222f2fe6da9dadeab06cdfdab5e93c29384984ec44",
       "response_fingerprint": "ab90bc23bc4b96680b7ee07ae56ef6f0f1fbd4b77d1e70d940fa3aac7e54a1b6",
       "captured_at": "<epoch-ms>"
@@ -6415,7 +6415,7 @@
       "method": "GET",
       "path": "/rest/adAccounts/507/adCampaigns",
       "origin": null,
-      "api_version": "202609",
+      "api_version": "202611",
       "query_fingerprint": "e2226afa42f4ce4160ff2c7b9104ee3590d4fb8c673390584c15d615877d975f",
       "response_fingerprint": "11171ef820d29eb0600bd62a581254a524ba00eb39d5274823c8eabbc29ab0f3",
       "captured_at": "<epoch-ms>"
@@ -6425,7 +6425,7 @@
       "method": "GET",
       "path": "/rest/adAccounts/507/adCampaignGroups",
       "origin": null,
-      "api_version": "202609",
+      "api_version": "202611",
       "query_fingerprint": "878f4139c5bd098123b1be183ae517c94cc5706f366d54f529bbb91eb2c4f0b1",
       "response_fingerprint": "de291611037ba24b2457600895e385b410efa9ecbc3ab09f84a50fd25f7a892d",
       "captured_at": "<epoch-ms>"
@@ -6614,7 +6614,7 @@
       "method": "GET",
       "path": "/rest/adAccounts/507",
       "origin": null,
-      "api_version": "202609",
+      "api_version": "202611",
       "query_fingerprint": "5c9791367fde8665df136579d37e706bf9051292e0161e874c004f2b9509d0b6",
       "response_fingerprint": "c463f9c0d5d8ae33cbc4d719043b89b0d13b2929cd6a303cd26258050f2163b5",
       "captured_at": "<epoch-ms>",
@@ -6625,7 +6625,7 @@
       "method": "GET",
       "path": "/rest/adAnalytics",
       "origin": null,
-      "api_version": "202609",
+      "api_version": "202611",
       "query_fingerprint": "62b4a2e326187322e36cbf7f91a8134dca98353d1f867a876e14d848b0ba83cd",
       "response_fingerprint": "c301380d3a367dd156f5830bb68e3be9a84f96e9679f5d65d266f2d1a834cfc2",
       "captured_at": "<epoch-ms>"
@@ -6635,7 +6635,7 @@
       "method": "GET",
       "path": "/rest/adAnalytics",
       "origin": null,
-      "api_version": "202609",
+      "api_version": "202611",
       "query_fingerprint": "9974e2efb4f8df08b3cfb4b118a203d78046aa611473f77cfe851d2d0ab5c75e",
       "response_fingerprint": "f4a6aaa1a6dde977504604463468a54f8db44169c9778567f1ceba0d0c81f2dc",
       "captured_at": "<epoch-ms>"
@@ -6645,7 +6645,7 @@
       "method": "GET",
       "path": "/rest/adAccounts/507/adCampaigns",
       "origin": null,
-      "api_version": "202609",
+      "api_version": "202611",
       "query_fingerprint": "e2226afa42f4ce4160ff2c7b9104ee3590d4fb8c673390584c15d615877d975f",
       "response_fingerprint": "11171ef820d29eb0600bd62a581254a524ba00eb39d5274823c8eabbc29ab0f3",
       "captured_at": "<epoch-ms>",
@@ -6656,7 +6656,7 @@
       "method": "GET",
       "path": "/rest/adAccounts/507/adCampaignGroups",
       "origin": null,
-      "api_version": "202609",
+      "api_version": "202611",
       "query_fingerprint": "878f4139c5bd098123b1be183ae517c94cc5706f366d54f529bbb91eb2c4f0b1",
       "response_fingerprint": "de291611037ba24b2457600895e385b410efa9ecbc3ab09f84a50fd25f7a892d",
       "captured_at": "<epoch-ms>",
@@ -6844,7 +6844,7 @@
      "method": "GET",
      "path": "/rest/adAccounts/507",
      "origin": null,
-     "api_version": "202609",
+     "api_version": "202611",
      "query_fingerprint": "5c9791367fde8665df136579d37e706bf9051292e0161e874c004f2b9509d0b6",
      "response_fingerprint": "c463f9c0d5d8ae33cbc4d719043b89b0d13b2929cd6a303cd26258050f2163b5",
      "captured_at": "<epoch-ms>"
@@ -6863,7 +6863,7 @@
        "method": "GET",
        "path": "/rest/adAccounts/507/adCampaigns",
        "origin": null,
-       "api_version": "202609",
+       "api_version": "202611",
        "query_fingerprint": "e2226afa42f4ce4160ff2c7b9104ee3590d4fb8c673390584c15d615877d975f",
        "response_fingerprint": "11171ef820d29eb0600bd62a581254a524ba00eb39d5274823c8eabbc29ab0f3",
        "captured_at": "<epoch-ms>"
@@ -6885,7 +6885,7 @@
        "method": "GET",
        "path": "/rest/adAccounts/507/adCampaignGroups",
        "origin": null,
-       "api_version": "202609",
+       "api_version": "202611",
        "query_fingerprint": "878f4139c5bd098123b1be183ae517c94cc5706f366d54f529bbb91eb2c4f0b1",
        "response_fingerprint": "de291611037ba24b2457600895e385b410efa9ecbc3ab09f84a50fd25f7a892d",
        "captured_at": "<epoch-ms>"
@@ -6916,7 +6916,7 @@
       "path": "/rest/adAccounts/507",
       "query": {},
       "headers": {
-       "LinkedIn-Version": "202609",
+       "LinkedIn-Version": "202611",
        "X-Restli-Protocol-Version": "2.0.0"
       },
       "readOnly": true,
@@ -6949,7 +6949,7 @@
       "body": "$undefined",
       "origin": "$undefined",
       "headers": {
-       "LinkedIn-Version": "202609",
+       "LinkedIn-Version": "202611",
        "X-Restli-Protocol-Version": "2.0.0"
       },
       "readOnly": true,
@@ -6981,7 +6981,7 @@
       "body": "$undefined",
       "origin": "$undefined",
       "headers": {
-       "LinkedIn-Version": "202609",
+       "LinkedIn-Version": "202611",
        "X-Restli-Protocol-Version": "2.0.0"
       },
       "readOnly": true,
@@ -7017,7 +7017,7 @@
       "body": "$undefined",
       "origin": "$undefined",
       "headers": {
-       "LinkedIn-Version": "202609",
+       "LinkedIn-Version": "202611",
        "X-Restli-Protocol-Version": "2.0.0"
       },
       "readOnly": true,
@@ -7051,7 +7051,7 @@
        "pageSize": 100
       },
       "headers": {
-       "LinkedIn-Version": "202609",
+       "LinkedIn-Version": "202611",
        "X-Restli-Protocol-Version": "2.0.0"
       },
       "readOnly": true,
@@ -7084,7 +7084,7 @@
       "method": "GET",
       "path": "/rest/adAccounts/507",
       "origin": null,
-      "api_version": "202609",
+      "api_version": "202611",
       "query_fingerprint": "5c9791367fde8665df136579d37e706bf9051292e0161e874c004f2b9509d0b6",
       "response_fingerprint": "c463f9c0d5d8ae33cbc4d719043b89b0d13b2929cd6a303cd26258050f2163b5",
       "captured_at": "<epoch-ms>"
@@ -7094,7 +7094,7 @@
       "method": "GET",
       "path": "/rest/adAnalytics",
       "origin": null,
-      "api_version": "202609",
+      "api_version": "202611",
       "query_fingerprint": "bea05cdb36d9c7290e44f6a9c630da3ac6519b2c40b892fda53e7df2e6c24bd2",
       "response_fingerprint": "1e83c168cf1a1fb852c9dec83c792166f921f655d6c3a95769818e47e98df7de",
       "captured_at": "<epoch-ms>"
@@ -7104,7 +7104,7 @@
       "method": "GET",
       "path": "/rest/adAccounts/507/creatives",
       "origin": null,
-      "api_version": "202609",
+      "api_version": "202611",
       "query_fingerprint": "36948348ce379b95bd338cb9e87141da011b291a5d7461f735cef443dc8f3067",
       "response_fingerprint": "47bf2f51017d63c8c6b4d4a0ff3ec3def2f29b041820b931d28f5b55812feb52",
       "captured_at": "<epoch-ms>"
@@ -7114,7 +7114,7 @@
       "method": "GET",
       "path": "/rest/adAccounts/507/adCampaigns",
       "origin": null,
-      "api_version": "202609",
+      "api_version": "202611",
       "query_fingerprint": "e2226afa42f4ce4160ff2c7b9104ee3590d4fb8c673390584c15d615877d975f",
       "response_fingerprint": "11171ef820d29eb0600bd62a581254a524ba00eb39d5274823c8eabbc29ab0f3",
       "captured_at": "<epoch-ms>"
@@ -7124,7 +7124,7 @@
       "method": "GET",
       "path": "/rest/adAccounts/507/adCampaignGroups",
       "origin": null,
-      "api_version": "202609",
+      "api_version": "202611",
       "query_fingerprint": "fbdcd249a0512ca86b33ac590018a7e6b7374626454e1789d1edf0cb982cd079",
       "response_fingerprint": "de291611037ba24b2457600895e385b410efa9ecbc3ab09f84a50fd25f7a892d",
       "captured_at": "<epoch-ms>"
@@ -7272,7 +7272,7 @@
       "path": "/rest/adAccounts/507",
       "query": {},
       "headers": {
-       "LinkedIn-Version": "202609",
+       "LinkedIn-Version": "202611",
        "X-Restli-Protocol-Version": "2.0.0"
       },
       "readOnly": true,
@@ -7305,7 +7305,7 @@
       "body": "$undefined",
       "origin": "$undefined",
       "headers": {
-       "LinkedIn-Version": "202609",
+       "LinkedIn-Version": "202611",
        "X-Restli-Protocol-Version": "2.0.0"
       },
       "readOnly": true,
@@ -7341,7 +7341,7 @@
       "body": "$undefined",
       "origin": "$undefined",
       "headers": {
-       "LinkedIn-Version": "202609",
+       "LinkedIn-Version": "202611",
        "X-Restli-Protocol-Version": "2.0.0"
       },
       "readOnly": true,
@@ -7375,7 +7375,7 @@
        "pageSize": 100
       },
       "headers": {
-       "LinkedIn-Version": "202609",
+       "LinkedIn-Version": "202611",
        "X-Restli-Protocol-Version": "2.0.0"
       },
       "readOnly": true,
@@ -7408,7 +7408,7 @@
       "method": "GET",
       "path": "/rest/adAccounts/507",
       "origin": null,
-      "api_version": "202609",
+      "api_version": "202611",
       "query_fingerprint": "5c9791367fde8665df136579d37e706bf9051292e0161e874c004f2b9509d0b6",
       "response_fingerprint": "c463f9c0d5d8ae33cbc4d719043b89b0d13b2929cd6a303cd26258050f2163b5",
       "captured_at": "<epoch-ms>"
@@ -7418,7 +7418,7 @@
       "method": "GET",
       "path": "/rest/adAnalytics",
       "origin": null,
-      "api_version": "202609",
+      "api_version": "202611",
       "query_fingerprint": "6ee440e3cdccbb6228f902222f2fe6da9dadeab06cdfdab5e93c29384984ec44",
       "response_fingerprint": "ab90bc23bc4b96680b7ee07ae56ef6f0f1fbd4b77d1e70d940fa3aac7e54a1b6",
       "captured_at": "<epoch-ms>"
@@ -7428,7 +7428,7 @@
       "method": "GET",
       "path": "/rest/adAccounts/507/adCampaigns",
       "origin": null,
-      "api_version": "202609",
+      "api_version": "202611",
       "query_fingerprint": "e2226afa42f4ce4160ff2c7b9104ee3590d4fb8c673390584c15d615877d975f",
       "response_fingerprint": "11171ef820d29eb0600bd62a581254a524ba00eb39d5274823c8eabbc29ab0f3",
       "captured_at": "<epoch-ms>"
@@ -7438,7 +7438,7 @@
       "method": "GET",
       "path": "/rest/adAccounts/507/adCampaignGroups",
       "origin": null,
-      "api_version": "202609",
+      "api_version": "202611",
       "query_fingerprint": "fbdcd249a0512ca86b33ac590018a7e6b7374626454e1789d1edf0cb982cd079",
       "response_fingerprint": "de291611037ba24b2457600895e385b410efa9ecbc3ab09f84a50fd25f7a892d",
       "captured_at": "<epoch-ms>"

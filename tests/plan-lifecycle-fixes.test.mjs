@@ -156,7 +156,6 @@ test('F2: when the plan keeps changing, the outcome is not lost: the refusal nam
       id,
       review_id: review,
       idempotency_key: review,
-      confirmed: true,
     });
     assert.equal(stored(x, id).steps[0].status, 'executing', 'the outcome was not saved');
     assert.equal(x.writes(), 1, 'but the write was applied once');
@@ -323,7 +322,7 @@ test('F3: a step left executing after the write: the plan’s get, compact, full
         : undefined,
       resume = {
         tool: 'amcp_campaign',
-        arguments: {action: 'execute_next', id, review_id: review, idempotency_key: review, confirmed: true},
+        arguments: {action: 'execute_next', id, review_id: review, idempotency_key: review},
         add_after_user_approval: flags,
       };
     for (const read of [
@@ -384,7 +383,7 @@ test('F4: a step left executing with its claim open: get and the status name the
     const named = call => call && {tool: call.tool, arguments: call.arguments},
       resume = {
         tool: 'amcp_campaign',
-        arguments: {action: 'execute_next', id, review_id: review, idempotency_key: review, confirmed: true},
+        arguments: {action: 'execute_next', id, review_id: review, idempotency_key: review},
       },
       readStep = {tool: 'amcp_campaign', arguments: {action: 'get', id, step_id: 'step1'}},
       lookup = action => ({tool: 'amcp_write', arguments: {action, review_id: review}});

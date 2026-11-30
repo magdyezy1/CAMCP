@@ -533,8 +533,12 @@ test('P5: the opt-in destructive_confirmed tier is named at prepare and required
       confirmed: true,
       policy: {allow_deletion: true, require_destructive_confirmation: true},
     });
-    // A review prepared before the owner turned the tier on is held to it at execute too.
-    assert.equal((await execute(off.data.review_id)).error.code, 'DESTRUCTIVE_CONFIRMATION_REQUIRED');
+    // A review prepared before the owner turned the tier on is held to it at execute too. r25-askmode-parity: it did not list the flag, so it is
+    // refused as a stale review that names it (still nothing sent), not as a bare missing flag.
+    const stale = await execute(off.data.review_id);
+    assert.equal(stale.error.code, 'REVIEW_CHANGED');
+    assert.equal(stale.error.details.flag, 'destructive_confirmed');
+    assert.equal(writes, 0);
     const r = await prepare();
     assert.equal(r.data.execute_requirements.destructive_confirmed, true);
     assert.ok(r.data.execute_requirements.reasons.some(x => x.flag === 'destructive_confirmed'));
@@ -888,8 +892,11 @@ test('WRT-09: run stops at a plan step that needs a website approval, names its 
     assert.equal(ran.data.run.stopped, 'needs_website_approval', JSON.stringify(ran.data.run));
     assert.equal(f.writes.length, 1, 'the campaign, which changes no spending, ran; the ad squad was not sent');
     const step = f.store.document('snap-plan', 'campaign_run', id).steps.find(s => s.id === 'squad_1');
-    assert.equal(ran.data.run.website_path, '/operations?approve=' + step.review_id);
-    assert.equal(ran.data.run.next_call.arguments.action, 'run');
+    // r25-m5-planapproval: the plan's first spend step stops once for the plan's one website approval (the plan page); the step's own page still
+    // approves just that step, as below (a person who approves a step on its own page is not asked again for it).
+    assert.equal(ran.data.run.website_path, '/campaigns?id=' + id);
+    // r25-m5-planapproval (lead review S2-2): the plan-level stop names the summary to approve again, not run, which would stop at once again.
+    assert.equal(ran.data.run.next_call.arguments.action, 'approval_summary');
     const view = approvalView(f.store, snapAdmin, step.review_id);
     approveReview(f.store, snapAdmin, step.review_id, {fingerprint: view.fingerprint, confirmed: true});
     const next = await f.call('amcp_campaign', {action: 'run', id});

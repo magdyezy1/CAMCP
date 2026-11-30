@@ -13,6 +13,7 @@ const campaignPlanActions = new Set([
   'prepare_next',
   'execute_next',
   'verify',
+  'verify_plan',
   'cancel',
   'validate_provider',
   'preflight',
@@ -306,16 +307,16 @@ function writeWorkflow(data: JsonObject, action: unknown): JsonObject | undefine
   Object.assign(result, record);
   if (rejectedAtPrepare) return result;
   if (action === 'prepare' && data.execute_requirements) {
-    const flags = Object.keys(data.execute_requirements).filter(
-      k => data.execute_requirements[k] === true && k !== 'confirmed',
-    );
+    // r25-ask-mode-hints (owner's live check 2026-11-30): exactly what execute_requirements lists as true, `confirmed` included only
+    // when the account's ask_mode asks for it. Nothing listed, nothing to add after the user approves.
+    const asked = Object.keys(data.execute_requirements).filter(k => data.execute_requirements[k] === true);
     if (data.expires_at !== undefined) result.expires_at = data.expires_at;
-    result.required_acknowledgements = ['confirmed', ...flags];
+    result.required_acknowledgements = asked;
     if (record.review_id)
       result.next_call = {
         tool: 'amcp_write',
         arguments: {action: 'execute', review_id: record.review_id},
-        add_after_user_approval: Object.fromEntries(['confirmed', ...flags].map(k => [k, true])),
+        ...(asked.length ? {add_after_user_approval: Object.fromEntries(asked.map(k => [k, true]))} : {}),
       };
   } else if (!result.next_call && data.next_call) result.next_call = data.next_call;
   else if (!result.next_call && action === 'execute' && data.verification?.next_call)

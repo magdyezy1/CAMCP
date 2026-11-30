@@ -115,7 +115,7 @@ test('LinkedIn guided presets request exact native hierarchy and currency-checke
       assert.equal(query.get('start'), null);
       assert.equal(query.get('count'), null);
       assert.equal(out.data.source_request.query.pivot, pivot);
-      assert.equal(f.requests[1].headers.get('linkedin-version'), '202609');
+      assert.equal(f.requests[1].headers.get('linkedin-version'), '202611');
       assert.equal(out.data.collection_usage.requests, 3);
     } finally {
       f.store.close();

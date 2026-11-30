@@ -906,5 +906,5 @@ test('a v4 campaign-group source of website conversions takes the one window pai
     ['conversion_rules_account', 'conversion_rules', 'conversion_rules_account_verify'],
     'the rules read is part of the source’s lineage, request by request',
   );
-  assert.ok(lineage.slice(-3).every(l => l.method === 'GET' && l.api_version === '202609' && l.query_fingerprint));
+  assert.ok(lineage.slice(-3).every(l => l.method === 'GET' && l.api_version === '202611' && l.query_fingerprint));
 });

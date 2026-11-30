@@ -51,6 +51,8 @@ export interface Actor {
   membershipRole?: 'owner' | 'admin' | 'operator' | 'viewer';
   testAccount?: boolean;
   signedInAt?: number;
+  /** Website sessions only, set per request: the person proved who they are in the last 15 minutes (SEC-06), as the approval of a plan on the website needs. */
+  recentSignIn?: boolean;
   /** Website sessions only (SEC-06): opened with two-step verification. */
   mfaVerified?: boolean;
   /** Website sessions only (SEC-06): the workspace's own two-step policy covers this member. */

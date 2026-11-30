@@ -461,7 +461,10 @@ test('a keyword prepared under PAUSED parents with the switch on is refused at e
     const review = await x.prepare(kind.action, [kind.record()]);
     assert.equal(review.data.execute_requirements.spend_change_confirmed, false);
     await withSwitch('false', async () => {
-      assertRefused(await x.execute(review, {}), 'SPEND_CONFIRMATION_REQUIRED', {writes: x.writes});
+      // r25-askmode-parity: the rule moved after prepare, so the review did not list the flag: a stale review that names it, nothing sent.
+      const stale = await x.execute(review, {});
+      assertRefused(stale, 'REVIEW_CHANGED', {writes: x.writes});
+      assert.equal(stale.error.details.flag, 'spend_change_confirmed');
       assert.equal((await x.execute(review)).success, true, 'with the flag it is sent');
     });
     assert.equal(x.writes(), 1);
