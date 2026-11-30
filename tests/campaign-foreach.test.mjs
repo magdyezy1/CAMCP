@@ -140,7 +140,7 @@ test('a credential-looking name in vars is refused (noSecrets)', async () => {
     const made = await steps(f, {
       steps: [{...template(), foreach: [entry(1, {vars: {n: '1', access_token: 'synthetic'}})]}],
     });
-    assert.equal(made.success, false, JSON.stringify(made).slice(0, 400));
+    assertRefused(made, 'INVALID_ARGUMENT');
   } finally {
     f.close();
   }

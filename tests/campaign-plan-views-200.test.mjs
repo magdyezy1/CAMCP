@@ -46,7 +46,9 @@ test('a view that does not fit lists the first rows, counts by status, and pages
   const f = snapchatPlan();
   try {
     // Ids of the length a launch gives its steps (up to 51 characters): 200 rows of them do not fit the view.
-    const plan = squadPlan(200).map((s, i) => (i ? {...s, id: 'squad_for_one_account_with_a_long_name_' + String(i).padStart(3, '0')} : s)),
+    const plan = squadPlan(200).map((s, i) =>
+        i ? {...s, id: 'squad_for_one_account_with_a_long_name_' + String(i).padStart(3, '0')} : s,
+      ),
       id = (await createPlan(f, plan)).data.id;
     const view = (await f.call('amcp_campaign', {action: 'get', id})).data;
     assert.ok(view.steps_cursor, 'the cursor is offered');
