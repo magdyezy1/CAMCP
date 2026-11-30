@@ -215,3 +215,25 @@ test('a member who is not an administrator sees the bindings without Bind or Rem
   assert.doesNotMatch(member, /data-save-binding|data-remove-binding/);
   assert.match(manage(fixture(), null), /The bindings could not be loaded/);
 });
+
+test('r25-catalog-live-fixes finding 7: the administrator loads the login’s Business Centers, picks one into the field, and Bind still sends only what is in the field', async () => {
+  const f = fixture();
+  manage(f, []);
+  f.context.api = async (url, args) => {
+    f.calls.push({url, method: args?.method});
+    return {centers: [{id: '9001', name: 'Shop BC'}]};
+  };
+  await f.click({loadCenters: '1'});
+  assert.equal(f.calls.at(-1).url, '/api/connections/login-001/resource-bindings/centers');
+  const html = f.node('#manage-content').innerHTML;
+  assert.match(html, /data-pick-center="9001"/);
+  assert.match(html, /Shop BC/);
+  await f.click({pickCenter: '9001'});
+  assert.equal(f.node('#binding-bc').value, '9001');
+  assert.equal(f.calls.filter(c => c.method === 'PUT').length, 0, 'choosing binds nothing');
+  // Typing an ID stays possible, and a member sees no way to list.
+  assert.match(html, /id="binding-bc"/);
+  const g = fixture();
+  g.run('session.administrator=false');
+  assert.doesNotMatch(manage(g, []), /data-load-centers/);
+});

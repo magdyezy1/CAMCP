@@ -1102,6 +1102,11 @@ export interface ResourceBindingHooks {
   bind(store: Store, actor: Pick<Actor, 'userId'>, connection: Connection, input: JsonObject): JsonObject;
   /** True when a binding was removed. */
   unbind(store: Store, actor: Pick<Actor, 'userId'>, connection: Connection, input: JsonObject): boolean;
+  /**
+   * The read of the Business Centers the login itself can see (an administrator's choice list; r25-catalog-live-fixes, finding 7): the
+   * native action that lists them, and the (id, name) pairs its answer holds. Listing grants nothing: binding stays `bind`.
+   */
+  centers?: {action: string; read(answer: unknown): {id: string; name?: string}[]};
 }
 export interface ProviderHooks {
   /** The gateway of the provider adapter these hooks belong to. */
