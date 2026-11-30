@@ -346,7 +346,8 @@ test('the cursor lists keep has_more and next_cursor, and a followed cursor neve
 // Preview pages and native continuations: tests/ad-previews-selection.test.mjs (V2-PRV-01).
 const pagedElsewhere = {
   amcp_workspace: ['portfolio'],
-  amcp_media: ['asset_usage'],
+  // drive_folder: tests/media-staging-batch.test.mjs asserts total, has_more and next_offset (r25-media-frictions F7b).
+  amcp_media: ['asset_usage', 'drive_folder'],
   amcp_ad_previews: [null],
 };
 test('every paged AMCP action is held to the convention here, or named with the suite that pages it', t => {

@@ -191,7 +191,8 @@ test('a preview is cancelled by its variant_id and takes no upload slot (real FF
     // A cancelled preview cannot be prepared from; two previews are still held and two uploads still prepare.
     assertRefused(
       await f.call({action: 'prepare', platform: 'meta', account_id: '123', variant_id: made[0]}),
-      'REVIEW_EXPIRED',
+      // Expired, or already swept away once its expiry passed: either way it is refused.
+      ['REVIEW_EXPIRED', 'NOT_FOUND'],
     );
     assert.equal((await prepare(f, 10)).success, true);
     assert.equal((await prepare(f, 11)).success, true);

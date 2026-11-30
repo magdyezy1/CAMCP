@@ -16,6 +16,7 @@ import {
   variantPresetMinimums,
   variantPresets,
 } from '../dist/src/media-variants.js';
+import {removeTestDirectory} from '../dist/tests/temp.js';
 import {assertRefused} from './helpers/assert-refused.mjs';
 
 test('the 1.91:1 preset is Google’s recommended landscape size and keeps its documented minimum', () => {
@@ -127,6 +128,6 @@ test('real FFmpeg: the 1.91:1 preset, a custom size and a custom ratio produce e
       false,
     );
   } finally {
-    fs.rmSync(directory, {recursive: true, force: true});
+    removeTestDirectory(directory, 'amcp-variant-custom-');
   }
 });
