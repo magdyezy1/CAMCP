@@ -77,7 +77,7 @@ test('a removal is read back as REMOVED, per ID, in the same request as the upda
   assert.equal(review.success, true, JSON.stringify(review).slice(0, 1200));
   assert.equal(review.data.execute_requirements.destructive_confirmed, true, 'a removal is destructive');
   const refused = await x.execute(review);
-  assert.equal(refused.success, false, 'destructive_confirmed is needed');
+  assertRefused(refused, 'DESTRUCTIVE_CONFIRMATION_REQUIRED', {writes: x.requests.mutate.length});
   assert.equal(x.requests.mutate.length, 0);
   const done = await x.execute(review, {destructive_confirmed: true});
   assert.equal(done.success, true, JSON.stringify(done).slice(0, 1200));
@@ -189,7 +189,7 @@ test('a target the read finds REMOVED, or does not find, is refused at prepare, 
   assertRefused(removed, 'INVALID_GOOGLE_BUILD', {writes: x.requests.mutate.length, message: /REMOVED/});
   assert.equal(removed.error.details.operation, 0);
   const gone = await x.prepare([update('campaign_operation', at('campaigns', 777), {name: 'A'})]);
-  assert.equal(gone.success, false, 'a target that does not exist is refused');
+  assertRefused(gone, 'STATE_NOT_FOUND', {writes: x.requests.mutate.length});
   assert.equal(x.requests.mutate.length, 0);
 });
 
@@ -206,7 +206,7 @@ test('each operation is checked as its one-service review checks it: a field tha
       payload: {operations: [{update: {resource_name: adGroupName(1), ...bad}, update_mask: 'not_a_google_field'}]},
     },
   });
-  assert.equal(one.success, false, 'the one-service review refuses it: ' + JSON.stringify(one).slice(0, 300));
+  assertRefused(one, 'INVALID_VENDOR_BODY');
   const built = await x.prepare([
     update('ad_group_operation', adGroupName(2), {name: 'Fine'}),
     update('ad_group_operation', adGroupName(1), bad),
@@ -222,7 +222,7 @@ test('Google refusing the build applies nothing: the step is recorded as not app
   const review = await x.prepare(goLive().slice(0, 4));
   assert.equal(review.success, true, JSON.stringify(review).slice(0, 800));
   const done = await x.execute(review);
-  assert.equal(done.success, false);
+  assertRefused(done, 'UPSTREAM_ERROR');
   assert.equal(x.requests.mutate.length, 1);
   assert.equal(x.table.campaign[campaignName(1)].name, 'Campaign 1', 'nothing applied');
   // Recorded as rejected: Google's refusal of a build proves nothing of it was applied (googleRejectionIsNonApplied), so the key is retired.
