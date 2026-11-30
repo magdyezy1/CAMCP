@@ -240,6 +240,10 @@ export interface WorkspaceAsset {
   /** Tag Manager containers: the public ID and the Google tag IDs that refer to the container (MSR-03). */
   publicId?: string;
   tagIds?: string[];
+  /** An account-scoped attachment (r25-auto-attach): the provider's own ID, the read that proved it, and when it was read. */
+  providerId?: string;
+  proof?: string;
+  proofReadAt?: number;
   source: 'vendor' | 'configured_binding';
 }
 /** The assets of one kind: complete, or with the error and diagnostics of what could not be read. */

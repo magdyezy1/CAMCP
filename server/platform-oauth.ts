@@ -97,7 +97,7 @@ export const platforms: PlatformDefinition[] = [
     token: oauthOf('microsoft').token,
     scopes: requested('microsoft'),
     pkce: true,
-    assetKinds: ['ad_accounts'],
+    assetKinds: ['ad_accounts', 'uet_tags', 'conversion_goals'],
     reviewedWrites: true,
   },
   {
@@ -112,7 +112,7 @@ export const platforms: PlatformDefinition[] = [
     token: oauthOf('google').token,
     scopes: requested('google'),
     pkce: true,
-    assetKinds: ['ad_accounts'],
+    assetKinds: ['ad_accounts', 'conversion_actions', 'merchant_center_links', 'ga4_links', 'youtube_channel_links'],
   },
   {
     id: 'meta',
@@ -164,7 +164,7 @@ export const platforms: PlatformDefinition[] = [
     authorize: oauthOf('linkedin').authorize,
     token: oauthOf('linkedin').token,
     scopes: requested('linkedin'),
-    assetKinds: ['ad_accounts'],
+    assetKinds: ['ad_accounts', 'organizations', 'insight_tags', 'conversion_rules', 'lead_forms'],
   },
   {
     id: 'x',
@@ -238,7 +238,7 @@ export const platforms: PlatformDefinition[] = [
     authorize: oauthOf('apple').authorize,
     token: oauthOf('apple').token,
     scopes: requested('apple'),
-    assetKinds: ['ad_accounts'],
+    assetKinds: ['ad_accounts', 'apps'],
     authType: 'client_credentials',
     reviewedWrites: true,
   },
@@ -255,7 +255,7 @@ export const platforms: PlatformDefinition[] = [
     token: oauthOf('dv360').token,
     scopes: requested('dv360'),
     pkce: true,
-    assetKinds: ['advertisers'],
+    assetKinds: ['advertisers', 'channels', 'floodlight_groups', 'floodlight_activities'],
     selectionKind: 'advertisers',
     reviewedWrites: true,
   },
@@ -293,7 +293,7 @@ export const platforms: PlatformDefinition[] = [
     authorize: oauthOf('reddit').authorize,
     token: oauthOf('reddit').token,
     scopes: requested('reddit'),
-    assetKinds: ['ad_accounts'],
+    assetKinds: ['ad_accounts', 'pixels', 'profiles', 'apps', 'lead_forms'],
     reviewedWrites: true,
   },
 ];

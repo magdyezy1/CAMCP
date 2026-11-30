@@ -7,6 +7,7 @@ import type {
 } from './provider-login.js';
 import type {JsonObject} from './types.js';
 import {MirrorError} from './errors.js';
+import {attachedAsset, attachedId, perAccount} from './attached-assets.js';
 
 /**
  * Reddit's website login steps (ARC-01 phase B; registered in src/provider-logins.ts). OAuth: a permanent authorization,
@@ -36,6 +37,36 @@ const redditParents: DiscoveryParents = Object.freeze({
     },
   ],
 });
+/**
+ * The account-scoped kinds (r25-auto-attach, owner 2026-12-01): GET /api/v3/ad_accounts/{ad_account_id}/{edge} for the
+ * selected account, whose path names the account, so Reddit itself says the asset belongs to it. Read 2026-12-01 from
+ * the pinned v3 OpenAPI document (.mirror/VENDOR/reddit-v3.json, captured 2026-09-05): List Pixels By Ad Account
+ * (pixels; item: id, name, business_id), List Profiles By Ad Account (profiles; id, name, business_id, reddit_user_id),
+ * List Apps By Ad Account (apps; id), List Lead Gen Forms (lead_forms; id, name, ad_account_id). Responses carry
+ * `data` and `pagination`. The business-level lists (/businesses/{id}/pixels, /profiles, /product_catalogs) say the
+ * asset belongs to a business, not to one ad account: not attached (an API limit; the catalog lists are business-only).
+ */
+const redditEdges: Record<string, string> = {
+  pixels: 'pixels',
+  profiles: 'profiles',
+  apps: 'apps',
+  lead_forms: 'lead_gen_forms',
+};
+async function redditAccountKind(kind: string, c: DiscoveryContext) {
+  const edge = redditEdges[kind];
+  if (!edge) throw new MirrorError('ASSET_KIND_INVALID', 'This asset type is not available for the platform.');
+  return perAccount(c, 'reddit', kind, async account => {
+    const path = '/api/v3/ad_accounts/' + encodeURIComponent(account) + '/' + edge;
+    const rows = await c.pages(path, {}, d => d.data);
+    return rows.map(r => {
+      if (kind === 'lead_forms' && r.ad_account_id !== undefined && r.ad_account_id !== account)
+        throw new MirrorError('ASSET_ID_INVALID', 'Reddit returned an asset of another ad account.', {}, 502);
+      const id = attachedId(r.id, kind);
+      return attachedAsset(c, {id, name: r.name ?? kind + ' ' + id}, kind, account, 'GET /api/v3/ad_accounts/{id}/' + edge);
+    });
+  });
+}
+
 /** A next link may change only its cursor: no filter changes and no repeated parameters. */
 function redditNextLink(next: URL, original: URL, cursorKey: string) {
   for (const [k, v] of next.searchParams) {
@@ -94,7 +125,8 @@ export const redditLogin: ProviderLogin = Object.freeze({
     connectionFields: (env: NodeJS.ProcessEnv) => ({userAgent: redditUserAgent(env)}),
   }),
   discovery: Object.freeze({
-    kind: (kind: string, c: DiscoveryContext) => c.parents(kind, redditParents),
+    kind: (kind: string, c: DiscoveryContext) =>
+      kind === 'ad_accounts' ? c.parents(kind, redditParents) : redditAccountKind(kind, c),
     nextLink: redditNextLink,
   }),
 });
