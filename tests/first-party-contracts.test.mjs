@@ -217,6 +217,8 @@ test('every action of every AMCP tool has a contract row, and every row names ar
 
 // Deliberately wrong literal calls in tests that assert the refusal; each names the argument it adds.
 const negativeFixtures = [
+  // response-budget S4-2 (m5-hygiene) sends one stray argument on purpose to size the page with its argument warning.
+  {file: 'tests/response-budget.test.mjs', tool: 'amcp_workspace', action: 'capabilities', field: 'topic'},
   // execute takes the frozen review; arguments sent with it are refused.
   {file: 'tests/google-recommendation-dismissal.test.ts', tool: 'amcp_write', action: 'execute', field: 'arguments'},
   // account_ids applies to check only (CON-05); the dashboard call asserts that refusal.
