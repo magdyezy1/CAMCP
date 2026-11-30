@@ -180,6 +180,12 @@ export interface CompiledRequest {
    * `provider_assignment` binding, so every read of its review re-reads TikTok's assignment first (r25-auto-attach).
    */
   tiktokCatalogAssignment?: {bc_id: string; catalog_id: string};
+  /**
+   * Set by the catalog scope check, never by a caller: this catalog create (and the state read of its review) is admitted
+   * without an administrator's Business Center binding because TikTok lists the advertiser in that Business Center; every
+   * read of the review re-reads that list first (item 9, r25-auto-attach).
+   */
+  tiktokBcMembership?: {bc_id: string};
   /** The assignment re-read itself (the one request the scope check admits for a provider_assignment binding). */
   tiktokAssignmentRead?: true;
   /** Server-derived original TikTok task binding and process-local deadline. */

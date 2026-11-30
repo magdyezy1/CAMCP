@@ -199,6 +199,76 @@ test('the catalog scope check accepts an assigned catalog, marks the request for
   }
 });
 
+const create = account => ({
+  ...plan('/v1.3/catalog/create/', {}, account),
+  method: 'POST',
+  action: 'tiktok_catalog_create',
+  readOnly: false,
+  body: {bc_id: '9001', name: 'New catalog', catalog_type: 'ECOM', catalog_conf: {region_code: 'US', currency: 'USD'}},
+});
+
+test('a catalog create in a Business Center needs no administrator binding when TikTok lists the advertiser there, re-read at every read of the review', async () => {
+  const f = fixture({});
+  try {
+    let listed = ['111'];
+    const asked = [],
+      request = async p => {
+        asked.push(p.path + ' ' + p.query.bc_id + ' ' + p.query.asset_type);
+        return {status: 200, headers: {}, data: {code: 0, data: {list: listed.map(asset_id => ({asset_id}))}}};
+      };
+    // Admitted for 111 with no binding at all, and marked.
+    const mine = create('111');
+    assert.equal(authorizeTiktokCatalog(mine, f.connection, '111', f.store, () => true), true);
+    assert.deepEqual(mine.tiktokBcMembership, {bc_id: '9001'});
+    // The review's own catalog list read carries the mark and is admitted; it re-reads the list at prepare.
+    const stateRead = {
+      ...plan('/v1.3/catalog/get/', {bc_id: '9001', page: 1, page_size: 100}, '111'),
+      tiktokCatalogState: {role: 'catalogs', bc: '9001'},
+      tiktokBcMembership: mine.tiktokBcMembership,
+    };
+    assert.equal(authorizeTiktokCatalog(stateRead, f.connection, '111', f.store, () => true), true);
+    await verifyTiktokAssignment(stateRead, request);
+    assert.deepEqual(asked, ['/v1.3/bc/asset/get/ 9001 ADVERTISER']);
+    // Refused for 222: the Business Center does not list it.
+    const other = {...stateRead, accountId: '222'};
+    await assert.rejects(verifyTiktokAssignment(other, request), e => assertRefused(e, 'RESOURCE_SCOPE_REQUIRED'));
+    // Execute: 111 is gone from the list, so the read of the review refuses before anything is sent.
+    listed = ['333'];
+    await assert.rejects(verifyTiktokAssignment(stateRead, request), e => assertRefused(e, 'RESOURCE_SCOPE_REQUIRED'));
+    // A failed read, and an answer of an unknown shape, refuse too.
+    for (const data of [{code: 40001}, {code: 0, data: {unexpected: true}}])
+      await assert.rejects(
+        verifyTiktokAssignment(stateRead, async () => ({status: 200, headers: {}, data})),
+        e => assertRefused(e, 'RESOURCE_SCOPE_REQUIRED'),
+      );
+    // Nothing else in the Business Center is admitted: another catalog, and the native list of every client's catalogs.
+    const catalog = plan('/v1.3/catalog/product/get/', {bc_id: '9001', catalog_id: '5009'}, '111');
+    catalog.tiktokBcMembership = mine.tiktokBcMembership;
+    assert.throws(
+      () => authorizeTiktokCatalog(catalog, f.connection, '111', f.store, () => false),
+      e => assertRefused(e, 'RESOURCE_SCOPE_REQUIRED'),
+    );
+    assert.throws(
+      () => authorizeTiktokCatalog(plan('/v1.3/catalog/get/', {bc_id: '9001'}, '111'), f.connection, '111', f.store, () => false),
+      e => assertRefused(e, 'RESOURCE_SCOPE_REQUIRED'),
+    );
+    // The native list carrying a mark but no review state read is not the review's own read.
+    assert.throws(
+      () =>
+        authorizeTiktokCatalog(
+          {...plan('/v1.3/catalog/get/', {bc_id: '9001'}, '111'), tiktokBcMembership: {bc_id: '9001'}},
+          f.connection,
+          '111',
+          f.store,
+          () => false,
+        ),
+      e => assertRefused(e, 'RESOURCE_SCOPE_REQUIRED'),
+    );
+  } finally {
+    f.store.close();
+  }
+});
+
 test('every read of a marked request re-reads the assignment, and is refused once TikTok no longer names the advertiser', async () => {
   const marked = {
     ...plan('/v1.3/catalog/product/get/', {bc_id: '9001', catalog_id: '5001'}, '111'),
