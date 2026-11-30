@@ -46,7 +46,7 @@ Listed items include `source_ad_id`, preserving separate ads that share a creati
 | Platform | Read and evidence |
 |---|---|
 | Meta | Account ads, or named `id,account_id` proof followed by metadata; `GET /{ad_id}/previews`. Captured placement enum, default `MOBILE_FEED_STANDARD`. |
-| TikTok | Filtered `/ad/get/`, then `POST /creative/ads_preview/create/`, `preview_type: AD`. Qualified contract: `src/tiktok-preview-reads.ts`; 30-day links. The advertiser's Upgraded Smart+ ads follow in the same list (`/smart_plus/ad/get/`, `smart_plus: true` on the entry), previewed with `POST /smart_plus/ad/preview/`, `preview_type: AD`, behind the same link-host check. |
+| TikTok | Filtered `/ad/get/`, then `POST /creative/ads_preview/create/`, `preview_type: AD`. Qualified contract: `src/tiktok-preview-reads.ts`; 30-day links. Smart+ ads follow in the list (`smart_plus: true`), previewed with `POST /smart_plus/ad/preview/`. |
 | Snapchat | Ads → account creative ownership → `GET /creatives/{id}/creative_preview`. [Documented browser preview](https://developers.snap.com/marketing-api/Ads-API/creatives): no login, 90-day lifetime. The link's own `expires_at` is returned, read as epoch seconds or milliseconds and required to lie ahead; the documentation does not name the unit, so the real shape is to be captured at the live check. |
 | LinkedIn | Account creatives `q=criteria` → `GET /rest/adPreviews?q=creative&creative=…&account=urn:li:sponsoredAccount:…`. [Documented](https://learn.microsoft.com/en-us/linkedin/marketing/integrations/ads/account-structure/ad-preview?view=li-lms-2026-10) iframe sources, placement/device metadata and expiry up to three hours. |
 | Reddit | Scoped `LIST_ADS`; `preview_url` works while `preview_expiry` is ahead. Pinned v3 OpenAPI. |
