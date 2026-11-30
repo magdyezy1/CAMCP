@@ -176,6 +176,9 @@ export function unlistedFlagRefusal(
   reviewId: string,
   e: unknown,
   again: () => JsonObject,
+  // Whether the review's idempotency key already holds a claim (lead review S1-2): then it may have been sent, and the bare refusal, which leads to the
+  // replay, is kept; "nothing was sent, prepare again" is said only of a review that was never claimed.
+  claimed: () => boolean = () => false,
 ): unknown {
   const flag = e instanceof MirrorError ? flagOfRefusal[e.code] : undefined;
   if (!flag) return e;
@@ -183,12 +186,12 @@ export function unlistedFlagRefusal(
     flag === 'confirmed'
       ? review.confirmed_required !== false
       : !Array.isArray(review.required_acknowledgements) || review.required_acknowledgements.includes(flag);
-  if (listed) return e;
+  if (listed || claimed()) return e;
   return new MirrorError(
     'REVIEW_CHANGED',
-    'The account’s approval rules changed after this review was prepared: it now needs ' +
+    'This review needs ' +
       flag +
-      ', which the review did not list. Nothing was sent. Prepare the same request again; the new review lists what it needs.',
+      ', which it did not list when it was prepared: what it needs changed since (the account’s approval rules, an owner switch or a spending cap another review used up). Nothing was sent. Prepare the same request again; the new review lists what it needs.',
     {
       review_id: reviewId,
       flag,
@@ -200,11 +203,17 @@ export function unlistedFlagRefusal(
   );
 }
 /** Runs a check of execute's acknowledgements, and refuses with `unlistedFlagRefusal` what the review did not list. */
-export function listedFlagsOnly<T>(review: JsonObject, reviewId: string, again: () => JsonObject, check: () => T): T {
+export function listedFlagsOnly<T>(
+  review: JsonObject,
+  reviewId: string,
+  again: () => JsonObject,
+  check: () => T,
+  claimed?: () => boolean,
+): T {
   try {
     return check();
   } catch (e) {
-    throw unlistedFlagRefusal(review, reviewId, e, again);
+    throw unlistedFlagRefusal(review, reviewId, e, again, claimed);
   }
 }
 const approverText = (mode: ApprovalMode) =>

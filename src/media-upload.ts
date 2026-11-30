@@ -1328,7 +1328,16 @@ export class MediaUploadService {
           {},
           400,
         ),
-        () => ({}),
+        // The review keeps no copy of the source (a link may be signed): the call names the account and the client adds the same source as before.
+        () => ({
+          next_call: {
+            tool: 'amcp_media',
+            arguments: {action: 'prepare', platform: p.platform, account_id: p.account_id},
+          },
+          source: 'Add the same file source to the call as before.',
+        }),
+        // A claim holds (a resume of a partly sent upload, or a retry of a sent one): the refusal that leads to the replay stays.
+        () => !!previous,
       );
     if (asked.confirmed !== true || (input.idempotency_key ?? input.review_id) !== input.review_id)
       fail(

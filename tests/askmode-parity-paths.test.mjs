@@ -203,6 +203,77 @@ test('e. a googleAds:mutate build: the switch turned on after prepare asks nothi
   }
 });
 
+// ----- S1-2 (lead review): a review that was already sent is never answered "nothing was sent, prepare again" -----
+const enable = n => ({
+  action: adGroupAction,
+  payload: {
+    operations: Array.from({length: n}, (_, i) => ({
+      update: {resource_name: at('adGroups', String(21 + i)), status: 'ENABLED'},
+      update_mask: 'status',
+    })),
+  },
+});
+const addGroups = (f, n) => {
+  for (let i = 1; i < n; i++)
+    f.row('ad_group', {resource_name: at('adGroups', String(21 + i)), name: 'Group', status: 'PAUSED', campaign});
+};
+const notStale = (r, writes, f) => {
+  assert.notEqual(r.error?.code, 'REVIEW_CHANGED', JSON.stringify(r).slice(0, 500));
+  assert.equal(f.writes.length, writes, 'no second write');
+};
+test('S1-2 single review: executed under never, then spending is saved, then the same execute is retried: not a not_sent answer, no second write, the flag replays', async () => {
+  const f = world({ask_mode: 'never'});
+  try {
+    const r = await f.prepare(enable(1).action, enable(1).payload);
+    assert.equal((await f.execute(r.data.review_id)).success, true);
+    assert.equal(f.writes.length, 1);
+    f.policy({ask_mode: 'spending'});
+    notStale(await f.execute(r.data.review_id), 1, f);
+    const replay = await f.execute(r.data.review_id, {confirmed: true, spend_change_confirmed: true});
+    assert.equal(replay.data?.replayed, true, JSON.stringify(replay).slice(0, 400));
+    assert.equal(f.writes.length, 1);
+  } finally {
+    f.close();
+  }
+});
+test('S1-2 group: executed under never, then every_change is saved, then the same execute is retried: not a not_sent answer, no second write', async () => {
+  const f = world({ask_mode: 'never'});
+  try {
+    addGroups(f, 30);
+    const r = await f.prepare(enable(30).action, enable(30).payload);
+    assert.equal((await f.execute(r.data.review_id)).success, true);
+    const sent = f.writes.length;
+    f.policy({ask_mode: 'every_change'});
+    notStale(await f.execute(r.data.review_id), sent, f);
+    assert.equal(
+      (await f.execute(r.data.review_id, {confirmed: true, spend_change_confirmed: true})).data?.replayed,
+      true,
+    );
+    assert.equal(f.writes.length, sent);
+  } finally {
+    f.close();
+  }
+});
+
+test('S2-1 the stale-review remedy says to prepare again with next_call, and never to send this review again', async () => {
+  const f = world({ask_mode: 'never', require_destructive_confirmation: false});
+  try {
+    const r = await f.prepare(linkAction, removeLink);
+    f.policy({ask_mode: 'never', require_destructive_confirmation: true});
+    const refused = await f.execute(r.data.review_id);
+    stale(refused, 'destructive_confirmed');
+    assert.match(refused.error.remedy.action, /Prepare the same request again/);
+    assert.match(refused.error.remedy.action, /details\.next_call/);
+    assert.match(refused.error.remedy.action, /Do not send this review again/);
+    assert.doesNotMatch(refused.error.remedy.action, /Inspect state hashes/);
+    assert.equal(refused.error.remedy.mutation_retry_safe, false);
+    // The message names what changed without claiming the rules did.
+    assert.doesNotMatch(refused.error.message, /approval rules changed/);
+  } finally {
+    f.close();
+  }
+});
+
 // ----- a plan: execute_next and run -----
 const step = (id, args) => ({
   id,
@@ -247,6 +318,36 @@ test('a. execute_next with the switch turned on after prepare_next: REVIEW_CHANG
     assert.equal(await stepStatus(p, 'remove_link'), 'pending');
   } finally {
     f.close();
+  }
+});
+test('S2-2 execute_next: a stricter ask_mode saved after prepare_next is REVIEW_CHANGED naming confirmed, nothing sent; a step prepared under every_change keeps its plain refusal', async () => {
+  const f = world({ask_mode: 'never'});
+  try {
+    const p = await plan(f);
+    const prepared = await p.call({action: 'prepare_next', id: p.id});
+    assert.equal(prepared.success, true, JSON.stringify(prepared).slice(0, 900));
+    f.policy({ask_mode: 'every_change'});
+    const out = await p.call({...prepared.data.next_call.arguments});
+    assert.equal(out.success, false, JSON.stringify(out).slice(0, 600));
+    assert.equal(out.error?.code, 'REVIEW_CHANGED', JSON.stringify(out).slice(0, 900));
+    assert.equal(out.error.details.flag, 'confirmed');
+    assert.equal(out.error.details.next_call?.arguments?.action, 'prepare_next');
+    assert.equal(f.writes.length, 0);
+  } finally {
+    f.close();
+  }
+  const g = world({ask_mode: 'every_change'});
+  try {
+    const p = await plan(g);
+    const prepared = await p.call({action: 'prepare_next', id: p.id});
+    assert.equal(prepared.success, true, JSON.stringify(prepared).slice(0, 900));
+    const {confirmed: _asked, ...bare} = prepared.data.next_call.arguments;
+    const out = await p.call(bare);
+    assert.equal(out.success, false);
+    assert.notEqual(out.error?.code, 'REVIEW_CHANGED', 'a flag the review listed is not a stale review');
+    assert.equal(g.writes.length, 0);
+  } finally {
+    g.close();
   }
 });
 test('b. run over a review that was ready before the switch was turned on: nothing sent, the step is prepared again and stops for destructive_confirmed', async () => {
@@ -340,6 +441,33 @@ test('c. amcp_media execute: a stricter ask_mode saved after prepare is REVIEW_C
     assert.equal((await f.execute(r.data.review_id, {confirmed: true})).success, true);
   } finally {
     f.store.close();
+  }
+});
+test('S1-2 media: an upload executed under never, then every_change is saved, then retried: not a not_sent answer and no second upload; and the stale answer carries a next_call', async () => {
+  const f = media();
+  try {
+    const r = await f.prepare();
+    assert.equal((await f.execute(r.data.review_id)).success, true);
+    assert.equal(f.uploads.length, 1);
+    f.mode('every_change');
+    const retry = await f.execute(r.data.review_id);
+    assert.notEqual(retry.error?.code, 'REVIEW_CHANGED', JSON.stringify(retry).slice(0, 500));
+    assert.equal(f.uploads.length, 1);
+    assert.equal((await f.execute(r.data.review_id, {confirmed: true})).data?.replayed, true);
+    assert.equal(f.uploads.length, 1);
+  } finally {
+    f.store.close();
+  }
+  const g = media();
+  try {
+    const r = await g.prepare();
+    g.mode('every_change');
+    const refused = await g.execute(r.data.review_id);
+    stale(refused, 'confirmed');
+    assert.equal(refused.error.details.next_call?.arguments?.action, 'prepare');
+    assert.equal(g.uploads.length, 0);
+  } finally {
+    g.store.close();
   }
 });
 test('c. amcp_media execute: a review prepared under every_change still refuses a missing confirmed with CONFIRMATION_REQUIRED', async () => {

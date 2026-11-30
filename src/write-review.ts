@@ -68,6 +68,7 @@ import {
   type WriteOrigin,
 } from './write-records.js';
 import {planStepNaming} from './write-record-repository.js';
+import {writeClaimed} from './job-repository.js';
 import {optional} from './workspace-core.js';
 import {actionHandler, type ActionTable, type ToolContext} from './tool-actions.js';
 import {WriteReconciler, findCreated} from './write-reconciliation.js';
@@ -1041,7 +1042,14 @@ export class WriteReviewService {
     );
     // r25-askmode-parity: as a review's own execute, a flag the part did not list is a stale review (the group's `confirmed` is the group's, checked
     // there). The call that prepares it again is the group's, which the group adds (src/write-groups.ts), never the part's own.
-    const listedOnly = <T>(check: () => T): T => listedFlagsOnly(review, reviewId, () => ({}), check);
+    const listedOnly = <T>(check: () => T): T =>
+      listedFlagsOnly(
+        review,
+        reviewId,
+        () => ({}),
+        check,
+        () => writeClaimed(this.store, actor.tenantId, reviewId),
+      );
     listedOnly(() =>
       authorizeExecution(
         actor,
@@ -1695,7 +1703,13 @@ export class WriteReviewService {
     // PAUSED then and reads otherwise now is stopped at the state check in `submit` (STATE_CHANGED), before anything is claimed or sent.
     // r25-askmode-parity: an acknowledgement this review did not list is a stale review, never a bare missing flag (every check below that asks for one).
     const listedOnly = <T>(check: () => T): T =>
-      listedFlagsOnly(review, input.review_id, () => this.again(actor, review), check);
+      listedFlagsOnly(
+        review,
+        input.review_id,
+        () => this.again(actor, review),
+        check,
+        () => writeClaimed(this.store, actor.tenantId, input.review_id),
+      );
     listedOnly(() => authorizeExecution(actor, plan, {...input, dry_run: false}, this.policy, true, review.state));
     assertWritesNotPaused(this.store, actor.tenantId, pauseEffect(plan));
     if (review.creative_edit_confirmed === true && input.creative_edit_confirmed !== true)

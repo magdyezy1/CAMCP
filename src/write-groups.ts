@@ -182,6 +182,10 @@ export class WriteGroups {
       ...(Object.keys(approved).length ? {add_after_user_approval: approved} : {}),
     };
   }
+  /** Whether the group, or any of its parts, holds a claim: something may have been sent, so "nothing was sent" is never said of it (r25-askmode-parity, lead review S1-2). */
+  private sent(actor: Actor, id: string, group: JsonObject): boolean {
+    return [id, ...(group.parts as string[])].some(key => writeClaimed(this.store, actor.tenantId, key));
+  }
   group(actor: Actor, id: unknown): JsonObject | undefined {
     if (typeof id !== 'string') return undefined;
     const row = this.store.db
@@ -509,6 +513,7 @@ export class WriteGroups {
           group.prepare_input
             ? {next_call: {tool: 'amcp_write', arguments: {action: 'prepare', ...group.prepare_input}}}
             : {},
+        () => this.sent(actor, id, group),
       );
     const flags = {
       ...(input.spend_change_confirmed !== undefined ? {spend_change_confirmed: input.spend_change_confirmed} : {}),
@@ -661,6 +666,7 @@ export class WriteGroups {
             {exceeded: together.exceeded, group: true},
           ),
           () => sendAgain('unsubmitted'),
+          () => this.sent(actor, id, group),
         );
       // WRT-09 (owner decision P5, always on): beyond a cap, only the workspace owner executes, or
       // approves the group on the website. A group kept before groups recorded their acknowledgements counts as having
@@ -770,7 +776,11 @@ export class WriteGroups {
         // request. The group is prepared again whole, with the call it was prepared by (none for a group kept before
         // groups recorded theirs, which then names no call rather than a part's). So is a part refused as a repeat of a create
         // that completed after the group was prepared (r25-mf-groups, audit finding 1): the group prepared again carries the warning.
-        if (['STATE_CHANGED', 'DUPLICATE_OF_COMPLETED_WRITE'].includes(failure.error.code)) {
+        if (
+          ['STATE_CHANGED', 'DUPLICATE_OF_COMPLETED_WRITE'].includes(failure.error.code) ||
+          // r25-askmode-parity (lead review S3-2): a part that needs a flag it did not list, found when it is sent, is the group's to prepare again.
+          (failure.error.code === 'REVIEW_CHANGED' && failure.error.details.reason === 'approval_rules_changed')
+        ) {
           delete details.next_call;
           Object.assign(details, sendAgain('unsubmitted'));
         }
