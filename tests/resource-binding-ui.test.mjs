@@ -237,3 +237,14 @@ test('r25-catalog-live-fixes finding 7: the administrator loads the login’s Bu
   g.run('session.administrator=false');
   assert.doesNotMatch(manage(g, []), /data-load-centers/);
 });
+
+test('r25-catalog-live-fixes finding 8: a real owner (administrator false, workspace role owner) sees the binding form and the Business Center picker; a viewer does not', () => {
+  const owner = fixture();
+  owner.run("session.administrator=false;session.workspaceRole='owner'");
+  const html = manage(owner, []);
+  assert.match(html, /data-save-binding/);
+  assert.match(html, /data-load-centers/);
+  const viewer = fixture();
+  viewer.run("session.administrator=false;session.workspaceRole='viewer'");
+  assert.doesNotMatch(manage(viewer, []), /data-save-binding|data-load-centers/);
+});
