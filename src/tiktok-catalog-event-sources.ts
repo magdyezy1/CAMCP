@@ -1,3 +1,4 @@
+import type {ReviewedFamily} from './reviewed-family.js';
 import type {JsonObject} from './types.js';
 import {
   catalogFamily,
@@ -11,7 +12,7 @@ import {
   type Route,
 } from './tiktok-catalog-kit.js';
 import {tiktokCatalogIdPattern} from './tiktok-catalog-scope.js';
-import {fail} from './family-kit.js';
+import {defineFamily, fail} from './family-kit.js';
 
 /**
  * TikTok catalog event sources: bind and unbind a website pixel or a mobile app to a catalog (r25-m4b-catalogs, stage B).
@@ -171,14 +172,16 @@ function route(kind: 'bind' | 'unbind'): Route {
   };
 }
 
-export const tiktokCatalogEventSourceFamily = catalogFamily({
-  name: 'tiktok_catalog_event_sources',
-  module: 'src/tiktok-catalog-event-sources.ts',
-  tests: ['tests/tiktok-catalog-event-sources.test.mjs'],
-  code,
-  roles,
-  routes: {
-    '/v1.3/catalog/eventsource/bind/': route('bind'),
-    '/v1.3/catalog/eventsource/unbind/': route('unbind'),
-  },
-});
+export const tiktokCatalogEventSourceFamily: ReviewedFamily = defineFamily(
+  catalogFamily({
+    name: 'tiktok_catalog_event_sources',
+    module: 'src/tiktok-catalog-event-sources.ts',
+    tests: ['tests/tiktok-catalog-event-sources.test.mjs'],
+    code,
+    roles,
+    routes: {
+      '/v1.3/catalog/eventsource/bind/': route('bind'),
+      '/v1.3/catalog/eventsource/unbind/': route('unbind'),
+    },
+  }),
+);

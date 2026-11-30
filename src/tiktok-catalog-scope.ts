@@ -1,6 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import {MirrorError} from './errors.js';
-import {scopeKey} from './security.js';
+import {sha256} from './security.js';
 import type {ResourceBindingHooks} from './provider-adapter.js';
 import type {Store} from './store.js';
 import type {Actor, CompiledRequest, Connection, JsonObject} from './types.js';
@@ -36,7 +36,7 @@ export interface TiktokCatalogBinding {
 }
 
 const bindingId = (connection: string, account: string, bc: string, catalog: string) =>
-  scopeKey('tiktok-catalog', connection, account, bc, catalog);
+  sha256(JSON.stringify(['tiktok-catalog', connection, account, bc, catalog]));
 function invalid(message: string, details: JsonObject = {}): never {
   throw new MirrorError('INVALID_ARGUMENT', message, details, 400);
 }

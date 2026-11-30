@@ -18,7 +18,7 @@ long its documents are kept. Code reads and writes a kind through a repository b
 (`store.repo(kind, workspace)`) or, for a service record, to its reserved partition (`store.serviceRepo(kind)`), so
 one workspace can never read, change or delete another workspace’s documents through it.
 
-95 kinds are declared: 87 belong to a workspace and 8 to the service.
+96 kinds are declared: 88 belong to a workspace and 8 to the service.
 
 ## Retention
 
@@ -37,7 +37,7 @@ encrypted backups) expire on their own schedule; see docs/OPERATIONS.md, "Accoun
 | Fixed period | 6 | Deleted a fixed number of days after its clock field. |
 | Owner opt-in | 1 | Deleted only after a period the workspace owner opts in to; kept otherwise. |
 | Rewritten in place | 6 | One small document per key, rewritten in place: it does not grow. |
-| While the workspace exists | 52 | Kept while the workspace exists; deleted when its account and workspace are erased. |
+| While the workspace exists | 53 | Kept while the workspace exists; deleted when its account and workspace are erased. |
 | With the deployment | 2 | Kept with the deployment: needed to re-apply erasures to a restored copy or to recognise the volume. |
 
 ### The hourly report cleanup
@@ -64,7 +64,7 @@ workspace's audit, with counts per kind.
 ### What follows a person, a login or a backup
 
 - **Account erasure** also deletes, in other workspaces, the documents that belong to the erased person: `mcp_task`, `member_access_set`, `member_grant`, `monitor_notice`, `monitor_subscription`, `workspace_invite`.
-- **A local disconnect** deletes the documents read through the login: `account_metadata`, `conditional_program_observation`, `connection_health`, `decision_report`, `microsoft_report`, `oauth_progress`, `overview_report`, `readiness`, `report_incident`, `website_assets`, `website_connection`.
+- **A local disconnect** deletes the documents read through the login: `account_metadata`, `conditional_program_observation`, `connection_health`, `decision_report`, `microsoft_report`, `oauth_progress`, `overview_report`, `readiness`, `report_incident`, `tiktok_catalog_binding`, `website_assets`, `website_connection`.
 - **Encrypted backups** leave out: `media_source`, `media_variant`, `retained_media_source` (website uploads), `upload_session`.
 
 ## Workspace kinds
@@ -141,6 +141,7 @@ workspace's audit, with counts per kind.
 | `sheets_destination` | A saved Google Sheets destination. | **While the workspace exists**. | `src/google-sheets.ts` | 1 |  |
 | `spend_policy` | An owner spending policy of an account; the document id is the account's policy key. | **While the workspace exists**. | `src/spend-policy.ts` | 1 |  |
 | `spend_reservation` | A reviewed write's reservation against a daily spending limit. | **Fixed period** (2 days after `day`, by the hourly report cleanup). Readable only on its own UTC day; deleted by the hourly cleanup once older than two days, or when its write is released. | `src/spend-policy.ts` | 1 | Store contract: `day` string, `policy_id` string? |
+| `tiktok_catalog_binding` | A TikTok Business Center, or one catalog of it, that an administrator (or the receipt of a catalog AMCP created) bound to an advertiser on one login (r25-m4b-catalogs). | **While the workspace exists**. Kept while the workspace and the login exist, until an administrator removes the binding. | `src/tiktok-catalog-scope.ts` | 1 | Store contract: `connection_id` string, `account_id` string, `bc_id` string, `catalog_id` string; Deleted with its login (`connection_id`) |
 | `tiktok_report_run` | A TikTok report task bound to its review. | **Expires** (`expires_at` reached, by the maintenance timer, once a minute). Deleted by the maintenance timer once expired. | `src/tiktok-report-jobs.ts` | 1 | Store contract: `expires_at` number |
 | `upload_session` | An encrypted chunked-upload session. | **Expires** (`expires_at` reached, by the media cleanup timer). Deleted by the media cleanup once expired. | `src/store.ts` | 1 | Store contract: `secret` string, `expires_at` number; Left out of backups; Indexes: `media_documents_by_kind` |
 | `website_assets` | The assets a login can select, as its last discovery listed them; the document id is the connection id. | **While the workspace exists**. Kept while the workspace and the login exist. | `server/website-connections.ts` | 1 | Deleted with its login (document id) |

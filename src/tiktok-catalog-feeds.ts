@@ -15,7 +15,8 @@ import {
   type Route,
 } from './tiktok-catalog-kit.js';
 import {tiktokCatalogIdPattern} from './tiktok-catalog-scope.js';
-import {fail} from './family-kit.js';
+import type {ReviewedFamily} from './reviewed-family.js';
+import {defineFamily, fail} from './family-kit.js';
 
 /**
  * TikTok catalog feeds: create, update, switch the schedule and delete (r25-m4b-catalogs, stage D). Pages read 2026-11-29
@@ -385,11 +386,13 @@ export function tiktokFeedCreated(plan: CompiledRequest, read_: StateReadBuilder
   });
 }
 
-export const tiktokCatalogFeedFamily = catalogFamily({
-  name: 'tiktok_catalog_feeds',
-  module: 'src/tiktok-catalog-feeds.ts',
-  tests: ['tests/tiktok-catalog-feeds.test.mjs'],
-  code,
-  roles,
-  routes,
-});
+export const tiktokCatalogFeedFamily: ReviewedFamily = defineFamily(
+  catalogFamily({
+    name: 'tiktok_catalog_feeds',
+    module: 'src/tiktok-catalog-feeds.ts',
+    tests: ['tests/tiktok-catalog-feeds.test.mjs'],
+    code,
+    roles,
+    routes,
+  }),
+);

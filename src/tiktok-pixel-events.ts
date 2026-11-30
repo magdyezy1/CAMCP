@@ -1,6 +1,7 @@
+import type {ReviewedFamily} from './reviewed-family.js';
 import type {JsonObject} from './types.js';
 import {catalogFamily, invalid, obj, same, unverified, type Role, type Route} from './tiktok-catalog-kit.js';
-import {fail} from './family-kit.js';
+import {defineFamily, fail} from './family-kit.js';
 
 /**
  * TikTok pixel events: create, update and delete a pixel's rule-based event (r25-m4b-catalogs, stage F; owner scope addition
@@ -424,14 +425,16 @@ const routes: Record<string, Route> = {
   },
 };
 
-export const tiktokPixelEventFamily = catalogFamily({
-  name: 'tiktok_pixel_events',
-  module: 'src/tiktok-pixel-events.ts',
-  tests: ['tests/tiktok-pixel-events.test.mjs'],
-  code,
-  roles,
-  routes,
-  advertiserScoped: true,
-  retryReadAfterMs: 14400000,
-  verifyEveryTime: true,
-});
+export const tiktokPixelEventFamily: ReviewedFamily = defineFamily(
+  catalogFamily({
+    name: 'tiktok_pixel_events',
+    module: 'src/tiktok-pixel-events.ts',
+    tests: ['tests/tiktok-pixel-events.test.mjs'],
+    code,
+    roles,
+    routes,
+    advertiserScoped: true,
+    retryReadAfterMs: 14400000,
+    verifyEveryTime: true,
+  }),
+);

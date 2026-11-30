@@ -1,7 +1,8 @@
+import type {ReviewedFamily} from './reviewed-family.js';
 import type {JsonObject} from './types.js';
 import {catalogFamily, checkIds, invalid, obj, unverified, type Role, type Route} from './tiktok-catalog-kit.js';
 import {tiktokCatalogIdPattern} from './tiktok-catalog-scope.js';
-import {fail} from './family-kit.js';
+import {defineFamily, fail} from './family-kit.js';
 
 /**
  * Migrating a catalog of an ad account into a Business Center (r25-m4b-catalogs, stage B). Page read 2026-11-29 on
@@ -99,12 +100,14 @@ const routes: Record<string, Route> = {
     bindsReceipt: (b: JsonObject) => ({catalog_id: String(b.catalog_id)}),
   },
 };
-export const tiktokCatalogMigrationFamily = catalogFamily({
-  name: 'tiktok_catalog_migrations',
-  module: 'src/tiktok-catalog-migrations.ts',
-  tests: ['tests/tiktok-catalog-migrations.test.mjs'],
-  code,
-  roles,
-  routes,
-  bcOnly: () => true,
-});
+export const tiktokCatalogMigrationFamily: ReviewedFamily = defineFamily(
+  catalogFamily({
+    name: 'tiktok_catalog_migrations',
+    module: 'src/tiktok-catalog-migrations.ts',
+    tests: ['tests/tiktok-catalog-migrations.test.mjs'],
+    code,
+    roles,
+    routes,
+    bcOnly: () => true,
+  }),
+);

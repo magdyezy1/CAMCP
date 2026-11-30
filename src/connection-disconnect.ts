@@ -82,6 +82,7 @@ export const disconnectedKinds = [
   'overview_report',
   'readiness',
   'report_incident',
+  'tiktok_catalog_binding',
   'website_assets',
   'website_connection',
 ] as const;
@@ -136,6 +137,8 @@ export function disconnectLocalConnection(
       // Account names read live, readiness evidence and the login's connect progress describe only this login (CON-05).
       metadata = store.repo('account_metadata', tenant).deleteBy('connection_id', id),
       readiness = store.repo('readiness', tenant).deleteBy('connection_id', id),
+      // The Business Center and catalog bindings of this login go with it (r25-m4b-catalogs).
+      catalogBindings = store.repo('tiktok_catalog_binding', tenant).deleteBy('connection_id', id),
       progress = store.repo('oauth_progress', tenant).deleteBy('connectionId', id);
     deleteConnectionRow(store, tenant, id);
     const receipt = {
@@ -151,6 +154,7 @@ export function disconnectLocalConnection(
         ...(observations ? {program_observations: observations} : {}),
         ...(metadata ? {account_metadata: metadata} : {}),
         ...(readiness ? {readiness_records: readiness} : {}),
+        ...(catalogBindings ? {catalog_bindings: catalogBindings} : {}),
         ...(progress ? {connect_progress: progress} : {}),
       },
       ...(revocation

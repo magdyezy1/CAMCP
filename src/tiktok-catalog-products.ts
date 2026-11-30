@@ -1,3 +1,4 @@
+import type {ReviewedFamily} from './reviewed-family.js';
 import type {JsonObject} from './types.js';
 import {
   catalogFamily,
@@ -11,7 +12,7 @@ import {
   type Route,
 } from './tiktok-catalog-kit.js';
 import {tiktokCatalogIdPattern} from './tiktok-catalog-scope.js';
-import {fail} from './family-kit.js';
+import {defineFamily, fail} from './family-kit.js';
 import {sha256, stable} from './security.js';
 
 /**
@@ -383,13 +384,15 @@ const routes: Record<string, Route> = {
   },
 };
 
-export const tiktokCatalogProductFamily = catalogFamily({
-  name: 'tiktok_catalog_products',
-  module: 'src/tiktok-catalog-products.ts',
-  tests: ['tests/tiktok-catalog-products.test.mjs'],
-  code,
-  roles,
-  routes,
-  retryReadAfterMs: 5000,
-  verifyEveryTime: true,
-});
+export const tiktokCatalogProductFamily: ReviewedFamily = defineFamily(
+  catalogFamily({
+    name: 'tiktok_catalog_products',
+    module: 'src/tiktok-catalog-products.ts',
+    tests: ['tests/tiktok-catalog-products.test.mjs'],
+    code,
+    roles,
+    routes,
+    retryReadAfterMs: 5000,
+    verifyEveryTime: true,
+  }),
+);

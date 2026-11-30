@@ -15,7 +15,8 @@ import {
   type Route,
 } from './tiktok-catalog-kit.js';
 import {tiktokCatalogIdPattern} from './tiktok-catalog-scope.js';
-import {fail} from './family-kit.js';
+import type {ReviewedFamily} from './reviewed-family.js';
+import {defineFamily, fail} from './family-kit.js';
 
 /**
  * TikTok product sets: create by conditions, update and delete (r25-m4b-catalogs, stage C). Pages read 2026-11-29 on
@@ -393,11 +394,13 @@ export function tiktokSetCreated(plan: CompiledRequest, read_: StateReadBuilder,
   });
 }
 
-export const tiktokCatalogSetFamily = catalogFamily({
-  name: 'tiktok_catalog_sets',
-  module: 'src/tiktok-catalog-sets.ts',
-  tests: ['tests/tiktok-catalog-sets.test.mjs'],
-  code,
-  roles,
-  routes,
-});
+export const tiktokCatalogSetFamily: ReviewedFamily = defineFamily(
+  catalogFamily({
+    name: 'tiktok_catalog_sets',
+    module: 'src/tiktok-catalog-sets.ts',
+    tests: ['tests/tiktok-catalog-sets.test.mjs'],
+    code,
+    roles,
+    routes,
+  }),
+);

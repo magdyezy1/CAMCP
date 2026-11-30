@@ -1,3 +1,4 @@
+import type {ReviewedFamily} from './reviewed-family.js';
 import type {JsonObject} from './types.js';
 import {
   catalogFamily,
@@ -11,7 +12,7 @@ import {
   type Route,
 } from './tiktok-catalog-kit.js';
 import {tiktokCatalogIdPattern} from './tiktok-catalog-scope.js';
-import {fail} from './family-kit.js';
+import {defineFamily, fail} from './family-kit.js';
 
 /**
  * TikTok catalog videos: upload by a CSV file URL and delete one (r25-m4b-catalogs, stage E). Pages read 2026-11-29 on
@@ -207,13 +208,15 @@ const routes: Record<string, Route> = {
   },
 };
 
-export const tiktokCatalogVideoFamily = catalogFamily({
-  name: 'tiktok_catalog_videos',
-  module: 'src/tiktok-catalog-videos.ts',
-  tests: ['tests/tiktok-catalog-videos.test.mjs'],
-  code,
-  roles,
-  routes,
-  retryReadAfterMs: 5000,
-  verifyEveryTime: true,
-});
+export const tiktokCatalogVideoFamily: ReviewedFamily = defineFamily(
+  catalogFamily({
+    name: 'tiktok_catalog_videos',
+    module: 'src/tiktok-catalog-videos.ts',
+    tests: ['tests/tiktok-catalog-videos.test.mjs'],
+    code,
+    roles,
+    routes,
+    retryReadAfterMs: 5000,
+    verifyEveryTime: true,
+  }),
+);

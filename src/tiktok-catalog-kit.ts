@@ -1,10 +1,9 @@
 import type {CompiledRequest, Connection, DeclaredOperation, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
-import type {ReviewedFamily} from './reviewed-family.js';
 import type {Store} from './store.js';
 import type {CreatedLookup, CreatedLookupContext, StateReadBuilder} from './provider-adapter.js';
 import {assertNoMethodOverride} from './write-common.js';
-import {defineFamily, fail, stateReadOf} from './family-kit.js';
+import {fail, stateReadOf, type FamilyDeclaration} from './family-kit.js';
 import {
   auditTiktokCatalogBinding,
   authorizeTiktokCatalog,
@@ -101,8 +100,8 @@ export function checkIds(b: JsonObject, code: string, catalog = true): void {
     invalid(code, 'catalog_id', 'catalog_id must be the catalog ID from /catalog/get/.');
 }
 
-/** The reviewed family of a spec. */
-export function catalogFamily(spec: Spec): ReviewedFamily {
+/** The declaration of a spec's family: its module passes it to defineFamily. */
+export function catalogFamily(spec: Spec): FamilyDeclaration {
   const route = (p: CompiledRequest): Route | undefined =>
     p.gateway === gateway && p.method === 'POST' && !p.specialTransport && Object.hasOwn(spec.routes, p.path)
       ? spec.routes[p.path]
@@ -149,7 +148,7 @@ export function catalogFamily(spec: Spec): ReviewedFamily {
     const targets = state && r.targets ? r.targets(body(p), states(state)) : [];
     return {operation: r.operation, entity: r.entity, ...(targets.length ? {targets} : {})};
   }
-  return defineFamily({
+  return {
     name: spec.name,
     files: [spec.module, spec.tests],
     kind: p => route(p)?.kind,
@@ -214,7 +213,7 @@ export function catalogFamily(spec: Spec): ReviewedFamily {
     ...(spec.retryReadAfterMs ? {retryReadAfterMs: spec.retryReadAfterMs} : {}),
     ...(spec.verifyEveryTime ? {verifyEveryTime: true} : {}),
     exemptFromSpendTextMatch: true,
-  });
+  };
 }
 
 /**
