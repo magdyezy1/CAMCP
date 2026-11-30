@@ -47,6 +47,16 @@ export function retried(attempt: () => void, retry: Retry = {}) {
       (retry.sleep ?? sleepFor)(retryDelay * (tries + 1));
     }
 }
+/** Renames freshly written test setup: another program may hold the folder for a moment, so EPERM/EBUSY/EACCES are tried again (20 tries, 50 ms apart). */
+export function renamedSetup(from: string, to: string, rename = fs.renameSync, sleep = sleepFor) {
+  for (let tries = 1; ; tries++)
+    try {
+      return rename(from, to);
+    } catch (error) {
+      if (tries >= 20 || !['EPERM', 'EBUSY', 'EACCES'].includes(codeOf(error))) throw error;
+      sleep(50);
+    }
+}
 const leftBehind = (kind: string, entry: string, error: unknown, retry: Pick<Retry, 'warn'>) =>
   (retry.warn ?? ((message: string) => process.emitWarning(message)))(
     'Left temporary test ' + kind + ' ' + entry + ' in place: ' + (error as Error).message,
