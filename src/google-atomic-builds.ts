@@ -1,5 +1,5 @@
 import {MirrorError} from './errors.js';
-import {parentReading, validateGooglePausedParents} from './google-paused-parents.js';
+import {narrowingExempt, parentReading, validateGooglePausedParents} from './google-paused-parents.js';
 import {refuseShoppingLanguage, validateGoogleTargetingState} from './google-targeting-writes.js';
 import type {
   Classify,
@@ -45,6 +45,9 @@ import {
 } from './google-build-trees.js';
 import {isValidateOnlyKey, validateOnlySentence, type TreeNode} from './google-tree.js';
 import {googleStateReads} from './google-state-reads.js';
+import {normalizeAccount} from './account-id.js';
+import {googleAdsCustomers} from './google-version.js';
+import type {CreatedLookup, CreatedLookupContext, StateReadBuilder} from './provider-adapter.js';
 import {
   groupEditExpected,
   groupEditImpact,
@@ -710,9 +713,11 @@ function editNeedsSpend(ops: EditOp[], state: readonly unknown[]): boolean {
  */
 function buildServesAtOnce(ops: Op[], state: readonly unknown[]): boolean {
   const rows = stateRows(state),
+    // The review S1-1: a positive criterion of a campaign or of an ad group serves as soon as it exists, whatever its status says, unless its parent reads
+    // PAUSED; only a negative one narrows delivery (googleTargetingWidens, the rule of the one-service route).
     startsLive = (op: Op) =>
       op.create.status === 'ENABLED' ||
-      (op.type.kind === 'adGroupCriteria' && op.create.status === undefined && op.create.negative !== true);
+      (['adGroupCriteria', 'campaignCriteria'].includes(op.type.kind) && op.create.negative !== true);
   const parentLive = (ref: unknown): boolean => {
     if (typeof ref !== 'string') return true;
     const own = ops.find(o => o.temp === ref);
@@ -1432,17 +1437,28 @@ export function googleAtomicActivates(plan: CompiledRequest, before?: unknown): 
   const rows = (Array.isArray(before) ? before : [])
     .flatMap(s => (object(s) && Array.isArray(s.results) ? s.results : []))
     .map(r => snakeKeys(r) as JsonObject);
+  // The same for a positive criterion of an EXISTING campaign (the review S1-1): it counts unless that campaign reads PAUSED.
   return ops.some(op => {
-    const group = op.create.ad_group;
-    if (op.type.kind !== 'adGroupCriteria' || op.create.status !== undefined || op.create.negative === true)
+    const criterion = op.type.kind === 'adGroupCriteria' || op.type.kind === 'campaignCriteria';
+    if (!criterion || op.create.negative === true || (op.create.status !== undefined && op.create.status !== 'ENABLED'))
       return false;
-    if (typeof group !== 'string' || /\/-\d+$/.test(group)) return false;
-    const row = rows.find(r => object(r.ad_group) && r.ad_group.resource_name === group);
+    const campaignLevel = op.type.kind === 'campaignCriteria',
+      parent = campaignLevel ? op.create.campaign : op.create.ad_group;
+    if (typeof parent !== 'string' || /\/-\d+$/.test(parent)) return false;
+    const row = rows.find(
+      r =>
+        object(campaignLevel ? r.campaign : r.ad_group) &&
+        (campaignLevel ? r.campaign : r.ad_group)!.resource_name === parent,
+    );
     return (
-      parentReading([
-        object(row?.ad_group) ? row.ad_group.status : undefined,
-        object(row?.campaign) ? row.campaign.status : undefined,
-      ]) !== 'paused'
+      parentReading(
+        campaignLevel
+          ? [object(row?.campaign) ? row.campaign.status : undefined]
+          : [
+              object(row?.ad_group) ? row.ad_group.status : undefined,
+              object(row?.campaign) ? row.campaign.status : undefined,
+            ],
+      ) !== 'paused'
     );
   });
 }
@@ -1457,7 +1473,12 @@ export function googleAtomicNeedsSpend(plan: CompiledRequest, state?: readonly u
     const own = groupEdit(plan);
     if (own) return groupEditServes(own, state);
     const edits = editOperations(plan);
-    return edits ? editNeedsSpend(edits, state) : buildServesAtOnce(operations(plan), state);
+    if (edits) return editNeedsSpend(edits, state);
+    const ops = operations(plan);
+    // The owner's rollback switch (WRT-07 Stage D, r25-field-pausedspend), as the one-service route reads it: with it off, every criterion asks (S2-1).
+    if (!narrowingExempt() && ops.some(op => op.type.kind === 'campaignCriteria' || op.type.kind === 'adGroupCriteria'))
+      return true;
+    return buildServesAtOnce(ops, state);
   } catch {
     return true;
   }
@@ -1472,7 +1493,81 @@ export function googleAtomicDestructive(plan: CompiledRequest): boolean {
     return false;
   }
 }
-/** The budgets a build creates, in micros, for the owner's spending caps. */
+/**
+ * The lookup of an uncertain edit build (R2.5 M5, the lead review S2-3), on the build's own read-back: the fields it sent, read as the read-back reads them.
+ * Every operation reads as sent (a removal as REMOVED): applied. Every operation reads as the review read it before: not applied. Anything else, and an edit
+ * whose fields were already as sent, settles nothing, so reconcile never calls a half-applied or changed state either. A build is all or nothing, so the whole
+ * set agreeing is the whole build.
+ */
+export function googleEditLookup(
+  plan: CompiledRequest,
+  read: StateReadBuilder,
+  context?: CreatedLookupContext,
+): CreatedLookup | undefined {
+  let edits: EditOp[] | undefined;
+  try {
+    edits = editOperations(plan);
+  } catch {
+    return undefined;
+  }
+  if (!edits) return undefined;
+  const ops = edits,
+    id = normalizeAccount(plan.gateway, plan.accountId!),
+    kinds = editKinds.filter(k => ops.some(o => o.type.kind === k)),
+    before = stateRows(context?.state ?? []);
+  const query = (kind: string) => {
+    const mine = ops.filter(o => o.type.kind === kind),
+      resource = mine[0]!.type.resource,
+      fields = new Set([
+        resource + '.resource_name',
+        resource + '.status',
+        ...mine.flatMap(o => (o.mode === 'update' ? leafValues(o.record).map(([f]) => resource + '.' + f) : [])),
+      ]);
+    return (
+      'SELECT ' +
+      [...fields].join(', ') +
+      ' FROM ' +
+      resource +
+      ' WHERE ' +
+      resource +
+      '.resource_name IN (' +
+      mine.map(o => "'" + o.name + "'").join(', ') +
+      ')'
+    );
+  };
+  const value = (row: JsonObject | undefined, path: string): unknown =>
+      path.split('.').reduce<unknown>((v, k) => (object(v) ? v[k] : undefined), row),
+    same = (a: unknown, b: unknown) =>
+      (a !== undefined && JSON.stringify(a) === JSON.stringify(b)) ||
+      (a !== undefined && b !== undefined && String(a) === String(b)),
+    stateOf = (op: EditOp, row: JsonObject | undefined, held: JsonObject | undefined, mode: 'sent' | 'before') =>
+      op.mode === 'remove'
+        ? mode === 'sent'
+          ? row?.status === 'REMOVED'
+          : !!row && !!held && held.status !== 'REMOVED' && row.status === held.status
+        : leafValues(op.record).every(([path, sent]) =>
+            mode === 'sent' ? same(value(row, path), sent) : same(value(row, path), value(held, path)),
+          );
+  return {
+    reads: kinds.map(kind => read(googleAdsCustomers + id + '/googleAds:search', {}, {query: query(kind)}, 'POST')),
+    match(responses) {
+      const rows = stateRows(
+          responses.map(r => ({results: object(r.data) && Array.isArray(r.data.results) ? r.data.results : []})),
+        ),
+        whole = responses.every(r => r.status === 200 && object(r.data) && !r.data.nextPageToken),
+        mine = ops.map(op => ({op, row: targetRow(rows, op), held: targetRow(before, op)})),
+        applied = mine.every(m => stateOf(m.op, m.row, m.held, 'sent')),
+        unapplied = mine.every(m => stateOf(m.op, m.row, m.held, 'before'));
+      if (!whole || applied === unapplied) return {found: [], expected: ops.length, complete: false};
+      return {
+        found: applied ? ops.map((op, index) => ({index, id: op.name})) : [],
+        expected: ops.length,
+        complete: true,
+      };
+    },
+    receipt: found => ({results: found.map(f => ({resourceName: f.id}))}),
+  };
+} /** The budgets a build creates, in micros, for the owner's spending caps. */
 export function googleAtomicPolicyAmounts(plan: CompiledRequest, before?: unknown): PolicyAmounts | undefined {
   if (groupEdit(plan)) return undefined;
   const edits = editOperations(plan);
