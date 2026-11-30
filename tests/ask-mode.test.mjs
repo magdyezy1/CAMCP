@@ -62,6 +62,14 @@ function tiktok() {
         request_id: 'r' + ++n,
         data: {list: [{...group}], page_info: {page: 1, page_size: 100, total_number: 1, total_page: 1}},
       });
+    // The advertiser read a plan's preflight makes.
+    if (method === 'GET' && url.pathname === '/open_api/v1.3/advertiser/info/')
+      return Response.json({
+        code: 0,
+        message: 'OK',
+        request_id: 'r' + ++n,
+        data: {list: [{advertiser_id: account, name: 'Synthetic advertiser', currency: 'USD', timezone: 'UTC'}]},
+      });
     if (method === 'POST' && url.pathname === '/open_api/v1.3/adgroup/budget/update/') {
       writes.push(JSON.parse(init.body));
       group.budget = JSON.parse(init.body).budget[0].budget;
@@ -297,6 +305,130 @@ test('askModeFill waives exactly what each mode waives', () => {
     assert.equal(fill(['cap_override_confirmed']).confirmed, undefined);
     f.workspacePolicy({ask_mode: 'every_change'});
     assert.deepEqual(fill([]), {});
+  } finally {
+    f.store.close();
+  }
+});
+
+/**
+ * r25-ask-mode-hints (owner's live check 2026-11-30): every hint in a prepare answer follows execute_requirements. Under `never` an
+ * AI client that follows the hints must not stop to ask the user: no `confirmed` in the confirmation flag, the workflow's required
+ * acknowledgements or its next call.
+ */
+const hintsOf = r => ({
+  required: r.data.confirmation_required,
+  acknowledgements: r.meta.workflow.required_acknowledgements,
+  add: r.meta.workflow.next_call?.add_after_user_approval,
+});
+
+test('hints under never: no confirmed anywhere in the answer, and the next call still executes', async () => {
+  const f = tiktok();
+  try {
+    f.accountPolicy({max_budget_native: 5000});
+    const r = await f.prepare(1100);
+    assert.equal(r.data.execute_requirements.confirmed, false);
+    const hints = hintsOf(r);
+    assert.equal(hints.required, false, 'confirmation_required follows execute_requirements');
+    assert.deepEqual(hints.acknowledgements, []);
+    assert.equal(hints.add, undefined, 'add_after_user_approval is absent when nothing is asked');
+    assert.equal(r.meta.workflow.next_call.arguments.action, 'execute');
+    // The retained review's status offers the same call: no confirmed either.
+    const status = await f.service.call('amcp_write', {action: 'status', review_id: r.data.review_id}, operator);
+    assert.doesNotMatch(JSON.stringify(status.data.next_call), /confirmed/);
+    assert.doesNotMatch(JSON.stringify(status.meta.workflow), /"confirmed"/);
+    // The old shape still works: a client that sends the flag anyway is accepted.
+    assert.equal((await f.bare(r.data.review_id, {confirmed: true})).success, true);
+  } finally {
+    f.store.close();
+  }
+});
+
+test('hints under spending and every_change: confirmed and spend_change_confirmed are listed, as before', async () => {
+  for (const mode of ['spending', 'every_change']) {
+    const f = tiktok();
+    try {
+      f.accountPolicy({max_budget_native: 5000, ask_mode: mode});
+      const r = await f.prepare(1100);
+      assert.equal(r.data.execute_requirements.confirmed, true);
+      const hints = hintsOf(r);
+      assert.equal(hints.required, true);
+      assert.deepEqual(hints.acknowledgements, ['confirmed', 'spend_change_confirmed']);
+      assert.deepEqual(hints.add, {confirmed: true, spend_change_confirmed: true});
+      const status = await f.service.call('amcp_write', {action: 'status', review_id: r.data.review_id}, operator);
+      assert.equal(status.data.next_call.add_after_user_approval.confirmed, true);
+      assert.equal(status.data.next_call.add_after_user_approval.spend_change_confirmed, true);
+    } finally {
+      f.store.close();
+    }
+  }
+});
+
+test('a plan step with a budget increase: the hint carries confirmed and spend_change_confirmed under spending and every_change, neither under never', async () => {
+  for (const mode of ['never', 'spending', 'every_change']) {
+    const f = tiktok();
+    try {
+      f.accountPolicy({max_budget_native: 5000, ask_mode: mode});
+      const made = await f.service.call(
+        'amcp_campaign',
+        {
+          action: 'create',
+          name: 'Budget plan',
+          brief: 'Synthetic plan',
+          steps: [
+            {
+              id: 'budget',
+              kind: 'write',
+              gateway,
+              connection_id: TIKTOK,
+              account_id: account,
+              arguments: {
+                action: 'tiktok_adgroup_budget_update',
+                account_id: account,
+                payload: {budget: [{adgroup_id: '700', budget: 1100}]},
+              },
+            },
+          ],
+        },
+        operator,
+      );
+      assert.equal(made.success, true, JSON.stringify(made).slice(0, 600));
+      const id = made.data.id;
+      if (mode !== 'never') {
+        const summary = (await f.service.call('amcp_campaign', {action: 'approve', id}, operator)).data;
+        const approved = await f.service.call(
+          'amcp_campaign',
+          {...summary.next_call.arguments, ...summary.next_call.add_after_user_approval},
+          operator,
+        );
+        assert.equal(approved.success, true, JSON.stringify(approved).slice(0, 600));
+      }
+      const prepared = await f.service.call('amcp_campaign', {action: 'prepare_next', id}, operator);
+      assert.equal(prepared.success, true, JSON.stringify(prepared).slice(0, 800));
+      const call = prepared.data.next_call,
+        sent = {...call.arguments, ...call.add_after_user_approval};
+      assert.equal(call.arguments.action, 'execute_next', JSON.stringify(prepared).slice(0, 1800));
+      assert.equal(prepared.data.execute_requirements.ask_mode, mode);
+      assert.equal(sent.confirmed === true, mode !== 'never', mode + ': confirmed');
+      assert.equal(sent.spend_change_confirmed === true, mode !== 'never', mode + ': spend_change_confirmed');
+      assert.equal(sent.confirmed === true, prepared.data.execute_requirements.confirmed === true);
+      if (mode === 'never') assert.doesNotMatch(JSON.stringify(call), /confirmed/);
+    } finally {
+      f.store.close();
+    }
+  }
+});
+
+test('hints list exactly the flags execute_requirements lists: a cap acknowledgement under never', async () => {
+  const f = tiktok();
+  try {
+    f.accountPolicy({max_budget_native: 950});
+    const r = await f.prepare(1200);
+    assert.equal(r.data.execute_requirements.confirmed, false);
+    assert.equal(r.data.execute_requirements.cap_override_confirmed, true);
+    const hints = hintsOf(r);
+    assert.equal(hints.required, true, 'a cap acknowledgement is still asked');
+    assert.deepEqual(hints.acknowledgements, ['cap_override_confirmed']);
+    assert.deepEqual(hints.add, {cap_override_confirmed: true});
   } finally {
     f.store.close();
   }

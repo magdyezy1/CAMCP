@@ -710,7 +710,14 @@ test('the standalone prepare of a rejected review says it is not executable and 
     const review = await x.prepare(action, signals());
     assert.equal(review.success, true, 'old clients keep reading success');
     assert.equal(review.data.executable, false);
-    assert.equal(review.data.confirmation_required, true, 'the old fields stay');
+    // r25-ask-mode-hints: the old field stays, and follows execute_requirements: true only when one acknowledgement is asked for (none under the default ask_mode never).
+    assert.equal(
+      review.data.confirmation_required,
+      Object.entries(review.data.execute_requirements).some(
+        ([key, value]) => /_?confirmed$/.test(key) && value === true,
+      ),
+      'the old fields stay',
+    );
     assert.equal(review.data.provider_check.status, 'provider_rejected');
     assert.match(review.data.provider_check.meaning, /cannot be executed/);
     assert.equal(review.meta.workflow.state, 'attention_required');
