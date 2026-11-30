@@ -33,8 +33,10 @@ import {defineFamily, fail} from './family-kit.js';
  *    types were NOT read, so conditions are accepted for an E-commerce catalog (catalog_type ECOM) only.
  *  - get-product-sets: GET /catalog/set/get/ -> `data.list[]` (`product_set_id`, `product_set_name`, `product_count`).
  * Not built: the product set upload (`/catalog/set/upload/`, multipart/form-data with a CSV file body: AMCP has no file-body
- * path for this route). The review cannot see which Smart+ ads use a set (TikTok documents no ad read by product set), and
- * says so on a delete. The set's own `product_count` is read in the review and the read-back is the set's existence and name.
+ * path for this route). A delete reads the advertiser's ads first and refuses while an enabled one shows a set being deleted:
+ * the Upgraded Smart+ ads (`ad_configuration.product_set_id`, Get Upgraded Smart+ Ads, read 2026-11-30) and the classic ads
+ * (`product_set_id`, Get ads, read 2026-11-30); ads of other advertisers are not read. The set's `product_count` is not read
+ * (the page advises return_product_count false for big sets); the read-back is the set's existence and name.
  */
 const code = 'INVALID_TIKTOK_CATALOG_SET',
   source = 'https://business-api.tiktok.com/portal/docs/',
@@ -189,6 +191,28 @@ const roles: Record<string, Role> = {
             ad_id: String(a.smart_plus_ad_id),
             name: typeof a.ad_name === 'string' ? a.ad_name : null,
             product_set_id: String((a.ad_configuration as JsonObject).product_set_id),
+          }))
+          .sort((x, y) => x.ad_id.localeCompare(y.ad_id)),
+      };
+    },
+  },
+  // The classic ads: the Get ads page (read 2026-11-30) returns `product_set_id` for an ad that shows a product set (re-check R5).
+  classic_ads: {
+    path: '/v1.3/ad/get/',
+    action: 'tiktok_ad_get',
+    query: c => ({advertiser_id: String(c.account), page: 1, page_size: 100}),
+    paged: true,
+    project(data) {
+      const setOf = (a: JsonObject) =>
+        a.product_set_id ?? (obj(a.ad_configuration) ? a.ad_configuration.product_set_id : undefined);
+      return {
+        enabled_classic_ads: (data.list as unknown[])
+          .filter(obj)
+          .filter(a => a.operation_status === 'ENABLE' && setOf(a) !== undefined && setOf(a) !== '')
+          .map(a => ({
+            ad_id: String(a.ad_id),
+            name: typeof a.ad_name === 'string' ? a.ad_name : null,
+            product_set_id: String(setOf(a)),
           }))
           .sort((x, y) => x.ad_id.localeCompare(y.ad_id)),
       };
@@ -353,7 +377,11 @@ const routes: Record<string, Route> = {
       if (!Array.isArray(l) || !l.length || l.length > 10 || !l.every(setId) || new Set(l).size !== l.length)
         invalid(code, 'product_set_ids', 'product_set_ids must list 1 to 10 unique product set IDs.');
     },
-    reads: (b, p) => [...baseReads(b), {role: 'smart_ads', ctx: {account: p.accountId}}],
+    reads: (b, p) => [
+      ...baseReads(b),
+      {role: 'smart_ads', ctx: {account: p.accountId}},
+      {role: 'classic_ads', ctx: {account: p.accountId}},
+    ],
     prerequisites(b, states) {
       requireCatalog(b, states);
       const have = setsOf(states).map(s => s.set_id),
@@ -364,13 +392,15 @@ const routes: Record<string, Route> = {
         });
       const ads = states[2]?.enabled_ads;
       if (!Array.isArray(ads)) unverified('Missing verified Smart+ ad state.');
-      const using = (ads as JsonObject[]).filter(a =>
+      const classic = states[3]?.enabled_classic_ads;
+      if (!Array.isArray(classic)) unverified('Missing verified classic ad state.');
+      const using = [...(ads as JsonObject[]), ...(classic as JsonObject[])].filter(a =>
         (b.product_set_ids as string[]).includes(String(a.product_set_id)),
       );
       if (using.length)
         fail(
           'STATE_TARGET_MISMATCH',
-          'An enabled Upgraded Smart+ ad shows a product set that would be deleted: ' +
+          'An enabled ad shows a product set that would be deleted: ' +
             using.map(a => a.ad_id + ' (set ' + a.product_set_id + ')').join(', ') +
             '. Pause or change it first.',
           {ad_ids: using.map(a => a.ad_id), product_set_ids: [...new Set(using.map(a => a.product_set_id))]},
@@ -387,7 +417,7 @@ const routes: Record<string, Route> = {
       ),
       may_affect_serving: true,
       effect:
-        'Deletes the product sets; their products stay in the catalog. No enabled Upgraded Smart+ ad of this advertiser shows these sets (read first); AMCP does not read classic ads, whose pages name no product set, so one that shows a deleted set may stop delivering. A deletion cannot be undone.',
+        'Deletes the product sets; their products stay in the catalog. No enabled ad of this advertiser, Upgraded Smart+ or classic, shows these sets (both ad lists read first); ads of other advertisers are not read. A deletion cannot be undone.',
       verification: 'Reads the catalog’s product sets again and expects them gone.',
       source: source + 'delete-product-sets/v1.3',
     }),

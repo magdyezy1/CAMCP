@@ -24,6 +24,8 @@ function fixture(extra = {}) {
       if (method === 'GET' && path === '/v1.3/catalog/get/') return catalogList([catalogRow(catalog, state.type)]);
       if (method === 'GET' && path === '/v1.3/smart_plus/ad/get/')
         return {list: [], page_info: {page: 1, page_size: 100, total_number: 0, total_page: 1}};
+      if (method === 'GET' && path === '/v1.3/ad/get/')
+        return {list: [], page_info: {page: 1, page_size: 100, total_number: 0, total_page: 1}};
       if (method === 'GET' && path === '/v1.3/catalog/set/get/')
         return {list: state.sets.map(s => ({...s, product_count: 3}))};
       if (method === 'POST' && path === '/v1.3/catalog/set/create/') {
@@ -65,7 +67,7 @@ test('a product set is created by conditions, renamed and deleted; each is verif
     const del = ok(
       await f.prepare('tiktok_catalog_set_delete', {bc_id: bc, catalog_id: catalog, product_set_ids: ['40', '31']}),
     );
-    assert.match(del.data.creative_impact.effect, /No enabled Upgraded Smart\+ ad/);
+    assert.match(del.data.creative_impact.effect, /No enabled ad of this advertiser, Upgraded Smart\+ or classic/);
     ok(await f.execute(del));
     assert.equal(ok(await f.verify(del)).data.status, 'verified');
     assert.equal(f.state.sets.length, 0);
@@ -209,6 +211,11 @@ test('a set delete is refused while an enabled Upgraded Smart+ ad shows the set,
           list: state.ads.map(a => ({...a})),
           page_info: {page: 1, page_size: 100, total_number: state.ads.length, total_page: 1},
         };
+      if (method === 'GET' && path === '/v1.3/ad/get/')
+        return {
+          list: (state.classic ?? []).map(a => ({...a})),
+          page_info: {page: 1, page_size: 100, total_number: (state.classic ?? []).length, total_page: 1},
+        };
       if (method === 'POST' && path === '/v1.3/catalog/set/delete/') return {product_set_ids: ['31']};
     },
   });
@@ -218,6 +225,36 @@ test('a set delete is refused while an enabled Upgraded Smart+ ad shows the set,
     assertRefused(r, 'STATE_TARGET_MISMATCH', {writes: f.writes});
     assert.deepEqual(r.error.details.ad_ids, ['5201']);
     f.state.ads[0].operation_status = 'DISABLE';
+    ok(await f.prepare('tiktok_catalog_set_delete', del));
+  } finally {
+    f.close();
+  }
+});
+
+test('a set delete is refused while an enabled classic ad shows the set (the Get ads page returns product_set_id), and released once it is paused', async () => {
+  const f = catalogFixture({
+    state: {
+      sets: [{product_set_id: '31', product_set_name: 'Old set'}],
+      classic: [{ad_id: '8101', ad_name: 'Classic catalog ad', operation_status: 'ENABLE', product_set_id: '31'}],
+    },
+    provider({method, path, state}) {
+      if (method === 'GET' && path === '/v1.3/catalog/get/') return catalogList([catalogRow()]);
+      if (method === 'GET' && path === '/v1.3/catalog/set/get/') return {list: state.sets.map(s => ({...s}))};
+      if (method === 'GET' && path === '/v1.3/smart_plus/ad/get/')
+        return {list: [], page_info: {page: 1, page_size: 100, total_number: 0, total_page: 1}};
+      if (method === 'GET' && path === '/v1.3/ad/get/')
+        return {
+          list: state.classic.map(a => ({...a})),
+          page_info: {page: 1, page_size: 100, total_number: 1, total_page: 1},
+        };
+    },
+  });
+  try {
+    const del = {bc_id: bc, catalog_id: catalog, product_set_ids: ['31']};
+    const r = await f.prepare('tiktok_catalog_set_delete', del);
+    assertRefused(r, 'STATE_TARGET_MISMATCH', {writes: f.writes});
+    assert.deepEqual(r.error.details.ad_ids, ['8101']);
+    f.state.classic[0].operation_status = 'DISABLE';
     ok(await f.prepare('tiktok_catalog_set_delete', del));
   } finally {
     f.close();
