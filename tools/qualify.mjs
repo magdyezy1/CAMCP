@@ -60,6 +60,8 @@ export function profileStages(profile, {now} = {}) {
     gate('build_release_identity', ['tools/build-release-identity.mjs']),
     gate('format_check', ['node_modules/prettier/bin/prettier.cjs', '--check', ...formatGlobs]),
     gate('test_oracles_check', ['tools/check-test-oracles.mjs']),
+    // R2.5 M5 S4-7: no TAB or C0 control byte (but LF and CR) in the tracked text files, a shell-escape accident that travels unseen.
+    gate('control_bytes_check', ['tools/check-control-bytes.mjs']),
     gate('generate_check', ['codegen/generate.mjs', '--check']),
     // ARC-03: the capture evidence, the frozen captured catalog, the Apple SDK evidence and the generated-artifact
     // inventory, which also requires every artifact's own check to be one of these gates.

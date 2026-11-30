@@ -12,7 +12,7 @@ How a build is qualified and its record kept, the provenance of generated artifa
 (owner decision D25 in [decisions](../DECISIONS.md)); delivery notes cite its `source_tree_hash` instead of retyping counts.
 
 - **Stages.** The deterministic freshness gates run first: TypeScript build, release identity, format check, the
-  test-oracle ratchet (`check:oracles`), the `generate:*` checks (the Google bid-field and Cloudflare range checks
+  test-oracle ratchet (`check:oracles`), the control-byte check (`control_bytes_check`, `tools/check-control-bytes.mjs`: no TAB or C0 byte but LF and CR in the tracked text files under `src`, `server`, `web`, `tests`, `tools`, `codegen`, `docs` and `Skills`; a fixture that needs one is named in its `allowlist` with the reason), the `generate:*` checks (the Google bid-field and Cloudflare range checks
   included), `provenance:check` ([generated-artifact provenance](#generated-artifacts-and-catalog-provenance-arc-03)),
   `report -- --check`, `contracts:check`, `contracts:actions:check`, `docs:index:check` and the architecture ratchet
   (`architecture:check`, [architecture](../review/ARCHITECTURE.md#8-architecture-ratchet)). The full profile then probes
@@ -183,8 +183,8 @@ in-process fake that refuses and counts any other host.
   calls, provider requests and mutations, response bytes, approvals, and its end state. The end state is one of
   success, a handled failure (the last response offered a next step) or a dead end.
 - **B15 tasks** (`tests/journeys/b15-tasks.json`). The six blueprint jobs plus two hold-out tasks that must never be
-  used to tune tool descriptions. Each task runs twice. The *reference* run is the shortest correct scripted sequence
-  and proves the job can be done. The *guided* run is a client that knows only the first call and then follows the
+  used to tune tool descriptions. Each task runs twice. The _reference_ run is the shortest correct scripted sequence
+  and proves the job can be done. The _guided_ run is a client that knows only the first call and then follows the
   next calls AMCP offers. Both are measured on the four B15 measures: correct tool choice, unnecessary calls, repeated
   refused calls and handoff success (the website link opens the same object).
 - **Baseline.** `tests/journeys/baseline.json` is committed. `--check` (the default, and the full qualification's
@@ -192,7 +192,7 @@ in-process fake that refuses and counts any other host.
   tool-list bytes or instruction bytes grow more than 10 % plus 512 bytes, or when the tool count changes. A guided
   run that newly reaches its goal, or a dead end that gains a next step, counts as an improvement. A failure branch
   that newly "succeeds" is a regression, because a safeguard stopped holding. `--fault strip-next-call` and `--fault
-  hide-attention` apply deliberate regressions so the check can be seen to fail. `--write-baseline` is the only way
+hide-attention` apply deliberate regressions so the check can be seen to fail. `--write-baseline` is the only way
   to change the baseline, and it refuses a subset or a fault. Re-baseline deliberately after a change to the MCP
   surface, such as MCP-07, and record the earlier file's git blob and its measures beside the new ones (below).
 - **Under the v2 profile.** `--profile v2` runs every client of the suites, the questions included, as an AI client whose
@@ -227,7 +227,7 @@ in-process fake that refuses and counts any other host.
   egress for direct calls as well as for the synthetic providers.
 - **External clients** (owner decision D14). Run the same task prompts in each must-pass client, repeated so the
   results are ranges. Turn each raw call log into a sanitized transcript locally with `--sanitize <raw.json> --output
-  <new file>`, then measure the runs with `--external <runs.json>`. A transcript keeps argument shapes, result codes,
+<new file>`, then measure the runs with `--external <runs.json>`. A transcript keeps argument shapes, result codes,
   states and sizes. It is refused if it carries argument values, provider text or bodies. Record the results with
   [the evaluation record template](../review/MCP-EVALUATION-RECORD-TEMPLATE.md).
 
@@ -271,8 +271,9 @@ seeded it in the reader role, so no call can change anything.
 
      The runner starts `tests/fixtures/mcp-evaluation/server.mjs` itself over stdio. That server needs no database,
      key, credential or network: it serves the fixture from memory, refuses the global fetch and logs to stderr only.
+
   5. Measure the report: `node tools/mcp-eval.mjs --skill-report .runtime/mcp-evaluation/<date>-report.md
-     --output .runtime/mcp-evaluation/<date>-record.json`. It keeps, per question, whether the answer was
+--output .runtime/mcp-evaluation/<date>-record.json`. It keeps, per question, whether the answer was
      correct, the tool calls by tool and the calls beyond the reference solution's (from the baseline). It never
      keeps the answers, summaries or feedback the report holds. Repeat the run with a new report name each time,
      since a model's behaviour varies, and pass several reports separated by commas to get ranges per question.

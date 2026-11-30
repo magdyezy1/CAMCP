@@ -336,6 +336,7 @@ test('profiles run freshness gates first, require FFmpeg for the suites, and rec
     'build_typescript',
     'build_release_identity',
     'format_check',
+    'control_bytes_check',
     'generate_check',
     'report_check',
     'contracts_check',
