@@ -60,7 +60,8 @@ test('the J10 build without its tree, under an existing PAUSED retail campaign, 
   assert.match(impact, /"asset_groups":\[\{"name":"DNU group"/);
   // The tall portrait image (G2) is one of the 19 existing assets it links.
   assert.match(impact, /"TALL_PORTRAIT_MARKETING_IMAGE":1/);
-  assert.equal(review.data.execute_requirements.spend_change_confirmed, true);
+  // R2.5 M5 (r25-m5-google, row 32; owner 2026-11-19, Q14): the existing campaign is PAUSED, so nothing under it serves and no flag is asked.
+  assert.equal(review.data.execute_requirements.spend_change_confirmed, false);
   // The campaign's channel, brand-guideline mode and Merchant Center account are read with the build's existing parents.
   const campaignRead = x.log.queries.find((q: string) => / FROM campaign WHERE campaign\.resource_name IN /.test(q));
   assert.ok(campaignRead, 'the existing campaign is read');
@@ -309,7 +310,7 @@ test('the rules without state still apply to a group under an existing campaign,
   assert.equal(x.log.requests.length, 0, 'no read, no request');
 });
 
-test('an existing asset of another type is still refused, and the build stays all or nothing and needs the spend confirmation', async t => {
+test('an existing asset of another type is still refused, and the build stays all or nothing and asks no spend flag under a PAUSED campaign', async t => {
   const x = pmaxRetailWorld();
   t.after(() => x.close());
   // r25-approval-modes: this test is about the spending gate; the default is never.
@@ -331,7 +332,8 @@ test('an existing asset of another type is still refused, and the build stays al
   });
   const review = await x.prepareBuild(j10Build());
   assert.equal(review.success, true, JSON.stringify(review).slice(0, 1200));
-  assertRefused(await x.execute(review, {}), 'SPEND_CONFIRMATION_REQUIRED', {writes: x.log.mutates.length});
+  // R2.5 M5 (row 32): under an existing PAUSED campaign it asks no spend flag either.
+  assert.equal(review.data.execute_requirements.spend_change_confirmed, false);
 });
 
 test('a lost build under an existing campaign is found by the M2 lookup as the group under that campaign, and no other', async () => {

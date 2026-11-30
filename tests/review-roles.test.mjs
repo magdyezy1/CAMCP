@@ -671,7 +671,12 @@ const creates = {
     gateway: 'linkedin',
     args: {
       action: 'linkedin_rest_ad_accounts_ad_account_id_ad_campaigns_post',
-      payload: {name: 'Draft', status: 'PAUSED', account: 'urn:li:sponsoredAccount:123'},
+      payload: {
+        name: 'Draft',
+        status: 'PAUSED',
+        account: 'urn:li:sponsoredAccount:123',
+        politicalIntent: 'NOT_POLITICAL', // r25-provider-deadlines: src/linkedin-political-intent.ts
+      },
     },
     reply: {response: null, status: 201, headers: {'x-restli-id': '111'}},
     answer: (path, phase) => ({

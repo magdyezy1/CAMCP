@@ -156,6 +156,67 @@ export function askModeFill(
     ? input
     : {...input, confirmed: true};
 }
+/** The flag each execute-time acknowledgement refusal asks for. */
+const flagOfRefusal: Record<string, string> = {
+  CONFIRMATION_REQUIRED: 'confirmed',
+  SPEND_CONFIRMATION_REQUIRED: 'spend_change_confirmed',
+  CAP_CONFIRMATION_REQUIRED: 'cap_override_confirmed',
+  CREATIVE_EDIT_CONFIRMATION_REQUIRED: 'creative_edit_confirmed',
+  DESTRUCTIVE_CONFIRMATION_REQUIRED: 'destructive_confirmed',
+};
+/**
+ * r25-askmode-parity (owner friction F6, 2026-11-30): execute demands no acknowledgement that prepare did not list in execute_requirements.
+ * Given what execute is about to refuse with, this returns what it refuses with instead when the refusal asks for a flag the review did not
+ * list: a flag that became necessary after prepare (the owner turned the destructive switch on, a stricter ask_mode was saved, a cap was
+ * crossed by another review) is a stale review, REVIEW_CHANGED naming the flag, to prepare again so that the new review lists it. A flag the
+ * review listed, and every other error, is returned as it was. A client that sends the flag anyway is never refused here: the check that
+ * would refuse it passes first. A review kept before reviews recorded their acknowledgements lists them all.
+ */
+export function unlistedFlagRefusal(
+  review: JsonObject,
+  reviewId: string,
+  e: unknown,
+  again: () => JsonObject,
+  // Whether the review's idempotency key already holds a claim (lead review S1-2): then it may have been sent, and the bare refusal, which leads to the
+  // replay, is kept; "nothing was sent, prepare again" is said only of a review that was never claimed.
+  claimed: () => boolean = () => false,
+): unknown {
+  const flag = e instanceof MirrorError ? flagOfRefusal[e.code] : undefined;
+  if (!flag) return e;
+  const listed =
+    flag === 'confirmed'
+      ? review.confirmed_required !== false
+      : !Array.isArray(review.required_acknowledgements) || review.required_acknowledgements.includes(flag);
+  if (listed || claimed()) return e;
+  return new MirrorError(
+    'REVIEW_CHANGED',
+    'This review needs ' +
+      flag +
+      ', which it did not list when it was prepared: what it needs changed since (the account’s approval rules, an owner switch or a spending cap another review used up). Nothing was sent. Prepare the same request again; the new review lists what it needs.',
+    {
+      review_id: reviewId,
+      flag,
+      reason: 'approval_rules_changed',
+      refused: (e as MirrorError).code,
+      submission: 'not_sent',
+      ...again(),
+    },
+  );
+}
+/** Runs a check of execute's acknowledgements, and refuses with `unlistedFlagRefusal` what the review did not list. */
+export function listedFlagsOnly<T>(
+  review: JsonObject,
+  reviewId: string,
+  again: () => JsonObject,
+  check: () => T,
+  claimed?: () => boolean,
+): T {
+  try {
+    return check();
+  } catch (e) {
+    throw unlistedFlagRefusal(review, reviewId, e, again, claimed);
+  }
+}
 const approverText = (mode: ApprovalMode) =>
   mode === 'distinct_approver'
     ? 'Another member than the one who prepared it, or the workspace owner, approves it on the AMCP website.'

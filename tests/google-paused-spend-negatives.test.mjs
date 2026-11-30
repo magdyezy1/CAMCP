@@ -355,7 +355,7 @@ const keywordOp = parent => ({
     create: {ad_group: parent, status: 'PAUSED', keyword: {text: 'dnu shoes', match_type: 'EXACT'}},
   },
 });
-test('a build of a PAUSED campaign, its ad group and keyword asks for the flag, once, as it always did', async () => {
+test('a build of a PAUSED campaign, its ad group and keyword asks no flag (R2.5 M5, row 32: it starts nothing that serves)', async () => {
   const x = googleWorld({world: pausedWorld()});
   try {
     const review = await x.prepareBuild([
@@ -365,21 +365,19 @@ test('a build of a PAUSED campaign, its ad group and keyword asks for the flag, 
       keywordOp('customers/123/adGroups/-3'),
     ]);
     assert.equal(review.success, true, JSON.stringify(review).slice(0, 700));
-    assert.equal(review.data.execute_requirements.spend_change_confirmed, true);
-    assertRefused(await x.execute(review, {}), 'SPEND_CONFIRMATION_REQUIRED', {writes: x.writes});
-    assert.equal((await x.execute(review)).success, true);
+    assert.equal(review.data.execute_requirements.spend_change_confirmed, false);
+    assert.equal((await x.execute(review, {})).success, true);
     assert.equal(x.writes(), 1);
   } finally {
     x.store.close();
   }
 });
-test('a build of children under an existing PAUSED campaign asks for the flag too: the exemption is for the one-service creates', async () => {
+test('a build of children under an existing PAUSED campaign asks no flag either (R2.5 M5, row 32); under a serving one it does: tests/google-build-spend-state.test.mjs', async () => {
   const x = googleWorld({world: pausedWorld()});
   try {
     const review = await x.prepareBuild([groupOp(campaign(9)), keywordOp('customers/123/adGroups/-3')]);
     assert.equal(review.success, true, JSON.stringify(review).slice(0, 700));
-    assert.equal(review.data.execute_requirements.spend_change_confirmed, true);
-    assertRefused(await x.execute(review, {}), 'SPEND_CONFIRMATION_REQUIRED', {writes: x.writes});
+    assert.equal(review.data.execute_requirements.spend_change_confirmed, false);
   } finally {
     x.store.close();
   }

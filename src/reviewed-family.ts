@@ -340,7 +340,11 @@ export interface ReviewedFamily {
   verifiedResources?(plan: CompiledRequest, actual: JsonObject): string[];
   /** When `needed`, execution requires spend_change_confirmed=true and refuses with `message` without it. */
   readonly spendConfirmation?: {
-    needed(plan: CompiledRequest): boolean;
+    /**
+     * `state` is the review's state, given where one exists (prepare, execute); without it (a plan's approval, inspect) a family answers as it
+     * always did. A family that finds, from the state, that a write can spend nothing may answer no (R2.5 M5: Google's builds under a paused parent).
+     */
+    needed(plan: CompiledRequest, state?: readonly unknown[]): boolean;
     readonly message: string | ((plan: CompiledRequest) => string);
   };
   /**

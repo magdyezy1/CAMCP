@@ -399,7 +399,7 @@ message names the one-service action that takes it (an ad group criterion's is `
 For a listing group of a Performance Max asset group (`asset_group_listing_group_filter_operation`) the message adds that its review of a
 product tree takes the removals and the creations of one tree in one request; it says nothing of trees for an ad group criterion, which may be
 a keyword (a Standard Shopping listing group is one, and that route's review takes the removals and the creations of one tree in one request
-too). Edits inside a build wait for the atomic edit build (L2-10, M5). `validateOnly`
+too). Edits are the atomic edit build (L2-10): `google_ads_v23_google_ads_mutate` with only `{update, update_mask}` or `{remove}` operations of campaigns, budgets, ad groups, ads and asset groups (mask equals the fields sent, up to 1,000, no creates). ENABLED or a raise asks `spend_change_confirmed`. An existing Performance Max asset group is edited in one build too: `asset_operation` text creates, `asset_group_asset_operation` links to that group and `{remove}` of its links, with the per-field counts checked on the end state. A SEARCH takes `result_fields` as GAQL paths of its query (`asset_group_asset.field_type`) and `max_items`. `validateOnly`
 is refused on every Google review and build (details `instead: provider_check`): prepare already asks Google to validate the request without
 applying it, `provider_check: true` requires it and `false` skips it.
 

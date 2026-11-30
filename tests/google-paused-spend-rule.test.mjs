@@ -417,16 +417,31 @@ test('a negative criterion, a status-free criterion and a PAUSED one under a PAU
   );
 });
 
-test('a Shopping tree node (a create that carries listing_group) is no covered child: it asks under a PAUSED ad group', () => {
-  const group = stateOf(adGroupRow(100, 'PAUSED', 'PAUSED'));
-  const node = {
-    create: {adGroup: adGroup(100), status: 'ENABLED', listingGroup: {type: 'UNIT_INCLUDED'}},
-  };
-  assert.equal(asks(compile('ad_group_criterion_mutate_ad_group_criteria', [node]), group), true);
-  const snake = {create: {ad_group: adGroup(100), status: 'ENABLED', listing_group: {type: 'UNIT_INCLUDED'}}};
-  assert.equal(asks(compile('ad_group_criterion_mutate_ad_group_criteria', [snake]), group), true);
+test('a Shopping tree node (a create that carries listing_group) is no covered child of the one-service rule: its tree family decides, from the review state, and asks unless the ad group or its campaign reads PAUSED (R2.5 M5, S4-11, S3-1)', () => {
+  // The review's own state (normalized, snake_case): the ad group with its campaign first, then the tree.
+  const review = (groupStatus, campaignStatus) => [
+    {
+      ad_group: {resource_name: adGroup(100), ...(groupStatus ? {status: groupStatus} : {})},
+      campaign: campaignStatus ? {status: campaignStatus} : {},
+    },
+    {nodes: []},
+  ];
+  const node = {create: {adGroup: adGroup(100), status: 'ENABLED', listingGroup: {type: 'UNIT_INCLUDED'}}},
+    snake = {create: {ad_group: adGroup(100), status: 'ENABLED', listing_group: {type: 'UNIT_INCLUDED'}}};
+  for (const operation of [node, snake]) {
+    const plan = compile('ad_group_criterion_mutate_ad_group_criteria', [operation]);
+    assert.equal(asks(plan, review('PAUSED', 'ENABLED')), false, 'a PAUSED ad group');
+    assert.equal(asks(plan, review('ENABLED', 'PAUSED')), false, 'a PAUSED campaign');
+    assert.equal(asks(plan, review('ENABLED', 'ENABLED')), true, 'a serving ad group');
+    assert.equal(asks(plan, review(undefined, 'ENABLED')), true, 'an ad group status that was not read serves');
+    assert.equal(
+      asks(plan, stateOf(adGroupRow(100, 'PAUSED', 'PAUSED'))),
+      true,
+      'a state of another shape is no PAUSED proof',
+    );
+    assert.equal(asks(plan, undefined), true, 'no state: it asks, as it always did');
+  }
 });
-
 test('a create that names its parent in both spellings reads nothing, and asks', () => {
   const both = stateOf(adGroupRow(100, 'PAUSED', 'PAUSED'), adGroupRow(101, 'PAUSED', 'PAUSED'));
   const ads = compile('ad_group_ad_mutate_ad_group_ads', [

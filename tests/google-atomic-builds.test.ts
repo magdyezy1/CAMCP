@@ -280,11 +280,10 @@ test('a whole Search build is one review, one request and one read-back of every
     const impact = JSON.stringify(review.data);
     assert.match(impact, /"all_or_nothing":true/);
     assert.match(impact, /"operations":9/);
-    assert.equal(review.data.execute_requirements.spend_change_confirmed, true);
-    const refused = await x.execute(review, {});
-    assert.equal(refused.success, false, 'no spending acknowledgement');
-    assert.equal(x.mutates.length, 0);
-    const done = await x.execute(review);
+    // R2.5 M5 (r25-m5-google, row 32; owner 2026-11-19, Q14): the ENABLED children sit under the build's own PAUSED campaign, so nothing serves and the
+    // review asks no spend flag (it asks when a child starts ENABLED under an existing parent that serves: tests/google-build-spend-state.test.mjs).
+    assert.equal(review.data.execute_requirements.spend_change_confirmed, false);
+    const done = await x.execute(review, {});
     assert.equal(done.success, true, JSON.stringify(done).slice(0, 1200));
     assert.equal(x.mutates.length, 1, 'one request');
     assert.equal(x.mutates[0]!.mutate_operations.length, 9);
@@ -378,7 +377,8 @@ test('builds outside the contract are refused before any request, naming the ope
       [
         [{campaign_operation: {update: {resource_name: 'customers/123/campaigns/5', name: 'x'}}}],
         {},
-        /must be \{create/,
+        // R2.5 M5 (r25-m5-google, L2-10): an update of a campaign is an edit now, and this one sends no update_mask.
+        /the mask is required/,
       ],
       // CMP-07 made asset_group_operation part of the Performance Max build; another service stays outside the contract.
       [[{campaign_asset_operation: {create: {campaign: 'customers/123/campaigns/77'}}}], {}, /must be exactly one of/],

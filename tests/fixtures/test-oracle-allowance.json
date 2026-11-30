@@ -158,7 +158,7 @@
       "bare": 0
     },
     "tests/google-atomic-builds.test.ts": {
-      "codeless": 3,
+      "codeless": 2,
       "bare": 0
     },
     "tests/google-audiences.test.mjs": {

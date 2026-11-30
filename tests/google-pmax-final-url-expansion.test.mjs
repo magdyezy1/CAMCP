@@ -93,7 +93,7 @@ test('left out or blank, the create is unchanged: no setting, and the keys a bri
   }
 });
 
-test('the plan with final_url_expansion passes the build’s review, runs under the spend confirmation, and the campaign is created paused with the setting', async t => {
+test('the plan with final_url_expansion passes the build’s review, runs in one call (its campaign is PAUSED: no spend flag), and the campaign is created paused with the setting', async t => {
   const x = pmaxCustomer();
   t.after(() => x.store.close());
   // r25-approval-modes: this test is about the spending gate; the default is never.
@@ -115,17 +115,8 @@ test('the plan with final_url_expansion passes the build’s review, runs under 
     summary_hash: preview.data.summary_hash,
   });
   assert.equal(approved.success, true, JSON.stringify(approved).slice(0, 1500));
-  // Approved without spend_change_confirmed, the run stops for it and nothing is sent.
-  let result = await x.call('amcp_campaign', {action: 'run', id});
-  assert.equal(result.data.run?.stopped, 'needs_spend_change_confirmed', JSON.stringify(result).slice(0, 800));
-  assert.equal(x.mutates.length, 0);
-  const again = await x.call(result.data.next_call.tool, {
-    ...result.data.next_call.arguments,
-    confirmed: true,
-    spend_change_confirmed: true,
-  });
-  assert.equal(again.success, true, JSON.stringify(again).slice(0, 1500));
-  result = await x.call('amcp_campaign', {action: 'run', id});
+  // R2.5 M5 (r25-m5-google, row 32; owner 2026-11-19, Q14): the build's own campaign is PAUSED, so no spend flag is asked and one run completes.
+  const result = await x.call('amcp_campaign', {action: 'run', id});
   assert.equal(result.success, true, JSON.stringify(result).slice(0, 1500));
   const full = (await x.call('amcp_campaign', {action: 'get', id, detail: 'full'})).data;
   assert.equal(
