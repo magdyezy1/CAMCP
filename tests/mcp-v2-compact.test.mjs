@@ -182,7 +182,7 @@ const search = extra => ({
   action: 'google_ads_v23_google_ads_search',
   account_id: '1001',
   dry_run: false,
-  payload: {query: 'SELECT campaign.id, campaign.name FROM campaign', pageSize: 12},
+  payload: {query: 'SELECT campaign.id, campaign.name, metrics.clicks FROM campaign', pageSize: 12},
   ...extra,
 });
 const world = () => {
