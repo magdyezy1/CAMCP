@@ -317,7 +317,13 @@ export function mediaPreview(input: JsonObject): JsonObject {
   };
 }
 export function mediaNext(result: JsonObject): JsonObject {
-  if (!result.review_id || result.executed || result.already_in_library || result.confirmation_required !== true)
+  // A prepared review says whether execute asks for `confirmed` (true or false, by the account's ask_mode: r25-ask-mode-hints); any other answer is left as it is.
+  if (
+    !result.review_id ||
+    result.executed ||
+    result.already_in_library ||
+    typeof result.confirmation_required !== 'boolean'
+  )
     return result;
   return {
     ...result,
@@ -328,7 +334,7 @@ export function mediaNext(result: JsonObject): JsonObject {
         action: 'execute',
         review_id: result.review_id,
         idempotency_key: result.idempotency_key,
-        confirmed: true,
+        ...(result.confirmation_required ? {confirmed: true} : {}),
       },
     },
   };

@@ -256,6 +256,7 @@ test('run never prepares and executes a step again after its state changed: it s
     const review = shown.data.review;
     assert.ok(review?.review_id, 'the new review is returned');
     assert.equal(JSON.stringify(shown.data).includes('"EUR"'), true, 'reviewed on the new state');
+    // r25-ask-mode-hints: under the default ask_mode never the review asks for no `confirmed`, so the call names none.
     const execute = {
       tool: 'amcp_campaign',
       arguments: {
@@ -263,7 +264,6 @@ test('run never prepares and executes a step again after its state changed: it s
         id,
         review_id: review.review_id,
         idempotency_key: review.idempotency_key,
-        confirmed: true,
       },
     };
     assert.deepEqual(shown.data.run.next_call, execute);

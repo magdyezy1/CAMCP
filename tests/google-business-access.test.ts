@@ -238,7 +238,9 @@ for (const location of [false, true])
               input(action, kind === 'CREATE' ? {admin: 'Invitee@Example.com', role: 'OWNER'} : {role: 'MANAGER'}),
             );
           assert.equal(p.success, true, JSON.stringify(p));
-          assert.equal(p.data.confirmation_required, true);
+          // r25-ask-mode-hints: follows execute_requirements; the default ask_mode never asks for no acknowledgement.
+          assert.equal(p.data.confirmation_required, false);
+          assert.equal(p.data.execute_requirements.confirmed, false);
           assert.equal(f.writes().length, 0);
           assert.equal(p.data.before_state[0].admins[f.parent + '/admins/20'].invitee_email, null);
           const out = await f.execute(p);

@@ -207,12 +207,12 @@ test('the status of an unsubmitted review a plan holds names the plan’s own ca
     const status = await statusOf(g.x, g.review);
     assert.equal(status.state, 'unsubmitted');
     assert.equal(status.next_call.tool, 'amcp_campaign');
+    // r25-ask-mode-hints: the call names `confirmed` only where the review's execute_requirements ask for it (none for this review).
     assert.deepEqual(status.next_call.arguments, {
       action: 'execute_next',
       id: g.id,
       review_id: g.review,
       idempotency_key: g.review,
-      confirmed: true,
     });
     assert.deepEqual(status.next_call, g.call, 'the call the plan itself names for the prepared step');
     assert.match(status.next_safe_action, /step of a plan/);
