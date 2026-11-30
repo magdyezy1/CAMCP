@@ -694,10 +694,16 @@
       "raised": [
         "reference_words 168206 → 168241"
       ]
+    },
+    {
+      "reason": "QUALIFICATION.md lists every journey (J1-J12, J14-J18, J24, J25) and the control_bytes_check stage: the page was behind (r25-m5-hygiene, M4a S4-6 gap item 4)",
+      "raised": [
+        "reference_words 168241 → 168444"
+      ]
     }
   ],
   "totals": {
-    "reference_words": 168241
+    "reference_words": 168444
   },
   "pages": {
     "docs/DEPLOY-RAILWAY.md": {
