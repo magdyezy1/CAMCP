@@ -21,6 +21,14 @@ const gateway = 'linkedin_native_action',
   maxFiles = 100,
   pageSize = 100,
   maxPages = 10;
+/**
+ * LinkedIn's "Manage Audience Restrictions" (li-lms-2026-11, read 2026-11-30): from 202611 a list has a `surface`, LAN or
+ * CTV, set at creation only; older lists are BOTH (legacy) or have none. From 2026-12-15, on every API version, LinkedIn
+ * refuses to add a legacy list to an account's trust preferences (400) and to create a list on 202610 or earlier for an
+ * account with separate LAN and CTV lists (400 SURFACE_AWARE_API_VERSION_REQUIRED); legacy lists already applied keep working.
+ */
+const surfaces = ['LAN', 'CTV'];
+export const linkedinSurfaceEnforcedFrom = Date.UTC(2026, 11, 15);
 const object = (v: unknown): v is JsonObject => !!v && typeof v === 'object' && !Array.isArray(v);
 const numeric = (v: unknown) =>
   typeof v === 'number' && Number.isSafeInteger(v) && v > 0
@@ -79,8 +87,20 @@ export function assertLinkedInPublisher(p: CompiledRequest): void {
   const b = p.body;
   if (!object(b)) invalid('Provide the native body.');
   if (kind === 'restriction') {
-    if (Object.keys(b).some(k => !['dataId', 'entity', 'fileName', 'type'].includes(k)))
-      invalid('A publisher list takes dataId, entity, fileName and type.');
+    if (Object.keys(b).some(k => !['dataId', 'entity', 'fileName', 'type', 'surface'].includes(k)))
+      invalid('A publisher list takes dataId, entity, fileName, type and surface.');
+    // r25-provider-deadlines: surface is required from LinkedIn-Version 202611 and unknown before it.
+    if (Number(p.headers['LinkedIn-Version']) >= 202611) {
+      if (!surfaces.includes(b.surface as string))
+        invalid(
+          'surface is required from LinkedIn-Version 202611: LAN (LinkedIn Audience Network) or CTV (Connected TV). It is set once, when the list is created, and BOTH is not accepted. Ask which surface the list is for.',
+        );
+    } else if (b.surface !== undefined)
+      invalid(
+        'LinkedIn-Version ' +
+          p.headers['LinkedIn-Version'] +
+          ' does not accept surface; omit it, or send LinkedIn-Version 202611 or later.',
+      );
     if (typeof b.dataId !== 'string' || !/^urn:li:media:\/[A-Za-z0-9_-]{8,512}\.csv$/.test(b.dataId))
       invalid(
         'dataId is the media URN of the uploaded CSV, such as urn:li:media:/AAUQ...csv, from the location header of the upload.',
@@ -188,6 +208,8 @@ const view = (f: JsonObject, status: boolean) => ({
   fileName: f.fileName ?? null,
   type: f.type ?? 'BLOCKLIST',
   dataId: f.dataId ?? null,
+  // Returned from 202611; a legacy list is BOTH or has none.
+  surface: f.surface ?? null,
   ...(status ? {status: f.status ?? null} : {}),
 });
 export async function readLinkedInPublisher(
@@ -257,7 +279,10 @@ export function validateLinkedInPublisherState(p: CompiledRequest, r: TransportR
   )
     unverified('Missing verified publisher list state.');
 }
-export function linkedinPublisherPrerequisites(p: CompiledRequest, states: unknown[]): void {
+export const linkedinPublisherPrerequisites = (p: CompiledRequest, states: unknown[]): void =>
+  publisherPrerequisitesAt(p, states, Date.now());
+/** The prerequisites at a given time (the 2026-12-15 legacy-list rule), injectable for tests. */
+export function publisherPrerequisitesAt(p: CompiledRequest, states: unknown[], now: number): void {
   const kind = linkedinPublisherKind(p);
   if (!kind) return;
   const s = states[0];
@@ -274,7 +299,9 @@ export function linkedinPublisherPrerequisites(p: CompiledRequest, states: unkno
       );
     return;
   }
-  const want = lists(p);
+  const want = lists(p),
+    before0 = object(s.preferences) ? (s.preferences as JsonObject) : {},
+    applied = new Set([...((before0.include as string[]) ?? []), ...((before0.exclude as string[]) ?? [])]);
   for (const [k, type] of [
     ['include', 'ALLOWLIST'],
     ['exclude', 'BLOCKLIST'],
@@ -287,6 +314,14 @@ export function linkedinPublisherPrerequisites(p: CompiledRequest, states: unkno
         invalid('Publisher list ' + u + ' is a ' + String(f.type) + '; ' + k + ' takes ' + type + ' files.');
       if (String(f.status).toUpperCase() !== 'SUCCESS')
         invalid('Publisher list ' + u + ' is ' + String(f.status) + '; only processed (SUCCESS) lists apply.');
+      if (now >= linkedinSurfaceEnforcedFrom && !applied.has(u) && !surfaces.includes(f.surface as string))
+        invalid(
+          'Publisher list ' +
+            u +
+            ' is a legacy list (surface ' +
+            String(f.surface ?? 'not set') +
+            '). From 2026-12-15 LinkedIn refuses to add a legacy list to the account preferences on every API version; lists already applied keep working. Create a new list with surface LAN or CTV and apply that.',
+        );
     }
   const before = s.preferences as JsonObject;
   if (
@@ -307,10 +342,13 @@ export function linkedinPublisherImpact(p: CompiledRequest, state: unknown[]): J
       provider: 'linkedin',
       scope: 'publisher_restriction',
       operation: 'create',
-      creating: {fileName: b.fileName, type: b.type ?? 'BLOCKLIST', dataId: b.dataId},
+      creating: {fileName: b.fileName, type: b.type ?? 'BLOCKLIST', dataId: b.dataId, surface: b.surface ?? null},
       may_affect_serving: false,
       effect:
-        'Registers the uploaded list for the account; it changes nothing until campaigns or the account trust preferences name it.',
+        'Registers the uploaded list for the account' +
+        (b.surface ? ' for ' + String(b.surface) + ' only; the surface cannot be changed later' : '') +
+        '; it changes nothing until campaigns or the account trust preferences name it. ' +
+        'Legacy lists (surface BOTH or not set) stay readable and keep applying where they are attached, but from 2026-12-15 LinkedIn refuses to update them or add them to a new campaign or account association.',
       verification: "Lists the account's publisher lists again and compares the new one.",
       source:
         'https://learn.microsoft.com/en-us/linkedin/marketing/integrations/ads/advertising-targeting/manage-audience-restrictions',
@@ -329,7 +367,7 @@ export function linkedinPublisherImpact(p: CompiledRequest, state: unknown[]): J
         ? "Only the allowlisted domains and apps serve this account's offsite ads"
         : 'No account allowlist applies') +
       (want.exclude.length ? '; blocklisted domains and apps never serve them' : '; no account blocklist applies') +
-      '. Campaign-level lists are unchanged.',
+      '. Campaign-level lists are unchanged. Legacy lists (surface BOTH or not set) already applied keep working; from 2026-12-15 LinkedIn refuses to add a legacy list here.',
     verification: 'Reads the account trust preferences again and compares both lists.',
     source:
       'https://learn.microsoft.com/en-us/linkedin/marketing/integrations/ads/advertising-targeting/manage-audience-restrictions',
@@ -367,7 +405,17 @@ export function linkedinPublisherVerification(
   return [
     {
       read: stateRead(p, {kind: 'restriction'}),
-      expected: {files: {['f' + id]: {id, fileName: b.fileName, type: b.type ?? 'BLOCKLIST', dataId: b.dataId}}},
+      expected: {
+        files: {
+          ['f' + id]: {
+            id,
+            fileName: b.fileName,
+            type: b.type ?? 'BLOCKLIST',
+            dataId: b.dataId,
+            ...(b.surface ? {surface: b.surface} : {}),
+          },
+        },
+      },
       id: 'publisher list ' + id,
     },
   ];

@@ -140,7 +140,15 @@ const cases: {
   {
     gateway: 'linkedin',
     label: 'create',
-    args: {action: li + '_post', payload: {name: 'Draft', status: 'PAUSED', account: 'urn:li:sponsoredAccount:123'}},
+    args: {
+      action: li + '_post',
+      payload: {
+        name: 'Draft',
+        status: 'PAUSED',
+        account: 'urn:li:sponsoredAccount:123',
+        politicalIntent: 'NOT_POLITICAL', // r25-provider-deadlines: src/linkedin-political-intent.ts
+      },
+    },
     response: null,
     status: 201,
     headers: {'x-restli-id': '111'},

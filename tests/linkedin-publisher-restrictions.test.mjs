@@ -5,6 +5,7 @@ import {Registry} from '../dist/src/catalog.js';
 import {MirrorService} from '../dist/src/service.js';
 import {NativeTransport} from '../dist/src/transport.js';
 import {actionContracts} from '../dist/src/action-contracts.js';
+import {assertLinkedInPublisher, publisherPrerequisitesAt} from '../dist/src/linkedin-publisher-restrictions.js';
 
 /**
  * LinkedIn Audience Network publisher lists ("Manage Audience Restrictions", li-lms-2025-10 to li-lms-2026-09, checked
@@ -47,6 +48,7 @@ function fixture(o = {}) {
         type: 'ALLOWLIST',
         status: 'SUCCESS',
         dataId: 'urn:li:media:/AAAA1111bbbb.csv',
+        surface: 'LAN',
       },
     ],
     [
@@ -57,6 +59,7 @@ function fixture(o = {}) {
         type: 'BLOCKLIST',
         status: 'SUCCESS',
         dataId: 'urn:li:media:/AAAA1515bbbb.csv',
+        surface: 'LAN',
       },
     ],
     [
@@ -67,6 +70,17 @@ function fixture(o = {}) {
         type: 'BLOCKLIST',
         status: 'PROCESSING',
         dataId: 'urn:li:media:/AAAA1616bbbb.csv',
+        surface: 'LAN',
+      },
+    ],
+    [
+      17,
+      {
+        entity: urn(508),
+        fileName: 'Legacy.csv',
+        type: 'BLOCKLIST',
+        status: 'SUCCESS',
+        dataId: 'urn:li:media:/AAAA1717bbbb.csv',
       },
     ],
     [
@@ -77,6 +91,7 @@ function fixture(o = {}) {
         type: 'BLOCKLIST',
         status: 'SUCCESS',
         dataId: 'urn:li:media:/AAAA9999bbbb.csv',
+        surface: 'LAN',
       },
     ],
   ]);
@@ -176,12 +191,20 @@ test('an uploaded list is registered and verifies; account preferences are repla
   const f = fixture();
   try {
     const r = ok(
-      await f.register('508', {dataId: csv, entity: urn(508), fileName: 'Allowlist.csv', type: 'ALLOWLIST'}),
+      await f.register('508', {
+        dataId: csv,
+        entity: urn(508),
+        fileName: 'Allowlist.csv',
+        type: 'ALLOWLIST',
+        surface: 'LAN',
+      }),
     );
     assert.equal(r.data.creative_impact.scope, 'publisher_restriction');
     assert.equal(r.data.creative_impact.may_affect_serving, false);
     ok(await f.execute(r));
     assert.equal(f.files.get(200).type, 'ALLOWLIST');
+    assert.equal(f.files.get(200).surface, 'LAN');
+    assert.match(r.data.creative_impact.effect, /LAN only.*Legacy lists .*2026-12-15/);
     assert.equal(ok(await f.verify(r)).data.status, 'verified');
     assert.equal((await f.execute(r)).data.replayed, true);
     assert.equal(f.writes(), 1);
@@ -197,7 +220,12 @@ test('an uploaded list is registered and verifies; account preferences are repla
     ok(await f.execute(c));
     assert.equal(ok(await f.verify(c)).data.status, 'verified');
     const b = ok(
-      await f.register('508', {dataId: 'urn:li:media:/AAAA2020bbbb.csv', entity: urn(508), fileName: 'Blocklist.csv'}),
+      await f.register('508', {
+        dataId: 'urn:li:media:/AAAA2020bbbb.csv',
+        entity: urn(508),
+        fileName: 'Blocklist.csv',
+        surface: 'CTV',
+      }),
     );
     ok(await f.execute(b));
     assert.equal(f.files.get(201).type, 'BLOCKLIST');
@@ -219,12 +247,17 @@ test('an uploaded list is registered and verifies; account preferences are repla
 });
 
 test('malformed lists and preferences are refused before any request; foreign, mismatched, unprocessed and already registered files and unchanged preferences after reading', async () => {
-  const good = {dataId: csv, entity: urn(508), fileName: 'List.csv'};
+  const good = {dataId: csv, entity: urn(508), fileName: 'List.csv', surface: 'LAN'};
   const cases = [
     ['another account', f => f.register('508', {...good, entity: urn(509)})],
     ['not a CSV media URN', f => f.register('508', {...good, dataId: 'https://example.com/list.csv'})],
     ['blank file name', f => f.register('508', {...good, fileName: ' '})],
     ['unknown type', f => f.register('508', {...good, type: 'GREYLIST'})],
+    [
+      'no surface (required from 202611)',
+      f => f.register('508', {dataId: csv, entity: urn(508), fileName: 'List.csv'}),
+    ],
+    ['surface BOTH (legacy, not accepted)', f => f.register('508', {...good, surface: 'BOTH'})],
     ['another field', f => f.register('508', {...good, status: 'SUCCESS'})],
     ['an upload URL action', f => f.register('508', good, {query: {action: 'generateRestrictionsUploadUrl'}})],
     [
@@ -272,8 +305,14 @@ test('malformed lists and preferences are refused before any request; foreign, m
   const f = fixture();
   try {
     assert.equal(
-      (await f.register('508', {dataId: 'urn:li:media:/AAAA1515bbbb.csv', entity: urn(508), fileName: 'Again.csv'}))
-        .error?.code,
+      (
+        await f.register('508', {
+          dataId: 'urn:li:media:/AAAA1515bbbb.csv',
+          entity: urn(508),
+          fileName: 'Again.csv',
+          surface: 'LAN',
+        })
+      ).error?.code,
       'CONFIGURATION_EXISTS',
     );
     assert.equal((await f.apply('508', [], [file(99)])).error?.code, 'STATE_NOT_FOUND');
@@ -299,7 +338,7 @@ test('a refused update is never resubmitted, ignored writes are not verified, an
   const g = fixture({mode: 'ignore'});
   try {
     for (const p of [
-      ok(await g.register('508', {dataId: csv, entity: urn(508), fileName: 'List.csv'})),
+      ok(await g.register('508', {dataId: csv, entity: urn(508), fileName: 'List.csv', surface: 'LAN'})),
       ok(await g.apply('508', [file(11)], [file(15)])),
     ]) {
       ok(await g.execute(p));
@@ -314,4 +353,70 @@ test('a refused update is never resubmitted, ignored writes are not verified, an
     assert.equal(rows[0].status, 'reviewed_write_family', action);
     assert.equal(rows[0].family, 'linkedin_publisher_restrictions', action);
   }
+});
+
+// r25-provider-deadlines: LinkedIn 2026-12-15 (Manage Audience Restrictions, li-lms-2026-11, read 2026-11-30).
+test('from 2026-12-15 a legacy list cannot be newly added to the account preferences; applied ones and surface lists can', async () => {
+  const f = fixture();
+  try {
+    const p = ok(await f.apply('508', [], [file(15), file(17)]));
+    assert.match(p.data.creative_impact.effect, /legacy list/i);
+    const states = [
+      {
+        files: {
+          f15: {id: '15', type: 'BLOCKLIST', status: 'SUCCESS', surface: 'LAN'},
+          f17: {id: '17', type: 'BLOCKLIST', status: 'SUCCESS', surface: null},
+        },
+        preferences: {present: true, include: [], exclude: [file(15)]},
+      },
+    ];
+    const plan = {
+      gateway,
+      method: 'PUT',
+      path: '/rest/adAccountTrustPreferences/508',
+      body: {offsiteAccountPreferences: {publisherRestrictionFiles: {include: [], exclude: [file(15), file(17)]}}},
+    };
+    const before = Date.UTC(2026, 11, 15) - 1,
+      after = Date.UTC(2026, 11, 15);
+    publisherPrerequisitesAt(plan, states, before);
+    assert.throws(
+      () => publisherPrerequisitesAt(plan, states, after),
+      e =>
+        e.code === 'INVALID_LINKEDIN_PUBLISHER_RESTRICTION' &&
+        /legacy list/.test(e.message) &&
+        /2026-12-15/.test(e.message),
+    );
+    // A legacy list already applied keeps working: re-sending it with a new surface list is not refused.
+    states[0].preferences.exclude = [file(15), file(17)];
+    states[0].files.f16 = {id: '16', type: 'BLOCKLIST', status: 'SUCCESS', surface: 'CTV'};
+    plan.body.offsiteAccountPreferences.publisherRestrictionFiles.exclude = [file(15), file(16), file(17)];
+    publisherPrerequisitesAt(plan, states, after);
+  } finally {
+    f.store.close();
+  }
+});
+
+test('surface is refused before any request on a version that does not accept it, and required from 202611', () => {
+  const body = surface => ({dataId: csv, entity: urn(508), fileName: 'List.csv', ...(surface ? {surface} : {})});
+  const plan = (version, b) => ({
+    gateway,
+    method: 'POST',
+    path: '/rest/adPublisherRestrictions',
+    accountId: '508',
+    query: {},
+    headers: {'LinkedIn-Version': version, 'X-Restli-Protocol-Version': '2.0.0'},
+    body: b,
+  });
+  assertLinkedInPublisher(plan('202611', body('CTV')));
+  assertLinkedInPublisher(plan('202609', body()));
+  for (const [version, b] of [
+    ['202611', body()],
+    ['202611', body('BOTH')],
+    ['202609', body('LAN')],
+  ])
+    assert.throws(
+      () => assertLinkedInPublisher(plan(version, b)),
+      e => e.code === 'INVALID_LINKEDIN_PUBLISHER_RESTRICTION' && /surface/.test(e.message),
+      version + JSON.stringify(b.surface),
+    );
 });

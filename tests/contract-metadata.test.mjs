@@ -71,6 +71,8 @@ test('reviewed_at is never earlier than the adoption of the version AMCP sends',
     'criteo 2026-07',
     'google v25',
     'linkedin 202609',
+    // r25-provider-deadlines: 202611 adopted 2026-11-30, 202609 stays recorded as the rollback.
+    'linkedin 202611',
     'meta v26.0',
   ]);
   for (const s of adopted) {

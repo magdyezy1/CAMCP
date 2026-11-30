@@ -158,6 +158,62 @@ export const providerDeprecations: readonly ProviderDeprecation[] = Object.freez
       'src/tiktok-smart-plus-end-cards.ts (a note in the review of a Smart+ ad create that has no end_card_list, from this day, only in the scenario the guide documents: a custom identity ad in a website ad group on Pangle placements, which this contract does not create yet; a Spark Ad with end cards has a caveat that TikTok decides instead; never a refusal: TikTok’s own refusal is definitive and creates nothing)',
     note: 'TikTok’s pages "Create an Upgraded Smart+ Ad" and "Use end cards in TikTok Ad Network ads" (read 2026-11-22) say, word for word: "Starting February 22, 2027, if you are an allowlisted advertiser, end cards are required for eligible ad scenarios. To ensure a seamless integration, begin including end cards for these scenarios now." They define no eligible scenario beyond the one their guide documents (an Upgraded Smart+ web campaign, an ad group on the TikTok Ad Network, a custom identity ad with at least one video and end_card_list set), document no read of the allowlist, and name no return code or time zone. AMCP therefore never refuses a create for lacking an end card. The review of a create with no end_card_list says from 2027-02-22 (UTC) that TikTok requires end cards for advertisers on its allowlist, and that if TikTok has allowlisted this advertiser it may refuse the ad, only for the scenario the guide documents: an ad under a custom identity in a website ad group on Pangle placements (the update page adds that such an ad cannot be created with TikTok placements). Every ad this contract creates is a Spark Ad, outside that scenario, so none of its reviews carries the note (the lead’s review of r25-m4b-endcards, S3-1: a note keyed on the placement alone told agents to add end cards, which TikTok refuses with 40118 for an advertiser that is not on its allowlist); the note waits for the package that creates custom identity ads (matrix A4). An Instant Form ad group, an ad group that is not on Pangle placements and an edit carry no note either. A request that sends end_card_list is read, reviewed and verified, with a caveat that a Spark Ad is outside the scenario and TikTok decides (src/tiktok-smart-plus-end-cards.ts). The "Update an Upgraded Smart+ Ad" page has no such sentence and says end_card_list only updates existing end cards.',
   },
+  // r25-provider-deadlines (2026-11-30): API limits, the provider's own removals and requirements.
+  {
+    id: 'messenger_story_placement_meta',
+    provider: 'meta',
+    scope: 'enum',
+    target: 'targeting.messenger_positions and asset customization messenger_positions: story',
+    values: ['story'],
+    surviving: ['sponsored_messages', 'messenger_home'],
+    effective_date: '2026-10-27',
+    source_url: 'https://developers.facebook.com/docs/graph-api/changelog/version26.0',
+    accessed: '2026-11-30',
+    enforcement: 'src/meta-contracts.ts (validateMetaV26), src/meta-creative-assets.ts',
+    note: 'Meta’s v26.0 changelog (read 2026-11-30): the Messenger Stories placement is removed on all Marketing API versions on 2026-10-27; AMCP refuses it before any request with META_PLACEMENT_UNAVAILABLE.',
+  },
+  {
+    id: 'delivery_estimate_fields_meta',
+    provider: 'meta',
+    scope: 'field',
+    target: 'delivery_estimate fields: daily_outcomes_curve, budget_guardrail, estimate_dau',
+    values: ['daily_outcomes_curve', 'budget_guardrail', 'estimate_dau'],
+    effective_date: '2026-10-27',
+    source_url: 'https://developers.facebook.com/docs/graph-api/changelog/version26.0',
+    accessed: '2026-11-30',
+    enforcement: 'src/meta-contracts.ts (validateMetaV26), META_FIELD_UNAVAILABLE',
+    note: 'Meta’s v26.0 changelog (read 2026-11-30): the three fields are removed from Delivery Estimate responses on all remaining supported versions on 2026-10-27. Poll ads (poll_spec, the poll type of interactive_components_spec) ended the same day on every version (META_POLL_UNAVAILABLE).',
+  },
+  {
+    id: 'campaign_political_intent_linkedin',
+    provider: 'linkedin',
+    scope: 'field',
+    target: 'POST /rest/adAccounts/{id}/adCampaigns politicalIntent (EU-targeted campaigns)',
+    values: ['NOT_DECLARED'],
+    surviving: ['NOT_POLITICAL', 'POLITICAL'],
+    effective_date: '2026-12-15',
+    source_url: 'https://learn.microsoft.com/en-us/linkedin/marketing/integrations/recent-changes',
+    accessed: '2026-11-30',
+    enforcement:
+      'src/linkedin-political-intent.ts (LINKEDIN_POLITICAL_INTENT_REQUIRED: asked for on every campaign create and targeting update, because a geo URN does not say whether it is in the EU)',
+    note: 'LinkedIn (read 2026-11-30): from 2026-12-15, EU-targeted campaigns created without a political intent declaration are rejected with a 400, on every API version.',
+  },
+  {
+    id: 'legacy_publisher_lists_linkedin',
+    provider: 'linkedin',
+    scope: 'field',
+    target:
+      'adPublisherRestrictions surface (LAN, CTV); legacy lists (BOTH or no surface) added to adAccountTrustPreferences',
+    values: ['BOTH'],
+    surviving: ['LAN', 'CTV'],
+    effective_date: '2026-12-15',
+    source_url:
+      'https://learn.microsoft.com/en-us/linkedin/marketing/integrations/ads/advertising-targeting/manage-audience-restrictions',
+    accessed: '2026-11-30',
+    enforcement:
+      'src/linkedin-publisher-restrictions.ts (surface required from 202611; a legacy list is not newly applied from this day)',
+    note: 'LinkedIn (read 2026-11-30): from 2026-12-15 on every version, a list created on 202610 or earlier fails with SURFACE_AWARE_API_VERSION_REQUIRED for an account with separate LAN and CTV lists, updating a legacy list fails with LEGACY_PUBLISHER_LIST_UPDATE_NOT_ALLOWED, and adding a legacy list to account trust preferences fails with 400. Legacy lists already attached keep working.',
+  },
 ]);
 const day = 86400000;
 let clock: () => number = Date.now;

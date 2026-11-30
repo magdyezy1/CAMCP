@@ -142,7 +142,13 @@ const cases = [
     gateway: 'linkedin_native_action',
     args: {
       action: 'linkedin_rest_ad_accounts_ad_account_id_ad_campaigns_post',
-      payload: {name: 'Synthetic campaign', status: 'PAUSED', account: 'urn:li:sponsoredAccount:123'},
+      payload: {
+        name: 'Synthetic campaign',
+        status: 'PAUSED',
+        account: 'urn:li:sponsoredAccount:123',
+        // r25-provider-deadlines: LinkedIn's EU declaration, asked for on every create (src/linkedin-political-intent.ts).
+        politicalIntent: 'NOT_POLITICAL',
+      },
     },
     read: p =>
       p.endsWith('/adAccounts/123')
