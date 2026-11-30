@@ -515,7 +515,8 @@ const metaStoryKeys = [
  */
 export function validateMetaPageStory(story: JsonObject): void {
   const at = 'object_story_spec';
-  if (!['link_data', 'video_data', 'photo_data', 'text_data'].some(key => story[key] !== undefined)) return;
+  // Every non-empty story is allow-listed, so product_data, a WhatsApp number or an unknown member is refused even with no link_data.
+  if (!Object.keys(story).length) return;
   unsupported(
     Object.keys(story)
       .filter(key => !metaStoryKeys.includes(key))

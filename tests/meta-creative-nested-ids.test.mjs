@@ -1418,3 +1418,31 @@ test('phase-2 S3 pins: a position without its platform, promotion enums, attachm
     ['ios:123456789', 'android:com.a.b'],
   );
 });
+
+// ---- phase 3: the story allow-list holds without link_data, video_data, photo_data or text_data; card call-to-action reads ----
+test('a story with product_data, a WhatsApp number or an unknown member is refused at its path, with link_data absent too', async () => {
+  for (const [member, value] of [
+    ['product_data', [{product_id: '5001'}]],
+    ['whats_app_business_phone_number', '+15550100'],
+    ['surprise_member', {page_id: '4343'}],
+  ])
+    await withFixture({}, async f => {
+      const r = await f.prepare({name: 'Story', object_story_spec: {page_id: '500', [member]: value}});
+      assert.equal(r.error?.code, 'WRITE_CONTRACT_UNAVAILABLE', JSON.stringify(r).slice(0, 500));
+      assert.deepEqual(r.error.details.unsupported_fields, ['object_story_spec.' + member]);
+      assert.equal(f.sent.length, 0);
+    });
+});
+
+test('a link_data card’s call to action: a foreign lead form or application is refused at its path, nothing sent', async () => {
+  const card = value => ({link: 'https://example.test/c', call_to_action: {type: 'SIGN_UP', value}});
+  const C = LD + '.child_attachments[1].call_to_action.value';
+  const cards = value => ld({child_attachments: [card({link: 'https://example.test/c'}), card(value)]});
+  await missingAt(cards({lead_gen_form_id: '4343'}), 'CAMPAIGN_PREREQUISITE_REQUIRED', [C + '.lead_gen_form_id']);
+  await missingAt(cards({application: '3999'}), 'CAMPAIGN_PREREQUISITE_REQUIRED', [C + '.application']);
+  // Own form and application pass.
+  await withFixture({}, async f => {
+    const r = await f.prepare(cards({lead_gen_form_id: '4242', application: '3001'}));
+    assert.equal(r.success, true, JSON.stringify(r).slice(0, 500));
+  });
+});
