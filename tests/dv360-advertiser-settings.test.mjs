@@ -155,6 +155,8 @@ test('the name, domain, default business name, logo and integration code change 
 test('activating the advertiser needs spending confirmation and counts as activation; pausing and TV viewability need neither', async () => {
   const f = fixture();
   try {
+    // r25-approval-modes: this test is about the spending gate; the default is never.
+    saveSpendPolicy(f.store, owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
     const active = ok(await f.patch('entityStatus', {entityStatus: 'ENTITY_STATUS_ACTIVE'}));
     assert.match(active.data.creative_impact.effect, /may spend and bid again/);
     assert.equal((await f.execute(active)).error?.code, 'SPEND_CONFIRMATION_REQUIRED');

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Store} from '../src/store.js';
+import {saveSpendPolicy} from '../src/spend-policy.js';
 import {Registry} from '../src/catalog.js';
 import {MirrorService} from '../src/service.js';
 import {NativeTransport} from '../src/transport.js';
@@ -242,6 +243,8 @@ test('a group refused as STATE_CHANGED hands back the call that prepares the who
 
 test('lists that cannot be split are refused as before, and the size limit is named', async () => {
   const x = setup();
+  // r25-approval-modes: this test is about the every_change gate; the default is never.
+  saveSpendPolicy(x.store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'every_change'}});
   try {
     // Temporary IDs link operations inside one request.
     const linked = await x.prepare(x.negatives(26, {campaign: 'customers/123/campaigns/-1'}));

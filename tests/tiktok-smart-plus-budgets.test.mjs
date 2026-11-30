@@ -185,6 +185,8 @@ test('only 1 to 20 unique ad groups with positive two-decimal budgets are accept
 test('budgets for two ad groups need spending confirmation, change once and verify', async () => {
   const f = fixture();
   try {
+    // r25-approval-modes: this test is about the spending gate; the default is never.
+    saveSpendPolicy(f.store, owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
     const p = await f.prepare({
       budget: [
         {adgroup_id: '400', budget: 150},

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {at, googleReconcileFixture} from './helpers/google-reconcile-fixture.mjs';
 import {campaignPreflight} from '../dist/src/campaign-preflight.js';
 import {assertRefused} from './helpers/assert-refused.mjs';
+import {saveSpendPolicy} from '../dist/src/spend-policy.js';
 
 /**
  * Package r25-field3-refs, item 4 (the owner's second Google report of 2026-11-21, AMCP-02): a later step names the campaign or the asset group a
@@ -385,6 +386,12 @@ test('R7: the step after a verified build is prepared with the real campaign the
 test('N2: a step that names the build’s campaign and switches it on is still refused without spend_change_confirmed, after the build ran', async () => {
   const f = google();
   try {
+    // r25-approval-modes: this test is about the spending gate; the default is never.
+    saveSpendPolicy(
+      f.store,
+      {...f.actor, role: 'admin'},
+      {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}},
+    );
     const p = await plan(f, [
       step('ar_build', {action: build, payload: {mutate_operations: searchBuild}}),
       step(

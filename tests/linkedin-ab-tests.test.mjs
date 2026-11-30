@@ -230,6 +230,8 @@ const draft = (f, extra = {}) => ({
 
 test('a draft experiment is created without confirmation and verifies; running it needs confirmation and counts as activation; a pending one is deleted; a replay sends nothing', async () => {
   const f = fixture();
+  // r25-approval-modes: this test is about the spending gate; the default is never.
+  saveSpendPolicy(f.store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
   try {
     const p = ok(await f.create(draft(f)));
     assert.equal(p.data.creative_impact.scope, 'ab_test');

@@ -231,6 +231,8 @@ const split = () => [
 
 test('a whole tree is replaced in one review: leaves-first removal, temporary IDs, one write, verified by shape', async () => {
   const f = fixture();
+  // r25-approval-modes: this test is about the spending gate; the default is never.
+  saveSpendPolicy(f.store, owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
   try {
     const p = await f.prepare(replacement());
     assert.equal(p.success, true, JSON.stringify(p).slice(0, 900));
@@ -611,6 +613,8 @@ const group501 = 'customers/123/assetGroups/501';
 
 test('two asset groups are edited in one review: four state reads, one mutate request, and each tree read back by shape (R2.5 M3, G4b)', async () => {
   const f = twoGroups();
+  // r25-approval-modes: this test is about the spending gate; the default is never.
+  saveSpendPolicy(f.store, owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
   try {
     const p = await f.prepare([...replaceRootIn(501), ...replaceRootIn(500)]);
     assert.equal(p.success, true, JSON.stringify(p).slice(0, 700));

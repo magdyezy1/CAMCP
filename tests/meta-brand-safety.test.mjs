@@ -27,6 +27,8 @@ function fixture() {
       scopes: [],
     };
   store.putConnection(owner, c, {accessToken: 'synthetic'});
+  // r25-approval-modes: these tests are about the spending gate; the default is never.
+  saveSpendPolicy(store, owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
   let controls = {
       audience_controls: {age_min: 18, geo_locations: {countries: ['US']}},
       placement_controls: {placement_exclusions: ['facebook_rhc']},

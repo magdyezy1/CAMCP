@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {Store} from '../../dist/src/store.js';
 import {CampaignRunner} from '../../dist/src/campaign-runner.js';
+import {saveSpendPolicy} from '../../dist/src/spend-policy.js';
 
 export const tenantId = 'plan-approvals-' + randomUUID();
 export const alice = {tenantId, userId: 'alice', role: 'operator'},
@@ -67,6 +68,8 @@ export function fixture({needs = {}, effects = new Map(), preflight = readyPrefl
     },
     {accessToken: 'synthetic'},
   );
+  // r25-approval-modes: these tests are about the spending gate (approve, spend flags); the default is never.
+  saveSpendPolicy(store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
   const state = {
     needs,
     effects,

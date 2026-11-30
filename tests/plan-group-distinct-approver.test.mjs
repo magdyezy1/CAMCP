@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {googleWorld} from '../dist/tests/helpers/google-write-fake.js';
 import {savePlanPolicy} from '../dist/src/campaign-inventory.js';
+import {saveSpendPolicy} from '../dist/src/spend-policy.js';
 import {createPlan, on} from './helpers/google-policy-failure.mjs';
 import {keywordAction, keywordWorld, keywords} from './helpers/google-keyword-group.mjs';
 
@@ -59,6 +60,8 @@ async function planned(
   {policy = true, action = budgetAction, prepare = true, world = keywordWorld()} = {},
 ) {
   const x = googleWorld({policy: on, world});
+  // r25-approval-modes: this test is about the spending gate; the default is never.
+  saveSpendPolicy(x.store, owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
   if (policy) savePlanPolicy(x.store, owner, {require_distinct_approver: true, confirmed: true});
   const id = await createPlan(x, [step(operations, action)]);
   if (!prepare) return {x, id, review: undefined, parts: [], call: undefined};

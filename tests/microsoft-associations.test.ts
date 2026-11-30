@@ -12,6 +12,7 @@ import {
   microsoftScope,
 } from '../src/microsoft-native.js';
 import {microsoftExtensionTypes, microsoftAssociationSnapshots} from '../src/microsoft-associations.js';
+import {saveSpendPolicy} from '../src/spend-policy.js';
 import type {JsonObject} from '../src/types.js';
 const gateway = 'microsoft_ads_native_action',
   actor = {tenantId: 't', userId: 'owner', role: 'admin' as const};
@@ -240,6 +241,8 @@ test('Microsoft asset content and association membership changes invalidate revi
 });
 test('Microsoft association activation needs spend confirmation even without a status field', async () => {
   const f = fixture();
+  // r25-approval-modes: this test is about the spending gate; the default is never.
+  saveSpendPolicy(f.store, actor, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
   try {
     const p = await f.prepare();
     assert.equal(p.success, true, JSON.stringify(p));

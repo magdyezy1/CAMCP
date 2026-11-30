@@ -230,6 +230,8 @@ function fixture() {
     requireBeforeState: true,
     maxBudgetChange: 0,
   });
+  // r25-approval-modes: these tests are about the spending gate; the default is never.
+  saveSpendPolicy(store, owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
   const call = (tool, input) => service.call(tool, input, actor);
   const prepare = (payload, action) =>
     call('amcp_write', {
@@ -477,7 +479,11 @@ test('across every parent state and child status, an ENABLE create is refused if
 
 test('allow_activation false refuses an ENABLE Smart+ child under a paused parent, and lets a DISABLE one through', async () => {
   await withWorld(async f => {
-    saveSpendPolicy(f.store, owner, {scope: 'workspace', confirmed: true, policy: {allow_activation: false}});
+    saveSpendPolicy(f.store, owner, {
+      scope: 'workspace',
+      confirmed: true,
+      policy: {ask_mode: 'spending', allow_activation: false},
+    });
     assertRefused(await f.prepareGroup(adgroupBody('ENABLE')), 'POLICY_ACTIVATION_FORBIDDEN', {
       writes: () => f.writes.length,
     });

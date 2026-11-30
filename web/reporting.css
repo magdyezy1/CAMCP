@@ -1003,7 +1003,7 @@ h2.report-section-label {
 .owner-operations {
   margin-bottom: 40px;
 }
-.owner-operations input:not([type='checkbox']),
+.owner-operations input:not([type='checkbox']):not([type='radio']),
 .owner-operations select {
   width: 100%;
   margin: 6px 0 14px;

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {campaignRecipe, campaignRecipes} from '../dist/src/campaign-recipes.js';
 import {recipeDependencies} from '../dist/src/capability-eligibility.js';
+import {saveSpendPolicy} from '../dist/src/spend-policy.js';
 import {googleSearchFixture} from './fixtures/google-search-recipe-data.mjs';
 
 const {cpc_bid, ...shared} = JSON.parse(
@@ -287,6 +288,8 @@ test('conversion drafts preserve read-only role, revoked login and explicit revi
   const recipe = recipes[1],
     business = brief(recipe),
     f = googleSearchFixture(t, business, {native: true});
+  // r25-approval-modes: this test is about the every_change gate; the default is never.
+  saveSpendPolicy(f.store, f.admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'every_change'}});
   assert.equal(
     (await f.call({action: 'create_from_recipe', recipe, business}, {...f.actor, role: 'reader'})).success,
     false,

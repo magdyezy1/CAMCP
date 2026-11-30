@@ -50,6 +50,8 @@ after(() => {
 test('the J10 build without its tree, under an existing PAUSED retail campaign, is one review, one mutate and one read-back', async t => {
   const x = pmaxRetailWorld();
   t.after(() => x.close());
+  // r25-approval-modes: this test is about the spending gate; the default is never.
+  saveSpendPolicy(x.store, x.owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
   const review = await x.prepareBuild(j10Build());
   assert.equal(review.success, true, JSON.stringify(review).slice(0, 1500));
   assert.equal(x.log.mutates.length, 0, 'prepare sends nothing');
@@ -306,6 +308,8 @@ test('the rules without state still apply to a group under an existing campaign,
 test('an existing asset of another type is still refused, and the build stays all or nothing and needs the spend confirmation', async t => {
   const x = pmaxRetailWorld();
   t.after(() => x.close());
+  // r25-approval-modes: this test is about the spending gate; the default is never.
+  saveSpendPolicy(x.store, x.owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
   // 9901 is a text asset: it cannot be a marketing image.
   const wrong = j10Build().map((op: any) =>
     op.asset_group_asset_operation?.create.asset === assetName(9101)

@@ -9,6 +9,7 @@ import {campaignRecipe, campaignRecipes} from '../dist/src/campaign-recipes.js';
 import {recipeDependencies} from '../dist/src/capability-eligibility.js';
 import {recipeContext, recipeObjective} from '../dist/src/recipe-context.js';
 import {stable} from '../dist/src/security.js';
+import {saveSpendPolicy} from '../dist/src/spend-policy.js';
 import {deprecationNow, setDeprecationClock} from '../dist/src/provider-deprecations.js';
 import {restoreClockAfter} from './helpers/tiktok-cutoff-clock.mjs';
 import {assertRefused} from './helpers/assert-refused.mjs';
@@ -45,6 +46,8 @@ function setup(options = {}) {
     },
     {accessToken: 'synthetic'},
   );
+  // r25-approval-modes: this test is about the spending gate; the default is never.
+  saveSpendPolicy(store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
   const advertiser = tiktokSearchAdvertiser(options);
   const service = new MirrorService(
     new Registry(),

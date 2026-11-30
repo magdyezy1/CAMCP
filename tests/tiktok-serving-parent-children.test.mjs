@@ -175,7 +175,12 @@ const kinds = {
       prepare: child => f.prepare('adgroup', status(child)),
       execute: (review, flags) => f.execute(review, flags),
       writes: () => f.sent.length,
-      policy: rules => saveSpendPolicy(f.store, f.owner, {scope: 'workspace', confirmed: true, policy: rules}),
+      policy: rules =>
+        saveSpendPolicy(f.store, f.owner, {
+          scope: 'workspace',
+          confirmed: true,
+          policy: {ask_mode: 'spending', ...rules},
+        }),
       close: () => f.close(),
       f,
     };
@@ -189,7 +194,12 @@ const kinds = {
       prepare: child => f.prepare('ad', creativeStatus(child)),
       execute: (review, flags) => f.execute(review, flags),
       writes: () => f.sent.length,
-      policy: rules => saveSpendPolicy(f.store, f.owner, {scope: 'workspace', confirmed: true, policy: rules}),
+      policy: rules =>
+        saveSpendPolicy(f.store, f.owner, {
+          scope: 'workspace',
+          confirmed: true,
+          policy: {ask_mode: 'spending', ...rules},
+        }),
       close: () => f.close(),
       f,
     };
@@ -198,6 +208,13 @@ const kinds = {
   'Smart+ ad': (parent, campaign = 'ENABLE') =>
     smartPlusKind(parent, campaign, 'tiktok_smart_plus_ad_create', smartPlusAd),
 };
+// r25-approval-modes: these tests are about the spending gate; the default is never. Every kind starts under ask_mode 'spending'.
+for (const [name, make] of Object.entries(kinds))
+  kinds[name] = (...args) => {
+    const k = make(...args);
+    k.policy({});
+    return k;
+  };
 function smartPlusKind(parent, campaign, action, body) {
   const w = smartPlusWorld('serving-smart-plus');
   const group = action === 'tiktok_smart_plus_ad_create';
@@ -221,7 +238,12 @@ function smartPlusKind(parent, campaign, action, body) {
         ...flags,
       }),
     writes: () => w.sent.length,
-    policy: rules => saveSpendPolicy(w.store, w.owner, {scope: 'workspace', confirmed: true, policy: rules}),
+    policy: rules =>
+      saveSpendPolicy(w.store, w.owner, {
+        scope: 'workspace',
+        confirmed: true,
+        policy: {ask_mode: 'spending', ...rules},
+      }),
     close: () => w.store.close(),
     w,
   };
@@ -534,6 +556,8 @@ test('only TikTok’s levels confirm a serving parent, and TikTok declares the h
 test('a plan step that creates an ENABLE ad group under a serving campaign stops its run once for the flag, and is sent once with it (Plan Q1)', async () => {
   const f = standardCreates(advertiserWorld({rotating: false, honourFields: false}), {tenant: 'serving-plan'});
   try {
+    // r25-approval-modes: this test is about the spending gate; the default is never.
+    saveSpendPolicy(f.store, f.owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
     f.parents.campaign = 'ENABLE';
     const {action, payload} = standardBodies(f.world.id).adgroup;
     const created = await f.plan({

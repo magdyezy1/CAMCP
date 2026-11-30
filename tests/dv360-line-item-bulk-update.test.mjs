@@ -195,6 +195,8 @@ test('pausing line items reads each line item and insertion order, updates once 
 
 test('activation needs spending confirmation and is an activation under owner policy; the EU declaration alone is not', async () => {
   const f = fixture();
+  // r25-approval-modes: this test is about the spending gate; the default is never.
+  saveSpendPolicy(f.store, owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
   try {
     const on = ok(
       await f.prepare({

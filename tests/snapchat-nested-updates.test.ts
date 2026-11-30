@@ -578,7 +578,14 @@ test('Snapchat naming does not consume budget but activation and absent spending
     saveSpendPolicy(f.store, owner, {
       scope: 'workspace',
       confirmed: true,
-      policy: {enforcement: 'block', allow_activation: false, max_budget_native: 0, max_daily_increase_native: 0},
+      // r25-approval-modes: this test is about the every_change gate; the default is never.
+      policy: {
+        enforcement: 'block',
+        allow_activation: false,
+        max_budget_native: 0,
+        max_daily_increase_native: 0,
+        ask_mode: 'every_change',
+      },
     });
     const p = await f.prepare();
     assert.equal(p.success, true, JSON.stringify(p));
@@ -1080,6 +1087,8 @@ test('enabling a paused ad under an active ad squad and campaign prepares agains
   };
   const f = serving();
   try {
+    // r25-approval-modes: this test is about the every_change gate; the default is never.
+    saveSpendPolicy(f.store, owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'every_change'}});
     // The approval: a native write is never sent, a review is the way.
     assertRefused(
       await f.service.call(

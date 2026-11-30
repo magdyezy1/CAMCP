@@ -4,6 +4,7 @@ import {Store} from '../dist/src/store.js';
 import {Registry} from '../dist/src/catalog.js';
 import {MirrorService} from '../dist/src/service.js';
 import {NativeTransport} from '../dist/src/transport.js';
+import {saveSpendPolicy} from '../dist/src/spend-policy.js';
 import {googleAudienceCanonical} from '../dist/src/google-audiences.js';
 
 /**
@@ -209,6 +210,8 @@ test('an audience created once verifies when Google reorders dimensions and omit
   });
   const f = fixture({readBack: reorder});
   try {
+    // r25-approval-modes: this test is about the spending gate; the default is never.
+    saveSpendPolicy(f.store, owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
     const p = await f.prepare([{create: audience()}]);
     assert.equal(p.success, true, JSON.stringify(p));
     assert.equal(

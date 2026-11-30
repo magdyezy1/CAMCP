@@ -761,6 +761,8 @@ test('configuration mutations reject foreign references, immutable masks and inc
 });
 test('customizer prerequisites and serving policies are enforced using the exact attribute and parent', async () => {
   const x = fixture(cases[8]);
+  // r25-approval-modes: this test is about the spending gate; the default is never.
+  saveSpendPolicy(x.store, owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
   try {
     x.records.get(resource('customizerAttributes', '600'))!.type = 'NUMBER';
     const wrong = await x.prepare([{create: cases[8]!.create}]);
@@ -928,6 +930,8 @@ test('feed contracts bind the parent, asset type and account and retain policy c
     }
   }
   const x = fixture(cases[18]);
+  // r25-approval-modes: this test is about the spending gate; the default is never.
+  saveSpendPolicy(x.store, owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
   try {
     const p = await x.prepare([{create: cases[18]!.create}]);
     assert.equal(p.success, true);

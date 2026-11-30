@@ -2,7 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type {JsonObject} from '../src/types.js';
 import {assertRefused} from './helpers/assert-refused.js';
-import {adGroup, campaign, googleWorld, type World} from './helpers/google-write-fake.js';
+import {admin, adGroup, campaign, googleWorld as baseWorld, type World} from './helpers/google-write-fake.js';
+import {saveSpendPolicy} from '../src/spend-policy.js';
+
+// r25-approval-modes: this file is about the spending gate; the default is never.
+const googleWorld = (options?: Parameters<typeof baseWorld>[0]) => {
+  const x = baseWorld(options);
+  saveSpendPolicy(x.store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
+  return x;
+};
 
 /**
  * R2.5 M3, G6 (owner 2026-11-15): a Demand Gen campaign takes its location and language at the AD-GROUP level. Before, AMCP

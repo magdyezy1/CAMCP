@@ -532,10 +532,16 @@ test('portfolio policies keep bids separate from budgets and require explicit se
   try {
     f.seed();
     f.attach();
+    // r25-approval-modes: this test is about the spending gate; the default is never.
     saveSpendPolicy(f.store, owner, {
       gateway,
       account_id: '123',
-      policy: {max_budget_native: 1, max_daily_increase_native: 0, max_budget_increase_percent: 0},
+      policy: {
+        ask_mode: 'spending',
+        max_budget_native: 1,
+        max_daily_increase_native: 0,
+        max_budget_increase_percent: 0,
+      },
       confirmed: true,
     });
     const r = await f.prepare([
@@ -545,7 +551,12 @@ test('portfolio policies keep bids separate from budgets and require explicit se
     assert.equal(r.data.spend_policy.requested_increase_native, 0);
     assert.equal((await f.execute(r, {spend_change_confirmed: false})).error.code, 'SPEND_CONFIRMATION_REQUIRED');
     assert.equal(f.writes(), 0);
-    saveSpendPolicy(f.store, owner, {gateway, account_id: '123', policy: {allow_activation: false}, confirmed: true});
+    saveSpendPolicy(f.store, owner, {
+      gateway,
+      account_id: '123',
+      policy: {ask_mode: 'spending', allow_activation: false},
+      confirmed: true,
+    });
     assert.equal((await f.execute(r)).error.code, 'POLICY_ACTIVATION_FORBIDDEN');
     const rename = await f.prepare([{update: {resourceName: rn(), name: 'Rename only'}, updateMask: 'name'}]);
     assert.equal(rename.success, true, JSON.stringify(rename));
@@ -553,7 +564,12 @@ test('portfolio policies keep bids separate from budgets and require explicit se
     f.campaigns.clear();
     const remove = await f.prepare([{remove: rn()}]);
     assert.equal(remove.success, true, JSON.stringify(remove));
-    saveSpendPolicy(f.store, owner, {gateway, account_id: '123', policy: {allow_deletion: false}, confirmed: true});
+    saveSpendPolicy(f.store, owner, {
+      gateway,
+      account_id: '123',
+      policy: {ask_mode: 'spending', allow_deletion: false},
+      confirmed: true,
+    });
     assert.equal((await f.execute(remove)).error.code, 'POLICY_DELETION_FORBIDDEN');
   } finally {
     f.store.close();

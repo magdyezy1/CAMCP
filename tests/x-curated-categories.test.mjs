@@ -44,6 +44,8 @@ function setup(mode = '') {
     },
     secret,
   );
+  // r25-approval-modes: this test is about the every_change gate; the default is never.
+  saveSpendPolicy(store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'every_change'}});
   const lines = {
     pre: {
       id: 'pre',

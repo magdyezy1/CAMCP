@@ -520,6 +520,8 @@ test('the spend flag is still asked after a rejected review is corrected, and th
       world: {campaignBudgets: {[budget]: {amountMicros: '40000000'}}},
     });
   try {
+    // r25-approval-modes: this test is about the spending gate; the default is never.
+    saveSpendPolicy(x.store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
     const raise = [{update: {resource_name: budget, amount_micros: '50000000'}, update_mask: 'amount_micros'}],
       rejected = await x.prepare('campaign_budget_mutate_campaign_budgets', raise);
     assert.equal(rejected.data.provider_check.status, 'provider_rejected');
@@ -875,6 +877,8 @@ test('the journal of a plan step refused before its claim, for the spend flag it
   const budget = 'customers/123/campaignBudgets/1',
     x = googleWorld({policy: on, world: {campaignBudgets: {[budget]: {amountMicros: '40000000'}}}});
   try {
+    // r25-approval-modes: this test is about the spending gate; the default is never.
+    saveSpendPolicy(x.store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
     const id = await createPlan(x, [
         {
           id: 'raise',

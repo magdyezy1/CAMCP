@@ -8,6 +8,7 @@ import {Store} from '../dist/src/store.js';
 import {Registry} from '../dist/src/catalog.js';
 import {MirrorService} from '../dist/src/service.js';
 import {NativeTransport} from '../dist/src/transport.js';
+import {saveSpendPolicy} from '../dist/src/spend-policy.js';
 import {googleSearchFixture} from './fixtures/google-search-recipe-data.mjs';
 import {googleRecipeGoalsData} from './fixtures/google-recipe-goals-data.mjs';
 
@@ -401,6 +402,8 @@ test('pending value plans refresh legacy proof before using accepted predecessor
 test('value drafts preserve reader, unconfirmed execution and current-login boundaries', async t => {
   const b = brief(ids[1]),
     f = googleSearchFixture(t, b, {native: true});
+  // r25-approval-modes: this test is about the every_change gate; the default is never.
+  saveSpendPolicy(f.store, f.admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'every_change'}});
   assert.equal(
     (await f.call({action: 'create_from_recipe', recipe: ids[1], business: b}, {...f.actor, role: 'reader'})).success,
     false,

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {googleWorld} from '../dist/tests/helpers/google-write-fake.js';
+import {admin, googleWorld} from '../dist/tests/helpers/google-write-fake.js';
+import {saveSpendPolicy} from '../dist/src/spend-policy.js';
 import {assertRefused} from './helpers/assert-refused.mjs';
 import {
   action,
@@ -125,6 +126,8 @@ test('the old review of a stopped step is still not executed: a replayed execute
 test('after recover_step with a corrected request the step is prepared again, no repeat of an uncertain create holds it, and the plan’s approval rule is as it was', async () => {
   const x = rejecting();
   try {
+    // r25-approval-modes: this test is about the spending gate; the default is never.
+    saveSpendPolicy(x.store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
     const id = await createPlan(x, [planStep()]);
     await approve(x, id);
     const stopped = await x.call('amcp_campaign', {action: 'run', id}),

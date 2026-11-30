@@ -120,7 +120,7 @@ export const metaRemedies: readonly ProviderRemedy[] = [
       category: 'request',
       owner: 'operator',
       action:
-        'Nothing was submitted. The new filter selects no product, so the ad sets the message names would stop delivering. Correct the filter, or pause those ad sets first with reviewed changes.',
+        'Nothing was submitted. A product set must select at least one product of its catalog: Meta refuses to create an empty set, and an update that empties a set stops the ad sets that use it. Correct the filter so that it matches at least one product the catalog holds today; if the message names ad sets that deliver from the set, pause those ad sets first with reviewed changes.',
       mutation_retry_safe: false,
     },
   },

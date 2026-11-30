@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {at, googleReconcileFixture} from './helpers/google-reconcile-fixture.mjs';
 import {assertRefused} from './helpers/assert-refused.mjs';
 import {approvalSummary} from '../dist/src/plan-approval.js';
+import {saveSpendPolicy} from '../dist/src/spend-policy.js';
 
 /**
  * Package r25-field3-refs, item 1 (AMCP-01), end to end: the owner’s case, one approved plan that creates text assets and links them, and the gates
@@ -20,6 +21,12 @@ let tenants = 0;
 /** An account with a paused campaign and a paused asset group under it; a text asset it creates reads back as TEXT. */
 function account() {
   const f = googleReconcileFixture({tenant: 'plan-reference-lifecycle-' + ++tenants});
+  // r25-approval-modes: this test is about the spending gate; the default is never.
+  saveSpendPolicy(
+    f.store,
+    {...f.actor, userId: 'owner', role: 'admin'},
+    {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}},
+  );
   f.row('campaign', {resource_name: campaign, name: 'Existing campaign', status: 'PAUSED'});
   f.row('asset_group', {resource_name: group, name: 'Existing group', status: 'PAUSED', campaign});
   const push = f.db.asset.push;

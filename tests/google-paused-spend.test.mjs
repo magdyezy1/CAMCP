@@ -1,7 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {adGroup, campaign, googleWorld} from '../dist/tests/helpers/google-write-fake.js';
+import {admin, adGroup, campaign, googleWorld as baseWorld} from '../dist/tests/helpers/google-write-fake.js';
+import {saveSpendPolicy} from '../dist/src/spend-policy.js';
 import {assertRefused} from './helpers/assert-refused.mjs';
+
+// r25-approval-modes: this file is about the spending gate; the default is never.
+const googleWorld = options => {
+  const x = baseWorld(options);
+  saveSpendPolicy(x.store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
+  return x;
+};
 
 /**
  * R2.5 field fix r25-field-pausedspend (the owner's "yes", 2026-11-19): nothing that cannot serve asks for spend_change_confirmed. A

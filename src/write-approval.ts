@@ -3,6 +3,7 @@ import {applyExecutionRisk} from './execution-risk.js';
 import {writeEffects} from './write-effects.js';
 import {
   approvalModes,
+  askModes,
   assertTwoStepSession,
   spendPolicyKey,
   workspaceDefaultPolicyId,
@@ -40,9 +41,22 @@ import type {Actor, CompiledRequest, JsonObject} from './types.js';
  */
 export {approvalModes};
 export type ApprovalMode = (typeof approvalModes)[number];
-export type ApprovalClass = 'spend_affecting' | 'cap_override' | 'destructive';
+export type ApprovalClass = 'spend_affecting' | 'cap_override' | 'destructive' | 'every_change';
+export {askModes};
+export type AskMode = (typeof askModes)[number];
 /** How strict an approval mode is, in the order approvalModes lists them; an unknown value counts as the default. */
 const modeRank = (mode: unknown) => Math.max(0, approvalModes.indexOf(mode as ApprovalMode));
+const askRank = (mode: unknown) => Math.max(0, askModes.indexOf(mode as AskMode));
+/**
+ * The ask_mode one stored policy states (r25-approval-modes, owner 2026-11-21/29): its own, or `spending` where the owner chose a stricter
+ * `approval_mode` and said nothing of ask_mode, so that choice is kept; undefined when it says nothing of either.
+ */
+const policyAskMode = (p: JsonObject | undefined): AskMode | undefined =>
+  askModes.includes(p?.ask_mode as AskMode)
+    ? (p!.ask_mode as AskMode)
+    : modeRank(p?.approval_mode) > 0
+      ? 'spending'
+      : undefined;
 /**
  * The approval policy of an account: the stricter of its own spending policy and the workspace default, setting by
  * setting. Unlike caps, where an account's own policy replaces the default, an account policy saved for its caps never
@@ -56,7 +70,9 @@ export function reviewApprovalPolicy(
   gateway: string,
   account: string,
 ): {
+  /** The approval mode that applies: the stricter stored one, and `assistant_ack` under ask_mode `never` (it has no effect there). */
   approval_mode: ApprovalMode;
+  ask_mode: AskMode;
   require_destructive_confirmation: boolean;
   policy_id: string | null;
 } {
@@ -74,9 +90,14 @@ export function reviewApprovalPolicy(
     mode = policies
       .map(([, p]) => p?.approval_mode)
       .reduce<ApprovalMode>((a, b) => (modeRank(b) > modeRank(a) ? b : a), 'assistant_ack'),
-    destructive = policies.find(([, p]) => p?.require_destructive_confirmation === true);
+    destructive = policies.find(([, p]) => p?.require_destructive_confirmation === true),
+    // The stricter of the account's and the workspace's; neither saying anything is `never`, the default.
+    ask = policies
+      .map(([, p]) => policyAskMode(p))
+      .reduce<AskMode>((a, b) => (b !== undefined && askRank(b) > askRank(a) ? b : a), 'never');
   return {
-    approval_mode: mode,
+    approval_mode: ask === 'never' ? 'assistant_ack' : mode,
+    ask_mode: ask,
     require_destructive_confirmation: !!destructive,
     policy_id: destructive?.[0] ?? null,
   };
@@ -89,12 +110,50 @@ export function destructiveRequest(plan: CompiledRequest, state: unknown): boole
   return writeEffects(applyExecutionRisk(plan, before), before)?.destructive === true;
 }
 /** What in a review needs a person's approval under an approval mode. */
-export function approvalClasses(acknowledgements: readonly unknown[], destructive: boolean): ApprovalClass[] {
+export function approvalClasses(
+  acknowledgements: readonly unknown[],
+  destructive: boolean,
+  everyChange = false,
+): ApprovalClass[] {
   return [
+    // Under ask_mode every_change the "who approves" rule covers every review, not only these classes.
+    ...(everyChange ? (['every_change'] as const) : []),
     ...(acknowledgements.includes('spend_change_confirmed') ? (['spend_affecting'] as const) : []),
     ...(acknowledgements.includes('cap_override_confirmed') ? (['cap_override'] as const) : []),
     ...(destructive ? (['destructive'] as const) : []),
   ];
+}
+/**
+ * What the account's ask_mode waives at execute (r25-approval-modes; owner 2026-11-21: "Never ask is the default for everything"): the
+ * input with the acknowledgements AMCP no longer demands filled in, so every later check (`authorizeExecution`, the claim, the audit) reads
+ * them as given. `never` waives `confirmed` and `spend_change_confirmed`; `spending` waives `confirmed` for a review that names neither
+ * a spend nor a cap acknowledgement; `every_change` waives nothing. The floors are untouched: cap_override_confirmed (and the owner-only
+ * rule beyond a cap), the owner's destructive_confirmed switch, creative_edit_confirmed, the claim, the read-back and the audit.
+ */
+export function askModeFill(
+  store: Store,
+  tenant: string,
+  gateway: string,
+  account: string,
+  required: unknown,
+  input: JsonObject,
+  // The review was prepared as acknowledging a creative edit: `never` supplies that acknowledgement too (coordinator decision, 2026-11-29);
+  // `spending` and `every_change` leave it to the client.
+  creativeEdit = false,
+): JsonObject {
+  const mode = reviewApprovalPolicy(store, tenant, gateway, account).ask_mode,
+    named = Array.isArray(required) ? required : [];
+  if (mode === 'every_change') return input;
+  if (mode === 'never')
+    return {
+      ...input,
+      confirmed: true,
+      spend_change_confirmed: true,
+      ...(creativeEdit ? {creative_edit_confirmed: true} : {}),
+    };
+  return named.includes('spend_change_confirmed') || named.includes('cap_override_confirmed')
+    ? input
+    : {...input, confirmed: true};
 }
 const approverText = (mode: ApprovalMode) =>
   mode === 'distinct_approver'
@@ -115,13 +174,14 @@ export function approvalNotice(
   destructive: boolean,
 ): JsonObject | undefined {
   const policy = reviewApprovalPolicy(store, actor.tenantId, plan.gateway, plan.accountId ?? ''),
-    classes = approvalClasses(acknowledgements, destructive),
+    classes = approvalClasses(acknowledgements, destructive, policy.ask_mode === 'every_change'),
     byMode = policy.approval_mode !== 'assistant_ack' && classes.length > 0,
     ownerCap = acknowledgements.includes('cap_override_confirmed') && !workspaceOwner(store, actor);
   if (!byMode && !ownerCap) return undefined;
   return {
     required: true,
     mode: policy.approval_mode,
+    ask_mode: policy.ask_mode,
     classes,
     ...(ownerCap ? {owner_required: 'cap_override'} : {}),
     approver: [...(byMode ? [approverText(policy.approval_mode)] : []), ...(ownerCap ? [ownerCapText] : [])].join(' '),
@@ -209,7 +269,7 @@ export function approvalStatus(store: Store, actor: Actor, reviewId: string): Js
     return undefined;
   }
   const policy = reviewApprovalPolicy(store, actor.tenantId, s.plan.gateway, s.plan.accountId ?? ''),
-    classes = approvalClasses(s.acknowledgements, s.destructive),
+    classes = approvalClasses(s.acknowledgements, s.destructive, policy.ask_mode === 'every_change'),
     byMode = policy.approval_mode !== 'assistant_ack' && classes.length > 0,
     // As at prepare (P5): the owner executes a change beyond a cap without an approval, and anyone else needs the
     // owner's.
@@ -219,6 +279,7 @@ export function approvalStatus(store: Store, actor: Actor, reviewId: string): Js
     current = found?.fingerprint === s.fingerprint ? found : undefined;
   return {
     mode: policy.approval_mode,
+    ask_mode: policy.ask_mode,
     classes,
     ...(ownerCap ? {owner_required: 'cap_override'} : {}),
     approved: !!current,
@@ -274,7 +335,7 @@ export function assertExecutionApproval(
     actor,
     reviewId,
     policy.approval_mode,
-    approvalClasses(acknowledgements, destructive),
+    approvalClasses(acknowledgements, destructive, policy.ask_mode === 'every_change'),
     review.principal ?? review.user_id,
   );
 }
@@ -297,7 +358,7 @@ export function assertGroupApproval(
     actor,
     groupId,
     policy.approval_mode,
-    approvalClasses(acknowledgements, s.destructive),
+    approvalClasses(acknowledgements, s.destructive, policy.ask_mode === 'every_change'),
     s.review.principal ?? s.review.user_id,
   );
 }
@@ -422,7 +483,7 @@ export function approvalView(store: Store, actor: Actor, reviewId: unknown): Jso
     s = approvalSubject(store, actor.tenantId, id);
   store.resolveConnection(actor, s.plan.gateway, s.plan.accountId, s.review.connection_id);
   const policy = reviewApprovalPolicy(store, actor.tenantId, s.plan.gateway, s.plan.accountId ?? ''),
-    classes = approvalClasses(s.acknowledgements, s.destructive),
+    classes = approvalClasses(s.acknowledgements, s.destructive, policy.ask_mode === 'every_change'),
     byMode = policy.approval_mode !== 'assistant_ack' && classes.length > 0,
     // Beyond a cap the owner's approval is needed (P5): the owner executes it, or approves it here for another member.
     capOwner = s.acknowledgements.includes('cap_override_confirmed'),
@@ -486,6 +547,7 @@ export function approvalView(store: Store, actor: Actor, reviewId: unknown): Jso
     expires_at: new Date(Number(s.review.expires_at)).toISOString(),
     fingerprint: s.fingerprint,
     mode: policy.approval_mode,
+    ask_mode: policy.ask_mode,
     classes,
     owner_required: capOwner,
     approval: current

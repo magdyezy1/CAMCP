@@ -371,6 +371,10 @@ export async function exerciseSpendPolicyEdit({page, site, locale, result, check
     },
     'The form shows the stored policy of the selected account',
   );
+  // r25-approval-modes: an account with no ask_mode of its own shows the effective one (never here), the radios sit in the form, and a save
+  // the owner did not change on that radio stores none.
+  assert.equal(await form.locator('[name=ask_mode]:checked').inputValue(), 'never');
+  assert.equal(await form.locator('[name=ask_mode]').count(), 3);
   // A tightening of one field saves without a question and keeps every other setting.
   await field('max_budget_increase_percent').fill('10');
   const tightened = await save();
@@ -378,6 +382,7 @@ export async function exerciseSpendPolicyEdit({page, site, locale, result, check
   assert.equal(await page.locator('#action-dialog').evaluate(dialog => dialog.open), false);
   const afterTighten = await site.spendPolicy.stored();
   assert.equal(afterTighten.revision, seeded.revision + 1);
+  assert.equal(afterTighten.ask_mode, undefined, 'An unchanged ask_mode radio is not stored on the account');
   for (const [name, value] of Object.entries({...spendPolicySeed, max_budget_increase_percent: 10}))
     assert.equal(afterTighten[name], value, 'A one-field edit keeps ' + name);
   // A weakening names itself and saves nothing when cancelled.

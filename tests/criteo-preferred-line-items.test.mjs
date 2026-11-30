@@ -338,6 +338,8 @@ test('a preferred line item is created once in a preferred campaign and verifies
 test('the complete PUT verifies; activation needs confirmation and is an activation under owner policy', async () => {
   const f = fixture();
   try {
+    // r25-approval-modes: this test is about the spending gate; the default is never.
+    saveSpendPolicy(f.store, owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
     await f.discover('line', '7001');
     const rename = ok(await f.update('7001', current({name: 'Homepage takeover v2', budget: 6000})));
     assert.deepEqual(rename.data.creative_impact.budget_change, {from: 5000, to: 6000});
@@ -346,7 +348,12 @@ test('the complete PUT verifies; activation needs confirmation and is an activat
     const on = ok(await f.update('7001', current({name: 'Homepage takeover v2', budget: 6000, status: 'active'})));
     assert.match(on.data.creative_impact.effect, /Activates/);
     assert.equal((await f.execute(on)).error?.code, 'SPEND_CONFIRMATION_REQUIRED');
-    saveSpendPolicy(f.store, owner, {gateway, account_id: '123', confirmed: true, policy: {allow_activation: false}});
+    saveSpendPolicy(f.store, owner, {
+      gateway,
+      account_id: '123',
+      confirmed: true,
+      policy: {allow_activation: false, ask_mode: 'spending'},
+    });
     assert.equal(
       (await f.update('7001', current({name: 'Homepage takeover v2', budget: 6000, status: 'active'}))).error?.code,
       'POLICY_ACTIVATION_FORBIDDEN',

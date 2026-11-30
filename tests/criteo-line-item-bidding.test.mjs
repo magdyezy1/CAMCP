@@ -365,6 +365,8 @@ const ok = r => {
 test('keywords are added and removed by match type, with confirmation where delivery widens, and verify through normalized keywords', async () => {
   const f = fixture();
   try {
+    // r25-approval-modes: this test is about the spending gate; the default is never.
+    saveSpendPolicy(f.store, owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
     ok(await f.discover('789'));
     const p = ok(
         await f.keywords('789', [
@@ -407,6 +409,8 @@ test('keywords are added and removed by match type, with confirmation where deli
 test('bids apply to positive keywords by any supplied phrase, and bid multipliers are replaced as a whole', async () => {
   const f = fixture();
   try {
+    // r25-approval-modes: this test is about the spending gate; the default is never.
+    saveSpendPolicy(f.store, owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
     ok(await f.discover('789'));
     const p = ok(
       await f.bids('789', [

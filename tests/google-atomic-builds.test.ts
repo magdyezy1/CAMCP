@@ -272,6 +272,8 @@ const build = () => [
 test('a whole Search build is one review, one request and one read-back of every resource', async () => {
   const x = setup();
   try {
+    // r25-approval-modes: this test is about the spending gate; the default is never.
+    saveSpendPolicy(x.store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
     const review = await x.prepare(build());
     assert.equal(review.success, true, JSON.stringify(review).slice(0, 1200));
     assert.equal(x.mutates.length, 0);
@@ -338,6 +340,8 @@ test('a build Google refuses leaves nothing, and is never sent again', async () 
 test('children of an existing serving campaign may start enabled; an existing campaign that cannot be read refuses; a new campaign starts paused', async () => {
   const x = setup({existing: 'ENABLED'});
   try {
+    // r25-approval-modes: this test is about the spending gate; the default is never.
+    saveSpendPolicy(x.store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
     // An ad group added to an existing serving campaign.
     const serving = await x.prepare([adGroup('customers/123/campaigns/77'), keyword('acme')]);
     assert.equal(serving.success, true, JSON.stringify(serving).slice(0, 800));

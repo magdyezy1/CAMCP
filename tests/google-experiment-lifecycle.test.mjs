@@ -268,6 +268,8 @@ const mapping = (c = 7002, b = 3001) => ({
 test('scheduling needs spending confirmation and verifies once the experiment is ENABLED, not while INITIATED; owner policy treats it as activation', async () => {
   const f = fixture();
   try {
+    // r25-approval-modes: this test is about the spending gate; the default is never.
+    saveSpendPolicy(f.store, owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
     const p = ok(await f.act('schedule', '501'));
     assert.equal(p.data.creative_impact.may_affect_serving, true);
     assert.match(p.data.creative_impact.effect, /INITIATED, then ENABLED/);
@@ -327,6 +329,8 @@ test('ending a running experiment moves its end date to today in the customer ti
 test('promotion needs spending confirmation and verifies once promote_status is COMPLETED, not while IN_PROGRESS or after FAILED', async () => {
   const f = fixture();
   try {
+    // r25-approval-modes: this test is about the spending gate; the default is never.
+    saveSpendPolicy(f.store, owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
     const p = ok(await f.act('promote', '502'));
     assert.equal(p.data.creative_impact.irreversible, true);
     assert.equal((await f.execute(p)).error?.code, 'SPEND_CONFIRMATION_REQUIRED');
@@ -350,6 +354,8 @@ test('promotion needs spending confirmation and verifies once promote_status is 
 test('graduation keeps the experiment campaign with a new unused daily budget and verifies GRADUATED and the budget on the campaign', async () => {
   const f = fixture();
   try {
+    // r25-approval-modes: this test is about the spending gate; the default is never.
+    saveSpendPolicy(f.store, owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
     const p = ok(await f.act('graduate', '502', mapping()));
     assert.equal(p.data.creative_impact.budget.amountMicros, '20000000');
     assert.equal((await f.execute(p)).error?.code, 'SPEND_CONFIRMATION_REQUIRED');

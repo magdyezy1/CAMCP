@@ -7,7 +7,14 @@ import {Compiler} from '../dist/src/compiler.js';
 import {applyExecutionRisk} from '../dist/src/execution-risk.js';
 import {spendConfirmationError} from '../dist/src/preflight.js';
 import {saveSpendPolicy} from '../dist/src/spend-policy.js';
-import {admin, adGroup, assetGroup, campaign, google, googleWorld} from '../dist/tests/helpers/google-write-fake.js';
+import {
+  admin,
+  adGroup,
+  assetGroup,
+  campaign,
+  google,
+  googleWorld as baseGoogleWorld,
+} from '../dist/tests/helpers/google-write-fake.js';
 import {assertRefused} from './helpers/assert-refused.mjs';
 
 /**
@@ -31,8 +38,19 @@ const pausedWorld = (extra = {}) => ({
   campaignBudgets: {[budget]: {}},
   ...extra,
 });
+// r25-approval-modes: this test is about the spending gate; the default is never.
+const googleWorld = (...args) => {
+  const x = baseGoogleWorld(...args);
+  saveSpendPolicy(x.store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
+  return x;
+};
 const policyOf = (x, policy) =>
-  saveSpendPolicy(x.store, admin, {confirmed: true, gateway: google, account_id: '123', policy});
+  saveSpendPolicy(x.store, admin, {
+    confirmed: true,
+    gateway: google,
+    account_id: '123',
+    policy: {ask_mode: 'spending', ...policy},
+  });
 
 // ---- Every ENABLE and every delivery edit of an existing object asks, under a PAUSED parent too.
 const updates = [
@@ -565,7 +583,7 @@ test('the callers of the spend rule, of the effect class and of the execute requ
     'src/write-review.ts effectClass': ['effectClass(plan)', 'effectClass(plan, state)'],
     // What prepare tells the client execute will ask: decided from the state it read, the state the rule reads.
     'src/write-review.ts executeRequirements': [
-      'executeRequirements( actor, plan, this.policy, reviewId, input.creative_edit_confirmed === true, exceededCaps(spendPolicy), destructiveTier, state, )',
+      'executeRequirements( actor, plan, this.policy, reviewId, creativeGiven, exceededCaps(spendPolicy), destructiveTier, state, approvalPolicy.ask_mode, )',
     ],
     // The rule's own caller.
     'src/preflight.ts spendConfirmationError': ['spendConfirmationError(plan, state)'],

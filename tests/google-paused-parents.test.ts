@@ -4,6 +4,7 @@ import {Store} from '../src/store.js';
 import {Registry} from '../src/catalog.js';
 import {MirrorService} from '../src/service.js';
 import {NativeTransport} from '../src/transport.js';
+import {saveSpendPolicy} from '../src/spend-policy.js';
 import type {Actor, JsonObject} from '../src/types.js';
 
 /**
@@ -162,6 +163,8 @@ test('a paused ad group covers its keywords too', async () => {
 test('under a serving ad group and campaign, a new keyword may start ENABLED; under a parent that cannot be read it still starts PAUSED', async () => {
   const f = setup({ad_group: 'ENABLED', campaign: 'ENABLED'});
   try {
+    // r25-approval-modes: this test is about the spending gate; the default is never.
+    saveSpendPolicy(f.store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
     const review = await f.prepare('ENABLED');
     assert.equal(review.success, true, JSON.stringify(review).slice(0, 600));
     assert.equal(review.data.execute_requirements.spend_change_confirmed, true);
@@ -227,6 +230,8 @@ test('ad groups and ads follow the same rule: ENABLED under a paused or a servin
   }
   const serving = setup({ad_group: 'ENABLED', campaign: 'ENABLED'});
   try {
+    // r25-approval-modes: this test is about the spending gate; the default is never.
+    saveSpendPolicy(serving.store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
     const group = await serving.newAdGroup('ENABLED');
     assert.equal(group.success, true, JSON.stringify(group).slice(0, 600));
     assert.equal(group.data.execute_requirements.spend_change_confirmed, true);
