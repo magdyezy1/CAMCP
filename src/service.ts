@@ -84,6 +84,8 @@ import {ReportingService, reportingOperations} from './reporting.js';
 import {redactReportingRecord} from './report-query-access.js';
 import {applyExecutionRisk} from './execution-risk.js';
 import {projectResponse, type ResponseControls} from './projection.js';
+import {staleClientArguments} from './stale-client-arguments.js';
+import {nativeFields} from './parameters.js';
 import {
   WriteReviewService,
   assertExecutesThroughItsPlan,
@@ -831,7 +833,7 @@ export class MirrorService {
         if (unavailable) throw this.listedAlternatives(unavailable);
       }
       if (catalogListing) guardInput(input);
-      else this.validated(tool, input);
+      else this.validatedOrStale(tool, input, requestId);
       if (input.action === 'LIST_ACTIONS')
         return this.wrap(
           actionPage(
@@ -1058,6 +1060,27 @@ export class MirrorService {
       if (e instanceof MirrorError && e.code === 'INVALID_ARGUMENT' && e.details.list_call && tool !== 'amcp_tool_help')
         e.details.surface_revision = surfaceRevision(this.listTools());
       throw e;
+    }
+  }
+  /**
+   * `validated`, but a native gateway call whose read-projection or paging arguments arrived as text (a client with a stale
+   * tools/list) is read with them typed when the typed call passes the same captured schema; else the original refusal stands.
+   */
+  private validatedOrStale(tool: string, input: JsonObject, requestId: string) {
+    try {
+      this.validated(tool, input);
+    } catch (e) {
+      if (!(e instanceof MirrorError) || e.code !== 'INVALID_ARGUMENT' || !tool.endsWith('_native_action')) throw e;
+      const action = typeof input.action === 'string' ? this.registry.action(tool, input.action) : undefined,
+        stale = staleClientArguments(input, !!action && !nativeFields(tool, action));
+      if (!stale) throw e;
+      try {
+        this.registry.validate(tool, stale.input, this.options);
+      } catch {
+        throw e;
+      }
+      Object.assign(input, stale.input);
+      for (const warning of stale.warnings) this.noteArgumentWarning(requestId, warning);
     }
   }
   /** The timing category a composite tool declares; every native gateway and any other name is native_other. */
