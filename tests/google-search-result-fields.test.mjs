@@ -152,10 +152,12 @@ test('the common arguments of the native gateways are declared on Google’s too
       JSON.stringify(r.error.details.errors),
     );
   };
-  await refuse({max_items: '2'}, 'max_items', 'integer');
-  await refuse({compact: 'true'}, 'compact', 'boolean');
-  await refuse({aggregate_pages: 'true'}, 'aggregate_pages', 'boolean');
-  await refuse({max_pages: '3'}, 'max_pages', 'integer');
+  // r25-result-projection item 8 (2026-11-30): text that parses to exactly the declared type is read for a client with a stale
+  // tools/list (see stale-client-text-arguments.test.mjs), so the refusals below send text that does NOT parse to the type.
+  await refuse({max_items: '2.5'}, 'max_items', 'integer');
+  await refuse({compact: 'maybe'}, 'compact', 'boolean');
+  await refuse({aggregate_pages: 'perhaps'}, 'aggregate_pages', 'boolean');
+  await refuse({max_pages: 'three'}, 'max_pages', 'integer');
   await refuse({fields: 'campaign.name'}, 'fields', 'array');
   await refuse({connection_id: 7}, 'connection_id', 'string');
   assert.equal(x.sent.length, 0, 'none of them was sent');

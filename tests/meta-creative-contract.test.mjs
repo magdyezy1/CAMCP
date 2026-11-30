@@ -143,8 +143,10 @@ test('creative_sourcing_spec and contextual_multi_ads take only their documented
   const {id, account_id, status, effective_object_story_id, thumbnail_url, object_story_id, ...rest} = read();
   assertWriteShape(plan({...rest, creative_sourcing_spec: {associated_product_set_id: '777'}}));
   assertWriteShape(plan({...rest, contextual_multi_ads: {enroll_status: 'OPT_IN'}}));
-  // An unknown key, and two documented fields with no read yet (a catalog image template, a promotion id): refused with the path.
-  for (const key of ['source', 'product_media_metadata_spec', 'promotion_metadata_spec'])
+  // An unknown key is refused with its path. product_media_metadata_spec and promotion_metadata_spec were pinned here as
+  // refused; r25-meta-creative-coverage (owner 2026-11-30) opens them (image_template_id with a product set, the promotion
+  // fields but not its id), and tests/meta-creative-nested-ids.test.mjs pins their checks and the id refusal.
+  for (const key of ['source'])
     refused(
       {...rest, creative_sourcing_spec: {[key]: 'x'}},
       e =>

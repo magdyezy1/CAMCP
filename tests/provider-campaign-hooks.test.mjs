@@ -278,7 +278,8 @@ test('each provider declares the preflight parts the stage named it for, frozen'
     google_ads_native_action: ['reference'],
     // Package r25-field3-refs (AMCP-02, F2-3): Microsoft judges a pointer into a predecessor's answer, /data/<result>/<i>.
     microsoft_ads_native_action: ['reference'],
-    meta_native_action: ['contract', 'prerequisites'],
+    // r25-meta-creative-coverage: a deferred ref (ref('image', '/image_hash')) gets a placeholder at plan time; the real hash is checked at the step's prepare.
+    meta_native_action: ['contract', 'prerequisites', 'reference'],
     tiktok_native_action: ['prerequisites'],
     snapchat_native_action: ['contract', 'prerequisites', 'reference'],
     linkedin_native_action: ['prerequisites'],

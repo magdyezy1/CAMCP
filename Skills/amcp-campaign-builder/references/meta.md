@@ -63,12 +63,16 @@ review of a new creative that chooses none says so (`creative_impact.creative_fe
   `object_story_spec.template_data.child_attachments[0].image_hash`.
 - **Nested ownership** (lead review 2026-11-30): every accepted field is value-checked or its IDs are read against the
   account at review. Image hashes (card, `static_fallback_spec`, `image_layer_specs[].frame_image_hash`, site links),
-  videos (card `video_id`, `selected_video_id`) and product sets (`product_set_id`, `boosted_product_set_id`,
+  videos (card `video_id`, `selected_video_id`, `customization_rules_spec[].video_id`, a whole number or text),
+  catalog products (`collection_thumbnails[].element_id`, read on the set's catalog; what it means is unverified) and product sets (`product_set_id`, `boosted_product_set_id`,
   `creative_sourcing_spec.associated_product_set_id`) are read, and a missing one is refused with its own path. Refused
-  by path until each has a check: `customization_rules_spec`, `app_link_spec`, `collection_thumbnails`,
-  `image_overlay_spec`, `post_click_configuration`, `sponsorship_info`, the `branded_content_*` fields, `event_id`,
-  `offer_id`, a card's `referral_id` and `caption_ids`, and `creative_sourcing_spec.product_media_metadata_spec` and
-  `promotion_metadata_spec`. Calls to action carry an https `link` only. The asset-free `FORMAT_AUTOMATION` feed needs
+  by path until each has a check: `customization_rules_spec[].template_url_spec`, the `branded_content_*` fields, `event_id`,
+  `offer_id`, a card's `referral_id` and `caption_ids`, and a promotion's `id` in
+  `creative_sourcing_spec.promotion_metadata_spec` (an API limit: no page documents what it references or a read for it).
+  `product_media_metadata_spec.image_template_id` is open with a `product_set_id`: AMCP cannot read a template, Meta refuses one
+  that is not of that set's catalog, and the review names the catalog. `app_link_spec` is open:
+  each `app_store_id` and `package` must match an application of the ad account's `advertisable_applications`, and a
+  url is https or the app's own scheme. `sponsorship_info` is open and the review names the sponsor. Calls to action carry an https `link` only. The asset-free `FORMAT_AUTOMATION` feed needs
   `product_set_id`.
 - Verification reads the creative back and compares every choice. `provider_creative_features` in the check shows what
   Meta reports for the features the request left out (Meta's own setting). A read that leaves out
