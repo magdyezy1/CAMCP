@@ -391,4 +391,5 @@ export const tiktokCatalogProductFamily = catalogFamily({
   roles,
   routes,
   retryReadAfterMs: 5000,
+  verifyEveryTime: true,
 });

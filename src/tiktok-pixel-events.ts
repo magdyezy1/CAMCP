@@ -189,7 +189,8 @@ function checkRules(rules: unknown): void {
     const at = 'rules[' + i + ']';
     if (!obj(r)) return invalid(code, at, 'Each rule must be an object.');
     for (const key of Object.keys(r))
-      if (!['trigger', 'operator', 'variable', 'value'].includes(key)) invalid(code, at + '.' + key, '"' + key + '" is not a rule field.');
+      if (!['trigger', 'operator', 'variable', 'value'].includes(key))
+        invalid(code, at + '.' + key, '"' + key + '" is not a rule field.');
     const m = typeof r.trigger === 'string' && Object.hasOwn(ruleMatrix, r.trigger) ? ruleMatrix[r.trigger] : undefined;
     if (!m) return invalid(code, at + '.trigger', 'trigger must be TRIGGERTYPE_CLICK or TRIGGERTYPE_PAGEVIEW.');
     if (!m.operators.includes(r.operator as string))
@@ -220,12 +221,20 @@ const routes: Record<string, Route> = {
       const e = list[0];
       for (const key of Object.keys(e)) {
         if (key === 'event_code' || key === 'event_id')
-          invalid(code, 'pixel_events[0].' + key, 'TikTok’s page gives "' + key + '" no meaning, so it stays out of the reviewed contract.');
+          invalid(
+            code,
+            'pixel_events[0].' + key,
+            'TikTok’s page gives "' + key + '" no meaning, so it stays out of the reviewed contract.',
+          );
         if (!['event_type', 'event_name', 'currency', 'currency_value', 'statistic_type', 'rules'].includes(key))
           invalid(code, 'pixel_events[0].' + key, '"' + key + '" is not an event field.');
       }
       if (!eventTypes.includes(e.event_type as string))
-        invalid(code, 'pixel_events[0].event_type', 'event_type must be one of ' + eventTypes.join(', ') + ' (TikTok’s Supported Pixel events).');
+        invalid(
+          code,
+          'pixel_events[0].event_type',
+          'event_type must be one of ' + eventTypes.join(', ') + ' (TikTok’s Supported Pixel events).',
+        );
       if (e.event_name !== undefined && !nameOk(e.event_name))
         invalid(code, 'pixel_events[0].event_name', 'event_name must be 1 to 40 characters without emoji.');
       if (e.statistic_type !== undefined && !['EVERY_TIME', 'ONCE'].includes(e.statistic_type as string))
@@ -236,13 +245,20 @@ const routes: Record<string, Route> = {
     reads,
     prerequisites(b, states) {
       const pixel = pixelsOf(states).find(p => p.pixel_id === b.pixel_id);
-      if (!pixel) fail('STATE_NOT_FOUND', 'Pixel ' + b.pixel_id + ' is not a pixel of the selected advertiser.', {pixel_id: b.pixel_id});
+      if (!pixel)
+        fail('STATE_NOT_FOUND', 'Pixel ' + b.pixel_id + ' is not a pixel of the selected advertiser.', {
+          pixel_id: b.pixel_id,
+        });
       const e = (b.pixel_events as JsonObject[])[0]!;
       const taken = e.event_name !== undefined ? pixel.events.find(x => same(x.name, e.event_name)) : undefined;
       if (taken)
-        fail('CONFIGURATION_EXISTS', 'Pixel ' + b.pixel_id + ' already has an event named "' + taken.name + '" (' + taken.event_id + ').', {
-          event_id: taken.event_id,
-        });
+        fail(
+          'CONFIGURATION_EXISTS',
+          'Pixel ' + b.pixel_id + ' already has an event named "' + taken.name + '" (' + taken.event_id + ').',
+          {
+            event_id: taken.event_id,
+          },
+        );
     },
     impact(b, states) {
       const e = (b.pixel_events as JsonObject[])[0]!;
@@ -265,11 +281,20 @@ const routes: Record<string, Route> = {
     outcome: () => true,
     verification: (b, _receipt, before) => {
       const e = (b.pixel_events as JsonObject[])[0]!,
-        known = pixelsOf(before).find(p => p.pixel_id === b.pixel_id)?.events.map(x => x.event_id) ?? [];
+        known =
+          pixelsOf(before)
+            .find(p => p.pixel_id === b.pixel_id)
+            ?.events.map(x => x.event_id) ?? [];
       return [
         {
           role: 'created',
-          ctx: {account: b.advertiser_id, pixel: b.pixel_id, name: e.event_name ?? null, type: e.event_type, before: known},
+          ctx: {
+            account: b.advertiser_id,
+            pixel: b.pixel_id,
+            name: e.event_name ?? null,
+            type: e.event_type,
+            before: known,
+          },
           expected: {created: {count: 1}},
           id: 'pixel event ' + (e.event_name ?? e.event_type),
         },
@@ -289,7 +314,10 @@ const routes: Record<string, Route> = {
     reads,
     prerequisites(b, states) {
       const found = eventOf(states, b.event_id) ?? absent(b);
-      const same_ = found.event.name === b.event_name && (b.currency === undefined || found.event.currency === b.currency) && (b.currency_value === undefined || found.event.currency_value === b.currency_value);
+      const same_ =
+        found.event.name === b.event_name &&
+        (b.currency === undefined || found.event.currency === b.currency) &&
+        (b.currency_value === undefined || found.event.currency_value === b.currency_value);
       if (same_) invalid(code, 'event_name', 'Event ' + b.event_id + ' already has this name and value.');
     },
     impact: (b, states) => ({
@@ -311,7 +339,13 @@ const routes: Record<string, Route> = {
     verification: b => [
       {
         role: 'event',
-        ctx: {account: b.advertiser_id, event: b.event_id, name: true, currency: b.currency !== undefined, currency_value: b.currency_value !== undefined},
+        ctx: {
+          account: b.advertiser_id,
+          event: b.event_id,
+          name: true,
+          currency: b.currency !== undefined,
+          currency_value: b.currency_value !== undefined,
+        },
         expected: {
           event: {
             present: true,
@@ -338,7 +372,9 @@ const routes: Record<string, Route> = {
       if (!found.event.optimization_event)
         fail(
           'STATE_TARGET_MISMATCH',
-          'Event ' + b.event_id + ' is not a Standard Pixel Event with an optimization event, so AMCP cannot read which ad groups optimize for it. Delete it in TikTok Events Manager.',
+          'Event ' +
+            b.event_id +
+            ' is not a Standard Pixel Event with an optimization event, so AMCP cannot read which ad groups optimize for it. Delete it in TikTok Events Manager.',
           {event_id: b.event_id},
           409,
         );
@@ -350,7 +386,13 @@ const routes: Record<string, Route> = {
       if (users.length)
         fail(
           'STATE_TARGET_MISMATCH',
-          'An enabled ad group optimizes for event ' + b.event_id + ' (' + found.event.optimization_event + '): ' + users.map(g => g.adgroup_id).join(', ') + '. Pause or change it first.',
+          'An enabled ad group optimizes for event ' +
+            b.event_id +
+            ' (' +
+            found.event.optimization_event +
+            '): ' +
+            users.map(g => g.adgroup_id).join(', ') +
+            '. Pause or change it first.',
           {event_id: b.event_id, adgroup_ids: users.map(g => g.adgroup_id)},
           409,
         );
@@ -370,7 +412,12 @@ const routes: Record<string, Route> = {
     }),
     outcome: () => true,
     verification: b => [
-      {role: 'event', ctx: {account: b.advertiser_id, event: b.event_id}, expected: {event: {present: false}}, id: 'pixel event ' + b.event_id},
+      {
+        role: 'event',
+        ctx: {account: b.advertiser_id, event: b.event_id},
+        expected: {event: {present: false}},
+        id: 'pixel event ' + b.event_id,
+      },
     ],
     destructive: () => true,
     targets: (b, states) => eventTarget(b, states),
@@ -386,4 +433,5 @@ export const tiktokPixelEventFamily = catalogFamily({
   routes,
   advertiserScoped: true,
   retryReadAfterMs: 14400000,
+  verifyEveryTime: true,
 });

@@ -22,7 +22,8 @@ function fixture(extra = {}) {
     ...extra,
     provider({method, path, body, state}) {
       if (method === 'GET' && path === '/v1.3/catalog/get/') return catalogList([catalogRow(catalog, state.type)]);
-      if (method === 'GET' && path === '/v1.3/catalog/set/get/') return {list: state.sets.map(s => ({...s, product_count: 3}))};
+      if (method === 'GET' && path === '/v1.3/catalog/set/get/')
+        return {list: state.sets.map(s => ({...s, product_count: 3}))};
       if (method === 'POST' && path === '/v1.3/catalog/set/create/') {
         const id = String(state.next++);
         state.sets.push({product_set_id: id, product_set_name: body.product_set_name});
@@ -49,10 +50,19 @@ test('a product set is created by conditions, renamed and deleted; each is verif
     ok(await f.execute(p));
     assert.deepEqual(f.sent, [{path: '/v1.3/catalog/set/create/', body: createBody}]);
     assert.equal(ok(await f.verify(p)).data.status, 'verified');
-    const up = ok(await f.prepare('tiktok_catalog_set_update', {bc_id: bc, catalog_id: catalog, product_set_id: '40', product_set_name: 'Renamed'}));
+    const up = ok(
+      await f.prepare('tiktok_catalog_set_update', {
+        bc_id: bc,
+        catalog_id: catalog,
+        product_set_id: '40',
+        product_set_name: 'Renamed',
+      }),
+    );
     ok(await f.execute(up));
     assert.equal(ok(await f.verify(up)).data.status, 'verified');
-    const del = ok(await f.prepare('tiktok_catalog_set_delete', {bc_id: bc, catalog_id: catalog, product_set_ids: ['40', '31']}));
+    const del = ok(
+      await f.prepare('tiktok_catalog_set_delete', {bc_id: bc, catalog_id: catalog, product_set_ids: ['40', '31']}),
+    );
     assert.match(del.data.creative_impact.effect, /cannot read which ads use a set/);
     ok(await f.execute(del));
     assert.equal(ok(await f.verify(del)).data.status, 'verified');
@@ -79,10 +89,17 @@ test('conditions use only the operators page: unknown field, operator off the fi
     await refuse({and: [{field: 'price', operation: 'BETWEEN', value: '5'}]}, /\.operation$/);
     await refuse({and: [], or: []}, /^conditions$/);
     await refuse({xor: [{field: 'price', operation: 'GT', value: 1}]}, /^conditions$/);
-    await refuse({or: [{field: 'brand', operation: 'CONTAIN', value: Array.from({length: 1025}, (_, i) => 'b' + i)}]}, /^conditions$/);
-    assertRefused(await f.prepare('tiktok_catalog_set_create', {...createBody, product_set_name: 'x'.repeat(129)}), 'INVALID_TIKTOK_CATALOG_SET', {
-      writes: f.writes,
-    });
+    await refuse(
+      {or: [{field: 'brand', operation: 'CONTAIN', value: Array.from({length: 1025}, (_, i) => 'b' + i)}]},
+      /^conditions$/,
+    );
+    assertRefused(
+      await f.prepare('tiktok_catalog_set_create', {...createBody, product_set_name: 'x'.repeat(129)}),
+      'INVALID_TIKTOK_CATALOG_SET',
+      {
+        writes: f.writes,
+      },
+    );
     assert.equal(f.requests.length, 0);
   } finally {
     f.close();
@@ -92,21 +109,37 @@ test('conditions use only the operators page: unknown field, operator off the fi
 test('refused after reading: unbound catalog, a taken name, an absent set, a catalog that is not E-commerce', async () => {
   const u = fixture({bindCatalog: false});
   try {
-    assertRefused(await u.prepare('tiktok_catalog_set_create', createBody), 'RESOURCE_SCOPE_REQUIRED', {writes: u.writes});
+    assertRefused(await u.prepare('tiktok_catalog_set_create', createBody), 'RESOURCE_SCOPE_REQUIRED', {
+      writes: u.writes,
+    });
   } finally {
     u.close();
   }
   const f = fixture();
   try {
-    assertRefused(await f.prepare('tiktok_catalog_set_create', {...createBody, product_set_name: 'OLD SET'}), 'CONFIGURATION_EXISTS', {writes: f.writes});
-    assertRefused(await f.prepare('tiktok_catalog_set_delete', {bc_id: bc, catalog_id: catalog, product_set_ids: ['99']}), 'STATE_NOT_FOUND', {
-      writes: f.writes,
-    });
-    assertRefused(await f.prepare('tiktok_catalog_set_update', {bc_id: bc, catalog_id: catalog, product_set_id: '31'}), 'INVALID_TIKTOK_CATALOG_SET', {
-      writes: f.writes,
-    });
+    assertRefused(
+      await f.prepare('tiktok_catalog_set_create', {...createBody, product_set_name: 'OLD SET'}),
+      'CONFIGURATION_EXISTS',
+      {writes: f.writes},
+    );
+    assertRefused(
+      await f.prepare('tiktok_catalog_set_delete', {bc_id: bc, catalog_id: catalog, product_set_ids: ['99']}),
+      'STATE_NOT_FOUND',
+      {
+        writes: f.writes,
+      },
+    );
+    assertRefused(
+      await f.prepare('tiktok_catalog_set_update', {bc_id: bc, catalog_id: catalog, product_set_id: '31'}),
+      'INVALID_TIKTOK_CATALOG_SET',
+      {
+        writes: f.writes,
+      },
+    );
     f.state.type = 'HOTEL';
-    assertRefused(await f.prepare('tiktok_catalog_set_create', createBody), 'INVALID_TIKTOK_CATALOG_SET', {writes: f.writes});
+    assertRefused(await f.prepare('tiktok_catalog_set_create', createBody), 'INVALID_TIKTOK_CATALOG_SET', {
+      writes: f.writes,
+    });
   } finally {
     f.close();
   }
@@ -115,18 +148,38 @@ test('refused after reading: unbound catalog, a taken name, an absent set, a cat
 test('allow_deletion:false refuses a set delete at prepare; a lost set create is reconciled by name', async () => {
   const f = fixture();
   try {
-    const del = ok(await f.prepare('tiktok_catalog_set_delete', {bc_id: bc, catalog_id: catalog, product_set_ids: ['31']}));
+    const del = ok(
+      await f.prepare('tiktok_catalog_set_delete', {bc_id: bc, catalog_id: catalog, product_set_ids: ['31']}),
+    );
     f.setPolicy({allow_deletion: false});
     assertRefused(await f.execute(del), 'POLICY_DELETION_FORBIDDEN', {writes: f.writes});
-    const plan = {gateway: 'tiktok_native_action', accountId: '123', method: 'POST', path: '/v1.3/catalog/set/create/', body: createBody};
-    const lookup = tiktokCreated(plan, (path, query) => ({gateway: 'tiktok_native_action', method: 'GET', path, query, headers: {}}), {
-      state: [],
-      claimedAt: Date.now(),
-      existing: {ids: ['31'], whole: true},
-    });
+    const plan = {
+      gateway: 'tiktok_native_action',
+      accountId: '123',
+      method: 'POST',
+      path: '/v1.3/catalog/set/create/',
+      body: createBody,
+    };
+    const lookup = tiktokCreated(
+      plan,
+      (path, query) => ({gateway: 'tiktok_native_action', method: 'GET', path, query, headers: {}}),
+      {
+        state: [],
+        claimedAt: Date.now(),
+        existing: {ids: ['31'], whole: true},
+      },
+    );
     const answer = rows => ({data: {code: 0, data: {list: rows}}});
-    const hit = lookup.match([answer([{product_set_id: '31', product_set_name: 'Old set'}, {product_set_id: '77', product_set_name: 'Men over 50'}])]);
-    assert.deepEqual(hit.found.map(x => x.id), ['77']);
+    const hit = lookup.match([
+      answer([
+        {product_set_id: '31', product_set_name: 'Old set'},
+        {product_set_id: '77', product_set_name: 'Men over 50'},
+      ]),
+    ]);
+    assert.deepEqual(
+      hit.found.map(x => x.id),
+      ['77'],
+    );
     assert.equal(lookup.receipt(hit.found).data.product_set_id, '77');
   } finally {
     f.close();

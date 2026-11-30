@@ -1151,12 +1151,15 @@ async function loadResourceBindings(connectionId) {
   const c = platforms.flatMap(p => p.connections).find(x => x.id === connectionId);
   if (!c?.resourceBindings) return;
   try {
-    resourceBindings[connectionId] = (await api('/api/connections/' + encodeURIComponent(connectionId) + '/resource-bindings')).bindings;
+    resourceBindings[connectionId] = (
+      await api('/api/connections/' + encodeURIComponent(connectionId) + '/resource-bindings')
+    ).bindings;
   } catch {
     resourceBindings[connectionId] = [];
   }
   if ($('#manage-dialog').open && currentConnection === connectionId) renderManage();
-}function assetRows(assets, group) {
+}
+function assetRows(assets, group) {
   // DV360 discovers advertisers through partners: an empty list names the user profile to set up (CON-04).
   if (!assets.length && group?.complete && currentPlatform === 'dv360')
     return html`<div class="empty"><strong>${uiText('No Display & Video 360 advertisers found')}</strong>${uiText('AMCP lists advertisers through the partners this Google identity can access. Ask a Display & Video 360 administrator to give it a user profile with Admin, Standard or Read only access to the partner or advertiser, keep the Display & Video 360 permission granted at sign-in, then sync again.')}</div>`;
@@ -2337,7 +2340,9 @@ document.addEventListener('click', async event => {
       if (
         !(await confirmAction({
           title: uiText('Remove this binding?'),
-          consequence: uiText('AMCP can no longer read or change this Business Center or catalog for the advertiser. Nothing is deleted at the provider.'),
+          consequence: uiText(
+            'AMCP can no longer read or change this Business Center or catalog for the advertiser. Nothing is deleted at the provider.',
+          ),
           confirmLabel: uiText('Remove binding'),
         }))
       )
@@ -2350,7 +2355,8 @@ document.addEventListener('click', async event => {
       await loadResourceBindings(currentConnection);
       toast(uiText('Binding removed.'));
       return;
-    }    if (el.dataset.saveReportJobs || el.dataset.revokeReportJobs) {
+    }
+    if (el.dataset.saveReportJobs || el.dataset.revokeReportJobs) {
       const accounts = el.dataset.revokeReportJobs ? [] : [...reportJobSelected];
       if (accounts.length && !$('#confirm-report-jobs')?.checked) {
         toast(uiText('Confirm report-job access before saving.'), 'error');

@@ -15,7 +15,13 @@ const schedule = {
   timezone: 'Africa/Accra',
   hour: 3,
 };
-const createBody = {bc_id: bc, catalog_id: catalog, feed_name: 'Daily feed', update_mode: 'INCREMENTAL', schedule_param: schedule};
+const createBody = {
+  bc_id: bc,
+  catalog_id: catalog,
+  feed_name: 'Daily feed',
+  update_mode: 'INCREMENTAL',
+  schedule_param: schedule,
+};
 function fixture(extra = {}) {
   return catalogFixture({
     state: {feeds: [{feed_id: '801', feed_name: 'Old feed', status: 'OFF'}], next: 900},
@@ -28,7 +34,8 @@ function fixture(extra = {}) {
         state.feeds.push({feed_id: id, feed_name: body.feed_name, status: body.schedule_param ? 'ON' : 'OFF'});
         return {feed_id: id, feed_name: body.feed_name, status: 'ON'};
       }
-      if (method === 'POST' && path === '/v1.3/catalog/feed/update/') return {feed_id: body.feed_id, feed_name: 'Old feed'};
+      if (method === 'POST' && path === '/v1.3/catalog/feed/update/')
+        return {feed_id: body.feed_id, feed_name: 'Old feed'};
       if (method === 'POST' && path === '/v1.3/catalog/feed/switch/') {
         state.feeds.find(f => f.feed_id === body.feed_id).status = body.status;
         return {};
@@ -50,13 +57,25 @@ test('a feed is created with its schedule, verifies by its ID, and is switched o
     ok(await f.execute(p));
     assert.deepEqual(f.sent, [{path: '/v1.3/catalog/feed/create/', body: createBody}]);
     assert.equal(ok(await f.verify(p)).data.status, 'verified');
-    const off = ok(await f.prepare('tiktok_catalog_feed_switch_update', {bc_id: bc, catalog_id: catalog, feed_id: '900', status: 'OFF'}));
+    const off = ok(
+      await f.prepare('tiktok_catalog_feed_switch_update', {
+        bc_id: bc,
+        catalog_id: catalog,
+        feed_id: '900',
+        status: 'OFF',
+      }),
+    );
     ok(await f.execute(off));
     assert.equal(ok(await f.verify(off)).data.status, 'verified');
     assertRefused(
-      await f.prepare('tiktok_catalog_feed_switch_update', {bc_id: bc, catalog_id: catalog, feed_id: '900', status: 'OFF'}),
+      await f.prepare('tiktok_catalog_feed_switch_update', {
+        bc_id: bc,
+        catalog_id: catalog,
+        feed_id: '900',
+        status: 'OFF',
+      }),
       'INVALID_TIKTOK_CATALOG_FEED',
-      {writes: f.writes},
+      {writes: () => f.writes() - 2},
     );
   } finally {
     f.close();
@@ -66,7 +85,9 @@ test('a feed is created with its schedule, verifies by its ID, and is switched o
 test('refused before any request: an unbound catalog, a password, credentials in the address, a half schedule, a bad count, an unknown field', async () => {
   const f = fixture({bindCatalog: false});
   try {
-    assertRefused(await f.prepare('tiktok_catalog_feed_create', createBody), 'RESOURCE_SCOPE_REQUIRED', {writes: f.writes});
+    assertRefused(await f.prepare('tiktok_catalog_feed_create', createBody), 'RESOURCE_SCOPE_REQUIRED', {
+      writes: f.writes,
+    });
   } finally {
     f.close();
   }
@@ -74,8 +95,14 @@ test('refused before any request: an unbound catalog, a password, credentials in
   try {
     const bad = (patch, field) => ({patch, field});
     for (const {patch, field} of [
-      bad({schedule_param: {...schedule, source: {uri: schedule.source.uri, password: 'x'}}}, 'schedule_param.source.password'),
-      bad({schedule_param: {...schedule, source: {uri: 'https://user:pw@feeds.example.test/a.csv'}}}, 'schedule_param.source.uri'),
+      bad(
+        {schedule_param: {...schedule, source: {uri: schedule.source.uri, password: 'x'}}},
+        'schedule_param.source.password',
+      ),
+      bad(
+        {schedule_param: {...schedule, source: {uri: 'https://user:pw@feeds.example.test/a.csv'}}},
+        'schedule_param.source.uri',
+      ),
       bad({schedule_param: {...schedule, source: {uri: 'file:///etc/passwd'}}}, 'schedule_param.source.uri'),
       bad({schedule_param: {source: schedule.source, interval_type: 'DAILY'}}, 'schedule_param'),
       bad({schedule_param: {...schedule, interval_count: 31}}, 'schedule_param.interval_count'),
@@ -95,7 +122,11 @@ test('refused before any request: an unbound catalog, a password, credentials in
 test('refused after reading: a taken feed name, an absent feed; delete and an OVERWRITE feed are destructive (allow_deletion)', async () => {
   const f = fixture();
   try {
-    assertRefused(await f.prepare('tiktok_catalog_feed_create', {...createBody, feed_name: 'old FEED'}), 'CONFIGURATION_EXISTS', {writes: f.writes});
+    assertRefused(
+      await f.prepare('tiktok_catalog_feed_create', {...createBody, feed_name: 'old FEED'}),
+      'CONFIGURATION_EXISTS',
+      {writes: f.writes},
+    );
     assertRefused(
       await f.prepare('tiktok_catalog_feed_delete', {bc_id: bc, catalog_id: catalog, feed_id: '999'}),
       'STATE_NOT_FOUND',
@@ -122,17 +153,30 @@ test('refused after reading: a taken feed name, an absent feed; delete and an OV
 test('a lost feed create is reconciled by name against the frozen list of feeds', async () => {
   const f = fixture();
   try {
-    const plan = {gateway: 'tiktok_native_action', accountId: '123', method: 'POST', path: '/v1.3/catalog/feed/create/', body: createBody};
-    const lookup = tiktokCreated(plan, (path, query) => ({gateway: 'tiktok_native_action', method: 'GET', path, query, headers: {}}), {
-      state: [],
-      claimedAt: Date.now(),
-      existing: {ids: ['801'], whole: true},
-    });
+    const plan = {
+      gateway: 'tiktok_native_action',
+      accountId: '123',
+      method: 'POST',
+      path: '/v1.3/catalog/feed/create/',
+      body: createBody,
+    };
+    const lookup = tiktokCreated(
+      plan,
+      (path, query) => ({gateway: 'tiktok_native_action', method: 'GET', path, query, headers: {}}),
+      {
+        state: [],
+        claimedAt: Date.now(),
+        existing: {ids: ['801'], whole: true},
+      },
+    );
     assert.equal(lookup.reads[0].path, '/v1.3/catalog/feed/get/');
     const answer = rows => ({data: {code: 0, data: {feed_list: rows}}});
     const mine = {feed_id: '950', feed_name: 'Daily feed'};
     const hit = lookup.match([answer([{feed_id: '801', feed_name: 'Old feed'}, mine])]);
-    assert.deepEqual(hit.found.map(x => x.id), ['950']);
+    assert.deepEqual(
+      hit.found.map(x => x.id),
+      ['950'],
+    );
     assert.equal(hit.complete, true);
     assert.equal(lookup.receipt(hit.found).data.feed_id, '950');
     // The name only an older feed holds is no match.

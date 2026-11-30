@@ -18,7 +18,9 @@ const create = {
       currency: 'USD',
       currency_value: '5.5',
       statistic_type: 'EVERY_TIME',
-      rules: [{trigger: 'TRIGGERTYPE_PAGEVIEW', operator: 'OPERATORTYPE_CONTAINS', variable: 'PAGE_PATH', value: '/thanks'}],
+      rules: [
+        {trigger: 'TRIGGERTYPE_PAGEVIEW', operator: 'OPERATORTYPE_CONTAINS', variable: 'PAGE_PATH', value: '/thanks'},
+      ],
     },
   ],
 };
@@ -28,7 +30,14 @@ function fixture(extra = {}) {
     bindCatalog: false,
     state: {
       events: [
-        {event_id: 'e1', name: 'Existing', event_type: 'ON_WEB_CART', optimization_event: 'ON_WEB_CART', currency: 'USD', currency_value: ' '},
+        {
+          event_id: 'e1',
+          name: 'Existing',
+          event_type: 'ON_WEB_CART',
+          optimization_event: 'ON_WEB_CART',
+          currency: 'USD',
+          currency_value: ' ',
+        },
         {event_id: 'e2', name: 'Custom thing', custom_event_type: 'SHOPPING_X', currency: 'USD', currency_value: ' '},
       ],
       adgroups: [],
@@ -38,14 +47,26 @@ function fixture(extra = {}) {
     provider({method, path, body, state}) {
       if (method === 'GET' && path === '/v1.3/pixel/list/')
         return {
-          pixels: [{pixel_id: '7001', pixel_code: 'CP1', asset_ownership: owned, events: state.events.map(e => ({...e}))}],
+          pixels: [
+            {pixel_id: '7001', pixel_code: 'CP1', asset_ownership: owned, events: state.events.map(e => ({...e}))},
+          ],
           page_info: {page: 1, page_size: 20, total_number: 1, total_page: 1},
         };
       if (method === 'GET' && path === '/v1.3/adgroup/get/')
-        return {list: state.adgroups.map(g => ({...g})), page_info: {page: 1, page_size: 1000, total_number: state.adgroups.length, total_page: 1}};
+        return {
+          list: state.adgroups.map(g => ({...g})),
+          page_info: {page: 1, page_size: 1000, total_number: state.adgroups.length, total_page: 1},
+        };
       if (method === 'POST' && path === '/v1.3/pixel/event/create/') {
         const e = body.pixel_events[0];
-        state.events.push({event_id: 'e' + state.next++, name: e.event_name, event_type: e.event_type, optimization_event: e.event_type, currency: e.currency, currency_value: e.currency_value});
+        state.events.push({
+          event_id: 'e' + state.next++,
+          name: e.event_name,
+          event_type: e.event_type,
+          optimization_event: e.event_type,
+          currency: e.currency,
+          currency_value: e.currency_value,
+        });
         return {};
       }
       if (method === 'POST' && path === '/v1.3/pixel/event/update/') {
@@ -70,7 +91,13 @@ test('a pixel event is created, renamed and deleted; the review names the data t
     ok(await f.execute(p));
     assert.deepEqual(f.sent, [{path: '/v1.3/pixel/event/create/', body: create}]);
     assert.equal(ok(await f.verify(p)).data.status, 'verified');
-    const up = ok(await f.prepare('tiktok_pixel_event_update', {advertiser_id: account, event_id: 'e10', event_name: 'DNU renamed'}));
+    const up = ok(
+      await f.prepare('tiktok_pixel_event_update', {
+        advertiser_id: account,
+        event_id: 'e10',
+        event_name: 'DNU renamed',
+      }),
+    );
     ok(await f.execute(up));
     assert.equal(ok(await f.verify(up)).data.status, 'verified');
     const del = ok(await f.prepare('tiktok_pixel_event_delete', {advertiser_id: account, event_id: 'e10'}));
@@ -99,17 +126,38 @@ test('the event type, the rule matrix and the fields are exactly the pages’: a
     await refuse(one({statistic_type: 'SOMETIMES'}), /statistic_type/);
     await refuse(one({event_code: 'abc'}), /event_code/);
     await refuse(one({event_id: 'abc'}), /event_id/);
-    await refuse(one({rules: [{trigger: 'TRIGGERTYPE_CLICK', operator: 'OPERATORTYPE_CONTAINS', variable: 'ELEMENT', value: '#a'}]}), /operator/);
-    await refuse(one({rules: [{trigger: 'TRIGGERTYPE_CLICK', operator: 'OPERATORTYPE_EQUALS', variable: 'PAGE_URL', value: '#a'}]}), /variable/);
-    await refuse(one({rules: [{trigger: 'TRIGGERTYPE_PAGEVIEW', operator: 'OPERATORTYPE_EQUALS', variable: 'PAGE_PATH', value: ''}]}), /value/);
+    await refuse(
+      one({
+        rules: [{trigger: 'TRIGGERTYPE_CLICK', operator: 'OPERATORTYPE_CONTAINS', variable: 'ELEMENT', value: '#a'}],
+      }),
+      /operator/,
+    );
+    await refuse(
+      one({
+        rules: [{trigger: 'TRIGGERTYPE_CLICK', operator: 'OPERATORTYPE_EQUALS', variable: 'PAGE_URL', value: '#a'}],
+      }),
+      /variable/,
+    );
+    await refuse(
+      one({
+        rules: [{trigger: 'TRIGGERTYPE_PAGEVIEW', operator: 'OPERATORTYPE_EQUALS', variable: 'PAGE_PATH', value: ''}],
+      }),
+      /value/,
+    );
     await refuse({...create, pixel_events: [create.pixel_events[0], create.pixel_events[0]]}, /pixel_events/);
     await refuse({...create, pixel_id: 'abc'}, /pixel_id/);
     await refuse({...create, extra: 1}, /extra/);
     assert.equal(f.requests.length, 0);
-    assertRefused(await f.prepare('tiktok_pixel_event_create', one({event_name: 'existing'})), 'CONFIGURATION_EXISTS', {writes: f.writes});
-    assertRefused(await f.prepare('tiktok_pixel_event_update', {advertiser_id: account, event_id: 'nope', event_name: 'x'}), 'STATE_NOT_FOUND', {
+    assertRefused(await f.prepare('tiktok_pixel_event_create', one({event_name: 'existing'})), 'CONFIGURATION_EXISTS', {
       writes: f.writes,
     });
+    assertRefused(
+      await f.prepare('tiktok_pixel_event_update', {advertiser_id: account, event_id: 'nope', event_name: 'x'}),
+      'STATE_NOT_FOUND',
+      {
+        writes: f.writes,
+      },
+    );
   } finally {
     f.close();
   }
@@ -118,7 +166,13 @@ test('the event type, the rule matrix and the fields are exactly the pages’: a
 test('a delete is refused while an enabled ad group optimizes for the event, and for a custom event; allow_deletion:false refuses it too', async () => {
   const f = fixture();
   try {
-    f.state.adgroups.push({adgroup_id: '301', adgroup_name: 'Carts', operation_status: 'ENABLE', pixel_id: '7001', optimization_event: 'ON_WEB_CART'});
+    f.state.adgroups.push({
+      adgroup_id: '301',
+      adgroup_name: 'Carts',
+      operation_status: 'ENABLE',
+      pixel_id: '7001',
+      optimization_event: 'ON_WEB_CART',
+    });
     const used = await f.prepare('tiktok_pixel_event_delete', {advertiser_id: account, event_id: 'e1'});
     assertRefused(used, 'STATE_TARGET_MISMATCH', {writes: f.writes});
     assert.deepEqual(used.error.details.adgroup_ids, ['301']);
@@ -126,7 +180,11 @@ test('a delete is refused while an enabled ad group optimizes for the event, and
     const del = ok(await f.prepare('tiktok_pixel_event_delete', {advertiser_id: account, event_id: 'e1'}));
     f.setPolicy({allow_deletion: false});
     assertRefused(await f.execute(del), 'POLICY_DELETION_FORBIDDEN', {writes: f.writes});
-    assertRefused(await f.prepare('tiktok_pixel_event_delete', {advertiser_id: account, event_id: 'e2'}), 'STATE_TARGET_MISMATCH', {writes: f.writes});
+    assertRefused(
+      await f.prepare('tiktok_pixel_event_delete', {advertiser_id: account, event_id: 'e2'}),
+      'STATE_TARGET_MISMATCH',
+      {writes: f.writes},
+    );
   } finally {
     f.close();
   }
@@ -156,13 +214,19 @@ test('visitor event uploads stay blocked: the pixel, app and Events API sends ar
 test('the review says "pixel event" and names the event, not the route (owner, 2026-11-30)', async () => {
   const f = fixture();
   try {
-    const u = ok(await f.prepare('tiktok_pixel_event_update', {advertiser_id: account, event_id: 'e1', event_name: 'Cart renamed'}));
+    const u = ok(
+      await f.prepare('tiktok_pixel_event_update', {
+        advertiser_id: account,
+        event_id: 'e1',
+        event_name: 'Cart renamed',
+      }),
+    );
     assert.equal(u.data.summary.entity, 'pixel event');
     assert.match(u.data.summary.text, /^Update 1 pixel event in account /);
     const d = ok(await f.prepare('tiktok_pixel_event_delete', {advertiser_id: account, event_id: 'e1'}));
     assert.match(d.data.summary.text, /^Delete 1 pixel event in account /);
     const reason = d.data.execute_requirements.reasons.find(r => r.effect === 'destructive').reason;
-    assert.match(reason, /^This deletes or removes "Existing" \(e1\)/);
+    assert.match(reason, /^This deletes or removes pixel event "Existing" \(e1\)/);
     assert.doesNotMatch(reason, /POST|\/v1\.3\//);
   } finally {
     f.close();

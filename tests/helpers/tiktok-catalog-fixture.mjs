@@ -22,7 +22,14 @@ export const ok = r => {
   assert.equal(r.success, true, JSON.stringify(r).slice(0, 1200));
   return r;
 };
-export function catalogFixture({provider, state = {}, bindBc = true, bindCatalog = true, policy = {}, tenant = 'catalog-writes'}) {
+export function catalogFixture({
+  provider,
+  state = {},
+  bindBc = true,
+  bindCatalog = true,
+  policy = {},
+  tenant = 'catalog-writes',
+}) {
   const actor = {tenantId: tenant, userId: 'operator', role: 'operator'},
     owner = {...actor, role: 'admin'},
     store = new Store(':memory:', key);
@@ -74,12 +81,22 @@ export function catalogFixture({provider, state = {}, bindBc = true, bindCatalog
   const execute = (p, extra = {}) =>
     service.call(
       'amcp_write',
-      {action: 'execute', review_id: p.data.review_id, idempotency_key: p.data.idempotency_key, confirmed: true, ...extra},
+      {
+        action: 'execute',
+        review_id: p.data.review_id,
+        idempotency_key: p.data.idempotency_key,
+        confirmed: true,
+        ...extra,
+      },
       actor,
     );
   const verify = p => service.call('amcp_campaign', {action: 'verify', review_id: p.data.review_id}, actor);
   const inspect = (action, payload) =>
-    service.call('amcp_write', {action: 'inspect', gateway, connection_id: TIKTOK, arguments: {action, account_id: account, payload}}, actor);
+    service.call(
+      'amcp_write',
+      {action: 'inspect', gateway, connection_id: TIKTOK, arguments: {action, account_id: account, payload}},
+      actor,
+    );
   return {
     store,
     connection,
@@ -106,4 +123,7 @@ export const catalogRow = (id = catalog, type = 'ECOM', name = 'Store catalog') 
   create_time: '2026-01-01 00:00:00',
 });
 /** The answer of "Get catalogs": one page. */
-export const catalogList = rows => ({list: rows, page_info: {page: 1, page_size: 10, total_number: rows.length, total_page: 1}});
+export const catalogList = rows => ({
+  list: rows,
+  page_info: {page: 1, page_size: 10, total_number: rows.length, total_page: 1},
+});

@@ -45,17 +45,31 @@ test('a catalog is migrated into a bound Business Center, verified in its list, 
 test('refused: an unbound Business Center, a catalog already in it, another advertiser, an unknown field', async () => {
   const u = fixture({bindBc: false});
   try {
-    assertRefused(await u.prepare('tiktok_catalog_capitalize_migrate', move), 'RESOURCE_SCOPE_REQUIRED', {writes: u.writes});
+    assertRefused(await u.prepare('tiktok_catalog_capitalize_migrate', move), 'RESOURCE_SCOPE_REQUIRED', {
+      writes: u.writes,
+    });
   } finally {
     u.close();
   }
   const f = fixture();
   try {
-    assertRefused(await f.prepare('tiktok_catalog_capitalize_migrate', {...move, catalog_id: '5002'}), 'STATE_TARGET_MISMATCH', {writes: f.writes});
-    assertRefused(await f.prepare('tiktok_catalog_capitalize_migrate', {...move, advertiser_id: '999'}), 'INVALID_TIKTOK_CATALOG_MIGRATION', {
-      writes: f.writes,
-    });
-    assertRefused(await f.prepare('tiktok_catalog_capitalize_migrate', {...move, extra: 1}), 'INVALID_TIKTOK_CATALOG_MIGRATION', {writes: f.writes});
+    assertRefused(
+      await f.prepare('tiktok_catalog_capitalize_migrate', {...move, catalog_id: '5002'}),
+      'STATE_TARGET_MISMATCH',
+      {writes: f.writes},
+    );
+    assertRefused(
+      await f.prepare('tiktok_catalog_capitalize_migrate', {...move, advertiser_id: '999'}),
+      'ACCOUNT_SCOPE_MISMATCH',
+      {
+        writes: f.writes,
+      },
+    );
+    assertRefused(
+      await f.prepare('tiktok_catalog_capitalize_migrate', {...move, extra: 1}),
+      'INVALID_TIKTOK_CATALOG_MIGRATION',
+      {writes: f.writes},
+    );
   } finally {
     f.close();
   }

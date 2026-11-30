@@ -86,6 +86,8 @@ export interface Spec {
   created?(plan: CompiledRequest, read: StateReadBuilder, context: CreatedLookupContext): CreatedLookup | undefined;
   /** True for a family scoped by the selected advertiser alone (pixel events): no Business Center or catalog binding. */
   advertiserScoped?: true;
+  /** True for a family whose read-back is a log or a list that changes (asynchronous writes): every verify reads again. */
+  verifyEveryTime?: true;
   /** Milliseconds a caller should wait before reading an asynchronous write's log again. */
   retryReadAfterMs?: number;
 }
@@ -210,6 +212,7 @@ export function catalogFamily(spec: Spec): ReviewedFamily {
       auditTiktokCatalogBinding(submission.store, submission.connection.tenantId, 'tiktok_catalog_bound', binding, by);
     },
     ...(spec.retryReadAfterMs ? {retryReadAfterMs: spec.retryReadAfterMs} : {}),
+    ...(spec.verifyEveryTime ? {verifyEveryTime: true} : {}),
     exemptFromSpendTextMatch: true,
   });
 }

@@ -14,15 +14,25 @@ function fixture(extra = {}) {
     ...extra,
     provider({method, path, body, state}) {
       if (method === 'GET' && path === '/v1.3/catalog/get/') return catalogList([catalogRow()]);
-      if (method === 'GET' && path === '/v1.3/catalog/eventsource_bind/get/') return {catalog_id: catalog, event_sources: state.sources.map(s => ({...s}))};
+      if (method === 'GET' && path === '/v1.3/catalog/eventsource_bind/get/')
+        return {catalog_id: catalog, event_sources: state.sources.map(s => ({...s}))};
       if (method === 'GET' && path === '/v1.3/pixel/list/')
-        return {pixels: state.pixels.map((pixel_code, i) => ({pixel_id: String(100 + i), pixel_code})), page_info: {page: 1, total_page: 1, total_number: state.pixels.length}};
+        return {
+          pixels: state.pixels.map((pixel_code, i) => ({pixel_id: String(100 + i), pixel_code})),
+          page_info: {page: 1, total_page: 1, total_number: state.pixels.length},
+        };
       if (method === 'POST' && path === '/v1.3/catalog/eventsource/bind/') {
-        state.sources.push({app_id: body.app_id ?? null, pixel_code: body.pixel_code ?? null, event_source_name: 'New'});
+        state.sources.push({
+          app_id: body.app_id ?? null,
+          pixel_code: body.pixel_code ?? null,
+          event_source_name: 'New',
+        });
         return {};
       }
       if (method === 'POST' && path === '/v1.3/catalog/eventsource/unbind/') {
-        state.sources = state.sources.filter(s => !(body.app_id && s.app_id === body.app_id) && !(body.pixel_code && s.pixel_code === body.pixel_code));
+        state.sources = state.sources.filter(
+          s => !(body.app_id && s.app_id === body.app_id) && !(body.pixel_code && s.pixel_code === body.pixel_code),
+        );
         return {};
       }
     },
@@ -49,21 +59,39 @@ test('a pixel of the advertiser is bound to the catalog and unbound again, each 
 test('refused: unbound catalog, no source named, a pixel the advertiser does not own, already bound, not bound', async () => {
   const f0 = fixture({bindCatalog: false});
   try {
-    assertRefused(await f0.prepare('tiktok_catalog_eventsource_bind', bind), 'RESOURCE_SCOPE_REQUIRED', {writes: f0.writes});
+    assertRefused(await f0.prepare('tiktok_catalog_eventsource_bind', bind), 'RESOURCE_SCOPE_REQUIRED', {
+      writes: f0.writes,
+    });
   } finally {
     f0.close();
   }
   const f = fixture();
   try {
-    assertRefused(await f.prepare('tiktok_catalog_eventsource_bind', {advertiser_id: account, bc_id: bc, catalog_id: catalog}), 'INVALID_TIKTOK_CATALOG_EVENT_SOURCE', {
-      writes: f.writes,
-    });
-    assertRefused(await f.prepare('tiktok_catalog_eventsource_bind', {...bind, pixel_code: 'FOREIGN'}), 'STATE_NOT_FOUND', {writes: f.writes});
-    assertRefused(await f.prepare('tiktok_catalog_eventsource_bind', {...bind, pixel_code: undefined, app_id: '7001'}), 'STATE_TARGET_MISMATCH', {
-      writes: f.writes,
-    });
+    assertRefused(
+      await f.prepare('tiktok_catalog_eventsource_bind', {advertiser_id: account, bc_id: bc, catalog_id: catalog}),
+      'INVALID_TIKTOK_CATALOG_EVENT_SOURCE',
+      {
+        writes: f.writes,
+      },
+    );
+    assertRefused(
+      await f.prepare('tiktok_catalog_eventsource_bind', {...bind, pixel_code: 'FOREIGN'}),
+      'STATE_NOT_FOUND',
+      {writes: f.writes},
+    );
+    assertRefused(
+      await f.prepare('tiktok_catalog_eventsource_bind', {...bind, pixel_code: undefined, app_id: '7001'}),
+      'STATE_TARGET_MISMATCH',
+      {
+        writes: f.writes,
+      },
+    );
     assertRefused(await f.prepare('tiktok_catalog_eventsource_unbind', bind), 'STATE_NOT_FOUND', {writes: f.writes});
-    assertRefused(await f.prepare('tiktok_catalog_eventsource_bind', {...bind, extra: 1}), 'INVALID_TIKTOK_CATALOG_EVENT_SOURCE', {writes: f.writes});
+    assertRefused(
+      await f.prepare('tiktok_catalog_eventsource_bind', {...bind, extra: 1}),
+      'INVALID_TIKTOK_CATALOG_EVENT_SOURCE',
+      {writes: f.writes},
+    );
   } finally {
     f.close();
   }

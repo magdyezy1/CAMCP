@@ -192,9 +192,12 @@ test('Remove asks first, then deletes exactly that binding', async () => {
   assert.equal(f.confirmations.length, 1);
   f.context.confirmAnswer = true;
   await f.click({removeBinding: '123|9001|5001'});
-  assert.deepEqual(f.calls.find(c => c.method === 'DELETE'), {
-    url: '/api/connections/login-001/resource-bindings',
-    method: 'DELETE',
-    body: {account_id: '123', bc_id: '9001', catalog_id: '5001'},
-  });
+  assert.deepEqual(
+    f.calls.find(c => c.method === 'DELETE'),
+    {
+      url: '/api/connections/login-001/resource-bindings',
+      method: 'DELETE',
+      body: {account_id: '123', bc_id: '9001', catalog_id: '5001'},
+    },
+  );
 });

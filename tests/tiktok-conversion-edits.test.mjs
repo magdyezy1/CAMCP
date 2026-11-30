@@ -272,7 +272,7 @@ test('the review of a rename and a delete says "custom conversion" and names the
     assert.equal(d.data.summary.entity, 'custom conversion');
     assert.match(d.data.summary.text, /^Delete 1 custom conversion in account /);
     const reason = d.data.execute_requirements.reasons.find(r => r.effect === 'destructive').reason;
-    assert.match(reason, /^This deletes or removes "Checkout over 50" \(9001\)/);
+    assert.match(reason, /^This deletes or removes custom conversion "Checkout over 50" \(9001\)/);
     assert.doesNotMatch(reason, /POST|\/v1\.3\//);
   } finally {
     f.store.close();
