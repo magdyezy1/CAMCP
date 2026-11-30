@@ -628,16 +628,20 @@ function appLinkSpec(value: unknown, field: string): void {
       // The app is read against the account at review (metaCreativeAssetIds), so each link names its store identity.
       if (platform === 'android') {
         if (
-          !/^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$/.test(String(link.package)) ||
-          String(link.package).length > 255
+          typeof link.package !== 'string' ||
+          !/^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$/.test(link.package) ||
+          link.package.length > 255
         )
           invalid(
             at + '.package',
             'Use the Android package name of an app of this ad account, for example com.example.app.',
           );
-        if (link.class !== undefined && !/^[A-Za-z][A-Za-z0-9_.$]{0,254}$/.test(String(link.class)))
+        if (
+          link.class !== undefined &&
+          !(typeof link.class === 'string' && /^[A-Za-z][A-Za-z0-9_.$]{0,254}$/.test(link.class))
+        )
           invalid(at + '.class', 'class is an Android class name.');
-      } else if (!/^[0-9]{5,15}$/.test(String(link.app_store_id)))
+      } else if (!(typeof link.app_store_id === 'string' && /^[0-9]{5,15}$/.test(link.app_store_id)))
         invalid(at + '.app_store_id', 'Use the numeric App Store ID of an app of this ad account, as text.');
     });
   }

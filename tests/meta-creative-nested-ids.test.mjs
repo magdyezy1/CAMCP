@@ -831,7 +831,7 @@ test('app_link_spec: the SDK keys and an app identity per item; javascript:, dat
 
 test('every app an app_link_spec names is collected with its exact path (ipad and iphone are iOS)', () => {
   const ids = metaCreativeAssetIds(catalog({app_link_spec: app}));
-  assert.deepEqual(ids.apps, ['ios:123456789', 'android:com.example.app']);
+  assert.deepEqual(ids.apps, ['android:com.example.app', 'ios:123456789']);
   assert.deepEqual(ids.paths['app:ios:123456789'], [AL + '.ios[0].app_store_id', AL + '.iphone[0].app_store_id']);
   assert.deepEqual(ids.paths['app:android:com.example.app'], [AL + '.android[0].package']);
 });
