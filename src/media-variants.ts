@@ -11,7 +11,83 @@ export const variantPresets: Record<string, [number, number]> = {
   portrait: [1080, 1350],
   vertical: [1080, 1920],
   landscape: [1920, 1080],
+  // Google's landscape marketing image (Performance Max, Demand Gen, Display): 1.91:1, 1200 x 628 recommended, 600 x 314
+  // minimum, 5120 KB (https://support.google.com/google-ads/answer/17091269). Meta, LinkedIn and X link images are 1.91:1
+  // too (r25-media-frictions F3, owner 2026-11-30).
+  landscape_191: [1200, 628],
 };
+/**
+ * The most files one prepare_batch, execute_batch or import_drive covers: ten. The review pool holds two media limits per
+ * workspace, so ten images of a few MB fit it many times over, while ten videos of 25 MB each still do (the pool refuses
+ * what would exceed it, file by file). Each file is its own review, receipt and read-back (r25-media-frictions F4).
+ */
+export const MEDIA_BATCH_MAX = 10;
+/** Each preset's shape as people name it (the size is the preset's own; 1200 x 628 is 1.91:1 within a pixel). */
+export const variantPresetRatios: Record<string, string> = {
+  square: '1:1',
+  portrait: '4:5',
+  vertical: '9:16',
+  landscape: '16:9',
+  landscape_191: '1.91:1',
+};
+/** The documented smallest source a preset accepts, where it is below the preset's own size. */
+export const variantPresetMinimums: Record<string, [number, number]> = {landscape_191: [600, 314]};
+/** Custom crop bounds: each side 2 to 4096 pixels (even, for yuv420p video), a shape between 1:5 and 5:1. */
+export const CUSTOM_VARIANT_MAX_SIDE = 4096;
+export interface CustomVariant {
+  aspect_ratio?: unknown;
+  width?: unknown;
+  height?: unknown;
+}
+const bad = (m: string) => new MirrorError('INVALID_VARIANT', m);
+/**
+ * A custom crop's request: an aspect_ratio ("1.91:1" or "4:5"), a width and height, or an aspect_ratio with a width.
+ * Returns the exact size when it is given, or the ratio to be sized from the source.
+ */
+export function parseCustomVariant(c: CustomVariant): {size?: [number, number]; ratio: number} {
+  const {aspect_ratio: a, width: w, height: h} = c;
+  let ratio: number | undefined;
+  if (a !== undefined) {
+    const m = /^(\d+(?:\.\d+)?):(\d+(?:\.\d+)?)$/.exec(String(a));
+    ratio = m ? Number(m[1]) / Number(m[2]) : NaN;
+    if (!(ratio >= 0.2 && ratio <= 5)) throw bad('aspect_ratio is W:H between 1:5 and 5:1, for example 1.91:1.');
+  }
+  const side = (v: unknown, name: string) => {
+    if (!Number.isInteger(v) || (v as number) < 2 || (v as number) > CUSTOM_VARIANT_MAX_SIDE || (v as number) % 2)
+      throw bad(name + ' is an even whole number of pixels from 2 to ' + CUSTOM_VARIANT_MAX_SIDE + '.');
+    return v as number;
+  };
+  if (w !== undefined && h !== undefined) {
+    if (a !== undefined) throw bad('Give aspect_ratio, or width and height, not both.');
+    const size: [number, number] = [side(w, 'width'), side(h, 'height')];
+    if (size[0] / size[1] < 0.2 || size[0] / size[1] > 5) throw bad('The shape must be between 1:5 and 5:1.');
+    return {size, ratio: size[0] / size[1]};
+  }
+  if (ratio === undefined || h !== undefined)
+    throw bad('A custom crop is aspect_ratio, aspect_ratio with width, or width and height.');
+  if (w === undefined) return {ratio};
+  const width = side(w, 'width'),
+    height = 2 * Math.round(width / ratio / 2);
+  if (height < 2 || height > CUSTOM_VARIANT_MAX_SIDE)
+    throw bad('That width and aspect_ratio give a height outside 2 to ' + CUSTOM_VARIANT_MAX_SIDE + '.');
+  return {size: [width, height], ratio};
+}
+/** A preset's size, or a custom size already worked out. */
+const sizeOf = (target: string | [number, number]): [number, number] =>
+  typeof target === 'string' ? variantPresets[target]! : target;
+/**
+ * The size of an aspect-ratio-only variant of media seen at `seen`: for crop the largest region of that shape inside the
+ * picture (no scaling), for contain the smallest box of that shape around it; within the side limit and even.
+ */
+export function sizeFromRatio(seen: {width: number; height: number}, ratio: number, fit: string): [number, number] {
+  const wider = seen.width / seen.height > ratio === (fit === 'crop');
+  let w = wider ? seen.height * ratio : seen.width,
+    h = wider ? seen.height : seen.width / ratio;
+  const k = Math.min(1, CUSTOM_VARIANT_MAX_SIDE / Math.max(w, h));
+  w = Math.max(2, 2 * Math.round((w * k) / 2));
+  h = Math.max(2, 2 * Math.round((h * k) / 2));
+  return [w, h];
+}
 let active = 0;
 /**
  * The command that runs FFmpeg or ffprobe (MED-02): directly by default; on Linux, when AMCP_MEDIA_PROCESS_MEMORY_MB
@@ -210,7 +286,7 @@ export async function withMediaFile<T>(
 /** Geometry checks against the user's chosen preset; this is not provider policy approval. */
 export async function inspectMediaPlacement(bytes: Buffer, preset: string) {
   if (!Object.hasOwn(variantPresets, preset))
-    throw new MirrorError('INVALID_VARIANT', 'Choose square, portrait, vertical or landscape.');
+    throw new MirrorError('INVALID_VARIANT', 'Choose one of: ' + Object.keys(variantPresets).join(', ') + '.');
   return withMediaFile(bytes, 'Media inspection is currently at capacity.', async (input, _directory, type) => {
     const data = await ffprobeJson(input, type);
     const streams = data.streams?.filter((s: any) => s.codec_type === 'video'),
@@ -231,6 +307,7 @@ export async function inspectMediaPlacement(bytes: Buffer, preset: string) {
         'This bounded inspection supports videos up to 180 seconds.',
       );
     const [targetWidth, targetHeight] = variantPresets[preset]!,
+      [minWidth, minHeight] = variantPresetMinimums[preset] ?? [targetWidth, targetHeight],
       checks = [
         {
           name: 'aspect_ratio',
@@ -240,9 +317,9 @@ export async function inspectMediaPlacement(bytes: Buffer, preset: string) {
         },
         {
           name: 'minimum_resolution',
-          passed: width >= targetWidth && height >= targetHeight,
+          passed: width >= minWidth && height >= minHeight,
           actual: width + '×' + height,
-          target: targetWidth + '×' + targetHeight,
+          target: minWidth + '×' + minHeight,
         },
         ...(type.kind === 'video'
           ? [
@@ -368,8 +445,12 @@ const evenFloor = (n: number) => Math.max(2, 2 * Math.floor(n / 2)),
  * cropping afterwards, without scaling pixels that are thrown away. For a 1080p source the vertical crop scales a
  * 608 × 1080 region instead of a 3413 × 1920 frame, the slowest variant measured before (167 s of 180 s on a loaded host).
  */
-export function variantFilter(seen: Pick<SeenGeometry, 'width' | 'height' | 'filter'>, preset: string, fit: string) {
-  const [width, height] = variantPresets[preset]!,
+export function variantFilter(
+  seen: Pick<SeenGeometry, 'width' | 'height' | 'filter'>,
+  preset: string | [number, number],
+  fit: string,
+) {
+  const [width, height] = sizeOf(preset),
     wider = seen.width * height > seen.height * width,
     cropWidth = wider ? evenWithin((seen.height * width) / height, seen.width) : evenFloor(seen.width),
     cropHeight = wider ? evenFloor(seen.height) : evenWithin((seen.width * height) / width, seen.height);
@@ -392,9 +473,9 @@ export function variantCopiesStreams(
   metadata: any,
   video: any,
   seen: Pick<SeenGeometry, 'rotation'>,
-  preset: string,
+  preset: string | [number, number],
 ) {
-  const [width, height] = variantPresets[preset]!;
+  const [width, height] = sizeOf(preset);
   return (
     type.kind === 'video' &&
     seen.rotation === 0 &&
@@ -413,10 +494,24 @@ export function variantCopiesStreams(
  * the fit's time limit, bounded by a website upload's deadline. A crop scales only the region it keeps, and a video
  * already at the preset's size as H.264 and AAC is copied without re-encoding (see variantFilter, variantCopiesStreams).
  */
-export async function createMediaVariant(bytes: Buffer, preset: string, fit = 'contain') {
-  if (!Object.hasOwn(variantPresets, preset) || !['contain', 'crop'].includes(fit))
-    throw new MirrorError('INVALID_VARIANT', 'Choose square, portrait, vertical or landscape, with contain or crop.');
-  const [width, height] = variantPresets[preset]!;
+export async function createMediaVariant(
+  bytes: Buffer,
+  preset: string | undefined,
+  fit = 'contain',
+  custom: CustomVariant = {},
+) {
+  const isCustom = Object.values(custom).some(v => v !== undefined);
+  if (isCustom && preset !== undefined) throw bad('Give a preset, or a custom crop, not both.');
+  if (
+    !['contain', 'crop'].includes(fit) ||
+    (!isCustom && (preset === undefined || !Object.hasOwn(variantPresets, preset)))
+  )
+    throw bad(
+      'Choose one of: ' +
+        Object.keys(variantPresets).join(', ') +
+        ' (or aspect_ratio, or width and height), with contain or crop.',
+    );
+  const wanted = isCustom ? parseCustomVariant(custom) : undefined;
   return withMediaFile(
     bytes,
     'At most two bounded media conversions may run concurrently.',
@@ -427,9 +522,13 @@ export async function createMediaVariant(bytes: Buffer, preset: string, fit = 'c
         {video, duration} = convertibleStream(metadata, type),
         seen = seenGeometry(bytes, type, video);
       assertRightAngle(seen);
-      const copy = variantCopiesStreams(type, metadata, video, seen, preset);
+      const target: [number, number] = wanted
+          ? (wanted.size ?? sizeFromRatio(seen, wanted.ratio, fit))
+          : variantPresets[preset!]!,
+        [width, height] = target,
+        copy = variantCopiesStreams(type, metadata, video, seen, target);
       await convertMedia(input, type, output, {
-        ...(copy ? {} : {filter: variantFilter(seen, preset, fit)}),
+        ...(copy ? {} : {filter: variantFilter(seen, target, fit)}),
         inputOptions: seen.inputOptions,
         encoding:
           type.kind === 'image'
@@ -466,7 +565,7 @@ export async function createMediaVariant(bytes: Buffer, preset: string, fit = 'c
         ...mediaType(converted),
         width,
         height,
-        preset,
+        preset: preset ?? 'custom',
         fit,
         // The source as it is seen, like the upload's record and its eligibility (MED-04).
         source_width: seen.width,
