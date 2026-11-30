@@ -366,6 +366,8 @@ test('b. run over a review that was ready before the switch was turned on: nothi
     }
     assert.equal(f.writes.length, 0, 'nothing sent without destructive_confirmed: ' + stopped.join(','));
     assert.ok(stopped.includes('needs_destructive_confirmed'), stopped.join(','));
+    // S1-1 (b): the stale review is not prepared again and handled in the same call: the first run stops at it (as for a changed state).
+    assert.equal(stopped[0], 'state_changed', stopped.join(','));
   } finally {
     f.close();
   }
@@ -426,8 +428,48 @@ function media() {
     });
   const execute = (id, extra = {}) => call({action: 'execute', review_id: id, idempotency_key: id, ...extra});
   const mode = ask_mode => saveSpendPolicy(store, owner, {scope: 'workspace', confirmed: true, policy: {ask_mode}});
-  return {store, uploads, prepare, execute, mode};
+  const plan = input => service.call('amcp_campaign', input, owner);
+  return {store, uploads, prepare, execute, mode, plan};
 }
+test('S3 a media step in execute_next: a stricter ask_mode saved after prepare_next is REVIEW_CHANGED naming confirmed, nothing uploaded', async () => {
+  const f = media();
+  try {
+    const made = await f.plan({
+      action: 'create',
+      name: 'Media plan',
+      brief: 'Synthetic.',
+      steps: [
+        {
+          id: 'up',
+          kind: 'media',
+          connection_id: 'm',
+          account_id: '123',
+          depends_on: [],
+          arguments: {
+            platform: 'meta',
+            account_id: '123',
+            connection_id: 'm',
+            name: 'Plan',
+            drive_url: 'https://drive.google.com/file/d/abcdefghijklmno/view?usp=sharing',
+          },
+        },
+      ],
+    });
+    assert.equal(made.success, true, JSON.stringify(made).slice(0, 700));
+    const id = made.data.id;
+    const prepared = await f.plan({action: 'prepare_next', id});
+    assert.equal(prepared.success, true, JSON.stringify(prepared).slice(0, 900));
+    f.mode('every_change');
+    // A client that follows the hint under never sends no `confirmed`.
+    const {confirmed: _hint, ...bare} = prepared.data.next_call.arguments;
+    const out = await f.plan(bare);
+    assert.equal(out.error?.code, 'REVIEW_CHANGED', JSON.stringify(out).slice(0, 900));
+    assert.equal(out.error.details.flag, 'confirmed');
+    assert.equal(f.uploads.length, 0);
+  } finally {
+    f.store.close();
+  }
+});
 test('c. amcp_media execute: a stricter ask_mode saved after prepare is REVIEW_CHANGED naming confirmed, nothing uploaded', async () => {
   const f = media();
   try {

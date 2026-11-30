@@ -2440,6 +2440,13 @@ export class CampaignRunner {
   }
   /** The plan's current approval, recorded from this person's connection (or an administrator's), within a day. */
   private assertApproval(actor: Actor, run: JsonObject) {
+    // r25-askmode-parity (lead review S1-1): an approval implied under one ask_mode is not one under another. When the account's mode moved since,
+    // it counts as absent and is implied again under the mode now (or the plan asks for a person's approve, as a new plan would).
+    if (
+      typeof run.approval?.implicit === 'string' &&
+      run.approval.implicit !== 'ask_mode_' + this.planAskMode(actor, run)
+    )
+      run.approval = undefined;
     if (!run.approval || run.approval.plan_hash !== run.plan_hash || Date.now() - run.approval.at > 86400000)
       this.impliedApproval(actor, run);
     if (!run.approval || run.approval.plan_hash !== run.plan_hash || Date.now() - run.approval.at > 86400000)
@@ -2736,6 +2743,27 @@ export class CampaignRunner {
         }
         return stop(out, 'state_changed', {
           reason: stateChangedReason(prepared.step_id, false),
+          next_call: {tool: 'amcp_campaign', arguments: {action: 'prepare_next', id: run.id}},
+        });
+      }
+      // r25-askmode-parity (lead review S1-1 b): a step that needed a flag its review did not list went back to pending, unsent. As for a changed state,
+      // the run does not prepare and send it again in this call: the person sees the new review, which lists what it needs.
+      if (
+        step?.status === 'pending' &&
+        refusal === 'REVIEW_CHANGED' &&
+        step.error?.details?.reason === 'approval_rules_changed'
+      ) {
+        if (uploads) {
+          refusedHere = out;
+          continue;
+        }
+        return stop(out, 'state_changed', {
+          reason:
+            'Step ' +
+            prepared.step_id +
+            ' needs a flag its review did not list (' +
+            String(step.error.details.flag) +
+            '), so it was not sent. Prepare it again to see what it needs; run does not send it on its own.',
           next_call: {tool: 'amcp_campaign', arguments: {action: 'prepare_next', id: run.id}},
         });
       }
@@ -5270,10 +5298,10 @@ export class CampaignRunner {
       input,
     );
   }
-  /** The review or group a step holds; none for a media step, which has neither (its mode is read from its account alone). */
+  /** The review, group or media review a step holds. */
   private stepReview(actor: Actor, next: JsonObject): JsonObject | undefined {
     let review: JsonObject | undefined;
-    for (const kind of ['write_review', 'write_review_group'])
+    for (const kind of ['write_review', 'write_review_group', 'media_review'])
       try {
         review ??= this.store.document(actor.tenantId, kind, String(next.review_id));
       } catch {
