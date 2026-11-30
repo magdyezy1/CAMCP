@@ -83,6 +83,7 @@ import {
 } from './google-paused-parents.js';
 import {googleReferencedBudget, googleStateReads} from './google-state-reads.js';
 import {googleBatch as googleReadBatch} from './google-batched-reads.js';
+import {currentContractProfile, isClientCall} from './contract-profile.js';
 import {googleClone, googleCloneSelection, googleCloneShrinkAdvice} from './google-campaign-clone.js';
 import {composeGoogleBuild} from './google-atomic-builds.js';
 import {googleActivationGates, googleActivationRecord, googleActivationSteps} from './google-recipe-activation.js';
@@ -672,7 +673,10 @@ const plain = (v: unknown): JsonObject => (v && typeof v === 'object' && !Array.
  */
 function googleResultFields(draft: CompileDraft, input: JsonObject): JsonObject | undefined {
   const query = obj(draft.body) ? draft.body.query : undefined;
+  // Under the v2 contract profile and for the client's own call only, as the compact and structural controls are (src/service.ts v2Controls); legacy keeps its selection.
   if (
+    currentContractProfile() !== 'v2' ||
+    !isClientCall(input) ||
     !Array.isArray(input.result_fields) ||
     !/googleAds:search(?:Stream)?$/.test(draft.route) ||
     typeof query !== 'string'

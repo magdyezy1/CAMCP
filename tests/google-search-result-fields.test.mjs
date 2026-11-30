@@ -1,4 +1,4 @@
-﻿// R2.5 M5 (r25-m5-google, owner friction F7a, 2026-11-30): a Google Ads SEARCH takes result_fields, the GAQL field paths of the query (`asset_group_asset.field_type`),
+// R2.5 M5 (r25-m5-google, owner friction F7a, 2026-11-30): a Google Ads SEARCH takes result_fields, the GAQL field paths of the query (`asset_group_asset.field_type`),
 // projected per row in the camelCase Google answers with, and max_items caps the rows. A path the query does not select is refused by name, with what it selects,
 // instead of projecting every row to nothing; the projection only removes fields. Synthetic Google; nothing reaches it.
 import test from 'node:test';
@@ -8,6 +8,7 @@ import {Store} from '../dist/src/store.js';
 import {Registry} from '../dist/src/catalog.js';
 import {MirrorService} from '../dist/src/service.js';
 import {NativeTransport} from '../dist/src/transport.js';
+import {withContractProfile} from '../dist/src/contract-profile.js';
 
 const actor = {tenantId: 'search', userId: 'operator', role: 'operator'};
 const rows = Array.from({length: 4}, (_, i) => ({
@@ -52,12 +53,11 @@ function setup() {
     undefined,
     {allowWrites: false, requireBeforeState: true, maxBudgetChange: 0},
   );
-  const search = extra =>
-    service.call(
-      'google_ads_native_action',
-      {action: 'SEARCH', account_id: '123', payload: {query: gaql}, ...extra},
-      actor,
-    );
+  // As the MCP layer makes a client's call: in the v2 profile, naming the arguments of the call as its own (legacy keeps its selection).
+  const search = (extra, profile = 'v2') => {
+    const args = {action: 'SEARCH', account_id: '123', payload: {query: gaql}, ...extra};
+    return withContractProfile(profile, () => service.call('google_ads_native_action', args, actor), args);
+  };
   return {store, sent, search};
 }
 
