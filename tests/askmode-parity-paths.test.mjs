@@ -255,6 +255,37 @@ test('S1-2 group: executed under never, then every_change is saved, then the sam
   }
 });
 
+test('S3-2 a group part found stale when it is sent (the owner turns the destructive switch on after admit) names the group’s prepare, not the part’s', async () => {
+  const f = world({ask_mode: 'never', require_destructive_confirmation: false});
+  try {
+    addGroups(f, 30);
+    const removeAll = {
+      action: adGroupAction,
+      payload: {operations: Array.from({length: 30}, (_, i) => ({remove: at('adGroups', String(21 + i))}))},
+    };
+    const r = await f.prepare(removeAll.action, removeAll.payload);
+    assert.equal(r.success, true, JSON.stringify(r).slice(0, 500));
+    // The group's admit passed under the old rules; the first part's own execute then reads its review, and that read saves the switch.
+    const part = f.store.document('askmode-paths-' + tenants, 'write_review_group', r.data.review_id).parts[0];
+    const read = f.store.document.bind(f.store);
+    let armed = true;
+    f.store.document = (tenant, kind, id) => {
+      if (armed && kind === 'write_review' && id === part && new Error().stack.includes('executeReview')) {
+        armed = false;
+        f.policy({ask_mode: 'never', require_destructive_confirmation: true});
+      }
+      return read(tenant, kind, id);
+    };
+    const refused = await f.execute(r.data.review_id);
+    stale(refused, 'destructive_confirmed');
+    assert.equal(f.writes.length, 0);
+    const call = refused.error.details.next_call;
+    assert.equal(call.arguments.action, 'prepare');
+    assert.equal(call.arguments.arguments.payload.operations.length, 30, 'the whole group, not the part’s 25 records');
+  } finally {
+    f.close();
+  }
+});
 test('S2-1 the stale-review remedy says to prepare again with next_call, and never to send this review again', async () => {
   const f = world({ask_mode: 'never', require_destructive_confirmation: false});
   try {
@@ -358,16 +389,20 @@ test('b. run over a review that was ready before the switch was turned on: nothi
     assert.equal(prepared.success, true, JSON.stringify(prepared).slice(0, 900));
     f.policy({ask_mode: 'never', require_destructive_confirmation: true});
     const stopped = [];
+    let firstReason = '';
     for (let i = 0; i < 4; i++) {
       const ran = await p.call({action: 'run', id: p.id});
       assert.equal(ran.success, true, JSON.stringify(ran).slice(0, 900));
       stopped.push(ran.data.run.stopped);
+      if (i === 0) firstReason = String(ran.data.run.reason);
       if (ran.data.run.stopped === 'needs_destructive_confirmed') break;
     }
     assert.equal(f.writes.length, 0, 'nothing sent without destructive_confirmed: ' + stopped.join(','));
     assert.ok(stopped.includes('needs_destructive_confirmed'), stopped.join(','));
     // S1-1 (b): the stale review is not prepared again and handled in the same call: the first run stops at it (as for a changed state).
     assert.equal(stopped[0], 'state_changed', stopped.join(','));
+    // The stop is runApproved's own (it names the flag and prepares nothing), not the worker hold's stop at a step it prepared again in the same call.
+    assert.match(firstReason, /did not list \(destructive_confirmed\)/, firstReason);
   } finally {
     f.close();
   }

@@ -2748,11 +2748,12 @@ export class CampaignRunner {
       }
       // r25-askmode-parity (lead review S1-1 b): a step that needed a flag its review did not list went back to pending, unsent. As for a changed state,
       // the run does not prepare and send it again in this call: the person sees the new review, which lists what it needs.
-      if (
-        step?.status === 'pending' &&
-        refusal === 'REVIEW_CHANGED' &&
-        step.error?.details?.reason === 'approval_rules_changed'
-      ) {
+      // The reason is read from the stored step: the compact row of the answer carries the error code alone.
+      const storedError: JsonObject | undefined =
+        step?.status === 'pending' && refusal === 'REVIEW_CHANGED'
+          ? this.owned(actor, run.id).steps.find((s: JsonObject) => s.id === prepared.step_id)?.error
+          : undefined;
+      if (storedError?.details?.reason === 'approval_rules_changed') {
         if (uploads) {
           refusedHere = out;
           continue;
@@ -2762,7 +2763,7 @@ export class CampaignRunner {
             'Step ' +
             prepared.step_id +
             ' needs a flag its review did not list (' +
-            String(step.error.details.flag) +
+            String(storedError.details.flag) +
             '), so it was not sent. Prepare it again to see what it needs; run does not send it on its own.',
           next_call: {tool: 'amcp_campaign', arguments: {action: 'prepare_next', id: run.id}},
         });
