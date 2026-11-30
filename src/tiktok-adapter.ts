@@ -81,6 +81,8 @@ import {
 } from './tiktok-launch-recipes.js';
 import {
   buildTiktokSmartPlusInstantFormRecipe,
+  tiktokSmartPlusInstantFormSearchContext,
+  tiktokSmartPlusInstantFormSearchRecipe,
   buildTiktokSmartPlusRecipe,
   buildTiktokSmartPlusSearchRecipe,
   tiktokBindToPlan,
@@ -728,6 +730,12 @@ export const tiktokHooks: ProviderHooks = Object.freeze({
         definition: tiktokSmartPlusInstantFormRecipe,
         build: (b: JsonObject) => buildTiktokSmartPlusInstantFormRecipe(b),
         context: tiktokSmartPlusInstantFormContext,
+      }),
+      // The Lead Search pack of the same package (matrix C9): the Instant Form pack with a Search campaign and keywords.
+      Object.freeze({
+        definition: tiktokSmartPlusInstantFormSearchRecipe,
+        build: (b: JsonObject) => buildTiktokSmartPlusInstantFormRecipe(b, undefined, true),
+        context: tiktokSmartPlusInstantFormSearchContext,
       }),
     ]),
     // A campaign, its ad groups and their ads, read and recreated disabled (src/campaign-clone.ts).

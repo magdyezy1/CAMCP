@@ -2176,7 +2176,7 @@ The business's phone number and messaging accounts may be sent to TikTok (the ow
 
 ### Smart+ Instant Form pack
 
-`tiktok_smart_plus_instant_form`: a paused lead campaign with one daily budget, an Instant Form ad group and a Spark Ad from an existing post with `page_id` of a published form. Preflight reads the form, identity, post and CTA portfolio; go-live is one reviewed change of the campaign. A Lead Search pack is not built.
+`tiktok_smart_plus_instant_form`: a paused lead campaign with one daily budget, an Instant Form ad group and a Spark Ad from an existing post with `page_id` of a published form. Preflight reads the form, identity, post and CTA portfolio; go-live is one reviewed change of the campaign. 	iktok_smart_plus_instant_form_search is the same pack with a Search campaign (no campaign budget, the daily budget on the ad group, custom targeting, the TikTok placement) and keywords; Smart+ Search is allowlist-only.
 ## Snapchat aggregate native-form submission evidence
 
 Discover amcp_reporting capture_presets and choose snapchat_campaign_leads, snapchat_adsquad_leads or

@@ -56,6 +56,13 @@ function setup({forms = [{page_id: '7700149', status: 'PUBLISHED'}]} = {}) {
   // The fixture stores an ad's landing pages; a lead ad has its form: keep it as TikTok reads it back.
   const fetch = async (raw, init = {}) => {
     const out = await advertiser.fetch(raw, init);
+    // TikTok reads a Search campaign back with is_search_campaign true (the fixture of the other packs stores false).
+    if (
+      init.method === 'POST' &&
+      String(raw).includes('/smart_plus/campaign/create/') &&
+      JSON.parse(String(init.body)).is_search_campaign
+    )
+      [...advertiser.campaigns.values()].at(-1).is_search_campaign = true;
     if (init.method === 'POST' && String(raw).includes('/smart_plus/ad/create/')) {
       const body = JSON.parse(String(init.body)),
         row = [...advertiser.ads.values()].at(-1);
@@ -81,8 +88,8 @@ function setup({forms = [{page_id: '7700149', status: 'PUBLISHED'}]} = {}) {
   };
   return {store, call, calls, ...advertiser, close: () => store.close()};
 }
-async function launch(f, business) {
-  const created = await f.call({action: 'create_from_recipe', recipe: pack, business});
+async function launch(f, business, recipe = pack) {
+  const created = await f.call({action: 'create_from_recipe', recipe, business});
   if (!created.success) return {created};
   const id = created.data.id,
     preview = await f.call({action: 'approve', id}),
@@ -201,12 +208,76 @@ test('a launch builds the three objects, preflight reads the form, and the go-li
   );
 });
 
-test('a form TikTok does not return for the advertiser blocks the plan before anything is created', async t => {
+test('a form TikTok does not return for the advertiser blocks the plan at preflight, before anything is created', async t => {
   const f = setup({forms: [{page_id: '7700150', status: 'PUBLISHED'}]});
   t.after(f.close);
-  const {created, result} = await launch(f, brief);
-  const out = result ?? created;
-  assert.equal(out.success, false, 'blocked');
+  const created = await f.call({action: 'create_from_recipe', recipe: pack, business: brief});
+  assert.equal(created.success, true, JSON.stringify(created).slice(0, 600));
+  assert.equal((await f.call({action: 'preflight', id: created.data.id})).success, true);
+  const preflight = (await f.call({action: 'get', id: created.data.id, detail: 'full'})).data.preflight,
+    blocked = preflight.checks.find(c => c.status === 'blocked');
+  assert.equal(preflight.status, 'blocked');
+  assert.equal(blocked.step, 'smart_plus_ad');
+  assert.equal(blocked.error.code, 'CAMPAIGN_PREREQUISITE_REQUIRED');
+  assert.equal(blocked.error.details.field, 'page_id');
+  assert.notEqual((await f.call({action: 'run', id: created.data.id})).data?.state, 'complete');
   assert.equal(f.writes.length, 0, 'nothing was created');
-  assert.match(JSON.stringify(out), /did not return a published Instant Form/);
+});
+const searchPack = 'tiktok_smart_plus_instant_form_search';
+const records = [
+  {keyword: 'repair shop', match_type: 'PHRASE_WORD'},
+  {keyword: 'phone repair', match_type: 'PRECISE_WORD'},
+];
+const searchBrief = {...brief, name: 'Synthetic Smart+ lead search', keywords: records};
+
+test('the Lead Search pack groups as leads, compiles a Search campaign with the keywords on its Instant Form ad group, and the plain pack takes no keywords', () => {
+  const definition = campaignRecipes.find(r => r.id === searchPack);
+  assert.ok(definition && definition.required.includes('keywords') && definition.required.includes('page_id'));
+  assert.equal(recipeObjective(searchPack), 'leads', 'the objective, not the word search, decides');
+  assert.equal(recipeObjective('tiktok_smart_plus_search_website'), 'search', 'the website Search pack is unchanged');
+  assert.ok(recipeDependencies[searchPack].objects.includes('search_keywords'));
+  assert.ok(recipeDependencies[searchPack].objects.includes('smart_plus_search_allowlist'));
+  const [c, g, a] = campaignRecipe(searchPack, searchBrief).steps.map(s => s.arguments.payload);
+  assert.deepEqual(
+    [c.objective_type, c.is_search_campaign, c.budget_optimize_on, c.budget_mode, c.budget],
+    ['LEAD_GENERATION', true, false, 'BUDGET_MODE_INFINITE', undefined],
+  );
+  assert.deepEqual(g.search_keywords, records);
+  assert.equal(g.targeting_optimization_mode, 'MANUAL');
+  assert.deepEqual(g.placements, ['PLACEMENT_TIKTOK']);
+  assert.equal(g.budget_mode, 'BUDGET_MODE_DYNAMIC_DAILY_BUDGET');
+  assert.equal(g.budget, 25.5);
+  assert.deepEqual(a.page_list, [{page_id: '7700149'}]);
+  assert.throws(
+    () => campaignRecipe(pack, {...brief, keywords: records}),
+    e => e.details?.field === 'keywords',
+  );
+  assert.throws(
+    () => campaignRecipe(searchPack, {...searchBrief, keywords: [{keyword: 'bad!', match_type: 'PHRASE_WORD'}]}),
+    e => e.code === 'RECIPE_INPUT_INVALID' && String(e.details?.field).startsWith('keywords'),
+  );
+});
+
+test('a Lead Search launch builds the three objects with its keywords and goes live in one change of the campaign', async t => {
+  const f = setup();
+  t.after(f.close);
+  const {id, result} = await launch(f, searchBrief, searchPack);
+  assert.equal(result.success, true, JSON.stringify(result).slice(0, 1500));
+  assert.deepEqual(
+    f.writes.map(w => w.path),
+    ['/v1.3/smart_plus/campaign/create/', '/v1.3/smart_plus/adgroup/create/', '/v1.3/smart_plus/ad/create/'],
+  );
+  assert.equal(f.writes[0].body.is_search_campaign, true);
+  assert.deepEqual(f.writes[1].body.search_keywords, records);
+  const plan = (await f.call({action: 'get', id, detail: 'full'})).data;
+  assert.ok(
+    plan.steps.every(s => s.status === 'verified'),
+    JSON.stringify(plan.steps.map(s => s.status)),
+  );
+  const activation = await f.call({action: 'activation_plan', id});
+  const draft = (await f.call({action: 'get', id: activation.data.id, detail: 'full'})).data;
+  assert.deepEqual(
+    draft.steps.map(s => s.id),
+    ['activate_campaign'],
+  );
 });
