@@ -45,11 +45,14 @@ test('only reviewed LinkedIn versions before their sunset are sent; malformed va
       return e as MirrorError;
     }
   })()!;
-  assert.equal(error.details.default_version, '202609');
-  assert.deepEqual(error.details.reviewed_versions, ['202609']);
+  assert.equal(error.details.default_version, '202611');
+  assert.deepEqual(error.details.reviewed_versions, ['202609', '202611']);
   // The reviewed default itself stops at its recorded sunset (the injected clock).
-  assert.equal(linkedinVersion(undefined, at('2027-08-31')), '202609');
-  assert.throws(() => linkedinVersion(undefined, at('2027-09-01')), refused('API_VERSION_SUNSET'));
+  assert.equal(linkedinVersion(undefined, at('2027-11-15')), '202611');
+  assert.throws(() => linkedinVersion(undefined, at('2027-11-16')), refused('API_VERSION_SUNSET'));
+  // r25-provider-deadlines: the rollback 202609 is reviewed until LinkedIn's published end, 2027-09-15.
+  assert.equal(linkedinVersion('202609', at('2027-09-14')), '202609');
+  assert.throws(() => linkedinVersion('202609', at('2027-09-15')), refused('API_VERSION_SUNSET'));
   const previous = process.env.AMCP_LINKEDIN_API_VERSION;
   process.env.AMCP_LINKEDIN_API_VERSION = '202605';
   try {
@@ -63,12 +66,12 @@ test('only reviewed LinkedIn versions before their sunset are sent; malformed va
 test('a stored version moves to the current one when unreviewed, sunset or inside its alarm window', () => {
   assert.equal(linkedinStoredVersion('202609', at('2026-10-09')), '202609');
   // 202510 sunsets on 2026-10-15: a saved report captured at it is read at the current version afterwards.
-  assert.equal(linkedinStoredVersion('202510', at('2026-10-16')), '202609');
-  assert.equal(linkedinStoredVersion('202605', at('2026-10-09')), '202609');
-  assert.equal(linkedinStoredVersion(undefined, at('2026-10-09')), '202609');
-  // Inside the 90-day alarm window the current version is used (here still 202609); after its sunset nothing is sent.
-  assert.equal(linkedinStoredVersion('202609', at('2027-07-01')), '202609');
-  assert.throws(() => linkedinStoredVersion('202609', at('2027-09-02')), refused('API_VERSION_SUNSET'));
+  assert.equal(linkedinStoredVersion('202510', at('2026-10-16')), '202611');
+  assert.equal(linkedinStoredVersion('202605', at('2026-10-09')), '202611');
+  assert.equal(linkedinStoredVersion(undefined, at('2026-10-09')), '202611');
+  // Inside the 90-day alarm window the current version is used (202609's window opens 2027-06-17, so it moves to 202611); after the default's sunset nothing is sent.
+  assert.equal(linkedinStoredVersion('202609', at('2027-07-01')), '202611');
+  assert.throws(() => linkedinStoredVersion('202611', at('2027-11-17')), refused('API_VERSION_SUNSET'));
 });
 
 const actor: Actor = {tenantId: 'li-version', userId: 'reader', role: 'reader'};
@@ -105,12 +108,12 @@ test('a call naming an unreviewed version is refused before any request; evidenc
     const ok = await f.service.call('linkedin_native_action', {...read, dry_run: false}, actor);
     assert.equal(ok.success, true, JSON.stringify(ok));
     assert.equal(f.calls.length, 1);
-    assert.equal(f.calls[0]!.headers.get('LinkedIn-Version'), '202609');
+    assert.equal(f.calls[0]!.headers.get('LinkedIn-Version'), '202611');
   } finally {
     f.store.close();
   }
   const plan = new Compiler(registry).compile('linkedin_native_action', read, strictOptions);
-  assert.equal(plan.headers['LinkedIn-Version'], '202609');
+  assert.equal(plan.headers['LinkedIn-Version'], '202611');
   const evidence = executionEvidence(plan),
     reference = executionEvidence(plan, 'ref');
   assert.equal(evidence.provider.api_version, plan.headers['LinkedIn-Version']);
@@ -123,23 +126,23 @@ test('LIST_ACTIONS, DESCRIBE_ACTION, operation help and the tool description rep
     gateway = 'linkedin_native_action';
   assert.equal(registry.data.catalogs.find(c => c.gateway === gateway)!.api_version, '202605', 'captured evidence');
   const listed = introspection.list(gateway, {action: 'LIST_ACTIONS', limit: 5}, strictOptions);
-  assert.equal(listed.api_version, '202609');
+  assert.equal(listed.api_version, '202611');
   for (const key of Object.keys(registry.data.descriptions).filter(k => k.startsWith(gateway + '/'))) {
     const name = key.slice(gateway.length + 1);
     assert.equal(registry.data.descriptions[key]!.api_version, '202605', 'captured description stays unchanged');
-    assert.equal(introspection.describe(gateway, {target_action: name}).api_version, '202609');
-    assert.equal(registry.help({gateway, operation: name}, strictOptions).api_version, '202609');
+    assert.equal(introspection.describe(gateway, {target_action: name}).api_version, '202611');
+    assert.equal(registry.help({gateway, operation: name}, strictOptions).api_version, '202611');
   }
-  assert.equal(introspection.describe(gateway, {target_action: read.action}).api_version, '202609');
+  assert.equal(introspection.describe(gateway, {target_action: read.action}).api_version, '202611');
   const tool = registry.listTools(strictOptions).find(t => t.name === gateway)!;
-  assert.match(tool.description, /li-lms-2026-05 documentation snapshot \(AMCP sends LinkedIn-Version 202609\)/);
-  assert.match(tool.inputSchema.properties.api_version.description, /reviewed is accepted \(202609\)/);
+  assert.match(tool.description, /li-lms-2026-05 documentation snapshot \(AMCP sends LinkedIn-Version 202611\)/);
+  assert.match(tool.inputSchema.properties.api_version.description, /reviewed is accepted \(202609, 202611\)/);
   assert.doesNotMatch(JSON.stringify(registry.help({gateway}, strictOptions)), /202605/);
 });
 
 test('a clock past the default sunset still builds every catalog; each LinkedIn request is refused with the reason', t => {
   // Regression: describing the version (tool description, LIST_ACTIONS, provider contract) called linkedinVersion(), so
-  // once the clock passed the 2027-09 sunset constructing a Registry threw API_VERSION_SUNSET for every gateway.
+  // once the clock passed the 2027-11 sunset constructing a Registry threw API_VERSION_SUNSET for every gateway.
   t.mock.method(Date, 'now', () => at('2030-03-17'));
   const later = new Registry(),
     gateway = 'linkedin_native_action';
@@ -193,13 +196,13 @@ test('.env.example pins no provider version older than, or outside, what the cod
   }
   const meta = value('AMCP_META_API_VERSION');
   if (meta !== undefined) assert.equal(meta, metaApiVersions.at(-1), 'Meta version older than the default');
-  assert.match(lines.join('\n'), /^# AMCP_LINKEDIN_API_VERSION=202609$/m);
+  assert.match(lines.join('\n'), /^# AMCP_LINKEDIN_API_VERSION=202611$/m);
 });
 
 test('owner health flags an override and the sunset registry agrees with the version table', () => {
   const now = at('2026-10-09'),
     clean = linkedinVersionStatus(now, undefined);
-  assert.equal(clean.version, '202609');
+  assert.equal(clean.version, '202611');
   assert.equal(clean.linkedin_version_override, null);
   assert.equal(clean.alarm, false);
   const pinned = linkedinVersionStatus(now, '202605');
@@ -207,7 +210,7 @@ test('owner health flags an override and the sunset registry agrees with the ver
   assert.equal(pinned.problem, 'API_VERSION_UNREVIEWED');
   assert.equal(pinned.version, null);
   assert.equal(pinned.alarm, true);
-  assert.equal(linkedinVersionStatus(at('2027-07-01'), undefined).alarm, true, 'inside the 90-day window');
+  assert.equal(linkedinVersionStatus(at('2027-09-01'), undefined).alarm, true, 'inside the 90-day window');
   const entry = linkedinVersions.find(v => v.version === linkedinDefaultVersion)!,
     recorded = providerSunset('linkedin')!;
   assert.equal(recorded.version, entry.version);
@@ -242,8 +245,8 @@ test('a LinkedIn 426 is a version refusal naming the version sent and the review
     (e: MirrorError) => e,
   );
   assert.equal(error.code, 'PROVIDER_VERSION_UNSUPPORTED');
-  assert.equal(error.details.api_version_sent, '202609');
-  assert.equal(error.details.default_version, '202609');
+  assert.equal(error.details.api_version_sent, '202611');
+  assert.equal(error.details.default_version, '202611');
   assert.equal(error.details.request_id, 'AAYzLi-uuid');
   assert.equal(error.details.provider_fabric, 'prod-lva1');
   assert.equal(error.retryable, false);

@@ -22,6 +22,7 @@ import {linkedinPlanningAccount, linkedinPlanningPlan, linkedinPlanningRoute} fr
 import {linkedinConversionPlan} from './linkedin-conversion-links.js';
 import {linkedinDomainPlan} from './linkedin-insight-domains.js';
 import {linkedinTrackingPlan} from './linkedin-tracking-parameters.js';
+import {assertLinkedInPoliticalIntent} from './linkedin-political-intent.js';
 import {linkedinMessagePlan} from './linkedin-message-ads.js';
 import {authorizeLinkedInConversionEvidenceRead} from './linkedin-conversion-evidence.js';
 import {
@@ -263,6 +264,7 @@ export const linkedinHooks: ProviderHooks = Object.freeze({
     shape: Object.freeze({
       // An entity POST is a native PARTIAL_UPDATE patch.
       afterQuery(plan: CompiledRequest, body: JsonObject) {
+        assertLinkedInPoliticalIntent(plan, body);
         if (
           plan.method === 'POST' &&
           /^\/rest\/adAccounts\/[^/]+\/[^/]+\/[^/]+$/.test(plan.path) &&
@@ -467,6 +469,8 @@ export const linkedinHooks: ProviderHooks = Object.freeze({
     request: linkedinVersion,
     stored: linkedinStoredVersion,
     reviewed: linkedinVersions,
+    // 202609 stays reachable as the way back (AMCP_LINKEDIN_API_VERSION), as Meta keeps v25.0.
+    configurable: linkedinVersions.map(v => v.version),
     status: linkedinVersionStatus,
   }),
   // Wave 4c round 6 (w4c-arc6-tables): its rows of the shared tables (src/provider-hooks.ts orders them).

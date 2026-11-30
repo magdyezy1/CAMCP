@@ -84,8 +84,8 @@ test('each version answer the registry gives is its provider version module’s 
 
 test('LinkedIn’s answers read AMCP_LINKEDIN_API_VERSION at each call, exactly as its module’s do', () => {
   const l = providerVersions('linkedin'),
-    // Today; inside the 90-day alarm window of 202609 (sunset 2027-09 by LinkedIn's one-year policy); at its sunset.
-    nows = ['2026-10-30T12:00:00Z', '2027-07-01T00:00:00Z', '2027-09-01T00:00:00Z'].map(Date.parse);
+    // Today; inside the 90-day alarm window of 202611 (sunset 2027-11-16, LinkedIn's migrations table); at its sunset.
+    nows = ['2026-10-30T12:00:00Z', '2027-09-15T00:00:00Z', '2027-11-17T00:00:00Z'].map(Date.parse);
   const answers = (v, now) => ({
     current: outcome(() => v.current(now)),
     request: outcome(() => v.request(undefined, now)),
@@ -113,7 +113,7 @@ test('LinkedIn’s answers read AMCP_LINKEDIN_API_VERSION at each call, exactly 
   });
   const [today, alarm, sunset] = nows;
   // Unset: the reviewed default, sent and described; no override and no alarm until the window.
-  assert.deepEqual(seen['undefined ' + today].request, {returns: '202609'});
+  assert.deepEqual(seen['undefined ' + today].request, {returns: '202611'});
   assert.equal(seen['undefined ' + today].status.returns.linkedin_version_override, null);
   assert.equal(seen['undefined ' + today].status.returns.alarm, false);
   assert.equal(seen['undefined ' + alarm].status.returns.alarm, true);
@@ -125,17 +125,17 @@ test('LinkedIn’s answers read AMCP_LINKEDIN_API_VERSION at each call, exactly 
   assert.equal(seen['202605 ' + today].request.throws.code, 'API_VERSION_UNREVIEWED');
   assert.deepEqual(seen['202605 ' + today].request.throws.details, {
     api_version: '202605',
-    default_version: '202609',
-    reviewed_versions: ['202609'],
+    default_version: '202611',
+    reviewed_versions: ['202609', '202611'],
   });
   assert.equal(seen['202605 ' + today].status.returns.problem, 'API_VERSION_UNREVIEWED');
   assert.equal(seen['202605 ' + today].status.returns.linkedin_version_override, '202605');
   assert.equal(seen['not-a-version ' + today].request.throws.code, 'INVALID_API_VERSION');
   for (const setting of ['202605', 'not-a-version'])
-    assert.deepEqual(seen[setting + ' ' + today].current, {returns: '202609'}, setting);
+    assert.deepEqual(seen[setting + ' ' + today].current, {returns: '202611'}, setting);
   // At the sunset the default itself is refused, and still described.
   assert.equal(seen['undefined ' + sunset].request.throws.code, 'API_VERSION_SUNSET');
-  assert.deepEqual(seen['undefined ' + sunset].current, {returns: '202609'});
+  assert.deepEqual(seen['undefined ' + sunset].current, {returns: '202611'});
 });
 
 // Run in a child process: Meta's version is read once, when src/meta-version.ts loads.
@@ -197,15 +197,15 @@ test('the deployment’s version settings reach the registry’s answers as they
   // The Meta rollback moves every path; the Google token earns its warning; LinkedIn refuses an unreviewed setting.
   assert.deepEqual(rollback.registry.meta, ['v25.0', '/v25.0/', '/v25.0/act_1/campaigns']);
   assert.match(rollback.registry.google[1], /^AMCP_GOOGLE_DEVELOPER_TOKEN is set/);
-  assert.equal(rollback.registry.linkedin[0], '202609');
+  assert.equal(rollback.registry.linkedin[0], '202611');
   assert.equal(rollback.registry.linkedin[1].throws.code, 'API_VERSION_UNREVIEWED');
   assert.equal(rollback.registry.linkedin[3].problem, 'API_VERSION_UNREVIEWED');
   const defaults = inChild({});
   assert.deepEqual(defaults.registry, defaults.module);
   assert.deepEqual(defaults.registry.meta, ['v26.0', '/v26.0/', '/v26.0/act_1/campaigns']);
   assert.deepEqual(defaults.registry.google, ['v25', null]);
-  assert.deepEqual(defaults.registry.linkedin.slice(0, 2), ['202609', {returns: '202609'}]);
-  assert.deepEqual(defaults.registry.linkedin[2], {returns: '202609'});
+  assert.deepEqual(defaults.registry.linkedin.slice(0, 2), ['202611', {returns: '202611'}]);
+  assert.deepEqual(defaults.registry.linkedin[2], {returns: '202611'});
   // In this process a later change of the Meta setting changes nothing: the version was read at load.
   restoring('AMCP_META_API_VERSION', () => {
     process.env.AMCP_META_API_VERSION = meta.metaApiVersion === 'v25.0' ? 'v26.0' : 'v25.0';
@@ -245,7 +245,7 @@ test('Google Ads, Meta, LinkedIn and Criteo declare a version, frozen; no other 
   assert.deepEqual(declared, [
     ['google', ['current', 'path', 'warning']],
     ['meta', ['configurable', 'current', 'path']],
-    ['linkedin', ['current', 'header', 'request', 'reviewed', 'status', 'stored']],
+    ['linkedin', ['configurable', 'current', 'header', 'request', 'reviewed', 'status', 'stored']],
     ['criteo', ['current', 'docs']],
   ]);
   for (const [id] of declared) {
@@ -355,7 +355,17 @@ test('the notes, listings, jobs, owner settings and legacy names the shared modu
     const sent = sentVersion(id);
     assert.deepEqual(
       acceptedVersions(id),
-      [...new Set([...(sent ? [sent] : []), ...(id === 'meta' ? meta.metaApiVersions : [])])],
+      // r25-provider-deadlines: LinkedIn's reviewed table is its configurable set too (202609 is the way back).
+      [
+        ...new Set([
+          ...(sent ? [sent] : []),
+          ...(id === 'meta'
+            ? meta.metaApiVersions
+            : id === 'linkedin'
+              ? linkedin.linkedinVersions.map(v => v.version)
+              : []),
+        ]),
+      ],
       id,
     );
   }

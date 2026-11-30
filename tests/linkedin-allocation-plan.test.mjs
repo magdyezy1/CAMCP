@@ -325,10 +325,10 @@ test('LinkedIn native read retries keep the same exact scope and original eight 
   assert.equal(f.requests.length, 12);
   assert.ok(
     p.native_source_references.every(
-      r => r.source_request.api_version === '202609' && r.source_request.connection_id === f.connection.id,
+      r => r.source_request.api_version === '202611' && r.source_request.connection_id === f.connection.id,
     ),
   );
-  assert.ok(f.requests.every(r => r.method === 'GET' && r.headers.get('LinkedIn-Version') === '202609'));
+  assert.ok(f.requests.every(r => r.method === 'GET' && r.headers.get('LinkedIn-Version') === '202611'));
 });
 test('LinkedIn allocation refuses shared, lifetime, accelerated, unknown or foreign daily-budget evidence without saving a draft', async t => {
   for (const mode of [

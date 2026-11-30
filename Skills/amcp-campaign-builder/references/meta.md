@@ -22,7 +22,8 @@ Meta's v26.0 changelog (read 2026-09-29) adds behavior the SDK comparison cannot
   verified.
 - The Instagram Explore placement (`explore` in `targeting.instagram_positions`, when an ad set is created or updated)
   is refused before any read with `META_PLACEMENT_UNAVAILABLE`; `explore_home` and the other positions stay. `story`
-  in `messenger_positions` is dropped silently by Meta.
+  in `messenger_positions` (an ad set's targeting, or an asset customization rule) is refused the same way: Meta removed
+  the Messenger Stories placement on every version on 2026-10-27.
 - Poll components (`poll_spec`, the poll type of `interactive_components_spec`) in creatives, new ads and ad updates
   are refused before any read with `META_POLL_UNAVAILABLE`, at v26.0 and, from 2026-10-27, at v25.0 too. An ad update
   that leaves the creative alone continues.
@@ -32,8 +33,9 @@ Meta's v26.0 changelog (read 2026-09-29) adds behavior the SDK comparison cannot
   or detailed targeting (`flexible_spec`, interests, behaviors and the other detailed fields) without that choice are
   refused with `META_ADVANTAGE_AUDIENCE_REQUIRED` (`details.relaxable_targeting` names them). Ask the user whether
   Meta may widen the audience (1) or not (0); never pick for them.
-- Delivery estimates no longer return `daily_outcomes_curve`, `budget_guardrail` or `estimate_dau`; `date_format` and
-  root `?ids=` requests are refused. Most of these reach every version on 2026-10-27.
+- Delivery estimates no longer return `daily_outcomes_curve`, `budget_guardrail` or `estimate_dau` (every version, since
+  2026-10-27): a delivery_estimate read that names one in `fields` is refused with `META_FIELD_UNAVAILABLE`;
+  `date_format` and root `?ids=` requests are refused.
 
 Advantage+ creative features (Meta's Standard Enhancements page, read 2026-10-08): from Marketing API v22.0 the
 `standard_enhancements` bundle is no longer switched on or off as a whole; a creative opts in to or out of each

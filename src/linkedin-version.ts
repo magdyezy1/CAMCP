@@ -17,9 +17,14 @@ export interface LinkedInVersionEntry {
   reviewed: string;
 }
 export const linkedinVersions: readonly LinkedInVersionEntry[] = [
-  {version: '202609', sunset: '2027-09', basis: 'policy', reviewed: '2026-09-29'},
+  // The rollback: LinkedIn's migrations table (read 2026-11-30) publishes 2027-09-15 for 202609.
+  {version: '202609', sunset: '2027-09-15', basis: 'official', reviewed: '2026-09-29'},
+  // r25-provider-deadlines: 202611 (Marketing November 2026), ends 2027-11-16 (the same table). Its changes from 202609 are
+  // the publisher list `surface` (src/linkedin-publisher-restrictions.ts), the EU `politicalIntent` declaration
+  // (src/linkedin-political-intent.ts) and Boost changes AMCP does not send; the rest is additive (Recent Marketing API changes).
+  {version: '202611', sunset: '2027-11-16', basis: 'official', reviewed: '2026-11-30'},
 ];
-export const linkedinDefaultVersion = '202609';
+export const linkedinDefaultVersion = '202611';
 /** A stored version inside this many days of its sunset is migrated to the default; the owner view raises an alarm. */
 export const linkedinVersionAlarmDays = 90;
 const day = 86400000;

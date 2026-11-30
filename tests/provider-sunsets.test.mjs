@@ -56,8 +56,10 @@ test('every Meta version AMCP can send has its own entry, and the tool works wit
   const current = tool({}),
     rollback = tool({AMCP_META_API_VERSION: 'v25.0'});
   assert.ok(current.configurable_versions.some(v => /^meta v26\.0: sent/.test(v)));
-  assert.ok(current.configurable_versions.some(v => /^meta v25\.0: accepted, not sent, no published end/.test(v)));
-  assert.ok(rollback.configurable_versions.some(v => /^meta v25\.0: sent, no published end \(checked/.test(v)));
+  assert.ok(
+    current.configurable_versions.some(v => /^meta v25\.0: accepted, not sent, ends 2027-02-23 \(checked/.test(v)),
+  );
+  assert.ok(rollback.configurable_versions.some(v => /^meta v25\.0: sent, ends 2027-02-23 \(checked/.test(v)));
   assert.ok(rollback.configurable_versions.some(v => /^meta v26\.0: accepted, not sent/.test(v)));
   // Each dated deprecation is listed beside the versions.
   assert.ok(current.deprecations.some(d => /reddit_report_breakdowns_2026_12: 2026-12-08/.test(d)));
@@ -123,6 +125,6 @@ test('MCP clients read each version end in the provider contract view', () => {
 test('the contracts page states recorded sunsets and no longer gives Google Ads v23 sunset month as the current one', () => {
   const contracts = fs.readFileSync('docs/CONTRACTS.md', 'utf8');
   assert.doesNotMatch(contracts, /Documented sunset month 2027-02/);
-  assert.match(contracts, /Version 2026-07 ends 2027-07 \(the provider's support period\), checked 2026-09-29\./);
-  assert.match(contracts, /Version v25 ends 2027-08 \(the published date\), checked 2026-09-29\./);
+  assert.match(contracts, /Version 2026-07 ends 2027-07 \(the provider's support period\), checked 2026-11-30\./);
+  assert.match(contracts, /Version v25 ends 2027-08 \(the published date\), checked 2026-11-30\./);
 });
