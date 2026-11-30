@@ -310,3 +310,16 @@ test('no test removes a path with a bare fs call: cleanup and scenario removals 
   }
   assert.deepEqual(found, [], 'use removeTestDirectory, removeTestPath or removeFixture from tests/temp.ts');
 });
+
+test('renamedSetup tries a held rename again on EPERM and throws any other error at once', () => {
+  let calls = 0,
+    waits = 0;
+  const failing = (code, times) => () => {
+    if (calls++ < times) throw transient(code);
+  };
+  temp.renamedSetup('a', 'b', failing('EPERM', 2), () => waits++);
+  assert.deepEqual([calls, waits], [3, 2]);
+  calls = 0;
+  assert.throws(() => temp.renamedSetup('a', 'b', failing('ENOENT', 5), () => waits++), {code: 'ENOENT'});
+  assert.equal(calls, 1);
+});
