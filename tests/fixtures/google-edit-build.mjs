@@ -49,6 +49,7 @@ export function editCustomer({
   rows = {},
   reject = false,
   lose = false,
+  short = false,
   tamper,
   policy = {},
   ask_mode = 'spending',
@@ -123,6 +124,8 @@ export function editCustomer({
       return Response.json({});
     }
     requests.mutate.push(body);
+    // `lose: 'dropped'`: the request never reaches Google; `lose: true`: Google applies it and the answer is lost; `short`: Google answers one result short.
+    if (lose === 'dropped') throw new TypeError('synthetic lost request');
     if (reject)
       return Response.json(
         {error: {code: 400, status: 'INVALID_ARGUMENT', message: 'Request contains an invalid argument.'}},
@@ -172,7 +175,7 @@ export function editCustomer({
       return {[result]: {resourceName: name}};
     });
     if (lose) throw new TypeError('synthetic lost response');
-    return Response.json({mutateOperationResponses: responses});
+    return Response.json({mutateOperationResponses: short ? responses.slice(1) : responses});
   };
   const service = new MirrorService(
     new Registry(),

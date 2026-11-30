@@ -2,14 +2,22 @@
 // existing assets to the group and removes links of it, all in one googleAds:mutate. The per-field counts are judged on the END state (the live links, plus
 // the adds, minus the removes), never step by step: swapping a headline in a group that holds the minimum of 3 is one review, where it took five reviews
 // ordered by hand. Every test runs under ask_mode `spending`, never the default. Synthetic Google; nothing reaches it.
-import test from 'node:test';
+import test, {after, before} from 'node:test';
 import assert from 'node:assert/strict';
 import {assertRefused} from './helpers/assert-refused.mjs';
 import {at, editCustomer, linkTo, newAsset, pmaxGroup, unlink} from './fixtures/google-edit-build.mjs';
 
-const world = options => {
+before(() => {
+  process.env.AMCP_WRITE_RECONCILE_DELAY_MS = '0';
+  process.env.AMCP_WRITE_RECONCILE_ROUND_MS = '0';
+});
+after(() => {
+  delete process.env.AMCP_WRITE_RECONCILE_DELAY_MS;
+  delete process.env.AMCP_WRITE_RECONCILE_ROUND_MS;
+});
+const world = (options, extra = {}) => {
   const g = pmaxGroup(options),
-    x = editCustomer({rows: g.rows});
+    x = editCustomer({rows: g.rows, ...extra});
   return {g, x};
 };
 const requests = x => x.requests.search.length + x.requests.mutate.length;
@@ -77,11 +85,9 @@ test('the group must exist and be edited alone: an unknown group, another group,
   const {g, x} = world();
   t.after(() => x.store.close());
   const gone = at('assetGroups', 9999);
-  assertRefused(
-    await x.prepare([newAsset(1, 'A'), linkTo(gone, at('assets', -1), 'HEADLINE')]),
-    'STATE_NOT_FOUND',
-    {writes: x.requests.mutate.length},
-  );
+  assertRefused(await x.prepare([newAsset(1, 'A'), linkTo(gone, at('assets', -1), 'HEADLINE')]), 'STATE_NOT_FOUND', {
+    writes: x.requests.mutate.length,
+  });
   const other = await x.prepare([
     newAsset(1, 'A'),
     linkTo(g.group, at('assets', -1), 'HEADLINE'),
@@ -150,3 +156,31 @@ test('removals are the owner’s deletion switch: allow_deletion false refuses t
   assert.equal(tier.data.execute_requirements.destructive_confirmed, true);
   assertRefused(await x.execute(tier), 'DESTRUCTIVE_CONFIRMATION_REQUIRED');
 });
+
+for (const [lose, classification] of [
+  [true, 'appears_applied'],
+  ['dropped', 'appears_not_applied'],
+]) {
+  test(
+    'a lost answer of the swap (' +
+      (lose === true ? 'applied' : 'never received') +
+      '): uncertain, nothing resent, reconcile settles it as ' +
+      classification,
+    async t => {
+      const {g, x} = world({}, {lose});
+      t.after(() => x.store.close());
+      const review = await x.prepare([
+        newAsset(1, 'Swap'),
+        linkTo(g.group, at('assets', -1), 'HEADLINE'),
+        unlink(g.headlineLinks[0]),
+      ]);
+      assert.equal(review.success, true, JSON.stringify(review).slice(0, 500));
+      assertRefused(await x.execute(review), 'WRITE_OUTCOME_UNCERTAIN');
+      assertRefused(await x.execute(review), 'WRITE_OUTCOME_UNCERTAIN');
+      assert.equal(x.requests.mutate.length, 1, 'never sent again');
+      const settled = await x.call('amcp_write', {action: 'reconcile', review_id: review.data.review_id});
+      assert.equal(settled.data.classification, classification, JSON.stringify(settled.data));
+      assert.equal(x.requests.mutate.length, 1, 'reconcile sends nothing');
+    },
+  );
+}

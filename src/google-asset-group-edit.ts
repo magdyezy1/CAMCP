@@ -13,6 +13,9 @@ import {
   type PmaxOp,
 } from './google-pmax-build.js';
 import {parentReading} from './google-paused-parents.js';
+import {normalizeAccount} from './account-id.js';
+import {googleAdsCustomers} from './google-version.js';
+import type {CreatedLookup, CreatedLookupContext, StateReadBuilder} from './provider-adapter.js';
 
 /**
  * The atomic edit of an EXISTING Performance Max asset group (R2.5 M5, owner friction F5, 2026-11-30): one `googleAds:mutate` that creates text assets
@@ -453,3 +456,58 @@ export function groupEditExpected(edit: GroupEdit, state: unknown[], list: unkno
     types = all.map(n => /~([A-Z_]+)$/.exec(n)![1]!);
   return {counts: countsOf(types), links: all};
 }
+/**
+ * The lookup of an uncertain asset group edit (R2.5 M5, the lead review S2-3), on the read-back's own read: the links of the group now. Every removal gone and
+ * the per-field counts and the number of links the end state gives: applied. The links as the review read them: not applied. Anything else, and an edit that
+ * changes no link, settles nothing.
+ */
+export function groupEditLookup(
+  plan: CompiledRequest,
+  read: StateReadBuilder,
+  context?: CreatedLookupContext,
+): CreatedLookup | undefined {
+  let edit: GroupEdit | undefined;
+  try {
+    const body = (plan.body ?? {}) as JsonObject,
+      list = body.mutate_operations ?? body.mutateOperations;
+    if (!Array.isArray(list)) return undefined;
+    edit = groupEditOps(
+      plan.accountId!.replaceAll('-', ''),
+      JSON.parse(JSON.stringify(list, (_k, v) => v)).map(snakeOperation),
+    );
+  } catch {
+    return undefined;
+  }
+  const links = edit ? currentLinks(context?.state ?? []) : undefined;
+  if (!edit || !links) return undefined;
+  const id = normalizeAccount(plan.gateway, plan.accountId!),
+    {after} = endCounts(edit, links),
+    removed = edit.ops.flatMap(o => (o.kind === 'remove' ? [o.name] : [])),
+    before = links.map(l => l.name).sort();
+  return {
+    reads: [read(googleAdsCustomers + id + '/googleAds:search', {}, {query: linksQuery(edit.group)}, 'POST')],
+    match(responses) {
+      const data = object(responses[0]?.data) ? (responses[0]!.data as JsonObject) : {},
+        whole = responses[0]?.status === 200 && !data.nextPageToken && Array.isArray(data.results ?? []),
+        now = linksOf(data).filter(l => l.source === 'ADVERTISER'),
+        names = now.map(l => l.name).sort(),
+        applied =
+          removed.every(n => !names.includes(n)) &&
+          JSON.stringify(countsOf(now.map(l => l.field_type))) === JSON.stringify(after) &&
+          JSON.stringify(names) !== JSON.stringify(before),
+        unapplied = JSON.stringify(names) === JSON.stringify(before);
+      if (!whole || applied === unapplied) return {found: [], expected: 1, complete: false};
+      return {found: applied ? [{index: 0, id: edit!.group + ' links'}] : [], expected: 1, complete: true};
+    },
+    receipt: found => ({results: found.map(f => ({resourceName: f.id}))}),
+  };
+}
+/** An operation of a request body (Google's camelCase or AMCP's snake_case) in snake_case, as the build parse reads it. */
+const snakeOperation = (v: unknown): unknown =>
+  Array.isArray(v)
+    ? v.map(snakeOperation)
+    : object(v)
+      ? Object.fromEntries(
+          Object.entries(v).map(([k, x]) => [k.replace(/[A-Z]/g, c => '_' + c.toLowerCase()), snakeOperation(x)]),
+        )
+      : v;

@@ -2,9 +2,12 @@
 // operation is checked as its own service's one-service review would check it, and the state of each resource type is read once. A go-live of 36
 // updates in 3 resource types is one review and 3 + 3T = 12 provider requests (T = 3), from about 38 one-service requests. A synthetic Google
 // answers (tests/fixtures/google-edit-build.mjs); nothing reaches Google.
-import test from 'node:test';
+import test, {after, before} from 'node:test';
 import assert from 'node:assert/strict';
 import {assertRefused} from './helpers/assert-refused.mjs';
+import {Registry} from '../dist/src/catalog.js';
+import {Compiler} from '../dist/src/compiler.js';
+import {googleAtomicOutcome} from '../dist/src/google-atomic-builds.js';
 import {
   adGroupName,
   adName,
@@ -27,7 +30,7 @@ const goLive = () => [
   ...Array.from({length: 12}, (_, i) => update('ad_group_operation', adGroupName(i + 1), {cpc_bid_micros: '900000'})),
 ];
 
-test('36 updates in 3 resource types are one review: 12 provider requests, every field read back, one receipt per operation', async t => {
+test('36 updates in 3 resource types are one review: 12 provider requests (13 in production, where the default validate-only runs at prepare), every field read back, one receipt per operation', async t => {
   const x = editCustomer({rows: existing()});
   t.after(() => x.store.close());
   const review = await x.prepare(goLive());
@@ -228,4 +231,126 @@ test('Google refusing the build applies nothing: the step is recorded as not app
   // Recorded as rejected: Google's refusal of a build proves nothing of it was applied (googleRejectionIsNonApplied), so the key is retired.
   assert.equal(done.error.details.submission, 'rejected', JSON.stringify(done.error.details));
   assert.equal(done.error.details.key_retired, true);
+});
+
+// R2.5 M5, the lead review S3-5 (editOutcome) and S2-3 (an uncertain edit build is settled by reading it back).
+before(() => {
+  process.env.AMCP_WRITE_RECONCILE_DELAY_MS = '0';
+  process.env.AMCP_WRITE_RECONCILE_ROUND_MS = '0';
+});
+after(() => {
+  delete process.env.AMCP_WRITE_RECONCILE_DELAY_MS;
+  delete process.env.AMCP_WRITE_RECONCILE_ROUND_MS;
+});
+
+test('an answer one result short is no confirmed outcome: the build is not reported as applied', async t => {
+  const x = editCustomer({rows: existing(), short: true});
+  t.after(() => x.store.close());
+  const review = await x.prepare(goLive().slice(0, 3));
+  const done = await x.execute(review);
+  assert.notEqual(done.data?.outcome, 'succeeded', JSON.stringify(done).slice(0, 700));
+  assert.equal(x.requests.mutate.length, 1);
+});
+
+for (const [lose, classification, name] of [
+  [true, 'appears_applied', 'Renamed'],
+  ['dropped', 'appears_not_applied', 'Campaign 1'],
+]) {
+  test(
+    'a lost answer (' +
+      (lose === true ? 'applied' : 'never received') +
+      '): execute is uncertain, nothing is resent, and reconcile settles it as ' +
+      classification,
+    async t => {
+      const x = editCustomer({rows: existing(), lose});
+      t.after(() => x.store.close());
+      const review = await x.prepare([
+        update('campaign_operation', campaignName(1), {name: 'Renamed'}),
+        update('campaign_budget_operation', budgetName(1), {amount_micros: '9000000'}),
+      ]);
+      assertRefused(await x.execute(review), 'WRITE_OUTCOME_UNCERTAIN');
+      assertRefused(await x.execute(review), 'WRITE_OUTCOME_UNCERTAIN');
+      assert.equal(x.requests.mutate.length, 1, 'never sent again under its key');
+      const settled = await x.call('amcp_write', {action: 'reconcile', review_id: review.data.review_id});
+      assert.equal(settled.success, true, JSON.stringify(settled).slice(0, 700));
+      assert.equal(settled.data.classification, classification, JSON.stringify(settled.data));
+      assert.equal(x.table.campaign[campaignName(1)].name, name);
+      assert.equal(x.requests.mutate.length, 1, 'reconcile sends nothing');
+      assert.equal(settled.data.mutation_requests, 0);
+    },
+  );
+}
+
+test('a lost answer and a state that is neither as sent nor as before settles nothing', async t => {
+  const x = editCustomer({rows: existing(), lose: true});
+  t.after(() => x.store.close());
+  const review = await x.prepare([
+    update('campaign_operation', campaignName(1), {name: 'Renamed'}),
+    update('campaign_operation', campaignName(2), {name: 'Renamed too'}),
+  ]);
+  assertRefused(await x.execute(review), 'WRITE_OUTCOME_UNCERTAIN');
+  // Someone else changed the second campaign afterwards: half as sent, half not.
+  x.table.campaign[campaignName(2)].name = 'Changed by another person';
+  const settled = await x.call('amcp_write', {action: 'reconcile', review_id: review.data.review_id});
+  assert.equal(settled.data.classification, 'indeterminate', JSON.stringify(settled.data));
+});
+
+test('the state decides what the review refuses, as the one-service review reads it: an edit and a removal of a target the read finds REMOVED are refused, naming the operation', async t => {
+  const rows = existing();
+  rows.ad_group[adGroupName(2)].status = 'REMOVED';
+  rows.ad_group_ad[adName(3)].status = 'REMOVED';
+  const x = editCustomer({rows});
+  t.after(() => x.store.close());
+  for (const [operations, operation] of [
+    [
+      [
+        update('ad_group_operation', adGroupName(1), {name: 'Fine'}),
+        update('ad_group_operation', adGroupName(2), {cpc_bid_micros: '900000'}),
+      ],
+      1,
+    ],
+    [[remove('ad_group_operation', adGroupName(2))], 0],
+    [[remove('ad_group_ad_operation', adName(3))], 0],
+  ]) {
+    const r = await x.prepare(operations);
+    assertRefused(r, 'INVALID_GOOGLE_BUILD', {writes: x.requests.mutate.length, message: /REMOVED/});
+    assert.equal(r.error.details.operation, operation);
+  }
+});
+
+test('the outcome of an edit build confirms each operation by name: a short answer, another resource, a missing result and a wrong kind of result are no confirmation', () => {
+  const plan = new Compiler(new Registry()).compile(
+    'google_ads_native_action',
+    {
+      action: 'google_ads_v23_google_ads_mutate',
+      account_id: '123',
+      dry_run: true,
+      payload: {
+        mutate_operations: [
+          update('campaign_operation', campaignName(1), {name: 'A'}),
+          update('campaign_budget_operation', budgetName(1), {amount_micros: '9000000'}),
+        ],
+      },
+    },
+    {mode: 'strict', flags: {}},
+  );
+  const answer = results => ({status: 200, data: {mutateOperationResponses: results}});
+  const good = [
+    {campaignResult: {resourceName: campaignName(1)}},
+    {campaignBudgetResult: {resourceName: budgetName(1)}},
+  ];
+  assert.equal(googleAtomicOutcome(plan, answer(good)), true);
+  assert.equal(googleAtomicOutcome(plan, answer(good.slice(1))), false, 'one result short');
+  assert.equal(googleAtomicOutcome(plan, answer([...good, ...good])), false, 'one result too many');
+  assert.equal(
+    googleAtomicOutcome(plan, answer([good[0], {campaignBudgetResult: {resourceName: budgetName(2)}}])),
+    false,
+    'another resource',
+  );
+  assert.equal(googleAtomicOutcome(plan, answer([good[0], {}])), false, 'a missing result');
+  assert.equal(
+    googleAtomicOutcome(plan, answer([good[0], {adGroupResult: {resourceName: budgetName(1)}}])),
+    false,
+    'a result of another kind',
+  );
 });
