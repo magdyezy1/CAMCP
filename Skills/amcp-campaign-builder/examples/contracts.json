@@ -1490,7 +1490,8 @@
         "payload": {
           "name": "Synthetic draft",
           "status": "PAUSED",
-          "account": "urn:li:sponsoredAccount:123"
+          "account": "urn:li:sponsoredAccount:123",
+          "politicalIntent": "NOT_POLITICAL"
         }
       }
     },
@@ -3455,7 +3456,8 @@
           "dataId": "urn:li:media:/AAUQAQCwAAQAAQAAAAAAAADPAAAAJDIxYTllNzllLTQ0Y2EtNDgdfgfd4i05NTcyLTEwYWVmYTgxNWY4Yg.csv",
           "entity": "urn:li:sponsoredAccount:507",
           "fileName": "BlockList.csv",
-          "type": "BLOCKLIST"
+          "type": "BLOCKLIST",
+          "surface": "LAN"
         }
       }
     },
