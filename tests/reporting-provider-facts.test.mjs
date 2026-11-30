@@ -151,6 +151,8 @@ test('the ad previews read each platform under the gateway its switch named, and
         page_info: {page: 1, page_size: 100, total_number: 1, total_page: 1},
       },
     },
+    // r25-m5-verify: the TikTok list goes on to the advertiser's Smart+ ads (none here).
+    tiktok_smart_plus_ad_get: {data: {list: [], page_info: {page: 1, page_size: 100, total_number: 0, total_page: 0}}},
     tiktok_ad_preview: {data: {preview_link: 'https://ads.tiktok.com/hc/preview/1'}},
     snapchat_ad_list: {
       request_status: 'SUCCESS',
@@ -194,6 +196,7 @@ test('the ad previews read each platform under the gateway its switch named, and
     ],
     tiktok: [
       ['tiktok_native_action', 'tiktok_ad_list'],
+      ['tiktok_native_action', 'tiktok_smart_plus_ad_get'],
       ['tiktok_native_action', 'tiktok_ad_preview'],
     ],
     snapchat: [

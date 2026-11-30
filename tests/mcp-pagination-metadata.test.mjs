@@ -344,7 +344,9 @@ test('the cursor lists keep has_more and next_cursor, and a followed cursor neve
 // tests/google-image-usage.test.mjs and tests/snapchat-asset-usage.test.mjs assert has_more and next_cursor). compare
 // was listed here with a suite that never checked its paging fields; it is covered above.
 // Preview pages and native continuations: tests/ad-previews-selection.test.mjs (V2-PRV-01).
+// amcp_campaign verify_plan (r25-m5-verify): tests/campaign-verify-plan.test.mjs pages it and asserts has_more and next_cursor.
 const pagedElsewhere = {
+  amcp_campaign: ['verify_plan'],
   amcp_workspace: ['portfolio'],
   amcp_media: ['asset_usage'],
   amcp_ad_previews: [null],

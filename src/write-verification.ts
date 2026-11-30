@@ -26,6 +26,42 @@ import {writeClaim} from './job-repository.js';
 import {providerHooks} from './provider-hooks.js';
 
 type Readback = {value?: JsonObject; attempts: number; consistent: boolean; stable?: boolean};
+/**
+ * One resource a check that saves nothing looks at (`WriteVerifier.inspect`, r25-m5-verify): what its write planned, and after `read` what the provider
+ * holds (`live`), or why it could not be read (`unreadable`, never verified), or that the time given ran out first (`unread`).
+ */
+export interface InspectedItem {
+  /** The caller's name for the write this belongs to (a plan step's ID). */
+  key: string;
+  review_id: string;
+  resource_id?: string;
+  planned?: JsonObject;
+  /** Sent fields a read may leave out: such a field has no live value to compare. */
+  optional?: string[];
+  live?: JsonObject;
+  unreadable?: {code: string; message: string};
+  unread?: boolean;
+  internal?: {
+    ctx: Opened;
+    item: ReturnType<typeof verificationReads>[number];
+    volatile: ReturnType<typeof reviewVolatile>;
+  };
+}
+export interface Inspection {
+  items: InspectedItem[];
+  /** Reads these items, sharing requests by batch key across reviews; an item whose turn comes after `deadline` (ms since the epoch) is `unread`. */
+  read(items: InspectedItem[], deadline: number): Promise<{requests: number}>;
+}
+/** A completed write as a read-back sees it. */
+type Opened = {
+  review: any;
+  result: any;
+  plan: CompiledRequest;
+  c: Connection;
+  family: ReturnType<typeof familyOf>;
+  checkSharedAccounts: () => void;
+};
+const unreadable = (code: string, message: string) => ({code, message});
 /** What a read that finds nothing says (the codes `readConsistently` retries on, with a 404): the item is not in the answer yet. */
 const missingCodes = ['STATE_NOT_FOUND', 'STATE_TARGET_MISMATCH'];
 /** A guarded-reader binding: the connection's login (its revision, not token bytes) must stay the one the first read used. */
@@ -137,11 +173,8 @@ export class WriteVerifier {
       return options.after?.(read, access(), response, auth) ?? response;
     };
   }
-  /**
-   * `sink`, when a caller waits for the answer a few seconds at most (the inline read-back of an execute, src/write-inline-check.ts), is filled as the
-   * read-back goes: how many resources it means to read, and each check as it is finished. The read-back itself is the same, with or without it.
-   */
-  async verify(actor: Actor, reviewId: string, sink?: VerificationSink): Promise<JsonObject> {
+  /** A completed write's review, its claim's result and its connection, checked for the actor as a read-back checks them (verify and inspect). */
+  private open(actor: Actor, reviewId: string): Opened {
     const review = read(this.store, actor, 'write_review', reviewId);
     if (review.user_id !== actor.userId && actor.role !== 'admin')
       bad('This write belongs to another actor.', 'FORBIDDEN');
@@ -171,6 +204,181 @@ export class WriteVerifier {
         'WRITE_PARTIAL_OR_FAILED',
         mismatchedAnswerDetails(result.data),
       );
+    return {review, result, plan, c, family, checkSharedAccounts};
+  }
+  /** One page-by-page read with every actor, scope and login check of a read-back, whichever request it is (an item's own, or a batch's shared one). */
+  private reader(actor: Actor, ctx: Opened, live?: () => void) {
+    const {plan, c, family, checkSharedAccounts} = ctx;
+    return async (request: CompiledRequest) => {
+      live?.();
+      this.store.assertActorActive(actor);
+      checkSharedAccounts();
+      const current = this.store.resolveConnection(actor, plan.gateway, plan.accountId, c.id);
+      this.authorize(request, current);
+      const auth = await this.credentials.get(current);
+      this.store.assertActorActive(actor);
+      this.authorize(request, this.store.resolveConnection(actor, plan.gateway, plan.accountId, c.id));
+      let response;
+      try {
+        response = await readThroughFamilies(request, async page => {
+          this.store.assertActorActive(actor);
+          const latest = this.store.resolveConnection(actor, plan.gateway, plan.accountId, c.id);
+          family?.readCheck?.(latest);
+          this.authorize(page, latest);
+          const result = await this.request(actor, page, latest, auth);
+          this.store.assertActorActive(actor);
+          const current = this.store.resolveConnection(actor, plan.gateway, plan.accountId, c.id);
+          family?.readCheck?.(current);
+          this.authorize(page, current);
+          return result;
+        });
+      } catch (e) {
+        const absent = optionalMissingState(request, e);
+        if (!absent) throw e;
+        response = absent;
+      }
+      this.store.assertActorActive(actor);
+      this.authorize(request, this.store.resolveConnection(actor, plan.gateway, plan.accountId, c.id));
+      return response;
+    };
+  }
+  /**
+   * What the reads of the writes of `reviewIds` hold, for a check that saves nothing (R2.5 M5, r25-m5-verify, `verify_plan`): each review's reads
+   * and what they expect, built locally, then (`read`) the items the caller picks read together with the others of their batch key across all the
+   * reviews (one request for a resource type and account), at most `maxBatchNames` a request. It saves no verification, uses no cache, remembers no
+   * resource and audits nothing, and an item it cannot read has no `live` and says why: it is never taken as verified. A family that verifies
+   * itself (`verify`) cannot be shown to read without saving, so its items are unreadable.
+   */
+  inspect(actor: Actor, entries: {key: string; review_id: string}[]): Inspection {
+    const items: InspectedItem[] = [];
+    for (const {key, review_id: reviewId} of entries) {
+      try {
+        const ctx = this.open(actor, reviewId),
+          {plan, result, review, family} = ctx;
+        if (family?.verify) {
+          items.push({
+            key,
+            review_id: reviewId,
+            unreadable: unreadable(
+              'VERIFICATION_UNSUPPORTED',
+              'The own read-back of this kind of write saves a receipt, so a check that saves nothing does not run it.',
+            ),
+          });
+          continue;
+        }
+        const reads = verificationReads(plan, result, this.registry, review.state);
+        if (!reads.length) {
+          items.push({
+            key,
+            review_id: reviewId,
+            unreadable: unreadable('VERIFICATION_UNSUPPORTED', 'No native read shows the result of this write.'),
+          });
+          continue;
+        }
+        const volatile = reviewVolatile(plan.gateway);
+        for (const item of reads) {
+          if (!obj(item.expected) || !Object.keys(item.expected).length || !independentlyReadOnly(item.read))
+            items.push({
+              key,
+              review_id: reviewId,
+              resource_id: item.id,
+              unreadable: unreadable(
+                'VERIFICATION_UNSUPPORTED',
+                'No complete configuration read contract exists for this write.',
+              ),
+            });
+          else
+            items.push({
+              key,
+              review_id: reviewId,
+              resource_id: item.id,
+              planned: normalize(item.expected, volatile) as JsonObject,
+              optional: item.readOptional ?? [],
+              internal: {ctx, item, volatile},
+            });
+        }
+      } catch (e) {
+        if (!(e instanceof MirrorError)) throw e;
+        items.push({key, review_id: reviewId, unreadable: unreadable(e.code, e.message)});
+      }
+    }
+    return {
+      items,
+      read: async (wanted, deadline) => {
+        let requests = 0;
+        const todo = wanted.filter(i => i.internal && !i.unreadable),
+          units: InspectedItem[][] = [],
+          byKey = new Map<string, InspectedItem[]>();
+        for (const i of todo) {
+          const batch = i.internal!.item.batch;
+          if (!batch) units.push([i]);
+          else
+            byKey.set(i.internal!.ctx.c.id + '\0' + batch.key, [
+              ...(byKey.get(i.internal!.ctx.c.id + '\0' + batch.key) ?? []),
+              i,
+            ]);
+        }
+        for (const group of byKey.values()) {
+          const size = Math.min(group[0]!.internal!.item.batch!.max ?? maxBatchNames, maxBatchNames);
+          for (let at = 0; at < group.length; at += size) units.push(group.slice(at, at + size));
+        }
+        for (const unit of units) {
+          if (Date.now() >= deadline) {
+            for (const i of unit) i.unread = true;
+            continue;
+          }
+          const first = unit[0]!.internal!;
+          try {
+            for (const i of unit)
+              i.internal!.ctx.family?.bindVerificationRead?.(i.internal!.ctx.plan, i.internal!.item.read, i.review_id);
+            const request = first.item.batch
+              ? first.item.batch.merge(unit.map(i => i.internal!.item.read))
+              : first.item.read;
+            if (!independentlyReadOnly(request))
+              bad('No complete configuration read contract exists for this write.', 'VERIFICATION_UNSUPPORTED');
+            requests++;
+            const response = await this.reader(actor, first.ctx)(request);
+            first.ctx.checkSharedAccounts();
+            for (const i of unit) {
+              const {item, volatile} = i.internal!;
+              try {
+                const answer = item.batch
+                  ? {...response, data: item.batch.find(response.data as JsonObject)}
+                  : response;
+                validateState(item.read, answer);
+                const live = normalize(entity(item.read, answer.data as JsonObject), volatile) as JsonObject;
+                if (live?.amcp_absent === true)
+                  i.unreadable = unreadable(
+                    'STATE_NOT_FOUND',
+                    'The provider does not return this resource (it is absent, or not readable).',
+                  );
+                else i.live = live;
+              } catch (e) {
+                // The refusals a lone read treats as not read yet: this item is missing from the answer.
+                if (e instanceof MirrorError && (e.status === 404 || missingCodes.includes(e.code)))
+                  i.unreadable = unreadable(
+                    'STATE_NOT_FOUND',
+                    'The provider does not return this resource (it is absent, or not readable).',
+                  );
+                else throw e;
+              }
+            }
+          } catch (e) {
+            if (!(e instanceof MirrorError)) throw e;
+            for (const i of unit) i.unreadable = unreadable(e.code, e.message);
+          }
+        }
+        return {requests};
+      },
+    };
+  }
+  /**
+   * `sink`, when a caller waits for the answer a few seconds at most (the inline read-back of an execute, src/write-inline-check.ts), is filled as the
+   * read-back goes: how many resources it means to read, and each check as it is finished. The read-back itself is the same, with or without it.
+   */
+  async verify(actor: Actor, reviewId: string, sink?: VerificationSink): Promise<JsonObject> {
+    const ctx = this.open(actor, reviewId),
+      {review, result, plan, c, family, checkSharedAccounts} = ctx;
     const cached = optional(this.store, actor.tenantId, 'write_verification', reviewId),
       cacheVersion = verificationContractVersion(plan);
     if (
@@ -252,39 +460,7 @@ export class WriteVerifier {
               matches: (actual: unknown) => differing(split(actual).exp, actual).length === 0 || explains(actual),
             };
           };
-        // One page-by-page read with every actor, scope and login check of a read-back, whichever request it is (an item's own, or a batch's shared one).
-        const fetchRead = async (request: CompiledRequest) => {
-          live();
-          this.store.assertActorActive(actor);
-          checkSharedAccounts();
-          const current = this.store.resolveConnection(actor, plan.gateway, plan.accountId, c.id);
-          this.authorize(request, current);
-          const auth = await this.credentials.get(current);
-          this.store.assertActorActive(actor);
-          this.authorize(request, this.store.resolveConnection(actor, plan.gateway, plan.accountId, c.id));
-          let response;
-          try {
-            response = await readThroughFamilies(request, async page => {
-              this.store.assertActorActive(actor);
-              const latest = this.store.resolveConnection(actor, plan.gateway, plan.accountId, c.id);
-              family?.readCheck?.(latest);
-              this.authorize(page, latest);
-              const result = await this.request(actor, page, latest, auth);
-              this.store.assertActorActive(actor);
-              const current = this.store.resolveConnection(actor, plan.gateway, plan.accountId, c.id);
-              family?.readCheck?.(current);
-              this.authorize(page, current);
-              return result;
-            });
-          } catch (e) {
-            const absent = optionalMissingState(request, e);
-            if (!absent) throw e;
-            response = absent;
-          }
-          this.store.assertActorActive(actor);
-          this.authorize(request, this.store.resolveConnection(actor, plan.gateway, plan.accountId, c.id));
-          return response;
-        };
+        const fetchRead = this.reader(actor, ctx, live);
         // Items that share a batch key are read together, at most `maxBatchNames` to a request (R2.5 M5, r25-m5-readbacks). Each keeps its own
         // check: an item the shared answer leaves out has no value, so it can only be inconclusive, and a partial answer never verifies it.
         const chunkOf = new Map<(typeof reads)[number], typeof reads>(),
@@ -493,7 +669,7 @@ export class WriteVerifier {
   }
 }
 /** The value at a path as `differing` names it (`/status`, `/a/b`), or undefined. */
-const valueAt = (value: unknown, path: string): unknown =>
+export const valueAt = (value: unknown, path: string): unknown =>
   path
     .slice(1)
     .split('/')

@@ -678,14 +678,20 @@
       ]
     },
     {
-      "reason": "r25-m5-planapproval: the plan website approval and preflight caps paragraph in WRITE-OPERATIONS (294 words), on integration d4e8b119",
+      "reason": "verify_plan, Smart+ previews and one decisions row, plus the go-live guide (r25-m5-verify): reference pages (+52 words over the catalogs entry's 168006, as docs-lint measures)",
       "raised": [
-        "reference_words 168006 → 168300"
+        "reference_words 168006 → 168058"
+      ]
+    },
+    {
+      "reason": "r25-m5-planapproval: reference pages +148 words over verify's 168058: one paragraph in docs/WRITE-OPERATIONS.md that says what the plan's website approval covers and never covers, and the caps check at preflight (owner-visible approval behaviour), and one row in docs/DECISIONS.md",
+      "raised": [
+        "reference_words 168058 → 168206"
       ]
     }
   ],
   "totals": {
-    "reference_words": 168300
+    "reference_words": 168206
   },
   "pages": {
     "docs/DEPLOY-RAILWAY.md": {

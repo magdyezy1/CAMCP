@@ -622,3 +622,32 @@ test('S3-9: a service no amcp_campaign call has reached yet already refuses plan
     f.close();
   }
 });
+
+test('verify_plan is a read: it needs no plan approval, saves nothing, and neither voids nor bypasses a website approval', async () => {
+  const f = snapchatPlan();
+  try {
+    policy(f, mode('website_approval'));
+    const id = await plan(f, 3);
+    // No approval of any kind: a read of the plan's settled writes (none yet) answers.
+    const before = stored(f, id);
+    const bare = await call(f, operator, {action: 'verify_plan', id});
+    assert.equal(bare.success, true, JSON.stringify(bare).slice(0, 300));
+    assert.equal(stored(f, id).revision, before.revision, 'nothing was saved');
+    // A standing record of another summary is left as it is by the read (only a plan action voids it) ...
+    assert.equal((await approveAs(f, operator, id)).success, true);
+    assert.equal((await approveAs(f, site(owner), id)).success, true);
+    const run = stored(f, id);
+    f.store.putDocument(tenant, 'campaign_run', id, {
+      ...run,
+      website_approval: {...run.website_approval, summary_hash: 'the-summary-of-an-older-build'},
+    });
+    const revision = stored(f, id).revision;
+    assert.equal((await call(f, operator, {action: 'verify_plan', id})).success, true);
+    assert.equal(stored(f, id).revision, revision);
+    assert.equal(stored(f, id).website_approval.summary_hash, 'the-summary-of-an-older-build');
+    // ... and it sends nothing: the plan's steps still wait for their approval.
+    assert.equal(f.writes.length, 0);
+  } finally {
+    f.close();
+  }
+});

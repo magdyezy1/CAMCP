@@ -102,7 +102,7 @@ import {DecisionReporting, decisionTool} from './decision-reporting.js';
 import {ReportingOverview, overviewTool} from './reporting-overview.js';
 import {artifactLanguageWarnings} from './report-packs.js';
 import {AdPreviews, previewTool} from './ad-previews.js';
-import {WriteVerifier} from './write-verification.js';
+import {WriteVerifier, type Inspection} from './write-verification.js';
 import {WriteReconciler} from './write-reconciliation.js';
 import {reconcileJob} from './write-reconcile-job.js';
 import {validateProviderRequest} from './provider-validation.js';
@@ -668,6 +668,8 @@ export class MirrorService {
             // The steps that apply a secret-like value, a creator's authorization code, which a plan stored as it is written cannot hold
             // (r25-m4b-smartpush, S1-2): create and an amendment refuse them.
             (steps, only) => stepsWithSecretFields(this, steps, only),
+            // verify_plan reads what a plan wrote back without saving anything (r25-m5-verify).
+            (a, entries) => this.inspectWrites(a, entries),
           ).handle(input, actor),
           requestId,
           start,
@@ -1272,6 +1274,24 @@ export class MirrorService {
       if (groups.group(actor, id)) return groups.verify(actor, id, part => this.verifyWrite(actor, part, sink));
       return new WriteVerifier(this.store, this.registry, this.transport, this.credentials).verify(actor, id, sink);
     });
+  }
+  /**
+   * What the writes of a plan hold now, read without saving anything (amcp_campaign verify_plan, r25-m5-verify): the reviews named by `entries`, a write group
+   * as its parts, each item read with the others of its batch key. A verification read-back may use the reserved slice of a shared provider app quota (OPS-08).
+   */
+  inspectWrites(actor: Actor, entries: {key: string; review_id: string}[]): Inspection {
+    const groups = this.writeGroups(),
+      inspection = new WriteVerifier(this.store, this.registry, this.transport, this.credentials).inspect(
+        actor,
+        entries.flatMap(e => {
+          const parts = groups.group(actor, e.review_id)?.parts as string[] | undefined;
+          return (parts ?? [e.review_id]).map(review_id => ({key: e.key, review_id}));
+        }),
+      );
+    return {
+      items: inspection.items,
+      read: (items, deadline) => runWithQuotaPurpose('reserved', () => inspection.read(items, deadline)),
+    };
   }
   /**
    * The read-back of an execute a person or an AI client made on their own (R2.5 r25-fr-verify, the owner's friction B1): when the deployment's policy sets
