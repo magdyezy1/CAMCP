@@ -251,8 +251,9 @@ test('a catalog creative: set without template, template without set, a bad set 
     catalogBody({}, {call_to_action: {type: 'SHOP_NOW', value: {link: 'http://example.test/'}}}),
     'DESTINATION_REQUIRED',
   );
-  refused(catalogBody({}, {retailer_item_ids: ['1']}), 'WRITE_CONTRACT_UNAVAILABLE', e =>
-    e.details.unsupported_fields.includes('object_story_spec.template_data.retailer_item_ids'),
+  // r25-meta-creative-contract: retailer_item_ids is a documented AdCreativeLinkData field now, so this pin uses a name Meta does not list.
+  refused(catalogBody({}, {not_a_link_data_field: ['1']}), 'WRITE_CONTRACT_UNAVAILABLE', e =>
+    e.details.unsupported_fields.includes('object_story_spec.template_data.not_a_link_data_field'),
   );
   refused(
     catalogBody({

@@ -81,19 +81,74 @@ export const metaAssetAdFormats: readonly string[] = Object.freeze([
   'SINGLE_VIDEO',
   'AUTOMATIC_FORMAT',
   'CAROUSEL',
+  // r25-meta-creative-contract (owner friction F1, 2026-11-30): the catalog format-automation shape names COLLECTION.
+  'COLLECTION',
 ]);
-// Language and format-automation optimization stay out: each needs its own qualified contract.
-export const metaAssetOptimizationTypes: readonly string[] = Object.freeze(['PLACEMENT', 'REGULAR']);
-/** The fields of object_story_spec.template_data a catalog creative may set. */
+// Language optimization stays out: it needs its own qualified contract. FORMAT_AUTOMATION is a value of AdAssetFeedSpec
+// optimization_type on Meta's reference page (r25-meta-creative-contract, owner friction F1, 2026-11-30).
+export const metaAssetOptimizationTypes: readonly string[] = Object.freeze([
+  'PLACEMENT',
+  'REGULAR',
+  'FORMAT_AUTOMATION',
+]);
+/**
+ * The fields of object_story_spec.template_data a catalog creative may set: template_data is an AdCreativeLinkData, whose 37
+ * fields Meta's reference lists (https://developers.facebook.com/docs/marketing-api/reference/ad-creative-link-data/;
+ * r25-meta-creative-contract, owner friction F1, 2026-11-30).
+ */
 export const metaTemplateDataKeys: readonly string[] = Object.freeze([
-  'message',
-  'link',
-  'name',
-  'description',
+  'ad_context',
+  'additional_image_index',
+  'app_link_spec',
+  'attachment_style',
+  'boosted_product_set_id',
+  'branded_content_shared_to_sponsor_status',
+  'branded_content_sponsor_page_id',
+  'branded_content_sponsor_relationship',
   'call_to_action',
+  'caption',
+  'child_attachments',
+  'collection_thumbnails',
+  'customization_rules_spec',
+  'description',
+  'event_id',
+  'force_single_link',
+  'format_option',
+  'image_crops',
+  'image_hash',
+  'image_layer_specs',
+  'image_overlay_spec',
+  'link',
+  'message',
   'multi_share_end_card',
   'multi_share_optimized',
+  'name',
+  'offer_id',
+  'page_welcome_message',
+  'picture',
+  'post_click_configuration',
+  'preferred_image_tags',
+  'preferred_video_tags',
+  'retailer_item_ids',
   'show_multiple_images',
+  'sponsorship_info',
+  'static_fallback_spec',
+  'use_flexible_image_aspect_ratio',
+]);
+/** The fields of one template_data.child_attachments card: AdCreativeLinkDataChildAttachment (Meta's reference of that name). */
+export const metaChildAttachmentKeys: readonly string[] = Object.freeze([
+  'call_to_action',
+  'caption',
+  'caption_ids',
+  'description',
+  'image_crops',
+  'image_hash',
+  'link',
+  'name',
+  'picture',
+  'referral_id',
+  'static_card',
+  'video_id',
 ]);
 /** Positions that show a tall (9:16) or a square (1:1) asset best: Meta's placement specifications (a hint, never a refusal). */
 const tallPositions = new Set(['story', 'reels', 'facebook_reels']),
@@ -208,8 +263,13 @@ export function validateMetaAssetFeedSpec(spec: unknown): void {
       for (const name of labelNames(it, at)) names[kind]!.add(name);
     });
   }
-  if (!feed.images?.length && !feed.videos?.length)
-    invalid('asset_feed_spec', 'asset_feed_spec lists at least one image or video.');
+  // The catalog format-automation shape carries ad_formats and no assets (owner friction F1, 2026-11-30).
+  const formatOnly = feed.optimization_type === 'FORMAT_AUTOMATION' && Array.isArray(feed.ad_formats);
+  if (!feed.images?.length && !feed.videos?.length && !formatOnly)
+    invalid(
+      'asset_feed_spec',
+      'asset_feed_spec lists at least one image or video, unless it is {optimization_type: FORMAT_AUTOMATION, ad_formats}.',
+    );
   if (present(feed.call_to_action_types)) {
     const list = feed.call_to_action_types;
     if (
@@ -321,8 +381,9 @@ export function validateMetaProductSetCreative(body: JsonObject): void {
       'object_story_spec',
       'A catalog creative’s story holds the Page, the Instagram account and template_data only.',
     );
+  // A catalog creative may carry the format-automation feed (ad_formats, no assets) beside its template_data (owner friction F1, 2026-11-30).
   if (
-    body.asset_feed_spec !== undefined ||
+    (body.asset_feed_spec !== undefined && !isFormatAutomationFeed(body.asset_feed_spec)) ||
     body.object_story_id !== undefined ||
     body.source_instagram_media_id !== undefined
   )
@@ -333,14 +394,55 @@ export function validateMetaProductSetCreative(body: JsonObject): void {
   if (td.link === undefined)
     invalid('object_story_spec.template_data.link', 'template_data.link is the destination, over https.');
   https(td.link, 'object_story_spec.template_data.link');
-  for (const key of ['message', 'name', 'description'])
+  for (const key of ['message', 'name', 'description', 'caption'])
     if (td[key] !== undefined) text(td[key], 'object_story_spec.template_data.' + key);
-  for (const key of ['multi_share_end_card', 'multi_share_optimized', 'show_multiple_images'])
+  for (const key of ['multi_share_end_card', 'multi_share_optimized', 'show_multiple_images', 'force_single_link'])
     if (td[key] !== undefined && typeof td[key] !== 'boolean')
       invalid('object_story_spec.template_data.' + key, key + ' is true or false.');
-  if (td.call_to_action !== undefined) {
-    const cta = td.call_to_action,
-      at = 'object_story_spec.template_data.call_to_action';
+  if (td.image_hash !== undefined) imageHash(td.image_hash, 'object_story_spec.template_data.image_hash');
+  if (td.picture !== undefined) https(td.picture, 'object_story_spec.template_data.picture');
+  if (td.child_attachments !== undefined) {
+    const at = 'object_story_spec.template_data.child_attachments',
+      cards = td.child_attachments;
+    if (!Array.isArray(cards) || !cards.length || cards.length > 10)
+      invalid(at, 'child_attachments lists 1 to 10 cards (Meta: 2 to 5, up to 10 with multi_share_optimized).');
+    (cards as unknown[]).forEach((item, i) => {
+      const here = at + '[' + i + ']';
+      if (!isObject(item)) invalid(here, 'Each child attachment is a native object.');
+      const card = item as JsonObject;
+      unsupported(
+        Object.keys(card)
+          .filter(key => !metaChildAttachmentKeys.includes(key))
+          .map(key => here + '.' + key),
+        metaChildAttachmentKeys,
+        here,
+      );
+      if (card.image_hash !== undefined) imageHash(card.image_hash, here + '.image_hash');
+      if (card.picture !== undefined) https(card.picture, here + '.picture');
+      if (card.link !== undefined) https(card.link, here + '.link');
+      for (const key of ['name', 'description', 'caption'])
+        if (card[key] !== undefined) text(card[key], here + '.' + key);
+      if (card.static_card !== undefined && typeof card.static_card !== 'boolean')
+        invalid(here + '.static_card', 'static_card is true or false.');
+      if (card.call_to_action !== undefined) callToAction(card.call_to_action, here + '.call_to_action');
+    });
+  }
+  if (td.call_to_action !== undefined)
+    callToAction(td.call_to_action, 'object_story_spec.template_data.call_to_action');
+}
+
+/** An asset_feed_spec of {optimization_type: FORMAT_AUTOMATION, ad_formats} with no asset list. */
+export const isFormatAutomationFeed = (feed: unknown): boolean =>
+  isObject(feed) &&
+  feed.optimization_type === 'FORMAT_AUTOMATION' &&
+  Array.isArray(feed.ad_formats) &&
+  !['images', 'videos', 'asset_customization_rules'].some(key => feed[key] !== undefined);
+const imageHash = (value: unknown, field: string) => {
+  if (!(typeof value === 'string' && /^[A-Za-z0-9]{8,64}$/.test(value)))
+    invalid(field, 'Use the exact image hash Meta returned for this ad account.');
+};
+function callToAction(cta: unknown, at: string): void {
+  {
     if (
       !isObject(cta) ||
       Object.keys(cta).some(k => !['type', 'value'].includes(k)) ||

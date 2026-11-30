@@ -4,6 +4,7 @@ import type {CompiledRequest, JsonObject} from './types.js';
 // Wave 4c round 6 (w4c-arc6-versions): the creative contract's fields and destination, which its check reads.
 import {metaCreativeDestinations, metaCreativeFields, metaShopChangelog} from './creative-validation.js';
 import {
+  isFormatAutomationFeed,
   metaPlacementAssets,
   metaUncoveredPlacements,
   validateMetaAssetFeedSpec,
@@ -46,6 +47,28 @@ export const metaCreativeFeatures: readonly string[] = Object.freeze([
   'text_optimizations',
   'video_auto_crop',
 ]);
+/**
+ * Every field of AdCreativeFeaturesSpec at SDK 26.0.2 (tests/fixtures/meta-creative-features-sdk-v26.json `sdk_features`, hashed
+ * from the release file; Meta's reference lists 46 of them at https://developers.facebook.com/docs/marketing-api/reference/ad-creative-features-spec/).
+ * A feature outside the 16 reviewed above may be opted in only by name from this list (r25-meta-creative-contract, owner
+ * friction F2, 2026-11-30); OPT_OUT takes any name.
+ */
+export const metaCreativeOptInFeatures: readonly string[] = Object.freeze(
+  `adapt_to_placement add_text_overlay ads_with_benefits advantage_plus_creative app_highlights audio auto_promotion_tag biz_ai
+carousel_to_video catalog_feed_tag creative_stickers customize_product_recommendation cv_transformation description_automation
+dha_optimization dynamic_cta_text dynamic_partner_content enable_ncs_testimonials enhance_cta fb_feed_tag fb_reels_tag
+fb_story_tag feed_caption_optimization generate_cta hide_price hyperlink_formatting ig_feed_tag ig_glados_feed ig_reels_tag
+ig_stream_tag ig_video_native_subtitle image_animation image_auto_crop image_background_gen image_banner
+image_brightness_and_contrast image_end_card image_enhancement image_templates image_text_translation image_touchups
+image_uncrop inline_comment local_store_extension media_liquidity_animated_image media_order media_type_automation
+multi_creative_post_carousel multi_photo_to_video music_generation pac_genai_recomposition pac_recomposition pac_relaxation
+product_browsing product_extensions product_metadata_automation product_tags profile_card profile_extension replace_media_text
+reveal_details_over_time show_destination_blurbs show_summary site_extensions standard_enhancements
+standard_enhancements_catalog text_extraction_for_headline text_extraction_for_tap_target text_formatting_optimization
+text_generation text_optimizations text_overlay_translation text_translation translate_voiceover video_auto_crop
+video_filtering video_highlight video_highlights video_to_image video_uncrop video_uncrop_9x16_to_9x18 video_voiceover
+wa_mm_image_filtering wa_mm_text_truncation_length`.split(/\s+/),
+);
 /** Feature bundles: from Marketing API v22.0 Meta takes these choices feature by feature instead. */
 export const metaCreativeFeatureBundles: readonly string[] = Object.freeze([
   'advantage_plus_creative',
@@ -106,19 +129,28 @@ export function validateMetaCreativeFeatures(value: unknown, path?: string): voi
       'creative_features_spec names at least one Advantage+ creative feature, each with its own enroll_status.',
       {field, supported_features: [...metaCreativeFeatures]},
     );
-  const unknown = Object.keys(features)
-    .filter(key => !metaCreativeFeatures.includes(key))
+  // OPT_OUT needs no list: Meta's answer decides (owner friction F2, 2026-11-30). Only OPT_IN, which changes what the ad
+  // shows, must name a feature of the pinned SDK release.
+  const unknown = Object.entries(features)
+    .filter(
+      ([key, choice]) =>
+        !metaCreativeOptInFeatures.includes(key) &&
+        !(isObject(choice) && choice.enroll_status === 'OPT_OUT' && /^[a-z][a-z0-9_]{0,63}$/.test(key)),
+    )
+    .map(([key]) => key)
     .sort();
   if (unknown.length) {
     const bundles = unknown.filter(key => metaCreativeFeatureBundles.includes(key));
     throw new MirrorError(
       'META_ADVANTAGE_CREATIVE_FEATURE_UNAVAILABLE',
-      'An Advantage+ creative feature the request names is not one this contract reviews.',
+      'The Advantage+ creative feature ' +
+        unknown.map(key => JSON.stringify(key)).join(', ') +
+        ' is not one this contract knows for OPT_IN (a name of Meta’s SDK 26.0.2 release). OPT_OUT is always accepted for any lowercase feature name.',
       {
         field: field + '.' + unknown[0],
         unsupported_features: unknown,
         ...(bundles.length ? {bundles} : {}),
-        supported_features: [...metaCreativeFeatures],
+        supported_features: [...metaCreativeOptInFeatures],
         sdk_tag: metaCreativeFeatureSdkTag,
         source: sdkSource,
       },
@@ -287,6 +319,9 @@ export function validateMetaCreative(body: JsonObject, path?: string) {
       {field: 'destination_spec', source: metaShopChangelog},
     );
   validateMetaCreativeFeatures(body.degrees_of_freedom_spec, path);
+  for (const key of ['contextual_multi_ads', 'creative_sourcing_spec'])
+    if (body[key] !== undefined && !isObject(body[key]))
+      throw new MirrorError('CREATIVE_INPUT_REQUIRED', key + ' must be a native object.', {field: key});
   const story =
     body.object_story_spec && typeof body.object_story_spec === 'object' && !Array.isArray(body.object_story_spec)
       ? body.object_story_spec
@@ -297,7 +332,15 @@ export function validateMetaCreative(body: JsonObject, path?: string) {
     if (
       body.object_story_id !== undefined ||
       body.source_instagram_media_id !== undefined ||
-      Object.keys(story).some(key => !['page_id', 'instagram_user_id', 'instagram_actor_id'].includes(key))
+      Object.keys(story).some(
+        key =>
+          !['page_id', 'instagram_user_id', 'instagram_actor_id'].includes(key) &&
+          !(
+            key === 'template_data' &&
+            isFormatAutomationFeed(body.asset_feed_spec) &&
+            body.product_set_id !== undefined
+          ),
+      )
     )
       throw new MirrorError(
         'CREATIVE_INPUT_REQUIRED',
