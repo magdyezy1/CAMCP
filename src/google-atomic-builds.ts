@@ -10,7 +10,7 @@ import type {
   WriteShape,
 } from './reviewed-family.js';
 import type {TransportResult} from './transport.js';
-import type {CompiledRequest, JsonObject} from './types.js';
+import type {CompiledRequest, DeclaredOperation, JsonObject} from './types.js';
 import {snake} from './write-common.js';
 import {googleBatch} from './google-batched-reads.js';
 import {currencyText, minimumUnitMicros} from './budget-units.js';
@@ -1487,6 +1487,15 @@ export function googleAtomicNeedsSpend(plan: CompiledRequest, state?: readonly u
     return true;
   }
 }
+/** What an edit of an asset group declares of itself, for the reasons an approver reads (the review S3-9); undefined for every other build. */
+export function googleAtomicOperation(plan: CompiledRequest, state?: unknown[]): DeclaredOperation | undefined {
+  try {
+    const own = groupEdit(plan);
+    return own ? groupEditOperation(own, state ?? []) : undefined;
+  } catch {
+    return undefined;
+  }
+}
 /** An edit build that removes anything is destructive: it needs the user's confirmation, and the owner's deletion switch decides (allow_deletion). */
 export function googleAtomicDestructive(plan: CompiledRequest): boolean {
   try {
@@ -1715,14 +1724,7 @@ export const googleAtomicFamily: ReviewedFamily = defineFamily({
   },
   exemptFromSpendTextMatch: true,
   destructive: googleAtomicDestructive,
-  operation: (plan, state) => {
-    try {
-      const own = groupEdit(plan);
-      return own ? groupEditOperation(own, state ?? []) : undefined;
-    } catch {
-      return undefined;
-    }
-  },
+  operation: googleAtomicOperation,
   // The live links of the asset group an asset group edit changes are this family's own read (R2.5 M5, F5).
   isRead: read => !!groupLinksOf(read),
   validateState: (read, result) => validateGroupLinks(read, result),
