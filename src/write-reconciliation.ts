@@ -226,7 +226,9 @@ function valuesAt(value: unknown, path: string[]): string[] {
  */
 export function namedTargets(plan: CompiledRequest): JsonObject | undefined {
   const family = familyOf(plan);
-  if (family?.verify || family?.verification) return undefined;
+  if (family?.verify) return undefined;
+  // A family that reads its own result names the receipt it reads in itself (r25-catalog-live-fixes: Snapchat's catalogs, product feeds and sets).
+  if (family?.verification) return family.namedTargets?.(plan);
   return providerHooks(plan.gateway)?.writes?.namedTargets?.(plan);
 }
 /** A provider failure of a reconciliation read leaves the answer indeterminate; an authority failure is raised. */
@@ -476,18 +478,25 @@ export class WriteReconciler {
     // The reviewed state, read again by the review's own reads, when no family reads its state its own way.
     let unchanged: boolean | undefined;
     if (!family?.state && Array.isArray(review.reads) && review.reads.length) {
-      const now: unknown[] = [];
-      for (const request of review.reads as CompiledRequest[]) {
-        const response = await read(request);
-        validateState(request, response);
-        const own = family?.snapshotValue?.(plan, request, object(response.data));
-        now.push(own !== undefined ? own : normalizeSnapshot(request, response.data));
+      try {
+        const now: unknown[] = [];
+        for (const request of review.reads as CompiledRequest[]) {
+          const response = await read(request);
+          validateState(request, response);
+          const own = family?.snapshotValue?.(plan, request, object(response.data));
+          now.push(own !== undefined ? own : normalizeSnapshot(request, response.data));
+        }
+        const before = family?.stateAsRead
+          ? review.state
+          : (review.state as unknown[]).map((v, i) => normalizeSnapshot(review.reads[i], v));
+        unchanged =
+          reviewStateHash(now, reviewVolatile(plan.gateway)) === reviewStateHash(before, reviewVolatile(plan.gateway));
+      } catch (e) {
+        // A provider failure of this re-read (the read of a thing a deletion removed answers an unsuccessful result) leaves "unchanged"
+        // unknown, never the answer of the read-back below; without a read-back to make, it is the check's failure as before
+        // (r25-catalog-live-fixes, finding 3).
+        if (!targets || !providerFailure(e)) throw e;
       }
-      const before = family?.stateAsRead
-        ? review.state
-        : (review.state as unknown[]).map((v, i) => normalizeSnapshot(review.reads[i], v));
-      unchanged =
-        reviewStateHash(now, reviewVolatile(plan.gateway)) === reviewStateHash(before, reviewVolatile(plan.gateway));
     }
     if (!targets)
       return {
