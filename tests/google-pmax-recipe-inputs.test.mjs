@@ -235,7 +235,7 @@ test('N1: the recipe still creates the campaign PAUSED, and the build still need
   ]);
 });
 
-test('N1 (pipeline): the plan with the new inputs creates a paused campaign, its named asset group and its links, and stops for the spend confirmation first', async t => {
+test('N1 (pipeline): the plan with the new inputs creates a paused campaign, its named asset group and its links, and runs without a spend flag (its campaign is PAUSED)', async t => {
   Object.assign(existing, {'customers/123/assets/505': 'IMAGE', 'customers/123/assets/506': 'IMAGE'});
   const x = pmaxCustomer();
   t.after(() => x.store.close());

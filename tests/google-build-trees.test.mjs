@@ -358,7 +358,7 @@ test('the temporary asset group inside a node name is one switch (Q7): switched 
   assert.equal((await x.prepare(retailPmaxBuild())).success, true, 'switched on again, the tree is accepted');
 });
 
-test('the gates of a build hold for a tree: spending is confirmed, a refused build leaves nothing, an enabled asset group needs the activation switch, a read-back that differs is no success', async t => {
+test('the gates of a build hold for a tree: a tree under a PAUSED campaign asks no spend flag (R2.5 M5), a refused build leaves nothing, an enabled asset group needs the activation switch, a read-back that differs is no success', async t => {
   // Spend: the build asks for it, and execute without it sends nothing.
   const x = retailCustomer();
   t.after(() => x.store.close());
@@ -817,7 +817,7 @@ test('the temporary ad group inside a node name is one switch (Q7): switched off
   assert.equal((await x.prepare(shop.shoppingBuild())).success, true, 'switched on again, the tree is accepted');
 });
 
-test('the gates of a build hold for a Shopping tree: spending is confirmed, the owner’s activation switch and bid cap apply, a refused build leaves nothing, a read-back that differs is no success', async t => {
+test('the gates of a build hold for a Shopping tree: a PAUSED campaign asks no spend flag (R2.5 M5), the owner’s activation switch and bid cap apply, a refused build leaves nothing, a read-back that differs is no success', async t => {
   // Spend: the build asks for it, and execute without it sends nothing.
   const x = shop.shoppingCustomer();
   t.after(() => x.store.close());

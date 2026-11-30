@@ -93,7 +93,7 @@ test('left out or blank, the create is unchanged: no setting, and the keys a bri
   }
 });
 
-test('the plan with final_url_expansion passes the build’s review, runs under the spend confirmation, and the campaign is created paused with the setting', async t => {
+test('the plan with final_url_expansion passes the build’s review, runs in one call (its campaign is PAUSED: no spend flag), and the campaign is created paused with the setting', async t => {
   const x = pmaxCustomer();
   t.after(() => x.store.close());
   // r25-approval-modes: this test is about the spending gate; the default is never.

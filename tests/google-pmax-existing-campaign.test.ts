@@ -310,7 +310,7 @@ test('the rules without state still apply to a group under an existing campaign,
   assert.equal(x.log.requests.length, 0, 'no read, no request');
 });
 
-test('an existing asset of another type is still refused, and the build stays all or nothing and needs the spend confirmation', async t => {
+test('an existing asset of another type is still refused, and the build stays all or nothing and asks no spend flag under a PAUSED campaign', async t => {
   const x = pmaxRetailWorld();
   t.after(() => x.close());
   // r25-approval-modes: this test is about the spending gate; the default is never.
