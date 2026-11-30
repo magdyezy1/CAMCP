@@ -279,7 +279,9 @@ test('one failed upload holds none of the others, and a replacement file is revi
     // The amendment voided the approval: the plan is reviewed again before anything is sent.
     // r25-approval-modes: this part is about the every_change gate (the plan's approval); the default is never.
     saveSpendPolicy(f.store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'every_change'}});
-    assert.equal((await f.campaign({action: 'run_background', id})).error.code, 'APPROVAL_REQUIRED');
+    // r25-m5-engine: every_change is refused at queue time (each step needs its own confirmation); the plan's approval gate stands for run.
+    assert.equal((await f.campaign({action: 'run_background', id})).error.code, 'BACKGROUND_RUN_UNSUPPORTED');
+    assert.equal((await f.campaign({action: 'run', id})).error.code, 'APPROVAL_REQUIRED');
     const summary = await f.campaign({action: 'approve', id});
     await f.campaign({
       action: 'approve',
@@ -384,7 +386,9 @@ test('run_background refuses an unapproved plan, a plan with other steps, and a 
         steps: [pushStep('upload-1', source, '101')],
       }),
       unapproved = await f.campaign({action: 'run_background', id: saved.data.id});
-    assert.equal(unapproved.error.code, 'APPROVAL_REQUIRED');
+    // r25-m5-engine: under every_change the queue is refused first (each step needs its own confirmation); the approval gate stands for run.
+    assert.equal(unapproved.error.code, 'BACKGROUND_RUN_UNSUPPORTED');
+    assert.equal((await f.campaign({action: 'run', id: saved.data.id})).error.code, 'APPROVAL_REQUIRED');
     const mixed = await f.campaign({
       action: 'create',
       name: 'Upload and ad',
@@ -405,7 +409,9 @@ test('run_background refuses an unapproved plan, a plan with other steps, and a 
     });
     assert.equal(mixed.success, true, JSON.stringify(mixed));
     const refused = await f.campaign({action: 'run_background', id: mixed.data.id});
+    // A plan with other steps is queued in the default mode now (r25-m5-engine); under every_change it is refused for that setting.
     assert.equal(refused.error.code, 'BACKGROUND_RUN_UNSUPPORTED');
+    assert.equal(refused.error.details.reason, 'ask_mode_every_change');
     const id = await approvedPush(f, [pushStep('upload-1', source, '102')]);
     process.env.AMCP_SERVER_PUSH = 'false';
     try {

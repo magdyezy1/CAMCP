@@ -507,7 +507,8 @@ export function approvalSummary(
   // the accounts, the money and status values and the count, and one digest of every step's own entry, so that the hash binds what the rows leave out. The
   // spend steps stay listed by id in spend_steps, and one call reads each step whole (step_fields). Only where it makes the summary fit: a plan that
   // fits without it keeps its summary and its hash.
-  if (!fits() && steps.length > 1) {
+  // Only a plan above the 50 steps a plan held before this package: every plan that was possible keeps its summary and its hash.
+  if (!fits() && steps.length > 50) {
     const kinds = new Map<string, number[]>();
     entries.forEach((e: Entry, i: number) => {
       const key = JSON.stringify([e.base.gateway, e.base.action, e.base.spend_effect ?? null, e.base.effects ?? null]);

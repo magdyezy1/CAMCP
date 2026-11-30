@@ -1120,13 +1120,13 @@ test('an unknown key is named in a warning only when it is a plain name with no 
 test('a Google clone too large for one plan or one build is advised source.ad_group_ids beside changes.drop, and the advice works', async () => {
   const w = world();
   try {
-    // Step by step: 1,022 steps, where a plan holds 50.
+    // Step by step: 1,022 steps, where a plan holds 200.
     const steps = await w.call({atomic: false, source: {campaign_id: '55'}});
     assertRefused(steps, 'CLONE_SOURCE_TOO_LARGE');
     assert.equal(steps.error.details.field, 'changes.drop');
     assert.equal(
       steps.error.message,
-      'The clone has 1022 steps; a plan holds at most 50. Leave some out with changes.drop, or copy only some ad groups with source.ad_group_ids.',
+      'The clone has 1022 steps; a plan holds at most 200. Leave some out with changes.drop, or copy only some ad groups with source.ad_group_ids.',
     );
     // One build: 1,022 resources, where a build holds 1,000.
     const build = await w.call({source: {campaign_id: '55'}});
