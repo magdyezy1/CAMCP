@@ -670,10 +670,16 @@
       "raised": [
         "reference_words 167810 → 167998"
       ]
+    },
+    {
+      "reason": "r25-m4b-catalogs: the generated route anchor list names 19 more TikTok routes (8 words)",
+      "raised": [
+        "reference_words 167998 → 168006"
+      ]
     }
   ],
   "totals": {
-    "reference_words": 167998
+    "reference_words": 168006
   },
   "pages": {
     "docs/DEPLOY-RAILWAY.md": {

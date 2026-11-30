@@ -1093,9 +1093,21 @@ export interface AdPreviewHooks {
  * src/<provider>-adapter.ts and registered in src/provider-hooks.ts. The facts any module may read are the
  * ProviderAdapter of the leaf registry; a hook only supplies a provider fact to the shared stage that asks for it.
  */
+/**
+ * The resources beyond an advertiser that an administrator binds to a login on the website (r25-m4b-catalogs, stage A): TikTok's
+ * Business Centers and catalogs. Each call checks and audits itself and returns the binding as the website shows it.
+ */
+export interface ResourceBindingHooks {
+  list(store: Store, connection: Connection): JsonObject[];
+  bind(store: Store, actor: Pick<Actor, 'userId'>, connection: Connection, input: JsonObject): JsonObject;
+  /** True when a binding was removed. */
+  unbind(store: Store, actor: Pick<Actor, 'userId'>, connection: Connection, input: JsonObject): boolean;
+}
 export interface ProviderHooks {
   /** The gateway of the provider adapter these hooks belong to. */
   readonly gateway: string;
+  /** What an administrator may bind to a login on the website beyond its advertisers (TikTok's Business Centers and catalogs). */
+  readonly resourceBindings?: ResourceBindingHooks;
   // Wave 4c (transport and catalog).
   readonly compile?: CompileHooks;
   readonly catalog?: CatalogHooks;

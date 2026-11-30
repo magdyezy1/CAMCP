@@ -1933,11 +1933,24 @@ Reference: [Dynamic Product Ads](https://developers.snap.com/marketing-api/Ads-A
 
 ## TikTok catalogs
 
-TikTok's catalog writes (catalogs, feeds, product sets, products, catalog videos) stay blocked on evidence. TikTok's
-documentation portal shows only its Reporting and Authentication pages without signing in (read 2026-09-29), and
-TikTok's official SDK gives these requests their fields but no responses or meaning. So no review could state their
-effect or read them back. Each refusal carries this reason; manage TikTok catalogs in TikTok Catalog Manager for now.
+A catalog belongs to a Business Center. An administrator binds the exact Business Center (and, for an existing catalog,
+the catalog) to the advertiser and login on the website (Connections, Manage; `PUT /api/connections/<id>/resource-bindings`).
+Without it every catalog read and write is refused `RESOURCE_SCOPE_REQUIRED`. A catalog AMCP creates or migrates is bound by
+its receipt.
 
+Reviewed, from TikTok's pages (read 2026-11-29): `tiktok_catalog_create`, `_update` (rename) and `_delete` (only an empty
+catalog: TikTok documents no delete effect; the refusal names the next calls); feeds (`tiktok_catalog_feed_create`,
+`_update`, `_switch_update`, `_delete`; no password-protected feed); products (`tiktok_catalog_product_upload`, `_update`,
+`_file_upload`, `_delete`: asynchronous, read back from the handling log); product sets by conditions on E-commerce
+catalogs (`tiktok_catalog_set_create`, `_update`, `_delete`); catalog videos (`tiktok_catalog_video_file_upload` from a CSV
+address, `_delete`); event sources (`tiktok_catalog_eventsource_bind`, `_unbind`); `tiktok_catalog_capitalize_migrate`.
+Deletes and OVERWRITE feeds or files are destructive (`allow_deletion`). Left out because the pages leave them open: a
+catalog's `channel`, `additional_config_list` and `is_multi_country`. `tiktok_catalog_set_upload` (a multipart CSV file) is
+not built: create the set by conditions.
+
+Pixel events (read 2026-11-30): `tiktok_pixel_event_create`, `_update`, `_delete` make and change Standard events by rule;
+TikTok says a Custom Pixel Event cannot be created there. Use binds TikTok's Business Products (Data) Terms. Visitor event
+uploads stay blocked.
 ## Guided Snapchat website traffic
 
 Use `amcp_campaign recipes` and select `snapchat_website_traffic`. Preview the explicit business brief before
