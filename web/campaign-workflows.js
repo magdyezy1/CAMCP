@@ -1192,17 +1192,11 @@ function approvalFieldList(fields, caption) {
     ? ''
     : `<div class="data-scroll" role="region" aria-label="${esc(caption)}" tabindex="0"><table class="review-table"><caption>${esc(caption)}</caption><thead><tr><th scope="col">${esc(uiText('Field / native unit'))}</th><th scope="col">${esc(uiText('Value'))}</th></tr></thead><tbody>${fields.map(f => `<tr><th scope="row"><code dir="ltr">${esc(f.field)}</code></th><td dir="auto">${esc(reviewValue(f.value))}</td></tr>`).join('')}</tbody></table></div>`;
 }
-// A plan whose accounts ask a member to approve spending on the website (r25-m5-planapproval): what one approval of the plan also approves there.
-function websiteApprovalNote(website) {
-  if (!website?.required) return '';
-  const count = (website.covers?.spend_steps ?? 0) + (website.covers?.destructive_steps ?? 0);
-  return `<p class="form-note" data-website-approval>${esc(uiText('This also approves, for the AMCP website, the {count} steps listed above as able to change spending or serving or to delete. A step beyond an owner cap still needs the owner.', {count: uiNumber(count)}))}</p>`;
-}
 function approvalView(summary) {
   const spending = approvalSpending(summary),
     steps = approvalSteps(summary),
     locked = steps.some(approvalOpens);
-  return `<section class="panel workspace-form"><h2>${esc(uiText('Approve this complete plan'))}</h2><p>${esc(summary.covers)}</p>${websiteApprovalNote(summary.website_approval)}<ol class="campaign-steps">${steps
+  return `<section class="panel workspace-form"><h2>${esc(uiText('Approve this complete plan'))}</h2><p>${esc(summary.covers)}</p>${summary.website_approval?.required ? html`<p class="form-note" data-website-approval>${uiText('This also approves, for the AMCP website, the {count} steps listed above as able to change spending or serving or to delete. A step beyond an owner cap still needs the owner.', {count: uiNumber((summary.website_approval.covers?.spend_steps ?? 0) + (summary.website_approval.covers?.destructive_steps ?? 0))})}</p>` : ''}<ol class="campaign-steps">${steps
     .map(
       s =>
         `<li><strong>${s.rolled ? esc(uiPlural(s.count, '{count} step', '{count} steps')) : esc(s.id)} · ${esc(s.action)}</strong><small>${esc(s.gateway)} ${esc(uiText('· Account'))} ${s.rolled ? esc(s.accounts.join(', ')) + (s.accounts_total > s.accounts.length ? esc(' ' + uiText('(+{count} more)', {count: uiNumber(s.accounts_total - s.accounts.length)})) : '') : esc(s.account_id)}${s.account.map(v => ` <bdi dir="auto">${esc(v)}</bdi>`).join('')}</small>${s.spend_effect === true ? `<span class="status attention" data-spend-effect="true"><i></i>${esc(uiText('Can change spending or serving'))}</span>` : ''}${effectBadges(s.effects)}${approvalStepTables(s)}${[...(s.spend ?? []), ...(s.settings ?? [])].map(f => (String(f.field).endsWith('/is_adset_budget_sharing_enabled') ? budgetSharingNote(f.value) : '')).join('')}${s.depends_on?.length ? `<small>${esc(uiText('Requires:'))} ${esc(s.depends_on.join(', '))}</small>` : ''}</li>`,
