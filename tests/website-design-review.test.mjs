@@ -411,6 +411,32 @@ test('a checkbox in a workspace form sits beside its words', () => {
   );
 });
 
+// Before (gate r25-approval-answers, browser step): the "When AMCP asks for approval" radios stood apart from their words on
+// /settings at every width, because the form rules stretch every input but a checkbox to the full width and lay labels out as a grid.
+test('a radio button in a settings form sits beside its words', () => {
+  const app = rules(css('app.css')),
+    reporting = rules(css('reporting.css')),
+    grid = app.find(r => r.selector === '.workspace-form label'),
+    row = app.find(r => r.selector === ".workspace-form label:where(:has(> input[type='radio']))");
+  assert.ok(row, 'labels holding a radio button are rows');
+  assert.equal(declarations(row.body).get('display'), 'flex');
+  assert.equal(compare(specificity(row.selector), specificity(grid.selector)), 0);
+  assert.ok(row.index > grid.index);
+  // No full-width stretch for a radio button, in the workspace form or in the owner operations panel.
+  for (const [sheet, scope] of [
+    [app, '.workspace-form'],
+    [reporting, '.owner-operations'],
+  ]) {
+    const stretch = sheet.filter(
+      r => r.selector.includes(scope + ' input') && declarations(r.body).get('width') === '100%',
+    );
+    assert.ok(stretch.length, scope + ' stretches its inputs');
+    for (const r of stretch) assert.match(r.selector, /:not\(\[type='radio'\]\)/, r.selector + ' leaves radios alone');
+  }
+  // The approval choices are such radios.
+  assert.match(readFileSync('web/owner-operations.js', 'utf8'), /<input name="ask_mode" type="radio"/);
+});
+
 // Before: the owner's Pause all writes, retention and approval forms had no form style: native square inputs with a
 // 2 px inset border beside the styled spending-policy form of the same Settings page.
 test('the owner settings forms take the workspace form style', () => {
