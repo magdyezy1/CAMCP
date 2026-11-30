@@ -347,8 +347,8 @@ test('an unreviewed version is refused before any request; in-family gates still
   );
 });
 
-test('account-level parameters and CREATIVE_NAME work with the default LinkedIn-Version 202609; reads-only logins cannot write', async () => {
-  // PRV-02: 202608 is not a reviewed version; the default 202609 (at least 202608) carries both features.
+test('account-level parameters and CREATIVE_NAME work with the default LinkedIn-Version (202611, at least 202608); reads-only logins cannot write', async () => {
+  // PRV-02: 202608 is not a reviewed version; the default (202611, at least 202608) carries both features.
   const previous = process.env.AMCP_LINKEDIN_API_VERSION;
   delete process.env.AMCP_LINKEDIN_API_VERSION;
   const f = fixture();

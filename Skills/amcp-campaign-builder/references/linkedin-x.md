@@ -226,7 +226,7 @@ LinkedIn-Version 202606) and `customValueParameters` (name to fixed text).
 - `..._campaign_urn_delete` removes all of a campaign's parameters and counts as a deletion under
   owner policies; deleting none returns `STATE_NOT_FOUND`.
 - Account-level parameters use `(adEntity:(sponsoredAccount:urn:li:sponsoredAccount:<selected id>))`
-  and need LinkedIn-Version 202608 or later; AMCP sends 202609 by default, and an older
+  and need LinkedIn-Version 202608 or later; AMCP sends 202611 by default, and an older
   `AMCP_LINKEDIN_API_VERSION` refuses them (and `CREATIVE_NAME` before 202606).
 - Writes need `rw_ads`, reads `r_ads` or `rw_ads`. Verification reads the parameters again and
   compares every name and value, or expects none after deletion. `INVALID_LINKEDIN_TRACKING` names
@@ -661,12 +661,12 @@ an ad account whose login has `rw_ads`.
 
 ## LinkedIn version
 
-- AMCP sends `LinkedIn-Version: 202609` (Marketing September 2026), which `LIST_ACTIONS`, `DESCRIBE_ACTION`,
+- AMCP sends `LinkedIn-Version: 202611` (Marketing November 2026, ends 2027-11-16) by default, which `LIST_ACTIONS`, `DESCRIBE_ACTION`,
   the tool description and review evidence report. Do not pass `api_version`: only a version AMCP has
-  reviewed is accepted (now 202609 only), and any other value, such as the 202605 of the captured
+  reviewed is accepted (202611, and 202609 as the configured way back, ends 2027-09-15), and any other value, such as the 202605 of the captured
   documentation snapshot, is refused with `API_VERSION_UNREVIEWED` before a request. A reviewed version past
   its sunset is refused with `API_VERSION_SUNSET`; `AMCP_LINKEDIN_API_VERSION` may only name a reviewed
-  version. LinkedIn's HTTP 426 for a retired version is `PROVIDER_VERSION_UNSUPPORTED`.
+  version: set `AMCP_LINKEDIN_API_VERSION=202609` to go back. LinkedIn's HTTP 426 for a retired version is `PROVIDER_VERSION_UNSUPPORTED`.
 - From 202605 to 202609 LinkedIn only added things AMCP can use: campaign group billing, beneficiary
   and buying type (202608; earlier versions refuse them with 422, so a cloned group copies them
   only at 202608 or later), account-level UTM parameters (202608) and `CREATIVE_NAME` (202606).

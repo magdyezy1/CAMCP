@@ -1,5 +1,6 @@
 import path from 'node:path';
 import assert from 'node:assert/strict';
+import {linkedinVersion} from '../../dist/src/linkedin-version.js';
 
 export async function exerciseMeasurementNavigation(page, site, options) {
   const {output, id, locale, width, mode, before, beforeEvidence, result} = options,
@@ -282,7 +283,7 @@ export async function exerciseMeasurementNavigation(page, site, options) {
           gateway: input.gateway,
           connection_id: input.connection_id,
           account_id: input.account_id,
-          api_version: '202609',
+          api_version: linkedinVersion(),
         });
         readyResolve(original.data);
         await held;
