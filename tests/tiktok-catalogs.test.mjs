@@ -420,3 +420,36 @@ test('the two qualified set reads accept a bound catalog and still refuse an unb
     f.store.close();
   }
 });
+
+test('a created catalog that is not yet bound is bound by the read-back that finds it, as after an accepted reconciliation (review S3-1)', async () => {
+  const f = fixture();
+  try {
+    const p = ok(await f.prepare('tiktok_catalog_create', createBody));
+    ok(await f.execute(p));
+    const id = f.catalogs.at(-1).catalog_id;
+    // A reconciled create never reached the receipt that binds: take that binding away to be in the same state.
+    for (const row of f.store.repo('catalog_resource_binding', actor.tenantId).findBy('catalog_id', id))
+      f.store.repo('catalog_resource_binding', actor.tenantId).delete(row.id);
+    assert.equal(isTiktokCatalogBound(f.store, f.connection, account, bc, id), false);
+    assert.equal(ok(await f.verify(p)).data.status, 'verified');
+    assert.equal(isTiktokCatalogBound(f.store, f.connection, account, bc, id), true);
+  } finally {
+    f.store.close();
+  }
+});
+
+test('a read-back that does not find the created catalog binds nothing (review S3-1)', async () => {
+  const f = fixture('ignore');
+  try {
+    const p = ok(await f.prepare('tiktok_catalog_create', createBody));
+    ok(await f.execute(p));
+    // The receipt named a catalog the list never shows: drop the receipt binding, as for an accepted reconciliation.
+    for (const row of f.store.repo('catalog_resource_binding', actor.tenantId).findBy('origin', 'receipt'))
+      f.store.repo('catalog_resource_binding', actor.tenantId).delete(row.id);
+    const v = await f.verify(p);
+    assert.notEqual(v.data?.status, 'verified');
+    assert.equal(f.store.repo('catalog_resource_binding', actor.tenantId).findBy('origin', 'receipt').length, 0);
+  } finally {
+    f.store.close();
+  }
+});

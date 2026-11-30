@@ -568,6 +568,35 @@ export const tiktokCatalogFamily: ReviewedFamily = defineFamily({
       retainTiktokCatalog(plan, response, submission.store, submission.connection, 'review ' + submission.reviewId);
   },
   verification: tiktokCatalogVerification,
+  // A create whose answer was lost and accepted by reconciliation never reached `retain`: its read-back binds the catalog it found (review S3-1).
+  afterReadBack(plan, check, verification) {
+    const id =
+      obj(verification.result.data) && obj(verification.result.data.data)
+        ? verification.result.data.data.catalog_id
+        : undefined;
+    if (
+      tiktokCatalogKind(plan) !== 'create' ||
+      !check.consistent ||
+      typeof id !== 'string' ||
+      !tiktokCatalogIdPattern.test(id)
+    )
+      return;
+    const connection = verification.current(),
+      binding = bindTiktokCatalog(
+        verification.store,
+        {userId: 'verified read-back'},
+        connection,
+        {account_id: plan.accountId, bc_id: body(plan).bc_id, catalog_id: id},
+        'receipt',
+      );
+    auditTiktokCatalogBinding(
+      verification.store,
+      connection.tenantId,
+      'tiktok_catalog_bound',
+      binding,
+      'verified read-back',
+    );
+  },
   observed: tiktokCatalogObserved,
   destructive: plan => tiktokCatalogKind(plan) === 'delete',
   operation: tiktokCatalogOperation,
