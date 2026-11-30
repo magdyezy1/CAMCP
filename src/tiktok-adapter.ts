@@ -1,5 +1,6 @@
 import {
   plainGetRead,
+  type CatalogHooks,
   type CompileDraft,
   type CompileHooks,
   type ContractHooks,
@@ -10,7 +11,7 @@ import {
   type ScopeContext,
   type StateTarget,
 } from './provider-adapter.js';
-import type {CompiledRequest, Connection, JsonObject} from './types.js';
+import type {Action, CompiledRequest, Connection, JsonObject} from './types.js';
 import type {Store} from './store.js';
 import type {ReviewVolatile} from './review-state-core.js';
 import type {TransportResult} from './transport.js';
@@ -56,6 +57,7 @@ import {
   validateTiktokSmartPlusAdgroupCampaignState,
 } from './tiktok-smart-plus-adgroup-updates.js';
 import {tiktokInstantFormState, validateTiktokInstantFormState} from './tiktok-instant-forms.js';
+import {tiktokShownRequest, validateTiktokAutoMessageState} from './tiktok-smart-plus-lead-ads.js';
 import {tiktokSmartPlusCampaignProjection} from './tiktok-smart-plus-campaigns.js';
 import {tiktokSmartPlusAdgroupProjection} from './tiktok-smart-plus-adgroups.js';
 import {stable} from './security.js';
@@ -80,12 +82,17 @@ import {
   tiktokTrafficRecipe,
 } from './tiktok-launch-recipes.js';
 import {
+  buildTiktokSmartPlusInstantFormRecipe,
+  tiktokSmartPlusInstantFormSearchContext,
+  tiktokSmartPlusInstantFormSearchRecipe,
   buildTiktokSmartPlusRecipe,
   buildTiktokSmartPlusSearchRecipe,
   tiktokBindToPlan,
   tiktokSmartPlusConversionContext,
   tiktokSmartPlusConversionRecipe,
   tiktokSmartPlusDependencyEvidence,
+  tiktokSmartPlusInstantFormContext,
+  tiktokSmartPlusInstantFormRecipe,
   tiktokSmartPlusRecipePrerequisites,
   tiktokSmartPlusSearchContext,
   tiktokSmartPlusSearchRecipe,
@@ -346,6 +353,7 @@ function tiktokStateTarget(read: CompiledRequest, _result: TransportResult, data
     validateTiktokSavedAudienceState(read, data, sameIds) ||
     validateTiktokSmartPlusAdState(read, data, sameIds) ||
     validateTiktokSmartPlusAdgroupCampaignState(read, data) ||
+    validateTiktokAutoMessageState(read, data) ||
     validateTiktokSmartPlusState(read, data, sameIds) ||
     validateTiktokCtaPortfolioState(read, data, sameIds)
   )
@@ -543,10 +551,30 @@ const tiktokContracts: ContractHooks = Object.freeze({
   readNotes: (plan: CompiledRequest) => (tiktokReportRoute(plan) ? [reportTaskNote] : []),
 });
 
+/**
+ * Its captured catalog files 22 file, image, video and music actions under "Custom Conversions" (the owner's live check of 2026-11-30: the upload actions
+ * were listed there). The capture is left as it is; the classification is AMCP's, by route: only a /custom_conversion/ route is a custom conversion, and the
+ * rest are Files, the category the capture gives the chunked file upload routes.
+ */
+const refiled = (record: JsonObject): JsonObject =>
+  record.category !== 'Custom Conversions' || /^\/v1\.3\/custom_conversion\//.test(String(record.path ?? ''))
+    ? record
+    : {...record, category: 'Files'};
+const tiktokCatalog: CatalogHooks = Object.freeze({
+  action: (a: Action): Action => {
+    const raw = refiled(a.raw);
+    return raw === a.raw ? a : {...a, raw};
+  },
+  // The captured pages and descriptions the capture verification and tests/catalog.test.ts replay, with the same correction.
+  capture: (data: JsonObject): JsonObject =>
+    Array.isArray(data.actions) ? {...data, actions: data.actions.map(refiled)} : refiled(data),
+});
+
 export const tiktokHooks: ProviderHooks = Object.freeze({
   gateway: 'tiktok_native_action',
   // The Business Centers and catalogs an administrator binds to a login (r25-m4b-catalogs, stage A).
   resourceBindings: tiktokCatalogBindingHooks,
+  catalog: tiktokCatalog,
   // Its ads and their previews for amcp_ad_previews (src/ad-previews.ts).
   previews: tiktokAdPreviews,
   compile: tiktokCompile,
@@ -733,6 +761,18 @@ export const tiktokHooks: ProviderHooks = Object.freeze({
         build: (b: JsonObject) => buildTiktokSmartPlusSearchRecipe(b),
         context: tiktokSmartPlusSearchContext,
       }),
+      // R2.5 M4b (package r25-m4b-smartlead): the Smart+ Instant Form lead generation pack.
+      Object.freeze({
+        definition: tiktokSmartPlusInstantFormRecipe,
+        build: (b: JsonObject) => buildTiktokSmartPlusInstantFormRecipe(b),
+        context: tiktokSmartPlusInstantFormContext,
+      }),
+      // The Lead Search pack of the same package (matrix C9): the Instant Form pack with a Search campaign and keywords.
+      Object.freeze({
+        definition: tiktokSmartPlusInstantFormSearchRecipe,
+        build: (b: JsonObject) => buildTiktokSmartPlusInstantFormRecipe(b, undefined, true),
+        context: tiktokSmartPlusInstantFormSearchContext,
+      }),
     ]),
     // A campaign, its ad groups and their ads, read and recreated disabled (src/campaign-clone.ts).
     clone: Object.freeze({build: tiktokClone}),
@@ -794,6 +834,8 @@ export const tiktokHooks: ProviderHooks = Object.freeze({
     // The creates the verb in a path does not show (a negative keyword's add), for the summary (R2.5 S2-2).
     operation: tiktokOperation,
     morePages: tiktokInstantFormFollowUps,
+    // A business phone number is shown and audited masked but for its last four digits (r25-m4b-smartlead; the owner's O4, 2026-11-29).
+    shownRequest: tiktokShownRequest,
     // A refusal TikTok declares in an HTTP 200 body, with a code its return-code table defines as a refusal of the request
     // and no data, applied nothing: the review is rejected, not uncertain (Q16, owner 2026-11-15; R2.5 M2).
     rejectionIsNonApplied: tiktokRejectionIsNonApplied,

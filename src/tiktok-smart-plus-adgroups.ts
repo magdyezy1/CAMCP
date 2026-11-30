@@ -2,6 +2,7 @@ import {normalizeAccount} from './account-id.js';
 import {responseData, assertNoMethodOverride, object} from './write-common.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {MirrorError} from './errors.js';
+import {scrubSecretError} from './secret-fields.js';
 import {tiktokAudienceGetPath} from './tiktok-paths.js';
 import {tiktokConversionGetPath, tiktokPixelListPath} from './tiktok-custom-conversions.js';
 import {
@@ -106,6 +107,16 @@ const keys = [
   'video_download_disabled',
   'search_keywords',
   'automated_keywords_enabled',
+  // r25-m4b-smartlead: the lead destinations' own fields (module comment, "lead destinations").
+  'messaging_app_type',
+  'zalo_id_type',
+  'messaging_app_account_id',
+  'message_event_set_id',
+  'phone_info',
+  'optimization_locations',
+  'identity_type',
+  'identity_id',
+  'identity_authorized_bc_id',
 ];
 const automatic = ['location_ids', 'spc_audience_age', 'languages', 'operating_systems', 'excluded_audience_ids'];
 const suggestions = [
@@ -170,8 +181,53 @@ const time = (v: unknown) =>
 
 export const tiktokSmartPlusAdgroupKind = (p: CompiledRequest) =>
   p.gateway === 'tiktok_native_action' && p.method === 'POST' && p.path === tiktokSmartPlusAdgroupPath;
-/** Instant Form lead generation ad groups optimize for form submissions and use no pixel. */
-export const tiktokSmartPlusLeadAdgroup = (b: JsonObject) => b.promotion_type === 'LEAD_GENERATION';
+/**
+ * Lead generation destinations (r25-m4b-smartlead; matrix G5 to G10). TikTok's guides "Create an Upgraded Smart+ Lead Generation Campaign
+ * with Location as Website", "... with optimization location as TikTok direct messages", "... as instant messaging apps", "... as phone call"
+ * and "... with multiple location selection", and "Create an Upgraded Smart+ Ad Group" (all https://business-api.tiktok.com/portal/docs/<slug>/v1.3,
+ * read 2026-11-29 in the built-in browser) say, for the ad group:
+ * - Instant Form: promotion_type LEAD_GENERATION, promotion_target_type INSTANT_PAGE, goal LEAD_GENERATION, no pixel (as before);
+ * - website form: LEAD_GENERATION with EXTERNAL_WEBSITE, goal WEBSITE_ENGAGEMENT or CONVERT, a pixel and an optimization_event, OCPM; deep funnel
+ *   optimization, custom conversions and the WEBSITE_ENGAGEMENT goal's attribution settings are left out (the page names none for them);
+ * - TikTok direct messages: LEAD_GEN_CLICK_TO_TT_DIRECT_MESSAGE, goal CLICK (CPC, bid_price) or CONVERSATION (OCPM, conversion_bid_price;
+ *   optimization_event omitted or MESSAGE), no promotion_target_type, no pixel; choosing the TikTok account at the ad group (identity_type TT_USER or
+ *   BC_AUTH_TT, identity_id, identity_authorized_bc_id) is allowlist-only, so TikTok's 40118 answers an advertiser without it;
+ * - instant messaging apps: LEAD_GEN_CLICK_TO_SOCIAL_MEDIA_APP_MESSAGE, goal CLICK or CONVERSATION, messaging_app_type MESSENGER (the Facebook
+ *   Page ID in messaging_app_account_id), WHATSAPP (phone_info), ZALO (zalo_id_type ZALO_OFFICIAL_ACCOUNT with the account ID, or ZALO_PHONE_ACCOUNT
+ *   with phone_info and the CLICK goal only), LINE (account ID, CLICK only) or IM_URL (nothing else, CLICK only, the default for CLICK);
+ *   CONVERSATION takes MESSENGER, WHATSAPP and Zalo only; message_event_set_id is for CONVERSATION and is filled in by TikTok when the account
+ *   matches one event set. That read (`/ctm/message_event_set/get/`) is one an administrator must bind to the account first (RESOURCE_SCOPE_REQUIRED,
+ *   tested 2026-11-30 offline), so a review does not read it and TikTok's own answer decides the event set;
+ * - phone call: LEAD_GEN_CLICK_TO_CALL, goal CLICK, CPC with bid_price, no promotion_target_type; the number is the ad's, not the ad group's;
+ * - several destinations: LEAD_GENERATION_MULTI_DESTINATION (allowlist-only), goal LEADS, optimization_event FORM, `optimization_locations` of at
+ *   least two of the Website, Instant form and TikTok direct messages locations, a pixel when the website one is chosen, OCPM. The page spells
+ *   the first location type "LEAD_GENRATION" in its table and "LEAD_GENERATION" in its example and in the ad group's promotion_type enum, and the
+ *   ad's destination type for a direct message "TT_DIRECT_MESSAGAE": AMCP sends the first as LEAD_GENERATION and leaves the direct message
+ *   location (and its destination) out, because the page's spelling of the second cannot be told from a typo.
+ * Every destination's budget, schedule, placement and targeting rules are the ad group's own, below.
+ * The business's phone number or messaging account is the advertiser's own contact detail, not a person's (owner's O4, 2026-11-29: yes, lead ads
+ * may send them to TikTok). The review shows a number masked but for its last four digits, and no log, audit row or error detail carries it.
+ */
+export type TiktokLeadDestination = 'instant_form' | 'website' | 'direct_message' | 'im_app' | 'phone' | 'multi';
+const leadPromotions: Readonly<Record<string, TiktokLeadDestination | undefined>> = Object.freeze({
+  LEAD_GEN_CLICK_TO_TT_DIRECT_MESSAGE: 'direct_message',
+  LEAD_GEN_CLICK_TO_SOCIAL_MEDIA_APP_MESSAGE: 'im_app',
+  LEAD_GEN_CLICK_TO_CALL: 'phone',
+  LEAD_GENERATION_MULTI_DESTINATION: 'multi',
+});
+/** The destination of a lead generation ad group (a request body or a read row), or undefined for one that is not a lead ad group. */
+export function tiktokLeadDestination(b: JsonObject): TiktokLeadDestination | undefined {
+  if (b.promotion_type === 'LEAD_GENERATION')
+    return b.promotion_target_type === 'EXTERNAL_WEBSITE' ? 'website' : 'instant_form';
+  return typeof b.promotion_type === 'string' ? leadPromotions[b.promotion_type] : undefined;
+}
+/** Lead generation ad groups, whichever the destination. */
+export const tiktokSmartPlusLeadAdgroup = (b: JsonObject) => tiktokLeadDestination(b) !== undefined;
+/** The last four digits of a number, as a review shows it; nothing else of it. */
+export const maskedPhone = (v: unknown) => {
+  const digits = String(v ?? '').replace(/\D/g, '');
+  return digits.length >= 4 ? '••••' + digits.slice(-4) : '••••';
+};
 /** Fields that only website conversion ad groups carry. */
 const websiteOnly = [
   'pixel_id',
@@ -200,7 +256,48 @@ const websiteGoal = (b: JsonObject) =>
     ? websiteGoals[b.optimization_goal]
     : undefined;
 /** Whether the ad group optimizes for an event of a pixel: a website conversion ad group, and neither a click nor a lead generation one. */
-const usesPixel = (b: JsonObject) => websiteGoal(b)?.pixel === true;
+const websiteLocation = (l: unknown) => obj(l) && l.promotion_target_type === 'EXTERNAL_WEBSITE';
+const usesPixel = (b: JsonObject) =>
+  websiteGoal(b)?.pixel === true ||
+  tiktokLeadDestination(b) === 'website' ||
+  (tiktokLeadDestination(b) === 'multi' &&
+    Array.isArray(b.optimization_locations) &&
+    b.optimization_locations.some(websiteLocation));
+/** The goals each lead destination takes (the guides, above). */
+export const tiktokLeadGoals: Readonly<Record<string, string[]>> = Object.freeze({
+  instant_form: ['LEAD_GENERATION'],
+  website: ['WEBSITE_ENGAGEMENT', 'CONVERT'],
+  direct_message: ['CLICK', 'CONVERSATION'],
+  im_app: ['CLICK', 'CONVERSATION'],
+  phone: ['CLICK'],
+  multi: ['LEADS'],
+});
+/** The pixel events of the website form location and of a multiple-location group's website one (the guides' lists and example). */
+const leadEvents = [...events, 'FORM'];
+const multiWebsiteEvents = ['ON_WEB_REGISTER', 'CONSULT', 'FORM', 'ON_WEB_SUBSCRIBE'];
+const messagingTypes = ['MESSENGER', 'WHATSAPP', 'ZALO', 'LINE', 'IM_URL'];
+const phoneParts = ['phone_region_code', 'phone_region_calling_code', 'phone_number'];
+/** A business phone as TikTok's pages structure it: the region code, the calling code and the number, as text. Nothing of the number is in a message. */
+export function assertTiktokPhoneInfo(
+  v: unknown,
+  field: string,
+  fail: (field: string, message: string) => never,
+): void {
+  if (
+    !obj(v) ||
+    Object.keys(v).some(k => !phoneParts.includes(k)) ||
+    !phoneParts.every(k => typeof v[k] === 'string' && v[k] !== '')
+  )
+    fail(field, field + ' must hold phone_region_code, phone_region_calling_code and phone_number, each as text.');
+  const p = v as JsonObject;
+  // The shapes are the pages' examples ("US", "+1", "12638282"); the pages state no length, so none is checked.
+  if (!/^[A-Z]+$/.test(p.phone_region_code as string))
+    fail(field + '/phone_region_code', 'phone_region_code is a region code in capitals, such as US.');
+  if (!/^\+\d+$/.test(p.phone_region_calling_code as string))
+    fail(field + '/phone_region_calling_code', 'phone_region_calling_code is a region calling code such as +1.');
+  if (!/^\d+$/.test(p.phone_number as string))
+    fail(field + '/phone_number', 'phone_number is digits only, with no symbol.');
+}
 
 function invalid(field: string, message: string): never {
   throw new MirrorError('INVALID_TIKTOK_SMART_PLUS_ADGROUP', message, {field});
@@ -251,6 +348,188 @@ export function assertTiktokSmartPlusSearchKeywords(list: unknown): void {
     seen.add(pair);
   });
 }
+/** The TikTok account of a direct message ad group (allowlist-only). */
+const identityFields = ['identity_type', 'identity_id', 'identity_authorized_bc_id'];
+/** One destination's own rules (r25-m4b-smartlead; the module comment says where each is from). Every refusal is before any read. */
+function assertLeadDestination(b: JsonObject, destination: TiktokLeadDestination): void {
+  const goals = tiktokLeadGoals[destination]!;
+  const refuseFields = (fields: string[], why: string) => {
+    const f = fields.find(k => b[k] !== undefined);
+    if (f) invalid(f, '"' + f + '" ' + why);
+  };
+  if (destination !== 'instant_form' && !goals.includes(b.optimization_goal as string))
+    invalid(
+      'optimization_goal',
+      'This lead generation destination optimizes for ' + goals.join(' or ') + ', and the page names no other goal.',
+    );
+  if (destination !== 'multi')
+    refuseFields(['optimization_locations'], 'belongs to a LEAD_GENERATION_MULTI_DESTINATION ad group.');
+  if (destination !== 'direct_message')
+    refuseFields(
+      identityFields,
+      'selects the TikTok account of a direct message ad group; no other destination takes it.',
+    );
+  if (destination !== 'im_app')
+    refuseFields(
+      ['messaging_app_type', 'zalo_id_type', 'messaging_app_account_id', 'message_event_set_id'],
+      'belongs to an instant messaging app ad group.',
+    );
+  if (destination !== 'im_app')
+    refuseFields(['phone_info'], 'belongs to a WhatsApp or Zalo ad group; the number of a phone call ad is the ad’s.');
+  if (
+    destination === 'direct_message' ||
+    destination === 'phone' ||
+    destination === 'im_app' ||
+    destination === 'multi'
+  ) {
+    if (b.promotion_target_type !== undefined)
+      invalid('promotion_target_type', 'promotion_target_type is not specified for this lead generation destination.');
+  }
+  if (destination !== 'website' && destination !== 'multi')
+    refuseFields(
+      ['pixel_id', 'custom_conversion_id'],
+      'belongs to a website lead ad group; this destination uses no pixel.',
+    );
+  if (destination === 'direct_message' || destination === 'phone' || destination === 'im_app') {
+    const web = websiteOnly.find(k => b[k] !== undefined);
+    if (web) invalid(web, '"' + web + '" is not specified for a message or phone call lead ad group.');
+    if (
+      b.optimization_event !== undefined &&
+      !(b.optimization_goal === 'CONVERSATION' && b.optimization_event === 'MESSAGE')
+    )
+      invalid('optimization_event', 'optimization_event is omitted, or MESSAGE for the CONVERSATION goal.');
+  }
+  if (destination === 'direct_message') {
+    const given = identityFields.filter(k => b[k] !== undefined);
+    if (given.length) {
+      if (
+        !['TT_USER', 'BC_AUTH_TT'].includes(b.identity_type as string) ||
+        !(typeof b.identity_id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(b.identity_id))
+      )
+        invalid(
+          'identity_type',
+          'Choosing the TikTok account takes identity_type TT_USER or BC_AUTH_TT and its identity_id (allowlist-only at TikTok).',
+        );
+      if ((b.identity_type === 'BC_AUTH_TT') !== (b.identity_authorized_bc_id !== undefined))
+        invalid(
+          'identity_authorized_bc_id',
+          'identity_authorized_bc_id goes with identity_type BC_AUTH_TT, and with no other.',
+        );
+    }
+  }
+  if (destination === 'website') {
+    if (b.promotion_target_type !== 'EXTERNAL_WEBSITE')
+      invalid('promotion_target_type', 'A website form ad group has promotion_target_type EXTERNAL_WEBSITE.');
+    if (!tiktokNumericId(b.pixel_id))
+      invalid('pixel_id', 'pixel_id must be the numeric ID of the pixel to optimize for.');
+    if (!leadEvents.includes(b.optimization_event as string))
+      invalid('optimization_event', 'optimization_event must be a pixel event: ' + leadEvents.join(', ') + '.');
+    refuseFields(['custom_conversion_id'], 'is not part of the website form ad group contract.');
+    if (b.optimization_goal === 'WEBSITE_ENGAGEMENT') {
+      const w = websiteOnly.filter(k => !['pixel_id', 'optimization_event'].includes(k)).find(k => b[k] !== undefined);
+      if (w) invalid(w, 'The WEBSITE_ENGAGEMENT goal takes no attribution setting: the page lists none for it.');
+    }
+  }
+  if (destination === 'im_app') assertMessagingApp(b);
+  if (destination === 'multi') {
+    if (b.optimization_event !== 'FORM')
+      invalid('optimization_event', 'A multiple-location ad group has optimization_event FORM.');
+    const places = b.optimization_locations;
+    if (!Array.isArray(places) || places.length < 2 || places.length > 2)
+      invalid(
+        'optimization_locations',
+        'optimization_locations holds the Website and the Instant form locations: two records.',
+      );
+    const kinds = new Set<string>();
+    (places as unknown[]).forEach((l, i) => {
+      const at = 'optimization_locations/' + i;
+      if (
+        !obj(l) ||
+        Object.keys(l).some(k => !['promotion_type', 'promotion_target_type', 'optimization_event'].includes(k))
+      )
+        invalid(at, 'Each location holds promotion_type, promotion_target_type and optimization_event.');
+      const t = l as JsonObject;
+      if (t.promotion_type !== 'LEAD_GENERATION')
+        invalid(
+          at + '/promotion_type',
+          'A location here has promotion_type LEAD_GENERATION: the TikTok direct messages location is not qualified (its ad destination type is spelled TT_DIRECT_MESSAGAE on TikTok’s page).',
+        );
+      if (t.promotion_target_type === 'EXTERNAL_WEBSITE') {
+        if (!multiWebsiteEvents.includes(t.optimization_event as string))
+          invalid(
+            at + '/optimization_event',
+            'The website location’s optimization_event is one of ' + multiWebsiteEvents.join(', ') + '.',
+          );
+      } else if (t.promotion_target_type === 'INSTANT_PAGE') {
+        if (t.optimization_event !== 'FORM')
+          invalid(at + '/optimization_event', 'The Instant form location’s optimization_event is FORM.');
+      } else invalid(at + '/promotion_target_type', 'promotion_target_type is EXTERNAL_WEBSITE or INSTANT_PAGE.');
+      kinds.add(t.promotion_target_type as string);
+    });
+    if (kinds.size !== 2)
+      invalid('optimization_locations', 'The two locations are the website and the Instant form, once each.');
+    if (!tiktokNumericId(b.pixel_id))
+      invalid('pixel_id', 'The website location needs pixel_id, the numeric ID of the pixel.');
+  }
+}
+const tiktokNumericIdLike = (v: unknown) => typeof v === 'string' && /^[1-9][0-9]{0,18}$/.test(v);
+/** The instant messaging app, account and phone rules of one ad group (the guide and the ad group page: messaging_app_type and its notes). */
+function assertMessagingApp(b: JsonObject): void {
+  const goal = b.optimization_goal,
+    type = b.messaging_app_type ?? (goal === 'CLICK' ? 'IM_URL' : undefined);
+  if (!messagingTypes.includes(type as string))
+    invalid(
+      'messaging_app_type',
+      'messaging_app_type is MESSENGER, WHATSAPP, ZALO, LINE or IM_URL (the CONVERSATION goal needs one of the first three).',
+    );
+  if (goal === 'CONVERSATION' && !['MESSENGER', 'WHATSAPP', 'ZALO'].includes(type as string))
+    invalid('messaging_app_type', 'The CONVERSATION goal takes MESSENGER, WHATSAPP or ZALO only.');
+  const none = (k: string, why: string) => {
+    if (b[k] !== undefined) invalid(k, '"' + k + '" ' + why);
+  };
+  const account = () => {
+    if (
+      typeof b.messaging_app_account_id !== 'string' ||
+      !b.messaging_app_account_id.trim() ||
+      /\s/.test(b.messaging_app_account_id)
+    )
+      invalid('messaging_app_account_id', 'messaging_app_account_id is the ID of the messaging app account, as text.');
+  };
+  if (type === 'MESSENGER') {
+    account();
+    if (!/^\d+$/.test(b.messaging_app_account_id as string))
+      invalid('messaging_app_account_id', 'A Messenger account is a Facebook Page ID: numbers only.');
+    none('zalo_id_type', 'is for Zalo only.');
+    none('phone_info', 'is for WhatsApp and Zalo phone accounts only.');
+  } else if (type === 'WHATSAPP') {
+    assertTiktokPhoneInfo(b.phone_info, 'phone_info', invalid);
+    none('zalo_id_type', 'is for Zalo only.');
+    none('messaging_app_account_id', 'is ignored for WhatsApp: TikTok fills it from phone_info.');
+  } else if (type === 'ZALO') {
+    if (!['ZALO_OFFICIAL_ACCOUNT', 'ZALO_PHONE_ACCOUNT'].includes(b.zalo_id_type as string))
+      invalid('zalo_id_type', 'zalo_id_type is ZALO_OFFICIAL_ACCOUNT or ZALO_PHONE_ACCOUNT.');
+    if (b.zalo_id_type === 'ZALO_OFFICIAL_ACCOUNT') {
+      account();
+      none('phone_info', 'is for a Zalo phone account only.');
+    } else {
+      if (goal !== 'CLICK') invalid('zalo_id_type', 'ZALO_PHONE_ACCOUNT goes with the CLICK goal only.');
+      assertTiktokPhoneInfo(b.phone_info, 'phone_info', invalid);
+      none('messaging_app_account_id', 'is ignored for a Zalo phone account: TikTok fills it from phone_info.');
+    }
+  } else if (type === 'LINE') {
+    account();
+    none('zalo_id_type', 'is for Zalo only.');
+    none('phone_info', 'is for WhatsApp and Zalo phone accounts only.');
+  } else {
+    for (const k of ['zalo_id_type', 'messaging_app_account_id', 'phone_info']) none(k, 'is not specified for IM_URL.');
+  }
+  if (b.message_event_set_id !== undefined) {
+    if (goal !== 'CONVERSATION') invalid('message_event_set_id', 'message_event_set_id is for the CONVERSATION goal.');
+    if (!tiktokNumericIdLike(b.message_event_set_id))
+      invalid('message_event_set_id', 'message_event_set_id must be the numeric ID of a message event set.');
+  }
+}
+
 /** The documented defaults for the targeting mode, applied so review and verification compare what TikTok creates. */
 export const tiktokSmartPlusTargetingMode = (b: JsonObject) => ({
   mode: (b.targeting_optimization_mode ?? 'AUTOMATIC') as string,
@@ -291,12 +570,14 @@ export function assertTiktokSmartPlusAdgroup(plan: CompiledRequest, body: JsonOb
   if (typeof name !== 'string' || !name.trim() || [...name].length > 512 || emoji.test(name))
     invalid('adgroup_name', 'adgroup_name must be nonempty text of at most 512 characters without emoji.');
   const lead = tiktokSmartPlusLeadAdgroup(body),
+    destination = tiktokLeadDestination(body),
     goal = lead ? undefined : websiteGoal(body);
-  if (lead) {
+  if (destination) assertLeadDestination(body, destination);
+  if (destination === 'instant_form') {
     if (body.promotion_target_type !== 'INSTANT_PAGE' || body.optimization_goal !== 'LEAD_GENERATION')
       invalid(
         'promotion_target_type',
-        'Lead generation ad groups are qualified with an Instant Form: promotion_target_type INSTANT_PAGE and optimization_goal LEAD_GENERATION.',
+        'Instant Form lead generation ad groups use promotion_target_type INSTANT_PAGE and optimization_goal LEAD_GENERATION (a website form is promotion_target_type EXTERNAL_WEBSITE).',
       );
     const web = websiteOnly.find(k => body[k] !== undefined);
     if (web)
@@ -304,6 +585,8 @@ export function assertTiktokSmartPlusAdgroup(plan: CompiledRequest, body: JsonOb
         web,
         '"' + web + '" belongs to website conversion ad groups; Instant Form ad groups optimize for form submissions.',
       );
+  } else if (lead) {
+    // Each other destination's own rules were run above (assertLeadDestination).
   } else {
     if (!goal)
       invalid(
@@ -335,7 +618,10 @@ export function assertTiktokSmartPlusAdgroup(plan: CompiledRequest, body: JsonOb
   }
   // The custom bid is bid_price on a click ad group and conversion_bid_price on every other goal; the other field is refused, so that
   // a bid is never sent in a field its goal does not read.
-  const bid = goal?.bid ?? 'conversion_bid_price';
+  // A lead ad group's click goal bids with bid_price and bills with CPC, as a website click one does; every other lead goal bids with
+  // conversion_bid_price and bills with OCPM (the guides above).
+  const clickBid = goal ? goal.bid === 'bid_price' : lead && body.optimization_goal === 'CLICK';
+  const bid = clickBid ? 'bid_price' : 'conversion_bid_price';
   if (bid === 'bid_price') {
     if (body.conversion_bid_price !== undefined)
       invalid('conversion_bid_price', 'A CLICK ad group sets its custom bid in bid_price, not conversion_bid_price.');
@@ -359,7 +645,7 @@ export function assertTiktokSmartPlusAdgroup(plan: CompiledRequest, body: JsonOb
       invalid('conversion_bid_price', 'Maximum delivery (BID_TYPE_NO_BID) takes no conversion_bid_price.');
     }
   } else invalid('bid_type', 'bid_type must be BID_TYPE_NO_BID or BID_TYPE_CUSTOM.');
-  const billing = goal?.billing ?? 'OCPM';
+  const billing = goal?.billing ?? (clickBid ? 'CPC' : 'OCPM');
   if (body.billing_event !== billing) {
     if (billing === 'CPC') invalid('billing_event', 'Click ad groups bill with CPC.');
     invalid('billing_event', 'Website conversion, landing page view and lead generation ad groups bill with OCPM.');
@@ -526,12 +812,59 @@ export function tiktokSmartPlusAdgroupReads(
 
 const lists = (state: unknown[]) =>
   state.flatMap(s => (obj(s) && obj(s.data) && Array.isArray(s.data.list) ? s.data.list : [])) as JsonObject[];
+const leadLabels: Record<TiktokLeadDestination, string> = {
+  instant_form: 'Instant Form lead generation',
+  website: 'website form lead generation',
+  direct_message: 'TikTok direct message lead generation',
+  im_app: 'instant messaging app lead generation',
+  phone: 'phone call lead generation',
+  multi: 'multiple destination lead generation',
+};
+const leadOptimization = (b: JsonObject) => {
+  const d = tiktokLeadDestination(b);
+  return d === 'website'
+    ? b.optimization_goal === 'CONVERT'
+      ? b.optimization_event
+      : 'website engagement (WEBSITE_ENGAGEMENT)'
+    : d === 'multi'
+      ? 'leads (LEADS, FORM) across ' + (b.optimization_locations as unknown[]).length + ' destinations'
+      : d === 'direct_message' || d === 'im_app'
+        ? b.optimization_goal === 'CONVERSATION'
+          ? 'conversations (CONVERSATION, OCPM)'
+          : 'clicks (CPC)'
+        : d === 'phone'
+          ? 'clicks to call (CPC)'
+          : 'form submissions (LEAD_GENERATION, Instant Form)';
+};
+/** What a review shows of a lead destination: the choices, and a phone number masked but for its last four digits (never the number). */
+function leadReview(b: JsonObject, destination: TiktokLeadDestination): JsonObject {
+  const phone = obj(b.phone_info)
+    ? {phone: {region: b.phone_info.phone_region_code, number: maskedPhone(b.phone_info.phone_number)}}
+    : {};
+  return {
+    destination,
+    ...(destination === 'im_app'
+      ? {
+          messaging_app_type: b.messaging_app_type ?? 'IM_URL',
+          ...(b.zalo_id_type !== undefined ? {zalo_id_type: b.zalo_id_type} : {}),
+          ...(b.messaging_app_account_id !== undefined ? {messaging_app_account_id: b.messaging_app_account_id} : {}),
+          ...(b.message_event_set_id !== undefined ? {message_event_set_id: b.message_event_set_id} : {}),
+          ...phone,
+        }
+      : {}),
+    ...(destination === 'direct_message' && b.identity_type !== undefined
+      ? {tiktok_account: {identity_type: b.identity_type, identity_id: b.identity_id}}
+      : {}),
+    ...(destination === 'multi' ? {locations: b.optimization_locations} : {}),
+  };
+}
 /** Against the normalized review state: a matching Smart+ campaign, a usable pixel and eligible custom conversion for website conversions, owned audiences and a budget and bid that fit the campaign. */
 export function tiktokSmartPlusAdgroupImpact(plan: CompiledRequest, state: unknown[]): JsonObject {
   const b = plan.body as JsonObject,
     spec = b.targeting_spec as JsonObject,
     {mode, suggest} = tiktokSmartPlusTargetingMode(b),
     lead = tiktokSmartPlusLeadAdgroup(b),
+    destination = tiktokLeadDestination(b),
     goal = b.optimization_goal;
   const campaign = lists(state).find(r => String(r.campaign_id) === b.campaign_id && r.objective_type !== undefined);
   if (!campaign)
@@ -558,6 +891,23 @@ export function tiktokSmartPlusAdgroupImpact(plan: CompiledRequest, state: unkno
       'Smart+ campaign ' + b.campaign_id + ' is not a website conversion campaign without catalog.',
     );
   if (search) {
+    // Lead Search (r25-m4b-smartlead, matrix C9; the five "Create an Upgraded Smart+ Lead Generation Search Ads Campaign with optimization location
+    // as ..." pages, read 2026-11-29): the Instant Form, website (goal CONVERT only), direct message, instant messaging app and phone call forms
+    // have a Search page; the multiple location form has none, so it is refused under a Search campaign.
+    if (destination === 'multi')
+      invalid(
+        'promotion_type',
+        'Smart+ campaign ' +
+          b.campaign_id +
+          ' is a Search campaign: TikTok documents no Search page for lead generation with several destinations.',
+      );
+    if (destination === 'website' && goal !== 'CONVERT')
+      invalid(
+        'optimization_goal',
+        'Smart+ campaign ' +
+          b.campaign_id +
+          ' is a Search campaign: its website form ad groups optimize for CONVERT, the one goal TikTok documents.',
+      );
     if (!lead && goal !== 'CLICK' && goal !== 'CONVERT')
       invalid(
         'optimization_goal',
@@ -685,7 +1035,7 @@ export function tiktokSmartPlusAdgroupImpact(plan: CompiledRequest, state: unkno
       (b.operation_status === 'ENABLE' ? 'an enabled' : 'a paused') +
       ' Upgraded Smart+ ' +
       (lead
-        ? 'Instant Form lead generation'
+        ? leadLabels[tiktokLeadDestination(b)!]
         : goal === 'CLICK'
           ? 'website click'
           : goal === 'TRAFFIC_LANDING_PAGE_VIEW'
@@ -702,7 +1052,7 @@ export function tiktokSmartPlusAdgroupImpact(plan: CompiledRequest, state: unkno
     adgroup: {
       name: b.adgroup_name,
       optimization: lead
-        ? 'form submissions (LEAD_GENERATION, Instant Form)'
+        ? leadOptimization(b)
         : goal === 'CLICK'
           ? 'clicks (CPC)'
           : goal === 'TRAFFIC_LANDING_PAGE_VIEW'
@@ -716,6 +1066,9 @@ export function tiktokSmartPlusAdgroupImpact(plan: CompiledRequest, state: unkno
           }
         : null,
       custom_conversion_id: b.custom_conversion_id ?? null,
+      ...(destination !== undefined && destination !== 'instant_form'
+        ? {lead_destination: leadReview(b, destination)}
+        : {}),
       bidding:
         b.bid_type !== 'BID_TYPE_CUSTOM'
           ? 'maximum delivery'
@@ -748,6 +1101,16 @@ export function tiktokSmartPlusAdgroupImpact(plan: CompiledRequest, state: unkno
           }
         : {}),
     },
+    // Allowlisted settings (r25-m4b-smartlead; matrix G7, G10): built and gated, never refused here. An advertiser without the allowlist gets TikTok's
+    // 40118 and nothing is created.
+    ...(destination === 'multi' || (destination === 'direct_message' && b.identity_type !== undefined)
+      ? {
+          allowlist:
+            destination === 'multi'
+              ? 'Lead generation with several destinations is allowlist-only at TikTok: an advertiser that is not allowlisted gets code 40118 with nothing created. Ask TikTok to allowlist this advertiser for multiple location selection.'
+              : 'Choosing the TikTok account of a direct message ad group is allowlist-only at TikTok: an advertiser that is not allowlisted gets code 40118 with nothing created. Ask TikTok to allowlist this advertiser for selecting a TikTok account in TikTok Direct Messaging Ads.',
+        }
+      : {}),
     ...(b.automated_keywords_enabled === true
       ? {
           // S4-1: the manual Search page lists an allowlist for automated keywords; the Smart+ pages say none (the option defaults to off and is
@@ -762,6 +1125,29 @@ export function tiktokSmartPlusAdgroupImpact(plan: CompiledRequest, state: unkno
 
 export const tiktokSmartPlusAdgroupId = (d: JsonObject) =>
   obj(d.data) && tiktokNumericId(d.data.adgroup_id) ? (d.data.adgroup_id as string) : undefined;
+/**
+ * Fields of a lead ad group that its read-back is not compared on (r25-m4b-smartlead): the page documents a phone number as the ad's, and the
+ * ad group's `phone_info` read as `{}` in its response example; the TikTok account of a direct message group is allowlisted and the pages show no
+ * identity in the read; and TikTok ignores the message event set sent when the account matches one and fills in the matched one. A number is
+ * never compared and never echoed by a failed comparison.
+ */
+const notRead = [
+  'phone_info',
+  'identity_type',
+  'identity_id',
+  'identity_authorized_bc_id',
+  'message_event_set_id',
+  'optimization_locations',
+];
+/** The locations of a multiple-location ad group as a set of their three fields (TikTok states no order). */
+const locationSet = (list: unknown) =>
+  (Array.isArray(list) ? list : [])
+    .map(l => ({
+      promotion_type: obj(l) ? (l.promotion_type ?? null) : null,
+      promotion_target_type: obj(l) ? (l.promotion_target_type ?? null) : null,
+      optimization_event: obj(l) ? (l.optimization_event ?? null) : null,
+    }))
+    .sort((x, y) => (JSON.stringify(x) < JSON.stringify(y) ? -1 : 1));
 /** The sent configuration with documented defaults, in the form the ad group read compares. */
 export function tiktokSmartPlusAdgroupVerification(plan: CompiledRequest, result: JsonObject) {
   const d = obj(result.data) ? result.data : {},
@@ -771,8 +1157,9 @@ export function tiktokSmartPlusAdgroupVerification(plan: CompiledRequest, result
   if (!id) throw new MirrorError('VERIFICATION_UNSUPPORTED', 'The creation receipt has no ad group ID.');
   const expected: JsonObject = {adgroup_id: id};
   for (const k of keys)
-    if (!['advertiser_id', 'request_id', 'targeting_spec', 'placements'].includes(k) && b[k] !== undefined)
+    if (!['advertiser_id', 'request_id', 'targeting_spec', 'placements', ...notRead].includes(k) && b[k] !== undefined)
       expected[k] = b[k];
+  if (b.optimization_locations !== undefined) expected.optimization_locations = locationSet(b.optimization_locations);
   expected.targeting_optimization_mode = mode;
   expected.targeting_spec = tiktokTargetingProjection(b.targeting_spec, Object.keys(b.targeting_spec as JsonObject));
   if (b.placements !== undefined) expected.placements = [...(b.placements as string[])].sort();
@@ -797,9 +1184,82 @@ export function tiktokSmartPlusAdgroupProjection(row: unknown): JsonObject | und
     targeting_spec: tiktokTargetingProjection(spec, Object.keys(spec)),
     ...(Array.isArray(row.placements) ? {placements: [...row.placements].map(String).sort()} : {}),
     ...(Array.isArray(row.search_keywords) ? {search_keywords: tiktokSearchKeywordSet(row.search_keywords)} : {}),
+    ...(Array.isArray(row.optimization_locations)
+      ? {optimization_locations: locationSet(row.optimization_locations)}
+      : {}),
   };
 }
 
+/**
+ * TikTok's 40118 on a lead create that uses an allowlist-only setting says what to ask TikTok (the rule of r25-m4b-COMMON: built and gated, never
+ * refused locally; 40118 is one of the nine definitive refusals, so nothing was created). Multiple location selection (the ad group, and the ad's
+ * `multi_dest_list`) and choosing the TikTok account of a direct message ad group are the allowlist-only settings of this package. Any other error, and a
+ * 40118 of a request that uses neither, is returned as it came.
+ */
+export function leadAllowlistHint(e: unknown, plan?: CompiledRequest): unknown {
+  if (!(e instanceof MirrorError) || e.details?.provider_code !== 40118 || e.details?.allowlist !== undefined) return e;
+  const b = plan && obj(plan.body) ? plan.body : {};
+  const feature =
+    b.promotion_type === 'LEAD_GENERATION_MULTI_DESTINATION' || b.multi_dest_list !== undefined
+      ? 'multiple location selection in lead generation'
+      : b.promotion_type === 'LEAD_GEN_CLICK_TO_TT_DIRECT_MESSAGE' && b.identity_type !== undefined
+        ? 'selecting a TikTok account in TikTok Direct Messaging Ads'
+        : undefined;
+  if (!feature) return e;
+  return new MirrorError(
+    e.code,
+    e.message,
+    {
+      ...e.details,
+      allowlist:
+        'TikTok refused this request with code 40118: the advertiser is not on its allowlist for ' +
+        feature +
+        ', and nothing was created. Ask TikTok to allowlist this advertiser for ' +
+        feature +
+        '.',
+    },
+    e.status,
+    e.retryable,
+  );
+}
+
+/** Every business phone number a request carries (its `phone_info` objects, at any depth). */
+function phoneNumbersOf(v: unknown, out = new Set<string>()): Set<string> {
+  if (Array.isArray(v)) for (const x of v) phoneNumbersOf(x, out);
+  else if (obj(v))
+    for (const [k, x] of Object.entries(v)) {
+      if (k === 'phone_info' && obj(x) && typeof x.phone_number === 'string' && x.phone_number) out.add(x.phone_number);
+      phoneNumbersOf(x, out);
+    }
+  return out;
+}
+/**
+ * The outcome of a lead create without the business phone number TikTok echoes in its answer (`phone_info.phone_number`): masked but for the last
+ * four digits, as the review shows it (the owner's O4, 2026-11-29). A request with no number returns its outcome as it is.
+ */
+export function leadSafeOutcome(outcome: JsonObject, plan: CompiledRequest): JsonObject {
+  const numbers = phoneNumbersOf(plan.body);
+  if (!numbers.size) return outcome;
+  const mask = (v: unknown): unknown => {
+    if (Array.isArray(v)) return v.map(mask);
+    if (!obj(v)) return v;
+    return Object.fromEntries(
+      Object.entries(v).map(([k, x]) => [
+        k,
+        k === 'phone_info' && obj(x) && x.phone_number !== undefined
+          ? {...x, phone_number: maskedPhone(x.phone_number)}
+          : mask(x),
+      ]),
+    );
+  };
+  return mask(outcome) as JsonObject;
+}
+/** A refusal that echoes the business phone number (a provider sentence may quote it) is returned with the number hidden. */
+export function leadSafeError(e: unknown, plan?: CompiledRequest): unknown {
+  const hinted = leadAllowlistHint(e, plan),
+    numbers = plan ? phoneNumbersOf(plan.body) : new Set<string>();
+  return numbers.size ? scrubSecretError(hinted, numbers) : hinted;
+}
 /** Registers this family with the reviewed write lifecycle (src/reviewed-families.ts). */
 export const tiktokSmartPlusAdgroupFamily: ReviewedFamily = defineFamily({
   name: 'tiktok_smart_plus_adgroups',
@@ -813,6 +1273,7 @@ export const tiktokSmartPlusAdgroupFamily: ReviewedFamily = defineFamily({
       'tests/tiktok-serving-parent-children.test.mjs',
       'tests/tiktok-smart-plus-reconcile.test.mjs',
       'tests/tiktok-smart-plus-search.test.mjs',
+      'tests/tiktok-smart-plus-lead-destinations.test.mjs',
     ],
   ],
   kind: tiktokSmartPlusAdgroupKind,
@@ -836,6 +1297,9 @@ export const tiktokSmartPlusAdgroupFamily: ReviewedFamily = defineFamily({
     ];
   },
   impact: tiktokSmartPlusAdgroupImpact,
+  // 40118 on multiple location selection or on choosing the TikTok account of a direct message group says what to ask TikTok (r25-m4b-smartlead).
+  safeError: leadSafeError,
+  safeOutcome: leadSafeOutcome,
   outcome: (plan, result) => {
     const d = responseData(result);
     return d.code === 0 && !!tiktokSmartPlusAdgroupId(d);

@@ -238,10 +238,10 @@ test('a Snapchat record list and a LinkedIn BATCH_CREATE name how many entities 
     body: {product_feeds: [{name: 'Synthetic feed 1'}, {name: 'Synthetic feed 2'}]},
   });
   const two = reviewSummary(feeds, []);
-  assert.deepEqual([two.operation, two.entity, two.count], ['create', 'product_feeds', 2]);
+  assert.deepEqual([two.operation, two.entity, two.count], ['create', 'product feed', 2]);
   assert.equal(
     two.text,
-    'Create 2 product_feeds in account 123: new product_feeds "Synthetic feed 1"; new product_feeds "Synthetic feed 2".',
+    'Create 2 product feeds in account 123: new product feed "Synthetic feed 1"; new product feed "Synthetic feed 2".',
   );
   assert.equal(reviewSummary({...feeds, body: {product_feeds: [{name: 'Synthetic feed'}]}}, []).count, 1);
   assert.equal(reviewSummary({...feeds, body: {}}, []).count, 1);
@@ -477,7 +477,7 @@ test('a create directly under the account of X and Snapchat reads as a create, a
     ),
     [{data: {id: '123', name: 'Synthetic account', currency: 'USD'}}],
   );
-  assert.deepEqual([x.operation, x.entity], ['create', 'promoted_tweets']);
+  assert.deepEqual([x.operation, x.entity], ['create', 'promoted tweet']);
   const snap = reviewSummary(
     plan(
       'snapchat_native_action',
@@ -793,10 +793,10 @@ const sample = (action, overrides = {}) => {
 // [route, [operation, entity, count], one route of a style the summary used to read as an update]
 const styles = [
   ['Meta: a POST to an edge of an account', 'meta_ad_account_id_adspixels_create', ['create', 'adspixels', 1]],
-  ['Meta: a POST to an edge of a node', 'meta_product_catalog_id_product_sets_create', ['create', 'product_sets', 1]],
+  ['Meta: a POST to an edge of a node', 'meta_product_catalog_id_product_sets_create', ['create', 'product set', 1]],
   // r25-approval-fields (B6): the rows below that edit an object by its id pinned the id as the entity ("Update 1 123"); the entity is what the object is.
   ['Meta: a POST to a node', 'meta_pixel_id_update', ['update', 'pixel', 1]],
-  ['Meta: a POST that deletes', 'meta_value_rule_set_id_delete_rule_set_create', ['delete', 'delete_rule_set', 1]],
+  ['Meta: a POST that deletes', 'meta_value_rule_set_id_delete_rule_set_create', ['delete', 'delete rule set', 1]],
   ['LinkedIn: a POST to a collection', 'linkedin_rest_lead_forms_post', ['create', 'leadForms', 1]],
   [
     'LinkedIn: a POST to a collection below an entity',
@@ -805,9 +805,9 @@ const styles = [
   ],
   ['LinkedIn: a POST to an entity', 'linkedin_rest_lead_forms_lead_form_id_post', ['update', 'lead form', 1]],
   ['LinkedIn: a PUT', 'linkedin_rest_campaign_conversions_put', ['update', 'campaignConversions', 1]],
-  ['Snapchat: a POST below a catalog', 'snapchat_catalog_product_feed_create', ['create', 'product_feeds', 1]],
-  ['Snapchat: a PUT to the same collection', 'snapchat_catalog_product_feed_update', ['update', 'product_feeds', 1]],
-  ['Reddit: a POST', 'CREATE_AD_GROUP', ['create', 'ad_groups', 1]],
+  ['Snapchat: a POST below a catalog', 'snapchat_catalog_product_feed_create', ['create', 'product feed', 1]],
+  ['Snapchat: a PUT to the same collection', 'snapchat_catalog_product_feed_update', ['update', 'product feed', 1]],
+  ['Reddit: a POST', 'CREATE_AD_GROUP', ['create', 'ad group', 1]],
   ['Reddit: a PATCH', 'UPDATE_AD_GROUP', ['update', 'ad group', 1]],
   ['Tag Manager: a POST to a collection', 'CREATE_TAG', ['create', 'tags', 1]],
   ['Tag Manager: a custom method that creates', 'CREATE_CONTAINER_VERSION', ['create', 'version', 1]],
@@ -828,7 +828,7 @@ const styles = [
   ['Criteo: a POST that appends', 'APPEND_AUDIENCE_TARGETS_BY_LINE_ITEM_ID', ['update', 'append', 1]],
   ['Criteo: a report job', 'GENERATE_ASYNC_CAMPAIGNS_REPORT', ['create', 'performance report', 1]],
   ['X: a POST to a card type', 'x_accounts_account_id_cards_poll_post', ['create', 'poll', 1]],
-  ['X: a POST to a catalog', 'x_product_catalogs_post', ['create', 'product_catalogs', 1]],
+  ['X: a POST to a catalog', 'x_product_catalogs_post', ['create', 'product catalog', 1]],
   ['X: a report job', 'x_stats_jobs_accounts_account_id_post', ['create', 'report job', 1]],
   ['X: a PUT', 'x_accounts_account_id_campaigns_campaign_id_put', ['update', 'campaign', 1]],
   ['TikTok: an add', 'tiktok_search_ad_negative_keyword_add', ['create', 'negative keyword', 1]],

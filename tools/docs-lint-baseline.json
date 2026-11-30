@@ -666,14 +666,14 @@
       ]
     },
     {
-      "reason": "r25-m4b-catalogs: the generated route anchor list names 22 more TikTok routes (8 words)",
+      "reason": "r25-m5-engine: foreach, 200-step plans, background write runs and receipts documented in WRITE-OPERATIONS (188 words)",
       "raised": [
-        "reference_words 167810 → 167818"
+        "reference_words 167810 → 167998"
       ]
     }
   ],
   "totals": {
-    "reference_words": 167818
+    "reference_words": 167998
   },
   "pages": {
     "docs/DEPLOY-RAILWAY.md": {

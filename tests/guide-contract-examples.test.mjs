@@ -264,7 +264,16 @@ test('all recipes validate their contracts, including the maximum 30 Google targ
               : // R2.5 M4 (r25-m4-smartweb): a Smart+ pack's preflight also reads its dynamic CTA portfolio.
                 p.path === '/v1.3/creative/portfolio/get/'
                 ? {code: 0, data: {portfolio_content: [{asset_ids: ['201781'], asset_content: 'learn_more'}]}}
-                : {code: 0, data: {pixels: [{pixel_id: '456', asset_ownership: {asset_relation_status: 'OWNER'}}]}};
+                : // r25-m4b-smartlead: the Instant Form packs' preflight reads the advertiser's published forms.
+                  p.path === '/v1.3/page/get/'
+                  ? {
+                      code: 0,
+                      data: {
+                        list: [{page_id: '7700149', status: 'PUBLISHED'}],
+                        page_info: {page: 1, page_size: 100, total_number: 1, total_page: 1},
+                      },
+                    }
+                  : {code: 0, data: {pixels: [{pixel_id: '456', asset_ownership: {asset_relation_status: 'OWNER'}}]}};
       // CMP-07: the LinkedIn lead pack's preflight reads the ad account and its lead forms (owner finder).
       const linkedin = p =>
         p.path === '/rest/leadForms'
@@ -335,6 +344,10 @@ test('all recipes validate their contracts, including the maximum 30 Google targ
         ...(recipe.id === 'tiktok_search_traffic' ? examples.tiktok_search_business : {}),
         // R2.5 M4 (r25-m4-search2): the Smart+ Search pack, from its own checked example (keywords as records).
         ...(recipe.id === 'tiktok_smart_plus_search_website' ? examples.tiktok_smart_plus_search_business : {}),
+        ...(recipe.id === 'tiktok_smart_plus_instant_form' ? examples.tiktok_smart_plus_instant_form_business : {}),
+        ...(recipe.id === 'tiktok_smart_plus_instant_form_search'
+          ? examples.tiktok_smart_plus_instant_form_search_business
+          : {}),
         ...(recipe.id === 'linkedin_lead_generation' ? examples.linkedin_lead_business : {}),
         ...(recipe.id === 'google_performance_max' ? {...examples.google_pmax_business, cpc_bid: undefined} : {}),
         ...(recipe.id === 'meta_website_sales' || recipe.id === 'meta_website_leads'

@@ -120,6 +120,15 @@ function copiedOperationOf(plan) {
 const singularByName = new Map(Object.entries(singular).map(([name, entity]) => [name.toLowerCase(), entity]));
 function entityMatches(got, expected, p) {
   if (got === expected) return true;
+  // The seventh change (r25-ask-mode-hints, the owner's live check of 2026-11-30): an entity that was a raw collection name with a separator
+  // ('product_sets', 'negative-keywords') reads as one object of it ('product set'): the same words, no separator, and at most the plural's "s" or "es" gone.
+  if (
+    /[-_]/.test(expected) &&
+    /^[a-z]+(?: [a-z]+)*$/.test(got) &&
+    expected.replace(/[-_]+/g, ' ').startsWith(got) &&
+    expected.length - got.length <= 2
+  )
+    return true;
   const segments = p.path
     .split('/')
     .filter(Boolean)

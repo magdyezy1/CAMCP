@@ -67,8 +67,8 @@ test('every other refusal of create still refuses, and each names its code and w
   await refusal({name: 7}, /campaign name/);
   await refusal({brief: 7}, /brief/);
   await refusal({brief: 'x'.repeat(12001)}, /brief/);
-  await refusal({steps: []}, /1–50 explicit steps/);
-  await refusal({steps: Array.from({length: 51}, (_, i) => step('s' + i))}, /1–50 explicit steps/);
+  await refusal({steps: []}, /1–200 explicit steps/);
+  await refusal({steps: Array.from({length: 201}, (_, i) => step('s' + i))}, /1–200 explicit steps/);
   await refusal({steps: [step('1bad')]}, /id must start with a letter/);
   await refusal({steps: [step('a'), step('a')]}, /id must be unique/);
   await refusal({steps: [step('a', {gateway: undefined})]}, /a write step needs gateway/);

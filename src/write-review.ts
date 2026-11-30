@@ -1,3 +1,5 @@
+import {accountReadKey, sharedAccountRead} from './account-read-memo.js';
+import {readRole} from './review-state-core.js';
 import {unsupportedProviderAlias} from './retired-provider-actions.js';
 import {checkSpendPolicy, describeExceeded, exceededCaps, workspaceOwner} from './spend-policy.js';
 import {randomUUID} from 'node:crypto';
@@ -178,13 +180,16 @@ const reviewHooks = (gateway: unknown): WriteReviewHooks | undefined => provider
  * their SHA-256) stands for. Three events of one review each carry the plan, and 3,000 operations are a 700 KB row in a hash chain. Any other
  * plan is kept whole, as it was.
  */
-const auditedPlan = (plan: CompiledRequest): CompiledRequest =>
-  plan.treeBuild
+const auditedPlan = (plan: CompiledRequest): CompiledRequest => {
+  const kept: CompiledRequest = plan.treeBuild
     ? {
         ...plan,
         body: {operations: plan.treeBuild.operations + ' operations, SHA-256 ' + plan.treeBuild.operations_sha256},
       }
     : plan;
+  // A provider that shows its request with a value hidden or made safe (a business phone number, a place action link) keeps it so in the audit row too.
+  return (reviewHooks(plan.gateway)?.shownRequest?.(kept) ?? kept) as CompiledRequest;
+};
 /** The state a review read, as its audit row keeps it: whole, but for a built plan's, which a size and a hash stand for. */
 const auditedState = (plan: CompiledRequest, state: unknown): unknown => {
   if (!plan.treeBuild) return state;
@@ -814,6 +819,8 @@ export class WriteReviewService {
     plan: CompiledRequest,
     connectionId: string,
     reads: CompiledRequest[],
+    // Only a prepare shares the account read (src/account-read-memo.ts); an execute always reads the state itself.
+    shareAccountRead = false,
   ): Promise<unknown[]> {
     const family = familyOf(plan);
     if (family?.state)
@@ -856,13 +863,19 @@ export class WriteReviewService {
       this.access(actor, plan, connectionId);
       let result: TransportResult;
       try {
-        result = await readThroughFamilies(read, async page => {
-          const current = this.access(actor, plan, connectionId);
-          new ScopeGuard(this.registry, this.store).authorize(page, current);
-          const response = await this.request(actor, plan, page, current, auth);
-          this.access(actor, plan, connectionId);
-          return response;
-        });
+        const load = () =>
+          readThroughFamilies(read, async page => {
+            const current = this.access(actor, plan, connectionId);
+            new ScopeGuard(this.registry, this.store).authorize(page, current);
+            const response = await this.request(actor, plan, page, current, auth);
+            this.access(actor, plan, connectionId);
+            return response;
+          });
+        // The account's own read, at prepare, is shared for a minute (R2.5 M5, L5-07 a); the connection and the read were authorized above.
+        result =
+          shareAccountRead && readRole(read) === 'account'
+            ? await sharedAccountRead(accountReadKey(actor.tenantId, c.id, read), load)
+            : await load();
       } catch (e) {
         const absent = optionalMissingState(read, e);
         if (!absent) throw e;
@@ -1348,7 +1361,7 @@ export class WriteReviewService {
     if (plan.personalData)
       assertPersonalDataAllowed(this.store, actor, plan, (plan.personalData as PersonalDataRecord).direction, false);
     const reads = snapshotPlans(plan, this.registry),
-      state = await this.state(actor, plan, c.id, reads);
+      state = await this.state(actor, plan, c.id, reads, true);
     familyOf(plan)?.stateChecks?.(plan, state, true);
     // r25-fr-gleft L2: a removal of what the provider already removed prepares nothing, as a build whose targets already have the tree does (src/service.ts
     // groupBuild). Only a call of a person or client (a plan's step or a group's part keeps its review), and never a replacement of an uncertain review.
@@ -1503,6 +1516,8 @@ export class WriteReviewService {
       fingerprint,
       expires_at: expiresAt,
       required_acknowledgements: acknowledgements,
+      // Whether execute asks for `confirmed` (the ask_mode of prepare): the calls that later name this review follow it (r25-ask-mode-hints).
+      confirmed_required: requirements.confirmed === true,
       // What a person approving on the website is shown (WRT-09): the reasons and effects, never the request body.
       approval_context: {reasons: requirements.reasons, effects: effects ?? null},
       ...(supersedes ? {supersedes_uncertain: supersedes} : {}),
@@ -1555,7 +1570,8 @@ export class WriteReviewService {
       state_hash: stateHash,
       state_reads: reads.map(r => ({method: r.method, path: r.path})),
       fingerprint,
-      confirmation_required: true,
+      // True only when execute_requirements lists an acknowledgement (r25-ask-mode-hints; under ask_mode `never` it asks for none).
+      confirmation_required: requirements.confirmed === true || acknowledgements.length > 0,
       expires_in_seconds: 300,
       // A review the provider rejected is returned as before (success and the old fields), and says it cannot be executed
       // (r25-field3-errors, AMCP-03): an agent that reads only the top of the answer is no longer left with a ready review.

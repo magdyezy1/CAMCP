@@ -1165,7 +1165,8 @@ function approvalRest(s) {
 }
 // Whether a step has more than the page shows of it (S2-1 of the review of 2026-11-26, S4 of the second check): it was cut, it has rows beyond those listed and
 // shown, or a value it lists was cut (its own, or its group's). Its own list, one call away, holds it all, and approval waits for that list to be opened.
-const approvalOpens = s => !!s.truncated || approvalRest(s) > 0 || !!s.changes?.some(r => r.clipped);
+// A rolled row (a 200-step plan: one row for every step of a kind, r25-m5-engine) lists its aggregates, count and accounts; the server binds the rest by digest, so it has no list to open.
+const approvalOpens = s => (!!s.truncated && !s.rolled) || approvalRest(s) > 0 || !!s.changes?.some(r => r.clipped);
 // The list a step that has more holds the rest in: its fields and its rows, loaded when it is opened. The label counts the larger of the two.
 function approvalAllFields(step) {
   const count = Math.max(1, step.fields_total ?? 0, step.changes_total ?? step.changes?.length ?? 0);
@@ -1198,7 +1199,7 @@ function approvalView(summary) {
   return `<section class="panel workspace-form"><h2>${esc(uiText('Approve this complete plan'))}</h2><p>${esc(summary.covers)}</p><ol class="campaign-steps">${steps
     .map(
       s =>
-        `<li><strong>${esc(s.id)} · ${esc(s.action)}</strong><small>${esc(s.gateway)} ${esc(uiText('· Account'))} ${esc(s.account_id)}${s.account.map(v => ` <bdi dir="auto">${esc(v)}</bdi>`).join('')}</small>${s.spend_effect === true ? `<span class="status attention" data-spend-effect="true"><i></i>${esc(uiText('Can change spending or serving'))}</span>` : ''}${effectBadges(s.effects)}${approvalStepTables(s)}${[...(s.spend ?? []), ...(s.settings ?? [])].map(f => (String(f.field).endsWith('/is_adset_budget_sharing_enabled') ? budgetSharingNote(f.value) : '')).join('')}${s.depends_on?.length ? `<small>${esc(uiText('Requires:'))} ${esc(s.depends_on.join(', '))}</small>` : ''}</li>`,
+        `<li><strong>${s.rolled ? esc(uiPlural(s.count, '{count} step', '{count} steps')) : esc(s.id)} · ${esc(s.action)}</strong><small>${esc(s.gateway)} ${esc(uiText('· Account'))} ${s.rolled ? esc(s.accounts.join(', ')) + (s.accounts_total > s.accounts.length ? esc(' ' + uiText('(+{count} more)', {count: uiNumber(s.accounts_total - s.accounts.length)})) : '') : esc(s.account_id)}${s.account.map(v => ` <bdi dir="auto">${esc(v)}</bdi>`).join('')}</small>${s.spend_effect === true ? `<span class="status attention" data-spend-effect="true"><i></i>${esc(uiText('Can change spending or serving'))}</span>` : ''}${effectBadges(s.effects)}${approvalStepTables(s)}${[...(s.spend ?? []), ...(s.settings ?? [])].map(f => (String(f.field).endsWith('/is_adset_budget_sharing_enabled') ? budgetSharingNote(f.value) : '')).join('')}${s.depends_on?.length ? `<small>${esc(uiText('Requires:'))} ${esc(s.depends_on.join(', '))}</small>` : ''}</li>`,
     )
     .join(
       '',

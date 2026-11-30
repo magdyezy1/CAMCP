@@ -1071,20 +1071,23 @@ const recipeObjectives = [
 /** A recipe's business objective, as the server groups saved briefs (recipeObjective in src/recipe-context.ts). */
 function recipeObjectiveOf(id) {
   // A Search pack is search acquisition, though its ID may end in _traffic (R2.5 M4, package r25-m4-search); the order is the server's (recipeObjective).
-  return String(id).includes('search')
-    ? 'search'
-    : String(id).includes('lead')
-      ? 'leads'
-      : [
-            'meta_website_sales',
-            'tiktok_website_conversions',
-            'tiktok_smart_plus_website_conversions',
-            'google_performance_max',
-          ].includes(id)
-        ? 'sales'
-        : String(id).endsWith('_traffic')
-          ? 'traffic'
-          : 'search';
+  // The Smart+ Instant Form packs are leads, the Search one too (r25-m4b-smartlead): the objective, not the word search, decides.
+  return String(id).includes('instant_form')
+    ? 'leads'
+    : String(id).includes('search')
+      ? 'search'
+      : String(id).includes('lead')
+        ? 'leads'
+        : [
+              'meta_website_sales',
+              'tiktok_website_conversions',
+              'tiktok_smart_plus_website_conversions',
+              'google_performance_max',
+            ].includes(id)
+          ? 'sales'
+          : String(id).endsWith('_traffic')
+            ? 'traffic'
+            : 'search';
 }
 /** The recipes offered: those of platforms with a connected account (all while none is), plus a chosen one. */
 function recipePool(recipes, selected) {

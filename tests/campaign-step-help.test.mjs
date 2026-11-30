@@ -96,7 +96,7 @@ test('help for create names the step shape in the steps argument', async t => {
     type: 'array',
     items: {type: 'object'},
     minItems: 1,
-    maxItems: 50,
+    maxItems: 200,
   });
 });
 
@@ -113,7 +113,7 @@ test('the help of amcp_campaign stays within the help budget and tools/list does
     type: 'array',
     items: {type: 'object'},
     minItems: 1,
-    maxItems: 50,
+    maxItems: 200,
   });
 });
 

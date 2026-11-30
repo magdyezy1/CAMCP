@@ -120,6 +120,14 @@ function namesOtherMethod(plan: CompiledRequest): boolean {
 }
 // declaredOperation, what the review's own side declares the write does, is src/write-effects.ts's since r25-field3-livefix (item 3): the effects ask it too.
 
+/**
+ * A collection the route spells in the API's own words ('product_sets', 'custom-audiences') read as one object of it ('product set'), so that the head says
+ * "Create 1 product set" and not "Create 1 product_sets" (the owner's live check of 2026-11-30, r25-ask-mode-hints). A name with no separator is left as it
+ * is ('adaccounts'), since a bare word cannot be told from a singular that ends in s ('status'). Only lower-case words joined by separators are a
+ * collection name: an identifier ('VIDEO_ADS'), a segment with a custom method ('version_headers:latest') or a digit ('act_1') is left as it was.
+ */
+const collectionEntity = (name: string) =>
+  /^[a-z]+(?:[-_][a-z]+)+$/.test(name) ? name.replace(/[-_]+/g, ' ').replace(/(?<=ch|sh|x)es$|(?<![su])s$/, '') : name;
 /** What the request does: an operation and the entities it acts on (also asked by the guard against a repeated create). */
 export function operationOf(plan: CompiledRequest): {
   operation: string;
@@ -182,7 +190,11 @@ export function operationOf(plan: CompiledRequest): {
       declared?.entity ??
       singular[key] ??
       (named === undefined ? undefined : singularOf(named)) ??
-      (key || thing?.noun?.replace(/[-_]+/g, ' ') || nodeEntity(plan, segments) || segments.at(-1) || 'resource'),
+      (key ||
+        (thing?.noun && collectionEntity(thing.noun)) ||
+        nodeEntity(plan, segments) ||
+        collectionEntity(segments.at(-1) ?? '') ||
+        'resource'),
     count:
       declared?.count !== undefined && Number.isSafeInteger(declared.count) && declared.count >= 1
         ? declared.count

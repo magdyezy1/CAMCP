@@ -779,6 +779,11 @@ export interface CatalogHooks {
   /** Its captured catalog's actions as AMCP reads them (Meta's documented overrides), before any version move. */
   action?(action: Action): Action;
   /**
+   * A captured LIST_ACTIONS page or DESCRIBE_ACTION response as AMCP answers it where AMCP corrects the capture (TikTok's file actions, which the capture
+   * files under Custom Conversions): the same correction as `action`, for the pages the capture verification and tests/catalog.test.ts replay.
+   */
+  capture?(data: JsonObject): JsonObject;
+  /**
    * Its captured catalog moved to the newer version AMCP sends (Google Ads', Meta's, LinkedIn's), which
    * src/catalog-versions.ts lists for the registry, introspection and the capture verification.
    */

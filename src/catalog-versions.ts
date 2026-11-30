@@ -1,6 +1,6 @@
 import type {CatalogVersion} from './provider-adapter.js';
 import type {JsonObject} from './types.js';
-import {registeredProviderHooks} from './provider-hooks.js';
+import {providerHooks, registeredProviderHooks} from './provider-hooks.js';
 
 /**
  * Gateways whose captured catalog AMCP sends at a newer provider version than it was captured at. Each says how a
@@ -13,6 +13,8 @@ import {registeredProviderHooks} from './provider-hooks.js';
 export const catalogVersions: Record<string, CatalogVersion> = Object.fromEntries(
   registeredProviderHooks.flatMap(({gateway, catalog}) => (catalog?.version ? [[gateway, catalog.version]] : [])),
 );
-/** A captured page or description of this gateway, as AMCP answers it now. */
-export const currentCapture = (gateway: string, data: JsonObject): JsonObject =>
-  catalogVersions[gateway]?.capture(data) ?? data;
+/** A captured page or description of this gateway, as AMCP answers it now: at the version it sends, with its provider's documented corrections of the capture. */
+export const currentCapture = (gateway: string, data: JsonObject): JsonObject => {
+  const moved = catalogVersions[gateway]?.capture(data) ?? data;
+  return providerHooks(gateway)?.catalog?.capture?.(moved) ?? moved;
+};

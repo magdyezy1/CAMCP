@@ -79,7 +79,10 @@ import {
   preflightView,
   reviewView,
   groupPartsView,
+  planViewBudget,
+  receiptRows,
   stepParts,
+  stepsPage,
   stepView,
 } from './campaign-view.js';
 import {cursorBinding, decodeOffsetCursor, encodeOffsetCursor, invalidCursor} from './page-cursor.js';
@@ -159,10 +162,11 @@ import {
   topLevelNotUsedWarning,
 } from './campaign-step-help.js';
 import {visibleProfile} from './client-scope.js';
+import {expandForeach, maxPlanSteps} from './campaign-foreach.js';
 import {actionHandler, type ActionTable, type ToolContext} from './tool-actions.js';
 export const campaignTool = tool(
   'amcp_campaign',
-  'Use this for a launch whose later steps need IDs that earlier steps create (campaign, then ad set, then ad); for one change use amcp_write. Create a durable campaign dependency plan from a brief and explicit native steps. Apply approved profiles/templates. recipe_eligibility checks the current business brief without saving a plan: local by default; live:true adds exact read-only account prerequisites. The four Google conversion Search recipes inspect current account-default goals and enabled explicit primary actions in a selected client using its own conversion customer; shared tracking stays unknown. Google Search with Maximize Conversion Value and Google Search with a target ROAS explicitly choose ACCOUNT_RECORDED_VALUES, leave goal and value settings unchanged and save a paused parent with a dedicated budget. target_roas is decimal ratio text from 0.01 to 1000 (3.5 means 350%), compiled to the native double; delivered values, conversion history, eligibility and actual return remain unverified. For the two value-bidding recipes, live eligibility also selects current default value, conversion currency and event-value override settings for the same matching primary actions. It also reads the last reported conversion date and last tag-detection time twice in the native account timezone. These optional aggregate dates remain unknown when absent; tag detection may have no attributable conversion, and no event-level records are read. Optional missing settings stay unknown; configuration does not prove received event values. Pending plans reread retired conversion-value proofs through their original accepted receipts before approval or advancing; completed historical runs are not replayed. The Snapchat website traffic recipe reuses an existing WEB_VIEW creative and saves three paused steps with an explicit AUTO_BID/SWIPES budget and offset schedule. Read-only preflight checks its selected-account ownership, creative type and original HTTPS destination syntax; advertising approval and destination availability remain unverified. The Snapchat lead-generation recipe reuses an existing LEAD_GENERATION creative and its original account-owned form, with an explicit SWIPES or LEAD_FORM_SUBMISSIONS goal. Preflight and native review inspect both definitions; no submitted leads are read, and provider eligibility, privacy and consent acceptance remain unverified. Readers can inspect these settings while existing write blockers remain active. Configuration does not prove event delivery, objective acceptance or write approval. prepare_next resolves only verified predecessor outputs and returns the existing native review; execute_next consumes that exact review, automatically reads back the result, and resumes without duplicate writes. Responses are compact: one row per step with its resource IDs, and the step the call acted on; get with step_id returns a step summary, and detail:"full" the whole plan. A step preflight blocked, or one that failed before reaching the provider, is amended in place with recover_step (patch one field, or send corrected arguments), following the next_call its refusal carries; nothing is sent until its new review. A step the provider refused without applying it (a Google request refused outright) is amended the same way under a new key; for a refusal AMCP cannot prove applied nothing (Meta), confirm_absent reads whether a resource of that name exists and, once the user confirms it does not, allows recover_step. continue_as_new {id, confirmed} carries the steps still to write into a new linked plan, adopting verified predecessors’ IDs with their provenance; the original plan becomes superseded. activation_plan {id} on a completed recipe plan creates a separate linked draft that activates its paused launch (Meta, Google: the campaign; Snapchat: campaign, ad squad, ad in order; Microsoft: refused without a positive location criterion), with its own approval and read-only gates at preflight. list returns compact rows newest first (accounts and platforms per plan), filtered by state, archived, gateway, account_id, connection_id, profile_id, search or awaiting_approval, continued with next_cursor. archive {id, confirmed} sets aside a complete, cancelled or superseded plan: get still returns it, the default list and the 500-plan limit leave it out; unarchive restores it. The plan’s owner or an administrator can assign {id, user_id, role} a workspace member as viewer (read), editor (prepare, run steps, amend, archive) or approver (approve and run); assign {id} lists members, unassign removes one; collaborators see a plan only within their current account access and every write still checks the acting person’s own grant. When the owner requires a distinct approver, a plan that changes spending or activates a launch cannot be approved by its own owner, and its steps execute only under another person’s current approval. To approve a whole plan once: approval_summary returns what the approval covers (every step’s action, account, money and status fields, a large step aggregated with truncated: true; with its step_id it lists every field) and only reads: it runs no preflight and saves, sends and records nothing; approve without confirmed returns the same after the preflight has run; approve with confirmed, that plan_hash and its summary_hash records it; run then prepares and executes every step under it, each still a frozen, read-back review, and stops for anything that needs a person. run_background queues an approved plan whose steps are all media uploads to run on the server: leaving the page or client does not stop it, get shows its progress, and in a plan of independent uploads one failed upload does not hold the others. clone reads an existing Snapchat, Google Search, TikTok or LinkedIn campaign (source.campaign_id; a LinkedIn campaign group) into a new draft plan under a new name, with changes applied (set a field, drop a step); a Google copy is one all-or-nothing step (atomic: false for one step per resource type); the new campaign starts PAUSED and nothing is sent until the plan is reviewed or approved. create, create_from_recipe and clone accept an optional stable idempotency_key (8–100 letters, digits, hyphens or underscores); identical creation input reuses the original plan, while different input conflicts. Recipe and clone steps are saved literally; {{variable}} substitution applies only to the explicit and template steps of create. Allocation preview handoffs bind their exact source and budget ownership to the draft; stale source, changed ownership or amended proposal targets require a fresh preview. Search-exclusion preview handoffs similarly preserve exact retained terms and original ad groups; changed source or target arguments require a new preview. Accepted and uncertain receipts retain their original recovery. No fabricated IDs, implicit launch, or review bypass.',
+  'Use this for a launch whose later steps need IDs that earlier steps create (campaign, then ad set, then ad); for one change use amcp_write. Create a durable campaign dependency plan from a brief and explicit native steps. Apply approved profiles/templates. recipe_eligibility checks the current business brief without saving a plan: local by default; live:true adds exact read-only account prerequisites. The four Google conversion Search recipes inspect current account-default goals and enabled explicit primary actions in a selected client using its own conversion customer; shared tracking stays unknown. Google Search with Maximize Conversion Value and Google Search with a target ROAS explicitly choose ACCOUNT_RECORDED_VALUES, leave goal and value settings unchanged and save a paused parent with a dedicated budget. target_roas is decimal ratio text from 0.01 to 1000 (3.5 means 350%), compiled to the native double; delivered values, conversion history, eligibility and actual return remain unverified. For the two value-bidding recipes, live eligibility also selects current default value, conversion currency and event-value override settings for the same matching primary actions. It also reads the last reported conversion date and last tag-detection time twice in the native account timezone. These optional aggregate dates remain unknown when absent; tag detection may have no attributable conversion, and no event-level records are read. Optional missing settings stay unknown; configuration does not prove received event values. Pending plans reread retired conversion-value proofs through their original accepted receipts before approval or advancing; completed historical runs are not replayed. The Snapchat website traffic recipe reuses an existing WEB_VIEW creative and saves three paused steps with an explicit AUTO_BID/SWIPES budget and offset schedule. Read-only preflight checks its selected-account ownership, creative type and original HTTPS destination syntax; advertising approval and destination availability remain unverified. The Snapchat lead-generation recipe reuses an existing LEAD_GENERATION creative and its original account-owned form, with an explicit SWIPES or LEAD_FORM_SUBMISSIONS goal. Preflight and native review inspect both definitions; no submitted leads are read, and provider eligibility, privacy and consent acceptance remain unverified. Readers can inspect these settings while existing write blockers remain active. Configuration does not prove event delivery, objective acceptance or write approval. prepare_next resolves only verified predecessor outputs and returns the existing native review; execute_next consumes that exact review, automatically reads back the result, and resumes without duplicate writes. Responses are compact: one row per step with its resource IDs, and the step the call acted on; get with step_id returns a step summary, and detail:"full" the whole plan. A step preflight blocked, or one that failed before reaching the provider, is amended in place with recover_step (patch one field, or send corrected arguments), following the next_call its refusal carries; nothing is sent until its new review. A step the provider refused without applying it (a Google request refused outright) is amended the same way under a new key; for a refusal AMCP cannot prove applied nothing (Meta), confirm_absent reads whether a resource of that name exists and, once the user confirms it does not, allows recover_step. continue_as_new {id, confirmed} carries the steps still to write into a new linked plan, adopting verified predecessors’ IDs with their provenance; the original plan becomes superseded. activation_plan {id} on a completed recipe plan creates a separate linked draft that activates its paused launch (Meta, Google: the campaign; Snapchat: campaign, ad squad, ad in order; Microsoft: refused without a positive location criterion), with its own approval and read-only gates at preflight. list returns compact rows newest first (accounts and platforms per plan), filtered by state, archived, gateway, account_id, connection_id, profile_id, search or awaiting_approval, continued with next_cursor. archive {id, confirmed} sets aside a complete, cancelled or superseded plan: get still returns it, the default list and the 500-plan limit leave it out; unarchive restores it. The plan’s owner or an administrator can assign {id, user_id, role} a workspace member as viewer (read), editor (prepare, run steps, amend, archive) or approver (approve and run); assign {id} lists members, unassign removes one; collaborators see a plan only within their current account access and every write still checks the acting person’s own grant. When the owner requires a distinct approver, a plan that changes spending or activates a launch cannot be approved by its own owner, and its steps execute only under another person’s current approval. To approve a whole plan once: approval_summary returns what the approval covers (every step’s action, account, money and status fields, a large step aggregated with truncated: true; with its step_id it lists every field) and only reads: it runs no preflight and saves, sends and records nothing; approve without confirmed returns the same after the preflight has run; approve with confirmed, that plan_hash and its summary_hash records it; run then prepares and executes every step under it, each still a frozen, read-back review, and stops for anything that needs a person. run_background queues an approved plan to run on the server: leaving the page does not stop it, get shows its progress, and get with topic receipts lists one row per operation; independent uploads go on past a failed one. clone reads an existing Snapchat, Google Search, TikTok or LinkedIn campaign (source.campaign_id; a LinkedIn campaign group) into a new draft plan under a new name, with changes applied (set a field, drop a step); a Google copy is one all-or-nothing step (atomic: false for one step per resource type); the new campaign starts PAUSED and nothing is sent until the plan is reviewed or approved. create, create_from_recipe and clone accept an optional stable idempotency_key (8–100 letters, digits, hyphens or underscores); identical creation input reuses the original plan, while different input conflicts. Recipe and clone steps are saved literally; {{variable}} substitution applies only to the explicit and template steps of create. Allocation preview handoffs bind their exact source and budget ownership to the draft; stale source, changed ownership or amended proposal targets require a fresh preview. Search-exclusion preview handoffs similarly preserve exact retained terms and original ad groups; changed source or target arguments require a new preview. Accepted and uncertain receipts retain their original recovery. No fabricated IDs, implicit launch, or review bypass.',
   [
     'help',
     'create',
@@ -203,7 +207,7 @@ export const campaignTool = tool(
     profile_id: field.id,
     template: field.id,
     variables: field.object,
-    steps: {type: 'array', items: {type: 'object'}, minItems: 1, maxItems: 50},
+    steps: {type: 'array', items: {type: 'object'}, minItems: 1, maxItems: 200},
     review_id: field.id,
     idempotency_key: field.id,
     // Per-action argument notes live in src/first-party-contracts.ts, served by amcp_tool_help (MCP-07).
@@ -348,6 +352,12 @@ const previewBindings = [
   continuationBindings = [...previewBindings, 'activation_of'] as const,
   hasBinding = (run: JsonObject, keys: readonly string[]) => keys.some(key => !!run[key]),
   refusesContinuation = (run: JsonObject) => hasBinding(run, continuationBindings);
+/**
+ * `confirmed` for an execute_next call a hint names (r25-ask-mode-hints): only where the review's execute_requirements ask for it, so that under
+ * ask_mode `never` an AI client following the hint is not sent to the user. Requirements that say nothing keep asking, as before.
+ */
+const confirmedFor = (requirements: JsonObject | undefined): JsonObject =>
+  requirements?.confirmed === false ? {} : {confirmed: true};
 /** The call that cancels a plan, which the person approves (confirmed) before it is made. */
 const cancelCall = (id: string): JsonObject => ({
   tool: 'amcp_campaign',
@@ -1797,7 +1807,7 @@ export class CampaignRunner {
         id: run.id,
         review_id: step.review_id,
         idempotency_key: step.review_id,
-        confirmed: true,
+        ...confirmedFor(need),
       },
       ...(Object.keys(flags).length ? {add_after_user_approval: flags} : {}),
     };
@@ -2161,7 +2171,7 @@ export class CampaignRunner {
     return input;
   }
   /**
-   * Queues an approved plan of media uploads to run on the server (MED-03 B): the worker runs it exactly as `run` does,
+   * Queues an approved plan (media uploads, write steps or both: r25-m5-engine) to run on the server (MED-03 B): the worker runs it exactly as `run` does,
    * under the same approval and as the same person, so leaving the website or client no longer stops it; `get` shows
    * its progress and `background`. A run already queued or running is returned, never queued twice.
    */
@@ -2172,11 +2182,13 @@ export class CampaignRunner {
         'BACKGROUND_RUN_DISABLED',
         {next_call: {tool: 'amcp_campaign', arguments: {action: 'run', id: run.id}}},
       );
-    if (!run.steps.every((s: JsonObject) => s.kind === 'media'))
+    // r25-m5-engine (the lead 2026-11-30, LQ3): a plan whose account asks for approval of every change cannot run unattended, because each
+    // step needs the person's own confirmation: refused here, with nothing queued, before an approval is looked at.
+    if (this.planAskMode(actor, run) === 'every_change')
       bad(
-        'run_background runs plans whose steps are all media uploads. Run this plan with run.',
+        'run_background cannot run this plan: an account it changes has ask_mode every_change, so each step needs the user’s own confirmation. Run the plan with run, which stops at each step for it.',
         'BACKGROUND_RUN_UNSUPPORTED',
-        {next_call: {tool: 'amcp_campaign', arguments: {action: 'run', id: run.id}}},
+        {reason: 'ask_mode_every_change', next_call: {tool: 'amcp_campaign', arguments: {action: 'run', id: run.id}}},
       );
     this.assertApproval(actor, run);
     const get = {tool: 'amcp_campaign', arguments: {action: 'get', id: run.id}};
@@ -2588,7 +2600,7 @@ export class CampaignRunner {
                     id: run.id,
                     review_id: execute.review_id,
                     idempotency_key: execute.idempotency_key,
-                    confirmed: true,
+                    ...confirmedFor(needs),
                   },
                   add_after_user_approval: {
                     destructive_confirmed: true,
@@ -3241,7 +3253,30 @@ export class CampaignRunner {
     });
     return view(this.save(actor, run));
   }
+  /**
+   * r25-m5-engine (S4-5): a plan saved by another call meanwhile refuses the save of a prepare_next with REVISION_CONFLICT, which names the call that
+   * tries again, as the settle of a step names its resume: the plan is read again and the same prepare_next goes on from it.
+   */
   async handle(input: JsonObject, actor: Actor): Promise<JsonObject> {
+    try {
+      return await this.dispatch(input, actor);
+    } catch (e) {
+      if (
+        input.action === 'prepare_next' &&
+        e instanceof MirrorError &&
+        e.code === 'REVISION_CONFLICT' &&
+        !e.details?.next_call
+      )
+        throw new MirrorError(
+          e.code,
+          e.message,
+          {...e.details, next_call: {tool: 'amcp_campaign', arguments: {action: 'prepare_next', id: input.id}}},
+          e.status,
+        );
+      throw e;
+    }
+  }
+  private async dispatch(input: JsonObject, actor: Actor): Promise<JsonObject> {
     validate(input, Object.keys(campaignTool.inputSchema.properties), 524288);
     this.store.assertActorActive(actor);
     // ARC-04 stage D: each action is an entry of an action table (src/tool-actions.ts), consulted in the order of the
@@ -3509,7 +3544,7 @@ export class CampaignRunner {
   }
   /** The recipe catalog and its lookups: no plan, and no recipe-argument check yet. */
   private readonly recipeActions: ActionTable<CampaignCall> = {
-    recipes: () => ({recipes: campaignRecipeListing()}),
+    recipes: () => ({recipes: campaignRecipeListing(), description: 'Each recipe’s description is in recipe_context.'}),
     recipe_lookup: call => this.recipeLookup(call),
     recipe_context: ({input, actor}) => recipeContextCall(this.store, actor, input),
   };
@@ -3729,6 +3764,30 @@ export class CampaignRunner {
       ...(redacted.length ? {redacted: redacted.slice(0, 50)} : {}),
     };
   }
+  /**
+   * get with topic receipts (r25-m5-engine): the receipt rows of the plan (`receiptRows`) at most 100 a page and within the view budget, continued by
+   * next_cursor, which is bound to the person, the plan's revision and the page size, as a step part's is. Nothing is stored or read from a provider.
+   */
+  private receiptsPage(actor: Actor, run: JsonObject, input: JsonObject): JsonObject {
+    const all = receiptRows(run),
+      limit = Number.isInteger(input.limit) ? Math.min(100, input.limit) : 100,
+      binding = cursorBinding(this.store, actor, {
+        action: 'get',
+        id: run.id,
+        topic: 'receipts',
+        revision: run.revision,
+        limit,
+      }),
+      from = decodeOffsetCursor(input.cursor, binding, 'receipts');
+    if (from > all.length) throw invalidCursor('receipts');
+    const rows = all.slice(from, from + limit),
+      head = {view: 'receipts', id: run.id, revision: run.revision, receipts_total: all.length};
+    const next = (): JsonObject =>
+      from + rows.length < all.length ? {next_cursor: encodeOffsetCursor(binding, from + rows.length)} : {};
+    while (rows.length > 1 && Buffer.byteLength(JSON.stringify({...head, rows, ...next()})) > planViewBudget)
+      rows.pop();
+    return {...head, rows, ...next()};
+  }
   /** get: one plan, compact or in full, or one of its steps, with the execution journal. */
   private getPlan({input, actor}: CampaignCall): JsonObject {
     const run = this.owned(actor, input.id),
@@ -3788,6 +3847,9 @@ export class CampaignRunner {
       }
       return {...header, ...stepView(run, step, journal([step]))};
     }
+    // r25-m5-engine: one row per operation (topic receipts), and the rest of a plan whose rows do not fit its view (the steps_cursor it returned).
+    if (input.topic === 'receipts') return this.receiptsPage(actor, run, input);
+    if (typeof input.cursor === 'string') return stepsPage(run, input.cursor);
     // A background run's state comes from its job (MED-03 B): queued, running, complete or failed.
     const background = backgroundRunView(this.store, actor.tenantId, run),
       running = background ? {background} : {},
@@ -3859,11 +3921,13 @@ export class CampaignRunner {
       allOrNothing = providerHooks(input.gateway)?.campaign?.clone?.allOrNothing,
       // Where the provider's clone can choose what to copy, that is offered beside dropping steps (round 2, the lead 2026-11-20).
       shrink = providerHooks(input.gateway)?.campaign?.clone?.shrinkAdvice;
-    if (changed.steps.length > 50 && (!allOrNothing || input.atomic === false))
+    if (changed.steps.length > maxPlanSteps && (!allOrNothing || input.atomic === false))
       bad(
         'The clone has ' +
           changed.steps.length +
-          ' steps; a plan holds at most 50. Leave some out with changes.drop' +
+          ' steps; a plan holds at most ' +
+          maxPlanSteps +
+          '. Leave some out with changes.drop' +
           (shrink ? ', or ' + shrink : '') +
           '.',
         'CLONE_SOURCE_TOO_LARGE',
@@ -3939,9 +4003,15 @@ export class CampaignRunner {
       variables = {...(profile?.variables ?? {}), ...(input.variables ?? {}), profile: profile ?? {}};
     noSecrets(variables);
     const raw = input.steps ?? profile?.templates?.[input.template];
-    if (!Array.isArray(raw) || !raw.length || raw.length > 50)
-      refuse('Provide 1–50 explicit steps, or choose an approved saved template.');
-    const steps = origin ? structuredClone(raw) : substitute(raw, variables),
+    if (!Array.isArray(raw) || !raw.length || raw.length > maxPlanSteps)
+      refuse('Provide 1–' + maxPlanSteps + ' explicit steps, or choose an approved saved template.', {
+        field: 'steps',
+        steps: Array.isArray(raw) ? raw.length : 0,
+        limit: maxPlanSteps,
+      });
+    // r25-m5-engine: a foreach step becomes one literal step per entry here, before any step is checked or saved.
+    const expanded = expandForeach(raw, refuse),
+      steps = origin ? structuredClone(expanded) : substitute(expanded, variables),
       seen = new Set<string>();
     // A gateway a step wrote inside its arguments is read as the step's own (R2.5 field fix, call shape, item 4), and the response says
     // so. Then the defaults are written into the steps that leave them out, before any step is checked: each step is the step it
@@ -4583,7 +4653,7 @@ export class CampaignRunner {
             id: run.id,
             review_id: next.review_id,
             idempotency_key: next.review_id,
-            confirmed: true,
+            ...confirmedFor(next.review?.execute_requirements),
           },
         },
       };
@@ -4604,7 +4674,7 @@ export class CampaignRunner {
               id: run.id,
               review_id: next.review_id,
               idempotency_key: next.review_id,
-              confirmed: true,
+              ...confirmedFor(next.review.execute_requirements),
             },
           },
         }
@@ -4849,7 +4919,7 @@ export class CampaignRunner {
           id: run.id,
           review_id: review.review_id,
           idempotency_key: review.idempotency_key,
-          confirmed: true,
+          ...confirmedFor(review.execute_requirements),
         },
         ...(review.execute_requirements?.spend_change_confirmed === true ||
         review.execute_requirements?.cap_override_confirmed === true ||

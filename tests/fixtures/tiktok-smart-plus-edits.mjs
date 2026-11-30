@@ -344,8 +344,11 @@ export function editsWorld({now = Date.now()} = {}) {
     // The published Instant Forms of the advertiser, read when an ad names a form.
     if (method === 'GET' && path === '/v1.3/page/get/')
       return ok({
-        list: [{page_id: '7700149', status: 'PUBLISHED', title: 'Form'}],
-        page_info: {page: 1, page_size: Number(q('page_size')), total_number: 1, total_page: 1},
+        list: [
+          {page_id: '7700149', status: 'PUBLISHED', title: 'Form'},
+          {page_id: '7700150', status: 'PUBLISHED', title: 'Another form'},
+        ],
+        page_info: {page: 1, page_size: Number(q('page_size')), total_number: 2, total_page: 1},
       });
     if (method === 'POST' && path === '/v1.3/smart_plus/ad/create/') {
       const b = JSON.parse(init.body);
@@ -374,6 +377,7 @@ export function editsWorld({now = Date.now()} = {}) {
       if (b.ad_name !== undefined) a.ad_name = b.ad_name;
       if (b.creative_list) a.creative_list = stored(b.creative_list);
       if (b.landing_page_url_list) a.landing_page_url_list = b.landing_page_url_list;
+      if (b.page_list) a.page_list = b.page_list;
       if (b.ad_configuration) {
         const next = structuredClone(b.ad_configuration);
         if (behaviour.pixel === 'dropped' && next.tracking_info?.tracking_pixel_id !== undefined)

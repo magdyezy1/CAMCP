@@ -18,6 +18,12 @@ import {dv360Scope, missingScopes, providerGrant, requirementScopes, type ScopeR
  */
 export {readinessBinding, readinessLifetimeMs} from './readiness.js';
 
+/** The three creates of every Upgraded Smart+ pack, named once: five packs list them, and the architecture ratchet counts each literal (r25-m4b-smartlead). */
+const tiktokSmartPlusCreates = [
+  'tiktok_smart_plus_campaign_create',
+  'tiktok_smart_plus_adgroup_create',
+  'tiktok_smart_plus_ad_create',
+];
 export const recipeDependencies: Record<string, JsonObject> = {
   snapchat_lead_generation: {
     objective: 'lead_generation',
@@ -90,7 +96,7 @@ export const recipeDependencies: Record<string, JsonObject> = {
       'location_targeting',
       'automatic_traffic_bidding',
     ],
-    actions: ['tiktok_smart_plus_campaign_create', 'tiktok_smart_plus_adgroup_create', 'tiktok_smart_plus_ad_create'],
+    actions: tiktokSmartPlusCreates,
     effects:
       'Creates a DISABLE Upgraded Smart+ website campaign with one daily budget, an ENABLE click or landing page view ad group and an ENABLE Spark Ad under it. Identity, post and CTA portfolio are read before creation; ad review and objective acceptance remain unverified. Activation is one reviewed change of the campaign.',
   },
@@ -107,7 +113,7 @@ export const recipeDependencies: Record<string, JsonObject> = {
       'conversion_event_delivery',
       'automatic_conversion_bidding',
     ],
-    actions: ['tiktok_smart_plus_campaign_create', 'tiktok_smart_plus_adgroup_create', 'tiktok_smart_plus_ad_create'],
+    actions: tiktokSmartPlusCreates,
     effects:
       'Creates a DISABLE Upgraded Smart+ website campaign with one daily budget, an ENABLE ad group optimizing a purchase event of the selected pixel and an ENABLE Spark Ad under it. Pixel access does not establish event delivery. Activation is one reviewed change of the campaign.',
   },
@@ -148,9 +154,46 @@ export const recipeDependencies: Record<string, JsonObject> = {
       'conversion_event_delivery',
       'automatic_search_bidding',
     ],
-    actions: ['tiktok_smart_plus_campaign_create', 'tiktok_smart_plus_adgroup_create', 'tiktok_smart_plus_ad_create'],
+    actions: tiktokSmartPlusCreates,
     effects:
       'Creates a DISABLE Upgraded Smart+ Search campaign with no budget of its own, an ENABLE keyword ad group with one daily budget and an ENABLE Spark Ad under it. Smart+ Search is allowlist-only. Activation is one reviewed change of the campaign.',
+  },
+  // R2.5 M4b (package r25-m4b-smartlead): the Smart+ Instant Form lead generation pack (src/tiktok-smart-plus-recipe.ts). Preflight reads the
+  // identity, post, CTA portfolio and the published form.
+  tiktok_smart_plus_instant_form: {
+    objective: 'lead_generation',
+    objects: [
+      'tiktok_spark_identity',
+      'existing_tiktok_post',
+      'dynamic_cta_portfolio',
+      'published_instant_form',
+      'lead_form_policy_acceptance',
+      'account_currency',
+      'location_targeting',
+      'automatic_lead_bidding',
+    ],
+    actions: tiktokSmartPlusCreates,
+    effects:
+      'Creates a DISABLE Upgraded Smart+ lead generation campaign with one daily budget, an ENABLE Instant Form ad group and an ENABLE Spark Ad with your published form under it. Identity, post, CTA portfolio and form are read before creation; form policy acceptance, ad review and objective acceptance remain unverified. Activation is one reviewed change of the campaign.',
+  },
+  // The Lead Search pack (package r25-m4b-smartlead, matrix C9): the Instant Form pack with a Search campaign and keywords; its allowlist is TikTok's to decide.
+  tiktok_smart_plus_instant_form_search: {
+    objective: 'search_acquisition',
+    objects: [
+      'tiktok_spark_identity',
+      'existing_tiktok_post',
+      'dynamic_cta_portfolio',
+      'published_instant_form',
+      'lead_form_policy_acceptance',
+      'account_currency',
+      'location_targeting',
+      'search_keywords',
+      'smart_plus_search_allowlist',
+      'automatic_lead_bidding',
+    ],
+    actions: tiktokSmartPlusCreates,
+    effects:
+      'Creates a DISABLE Upgraded Smart+ lead generation Search campaign with no budget of its own, an ENABLE keyword Instant Form ad group with one daily budget and an ENABLE Spark Ad with your published form under it. Smart+ Search is allowlist-only. Activation is one reviewed change of the campaign.',
   },
   meta_website_traffic: {
     objective: 'website_traffic',

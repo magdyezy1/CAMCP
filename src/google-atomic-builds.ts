@@ -12,6 +12,7 @@ import type {
 import type {TransportResult} from './transport.js';
 import type {CompiledRequest, JsonObject} from './types.js';
 import {snake} from './write-common.js';
+import {googleBatch} from './google-batched-reads.js';
 import {currencyText, minimumUnitMicros} from './budget-units.js';
 import {googleRejectionIsNonApplied} from './google-write-rejection.js';
 import {
@@ -878,20 +879,23 @@ export function googleAtomicVerification(
       // google-ads-adapter.ts), and what else Google lists is reported in the check, not compared.
       automation = op.type.kind === 'campaigns' ? automationSent(sent.asset_automation_settings) : undefined,
       {asset_automation_settings: _list, ...withoutList} = sent;
+    const read = search(
+      classify,
+      plan,
+      'SELECT ' +
+        fields.join(', ') +
+        ' FROM ' +
+        op.type.resource +
+        ' WHERE ' +
+        op.type.resource +
+        ".resource_name IN ('" +
+        id +
+        "')",
+    );
     return {
-      read: search(
-        classify,
-        plan,
-        'SELECT ' +
-          fields.join(', ') +
-          ' FROM ' +
-          op.type.resource +
-          ' WHERE ' +
-          op.type.resource +
-          ".resource_name IN ('" +
-          id +
-          "')",
-      ),
+      read,
+      // The resources of one type are read back together, each judged on its own row (R2.5 M5, r25-m5-readbacks, L2-11).
+      batch: googleBatch(read, id),
       expected: automation ? {...withoutList, amcp_asset_automation: Object.fromEntries(automation)} : sent,
       id,
       ...(automation
