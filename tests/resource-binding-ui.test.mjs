@@ -201,3 +201,17 @@ test('Remove asks first, then deletes exactly that binding', async () => {
     },
   );
 });
+
+test('a member who is not an administrator sees the bindings without Bind or Remove; a failed load says so; Remove names its row (review S4)', () => {
+  const f = fixture(),
+    rows = [{account_id: '123', bc_id: '9001', catalog_id: '5001', origin: 'administrator'}];
+  const admin = manage(f, rows);
+  assert.match(admin, /aria-label="Remove the binding of 123 \/ 9001 \/ 5001"/);
+  assert.match(admin, /data-save-binding/);
+  const g = fixture();
+  g.run('session.administrator=false');
+  const member = manage(g, rows);
+  assert.match(member, /9001/);
+  assert.doesNotMatch(member, /data-save-binding|data-remove-binding/);
+  assert.match(manage(fixture(), null), /The bindings could not be loaded/);
+});

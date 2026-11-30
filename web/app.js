@@ -1143,9 +1143,12 @@ function reportJobPanel(c) {
  */
 function resourceBindingPanel(c) {
   if (!c.resourceBindings) return '';
-  const rows = resourceBindings[c.id];
-  const bindings = Array.isArray(rows) ? rows : [];
-  return html`<section class="panel consent-panel"><h3>${uiText('Business Center and catalog access')}</h3><p>${uiText('AMCP reads and changes a catalog only inside a Business Center and catalog you bind here for one advertiser of this login. A catalog AMCP creates is bound by its receipt. Binding changes nothing at the provider.')}</p>${bindings.length ? html`<table class="asset-table"><thead><tr><th scope="col">${uiText('Advertiser')}</th><th scope="col">${uiText('Business Center')}</th><th scope="col">${uiText('Catalog')}</th><th scope="col">${uiText('Bound by')}</th><th scope="col"></th></tr></thead><tbody>${bindings.map(b => html`<tr><td>${b.account_id}</td><td>${b.bc_id}</td><td>${b.catalog_id || uiText('Whole Business Center')}</td><td>${b.origin === 'receipt' ? uiText('Created by AMCP') : uiText('Administrator')}</td><td><button class="button quiet small" data-remove-binding="${b.account_id}|${b.bc_id}|${b.catalog_id}">${uiText('Remove')}</button></td></tr>`)}</tbody></table>` : html`<p class="muted">${uiText('Nothing is bound yet.')}</p>`}<div class="login-identity"><label for="binding-account">${uiText('Advertiser')}</label><div class="copy-row"><input id="binding-account" type="text" maxlength="40" value="${c.accounts[0] ?? ''}" autocomplete="off"></div><label for="binding-bc">${uiText('Business Center ID')}</label><div class="copy-row"><input id="binding-bc" type="text" maxlength="40" autocomplete="off"></div><label for="binding-catalog">${uiText('Catalog ID (optional)')}</label><div class="copy-row"><input id="binding-catalog" type="text" maxlength="40" autocomplete="off"><button class="button small" data-save-binding="1">${uiText('Bind')}</button></div></div></section>`;
+  const rows = resourceBindings[c.id],
+    failed = rows === null,
+    bindings = Array.isArray(rows) ? rows : [],
+    // Binding and removing are an administrator's (the routes refuse the others), so a member sees the list only.
+    admin = session.administrator === true;
+  return html`<section class="panel consent-panel"><h3>${uiText('Business Center and catalog access')}</h3><p>${uiText('AMCP reads and changes a catalog only inside a Business Center and catalog you bind here for one advertiser of this login. A catalog AMCP creates is bound by its receipt. Binding changes nothing at the provider.')}</p>${bindings.length ? html`<table class="asset-table"><thead><tr><th scope="col">${uiText('Advertiser')}</th><th scope="col">${uiText('Business Center')}</th><th scope="col">${uiText('Catalog')}</th><th scope="col">${uiText('Bound by')}</th><th scope="col"></th></tr></thead><tbody>${bindings.map(b => html`<tr><td>${b.account_id}</td><td>${b.bc_id}</td><td>${b.catalog_id || uiText('Whole Business Center')}</td><td>${b.origin === 'receipt' ? uiText('Created by AMCP') : uiText('Administrator')}</td><td>${admin ? html`<button class="button quiet small" data-remove-binding="${b.account_id}|${b.bc_id}|${b.catalog_id}" aria-label="${uiText('Remove the binding of {id}', {id: b.account_id + ' / ' + b.bc_id + (b.catalog_id ? ' / ' + b.catalog_id : '')})}">${uiText('Remove')}</button>` : ''}</td></tr>`)}</tbody></table>` : html`<p class="muted">${failed ? uiText('The bindings could not be loaded. Reopen this window to try again.') : uiText('Nothing is bound yet.')}</p>`}${admin ? html`<div class="login-identity"><label for="binding-account">${uiText('Advertiser')}</label><div class="copy-row"><input id="binding-account" type="text" maxlength="40" value="${c.accounts[0] ?? ''}" autocomplete="off"></div><label for="binding-bc">${uiText('Business Center ID')}</label><div class="copy-row"><input id="binding-bc" type="text" maxlength="40" autocomplete="off"></div><label for="binding-catalog">${uiText('Catalog ID (optional)')}</label><div class="copy-row"><input id="binding-catalog" type="text" maxlength="40" autocomplete="off"><button class="button small" data-save-binding="1">${uiText('Bind')}</button></div></div>` : ''}</section>`;
 }
 async function loadResourceBindings(connectionId) {
   const c = platforms.flatMap(p => p.connections).find(x => x.id === connectionId);
@@ -1155,7 +1158,7 @@ async function loadResourceBindings(connectionId) {
       await api('/api/connections/' + encodeURIComponent(connectionId) + '/resource-bindings')
     ).bindings;
   } catch {
-    resourceBindings[connectionId] = [];
+    resourceBindings[connectionId] = null;
   }
   if ($('#manage-dialog').open && currentConnection === connectionId) renderManage();
 }

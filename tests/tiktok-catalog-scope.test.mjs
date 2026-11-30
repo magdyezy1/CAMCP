@@ -140,3 +140,22 @@ test('refused: no session, no CSRF, another advertiser, a bad ID, and a login th
     await s.close();
   }
 });
+
+test('refused: a cross-origin change, and a login of no workspace of this session (review S3-10)', async () => {
+  const s = await site();
+  try {
+    const body = {account_id: account, bc_id: '9001'};
+    const cross = await s.request(route, 'PUT', body, {...s.session, Origin: 'https://evil.example'});
+    assert.equal(cross.status, 403);
+    const unknown = await s.request(
+      '/api/connections/00000000-0000-4000-8000-000000000000/resource-bindings',
+      'PUT',
+      body,
+      s.session,
+    );
+    assert.equal(unknown.status, 404);
+    assert.equal(s.audit('tiktok_catalog_bound').length, 0);
+  } finally {
+    await s.close();
+  }
+});

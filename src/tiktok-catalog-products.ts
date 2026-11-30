@@ -32,8 +32,8 @@ import {sha256, stable} from './security.js';
  *    `listing_ids` 10,000) and an optional `feed_id`; the answer is `data.feed_log_id`.
  *  - get-the-product-handling-log: GET /catalog/product/log/ `feed_log_id` -> `data.product_feed_log.process_status`
  *    (WAITING, PROCESSING, SUCCESS, FAILED) and the add, update, delete, error and warning counts.
- * Every write is asynchronous: its outcome is the handling log, read again by the check read (Q2). The review keeps the IDs
- * and a digest of the products, never their bodies (image URLs can be signed). Product fields are the page's: the product
+ * Every write is asynchronous: its outcome is the handling log, read again by the check read (Q2). The review's impact keeps the IDs
+ * and a digest of the products, not their fields; the audit rows still hold the request itself, with its signature parameters redacted (review S3-6, left open). Product fields are the page's: the product
  * object may carry only the field names TikTok's pages list, and one identifier. Left out (names not read on a page, or
  * not documented): the generic and online-to-offline catalogs' product fields, and the flight identifier of an upload.
  * The 5,000 limit is the page's E-commerce figure, applied to every type as the only documented number.
@@ -169,7 +169,7 @@ const summary = (b: JsonObject, ids: string[]) => ({
   identifiers: ids.slice(0, 20),
   more: Math.max(ids.length - 20, 0),
   digest: sha256(stable(b.products)),
-  note: 'The review keeps the identifiers and a digest of the products, not their fields.',
+  note: 'The impact keeps the identifiers and a digest of the products, not their fields; the exact request below holds them.',
 });
 const readsFor = (b: JsonObject, ids: string[]) => [
   {role: 'catalog', ctx: ctx(b)},
