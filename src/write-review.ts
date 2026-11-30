@@ -304,6 +304,18 @@ const reviewedPrepare = (plan: CompiledRequest, state: unknown[]) => {
   return {request: request.value, before_state: before.value.before_state, ...(redacted.length ? {redacted} : {})};
 };
 
+/**
+ * What a prepare answer's `request` block says of confirmation (R2.5 M5, H-LIVE-1): the compiled plan marks every change `requiresConfirmation: true` (it is
+ * frozen and fingerprinted so, and the native tool's own preview keeps it), which under ask_mode `never` read as an ask while `execute_requirements` asked for
+ * nothing. The shown block follows the same resolved answer as `confirmation_required` (the ask_mode's `confirmed` or a listed acknowledgement floor), so what
+ * an AI client is told to act on agrees everywhere. The plan, its fingerprint and the stored review are untouched.
+ */
+const askAware = <T extends {request: unknown}>(shown: T, asked: boolean): T => {
+  const request = shown.request as Record<string, unknown> | null;
+  return request && typeof request === 'object' && 'requiresConfirmation' in request
+    ? {...shown, request: {...request, requiresConfirmation: asked}}
+    : shown;
+};
 export const writeTool = {
   name: 'amcp_write',
   description:
@@ -1580,7 +1592,7 @@ export class WriteReviewService {
       review_id: reviewId,
       idempotency_key: reviewId,
       expires_at: new Date(expiresAt).toISOString(),
-      ...reviewedPrepare(plan, state),
+      ...askAware(reviewedPrepare(plan, state), requirements.confirmed === true || acknowledgements.length > 0),
       contract_evidence: executionEvidence(plan, evidence),
       spend_policy: spendPolicy,
       state_hash: stateHash,
