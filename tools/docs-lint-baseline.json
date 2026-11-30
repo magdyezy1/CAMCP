@@ -670,10 +670,16 @@
       "raised": [
         "reference_words 167810 → 167998"
       ]
+    },
+    {
+      "reason": "r25-m5-planapproval: one website approval per plan and caps at preflight documented in WRITE-OPERATIONS (294 words)",
+      "raised": [
+        "reference_words 167998 → 168292"
+      ]
     }
   ],
   "totals": {
-    "reference_words": 167998
+    "reference_words": 168292
   },
   "pages": {
     "docs/DEPLOY-RAILWAY.md": {
