@@ -888,7 +888,9 @@ test('WRT-09: run stops at a plan step that needs a website approval, names its 
     assert.equal(ran.data.run.stopped, 'needs_website_approval', JSON.stringify(ran.data.run));
     assert.equal(f.writes.length, 1, 'the campaign, which changes no spending, ran; the ad squad was not sent');
     const step = f.store.document('snap-plan', 'campaign_run', id).steps.find(s => s.id === 'squad_1');
-    assert.equal(ran.data.run.website_path, '/operations?approve=' + step.review_id);
+    // r25-m5-planapproval: the plan's first spend step stops once for the plan's one website approval (the plan page); the step's own page still
+    // approves just that step, as below (a person who approves a step on its own page is not asked again for it).
+    assert.equal(ran.data.run.website_path, '/campaigns?id=' + id);
     assert.equal(ran.data.run.next_call.arguments.action, 'run');
     const view = approvalView(f.store, snapAdmin, step.review_id);
     approveReview(f.store, snapAdmin, step.review_id, {fingerprint: view.fingerprint, confirmed: true});

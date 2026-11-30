@@ -13,8 +13,15 @@ import {
 } from './search-exclusion-plan.js';
 import {expandTemplate as substitute} from './client-playbooks.js';
 import {assertAccountWrite} from './write-access.js';
-import {workspaceOwner} from './spend-policy.js';
-import {askModeFill, askModes, reviewApprovalPolicy, type AskMode} from './write-approval.js';
+import {assertTwoStepSession, workspaceOwner} from './spend-policy.js';
+import {
+  askModeFill,
+  askModes,
+  currentWebsiteApproval,
+  hasOwnWebsiteApproval,
+  reviewApprovalPolicy,
+  type AskMode,
+} from './write-approval.js';
 import {normalizeAccount} from './scope.js';
 import {
   assertRecipeDraftCurrent,
@@ -93,6 +100,7 @@ import {
   approvalSpends,
   approvalStep,
   approvalSummary,
+  destructiveStepIds,
   type AccountDisplay,
   type StepEffectEntry,
 } from './plan-approval.js';
@@ -1215,6 +1223,12 @@ interface PlanCall extends ToolContext {
 interface StepCall extends PlanCall {
   readonly next: JsonObject;
 }
+/** The steps a website approval of a plan covers, by class, and the strictest approval mode among the accounts that ask for one (r25-m5-planapproval). */
+interface WebsiteFacts {
+  mode: string;
+  spend_steps: string[];
+  destructive_steps: string[];
+}
 export class CampaignRunner {
   /**
    * The origin of a create that create_from_recipe or clone builds, keyed by that exact input object, so tool input
@@ -1909,7 +1923,8 @@ export class CampaignRunner {
    * `approval_summary` answers as a read, so that a client can show a person what they approve without calling an action that records.
    */
   private approve(input: JsonObject, actor: Actor, run: JsonObject): JsonObject {
-    const {summary, spending, checker, step} = this.approvalFacts(actor, run);
+    const facts = this.approvalFacts(actor, run),
+      {summary, spending, checker, step} = facts;
     if (input.confirmed !== true) return this.approvalPreview(input, run, summary, spending, checker, step);
     const distinct = distinctApproverCall(run);
     if (input.plan_hash !== run.plan_hash)
@@ -1938,15 +1953,22 @@ export class CampaignRunner {
     const given = input.spend_change_confirmed === true,
       shown: string[] | undefined = Array.isArray(summary.spend_steps) ? summary.spend_steps : undefined,
       covered = shown ? (given ? shown : []) : undefined;
-    run.approval = {
-      plan_hash: run.plan_hash,
-      summary_hash: summary.summary_hash,
-      by: actor.userId,
-      principal: principalOf(actor),
-      at: Date.now(),
-      spend_change_confirmed: given,
-      ...(shown ? {spend_steps: covered, spend_effect_steps: shown} : {}),
-    };
+    // A person's website approval of a plan whose accounts ask a member to approve spending (r25-m5-planapproval, owner Q3): recorded beside the
+    // plan's approval, never in place of an AI client's current one, which keeps its runner approved.
+    const website = this.recordWebsiteApproval(actor, run, summary, facts.website, given),
+      held = run.approval,
+      keepsAnother =
+        !!website && held?.plan_hash === run.plan_hash && Date.now() - held.at <= 86400000 && held.by !== actor.userId;
+    if (!keepsAnother)
+      run.approval = {
+        plan_hash: run.plan_hash,
+        summary_hash: summary.summary_hash,
+        by: actor.userId,
+        principal: principalOf(actor),
+        at: Date.now(),
+        spend_change_confirmed: given,
+        ...(shown ? {spend_steps: covered, spend_effect_steps: shown} : {}),
+      };
     audit(this.store, actor, 'campaign_plan_approved', {
       id: run.id,
       plan_hash: run.plan_hash,
@@ -1968,6 +1990,14 @@ export class CampaignRunner {
         by: actor.userId,
         spend_change_confirmed: run.approval.spend_change_confirmed,
         ...(covered ? {spend_steps: covered} : {}),
+        ...(website
+          ? {
+              website_approved: {
+                spend_steps: website.spend_steps.length,
+                destructive_steps: website.destructive_steps.length,
+              },
+            }
+          : {}),
       },
       next_call: {tool: 'amcp_campaign', arguments: {action: 'run', id: run.id}},
     });
@@ -1979,9 +2009,23 @@ export class CampaignRunner {
   private approvalFacts(actor: Actor, run: JsonObject) {
     const effects = this.spendEffectsOf(run),
       accounts = this.accountsOf(actor, run),
-      summary = approvalSummary(run, effects, accounts);
+      hashed = approvalSummary(run, effects, accounts),
+      website = this.websiteGoverned(actor, run, hashed, effects),
+      // What a website approval of this plan covers is shown beside the summary and no part of its hash: the policy is the owner's to change.
+      summary = website
+        ? {
+            ...hashed,
+            website_approval: {
+              required: true,
+              mode: website.mode,
+              covers: {spend_steps: website.spend_steps.length, destructive_steps: website.destructive_steps.length},
+              not_covered: ['cap_override'],
+            },
+          }
+        : hashed;
     return {
       summary,
+      website,
       spending: approvalSpends(summary),
       // Maker-checker (CMP-05, owner policy, off by default): a plan that changes spending or activates a launch is
       // approved by someone other than its owner. It reads the money fields, as it always has: the spend effects widen what the
@@ -1990,6 +2034,81 @@ export class CampaignRunner {
       // One step's fields and rows, from the same effects (r25-approval-fields).
       step: (stepId: string) => approvalStep(run, stepId, effects, accounts),
     };
+  }
+  /**
+   * The steps of a plan whose accounts ask a member to approve spending on the website (r25-m5-planapproval): the account's ask_mode is `spending` and its
+   * approval_mode is not `assistant_ack`. `spend_steps` and `destructive_steps` are those of them the summary shows as spending or deleting: what one website
+   * approval of the plan covers. Undefined when no step is governed or none of them spends or deletes (nothing for a website approval to cover).
+   */
+  private websiteGoverned(
+    actor: Actor,
+    run: JsonObject,
+    summary: JsonObject,
+    effects: ReadonlyMap<string, StepEffectEntry> | undefined,
+  ): WebsiteFacts | undefined {
+    const policies = new Map<string, ReturnType<typeof reviewApprovalPolicy>>(),
+      governed = new Set<string>();
+    let mode = 'website_approval';
+    for (const s of run.steps) {
+      if (s.kind !== 'write') continue;
+      const key = accountKey(s.gateway, s.account_id);
+      if (!policies.has(key))
+        policies.set(key, reviewApprovalPolicy(this.store, actor.tenantId, s.gateway, String(s.account_id ?? '')));
+      const p = policies.get(key)!;
+      if (p.ask_mode !== 'spending' || p.approval_mode === 'assistant_ack') continue;
+      governed.add(s.id);
+      if (p.approval_mode === 'distinct_approver') mode = 'distinct_approver';
+    }
+    if (!governed.size) return undefined;
+    const spend: string[] = (Array.isArray(summary.spend_steps) ? summary.spend_steps : []).filter((id: string) =>
+        governed.has(id),
+      ),
+      destructive = destructiveStepIds(run, effects).filter(id => governed.has(id));
+    return spend.length || destructive.length ? {mode, spend_steps: spend, destructive_steps: destructive} : undefined;
+  }
+  /**
+   * Records a person's website approval of the plan (r25-m5-planapproval, owner Q3) when a website session approves a plan that needs one: the session is
+   * the website's (`signedInAt`, set only for a signed-in session; an MCP credential never carries it) and meets the workspace's two-step rule. It binds the
+   * plan_hash and the summary_hash shown, the approver and the steps it covers by class (spend only when the person gave spend_change_confirmed). A current
+   * approval by the owner is not replaced by a member's. Audited. Undefined where nothing is recorded.
+   */
+  private recordWebsiteApproval(
+    actor: Actor,
+    run: JsonObject,
+    summary: JsonObject,
+    website: WebsiteFacts | undefined,
+    spendGiven: boolean,
+  ): {spend_steps: string[]; destructive_steps: string[]} | undefined {
+    if (!website || typeof actor.signedInAt !== 'number') return undefined;
+    try {
+      assertTwoStepSession(actor, 'approve_review');
+    } catch {
+      return undefined;
+    }
+    const owner = workspaceOwner(this.store, actor),
+      held = currentWebsiteApproval(run);
+    if (held && held.approver_is_owner === true && !owner) return undefined;
+    run.website_approval = {
+      plan_hash: run.plan_hash,
+      summary_hash: summary.summary_hash,
+      approver: actor.userId,
+      approver_principal: principalOf(actor),
+      approver_is_owner: owner,
+      approved_at: Date.now(),
+      spend_steps: spendGiven ? website.spend_steps : [],
+      destructive_steps: website.destructive_steps,
+    };
+    audit(this.store, actor, 'campaign_plan_website_approved', {
+      id: run.id,
+      plan_hash: run.plan_hash,
+      summary_hash: summary.summary_hash,
+      approver: principalOf(actor),
+      approver_is_owner: owner,
+      mode: website.mode,
+      spend_steps: run.website_approval.spend_steps.length,
+      destructive_steps: website.destructive_steps.length,
+    });
+    return run.website_approval;
   }
   /**
    * What approve answers without `confirmed`, and approval_summary answers as a read (R2.5 field3, AMCP-07): the plan's summary and the call that
@@ -2341,6 +2460,8 @@ export class CampaignRunner {
     // R25 M1 (L5-04): the last execute of this call that a refusal of the state check sent back to pending. In a push of
     // independent uploads the other uploads move first, and the run stops with it once nothing else can.
     let refusedHere: JsonObject | undefined;
+    // The steps a website approval of the plan would cover (r25-m5-planapproval), worked out once, when the first step to execute asks.
+    let website: WebsiteFacts | false | undefined;
     for (let i = 0; i < run.steps.length * 3 + 3; i++) {
       const current = this.owned(actor, run.id),
         elapsed = Date.now() - started,
@@ -2510,6 +2631,26 @@ export class CampaignRunner {
             },
           },
         });
+      // r25-m5-planapproval (owner Q3): a plan whose accounts ask a member to approve spending stops ONCE for the plan's one website approval, before the
+      // first step it covers, instead of at every such step's own page. With the approval in place the step's own execute-time check reads it; a step the
+      // approval does not cover (its class, a cap, its approver) still stops at its own page, below.
+      if (!resume) {
+        website ??= this.approvalFacts(actor, current).website ?? false;
+        if (
+          website &&
+          (website.spend_steps.includes(prepared.step_id) || website.destructive_steps.includes(prepared.step_id)) &&
+          !currentWebsiteApproval(current) &&
+          !hasOwnWebsiteApproval(this.store, actor.tenantId, prepared.review.review_id)
+        )
+          return stop(prepared, 'needs_website_approval', {
+            reason:
+              'Step ' +
+              prepared.step_id +
+              ' is covered by the plan’s one website approval, which this plan does not hold yet (a day at most, bound to the plan as it is). A signed-in member approves the plan on its page (website_path); then run continues it. Nothing was sent.',
+            website_path: '/campaigns?id=' + encodeURIComponent(String(run.id)),
+            next_call: {tool: 'amcp_campaign', arguments: {action: 'run', id: run.id}},
+          });
+      }
       const execute: JsonObject = this.approved({
         action: 'execute_next',
         id: run.id,

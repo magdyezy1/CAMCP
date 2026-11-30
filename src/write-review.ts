@@ -1714,6 +1714,7 @@ export class WriteReviewService {
         approver: approved.approver,
         approver_is_owner: approved.approver_is_owner === true,
         approved_at: approved.approved_at,
+        ...(approved.plan_id ? {covered_by_plan: approved.plan_id} : {}),
         actor: actor.userId,
       });
     // A personal-data review kept only counts and a digest: the people come again, hashed again in memory, and must be
