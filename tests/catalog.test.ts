@@ -45,7 +45,46 @@ test('gateway help preserves every captured field and only declared DV360, X and
         assert.match(tool.inputSchema.properties[key].description, /v23/, key);
         schema.properties[key].description = tool.inputSchema.properties[key].description;
       }
-    // LinkedIn states its reviewed version window in the api_version description (PRV-02, src/linkedin-version.ts).
+    // ...and declares exactly these seven common arguments (owner friction F7a, approved 2026-11-30); any other addition still fails the deepEqual below.
+    if (tool.name === 'google_ads_native_action') {
+      const declared = {
+        connection_id: {type: 'string', description: 'Optional Google Ads OAuth connection ID.'},
+        aggregate_pages: {type: 'boolean', default: false, description: 'Fetch additional list pages when true.'},
+        max_pages: {
+          type: 'integer',
+          minimum: 1,
+          maximum: 100,
+          default: 25,
+          description: 'Page cap for aggregate_pages.',
+        },
+        result_fields: {
+          type: 'array',
+          items: {type: 'string'},
+          description: 'Project MCP result records to these fields.',
+        },
+        fields: {
+          type: 'array',
+          items: {type: 'string'},
+          description: 'Alias for result_fields unless the action has a native fields parameter.',
+        },
+        max_items: {
+          type: 'integer',
+          minimum: 1,
+          maximum: 10000,
+          description: 'Cap returned arrays in the MCP result.',
+        },
+        compact: {
+          type: 'boolean',
+          default: false,
+          description: 'Remove null, empty string, and empty object values from the MCP result.',
+        },
+      };
+      for (const [key, value] of Object.entries(declared)) {
+        assert.deepEqual(schema.properties[key], value, key);
+        assert.equal(tool.inputSchema.properties[key], undefined, key);
+        delete schema.properties[key];
+      }
+    } // LinkedIn states its reviewed version window in the api_version description (PRV-02, src/linkedin-version.ts).
     if (tool.name === 'linkedin_native_action') {
       assert.match(schema.properties.api_version.description, /reviewed is accepted \(202609, 202611\)/);
       assert.equal(
