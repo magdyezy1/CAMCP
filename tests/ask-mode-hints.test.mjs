@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import {saveSpendPolicy} from '../dist/src/spend-policy.js';
 import {mediaNext} from '../dist/src/media-routing.js';
 import {Registry} from '../dist/src/catalog.js';
@@ -187,6 +188,29 @@ test('TikTok LIST_ACTIONS: upload actions are not Custom Conversions, and the cu
     every({category: 'Files'}).some(a => a.name === 'tiktok_file_image_ad_upload'),
     true,
   );
+});
+
+test('TikTok LIST_ACTIONS: the listing is the capture in every byte but the category of the records AMCP re-files, and only from Custom Conversions to Files', () => {
+  const introspection = new Introspection(new Registry()),
+    dir = '.mirror/RAW/tiktok_native_action/';
+  let moved = 0;
+  for (const name of fs.readdirSync(dir).filter(n => /^catalog-\d{4}\.json$/.test(n))) {
+    const capture = JSON.parse(fs.readFileSync(dir + name, 'utf8')),
+      observed = JSON.parse(capture.response.content[0].text).data,
+      listed = introspection.list('tiktok_native_action', capture.request.args, strictOptions);
+    assert.equal(listed.actions.length, observed.actions.length, name);
+    listed.actions.forEach((a, i) => {
+      const was = observed.actions[i];
+      if (a.category !== was.category) {
+        moved++;
+        assert.deepEqual([was.category, a.category], ['Custom Conversions', 'Files'], a.name);
+        assert.doesNotMatch(a.path, /\/custom_conversion\//, a.name);
+      }
+      assert.deepEqual({...a, category: 0}, {...was, category: 0}, a.name);
+    });
+    assert.deepEqual({...listed, actions: 0}, {...observed, actions: 0}, name);
+  }
+  assert.ok(moved >= 20, 'the capture holds about 22 such records, and ' + moved + ' were re-filed');
 });
 
 test('a media review names confirmed in its next call only when ask_mode asks for it', () => {

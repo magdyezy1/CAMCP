@@ -536,11 +536,18 @@ const tiktokContracts: ContractHooks = Object.freeze({
  * were listed there). The capture is left as it is; the classification is AMCP's, by route: only a /custom_conversion/ route is a custom conversion, and the
  * rest are Files, the category the capture gives the chunked file upload routes.
  */
+const refiled = (record: JsonObject): JsonObject =>
+  record.category !== 'Custom Conversions' || /^\/v1\.3\/custom_conversion\//.test(String(record.path ?? ''))
+    ? record
+    : {...record, category: 'Files'};
 const tiktokCatalog: CatalogHooks = Object.freeze({
-  action: (a: Action): Action =>
-    a.raw?.category !== 'Custom Conversions' || /^\/v1\.3\/custom_conversion\//.test(a.path ?? '')
-      ? a
-      : {...a, raw: {...a.raw, category: 'Files'}},
+  action: (a: Action): Action => {
+    const raw = refiled(a.raw);
+    return raw === a.raw ? a : {...a, raw};
+  },
+  // The captured pages and descriptions the capture verification and tests/catalog.test.ts replay, with the same correction.
+  capture: (data: JsonObject): JsonObject =>
+    Array.isArray(data.actions) ? {...data, actions: data.actions.map(refiled)} : refiled(data),
 });
 
 export const tiktokHooks: ProviderHooks = Object.freeze({

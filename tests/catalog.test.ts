@@ -6,7 +6,6 @@ import {Registry} from '../src/catalog.js';
 import {Introspection} from '../src/introspection.js';
 import {strictOptions} from '../src/service.js';
 import {currentCapture} from '../src/catalog-versions.js';
-import type {JsonObject} from '../src/types.js';
 const registry = new Registry(),
   introspection = new Introspection(registry);
 test('20 captured tools, Microsoft extension and 112 delegated schemas load and validate', () => {
@@ -65,19 +64,11 @@ test('strict full catalog pages match frozen live metadata', () => {
       const e = JSON.parse(fs.readFileSync(dir + '/' + name, 'utf8')),
         observed = JSON.parse(e.response.content[0].text).data;
       // Google Ads and Meta pages were captured at older versions and are listed at the version AMCP sends.
-      const expected = currentCapture(c.gateway, observed),
-        listed = introspection.list(c.gateway, e.request.args, strictOptions);
-      // r25-ask-mode-hints: TikTok's capture files its file, image, video and music actions under "Custom Conversions", and AMCP lists them under
-      // "Files" (src/tiktok-adapter.ts tiktokCatalog; tests/ask-mode-hints.test.mjs). The page is the capture's in every other byte: restoring
-      // the category of the records AMCP re-files, after checking each was moved from "Custom Conversions" to "Files" and no other, gives the capture.
-      if (c.gateway === 'tiktok_native_action')
-        listed.actions = (listed.actions as JsonObject[]).map((a, i) => {
-          const was = (expected.actions as JsonObject[])[i]!;
-          if (a.category !== was.category)
-            assert.deepEqual([was.category, a.category], ['Custom Conversions', 'Files'], String(a.name));
-          return {...a, category: was.category};
-        });
-      assert.deepEqual(listed, expected, c.gateway + '/' + name);
+      assert.deepEqual(
+        introspection.list(c.gateway, e.request.args, strictOptions),
+        currentCapture(c.gateway, observed),
+        c.gateway + '/' + name,
+      );
     }
   }
 });
