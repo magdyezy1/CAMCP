@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {at, googleReconcileFixture} from './helpers/google-reconcile-fixture.mjs';
+import {googleBudgetFixture} from './fixtures/google-budget-writes.mjs';
 import {saveSpendPolicy} from '../dist/src/spend-policy.js';
 
 /**
@@ -78,5 +79,22 @@ test('under every_change, the request block may say requiresConfirmation: true, 
     assert.equal(answer.data.request.requiresConfirmation, true);
   } finally {
     f.close?.();
+  }
+});
+
+// S2-2 (lead review): a group's parts say what the group asks. Two parts that each fit the daily cap alone, and together cross it, ask for
+// cap_override_confirmed under `never`; a part's block must not say false while the group will ask.
+test('under never, group parts show requiresConfirmation: true when the group asks for the cap acknowledgement', async () => {
+  const f = googleBudgetFixture();
+  try {
+    f.spendPolicy({ask_mode: 'never', max_daily_increase_native: 1400000000});
+    const review = await f.creates(30, 50000000);
+    assert.equal(review.success, true, JSON.stringify(review).slice(0, 600));
+    assert.equal(review.data.execute_requirements.cap_override_confirmed, true);
+    assert.equal(review.data.confirmation_required, true);
+    assert.equal(review.data.parts.length, 2);
+    for (const part of review.data.parts) assert.equal(part.request.requiresConfirmation, true);
+  } finally {
+    f.close();
   }
 });
