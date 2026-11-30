@@ -156,7 +156,11 @@ const obj = (v: unknown): v is JsonObject => !!v && typeof v === 'object' && !Ar
  */
 export function assignedAdvertisers(data: unknown): string[] | undefined {
   if (!obj(data)) return undefined;
-  const rows = Array.isArray(data.list) ? data.list : Array.isArray(data.advertiser_ids) ? data.advertiser_ids : undefined;
+  const rows = Array.isArray(data.list)
+    ? data.list
+    : Array.isArray(data.advertiser_ids)
+      ? data.advertiser_ids
+      : undefined;
   if (!rows) return undefined;
   const ids: string[] = [];
   for (const r of rows) {
@@ -253,12 +257,18 @@ async function verifyBcMembership(
       data = obj(envelope) && envelope.code === 0 && obj(envelope.data) ? envelope.data : undefined,
       ids = answer.status === 200 ? bcAdvertisers(data) : undefined;
     if (!ids)
-      denied('TikTok’s advertiser list of this Business Center could not be read, so AMCP does not create a catalog in it.', details);
+      denied(
+        'TikTok’s advertiser list of this Business Center could not be read, so AMCP does not create a catalog in it.',
+        details,
+      );
     if (ids.includes(String(read.accountId))) return;
     const pages = obj(data) && obj(data.page_info) ? data.page_info.total_page : undefined;
     if (!(typeof pages === 'number' && pages > page)) break;
   }
-  denied('TikTok does not list this advertiser in this Business Center, so AMCP does not create a catalog in it.', details);
+  denied(
+    'TikTok does not list this advertiser in this Business Center, so AMCP does not create a catalog in it.',
+    details,
+  );
 }
 /** The assignment re-read: read-only, built by verifyTiktokAssignment, and only for a catalog a provider assignment attached. */
 function authorizeAssignmentRead(p: CompiledRequest, c: Connection, account: string, store: Store): boolean {
@@ -430,7 +440,8 @@ export const tiktokCatalogBindingHooks: ResourceBindingHooks = {
         read_at: at,
       };
       repo.put(id, asJson(binding));
-      if (!existing) auditTiktokCatalogBinding(store, connection.tenantId, 'tiktok_catalog_bound', binding, binding.bound_by);
+      if (!existing)
+        auditTiktokCatalogBinding(store, connection.tenantId, 'tiktok_catalog_bound', binding, binding.bound_by);
     }
     if (!group.complete) return;
     for (const row of listTiktokCatalogBindings(store, connection)) {

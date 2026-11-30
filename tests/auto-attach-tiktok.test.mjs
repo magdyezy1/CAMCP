@@ -105,10 +105,10 @@ test('a catalog assigned to advertiser 111 and not to 222 is attached to 111 onl
     // A catalog assigned to several held advertisers is one asset for each; an advertiser the login does not hold gets none.
     const both = fixture({5001: ['111', '222', '999']});
     try {
-      assert.deepEqual(
-        (await discover(both)).assets.map(a => a.id + ' on ' + a.parentId).sort(),
-        ['5001 on 111', '5001 on 222'],
-      );
+      assert.deepEqual((await discover(both)).assets.map(a => a.id + ' on ' + a.parentId).sort(), [
+        '5001 on 111',
+        '5001 on 222',
+      ]);
     } finally {
       both.store.close();
     }
@@ -176,7 +176,10 @@ test('the catalog scope check accepts an assigned catalog, marks the request for
       readAt: Date.now(),
     });
     const read = plan('/v1.3/catalog/product/get/', {bc_id: '9001', catalog_id: '5001'}, '111');
-    assert.equal(authorizeTiktokCatalog(read, f.connection, '111', f.store, () => false), true);
+    assert.equal(
+      authorizeTiktokCatalog(read, f.connection, '111', f.store, () => false),
+      true,
+    );
     assert.deepEqual(read.tiktokCatalogAssignment, {bc_id: '9001', catalog_id: '5001'});
     const other = plan('/v1.3/catalog/product/get/', {bc_id: '9001', catalog_id: '5001'}, '222');
     assert.throws(
@@ -192,7 +195,10 @@ test('the catalog scope check accepts an assigned catalog, marks the request for
     // A request an administrator's binding admits carries no mark: it is not re-read.
     bindTiktokCatalog(f.store, {userId: 'admin'}, f.connection, {account_id: '111', bc_id: '9001', catalog_id: '5001'});
     const admin = plan('/v1.3/catalog/product/get/', {bc_id: '9001', catalog_id: '5001'}, '111');
-    assert.equal(authorizeTiktokCatalog(admin, f.connection, '111', f.store, () => false), true);
+    assert.equal(
+      authorizeTiktokCatalog(admin, f.connection, '111', f.store, () => false),
+      true,
+    );
     assert.equal(admin.tiktokCatalogAssignment, undefined);
   } finally {
     f.store.close();
@@ -218,7 +224,10 @@ test('a catalog create in a Business Center needs no administrator binding when 
       };
     // Admitted for 111 with no binding at all, and marked.
     const mine = create('111');
-    assert.equal(authorizeTiktokCatalog(mine, f.connection, '111', f.store, () => true), true);
+    assert.equal(
+      authorizeTiktokCatalog(mine, f.connection, '111', f.store, () => true),
+      true,
+    );
     assert.deepEqual(mine.tiktokBcMembership, {bc_id: '9001'});
     // The review's own catalog list read carries the mark and is admitted; it re-reads the list at prepare.
     const stateRead = {
@@ -226,7 +235,10 @@ test('a catalog create in a Business Center needs no administrator binding when 
       tiktokCatalogState: {role: 'catalogs', bc: '9001'},
       tiktokBcMembership: mine.tiktokBcMembership,
     };
-    assert.equal(authorizeTiktokCatalog(stateRead, f.connection, '111', f.store, () => true), true);
+    assert.equal(
+      authorizeTiktokCatalog(stateRead, f.connection, '111', f.store, () => true),
+      true,
+    );
     await verifyTiktokAssignment(stateRead, request);
     assert.deepEqual(asked, ['/v1.3/bc/asset/get/ 9001 ADVERTISER']);
     // Refused for 222: the Business Center does not list it.
@@ -249,7 +261,14 @@ test('a catalog create in a Business Center needs no administrator binding when 
       e => assertRefused(e, 'RESOURCE_SCOPE_REQUIRED'),
     );
     assert.throws(
-      () => authorizeTiktokCatalog(plan('/v1.3/catalog/get/', {bc_id: '9001'}, '111'), f.connection, '111', f.store, () => false),
+      () =>
+        authorizeTiktokCatalog(
+          plan('/v1.3/catalog/get/', {bc_id: '9001'}, '111'),
+          f.connection,
+          '111',
+          f.store,
+          () => false,
+        ),
       e => assertRefused(e, 'RESOURCE_SCOPE_REQUIRED'),
     );
     // The native list carrying a mark but no review state read is not the review's own read.
@@ -278,7 +297,11 @@ test('every read of a marked request re-reads the assignment, and is refused onc
   const asked = [],
     request = async p => {
       asked.push(p.path + ' ' + p.query.asset_id + ' ' + p.query.asset_type);
-      return {status: 200, headers: {}, data: {code: 0, data: {list: assigned.map(advertiser_id => ({advertiser_id}))}}};
+      return {
+        status: 200,
+        headers: {},
+        data: {code: 0, data: {list: assigned.map(advertiser_id => ({advertiser_id}))}},
+      };
     };
   // Prepare: still assigned.
   await verifyTiktokAssignment(marked, request);

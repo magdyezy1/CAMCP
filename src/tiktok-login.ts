@@ -115,7 +115,12 @@ async function tiktokCatalogs(c: DiscoveryContext): Promise<AssetGroup> {
     try {
       if (!tiktokCatalogIdPattern.test(bc))
         throw new MirrorError('ASSET_ID_INVALID', 'TikTok returned an invalid Business Center.', {}, 502);
-      for (const catalog of await tiktokList(c, '/v1.3/bc/asset/get/', {bc_id: bc, asset_type: 'CATALOG'}, d => d.list)) {
+      for (const catalog of await tiktokList(
+        c,
+        '/v1.3/bc/asset/get/',
+        {bc_id: bc, asset_type: 'CATALOG'},
+        d => d.list,
+      )) {
         const id = String(catalog.asset_id ?? catalog.catalog_id ?? '');
         if (!tiktokCatalogIdPattern.test(id))
           throw new MirrorError('ASSET_ID_INVALID', 'TikTok returned an invalid catalog.', {}, 502);
@@ -124,7 +129,8 @@ async function tiktokCatalogs(c: DiscoveryContext): Promise<AssetGroup> {
         const advertisers = new Set<string>();
         for (let page = 1; ; page++) {
           const body = (await c.request(c.plan(assignedPath, assignmentQuery(bc, id, page)))).data as JsonObject,
-            data = body?.code === 0 && body.data && typeof body.data === 'object' ? (body.data as JsonObject) : undefined,
+            data =
+              body?.code === 0 && body.data && typeof body.data === 'object' ? (body.data as JsonObject) : undefined,
             ids = assignedAdvertisers(data);
           if (!data || !ids)
             throw new MirrorError('ASSET_RESPONSE_INVALID', 'TikTok did not return the catalog’s assignment.', {}, 502);

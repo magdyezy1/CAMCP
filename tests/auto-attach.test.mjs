@@ -23,7 +23,8 @@ const key = Buffer.alloc(32, 72).toString('base64'),
 
 async function site({catalogsFail = true} = {}) {
   const store = new Store(':memory:', key),
-    authEnv = {},
+    authEnv = {AMCP_EMAIL_API_KEY: 'synthetic-email-key', AMCP_EMAIL_FROM: 'AMCP <accounts@example.test>'},
+    emails = [],
     calls = [];
   for (const p of platforms) {
     authEnv['AMCP_' + p.env + '_CLIENT_ID'] = 'synthetic-' + p.id + '-client';
@@ -33,7 +34,10 @@ async function site({catalogsFail = true} = {}) {
     const url = new URL(String(input)),
       path = url.pathname.replace('/v26.0', '');
     calls.push((init?.method ?? 'GET') + ' ' + path);
-    if (url.hostname !== 'graph.facebook.com') return json({id: 'mail'});
+    if (url.hostname !== 'graph.facebook.com') {
+      emails.push(JSON.parse(String(init?.body)));
+      return json({id: 'mail'});
+    }
     if (path === '/oauth/access_token') return json({access_token: 'synthetic-meta-access', expires_in: 5184000});
     if (path === '/me/adaccounts')
       return json({
@@ -97,6 +101,7 @@ async function site({catalogsFail = true} = {}) {
     store,
     web,
     options,
+    emails,
     calls,
     request,
     session,
@@ -202,9 +207,13 @@ test('a member limited to one advertiser sees only that advertiser’s attachmen
         socket: {remoteAddress: '127.0.0.1'},
         get: h => (h.toLowerCase() === 'origin' ? origin : undefined),
       });
-    const user = s.store.transaction(() => accounts.newUser('Member', 'member@example.test', null, true, false));
-    s.store.db.prepare("UPDATE workspace_memberships SET role='viewer' WHERE user_id=?").run(user.id);
-    security.changeMember(req(door), {userId: user.id, role: 'viewer', access_set_id: set.id});
+    await security.invite(req(door), {email: 'member@example.test', role: 'viewer', access_set_id: set.id});
+    await accounts.deliverEmails();
+    const link = Object.fromEntries(
+      new URLSearchParams(new URL(s.emails.at(-1).text.match(/https:\/\/\S+/)[0]).hash.slice(1)),
+    );
+    await security.accept(req(), {...link, password: 'a-long-member-passphrase', name: 'Client A viewer'});
+    const user = s.store.db.prepare('SELECT * FROM amcp_users WHERE email=?').get('member@example.test');
     const member = accounts.session(accounts.user(user.id), 'local'),
       cookie = {Cookie: s.web.cookie(member.id).split(';')[0], 'X-AMCP-CSRF': member.csrf};
     const seen = await (await s.request('/api/connections/' + id, 'GET', undefined, cookie)).json();

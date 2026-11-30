@@ -241,6 +241,12 @@ for (const kind of ['shared', 'named'] as const)
         ['PATCH', '/assets'],
         ['PATCH', '/write-access'],
       ];
+      // The automatic attach run (r25-auto-attach) of the logins above reads in the background and adds discovery reads; the
+      // claim below is about the forbidden requests, so let that run end before counting.
+      for (let last = -1; last !== s.calls.length;) {
+        last = s.calls.length;
+        await new Promise(r => setTimeout(r, 1000));
+      }
       const before = s.calls.length;
       for (const [method, suffix] of forbidden) {
         const r = await s.request(
