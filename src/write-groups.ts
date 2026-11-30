@@ -659,6 +659,7 @@ export class WriteGroups {
           approver: approved.approver,
           approver_is_owner: approved.approver_is_owner === true,
           approved_at: approved.approved_at,
+          ...(approved.plan_id ? {covered_by_plan: approved.plan_id} : {}),
           actor: actor.userId,
         });
       // The time is counted for the parts still to send, in order: a part that was sent is replayed and needs none of its own.

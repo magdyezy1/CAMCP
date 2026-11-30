@@ -326,6 +326,10 @@ read-only continuation. `VERIFICATION_FAILED` retains the provider job's failure
 dependent steps. These outcomes never reset the mutation's idempotency record. A revoked
 grant or lost worker lease prevents further scoped verification.
 
+## Check a go-live
+
+After a plan has run, call `amcp_campaign` `verify_plan` with the plan `id`. It reads every resource the plan wrote and answers one row for each field the plan set: what was planned, what the platform holds now, and whether they agree (`as_planned`, `differs` or `unreadable`). A budget someone lowered afterwards shows as `differs`. A resource it cannot read, such as one deleted since, is `unreadable`, never counted as fine. It only reads. A long plan comes in pages: continue with `next_cursor`.
+
 ## Reusable media
 
 Private Drive files use a separate read-only Drive connection and a file selected in Connections. Supply `drive_connection_id` to choose a login explicitly; AMCP otherwise uses the uniquely matching selected login or its unambiguous default. Revoking that file selection blocks pending uploads. Do not send ad-platform tokens to Drive or ask the LLM to download bytes. Native upload payloads also accept drive_connection_id. Folders, Workspace document exports and arbitrary URL hosts are not supported.
@@ -1401,6 +1405,7 @@ call can do; roles are the least that can succeed (reader, operator, admin, owne
 | `prepare_next` | Prepares the native review of the next step whose predecessors are verified. | **`id`**, `detail` | provider reads; saves campaign_run, write_review | operator |
 | `execute_next` | Executes that exact review after the user’s approval and reads the result back. | **`id`**, **`review_id`**, **`confirmed`**, `idempotency_key`, `spend_change_confirmed`, `cap_override_confirmed`, `creative_edit_confirmed`, `destructive_confirmed`, `detail`, `expected_revision` | reviewed provider write; saves campaign_run, write_receipt; changes an advertising account | operator |
 | `verify` | Reads back a completed write (a plan step’s or a single reviewed write’s review_id). | **`review_id`** | provider reads; saves write_verification | reader |
+| `verify_plan` | Read-only: reads back what a plan wrote, per field; saves and sends no write. | **`id`**, `limit` (maximum 100, default 40, Steps per page.), `cursor` | provider reads | reader |
 | `cancel` | Cancels a plan; steps already sent stay as created. | **`id`**, `confirmed`, `detail` | no provider request; saves campaign_run | operator |
 | `validate_provider` | Has the provider validate one native request without applying it (where the provider offers validate-only). | **`gateway`**, **`arguments`**, `connection_id`, `id`, `step_id` | provider reads | operator |
 | `preflight` | Read-only prerequisite checks of every step (ownership, references, destinations). | **`id`**, `detail` | provider reads; saves campaign_run | operator |
@@ -1507,9 +1512,13 @@ call can do; roles are the least that can succeed (reader, operator, admin, owne
 | `job_status` | The queued upload’s job state. | **`review_id`** | no provider request | reader |
 | `status` | Reads provider processing of an uploaded file. | **`review_id`** | provider reads | reader |
 | `recovery` | The retained record of an interrupted or uncertain upload and what may continue it. | **`review_id`** | no provider request | reader |
-| `cancel` | Cancels a review that has not been executed. | **`review_id`**, `confirmed` | no provider request; saves media_review | operator |
-| `variant` | Creates a converted copy (preset, fit) of an original for review. | **`preset`**, `source_id`, `source_url`, `drive_url`, `drive_connection_id`, `fit` | no provider request; saves media_variant | operator |
+| `cancel` | Cancels a review that has not been executed, or frees a crop preview (variant_id). | `review_id`, `variant_id`, `confirmed` | no provider request; saves media_review, media_variant | operator |
+| `variant` | Creates a converted copy (a preset, or aspect_ratio / width and height; fit) of an original for review. | `preset`, `aspect_ratio`, `width`, `height`, `source_id`, `source_url`, `drive_url`, `drive_connection_id`, `fit` | no provider request; saves media_variant | operator |
 | `inspect_eligibility` | Checks a file against a placement preset before any upload; nothing is kept. | **`preset`**, `source_id`, `source_url`, `drive_url`, `drive_connection_id`, `variant_id` | no provider request | operator |
+| `prepare_batch` | Fetches and encrypts up to ten files for one account, each its own five-minute upload review. | **`platform`**, **`account_id`**, **`files`**, `connection_id`, `fit_to_platform`, `expected_mime`, `expected_size`, `reuse_existing`, `existing_media_id`, `media_type`, `owner_urn`, `dv360_target`, `synthetic_content`, `drive_connection_id` | no provider request; saves media_review | operator |
+| `execute_batch` | Uploads the frozen bytes of up to ten reviews after the user�s explicit confirmation, one receipt each. | **`review_ids`**, **`confirmed`**, `queue` | reviewed provider write; saves media_receipt; changes an advertising account | operator |
+| `drive_folder` | Lists the image and video files directly inside a Drive folder a Drive login selected, a page at a time. | **`drive_connection_id`**, **`drive_folder_id`**, `offset`, `limit` (1–100, default 50) | provider reads | operator |
+| `import_drive` | Brings up to ten listed Drive files into AMCP as uploads, each with its source_id. | **`drive_connection_id`**, **`drive_file_ids`**, `drive_folder_id` | no provider request; saves media_source | operator |
 | `retain_source` | Keeps an imported link or Drive original beyond its 30-minute window (workspace owner). | **`source_id`**, **`expected_sha256`**, **`confirmed`** | no provider request; saves media_source | owner |
 | `remove_source` | Removes a retained original (workspace owner). | **`source_id`**, **`expected_sha256`**, **`confirmed`** | no provider request; saves media_source | owner |
 | `list` | Upload receipts, recovery reviews, variants, presets and website sources. | `platform`, `account_id`, `connection_id`, `profile_id`, `offset`, `limit` (1–100, default 50), `recovery_offset`, `include_assets` | no provider request | reader |

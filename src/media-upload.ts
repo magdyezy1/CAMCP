@@ -25,9 +25,15 @@ import {normalizeSnapshot, reviewStateHash, changedStateFields, reviewVolatile} 
 import {materialFields, surfacedMaterial} from './review-diff.js';
 import {recurringStatePaths} from './review-friction.js';
 import {downloadDriveFile, downloadPrivateDrive, driveAccess, driveGateway, listDriveFolder} from './private-drive.js';
-import {createMediaVariant, variantPresets, inspectMediaPlacement} from './media-variants.js';
+import {
+  createMediaVariant,
+  CUSTOM_VARIANT_MAX_SIDE,
+  MEDIA_BATCH_MAX,
+  variantPresets,
+  inspectMediaPlacement,
+} from './media-variants.js';
 import {placementPreflight} from './media-specs.js';
-import {downloadDriveMedia, mediaType, driveDownloadUrl} from './drive-media.js';
+import {downloadDriveMedia, mediaType, driveDownloadUrl, MAX_MEDIA_BYTES} from './drive-media.js';
 import {guardInput, sha256, stable} from './security.js';
 import type {ExecutionPolicy} from './preflight.js';
 import type {Actor, CompiledRequest, Connection, JsonObject} from './types.js';
@@ -56,6 +62,7 @@ import {cancelJobLease, writeClaim, writeClaimFingerprint} from './job-repositor
 import {actionHandler, type ActionTable, type ToolContext} from './tool-actions.js';
 
 const platforms = mediaPlatforms;
+export {MEDIA_BATCH_MAX};
 /**
  * LinkedIn's media steps, its organization owners and resumable video transfers, are its adapter's hooks
  * (src/linkedin-adapter.ts, ARC-01 phase B), read through the hooks registry when a step runs.
@@ -149,6 +156,10 @@ export const mediaTool = {
           'cancel',
           'variant',
           'inspect_eligibility',
+          'prepare_batch',
+          'execute_batch',
+          'drive_folder',
+          'import_drive',
           'retain_source',
           'remove_source',
           'list',
@@ -199,6 +210,29 @@ export const mediaTool = {
       stage_fits: {type: 'boolean'},
       preset: {type: 'string', enum: Object.keys(variantPresets)},
       fit: {type: 'string', enum: ['contain', 'crop']},
+      aspect_ratio: {type: 'string', maxLength: 20},
+      width: {type: 'integer', minimum: 2, maximum: CUSTOM_VARIANT_MAX_SIDE},
+      height: {type: 'integer', minimum: 2, maximum: CUSTOM_VARIANT_MAX_SIDE},
+      files: {
+        type: 'array',
+        minItems: 1,
+        maxItems: MEDIA_BATCH_MAX,
+        items: {
+          type: 'object',
+          properties: {
+            source_id: {type: 'string'},
+            source_url: {type: 'string'},
+            drive_url: {type: 'string'},
+            variant_id: {type: 'string'},
+            name: {type: 'string'},
+          },
+          additionalProperties: false,
+        },
+      },
+      review_ids: {type: 'array', minItems: 1, maxItems: MEDIA_BATCH_MAX, items: {type: 'string'}},
+      queue: {type: 'boolean'},
+      drive_folder_id: {type: 'string'},
+      drive_file_ids: {type: 'array', minItems: 1, maxItems: MEDIA_BATCH_MAX, items: {type: 'string'}},
       reuse_existing: {type: 'boolean'},
       asset_id: {type: 'string'},
       reference_view: {
@@ -438,6 +472,8 @@ interface ConfirmedCall extends ReviewCall {
 
 export class MediaUploadService {
   private executionContext = new AsyncLocalStorage<number>();
+  /** True inside prepare_batch: each member's review counts its own size in the review pool. */
+  private batchRun = new AsyncLocalStorage<boolean>();
   constructor(
     private registry: Registry,
     private store: Store,
@@ -1268,6 +1304,9 @@ export class MediaUploadService {
     // and a review still within its window. An action in no table is refused as the if-chain refused it.
     const unreviewed = actionHandler(this.unreviewedActions, input.action);
     if (unreviewed) return unreviewed({input, actor});
+    // cancel frees a crop preview by its variant_id as well as a review by its review_id (r25-media-frictions F4).
+    if (input.action === 'cancel' && input.variant_id !== undefined && input.review_id === undefined)
+      return this.cancelVariant(input, actor);
     const onReview = actionHandler(this.reviewActions, input.action),
       confirmed = actionHandler(this.confirmedActions, input.action);
     if ((!onReview && !confirmed) || typeof input.review_id !== 'string')
@@ -1299,6 +1338,14 @@ export class MediaUploadService {
         'asset_id',
         'offset',
         'limit',
+        'aspect_ratio',
+        'width',
+        'height',
+        'files',
+        'review_ids',
+        'queue',
+        'drive_folder_id',
+        'drive_file_ids',
       ].some(k => input[k] !== undefined)
     )
       fail('INVALID_ARGUMENT', 'This action uses the frozen media review.');
@@ -1380,6 +1427,10 @@ export class MediaUploadService {
     inspect_eligibility: call => this.inspectEligibility(call),
     variant: call => this.stageVariant(call),
     prepare: call => this.prepareUpload(call),
+    prepare_batch: call => this.prepareBatch(call),
+    execute_batch: call => this.executeBatch(call),
+    drive_folder: call => this.driveFolder(call),
+    import_drive: call => this.importDrive(call),
   };
   /** The actions on the frozen review a call names, after its arguments, ownership and integrity are checked. */
   private readonly reviewActions: ActionTable<ReviewCall> = {
@@ -1506,13 +1557,18 @@ export class MediaUploadService {
     if (actor.role === 'reader') fail('FORBIDDEN', 'An operator is required to stage media.');
     if (input.variant_id !== undefined || !['source_id', 'source_url', 'drive_url'].some(k => input[k] !== undefined))
       fail('INVALID_ARGUMENT', 'Name the original file: source_id, source_url or drive_url.');
-    const id = randomUUID();
+    // A preview takes a slot of its own pool (id var-…), never an upload review's (r25-media-frictions F4).
+    const id = 'var-' + randomUUID();
     let expires = Date.now() + 300000;
     this.store.reserveMedia(actor.tenantId, id, expires);
     try {
       const file = await this.source(input, actor, id),
         converted = await withWebsiteUploadDeadline(file.upload_expires_at, () =>
-          createMediaVariant(file.bytes, input.preset, input.fit),
+          createMediaVariant(file.bytes, input.preset, input.fit, {
+            aspect_ratio: input.aspect_ratio,
+            width: input.width,
+            height: input.height,
+          }),
         ),
         {bytes, ...metadata} = converted;
       if (file.upload_expires_at !== undefined) {
@@ -1521,6 +1577,7 @@ export class MediaUploadService {
       }
       this.store.assertActorActive(actor);
       if (input.drive_connection_id) driveAccess(this.store, actor, input.drive_connection_id, input.drive_url);
+      this.store.assertPreviewBytes(actor.tenantId, id, bytes.length);
       this.store.stageMedia(actor.tenantId, id, bytes);
       const record = {
         ...metadata,
@@ -1541,6 +1598,186 @@ export class MediaUploadService {
       this.store.removeStagedMedia(actor.tenantId, id);
       throw e;
     }
+  }
+  /** cancel with a variant_id: frees a crop preview and its slot at once (r25-media-frictions F4). */
+  private cancelVariant(input: JsonObject, actor: Actor): JsonObject {
+    this.store.assertActorActive(actor);
+    if (typeof input.variant_id !== 'string') fail('INVALID_ARGUMENT', 'variant_id is the ID a variant call returned.');
+    const v = this.store.document(actor.tenantId, 'media_variant', input.variant_id);
+    if (!ownsRecord(actor, v) && actor.role !== 'admin')
+      fail('FORBIDDEN', 'The media preview belongs to another actor.');
+    this.store.removeStagedMedia(actor.tenantId, input.variant_id);
+    this.store.putDocument(actor.tenantId, 'media_variant', input.variant_id, {...v, expires_at: 0});
+    return {success: true, cancelled: true, variant_id: input.variant_id};
+  }
+  /** The arguments of one call of a batch: the shared ones, then the file's own, each refused as a single call would be. */
+  private batchItems(input: JsonObject, key: 'files' | 'review_ids' | 'drive_file_ids'): unknown[] {
+    const items = input[key];
+    if (!Array.isArray(items) || !items.length || items.length > MEDIA_BATCH_MAX)
+      fail('INVALID_ARGUMENT', key + ' lists 1 to ' + MEDIA_BATCH_MAX + ' items.', {maximum: MEDIA_BATCH_MAX});
+    if (key !== 'files' && new Set(items).size !== items.length)
+      fail('INVALID_ARGUMENT', key + ' lists an item twice.');
+    return items;
+  }
+  private failure(e: unknown) {
+    if (!(e instanceof MirrorError)) throw e;
+    return {ok: false, error: {code: e.code, message: e.message, details: e.details}};
+  }
+  /**
+   * prepare_batch: up to ten files for one account, each its own review (own review_id, receipt and read-back). One file's
+   * refusal is reported on its own line and never hides the others (r25-media-frictions F4, owner 2026-11-30).
+   */
+  private async prepareBatch({input, actor}: MediaCall): Promise<JsonObject> {
+    const items = this.batchItems(input, 'files') as JsonObject[],
+      {files: _files, action: _action, ...shared} = input;
+    if (['source_id', 'source_url', 'drive_url', 'variant_id', 'review_id'].some(k => shared[k] !== undefined))
+      fail('INVALID_ARGUMENT', 'prepare_batch names each file inside files; the other arguments are shared.');
+    const results: JsonObject[] = [];
+    for (const [index, item] of items.entries()) {
+      try {
+        if (!item || typeof item !== 'object' || Array.isArray(item))
+          fail('INVALID_ARGUMENT', 'Each file is {source_id | source_url | drive_url | variant_id, name?}.');
+        const r = await this.batchRun.run(true, () => this.call({...shared, ...item, action: 'prepare'}, actor));
+        results.push(
+          r.review_id
+            ? {
+                index,
+                ok: true,
+                review_id: r.review_id,
+                idempotency_key: r.idempotency_key,
+                expires_at: r.expires_at,
+                file: {sha256: r.request?.sha256, size: r.request?.size, mime: r.request?.mime},
+                confirmation_required: r.confirmation_required,
+              }
+            : {index, ok: true, reused: true, result: r},
+        );
+      } catch (e) {
+        results.push({index, ...this.failure(e)});
+      }
+    }
+    const reviewIds = results.filter(r => r.review_id).map(r => r.review_id);
+    return {
+      success: results.some(r => r.ok),
+      executed: false,
+      requested: items.length,
+      prepared: reviewIds.length,
+      failed: results.filter(r => !r.ok).length,
+      results,
+      ...(reviewIds.length
+        ? {next_call: {tool: 'amcp_media', arguments: {action: 'execute_batch', review_ids: reviewIds}}}
+        : {}),
+    };
+  }
+  /**
+   * execute_batch: the reviews of a batch, one after another, each under its own claim and idempotency key, so a replay
+   * sends nothing that already applied. queue:true queues each one (execute_async) instead of waiting for its transfer.
+   */
+  private async executeBatch({input, actor}: MediaCall): Promise<JsonObject> {
+    const ids = this.batchItems(input, 'review_ids'),
+      results: JsonObject[] = [];
+    for (const [index, review_id] of ids.entries()) {
+      try {
+        if (typeof review_id !== 'string') fail('INVALID_ARGUMENT', 'review_ids are the IDs prepare returned.');
+        const result = await this.call(
+          {
+            action: input.queue === true ? 'execute_async' : 'execute',
+            review_id,
+            ...(input.confirmed !== undefined ? {confirmed: input.confirmed} : {}),
+          },
+          actor,
+        );
+        results.push({index, review_id, ok: true, result});
+      } catch (e) {
+        results.push({index, review_id, ...this.failure(e)});
+      }
+    }
+    return {
+      success: results.some(r => r.ok),
+      requested: ids.length,
+      succeeded: results.filter(r => r.ok).length,
+      failed: results.filter(r => !r.ok).length,
+      results,
+    };
+  }
+  /** drive_folder: the image and video files directly inside a folder a Drive login selected, a page at a time. */
+  private async driveFolder({input, actor}: MediaCall): Promise<JsonObject> {
+    const offset = input.offset ?? 0,
+      limit = input.limit ?? 50;
+    if (!Number.isInteger(offset) || offset < 0 || !Number.isInteger(limit) || limit < 1 || limit > 100)
+      fail('INVALID_ARGUMENT', 'Invalid media pagination.');
+    const listed = (await this.sources.driveFolder(actor, {
+        connection_id: input.drive_connection_id,
+        folder_id: input.drive_folder_id,
+      })) as {folder: JsonObject; files: JsonObject[]; truncated: boolean},
+      page = listed.files.slice(offset, offset + limit),
+      more = offset + limit < listed.files.length;
+    return {
+      folder: listed.folder,
+      files: page,
+      total: listed.files.length,
+      has_more: more,
+      next_offset: more ? offset + limit : null,
+      // Drive lists at most 500 files of a folder; more than that stays out of this listing.
+      truncated: listed.truncated,
+      executed: false,
+      ...(page.length
+        ? {
+            next_call: {
+              tool: 'amcp_media',
+              arguments: {
+                action: 'import_drive',
+                drive_connection_id: input.drive_connection_id,
+                drive_folder_id: input.drive_folder_id,
+                drive_file_ids: page.slice(0, MEDIA_BATCH_MAX).map(f => f.id),
+              },
+            },
+          }
+        : {}),
+    };
+  }
+  /** import_drive: up to ten listed Drive files brought into AMCP as uploads, each reported on its own line. */
+  private async importDrive({input, actor}: MediaCall): Promise<JsonObject> {
+    const ids = this.batchItems(input, 'drive_file_ids'),
+      results: JsonObject[] = [];
+    for (const [index, file_id] of ids.entries()) {
+      try {
+        const r = await this.sources.importDrive(actor, {
+          connection_id: input.drive_connection_id,
+          file_id,
+          folder_id: input.drive_folder_id,
+        });
+        results.push({
+          index,
+          file_id,
+          ok: true,
+          source_id: r.source_id,
+          filename: r.filename,
+          mime: r.mime,
+          size: r.size,
+          width: r.width ?? null,
+          height: r.height ?? null,
+          sha256: r.sha256,
+        });
+      } catch (e) {
+        results.push({index, file_id, ...this.failure(e)});
+      }
+    }
+    const sources = results.filter(r => r.ok).map(r => ({source_id: r.source_id}));
+    return {
+      success: sources.length > 0,
+      requested: ids.length,
+      imported: sources.length,
+      failed: ids.length - sources.length,
+      results,
+      ...(sources.length
+        ? {
+            next_call: {
+              tool: 'amcp_media',
+              arguments: {action: 'prepare_batch', platform: '<platform>', account_id: '<account_id>', files: sources},
+            },
+          }
+        : {}),
+    };
   }
   /** prepare: the exact file frozen for a five-minute review, with the account state it was reviewed against. */
   private async prepareUpload({input, actor}: MediaCall): Promise<JsonObject> {
@@ -1617,7 +1854,14 @@ export class MediaUploadService {
         'MEDIA_TYPE_UNSUPPORTED',
         'DV360 uploads only images as ad assets; YouTube video ad assets are created by video ID with DV360_ADVERTISERS_AD_ASSETS_CREATE.',
       );
-    this.store.reserveMedia(actor.tenantId, reviewId, expires);
+    // A batch member counts its own size in the review pool (the file's, when AMCP already holds it; else a whole limit).
+    const batch = this.batchRun.getStore() === true;
+    this.store.reserveMedia(
+      actor.tenantId,
+      reviewId,
+      expires,
+      batch ? {bytes: this.admissionSize(actor, input) ?? MAX_MEDIA_BYTES} : undefined,
+    );
     try {
       const {file, transform} = await this.platformFile(
         input,
@@ -1625,6 +1869,7 @@ export class MediaUploadService {
         adAsset,
         actor,
       );
+      if (batch) this.store.settleMedia(actor.tenantId, reviewId, file.bytes.length);
       if (file.upload_expires_at !== undefined) {
         expires = Math.min(expires, file.upload_expires_at);
         this.store.capStagedMediaExpiry(actor.tenantId, reviewId, expires);
