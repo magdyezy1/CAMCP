@@ -227,4 +227,4 @@ use original accepted receipts and keys for read-only inspection, never mutation
 
 ## Check a go-live: verify_plan (R2.5 M5)
 
-`amcp_campaign verify_plan {id}` reads back every settled write step and answers a row per field: `planned`, `live` and `state` (`as_planned`, `differs`, `unreadable`). It saves and sends nothing; what it cannot read is `unreadable`, never verified. `limit` and `next_cursor` page it.
+`amcp_campaign verify_plan {id}` reads a plan's writes back and answers a row per field (`as_planned`, `differs`, `unreadable`); it saves and sends nothing. The workspace guide's go-live check explains it.

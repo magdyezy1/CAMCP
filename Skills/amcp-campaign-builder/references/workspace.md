@@ -326,6 +326,10 @@ read-only continuation. `VERIFICATION_FAILED` retains the provider job's failure
 dependent steps. These outcomes never reset the mutation's idempotency record. A revoked
 grant or lost worker lease prevents further scoped verification.
 
+## Check a go-live
+
+After a plan has run, call `amcp_campaign` `verify_plan` with the plan `id`. It reads every resource the plan wrote and answers one row for each field the plan set: what was planned, what the platform holds now, and whether they agree (`as_planned`, `differs` or `unreadable`). A budget someone lowered afterwards shows as `differs`. A resource it cannot read, such as one deleted since, is `unreadable`, never counted as fine. It only reads. A long plan comes in pages: continue with `next_cursor`.
+
 ## Reusable media
 
 Private Drive files use a separate read-only Drive connection and a file selected in Connections. Supply `drive_connection_id` to choose a login explicitly; AMCP otherwise uses the uniquely matching selected login or its unambiguous default. Revoking that file selection blocks pending uploads. Do not send ad-platform tokens to Drive or ask the LLM to download bytes. Native upload payloads also accept drive_connection_id. Folders, Workspace document exports and arbitrary URL hosts are not supported.
