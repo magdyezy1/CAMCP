@@ -433,7 +433,7 @@ test('a changed summary_hash voids the website approval: a preflight that runs a
     // The summary changes with the plan_hash unchanged: the owner's cap now names a step.
     policy(f, mode('website_approval', {max_daily_increase_native: 300000000}));
     assert.equal((await call(f, operator, {action: 'preflight', id})).success, true);
-    assert.deepEqual(stored(f, id).preflight.owner_required_steps, ['squad_2']);
+    assert.deepEqual(stored(f, id).preflight.owner_required_steps, ['squad_2', 'squad_3']);
     const ran = await call(f, operator, {action: 'run', id});
     assert.equal(ran.data.run.stopped, 'needs_website_approval', JSON.stringify(ran.data.run).slice(0, 400));
     assert.equal(ran.data.run.next_call.arguments.action, 'approval_summary');
