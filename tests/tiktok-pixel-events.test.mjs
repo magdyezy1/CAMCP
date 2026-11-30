@@ -203,7 +203,7 @@ test('visitor event uploads stay blocked: the pixel, app and Events API sends ar
       const r = await f.inspect(action, payload);
       assert.equal(r.data?.review_contract_supported ?? false, false, action);
       const p = await f.prepare(action, payload);
-      assert.equal(p.success, false, action);
+      assertRefused(p, 'WRITE_CONTRACT_UNAVAILABLE', {writes: f.writes});
     }
     assert.equal(f.requests.length, 0);
   } finally {
