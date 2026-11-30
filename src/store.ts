@@ -101,6 +101,12 @@ const MEMBER_UNFINISHED_UPLOADS = 10,
 export const FIT_CACHE_ID = /^fit-(?:src|lib)-[0-9a-f-]{36}-[0-9a-f]{16}$/;
 /** Staging rows that count against the original-file quota: uploads/imports and the fitted copies cached from them. */
 const SOURCE_ROWS = "(id LIKE 'src-%' OR id LIKE 'fit-%')";
+/** A crop preview's staging row (r25-media-frictions F4): its own small pool, apart from the review slots. */
+const PREVIEW_ROWS = "id LIKE 'var-%'",
+  PREVIEWS_PER_WORKSPACE = 3,
+  PREVIEWS_IN_ALL = 8,
+  /** The most batch reviews a workspace holds at once (r25-media-frictions F4). */
+  BATCH_REVIEWS_PER_WORKSPACE = 10;
 /** English source text of the retryable refusal when admitting media would leave too little free space (OPS-01). */
 export const STORAGE_LOW_MESSAGE =
   'AMCP storage is nearly full, so this file was not accepted. Try again later, or ask the deployment administrator to add capacity.';
@@ -1121,23 +1127,186 @@ export class Store {
       ) as {n: number};
     return row.n + (sources ? retainedMediaStats(this, tenant).count : 0);
   }
-  reserveMedia(tenant: string, id: string, expiresAt: number) {
+  /**
+   * What holds the review or preview slots of a workspace, for the MEDIA_STAGING_FULL refusal (r25-media-frictions F4,
+   * owner 2026-11-30): each holder's ID, kind, size, expiry and the exact call that frees it. A row with no review yet is
+   * still being prepared and frees itself within seconds.
+   */
+  stagingHolders(tenant: string, preview: boolean): JsonObject[] {
+    const rows = this.db
+      .prepare(
+        'SELECT id, secret, reservation, expires_at FROM media_staging WHERE tenant_id=? AND expires_at>? AND NOT ' +
+          SOURCE_ROWS +
+          (preview ? ' AND ' : ' AND NOT ') +
+          PREVIEW_ROWS +
+          ' ORDER BY expires_at',
+      )
+      .all(tenant, Date.now()) as {id: string; secret: string | null; reservation: string | null; expires_at: number}[];
+    return rows.map(r => {
+      const staged = r.secret
+          ? Number(this.box?.open<{size?: unknown}>(r.secret, scopeKey(tenant, 'media', r.id)).size)
+          : NaN,
+        size = Number.isSafeInteger(staged) ? staged : (this.reservation(tenant, r.id, r.reservation)?.bytes ?? null),
+        reviewed =
+          !preview &&
+          !!this.db
+            .prepare("SELECT 1 FROM documents WHERE tenant_id=? AND kind='media_review' AND id=?")
+            .get(tenant, r.id);
+      return {
+        id: r.id,
+        kind: preview ? 'preview' : reviewed ? 'upload' : 'in_progress',
+        size_bytes: size,
+        expires_at: new Date(r.expires_at).toISOString(),
+        cancel: preview
+          ? {tool: 'amcp_media', arguments: {action: 'cancel', variant_id: r.id}}
+          : reviewed
+            ? {tool: 'amcp_media', arguments: {action: 'cancel', review_id: r.id}}
+            : null,
+      };
+    });
+  }
+  private reviewPoolBytes(tenant?: string) {
+    const where = 'NOT ' + SOURCE_ROWS + ' AND NOT ' + PREVIEW_ROWS,
+      rows = (
+        tenant === undefined
+          ? this.db.prepare('SELECT tenant_id, id, reservation FROM media_staging WHERE ' + where).all()
+          : this.db
+              .prepare('SELECT tenant_id, id, reservation FROM media_staging WHERE tenant_id=? AND ' + where)
+              .all(tenant)
+      ) as {tenant_id: string; id: string; reservation: string | null}[];
+    let bytes = 0,
+      sized = 0;
+    for (const r of rows) {
+      const declared = r.reservation ? this.reservation(r.tenant_id, r.id, r.reservation)?.bytes : undefined;
+      bytes += declared ?? MAX_MEDIA_BYTES;
+      if (declared !== undefined) sized++;
+    }
+    return {bytes, sized};
+  }
+  /**
+   * Reserves one review slot. A review prepared one file at a time counts a whole media limit, as it always did (two per
+   * workspace, eight in all). A batch member (`sized`, its expected size) counts its own size, so the same byte budget
+   * holds up to ten small files (r25-media-frictions F4, owner 2026-11-30). A crop preview (id `var-…`) takes its own small
+   * pool instead, so previews never hold the slots an upload needs.
+   */
+  reserveMedia(tenant: string, id: string, expiresAt: number, sized?: {bytes: number}) {
     if (!this.box) throw new MirrorError('ENCRYPTION_REQUIRED', 'Media staging requires the configured master key.');
     if (id.startsWith('src-')) throw new MirrorError('MEDIA_STAGING_INVALID', 'Invalid media staging id.');
+    const preview = id.startsWith('var-');
+    if (sized && (preview || !Number.isSafeInteger(sized.bytes) || sized.bytes < 1 || sized.bytes > MAX_MEDIA_BYTES))
+      throw new MirrorError('MEDIA_STAGING_INVALID', 'Invalid media review size.');
     this.transaction(() => {
       this.cleanupStagedMedia();
       // Uploaded sources have their own quota (reserveMediaSource), so waiting uploads never take a review's place.
-      if (this.stagedCount(false, tenant) >= 2 || this.stagedCount(false) >= 8)
+      let full: boolean;
+      if (preview)
+        full = this.stagedPreviews(tenant) >= PREVIEWS_PER_WORKSPACE || this.stagedPreviews() >= PREVIEWS_IN_ALL;
+      else {
+        const mine = this.reviewPoolBytes(tenant),
+          all = this.reviewPoolBytes(),
+          weight = sized?.bytes ?? MAX_MEDIA_BYTES;
+        full =
+          mine.bytes + weight > 2 * MAX_MEDIA_BYTES ||
+          all.bytes + weight > 8 * MAX_MEDIA_BYTES ||
+          (!!sized && mine.sized >= BATCH_REVIEWS_PER_WORKSPACE);
+      }
+      if (full) {
+        const holders = this.stagingHolders(tenant, preview);
         throw new MirrorError(
           'MEDIA_STAGING_FULL',
-          'Finish or cancel existing media reviews, or wait five minutes for them to expire.',
-          {},
+          holders.length
+            ? 'Cancel one of details.holders with its cancel call, or wait for the earliest expires_at.'
+            : 'Other workspaces hold the shared review slots. Try again in a few minutes.',
+          {
+            pool: preview ? 'preview' : 'upload_review',
+            holders,
+            ...(holders[0] ? {retry_after_ms: Math.max(1000, Date.parse(holders[0].expires_at) - Date.now())} : {}),
+          },
           429,
         );
+      }
       this.db
-        .prepare('INSERT INTO media_staging(tenant_id,id,secret,expires_at) VALUES(?,?,NULL,?)')
-        .run(tenant, id, expiresAt);
+        .prepare('INSERT INTO media_staging(tenant_id,id,secret,expires_at,reservation) VALUES(?,?,NULL,?,?)')
+        .run(
+          tenant,
+          id,
+          expiresAt,
+          sized
+            ? this.box!.seal({bytes: sized.bytes, member: 'review'}, scopeKey(tenant, 'media-reservation', id))
+            : null,
+        );
     });
+  }
+  private stagedPreviews(tenant?: string) {
+    const row = (
+      tenant === undefined
+        ? this.db.prepare('SELECT count(*) AS n FROM media_staging WHERE ' + PREVIEW_ROWS).get()
+        : this.db.prepare('SELECT count(*) AS n FROM media_staging WHERE tenant_id=? AND ' + PREVIEW_ROWS).get(tenant)
+    ) as {n: number};
+    return row.n;
+  }
+  /**
+   * A batch member's review is now its real size (the file was fetched or fitted): the reservation shrinks or grows to
+   * it, and a file larger than was declared must still fit the budget or is refused. No effect on a review without a size.
+   */
+  settleMedia(tenant: string, id: string, bytes: number) {
+    if (!this.box) throw new MirrorError('ENCRYPTION_REQUIRED', 'Media staging requires the configured master key.');
+    this.transaction(() => {
+      const row = this.db
+        .prepare('SELECT reservation FROM media_staging WHERE tenant_id=? AND id=?')
+        .get(tenant, id) as {reservation: string | null} | undefined;
+      if (!row?.reservation) return;
+      this.db
+        .prepare('UPDATE media_staging SET reservation=? WHERE tenant_id=? AND id=?')
+        .run(this.box!.seal({bytes, member: 'review'}, scopeKey(tenant, 'media-reservation', id)), tenant, id);
+      if (
+        this.reviewPoolBytes(tenant).bytes > 2 * MAX_MEDIA_BYTES ||
+        this.reviewPoolBytes().bytes > 8 * MAX_MEDIA_BYTES
+      )
+        throw new MirrorError(
+          'MEDIA_STAGING_FULL',
+          'This file is larger than the room left for it. Cancel one of details.holders, or prepare fewer files at once.',
+          {pool: 'upload_review', holders: this.stagingHolders(tenant, false)},
+          429,
+        );
+    });
+  }
+  /**
+   * A crop preview's bytes must fit what the previews may hold: one media limit per workspace, two in all. Previews were
+   * part of the review slots before, so this is the one growth of the staging budget (r25-media-frictions F4).
+   */
+  assertPreviewBytes(tenant: string, id: string, bytes: number) {
+    const sizes = (t?: string) => {
+      const rows = (
+        t === undefined
+          ? this.db
+              .prepare(
+                'SELECT tenant_id, id, secret FROM media_staging WHERE secret IS NOT NULL AND id<>? AND ' +
+                  PREVIEW_ROWS,
+              )
+              .all(id)
+          : this.db
+              .prepare(
+                'SELECT tenant_id, id, secret FROM media_staging WHERE tenant_id=? AND secret IS NOT NULL AND id<>? AND ' +
+                  PREVIEW_ROWS,
+              )
+              .all(t, id)
+      ) as {tenant_id: string; id: string; secret: string}[];
+      return rows.reduce(
+        (sum, r) =>
+          sum +
+          (Number(this.box!.open<{size?: unknown}>(r.secret, scopeKey(r.tenant_id, 'media', r.id)).size) ||
+            MAX_MEDIA_BYTES),
+        0,
+      );
+    };
+    if (sizes(tenant) + bytes > MAX_MEDIA_BYTES || sizes() + bytes > 2 * MAX_MEDIA_BYTES)
+      throw new MirrorError(
+        'MEDIA_STAGING_FULL',
+        'The previews already held take the room for this one. Cancel one of details.holders with its cancel call, or wait for the earliest expires_at.',
+        {pool: 'preview', holders: this.stagingHolders(tenant, true)},
+        429,
+      );
   }
   /** The sealed declared size and member of an unfinished website upload; undefined when absent or unreadable. */
   private reservation(tenant: string, id: string, sealed: string | null): {bytes: number; member: string} | undefined {

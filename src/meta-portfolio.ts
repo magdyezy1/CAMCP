@@ -53,13 +53,18 @@ export async function metaPortfolioPage(store: Store, call: ToolCall, actor: Act
   if (typeof input.account_id !== 'string') bad('Choose the exact Meta account.');
   const account = normalizeAccount(gateway, input.account_id);
   if (!nativeId(account)) bad('Choose the exact Meta account.');
+  // R2.5 M5 (r25-m5-verify, L3-08): ad sets and ads with no parent are the account's own list (act_<id>/adsets and act_<id>/ads); with a parent, the
+  // parent-bound read as before. An ad set read names a campaign or nothing, an ad read names its campaign and its ad set or neither.
+  const flat = entity !== 'campaign' && config.campaign_id === undefined && config.adset_id === undefined;
   if (
     (entity === 'campaign' && (config.campaign_id !== undefined || config.adset_id !== undefined)) ||
-    (entity !== 'campaign' && !nativeId(config.campaign_id)) ||
-    (entity === 'ad' && !nativeId(config.adset_id)) ||
+    (entity !== 'campaign' && !flat && !nativeId(config.campaign_id)) ||
+    (entity === 'ad' && !flat && !nativeId(config.adset_id)) ||
     (entity === 'adset' && config.adset_id !== undefined)
   )
-    bad('Choose an exact parent campaign, and for ads its exact ad set.');
+    bad(
+      'Choose an exact parent campaign, and for ads its exact ad set; or name no parent to list the account’s ad sets or ads.',
+    );
   const connection = store.resolveConnection(actor, gateway, account, input.connection_id);
   const {authorization, current} = portfolioAuthority(store, actor, gateway, account, connection, {
     binds: 'login',
@@ -159,12 +164,12 @@ export async function metaPortfolioPage(store: Store, call: ToolCall, actor: Act
       const currency = text(accountRow.currency, 3),
         timezone = text(accountRow.timezone_name, 100);
       if (currency !== null && !/^[A-Z]{3}$/.test(currency)) invalid('Meta returned an invalid account currency.');
-      if (entity !== 'campaign') {
+      if (entity !== 'campaign' && !flat) {
         const parent = await read('meta_campaign_id_get', {campaign_id: config.campaign_id}, ['id', 'account_id']);
         if (parent.id !== config.campaign_id || parent.account_id !== account)
           bad('Meta returned a different parent campaign or account.', 'STATE_TARGET_MISMATCH');
       }
-      if (entity === 'ad') {
+      if (entity === 'ad' && !flat) {
         const parent = await read('meta_ad_set_id_get', {ad_set_id: config.adset_id}, [
           'id',
           'account_id',
@@ -177,10 +182,14 @@ export async function metaPortfolioPage(store: Store, call: ToolCall, actor: Act
       const body = await read(
         entity === 'campaign'
           ? 'meta_ad_account_id_campaigns_get'
-          : entity === 'adset'
-            ? 'meta_campaign_id_adsets_get'
-            : 'meta_ad_set_id_ads_get',
-        entity === 'campaign'
+          : flat
+            ? entity === 'adset'
+              ? 'meta_ad_account_id_adsets_get'
+              : 'meta_ad_account_id_ads_get'
+            : entity === 'adset'
+              ? 'meta_campaign_id_adsets_get'
+              : 'meta_ad_set_id_ads_get',
+        entity === 'campaign' || flat
           ? {ad_account_id: account}
           : entity === 'adset'
             ? {campaign_id: config.campaign_id}
@@ -197,7 +206,11 @@ export async function metaPortfolioPage(store: Store, call: ToolCall, actor: Act
           invalid('Meta returned a missing, inexact or repeated native ID. Restart inventory if it changed.');
         ids.add(r.id);
         if (r.account_id !== account) invalid('Meta inventory did not retain the exact selected account.');
-        if (
+        if (flat) {
+          // The account's own list names each row's parents: they are not a scope, the account read above and each row's account_id are.
+          if (!nativeId(r.campaign_id) || (entity === 'ad' && !nativeId(r.adset_id)))
+            invalid('Meta returned an ad set or ad without its exact campaign (and ad set) ID.');
+        } else if (
           (entity !== 'campaign' && r.campaign_id !== config.campaign_id) ||
           (entity === 'ad' && r.adset_id !== config.adset_id)
         )

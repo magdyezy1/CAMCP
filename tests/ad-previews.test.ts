@@ -133,6 +133,16 @@ test('TikTok: previews each ad by advertiser and returns the preview link', asyn
           page_info: {page: 1, page_size: Number(url.searchParams.get('page_size')), total_number: 1, total_page: 1},
         },
       });
+    // r25-m5-verify: the list goes on to the advertiser's Upgraded Smart+ ads, of which this advertiser has none.
+    if (url.pathname === '/open_api/v1.3/smart_plus/ad/get/')
+      return Response.json({
+        code: 0,
+        message: 'OK',
+        data: {
+          list: [],
+          page_info: {page: 1, page_size: Number(url.searchParams.get('page_size')), total_number: 0, total_page: 0},
+        },
+      });
     if (url.pathname === '/open_api/v1.3/creative/ads_preview/create/')
       return Response.json({
         code: 0,

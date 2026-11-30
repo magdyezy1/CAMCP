@@ -101,6 +101,7 @@ test('every amcp_campaign business action has one place, in the stage whose chec
       preview_recipe: 'read',
       create_from_recipe: 'read',
       verify: 'read',
+      verify_plan: 'read', // r25-m5-verify
       validate_provider: 'read',
       list: 'read',
       get: 'read',

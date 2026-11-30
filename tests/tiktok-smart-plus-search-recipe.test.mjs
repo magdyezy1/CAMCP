@@ -530,8 +530,8 @@ test('a Search plan for clicks reaches a verified paused launch in four MCP call
 });
 
 test('the owner’s budget cap reads the Search pack’s ad group budget: its campaign step, which carries none, is not stopped, and the ad group step is; a cap that fits lets the plan through', async t => {
-  // The budget is the ad group's now (S2-1), so the cap is first met at the ad group's review, after the paused campaign exists. The preflight
-  // judges no budget cap (only the activation switch, smartweb S3-3), so this cannot be known earlier: recorded as a limit of the structure.
+  // The budget is the ad group's now (S2-1). r25-m5-planapproval (SPLIT row 37): the preflight now judges the owner's budget cap over the whole plan, so under
+  // `block` the plan is refused before anything is sent: the paused campaign is no longer created and left behind when the ad group meets the cap.
   const f = setup();
   t.after(f.close);
   saveSpendPolicy(f.store, admin, {
@@ -542,15 +542,16 @@ test('the owner’s budget cap reads the Search pack’s ad group budget: its ca
   const {id} = await launch(f, search, clicksBrief);
   const plan = await planOf(f, id);
   assert.notEqual(plan.state, 'complete');
-  assert.equal(plan.steps[0].status, 'verified', 'the campaign carries no budget: no cap applies to it');
-  assert.equal(plan.steps[1].status, 'failed', JSON.stringify(plan.steps.map(s => [s.id, s.status, s.error?.code])));
-  assert.equal(plan.steps[1].error.code, 'POLICY_BUDGET_LIMIT', JSON.stringify(plan.steps[1].error).slice(0, 300));
-  assert.equal(plan.steps[2].status, 'pending');
-  assert.deepEqual(
-    f.writes.map(w => w.path),
-    ['/v1.3/smart_plus/campaign/create/'],
-    'only the campaign was created, paused; the ad group and the ad were never sent',
+  assert.equal(plan.preflight.status, 'blocked', JSON.stringify(plan.preflight).slice(0, 400));
+  const refused = plan.preflight.checks.filter(c => c.status === 'blocked');
+  assert.equal(refused.length, 1, JSON.stringify(refused).slice(0, 400));
+  assert.equal(refused[0].error.code, 'POLICY_BUDGET_LIMIT');
+  assert.equal(
+    refused[0].step,
+    plan.steps[1].id,
+    'the ad group carries the budget; the campaign step carries none and is not named',
   );
+  assert.deepEqual(f.writes, [], 'nothing was sent: not even the paused campaign');
   const g = setup();
   t.after(g.close);
   saveSpendPolicy(g.store, admin, {

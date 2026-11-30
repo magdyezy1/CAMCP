@@ -248,6 +248,23 @@ export function planStepEffects(step: JsonObject, facts?: StepEffectFacts): Json
       }
     : undefined;
 }
+/**
+ * The write steps the summary shows as destructive, by the same rule as `approvalSummary` (a step the compile does not name is shown as possibly destructive):
+ * the steps a website approval of the plan covers as `destructive` (r25-m5-planapproval).
+ */
+export function destructiveStepIds(run: JsonObject, spendEffects?: ReadonlyMap<string, StepEffectEntry>): string[] {
+  return run.steps
+    .filter((s: JsonObject) => {
+      if (s.kind !== 'write') return false;
+      const asked = spendEffects?.get(s.id),
+        facts: StepEffectFacts | undefined =
+          spendEffects && typeof asked !== 'boolean'
+            ? (asked ?? {spend: true, destructive: true, irreversible: true, checked: false})
+            : undefined;
+      return planStepEffects(s, facts)?.destructive === true;
+    })
+    .map((s: JsonObject) => s.id);
+}
 const covers =
   'Each step is still prepared as a frozen review of the state it reads and executed once with its own idempotency key and read-back; this approval stands in for the confirmation of each review. Owner spending caps, creative edits and failures still stop the run for a person.';
 /**
@@ -391,6 +408,9 @@ export function approvalSummary(
   // bound, the second check of 2026-11-26, S3-B). What a step's `effects` add is counted again for the call's `disclose`, and a row of money may be shown
   // in the account's currency after it is signed (48 bytes at most).
   let cutAll = false;
+  const ownerSteps: string[] = Array.isArray(run.preflight?.owner_required_steps)
+    ? run.preflight.owner_required_steps.filter((s: unknown) => typeof s === 'string')
+    : [];
   const cutSteps: number[] = [],
     // A rolled row (below) stands for count steps that share its effects.
     effectsList = () =>
@@ -416,6 +436,8 @@ export function approvalSummary(
             }
           : {}),
         ...(effects.length ? {effects} : {}),
+        // The steps the preflight found beyond an owner cap (r25-m5-planapproval): only the owner executes them, and the summary says so once.
+        ...(ownerSteps.length ? {owner_required_steps: ownerSteps} : {}),
         // The steps whose spend effect this approval shows, once: what spend_change_confirmed given with it covers.
         // By entry, not by row: a rolled row stands for many steps, and the approval covers each by its id.
         ...(spendEffects

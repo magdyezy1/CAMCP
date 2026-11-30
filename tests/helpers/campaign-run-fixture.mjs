@@ -81,10 +81,11 @@ export function fixture({needs = {}, effects = new Map(), preflight = readyPrefl
     sent: [],
     verified: [],
     readBack: undefined,
+    gate: undefined,
     refuse: {},
     count: 0,
   };
-  const call = async (name, input) => {
+  const call = async (name, input, actor) => {
     assert.equal(name, 'amcp_write');
     if (input.action === 'prepare') {
       const marker = input.arguments.payload.marker,
@@ -112,6 +113,9 @@ export function fixture({needs = {}, effects = new Map(), preflight = readyPrefl
     const marker = state.reviews.get(input.review_id),
       attempt = {marker, ...Object.fromEntries(flags.map(flag => [flag, input[flag]]))};
     state.attempts.push(attempt);
+    // r25-m5-planapproval: `gate(marker, input, actor, reviewId)` is the execute-time approval check of the real review, when a test asks for it; it answers an error or nothing.
+    const gated = state.gate?.(marker, input, actor, input.review_id);
+    if (gated) return {success: false, error: gated};
     const missing = flags.find(flag => state.needs[marker]?.[flag] === true && input[flag] !== true);
     if (missing)
       return {

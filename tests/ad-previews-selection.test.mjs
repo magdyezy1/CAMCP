@@ -508,6 +508,17 @@ function platformFixture(t, platform, count = 150) {
         success: true,
         data: {data: {code: 0, data: {preview_link: 'https://ads.tiktok.com/preview/' + input.payload.ad_id}}},
       };
+    // r25-m5-verify: the TikTok list goes on to the advertiser's Smart+ ads; this advertiser has none.
+    if (action === 'tiktok_smart_plus_ad_get')
+      return {
+        success: true,
+        data: {
+          data: {
+            code: 0,
+            data: {list: [], page_info: {page: 1, page_size: input.query.page_size, total_number: 0, total_page: 0}},
+          },
+        },
+      };
     if (action === 'linkedin_rest_ad_previews_get')
       return {
         success: true,
