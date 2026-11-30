@@ -1,5 +1,6 @@
 import {
   plainGetRead,
+  type CatalogHooks,
   type CompileDraft,
   type CompileHooks,
   type ContractHooks,
@@ -10,7 +11,7 @@ import {
   type ScopeContext,
   type StateTarget,
 } from './provider-adapter.js';
-import type {CompiledRequest, Connection, JsonObject} from './types.js';
+import type {Action, CompiledRequest, Connection, JsonObject} from './types.js';
 import type {ReviewVolatile} from './review-state-core.js';
 import type {TransportResult} from './transport.js';
 import {MirrorError} from './errors.js';
@@ -530,8 +531,21 @@ const tiktokContracts: ContractHooks = Object.freeze({
   readNotes: (plan: CompiledRequest) => (tiktokReportRoute(plan) ? [reportTaskNote] : []),
 });
 
+/**
+ * Its captured catalog files 22 file, image, video and music actions under "Custom Conversions" (the owner's live check of 2026-11-30: the upload actions
+ * were listed there). The capture is left as it is; the classification is AMCP's, by route: only a /custom_conversion/ route is a custom conversion, and the
+ * rest are Files, the category the capture gives the chunked file upload routes.
+ */
+const tiktokCatalog: CatalogHooks = Object.freeze({
+  action: (a: Action): Action =>
+    a.raw?.category !== 'Custom Conversions' || /^\/v1\.3\/custom_conversion\//.test(a.path ?? '')
+      ? a
+      : {...a, raw: {...a.raw, category: 'Files'}},
+});
+
 export const tiktokHooks: ProviderHooks = Object.freeze({
   gateway: 'tiktok_native_action',
+  catalog: tiktokCatalog,
   // Its ads and their previews for amcp_ad_previews (src/ad-previews.ts).
   previews: tiktokAdPreviews,
   compile: tiktokCompile,
