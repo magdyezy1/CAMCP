@@ -894,7 +894,7 @@ export const documentKindSpecs = {
     fields: {ordinal: 'integer', at: 'number'},
     retention: {rule: 'replaced', summary: 'One document per workspace, rewritten in place.'},
   },
-  tiktok_catalog_binding: {
+  catalog_resource_binding: {
     scope: 'tenant',
     owner: 'src/tiktok-catalog-scope.ts',
     version: 1,

@@ -74,6 +74,7 @@ function purgeReportContent(store: Store, tenant: string, id: string) {
  */
 export const disconnectedKinds = [
   'account_metadata',
+  'catalog_resource_binding',
   'conditional_program_observation',
   'connection_health',
   'decision_report',
@@ -82,7 +83,6 @@ export const disconnectedKinds = [
   'overview_report',
   'readiness',
   'report_incident',
-  'tiktok_catalog_binding',
   'website_assets',
   'website_connection',
 ] as const;
@@ -138,7 +138,7 @@ export function disconnectLocalConnection(
       metadata = store.repo('account_metadata', tenant).deleteBy('connection_id', id),
       readiness = store.repo('readiness', tenant).deleteBy('connection_id', id),
       // The Business Center and catalog bindings of this login go with it (r25-m4b-catalogs).
-      catalogBindings = store.repo('tiktok_catalog_binding', tenant).deleteBy('connection_id', id),
+      catalogBindings = store.repo('catalog_resource_binding', tenant).deleteBy('connection_id', id),
       progress = store.repo('oauth_progress', tenant).deleteBy('connectionId', id);
     deleteConnectionRow(store, tenant, id);
     const receipt = {

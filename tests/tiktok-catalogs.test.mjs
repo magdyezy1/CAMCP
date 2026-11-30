@@ -352,7 +352,7 @@ test('TikTok’s 40118 on an allowlisted catalog type is a rejected create with 
     assertRefused(r, 'PROVIDER_ACCESS_DENIED');
     assert.equal(f.catalogs.length, 1);
     assert.equal(
-      f.store.repo('tiktok_catalog_binding', actor.tenantId).list().length,
+      f.store.repo('catalog_resource_binding', actor.tenantId).list().length,
       1,
       'only the administrator’s Business Center binding exists',
     );

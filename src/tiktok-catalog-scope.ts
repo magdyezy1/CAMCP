@@ -21,7 +21,7 @@ import type {Actor, CompiledRequest, Connection, JsonObject} from './types.js';
  */
 const gateway = 'tiktok_native_action',
   origin = 'https://business-api.tiktok.com',
-  kind = 'tiktok_catalog_binding';
+  kind = 'catalog_resource_binding';
 export const tiktokCatalogIdPattern = /^[A-Za-z0-9_-]{1,128}$/;
 
 export interface TiktokCatalogBinding {
