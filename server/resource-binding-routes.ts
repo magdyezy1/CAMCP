@@ -17,12 +17,19 @@ export const resourceBindingRoutes: WebsiteRoutes = ({router, store, web, webAcc
     return hooks;
   };
   const route = '/api/connections/:id/resource-bindings';
+  // A client access set narrows a login to its advertisers (SEC-08): the list shows, and a change touches, only those.
+  const inScope = (narrowed: {accounts: string[]}, account: unknown) =>
+    typeof account === 'string' && narrowed.accounts.includes(account);
   router.get(
     route,
     handler((req, res) => {
       const s = web.requireSession(req),
         c = actorConnection(s.actor, String(req.params.id));
-      res.json({bindings: hooksOf(c).list(store, connection(s.actor.tenantId, c.id))});
+      res.json({
+        bindings: hooksOf(c)
+          .list(store, connection(s.actor.tenantId, c.id))
+          .filter(b => inScope(c, b.account_id)),
+      });
     }),
   );
   router.put(
@@ -30,8 +37,16 @@ export const resourceBindingRoutes: WebsiteRoutes = ({router, store, web, webAcc
     express.json({limit: '4kb'}),
     handler((req, res) => {
       const s = web.requireAdminMutation(req),
-        c = connection(s.actor.tenantId, String(req.params.id)),
+        narrowed = actorConnection(s.actor, String(req.params.id)),
+        c = connection(s.actor.tenantId, narrowed.id),
         hooks = hooksOf(c);
+      if (!inScope(narrowed, req.body?.account_id))
+        throw new MirrorError(
+          'ACCOUNT_SCOPE_MISMATCH',
+          'This advertiser is outside the accounts this member may use.',
+          {},
+          403,
+        );
       webAccounts.fresh(s);
       res.json({binding: hooks.bind(store, s.actor, c, req.body ?? {})});
     }),
@@ -41,7 +56,15 @@ export const resourceBindingRoutes: WebsiteRoutes = ({router, store, web, webAcc
     express.json({limit: '4kb'}),
     handler((req, res) => {
       const s = web.requireAdminMutation(req),
-        c = connection(s.actor.tenantId, String(req.params.id));
+        narrowed = actorConnection(s.actor, String(req.params.id)),
+        c = connection(s.actor.tenantId, narrowed.id);
+      if (!inScope(narrowed, req.body?.account_id))
+        throw new MirrorError(
+          'ACCOUNT_SCOPE_MISMATCH',
+          'This advertiser is outside the accounts this member may use.',
+          {},
+          403,
+        );
       res.json({removed: hooksOf(c).unbind(store, s.actor, c, req.body ?? {})});
     }),
   );
