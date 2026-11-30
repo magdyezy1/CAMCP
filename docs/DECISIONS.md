@@ -402,6 +402,7 @@ Answered by the owner on 2026-09-28, and "do what is best" on 2026-09-29 (moved 
 | 2026-09-29 | List `https://claude.ai` in `AMCP_MCP_ALLOWED_ORIGINS` (F-88) | Deferred | Added only when the refusal log shows it refused |
 | 2026-09-29 | A documented provider validation refusal after submission counts as "not applied" | Accepted where the contract proves it | A refused all-or-nothing Google build is amended under a new key (F-109) |
 | 2026-09-29 | Who sees `health`, and the mismatch acceptance design (Snapchat S7, S5) | Accepted as built | — |
+| 2026-11-30 | M5 split, drafter's calls 3 and 4 (lead's decisions LQ1-LQ8) | Accepted (r25-m5-google, L2-10, L2-02): a one-service Google review stays at 25 operations; the volume of a go-live goes through the atomic edit build, up to 1,000 updates and removals of one account in one request. The edit build holds updates and removals only; creates and edits in one request are refused, naming both routes | The owner asks for a larger one-service limit (Q28) | L2-10, L2-02 |
 
 ## Dispositions of earlier recommendations
 

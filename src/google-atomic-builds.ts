@@ -44,6 +44,7 @@ import {
   type BuildTreeOp,
 } from './google-build-trees.js';
 import {isValidateOnlyKey, validateOnlySentence, type TreeNode} from './google-tree.js';
+import {googleStateReads} from './google-state-reads.js';
 
 /**
  * All-or-nothing Google builds (the owner's item 5 and decision 1, 2026-09-29): one reviewed `googleAds:mutate` that
@@ -201,8 +202,8 @@ interface Op {
   /** The node of a listing group tree that a tree operation creates (R2.5 M3, L2-09). */
   node?: TreeNode;
 }
-/** The build's operations, checked for everything that does not depend on another service's rules. */
-function operations(plan: CompiledRequest): Op[] {
+/** The request's account and its body, in snake_case, once the envelope is known to hold mutate_operations and partial_failure alone. */
+function envelope(plan: CompiledRequest): {account: string; body: JsonObject} {
   const account = /\/customers\/(\d+)\//.exec(plan.path)![1]!,
     body = snakeKeys(plan.body) as JsonObject;
   if (!object(body)) invalid('Send the build as {mutate_operations: [...]}.', 'payload');
@@ -224,6 +225,46 @@ function operations(plan: CompiledRequest): Op[] {
     );
   if (body.partial_failure !== undefined && body.partial_failure !== false)
     invalid('A build is all or nothing: partial_failure must be false or omitted.', 'partial_failure');
+  return {account, body};
+}
+/**
+ * The refusal of an operation that is no create where a build creates (r25-fr-listings, the owner's friction report A3: four mixed removals and
+ * creations were refused here, while the one-service action accepted them). The route is the one-service action of the operation's own type, which
+ * the build already names for checking each of its creates (`type.action`). Updates and removals of the five types of an edit build never get here
+ * (R2.5 M5, L2-10: editOperations takes them); what does is an edit of any other type, and an operation that is no create, update or remove.
+ */
+function notACreate(index: number, key: string, type: OpType, inner: unknown): never {
+  const where = 'mutate_operations[' + index + ']',
+    refuse = (message: string, field: string, extra: JsonObject = {}): never =>
+      invalid(message, field, {operation: index, ...extra});
+  const kind = object(inner) ? (['remove', 'update'] as const).find(k => inner[k] !== undefined) : undefined,
+    route = 'google_ads_v23_' + type.action;
+  const message =
+    where +
+    '.' +
+    key +
+    ' must be {create: {...}}: a build creates resources, and updates and removals are reviewed on their own.';
+  if (kind)
+    refuse(
+      message +
+        ' Send this ' +
+        kind +
+        ' with ' +
+        route +
+        ' (amcp_write prepare)' +
+        // Said of a listing group only: a remove or an update of an ad group criterion does not say whether it is one (a keyword is not), and the
+        // asset group filter is (the Opus review, S4).
+        (type.tree
+          ? '; its review of a product tree takes the removals and the creations of one tree in one request.'
+          : '.'),
+      where + '.' + key,
+      {kind, route},
+    );
+  return refuse(message, where + '.' + key);
+}
+/** The build's operations, checked for everything that does not depend on another service's rules. */
+function operations(plan: CompiledRequest): Op[] {
+  const {account, body} = envelope(plan);
   const list = body.mutate_operations;
   assertChainWithin(list, maxOperations, plan.action, 'mutate_operations');
   if (!Array.isArray(list) || !list.length || list.length > maxOperations)
@@ -251,36 +292,8 @@ function operations(plan: CompiledRequest): Op[] {
     const key = Object.keys(raw)[0]!,
       type = types[key]!,
       inner = raw[key];
-    if (!object(inner) || Object.keys(inner).join() !== 'create' || !object(inner.create)) {
-      // A remove or an update: a build only creates, and says which action takes the edit (r25-fr-listings, the owner's friction report A3:
-      // four mixed removals and creations were refused here, while the one-service action accepted them). Edits inside a build are L2-10, which is
-      // part of M5 and on hold (the owner, 2026-11-23). The route is the one-service action of the operation's own type, which the build already
-      // names for checking each of its creates (`type.action`).
-      const kind = object(inner) ? (['remove', 'update'] as const).find(k => inner[k] !== undefined) : undefined,
-        route = 'google_ads_v23_' + type.action;
-      const message =
-        where +
-        '.' +
-        key +
-        ' must be {create: {...}}: a build creates resources, and updates and removals are reviewed on their own.';
-      if (kind)
-        refuse(
-          message +
-            ' Send this ' +
-            kind +
-            ' with ' +
-            route +
-            ' (amcp_write prepare)' +
-            // Said of a listing group only: a remove or an update of an ad group criterion does not say whether it is one (a keyword is not), and the
-            // asset group filter is (the Opus review, S4).
-            (type.tree
-              ? '; its review of a product tree takes the removals and the creations of one tree in one request.'
-              : '.'),
-          where + '.' + key,
-          {kind, route},
-        );
-      refuse(message, where + '.' + key);
-    }
+    if (!object(inner) || Object.keys(inner).join() !== 'create' || !object(inner.create))
+      notACreate(index, key, type, inner);
     const create = inner.create as JsonObject,
       name = create.resource_name;
     let temp: string | undefined, node: TreeNode | undefined;
@@ -390,6 +403,417 @@ function operations(plan: CompiledRequest): Op[] {
     return {index, key, type, create, temp, ...(node ? {node} : {})};
   });
 }
+/**
+ * The atomic edit build (R2.5 M5, L2-10; owner's M5 release 2026-11-29): one all-or-nothing `googleAds:mutate` that updates and removes resources of one
+ * account that exist. Each operation is `{update, update_mask}` or `{remove}` of one of five types, whose one-service reviews take edits; each is checked as
+ * that review would check it (`singleEdit` through the write-shape stage, and its state read), so nothing is reviewed less than the same change sent one
+ * service at a time, and the build is only one request, with the state of each type read once. A request is an edit build when it holds an update or a
+ * removal; a create beside one is refused (drafter's call 4 of the M5 split, 2026-11-29): creates are one build and edits another, which a plan sequences.
+ * The mutate shape is Google's `MutateOperation` with `campaign_operation: {update, update_mask}` and `{remove}` (the pinned v25 discovery document, as the
+ * one-service reviews send them); UNVERIFIED here: that Google accepts these inside one `googleAds:mutate`, which its validate-only check at prepare settles.
+ */
+const editKinds = ['campaigns', 'campaignBudgets', 'adGroups', 'adGroupAds', 'assetGroups'];
+interface EditOp {
+  index: number;
+  key: string;
+  type: OpType;
+  mode: 'update' | 'remove';
+  /** The resource it edits, which exists. */
+  name: string;
+  /** What an update sets, in snake_case, without its resource_name (empty for a removal). */
+  record: JsonObject;
+  /** The mask of an update, in snake_case: exactly the leaves of `record`. */
+  mask: string[];
+}
+/** Every leaf of a record by its path: nested messages by path, a list or a scalar as one leaf (as the one-service read-back selects them). */
+const leafValues = (value: JsonObject, prefix = ''): [string, unknown][] =>
+  Object.entries(value).flatMap(([k, v]) =>
+    object(v) ? leafValues(v, prefix + k + '.') : [[prefix + k, v] as [string, unknown]],
+  );
+const editNames = (type: OpType, account: string) =>
+  new RegExp(
+    '^customers/' +
+      account +
+      '/' +
+      type.kind +
+      '/[1-9][0-9]*' +
+      (type.kind === 'adGroupAds' ? '~[1-9][0-9]*' : '') +
+      '$',
+  );
+/** The edit operations of a request, or undefined when it holds none (a create build). Refuses what is no valid edit build, naming the operation. */
+function editOperations(plan: CompiledRequest): EditOp[] | undefined {
+  const {account, body} = envelope(plan);
+  if (!Array.isArray(body.mutate_operations)) return undefined;
+  const list: unknown[] = body.mutate_operations,
+    parts = list.map(raw => {
+      const key = object(raw) && Object.keys(raw).length === 1 ? Object.keys(raw)[0]! : undefined,
+        type = key !== undefined ? types[key] : undefined,
+        inner = key !== undefined && object(raw) ? raw[key] : undefined;
+      return key !== undefined && type && object(inner) && (inner.update !== undefined || inner.remove !== undefined)
+        ? {key, type, inner}
+        : undefined;
+    });
+  if (!parts.some(p => p)) return undefined;
+  parts.forEach((p, i) => {
+    if (p && !editKinds.includes(p.type.kind)) notACreate(i, p.key, p.type, p.inner);
+  });
+  assertChainWithin(list, maxOperations, plan.action, 'mutate_operations');
+  if (list.length > maxOperations)
+    invalid('A build has 1–' + maxOperations + ' operations; this one has ' + list.length + '.', 'mutate_operations');
+  const other = parts.findIndex(p => !p);
+  if (other >= 0)
+    invalid(
+      'mutate_operations[' +
+        other +
+        '] is not an update or a removal, and mutate_operations[' +
+        parts.findIndex(p => p) +
+        '] is. A build either creates or edits: send the creates as a create build and the updates and removals as an edit build (both are google_ads_v23_google_ads_mutate), in two reviews or as two steps of a plan.',
+      'mutate_operations[' + other + ']',
+      {
+        operation: other,
+        create_build: 'google_ads_v23_google_ads_mutate',
+        edit_build: 'google_ads_v23_google_ads_mutate',
+      },
+    );
+  const seen = new Set<string>();
+  return parts.map((part, index) => {
+    const {key, type, inner} = part!,
+      at = 'mutate_operations[' + index + '].' + key,
+      refuse = (message: string, field: string, extra: JsonObject = {}): never =>
+        invalid(message, field, {operation: index, ...extra});
+    const mode = inner.remove !== undefined ? 'remove' : 'update',
+      shape = Object.keys(inner).sort().join();
+    if (
+      mode === 'remove'
+        ? shape !== 'remove' || typeof inner.remove !== 'string'
+        : shape !== 'update,update_mask' || !object(inner.update)
+    )
+      refuse(
+        at +
+          (mode === 'remove'
+            ? ' removes with {remove: "<resource name>"} and nothing else.'
+            : ' updates with {update: {resource_name, ...fields}, update_mask: "<the fields, comma-separated>"} and nothing else: the mask is required.'),
+        at,
+      );
+    const update = (object(inner.update) ? inner.update : {}) as JsonObject,
+      name = mode === 'remove' ? inner.remove : update.resource_name;
+    if (typeof name !== 'string' || !editNames(type, account).test(name)) {
+      const foreign =
+        typeof name === 'string' && /^customers\/\d+\//.test(name) && !name.startsWith('customers/' + account + '/');
+      refuse(
+        foreign
+          ? at + ' names a resource of another customer.'
+          : at +
+              ' must name a ' +
+              type.resource +
+              ' that exists in this customer (customers/' +
+              account +
+              '/' +
+              type.kind +
+              '/' +
+              (type.kind === 'adGroupAds' ? '<ad group id>~<ad id>' : '<id>') +
+              '); an edit takes no temporary name.',
+        at + (mode === 'update' ? '.update.resource_name' : '.remove'),
+      );
+    }
+    if (seen.has(name))
+      refuse(
+        at +
+          ' edits ' +
+          name +
+          ', which another operation of this build edits too; each resource is edited once per build.',
+        at,
+      );
+    seen.add(name);
+    const {resource_name: _name, ...record} = update;
+    if (mode === 'update') {
+      if (holdsTempName(record)) refuse(at + ': an edit takes no temporary name.', at + '.update');
+      if ([...JSON.stringify(record).matchAll(/"customers\/([^"/]+)\//g)].some(m => m[1] !== account))
+        refuse(at + ' names a resource of another customer.', at + '.update');
+    }
+    const leaves = leafValues(record)
+        .map(([path]) => path)
+        .sort(),
+      mask =
+        mode === 'update' && typeof inner.update_mask === 'string'
+          ? inner.update_mask.split(',').map(f => snake(f.trim()))
+          : [];
+    if (mode === 'update') {
+      if (!leaves.length) refuse(at + '.update sets no field.', at + '.update');
+      if (JSON.stringify([...mask].sort()) !== JSON.stringify(leaves))
+        refuse(
+          at +
+            '.update_mask must equal the fields the update sets, nothing more and nothing less (' +
+            leaves.join(', ') +
+            '); it is ' +
+            (mask.join(', ') || 'empty') +
+            '.',
+          at + '.update_mask',
+          {update_mask: mask, fields: leaves},
+        );
+      // A campaign moved to another shared budget is judged against both budgets' amounts: its one-service review reads them (src/google-state-reads.ts).
+      if (type.kind === 'campaigns' && leaves.includes('campaign_budget'))
+        refuse(
+          at +
+            '.update moves the campaign to another budget; send that change with google_ads_v23_campaign_mutate_campaigns (amcp_write prepare), whose review reads both budgets.',
+          at + '.update.campaign_budget',
+          {route: 'google_ads_v23_campaign_mutate_campaigns'},
+        );
+    }
+    return {index, key, type, mode, name, record: record as JsonObject, mask} satisfies EditOp;
+  });
+}
+/** The one-operation request its own service would receive for this edit (the write-shape stage and the prerequisites check it as that). */
+function singleEdit(plan: CompiledRequest, op: EditOp): CompiledRequest {
+  return {
+    ...plan,
+    action: plan.action.replace(/google_ads_mutate$/, op.type.action),
+    path: plan.path.replace(/googleAds:mutate$/, op.type.kind + ':mutate'),
+    body: {operations: [editOperationOf(op)]},
+  };
+}
+const editOperationOf = (op: EditOp): JsonObject =>
+  op.mode === 'remove'
+    ? {remove: op.name}
+    : {update: {resource_name: op.name, ...op.record}, update_mask: op.mask.join(',')};
+/** The rows of the review's state, keys in snake_case. */
+const stateRows = (state: unknown): JsonObject[] =>
+  (Array.isArray(state) ? state : [])
+    .flatMap(s => (object(s) && Array.isArray(s.results) ? s.results : []))
+    .map(r => snakeKeys(r) as JsonObject);
+/** The row the review read for an edit's target, or undefined. */
+const targetRow = (rows: JsonObject[], op: EditOp): JsonObject | undefined =>
+  rows.map(r => r[op.type.resource]).find((v): v is JsonObject => object(v) && v.resource_name === op.name);
+/** The state of every target, one read per resource type, with the customer's (currency and time zone). */
+function editSnapshots(plan: CompiledRequest, classify: Classify, ops: EditOp[]): CompiledRequest[] {
+  const reads = [
+    search(classify, plan, 'SELECT customer.id, customer.currency_code, customer.time_zone FROM customer LIMIT 1'),
+  ];
+  for (const kind of editKinds) {
+    const mine = ops.filter(o => o.type.kind === kind);
+    if (!mine.length) continue;
+    const resource = mine[0]!.type.resource,
+      group = {
+        ...plan,
+        path: plan.path.replace(/googleAds:mutate$/, kind + ':mutate'),
+        body: {operations: mine.map(editOperationOf)},
+      };
+    // The one-service reads of the same operations (src/google-state-reads.ts), which already name every target of the type in one query; the status
+    // is added so that a target that was removed since is refused here, not at Google.
+    for (const read of googleStateReads(group, (_path, _query, readBody) => {
+      const query = String((readBody as JsonObject).query);
+      return search(
+        classify,
+        plan,
+        query.includes(' FROM ' + resource + ' WHERE ') && !query.includes(resource + '.status')
+          ? query.replace(' FROM ', ', ' + resource + '.status FROM ')
+          : query,
+      );
+    }))
+      reads.push(read);
+  }
+  return reads;
+}
+/** What the state says of each target: it exists and is not removed. */
+function editPrerequisites(plan: CompiledRequest, state: unknown[], ops: EditOp[]) {
+  const rows = stateRows(state);
+  for (const op of ops) {
+    const row = targetRow(rows, op),
+      at = 'mutate_operations[' + op.index + '].' + op.key;
+    if (!row || row.status === 'REMOVED')
+      throw new MirrorError(
+        'INVALID_GOOGLE_BUILD',
+        'mutate_operations[' +
+          op.index +
+          ']: ' +
+          op.name +
+          (row ? ' is REMOVED, so it cannot be edited.' : ' was not found in this customer.'),
+        {
+          operation: op.index,
+          field: at + (op.mode === 'update' ? '.update.resource_name' : '.remove'),
+          ...(row ? {status: 'REMOVED'} : {}),
+        },
+      );
+    const one = singleEdit(plan, op);
+    try {
+      validateGooglePausedParents(one, [...state]);
+      validateGoogleTargetingState(one, [...state]);
+    } catch (e) {
+      if (e instanceof MirrorError)
+        throw new MirrorError(e.code, 'mutate_operations[' + op.index + ']: ' + e.message, buildDetails(e.details, op));
+      throw e;
+    }
+  }
+}
+/** `current` and `next` are micros as decimal strings: an amount that is not a whole number of micros, or not read, is never a decrease. */
+const raises = (current: unknown, next: unknown): boolean =>
+  !/^\d+$/.test(String(current ?? '')) ||
+  !/^\d+$/.test(String(next ?? '')) ||
+  BigInt(String(next)) > BigInt(String(current));
+/**
+ * Whether an edit build changes what spends, so that it asks for spend_change_confirmed (the owner, 2026-11-25: a decrease is always allowed). Asked
+ * for an ENABLED status, a money field above the value the review read (a budget's amount, an ad group's bid), any field that is not a name, a status
+ * or one of those two (fail closed: such a field may change what serves), and a removal of a budget that a campaign uses. A name, a PAUSED status and
+ * an amount at most the one read ask nothing. With no state the answer is yes.
+ */
+function editNeedsSpend(ops: EditOp[], state: readonly unknown[]): boolean {
+  const rows = stateRows(state);
+  return ops.some(op => {
+    const row = targetRow(rows, op);
+    if (op.mode === 'remove')
+      return op.type.kind === 'campaignBudgets' && ![0, '0'].includes(row?.reference_count as 0 | '0');
+    return leafValues(op.record).some(([path, value]) =>
+      path === 'name'
+        ? false
+        : path === 'status'
+          ? value !== 'PAUSED'
+          : path === 'amount_micros' || path === 'cpc_bid_micros'
+            ? raises(row?.[path], value)
+            : true,
+    );
+  });
+}
+/**
+ * Whether a create build starts anything that serves at once (Q1, owner 2026-11-15; R2.5 M5 row 32): an operation that starts ENABLED, or a positive
+ * ad group criterion that names no status, whose parents are not read PAUSED. A parent the build creates is judged by its own status (PAUSED covers every
+ * child under it), an existing one by the row the review read; one that was not read serves. A build that creates its own PAUSED campaign asks none.
+ */
+function buildServesAtOnce(ops: Op[], state: readonly unknown[]): boolean {
+  const rows = stateRows(state),
+    startsLive = (op: Op) =>
+      op.create.status === 'ENABLED' ||
+      (op.type.kind === 'adGroupCriteria' && op.create.status === undefined && op.create.negative !== true);
+  const parentLive = (ref: unknown): boolean => {
+    if (typeof ref !== 'string') return true;
+    const own = ops.find(o => o.temp === ref);
+    if (own) return serves(own);
+    const adGroup = rows.find(r => object(r.ad_group) && r.ad_group.resource_name === ref),
+      campaign = rows.find(r => object(r.campaign) && r.campaign.resource_name === ref);
+    return (
+      parentReading(
+        adGroup
+          ? [
+              object(adGroup.ad_group) ? adGroup.ad_group.status : undefined,
+              object(adGroup.campaign) ? adGroup.campaign.status : undefined,
+            ]
+          : [object(campaign?.campaign) ? campaign!.campaign.status : undefined],
+      ) !== 'paused'
+    );
+  };
+  const serves = (op: Op): boolean =>
+    startsLive(op) &&
+    ['campaign', 'ad_group', 'asset_group'].every(f => !(f in op.type.refs) || parentLive(op.create[f]));
+  return ops.some(serves);
+}
+/** Every operation of an edit build was applied: its result names the resource it edited. */
+function editOutcome(ops: EditOp[], result: TransportResult): boolean {
+  const list = responses(result);
+  return (
+    list.length === ops.length &&
+    ops.every((op, i) => {
+      const r = list[i];
+      return object(r) && object(r[op.type.result]) && r[op.type.result].resourceName === op.name;
+    })
+  );
+}
+/** The edit build's impact: each operation, with the values the review read before and the ones it sets. */
+function editImpact(ops: EditOp[], state: unknown[]): JsonObject {
+  const rows = stateRows(state),
+    shown = 100,
+    count: Record<string, number> = {};
+  for (const op of ops) count[op.mode + ' ' + op.type.resource] = (count[op.mode + ' ' + op.type.resource] ?? 0) + 1;
+  return {
+    build: {
+      operations: ops.length,
+      edits: count,
+      all_or_nothing: true,
+      changes: ops.slice(0, shown).map(op => {
+        const row = targetRow(rows, op);
+        return {
+          operation: op.index,
+          [op.type.resource]: op.name,
+          action: op.mode,
+          ...(op.mode === 'update'
+            ? {
+                fields: leafValues(op.record).map(([field, after]) => ({
+                  field,
+                  before: row ? (leafValues(row).find(([p]) => p === field)?.[1] ?? null) : null,
+                  after,
+                })),
+              }
+            : {}),
+        };
+      }),
+      ...(ops.length > shown ? {changes_omitted: ops.length - shown} : {}),
+      enabled: ops.filter(o => o.record.status === 'ENABLED').length,
+      removes: ops.filter(o => o.mode === 'remove').length,
+    },
+    meaning:
+      'One request: Google applies every update and removal or none. Each operation is checked as its own service would check it, against the state read of its target, and read back once applied.',
+  };
+}
+/** The edit build's read-backs: each updated field of each target, or the REMOVED status of a removed one (batched per resource type by the verifier). */
+function editVerification(plan: CompiledRequest, ops: EditOp[], classify: Classify): VerificationRead[] {
+  return ops.map(op => {
+    const resource = op.type.resource,
+      fields =
+        op.mode === 'remove'
+          ? [resource + '.resource_name', resource + '.status']
+          : [...new Set([resource + '.resource_name', ...leafValues(op.record).map(([f]) => resource + '.' + f)])],
+      read = search(
+        classify,
+        plan,
+        'SELECT ' +
+          fields.join(', ') +
+          ' FROM ' +
+          resource +
+          ' WHERE ' +
+          resource +
+          ".resource_name IN ('" +
+          op.name +
+          "')",
+      );
+    // A removal reads absence as removed, per ID (as the one-service review's read-back does, src/google-ads-adapter.ts).
+    if (op.mode === 'remove')
+      read.googleState = {resource, names: [op.name], allowMissing: true, removedAsAbsent: true};
+    return {
+      read,
+      batch: googleBatch(read, op.name),
+      expected: op.mode === 'remove' ? {status: 'REMOVED'} : op.record,
+      id: op.name,
+    };
+  });
+}
+/** The budgets an edit build changes, in micros, for the owner's spending caps, each with the amount the review read for it. */
+function editPolicyAmounts(ops: EditOp[], state: unknown): PolicyAmounts | undefined {
+  const rows = stateRows(state),
+    budgets = ops.filter(
+      o => o.type.kind === 'campaignBudgets' && o.mode === 'update' && o.record.amount_micros !== undefined,
+    );
+  if (!budgets.length) return undefined;
+  return {
+    creating: false,
+    amounts: budgets.map(op => ({
+      path: '/mutate_operations/' + op.index + '/campaign_budget_operation/update/amount_micros',
+      key: 'amount_micros:' + op.name,
+      amount: Number(op.record.amount_micros),
+      decimal: String(op.record.amount_micros),
+    })),
+    old: budgets.flatMap(op => {
+      const held = targetRow(rows, op)?.amount_micros;
+      return /^\d+$/.test(String(held ?? ''))
+        ? [
+            {
+              path: '/state/' + op.name + '/amount_micros',
+              key: 'amount_micros:' + op.name,
+              amount: Number(held),
+              decimal: String(held),
+            },
+          ]
+        : [];
+    }),
+  };
+}
 /** Temporary names stand in as positive IDs for the one-service checks, which accept existing resources only (google-temp-names.ts). */
 const withStandIns = (v: unknown): unknown =>
   typeof v === 'string' && parseTempName(v)
@@ -445,6 +869,23 @@ const treeOps = (ops: Op[]): BuildTreeOp[] =>
     ...(o.node ? {node: o.node} : {}),
   }));
 export function assertGoogleAtomicBuild(plan: CompiledRequest, _gateway: () => void, shape: WriteShape) {
+  const edits = editOperations(plan);
+  if (edits) {
+    // Each edit, as the one-operation request its own service would receive (R2.5 M5, L2-10): nothing is checked less than one service at a time.
+    for (const op of edits)
+      try {
+        shape(singleEdit(plan, op));
+      } catch (e) {
+        if (e instanceof MirrorError)
+          throw new MirrorError(
+            e.code,
+            'mutate_operations[' + op.index + ']: ' + e.message,
+            buildDetails(e.details, op),
+          );
+        throw e;
+      }
+    return;
+  }
   const ops = operations(plan);
   // Performance Max minimums and structure, before any request (CMP-07).
   assertPmaxBuild(pmaxOps(ops));
@@ -507,6 +948,8 @@ export function googleAtomicSnapshots(
   _stateRead: ReadBuilder,
   classify: Classify,
 ): CompiledRequest[] {
+  const edits = editOperations(plan);
+  if (edits) return editSnapshots(plan, classify, edits);
   const reads = [
       search(classify, plan, 'SELECT customer.id, customer.currency_code, customer.time_zone FROM customer LIMIT 1'),
     ],
@@ -554,6 +997,8 @@ export function googleAtomicSnapshots(
  * on the build's own records for temporary ones: a temporary campaign's status is the one this build sends.
  */
 export function googleAtomicPrerequisites(plan: CompiledRequest, state: unknown[]) {
+  const edits = editOperations(plan);
+  if (edits) return editPrerequisites(plan, state, edits);
   const ops = operations(plan),
     rows = state.flatMap(s => (object(s) && Array.isArray(s.results) ? s.results : [])).filter(object),
     // A campaign the build names: the one it creates (its own create) or an existing one (the row read for it).
@@ -660,7 +1105,9 @@ export function googleAtomicPrerequisites(plan: CompiledRequest, state: unknown[
   // The same, for a campaign that exists: its bidding strategy is in the row the review read (F4).
   assertBuildTreeBids(treeOps(ops), rows);
 }
-export function googleAtomicImpact(plan: CompiledRequest): JsonObject {
+export function googleAtomicImpact(plan: CompiledRequest, state: unknown[] = []): JsonObject {
+  const edits = editOperations(plan);
+  if (edits) return editImpact(edits, state);
   const ops = operations(plan),
     count: Record<string, number> = {};
   for (const op of ops) count[op.type.resource] = (count[op.type.resource] ?? 0) + 1;
@@ -747,6 +1194,8 @@ export function googleBuildLookup(
 }
 /** Every operation has its result, in order, naming a resource of its type in this customer. */
 export function googleAtomicOutcome(plan: CompiledRequest, result: TransportResult): boolean {
+  const edits = editOperations(plan);
+  if (edits) return editOutcome(edits, result);
   const ops = operations(plan),
     list = responses(result),
     account = plan.accountId;
@@ -830,6 +1279,8 @@ export function googleAtomicVerification(
   _verificationRead: ReadBuilder,
   classify: Classify,
 ): VerificationRead[] {
+  const edits = editOperations(plan);
+  if (edits) return editVerification(plan, edits, classify);
   const ops = operations(plan),
     list = responses(result),
     names = new Map<string, string>();
@@ -913,6 +1364,8 @@ export function googleAtomicVerification(
 }
 /** A build that starts anything ENABLED activates it, which an owner policy with allow_activation false forbids. */
 export function googleAtomicActivates(plan: CompiledRequest, before?: unknown): boolean {
+  const edits = editOperations(plan);
+  if (edits) return edits.some(op => op.record.status === 'ENABLED');
   const ops = operations(plan);
   if (ops.some(op => op.create.status === 'ENABLED')) return true;
   // R2.5 M3, G8 (Q1, owner 2026-11-15): a positive criterion that names no status, added to an EXISTING ad group, starts ENABLED
@@ -936,8 +1389,32 @@ export function googleAtomicActivates(plan: CompiledRequest, before?: unknown): 
     );
   });
 }
+/**
+ * Whether a build needs spend_change_confirmed (the owner's decision of 2026-11-19, Q14: nothing can spend under a paused parent; R2.5 M5, row 32 and
+ * L2-10). With no state (a plan's approval, inspect) it asks, as it always did; with the review's state, a create build asks only when it starts a child
+ * that serves at once under a parent that serves, and an edit build by `editNeedsSpend`. A request it cannot read asks.
+ */
+export function googleAtomicNeedsSpend(plan: CompiledRequest, state?: readonly unknown[]): boolean {
+  if (state === undefined) return true;
+  try {
+    const edits = editOperations(plan);
+    return edits ? editNeedsSpend(edits, state) : buildServesAtOnce(operations(plan), state);
+  } catch {
+    return true;
+  }
+}
+/** An edit build that removes anything is destructive: it needs the user's confirmation, and the owner's deletion switch decides (allow_deletion). */
+export function googleAtomicDestructive(plan: CompiledRequest): boolean {
+  try {
+    return !!editOperations(plan)?.some(op => op.mode === 'remove');
+  } catch {
+    return false;
+  }
+}
 /** The budgets a build creates, in micros, for the owner's spending caps. */
-export function googleAtomicPolicyAmounts(plan: CompiledRequest): PolicyAmounts | undefined {
+export function googleAtomicPolicyAmounts(plan: CompiledRequest, before?: unknown): PolicyAmounts | undefined {
+  const edits = editOperations(plan);
+  if (edits) return editPolicyAmounts(edits, before);
   const budgets = operations(plan).filter(
     op => op.type.kind === 'campaignBudgets' && op.create.amount_micros !== undefined,
   );
@@ -1070,12 +1547,13 @@ export const googleAtomicFamily: ReviewedFamily = defineFamily({
   rejectionIsNonApplied: googleRejectionIsNonApplied,
   verification: googleAtomicVerification,
   spendConfirmation: {
-    needed: () => true,
+    needed: googleAtomicNeedsSpend,
     // Q1, owner 2026-11-15 (R2.5 M3, G8): children of an existing campaign or ad group may start ENABLED too, once the review reads it as serving.
     message:
-      'A build creates budgets and campaigns and may start ad groups, keywords and ads ENABLED under its paused campaign, or, with this confirmation, under an existing campaign or ad group that serves. Confirm the spending effect with spend_change_confirmed=true.',
+      'This build changes what spends or serves: it starts a child ENABLED under an existing campaign or ad group that serves, or, as an edit build, enables something, raises a budget or a bid, changes a field that decides delivery, or removes a budget a campaign uses. Confirm the spending effect with spend_change_confirmed=true.',
   },
   exemptFromSpendTextMatch: true,
+  destructive: googleAtomicDestructive,
   activates: googleAtomicActivates,
   policyAmounts: googleAtomicPolicyAmounts,
 });

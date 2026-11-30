@@ -390,7 +390,9 @@ function refuseEnableLocalOnCreate(create: JsonObject, operation: number) {
 function googleWriteShape(plan: CompiledRequest, body: JsonObject, expect: ExpectState) {
   // Operations linked by temporary names are one chain: they are never split, so they meet this limit as one request and
   // are refused with their own code, whose message the splitter does not read (R2.5 M3, L2-06 and G4c). Google's 25 for
-  // independent operations is not raised (Q28, owner 2026-11-15).
+  // independent operations is not raised (Q28, owner 2026-11-15). L2-02, the lead's decision of 2026-11-30 (R2.5 M5): a one-service review stays at 25;
+  // the volume of a go-live goes through the atomic edit build (src/google-atomic-builds.ts), which takes the updates and removals of one account in one
+  // all-or-nothing request, up to 1,000 operations.
   assertChainWithin(body.operations, chainLimits.oneService, plan.action);
   if (!Array.isArray(body.operations) || !body.operations.length || body.operations.length > 25)
     fail('WRITE_CONTRACT_UNAVAILABLE', 'Reviewed Google mutations require 1–25 homogeneous native operations.');
@@ -517,9 +519,19 @@ function googleVerification(
   return (d.results ?? []).map((r: JsonObject, i: number) => {
     const op = b.operations[i],
       record = op.create ?? op.update,
+      // R2.5 M5 (row 20 of the split; the finding of the M3 live check F1, as builds already apply it): Google names a campaign budget created with
+      // `explicitly_shared: false` after the campaign that uses it, so its `name` is neither read back nor compared; a shared budget keeps comparing it.
+      namedByItsCampaign =
+        !!op.create &&
+        /\/campaignBudgets:mutate$/.test(plan.path) &&
+        (op.create.explicitly_shared ?? op.create.explicitlyShared) === false,
       expected = op.remove
         ? {status: 'REMOVED'}
-        : Object.fromEntries(Object.entries(record).filter(([k]) => !['resource_name', 'resourceName'].includes(k)));
+        : Object.fromEntries(
+            Object.entries(record).filter(
+              ([k]) => !['resource_name', 'resourceName'].includes(k) && !(namedByItsCampaign && k === 'name'),
+            ),
+          );
     // An empty bidding message has no scalar leaves. Prove its oneof through Google's selectable native enum,
     // rather than letting an empty object compare successfully with any or no strategy (F-185).
     if (/\/campaigns:mutate$/.test(plan.path) && !op.remove) {

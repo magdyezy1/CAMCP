@@ -107,11 +107,13 @@ test('a five-node tree on an existing PAUSED ad group is one review, one mutate 
     /\(dimension paths, node types, exclusions, the bid of each unit, and a unit Google lists with a status other than ENABLED\)/,
   );
   assert.match(impact.verification, /A subdivision’s status and bid are not compared/);
-  assert.equal(p.data.execute_requirements.spend_change_confirmed, true, 'every tree change is a spending change');
-  // The gate: without the confirmation nothing is sent.
-  assertRefused(await x.execute(p, {spend_change_confirmed: false}), 'SPEND_CONFIRMATION_REQUIRED', {
-    writes: x.mutates.length,
-  });
+  // R2.5 M5 (r25-m5-google, S4-11; owner 2026-11-19, Q14): this ad group and its campaign are PAUSED, so nothing under them serves and no flag is asked;
+  // under a serving ad group it is (tests/google-build-spend-state.test.mjs).
+  assert.equal(
+    p.data.execute_requirements.spend_change_confirmed,
+    false,
+    'a tree under a paused ad group spends nothing',
+  );
   const e = await x.execute(p);
   assert.equal(e.success, true, JSON.stringify(e).slice(0, 1200));
   assert.equal(x.mutates.length, 1);

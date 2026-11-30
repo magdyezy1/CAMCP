@@ -207,7 +207,8 @@ test('a whole Performance Max build is one review, one request and one read-back
     x.queries.some(q => q.startsWith('SELECT asset.resource_name, asset.type FROM asset WHERE')),
     'the existing images and logo are read before sending',
   );
-  assert.equal(review.data.execute_requirements.spend_change_confirmed, true);
+  // R2.5 M5 (r25-m5-google, row 32; owner 2026-11-19, Q14): the build's own campaign is PAUSED, so nothing under it serves and no flag is asked.
+  assert.equal(review.data.execute_requirements.spend_change_confirmed, false);
   const done = await x.execute(review);
   assert.equal(done.success, true, JSON.stringify(done).slice(0, 1500));
   assert.equal(x.mutates.length, 1, 'one request');

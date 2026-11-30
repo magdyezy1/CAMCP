@@ -679,13 +679,15 @@ export function googleListingGroupLookup(plan: CompiledRequest, state: unknown[]
   try {
     return operations(plan).groups.map((g, i) => {
       const current = stateNodes(readOfGroup(state, i).tree),
-        body = search(plan, 'tree', g).body;
+        body = search(plan, 'tree', g).body,
+        final = finalOf(plan, g, current);
       return {
         group: groupName(account(plan), g),
         query: String(obj(body) ? body.query : ''),
         before: shape(pmaxTree, new Map(current.map(n => [n.name, n]))),
-        after: shape(pmaxTree, finalOf(plan, g, current)),
-        existing: current.map(n => n.name),
+        after: shape(pmaxTree, final),
+        // The nodes the edit leaves in place, not the ones it removes: Google may give a created node a removed node's ID (R2.5 M5, S4-4).
+        existing: current.map(n => n.name).filter(name => final.has(name)),
       };
     });
   } catch {
@@ -774,12 +776,16 @@ export const googleListingGroupFamily: ReviewedFamily = defineFamily({
           ? googleShoppingTreeObserved(read, data)
           : googleListingGroupObserved(read, data),
   spendConfirmation: {
-    needed: () => true,
+    // R2.5 M5 (S4-11, the owner's decision of 2026-11-19, Q14): the units of a Standard Shopping tree under an ad group or campaign the review reads
+    // PAUSED serve nothing, so they ask no spend flag; under one that serves, or whose state was not read, they do. A Performance Max tree keeps asking.
+    needed: (plan, state) => !shopping(plan) || state === undefined || !!googleShoppingTreeServing(plan, state),
     message: plan =>
       shopping(plan)
         ? googleShoppingTreeSpendMessage
         : 'Listing groups decide which Merchant Center products a Performance Max asset group advertises. Review the resulting tree and provide spend_change_confirmed=true.',
   },
+  // The Shopping tree decides its spending effect itself (`needed`, from the state), so the field-name match of bids does not ask again (R2.5 M5, S4-11).
+  exemptFromSpendTextMatch: plan => shopping(plan),
   activates: (plan, before) =>
     shopping(plan) ? !!googleShoppingTreeServing(plan, before) : !!googleListingGroupServing(plan, before),
   destructive: plan => (shopping(plan) ? !!googleShoppingTreeRemoves(plan) : !!googleListingGroupRemoves(plan)),
