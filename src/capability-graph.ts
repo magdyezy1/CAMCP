@@ -3,7 +3,7 @@ import type {Registry} from './catalog.js';
 import type {Store} from './store.js';
 import {actionContractSummary} from './action-contracts.js';
 import {gatewayOffered} from './provider-offering.js';
-import {campaignRecipes, recipeGateway} from './campaign-recipes.js';
+import {campaignRecipes, recipeGateway, recipeRetirement} from './campaign-recipes.js';
 import {normalizeAccount} from './account-id.js';
 import {reportPlatforms} from './report-metrics.js';
 import {writesPausedFor} from './owner-operations.js';
@@ -90,23 +90,26 @@ export function capabilityGraph(
         }
       : {};
   };
-  const recipes = campaignRecipes.map(recipe => ({
-    id: 'recipe:' + recipe.id,
-    kind: 'campaign_recipe',
-    name: recipe.name,
-    // Its declaring provider's gateway, whose accounts its plan writes to (src/campaign-recipes.ts checks each).
-    gateway: recipeGateway(recipe.id)!,
-    description: recipe.description,
-    required_inputs: recipe.required,
-    effects: 'reviewed_provider_writes',
-    next_call: {
-      tool: 'amcp_campaign',
-      arguments: {action: 'recipe_context', recipe: recipe.id, ...narrowing(recipeGateway(recipe.id)!)},
-    },
-    // The composer opens on this workflow (WEB-06); the person still chooses the account and inputs.
-    website_path: '/campaigns?recipe=' + encodeURIComponent(recipe.id) + '#campaign-create',
-    source: 'src/campaign-recipes.ts',
-  }));
+  // A recipe a dated deprecation has retired is no workflow to start (R2.5 M5, S4-6); `recipes` still lists it, marked.
+  const recipes = campaignRecipes
+    .filter(recipe => !recipeRetirement(recipe.id))
+    .map(recipe => ({
+      id: 'recipe:' + recipe.id,
+      kind: 'campaign_recipe',
+      name: recipe.name,
+      // Its declaring provider's gateway, whose accounts its plan writes to (src/campaign-recipes.ts checks each).
+      gateway: recipeGateway(recipe.id)!,
+      description: recipe.description,
+      required_inputs: recipe.required,
+      effects: 'reviewed_provider_writes',
+      next_call: {
+        tool: 'amcp_campaign',
+        arguments: {action: 'recipe_context', recipe: recipe.id, ...narrowing(recipeGateway(recipe.id)!)},
+      },
+      // The composer opens on this workflow (WEB-06); the person still chooses the account and inputs.
+      website_path: '/campaigns?recipe=' + encodeURIComponent(recipe.id) + '#campaign-create',
+      source: 'src/campaign-recipes.ts',
+    }));
   const reports = Object.entries(reportPlatforms).map(([platform, provider]) => ({
     id: 'report:' + platform,
     kind: 'campaign_report',
@@ -241,10 +244,12 @@ export const capabilitySummaryPage = 20,
  * capabilities"). A count only approximates the decision: the guided recipes alone run from 464 to 769 bytes a workflow, and a page of 20 of them
  * was 15,514 bytes once the M4 packs joined. What an MCP client receives is the record plus the envelope its tool call wraps around it, `success` and
  * `meta`, which repeats the `next_call` while a page has more: 703 bytes with more and 467 on the last page, measured through
- * tools/measure-tool-list.mjs on both of its fixtures. 15 KB less 768 keeps the whole `structuredContent` at or under 15 * 1024 bytes, with 65 to
- * spare for a longer `latencyMs`; tests/response-budget.test.mjs holds both fixtures to it.
+ * tools/measure-tool-list.mjs on both of its fixtures. R2.5 M5 S4-2: the envelope also carries `meta.rate_limit` (a cooling view, 86 bytes with its
+ * longest `until` and `usage_pct`) and `meta.argument_warnings` (one stray argument draws one of about 235; the list is as long as the client's
+ * unread arguments, so only one is held), which measured 1,103 bytes with more pages. 15 KB less 1,280 keeps the whole `structuredContent` at or under
+ * 15 * 1024 bytes with 177 to spare for a longer `latencyMs`; tests/response-budget.test.mjs holds both fixtures to it, with that meta.
  */
-export const capabilitySummaryBytes = 15 * 1024 - 768;
+export const capabilitySummaryBytes = 15 * 1024 - 1280;
 /**
  * How many consecutive workflows a summary page holds, given the serialized bytes of each from the page's first on (`sizes`): at most `limit`, and as
  * many as keep `fixed` (the record around its list, `[]` included) plus the entries and the comma between two within `budget`. It is never fewer
@@ -362,7 +367,13 @@ export function capabilities(
   });
   // The record of one page: `end` is the offset its cursor continues from, `first` the workflow its detail call names. With no workflows it is
   // what every page carries around them.
-  const record = (workflows: JsonObject[], more: boolean, first: unknown, end: number) => ({
+  const record = (
+    workflows: JsonObject[],
+    more: boolean,
+    first: unknown,
+    end: number,
+    returned = workflows.length,
+  ) => ({
     record_kind: 'capability_summary',
     view: 'summary',
     version: graph.version,
@@ -372,7 +383,7 @@ export function capabilities(
     selection: graph.selection,
     ...(filters.gateway !== undefined ? {gateway: filters.gateway} : {}),
     total: all.length,
-    returned: workflows.length,
+    returned,
     limit,
     has_more: more,
     next_cursor: more ? encodeOffsetCursor(binding, end) : null,
@@ -436,11 +447,12 @@ export function capabilities(
   });
   // The page holds at most `limit` workflows and ends where its record would pass the byte budget (owner decision D14), with at least one so that the
   // cursor always moves on. The last page carries no cursor or next call, so it is the smaller record: when everything left fits it, it is the last
-  // page. The record around the list is sized for the larger cursor (the last offset), so a page never grows past the budget by a longer number.
+  // page. The record around the list is sized for the larger cursor (the last offset) and the largest `returned` (R2.5 M5 S4-1: candidates.length, two digits from 10), so a page never grows past the budget by a longer number.
   const candidates = all.slice(offset, offset + limit).map(summarize),
     sizes = candidates.map(c => Buffer.byteLength(JSON.stringify(c))),
     first = candidates[0]?.id,
-    around = (more: boolean) => Buffer.byteLength(JSON.stringify(record([], more, first, all.length)));
+    around = (more: boolean) =>
+      Buffer.byteLength(JSON.stringify(record([], more, first, all.length, candidates.length)));
   let length = capabilityPageLength(sizes, limit, around(false), capabilitySummaryBytes);
   if (offset + length < all.length) length = capabilityPageLength(sizes, limit, around(true), capabilitySummaryBytes);
   return record(candidates.slice(0, length), offset + length < all.length, first, offset + length);

@@ -173,6 +173,15 @@ for (const size of [1, 30])
           try {
             const prepared = await f.prepare(scenario[name](size));
             assert.equal(prepared.success, true, JSON.stringify(prepared).slice(0, 600));
+            // The request block says what the answer asks (H-LIVE-1, lead review S2-1): a single review's block, or every part's of a group.
+            for (const request of prepared.data.request
+              ? [prepared.data.request]
+              : prepared.data.parts.map(p => p.request))
+              assert.equal(
+                request.requiresConfirmation,
+                prepared.data.confirmation_required,
+                'the request block follows the answer',
+              );
             const need = prepared.data.execute_requirements,
               listed = flagsOf(need),
               given = Object.fromEntries(listed.map(k => [k, true]));

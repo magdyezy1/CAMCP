@@ -382,6 +382,7 @@ export class WriteGroups {
     // WRT-09: one website approval covers every part, as one acknowledgement does.
     const asked = Object.keys(requirements).filter(k => requirements[k] === true),
       acknowledgements = asked.filter(k => k !== 'confirmed'),
+      groupAsks = requirements.confirmed === true || acknowledgements.length > 0,
       approval = approvalNotice(this.store, actor, first.plan, id, acknowledgements, effects?.destructive === true);
     this.store.putDocument(actor.tenantId, 'write_review_group', id, {
       user_id: actor.userId,
@@ -436,7 +437,8 @@ export class WriteGroups {
           part: i + 1,
           review_id: p.review_id,
           records: Math.min(groupPartSize, batch!.items.length - i * groupPartSize),
-          request: p.request,
+          // A part says what the group asks (R2.5 M5, H-LIVE-1, lead review S2-2): its own block could say false while the parts together cross a cap.
+          request: askingBlock(p.request, groupAsks),
           state_hash: p.state_hash,
           state_reads: p.state_reads,
           spend_policy: p.spend_policy,
@@ -454,7 +456,7 @@ export class WriteGroups {
       },
       contract_evidence: parts[0]!.contract_evidence,
       // True only when execute_requirements lists an acknowledgement (r25-ask-mode-hints; under ask_mode `never` it asks for none).
-      confirmation_required: requirements.confirmed === true || acknowledgements.length > 0,
+      confirmation_required: groupAsks,
       execute_requirements: requirements,
       // A built group offers the call that executes it, as a review's prepare does (r25-fr-listings, journey J25): the acknowledgements it asks for are
       // added after the person approves, never pre-filled. A group split from a long list keeps its answer as it was.
@@ -924,3 +926,8 @@ export class WriteGroups {
     };
   }
 }
+/** A part's shown request with its requiresConfirmation (when it has one) set to what the group asks. The stored part review is untouched. */
+const askingBlock = (request: unknown, asks: boolean): unknown =>
+  request && typeof request === 'object' && 'requiresConfirmation' in request
+    ? {...request, requiresConfirmation: asks}
+    : request;

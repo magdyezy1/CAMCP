@@ -79,7 +79,9 @@ test('view:"graph" is the unchanged graph, and summary pages are bound to the ca
     // capabilitySummaryBytes). With the M4 packs the one-connection fixture's first page would hold 14,811 bytes of 20 workflows against a budget of 14,592,
     // so it ends one workflow early; the next page continues from there.
     assert.ok(first.data.returned <= first.data.limit && first.data.limit === 20, 'returned is at most limit');
-    assert.equal(first.data.returned, 19);
+    // R2.5 M5 S4-2: the property, not the count (the margin for the envelope's meta moved the end): the page ended early, inside the budget.
+    assert.ok(first.data.returned < first.data.limit, 'the page ended before limit: ' + first.data.returned);
+    assert.ok(Buffer.byteLength(JSON.stringify(first.data)) <= capabilitySummaryBytes);
     assert.equal(first.data.has_more, true);
     assert.equal(first.data.next_call.arguments.cursor, first.data.next_cursor);
     // A summary never upgrades: every blocker of the graph is carried through.
@@ -228,6 +230,43 @@ test('summary pages end at the byte budget, never skip or repeat a workflow, and
       f.close();
     }
   }
+});
+// R2.5 M5 S4-2: the 768-byte margin was measured on two fixtures with a bare envelope. It must also hold the largest `meta` the service adds to a page: a
+// cooling `meta.rate_limit` with its `until` and `usage_pct` at their longest (withRateLimit, src/service.ts; a summary sends no provider request, so it
+// never carries one, which makes this the conservative case) and an `argument_warnings` entry (wrap). A stray argument draws one warning of about 300
+// bytes; the list is as long as the arguments a client sends that the action does not read, which no constant can bound, so one is the case that is held.
+test('the fullest summary page keeps structuredContent at or under 15 KB with the largest meta the service adds', async t => {
+  t.mock.timers.enable({apis: ['Date'], now: 1800000000000});
+  const rateLimit = {state: 'cooling', until: '2026-12-31T23:59:59.999Z', usage_pct: 100};
+  let fullest = 0;
+  for (const large of [false, true]) {
+    const f = surfaceFixture({large});
+    try {
+      const call = args => f.service.call('amcp_workspace', {action: 'capabilities', topic: 'x', ...args}, f.actor);
+      let page = await call({});
+      for (;;) {
+        assert.equal(page.success, true, JSON.stringify(page.error));
+        assert.equal(page.meta.argument_warnings.length, 1);
+        const sc = {...page, meta: {...page.meta, rate_limit: rateLimit}},
+          d = page.data;
+        fullest = Math.max(fullest, Buffer.byteLength(JSON.stringify(d)));
+        assert.ok(
+          Buffer.byteLength(JSON.stringify(sc)) <= 15 * kb || d.returned === 1,
+          `${large ? 'large' : 'small'} page of ${d.returned}: ${Buffer.byteLength(JSON.stringify(sc))} bytes`,
+        );
+        if (!d.next_cursor) break;
+        page = await call({cursor: d.next_cursor});
+      }
+    } finally {
+      f.close();
+    }
+  }
+  assert.ok(fullest > capabilitySummaryBytes - 600, 'the fixtures reach a page near the budget: ' + fullest);
+});
+test('a single workflow larger than the budget still comes alone on its page', () => {
+  // Pinned as it is (R2.5 M5 S4-2): paging must progress, so an entry over the budget is a page of its own, and the record is then over the budget by itself.
+  assert.equal(capabilityPageLength([capabilitySummaryBytes + 1, 10], 25, 500, capabilitySummaryBytes), 1);
+  assert.equal(capabilityPageLength([10, capabilitySummaryBytes + 1], 25, 500, capabilitySummaryBytes), 1);
 });
 test('guides are readable through a tool call, a section at a time, within the same budget', async () => {
   const f = surfaceFixture();

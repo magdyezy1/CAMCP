@@ -262,8 +262,8 @@ const campaignStep = (connection, account, name, objective) => ({
  * A fresh evaluation workspace on a new in-memory store: the four connections, two report snapshots, two captured
  * reports, three campaign plans and four media library assets. `service` serves `actor` (the reader); `providers`
  * counts provider requests, refused writes and refused egress. profile is the contract profile the person's client is served
- * (V2-MCP-06, D26): legacy is every client's today and the committed baseline's; for 2 the person is the OAuth client
- * gency-analyst, whose record opts it in, and every record of the workspace is made for that client (oauth/agency-analyst).
+ * (V2-MCP-06, D26): legacy is every client's today and the committed baseline's; for v2 the person is the OAuth client
+ * agency-analyst, whose record opts it in, and every record of the workspace is made for that client (oauth/agency-analyst).
  */
 export async function evaluationWorkspace({profile = 'legacy'} = {}) {
   if (!['legacy', 'v2'].includes(profile)) throw Error('MCP_EVAL_PROFILE: the profile is legacy or v2.');
