@@ -4,6 +4,17 @@ import {MirrorError} from './errors.js';
 import {tiktokPortfolioGetPath, tiktokCtaPortfolioCheck} from './tiktok-cta-portfolios.js';
 import {tiktokInstantFormRead, tiktokInstantFormCheck} from './tiktok-instant-forms.js';
 import {
+  assertLeadAdShape,
+  leadAdPrerequisites,
+  leadAdReads,
+  leadAdImpact,
+  leadAdProjection,
+  leadCtaOnly,
+  multiInstantForm,
+  tiktokAutoMessageState,
+} from './tiktok-smart-plus-lead-ads.js';
+import {leadSafeError, leadSafeOutcome, tiktokLeadDestination, tiktokLeadGoals} from './tiktok-smart-plus-adgroups.js';
+import {
   tiktokAdPixel,
   tiktokAdPixelImpact,
   tiktokAdPixelPrerequisites,
@@ -127,6 +138,9 @@ const topKeys = [
   // (src/tiktok-smart-plus-end-cards.ts). It is allowlist-only at TikTok, which decides; `interactive_add_on_list`, which the page says
   // cannot go with it, stays outside the contract.
   'end_card_list',
+  // r25-m4b-smartlead (src/tiktok-smart-plus-lead-ads.ts): the destination keys of the lead generation ads other than the Instant Form one.
+  'auto_message_list',
+  'multi_dest_list',
 ];
 const configKeys = [
   'call_to_action_id',
@@ -254,7 +268,9 @@ export function assertTiktokSmartPlusAd(plan: CompiledRequest, body: JsonObject)
   const found: Violation[] = [],
     // A post-based ad takes no ad texts (it uses the post's own); an upload takes them (r25-m4b-smartpush, A5).
     pull = listKind(body.creative_list) === 'pull',
-    allowed = pull ? topKeys : [...topKeys, 'ad_text_list'];
+    // `call_to_action_list` is allowed only as the one fixed call to action of a direct message or phone call ad (r25-m4b-smartlead).
+    staticCta = leadCtaOnly(body.call_to_action_list) !== undefined,
+    allowed = [...(pull ? topKeys : [...topKeys, 'ad_text_list']), ...(staticCta ? ['call_to_action_list'] : [])];
   for (const extra of Object.keys(body).filter(k => !allowed.includes(k)))
     collect(found, () =>
       invalid(
@@ -265,7 +281,7 @@ export function assertTiktokSmartPlusAd(plan: CompiledRequest, body: JsonObject)
           (extra === 'ad_text_list'
             ? '; Spark Ads from existing posts use the post text.'
             : extra === 'call_to_action_list'
-              ? '; Spark Ads use a dynamic CTA through ad_configuration.call_to_action_id.'
+              ? '; Spark Ads use a dynamic CTA through ad_configuration.call_to_action_id (a direct message ad has [{"call_to_action": "SEND_MESSAGE"}], a phone call ad [{"call_to_action": "CALL_NOW"}]).'
               : '.'),
       ),
     );
@@ -304,13 +320,21 @@ export function assertTiktokSmartPlusAd(plan: CompiledRequest, body: JsonObject)
   if (body.end_card_list !== undefined) checkEndCards(body.end_card_list, found);
   // The profile choice is for Spark Ads Push: an ad of posts takes ON only, as before (a read returns it).
   const darkPost = kind === 'pull' ? 'on' : 'any';
+  assertLeadAdShape(body, fn => collect(found, fn), invalid);
+  // A multiple-destination ad names its destinations in `multi_dest_list` and no other (the ad group decides the rest: the prerequisites).
+  if (body.multi_dest_list !== undefined)
+    for (const k of ['page_list', 'landing_page_url_list'])
+      if (body[k] !== undefined)
+        collect(found, () =>
+          invalid(k, 'A multiple destination ad names its destinations in multi_dest_list and takes no ' + k + '.'),
+        );
   if (body.page_list !== undefined) {
     collect(found, () => {
       if (body.landing_page_url_list !== undefined)
         invalid('landing_page_url_list', 'An Instant Form ad takes page_list and no landing_page_url_list.');
     });
     collect(found, () => assertInstantFormPages(body.page_list));
-    checkAdConfiguration(body.ad_configuration, undefined, found, false, darkPost);
+    checkAdConfiguration(body.ad_configuration, undefined, found, false, darkPost, staticCta, true);
     collect(found, () => {
       if (obj(body.ad_configuration) && body.ad_configuration.utm_params !== undefined)
         invalid(
@@ -321,10 +345,14 @@ export function assertTiktokSmartPlusAd(plan: CompiledRequest, body: JsonObject)
   } else
     checkAdConfiguration(
       body.ad_configuration,
-      checkLandingPage(body.landing_page_url_list, found),
+      // An ad with no landing page is one whose destination is its ad group's (an instant messaging app ad, a direct message, phone call or
+      // multiple destination ad, r25-m4b-smartlead): the ad group's kind says whether it needs one (the prerequisites).
+      body.landing_page_url_list === undefined ? undefined : checkLandingPage(body.landing_page_url_list, found),
       found,
       false,
       darkPost,
+      staticCta,
+      true,
     );
   refuse(found);
 }
@@ -686,6 +714,8 @@ export function checkAdConfiguration(
   found: Violation[],
   patch = false,
   darkPost: 'on' | 'any' = 'on',
+  staticCta = false,
+  creating = false,
 ): void {
   const at = patch ? 'ad_configuration_patch.' : 'ad_configuration.';
   const object = collect(found, () => {
@@ -700,10 +730,14 @@ export function checkAdConfiguration(
   });
   if (!object) return;
   const c = ac as JsonObject;
-  for (const akey of Object.keys(c).filter(k => !configKeys.includes(k)))
+  for (const akey of Object.keys(c).filter(k => !configKeys.includes(k) && !(creating && k === 'phone_info')))
     collect(found, () => invalid(at + akey, '"' + akey + '" is outside the qualified Smart+ Spark Ad contract.'));
   collect(found, () => {
-    if ((!patch || c.call_to_action_id !== undefined) && !numeric(c.call_to_action_id))
+    if (
+      (!patch || c.call_to_action_id !== undefined) &&
+      !(staticCta && c.call_to_action_id === undefined) &&
+      !numeric(c.call_to_action_id)
+    )
       invalid(
         at + 'call_to_action_id',
         'Spark Ads on TikTok need a dynamic CTA: set call_to_action_id to a CTA portfolio ID.',
@@ -790,7 +824,14 @@ export function checkAdConfiguration(
     });
     if (shaped) {
       const t = info as JsonObject;
-      for (const tkey of Object.keys(t).filter(k => !['tracking_pixel_id', 'brand_safety_postbid_partner'].includes(k)))
+      for (const tkey of Object.keys(t).filter(
+        k =>
+          ![
+            'tracking_pixel_id',
+            'brand_safety_postbid_partner',
+            ...(creating ? ['tracking_message_event_set_id'] : []),
+          ].includes(k),
+      ))
         collect(found, () =>
           invalid(
             at + 'tracking_info.' + tkey,
@@ -868,12 +909,15 @@ export function tiktokSmartPlusAdReads(plan: CompiledRequest): Read[] {
     },
   ];
   reads.push(...sparkReads(id, b.creative_list as JsonObject[]), ...(assetReads(id, b.creative_list) as AssetRead[]));
-  if (b.page_list !== undefined) reads.push(tiktokInstantFormRead(id));
-  reads.push({
-    path: tiktokPortfolioGetPath,
-    query: {advertiser_id: id, creative_portfolio_id: (b.ad_configuration as JsonObject).call_to_action_id},
-    action: 'tiktok_creative_portfolio_get',
-  });
+  if (b.page_list !== undefined || multiInstantForm(b) !== undefined) reads.push(tiktokInstantFormRead(id));
+  reads.push(...leadAdReads(id, b));
+  // A direct message or phone call ad has a fixed call to action and no portfolio (r25-m4b-smartlead).
+  if ((b.ad_configuration as JsonObject).call_to_action_id !== undefined)
+    reads.push({
+      path: tiktokPortfolioGetPath,
+      query: {advertiser_id: id, creative_portfolio_id: (b.ad_configuration as JsonObject).call_to_action_id},
+      action: 'tiktok_creative_portfolio_get',
+    });
   // The end cards the ad names (r25-m4b-endcards): each is read from the advertiser's own portfolio list, and none is read when the ad has none.
   reads.push(...endCardReads(id, b.end_card_list));
   // The pixel list, when the ad names a pixel (r25-m4-smartedits, T5); the ad group it is judged against is read above.
@@ -1003,6 +1047,8 @@ const adsOfGroup = (adgroup: string, count: number): JsonObject => ({
 export function tiktokSmartPlusAdState(read: CompiledRequest, d: JsonObject): JsonObject | undefined {
   const asset = assetState(read, d);
   if (asset) return asset;
+  const message = tiktokAutoMessageState(read, d);
+  if (message) return message;
   // The end cards a request names keep their IDs and types, never the preview link: no write depends on it, and a review holds no link
   // (r25-m4b-endcards).
   const cards = endCardState(read, d);
@@ -1082,15 +1128,22 @@ export function tiktokSmartPlusAdPrerequisites(plan: CompiledRequest, values: un
     lead =
       group.promotion_type === 'LEAD_GENERATION' &&
       group.promotion_target_type === 'INSTANT_PAGE' &&
-      group.optimization_goal === 'LEAD_GENERATION';
-  if (!website && !lead)
+      group.optimization_goal === 'LEAD_GENERATION',
+    // The other lead generation destinations (r25-m4b-smartlead): the ad group's own promotion type and goal, as its guide gives them.
+    leadDestination = tiktokLeadDestination(group),
+    otherLead =
+      leadDestination !== undefined &&
+      leadDestination !== 'instant_form' &&
+      !catalog &&
+      tiktokLeadGoals[leadDestination]!.includes(group.optimization_goal as string);
+  if (!website && !lead && !otherLead)
     invalid(
       'adgroup_id',
       'adgroup_id ' +
         b.adgroup_id +
         ' is not an ad group these Spark Ads can be created in. The qualified kinds are a website ad group (WEBSITE) that optimizes for ' +
         websiteGoals.join(', ').replace(/, ([A-Z_]+)$/, ' or $1') +
-        ' and uses no catalog, and an Instant Form lead generation ad group (LEAD_GENERATION, INSTANT_PAGE); this one is ' +
+        ' and uses no catalog, an Instant Form lead generation ad group (LEAD_GENERATION, INSTANT_PAGE), and the other lead generation destinations (website form, TikTok direct messages, instant messaging apps, phone call and several destinations); this one is ' +
         (catalog
           ? 'a catalog ad group (its row has a catalog_id), which is not qualified'
           : (token(group.promotion_type) ?? 'of an unknown kind') +
@@ -1103,6 +1156,11 @@ export function tiktokSmartPlusAdPrerequisites(plan: CompiledRequest, values: un
       'page_list',
       'Ad group ' + b.adgroup_id + ' is a website ad group; its ads need landing_page_url_list, not an Instant Form.',
     );
+  if (website && b.landing_page_url_list === undefined)
+    invalid(
+      'landing_page_url_list',
+      'Ad group ' + b.adgroup_id + ' is a website ad group; its ads need landing_page_url_list with one landing page.',
+    );
   if (lead && b.page_list === undefined)
     invalid(
       'page_list',
@@ -1110,6 +1168,24 @@ export function tiktokSmartPlusAdPrerequisites(plan: CompiledRequest, values: un
         b.adgroup_id +
         ' collects leads with an Instant Form; its ads need page_list with the form, not a landing page.',
     );
+  if (otherLead) leadAdPrerequisites(b, group, data, invalid);
+  else {
+    // A website or Instant Form ad has none of the other destinations' keys (r25-m4b-smartlead).
+    for (const key of ['auto_message_list', 'multi_dest_list', 'call_to_action_list'])
+      if (b[key] !== undefined)
+        invalid(key, 'Ad group ' + b.adgroup_id + ' is not a lead ad group of the destination that takes ' + key + '.');
+    const ac = b.ad_configuration as JsonObject;
+    if (ac.phone_info !== undefined)
+      invalid(
+        'ad_configuration.phone_info',
+        'Ad group ' + b.adgroup_id + ' is not a phone call ad group: its ads take no phone_info.',
+      );
+    if (obj(ac.tracking_info) && ac.tracking_info.tracking_message_event_set_id !== undefined)
+      invalid(
+        'ad_configuration.tracking_info.tracking_message_event_set_id',
+        'tracking_message_event_set_id belongs to the ads of instant messaging app ad groups.',
+      );
+  }
   // T5 (r25-m4-smartedits): an Instant Form lead ad may name a pixel; a website ad takes none of its own, as its pixel is its ad group's.
   const pixel = tiktokAdPixel(b.ad_configuration);
   if (pixel !== undefined) tiktokRefuseCreatedPixel(tiktokPixelGroupKind(group));
@@ -1137,11 +1213,13 @@ export function tiktokSmartPlusAdPrerequisites(plan: CompiledRequest, values: un
   sparkPrerequisites(b.creative_list as JsonObject[], data);
   if (b.page_list !== undefined)
     tiktokInstantFormCheck((b.page_list as JsonObject[])[0]!.page_id as string, values, invalid);
-  tiktokCtaPortfolioCheck(
-    (b.ad_configuration as JsonObject).call_to_action_id as string,
-    values,
-    'ad_configuration.call_to_action_id',
-  );
+  if (multiInstantForm(b) !== undefined) tiktokInstantFormCheck(multiInstantForm(b) as string, values, invalid);
+  if ((b.ad_configuration as JsonObject).call_to_action_id !== undefined)
+    tiktokCtaPortfolioCheck(
+      (b.ad_configuration as JsonObject).call_to_action_id as string,
+      values,
+      'ad_configuration.call_to_action_id',
+    );
   // The end cards the request names are the advertiser's and are of type END_CARD (r25-m4b-endcards).
   checkEndCardState(b.end_card_list, data);
   if (pixel !== undefined) tiktokAdPixelPrerequisites(pixel, group, b.adgroup_id as string, values);
@@ -1324,10 +1402,13 @@ export function tiktokSmartPlusAdImpact(plan: CompiledRequest, state: unknown[])
     // and, where the ad group does not deliver to the TikTok Ad Network, what the page documents (r25-m4b-endcards; S3-1 of the lead's review).
     ...endCardImpact(b.end_card_list, group, identityTypeOf(b)),
     destination:
-      b.page_list !== undefined
+      leadAdImpact(b) ??
+      (b.page_list !== undefined
         ? {instant_form: (b.page_list as JsonObject[])[0]!.page_id}
-        : {landing_page_url: (b.landing_page_url_list as JsonObject[])[0]!.landing_page_url},
-    call_to_action_id: ac.call_to_action_id,
+        : {landing_page_url: (b.landing_page_url_list as JsonObject[])[0]!.landing_page_url}),
+    ...(ac.call_to_action_id !== undefined
+      ? {call_to_action_id: ac.call_to_action_id}
+      : {call_to_action: leadCtaOnly(b.call_to_action_list) ?? null}),
     automatic_creative: {
       creative_auto_add_toggle: ac.creative_auto_add_toggle,
       creative_auto_enhancement_strategy_list: ac.creative_auto_enhancement_strategy_list,
@@ -1439,6 +1520,7 @@ export function tiktokSmartPlusAdProjection(row: unknown, kind?: AdKind): JsonOb
       ac.tracking_info = {...ac.tracking_info, tracking_pixel_id: blank(ac.tracking_info.tracking_pixel_id) ?? '0'};
     out.ad_configuration = ac;
   }
+  leadAdProjection(out, row);
   return out;
 }
 export function tiktokSmartPlusAdVerification(plan: CompiledRequest, result: JsonObject) {
@@ -1452,7 +1534,14 @@ export function tiktokSmartPlusAdVerification(plan: CompiledRequest, result: Jso
       creative_list: b.creative_list,
       ...(b.ad_text_list !== undefined ? {ad_text_list: b.ad_text_list} : {}),
       ...(b.end_card_list !== undefined ? {end_card_list: b.end_card_list} : {}),
-      ...(b.page_list !== undefined ? {page_list: b.page_list} : {landing_page_url_list: b.landing_page_url_list}),
+      ...(b.page_list !== undefined
+        ? {page_list: b.page_list}
+        : b.landing_page_url_list !== undefined
+          ? {landing_page_url_list: b.landing_page_url_list}
+          : {}),
+      ...(b.auto_message_list !== undefined ? {auto_message_list: b.auto_message_list} : {}),
+      ...(b.call_to_action_list !== undefined ? {call_to_action_list: b.call_to_action_list} : {}),
+      ...(b.multi_dest_list !== undefined ? {multi_dest_list: b.multi_dest_list} : {}),
       ad_configuration: b.ad_configuration,
     },
     kind,
@@ -1489,6 +1578,7 @@ export const tiktokSmartPlusAdFamily: ReviewedFamily = defineFamily({
       'tests/tiktok-smart-plus-reconcile.test.mjs',
       'tests/tiktok-smart-plus-push.test.mjs',
       'tests/tiktok-smart-plus-end-cards.test.mjs',
+      'tests/tiktok-smart-plus-lead-destinations.test.mjs',
     ],
   ],
   kind: tiktokSmartPlusAdKind,
@@ -1526,7 +1616,8 @@ export const tiktokSmartPlusAdFamily: ReviewedFamily = defineFamily({
   },
   // TikTok's 40118 on a create that uses end cards says what to ask TikTok (r25-m4b-endcards; any other refusal is returned as it is). A create
   // that uses none has no allowlist-gated feature of its own (it has no ad_material_id), and `withAllowlistHint` answers it as TikTok gave it.
-  safeError: withAllowlistHint,
+  safeError: (e, plan) => leadSafeError(withAllowlistHint(e, plan), plan),
+  safeOutcome: leadSafeOutcome,
   verification: (plan, result, before, verificationRead) =>
     tiktokSmartPlusAdVerification(plan, result).map(({kind, ...v}) => ({
       ...v,

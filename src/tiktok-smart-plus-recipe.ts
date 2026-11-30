@@ -141,10 +141,52 @@ export const tiktokSmartPlusSearchRecipe = {
   description:
     'Creates a paused Upgraded Smart+ Search campaign with no budget of its own, an ad group with one daily budget and your keywords that optimizes clicks or a purchase event, and a Spark Ad from an existing post. Smart+ Search is allowlist-only: TikTok refuses other advertisers with code 40118 or with code 40002 (the message that the account has no access to this Search campaign type) and nothing is created. Activation is one reviewed change of the campaign.',
 };
+/**
+ * R2.5 M4b (package r25-m4b-smartlead, matrix R13): the Instant Form lead generation pack, `tiktok_smart_plus_instant_form`. The plan is the
+ * packs' (a campaign created DISABLE, an ad group and a Spark Ad from an existing post created as the children status says, the go-live one
+ * reviewed change of the campaign): TikTok's "Create an Upgraded Smart+ Lead Generation Campaign with Location as Instant Form" (read
+ * 2026-09-26 and again 2026-11-29) gives a LEAD_GENERATION campaign with no sales destination, an ad group with promotion_type LEAD_GENERATION
+ * and promotion_target_type INSTANT_PAGE that optimizes for LEAD_GENERATION and bills OCPM, and an ad with `page_list` for its form. Its
+ * preflight reads the identity, the post, the CTA portfolio and the published form. The pack takes no pixel, no end time and no Search
+ * keywords: the Lead Search pack below is the one with keywords.
+ */
+const instantFormRequired = [...required.filter(k => k !== 'destination_url'), 'page_id'];
+export const tiktokSmartPlusInstantFormRecipe = {
+  id: 'tiktok_smart_plus_instant_form',
+  name: 'TikTok Smart+ Instant Form lead generation with an existing post',
+  platform: 'tiktok',
+  required: instantFormRequired,
+  optional: ['identity_authorized_bc_id'],
+  inputs: {
+    identity_type: tiktokIdentityTypes,
+    start_time: recipeTimestampInput,
+  },
+  description:
+    'Creates a paused Smart+ lead campaign with one daily budget, an Instant Form ad group and a Spark Ad from an existing post with your published form. Activation is one reviewed change.',
+};
+/**
+ * The Lead Search pack, `tiktok_smart_plus_instant_form_search` (matrix C9): the Instant Form pack with a Search campaign and the advertiser's keywords,
+ * as TikTok's "Create an Upgraded Smart+ Lead Generation Search Ads Campaign with optimization location as Instant Form" (read 2026-11-29) and the
+ * Search pack above give it: `is_search_campaign` with campaign budget optimization off and no campaign limit, the one daily budget on the ad group,
+ * custom targeting, the TikTok placement alone, and keywords. Smart+ Search is allowlist-only: TikTok answers an advertiser without it with 40118 or
+ * 40002 and nothing is created.
+ */
+export const tiktokSmartPlusInstantFormSearchRecipe = {
+  id: 'tiktok_smart_plus_instant_form_search',
+  name: 'TikTok Smart+ Instant Form lead generation Search with an existing post',
+  platform: 'tiktok',
+  required: [...instantFormRequired, 'keywords'],
+  optional: ['identity_authorized_bc_id'],
+  inputs: tiktokSmartPlusInstantFormRecipe.inputs,
+  description:
+    'Creates a paused Smart+ lead Search campaign with your keywords, an Instant Form ad group with the one daily budget and a Spark Ad with your form. Allowlist-only (40118 or 40002 refuses). Activation is one reviewed change.',
+};
 export const tiktokSmartPlusRecipes = [
   tiktokSmartPlusTrafficRecipe,
   tiktokSmartPlusConversionRecipe,
   tiktokSmartPlusSearchRecipe,
+  tiktokSmartPlusInstantFormRecipe,
+  tiktokSmartPlusInstantFormSearchRecipe,
 ];
 
 function invalid(message: string, field: string, code = 'RECIPE_INPUT_INVALID', details: JsonObject = {}): never {
@@ -241,6 +283,206 @@ export function buildTiktokSmartPlusRecipe(
   childStatus: string = tiktokSmartPlusChildStatus,
 ): JsonObject {
   return compileSmartPlus(b, conversions ? 'conversions' : 'traffic', childStatus);
+}
+/** Compiles an Instant Form lead generation brief (R2.5 M4b, package r25-m4b-smartlead): the plan of `tiktokSmartPlusInstantFormRecipe`. */
+export function buildTiktokSmartPlusInstantFormRecipe(
+  b: JsonObject,
+  childStatus: string = tiktokSmartPlusChildStatus,
+  search = false,
+): JsonObject {
+  const definition = search ? tiktokSmartPlusInstantFormSearchRecipe : tiktokSmartPlusInstantFormRecipe;
+  if (!b.name.trim() || /\p{Extended_Pictographic}/u.test(b.name))
+    invalid('Use a campaign name without emoji.', 'name');
+  if (!numeric(b.account_id)) invalid('Use the exact numeric TikTok advertiser ID.', 'account_id');
+  if (!numeric(b.tiktok_item_id)) invalid('Use the numeric ID of an existing TikTok post.', 'tiktok_item_id');
+  if (!numeric(b.page_id)) invalid('Use the numeric ID of a published Instant Form of this advertiser.', 'page_id');
+  const identityType = recipeEnum(b, 'identity_type', definition.inputs.identity_type) as string;
+  if (typeof b.identity_id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(b.identity_id))
+    invalid('Use the exact identity_id of the TikTok account that owns the post.', 'identity_id');
+  const bc = b.identity_authorized_bc_id === '' ? undefined : b.identity_authorized_bc_id;
+  if ((identityType === 'BC_AUTH_TT') !== (bc !== undefined) || (bc !== undefined && !numeric(bc)))
+    invalid(
+      'identity_authorized_bc_id is the numeric Business Center ID, required for BC_AUTH_TT and only for it.',
+      'identity_authorized_bc_id',
+    );
+  const locations = b.location_ids;
+  if (
+    !Array.isArray(locations) ||
+    locations.length < 1 ||
+    locations.length > 20 ||
+    locations.some(l => !numeric(l, 16)) ||
+    new Set(locations).size !== locations.length
+  )
+    invalid('Choose 1–20 distinct numeric TikTok location IDs (from /v1.3/tool/region/).', 'location_ids');
+  if (given(b.call_to_action))
+    invalid(
+      'This workflow takes call_to_action_id, the ID of a dynamic CTA portfolio, in place of call_to_action.',
+      'call_to_action',
+    );
+  if (!numeric(b.call_to_action_id))
+    invalid('Use the numeric ID of a dynamic CTA portfolio of this advertiser.', 'call_to_action_id');
+  // A pack runs from its start under one daily budget (the rule of the other packs). A brief's other keys that the pack does not use (a landing page,
+  // a pixel, an event, keywords on the plain pack) are not read, as in every other pack: its form is the destination and it optimizes form submissions.
+  if (given(b.end_time))
+    invalid(
+      'A Smart+ pack runs from its start under one daily budget; end it with a reviewed status change.',
+      'end_time',
+    );
+  const keywords = search ? searchKeywords(b.keywords) : undefined;
+  const budget = tiktokBudget(b.daily_budget, b.currency),
+    start = utc(b.start_time, 'start_time');
+  const step = (
+    id: string,
+    action: string,
+    payload: JsonObject,
+    depends_on: string[] = [],
+    prerequisites: string[] = [],
+  ) => ({
+    id,
+    kind: 'write',
+    gateway,
+    account_id: b.account_id,
+    connection_id: b.connection_id,
+    expected_currency: b.currency,
+    arguments: {action, payload},
+    depends_on,
+    ...(prerequisites.length ? {prerequisites} : {}),
+  });
+  return {
+    action: 'create',
+    name: b.name,
+    brief:
+      definition.name +
+      ' in ' +
+      b.currency +
+      (search
+        ? '. The campaign starts disabled with no budget of its own (TikTok allows Search only with campaign budget optimization off); its ad group carries the one daily budget. Smart+ Search campaigns are allowlist-only: TikTok refuses an advertiser without the allowlist at the campaign create, and nothing is created.'
+        : '. The campaign starts disabled with one daily budget.') +
+      ' Preflight reads the published Instant Form, identity, post and CTA portfolio of the selected advertiser; every change uses its own review and activation is one separate reviewed change of the campaign.',
+    steps: [
+      step('smart_plus_campaign', 'tiktok_smart_plus_campaign_create', {
+        advertiser_id: b.account_id,
+        request_id: tiktokRequestIdPlaceholder,
+        operation_status: 'DISABLE',
+        objective_type: 'LEAD_GENERATION',
+        campaign_name: b.name,
+        ...(search
+          ? {budget_optimize_on: false, budget_mode: 'BUDGET_MODE_INFINITE', is_search_campaign: true}
+          : {
+              budget_optimize_on: true,
+              budget_mode: 'BUDGET_MODE_DYNAMIC_DAILY_BUDGET',
+              budget: budget.native,
+            }),
+      }),
+      step(
+        'smart_plus_adgroup',
+        'tiktok_smart_plus_adgroup_create',
+        {
+          advertiser_id: b.account_id,
+          request_id: tiktokRequestIdPlaceholder,
+          campaign_id: {$ref: 'smart_plus_campaign#/data/data/campaign_id'},
+          operation_status: childStatus,
+          adgroup_name: (b.name + (search ? ' · Search' : ' · Instant Form')).slice(0, 512),
+          promotion_type: 'LEAD_GENERATION',
+          promotion_target_type: 'INSTANT_PAGE',
+          optimization_goal: 'LEAD_GENERATION',
+          bid_type: 'BID_TYPE_NO_BID',
+          billing_event: 'OCPM',
+          ...(search
+            ? {
+                search_keywords: keywords,
+                targeting_optimization_mode: 'MANUAL',
+                budget_mode: 'BUDGET_MODE_DYNAMIC_DAILY_BUDGET',
+                budget: budget.native,
+              }
+            : {}),
+          targeting_spec: {location_ids: locations},
+          schedule_type: 'SCHEDULE_FROM_NOW',
+          schedule_start_time: start.text,
+          placement_type: 'PLACEMENT_TYPE_NORMAL',
+          placements: ['PLACEMENT_TIKTOK'],
+        },
+        ['smart_plus_campaign'],
+      ),
+      step(
+        'smart_plus_ad',
+        'tiktok_smart_plus_ad_create',
+        {
+          advertiser_id: b.account_id,
+          adgroup_id: {$ref: 'smart_plus_adgroup#/data/data/adgroup_id'},
+          ad_name: (b.name + ' · ad').slice(0, 512),
+          operation_status: childStatus,
+          creative_list: [
+            {
+              creative_info: {
+                ad_format: 'SINGLE_VIDEO',
+                tiktok_item_id: b.tiktok_item_id,
+                identity_type: identityType,
+                identity_id: b.identity_id,
+                ...(bc !== undefined ? {identity_authorized_bc_id: bc} : {}),
+              },
+            },
+          ],
+          page_list: [{page_id: b.page_id}],
+          ad_configuration: {
+            call_to_action_id: b.call_to_action_id,
+            creative_auto_add_toggle: false,
+            creative_auto_enhancement_strategy_list: [],
+          },
+        },
+        ['smart_plus_adgroup'],
+        ['tiktok_spark_post', 'tiktok_cta_portfolio'],
+      ),
+    ],
+    recipe: {
+      id: definition.id,
+      platform: 'tiktok',
+      currency: b.currency,
+      daily_budget: budget.text,
+      budget_level: search ? 'adgroup' : 'campaign',
+      schedule_inputs: ['start_time'],
+      schedule: {
+        type: 'SCHEDULE_FROM_NOW',
+        start_utc: start.text,
+        end_utc: null,
+        meaning: 'TikTok reads ad group schedule times in UTC; the brief’s offsets were converted exactly.',
+      },
+      bidding_strategy: 'BID_TYPE_NO_BID',
+      optimization_goal: 'LEAD_GENERATION',
+      placements: ['PLACEMENT_TIKTOK'],
+      location_ids: locations,
+      children_start: childStatus,
+      page_id: b.page_id,
+      creative: {
+        tiktok_item_id: b.tiktok_item_id,
+        identity_type: identityType,
+        identity_id: b.identity_id,
+        ...(bc !== undefined ? {identity_authorized_bc_id: bc} : {}),
+        call_to_action_id: b.call_to_action_id,
+      },
+      ...(search
+        ? {
+            keywords: {
+              count: keywords!.length,
+              by_match_type: Object.fromEntries(
+                tiktokSearchMatchTypes.map(type => [type, keywords!.filter(k => k.match_type === type).length]),
+              ),
+            },
+            allowlist_acceptance:
+              'Smart+ Search campaigns are allowlist-only for each objective, and TikTok documents no read of the allowlist, so preflight cannot check it. TikTok decides at the campaign create: an advertiser that is not on the allowlist is refused with code 40118 or with code 40002 and nothing is created.',
+          }
+        : {}),
+      bidding_effect:
+        'Maximum delivery uses the ' +
+        (search ? 'ad group’s' : 'campaign’s') +
+        ' daily budget to seek form submissions. It does not guarantee a cost per lead or result. Activation is separate.',
+      budget_acceptance:
+        'TikTok sets a minimum daily campaign budget per currency and refuses a smaller one at review or execution.',
+      creative_acceptance:
+        'Preflight reads the identity (available, may use its posts, not a political account), the post (a video owned by the identity), the CTA portfolio (a dynamic CTA portfolio of this advertiser) and the Instant Form (published, the advertiser’s own). Ad review, form policy acceptance and objective acceptance remain unverified until TikTok reviews the ad.',
+      source: tiktokSmartPlusSource,
+    },
+  };
 }
 /** Compiles a Smart+ Search brief (R2.5 M4, package r25-m4-search2): the same plan with a Search campaign and the keywords on its ad group. */
 export function buildTiktokSmartPlusSearchRecipe(
@@ -645,6 +887,12 @@ export async function tiktokSmartPlusRecipePrerequisites(
       });
     }
   }
+  // The Instant Form of an Instant Form pack's ad (r25-m4b-smartlead; the ad names it in page_list, so no marker is declared): one of the advertiser's published forms, read page by page as the ad's own review reads them.
+  if (plan.path === '/v1.3/smart_plus/ad/create/' && Array.isArray(plan.body.page_list)) {
+    const page =
+      Array.isArray(plan.body.page_list) && obj(plan.body.page_list[0]) ? plan.body.page_list[0].page_id : undefined;
+    if (numeric(page)) assets.push(await instantFormAsset(service, actor, scope, connectionId, page));
+  }
   if (plan.path === '/v1.3/smart_plus/adgroup/create/' && prerequisites.includes('tiktok_pixel'))
     assets.push(
       ...(await tiktokRecipePrerequisites(
@@ -663,6 +911,49 @@ export async function tiktokSmartPlusRecipePrerequisites(
   return assets;
 }
 
+const maxFormPages = 10;
+/** Reads the advertiser's published Instant Forms by page until the form is found; a form TikTok does not return blocks the plan. */
+async function instantFormAsset(
+  service: MirrorService,
+  actor: Actor,
+  scope: {account_id: string; connection_id: string},
+  connectionId: string,
+  page: string,
+): Promise<JsonObject> {
+  for (let n = 1; n <= maxFormPages; n++) {
+    const read = await tiktokRead(service, actor, scope, 'tiktok_page_get', {
+      advertiser_id: scope.account_id,
+      business_type: 'LEAD_GEN',
+      status: 'PUBLISHED',
+      page: n,
+      page_size: 100,
+    });
+    const list = Array.isArray(read.data.list) ? (read.data.list as JsonObject[]) : [];
+    if (list.some(f => obj(f) && String(f.page_id) === page))
+      return {
+        asset_type: 'TikTok Instant Form',
+        asset_id: page,
+        status: 'provider_read_checked',
+        account_id: scope.account_id,
+        connection_id: connectionId,
+        source_reference: {
+          source_kind: 'native_instant_form_read',
+          request: read.request,
+          response_hash: read.hash,
+          captured_at: Date.now(),
+        },
+        meaning:
+          'TikTok returned this form among the published Instant Forms of the selected advertiser. Form policy acceptance and ad review remain unverified.',
+      };
+    const info = obj(read.data.page_info) ? read.data.page_info : {};
+    if (!(Number(info.total_page) > n)) break;
+  }
+  return prerequisite('TikTok did not return a published Instant Form with this ID for the selected advertiser.', {
+    page_id: page,
+    field: 'page_id',
+  });
+}
+
 // What recipe_context says of each pack, as the classic packs' contexts do (their text is src/tiktok-launch-recipes.ts's).
 const tiktokSmartPlusPrerequisite =
   'existing TikTok post, account identity and dynamic CTA portfolio with explicit location/schedule inputs';
@@ -677,6 +968,20 @@ export const tiktokSmartPlusConversionContext: RecipeContextFacts = Object.freez
     'Uses an existing TikTok post as a Spark Ad with a dynamic CTA portfolio and optimizes a purchase event of the selected pixel in an Upgraded Smart+ campaign. Preflight reads the identity, post, CTA portfolio and pixel; event delivery, ad review and objective acceptance remain unverified. The ad group and ad start enabled under the disabled campaign; activation is one reviewed change of the campaign.',
   ]),
   prerequisite: tiktokSmartPlusPrerequisite,
+});
+export const tiktokSmartPlusInstantFormContext: RecipeContextFacts = Object.freeze({
+  limitations: Object.freeze([
+    'Uses an existing TikTok post as a Spark Ad with your published Instant Form and a dynamic CTA portfolio, and optimizes form submissions in an Upgraded Smart+ lead generation campaign. Preflight reads the form, identity, post and CTA portfolio; form policy acceptance, ad review and objective acceptance remain unverified. The ad group and ad start enabled under the disabled campaign; activation is one reviewed change of the campaign.',
+  ]),
+  prerequisite:
+    'published Instant Form, existing TikTok post, account identity and dynamic CTA portfolio with explicit location/schedule inputs',
+});
+export const tiktokSmartPlusInstantFormSearchContext: RecipeContextFacts = Object.freeze({
+  limitations: Object.freeze([
+    'Uses an existing TikTok post as a Spark Ad with your published Instant Form and optimizes form submissions on the keywords given, in an Upgraded Smart+ lead generation Search campaign, which has no budget of its own: the one daily budget is its ad group’s. TikTok refuses an advertiser without the Smart+ Search allowlist with code 40118 or with code 40002 at the campaign create (recorded as rejected, nothing created), and preflight cannot read it. Keyword review, form policy acceptance, ad review and objective acceptance remain unverified.',
+  ]),
+  prerequisite:
+    'TikTok Smart+ Search allowlist for the Lead generation objective, a published Instant Form, an existing TikTok post, account identity and dynamic CTA portfolio with explicit location/schedule inputs and keywords',
 });
 export const tiktokSmartPlusSearchContext: RecipeContextFacts = Object.freeze({
   limitations: Object.freeze([
@@ -700,6 +1005,16 @@ export function tiktokSmartPlusDependencyEvidence(
       meaning:
         'TikTok documents no read of its Smart+ Search allowlist, so preflight cannot check it. It decides at the campaign create: an advertiser without it is refused with code 40118 or with code 40002 (the message that the account has no access to this Search campaign type) and nothing is created.',
     };
+  if (id === 'published_instant_form') {
+    const form = assets.find(
+      a =>
+        a.asset_type === 'TikTok Instant Form' &&
+        a.account_id === scope.account_id &&
+        a.connection_id === scope.connection_id &&
+        a.status === 'provider_read_checked',
+    );
+    return form ? {status: 'ready', evidence: form, meaning: form.meaning} : undefined;
+  }
   if (id !== 'dynamic_cta_portfolio') return undefined;
   const proof = assets.find(
     a =>

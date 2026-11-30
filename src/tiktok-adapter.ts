@@ -55,6 +55,7 @@ import {
   validateTiktokSmartPlusAdgroupCampaignState,
 } from './tiktok-smart-plus-adgroup-updates.js';
 import {tiktokInstantFormState, validateTiktokInstantFormState} from './tiktok-instant-forms.js';
+import {tiktokShownRequest, validateTiktokAutoMessageState} from './tiktok-smart-plus-lead-ads.js';
 import {tiktokSmartPlusCampaignProjection} from './tiktok-smart-plus-campaigns.js';
 import {tiktokSmartPlusAdgroupProjection} from './tiktok-smart-plus-adgroups.js';
 import {stable} from './security.js';
@@ -79,12 +80,17 @@ import {
   tiktokTrafficRecipe,
 } from './tiktok-launch-recipes.js';
 import {
+  buildTiktokSmartPlusInstantFormRecipe,
+  tiktokSmartPlusInstantFormSearchContext,
+  tiktokSmartPlusInstantFormSearchRecipe,
   buildTiktokSmartPlusRecipe,
   buildTiktokSmartPlusSearchRecipe,
   tiktokBindToPlan,
   tiktokSmartPlusConversionContext,
   tiktokSmartPlusConversionRecipe,
   tiktokSmartPlusDependencyEvidence,
+  tiktokSmartPlusInstantFormContext,
+  tiktokSmartPlusInstantFormRecipe,
   tiktokSmartPlusRecipePrerequisites,
   tiktokSmartPlusSearchContext,
   tiktokSmartPlusSearchRecipe,
@@ -339,6 +345,7 @@ function tiktokStateTarget(read: CompiledRequest, _result: TransportResult, data
     validateTiktokSavedAudienceState(read, data, sameIds) ||
     validateTiktokSmartPlusAdState(read, data, sameIds) ||
     validateTiktokSmartPlusAdgroupCampaignState(read, data) ||
+    validateTiktokAutoMessageState(read, data) ||
     validateTiktokSmartPlusState(read, data, sameIds) ||
     validateTiktokCtaPortfolioState(read, data, sameIds)
   )
@@ -718,6 +725,18 @@ export const tiktokHooks: ProviderHooks = Object.freeze({
         build: (b: JsonObject) => buildTiktokSmartPlusSearchRecipe(b),
         context: tiktokSmartPlusSearchContext,
       }),
+      // R2.5 M4b (package r25-m4b-smartlead): the Smart+ Instant Form lead generation pack.
+      Object.freeze({
+        definition: tiktokSmartPlusInstantFormRecipe,
+        build: (b: JsonObject) => buildTiktokSmartPlusInstantFormRecipe(b),
+        context: tiktokSmartPlusInstantFormContext,
+      }),
+      // The Lead Search pack of the same package (matrix C9): the Instant Form pack with a Search campaign and keywords.
+      Object.freeze({
+        definition: tiktokSmartPlusInstantFormSearchRecipe,
+        build: (b: JsonObject) => buildTiktokSmartPlusInstantFormRecipe(b, undefined, true),
+        context: tiktokSmartPlusInstantFormSearchContext,
+      }),
     ]),
     // A campaign, its ad groups and their ads, read and recreated disabled (src/campaign-clone.ts).
     clone: Object.freeze({build: tiktokClone}),
@@ -779,6 +798,8 @@ export const tiktokHooks: ProviderHooks = Object.freeze({
     // The creates the verb in a path does not show (a negative keyword's add), for the summary (R2.5 S2-2).
     operation: tiktokOperation,
     morePages: tiktokInstantFormFollowUps,
+    // A business phone number is shown and audited masked but for its last four digits (r25-m4b-smartlead; the owner's O4, 2026-11-29).
+    shownRequest: tiktokShownRequest,
     // A refusal TikTok declares in an HTTP 200 body, with a code its return-code table defines as a refusal of the request
     // and no data, applied nothing: the review is rejected, not uncertain (Q16, owner 2026-11-15; R2.5 M2).
     rejectionIsNonApplied: tiktokRejectionIsNonApplied,

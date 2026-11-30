@@ -60,6 +60,15 @@ export type TiktokPixelGroupKind = 'instant_form' | 'website' | 'other';
 export function tiktokPixelGroupKind(group: JsonObject): TiktokPixelGroupKind {
   if (group.promotion_type === 'LEAD_GENERATION' && group.promotion_target_type === 'INSTANT_PAGE')
     return 'instant_form';
+  // The direct message, instant messaging app and phone call guides list `tracking_pixel_id` (optional) among the ad's tracking, and scenario 2
+  // above holds for them (their promotion_target_type is not EXTERNAL_WEBSITE: r25-m4b-smartlead, pages read 2026-11-29). The multiple location
+  // guide lists none, so such a group stays `other`.
+  if (
+    group.promotion_type === 'LEAD_GEN_CLICK_TO_TT_DIRECT_MESSAGE' ||
+    group.promotion_type === 'LEAD_GEN_CLICK_TO_SOCIAL_MEDIA_APP_MESSAGE' ||
+    group.promotion_type === 'LEAD_GEN_CLICK_TO_CALL'
+  )
+    return 'instant_form';
   return group.promotion_type === 'WEBSITE' ? 'website' : 'other';
 }
 /** A website ad takes no pixel of its own at creation (its pixel is the ad group's), and no other ad group has a documented scenario. */

@@ -25,6 +25,11 @@ import {standardCreates} from './helpers/tiktok-standard-creates.mjs';
 import {smartPlusWebAccount, smartPlusWebAdvertiser, smartPlusWebBriefs} from './fixtures/tiktok-smart-plus-web.mjs';
 import {editsFixture} from './fixtures/tiktok-smart-plus-edits.mjs';
 import {
+  smartPlusLeadAccount,
+  smartPlusLeadAdvertiser,
+  smartPlusLeadBriefs,
+} from './fixtures/tiktok-smart-plus-lead.mjs';
+import {
   smartPlusSearchAccount,
   smartPlusSearchAdvertiser,
   smartPlusSearchBriefs,
@@ -321,9 +326,14 @@ test('J-1: every Smart+ pack compiles and launches to a verified paused launch b
     tiktok_smart_plus_website_conversions: smartPlusBriefs.conversions,
     // The third pack (merge 7, r25-m4-search2) runs on its own package's advertiser, J24's, whose account is 7001.
     tiktok_smart_plus_search_website: smartPlusSearchBriefs(CONNECTION).clicks,
+    // The two lead packs (r25-m4b-smartlead) run on the lead advertiser, which lists a published form and reads a Search campaign back as one.
+    tiktok_smart_plus_instant_form: smartPlusLeadBriefs(CONNECTION).form,
+    tiktok_smart_plus_instant_form_search: smartPlusLeadBriefs(CONNECTION).search,
   };
   const worlds = {
     tiktok_smart_plus_search_website: () => ({world: smartPlusSearchAdvertiser(), account: smartPlusSearchAccount}),
+    tiktok_smart_plus_instant_form: () => ({world: smartPlusLeadAdvertiser(), account: smartPlusLeadAccount}),
+    tiktok_smart_plus_instant_form_search: () => ({world: smartPlusLeadAdvertiser(), account: smartPlusLeadAccount}),
   };
   // A pack that merges later is a new id here and fails this line until its brief is added.
   assert.deepEqual(

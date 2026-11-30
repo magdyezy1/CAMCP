@@ -204,7 +204,8 @@ test('lead and website fields stay apart, before any request', async () => {
   try {
     const cases = {
       'no target type': [lead({promotion_target_type: undefined}), 'promotion_target_type'],
-      'website target': [lead({promotion_target_type: 'EXTERNAL_WEBSITE'}), 'promotion_target_type'],
+      // r25-m4b-smartlead: EXTERNAL_WEBSITE is a qualified destination now (a website form); with the Instant Form goal it is refused on the goal.
+      'website target': [lead({promotion_target_type: 'EXTERNAL_WEBSITE'}), 'optimization_goal'],
       'conversion goal': [lead({optimization_goal: 'CONVERT'}), 'promotion_target_type'],
       'pixel': [lead({pixel_id: '7001'}), 'pixel_id'],
       'form event': [lead({optimization_event: 'FORM'}), 'optimization_event'],
