@@ -59,6 +59,16 @@ export function recipeSummary(description: string): string {
     space = cut.lastIndexOf(' ');
   return cut.slice(0, comma >= 40 ? comma : space > 0 ? space : recipeSummaryLength).replace(/[\s,]+$/, '');
 }
+/**
+ * The dated deprecation that has retired a recipe, with its effective date, or undefined while none has (R2.5 M5, S4-6): from that date the recipe leaves
+ * the capabilities summary and recipe_context, while the `recipes` listing keeps it marked `retired` and its build keeps refusing it.
+ */
+export function recipeRetirement(id: string): {deprecation: string; effective_date: string} | undefined {
+  const retiredBy = recipeTable.get(id)?.retiredBy;
+  return retiredBy !== undefined && deprecationEffective(retiredBy)
+    ? {deprecation: retiredBy, effective_date: providerDeprecation(retiredBy).effective_date}
+    : undefined;
+}
 export function campaignRecipeListing(): RecipeDefinition[] {
   // r25-m4b-smartlead (COMMON, the lead's reviews S3-3 and S4-b): a row is id, name, platform, required, optional, inputs and a `summary` of at most 90
   // characters; the whole description is the one `recipe_context` gives (its `recipe` is the whole definition). Every pack added to the catalog then

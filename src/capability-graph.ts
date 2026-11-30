@@ -3,7 +3,7 @@ import type {Registry} from './catalog.js';
 import type {Store} from './store.js';
 import {actionContractSummary} from './action-contracts.js';
 import {gatewayOffered} from './provider-offering.js';
-import {campaignRecipes, recipeGateway} from './campaign-recipes.js';
+import {campaignRecipes, recipeGateway, recipeRetirement} from './campaign-recipes.js';
 import {normalizeAccount} from './account-id.js';
 import {reportPlatforms} from './report-metrics.js';
 import {writesPausedFor} from './owner-operations.js';
@@ -90,23 +90,26 @@ export function capabilityGraph(
         }
       : {};
   };
-  const recipes = campaignRecipes.map(recipe => ({
-    id: 'recipe:' + recipe.id,
-    kind: 'campaign_recipe',
-    name: recipe.name,
-    // Its declaring provider's gateway, whose accounts its plan writes to (src/campaign-recipes.ts checks each).
-    gateway: recipeGateway(recipe.id)!,
-    description: recipe.description,
-    required_inputs: recipe.required,
-    effects: 'reviewed_provider_writes',
-    next_call: {
-      tool: 'amcp_campaign',
-      arguments: {action: 'recipe_context', recipe: recipe.id, ...narrowing(recipeGateway(recipe.id)!)},
-    },
-    // The composer opens on this workflow (WEB-06); the person still chooses the account and inputs.
-    website_path: '/campaigns?recipe=' + encodeURIComponent(recipe.id) + '#campaign-create',
-    source: 'src/campaign-recipes.ts',
-  }));
+  // A recipe a dated deprecation has retired is no workflow to start (R2.5 M5, S4-6); `recipes` still lists it, marked.
+  const recipes = campaignRecipes
+    .filter(recipe => !recipeRetirement(recipe.id))
+    .map(recipe => ({
+      id: 'recipe:' + recipe.id,
+      kind: 'campaign_recipe',
+      name: recipe.name,
+      // Its declaring provider's gateway, whose accounts its plan writes to (src/campaign-recipes.ts checks each).
+      gateway: recipeGateway(recipe.id)!,
+      description: recipe.description,
+      required_inputs: recipe.required,
+      effects: 'reviewed_provider_writes',
+      next_call: {
+        tool: 'amcp_campaign',
+        arguments: {action: 'recipe_context', recipe: recipe.id, ...narrowing(recipeGateway(recipe.id)!)},
+      },
+      // The composer opens on this workflow (WEB-06); the person still chooses the account and inputs.
+      website_path: '/campaigns?recipe=' + encodeURIComponent(recipe.id) + '#campaign-create',
+      source: 'src/campaign-recipes.ts',
+    }));
   const reports = Object.entries(reportPlatforms).map(([platform, provider]) => ({
     id: 'report:' + platform,
     kind: 'campaign_report',

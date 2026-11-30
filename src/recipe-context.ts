@@ -1,4 +1,4 @@
-import {campaignRecipeOf, campaignRecipes, recipeGateway} from './campaign-recipes.js';
+import {campaignRecipeOf, campaignRecipes, recipeGateway, recipeRetirement} from './campaign-recipes.js';
 // The Drive logins a recipe's media may come from: the Drive provider's gateway, from the leaf registry (wave 4c).
 import {providerById} from './provider-adapters.js';
 import {Store} from './store.js';
@@ -230,6 +230,15 @@ export function recipeContextCall(store: Store, actor: Actor, input: JsonObject)
       bad('Use an exact gateway, connection_id or account_id of up to 200 characters.', 'INVALID_ARGUMENT', {
         field: key,
       });
+  // A retired recipe is no longer offered (R2.5 M5, S4-6); only this call says so: the internal callers (creation, eligibility) keep the context, so its
+  // build still refuses with the deprecation's own sentence.
+  const retired = typeof input.recipe === 'string' ? recipeRetirement(input.recipe) : undefined;
+  if (retired)
+    throw new MirrorError(
+      'RECIPE_NOT_FOUND',
+      'This campaign recipe is retired. Choose an available one from the recipes listing.',
+      {retired},
+    );
   const answer = recipeContext(store, actor, input.recipe, input.profile_id, {
     account_id: input.account_id,
     connection_id: input.connection_id,
