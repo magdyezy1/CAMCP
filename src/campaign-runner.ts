@@ -2066,6 +2066,28 @@ export class CampaignRunner {
       destructive = destructiveStepIds(run, effects).filter(id => governed.has(id));
     return spend.length || destructive.length ? {mode, spend_steps: spend, destructive_steps: destructive} : undefined;
   }
+  private summaryHashes = new Map<string, string>();
+  /** The hash of the plan's approval summary as it is now: what its steps, their compiled effects and its preflight's owner steps make of it, remembered per plan version. */
+  private currentSummaryHash(run: JsonObject): string {
+    const key = stable([run.id, run.plan_hash, run.preflight?.owner_required_steps ?? null]);
+    let hash = this.summaryHashes.get(key);
+    if (hash === undefined) {
+      hash = String(approvalSummary(run, this.spendEffectsOf(run)).summary_hash);
+      if (this.summaryHashes.size > 500) this.summaryHashes.clear();
+      this.summaryHashes.set(key, hash);
+    }
+    return hash;
+  }
+  private voidStaleWebsiteApproval(actor: Actor, run: JsonObject): JsonObject {
+    if (run.website_approval.summary_hash === this.currentSummaryHash(run)) return run;
+    audit(this.store, actor, 'campaign_plan_website_approval_voided', {
+      id: run.id,
+      plan_hash: run.plan_hash,
+      reason: 'summary_changed',
+    });
+    delete run.website_approval;
+    return this.save(actor, run);
+  }
   /**
    * Records a person's website approval of the plan (r25-m5-planapproval, owner Q3) when a website session approves a plan that needs one: the session is
    * the website's (`signedInAt`, set only for a signed-in session; an MCP credential never carries it) and meets the workspace's two-step rule. It binds the
@@ -2080,6 +2102,15 @@ export class CampaignRunner {
     spendGiven: boolean,
   ): {spend_steps: string[]; destructive_steps: string[]} | undefined {
     if (!website || typeof actor.signedInAt !== 'number') return undefined;
+    // As the approval of one review (SEC-06; lead review S2-1): a sign-in or step-up within 15 minutes, proved by the website route per request. Refused before
+    // anything is recorded, so the person confirms it is them and sends the same approval again.
+    if (actor.recentSignIn !== true)
+      throw new MirrorError(
+        'REAUTH_REQUIRED',
+        'Confirm it’s you to continue: enter your password or a two-step verification code.',
+        {},
+        403,
+      );
     try {
       assertTwoStepSession(actor, 'approve_review');
     } catch {
@@ -2648,7 +2679,7 @@ export class CampaignRunner {
               prepared.step_id +
               ' is covered by the plan’s one website approval, which this plan does not hold yet (a day at most, bound to the plan as it is). A signed-in member approves the plan on its page (website_path); then run continues it. Nothing was sent.',
             website_path: '/campaigns?id=' + encodeURIComponent(String(run.id)),
-            next_call: {tool: 'amcp_campaign', arguments: {action: 'run', id: run.id}},
+            next_call: {tool: 'amcp_campaign', arguments: {action: 'approval_summary', id: run.id}},
           });
       }
       const execute: JsonObject = this.approved({
@@ -3532,6 +3563,10 @@ export class CampaignRunner {
       run = this.save(actor, run);
       if (input.action === 'preflight' || run.preflight.status === 'blocked') return blockedBy(run);
     }
+    // r25-m5-planapproval (lead review S2-2): a website approval covers that exact plan_hash and summary_hash. A summary that changed since (a preflight that ran
+    // again, a build that composes it differently) voids it, here, before any step is prepared or executed; the person approves the plan again.
+    if (run.website_approval && ['prepare_next', 'execute_next', 'run', 'run_background'].includes(input.action))
+      run = this.voidStaleWebsiteApproval(actor, run);
     if (
       ['prepare_next', 'execute_next', 'approve', 'run'].includes(input.action) &&
       run.steps.some((step: JsonObject) => !settled(step))

@@ -16,7 +16,7 @@ import {
  * `website_approval`, which `modeApproval` reads for each step the plan holds. Synthetic Snapchat plan: a campaign (no spend) and ad squads (spend).
  */
 const tenant = operator.tenantId;
-const site = who => ({...who, signedInAt: Date.now()});
+const site = who => ({...who, signedInAt: Date.now(), recentSignIn: true});
 const member = {tenantId: tenant, userId: 'member', role: 'operator'};
 const door = {tenantId: tenant, userId: 'workspace-admin', role: 'admin'};
 // The workspace owner on the website: an administrator with no person account above it (the fixture's admin shares the AI client's user id).
@@ -398,6 +398,51 @@ test('a review that no plan step holds is not covered by any plan’s approval',
       steps: [{id: 's1', review_id: 'another-review'}],
     });
     refuses(run);
+  } finally {
+    f.close();
+  }
+});
+
+test('a stale sign-in: the plan’s website approval is refused with REAUTH_REQUIRED and records nothing; a fresh one records it', async () => {
+  const f = snapchatPlan();
+  try {
+    policy(f, mode('website_approval'));
+    const id = await plan(f, 3);
+    assert.equal((await approveAs(f, operator, id)).success, true);
+    const before = stored(f, id);
+    const stale = await approveAs(f, {...site(owner), recentSignIn: false}, id);
+    assert.equal(stale.success, false);
+    assert.equal(stale.error.code, 'REAUTH_REQUIRED', JSON.stringify(stale).slice(0, 300));
+    assert.equal(stored(f, id).website_approval, undefined);
+    assert.equal(stored(f, id).revision, before.revision, 'nothing was saved');
+    assert.equal((await approveAs(f, site(owner), id)).success, true);
+    assert.ok(stored(f, id).website_approval);
+  } finally {
+    f.close();
+  }
+});
+
+test('a changed summary_hash voids the website approval: a preflight that runs again with a new owner step makes run ask for the approval again', async () => {
+  const f = snapchatPlan();
+  try {
+    policy(f, mode('website_approval'));
+    const id = await plan(f, 4);
+    assert.equal((await approveAs(f, operator, id)).success, true);
+    assert.equal((await approveAs(f, site(owner), id)).success, true);
+    const approved = stored(f, id).website_approval;
+    // The summary changes with the plan_hash unchanged: the owner's cap now names a step.
+    policy(f, mode('website_approval', {max_daily_increase_native: 300000000}));
+    assert.equal((await call(f, operator, {action: 'preflight', id})).success, true);
+    assert.deepEqual(stored(f, id).preflight.owner_required_steps, ['squad_2']);
+    const ran = await call(f, operator, {action: 'run', id});
+    assert.equal(ran.data.run.stopped, 'needs_website_approval', JSON.stringify(ran.data.run).slice(0, 400));
+    assert.equal(ran.data.run.next_call.arguments.action, 'approval_summary');
+    assert.equal(stored(f, id).website_approval, undefined, 'the approval of the old summary is gone');
+    assert.equal(f.writes.length, 1, 'only the campaign was sent');
+    assert.ok(approved.summary_hash);
+    assert.ok(
+      f.store.audit(tenant, 1000).some(r => JSON.parse(r.event).event === 'campaign_plan_website_approval_voided'),
+    );
   } finally {
     f.close();
   }

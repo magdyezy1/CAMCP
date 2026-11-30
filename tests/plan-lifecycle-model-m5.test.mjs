@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {saveSpendPolicy} from '../dist/src/spend-policy.js';
 import {backgroundRunTurn} from '../dist/src/campaign-background.js';
-import {assertExecutionApproval} from '../dist/src/write-approval.js';
+import {installGate} from './helpers/website-gate.mjs';
 import {admin, alice, approve, bob, fixture, tenantId} from './helpers/campaign-run-fixture.mjs';
 import {parseSeeds, prng} from './helpers/plan-lifecycle-model.mjs';
 
@@ -154,37 +154,7 @@ async function runWebsiteCase(seed) {
       confirmed: true,
       policy: {ask_mode: 'spending', approval_mode: approvalMode},
     });
-    const reviewPlan = {
-      gateway: 'snapchat_native_action',
-      accountId: '123',
-      action: 'snapchat_adsquad_update',
-      method: 'POST',
-      path: '/v1/adsquads/x',
-      query: {},
-      headers: {},
-      body: {},
-      warnings: [],
-    };
-    // The real execute-time check, over a stored review of the step's marker, prepared by alice.
-    f.state.gate = (marker, input, actor, reviewId) => {
-      const review = {
-        id: reviewId,
-        plan: reviewPlan,
-        state: [],
-        required_acknowledgements: spendIds.has(marker) ? ['spend_change_confirmed'] : [],
-        principal: 'alice',
-        user_id: 'alice',
-        fingerprint: 'f-' + reviewId,
-        expires_at: Date.now() + 300000,
-      };
-      f.store.putDocument(tenantId, 'write_review', reviewId, review);
-      try {
-        assertExecutionApproval(f.store, actor, review, reviewId, input);
-      } catch (e) {
-        return {code: e.code, message: e.message, details: e.details};
-      }
-      return undefined;
-    };
+    installGate(f, spendIds);
     let planId;
     const violate = (n, message) => {
       throw new Error('invariant ' + n + ': ' + message + '\nactions: ' + log.join(' '));
@@ -211,9 +181,9 @@ async function runWebsiteCase(seed) {
     planId = await f.plan(ids, alice, 'Go live ' + seed);
     await f.alice({action: 'assign', id: planId, user_id: 'bob', role: 'approver'});
     const web = {
-      alice: {...alice, signedInAt: Date.now()},
-      bob: {...bob, signedInAt: Date.now()},
-      owner: {...admin, signedInAt: Date.now()},
+      alice: {...alice, signedInAt: Date.now(), recentSignIn: true},
+      bob: {...bob, signedInAt: Date.now(), recentSignIn: true},
+      owner: {...admin, signedInAt: Date.now(), recentSignIn: true},
     };
     for (let i = 0; i < 40; i++) {
       const action = rng.weighted([
@@ -224,13 +194,24 @@ async function runWebsiteCase(seed) {
         ['web_owner', 2],
         ['web_noflag', 1],
         ['age', 1],
+        ['shift', 2],
         ['run', 6],
       ]);
       log.push(action);
       try {
         if (action === 'approve') await approve(f, planId, {flag: false});
         else if (action === 'approve_flag') await approve(f, planId, {flag: true});
-        else if (action === 'age') {
+        else if (action === 'shift') {
+          // The summary changes with the plan_hash unchanged (a preflight that ran again and now names an owner step): an approval of the old summary must not stand.
+          const run = f.stored(planId);
+          f.store.putDocument(tenantId, 'campaign_run', planId, {
+            ...run,
+            preflight: {
+              ...run.preflight,
+              owner_required_steps: run.preflight?.owner_required_steps ? undefined : [ids[0]],
+            },
+          });
+        } else if (action === 'age') {
           const run = f.stored(planId);
           if (run.website_approval)
             f.store.putDocument(tenantId, 'campaign_run', planId, {
