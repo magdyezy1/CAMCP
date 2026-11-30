@@ -225,7 +225,9 @@ export async function metaCreativeState(
  * The assets of a creative's asset_feed_spec and product_set_id, read against the ad account: every image hash is in the
  * account's image list, every video ID in its library, and the product set belongs to a catalog of the account's business
  * (the rule of src/meta-catalogs.ts). Undefined when the creative names none. Codes: an asset the account does not return
- * is CAMPAIGN_PREREQUISITE_REQUIRED, a set of another business STATE_TARGET_MISMATCH.
+ * is CAMPAIGN_PREREQUISITE_REQUIRED, a set of another business STATE_TARGET_MISMATCH. Also read: each collection thumbnail's
+ * element_id as a product of the product set's catalog (/{catalog}/products filtered by id) and each app of an app_link_spec
+ * against /act_{id}/advertisable_applications.
  */
 async function metaCreativeAssetState(
   p: CompiledRequest,

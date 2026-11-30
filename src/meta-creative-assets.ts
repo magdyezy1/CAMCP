@@ -415,7 +415,10 @@ export function validateMetaProductSetCreative(body: JsonObject): void {
     invalid(tdAt + 'use_flexible_image_aspect_ratio', 'use_flexible_image_aspect_ratio is true or false.');
   if (td.format_option !== undefined && !metaFormatOptions.includes(td.format_option as string))
     invalid(tdAt + 'format_option', 'format_option is one of Meta’s values.', {allowed: metaFormatOptions});
-  if (td.attachment_style !== undefined && !/^[a-z_]{1,32}$/.test(String(td.attachment_style)))
+  if (
+    td.attachment_style !== undefined &&
+    !(typeof td.attachment_style === 'string' && /^[a-z_]{1,32}$/.test(td.attachment_style))
+  )
     invalid(tdAt + 'attachment_style', 'attachment_style is a lowercase enum value.');
   for (const key of ['retailer_item_ids', 'preferred_image_tags', 'preferred_video_tags'])
     if (td[key] !== undefined) stringList(td[key], tdAt + key, 100);
@@ -554,7 +557,7 @@ function imageLayers(value: unknown, field: string): void {
       'overlay_shape',
       'text_font',
     ])
-      if (layer[key] !== undefined && !/^[a-z][a-z0-9_]{0,63}$/.test(String(layer[key])))
+      if (layer[key] !== undefined && !lowerEnum(layer[key]))
         invalid(at + '.' + key, key + ' is a lowercase enum value.');
     for (const key of ['opacity', 'scale'])
       if (layer[key] !== undefined && !integer(layer[key], 0, 1000))
@@ -720,7 +723,11 @@ function promotionMetadata(value: unknown, field: string): void {
     for (const key of ['promotion_source', 'promotion_type'])
       if (
         p[key] !== undefined &&
-        !(/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(String(p[key])) && !/[0-9]{6,}/.test(String(p[key])))
+        !(
+          typeof p[key] === 'string' &&
+          /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(p[key] as string) &&
+          !/[0-9]{6,}/.test(p[key] as string)
+        )
       )
         invalid(at + '.' + key, key + ' is an enum value.');
     if (
@@ -759,8 +766,7 @@ function imageOverlay(value: unknown, field: string): void {
     field,
   );
   for (const key of ['custom_text_type', 'overlay_template', 'position', 'text_font', 'text_type', 'theme_color'])
-    if (s[key] !== undefined && !/^[a-z][a-z0-9_]{0,63}$/.test(String(s[key])))
-      invalid(field + '.' + key, key + ' is a lowercase enum value.');
+    if (s[key] !== undefined && !lowerEnum(s[key])) invalid(field + '.' + key, key + ' is a lowercase enum value.');
   if (s.float_with_margin !== undefined && typeof s.float_with_margin !== 'boolean')
     invalid(field + '.float_with_margin', 'float_with_margin is true or false.');
   if (s.text_template_tags !== undefined) stringList(s.text_template_tags, field + '.text_template_tags', 100);
@@ -896,7 +902,9 @@ function opaqueSpec(value: unknown, field: string): void {
     if (Array.isArray(v)) return v.forEach((x, i) => walk(x, at + '[' + i + ']', depth + 1));
     if (isObject(v)) {
       for (const [key, x] of Object.entries(v)) {
-        if (!/^[a-z][a-z0-9_]{0,63}$/.test(key)) invalid(at + '.' + key, 'Use a lowercase field name.');
+        // A key may not look like an ID or a hash either (a 6-digit run, or 16 or more lowercase-hex characters).
+        if (!lowerEnum(key) || /[0-9]{6,}/.test(key) || /[0-9a-f]{16,}/.test(key))
+          invalid(at + '.' + key, 'Use a lowercase field name.');
         walk(x, at + '.' + key, depth + 1);
       }
       return;
@@ -912,9 +920,11 @@ function opaqueSpec(value: unknown, field: string): void {
   };
   walk(value, field, 0);
 }
-/** An enum-shaped value: uppercase, and not a hash or an ID in disguise (an uppercase-hex run of 16 or more, or 6 or more digits in a row; r25-meta-creative-coverage S3). */
+/** An enum-shaped value: uppercase, and not a hash or an ID in disguise (an uppercase-hex run of 16 or more anywhere in the string, or 6 or more digits in a row; r25-meta-creative-coverage S3). */
+/** A lowercase enum value, and only a string (an array or a boolean is refused, never coerced). */
+const lowerEnum = (v: unknown): boolean => typeof v === 'string' && /^[a-z][a-z0-9_]{0,63}$/.test(v);
 const enumLike = (v: unknown): boolean =>
-  typeof v === 'string' && /^[A-Z][A-Z0-9_]{0,63}$/.test(v) && !/[0-9]{6,}/.test(v) && !/^[0-9A-F]{16,}$/.test(v);
+  typeof v === 'string' && /^[A-Z][A-Z0-9_]{0,63}$/.test(v) && !/[0-9]{6,}/.test(v) && !/[0-9A-F]{16,}/.test(v);
 const metaOpaqueSourcingKeys = [
   'ad_extensions_relevancy_spec',
   'destination_screenshot_spec',
@@ -1058,7 +1068,8 @@ export function validateMetaSourcingAndContextual(body: JsonObject): void {
 }
 /**
  * Every image hash, video ID and product set ID a creative names, each with the paths that name it, read against the
- * account at review: `paths` is keyed "hash:<id>", "video:<id>" or "set:<id>" (the refusal names the exact path).
+ * account at review: `paths` is keyed "hash:<id>", "video:<id>", "set:<id>", "element:<id>" (a collection thumbnail's product) or
+ * "app:ios:<App Store ID>" / "app:android:<package>" (the refusal names the exact path).
  */
 export function metaCreativeAssetIds(body: JsonObject): {
   hashes: string[];

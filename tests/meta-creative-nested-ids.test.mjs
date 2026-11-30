@@ -123,10 +123,12 @@ function fixture(over = {}) {
           ],
         });
       }
-      if (path === '/v26.0/888/products') {
+      if (path === '/v26.0/888/products' || path === '/v26.0/999/products') {
         const want = String(JSON.parse(u.searchParams.get('filter') ?? '{}')?.id?.eq);
-        queries.push(Object.fromEntries(u.searchParams));
-        const own = state.products ?? ['5001'];
+        queries.push({path, ...Object.fromEntries(u.searchParams)});
+        if (state.productsError)
+          return Response.json({error: {code: 100, message: 'Invalid parameter'}}, {status: 400});
+        const own = path.includes('999') ? (state.products999 ?? ['5002']) : (state.products ?? ['5001']);
         return Response.json({data: (state.ignoreFilter ? own : own.filter(id => id === want)).map(id => ({id}))});
       }
       if (path === '/v26.0/777') return Response.json({id: '777', product_catalog: {id: '888'}});
@@ -141,9 +143,12 @@ function fixture(over = {}) {
   const call = (action, extra) => service.call('amcp_write', {action, ...extra}, actor);
   return {
     store,
+    state,
     sent,
     reads,
     queries,
+    execute: r =>
+      call('execute', {review_id: r.data.review_id, idempotency_key: r.data.idempotency_key, confirmed: true}),
     prepare: payload =>
       call('prepare', {
         gateway,
@@ -532,14 +537,15 @@ test('the copy helper strips every SDK read-only field and the nested ones, so a
 
 test('image_overlay_spec: the 8 SDK keys, enums, a boolean and string tags; anything else is refused at its path', () => {
   const ok = {
-    custom_text_type: 'free_form',
+    // SDK 26.0.2 values; theme_color has a 6-digit run, so no digit-run rule may ever apply to it.
+    custom_text_type: 'free_shipping',
     float_with_margin: true,
-    overlay_template: 'pill',
+    overlay_template: 'pill_with_text',
     position: 'top_left',
-    text_font: 'sans_serif',
-    text_template_tags: ['price'],
-    text_type: 'price',
-    theme_color: 'blue',
+    text_font: 'open_sans_bold',
+    text_template_tags: ['{{product.price}}'],
+    text_type: 'strikethrough_price',
+    theme_color: 'background_000000_text_ffffff',
   };
   passes(catalog({image_overlay_spec: ok}));
   const at = TD + 'image_overlay_spec';
@@ -550,6 +556,8 @@ test('image_overlay_spec: the 8 SDK keys, enums, a boolean and string tags; anyt
   );
   for (const [key, value] of [
     ['position', 'ARE YOU SURE'],
+    ['position', ['top_left']],
+    ['custom_text_type', true],
     ['text_font', 12],
     ['float_with_margin', 'yes'],
     ['text_template_tags', 'price'],
@@ -732,7 +740,7 @@ test('end to end: a collection thumbnail element_id must be a product of the set
   });
 });
 
-test('creative_sourcing_spec opaque leaves and duplication_source refuse an uppercase-hex hash or a long digit run', () => {
+test('creative_sourcing_spec opaque leaves, keys and duplication_source refuse an uppercase-hex hash or a long digit run', () => {
   const at = 'creative_sourcing_spec.';
   // Each value trips one rule only: a hex run without a 6-digit run, and a digit run too short to be a hash.
   for (const v of [
@@ -741,6 +749,7 @@ test('creative_sourcing_spec opaque leaves and duplication_source refuse an uppe
     'ABCDEF0123456789',
     'ABCDEFABCDEF1234',
     'A1234567',
+    'X_ABCDEFABCDEFABCDEFABCD',
   ])
     refused(
       catalog({}, {creative_sourcing_spec: {pca_spec: {x: v}}}),
@@ -986,5 +995,62 @@ test('product_media_metadata_spec: image_template_id as a numeric string, only w
     const r = await f.prepare(spec({image_template_id: '5500'}));
     assert.equal(r.success, true, JSON.stringify(r).slice(0, 500));
     assert.match(r.data.creative_impact.image_template, /template 5500 .*catalog 888.*Meta checks/);
+  });
+});
+
+test('opaque keys that look like an ID or a hash are refused at their path', () => {
+  const at = 'creative_sourcing_spec.pca_spec.';
+  for (const key of ['abcdef0123456789abcdef0123456789', 'x123456789012'])
+    refused(
+      catalog({}, {creative_sourcing_spec: {pca_spec: {[key]: true}}}),
+      'CREATIVE_INPUT_REQUIRED',
+      e => e.details.field === at + key,
+    );
+  passes(catalog({}, {creative_sourcing_spec: {pca_spec: {enroll_status: 'OPT_IN', score_v2: 3}}}));
+});
+
+// ---- the element read: execute re-read, a failed read, a shared-in set's catalog ----
+const thumb = id => ({child_attachments: cards(2), collection_thumbnails: [{element_child_index: 0, element_id: id}]});
+test('execute re-reads the element: a product removed after prepare is refused and nothing is sent', async () => {
+  await withFixture({}, async f => {
+    const p = await f.prepare(catalog(thumb('5001')));
+    assert.equal(p.success, true, JSON.stringify(p).slice(0, 500));
+    f.state.products = [];
+    const r = await f.execute(p);
+    assert.ok(
+      ['CAMPAIGN_PREREQUISITE_REQUIRED', 'STATE_CHANGED'].includes(r.error?.code),
+      JSON.stringify(r).slice(0, 500),
+    );
+    assert.equal(f.sent.length, 0);
+  });
+});
+
+test('a failed products read refuses at prepare and sends nothing', async () => {
+  await withFixture({productsError: true}, async f => {
+    const r = await f.prepare(catalog(thumb('5001')));
+    assert.notEqual(r.success, true, JSON.stringify(r).slice(0, 500));
+    assert.equal(f.sent.length, 0);
+  });
+});
+
+test('a shared-in product set: the element is read on that set’s catalog, not on another', async () => {
+  const body = id => catalog(thumb(id), {product_set_id: '778'});
+  await withFixture({clientCatalogs: {data: [{id: '999'}]}}, async f => {
+    const r = await f.prepare(body('5002'));
+    assert.equal(r.success, true, JSON.stringify(r).slice(0, 500));
+    assert.ok(f.queries.some(q => q.path === '/v26.0/999/products'));
+    assert.ok(!f.queries.some(q => q.path === '/v26.0/888/products'));
+  });
+  // 5001 is a product of catalog 888 only: refused when the set lives in 999.
+  await withFixture({clientCatalogs: {data: [{id: '999'}]}}, async f => {
+    const r = await f.prepare(body('5001'));
+    assert.equal(r.error?.code, 'CAMPAIGN_PREREQUISITE_REQUIRED', JSON.stringify(r).slice(0, 500));
+    assert.equal(f.sent.length, 0);
+  });
+  // Without the sharing, the set itself is refused before any element read.
+  await withFixture({}, async f => {
+    const r = await f.prepare(body('5002'));
+    assert.equal(r.error?.code, 'STATE_TARGET_MISMATCH', JSON.stringify(r).slice(0, 500));
+    assert.equal(f.queries.length, 0);
   });
 });
