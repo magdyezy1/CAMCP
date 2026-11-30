@@ -671,24 +671,22 @@ const plain = (v: unknown): JsonObject => (v && typeof v === 'object' && !Array.
  * removes fields: the full result is never larger than it was.
  */
 function googleResultFields(draft: CompileDraft, input: JsonObject): JsonObject | undefined {
-  const query = obj(draft.body) ? draft.body.query : undefined;
+  // `fields` is the alias of result_fields where the action has no native fields parameter, and a search has none (src/projection.ts).
+  const requested = input.result_fields ?? input.fields,
+    query = obj(draft.body) ? draft.body.query : undefined;
   // In every profile (owner friction F7a, 2026-11-30: the connector's profile is the legacy one): the rows of a Google search are found by shape, so that a path under
   // campaign or metrics keeps those fields (the name-based containers read campaign as a wrapper and dropped them).
-  if (
-    !Array.isArray(input.result_fields) ||
-    !/googleAds:search(?:Stream)?$/.test(draft.route) ||
-    typeof query !== 'string'
-  )
+  if (!Array.isArray(requested) || !/googleAds:search(?:Stream)?$/.test(draft.route) || typeof query !== 'string')
     return undefined;
   const select = /^\s*SELECT\s+(.+?)\s+FROM\s/is.exec(query)?.[1],
     selected = select ? select.split(',').map(f => f.trim()) : [];
-  if (!selected.length || input.result_fields.some(f => typeof f !== 'string' || !f)) return undefined;
+  if (!selected.length || requested.some(f => typeof f !== 'string' || !f)) return undefined;
   const camel = (path: string) =>
     path
       .split('.')
       .map(p => p.replace(/_([a-z])/g, (_m, c: string) => c.toUpperCase()))
       .join('.');
-  const fields = (input.result_fields as string[]).map(f => {
+  const fields = (requested as string[]).map(f => {
     const path = f.split('.').map(snake).join('.');
     if (!selected.some(s => s === path || s.startsWith(path + '.') || path.startsWith(s + '.')))
       throw new MirrorError(

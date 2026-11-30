@@ -139,3 +139,39 @@ test('a result_fields that is no array says so, by example, where the schema is 
     e => assertRefused(e, 'INVALID_PARAMETER', {message: /nonempty field paths/}),
   );
 });
+
+test('the common arguments of the native gateways are declared on Google’s too, so a client sends them typed: text in place of a number, a boolean or an array is refused naming the type', async t => {
+  const x = setup();
+  t.after(() => x.store.close());
+  const refuse = async (extra, field, type) => {
+    const r = await x.search(extra);
+    assertRefused(r, 'INVALID_ARGUMENT', {message: /schema/});
+    assert.equal(r.error.details.field, field);
+    assert.ok(
+      r.error.details.errors.some(e => e.message === 'must be ' + type),
+      JSON.stringify(r.error.details.errors),
+    );
+  };
+  await refuse({max_items: '2'}, 'max_items', 'integer');
+  await refuse({compact: 'true'}, 'compact', 'boolean');
+  await refuse({aggregate_pages: 'true'}, 'aggregate_pages', 'boolean');
+  await refuse({max_pages: '3'}, 'max_pages', 'integer');
+  await refuse({fields: 'campaign.name'}, 'fields', 'array');
+  await refuse({connection_id: 7}, 'connection_id', 'string');
+  assert.equal(x.sent.length, 0, 'none of them was sent');
+  // The same values, typed, work.
+  const ok = await x.search({
+    payload: {query: 'SELECT campaign.name FROM campaign'},
+    max_items: 2,
+    compact: true,
+    result_fields: ['campaign.name'],
+  });
+  assert.equal(ok.success, true, JSON.stringify(ok).slice(0, 400));
+  assert.equal(ok.data.data.results.length, 2);
+  const alias = await x.search({
+    payload: {query: 'SELECT campaign.name FROM campaign'},
+    fields: ['campaign.name'],
+    max_items: 1,
+  });
+  assert.deepEqual(alias.data.data.results, [{campaign: {name: 'Campaign 0'}}]);
+});
