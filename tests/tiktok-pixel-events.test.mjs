@@ -232,3 +232,105 @@ test('the review says "pixel event" and names the event, not the route (owner, 2
     f.close();
   }
 });
+
+test('a delivering Upgraded Smart+ ad group that optimizes for the event refuses the delete, as a classic one does (review S2-1)', async () => {
+  const g = catalogFixture({
+    bindBc: false,
+    bindCatalog: false,
+    state: {
+      events: [
+        {
+          event_id: 'e1',
+          name: 'Existing',
+          event_type: 'ON_WEB_CART',
+          optimization_event: 'ON_WEB_CART',
+          currency: 'USD',
+          currency_value: ' ',
+        },
+      ],
+      smart: [
+        {
+          adgroup_id: '401',
+          adgroup_name: 'Smart carts',
+          operation_status: 'ENABLE',
+          pixel_id: '7001',
+          optimization_event: 'ON_WEB_CART',
+        },
+      ],
+    },
+    provider({method, path, body, state}) {
+      if (method === 'GET' && path === '/v1.3/pixel/list/')
+        return {
+          pixels: [
+            {pixel_id: '7001', pixel_code: 'CP1', asset_ownership: owned, events: state.events.map(e => ({...e}))},
+          ],
+          page_info: {page: 1, total_page: 1},
+        };
+      if (method === 'GET' && path === '/v1.3/adgroup/get/') return {list: [], page_info: {page: 1, total_page: 1}};
+      if (method === 'GET' && path === '/v1.3/smart_plus/adgroup/get/')
+        return {list: state.smart.map(x => ({...x})), page_info: {page: 1, total_page: 1}};
+      if (method === 'POST' && path === '/v1.3/pixel/event/delete/') return {};
+    },
+  });
+  try {
+    const refused = await g.prepare('tiktok_pixel_event_delete', {advertiser_id: account, event_id: 'e1'});
+    assertRefused(refused, 'STATE_TARGET_MISMATCH', {writes: g.writes});
+    assert.deepEqual(refused.error.details.adgroup_ids, ['401']);
+    g.state.smart[0].operation_status = 'DISABLE';
+    ok(await g.prepare('tiktok_pixel_event_delete', {advertiser_id: account, event_id: 'e1'}));
+  } finally {
+    g.close();
+  }
+});
+
+test('a pixel shared with the advertiser, not owned by it, is refused for create, update and delete before any write (review S2-2)', async () => {
+  const shared = {ownership_status: false, asset_relation_status: 'SHARED'};
+  const f = catalogFixture({
+    bindBc: false,
+    bindCatalog: false,
+    state: {
+      events: [
+        {
+          event_id: 'e1',
+          name: 'Existing',
+          event_type: 'ON_WEB_CART',
+          optimization_event: 'ON_WEB_CART',
+          currency: 'USD',
+          currency_value: ' ',
+        },
+      ],
+    },
+    provider({method, path, state}) {
+      if (method === 'GET' && path === '/v1.3/pixel/list/')
+        return {
+          pixels: [
+            {pixel_id: '7001', pixel_code: 'CP1', asset_ownership: shared, events: state.events.map(e => ({...e}))},
+          ],
+          page_info: {page: 1, total_page: 1},
+        };
+      if (method === 'GET') return {list: [], page_info: {page: 1, total_page: 1}};
+    },
+  });
+  try {
+    for (const [action, payload] of [
+      ['tiktok_pixel_event_create', create],
+      ['tiktok_pixel_event_update', {advertiser_id: account, event_id: 'e1', event_name: 'New name'}],
+      ['tiktok_pixel_event_delete', {advertiser_id: account, event_id: 'e1'}],
+    ])
+      assertRefused(await f.prepare(action, payload), 'STATE_TARGET_MISMATCH', {writes: f.writes});
+  } finally {
+    f.close();
+  }
+});
+
+test('a create without an event name is refused: the name is what the read-back finds the event by (review S3-8)', async () => {
+  const f = fixture();
+  try {
+    const {event_name: _name, ...nameless} = create.pixel_events[0];
+    const r = await f.prepare('tiktok_pixel_event_create', {...create, pixel_events: [nameless]});
+    assertRefused(r, 'INVALID_TIKTOK_PIXEL_EVENT', {writes: f.writes});
+    assert.match(r.error.details.field, /event_name/);
+  } finally {
+    f.close();
+  }
+});

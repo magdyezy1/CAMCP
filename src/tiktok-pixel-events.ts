@@ -92,6 +92,19 @@ const project = (data: JsonObject) => {
   return pixels.sort((a, b) => a.pixel_id.localeCompare(b.pixel_id));
 };
 const pixelQuery = (c: JsonObject) => ({advertiser_id: String(c.account), page: 1, page_size: 20});
+/** The enabled ad groups of a list, with the pixel and optimization event each optimizes for (classic and Smart+ ad groups carry both). */
+const enabledGroups = (data: JsonObject) => ({
+  enabled: (data.list as unknown[])
+    .filter(obj)
+    .filter(g => g.operation_status === 'ENABLE')
+    .map(g => ({
+      adgroup_id: String(g.adgroup_id),
+      name: typeof g.adgroup_name === 'string' ? g.adgroup_name : null,
+      pixel_id: g.pixel_id === undefined ? null : String(g.pixel_id),
+      optimization_event: typeof g.optimization_event === 'string' ? g.optimization_event : null,
+    }))
+    .sort((a, b) => a.adgroup_id.localeCompare(b.adgroup_id)),
+});
 const roles: Record<string, Role> = {
   pixels: {
     path: '/v1.3/pixel/list/',
@@ -146,20 +159,15 @@ const roles: Record<string, Role> = {
     action: 'tiktok_adgroup_get',
     query: c => ({advertiser_id: String(c.account), page: 1, page_size: 1000}),
     paged: true,
-    project(data) {
-      return {
-        enabled: (data.list as unknown[])
-          .filter(obj)
-          .filter(g => g.operation_status === 'ENABLE')
-          .map(g => ({
-            adgroup_id: String(g.adgroup_id),
-            name: typeof g.adgroup_name === 'string' ? g.adgroup_name : null,
-            pixel_id: g.pixel_id === undefined ? null : String(g.pixel_id),
-            optimization_event: typeof g.optimization_event === 'string' ? g.optimization_event : null,
-          }))
-          .sort((a, b) => a.adgroup_id.localeCompare(b.adgroup_id)),
-      };
-    },
+    project: enabledGroups,
+  },
+  // The Upgraded Smart+ ad groups, listed apart from the classic ones as the audience edits read them (review S2-1).
+  smart_adgroups: {
+    path: '/v1.3/smart_plus/adgroup/get/',
+    action: 'tiktok_smart_plus_adgroup_get',
+    query: c => ({advertiser_id: String(c.account), page: 1, page_size: 100}),
+    paged: true,
+    project: enabledGroups,
   },
 };
 const pixelsOf = (states: JsonObject[]) => {
@@ -177,6 +185,18 @@ const eventOf = (states: JsonObject[], id: unknown) => {
 const eventTarget = (b: JsonObject, states: JsonObject[]) => {
   const e = eventOf(states, b.event_id)?.event;
   return [{id: String(b.event_id), ...(e?.name ? {name: e.name} : {})}];
+};
+/** A shared or unbound pixel is not the advertiser's to change (review S2-2; as src/tiktok-pixels.ts refuses a rename). */
+const needOwned = (pixel: {pixel_id: string; owned: boolean}): void => {
+  if (!pixel.owned)
+    fail(
+      'STATE_TARGET_MISMATCH',
+      'Pixel ' +
+        pixel.pixel_id +
+        ' is shared with this advertiser, not owned by it; only its owner changes its events.',
+      {pixel_id: pixel.pixel_id},
+      409,
+    );
 };
 const reads = (b: JsonObject) => [{role: 'pixels', ctx: {account: b.advertiser_id}}];
 const absent = (b: JsonObject): never =>
@@ -236,8 +256,9 @@ const routes: Record<string, Route> = {
           'pixel_events[0].event_type',
           'event_type must be one of ' + eventTypes.join(', ') + ' (TikTok’s Supported Pixel events).',
         );
-      if (e.event_name !== undefined && !nameOk(e.event_name))
-        invalid(code, 'pixel_events[0].event_name', 'event_name must be 1 to 40 characters without emoji.');
+      // The name is what the read-back finds the new event by (review S3-8): TikTok’s default name would never match.
+      if (!nameOk(e.event_name))
+        invalid(code, 'pixel_events[0].event_name', 'event_name is required: 1 to 40 characters without emoji.');
       if (e.statistic_type !== undefined && !['EVERY_TIME', 'ONCE'].includes(e.statistic_type as string))
         invalid(code, 'pixel_events[0].statistic_type', 'statistic_type must be EVERY_TIME or ONCE.');
       checkMoney(e, 'pixel_events[0].');
@@ -250,6 +271,7 @@ const routes: Record<string, Route> = {
         fail('STATE_NOT_FOUND', 'Pixel ' + b.pixel_id + ' is not a pixel of the selected advertiser.', {
           pixel_id: b.pixel_id,
         });
+      needOwned(pixel);
       const e = (b.pixel_events as JsonObject[])[0]!;
       const taken = e.event_name !== undefined ? pixel.events.find(x => same(x.name, e.event_name)) : undefined;
       if (taken)
@@ -315,6 +337,7 @@ const routes: Record<string, Route> = {
     reads,
     prerequisites(b, states) {
       const found = eventOf(states, b.event_id) ?? absent(b);
+      needOwned(found.pixel);
       const same_ =
         found.event.name === b.event_name &&
         (b.currency === undefined || found.event.currency === b.currency) &&
@@ -367,9 +390,14 @@ const routes: Record<string, Route> = {
     check(b) {
       if (!eventId(b.event_id)) invalid(code, 'event_id', 'event_id must be the event_id of the /pixel/list/ answer.');
     },
-    reads: b => [...reads(b), {role: 'adgroups', ctx: {account: b.advertiser_id}}],
+    reads: b => [
+      ...reads(b),
+      {role: 'adgroups', ctx: {account: b.advertiser_id}},
+      {role: 'smart_adgroups', ctx: {account: b.advertiser_id}},
+    ],
     prerequisites(b, states) {
       const found = eventOf(states, b.event_id) ?? absent(b);
+      needOwned(found.pixel);
       if (!found.event.optimization_event)
         fail(
           'STATE_TARGET_MISMATCH',
@@ -379,9 +407,9 @@ const routes: Record<string, Route> = {
           {event_id: b.event_id},
           409,
         );
-      const enabled = states[1]?.enabled;
-      if (!Array.isArray(enabled)) unverified('Missing verified ad group state.');
-      const users = (enabled as JsonObject[]).filter(
+      const lists = [states[1]?.enabled, states[2]?.enabled];
+      if (!lists.every(Array.isArray)) unverified('Missing verified ad group state.');
+      const users = (lists.flat() as JsonObject[]).filter(
         g => g.pixel_id === found.pixel.pixel_id && g.optimization_event === found.event.optimization_event,
       );
       if (users.length)
@@ -393,7 +421,7 @@ const routes: Record<string, Route> = {
             found.event.optimization_event +
             '): ' +
             users.map(g => g.adgroup_id).join(', ') +
-            '. Pause or change it first.',
+            '. Pause or change it first (classic and Upgraded Smart+ ad groups are both read).',
           {event_id: b.event_id, adgroup_ids: users.map(g => g.adgroup_id)},
           409,
         );
