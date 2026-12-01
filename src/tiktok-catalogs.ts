@@ -35,9 +35,12 @@ import {
  *    (at most 128 characters), `catalog_type` (ECOM, HOTEL, FLIGHT, DESTINATION, ENTERTAINMENT, AUTO_VEHICLE, AUTO_MODEL,
  *    MINI_SERIES, GENERIC, ONLINE_TO_OFFLINE; ENTERTAINMENT and MINI_SERIES are allowlist-only) and `catalog_conf`
  *    (`region_code` and `currency`, "Once set, this field cannot be updated"); the answer is `data.catalog_id`.
- *    The page lists `channel`, `additional_config_list` and `catalog_conf.is_multi_country` too, but its text does not say
- *    whether the first two sit inside `catalog_conf`, and a multi-country catalog needs its own documented steps, so this
- *    family leaves all three out (REPORT: open fields).
+ *    The page lists `additional_config_list` and `catalog_conf.is_multi_country` too, but its text does not say where the
+ *    first sits, and a multi-country catalog needs its own documented steps, so this family leaves both out (REPORT: open
+ *    fields). `catalog_conf.channel` (PARTNER or CLIENT, optional, "Once set, this field cannot be updated") is admitted
+ *    as given and never filled (r25-tiktok-catalog-country, the lead's decision of 2026-12-01).
+ *    `catalog_conf.country`: AMCP sends it equal to `region_code`, because the live create refuses `region_code` alone
+ *    (2026-12-01) while get-catalogs answers `country` (src/tiktok-catalog-regions.ts `withCatalogCountry`).
  *  - https://business-api.tiktok.com/portal/docs/update-the-name-of-a-catalog/v1.3 : POST /v1.3/catalog/update/ with `bc_id`,
  *    `catalog_id` and the new `name` (128 characters); answer `data.catalog_id`.
  *  - https://business-api.tiktok.com/portal/docs/delete-a-catalog/v1.3 : POST /v1.3/catalog/delete/ with `bc_id` and
@@ -98,6 +101,8 @@ const gateway = 'tiktok_native_action',
     regions: 'tiktok_catalog_available_country_get',
     currencies: 'tiktok_catalog_location_currency_get',
   },
+  /** The create page's `catalog_conf.channel` values (optional, "Once set, this field cannot be updated"). */
+  catalogChannels = ['PARTNER', 'CLIENT'],
   /** The page's `catalog_type` values; the two allowlist-only types are built and gated by TikTok's 40118. */
   catalogTypes = [
     'ECOM',
@@ -141,11 +146,14 @@ export function assertTiktokCatalog(p: CompiledRequest, gatewayShape: () => void
     if (!allowed[kind].includes(key))
       invalid(
         key,
-        ['channel', 'additional_config_list', 'is_multi_country'].includes(key)
-          ? '"' +
+        // The page puts `channel` inside catalog_conf, so a top-level one is no field of the request (r25-tiktok-catalog-country).
+        key === 'channel'
+          ? '"channel" is no field of the request: the page puts it inside catalog_conf (catalog_conf.channel, PARTNER or CLIENT).'
+          : ['additional_config_list', 'is_multi_country'].includes(key)
+            ? '"' +
               key +
               '" is outside the reviewed catalog contract: the page does not say where it sits in the request, or needs its own documented steps.'
-          : '"' + key + '" is not a field of this catalog route.',
+            : '"' + key + '" is not a field of this catalog route.',
       );
   // A request that names no Business Center has it found when it is prepared (r25-tiktok-bc-auto; an inspect sends nothing, so it
   // cannot find it); one that reaches the scope check without it is refused there. A bc_id that is given must be one.
@@ -162,7 +170,7 @@ export function assertTiktokCatalog(p: CompiledRequest, gatewayShape: () => void
   const conf = b.catalog_conf;
   if (!obj(conf)) return invalid('catalog_conf', 'catalog_conf must hold region_code and currency.');
   for (const key of Object.keys(conf))
-    if (!['region_code', 'currency'].includes(key))
+    if (!['region_code', 'currency', 'country', 'channel'].includes(key))
       invalid('catalog_conf.' + key, '"' + key + '" is outside the reviewed catalog contract.');
   for (const key of ['region_code', 'currency'])
     if (typeof conf[key] !== 'string' || !(conf[key] as string).trim()) {
@@ -172,6 +180,20 @@ export function assertTiktokCatalog(p: CompiledRequest, gatewayShape: () => void
       if (key === 'currency' && conf[key] === undefined) continue;
       invalid('catalog_conf.' + key, 'catalog_conf.' + key + ' is required and cannot be changed after the create.');
     }
+  // AMCP sends `country` itself, equal to the region (`withCatalogCountry`, put there by the compiler): one the caller named is admitted
+  // only when it is the same text, so that what is typed and what is sent never disagree. The field to set is the region's.
+  if (conf.country !== undefined && conf.country !== conf.region_code)
+    invalid(
+      'catalog_conf.country',
+      'catalog_conf.country must equal catalog_conf.region_code: AMCP sends country itself, with the region_code value. Set the region in catalog_conf.region_code and leave country out.',
+    );
+  if (conf.channel !== undefined && !catalogChannels.includes(conf.channel as string))
+    invalid(
+      'catalog_conf.channel',
+      'catalog_conf.channel must be ' +
+        catalogChannels.join(' or ') +
+        ' (the channel of the catalog; it cannot be changed after the create), or left out.',
+    );
 }
 
 const read = (p: CompiledRequest, state: State): Read =>
@@ -430,13 +452,18 @@ function catalogImpact(p: CompiledRequest, state: unknown[]): JsonObject | undef
     first: JsonObject = obj(state[0]) ? state[0] : {},
     current = obj(first.catalog) ? first.catalog : null;
   const common = {provider: 'tiktok', scope: 'catalog', operation: kind, bc_id: b.bc_id, may_affect_serving: false};
-  if (kind === 'create')
+  if (kind === 'create') {
+    const channel = obj(b.catalog_conf) ? b.catalog_conf.channel : undefined;
     return {
       ...common,
       catalog_name: b.name,
       catalog_type: b.catalog_type,
       region_code: obj(b.catalog_conf) ? b.catalog_conf.region_code : null,
+      // The field AMCP sends beside the region, and why (r25-tiktok-catalog-country, 2026-12-01).
+      country: obj(b.catalog_conf) ? b.catalog_conf.country : null,
       currency: obj(b.catalog_conf) ? b.catalog_conf.currency : null,
+      // The channel is the caller's alone: AMCP fills none, and shows the one that was named.
+      ...(channel === undefined ? {} : {channel}),
       existing_catalogs: Array.isArray(first.catalogs)
         ? first.catalogs.length
         : typeof first.catalog_count === 'number'
@@ -444,13 +471,18 @@ function catalogImpact(p: CompiledRequest, state: unknown[]): JsonObject | undef
           : null,
       // A pair TikTok's lists could not be read for says so: nothing was refused, and TikTok decides (r25-tiktok-catalog-regions).
       ...pairNote(state),
+      country_note:
+        'AMCP sends catalog_conf.country with the same value as region_code: TikTok’s create refused a request that named the region only as region_code (2026-12-01), and its own catalog list calls the field country.',
       effect:
-        'Creates an empty catalog in the Business Center. Its region and currency cannot be changed afterwards. A catalog TikTok allowlists (entertainment, mini series) is refused by TikTok, with nothing created, for an advertiser without the allowlist: ask TikTok to allowlist this advertiser for that catalog type.',
+        'Creates an empty catalog in the Business Center. Its region and currency' +
+        (channel === undefined ? '' : ', and its channel,') +
+        ' cannot be changed afterwards. A catalog TikTok allowlists (entertainment, mini series) is refused by TikTok, with nothing created, for an advertiser without the allowlist: ask TikTok to allowlist this advertiser for that catalog type.',
       binding:
         'The create’s receipt binds the new catalog to this advertiser and login, so AMCP can read, rename and delete it.',
       verification: 'Lists the Business Center’s catalogs again and expects one new catalog with this name.',
       source: source + 'create-a-catalog/v1.3',
     };
+  }
   if (kind === 'update')
     return {
       ...common,

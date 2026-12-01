@@ -761,7 +761,10 @@ export async function fillTiktokCatalogCurrency(
     if (!providerFailure(e)) throw e;
   }
   const found = currencyFor(rows, conf.region_code);
-  if (found.kind === 'several')
+  if (found.kind === 'several') {
+    // The call keeps the catalog_conf the caller sent: a `country` that only repeats the region is the compiler's (`withCatalogCountry`).
+    const {country, ...withoutCountry} = conf,
+      asSent = country === conf.region_code ? withoutCountry : conf;
     throw new MirrorError(
       'CURRENCY_CHOICE_REQUIRED',
       currencyChoice(found.region, found.currencies),
@@ -772,11 +775,12 @@ export async function fillTiktokCatalogCurrency(
         // nobody chose. Each call is this prepare with that currency in the payload's catalog_conf.
         candidates: found.currencies.map(id => ({
           id,
-          next_call: stage.callWith('payload.catalog_conf', {...conf, currency: id}),
+          next_call: stage.callWith('payload.catalog_conf', {...asSent, currency: id}),
         })),
       },
       400,
     );
+  }
   if (found.kind !== 'one') return currencyNotFound(found, conf.region_code);
   try {
     plan.body = {...body, catalog_conf: {...conf, currency: found.currency}};
