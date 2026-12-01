@@ -146,6 +146,8 @@ test('each provider declares exactly the review hooks of the parts the review na
       'affectedAds',
       'batch',
       'confirms',
+      // r25-catalog-live-fixes (finding 3): a lost catalog, product feed or product set create is looked up again by name.
+      'createdLookup',
       'dependentReads',
       'impact',
       'observeState',
@@ -155,6 +157,8 @@ test('each provider declares exactly the review hooks of the parts the review na
       'ownedReferences',
       'prerequisites',
       'recordCount',
+      // r25-catalog-live-fixes (finding 2): a 200 answer whose every sub-request is ERROR with a reason applied nothing.
+      'rejectionIsNonApplied',
       'snapshots',
     ],
     x_ads_native_action: ['accountPath', 'confirms', 'parentChecks', 'snapshots'],
@@ -605,7 +609,8 @@ test('a refusal after dispatch asks the provider for its proof after the family:
   // in an HTTP 200 answer); the statuses keep their import path.
   assert.deepEqual(
     registeredProviderHooks.filter(h => h.writes?.rejectionIsNonApplied).map(h => h.gateway),
-    ['google_ads_native_action', 'meta_native_action', 'tiktok_native_action'],
+    // Snapchat joins them in r25-catalog-live-fixes (finding 2): a 200 answer whose every sub-request is ERROR with a reason.
+    ['google_ads_native_action', 'meta_native_action', 'tiktok_native_action', 'snapchat_native_action'],
   );
   assert.equal(writes('meta_native_action').rejectionIsNonApplied, metaRejectionIsNonApplied);
   assert.equal(writes('google_ads_native_action').rejectionIsNonApplied, googleRejectionIsNonApplied);
@@ -693,7 +698,11 @@ test('a reconciliation asks the provider for its created-resource lookup and the
   // Only Google Ads and Meta declare the named targets, and Google Ads, Meta and TikTok (R2.5 M2, L1-07) the created lookup,
   // their modules' functions; the read normalization keeps its import path.
   for (const [hook, gateways] of [
-    ['createdLookup', ['google_ads_native_action', 'meta_native_action', 'tiktok_native_action']],
+    // Snapchat joins them in r25-catalog-live-fixes (finding 3): its catalogs, product feeds and product sets.
+    [
+      'createdLookup',
+      ['google_ads_native_action', 'meta_native_action', 'tiktok_native_action', 'snapchat_native_action'],
+    ],
     ['namedTargets', ['google_ads_native_action', 'meta_native_action']],
   ])
     assert.deepEqual(

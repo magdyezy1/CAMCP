@@ -1,8 +1,9 @@
 import type {ReviewedFamily} from './reviewed-family.js';
-import {MirrorError} from './errors.js';
 import {stable} from './security.js';
-import type {CompiledRequest, Connection, JsonObject} from './types.js';
+import type {CompiledRequest, Connection, DeclaredOperation, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
+import type {CreatedLookup, CreatedLookupContext} from './provider-adapter.js';
+import {lookupKey} from './created-agreement.js';
 import {all} from './snapchat-product-feeds.js';
 import {defineFamily, fail, stateReadOf} from './family-kit.js';
 
@@ -19,6 +20,14 @@ import {defineFamily, fail, stateReadOf} from './family-kit.js';
  * are pixels of the ad account (Snap App IDs stay outside). The reference does not say what deleting a catalog does to
  * its feed, product sets and ads, so AMCP deletes only an empty catalog: no product feed, and no product set but the
  * default one Snapchat maintains.
+ *
+ * r25-catalog-live-fixes (the lead's live run of 2026-11-30, reference read 2026-11-30): the reference lists `source`
+ * (BUSINESS_MANAGER, FEED, WOOCOMMERCE, SHOPIFY) as read-only, "set automatically on creation", and lists only name and
+ * event_sources among the attributes an update changes; it names neither `settings` nor `visibility_type`. Snapchat refused an update
+ * that left `source` out ("Catalog source cannot be switched."), because it expects the entire object. So an update carries the
+ * `source` and `settings` the review read, unchanged (an update that names them must name those values), and the reference's
+ * silence on `settings` is UNVERIFIED. The reference gives NOT_FOUND as the error of a missing catalog without its body, so a
+ * deletion is read back from the organization's catalog list, whose documented shape is {catalogs: [{catalog}]}.
  */
 type Kind = 'create' | 'update' | 'delete';
 type State = {kind: Kind; catalog?: string; verify?: boolean};
@@ -44,6 +53,8 @@ export function snapCatalogKind(p: CompiledRequest): Kind | undefined {
     return p.method === 'POST' ? 'create' : p.method === 'PUT' ? 'update' : undefined;
   if (p.method === 'DELETE' && /^\/v1\/catalogs\/[A-Za-z0-9-]{1,64}$/.test(p.path)) return 'delete';
 }
+/** The attributes an update sends back as the catalog has them (finding 1): Snapchat sets them, an update does not change them. */
+const carried = ['source', 'settings'];
 const orgOf = (p: CompiledRequest) => p.path.split('/')[3]!;
 const catalogOf = (p: CompiledRequest) => p.path.split('/')[3]!;
 const item = (p: CompiledRequest): JsonObject =>
@@ -70,13 +81,19 @@ export function assertSnapCatalog(p: CompiledRequest): void {
   if (!object(b) || Object.keys(b).some(k => k !== 'catalogs') || !Array.isArray(b.catalogs) || b.catalogs.length !== 1)
     invalid('Send {catalogs: [one catalog]}: AMCP writes one catalog at a time.');
   const c = item(p),
-    fields = ['organization_id', 'name', 'vertical', 'event_sources', ...(kind === 'update' ? ['id'] : [])];
+    fields = ['organization_id', 'name', 'vertical', 'event_sources', ...(kind === 'update' ? ['id', ...carried] : [])];
   const extra = Object.keys(c).filter(k => !fields.includes(k));
   if (extra.length) invalid('A catalog takes ' + fields.join(', ') + '; unqualified: ' + extra.join(', ') + '.');
   if (kind === 'update') {
     if (!snapId(c.id)) invalid('id names the catalog to update.');
-    // "The API expects the entire object": an omitted attribute would be reset.
-    for (const k of fields) if (c[k] === undefined) invalid('An update sends the whole catalog: ' + k + ' is missing.');
+    // "The API expects the entire object": an omitted attribute would be reset. `source` and `settings` are the catalog's own, which
+    // the review adds from what it read (snapCatalogStateChecks) when the request leaves them out.
+    for (const k of fields)
+      if (c[k] === undefined && !carried.includes(k))
+        invalid('An update sends the whole catalog: ' + k + ' is missing.');
+    if (c.source !== undefined && !text(c.source, 64))
+      invalid('source is the catalog source Snapchat set on creation.');
+    if (c.settings !== undefined && !object(c.settings)) invalid('settings is the catalog settings Snapchat returned.');
   }
   if (c.organization_id !== orgOf(p)) invalid('organization_id is the organization in the path.');
   if (!text(c.name, 375)) invalid('name has 1 to 375 characters without surrounding spaces.');
@@ -152,25 +169,10 @@ const catalogView = (c: JsonObject): JsonObject => ({
   vertical: c.vertical ?? null,
   event_sources: sources(c.event_sources),
   default_product_set_id: c.default_product_set_id ?? null,
+  // What an update sends back unchanged (finding 1); null where Snapchat returned none.
+  source: c.source ?? null,
+  settings: c.settings ?? null,
 });
-async function oneCatalog(p: CompiledRequest, id: string, fetch: (p: CompiledRequest) => Promise<TransportResult>) {
-  try {
-    const r = await fetch(read(p, '/v1/catalogs/' + id, {}, {snapCatalogId: id})),
-      d = r.data;
-    if (
-      r.status !== 200 ||
-      !object(d) ||
-      String(d.request_status).toUpperCase() !== 'SUCCESS' ||
-      !Array.isArray(d.catalogs)
-    )
-      unverified('Snapchat did not return catalog ' + id + '.');
-    const x = (d.catalogs as unknown[])[0];
-    return object(x) && object(x.catalog) && x.catalog.id === id ? (x.catalog as JsonObject) : undefined;
-  } catch (e) {
-    if (e instanceof MirrorError && (e.status === 404 || e.code === 'NOT_FOUND')) return undefined;
-    throw e;
-  }
-}
 /** The account's organization, its catalogs and pixels, and for a deletion the catalog's feeds and product sets. */
 export async function readSnapCatalogs(
   p: CompiledRequest,
@@ -178,14 +180,6 @@ export async function readSnapCatalogs(
 ): Promise<TransportResult> {
   const s = (p as Read).snapCatalogState;
   if (!s) return fetch(p);
-  if (s.verify) {
-    const c = await oneCatalog(p, s.catalog!, fetch);
-    return {
-      status: 200,
-      headers: {},
-      data: {catalog: c ? {present: true, ...catalogView(c)} : {present: false, id: s.catalog}},
-    };
-  }
   const account = p.accountId!,
     a = await fetch({...(p as Read), snapCatalogState: undefined} as Read),
     ad = a.data;
@@ -209,6 +203,12 @@ export async function readSnapCatalogs(
   )
     .map(catalogView)
     .sort((x, y) => String(x.id).localeCompare(String(y.id)));
+  // The read-back of a write is the organization's catalog list, whatever the write did: the list is the documented read that answers
+  // for a catalog that is gone, where a read of the one catalog answered Snapchat's unsuccessful result (finding 4).
+  if (s.verify) {
+    const c = catalogs.find(x => x.id === s.catalog);
+    return {status: 200, headers: {}, data: {catalog: c ? {present: true, ...c} : {present: false, id: s.catalog}}};
+  }
   const out: JsonObject = {ad_account_id: account, organization_id: org, catalogs};
   if (s.kind !== 'delete')
     out.pixels = (await all(read(p, '/v1/adaccounts/' + account + '/pixels', {}), 'pixels', 'pixel', fetch))
@@ -307,8 +307,34 @@ export function snapCatalogPrerequisites(p: CompiledRequest, states: unknown[]):
   if (!before)
     fail('STATE_NOT_FOUND', 'Catalog ' + String(c.id) + " is not a catalog of the ad account's organization.", {}, 404);
   if (before.vertical !== c.vertical) invalid('A catalog keeps its vertical; only name and event_sources change.');
+  // The reference lists source as read-only and an update changes name and event_sources: naming another source or other settings is refused.
+  for (const k of carried)
+    if (c[k] !== undefined && stable(c[k]) !== stable(before[k]))
+      invalid(
+        'A catalog keeps its ' +
+          k +
+          ' (' +
+          stable(before[k]) +
+          '): Snapchat sets it, and an update changes only name and event_sources. Leave ' +
+          k +
+          ' out and AMCP sends the current one unchanged.',
+      );
   if (before.name === c.name && stable(before.event_sources) === stable(sources(c.event_sources)))
     invalid('Catalog ' + String(c.id) + ' already has these values.');
+}
+/**
+ * An update sends the whole catalog (finding 1): the `source` and `settings` the review read go into the request as they are, unless the
+ * request already names them (the prerequisites refused a different value). Runs at prepare, so the fingerprint, the review's rows
+ * (shown as unchanged) and the request that is sent all hold them.
+ */
+export function snapCatalogStateChecks(p: CompiledRequest, state: unknown[], preparing: boolean): void {
+  if (!preparing || snapCatalogKind(p) !== 'update') return;
+  const s = state[0],
+    c = item(p),
+    before = object(s) && Array.isArray(s.catalogs) ? (s.catalogs as JsonObject[]).find(x => x.id === c.id) : undefined;
+  if (!before) return;
+  const add = Object.fromEntries(carried.filter(k => c[k] === undefined && before[k] != null).map(k => [k, before[k]]));
+  if (Object.keys(add).length) p.body = {...(p.body as JsonObject), catalogs: [{...c, ...add}]};
 }
 export function snapCatalogImpact(p: CompiledRequest, state: unknown[]): JsonObject | undefined {
   const kind = snapCatalogKind(p);
@@ -318,7 +344,14 @@ export function snapCatalogImpact(p: CompiledRequest, state: unknown[]): JsonObj
     c = item(p);
   const before = catalogs.find(x => x.id === (kind === 'delete' ? catalogOf(p) : c.id));
   const after =
-    kind === 'delete' ? null : {name: c.name, vertical: c.vertical, event_sources: sources(c.event_sources)};
+    kind === 'delete'
+      ? null
+      : {
+          name: c.name,
+          vertical: c.vertical,
+          event_sources: sources(c.event_sources),
+          ...(kind === 'update' ? {source: c.source ?? null, settings: c.settings ?? null} : {}),
+        };
   const dropped =
     kind === 'update' && before
       ? (before.event_sources as JsonObject[]).filter(x => !sources(c.event_sources).some(y => y.id === x.id))
@@ -342,7 +375,7 @@ export function snapCatalogImpact(p: CompiledRequest, state: unknown[]): JsonObj
       kind === 'create'
         ? 'Creates an empty COMMERCE catalog in the organization; a product feed fills it.'
         : kind === 'update'
-          ? 'Replaces the catalog\'s name and event sources with the ones sent ("the entire object").'
+          ? 'Replaces the catalog\'s name and event sources with the ones sent ("the entire object"); its source and settings are sent back unchanged.'
           : 'Deletes the empty catalog: it has no product feed and no product set but its default.',
     note: 'Snapchat requires Organization Admin for catalog changes; it refuses them for other members.',
     verification:
@@ -380,9 +413,86 @@ export function snapCatalogVerification(
               name: c.name,
               vertical: c.vertical,
               event_sources: sources(c.event_sources),
+              ...Object.fromEntries(carried.filter(k => kind === 'update' && c[k] !== undefined).map(k => [k, c[k]])),
             },
           };
   return [{read: accountRead(p, {kind, catalog: id, verify: true}), expected, id: 'catalog ' + id}];
+}
+/** What the review's summary and destructive reason say (owner, 2026-11-30): one catalog, named by its name and ID, not by its route. */
+export function snapCatalogOperation(p: CompiledRequest, state?: unknown[]): DeclaredOperation | undefined {
+  const kind = snapCatalogKind(p);
+  if (!kind) return undefined;
+  if (kind === 'create')
+    return {
+      operation: 'create',
+      entity: 'catalog',
+      count: object(p.body) && Array.isArray(p.body.catalogs) ? p.body.catalogs.length : 1,
+    };
+  const id = kind === 'delete' ? catalogOf(p) : String(item(p).id),
+    first = state?.[0],
+    row =
+      object(first) && Array.isArray(first.catalogs)
+        ? (first.catalogs as JsonObject[]).find(x => x.id === id)
+        : undefined;
+  return {
+    operation: kind,
+    entity: 'catalog',
+    count: 1,
+    targets: [{id, ...(typeof row?.name === 'string' ? {name: row.name} : {})}],
+  };
+}
+/** The receipt Snapchat answers an update or a deletion with, for the reconciliation of a write whose answer was lost (finding 3). */
+export function snapCatalogNamedTargets(p: CompiledRequest): JsonObject | undefined {
+  const kind = snapCatalogKind(p);
+  if (!kind || kind === 'create') return undefined;
+  return {
+    data: {
+      request_status: 'SUCCESS',
+      catalogs: kind === 'delete' ? [] : [{sub_request_status: 'SUCCESS', catalog: {id: String(item(p).id)}}],
+    },
+  };
+}
+/**
+ * Looks a lost create up again (finding 3): the organization's catalogs, as the review read them, matched by name, vertical and event
+ * sources. Snapchat's catalogs carry no creation time, so a catalog is this write's when it is not among the ones the review froze
+ * at prepare; where the review froze none, a match is a doubt (undated), never created.
+ */
+export function snapCatalogCreated(p: CompiledRequest, context?: CreatedLookupContext): CreatedLookup | undefined {
+  if (snapCatalogKind(p) !== 'create') return undefined;
+  const c = item(p),
+    first = context?.state?.[0],
+    frozen =
+      object(first) && Array.isArray(first.catalogs)
+        ? new Set((first.catalogs as JsonObject[]).map(x => String(x.id)))
+        : undefined;
+  if (typeof c.name !== 'string') return undefined;
+  return {
+    reads: [snapCatalogSnapshots(p)[0]!],
+    keys: [lookupKey('catalog', orgOf(p), c.name)],
+    match(responses) {
+      const d = responses.at(-1)?.data,
+        rows = object(d) && Array.isArray(d.catalogs) ? (d.catalogs as JsonObject[]) : undefined,
+        same = (rows ?? []).filter(
+          r =>
+            r.name === c.name &&
+            r.vertical === c.vertical &&
+            stable(r.event_sources) === stable(sources(c.event_sources)),
+        );
+      const mine = same.filter(r => frozen && !frozen.has(String(r.id)));
+      return {
+        found: mine.map((r, index) => ({id: String(r.id), index})),
+        undated: frozen ? [] : same.map(r => ({id: String(r.id)})),
+        expected: 1,
+        complete: rows !== undefined,
+      };
+    },
+    receipt: found => ({
+      data: {
+        request_status: 'SUCCESS',
+        catalogs: found.map(f => ({sub_request_status: 'SUCCESS', catalog: {id: String(f.id)}})),
+      },
+    }),
+  };
 }
 export function snapCatalogObserved(_read: CompiledRequest, data: JsonObject): JsonObject {
   const x = object(data.catalog) ? data.catalog : {};
@@ -401,6 +511,9 @@ export const snapCatalogFamily: ReviewedFamily = defineFamily({
   reader: readSnapCatalogs,
   validateState: validateSnapCatalogState,
   prerequisites: snapCatalogPrerequisites,
+  stateChecks: snapCatalogStateChecks,
+  operation: snapCatalogOperation,
+  namedTargets: snapCatalogNamedTargets,
   impact: snapCatalogImpact,
   outcome: snapCatalogOutcome,
   verification: snapCatalogVerification,

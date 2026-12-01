@@ -574,3 +574,45 @@ test('the worker’s automatic check finds a lost Google build too', async () =>
     f.close();
   }
 });
+
+// r25-catalog-live-fixes, review R1: the guard "the reviewed state is unchanged, so the request was already true" holds only for a family whose
+// state reads cover what its read-back checks (Snapchat's). Google's state read selects the update-mask fields, and Google derives
+// bidding_strategy_type itself, so a lost but applied switch of strategy shows no change in the state and a changed strategy type in the
+// read-back. It stays appears_applied and can be accepted.
+test('a lost, applied switch of the bidding strategy is appears_applied and can be accepted (the state read does not show the strategy type)', async () => {
+  const f = googleReconcileFixture({tenant: 'google-reconcile-bidding'});
+  try {
+    const campaign = at('campaigns', '9');
+    f.row('campaign', {
+      resource_name: campaign,
+      name: 'Synthetic',
+      status: 'PAUSED',
+      bidding_strategy_type: 'MANUAL_CPC',
+      manual_cpc: {},
+      maximize_conversions: {},
+    });
+    const {id, refused} = await f.lose(
+      'google_ads_v23_campaign_mutate_campaigns',
+      {
+        operations: [
+          {update: {resource_name: campaign, maximize_conversions: {}}, update_mask: 'maximize_conversions'},
+        ],
+      },
+      {applied: true},
+    );
+    assert.equal(refused.error.code, 'WRITE_OUTCOME_UNCERTAIN', JSON.stringify(refused).slice(0, 400));
+    // Google derives the strategy type from the oneof the write set.
+    f.db.campaign.find(r => r.resource_name === campaign).bidding_strategy_type = 'MAXIMIZE_CONVERSIONS';
+    const r = await f.call('amcp_write', {action: 'reconcile', review_id: id});
+    assert.equal(r.data.classification, 'appears_applied', JSON.stringify(r.data).slice(0, 600));
+    const accepted = await f.call('amcp_write', {
+      action: 'reconcile',
+      review_id: id,
+      accept_applied: true,
+      reconciliation_id: r.data.reconciliation_id,
+    });
+    assert.equal(accepted.success, true, JSON.stringify(accepted).slice(0, 500));
+  } finally {
+    f.close();
+  }
+});

@@ -218,6 +218,7 @@ export const familyStages = Object.freeze({
   ] as const),
   verification: Object.freeze([
     'verification',
+    'namedTargets',
     'verify',
     'bindVerificationRead',
     'readCheck',

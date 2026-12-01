@@ -322,7 +322,10 @@ function recordsOf(plan: CompiledRequest, body: unknown, query: JsonObject, ctx:
             )
             .join(', ');
         for (const record of list(container) as JsonObject[]) {
-          const written = flatRecord(record, ids, ctx, created, account);
+          const own = flatRecord(record, ids, ctx, created, account),
+            // A record that names its own object (`id`) is that object: the ID the route ends in is its parent's (an organization's
+            // catalogs, a catalog's product sets), no target of the request (r25-catalog-live-fixes, finding 5b).
+            written = own.ids.length > ids.length ? {...own, ids: own.ids.slice(ids.length)} : own;
           records.push(created && parent ? {...written, parent} : written);
         }
         const others = rest.filter(entry => !parents.includes(entry));

@@ -302,6 +302,12 @@ export interface ReviewedFamily {
     classify: Classify,
   ): VerificationRead[];
   /**
+   * The receipt the provider would have returned for an update or removal whose targets the request names, in the shape
+   * `verification` reads its `result` in, so that an uncertain write of this family can be reconciled with the family's
+   * own read-back (src/write-reconciliation.ts; r25-catalog-live-fixes). Undefined for a create and for a request that names none.
+   */
+  namedTargets?(plan: CompiledRequest): JsonObject | undefined;
+  /**
    * Verifies the write with the family's own reads instead of `verification`'s read-back; undefined leaves the plan to
    * the read-back.
    */

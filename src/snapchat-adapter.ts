@@ -29,6 +29,11 @@ import {MirrorError} from './errors.js';
 import {errorObject, errorToken} from './provider-error-core.js';
 import {normalizeAccount} from './account-id.js';
 import {authorizeSnapCatalogComparisonRead, snapCompareMarker} from './snapchat-catalog-reads.js';
+import {snapchatRejectionIsNonApplied} from './snapchat-write-rejection.js';
+import {snapCatalogCreated} from './snapchat-catalogs.js';
+import {snapProductFeedCreated} from './snapchat-product-feeds.js';
+import {snapProductSetCreated} from './snapchat-product-sets.js';
+import type {CreatedLookupContext} from './provider-adapter.js';
 import {snapchatOrganizationPixels, snapchatRenewalChain, snapchatScopedResource} from './snapchat-scope.js';
 // Writes and campaigns (wave 4c).
 import {
@@ -522,6 +527,13 @@ export const snapchatHooks: ProviderHooks = Object.freeze({
     operation: snapchatOperation,
     // The owner's spending policy (src/spend-policy.ts): the caps a campaign PUT clears by leaving them out.
     omittedMoney: snapchatOmittedMoney,
+    // A refusal in a 200 answer whose every sub-request is ERROR with its reason applied nothing (r25-catalog-live-fixes, finding 2).
+    rejectionIsNonApplied: snapchatRejectionIsNonApplied,
+    // A lost create of a catalog, product feed or product set is looked up again by name (finding 3).
+    createdLookup: (plan: CompiledRequest, _read: unknown, context?: CreatedLookupContext) =>
+      snapCatalogCreated(plan, context) ??
+      snapProductFeedCreated(plan, context) ??
+      snapProductSetCreated(plan, context),
   }),
   // Wave 4c round 6 (w4c-arc6-versions): what tools/list and amcp_tool_help say of its gateway (src/tool-notes.ts);
   // its captured LIST_ACTIONS lists 25 actions a page by `cursor` in its own envelope (src/introspection.ts).

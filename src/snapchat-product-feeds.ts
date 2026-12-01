@@ -1,8 +1,10 @@
 import type {ReviewedFamily} from './reviewed-family.js';
 import {MirrorError} from './errors.js';
 import {stable} from './security.js';
-import type {CompiledRequest, Connection, JsonObject} from './types.js';
+import type {CompiledRequest, Connection, DeclaredOperation, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
+import type {CreatedLookup, CreatedLookupContext} from './provider-adapter.js';
+import {lookupKey} from './created-agreement.js';
 import {defineFamily, fail, stateReadOf} from './family-kit.js';
 
 /**
@@ -272,7 +274,16 @@ export async function readSnapProductFeeds(
   const s = (p as Read).snapFeedState;
   if (!s) return fetch(p);
   if (s.verify) {
-    const f = await oneFeed(p, s.feed!, fetch);
+    // The catalog's feed list answers for a feed that is gone, where a read of the one feed answered Snapchat's unsuccessful result
+    // for a missing catalog (r25-catalog-live-fixes, finding 4: the same answer a deleted catalog gave).
+    const f = (
+      await all(
+        read(p, '/v1/catalogs/' + s.catalog + '/product_feeds', {}, {snapFeedCatalog: s.catalog}),
+        'product_feeds',
+        'product_feed',
+        fetch,
+      )
+    ).find(x => String(x.id) === s.feed);
     return {status: 200, headers: {}, data: {feed: f ? {present: true, ...feedView(f)} : {present: false, id: s.feed}}};
   }
   const account = p.accountId!,
@@ -442,11 +453,16 @@ export function snapProductFeedOutcome(p: CompiledRequest, r: TransportResult): 
 export function snapProductFeedVerification(
   p: CompiledRequest,
   result: JsonObject,
+  before: unknown[] = [],
 ): {read: CompiledRequest; expected: JsonObject; id: string}[] {
   const kind = snapProductFeedKind(p)!,
     x = Array.isArray(result.data?.product_feeds) ? result.data.product_feeds[0] : undefined,
-    id = kind === 'delete' ? feedOf(p) : String(object(x) && object(x.product_feed) ? x.product_feed.id : '');
+    id = kind === 'delete' ? feedOf(p) : String(object(x) && object(x.product_feed) ? x.product_feed.id : ''),
+    b = before[0],
+    catalog = kind === 'delete' ? (object(b) && object(b.feed) ? b.feed.catalog_id : undefined) : catalogOf(p);
   if (!snapId(id)) fail('VERIFICATION_UNSUPPORTED', 'The receipt names no product feed.');
+  if (!snapId(catalog))
+    fail('VERIFICATION_UNSUPPORTED', 'The review did not record the catalog of product feed ' + id + '.');
   const f = item(p),
     expected: JsonObject =
       kind === 'delete'
@@ -458,9 +474,94 @@ export function snapProductFeedVerification(
               name: f.name,
               default_currency: f.default_currency,
               schedule: scheduleView(f.schedule),
+              // Every field an update may change is read back (review B1: a status-only update was "verified", and reconciled as
+              // applied, without its status being looked at).
+              ...(f.status !== undefined ? {status: f.status} : {}),
+              ...(f.feed_type !== undefined ? {feed_type: f.feed_type} : {}),
             },
           };
-  return [{read: accountRead(p, {kind, feed: id, verify: true}), expected, id: 'product feed ' + id}];
+  return [{read: accountRead(p, {kind, catalog, feed: id, verify: true}), expected, id: 'product feed ' + id}];
+}
+/** What the review's summary and destructive reason say (owner, 2026-11-30): the feed named by its name and ID, not by its route. */
+export function snapProductFeedOperation(p: CompiledRequest, state?: unknown[]): DeclaredOperation | undefined {
+  const kind = snapProductFeedKind(p);
+  if (!kind) return undefined;
+  if (kind === 'create')
+    return {
+      operation: 'create',
+      entity: 'product feed',
+      count: object(p.body) && Array.isArray(p.body.product_feeds) ? p.body.product_feeds.length : 1,
+    };
+  const first = state?.[0],
+    id = kind === 'delete' ? feedOf(p) : String(item(p).id),
+    row =
+      kind === 'delete'
+        ? object(first) && object(first.feed)
+          ? first.feed
+          : undefined
+        : object(first) && Array.isArray(first.feeds)
+          ? (first.feeds as JsonObject[]).find(x => x.id === id)
+          : undefined;
+  return {
+    operation: kind,
+    entity: 'product feed',
+    count: 1,
+    targets: [{id, ...(typeof row?.name === 'string' ? {name: row.name} : {})}],
+  };
+}
+/** The receipt Snapchat answers an update or a deletion with, for the reconciliation of a write whose answer was lost. */
+export function snapProductFeedNamedTargets(p: CompiledRequest): JsonObject | undefined {
+  const kind = snapProductFeedKind(p);
+  if (!kind || kind === 'create') return undefined;
+  return {
+    data: {
+      request_status: 'SUCCESS',
+      product_feeds: kind === 'delete' ? [] : [{sub_request_status: 'SUCCESS', product_feed: {id: String(item(p).id)}}],
+    },
+  };
+}
+/**
+ * Looks a lost feed create up again: the catalog's feeds, as the review read them, matched by name. A catalog holds one primary feed,
+ * so a feed of the name that the review did not freeze is this write's; where the review froze no list, a match is a doubt.
+ */
+export function snapProductFeedCreated(p: CompiledRequest, context?: CreatedLookupContext): CreatedLookup | undefined {
+  if (snapProductFeedKind(p) !== 'create') return undefined;
+  const f = item(p),
+    first = context?.state?.[0],
+    frozen =
+      object(first) && Array.isArray(first.feeds)
+        ? new Set((first.feeds as JsonObject[]).map(x => String(x.id)))
+        : undefined;
+  if (typeof f.name !== 'string') return undefined;
+  return {
+    reads: [snapProductFeedSnapshots(p)[0]!],
+    keys: [lookupKey('product feed', catalogOf(p), f.name)],
+    match(responses) {
+      const d = responses.at(-1)?.data,
+        rows = object(d) && Array.isArray(d.feeds) ? (d.feeds as JsonObject[]) : undefined,
+        // By name, and by the currency and the schedule's URL where the request set them (review N3): a feed of the name that another
+        // party made with other settings is not this write's.
+        sched = scheduleView(f.schedule),
+        same = (rows ?? []).filter(
+          r =>
+            r.name === f.name &&
+            (f.default_currency === undefined || r.default_currency === f.default_currency) &&
+            (!sched?.url || (object(r.schedule) && r.schedule.url === sched.url)),
+        );
+      return {
+        found: same.filter(r => frozen && !frozen.has(String(r.id))).map((r, index) => ({id: String(r.id), index})),
+        undated: frozen ? [] : same.map(r => ({id: String(r.id)})),
+        expected: 1,
+        complete: rows !== undefined,
+      };
+    },
+    receipt: found => ({
+      data: {
+        request_status: 'SUCCESS',
+        product_feeds: found.map(x => ({sub_request_status: 'SUCCESS', product_feed: {id: String(x.id)}})),
+      },
+    }),
+  };
 }
 export function snapProductFeedObserved(_read: CompiledRequest, data: JsonObject): JsonObject {
   const x = object(data.feed) ? data.feed : {};
@@ -482,6 +583,8 @@ export const snapProductFeedFamily: ReviewedFamily = defineFamily({
   impact: snapProductFeedImpact,
   outcome: snapProductFeedOutcome,
   verification: snapProductFeedVerification,
+  operation: snapProductFeedOperation,
+  namedTargets: snapProductFeedNamedTargets,
   observed: snapProductFeedObserved,
   destructive: plan => snapProductFeedKind(plan) === 'delete',
 });
