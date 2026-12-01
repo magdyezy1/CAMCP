@@ -129,7 +129,7 @@ Prepare one selected account per review. Names: `meta`, `tiktok`, `snapchat`, `g
 | TikTok | PNG/JPEG ≤5 MiB; MP4/MOV within the configured limit (default 128 MiB) | `image_id` / `video_id`, native upload receipt |
 | Snapchat | PNG/JPEG ≤5 MiB; MP4/MOV within the configured limit (default 128 MiB) | `media_id`; creative uses `top_snap_media_id`; native processing status |
 | Google Ads | PNG/JPEG ≤5 MiB; MP4/MOV within the configured limit (default 128 MiB) | Image asset resource name; videos create UNLISTED uploads on the account's Google-managed YouTube channel |
-| LinkedIn | PNG/JPEG ≤20 MiB; MP4 within the configured limit (default 128 MiB) | `linkedin_media_urn`, `image` / `video`; video needs an explicitly bound organization/person owner, not a sponsoredAccount URN; processing may continue |
+| LinkedIn | PNG/JPEG ≤20 MiB; MP4 within the configured limit (default 128 MiB) | `linkedin_media_urn`, `image` / `video`; video owner: the account's organization by default, not a sponsoredAccount URN; processing may continue |
 | X | PNG/JPEG ≤5 MiB; MP4 within the configured limit (default 128 MiB) | `media_id`, `x_media_key`, library ID when attached |
 | DV360 | PNG/JPEG ≤10 MiB; MP4/MOV within the configured limit (default 128 MiB) | `dv360_media_id` and native `asset`; availability handoff remains unqualified and is not marked ready |
 
@@ -139,7 +139,7 @@ Call `amcp_media {"action":"status","review_id":"..."}` for processing reads and
 
 - X: once processing succeeds, `prepare_library` reviews attaching the already uploaded video to the account library. Execute the new review; no re-download/re-upload occurs. This does not post a tweet.
 - Google Ads: after PROCESSED, status returns `youtube_video_id` and an exact `amcp_write prepare` call for a YouTube video asset. This separate asset mutation is reviewed. Unlisted upload visibility is stated in the upload review.
-- LinkedIn: default owner is the selected sponsored account. Organization/person owners require `owner_urn` and an exact administrator resource binding for `/rest/organizations/{id}` or `/rest/people/{id}`, plus provider permissions. AMCP does not replace the requested owner. Image PUT uses OAuth; video PUT uses the signed URL without OAuth.
+- LinkedIn: images default to the sponsored account, videos to the account's own organization. Any other owner needs `owner_urn` and an exact administrator binding, plus provider permissions. AMCP keeps a requested owner. Image PUT uses OAuth; video PUT uses the signed URL without OAuth.
 
 ## Permissions and failures
 

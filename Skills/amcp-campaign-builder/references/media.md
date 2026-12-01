@@ -22,7 +22,7 @@ neither resumed nor retried: inspect `recovery` (`parts_confirmed`) and `status`
 new review with the same `existing_media_id`. The raw ADD and FINALIZE actions stay blocked.
 Reference: [Media](https://developers.snap.com/api/marketing-api/Ads-API/media), checked 2026-09-27.
 
-LinkedIn video uploads require `owner_urn` identifying a person or organization; sponsoredAccount is not an accepted video owner. `LINKEDIN_VIDEO_OWNER_REQUIRED` names the missing prerequisite. Supply the exact administrator owner binding and use the same organization as the DSC author for AMCP's qualified post workflow. Exact status reads require the returned owner; absent ownership is not evidence. Signed download URLs and unrelated media metadata are omitted from status results.
+A LinkedIn video's owner is a person or an organization; sponsoredAccount is not an accepted video owner. With no `owner_urn`, AMCP uses the organization LinkedIn's record of the ad account names (the review says it was found automatically, and prepare and execute read that record again), which is also the DSC author in AMCP's qualified post workflow. `LINKEDIN_VIDEO_OWNER_REQUIRED` means LinkedIn's record names none or AMCP has not recorded it (Sync the login): name `owner_urn` as an organization or person an administrator bound with an exact owner binding. Another organization than the account's own, and a person, always need that binding. Exact status reads require the returned owner; absent ownership is not evidence. Signed download URLs and unrelated media metadata are omitted from status results.
 
 LinkedIn checks the current login, organization binding, account grant and selected
 private Drive file before every part and finalization. A withdrawal or expired
