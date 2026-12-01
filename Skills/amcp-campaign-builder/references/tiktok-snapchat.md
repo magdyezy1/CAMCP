@@ -1951,6 +1951,17 @@ catalogs, so a read of it is allowed only for a Business Center AMCP found, when
 only), and that list is read again at every such read; otherwise name a catalog instead (the website lists the catalogs
 attached to each advertiser under Catalogs). A catalog AMCP creates or migrates is bound by its receipt.
 
+A catalog create's `catalog_conf.region_code` and `currency` are checked against TikTok's own lists (pages read 2026-12-01): TikTok
+refuses a pair outside them, so the region must be one of the Business Center's regions (`tiktok_catalog_available_country_get`) and
+the currency one TikTok lists for that region (`tiktok_catalog_location_currency_get`). Both are plain reads (the first with `bc_id`
+left out is found as above), and the review reads both at prepare and again at execute. A region the first list does not hold, or a
+currency the second does not list for the region, is refused `INVALID_TIKTOK_CATALOG` and names what TikTok lists
+(`details.listed_regions`, `details.listed_currencies`: TikTok's text); no currency listed for the region refuses it too. Leave
+`currency` out and AMCP fills in the one TikTok lists for the region (the review says `found_automatically`); when TikTok lists
+several the refusal is `CURRENCY_CHOICE_REQUIRED`, with one ready call for each in `details.candidates`: ask the user which one. A
+list that cannot be read, or that answers in a shape AMCP does not know, never refuses the create: the review's
+`creative_impact.region_currency_note` says the pair was not checked and TikTok decides.
+
 Reviewed, from TikTok's pages (read 2026-11-29): `tiktok_catalog_create`, `_update` (rename) and `_delete` (only an empty
 catalog: TikTok documents no delete effect; the refusal names the next calls); feeds (`tiktok_catalog_feed_create`,
 `_update`, `_switch_update`, `_delete`; no password-protected feed); products (`tiktok_catalog_product_upload`, `_update`,
