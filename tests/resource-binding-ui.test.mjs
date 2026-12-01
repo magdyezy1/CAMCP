@@ -223,7 +223,18 @@ test('r25-catalog-live-fixes finding 7: the administrator loads the login’s Bu
     f.calls.push({url, method: args?.method});
     return {centers: [{id: '9001', name: 'Shop BC'}]};
   };
+  // The real page redraws the panel, and its fields with it.
+  Object.defineProperty(f.node('#manage-content'), 'innerHTML', {
+    configurable: true,
+    get: () => f.drawn ?? '',
+    set(v) {
+      f.drawn = v;
+      for (const id of ['#binding-account', '#binding-bc', '#binding-catalog']) f.node(id).value = '';
+    },
+  });
+  f.node('#binding-account').value = '456';
   await f.click({loadCenters: '1'});
+  assert.equal(f.node('#binding-account').value, '456', 'the advertiser typed before stays');
   assert.equal(f.calls.at(-1).url, '/api/connections/login-001/resource-bindings/centers');
   const html = f.node('#manage-content').innerHTML;
   assert.match(html, /data-pick-center="9001"/);

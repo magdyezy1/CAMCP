@@ -30,7 +30,7 @@ const object = (v: unknown): v is JsonObject => !!v && typeof v === 'object' && 
  * R2.5 M2 Q16). Meta's is a closed set of Graph error codes in a 4xx answer (src/meta-write-rejection.ts, r25-fr-meta-fix B). Snapchat's is a 200 answer whose every sub-request is ERROR with a reason (src/snapchat-write-rejection.ts, r25-catalog-live-fixes). Microsoft and the others declare no proof yet, so their refusals stay uncertain.
  *
  * The status gate lets a 2xx answer reach a provider's proof, because TikTok reports its refusals in the body of an HTTP 200
- * answer. It decides nothing by itself: no proof but TikTok's accepts a 2xx (Google's asks for a definitive 4xx first).
+ * answer. It decides nothing by itself: no proof but TikTok's and Snapchat's accepts a 2xx (Google's asks for a definitive 4xx first).
  */
 export function nonAppliedRejection(plan: CompiledRequest, error: unknown, family?: ReviewedFamily): boolean {
   if (!rejectedOutcomeEnabled() || !(error instanceof MirrorError)) return false;

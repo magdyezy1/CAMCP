@@ -30,7 +30,7 @@ const gone = () =>
   Response.json({
     request_status: 'ERROR',
     request_id: 'synthetic',
-    feeds: [{sub_request_status: 'ERROR', reason: 'x'}],
+    feeds: [{sub_request_status: 'ERROR', sub_request_error_reason: 'Not found'}],
   });
 function fixture(mode = {}) {
   const store = new Store(':memory:', Buffer.alloc(32, 69).toString('base64'));
@@ -48,6 +48,7 @@ function fixture(mode = {}) {
     },
     {accessToken: 'synthetic'},
   );
+  const stale = {seq: [], status: 'PAUSED'};
   const feeds = new Map([
       [
         'feed-1',
@@ -71,8 +72,17 @@ function fixture(mode = {}) {
           return ok('catalogs', 'catalog', [
             {id: 'cat-1', name: 'Shop', organization_id: 'org-1', default_product_set_id: 'ps-d1'},
           ]);
-        if (path === '/v1/catalogs/cat-1/product_feeds')
+        if (path === '/v1/catalogs/cat-1/product_feeds') {
+          // A read marked in `stale.seq` answers as the feed was at prepare (a lagging replica): the review's re-read then sees no change.
+          if (stale.seq.length && stale.seq.shift()) {
+            return ok(
+              'product_feeds',
+              'product_feed',
+              [...feeds.values()].map(x => ({...x, status: stale.status})),
+            );
+          }
           return ok('product_feeds', 'product_feed', [...feeds.values()]);
+        }
         if (path === '/v1/catalogs/cat-1/product_sets') return ok('product_sets', 'product_set', [...sets.values()]);
         if (path === '/v1/adaccounts/' + account + '/adsquads') return ok('adsquads', 'adsquad', []);
         if (path === '/v1/adaccounts/' + account + '/creatives') return ok('creatives', 'creative', []);
@@ -133,6 +143,7 @@ function fixture(mode = {}) {
   const feed = {catalog_id: 'cat-1', name: 'Feed', default_currency: 'USD', schedule};
   return {
     store,
+    stale,
     feeds,
     sets,
     execute,
@@ -215,6 +226,59 @@ for (const [name, mode, want] of [
   });
 }
 
+// Review B1: every field a feed update may change is read back, so that an update that changed only that field is neither verified nor
+// reconciled as applied when it was not. The feed starts PAUSED, EUR is not its currency, and its schedule is DAILY at 03:00.
+for (const [field, change] of [
+  ['status', {status: 'ACTIVE'}],
+  ['name', {name: 'Renamed feed'}],
+  ['default_currency', {default_currency: 'EUR'}],
+  ['schedule', {schedule: {...schedule, hour: 4}}],
+]) {
+  test('B1: a feed update that changes only ' + field + ' is reconciled by that field', async () => {
+    for (const [mode, want] of [
+      [{lose: true, dropped: true}, 'appears_not_applied'],
+      [{lose: true}, 'appears_applied'],
+    ]) {
+      const f = fixture(mode);
+      try {
+        f.feeds.get('feed-1').status = 'PAUSED';
+        assert.equal(await lost(f, ok(await f.feedUpdate(change))), want, field + ' ' + JSON.stringify(mode));
+      } finally {
+        f.store.close();
+      }
+    }
+  });
+}
+
+test('B1: a feed update that is not applied is not verified either when only its status differs', async () => {
+  const f = fixture({dropped: true});
+  try {
+    f.feeds.get('feed-1').status = 'PAUSED';
+    const p = ok(await f.feedUpdate({status: 'ACTIVE'}));
+    ok(await f.execute(p));
+    assert.notEqual((await f.verify(p)).data?.status, 'verified');
+  } finally {
+    f.store.close();
+  }
+});
+
+test('B1 guard: a read-back that already holds the request while the reviewed state is unchanged is never appears_applied', async () => {
+  // The write was applied but the review's re-read still shows the feed as it was (a lagging read): nothing shows the write changed it.
+  const f = fixture({lose: true});
+  try {
+    f.feeds.get('feed-1').status = 'PAUSED';
+    const p = ok(await f.feedUpdate({status: 'ACTIVE'}));
+    assertRefused(await f.execute(p), 'WRITE_OUTCOME_UNCERTAIN');
+    // Two rounds, each a state re-read (stale) then the read-back (current).
+    f.stale.seq = [true, false, true, false];
+    const r = (await f.reconcile(p)).data;
+    assert.equal(r.classification, 'indeterminate', JSON.stringify(r).slice(0, 600));
+    assert.equal(r.reason, 'request_already_true');
+  } finally {
+    f.store.close();
+  }
+});
+
 test('4: a deleted product feed and a deleted product set are verified gone', async () => {
   const f = fixture();
   try {
@@ -271,6 +335,26 @@ test('5: the reviews name one feed or set by name and ID, with no catalog as a t
       sd.data.execute_requirements.reasons.find(r => r.effect === 'destructive').reason,
       /^This deletes or removes product set "In stock" \(ps-1\)\. /,
     );
+  } finally {
+    f.store.close();
+  }
+});
+
+test('N3: a feed of the same name made by another party with another currency is not this create', async () => {
+  const f = fixture({lose: true, dropped: true});
+  try {
+    f.feeds.delete('feed-1');
+    const p = ok(await f.feedCreate({name: 'New feed'}));
+    assertRefused(await f.execute(p), 'WRITE_OUTCOME_UNCERTAIN');
+    f.feeds.set('feed-x', {
+      id: 'feed-x',
+      catalog_id: 'cat-1',
+      name: 'New feed',
+      default_currency: 'EUR',
+      feed_type: 'PRIMARY',
+      schedule,
+    });
+    assert.equal((await f.reconcile(p)).data.classification, 'appears_not_applied');
   } finally {
     f.store.close();
   }

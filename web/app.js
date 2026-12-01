@@ -2337,6 +2337,8 @@ document.addEventListener('click', async event => {
     if (el.dataset.loadCenters) {
       // The Business Centers the login sees, as a choice (r25-catalog-live-fixes, finding 7); typing an ID stays possible, and
       // listing binds nothing.
+      // What is already typed in the form stays (review N6): the list redraws the panel.
+      const typed = ['#binding-account', '#binding-bc', '#binding-catalog'].map(id => [id, $(id)?.value]);
       disableControl();
       try {
         resourceCenters[currentConnection] = (
@@ -2346,6 +2348,7 @@ document.addEventListener('click', async event => {
         resourceCenters[currentConnection] = null;
       }
       renderManage();
+      for (const [id, value] of typed) if (value && $(id)) $(id).value = value;
       return;
     }
     if (el.dataset.pickCenter) {

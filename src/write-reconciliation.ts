@@ -515,20 +515,25 @@ export class WriteReconciler {
         actual = normalize(entity(item.read, object(response.data)), volatile);
       checks.push({id: item.id, matched: differing(normalize(item.expected, volatile), actual).length === 0});
     }
-    const applied = checks.length > 0 && checks.every(c => c.matched === true);
+    const holds = checks.length > 0 && checks.every(c => c.matched === true),
+      // The reviewed state is unchanged and the read-back holds the request: the request changed nothing the read-back looks at, so the
+      // write is not shown applied (review B1). It was already true before the write, or the read-back does not see what the write changes.
+      applied = holds && unchanged !== true;
     return {
       contract: 'update',
       targets: checks,
       ...(unchanged !== undefined ? {state_unchanged_since_review: unchanged} : {}),
       classification: applied
         ? 'appears_applied'
-        : unchanged === true && checks.every(c => c.matched === false)
+        : unchanged === true && !holds && checks.every(c => c.matched === false)
           ? 'appears_not_applied'
           : 'indeterminate',
       reason: applied
         ? 'targets_hold_request'
         : unchanged === true
-          ? 'state_unchanged'
+          ? holds
+            ? 'request_already_true'
+            : 'state_unchanged'
           : checks.length
             ? 'state_changed_otherwise'
             : 'no_read_contract',

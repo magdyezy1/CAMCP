@@ -474,6 +474,10 @@ export function snapProductFeedVerification(
               name: f.name,
               default_currency: f.default_currency,
               schedule: scheduleView(f.schedule),
+              // Every field an update may change is read back (review B1: a status-only update was "verified", and reconciled as
+              // applied, without its status being looked at).
+              ...(f.status !== undefined ? {status: f.status} : {}),
+              ...(f.feed_type !== undefined ? {feed_type: f.feed_type} : {}),
             },
           };
   return [{read: accountRead(p, {kind, catalog, feed: id, verify: true}), expected, id: 'product feed ' + id}];
@@ -535,7 +539,15 @@ export function snapProductFeedCreated(p: CompiledRequest, context?: CreatedLook
     match(responses) {
       const d = responses.at(-1)?.data,
         rows = object(d) && Array.isArray(d.feeds) ? (d.feeds as JsonObject[]) : undefined,
-        same = (rows ?? []).filter(r => r.name === f.name);
+        // By name, and by the currency and the schedule's URL where the request set them (review N3): a feed of the name that another
+        // party made with other settings is not this write's.
+        sched = scheduleView(f.schedule),
+        same = (rows ?? []).filter(
+          r =>
+            r.name === f.name &&
+            (f.default_currency === undefined || r.default_currency === f.default_currency) &&
+            (!sched?.url || (object(r.schedule) && r.schedule.url === sched.url)),
+        );
       return {
         found: same.filter(r => frozen && !frozen.has(String(r.id))).map((r, index) => ({id: String(r.id), index})),
         undated: frozen ? [] : same.map(r => ({id: String(r.id)})),

@@ -31,7 +31,7 @@ const refusal = reason =>
   Response.json({
     request_status: 'ERROR',
     request_id: 'synthetic-request',
-    catalogs: [{sub_request_status: 'ERROR', reason}],
+    catalogs: [{sub_request_status: 'ERROR', sub_request_error_reason: reason}],
   });
 function fixture(mode = {}) {
   const store = new Store(':memory:', Buffer.alloc(32, 68).toString('base64'));
@@ -213,7 +213,10 @@ test('1: naming the unchanged source is the same request; changing the source or
 });
 
 test('2: a definite refusal in a 200 answer (request_status ERROR, sub-request ERROR with a reason) is rejected, nothing applied, and the write is prepared again', async () => {
-  const f = fixture({refuse: 'Error code: CAT_VALIDATION_ERROR, message: Name is not allowed.'});
+  const f = fixture({
+    refuse:
+      'Error code: CAT_VALIDATION_ERROR_CANNOT_SWITCH_CATALOG_SOURCE, message: Catalog source cannot be switched.',
+  });
   try {
     const p = ok(await f.update(shop));
     const first = await f.execute(p);
