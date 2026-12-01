@@ -340,7 +340,8 @@ export function effectReasons(plan: CompiledRequest, state: unknown[], effects: 
         current +
         (also.length ? ', and the same request ' + also.join(' and ') : '') +
         '. ' +
-        (declared?.keeps ?? 'It cannot be undone.'),
+        (declared?.keeps ?? 'It cannot be undone.') +
+        (declared?.caution ? ' ' + declared.caution : ''),
       ...(target ? {target} : {}),
     });
   }

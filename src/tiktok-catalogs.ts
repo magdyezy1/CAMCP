@@ -10,6 +10,8 @@ import {
   authorizeTiktokCatalog,
   bindTiktokCatalog,
   tiktokCatalogIdPattern,
+  sharedCatalogDeleteCaution,
+  sharedCatalogNote,
   verifyTiktokAssignment,
 } from './tiktok-catalog-scope.js';
 import {agrees, lookupKey} from './created-agreement.js';
@@ -42,7 +44,14 @@ import {agrees, lookupKey} from './created-agreement.js';
  * videos; a delete says so in its review.
  */
 type Role = 'catalogs' | 'sets' | 'feeds' | 'products';
-type State = {role: Role; bc: string; catalog?: string; created?: {name: string; before: string[]; id?: string}};
+type State = {
+  role: Role;
+  bc: string;
+  catalog?: string;
+  created?: {name: string; before: string[]; id?: string};
+  /** The read-back of a delete: the catalog is gone, so TikTok no longer assigns it and there is no assignment to re-read. */
+  gone?: true;
+};
 type Read = CompiledRequest & {tiktokCatalogState?: State};
 type Kind = 'create' | 'update' | 'delete';
 const gateway = 'tiktok_native_action',
@@ -177,9 +186,18 @@ export async function readTiktokCatalogs(
   const s = (p as Read).tiktokCatalogState;
   if (!s) return request(p);
   // A catalog only TikTok's assignment admits is re-read first, at prepare and at execute (r25-auto-attach).
-  await verifyTiktokAssignment(p, request);
-  const out = (data: JsonObject): TransportResult => ({status: 200, headers: {}, data});
-  const once = (p2: CompiledRequest) => request({...(p2 as Read), tiktokCatalogState: undefined} as Read);
+  const others = s.gone ? undefined : await verifyTiktokAssignment(p, request);
+  const out = (data: JsonObject): TransportResult => ({
+    status: 200,
+    headers: {},
+    data: others ? {...data, assigned_to_other_advertisers: others} : data,
+  });
+  const once = (p2: CompiledRequest) =>
+    request({
+      ...(p2 as Read),
+      tiktokCatalogState: undefined,
+      ...(p2.tiktokBcMembership ? {tiktokBcMembership: {...p2.tiktokBcMembership, review: true as const}} : {}),
+    } as Read);
   if (s.role !== 'catalogs') {
     const d = okEnvelope(await once(p));
     const list = s.role === 'feeds' ? d?.feed_list : d?.list;
@@ -318,6 +336,10 @@ export function tiktokCatalogPrerequisites(p: CompiledRequest, states: unknown[]
     );
 }
 export function tiktokCatalogImpact(p: CompiledRequest, state: unknown[]): JsonObject | undefined {
+  const impact = catalogImpact(p, state);
+  return impact && {...impact, ...sharedCatalogNote(state)};
+}
+function catalogImpact(p: CompiledRequest, state: unknown[]): JsonObject | undefined {
   const kind = tiktokCatalogKind(p);
   if (!kind) return;
   const b = body(p),
@@ -390,7 +412,7 @@ export function tiktokCatalogVerification(
   if (kind === 'delete')
     return [
       {
-        read: read(p, {role: 'catalogs', bc, catalog: String(b.catalog_id)}),
+        read: read(p, {role: 'catalogs', bc, catalog: String(b.catalog_id), gone: true}),
         expected: {catalog: {present: false}},
         id: 'catalog ' + b.catalog_id,
       },
@@ -541,10 +563,12 @@ export function tiktokCatalogOperation(plan: CompiledRequest, state?: unknown[])
   const kind = tiktokCatalogKind(plan);
   if (!kind) return undefined;
   const first = state?.[0],
-    c = obj(first) && obj(first.catalog) ? first.catalog : undefined;
+    c = obj(first) && obj(first.catalog) ? first.catalog : undefined,
+    caution = kind === 'delete' && state ? sharedCatalogDeleteCaution(state) : undefined;
   return {
     operation: kind,
     entity: 'catalog',
+    ...(caution ? {caution} : {}),
     ...(kind !== 'create' && body(plan).catalog_id
       ? {targets: [{id: String(body(plan).catalog_id), ...(typeof c?.name === 'string' ? {name: c.name} : {})}]}
       : {}),

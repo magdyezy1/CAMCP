@@ -143,6 +143,8 @@ export interface DeclaredOperation {
    * destructive for the owner's switches but is no irreversible effect, since the link can be made again.
    */
   keeps?: string;
+  /** A provider fact the approver must know, said after the destructive reason's own sentence (a catalog shared with other advertisers). */
+  caution?: string;
 }
 export interface CompiledRequest {
   gateway: string;
@@ -179,15 +181,27 @@ export interface CompiledRequest {
    * Set by the catalog scope check (src/tiktok-catalog-scope.ts), never by a caller: this request was authorized only by a
    * `provider_assignment` binding, so every read of its review re-reads TikTok's assignment first (r25-auto-attach).
    */
-  tiktokCatalogAssignment?: {bc_id: string; catalog_id: string};
+  tiktokCatalogAssignment?: {
+    bc_id: string;
+    catalog_id: string;
+    /** The advertisers the login holds: the rest are "other advertisers" in the review. */ held?: string[];
+  };
   /**
    * Set by the catalog scope check, never by a caller: this catalog create (and the state read of its review) is admitted
    * without an administrator's Business Center binding because TikTok lists the advertiser in that Business Center; every
    * read of the review re-reads that list first (item 9, r25-auto-attach).
    */
-  tiktokBcMembership?: {bc_id: string};
+  tiktokBcMembership?: {
+    bc_id: string;
+    /** Set by the review's reader on the list read it sends after the re-read held. */ review?: true;
+  };
   /** The assignment re-read itself (the one request the scope check admits for a provider_assignment binding). */
   tiktokAssignmentRead?: true;
+  /**
+   * The server-side re-reads of a catalog create's Business Center membership (item 9), set only by `verifyBcMembership` after
+   * the earlier read held: the login's Business Center list (`list`), then that Business Center's advertisers (`advertisers`).
+   */
+  tiktokBcMembershipRead?: 'list' | 'advertisers';
   /** Server-derived original TikTok task binding and process-local deadline. */
   tiktokReportRead?: JsonObject;
   tiktokReportDeadline?: number;
