@@ -2,7 +2,11 @@ import {MirrorError} from './errors.js';
 import type {CompiledRequest, Connection, JsonObject} from './types.js';
 import type {Store} from './store.js';
 import type {TransportResult} from './transport.js';
-import {accountRecordOrganization, assertAccountNamesOrganization, vouchLinkedInOrganization} from './linkedin-posts.js';
+import {
+  accountRecordOrganization,
+  assertAccountNamesOrganization,
+  vouchLinkedInOrganization,
+} from './linkedin-posts.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {defineFamily, fail, readOf} from './family-kit.js';
 
@@ -201,7 +205,11 @@ export async function readLinkedInDscEdits(
   // The account's own record, read now (at prepare and at execute), must still name the organization that vouched for the post
   // (r25-auto-linkedin); the read is not kept in the review's state.
   if (s.record && s.kind !== 'verify')
-    assertAccountNamesOrganization(account(p), s.record, (await request(read(p, '/rest/adAccounts/' + account(p)))).data);
+    assertAccountNamesOrganization(
+      account(p),
+      s.record,
+      (await request(read(p, '/rest/adAccounts/' + account(p)))).data,
+    );
   let post: JsonObject | null = null;
   try {
     const r = await request(read(p, '/rest/posts/' + restliKey(s.post)));

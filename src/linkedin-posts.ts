@@ -436,7 +436,11 @@ export function linkedinMediaProjection(plan: CompiledRequest, data: JsonObject)
       'The exact media must be AVAILABLE, owned by the DSC author and accessible in the selected account. AMCP currently qualifies matching owner/author only.' +
         // An image uploaded with no owner belongs to the sponsored account (r25-auto-linkedin): say which owner the post needs.
         (data.status === 'AVAILABLE' && typeof data.owner === 'string' && data.owner !== b.author
-          ? ' This media is owned by ' + data.owner + ': upload it again through amcp_media with owner_urn ' + b.author + ', the author of this post.'
+          ? ' This media is owned by ' +
+            data.owner +
+            ': upload it again through amcp_media with owner_urn ' +
+            b.author +
+            ', the author of this post.'
           : ''),
     );
   return {

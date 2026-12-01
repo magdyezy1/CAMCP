@@ -1910,12 +1910,11 @@ export class MediaUploadService {
       batch ? {bytes: this.admissionSize(actor, input) ?? MAX_MEDIA_BYTES} : undefined,
     );
     try {
-      const {file, transform, owner: found} = await this.platformFile(
-        input,
-        await this.source(input, actor, reviewId),
-        adAsset,
-        actor,
-      );
+      const {
+        file,
+        transform,
+        owner: found,
+      } = await this.platformFile(input, await this.source(input, actor, reviewId), adAsset, actor);
       if (batch) this.store.settleMedia(actor.tenantId, reviewId, file.bytes.length);
       if (file.upload_expires_at !== undefined) {
         expires = Math.min(expires, file.upload_expires_at);

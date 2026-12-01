@@ -113,8 +113,9 @@ function shareAuthorizationRefusal(c: Connection, account: string, owner: string
   return (
     (recorded
       ? record + ' names no organization (its reference is empty or a person).'
-      : 'AMCP has not yet recorded which organization ' + record + ' names (Sync this LinkedIn login on the website).') +
-    member
+      : 'AMCP has not yet recorded which organization ' +
+        record +
+        ' names (Sync this LinkedIn login on the website).') + member
   );
 }
 /** The permission check names the selected sponsored account as its agent and an administrator bound the tuple. */

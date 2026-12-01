@@ -144,9 +144,7 @@ test('another company is refused saying which organization the record names, nev
 test('an administrator’s binding of the exact tuple still reads it, whatever the account’s record names', async () => {
   for (const owner of ['urn:li:organization:500', 'urn:li:organization:501']) {
     const f = fixture({
-      bindings: [
-        {accountId: '123', pathPrefix: '/rest/organizationalEntityCreateShareAuthorizations/' + key(owner)},
-      ],
+      bindings: [{accountId: '123', pathPrefix: '/rest/organizationalEntityCreateShareAuthorizations/' + key(owner)}],
     });
     try {
       const r = await f.read(owner);

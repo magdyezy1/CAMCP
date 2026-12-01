@@ -125,7 +125,8 @@ function fixture(o = {}) {
         known.delete(held[1]);
         return new Response(null, {status: 204});
       }
-      if (path === '/rest/adAccounts/123/creatives' && method === 'GET') return Response.json({elements: [], metadata: {}});
+      if (path === '/rest/adAccounts/123/creatives' && method === 'GET')
+        return Response.json({elements: [], metadata: {}});
       if (path.startsWith('/rest/organizationalEntityCreateShareAuthorizations/'))
         return Response.json({status: {'com.linkedin.sharingauth.Denied': {}}});
       throw Error('Unexpected synthetic route ' + method + ' ' + path);
@@ -160,7 +161,12 @@ function fixture(o = {}) {
   const edit = args =>
     service.call(
       'amcp_write',
-      {action: 'prepare', gateway, connection_id: 'login', arguments: {account_id: '123', api_version: '202609', ...args}},
+      {
+        action: 'prepare',
+        gateway,
+        connection_id: 'login',
+        arguments: {account_id: '123', api_version: '202609', ...args},
+      },
       actor,
     );
   return {

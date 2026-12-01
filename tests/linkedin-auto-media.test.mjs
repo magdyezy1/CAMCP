@@ -81,7 +81,11 @@ function fixture({kind = 'video', bindings = [], groups, reference = org} = {}) 
   const transport = new NativeTransport(async (raw, init) => {
     const url = new URL(String(raw));
     if (url.pathname === '/rest/adAccounts/123')
-      return Response.json({id: 123, name: 'Synthetic account', ...(live.reference ? {reference: live.reference} : {})});
+      return Response.json({
+        id: 123,
+        name: 'Synthetic account',
+        ...(live.reference ? {reference: live.reference} : {}),
+      });
     if (url.hostname === 'www.linkedin.com') {
       parts++;
       return new Response(null, {status: 201, headers: {etag: '"private-part-' + parts + '"'}});
