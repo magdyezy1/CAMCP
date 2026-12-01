@@ -12,7 +12,7 @@ const key = Buffer.alloc(32, 73).toString('base64'),
   json = value => new Response(JSON.stringify(value), {status: 200, headers: {'Content-Type': 'application/json'}});
 const query = u => Object.fromEntries(u.searchParams);
 
-function fixture({pixels = [], catalogs = ['5001'], assigned = {5001: ['111']}} = {}) {
+function fixture({pixels = [], catalogs = ['5001'], assigned = {5001: ['111']}, apps = {apps: []}} = {}) {
   const store = new Store(':memory:', key),
     connection = {
       id: 'tt-login',
@@ -48,6 +48,8 @@ function fixture({pixels = [], catalogs = ['5001'], assigned = {5001: ['111']}} 
           q,
         ),
       );
+    // The app list answered {code: 0, data: {apps: []}} live (2026-12-01); its row fields are UNVERIFIED (fixture follows the code).
+    if (path === '/v1.3/app/list/') return json({code: 0, data: apps});
     if (path === '/v1.3/pixel/list/')
       return json(
         pageOf(
@@ -90,6 +92,29 @@ test('the pixels kind reads 25 pixels across 2 pages of 20 and attaches every on
   } finally {
     f.store.close();
   }
+});
+
+test('the apps kind reads the `apps` list: empty is complete, a row attaches to its advertiser, an unknown shape still fails', async () => {
+  const sync = async apps => {
+    const f = fixture({apps});
+    try {
+      return (await f.discovery.sync(f.connection, ['apps'], () => {}, {accounts: ['111']})).groups[0];
+    } finally {
+      f.store.close();
+    }
+  };
+  const empty = await sync({apps: []});
+  assert.equal(empty.complete, true, JSON.stringify(empty.diagnostics));
+  assert.deepEqual(empty.assets, []);
+  const one = await sync({apps: [{app_id: '3001', app_name: 'Synthetic app'}]});
+  assert.equal(one.complete, true);
+  assert.deepEqual(
+    one.assets.map(a => [a.id, a.name, a.parentId]),
+    [['3001', 'Synthetic app', '111']],
+  );
+  const bad = await sync({unexpected: true});
+  assert.equal(bad.complete, false);
+  assert.deepEqual(bad.assets, []);
 });
 
 test('a pixel list longer than ten pages is the advertiser’s diagnostic (ASSET_SYNC_LIMIT), and nothing is attached from it', async () => {

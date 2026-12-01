@@ -70,7 +70,8 @@ async function tiktokDiscovery(kind: string, c: DiscoveryContext): Promise<Works
           c.plan(path, kind === 'apps' ? {advertiser_id: id} : {advertiser_id: id, page, page_size: size}),
         ),
         data = (result.data as JsonObject).data,
-        got = data?.pixels ?? data?.identity_list ?? data?.list;
+        // `apps` is the app list's own key (seen live 2026-12-01, empty); its row fields (app_id, app_name) are UNVERIFIED.
+        got = data?.pixels ?? data?.identity_list ?? data?.apps ?? data?.list;
       if (!Array.isArray(got))
         throw new MirrorError('ASSET_RESPONSE_INVALID', 'TikTok did not return the requested assets.', {}, 502);
       rows.push(...got);
@@ -84,6 +85,7 @@ async function tiktokDiscovery(kind: string, c: DiscoveryContext): Promise<Works
         ...r,
         id: r.pixel_id ?? r.identity_id ?? r.app_id ?? r.page_id ?? r.id,
         name: r.pixel_name ?? r.display_name ?? r.app_name ?? r.title ?? r.name,
+        // (the app's `app_id`/`app_name` above are UNVERIFIED, see `got`)
       };
       // An attachment never takes an advertiser ID a row happens to carry for its own (the stage's asset() prefers it).
       return c.attach ? attachedAsset(c, row, kind, id, path) : c.asset(row, kind, id);

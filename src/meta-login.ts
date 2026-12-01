@@ -82,10 +82,31 @@ async function metaDiscovery(kind: string, c: DiscoveryContext): Promise<Workspa
         : rows
             .filter(r => r.instagram_business_account)
             .map(r => c.asset(r.instagram_business_account, kind, String(r.id)));
+  } else if (kind === 'catalogs') {
+    // An ad account has no product_catalogs edge (Graph: "(#100) Tried accessing nonexisting field", seen live 2026-12-01).
+    // A catalog belongs to a business: the scope Meta catalog reads and writes already admit (owner decision 2026-11-29, see
+    // src/meta-catalog-reads.ts) is the account's own business and exactly its owned and shared-in catalog lists. An account with
+    // no business has no catalogs (no error); one that refuses is that account's diagnostic.
+    return perAccount(c, 'meta', kind, async id => {
+      const account = metaPrefix + 'act_' + encodeURIComponent(id),
+        read = await c.request(c.plan(account, {fields: 'id,business{id}'})),
+        business = ((read.data as JsonObject).business as JsonObject | undefined)?.id;
+      if (business === undefined || business === null) return [];
+      if (typeof business !== 'string' || !/^[0-9]{1,32}$/.test(business))
+        throw new MirrorError('ASSET_ID_INVALID', 'Meta returned an invalid business identifier.', {}, 502);
+      const out = new Map<string, WorkspaceAsset>();
+      for (const edge of ['owned_product_catalogs', 'client_product_catalogs']) {
+        const path = metaPrefix + encodeURIComponent(business) + '/' + edge;
+        for (const r of await c.pages(path, {fields: 'id,name', limit: 100}, d => d.data)) {
+          const asset = c.attach ? attachedAsset(c, r, kind, id, path) : c.asset(r, kind, id);
+          out.set(asset.id, out.get(asset.id) ?? asset);
+        }
+      }
+      return [...out.values()];
+    });
   } else {
     const edge = {
       pixels: 'adspixels',
-      catalogs: 'product_catalogs',
       mobile_apps: 'advertisable_applications',
       custom_conversions: 'customconversions',
     }[kind];

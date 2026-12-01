@@ -65,7 +65,7 @@ test('TikTok discovery: the advertisers its app reaches, and one page of a selec
       sent.map(s => s.method + ' ' + s.url.replace(/secret=[^&]+/, 'secret=<app>')),
       [
         'GET https://business-api.tiktok.com/open_api/v1.3/oauth2/advertiser/get/?app_id=app-1&secret=<app>',
-        'GET https://business-api.tiktok.com/open_api/v1.3/pixel/list/?advertiser_id=7001&page=1&page_size=100',
+        'GET https://business-api.tiktok.com/open_api/v1.3/pixel/list/?advertiser_id=7001&page=1&page_size=20', // r25-tiktok-page-size: TikTok's cap for pixels is 20
         'GET https://business-api.tiktok.com/open_api/v1.3/identity/get/?advertiser_id=7001&page=1&page_size=100',
       ],
     );
@@ -182,6 +182,10 @@ test('Meta discovery: Pages and their Instagram accounts, and the selected ad ac
             {id: 'page-2', name: 'Page Two'},
           ],
         });
+      // r25-tiktok-page-size: catalogs come from the ad account's business (an ad account has no product_catalogs edge).
+      if (u.pathname.endsWith('/act_123')) return json({id: 'act_123', business: {id: '555'}});
+      if (u.pathname.endsWith('/555/owned_product_catalogs')) return json({data: [{id: 'catalog-1', name: 'Owned'}]});
+      if (u.pathname.endsWith('/555/client_product_catalogs')) return json({data: []});
       const edge = /\/act_123\/([a-z_]+)$/.exec(u.pathname)?.[1];
       if (edge) return json({data: [{id: edge + '-1', name: 'Edge ' + edge}]});
     },
@@ -210,7 +214,7 @@ test('Meta discovery: Pages and their Instagram accounts, and the selected ad ac
       {
         kind: 'catalogs',
         complete: true,
-        assets: [['product_catalogs-1', 'Edge product_catalogs', '123', null, null]],
+        assets: [['catalog-1', 'Owned', '123', null, null]],
         codes: [],
       },
       {
@@ -232,7 +236,11 @@ test('Meta discovery: Pages and their Instagram accounts, and the selected ad ac
       [
         'https://graph.facebook.com/<version>/me/accounts?fields=id%2Cname%2Cinstagram_business_account%7Bid%2Cusername%7D&limit=100',
         'https://graph.facebook.com/<version>/me/accounts?fields=id%2Cname%2Cinstagram_business_account%7Bid%2Cusername%7D&limit=100',
-        ...['adspixels', 'product_catalogs', 'advertisable_applications', 'customconversions'].map(
+        'https://graph.facebook.com/<version>/act_123/adspixels?fields=id%2Cname&limit=100',
+        'https://graph.facebook.com/<version>/act_123?fields=id%2Cbusiness%7Bid%7D',
+        'https://graph.facebook.com/<version>/555/owned_product_catalogs?fields=id%2Cname&limit=100',
+        'https://graph.facebook.com/<version>/555/client_product_catalogs?fields=id%2Cname&limit=100',
+        ...['advertisable_applications', 'customconversions'].map(
           edge => 'https://graph.facebook.com/<version>/act_123/' + edge + '?fields=id%2Cname&limit=100',
         ),
       ],
