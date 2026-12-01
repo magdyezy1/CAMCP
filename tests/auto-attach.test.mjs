@@ -55,11 +55,27 @@ async function site({catalogsFail = true, failEdges = [], sharedPixel = false} =
     if (path === '/me/accounts') return json({data: [{id: 'page-visible', name: 'Visible page'}]});
     if (path === '/me') return json({id: '2000002', name: 'Meta Person'});
     if (path === '/me/permissions') return json({data: []});
+    // r25-tiktok-page-size: an ad account has no catalogs edge; its business lists the owned and the shared-in catalogs.
+    // Only account 111 has a business (9111): it owns cat-111 and has shared-111 shared in. Account 222 has none.
+    const act = /^\/act_(\d+)$/.exec(path);
+    if (act) {
+      if (catalogsFail || failEdges.includes(act[1] + '/catalogs'))
+        return json({error: {message: 'Synthetic refusal for act_' + act[1], type: 'OAuthException', code: 100}}, 400);
+      return json({id: 'act_' + act[1], ...(act[1] === '111' ? {business: {id: '9111'}} : {})});
+    }
+    const business = /^\/(\d+)\/(owned|client)_product_catalogs$/.exec(path);
+    if (business)
+      return json({
+        data:
+          business[1] !== '9111'
+            ? [{id: 'foreign-catalog', name: 'Another business'}]
+            : business[2] === 'owned'
+              ? [{id: 'cat-111', name: 'Owned catalog'}]
+              : [{id: 'shared-111', name: 'Shared-in catalog'}],
+      });
     const edge = /^\/act_(\d+)\/(\w+)$/.exec(path);
     if (!edge) throw Error('Unexpected synthetic provider route: ' + path);
     const [, account, name] = edge;
-    if (name === 'product_catalogs' && catalogsFail)
-      return json({error: {message: 'Synthetic refusal', type: 'OAuthException', code: 100}}, 400);
     // One account that refuses one edge, in its own words (they name the account and the provider's text).
     if (failEdges.includes(account + '/' + name))
       return json({error: {message: 'Synthetic refusal for act_' + account, type: 'OAuthException', code: 100}}, 400);
@@ -280,11 +296,21 @@ test('a manual account sync refreshes the attachments too, and its own failure s
     assert.equal(synced.status, 200);
     await s.website.attachIdle();
     assert.equal(s.calls.filter(c => c.endsWith('/act_111/adspixels')).length, before + 1);
-    // A tab sync names its kinds and does not start a run.
+    // A tab sync of any other kind names its kinds and does not start a run.
     const tab = s.calls.length;
-    await s.request('/api/connections/' + id + '/sync', 'POST', {kinds: ['ad_accounts']}, s.session);
+    await s.request('/api/connections/' + id + '/sync', 'POST', {kinds: ['pages']}, s.session);
     await s.website.attachIdle();
     assert.ok(!s.calls.slice(tab).some(c => c.endsWith('/adspixels')));
+    // r25-tiktok-page-size: the website's Sync button sends exactly [selectionKind]; that is an account sync and attaches too.
+    const button = s.calls.length;
+    await s.request('/api/connections/' + id + '/sync', 'POST', {kinds: ['ad_accounts']}, s.session);
+    await s.website.attachIdle();
+    assert.equal(s.calls.slice(button).filter(c => c.endsWith('/act_111/adspixels')).length, 1);
+    // Naming the account kind beside another is not the button: a tab sync, no run.
+    const both = s.calls.length;
+    await s.request('/api/connections/' + id + '/sync', 'POST', {kinds: ['ad_accounts', 'pages']}, s.session);
+    await s.website.attachIdle();
+    assert.ok(!s.calls.slice(both).some(c => c.endsWith('/adspixels')));
   } finally {
     await s.close();
   }
@@ -320,6 +346,44 @@ test('B1: a member limited to 111 sees no 222 and no act_222 in any group, error
     // The administrator still sees what failed and where.
     const all = await (await s.request('/api/connections/' + id, 'GET', undefined, s.session)).json();
     assert.match(all.groups.find(g => g.kind === 'pages').error, /222/);
+  } finally {
+    await s.close();
+  }
+});
+
+test('Meta catalogs: the business of each account lists its owned and shared-in catalogs; no business, no catalogs, no error', async () => {
+  const s = await site({catalogsFail: false});
+  try {
+    const id = await s.connect(),
+      v = await s.view(id, s.session, 'custom_conversions'),
+      catalogs = v.groups.find(g => g.kind === 'catalogs');
+    assert.equal(catalogs.complete, true, JSON.stringify(catalogs.diagnostics));
+    assert.deepEqual(catalogs.assets.map(a => a.id + ' on ' + a.parentId).sort(), [
+      'cat-111 on 111',
+      'shared-111 on 111',
+    ]);
+    assert.match(catalogs.assets[0].proof, /\/9111\/(owned|client)_product_catalogs$/);
+    // The scope is that business's two lists only: never the dead account edge, never another business.
+    assert.ok(!s.calls.some(c => c.includes('/product_catalogs') && !c.includes('/9111/')));
+    assert.ok(!s.calls.some(c => /\/act_\d+\/product_catalogs$/.test(c)));
+    assert.ok(!catalogs.assets.some(a => a.id === 'foreign-catalog'));
+  } finally {
+    await s.close();
+  }
+});
+
+test('Meta catalogs: one account that fails leaves the other accounts’ catalogs in place', async () => {
+  const s = await site({catalogsFail: false, failEdges: ['222/catalogs']});
+  try {
+    const id = await s.connect(),
+      v = await s.view(id, s.session, 'custom_conversions'),
+      catalogs = v.groups.find(g => g.kind === 'catalogs');
+    assert.equal(catalogs.complete, false);
+    assert.deepEqual(catalogs.assets.map(a => a.id).sort(), ['cat-111', 'shared-111']);
+    assert.deepEqual(
+      catalogs.diagnostics.map(d => d.account_id),
+      ['222'],
+    );
   } finally {
     await s.close();
   }

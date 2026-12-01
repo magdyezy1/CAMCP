@@ -10,7 +10,13 @@ import type {JsonObject} from './types.js';
 import {MirrorError} from './errors.js';
 import {assetSyncDiagnostic} from './report-errors.js';
 import {attachedAsset, perAccount} from './attached-assets.js';
-import {assignedAdvertisers, assignedPath, assignmentQuery, tiktokCatalogIdPattern} from './tiktok-catalog-scope.js';
+import {
+  assignedAdvertisers,
+  assignedPath,
+  assignmentQuery,
+  tiktokCatalogIdPattern,
+  tiktokPageCap,
+} from './tiktok-catalog-scope.js';
 
 /**
  * TikTok's website login steps (ARC-01 phase B; registered in src/provider-logins.ts). OAuth: TikTok for Business's
@@ -18,7 +24,7 @@ import {assignedAdvertisers, assignedPath, assignmentQuery, tiktokCatalogIdPatte
  * (AMCP_TIKTOK_REDIRECT_PARAMETER, redirect_uri by default) and has no response type; its auth_code is exchanged as JSON
  * with the app's secret, and the token is the result's data once its code says it succeeded. Discovery: the advertisers the
  * authorization reaches (a read with the app's credentials), and the pixels or identities of the selected advertisers,
- * which must fit one page.
+ * which must fit one page (pixels are read page by page, up to 10 pages of TikTok's cap of 20).
  */
 async function tiktokDiscovery(kind: string, c: DiscoveryContext): Promise<WorkspaceAsset[] | AssetGroup> {
   if (kind === 'ad_accounts') {
@@ -54,20 +60,32 @@ async function tiktokDiscovery(kind: string, c: DiscoveryContext): Promise<Works
   if (!path) throw new MirrorError('ASSET_KIND_INVALID', 'This asset type is not available for TikTok.', {}, 400);
   // One advertiser that refuses, or lists more than a page, is that advertiser's diagnostic: the others keep theirs (S7).
   return perAccount(c, 'tiktok', kind, async id => {
-    const result = await c.request(
-        c.plan(path, kind === 'apps' ? {advertiser_id: id} : {advertiser_id: id, page: 1, page_size: 100}),
-      ),
-      data = (result.data as JsonObject).data,
-      rows = data?.pixels ?? data?.identity_list ?? data?.list;
-    if (!Array.isArray(rows))
-      throw new MirrorError('ASSET_RESPONSE_INVALID', 'TikTok did not return the requested assets.', {}, 502);
-    if (data.page_info?.total_page > 1)
-      throw new MirrorError('ASSET_SYNC_LIMIT', 'This TikTok asset list requires further pagination.', {}, 409);
+    // Pixels page at TikTok's cap of 20 (tiktokPageCap) and are read page by page, up to 10; the others fit one page of 100.
+    const pixels = kind === 'pixels',
+      size = pixels ? tiktokPageCap.pixelList : 100,
+      maxPages = pixels ? 10 : 1,
+      rows: JsonObject[] = [];
+    for (let page = 1; ; page++) {
+      const result = await c.request(
+          c.plan(path, kind === 'apps' ? {advertiser_id: id} : {advertiser_id: id, page, page_size: size}),
+        ),
+        data = (result.data as JsonObject).data,
+        // `apps` is the app list's own key (seen live 2026-12-01, empty); its row fields (app_id, app_name) are UNVERIFIED.
+        got = data?.pixels ?? data?.identity_list ?? data?.apps ?? data?.list;
+      if (!Array.isArray(got))
+        throw new MirrorError('ASSET_RESPONSE_INVALID', 'TikTok did not return the requested assets.', {}, 502);
+      rows.push(...got);
+      const total = data.page_info?.total_page;
+      if (!(total > page)) break;
+      if (page >= maxPages)
+        throw new MirrorError('ASSET_SYNC_LIMIT', 'This TikTok asset list requires further pagination.', {}, 409);
+    }
     return rows.map((r: JsonObject) => {
       const row = {
         ...r,
         id: r.pixel_id ?? r.identity_id ?? r.app_id ?? r.page_id ?? r.id,
         name: r.pixel_name ?? r.display_name ?? r.app_name ?? r.title ?? r.name,
+        // (the app's `app_id`/`app_name` above are UNVERIFIED, see `got`)
       };
       // An attachment never takes an advertiser ID a row happens to carry for its own (the stage's asset() prefers it).
       return c.attach ? attachedAsset(c, row, kind, id, path) : c.asset(row, kind, id);
@@ -76,10 +94,16 @@ async function tiktokDiscovery(kind: string, c: DiscoveryContext): Promise<Works
 }
 
 /** A page of a Business Center read: TikTok's envelope (code 0) and its `data.list`, followed by `page_info.total_page`. */
-async function tiktokList(c: DiscoveryContext, path: string, query: JsonObject, rowsOf: (d: JsonObject) => unknown) {
+async function tiktokList(
+  c: DiscoveryContext,
+  path: string,
+  query: JsonObject,
+  rowsOf: (d: JsonObject) => unknown,
+  pageSize: number,
+) {
   const out: JsonObject[] = [];
   for (let page = 1; page <= 10; page++) {
-    const body = (await c.request(c.plan(path, {...query, page, page_size: 100}))).data as JsonObject,
+    const body = (await c.request(c.plan(path, {...query, page, page_size: pageSize}))).data as JsonObject,
       data = body?.code === 0 && body.data && typeof body.data === 'object' ? (body.data as JsonObject) : undefined,
       rows = data ? rowsOf(data) : undefined;
     if (!Array.isArray(rows) || rows.some(r => !r || typeof r !== 'object'))
@@ -92,11 +116,11 @@ async function tiktokList(c: DiscoveryContext, path: string, query: JsonObject, 
 }
 /**
  * The Business Centers the login sees (an administrator's choice list, not an asset of the login): GET /v1.3/bc/get/, rows
- * `{bc_info: {bc_id, name}}`, read like the catalogs' own first step. UNVERIFIED against TikTok's page (it would not render): a
+ * `{bc_info: {bc_id, name}}`, read like the catalogs' own first step (TikTok's page of 2026-12-01 confirms the row shape and a page_size of 1-50): a
  * row that names no valid Business Center, or an answer that is not that list, fails the read.
  */
 async function tiktokBusinessCenters(c: DiscoveryContext): Promise<WorkspaceAsset[]> {
-  const rows = await tiktokList(c, '/v1.3/bc/get/', {}, d => d.list);
+  const rows = await tiktokList(c, '/v1.3/bc/get/', {}, d => d.list, tiktokPageCap.bcGet);
   if (rows.length > 100)
     throw new MirrorError('ASSET_SYNC_LIMIT', 'This login has more than 100 Business Centers.', {}, 409);
   return rows.map(row => {
@@ -113,11 +137,12 @@ const assignmentReadsPerRun = 200;
  * so the Business Center is never the proof: the login's Business Centers (/v1.3/bc/get/), each one's catalogs
  * (/v1.3/bc/asset/get/ with asset_type CATALOG) and, per catalog, the advertisers TikTok assigns it to
  * (/v1.3/bc/asset/advertiser/assigned/). A catalog becomes one asset per held advertiser it is assigned to; a catalog assigned to
- * no held advertiser, and every Business Center, is left out. Answer field names are UNVERIFIED (see tiktok-catalog-scope.ts).
+ * no held advertiser, and every Business Center, is left out. The bc/get and bc/asset/get answers are confirmed by TikTok's pages
+ * of 2026-12-01; the assigned read's answer fields and page cap stay UNVERIFIED (see tiktok-catalog-scope.ts).
  */
 async function tiktokCatalogs(c: DiscoveryContext): Promise<AssetGroup> {
   const held = new Set(c.connection.accounts),
-    bcs = await tiktokList(c, '/v1.3/bc/get/', {}, d => d.list),
+    bcs = await tiktokList(c, '/v1.3/bc/get/', {}, d => d.list, tiktokPageCap.bcGet),
     assets: WorkspaceAsset[] = [],
     diagnostics: JsonObject[] = [];
   if (bcs.length > 100)
@@ -133,6 +158,7 @@ async function tiktokCatalogs(c: DiscoveryContext): Promise<AssetGroup> {
         '/v1.3/bc/asset/get/',
         {bc_id: bc, asset_type: 'CATALOG'},
         d => d.list,
+        tiktokPageCap.bcAssetGet,
       )) {
         const id = String(catalog.asset_id ?? catalog.catalog_id ?? '');
         if (!tiktokCatalogIdPattern.test(id))

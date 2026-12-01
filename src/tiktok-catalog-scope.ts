@@ -148,6 +148,15 @@ export function auditTiktokCatalogBinding(
 
 const catalogRoute = /^\/(?:open_api\/)?v1\.3\/catalog\//;
 export const assignedPath = '/v1.3/bc/asset/advertiser/assigned/';
+/**
+ * The largest page_size each list read accepts: a larger one is refused with HTTP 200 and code 40002 ("page_size: number must be
+ * most N", seen live 2026-12-01). Documentation read 2026-12-01:
+ * - bcGet: https://business-api.tiktok.com/portal/docs/get-business-centers/v1.3 (1-50, default 10)
+ * - bcAssetGet: https://business-api.tiktok.com/portal/docs/get-assets/v1.3 (1-50, default 10)
+ * - pixelList: https://business-api.tiktok.com/portal/docs/get-pixels/v1.3 (1-20, default 10)
+ * - assigned: UNVERIFIED, no documentation page was found; 20 is the smallest list cap documented for TikTok.
+ */
+export const tiktokPageCap = {bcGet: 50, bcAssetGet: 50, pixelList: 20, assigned: 20} as const;
 const obj = (v: unknown): v is JsonObject => !!v && typeof v === 'object' && !Array.isArray(v);
 
 /**
@@ -177,7 +186,7 @@ export const assignmentQuery = (bc: string, catalog: string, page: number): Json
   asset_id: catalog,
   asset_type: 'CATALOG',
   page,
-  page_size: 100,
+  page_size: tiktokPageCap.assigned,
 });
 const heldOf = new WeakMap<object, string[]>();
 /**
@@ -203,8 +212,9 @@ const createPath = /^\/(?:open_api\/)?v1\.3\/catalog\/create\/$/;
 export const bcAssetPath = '/v1.3/bc/asset/get/';
 /**
  * The Business Center's advertisers, one page of `/v1.3/bc/asset/get/` with asset_type ADVERTISER (parameters OBSERVED in the
- * qualified catalog: bc_id, asset_type, filtering, keyword, page, page_size; the answer's fields are UNVERIFIED, the page did not
- * render on 2026-12-01): `list` of rows holding `asset_id` (or `advertiser_id`), or of IDs. An unknown shape is undefined.
+ * qualified catalog: bc_id, asset_type, filtering, keyword, page, page_size; the page of 2026-12-01 confirms `data.list[].asset_id`
+ * as a string and asset_type ADVERTISER/CATALOG/..., see tiktokPageCap): `list` of rows holding `asset_id` (or `advertiser_id`), or of
+ * IDs. An unknown shape is undefined.
  */
 export function bcAdvertisers(data: unknown): string[] | undefined {
   if (!obj(data) || !Array.isArray(data.list)) return undefined;
@@ -239,7 +249,8 @@ function membershipAdmits(p: CompiledRequest, read: boolean, bc: string): boolea
 export const bcListPath = '/v1.3/bc/get/';
 /**
  * The Business Center IDs one page of the login's `/v1.3/bc/get/` names: `list` of rows holding `bc_info.bc_id` or `bc_id` (the shape
- * the automatic run reads, src/tiktok-login.ts; UNVERIFIED against TikTok's page). An unknown shape is undefined.
+ * the automatic run reads, src/tiktok-login.ts; TikTok's page of 2026-12-01 confirms `data.list[].bc_info.{bc_id, name}`). An unknown
+ * shape is undefined.
  */
 export function bcIds(data: unknown): string[] | undefined {
   if (!obj(data) || !Array.isArray(data.list)) return undefined;
@@ -306,7 +317,7 @@ async function verifyBcMembership(
       request,
       {tiktokBcMembershipRead: 'list'},
       bcListPath,
-      page => ({page, page_size: 100}),
+      page => ({page, page_size: tiktokPageCap.bcGet}),
       bcIds,
       m.bc_id,
     );
@@ -322,7 +333,7 @@ async function verifyBcMembership(
     request,
     {tiktokBcMembershipRead: 'advertisers'},
     bcAssetPath,
-    page => ({bc_id: m.bc_id, asset_type: 'ADVERTISER', page, page_size: 100}),
+    page => ({bc_id: m.bc_id, asset_type: 'ADVERTISER', page, page_size: tiktokPageCap.bcAssetGet}),
     bcAdvertisers,
     String(read.accountId),
   );

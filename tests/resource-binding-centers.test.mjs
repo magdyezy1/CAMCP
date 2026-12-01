@@ -10,6 +10,7 @@ import {WebStore} from '../dist/server/web-store.js';
 import {UserAccounts} from '../dist/server/user-accounts.js';
 import {tiktokCatalogBindingHooks} from '../dist/src/tiktok-catalog-scope.js';
 import {listenForFetch} from '../dist/tests/http-listener.js';
+import {overCap, pageOf} from './helpers/tiktok-page-caps.mjs';
 
 /**
  * r25-catalog-live-fixes finding 7 (the Business Center picker), through the real path: the administrator picks the login's
@@ -60,7 +61,7 @@ async function site(answer) {
       fetcher: async (url, init) => {
         const u = new URL(String(url));
         sent.push({path: u.pathname.replace('/open_api', ''), wire: JSON.stringify(init?.headers ?? {}) + u.search});
-        return new Response(JSON.stringify(answer()), {status: 200, headers: {'Content-Type': 'application/json'}});
+        return new Response(JSON.stringify(answer(u)), {status: 200, headers: {'Content-Type': 'application/json'}});
       },
     },
     web = new WebStore(store, options),
@@ -128,6 +129,23 @@ test('an administrator lists the login’s Business Centers with the login’s o
     );
     assert.match(s.sent[0].wire, /synthetic-centers-token/);
     assert.deepEqual(tiktokCatalogBindingHooks.list(s.store, {id: 'login-1', tenantId: 'local'}), []);
+  } finally {
+    await s.close();
+  }
+});
+
+// r25-tiktok-page-size: TikTok refuses a bc/get page_size over 50 (code 40002, live 2026-12-01); 60 Business Centers need 2 pages.
+test('the picker reads the Business Center list within TikTok’s page cap, page by page', async () => {
+  const rows = Array.from({length: 60}, (_, i) => ({bc_info: {bc_id: String(9100 + i), name: 'BC ' + i}}));
+  const s = await site(u => {
+    const q = Object.fromEntries(u.searchParams);
+    return overCap(u.pathname.replace('/open_api', ''), q) ?? pageOf(rows, q);
+  });
+  try {
+    const r = await s.get(route, s.administrator);
+    assert.equal(r.status, 200, await r.clone().text());
+    assert.equal((await r.json()).centers.length, 60);
+    assert.equal(s.sent.length, 2);
   } finally {
     await s.close();
   }

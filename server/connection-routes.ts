@@ -10,7 +10,7 @@ import {disconnectWithProviderRevocation} from '../src/provider-revocation.js';
 import {approvalView, approveReview} from '../src/write-approval.js';
 import type {AssetGroup} from './asset-discovery.js';
 import {authorizationRevision, reauthorizationEnabled} from './connection-reauthorization.js';
-import {platforms, selectableKinds} from './platform-oauth.js';
+import {platforms, selectableKinds, selectionKind} from './platform-oauth.js';
 import {saveWebsiteAssets, writeDefaultFlag} from './website-repository.js';
 import {commerceGateway, handler, type WebsiteSite} from './website-site.js';
 
@@ -95,7 +95,10 @@ export function connectionRoutes(site: WebsiteSite) {
       );
       // r25-auto-attach: an account sync (no kinds named) refreshes what is attached to the accounts, in the background.
       // Whatever accounts the sync did read are known, even when it reports an error: the run attaches for those (S11).
-      if (kinds === undefined) void views.attach(s.actor.tenantId, c.id);
+      // The website's Sync button always names the account kind alone ([selectionKind]), so that counts as an account sync;
+      // a sync of any other kind (a tab) starts no run.
+      if (kinds === undefined || (kinds.length === 1 && kinds[0] === selectionKind(c.gateway)))
+        void views.attach(s.actor.tenantId, c.id);
       res.json(synced);
     }),
   );
