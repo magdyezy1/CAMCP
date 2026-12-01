@@ -356,7 +356,9 @@ test('a refused update is never resubmitted, ignored writes are not verified, an
 });
 
 // r25-provider-deadlines: LinkedIn 2026-12-15 (Manage Audience Restrictions, li-lms-2026-11, read 2026-11-30).
-test('from 2026-12-15 a legacy list cannot be newly added to the account preferences; applied ones and surface lists can', async () => {
+test('from 2026-12-15 a legacy list cannot be newly added to the account preferences; applied ones and surface lists can', async t => {
+  // The first apply reads the real clock, which refuses legacy lists from 2026-12-15; the cut-over itself is tested with injected times below.
+  t.mock.timers.enable({apis: ['Date'], now: Date.parse('2026-11-15T12:00:00Z')});
   const f = fixture();
   try {
     const p = ok(await f.apply('508', [], [file(15), file(17)]));

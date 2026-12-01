@@ -13,7 +13,9 @@ async function run(f, config) {
   assert.equal(await f.worker.once(), true);
   return f.overview.handle({action: 'get', id: queued.id}, f.actor);
 }
-test('every supported native ad and middle-level reaches Overview, including LinkedIn campaigns in the middle position', async () => {
+test('every supported native ad and middle-level reaches Overview, including LinkedIn campaigns in the middle position', async t => {
+  // LinkedIn report windows are the current month and the five before it, so the fixed 2026-09 range needs a fixed clock.
+  t.mock.timers.enable({apis: ['Date'], now: Date.parse('2026-11-15T12:00:00Z')});
   for (const platform of ['meta', 'google', 'tiktok', 'snapchat', 'linkedin'])
     for (const level of ['adset', 'ad']) {
       const f = overviewGranularityFixture();

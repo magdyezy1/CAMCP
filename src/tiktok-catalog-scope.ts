@@ -472,6 +472,24 @@ export function authorizeTiktokCatalog(
 const asJson = (b: TiktokCatalogBinding) => b as unknown as JsonObject;
 /** What the website's binding routes call (server/resource-binding-routes.ts), through the TikTok hooks. */
 export const tiktokCatalogBindingHooks: ResourceBindingHooks = {
+  // The Business Centers the login sees: GET /v1.3/bc/get/, whose list holds {bc_info: {bc_id, name}} rows. UNVERIFIED against
+  // TikTok's page in this package (no network): a row that names its id one level up is read as well.
+  centers: {
+    action: 'tiktok_bc_get',
+    read(answer) {
+      const d = (answer as JsonObject | undefined)?.data,
+        list = (d as JsonObject | undefined)?.data ?? d,
+        rows = (list as JsonObject | undefined)?.list;
+      return (Array.isArray(rows) ? rows : []).flatMap((r: unknown) => {
+        const row = r as JsonObject,
+          info = (row?.bc_info ?? row) as JsonObject,
+          id = info?.bc_id;
+        return typeof id === 'string' && /^\d{1,32}$/.test(id)
+          ? [{id, ...(typeof info.name === 'string' ? {name: info.name} : {})}]
+          : [];
+      });
+    },
+  },
   list: (store, connection) => listTiktokCatalogBindings(store, connection).map(asJson),
   bind(store, actor, connection, input) {
     const binding = bindTiktokCatalog(store, actor, connection, input);

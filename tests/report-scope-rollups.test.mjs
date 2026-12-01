@@ -191,6 +191,8 @@ test('a selected ad without established native parents cannot invent an ancestor
 });
 
 test('LinkedIn selected creative IDs and parent URNs retain the provider hierarchy at every requested level', async t => {
+  // LinkedIn report windows are the current month and the five before it, so the fixed 2026-09 range needs a fixed clock.
+  t.mock.timers.enable({apis: ['Date'], now: Date.parse('2026-11-15T12:00:00Z')});
   const f = overviewGranularityFixture();
   t.after(() => f.close());
   const queued = await f.overview.handle(

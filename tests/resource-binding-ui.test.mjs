@@ -250,3 +250,47 @@ test('a catalog TikTok assigns is listed as such, and the attached assets of ano
   assert.match(pixels, /Pixel one/);
   assert.match(pixels, /Account <bdi dir="ltr">123<\/bdi>/);
 });
+
+test('r25-catalog-live-fixes finding 7: the administrator loads the login’s Business Centers, picks one into the field, and Bind still sends only what is in the field', async () => {
+  const f = fixture();
+  manage(f, []);
+  f.context.api = async (url, args) => {
+    f.calls.push({url, method: args?.method});
+    return {centers: [{id: '9001', name: 'Shop BC'}]};
+  };
+  // The real page redraws the panel, and its fields with it.
+  Object.defineProperty(f.node('#manage-content'), 'innerHTML', {
+    configurable: true,
+    get: () => f.drawn ?? '',
+    set(v) {
+      f.drawn = v;
+      for (const id of ['#binding-account', '#binding-bc', '#binding-catalog']) f.node(id).value = '';
+    },
+  });
+  f.node('#binding-account').value = '456';
+  await f.click({loadCenters: '1'});
+  assert.equal(f.node('#binding-account').value, '456', 'the advertiser typed before stays');
+  assert.equal(f.calls.at(-1).url, '/api/connections/login-001/resource-bindings/centers');
+  const html = f.node('#manage-content').innerHTML;
+  assert.match(html, /data-pick-center="9001"/);
+  assert.match(html, /Shop BC/);
+  await f.click({pickCenter: '9001'});
+  assert.equal(f.node('#binding-bc').value, '9001');
+  assert.equal(f.calls.filter(c => c.method === 'PUT').length, 0, 'choosing binds nothing');
+  // Typing an ID stays possible, and a member sees no way to list.
+  assert.match(html, /id="binding-bc"/);
+  const g = fixture();
+  g.run("session.administrator=false;session.workspaceRole='operator'");
+  assert.doesNotMatch(manage(g, []), /data-load-centers/);
+});
+
+test('r25-catalog-live-fixes finding 8: a real owner (administrator false, workspace role owner) sees the binding form and the Business Center picker; a viewer does not', () => {
+  const owner = fixture();
+  owner.run("session.administrator=false;session.workspaceRole='owner'");
+  const html = manage(owner, []);
+  assert.match(html, /data-save-binding/);
+  assert.match(html, /data-load-centers/);
+  const viewer = fixture();
+  viewer.run("session.administrator=false;session.workspaceRole='viewer'");
+  assert.doesNotMatch(manage(viewer, []), /data-save-binding|data-load-centers/);
+});

@@ -49,6 +49,21 @@ test('an allowlisted fixture is skipped, and only that one', () => {
   });
   assert.deepEqual(found, [{file: 'tests/other.txt', line: 1, code: 9}]);
 });
+test('outside a Git checkout (the release copy) the same directories are walked', () => {
+  const plain = files => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'amcp-ctl-nogit-'));
+    for (const [name, text] of Object.entries(files)) {
+      fs.mkdirSync(path.dirname(path.join(root, name)), {recursive: true});
+      fs.writeFileSync(path.join(root, name), text, 'latin1');
+    }
+    return root;
+  };
+  assert.equal(run(plain({'src/a.ts': 'clean text\n'})).status, 0);
+  const bad = run(plain({'src/a.ts': 'ok\nx\ty\n', 'src/node_modules/m.ts': 'a\tb\n'}));
+  assert.equal(bad.status, 1, bad.stdout + bad.stderr);
+  assert.match(bad.stderr, /src\/a\.ts:2: control byte 0x09/);
+  assert.doesNotMatch(bad.stderr, /node_modules/);
+});
 test('the tracked tree has no control byte', () => {
   const r = run(fileURLToPath(new URL('..', import.meta.url)));
   assert.equal(r.status, 0, r.stderr);

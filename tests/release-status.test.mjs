@@ -6,7 +6,7 @@ import os from 'node:os';
 import {packagedIdentity} from '../dist/src/release-identity.js';
 import {readBuildRecord} from '../dist/src/release-status.js';
 import {createReleaseStatus} from '../dist/src/release-status.js';
-import {removeFixture, removeTestDirectory, removeTestPath} from '../dist/tests/temp.js';
+import {removeFixture, removeTestDirectory, removeTestPath, renamedSetup} from '../dist/tests/temp.js';
 const temporary = () => fs.mkdtempSync(path.join(os.tmpdir(), 'amcp-status-'));
 // Retried, and logged rather than thrown: the gate's container step once failed here with an EPERM on the junction below
 // while another program held it (r25-testhyg).
@@ -104,7 +104,8 @@ test('a junction replacing the metadata parent refuses without reading the exter
     original = path.join(root, 'original-dist');
   try {
     fs.writeFileSync(path.join(external, 'release-identity.json'), 'PRIVATE');
-    fs.renameSync(link, original);
+    // Gate r25-frictions-batch-6: EPERM renaming the just-written dist folder (a scanner holds it briefly); setup, not the behaviour under test.
+    renamedSetup(link, original);
     fs.symlinkSync(external, link, 'junction');
     assert.equal(readBuildRecord(root), null);
     const result = await createReleaseStatus({root, clock: () => 0})();

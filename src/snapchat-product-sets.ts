@@ -1,8 +1,10 @@
 import type {ReviewedFamily} from './reviewed-family.js';
 import {MirrorError} from './errors.js';
 import {stable} from './security.js';
-import type {CompiledRequest, Connection, JsonObject} from './types.js';
+import type {CompiledRequest, Connection, DeclaredOperation, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
+import type {CreatedLookup, CreatedLookupContext} from './provider-adapter.js';
+import {lookupKey} from './created-agreement.js';
 import {defineFamily, fail, stateReadOf} from './family-kit.js';
 
 /**
@@ -624,6 +626,76 @@ export function snapProductSetVerification(
 export function snapProductSetObserved(_read: CompiledRequest, data: JsonObject): JsonObject {
   return {sets: object(data.sets) ? data.sets : {}};
 }
+/** What the review's summary and destructive reason say (owner, 2026-11-30): the sets named by name and ID, not by their route. */
+export function snapProductSetOperation(p: CompiledRequest, state?: unknown[]): DeclaredOperation | undefined {
+  const kind = snapProductSetKind(p);
+  if (!kind) return undefined;
+  if (kind === 'create') return {operation: 'create', entity: 'product set', count: rows(p).length || 1};
+  const first = state?.[0],
+    sets: JsonObject = object(first) && object(first.sets) ? first.sets : {},
+    ids = named(p);
+  return {
+    operation: kind,
+    entity: 'product set',
+    count: ids.length || 1,
+    targets: ids.map(id => {
+      const row = sets['s' + id];
+      return {id, ...(object(row) && typeof row.name === 'string' ? {name: row.name} : {})};
+    }),
+  };
+}
+/** The receipt Snapchat answers an update or a deletion with, for the reconciliation of a write whose answer was lost. */
+export function snapProductSetNamedTargets(p: CompiledRequest): JsonObject | undefined {
+  const kind = snapProductSetKind(p);
+  if (!kind || kind === 'create') return undefined;
+  return {
+    data: {
+      request_status: 'SUCCESS',
+      product_sets: kind === 'delete' ? [] : named(p).map(id => ({sub_request_status: 'SUCCESS', product_set: {id}})),
+    },
+  };
+}
+/**
+ * Looks a lost create up again: the catalog's product sets, as the review read them, matched by name and filter, record by record. A set
+ * the review did not freeze is this write's (a catalog refuses a second set of one name, and sets carry no creation time); where the
+ * review froze no list, a match is a doubt.
+ */
+export function snapProductSetCreated(p: CompiledRequest, context?: CreatedLookupContext): CreatedLookup | undefined {
+  if (snapProductSetKind(p) !== 'create') return undefined;
+  const sent = rows(p),
+    first = context?.state?.[0],
+    frozen =
+      object(first) && object(first.sets)
+        ? new Set(Object.values(first.sets).flatMap(x => (object(x) && x.present === true ? [String(x.id)] : [])))
+        : undefined;
+  if (!sent.length || sent.some(r => typeof r.name !== 'string')) return undefined;
+  return {
+    reads: [snapProductSetSnapshots(p)[0]!],
+    keys: sent.map(r => lookupKey('product set', catalogOf(p), String(r.name).toLowerCase())),
+    match(responses) {
+      const d = responses.at(-1)?.data,
+        listed = object(d) && object(d.sets) ? Object.values(d.sets).filter(object) : undefined,
+        found: JsonObject[] = [],
+        undated: JsonObject[] = [];
+      sent.forEach((r, index) => {
+        const same = (listed ?? []).filter(
+          x => x.present === true && x.name === r.name && stable(x.filter) === stable(r.filter),
+        );
+        if (frozen) {
+          const mine = same.find(x => !frozen.has(String(x.id)));
+          if (mine) found.push({id: String(mine.id), index});
+        } else undated.push(...same.map(x => ({id: String(x.id)})));
+      });
+      return {found, undated, expected: sent.length, complete: listed !== undefined};
+    },
+    receipt: found => ({
+      data: {
+        request_status: 'SUCCESS',
+        product_sets: found.map(x => ({sub_request_status: 'SUCCESS', product_set: {id: String(x.id)}})),
+      },
+    }),
+  };
+}
 
 /** Registers this family with the reviewed write lifecycle (src/reviewed-families.ts). */
 export const snapProductSetFamily: ReviewedFamily = defineFamily({
@@ -640,6 +712,8 @@ export const snapProductSetFamily: ReviewedFamily = defineFamily({
   impact: snapProductSetImpact,
   outcome: snapProductSetOutcome,
   verification: snapProductSetVerification,
+  operation: snapProductSetOperation,
+  namedTargets: snapProductSetNamedTargets,
   observed: snapProductSetObserved,
   exemptFromSpendTextMatch: true,
 });
