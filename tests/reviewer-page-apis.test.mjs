@@ -436,6 +436,11 @@ export const refusedOnPurpose = {
     control: 'Remove, in the Business Center and catalog access panel of a TikTok login on /connections',
     why: 'removing an administrator grant, which stays outside a test account’s scope',
   },
+  'GET /api/connections/x/resource-bindings/centers': {
+    control:
+      'Choose from my Business Centers, in the Business Center and catalog access panel of a TikTok login on /connections',
+    why: 'an administrator-only list that helps an administrator bind; a test account binds nothing and the route is not admitted to it',
+  },
   'PATCH /api/connections/x/report-job-access': {
     control:
       'Save report jobs and Revoke report jobs, in the Report jobs panel of a connection on /connections: a test account’s session reports providerJobs false (server/session-routes.ts), so reportJobPanel (app.js) shows it neither while its workspace holds no report-job grant, which only an administrator makes',
