@@ -130,7 +130,7 @@ test('S7 Meta: one ad account that refuses an edge keeps no other account from i
 });
 
 test('S10 Snapchat: pixels, apps and lead forms are read from each ad account; the organization lists stay inventory', async () => {
-  const {groups} = await run(
+  const {groups, sent} = await run(
     {id: 'snap-two', gateway: 'snapchat_native_action', accounts: []},
     {accessToken: 'at'},
     ['pixels', 'mobile_apps', 'lead_forms', 'profiles'],
@@ -154,9 +154,18 @@ test('S10 Snapchat: pixels, apps and lead forms are read from each ad account; t
   // a1 refused its apps: a diagnostic of a1 only, and a2's app stays.
   assert.equal(apps.complete, false);
   assert.deepEqual(parents(apps), ['mobile_app-a2 on a2']);
-  // An organization's list is its own: the organization is its parent, and it has no proof (it is not attached to an account).
-  assert.deepEqual(parents(profiles), ['pp1 on org1']);
-  assert.equal(profiles.assets[0].proof, undefined);
+  // r25-snapchat-profiles: without the Public Profile API setting the kind is a setup diagnostic and reads nothing (the
+  // adsapi route answered 404); the organization-inventory and per-account cases are in tests/snapchat-profiles.test.mjs.
+  assert.equal(profiles.complete, false);
+  assert.deepEqual(parents(profiles), []);
+  assert.deepEqual(
+    profiles.diagnostics.map(d => d.code),
+    ['PROVIDER_SETUP_REQUIRED'],
+  );
+  assert.equal(
+    sent.some(s => s.path.endsWith('/public_profiles')),
+    false,
+  );
 });
 
 test('S8: a login that holds more accounts than one run reads reports every group incomplete, with the limit as its reason', async () => {
