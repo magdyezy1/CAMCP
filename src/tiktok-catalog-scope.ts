@@ -576,7 +576,8 @@ export async function resolveTiktokBusinessCenter(
         advertiser +
         (catalog === undefined ? '' : ' and catalog ' + catalog) +
         ' are listed by more than one Business Center of this login: ' +
-        candidates.map(centerShown).join(', ') +
+        // Their IDs only: a name is the Business Center's own text, and stays in details.candidates, which the answer marks as theirs.
+        candidates.map(c => c.id).join(', ') +
         '. Name the one this request is for (bc_id).',
       {...details, field: 'bc_id', candidates, next_call: stage.callWith('bc_id', candidates[0]!.id)},
       400,
