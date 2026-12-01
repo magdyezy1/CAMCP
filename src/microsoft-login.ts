@@ -38,7 +38,8 @@ const microsoftCampaignKinds = {
     path: '/CampaignManagement/v13/ConversionGoals/QueryByIds',
     body: {
       ConversionGoalIds: null,
-      ConversionGoalTypes: 'Url Duration PagesViewedPerVisit Event AppInstall OfflineConversion InStoreTransaction AppDownload',
+      ConversionGoalTypes:
+        'Url Duration PagesViewedPerVisit Event AppInstall OfflineConversion InStoreTransaction AppDownload',
     },
     rows: 'ConversionGoals',
   },

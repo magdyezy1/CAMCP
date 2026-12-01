@@ -62,7 +62,13 @@ async function redditAccountKind(kind: string, c: DiscoveryContext) {
       if (kind === 'lead_forms' && r.ad_account_id !== undefined && r.ad_account_id !== account)
         throw new MirrorError('ASSET_ID_INVALID', 'Reddit returned an asset of another ad account.', {}, 502);
       const id = attachedId(r.id, kind);
-      return attachedAsset(c, {id, name: r.name ?? kind + ' ' + id}, kind, account, 'GET /api/v3/ad_accounts/{id}/' + edge);
+      return attachedAsset(
+        c,
+        {id, name: r.name ?? kind + ' ' + id},
+        kind,
+        account,
+        'GET /api/v3/ad_accounts/{id}/' + edge,
+      );
     });
   });
 }

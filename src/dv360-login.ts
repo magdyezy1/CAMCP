@@ -57,11 +57,13 @@ async function dv360Floodlight(c: DiscoveryContext, advertiser: string) {
   const group = record.adServerConfig?.cmHybridConfig?.cmFloodlightConfigId;
   if (group === undefined || !/^[1-9]\d{0,19}$/.test(String(group))) return undefined;
   const partnerId = attachedId(record.partnerId, 'partner');
-  const groupRecord = (await c.read(
-    c.plan('/v4/floodlightGroups/' + group, {partnerId}),
-  )) as JsonObject;
+  const groupRecord = (await c.read(c.plan('/v4/floodlightGroups/' + group, {partnerId}))) as JsonObject;
   const activities = (
-    await c.pages('/v4/floodlightGroups/' + group + '/floodlightActivities', {partnerId, pageSize: 100}, d => d.floodlightActivities ?? [])
+    await c.pages(
+      '/v4/floodlightGroups/' + group + '/floodlightActivities',
+      {partnerId, pageSize: 100},
+      d => d.floodlightActivities ?? [],
+    )
   ).filter(a => Array.isArray(a.advertiserIds) && a.advertiserIds.map(String).includes(advertiser));
   return {group: String(group), name: groupRecord.displayName, activities};
 }
@@ -84,7 +86,16 @@ async function dv360AccountKind(kind: string, c: DiscoveryContext): Promise<Work
     if (!found?.activities.length) return [];
     const proof = 'GET /v4/floodlightGroups/{id}/floodlightActivities (advertiserIds)';
     if (kind === 'floodlight_groups')
-      return [attachedAsset(c, {id: found.group, name: found.name ?? 'Floodlight group ' + found.group}, kind, advertiser, proof, true)];
+      return [
+        attachedAsset(
+          c,
+          {id: found.group, name: found.name ?? 'Floodlight group ' + found.group},
+          kind,
+          advertiser,
+          proof,
+          true,
+        ),
+      ];
     return found.activities.map(a =>
       attachedAsset(
         c,

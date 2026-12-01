@@ -66,8 +66,23 @@ async function linkedinAccountKind(kind: string, c: DiscoveryContext): Promise<W
         throw new MirrorError('ASSET_ID_INVALID', 'LinkedIn returned an asset of another account.', {}, 502);
       const id = attachedId(r.id, kind);
       const status =
-        typeof r.status === 'string' ? r.status : typeof r.state === 'string' ? r.state : r.enabled === undefined ? undefined : r.enabled ? 'ENABLED' : 'DISABLED';
-      return attachedAsset(c, {id, name: r.name ?? kind + ' ' + id, status}, kind, account, proof, kind === 'insight_tags');
+        typeof r.status === 'string'
+          ? r.status
+          : typeof r.state === 'string'
+            ? r.state
+            : r.enabled === undefined
+              ? undefined
+              : r.enabled
+                ? 'ENABLED'
+                : 'DISABLED';
+      return attachedAsset(
+        c,
+        {id, name: r.name ?? kind + ' ' + id, status},
+        kind,
+        account,
+        proof,
+        kind === 'insight_tags',
+      );
     });
   });
 }

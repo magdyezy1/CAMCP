@@ -71,7 +71,8 @@ async function googleAdsDiscovery(kind: string, c: DiscoveryContext): Promise<Wo
   const spec = googleKinds[kind];
   if (!spec) throw new MirrorError('ASSET_KIND_INVALID', 'This asset type is not available for the platform.');
   return perAccount(c, 'google', kind, async account => {
-    const proof = 'POST ' + googleAdsCustomers + '{customer}/googleAds:search ' + spec.query.replace(/^SELECT .* FROM /, 'FROM ');
+    const proof =
+      'POST ' + googleAdsCustomers + '{customer}/googleAds:search ' + spec.query.replace(/^SELECT .* FROM /, 'FROM ');
     const found = new Map<string, WorkspaceAsset>();
     let token: string | undefined;
     for (let page = 0; ; page++) {

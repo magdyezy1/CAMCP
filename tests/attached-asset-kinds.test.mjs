@@ -42,7 +42,12 @@ const only = (groups, kind) => groups.find(g => g.kind === kind);
 
 test('every new kind is declared by its platform, once', () => {
   const kinds = Object.fromEntries(platforms.map(p => [p.id, p.assetKinds]));
-  assert.deepEqual(kinds.google.slice(1), ['conversion_actions', 'merchant_center_links', 'ga4_links', 'youtube_channel_links']);
+  assert.deepEqual(kinds.google.slice(1), [
+    'conversion_actions',
+    'merchant_center_links',
+    'ga4_links',
+    'youtube_channel_links',
+  ]);
   assert.deepEqual(kinds.microsoft.slice(1), ['uet_tags', 'conversion_goals']);
   assert.deepEqual(kinds.linkedin.slice(1), ['organizations', 'insight_tags', 'conversion_rules', 'lead_forms']);
   assert.deepEqual(kinds.reddit.slice(1), ['pixels', 'profiles', 'apps', 'lead_forms']);
@@ -61,8 +66,11 @@ const needAccount = [
 ];
 for (const [gateway, kind, extra] of needAccount)
   test(gateway + ' ' + kind + ' needs a selected account first, and sends nothing without one', async () => {
-    const {groups, sent} = await run({id: 'none-' + kind, gateway, accounts: []}, {accessToken: 'at', ...extra}, [kind], () =>
-      json({}),
+    const {groups, sent} = await run(
+      {id: 'none-' + kind, gateway, accounts: []},
+      {accessToken: 'at', ...extra},
+      [kind],
+      () => json({}),
     );
     assert.equal(groups[0].complete, false);
     assert.equal(groups[0].diagnostics[0].code, 'SELECT_ACCOUNT_FIRST');
@@ -113,7 +121,12 @@ test('Google Ads: conversion actions, Merchant Center links, GA4 properties and 
 
 test('Google Ads: a customer that cannot be read is a diagnostic; the other customer keeps its assets', async () => {
   const {groups} = await run(
-    {id: 'g-partial', gateway: 'google_ads_native_action', accounts: ['123', '124'], accountLoginCustomers: {123: '900', 124: '900'}},
+    {
+      id: 'g-partial',
+      gateway: 'google_ads_native_action',
+      accounts: ['123', '124'],
+      accountLoginCustomers: {123: '900', 124: '900'},
+    },
     {accessToken: 'at', developerToken: 'dev'},
     ['conversion_actions'],
     u => {
@@ -138,15 +151,27 @@ test('Microsoft Advertising: UET tags are attached only to the accounts the tag 
       if (u.pathname === '/CampaignManagement/v13/UetTags/QueryByIds')
         return json({
           UetTags: [
-            {Id: '31', Name: 'Shared tag', TrackingStatus: 'Active', CustomerShare: {OwnerCustomerId: '55', CustomerAccountShares: [{AccountId: '123', CustomerId: '55'}]}},
-            {Id: '32', Name: 'Another account only', CustomerShare: {OwnerCustomerId: '55', CustomerAccountShares: [{AccountId: '999', CustomerId: '55'}]}},
+            {
+              Id: '31',
+              Name: 'Shared tag',
+              TrackingStatus: 'Active',
+              CustomerShare: {OwnerCustomerId: '55', CustomerAccountShares: [{AccountId: '123', CustomerId: '55'}]},
+            },
+            {
+              Id: '32',
+              Name: 'Another account only',
+              CustomerShare: {OwnerCustomerId: '55', CustomerAccountShares: [{AccountId: '999', CustomerId: '55'}]},
+            },
             {Id: '33', Name: 'No share information'},
             null,
           ],
           PartialErrors: [],
         });
       if (u.pathname === '/CampaignManagement/v13/ConversionGoals/QueryByIds')
-        return json({ConversionGoals: [{Id: '41', Name: 'Signup', Status: 'Active', Type: 'Url'}, null], PartialErrors: []});
+        return json({
+          ConversionGoals: [{Id: '41', Name: 'Signup', Status: 'Active', Type: 'Url'}, null],
+          PartialErrors: [],
+        });
     },
   );
   assert.deepEqual(
@@ -181,11 +206,18 @@ test('LinkedIn: the account’s organization, Insight Tags, conversion rules and
     ['organizations', 'insight_tags', 'conversion_rules', 'lead_forms'],
     u => {
       if (u.pathname === '/rest/adAccounts/' + urn) return json({id: 123, reference: 'urn:li:organization:2414183'});
-      if (u.pathname === '/rest/insightTags') return json({elements: [{id: 88, name: 'Tag'}], paging: {start: 0, count: 10}});
+      if (u.pathname === '/rest/insightTags')
+        return json({elements: [{id: 88, name: 'Tag'}], paging: {start: 0, count: 10}});
       if (u.pathname === '/rest/conversions')
-        return json({elements: [{id: 91, name: 'Rule', enabled: true, account: sponsored}], paging: {start: 0, count: 100, total: 1, links: []}});
+        return json({
+          elements: [{id: 91, name: 'Rule', enabled: true, account: sponsored}],
+          paging: {start: 0, count: 100, total: 1, links: []},
+        });
       if (u.pathname === '/rest/leadForms')
-        return json({elements: [{id: 71, name: 'Form', state: 'DRAFT', owner: {sponsoredAccount: sponsored}}], paging: {start: 0, count: 100, total: 1, links: []}});
+        return json({
+          elements: [{id: 71, name: 'Form', state: 'DRAFT', owner: {sponsoredAccount: sponsored}}],
+          paging: {start: 0, count: 100, total: 1, links: []},
+        });
     },
   );
   assert.deepEqual(
@@ -202,7 +234,9 @@ test('LinkedIn: the account’s organization, Insight Tags, conversion rules and
   assert.ok(sent.every(s => /^\d{6}$/.test(s.headers['linkedin-version'])));
   const finders = sent.filter(s => s.path !== '/rest/adAccounts/' + urn).map(s => s.search);
   assert.ok(finders[0].includes('q=account') && decodeURIComponent(finders[0]).includes(sponsored));
-  assert.ok(finders[2].includes('q=owner') && decodeURIComponent(finders[2]).includes('(sponsoredAccount:' + sponsored));
+  assert.ok(
+    finders[2].includes('q=owner') && decodeURIComponent(finders[2]).includes('(sponsoredAccount:' + sponsored),
+  );
 });
 
 test('LinkedIn: a person-referenced account has no organization; a row of another account is refused, never attached', async () => {
@@ -214,9 +248,15 @@ test('LinkedIn: a person-referenced account has no organization; a row of anothe
     u => {
       if (u.pathname === '/rest/adAccounts/' + urn) return json({id: 123, reference: 'urn:li:person:abc'});
       if (u.pathname === '/rest/conversions')
-        return json({elements: [{id: 91, name: 'Foreign', account: 'urn:li:sponsoredAccount:999'}], paging: {start: 0, count: 100, total: 1, links: []}});
+        return json({
+          elements: [{id: 91, name: 'Foreign', account: 'urn:li:sponsoredAccount:999'}],
+          paging: {start: 0, count: 100, total: 1, links: []},
+        });
       if (u.pathname === '/rest/leadForms')
-        return json({elements: [{id: 71, name: 'Org form', owner: {organization: 'urn:li:organization:1'}}], paging: {start: 0, count: 100, total: 1, links: []}});
+        return json({
+          elements: [{id: 71, name: 'Org form', owner: {organization: 'urn:li:organization:1'}}],
+          paging: {start: 0, count: 100, total: 1, links: []},
+        });
     },
   );
   assert.deepEqual(
@@ -227,12 +267,20 @@ test('LinkedIn: a person-referenced account has no organization; a row of anothe
       ['lead_forms', false, []],
     ],
   );
-  assert.deepEqual(only(groups, 'conversion_rules').diagnostics.map(d => d.code), ['ASSET_ID_INVALID']);
+  assert.deepEqual(
+    only(groups, 'conversion_rules').diagnostics.map(d => d.code),
+    ['ASSET_ID_INVALID'],
+  );
 });
 
 test('Reddit: pixels, profiles, apps and lead forms through the ad account’s own edges', async () => {
   const {groups, sent} = await run(
-    {id: 'rd-kinds', gateway: 'reddit_native_action', accounts: ['a2_synthetic'], userAgent: 'amcp-test/1.0 (by /u/synthetic)'},
+    {
+      id: 'rd-kinds',
+      gateway: 'reddit_native_action',
+      accounts: ['a2_synthetic'],
+      userAgent: 'amcp-test/1.0 (by /u/synthetic)',
+    },
     {accessToken: 'at'},
     ['pixels', 'profiles', 'apps', 'lead_forms'],
     u => {
@@ -260,7 +308,12 @@ test('Reddit: pixels, profiles, apps and lead forms through the ad account’s o
 
 test('Reddit: a lead form of another ad account is refused', async () => {
   const {groups} = await run(
-    {id: 'rd-neg', gateway: 'reddit_native_action', accounts: ['a2_synthetic'], userAgent: 'amcp-test/1.0 (by /u/synthetic)'},
+    {
+      id: 'rd-neg',
+      gateway: 'reddit_native_action',
+      accounts: ['a2_synthetic'],
+      userAgent: 'amcp-test/1.0 (by /u/synthetic)',
+    },
     {accessToken: 'at'},
     ['lead_forms'],
     () => json({data: [{id: 'lf_9', name: 'Foreign', ad_account_id: 'a2_other'}], pagination: {}}),
@@ -283,10 +336,10 @@ test('Apple Ads: the apps the account owns, paged by offset, under the account�
   assert.equal(groups[0].complete, true);
   assert.equal(groups[0].assets.length, 101);
   assert.equal(groups[0].assets[0].parentId, '123');
-  assert.deepEqual(sent.map(s => s.search), [
-    '?returnOwnedApps=true&limit=100&offset=0',
-    '?returnOwnedApps=true&limit=100&offset=100',
-  ]);
+  assert.deepEqual(
+    sent.map(s => s.search),
+    ['?returnOwnedApps=true&limit=100&offset=0', '?returnOwnedApps=true&limit=100&offset=100'],
+  );
   assert.ok(sent.every(s => s.headers['x-ap-context'] === 'adAccountId=123;'));
 });
 
@@ -304,16 +357,30 @@ test('Apple Ads: an app row without a numeric adamId is refused', async () => {
 test('DV360: channels of the advertiser; Floodlight group and activities only where an activity names the advertiser', async () => {
   const answer = (cm, activities) => u => {
     if (u.pathname === '/v4/advertisers/123')
-      return json({advertiserId: '123', partnerId: '77', adServerConfig: cm ? {cmHybridConfig: {cmFloodlightConfigId: '900'}} : {thirdPartyOnlyConfig: {}}});
+      return json({
+        advertiserId: '123',
+        partnerId: '77',
+        adServerConfig: cm ? {cmHybridConfig: {cmFloodlightConfigId: '900'}} : {thirdPartyOnlyConfig: {}},
+      });
     if (u.pathname === '/v4/advertisers/123/channels')
       return json({channels: [{channelId: '5', advertiserId: '123', displayName: 'Channel'}]});
     if (u.pathname === '/v4/floodlightGroups/900') return json({floodlightGroupId: '900', displayName: 'Group'});
     if (u.pathname === '/v4/floodlightGroups/900/floodlightActivities') return json({floodlightActivities: activities});
   };
   const kinds = ['channels', 'floodlight_groups', 'floodlight_activities'];
-  const mine = {floodlightActivityId: '31', displayName: 'Buy', advertiserIds: ['123', '124'], servingStatus: 'ENABLED'};
+  const mine = {
+    floodlightActivityId: '31',
+    displayName: 'Buy',
+    advertiserIds: ['123', '124'],
+    servingStatus: 'ENABLED',
+  };
   const theirs = {floodlightActivityId: '32', displayName: 'Other', advertiserIds: ['999']};
-  const {groups, sent} = await run({id: 'dv-kinds', gateway: 'dv360_native_action', accounts: ['123']}, {accessToken: 'at'}, kinds, answer(true, [mine, theirs]));
+  const {groups, sent} = await run(
+    {id: 'dv-kinds', gateway: 'dv360_native_action', accounts: ['123']},
+    {accessToken: 'at'},
+    kinds,
+    answer(true, [mine, theirs]),
+  );
   assert.deepEqual(
     groups.map(g => [g.kind, g.complete, ids(g)]),
     [
@@ -324,10 +391,32 @@ test('DV360: channels of the advertiser; Floodlight group and activities only wh
   );
   assert.ok(sent.some(s => s.path === '/v4/floodlightGroups/900' && s.search.includes('partnerId=77')));
   // No activity names the advertiser, or the advertiser names no CM360 configuration: nothing is attached.
-  const none = await run({id: 'dv-none', gateway: 'dv360_native_action', accounts: ['123']}, {accessToken: 'at'}, kinds.slice(1), answer(true, [theirs]));
-  assert.deepEqual(none.groups.map(g => [g.complete, ids(g)]), [[true, []], [true, []]]);
-  const third = await run({id: 'dv-third', gateway: 'dv360_native_action', accounts: ['123']}, {accessToken: 'at'}, kinds.slice(1), answer(false, []));
-  assert.deepEqual(third.groups.map(g => [g.complete, ids(g)]), [[true, []], [true, []]]);
+  const none = await run(
+    {id: 'dv-none', gateway: 'dv360_native_action', accounts: ['123']},
+    {accessToken: 'at'},
+    kinds.slice(1),
+    answer(true, [theirs]),
+  );
+  assert.deepEqual(
+    none.groups.map(g => [g.complete, ids(g)]),
+    [
+      [true, []],
+      [true, []],
+    ],
+  );
+  const third = await run(
+    {id: 'dv-third', gateway: 'dv360_native_action', accounts: ['123']},
+    {accessToken: 'at'},
+    kinds.slice(1),
+    answer(false, []),
+  );
+  assert.deepEqual(
+    third.groups.map(g => [g.complete, ids(g)]),
+    [
+      [true, []],
+      [true, []],
+    ],
+  );
   assert.ok(third.sent.every(s => s.path === '/v4/advertisers/123'));
 });
 
@@ -348,14 +437,18 @@ test('X: the existing account edges record the read that proved them', async () 
     {consumerKey: 'ck', consumerSecret: 'cs', accessToken: 'at', tokenSecret: 'ts'},
     ['profiles', 'pixels', 'mobile_apps'],
     u => {
-      if (u.pathname === '/12/accounts/abc1/promotable_users') return json({data: [{user_id: '42', screen_name: 'brand'}]});
+      if (u.pathname === '/12/accounts/abc1/promotable_users')
+        return json({data: [{user_id: '42', screen_name: 'brand'}]});
       if (u.pathname === '/12/accounts/abc1/website_tags') return json({data: [{id: 'tag-1', name: 'Site tag'}]});
       if (u.pathname === '/12/accounts/abc1/app_lists') return json({data: [{id: 'list-1', name: 'Apps'}]});
     },
   );
-  assert.deepEqual(groups.map(g => g.assets.map(a => [a.id, a.parentId, a.proof])), [
-    [['42', 'abc1', 'GET /12/accounts/{account_id}/promotable_users']],
-    [['tag-1', 'abc1', 'GET /12/accounts/{account_id}/website_tags']],
-    [['list-1', 'abc1', 'GET /12/accounts/{account_id}/app_lists']],
-  ]);
+  assert.deepEqual(
+    groups.map(g => g.assets.map(a => [a.id, a.parentId, a.proof])),
+    [
+      [['42', 'abc1', 'GET /12/accounts/{account_id}/promotable_users']],
+      [['tag-1', 'abc1', 'GET /12/accounts/{account_id}/website_tags']],
+      [['list-1', 'abc1', 'GET /12/accounts/{account_id}/app_lists']],
+    ],
+  );
 });

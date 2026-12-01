@@ -67,6 +67,9 @@ test('the router is the route modules’ layers in registry order, and nothing e
       assert.deepEqual(Object.keys(website).sort(), [
         'accounts',
         'assetVersion',
+        // r25-auto-attach: the automatic attach run and its idle wait, for callers that count provider reads.
+        'attach',
+        'attachIdle',
         'discovery',
         'mcpOAuth',
         'oauth',
