@@ -12,7 +12,12 @@ import {
   recipeTimestampInput,
   recipeValueType,
 } from './recipe-values.js';
-import type {DependencyEvidenceContext, RecipeContextFacts, RecipeInputSpec} from './provider-adapter.js';
+import type {
+  DependencyEvidenceContext,
+  RecipeAttachedInput,
+  RecipeContextFacts,
+  RecipeInputSpec,
+} from './provider-adapter.js';
 import {
   assertRecipeAtomic,
   recipeDestination,
@@ -306,17 +311,67 @@ export function buildMetaWebsiteRecipe(id: string, b: JsonObject): JsonObject {
 
 // Writes and campaigns (ARC-04, wave 4c): what recipe_context says of each website recipe, moved verbatim from
 // src/recipe-context.ts, which asks the recipe's provider (its adapter's `campaign.recipes`).
-/** A conversion recipe's pixel event and what stays unverified; none for website traffic. */
+/**
+ * What the ad account's attached assets supply (r25-auto-meta-snap, owner 2026-12-01; src/attached-candidates.ts): the Page of every
+ * website recipe and the pixel of the two conversion recipes are filled when the brief leaves them out and Meta lists exactly one for
+ * the account; the Instagram accounts and the lead forms (per Page) are listed for the agent and never filled, because a creative that
+ * names no Instagram account or no form is a choice (where the ad runs; website or lead ad), not an omission. The preflight's own
+ * reads of the account's promote_pages and adspixels (src/meta-prerequisites.ts) stay the proof when the plan is prepared and executed.
+ */
+function metaAttached(id: string): Readonly<Record<string, RecipeAttachedInput>> {
+  const inputs: Record<string, RecipeAttachedInput> = {
+    page_id: Object.freeze({
+      kind: 'pages',
+      label: 'Facebook Page',
+      code: 'META_PAGE_CHOICE_REQUIRED',
+      lacks:
+        'No Facebook Page is attached to this ad account: Meta lists none for it (its promote_pages list). Give the ad account access to a Page in Meta Business Settings, then Sync the login in Connections.',
+      fill: true,
+    }),
+  };
+  if (metaConversionRecipes[id])
+    inputs.pixel_id = Object.freeze({
+      kind: 'pixels',
+      label: 'website pixel',
+      code: 'META_PIXEL_CHOICE_REQUIRED',
+      lacks:
+        'No website pixel is attached to this ad account: Meta lists none for it (its adspixels list). Assign a pixel to the ad account in Meta Events Manager, then Sync the login in Connections.',
+      fill: true,
+    });
+  inputs.instagram_user_id = Object.freeze({
+    kind: 'instagram',
+    label: 'Instagram account',
+    code: 'META_INSTAGRAM_CHOICE_REQUIRED',
+    lacks: 'No Instagram account is attached to this ad account: Meta lists none for it (its instagram_accounts list).',
+    fill: false,
+  });
+  inputs.lead_gen_form_id = Object.freeze({
+    kind: 'lead_forms',
+    label: 'lead form',
+    code: 'META_LEAD_FORM_CHOICE_REQUIRED',
+    lacks:
+      'No lead form is attached to this ad account: Meta lists none for its Pages (each Page’s leadgen_forms list), or refused that read to this login.',
+    fill: false,
+    exclude_status: Object.freeze(['ARCHIVED', 'DELETED']),
+    container_field: 'page_id',
+  });
+  return Object.freeze(inputs);
+}
+/** A conversion recipe's pixel event and what stays unverified (none for website traffic), and what the account's attachments supply. */
 export function metaWebsiteRecipeContext(id: string): RecipeContextFacts | undefined {
-  return metaConversionRecipes[id]
-    ? Object.freeze({
-        limitations: Object.freeze([
-          'Uses the selected website pixel with ' +
-            metaConversionRecipes[id]!.event +
-            '. Pixel/Page access is checked during preflight; active event delivery, provider objective eligibility and landing-page policy acceptance require separate evidence.',
-        ]),
-      })
-    : undefined;
+  const conversion = metaConversionRecipes[id];
+  return Object.freeze({
+    ...(conversion
+      ? {
+          limitations: Object.freeze([
+            'Uses the selected website pixel with ' +
+              conversion.event +
+              '. Pixel/Page access is checked during preflight; active event delivery, provider objective eligibility and landing-page policy acceptance require separate evidence.',
+          ]),
+        }
+      : {}),
+    attached: metaAttached(id),
+  });
 }
 
 // Writes and campaigns (wave 4c): moved verbatim from recipeEligibility (src/recipe-eligibility.ts), which asks the

@@ -6,6 +6,7 @@ import {Registry} from '../dist/src/catalog.js';
 import {MirrorService} from '../dist/src/service.js';
 import {NativeTransport} from '../dist/src/transport.js';
 import {assertWriteShape} from '../dist/src/write-shape.js';
+import {validateMetaCreative} from '../dist/src/meta-creative-features.js';
 import {MirrorError} from '../dist/src/errors.js';
 import {assertRefused} from './helpers/assert-refused.mjs';
 
@@ -205,7 +206,15 @@ test('placement rules: a label with no asset, a missing default, an unknown plac
 });
 
 test('the Page identity stays required with asset_feed_spec, and its content cannot also sit in the story or a post', () => {
-  refused(pacBody({object_story_spec: {instagram_user_id: '888'}}), 'CREATIVE_INPUT_REQUIRED');
+  // r25-auto-meta-snap (owner, 2026-12-01: nobody types an ID the platform proves from the login): the reviewed write takes the one Page the
+  // ad account lists for a story that leaves it out, or refuses at prepare when it lists none or several (tests/auto-attach-meta-snap.test.mjs),
+  // so the offline shape accepts that story. The contract a plan step passes reads nothing of the account and still requires the Page.
+  const noPage = pacBody({object_story_spec: {instagram_user_id: '888'}});
+  assertWriteShape(plan(noPage));
+  assert.throws(
+    () => validateMetaCreative(noPage, plan(noPage).path),
+    e => e.code === 'CREATIVE_INPUT_REQUIRED' && e.details.missing_fields.includes('object_story_spec.page_id'),
+  );
   refused(pacBody({object_story_spec: undefined}), 'CREATIVE_INPUT_REQUIRED');
   refused(
     pacBody({object_story_spec: {page_id: '500', link_data: {link: 'https://example.test/', message: 'x'}}}),
@@ -261,8 +270,13 @@ test('a catalog creative: set without template, template without set, a bad set 
     }),
     'CREATIVE_INPUT_REQUIRED',
   );
-  // The Page stays required.
-  refused(catalogBody({object_story_spec: {template_data: templateData()}}), 'CREATIVE_INPUT_REQUIRED');
+  // The Page stays required: the review supplies it (r25-auto-meta-snap, as in the test above), and a plan step's contract still refuses it.
+  const noPage = catalogBody({object_story_spec: {template_data: templateData()}});
+  assertWriteShape(plan(noPage));
+  assert.throws(
+    () => validateMetaCreative(noPage, plan(noPage).path),
+    e => e.code === 'CREATIVE_INPUT_REQUIRED' && e.details.missing_fields.includes('object_story_spec.page_id'),
+  );
   // template_data and asset_feed_spec are two different creatives.
   refused(catalogBody({asset_feed_spec: feed()}), 'CREATIVE_INPUT_REQUIRED');
 });

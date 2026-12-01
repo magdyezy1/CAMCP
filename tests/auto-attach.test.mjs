@@ -21,7 +21,7 @@ const key = Buffer.alloc(32, 72).toString('base64'),
   json = (value, status = 200) =>
     new Response(JSON.stringify(value), {status, headers: {'Content-Type': 'application/json'}});
 
-async function site({catalogsFail = true, failEdges = [], sharedPixel = false} = {}) {
+async function site({catalogsFail = true, failEdges = [], sharedPixel = false, promoteTwo = false} = {}) {
   const control = {accountsFail: false},
     store = new Store(':memory:', key),
     authEnv = {AMCP_EMAIL_API_KEY: 'synthetic-email-key', AMCP_EMAIL_FROM: 'AMCP <accounts@example.test>'},
@@ -73,6 +73,10 @@ async function site({catalogsFail = true, failEdges = [], sharedPixel = false} =
               ? [{id: 'cat-111', name: 'Owned catalog'}]
               : [{id: 'shared-111', name: 'Shared-in catalog'}],
       });
+    // r25-auto-meta-snap: the lead forms of a Page that an ad account promotes (one form each; never a lead).
+    const leadForms = /^\/(page-\d+)\/leadgen_forms$/.exec(path);
+    if (leadForms)
+      return json({data: [{id: 'form-' + leadForms[1], name: 'Form of ' + leadForms[1], status: 'ACTIVE'}]});
     const edge = /^\/act_(\d+)\/(\w+)$/.exec(path);
     if (!edge) throw Error('Unexpected synthetic provider route: ' + path);
     const [, account, name] = edge;
@@ -83,7 +87,12 @@ async function site({catalogsFail = true, failEdges = [], sharedPixel = false} =
       adspixels: sharedPixel
         ? [{id: 'pixel-shared', name: 'Shared pixel'}]
         : [{id: 'pixel-' + account, name: 'Pixel ' + account}],
-      promote_pages: account === '111' ? [{id: 'page-1', name: 'Page of 111'}] : [],
+      promote_pages:
+        account === '111'
+          ? [{id: 'page-1', name: 'Page of 111'}]
+          : promoteTwo
+            ? [{id: 'page-2', name: 'Page of 222'}]
+            : [],
     }[name];
     return json({data: rows ?? []});
   };
@@ -191,6 +200,8 @@ test('every platform’s automatic kinds are its asset kinds beyond its accounts
     'pixels',
     'mobile_apps',
     'custom_conversions',
+    // r25-auto-meta-snap: the lead forms of the Pages an ad account promotes.
+    'lead_forms',
   ]);
   // r25-tiktok-bc-auto: the Business Centers that hold each advertiser are attached too (the picker's login-wide list is no kind).
   assert.deepEqual(attachKinds(platform('tiktok')), [
@@ -232,6 +243,15 @@ test('a login that connects discovers every kind for every account it holds, wit
     );
     assert.ok(s.calls.some(c => c.endsWith('/act_111/promote_pages')));
     assert.ok(!s.calls.some(c => c.endsWith('/me/accounts')), 'the login’s visible Pages are not read');
+    // r25-auto-meta-snap: a lead form is attached to the ad account that promotes its Page, with the Page as its container; the Pages an ad
+    // account promotes are read once for both kinds, and only the forms are read of a Page, never its leads.
+    assert.deepEqual(
+      group('lead_forms').assets.map(a => [a.id, a.parentId, a.containerId, a.status]),
+      [['form-page-1', '111', 'page-1', 'ACTIVE']],
+    );
+    assert.equal(s.calls.filter(c => c.endsWith('/act_111/promote_pages')).length, 1);
+    assert.ok(s.calls.some(c => c.endsWith('/page-1/leadgen_forms')));
+    assert.ok(!s.calls.some(c => /\/leads/.test(c)));
     // The failed kind says why on its own group and blocks nothing; the login stays connected.
     const catalogs = group('catalogs');
     assert.equal(catalogs.complete, false);
@@ -288,6 +308,30 @@ test('a member limited to one advertiser sees only that advertiser’s attachmen
       all.groups.find(g => g.kind === 'pixels').assets.map(a => a.id),
       ['pixel-111', 'pixel-222'],
     );
+  } finally {
+    await s.close();
+  }
+});
+
+// r25-auto-meta-snap: a lead form follows the ad account that promotes its Page, like every other attachment.
+test('a member limited to one advertiser sees only the lead forms of the Pages their own ad account promotes', async () => {
+  const s = await site({catalogsFail: false, promoteTwo: true});
+  try {
+    const id = await s.connect();
+    await s.view(id, s.session, 'custom_conversions');
+    const cookie = await s.member(id, '111'),
+      seen = await (await s.request('/api/connections/' + id, 'GET', undefined, cookie)).json(),
+      forms = v => v.groups.find(g => g.kind === 'lead_forms').assets.map(a => [a.id, a.parentId, a.containerId]);
+    assert.deepEqual(forms(seen), [['form-page-1', '111', 'page-1']]);
+    const text = JSON.stringify(seen);
+    for (const other of ['form-page-2', 'Form of page-2', 'Page of 222', 'page-2'])
+      assert.ok(!text.includes(other), other + ' reached a member limited to Client A');
+    // The administrator sees both, each on its own ad account.
+    const all = await (await s.request('/api/connections/' + id, 'GET', undefined, s.session)).json();
+    assert.deepEqual(forms(all), [
+      ['form-page-1', '111', 'page-1'],
+      ['form-page-2', '222', 'page-2'],
+    ]);
   } finally {
     await s.close();
   }

@@ -1557,7 +1557,8 @@ export function errorResult(error: unknown, requestId: string, latencyMs: number
   // meaning, so a message quotes only the part AMCP can check), a validate-only response, and the schema errors of a
   // provider response, whose values and property names come from it, and where a provider's answer differed from what AMCP
   // reviewed (response_mismatch, r12-gpreview: its words are AMCP's, but it describes the provider's answer). Connection
-  // labels, which workspace members write, are marked the same way (MCP-09).
+  // labels, which workspace members write, are marked the same way (MCP-09), and so are the candidates of every refusal that asks
+  // the person to choose (`<PROVIDER>_<KIND>_CHOICE_REQUIRED`: the platform's own names, r25-auto-meta-snap, the lead's review M2).
   const untrustedPaths = Object.keys(e.details)
     .filter(
       k =>
@@ -1567,10 +1568,10 @@ export function errorResult(error: unknown, requestId: string, latencyMs: number
         k === 'response_mismatch' ||
         k === 'response' ||
         (k === 'errors' && e.code === 'UPSTREAM_RESPONSE_INVALID') ||
-        // The names of the Business Centers a request may mean are theirs (r25-tiktok-bc-auto): marked like the labels above. So are the
-        // currencies it may mean, and the regions and currencies a provider lists for a request it refuses (r25-tiktok-catalog-regions).
-        (k === 'candidates' &&
-          ['AMBIGUOUS_CONNECTION', 'BUSINESS_CENTER_CHOICE_REQUIRED', 'CURRENCY_CHOICE_REQUIRED'].includes(e.code)) ||
+        // The candidates of every choice a request leaves open carry the provider's own names (r25-tiktok-bc-auto, r25-auto-meta-snap):
+        // marked like the labels above. So are the regions and currencies a provider lists for a request it refuses
+        // (r25-tiktok-catalog-regions).
+        (k === 'candidates' && /^AMBIGUOUS_CONNECTION$|_CHOICE_REQUIRED$/.test(e.code)) ||
         k === 'listed_regions' ||
         k === 'listed_currencies',
     )

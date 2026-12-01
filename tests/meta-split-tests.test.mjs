@@ -6,6 +6,8 @@ import {Registry} from '../dist/src/catalog.js';
 import {MirrorService} from '../dist/src/service.js';
 import {NativeTransport} from '../dist/src/transport.js';
 import {actionContracts} from '../dist/src/action-contracts.js';
+import {metaSplitTestStateChecks} from '../dist/src/meta-split-tests.js';
+import {assertRefused} from './helpers/assert-refused.mjs';
 
 /**
  * Meta split tests (Marketing API v25.0 "Ad Study" reference and "Split Testing" guide, checked 2026-09-28).
@@ -33,8 +35,10 @@ const study = (o = {}) => ({
 function fixture(o = {}) {
   const store = new Store(':memory:', Buffer.alloc(32, 107).toString('base64')),
     calls = [];
+  // `lose`: Meta received a write and its answer was lost on the way (the write may have been applied).
   let writes = 0,
-    next = 9500;
+    next = 9500,
+    lose = false;
   store.putConnection(
     owner,
     {
@@ -109,10 +113,11 @@ function fixture(o = {}) {
         f = u.searchParams.get('fields');
       calls.push({path, method});
       if (method === 'GET') {
+        // r25-auto-meta-snap: `noBusiness` is an ad account that belongs to no Meta business.
         if (path === '/v26.0/act_123')
           return Response.json({
             id: 'act_123',
-            ...(f.includes('business') ? {business: {id: '555', name: 'Synthetic business'}} : {}),
+            ...(f.includes('business') && !o.noBusiness ? {business: {id: '555', name: 'Synthetic business'}} : {}),
           });
         if (path === '/v26.0/act_123/adsets')
           return Response.json({
@@ -163,6 +168,7 @@ function fixture(o = {}) {
         return missing();
       }
       writes++;
+      if (lose) throw new TypeError('synthetic lost response');
       const b = Object.fromEntries(new URLSearchParams(String(init.body ?? '')));
       if (o.mode === 'error') return Response.json({error: {message: 'Invalid parameter', code: 100}}, {status: 400});
       if (path === '/v26.0/555/ad_studies') {
@@ -223,13 +229,19 @@ function fixture(o = {}) {
       ),
     );
   };
+  // r25-auto-meta-snap: a `null` business is a study that names none, which takes the ad account's own.
   const create = (payload, business = '555') =>
     service.call(
       'amcp_write',
       {
         action: 'prepare',
         gateway,
-        arguments: {action: actions.create, account_id: '123', params: {business_id: business}, payload},
+        arguments: {
+          action: actions.create,
+          account_id: '123',
+          params: business === null ? {} : {business_id: business},
+          payload,
+        },
       },
       actor,
     );
@@ -266,6 +278,9 @@ function fixture(o = {}) {
     execute,
     verify,
     writes: () => writes,
+    setLose: value => {
+      lose = value;
+    },
     last: () => String(next - 1),
   };
 }
@@ -455,4 +470,132 @@ test('an error reply is never resubmitted, ignored writes are not verified, and 
     assert.equal(row?.status, 'reviewed_write_family', kind);
     assert.equal(row.family, 'meta_split_tests', kind);
   }
+});
+
+// r25-auto-meta-snap (owner, 2026-12-01: "i shouldn't ask my users to input every single ID"): the business of a study is the ad account's
+// own, which Meta's read of the account already proves, so a study that names none is created on it, and the review says so.
+test('a study that names no business is created on the ad account’s own business, which the review states and execute proves again', async () => {
+  const f = fixture();
+  try {
+    await f.discover();
+    const p = ok(await f.create(study(), null));
+    assert.equal(p.data.creative_impact.business, '555');
+    assert.match(
+      p.data.creative_impact.business_found_automatically,
+      /^Business 555, found automatically: the ad account’s own business/,
+    );
+    // The reviewed request holds the business, never the name the compile gave the path.
+    assert.equal(f.store.documents(actor.tenantId, 'write_review').at(-1).plan.path, '/v26.0/555/ad_studies');
+    // A study that names the account's own business is the same review, without the statement (prepared before the first is executed:
+    // an executed study holds its ad sets in a running test).
+    const typed = ok(await f.create(study({name: 'Typed business'}), '555'));
+    assert.equal(typed.data.creative_impact.business, '555');
+    assert.equal(typed.data.creative_impact.business_found_automatically, undefined);
+    assert.equal((await f.execute(p)).error?.code, 'SPEND_CONFIRMATION_REQUIRED');
+    assert.equal(f.writes(), 0);
+    ok(await f.execute(p, {spend_change_confirmed: true}));
+    assert.equal(f.studies.get(f.last()).business, '555');
+    assert.equal(ok(await f.verify(p)).data.status, 'verified');
+    assert.ok(f.calls.some(c => c.method === 'POST' && c.path === '/v26.0/555/ad_studies'));
+    assert.ok(!f.calls.some(c => c.path.includes('account-business')), 'the name is never sent');
+  } finally {
+    f.store.close();
+  }
+});
+
+test('a business the request names that is not the ad account’s is refused as before, and the refusal never names the account’s own', async () => {
+  const f = fixture();
+  try {
+    await f.discover();
+    const refused = await f.create(study(), '777');
+    assertRefused(refused, 'RESOURCE_SCOPE_REQUIRED', {writes: () => f.writes()});
+    assert.match(refused.error.message, /Leave business_id out/);
+    assert.ok(
+      !JSON.stringify(refused).includes('555'),
+      'the account’s own business is an agency’s when the account is a client’s',
+    );
+  } finally {
+    f.store.close();
+  }
+  // An ad account that belongs to no business says so, and nothing is sent: a study belongs to a business.
+  const none = fixture({noBusiness: true});
+  try {
+    await none.discover();
+    for (const business of [null, '555']) {
+      const refused = await none.create(study(), business);
+      assertRefused(refused, 'RESOURCE_SCOPE_REQUIRED', {writes: () => none.writes()});
+      assert.match(refused.error.message, /belongs to no Meta business/);
+    }
+  } finally {
+    none.store.close();
+  }
+});
+
+// The lead's D2 (2026-12-01, the owner's floor of no duplicate writes): a business left out and the same business typed are one create to the guard
+// against creating twice, whichever is prepared first. The business is filled from Meta's own read of the ad account, after the request was first
+// identified, so the guard compares the identity of the filled request too. (A study that completed holds its ad sets in a running test, so the
+// guard is tried with a first create whose answer was lost.)
+test('a study that leaves its business out and the same study that names it are one create to the guard, in either order', async () => {
+  for (const [first, second] of [
+    ['omitted', 'typed'],
+    ['typed', 'omitted'],
+  ]) {
+    const label = first + ' then ' + second,
+      f = fixture(),
+      make = kind => f.create(study(), kind === 'omitted' ? null : '555');
+    try {
+      await f.discover();
+      const a = ok(await make(first)),
+        identity = r => f.store.document(actor.tenantId, 'write_review', r.data.review_id).request_identity;
+      // Prepared, neither sent: the same request has the same identity, typed or found.
+      assert.equal(identity(ok(await make(second))), identity(a), label + ': one request, one identity');
+      f.setLose(true);
+      assertRefused(await f.execute(a, {spend_change_confirmed: true}), 'WRITE_OUTCOME_UNCERTAIN');
+      f.setLose(false);
+      const sent = f.writes(),
+        b = await make(second);
+      assertRefused(b, 'DUPLICATE_OF_UNCERTAIN_WRITE');
+      assert.equal(b.error.details.earlier_match, 'identical', label);
+      assert.equal(b.error.details.earlier_review_id, a.data.review_id, label);
+      assert.equal(f.writes(), sent, label + ': nothing more was sent');
+    } finally {
+      f.store.close();
+    }
+  }
+});
+
+test('a review that still holds the name the compile gave the business is completed at prepare and never executed', () => {
+  const plan = () => ({
+    gateway,
+    accountId: '123',
+    action: actions.create,
+    method: 'POST',
+    path: '/v26.0/account-business/ad_studies',
+    query: {},
+    headers: {},
+    body: study(),
+    readOnly: false,
+    destructive: false,
+    requiresConfirmation: true,
+    evidence: 'synthetic',
+    warnings: [],
+  });
+  const state = [{business: '555', objects: {}}];
+  const prepared = plan();
+  metaSplitTestStateChecks(prepared, state, true);
+  assert.equal(prepared.path, '/v26.0/555/ad_studies');
+  // At execute the name is a refusal, and so is a state with no business to complete it from.
+  assert.throws(
+    () => metaSplitTestStateChecks(plan(), state, false),
+    e => assertRefused(e, 'INCOMPLETE_STATE'),
+  );
+  assert.throws(
+    () => metaSplitTestStateChecks(plan(), [{business: null}], true),
+    e => assertRefused(e, 'INCOMPLETE_STATE'),
+  );
+  // A path that names its business is left as it is, at prepare and at execute.
+  const typed = {...plan(), path: '/v26.0/555/ad_studies'};
+  metaSplitTestStateChecks(typed, state, true);
+  metaSplitTestStateChecks(typed, state, false);
+  assert.equal(typed.path, '/v26.0/555/ad_studies');
 });

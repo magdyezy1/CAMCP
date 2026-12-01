@@ -26,6 +26,23 @@ export const metaRemedies: readonly ProviderRemedy[] = [
       mutation_retry_safe: false,
     },
   },
+  // The one-candidate rule (r25-auto-meta-snap, owner 2026-12-01): an input the request leaves out is the one Page, pixel, Instagram account
+  // or lead form the ad account lists; with several, the person chooses among those.
+  {
+    codes: [
+      'META_PAGE_CHOICE_REQUIRED',
+      'META_PIXEL_CHOICE_REQUIRED',
+      'META_INSTAGRAM_CHOICE_REQUIRED',
+      'META_LEAD_FORM_CHOICE_REQUIRED',
+    ],
+    remedy: {
+      category: 'request',
+      owner: 'operator',
+      action:
+        'Nothing was sent. The ad account lists more than one, so AMCP cannot choose. Ask the user which one, from details.candidates only (each carries the call that sends it), then repeat the call with that value. Never choose for them.',
+      mutation_retry_safe: false,
+    },
+  },
   // A campaign with ad set budgets sent without the explicit budget-sharing choice Graph API v24.0 requires
   // (src/meta-contracts.ts).
   {

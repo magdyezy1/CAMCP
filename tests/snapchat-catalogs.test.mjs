@@ -5,6 +5,8 @@ import {Registry} from '../dist/src/catalog.js';
 import {MirrorService} from '../dist/src/service.js';
 import {NativeTransport} from '../dist/src/transport.js';
 import {actionContracts} from '../dist/src/action-contracts.js';
+import {snapCatalogStateChecks} from '../dist/src/snapchat-catalogs.js';
+import {assertRefused} from './helpers/assert-refused.mjs';
 
 /**
  * Snapchat product catalogs, opened by the owner on 2026-09-29. Snapchat's "Dynamic Product Ads" reference (read
@@ -55,7 +57,9 @@ function fixture() {
   const feeds = {'cat-1': [{id: 'feed-1', catalog_id: 'cat-1', name: 'Feed'}], 'cat-empty': []};
   const sets = {'cat-1': [{id: 'ps-d1'}, {id: 'ps-7'}], 'cat-empty': [{id: 'ps-d2'}]};
   const calls = [];
-  let writes = 0;
+  // `lose`: Snapchat received a write and its answer was lost on the way (the write may have been applied).
+  let writes = 0,
+    lose = false;
   const ok = (key, row, rows) =>
     Response.json({request_status: 'SUCCESS', [key]: rows.map(x => ({sub_request_status: 'SUCCESS', [row]: x}))});
   const transport = new NativeTransport(
@@ -80,6 +84,7 @@ function fixture() {
         throw Error('Unexpected read ' + path);
       }
       writes++;
+      if (lose) throw new TypeError('synthetic lost response');
       const b = init.body ? JSON.parse(String(init.body)) : {};
       if (path === '/v1/organizations/org-1/catalogs' && method === 'POST') {
         const c = {...b.catalogs[0], id: 'cat-new', default_product_set_id: 'ps-dn'};
@@ -126,6 +131,11 @@ function fixture() {
       {organization_id: 'org-1'},
       {catalogs: [{organization_id: 'org-1', ...catalog}]},
     );
+  // r25-auto-meta-snap: a write that names no organization anywhere (path and catalog) is made in the ad account's own.
+  const createOwn = catalog =>
+    prepare('snapchat_organizations_organization_id_catalogs_create', {}, {catalogs: [catalog]});
+  const updateOwn = catalog =>
+    prepare('snapchat_organizations_organization_id_catalogs_update', {}, {catalogs: [catalog]});
   const remove = id => prepare('snapchat_catalogs_catalog_id_delete', {catalog_id: id});
   const execute = p =>
     service.call(
@@ -134,7 +144,23 @@ function fixture() {
       actor,
     );
   const verify = p => service.call('amcp_campaign', {action: 'verify', review_id: p.data.review_id}, actor);
-  return {store, calls, catalogs, create, update, remove, execute, verify, writes: () => writes};
+  return {
+    store,
+    calls,
+    catalogs,
+    prepare,
+    create,
+    update,
+    createOwn,
+    updateOwn,
+    remove,
+    execute,
+    verify,
+    writes: () => writes,
+    setLose: value => {
+      lose = value;
+    },
+  };
 }
 const ok = r => {
   assert.equal(r.success, true, JSON.stringify(r).slice(0, 1200));
@@ -208,6 +234,177 @@ test('only an empty catalog is deleted: no feed, no product set but the default'
     assert.equal(v.data.status, 'verified', JSON.stringify(v).slice(0, 900));
   } finally {
     f.store.close();
+  }
+});
+
+// r25-auto-meta-snap (owner, 2026-12-01: "i shouldn't ask my users to input every single ID"): a catalog belongs to the ad account's own
+// organization, which Snapchat's read of the account already proves, so a write that names none is made in it, and the review says so.
+test('a catalog write that names no organization is made in the ad account’s own, which the review states and the request carries', async () => {
+  const f = fixture();
+  try {
+    const p = ok(
+      await f.createOwn({name: 'Riyadh shop', vertical: 'COMMERCE', event_sources: [{id: 'px-3', type: 'PIXEL'}]}),
+    );
+    assert.equal(p.data.creative_impact.organization_id, 'org-1');
+    assert.match(
+      p.data.creative_impact.organization_found_automatically,
+      /^Organization org-1, found automatically: the ad account’s own organization/,
+    );
+    // The reviewed request holds the organization in its path and its catalog, never the name the compile gave the path.
+    const stored = f.store.documents(actor.tenantId, 'write_review')[0].plan;
+    assert.equal(stored.path, '/v1/organizations/org-1/catalogs');
+    assert.equal(stored.body.catalogs[0].organization_id, 'org-1');
+    ok(await f.execute(p));
+    assert.equal(f.catalogs.get('cat-new').organization_id, 'org-1');
+    assert.equal(ok(await f.verify(p)).data.status, 'verified');
+    assert.ok(!f.calls.some(c => c.path.includes('account-organization')), 'the name is never sent');
+    // An update names no organization either, and the catalog it sends back is whole.
+    const u = ok(
+      await f.updateOwn({
+        id: 'cat-1',
+        name: 'Shop',
+        vertical: 'COMMERCE',
+        event_sources: [{id: 'px-1', type: 'PIXEL'}],
+      }),
+    );
+    assert.equal(u.data.creative_impact.organization_id, 'org-1');
+    assert.match(u.data.creative_impact.organization_found_automatically, /^Organization org-1, found automatically/);
+    assert.match(u.data.creative_impact.warning, /drops event source\(s\) px-2/);
+  } finally {
+    f.store.close();
+  }
+});
+
+test('a catalog that names the organization in its path but not in the catalog takes the path’s, which is proven to be the account’s', async () => {
+  const f = fixture();
+  try {
+    const p = ok(
+      await f.prepare(
+        'snapchat_organizations_organization_id_catalogs_create',
+        {organization_id: 'org-1'},
+        {catalogs: [{name: 'Riyadh shop', vertical: 'COMMERCE'}]},
+      ),
+    );
+    assert.equal(f.store.documents(actor.tenantId, 'write_review')[0].plan.body.catalogs[0].organization_id, 'org-1');
+    assert.equal(p.data.creative_impact.organization_found_automatically, undefined, 'the person named it');
+    // The same call for another organization is refused by the account read, as before.
+    assertRefused(
+      await f.prepare(
+        'snapchat_organizations_organization_id_catalogs_create',
+        {organization_id: 'org-2'},
+        {catalogs: [{name: 'Riyadh shop', vertical: 'COMMERCE'}]},
+      ),
+      'STATE_TARGET_MISMATCH',
+    );
+  } finally {
+    f.store.close();
+  }
+});
+
+test('an organization the request names that is not the ad account’s is refused as before, and the refusal never names the account’s own', async () => {
+  const f = fixture();
+  try {
+    const refused = await f.create({name: 'X', vertical: 'COMMERCE'}, 'org-2');
+    assertRefused(refused, 'STATE_TARGET_MISMATCH', {writes: () => f.writes()});
+    assert.match(refused.error.message, /Leave organization_id out/);
+    assert.ok(!JSON.stringify(refused).includes('org-1'), 'an agency’s organization holds other clients’ accounts');
+    // A catalog that names another organization than its path is refused offline, before any request.
+    const before = f.calls.length;
+    const mixed = await f.prepare(
+      'snapchat_organizations_organization_id_catalogs_create',
+      {organization_id: 'org-1'},
+      {catalogs: [{organization_id: 'org-2', name: 'X', vertical: 'COMMERCE'}]},
+    );
+    assertRefused(mixed, 'INVALID_SNAPCHAT_CATALOG');
+    assert.equal(f.calls.length, before);
+  } finally {
+    f.store.close();
+  }
+});
+
+test('a review that still holds the name the compile gave the organization is completed at prepare and never executed', () => {
+  const plan = () => ({
+    gateway,
+    accountId: account,
+    action: 'snapchat_organizations_organization_id_catalogs_create',
+    method: 'POST',
+    path: '/v1/organizations/account-organization/catalogs',
+    query: {},
+    headers: {},
+    body: {catalogs: [{name: 'X', vertical: 'COMMERCE'}]},
+    readOnly: false,
+    destructive: false,
+    requiresConfirmation: true,
+    evidence: 'synthetic',
+    warnings: [],
+  });
+  const state = [{organization_id: 'org-1', catalogs: []}];
+  const prepared = plan();
+  snapCatalogStateChecks(prepared, state, true);
+  assert.equal(prepared.path, '/v1/organizations/org-1/catalogs');
+  assert.equal(prepared.body.catalogs[0].organization_id, 'org-1');
+  assert.throws(
+    () => snapCatalogStateChecks(plan(), state, false),
+    e => assertRefused(e, 'INCOMPLETE_STATE'),
+  );
+  assert.throws(
+    () => snapCatalogStateChecks(plan(), [{catalogs: []}], true),
+    e => assertRefused(e, 'INCOMPLETE_STATE'),
+  );
+  // A write that names its organization everywhere is left as it is, at prepare and at execute.
+  const named = plan();
+  named.path = '/v1/organizations/org-1/catalogs';
+  named.body.catalogs[0].organization_id = 'org-1';
+  snapCatalogStateChecks(named, state, true);
+  snapCatalogStateChecks(named, state, false);
+  assert.equal(named.path, '/v1/organizations/org-1/catalogs');
+});
+
+// The lead's D2 (2026-12-01, the owner's floor of no duplicate writes): an organization left out and the same organization typed are one create to
+// the guard against creating twice, whichever is prepared first. The organization is filled from Snapchat's own read of the ad account, after the
+// request was first identified, so the guard compares the identity of the filled request too.
+test('a catalog that leaves its organization out and the same catalog that names it are one create to the guard, in either order', async () => {
+  const catalog = {name: 'Riyadh shop', vertical: 'COMMERCE', event_sources: [{id: 'px-3', type: 'PIXEL'}]},
+    make = (f, kind) => (kind === 'omitted' ? f.createOwn(catalog) : f.create(catalog)),
+    identity = (f, r) => f.store.document(actor.tenantId, 'write_review', r.data.review_id).request_identity;
+  for (const [first, second] of [
+    ['omitted', 'typed'],
+    ['typed', 'omitted'],
+  ]) {
+    const label = first + ' then ' + second;
+    // The first create completed: the second is prepared with the warning that names it.
+    const done = fixture();
+    try {
+      const a = ok(await make(done, first));
+      ok(await done.execute(a));
+      const b = ok(await make(done, second));
+      assert.equal(b.data.duplicate_warning?.earlier_review_id, a.data.review_id, label);
+      assert.equal(identity(done, b), identity(done, a), label + ': one request, one identity');
+    } finally {
+      done.store.close();
+    }
+    // The first create's answer was lost, so it may have been applied: the second is refused as an identical create, and nothing is sent.
+    const lost = fixture();
+    try {
+      const a = ok(await make(lost, first));
+      // Prepared, neither sent: the same request has the same identity, typed or found.
+      assert.equal(
+        identity(lost, ok(await make(lost, second))),
+        identity(lost, a),
+        label + ': one request, one identity',
+      );
+      lost.setLose(true);
+      assertRefused(await lost.execute(a), 'WRITE_OUTCOME_UNCERTAIN');
+      lost.setLose(false);
+      const sent = lost.writes(),
+        b = await make(lost, second);
+      assertRefused(b, 'DUPLICATE_OF_UNCERTAIN_WRITE');
+      assert.equal(b.error.details.earlier_match, 'identical', label);
+      assert.equal(b.error.details.earlier_review_id, a.data.review_id, label);
+      assert.equal(lost.writes(), sent, label + ': nothing more was sent');
+    } finally {
+      lost.store.close();
+    }
   }
 });
 

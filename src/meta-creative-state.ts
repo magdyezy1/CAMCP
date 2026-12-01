@@ -6,6 +6,8 @@ import type {NativeTransport} from './transport.js';
 import type {CredentialProvider} from './auth.js';
 import type {Actor, CompiledRequest, Connection, JsonObject} from './types.js';
 import {loginStamp} from './connection-authority.js';
+import {choiceRefusal, foundAutomatically, type AttachedFor, type AttachedLookup} from './attached-candidates.js';
+import {metaIdentityFound, metaLeadFormHint, metaStoredFill} from './meta-creative-features.js';
 import {metaAppStoreKeys, metaCreativeAssetIds} from './meta-creative-assets.js';
 import {
   assertMetaCatalogOfBusiness,
@@ -21,16 +23,147 @@ const object = (v: unknown): v is JsonObject => !!v && typeof v === 'object' && 
 const numeric = (v: unknown): v is string => typeof v === 'string' && /^[1-9][0-9]{0,39}$/.test(v);
 export const metaCreativeCreate = (p: CompiledRequest) =>
   p.gateway === 'meta_native_action' && p.method === 'POST' && /^\/v[^/]+\/act_[0-9]+\/adcreatives$/.test(p.path);
+/**
+ * The call-to-action types of a lead ad that names its form: Meta's lead-form types as this code base knows them (UNVERIFIED against Meta's
+ * documentation, which could not be fetched on 2026-12-01). LEARN_MORE, SHOP_NOW and the other types a website ad uses are not here.
+ */
+const leadFormCtaTypes = ['SIGN_UP', 'SUBSCRIBE', 'APPLY_NOW', 'GET_QUOTE', 'CONTACT_US'];
+/**
+ * The Page's one lead form, to name in a refusal (r25-auto-meta-snap; the lead's D1 of 2026-12-01, which reverts the fill of M3). A link story with
+ * no destination whose call to action is a lead-form type with neither a link nor a form is refused as it always was (a Meta creative needs a
+ * destination URL, src/meta-creative-features.ts). When its Page has exactly one active (not ARCHIVED or DELETED) form attached to this ad
+ * account, the refusal names it (ID only) as the way to make a lead ad. Nothing is filled: a form decides what the creative is, a website ad or
+ * a lead ad, which is the person's choice, and no shape AMCP recognizes is a lead ad that names no form. The stored attachments only choose which
+ * form to name; the review's own read of the Page's leadgen_forms (metaCreativeAssetState) proves a form that is sent.
+ */
+export function metaLeadFormToName(p: CompiledRequest, attached: AttachedFor): string | undefined {
+  const body = object(p.body) ? p.body : undefined,
+    story = body && object(body.object_story_spec) ? body.object_story_spec : undefined,
+    link = story && object(story.link_data) ? story.link_data : undefined,
+    cta = link && object(link.call_to_action) ? link.call_to_action : undefined,
+    value = cta && object(cta.value) ? cta.value : {};
+  if (
+    !body ||
+    !story ||
+    !link ||
+    !cta ||
+    !numeric(story.page_id) ||
+    body.object_story_id !== undefined ||
+    body.source_instagram_media_id !== undefined ||
+    link.link ||
+    !leadFormCtaTypes.includes(String(cta.type)) ||
+    value.link !== undefined ||
+    value.lead_gen_form_id !== undefined
+  )
+    return undefined;
+  const found = attached('lead_forms', {container: story.page_id, exclude_status: ['ARCHIVED', 'DELETED']}),
+    form = found.state === 'read' && found.candidates.length === 1 ? found.candidates[0] : undefined;
+  return form && numeric(form.id) ? form.id : undefined;
+}
+/** What a creative that leaves its Page, or its Instagram account, out asks of the ad account, in the words of its refusals. */
+const pageWhat = {
+  label: 'Facebook Page',
+  code: 'META_PAGE_CHOICE_REQUIRED',
+  field: 'object_story_spec.page_id',
+  none: 'Meta lists no Facebook Page that this ad account may promote, so the creative has no Page to use. Give the ad account access to a Page in Meta Business Settings, check the login’s Page permissions, then prepare again.',
+};
+const instagramWhat = {
+  label: 'Instagram account',
+  code: 'META_INSTAGRAM_CHOICE_REQUIRED',
+  field: 'instagram_user_id',
+  none: 'Meta lists no Instagram account for this ad account (its instagram_accounts list), so the Instagram post has no account to use. Add the Instagram account to the ad account in Meta Business Settings, then prepare again.',
+};
+/** A new Page story that leaves its Page out and names no existing post: the review takes the one Page the ad account lists. */
+const leavesPageOut = (b: JsonObject) =>
+  object(b.object_story_spec) &&
+  Object.keys(b.object_story_spec).length > 0 &&
+  !b.object_story_spec.page_id &&
+  !b.object_story_id &&
+  !b.source_instagram_media_id;
+/** An Instagram post that leaves its Instagram account out: the review takes the one the ad account lists. An optional identity is never added. */
+const leavesInstagramOut = (b: JsonObject) =>
+  !!b.source_instagram_media_id &&
+  !(
+    b.instagram_user_id ??
+    (object(b.object_story_spec)
+      ? (b.object_story_spec.instagram_user_id ?? b.object_story_spec.instagram_actor_id)
+      : undefined)
+  );
+/** The call that sends one Page or Instagram account of a choice: the same prepare with that value in the request. The refusal chooses none itself. */
+const chooseCall = (p: CompiledRequest, connection: string, field: 'page' | 'instagram') => (id: string) => {
+  const b = p.body as JsonObject,
+    s = b.object_story_spec ?? {};
+  return {
+    tool: 'amcp_write',
+    arguments: {
+      action: 'prepare',
+      gateway: p.gateway,
+      connection_id: connection,
+      arguments: {
+        action: p.action,
+        account_id: p.accountId,
+        payload: field === 'page' ? {...b, object_story_spec: {...s, page_id: id}} : {...b, instagram_user_id: id},
+      },
+    },
+  };
+};
+/**
+ * The stored candidate of a kind, when the last read of the ad account's list was whole and held exactly one (r25-auto-meta-snap; the lead's D2
+ * and R1, 2026-12-01). Nothing else is answered here: none, several, a kind never read and one whose read did not finish all fall through to the
+ * live list, because the stored list can be a day old and the review reads Meta's current list moments later, so a Page added since the last
+ * sync is found, and several or none are told in the live list's own words (metaCreativeState). A refusal built from a stored list could refuse
+ * what Meta's answer would have filled, which the owner ruled out.
+ */
+const storedOne = (found: AttachedLookup) =>
+  found.state === 'read' && found.candidates.length === 1 ? found.candidates[0] : undefined;
+/**
+ * The creative's part of the completion the review makes before it computes the request's identity (`ownState.complete`; the lead's D2 and R1,
+ * 2026-12-01): the Page of a new Page story and the Instagram account of an Instagram post that the request leaves out are the one the ad
+ * account's stored attachments hold, when they hold exactly one (src/attached-candidates.ts), so a value typed and a value found are one request
+ * to the guard against creating twice. It reads and sends nothing, replaces the body with new objects (the caller's own are never changed), and
+ * only chooses: the review's own read of the ad account's list proves the value at prepare and at execute, and applies the one-candidate rule
+ * to Meta's current list where nothing is chosen here. It also keeps the Page's one lead form for the refusal that names it (metaLeadFormToName).
+ */
+export function metaCreativeComplete(p: CompiledRequest, attached: AttachedFor): void {
+  if (!metaCreativeCreate(p)) return;
+  const b = p.body as JsonObject,
+    s = object(b.object_story_spec) ? b.object_story_spec : {},
+    found: string[] = [],
+    stored = new Set<string>();
+  if (leavesPageOut(b)) {
+    const one = storedOne(attached('pages'));
+    if (one) {
+      p.body = {...b, object_story_spec: {...s, page_id: one.id}};
+      found.push(foundAutomatically(pageWhat.label, one));
+      stored.add('page');
+    }
+  } else if (leavesInstagramOut(b)) {
+    const one = storedOne(attached('instagram'));
+    if (one) {
+      p.body = {...b, instagram_user_id: one.id};
+      found.push(foundAutomatically(instagramWhat.label, one));
+      stored.add('instagram');
+    }
+  }
+  if (found.length) {
+    metaStoredFill.set(p, stored);
+    metaIdentityFound.set(p, [...new Set([...(metaIdentityFound.get(p) ?? []), ...found])]);
+  }
+  const form = metaLeadFormToName(p, attached);
+  if (form) metaLeadFormHint.set(p, form);
+}
 export function metaCreativeIdentityReads(p: CompiledRequest) {
   const b = p.body as JsonObject,
     s = b.object_story_spec ?? {},
-    ig = b.instagram_user_id ?? s.instagram_user_id ?? s.instagram_actor_id;
+    ig = b.instagram_user_id ?? s.instagram_user_id ?? s.instagram_actor_id,
+    // An Instagram post whose account the request leaves out is linked to its Page through the same read (r25-auto-meta-snap).
+    link = ig || b.source_instagram_media_id;
   return ['promote_pages', ...(ig ? ['instagram_accounts'] : [])].map(edge => ({
     ...p,
     method: 'GET',
     path: p.path.replace(/adcreatives$/, edge),
     body: undefined,
-    query: {fields: edge === 'promote_pages' && ig ? 'id,instagram_business_account' : 'id', limit: 100},
+    query: {fields: edge === 'promote_pages' && link ? 'id,instagram_business_account' : 'id', limit: 100},
     readOnly: true,
     destructive: false,
     requiresConfirmation: false,
@@ -50,9 +183,9 @@ export async function metaCreativeState(
   authorize: () => Connection,
 ): Promise<JsonObject> {
   const b = p.body as JsonObject,
-    s = b.object_story_spec ?? {},
-    ig = b.instagram_user_id ?? s.instagram_user_id ?? s.instagram_actor_id;
-  let page = s.page_id ?? b.object_story_id?.split('_')[0],
+    s = b.object_story_spec ?? {};
+  let ig = b.instagram_user_id ?? s.instagram_user_id ?? s.instagram_actor_id,
+    page = s.page_id ?? b.object_story_id?.split('_')[0],
     credentialHash: string | undefined;
   const required = [
     'ads_management',
@@ -169,6 +302,28 @@ export async function metaCreativeState(
     return response.data as JsonObject;
   };
   const pages = await list(entries[0]!);
+  // The one-candidate rule on Meta's current answer (r25-auto-meta-snap, owner 2026-12-01; the lead's D2 and R1): an identity the creative needs
+  // and leaves out was taken from the stored attachments before the request's identity was computed (metaCreativeComplete) only when the stored
+  // list held exactly one. For none, several, a kind never read or one whose read did not finish, the list just read is the proof and the
+  // chooser: the value goes into the request as new objects (the caller's own are never changed), so the review's fingerprint, the request it
+  // shows and execute all hold it, and the request's identity is compared again with it (src/write-review.ts), so a typed value and a found one
+  // are one create to the guard. Several refuse with the choice (IDs only, each with the call that sends it), none refuses saying what Meta
+  // lists. Nothing is sent. An optional identity is never added: a creative that names no Instagram account is a choice about where the ad runs.
+  const found: string[] = [],
+    edgePath = (edge: string) => p.path.replace(/adcreatives$/, edge);
+  let accounts: JsonObject[] | undefined;
+  if (leavesPageOut(b)) {
+    page = onlyRow(pages, pageWhat, chooseCall(p, connection.id, 'page'));
+    p.body = {...b, object_story_spec: {...s, page_id: page}};
+    found.push(foundAutomatically(pageWhat.label, {id: page, proof: edgePath('promote_pages')}));
+  }
+  if (leavesInstagramOut(b)) {
+    accounts = await list({...entries[0]!, path: edgePath('instagram_accounts'), query: {fields: 'id', limit: 100}});
+    ig = onlyRow(accounts, instagramWhat, chooseCall(p, connection.id, 'instagram'));
+    p.body = {...(p.body as JsonObject), instagram_user_id: ig};
+    found.push(foundAutomatically(instagramWhat.label, {id: ig, proof: edgePath('instagram_accounts')}));
+  }
+  if (found.length) metaIdentityFound.set(p, [...new Set([...(metaIdentityFound.get(p) ?? []), ...found])]);
   if (!page && ig) {
     const linked = pages.filter(row => row.instagram_business_account?.id === ig);
     if (linked.length !== 1)
@@ -181,7 +336,12 @@ export async function metaCreativeState(
   const selected = pages.find(row => row.id === page);
   if (!selected)
     fail(
-      'The selected advertiser and login cannot promote the supplied Facebook Page.',
+      // A Page taken from the stored attachments that Meta no longer lists is not one the person "supplied" (the lead's D2).
+      metaStoredFill.get(p)?.has('page')
+        ? 'The Facebook Page ' +
+            page +
+            ', taken from this ad account’s attached Pages, is not one Meta lists for it now (its promote_pages list). Sync the login in Connections, or send the Page to use as object_story_spec.page_id.'
+        : 'The selected advertiser and login cannot promote the supplied Facebook Page.',
       'META_CREATIVE_IDENTITY_REQUIRED',
     );
   // The proof of an Instagram identity is the ad account's own instagram_accounts list. A Page's instagram_business_account
@@ -190,12 +350,16 @@ export async function metaCreativeState(
   // returns it: if it names another account the identity is refused, if it is absent the list alone decides.
   let instagramProof: string | undefined;
   if (ig) {
-    const identities = await list(entries[1]!),
+    const identities = accounts ?? (await list(entries[1]!)),
       linked = selected!.instagram_business_account;
     const pageLink = object(linked) && linked.id !== undefined ? String(linked.id) : undefined;
     if (!identities.some(row => row.id === ig) || (pageLink !== undefined && pageLink !== ig))
       fail(
-        'The supplied Instagram identity must be listed for the advertiser (instagram_accounts) and, when Meta returns the Page’s Instagram link, belong to the selected Page.',
+        metaStoredFill.get(p)?.has('instagram') && !identities.some(row => row.id === ig)
+          ? 'The Instagram account ' +
+              ig +
+              ', taken from this ad account’s attached Instagram accounts, is not one Meta lists for it now (its instagram_accounts list). Sync the login in Connections, or send the account to use as instagram_user_id.'
+          : 'The supplied Instagram identity must be listed for the advertiser (instagram_accounts) and, when Meta returns the Page’s Instagram link, belong to the selected Page.',
         'META_CREATIVE_IDENTITY_REQUIRED',
       );
     instagramProof = pageLink === undefined ? 'ad_account_list' : 'ad_account_list_and_page_link';
@@ -227,6 +391,25 @@ export async function metaCreativeState(
   if (!result.complete || result.posts.length !== 1) fail('Meta did not verify the exact existing creative content.');
   // Counters, request metadata, tokens and unrelated identities never enter the hash.
   return {...identity, content: result.posts[0], ...(owned ? {assets: owned} : {})};
+}
+
+/**
+ * The one row of an identity list the ad account's own read returned (r25-auto-meta-snap): its ID. Several refuse with the choice, only
+ * those rows (at most five here, each with the whole call that sends it), none refuses saying what Meta lists. Nothing was sent.
+ */
+function onlyRow(
+  rows: JsonObject[],
+  what: {label: string; code: string; field: string; none: string},
+  nextCall: (id: string) => JsonObject,
+): string {
+  if (rows.length === 1) return String(rows[0]!.id);
+  if (rows.length)
+    throw choiceRefusal(
+      {code: what.code, label: what.label, field: what.field, limit: 5},
+      rows.map(r => ({id: String(r.id)})),
+      nextCall,
+    );
+  throw new MirrorError('META_CREATIVE_IDENTITY_REQUIRED', what.none);
 }
 
 /** Re-throws a failed read with the exact paths it was needed for: same code and details, plus missing_fields. */
@@ -391,7 +574,18 @@ async function metaCreativeAssetState(
       pathsOf('form', forms),
     );
     const absent = forms.filter(id => !rows.some(row => row.id === id));
-    if (absent.length) throw missing('Meta lead form', absent, pathsOf('form', absent));
+    if (absent.length) {
+      // The refusal lists the forms this Page does list, by ID only (r25-auto-meta-snap, the lead's decision M3): a form the stored
+      // attachments gave that the Page no longer lists is refused here, and the form to name is one of these.
+      const refusal = missing('Meta lead form', absent, pathsOf('form', absent));
+      throw new MirrorError(
+        refusal.code,
+        refusal.message,
+        {...refusal.details, page_form_ids: rows.slice(0, 20).map(row => String(row.id))},
+        refusal.status,
+        refusal.retryable,
+      );
+    }
     state.lead_form_ids = [...forms].sort();
   }
   if (elements.length) {

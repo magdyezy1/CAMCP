@@ -63,7 +63,8 @@ import {
 import {metaWriteShapeBefore} from './meta-write-shape.js';
 import type {ReviewStateContext} from './provider-adapter.js';
 import {metaAdSetAudienceChoice} from './meta-contracts.js';
-import {metaCreativeCreate, metaCreativeState} from './meta-creative-state.js';
+import {metaCreativeComplete, metaCreativeCreate, metaCreativeState} from './meta-creative-state.js';
+import {metaOwnBusiness, metaStudyCreateAction} from './meta-split-tests.js';
 import {metaOperation, metaStateReads} from './meta-state-reads.js';
 import {metaCreativeImpact} from './meta-creative-features.js';
 import {canonicalAssetFeedSpec, metaCreativeStoredLinks, metaCreativeStoredName} from './meta-creative-assets.js';
@@ -302,7 +303,15 @@ const metaCompile: CompileHooks = Object.freeze({
   // ad_id "act_123/activities" was sent as /v26.0/act_123%2Factivities, past the checks of the activity read (r25-fr-meta-reads, the
   // review's S3). Only Meta's placeholders are checked here: all 586 are IDs, where Google Ads' patterned ones ({name=customers/*})
   // and the delegated Google tools' reserved ones ({+path}) hold slashes by design.
-  pathValues(values: JsonObject, route: string) {
+  pathValues(values: JsonObject, route: string, action: string) {
+    // A split test that names no business is created on the ad account's own (r25-auto-meta-snap, owner 2026-12-01): the compile cannot
+    // read the account, so the path holds a name for it that the review replaces with the business the account read returns, before it
+    // is fingerprinted (src/meta-split-tests.ts); a study that names its business is as it was, and no other action is touched.
+    if (
+      action === metaStudyCreateAction &&
+      (values.business_id === undefined || values.business_id === null || values.business_id === '')
+    )
+      values.business_id = metaOwnBusiness;
     for (const [, name] of route.matchAll(/\{\+?([^{}=]+)(?:=[^{}]+)?\}/g)) {
       const value = values[name!];
       if (typeof value === 'string' && /[/\\?#]|%2f|%5c|\.\./i.test(value))
@@ -594,6 +603,9 @@ export const metaHooks: ProviderHooks = Object.freeze({
       state: async (plan: CompiledRequest, {store, transport, credentials, actor, access}: ReviewStateContext) => ({
         creative_source: await metaCreativeState(plan, store, transport, credentials, actor, access),
       }),
+      // The Page or Instagram account a creative leaves out, from the account's stored attachments, before the request's identity
+      // (r25-auto-meta-snap, the lead's D2).
+      complete: metaCreativeComplete,
     }),
     parentChecks: metaAdSetAudienceChoice,
     // A creative's shop destination and creative feature choices (src/write-impact.ts).

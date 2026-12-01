@@ -121,6 +121,7 @@ import {storedAccountOf} from './account-metadata.js';
 // named the provider before; the review imports no provider module.
 import {providerHooks} from './provider-hooks.js';
 import {providerById} from './provider-adapters.js';
+import {attachedCandidates} from './attached-candidates.js';
 import type {WriteReviewHooks} from './provider-adapter.js';
 
 /**
@@ -1234,6 +1235,30 @@ export class WriteReviewService {
     if (ended)
       liftSupersede(this.store, actor.tenantId, id, ended.replacement, ended.why, () => this.requeueCheck(actor, id));
   }
+  /**
+   * The request completed from the account's stored attachments, before its identity is computed (r25-auto-meta-snap, the lead's decisions M3,
+   * D2 and R1): a provider that declares `ownState.complete` fills what the request leaves out and exactly one proven attachment of the account
+   * settles (a creative's Page or Instagram account), through the resolver (src/attached-candidates.ts) as this actor sees the account. It
+   * reads and sends nothing, and it only chooses: the review's own state read of the provider still proves the value, at prepare and at
+   * execute, and refuses what the provider no longer lists; where nothing is chosen (none, several, unread, unfinished) that read applies the
+   * rule to the provider's current answer. A connection that cannot be resolved here is left to `access`, which refuses it in its own words.
+   */
+  private completeFromAttachments(actor: Actor, plan: CompiledRequest, connectionId?: string): void {
+    const complete = reviewHooks(plan.gateway)?.ownState?.complete;
+    if (!complete || !plan.accountId) return;
+    let login: Connection;
+    try {
+      login = this.store.resolveConnection(actor, plan.gateway, plan.accountId, connectionId);
+    } catch (e) {
+      if (e instanceof MirrorError) return;
+      throw e;
+    }
+    const connection = login.id,
+      account = String(plan.accountId);
+    complete(plan, (kind, options) =>
+      attachedCandidates(this.store, actor, {connection_id: connection, account_id: account, kind, ...options}),
+    );
+  }
   /** prepare and inspect: the reviewed request, its current state and what executing it needs, frozen as a review. */
   private async prepareReview({input, actor, evidence, origin}: ReviewPreparation): Promise<unknown> {
     if (
@@ -1398,10 +1423,13 @@ export class WriteReviewService {
         arguments: argumentsWith(given, field, value),
       },
     }));
+    // What the account's stored attachments settle in the request (a creative's Page or Instagram account) is part of the request as sent: it goes
+    // in before the identity below, so that a typed value and a found one are one request to the guard against creating twice.
+    this.completeFromAttachments(actor, plan, input.connection_id ?? nativeArgs.connection_id);
     // The caller's request, as sent, before anything could change its body (a provider's deduplication key, the `dedupeBody` below):
     // the guard against creating twice compares the identity stored with each review, never the body of a stored plan
-    // (R2.5 M2, lead re-review 2, merge join 4). It is computed here, before `dedupeBody` sets `plan.body`, and stored as
-    // `request_identity` further down.
+    // (R2.5 M2, lead re-review 2, merge join 4). It is computed here, before `dedupeBody` sets `plan.body`; what the review's own reads
+    // complete in the request afterwards is taken into account below (`settled`), and that is the identity stored as `request_identity`.
     const identity = requestIdentity(plan);
     // R2.5 M2 (L1-09, Q16): a provider that declares `dedupeBody` takes the deduplication key of its own now, from the review's ID,
     // which exists before anything is read. No provider declares it (the lead's review S1-1: TikTok's was removed, because a key
@@ -1428,7 +1456,7 @@ export class WriteReviewService {
           : undefined;
     // A create identical to one that is uncertain or still being sent is not prepared again: it could make a second object.
     // The review it replaces is the one exception, and one that completed in the last ten minutes only warns (R2.5 M2, L5-06).
-    const earlier = createsObjects(plan) ? earlierCreates(this.store, actor, plan, identity, [supersedes]) : undefined;
+    let earlier = createsObjects(plan) ? earlierCreates(this.store, actor, plan, identity, [supersedes]) : undefined;
     if (earlier?.unresolved.length) refuseRepeatedCreate(earlier.unresolved);
     if (input.provider_check === true && !providerValidationRequest(plan))
       fail('INVALID_ARGUMENT', 'provider_check is available for ' + providerValidationScope + '.', {
@@ -1439,6 +1467,21 @@ export class WriteReviewService {
     const reads = snapshotPlans(plan, this.registry),
       state = await this.state(actor, plan, c.id, reads, true);
     familyOf(plan)?.stateChecks?.(plan, state, true);
+    // The request as it will be sent (r25-auto-meta-snap, the lead's D2, the owner's floor of no duplicate writes): what the review's own reads
+    // filled in after the identity above (a Page or an Instagram account from the live list, a split test's business, a catalog's
+    // organization) is part of it, so a value typed and a value found are one create to the guard, whichever was prepared first. The guard
+    // is asked again with that identity, and it is the one stored. A provider that declares dedupeBody has a key in its body that differs
+    // for every review: it keeps the identity it had.
+    const settled = earlier && !deduped ? requestIdentity(plan) : identity;
+    if (earlier && settled !== identity) {
+      const again = earlierCreates(this.store, actor, plan, settled, [supersedes]);
+      if (again.unresolved.length) refuseRepeatedCreate(again.unresolved);
+      const known = new Set(earlier.completed.map(twin => twin.id));
+      earlier = {
+        unresolved: [],
+        completed: [...earlier.completed, ...again.completed.filter(twin => !known.has(twin.id))],
+      };
+    }
     // r25-fr-gleft L2: a removal of what the provider already removed prepares nothing, as a build whose targets already have the tree does (src/service.ts
     // groupBuild). Only a call of a person or client (a plan's step or a group's part keeps its review), and never a replacement of an uncertain review.
     if (
@@ -1587,9 +1630,10 @@ export class WriteReviewService {
       created_at: Date.now(),
       connection_id: c.id,
       plan,
-      // The identity of the caller's request, taken before anything could change the plan's body: what the guard against creating
-      // twice compares, for this review and for the later ones (src/write-duplicates.ts `identityOf`; lead re-review 2, merge join 4).
-      request_identity: identity,
+      // The identity of the caller's request, taken before anything could change the plan's body (a provider's deduplication key), and
+      // of what the review's own reads completed in it (`settled`): what the guard against creating twice compares, for this review and
+      // for the later ones (src/write-duplicates.ts `identityOf`; lead re-review 2, merge join 4; the lead's D2).
+      request_identity: settled,
       reads,
       state,
       state_hash: stateHash,

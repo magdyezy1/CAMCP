@@ -273,6 +273,9 @@ export function metaCreativeImpact(plan: CompiledRequest, state: unknown[] = [])
                 : ' is listed for this ad account; Meta did not return the Page’s Instagram link.'),
           }
         : {}),
+      // An identity the review took from the ad account's own attachments or list because the request left it out (r25-auto-meta-snap):
+      // each as AMCP's sentence, naming the ID only. A lead form is never taken: it would change what the creative is.
+      ...(metaIdentityFound.has(plan) ? {found_automatically: metaIdentityFound.get(plan)} : {}),
       // sponsorship_info shows another brand on the ad: the review says whose (r25-meta-creative-coverage addendum).
       ...(sponsor ? {sponsor: 'Sponsor shown on the ad: ' + sponsor} : {}),
       // image_template_id: no read of a template exists; Meta itself refuses one that is not the product set's catalog's.
@@ -368,8 +371,45 @@ export function metaCreativeFeaturesObserved(expected: JsonObject, actual: unkno
 // keeps the contract's fields, destination and changelog that src/provider-contracts.ts states) so that the shared
 // module imports no Meta module; Meta's write shape and preflight call it.
 const numeric = (v: unknown) => typeof v === 'string' && /^[1-9][0-9]*$/.test(v);
-/** Separate existing Instagram media from Facebook post IDs; never invent an identity. `path` names the Graph version. */
-export function validateMetaCreative(body: JsonObject, path?: string) {
+/**
+ * The identities a creative's review filled in from the ad account's own attachments and live lists (r25-auto-meta-snap): the sentences the
+ * review shows ("<label> <id>, found automatically: <the read>", the ID only: a name is the platform's text), kept by the plan object of that
+ * prepare and never in the review's state, which is read again at execute with the value already in the request and must be the same.
+ */
+export const metaIdentityFound = new WeakMap<object, string[]>();
+/** What a plan's review took from the stored attachments rather than the live list (`page`, `instagram`): a stale one is refused in words that say so. */
+export const metaStoredFill = new WeakMap<object, Set<string>>();
+/**
+ * The one active lead form of a story's Page, kept by the plan of that prepare (r25-auto-meta-snap, the lead's D1, 2026-12-01). It is named in
+ * the refusal of a link story that has no destination and asks for a lead form without naming one, never put into the request: naming a form
+ * makes the creative a lead ad, which is the person's choice.
+ */
+export const metaLeadFormHint = new WeakMap<object, string>();
+/** That refusal with the form named (ID only), when the review found one; any other refusal as it was. */
+export function withLeadFormHint(plan: object, error: unknown): unknown {
+  const form = metaLeadFormHint.get(plan);
+  if (!form || !(error instanceof MirrorError) || error.code !== 'CREATIVE_INPUT_REQUIRED') return error;
+  const missing = error.details.missing_fields;
+  if (!Array.isArray(missing) || !missing.includes('object_story_spec.link_data.link')) return error;
+  return new MirrorError(
+    error.code,
+    error.message +
+      ' This Page has one active lead form, ' +
+      form +
+      ': send it as call_to_action.value.lead_gen_form_id to make a lead ad.',
+    {...error.details, lead_form_id: form},
+    error.status,
+    error.retryable,
+  );
+}
+/**
+ * Separate existing Instagram media from Facebook post IDs; never invent an identity. `path` names the Graph version.
+ * `fillFromReview` is for the reviewed write (src/meta-write-shape.ts) alone: a Page story that leaves its Page out, and an
+ * Instagram post that leaves its Instagram account out, pass this offline check because the review reads the ad account's own list
+ * of each and takes the one it lists or refuses (src/meta-creative-state.ts); a creative is never prepared without a verified identity.
+ * A plan step's contract check (src/meta-preflight.ts) reads nothing of the account, so it keeps refusing both.
+ */
+export function validateMetaCreative(body: JsonObject, path?: string, fillFromReview = false) {
   const supported = metaCreativeFields;
   const unsupported = Object.keys(body).filter(key => !supported.includes(key));
   if (unsupported.length)
@@ -454,7 +494,8 @@ export function validateMetaCreative(body: JsonObject, path?: string) {
     );
   if (body.source_instagram_media_id !== undefined) {
     if (!numeric(body.source_instagram_media_id)) missing.push('source_instagram_media_id');
-    if (!numeric(body.instagram_user_id)) missing.push('instagram_user_id');
+    if (!numeric(body.instagram_user_id) && !(fillFromReview && body.instagram_user_id === undefined))
+      missing.push('instagram_user_id');
     if (body.object_story_id || Object.keys(story).length)
       throw new MirrorError(
         'CREATIVE_IDENTITY_CONFLICT',
@@ -468,7 +509,8 @@ export function validateMetaCreative(body: JsonObject, path?: string) {
       (typeof body.object_story_id !== 'string' || !/^[1-9][0-9]*_[1-9][0-9]*$/.test(body.object_story_id))
     )
       missing.push('object_story_id (Facebook pageId_postId)');
-    if (Object.keys(story).length && !numeric(story.page_id)) missing.push('object_story_spec.page_id');
+    if (Object.keys(story).length && !numeric(story.page_id) && !(fillFromReview && story.page_id === undefined))
+      missing.push('object_story_spec.page_id');
     if (story.link_data && !story.link_data.link) missing.push('object_story_spec.link_data.link');
   }
   if (missing.length)

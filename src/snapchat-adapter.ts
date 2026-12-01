@@ -30,7 +30,7 @@ import {errorObject, errorToken} from './provider-error-core.js';
 import {normalizeAccount} from './account-id.js';
 import {authorizeSnapCatalogComparisonRead, snapCompareMarker} from './snapchat-catalog-reads.js';
 import {snapchatRejectionIsNonApplied} from './snapchat-write-rejection.js';
-import {snapCatalogCreated} from './snapchat-catalogs.js';
+import {snapCatalogCreated, snapCatalogWriteActions, snapOwnOrganization} from './snapchat-catalogs.js';
 import {snapProductFeedCreated} from './snapchat-product-feeds.js';
 import {snapProductSetCreated} from './snapchat-product-sets.js';
 import type {CreatedLookupContext} from './provider-adapter.js';
@@ -376,7 +376,19 @@ export const snapchatHooks: ProviderHooks = Object.freeze({
       ? Object.freeze(['creative_preview_link'])
       : [],
   // Wave 4c (transport and catalog): its targeting insight and forecast POSTs are planned as reviewed reads.
-  compile: Object.freeze({afterJob: snapchatPlanningPlan}),
+  compile: Object.freeze({
+    afterJob: snapchatPlanningPlan,
+    // A catalog write that names no organization is made in the ad account's own (r25-auto-meta-snap, owner 2026-12-01): the compile cannot
+    // read the account, so the path holds a name for it that the review replaces with the organization the account read returns, before the
+    // review is fingerprinted (src/snapchat-catalogs.ts); a write that names its organization is as it was.
+    pathValues(values: JsonObject, _route: string, action: string) {
+      if (
+        snapCatalogWriteActions.includes(action) &&
+        (values.organization_id === undefined || values.organization_id === null || values.organization_id === '')
+      )
+        values.organization_id = snapOwnOrganization;
+    },
+  }),
   contracts: snapchatContracts,
   // A token renewal names the callback registered with its OAuth app, which the login must have recorded.
   refresh: Object.freeze({

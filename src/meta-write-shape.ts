@@ -7,7 +7,7 @@
  * every string literal of a Meta module as a name AMCP may send, and accepts this one name in this module only because
  * it checks that the write-shape stage refuses a Meta write that carries it.
  */
-import {validateMetaCreative} from './meta-creative-features.js';
+import {validateMetaCreative, withLeadFormHint} from './meta-creative-features.js';
 import type {CompiledRequest, JsonObject} from './types.js';
 import {fail} from './write-common.js';
 
@@ -15,7 +15,14 @@ import {fail} from './write-common.js';
 export function metaWriteShapeBefore(plan: CompiledRequest, body: JsonObject): void {
   const route = plan.path,
     method = plan.method;
-  if (route.endsWith('/adcreatives')) validateMetaCreative(body, route);
+  // The review takes the one Page (or Instagram account) the ad account lists for a creative that leaves it out (r25-auto-meta-snap), and
+  // names the Page's one lead form in the refusal of a link story with no destination that asks for one (the lead's D1).
+  if (route.endsWith('/adcreatives'))
+    try {
+      validateMetaCreative(body, route, true);
+    } catch (e) {
+      throw withLeadFormHint(plan, e);
+    }
   if (body.budget_schedule_specs !== undefined)
     fail(
       'WRITE_CONTRACT_UNAVAILABLE',
