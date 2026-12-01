@@ -107,7 +107,13 @@ const platform = (connection = {}) => ({
           assets: [
             {id: '111', kind: 'ad_accounts', name: 'Selected account', source: 'vendor'},
             {id: '222', kind: 'ad_accounts', name: 'Known account', source: 'vendor'},
-            {id: '333', kind: 'ad_accounts', name: 'Account found by a refresh', source: 'vendor', foundAt: 1764547200000},
+            {
+              id: '333',
+              kind: 'ad_accounts',
+              name: 'Account found by a refresh',
+              source: 'vendor',
+              foundAt: 1764547200000,
+            },
             {id: '444', kind: 'ad_accounts', name: 'Selected and found', source: 'vendor', foundAt: 1764547200000},
           ],
         },

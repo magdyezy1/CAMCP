@@ -32,6 +32,8 @@ const key = Buffer.alloc(32, 74).toString('base64'),
   password = 'synthetic-auto-fresh-owner',
   hour = 3600000,
   owner = {tenantId: 'local', userId: 'workspace-admin', role: 'admin'},
+  // The person who calls the MCP tools: an administrator of the same workspace.
+  caller = {tenantId: 'local', userId: 'owner', role: 'admin'},
   json = (value, status = 200) =>
     new Response(JSON.stringify(value), {status, headers: {'Content-Type': 'application/json'}});
 const account = id => ({id: 'act_' + id, account_id: id, name: 'Account ' + id, currency: 'USD'});
@@ -201,7 +203,18 @@ test('the refresh is the readiness rule applied to the kinds the attach run keep
     doc = (...times) => ({groups: times.map((checkedAt, i) => ({kind: kinds[i] ?? 'other', checkedAt}))});
   // The oldest group of the kept kinds decides; a kind it does not keep is not looked at.
   assert.equal(oldestRead(doc(at, at - 5 * hour), kinds), at - 5 * hour);
-  assert.equal(oldestRead({groups: [{kind: 'pixels', checkedAt: at}, {kind: 'folders', checkedAt: 1}]}, kinds), at);
+  assert.equal(
+    oldestRead(
+      {
+        groups: [
+          {kind: 'pixels', checkedAt: at},
+          {kind: 'folders', checkedAt: 1},
+        ],
+      },
+      kinds,
+    ),
+    at,
+  );
   // A group with no time reads as never; a login with none of the kinds, or no document, is no refresh's to read.
   assert.equal(oldestRead({groups: [{kind: 'pixels'}]}, kinds), 0);
   assert.equal(oldestRead({groups: [{kind: 'folders', checkedAt: 1}]}, kinds), null);
@@ -420,7 +433,8 @@ test('a member’s view starts the refresh of the whole login as the system, and
     assert.equal(s.count('/act_222/adspixels'), before222 + 1);
     for (const path of ['/api/connections/' + id, '/api/platforms']) {
       const later = JSON.stringify(await (await s.get(path, cookie)).json());
-      for (const other of ['pixel-222', 'act_222', 'Account 222', '"222"']) assert.ok(!later.includes(other), path + other);
+      for (const other of ['pixel-222', 'act_222', 'Account 222', '"222"'])
+        assert.ok(!later.includes(other), path + other);
       assert.ok(later.includes('pixel-111'), path);
     }
     const admin = await (await s.get('/api/connections/' + id)).json();
@@ -429,6 +443,62 @@ test('a member’s view starts the refresh of the whole login as the system, and
         .assets.map(a => a.id)
         .sort(),
       ['pixel-111', 'pixel-222'],
+    );
+    // The platform list a member opens starts the same run, once the six hours have passed, and answers the same way.
+    s.age(id);
+    s.setAttempt(id, Date.now() - 7 * hour);
+    const listed222 = s.count('/act_222/adspixels'),
+      list = JSON.stringify(await (await s.get('/api/platforms', cookie)).json());
+    for (const other of ['pixel-222', 'act_222', 'Account 222', '"222"']) assert.ok(!list.includes(other), other);
+    await s.idle();
+    assert.equal(s.count('/act_222/adspixels'), listed222 + 1, 'the member’s platform list started the system’s run');
+    // The run is the system's own: the audit names it automatic, and no member took part in it.
+    const runs = s.store
+      .audit('local', 1000)
+      .map(r => JSON.parse(r.event))
+      .filter(e => e.event === 'website_asset_sync' && e.automatic === true && e.kinds.length === 1);
+    assert.equal(runs.length, 2, 'the account listings of the two refreshes (the connect’s was a manual sync)');
+  } finally {
+    await s.close();
+  }
+});
+
+test('refreshedAt tells a limited member nothing they were not given: the oldest read time of the groups they hold, the login’s own', async () => {
+  const s = await site();
+  try {
+    const id = await s.connect(),
+      cookie = await s.member(id, '111'),
+      kinds = refreshKinds(platform('meta'));
+    // Data of the other account moves on its own: a pixel only 222 has is re-read a day after everything else.
+    const doc = s.stored(id),
+      at = Date.now();
+    s.store.putDocument('local', 'website_assets', id, {
+      ...doc,
+      groups: doc.groups.map(g => ({
+        ...g,
+        checkedAt: at - 3 * hour,
+        assets:
+          g.kind === 'pixels' ? g.assets.map(a => (a.parentId === '222' ? {...a, proofReadAt: at} : a)) : g.assets,
+      })),
+    });
+    for (const path of ['/api/connections/' + id, '/api/platforms']) {
+      const answer = await (await s.get(path, cookie)).json(),
+        view = path === '/api/platforms' ? answer.platforms.find(p => p.id === 'meta').connections[0] : answer,
+        admin = path === '/api/platforms' ? null : await (await s.get(path)).json();
+      // It is a login-level time, the minimum of the group times the member's own answer already carries.
+      assert.equal(view.refreshedAt, at - 3 * hour, path);
+      assert.equal(view.refreshedAt, oldestRead({groups: view.groups}, kinds), path);
+      if (admin) assert.equal(admin.refreshedAt, view.refreshedAt, path);
+      // Nothing in the member’s answer is another account’s, and the account the member does not hold changes no time in it.
+      const text = JSON.stringify(view);
+      for (const other of ['pixel-222', 'act_222', 'Account 222', '"222"'])
+        assert.ok(!text.includes(other), path + other);
+    }
+    // A group the member holds nothing in still has its time, because a refresh reads every kind for every account.
+    const view = await (await s.get('/api/connections/' + id, cookie)).json();
+    assert.deepEqual(
+      view.groups.filter(g => kinds.includes(g.kind)).map(g => g.kind),
+      kinds,
     );
   } finally {
     await s.close();
@@ -441,13 +511,18 @@ test('an MCP readiness check of attached assets, and the account-metadata resolv
     const id = await s.connect();
     await s.select(id, '111');
     const check = async (requirements = {assets: [{kind: 'pixels', id: 'pixel-111'}]}) =>
-      (await s.service.call('amcp_workspace', {action: 'check', connection_id: id, account_id: '111', requirements}, owner))
-        .data.checks.find(c => c.key === 'asset:pixels:pixel-111')?.status;
+      (
+        await s.service.call(
+          'amcp_workspace',
+          {action: 'check', connection_id: id, account_id: '111', requirements},
+          caller,
+        )
+      ).data.checks.find(c => c.key === 'asset:pixels:pixel-111')?.status;
     assert.equal(await check(), 'passed');
     // A day on, the 24-hour rule no longer passes the pixel; the check says so at once, and the refresh it started fixes that.
     s.age(id);
     const reads = s.calls.length;
-    await s.service.call('amcp_workspace', {action: 'check', connection_id: id, account_id: '111'}, owner);
+    await s.service.call('amcp_workspace', {action: 'check', connection_id: id, account_id: '111'}, caller);
     await s.idle();
     assert.equal(s.calls.length, reads, 'a check that names no asset reads none and refreshes nothing');
     assert.equal(await check(), 'unknown');
@@ -480,7 +555,11 @@ test('nothing is refreshed for a login nobody has synced, a platform the attach 
       writeAccounts: [],
     };
     // A login an operator provisioned and no one has synced has no stored discovery: its first sync is a person's.
-    s.store.putConnection(owner, {...kept, id: 'provisioned', gateway: 'meta_native_action'}, {accessToken: 'synthetic'});
+    s.store.putConnection(
+      owner,
+      {...kept, id: 'provisioned', gateway: 'meta_native_action'},
+      {accessToken: 'synthetic'},
+    );
     // A Sheets login has no attached kinds, however old its listing.
     s.store.putConnection(
       owner,
@@ -501,8 +580,13 @@ test('nothing is refreshed for a login nobody has synced, a platform the attach 
     // The check of the provisioned login's assets starts nothing either.
     const refused = await s.service.call(
       'amcp_workspace',
-      {action: 'check', connection_id: 'provisioned', account_id: '111', requirements: {assets: [{kind: 'pixels', id: 'x'}]}},
-      owner,
+      {
+        action: 'check',
+        connection_id: 'provisioned',
+        account_id: '111',
+        requirements: {assets: [{kind: 'pixels', id: 'x'}]},
+      },
+      caller,
     );
     assert.equal(refused.success, true);
     await s.idle();
@@ -524,7 +608,14 @@ test('no more than a few refreshes run at once: the login the limit leaves out i
         {accessToken: 'synthetic'},
       );
       s.store.putDocument('local', 'website_assets', id, {
-        groups: [{kind: 'ad_accounts', complete: true, checkedAt: 1, assets: [{...account('111'), id: '111', kind: 'ad_accounts', source: 'vendor'}]}],
+        groups: [
+          {
+            kind: 'ad_accounts',
+            complete: true,
+            checkedAt: 1,
+            assets: [{...account('111'), id: '111', kind: 'ad_accounts', source: 'vendor'}],
+          },
+        ],
         selected: ['ad_accounts:111'],
         lastSync: 1,
       });

@@ -45,7 +45,9 @@ function fixture({heal = true} = {}) {
       });
       if (customer)
         return Response.json({results: [{customer: {id: customer[1], currencyCode: 'USD', timeZone: 'UTC'}}]});
-      return Response.json({Account: {Id: 123, CurrencyCode: 'USD', TimeZone: 'UTC'}});
+      // Microsoft's account read names the account it was asked for.
+      const asked = JSON.parse(String(init?.body ?? '{}')).AccountId;
+      return Response.json({Account: {Id: Number(asked ?? 123), CurrencyCode: 'USD', TimeZone: 'UTC'}});
     },
     async () => {},
   );
@@ -76,7 +78,11 @@ function fixture({heal = true} = {}) {
     });
   const stored = id => store.listConnections(tenantId).find(c => c.id === id);
   const readiness = async (id, account) => {
-    const r = await service.call('amcp_workspace', {action: 'check', connection_id: id, account_id: account, live: true}, admin);
+    const r = await service.call(
+      'amcp_workspace',
+      {action: 'check', connection_id: id, account_id: account, live: true},
+      admin,
+    );
     assert.equal(r.success, true, JSON.stringify(r).slice(0, 800));
     return r.data.checks.find(c => c.key === 'provider_read');
   };
@@ -134,7 +140,10 @@ test('Google Ads: the same call is still refused, with nothing sent, where the s
     assert.equal(read.code, 'GOOGLE_LOGIN_CUSTOMER_UNMAPPED');
     assert.equal(f.sent.length, 0);
     assert.deepEqual(f.stored('g').accountLoginCustomers, {101: '100'});
-    f.discovered('g', [{id: '101', loginCustomerId: '100'}, {id: '201', loginCustomerId: '200', source: 'configured_binding'}]);
+    f.discovered('g', [
+      {id: '101', loginCustomerId: '100'},
+      {id: '201', loginCustomerId: '200', source: 'configured_binding'},
+    ]);
     assert.equal((await f.readiness('g', '201')).code, 'GOOGLE_LOGIN_CUSTOMER_UNMAPPED');
     // No stored discovery at all: the same refusal.
     f.store.deleteDocument(tenantId, 'website_assets', 'g');
@@ -188,7 +197,11 @@ test('Google Ads: a member limited to one account has it healed on the login as 
       bindings: [{gateway: google, connection_id: 'g', account_id: '201'}],
     });
     const member = {tenantId, userId: 'member', role: 'operator', accessSetId: set.id};
-    const r = await f.service.call('amcp_workspace', {action: 'check', connection_id: 'g', account_id: '201', live: true}, member);
+    const r = await f.service.call(
+      'amcp_workspace',
+      {action: 'check', connection_id: 'g', account_id: '201', live: true},
+      member,
+    );
     assert.equal(r.success, true, JSON.stringify(r).slice(0, 800));
     assert.equal(r.data.checks.find(c => c.key === 'provider_read').status, 'passed');
     assert.equal(f.sent.at(-1).login, '200');
@@ -259,6 +272,26 @@ test('Microsoft: still refused, nothing sent, where the stored discovery names n
   }
 });
 
+test('Microsoft: a readiness check authorizes the login the store resolves, so an unrouted account is healed there, and still refused where nothing is stored', async () => {
+  const f = fixture();
+  try {
+    f.login('ms', microsoft, ['123', '456'], {accountCustomers: {}});
+    f.discovered('ms', [{id: '123', parentId: '900'}]);
+    const read = await f.readiness('ms', '123');
+    assert.equal(read.status, 'passed', JSON.stringify(read));
+    assert.deepEqual([f.sent.at(-1).customer, f.sent.at(-1).account], ['900', '123']);
+    assert.deepEqual(f.stored('ms').accountCustomers, {123: '900'});
+    // Nothing is stored for 456: the same refusal as before, with nothing sent.
+    const sent = f.sent.length,
+      refused = await f.readiness('ms', '456');
+    assert.equal(refused.status, 'blocked');
+    assert.equal(refused.code, 'MICROSOFT_CUSTOMER_REQUIRED');
+    assert.equal(f.sent.length, sent);
+  } finally {
+    f.close();
+  }
+});
+
 test('the heal reads each route with the provider’s own login step, and every entry point installs it', () => {
   // The heal is the function a selection and a sync use, so the three can never disagree about what a route is.
   const assets = [
@@ -270,9 +303,12 @@ test('the heal reads each route with the provider’s own login step, and every 
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'amcp-route-heal-'));
   let runtime;
   try {
-    runtime = createRuntime(loadConfig({MIRROR_MASTER_KEY: key, MIRROR_DB: path.join(directory, 'm.sqlite')}, 'stdio'), {
-      log: () => {},
-    });
+    runtime = createRuntime(
+      loadConfig({MIRROR_MASTER_KEY: key, MIRROR_DB: path.join(directory, 'm.sqlite')}, 'stdio'),
+      {
+        log: () => {},
+      },
+    );
     assert.equal(typeof runtime.store.routeHeal, 'function');
     runtime.store.putConnection(
       admin,
@@ -280,7 +316,14 @@ test('the heal reads each route with the provider’s own login step, and every 
       {accessToken: 'synthetic', developerToken: 'synthetic'},
     );
     runtime.store.putDocument(tenantId, 'website_assets', 'ms', {
-      groups: [{kind: 'ad_accounts', complete: true, checkedAt: 1, assets: [{id: '123', kind: 'ad_accounts', name: 'a', parentId: '900', source: 'vendor'}]}],
+      groups: [
+        {
+          kind: 'ad_accounts',
+          complete: true,
+          checkedAt: 1,
+          assets: [{id: '123', kind: 'ad_accounts', name: 'a', parentId: '900', source: 'vendor'}],
+        },
+      ],
       selected: [],
       lastSync: 1,
     });

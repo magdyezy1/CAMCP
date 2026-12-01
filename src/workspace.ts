@@ -862,7 +862,10 @@ export class WorkspaceService {
         const p = readinessPlan(c.gateway, id);
         // The connection the store resolves, not the one listed: a selected account whose route was never recorded has the route its
         // stored discovery names by now (r25-auto-fresh), and a provider's resource scope (Microsoft's parent customer) reads it.
-        new ScopeGuard(this.registry, this.store).authorize(p, this.store.resolveConnection(actor, c.gateway, id, c.id));
+        new ScopeGuard(this.registry, this.store).authorize(
+          p,
+          this.store.resolveConnection(actor, c.gateway, id, c.id),
+        );
         const auth = await this.credentials.get(c);
         this.store.assertActorActive(actor);
         const current = this.store.resolveConnection(actor, c.gateway, id, c.id),
