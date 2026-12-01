@@ -1616,6 +1616,8 @@ export class MirrorService {
           },
         },
       }),
+      // The connection was resolved for this actor above: a member limited to one client sees that client's accounts, not the login's.
+      visible: () => connection.accounts,
     });
   }
   /**

@@ -276,6 +276,7 @@ const centerRead = (read: CompiledRequest, mark: Partial<CompiledRequest>, path:
     tiktokCatalogAssignment: undefined,
     tiktokAssignmentRead: undefined,
     tiktokBcMembershipRead: undefined,
+    tiktokBcOwn: undefined,
     ...mark,
   } as Partial<CompiledRequest>);
 /**
@@ -431,7 +432,10 @@ export async function verifyTiktokAssignment(
   return new Set(assigned.ids.filter(id => !held.has(id))).size;
 }
 
-/** The provider reads one automatic Business Center search makes at most: the login's list and each Business Center's pages. */
+/**
+ * The provider reads one automatic Business Center search makes at most: the login's list and each Business Center's pages. (The
+ * proof of a Business Center-wide read adds the ten pages of that Business Center's advertiser list, and no more.)
+ */
 export const tiktokResolutionReads = 40;
 /** The one catalog route that takes no Business Center (captured 2026-12-01: tiktok_catalog_location_currency_get lists no required field). */
 const catalogRouteWithoutBc = '/v1.3/catalog/location_currency/get/';
@@ -450,7 +454,6 @@ function centerName(v: unknown): string | undefined {
   const name = typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '';
   return name && name.length <= 80 && !/[\u0000-\u001f\u007f]/.test(name) ? name : undefined;
 }
-const centerShown = (c: {id: string; name?: string}) => (c.name ? c.name + ' (' + c.id + ')' : c.id);
 /** `ids` of one page of the login's Business Centers, remembering each one's name (`bcIds` reads the same rows). */
 function centersWithNames(names: Map<string, string>): (data: unknown) => string[] | undefined {
   return data => {
@@ -475,14 +478,18 @@ function centersWithNames(names: Map<string, string>): (data: unknown) => string
  * pass of at most ten pages), then each one's advertisers (`/v1.3/bc/asset/get/`, asset_type ADVERTISER) and, when the request names
  * a catalog, the catalogs of those that list the advertiser (asset_type CATALOG). Exactly one candidate is filled in (`plan.query` or
  * `plan.body` gets `bc_id`); two or more are refused for the caller to choose from (BUSINESS_CENTER_CHOICE_REQUIRED, with only those
- * candidates and a `next_call`); none is refused with the reason (an API limit: TikTok has no call that adds a user to a Business
- * Center). A Business Center whose list was not read to its end and does not show the advertiser is unknown: with fewer than two
- * candidates AMCP cannot tell, so it asks for the `bc_id` (ASSET_SYNC_LIMIT). A stored attachment is never consulted: it could only
- * add a candidate that this search finds anyway, and trusting it to skip a read could hide one.
+ * candidates, each with its own call, and no call that chooses); none is refused with the reason (an API limit: TikTok has no call that
+ * adds a user to a Business Center). A Business Center whose list was not read to its end and does not show the advertiser is unknown:
+ * with fewer than two candidates AMCP cannot tell, so it asks for the `bc_id` (ASSET_SYNC_LIMIT). A stored attachment is never
+ * consulted: it could only add a candidate that this search finds anyway, and trusting it to skip a read could hide one.
  *
- * It decides nothing about access: the filled `bc_id` goes through the unchanged checks (`authorizeTiktokCatalog`): a create needs the
- * Business Center to list the advertiser (re-read at every read of its review), an existing catalog its binding or assignment.
- * Only booleans come out of the lists it reads: no other advertiser or catalog is ever returned, stored or named.
+ * It decides nothing about access, with one exception it proves rather than assumes (below): the filled `bc_id` goes through the
+ * unchanged checks (`authorizeTiktokCatalog`): a create needs the Business Center to list the advertiser (re-read at every read of its
+ * review), an existing catalog its binding or assignment. The exception is a read of the Business Center's whole catalog list, which
+ * the scope check admits (`tiktokBcOwn`) when the search has just read the Business Center's advertiser list to its end and found
+ * only advertisers this actor sees on the login: then no catalog in it can be another client's.
+ * Only booleans come out of the lists it reads: no other advertiser or catalog is ever returned, stored or named. A Business Center's
+ * name is its own text: it appears at `business_center.name` of the answer and in no sentence of AMCP's.
  */
 export async function resolveTiktokBusinessCenter(
   plan: CompiledRequest,
@@ -574,12 +581,18 @@ export async function resolveTiktokBusinessCenter(
       'BUSINESS_CENTER_CHOICE_REQUIRED',
       'Advertiser ' +
         advertiser +
-        (catalog === undefined ? '' : ' and catalog ' + catalog) +
-        ' are listed by more than one Business Center of this login: ' +
+        (catalog === undefined ? ' is' : ' and catalog ' + catalog + ' are') +
+        ' listed by more than one Business Center of this login: ' +
         // Their IDs only: a name is the Business Center's own text, and stays in details.candidates, which the answer marks as theirs.
         candidates.map(c => c.id).join(', ') +
-        '. Name the one this request is for (bc_id).',
-      {...details, field: 'bc_id', candidates, next_call: stage.callWith('bc_id', candidates[0]!.id)},
+        '. Ask the user which one this request is for, then name it (bc_id). details.candidates holds the call for each; none is chosen for you.',
+      // One call for each candidate and no `next_call` of its own: an agent that follows the refusal's call must not pick a Business
+      // Center nobody chose (an agency's Business Centers list the same advertiser).
+      {
+        ...details,
+        field: 'bc_id',
+        candidates: candidates.map(c => ({...c, next_call: stage.callWith('bc_id', c.id)})),
+      },
       400,
     );
   if (unknown.length)
@@ -608,16 +621,45 @@ export async function resolveTiktokBusinessCenter(
   }
   if ((plan.method === 'GET' ? plan.query : (plan.body as JsonObject)).bc_id !== chosen.id)
     denied('This request cannot be completed with the Business Center AMCP found.', details);
+  // A read of the Business Center's whole catalog list (no catalog named) shows every catalog of it. It is admitted only when nothing
+  // in the Business Center can be another client's: TikTok's advertiser list of it, read to its end (the ten pages), holds no
+  // advertiser this actor does not see on the login (not merely the login's own: a member limited to one client sees that one). This
+  // read is the search's own, re-made at every such read; a partial list, one foreign advertiser or an unreadable answer keeps the
+  // refusal of the scope check, which says where the advertiser's catalogs are shown. It is not counted in `tiktokResolutionReads`.
+  let whole = false;
+  if (plan.method === 'GET' && catalog === undefined) {
+    const sees = new Set(stage.visible()),
+      all = await readIds(
+        plan,
+        reader,
+        mark('advertisers'),
+        bcAssetPath,
+        page => ({bc_id: chosen.id, asset_type: 'ADVERTISER', page, page_size: tiktokPageCap.bcAssetGet}),
+        bcAdvertisers,
+      );
+    if (all?.complete && all.ids.every(id => sees.has(id))) {
+      try {
+        plan.tiktokBcOwn = {bc_id: chosen.id};
+      } catch {
+        /* A frozen plan keeps the refusal. */
+      }
+      whole = plan.tiktokBcOwn?.bc_id === chosen.id;
+    }
+  }
+  // Business Center names are the Business Center's own text: the sentence names its ID only, and the name stays in `business_center`.
   return {
     business_center: chosen,
     advertiser_id: advertiser,
     ...(catalog === undefined ? {} : {catalog_id: catalog}),
     message:
       'Business Center ' +
-      centerShown(chosen) +
+      chosen.id +
       ', found automatically: it lists this advertiser' +
       (catalog === undefined ? '' : ' and this catalog') +
-      '.',
+      '.' +
+      (whole
+        ? ' TikTok’s advertiser list of it holds only advertisers you can see, so its whole catalog list is read.'
+        : ''),
   };
 }
 /**
@@ -695,13 +737,18 @@ export function authorizeTiktokCatalog(
   // create and the state read of its own review are admitted this way (the read carries the create's mark); the mark makes
   // every read of the review re-read the Business Center's advertiser list first (`verifyTiktokAssignment`).
   if (!how && catalog === undefined && a?.catalog_id === undefined && membershipAdmits(p, read, bc)) return true;
+  // A native read of a Business Center's whole catalog list that the automatic search found the Business Center of, and proved to hold
+  // no advertiser this actor does not see (`resolveTiktokBusinessCenter`, which marks it just before this check): nothing in the list
+  // can be another client's, so no binding is needed (r25-tiktok-bc-auto, R4). The mark names the one Business Center, and the search
+  // re-reads the advertiser list at every such read.
+  if (!how && read && catalog === undefined && a?.catalog_id === undefined && p.tiktokBcOwn?.bc_id === bc) return true;
   // Where TikTok gives no proof the refusal says what it lacks. The binding panel is an optional override for administrators, never
   // the way in: a create, and a catalog TikTok assigns to the advertiser, need none (r25-tiktok-bc-auto, item 3).
   if (!how)
     denied(
       catalog === undefined
         ? read
-          ? 'AMCP lists a Business Center’s catalogs only where an administrator bound it: that list also shows other advertisers’ catalogs, and TikTok cannot filter it to this advertiser. Name a catalog (catalog_id) that TikTok assigns to this advertiser instead; an administrator may also bind the Business Center on the website as an optional override.'
+          ? 'AMCP lists a Business Center’s whole catalog list only for a Business Center it found itself (name the advertiser and leave bc_id out) whose advertiser list, read to its end, holds no advertiser beyond those you can see on this login, or where an administrator bound it: that list otherwise also shows other advertisers’ catalogs, and TikTok cannot filter it to this advertiser. Name a catalog (catalog_id) that TikTok assigns to this advertiser instead (the website lists them under Catalogs on this login); an administrator may also bind the Business Center on the website as an optional override.'
           : 'AMCP changes a Business Center as a whole (a catalog moved into it) only where an administrator bound it on the website: TikTok gives no proof that this advertiser may. A catalog create needs no binding where TikTok lists the advertiser in the Business Center.'
         : 'TikTok gives AMCP no proof that this advertiser may use catalog ' +
             catalog +

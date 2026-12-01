@@ -1937,15 +1937,19 @@ Reference: [Dynamic Product Ads](https://developers.snap.com/marketing-api/Ads-A
 A catalog belongs to a Business Center, and `bc_id` can be left out: with the advertiser named, AMCP finds the Business Center
 with the login's own token, as the one of the login whose advertiser list holds the advertiser (and, for a request that names
 `catalog_id`, whose catalog list holds it). Exactly one is filled in and the review (or the read's answer) says
-`found_automatically`. More than one is `BUSINESS_CENTER_CHOICE_REQUIRED`: it lists those and `details.next_call` names one.
+`found_automatically` (the Business Center's name there is TikTok's text). More than one is `BUSINESS_CENTER_CHOICE_REQUIRED`:
+it lists those, with one ready call for each in `details.candidates` and none that chooses, so ask the user which one.
 None is `RESOURCE_SCOPE_REQUIRED`: the login's user is not a member of a Business Center that holds the advertiser, so add
 that user in TikTok or sign in with one who is, then Sync. A list too long to read stops the search (`ASSET_SYNC_LIMIT`): name
 `bc_id`. A `bc_id` you name is never searched for, and an inspect sends nothing, so only a prepare or a read finds one. What
 the search finds is then checked as if you had named it: a create needs no binding where TikTok lists the advertiser in the
 Business Center, and an existing catalog is admitted when TikTok assigns it to the advertiser (read again at every read of the
 review), when AMCP created it, or when an administrator bound it on the website (an optional override: Connections, Manage;
-`PUT /api/connections/<id>/resource-bindings`). A Business Center's whole catalog list shows other clients' catalogs, so it is
-read only where bound: name a catalog instead. A catalog AMCP creates or migrates is bound by its receipt.
+`PUT /api/connections/<id>/resource-bindings`). A Business Center's whole catalog list (no `catalog_id`) can show other clients'
+catalogs, so a read of it is allowed only for a Business Center AMCP found, when TikTok's advertiser list of it, read to its end
+(ten pages), holds no advertiser beyond those you can see on this login (a member limited to one client sees that client's
+only), and that list is read again at every such read; otherwise name a catalog instead (the website lists the catalogs
+attached to each advertiser under Catalogs). A catalog AMCP creates or migrates is bound by its receipt.
 
 Reviewed, from TikTok's pages (read 2026-11-29): `tiktok_catalog_create`, `_update` (rename) and `_delete` (only an empty
 catalog: TikTok documents no delete effect; the refusal names the next calls); feeds (`tiktok_catalog_feed_create`,

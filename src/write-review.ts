@@ -712,7 +712,14 @@ export class WriteReviewService {
   ): Promise<JsonObject | undefined> {
     const resolve = providerHooks(plan.gateway)?.resourceBindings?.resolve;
     return resolve
-      ? resolve(plan, {open: first => this.treeReader(actor, first, connectionId as string | undefined), callWith})
+      ? resolve(plan, {
+          open: first => this.treeReader(actor, first, connectionId as string | undefined),
+          callWith,
+          // The accounts this actor sees on the login (a member limited to one client sees that client's, not the login's).
+          visible: () =>
+            this.store.resolveConnection(actor, plan.gateway, plan.accountId, connectionId as string | undefined)
+              .accounts,
+        })
       : Promise.resolve(undefined);
   }
   /**

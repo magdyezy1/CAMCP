@@ -1127,8 +1127,10 @@ export interface ResourceBindingHooks {
    * r25-tiktok-bc-auto, owner 2026-12-01: users do not type a Business Center ID for each advertiser). Asked by the stage that is about
    * to check the request: a prepare of a reviewed write, and a native read, never an inspect (it makes no provider request) and never
    * an execute (a review is frozen with what it found). It returns undefined for a request it does not claim, and otherwise completes
-   * `plan` in place and returns what the answer says of it (`found_automatically`), or refuses; every read it makes goes through the
-   * stage's own reader (`stage.open`), so the login's authority is checked as for any read of the stage.
+   * `plan` in place (and marks it where the scope check reads a proof of what it read) and returns what the answer says of it
+   * (`found_automatically`), or refuses; every read it makes goes through the stage's own reader (`stage.open`), so the login's
+   * authority is checked as for any read of the stage. A name in what it returns is the provider's own text: it stays out of every
+   * sentence of AMCP's, and the answer's `data` is marked untrusted as every provider text is.
    */
   resolve?(plan: CompiledRequest, stage: ResolveStage): Promise<JsonObject | undefined>;
 }
@@ -1140,8 +1142,13 @@ export interface ResolveStage {
    * login's token is fetched. Opened once, then used for each read.
    */
   open(first: CompiledRequest): (request: CompiledRequest) => Promise<TransportResult>;
-  /** The call the stage is making with one more argument (`next_call` of a refusal that asks the caller to choose). */
+  /**
+   * The call the stage is making with one more argument. A refusal that asks the caller to choose carries one such call for each
+   * choice and none that chooses: no `next_call` of its own, so that nothing follows one choice by default.
+   */
   callWith(field: string, value: string): JsonObject;
+  /** The accounts this actor sees on the login: its accounts as the actor's access narrows them (a client access set), not the login's. */
+  visible(): readonly string[];
 }
 export interface ProviderHooks {
   /** The gateway of the provider adapter these hooks belong to. */

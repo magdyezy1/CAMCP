@@ -14,6 +14,7 @@ import {
   ok,
 } from './helpers/tiktok-catalog-fixture.mjs';
 import {Registry} from '../dist/src/catalog.js';
+import {Compiler} from '../dist/src/compiler.js';
 import {ScopeGuard} from '../dist/src/scope.js';
 import {bindTiktokCatalog} from '../dist/src/tiktok-catalog-scope.js';
 
@@ -32,6 +33,10 @@ const other = '777000111', // another client's advertiser, in the same Business 
   // Another client's IDs and Business Centers, as the JSON shows them: quoted (a 4-digit run alone could be a request ID or a duration).
   leaks = /"(?:7001|7999|9002)"|\b(?:777000111|888000333)\b|Unrelated BC/;
 const asked = (f, path) => f.requests.filter(r => r === 'GET ' + path).length;
+/** Whether the answer marks `path` as a provider's text: an entry of meta.untrusted_paths that is the path or holds it. */
+const untrustedAt = (r, path) =>
+  !!r.meta?.untrusted_provider_content &&
+  (r.meta.untrusted_paths ?? []).some(p => path === p || path.startsWith(p + '.'));
 
 /** The login's Business Centers (`centers`, by ID), each with the advertisers and catalogs it lists; `assign` names the catalog TikTok assigns. */
 function fixture({centers = {[bc]: shop}, assign = false, bindBc = false, ...rest} = {}) {
@@ -46,7 +51,9 @@ function fixture({centers = {[bc]: shop}, assign = false, bindBc = false, ...res
       feeds: [],
       products: 0,
       next: 40,
+      // The catalog reads and the Business Center asset reads the provider was asked for, with their queries.
       seen: [],
+      assetReads: [],
     },
     ...rest,
     provider({method, path, query, body, state}) {
@@ -60,6 +67,7 @@ function fixture({centers = {[bc]: shop}, assign = false, bindBc = false, ...res
           query,
         ).data;
       if (method === 'GET' && path === '/v1.3/bc/asset/get/') {
+        state.assetReads.push(query);
         const c = state.centers[query.bc_id];
         assert.ok(c, 'a read of a Business Center this login does not list: ' + query.bc_id);
         assert.ok(['ADVERTISER', 'CATALOG'].includes(query.asset_type), 'asset_type ' + query.asset_type);
@@ -116,16 +124,19 @@ test('a catalog create that names no Business Center finds the one that lists th
     // The reviewed request holds the Business Center that was found, and the review states how.
     assert.equal(p.data.request.body.bc_id, bc);
     assert.deepEqual(p.data.found_automatically.business_center, {id: bc, name: 'Shop BC'});
+    // AMCP's sentence names the Business Center by its ID: the name is TikTok's text, and stays in `business_center`.
     assert.equal(
       p.data.found_automatically.message,
-      'Business Center Shop BC (9001), found automatically: it lists this advertiser.',
+      'Business Center 9001, found automatically: it lists this advertiser.',
     );
-    // The person approving on the website reads it too, and it asks for no flag.
-    assert.ok(
-      p.data.execute_requirements.reasons.some(
-        r => r.effect === 'found_automatically' && /found automatically: it lists this advertiser/.test(r.reason),
-      ),
+    // The person approving on the website reads it too (the sentence, not the name), and it asks for no flag.
+    assert.deepEqual(
+      p.data.execute_requirements.reasons.filter(r => r.effect === 'found_automatically'),
+      [{effect: 'found_automatically', reason: 'Business Center 9001, found automatically: it lists this advertiser.'}],
     );
+    // The name is at one place only, and the answer marks that place as a provider's text, as it marks the rest of `data`.
+    assert.equal(JSON.stringify(p).split('Shop BC').length - 1, 1, 'the name is at one place only');
+    assert.ok(untrustedAt(p, 'data.found_automatically.business_center.name'));
     // The login's own Business Center list was read (to find it, and again to admit the create); nothing was written.
     assert.ok(asked(f, '/v1.3/bc/get/') >= 2);
     assert.equal(f.writes(), 0);
@@ -186,34 +197,48 @@ test('a typed bc_id behaves as it always did: no search, and another Business Ce
         writes: wrong.writes,
       },
     );
-    assert.equal(
-      asked(wrong, '/v1.3/bc/asset/get/'),
-      0,
-      'the list of a Business Center the typed one is not is never read',
+    // Only the typed Business Center's own list was read (its membership check): the others were never searched.
+    assert.deepEqual(
+      wrong.state.assetReads.map(q => q.bc_id),
+      ['9003'],
     );
   } finally {
     wrong.close();
   }
 });
 
-test('two Business Centers list the advertiser: the refusal lists only those two and its next_call names one', async () => {
+test('two Business Centers list the advertiser: the refusal lists only those two, each with its own call, and chooses none', async () => {
   const partner = {name: 'Partner BC', advertisers: [account], catalogs: []},
     f = fixture({centers: {[bc]: shop, 9003: partner, 9002: unrelated}});
   try {
     const r = await f.prepare('tiktok_catalog_create', createBody);
     assertRefused(r, 'BUSINESS_CENTER_CHOICE_REQUIRED', {writes: f.writes});
-    assert.deepEqual(r.error.details.candidates, [
-      {id: bc, name: 'Shop BC'},
-      {id: '9003', name: 'Partner BC'},
-    ]);
+    // Only those two: their IDs in the sentence, their IDs and names in the details, which the answer marks as TikTok's text.
+    assert.deepEqual(
+      r.error.details.candidates.map(({next_call: _call, ...c}) => c),
+      [
+        {id: bc, name: 'Shop BC'},
+        {id: '9003', name: 'Partner BC'},
+      ],
+    );
+    assert.match(r.error.message, /Business Center of this login: 9001, 9003\. Ask the user which one/);
+    assert.doesNotMatch(r.error.message, /Shop BC|Partner BC/);
+    assert.ok(untrustedAt(r, 'error.details.candidates'));
     assert.doesNotMatch(JSON.stringify(r), leaks);
-    // The call it names prepares the same request in the first of them.
-    const next = r.error.details.next_call;
-    assert.equal(next.tool, 'amcp_write');
-    assert.equal(next.arguments.arguments.params.bc_id, bc);
-    const again = ok(await f.call(next.tool, next.arguments));
-    assert.equal(again.data.request.body.bc_id, bc);
-    assert.equal(again.data.found_automatically, undefined, 'a Business Center that was named is not "found"');
+    // No call that chooses: none on the error, in its details, its workflow or its next action; one call for each candidate and no more.
+    assert.equal(r.error.details.next_call, undefined);
+    assert.equal(r.error.next_call, undefined);
+    assert.equal(r.meta.workflow?.next_call, undefined);
+    assert.doesNotMatch(String(r.error.next_action), /next_call/);
+    assert.equal(JSON.stringify(r).match(/"next_call"/g).length, 2);
+    // Each candidate's call prepares the same request in its own Business Center: the chosen bc_id is in the body of the review.
+    for (const c of r.error.details.candidates) {
+      assert.equal(c.next_call.tool, 'amcp_write');
+      const again = ok(await f.call(c.next_call.tool, c.next_call.arguments));
+      assert.equal(again.data.request.body.bc_id, c.id);
+      assert.equal(f.store.document('catalog-writes', 'write_review', again.data.review_id).plan.body.bc_id, c.id);
+      assert.equal(again.data.found_automatically, undefined, 'a Business Center that was named is not "found"');
+    }
     assert.equal(f.writes(), 0);
   } finally {
     f.close();
@@ -370,7 +395,13 @@ test('a native catalog read by catalog_id alone finds its Business Center, says 
   try {
     const r = ok(await f.read('tiktok_catalog_get', {catalog_id: catalog}));
     assert.deepEqual(r.data.found_automatically.business_center, {id: bc, name: 'Shop BC'});
-    assert.match(r.data.found_automatically.message, /^Business Center Shop BC \(9001\), found automatically/);
+    // AMCP's sentence has the ID only; the name is TikTok's text, at one place, under `data`, which the answer marks as such.
+    assert.equal(
+      r.data.found_automatically.message,
+      'Business Center 9001, found automatically: it lists this advertiser and this catalog.',
+    );
+    assert.equal(JSON.stringify(r).split('Shop BC').length - 1, 1, 'the name is at one place only');
+    assert.ok(untrustedAt(r, 'data.found_automatically.business_center.name'));
     assert.deepEqual(f.state.seen.at(-1), {path: '/v1.3/catalog/get/', query: {bc_id: bc, catalog_id: catalog}});
     assert.doesNotMatch(JSON.stringify(r.data.found_automatically), leaks);
   } finally {
@@ -387,16 +418,91 @@ test('a native catalog read by catalog_id alone finds its Business Center, says 
   }
 });
 
-test('a native read of a Business Center’s whole catalog list stays refused: it would show other clients’ catalogs', async () => {
+test('a native read of a Business Center’s whole catalog list is refused where the Business Center lists another advertiser, and says where the catalogs are shown', async () => {
   const f = fixture({assign: true});
   try {
+    // The Business Center also lists another client's advertiser, so its catalog list may show that client's catalogs.
     const r = await f.read('tiktok_catalog_get', {});
     assertRefused(r, 'RESOURCE_SCOPE_REQUIRED', {
       message: /Name a catalog \(catalog_id\) that TikTok assigns to this advertiser/,
     });
+    assert.match(r.error.message, /the website lists them under Catalogs on this login/);
+    assert.match(r.error.message, /optional override/);
     assert.doesNotMatch(r.error.message, /must bind/);
     assert.deepEqual(f.state.seen, [], 'the catalog list was never requested');
     assert.doesNotMatch(JSON.stringify(r), leaks);
+  } finally {
+    f.close();
+  }
+});
+
+// ---- A Business Center-wide catalog list, proved to hold nobody else's advertiser (R4) --------------------------------------
+
+const own = {name: 'Own BC', advertisers: [account], catalogs: [catalog]};
+
+test('a Business Center that lists only advertisers the actor sees has its whole catalog list read, with no binding, and says so', async () => {
+  const f = fixture({centers: {[bc]: own}});
+  try {
+    const r = ok(await f.read('tiktok_catalog_get', {}));
+    assert.equal(r.data.found_automatically.business_center.id, bc);
+    assert.equal(
+      r.data.found_automatically.message,
+      'Business Center 9001, found automatically: it lists this advertiser. TikTok’s advertiser list of it holds only advertisers you can see, so its whole catalog list is read.',
+    );
+    assert.deepEqual(f.state.seen, [{path: '/v1.3/catalog/get/', query: {bc_id: bc}}]);
+    // The advertiser list was read to its end for it, then the catalog list: and again at every such read.
+    const reads = f.state.assetReads.length;
+    ok(await f.read('tiktok_catalog_get', {}));
+    assert.ok(f.state.assetReads.length > reads, 'the advertiser list is read again at the next read');
+    // Another Business Center's read is a read of the Business Center it names, never of this one.
+    assertRefused(await f.read('tiktok_catalog_get', {bc_id: '9555'}), 'RESOURCE_SCOPE_REQUIRED', {writes: f.writes});
+  } finally {
+    f.close();
+  }
+});
+
+test('one advertiser the actor does not see in the Business Center keeps the whole catalog list refused', async () => {
+  const f = fixture({centers: {[bc]: {...own, advertisers: [account, other]}}});
+  try {
+    assertRefused(await f.read('tiktok_catalog_get', {}), 'RESOURCE_SCOPE_REQUIRED', {
+      message: /Name a catalog \(catalog_id\) that TikTok assigns to this advertiser/,
+    });
+    assert.deepEqual(f.state.seen, []);
+  } finally {
+    f.close();
+  }
+});
+
+test('a member limited to one client does not see the login’s other advertiser: a Business Center that lists both keeps the list refused, for them only', async () => {
+  const shared = {...own, advertisers: [account, '124']},
+    limited = fixture({accounts: [account, '124'], limited: true, centers: {[bc]: shared}});
+  try {
+    assertRefused(await limited.read('tiktok_catalog_get', {}), 'RESOURCE_SCOPE_REQUIRED', {writes: limited.writes});
+    assert.deepEqual(limited.state.seen, []);
+  } finally {
+    limited.close();
+  }
+  // The same login for someone who sees both advertisers: nothing in the Business Center is another client's.
+  const everyone = fixture({accounts: [account, '124'], centers: {[bc]: shared}});
+  try {
+    const r = ok(await everyone.read('tiktok_catalog_get', {}));
+    assert.equal(r.data.found_automatically.business_center.id, bc);
+    assert.deepEqual(everyone.state.seen, [{path: '/v1.3/catalog/get/', query: {bc_id: bc}}]);
+  } finally {
+    everyone.close();
+  }
+});
+
+test('an advertiser list longer than ten pages is partial: the whole catalog list stays refused, whoever is on it', async () => {
+  // Every row is the actor's own advertiser, yet the list is not read to its end (eleven pages of fifty).
+  const f = fixture({centers: {[bc]: {...own, advertisers: Array.from({length: 501}, () => account)}}});
+  try {
+    assertRefused(await f.read('tiktok_catalog_get', {}), 'RESOURCE_SCOPE_REQUIRED', {
+      message: /Name a catalog \(catalog_id\)/,
+    });
+    assert.deepEqual(f.state.seen, []);
+    // One read to find the Business Center, then the ten pages the proof reads: never a page beyond.
+    assert.equal(f.state.assetReads.length, 11);
   } finally {
     f.close();
   }
@@ -581,6 +687,55 @@ test('the real scope guard admits the catalog list of a Business Center only whe
   }
 });
 
+test('the whole-list mark admits one Business Center’s catalog list read and nothing else, and a caller cannot send it', async () => {
+  const f = fixture();
+  try {
+    const guard = new ScopeGuard(new Registry(), f.store),
+      read = (query, extra = {}) => ({
+        gateway: 'tiktok_native_action',
+        action: 'tiktok_catalog_get',
+        method: 'GET',
+        path: '/v1.3/catalog/get/',
+        query,
+        headers: {},
+        readOnly: true,
+        destructive: false,
+        requiresConfirmation: false,
+        accountId: account,
+        evidence: 'synthetic',
+        warnings: [],
+        ...extra,
+      }),
+      refused = plan =>
+        assert.throws(
+          () => guard.authorize(plan, f.connection),
+          e => assertRefused(e, 'RESOURCE_SCOPE_REQUIRED'),
+        );
+    assert.equal(guard.authorize(read({bc_id: bc}, {tiktokBcOwn: {bc_id: bc}}), f.connection), account);
+    refused(read({bc_id: bc}));
+    // The mark names one Business Center; a catalog needs its own binding, whatever the Business Center holds.
+    refused(read({bc_id: '9002'}, {tiktokBcOwn: {bc_id: bc}}));
+    refused(read({bc_id: bc, catalog_id: catalog}, {tiktokBcOwn: {bc_id: bc}}));
+    // It is the plan's own field, which no argument of a call reaches: the compiler never copies it from a call, so a read that
+    // names it (at the top, or as a parameter, which is TikTok's) is the unmarked read the checks above refuse.
+    for (const input of [
+      {action: 'tiktok_catalog_get', advertiser_id: account, params: {bc_id: bc}, tiktokBcOwn: {bc_id: bc}},
+      {action: 'tiktok_catalog_get', advertiser_id: account, params: {bc_id: bc, tiktokBcOwn: {bc_id: bc}}},
+    ]) {
+      let compiled;
+      try {
+        compiled = new Compiler(new Registry()).compile('tiktok_native_action', input, {mode: 'strict', flags: {}});
+      } catch (e) {
+        compiled = e;
+      }
+      assert.equal(compiled.tiktokBcOwn, undefined);
+      if (!(compiled instanceof Error)) refused(compiled);
+    }
+  } finally {
+    f.close();
+  }
+});
+
 test('an inspect sends nothing, accepts a request that names no Business Center, and still refuses a malformed bc_id', async () => {
   const f = fixture();
   try {
@@ -635,6 +790,63 @@ test('a member limited to one advertiser gets the Business Center of that advert
     assert.equal(f.requests.length, before);
   } finally {
     f.close();
+  }
+});
+
+test('a read that two Business Centers could mean offers one call for each, and each call reads its own Business Center', async () => {
+  const f = fixture({centers: {[bc]: shop, 9003: {name: 'Mirror BC', advertisers: [account], catalogs: [catalog]}}});
+  try {
+    // Both are bound for the catalog, so each call is admitted once its Business Center is named.
+    for (const id of [bc, '9003'])
+      bindTiktokCatalog(f.store, f.owner, f.connection, {account_id: account, bc_id: id, catalog_id: catalog});
+    const r = await f.read('tiktok_catalog_get', {catalog_id: catalog});
+    assertRefused(r, 'BUSINESS_CENTER_CHOICE_REQUIRED');
+    assert.equal(r.error.details.next_call, undefined);
+    assert.equal(JSON.stringify(r).match(/"next_call"/g).length, 2, 'one call for each candidate and no more');
+    assert.ok(untrustedAt(r, 'error.details.candidates'));
+    for (const c of r.error.details.candidates) {
+      assert.equal(c.next_call.tool, 'tiktok_native_action');
+      const again = ok(await f.call(c.next_call.tool, c.next_call.arguments));
+      assert.equal(again.data.found_automatically, undefined, 'a Business Center that was named is not "found"');
+      // The chosen Business Center is what the provider was asked for, in the query.
+      assert.deepEqual(f.state.seen.at(-1), {path: '/v1.3/catalog/get/', query: {bc_id: c.id, catalog_id: catalog}});
+    }
+    assert.equal(f.state.seen.length, 2);
+  } finally {
+    f.close();
+  }
+});
+
+test('an actor who cannot use the advertiser is refused before any TikTok request, by a read and by a prepare', async () => {
+  const read = advertiser => ({
+      action: 'tiktok_catalog_get',
+      advertiser_id: advertiser,
+      connection_id: TIKTOK,
+      params: {catalog_id: catalog},
+    }),
+    prepare = advertiser => ({
+      action: 'prepare',
+      gateway: 'tiktok_native_action',
+      connection_id: TIKTOK,
+      arguments: {action: 'tiktok_catalog_create', account_id: advertiser, payload: createBody},
+    });
+  // An advertiser the login does not hold.
+  const login = fixture();
+  try {
+    assertRefused(await login.call('tiktok_native_action', read('999')), 'CONNECTION_REQUIRED');
+    assertRefused(await login.call('amcp_write', prepare('999')), 'CONNECTION_REQUIRED', {writes: login.writes});
+    assert.equal(login.requests.length, 0);
+  } finally {
+    login.close();
+  }
+  // An advertiser of the login that is outside the member's client access set.
+  const member = fixture({accounts: [account, '124'], limited: true});
+  try {
+    assertRefused(await member.call('tiktok_native_action', read('124')), 'ACCOUNT_SCOPE_RESTRICTED');
+    assertRefused(await member.call('amcp_write', prepare('124')), 'ACCOUNT_SCOPE_RESTRICTED', {writes: member.writes});
+    assert.equal(member.requests.length, 0);
+  } finally {
+    member.close();
   }
 });
 
