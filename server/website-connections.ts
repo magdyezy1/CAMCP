@@ -12,7 +12,8 @@ import {stable} from '../src/security.js';
 import type {Store} from '../src/store.js';
 import type {Actor, Connection, Credentials, JsonObject} from '../src/types.js';
 import {connectedAt} from './account-lifecycle.js';
-import type {AssetDiscovery, AssetGroup} from './asset-discovery.js';
+import type {AssetDiscovery, AssetGroup, AttachRun} from './asset-discovery.js';
+import type {WorkspaceAsset} from '../src/provider-login.js';
 import {authorizationRevision, reauthorizationEnabled} from './connection-reauthorization.js';
 import {googleAuthorizationInfo} from './google-reauthorization.js';
 import {
@@ -20,6 +21,8 @@ import {
   platform,
   platforms,
   providerDisplayName,
+  attachAccounts,
+  attachKinds,
   selectableKinds,
   selectionKind,
   type PlatformDefinition,
@@ -27,7 +30,9 @@ import {
 } from './platform-oauth.js';
 import type {WebStore, WebsiteOptions} from './web-store.js';
 import {writeConnectionLabel} from './website-repository.js';
-import {googleAdsGateway} from './website-site.js';
+import {commerceGateway, googleAdsGateway} from './website-site.js';
+import {runWithQuotaPurpose} from '../src/provider-quota.js';
+import {assetSyncErrorMessage} from '../src/report-errors.js';
 
 /**
  * The website's views of a workspace's logins (ARC-04 stage D, moved from createWebsite): a login by ID, its saved
@@ -137,6 +142,7 @@ export function connectionViews(
     if (!c) throw new MirrorError('CONNECTION_NOT_FOUND', 'The connection was not found in this workspace.', {}, 404);
     return c;
   };
+  const unreadable = 'Some assets could not be read.';
   const visibleConnection = (actor: Actor, c: Connection) => {
     const view = publicConnection(actor.tenantId, c);
     if (actor.accessSetId === undefined) return view;
@@ -148,12 +154,91 @@ export function connectionViews(
       selected: view.selected.filter((s: string) =>
         kinds.some(kind => s.startsWith(kind + ':') && inSet(s.slice(kind.length + 1))),
       ),
-      groups: view.groups
-        .filter((g: JsonObject) => kinds.includes(g.kind))
-        .map((g: JsonObject) => ({...g, assets: (g.assets ?? []).filter((a: JsonObject) => inSet(a.id))})),
+      // r25-auto-attach: an account's attachments (pixels, Pages, catalogs...) follow the account: a member limited to an
+      // access set sees an attached asset only when its parent account is in the set. An asset with no parent, or another
+      // account's, stays out, and so do the diagnostics of those kinds (they may name other accounts).
+      // A group's error text and diagnostics name accounts and carry the provider's words: the member gets only those of
+      // their own accounts, or one fixed sentence when none of the failed accounts is theirs (B1 of the review).
+      groups: view.groups.map((g: JsonObject) => {
+        const own = (g.diagnostics ?? []).filter((d: JsonObject) => d.account_id !== undefined && inSet(d.account_id)),
+          limited = {
+            ...g,
+            ...(g.diagnostics ? {diagnostics: own} : {}),
+            ...(g.error ? {error: own.length ? own.map(assetSyncErrorMessage).join(' ') : unreadable} : {}),
+          };
+        return kinds.includes(g.kind)
+          ? {...limited, assets: (g.assets ?? []).filter((a: JsonObject) => inSet(a.id))}
+          : {
+              ...limited,
+              assets: (g.assets ?? []).filter((a: JsonObject) => a.parentId !== undefined && inSet(a.parentId)),
+            };
+      }),
+      error: view.error ? unreadable : view.error,
     };
   };
   const sync = assetSync(parts, publicConnection);
+  const running = new Set<string>(),
+    again = new Set<string>(),
+    pending = new Map<Promise<void>, string>();
+  /**
+   * The automatic attachment (r25-auto-attach, owner 2026-12-01): after a login connects, is reauthorized or syncs its
+   * accounts, every other asset kind of its platform is discovered for every account the login holds, in the background
+   * and one run per login at a time. It stores like a manual tab sync (`sync`), never blocks the login and records a
+   * failed kind on its group; the run itself never throws. The returned promise resolves when the run has ended.
+   */
+  const attach = (tenant: string, id: string): Promise<void> => {
+    const key = tenant + ':' + id;
+    // A request during a run asks for one more run when this one ends, so a refresh is never dropped.
+    if (running.has(key)) {
+      again.add(key);
+      return Promise.resolve();
+    }
+    running.add(key);
+    const run = (async () => {
+      try {
+        const c = connection(tenant, id),
+          p = platforms.find(p => p.gateway === c.gateway),
+          kinds = p ? attachKinds(p) : [];
+        if (!p || !kinds.length || c.gateway === commerceGateway) return;
+        const known: JsonObject[] = (savedAssets(tenant, c).groups ?? [])
+            .filter((g: AssetGroup) => g.kind === selectionKind(c.gateway))
+            .flatMap((g: AssetGroup) => g.assets)
+            .filter((a: JsonObject) => a.source === 'vendor'),
+          held = known.map((a: JsonObject) => String(a.id)),
+          // The login's selected accounts come first, so a limit never cuts the accounts a person is using (S8).
+          {accounts: kept, truncated} = attachAccounts(c.gateway, c.accounts, held);
+        if (!kept.length) return;
+        // How each held account is reached (Google Ads' manager route, Microsoft's customer), from the accounts the login's
+        // discovery recorded, as a selection records it; a selected account keeps its own (S9).
+        const model = providerOf(c.gateway)?.account?.routes,
+          routed = model ? providerLogin(c.gateway)?.routes?.(known as unknown as WorkspaceAsset[], kept) : undefined;
+        await runWithQuotaPurpose('standard', () =>
+          sync(tenant, c, () => {}, kinds, {
+            accounts: kept,
+            ...(truncated ? {truncated: true} : {}),
+            ...(routed && model ? {routes: {[model]: {...c[model], ...routed}} as AttachRun['routes']} : {}),
+          }),
+        );
+      } catch (e) {
+        // A kind's failure is on its group; this is the run itself (the login was removed or changed): nothing to keep.
+        store.appendAudit(tenant, randomUUID(), {
+          event: 'website_asset_attach_failed',
+          connection_id: id,
+          error: {
+            code: e instanceof MirrorError ? e.code : 'ASSET_ATTACH_FAILED',
+            message: e instanceof MirrorError ? e.message : 'Automatic attachment could not run.',
+          },
+          vendor_writes: 0,
+        });
+      } finally {
+        running.delete(key);
+        if (again.delete(key)) void attach(tenant, id);
+      }
+    })().catch(() => {});
+    pending.set(run, key);
+    void run.finally(() => pending.delete(run));
+    return run;
+  };
   return {
     connection,
     readDocument,
@@ -168,6 +253,16 @@ export function connectionViews(
     actorConnection,
     visibleConnection,
     sync,
+    attach,
+    /**
+     * Resolves when no automatic run is active or queued, for one login or (with no arguments) every login. For callers that
+     * must count provider reads (tests, shutdown); production leaves the runs in the background.
+     */
+    attachIdle: async (tenant?: string, id?: string) => {
+      const mine = () =>
+        [...pending].filter(([, k]) => !tenant || k === tenant + ':' + (id ?? k.slice(tenant.length + 1)));
+      while (mine().length) await Promise.all(mine().map(([run]) => run));
+    },
   };
 }
 export type ConnectionViews = ReturnType<typeof connectionViews>;
@@ -281,9 +376,9 @@ function assetSync(
   {store, discovery, connection, readDocument, savedAssets, sameIdentity, writeLabel}: ViewParts,
   publicConnection: ReturnType<typeof publicConnectionView>,
 ) {
-  return async (tenant: string, c: Connection, assertActive: () => void, kinds?: string[]) => {
+  return async (tenant: string, c: Connection, assertActive: () => void, kinds?: string[], attach?: AttachRun) => {
     const revision = authorizationRevision(store, tenant, c.id);
-    const result = await discovery.sync(c, kinds, assertActive);
+    const result = await discovery.sync(c, kinds, assertActive, attach);
     result.assertCurrent();
     // A newer authorization also prevents an older in-flight sync from replacing its asset inventory (CON-02).
     if (authorizationRevision(store, tenant, c.id) !== revision)
@@ -332,8 +427,30 @@ function assetSync(
       const old = groups.findIndex(g => g.kind === group.kind);
       const replacement =
         !group.complete && old >= 0
-          ? {...group, assets: [...new Map([...groups[old]!.assets, ...group.assets].map(a => [a.id, a])).values()]}
+          ? {
+              ...group,
+              // An attached asset may belong to several accounts: its key is the asset and its parent (r25-auto-attach).
+              assets: [
+                ...new Map(
+                  [...groups[old]!.assets, ...group.assets].map(a => [a.id + '\u0000' + (a.parentId ?? ''), a]),
+                ).values(),
+              ],
+            }
           : group;
+      // A tab sync lists the login's own view of a kind (Pages: everything the login can see, with no account) or only the
+      // selected accounts; it never removes what the automatic run attached to the accounts it did not read (S5).
+      if (!attach && group.complete && old >= 0) {
+        const parented = group.assets.some(a => a.parentId !== undefined),
+          covered = (a: WorkspaceAsset) =>
+            parented &&
+            a.parentId !== undefined &&
+            c.accounts.some(x => accountKey(c.gateway, x) === accountKey(c.gateway, a.parentId)),
+          present = new Set(group.assets.map(a => a.id + '\u0000' + (a.parentId ?? '')));
+        const attached = groups[old]!.assets.filter(
+          a => a.proof !== undefined && !covered(a) && !present.has(a.id + '\u0000' + (a.parentId ?? '')),
+        );
+        if (attached.length) replacement.assets = [...group.assets, ...attached];
+      }
       if (old >= 0) groups[old] = replacement;
       else groups.push(replacement);
     }
@@ -397,8 +514,24 @@ function assetSync(
       selected: selection,
       lastSync: Date.now(),
       // One refusal that fails several groups (Business Profile accounts and locations, CON-06) is stated once.
-      error: failed.length ? [...new Set(failed.map(g => g.error))].join(' ') : null,
+      // The automatic run reports a failed kind on its group (diagnostics) and leaves the login's own status alone.
+      error: attach
+        ? (previous.error ?? null)
+        : failed.length
+          ? [...new Set(failed.map(g => g.error))].join(' ')
+          : null,
     });
+    // What a provider's own read assigns to the login's accounts is recorded as its resource bindings (r25-auto-attach);
+    // only an automatic run's complete group may also remove the bindings it no longer shows.
+    const bindingHooks = providerHooks(c.gateway)?.resourceBindings;
+    if (bindingHooks?.attach)
+      for (const group of result.groups)
+        bindingHooks.attach(store, attach ? {...c, accounts: attach.accounts} : c, {
+          kind: group.kind,
+          assets: group.assets as unknown as JsonObject[],
+          complete: group.complete && !!attach,
+          readAt: group.checkedAt ?? Date.now(),
+        });
     // A login keeps the name an administrator gave it; otherwise it is named "<Platform> · <user>" (CON-05).
     const named = platforms.find(p => p.gateway === c.gateway);
     if (displayName && named && readDocument(tenant, 'website_connection', c.id, {}).labelCustom !== true) {
@@ -411,6 +544,7 @@ function assetSync(
       connection_id: c.id,
       kinds: result.groups.map(g => g.kind),
       complete: failed.length === 0,
+      ...(attach ? {automatic: true} : {}),
       ...(droppedAccounts.length
         ? {dropped_accounts: droppedAccounts, dropped_write_accounts: droppedWriteAccounts}
         : {}),

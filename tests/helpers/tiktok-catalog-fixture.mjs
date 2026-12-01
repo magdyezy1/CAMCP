@@ -4,6 +4,7 @@ import {Registry} from '../../dist/src/catalog.js';
 import {MirrorService} from '../../dist/src/service.js';
 import {NativeTransport} from '../../dist/src/transport.js';
 import {saveSpendPolicy} from '../../dist/src/spend-policy.js';
+import {saveAccessSet} from '../../dist/src/access-sets.js';
 import {bindTiktokCatalog} from '../../dist/src/tiktok-catalog-scope.js';
 
 /**
@@ -29,21 +30,30 @@ export function catalogFixture({
   bindCatalog = true,
   policy = {},
   tenant = 'catalog-writes',
+  // The login's advertisers; `limited` makes the operator a member limited to `account` by a client access set (r25 round 2).
+  accounts = [account],
+  limited = false,
 }) {
-  const actor = {tenantId: tenant, userId: 'operator', role: 'operator'},
-    owner = {...actor, role: 'admin'},
+  const owner = {tenantId: tenant, userId: 'operator', role: 'admin'},
     store = new Store(':memory:', key);
   const connection = {
     id: TIKTOK,
     tenantId: tenant,
     gateway,
-    accounts: [account],
-    writeAccounts: [account],
+    accounts,
+    writeAccounts: accounts,
     enabled: true,
     label: 'Synthetic TikTok',
     scopes: [],
   };
   store.putConnection(owner, connection, {accessToken: 'synthetic'});
+  const set = limited
+      ? saveAccessSet(store, owner, {
+          name: 'Client',
+          bindings: [{gateway, connection_id: TIKTOK, account_id: account}],
+        })
+      : undefined,
+    actor = {tenantId: tenant, userId: 'operator', role: 'operator', ...(set ? {accessSetId: set.id} : {})};
   if (bindBc) bindTiktokCatalog(store, owner, connection, {account_id: account, bc_id: bc});
   if (bindCatalog) bindTiktokCatalog(store, owner, connection, {account_id: account, bc_id: bc, catalog_id: catalog});
   saveSpendPolicy(store, owner, {gateway, account_id: account, connection_id: TIKTOK, confirmed: true, policy});

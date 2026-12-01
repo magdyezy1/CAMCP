@@ -124,5 +124,15 @@ export function createWebsite(store: Store, options: WebsiteOptions, allowWrites
   for (const routes of websiteRoutes) routes(site);
   const {router, web, oauth, discovery, mcpOAuth, accounts, publicAssets} = site;
   // The public asset version of the snapshot these routes serve; /versionz reports it (QA-01).
-  return {router, web, oauth, discovery, mcpOAuth, accounts, assetVersion: publicAssets.version};
+  return {
+    router,
+    web,
+    oauth,
+    discovery,
+    mcpOAuth,
+    accounts,
+    assetVersion: publicAssets.version,
+    attach: site.connections.attach,
+    attachIdle: site.connections.attachIdle,
+  };
 }

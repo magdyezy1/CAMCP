@@ -189,7 +189,29 @@ export function recipeContext(
       .flatMap(i =>
         (i.groups ?? [])
           .filter((g: JsonObject) => g.kind === 'pages')
-          .flatMap((g: JsonObject) => g.assets.map((a: JsonObject) => ({id: a.id, name: a.name, connection_id: i.id}))),
+          .flatMap((g: JsonObject) =>
+            // An attached Page is named by its provider's ID and may be attached to several accounts: one suggestion per
+            // Page, and only for the accounts this recipe's targets name (r25-auto-attach).
+            [
+              ...new Map(
+                g.assets
+                  .filter(
+                    (a: JsonObject) =>
+                      a.parentId === undefined ||
+                      a.proof === undefined ||
+                      targets.some(
+                        t =>
+                          t.connection_id === i.id &&
+                          normalizeAccount(gateway, t.account_id) === normalizeAccount(gateway, a.parentId),
+                      ),
+                  )
+                  .map((a: JsonObject) => [
+                    a.providerId ?? a.id,
+                    {id: a.providerId ?? a.id, name: a.name, connection_id: i.id},
+                  ]),
+              ).values(),
+            ],
+          ),
       ),
     // The Drive logins in reach, each with its label and its files; under a filter, an ID and the count of its files, not their IDs (AMCP-06) and not
     // its label, which often names the client the login belongs to (the lead's review S4-2).

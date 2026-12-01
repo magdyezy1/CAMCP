@@ -85,16 +85,18 @@ export function connectionRoutes(site: WebsiteSite) {
         (!Array.isArray(kinds) || kinds.length > 8 || kinds.some((k: unknown) => typeof k !== 'string'))
       )
         throw new MirrorError('INVALID_ARGUMENT', 'Select valid asset types.');
-      res.json(
-        await sync(
-          s.actor.tenantId,
-          c,
-          () => {
-            web.requireAdminMutation(req);
-          },
-          kinds,
-        ),
+      const synced = await sync(
+        s.actor.tenantId,
+        c,
+        () => {
+          web.requireAdminMutation(req);
+        },
+        kinds,
       );
+      // r25-auto-attach: an account sync (no kinds named) refreshes what is attached to the accounts, in the background.
+      // Whatever accounts the sync did read are known, even when it reports an error: the run attaches for those (S11).
+      if (kinds === undefined) void views.attach(s.actor.tenantId, c.id);
+      res.json(synced);
     }),
   );
   router.patch('/api/connections/:id/assets', express.json({limit: '256kb'}), selectAssets(site));
@@ -318,6 +320,9 @@ function selectAssets({store, web, allowWrites, webAccounts, connections: views}
       ...(writeAdded.length ? {write_confirmed: true} : {}),
       vendor_writes: 0,
     });
+    // A newly selected account gets its attachments now (the run puts the selected accounts first and, for a provider that
+    // routes each account, now has the selection's route): r25-auto-attach, S9.
+    void views.attach(tenant, c.id);
     res.json(publicConnection(tenant, connection(tenant, c.id)));
   });
 }

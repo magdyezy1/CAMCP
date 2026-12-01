@@ -25,6 +25,15 @@ export type {AssetGroup, WorkspaceAsset} from '../src/provider-login.js';
  * each provider supplies the reads that list its assets (`discovery` of its login steps, src/<provider>-login.ts,
  * ARC-01 phase B), consulted by the connection's gateway.
  */
+/**
+ * One automatic run (r25-auto-attach): the accounts it reads, whether the login holds more than it reads, and how each
+ * of them is reached where the provider keeps a route per account (its account model's field).
+ */
+export interface AttachRun {
+  accounts: string[];
+  truncated?: boolean;
+  routes?: {accountCustomers?: Record<string, string>; accountLoginCustomers?: Record<string, string>};
+}
 export class AssetDiscovery {
   private transport: NativeTransport;
   private credentials: CredentialProvider;
@@ -224,10 +233,17 @@ export class AssetDiscovery {
       return {kind, assets: [...new Map(assets.map(a => [a.id, a])).values()], complete: true, diagnostics: coverage};
     return assets;
   }
+  /**
+   * `attach` (r25-auto-attach) is the automatic run: `attach.accounts` are every account the login holds, which the
+   * providers' per-account kinds read in place of the saved selection, and `truncated` says the login holds more than
+   * the run reads, so no kind of it is complete.
+   */
   async sync(
     connection: Connection,
     kinds?: string[],
     assertActive: () => void = () => {},
+    attach?: AttachRun,
+    unlisted = false,
   ): Promise<{
     groups: AssetGroup[];
     label?: string;
@@ -238,7 +254,7 @@ export class AssetDiscovery {
     const p = platforms.find(p => p.gateway === connection.gateway);
     if (!p) throw new MirrorError('PLATFORM_NOT_FOUND', 'This connection is not supported by the website.', {}, 404);
     const selected = kinds ?? [selectionKind(connection.gateway)];
-    if (selected.some(k => !p.assetKinds.includes(k)))
+    if (!unlisted && selected.some(k => !p.assetKinds.includes(k)))
       throw new MirrorError('ASSET_KIND_INVALID', 'This asset type is not available for the platform.');
     let credentials: Credentials;
     const failure = (kind: string, error: unknown) => this.failure(p, connection, kind, error);
@@ -269,8 +285,38 @@ export class AssetDiscovery {
       return {groups: selected.map(kind => failure(kind, e)), assertCurrent: check};
     }
     check();
-    const found = await this.discover(p, connection, credentials, selected, check);
+    const found = await this.discover(
+      p,
+      attach ? {...connection, accounts: attach.accounts, ...attach.routes} : connection,
+      credentials,
+      selected,
+      check,
+      !!attach,
+    );
+    if (attach?.truncated)
+      found.groups = found.groups.map(g => {
+        const diagnostic = assetSyncDiagnostic(
+          new MirrorError('ASSET_SYNC_LIMIT', 'This login holds more accounts than one automatic run reads.', {}, 409),
+          p.id,
+          connection.id,
+          g.kind,
+        );
+        return {
+          ...g,
+          complete: false,
+          error: g.error ?? assetSyncErrorMessage(diagnostic),
+          diagnostics: [...(g.diagnostics ?? []), diagnostic],
+        };
+      });
     return {...found, assertCurrent: check};
+  }
+  /**
+   * One kind the provider's discovery lists but its website tabs do not (the login's Business Centers, an administrator's choice
+   * list): the same read as a sync, with every check around its requests, and nothing is stored. A refusal of the read is the
+   * group's failure, as in a sync.
+   */
+  async list(connection: Connection, kind: string, assertActive: () => void = () => {}): Promise<AssetGroup> {
+    return (await this.sync(connection, [kind], assertActive, undefined, true)).groups[0]!;
   }
   private failure(p: PlatformDefinition, connection: Connection, kind: string, error: unknown): AssetGroup {
     const diagnostic = assetSyncDiagnostic(error, p.id, connection.id, kind);
@@ -306,13 +352,16 @@ export class AssetDiscovery {
     credentials: Credentials,
     selected: string[],
     check: () => void,
+    attach = false,
   ): Promise<{groups: AssetGroup[]; label?: string; identity?: string; grants?: JsonObject}> {
     const groups: AssetGroup[] = [],
       found: DiscoveryFindings = {},
       discovery = providerLogin(connection.gateway)?.discovery;
     const failure = (kind: string, error: unknown) => this.failure(p, connection, kind, error);
     // Guards are operation-local: this discovery instance serves concurrent workspaces.
+    let lastRead = '';
     const request = async (plan: CompiledRequest) => {
+      lastRead = plan.path;
       check();
       const out = await this.transport.request(plan, connection, credentials, undefined, {beforeAttempt: check});
       check();
@@ -324,6 +373,7 @@ export class AssetDiscovery {
       connection,
       credentials,
       found,
+      attach,
       transport: this.transport,
       check,
       plan: (path: string, query?: JsonObject, method?: string, body?: unknown) =>
@@ -331,7 +381,15 @@ export class AssetDiscovery {
       request,
       read: async (plan: CompiledRequest) => (await request(plan)).data,
       pages,
-      asset: (row: JsonObject, kind: string, parentId?: string) => this.asset(row, kind, parentId),
+      // An attached asset records the read that listed it (its path, never its query: the query may carry a secret).
+      asset: (row: JsonObject, kind: string, parentId?: string) => ({
+        ...this.asset(row, kind, parentId),
+        // Only an account's asset has a proof: an organization's list (a parent that is not one of the run's accounts)
+        // is inventory, never an attachment.
+        ...(attach && parentId !== undefined && connection.accounts.includes(parentId) && lastRead
+          ? {proof: lastRead, proofReadAt: Date.now()}
+          : {}),
+      }),
       failure,
       parents: (kind: string, spec: DiscoveryParents) => this.parents(p, connection, kind, spec, pages),
     });
@@ -355,7 +413,8 @@ export class AssetDiscovery {
           groups.push(assets);
           continue;
         }
-        const unique = new Map(assets.map(a => [a.kind + ':' + a.id, a]));
+        // One per kind, ID and parent account: an asset the platform proves for several accounts is kept for each.
+        const unique = new Map(assets.map(a => [a.kind + ':' + a.id + ':' + (a.parentId ?? ''), a]));
         groups.push({kind, assets: [...unique.values()], complete: true});
       } catch (e) {
         groups.push(failure(kind, e));

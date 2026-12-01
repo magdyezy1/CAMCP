@@ -8,6 +8,7 @@ import {providerGrant, requestedScopes} from '../src/provider-grants.js';
 import {providerById} from '../src/provider-adapters.js';
 import {appClient, businessProfileApproved} from '../src/app-credentials.js';
 import {providerLogin} from '../src/provider-logins.js';
+import {accountKey} from '../src/access-sets.js';
 import type {
   OAuthContext,
   OAuthExchange,
@@ -97,7 +98,7 @@ export const platforms: PlatformDefinition[] = [
     token: oauthOf('microsoft').token,
     scopes: requested('microsoft'),
     pkce: true,
-    assetKinds: ['ad_accounts'],
+    assetKinds: ['ad_accounts', 'uet_tags', 'conversion_goals'],
     reviewedWrites: true,
   },
   {
@@ -112,7 +113,7 @@ export const platforms: PlatformDefinition[] = [
     token: oauthOf('google').token,
     scopes: requested('google'),
     pkce: true,
-    assetKinds: ['ad_accounts'],
+    assetKinds: ['ad_accounts', 'conversion_actions', 'merchant_center_links', 'ga4_links', 'youtube_channel_links'],
   },
   {
     id: 'meta',
@@ -138,7 +139,7 @@ export const platforms: PlatformDefinition[] = [
     authorize: oauthOf('tiktok').authorize,
     token: oauthOf('tiktok').token,
     scopes: [],
-    assetKinds: ['ad_accounts', 'pixels', 'identities'],
+    assetKinds: ['ad_accounts', 'pixels', 'identities', 'catalogs', 'apps', 'instant_pages'],
   },
   {
     id: 'snapchat',
@@ -151,7 +152,7 @@ export const platforms: PlatformDefinition[] = [
     authorize: oauthOf('snapchat').authorize,
     token: oauthOf('snapchat').token,
     scopes: requested('snapchat'),
-    assetKinds: ['ad_accounts', 'profiles', 'pixels', 'mobile_apps', 'catalogs'],
+    assetKinds: ['ad_accounts', 'profiles', 'pixels', 'mobile_apps', 'catalogs', 'lead_forms'],
   },
   {
     id: 'linkedin',
@@ -164,7 +165,7 @@ export const platforms: PlatformDefinition[] = [
     authorize: oauthOf('linkedin').authorize,
     token: oauthOf('linkedin').token,
     scopes: requested('linkedin'),
-    assetKinds: ['ad_accounts'],
+    assetKinds: ['ad_accounts', 'organizations', 'insight_tags', 'conversion_rules', 'lead_forms'],
   },
   {
     id: 'x',
@@ -238,7 +239,7 @@ export const platforms: PlatformDefinition[] = [
     authorize: oauthOf('apple').authorize,
     token: oauthOf('apple').token,
     scopes: requested('apple'),
-    assetKinds: ['ad_accounts'],
+    assetKinds: ['ad_accounts', 'apps'],
     authType: 'client_credentials',
     reviewedWrites: true,
   },
@@ -255,7 +256,7 @@ export const platforms: PlatformDefinition[] = [
     token: oauthOf('dv360').token,
     scopes: requested('dv360'),
     pkce: true,
-    assetKinds: ['advertisers'],
+    assetKinds: ['advertisers', 'channels', 'floodlight_groups', 'floodlight_activities'],
     selectionKind: 'advertisers',
     reviewedWrites: true,
   },
@@ -293,7 +294,7 @@ export const platforms: PlatformDefinition[] = [
     authorize: oauthOf('reddit').authorize,
     token: oauthOf('reddit').token,
     scopes: requested('reddit'),
-    assetKinds: ['ad_accounts'],
+    assetKinds: ['ad_accounts', 'pixels', 'profiles', 'apps', 'lead_forms'],
     reviewedWrites: true,
   },
 ];
@@ -307,6 +308,29 @@ export function platform(id: string) {
 }
 export function selectionKind(gateway: string) {
   return platforms.find(p => p.gateway === gateway)?.selectionKind ?? 'ad_accounts';
+}
+/**
+ * The kinds the automatic run discovers for a login's accounts (r25-auto-attach): every kind of the platform except the
+ * accounts themselves and the kinds a person selects (Drive's folders, Business Profile's business accounts).
+ */
+export function attachKinds(p: PlatformDefinition) {
+  return p.assetKinds.filter(k => k !== (p.selectionKind ?? 'ad_accounts') && !(p.alsoSelectable ?? []).includes(k));
+}
+/** The accounts one automatic run reads (the rest is recorded as an incomplete group, never read silently). */
+export const attachAccountLimit = 100;
+/**
+ * The accounts one automatic run reads: the login's selected accounts first (a limit never cuts the accounts a person is
+ * using), then the other held accounts, at most `limit`; `truncated` says some were left for a later run (S8).
+ */
+export function attachAccounts(
+  gateway: string,
+  selected: readonly string[],
+  held: readonly string[],
+  limit = attachAccountLimit,
+): {accounts: string[]; truncated: boolean} {
+  const keys = new Set(selected.map(a => accountKey(gateway, a))),
+    all = [...new Set<string>([...held.filter(h => keys.has(accountKey(gateway, h))), ...held])];
+  return {accounts: all.slice(0, limit), truncated: all.length > limit};
 }
 /** Every kind a login of this gateway may select: its primary kind first. */
 export function selectableKinds(gateway: string) {

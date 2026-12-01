@@ -1,4 +1,5 @@
 import {operationKinds} from './operation-types.js';
+import {accountKey} from './access-sets.js';
 import {auditHistoryPage} from './audit-history.js';
 import {searchOverlap} from './search-overlap.js';
 import {nativeAuthority} from './native-authority.js';
@@ -806,10 +807,24 @@ export class WorkspaceService {
     }
     const assets = optional(this.store, actor.tenantId, 'website_assets', c.id);
     if (requirements.assets !== undefined && !Array.isArray(requirements.assets)) bad('assets must be an array.');
+    // Whether a row is an attachment is decided against every account of the login, never the narrowed list of a member limited to an access set.
+    const loginAccounts = this.store.connectionsWithin(actor.tenantId).find(x => x.id === c.id)?.accounts ?? c.accounts;
     for (const a of requirements.assets ?? []) {
       validate(a, ['kind', 'id']);
       const group = assets?.groups?.find((g: JsonObject) => g.kind === a.kind),
-        found = group?.assets?.some((r: JsonObject) => r.id === a.id);
+        // r25-auto-attach: an asset attached to an account (it has a proof, or its parent is one of this login's accounts)
+        // counts only for that account, and an attached asset is named by its provider's ID. An asset another account
+        // holds answers exactly as an asset that does not exist, so a limited member learns nothing of it.
+        found = group?.assets?.some(
+          (r: JsonObject) =>
+            (r.providerId ?? r.id) === a.id &&
+            (r.parentId === undefined ||
+              !(
+                r.proof !== undefined ||
+                loginAccounts.some(x => accountKey(c.gateway, x) === accountKey(c.gateway, r.parentId))
+              ) ||
+              accountKey(c.gateway, r.parentId) === accountKey(c.gateway, id)),
+        );
       check(
         'asset:' + a.kind + ':' + a.id,
         found && group?.checkedAt && Date.now() - group.checkedAt < 86400000

@@ -1,4 +1,6 @@
+import {attachedAsset, perAccount} from './attached-assets.js';
 import type {
+  AssetGroup,
   DiscoveryContext,
   OAuthContext,
   OAuthTokenRequest,
@@ -19,7 +21,7 @@ import {metaPermissionGrants} from './meta-auth-diagnostic.js';
  * selected ad accounts, each account edge's pixels, catalogs, apps or custom conversions. Sign-in: Facebook Login's
  * endpoints, for AMCP's own sign-in.
  */
-async function metaDiscovery(kind: string, c: DiscoveryContext): Promise<WorkspaceAsset[]> {
+async function metaDiscovery(kind: string, c: DiscoveryContext): Promise<WorkspaceAsset[] | AssetGroup> {
   let assets: WorkspaceAsset[] = [];
   if (kind === 'ad_accounts') {
     assets = (
@@ -57,6 +59,17 @@ async function metaDiscovery(kind: string, c: DiscoveryContext): Promise<Workspa
         checked_at: Date.now(),
       };
     }
+  } else if (c.attach && (kind === 'pages' || kind === 'instagram')) {
+    // The automatic run (r25-auto-attach): a Page or Instagram account is attached to an ad account only when the ad account's
+    // own edge lists it (`promote_pages`, `instagram_accounts`), never because the login can merely see it (me/accounts).
+    // Edge names are from Meta's AdAccount reference as known to this code base; not re-read on 2026-12-01 (UNVERIFIED).
+    const edge = kind === 'pages' ? 'promote_pages' : 'instagram_accounts';
+    return perAccount(c, 'meta', kind, async id => {
+      const path = metaPrefix + 'act_' + encodeURIComponent(id) + '/' + edge,
+        rows = await c.pages(path, {fields: kind === 'pages' ? 'id,name' : 'id,username', limit: 100}, d => d.data);
+      // The asset keeps its native ID (a Page is its Page ID); the account it is attached to is its `parentId`.
+      return rows.map(r => attachedAsset(c, r, kind, id, path));
+    });
   } else if (kind === 'pages' || kind === 'instagram') {
     const rows = await c.pages(
       metaPrefix + 'me/accounts',
@@ -70,22 +83,21 @@ async function metaDiscovery(kind: string, c: DiscoveryContext): Promise<Workspa
             .filter(r => r.instagram_business_account)
             .map(r => c.asset(r.instagram_business_account, kind, String(r.id)));
   } else {
-    if (!c.connection.accounts.length)
-      throw new MirrorError('SELECT_ACCOUNT_FIRST', 'Select an ad account before syncing its assets.', {}, 409);
     const edge = {
       pixels: 'adspixels',
       catalogs: 'product_catalogs',
       mobile_apps: 'advertisable_applications',
       custom_conversions: 'customconversions',
     }[kind];
-    for (const id of c.connection.accounts) {
+    // One account that refuses is that account's diagnostic: the others' assets stay (r25-auto-attach).
+    return perAccount(c, 'meta', kind, async id => {
       const rows = await c.pages(
         metaPrefix + 'act_' + encodeURIComponent(id) + '/' + edge,
         {fields: 'id,name', limit: 100},
         d => d.data,
       );
-      assets.push(...rows.map(r => c.asset(r, kind, id)));
-    }
+      return rows.map(r => c.asset(r, kind, id));
+    });
   }
   return assets;
 }

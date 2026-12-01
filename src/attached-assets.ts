@@ -1,0 +1,88 @@
+import {MirrorError} from './errors.js';
+import type {AssetGroup, DiscoveryContext, WorkspaceAsset} from './provider-login.js';
+import type {JsonObject} from './types.js';
+import {assetSyncDiagnostic, assetSyncErrorMessage} from './report-errors.js';
+
+/**
+ * Shared steps of the account-scoped asset kinds (r25-auto-attach, owner 2026-12-01). An asset is attached to an
+ * account only when the platform's own read, made for that account, names it (an account-scoped edge or an assignment
+ * read): rule 2. Each attachment keeps the read that proved it and when it was read. Names no provider.
+ */
+
+/** A login that changed during discovery stops the whole sync: it is never a per-account diagnostic. */
+const loginErrors = ['CONNECTION_CHANGED', 'CONNECTION_AUTHORITY_CHANGED', 'CONNECTION_NOT_FOUND'];
+/** Pages of one account-scoped listing (matches the stage's own page cap). */
+export const attachedPageCap = 25;
+/** Assets of one kind in one sync (matches the stage's own cap). */
+export const attachedAssetCap = 10000;
+
+/** The accounts the login has selected; its account-scoped kinds are read for these only. */
+export function selectedAccounts(c: DiscoveryContext, message = 'Select an ad account before syncing its assets.') {
+  if (!c.connection.accounts.length) throw new MirrorError('SELECT_ACCOUNT_FIRST', message, {}, 409);
+  return c.connection.accounts;
+}
+
+/**
+ * One attached asset: the row as the stage's `asset` reads it (ID, name, status), its parent the account, and the proof.
+ * `scoped`: the provider's ID is shared by several accounts (a tag shared by permission, a linked property), so the
+ * asset's own ID names the account too (`<account>~<provider ID>`) and the provider's ID stays in `providerId`.
+ */
+export function attachedAsset(
+  c: DiscoveryContext,
+  row: JsonObject,
+  kind: string,
+  account: string,
+  proof: string,
+  scoped = false,
+): WorkspaceAsset {
+  // The stage's asset() prefers account_id and advertiser_id over id: a row of another entity must not lend its own.
+  const asset = c.asset({...row, account_id: undefined, advertiser_id: undefined}, kind, account);
+  return {
+    ...asset,
+    ...(scoped ? {id: account + '~' + asset.id} : {}),
+    providerId: asset.id,
+    proof,
+    proofReadAt: Date.now(),
+  };
+}
+
+/**
+ * A kind read once per selected account. One account that cannot be read is a diagnostic of the group (its other
+ * accounts' assets stay); a login that changed ends the sync.
+ */
+export async function perAccount(
+  c: DiscoveryContext,
+  platform: string,
+  kind: string,
+  read: (account: string) => Promise<WorkspaceAsset[]>,
+  accounts: readonly string[] = selectedAccounts(c),
+): Promise<WorkspaceAsset[] | AssetGroup> {
+  const assets: WorkspaceAsset[] = [],
+    diagnostics: JsonObject[] = [];
+  for (const account of accounts) {
+    try {
+      assets.push(...(await read(account)));
+      if (assets.length > attachedAssetCap)
+        throw new MirrorError('ASSET_SYNC_LIMIT', 'Too many assets for one sync; narrow the provider login.', {}, 409);
+    } catch (e) {
+      if (e instanceof MirrorError && loginErrors.includes(e.code)) throw e;
+      diagnostics.push(assetSyncDiagnostic(e, platform, c.connection.id, kind, account));
+    }
+  }
+  if (!diagnostics.length) return assets;
+  return {
+    kind,
+    assets,
+    complete: false,
+    error: 'Some accounts could not be read. ' + diagnostics.map(assetSyncErrorMessage).join(' '),
+    diagnostics,
+  };
+}
+
+/** A numeric provider ID as text, or a refusal: an attachment never carries an unreadable ID. */
+export function attachedId(value: unknown, what: string): string {
+  const text = typeof value === 'number' && Number.isSafeInteger(value) ? String(value) : value;
+  if (typeof text !== 'string' || !/^[A-Za-z0-9_.~-]{1,100}$/.test(text))
+    throw new MirrorError('ASSET_ID_INVALID', 'The provider returned an invalid ' + what + ' identifier.', {}, 502);
+  return text;
+}

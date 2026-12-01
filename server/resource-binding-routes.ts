@@ -15,7 +15,7 @@ export const resourceBindingRoutes: WebsiteRoutes = ({
   web,
   webAccounts,
   connections: views,
-  service,
+  discovery,
 }) => {
   const {connection, actorConnection} = views;
   const hooksOf = (c: {gateway: string}) => {
@@ -27,26 +27,31 @@ export const resourceBindingRoutes: WebsiteRoutes = ({
   // A client access set narrows a login to its advertisers (SEC-08): the list shows, and a change touches, only those.
   const inScope = (narrowed: {accounts: string[]}, account: unknown) =>
     typeof account === 'string' && narrowed.accounts.includes(account);
-  // The Business Centers this login can see, for the administrator's choice (r25-catalog-live-fixes, finding 7): a read-only call of
-  // the provider as the signed-in administrator; it binds nothing and logs no ID.
+  // The Business Centers this login can see, for the administrator's choice (r25-catalog-live-fixes, finding 7): a read-only
+  // read of the login's own website discovery (the tool path's scope guard refuses a Business Center read, so every click
+  // answered 502), as the signed-in administrator; it binds nothing, stores nothing and logs no ID.
   router.get(
     route + '/centers',
     handler(async (req, res) => {
       const s = web.requireSession(req),
         c = actorConnection(s.actor, String(req.params.id)),
         centers = hooksOf(c).centers;
-      if (s.actor.role !== 'admin' || !centers || !service)
+      if (s.actor.role !== 'admin' || !centers)
         throw new MirrorError('FORBIDDEN', 'Only an administrator lists the Business Centers of a login.', {}, 403);
-      const answer = await service.call(c.gateway, {action: centers.action, connection_id: c.id}, s.actor);
+      const group = await discovery.list(connection(s.actor.tenantId, c.id), centers.kind, () => {
+        web.requireSession(req);
+      });
       res.setHeader('Cache-Control', 'no-store');
-      if (answer.success === false)
+      // A refusal of the read keeps its own code (AMCP's refusal, a shape it does not read, the provider's own error code),
+      // never relabelled as a provider error.
+      if (!group.complete)
         throw new MirrorError(
-          'PLATFORM_ERROR',
-          'The provider did not list the Business Centers of this login.',
+          String(group.diagnostics?.[0]?.code ?? 'PLATFORM_ERROR'),
+          'The Business Centers of this login could not be listed.',
           {},
           502,
         );
-      res.json({centers: centers.read(answer)});
+      res.json({centers: group.assets.map(a => ({id: a.id, ...(a.name !== a.id ? {name: a.name} : {})}))});
     }),
   );
   router.get(

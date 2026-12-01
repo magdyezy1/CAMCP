@@ -71,6 +71,11 @@ function fixture(mode = '', {bound = true, policy = {}} = {}) {
       method = init.method ?? 'GET',
       q = k => u.searchParams.get(k);
     requests.push(method + ' ' + path);
+    // Item 9 (r25-auto-attach-tiktok-writes): a create in an unbound Business Center is admitted only when these two reads
+    // show the Business Center is the login's and lists the advertiser; here it lists none, so the create is still refused.
+    if (method === 'GET' && path === '/v1.3/bc/get/')
+      return ok({list: [{bc_info: {bc_id: bc}}], page_info: {page: 1, total_page: 1}});
+    if (method === 'GET' && path === '/v1.3/bc/asset/get/') return ok({list: [], page_info: {page: 1, total_page: 1}});
     if (method === 'GET') {
       assert.equal(q('bc_id'), bc);
       if (path === '/v1.3/catalog/get/') {
@@ -230,7 +235,11 @@ test('refused: an unbound Business Center or catalog, before any request', async
   const f = fixture('', {bound: false});
   try {
     assertRefused(await f.prepare('tiktok_catalog_create', createBody), 'RESOURCE_SCOPE_REQUIRED', {writes: f.writes});
-    assert.equal(f.requests.length, 0);
+    // Nothing of the catalog API was asked: only the Business Center membership reads (item 9), which listed no advertiser.
+    assert.ok(
+      f.requests.every(r => r.startsWith('GET /v1.3/bc/')),
+      f.requests.join(', '),
+    );
   } finally {
     f.store.close();
   }
@@ -245,7 +254,8 @@ test('refused: an unbound Business Center or catalog, before any request', async
     assertRefused(await g.prepare('tiktok_catalog_create', {...createBody, bc_id: '9002'}), 'RESOURCE_SCOPE_REQUIRED', {
       writes: 0,
     });
-    assert.equal(g.requests.length, 0);
+    // The two bound-catalog refusals read nothing; the create in another Business Center asked only the login's own list.
+    assert.deepEqual(g.requests, ['GET /v1.3/bc/get/']);
   } finally {
     g.store.close();
   }

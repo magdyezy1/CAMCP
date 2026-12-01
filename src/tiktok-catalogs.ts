@@ -10,6 +10,9 @@ import {
   authorizeTiktokCatalog,
   bindTiktokCatalog,
   tiktokCatalogIdPattern,
+  sharedCatalogDeleteCaution,
+  sharedCatalogNote,
+  verifyTiktokAssignment,
 } from './tiktok-catalog-scope.js';
 import {agrees, lookupKey} from './created-agreement.js';
 
@@ -41,7 +44,16 @@ import {agrees, lookupKey} from './created-agreement.js';
  * videos; a delete says so in its review.
  */
 type Role = 'catalogs' | 'sets' | 'feeds' | 'products';
-type State = {role: Role; bc: string; catalog?: string; created?: {name: string; before: string[]; id?: string}};
+type State = {
+  role: Role;
+  bc: string;
+  catalog?: string;
+  created?: {name: string; before: string[]; id?: string};
+  /** The read-back of a delete: the catalog is gone, so TikTok no longer assigns it and there is no assignment to re-read. */
+  gone?: true;
+  /** The name a create asks for: on the membership-only path the list read answers whether it is taken, not the list (B2). */
+  name?: string;
+};
 type Read = CompiledRequest & {tiktokCatalogState?: State};
 type Kind = 'create' | 'update' | 'delete';
 const gateway = 'tiktok_native_action',
@@ -152,7 +164,7 @@ export function tiktokCatalogSnapshots(p: CompiledRequest): Read[] {
   const kind = tiktokCatalogKind(p),
     b = body(p),
     bc = String(b.bc_id);
-  if (kind === 'create') return [read(p, {role: 'catalogs', bc})];
+  if (kind === 'create') return [read(p, {role: 'catalogs', bc, name: String(b.name)})];
   const catalog = String(b.catalog_id);
   return kind === 'update'
     ? [read(p, {role: 'catalogs', bc, catalog})]
@@ -175,8 +187,19 @@ export async function readTiktokCatalogs(
 ): Promise<TransportResult> {
   const s = (p as Read).tiktokCatalogState;
   if (!s) return request(p);
-  const out = (data: JsonObject): TransportResult => ({status: 200, headers: {}, data});
-  const once = (p2: CompiledRequest) => request({...(p2 as Read), tiktokCatalogState: undefined} as Read);
+  // A catalog only TikTok's assignment admits is re-read first, at prepare and at execute (r25-auto-attach).
+  const others = s.gone ? undefined : await verifyTiktokAssignment(p, request);
+  const out = (data: JsonObject): TransportResult => ({
+    status: 200,
+    headers: {},
+    data: others ? {...data, assigned_to_other_advertisers: others} : data,
+  });
+  const once = (p2: CompiledRequest) =>
+    request({
+      ...(p2 as Read),
+      tiktokCatalogState: undefined,
+      ...(p2.tiktokBcMembership ? {tiktokBcMembership: {...p2.tiktokBcMembership, review: true as const}} : {}),
+    } as Read);
   if (s.role !== 'catalogs') {
     const d = okEnvelope(await once(p));
     const list = s.role === 'feeds' ? d?.feed_list : d?.list;
@@ -231,6 +254,10 @@ export async function readTiktokCatalogs(
     const row = catalogs.find(x => x.catalog_id === s.catalog);
     return out({role: s.role, catalog: row ? {present: true, ...row} : {present: false, catalog_id: s.catalog}});
   }
+  // B2 (lead decision, 2026-12-01): a create admitted by Business Center membership alone has no right to the Business Center's
+  // catalogs (an agency's hold other clients'), so the review keeps how many there are and whether the name is taken.
+  if (p.tiktokBcMembership && s.name !== undefined)
+    return out({role: s.role, catalog_count: catalogs.length, name_taken: catalogs.some(x => same(x.name, s.name))});
   return out({role: s.role, catalogs});
 }
 export function validateTiktokCatalogState(p: CompiledRequest, r: TransportResult): void {
@@ -246,7 +273,7 @@ export function validateTiktokCatalogState(p: CompiledRequest, r: TransportResul
         ? !obj(d.created)
         : s.catalog
           ? !obj(d.catalog)
-          : !Array.isArray(d.catalogs))
+          : !Array.isArray(d.catalogs) && !(typeof d.catalog_count === 'number' && typeof d.name_taken === 'boolean'))
   )
     unverified('Missing verified catalog state.');
 }
@@ -257,6 +284,12 @@ export function tiktokCatalogPrerequisites(p: CompiledRequest, states: unknown[]
     first = states[0];
   if (!obj(first)) unverified('Missing verified catalog state.');
   if (kind === 'create') {
+    if (first.name_taken === true)
+      fail(
+        'CONFIGURATION_EXISTS',
+        'A catalog with this name already exists in this Business Center. Choose another name.',
+        {},
+      );
     const taken = (Array.isArray(first.catalogs) ? (first.catalogs as JsonObject[]) : []).find(x =>
       same(x.name, b.name),
     );
@@ -315,6 +348,10 @@ export function tiktokCatalogPrerequisites(p: CompiledRequest, states: unknown[]
     );
 }
 export function tiktokCatalogImpact(p: CompiledRequest, state: unknown[]): JsonObject | undefined {
+  const impact = catalogImpact(p, state);
+  return impact && {...impact, ...sharedCatalogNote(state)};
+}
+function catalogImpact(p: CompiledRequest, state: unknown[]): JsonObject | undefined {
   const kind = tiktokCatalogKind(p);
   if (!kind) return;
   const b = body(p),
@@ -328,7 +365,11 @@ export function tiktokCatalogImpact(p: CompiledRequest, state: unknown[]): JsonO
       catalog_type: b.catalog_type,
       region_code: obj(b.catalog_conf) ? b.catalog_conf.region_code : null,
       currency: obj(b.catalog_conf) ? b.catalog_conf.currency : null,
-      existing_catalogs: Array.isArray(first.catalogs) ? first.catalogs.length : null,
+      existing_catalogs: Array.isArray(first.catalogs)
+        ? first.catalogs.length
+        : typeof first.catalog_count === 'number'
+          ? first.catalog_count
+          : null,
       effect:
         'Creates an empty catalog in the Business Center. Its region and currency cannot be changed afterwards. A catalog TikTok allowlists (entertainment, mini series) is refused by TikTok, with nothing created, for an advertiser without the allowlist: ask TikTok to allowlist this advertiser for that catalog type.',
       binding:
@@ -387,7 +428,7 @@ export function tiktokCatalogVerification(
   if (kind === 'delete')
     return [
       {
-        read: read(p, {role: 'catalogs', bc, catalog: String(b.catalog_id)}),
+        read: read(p, {role: 'catalogs', bc, catalog: String(b.catalog_id), gone: true}),
         expected: {catalog: {present: false}},
         id: 'catalog ' + b.catalog_id,
       },
@@ -538,10 +579,12 @@ export function tiktokCatalogOperation(plan: CompiledRequest, state?: unknown[])
   const kind = tiktokCatalogKind(plan);
   if (!kind) return undefined;
   const first = state?.[0],
-    c = obj(first) && obj(first.catalog) ? first.catalog : undefined;
+    c = obj(first) && obj(first.catalog) ? first.catalog : undefined,
+    caution = kind === 'delete' && state ? sharedCatalogDeleteCaution(state) : undefined;
   return {
     operation: kind,
     entity: 'catalog',
+    ...(caution ? {caution} : {}),
     ...(kind !== 'create' && body(plan).catalog_id
       ? {targets: [{id: String(body(plan).catalog_id), ...(typeof c?.name === 'string' ? {name: c.name} : {})}]}
       : {}),

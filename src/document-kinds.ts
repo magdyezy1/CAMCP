@@ -899,7 +899,7 @@ export const documentKindSpecs = {
     owner: 'src/tiktok-catalog-scope.ts',
     version: 1,
     summary:
-      'A TikTok Business Center, or one catalog of it, that an administrator (or the receipt of a catalog AMCP created) bound to an advertiser on one login (r25-m4b-catalogs).',
+      'A TikTok Business Center, or one catalog of it, that an administrator (or the receipt of a catalog AMCP created) bound to an advertiser on one login (r25-m4b-catalogs), or a catalog TikTok itself assigns to the advertiser (origin provider_assignment, with the read that showed it, r25-auto-attach).',
     fields: {connection_id: 'string', account_id: 'string', bc_id: 'string', catalog_id: 'string'},
     retention: workspace('Kept while the workspace and the login exist, until an administrator removes the binding.'),
     connection: {match: 'field', field: 'connection_id'},
