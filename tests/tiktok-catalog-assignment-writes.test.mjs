@@ -22,9 +22,9 @@ const page = list => ({list, page_info: {page: 1, page_size: 100, total_number: 
 const asked = (f, path) => f.requests.filter(r => r === 'GET ' + path).length;
 
 /** The login's advertiser holds `account`; `assigned` is what the assignment read names; `members` what the Business Center lists. */
-function fixture({assigned = [account], members = [account], bcs = [bc], assign = true, ...rest} = {}) {
+function fixture({assigned = [account], members = [account], bcs = [bc], assign = true, bindBc = false, ...rest} = {}) {
   const f = catalogFixture({
-    bindBc: false,
+    bindBc,
     bindCatalog: false,
     state: {
       assigned,
@@ -113,6 +113,42 @@ test('S2: a catalog create in a Business Center that lists the advertiser passes
     );
   } finally {
     f.close();
+  }
+});
+
+test('B2: a create admitted by membership alone shows the Business Center no other client’s catalog, in the review, the refusal or the answer', async () => {
+  const other = catalogRow('7001', 'ECOM', 'Other client private catalog'),
+    leaks = /7001|Other client private catalog/;
+  const f = fixture({assign: false});
+  try {
+    f.state.catalogs.push(other);
+    const p = ok(await f.prepare('tiktok_catalog_create', createBody));
+    assert.doesNotMatch(JSON.stringify(p), leaks);
+    // Only how many catalogs the Business Center holds, and that the name is free.
+    assert.equal(p.data.creative_impact.existing_catalogs, 2);
+    const done = ok(await f.execute(p));
+    assert.doesNotMatch(JSON.stringify(done), leaks);
+    const made = f.state.catalogs.at(-1);
+    assert.equal(made.catalog_name, createBody.name);
+    assert.equal(ok(await f.verify(p)).data.status, 'verified');
+    // The same name as the other client's catalog: refused without naming it.
+    const taken = await f.prepare('tiktok_catalog_create', {...createBody, name: 'OTHER client private CATALOG'});
+    assertRefused(taken, 'CONFIGURATION_EXISTS', {writes: () => f.writes() - 1});
+    assert.doesNotMatch(JSON.stringify(taken), leaks);
+    assert.match(taken.error.message, /a catalog with this name already exists in this Business Center/i);
+    assert.equal(taken.error.details?.catalog_id, undefined);
+  } finally {
+    f.close();
+  }
+  // An administrator's binding of the Business Center (the advertiser's own catalogs) keeps the whole list and the named collision.
+  const bound = fixture({assign: false, bindBc: true});
+  try {
+    bound.state.catalogs.push(other);
+    const refused = await bound.prepare('tiktok_catalog_create', {...createBody, name: 'Other client private catalog'});
+    assertRefused(refused, 'CONFIGURATION_EXISTS', {writes: bound.writes});
+    assert.match(JSON.stringify(refused), /7001/);
+  } finally {
+    bound.close();
   }
 });
 
@@ -345,6 +381,25 @@ test('shared catalog: the review says how many advertisers this login does not h
     const set = ok(await f.prepare('tiktok_catalog_set_create', setCreate));
     assert.equal(set.data.creative_impact.assigned_to_other_advertisers, 2);
     assert.doesNotMatch(JSON.stringify(set), /777000111|888000222/);
+  } finally {
+    f.close();
+  }
+});
+
+test('N14/N15: the count is against the login’s own advertisers, not the member’s narrowed list, and no held list sits in the reviewed request', async () => {
+  // The login holds 123 and 124; the member is limited to 123 by an access set. 124 is the login's, 777000111 is not.
+  const f = fixture({assigned: [account, '124', '777000111'], accounts: [account, '124'], limited: true});
+  try {
+    const rename = ok(
+      await f.prepare('tiktok_catalog_update', {bc_id: bc, catalog_id: catalog, name: 'Renamed catalog'}),
+    );
+    assert.equal(rename.data.creative_impact.assigned_to_other_advertisers, 1);
+    assert.match(rename.data.creative_impact.shared_note, /also assigned to 1 advertiser this login does not hold/);
+    // The request the review shows and fingerprints carries the mark's catalog, never the list of advertisers.
+    assert.doesNotMatch(JSON.stringify(rename), /"held"/);
+    assert.doesNotMatch(JSON.stringify(rename), /777000111/);
+    ok(await f.execute(rename));
+    assert.equal(f.sent.length, 1);
   } finally {
     f.close();
   }

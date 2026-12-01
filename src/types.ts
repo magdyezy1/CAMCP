@@ -181,11 +181,7 @@ export interface CompiledRequest {
    * Set by the catalog scope check (src/tiktok-catalog-scope.ts), never by a caller: this request was authorized only by a
    * `provider_assignment` binding, so every read of its review re-reads TikTok's assignment first (r25-auto-attach).
    */
-  tiktokCatalogAssignment?: {
-    bc_id: string;
-    catalog_id: string;
-    /** The advertisers the login holds: the rest are "other advertisers" in the review. */ held?: string[];
-  };
+  tiktokCatalogAssignment?: {bc_id: string; catalog_id: string};
   /**
    * Set by the catalog scope check, never by a caller: this catalog create (and the state read of its review) is admitted
    * without an administrator's Business Center binding because TikTok lists the advertiser in that Business Center; every

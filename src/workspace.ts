@@ -807,6 +807,8 @@ export class WorkspaceService {
     }
     const assets = optional(this.store, actor.tenantId, 'website_assets', c.id);
     if (requirements.assets !== undefined && !Array.isArray(requirements.assets)) bad('assets must be an array.');
+    // Whether a row is an attachment is decided against every account of the login, never the narrowed list of a member limited to an access set.
+    const loginAccounts = this.store.connectionsWithin(actor.tenantId).find(x => x.id === c.id)?.accounts ?? c.accounts;
     for (const a of requirements.assets ?? []) {
       validate(a, ['kind', 'id']);
       const group = assets?.groups?.find((g: JsonObject) => g.kind === a.kind),
@@ -819,7 +821,7 @@ export class WorkspaceService {
             (r.parentId === undefined ||
               !(
                 r.proof !== undefined ||
-                c.accounts.some(x => accountKey(c.gateway, x) === accountKey(c.gateway, r.parentId))
+                loginAccounts.some(x => accountKey(c.gateway, x) === accountKey(c.gateway, r.parentId))
               ) ||
               accountKey(c.gateway, r.parentId) === accountKey(c.gateway, id)),
         );

@@ -180,8 +180,7 @@ test('the catalog scope check accepts an assigned catalog, marks the request for
       authorizeTiktokCatalog(read, f.connection, '111', f.store, () => false),
       true,
     );
-    // The mark also carries the advertisers the login holds, so the review can count the others (r25-auto-attach-tiktok-writes).
-    assert.deepEqual(read.tiktokCatalogAssignment, {bc_id: '9001', catalog_id: '5001', held: ['111', '222']});
+    assert.deepEqual(read.tiktokCatalogAssignment, {bc_id: '9001', catalog_id: '5001'});
     const other = plan('/v1.3/catalog/product/get/', {bc_id: '9001', catalog_id: '5001'}, '222');
     assert.throws(
       () => authorizeTiktokCatalog(other, f.connection, '222', f.store, () => false),

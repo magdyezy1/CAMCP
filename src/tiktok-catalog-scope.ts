@@ -179,6 +179,7 @@ export const assignmentQuery = (bc: string, catalog: string, page: number): Json
   page,
   page_size: 100,
 });
+const heldOf = new WeakMap<object, string[]>();
 /**
  * Marks a request that only a provider assignment authorizes, so its review re-reads the assignment (`verifyTiktokAssignment`).
  * A plan that cannot carry the mark is refused: the check never admits what it cannot re-verify.
@@ -186,7 +187,12 @@ export const assignmentQuery = (bc: string, catalog: string, page: number): Json
 function markAssignment(p: CompiledRequest, bc: string, catalog: string | undefined, held: string[]): void {
   if (catalog === undefined) return denied('A catalog assignment never admits a Business Center request.', {bc_id: bc});
   try {
-    p.tiktokCatalogAssignment = {bc_id: bc, catalog_id: catalog, held: [...held]};
+    const mark = {bc_id: bc, catalog_id: catalog};
+    // The login's own advertisers are kept beside the mark, not in it: the mark is part of the reviewed, fingerprinted request,
+    // and the actor's selection must not change that request (N14). A mark that is copied loses them: the count then excludes
+    // only the selected advertiser (see `verifyTiktokAssignment`).
+    heldOf.set(mark, [...held]);
+    p.tiktokCatalogAssignment = mark;
   } catch {
     /* A frozen plan is refused below. */
   }
@@ -393,7 +399,7 @@ export async function verifyTiktokAssignment(
     denied('This catalog is assigned to more advertisers than one review reads, so AMCP does not use it.', details);
   if (!assigned.ids.includes(String(read.accountId)))
     denied('TikTok no longer assigns this catalog to this advertiser.', {...details, account_id: read.accountId});
-  const held = new Set(a.held ?? []);
+  const held = new Set(heldOf.get(a) ?? [String(read.accountId)]);
   return new Set(assigned.ids.filter(id => !held.has(id))).size;
 }
 /**
@@ -454,7 +460,13 @@ export function authorizeTiktokCatalog(
   if (catalog !== undefined && (typeof catalog !== 'string' || !tiktokCatalogIdPattern.test(catalog)))
     denied('catalog_id must be one catalog ID.', {field: 'catalog_id'});
   const how = tiktokCatalogOrigin(store, c, account, bc, catalog as string | undefined);
-  if (how === 'provider_assignment') markAssignment(p, bc, catalog as string, c.accounts);
+  if (how === 'provider_assignment')
+    markAssignment(
+      p,
+      bc,
+      catalog as string,
+      store.connectionsWithin(c.tenantId).find(x => x.id === c.id)?.accounts ?? c.accounts,
+    );
   // Item 9: a catalog create in a Business Center TikTok lists the advertiser in needs no administrator's binding. Only the
   // create and the state read of its own review are admitted this way (the read carries the create's mark); the mark makes
   // every read of the review re-read the Business Center's advertiser list first (`verifyTiktokAssignment`).
