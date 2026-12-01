@@ -117,8 +117,9 @@ test('S2: a catalog create in a Business Center that lists the advertiser passes
 });
 
 test('B2: a create admitted by membership alone shows the Business Center no other client’s catalog, in the review, the refusal or the answer', async () => {
-  const other = catalogRow('7001', 'ECOM', 'Other client private catalog'),
-    leaks = /7001|Other client private catalog/;
+  // A long ID: gate 17b (r25-frictions-batch-17b) found the short '7001' inside a random requestId UUID ('…58c7317001b6'), 2 runs in 3,000.
+  const other = catalogRow('7001000999111', 'ECOM', 'Other client private catalog'),
+    leaks = /7001000999111|Other client private catalog/;
   const f = fixture({assign: false});
   try {
     f.state.catalogs.push(other);
@@ -146,7 +147,7 @@ test('B2: a create admitted by membership alone shows the Business Center no oth
     bound.state.catalogs.push(other);
     const refused = await bound.prepare('tiktok_catalog_create', {...createBody, name: 'Other client private catalog'});
     assertRefused(refused, 'CONFIGURATION_EXISTS', {writes: bound.writes});
-    assert.match(JSON.stringify(refused), /7001/);
+    assert.match(JSON.stringify(refused), /7001000999111/);
   } finally {
     bound.close();
   }
