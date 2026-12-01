@@ -37,6 +37,7 @@ async function tiktokDiscovery(kind: string, c: DiscoveryContext): Promise<Works
       throw new MirrorError('ASSET_RESPONSE_INVALID', 'TikTok did not return an advertiser list.', {}, 502);
     return rows.map((r: JsonObject) => c.asset(r, kind));
   }
+  if (kind === 'business_centers') return tiktokBusinessCenters(c);
   if (!c.connection.accounts.length)
     throw new MirrorError('SELECT_ACCOUNT_FIRST', 'Select an advertiser before syncing its assets.', {}, 409);
   if (kind === 'catalogs') return tiktokCatalogs(c);
@@ -88,6 +89,23 @@ async function tiktokList(c: DiscoveryContext, path: string, query: JsonObject, 
     if (!(typeof total === 'number' && total > page)) return out;
   }
   throw new MirrorError('ASSET_SYNC_LIMIT', 'This TikTok list has more pages than one sync reads.', {}, 409);
+}
+/**
+ * The Business Centers the login sees (an administrator's choice list, not an asset of the login): GET /v1.3/bc/get/, rows
+ * `{bc_info: {bc_id, name}}`, read like the catalogs' own first step. UNVERIFIED against TikTok's page (it would not render): a
+ * row that names no valid Business Center, or an answer that is not that list, fails the read.
+ */
+async function tiktokBusinessCenters(c: DiscoveryContext): Promise<WorkspaceAsset[]> {
+  const rows = await tiktokList(c, '/v1.3/bc/get/', {}, d => d.list);
+  if (rows.length > 100)
+    throw new MirrorError('ASSET_SYNC_LIMIT', 'This login has more than 100 Business Centers.', {}, 409);
+  return rows.map(row => {
+    const info = (row.bc_info ?? row) as JsonObject,
+      id = info.bc_id;
+    if (typeof id !== 'string' || !tiktokCatalogIdPattern.test(id))
+      throw new MirrorError('ASSET_ID_INVALID', 'TikTok returned an invalid Business Center.', {}, 502);
+    return c.asset({id, name: typeof info.name === 'string' ? info.name : id}, 'business_centers');
+  });
 }
 const assignmentReadsPerRun = 200;
 /**

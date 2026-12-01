@@ -1112,10 +1112,11 @@ export interface ResourceBindingHooks {
     group: {kind: string; assets: JsonObject[]; complete: boolean; readAt: number},
   ): void;
   /**
-   * The read of the Business Centers the login itself can see (an administrator's choice list; r25-catalog-live-fixes, finding 7): the
-   * native action that lists them, and the (id, name) pairs its answer holds. Listing grants nothing: binding stays `bind`.
+   * The Business Centers the login itself can see (an administrator's choice list; r25-catalog-live-fixes, finding 7): the kind of
+   * its website discovery that lists them (src/<provider>-login.ts), read with the login's own credentials, never through the
+   * tool path (whose scope guard refuses a Business Center read). Listing grants nothing: binding stays `bind`.
    */
-  centers?: {action: string; read(answer: unknown): {id: string; name?: string}[]};
+  centers?: {kind: string};
 }
 export interface ProviderHooks {
   /** The gateway of the provider adapter these hooks belong to. */

@@ -243,6 +243,7 @@ export class AssetDiscovery {
     kinds?: string[],
     assertActive: () => void = () => {},
     attach?: AttachRun,
+    unlisted = false,
   ): Promise<{
     groups: AssetGroup[];
     label?: string;
@@ -253,7 +254,7 @@ export class AssetDiscovery {
     const p = platforms.find(p => p.gateway === connection.gateway);
     if (!p) throw new MirrorError('PLATFORM_NOT_FOUND', 'This connection is not supported by the website.', {}, 404);
     const selected = kinds ?? [selectionKind(connection.gateway)];
-    if (selected.some(k => !p.assetKinds.includes(k)))
+    if (!unlisted && selected.some(k => !p.assetKinds.includes(k)))
       throw new MirrorError('ASSET_KIND_INVALID', 'This asset type is not available for the platform.');
     let credentials: Credentials;
     const failure = (kind: string, error: unknown) => this.failure(p, connection, kind, error);
@@ -308,6 +309,14 @@ export class AssetDiscovery {
         };
       });
     return {...found, assertCurrent: check};
+  }
+  /**
+   * One kind the provider's discovery lists but its website tabs do not (the login's Business Centers, an administrator's choice
+   * list): the same read as a sync, with every check around its requests, and nothing is stored. A refusal of the read is the
+   * group's failure, as in a sync.
+   */
+  async list(connection: Connection, kind: string, assertActive: () => void = () => {}): Promise<AssetGroup> {
+    return (await this.sync(connection, [kind], assertActive, undefined, true)).groups[0]!;
   }
   private failure(p: PlatformDefinition, connection: Connection, kind: string, error: unknown): AssetGroup {
     const diagnostic = assetSyncDiagnostic(error, p.id, connection.id, kind);
