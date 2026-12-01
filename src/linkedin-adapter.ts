@@ -63,7 +63,7 @@ import type {CampaignPreflightContext, MutationResponse} from './provider-adapte
 // Wave 4c round 6 (w4c-arc6-tables): its rows of the shared tables.
 import {linkedinPrograms} from './linkedin-programs.js';
 // Wave 4c round 6 (w4c-arc6-workspace): its steps of the reviewed media upload.
-import {assertLinkedInOrganization} from './linkedin-posts.js';
+import {accountOrganizations, assertLinkedInOrganization, linkedinAccountOrganization} from './linkedin-posts.js';
 import {
   assertLinkedInResume,
   assertLinkedInWaiting,
@@ -83,8 +83,43 @@ const obj = (v: unknown): JsonObject => (v && typeof v === 'object' && !Array.is
 const denied = (message: string): never => {
   throw new MirrorError('RESOURCE_SCOPE_REQUIRED', message, {}, 403);
 };
+/**
+ * Why the company, member and account tuple is not read (r25-auto-linkedin, owner 2026-12-01). The company half is proved by
+ * the ad account's own record when the company is the organization it names (the login's attached `organizations`, src/
+ * linkedin-posts.ts; `company` and `organization` URNs of one number name one entity). The member half is not: the pinned
+ * catalog lists GET /v2/me, but only for r_liteprofile, r_basicprofile or r_compliance, which AMCP's login does not request
+ * (r_ads, r_ads_reporting, rw_ads), and the rows of GET /rest/adAccountUsers?q=authenticatedUser are pinned for their account
+ * and role only. So AMCP cannot tell which member signed in, and an administrator's binding of the exact tuple stays the way in.
+ */
+function shareAuthorizationRefusal(c: Connection, account: string, owner: string, store?: Store): string {
+  const member =
+      ' AMCP cannot read which LinkedIn member this login signs in as (its scopes include no member profile read), so an administrator’s binding of this exact company, member and account tuple is the override.',
+    record = 'LinkedIn’s record of ad account ' + account,
+    {found, recorded}: ReturnType<typeof accountOrganizations> = store
+      ? accountOrganizations(c, account, store)
+      : {found: [], recorded: false},
+    company = /(\d+)$/.exec(owner)?.[1],
+    named = found.map(o => o.urn.split(':').at(-1));
+  if (company !== undefined && named.includes(company))
+    return record + ' names this company, so the company needs no binding.' + member;
+  if (named.length)
+    return (
+      record +
+      ' names organization ' +
+      named.join(', ') +
+      ', not this company, and AMCP never reads the other organizations of the member.' +
+      member
+    );
+  return (
+    (recorded
+      ? record + ' names no organization (its reference is empty or a person).'
+      : 'AMCP has not yet recorded which organization ' +
+        record +
+        ' names (Sync this LinkedIn login on the website).') + member
+  );
+}
 /** The permission check names the selected sponsored account as its agent and an administrator bound the tuple. */
-function authorizeShareAuthorizationRead(p: CompiledRequest, c: Connection, account: string): boolean {
+function authorizeShareAuthorizationRead(p: CompiledRequest, c: Connection, account: string, store?: Store): boolean {
   const path = decodeURIComponent(p.path),
     key = path.split('/').at(-1)!,
     parts = key.split('&').map(s => s.split('='));
@@ -109,9 +144,7 @@ function authorizeShareAuthorizationRead(p: CompiledRequest, c: Connection, acco
       b => b.accountId === account && b.pathPrefix === path && Object.keys(b.query ?? {}).length === 0,
     )
   )
-    denied(
-      'An administrator must bind this exact company/member/account permission-check tuple before it can be queried.',
-    );
+    denied(shareAuthorizationRefusal(c, account, values.owner, store));
   return true;
 }
 
@@ -498,6 +531,7 @@ export const linkedinHooks: ProviderHooks = Object.freeze({
   // (src/media-upload.ts).
   media: Object.freeze({
     assertOrganization: assertLinkedInOrganization,
+    organizationOf: linkedinAccountOrganization,
     transfer: linkedInTransfer,
     resumeReason: linkedInResumeReason,
     assertResume: assertLinkedInResume,

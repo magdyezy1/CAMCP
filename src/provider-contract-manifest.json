@@ -5,7 +5,7 @@
     "meta": {"contract_version": 24, "reviewed_at": "2026-11-30", "contract_digest": "sha256:4df423f79c3d7c968dcfa81f8c155b285778207de67266984148f22c876bd3eb"},
     "tiktok": {"contract_version": 43, "reviewed_at": "2026-11-22", "contract_digest": "sha256:1ba69aa24c8b1b0866d23a143302da84dd4cb34f00c22fef2ca3e60a183ab43e"},
     "snapchat": {"contract_version": 18, "reviewed_at": "2026-10-15", "contract_digest": "sha256:eca52dfcbb74662d1e651fed9e012698b6599436ca08f9379876591e35d9a542"},
-    "linkedin": {"contract_version": 19, "reviewed_at": "2026-11-30", "contract_digest": "sha256:61c8ade6e87cb65b1ccaf9039962550f095ead69d1a6338cde807cdc9fbca6d3"},
+    "linkedin": {"contract_version": 20, "reviewed_at": "2026-12-01", "contract_digest": "sha256:4791f3df246a05254a65139b558e1be06254d8130346a9b01c552cd6ea3f4941"},
     "x": {"contract_version": 16, "reviewed_at": "2026-09-29", "contract_digest": "sha256:15d3e84f944fbf1bac7468d626292b5042d2bcb2bc580c4e8b78ebf82cc99759"},
     "microsoft": {"contract_version": 3, "reviewed_at": "2026-09-18", "contract_digest": "sha256:897de4a829caa02b723bc3b7058215459308ca26cd814771e3108bf2b43ff762"},
     "apple": {"contract_version": 3, "reviewed_at": "2026-09-19", "contract_digest": "sha256:5de9dc418e4dca4bd61d50ef44390322a05a693dccdbca161a079b07081c9668"},

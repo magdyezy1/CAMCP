@@ -10,7 +10,7 @@ import {launchCheckPlatforms} from '../dist/src/launch-check.js';
 import {providerAdapters, providerById} from '../dist/src/provider-adapters.js';
 import {pausedParentChildStatuses, pausedParentFollowUp, validatePausedParents} from '../dist/src/paused-parents.js';
 import {nativeAmount, policyNativeUnit, setMetaCurrencyOffsetsForTest} from '../dist/src/budget-units.js';
-import {assertLinkedInOrganization} from '../dist/src/linkedin-posts.js';
+import {assertLinkedInOrganization, linkedinAccountOrganization} from '../dist/src/linkedin-posts.js';
 import {
   assertLinkedInResume,
   assertLinkedInWaiting,
@@ -218,8 +218,11 @@ test('the media upload reaches LinkedIn’s organization owners and resumable tr
   );
   const media = providerHooks('linkedin_native_action').media;
   assert.ok(Object.isFrozen(media));
+  // r25-auto-linkedin: the key `organizationOf` (the organization the account's own record names, the owner of a video that
+  // names none) joins the hooks; the other keys and the 3-argument call below are as they were.
   assert.deepEqual(media, {
     assertOrganization: assertLinkedInOrganization,
+    organizationOf: linkedinAccountOrganization,
     transfer: linkedInTransfer,
     resumeReason: linkedInResumeReason,
     assertResume: assertLinkedInResume,
