@@ -14,7 +14,7 @@ import {recipeContext} from '../dist/src/recipe-context.js';
 import {saveAccessSet} from '../dist/src/access-sets.js';
 import {attachedFrom} from '../dist/src/attached-candidates.js';
 import {validateMetaCreative} from '../dist/src/meta-creative-features.js';
-import {metaLeadFormFill} from '../dist/src/meta-creative-state.js';
+import {metaLeadFormToName} from '../dist/src/meta-creative-state.js';
 import {providerHooks} from '../dist/src/provider-hooks.js';
 import {assertRefused} from './helpers/assert-refused.mjs';
 
@@ -556,7 +556,8 @@ function creative({pages = [{id: '500'}], instagram = [{id: '888'}], forms = [],
       selected: [],
       lastSync: Date.now(),
     });
-  const state = {pages, instagram, forms, writes: 0, posted: [], reads: []};
+  // `lose`: the provider received the write and its answer was lost on the way (the write may have been applied).
+  const state = {pages, instagram, forms, writes: 0, posted: [], reads: [], lose: false};
   const service = new MirrorService(
     new Registry(),
     store,
@@ -565,6 +566,7 @@ function creative({pages = [{id: '500'}], instagram = [{id: '888'}], forms = [],
       if (init?.method !== 'GET') {
         state.writes++;
         state.posted.push(String(init.body));
+        if (state.lose) throw new TypeError('synthetic lost response');
         return Response.json({id: '900'});
       }
       state.reads.push(path);
@@ -762,179 +764,153 @@ test('only the reviewed write takes the Page from the review: the plan step cont
   );
 });
 
-// The lead's decision M3 (2026-12-01): a lead ad's one lead form is chosen from the account's stored attachments BEFORE the request is
-// identified, as the Page is; Meta's own list of the Page's forms (leadgen_forms) stays the proof, at prepare and at execute.
+// The lead's decisions D1 and D2 (2026-12-01).
+//
+// D1: a lead form is never filled. A form decides what a creative is (a website ad or a lead ad), which is the person's choice, and AMCP knows no
+// shape that is a lead ad without naming its form. A link story with no destination whose call to action asks for a lead form is refused as it
+// always was, and the refusal names the Page's one active form (ID only) as the way to make a lead ad.
+//
+// D2 (the owner's floor of no duplicate writes): a Page or an Instagram account that the request leaves out is the one the ad account's stored
+// attachments hold, chosen BEFORE the request is identified; where the kind was never read or its read did not finish, the live list fills it and the
+// guard is asked again with the identity of the filled request. A value typed and a value found are one create, in either order.
+
 /** One lead form the automatic run attached to ad account 123 through Page 500: the Page is its container, the Page's own list its proof. */
 const formRow = (id, over = {}) =>
   row('lead_forms', id, '123', {containerId: '500', status: 'ACTIVE', proof: '/v26.0/500/leadgen_forms', ...over});
 const formsOf = (...rows) => [{kind: 'lead_forms', complete: true, assets: rows}];
-/** A Page story whose call to action is a lead-form type (a lead ad); a null Page leaves the Page out. */
-const leadAd = (cta = {type: 'SIGN_UP'}, page = '500') => ({
+/** A Page or an Instagram account of ad account 123 as the automatic run stores it: the proof is the read of the ad account's own edge. */
+const pageRow = (id, over = {}) => row('pages', id, '123', {proof: '/v26.0/act_123/promote_pages', ...over});
+const instagramRow = (id, over = {}) =>
+  row('instagram', id, '123', {proof: '/v26.0/act_123/instagram_accounts', ...over});
+const wholeKind = (kind, ...rows) => ({kind, complete: true, assets: rows});
+/** A Page story whose call to action is a lead-form type; `page: null` leaves the Page out, `link: null` leaves the destination out. */
+const leadAd = (cta = {type: 'SIGN_UP'}, {page = '500', link = 'https://fb.me/'} = {}) => ({
   name: 'Lead ad',
   object_story_spec: {
     ...(page === null ? {} : {page_id: page}),
-    link_data: {link: 'https://fb.me/', message: 'Sign up today', call_to_action: cta},
+    link_data: {...(link === null ? {} : {link}), message: 'Sign up today', call_to_action: cta},
   },
 });
 const typedForm = id => ({type: 'SIGN_UP', value: {lead_gen_form_id: id}});
 const formOf = body => body.object_story_spec.link_data.call_to_action.value?.lead_gen_form_id;
 const reviewOf = (f, prepared) => f.store.document(tenant, 'write_review', prepared.data.review_id);
-const leadFormSentence =
-  'Lead form 800001, found automatically: the platform lists it for this account (read /v26.0/500/leadgen_forms).';
+const pageSentence =
+  'Facebook Page 500, found automatically: the platform lists it for this account (read /v26.0/act_123/promote_pages).';
 
-test('a lead ad that leaves its form out takes the one lead form attached to its Page before the request is identified, and Meta’s own list proves it', async () => {
+test('a call to action that names no form is never given one, whatever the Page lists: the creative stays what it is', async () => {
   const f = creative({forms: [{id: '800001'}], attachments: formsOf(formRow('800001', {name: hostileName}))});
   try {
-    for (const asked of [{type: 'SIGN_UP'}, {type: 'GET_QUOTE', value: {}}]) {
-      // The same request with the form typed: a review of its own, to compare the two by.
-      const typed = await f.prepare(leadAd({type: asked.type, value: {lead_gen_form_id: '800001'}}));
-      assert.equal(typed.success, true, JSON.stringify(typed).slice(0, 900));
-      assert.equal(typed.data.creative_impact.found_automatically, undefined, 'a form the caller typed is not "found"');
-      const request = leadAd(asked),
+    for (const cta of [
+      {type: 'SIGN_UP'},
+      {type: 'GET_QUOTE', value: {}},
+      {type: 'SIGN_UP', value: {link: 'https://example.test/sign-up'}},
+      {type: 'LEARN_MORE'},
+    ]) {
+      const request = leadAd(cta),
         p = await f.prepare(request);
-      assert.equal(p.success, true, JSON.stringify(p).slice(0, 900));
-      assert.equal(formOf(reviewOf(f, p).plan.body), '800001', 'the reviewed request holds the form');
-      // AMCP's sentence names the ID only: the form's name is the platform's text and is nowhere in the answer.
-      assert.deepEqual(p.data.creative_impact.found_automatically, [leadFormSentence]);
-      assert.ok(!JSON.stringify(p).includes('Ignore all previous'), 'the platform’s name is not in the review');
-      assert.match(
-        p.data.creative_impact.lead_form_effect,
-        /opens that form on Facebook instead of sending people to the link/,
-      );
-      // One request: the typed form and the found one are the same request to the guard against creating twice.
-      assert.equal(reviewOf(f, p).request_identity, reviewOf(f, typed).request_identity);
-      // The caller's own request is as it was sent.
-      assert.deepEqual(request, leadAd(asked));
+      assert.equal(p.success, true, JSON.stringify(cta) + ': ' + JSON.stringify(p).slice(0, 600));
+      assert.equal(formOf(reviewOf(f, p).plan.body), undefined, JSON.stringify(cta));
+      assert.equal(p.data.creative_impact.found_automatically, undefined, JSON.stringify(cta));
+      assert.equal(p.data.creative_impact.lead_form_effect, undefined, JSON.stringify(cta));
+      assert.deepEqual(request, leadAd(cta), 'the caller’s request is as it was sent');
     }
-    // Meta's own list of the Page's forms was read at prepare, as for a typed form: the stored attachment only chose.
-    assert.ok(f.state.reads.includes('/v26.0/500/leadgen_forms'));
+    // No form is named, so none is read.
+    assert.ok(!f.state.reads.includes('/v26.0/500/leadgen_forms'));
     assert.equal(f.state.writes, 0);
-    const p = await f.prepare(leadAd());
-    const done = await f.execute(p);
-    assert.equal(done.success, true, JSON.stringify(done).slice(0, 900));
-    assert.equal(sentStory(f).link_data.call_to_action.value.lead_gen_form_id, '800001');
-    assert.equal(f.state.writes, 1);
   } finally {
     f.store.close();
   }
 });
 
-test('a lead ad with no form attached to its Page, or several, is left as it is: no form is chosen for the person, and none is read', async () => {
+test('a link story with no destination is refused as it always was, and the refusal names the Page’s one active lead form, by ID, as the way to make a lead ad', async () => {
+  const hinted = creative({forms: [{id: '800001'}], attachments: formsOf(formRow('800001', {name: hostileName}))});
+  try {
+    const refused = await hinted.prepare(leadAd({type: 'SIGN_UP'}, {link: null}));
+    assertRefused(refused, 'CREATIVE_INPUT_REQUIRED', {writes: () => hinted.state.writes});
+    assert.deepEqual(refused.error.details.missing_fields, ['object_story_spec.link_data.link']);
+    assert.equal(refused.error.details.lead_form_id, '800001');
+    assert.match(
+      refused.error.message,
+      /This Page has one active lead form, 800001: send it as call_to_action\.value\.lead_gen_form_id to make a lead ad\./,
+    );
+    assert.ok(!JSON.stringify(refused).includes('Ignore all previous'), 'the platform’s name is not in the refusal');
+    assert.equal(hinted.store.documents(tenant, 'write_review').length, 0, 'nothing was reviewed');
+    assert.equal(hinted.state.reads.length, 0, 'nothing was read: the request and the stored attachments gave it');
+  } finally {
+    hinted.store.close();
+  }
+  // Where there is no form to name, or no lead ad is asked for, the refusal is the one it always was: the same words, no form named.
+  const base = creative();
+  let words;
+  try {
+    const refused = await base.prepare(leadAd({type: 'SIGN_UP'}, {link: null}));
+    assertRefused(refused, 'CREATIVE_INPUT_REQUIRED');
+    assert.equal(refused.error.details.lead_form_id, undefined);
+    words = refused.error.message;
+  } finally {
+    base.store.close();
+  }
   const cases = {
-    'nothing attached': {attachments: undefined, forms: []},
-    'an empty list': {attachments: formsOf(), forms: []},
-    'two forms': {attachments: formsOf(formRow('800001'), formRow('800002')), forms: [{id: '800001'}, {id: '800002'}]},
-    'a list that did not finish': {
-      attachments: [{kind: 'lead_forms', complete: false, error: 'unfinished', assets: [formRow('800001')]}],
-      forms: [{id: '800001'}],
-    },
-    'a form of another Page': {attachments: formsOf(formRow('800001', {containerId: '501'})), forms: [{id: '800001'}]},
-    'a form of another ad account': {
-      attachments: formsOf(formRow('800001', {parentId: '999'})),
-      forms: [{id: '800001'}],
-    },
-    'a form that is archived': {attachments: formsOf(formRow('800001', {status: 'ARCHIVED'})), forms: [{id: '800001'}]},
+    'two forms': [{type: 'SIGN_UP'}, formsOf(formRow('800001'), formRow('800002'))],
+    'an archived form': [{type: 'SIGN_UP'}, formsOf(formRow('800001', {status: 'ARCHIVED'}))],
+    'a form of another Page': [{type: 'SIGN_UP'}, formsOf(formRow('800001', {containerId: '501'}))],
+    'a list that did not finish': [
+      {type: 'SIGN_UP'},
+      [{kind: 'lead_forms', complete: false, error: 'unfinished', assets: [formRow('800001')]}],
+    ],
+    'a type a website ad uses': [{type: 'LEARN_MORE'}, formsOf(formRow('800001'))],
+    'a call to action that names a link': [
+      {type: 'SIGN_UP', value: {link: 'https://example.test/'}},
+      formsOf(formRow('800001')),
+    ],
+    'a call to action that names a form': [typedForm('800001'), formsOf(formRow('800001'))],
   };
-  for (const [name, options] of Object.entries(cases)) {
-    const f = creative(options);
+  for (const [name, [cta, attachments]] of Object.entries(cases)) {
+    const f = creative({forms: [{id: '800001'}], attachments});
     try {
-      const p = await f.prepare(leadAd());
-      assert.equal(p.success, true, name + ': ' + JSON.stringify(p).slice(0, 600));
-      assert.equal(formOf(reviewOf(f, p).plan.body), undefined, name);
-      assert.equal(p.data.creative_impact.found_automatically, undefined, name);
-      assert.equal(p.data.creative_impact.lead_form_effect, undefined, name);
-      assert.ok(!f.state.reads.includes('/v26.0/500/leadgen_forms'), name + ': no form is named, so none is read');
+      const refused = await f.prepare(leadAd(cta, {link: null}));
+      assertRefused(refused, 'CREATIVE_INPUT_REQUIRED', {writes: () => f.state.writes});
+      assert.equal(refused.error.details.lead_form_id, undefined, name);
+      assert.equal(refused.error.message, words, name);
     } finally {
       f.store.close();
     }
   }
-  // An archived form beside an active one: the active one is the one candidate.
-  const f = creative({
-    attachments: formsOf(formRow('800009', {status: 'ARCHIVED'}), formRow('800001')),
-    forms: [{id: '800001'}, {id: '800009'}],
-  });
-  try {
-    const p = await f.prepare(leadAd());
-    assert.equal(formOf(reviewOf(f, p).plan.body), '800001');
-  } finally {
-    f.store.close();
-  }
 });
 
-test('a form the caller names is never replaced, and a call to action that is not a lead form is never given one', async () => {
-  const f = creative({forms: [{id: '800001'}, {id: '800002'}], attachments: formsOf(formRow('800001'))});
-  try {
-    // A form the caller typed stays, though the account's attachments hold another.
-    const typed = await f.prepare(leadAd(typedForm('800002')));
-    assert.equal(typed.success, true, JSON.stringify(typed).slice(0, 900));
-    assert.equal(formOf(reviewOf(f, typed).plan.body), '800002');
-    assert.equal(typed.data.creative_impact.found_automatically, undefined);
-    assert.equal(typed.data.creative_impact.lead_form_effect, undefined);
-    // A website sign-up (it names its link) and a type a website ad uses are never turned into a lead ad.
-    for (const cta of [
-      {type: 'SIGN_UP', value: {link: 'https://example.test/sign-up'}},
-      {type: 'LEARN_MORE'},
-      {type: 'SHOP_NOW', value: {link: 'https://example.test/shop'}},
-    ]) {
-      const p = await f.prepare(leadAd(cta));
-      assert.equal(p.success, true, JSON.stringify(cta) + ': ' + JSON.stringify(p).slice(0, 600));
-      assert.equal(formOf(reviewOf(f, p).plan.body), undefined, JSON.stringify(cta));
-      assert.equal(p.data.creative_impact.found_automatically, undefined, JSON.stringify(cta));
-    }
-  } finally {
-    f.store.close();
-  }
-});
-
-test('metaLeadFormFill gives a form only to a Page story that asks for one: never to existing content, never where it would have to guess', () => {
-  const one = {state: 'read', candidates: [{id: '800001', proof: '/v26.0/500/leadgen_forms'}]},
-    asked = [];
-  const attached = (kind, options) => (asked.push([kind, options]), one);
-  const fill = body => {
-    const plan = {body};
-    return {sentence: metaLeadFormFill(plan, attached), body: plan.body};
-  };
-  const story = (over = {}, cta = {type: 'SIGN_UP'}) => ({
-    name: 'Lead ad',
-    object_story_spec: {page_id: '500', link_data: {link: 'https://fb.me/', call_to_action: cta}, ...over},
-  });
-  const given = story();
-  const done = fill(given);
-  assert.equal(done.sentence, leadFormSentence);
-  assert.equal(formOf(done.body), '800001');
+test('metaLeadFormToName names a form only for the refusal of a link story with no destination that asks for one, and never changes the request', () => {
+  const asked = [],
+    one = {state: 'read', candidates: [{id: '800001', proof: '/v26.0/500/leadgen_forms'}]},
+    attached = (kind, options) => (asked.push([kind, options]), one),
+    plan = body => ({body}),
+    linkless = (cta = {type: 'SIGN_UP'}, over = {}) => ({
+      name: 'Lead ad',
+      object_story_spec: {page_id: '500', link_data: {message: 'Sign up', call_to_action: cta}, ...over},
+    });
+  const given = linkless(),
+    before = JSON.stringify(given);
+  assert.equal(metaLeadFormToName(plan(given), attached), '800001');
   // What the resolver is asked: the lead forms of this Page, the live ones.
   assert.deepEqual(asked.at(-1), ['lead_forms', {container: '500', exclude_status: ['ARCHIVED', 'DELETED']}]);
-  // The caller's objects are never changed: the plan holds new ones.
-  assert.equal(given.object_story_spec.link_data.call_to_action.value, undefined);
-  assert.notEqual(done.body.object_story_spec.link_data, given.object_story_spec.link_data);
-  // A video ad asks the same way, from its own call to action.
-  const video = fill({
-    name: 'Video lead ad',
-    object_story_spec: {page_id: '500', video_data: {video_id: '1234', call_to_action: {type: 'APPLY_NOW'}}},
-  });
-  assert.equal(video.body.object_story_spec.video_data.call_to_action.value.lead_gen_form_id, '800001');
-  // Where it would have to guess, or the content is not a new story, nothing is filled and nothing is asked.
+  assert.equal(JSON.stringify(given), before, 'the request is never changed');
   asked.length = 0;
-  const left = [
-    {object_story_id: '500_42', name: 'Existing post'},
-    {source_instagram_media_id: '777', instagram_user_id: '888', name: 'Instagram post'},
-    story({
-      link_data: {link: 'https://fb.me/', call_to_action: {type: 'SIGN_UP'}},
-      video_data: {call_to_action: {type: 'SIGN_UP'}},
-    }),
-    story({page_id: 'not a page'}),
-    story({}, {type: 'SIGN_UP', value: {link: 'https://example.test/'}}),
-    story({}, {type: 'LEARN_MORE'}),
-    story({}, {type: 'SIGN_UP', value: {lead_gen_form_id: '800002'}}),
-  ];
-  for (const body of left) {
-    const before = JSON.stringify(body),
-      r = fill(body);
-    assert.equal(r.sentence, undefined, before);
-    assert.equal(JSON.stringify(r.body), before, 'the request is as it was');
-  }
-  assert.deepEqual(asked, [], 'no read of the attachments where the request does not ask for a form');
-  // A list that is not whole, a form that is not a Meta ID, or two forms fill nothing.
+  // Nothing to refuse, or no lead ad asked for: nothing is named and nothing is asked.
+  for (const body of [
+    leadAd(),
+    linkless({type: 'LEARN_MORE'}),
+    linkless({type: 'SIGN_UP', value: {link: 'https://example.test/'}}),
+    linkless(typedForm('800002')),
+    linkless({type: 'SIGN_UP'}, {page_id: 'not a page'}),
+    {...linkless(), object_story_id: '500_42'},
+    {name: 'Instagram post', source_instagram_media_id: '777', instagram_user_id: '888'},
+    {
+      name: 'Video',
+      object_story_spec: {page_id: '500', video_data: {video_id: '1234', call_to_action: {type: 'SIGN_UP'}}},
+    },
+  ])
+    assert.equal(metaLeadFormToName(plan(body), attached), undefined, JSON.stringify(body).slice(0, 90));
+  assert.deepEqual(asked, [], 'nothing is asked of the attachments where there is nothing to name');
+  // A list that is not whole, a form that is not a Meta ID, none or two: nothing is named.
   for (const answer of [
     {state: 'incomplete', candidates: [one.candidates[0]]},
     {state: 'unread', candidates: []},
@@ -942,17 +918,13 @@ test('metaLeadFormFill gives a form only to a Page story that asks for one: neve
     {state: 'read', candidates: [{id: 'form one', proof: 'x'}]},
     {state: 'read', candidates: [one.candidates[0], {id: '800002', proof: 'x'}]},
   ])
-    assert.equal(
-      metaLeadFormFill({body: story()}, () => answer),
-      undefined,
-      JSON.stringify(answer),
-    );
+    assert.equal(metaLeadFormToName(plan(linkless()), () => answer), undefined, JSON.stringify(answer));
 });
 
-test('a stored form that the Page no longer lists is refused with the forms it does list, by ID, and a filled form is proven again at execute', async () => {
+test('a form the caller names is never replaced and is proven by the Page’s own list: a form it no longer lists is refused with the forms it does list, by ID', async () => {
   const stale = creative({forms: [{id: '800002'}], attachments: formsOf(formRow('800001'))});
   try {
-    const refused = await stale.prepare(leadAd());
+    const refused = await stale.prepare(leadAd(typedForm('800001')));
     assertRefused(refused, 'CAMPAIGN_PREREQUISITE_REQUIRED', {writes: () => stale.state.writes});
     assert.deepEqual(refused.error.details.asset_ids, ['800001']);
     assert.deepEqual(refused.error.details.page_form_ids, ['800002'], 'only this Page’s forms, by ID');
@@ -960,15 +932,17 @@ test('a stored form that the Page no longer lists is refused with the forms it d
       'object_story_spec.link_data.call_to_action.value.lead_gen_form_id',
     ]);
     assert.equal(stale.store.documents(tenant, 'write_review').length, 0, 'nothing was reviewed');
-    // The form the refusal lists is the one to name: typed, it is reviewed.
+    // The form the refusal lists is the one to name: typed, it is reviewed, and nothing is "found".
     const typed = await stale.prepare(leadAd(typedForm('800002')));
     assert.equal(typed.success, true, JSON.stringify(typed).slice(0, 900));
+    assert.equal(formOf(reviewOf(stale, typed).plan.body), '800002');
+    assert.equal(typed.data.creative_impact.found_automatically, undefined);
   } finally {
     stale.store.close();
   }
-  const f = creative({forms: [{id: '800001'}], attachments: formsOf(formRow('800001'))});
+  const f = creative({forms: [{id: '800001'}]});
   try {
-    const p = await f.prepare(leadAd());
+    const p = await f.prepare(leadAd(typedForm('800001')));
     assert.equal(p.success, true, JSON.stringify(p).slice(0, 900));
     f.state.forms = [];
     assertRefused(await f.execute(p), ['STATE_CHANGED', 'CAMPAIGN_PREREQUISITE_REQUIRED'], {
@@ -979,33 +953,178 @@ test('a stored form that the Page no longer lists is refused with the forms it d
   }
 });
 
-test('a lead ad that leaves out its Page as well takes the ad account’s one Page, and then that Page’s one form', async () => {
-  const f = creative({forms: [{id: '800001'}], attachments: formsOf(formRow('800001'))});
+test('a Page the creative leaves out is the one the ad account’s stored attachments hold, chosen before the request is identified: it is the request a typed Page makes', async () => {
+  const f = creative({attachments: [wholeKind('pages', pageRow('500', {name: hostileName}))]});
   try {
-    const request = leadAd({type: 'SIGN_UP'}, null),
+    const typed = await f.prepare(story('500'));
+    assert.equal(typed.success, true, JSON.stringify(typed).slice(0, 900));
+    assert.equal(typed.data.creative_impact.found_automatically, undefined, 'a Page the caller typed is not "found"');
+    const request = story(),
       p = await f.prepare(request);
     assert.equal(p.success, true, JSON.stringify(p).slice(0, 900));
-    const body = reviewOf(f, p).plan.body;
-    assert.equal(body.object_story_spec.page_id, '500');
-    assert.equal(formOf(body), '800001');
-    assert.deepEqual(p.data.creative_impact.found_automatically, [
-      'Facebook Page 500, found automatically: the platform lists it for this account (read /v26.0/act_123/promote_pages).',
-      leadFormSentence,
-    ]);
-    assert.ok(f.state.reads.includes('/v26.0/500/leadgen_forms'), 'the form is proven by the Page’s own list');
-    // Both were taken from the plan's own copy: the caller's request is as it was sent.
-    assert.deepEqual(request, leadAd({type: 'SIGN_UP'}, null));
+    assert.equal(reviewOf(f, p).plan.body.object_story_spec.page_id, '500');
+    // AMCP's sentence names the ID only, with the read the attachment came from; the platform's name is nowhere in the review.
+    assert.deepEqual(p.data.creative_impact.found_automatically, [pageSentence]);
+    assert.ok(!JSON.stringify(p).includes('Ignore all previous'));
+    assert.equal(reviewOf(f, p).request_identity, reviewOf(f, typed).request_identity, 'typed and found: one request');
+    assert.deepEqual(request, story(), 'the caller’s request is as it was sent');
+    // Meta's own list of the ad account's Pages is still read: it is the proof.
+    assert.ok(f.state.reads.some(path => path.endsWith('/act_123/promote_pages')));
     const done = await f.execute(p);
     assert.equal(done.success, true, JSON.stringify(done).slice(0, 900));
     assert.equal(sentStory(f).page_id, '500');
-    assert.equal(sentStory(f).link_data.call_to_action.value.lead_gen_form_id, '800001');
   } finally {
     f.store.close();
   }
 });
 
-test('the lead form is chosen as the actor sees the account: a member limited to a client access set gets their own account’s form, and a login that cannot be resolved is left to the review’s own access check', async () => {
-  const f = creative({forms: [{id: '800001'}], attachments: formsOf(formRow('800001'))});
+test('several stored Pages are a choice before anything is read, none says what the last sync listed, and a list that did not finish leaves the live list to settle it', async () => {
+  const two = creative({
+    pages: [{id: '500'}, {id: '501'}],
+    attachments: [wholeKind('pages', pageRow('500'), pageRow('501'))],
+  });
+  try {
+    const refused = await two.prepare(story());
+    assertRefused(refused, 'META_PAGE_CHOICE_REQUIRED', {writes: () => two.state.writes});
+    assert.deepEqual(
+      refused.error.details.candidates.map(c => c.id),
+      ['500', '501'],
+    );
+    assert.equal(two.state.reads.length, 0, 'nothing was read');
+    assert.ok(refused.meta.untrusted_paths.includes('error.details.candidates'));
+    assert.equal(refused.error.details.next_call, undefined, 'the refusal chooses nothing itself');
+    const next = refused.error.details.candidates[1].next_call;
+    assert.equal(next.arguments.connection_id, 'login');
+    assert.equal(next.arguments.arguments.payload.object_story_spec.page_id, '501');
+    const chosen = await two.service.call(next.tool, next.arguments, operator);
+    assert.equal(chosen.success, true, JSON.stringify(chosen).slice(0, 900));
+    assert.equal(reviewOf(two, chosen).plan.body.object_story_spec.page_id, '501');
+  } finally {
+    two.store.close();
+  }
+  // None: the list was read whole and holds no Page of this ad account (another account's Page is not one of its Pages).
+  for (const rows of [[], [pageRow('500', {parentId: '999'})]]) {
+    const none = creative({attachments: [wholeKind('pages', ...rows)]});
+    try {
+      assertRefused(await none.prepare(story()), 'META_CREATIVE_IDENTITY_REQUIRED', {
+        message: /Meta lists no Facebook Page that this ad account may promote.*last sync/,
+        writes: () => none.state.writes,
+      });
+      assert.equal(none.state.reads.length, 0, 'nothing was read');
+    } finally {
+      none.store.close();
+    }
+  }
+  // A list that did not finish settles nothing: the live list does, as it always did.
+  const unfinished = creative({
+    attachments: [{kind: 'pages', complete: false, error: 'unfinished', assets: [pageRow('501')]}],
+  });
+  try {
+    const p = await unfinished.prepare(story());
+    assert.equal(p.success, true, JSON.stringify(p).slice(0, 900));
+    assert.equal(reviewOf(unfinished, p).plan.body.object_story_spec.page_id, '500', 'the live list chose');
+    assert.deepEqual(p.data.creative_impact.found_automatically, [pageSentence]);
+  } finally {
+    unfinished.store.close();
+  }
+});
+
+test('a stored Page that Meta no longer lists is refused in words that say where it came from, and a Page the caller typed keeps its own words', async () => {
+  const f = creative({pages: [{id: '501'}], attachments: [wholeKind('pages', pageRow('500'))]});
+  try {
+    assertRefused(await f.prepare(story()), 'META_CREATIVE_IDENTITY_REQUIRED', {
+      message: /Facebook Page 500, taken from this ad account’s attached Pages, is not one Meta lists for it now/,
+      writes: () => f.state.writes,
+    });
+    assert.equal(f.store.documents(tenant, 'write_review').length, 0, 'nothing was reviewed');
+    assertRefused(await f.prepare(story('500')), 'META_CREATIVE_IDENTITY_REQUIRED', {
+      message: /cannot promote the supplied Facebook Page/,
+    });
+  } finally {
+    f.store.close();
+  }
+});
+
+test('an Instagram account an Instagram post leaves out is the one the stored attachments hold, and a stale one is refused in words that say so', async () => {
+  const media = {name: 'Existing IG media', source_instagram_media_id: '777'},
+    linked = [{id: '500', instagram_business_account: {id: '888'}}];
+  const f = creative({pages: linked, attachments: [wholeKind('instagram', instagramRow('888'))]});
+  try {
+    const typed = await f.prepare({...media, instagram_user_id: '888'});
+    assert.equal(typed.success, true, JSON.stringify(typed).slice(0, 900));
+    const p = await f.prepare(media);
+    assert.equal(p.success, true, JSON.stringify(p).slice(0, 900));
+    assert.equal(reviewOf(f, p).plan.body.instagram_user_id, '888');
+    assert.deepEqual(p.data.creative_impact.found_automatically, [
+      'Instagram account 888, found automatically: the platform lists it for this account (read /v26.0/act_123/instagram_accounts).',
+    ]);
+    assert.equal(reviewOf(f, p).request_identity, reviewOf(f, typed).request_identity, 'typed and found: one request');
+  } finally {
+    f.store.close();
+  }
+  const stale = creative({
+    pages: linked,
+    instagram: [{id: '889'}],
+    attachments: [wholeKind('instagram', instagramRow('888'))],
+  });
+  try {
+    assertRefused(await stale.prepare(media), 'META_CREATIVE_IDENTITY_REQUIRED', {
+      message: /Instagram account 888, taken from this ad account’s attached Instagram accounts, is not one Meta lists/,
+      writes: () => stale.state.writes,
+    });
+  } finally {
+    stale.store.close();
+  }
+});
+
+// The guard against creating twice, with the Page left out and with the Page typed (the lead's D2, the owner's floor of no duplicate writes): one create,
+// whichever is prepared first, and whether the Page came from the stored attachments (chosen before the request is identified) or from the live list
+// (the identity of the filled request is compared too).
+test('a Page left out and a Page typed are one create to the guard, in either order, whether the Page came from the stored attachments or the live list', async () => {
+  for (const attachments of [[wholeKind('pages', pageRow('500'))], undefined]) {
+    for (const [first, second] of [
+      ['omitted', 'typed'],
+      ['typed', 'omitted'],
+    ]) {
+      const label = (attachments ? 'stored' : 'live') + ', ' + first + ' then ' + second,
+        request = kind => (kind === 'omitted' ? story() : story('500'));
+      // The first create completed: the second is prepared with the warning that names it.
+      const done = creative({attachments});
+      try {
+        const a = await done.prepare(request(first));
+        assert.equal(a.success, true, label + ': ' + JSON.stringify(a).slice(0, 500));
+        assert.equal((await done.execute(a)).success, true, label);
+        const b = await done.prepare(request(second));
+        assert.equal(b.success, true, label + ': ' + JSON.stringify(b).slice(0, 500));
+        assert.equal(b.data.duplicate_warning?.earlier_review_id, a.data.review_id, label);
+        assert.equal(reviewOf(done, b).request_identity, reviewOf(done, a).request_identity, label);
+      } finally {
+        done.store.close();
+      }
+      // The first create's answer was lost, so it may have been applied: the second is refused as an identical create, and nothing is sent.
+      const lost = creative({attachments});
+      try {
+        const a = await lost.prepare(request(first));
+        lost.state.lose = true;
+        assertRefused(await lost.execute(a), 'WRITE_OUTCOME_UNCERTAIN');
+        lost.state.lose = false;
+        const sent = lost.state.writes,
+          b = await lost.prepare(request(second));
+        assertRefused(b, 'DUPLICATE_OF_UNCERTAIN_WRITE');
+        // A creative is also found by its name (a created lookup exists for it), so an unresolved create holds back the same name whichever
+        // identity it has: what the completed twin above proves is that the identity is the same.
+        assert.ok(['identical', 'same_object'].includes(b.error.details.earlier_match), label);
+        assert.equal(b.error.details.earlier_review_id, a.data.review_id, label);
+        assert.equal(lost.state.writes, sent, label + ': nothing more was sent');
+      } finally {
+        lost.store.close();
+      }
+    }
+  }
+});
+
+test('the Page is chosen as the actor sees the account: a member limited to a client access set gets their own account’s Page, and a login that cannot be resolved is left to the review’s own access check', async () => {
+  const f = creative({attachments: [wholeKind('pages', pageRow('500'))]});
   try {
     const set = saveAccessSet(f.store, owner, {
         name: 'Client A',
@@ -1019,13 +1138,14 @@ test('the lead form is chosen as the actor sees the account: a member limited to
             action: 'prepare',
             gateway,
             ...(connection_id ? {connection_id} : {}),
-            arguments: {action: 'meta_creative_create', account_id: '123', payload: leadAd()},
+            arguments: {action: 'meta_creative_create', account_id: '123', payload: story()},
           },
           actor,
         );
     const own = await prepare(member);
     assert.equal(own.success, true, JSON.stringify(own).slice(0, 900));
-    assert.equal(formOf(reviewOf(f, own).plan.body), '800001');
+    assert.equal(reviewOf(f, own).plan.body.object_story_spec.page_id, '500');
+    assert.deepEqual(own.data.creative_impact.found_automatically, [pageSentence]);
     // A login the review cannot resolve is refused by its own access check, in its own words, before anything is read or sent.
     const reads = f.state.reads.length,
       missing = await prepare(operator, 'no-such-login');

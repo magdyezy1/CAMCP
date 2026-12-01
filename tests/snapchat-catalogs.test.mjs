@@ -57,7 +57,9 @@ function fixture() {
   const feeds = {'cat-1': [{id: 'feed-1', catalog_id: 'cat-1', name: 'Feed'}], 'cat-empty': []};
   const sets = {'cat-1': [{id: 'ps-d1'}, {id: 'ps-7'}], 'cat-empty': [{id: 'ps-d2'}]};
   const calls = [];
-  let writes = 0;
+  // `lose`: Snapchat received a write and its answer was lost on the way (the write may have been applied).
+  let writes = 0,
+    lose = false;
   const ok = (key, row, rows) =>
     Response.json({request_status: 'SUCCESS', [key]: rows.map(x => ({sub_request_status: 'SUCCESS', [row]: x}))});
   const transport = new NativeTransport(
@@ -82,6 +84,7 @@ function fixture() {
         throw Error('Unexpected read ' + path);
       }
       writes++;
+      if (lose) throw new TypeError('synthetic lost response');
       const b = init.body ? JSON.parse(String(init.body)) : {};
       if (path === '/v1/organizations/org-1/catalogs' && method === 'POST') {
         const c = {...b.catalogs[0], id: 'cat-new', default_product_set_id: 'ps-dn'};
@@ -154,6 +157,9 @@ function fixture() {
     execute,
     verify,
     writes: () => writes,
+    setLose: value => {
+      lose = value;
+    },
   };
 }
 const ok = r => {
@@ -352,6 +358,48 @@ test('a review that still holds the name the compile gave the organization is co
   snapCatalogStateChecks(named, state, true);
   snapCatalogStateChecks(named, state, false);
   assert.equal(named.path, '/v1/organizations/org-1/catalogs');
+});
+
+// The lead's D2 (2026-12-01, the owner's floor of no duplicate writes): an organization left out and the same organization typed are one create to
+// the guard against creating twice, whichever is prepared first. The organization is filled from Snapchat's own read of the ad account, after the
+// request was first identified, so the guard compares the identity of the filled request too.
+test('a catalog that leaves its organization out and the same catalog that names it are one create to the guard, in either order', async () => {
+  const catalog = {name: 'Riyadh shop', vertical: 'COMMERCE', event_sources: [{id: 'px-3', type: 'PIXEL'}]},
+    make = (f, kind) => (kind === 'omitted' ? f.createOwn(catalog) : f.create(catalog)),
+    identity = (f, r) => f.store.document(actor.tenantId, 'write_review', r.data.review_id).request_identity;
+  for (const [first, second] of [
+    ['omitted', 'typed'],
+    ['typed', 'omitted'],
+  ]) {
+    const label = first + ' then ' + second;
+    // The first create completed: the second is prepared with the warning that names it.
+    const done = fixture();
+    try {
+      const a = ok(await make(done, first));
+      ok(await done.execute(a));
+      const b = ok(await make(done, second));
+      assert.equal(b.data.duplicate_warning?.earlier_review_id, a.data.review_id, label);
+      assert.equal(identity(done, b), identity(done, a), label + ': one request, one identity');
+    } finally {
+      done.store.close();
+    }
+    // The first create's answer was lost, so it may have been applied: the second is refused as an identical create, and nothing is sent.
+    const lost = fixture();
+    try {
+      const a = ok(await make(lost, first));
+      lost.setLose(true);
+      assertRefused(await lost.execute(a), 'WRITE_OUTCOME_UNCERTAIN');
+      lost.setLose(false);
+      const sent = lost.writes(),
+        b = await make(lost, second);
+      assertRefused(b, 'DUPLICATE_OF_UNCERTAIN_WRITE');
+      assert.equal(b.error.details.earlier_match, 'identical', label);
+      assert.equal(b.error.details.earlier_review_id, a.data.review_id, label);
+      assert.equal(lost.writes(), sent, label + ': nothing more was sent');
+    } finally {
+      lost.store.close();
+    }
+  }
 });
 
 test('the ledger lists the catalog writes; catalog roles stay blocked', () => {

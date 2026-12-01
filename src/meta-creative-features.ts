@@ -273,15 +273,9 @@ export function metaCreativeImpact(plan: CompiledRequest, state: unknown[] = [])
                 : ' is listed for this ad account; Meta did not return the Page’s Instagram link.'),
           }
         : {}),
-      // An identity or lead form the review took from the ad account's own list or attachments because the request left it out
-      // (r25-auto-meta-snap): each as AMCP's sentence, naming the ID only, and for a lead form what that makes of the ad.
+      // An identity the review took from the ad account's own attachments or list because the request left it out (r25-auto-meta-snap):
+      // each as AMCP's sentence, naming the ID only. A lead form is never taken: it would change what the creative is.
       ...(metaIdentityFound.has(plan) ? {found_automatically: metaIdentityFound.get(plan)} : {}),
-      ...(metaIdentityFound.get(plan)?.some(sentence => sentence.startsWith('Lead form '))
-        ? {
-            lead_form_effect:
-              'The call to action named no form, so AMCP gave it this Page’s one lead form: the ad opens that form on Facebook instead of sending people to the link. Name a form yourself, or give the call to action a link (value.link), to change this.',
-          }
-        : {}),
       // sponsorship_info shows another brand on the ad: the review says whose (r25-meta-creative-coverage addendum).
       ...(sponsor ? {sponsor: 'Sponsor shown on the ad: ' + sponsor} : {}),
       // image_template_id: no read of a template exists; Meta itself refuses one that is not the product set's catalog's.
@@ -378,12 +372,36 @@ export function metaCreativeFeaturesObserved(expected: JsonObject, actual: unkno
 // module imports no Meta module; Meta's write shape and preflight call it.
 const numeric = (v: unknown) => typeof v === 'string' && /^[1-9][0-9]*$/.test(v);
 /**
- * The identities and the lead form a creative's review filled in from the ad account's own lists and attachments (r25-auto-meta-snap): the
- * sentences the review shows ("<label> <id>, found automatically: <the read>", the ID only: a name is the platform's text), kept by the plan
- * object of that prepare and never in the review's state, which is read again at execute with the value already in the request and must
- * be the same.
+ * The identities a creative's review filled in from the ad account's own attachments and live lists (r25-auto-meta-snap): the sentences the
+ * review shows ("<label> <id>, found automatically: <the read>", the ID only: a name is the platform's text), kept by the plan object of that
+ * prepare and never in the review's state, which is read again at execute with the value already in the request and must be the same.
  */
 export const metaIdentityFound = new WeakMap<object, string[]>();
+/** What a plan's review took from the stored attachments rather than the live list (`page`, `instagram`): a stale one is refused in words that say so. */
+export const metaStoredFill = new WeakMap<object, Set<string>>();
+/**
+ * The one active lead form of a story's Page, kept by the plan of that prepare (r25-auto-meta-snap, the lead's D1, 2026-12-01). It is named in
+ * the refusal of a link story that has no destination and asks for a lead form without naming one, never put into the request: naming a form
+ * makes the creative a lead ad, which is the person's choice.
+ */
+export const metaLeadFormHint = new WeakMap<object, string>();
+/** That refusal with the form named (ID only), when the review found one; any other refusal as it was. */
+export function withLeadFormHint(plan: object, error: unknown): unknown {
+  const form = metaLeadFormHint.get(plan);
+  if (!form || !(error instanceof MirrorError) || error.code !== 'CREATIVE_INPUT_REQUIRED') return error;
+  const missing = error.details.missing_fields;
+  if (!Array.isArray(missing) || !missing.includes('object_story_spec.link_data.link')) return error;
+  return new MirrorError(
+    error.code,
+    error.message +
+      ' This Page has one active lead form, ' +
+      form +
+      ': send it as call_to_action.value.lead_gen_form_id to make a lead ad.',
+    {...error.details, lead_form_id: form},
+    error.status,
+    error.retryable,
+  );
+}
 /**
  * Separate existing Instagram media from Facebook post IDs; never invent an identity. `path` names the Graph version.
  * `fillFromReview` is for the reviewed write (src/meta-write-shape.ts) alone: a Page story that leaves its Page out, and an

@@ -35,8 +35,10 @@ const study = (o = {}) => ({
 function fixture(o = {}) {
   const store = new Store(':memory:', Buffer.alloc(32, 107).toString('base64')),
     calls = [];
+  // `lose`: Meta received a write and its answer was lost on the way (the write may have been applied).
   let writes = 0,
-    next = 9500;
+    next = 9500,
+    lose = false;
   store.putConnection(
     owner,
     {
@@ -166,6 +168,7 @@ function fixture(o = {}) {
         return missing();
       }
       writes++;
+      if (lose) throw new TypeError('synthetic lost response');
       const b = Object.fromEntries(new URLSearchParams(String(init.body ?? '')));
       if (o.mode === 'error') return Response.json({error: {message: 'Invalid parameter', code: 100}}, {status: 400});
       if (path === '/v26.0/555/ad_studies') {
@@ -275,6 +278,9 @@ function fixture(o = {}) {
     execute,
     verify,
     writes: () => writes,
+    setLose: value => {
+      lose = value;
+    },
     last: () => String(next - 1),
   };
 }
@@ -522,6 +528,36 @@ test('a business the request names that is not the ad account’s is refused as 
     }
   } finally {
     none.store.close();
+  }
+});
+
+// The lead's D2 (2026-12-01, the owner's floor of no duplicate writes): a business left out and the same business typed are one create to the guard
+// against creating twice, whichever is prepared first. The business is filled from Meta's own read of the ad account, after the request was first
+// identified, so the guard compares the identity of the filled request too. (A study that completed holds its ad sets in a running test, so the
+// guard is tried with a first create whose answer was lost.)
+test('a study that leaves its business out and the same study that names it are one create to the guard, in either order', async () => {
+  for (const [first, second] of [
+    ['omitted', 'typed'],
+    ['typed', 'omitted'],
+  ]) {
+    const label = first + ' then ' + second,
+      f = fixture(),
+      make = kind => f.create(study(), kind === 'omitted' ? null : '555');
+    try {
+      await f.discover();
+      const a = ok(await make(first));
+      f.setLose(true);
+      assertRefused(await f.execute(a, {spend_change_confirmed: true}), 'WRITE_OUTCOME_UNCERTAIN');
+      f.setLose(false);
+      const sent = f.writes(),
+        b = await make(second);
+      assertRefused(b, 'DUPLICATE_OF_UNCERTAIN_WRITE');
+      assert.equal(b.error.details.earlier_match, 'identical', label);
+      assert.equal(b.error.details.earlier_review_id, a.data.review_id, label);
+      assert.equal(f.writes(), sent, label + ': nothing more was sent');
+    } finally {
+      f.store.close();
+    }
   }
 });
 

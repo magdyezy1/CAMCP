@@ -603,7 +603,8 @@ export const metaHooks: ProviderHooks = Object.freeze({
       state: async (plan: CompiledRequest, {store, transport, credentials, actor, access}: ReviewStateContext) => ({
         creative_source: await metaCreativeState(plan, store, transport, credentials, actor, access),
       }),
-      // A lead ad's one lead form, from the account's stored attachments, before the request's identity (r25-auto-meta-snap, M3).
+      // The Page or Instagram account a creative leaves out, from the account's stored attachments, before the request's identity
+      // (r25-auto-meta-snap, the lead's D2).
       complete: metaCreativeComplete,
     }),
     parentChecks: metaAdSetAudienceChoice,
