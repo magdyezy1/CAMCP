@@ -918,7 +918,11 @@ test('metaLeadFormToName names a form only for the refusal of a link story with 
     {state: 'read', candidates: [{id: 'form one', proof: 'x'}]},
     {state: 'read', candidates: [one.candidates[0], {id: '800002', proof: 'x'}]},
   ])
-    assert.equal(metaLeadFormToName(plan(linkless()), () => answer), undefined, JSON.stringify(answer));
+    assert.equal(
+      metaLeadFormToName(plan(linkless()), () => answer),
+      undefined,
+      JSON.stringify(answer),
+    );
 });
 
 test('a form the caller names is never replaced and is proven by the Page’s own list: a form it no longer lists is refused with the forms it does list, by ID', async () => {

@@ -85,7 +85,9 @@ const leavesInstagramOut = (b: JsonObject) =>
   !!b.source_instagram_media_id &&
   !(
     b.instagram_user_id ??
-    (object(b.object_story_spec) ? (b.object_story_spec.instagram_user_id ?? b.object_story_spec.instagram_actor_id) : undefined)
+    (object(b.object_story_spec)
+      ? (b.object_story_spec.instagram_user_id ?? b.object_story_spec.instagram_actor_id)
+      : undefined)
   );
 /** The call that sends one Page or Instagram account of a choice: the same prepare with that value in the request. The refusal chooses none itself. */
 const chooseCall = (p: CompiledRequest, connection: string, field: 'page' | 'instagram') => (id: string) => {
@@ -118,7 +120,12 @@ function storedOne(
   if (found.state !== 'read') return undefined;
   const id = onlyRow(
     found.candidates.map(c => ({id: c.id})),
-    {...what, none: what.none + ' This is the list of the login’s last sync: if it changed since, Sync the login in Connections, or send the ID yourself.'},
+    {
+      ...what,
+      none:
+        what.none +
+        ' This is the list of the login’s last sync: if it changed since, Sync the login in Connections, or send the ID yourself.',
+    },
     nextCall,
   );
   return found.candidates.find(c => c.id === id);

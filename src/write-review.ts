@@ -1432,7 +1432,10 @@ export class WriteReviewService {
       const again = earlierCreates(this.store, actor, plan, settled, [supersedes]);
       if (again.unresolved.length) refuseRepeatedCreate(again.unresolved);
       const known = new Set(earlier.completed.map(twin => twin.id));
-      earlier = {unresolved: [], completed: [...earlier.completed, ...again.completed.filter(twin => !known.has(twin.id))]};
+      earlier = {
+        unresolved: [],
+        completed: [...earlier.completed, ...again.completed.filter(twin => !known.has(twin.id))],
+      };
     }
     // r25-fr-gleft L2: a removal of what the provider already removed prepares nothing, as a build whose targets already have the tree does (src/service.ts
     // groupBuild). Only a call of a person or client (a plan's step or a group's part keeps its review), and never a replacement of an uncertain review.
