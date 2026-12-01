@@ -1213,8 +1213,9 @@ export class WriteReviewService {
     let login: Connection;
     try {
       login = this.store.resolveConnection(actor, plan.gateway, plan.accountId, connectionId);
-    } catch {
-      return;
+    } catch (e) {
+      if (e instanceof MirrorError) return;
+      throw e;
     }
     const connection = login.id,
       account = String(plan.accountId);

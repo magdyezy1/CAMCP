@@ -1003,3 +1003,35 @@ test('a lead ad that leaves out its Page as well takes the ad account’s one Pa
     f.store.close();
   }
 });
+
+test('the lead form is chosen as the actor sees the account: a member limited to a client access set gets their own account’s form, and a login that cannot be resolved is left to the review’s own access check', async () => {
+  const f = creative({forms: [{id: '800001'}], attachments: formsOf(formRow('800001'))});
+  try {
+    const set = saveAccessSet(f.store, owner, {
+        name: 'Client A',
+        bindings: [{gateway, connection_id: 'login', account_id: '123'}],
+      }),
+      member = {...operator, accessSetId: String(set.id)},
+      prepare = (actor, connection_id) =>
+        f.service.call(
+          'amcp_write',
+          {
+            action: 'prepare',
+            gateway,
+            ...(connection_id ? {connection_id} : {}),
+            arguments: {action: 'meta_creative_create', account_id: '123', payload: leadAd()},
+          },
+          actor,
+        );
+    const own = await prepare(member);
+    assert.equal(own.success, true, JSON.stringify(own).slice(0, 900));
+    assert.equal(formOf(reviewOf(f, own).plan.body), '800001');
+    // A login the review cannot resolve is refused by its own access check, in its own words, before anything is read or sent.
+    const reads = f.state.reads.length,
+      missing = await prepare(operator, 'no-such-login');
+    assertRefused(missing, 'CONNECTION_REQUIRED', {writes: () => f.state.writes});
+    assert.equal(f.state.reads.length, reads, 'nothing was read');
+  } finally {
+    f.store.close();
+  }
+});
