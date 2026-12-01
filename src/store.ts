@@ -2380,6 +2380,18 @@ export class Store {
    * worker set it. Unset (tests, tools), a login is used and stored exactly as given.
    */
   appEnvironment?: NodeJS.ProcessEnv;
+  /**
+   * Set by the website (server/website-connections.ts, r25-auto-fresh): a call that reads a login's stored assets reports it
+   * here with the stored document, if it holds one, so a login whose assets are older than a day is refreshed in the
+   * background, as the system. Never throws. Unset (tests, tools, the worker), nothing happens.
+   */
+  attachmentsRead?: (connection: Connection, assets?: JsonObject) => void;
+  /**
+   * Set by the runtime (server/route-heal.ts, r25-auto-fresh): gives a selected account that its login keeps no route for
+   * (Google Ads' manager, Microsoft's parent customer) the route the login's stored discovery names, and keeps it. It returns
+   * the connection it is given when there is nothing to heal. Unset (tests, tools), connections resolve as stored.
+   */
+  routeHeal?: (connection: Connection, accountId: string) => Connection;
   /** What is sealed for a login: without copies of the app secrets the deployment supplies (src/app-credentials.ts). */
   private storable(gateway: string, credentials: Credentials): Credentials {
     return storableCredentials(gateway, credentials, this.appEnvironment);
@@ -2644,7 +2656,7 @@ export class Store {
       );
     if (available.length !== 1) {
       const defaults = available.filter(c => c.isDefault === true);
-      if (!connectionId && defaults.length === 1) return defaults[0]!;
+      if (!connectionId && defaults.length === 1) return this.routed(defaults[0]!, accountId);
       // The connections to choose from, and the read that lists them with their accounts (MCP-09). Labels are written
       // by workspace members, so the error marks them untrusted (errorResult).
       // The list read is filtered by the provider's own ID (accountListCall; r25-field2-access, B5: a pattern named nine providers,
@@ -2669,7 +2681,11 @@ export class Store {
         next_call: accountListCall(gateway),
       });
     }
-    return available[0]!;
+    return this.routed(available[0]!, accountId);
+  }
+  /** The resolved login with the route of the requested account healed from the stored discovery, where the runtime sets that up. */
+  private routed(c: Connection, accountId?: string): Connection {
+    return accountId !== undefined && this.routeHeal ? this.routeHeal(c, accountId) : c;
   }
   appendAudit(tenantId: string, requestId: string, event: unknown) {
     const payload = stable(redact(event));

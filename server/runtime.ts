@@ -6,6 +6,7 @@ import type {CallOptions} from '../src/types.js';
 import {providerStartupWarnings, providerVersionPins} from '../src/provider-startup.js';
 import {assertWireContractMode} from '../src/wire-contracts.js';
 import {loadConfig, type AmcpConfig} from './config.js';
+import {routeHeal} from './route-heal.js';
 import {checkVolumeMarker, verifyDataVolume, type VolumeLog, type VolumeStat} from './volume.js';
 import {MirrorError} from '../src/errors.js';
 import {sqliteDiagnostic} from '../src/sqlite-diagnostics.js';
@@ -64,6 +65,9 @@ export function createRuntime(
     const store = (opened = new Store(config.databasePath, config.masterKey, config.previousMasterKeys));
     // Saved logins use the deployment's current app secrets of their own OAuth client (SEC-07 S2).
     store.appEnvironment = process.env;
+    // A selected account whose route was never recorded gets the one its login's stored discovery names, in every entry
+    // point: a Google Ads or Microsoft call no longer asks for a Sync it does not need (r25-auto-fresh, owner 2026-12-01).
+    store.routeHeal = routeHeal(store);
     stage = 'volume_marker';
     if (volume?.persistent)
       volume.marker = checkVolumeMarker(store, path.dirname(path.resolve(config.databasePath)), log);

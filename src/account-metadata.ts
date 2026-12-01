@@ -76,6 +76,8 @@ const normalized = normalizeAccount;
 /** The account as the login's last discovery listed it, with when that listing was read. */
 function discovered(store: Store, tenantId: string, c: Connection, accountId: string) {
   const assets = store.repo('website_assets', tenantId).payload(c.id);
+  // r25-auto-fresh: a login's listing older than a day is refreshed in the background when this resolver reads it.
+  store.attachmentsRead?.(c, assets);
   if (!assets) return undefined;
   const wanted = normalized(c.gateway, accountId);
   for (const group of Array.isArray(assets.groups) ? (assets.groups as JsonObject[]) : [])

@@ -23,7 +23,7 @@ const commerceLogins = providerLogin(commerceGateway)!.keyed!;
  */
 export function platformRoutes(site: WebsiteSite) {
   const {router, store, web, options, oauth, connections: views} = site;
-  const {actorConnections, visibleConnection} = views;
+  const {actorConnections, visibleConnection, refresh} = views;
   router.get(
     '/api/platforms',
     handler((req, res) => {
@@ -37,7 +37,14 @@ export function platformRoutes(site: WebsiteSite) {
           ...(session
             ? {provider_revocation: providerRevocationOffer(p.gateway, options.authEnv ?? process.env, session.actor)}
             : {}),
-          connections: connections.filter(c => c.gateway === p.gateway).map(c => visibleConnection(session!.actor, c)),
+          connections: connections
+            .filter(c => c.gateway === p.gateway)
+            .map(c => {
+              const view = visibleConnection(session!.actor, c);
+              // r25-auto-fresh: a login shown whose assets are a day old starts its own refresh, as the system; this answer does not wait.
+              refresh(c, view);
+              return view;
+            }),
         })),
         authenticated: !!session,
         // Stored store connections stay listed while WooCommerce is parked, so an administrator can still remove one.

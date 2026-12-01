@@ -22,12 +22,17 @@ import {commerceGateway, handler, type WebsiteSite} from './website-site.js';
  */
 export function connectionRoutes(site: WebsiteSite) {
   const {router, store, web, options, providerJobs, oauth, webAccounts, connections: views} = site;
-  const {connection, readDocument, writeLabel, publicConnection, actorConnection, visibleConnection, sync} = views;
+  const {connection, readDocument, writeLabel, publicConnection, actorConnection, visibleConnection, sync, refresh} =
+    views;
   router.get(
     '/api/connections/:id',
     handler((req, res) => {
-      const s = web.requireSession(req);
-      res.json(visibleConnection(s.actor, actorConnection(s.actor, String(req.params.id))));
+      const s = web.requireSession(req),
+        c = actorConnection(s.actor, String(req.params.id)),
+        view = visibleConnection(s.actor, c);
+      // r25-auto-fresh: someone looking at a login whose assets are a day old starts its refresh, as the system; this answer does not wait.
+      refresh(c, view);
+      res.json(view);
     }),
   );
   router.post(

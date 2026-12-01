@@ -15,6 +15,14 @@ import {connectedAt} from './account-lifecycle.js';
 import type {AssetDiscovery, AssetGroup, AttachRun} from './asset-discovery.js';
 import type {WorkspaceAsset} from '../src/provider-login.js';
 import {authorizationRevision, reauthorizationEnabled} from './connection-reauthorization.js';
+import {
+  addAccounts,
+  isStale,
+  oldestRead,
+  parallelRefreshes,
+  refreshAttemptMs,
+  refreshKinds,
+} from './connection-refresh.js';
 import {googleAuthorizationInfo} from './google-reauthorization.js';
 import {
   loginLabel,
@@ -185,8 +193,9 @@ export function connectionViews(
    * accounts, every other asset kind of its platform is discovered for every account the login holds, in the background
    * and one run per login at a time. It stores like a manual tab sync (`sync`), never blocks the login and records a
    * failed kind on its group; the run itself never throws. The returned promise resolves when the run has ended.
+   * `listing` (the background refresh, r25-auto-fresh) first lists the login's accounts and only adds what is new.
    */
-  const attach = (tenant: string, id: string): Promise<void> => {
+  const attach = (tenant: string, id: string, listing = false): Promise<void> => {
     const key = tenant + ':' + id;
     // A request during a run asks for one more run when this one ends, so a refresh is never dropped.
     if (running.has(key)) {
@@ -196,10 +205,18 @@ export function connectionViews(
     running.add(key);
     const run = (async () => {
       try {
-        const c = connection(tenant, id),
-          p = platforms.find(p => p.gateway === c.gateway),
+        let c = connection(tenant, id);
+        const p = platforms.find(p => p.gateway === c.gateway),
           kinds = p ? attachKinds(p) : [];
         if (!p || !kinds.length || c.gateway === commerceGateway) return;
+        // The accounts the provider lists now join the stored list; none is selected or granted, none is removed, and the run
+        // below reads the attachments of every account the list then holds (r25-auto-fresh, owner 2026-12-01).
+        if (listing) {
+          await runWithQuotaPurpose('standard', () =>
+            sync(tenant, c, () => {}, [selectionKind(c.gateway)], {accounts: c.accounts, list: true}),
+          );
+          c = connection(tenant, id);
+        }
         const known: JsonObject[] = (savedAssets(tenant, c).groups ?? [])
             .filter((g: AssetGroup) => g.kind === selectionKind(c.gateway))
             .flatMap((g: AssetGroup) => g.assets)
@@ -239,6 +256,38 @@ export function connectionViews(
     void run.finally(() => pending.delete(run));
     return run;
   };
+  /**
+   * The stale-triggered refresh (r25-auto-fresh, owner 2026-12-01). When a login that someone is using (the website shows
+   * it, or an MCP call reads its stored assets, `Store.attachmentsRead`) has an account list or attachments last read a day
+   * ago or more, one background run lists its accounts, adding what is new, and attaches for every account it holds: as the
+   * system, whoever asked, so a member limited to some accounts triggers a run of the whole login and sees only their own
+   * (`visibleConnection`). One run per login at a time (a trigger during a run starts and queues nothing), at most one
+   * attempt per login in six hours, failed ones included (the time is stored before the run starts), and no more than a few
+   * runs at once. The request that asked never waits for the run and never fails because of it. A login nobody uses is not
+   * refreshed, and one with no stored discovery (never synced) is a person's first sync. `assets` is what the caller already
+   * read: the stored document, or the login's public view, which carries the same groups and `lastSync`.
+   */
+  const refresh = (c: Connection, assets?: JsonObject): void => {
+    try {
+      const key = c.tenantId + ':' + c.id;
+      if (running.has(key) || running.size >= parallelRefreshes) return;
+      const p = platforms.find(p => p.gateway === c.gateway),
+        kinds = p ? refreshKinds(p) : [];
+      if (!kinds.length || c.gateway === commerceGateway) return;
+      const stored = assets ?? readDocument(c.tenantId, 'website_assets', c.id);
+      if (!Number.isFinite(stored.lastSync) || !isStale(oldestRead(stored, kinds))) return;
+      const {id: _id, revision: _revision, ...record} = readDocument(c.tenantId, 'website_connection', c.id),
+        since = Date.now() - Number(record.refreshAttemptAt ?? 0);
+      // An attempt time ahead of the clock (a clock set back) holds nothing back.
+      if (since >= 0 && since < refreshAttemptMs) return;
+      store.putDocument(c.tenantId, 'website_connection', c.id, {...record, refreshAttemptAt: Date.now()});
+      void attach(c.tenantId, c.id, true);
+    } catch {
+      // A refresh is a convenience: whatever goes wrong here, the request that asked for it carries on.
+    }
+  };
+  // What an MCP call reads of a login's stored assets (readiness, the account-metadata resolver) reaches the same refresh.
+  store.attachmentsRead = refresh;
   return {
     connection,
     readDocument,
@@ -254,6 +303,7 @@ export function connectionViews(
     visibleConnection,
     sync,
     attach,
+    refresh,
     /**
      * Resolves when no automatic run is active or queued, for one login or (with no arguments) every login. For callers that
      * must count provider reads (tests, shutdown); production leaves the runs in the background.
@@ -348,6 +398,8 @@ function publicConnectionView({
         : {}),
       reauthorizeAvailable: !!renewal(c),
       lastSync: assets.lastSync ?? null,
+      // When the oldest of the kinds the background refresh keeps was read, for the login's "Refreshed" time (r25-auto-fresh).
+      refreshedAt: (p && oldestRead(assets, refreshKinds(p))) || null,
       error: assets.error ?? null,
       selected: assets.selected ?? [],
       groups: assets.groups ?? [],
@@ -422,21 +474,25 @@ function assetSync(
     c = connection(tenant, c.id);
     const previous = savedAssets(tenant, c),
       groups: AssetGroup[] = [...(previous.groups ?? [])];
+    // A background refresh's account list only adds (r25-auto-fresh): see `addAccounts`, and the selection below.
+    const listing = attach?.list === true;
     for (const group of result.groups) {
-      group.checkedAt = Date.now();
+      const at = (group.checkedAt = Date.now());
       const old = groups.findIndex(g => g.kind === group.kind);
       const replacement =
-        !group.complete && old >= 0
-          ? {
-              ...group,
-              // An attached asset may belong to several accounts: its key is the asset and its parent (r25-auto-attach).
-              assets: [
-                ...new Map(
-                  [...groups[old]!.assets, ...group.assets].map(a => [a.id + '\u0000' + (a.parentId ?? ''), a]),
-                ).values(),
-              ],
-            }
-          : group;
+        listing && old >= 0
+          ? {...group, assets: addAccounts(groups[old]!.assets, group.assets, at)}
+          : !group.complete && old >= 0
+            ? {
+                ...group,
+                // An attached asset may belong to several accounts: its key is the asset and its parent (r25-auto-attach).
+                assets: [
+                  ...new Map(
+                    [...groups[old]!.assets, ...group.assets].map(a => [a.id + '\u0000' + (a.parentId ?? ''), a]),
+                  ).values(),
+                ],
+              }
+            : group;
       // A tab sync lists the login's own view of a kind (Pages: everything the login can see, with no account) or only the
       // selected accounts; it never removes what the automatic run attached to the accounts it did not read (S5).
       if (!attach && group.complete && old >= 0) {
@@ -469,7 +525,9 @@ function assetSync(
         .filter(g => g.complete && selectable.includes(g.kind))
         .map(g => [g.kind, new Set(g.assets.map(a => a.id))]),
     );
-    if (listed.size) {
+    // A background refresh never drops a selection or a write grant: one provider answer that is complete but empty would end
+    // every selection of the login with no one there (r25-auto-fresh). An administrator's Sync reconciles them.
+    if (listed.size && !listing) {
       const kindOf = (k: string) => selectable.find(kind => k.startsWith(kind + ':')),
         dropped = new Set<string>();
       selection = selection.filter(k => {
