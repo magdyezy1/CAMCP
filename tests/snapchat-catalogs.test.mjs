@@ -387,6 +387,12 @@ test('a catalog that leaves its organization out and the same catalog that names
     const lost = fixture();
     try {
       const a = ok(await make(lost, first));
+      // Prepared, neither sent: the same request has the same identity, typed or found.
+      assert.equal(
+        identity(lost, ok(await make(lost, second))),
+        identity(lost, a),
+        label + ': one request, one identity',
+      );
       lost.setLose(true);
       assertRefused(await lost.execute(a), 'WRITE_OUTCOME_UNCERTAIN');
       lost.setLose(false);

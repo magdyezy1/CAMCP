@@ -545,7 +545,10 @@ test('a study that leaves its business out and the same study that names it are 
       make = kind => f.create(study(), kind === 'omitted' ? null : '555');
     try {
       await f.discover();
-      const a = ok(await make(first));
+      const a = ok(await make(first)),
+        identity = r => f.store.document(actor.tenantId, 'write_review', r.data.review_id).request_identity;
+      // Prepared, neither sent: the same request has the same identity, typed or found.
+      assert.equal(identity(ok(await make(second))), identity(a), label + ': one request, one identity');
       f.setLose(true);
       assertRefused(await f.execute(a, {spend_change_confirmed: true}), 'WRITE_OUTCOME_UNCERTAIN');
       f.setLose(false);
