@@ -147,7 +147,7 @@ function startConnection({store, web, allowWrites, oauth, connections: views}: W
       error =
         e instanceof MirrorError ? e.message : 'Asset sync could not be completed. Retry from the connection manager.';
     }
-    if (!error) void views.attach(tenant, connectionId);
+    void views.attach(tenant, connectionId);
     store.putDocument(tenant, 'oauth_progress', attemptId, {
       platform: id,
       state: error ? 'sync_attention' : 'complete',
@@ -288,7 +288,7 @@ function oauthCallback({store, web, options, allowWrites, oauth, discovery, conn
       const synced = await sync(tenant, c, assertActive),
         sameAs = readDocument(tenant, 'website_connection', connectionId, {}).duplicateOf;
       // r25-auto-attach: every other asset kind of the accounts it holds, in the background; the login is already secured.
-      if (!synced.error) void views.attach(tenant, connectionId);
+      void views.attach(tenant, connectionId);
       progress({
         state: synced.error ? 'sync_attention' : 'complete',
         authorization: true,

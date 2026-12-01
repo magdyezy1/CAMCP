@@ -67,7 +67,8 @@ async function metaDiscovery(kind: string, c: DiscoveryContext): Promise<Workspa
     return perAccount(c, 'meta', kind, async id => {
       const path = metaPrefix + 'act_' + encodeURIComponent(id) + '/' + edge,
         rows = await c.pages(path, {fields: kind === 'pages' ? 'id,name' : 'id,username', limit: 100}, d => d.data);
-      return rows.map(r => attachedAsset(c, r, kind, id, path, true));
+      // The asset keeps its native ID (a Page is its Page ID); the account it is attached to is its `parentId`.
+      return rows.map(r => attachedAsset(c, r, kind, id, path));
     });
   } else if (kind === 'pages' || kind === 'instagram') {
     const rows = await c.pages(
@@ -82,22 +83,21 @@ async function metaDiscovery(kind: string, c: DiscoveryContext): Promise<Workspa
             .filter(r => r.instagram_business_account)
             .map(r => c.asset(r.instagram_business_account, kind, String(r.id)));
   } else {
-    if (!c.connection.accounts.length)
-      throw new MirrorError('SELECT_ACCOUNT_FIRST', 'Select an ad account before syncing its assets.', {}, 409);
     const edge = {
       pixels: 'adspixels',
       catalogs: 'product_catalogs',
       mobile_apps: 'advertisable_applications',
       custom_conversions: 'customconversions',
     }[kind];
-    for (const id of c.connection.accounts) {
+    // One account that refuses is that account's diagnostic: the others' assets stay (r25-auto-attach).
+    return perAccount(c, 'meta', kind, async id => {
       const rows = await c.pages(
         metaPrefix + 'act_' + encodeURIComponent(id) + '/' + edge,
         {fields: 'id,name', limit: 100},
         d => d.data,
       );
-      assets.push(...rows.map(r => c.asset(r, kind, id)));
-    }
+      return rows.map(r => c.asset(r, kind, id));
+    });
   }
   return assets;
 }

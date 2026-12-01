@@ -8,6 +8,7 @@ import {providerGrant, requestedScopes} from '../src/provider-grants.js';
 import {providerById} from '../src/provider-adapters.js';
 import {appClient, businessProfileApproved} from '../src/app-credentials.js';
 import {providerLogin} from '../src/provider-logins.js';
+import {accountKey} from '../src/access-sets.js';
 import type {
   OAuthContext,
   OAuthExchange,
@@ -151,7 +152,7 @@ export const platforms: PlatformDefinition[] = [
     authorize: oauthOf('snapchat').authorize,
     token: oauthOf('snapchat').token,
     scopes: requested('snapchat'),
-    assetKinds: ['ad_accounts', 'profiles', 'pixels', 'mobile_apps', 'catalogs'],
+    assetKinds: ['ad_accounts', 'profiles', 'pixels', 'mobile_apps', 'catalogs', 'lead_forms'],
   },
   {
     id: 'linkedin',
@@ -317,6 +318,20 @@ export function attachKinds(p: PlatformDefinition) {
 }
 /** The accounts one automatic run reads (the rest is recorded as an incomplete group, never read silently). */
 export const attachAccountLimit = 100;
+/**
+ * The accounts one automatic run reads: the login's selected accounts first (a limit never cuts the accounts a person is
+ * using), then the other held accounts, at most `limit`; `truncated` says some were left for a later run (S8).
+ */
+export function attachAccounts(
+  gateway: string,
+  selected: readonly string[],
+  held: readonly string[],
+  limit = attachAccountLimit,
+): {accounts: string[]; truncated: boolean} {
+  const keys = new Set(selected.map(a => accountKey(gateway, a))),
+    all = [...new Set<string>([...held.filter(h => keys.has(accountKey(gateway, h))), ...held])];
+  return {accounts: all.slice(0, limit), truncated: all.length > limit};
+}
 /** Every kind a login of this gateway may select: its primary kind first. */
 export function selectableKinds(gateway: string) {
   return [selectionKind(gateway), ...(platforms.find(p => p.gateway === gateway)?.alsoSelectable ?? [])];

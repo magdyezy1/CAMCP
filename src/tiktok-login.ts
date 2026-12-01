@@ -9,6 +9,7 @@ import type {
 import type {JsonObject} from './types.js';
 import {MirrorError} from './errors.js';
 import {assetSyncDiagnostic} from './report-errors.js';
+import {attachedAsset, perAccount} from './attached-assets.js';
 import {assignedAdvertisers, assignedPath, assignmentQuery, tiktokCatalogIdPattern} from './tiktok-catalog-scope.js';
 
 /**
@@ -39,7 +40,6 @@ async function tiktokDiscovery(kind: string, c: DiscoveryContext): Promise<Works
   if (!c.connection.accounts.length)
     throw new MirrorError('SELECT_ACCOUNT_FIRST', 'Select an advertiser before syncing its assets.', {}, 409);
   if (kind === 'catalogs') return tiktokCatalogs(c);
-  const assets: WorkspaceAsset[] = [];
   // Every one of these reads names one advertiser, so what it lists belongs to that advertiser (r25-auto-attach). The
   // app list (/v1.3/app/list/) and the Instant Form pages (/v1.3/page/get/) are read from the fields their catalog entries
   // list; their answers' field names are UNVERIFIED (no page text was readable on 2026-12-01), so a shape this does not
@@ -51,7 +51,8 @@ async function tiktokDiscovery(kind: string, c: DiscoveryContext): Promise<Works
     instant_pages: '/v1.3/page/get/',
   }[kind];
   if (!path) throw new MirrorError('ASSET_KIND_INVALID', 'This asset type is not available for TikTok.', {}, 400);
-  for (const id of c.connection.accounts) {
+  // One advertiser that refuses, or lists more than a page, is that advertiser's diagnostic: the others keep theirs (S7).
+  return perAccount(c, 'tiktok', kind, async id => {
     const result = await c.request(
         c.plan(path, kind === 'apps' ? {advertiser_id: id} : {advertiser_id: id, page: 1, page_size: 100}),
       ),
@@ -61,22 +62,16 @@ async function tiktokDiscovery(kind: string, c: DiscoveryContext): Promise<Works
       throw new MirrorError('ASSET_RESPONSE_INVALID', 'TikTok did not return the requested assets.', {}, 502);
     if (data.page_info?.total_page > 1)
       throw new MirrorError('ASSET_SYNC_LIMIT', 'This TikTok asset list requires further pagination.', {}, 409);
-    assets.push(
-      ...rows.map((r: JsonObject) => {
-        const asset = c.asset(
-          {
-            ...r,
-            id: r.pixel_id ?? r.identity_id ?? r.app_id ?? r.page_id ?? r.id,
-            name: r.pixel_name ?? r.display_name ?? r.app_name ?? r.title ?? r.name,
-          },
-          kind,
-          id,
-        );
-        return c.attach ? {...asset, proof: path, proofReadAt: Date.now()} : asset;
-      }),
-    );
-  }
-  return assets;
+    return rows.map((r: JsonObject) => {
+      const row = {
+        ...r,
+        id: r.pixel_id ?? r.identity_id ?? r.app_id ?? r.page_id ?? r.id,
+        name: r.pixel_name ?? r.display_name ?? r.app_name ?? r.title ?? r.name,
+      };
+      // An attachment never takes an advertiser ID a row happens to carry for its own (the stage's asset() prefers it).
+      return c.attach ? attachedAsset(c, row, kind, id, path) : c.asset(row, kind, id);
+    });
+  });
 }
 
 /** A page of a Business Center read: TikTok's envelope (code 0) and its `data.list`, followed by `page_info.total_page`. */

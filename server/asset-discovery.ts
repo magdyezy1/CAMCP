@@ -25,6 +25,15 @@ export type {AssetGroup, WorkspaceAsset} from '../src/provider-login.js';
  * each provider supplies the reads that list its assets (`discovery` of its login steps, src/<provider>-login.ts,
  * ARC-01 phase B), consulted by the connection's gateway.
  */
+/**
+ * One automatic run (r25-auto-attach): the accounts it reads, whether the login holds more than it reads, and how each
+ * of them is reached where the provider keeps a route per account (its account model's field).
+ */
+export interface AttachRun {
+  accounts: string[];
+  truncated?: boolean;
+  routes?: {accountCustomers?: Record<string, string>; accountLoginCustomers?: Record<string, string>};
+}
 export class AssetDiscovery {
   private transport: NativeTransport;
   private credentials: CredentialProvider;
@@ -233,7 +242,7 @@ export class AssetDiscovery {
     connection: Connection,
     kinds?: string[],
     assertActive: () => void = () => {},
-    attach?: {accounts: string[]; truncated?: boolean},
+    attach?: AttachRun,
   ): Promise<{
     groups: AssetGroup[];
     label?: string;
@@ -277,7 +286,7 @@ export class AssetDiscovery {
     check();
     const found = await this.discover(
       p,
-      attach ? {...connection, accounts: attach.accounts} : connection,
+      attach ? {...connection, accounts: attach.accounts, ...attach.routes} : connection,
       credentials,
       selected,
       check,
@@ -366,7 +375,11 @@ export class AssetDiscovery {
       // An attached asset records the read that listed it (its path, never its query: the query may carry a secret).
       asset: (row: JsonObject, kind: string, parentId?: string) => ({
         ...this.asset(row, kind, parentId),
-        ...(attach && parentId !== undefined && lastRead ? {proof: lastRead, proofReadAt: Date.now()} : {}),
+        // Only an account's asset has a proof: an organization's list (a parent that is not one of the run's accounts)
+        // is inventory, never an attachment.
+        ...(attach && parentId !== undefined && connection.accounts.includes(parentId) && lastRead
+          ? {proof: lastRead, proofReadAt: Date.now()}
+          : {}),
       }),
       failure,
       parents: (kind: string, spec: DiscoveryParents) => this.parents(p, connection, kind, spec, pages),
@@ -391,7 +404,8 @@ export class AssetDiscovery {
           groups.push(assets);
           continue;
         }
-        const unique = new Map(assets.map(a => [a.kind + ':' + a.id, a]));
+        // One per kind, ID and parent account: an asset the platform proves for several accounts is kept for each.
+        const unique = new Map(assets.map(a => [a.kind + ':' + a.id + ':' + (a.parentId ?? ''), a]));
         groups.push({kind, assets: [...unique.values()], complete: true});
       } catch (e) {
         groups.push(failure(kind, e));

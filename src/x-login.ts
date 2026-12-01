@@ -1,7 +1,14 @@
-import type {DiscoveryContext, OAuthContext, OAuthExchange, ProviderLogin, WorkspaceAsset} from './provider-login.js';
+import type {
+  AssetGroup,
+  DiscoveryContext,
+  OAuthContext,
+  OAuthExchange,
+  ProviderLogin,
+  WorkspaceAsset,
+} from './provider-login.js';
 import type {JsonObject} from './types.js';
 import {MirrorError} from './errors.js';
-import {attachedAsset} from './attached-assets.js';
+import {attachedAsset, perAccount} from './attached-assets.js';
 import {signOAuth1} from './oauth1-authorization.js';
 
 /**
@@ -10,30 +17,25 @@ import {signOAuth1} from './oauth1-authorization.js';
  * carries the stage's state, and its access token for the returned verifier. Discovery: the login's ad accounts, and
  * the promotable users, website tags or app lists of the selected accounts.
  */
-async function xDiscovery(kind: string, c: DiscoveryContext): Promise<WorkspaceAsset[]> {
+async function xDiscovery(kind: string, c: DiscoveryContext): Promise<WorkspaceAsset[] | AssetGroup> {
   if (kind === 'ad_accounts')
     return (await c.pages('/12/accounts', {count: 200}, d => d.data)).map(r => c.asset(r, kind));
-  const assets: WorkspaceAsset[] = [];
-  if (!c.connection.accounts.length)
-    throw new MirrorError('SELECT_ACCOUNT_FIRST', 'Select an ad account before syncing its assets.', {}, 409);
   const edge = kind === 'profiles' ? 'promotable_users' : kind === 'pixels' ? 'website_tags' : 'app_lists';
-  for (const id of c.connection.accounts) {
+  // One account that refuses is that account's diagnostic; the others keep their assets (r25-auto-attach, S7).
+  return perAccount(c, 'x', kind, async id => {
     const rows = await c.pages('/12/accounts/' + encodeURIComponent(id) + '/' + edge, {count: 200}, d => d.data);
     // Account-scoped by its path (r25-auto-attach, owner 2026-12-01): /12/accounts/{account_id}/{edge} answers for that
     // account only. Its proof is recorded; no conversion-event read is documented for an account (an API limit).
-    assets.push(
-      ...rows.map(r =>
-        attachedAsset(
-          c,
-          {...r, id: r.id ?? r.user_id, name: r.name ?? r.screen_name},
-          kind,
-          id,
-          'GET /12/accounts/{account_id}/' + edge,
-        ),
+    return rows.map(r =>
+      attachedAsset(
+        c,
+        {...r, id: r.id ?? r.user_id, name: r.name ?? r.screen_name},
+        kind,
+        id,
+        'GET /12/accounts/{account_id}/' + edge,
       ),
     );
-  }
-  return assets;
+  });
 }
 
 const xAccessToken = 'https://api.x.com/oauth/access_token';
