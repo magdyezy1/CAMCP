@@ -9,11 +9,13 @@ import type {
 import type {JsonObject} from './types.js';
 import {MirrorError} from './errors.js';
 import {assetSyncDiagnostic} from './report-errors.js';
-import {attachedAsset, perAccount} from './attached-assets.js';
+import {attachedAsset, loginErrors, perAccount} from './attached-assets.js';
 import {
   assignedAdvertisers,
   assignedPath,
   assignmentQuery,
+  bcAdvertisers,
+  bcAssetPath,
   tiktokCatalogIdPattern,
   tiktokPageCap,
 } from './tiktok-catalog-scope.js';
@@ -47,6 +49,7 @@ async function tiktokDiscovery(kind: string, c: DiscoveryContext): Promise<Works
   if (!c.connection.accounts.length)
     throw new MirrorError('SELECT_ACCOUNT_FIRST', 'Select an advertiser before syncing its assets.', {}, 409);
   if (kind === 'catalogs') return tiktokCatalogs(c);
+  if (kind === 'business_center_links') return tiktokBusinessCenterLinks(c);
   // Every one of these reads names one advertiser, so what it lists belongs to that advertiser (r25-auto-attach). The
   // app list (/v1.3/app/list/) and the Instant Form pages (/v1.3/page/get/) are read from the fields their catalog entries
   // list; their answers' field names are UNVERIFIED (no page text was readable on 2026-12-01), so a shape this does not
@@ -203,6 +206,72 @@ async function tiktokCatalogs(c: DiscoveryContext): Promise<AssetGroup> {
         diagnostics,
       }
     : {kind: 'catalogs', assets: unique, complete: true};
+}
+
+/**
+ * The Business Centers that hold the advertisers this login holds (r25-tiktok-bc-auto, owner 2026-12-01): the login's Business
+ * Centers (/v1.3/bc/get/), each one's ADVERTISER assets (/v1.3/bc/asset/get/, at TikTok's page cap, at most ten pages), and one
+ * asset for each Business Center and held advertiser it lists, whose parent is that advertiser and whose proof is the asset read.
+ * A Business Center that lists no held advertiser is left out; one that cannot be read, or lists more advertisers than ten pages
+ * hold, is a diagnostic of its own and keeps no other from its assets. It is information for the website and for the people who
+ * read it: it admits nothing (the automatic Business Center of a request is found live, `resolveTiktokBusinessCenter`). The
+ * login-wide list an administrator picks from is another kind (`business_centers`), and stays what it was.
+ */
+async function tiktokBusinessCenterLinks(c: DiscoveryContext): Promise<AssetGroup> {
+  const held = new Set(c.connection.accounts),
+    bcs = await tiktokList(c, '/v1.3/bc/get/', {}, d => d.list, tiktokPageCap.bcGet),
+    assets: WorkspaceAsset[] = [],
+    diagnostics: JsonObject[] = [];
+  if (bcs.length > 100)
+    throw new MirrorError('ASSET_SYNC_LIMIT', 'This login has more than 100 Business Centers.', {}, 409);
+  for (const row of bcs) {
+    const info = (row.bc_info ?? row) as JsonObject,
+      bc = String(info.bc_id ?? '');
+    try {
+      if (!tiktokCatalogIdPattern.test(bc))
+        throw new MirrorError('ASSET_ID_INVALID', 'TikTok returned an invalid Business Center.', {}, 502);
+      // The rows of an asset list name each asset by `asset_id` (TikTok's page of 2026-12-01).
+      const advertisers = bcAdvertisers({
+        list: await tiktokList(
+          c,
+          bcAssetPath,
+          {bc_id: bc, asset_type: 'ADVERTISER'},
+          d => d.list,
+          tiktokPageCap.bcAssetGet,
+        ),
+      });
+      if (!advertisers)
+        throw new MirrorError(
+          'ASSET_RESPONSE_INVALID',
+          'TikTok did not return the Business Center’s advertisers.',
+          {},
+          502,
+        );
+      for (const advertiser of new Set(advertisers))
+        if (held.has(advertiser))
+          assets.push({
+            ...c.asset(
+              {id: bc, name: typeof info.name === 'string' && info.name.trim() ? info.name.trim() : bc},
+              'business_center_links',
+              advertiser,
+            ),
+            proof: bcAssetPath,
+            proofReadAt: Date.now(),
+          });
+    } catch (e) {
+      if (e instanceof MirrorError && loginErrors.includes(e.code)) throw e;
+      diagnostics.push({...assetSyncDiagnostic(e, 'tiktok', c.connection.id, 'business_center_links'), parent_id: bc});
+    }
+  }
+  return diagnostics.length
+    ? {
+        kind: 'business_center_links',
+        assets,
+        complete: false,
+        error: 'Some Business Centers could not be read. Available Business Centers are retained.',
+        diagnostics,
+      }
+    : {kind: 'business_center_links', assets, complete: true};
 }
 
 export const tiktokLogin: ProviderLogin = Object.freeze({

@@ -47,7 +47,7 @@ import {performance} from 'node:perf_hooks';
 import {AsyncLocalStorage} from 'node:async_hooks';
 import type {ServiceTimingCategory} from './service-timings.js';
 import type {ToolContext} from './tool-actions.js';
-import type {Actor, CallOptions, CompiledRequest, Connection, JsonObject} from './types.js';
+import type {Actor, CallOptions, CompiledRequest, Connection, Credentials, JsonObject} from './types.js';
 import {Registry, listsActions} from './catalog.js';
 import {actionAliasWarning} from './action-aliases.js';
 import {gatewayMovedWarning, liftedGateway, misplacedStepKeys, writeGatewaySite} from './campaign-step-help.js';
@@ -1573,6 +1573,52 @@ export class MirrorService {
     return result;
   }
   /**
+   * What a native read leaves out that its provider names from the login itself (`ResourceBindingHooks.resolve`; TikTok's Business
+   * Center of a catalog read, r25-tiktok-bc-auto, owner 2026-12-01). `plan` is completed in place, before ScopeGuard checks it. Each
+   * read the provider makes must be a read-only GET: ScopeGuard authorizes it before the login's token is fetched, and the actor, the
+   * login and its credentials are checked around it as for every page of a native read. Undefined (no promise: nothing is awaited) for a
+   * provider that names nothing of the kind.
+   */
+  private found(
+    plan: CompiledRequest,
+    input: JsonObject,
+    actor: Actor,
+    connection: Connection,
+  ): Promise<JsonObject | undefined> | undefined {
+    const resolve = providerHooks(plan.gateway)?.resourceBindings?.resolve;
+    if (!resolve) return undefined;
+    const scope = new ScopeGuard(this.registry, this.store);
+    let credentials: Credentials | undefined;
+    return resolve(plan, {
+      open: () => async request => {
+        if (!request.readOnly || request.method !== 'GET')
+          throw new MirrorError(
+            'STATE_READ_UNSAFE',
+            'The read of an automatic resource must be a read-only GET.',
+            {},
+            500,
+          );
+        const current = this.store.resolveConnection(actor, request.gateway, request.accountId, connection.id);
+        scope.authorize(request, current);
+        credentials ??= await this.credentials.get(current);
+        const access = nativeAuthority(this.store, this.registry, actor, request, current, credentials),
+          result = await this.transport.request(request, access(), credentials, undefined, {beforeAttempt: access});
+        access();
+        return result;
+      },
+      callWith: (field, value) => ({
+        tool: plan.gateway,
+        arguments: {
+          ...input,
+          params: {
+            ...(input.params && typeof input.params === 'object' && !Array.isArray(input.params) ? input.params : {}),
+            [field]: value,
+          },
+        },
+      }),
+    });
+  }
+  /**
    * The response controls of a native read. Under the v2 contract profile (V2-MCP-06) a read of a gateway that compiles its own
    * controls is compact when it is a list, unless the call says compact:false, and its rows are found by shape, so result_fields
    * and max_items work on every paging gateway, Google Ads included. Only the client's own call is shaped: the reads a workflow
@@ -1661,7 +1707,11 @@ export class MirrorService {
         gateway: plan.gateway,
         next_call: accountListCall(plan.gateway),
       });
-    const scope = new ScopeGuard(this.registry, this.store),
+    // What the read leaves out and its provider names from the login itself (TikTok's Business Center of a catalog read) is found before
+    // anything checks the read, and the answer says so (r25-tiktok-bc-auto, owner 2026-12-01). A dry run above sent nothing.
+    const finding = this.found(plan, input, actor, connection),
+      found = finding ? await finding : undefined,
+      scope = new ScopeGuard(this.registry, this.store),
       scopedId = scope.authorize(plan, connection);
     plan = nativeReadSteps.scoped(plan, scopedId);
     const credentials = await this.credentials.get(connection);
@@ -1809,6 +1859,7 @@ export class MirrorService {
         ...result,
         data: scrubbed.value,
         ...(scrubbed.redacted ? {url_secrets_redacted: scrubbed.redacted} : {}),
+        ...(found ? {found_automatically: found} : {}),
         // Names and places, never values: this is under data, which the envelope labels untrusted, and the audit keeps it.
         ...(drifts.length ? {vendor_schema_drift: mergeVendorDrift(drifts)} : {}),
         ...(generation ? {generation} : {}),

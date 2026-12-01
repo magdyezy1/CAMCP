@@ -126,7 +126,9 @@ export function assertTiktokCatalog(p: CompiledRequest, gatewayShape: () => void
               '" is outside the reviewed catalog contract: the page does not say where it sits in the request, or needs its own documented steps.'
           : '"' + key + '" is not a field of this catalog route.',
       );
-  if (typeof b.bc_id !== 'string' || !tiktokCatalogIdPattern.test(b.bc_id))
+  // A request that names no Business Center has it found when it is prepared (r25-tiktok-bc-auto; an inspect sends nothing, so it
+  // cannot find it); one that reaches the scope check without it is refused there. A bc_id that is given must be one.
+  if (b.bc_id !== undefined && (typeof b.bc_id !== 'string' || !tiktokCatalogIdPattern.test(b.bc_id)))
     invalid('bc_id', 'bc_id must be the Business Center ID.');
   if (kind !== 'create' && (typeof b.catalog_id !== 'string' || !tiktokCatalogIdPattern.test(b.catalog_id)))
     invalid('catalog_id', 'catalog_id must be the catalog ID from /catalog/get/.');

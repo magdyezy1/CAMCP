@@ -1122,6 +1122,26 @@ export interface ResourceBindingHooks {
    * tool path (whose scope guard refuses a Business Center read). Listing grants nothing: binding stays `bind`.
    */
   centers?: {kind: string};
+  /**
+   * What a request leaves out that the provider names from the login itself (TikTok's Business Center of a catalog request;
+   * r25-tiktok-bc-auto, owner 2026-12-01: users do not type a Business Center ID for each advertiser). Asked by the stage that is about
+   * to check the request: a prepare of a reviewed write, and a native read, never an inspect (it makes no provider request) and never
+   * an execute (a review is frozen with what it found). It returns undefined for a request it does not claim, and otherwise completes
+   * `plan` in place and returns what the answer says of it (`found_automatically`), or refuses; every read it makes goes through the
+   * stage's own reader (`stage.open`), so the login's authority is checked as for any read of the stage.
+   */
+  resolve?(plan: CompiledRequest, stage: ResolveStage): Promise<JsonObject | undefined>;
+}
+/** What a stage gives `ResourceBindingHooks.resolve`: its authority-checked reader and its own call. */
+export interface ResolveStage {
+  /**
+   * The stage's reader of provider reads. `first` is the first read the hook makes: a write's reader is opened for it, so its access
+   * checks (grants, scopes, the login) are those of a review's state reads; every read it makes is authorized by ScopeGuard before the
+   * login's token is fetched. Opened once, then used for each read.
+   */
+  open(first: CompiledRequest): (request: CompiledRequest) => Promise<TransportResult>;
+  /** The call the stage is making with one more argument (`next_call` of a refusal that asks the caller to choose). */
+  callWith(field: string, value: string): JsonObject;
 }
 export interface ProviderHooks {
   /** The gateway of the provider adapter these hooks belong to. */
