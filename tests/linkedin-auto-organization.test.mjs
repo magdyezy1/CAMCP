@@ -418,3 +418,17 @@ test('a post whose organization an administrator bound is edited as before, what
     none.store.close();
   }
 });
+test('a media the sponsored account owns is refused saying which owner the post needs, so the author is never typed', async () => {
+  // An image uploaded with no owner belongs to the sponsored account; the post's author (found automatically) must own it.
+  const f = fixture({mediaOwner: 'urn:li:sponsoredAccount:123'});
+  try {
+    const r = await f.prepare(post());
+    assertRefused(r, 'LINKEDIN_MEDIA_NOT_READY', {writes: () => f.posts()});
+    assert.match(
+      r.error.message,
+      /owned by urn:li:sponsoredAccount:123: upload it again through amcp_media with owner_urn urn:li:organization:500/,
+    );
+  } finally {
+    f.store.close();
+  }
+});
