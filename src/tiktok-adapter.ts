@@ -247,13 +247,17 @@ function authorizeQualifiedTikTokRead(p: CompiledRequest, c: Connection, account
       Object.entries(b.query ?? {}).every(([k, v]) => stable(v) === stable(p.query[k])),
   );
   // r25-m4b-catalogs: a catalog an administrator bound on the website, or that AMCP created, opens the two catalog set reads.
-  const catalogBound =
-    !!store &&
-    fields[0] === 'bc_id' &&
-    // A provider assignment is re-read by the review's readers (src/tiktok-catalog-scope.ts); a native read has none, so it is not enough here.
-    [undefined, 'provider_assignment'].includes(
-      tiktokCatalogOrigin(store, c, account, String(p.query.bc_id), String(p.query.catalog_id)),
-    ) === false;
+  const how =
+      store && fields[0] === 'bc_id'
+        ? tiktokCatalogOrigin(store, c, account, String(p.query.bc_id), String(p.query.catalog_id))
+        : undefined,
+    mark = p.tiktokCatalogAssignment,
+    // A provider assignment is re-read by the review's readers (src/tiktok-catalog-scope.ts) before they send this read, and it
+    // marks the review's reads (never a caller's): a native read carries no mark, so it is not enough here (r25-auto-attach, S3).
+    catalogBound =
+      how === 'provider_assignment'
+        ? !!mark && mark.bc_id === p.query.bc_id && mark.catalog_id === p.query.catalog_id
+        : how !== undefined;
   if (!bound && !catalogBound)
     denied(
       'An administrator must bind this exact read path and its native business/catalog/store/identity/message-account identifiers to the selected account and connection. Advertiser access alone does not grant access to these additional resources.',

@@ -9,6 +9,7 @@ import {
   authorizeTiktokCatalog,
   bindTiktokCatalog,
   tiktokCatalogIdPattern,
+  sharedCatalogNote,
   verifyTiktokAssignment,
 } from './tiktok-catalog-scope.js';
 import {lookupKey} from './created-agreement.js';
@@ -121,10 +122,14 @@ export function catalogFamily(spec: Spec): FamilyDeclaration {
     const m = marker(p);
     if (!m) return request(p);
     // A catalog only TikTok's assignment admits is re-read first, at prepare and at execute (r25-auto-attach).
-    await verifyTiktokAssignment(p, request);
+    const others = await verifyTiktokAssignment(p, request);
     const role = spec.roles[m.role]!;
     const once = (q: CompiledRequest) => request({...(q as Read), tiktokCatalogKit: undefined} as Read);
-    const out = (data: JsonObject): TransportResult => ({status: 200, headers: {}, data});
+    const out = (data: JsonObject): TransportResult => ({
+      status: 200,
+      headers: {},
+      data: others ? {...data, assigned_to_other_advertisers: others} : data,
+    });
     if (!role.paged) {
       const d = okData(await once(p));
       if (!d) unverified('TikTok did not answer the ' + m.role + ' read.');
@@ -183,7 +188,10 @@ export function catalogFamily(spec: Spec): FamilyDeclaration {
       if (!marker(p) || r.status !== 200 || !obj(r.data)) unverified('Missing verified catalog state.');
     },
     prerequisites: (p, s) => route(p)!.prerequisites?.(body(p), states(s)),
-    impact: (p, s) => route(p)!.impact(body(p), states(s)),
+    impact(p, s) {
+      const impact = route(p)!.impact(body(p), states(s));
+      return impact && {...impact, ...sharedCatalogNote(s)};
+    },
     outcome(p, r) {
       const d = okData(r);
       return !!d && route(p)!.outcome(body(p), d);

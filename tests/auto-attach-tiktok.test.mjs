@@ -180,7 +180,8 @@ test('the catalog scope check accepts an assigned catalog, marks the request for
       authorizeTiktokCatalog(read, f.connection, '111', f.store, () => false),
       true,
     );
-    assert.deepEqual(read.tiktokCatalogAssignment, {bc_id: '9001', catalog_id: '5001'});
+    // The mark also carries the advertisers the login holds, so the review can count the others (r25-auto-attach-tiktok-writes).
+    assert.deepEqual(read.tiktokCatalogAssignment, {bc_id: '9001', catalog_id: '5001', held: ['111', '222']});
     const other = plan('/v1.3/catalog/product/get/', {bc_id: '9001', catalog_id: '5001'}, '222');
     assert.throws(
       () => authorizeTiktokCatalog(other, f.connection, '222', f.store, () => false),
@@ -217,10 +218,20 @@ test('a catalog create in a Business Center needs no administrator binding when 
   const f = fixture({});
   try {
     let listed = ['111'];
+    // The review reads the login's Business Center list first, then that Business Center's advertisers (S2, r25-auto-attach-tiktok-writes).
     const asked = [],
       request = async p => {
         asked.push(p.path + ' ' + p.query.bc_id + ' ' + p.query.asset_type);
-        return {status: 200, headers: {}, data: {code: 0, data: {list: listed.map(asset_id => ({asset_id}))}}};
+        return {
+          status: 200,
+          headers: {},
+          data: {
+            code: 0,
+            data: {
+              list: p.path === '/v1.3/bc/get/' ? [{bc_info: {bc_id: '9001'}}] : listed.map(asset_id => ({asset_id})),
+            },
+          },
+        };
       };
     // Admitted for 111 with no binding at all, and marked.
     const mine = create('111');
@@ -240,7 +251,7 @@ test('a catalog create in a Business Center needs no administrator binding when 
       true,
     );
     await verifyTiktokAssignment(stateRead, request);
-    assert.deepEqual(asked, ['/v1.3/bc/asset/get/ 9001 ADVERTISER']);
+    assert.deepEqual(asked, ['/v1.3/bc/get/ undefined undefined', '/v1.3/bc/asset/get/ 9001 ADVERTISER']);
     // Refused for 222: the Business Center does not list it.
     const other = {...stateRead, accountId: '222'};
     await assert.rejects(verifyTiktokAssignment(other, request), e => assertRefused(e, 'RESOURCE_SCOPE_REQUIRED'));

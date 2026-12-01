@@ -1,5 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import {MirrorError} from './errors.js';
+import {stateReadOf} from './family-kit.js';
 import {sha256} from './security.js';
 import type {ResourceBindingHooks} from './provider-adapter.js';
 import type {Store} from './store.js';
@@ -182,10 +183,10 @@ export const assignmentQuery = (bc: string, catalog: string, page: number): Json
  * Marks a request that only a provider assignment authorizes, so its review re-reads the assignment (`verifyTiktokAssignment`).
  * A plan that cannot carry the mark is refused: the check never admits what it cannot re-verify.
  */
-function markAssignment(p: CompiledRequest, bc: string, catalog: string | undefined): void {
+function markAssignment(p: CompiledRequest, bc: string, catalog: string | undefined, held: string[]): void {
   if (catalog === undefined) return denied('A catalog assignment never admits a Business Center request.', {bc_id: bc});
   try {
-    p.tiktokCatalogAssignment = {bc_id: bc, catalog_id: catalog};
+    p.tiktokCatalogAssignment = {bc_id: bc, catalog_id: catalog, held: [...held]};
   } catch {
     /* A frozen plan is refused below. */
   }
@@ -212,7 +213,11 @@ export function bcAdvertisers(data: unknown): string[] | undefined {
 /** The create, or the review's own catalog list read (a mark of the create), is admitted and marked; else false. */
 function membershipAdmits(p: CompiledRequest, read: boolean, bc: string): boolean {
   const create = !read && p.method === 'POST' && createPath.test(p.path),
-    own = read && p.tiktokBcMembership?.bc_id === bc && !!(p as {tiktokCatalogState?: unknown}).tiktokCatalogState;
+    // The reader sends its list read without the review's state mark (it would recurse), so it marks it `review` instead.
+    own =
+      read &&
+      p.tiktokBcMembership?.bc_id === bc &&
+      (!!(p as {tiktokCatalogState?: unknown}).tiktokCatalogState || p.tiktokBcMembership.review === true);
   if (!create && !own) return false;
   if (create) {
     try {
@@ -225,9 +230,63 @@ function membershipAdmits(p: CompiledRequest, read: boolean, bc: string): boolea
   }
   return true;
 }
+export const bcListPath = '/v1.3/bc/get/';
+/**
+ * The Business Center IDs one page of the login's `/v1.3/bc/get/` names: `list` of rows holding `bc_info.bc_id` or `bc_id` (the shape
+ * the automatic run reads, src/tiktok-login.ts; UNVERIFIED against TikTok's page). An unknown shape is undefined.
+ */
+export function bcIds(data: unknown): string[] | undefined {
+  if (!obj(data) || !Array.isArray(data.list)) return undefined;
+  const ids: string[] = [];
+  for (const r of data.list) {
+    const id = obj(r) ? (obj(r.bc_info) ? r.bc_info.bc_id : r.bc_id) : r;
+    if (typeof id !== 'string' && typeof id !== 'number') return undefined;
+    ids.push(String(id));
+  }
+  return ids;
+}
+/**
+ * The IDs of a flagged server-side read (the assignment, the login's Business Centers, a Business Center's advertisers), page by
+ * page (at most ten): `ids` reads one page's `data`, and `stop` ends the read at the first page that holds it. Undefined when a
+ * page fails or is not a shape read here; `complete` is false when pages remain unread.
+ */
+async function readIds(
+  read: CompiledRequest,
+  request: (p: CompiledRequest) => Promise<TransportResult>,
+  mark: Partial<CompiledRequest>,
+  path: string,
+  query: (page: number) => JsonObject,
+  ids: (data: unknown) => string[] | undefined,
+  stop?: string,
+): Promise<{ids: string[]; complete: boolean} | undefined> {
+  const all: string[] = [];
+  for (let page = 1; page <= 10; page++) {
+    const plan = stateReadOf(read, 'AMCP_STATE_READ', path, query(page), {
+      tiktokCatalogState: undefined,
+      tiktokCatalogKit: undefined,
+      tiktokBcMembership: undefined,
+      tiktokCatalogAssignment: undefined,
+      tiktokAssignmentRead: undefined,
+      tiktokBcMembershipRead: undefined,
+      ...mark,
+    } as Partial<CompiledRequest>);
+    const answer = await request(plan),
+      envelope = answer.data,
+      data = obj(envelope) && envelope.code === 0 && obj(envelope.data) ? envelope.data : undefined,
+      got = answer.status === 200 ? ids(data) : undefined;
+    if (!got) return undefined;
+    all.push(...got);
+    if (stop !== undefined && all.includes(stop)) return {ids: all, complete: true};
+    const pages = obj(data) && obj(data.page_info) ? data.page_info.total_page : undefined;
+    if (!(typeof pages === 'number' && pages > page)) return {ids: all, complete: true};
+  }
+  return {ids: all, complete: false};
+}
 /**
  * Re-reads that TikTok lists the advertiser in the Business Center of a marked create (item 9), for every read of its review at
- * prepare and at execute: refuses RESOURCE_SCOPE_REQUIRED when the advertiser is not named, the read fails or the shape is unknown.
+ * prepare and at execute: refuses RESOURCE_SCOPE_REQUIRED when the login's own Business Center list (`/v1.3/bc/get/`) does not hold
+ * the bc_id, when TikTok does not name the advertiser among that Business Center's advertisers, when a read fails or a shape is unknown.
+ * Both reads are server-side and flagged (`tiktokBcMembershipRead`), the only requests the scope check admits on these two paths.
  */
 async function verifyBcMembership(
   read: CompiledRequest,
@@ -235,40 +294,62 @@ async function verifyBcMembership(
 ): Promise<void> {
   const m = read.tiktokBcMembership;
   if (!m) return;
-  const details = {bc_id: m.bc_id, account_id: read.accountId};
-  for (let page = 1; page <= 10; page++) {
-    const plan = {
-      ...read,
-      tiktokCatalogState: undefined,
-      tiktokCatalogKit: undefined,
-      tiktokBcMembership: undefined,
-      action: 'AMCP_STATE_READ',
-      method: 'GET',
-      path: bcAssetPath,
-      query: {bc_id: m.bc_id, asset_type: 'ADVERTISER', page, page_size: 100},
-      body: undefined,
-      headers: {},
-      readOnly: true,
-      destructive: false,
-      requiresConfirmation: false,
-    } as CompiledRequest;
-    const answer = await request(plan),
-      envelope = answer.data,
-      data = obj(envelope) && envelope.code === 0 && obj(envelope.data) ? envelope.data : undefined,
-      ids = answer.status === 200 ? bcAdvertisers(data) : undefined;
-    if (!ids)
-      denied(
-        'TikTok’s advertiser list of this Business Center could not be read, so AMCP does not create a catalog in it.',
-        details,
-      );
-    if (ids.includes(String(read.accountId))) return;
-    const pages = obj(data) && obj(data.page_info) ? data.page_info.total_page : undefined;
-    if (!(typeof pages === 'number' && pages > page)) break;
-  }
-  denied(
-    'TikTok does not list this advertiser in this Business Center, so AMCP does not create a catalog in it.',
-    details,
+  const details = {bc_id: m.bc_id, account_id: read.accountId},
+    mine = await readIds(
+      read,
+      request,
+      {tiktokBcMembershipRead: 'list'},
+      bcListPath,
+      page => ({page, page_size: 100}),
+      bcIds,
+      m.bc_id,
+    );
+  if (!mine)
+    denied(
+      'TikTok’s list of this login’s Business Centers could not be read, so AMCP does not create a catalog.',
+      details,
+    );
+  if (!mine.ids.includes(m.bc_id))
+    denied('This login’s Business Centers do not include this one, so AMCP does not create a catalog in it.', details);
+  const members = await readIds(
+    read,
+    request,
+    {tiktokBcMembershipRead: 'advertisers'},
+    bcAssetPath,
+    page => ({bc_id: m.bc_id, asset_type: 'ADVERTISER', page, page_size: 100}),
+    bcAdvertisers,
+    String(read.accountId),
   );
+  if (!members)
+    denied(
+      'TikTok’s advertiser list of this Business Center could not be read, so AMCP does not create a catalog in it.',
+      details,
+    );
+  if (!members.ids.includes(String(read.accountId)))
+    denied(
+      'TikTok does not list this advertiser in this Business Center, so AMCP does not create a catalog in it.',
+      details,
+    );
+}
+/**
+ * The two server-side Business Center reads of `verifyBcMembership`, and only those: GET, read-only, flagged by it (never by a
+ * caller), the selected advertiser, and exactly the parameters it sends (the advertiser list asks for asset_type ADVERTISER of one
+ * bc_id that the login's own Business Center list held). The same paths asked for by an MCP caller carry no flag and stay refused.
+ */
+function authorizeBcMembershipRead(p: CompiledRequest, account: string): boolean {
+  const kind = p.tiktokBcMembershipRead,
+    q = p.query;
+  if (!kind || p.method !== 'GET' || !p.readOnly) return false;
+  if (p.accountId !== account) denied('Select an explicit account_id for this catalog request.', {account_id: account});
+  const list = kind === 'list',
+    allowed = list ? ['page', 'page_size'] : ['bc_id', 'asset_type', 'page', 'page_size'];
+  if (
+    p.path !== (list ? bcListPath : bcAssetPath) ||
+    Object.keys(q).some(k => !allowed.includes(k)) ||
+    (!list && (q.asset_type !== 'ADVERTISER' || typeof q.bc_id !== 'string' || !tiktokCatalogIdPattern.test(q.bc_id)))
+  )
+    denied('Only the Business Center membership re-read of a catalog create is admitted here.', {account_id: account});
+  return true;
 }
 /** The assignment re-read: read-only, built by verifyTiktokAssignment, and only for a catalog a provider assignment attached. */
 function authorizeAssignmentRead(p: CompiledRequest, c: Connection, account: string, store: Store): boolean {
@@ -287,50 +368,60 @@ function authorizeAssignmentRead(p: CompiledRequest, c: Connection, account: str
 /**
  * Re-reads TikTok's assignment of the catalog a marked request names: every read of a review runs it first, at prepare and
  * again at execute, so a catalog TikTok no longer assigns to the advertiser refuses the write (RESOURCE_SCOPE_REQUIRED) before
- * anything is sent. An unreadable or unrecognized answer refuses as well. An unmarked request is left alone.
+ * anything is sent. An unreadable or unrecognized answer refuses as well, and so does an assignment list longer than ten pages.
+ * An unmarked request is left alone (undefined). Otherwise returns how many advertisers this login does not hold the catalog is
+ * assigned to as well (the review says so; never their IDs).
  */
 export async function verifyTiktokAssignment(
   read: CompiledRequest,
   request: (p: CompiledRequest) => Promise<TransportResult>,
-): Promise<void> {
+): Promise<number | undefined> {
   await verifyBcMembership(read, request);
   const a = read.tiktokCatalogAssignment;
-  if (!a) return;
-  for (let page = 1; page <= 10; page++) {
-    const plan = {
-      ...read,
-      tiktokCatalogState: undefined,
-      tiktokCatalogKit: undefined,
-      tiktokCatalogAssignment: undefined,
-      tiktokAssignmentRead: true,
-      action: 'AMCP_STATE_READ',
-      method: 'GET',
-      path: assignedPath,
-      query: assignmentQuery(a.bc_id, a.catalog_id, page),
-      body: undefined,
-      headers: {},
-      readOnly: true,
-      destructive: false,
-      requiresConfirmation: false,
-    } as CompiledRequest;
-    const answer = await request(plan),
-      envelope = answer.data,
-      data = obj(envelope) && envelope.code === 0 && obj(envelope.data) ? envelope.data : undefined,
-      ids = answer.status === 200 ? assignedAdvertisers(data) : undefined;
-    if (!ids)
-      denied('TikTok’s assignment of this catalog could not be read, so AMCP does not use it.', {
-        bc_id: a.bc_id,
-        catalog_id: a.catalog_id,
-      });
-    if (ids.includes(String(read.accountId))) return;
-    const pages = obj(data) && obj(data.page_info) ? data.page_info.total_page : undefined;
-    if (!(typeof pages === 'number' && pages > page)) break;
-  }
-  denied('TikTok no longer assigns this catalog to this advertiser.', {
-    bc_id: a.bc_id,
-    catalog_id: a.catalog_id,
-    account_id: read.accountId,
-  });
+  if (!a) return undefined;
+  const details = {bc_id: a.bc_id, catalog_id: a.catalog_id},
+    assigned = await readIds(
+      read,
+      request,
+      {tiktokAssignmentRead: true},
+      assignedPath,
+      page => assignmentQuery(a.bc_id, a.catalog_id, page),
+      assignedAdvertisers,
+    );
+  if (!assigned) denied('TikTok’s assignment of this catalog could not be read, so AMCP does not use it.', details);
+  if (!assigned.complete)
+    denied('This catalog is assigned to more advertisers than one review reads, so AMCP does not use it.', details);
+  if (!assigned.ids.includes(String(read.accountId)))
+    denied('TikTok no longer assigns this catalog to this advertiser.', {...details, account_id: read.accountId});
+  const held = new Set(a.held ?? []);
+  return new Set(assigned.ids.filter(id => !held.has(id))).size;
+}
+/**
+ * What a review says of a catalog that is also assigned to advertisers this login does not hold: the count, never their IDs
+ * (lead decision 2026-12-01; writes stay allowed, as for a Meta catalog shared in). Empty when none.
+ */
+export function sharedCatalogNote(states: unknown[]): JsonObject {
+  const n = states.map(s => (obj(s) ? s.assigned_to_other_advertisers : undefined)).find(v => typeof v === 'number');
+  return typeof n === 'number' && n > 0
+    ? {
+        assigned_to_other_advertisers: n,
+        shared_note:
+          'This catalog is also assigned to ' +
+          n +
+          (n === 1 ? ' advertiser' : ' advertisers') +
+          ' this login does not hold; a change to it, to its product sets or to its products reaches them too.',
+      }
+    : {};
+}
+/** The destructive reason's added sentence for a catalog delete (see `sharedCatalogNote`). */
+export function sharedCatalogDeleteCaution(states: unknown[]): string | undefined {
+  const n = sharedCatalogNote(states).assigned_to_other_advertisers;
+  return typeof n === 'number'
+    ? 'This catalog is also assigned to ' +
+        n +
+        (n === 1 ? ' advertiser' : ' advertisers') +
+        ' this login does not hold; deleting it removes it from them.'
+    : undefined;
 }
 /**
  * The scope check of every catalog read and of the writes of the catalog families (`isWrite`): the plan names a Business
@@ -346,6 +437,8 @@ export function authorizeTiktokCatalog(
 ): boolean {
   if (p.gateway === gateway && (!p.origin || p.origin === origin) && p.path === assignedPath)
     return authorizeAssignmentRead(p, c, account, store);
+  if (p.gateway === gateway && (!p.origin || p.origin === origin) && (p.path === bcAssetPath || p.path === bcListPath))
+    return authorizeBcMembershipRead(p, account);
   if (p.gateway !== gateway || (p.origin && p.origin !== origin) || !catalogRoute.test(p.path)) return false;
   const read = p.readOnly && p.method === 'GET';
   if (!read && !(p.method === 'POST' && isWrite(p))) return false;
@@ -361,7 +454,7 @@ export function authorizeTiktokCatalog(
   if (catalog !== undefined && (typeof catalog !== 'string' || !tiktokCatalogIdPattern.test(catalog)))
     denied('catalog_id must be one catalog ID.', {field: 'catalog_id'});
   const how = tiktokCatalogOrigin(store, c, account, bc, catalog as string | undefined);
-  if (how === 'provider_assignment') markAssignment(p, bc, catalog as string);
+  if (how === 'provider_assignment') markAssignment(p, bc, catalog as string, c.accounts);
   // Item 9: a catalog create in a Business Center TikTok lists the advertiser in needs no administrator's binding. Only the
   // create and the state read of its own review are admitted this way (the read carries the create's mark); the mark makes
   // every read of the review re-read the Business Center's advertiser list first (`verifyTiktokAssignment`).
