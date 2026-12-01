@@ -280,11 +280,21 @@ test('a manual account sync refreshes the attachments too, and its own failure s
     assert.equal(synced.status, 200);
     await s.website.attachIdle();
     assert.equal(s.calls.filter(c => c.endsWith('/act_111/adspixels')).length, before + 1);
-    // A tab sync names its kinds and does not start a run.
+    // A tab sync of any other kind names its kinds and does not start a run.
     const tab = s.calls.length;
-    await s.request('/api/connections/' + id + '/sync', 'POST', {kinds: ['ad_accounts']}, s.session);
+    await s.request('/api/connections/' + id + '/sync', 'POST', {kinds: ['pages']}, s.session);
     await s.website.attachIdle();
     assert.ok(!s.calls.slice(tab).some(c => c.endsWith('/adspixels')));
+    // r25-tiktok-page-size: the website's Sync button sends exactly [selectionKind]; that is an account sync and attaches too.
+    const button = s.calls.length;
+    await s.request('/api/connections/' + id + '/sync', 'POST', {kinds: ['ad_accounts']}, s.session);
+    await s.website.attachIdle();
+    assert.equal(s.calls.slice(button).filter(c => c.endsWith('/act_111/adspixels')).length, 1);
+    // Naming the account kind beside another is not the button: a tab sync, no run.
+    const both = s.calls.length;
+    await s.request('/api/connections/' + id + '/sync', 'POST', {kinds: ['ad_accounts', 'pages']}, s.session);
+    await s.website.attachIdle();
+    assert.ok(!s.calls.slice(both).some(c => c.endsWith('/adspixels')));
   } finally {
     await s.close();
   }
