@@ -26,7 +26,7 @@ const object = (v: unknown): v is JsonObject => !!v && typeof v === 'object' && 
 const validation =
   /VALIDATION|INVALID|CANNOT|NOT[ _]ALLOWED|REQUIRED|MISSING|MUST|DUPLICATE|ALREADY|PERMISSION|UNAUTHORIZED|NOT[ _]FOUND/i;
 /** Reasons that say Snapchat failed, or may have, whatever else they say. */
-const transient = /INTERNAL|UNKNOWN|TIMEOUT|TIMED OUT|SERVER ERROR|UNAVAILABLE|TRY AGAIN|RATE|THROTTL/i;
+const transient = /INTERNAL|UNKNOWN|TIMEOUT|TIMED OUT|SERVER ERROR|UNAVAILABLE|TRY AGAIN|RATE[ _-]?LIMIT|THROTTL/i;
 
 /** The list a request's answer holds its sub-requests in, and how many records the request sent. */
 function sentRecords(plan: CompiledRequest): {key: string; count: number} | undefined {

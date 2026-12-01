@@ -516,9 +516,13 @@ export class WriteReconciler {
       checks.push({id: item.id, matched: differing(normalize(item.expected, volatile), actual).length === 0});
     }
     const holds = checks.length > 0 && checks.every(c => c.matched === true),
-      // The reviewed state is unchanged and the read-back holds the request: the request changed nothing the read-back looks at, so the
-      // write is not shown applied (review B1). It was already true before the write, or the read-back does not see what the write changes.
-      applied = holds && unchanged !== true;
+      // A family that names its own receipt (Snapchat's catalogs, feeds and sets) has audited that its state reads show every field its
+      // read-back checks. For it, an unchanged reviewed state beside a read-back that holds the request means the write changed nothing
+      // the read-back looks at, so it is not shown applied (review B1). Any other provider keeps what it had (review R1: Google's state
+      // read does not show the bidding strategy type that its read-back checks, and Google derives it).
+      auditedFamily = !!family?.verification && !family.verify && !!family.namedTargets,
+      alreadyTrue = auditedFamily && holds && unchanged === true,
+      applied = holds && !alreadyTrue;
     return {
       contract: 'update',
       targets: checks,
@@ -531,7 +535,7 @@ export class WriteReconciler {
       reason: applied
         ? 'targets_hold_request'
         : unchanged === true
-          ? holds
+          ? alreadyTrue
             ? 'request_already_true'
             : 'state_unchanged'
           : checks.length

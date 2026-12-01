@@ -32,6 +32,11 @@ test('every record sent, refused with a validation reason, is a definitive refus
     snapchatRejectionIsNonApplied(sent(2), 200, answer([row('ERROR', 'Name is required'), row('ERROR', live)])),
     true,
   );
+  // A word that merely contains "rate" does not make a validation refusal transient (review note on the RATE match).
+  assert.equal(
+    snapchatRejectionIsNonApplied(write, 200, answer([row('ERROR', 'Cannot use a separate event source')])),
+    true,
+  );
   const del = {gateway: 'snapchat_native_action', readOnly: false, method: 'DELETE', path: '/v1/catalogs/c1'};
   assert.equal(snapchatRejectionIsNonApplied(del, 200, answer([row('ERROR', 'Catalog not found')], 'catalogs')), true);
 });
@@ -48,6 +53,8 @@ test('anything that leaves a doubt is not a proof', () => {
       200,
       answer([row('ERROR', 'Invalid request: timed out')]),
     ],
+    ['a rate limit', write, 200, answer([row('ERROR', 'Rate limit exceeded')])],
+    ['a validation word beside a rate limit', write, 200, answer([row('ERROR', 'Invalid request: rate_limit hit')])],
     ['a try-again reason', write, 200, answer([row('ERROR', 'Please try again later')])],
     ['an empty reason', write, 200, answer([row('ERROR', '')])],
     ['no reason', write, 200, answer([row('ERROR')])],
