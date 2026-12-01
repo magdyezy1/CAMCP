@@ -258,6 +258,8 @@ test('Snapchat ad squad and ad statuses come from the child record, with owned p
 });
 
 test('LinkedIn current statuses survive group, campaign and creative metadata projection', async t => {
+  // LinkedIn report windows are the current month and the five before it, so the fixed 2026-09 range needs a fixed clock.
+  t.mock.timers.enable({apis: ['Date'], now: Date.parse('2026-11-15T12:00:00Z')});
   for (const level of ['campaign', 'adset', 'ad']) {
     const f = overviewGranularityFixture();
     t.after(() => f.close());

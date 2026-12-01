@@ -72,6 +72,8 @@ for (const platform of ['linkedin', 'x'])
   test(
     platform + ': an undeclared window on a detailed source says so, not a generic refresh request (F-L5-34)',
     async t => {
+      // LinkedIn report windows are the current month and the five before it, so the fixed 2026-09 range needs a fixed clock.
+      t.mock.timers.enable({apis: ['Date'], now: Date.parse('2026-11-15T12:00:00Z')});
       const undeclared = await report(t, platform, 'ad'),
         declared = await report(t, platform, 'ad', {complete_window: true});
       assert.equal(undeclared.state, 'partial');
@@ -107,6 +109,8 @@ async function v3(t, platform, level, options) {
 }
 
 test('v3 definitions keep the state they had (F-L5-22 and F-L5-34 change v4 only)', async t => {
+  // LinkedIn report windows are the current month and the five before it, so the fixed 2026-09 range needs a fixed clock.
+  t.mock.timers.enable({apis: ['Date'], now: Date.parse('2026-11-15T12:00:00Z')});
   // A v3 campaign source cannot declare a window at all, so there is no v3 campaign state for the change to touch.
   for (const platform of ['meta', 'linkedin', 'x']) {
     await assert.rejects(() => v3(t, platform, 'campaign', {complete_window: false}), {code: 'INVALID_REPORT_LEVEL'});

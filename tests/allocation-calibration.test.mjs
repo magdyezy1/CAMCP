@@ -223,7 +223,8 @@ test('current key, tenant and original account authorization are checked before 
 });
 
 test('a genuine synthetic LinkedIn daily capture retains original URNs, UTC source and account proof without extra reads', async t => {
-  t.mock.method(Date, 'now', () => calibrationNow);
+  // The LinkedIn window reads new Date() (not Date.now), so the whole Date is pinned.
+  t.mock.timers.enable({apis: ['Date'], now: calibrationNow});
   const f = linkedinAllocationFixture(t);
   const nativeDate = text => {
     const [year, month, day] = text.split('-').map(Number);
