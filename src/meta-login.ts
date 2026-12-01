@@ -1,4 +1,4 @@
-import {attachedAsset, perAccount} from './attached-assets.js';
+import {attachedAsset, attachedId, loginErrors, perAccount} from './attached-assets.js';
 import type {
   AssetGroup,
   DiscoveryContext,
@@ -9,6 +9,7 @@ import type {
 } from './provider-login.js';
 import type {JsonObject} from './types.js';
 import {MirrorError} from './errors.js';
+import {assetSyncDiagnostic} from './report-errors.js';
 import {metaDialogUrl, metaGraphUrl, metaPrefix} from './meta-version.js';
 import {metaPermissionGrants} from './meta-auth-diagnostic.js';
 
@@ -18,9 +19,50 @@ import {metaPermissionGrants} from './meta-auth-diagnostic.js';
  * owner-set login configuration replaces the default response type; the code is exchanged with a GET, and the
  * short-lived token for a long-lived one unless AMCP_META_LONG_LIVED_TOKEN is false. Discovery: the login's ad
  * accounts, with the user's name and ID and what Meta granted; its Pages and their Instagram accounts; and, for the
- * selected ad accounts, each account edge's pixels, catalogs, apps or custom conversions. Sign-in: Facebook Login's
- * endpoints, for AMCP's own sign-in.
+ * selected ad accounts, each account edge's pixels, catalogs, apps or custom conversions, and the lead forms of the
+ * Pages each ad account promotes. Sign-in: Facebook Login's endpoints, for AMCP's own sign-in.
  */
+/**
+ * The Pages Meta's promote_pages lists for an ad account, read once for one discovery: the `pages` and the `lead_forms` kinds of an
+ * automatic run both start from it (r25-auto-meta-snap), and the quota of a login's run is not spent twice on the same list. Keyed by
+ * the discovery's own connection copy, so nothing outlives the run.
+ */
+const promotedPages = new WeakMap<object, Map<string, Promise<JsonObject[]>>>();
+function promotedFor(c: DiscoveryContext, id: string): Promise<JsonObject[]> {
+  const memo = promotedPages.get(c.connection) ?? new Map<string, Promise<JsonObject[]>>();
+  promotedPages.set(c.connection, memo);
+  let rows = memo.get(id);
+  if (!rows) {
+    rows = c.pages(
+      metaPrefix + 'act_' + encodeURIComponent(id) + '/promote_pages',
+      {fields: 'id,name', limit: 100},
+      d => d.data,
+    );
+    memo.set(id, rows);
+  }
+  return rows;
+}
+/**
+ * The forms of a Page belong to the Page, not to the ad accounts that promote it: one discovery reads each Page's leadgen_forms once, for
+ * every ad account whose promote_pages names it (an agency's Pages are shared by many accounts, so a read per account and Page would be
+ * thousands). At most this many different Pages are read in one run; the rest are a diagnostic of the accounts that promote them.
+ */
+const leadFormPageLimit = 200;
+const pageForms = new WeakMap<object, Map<string, Promise<JsonObject[]>>>();
+function formsOf(c: DiscoveryContext, pageId: string): Promise<JsonObject[]> {
+  const memo = pageForms.get(c.connection) ?? new Map<string, Promise<JsonObject[]>>();
+  pageForms.set(c.connection, memo);
+  let rows = memo.get(pageId);
+  if (!rows) {
+    if (memo.size >= leadFormPageLimit)
+      return Promise.reject(
+        new MirrorError('ASSET_SYNC_LIMIT', 'This login promotes more Pages than one run reads the lead forms of.', {}, 409),
+      );
+    rows = c.pages(metaPrefix + pageId + '/leadgen_forms', {fields: 'id,name,status', limit: 100}, d => d.data);
+    memo.set(pageId, rows);
+  }
+  return rows;
+}
 async function metaDiscovery(kind: string, c: DiscoveryContext): Promise<WorkspaceAsset[] | AssetGroup> {
   let assets: WorkspaceAsset[] = [];
   if (kind === 'ad_accounts') {
@@ -66,9 +108,35 @@ async function metaDiscovery(kind: string, c: DiscoveryContext): Promise<Workspa
     const edge = kind === 'pages' ? 'promote_pages' : 'instagram_accounts';
     return perAccount(c, 'meta', kind, async id => {
       const path = metaPrefix + 'act_' + encodeURIComponent(id) + '/' + edge,
-        rows = await c.pages(path, {fields: kind === 'pages' ? 'id,name' : 'id,username', limit: 100}, d => d.data);
+        rows =
+          kind === 'pages'
+            ? await promotedFor(c, id)
+            : await c.pages(path, {fields: 'id,username', limit: 100}, d => d.data);
       // The asset keeps its native ID (a Page is its Page ID); the account it is attached to is its `parentId`.
       return rows.map(r => attachedAsset(c, r, kind, id, path));
+    });
+  } else if (kind === 'lead_forms') {
+    // A lead form belongs to a Page, and a Page to the ad accounts that promote it (r25-auto-meta-snap, owner 2026-12-01): per ad account,
+    // the Pages its promote_pages lists, then each Page's own leadgen_forms (the read the creative review makes, src/meta-creative-state.ts).
+    // Only the form's ID, name and status are kept, never a lead. The Page is the form's container. A Page whose forms Meta refuses to this
+    // login (the read may need more than the user token) is that Page's own diagnostic: its forms are not attached and the group says it is
+    // incomplete, so no form is ever filled from a list that may be short. The edge and its fields are UNVERIFIED against Meta's documentation,
+    // which could not be fetched on 2026-12-01; an answer of another shape is that Page's diagnostic too.
+    return perAccount(c, 'meta', kind, async id => {
+      const assets: WorkspaceAsset[] = [],
+        diagnostics: JsonObject[] = [];
+      for (const page of await promotedFor(c, id)) {
+        const pageId = attachedId(page.id, 'Page'),
+          path = metaPrefix + pageId + '/leadgen_forms';
+        try {
+          for (const row of await formsOf(c, pageId))
+            assets.push({...attachedAsset(c, row, kind, id, path), containerId: pageId});
+        } catch (e) {
+          if (e instanceof MirrorError && loginErrors.includes(e.code)) throw e;
+          diagnostics.push({...assetSyncDiagnostic(e, 'meta', c.connection.id, kind, id), parent_id: pageId});
+        }
+      }
+      return {assets, diagnostics};
     });
   } else if (kind === 'pages' || kind === 'instagram') {
     const rows = await c.pages(

@@ -155,9 +155,10 @@ test('Meta campaign → adset → Drive image → creative → paused ad shares 
     assert.deepEqual(foreign.error.details.missing_fields, ['object_story_spec.link_data.image_hash']);
     assert.equal(writes.length, before);
     assert.equal(store.verifyAudit(), true);
+    // r25-auto-meta-snap (owner, 2026-12-01): a Page story that names no Page is no longer refused offline, because the review takes the one
+    // Page the ad account lists (here 500). It stays refused when nothing names an identity at all, or the link is missing.
     for (const payload of [
       {name: 'Missing identity'},
-      {object_story_spec: {link_data: {image_hash: 'imagehash123'}}},
       {object_story_spec: {page_id: '500', link_data: {image_hash: 'imagehash123'}}},
     ]) {
       const denied = await service.call(
@@ -172,6 +173,21 @@ test('Meta campaign → adset → Drive image → creative → paused ad shares 
       assert.equal(denied.error.code, 'CREATIVE_INPUT_REQUIRED');
       assert.ok(denied.error.details.missing_fields.length);
     }
+    const filled = await service.call(
+      'amcp_write',
+      {
+        action: 'prepare',
+        gateway: 'meta_native_action',
+        arguments: {
+          action: 'meta_creative_create',
+          account_id: '123',
+          payload: {name: 'No Page named', object_story_spec: {link_data: {image_hash: 'imagehash123', link: 'https://example.com/product'}}},
+        },
+      },
+      actor,
+    );
+    assert.equal(filled.success, true, JSON.stringify(filled));
+    assert.equal(filled.data.creative_impact.identity_found_automatically.length, 1);
     // This is a connection-level gate, never a separate ad-only permission.
     store.putConnection(admin, {...connection, writeAccounts: []}, {accessToken: 'synthetic'});
     for (const action of [

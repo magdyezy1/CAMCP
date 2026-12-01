@@ -7,6 +7,8 @@ import {audit, bad, noSecrets, fingerprint, obj, optional, read, update, validat
 import {randomUUID} from 'node:crypto';
 import {expandTemplate, tagLandingPage} from './client-playbooks.js';
 import type {Actor, JsonObject} from './types.js';
+import type {RecipeAttachedInput} from './provider-adapter.js';
+import {attachedFrom, attachedMissing, choiceRefusal, foundAutomatically} from './attached-candidates.js';
 import {normalizeAccount} from './scope.js';
 import {accountMetadataView, resolveAccountMetadata} from './account-metadata.js';
 import {profileWithinAccess, visibleProfile} from './client-scope.js';
@@ -77,6 +79,48 @@ export interface RecipeContextScope {
   readonly account_id?: string;
   readonly connection_id?: string;
   readonly gateway?: string;
+}
+/** The most candidates one input lists in a target; `candidates_total` then says how many there are. */
+const candidateListLimit = 25;
+/**
+ * What the account's attachments supply to a recipe (r25-auto-meta-snap, owner 2026-12-01; the rule and the stored inventory are
+ * src/attached-candidates.ts's): for each input the recipe's provider declares (`RecipeContextFacts.attached`), the account's candidates
+ * (ID, name, the read that proved it, and for a form its container), and the inputs whose last read did not finish. Only what there
+ * is to say, so a world with nothing attached answers exactly as it always did.
+ */
+function targetAttached(
+  inventory: JsonObject[],
+  gateway: string,
+  connectionId: string,
+  account: string,
+  spec: Readonly<Record<string, RecipeAttachedInput>>,
+): JsonObject {
+  const doc = inventory.find(d => d.id === connectionId),
+    candidates: JsonObject = {},
+    total: JsonObject = {},
+    incomplete: string[] = [];
+  for (const [input, a] of Object.entries(spec)) {
+    const found = attachedFrom(doc, gateway, {
+      connection_id: connectionId,
+      account_id: account,
+      kind: a.kind,
+      exclude_status: a.exclude_status,
+    });
+    if (found.state === 'incomplete') incomplete.push(input);
+    if (!found.candidates.length) continue;
+    candidates[input] = found.candidates.slice(0, candidateListLimit).map(c => ({
+      id: c.id,
+      ...(c.name ? {name: c.name} : {}),
+      proof: c.proof,
+      ...(a.container_field && c.container ? {[a.container_field]: c.container} : {}),
+    }));
+    if (found.candidates.length > candidateListLimit) total[input] = found.candidates.length;
+  }
+  return {
+    ...(Object.keys(candidates).length ? {candidates} : {}),
+    ...(Object.keys(total).length ? {candidates_total: total} : {}),
+    ...(incomplete.length ? {candidates_incomplete: incomplete} : {}),
+  };
 }
 export function recipeContext(
   store: Store,
@@ -151,6 +195,8 @@ export function recipeContext(
           : meta.source === 'cached_discovery'
             ? 'cached discovery; verified again during preflight'
             : 'not read yet; verified during preflight',
+      // What the account's attachments supply (r25-auto-meta-snap): only where there is something to say.
+      ...targetAttached(inventory, gateway, c.id, account, facts?.attached ?? {}),
     };
   });
   // Shared defaults (defaults.common) apply to every recipe that takes the field; a recipe's own defaults win (CMP-06).
@@ -170,9 +216,12 @@ export function recipeContext(
     };
   noSecrets(defaults);
   // Page suggestions come only from the logins that hold an eligible account of this recipe, after the playbook's
-  // bindings (SEC-08): before, every login's Pages were offered, mixing clients. A Page belongs to a login, not an
-  // account, so access limited to a client access set gets none and names its Page explicitly (preflight checks it).
-  const pageLogins = new Set(actor.accessSetId === undefined ? targets.map(t => t.connection_id) : []);
+  // bindings (SEC-08): before, every login's Pages were offered, mixing clients. A Page the platform lists for an account is attached to
+  // it (a parent and a proof), and is suggested for the accounts the recipe targets, to a member limited to a client access set too
+  // (r25-auto-meta-snap, owner 2026-12-01); a login-level row with no parent or no proof (a tab sync's inventory) is never theirs.
+  const pageKind = facts?.attached?.page_id?.kind,
+    limited = actor.accessSetId !== undefined,
+    pageLogins = new Set(pageKind === undefined ? [] : targets.map(t => t.connection_id));
   // Connected accounts the selected playbook's bindings leave out (CMP-06), so an empty account list can say why. It is the playbook's count
   // alone: an account a filter left out is not one the playbook left out (AMCP-06).
   const connected = logins.reduce((count, c) => count + c.accounts.length, 0);
@@ -188,22 +237,21 @@ export function recipeContext(
       .filter(i => pageLogins.has(i.id))
       .flatMap(i =>
         (i.groups ?? [])
-          .filter((g: JsonObject) => g.kind === 'pages')
+          .filter((g: JsonObject) => g.kind === pageKind)
           .flatMap((g: JsonObject) =>
             // An attached Page is named by its provider's ID and may be attached to several accounts: one suggestion per
             // Page, and only for the accounts this recipe's targets name (r25-auto-attach).
             [
               ...new Map(
                 g.assets
-                  .filter(
-                    (a: JsonObject) =>
-                      a.parentId === undefined ||
-                      a.proof === undefined ||
-                      targets.some(
-                        t =>
-                          t.connection_id === i.id &&
-                          normalizeAccount(gateway, t.account_id) === normalizeAccount(gateway, a.parentId),
-                      ),
+                  .filter((a: JsonObject) =>
+                    a.parentId !== undefined && a.proof !== undefined
+                      ? targets.some(
+                          t =>
+                            t.connection_id === i.id &&
+                            normalizeAccount(gateway, t.account_id) === normalizeAccount(gateway, a.parentId),
+                        )
+                      : !limited,
                   )
                   .map((a: JsonObject) => [
                     a.providerId ?? a.id,
@@ -274,6 +322,17 @@ export function recipeContextCall(store: Store, actor: Actor, input: JsonObject)
         connection_id: t.connection_id,
         account_id: t.account_id,
         write_granted: t.write_granted,
+        // The candidates an account's attachments supply, by ID alone: their names are a client's brands (r25-auto-meta-snap).
+        ...(t.candidates
+          ? {
+              candidates: Object.fromEntries(
+                Object.entries(t.candidates as JsonObject).map(([input, rows]) => [
+                  input,
+                  (rows as JsonObject[]).map(({name: _name, proof: _proof, ...rest}) => rest),
+                ]),
+              ),
+            }
+          : {}),
       })),
       // A Page name is usually a client's brand: the default says which Pages there are and whose login they belong to, not what they are called (the
       // lead's review S3-1); the names come with a filter or with detail:"full".
@@ -388,6 +447,53 @@ export function applyPlaybookConventions(
   }
   return {business: out, record};
 }
+/**
+ * The inputs a brief leaves out that the account's attachments supply (r25-auto-meta-snap; the one-candidate rule of r25-auto, owner
+ * 2026-12-01: "i shouldn't ask my users to input every single ID"). For each input the recipe's provider marks `fill`: a value the
+ * brief gives, even a wrong one, is untouched. With none given, exactly one candidate that the last read of the account listed whole
+ * is filled and said so ("<label> <name> (<id>), found automatically: <the read>"); several refuse with the provider's own
+ * `<PROVIDER>_<KIND>_CHOICE_REQUIRED`, listing only those candidates, each with the call that sends it (`options.next_call`); none
+ * leaves the input missing, and what is lacking is said plainly (`not_attached`). It needs the account the brief names. A stored
+ * attachment only chooses: the preflight's live read of the account still proves it when the plan is prepared and executed.
+ */
+function attachedInputs(context: JsonObject, business: JsonObject, options: JsonObject) {
+  const spec = campaignRecipeOf(context.recipe.id)?.context?.attached ?? {},
+    gateway = recipeGateway(context.recipe.id),
+    found: Record<string, JsonObject> = {},
+    lacking: JsonObject = {},
+    filled: JsonObject = {...business},
+    target =
+      gateway !== undefined && typeof business.connection_id === 'string' && typeof business.account_id === 'string'
+        ? (context.targets as JsonObject[]).find(
+            t =>
+              t.connection_id === business.connection_id &&
+              normalizeAccount(gateway, t.account_id) === normalizeAccount(gateway, business.account_id),
+          )
+        : undefined;
+  if (!target) return {business, found, lacking};
+  for (const [input, a] of Object.entries(spec)) {
+    if (!a.fill || (business[input] !== undefined && business[input] !== '')) continue;
+    const list = (target.candidates?.[input] ?? []) as JsonObject[],
+      incomplete = ((target.candidates_incomplete ?? []) as string[]).includes(input);
+    if (list.length > 1)
+      throw choiceRefusal(
+        {code: a.code, label: a.label, field: input},
+        list.map(c => ({id: c.id, name: c.name})),
+        typeof options.next_call === 'function' ? id => options.next_call(input, id) : undefined,
+      );
+    const only = list[0];
+    if (only && !incomplete) {
+      filled[input] = only.id;
+      found[input] = {
+        id: only.id,
+        ...(only.name ? {name: only.name} : {}),
+        read: only.proof,
+        statement: foundAutomatically(a.label, {id: only.id, name: only.name, proof: only.proof}),
+      };
+    } else lacking[input] = attachedMissing(incomplete ? 'incomplete' : 'read', a.label, a.lacks);
+  }
+  return {business: filled, found, lacking};
+}
 export function recipeInputs(context: JsonObject, input: JsonObject, options: JsonObject = {}): JsonObject {
   if (!input || typeof input !== 'object' || Array.isArray(input))
     throw new MirrorError('RECIPE_INPUT_REQUIRED', 'Supply business inputs.');
@@ -404,19 +510,27 @@ export function recipeInputs(context: JsonObject, input: JsonObject, options: Js
     business = applied.business;
     conventions = applied.record;
   }
+  const attached = attachedInputs(context, business, options);
+  business = attached.business;
   const fields = Object.fromEntries(
     Object.keys(business).map(k => [
       k,
-      conventions?.applied && conventions[k]
-        ? {
-            source: 'approved_profile_convention',
-            input_source: Object.hasOwn(input, k) ? 'user' : 'approved_profile',
-            profile_id: context.profile?.id,
-            profile_revision: context.profile?.revision,
-          }
-        : Object.hasOwn(input, k)
-          ? {source: 'user'}
-          : {source: 'approved_profile', profile_id: context.profile?.id, profile_revision: context.profile?.revision},
+      attached.found[k]
+        ? {source: 'attached_asset', read: attached.found[k]!.read}
+        : conventions?.applied && conventions[k]
+          ? {
+              source: 'approved_profile_convention',
+              input_source: Object.hasOwn(input, k) ? 'user' : 'approved_profile',
+              profile_id: context.profile?.id,
+              profile_revision: context.profile?.revision,
+            }
+          : Object.hasOwn(input, k)
+            ? {source: 'user'}
+            : {
+                source: 'approved_profile',
+                profile_id: context.profile?.id,
+                profile_revision: context.profile?.revision,
+              },
     ]),
   );
   return {
@@ -429,6 +543,11 @@ export function recipeInputs(context: JsonObject, input: JsonObject, options: Js
       fields,
       ...(conventions ? {conventions} : {}),
       ...(options.client_brief ? {client_brief: options.client_brief} : {}),
+      // What the account's attachments filled, each as the sentence a person approves ("found automatically: the read"), and what they could not.
+      ...(Object.keys(attached.found).length
+        ? {found_automatically: Object.values(attached.found).map(f => f.statement)}
+        : {}),
+      ...(Object.keys(attached.lacking).length ? {not_attached: attached.lacking} : {}),
     },
   };
 }

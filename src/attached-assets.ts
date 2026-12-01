@@ -48,20 +48,27 @@ export function attachedAsset(
 
 /**
  * A kind read once per selected account. One account that cannot be read is a diagnostic of the group (its other
- * accounts' assets stay); a login that changed ends the sync.
+ * accounts' assets stay); a login that changed ends the sync. A read may also return diagnostics of its own, for a part of
+ * the account it could not read while the rest was (a Page whose lead forms the platform refused to this login): the assets it
+ * did read stay, and the group is incomplete, so nothing says the account's list is whole (r25-auto-meta-snap).
  */
 export async function perAccount(
   c: DiscoveryContext,
   platform: string,
   kind: string,
-  read: (account: string) => Promise<WorkspaceAsset[]>,
+  read: (account: string) => Promise<WorkspaceAsset[] | {assets: WorkspaceAsset[]; diagnostics: JsonObject[]}>,
   accounts: readonly string[] = selectedAccounts(c),
 ): Promise<WorkspaceAsset[] | AssetGroup> {
   const assets: WorkspaceAsset[] = [],
     diagnostics: JsonObject[] = [];
   for (const account of accounts) {
     try {
-      assets.push(...(await read(account)));
+      const got = await read(account);
+      if (Array.isArray(got)) assets.push(...got);
+      else {
+        assets.push(...got.assets);
+        diagnostics.push(...got.diagnostics);
+      }
       if (assets.length > attachedAssetCap)
         throw new MirrorError('ASSET_SYNC_LIMIT', 'Too many assets for one sync; narrow the provider login.', {}, 409);
     } catch (e) {

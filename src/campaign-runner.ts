@@ -3830,15 +3830,35 @@ export class CampaignRunner {
   }
   /** preview_recipe and create_from_recipe: a recipe compiled from the business inputs, and a plan created from it. */
   private async fromRecipe({input, actor}: CampaignCall): Promise<JsonObject> {
+    const sent = input;
     input = resolveBrief(this.store, actor, input);
     const context = recipeContext(this.store, actor, input.recipe, input.profile_id),
       {business, provenance} = recipeInputs(context, input.business ?? {}, {
         apply_playbook_rules: input.apply_playbook_rules,
         client_brief: input.client_brief,
+        // The call that sends one of several attached candidates (r25-auto-meta-snap): this call, with that value in its business.
+        next_call: (field: string, id: string) => ({
+          tool: 'amcp_campaign',
+          arguments: {
+            ...sent,
+            business: {
+              ...(sent.business && typeof sent.business === 'object' && !Array.isArray(sent.business)
+                ? sent.business
+                : {}),
+              [field]: id,
+            },
+          },
+        }),
       });
     const missing = recipeMissing(context.recipe, business);
     if (input.action === 'preview_recipe' && missing.length)
       return {ready: false, missing_fields: missing, provenance, provider_mutations: 0};
+    // What no attachment supplies is refused as the catalog refuses it, and says what the account lacks (r25-auto-meta-snap).
+    if (missing.length && provenance.not_attached)
+      throw new MirrorError('RECIPE_INPUT_REQUIRED', 'Complete the brief before creating the campaign plan.', {
+        missing_fields: missing,
+        attached: provenance.not_attached,
+      });
     const {recipe, ...plan} = campaignRecipe(input.recipe, business);
     if (input.action === 'preview_recipe')
       return {

@@ -1,0 +1,175 @@
+import {normalizeAccount} from './account-id.js';
+import {MirrorError} from './errors.js';
+import type {Store} from './store.js';
+import type {Actor, JsonObject} from './types.js';
+
+/**
+ * The attached assets an account may use, for the one-candidate rule (r25-auto, owner 2026-12-01: nobody types an ID the
+ * platform proves from the login). Names no provider and imports no provider module: a caller says which kind of asset, and
+ * how to word it, in its own provider's facts.
+ *
+ * A candidate is a row of the login's stored inventory (`website_assets`, which the automatic run and a tab sync write) whose
+ * parent is the account AND that carries a proof, the read that listed it for that account (src/attached-assets.ts). A row with
+ * no parent or no proof (a login-level inventory row, such as the Pages a tab sync lists) is never a candidate.
+ *
+ * Who sees what is the rule of `visibleConnection` (server/website-connections.ts): the login as `Store.connectionsFor(actor)`
+ * narrows it, so a member limited to a client access set resolves only their own accounts, and an account outside the set answers
+ * as an account with nothing attached.
+ *
+ * A stored attachment only CHOOSES. It is never the proof of a write: the live read of the review at prepare and at execute is
+ * (Meta's `promote_pages` and `adspixels` reads in src/meta-prerequisites.ts, the creative identity reads in
+ * src/meta-creative-state.ts), and a stale attachment is refused there.
+ */
+
+/** One attached asset of an account, as the stored inventory holds it. */
+export interface AttachedCandidate {
+  /** The provider's own ID (`providerId ?? id`). */
+  readonly id: string;
+  readonly name?: string;
+  /** The read that proved it: its path, never its query. */
+  readonly proof: string;
+  /** The container the asset is read through (a lead form's Page), when it has one. */
+  readonly container?: string;
+  readonly status?: string;
+}
+
+/**
+ * How far the last read of this kind for this account can be trusted: `read` (the kind was read and no failure of it names this
+ * account or the whole kind), `incomplete` (a read of this account, or of the whole kind, failed or was cut short, so "exactly one"
+ * proves nothing) or `unread` (no group of the kind is stored, or the account is not the actor's).
+ */
+export type AttachedState = 'read' | 'incomplete' | 'unread';
+
+export interface AttachedLookup {
+  readonly candidates: AttachedCandidate[];
+  readonly state: AttachedState;
+}
+
+export interface AttachedQuery {
+  readonly connection_id: string;
+  readonly account_id: string;
+  /** The inventory group: `pages`, `pixels`, `lead_forms`... (the provider's asset kind). */
+  readonly kind: string;
+  /** Only rows read through this container (a lead form's Page). */
+  readonly container?: string;
+  /** Rows with one of these statuses (upper case) are no candidates: an archived lead form. */
+  readonly exclude_status?: readonly string[];
+}
+
+const object = (v: unknown): v is JsonObject => !!v && typeof v === 'object' && !Array.isArray(v);
+const text = (v: unknown) => (typeof v === 'string' && v.trim() ? v : undefined);
+/** Third-party text placed in a sentence: one line, bounded. */
+const clean = (v: string) => v.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 100);
+
+/**
+ * The candidates of one account in one stored inventory document, without any actor check: for a caller that already holds the
+ * login and the account through `connectionsFor(actor)` (recipe_context walks its targets this way).
+ */
+export function attachedFrom(doc: JsonObject | undefined, gateway: string, query: AttachedQuery): AttachedLookup {
+  const groups = Array.isArray(doc?.groups) ? (doc?.groups as unknown[]) : [],
+    group = groups.find(g => object(g) && g.kind === query.kind);
+  if (!object(group)) return {candidates: [], state: 'unread'};
+  const wanted = normalizeAccount(gateway, query.account_id),
+    rows = Array.isArray(group.assets) ? (group.assets as unknown[]) : [],
+    seen = new Set<string>(),
+    candidates: AttachedCandidate[] = [];
+  for (const row of rows) {
+    if (!object(row) || typeof row.proof !== 'string' || !row.proof || row.parentId === undefined) continue;
+    if (normalizeAccount(gateway, row.parentId) !== wanted) continue;
+    if (query.container !== undefined && row.containerId !== query.container) continue;
+    if (row.status !== undefined && query.exclude_status?.includes(String(row.status).toUpperCase())) continue;
+    const id = row.providerId ?? row.id;
+    if (typeof id !== 'string' || !id || seen.has(id)) continue;
+    seen.add(id);
+    candidates.push({
+      id,
+      ...(text(row.name) && row.name !== id ? {name: clean(row.name as string)} : {}),
+      proof: row.proof,
+      ...(text(row.containerId) ? {container: row.containerId as string} : {}),
+      ...(text(row.status) ? {status: row.status as string} : {}),
+    });
+  }
+  // A complete group was read to its end. An incomplete one carries a diagnostic for each thing that failed: one that names this
+  // account, or none at all (the whole kind failed, or the run read fewer accounts than the login holds), leaves "exactly one" unproven.
+  const diagnostics = Array.isArray(group.diagnostics) ? group.diagnostics.filter(object) : [],
+    failed =
+      group.complete !== true &&
+      (!diagnostics.length ||
+        diagnostics.some(d => d.account_id === undefined || normalizeAccount(gateway, d.account_id) === wanted));
+  return {candidates, state: failed ? 'incomplete' : 'read'};
+}
+
+/**
+ * The candidates of an account for an actor: the login must be one the actor reaches (a client access set narrows it) and hold
+ * the account. Anything else is `unread` with nothing, the answer of an account that has nothing attached, so it tells nothing.
+ */
+export function attachedCandidates(store: Store, actor: Actor, query: AttachedQuery): AttachedLookup {
+  const login = store.connectionsFor(actor).find(c => c.id === query.connection_id);
+  if (!login) return {candidates: [], state: 'unread'};
+  const wanted = normalizeAccount(login.gateway, query.account_id);
+  if (!login.accounts.some(a => normalizeAccount(login.gateway, a) === wanted)) return {candidates: [], state: 'unread'};
+  return attachedFrom(
+    store.documents(actor.tenantId, 'website_assets').find(d => d.id === login.id),
+    login.gateway,
+    query,
+  );
+}
+
+/** "<label> <name> (<id>), found automatically: <the read that proves it>." The statement of the one-candidate rule. */
+export function foundAutomatically(label: string, candidate: AttachedCandidate): string {
+  return (
+    label +
+    (candidate.name ? ' ' + candidate.name : '') +
+    ' (' +
+    candidate.id +
+    '), found automatically: the platform lists it for this account (read ' +
+    candidate.proof +
+    ').'
+  );
+}
+
+/** What a person is told when nothing can be filled: nothing attached and why (what the platform lacks), or not known yet. */
+export function attachedMissing(state: AttachedState, label: string, lacks: string): string {
+  if (state === 'read') return lacks;
+  return state === 'incomplete'
+    ? 'The last read of this account’s ' +
+        label +
+        ' list did not finish, so AMCP cannot say which one belongs to it. Sync the login in Connections, then try again.'
+    : 'AMCP has not read this account’s ' + label + ' list yet. Sync the login in Connections, then try again.';
+}
+
+/** The most candidates a refusal lists; the rest is a count. */
+export const choiceListLimit = 20;
+
+/**
+ * The refusal of the one-candidate rule when several are attached: only those candidates (ID and name), each with the call that
+ * sends it. Nothing is sent and nothing is chosen for the person. `code` is the provider's own `<PROVIDER>_<KIND>_CHOICE_REQUIRED`,
+ * declared in its remedy table.
+ */
+export function choiceRefusal(
+  what: {code: string; label: string; field: string; limit?: number},
+  found: readonly {id: string; name?: string}[],
+  nextCall?: (id: string) => JsonObject,
+): MirrorError {
+  const listed = found.slice(0, what.limit ?? choiceListLimit);
+  return new MirrorError(
+    what.code,
+    'This account has ' +
+      found.length +
+      ' ' +
+      what.label +
+      's, so AMCP cannot choose one. Choose one and send it as ' +
+      what.field +
+      '; details.candidates lists only these, each with the call that sends it.',
+    {
+      field: what.field,
+      candidates: listed.map(c => ({
+        id: c.id,
+        ...(c.name ? {name: c.name} : {}),
+        ...(nextCall ? {next_call: nextCall(c.id)} : {}),
+      })),
+      ...(found.length > listed.length ? {more: found.length - listed.length} : {}),
+    },
+    400,
+  );
+}

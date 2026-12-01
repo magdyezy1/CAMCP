@@ -41,10 +41,23 @@ function invalid(message: string): never {
 function unverified(message: string): never {
   return fail('INCOMPLETE_STATE', message, {}, 502);
 }
-const target = (p: CompiledRequest) => metaRoute('([1-9][0-9]{0,31})(?:/ad_studies)?$').exec(p.path)?.[1];
+/**
+ * The business of a study that the request leaves out (r25-auto-meta-snap, owner 2026-12-01: nobody types a business ID the platform
+ * proves from the ad account). The compile gives the path this name (src/meta-adapter.ts `pathValues`) because it cannot read the
+ * account; the review reads the account's business (`accountRead`) and puts it in the path before the review is fingerprinted
+ * (`metaSplitTestStateChecks`), and execute refuses a plan that still holds the name. Never sent to Meta.
+ */
+export const metaOwnBusiness = 'account-business';
+/** The action that creates a study on a business: the one whose business the compile may leave to the review. */
+export const metaStudyCreateAction = createAction;
+/** The study the review found the business of, by the plan object of that prepare (the shown review says so; execute reads it as typed). */
+const businessFound = new WeakSet<object>();
+const target = (p: CompiledRequest) =>
+  metaRoute('([1-9][0-9]{0,31}|' + metaOwnBusiness + '(?=/ad_studies$))(?:/ad_studies)?$').exec(p.path)?.[1];
 export function metaSplitTestKind(p: CompiledRequest): Kind | undefined {
   if (p.gateway !== gateway || p.method !== 'POST' || p.specialTransport) return;
-  if (p.action === createAction && metaRoute('[1-9][0-9]{0,31}/ad_studies$').test(p.path)) return 'create';
+  if (p.action === createAction && metaRoute('(?:[1-9][0-9]{0,31}|' + metaOwnBusiness + ')/ad_studies$').test(p.path))
+    return 'create';
   if (p.action === updateAction && metaRoute('[1-9][0-9]{0,31}$').test(p.path)) return 'update';
   return;
 }
@@ -377,12 +390,23 @@ export function metaSplitTestPrerequisites(p: CompiledRequest, states: unknown[]
   if (!object(s) || !('business' in s)) unverified('Missing verified split test state.');
   const t = Math.floor(now / 1000);
   if (kind === 'create') {
-    if (s.business !== target(p))
+    // A study that names no business is created on the ad account's own, which prepare puts in the path (metaSplitTestStateChecks). A
+    // refusal never names the account's business: it is the agency's own when a client's account sits in an agency's Business Manager
+    // (r25-auto-meta-snap, the owner's rule that a refusal never lists another client's assets).
+    if (target(p) === metaOwnBusiness) {
+      if (typeof s.business !== 'string')
+        fail(
+          'RESOURCE_SCOPE_REQUIRED',
+          'The selected ad account belongs to no Meta business, and a study belongs to a business. Add the ad account to a business in Meta Business Settings, then create the study.',
+          {},
+          403,
+        );
+    } else if (s.business !== target(p))
       fail(
         'RESOURCE_SCOPE_REQUIRED',
-        'The selected ad account belongs to business ' +
-          String(s.business ?? 'none') +
-          '; create the study on that business.',
+        s.business === null
+          ? 'The selected ad account belongs to no Meta business, and a study belongs to a business. Add the ad account to a business in Meta Business Settings, then create the study.'
+          : 'The selected ad account does not belong to the business in the request. Leave business_id out and AMCP creates the study on the ad account’s own business.',
         {business_id: target(p)!},
         403,
       );
@@ -435,6 +459,20 @@ export function metaSplitTestPrerequisites(p: CompiledRequest, states: unknown[]
   )
     invalid('Study ' + target(p) + ' already has these values.');
 }
+/**
+ * A study that names no business takes the ad account's own (r25-auto-meta-snap): at prepare, once the review has read the account, the
+ * business it returned goes into the path, so the fingerprint, the request shown and execute all hold it; execute proves it again as it
+ * proves a typed one (metaSplitTestPrerequisites). A plan that still holds the name at execute was never prepared whole: nothing is sent.
+ */
+export function metaSplitTestStateChecks(p: CompiledRequest, state: unknown[], preparing: boolean): void {
+  if (metaSplitTestKind(p) !== 'create' || target(p) !== metaOwnBusiness) return;
+  if (!preparing) unverified('This review names no business: prepare it again.');
+  const first = state[0],
+    business = object(first) && numeric(first.business) ? first.business : undefined;
+  if (!business) unverified('Missing verified split test state.');
+  p.path = p.path.replace('/' + metaOwnBusiness + '/', '/' + business + '/');
+  businessFound.add(p);
+}
 export function metaSplitTestImpact(p: CompiledRequest, state: unknown[]): JsonObject | undefined {
   const kind = metaSplitTestKind(p);
   if (!kind) return;
@@ -447,6 +485,14 @@ export function metaSplitTestImpact(p: CompiledRequest, state: unknown[]): JsonO
       scope: 'split_test',
       operation: 'create',
       business: s.business ?? null,
+      ...(businessFound.has(p)
+        ? {
+            business_found_automatically:
+              'Business ' +
+              String(s.business) +
+              ', found automatically: the ad account’s own business (Meta’s read of the ad account, fields id and business).',
+          }
+        : {}),
       level: levelOf(p),
       cells: cellsOf(p).map(c => ({
         name: c.name,
@@ -541,6 +587,7 @@ export const metaSplitTestFamily: ReviewedFamily = defineFamily({
   reader: readMetaSplitTests,
   validateState: validateMetaSplitTestState,
   prerequisites: (plan, state) => metaSplitTestPrerequisites(plan, state),
+  stateChecks: metaSplitTestStateChecks,
   impact: metaSplitTestImpact,
   outcome: metaSplitTestOutcome,
   verification: metaSplitTestVerification,

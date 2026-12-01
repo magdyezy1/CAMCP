@@ -729,8 +729,12 @@ export interface CompileHooks {
   readonly joinedFields?: true;
   /** Request values the account sets besides its aliases (Google Ads' customer_id, Meta's act_ path ID). */
   accountValues?(values: JsonObject, accountId: string, route: string): void;
-  /** Refuses a path value that is not one segment of the route, before it is expanded (Meta's node IDs: no edge or dots inside an ID). */
-  pathValues?(values: JsonObject, route: string): void;
+  /**
+   * Refuses a path value that is not one segment of the route, before it is expanded (Meta's node IDs: no edge or dots inside an ID), and
+   * may name one the request leaves out for the review to complete (a split test's business, a Snapchat catalog's organization:
+   * r25-auto-meta-snap). `action` is the canonical name of the action the route belongs to.
+   */
+  pathValues?(values: JsonObject, route: string, action: string): void;
   readonly required?: RequiredFields;
   /** Its parameters are sent in the query whatever the method (LinkedIn's Rest.li, DV360). */
   readonly queryParameters?: true;
@@ -1359,6 +1363,29 @@ export interface RecipeContextFacts {
   readonly prerequisite?: string;
   /** The provider facts the context adds, read when it is asked (Microsoft's location lookup availability). */
   extra?(): JsonObject;
+  /**
+   * The inputs of the brief that the account's attached assets can supply, by input name (r25-auto-meta-snap, owner 2026-12-01:
+   * nobody types an ID the platform proves from the login). recipe_context lists each target's candidates under `candidates`, and
+   * a brief that leaves out an input marked `fill` takes the one candidate there is (src/recipe-context.ts, src/attached-candidates.ts).
+   */
+  readonly attached?: Readonly<Record<string, RecipeAttachedInput>>;
+}
+/** One input of a recipe that the account's attached assets supply: which kind, how to say it, and what to do with it. */
+export interface RecipeAttachedInput {
+  /** The asset kind of the login's inventory whose rows are the candidates (`pages`, `pixels`...). */
+  readonly kind: string;
+  /** What a person calls it, in a sentence ("Facebook Page"). */
+  readonly label: string;
+  /** The refusal code that asks which of several it is, `<PROVIDER>_<KIND>_CHOICE_REQUIRED`, declared in the provider's remedy table. */
+  readonly code: string;
+  /** What the platform lacks when it lists none for the account, said plainly. */
+  readonly lacks: string;
+  /** True: a brief that leaves the input out takes the one candidate. False: the candidates are listed and nothing is filled. */
+  readonly fill: boolean;
+  /** The candidate rows with one of these statuses (upper case) are left out: an archived form. */
+  readonly exclude_status?: readonly string[];
+  /** Where a candidate's container is shown (a lead form's Page, as `page_id`). */
+  readonly container_field?: string;
 }
 /**
  * What a recipe's brief may hold for one input (AMCP-08, R2.5 field3 package r25-field3-recipes): values only, no prose, so that `recipes`

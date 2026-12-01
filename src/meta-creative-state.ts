@@ -6,6 +6,8 @@ import type {NativeTransport} from './transport.js';
 import type {CredentialProvider} from './auth.js';
 import type {Actor, CompiledRequest, Connection, JsonObject} from './types.js';
 import {loginStamp} from './connection-authority.js';
+import {choiceRefusal, foundAutomatically} from './attached-candidates.js';
+import {metaIdentityFound} from './meta-creative-features.js';
 import {metaAppStoreKeys, metaCreativeAssetIds} from './meta-creative-assets.js';
 import {
   assertMetaCatalogOfBusiness,
@@ -24,13 +26,15 @@ export const metaCreativeCreate = (p: CompiledRequest) =>
 export function metaCreativeIdentityReads(p: CompiledRequest) {
   const b = p.body as JsonObject,
     s = b.object_story_spec ?? {},
-    ig = b.instagram_user_id ?? s.instagram_user_id ?? s.instagram_actor_id;
+    ig = b.instagram_user_id ?? s.instagram_user_id ?? s.instagram_actor_id,
+    // An Instagram post whose account the request leaves out is linked to its Page through the same read (r25-auto-meta-snap).
+    link = ig || b.source_instagram_media_id;
   return ['promote_pages', ...(ig ? ['instagram_accounts'] : [])].map(edge => ({
     ...p,
     method: 'GET',
     path: p.path.replace(/adcreatives$/, edge),
     body: undefined,
-    query: {fields: edge === 'promote_pages' && ig ? 'id,instagram_business_account' : 'id', limit: 100},
+    query: {fields: edge === 'promote_pages' && link ? 'id,instagram_business_account' : 'id', limit: 100},
     readOnly: true,
     destructive: false,
     requiresConfirmation: false,
@@ -50,9 +54,9 @@ export async function metaCreativeState(
   authorize: () => Connection,
 ): Promise<JsonObject> {
   const b = p.body as JsonObject,
-    s = b.object_story_spec ?? {},
-    ig = b.instagram_user_id ?? s.instagram_user_id ?? s.instagram_actor_id;
-  let page = s.page_id ?? b.object_story_id?.split('_')[0],
+    s = b.object_story_spec ?? {};
+  let ig = b.instagram_user_id ?? s.instagram_user_id ?? s.instagram_actor_id,
+    page = s.page_id ?? b.object_story_id?.split('_')[0],
     credentialHash: string | undefined;
   const required = [
     'ads_management',
@@ -169,6 +173,58 @@ export async function metaCreativeState(
     return response.data as JsonObject;
   };
   const pages = await list(entries[0]!);
+  // An identity the creative needs and leaves out is the one the ad account lists, when it lists exactly one (r25-auto-meta-snap, the
+  // one-candidate rule of r25-auto, owner 2026-12-01): the Page of a new Page story, and the Instagram account of an Instagram post. The
+  // list just read is the proof and the chooser, and the value goes into the request, so the review's fingerprint, the request it shows and
+  // execute all hold it: execute finds it named and proves it again as it proves a typed one. Several refuse with the choice (each with
+  // the call that sends it), none refuses saying what Meta lists. Nothing is sent. An optional identity is never added: a creative
+  // that names no Instagram account is a choice about where the ad runs.
+  const found: string[] = [],
+    edgePath = (edge: string) => p.path.replace(/adcreatives$/, edge),
+    choose = (field: 'page' | 'instagram') => (id: string) => ({
+      tool: 'amcp_write',
+      arguments: {
+        action: 'prepare',
+        gateway: p.gateway,
+        connection_id: connection.id,
+        arguments: {
+          action: p.action,
+          account_id: p.accountId,
+          payload: field === 'page' ? {...b, object_story_spec: {...s, page_id: id}} : {...b, instagram_user_id: id},
+        },
+      },
+    });
+  let accounts: JsonObject[] | undefined;
+  if (!page && object(b.object_story_spec) && Object.keys(s).length && !b.object_story_id && !b.source_instagram_media_id) {
+    page = onlyRow(
+      pages,
+      {
+        label: 'Facebook Page',
+        code: 'META_PAGE_CHOICE_REQUIRED',
+        field: 'object_story_spec.page_id',
+        none: 'Meta lists no Facebook Page that this ad account may promote, so the creative has no Page to use. Give the ad account access to a Page in Meta Business Settings, check the login’s Page permissions, then prepare again.',
+      },
+      choose('page'),
+    );
+    s.page_id = page;
+    found.push(foundAutomatically('Facebook Page', {id: page, proof: edgePath('promote_pages')}));
+  }
+  if (!ig && b.source_instagram_media_id) {
+    accounts = await list({...entries[0]!, path: edgePath('instagram_accounts'), query: {fields: 'id', limit: 100}});
+    ig = onlyRow(
+      accounts,
+      {
+        label: 'Instagram account',
+        code: 'META_INSTAGRAM_CHOICE_REQUIRED',
+        field: 'instagram_user_id',
+        none: 'Meta lists no Instagram account for this ad account (its instagram_accounts list), so the Instagram post has no account to use. Add the Instagram account to the ad account in Meta Business Settings, then prepare again.',
+      },
+      choose('instagram'),
+    );
+    b.instagram_user_id = ig;
+    found.push(foundAutomatically('Instagram account', {id: ig, proof: edgePath('instagram_accounts')}));
+  }
+  if (found.length) metaIdentityFound.set(p, found);
   if (!page && ig) {
     const linked = pages.filter(row => row.instagram_business_account?.id === ig);
     if (linked.length !== 1)
@@ -190,7 +246,7 @@ export async function metaCreativeState(
   // returns it: if it names another account the identity is refused, if it is absent the list alone decides.
   let instagramProof: string | undefined;
   if (ig) {
-    const identities = await list(entries[1]!),
+    const identities = accounts ?? (await list(entries[1]!)),
       linked = selected!.instagram_business_account;
     const pageLink = object(linked) && linked.id !== undefined ? String(linked.id) : undefined;
     if (!identities.some(row => row.id === ig) || (pageLink !== undefined && pageLink !== ig))
@@ -227,6 +283,25 @@ export async function metaCreativeState(
   if (!result.complete || result.posts.length !== 1) fail('Meta did not verify the exact existing creative content.');
   // Counters, request metadata, tokens and unrelated identities never enter the hash.
   return {...identity, content: result.posts[0], ...(owned ? {assets: owned} : {})};
+}
+
+/**
+ * The one row of an identity list the ad account's own read returned (r25-auto-meta-snap): its ID. Several refuse with the choice, only
+ * those rows (at most five here, each with the whole call that sends it), none refuses saying what Meta lists. Nothing was sent.
+ */
+function onlyRow(
+  rows: JsonObject[],
+  what: {label: string; code: string; field: string; none: string},
+  nextCall: (id: string) => JsonObject,
+): string {
+  if (rows.length === 1) return String(rows[0]!.id);
+  if (rows.length)
+    throw choiceRefusal(
+      {code: what.code, label: what.label, field: what.field, limit: 5},
+      rows.map(r => ({id: String(r.id)})),
+      nextCall,
+    );
+  throw new MirrorError('META_CREATIVE_IDENTITY_REQUIRED', what.none);
 }
 
 /** Re-throws a failed read with the exact paths it was needed for: same code and details, plus missing_fields. */

@@ -34,6 +34,19 @@ export async function recipeEligibility(
     resolved = recipeInputs(context, input.business ?? {}, {
       apply_playbook_rules: input.apply_playbook_rules,
       client_brief: input.client_brief,
+      // The call that sends one of several attached candidates (r25-auto-meta-snap): this call, with that value in its business.
+      next_call: (field: string, id: string) => ({
+        tool: 'amcp_campaign',
+        arguments: {
+          ...original,
+          business: {
+            ...(original.business && typeof original.business === 'object' && !Array.isArray(original.business)
+              ? original.business
+              : {}),
+            [field]: id,
+          },
+        },
+      }),
     }),
     business = resolved.business,
     checkedAt = Date.now(),

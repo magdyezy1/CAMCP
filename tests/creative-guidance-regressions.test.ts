@@ -67,16 +67,26 @@ test('Meta existing Instagram creative uses Instagram identity without a fabrica
     );
     assert.equal(e.success, true);
     assert.equal(store.ownsResource(c, '123', '999'), true);
-    for (const payload of [
-      {source_instagram_media_id: '777'},
-      {object_story_id: '777'},
-      {...args.payload, object_story_id: '1_2'},
-    ])
+    for (const payload of [{object_story_id: '777'}, {...args.payload, object_story_id: '1_2'}])
       assert.equal(
         (await s.call('amcp_write', {action: 'prepare', gateway: c.gateway, arguments: {...args, payload}}, actor))
           .success,
         false,
       );
+    // r25-auto-meta-snap (owner, 2026-12-01: nobody types an ID the platform proves from the login): an Instagram post that names no
+    // Instagram account is no longer refused offline. The review takes the one account the ad account lists (here 888), which the post's
+    // own owner read must still match, and says so; with none or several listed it refuses (tests/auto-attach-meta-snap.test.mjs).
+    const filled = await s.call(
+      'amcp_write',
+      {
+        action: 'prepare',
+        gateway: c.gateway,
+        arguments: {...args, payload: {name: 'IG existing Reel', source_instagram_media_id: '777'}},
+      },
+      actor,
+    );
+    assert.equal(filled.success, true, JSON.stringify(filled));
+    assert.match(filled.data.creative_impact.identity_found_automatically[0], /^Instagram account \(888\), found automatically/);
     assert.equal(writes, 1);
   } finally {
     store.close();

@@ -126,7 +126,16 @@ export const platforms: PlatformDefinition[] = [
     authorize: oauthOf('meta').authorize,
     token: oauthOf('meta').token,
     scopes: requested('meta'),
-    assetKinds: ['ad_accounts', 'pages', 'instagram', 'catalogs', 'pixels', 'mobile_apps', 'custom_conversions'],
+    assetKinds: [
+      'ad_accounts',
+      'pages',
+      'instagram',
+      'catalogs',
+      'pixels',
+      'mobile_apps',
+      'custom_conversions',
+      'lead_forms',
+    ],
   },
   {
     id: 'tiktok',

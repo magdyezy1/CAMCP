@@ -273,6 +273,8 @@ export function metaCreativeImpact(plan: CompiledRequest, state: unknown[] = [])
                 : ' is listed for this ad account; Meta did not return the Page’s Instagram link.'),
           }
         : {}),
+      // An identity the review took from the ad account's own list because the request left it out (r25-auto-meta-snap).
+      ...(metaIdentityFound.has(plan) ? {identity_found_automatically: metaIdentityFound.get(plan)} : {}),
       // sponsorship_info shows another brand on the ad: the review says whose (r25-meta-creative-coverage addendum).
       ...(sponsor ? {sponsor: 'Sponsor shown on the ad: ' + sponsor} : {}),
       // image_template_id: no read of a template exists; Meta itself refuses one that is not the product set's catalog's.
@@ -368,8 +370,20 @@ export function metaCreativeFeaturesObserved(expected: JsonObject, actual: unkno
 // keeps the contract's fields, destination and changelog that src/provider-contracts.ts states) so that the shared
 // module imports no Meta module; Meta's write shape and preflight call it.
 const numeric = (v: unknown) => typeof v === 'string' && /^[1-9][0-9]*$/.test(v);
-/** Separate existing Instagram media from Facebook post IDs; never invent an identity. `path` names the Graph version. */
-export function validateMetaCreative(body: JsonObject, path?: string) {
+/**
+ * The identities a creative's review filled in from the ad account's own lists (r25-auto-meta-snap): the sentences the review shows
+ * ("<label> <id>, found automatically: <the read>"), kept by the plan object of that prepare and never in the review's state, which
+ * is read again at execute with the identity already in the request and must be the same.
+ */
+export const metaIdentityFound = new WeakMap<object, string[]>();
+/**
+ * Separate existing Instagram media from Facebook post IDs; never invent an identity. `path` names the Graph version.
+ * `fillFromReview` is for the reviewed write (src/meta-write-shape.ts) alone: a Page story that leaves its Page out, and an
+ * Instagram post that leaves its Instagram account out, pass this offline check because the review reads the ad account's own list
+ * of each and takes the one it lists or refuses (src/meta-creative-state.ts); a creative is never prepared without a verified identity.
+ * A plan step's contract check (src/meta-preflight.ts) reads nothing of the account, so it keeps refusing both.
+ */
+export function validateMetaCreative(body: JsonObject, path?: string, fillFromReview = false) {
   const supported = metaCreativeFields;
   const unsupported = Object.keys(body).filter(key => !supported.includes(key));
   if (unsupported.length)
@@ -454,7 +468,8 @@ export function validateMetaCreative(body: JsonObject, path?: string) {
     );
   if (body.source_instagram_media_id !== undefined) {
     if (!numeric(body.source_instagram_media_id)) missing.push('source_instagram_media_id');
-    if (!numeric(body.instagram_user_id)) missing.push('instagram_user_id');
+    if (!numeric(body.instagram_user_id) && !(fillFromReview && body.instagram_user_id === undefined))
+      missing.push('instagram_user_id');
     if (body.object_story_id || Object.keys(story).length)
       throw new MirrorError(
         'CREATIVE_IDENTITY_CONFLICT',
@@ -468,7 +483,8 @@ export function validateMetaCreative(body: JsonObject, path?: string) {
       (typeof body.object_story_id !== 'string' || !/^[1-9][0-9]*_[1-9][0-9]*$/.test(body.object_story_id))
     )
       missing.push('object_story_id (Facebook pageId_postId)');
-    if (Object.keys(story).length && !numeric(story.page_id)) missing.push('object_story_spec.page_id');
+    if (Object.keys(story).length && !numeric(story.page_id) && !(fillFromReview && story.page_id === undefined))
+      missing.push('object_story_spec.page_id');
     if (story.link_data && !story.link_data.link) missing.push('object_story_spec.link_data.link');
   }
   if (missing.length)

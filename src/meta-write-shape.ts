@@ -15,7 +15,8 @@ import {fail} from './write-common.js';
 export function metaWriteShapeBefore(plan: CompiledRequest, body: JsonObject): void {
   const route = plan.path,
     method = plan.method;
-  if (route.endsWith('/adcreatives')) validateMetaCreative(body, route);
+  // The review takes the one Page (or Instagram account) the ad account lists for a creative that leaves it out (r25-auto-meta-snap).
+  if (route.endsWith('/adcreatives')) validateMetaCreative(body, route, true);
   if (body.budget_schedule_specs !== undefined)
     fail(
       'WRITE_CONTRACT_UNAVAILABLE',

@@ -55,6 +55,20 @@ export function snapCatalogKind(p: CompiledRequest): Kind | undefined {
 }
 /** The attributes an update sends back as the catalog has them (finding 1): Snapchat sets them, an update does not change them. */
 const carried = ['source', 'settings'];
+/**
+ * The organization of a catalog write that the request leaves out (r25-auto-meta-snap, owner 2026-12-01: nobody types an organization ID the
+ * platform proves from the ad account). The compile gives the path this name (src/snapchat-adapter.ts `pathValues`) because it cannot read the
+ * account; the review reads the account's organization (`readSnapCatalogs`) and puts it in the path and in the catalog before the review is
+ * fingerprinted (`snapCatalogStateChecks`), and execute refuses a plan that still holds the name. Never sent to Snapchat.
+ */
+export const snapOwnOrganization = 'account-organization';
+/** The writes whose path names the organization: the compile may leave it to the review. */
+export const snapCatalogWriteActions: readonly string[] = [
+  'snapchat_organizations_organization_id_catalogs_create',
+  'snapchat_organizations_organization_id_catalogs_update',
+];
+/** The writes the review found the organization of, by the plan object of that prepare (the shown review says so; execute reads it as typed). */
+const organizationFound = new WeakSet<object>();
 const orgOf = (p: CompiledRequest) => p.path.split('/')[3]!;
 const catalogOf = (p: CompiledRequest) => p.path.split('/')[3]!;
 const item = (p: CompiledRequest): JsonObject =>
@@ -88,14 +102,18 @@ export function assertSnapCatalog(p: CompiledRequest): void {
     if (!snapId(c.id)) invalid('id names the catalog to update.');
     // "The API expects the entire object": an omitted attribute would be reset. `source` and `settings` are the catalog's own, which
     // the review adds from what it read (snapCatalogStateChecks) when the request leaves them out.
+    // The organization is the review's to complete from the ad account (snapCatalogStateChecks), so it is not missing.
     for (const k of fields)
-      if (c[k] === undefined && !carried.includes(k))
+      if (c[k] === undefined && !carried.includes(k) && k !== 'organization_id')
         invalid('An update sends the whole catalog: ' + k + ' is missing.');
     if (c.source !== undefined && !text(c.source, 64))
       invalid('source is the catalog source Snapchat set on creation.');
     if (c.settings !== undefined && !object(c.settings)) invalid('settings is the catalog settings Snapchat returned.');
   }
-  if (c.organization_id !== orgOf(p)) invalid('organization_id is the organization in the path.');
+  // A catalog that names no organization takes the one in the path, which the review proves is the ad account's (or completes, when the
+  // path holds the name for the ad account's own); one that names another is refused as it was (r25-auto-meta-snap).
+  if (c.organization_id !== undefined && c.organization_id !== orgOf(p))
+    invalid('organization_id is the organization in the path.');
   if (!text(c.name, 375)) invalid('name has 1 to 375 characters without surrounding spaces.');
   if (c.vertical !== 'COMMERCE')
     invalid('AMCP writes COMMERCE catalogs (hotel, place and flight catalogs stay outside).');
@@ -276,10 +294,15 @@ export function snapCatalogPrerequisites(p: CompiledRequest, states: unknown[]):
       );
     return;
   }
-  if (orgOf(p) !== s.organization_id)
+  // A refusal never names the account's organization: in an agency's organization it is the agency's own (r25-auto-meta-snap, the owner's
+  // rule that a refusal never lists another client's assets). A request that names none takes the ad account's own at prepare.
+  const own = orgOf(p) === snapOwnOrganization;
+  if (own ? !snapId(s.organization_id) : orgOf(p) !== s.organization_id)
     fail(
       'STATE_TARGET_MISMATCH',
-      "The organization in the path is not the ad account's organization (" + String(s.organization_id) + ').',
+      own
+        ? 'Snapchat returned no organization for the selected ad account, and a catalog belongs to an organization.'
+        : 'The organization in the request is not the ad account’s organization. Leave organization_id out and AMCP uses the ad account’s own.',
       {},
       409,
     );
@@ -328,7 +351,23 @@ export function snapCatalogPrerequisites(p: CompiledRequest, states: unknown[]):
  * (shown as unchanged) and the request that is sent all hold them.
  */
 export function snapCatalogStateChecks(p: CompiledRequest, state: unknown[], preparing: boolean): void {
-  if (!preparing || snapCatalogKind(p) !== 'update') return;
+  const written = snapCatalogKind(p);
+  // The organization a write leaves out is the ad account's own (r25-auto-meta-snap, owner 2026-12-01): in the path when the request left
+  // it to the compile, and in the catalog when the catalog left it out. Execute sends neither unfilled.
+  if (written === 'create' || written === 'update') {
+    const unnamed = orgOf(p) === snapOwnOrganization,
+      first = item(p);
+    if (unnamed || first.organization_id === undefined) {
+      if (!preparing) unverified('This review names no organization: prepare it again.');
+      const s = state[0],
+        organization = object(s) && snapId(s.organization_id) ? String(s.organization_id) : undefined;
+      if (!organization) unverified('Missing verified catalog state.');
+      if (unnamed) p.path = '/v1/organizations/' + organization + '/catalogs';
+      p.body = {...(p.body as JsonObject), catalogs: [{...first, organization_id: organization}]};
+      if (unnamed) organizationFound.add(p);
+    }
+  }
+  if (!preparing || written !== 'update') return;
   const s = state[0],
     c = item(p),
     before = object(s) && Array.isArray(s.catalogs) ? (s.catalogs as JsonObject[]).find(x => x.id === c.id) : undefined;
@@ -361,6 +400,14 @@ export function snapCatalogImpact(p: CompiledRequest, state: unknown[]): JsonObj
     scope: 'catalog',
     operation: kind,
     organization_id: s.organization_id ?? null,
+    ...(organizationFound.has(p)
+      ? {
+          organization_found_automatically:
+            'Organization ' +
+            String(s.organization_id) +
+            ', found automatically: the ad account’s own organization (Snapchat’s read of the ad account).',
+        }
+      : {}),
     ...(kind === 'create' ? {creating: after} : kind === 'update' ? {before, after} : {deleting: before}),
     ...(dropped.length
       ? {
