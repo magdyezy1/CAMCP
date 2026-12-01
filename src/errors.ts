@@ -1567,7 +1567,8 @@ export function errorResult(error: unknown, requestId: string, latencyMs: number
         k === 'response_mismatch' ||
         k === 'response' ||
         (k === 'errors' && e.code === 'UPSTREAM_RESPONSE_INVALID') ||
-        (k === 'candidates' && e.code === 'AMBIGUOUS_CONNECTION'),
+        // The names of the Business Centers a request may mean are theirs (r25-tiktok-bc-auto): marked like the labels above.
+        (k === 'candidates' && ['AMBIGUOUS_CONNECTION', 'BUSINESS_CENTER_CHOICE_REQUIRED'].includes(e.code)),
     )
     .map(k => 'error.details.' + k);
   const carriesProviderBody = untrustedPaths.length > 0;

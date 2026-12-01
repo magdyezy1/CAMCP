@@ -95,9 +95,13 @@ export interface Spec {
 type Marker = {family: string; role: string; ctx: JsonObject};
 type Read = CompiledRequest & {tiktokCatalogKit?: Marker};
 const isId = (v: unknown): v is string => typeof v === 'string' && tiktokCatalogIdPattern.test(v);
-/** The IDs every catalog route names, checked before the family's own values. */
+/**
+ * The IDs every catalog route names, checked before the family's own values. A request that names no Business Center has it found
+ * when it is prepared (r25-tiktok-bc-auto; an inspect sends nothing, so it cannot find it), and one that reaches the scope check
+ * without it is refused there; a bc_id that is given must be one.
+ */
 export function checkIds(b: JsonObject, code: string, catalog = true): void {
-  if (!isId(b.bc_id)) invalid(code, 'bc_id', 'bc_id must be the Business Center ID.');
+  if (b.bc_id !== undefined && !isId(b.bc_id)) invalid(code, 'bc_id', 'bc_id must be the Business Center ID.');
   if (catalog && !isId(b.catalog_id))
     invalid(code, 'catalog_id', 'catalog_id must be the catalog ID from /catalog/get/.');
 }

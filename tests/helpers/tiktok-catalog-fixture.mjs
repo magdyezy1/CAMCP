@@ -109,6 +109,8 @@ export function catalogFixture({
     );
   const read = (action, params) =>
     service.call('tiktok_native_action', {action, advertiser_id: account, connection_id: TIKTOK, params}, actor);
+  // Any tool call as this operator, for the call a refusal names (`next_call`).
+  const call = (tool, input) => service.call(tool, input, actor);
   return {
     store,
     connection,
@@ -121,6 +123,7 @@ export function catalogFixture({
     verify,
     inspect,
     read,
+    call,
     writes: () => writes,
     setPolicy: p =>
       saveSpendPolicy(store, owner, {gateway, account_id: account, connection_id: TIKTOK, confirmed: true, policy: p}),

@@ -139,7 +139,9 @@ export const platforms: PlatformDefinition[] = [
     authorize: oauthOf('tiktok').authorize,
     token: oauthOf('tiktok').token,
     scopes: [],
-    assetKinds: ['ad_accounts', 'pixels', 'identities', 'catalogs', 'apps', 'instant_pages'],
+    // business_center_links (r25-tiktok-bc-auto): the Business Centers that hold each advertiser, attached like the rest; the picker's
+    // login-wide `business_centers` list is not an asset kind (src/tiktok-login.ts).
+    assetKinds: ['ad_accounts', 'pixels', 'identities', 'catalogs', 'apps', 'instant_pages', 'business_center_links'],
   },
   {
     id: 'snapchat',

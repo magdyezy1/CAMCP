@@ -258,9 +258,16 @@ function authorizeQualifiedTikTokRead(p: CompiledRequest, c: Connection, account
       how === 'provider_assignment'
         ? !!mark && mark.bc_id === p.query.bc_id && mark.catalog_id === p.query.catalog_id
         : how !== undefined;
+  // The catalog reads say what TikTok lacks, not that someone must bind (r25-tiktok-bc-auto, item 3): an assignment is re-read by the
+  // review of a change and by no direct read, so an assigned catalog's product sets are read through a reviewed change, or an
+  // administrator may bind the catalog as an optional override.
   if (!bound && !catalogBound)
     denied(
-      'An administrator must bind this exact read path and its native business/catalog/store/identity/message-account identifiers to the selected account and connection. Advertiser access alone does not grant access to these additional resources.',
+      fields[0] !== 'bc_id'
+        ? 'An administrator must bind this exact read path and its native business/catalog/store/identity/message-account identifiers to the selected account and connection. Advertiser access alone does not grant access to these additional resources.'
+        : how === 'provider_assignment'
+          ? 'TikTok assigns this catalog to the advertiser, but AMCP re-reads that assignment only inside the review of a change and never for a direct read of its product sets. An administrator may bind the catalog on the website as an optional override.'
+          : 'TikTok gives AMCP no proof that this advertiser may read this catalog’s product sets: TikTok does not assign the catalog to the advertiser, AMCP did not create it on this login and no administrator bound it. Assign the catalog to this advertiser in TikTok Business Center, then Sync; an administrator may also bind it on the website as an optional override.',
     );
   return true;
 }

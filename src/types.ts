@@ -196,8 +196,17 @@ export interface CompiledRequest {
   /**
    * The server-side re-reads of a catalog create's Business Center membership (item 9), set only by `verifyBcMembership` after
    * the earlier read held: the login's Business Center list (`list`), then that Business Center's advertisers (`advertisers`).
+   * The automatic Business Center of a request that names none (r25-tiktok-bc-auto) reads the same two, and a Business Center's
+   * catalogs (`catalogs`), set only by `resolveTiktokBusinessCenter`.
    */
-  tiktokBcMembershipRead?: 'list' | 'advertisers';
+  tiktokBcMembershipRead?: 'list' | 'advertisers' | 'catalogs';
+  /**
+   * Set by the automatic Business Center search (`resolveTiktokBusinessCenter`, r25-tiktok-bc-auto), never by a caller: this native read
+   * of a Business Center's whole catalog list found that Business Center, whose advertiser list was read to its end just now and holds
+   * only advertisers this actor sees on the login, so no catalog of it can be another client's. The scope check admits the read on it,
+   * for the one Business Center it names.
+   */
+  tiktokBcOwn?: {bc_id: string};
   /** Server-derived original TikTok task binding and process-local deadline. */
   tiktokReportRead?: JsonObject;
   tiktokReportDeadline?: number;

@@ -699,6 +699,30 @@ export class WriteReviewService {
     return this.guardedReader(actor, shell, c.id, 'The read of a listing group tree must be read-only.').read;
   }
   /**
+   * What the request leaves out that its provider names from the login itself (`ResourceBindingHooks.resolve`; TikTok's Business
+   * Center of a catalog request, r25-tiktok-bc-auto), found through the review's own authority (`treeReader`: the actor, the account's
+   * write grant and the login are checked as for every state read, and each read is authorized by ScopeGuard before the login's token
+   * is fetched). `plan` is completed in place; undefined for a request the provider does not claim. Prepare only.
+   */
+  private found(
+    actor: Actor,
+    plan: CompiledRequest,
+    connectionId: unknown,
+    callWith: (field: string, value: string) => JsonObject,
+  ): Promise<JsonObject | undefined> {
+    const resolve = providerHooks(plan.gateway)?.resourceBindings?.resolve;
+    return resolve
+      ? resolve(plan, {
+          open: first => this.treeReader(actor, first, connectionId as string | undefined),
+          callWith,
+          // The accounts this actor sees on the login (a member limited to one client sees that client's, not the login's).
+          visible: () =>
+            this.store.resolveConnection(actor, plan.gateway, plan.accountId, connectionId as string | undefined)
+              .accounts,
+        })
+      : Promise.resolve(undefined);
+  }
+  /**
    * A write whose family declares secret-like body fields (`secretFields`, src/secret-fields.ts): each is replaced in the plan by its
    * SHA-256 digest, so that what is stored, shown, audited and fingerprinted has none of them. A request that lacks a field keeps its
    * body as it is: the family's shape check has refused what the request needs.
@@ -1350,6 +1374,19 @@ export class WriteReviewService {
         };
       }
     }
+    // What the request leaves out and its provider names from the login itself (TikTok's Business Center of a catalog request) is found
+    // now, before anything checks the request, and the review says so (r25-tiktok-bc-auto, owner 2026-12-01). An inspect sends nothing,
+    // so it never gets here, and an execute runs a review that already holds what was found. Before the identity below, so that a
+    // typed value and a found one are the same request to the guard against creating twice.
+    const found = await this.found(actor, plan, input.connection_id ?? nativeArgs.connection_id, (field, value) => ({
+      tool: writeTool.name,
+      arguments: {
+        action: 'prepare',
+        gateway: input.gateway,
+        ...(input.connection_id !== undefined ? {connection_id: input.connection_id} : {}),
+        arguments: {...given, params: {...object(given.params), [field]: value}},
+      },
+    }));
     // The caller's request, as sent, before anything could change its body (a provider's deduplication key, the `dedupeBody` below):
     // the guard against creating twice compares the identity stored with each review, never the body of a stored plan
     // (R2.5 M2, lead re-review 2, merge join 4). It is computed here, before `dedupeBody` sets `plan.body`, and stored as
@@ -1506,6 +1543,10 @@ export class WriteReviewService {
         ...requirements.reasons,
         {effect: 'status_ignored_on_create', reason: knownBehaviour.note},
       ];
+    // What the request left out and AMCP found (the Business Center a create goes to): one more reason beside the others, so that the
+    // person approving on the website reads it too. It asks for no flag (r25-tiktok-bc-auto).
+    if (typeof found?.message === 'string')
+      requirements.reasons = [...requirements.reasons, {effect: 'found_automatically', reason: found.message}];
     // R2.5 M3, L2-12 (the lead's decision on Q2, 2026-11-17): the provider's validate-only check also runs when the call says nothing
     // about it, the deployment's policy turns the default on and the provider declares it (Google Ads), and not when the call sends
     // `provider_check: false`. This module names no provider: the declaration is the provider's (`validation.byDefault`).
@@ -1610,6 +1651,7 @@ export class WriteReviewService {
       ...(ignored ? {supersedes_ignored: ignored} : {}),
       ...(earlier?.completed.length ? {duplicate_warning: repeatedCreateWarning(earlier.completed)} : {}),
       summary: reviewSummary(plan, state, storedAccountOf(this.store, actor, plan.gateway, plan.accountId, c.id)),
+      ...(found ? {found_automatically: found} : {}),
       effect: effectClass(plan, state),
       ...(effects ? {effects} : {}),
       ...(creativeImpact ? {creative_impact: creativeImpact} : {}),
