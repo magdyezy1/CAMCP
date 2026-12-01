@@ -103,6 +103,9 @@ test('Google Ads: a selected account with no recorded manager route is given the
       {id: '201', loginCustomerId: '200'},
       {id: '301', loginCustomerId: '300'},
     ]);
+    // What the login has observed of its accounts (the ownership a write is proved by) before the heal.
+    f.store.rememberResource(f.stored('g'), '101', 'campaigns/9');
+    assert.equal(f.store.ownsResource(f.stored('g'), '101', 'campaigns/9'), true);
     const read = await f.readiness('g', '201');
     assert.equal(read.status, 'passed', JSON.stringify(read));
     // One request, the account's own read, sent through the manager the discovery recorded: nothing was read to find it.
@@ -110,6 +113,8 @@ test('Google Ads: a selected account with no recorded manager route is given the
       f.sent.map(s => [s.path.match(/customers\/(\d+)/)[1], s.login]),
       [['201', '200']],
     );
+    // The heal writes the login as a selection does: the observations are read again, once (the safe direction).
+    assert.equal(f.store.ownsResource(f.stored('g'), '101', 'campaigns/9'), false);
     // Kept, for that account only; the route the login had stays, and the selection is exactly what it was.
     assert.deepEqual(f.stored('g').accountLoginCustomers, {101: '100', 201: '200'});
     assert.equal(f.stored('g').enabled, true);
@@ -121,9 +126,12 @@ test('Google Ads: a selected account with no recorded manager route is given the
     assert.equal(f.sent.at(-1).login, '300');
     assert.deepEqual(f.stored('g').accountLoginCustomers, {101: '100', 201: '200', 301: '300'});
     assert.equal(f.audited().length, 2);
+    // A call that heals nothing leaves what was observed after the heal standing.
+    f.store.rememberResource(f.stored('g'), '101', 'campaigns/9');
     await f.readiness('g', '301');
     await f.readiness('g', '201');
     assert.equal(f.audited().length, 2);
+    assert.equal(f.store.ownsResource(f.stored('g'), '101', 'campaigns/9'), true);
   } finally {
     f.close();
   }
