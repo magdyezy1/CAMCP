@@ -49,7 +49,12 @@ function sharedResources(c: DiscoveryContext, account: string) {
         // An unknown shape fails closed: a policy without a typed source names nothing the account may be given.
         return rows.map(r => {
           if (!isObject(r.source) || typeof r.source.resource_type !== 'string')
-            throw new MirrorError('ASSET_RESPONSE_INVALID', 'The provider returned an invalid sharing policy.', {}, 502);
+            throw new MirrorError(
+              'ASSET_RESPONSE_INVALID',
+              'The provider returned an invalid sharing policy.',
+              {},
+              502,
+            );
           return {type: r.source.resource_type, id: r.source.resource_id};
         });
       })()),
@@ -102,7 +107,8 @@ async function organizationInventory(kind: string, c: DiscoveryContext): Promise
     const edge = kind === 'ad_accounts' ? 'adaccounts' : kind;
     const rows = await c.pages('/v1/organizations/' + encodeURIComponent(String(org.id)) + '/' + edge, {}, d =>
       d[edge].map(
-        (r: JsonObject) => r[edge === 'adaccounts' ? 'adaccount' : edge === 'mobile_apps' ? 'mobile_app' : edge.replace(/s$/, '')],
+        (r: JsonObject) =>
+          r[edge === 'adaccounts' ? 'adaccount' : edge === 'mobile_apps' ? 'mobile_app' : edge.replace(/s$/, '')],
       ),
     );
     assets.push(...rows.map(r => c.asset(r, kind, String(org.id))));
@@ -154,7 +160,12 @@ async function profiles(c: DiscoveryContext): Promise<WorkspaceAsset[] | AssetGr
     }
   }
   if (!c.attach) return withInventory('profiles', listed, [], diagnostics);
-  const {result, shared} = await attachShared(c, 'profiles', 'public_profiles', new Map(listed.map(a => [a.id, a.name])));
+  const {result, shared} = await attachShared(
+    c,
+    'profiles',
+    'public_profiles',
+    new Map(listed.map(a => [a.id, a.name])),
+  );
   return withInventory(
     'profiles',
     listed.filter(a => !shared.has(a.id)),
@@ -193,7 +204,9 @@ export const snapchatLogin: ProviderLogin = Object.freeze({
     token: 'https://accounts.snapchat.com/login/oauth2/access_token',
     // The Public Profile API's scope is requested only when the owner turned it on (Snap allowlists the app first).
     scopes: (scopes: readonly string[], env: NodeJS.ProcessEnv) =>
-      snapchatProfileApi(env) && !scopes.includes(snapchatProfileScope) ? [...scopes, snapchatProfileScope] : [...scopes],
+      snapchatProfileApi(env) && !scopes.includes(snapchatProfileScope)
+        ? [...scopes, snapchatProfileScope]
+        : [...scopes],
   }),
   discovery: Object.freeze({kind: snapchatDiscovery}),
 });

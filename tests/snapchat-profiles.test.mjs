@@ -47,7 +47,10 @@ async function withFlag(value, fn) {
     else process.env.AMCP_SNAPCHAT_PROFILE_API = before;
   }
 }
-const policy = (type, id) => ({sharing_policy_id: 'sp-' + type + '-' + id.slice(0, 2), source: {resource_type: type, resource_id: id}});
+const policy = (type, id) => ({
+  sharing_policy_id: 'sp-' + type + '-' + id.slice(0, 2),
+  source: {resource_type: type, resource_id: id},
+});
 const sharing = rows => json({request_status: 'SUCCESS', sharing_policies: rows});
 const profileRow = (id, name) => ({
   sub_request_status: 'SUCCESS',
@@ -172,12 +175,7 @@ test('flag on: catalogs attach per account from the same sharing read (one read 
   const {groups, sent} = await run({kinds: ['profiles', 'catalogs'], attach: attached}),
     catalogs = groups.find(g => g.kind === 'catalogs');
   assert.equal(catalogs.complete, true);
-  assert.deepEqual(placed(catalogs), [
-    C1 + ' on ' + A1,
-    C2 + ' on ' + A2,
-    C1 + ' on ' + ORG,
-    C2 + ' on ' + ORG,
-  ]);
+  assert.deepEqual(placed(catalogs), [C1 + ' on ' + A1, C2 + ' on ' + A2, C1 + ' on ' + ORG, C2 + ' on ' + ORG]);
   assert.deepEqual(
     catalogs.assets.map(a => a.name),
     ['Catalog One', 'Catalog Two', 'Catalog One', 'Catalog Two'],
@@ -186,7 +184,8 @@ test('flag on: catalogs attach per account from the same sharing read (one read 
     catalogs.assets.map(a => a.proof !== undefined),
     [true, true, false, false],
   );
-  for (const account of [A1, A2]) assert.equal(sharingReads(sent, account).length, 1, 'one sharing read for ' + account);
+  for (const account of [A1, A2])
+    assert.equal(sharingReads(sent, account).length, 1, 'one sharing read for ' + account);
 });
 
 test('flag on: a tab sync lists the organization’s profiles as inventory and reads no sharing policy', async () => {
@@ -197,28 +196,40 @@ test('flag on: a tab sync lists the organization’s profiles as inventory and r
 });
 
 for (const flag of [undefined, '', 'TRUE', '1', 'yes', 'true ']) {
-  test('flag off (' + JSON.stringify(flag) + '): profiles say what to set up, catalogs stay inventory, and nothing is sent to the business host', async () => {
-    const {groups, sent} = await run({kinds: ['profiles', 'catalogs'], attach: attached, flag}),
-      [profiles, catalogs] = groups;
-    assert.equal(profiles.complete, false);
-    assert.deepEqual(profiles.assets, []);
-    assert.deepEqual(
-      profiles.diagnostics.map(d => d.code),
-      ['PROVIDER_SETUP_REQUIRED'],
-    );
-    assert.match(
-      profiles.error,
-      /Snapchat profiles need Snap's Public Profile API access for this app \(Snap allowlists it\), then the AMCP_SNAPCHAT_PROFILE_API setting and a Reauthorize\./,
-    );
-    assert.deepEqual(placed(catalogs), [C1 + ' on ' + ORG, C2 + ' on ' + ORG]);
-    assert.equal(catalogs.complete, true);
-    assert.equal(onBusiness(sent).length, 0);
-    assert.ok(!sent.some(s => s.path.endsWith('/public_profiles')), 'the wrong host is not asked for profiles either');
-  });
+  test(
+    'flag off (' +
+      JSON.stringify(flag) +
+      '): profiles say what to set up, catalogs stay inventory, and nothing is sent to the business host',
+    async () => {
+      const {groups, sent} = await run({kinds: ['profiles', 'catalogs'], attach: attached, flag}),
+        [profiles, catalogs] = groups;
+      assert.equal(profiles.complete, false);
+      assert.deepEqual(profiles.assets, []);
+      assert.deepEqual(
+        profiles.diagnostics.map(d => d.code),
+        ['PROVIDER_SETUP_REQUIRED'],
+      );
+      assert.match(
+        profiles.error,
+        /Snapchat profiles need Snap's Public Profile API access for this app \(Snap allowlists it\), then the AMCP_SNAPCHAT_PROFILE_API setting and a Reauthorize\./,
+      );
+      assert.deepEqual(placed(catalogs), [C1 + ' on ' + ORG, C2 + ' on ' + ORG]);
+      assert.equal(catalogs.complete, true);
+      assert.equal(onBusiness(sent).length, 0);
+      assert.ok(
+        !sent.some(s => s.path.endsWith('/public_profiles')),
+        'the wrong host is not asked for profiles either',
+      );
+    },
+  );
 }
 
 test('flag on but the login was authorized without the profile scope: profiles ask for a Reauthorize and send nothing', async () => {
-  const {groups, sent} = await run({scopes: ['snapchat-marketing-api'], kinds: ['profiles', 'catalogs'], attach: attached});
+  const {groups, sent} = await run({
+    scopes: ['snapchat-marketing-api'],
+    kinds: ['profiles', 'catalogs'],
+    attach: attached,
+  });
   assert.deepEqual(
     groups[0].diagnostics.map(d => d.code),
     ['INSUFFICIENT_SCOPE'],
@@ -344,7 +355,11 @@ test('paging stays on the business host and the route: a next page is followed t
 
 test('Snapchat’s authorization asks for the profile scope only when AMCP_SNAPCHAT_PROFILE_API is exactly true', () => {
   const store = new Store(':memory:', key),
-    web = new WebStore(store, {origin: 'https://amcp.example', masterKey: key, adminPassword: 'synthetic-profile-scope'}),
+    web = new WebStore(store, {
+      origin: 'https://amcp.example',
+      masterKey: key,
+      adminPassword: 'synthetic-profile-scope',
+    }),
     base = {AMCP_SNAPCHAT_CLIENT_ID: 'snapchat-client', AMCP_SNAPCHAT_CLIENT_SECRET: 'snapchat-secret'},
     scopes = (env, p = 'snapchat') => new PlatformOAuth(web, {...base, ...env}).config(platform(p)).scopes;
   try {
@@ -362,7 +377,10 @@ test('Snapchat’s authorization asks for the profile scope only when AMCP_SNAPC
       'snapchat-profile-api',
     ]);
     // Another platform is never touched by it.
-    assert.deepEqual(scopes({AMCP_SNAPCHAT_PROFILE_API: 'true', AMCP_LINKEDIN_CLIENT_ID: 'x'}, 'linkedin'), scopes({}, 'linkedin'));
+    assert.deepEqual(
+      scopes({AMCP_SNAPCHAT_PROFILE_API: 'true', AMCP_LINKEDIN_CLIENT_ID: 'x'}, 'linkedin'),
+      scopes({}, 'linkedin'),
+    );
     // The registry's own list (what a login must hold to read) is not widened.
     assert.deepEqual(platform('snapchat').scopes, ['snapchat-marketing-api']);
   } finally {
@@ -395,7 +413,38 @@ const login = (fields = {}) => ({
   ...fields,
 });
 
-test('host guard: the business host takes a read-only GET on exactly three routes, and nothing else', () => {
+test('host guard (R1): with the setting off the business host is unreachable, by request origin or by connection', async () => {
+  const routes = [
+    '/v1/organizations/' + ORG + '/public_profiles',
+    '/v1/adaccounts/' + A1 + '/sharing_policies',
+    '/v1/public_profiles/' + P1,
+  ];
+  for (const flag of [undefined, '', 'false', 'TRUE', '1'])
+    await withFlag(flag, () => {
+      for (const path of routes) {
+        assert.throws(
+          () => buildUrl(plan(path, {origin: businessApi}), login()),
+          e => assertRefused(e, 'UNAPPROVED_UPSTREAM'),
+          path,
+        );
+        assert.throws(
+          () => buildUrl(plan(path), login({baseUrl: businessApi})),
+          e => assertRefused(e, 'UNAPPROVED_UPSTREAM'),
+          path,
+        );
+        assert.equal(buildUrl(plan(path), login()).origin, adsApi);
+      }
+    });
+  await withFlag('true', () => {
+    for (const path of routes) assert.equal(buildUrl(plan(path, {origin: businessApi}), login()).origin, businessApi);
+    assert.equal(buildUrl(plan(routes[0]), login()).origin, adsApi);
+  });
+});
+
+test('host guard: the business host takes a read-only GET on exactly three routes, and nothing else', () =>
+  withFlag('true', () => guardCases()));
+
+function guardCases() {
   const c = login(),
     on = (path, fields) => buildUrl(plan(path, {origin: businessApi, ...fields}), c);
   for (const path of [
@@ -414,7 +463,11 @@ test('host guard: the business host takes a read-only GET on exactly three route
     {readOnly: false},
     {body: {x: 1}},
   ])
-    assert.throws(() => on(allowed, fields), e => assertRefused(e, 'UNAPPROVED_UPSTREAM'), JSON.stringify(fields));
+    assert.throws(
+      () => on(allowed, fields),
+      e => assertRefused(e, 'UNAPPROVED_UPSTREAM'),
+      JSON.stringify(fields),
+    );
   // Another path on that host, however close to an allowed one.
   for (const path of [
     '/v1/adaccounts/' + A1 + '/campaigns',
@@ -432,7 +485,11 @@ test('host guard: the business host takes a read-only GET on exactly three route
     '/v1/adaccounts/not-a-uuid/sharing_policies',
     '/v1/catalogs/' + C1 + '/products',
   ])
-    assert.throws(() => on(path), e => assertRefused(e, 'UNAPPROVED_UPSTREAM'), path);
+    assert.throws(
+      () => on(path),
+      e => assertRefused(e, 'UNAPPROVED_UPSTREAM'),
+      path,
+    );
   // Another host, a lookalike host, plain HTTP and a connection that names the business host for any other route.
   for (const origin of [
     'https://evil.example',
@@ -440,7 +497,11 @@ test('host guard: the business host takes a read-only GET on exactly three route
     'https://businessapi.snapchat.com:8443',
     'http://businessapi.snapchat.com',
   ])
-    assert.throws(() => on(allowed, {origin}), e => assertRefused(e, 'UNAPPROVED_UPSTREAM'), origin);
+    assert.throws(
+      () => on(allowed, {origin}),
+      e => assertRefused(e, 'UNAPPROVED_UPSTREAM'),
+      origin,
+    );
   assert.throws(
     () => buildUrl(plan('/v1/campaigns/x', {origin: undefined}), login({baseUrl: businessApi})),
     e => assertRefused(e, 'UNAPPROVED_UPSTREAM'),
@@ -449,9 +510,12 @@ test('host guard: the business host takes a read-only GET on exactly three route
   // The Ads API host is as it was: any route, writes included.
   assert.equal(buildUrl(plan('/v1/adaccounts/' + A1 + '/campaigns'), c).origin, adsApi);
   assert.equal(buildUrl(plan('/v1/campaigns/x', {method: 'PATCH', readOnly: false}), c).origin, adsApi);
-});
+}
 
-test('host guard through the transport: a refused request is never sent, an allowed read carries the login’s own token', async () => {
+test('host guard through the transport: a refused request is never sent, an allowed read carries the login’s own token', () =>
+  withFlag('true', transportCases));
+
+async function transportCases() {
   const sent = [],
     transport = new NativeTransport(
       async (url, init) => {
@@ -461,25 +525,117 @@ test('host guard through the transport: a refused request is never sent, an allo
       async () => {},
     );
   await assert.rejects(
-    transport.request(
-      plan('/v1/adaccounts/' + A1 + '/campaigns', {origin: businessApi}),
-      login(),
-      {accessToken: 'synthetic-token'},
-    ),
+    transport.request(plan('/v1/adaccounts/' + A1 + '/campaigns', {origin: businessApi}), login(), {
+      accessToken: 'synthetic-token',
+    }),
     e => assertRefused(e, 'UNAPPROVED_UPSTREAM'),
   );
   assert.equal(sent.length, 0);
   await transport.request(
-    plan('/v1/adaccounts/' + A1 + '/sharing_policies', {origin: businessApi, query: {shared_resource_types: 'public_profiles,catalogs'}}),
+    plan('/v1/adaccounts/' + A1 + '/sharing_policies', {
+      origin: businessApi,
+      query: {shared_resource_types: 'public_profiles,catalogs'},
+    }),
     login(),
     {accessToken: 'synthetic-token'},
   );
   assert.equal(sent.length, 1);
   assert.equal(sent[0].url.origin, businessApi);
   assert.equal(new Headers(sent[0].init.headers).get('authorization'), 'Bearer synthetic-token');
+}
+
+test('R3: a next link from a business read to the Ads API host is refused, and so is the reverse', async () => {
+  const route = '/v1/adaccounts/' + A1 + '/sharing_policies';
+  const toAds = await run({
+    kinds: ['profiles'],
+    attach: {accounts: [A1]},
+    answer: world({
+      sharingBy: {
+        [A1]: () =>
+          json({sharing_policies: [policy('public_profiles', P1)], paging: {next_link: adsApi + route + '?cursor=x'}}),
+      },
+    }),
+  });
+  assert.deepEqual(
+    toAds.groups[0].diagnostics.map(d => d.code),
+    ['UNSAFE_PAGINATION'],
+  );
+  assert.ok(!toAds.sent.some(s => s.origin === adsApi && s.path === route));
+  // The reverse: an Ads API list that links to the business host.
+  const base = world(),
+    toBusiness = await run({
+      kinds: ['catalogs'],
+      attach: {accounts: [A1]},
+      flag: undefined,
+      answer: u =>
+        u.origin === adsApi && u.pathname === '/v1/me/organizations'
+          ? json({
+              organizations: [{organization: {id: ORG}}],
+              paging: {next_link: businessApi + '/v1/me/organizations?cursor=x'},
+            })
+          : base(u),
+    });
+  assert.deepEqual(
+    toBusiness.groups[0].diagnostics.map(d => d.code),
+    ['UNSAFE_PAGINATION'],
+  );
+  assert.equal(onBusiness(toBusiness.sent).length, 0);
 });
 
-test('end to end: a login with the profile scope attaches profiles and catalogs at sign-in, and a member limited to one account sees only that account’s', async () => {
+test('R2: a login records what Snap granted; a token answer with both scopes reads profiles, one with only the marketing scope asks for a Reauthorize', async () => {
+  const store = new Store(':memory:', key),
+    web = new WebStore(store, {
+      origin: 'https://amcp.example',
+      masterKey: key,
+      adminPassword: 'synthetic-profile-grants',
+    }),
+    env = {
+      AMCP_SNAPCHAT_CLIENT_ID: 'snapchat-client',
+      AMCP_SNAPCHAT_CLIENT_SECRET: 'snapchat-secret',
+      AMCP_SNAPCHAT_PROFILE_API: 'true',
+    };
+  try {
+    const exchange = async scope => {
+      const oauth = new PlatformOAuth(web, env, async () =>
+        Response.json({
+          access_token: 'a',
+          refresh_token: 'r',
+          expires_in: 1800,
+          ...(scope === undefined ? {} : {scope}),
+        }),
+      );
+      return (
+        await oauth.exchange(
+          'snapchat',
+          {redirectUri: 'https://amcp.example/api/auth/snapchat/callback', verifier: 'v', requestedScopes: both},
+          {code: 'c'},
+        )
+      ).scopes;
+    };
+    const granted = await exchange(both.join(' ')),
+      marketingOnly = await exchange('snapchat-marketing-api'),
+      silent = await exchange(undefined);
+    assert.deepEqual(granted, both);
+    assert.deepEqual(marketingOnly, ['snapchat-marketing-api']);
+    // A token answer without a scope field records what this authorization requested.
+    assert.deepEqual(silent, both);
+    const ok = await run({scopes: granted, kinds: ['profiles'], attach: attached}),
+      refused = await run({scopes: marketingOnly, kinds: ['profiles'], attach: attached});
+    assert.equal(ok.groups[0].complete, true);
+    assert.deepEqual(
+      refused.groups[0].diagnostics.map(d => d.code),
+      ['INSUFFICIENT_SCOPE'],
+    );
+    assert.equal(onBusiness(refused.sent).length, 0);
+  } finally {
+    store.close();
+  }
+});
+
+test('end to end: a login with the profile scope attaches profiles and catalogs at sign-in, and a member limited to one account sees only that account’s', () =>
+  withFlag('true', endToEnd));
+
+async function endToEnd() {
   const origin = 'https://amcp.shop',
     password = 'synthetic-snapchat-profiles-owner',
     authEnv = {
@@ -497,7 +653,12 @@ test('end to end: a login with the profile scope attaches profiles and catalogs 
   const fetcher = async (input, init) => {
     const url = new URL(String(input));
     if (url.origin === 'https://accounts.snapchat.com')
-      return json({access_token: 'synthetic-snap-access', refresh_token: 'synthetic-snap-refresh', expires_in: 1800, scope: both.join(' ')});
+      return json({
+        access_token: 'synthetic-snap-access',
+        refresh_token: 'synthetic-snap-refresh',
+        expires_in: 1800,
+        scope: both.join(' '),
+      });
     if (url.origin === adsApi || url.origin === businessApi) return answer(url, init) ?? json({}, 404);
     emails.push(JSON.parse(String(init?.body)));
     return json({id: 'mail'});
@@ -522,13 +683,16 @@ test('end to end: a login with the profile scope attaches profiles and catalogs 
       authorization = new URL(started.url);
     assert.equal(authorization.searchParams.get('scope'), both.join(' '));
     const back = await request(
-      '/api/auth/snapchat/callback?' + new URLSearchParams({state: authorization.searchParams.get('state'), code: 'synthetic-code'}),
+      '/api/auth/snapchat/callback?' +
+        new URLSearchParams({state: authorization.searchParams.get('state'), code: 'synthetic-code'}),
       'GET',
       undefined,
       session,
     );
     assert.equal(back.status, 303);
-    const progress = await (await request('/api/oauth/progress/' + started.attemptId, 'GET', undefined, session)).json();
+    const progress = await (
+      await request('/api/oauth/progress/' + started.attemptId, 'GET', undefined, session)
+    ).json();
     assert.equal(progress.state, 'complete', JSON.stringify(progress));
     const id = progress.connectionId;
     await app.locals.website.attachIdle();
@@ -541,7 +705,12 @@ test('end to end: a login with the profile scope attaches profiles and catalogs 
       P2 + ' on ' + A2,
       P3 + ' on ' + ORG,
     ]);
-    assert.deepEqual(placed(group(admin, 'catalogs')), [C1 + ' on ' + A1, C2 + ' on ' + A2, C1 + ' on ' + ORG, C2 + ' on ' + ORG]);
+    assert.deepEqual(placed(group(admin, 'catalogs')), [
+      C1 + ' on ' + A1,
+      C2 + ' on ' + A2,
+      C1 + ' on ' + ORG,
+      C2 + ' on ' + ORG,
+    ]);
     // The administrator selects both accounts, then limits a member to the first.
     const picked = await request(
       '/api/connections/' + id + '/assets',
@@ -585,4 +754,4 @@ test('end to end: a login with the profile scope attaches profiles and catalogs 
     await end;
     store.close();
   }
-});
+}

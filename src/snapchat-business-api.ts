@@ -30,8 +30,10 @@ const businessRoutes = [
  */
 export function snapchatRoute(plan: CompiledRequest, origin: string): boolean {
   if (origin === adsOrigin) return true;
+  // Defense in depth (lead review R1): with the setting off the business host is unreachable, whoever names it.
   return (
     origin === snapchatBusinessOrigin &&
+    snapchatProfileApi(process.env) &&
     plan.method === 'GET' &&
     plan.readOnly === true &&
     (plan.body === undefined || plan.body === null) &&
