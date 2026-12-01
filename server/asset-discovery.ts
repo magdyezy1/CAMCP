@@ -33,6 +33,11 @@ export interface AttachRun {
   accounts: string[];
   truncated?: boolean;
   routes?: {accountCustomers?: Record<string, string>; accountLoginCustomers?: Record<string, string>};
+  /**
+   * The run lists the login's accounts for a background refresh (r25-auto-fresh): the provider reads them as it does for a
+   * sync, not as attachments to accounts the login already holds, and the website only adds what the list shows.
+   */
+  list?: true;
 }
 export class AssetDiscovery {
   private transport: NativeTransport;
@@ -285,13 +290,14 @@ export class AssetDiscovery {
       return {groups: selected.map(kind => failure(kind, e)), assertCurrent: check};
     }
     check();
+    const attaching = attach && !attach.list ? attach : undefined;
     const found = await this.discover(
       p,
-      attach ? {...connection, accounts: attach.accounts, ...attach.routes} : connection,
+      attaching ? {...connection, accounts: attaching.accounts, ...attaching.routes} : connection,
       credentials,
       selected,
       check,
-      !!attach,
+      !!attaching,
     );
     if (attach?.truncated)
       found.groups = found.groups.map(g => {

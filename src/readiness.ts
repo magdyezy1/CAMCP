@@ -15,6 +15,12 @@ import type {Actor, Connection, JsonObject} from './types.js';
  * authentication failure.
  */
 export const readinessLifetimeMs = 15 * 60000;
+/**
+ * An asset in a login's stored inventory passes a readiness check only when its kind was read this recently; the website's
+ * background refresh (server/connection-refresh.ts) starts when a login's kinds are older, so a check reads fresh data
+ * without anyone pressing Sync (r25-auto-fresh, owner 2026-12-01).
+ */
+export const assetFreshMs = 24 * 3600000;
 export const readinessBinding = (connection: Connection) => fingerprint(connection);
 export const readinessId = (connectionId: string, accountId: string) => fingerprint([connectionId, accountId]);
 

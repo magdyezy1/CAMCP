@@ -12,6 +12,7 @@ import {capabilities} from './capability-graph.js';
 import {dashboard, dashboardSections} from './dashboard.js';
 import {checkConditionalProgram} from './conditional-programs.js';
 import {
+  assetFreshMs,
   check as readinessCheck,
   notApplicableCheck,
   providerReadFailure,
@@ -807,6 +808,9 @@ export class WorkspaceService {
     }
     const assets = optional(this.store, actor.tenantId, 'website_assets', c.id);
     if (requirements.assets !== undefined && !Array.isArray(requirements.assets)) bad('assets must be an array.');
+    // r25-auto-fresh (owner 2026-12-01): a check of attached assets reads the login's stored inventory; when its kinds are older than the
+    // 24-hour rule below, the website refreshes them in the background (as the system), so the next check reads fresh data.
+    if (requirements.assets?.length) this.store.attachmentsRead?.(c, assets);
     // Whether a row is an attachment is decided against every account of the login, never the narrowed list of a member limited to an access set.
     const loginAccounts = this.store.connectionsWithin(actor.tenantId).find(x => x.id === c.id)?.accounts ?? c.accounts;
     for (const a of requirements.assets ?? []) {
@@ -827,7 +831,7 @@ export class WorkspaceService {
         );
       check(
         'asset:' + a.kind + ':' + a.id,
-        found && group?.checkedAt && Date.now() - group.checkedAt < 86400000
+        found && group?.checkedAt && Date.now() - group.checkedAt < assetFreshMs
           ? true
           : group?.complete === true && !found
             ? false
@@ -856,7 +860,9 @@ export class WorkspaceService {
       let read: JsonObject;
       try {
         const p = readinessPlan(c.gateway, id);
-        new ScopeGuard(this.registry, this.store).authorize(p, c);
+        // The connection the store resolves, not the one listed: a selected account whose route was never recorded has the route its
+        // stored discovery names by now (r25-auto-fresh), and a provider's resource scope (Microsoft's parent customer) reads it.
+        new ScopeGuard(this.registry, this.store).authorize(p, this.store.resolveConnection(actor, c.gateway, id, c.id));
         const auth = await this.credentials.get(c);
         this.store.assertActorActive(actor);
         const current = this.store.resolveConnection(actor, c.gateway, id, c.id),

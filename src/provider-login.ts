@@ -251,6 +251,8 @@ export interface WorkspaceAsset {
   proofReadAt?: number;
   /** The container the asset is read through (a Business Center), when there is one (core, r25-auto-attach). */
   containerId?: string;
+  /** An account a background refresh listed for the first time (r25-auto-fresh): the website shows it as new until it is selected. */
+  foundAt?: number;
   source: 'vendor' | 'configured_binding';
 }
 /** The assets of one kind: complete, or with the error and diagnostics of what could not be read. */
