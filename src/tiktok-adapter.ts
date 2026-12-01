@@ -121,6 +121,7 @@ import {
 } from './tiktok-state-reads.js';
 import {tiktokCreated} from './tiktok-write-reconciliation.js';
 import {tiktokCatalogBindingHooks, tiktokCatalogOrigin} from './tiktok-catalog-scope.js';
+import {locationCurrencyRoute} from './tiktok-catalog-regions.js';
 import {tiktokAdvertiserInfoPath, tiktokAdvertiserQuery, tiktokAdvertiserState} from './tiktok-advertiser-state.js';
 import {tiktokClone} from './tiktok-campaign-clone.js';
 import {tiktokActivationSteps} from './tiktok-recipe-activation.js';
@@ -311,6 +312,17 @@ function tiktokResourceScope(
     decoded === '/v1.3/page/get/' &&
     plan.query.advertiser_id === id &&
     plan.query.library_id === undefined
+  )
+    return true;
+  // TikTok's list of the locations and currencies a catalog can be made with (r25-tiktok-catalog-regions) takes no parameter and holds no
+  // client's data, so it names no advertiser or Business Center (the vendor schema requires none): any login the actor may use with the
+  // selected advertiser reads it, and only the plain read, with no parameter at all.
+  if (
+    plan.readOnly &&
+    plan.method === 'GET' &&
+    (!plan.origin || plan.origin === 'https://business-api.tiktok.com') &&
+    locationCurrencyRoute.test(decoded) &&
+    Object.keys(plan.query).length === 0
   )
     return true;
   const action = registry.action(plan.gateway, plan.action);

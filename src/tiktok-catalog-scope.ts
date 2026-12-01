@@ -6,6 +6,16 @@ import type {ResolveStage, ResourceBindingHooks} from './provider-adapter.js';
 import type {Store} from './store.js';
 import type {TransportResult} from './transport.js';
 import type {Actor, CompiledRequest, Connection, JsonObject} from './types.js';
+import {
+  availableCountryRoute,
+  currencyChoice,
+  currencyFor,
+  currencyNotFound,
+  foundCurrency,
+  locationCurrencies,
+  locationCurrencyPath,
+  providerFailure,
+} from './tiktok-catalog-regions.js';
 
 /**
  * Which TikTok Business Center and catalog a login may touch (r25-m4b-catalogs, stage A; QUESTIONS L5, lead 2026-11-21).
@@ -29,7 +39,11 @@ import type {Actor, CompiledRequest, Connection, JsonObject} from './types.js';
  * A request that names no `bc_id` has it found first (r25-tiktok-bc-auto, owner 2026-12-01: users do not type a Business Center ID
  * for each advertiser): `resolveTiktokBusinessCenter` reads, with the login's own token and before the checks below, which Business
  * Center of the login lists the advertiser (and the catalog), fills it in when exactly one does, and the filled request goes through
- * these checks unchanged. It never admits anything itself.
+ * these checks unchanged. It never admits anything itself, with one exception it proves rather than assumes: the regions a Business Center's
+ * catalogs can be delivered to (r25-tiktok-catalog-regions) hold no client's data, so a read of them is admitted for a Business Center the
+ * search found, or the caller named, when TikTok's own lists show the login holds it and it lists this advertiser (`tiktokBcRegions`).
+ * TikTok's list of locations and currencies belongs to no Business Center: it is admitted by the provider's resource scope
+ * (src/tiktok-adapter.ts), as any login that may use the advertiser may read it.
  *
  * Pages read: only the parameter names of the three Business Center reads below are OBSERVED (the qualified catalog of
  * tiktok_native_action: tiktok_bc_get bc_id/page/page_size; tiktok_bc_asset_get bc_id/asset_type/page/page_size;
@@ -277,6 +291,7 @@ const centerRead = (read: CompiledRequest, mark: Partial<CompiledRequest>, path:
     tiktokAssignmentRead: undefined,
     tiktokBcMembershipRead: undefined,
     tiktokBcOwn: undefined,
+    tiktokBcRegions: undefined,
     ...mark,
   } as Partial<CompiledRequest>);
 /**
@@ -438,7 +453,7 @@ export async function verifyTiktokAssignment(
  */
 export const tiktokResolutionReads = 40;
 /** The one catalog route that takes no Business Center (captured 2026-12-01: tiktok_catalog_location_currency_get lists no required field). */
-const catalogRouteWithoutBc = '/v1.3/catalog/location_currency/get/';
+const catalogRouteWithoutBc = locationCurrencyPath;
 /**
  * A catalog request of one advertiser that names no `bc_id` at all. A `bc_id` the caller supplied, whatever its value, is never
  * "left out": the request goes on as it always did and the checks refuse a bad one.
@@ -468,6 +483,52 @@ function centersWithNames(names: Map<string, string>): (data: unknown) => string
     return ids;
   };
 }
+/** A read of the regions a Business Center's catalogs can be delivered to: the one catalog read that shows no client's data. */
+function isRegionRead(p: CompiledRequest): boolean {
+  return (
+    p.gateway === gateway &&
+    (!p.origin || p.origin === origin) &&
+    p.method === 'GET' &&
+    p.readOnly &&
+    availableCountryRoute.test(p.path)
+  );
+}
+function markRegions(plan: CompiledRequest, bc: string): void {
+  try {
+    plan.tiktokBcRegions = {bc_id: bc};
+  } catch {
+    /* A frozen plan is left unmarked, and the scope check refuses it. */
+  }
+}
+/**
+ * A read of the regions of a Business Center the caller named (r25-tiktok-catalog-regions): the same proof a catalog create in an unbound
+ * Business Center has (`verifyBcMembership`: TikTok's list of the login's Business Centers holds it, and its advertiser list holds this
+ * advertiser) makes it a Business Center whose regions are read. A proof that does not hold, or cannot be read from TikTok, marks nothing:
+ * an administrator's binding admits the read as it always did, and without one the scope check refuses it. The answer says nothing of it, as
+ * for any Business Center that was named.
+ */
+async function provesRegionList(plan: CompiledRequest, stage: ResolveStage): Promise<undefined> {
+  const bc = isRegionRead(plan) ? plan.query.bc_id : undefined;
+  if (
+    typeof bc !== 'string' ||
+    !tiktokCatalogIdPattern.test(bc) ||
+    typeof plan.accountId !== 'string' ||
+    !plan.accountId
+  )
+    return undefined;
+  const first = centerRead(plan, {accountId: plan.accountId, tiktokBcMembershipRead: 'list'}, bcListPath, {
+    page: 1,
+    page_size: tiktokPageCap.bcGet,
+  });
+  try {
+    await verifyBcMembership({...plan, tiktokBcMembership: {bc_id: bc}}, stage.open(first));
+  } catch (e) {
+    if ((e instanceof MirrorError && e.code === 'RESOURCE_SCOPE_REQUIRED') || providerFailure(e)) return undefined;
+    throw e;
+  }
+  markRegions(plan, bc);
+  return undefined;
+}
 /**
  * The Business Center of a catalog request that names none, found from the login itself (r25-tiktok-bc-auto, owner 2026-12-01:
  * "i shouldn't ask my users to input every single BC id to every ad account"). Asked before the family's checks and the scope check,
@@ -487,7 +548,10 @@ function centersWithNames(names: Map<string, string>): (data: unknown) => string
  * unchanged checks (`authorizeTiktokCatalog`): a create needs the Business Center to list the advertiser (re-read at every read of its
  * review), an existing catalog its binding or assignment. The exception is a read of the Business Center's whole catalog list, which
  * the scope check admits (`tiktokBcOwn`) when the search has just read the Business Center's advertiser list to its end and found
- * only advertisers this actor sees on the login: then no catalog in it can be another client's.
+ * only advertisers this actor sees on the login: then no catalog in it can be another client's. The other is a read of the regions a
+ * Business Center's catalogs can be delivered to (r25-tiktok-catalog-regions): a list of region codes holds no client's data, so the Business
+ * Center the search found (it lists this advertiser) is marked for the scope check whoever else it lists, and one the caller named is proven
+ * as a create's is (`provesRegionList`) and marked the same way.
  * Only booleans come out of the lists it reads: no other advertiser or catalog is ever returned, stored or named. A Business Center's
  * name is its own text: it appears at `business_center.name` of the answer and in no sentence of AMCP's.
  */
@@ -495,7 +559,8 @@ export async function resolveTiktokBusinessCenter(
   plan: CompiledRequest,
   stage: ResolveStage,
 ): Promise<JsonObject | undefined> {
-  if (!leavesOutBusinessCenter(plan)) return undefined;
+  // A Business Center the caller named is never searched for; only a read of its regions is proven (above), the rest is for the checks.
+  if (!leavesOutBusinessCenter(plan)) return provesRegionList(plan, stage);
   const advertiser = String(plan.accountId),
     bag = (plan.method === 'GET' ? plan.query : plan.body) as JsonObject,
     catalog = bag.catalog_id;
@@ -627,7 +692,9 @@ export async function resolveTiktokBusinessCenter(
   // read is the search's own, re-made at every such read; a partial list, one foreign advertiser or an unreadable answer keeps the
   // refusal of the scope check, which says where the advertiser's catalogs are shown. It is not counted in `tiktokResolutionReads`.
   let whole = false;
-  if (plan.method === 'GET' && catalog === undefined) {
+  // The regions of the Business Center the search found hold no client's data, whoever else it lists: nothing more is proven for them.
+  if (isRegionRead(plan)) markRegions(plan, chosen.id);
+  else if (plan.method === 'GET' && catalog === undefined) {
     const sees = new Set(stage.visible()),
       all = await readIds(
         plan,
@@ -660,6 +727,81 @@ export async function resolveTiktokBusinessCenter(
       (whole
         ? ' TikTok’s advertiser list of it holds only advertisers you can see, so its whole catalog list is read.'
         : ''),
+  };
+}
+/**
+ * The currency of a catalog create that names none (r25-tiktok-catalog-regions, the one-candidate rule of r25-auto): TikTok's list of
+ * locations and currencies (`/v1.3/catalog/location_currency/get/`, which holds no client's data) names the currencies of the create's region.
+ * Exactly one is filled into the body, before the review's identity is taken, so that a currency that was found and one that was typed are
+ * one request to the guard against creating twice; several are refused for the caller to choose from (CURRENCY_CHOICE_REQUIRED, one call
+ * for each candidate and none that chooses); none listed, or a list that cannot be read, refuses the create as a missing currency always
+ * was. A currency the caller named is never looked for here (the review checks it against the list), and an inspect sends nothing.
+ */
+export async function fillTiktokCatalogCurrency(
+  plan: CompiledRequest,
+  stage: ResolveStage,
+): Promise<JsonObject | undefined> {
+  if (plan.gateway !== gateway || (plan.origin && plan.origin !== origin) || plan.method !== 'POST') return undefined;
+  if (!createPath.test(plan.path) || typeof plan.accountId !== 'string' || !plan.accountId) return undefined;
+  const body = obj(plan.body) ? plan.body : undefined,
+    conf = body && obj(body.catalog_conf) ? body.catalog_conf : undefined;
+  // A region that is not one is for the shape check to refuse; a currency that is there, whatever it is, is the caller's.
+  if (!body || !conf || conf.currency !== undefined || typeof conf.region_code !== 'string' || !conf.region_code.trim())
+    return undefined;
+  const advertiser = plan.accountId,
+    read = centerRead(plan, {accountId: advertiser}, locationCurrencyPath, {});
+  let rows: Map<string, string[]> | undefined;
+  try {
+    const answer = await stage.open(read)(read),
+      envelope = answer.data;
+    rows =
+      answer.status === 200 && obj(envelope) && envelope.code === 0 ? locationCurrencies(envelope.data) : undefined;
+  } catch (e) {
+    // TikTok's own failure leaves the currency unfound (refused below, as a missing one is); AMCP's own checks are never swallowed.
+    if (!providerFailure(e)) throw e;
+  }
+  const found = currencyFor(rows, conf.region_code);
+  if (found.kind === 'several')
+    throw new MirrorError(
+      'CURRENCY_CHOICE_REQUIRED',
+      currencyChoice(found.region, found.currencies),
+      {
+        account_id: advertiser,
+        field: 'catalog_conf.currency',
+        // One call for each candidate and no `next_call` of its own: an agent that follows the refusal's call must not pick a currency
+        // nobody chose. Each call is this prepare with that currency in the payload's catalog_conf.
+        candidates: found.currencies.map(id => ({
+          id,
+          next_call: stage.callWith('payload.catalog_conf', {...conf, currency: id}),
+        })),
+      },
+      400,
+    );
+  if (found.kind !== 'one') return currencyNotFound(found, conf.region_code);
+  try {
+    plan.body = {...body, catalog_conf: {...conf, currency: found.currency}};
+  } catch {
+    /* A frozen plan is refused below. */
+  }
+  if (!obj(plan.body) || !obj(plan.body.catalog_conf) || plan.body.catalog_conf.currency !== found.currency)
+    denied('This request cannot be completed with the currency AMCP found.', {account_id: advertiser});
+  return {
+    currency: {code: found.currency, region_code: found.region},
+    message: foundCurrency(found.currency, found.region),
+  };
+}
+/** What a catalog request leaves out that the login or TikTok's own lists name: its Business Center, then a create's currency. */
+export async function resolveTiktokCatalogRequest(
+  plan: CompiledRequest,
+  stage: ResolveStage,
+): Promise<JsonObject | undefined> {
+  const center = await resolveTiktokBusinessCenter(plan, stage),
+    currency = await fillTiktokCatalogCurrency(plan, stage);
+  if (!currency) return center;
+  return {
+    ...center,
+    ...currency,
+    message: [center?.message, currency.message].filter(m => typeof m === 'string').join(' '),
   };
 }
 /**
@@ -742,13 +884,20 @@ export function authorizeTiktokCatalog(
   // can be another client's, so no binding is needed (r25-tiktok-bc-auto, R4). The mark names the one Business Center, and the search
   // re-reads the advertiser list at every such read.
   if (!how && read && catalog === undefined && a?.catalog_id === undefined && p.tiktokBcOwn?.bc_id === bc) return true;
+  // The regions a Business Center's catalogs can be delivered to are a list of region codes, no client's data: the read of them is admitted
+  // for the one Business Center the search found, or proved the one the caller named, to be the login's and to list this advertiser, with
+  // exactly the one parameter it takes (r25-tiktok-catalog-regions; the mark is `resolveTiktokBusinessCenter`'s, which no caller sends).
+  if (!how && isRegionRead(p) && p.tiktokBcRegions?.bc_id === bc && Object.keys(a ?? {}).every(key => key === 'bc_id'))
+    return true;
   // Where TikTok gives no proof the refusal says what it lacks. The binding panel is an optional override for administrators, never
   // the way in: a create, and a catalog TikTok assigns to the advertiser, need none (r25-tiktok-bc-auto, item 3).
   if (!how)
     denied(
       catalog === undefined
         ? read
-          ? 'AMCP lists a Business Center’s whole catalog list only for a Business Center it found itself (name the advertiser and leave bc_id out) whose advertiser list, read to its end, holds no advertiser beyond those you can see on this login, or where an administrator bound it: that list otherwise also shows other advertisers’ catalogs, and TikTok cannot filter it to this advertiser. Name a catalog (catalog_id) that TikTok assigns to this advertiser instead (the website lists them under Catalogs on this login); an administrator may also bind the Business Center on the website as an optional override.'
+          ? isRegionRead(p)
+            ? 'TikTok’s lists do not show AMCP that this Business Center is one of this login’s and lists this advertiser, so AMCP does not read its regions. Leave bc_id out and AMCP finds the Business Center of the advertiser itself (the login’s user must be a member of it); an administrator may also bind the Business Center on the website as an optional override.'
+            : 'AMCP lists a Business Center’s whole catalog list only for a Business Center it found itself (name the advertiser and leave bc_id out) whose advertiser list, read to its end, holds no advertiser beyond those you can see on this login, or where an administrator bound it: that list otherwise also shows other advertisers’ catalogs, and TikTok cannot filter it to this advertiser. Name a catalog (catalog_id) that TikTok assigns to this advertiser instead (the website lists them under Catalogs on this login); an administrator may also bind the Business Center on the website as an optional override.'
           : 'AMCP changes a Business Center as a whole (a catalog moved into it) only where an administrator bound it on the website: TikTok gives no proof that this advertiser may. A catalog create needs no binding where TikTok lists the advertiser in the Business Center.'
         : 'TikTok gives AMCP no proof that this advertiser may use catalog ' +
             catalog +
@@ -765,8 +914,9 @@ export const tiktokCatalogBindingHooks: ResourceBindingHooks = {
   // GET /v1.3/bc/get/ with the login's own credentials. The tool path's scope guard refuses that read, so it never goes there.
   // An advertiser's own Business Centers are another kind, `business_center_links`, which the automatic run attaches (r25-tiktok-bc-auto).
   centers: {kind: 'business_centers'},
-  // The Business Center of a catalog request that names none, found from the login (r25-tiktok-bc-auto).
-  resolve: resolveTiktokBusinessCenter,
+  // The Business Center of a catalog request that names none, found from the login (r25-tiktok-bc-auto), and the currency of a create
+  // that names none, found from TikTok's list of locations and currencies (r25-tiktok-catalog-regions).
+  resolve: resolveTiktokCatalogRequest,
   list: (store, connection) => listTiktokCatalogBindings(store, connection).map(asJson),
   bind(store, actor, connection, input) {
     const binding = bindTiktokCatalog(store, actor, connection, input);
