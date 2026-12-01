@@ -58,6 +58,8 @@ function fixture({centers = {[bc]: {...shop}}, bindBc = false, ...rest} = {}) {
     state: {centers, catalogs: [catalogRow()], next: 40},
     ...rest,
     provider({method, path, query, body, state}) {
+      // A request that is lost on the way (no answer at all): the transport reads it three times, then fails it.
+      if (state.lost?.includes(path)) throw new Error('synthetic lost request');
       if (state.raw?.[path]) return state.raw[path];
       if (method === 'GET' && path === '/v1.3/bc/get/')
         return pageOf(
@@ -377,6 +379,7 @@ test('the regions mark admits one Business Center’s regions read with its one 
     refused(read({bc_id: bc, page: 1}, mark));
     refused(read({bc_id: bc}, {...mark, method: 'POST', readOnly: false}));
     refused(read({bc_id: bc}, {...mark, origin: 'https://example.invalid'}));
+    refused(read({bc_id: bc}, {...mark, path: REGIONS + 'x'}));
     refused(read({bc_id: bc}, {...mark, path: '/v1.3/catalog/get/'}));
     refused(read({bc_id: bc}, {...mark, path: '/v1.3/catalog/set/get/'}));
     // It is the plan's own field, which no argument of a call reaches.
@@ -684,6 +687,26 @@ test('no currency listed for the region, or a list that cannot be read, refuses 
   }
 });
 
+test('a create that names no advertiser is not searched for its currency: a currency still missing when its state is read is refused as missing', async () => {
+  const f = fixture({bindBc: true});
+  try {
+    // The login holds one advertiser, so the review resolves it, but only after the currency was looked for (and nobody was named).
+    const r = await f.call(
+      'amcp_write',
+      prepareOf({action: 'tiktok_catalog_create', payload: {...typed, catalog_conf: {region_code: 'SA'}}}),
+    );
+    assertRefused(r, 'INVALID_TIKTOK_CATALOG', {
+      writes: f.writes,
+      message: /^catalog_conf\.currency is required and cannot be changed after the create\./,
+    });
+    assert.equal(r.error.details.field, 'catalog_conf.currency');
+    // The one read of the locations is the review's own state read: none was made to find a currency.
+    assert.equal(sentTo(f, LOCATIONS).length, 1);
+  } finally {
+    f.close();
+  }
+});
+
 test('an inspect sends nothing and accepts a create that leaves its currency out; a currency that is given but is no text is still refused', async () => {
   const f = fixture();
   try {
@@ -757,6 +780,26 @@ test('a list that cannot be read never refuses the create: the review says the p
         f.close();
       }
     }
+});
+
+test('a list that is lost on the way never refuses the create either: a request that gets no answer is TikTok’s failure too', async () => {
+  for (const [path, conf, listed] of [
+    [REGIONS, {region_code: 'SA', currency: 'SAR'}, ['regions']],
+    [LOCATIONS, {region_code: 'SA', currency: 'USD'}, ['currencies']],
+  ]) {
+    const f = fixture({bindBc: true});
+    try {
+      // The same pairs as above: the list that is lost would have refused them.
+      if (path === REGIONS) f.state.regions = ['AE'];
+      f.state.lost = [path];
+      const p = ok(await f.prepare('tiktok_catalog_create', {...typed, catalog_conf: conf}));
+      assert.deepEqual(p.data.creative_impact.region_currency_not_checked, listed, path);
+      ok(await f.execute(p));
+      assert.deepEqual(f.sent, [{path: '/v1.3/catalog/create/', body: {...typed, catalog_conf: conf}}]);
+    } finally {
+      f.close();
+    }
+  }
 });
 
 test('each list is read on its own: one that cannot be read leaves the other one checking', async () => {
