@@ -445,6 +445,8 @@ function service() {
   return {store, call: input => svc.call('amcp_campaign', input, actor)};
 }
 test('R3: recipes and recipe_context return the inputs, compactly, and stay under the D14 bound of 25,000 bytes', async t => {
+  // recipe_context leaves out the retired TikTok purchases pack from 2027-01-01; this test lists every recipe, so it stays before that day.
+  pinBeforeTiktokCutoff(t);
   const f = service();
   t.after(() => f.store.close());
   const listing = await f.call({action: 'recipes'});

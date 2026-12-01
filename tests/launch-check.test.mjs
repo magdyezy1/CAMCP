@@ -174,6 +174,8 @@ test('a paused Snapchat launch is checked from its own native reads; delivery st
 });
 
 test('an active Meta launch with a retained capture shows observed delivery and frequency findings', async t => {
+  // The flight ends 2026-11-30; pin the clock inside it so the test does not depend on today's date.
+  t.mock.timers.enable({apis: ['Date'], now: Date.parse('2026-11-15T12:00:00Z')});
   const f = fixture('meta', {status: 'ACTIVE'});
   t.after(f.close);
   const id = f.report([
@@ -217,6 +219,10 @@ test('an active Meta launch with a retained capture shows observed delivery and 
   const bare = await f.check({});
   assert.equal(bare.delivery.reason, 'no_report');
   assert.equal(bare.delivery.next_call.arguments.action, 'capture_presets');
+  // The rule itself still works: once the flight has ended, an ACTIVE campaign warns.
+  t.mock.timers.setTime(Date.parse('2026-12-01T12:00:00Z'));
+  const ended = await f.check({reference_id: id});
+  assert.equal(ended.audit.findings.find(x => x.check === 'schedule').status, 'warning');
 });
 
 test('a capture of another account or grain, a foreign campaign and an unfinished launch are refused', async t => {
