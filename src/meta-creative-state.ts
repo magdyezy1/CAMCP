@@ -108,51 +108,37 @@ const chooseCall = (p: CompiledRequest, connection: string, field: 'page' | 'ins
   };
 };
 /**
- * The one stored candidate of a kind whose last read of the ad account was whole (r25-auto-meta-snap, the lead's D2): exactly one is the answer,
- * several refuse with the choice (IDs only, each with the call that sends it), none refuses saying what the last sync of the login lists. A kind
- * that was never read, or whose read did not finish, answers nothing: the review's own read of the ad account's list settles it, as it always did.
+ * The stored candidate of a kind, when the last read of the ad account's list was whole and held exactly one (r25-auto-meta-snap; the lead's D2
+ * and R1, 2026-12-01). Nothing else is answered here: none, several, a kind never read and one whose read did not finish all fall through to the
+ * live list, because the stored list can be a day old and the review reads Meta's current list moments later, so a Page added since the last
+ * sync is found, and several or none are told in the live list's own words (metaCreativeState). A refusal built from a stored list could refuse
+ * what Meta's answer would have filled, which the owner ruled out.
  */
-function storedOne(
-  found: AttachedLookup,
-  what: {label: string; code: string; field: string; none: string},
-  nextCall: (id: string) => JsonObject,
-) {
-  if (found.state !== 'read') return undefined;
-  const id = onlyRow(
-    found.candidates.map(c => ({id: c.id})),
-    {
-      ...what,
-      none:
-        what.none +
-        ' This is the list of the login’s last sync: if it changed since, Sync the login in Connections, or send the ID yourself.',
-    },
-    nextCall,
-  );
-  return found.candidates.find(c => c.id === id);
-}
+const storedOne = (found: AttachedLookup) =>
+  found.state === 'read' && found.candidates.length === 1 ? found.candidates[0] : undefined;
 /**
- * The creative's part of the completion the review makes before it computes the request's identity (`ownState.complete`; the lead's D2,
+ * The creative's part of the completion the review makes before it computes the request's identity (`ownState.complete`; the lead's D2 and R1,
  * 2026-12-01): the Page of a new Page story and the Instagram account of an Instagram post that the request leaves out are the one the ad
- * account's stored attachments hold (src/attached-candidates.ts), so a value typed and a value found are one request to the guard against
- * creating twice. It reads and sends nothing, replaces the body with new objects (the caller's own are never changed), and only chooses: the
- * review's own read of the ad account's list proves the value at prepare and at execute. It also keeps the Page's one lead form for the
- * refusal that names it (metaLeadFormToName).
+ * account's stored attachments hold, when they hold exactly one (src/attached-candidates.ts), so a value typed and a value found are one request
+ * to the guard against creating twice. It reads and sends nothing, replaces the body with new objects (the caller's own are never changed), and
+ * only chooses: the review's own read of the ad account's list proves the value at prepare and at execute, and applies the one-candidate rule
+ * to Meta's current list where nothing is chosen here. It also keeps the Page's one lead form for the refusal that names it (metaLeadFormToName).
  */
-export function metaCreativeComplete(p: CompiledRequest, attached: AttachedFor, connectionId: string): void {
+export function metaCreativeComplete(p: CompiledRequest, attached: AttachedFor): void {
   if (!metaCreativeCreate(p)) return;
   const b = p.body as JsonObject,
     s = object(b.object_story_spec) ? b.object_story_spec : {},
     found: string[] = [],
     stored = new Set<string>();
   if (leavesPageOut(b)) {
-    const one = storedOne(attached('pages'), pageWhat, chooseCall(p, connectionId, 'page'));
+    const one = storedOne(attached('pages'));
     if (one) {
       p.body = {...b, object_story_spec: {...s, page_id: one.id}};
       found.push(foundAutomatically(pageWhat.label, one));
       stored.add('page');
     }
   } else if (leavesInstagramOut(b)) {
-    const one = storedOne(attached('instagram'), instagramWhat, chooseCall(p, connectionId, 'instagram'));
+    const one = storedOne(attached('instagram'));
     if (one) {
       p.body = {...b, instagram_user_id: one.id};
       found.push(foundAutomatically(instagramWhat.label, one));
@@ -316,13 +302,13 @@ export async function metaCreativeState(
     return response.data as JsonObject;
   };
   const pages = await list(entries[0]!);
-  // The fallback of the one-candidate rule (r25-auto-meta-snap, owner 2026-12-01; the lead's D2): an identity the creative needs and leaves out
-  // was taken from the stored attachments before the request's identity was computed (metaCreativeComplete) whenever the last read of the ad
-  // account's list was whole. Where that read is missing or did not finish, the list just read is the proof and the chooser: the value goes
-  // into the request as new objects (the caller's own are never changed), so the review's fingerprint, the request it shows and execute all
-  // hold it, and the request's identity is compared again with it (src/write-review.ts), so a typed value and a found one are one create to
-  // the guard. Several refuse with the choice (each with the call that sends it), none refuses saying what Meta lists. Nothing is sent.
-  // An optional identity is never added: a creative that names no Instagram account is a choice about where the ad runs.
+  // The one-candidate rule on Meta's current answer (r25-auto-meta-snap, owner 2026-12-01; the lead's D2 and R1): an identity the creative needs
+  // and leaves out was taken from the stored attachments before the request's identity was computed (metaCreativeComplete) only when the stored
+  // list held exactly one. For none, several, a kind never read or one whose read did not finish, the list just read is the proof and the
+  // chooser: the value goes into the request as new objects (the caller's own are never changed), so the review's fingerprint, the request it
+  // shows and execute all hold it, and the request's identity is compared again with it (src/write-review.ts), so a typed value and a found one
+  // are one create to the guard. Several refuse with the choice (IDs only, each with the call that sends it), none refuses saying what Meta
+  // lists. Nothing is sent. An optional identity is never added: a creative that names no Instagram account is a choice about where the ad runs.
   const found: string[] = [],
     edgePath = (edge: string) => p.path.replace(/adcreatives$/, edge);
   let accounts: JsonObject[] | undefined;

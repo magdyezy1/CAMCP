@@ -1201,12 +1201,12 @@ export class WriteReviewService {
       liftSupersede(this.store, actor.tenantId, id, ended.replacement, ended.why, () => this.requeueCheck(actor, id));
   }
   /**
-   * The request completed from the account's stored attachments, before its identity is computed (r25-auto-meta-snap, the lead's decisions M3
-   * and D2): a provider that declares `ownState.complete` fills what the request leaves out and exactly one proven attachment of the account
+   * The request completed from the account's stored attachments, before its identity is computed (r25-auto-meta-snap, the lead's decisions M3,
+   * D2 and R1): a provider that declares `ownState.complete` fills what the request leaves out and exactly one proven attachment of the account
    * settles (a creative's Page or Instagram account), through the resolver (src/attached-candidates.ts) as this actor sees the account. It
    * reads and sends nothing, and it only chooses: the review's own state read of the provider still proves the value, at prepare and at
-   * execute, and refuses what the provider no longer lists. A connection that cannot be resolved here is left to `access`, which refuses it in
-   * its own words.
+   * execute, and refuses what the provider no longer lists; where nothing is chosen (none, several, unread, unfinished) that read applies the
+   * rule to the provider's current answer. A connection that cannot be resolved here is left to `access`, which refuses it in its own words.
    */
   private completeFromAttachments(actor: Actor, plan: CompiledRequest, connectionId?: string): void {
     const complete = reviewHooks(plan.gateway)?.ownState?.complete;
@@ -1220,11 +1220,8 @@ export class WriteReviewService {
     }
     const connection = login.id,
       account = String(plan.accountId);
-    complete(
-      plan,
-      (kind, options) =>
-        attachedCandidates(this.store, actor, {connection_id: connection, account_id: account, kind, ...options}),
-      connection,
+    complete(plan, (kind, options) =>
+      attachedCandidates(this.store, actor, {connection_id: connection, account_id: account, kind, ...options}),
     );
   }
   /** prepare and inspect: the reviewed request, its current state and what executing it needs, frozen as a review. */

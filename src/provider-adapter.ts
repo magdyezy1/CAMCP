@@ -1787,14 +1787,14 @@ export interface WriteReviewHooks {
     state(plan: CompiledRequest, context: ReviewStateContext): Promise<unknown>;
     /**
      * Completes the request from the stored attachments of its account before the review computes the request's identity (r25-auto-meta-snap,
-     * the lead's decisions M3 and D2, 2026-12-01): `attached` lists the candidates of one kind for the account and the actor
-     * (src/attached-candidates.ts), `connectionId` is the login the review resolved (for the call that sends a chosen candidate). It fills only
-     * what exactly one proven candidate settles, refuses several (or none, for a kind whose last read was whole), replaces the parts of the
-     * request it changes with new objects (the caller's own are never changed) and sends and reads nothing, so a typed and a found value are one
-     * request to the guard against creating twice. A stored attachment only chooses: the state this hook's provider reads (`state`) still
-     * proves it, at prepare and at execute.
+     * the lead's decisions M3, D2 and R1, 2026-12-01): `attached` lists the candidates of one kind for the account and the actor
+     * (src/attached-candidates.ts). It fills only what exactly one proven candidate settles, and says nothing otherwise (none, several, a kind
+     * never read or not finished are left to the live read of `state`, which is the current answer), replaces the parts of the request it
+     * changes with new objects (the caller's own are never changed) and sends and reads nothing, so a typed and a found value are one request to
+     * the guard against creating twice. A stored attachment only chooses: the state this hook's provider reads (`state`) still proves it, at
+     * prepare and at execute.
      */
-    complete?(plan: CompiledRequest, attached: AttachedFor, connectionId: string): void;
+    complete?(plan: CompiledRequest, attached: AttachedFor): void;
   };
   /** After each read of this provider's: ScopeGuard learns ownership from it (Snapchat). */
   readonly observeState?: true;

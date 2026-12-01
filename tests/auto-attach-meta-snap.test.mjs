@@ -796,6 +796,8 @@ const formOf = body => body.object_story_spec.link_data.call_to_action.value?.le
 const reviewOf = (f, prepared) => f.store.document(tenant, 'write_review', prepared.data.review_id);
 const pageSentence =
   'Facebook Page 500, found automatically: the platform lists it for this account (read /v26.0/act_123/promote_pages).';
+const instagramSentence =
+  'Instagram account 888, found automatically: the platform lists it for this account (read /v26.0/act_123/instagram_accounts).';
 
 test('a call to action that names no form is never given one, whatever the Page lists: the creative stays what it is', async () => {
   const f = creative({forms: [{id: '800001'}], attachments: formsOf(formRow('800001', {name: hostileName}))});
@@ -982,54 +984,132 @@ test('a Page the creative leaves out is the one the ad account’s stored attach
   }
 });
 
-test('several stored Pages are a choice before anything is read, none says what the last sync listed, and a list that did not finish leaves the live list to settle it', async () => {
-  const two = creative({
-    pages: [{id: '500'}, {id: '501'}],
-    attachments: [wholeKind('pages', pageRow('500'), pageRow('501'))],
-  });
-  try {
-    const refused = await two.prepare(story());
-    assertRefused(refused, 'META_PAGE_CHOICE_REQUIRED', {writes: () => two.state.writes});
-    assert.deepEqual(
-      refused.error.details.candidates.map(c => c.id),
-      ['500', '501'],
-    );
-    assert.equal(two.state.reads.length, 0, 'nothing was read');
-    assert.ok(refused.meta.untrusted_paths.includes('error.details.candidates'));
-    assert.equal(refused.error.details.next_call, undefined, 'the refusal chooses nothing itself');
-    const next = refused.error.details.candidates[1].next_call;
-    assert.equal(next.arguments.connection_id, 'login');
-    assert.equal(next.arguments.arguments.payload.object_story_spec.page_id, '501');
-    const chosen = await two.service.call(next.tool, next.arguments, operator);
-    assert.equal(chosen.success, true, JSON.stringify(chosen).slice(0, 900));
-    assert.equal(reviewOf(two, chosen).plan.body.object_story_spec.page_id, '501');
-  } finally {
-    two.store.close();
-  }
-  // None: the list was read whole and holds no Page of this ad account (another account's Page is not one of its Pages).
-  for (const rows of [[], [pageRow('500', {parentId: '999'})]]) {
-    const none = creative({attachments: [wholeKind('pages', ...rows)]});
+// The lead's R1 (2026-12-01): the stored list fills only when it holds exactly one. It can be a day old and Meta's list is read moments later, so a
+// stored list that holds none, several, was never read or did not finish does not decide anything: the live list applies the one-candidate rule to
+// Meta's current answer, in its own words, and a Page added since the last sync is found.
+test('a stored list that holds none, several, or did not finish does not decide: Meta’s current list fills the Page, and the stored list’s own words never appear', async () => {
+  const cases = {
+    'an empty stored list': [wholeKind('pages')],
+    'only another account’s Page stored': [wholeKind('pages', pageRow('500', {parentId: '999'}))],
+    'several stored': [wholeKind('pages', pageRow('500'), pageRow('501'))],
+    'a stored list that did not finish': [
+      {kind: 'pages', complete: false, error: 'unfinished', assets: [pageRow('501')]},
+    ],
+  };
+  for (const [name, attachments] of Object.entries(cases)) {
+    // Meta lists exactly one now: it fills, whatever was stored.
+    const one = creative({pages: [{id: '500'}], attachments});
     try {
-      assertRefused(await none.prepare(story()), 'META_CREATIVE_IDENTITY_REQUIRED', {
-        message: /Meta lists no Facebook Page that this ad account may promote.*last sync/,
+      const p = await one.prepare(story());
+      assert.equal(p.success, true, name + ': ' + JSON.stringify(p).slice(0, 600));
+      assert.equal(reviewOf(one, p).plan.body.object_story_spec.page_id, '500', name);
+      assert.deepEqual(p.data.creative_impact.found_automatically, [pageSentence], name);
+      assert.ok(
+        one.state.reads.some(path => path.endsWith('/act_123/promote_pages')),
+        name + ': Meta’s own list was read',
+      );
+    } finally {
+      one.store.close();
+    }
+    // Meta lists none now: Meta's words, never the stored list's.
+    const none = creative({pages: [], attachments});
+    try {
+      const refused = await none.prepare(story());
+      assertRefused(refused, 'META_CREATIVE_IDENTITY_REQUIRED', {
+        message: /Meta lists no Facebook Page that this ad account may promote/,
         writes: () => none.state.writes,
       });
-      assert.equal(none.state.reads.length, 0, 'nothing was read');
+      assert.doesNotMatch(refused.error.message, /last sync/, name);
     } finally {
       none.store.close();
     }
   }
-  // A list that did not finish settles nothing: the live list does, as it always did.
-  const unfinished = creative({
-    attachments: [{kind: 'pages', complete: false, error: 'unfinished', assets: [pageRow('501')]}],
+  // The stored list holds exactly one: it fills, and Meta's list, though longer, only proves it.
+  const stored = creative({pages: [{id: '500'}, {id: '501'}], attachments: [wholeKind('pages', pageRow('500'))]});
+  try {
+    const p = await stored.prepare(story());
+    assert.equal(p.success, true, JSON.stringify(p).slice(0, 900));
+    assert.equal(reviewOf(stored, p).plan.body.object_story_spec.page_id, '500');
+  } finally {
+    stored.store.close();
+  }
+});
+
+test('several stored Pages and several listed by Meta now are Meta’s choice: IDs only, one call per candidate, none of the refusal’s own', async () => {
+  const both = creative({
+    pages: [{id: '500'}, {id: '501'}],
+    attachments: [wholeKind('pages', pageRow('500'), pageRow('501'))],
   });
   try {
-    const p = await unfinished.prepare(story());
-    assert.equal(p.success, true, JSON.stringify(p).slice(0, 900));
-    assert.equal(reviewOf(unfinished, p).plan.body.object_story_spec.page_id, '500', 'the live list chose');
-    assert.deepEqual(p.data.creative_impact.found_automatically, [pageSentence]);
+    const refused = await both.prepare(story());
+    assertRefused(refused, 'META_PAGE_CHOICE_REQUIRED', {writes: () => both.state.writes});
+    assert.ok(
+      both.state.reads.some(path => path.endsWith('/act_123/promote_pages')),
+      'the choice is made of Meta’s own list',
+    );
+    assert.deepEqual(
+      refused.error.details.candidates.map(c => Object.keys(c).sort()),
+      [
+        ['id', 'next_call'],
+        ['id', 'next_call'],
+      ],
+      'IDs only, each with the call that sends it',
+    );
+    assert.deepEqual(
+      refused.error.details.candidates.map(c => c.id),
+      ['500', '501'],
+    );
+    assert.ok(refused.meta.untrusted_paths.includes('error.details.candidates'));
+    assert.equal(refused.error.details.next_call, undefined, 'the refusal chooses nothing itself');
+    assert.equal(refused.error.next_call, undefined);
+    assert.equal(both.store.documents(tenant, 'write_review').length, 0, 'nothing was reviewed');
+    const next = refused.error.details.candidates[1].next_call;
+    assert.equal(next.arguments.connection_id, 'login');
+    assert.equal(next.arguments.arguments.payload.object_story_spec.page_id, '501');
+    const chosen = await both.service.call(next.tool, next.arguments, operator);
+    assert.equal(chosen.success, true, JSON.stringify(chosen).slice(0, 900));
+    assert.equal(reviewOf(both, chosen).plan.body.object_story_spec.page_id, '501');
   } finally {
-    unfinished.store.close();
+    both.store.close();
+  }
+});
+
+test('the same for an Instagram account: only a stored list of exactly one decides, otherwise Meta’s current list does', async () => {
+  const media = {name: 'Existing IG media', source_instagram_media_id: '777'},
+    linked = [{id: '500', instagram_business_account: {id: '888'}}];
+  for (const attachments of [
+    [wholeKind('instagram')],
+    [wholeKind('instagram', instagramRow('887'), instagramRow('888'))],
+    [{kind: 'instagram', complete: false, error: 'unfinished', assets: [instagramRow('887')]}],
+  ]) {
+    const f = creative({pages: linked, attachments});
+    try {
+      const p = await f.prepare(media);
+      assert.equal(p.success, true, JSON.stringify(p).slice(0, 900));
+      assert.equal(reviewOf(f, p).plan.body.instagram_user_id, '888', 'Meta’s list chose');
+      assert.deepEqual(p.data.creative_impact.found_automatically, [instagramSentence]);
+    } finally {
+      f.store.close();
+    }
+  }
+  const both = creative({
+    pages: linked,
+    instagram: [{id: '888'}, {id: '889'}],
+    attachments: [wholeKind('instagram', instagramRow('888'), instagramRow('889'))],
+  });
+  try {
+    const refused = await both.prepare(media);
+    assertRefused(refused, 'META_INSTAGRAM_CHOICE_REQUIRED', {writes: () => both.state.writes});
+    assert.deepEqual(
+      refused.error.details.candidates.map(c => Object.keys(c).sort()),
+      [
+        ['id', 'next_call'],
+        ['id', 'next_call'],
+      ],
+    );
+    assert.equal(refused.error.details.next_call, undefined);
+  } finally {
+    both.store.close();
   }
 });
 
@@ -1081,19 +1161,18 @@ test('an Instagram account an Instagram post leaves out is the one the stored at
   }
 });
 
-// The guard against creating twice, with the Page left out and with the Page typed (the lead's D2, the owner's floor of no duplicate writes): one create,
-// whichever is prepared first, and whether the Page came from the stored attachments (chosen before the request is identified) or from the live list
-// (the identity of the filled request is compared too).
-test('a Page left out and a Page typed are one create to the guard, in either order, whether the Page came from the stored attachments or the live list', async () => {
-  for (const attachments of [[wholeKind('pages', pageRow('500'))], undefined]) {
+// The guard against creating twice, with an identity left out and with it typed (the lead's D2 and R1, the owner's floor of no duplicate writes): one
+// create, whichever is prepared first, and whether the value came from the stored attachments (chosen before the request is identified, when they hold
+// exactly one) or from Meta's current list (the identity of the filled request is compared too). `request(kind)` is the creative left out or typed.
+async function oneCreateEitherWay(request, variants, options = {}) {
+  for (const [variant, attachments] of Object.entries(variants)) {
     for (const [first, second] of [
       ['omitted', 'typed'],
       ['typed', 'omitted'],
     ]) {
-      const label = (attachments ? 'stored' : 'live') + ', ' + first + ' then ' + second,
-        request = kind => (kind === 'omitted' ? story() : story('500'));
+      const label = variant + ', ' + first + ' then ' + second;
       // The first create completed: the second is prepared with the warning that names it.
-      const done = creative({attachments});
+      const done = creative({...options, attachments});
       try {
         const a = await done.prepare(request(first));
         assert.equal(a.success, true, label + ': ' + JSON.stringify(a).slice(0, 500));
@@ -1105,8 +1184,8 @@ test('a Page left out and a Page typed are one create to the guard, in either or
       } finally {
         done.store.close();
       }
-      // The first create's answer was lost, so it may have been applied: the second is refused as an identical create, and nothing is sent.
-      const lost = creative({attachments});
+      // The first create's answer was lost, so it may have been applied: the second is refused, and nothing is sent.
+      const lost = creative({...options, attachments});
       try {
         const a = await lost.prepare(request(first));
         lost.state.lose = true;
@@ -1125,6 +1204,28 @@ test('a Page left out and a Page typed are one create to the guard, in either or
       }
     }
   }
+}
+test('a Page left out and a Page typed are one create to the guard, in either order, whether the Page came from the stored attachments or Meta’s current list', async () => {
+  await oneCreateEitherWay(kind => (kind === 'omitted' ? story() : story('500')), {
+    'stored one': [wholeKind('pages', pageRow('500'))],
+    'stored none, listed one': [wholeKind('pages')],
+    'stored several, listed one': [wholeKind('pages', pageRow('500'), pageRow('501'))],
+    'never read, listed one': undefined,
+  });
+});
+
+test('an Instagram account left out and one typed are one create to the guard, in either order, whether it came from the stored attachments or Meta’s current list', async () => {
+  const media = {name: 'Existing IG media', source_instagram_media_id: '777'};
+  await oneCreateEitherWay(
+    kind => (kind === 'omitted' ? media : {...media, instagram_user_id: '888'}),
+    {
+      'stored one': [wholeKind('instagram', instagramRow('888'))],
+      'stored none, listed one': [wholeKind('instagram')],
+      'stored several, listed one': [wholeKind('instagram', instagramRow('887'), instagramRow('888'))],
+      'never read, listed one': undefined,
+    },
+    {pages: [{id: '500', instagram_business_account: {id: '888'}}]},
+  );
 });
 
 test('the Page is chosen as the actor sees the account: a member limited to a client access set gets their own account’s Page, and a login that cannot be resolved is left to the review’s own access check', async () => {
