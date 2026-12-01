@@ -2,7 +2,7 @@ import {MirrorError} from './errors.js';
 import type {CompiledRequest, Connection, JsonObject} from './types.js';
 import type {Store} from './store.js';
 import type {TransportResult} from './transport.js';
-import {assertLinkedInOrganization} from './linkedin-posts.js';
+import {accountRecordOrganization, assertAccountNamesOrganization, vouchLinkedInOrganization} from './linkedin-posts.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {defineFamily, fail, readOf} from './family-kit.js';
 
@@ -16,7 +16,8 @@ import {defineFamily, fail, readOf} from './family-kit.js';
  * organization binding and grants of their creation; lifecycle state and adContext stay as created.
  */
 type Kind = 'update' | 'delete';
-type State = {kind: Kind | 'verify'; post: string};
+/** `record`: the organization the account's own record alone vouched for (no binding), which the review reads that record for again. */
+type State = {kind: Kind | 'verify'; post: string; record?: string};
 type Read = CompiledRequest & {linkedinDscEditState?: State};
 const gateway = 'linkedin_native_action',
   origin = 'https://api.linkedin.com',
@@ -154,7 +155,9 @@ export function authorizeLinkedInDscEdit(p: CompiledRequest, c: Connection, stor
       {},
       403,
     );
-  assertLinkedInOrganization(c, id, doc.author);
+  // The organization of a post made through the automatic path is the account's own (r25-auto-linkedin, owner 2026-12-01): no
+  // administrator's binding. The plan is marked for it, so the review reads the account's record again (`readLinkedInDscEdits`).
+  vouchLinkedInOrganization(p, c, id, doc.author, store);
   if (!['w_organization_social', 'r_organization_social'].every(s => c.scopes.includes(s)))
     fail(
       'INSUFFICIENT_SCOPE',
@@ -180,7 +183,8 @@ const stateRead = (p: CompiledRequest, state: State): Read => ({
   linkedinDscEditState: state,
 });
 export function linkedinDscEditSnapshots(p: CompiledRequest): Read[] {
-  return [stateRead(p, {kind: linkedinDscEditKind(p)!, post: postOf(p)})];
+  const record = accountRecordOrganization(p);
+  return [stateRead(p, {kind: linkedinDscEditKind(p)!, post: postOf(p), ...(record ? {record} : {})})];
 }
 export function isLinkedInDscEditRead(p: CompiledRequest): p is Read {
   return p.gateway === gateway && !!(p as Read).linkedinDscEditState;
@@ -194,6 +198,10 @@ export async function readLinkedInDscEdits(
 ): Promise<TransportResult> {
   const s = (p as Read).linkedinDscEditState;
   if (!s) return request(p);
+  // The account's own record, read now (at prepare and at execute), must still name the organization that vouched for the post
+  // (r25-auto-linkedin); the read is not kept in the review's state.
+  if (s.record && s.kind !== 'verify')
+    assertAccountNamesOrganization(account(p), s.record, (await request(read(p, '/rest/adAccounts/' + account(p)))).data);
   let post: JsonObject | null = null;
   try {
     const r = await request(read(p, '/rest/posts/' + restliKey(s.post)));

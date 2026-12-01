@@ -69,10 +69,27 @@ function fixture(o = {}) {
     ready: true,
     owner_urn: org,
   });
-  const calls = [];
+  const calls = [],
+    // The posts LinkedIn holds, by URN. With `retained`, one post AMCP created earlier is there and in AMCP's own records.
+    known = new Map();
+  if (o.retained) {
+    known.set('urn:li:ugcPost:800', {
+      ...post({author: org}),
+      id: 'urn:li:ugcPost:800',
+      commentary: 'Autumn launch',
+    });
+    store.putDocument(actor.tenantId, 'linkedin_post', 'login/urn:li:ugcPost:800', {
+      account_id: '123',
+      connection_id: 'login',
+      author: org,
+      post_id: 'urn:li:ugcPost:800',
+      verified_at: Date.now(),
+    });
+  }
   // What LinkedIn answers now: the ad account's record names `reference`; the media is owned by `mediaOwner`.
   const live = {reference: o.reference === undefined ? org : o.reference, mediaOwner: o.mediaOwner ?? org};
-  let created;
+  let created,
+    edits = 0;
   const transport = new NativeTransport(
     async (input, init) => {
       const url = new URL(String(input)),
@@ -90,9 +107,25 @@ function fixture(o = {}) {
         });
       if (path === '/rest/posts' && method === 'POST') {
         created = JSON.parse(String(init.body));
+        known.set('urn:li:ugcPost:900', created);
         return new Response(null, {status: 201, headers: {'x-restli-id': 'urn:li:ugcPost:900'}});
       }
-      if (path.startsWith('/rest/posts/') && method === 'GET') return Response.json({...created, id: 'urn:li:ugcPost:900'});
+      const held = /^\/rest\/posts\/(urn:li:(?:ugcPost|share):\d+)$/.exec(path);
+      if (held && method === 'GET')
+        return known.has(held[1])
+          ? Response.json({...known.get(held[1]), id: held[1]})
+          : Response.json({status: 404, message: 'Not found'}, {status: 404});
+      if (held && method === 'POST') {
+        edits++;
+        Object.assign(known.get(held[1]), JSON.parse(String(init.body)).patch.$set);
+        return new Response(null, {status: 204});
+      }
+      if (held && method === 'DELETE') {
+        edits++;
+        known.delete(held[1]);
+        return new Response(null, {status: 204});
+      }
+      if (path === '/rest/adAccounts/123/creatives' && method === 'GET') return Response.json({elements: [], metadata: {}});
       if (path.startsWith('/rest/organizationalEntityCreateShareAuthorizations/'))
         return Response.json({status: {'com.linkedin.sharingauth.Denied': {}}});
       throw Error('Unexpected synthetic route ' + method + ' ' + path);
@@ -124,6 +157,12 @@ function fixture(o = {}) {
       {action: 'execute', review_id: r.review_id, idempotency_key: r.review_id, confirmed: true},
       actor,
     );
+  const edit = args =>
+    service.call(
+      'amcp_write',
+      {action: 'prepare', gateway, connection_id: 'login', arguments: {account_id: '123', api_version: '202609', ...args}},
+      actor,
+    );
   return {
     store,
     service,
@@ -131,6 +170,17 @@ function fixture(o = {}) {
     live,
     prepare,
     execute,
+    // Editing and deleting a post AMCP made (src/linkedin-dsc-edits.ts).
+    update: (urn, set) =>
+      edit({
+        action: 'linkedin_rest_posts_ugc_post_urn_post',
+        path_params: {ugc_post_urn: urn},
+        restli_method: 'PARTIAL_UPDATE',
+        payload: {patch: {$set: set}},
+      }),
+    remove: urn => edit({action: 'linkedin_rest_posts_post_urn_delete', path_params: {post_urn: urn}}),
+    held: urn => known.get(urn),
+    edits: () => edits,
     posts: () => calls.filter(c => c.method === 'POST' && c.path === '/rest/posts').length,
     created: () => created,
     verify: r => new WriteVerifier(store, registry, transport, service.credentials).verify(actor, r.review_id),
@@ -292,5 +342,79 @@ test('the shape check alone accepts a post with no author, and a person author i
     assert.equal(f.calls.length, 0, 'inspect makes no request');
   } finally {
     f.store.close();
+  }
+});
+
+test('a post made through the automatic path is edited and deleted without a binding, and the review reads the account’s record', async () => {
+  const f = fixture({retained: true});
+  try {
+    const u = await f.update('urn:li:ugcPost:800', {commentary: 'New text'});
+    assert.equal(u.success, true, JSON.stringify(u).slice(0, 600));
+    assert.ok(
+      f.calls.some(c => c.path === '/rest/adAccounts/123'),
+      'the account’s record was read for the review',
+    );
+    const e = await f.execute(u.data);
+    assert.equal(e.success, true, JSON.stringify(e).slice(0, 600));
+    assert.equal(f.held('urn:li:ugcPost:800').commentary, 'New text');
+    const d = await f.remove('urn:li:ugcPost:800');
+    assert.equal(d.success, true, JSON.stringify(d).slice(0, 600));
+    const x = await f.execute(d.data);
+    assert.equal(x.success, true, JSON.stringify(x).slice(0, 600));
+    assert.equal(f.held('urn:li:ugcPost:800'), undefined);
+    assert.equal(f.edits(), 2);
+  } finally {
+    f.store.close();
+  }
+});
+
+test('an edit or deletion is refused when the account’s record no longer names the post’s organization, at prepare and at execute', async () => {
+  const stale = fixture({retained: true, reference: 'urn:li:organization:600'});
+  try {
+    const r = await stale.update('urn:li:ugcPost:800', {commentary: 'New text'});
+    assertRefused(r, 'LINKEDIN_ORGANIZATION_BINDING_REQUIRED');
+    assert.match(r.error.message, /no longer names organization 500/);
+    assert.equal(stale.edits(), 0);
+  } finally {
+    stale.store.close();
+  }
+  const f = fixture({retained: true});
+  try {
+    const d = await f.remove('urn:li:ugcPost:800');
+    assert.equal(d.success, true, JSON.stringify(d).slice(0, 600));
+    f.live.reference = 'urn:li:organization:600';
+    assertRefused(await f.execute(d.data), 'LINKEDIN_ORGANIZATION_BINDING_REQUIRED');
+    assert.equal(f.edits(), 0);
+    assert.notEqual(f.held('urn:li:ugcPost:800'), undefined, 'the post was not deleted');
+  } finally {
+    f.store.close();
+  }
+});
+
+test('a post whose organization an administrator bound is edited as before, whatever the account’s record names', async () => {
+  const f = fixture({
+    retained: true,
+    groups: [],
+    reference: 'urn:li:organization:600',
+    bindings: [{accountId: '123', pathPrefix: '/rest/organizations/500'}],
+  });
+  try {
+    const u = await f.update('urn:li:ugcPost:800', {commentary: 'New text'});
+    assert.equal(u.success, true, JSON.stringify(u).slice(0, 600));
+    assert.ok(!f.calls.some(c => c.path === '/rest/adAccounts/123'), 'the binding is the proof: no record is read');
+    assert.equal((await f.execute(u.data)).success, true);
+    assert.equal(f.held('urn:li:ugcPost:800').commentary, 'New text');
+  } finally {
+    f.store.close();
+  }
+  // With neither a binding nor an attachment the post is refused saying what LinkedIn lacks, as a new post is.
+  const none = fixture({retained: true, groups: []});
+  try {
+    const r = await none.update('urn:li:ugcPost:800', {commentary: 'New text'});
+    assertRefused(r, 'LINKEDIN_ORGANIZATION_BINDING_REQUIRED');
+    assert.match(r.error.message, /Sync this LinkedIn login/);
+    assert.equal(none.edits(), 0);
+  } finally {
+    none.store.close();
   }
 });
