@@ -63,7 +63,7 @@ import type {CampaignPreflightContext, MutationResponse} from './provider-adapte
 // Wave 4c round 6 (w4c-arc6-tables): its rows of the shared tables.
 import {linkedinPrograms} from './linkedin-programs.js';
 // Wave 4c round 6 (w4c-arc6-workspace): its steps of the reviewed media upload.
-import {accountOrganizations, assertLinkedInOrganization} from './linkedin-posts.js';
+import {accountOrganizations, assertLinkedInOrganization, linkedinAccountOrganization} from './linkedin-posts.js';
 import {
   assertLinkedInResume,
   assertLinkedInWaiting,
@@ -530,6 +530,7 @@ export const linkedinHooks: ProviderHooks = Object.freeze({
   // (src/media-upload.ts).
   media: Object.freeze({
     assertOrganization: assertLinkedInOrganization,
+    organizationOf: linkedinAccountOrganization,
     transfer: linkedInTransfer,
     resumeReason: linkedInResumeReason,
     assertResume: assertLinkedInResume,

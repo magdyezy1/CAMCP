@@ -68,6 +68,18 @@ export {MEDIA_BATCH_MAX};
  * (src/linkedin-adapter.ts, ARC-01 phase B), read through the hooks registry when a step runs.
  */
 const linkedInMedia = (): MediaUploadHooks => providerHooks(providerById('linkedin')!.gateway)!.media!;
+/** The owners a LinkedIn video may have: an organization or a person, never a sponsored account. */
+const linkedinVideoOwner = /^urn:li:(?:organization|person):[A-Za-z0-9_-]+$/;
+/**
+ * A LinkedIn video that names no owner takes the organization the ad account's own record names (r25-auto-linkedin, owner
+ * 2026-12-01); this is what is left when AMCP holds none, saying what is missing and that a binding is the override.
+ */
+const linkedinVideoOwnerRequired =
+  'A LinkedIn video needs an organization or person as its owner (a sponsored account cannot own one), and none was named. AMCP uses the organization LinkedIn’s record of this ad account names once it has recorded it (Sync this LinkedIn login on the website); otherwise name owner_urn as an organization or person an administrator has bound to this account and login (the override).';
+/** The organization a video's owner was found as, with the read that proves it (`MediaUploadHooks.organizationOf`). */
+type FoundOwner = NonNullable<ReturnType<MediaUploadHooks['organizationOf']>>;
+/** What a review says of an owner AMCP found, in the form every automatic fill states it: what, and the read that proves it. */
+const foundOwnerNote = (o: FoundOwner) => 'Owner ' + o.name + ' (' + o.urn + '), found automatically: ' + o.proof + '.';
 /**
  * The API versions Meta's, Google Ads' and LinkedIn's media requests carry are their adapters' version facts, asked
  * through providerVersions (src/provider-hooks.ts, ARC-01 phase B) when a request is built: Meta's Graph prefix,
@@ -336,12 +348,14 @@ type StagedFit = FittedMedia & {staged?: boolean};
 /**
  * The checks every file a platform receives must pass, on its facts alone, so a plan's preflight can apply them to a
  * cached copy without reading or preparing it (MED-03 C): the planned SHA-256, MP4 for X and LinkedIn, only images as
- * DV360 ad assets, a LinkedIn video owner and the platform's image byte limit.
+ * DV360 ad assets, a LinkedIn video owner and the platform's image byte limit. `videoOwner`: the owner a LinkedIn video takes when
+ * the input names none (the organization the account's own record names, found by the caller).
  */
 function assertPlatformFile(
   input: JsonObject,
   file: {sha256: string; size: number; mime: string; kind: 'image' | 'video'},
   adAsset: boolean,
+  videoOwner?: string,
 ) {
   const imageLimit = mediaImageLimit(input.platform, adAsset),
     mp4Only = mp4OnlyPlatforms.includes(input.platform);
@@ -360,12 +374,9 @@ function assertPlatformFile(
   if (
     input.platform === 'linkedin' &&
     file.kind === 'video' &&
-    !/^urn:li:(?:organization|person):[A-Za-z0-9_-]+$/.test(input.owner_urn ?? '')
+    !linkedinVideoOwner.test(input.owner_urn ?? videoOwner ?? '')
   )
-    fail(
-      'LINKEDIN_VIDEO_OWNER_REQUIRED',
-      'Specify the organization/person owner and its administrator resource binding for this LinkedIn video.',
-    );
+    fail('LINKEDIN_VIDEO_OWNER_REQUIRED', linkedinVideoOwnerRequired);
   if (file.kind === 'image' && file.size > imageLimit)
     fail(
       'MEDIA_TOO_LARGE',
@@ -587,34 +598,42 @@ export class MediaUploadService {
     const r = await this.transport.request(p.read, access(), auth, undefined, {beforeAttempt: access});
     access();
     validateState(p.read, r);
+    // r25-auto-linkedin: an organization owner only the account's own record vouched for (no administrator's binding) must still
+    // be named by that record, read now: at prepare, and again at execute before anything is claimed or sent.
+    if (p.platform === 'linkedin' && p.owner_urn?.startsWith('urn:li:organization:'))
+      linkedInMedia().assertOrganization(current, p.account_id, p.owner_urn, this.store, r.data);
     return normalizeSnapshot(p.read, r.data);
   }
   private ownerScope(p: UploadPlan, c: Connection) {
-    if (
-      p.platform === 'linkedin' &&
-      p.kind === 'video' &&
-      !/^urn:li:(?:organization|person):[A-Za-z0-9_-]+$/.test(p.owner_urn ?? '')
-    )
-      fail(
-        'LINKEDIN_VIDEO_OWNER_REQUIRED',
-        'Prepare LinkedIn video with an explicit organization/person owner and its exact binding.',
-      );
+    if (p.platform === 'linkedin' && p.kind === 'video' && !linkedinVideoOwner.test(p.owner_urn ?? ''))
+      fail('LINKEDIN_VIDEO_OWNER_REQUIRED', linkedinVideoOwnerRequired);
+    // An organization owner is the organization check alone: an administrator's exact binding, or the one the account's own record
+    // names (r25-auto-linkedin, owner 2026-12-01). The path check asked the same binding a second time. A person, or another
+    // account, keeps the path check.
     if (p.owner_urn?.startsWith('urn:li:organization:'))
-      linkedInMedia().assertOrganization(c, p.account_id, p.owner_urn);
-    if (p.owner_urn && p.owner_urn !== 'urn:li:sponsoredAccount:' + p.account_id) {
+      linkedInMedia().assertOrganization(c, p.account_id, p.owner_urn, this.store);
+    else if (p.owner_urn && p.owner_urn !== 'urn:li:sponsoredAccount:' + p.account_id) {
       const [, kind, id] = /^urn:li:([^:]+):(.+)$/.exec(p.owner_urn)!;
       new ScopeGuard(this.registry, this.store).authorize(
-        {
-          ...p.read,
-          path:
-            '/rest/' +
-            (kind === 'organization' ? 'organizations' : kind === 'person' ? 'people' : 'adAccounts') +
-            '/' +
-            id,
-        },
+        {...p.read, path: '/rest/' + (kind === 'person' ? 'people' : 'adAccounts') + '/' + id},
         c,
       );
     }
+  }
+  /**
+   * The owner a LinkedIn video takes when its call names none: the organization the ad account's own record names, when the
+   * login's attachments hold exactly one (r25-auto-linkedin, owner 2026-12-01). The review says it was found automatically, and
+   * its state read must still find the record naming it (`state`). An image keeps its default (the sponsored account), and a
+   * person owner stays a human choice.
+   */
+  private videoOwner(actor: Actor, input: JsonObject) {
+    if (input.platform !== 'linkedin' || input.owner_urn !== undefined) return undefined;
+    const account = normalizeAccount(input.platform + '_native_action', input.account_id);
+    return linkedInMedia().organizationOf(
+      this.access(actor, input.platform, account, input.connection_id),
+      account,
+      this.store,
+    );
   }
   /** The one file a call names: an upload (source_id), a public link (source_url), a variant or a Drive file. */
   private async source(input: JsonObject, actor: Actor, stageId: string) {
@@ -738,7 +757,14 @@ export class MediaUploadService {
     actor: Actor,
     fits = new Map<string, Promise<StagedFit>>(),
     stageFits = false,
-  ): Promise<{file: F; transform?: ReviewedTransform; width?: number; height?: number; fit_staged?: boolean}> {
+  ): Promise<{
+    file: F;
+    transform?: ReviewedTransform;
+    width?: number;
+    height?: number;
+    fit_staged?: boolean;
+    owner?: FoundOwner;
+  }> {
     const imageLimit = mediaImageLimit(input.platform, adAsset),
       mp4Only = mp4OnlyPlatforms.includes(input.platform);
     let file = source,
@@ -810,12 +836,14 @@ export class MediaUploadService {
         actual_mime: file.mime,
         actual_size: file.bytes.length,
       });
+    const owner = file.kind === 'video' ? this.videoOwner(actor, input) : undefined;
     assertPlatformFile(
       input,
       {sha256: sha256(file.bytes), size: file.bytes.length, mime: file.mime, kind: file.kind},
       adAsset,
+      owner?.urn,
     );
-    return {file, transform, ...size, ...(staged ? {fit_staged: true} : {})};
+    return {file, transform, ...size, ...(staged ? {fit_staged: true} : {}), ...(owner ? {owner} : {})};
   }
   /** When a fitted copy of `source` must lapse: with the original's own staging; a retained original has none. */
   private fitDeadline(actor: Actor, source: FitSource): number | undefined {
@@ -900,8 +928,8 @@ export class MediaUploadService {
           typeof d.owner_urn === 'string' &&
           d.owner_urn.startsWith('urn:li:organization:')
         )
-          linkedInMedia().assertOrganization(c, account, d.owner_urn);
-        const {file, transform, width, height, fit_staged} = await this.platformFile(
+          linkedInMedia().assertOrganization(c, account, d.owner_urn, this.store);
+        const {file, transform, width, height, fit_staged, owner} = await this.platformFile(
             {...d, fit_to_platform: input.fit_to_platform},
             source,
             d.dv360_target === 'ad_asset',
@@ -916,7 +944,7 @@ export class MediaUploadService {
             connection_id: c.id,
             sha256: digest,
             ...(d.dv360_target === 'ad_asset' ? {dv360_target: 'ad_asset' as const} : {}),
-            ...(typeof d.owner_urn === 'string' ? {owner_urn: d.owner_urn} : {}),
+            ...(typeof d.owner_urn === 'string' ? {owner_urn: d.owner_urn} : owner ? {owner_urn: owner.urn} : {}),
           }),
           plannedWidth = width ?? source.record.width ?? null,
           plannedHeight = height ?? source.record.height ?? null,
@@ -948,6 +976,7 @@ export class MediaUploadService {
           ...(placementCheck ? {placement_check: placementCheck} : {}),
           transform: transform ?? null,
           ...(fit_staged ? {fit_staged: true} : {}),
+          ...(owner ? {owner_urn: owner.urn, owner_found_automatically: foundOwnerNote(owner)} : {}),
           // This exact file is already in the account: prepare with reuse_existing:true reuses it after a fresh
           // availability check instead of uploading it again (MED-03 D).
           existing_receipts: receipts.slice(0, 5).map(a => ({
@@ -1010,7 +1039,7 @@ export class MediaUploadService {
       typeof input.owner_urn === 'string' &&
       input.owner_urn.startsWith('urn:li:organization:')
     )
-      linkedInMedia().assertOrganization(c, account, input.owner_urn);
+      linkedInMedia().assertOrganization(c, account, input.owner_urn, this.store);
     const record = this.sources.describe(actor, input.source_id);
     let file: {sha256: string; size: number; mime: string; kind: 'image' | 'video'} = {
         sha256: record.sha256,
@@ -1035,7 +1064,7 @@ export class MediaUploadService {
         // A plan that found the original already fitting kept no copy: its expected file is the original itself.
       } else if (input.expected_sha256 !== record.sha256) return undefined;
     }
-    assertPlatformFile(input, file, adAsset);
+    assertPlatformFile(input, file, adAsset, file.kind === 'video' ? this.videoOwner(actor, input)?.urn : undefined);
     return {
       sha256: file.sha256,
       size_bytes: file.size,
@@ -1825,16 +1854,13 @@ export class MediaUploadService {
       typeof input.owner_urn === 'string' &&
       input.owner_urn.startsWith('urn:li:organization:')
     )
-      linkedInMedia().assertOrganization(c, account, input.owner_urn);
+      linkedInMedia().assertOrganization(c, account, input.owner_urn, this.store);
     if (
       input.platform === 'linkedin' &&
       input.media_type === 'video' &&
-      !/^urn:li:(?:organization|person):[A-Za-z0-9_-]+$/.test(input.owner_urn ?? '')
+      !linkedinVideoOwner.test(input.owner_urn ?? this.videoOwner(actor, input)?.urn ?? '')
     )
-      fail(
-        'LINKEDIN_VIDEO_OWNER_REQUIRED',
-        'LinkedIn video upload requires an explicitly bound organization or person owner; a sponsoredAccount URN is not a video owner.',
-      );
+      fail('LINKEDIN_VIDEO_OWNER_REQUIRED', linkedinVideoOwnerRequired);
     if (
       input.name !== undefined &&
       (typeof input.name !== 'string' ||
@@ -1884,7 +1910,7 @@ export class MediaUploadService {
       batch ? {bytes: this.admissionSize(actor, input) ?? MAX_MEDIA_BYTES} : undefined,
     );
     try {
-      const {file, transform} = await this.platformFile(
+      const {file, transform, owner: found} = await this.platformFile(
         input,
         await this.source(input, actor, reviewId),
         adAsset,
@@ -1930,28 +1956,24 @@ export class MediaUploadService {
         p.read = {...p.read, path: '/v1/media/' + p.existing_media_id};
         new ScopeGuard(this.registry, this.store).authorize(p.read, c);
       }
-      if (input.owner_urn !== undefined) {
+      // A video that named no owner takes the organization the account's own record names (`found`, r25-auto-linkedin).
+      const ownerUrn = input.owner_urn ?? found?.urn;
+      if (ownerUrn !== undefined) {
         if (
           p.platform !== 'linkedin' ||
-          typeof input.owner_urn !== 'string' ||
-          !/^urn:li:(?:sponsoredAccount|organization|person):[A-Za-z0-9_-]+$/.test(input.owner_urn)
+          typeof ownerUrn !== 'string' ||
+          !/^urn:li:(?:sponsoredAccount|organization|person):[A-Za-z0-9_-]+$/.test(ownerUrn)
         )
           fail('INVALID_ARGUMENT', 'owner_urn requires a LinkedIn account, organization or person URN.');
-        if (input.owner_urn !== 'urn:li:sponsoredAccount:' + account) {
-          const [, kind, owner] = /^urn:li:([^:]+):(.+)$/.exec(input.owner_urn)!;
+        // An organization owner was checked above, and the state read checks it again; a person, or another account, takes the path check.
+        if (ownerUrn !== 'urn:li:sponsoredAccount:' + account && !ownerUrn.startsWith('urn:li:organization:')) {
+          const [, kind, owner] = /^urn:li:([^:]+):(.+)$/.exec(ownerUrn)!;
           new ScopeGuard(this.registry, this.store).authorize(
-            {
-              ...p.read,
-              path:
-                '/rest/' +
-                (kind === 'organization' ? 'organizations' : kind === 'person' ? 'people' : 'adAccounts') +
-                '/' +
-                owner,
-            },
+            {...p.read, path: '/rest/' + (kind === 'person' ? 'people' : 'adAccounts') + '/' + owner},
             c,
           );
         }
-        p.owner_urn = input.owner_urn;
+        p.owner_urn = ownerUrn;
       }
       if (p.platform === 'dv360' && Buffer.byteLength(p.filename) > 240)
         fail('INVALID_ARGUMENT', 'DV360 filenames must fit in 240 UTF-8 bytes.');
@@ -1995,6 +2017,7 @@ export class MediaUploadService {
         state_hash: stateHash,
         fingerprint,
         matching_assets: matches.map(a => ({asset_id: a.id, media_id: a.media_id, sha256: a.sha256})),
+        ...(found ? {owner_found_automatically: foundOwnerNote(found)} : {}),
         confirmation_required: this.asksConfirmed(actor, p),
         steps: [
           'Upload the reviewed file to ' + p.platform,

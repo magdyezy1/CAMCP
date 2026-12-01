@@ -61,7 +61,7 @@ export function mediaDiscovery(gateway?: string, profile: ContractProfile = 'leg
       'Private files require drive_connection_id and a selected Drive file; folders are not imported',
       'Provider dimensions, duration, codecs, permissions and app approvals still apply',
       'Google videos create UNLISTED videos on the account Google-managed YouTube channel',
-      'LinkedIn organization/person owners require an exact administrator resource binding',
+      'A LinkedIn video takes the organization the ad account’s own record names; another organization or a person owner requires an exact administrator resource binding',
       'DV360 uploads creative assets by default; dv360_target ad_asset uploads a Demand Gen image ad asset (up to 5120 KB), which the API cannot read back',
       'Binary upload APIs for other catalog providers are not implemented',
     ],

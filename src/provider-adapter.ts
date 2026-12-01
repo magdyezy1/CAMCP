@@ -2310,8 +2310,18 @@ export interface MediaTransferBinding {
  * named the provider's modules; it keeps every other step, check and refusal of its own.
  */
 export interface MediaUploadHooks {
-  /** Refuses an organization owner that is not bound to the selected account and connection. */
-  assertOrganization(connection: Connection, account: string, owner: string): void;
+  /**
+   * Refuses an organization owner that is neither bound to the selected account and connection nor the one the account's own record
+   * names (r25-auto-linkedin: its attached organization, found in `store`). `record`: the account's record read now, which an owner
+   * only that record vouched for must still be named by; a state read passes it, at prepare and at execute.
+   */
+  assertOrganization(connection: Connection, account: string, owner: string, store?: Store, record?: unknown): void;
+  /** The organization the selected account's own record names: the owner a video takes when it names none (one candidate or none). */
+  organizationOf(
+    connection: Connection,
+    account: string,
+    store: Store,
+  ): {urn: string; name: string; proof: string} | undefined;
   /** The encrypted receipt of a new resumable video transfer, derived on the server, never taken from MCP arguments. */
   transfer(
     binding: MediaTransferBinding,
