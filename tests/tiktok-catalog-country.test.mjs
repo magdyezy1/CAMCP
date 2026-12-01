@@ -175,7 +175,8 @@ test('a country that is not the region is refused at inspect and at prepare, nam
       const r = await f.prepare('tiktok_catalog_create', bad);
       assertRefused(r, 'INVALID_TIKTOK_CATALOG', {
         writes: f.writes,
-        message: /catalog_conf\.country must equal catalog_conf\.region_code.*Set the region in catalog_conf\.region_code/,
+        message:
+          /catalog_conf\.country must equal catalog_conf\.region_code.*Set the region in catalog_conf\.region_code/,
       });
       assert.equal(r.error.details.field, 'catalog_conf.country');
     }
@@ -232,11 +233,9 @@ test('the pre-check, the currency fill and the duplicate-name check go on readin
       message: /does not list currency USD for region SA/,
     });
     assert.equal(currency.error.details.field, 'catalog_conf.currency');
-    assertRefused(
-      await f.prepare('tiktok_catalog_create', {...typed, name: 'STORE catalog'}),
-      'CONFIGURATION_EXISTS',
-      {writes: f.writes},
-    );
+    assertRefused(await f.prepare('tiktok_catalog_create', {...typed, name: 'STORE catalog'}), 'CONFIGURATION_EXISTS', {
+      writes: f.writes,
+    });
     assert.deepEqual(f.sent, []);
   } finally {
     f.close();
@@ -296,7 +295,10 @@ test('catalog_conf.channel PARTNER and CLIENT are admitted, shown and sent as gi
       assert.deepEqual(p.data.request.body, sent);
       // The review shows it, and says it is as permanent as the region and the currency.
       assert.equal(p.data.creative_impact.channel, channel);
-      assert.match(p.data.creative_impact.effect, /Its region and currency, and its channel, cannot be changed afterwards\./);
+      assert.match(
+        p.data.creative_impact.effect,
+        /Its region and currency, and its channel, cannot be changed afterwards\./,
+      );
       ok(await f.execute(p));
       assert.deepEqual(f.sent, [{path: CREATE, body: sent}]);
     } finally {
@@ -325,7 +327,10 @@ test('any other channel is refused, and so is a channel outside catalog_conf, wi
       assert.equal(i.data.review_contract_supported, false, JSON.stringify(channel));
       assert.equal(i.data.error.code, 'INVALID_TIKTOK_CATALOG');
       const r = await f.prepare('tiktok_catalog_create', bad);
-      assertRefused(r, 'INVALID_TIKTOK_CATALOG', {writes: f.writes, message: /catalog_conf\.channel must be PARTNER or CLIENT/});
+      assertRefused(r, 'INVALID_TIKTOK_CATALOG', {
+        writes: f.writes,
+        message: /catalog_conf\.channel must be PARTNER or CLIENT/,
+      });
       assert.equal(r.error.details.field, 'catalog_conf.channel', JSON.stringify(channel));
     }
     // A top-level channel is no field of the request, as before; the message says where the page puts it.
@@ -371,7 +376,10 @@ test('the review lists country beside region_code and says in one AMCP sentence 
     // The summary's row of what the request sets holds the whole catalog_conf, so the country is listed there too.
     const row = p.data.summary.changes.find(r => r.field === 'catalog_conf');
     assert.deepEqual(JSON.parse(row.new), wire.catalog_conf);
-    assert.equal(p.data.summary.authority, 'The exact native request below is what is sent; this line only summarizes it.');
+    assert.equal(
+      p.data.summary.authority,
+      'The exact native request below is what is sent; this line only summarizes it.',
+    );
   } finally {
     f.close();
   }
