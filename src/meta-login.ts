@@ -56,7 +56,12 @@ function formsOf(c: DiscoveryContext, pageId: string): Promise<JsonObject[]> {
   if (!rows) {
     if (memo.size >= leadFormPageLimit)
       return Promise.reject(
-        new MirrorError('ASSET_SYNC_LIMIT', 'This login promotes more Pages than one run reads the lead forms of.', {}, 409),
+        new MirrorError(
+          'ASSET_SYNC_LIMIT',
+          'This login promotes more Pages than one run reads the lead forms of.',
+          {},
+          409,
+        ),
       );
     rows = c.pages(metaPrefix + pageId + '/leadgen_forms', {fields: 'id,name,status', limit: 100}, d => d.data);
     memo.set(pageId, rows);

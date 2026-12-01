@@ -273,8 +273,15 @@ export function metaCreativeImpact(plan: CompiledRequest, state: unknown[] = [])
                 : ' is listed for this ad account; Meta did not return the Page’s Instagram link.'),
           }
         : {}),
-      // An identity the review took from the ad account's own list because the request left it out (r25-auto-meta-snap).
-      ...(metaIdentityFound.has(plan) ? {identity_found_automatically: metaIdentityFound.get(plan)} : {}),
+      // An identity or lead form the review took from the ad account's own list or attachments because the request left it out
+      // (r25-auto-meta-snap): each as AMCP's sentence, naming the ID only, and for a lead form what that makes of the ad.
+      ...(metaIdentityFound.has(plan) ? {found_automatically: metaIdentityFound.get(plan)} : {}),
+      ...(metaIdentityFound.get(plan)?.some(sentence => sentence.startsWith('Lead form '))
+        ? {
+            lead_form_effect:
+              'The call to action named no form, so AMCP gave it this Page’s one lead form: the ad opens that form on Facebook instead of sending people to the link. Name a form yourself, or give the call to action a link (value.link), to change this.',
+          }
+        : {}),
       // sponsorship_info shows another brand on the ad: the review says whose (r25-meta-creative-coverage addendum).
       ...(sponsor ? {sponsor: 'Sponsor shown on the ad: ' + sponsor} : {}),
       // image_template_id: no read of a template exists; Meta itself refuses one that is not the product set's catalog's.
@@ -371,9 +378,10 @@ export function metaCreativeFeaturesObserved(expected: JsonObject, actual: unkno
 // module imports no Meta module; Meta's write shape and preflight call it.
 const numeric = (v: unknown) => typeof v === 'string' && /^[1-9][0-9]*$/.test(v);
 /**
- * The identities a creative's review filled in from the ad account's own lists (r25-auto-meta-snap): the sentences the review shows
- * ("<label> <id>, found automatically: <the read>"), kept by the plan object of that prepare and never in the review's state, which
- * is read again at execute with the identity already in the request and must be the same.
+ * The identities and the lead form a creative's review filled in from the ad account's own lists and attachments (r25-auto-meta-snap): the
+ * sentences the review shows ("<label> <id>, found automatically: <the read>", the ID only: a name is the platform's text), kept by the plan
+ * object of that prepare and never in the review's state, which is read again at execute with the value already in the request and must
+ * be the same.
  */
 export const metaIdentityFound = new WeakMap<object, string[]>();
 /**

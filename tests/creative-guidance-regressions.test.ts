@@ -86,7 +86,7 @@ test('Meta existing Instagram creative uses Instagram identity without a fabrica
       actor,
     );
     assert.equal(filled.success, true, JSON.stringify(filled));
-    assert.match(filled.data.creative_impact.identity_found_automatically[0], /^Instagram account \(888\), found automatically/);
+    assert.match(filled.data.creative_impact.found_automatically[0], /^Instagram account 888, found automatically/);
     assert.equal(writes, 1);
   } finally {
     store.close();

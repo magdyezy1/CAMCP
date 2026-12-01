@@ -382,7 +382,10 @@ export const snapchatHooks: ProviderHooks = Object.freeze({
     // read the account, so the path holds a name for it that the review replaces with the organization the account read returns, before the
     // review is fingerprinted (src/snapchat-catalogs.ts); a write that names its organization is as it was.
     pathValues(values: JsonObject, _route: string, action: string) {
-      if (snapCatalogWriteActions.includes(action) && (values.organization_id === undefined || values.organization_id === null || values.organization_id === ''))
+      if (
+        snapCatalogWriteActions.includes(action) &&
+        (values.organization_id === undefined || values.organization_id === null || values.organization_id === '')
+      )
         values.organization_id = snapOwnOrganization;
     },
   }),

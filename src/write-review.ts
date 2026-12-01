@@ -121,6 +121,7 @@ import {storedAccountOf} from './account-metadata.js';
 // named the provider before; the review imports no provider module.
 import {providerHooks} from './provider-hooks.js';
 import {providerById} from './provider-adapters.js';
+import {attachedCandidates} from './attached-candidates.js';
 import type {WriteReviewHooks} from './provider-adapter.js';
 
 /**
@@ -1199,6 +1200,28 @@ export class WriteReviewService {
     if (ended)
       liftSupersede(this.store, actor.tenantId, id, ended.replacement, ended.why, () => this.requeueCheck(actor, id));
   }
+  /**
+   * The request completed from the account's stored attachments, before its identity is computed (r25-auto-meta-snap, the lead's decision M3):
+   * a provider that declares `ownState.complete` fills what the request leaves out and exactly one proven attachment of the account settles (a
+   * lead ad's one lead form), through the resolver (src/attached-candidates.ts) as this actor sees the account. It reads and sends nothing, and
+   * it only chooses: the review's own state read of the provider still proves the value, at prepare and at execute, and refuses what the
+   * provider no longer lists. A connection that cannot be resolved here is left to `access`, which refuses it in its own words.
+   */
+  private completeFromAttachments(actor: Actor, plan: CompiledRequest, connectionId?: string): void {
+    const complete = reviewHooks(plan.gateway)?.ownState?.complete;
+    if (!complete || !plan.accountId) return;
+    let login: Connection;
+    try {
+      login = this.store.resolveConnection(actor, plan.gateway, plan.accountId, connectionId);
+    } catch {
+      return;
+    }
+    const connection = login.id,
+      account = String(plan.accountId);
+    complete(plan, (kind, options) =>
+      attachedCandidates(this.store, actor, {connection_id: connection, account_id: account, kind, ...options}),
+    );
+  }
   /** prepare and inspect: the reviewed request, its current state and what executing it needs, frozen as a review. */
   private async prepareReview({input, actor, evidence, origin}: ReviewPreparation): Promise<unknown> {
     if (
@@ -1350,6 +1373,9 @@ export class WriteReviewService {
         };
       }
     }
+    // What the account's stored attachments settle in the request (a lead ad's one lead form) is part of the request as sent: it goes in
+    // before the identity below, so that a typed value and a found one are one request to the guard against creating twice.
+    this.completeFromAttachments(actor, plan, input.connection_id ?? nativeArgs.connection_id);
     // The caller's request, as sent, before anything could change its body (a provider's deduplication key, the `dedupeBody` below):
     // the guard against creating twice compares the identity stored with each review, never the body of a stored plan
     // (R2.5 M2, lead re-review 2, merge join 4). It is computed here, before `dedupeBody` sets `plan.body`, and stored as

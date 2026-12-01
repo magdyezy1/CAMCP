@@ -63,7 +63,7 @@ import {
 import {metaWriteShapeBefore} from './meta-write-shape.js';
 import type {ReviewStateContext} from './provider-adapter.js';
 import {metaAdSetAudienceChoice} from './meta-contracts.js';
-import {metaCreativeCreate, metaCreativeState} from './meta-creative-state.js';
+import {metaCreativeComplete, metaCreativeCreate, metaCreativeState} from './meta-creative-state.js';
 import {metaOwnBusiness, metaStudyCreateAction} from './meta-split-tests.js';
 import {metaOperation, metaStateReads} from './meta-state-reads.js';
 import {metaCreativeImpact} from './meta-creative-features.js';
@@ -603,6 +603,8 @@ export const metaHooks: ProviderHooks = Object.freeze({
       state: async (plan: CompiledRequest, {store, transport, credentials, actor, access}: ReviewStateContext) => ({
         creative_source: await metaCreativeState(plan, store, transport, credentials, actor, access),
       }),
+      // A lead ad's one lead form, from the account's stored attachments, before the request's identity (r25-auto-meta-snap, M3).
+      complete: metaCreativeComplete,
     }),
     parentChecks: metaAdSetAudienceChoice,
     // A creative's shop destination and creative feature choices (src/write-impact.ts).

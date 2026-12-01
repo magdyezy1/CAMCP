@@ -181,13 +181,16 @@ test('Meta campaign → adset → Drive image → creative → paused ad shares 
         arguments: {
           action: 'meta_creative_create',
           account_id: '123',
-          payload: {name: 'No Page named', object_story_spec: {link_data: {image_hash: 'imagehash123', link: 'https://example.com/product'}}},
+          payload: {
+            name: 'No Page named',
+            object_story_spec: {link_data: {image_hash: 'imagehash123', link: 'https://example.com/product'}},
+          },
         },
       },
       actor,
     );
     assert.equal(filled.success, true, JSON.stringify(filled));
-    assert.equal(filled.data.creative_impact.identity_found_automatically.length, 1);
+    assert.equal(filled.data.creative_impact.found_automatically.length, 1);
     // This is a connection-level gate, never a separate ad-only permission.
     store.putConnection(admin, {...connection, writeAccounts: []}, {accessToken: 'synthetic'});
     for (const action of [

@@ -6,7 +6,7 @@ import type {NativeTransport} from './transport.js';
 import type {CredentialProvider} from './auth.js';
 import type {Actor, CompiledRequest, Connection, JsonObject} from './types.js';
 import {loginStamp} from './connection-authority.js';
-import {choiceRefusal, foundAutomatically} from './attached-candidates.js';
+import {attachedCandidates, choiceRefusal, foundAutomatically, type AttachedFor} from './attached-candidates.js';
 import {metaIdentityFound} from './meta-creative-features.js';
 import {metaAppStoreKeys, metaCreativeAssetIds} from './meta-creative-assets.js';
 import {
@@ -23,6 +23,69 @@ const object = (v: unknown): v is JsonObject => !!v && typeof v === 'object' && 
 const numeric = (v: unknown): v is string => typeof v === 'string' && /^[1-9][0-9]{0,39}$/.test(v);
 export const metaCreativeCreate = (p: CompiledRequest) =>
   p.gateway === 'meta_native_action' && p.method === 'POST' && /^\/v[^/]+\/act_[0-9]+\/adcreatives$/.test(p.path);
+/**
+ * The call-to-action types of a lead ad that names its form: Meta's lead-form types as this code base knows them (UNVERIFIED against Meta's
+ * documentation, which could not be fetched on 2026-12-01). LEARN_MORE, SHOP_NOW and the other types a website ad uses are not here.
+ */
+const leadFormCtaTypes = ['SIGN_UP', 'SUBSCRIBE', 'APPLY_NOW', 'GET_QUOTE', 'CONTACT_US'];
+/** A call to action that asks for a lead form without naming one: a lead-form type whose value is absent or empty (no link, app, store or product). */
+const asksForLeadForm = (cta: unknown) =>
+  object(cta) &&
+  leadFormCtaTypes.includes(String(cta.type)) &&
+  (cta.value === undefined || (object(cta.value) && Object.keys(cta.value).length === 0));
+/**
+ * A lead ad's one lead form (r25-auto-meta-snap, the lead's decision M3 of 2026-12-01): a Page story whose call to action asks for a lead form
+ * without naming one takes the one form attached to its Page under this ad account, chosen from the account's stored attachments through the
+ * resolver (src/attached-candidates.ts), as the Page and the Instagram account are chosen. "Asks for a form" is the call to action of the story's
+ * link_data or video_data being a lead-form type with no value: one that names a destination (value.link, an app, a store, a product) is a
+ * website or app ad and is never given a form, and neither is a type a website ad uses. None attached, several, an archived one or an unproven
+ * list leave the creative as it is: no form, as before. The form is only chosen here: the review's own read of the Page's leadgen_forms
+ * (metaCreativeAssetState) proves it at prepare and at execute and refuses a form the Page does not list. It replaces the body with new objects
+ * (the caller's own are never changed) and answers the sentence the review shows, naming the form's ID only (the name is the platform's text).
+ */
+export function metaLeadFormFill(p: CompiledRequest, attached: AttachedFor): string | undefined {
+  const body = object(p.body) ? p.body : undefined,
+    story = body && object(body.object_story_spec) ? body.object_story_spec : undefined,
+    page = story?.page_id;
+  if (
+    !body ||
+    !story ||
+    !numeric(page) ||
+    body.object_story_id !== undefined ||
+    body.source_instagram_media_id !== undefined
+  )
+    return undefined;
+  const holders = ['link_data', 'video_data'].filter(
+    key => object(story[key]) && asksForLeadForm(story[key].call_to_action),
+  );
+  if (holders.length !== 1) return undefined;
+  const key = holders[0]!,
+    found = attached('lead_forms', {container: page, exclude_status: ['ARCHIVED', 'DELETED']}),
+    form = found.state === 'read' && found.candidates.length === 1 ? found.candidates[0] : undefined;
+  if (!form || !numeric(form.id)) return undefined;
+  const holder = story[key] as JsonObject,
+    cta = holder.call_to_action as JsonObject;
+  p.body = {
+    ...body,
+    object_story_spec: {
+      ...story,
+      [key]: {
+        ...holder,
+        call_to_action: {...cta, value: {...(object(cta.value) ? cta.value : {}), lead_gen_form_id: form.id}},
+      },
+    },
+  };
+  return foundAutomatically('Lead form', form);
+}
+/**
+ * The creative's part of the completion the review makes before it computes the request's identity (`ownState.complete`): a lead ad's one
+ * lead form, when the Page is named. The sentence joins the identities the review found, for the review to show.
+ */
+export function metaCreativeComplete(p: CompiledRequest, attached: AttachedFor): void {
+  if (!metaCreativeCreate(p)) return;
+  const form = metaLeadFormFill(p, attached);
+  if (form) metaIdentityFound.set(p, [...new Set([...(metaIdentityFound.get(p) ?? []), form])]);
+}
 export function metaCreativeIdentityReads(p: CompiledRequest) {
   const b = p.body as JsonObject,
     s = b.object_story_spec ?? {},
@@ -175,10 +238,10 @@ export async function metaCreativeState(
   const pages = await list(entries[0]!);
   // An identity the creative needs and leaves out is the one the ad account lists, when it lists exactly one (r25-auto-meta-snap, the
   // one-candidate rule of r25-auto, owner 2026-12-01): the Page of a new Page story, and the Instagram account of an Instagram post. The
-  // list just read is the proof and the chooser, and the value goes into the request, so the review's fingerprint, the request it shows and
-  // execute all hold it: execute finds it named and proves it again as it proves a typed one. Several refuse with the choice (each with
-  // the call that sends it), none refuses saying what Meta lists. Nothing is sent. An optional identity is never added: a creative
-  // that names no Instagram account is a choice about where the ad runs.
+  // list just read is the proof and the chooser, and the value goes into the request (as new objects: the caller's own are never changed),
+  // so the review's fingerprint, the request it shows and execute all hold it: execute finds it named and proves it again as it proves a
+  // typed one. Several refuse with the choice (each with the call that sends it), none refuses saying what Meta lists. Nothing is sent.
+  // An optional identity is never added: a creative that names no Instagram account is a choice about where the ad runs.
   const found: string[] = [],
     edgePath = (edge: string) => p.path.replace(/adcreatives$/, edge),
     choose = (field: 'page' | 'instagram') => (id: string) => ({
@@ -193,9 +256,24 @@ export async function metaCreativeState(
           payload: field === 'page' ? {...b, object_story_spec: {...s, page_id: id}} : {...b, instagram_user_id: id},
         },
       },
-    });
-  let accounts: JsonObject[] | undefined;
-  if (!page && object(b.object_story_spec) && Object.keys(s).length && !b.object_story_id && !b.source_instagram_media_id) {
+    }),
+    // What the account's stored attachments hold, as this actor sees the account (src/attached-candidates.ts).
+    attached: AttachedFor = (kind, options) =>
+      attachedCandidates(store, actor, {
+        connection_id: connection.id,
+        account_id: String(p.accountId),
+        kind,
+        ...options,
+      });
+  let accounts: JsonObject[] | undefined,
+    pageFilled = false;
+  if (
+    !page &&
+    object(b.object_story_spec) &&
+    Object.keys(s).length &&
+    !b.object_story_id &&
+    !b.source_instagram_media_id
+  ) {
     page = onlyRow(
       pages,
       {
@@ -206,7 +284,8 @@ export async function metaCreativeState(
       },
       choose('page'),
     );
-    s.page_id = page;
+    p.body = {...b, object_story_spec: {...s, page_id: page}};
+    pageFilled = true;
     found.push(foundAutomatically('Facebook Page', {id: page, proof: edgePath('promote_pages')}));
   }
   if (!ig && b.source_instagram_media_id) {
@@ -221,10 +300,16 @@ export async function metaCreativeState(
       },
       choose('instagram'),
     );
-    b.instagram_user_id = ig;
+    p.body = {...(p.body as JsonObject), instagram_user_id: ig};
     found.push(foundAutomatically('Instagram account', {id: ig, proof: edgePath('instagram_accounts')}));
   }
-  if (found.length) metaIdentityFound.set(p, found);
+  // The Page just taken from the ad account's own list: its one attached lead form too, for a call to action that asks for one, as when the
+  // request named the Page (that case is settled before the review's identity is computed: metaCreativeComplete).
+  if (pageFilled) {
+    const form = metaLeadFormFill(p, attached);
+    if (form) found.push(form);
+  }
+  if (found.length) metaIdentityFound.set(p, [...new Set([...(metaIdentityFound.get(p) ?? []), ...found])]);
   if (!page && ig) {
     const linked = pages.filter(row => row.instagram_business_account?.id === ig);
     if (linked.length !== 1)
@@ -466,7 +551,18 @@ async function metaCreativeAssetState(
       pathsOf('form', forms),
     );
     const absent = forms.filter(id => !rows.some(row => row.id === id));
-    if (absent.length) throw missing('Meta lead form', absent, pathsOf('form', absent));
+    if (absent.length) {
+      // The refusal lists the forms this Page does list, by ID only (r25-auto-meta-snap, the lead's decision M3): a form the stored
+      // attachments gave that the Page no longer lists is refused here, and the form to name is one of these.
+      const refusal = missing('Meta lead form', absent, pathsOf('form', absent));
+      throw new MirrorError(
+        refusal.code,
+        refusal.message,
+        {...refusal.details, page_form_ids: rows.slice(0, 20).map(row => String(row.id))},
+        refusal.status,
+        refusal.retryable,
+      );
+    }
     state.lead_form_ids = [...forms].sort();
   }
   if (elements.length) {

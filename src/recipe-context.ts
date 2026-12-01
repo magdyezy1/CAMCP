@@ -219,9 +219,10 @@ export function recipeContext(
   // bindings (SEC-08): before, every login's Pages were offered, mixing clients. A Page the platform lists for an account is attached to
   // it (a parent and a proof), and is suggested for the accounts the recipe targets, to a member limited to a client access set too
   // (r25-auto-meta-snap, owner 2026-12-01); a login-level row with no parent or no proof (a tab sync's inventory) is never theirs.
-  const pageKind = facts?.attached?.page_id?.kind,
+  // A recipe whose provider declares no Page input keeps the legacy kind (`pages`), as it always listed them.
+  const pageKind = facts?.attached?.page_id?.kind ?? 'pages',
     limited = actor.accessSetId !== undefined,
-    pageLogins = new Set(pageKind === undefined ? [] : targets.map(t => t.connection_id));
+    pageLogins = new Set(targets.map(t => t.connection_id));
   // Connected accounts the selected playbook's bindings leave out (CMP-06), so an empty account list can say why. It is the playbook's count
   // alone: an account a filter left out is not one the playbook left out (AMCP-06).
   const connected = logins.reduce((count, c) => count + c.accounts.length, 0);
@@ -451,7 +452,8 @@ export function applyPlaybookConventions(
  * The inputs a brief leaves out that the account's attachments supply (r25-auto-meta-snap; the one-candidate rule of r25-auto, owner
  * 2026-12-01: "i shouldn't ask my users to input every single ID"). For each input the recipe's provider marks `fill`: a value the
  * brief gives, even a wrong one, is untouched. With none given, exactly one candidate that the last read of the account listed whole
- * is filled and said so ("<label> <name> (<id>), found automatically: <the read>"); several refuse with the provider's own
+ * is filled and said so ("<label> <id>, found automatically: <the read>"; the ID only, the name stays in a field marked as provider
+ * text); several refuse with the provider's own
  * `<PROVIDER>_<KIND>_CHOICE_REQUIRED`, listing only those candidates, each with the call that sends it (`options.next_call`); none
  * leaves the input missing, and what is lacking is said plainly (`not_attached`). It needs the account the brief names. A stored
  * attachment only chooses: the preflight's live read of the account still proves it when the plan is prepared and executed.
@@ -484,11 +486,13 @@ function attachedInputs(context: JsonObject, business: JsonObject, options: Json
     const only = list[0];
     if (only && !incomplete) {
       filled[input] = only.id;
+      // The statement is AMCP's sentence and names the ID only; the platform's name is its own text and stays in the structured field, under
+      // `data`, which the answer marks as provider text (the lead's review M1).
       found[input] = {
         id: only.id,
         ...(only.name ? {name: only.name} : {}),
         read: only.proof,
-        statement: foundAutomatically(a.label, {id: only.id, name: only.name, proof: only.proof}),
+        statement: foundAutomatically(a.label, {id: only.id, proof: only.proof}),
       };
     } else lacking[input] = attachedMissing(incomplete ? 'incomplete' : 'read', a.label, a.lacks);
   }
@@ -543,10 +547,9 @@ export function recipeInputs(context: JsonObject, input: JsonObject, options: Js
       fields,
       ...(conventions ? {conventions} : {}),
       ...(options.client_brief ? {client_brief: options.client_brief} : {}),
-      // What the account's attachments filled, each as the sentence a person approves ("found automatically: the read"), and what they could not.
-      ...(Object.keys(attached.found).length
-        ? {found_automatically: Object.values(attached.found).map(f => f.statement)}
-        : {}),
+      // What the account's attachments filled, by input: the sentence a person approves ("<label> <id>, found automatically: the read") and the
+      // platform's own name for it, which is provider text and sits only here; and what they could not fill.
+      ...(Object.keys(attached.found).length ? {found_automatically: attached.found} : {}),
       ...(Object.keys(attached.lacking).length ? {not_attached: attached.lacking} : {}),
     },
   };

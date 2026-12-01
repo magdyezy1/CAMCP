@@ -25,6 +25,7 @@ import type {MirrorError} from './errors.js';
 import type {ProviderErrorClass, ProviderErrorContext, ProviderErrorInput} from './provider-error-taxonomy.js';
 import type {ProviderErrorCandidate, ProviderErrorToken} from './provider-error-core.js';
 import type {Store} from './store.js';
+import type {AttachedFor} from './attached-candidates.js';
 import type {Registry} from './catalog.js';
 import type {TransportResult} from './transport.js';
 import type {BuiltGroup} from './write-groups.js';
@@ -1784,6 +1785,14 @@ export interface WriteReviewHooks {
   readonly ownState?: {
     claims(plan: CompiledRequest): boolean;
     state(plan: CompiledRequest, context: ReviewStateContext): Promise<unknown>;
+    /**
+     * Completes the request from the stored attachments of its account before the review computes the request's identity (r25-auto-meta-snap,
+     * the lead's decision M3, 2026-12-01): `attached` lists the candidates of one kind for the account and the actor (src/attached-candidates.ts).
+     * It fills only what exactly one proven candidate settles, replaces the parts of the request it changes with new objects (the caller's
+     * own are never changed) and sends and reads nothing, so a typed and a found value are one request to the guard against creating twice.
+     * A stored attachment only chooses: the state this hook's provider reads (`state`) still proves it, at prepare and at execute.
+     */
+    complete?(plan: CompiledRequest, attached: AttachedFor): void;
   };
   /** After each read of this provider's: ScopeGuard learns ownership from it (Snapchat). */
   readonly observeState?: true;

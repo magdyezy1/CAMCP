@@ -55,11 +55,23 @@ export interface AttachedQuery {
   /** Rows with one of these statuses (upper case) are no candidates: an archived lead form. */
   readonly exclude_status?: readonly string[];
 }
+/**
+ * The candidates of one kind for the account of the request being reviewed, for the actor who prepares it: what the review hands a provider
+ * that completes a request from the account's stored attachments (`ownState.complete`, src/provider-adapter.ts).
+ */
+export type AttachedFor = (
+  kind: string,
+  options?: {readonly container?: string; readonly exclude_status?: readonly string[]},
+) => AttachedLookup;
 
 const object = (v: unknown): v is JsonObject => !!v && typeof v === 'object' && !Array.isArray(v);
 const text = (v: unknown) => (typeof v === 'string' && v.trim() ? v : undefined);
 /** Third-party text placed in a sentence: one line, bounded. */
-const clean = (v: string) => v.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 100);
+const clean = (v: string) =>
+  v
+    .replace(/[\u0000-\u001f\u007f]+/g, ' ')
+    .trim()
+    .slice(0, 100);
 
 /**
  * The candidates of one account in one stored inventory document, without any actor check: for a caller that already holds the
@@ -107,7 +119,8 @@ export function attachedCandidates(store: Store, actor: Actor, query: AttachedQu
   const login = store.connectionsFor(actor).find(c => c.id === query.connection_id);
   if (!login) return {candidates: [], state: 'unread'};
   const wanted = normalizeAccount(login.gateway, query.account_id);
-  if (!login.accounts.some(a => normalizeAccount(login.gateway, a) === wanted)) return {candidates: [], state: 'unread'};
+  if (!login.accounts.some(a => normalizeAccount(login.gateway, a) === wanted))
+    return {candidates: [], state: 'unread'};
   return attachedFrom(
     store.documents(actor.tenantId, 'website_assets').find(d => d.id === login.id),
     login.gateway,
@@ -115,14 +128,18 @@ export function attachedCandidates(store: Store, actor: Actor, query: AttachedQu
   );
 }
 
-/** "<label> <name> (<id>), found automatically: <the read that proves it>." The statement of the one-candidate rule. */
-export function foundAutomatically(label: string, candidate: AttachedCandidate): string {
+/**
+ * "<label> <id>, found automatically: the platform lists it for this account (read <the read that proves it>)." The statement of the
+ * one-candidate rule. It names the ID only: a name is the platform's own text, and a review's reasons, warnings and refusals are AMCP's
+ * sentences, shown unmarked (the lead's review M1, 2026-12-01). The name stays in a structured field of the answer, which the answer
+ * marks as provider text (everything under `data`, and `error.details.candidates` of a choice).
+ */
+export function foundAutomatically(label: string, candidate: {readonly id: string; readonly proof: string}): string {
   return (
     label +
-    (candidate.name ? ' ' + candidate.name : '') +
-    ' (' +
+    ' ' +
     candidate.id +
-    '), found automatically: the platform lists it for this account (read ' +
+    ', found automatically: the platform lists it for this account (read ' +
     candidate.proof +
     ').'
   );
@@ -143,8 +160,10 @@ export const choiceListLimit = 20;
 
 /**
  * The refusal of the one-candidate rule when several are attached: only those candidates (ID and name), each with the call that
- * sends it. Nothing is sent and nothing is chosen for the person. `code` is the provider's own `<PROVIDER>_<KIND>_CHOICE_REQUIRED`,
- * declared in its remedy table.
+ * sends it. Nothing is sent and nothing is chosen for the person: the refusal sets no call of its own (`details.next_call`), only one
+ * per candidate. `code` is the provider's own `<PROVIDER>_<KIND>_CHOICE_REQUIRED`, declared in its remedy table. The message and the
+ * remedy name no candidate: the names are the platform's own text, which only `details.candidates` holds, and errorResult
+ * (src/errors.ts) marks that path untrusted for every code that ends in `_CHOICE_REQUIRED` (the lead's review M2, 2026-12-01).
  */
 export function choiceRefusal(
   what: {code: string; label: string; field: string; limit?: number},
