@@ -35,6 +35,7 @@ import {snapProductFeedCreated} from './snapchat-product-feeds.js';
 import {snapProductSetCreated} from './snapchat-product-sets.js';
 import type {CreatedLookupContext} from './provider-adapter.js';
 import {snapchatOrganizationPixels, snapchatRenewalChain, snapchatScopedResource} from './snapchat-scope.js';
+import {snapchatRoute} from './snapchat-business-api.js';
 // Writes and campaigns (wave 4c).
 import {
   buildSnapchatLeadRecipe,
@@ -474,6 +475,8 @@ export const snapchatHooks: ProviderHooks = Object.freeze({
   // Chunked media uploads INIT and FINALIZE as field-only multipart forms; a PATCH body is a JSON Patch; an update's
   // state reads carry their own deadline.
   wire: Object.freeze({
+    // The business host (Public Profile API) takes three GET routes only (src/snapchat-business-api.ts).
+    route: snapchatRoute,
     fieldUpload: (plan: CompiledRequest) =>
       plan.method === 'POST' &&
       /^\/(?:[a-z]{2}\/)?v1\/media\/[\w-]+\/multipart-upload-v2$/.test(plan.path) &&

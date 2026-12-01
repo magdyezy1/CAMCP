@@ -298,6 +298,11 @@ export interface WireProfile {
   validate?(plan: CompiledRequest): void;
   /** Checks a request after its wire contract (Google's generation drafts, DV360's targeting search). */
   validateRoute?(plan: CompiledRequest): void;
+  /**
+   * Whether the provider's request may go to this approved origin (Snapchat's business host takes three read routes only).
+   * Called with the origin the request will reach, from the request or its connection; false refuses UNAPPROVED_UPSTREAM.
+   */
+  route?(plan: CompiledRequest, origin: string): boolean;
   /** The path sent (TikTok's /open_api prefix). */
   path?(path: string): string;
   /** The query string, in place of the generic encoding (LinkedIn's Rest.li 2.0 encoding). */

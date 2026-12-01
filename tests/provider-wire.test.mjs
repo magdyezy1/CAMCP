@@ -109,7 +109,8 @@ test('the origin allowlist is unchanged, stays in the transport and is the only 
       google_drive_native_action: ['https://www.googleapis.com'],
       meta_native_action: ['https://graph.facebook.com'],
       tiktok_native_action: ['https://business-api.tiktok.com'],
-      snapchat_native_action: ['https://adsapi.snapchat.com'],
+      // r25-snapchat-profiles: the Public Profile API host, three GET routes only (tests/snapchat-profiles.test.mjs).
+      snapchat_native_action: ['https://adsapi.snapchat.com', 'https://businessapi.snapchat.com'],
       google_ads_native_action: ['https://datamanager.googleapis.com', 'https://googleads.googleapis.com'],
       linkedin_native_action: ['https://api.linkedin.com'],
       x_ads_native_action: [

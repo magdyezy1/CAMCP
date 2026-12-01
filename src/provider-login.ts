@@ -147,6 +147,11 @@ export interface OAuthSteps {
   begin?(context: OAuthContext & {readonly state: string}): Promise<OAuthBegun>;
   /** The state also keeps the OAuth client of a first authorization, which a later renewal compares (Google Ads). */
   readonly bindsClient?: true;
+  /**
+   * The scopes the authorization requests, from the platform's list (its defaults or the AMCP_<PLATFORM>_SCOPES override):
+   * a provider adds a scope its own setting turns on (Snapchat's Public Profile API, which Snap allowlists per app).
+   */
+  scopes?(scopes: readonly string[], env: NodeJS.ProcessEnv): string[];
   /** The authorization parameter that names the client: `client_id` unless the provider names another (TikTok). */
   readonly clientParameter?: string;
   /** The parameter that carries the callback: `redirect_uri` unless the provider's setting chooses (TikTok); refuses. */

@@ -10,7 +10,7 @@ import {assetSyncDiagnostic, assetSyncErrorMessage} from './report-errors.js';
  */
 
 /** A login that changed during discovery stops the whole sync: it is never a per-account diagnostic. */
-const loginErrors = ['CONNECTION_CHANGED', 'CONNECTION_AUTHORITY_CHANGED', 'CONNECTION_NOT_FOUND'];
+export const loginErrors = ['CONNECTION_CHANGED', 'CONNECTION_AUTHORITY_CHANGED', 'CONNECTION_NOT_FOUND'];
 /** Pages of one account-scoped listing (matches the stage's own page cap). */
 export const attachedPageCap = 25;
 /** Assets of one kind in one sync (matches the stage's own cap). */

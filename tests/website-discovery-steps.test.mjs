@@ -120,14 +120,16 @@ test('Snapchat discovery: each organization’s ad accounts, public profiles, pi
     const found = await discovery.sync(connection, ['ad_accounts', 'profiles', 'pixels', 'mobile_apps', 'catalogs']);
     assert.deepEqual(found.groups.map(view), [
       {kind: 'ad_accounts', complete: true, assets: [['aa-1', 'Snap Account', 'org-1', 'EUR', 'ACTIVE']], codes: []},
-      {kind: 'profiles', complete: true, assets: [['pp-1', 'Profile', 'org-1', null, null]], codes: []},
+      // r25-snapchat-profiles: public profiles are not on the Ads API host (production answered 404 E3003). Without the
+      // AMCP_SNAPCHAT_PROFILE_API setting the kind says what to set up and sends nothing (tests/snapchat-profiles.test.mjs).
+      {kind: 'profiles', complete: false, assets: [], codes: ['PROVIDER_SETUP_REQUIRED']},
       {kind: 'pixels', complete: true, assets: [['sp-1', 'Snap Pixel', 'org-1', null, null]], codes: []},
       {kind: 'mobile_apps', complete: true, assets: [['app-1', 'App', 'org-1', null, null]], codes: []},
       {kind: 'catalogs', complete: true, assets: [['cat-1', 'Catalog', 'org-1', null, null]], codes: []},
     ]);
     assert.deepEqual(
       sent.filter(s => !s.url.endsWith('/v1/me/organizations')).map(s => s.url),
-      ['adaccounts', 'public_profiles', 'pixels', 'mobile_apps', 'catalogs'].map(
+      ['adaccounts', 'pixels', 'mobile_apps', 'catalogs'].map(
         edge => 'https://adsapi.snapchat.com/v1/organizations/org-1/' + edge,
       ),
     );

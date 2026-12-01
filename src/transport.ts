@@ -70,6 +70,8 @@ export const vendorOrigins: Record<string, string> = {
   microsoft_ads_native_action: 'https://campaign.api.bingads.microsoft.com',
 };
 const additionalOrigins: Record<string, string[]> = {
+  // Snapchat's Public Profile API host (r25-snapchat-profiles, owner 2026-12-01); its wire profile admits three GET routes only.
+  snapchat_native_action: ['https://businessapi.snapchat.com'],
   google_sheets_native_action: ['https://sheets.googleapis.com'],
   amazon_native_action: ['https://advertising-api-eu.amazon.com', 'https://advertising-api-fe.amazon.com'],
   apple_ads_native_action: ['https://api.ads.apple.com'],
@@ -144,6 +146,9 @@ export function buildUrl(
     throw new MirrorError('UNAPPROVED_UPSTREAM', 'Upstream origin is not allowed for this gateway.', {}, 403);
   // The provider's wire profile (ARC-01 phase B) shapes the path and the query; the origin stays the approved one.
   const wire = providerHooks(request.gateway)?.wire;
+  // r25-snapchat-profiles: an additional origin may take only the routes its provider documents.
+  if (wire?.route && !wire.route(request, origin.origin))
+    throw new MirrorError('UNAPPROVED_UPSTREAM', 'This request is not allowed on that upstream origin.', {}, 403);
   const path = wire?.path ? wire.path(request.path) : request.path;
   let target = origin;
   if (environment === 'sandbox') {

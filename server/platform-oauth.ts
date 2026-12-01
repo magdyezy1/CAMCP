@@ -407,7 +407,10 @@ export class PlatformOAuth {
     // Read scopes, plus each platform's write scopes when reviewed writes are allowed (src/provider-grants.ts). Reddit's
     // adsedit is requested only then (owner decision D19).
     const defaults = requestedScopes(p.gateway, this.allowWrites);
-    const steps = stepsOf(p);
+    const steps = stepsOf(p),
+      listed = steps.fixedScopes
+        ? p.scopes
+        : (this.env['AMCP_' + p.env + '_SCOPES']?.split(/[ ,]+/).filter(Boolean) ?? defaults);
     return {
       clientId,
       clientSecret,
@@ -419,9 +422,7 @@ export class PlatformOAuth {
         (!steps.requiredSetting || this.env[steps.requiredSetting])
       ),
       redirectUri: this.web.origin + '/api/auth/' + p.id + '/callback',
-      scopes: steps.fixedScopes
-        ? p.scopes
-        : (this.env['AMCP_' + p.env + '_SCOPES']?.split(/[ ,]+/).filter(Boolean) ?? defaults),
+      scopes: steps.scopes?.(listed, this.env) ?? listed,
     };
   }
   /** What a provider's OAuth step is given (src/provider-login.ts): the settings, the client and the stage's I/O. */
