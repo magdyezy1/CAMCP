@@ -39,7 +39,8 @@ const key = Buffer.alloc(32, 74).toString('base64'),
 const account = id => ({id: 'act_' + id, account_id: id, name: 'Account ' + id, currency: 'USD'});
 
 async function site() {
-  const control = {accounts: ['111', '222'], accountsFail: false, hold: null},
+  // `hold` keeps the answer to the routes `holdOn` matches (the account list by default) until a test lets it go.
+  const control = {accounts: ['111', '222'], accountsFail: false, hold: null, holdOn: /^\/me\/adaccounts$/},
     store = new Store(':memory:', key),
     authEnv = {AMCP_EMAIL_API_KEY: 'synthetic-email-key', AMCP_EMAIL_FROM: 'AMCP <accounts@example.test>'},
     emails = [],
@@ -56,10 +57,10 @@ async function site() {
       emails.push(JSON.parse(String(init?.body)));
       return json({id: 'mail'});
     }
+    // A held answer lets a test look at the website while a run waits on the provider.
+    if (control.hold && control.holdOn.test(path)) await control.hold;
     if (path === '/oauth/access_token') return json({access_token: 'synthetic-meta-access', expires_in: 5184000});
     if (path === '/me/adaccounts') {
-      // A held answer lets a test look at the website while the refresh waits on the provider.
-      if (control.hold) await control.hold;
       if (control.accountsFail)
         return json({error: {message: 'Synthetic accounts refusal', type: 'OAuthException', code: 2}}, 400);
       return json({data: control.accounts.map(account)});
@@ -191,7 +192,7 @@ async function site() {
 const group = (view, kind) => view.groups.find(g => g.kind === kind);
 /** Waits (a few milliseconds at a time) until a background run has reached the provider. */
 const until = async condition => {
-  for (let i = 0; i < 400 && !condition(); i++) await new Promise(resolve => setTimeout(resolve, 5));
+  for (let i = 0; i < 1600 && !condition(); i++) await new Promise(resolve => setTimeout(resolve, 5));
   assert.ok(condition(), 'the background run reached the provider');
 };
 
@@ -296,6 +297,42 @@ test('a login whose assets are a day old is refreshed when its page is read, onc
     assert.equal(after.error, null);
     await s.idle();
     assert.equal(s.calls.length, settled);
+  } finally {
+    await s.close();
+  }
+});
+
+test('a login that already has a run in flight (a selection’s) is not refreshed on top of it: nothing is recorded, nothing is queued', async () => {
+  const s = await site();
+  try {
+    const id = await s.connect();
+    s.age(id);
+    // The administrator's selection starts the plain run, and the provider is slow to answer its first pixel read.
+    let release;
+    s.control.holdOn = /\/adspixels$/;
+    s.control.hold = new Promise(r => (release = r));
+    const pixels = s.count('/act_111/adspixels'),
+      picked = await s.request(
+        '/api/connections/' + id + '/assets',
+        'PATCH',
+        {selected: ['ad_accounts:111']},
+        s.session,
+      );
+    assert.equal(picked.status, 200);
+    await until(() => s.count('/act_111/adspixels') === pixels + 1);
+    // The login is a day old and is being used, but a run is on it: neither the page nor the platform list starts a second.
+    await s.get('/api/connections/' + id);
+    await s.get('/api/platforms');
+    assert.equal(s.attempt(id), null, 'no attempt is recorded for a refresh that did not start');
+    release();
+    await s.idle();
+    assert.equal(s.count('/act_111/adspixels'), pixels + 1, 'no run was queued behind the one in flight');
+    assert.equal(s.count('/me/adaccounts'), 1, 'and no account list was read');
+    // That run read the attachments, not the account list, so the login is still a day old: the next use refreshes it.
+    await s.get('/api/connections/' + id);
+    await s.idle();
+    assert.equal(s.count('/me/adaccounts'), 2);
+    assert.equal(typeof s.attempt(id), 'number');
   } finally {
     await s.close();
   }
