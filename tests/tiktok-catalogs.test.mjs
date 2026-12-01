@@ -192,7 +192,10 @@ test('a catalog is created in a bound Business Center, verifies by its new name,
       assert.equal(p.data.creative_impact.scope, 'catalog');
       assert.equal(p.data.creative_impact.existing_catalogs, 1);
       ok(await f.execute(p));
-      assert.deepEqual(f.sent, [{path: '/v1.3/catalog/create/', body: createBody}]);
+      // r25-tiktok-catalog-country: the body also carries `country`, equal to the region (tests/tiktok-catalog-country.test.mjs).
+      assert.deepEqual(f.sent, [
+        {path: '/v1.3/catalog/create/', body: {...createBody, catalog_conf: {...createBody.catalog_conf, country: 'US'}}},
+      ]);
       const made = f.catalogs.at(-1);
       assert.equal(isTiktokCatalogBound(f.store, f.connection, account, bc, made.catalog_id), true);
       assert.equal(isTiktokCatalogBound(f.store, f.connection, account, bc, '5001'), false);
@@ -272,6 +275,7 @@ test('refused: fields the page leaves open, an unknown field, a bad type and nam
   const f = fixture();
   try {
     for (const [payload, field] of [
+      // A top-level `channel` is refused as before; the page puts it inside catalog_conf (r25-tiktok-catalog-country admits that one).
       [{...createBody, channel: 'CLIENT'}, 'channel'],
       [{...createBody, additional_config_list: []}, 'additional_config_list'],
       [
