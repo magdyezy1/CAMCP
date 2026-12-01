@@ -1962,6 +1962,13 @@ several the refusal is `CURRENCY_CHOICE_REQUIRED`, with one ready call for each 
 list that cannot be read, or that answers in a shape AMCP does not know, never refuses the create: the review's
 `creative_impact.region_currency_note` says the pair was not checked and TikTok decides.
 
+The create body also carries `catalog_conf.country`, which AMCP sets to the same value as `region_code`: TikTok's live create refused a
+request that named the region only as `region_code` (2026-12-01), and its own catalog list calls the field `country`. Leave it out; the
+review shows it (`creative_impact.country` and `country_note`). One you send is admitted only when it equals `region_code`; any other is
+`INVALID_TIKTOK_CATALOG`, which says to set the region in `catalog_conf.region_code`. `catalog_conf.channel` is optional, `PARTNER` or
+`CLIENT`, never filled by AMCP and permanent once set; the review shows it, any other value is refused, and so is a `channel` outside
+`catalog_conf`.
+
 Reviewed, from TikTok's pages (read 2026-11-29): `tiktok_catalog_create`, `_update` (rename) and `_delete` (only an empty
 catalog: TikTok documents no delete effect; the refusal names the next calls); feeds (`tiktok_catalog_feed_create`,
 `_update`, `_switch_update`, `_delete`; no password-protected feed); products (`tiktok_catalog_product_upload`, `_update`,
@@ -1969,7 +1976,7 @@ catalog: TikTok documents no delete effect; the refusal names the next calls); f
 catalogs (`tiktok_catalog_set_create`, `_update`, `_delete`); catalog videos (`tiktok_catalog_video_file_upload` from a CSV
 address, `_delete`); event sources (`tiktok_catalog_eventsource_bind`, `_unbind`); `tiktok_catalog_capitalize_migrate`.
 Deletes and OVERWRITE feeds or files are destructive (`allow_deletion`). Left out because the pages leave them open: a
-catalog's `channel`, `additional_config_list` and `is_multi_country`. `tiktok_catalog_set_upload` (a multipart CSV file) is
+catalog's `additional_config_list` and `catalog_conf.is_multi_country`. `tiktok_catalog_set_upload` (a multipart CSV file) is
 not built: create the set by conditions.
 
 Pixel events (read 2026-11-30): `tiktok_pixel_event_create`, `_update`, `_delete` make and change Standard events by rule;
