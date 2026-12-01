@@ -1567,8 +1567,12 @@ export function errorResult(error: unknown, requestId: string, latencyMs: number
         k === 'response_mismatch' ||
         k === 'response' ||
         (k === 'errors' && e.code === 'UPSTREAM_RESPONSE_INVALID') ||
-        // The names of the Business Centers a request may mean are theirs (r25-tiktok-bc-auto): marked like the labels above.
-        (k === 'candidates' && ['AMBIGUOUS_CONNECTION', 'BUSINESS_CENTER_CHOICE_REQUIRED'].includes(e.code)),
+        // The names of the Business Centers a request may mean are theirs (r25-tiktok-bc-auto): marked like the labels above. So are the
+        // currencies it may mean, and the regions and currencies a provider lists for a request it refuses (r25-tiktok-catalog-regions).
+        (k === 'candidates' &&
+          ['AMBIGUOUS_CONNECTION', 'BUSINESS_CENTER_CHOICE_REQUIRED', 'CURRENCY_CHOICE_REQUIRED'].includes(e.code)) ||
+        k === 'listed_regions' ||
+        k === 'listed_currencies',
     )
     .map(k => 'error.details.' + k);
   const carriesProviderBody = untrustedPaths.length > 0;
