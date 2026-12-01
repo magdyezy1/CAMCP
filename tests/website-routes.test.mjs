@@ -129,10 +129,11 @@ test('the router is the one createWebsite built before the split, in every deplo
   // Microsoft domain verification file (route /.well-known/microsoft-identity-association.json, server/page-routes.ts),
   // right after /.well-known/security.txt, in every shape: 101 + 1 and 88 + 1, measured on the live router. Package r25-m4b-catalogs added
   // the three routes of the Business Center and catalog bindings (server/resource-binding-routes.ts), after the connection
-  // routes, in every shape: 105 and 92.
-  assert.equal(fixture.shapes.writes_with_service.length, 105);
+  // routes, in every shape: 105 and 92. Package r25-catalog-live-fixes added the fourth, the administrator's list of the
+  // login's Business Centers (route /api/connections/:id/resource-bindings/centers, before the other three): 106 and 93.
+  assert.equal(fixture.shapes.writes_with_service.length, 106);
   assert.deepEqual(fixture.shapes.reads_with_service, fixture.shapes.writes_with_service);
-  assert.equal(fixture.shapes.reads_without_service.length, 92);
+  assert.equal(fixture.shapes.reads_without_service.length, 93);
   assert.equal(
     fixture.shapes.writes_with_service[
       fixture.shapes.writes_with_service.indexOf('route /favicon.ico get <anonymous>') + 1
