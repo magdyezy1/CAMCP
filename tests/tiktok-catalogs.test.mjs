@@ -76,6 +76,13 @@ function fixture(mode = '', {bound = true, policy = {}} = {}) {
     if (method === 'GET' && path === '/v1.3/bc/get/')
       return ok({list: [{bc_info: {bc_id: bc}}], page_info: {page: 1, total_page: 1}});
     if (method === 'GET' && path === '/v1.3/bc/asset/get/') return ok({list: [], page_info: {page: 1, total_page: 1}});
+    // TikTok's two reference lists a create is checked against (r25-tiktok-catalog-regions): synthetic codes; only the regions take a bc_id.
+    if (method === 'GET' && path === '/v1.3/catalog/location_currency/get/')
+      return ok({list: [{location: 'US', currency: ['USD']}]});
+    if (method === 'GET' && path === '/v1.3/catalog/available_country/get/') {
+      assert.equal(q('bc_id'), bc);
+      return ok({region_codes: ['US']});
+    }
     if (method === 'GET') {
       assert.equal(q('bc_id'), bc);
       if (path === '/v1.3/catalog/get/') {
@@ -274,7 +281,13 @@ test('refused: fields the page leaves open, an unknown field, a bad type and nam
       [{...createBody, extra: 1}, 'extra'],
       [{...createBody, catalog_type: 'SHOES'}, 'catalog_type'],
       [{...createBody, name: 'x'.repeat(129)}, 'name'],
-      [{...createBody, catalog_conf: {region_code: 'US'}}, 'catalog_conf.currency'],
+      // r25-tiktok-catalog-regions: a currency that is left out (no key) is no longer a shape refusal, it is looked up in TikTok's list of
+      // locations and currencies when the review is prepared (tests/tiktok-catalog-regions.test.mjs). A currency that is given but is no
+      // text is still refused before any request, as the row it replaces was.
+      [{...createBody, catalog_conf: {region_code: 'US', currency: ''}}, 'catalog_conf.currency'],
+      [{...createBody, catalog_conf: {region_code: 'US', currency: '  '}}, 'catalog_conf.currency'],
+      [{...createBody, catalog_conf: {region_code: 'US', currency: null}}, 'catalog_conf.currency'],
+      [{...createBody, catalog_conf: {currency: 'USD'}}, 'catalog_conf.region_code'],
     ]) {
       const r = await f.prepare('tiktok_catalog_create', payload);
       assertRefused(r, 'INVALID_TIKTOK_CATALOG', {writes: f.writes});

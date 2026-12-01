@@ -15,6 +15,17 @@ import {
   verifyTiktokAssignment,
 } from './tiktok-catalog-scope.js';
 import {agrees, lookupKey} from './created-agreement.js';
+import {
+  assertCatalogPair,
+  availableCountryPath,
+  availableRegions,
+  currencyState,
+  locationCurrencies,
+  locationCurrencyPath,
+  pairNote,
+  providerFailure,
+  regionState,
+} from './tiktok-catalog-regions.js';
 
 /**
  * TikTok catalogs: create, rename and delete one (r25-m4b-catalogs, stage B; the owner's "full coverage", 2026-11-21, and
@@ -40,10 +51,13 @@ import {agrees, lookupKey} from './created-agreement.js';
  *    `data.list` and `data.page_info.total_number`.
  * Which Business Center and catalog a login may touch is src/tiktok-catalog-scope.ts: the create needs a bound Business
  * Center, every other request a bound catalog, and the create's receipt binds the new catalog (`retain`).
+ * A create's region and currency are checked against TikTok's two reference lists (src/tiktok-catalog-regions.ts, r25-tiktok-catalog-regions):
+ * the review reads both at prepare and at execute as state reads, refuses a pair TikTok does not list (naming what it lists), and a list
+ * that cannot be read never refuses: the review says so and TikTok decides. A currency left out is found when the review is prepared.
  * Not read: the ads that use a catalog (TikTok documents no ad read by catalog), the catalog's event sources, and its
  * videos; a delete says so in its review.
  */
-type Role = 'catalogs' | 'sets' | 'feeds' | 'products';
+type Role = 'catalogs' | 'sets' | 'feeds' | 'products' | 'regions' | 'currencies';
 type State = {
   role: Role;
   bc: string;
@@ -53,6 +67,9 @@ type State = {
   gone?: true;
   /** The name a create asks for: on the membership-only path the list read answers whether it is taken, not the list (B2). */
   name?: string;
+  /** The region and currency a create asks for, which the reads of TikTok's two reference lists (`regions`, `currencies`) check. */
+  region?: string;
+  currency?: string;
 };
 type Read = CompiledRequest & {tiktokCatalogState?: State};
 type Kind = 'create' | 'update' | 'delete';
@@ -70,12 +87,16 @@ const gateway = 'tiktok_native_action',
     sets: '/v1.3/catalog/set/get/',
     feeds: '/v1.3/catalog/feed/get/',
     products: '/v1.3/catalog/product/get/',
+    regions: availableCountryPath,
+    currencies: locationCurrencyPath,
   },
   readAction: Record<Role, string> = {
     catalogs: 'tiktok_catalog_get',
     sets: 'tiktok_catalog_set_get',
     feeds: 'tiktok_catalog_feed_get',
     products: 'tiktok_catalog_product_get',
+    regions: 'tiktok_catalog_available_country_get',
+    currencies: 'tiktok_catalog_location_currency_get',
   },
   /** The page's `catalog_type` values; the two allowlist-only types are built and gated by TikTok's 40118. */
   catalogTypes = [
@@ -144,8 +165,13 @@ export function assertTiktokCatalog(p: CompiledRequest, gatewayShape: () => void
     if (!['region_code', 'currency'].includes(key))
       invalid('catalog_conf.' + key, '"' + key + '" is outside the reviewed catalog contract.');
   for (const key of ['region_code', 'currency'])
-    if (typeof conf[key] !== 'string' || !(conf[key] as string).trim())
+    if (typeof conf[key] !== 'string' || !(conf[key] as string).trim()) {
+      // A currency that is left out is found when the review is prepared (r25-tiktok-catalog-regions: the one currency TikTok lists
+      // for the region, or a choice), and an inspect sends nothing, so it cannot find it; a review that still lacks one is refused by
+      // `prerequisites`. A currency that is given must be one.
+      if (key === 'currency' && conf[key] === undefined) continue;
       invalid('catalog_conf.' + key, 'catalog_conf.' + key + ' is required and cannot be changed after the create.');
+    }
 }
 
 const read = (p: CompiledRequest, state: State): Read =>
@@ -153,20 +179,39 @@ const read = (p: CompiledRequest, state: State): Read =>
     p,
     readAction[state.role],
     readPath[state.role],
-    {
-      bc_id: state.bc,
-      ...(state.catalog ? {catalog_id: state.catalog} : {}),
-      ...(state.role === 'catalogs' ? {page: 1, page_size: pageSize} : {}),
-      ...(state.role === 'sets' ? {return_product_count: false} : {}),
-      ...(state.role === 'products' ? {page: 1, page_size: 1} : {}),
-    },
+    // TikTok's list of locations and currencies takes no parameter: it is no Business Center's.
+    state.role === 'currencies'
+      ? {}
+      : {
+          bc_id: state.bc,
+          ...(state.catalog ? {catalog_id: state.catalog} : {}),
+          ...(state.role === 'catalogs' ? {page: 1, page_size: pageSize} : {}),
+          ...(state.role === 'sets' ? {return_product_count: false} : {}),
+          ...(state.role === 'products' ? {page: 1, page_size: 1} : {}),
+        },
     {tiktokCatalogState: state},
   );
 export function tiktokCatalogSnapshots(p: CompiledRequest): Read[] {
   const kind = tiktokCatalogKind(p),
     b = body(p),
     bc = String(b.bc_id);
-  if (kind === 'create') return [read(p, {role: 'catalogs', bc, name: String(b.name)})];
+  if (kind === 'create') {
+    // The Business Center's catalogs first (its membership is re-read before any other read of the review), then TikTok's two reference
+    // lists the region and currency are checked against (r25-tiktok-catalog-regions).
+    const conf = obj(b.catalog_conf) ? b.catalog_conf : {},
+      region = typeof conf.region_code === 'string' ? conf.region_code : undefined,
+      currency = typeof conf.currency === 'string' ? conf.currency : undefined;
+    return [
+      read(p, {role: 'catalogs', bc, name: String(b.name)}),
+      read(p, {role: 'regions', bc, ...(region === undefined ? {} : {region})}),
+      read(p, {
+        role: 'currencies',
+        bc,
+        ...(region === undefined ? {} : {region}),
+        ...(currency === undefined ? {} : {currency}),
+      }),
+    ];
+  }
   const catalog = String(b.catalog_id);
   return kind === 'update'
     ? [read(p, {role: 'catalogs', bc, catalog})]
@@ -189,8 +234,9 @@ export async function readTiktokCatalogs(
 ): Promise<TransportResult> {
   const s = (p as Read).tiktokCatalogState;
   if (!s) return request(p);
-  // A catalog only TikTok's assignment admits is re-read first, at prepare and at execute (r25-auto-attach).
-  const others = s.gone ? undefined : await verifyTiktokAssignment(p, request);
+  // A catalog only TikTok's assignment admits is re-read first, at prepare and at execute (r25-auto-attach). TikTok's list of locations and
+  // currencies is no Business Center's, so its read has nothing to re-read first.
+  const others = s.gone || s.role === 'currencies' ? undefined : await verifyTiktokAssignment(p, request);
   const out = (data: JsonObject): TransportResult => ({
     status: 200,
     headers: {},
@@ -202,6 +248,25 @@ export async function readTiktokCatalogs(
       tiktokCatalogState: undefined,
       ...(p2.tiktokBcMembership ? {tiktokBcMembership: {...p2.tiktokBcMembership, review: true as const}} : {}),
     } as Read);
+  if (s.role === 'regions' || s.role === 'currencies') {
+    // TikTok's two reference lists the create's region and currency are checked against (r25-tiktok-catalog-regions). A list that cannot
+    // be read, or whose answer is not a shape read here, is "not checked": it never refuses the create. TikTok's own failure is swallowed
+    // here; AMCP's checks around the read (the actor, the grants, the scope guard, the login) are not.
+    let data: JsonObject | undefined;
+    try {
+      data = okEnvelope(await once(p));
+    } catch (e) {
+      if (!providerFailure(e)) throw e;
+    }
+    return {
+      status: 200,
+      headers: {},
+      data:
+        s.role === 'regions'
+          ? regionState(availableRegions(data), s.region)
+          : currencyState(locationCurrencies(data), s.region, s.currency),
+    };
+  }
   if (s.role !== 'catalogs') {
     const d = okEnvelope(await once(p));
     const list = s.role === 'feeds' ? d?.feed_list : d?.list;
@@ -269,13 +334,15 @@ export function validateTiktokCatalogState(p: CompiledRequest, r: TransportResul
     !s ||
     r.status !== 200 ||
     !obj(d) ||
-    (s.role !== 'catalogs'
-      ? typeof d.count !== 'number'
-      : s.created
-        ? !obj(d.created)
-        : s.catalog
-          ? !obj(d.catalog)
-          : !Array.isArray(d.catalogs) && !(typeof d.catalog_count === 'number' && typeof d.name_taken === 'boolean'))
+    (s.role === 'regions' || s.role === 'currencies'
+      ? typeof d.checked !== 'boolean' || (d.checked && typeof d.listed !== 'boolean')
+      : s.role !== 'catalogs'
+        ? typeof d.count !== 'number'
+        : s.created
+          ? !obj(d.created)
+          : s.catalog
+            ? !obj(d.catalog)
+            : !Array.isArray(d.catalogs) && !(typeof d.catalog_count === 'number' && typeof d.name_taken === 'boolean'))
   )
     unverified('Missing verified catalog state.');
 }
@@ -305,6 +372,9 @@ export function tiktokCatalogPrerequisites(p: CompiledRequest, states: unknown[]
           '). Reuse it or choose another name.',
         {catalog_id: taken.catalog_id},
       );
+    // The region against TikTok's list of regions for this Business Center, the currency against its list of locations and currencies
+    // (r25-tiktok-catalog-regions); a list that was not read refuses nothing, at prepare and at execute alike.
+    assertCatalogPair(obj(b.catalog_conf) ? b.catalog_conf : {}, states);
     return;
   }
   const catalog = obj(first.catalog) ? first.catalog : undefined;
@@ -372,6 +442,8 @@ function catalogImpact(p: CompiledRequest, state: unknown[]): JsonObject | undef
         : typeof first.catalog_count === 'number'
           ? first.catalog_count
           : null,
+      // A pair TikTok's lists could not be read for says so: nothing was refused, and TikTok decides (r25-tiktok-catalog-regions).
+      ...pairNote(state),
       effect:
         'Creates an empty catalog in the Business Center. Its region and currency cannot be changed afterwards. A catalog TikTok allowlists (entertainment, mini series) is refused by TikTok, with nothing created, for an advertiser without the allowlist: ask TikTok to allowlist this advertiser for that catalog type.',
       binding:

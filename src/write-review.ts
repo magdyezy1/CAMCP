@@ -270,6 +270,17 @@ export function locateRefusedRecord(
     }
   }
 }
+/**
+ * The caller's arguments with one more value, for the call that prepares the same request with a choice made (`ResolveStage.callWith`): a
+ * parameter of the call, or, for `payload.<field>`, that field of the payload as the caller sent it (`payload`, or `body`), replaced whole.
+ */
+function argumentsWith(given: JsonObject, field: string, value: unknown): JsonObject {
+  const inside = field.startsWith('payload.') ? field.slice('payload.'.length) : undefined;
+  if (inside === undefined) return {...given, params: {...object(given.params), [field]: value}};
+  // shortcut: a payload the caller sent inside `params` (params.payload) is not replaced in place, so such a call keeps both; upgrade when a caller does.
+  const sent = given.payload === undefined && given.body !== undefined ? 'body' : 'payload';
+  return {...given, [sent]: {...object(given[sent]), [inside]: value}};
+}
 /** The shape check of inspect and prepare, which also names the record a refusal of a record list is for. */
 function assertLocatedShape(plan: CompiledRequest): void {
   try {
@@ -708,7 +719,7 @@ export class WriteReviewService {
     actor: Actor,
     plan: CompiledRequest,
     connectionId: unknown,
-    callWith: (field: string, value: string) => JsonObject,
+    callWith: (field: string, value: unknown) => JsonObject,
   ): Promise<JsonObject | undefined> {
     const resolve = providerHooks(plan.gateway)?.resourceBindings?.resolve;
     return resolve
@@ -1384,7 +1395,7 @@ export class WriteReviewService {
         action: 'prepare',
         gateway: input.gateway,
         ...(input.connection_id !== undefined ? {connection_id: input.connection_id} : {}),
-        arguments: {...given, params: {...object(given.params), [field]: value}},
+        arguments: argumentsWith(given, field, value),
       },
     }));
     // The caller's request, as sent, before anything could change its body (a provider's deduplication key, the `dedupeBody` below):

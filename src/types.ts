@@ -207,6 +207,13 @@ export interface CompiledRequest {
    * for the one Business Center it names.
    */
   tiktokBcOwn?: {bc_id: string};
+  /**
+   * Set by the Business Center search (`resolveTiktokBusinessCenter`, r25-tiktok-catalog-regions), never by a caller: this native read of the
+   * regions a Business Center's catalogs can be delivered to found that Business Center, or proved the one the caller named, from the login's
+   * own reads just now: it is the login's and it lists this advertiser. The list holds region codes and no client's data, so the scope check
+   * admits the read on it, for the one Business Center it names.
+   */
+  tiktokBcRegions?: {bc_id: string};
   /** Server-derived original TikTok task binding and process-local deadline. */
   tiktokReportRead?: JsonObject;
   tiktokReportDeadline?: number;

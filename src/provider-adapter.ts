@@ -1143,10 +1143,11 @@ export interface ResolveStage {
    */
   open(first: CompiledRequest): (request: CompiledRequest) => Promise<TransportResult>;
   /**
-   * The call the stage is making with one more argument. A refusal that asks the caller to choose carries one such call for each
-   * choice and none that chooses: no `next_call` of its own, so that nothing follows one choice by default.
+   * The call the stage is making with one more argument: a parameter of the call (`bc_id`), or, for a field of the payload the caller
+   * sent, `payload.<field>` (one level), which replaces that field of the payload whole. A refusal that asks the caller to choose carries
+   * one such call for each choice and none that chooses: no `next_call` of its own, so that nothing follows one choice by default.
    */
-  callWith(field: string, value: string): JsonObject;
+  callWith(field: string, value: unknown): JsonObject;
   /** The accounts this actor sees on the login: its accounts as the actor's access narrows them (a client access set), not the login's. */
   visible(): readonly string[];
 }

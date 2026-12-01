@@ -19,6 +19,28 @@ export const TIKTOK = '39393939-3939-4393-9393-393939393939',
   catalog = '5001';
 const registry = new Registry(),
   key = Buffer.alloc(32, 97).toString('base64');
+/**
+ * TikTok's two reference lists a catalog create is checked against (r25-tiktok-catalog-regions; pages read 2026-12-01, shapes UNVERIFIED
+ * live): `data.region_codes` of "Get available regions" (bc_id required) and `data.list[]` of `{location, currency: [..]}` of "Get locations
+ * and currencies" (no parameter). A provider that answers neither route gets these answers, from `state.regions` and `state.locations` when
+ * a test sets them; every code is synthetic, and CH lists two currencies so a test can ask for a choice.
+ */
+export const referenceRegions = ['AE', 'CH', 'DE', 'SA', 'US'],
+  referenceLocations = [
+    {location: 'AE', currency: ['AED']},
+    {location: 'CH', currency: ['CHF', 'EUR']},
+    {location: 'DE', currency: ['EUR']},
+    {location: 'SA', currency: ['SAR']},
+    {location: 'US', currency: ['USD']},
+  ];
+const referenceAnswer = (path, query, state) =>
+  path === '/v1.3/catalog/location_currency/get/'
+    ? {list: state.locations ?? referenceLocations}
+    : path === '/v1.3/catalog/available_country/get/'
+      ? query.bc_id
+        ? {region_codes: state.regions ?? referenceRegions}
+        : Response.json({code: 40002, message: 'bc_id: field is required', request_id: 'synthetic'})
+      : undefined;
 export const ok = r => {
   assert.equal(r.success, true, JSON.stringify(r).slice(0, 1200));
   return r;
@@ -60,6 +82,7 @@ export function catalogFixture({
   let n = 0,
     writes = 0;
   const requests = [],
+    queries = [],
     sent = [];
   const transport = new NativeTransport(async (raw, init = {}) => {
     const u = new URL(String(raw)),
@@ -68,11 +91,13 @@ export function catalogFixture({
       query = Object.fromEntries(u.searchParams.entries()),
       body = method === 'POST' ? JSON.parse(init.body) : undefined;
     requests.push(method + ' ' + path);
+    queries.push({method, path, query});
     if (method === 'POST') {
       writes++;
       sent.push({path, body});
     }
-    const answer = await provider({method, path, query, body, state, url: u});
+    let answer = await provider({method, path, query, body, state, url: u});
+    if (answer === undefined && method === 'GET') answer = referenceAnswer(path, query, state);
     if (answer instanceof Response) return answer;
     if (answer === undefined) throw new Error('Unexpected TikTok request ' + method + ' ' + path);
     return Response.json({code: 0, message: 'OK', request_id: 'r' + ++n, data: answer});
@@ -117,6 +142,7 @@ export function catalogFixture({
     owner,
     state,
     requests,
+    queries,
     sent,
     prepare,
     execute,
