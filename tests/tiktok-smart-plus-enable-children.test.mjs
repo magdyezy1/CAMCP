@@ -508,6 +508,7 @@ test('a Smart+ campaign may be created ENABLE with the spend flag, and a missing
     assert.equal(enabled.data.execute_requirements.spend_change_confirmed, true);
     assert.equal(enabled.data.creative_impact.may_affect_serving, true);
     assert.equal(f.writes.length, 0);
+    const readsOfEnable = f.requests.length;
     const {operation_status: dropped, ...unset} = campaignBody('DISABLE');
     const none = await f.prepare(unset, 'tiktok_smart_plus_campaign_create');
     assertRefused(none, 'INVALID_TIKTOK_SMART_PLUS_CAMPAIGN', {writes: () => f.writes.length});
@@ -526,7 +527,12 @@ test('a Smart+ campaign may be created ENABLE with the spend flag, and a missing
       assertRefused(r, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
       assert.equal(r.error.details.field, 'operation_status', String(status));
     }
-    assert.equal(f.requests.length, 0, 'every one is refused before any request: ' + f.requests.join(' | '));
+    // r25-active-campaigns: the ENABLE campaign prepared above read the advertiser once; every refusal after it sent nothing.
+    assert.equal(
+      f.requests.length,
+      readsOfEnable,
+      'every one is refused before any request: ' + f.requests.join(' | '),
+    );
   });
 });
 

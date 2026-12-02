@@ -89,6 +89,10 @@ const activeStatusKeys = new Set([
   'entity_status',
   'entitystatus',
   'operation_status',
+  // r25-active-campaigns (owner 2026-12-02): Reddit's spelling, so its ACTIVE creates are named by the generic match too (the owner's
+  // allow_activation already read it through activationFields).
+  'configured_status',
+  'configuredstatus',
 ]);
 const activeValues = new Set(['ACTIVE', 'ENABLE', 'ENABLED', 'ENTITY_STATUS_ACTIVE']);
 

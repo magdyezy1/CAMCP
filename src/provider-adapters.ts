@@ -375,7 +375,15 @@ const reviewStageFacts: Readonly<
     createsCampaign: plan => plan.method === 'POST' && parentRecord(plan.body) && Array.isArray(plan.body.Campaigns),
   },
   apple: {createsCampaign: plan => plan.method === 'POST' && plan.path === '/v1/campaigns'},
-  reddit: {everyWriteConfirmsSpend: true, pausesOrRenamesOnly: redditPauseOrRenameOnly},
+  // X: the single route and the batch route (a Create operation of campaigns). Reddit's is in its entry below.
+  x: {
+    createsCampaign: plan => plan.method === 'POST' && /^\/12\/(?:batch\/)?accounts\/[^/]+\/campaigns$/.test(plan.path),
+  },
+  reddit: {
+    everyWriteConfirmsSpend: true,
+    pausesOrRenamesOnly: redditPauseOrRenameOnly,
+    createsCampaign: plan => plan.method === 'POST' && /^\/api\/v3\/ad_accounts\/[^/]+\/campaigns$/.test(plan.path),
+  },
   // A new Meta campaign's top-level is_adset_budget_sharing_enabled: false names a budget but moves no money: each ad
   // set spends only its own budget, as every campaign did before Graph API v24.0 made the choice explicit (CMP-01).
   meta: {

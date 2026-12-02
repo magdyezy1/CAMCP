@@ -284,9 +284,8 @@ test('Snapchat record lists are located too', async () => {
     const record = (name, status) => ({name, status, start_time: '2026-12-01T00:00:00.000Z'});
     // r25-active-campaigns (owner 2026-12-02): ACTIVE is a valid Snapchat campaign start now, so the bad record carries ARCHIVED (the locator
     // property is unchanged: the first refused record is named).
-    const answer = (
-      await inspect([record('DNU A', 'PAUSED'), record('DNU B', 'ARCHIVED'), record('DNU C', 'PAUSED')])
-    ).data;
+    const answer = (await inspect([record('DNU A', 'PAUSED'), record('DNU B', 'ARCHIVED'), record('DNU C', 'PAUSED')]))
+      .data;
     assert.equal(answer.error.code, 'PAUSED_CREATION_REQUIRED', JSON.stringify(answer.error).slice(0, 400));
     assert.equal(answer.error.details.operation, 1);
     // One record has no list to locate in.

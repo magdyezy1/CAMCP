@@ -187,10 +187,7 @@ test('Snapchat creates must carry an explicit status: paused, or active for a ca
   refused(
     plan({
       body: {
-        campaigns: [
-          {name: 'A', status: 'PAUSED'},
-          {name: 'B'},
-        ],
+        campaigns: [{name: 'A', status: 'PAUSED'}, {name: 'B'}],
       },
     }),
     'PAUSED_CREATION_REQUIRED',
