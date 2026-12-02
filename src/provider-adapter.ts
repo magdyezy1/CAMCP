@@ -1155,6 +1155,12 @@ export interface ResolveStage {
   callWith(field: string, value: unknown): JsonObject;
   /** The accounts this actor sees on the login: its accounts as the actor's access narrows them (a client access set), not the login's. */
   visible(): readonly string[];
+  /**
+   * What the login's stored attachments hold of one kind for the request's account, as this actor sees it (src/attached-candidates.ts): the
+   * one-candidate rule's candidates. It reads nothing from the provider and only CHOOSES: the hook's own live read is the proof
+   * (r25-auto-tiktok). An account the actor does not reach answers as one with nothing attached.
+   */
+  attached: AttachedFor;
 }
 export interface ProviderHooks {
   /** The gateway of the provider adapter these hooks belong to. */
@@ -1415,6 +1421,20 @@ export interface RecipeAttachedInput {
   readonly exclude_status?: readonly string[];
   /** Where a candidate's container is shown (a lead form's Page, as `page_id`). */
   readonly container_field?: string;
+  /** The label in the plural, where it is not the label and an s ("TikTok identities"). */
+  readonly plural?: string;
+  /** The brief needs this input only when this says so (a pixel for a conversion goal); absent: always. */
+  readonly applies?: (business: JsonObject) => boolean;
+  /**
+   * Whether a listed candidate can serve this brief (a TikTok identity of a type the pack takes, and the one the brief names). It gets the
+   * candidate as `recipe_context` lists it (its ID, name, read and facts, flat) and the brief so far (empty for the listing). Absent: all.
+   */
+  readonly usable?: (candidate: JsonObject, business: JsonObject) => boolean;
+  /**
+   * Other inputs of the brief that the same candidate supplies when the brief leaves them out, by the name of the fact the row carries
+   * (r25-auto-tiktok: an identity's type and Business Center). Filled from the row that names the chosen ID, never from another.
+   */
+  readonly companions?: readonly string[];
 }
 /**
  * What a recipe's brief may hold for one input (AMCP-08, R2.5 field3 package r25-field3-recipes): values only, no prose, so that `recipes`

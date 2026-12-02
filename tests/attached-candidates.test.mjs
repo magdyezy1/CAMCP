@@ -264,6 +264,52 @@ test('the statement names the ID and the read, never the platform’s name; the 
   assert.ok(!('next_call' in many.details.candidates[0]), 'no call is made up where the caller names none');
 });
 
+// r25-auto-tiktok (2026-12-02): a candidate carries the short facts its row holds (a TikTok identity's type and Business Center), plain text ones only,
+// and a choice may name its plural and say that AMCP never chooses (an Instant Form: it decides what the ad is). The defaults are what they were.
+test('a candidate carries the plain facts its row holds; a choice names its plural, or says AMCP never chooses it', () => {
+  const store = world([
+    {
+      kind: 'identities',
+      complete: true,
+      assets: [
+        row('identities', 'i-1', '111', {facts: {identity_type: 'TT_USER', empty: '', count: 7, nested: {a: 1}}}),
+        row('identities', 'i-2', '111'),
+      ],
+    },
+  ]);
+  try {
+    const [one, two] = attachedCandidates(store, owner, query('111', 'identities')).candidates;
+    assert.deepEqual(one.facts, {identity_type: 'TT_USER'});
+    assert.equal(Object.hasOwn(two, 'facts'), false);
+  } finally {
+    store.close();
+  }
+  const what = {code: 'TIKTOK_IDENTITY_CHOICE_REQUIRED', label: 'TikTok identity', field: 'identity_id'},
+    two = [{id: '1'}, {id: '2'}];
+  assert.match(choiceRefusal(what, two).message, /^This account has 2 TikTok identitys, so AMCP cannot choose one\./);
+  assert.match(
+    choiceRefusal({...what, plural: 'TikTok identities'}, two).message,
+    /^This account has 2 TikTok identities, so AMCP cannot choose one\. Choose one and send it as identity_id;/,
+  );
+  const form = {
+    code: 'TIKTOK_INSTANT_FORM_CHOICE_REQUIRED',
+    label: 'Instant Form',
+    plural: 'Instant Forms',
+    field: 'page_id',
+    decides: true,
+  };
+  assert.match(
+    choiceRefusal(form, [{id: '1'}]).message,
+    /^This account has 1 Instant Form\. AMCP never chooses one for you, because it decides what the ad is\. Choose one and send it as page_id;/,
+  );
+  assert.match(choiceRefusal(form, two).message, /^This account has 2 Instant Forms\. AMCP never chooses one for you/);
+  // The details are the choice's own either way: the candidates, each with its call.
+  assert.deepEqual(choiceRefusal(form, [{id: '1', name: 'Form'}]).details, {
+    field: 'page_id',
+    candidates: [{id: '1', name: 'Form'}],
+  });
+});
+
 // The lead's review M2 (2026-12-01): the candidates of a choice are the platform's own names, so errorResult marks them as provider text for
 // every code that ends in _CHOICE_REQUIRED (and for AMBIGUOUS_CONNECTION, as before). The message, the remedy and the next step name none,
 // and the refusal sets no call of its own: one per candidate, never one that chooses.

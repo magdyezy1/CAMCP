@@ -29,6 +29,24 @@ const pageCountRefusal = (details: Record<string, unknown>): boolean => {
  * provider’s table (src/provider-remedies.ts) before its shared rules. A leaf: nothing is imported at load.
  */
 export const tiktokRemedies: readonly ProviderRemedy[] = [
+  // The one-candidate rule (r25-auto-tiktok, owner 2026-12-01): a value the request leaves out is the one identity, pixel or store the advertiser
+  // lists; with several, the person chooses among those. An Instant Form, and the pixel or app of a catalog's event source, are never filled, so
+  // their refusal lists even a single one.
+  {
+    codes: [
+      'TIKTOK_IDENTITY_CHOICE_REQUIRED',
+      'TIKTOK_PIXEL_CHOICE_REQUIRED',
+      'TIKTOK_STORE_CHOICE_REQUIRED',
+      'TIKTOK_INSTANT_FORM_CHOICE_REQUIRED',
+    ],
+    remedy: {
+      category: 'request',
+      owner: 'operator',
+      action:
+        'Nothing was sent. This is a choice AMCP does not make for the user: the advertiser lists more than one, or it is a choice AMCP never makes (an Instant Form, or the pixel or app of a catalog). Ask the user which one, from details.candidates only (each carries the call that sends it), then repeat the call with that value. Never choose for them.',
+      mutation_retry_safe: false,
+    },
+  },
   // A parameter refusal TikTok declared in an HTTP 200 answer, which AMCP rejects (R2.5 M2, Q16; src/tiktok-write-rejection.ts:
   // `submission: rejected`, and TikTok's own code in the answer). Before it, the live check of 2026-11-16 (LV-8) was told to look at
   // access, scopes and the app tier. This says what happened in AMCP's words alone; TikTok's code and sentence, which name the

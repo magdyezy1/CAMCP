@@ -177,6 +177,7 @@ test('a Business Center with more than ten pages of advertisers is that Business
 
 test('the kind is declared once, after the others, and the picker’s login-wide list is still no asset kind', () => {
   const tiktok = platform('tiktok');
+  // r25-auto-tiktok adds `stores` after it: the one property pinned here is that the Business Center kind is declared once and the list holds no picker kind.
   assert.deepEqual(tiktok.assetKinds, [
     'ad_accounts',
     'pixels',
@@ -185,6 +186,7 @@ test('the kind is declared once, after the others, and the picker’s login-wide
     'apps',
     'instant_pages',
     'business_center_links',
+    'stores',
   ]);
   assert.ok(attachKinds(tiktok).includes('business_center_links'));
   assert.ok(!tiktok.assetKinds.includes('business_centers'));

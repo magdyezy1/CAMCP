@@ -4,6 +4,7 @@ import type {DependencyEvidenceContext, RecipeContextFacts} from './provider-ada
 import {tiktokBudget, tiktokCallToActions, tiktokIdentityTypes, utc} from './tiktok-launch-recipes.js';
 import {recipeChoices, recipeEnum, recipeTimestampInput} from './recipe-values.js';
 import {tiktokSearchKeywordLimit, tiktokSearchMatchTypes} from './tiktok-search-keywords.js';
+import {tiktokIdentityInput} from './tiktok-attached.js';
 
 /**
  * The guided paused TikTok Search pack (R2.5 M4, package r25-m4-search, stage 1; Q6, owner): a manual Search Ads campaign, its ad
@@ -339,6 +340,8 @@ export const tiktokSearchContext: RecipeContextFacts = Object.freeze({
   ]),
   prerequisite:
     'TikTok Search Ads allowlist for the Traffic objective, an existing TikTok post and account identity with explicit location/schedule inputs and keywords',
+  // The identity (its type and Business Center too) is the one TikTok lists for the advertiser, when the brief leaves it out (r25-auto-tiktok).
+  attached: Object.freeze({identity_id: tiktokIdentityInput}),
 });
 
 /**

@@ -1,0 +1,505 @@
+import {MirrorError} from './errors.js';
+import {attachedMissing, choiceRefusal, foundAutomatically, type AttachedCandidate} from './attached-candidates.js';
+import {stateReadOf} from './family-kit.js';
+import type {RecipeAttachedInput, ResolveStage} from './provider-adapter.js';
+import type {CompiledRequest, JsonObject} from './types.js';
+import {providerFailure} from './tiktok-catalog-regions.js';
+import {tiktokPreviewRoute, validateTiktokPreviewRead} from './tiktok-preview-reads.js';
+
+/**
+ * What TikTok's own lists let AMCP find for an advertiser instead of asking for it (r25-auto-tiktok; owner 2026-12-01: "i shouldn't ask my
+ * users to input every single BC id to every ad account", then "everything should be automated and seamless"). The rule is the one of
+ * `src/attached-candidates.ts`: a value left out is filled when the login's attachments hold exactly one candidate for the advertiser; several
+ * are a choice of only those; none says what TikTok lacks; a value the caller gave is never touched. A stored attachment only CHOOSES: every
+ * fill that sends something, and every read it admits, is proved by a live read of TikTok's list just now (`/v1.3/identity/info/`, the store
+ * list that named the row), and a pack's own preflight reads stay the proof of a recipe's identity and pixel.
+ *
+ * Every TikTok answer shape here is UNVERIFIED (business-api.tiktok.com/portal/docs rendered no text on 2026-12-01; the captured catalog lists
+ * the parameters of these routes, not their answers): a row, or an answer, that is not one of the shapes read below is not used, and says so by
+ * leaving the list incomplete, which fills nothing.
+ *
+ * It names no other client's data: the candidates are the rows whose parent is the request's advertiser, as this actor sees it.
+ */
+const gateway = 'tiktok_native_action',
+  origin = 'https://business-api.tiktok.com';
+const obj = (v: unknown): v is JsonObject => !!v && typeof v === 'object' && !Array.isArray(v);
+/** A plain TikTok ID: letters, digits, dashes and underscores. */
+const plainId = /^[A-Za-z0-9_-]{1,128}$/;
+/** A numeric TikTok ID (a Business Center): TikTok's "0" for an identity that has none is no ID. */
+const numericId = /^[1-9][0-9]{0,31}$/;
+const typeCode = /^[A-Z][A-Z_]{0,31}$/;
+/** An ID as text from a string or a safe whole number (an unsafe number has lost digits): undefined when it is neither or does not fit. */
+const asId = (v: unknown, pattern: RegExp): string | undefined => {
+  const text = typeof v === 'number' && Number.isSafeInteger(v) ? String(v) : v;
+  return typeof text === 'string' && pattern.test(text) ? text : undefined;
+};
+const given = (v: unknown): string | undefined => (typeof v === 'string' && v !== '' ? v : undefined);
+
+/** What an identity row says of itself that the fills read: its type and, for a Business Center identity, its Business Center. */
+export function tiktokIdentityFacts(row: JsonObject): Record<string, string> {
+  const type =
+      typeof row.identity_type === 'string' && typeCode.test(row.identity_type) ? row.identity_type : undefined,
+    bc = asId(row.identity_authorized_bc_id, numericId);
+  return {...(type ? {identity_type: type} : {}), ...(bc ? {identity_authorized_bc_id: bc} : {})};
+}
+/** What a pixel row says of itself that the catalog event source reads: the pixel code it is bound by. */
+export function tiktokPixelFacts(row: JsonObject): Record<string, string> {
+  const code = asId(row.pixel_code, plainId);
+  return code ? {pixel_code: code} : {};
+}
+
+/** The two lists a store is read from, in the order the first one named a store is the proof of it. */
+export const tiktokStorePaths = ['/v1.3/gmv_max/store/list/', '/v1.3/store/list/'] as const;
+const storeActions: Record<string, string> = {
+  '/v1.3/gmv_max/store/list/': 'tiktok_gmv_max_store_list_get',
+  '/v1.3/store/list/': 'tiktok_store_list_get',
+};
+export interface TiktokStoreRow {
+  id: string;
+  name?: string;
+  /** The store's Business Center, when the row names one. */
+  bc?: string;
+}
+/**
+ * The stores of one TikTok store list answer (`data`): the rows of `store_list`, `stores` or `list`, each by its `store_id`, with its name and
+ * its `store_authorized_bc_id`. UNVERIFIED (see the header): a row with no usable `store_id` is dropped and counted (`dropped`), and an answer in
+ * none of these shapes is undefined.
+ */
+export function tiktokStoreRows(data: unknown): {rows: TiktokStoreRow[]; dropped: number} | undefined {
+  if (!obj(data)) return undefined;
+  const list = [data.store_list, data.stores, data.list].find(Array.isArray);
+  if (!list) return undefined;
+  const rows: TiktokStoreRow[] = [];
+  let dropped = 0;
+  for (const r of list as unknown[]) {
+    const id = obj(r) ? asId(r.store_id, plainId) : undefined;
+    if (!obj(r) || !id) {
+      dropped++;
+      continue;
+    }
+    const name = [r.store_name, r.name].find(v => typeof v === 'string' && v.trim() !== ''),
+      bc = asId(r.store_authorized_bc_id, numericId);
+    rows.push({id, ...(typeof name === 'string' ? {name: name.trim()} : {}), ...(bc ? {bc} : {})});
+  }
+  return {rows, dropped};
+}
+
+// ---- What a recipe's brief may leave out -------------------------------------------------------------------------------
+
+/**
+ * An identity a launch, Search or Smart+ pack can use: TT_USER, or BC_AUTH_TT whose row names its Business Center (a pack sends the Business
+ * Center of a BC_AUTH_TT identity and of no other), and, once the brief names a type or a Business Center, the identity that matches it.
+ */
+function packIdentity(row: JsonObject, business: JsonObject): boolean {
+  const type = row.identity_type;
+  if (type !== 'TT_USER' && type !== 'BC_AUTH_TT') return false;
+  if (type === 'BC_AUTH_TT' && typeof row.identity_authorized_bc_id !== 'string') return false;
+  const asked = typeof business.identity_type === 'string' ? business.identity_type.trim().toUpperCase() : '';
+  if (asked && asked !== type) return false;
+  const bc = business.identity_authorized_bc_id;
+  return typeof bc !== 'string' || bc === '' || (type === 'BC_AUTH_TT' && bc === row.identity_authorized_bc_id);
+}
+/**
+ * The Spark Ad identity of a pack: the one TikTok account linked to the advertiser, or authorized to it through one Business Center. The row
+ * that names the identity also supplies its type and its Business Center (the `identity_authorized_bc_id` nobody types again).
+ */
+export const tiktokIdentityInput: RecipeAttachedInput = Object.freeze({
+  kind: 'identities',
+  label: 'TikTok identity',
+  plural: 'TikTok identities',
+  code: 'TIKTOK_IDENTITY_CHOICE_REQUIRED',
+  lacks:
+    'TikTok lists no TikTok account identity that this advertiser can promote a post with: none is linked to it (TT_USER), and none is authorized to it through a Business Center that the identity list names (BC_AUTH_TT). Link or authorize the TikTok account in TikTok Ads Manager, then Sync the login in Connections; or send identity_type and identity_id yourself.',
+  fill: true,
+  companions: Object.freeze(['identity_type', 'identity_authorized_bc_id']),
+  usable: packIdentity,
+});
+/** The pixel of a conversion pack: the one pixel TikTok lists for the advertiser. */
+export const tiktokPixelInput: RecipeAttachedInput = Object.freeze({
+  kind: 'pixels',
+  label: 'TikTok pixel',
+  code: 'TIKTOK_PIXEL_CHOICE_REQUIRED',
+  lacks:
+    'No pixel is attached to this advertiser: TikTok lists none for it (its pixel list). Create or assign a pixel in TikTok Events Manager, then Sync the login in Connections.',
+  fill: true,
+});
+/** The pixel of the Smart+ Search pack, which a click goal does not use: only its CONVERT goal needs one. */
+export const tiktokSearchPixelInput: RecipeAttachedInput = Object.freeze({
+  ...tiktokPixelInput,
+  applies: (business: JsonObject) =>
+    typeof business.optimization_goal === 'string' && business.optimization_goal.trim().toUpperCase() === 'CONVERT',
+});
+/** The Instant Form of a lead pack: listed, never filled (the form decides what the ad is), and a brief without one is refused with the list. */
+export const tiktokInstantFormInput: RecipeAttachedInput = Object.freeze({
+  kind: 'instant_pages',
+  label: 'Instant Form',
+  plural: 'Instant Forms',
+  code: 'TIKTOK_INSTANT_FORM_CHOICE_REQUIRED',
+  lacks:
+    'No Instant Form is attached to this advertiser: TikTok lists none for it (its page list). Create and publish an Instant Form in TikTok Ads Manager, then Sync the login in Connections.',
+  fill: false,
+});
+
+// ---- The live proof ----------------------------------------------------------------------------------------------------
+
+const storeAuthorizationRoute = '/v1.3/gmv_max/exclusive_authorization/get/',
+  musicAuthorizationRoute = '/v1.3/identity/music/authorization/',
+  identityInfoRoute = '/v1.3/identity/info/',
+  eventSourceBindRoute = '/v1.3/catalog/eventsource/bind/';
+const routeOf = (p: CompiledRequest) => p.path.replace(/^\/open_api/, '');
+const refusal = (message: string, details: JsonObject) =>
+  new MirrorError('RESOURCE_SCOPE_REQUIRED', message, details, 403);
+/** What the request being completed carries that no later read of it may: the Business Center marks, which only their own reads set. */
+const unmarked = {
+  tiktokCatalogState: undefined,
+  tiktokCatalogKit: undefined,
+  tiktokBcMembership: undefined,
+  tiktokCatalogAssignment: undefined,
+  tiktokAssignmentRead: undefined,
+  tiktokBcMembershipRead: undefined,
+  tiktokBcOwn: undefined,
+  tiktokBcRegions: undefined,
+  tiktokAttachedProof: undefined,
+} as Partial<CompiledRequest>;
+/** One read of a TikTok list for the advertiser, built from the request being completed with its own marks cleared. */
+const listRead = (plan: CompiledRequest, advertiser: string, action: string, path: string, query: JsonObject) =>
+  stateReadOf(plan, action, path, {advertiser_id: advertiser, ...query}, {...unmarked, accountId: advertiser});
+/** TikTok's answer to a read as its envelope (code 0), or undefined when TikTok refused or lost it: AMCP's own checks are never swallowed. */
+async function answer(stage: ResolveStage, read: CompiledRequest): Promise<JsonObject | undefined> {
+  try {
+    const got = await stage.open(read)(read);
+    return got.status === 200 && obj(got.data) && got.data.code === 0 ? got.data : undefined;
+  } catch (e) {
+    if (providerFailure(e)) return undefined;
+    throw e;
+  }
+}
+/** Whether TikTok's identity read, made just now, returns this identity of this type (and, for a Business Center identity, that Business Center). */
+async function identityHeld(
+  plan: CompiledRequest,
+  stage: ResolveStage,
+  advertiser: string,
+  id: string,
+  type: string,
+  bc: string | undefined,
+): Promise<boolean> {
+  const env = await answer(
+      stage,
+      listRead(plan, advertiser, 'tiktok_identity_info_get', identityInfoRoute, {
+        identity_id: id,
+        identity_type: type,
+        ...(bc ? {identity_authorized_bc_id: bc} : {}),
+      }),
+    ),
+    info = env && obj(env.data) && obj(env.data.identity_info) ? env.data.identity_info : undefined;
+  return (
+    !!info &&
+    String(info.identity_id) === id &&
+    info.identity_type === type &&
+    (type !== 'BC_AUTH_TT' || (bc !== undefined && String(info.identity_authorized_bc_id) === bc))
+  );
+}
+/** Whether the store list that proved the row, read again just now, still names the store with this Business Center. */
+async function storeHeld(
+  plan: CompiledRequest,
+  stage: ResolveStage,
+  advertiser: string,
+  row: AttachedCandidate,
+  bc: string,
+): Promise<boolean> {
+  // A stored read path is only ever one of the two lists, never a string of the stored document.
+  const path = tiktokStorePaths.find(p => p === row.proof);
+  if (!path) return false;
+  const env = await answer(stage, listRead(plan, advertiser, storeActions[path]!, path, {})),
+    read = env ? tiktokStoreRows(env.data) : undefined;
+  return !!read && read.rows.some(r => r.id === row.id && r.bc === bc);
+}
+const notConfirmed = (what: string, id: string, read: string) =>
+  'TikTok did not confirm ' +
+  what +
+  ' ' +
+  id +
+  ' for this advertiser just now (read ' +
+  read +
+  '), so AMCP does not use the one it had attached. Sync the login in Connections, then try again.';
+/** Completes `plan` in place and marks it, or refuses: a plan that cannot carry the mark never goes on (as the Business Center marks). */
+function complete(
+  plan: CompiledRequest,
+  advertiser: string,
+  change: {query?: JsonObject; body?: JsonObject; proof?: NonNullable<CompiledRequest['tiktokAttachedProof']>},
+): void {
+  try {
+    if (change.query) plan.query = change.query;
+    if (change.body) plan.body = change.body;
+    if (change.proof) plan.tiktokAttachedProof = change.proof;
+  } catch {
+    /* A frozen plan is refused below. */
+  }
+  if (
+    (change.query && plan.query !== change.query) ||
+    (change.body && plan.body !== change.body) ||
+    (change.proof && plan.tiktokAttachedProof !== change.proof)
+  )
+    throw refusal('This request cannot be completed with what AMCP found.', {account_id: advertiser});
+}
+const named = (c: AttachedCandidate) => ({id: c.id, ...(c.name ? {name: c.name} : {})});
+
+// ---- A store: the GMV Max exclusive-authorization read ---------------------------------------------------------------------
+
+export const tiktokStoreLacks =
+  'No TikTok Shop store is attached to this advertiser: TikTok lists none for it (its store lists). Connect a TikTok Shop store to the advertiser in TikTok Ads Manager, then Sync the login in Connections.';
+const bcOfStore = (c: AttachedCandidate) => c.facts?.store_authorized_bc_id;
+/**
+ * The exclusive-authorization read names a store and its Business Center. Left out, the store is the one TikTok lists for the advertiser
+ * (several: a choice; none: what TikTok lacks) and its Business Center is the row's; the store named without its Business Center takes the
+ * row's. A store the login attached, whose list TikTok still names with that Business Center just now, admits the read in place of an
+ * administrator's binding (the scope check reads the mark). A store that is not attached, or not confirmed, is left to that binding.
+ */
+async function admitStore(
+  plan: CompiledRequest,
+  stage: ResolveStage,
+  advertiser: string,
+): Promise<JsonObject | undefined> {
+  const storeId = given(plan.query.store_id),
+    typedBc = given(plan.query.store_authorized_bc_id),
+    lookup = stage.attached('stores'),
+    // Only a row that names its Business Center can be used: a Business Center is never filled without the platform's word for it.
+    usable = lookup.candidates.filter(
+      c =>
+        bcOfStore(c) !== undefined &&
+        (storeId === undefined || c.id === storeId) &&
+        (typedBc === undefined || bcOfStore(c) === typedBc),
+    );
+  if (storeId === undefined) {
+    if (usable.length > 1)
+      throw choiceRefusal(
+        {code: 'TIKTOK_STORE_CHOICE_REQUIRED', label: 'TikTok Shop store', field: 'store_id'},
+        usable.map(named),
+        id => stage.callWith('store_id', id),
+      );
+    const only = usable[0];
+    if (!only || lookup.state !== 'read')
+      throw refusal(attachedMissing(lookup.state, 'TikTok Shop store', tiktokStoreLacks), {account_id: advertiser});
+    const bc = bcOfStore(only)!;
+    if (!(await storeHeld(plan, stage, advertiser, only, bc)))
+      throw refusal(notConfirmed('store', only.id, only.proof), {account_id: advertiser});
+    complete(plan, advertiser, {
+      query: {...plan.query, store_id: only.id, store_authorized_bc_id: bc},
+      proof: {kind: 'store', store_id: only.id, store_authorized_bc_id: bc},
+    });
+    return {
+      store: named(only),
+      advertiser_id: advertiser,
+      message: foundAutomatically('TikTok Shop store', only),
+    };
+  }
+  const row = usable[0];
+  if (!row) return undefined;
+  const bc = bcOfStore(row)!;
+  if (!(await storeHeld(plan, stage, advertiser, row, bc))) return undefined;
+  const filled = typedBc === undefined;
+  complete(plan, advertiser, {
+    ...(filled ? {query: {...plan.query, store_authorized_bc_id: bc}} : {}),
+    proof: {kind: 'store', store_id: row.id, store_authorized_bc_id: bc},
+  });
+  return filled
+    ? {
+        store: named(row),
+        advertiser_id: advertiser,
+        message: foundAutomatically('Business Center', {id: bc, proof: row.proof}),
+      }
+    : undefined;
+}
+
+// ---- An identity: the music-authorization read ------------------------------------------------------------------------------
+
+/**
+ * The music-authorization read names an identity and its type. The read names its identity (nothing is filled for it): an identity the login
+ * attached to the advertiser, which TikTok's identity read still returns with that type just now, admits the read in place of an
+ * administrator's binding. Any other is left to that binding.
+ */
+async function admitIdentity(plan: CompiledRequest, stage: ResolveStage, advertiser: string): Promise<undefined> {
+  const id = given(plan.query.identity_id),
+    type = given(plan.query.identity_type);
+  if (!id || !type) return undefined;
+  const row = stage
+    .attached('identities')
+    .candidates.find(c => c.id === id && (c.facts?.identity_type ?? type) === type);
+  if (!row || !(await identityHeld(plan, stage, advertiser, id, type, row.facts?.identity_authorized_bc_id)))
+    return undefined;
+  complete(plan, advertiser, {proof: {kind: 'identity', identity_type: type, identity_id: id}});
+  return undefined;
+}
+
+// ---- A preview of an ad to be created ---------------------------------------------------------------------------------------
+
+/** Every type of identity an ads preview takes (src/tiktok-preview-reads.ts). */
+const previewIdentityTypes = ['CUSTOMIZED_USER', 'AUTH_CODE', 'TT_USER', 'BC_AUTH_TT'];
+/** An attached identity the preview can be made with: its type is known (and its Business Center, for BC_AUTH_TT), and it is the one the request names. */
+function previewIdentity(c: AttachedCandidate, b: JsonObject): boolean {
+  const type = c.facts?.identity_type,
+    bc = c.facts?.identity_authorized_bc_id;
+  if (type === undefined || !previewIdentityTypes.includes(type)) return false;
+  if (type === 'BC_AUTH_TT' && bc === undefined) return false;
+  if (given(b.identity_id) !== undefined && b.identity_id !== c.id) return false;
+  if (given(b.identity_type) !== undefined && b.identity_type !== type) return false;
+  const typedBc = given(b.identity_authorized_bc_id);
+  return typedBc === undefined || (type === 'BC_AUTH_TT' && typedBc === bc);
+}
+/**
+ * An ads preview of an ad to be created (ADS_CREATION) that leaves out its identity (nothing named: the one the advertiser has, several: a
+ * choice) or the Business Center of a BC_AUTH_TT identity it names, or that names a store without its Business Center, gets them from the
+ * attachments, each proved by TikTok's own read just now. A store left out is never filled here: a preview with no store is a preview of an
+ * ad with none. A value the request gives is never touched, and what cannot be found is left for the checks that refuse it.
+ */
+async function fillPreview(
+  plan: CompiledRequest,
+  stage: ResolveStage,
+  advertiser: string,
+  b: JsonObject,
+): Promise<JsonObject | undefined> {
+  const blank = (k: string) => b[k] === undefined || b[k] === null || b[k] === '',
+    next: JsonObject = {...b},
+    said: string[] = [],
+    found: JsonObject = {};
+  if (
+    blank('identity_id') ||
+    blank('identity_type') ||
+    (b.identity_type === 'BC_AUTH_TT' && blank('identity_authorized_bc_id'))
+  ) {
+    const lookup = stage.attached('identities'),
+      rows = lookup.candidates.filter(c => previewIdentity(c, b));
+    // Named, `rows` holds at most the row of that ID (`previewIdentity`); left out, the one there is.
+    const row = rows[0];
+    if (blank('identity_id') && rows.length > 1)
+      throw choiceRefusal(
+        {
+          code: 'TIKTOK_IDENTITY_CHOICE_REQUIRED',
+          label: 'TikTok identity',
+          plural: 'TikTok identities',
+          field: 'identity_id',
+        },
+        rows.map(named),
+        id => stage.callWith('payload.identity_id', id),
+      );
+    if (row && (!blank('identity_id') || lookup.state === 'read')) {
+      const type = row.facts!.identity_type!,
+        bc = type === 'BC_AUTH_TT' ? row.facts?.identity_authorized_bc_id : undefined,
+        held = await identityHeld(plan, stage, advertiser, row.id, type, bc);
+      // A left-out identity that cannot be confirmed is refused (nothing was typed to keep); a named one is left as it was typed.
+      if (!held && blank('identity_id'))
+        throw refusal(notConfirmed('identity', row.id, identityInfoRoute), {account_id: advertiser});
+      if (held) {
+        if (blank('identity_id')) {
+          next.identity_id = row.id;
+          said.push(foundAutomatically('TikTok identity', row));
+          found.identity = {...named(row), identity_type: type};
+        } else if (blank('identity_type')) said.push(foundAutomatically('Identity type', {id: type, proof: row.proof}));
+        if (blank('identity_type')) next.identity_type = type;
+        if (bc !== undefined && blank('identity_authorized_bc_id')) {
+          next.identity_authorized_bc_id = bc;
+          said.push(foundAutomatically('Business Center', {id: bc, proof: row.proof}));
+        }
+      }
+    }
+  }
+  if (!blank('store_id') && blank('store_authorized_bc_id')) {
+    const row = stage.attached('stores').candidates.find(c => c.id === b.store_id && bcOfStore(c) !== undefined),
+      bc = row ? bcOfStore(row) : undefined;
+    if (row && bc !== undefined && (await storeHeld(plan, stage, advertiser, row, bc))) {
+      next.store_authorized_bc_id = bc;
+      said.push(foundAutomatically('Business Center', {id: bc, proof: row.proof}));
+      found.store = named(row);
+    }
+  }
+  if (!said.length) return undefined;
+  complete(plan, advertiser, {body: next});
+  return {...found, advertiser_id: advertiser, message: said.join(' ')};
+}
+/** The completed preview is checked as strictly as a whole one always was: what could not be found is the caller's, and refused as before. */
+async function completePreview(plan: CompiledRequest, stage: ResolveStage, advertiser: string) {
+  const b = plan.body,
+    said = obj(b) && b.preview_type === 'ADS_CREATION' ? await fillPreview(plan, stage, advertiser, b) : undefined;
+  validateTiktokPreviewRead(plan);
+  return said;
+}
+
+// ---- A catalog event source -------------------------------------------------------------------------------------------------
+
+/**
+ * A bind that names neither an app nor a pixel is refused with the advertiser's pixels, one call for each (their `pixel_code` and name): a catalog's
+ * event source is a pixel or an app, and which one is the person's choice, so nothing is filled, not even the only pixel there is. With no pixel
+ * attached the family's own refusal stands, which says what to name.
+ */
+function chooseEventSource(plan: CompiledRequest, stage: ResolveStage): undefined {
+  const b = plan.body;
+  if (!obj(b) || b.app_id !== undefined || b.pixel_code !== undefined) return undefined;
+  const pixels = stage
+    .attached('pixels')
+    .candidates.flatMap(c =>
+      c.facts?.pixel_code ? [{id: c.facts.pixel_code, ...(c.name ? {name: c.name} : {})}] : [],
+    );
+  if (!pixels.length) return undefined;
+  const choice = choiceRefusal(
+    {code: 'TIKTOK_PIXEL_CHOICE_REQUIRED', label: 'TikTok pixel', field: 'pixel_code'},
+    pixels,
+    code => stage.callWith('payload.pixel_code', code),
+  );
+  throw new MirrorError(
+    choice.code,
+    'A catalog’s event source is a website pixel or a mobile app, and AMCP chooses neither. This advertiser lists ' +
+      pixels.length +
+      (pixels.length === 1 ? ' pixel' : ' pixels') +
+      ': send one as pixel_code, or name an app_id instead. details.candidates lists only the pixels, each with the call that sends it.',
+    choice.details,
+    400,
+  );
+}
+
+// ---- The hook, the scope check and the words -----------------------------------------------------------------------------------
+
+/**
+ * What a request leaves out that the login's attachments settle (the hook of `ResourceBindingHooks.resolve`, after the Business Center's): the
+ * identity and store of an ads preview, a GMV Max store and the store or identity of the two qualified reads that an attachment admits, and
+ * the pixel of a catalog event source's bind. Undefined for any other request. Prepare and native reads only, as the Business Center's.
+ */
+export async function resolveTiktokAttached(
+  plan: CompiledRequest,
+  stage: ResolveStage,
+): Promise<JsonObject | undefined> {
+  if (plan.gateway !== gateway || (plan.origin && plan.origin !== origin)) return undefined;
+  const advertiser = given(plan.accountId);
+  if (!advertiser) return undefined;
+  const route = routeOf(plan);
+  if (tiktokPreviewRoute(plan) === 'ads_preview') return completePreview(plan, stage, advertiser);
+  if (plan.method === 'GET' && plan.readOnly && route === storeAuthorizationRoute)
+    return admitStore(plan, stage, advertiser);
+  if (plan.method === 'GET' && plan.readOnly && route === musicAuthorizationRoute)
+    return admitIdentity(plan, stage, advertiser);
+  if (plan.method === 'POST' && route === eventSourceBindRoute) return chooseEventSource(plan, stage);
+  return undefined;
+}
+/** Whether this qualified read carries the mark of a store or identity that was just proved for exactly the ones it names. */
+export function tiktokAttachedAdmits(p: CompiledRequest): boolean {
+  const m = p.tiktokAttachedProof;
+  if (!m) return false;
+  return m.kind === 'identity'
+    ? routeOf(p) === musicAuthorizationRoute &&
+        p.query.identity_id === m.identity_id &&
+        p.query.identity_type === m.identity_type
+    : routeOf(p) === storeAuthorizationRoute &&
+        p.query.store_id === m.store_id &&
+        p.query.store_authorized_bc_id === m.store_authorized_bc_id;
+}
+/**
+ * What TikTok lacks when a qualified read of a store or an identity is refused (r25-auto-tiktok, row 44): not "an administrator must bind". An
+ * exact resource binding stays an override. The other qualified reads (a TikTok account's `business_id`, a messaging account) have no such list:
+ * they keep their own sentence.
+ */
+export function tiktokQualifiedRefusal(route: string): string | undefined {
+  if (route === storeAuthorizationRoute)
+    return 'TikTok’s store lists for this advertiser, read just now, do not show AMCP that this store and this Business Center belong to it, so AMCP does not read the store’s exclusive authorization. Leave store_id and store_authorized_bc_id out and AMCP uses the one store TikTok lists for the advertiser (the website lists them under Stores after a Sync); an administrator may also provision an exact resource binding for this read as an override.';
+  if (route === musicAuthorizationRoute)
+    return 'TikTok’s identity list for this advertiser, read just now, does not show AMCP that this identity of this type belongs to it, so AMCP does not read its music authorization. Name an identity the advertiser lists (the website lists them under Identities after a Sync); an administrator may also provision an exact resource binding for this read as an override.';
+  return undefined;
+}

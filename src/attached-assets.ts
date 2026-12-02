@@ -34,6 +34,7 @@ export function attachedAsset(
   account: string,
   proof: string,
   scoped = false,
+  facts?: Record<string, string>,
 ): WorkspaceAsset {
   // The stage's asset() prefers account_id and advertiser_id over id: a row of another entity must not lend its own.
   const asset = c.asset({...row, account_id: undefined, advertiser_id: undefined}, kind, account);
@@ -43,6 +44,7 @@ export function attachedAsset(
     providerId: asset.id,
     proof,
     proofReadAt: Date.now(),
+    ...(facts && Object.keys(facts).length ? {facts} : {}),
   };
 }
 

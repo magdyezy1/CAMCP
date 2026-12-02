@@ -6,6 +6,7 @@ import {fingerprint} from './workspace-core.js';
 import {recipeChoices, recipeEnum, recipeTimestamp, recipeTimestampInput} from './recipe-values.js';
 import type {DependencyEvidenceContext, RecipeContextFacts} from './provider-adapter.js';
 import {tiktokManualCutoffPurchases} from './tiktok-manual-cutoff.js';
+import {tiktokIdentityInput, tiktokPixelInput} from './tiktok-attached.js';
 
 /**
  * Guided paused TikTok launch packs (CMP-07, packs owner decision P7 names): website traffic and website purchases on
@@ -499,6 +500,8 @@ export const tiktokTrafficContext: RecipeContextFacts = Object.freeze({
     'TikTok’s Upgraded Smart+ migration guide (https://business-api.tiktok.com/portal/docs/upgraded-smart-campaign/v1.3, read 2026-11-21) says that after 2026-12-31 Manual campaigns can no longer be created with /campaign/create/, while /campaign/update/ and /campaign/status/update/ keep working. TikTok’s Create ads page names only the Sales, App Promotion and Lead Generation objectives, so the two pages differ, and AMCP does not refuse this Traffic pack: a create TikTok stops makes nothing. For a route that lasts, use tiktok_smart_plus_website_traffic, the Upgraded Smart+ website traffic pack (the CLICK goal).',
   ]),
   prerequisite: tiktokLaunchPrerequisite,
+  // The identity (its type and Business Center too) is the one TikTok lists for the advertiser, when the brief leaves it out (r25-auto-tiktok).
+  attached: Object.freeze({identity_id: tiktokIdentityInput}),
 });
 export const tiktokConversionContext: RecipeContextFacts = Object.freeze({
   limitations: Object.freeze([
@@ -507,6 +510,7 @@ export const tiktokConversionContext: RecipeContextFacts = Object.freeze({
     'TikTok stops manual website purchase campaigns on 2027-01-01; use tiktok_smart_plus_website_conversions.',
   ]),
   prerequisite: tiktokLaunchPrerequisite,
+  attached: Object.freeze({identity_id: tiktokIdentityInput, pixel_id: tiktokPixelInput}),
 });
 
 // Writes and campaigns (wave 4c): moved verbatim from recipeEligibility (src/recipe-eligibility.ts), which asks the

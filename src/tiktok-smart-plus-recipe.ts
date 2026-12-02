@@ -13,6 +13,12 @@ import {
   utc,
 } from './tiktok-launch-recipes.js';
 import {recipeChoices, recipeEnum, recipeTimestampInput} from './recipe-values.js';
+import {
+  tiktokIdentityInput,
+  tiktokInstantFormInput,
+  tiktokPixelInput,
+  tiktokSearchPixelInput,
+} from './tiktok-attached.js';
 import {tiktokSearchMatchTypes} from './tiktok-search-keywords.js';
 import {assertTiktokSmartPlusSearchKeywords} from './tiktok-smart-plus-adgroups.js';
 
@@ -957,17 +963,21 @@ async function instantFormAsset(
 // What recipe_context says of each pack, as the classic packs' contexts do (their text is src/tiktok-launch-recipes.ts's).
 const tiktokSmartPlusPrerequisite =
   'existing TikTok post, account identity and dynamic CTA portfolio with explicit location/schedule inputs';
+// r25-auto-tiktok: the identity (with its type and Business Center) and the pixel of a conversion goal are the ones TikTok lists for the advertiser,
+// when the brief leaves them out; an Instant Form is listed and never filled (src/tiktok-attached.ts).
 export const tiktokSmartPlusTrafficContext: RecipeContextFacts = Object.freeze({
   limitations: Object.freeze([
     'Uses an existing TikTok post as a Spark Ad with a dynamic CTA portfolio and optimizes clicks or landing page views in an Upgraded Smart+ campaign. Preflight reads the identity, post and CTA portfolio; ad review and objective acceptance remain unverified. The ad group and ad start enabled under the disabled campaign; activation is one reviewed change of the campaign.',
   ]),
   prerequisite: tiktokSmartPlusPrerequisite,
+  attached: Object.freeze({identity_id: tiktokIdentityInput}),
 });
 export const tiktokSmartPlusConversionContext: RecipeContextFacts = Object.freeze({
   limitations: Object.freeze([
     'Uses an existing TikTok post as a Spark Ad with a dynamic CTA portfolio and optimizes a purchase event of the selected pixel in an Upgraded Smart+ campaign. Preflight reads the identity, post, CTA portfolio and pixel; event delivery, ad review and objective acceptance remain unverified. The ad group and ad start enabled under the disabled campaign; activation is one reviewed change of the campaign.',
   ]),
   prerequisite: tiktokSmartPlusPrerequisite,
+  attached: Object.freeze({identity_id: tiktokIdentityInput, pixel_id: tiktokPixelInput}),
 });
 export const tiktokSmartPlusInstantFormContext: RecipeContextFacts = Object.freeze({
   limitations: Object.freeze([
@@ -975,6 +985,7 @@ export const tiktokSmartPlusInstantFormContext: RecipeContextFacts = Object.free
   ]),
   prerequisite:
     'published Instant Form, existing TikTok post, account identity and dynamic CTA portfolio with explicit location/schedule inputs',
+  attached: Object.freeze({identity_id: tiktokIdentityInput, page_id: tiktokInstantFormInput}),
 });
 export const tiktokSmartPlusInstantFormSearchContext: RecipeContextFacts = Object.freeze({
   limitations: Object.freeze([
@@ -982,6 +993,7 @@ export const tiktokSmartPlusInstantFormSearchContext: RecipeContextFacts = Objec
   ]),
   prerequisite:
     'TikTok Smart+ Search allowlist for the Lead generation objective, a published Instant Form, an existing TikTok post, account identity and dynamic CTA portfolio with explicit location/schedule inputs and keywords',
+  attached: Object.freeze({identity_id: tiktokIdentityInput, page_id: tiktokInstantFormInput}),
 });
 export const tiktokSmartPlusSearchContext: RecipeContextFacts = Object.freeze({
   limitations: Object.freeze([
@@ -989,6 +1001,7 @@ export const tiktokSmartPlusSearchContext: RecipeContextFacts = Object.freeze({
   ]),
   prerequisite:
     'TikTok Smart+ Search allowlist for the Sales objective, an existing TikTok post, account identity and dynamic CTA portfolio with explicit location/schedule inputs and keywords',
+  attached: Object.freeze({identity_id: tiktokIdentityInput, pixel_id: tiktokSearchPixelInput}),
 });
 
 /**

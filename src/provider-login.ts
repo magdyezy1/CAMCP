@@ -251,6 +251,11 @@ export interface WorkspaceAsset {
   proofReadAt?: number;
   /** The container the asset is read through (a Business Center), when there is one (core, r25-auto-attach). */
   containerId?: string;
+  /**
+   * What the provider's own read says of an attached asset beyond its name, as short plain IDs and codes the one-candidate rule reads
+   * (r25-auto-tiktok: an identity's type and Business Center, a pixel's code, a store's Business Center). Never free text.
+   */
+  facts?: Record<string, string>;
   /** An account a background refresh listed for the first time (r25-auto-fresh): the website shows it as new until it is selected. */
   foundAt?: number;
   source: 'vendor' | 'configured_binding';

@@ -109,6 +109,7 @@ const placements = ['PLACEMENT_TIKTOK', 'PLACEMENT_PANGLE', 'PLACEMENT_GLOBAL_AP
   languages = ['EN', 'JA', 'RU', 'VI'];
 const textKeys = ['adgroup_id', 'param_type', 'language', 'industry_id', 'keywords', 'limit'];
 const obj = (v: unknown): v is JsonObject => !!v && typeof v === 'object' && !Array.isArray(v);
+const blank = (v: unknown) => v === undefined || v === null || v === '';
 const text = (v: unknown, max = 256): v is string =>
   typeof v === 'string' && !!v.trim() && [...v].length <= max && !/[\u0000-\u001f\u007f]/.test(v);
 const numeric = (v: unknown): v is string => typeof v === 'string' && /^[1-9][0-9]{0,31}$/.test(v);
@@ -130,12 +131,14 @@ export function tiktokPreviewRoute(p: CompiledRequest): Kind | undefined {
 export function tiktokPreviewVariantPath(gatewayName: string, path: string): boolean {
   return gatewayName === gateway && routes[path] !== undefined && routes[path] !== 'smart_text';
 }
-function fields(b: JsonObject, variant: Variant, label: string): void {
+function fields(b: JsonObject, variant: Variant, label: string, later: readonly string[] = []): void {
   const unknown = Object.keys(b).filter(
     k => k !== 'advertiser_id' && k !== 'preview_type' && !variant.keys.includes(k),
   );
   if (unknown.length) invalid(label + ' previews do not take ' + unknown.join(', ') + '.');
-  const missing = variant.required.filter(k => b[k] === undefined || b[k] === null || b[k] === '');
+  const missing = variant.required.filter(
+    k => !later.includes(k) && (b[k] === undefined || b[k] === null || b[k] === ''),
+  );
   if (missing.length) invalid(label + ' previews need ' + missing.join(', ') + '.');
   for (const [k, v] of Object.entries(b)) {
     if (k.endsWith('_ids') && (!Array.isArray(v) || !v.length || v.length > 100 || v.some(x => !text(x, 128))))
@@ -143,10 +146,16 @@ function fields(b: JsonObject, variant: Variant, label: string): void {
     if (k.endsWith('_id') && k !== 'advertiser_id' && !text(v, 128)) invalid(k + ' is a TikTok ID string.');
   }
 }
-function adsPreviewRead(b: JsonObject): void {
+/**
+ * `completing` (r25-auto-tiktok): the request is checked before its identity and the Business Centers of its identity and store are looked for
+ * in the login's attachments (src/tiktok-attached.ts), so a creation may still leave out its identity and those two Business Centers; a
+ * value that is given is judged as ever. The same request is checked again, whole, once they were looked for.
+ */
+function adsPreviewRead(b: JsonObject, completing: boolean): void {
   const variant = adsPreview[String(b.preview_type)];
   if (!variant) invalid('preview_type is ' + Object.keys(adsPreview).join(', ') + '.');
-  fields(b, variant, String(b.preview_type));
+  const later = completing && b.preview_type === 'ADS_CREATION' ? ['identity_id', 'identity_type'] : [];
+  fields(b, variant, String(b.preview_type), later);
   if (b.ad_id !== undefined && !numeric(b.ad_id)) invalid('ad_id is the numeric ID of an ad of the advertiser.');
   if (b.preview_type !== 'ADS_CREATION') {
     if (
@@ -170,13 +179,14 @@ function adsPreviewRead(b: JsonObject): void {
     return;
   }
   if (!objectives.includes(b.objective_type)) invalid('objective_type is one of ' + objectives.join(', ') + '.');
-  if (!identities.includes(b.identity_type)) invalid('identity_type is ' + identities.join(', ') + '.');
+  if (!(completing && blank(b.identity_type)) && !identities.includes(b.identity_type))
+    invalid('identity_type is ' + identities.join(', ') + '.');
   if (!formats.includes(b.ad_format)) invalid('ad_format is ' + formats.join(', ') + '.');
   if (b.placement !== undefined && !placements.includes(b.placement))
     invalid('placement is ' + placements.join(', ') + '.');
-  if (b.identity_type === 'BC_AUTH_TT' && b.identity_authorized_bc_id === undefined)
+  if (!completing && b.identity_type === 'BC_AUTH_TT' && b.identity_authorized_bc_id === undefined)
     invalid('identity_authorized_bc_id is required with BC_AUTH_TT identities.');
-  if (b.store_id !== undefined && b.store_authorized_bc_id === undefined)
+  if (!completing && b.store_id !== undefined && b.store_authorized_bc_id === undefined)
     invalid('store_authorized_bc_id is required with store_id.');
   if (b.ad_format === 'SINGLE_VIDEO' && b.video_id === undefined && b.tiktok_item_id === undefined)
     invalid('A single video preview needs video_id, or tiktok_item_id for a TikTok post.');
@@ -266,7 +276,11 @@ function smartTextRead(b: JsonObject): void {
   if (b.limit !== undefined && (!Number.isInteger(b.limit) || b.limit < 1 || b.limit > 20))
     invalid('limit is 1–20 texts.');
 }
-export function validateTiktokPreviewRead(p: CompiledRequest): void {
+/**
+ * `completing`: the compile's check, which lets a creation leave out what the run finds in the advertiser's attachments (see `adsPreviewRead`).
+ * The run checks the completed request whole, as before.
+ */
+export function validateTiktokPreviewRead(p: CompiledRequest, completing = false): void {
   const kind = tiktokPreviewRoute(p);
   if (!kind) return;
   const b = p.body;
@@ -276,15 +290,28 @@ export function validateTiktokPreviewRead(p: CompiledRequest): void {
   if (Object.keys(p.headers).length) invalid('These reads take no header overrides.');
   if (Buffer.byteLength(JSON.stringify(b)) > maxBytes)
     invalid("The request exceeds AMCP's 64 KiB bound for preview and Smart Text reads.");
-  if (kind === 'ads_preview') adsPreviewRead(b);
+  if (kind === 'ads_preview') adsPreviewRead(b, completing);
   else if (kind === 'smart_plus_preview') smartPlusPreviewRead(b);
   else smartTextRead(b);
+}
+/** An ads creation that leaves out its identity, or the Business Center of its identity or store: the run looks for them in the attachments. */
+function leavesToTheAttachments(p: CompiledRequest): boolean {
+  const b = p.body;
+  return (
+    tiktokPreviewRoute(p) === 'ads_preview' &&
+    obj(b) &&
+    b.preview_type === 'ADS_CREATION' &&
+    (blank(b.identity_id) ||
+      blank(b.identity_type) ||
+      (b.identity_type === 'BC_AUTH_TT' && blank(b.identity_authorized_bc_id)) ||
+      (!blank(b.store_id) && blank(b.store_authorized_bc_id)))
+  );
 }
 /** Compiler hook: a valid preview or Smart Text request is a read and never a reviewed mutation. */
 export function tiktokPreviewPlan(p: CompiledRequest): CompiledRequest {
   const kind = tiktokPreviewRoute(p);
   if (!kind) return p;
-  validateTiktokPreviewRead(p);
+  validateTiktokPreviewRead(p, true);
   const short =
     kind === 'ads_preview' &&
     ['CARD', 'PAGE', 'SINGLE_VIDEO', 'SINGLE_IMAGE'].includes(String((p.body as JsonObject).preview_type));
@@ -300,6 +327,11 @@ export function tiktokPreviewPlan(p: CompiledRequest): CompiledRequest {
         : 'TikTok returns a preview link and an iframe that stay valid for ' +
           (short ? '24 hours' : '30 days') +
           '; anyone who has the link can open the preview. Nothing in the ad account changes.',
+      ...(leavesToTheAttachments(p)
+        ? [
+            'This request leaves out an identity, or the Business Center of an identity or a store. When it runs, AMCP takes them from the advertiser’s attached assets after TikTok confirms them, says so, and refuses what it cannot find.',
+          ]
+        : []),
     ],
   };
 }

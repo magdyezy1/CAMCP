@@ -275,7 +275,7 @@ export function locateRefusedRecord(
  * The caller's arguments with one more value, for the call that prepares the same request with a choice made (`ResolveStage.callWith`): a
  * parameter of the call, or, for `payload.<field>`, that field of the payload as the caller sent it (`payload`, or `body`), replaced whole.
  */
-function argumentsWith(given: JsonObject, field: string, value: unknown): JsonObject {
+export function argumentsWith(given: JsonObject, field: string, value: unknown): JsonObject {
   const inside = field.startsWith('payload.') ? field.slice('payload.'.length) : undefined;
   if (inside === undefined) return {...given, params: {...object(given.params), [field]: value}};
   // shortcut: a payload the caller sent inside `params` (params.payload) is not replaced in place, so such a call keeps both; upgrade when a caller does.
@@ -731,6 +731,28 @@ export class WriteReviewService {
           visible: () =>
             this.store.resolveConnection(actor, plan.gateway, plan.accountId, connectionId as string | undefined)
               .accounts,
+          // What the login's stored attachments hold for this request's account, as this actor sees it (r25-auto-tiktok). A login that cannot
+          // be resolved here answers as an account with nothing attached: `access` refuses it in its own words.
+          attached: (kind, options) => {
+            let login: Connection;
+            try {
+              login = this.store.resolveConnection(
+                actor,
+                plan.gateway,
+                plan.accountId,
+                connectionId as string | undefined,
+              );
+            } catch (e) {
+              if (e instanceof MirrorError) return {candidates: [], state: 'unread'};
+              throw e;
+            }
+            return attachedCandidates(this.store, actor, {
+              connection_id: login.id,
+              account_id: String(plan.accountId),
+              kind,
+              ...options,
+            });
+          },
         })
       : Promise.resolve(undefined);
   }
