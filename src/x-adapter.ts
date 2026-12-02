@@ -90,10 +90,11 @@ export const xHooks: ProviderHooks = Object.freeze({
   refresh: Object.freeze({appSecret: (c: Credentials) => c.consumerSecret}),
   checks: Object.freeze({
     shape: Object.freeze({
-      // New campaigns and line items start paused; a targeting criterion follows its own contract.
+      // New campaigns and line items may start PAUSED or ACTIVE (owner 2026-12-02: X ads launch only active; an ACTIVE line item needs its
+      // campaign read, src/x-entity-batches.ts); a targeting criterion follows its own contract.
       after(plan: CompiledRequest, body: JsonObject, expect: ExpectState) {
         if (/^\/12\/accounts\/[^/]+\/(campaigns|line_items)$/.test(plan.path) && plan.method === 'POST')
-          expect(body, 'entity_status', ['PAUSED']);
+          expect(body, 'entity_status', ['PAUSED', 'ACTIVE']);
         assertXTargeting(plan);
         assertXCampaignCreate(plan);
       },

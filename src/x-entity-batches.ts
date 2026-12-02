@@ -379,14 +379,10 @@ export function assertXEntityBatch(p: CompiledRequest): void {
     if (type === 'Update' && keys.length < 2)
       invalid('An Update names ' + idKey[kind] + ' and at least one change (' + where + ').');
     if (type === 'Create') {
-      // Q1(b), owner 2026-11-15, extended 2026-12-02 (r25-snap-shapes item 4): a line item, a child, may be created ACTIVE under a campaign the
-      // review reads (xEntityBatchPrerequisites) and asks for spend_change_confirmed; a campaign is always created PAUSED.
-      if (params.entity_status !== 'PAUSED' && !(kind === 'line_items' && params.entity_status === 'ACTIVE'))
-        invalid(
-          kind === 'line_items'
-            ? 'Create line items with entity_status PAUSED or ACTIVE (' + where + ').'
-            : 'Create ' + noun[kind] + 's with entity_status PAUSED (' + where + '); activate them with a reviewed update.',
-        );
+      // Q1(b), owner 2026-11-15, extended 2026-12-02 (r25-snap-shapes item 4): a line item may be created ACTIVE under a campaign the review reads
+      // (xEntityBatchPrerequisites), and a campaign ACTIVE too (owner 2026-12-02: X ads launch only active); both ask for spend_change_confirmed.
+      if (params.entity_status !== 'PAUSED' && params.entity_status !== 'ACTIVE')
+        invalid('Create ' + noun[kind] + 's with entity_status PAUSED or ACTIVE (' + where + ').');
       const required =
         kind === 'campaigns'
           ? ['funding_instrument_id', 'name']
@@ -549,6 +545,16 @@ function assertParents(p: CompiledRequest, kind: Kind, ids: string[], parents: J
       );
   }
 }
+/** An ACTIVE line item serves as soon as it is created unless its campaign reads PAUSED: the campaign's status must have been read, as ACTIVE or PAUSED. */
+function assertActiveLineParent(parent: unknown): void {
+  const status = object(parent) ? parent.entity_status : undefined;
+  if (status !== 'ACTIVE' && status !== 'PAUSED')
+    fail(
+      'PARENT_SERVING',
+      'A new line item may start ACTIVE only when the status of its campaign is read as ACTIVE or PAUSED. The campaign status was not read; create the line item PAUSED.',
+      {field: 'entity_status', parent: 'campaign', parent_status: null, allowed: ['PAUSED'], parent_unread: true},
+    );
+}
 export function xEntityBatchPrerequisites(p: CompiledRequest, states: unknown[]): void {
   const kind = xEntityBatchKind(p);
   if (!kind) return;
@@ -561,18 +567,9 @@ export function xEntityBatchPrerequisites(p: CompiledRequest, states: unknown[])
   if (op === 'Create') {
     assertParents(p, kind, stateOf(p).parents, s.parents as JsonObject);
     // An ACTIVE line item serves as soon as it is created unless its campaign reads PAUSED: the campaign's status must have been read, as ACTIVE or PAUSED.
-    operations(p).forEach((o, i) => {
-      if (kind !== 'line_items' || o.params.entity_status !== 'ACTIVE') return;
-      const parent = (s.parents as JsonObject)['p' + String(o.params.campaign_id)],
-        status = object(parent) ? parent.entity_status : undefined;
-      if (status !== 'ACTIVE' && status !== 'PAUSED')
-        fail(
-          'PARENT_SERVING',
-          'A new line item may start ACTIVE only when the status of its campaign is read as ACTIVE or PAUSED. Operation ' +
-            i +
-            ' reads the campaign as unread; create it PAUSED.',
-          {field: 'entity_status', parent: 'campaign', parent_status: null, allowed: ['PAUSED'], parent_unread: true},
-        );
+    operations(p).forEach(o => {
+      if (kind === 'line_items' && o.params.entity_status === 'ACTIVE')
+        assertActiveLineParent((s.parents as JsonObject)['p' + String(o.params.campaign_id)]);
     });
     return;
   }
@@ -616,6 +613,14 @@ export function xCampaignCreate(p: CompiledRequest): boolean {
     campaignRoute.test(p.path)
   );
 }
+const lineItemRoute = /^\/12\/accounts\/([a-z0-9]{1,32})\/line_items$/;
+/** The campaign an ACTIVE one create of a line item names (POST /12/accounts/{account_id}/line_items), as an X ID; undefined for any other request. */
+function xActiveLineItemCreate(p: CompiledRequest): {campaign: string | undefined} | undefined {
+  if (p.gateway !== gateway || p.method !== 'POST' || p.specialTransport || !lineItemRoute.test(p.path) || !object(p.body)) return undefined;
+  if (p.body.entity_status !== 'ACTIVE') return undefined;
+  const id = p.body.campaign_id;
+  return {campaign: typeof id === 'string' && native.test(id) ? id : undefined};
+}
 /** The funding instrument the one create of a campaign names, as an X ID; undefined for any other request and for a create that names none. */
 export function xCampaignCreateInstrument(p: CompiledRequest): string | undefined {
   if (!xCampaignCreate(p) || !object(p.body)) return undefined;
@@ -635,6 +640,13 @@ export function assertXCampaignCreate(p: CompiledRequest): void {
  * account is not read twice: the marked read of a single create (`single`) reads the instrument alone, so a change of the account is still one named field.
  */
 export function xCampaignCreateSnapshots(p: CompiledRequest, base: StateReadBuilder): CompiledRequest[] | undefined {
+  // An ACTIVE one create of a line item reads the campaign it names, as a batch's Create does (r25-snap-shapes item 4).
+  const line = xActiveLineItemCreate(p);
+  if (line?.campaign !== undefined)
+    return [
+      {...base('/12/accounts/' + p.accountId), stateRole: 'account'},
+      read(p, '/campaigns/' + line.campaign, {}, {kind: 'line_items', op: 'Create', ids: [], parents: [line.campaign], single: true}),
+    ];
   const id = xCampaignCreateInstrument(p);
   if (id === undefined) return undefined;
   return [
@@ -644,6 +656,14 @@ export function xCampaignCreateSnapshots(p: CompiledRequest, base: StateReadBuil
 }
 /** The batch's check of the instrument, of the create that names one; nothing for any other request. */
 export function xCampaignCreatePrerequisites(p: CompiledRequest, states: unknown[]): void {
+  const line = xActiveLineItemCreate(p);
+  if (line) {
+    const s = line.campaign === undefined ? undefined : states.find(v => object(v) && object(v.parents));
+    const parents = object(s) && object(s.parents) ? s.parents : {};
+    if (line.campaign !== undefined) assertParents(p, 'line_items', [line.campaign], parents);
+    assertActiveLineParent(line.campaign === undefined ? undefined : parents['p' + line.campaign]);
+    return;
+  }
   const id = xCampaignCreateInstrument(p);
   if (id === undefined) return;
   const s = states.find(v => object(v) && object(v.parents));
@@ -710,7 +730,7 @@ export function xEntityBatchImpact(p: CompiledRequest, state: unknown[]): JsonOb
         : {}),
     };
   });
-  const activeLines = op === 'Create' && kind === 'line_items' && ops.some(o => o.params.entity_status === 'ACTIVE');
+  const activeLines = op === 'Create' && ops.some(o => o.params.entity_status === 'ACTIVE');
   const serving =
     op === 'Delete'
       ? items.some(r => (r as JsonObject).entity_status === 'ACTIVE')
@@ -729,7 +749,7 @@ export function xEntityBatchImpact(p: CompiledRequest, state: unknown[]): JsonOb
             ops.length +
             ' ' +
             noun[kind] +
-            '(s) in one batch; those created ACTIVE under a serving campaign serve at once, so execute needs spend_change_confirmed.'
+            '(s) in one batch; those created ACTIVE serve at once, so execute needs spend_change_confirmed.'
           : 'Creates ' +
             ops.length +
             ' paused ' +

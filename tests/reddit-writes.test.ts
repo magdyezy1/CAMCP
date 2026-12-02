@@ -177,7 +177,7 @@ test('Reddit review catches changed configuration and rejects missing grants, mi
     assert.ok(JSON.stringify(e.error.details.changed_fields).includes('name'));
     assert.equal(f.writes(), 1);
     for (const d of [
-      {...campaign, configured_status: 'ACTIVE'},
+      {...campaign, configured_status: 'ARCHIVED'}, // r25-snap-shapes (owner 2026-12-02): ACTIVE campaigns are allowed with the flag
       {...campaign, type: 'AUTOMATED'},
       {...campaign, is_campaign_budget_optimization: true},
     ])

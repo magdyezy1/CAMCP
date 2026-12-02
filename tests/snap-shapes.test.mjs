@@ -8,7 +8,7 @@ import {servingParents, servingChildImpact, validatePausedParents} from '../dist
 import {assertSnapCreativeText} from '../dist/src/snapchat-adapter.js';
 import {assertRedditWrite} from '../dist/src/reddit-writes.js';
 import {providerHooks} from '../dist/src/provider-hooks.js';
-import {assertXEntityBatch, xEntityBatchPrerequisites} from '../dist/src/x-entity-batches.js';
+import {assertXEntityBatch, xCampaignCreatePrerequisites, xCampaignCreateSnapshots, xEntityBatchPrerequisites} from '../dist/src/x-entity-batches.js';
 
 // r25-snap-shapes (owner 2026-12-02): pausing or renaming asks for no spend confirmation, a child may start ACTIVE under serving parents
 // with the flag, and creative text over a documented limit is refused before any request.
@@ -192,10 +192,13 @@ const redditCreate = (kind, data) => plan('reddit_native_action', 'POST', '/api/
 const group = status => redditCreate('ad_groups', {name: 'G', configured_status: status, campaign_id: 'c1', conversion_pixel_id: 'px1'});
 const redditAd = status => redditCreate('ads', {name: 'A', configured_status: status, ad_group_id: 'g1', post_id: 't3_1'});
 const row = (id, status, extra = {}) => ({data: {id, configured_status: status, ...extra}});
-test('reddit: an ACTIVE ad group or ad is accepted by the shape; an ACTIVE campaign is still refused', () => {
+test('reddit: an ACTIVE campaign, ad group or ad is accepted by the shape and asks for the flag; any other status is refused', () => {
+  assertRedditWrite(redditCreate('campaigns', {name: 'C', configured_status: 'ACTIVE'}));
+  assert.equal(spendConfirmationError(redditCreate('campaigns', {name: 'C', configured_status: 'ACTIVE'}))?.code, 'SPEND_CONFIRMATION_REQUIRED');
   assertRedditWrite(group('ACTIVE'));
   assertRedditWrite(redditAd('ACTIVE'));
-  refused(() => assertRedditWrite(redditCreate('campaigns', {name: 'C', configured_status: 'ACTIVE'})), 'PAUSED_CREATION_REQUIRED');
+  refused(() => assertRedditWrite(redditCreate('campaigns', {name: 'C', configured_status: 'ARCHIVED'})), 'PAUSED_CREATION_REQUIRED');
+  refused(() => assertRedditWrite(redditCreate('campaigns', {name: 'C'})), 'PAUSED_CREATION_REQUIRED');
   refused(() => assertRedditWrite(group('ARCHIVED')), 'PAUSED_CREATION_REQUIRED');
 });
 test('reddit: ACTIVE under serving parents asks for the flag; an unread parent refuses; a paused parent covers', () => {
@@ -219,7 +222,7 @@ const xLine = status => plan('x_ads_native_action', 'POST', '/12/batch/accounts/
   {operation_type: 'Create', params: {campaign_id: 'c1', objective: 'ENGAGEMENTS', product_type: 'PROMOTED_TWEETS', placements: 'ALL_ON_TWITTER', bid_strategy: 'MAX', bid_amount_local_micro: 1500000, entity_status: status, name: 'L'}},
 ], {accountId: 'acct1'});
 const xState = campaignStatus => [{account: {id: 'acct1', deleted: false}, entities: {}, parents: {pc1: {present: true, id: 'c1', account_id: null, entity_status: campaignStatus}}}];
-test('x: an ACTIVE line item needs a campaign read ACTIVE or PAUSED; an ACTIVE campaign create is still refused', () => {
+test('x: an ACTIVE line item needs a campaign read ACTIVE or PAUSED; an ACTIVE campaign create is accepted and asks for the flag', () => {
   assertXEntityBatch(xLine('PAUSED'));
   assertXEntityBatch(xLine('ACTIVE'));
   refused(() => assertXEntityBatch(xLine('ARCHIVED')), 'INVALID_X_ENTITY_BATCH');
@@ -231,5 +234,21 @@ test('x: an ACTIVE line item needs a campaign read ACTIVE or PAUSED; an ACTIVE c
   const campaign = plan('x_ads_native_action', 'POST', '/12/batch/accounts/acct1/campaigns', [
     {operation_type: 'Create', params: {funding_instrument_id: 'fi1', name: 'C', entity_status: 'ACTIVE'}},
   ], {accountId: 'acct1'});
-  assert.throws(() => assertXEntityBatch(campaign), e => /entity_status PAUSED/.test(e.message));
+  assertXEntityBatch(campaign);
+  assert.equal(spendConfirmationError(campaign, [{account: {id: 'acct1'}, entities: {}, parents: {}}])?.code, 'SPEND_CONFIRMATION_REQUIRED');
+  refused(() => assertXEntityBatch({...campaign, body: [{operation_type: 'Create', params: {funding_instrument_id: 'fi1', name: 'C', entity_status: 'ARCHIVED'}}]}), 'INVALID_X_ENTITY_BATCH');
+});
+
+const xSingleLine = (status, campaign = 'c1') => plan('x_ads_native_action', 'POST', '/12/accounts/acct1/line_items', {campaign_id: campaign, objective: 'ENGAGEMENTS', entity_status: status}, {accountId: 'acct1'});
+test('x: the single line item route reads its campaign when created ACTIVE, and refuses an unread one', () => {
+  const base = path => ({path, query: {}});
+  const reads = xCampaignCreateSnapshots(xSingleLine('ACTIVE'), base);
+  assert.equal(reads.length, 2);
+  assert.match(reads[1].path, /\/campaigns\/c1$/);
+  assert.equal(xCampaignCreateSnapshots(xSingleLine('PAUSED'), base), undefined, 'a paused create reads no campaign');
+  xCampaignCreatePrerequisites(xSingleLine('ACTIVE'), xState('ACTIVE'));
+  xCampaignCreatePrerequisites(xSingleLine('ACTIVE'), xState('PAUSED'));
+  refused(() => xCampaignCreatePrerequisites(xSingleLine('ACTIVE'), xState(null)), 'PARENT_SERVING');
+  refused(() => xCampaignCreatePrerequisites(xSingleLine('ACTIVE', 'not an id!'), xState('ACTIVE')), 'PARENT_SERVING');
+  assert.equal(spendConfirmationError(xSingleLine('ACTIVE'), xState('ACTIVE'))?.code, 'SPEND_CONFIRMATION_REQUIRED');
 });
