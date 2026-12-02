@@ -102,6 +102,7 @@ import {pinnedJson} from './pinned-json.js';
 // Wave 4c round 6 (w4c-arc6-catalog).
 import {normalizeAccount} from './account-id.js';
 import {googleAdPreviews} from './google-ad-previews.js';
+import {resolveGoogleAttached} from './google-ads-attached.js';
 import {usageNotExposed} from './provider-usage.js';
 
 /** The first errorCode token of a Google Ads failure (GoogleAdsFailure details), else the RPC status. */
@@ -845,6 +846,9 @@ export const googleAdsHooks: ProviderHooks = Object.freeze({
   // Google Ads routes are never delegated.
   delegated: Object.freeze({direct: true as const}),
   contracts: googleAdsContracts,
+  // The Merchant Center ID a feed asset set leaves out, from the customer's accepted Merchant Center links (src/google-ads-attached.ts; r25-auto-xrg,
+  // owner 2026-12-01), proved by a read of Google's own list just now.
+  automatic: Object.freeze({resolve: resolveGoogleAttached}),
   checks: Object.freeze({
     // Every reviewed write is checked against its pinned Discovery schema first.
     request: validateGoogleRequest,

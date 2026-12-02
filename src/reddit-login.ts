@@ -7,7 +7,7 @@ import type {
 } from './provider-login.js';
 import type {JsonObject} from './types.js';
 import {MirrorError} from './errors.js';
-import {attachedAsset, attachedId, perAccount} from './attached-assets.js';
+import {attachedAsset, attachedId, fundingInstrumentAsset, perAccount} from './attached-assets.js';
 
 /**
  * Reddit's website login steps (ARC-01 phase B; registered in src/provider-logins.ts). OAuth: a permanent authorization,
@@ -45,30 +45,36 @@ const redditParents: DiscoveryParents = Object.freeze({
  * List Apps By Ad Account (apps; id), List Lead Gen Forms (lead_forms; id, name, ad_account_id). Responses carry
  * `data` and `pagination`. The business-level lists (/businesses/{id}/pixels, /profiles, /product_catalogs) say the
  * asset belongs to a business, not to one ad account: not attached (an API limit; the catalog lists are business-only).
+ * r25-auto-xrg: List Funding Instruments (funding_instruments; `mode=ACTIVE`, the instruments in effect now). Billing data: only the ID, the
+ * currency and whether it can serve are kept (`is_servable`, and its `end_time` not past). The pinned FundingInstrument has no type; a row that ever
+ * carries one keeps it as a code. Its name, credit limit and debt never reach the attachment (src/attached-assets.ts fundingInstrumentAsset).
  */
 const redditEdges: Record<string, string> = {
   pixels: 'pixels',
   profiles: 'profiles',
   apps: 'apps',
   lead_forms: 'lead_gen_forms',
+  funding_instruments: 'funding_instruments',
 };
 async function redditAccountKind(kind: string, c: DiscoveryContext) {
   const edge = redditEdges[kind];
   if (!edge) throw new MirrorError('ASSET_KIND_INVALID', 'This asset type is not available for the platform.');
   return perAccount(c, 'reddit', kind, async account => {
-    const path = '/api/v3/ad_accounts/' + encodeURIComponent(account) + '/' + edge;
-    const rows = await c.pages(path, {}, d => d.data);
+    const path = '/api/v3/ad_accounts/' + encodeURIComponent(account) + '/' + edge,
+      proof = 'GET /api/v3/ad_accounts/{id}/' + edge;
+    const rows = await c.pages(path, kind === 'funding_instruments' ? {mode: 'ACTIVE'} : {}, d => d.data);
     return rows.map(r => {
       if (kind === 'lead_forms' && r.ad_account_id !== undefined && r.ad_account_id !== account)
         throw new MirrorError('ASSET_ID_INVALID', 'Reddit returned an asset of another ad account.', {}, 502);
+      if (kind === 'funding_instruments')
+        return fundingInstrumentAsset(
+          c,
+          {id: r.id, type: r.type, currency: r.currency, fundable: r.is_servable === true, endTime: r.end_time},
+          account,
+          proof,
+        );
       const id = attachedId(r.id, kind);
-      return attachedAsset(
-        c,
-        {id, name: r.name ?? kind + ' ' + id},
-        kind,
-        account,
-        'GET /api/v3/ad_accounts/{id}/' + edge,
-      );
+      return attachedAsset(c, {id, name: r.name ?? kind + ' ' + id}, kind, account, proof);
     });
   });
 }

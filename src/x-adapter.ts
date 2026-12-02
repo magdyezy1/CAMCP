@@ -33,6 +33,7 @@ import {xAnalyticsTime} from './x-report-jobs.js';
 // Wave 4c round 6 (w4c-arc6-catalog).
 import {xCatalogIngestion} from './x-catalog-ingestion.js';
 import {xAdPreviews} from './x-ad-previews.js';
+import {resolveXAttached} from './x-attached.js';
 
 const obj = (v: unknown): JsonObject => (v && typeof v === 'object' && !Array.isArray(v) ? (v as JsonObject) : {});
 /** X's catalog reference gives products and product sets a "JSON body"; catalogs and feeds take parameters. */
@@ -80,6 +81,9 @@ export const xHooks: ProviderHooks = Object.freeze({
   // Its tool takes the report job operations AMCP adds to the captured definition.
   catalog: Object.freeze({tools: Object.freeze({x_ads_native_action: extendXReportTool})}),
   contracts: xContracts,
+  // What a write leaves out that the ad account's own lists settle: a campaign's funding instrument, a conversion line item's website tag and a
+  // catalog's promotable user (src/x-attached.ts; r25-auto-xrg, owner 2026-12-01). The review's own reads stay the proof.
+  automatic: Object.freeze({resolve: resolveXAttached}),
   // Its login holds its OAuth 1.0a app's consumer secret, which a renewal after an app change needs.
   refresh: Object.freeze({appSecret: (c: Credentials) => c.consumerSecret}),
   checks: Object.freeze({

@@ -24,6 +24,7 @@ import {
 import {assertRedditReportRules} from './reddit-report-rules.js';
 import {redditAdPreviews} from './reddit-ad-previews.js';
 import {redditAccountState, redditFundingInstrumentState} from './reddit-account-state.js';
+import {completeRedditArguments, resolveRedditAttached} from './reddit-attached.js';
 
 /** The other names Reddit's tool arguments give its native parameters. */
 const redditAliases: Record<string, string[]> = {
@@ -274,6 +275,9 @@ export const redditHooks: ProviderHooks = Object.freeze({
       otherwise: 'account',
     }),
   }),
+  // What a write leaves out that the ad account's own lists settle: a post's author, a conversion pixel, a campaign's funding instrument
+  // (src/reddit-attached.ts; r25-auto-xrg, owner 2026-12-01). The review's own reads below stay the proof.
+  automatic: Object.freeze({resolve: resolveRedditAttached, completeArguments: completeRedditArguments}),
   // Writes and campaigns (wave 4c): its write contract decides alone, and its state check is the exact-target check.
   // Its family reads pages with src/reddit-paging.ts, not src/pagination.ts, so this adapter imports them in no cycle.
   checks: Object.freeze({

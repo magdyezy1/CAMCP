@@ -5,6 +5,22 @@ import type {ProviderRemedy} from './provider-remedies.js';
  * table (src/provider-remedies.ts) before its shared rules. A leaf: nothing is imported at load.
  */
 export const xRemedies: readonly ProviderRemedy[] = [
+  // The one-candidate rule (r25-auto-xrg, owner 2026-12-02): a funding instrument, a promotable user or a website tag the request leaves out is the one
+  // the ad account lists; with several, the person chooses among those. Nothing was sent.
+  {
+    codes: [
+      'X_FUNDING_INSTRUMENT_CHOICE_REQUIRED',
+      'X_PROMOTABLE_USER_CHOICE_REQUIRED',
+      'X_WEBSITE_TAG_CHOICE_REQUIRED',
+    ],
+    remedy: {
+      category: 'request',
+      owner: 'operator',
+      action:
+        'Nothing was prepared and nothing was sent. The ad account lists more than one funding instrument, promotable user or website tag that could fill what the request left out, and AMCP does not choose between them for the user. Ask the user which one, from details.candidates only (each carries the call that prepares the request with it), then make that call. Never choose for them.',
+      mutation_retry_safe: false,
+    },
+  },
   // An entity whose parent is in neither of the account's own lists (r12-fix item 3, V2-RPT-05; error 3 of the live checks of
   // 2026-11-16). The check proves ownership and reads only what the lists say, so a retry returns the same answer; the shared
   // advice asked for one. Narrowed by details.parent_kind, a closed set set by src/x-overview-detail.ts, so the other

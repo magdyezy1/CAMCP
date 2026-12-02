@@ -166,4 +166,16 @@ export const googleRemedies: readonly ProviderRemedy[] = [
       mutation_retry_safe: true,
     },
   },
+  // The one-candidate rule (r25-auto-xrg, owner 2026-12-02): the Merchant Center ID a feed asset set leaves out is the one accepted Merchant Center link
+  // the account lists; with several, the person chooses among those. Nothing was sent.
+  {
+    codes: ['GOOGLE_MERCHANT_CENTER_CHOICE_REQUIRED'],
+    remedy: {
+      category: 'request',
+      owner: 'operator',
+      action:
+        'Nothing was prepared and nothing was sent to Google. The account has more than one accepted Merchant Center link, and AMCP does not choose between them for the user. Ask the user which one, from details.candidates only (each carries the call that prepares the request with it), then make that call. Never choose for them.',
+      mutation_retry_safe: false,
+    },
+  },
 ];
