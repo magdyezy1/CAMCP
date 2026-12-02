@@ -149,6 +149,7 @@ test('a store that is named alone takes its Business Center from its row, a stor
     assert.equal(both.data.found_automatically, undefined);
     assert.equal(asked(f, authorization).length, 2);
     // A Business Center named that is not the store's, and a store that is not attached, are refused as before: no read of TikTok's authorization.
+    const listReads = asked(f, gmv).length;
     for (const params of [
       {store_id: theStore.id, store_authorized_bc_id: '9009000000009'},
       {store_id: '9100000000555', store_authorized_bc_id: theStore.bc},
@@ -159,6 +160,7 @@ test('a store that is named alone takes its Business Center from its row, a stor
       assert.match(r.error.message, /provision an exact resource binding for this read as an override/);
     }
     assert.equal(asked(f, authorization).length, 2, 'the authorization of neither was read');
+    assert.equal(asked(f, gmv).length, listReads, 'nor was TikTok’s store list asked about a pair no attachment names');
     // An administrator's exact binding still admits a store that is not attached, as it always did, and TikTok's list is not asked for it.
     const lists = asked(f, gmv).length;
     f.store.putConnection(
@@ -428,6 +430,41 @@ test('a Business Center identity named without its Business Center, and a store 
     assert.equal(f.queries.length, reads + 1, 'only the preview itself was sent');
   } finally {
     f.close();
+  }
+});
+
+test('a Business Center identity named among several takes the type and the Business Center of its own row, never another’s', async () => {
+  const f = fixture({
+    identities: {'bc-user-1': {type: 'BC_AUTH_TT', bc: '9001000000001'}, 'bc-user-2': {type: 'BC_AUTH_TT', bc: '9002000000002'}},
+    groups: [
+      group('identities', identityRow('bc-user-1', account, 'BC_AUTH_TT', '9001000000001'), identityRow('bc-user-2', account, 'BC_AUTH_TT', '9002000000002')),
+    ],
+  });
+  try {
+    ok(await preview(f, {...creation, identity_id: 'bc-user-2', identity_type: 'BC_AUTH_TT'}));
+    assert.equal(sentPreview(f).identity_authorized_bc_id, '9002000000002');
+    // The type left out as well: both come from the row that names the identity.
+    const r = ok(await preview(f, {...creation, identity_id: 'bc-user-2'}));
+    assert.deepEqual([sentPreview(f).identity_type, sentPreview(f).identity_authorized_bc_id], ['BC_AUTH_TT', '9002000000002']);
+    assert.match(r.data.found_automatically.message, /^Identity type BC_AUTH_TT, found automatically: .*Business Center 9002000000002, found automatically/);
+    assert.doesNotMatch(JSON.stringify(r), /9001000000001|bc-user-1/);
+  } finally {
+    f.close();
+  }
+});
+
+test('a store TikTok’s list no longer names with that Business Center is given none: the preview is refused as before and nothing is sent', async () => {
+  const whole = {...creation, identity_id: '7000000000000000001', identity_type: 'CUSTOMIZED_USER', store_id: theStore.id};
+  // The list is empty now, or names the store with another Business Center: the stored row only chose, and TikTok did not confirm it.
+  for (const live of [[], [list(theStore.id, '9002000000002')]]) {
+    const f = fixture({stores: live, groups: [group('stores', storeRow(theStore.id, account, theStore.bc))]});
+    try {
+      assertRefused(await preview(f, whole), 'INVALID_TIKTOK_PREVIEW_READ', {writes: f.writes});
+      assert.equal(asked(f, gmv).length, 1, 'TikTok’s list was read again before anything was filled');
+      assert.equal(asked(f, previewRoute).length, 0, 'no preview was sent');
+    } finally {
+      f.close();
+    }
   }
 });
 

@@ -430,6 +430,25 @@ test('an Instant Form is never filled, not even the only one: a lead pack withou
   } finally {
     none.store.close();
   }
+  // A list whose last read did not finish is not offered either (its count would be a guess): the brief waits for a Sync, and no form is named.
+  const unfinished = world([
+    group('identities', identity('tt-user-1', A, 'TT_USER')),
+    {
+      kind: 'instant_pages',
+      complete: false,
+      error: 'Some accounts could not be read.',
+      diagnostics: [{account_id: A, code: 'PROVIDER_ACCESS_DENIED', message: 'Synthetic refusal'}],
+      assets: [form('7700149', A)],
+    },
+  ]);
+  try {
+    const created = await unfinished.call({action: 'create_from_recipe', recipe: formPack, business: lead()});
+    assertRefused(created, 'RECIPE_INPUT_REQUIRED');
+    assert.match(created.error.details.attached.page_id, /did not finish.*Sync the login in Connections/);
+    assert.ok(!JSON.stringify(created).includes('7700149'));
+  } finally {
+    unfinished.store.close();
+  }
 });
 
 test('a member limited to one advertiser is offered only that advertiser’s identities, pixels and forms', async () => {
