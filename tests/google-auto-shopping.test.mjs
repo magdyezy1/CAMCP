@@ -421,7 +421,7 @@ test('a member limited to one customer fills from that customer’s own attachme
     assert.doesNotMatch(JSON.stringify(p), leaks);
     assert.equal(p.data.request.body.operations[0].create.shoppingSetting.merchantId, centerA);
     const foreign = await f.prepare([shopping()], other);
-    assert.equal(foreign.success, false);
+    assertRefused(foreign, 'INVALID_MUTATION', {writes: f.writes});
     assert.doesNotMatch(JSON.stringify(foreign), leaks);
     assert.doesNotMatch(JSON.stringify(foreign), new RegExp(centerA));
   } finally {

@@ -344,10 +344,9 @@ test('a member limited to one ad account fills from that account’s own attachm
     assert.equal(p.data.request.body.funding_instrument_id, 'fi1');
     // The other ad account is outside the set: its create with the instrument left out is refused with no candidate, count or ID of it.
     const foreign = await f.prepare(campaign(), other);
-    assert.equal(foreign.success, false);
+    assertRefused(foreign, 'FUNDING_INSTRUMENT_REQUIRED', {writes: f.writes});
     assert.doesNotMatch(JSON.stringify(foreign), leaks);
     assert.doesNotMatch(JSON.stringify(foreign), /fi1/);
-    assert.equal(f.writes(), 0);
     // Two for this account and one for the other: only this account's are listed.
     storeAttachments(f.store, tenant, 'x', [
       attachedGroup('funding_instruments', [
