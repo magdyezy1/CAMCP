@@ -1387,8 +1387,9 @@ test('join 8 (c): the shared refusal text: an ownership refusal of another provi
   restoreClockAfter(t);
   // field2-access (S2-1): a RESOURCE_SCOPE_REQUIRED that names neither next_call nor ownership_reads sends the reader to its own message, for any provider.
   // r25-auto-finish (row 44): the same step as tests/resource-scope-next-action.test.mjs, naming the deployment operator and the command that makes a binding.
+  // r25-bind-live-fixes: the step names the website panel where there is one; the operator's command is the last resort.
   const neutral =
-    'This refusal names no ownership read: do what its message says (list the resource through its account collection, or use the review that created it). Where the platform lists none, only the deployment operator can add an exact resource binding (npm run admin -- provision).';
+    'This refusal names no ownership read: do what its message says (list the resource through its account collection, or use the review that created it). Where the platform lists none, the message names the website panel that binds it, and only where there is none can the deployment operator add an exact resource binding (npm run admin -- provision).';
   for (const gatewayName of [gateway, 'meta_native_action', 'snapchat_native_action', 'dv360_native_action']) {
     const shown = errorResult(
       new MirrorError(

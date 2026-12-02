@@ -10,7 +10,7 @@ import {createMcpServer} from './mcp.js';
 import {wantsProgressStream} from './mcp-progress.js';
 import {MirrorService} from '../src/service.js';
 import {Store} from '../src/store.js';
-import {MirrorError} from '../src/errors.js';
+import {MirrorError, providerFactDetails} from '../src/errors.js';
 import {createWebsite} from './website.js';
 import {validateMcpToken} from './mcp-oauth.js';
 import type {WebsiteOptions} from './web-store.js';
@@ -170,6 +170,14 @@ const jsonRpcCode = (e: MirrorError) =>
       : e.status >= 500
         ? -32603
         : -32000);
+/**
+ * The status an error leaves AMCP with (r25-bind-live-fixes, owner 2026-12-02). Cloudflare replaces the body of every 502
+ * and 504 with its own page, so the code, the message and the next step were lost (a live "Show my Pages" answered a page
+ * of Cloudflare's, not AMCP's refusal). An upstream or provider failure answers 424 with the same code and message; the
+ * original status is kept as `details.upstream_status`. /healthz and /readyz keep their 503, which monitors need, and the
+ * 503s of AMCP's own setup states are not touched: they carry no upstream body.
+ */
+export const edgeSafeStatus = (status: number) => (status === 502 || status === 504 ? 424 : status);
 export function createHttpApp(service: MirrorService, store: Store, options: HttpOptions = {}) {
   const host = options.host ?? '127.0.0.1';
   const origin = options.publicOrigin ? new URL(options.publicOrigin) : undefined;
@@ -471,6 +479,8 @@ export function createHttpApp(service: MirrorService, store: Store, options: Htt
                         )
                       : new MirrorError('INTERNAL_ERROR', 'Request could not be processed.', {}, 500);
     res.locals.errorCode = error.code;
+    const status = edgeSafeStatus(error.status),
+      upstream = status === error.status ? {} : {details: {...providerFactDetails(error), upstream_status: error.status}};
     // An MCP client reads JSON-RPC: a refusal in that shape shows its reason instead of a closed connection (F-88).
     if (req.baseUrl === '/mcp' || req.path === '/mcp' || req.path === '/mcp/next') {
       // The bearer challenge belongs to authentication refusals only (MCP-03): it names the protected-resource
@@ -488,7 +498,7 @@ export function createHttpApp(service: MirrorService, store: Store, options: Htt
             '/.well-known/oauth-protected-resource/mcp"',
         );
       }
-      res.status(error.status).json({
+      res.status(status).json({
         jsonrpc: '2.0',
         id: typeof req.body?.id === 'string' || typeof req.body?.id === 'number' ? req.body.id : null,
         error: {
@@ -498,6 +508,7 @@ export function createHttpApp(service: MirrorService, store: Store, options: Htt
           // refusal carries its details where MCP 2026-07-28 defines them.
           data: {
             code: error.code,
+            ...upstream,
             ...(limitRefusals.has(error.code)
               ? {details: error.details}
               : error.code in modernRefusals
@@ -515,7 +526,7 @@ export function createHttpApp(service: MirrorService, store: Store, options: Htt
         log({
           level: error.status >= 500 ? 'error' : 'warn',
           event: error.status >= 500 ? 'http_failed' : 'http_refused',
-          status: error.status,
+          status,
           code: error.code,
           requestId,
           at: new Date((options.clock ?? Date.now)()).toISOString(),
@@ -524,11 +535,12 @@ export function createHttpApp(service: MirrorService, store: Store, options: Htt
       } catch {}
       // A parameterized message (a size, a maximum) also carries its template and values, so the page can fill them in
       // in its own language; a message with no parameters is exactly its code and its words, as before.
-      res.status(error.status).json({
+      res.status(status).json({
         error: {
           code: error.code,
           message: error.message,
           ...(error.localization ? {message_localization: error.localization} : {}),
+          ...upstream,
         },
         meta: {requestId},
       });

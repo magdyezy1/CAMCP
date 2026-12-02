@@ -72,14 +72,19 @@ async function proved(live: LiveReads | undefined, kind: string, argument?: stri
       409,
     );
   const group = await live.list(kind, argument);
-  if (!group.complete)
+  if (!group.complete) {
+    const code = String(group.diagnostics?.[0]?.code ?? 'PLATFORM_ERROR');
     return refuse(
-      String(group.diagnostics?.[0]?.code ?? 'PLATFORM_ERROR'),
-      kind === 'media_owner'
-        ? 'LinkedIn did not show this media to this login, so AMCP does not bind it.'
-        : 'The Pages of this login could not be listed, so AMCP does not bind one.',
+      code,
+      // A missing permission says so, with the step that grants it (r25-bind-live-fixes, owner 2026-12-02), never a bare "could not be listed".
+      code === 'INSUFFICIENT_SCOPE' && group.error
+        ? group.error + ' Nothing was bound.'
+        : kind === 'media_owner'
+          ? 'LinkedIn did not show this media to this login, so AMCP does not bind it.'
+          : 'The Pages of this login could not be listed, so AMCP does not bind one.',
       502,
     );
+  }
   return group.assets;
 }
 
@@ -130,6 +135,8 @@ const audit = (
 
 export const linkedinBindingHooks: ResourceBindingHooks = {
   panel: 'exact_paths',
+  website:
+    'If it is a Page, or an image or a video, an administrator binds it on the website: Connections, then Manage on this login, under Pages and media access.',
   // The Pages the login's member may sponsor content for, read live with the login's own credentials (src/linkedin-login.ts); the website's
   // picker lists them for an administrator, and listing grants nothing.
   centers: {kind: 'organization_roles'},

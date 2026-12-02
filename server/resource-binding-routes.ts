@@ -45,11 +45,12 @@ export const resourceBindingRoutes: WebsiteRoutes = ({
       });
       res.setHeader('Cache-Control', 'no-store');
       // A refusal of the read keeps its own code (AMCP's refusal, a shape it does not read, the provider's own error code),
-      // never relabelled as a provider error.
+      // never relabelled as a provider error, and its own sentence (r25-bind-live-fixes, owner 2026-12-02): a missing
+      // permission names its step, a provider's refusal its code and its words. The edge answers 424 for this 502.
       if (!group.complete)
         throw new MirrorError(
           String(group.diagnostics?.[0]?.code ?? 'PLATFORM_ERROR'),
-          'The Business Centers of this login could not be listed.',
+          group.error ?? 'The ' + (hooksOf(c).panel ? 'Pages' : 'Business Centers') + ' of this login could not be listed.',
           {},
           502,
         );

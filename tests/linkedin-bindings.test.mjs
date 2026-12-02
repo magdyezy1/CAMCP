@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
+import {readFileSync} from 'node:fs';
 import {assertRefused} from './helpers/assert-refused.mjs';
 import {Store} from '../dist/src/store.js';
 import {Registry} from '../dist/src/catalog.js';
@@ -49,7 +50,7 @@ const mediaAnswer = (urn, owner, extra = {}) => ({
   ...extra,
 });
 
-async function site({answer, accounts = [account, second]} = {}) {
+async function site({answer, accounts = [account, second], scopes = []} = {}) {
   const store = new Store(':memory:', key),
     sent = [],
     connection = {
@@ -59,7 +60,7 @@ async function site({answer, accounts = [account, second]} = {}) {
       accounts,
       enabled: true,
       label: 'L',
-      scopes: [],
+      scopes,
     };
   store.putConnection(admin, connection, {accessToken: token});
   const options = {
@@ -630,6 +631,95 @@ test('a LinkedIn write still resolves what it did before: the binding panel decl
   // TikTok keeps its own panel and its own resolve.
   assert.equal(providerHooks('tiktok_native_action').resourceBindings.panel, undefined);
   assert.equal(typeof providerHooks('tiktok_native_action').resourceBindings.resolve, 'function');
+});
+
+// ---- r25-bind-live-fixes (owner 2026-12-02) ----
+
+test('a login that recorded scopes without the organization permission is refused before anything is sent, with the step that grants it', async () => {
+  const s = await site({answer: linkedin, scopes: ['r_ads', 'r_ads_reporting', 'rw_ads']});
+  try {
+    const r = await s.request(route + '/centers', 'GET', undefined, s.administrator);
+    // 424, not 502: Cloudflare replaces the body of a 502 (item 1), so the refusal must arrive with its own words.
+    assert.equal(r.status, 424, JSON.stringify(r.json));
+    assertRefused(r.json.error, 'INSUFFICIENT_SCOPE', {
+      message:
+        /r_organization_admin \(or rw_organization_admin\).*not granted.*sent nothing.*AMCP_LINKEDIN_SCOPES.*Auth tab.*Reauthorize this login/s,
+    });
+    assert.equal(r.json.error.details.upstream_status, 502);
+    assert.equal(s.sent.length, 0, 'nothing was sent to LinkedIn');
+    // The bind is refused the same way, names its code and the step, and stores and audits nothing.
+    const bound = await s.request(route, 'PUT', {account_id: account, kind: 'page', id: page}, s.administrator);
+    assertRefused(bound.json.error, 'INSUFFICIENT_SCOPE', {message: /AMCP_LINKEDIN_SCOPES.*Nothing was bound\./s});
+    assert.equal(s.sent.length, 0);
+    assert.equal(s.stored().resourceBindings, undefined);
+    assert.equal(s.audit('linkedin_binding_bound').length, 0);
+  } finally {
+    await s.close();
+  }
+});
+
+test('the scope check only refuses earlier: a login with either organization permission, or with no recorded scopes, reads as before', async () => {
+  for (const scopes of [['r_ads', 'r_organization_admin'], ['rw_organization_admin'], []]) {
+    const s = await site({answer: linkedin, scopes});
+    try {
+      const r = await s.request(route + '/centers', 'GET', undefined, s.administrator);
+      assert.equal(r.status, 200, JSON.stringify(scopes) + JSON.stringify(r.json));
+      assert.deepEqual(
+        s.sent.map(x => x.path),
+        ['/rest/organizationAcls'],
+      );
+    } finally {
+      await s.close();
+    }
+  }
+});
+
+test('the scopes each LinkedIn kind needs are the catalog’s own oauth_scopes for the routes it reads', async () => {
+  const {linkedinLogin} = await import('../dist/src/linkedin-login.js'),
+    catalog = JSON.parse(readFileSync('.mirror/CATALOG/linkedin_native_action.json', 'utf8')),
+    declared = linkedinLogin.discovery.scopes,
+    by = name => catalog.actions.find(a => a.name === name)?.raw?.oauth_scopes;
+  const routes = {
+    ad_accounts: ['linkedin_rest_ad_account_users_get'],
+    organizations: ['linkedin_rest_ad_accounts_ad_account_id_get'],
+    insight_tags: ['linkedin_rest_insight_tags_get'],
+    conversion_rules: ['linkedin_rest_conversions_get'],
+    lead_forms: ['linkedin_rest_lead_forms_get'],
+    organization_roles: ['linkedin_rest_organization_acls_get'],
+    media_owner: ['linkedin_rest_images_image_urn_get', 'linkedin_rest_videos_video_urn_get'],
+  };
+  assert.deepEqual(Object.keys(declared).sort(), Object.keys(routes).sort(), 'every kind declares what it needs');
+  for (const [kind, names] of Object.entries(routes)) {
+    const union = [...new Set(names.flatMap(n => by(n) ?? []))].sort();
+    assert.ok(union.length, kind + ': the catalog names scopes for ' + names.join(', '));
+    assert.deepEqual([...declared[kind].any].sort(), union, kind);
+  }
+});
+
+test('the Pages list reads the documented field names: organization, else organizationTarget; a row with neither is skipped', async () => {
+  const row = (field, id, extra = {}) => ({role: 'ADMINISTRATOR', state: 'APPROVED', [field]: 'urn:li:organization:' + id, ...extra});
+  const s = await site({
+    answer: path =>
+      path === '/rest/organizationAcls'
+        ? listOf([
+            row('organization', page),
+            row('organizationTarget', otherPage),
+            // The typo the code once read, and a row that names no organization at all: neither is a Page.
+            row('organizationalTarget', '5550000000004'),
+            {role: 'ADMINISTRATOR', state: 'APPROVED', roleAssignee: 'urn:li:person:abc'},
+          ])
+        : undefined,
+  });
+  try {
+    const r = await s.request(route + '/centers', 'GET', undefined, s.administrator);
+    assert.equal(r.status, 200, JSON.stringify(r.json));
+    assert.deepEqual(
+      r.json.centers.map(c => c.id),
+      [page, otherPage],
+    );
+  } finally {
+    await s.close();
+  }
 });
 
 test('the connection view tells the website which panel to draw', async () => {

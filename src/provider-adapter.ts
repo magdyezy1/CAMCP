@@ -1113,6 +1113,12 @@ export interface ResourceBindingHooks {
    * `exact_paths` is the panel of exact path bindings of `connection.resourceBindings` (LinkedIn's Pages and media).
    */
   readonly panel?: 'exact_paths';
+  /**
+   * Where the website binds what this provider lets an administrator bind, as one sentence the generic RESOURCE_SCOPE_REQUIRED
+   * refusal adds (r25-bind-live-fixes, owner 2026-12-02): which resources, and the path to the panel. A refusal never sends anyone
+   * to the operator's command where this panel can do it.
+   */
+  readonly website: string;
   list(store: Store, connection: Connection): JsonObject[];
   /**
    * `live` reads, with the login's own credentials and as the signed-in administrator, what a bind must prove first (r25-bind-panel: a

@@ -89,8 +89,9 @@ async function linkedinAccountKind(kind: string, c: DiscoveryContext): Promise<W
 
 /**
  * The roles that let a member sponsor content for a Page (r25-bind-panel): LinkedIn's Direct Sponsored Content needs the Page's
- * administrator or its direct sponsored content poster. UNVERIFIED against the page (no network in the package): an unlisted role is
- * simply not offered, never guessed, and the list only offers; the bind re-reads it and LinkedIn still decides each request.
+ * administrator or its direct sponsored content poster. The role values are LinkedIn's (ADMINISTRATOR, DIRECT_SPONSORED_CONTENT_POSTER,
+ * RECRUITING_POSTER, LEAD_CAPTURE_ADMINISTRATOR, LEAD_GEN_FORMS_MANAGER, ANALYST, CURATOR, CONTENT_ADMINISTRATOR; read 2026-12-02): an
+ * unlisted role is simply not offered, never guessed, and the list only offers; the bind re-reads it and LinkedIn still decides each request.
  */
 const sponsoringRoles: readonly string[] = ['ADMINISTRATOR', 'DIRECT_SPONSORED_CONTENT_POSTER'];
 /**
@@ -107,7 +108,10 @@ async function linkedinPages(c: DiscoveryContext): Promise<WorkspaceAsset[]> {
     ),
     ids = new Set<string>();
   for (const r of rows) {
-    const org = r.organization ?? r.organizationalTarget,
+    // The documented names (organization-access-control-by-role, read 2026-12-02): the roleAssignee finder returns `organization`,
+    // other organizationAcls answers `organizationTarget`. A row with neither is skipped, never guessed. (The code read the
+    // misspelled `organizationalTarget` before, which LinkedIn never sends.)
+    const org = r.organization ?? r.organizationTarget,
       match = typeof org === 'string' ? /^urn:li:organization:(\d+)$/.exec(org) : null;
     if (match && r.state === 'APPROVED' && sponsoringRoles.includes(String(r.role))) ids.add(match[1]!);
   }
@@ -190,6 +194,26 @@ function linkedinNextStart(data: JsonObject, rows: readonly unknown[]): number |
   return data.paging.start + data.paging.count;
 }
 
+/**
+ * The permissions each kind's reads need, "any of" (r25-bind-live-fixes, owner 2026-12-02), taken from the `oauth_scopes` of the
+ * pinned catalog's routes (.mirror/CATALOG/linkedin_native_action.json; tests/discovery-scopes.test.mjs compares them). A login that
+ * records scopes and none of these is refused before anything is sent. A kind that reads two routes lists the permissions of both
+ * (media_owner: an image or a video, which one is the argument), so the check only ever refuses a login that neither route accepts.
+ */
+const adsScopes = ['r_ads', 'rw_ads'],
+  organizationScopes = ['r_organization_admin', 'rw_organization_admin'],
+  organizationsStep =
+    'Add r_organization_admin to AMCP_LINKEDIN_SCOPES (keeping the scopes already listed) once the LinkedIn app’s Auth tab lists it, then Reauthorize this login.';
+const linkedinScopes = {
+  ad_accounts: {any: adsScopes},
+  organizations: {any: adsScopes},
+  insight_tags: {any: adsScopes},
+  conversion_rules: {any: [...adsScopes, 'rw_conversions']},
+  lead_forms: {any: [...adsScopes, 'r_marketing_leadgen_automation']},
+  organization_roles: {any: organizationScopes, step: organizationsStep},
+  media_owner: {any: [...adsScopes, 'w_member_social', 'w_organization_social', 'w_power_creators']},
+} as const;
+
 export const linkedinLogin: ProviderLogin = Object.freeze({
   gateway: 'linkedin_native_action',
   oauth: Object.freeze({
@@ -198,6 +222,7 @@ export const linkedinLogin: ProviderLogin = Object.freeze({
   }),
   discovery: Object.freeze({
     kind: linkedinDiscovery,
+    scopes: linkedinScopes,
     headers: () => ({'LinkedIn-Version': linkedinVersion(), 'X-Restli-Protocol-Version': '2.0.0'}),
     nextStart: linkedinNextStart,
   }),

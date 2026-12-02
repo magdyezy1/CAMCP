@@ -177,8 +177,9 @@ export class ScopeGuard {
     const template = this.registry.action(plan.gateway, plan.action)?.path ?? undefined;
     const reads = ownershipReads(plan.gateway, decoded, id, connection.id, template);
     const refusal = reads.length ? this.hooks(plan.gateway)?.scope?.ownershipRefusal?.(template) : undefined;
-    // With no list to read (r25-auto-finish, row 44), the one path left is a binding, and the deployment operator makes it: nobody on the website can
-    // (the TikTok catalog panel binds catalogs only). The sentence names that path and promises no other.
+    // With no list to read, a provider that has a binding panel on the website names it (r25-bind-live-fixes, owner 2026-12-02: never send
+    // people to bind by hand where the website can); the deployment operator's command stays as the last resort, for an operator (r25-auto-finish, row 44).
+    const panel = reads.length || refusal ? undefined : this.hooks(plan.gateway)?.resourceBindings?.website;
     throw new MirrorError(
       'RESOURCE_SCOPE_REQUIRED',
       'Resource ownership is not established. ' +
@@ -188,11 +189,14 @@ export class ScopeGuard {
             ? 'List it through ' +
               (reads.length === 1 ? 'its account collection' : 'the account collection of its type') +
               ' with this connection (details.ownership_reads); the IDs that read returns are usable for five minutes (Meta campaigns, ad sets and ads: six hours). Page through the collection if the ID is not on the first page.'
-            : 'Read its account-scoped collection first. If no list of the account shows it, only the deployment operator can add an exact resource binding for it (npm run admin -- provision).'),
+            : 'Read its account-scoped collection first. If no list of the account shows it, AMCP cannot confirm it belongs to the account. ' +
+              (panel ? panel + ' ' : '') +
+              'As a last resort, the deployment operator can add an exact resource binding for it (npm run admin -- provision).'),
       {
         gateway: plan.gateway,
         path: plan.path,
         account_id: id,
+        ...(panel ? {binding_panel: panel} : {}),
         ...(refusal ? {field: refusal.field} : {}),
         ...(reads.length ? {ownership_reads: reads, ...(reads.length === 1 ? {next_call: reads[0]} : {})} : {}),
       },

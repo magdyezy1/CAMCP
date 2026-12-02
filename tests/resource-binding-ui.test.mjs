@@ -399,19 +399,42 @@ test('r25-bind-panel: Show my Pages lists the login’s Pages without binding, a
 
 test('r25-bind-panel: a failed or empty Page list says so in a status message', async () => {
   for (const [answer, text] of [
-    [null, /The Pages could not be listed/],
-    [[], /holds no approved role on a Page that can sponsor content/],
+    [null, /The Pages could not be listed\. synthetic refusal sentence/],
+    [
+      [],
+      /LinkedIn lists no Page on which this member holds a sponsoring role\. The Pages the ad accounts’ own records name are already used with no binding\./,
+    ],
   ]) {
     const f = fixture();
     manage(f, [], linkedinPlatform());
     f.context.api = async () => {
-      if (answer === null) throw new Error('synthetic');
+      if (answer === null) throw new Error('synthetic refusal sentence');
       return {centers: answer};
     };
     await f.click({loadCenters: '1'});
     const html = f.node('#manage-content').innerHTML;
     assert.match(html, text);
     assert.match(html, /role="status"/);
+  }
+});
+
+// r25-bind-live-fixes (owner 2026-12-02): a failed list shows the refusal's own sentence, and nothing tells anyone to reconnect.
+test('r25-bind-live-fixes: a failed list shows the server’s own sentence; one that gave none asks for a retry; neither says to reconnect', async () => {
+  for (const [platform, thrown, shown] of [
+    [linkedinPlatform(), 'INSUFFICIENT_SCOPE: add the permission, then Reauthorize.', /add the permission, then Reauthorize/],
+    [linkedinPlatform(), '', /AMCP could not read the answer\. Try again in a minute\./],
+    [undefined, 'PROVIDER_ACCESS_DENIED — TikTok said no.', /PROVIDER_ACCESS_DENIED — TikTok said no\./],
+  ]) {
+    const f = fixture();
+    manage(f, [], platform);
+    f.context.api = async () => {
+      throw new Error(thrown);
+    };
+    await f.click({loadCenters: '1'});
+    const html = f.node('#manage-content').innerHTML;
+    assert.match(html, shown);
+    assert.doesNotMatch(html, /reconnect/i);
+    if (!platform) assert.match(html, /You can still type the ID instead\./);
   }
 });
 
