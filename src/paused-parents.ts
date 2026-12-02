@@ -87,7 +87,7 @@ export const activeUnderServingParent = (plan: CompiledRequest, states: readonly
   servingParents(plan, states) !== undefined;
 /**
  * The review's disclosure of a child created active under parents it reads as serving (r25-snap-shapes item 4, owner 2026-12-02; the one rule
- * for Snapchat and Meta, as TikTok's 	iktokServingChildImpact); undefined for every other request. provider is the adapter's own name.
+ * for Snapchat and Meta, as TikTok's tiktokServingChildImpact); undefined for every other request. provider is the adapter's own name.
  */
 export function servingChildImpact(
   provider: string,
