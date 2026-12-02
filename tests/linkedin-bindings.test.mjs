@@ -165,7 +165,7 @@ const linkedin = (path, u) => {
 };
 const bindings = s => (s.stored().resourceBindings ?? []).map(b => b.pathPrefix);
 
-test('the Pages the login’s member may sponsor for are listed live with the login’s own read; nothing is stored', async () => {
+test('the Pages the loginÃ¢â‚¬â„¢s member may sponsor for are listed live with the loginÃ¢â‚¬â„¢s own read; nothing is stored', async () => {
   const s = await site({
     answer: path =>
       path === '/rest/organizationAcls'
@@ -290,7 +290,7 @@ test('refused before any read or change: not an administrator, no recent proof o
     assert.equal((await s.request(route, 'PUT', body, {Cookie: s.administrator.Cookie})).status, 403, 'no CSRF');
     const viewer = await s.request(route, 'PUT', body, s.viewer);
     assert.equal(viewer.status, 403);
-    assertRefused(viewer.json.error, 'FORBIDDEN');
+    assertRefused(viewer.json.error, 'FORBIDDEN', {message: /workspace owner or administrator is required/});
     const outside = await s.request(route, 'PUT', {...body, account_id: '999'}, s.administrator);
     assert.equal(outside.status, 403);
     assertRefused(outside.json.error, 'ACCOUNT_SCOPE_MISMATCH');
@@ -319,7 +319,7 @@ test('refused before any read or change: not an administrator, no recent proof o
   }
 });
 
-test('a member limited to one client lists only the bindings of that client’s accounts, and cannot bind', async () => {
+test('a member limited to one client lists only the bindings of that clientÃ¢â‚¬â„¢s accounts, and cannot bind', async () => {
   const s = await site({answer: linkedin});
   try {
     const listed = await s.request(route, 'GET', undefined, s.viewer);
@@ -328,7 +328,11 @@ test('a member limited to one client lists only the bindings of that client’s 
       listed.json.bindings.map(b => [b.account_id, b.id]),
       [[account, page]],
     );
-    assert.doesNotMatch(JSON.stringify(listed.json), new RegExp(otherPage), 'another client’s Page is not shown');
+    assert.doesNotMatch(
+      JSON.stringify(listed.json),
+      new RegExp(otherPage),
+      'another clientÃ¢â‚¬â„¢s Page is not shown',
+    );
     assert.equal((await s.request(route, 'PUT', {account_id: second, kind: 'page', id: page}, s.viewer)).status, 403);
     assert.equal(s.sent.length, 0);
   } finally {
@@ -432,7 +436,7 @@ test('media is refused when LinkedIn does not show it, shows another item, names
   }
 });
 
-test('media owned by the organization the account’s own record names is bound without a Page binding; a video is read as a video', async () => {
+test('media owned by the organization the accountÃ¢â‚¬â„¢s own record names is bound without a Page binding; a video is read as a video', async () => {
   const s = await site({
     answer: path =>
       path === '/rest/videos/' + video ? mediaAnswer(video, 'urn:li:organization:' + ownPage) : linkedin(path),
@@ -563,6 +567,10 @@ test('the bindings survive a sync and a selection, and one of an account that le
     assert.deepEqual(s.stored().resourceBindings, [
       {accountId: second, pathPrefix: '/rest/organizations/' + otherPage},
     ]);
+    const dropped = s.audit('resource_bindings_dropped');
+    assert.equal(dropped.length, 1, 'the drop is audited, with IDs only');
+    assert.deepEqual(dropped[0].bindings, [{account_id: account, path_prefix: '/rest/organizations/' + page}]);
+    assert.equal(dropped[0].connection_id, login);
     // It does not come back when the account does: a stale trust statement is not revived.
     const both = await s.request(
       '/api/connections/' + login + '/assets',

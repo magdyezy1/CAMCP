@@ -977,7 +977,7 @@ export class Store {
   /**
    * At a claim, a review's frozen copy is kept for its transfer window (MED-01 Stage D), so a qualified resume can
    * continue after the five-minute confirmation window. The caller caps `until` at a website upload's absolute deadline;
-   * the cleanup timer caps it again. Uploaded originals (`src-…`) never use this.
+   * the cleanup timer caps it again. Uploaded originals (`src-â€¦`) never use this.
    */
   holdStagedTransfer(tenant: string, id: string, until: number) {
     if (!Number.isSafeInteger(until) || until <= Date.now() || id.startsWith('src-'))
@@ -1186,7 +1186,7 @@ export class Store {
   /**
    * Reserves one review slot. A review prepared one file at a time counts a whole media limit, as it always did (two per
    * workspace, eight in all). A batch member (`sized`, its expected size) counts its own size, so the same byte budget
-   * holds up to ten small files (r25-media-frictions F4, owner 2026-11-30). A crop preview (id `var-…`) takes its own small
+   * holds up to ten small files (r25-media-frictions F4, owner 2026-11-30). A crop preview (id `var-â€¦`) takes its own small
    * pool instead, so previews never hold the slots an upload needs.
    */
   reserveMedia(tenant: string, id: string, expiresAt: number, sized?: {bytes: number}) {
@@ -2339,10 +2339,11 @@ export class Store {
   updateConnection(actor: Actor, connection: Connection): void {
     // A binding of an account that left the selection goes with it (r25-bind-panel): the shape check below refuses a binding of an unselected
     // account, which would make every later change of the selection fail, and a stale trust statement must not come back with the account.
-    if (connection.resourceBindings?.some(b => !connection.accounts.includes(b.accountId)))
+    const dropped = (connection.resourceBindings ?? []).filter(b => !connection.accounts.includes(b.accountId));
+    if (dropped.length)
       connection = {
         ...connection,
-        resourceBindings: connection.resourceBindings.filter(b => connection.accounts.includes(b.accountId)),
+        resourceBindings: (connection.resourceBindings ?? []).filter(b => connection.accounts.includes(b.accountId)),
       };
     this.assertConnectionShape(actor, connection);
     this.transaction(() => {
@@ -2366,6 +2367,15 @@ export class Store {
         .prepare('DELETE FROM resource_ownership WHERE tenant_id=? AND connection_id=?')
         .run(connection.tenantId, connection.id);
       this.invalidateReadiness(connection.tenantId, connection.id);
+      // What was dropped is recorded with IDs only (the account and the exact path of each binding), as a bind and an unbind are.
+      if (dropped.length)
+        this.appendAudit(connection.tenantId, randomUUID(), {
+          event: 'resource_bindings_dropped',
+          connection_id: connection.id,
+          bindings: dropped.map(b => ({account_id: b.accountId, path_prefix: b.pathPrefix})),
+          actor: actor.userId,
+          vendor_writes: 0,
+        });
     });
   }
   /** Whether a row already holds exactly these credentials; an unreadable secret counts as different. The deployment's
