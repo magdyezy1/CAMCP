@@ -346,7 +346,9 @@ const activeCampaigns = (budget?: number) =>
         objective: 'OUTCOME_TRAFFIC',
         status: 'ACTIVE',
         special_ad_categories: [],
-        is_adset_budget_sharing_enabled: false,
+        // r25-active-campaigns (owner 2026-12-02): a campaign budget (Advantage campaign budget), in the account's minor unit, so the cap has
+        // an amount to refuse; without a budget the campaign names none.
+        ...(budget ? {daily_budget: budget * 100} : {is_adset_budget_sharing_enabled: false}),
       },
     ],
     [
@@ -407,7 +409,7 @@ test('a campaign created ACTIVE is refused with the flag when the owner forbids 
   }
 });
 test('a campaign created ACTIVE over the owner budget cap is refused and nothing is sent', async () => {
-  for (const [platform, action, payload] of activeCampaigns(500).filter(([p]) => p !== 'meta')) {
+  for (const [platform, action, payload] of activeCampaigns(500)) {
     const f = fixture(platform);
     try {
       saveSpendPolicy(f.store, admin, {
@@ -439,11 +441,8 @@ test('a campaign created ACTIVE is checked again at execute: a switch or cap set
         confirmed: true,
         policy: {ask_mode: 'spending', allow_activation: true, enforcement: 'block', max_budget_native: 1},
       });
-      // A Meta campaign carries no budget (each ad set has its own, is_adset_budget_sharing_enabled false), so it has no cap to exceed.
-      if (platform !== 'meta') {
-        const capped = await f.execute(r, true);
-        assert.equal(capped.error?.code, 'POLICY_BUDGET_LIMIT', platform + ' ' + JSON.stringify(capped).slice(0, 400));
-      }
+      const capped = await f.execute(r, true);
+      assert.equal(capped.error?.code, 'POLICY_BUDGET_LIMIT', platform + ' ' + JSON.stringify(capped).slice(0, 400));
       assert.equal(f.writes.length, 0, platform);
       // Both lifted, with the flag: sent once (every platform's create is mocked).
       policy(f, true);

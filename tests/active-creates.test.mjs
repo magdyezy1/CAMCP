@@ -18,7 +18,7 @@ const policy = (store, owner, allow, extra = {}) =>
   });
 // r25-active-campaigns (owner 2026-12-02): the checks of every ACTIVE create hold at prepare and again at execute, and the review says it can serve.
 const capped = {enforcement: 'block', max_budget_native: 1, max_bid_native: 1};
-function gates(name, make, serves = false, cap = true) {
+function gates(name, make, serves = false, cap = true, capCode = 'POLICY_BUDGET_LIMIT') {
   if (serves)
     test(name + ': the review carries the serving disclosure', async () => {
       const f = make(true);
@@ -56,7 +56,7 @@ function gates(name, make, serves = false, cap = true) {
         try {
           const refused = await f.prepare();
           const code = refused.success ? (await f.execute(refused, true)).error?.code : refused.error?.code;
-          assert.equal(code, 'POLICY_BUDGET_LIMIT', JSON.stringify(refused).slice(0, 600));
+          assert.equal(code, capCode, JSON.stringify(refused).slice(0, 600));
           assert.equal(f.writes(), 0);
         } finally {
           f.close();
@@ -67,7 +67,7 @@ function gates(name, make, serves = false, cap = true) {
           assert.equal(prepared.success, true, JSON.stringify(prepared).slice(0, 900));
           g.setPolicy(true, capped);
           const refused = await g.execute(prepared, true);
-          assert.equal(refused.error?.code, 'POLICY_BUDGET_LIMIT', JSON.stringify(refused).slice(0, 600));
+          assert.equal(refused.error?.code, capCode, JSON.stringify(refused).slice(0, 600));
           assert.equal(g.writes(), 0);
         } finally {
           g.close();
@@ -387,7 +387,8 @@ gates(
   'x: a line item created ACTIVE in a batch',
   (allow, e) => x(allow, 'line_items', false, lineParams, e),
   false,
-  false,
+  true, // r25-active-campaigns (owner 2026-12-02): the cap case of a line item's bid, closed after the report named it a gap (max_bid_native)
+  'POLICY_BID_LIMIT',
 );
 floor('x: a campaign created ACTIVE in a batch', allow => x(allow, 'campaigns', false, campaignParams));
 floor('x: a campaign created ACTIVE by the single route', allow => x(allow, 'campaigns', true, campaignParams));
