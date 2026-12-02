@@ -12,6 +12,7 @@ import {NativeTransport} from '../dist/src/transport.js';
 import {recipeContext} from '../dist/src/recipe-context.js';
 import {saveAccessSet} from '../dist/src/access-sets.js';
 import {assertRefused} from './helpers/assert-refused.mjs';
+import {leakPattern, wholeId} from './helpers/whole-id.mjs';
 import {smartPlusWebAdvertiser, smartPlusWebBriefs, smartPlusWebAccount} from './fixtures/tiktok-smart-plus-web.mjs';
 import {smartPlusLeadBriefs} from './fixtures/tiktok-smart-plus-lead.mjs';
 import {smartPlusSearchBriefs} from './fixtures/tiktok-smart-plus-search.mjs';
@@ -371,7 +372,8 @@ test('the pixel of a conversion pack is the one TikTok lists, several are a choi
       'TikTok pixel 8800, found automatically: the platform lists it for this account (read /v1.3/pixel/list/).',
     );
     assert.equal(r.data.provenance.fields.pixel_id.source, 'attached_asset');
-    assert.ok(!JSON.stringify(r).includes('8900'));
+    // The preview holds a business fingerprint (a hash): 8900 is checked as a whole token (tests/helpers/whole-id.mjs), not inside it.
+    assert.doesNotMatch(JSON.stringify(r), wholeId('8900'));
     const typed = await preview(w, conversions, conversionsBrief({pixel_id: '123'}));
     assert.equal(adgroup(typed).pixel_id, '123');
     assert.equal(typed.data.provenance.found_automatically.pixel_id, undefined);
@@ -508,7 +510,7 @@ test('a member limited to one advertiser is offered only that advertiser’s ide
         seen.targets.map(t => t.account_id),
         [A],
       );
-      assert.ok(!/tt-user-b|8900|7700150|CODE2/.test(JSON.stringify(seen)), recipe);
+      assert.doesNotMatch(JSON.stringify(seen), leakPattern(/tt-user-b|CODE2/, '8900', '7700150'), recipe);
     }
     // The member's brief fills from their own advertiser's list, and never from the other's.
     const r = await preview(w, traffic, trafficBrief(), limited);

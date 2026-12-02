@@ -14,6 +14,7 @@ import {AccountSecurity} from '../dist/server/account-security.js';
 import {saveAccessSet} from '../dist/src/access-sets.js';
 import {platforms, attachKinds, attachAccounts, platform} from '../dist/server/platform-oauth.js';
 import {listenForFetch} from '../dist/tests/http-listener.js';
+import {wholeId} from './helpers/whole-id.mjs';
 
 const key = Buffer.alloc(32, 72).toString('base64'),
   origin = 'https://amcp.shop',
@@ -641,8 +642,10 @@ test('a run started for one login reads only that login’s accounts with that l
     assert.ok(reads.some(t => t.path.startsWith('/act_111/')));
     // Each workspace stored the result under its own login only.
     assert.ok(s.store.document(other.tenantId, 'website_assets', 'other-login').groups.some(g => g.kind === 'pixels'));
-    assert.ok(
-      !JSON.stringify(s.store.document('local', 'website_assets', mine)).includes('333'),
+    // The stored inventory holds the instants of its reads (13 digits): 333 is checked as a whole token, not inside a timestamp.
+    assert.doesNotMatch(
+      JSON.stringify(s.store.document('local', 'website_assets', mine)),
+      wholeId('333'),
       'the other workspace’s account never reached this login’s inventory',
     );
   } finally {

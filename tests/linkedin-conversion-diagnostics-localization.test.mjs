@@ -130,9 +130,11 @@ test('LinkedIn conversion failure selector owns only exact source helpers and li
   // Package r25-auto-xrg (2026-12-02) adds one remedy to each of three provider tables (src/reddit-remedies.ts, src/x-remedies.ts, src/google-remedies.ts): the one rule of the
   // choice refusals of each (REDDIT_PROFILE_*, REDDIT_PIXEL_*; X_FUNDING_INSTRUMENT_*, X_PROMOTABLE_USER_*, X_WEBSITE_TAG_*; GOOGLE_MERCHANT_CENTER_*
   // _CHOICE_REQUIRED), as tests/shared-recovery-localization.test.mjs counts it. Measured with this test's own inspector: 224 + 3 = 227 in all, 223 + 3 = 226 without the inventory hint.
-  assert.equal(hints.size, 227);
+  // Package r25-auto-finish (2026-12-02) adds one remedy to LinkedIn's own table (src/linkedin-remedies.ts): the one of LINKEDIN_LEAD_FORM_CHOICE_REQUIRED, as
+  // tests/shared-recovery-localization.test.mjs counts it. Measured with this test's own inspector: 227 + 1 = 228 in all, 226 + 1 = 227 without the inventory hint.
+  assert.equal(hints.size, 228);
   assert.ok(hints.has(inventoryHint));
-  assert.equal([...hints].filter(hint => hint !== inventoryHint).length, 226);
+  assert.equal([...hints].filter(hint => hint !== inventoryHint).length, 227);
 });
 test('the source holds exactly 26 LinkedIn authored conversion failures', () => {
   const failures = inspectMeasurementFailures(source, file);

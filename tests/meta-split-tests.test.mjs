@@ -8,6 +8,7 @@ import {NativeTransport} from '../dist/src/transport.js';
 import {actionContracts} from '../dist/src/action-contracts.js';
 import {metaSplitTestStateChecks} from '../dist/src/meta-split-tests.js';
 import {assertRefused} from './helpers/assert-refused.mjs';
+import {wholeId} from './helpers/whole-id.mjs';
 
 /**
  * Meta split tests (Marketing API v25.0 "Ad Study" reference and "Split Testing" guide, checked 2026-09-28).
@@ -510,8 +511,10 @@ test('a business the request names that is not the ad account’s is refused as 
     const refused = await f.create(study(), '777');
     assertRefused(refused, 'RESOURCE_SCOPE_REQUIRED', {writes: () => f.writes()});
     assert.match(refused.error.message, /Leave business_id out/);
-    assert.ok(
-      !JSON.stringify(refused).includes('555'),
+    // The answer holds a request ID and hashes: 555 is checked as a whole token (tests/helpers/whole-id.mjs), not inside one of them.
+    assert.doesNotMatch(
+      JSON.stringify(refused),
+      wholeId('555'),
       'the account’s own business is an agency’s when the account is a client’s',
     );
   } finally {
