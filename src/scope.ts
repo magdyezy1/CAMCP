@@ -177,6 +177,8 @@ export class ScopeGuard {
     const template = this.registry.action(plan.gateway, plan.action)?.path ?? undefined;
     const reads = ownershipReads(plan.gateway, decoded, id, connection.id, template);
     const refusal = reads.length ? this.hooks(plan.gateway)?.scope?.ownershipRefusal?.(template) : undefined;
+    // With no list to read (r25-auto-finish, row 44), the one path left is a binding, and the deployment operator makes it: nobody on the website can
+    // (the TikTok catalog panel binds catalogs only). The sentence names that path and promises no other.
     throw new MirrorError(
       'RESOURCE_SCOPE_REQUIRED',
       'Resource ownership is not established. ' +
@@ -186,7 +188,7 @@ export class ScopeGuard {
             ? 'List it through ' +
               (reads.length === 1 ? 'its account collection' : 'the account collection of its type') +
               ' with this connection (details.ownership_reads); the IDs that read returns are usable for five minutes (Meta campaigns, ad sets and ads: six hours). Page through the collection if the ID is not on the first page.'
-            : 'Read its account-scoped collection first, or have an administrator provision an exact resource binding.'),
+            : 'Read its account-scoped collection first. If no list of the account shows it, only the deployment operator can add an exact resource binding for it (npm run admin -- provision).'),
       {
         gateway: plan.gateway,
         path: plan.path,

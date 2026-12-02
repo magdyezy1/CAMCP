@@ -5,6 +5,7 @@ import {Store} from '../dist/src/store.js';
 import {saveAccessSet} from '../dist/src/access-sets.js';
 import {listingBinding, listingPlace, projectListing} from '../dist/src/account-free-listing.js';
 import {isProviderModule, providerRegistries} from '../tools/architecture-map.mjs';
+import {leakPattern} from './helpers/whole-id.mjs';
 
 // r25-field2-access, B3: the ownership rule of an account-free listing, as a shared leaf a second provider can reuse (the lead's
 // request: Tag Manager's accounts now, TikTok's Business Centers later). It is pure over the rows and the binding, so these tests
@@ -110,13 +111,14 @@ test('a listing is projected by that binding: bound rows whole, the rest by ID a
     {bc_id: '222', bc_name: 'Center two', connected: true},
   ]);
   assert.equal(asOperator.notConnected, 1);
-  assert.doesNotMatch(JSON.stringify(asOperator), /333|Center three/);
+  // The IDs are whole tokens (tests/helpers/whole-id.mjs): a bare 333 also matches inside a timestamp or a hash, which an answer may hold.
+  assert.doesNotMatch(JSON.stringify(asOperator), leakPattern(/Center three/, '333'));
   const asClient = project(
     listingBinding(store, client, store.resolveConnection(client, gateway, undefined, login), businessCenters),
   );
   assert.deepEqual(asClient.rows, [{bc_id: '111', bc_name: 'Center one', timezone: 'UTC', connected: true}]);
   assert.equal(asClient.notConnected, 1, 'the bound account outside the set is not counted, the unbound one is');
-  assert.doesNotMatch(JSON.stringify(asClient), /222|333|Center two|Center three/);
+  assert.doesNotMatch(JSON.stringify(asClient), leakPattern(/Center two|Center three/, '222', '333'));
   // The rows it is given are not changed.
   assert.equal(rows[0].connected, undefined);
 });

@@ -18,6 +18,7 @@ import {placeActionSafe} from '../dist/src/google-place-action-links.js';
 import {metaAdSetAudienceChoice} from '../dist/src/meta-contracts.js';
 import {metaCreativeCreate} from '../dist/src/meta-creative-state.js';
 import {validateXTargetingState} from '../dist/src/x-targeting-writes.js';
+import {xCampaignCreatePrerequisites} from '../dist/src/x-entity-batches.js';
 import {stateRead} from '../dist/src/write-snapshots.js';
 
 // ARC-01 phase B (wave 4c), the review: src/write-review.ts named each provider where its own part of a reviewed write
@@ -161,7 +162,8 @@ test('each provider declares exactly the review hooks of the parts the review na
       'rejectionIsNonApplied',
       'snapshots',
     ],
-    x_ads_native_action: ['accountPath', 'confirms', 'parentChecks', 'snapshots'],
+    // r25-auto-finish (item 6): the one create of a campaign reads its funding instrument as a batch's Create does (snapshots, and the batch's own check as a prerequisite).
+    x_ads_native_action: ['accountPath', 'confirms', 'parentChecks', 'prerequisites', 'snapshots'],
     // The spending policy's: a creative's activation field.
     linkedin_native_action: ['accountPath', 'activationRule', 'confirms', 'operation'],
     // The spending policy's (r25-mf-caps): the money it reports by name.
@@ -204,6 +206,7 @@ test('the hooks are the providers’ own checks, unchanged', () => {
   assert.equal(writes('meta_native_action').ownState.claims, metaCreativeCreate);
   assert.equal(writes('meta_native_action').parentChecks, metaAdSetAudienceChoice);
   assert.equal(writes('x_ads_native_action').parentChecks, validateXTargetingState);
+  assert.equal(writes('x_ads_native_action').prerequisites, xCampaignCreatePrerequisites);
   // The optional-state rule every family's AMCP_STATE_OPTIONAL reads use is the lifecycle's, re-exported where it was.
   assert.equal(measurementOptionalMissing, optionalMissingState);
   const optional = plan('ga4_native_action', 'GET', '/v1beta/properties/1/x', {action: 'AMCP_STATE_OPTIONAL'}),

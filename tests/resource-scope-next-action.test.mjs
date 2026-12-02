@@ -15,8 +15,10 @@ import {assertRefused} from './helpers/assert-refused.mjs';
 // created the resource). The next_action of such a refusal now promises no call and asserts nothing about the provider: it sends
 // the reader to the refusal's own message, or to an administrator's resource binding.
 
+// r25-auto-finish (row 44): the step no longer sends the reader to "an administrator" for a binding that no one on the website can make; it names who can (the
+// deployment operator) and how (npm run admin -- provision). It still promises no call and still says nothing of what a provider can prove.
 const neutral =
-  'This refusal names no ownership read: do what its message says (list the resource through its account collection, or use the review that created it), or have an administrator provision an exact resource binding.';
+  'This refusal names no ownership read: do what its message says (list the resource through its account collection, or use the review that created it). Where the platform lists none, only the deployment operator can add an exact resource binding (npm run admin -- provision).';
 const withdrawn =
   'No account collection proves ownership of this resource for AMCP; an administrator provisions a resource binding.';
 const refused = (details = {}, message = 'Resource ownership is not established.') =>
@@ -85,7 +87,12 @@ test('the guard refusal of every provider that gives no ownership read gets the 
         if (error.details.next_call || error.details.ownership_reads?.length) continue;
         const envelope = errorResult(error, 'request-2', 0).error;
         // The guard's own message says to read the account-scoped collection: the step must not say the opposite.
-        assert.match(envelope.message, /Read its account-scoped collection first/, adapter.id);
+        // (r25-auto-finish, row 44: the sentence names the one path left, the deployment operator's binding, and the command that makes it.)
+        assert.match(
+          envelope.message,
+          /Read its account-scoped collection first\. If no list of the account shows it, only the deployment operator can add an exact resource binding for it \(npm run admin -- provision\)\.$/,
+          adapter.id,
+        );
         assert.equal(envelope.next_action, neutral, adapter.id);
         assert.ok(!envelope.next_action.includes(gateway), adapter.id + ': the step names no provider');
         reached.push(adapter.id);
@@ -111,7 +118,7 @@ test('a sample of the refusals other providers raise themselves, in their own wo
     ['src/criteo-budget-overrides.ts', 'Budget override reads need current account-scoped membership.'],
     [
       'src/scope.ts',
-      'Read its account-scoped collection first, or have an administrator provision an exact resource binding.',
+      'Read its account-scoped collection first. If no list of the account shows it, only the deployment operator can add an exact resource binding for it (npm run admin -- provision).',
     ],
   ];
   for (const [file, message] of sample) {

@@ -6,7 +6,8 @@ import type {ProviderRemedy} from './provider-remedies.js';
  */
 export const xRemedies: readonly ProviderRemedy[] = [
   // The one-candidate rule (r25-auto-xrg, owner 2026-12-02): a funding instrument, a promotable user or a website tag the request leaves out is the one
-  // the ad account lists; with several, the person chooses among those. Nothing was sent.
+  // the ad account lists; with several, the person chooses among those. Nothing was sent. r25-auto-finish: the generic create_campaign workflow reads nothing
+  // that would prove a funding instrument, so it lists the ad account's instruments even when there is one, and the sentence holds for one as for several.
   {
     codes: [
       'X_FUNDING_INSTRUMENT_CHOICE_REQUIRED',
@@ -17,7 +18,7 @@ export const xRemedies: readonly ProviderRemedy[] = [
       category: 'request',
       owner: 'operator',
       action:
-        'Nothing was prepared and nothing was sent. The ad account lists more than one funding instrument, promotable user or website tag that could fill what the request left out, and AMCP does not choose between them for the user. Ask the user which one, from details.candidates only (each carries the call that prepares the request with it), then make that call. Never choose for them.',
+        'Nothing was prepared and nothing was sent. The ad account lists funding instruments, promotable users or website tags that could fill what the request left out, and AMCP does not choose among them for the user. Ask the user which one, from details.candidates only (each carries the call that repeats the request with it), then make that call. Never choose for them.',
       mutation_retry_safe: false,
     },
   },

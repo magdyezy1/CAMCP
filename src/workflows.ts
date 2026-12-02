@@ -1019,6 +1019,25 @@ export class WorkflowEngine {
       );
     return result;
   }
+  /**
+   * A generic create's refusal, with what its provider's stored attachments add to it (r25-auto-finish: X's funding instruments for a campaign that names
+   * none). The platform is the call's own; a refusal of the call's platform itself, or of a provider that declares no hook, is raised as it was.
+   */
+  private refusalWithAttached(e: unknown, args: JsonObject, actor: Actor): unknown {
+    if (!(e instanceof MirrorError)) return e;
+    try {
+      return (
+        providerHooks(gateways[platform(args.platform)])?.genericWorkflows?.attachedRefusal?.(
+          e,
+          args,
+          this.dependencies.store,
+          actor,
+        ) ?? e
+      );
+    } catch {
+      return e;
+    }
+  }
   async handle(operation: string, args: JsonObject, actor: Actor): Promise<unknown> {
     guardInput(args);
     if (operation === 'compile_entity_payload')
@@ -1039,8 +1058,15 @@ export class WorkflowEngine {
         'set_entity_status',
         'delete_entity',
       ].includes(operation)
-    )
-      return this.execute(compileEntityMutation(operation, args), actor);
+    ) {
+      let step: NativeStep;
+      try {
+        step = compileEntityMutation(operation, args);
+      } catch (e) {
+        throw this.refusalWithAttached(e, args, actor);
+      }
+      return this.execute(step, actor);
+    }
     if (operation === 'publish_campaign')
       return this.execute(
         compileEntityMutation(operation, {

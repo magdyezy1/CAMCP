@@ -128,8 +128,22 @@ function fixture({groups = [], accounts = [mine], limited = false, state: given 
       if (account && path === '/api/v3/ad_accounts/' + account) return reply({id: account, name: 'Account'});
       if (account && path.endsWith('/pixels'))
         return Response.json({data: structuredClone(state.pixels[account] ?? []), pagination: {next_url: null}});
-      if (account && path.endsWith('/profiles'))
-        return Response.json({data: structuredClone(state.profiles[account] ?? []), pagination: {next_url: null}});
+      if (account && path.endsWith('/profiles')) {
+        // Reddit lists at most 100 profiles a page (its pinned OpenAPI gives this route a page.size maximum of 100) and answers a larger one with its own 400
+        // (r25-auto-finish, item 7; the live refusal was "1000 is greater than the maximum of 100"). Its next_url keeps every parameter and adds the page token.
+        const size = u.searchParams.get('page.size');
+        if (size !== null && Number(size) > 100)
+          return Response.json({message: size + ' is greater than the maximum of 100'}, {status: 400});
+        const all = state.profiles[account] ?? [],
+          start = Number(u.searchParams.get('page.token') ?? 0),
+          end = start + Number(size ?? 100),
+          more = new URL(u);
+        more.searchParams.set('page.token', String(end));
+        return Response.json({
+          data: structuredClone(all.slice(start, end)),
+          pagination: {next_url: end < all.length ? more.toString() : null},
+        });
+      }
       if (account && path.endsWith('/funding_instruments')) {
         if (state.refuseInstruments) return Response.json({message: 'Not allowed'}, {status: 403});
         const wanted = u.searchParams.get('funding_instrument_ids');
@@ -631,6 +645,68 @@ test('no profile and a list never read say so under the compiler’s own code; a
     assert.equal(stale.store.ownsResource(stale.c, mine, 'profiles/123'), false);
   } finally {
     stale.close();
+  }
+});
+
+// r25-auto-finish (item 7): the read that confirms a filled author asked for 1000 profiles a page, and Reddit caps this list at 100 (live: HTTP 400 "1000 is greater
+// than the maximum of 100"). It is read 100 at a time through the review's own reader of the list, to its end, with the same bound of 1,000 profiles.
+const profilesRead = f => f.calls.filter(c => /\/profiles(\?|$)/.test(c) && c.startsWith('GET /api/v3/ad_accounts/'));
+const pageSizeOf = call => Number(/page\.size=(\d+)/.exec(call)?.[1] ?? 0);
+const profilesOf = (start, count) => Array.from({length: count}, (_, i) => profile(String(start + i)));
+
+test('the author is confirmed at the page size Reddit allows, and a profile on a later page is still confirmed and learned, with every profile the pages named', async () => {
+  const f = fixture({
+    groups: [attachedGroup('profiles', [profileRow('1130', mine)])],
+    state: {profiles: {[mine]: profilesOf(1000, 150), [other]: []}},
+  });
+  try {
+    const p = ok(await f.post());
+    assert.equal(p.data.request.path, '/api/v3/profiles/1130/structured_posts/jobs');
+    assert.deepEqual(p.data.found_automatically.profile, {id: '1130', name: 'Name of 1130'});
+    const reads = profilesRead(f);
+    // The confirming read, then the review's own: every one of them within what Reddit allows, and the confirming one in pages of exactly 100.
+    assert.ok(reads.length >= 2, reads.join(', '));
+    assert.ok(
+      reads.every(c => pageSizeOf(c) <= 100),
+      reads.join(', '),
+    );
+    assert.match(reads[0], /page\.size=100$/);
+    assert.match(reads[1], /page\.size=100&page\.token=100$/);
+    // The scope guard learned the profiles of both pages from that list, as it does from a native read of it.
+    for (const id of ['1000', '1099', '1100', '1130', '1149'])
+      assert.equal(f.store.ownsResource(f.c, mine, 'profiles/' + id), true, id);
+    assert.equal(f.writes(), 0);
+  } finally {
+    f.close();
+  }
+});
+
+test('Reddit’s list is read to its end only up to 1,000 profiles: a thousand is read, more are refused, and nothing is learned or sent', async () => {
+  const thousand = fixture({
+    groups: [attachedGroup('profiles', [profileRow('3500', mine)])],
+    state: {profiles: {[mine]: profilesOf(3000, 1000), [other]: []}},
+  });
+  try {
+    ok(await thousand.post());
+    assert.ok(
+      profilesRead(thousand).every(c => pageSizeOf(c) <= 100),
+      profilesRead(thousand).join(', '),
+    );
+  } finally {
+    thousand.close();
+  }
+  const more = fixture({
+    groups: [attachedGroup('profiles', [profileRow('3500', mine)])],
+    state: {profiles: {[mine]: profilesOf(3000, 1001), [other]: []}},
+  });
+  try {
+    assertRefused(await more.post(), 'STATE_TARGET_MISMATCH', {
+      writes: more.writes,
+      message: /Reddit profile discovery exceeded 1,000 profiles/,
+    });
+    assert.equal(more.store.ownsResource(more.c, mine, 'profiles/3500'), false);
+  } finally {
+    more.close();
   }
 });
 

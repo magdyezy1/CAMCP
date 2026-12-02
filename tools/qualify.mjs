@@ -385,6 +385,44 @@ export function browserAttachment(file, packaged) {
   };
 }
 
+/**
+ * The whole output of a test stage that failed, kept with its result until the record is written (r25-auto-finish, item 5: gate 20's `test_suite` failed one
+ * test, and the record held only the output's hash and the failing files, so which test and which assertion was lost). A stage that passed drops its output with its run.
+ */
+const failedOutputs = new WeakMap();
+/** The most names tried for one stage's output file: the same tree failing again takes `.2`, `.3` and so on. */
+const outputNames = 100;
+/**
+ * Writes the whole output of each failed test stage beside the record, as `<source_tree_hash>.<stage>.output.txt`, and names the file in the stage result as
+ * `output_file`, relative to the records directory as `record_file` is. The file is created with the `wx` flag, so the output of an earlier run is never replaced: a later
+ * failure of the same tree takes `<source_tree_hash>.<stage>.2.output.txt`. A stage that passed, a stage without tests and a run that keeps no record write nothing, and a
+ * file that cannot be written is logged and leaves its stage result as it was, so the record itself is still written.
+ */
+function keepFailedOutputs(recordsDir, sourceTreeHash, stages, log) {
+  if (!/^[0-9a-f]{64}$/.test(sourceTreeHash ?? '')) return;
+  for (const stage of stages) {
+    const output = failedOutputs.get(stage);
+    if (!output) continue;
+    const base = sourceTreeHash + '.' + stage.name.replace(/[^A-Za-z0-9_-]/g, '_');
+    try {
+      fs.mkdirSync(recordsDir, {recursive: true});
+      for (let n = 1; n <= outputNames && !stage.output_file; n++) {
+        const name = base + (n === 1 ? '' : '.' + n) + '.output.txt';
+        try {
+          fs.writeFileSync(path.join(recordsDir, name), output, {flag: 'wx'});
+          stage.output_file = name;
+        } catch (e) {
+          if (e?.code !== 'EEXIST') throw e;
+        }
+      }
+      const said = stage.output_file ? 'output kept in ' + stage.output_file : 'output not kept (names taken)';
+      log(stage.name + ': ' + said);
+    } catch (e) {
+      log(stage.name + ': output not kept (' + (e?.code ?? 'error') + ')');
+    }
+  }
+}
+
 /** Runs one stage and returns its result entry. */
 async function runStage(stage, {root, env, timeoutMs, allowSkips, probe}) {
   if (stage.internal === 'ffmpeg') {
@@ -427,6 +465,8 @@ async function runStage(stage, {root, env, timeoutMs, allowSkips, probe}) {
     blocking: stage.blocking !== false,
     status: passed ? 'passed' : 'failed',
   };
+  // A failed test stage keeps its whole output for the record (see keepFailedOutputs); a passed one keeps nothing.
+  if (stage.tests && !passed) failedOutputs.set(result, run.output);
   if (stage.json) {
     try {
       const parsed = JSON.parse(output.slice(output.indexOf('{')));
@@ -509,6 +549,8 @@ export async function qualify({
   const sunset = results.find(stage => stage.json);
   const sunsetAlarms = sunset?.json ?? null;
   if (sunset) delete sunset.json;
+  // The output of a failed test stage goes beside the record, and its stage result names it (r25-auto-finish, item 5); a run that keeps no record keeps none.
+  if (keep) keepFailedOutputs(recordsDir, source.source_tree_hash, results, log);
   const lockfile = path.join(root, 'package-lock.json'),
     browser = attachBrowser ? browserAttachment(attachBrowser, facts.package) : undefined;
   // The risk-class by evidence matrix (QA-02 step 6): reported per class instead of headline totals.

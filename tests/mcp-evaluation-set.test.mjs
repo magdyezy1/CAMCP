@@ -21,6 +21,7 @@ import {contractProfileOf} from '../dist/src/mcp-client-profile.js';
 import {runIds} from './journeys/run.mjs';
 import {evaluationArguments, readBaseline} from '../tools/mcp-eval.mjs';
 import {removeTestDirectory} from '../dist/tests/temp.js';
+import {leakPattern} from './helpers/whole-id.mjs';
 
 // QA-04 with the mcp-builder skill's evaluation guidance: ten realistic, independent, read-only questions with one
 // stable answer each, in the skill's XML format, about a deterministic synthetic agency workspace. The answers are not
@@ -216,7 +217,12 @@ test('a report of the skill’s runner is measured against the reference solutio
     },
   ]);
   assert.deepEqual([measured.correct, measured.total], [1, 2]);
-  assert.doesNotMatch(JSON.stringify(measured), /summary|Feedback|150\.00|1102/, 'no answers or model text are kept');
+  // The answers of the report are 1102 and 150.00: whole tokens, so a count or a duration that happens to hold the digits is no kept answer.
+  assert.doesNotMatch(
+    JSON.stringify(measured),
+    leakPattern(/summary|Feedback|150\.00/, '1102'),
+    'no answers or model text are kept',
+  );
   // CRLF line ends (a report saved on Windows) read the same.
   assert.deepEqual(skillReport(text.replace(/\n/g, '\r\n'), pairs, {E1: 3, E4: 2}).tasks, measured.tasks);
   const second = skillReport(

@@ -752,7 +752,22 @@ test('a criterion that is no listing group keeps today’s rule in a build: no t
 test('the ad group of a tree is Standard Shopping under a Shopping campaign with a Merchant Center account: a temporary campaign from its own create, an existing one from the read', async t => {
   const x = shop.shoppingCustomer();
   t.after(() => x.store.close());
-  const noMerchant = await x.prepare(shop.shoppingBuild({campaign: {shopping_setting: {campaign_priority: 0}}}));
+  // r25-auto-finish (item 8): a prepare now looks for the Merchant Center ID a Shopping campaign leaves out, and refuses first, in its own words, when the login lists
+  // none. The tree's own rule for a campaign with no Merchant Center account is the build's check of its state, which this asks directly, as the second half of this
+  // test does: the same code and message as before.
+  const noMerchantPlan = plan(
+    '/v25/customers/123/googleAds:mutate',
+    {mutate_operations: shop.shoppingBuild({campaign: {shopping_setting: {campaign_priority: 0}}})},
+    'google_ads_v23_google_ads_mutate',
+  );
+  let noMerchant;
+  try {
+    googleAtomicPrerequisites(noMerchantPlan, [
+      {results: [{customer: {id: account, currencyCode: 'USD', timeZone: 'UTC'}}]},
+    ]);
+  } catch (e) {
+    noMerchant = e;
+  }
   assertRefused(noMerchant, 'INVALID_SHOPPING_LISTING_GROUP', {
     writes: x.mutates.length,
     message: /^mutate_operations\[\d+\]: .*Merchant Center/,

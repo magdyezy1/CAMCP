@@ -1016,7 +1016,8 @@ function reviewRemedy(e: MirrorError): ErrorRemedy | undefined {
         'LINKEDIN_ORGANIZATION_BINDING_REQUIRED',
         'LINKEDIN_MEDIA_BINDING_REQUIRED',
       ].includes(e.code)
-        ? 'Establish ownership through the exact account collection, or have an administrator grant an exact organization/resource binding for this account and connection.'
+        ? // r25-auto-finish (row 44): the binding is the deployment operator's to add (npm run admin -- provision); no one on the website can.
+          'Establish ownership through the exact account collection. Where the platform lists none, only the deployment operator can add an exact organization or resource binding for this account and connection (npm run admin -- provision).'
         : e.code === 'INSUFFICIENT_SCOPE'
           ? 'Check the recorded required and granted scopes; reauthorize the selected identity with the required permission.'
           : // r25-field2-access, B3 (the owner's field report of 2026-11-21, issue 4): a container looked up by its tag ID that belongs to a
@@ -1541,7 +1542,7 @@ export function errorResult(error: unknown, requestId: string, latencyMs: number
     // is built below. The refusals of this code come from every provider, each saying in its own message what settles it (a list
     // read, the review that created the resource), so this step promises no call and says nothing about what a provider can prove.
     RESOURCE_SCOPE_REQUIRED:
-      'This refusal names no ownership read: do what its message says (list the resource through its account collection, or use the review that created it), or have an administrator provision an exact resource binding.',
+      'This refusal names no ownership read: do what its message says (list the resource through its account collection, or use the review that created it). Where the platform lists none, only the deployment operator can add an exact resource binding (npm run admin -- provision).',
     STATE_CHANGED: 'Inspect changed_fields and the state hashes, then prepare and approve a fresh review.',
     REVIEW_EXPIRED:
       'Nothing was submitted. Prepare the same request again (details.next_call when present), review the new before_state and execute the new review within five minutes.',

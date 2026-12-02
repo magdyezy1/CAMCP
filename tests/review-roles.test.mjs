@@ -655,7 +655,11 @@ const account = {
 const creates = {
   x: (change = {}) => ({
     gateway: 'x_ads',
-    args: {action: 'x_accounts_account_id_campaigns_post', payload: {name: 'Draft', entity_status: 'PAUSED'}},
+    // r25-auto-finish (item 6): a campaign create names its funding instrument, which the review reads too (the account's, able to fund, the same in both phases).
+    args: {
+      action: 'x_accounts_account_id_campaigns_post',
+      payload: {name: 'Draft', entity_status: 'PAUSED', funding_instrument_id: 'fi1'},
+    },
     reply: {response: {data: {id: '111'}}},
     answer: (path, phase) =>
       path === '/12/accounts/123'
@@ -663,8 +667,10 @@ const creates = {
             data: {...account.x, ...rotating(phase === 'prepare' ? 1 : 2), ...(phase === 'execute' ? change : {})},
             request: {params: {}},
           }
-        : {data: {}},
-    // The path of the field in the state the review kept: the account read is the one read.
+        : path === '/12/accounts/123/funding_instruments/fi1'
+          ? {data: {id: 'fi1', account_id: '123', entity_status: 'ACTIVE', able_to_fund: true}, request: {params: {}}}
+          : {data: {}},
+    // The path of the field in the state the review kept: the account read is the one account read (the instrument's is another value, $[1], that no account change touches).
     where: field => '$[0]["data"]["' + field + '"]',
   }),
   linkedin: (change = {}) => ({

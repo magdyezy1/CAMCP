@@ -753,6 +753,12 @@ Sources: Microsoft Learn "Campaign Groups", "Campaigns" and "Creatives" schema a
   `DOWNLOAD`, `LEARN_MORE`, `SIGN_UP`, `SUBSCRIBE`, `REGISTER`, `REQUEST_DEMO`, `VIEW_QUOTE`, `JOIN` or
   `ATTEND`), `political_intent: "NOT_POLITICAL"` and an offset `start_time`. Political advertising is
   refused: it needs a tailored native plan.
+- `lead_form_id` is never filled, because a form decides what the ad is. Leave it out and `recipe_context` lists the
+  ad account's forms (not the `ARCHIVED` ones: a form is made DRAFT, and the activation plan below waits for
+  PUBLISHED), and the brief is refused with `LINKEDIN_LEAD_FORM_CHOICE_REQUIRED`, which lists only those forms, each
+  with the call that sends it, even when there is only one. With none attached, or a list AMCP has not read to its
+  end, the answer says what LinkedIn lacks: it lists no form that an organization owns for an ad account. A form you
+  name is used as it is; the preflight below reads the account's forms again.
 - The plan is three reviewed creates, all PAUSED: a campaign group, a `SPONSORED_UPDATES` campaign with
   `objectiveType: LEAD_GENERATION`, `optimizationTargetType: MAX_LEAD` (maximum delivery, `costType: CPM`,
   no bid), the daily budget, location and interface-locale targeting, and a creative sponsoring the post
@@ -1221,6 +1227,9 @@ can fund; the review's `found_automatically` says so, and its own read of the in
 AMCP has not read, says what X lacks. A line item `Create` whose `goal` is `WEBSITE_CONVERSIONS` and that leaves out `primary_web_event_tag` takes the
 one website tag X lists, after X's list, read just now, names it (several: `X_WEBSITE_TAG_CHOICE_REQUIRED`; none or unread: the request goes as it was,
 since X decides). A value you give is never changed. `advertiser_user_id` is never filled: it is optional and says whose ad it is.
+The generic `create_campaign` workflow for X refuses a campaign that names no `funding_instrument_id` (`FUNDING_INSTRUMENT_REQUIRED`) and fills none, since it
+reads nothing from X that would prove one: with instruments attached it lists those that can fund (`X_FUNDING_INSTRUMENT_CHOICE_REQUIRED`, one call each,
+even for one; ID and type and currency only); with none it says what X lacks.
 
 Reference: [Campaign Management](https://docs.x.com/x-ads-api/campaign-management/reference)
 (batch campaigns and line items and the single create, update and delete parameters), checked

@@ -53,7 +53,7 @@ test('shared recovery ownership includes only literal hints in the exact authore
   assert.equal(inspectProviderCaptureRemedies(source, 'src/errors.ts').size, 8);
   assert.equal(inspectMeasurementRemedies(source, 'src/errors.ts').size, 12);
 });
-test('all 226 shared recovery hints keep exact native tool fields and quantities', () => {
+test('all 227 shared recovery hints keep exact native tool fields and quantities', () => {
   // 163 since SEC-08 added ACCOUNT_SCOPE_RESTRICTED's remedy, CMP-03 added LOCATION_PARENT_NOT_PAUSED's remedy
   // (Microsoft location criteria of a campaign not paused), and PRV-06 added the REDDIT_PIXEL_NOT_IN_ACCOUNT,
   // SNAPCHAT_SEGMENT_UNAVAILABLE, META_ADVANTAGE_CREATIVE_CHOICE_REQUIRED and
@@ -215,13 +215,17 @@ test('all 226 shared recovery hints keep exact native tool fields and quantities
   // one rule of the choice refusals of each (REDDIT_PROFILE_CHOICE_REQUIRED, REDDIT_PIXEL_CHOICE_REQUIRED; X_FUNDING_INSTRUMENT_CHOICE_REQUIRED,
   // X_PROMOTABLE_USER_CHOICE_REQUIRED, X_WEBSITE_TAG_CHOICE_REQUIRED; GOOGLE_MERCHANT_CENTER_CHOICE_REQUIRED; Reddit's funding instrument is never a choice, since Reddit does not require it).
   // The three sentences differ, since each file counts its own hints once.
-  // Measured with this test's own inspectors: 224 + 3 = 227 in all, 172 in src/errors.ts (unchanged), and 223 + 3 = 226 without the inventory hint, the number in the title above.
-  assert.equal(hints.size, 227);
+  // Measured with this test's own inspectors: 224 + 3 = 227 in all, 172 in src/errors.ts (unchanged), and 223 + 3 = 226 without the inventory hint.
+  // Package r25-auto-finish (2026-12-02) adds one remedy to LinkedIn's own table (src/linkedin-remedies.ts), none to src/errors.ts: the one of LINKEDIN_LEAD_FORM_CHOICE_REQUIRED (a lead
+  // form decides what the ad is, so a lead generation brief without one is refused with the account's forms, even when there is one). Its rewording of three hints (the two
+  // RESOURCE_SCOPE_REQUIRED ones in src/errors.ts and X's choice remedy in src/x-remedies.ts) replaces sentences and adds none: each stays one distinct hint.
+  // Measured with this test's own inspectors: 227 + 1 = 228 in all, 172 in src/errors.ts (unchanged), and 226 + 1 = 227 without the inventory hint, the number in the title above.
+  assert.equal(hints.size, 228);
   assert.equal(inspectSharedRecoveryHints(source, 'src/errors.ts').size, 172);
   const inventoryHint = errorResult(new MirrorError('PORTFOLIO_INVALID_RESPONSE', 'Fixture'), 'ref', 0).error
     .next_action;
   assert.ok(hints.has(inventoryHint));
-  assert.equal([...hints].filter(hint => hint !== inventoryHint).length, 226);
+  assert.equal([...hints].filter(hint => hint !== inventoryHint).length, 227);
 });
 test('the actual formatter displays every shared hint without changing its original envelope', () => {
   const f = accountWorkflowFixture();

@@ -391,7 +391,9 @@ test('an identity the login attached to the advertiser, which TikTok returns aga
   }
 });
 
-test('the reads of a TikTok account’s business_id and of a messaging account keep their own sentence: TikTok has no list to find them in', async () => {
+// r25-auto-finish (row 44): the sentence of these two reads says plainly what TikTok does not offer (no list of the TikTok accounts or messaging accounts of an
+// advertiser) and names the one binding path that exists for them (the deployment operator's `npm run admin -- provision`), not "an administrator must bind".
+test('the reads of a TikTok account’s business_id and of a messaging account say TikTok has no list to find them in, and that only the operator’s binding admits them', async () => {
   const f = fixture();
   try {
     const r = await f.read('tiktok_business_publish_status_get', {
@@ -400,8 +402,13 @@ test('the reads of a TikTok account’s business_id and of a messaging account k
     });
     assertRefused(r, 'RESOURCE_SCOPE_REQUIRED', {
       writes: f.writes,
-      message: /^An administrator must bind this exact read path/,
+      message: /^TikTok gives AMCP no list of the TikTok accounts \(business_id\) or the messaging accounts/,
     });
+    assert.match(
+      r.error.message,
+      /only the deployment operator can add an exact resource binding.*npm run admin -- provision/,
+    );
+    assert.doesNotMatch(r.error.message, /An administrator must bind/);
     assert.equal(f.queries.length, 0);
   } finally {
     f.close();

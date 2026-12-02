@@ -2395,6 +2395,12 @@ export interface WireContractFacts {
 export interface GenericWorkflowHooks {
   /** The time a stats read's range takes for an instant in milliseconds (X: whole UTC hours); refuses any other. */
   statsTime(ms: number): string;
+  /**
+   * What the login's stored attachments add to a refusal of a generic create (r25-auto-finish, owner 2026-12-02: nobody types an ID the platform lists for
+   * the login): the refusal to raise in its place, or undefined to raise `refusal` as it is. It reads nothing from the provider and fills nothing: the
+   * generic workflows compile from the call alone, so no read of theirs proves a value chosen for the caller. `args` is the workflow's own arguments.
+   */
+  attachedRefusal?(refusal: MirrorError, args: JsonObject, store: Store, actor: Actor): MirrorError | undefined;
 }
 
 /**

@@ -9,6 +9,7 @@ import {actionContracts} from '../dist/src/action-contracts.js';
 import {DelegatedNativeCompiler} from '../dist/src/delegated-native.js';
 import {retiredProviderActions} from '../dist/src/retired-provider-actions.js';
 import {assertRefused} from './helpers/assert-refused.mjs';
+import {leakPattern, wholeId} from './helpers/whole-id.mjs';
 
 // r25-field2-access, B3 (the owner's field report of 2026-11-21, issues 3 and 4): gtm_ops LIST_ACCOUNTS without an account_id was refused
 // ACCOUNT_REQUIRED (and with one, RESOURCE_SCOPE_REQUIRED, with a next_action that named a call that does not exist), and
@@ -229,7 +230,8 @@ test('an unbound account is an ID and a name for an administrator, and a count f
       {...listed[1], connected: true},
     ]);
     assert.equal(out.data.data.not_connected, 1);
-    assert.doesNotMatch(JSON.stringify(out.data), /333|Unbound three/, who.role);
+    // The IDs of these checks are whole tokens (tests/helpers/whole-id.mjs): a bare 333 also matches inside the instants and hashes an answer may hold.
+    assert.doesNotMatch(JSON.stringify(out.data), leakPattern(/Unbound three/, '333'), who.role);
     assert.equal(out.data.next_step.website_path, '/connections');
   }
   // A client access set reaches account 111 only: account 222 is bound but outside it, so it is neither shown nor counted.
@@ -237,7 +239,7 @@ test('an unbound account is an ID and a name for an administrator, and a count f
   assert.equal(scoped.success, true, JSON.stringify(scoped.error));
   assert.deepEqual(accountsOf(scoped), [{...listed[0], connected: true}]);
   assert.equal(scoped.data.data.not_connected, 1);
-  assert.doesNotMatch(JSON.stringify(scoped.data), /222|333|Bound two|Unbound three/);
+  assert.doesNotMatch(JSON.stringify(scoped.data), leakPattern(/Bound two|Unbound three/, '222', '333'));
 });
 
 test('a listing remembers nothing as ownership and opens no read of an account the login does not bind', async t => {
@@ -359,7 +361,11 @@ test('a lookup is judged by the accounts the login binds after the read: an acco
   const out = await f.lookup({tagId: 'GTM-OTHER22'});
   assertRefused(out, 'GTM_ACCOUNT_NOT_CONNECTED');
   assert.equal(out.error.details.account_id, '222', 'an administrator without a set is told which account it is');
-  assert.doesNotMatch(JSON.stringify(out.error), /Other bound container|2000|fingerprint/, 'the body is withheld');
+  assert.doesNotMatch(
+    JSON.stringify(out.error),
+    leakPattern(/Other bound container|fingerprint/, '2000'),
+    'the body is withheld',
+  );
   assert.equal(f.requests.length, 1);
   // The account the login still binds is unaffected.
   assert.equal((await f.lookup({tagId: 'GTM-BOUND11'})).success, true);
@@ -382,7 +388,7 @@ test('an access set narrowed during a lookup applies to what it returns: the acc
   const out = await f.lookup({tagId: 'GTM-OTHER22'}, client);
   assertRefused(out, 'GTM_ACCOUNT_NOT_CONNECTED');
   assert.equal(out.error.details.account_id, undefined);
-  assert.doesNotMatch(JSON.stringify(out.error), /222|Other bound container|2000|fingerprint/);
+  assert.doesNotMatch(JSON.stringify(out.error), leakPattern(/Other bound container|fingerprint/, '222', '2000'));
 });
 
 test('a listing is projected by the accounts the login binds after its last page: one unbound during it is not connected, one an access set dropped is silent', async t => {
@@ -417,7 +423,7 @@ test('a listing is projected by the accounts the login binds after its last page
   assert.equal(scoped.success, true, JSON.stringify(scoped.error));
   assert.deepEqual(accountsOf(scoped), [{...listed[0], connected: true}]);
   assert.equal(scoped.data.data.not_connected, 1, 'the unbound account is counted, the one the set dropped is not');
-  assert.doesNotMatch(JSON.stringify(scoped.data), /222|333|Bound two|Unbound three/);
+  assert.doesNotMatch(JSON.stringify(scoped.data), leakPattern(/Bound two|Unbound three/, '222', '333'));
 });
 
 test('LOOKUP_CONTAINER returns a container of a bound account after one read, by tag ID or by destination ID', async t => {
@@ -454,10 +460,10 @@ test('a container of an account the login does not bind is GTM_ACCOUNT_NOT_CONNE
     assert.equal(out.error.details.account_id, named ? '333' : undefined, who.role);
     assert.doesNotMatch(
       JSON.stringify(out.error),
-      /Secret container|3000|fingerprint/,
+      leakPattern(/Secret container|fingerprint/, '3000'),
       who.role + ': the body is withheld',
     );
-    if (!named) assert.doesNotMatch(JSON.stringify(out.error), /333/, who.role);
+    if (!named) assert.doesNotMatch(JSON.stringify(out.error), wholeId('333'), who.role);
   }
   assert.equal(f.owned(), 0);
   // An access-set actor is told nothing more, for an unbound account and for a bound one outside its set.
@@ -470,7 +476,11 @@ test('a container of an account the login does not bind is GTM_ACCOUNT_NOT_CONNE
     const out = await f.lookup({tagId: tag}, client);
     assertRefused(out, 'GTM_ACCOUNT_NOT_CONNECTED');
     assert.equal(out.error.details.account_id, undefined, tag);
-    assert.doesNotMatch(JSON.stringify(out.error), /222|333|Secret container|Other bound container/, tag);
+    assert.doesNotMatch(
+      JSON.stringify(out.error),
+      leakPattern(/Secret container|Other bound container/, '222', '333'),
+      tag,
+    );
   }
   assert.equal((await f.lookup({tagId: 'GTM-BOUND11'}, client)).success, true);
 });
@@ -486,7 +496,7 @@ test('a container of another bound account than the selected one is ACCOUNT_SCOP
   assert.equal(out.error.details.account_id, '222');
   assert.equal(out.error.details.selected_account_id, '111');
   assert.equal(out.error.category, 'grant');
-  assert.doesNotMatch(JSON.stringify(out.error), /Other bound container|2000/);
+  assert.doesNotMatch(JSON.stringify(out.error), leakPattern(/Other bound container/, '2000'));
   assert.equal((await f.lookup({tagId: 'GTM-OTHER22', account_id: '222'})).success, true);
   // An account the login does not bind is no selection at all.
   assertRefused(await f.lookup({tagId: 'GTM-OTHER22', account_id: '999'}), 'CONNECTION_REQUIRED');
@@ -584,7 +594,7 @@ test('a successful read is audited under its request: who, which login, and the 
   assert.equal(record.not_connected, 1);
   assert.doesNotMatch(
     JSON.stringify(events(f, out.meta.requestId)),
-    /Bound one|Bound two|Unbound three|333|fingerprint/,
+    leakPattern(/Bound one|Bound two|Unbound three|fingerprint/, '333'),
   );
 });
 
@@ -616,7 +626,7 @@ test('an access-set actor’s read is audited with its set, and a refused lookup
     'nothing was returned, so no read completed for the actor',
   );
   assert.equal(rows.length, 1, 'the refusal is audited once, by the tool');
-  assert.doesNotMatch(JSON.stringify(rows), /Secret container|3000|fingerprint/);
+  assert.doesNotMatch(JSON.stringify(rows), leakPattern(/Secret container|fingerprint/, '3000'));
 });
 
 // Lead review S4-5: the workflow skips two of the checks of the native path it replaces. MirrorService.runPlan refuses a withdrawn

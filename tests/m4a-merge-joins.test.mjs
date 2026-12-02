@@ -1387,8 +1387,9 @@ test('join 8 (b): on the same service a Smart+ recipe plan binds its two request
 test('join 8 (c): the shared refusal text: an ownership refusal of another provider names no call that does not exist, classic’s deprecation carries its template values, and DV360’s and Reddit’s are composed as before', async t => {
   restoreClockAfter(t);
   // field2-access (S2-1): a RESOURCE_SCOPE_REQUIRED that names neither next_call nor ownership_reads sends the reader to its own message, for any provider.
+  // r25-auto-finish (row 44): the same step as tests/resource-scope-next-action.test.mjs, naming the deployment operator and the command that makes a binding.
   const neutral =
-    'This refusal names no ownership read: do what its message says (list the resource through its account collection, or use the review that created it), or have an administrator provision an exact resource binding.';
+    'This refusal names no ownership read: do what its message says (list the resource through its account collection, or use the review that created it). Where the platform lists none, only the deployment operator can add an exact resource binding (npm run admin -- provision).';
   for (const gatewayName of [gateway, 'meta_native_action', 'snapchat_native_action', 'dv360_native_action']) {
     const shown = errorResult(
       new MirrorError(
