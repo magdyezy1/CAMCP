@@ -101,7 +101,7 @@ function redditResourceScope(
  * ad group and an ad are created under one ad account and the v3 spec (.mirror/VENDOR/reddit-v3.json) has no call that moves or copies one to another,
  * so six hours; profiles, saved audiences, lead forms, funding instruments and posts can be shared or re-owned and keep five minutes (undefined).
  */
-const redditOwnedFor = (kind: string): number | undefined =>
+export const redditOwnedFor = (kind: string): number | undefined =>
   kind === 'campaigns' || kind === 'ad_groups' || kind === 'ads' ? 6 * 60 * 60 * 1000 : undefined;
 /** Ownership of entities listed by the selected account's own collections (or a profile's posts). */
 function observeReddit(plan: CompiledRequest, connection: Connection, id: string, data: unknown, store: Store) {

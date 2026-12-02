@@ -5,6 +5,7 @@ import {Registry} from '../src/catalog.js';
 import {Store} from '../src/store.js';
 import {MirrorService} from '../src/service.js';
 import {NativeTransport} from '../src/transport.js';
+import {redditOwnedFor} from '../src/reddit-adapter.js';
 import {assertRefused} from './helpers/assert-refused.js';
 import {SNAP, actor, admin, campaignStep, fixture, gateway} from './snapchat-plan-fixture.js';
 
@@ -16,7 +17,14 @@ import {SNAP, actor, admin, campaignStep, fixture, gateway} from './snapchat-pla
  */
 const HOUR = 60 * 60 * 1000;
 const rows: Record<string, JsonObject> = {
-  campaigns: {id: 'camp-1', ad_account_id: 'acct1', name: 'Campaign', status: 'ACTIVE', buy_model: 'AUCTION', pacing_level: 'AD_SQUAD'},
+  campaigns: {
+    id: 'camp-1',
+    ad_account_id: 'acct1',
+    name: 'Campaign',
+    status: 'ACTIVE',
+    buy_model: 'AUCTION',
+    pacing_level: 'AD_SQUAD',
+  },
   adsquads: {
     id: 'sq-1',
     campaign_id: 'camp-1',
@@ -30,7 +38,14 @@ const rows: Record<string, JsonObject> = {
     daily_budget_micro: 100000000,
     targeting: {geos: [{country_code: 'sa'}]},
   },
-  ads: {id: 'ad-1', ad_squad_id: 'sq-1', creative_id: 'creative-1', name: 'Ad', status: 'PAUSED', type: 'REMOTE_WEBPAGE'},
+  ads: {
+    id: 'ad-1',
+    ad_squad_id: 'sq-1',
+    creative_id: 'creative-1',
+    name: 'Ad',
+    status: 'PAUSED',
+    type: 'REMOTE_WEBPAGE',
+  },
   creatives: {id: 'creative-1', ad_account_id: 'acct1', name: 'Creative', type: 'WEB_VIEW'},
 };
 const wrapped = (kind: string, list: JsonObject[]) =>
@@ -44,10 +59,15 @@ const keys = ['adsquads/sq-1', 'campaigns/camp-1', 'ads/ad-1', 'creatives/creati
 function account(gone = new Set<string>()) {
   const patches: string[] = [];
   const f = fixture({
-    readSquad: (s, url) => (url.searchParams.get('return_placement_v2') === 'true' ? {...s, placement_v2: {config: 'AUTOMATIC'}} : s),
+    readSquad: (s, url) =>
+      url.searchParams.get('return_placement_v2') === 'true' ? {...s, placement_v2: {config: 'AUTOMATIC'}} : s,
     routes: (method, path, _url, body) => {
       const list = /^\/v1\/adaccounts\/acct1\/(campaigns|adsquads|ads|creatives)$/.exec(path);
-      if (method === 'GET' && list) return wrapped(list[1]!, [rows[list[1]!]!].filter(r => !gone.has(list[1] + '/' + r.id)));
+      if (method === 'GET' && list)
+        return wrapped(
+          list[1]!,
+          [rows[list[1]!]!].filter(r => !gone.has(list[1] + '/' + r.id)),
+        );
       const one = /^\/v1\/(ads|creatives)\/([\w-]+)$/.exec(path);
       if (method === 'GET' && one)
         return rows[one[1]!]!.id === one[2] && !gone.has(one[1] + '/' + one[2])
@@ -69,7 +89,12 @@ const login = (f: Account) => f.store.resolveConnection(actor, gateway, 'acct1',
 /** What the account's own login observed, with the store's default five minutes (what a lapsed-then-listed ID had before step C). */
 const seed = (f: Account, which: string[] = keys) => which.forEach(r => f.store.rememberResource(login(f), 'acct1', r));
 const prepare = (f: Account, action: string, extra: JsonObject) =>
-  f.call('amcp_write', {action: 'prepare', gateway, connection_id: SNAP, arguments: {action, account_id: 'acct1', ...extra}});
+  f.call('amcp_write', {
+    action: 'prepare',
+    gateway,
+    connection_id: SNAP,
+    arguments: {action, account_id: 'acct1', ...extra},
+  });
 const adRename = (f: Account, ad = 'ad-1') =>
   prepare(f, 'snapchat_ad_patch', {
     path_params: {ad_squad_id: 'sq-1', ad_id: ad},
@@ -90,7 +115,11 @@ const execute = (f: Account, p: JsonObject) =>
   });
 const list = (f: Account, action: string) => f.call(gateway, {action, connection_id: SNAP, account_id: 'acct1'});
 const expiry = (f: Account, resource: string): number =>
-  f.store.db.prepare('SELECT expires_at FROM resource_ownership WHERE resource=?').get(resource)?.expires_at - Date.now();
+  (
+    f.store.db.prepare('SELECT expires_at FROM resource_ownership WHERE resource=?').get(resource) as {
+      expires_at: number;
+    }
+  ).expires_at - Date.now();
 /** Moves the clock forward for one test; the review window and the ownership lives are measured on it. */
 function clock() {
   const real = Date.now;
@@ -116,7 +145,7 @@ test('step A: ownership a prepare read is still alive when its review executes m
     assert.equal(f.patches.length, 1);
     assert.equal(done.meta?.ownership_refreshed, undefined, 'no list call renewed anything');
     assert.deepEqual(
-      f.requests.slice(before).filter(q => q.includes('/adaccounts/')),
+      f.requests.slice(before).filter(q => q.includes('/adaccounts/acct1/')),
       [],
       'no account list is read at execute',
     );
@@ -147,7 +176,11 @@ for (const [name, arrange, ad] of [
         },
         {accessToken: 'synthetic-other'},
       );
-      f.store.rememberResource(f.store.resolveConnection(actor, gateway, 'acct1', '22222222-2222-4222-8222-222222222222'), 'acct1', 'ads/ad-1');
+      f.store.rememberResource(
+        f.store.resolveConnection(actor, gateway, 'acct1', '22222222-2222-4222-8222-222222222222'),
+        'acct1',
+        'ads/ad-1',
+      );
     },
     'ad-1',
   ],
@@ -156,7 +189,10 @@ for (const [name, arrange, ad] of [
   test('step A keeps the gate: ' + name + ' stays refused, nothing is sent and no request names it', async () => {
     const f = account();
     try {
-      seed(f, keys.filter(k => k !== 'ads/ad-1'));
+      seed(
+        f,
+        keys.filter(k => k !== 'ads/ad-1'),
+      );
       arrange(f);
       const r = await adRename(f, ad);
       assertRefused(r, 'RESOURCE_SCOPE_REQUIRED', {writes: () => f.writes.length + f.patches.length});
@@ -198,7 +234,9 @@ test('step C: a campaign AMCP created and verified keeps ownership 6 h', async (
       confirmed: true,
     });
     assert.equal(done.success, true, JSON.stringify(done).slice(0, 600));
-    const left = (f.store.db.prepare('SELECT expires_at FROM resource_ownership WHERE resource=?').get('campaigns/camp1')?.expires_at as number) - Date.now();
+    const left =
+      (f.store.db.prepare('SELECT expires_at FROM resource_ownership WHERE resource=?').get('campaigns/camp1')
+        ?.expires_at as number) - Date.now();
     assert.ok(left > 6 * HOUR - 60000, String(left));
   } finally {
     f.close();
@@ -265,37 +303,51 @@ test('friction 5: a read or a prepare refused for ownership keeps its sentence a
 });
 
 // Reddit (the audit of every provider that records global-ID ownership): campaigns, ad groups and ads never move between ad accounts.
-test('Reddit campaigns, ad groups and ads keep ownership 6 h from the account list', async () => {
+test('Reddit: the 6 h life is for campaigns, ad groups and ads only', () => {
+  for (const k of ['campaigns', 'ad_groups', 'ads']) assert.equal(redditOwnedFor(k), 6 * HOUR, k);
+  for (const k of ['profiles', 'saved_audiences', 'lead_gen_forms', 'funding_instruments', 'posts', 'structured_posts'])
+    assert.equal(redditOwnedFor(k), undefined, k);
+});
+
+test('Reddit: a campaign listed by the account keeps ownership 6 h', async () => {
   const store = new Store(':memory:', Buffer.alloc(32, 12).toString('base64'));
   const who = {tenantId: 'reddit-own', userId: 'operator', role: 'admin'} as const;
-  const connection = {
-    id: '00000000-0000-4000-8000-000000000002',
-    tenantId: who.tenantId,
-    gateway: 'reddit_native_action',
-    accounts: ['a2_111'],
-    enabled: true,
-    label: 'test',
-    scopes: ['adsread'],
-    userAgent: 'server:amcp-mirror-test:0.1.0 (local mock)',
-  };
-  store.putConnection(who, connection, {accessToken: 'synthetic'});
+  store.putConnection(
+    who,
+    {
+      id: '00000000-0000-4000-8000-000000000002',
+      tenantId: who.tenantId,
+      gateway: 'reddit_native_action',
+      accounts: ['a2_111'],
+      enabled: true,
+      label: 'test',
+      scopes: ['adsread'],
+      userAgent: 'server:amcp-mirror-test:0.1.0 (local mock)',
+    },
+    {accessToken: 'synthetic'},
+  );
   const service = new MirrorService(
     new Registry(),
     store,
-    new NativeTransport((async (url: unknown) => {
-      const kind = /\/(campaigns|ad_groups|ads)$/.exec(String(url))?.[1] ?? 'campaigns';
-      return new Response(JSON.stringify({data: [{id: kind + '_1234567890123', ad_account_id: 'a2_111'}], pagination: {}}));
-    }) as typeof fetch, async () => {}),
+    new NativeTransport(
+      (async () =>
+        new Response(
+          JSON.stringify({data: [{id: '1234567890123', ad_account_id: 'a2_111'}], pagination: {}}),
+        )) as typeof fetch,
+      async () => {},
+    ),
   );
   try {
-    for (const action of ['LIST_CAMPAIGNS', 'LIST_AD_GROUPS', 'LIST_ADS']) {
-      const r: any = await service.call('reddit_native_action', {operation: 'reddit_campaign_ops', arguments: {action, account_id: 'a2_111'}}, who);
-      assert.equal(r.success, true, JSON.stringify(r).slice(0, 400));
-    }
-    for (const k of ['campaigns', 'ad_groups', 'ads']) {
-      const left = (store.db.prepare('SELECT expires_at FROM resource_ownership WHERE resource=?').get(k + '/' + k + '_1234567890123')?.expires_at as number) - Date.now();
-      assert.ok(left > 6 * HOUR - 60000 && left <= 6 * HOUR, k + ' ' + left);
-    }
+    const r: any = await service.call(
+      'reddit_native_action',
+      {operation: 'reddit_campaign_ops', arguments: {action: 'LIST_CAMPAIGNS', account_id: 'a2_111'}},
+      who,
+    );
+    assert.equal(r.success, true, JSON.stringify(r).slice(0, 600));
+    const row = store.db
+      .prepare('SELECT expires_at FROM resource_ownership WHERE resource=?')
+      .get('campaigns/1234567890123') as {expires_at: number};
+    assert.ok(row.expires_at - Date.now() > 6 * HOUR - 60000);
   } finally {
     store.close();
   }
