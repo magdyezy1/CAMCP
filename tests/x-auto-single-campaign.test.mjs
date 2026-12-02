@@ -367,6 +367,32 @@ test('a member limited to one ad account fills from that account’s own attachm
   }
 });
 
+test('a funding instrument that is present and is no X ID is refused as a batch’s is, before anything is read or sent: null, an empty string, a number, uppercase', async () => {
+  const f = fixture({groups: [attachedGroup('funding_instruments', [fundingRow('fi1', mine)])]});
+  try {
+    for (const bad of [null, '', 123, 'FI-2']) {
+      const r = await f.prepare(campaign({funding_instrument_id: bad}));
+      assertRefused(r, 'INVALID_X_ENTITY_BATCH', {
+        writes: f.writes,
+        message: /funding_instrument_id is an X ID such as 8yn7m/,
+      });
+      assert.equal(r.data?.found_automatically, undefined, String(bad));
+    }
+    // Refused at the shape check: no read of the account or of an instrument, and the attachment was not asked about a value that was given.
+    assert.equal(f.calls.length, 0, f.calls.join(', '));
+    // An inspect shows the same shape refusal.
+    const inspected = await f.prepare(campaign({funding_instrument_id: 'FI-2'}), mine, 'inspect');
+    assert.equal(
+      (inspected.data?.error ?? inspected.error)?.code,
+      'INVALID_X_ENTITY_BATCH',
+      JSON.stringify(inspected).slice(0, 600),
+    );
+    assert.equal(f.calls.length, 0);
+  } finally {
+    f.close();
+  }
+});
+
 test('an inspect looks nothing up: a campaign with no instrument is what it was, and nothing is read', async () => {
   const f = fixture({groups: [attachedGroup('funding_instruments', [fundingRow('fi1', mine)])]});
   try {
