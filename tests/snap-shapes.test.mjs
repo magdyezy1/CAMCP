@@ -55,6 +55,11 @@ test('snapchat creative text: POST rows, PUT rows and PATCH values are checked; 
   assertSnapCreativeText(plan('snapchat_native_action', 'POST', path, {creatives: [ok]}), {creatives: [ok]});
   const patch = plan('snapchat_native_action', 'PATCH', path + '/c-1', [{op: 'replace', path: '/headline', value: 'h'.repeat(35)}]);
   refused(() => assertSnapCreativeText(patch, {}), 'INVALID_ARGUMENT');
+  const chat = {chat_properties: {additional_messages: [{text: 'm'.repeat(500)}], default_responses: [{text: 'r'.repeat(501)}]}};
+  assert.throws(
+    () => assertSnapCreativeText(plan('snapchat_native_action', 'POST', path, {creatives: [chat]}), {creatives: [chat]}),
+    e => /chat_properties\.default_responses\[0\]\.text allows 500/.test(e.message) && !/additional_messages/.test(e.message),
+  );
   // A different route is not a creative.
   assertSnapCreativeText(plan('snapchat_native_action', 'POST', '/v1/adaccounts/1/campaigns', {campaigns: [row]}), {campaigns: [row]});
 });

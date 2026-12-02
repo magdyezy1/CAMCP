@@ -184,21 +184,34 @@ function observeSnapchatCreated(
 /**
  * Creative text limits (r25-snap-shapes item 5, decision d, owner 2026-12-02), from Snap's Creatives page,
  * https://developers.snap.com/marketing-api/Ads-API/creatives (read 2026-12-02): headline 34, brand_name 32, name 375. The page does not say
- * how Snapchat counts, so AMCP counts UTF-16 units (src/text-limits.ts). shortcut: the chat message and default response limits (500) are not
- * checked, since the repo holds no field name for them; add them with the Snap page's field names.
+ * how Snapchat counts, so AMCP counts UTF-16 units (src/text-limits.ts). Chat texts, 500 each (same page):
+ * chat_properties.additional_messages[].text and chat_properties.default_responses[].text.
  */
 const snapCreativeTextLimits = Object.freeze({headline: 34, brand_name: 32, name: 375});
+function snapCreativeTexts(row: unknown, prefix: string): TextLimit[] {
+  const chat = object(row) ? row.chat_properties : undefined;
+  return [
+    ...textsOver(row, snapCreativeTextLimits, prefix),
+    ...(['additional_messages', 'default_responses'] as const).flatMap(list =>
+      object(chat) && Array.isArray(chat[list])
+        ? chat[list].flatMap((item: unknown, i: number) =>
+            textsOver(item, {text: 500}, prefix + 'chat_properties.' + list + '[' + i + '].'),
+          )
+        : [],
+    ),
+  ];
+}
 export function assertSnapCreativeText(plan: CompiledRequest, body: JsonObject) {
   if (!/\/creatives(?:\/[^/]+)?$/.test(plan.path)) return;
   const over: TextLimit[] = [];
   if (['POST', 'PUT'].includes(plan.method) && Array.isArray(body.creatives))
     body.creatives.forEach((row: unknown, i: number) =>
-      over.push(...textsOver(row, snapCreativeTextLimits, 'creatives[' + i + '].')),
+      over.push(...snapCreativeTexts(row, 'creatives[' + i + '].')),
     );
   if (plan.method === 'PATCH' && Array.isArray(plan.body))
     for (const op of plan.body)
       if (op && ['add', 'replace'].includes(op.op) && typeof op.path === 'string')
-        over.push(...textsOver({[op.path.slice(1)]: op.value}, snapCreativeTextLimits));
+        over.push(...snapCreativeTexts({[op.path.slice(1)]: op.value}, ''));
   assertTextLimits(over, 'https://developers.snap.com/marketing-api/Ads-API/creatives');
 }
 /**
