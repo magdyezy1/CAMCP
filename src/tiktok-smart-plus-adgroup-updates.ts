@@ -3,6 +3,8 @@ import type {ReviewedFamily} from './reviewed-family.js';
 import {MirrorError} from './errors.js';
 import type {CompiledRequest, JsonObject} from './types.js';
 import {defineFamily} from './family-kit.js';
+import {collectViolations, refuseViolations, routeAlternative} from './violation-set.js';
+import type {Alternative, Violation} from './violation-set.js';
 import {
   tiktokSearchKeywordLimit,
   tiktokSearchKeywordRejected,
@@ -100,81 +102,153 @@ function invalid(field: string, message: string): never {
   throw new MirrorError('INVALID_TIKTOK_SMART_PLUS_ADGROUP_UPDATE', message, {field});
 }
 
-/** Validates the request before review; nothing here reads or contacts TikTok. */
-export function assertTiktokSmartPlusAdgroupUpdate(plan: CompiledRequest, body: JsonObject): void {
-  const extra = Object.keys(body).find(k => !['advertiser_id', 'adgroup_id', ...editable].includes(k));
-  if (extra)
-    invalid(
-      extra,
+const adgroupCode = 'INVALID_TIKTOK_SMART_PLUS_ADGROUP_UPDATE';
+/**
+ * Where a field this edit does not take can be changed instead (r25-restate-first, the A-note): another route of AMCP with its call, or the plain
+ * statement that no route is qualified or that TikTok's API has none. Each such key is an impossible rule of this call, whatever its value.
+ */
+function outsideContract(plan: CompiledRequest, body: JsonObject, extra: string): Violation {
+  const route = (action: string, payload: JsonObject, text: string) => routeAlternative(plan, action, payload, text),
+    group = numeric(body.adgroup_id) ? {adgroup_id: body.adgroup_id} : {},
+    alternatives: Alternative[] =
+      extra === 'budget' || extra === 'budget_auto_adjust_strategy'
+        ? [route('tiktok_smart_plus_adgroup_budget_update', group, 'Budgets are changed through the Smart+ ad group budget family.')]
+        : extra === 'operation_status'
+          ? [
+              route(
+                'tiktok_smart_plus_adgroup_status_update',
+                {},
+                'An ad group is paused or enabled through the Smart+ ad group status family.',
+              ),
+            ]
+          : extra === 'pixel_id'
+            ? [
+                {
+                  kind: 'api_limit',
+                  text: 'API limit: the update of a Smart+ ad group takes no pixel_id (its pixel is set when the ad group is created), so the pixel of an existing ad group cannot be changed through any route AMCP knows.',
+                },
+              ]
+            : [
+                {
+                  kind: 'not_qualified',
+                  text:
+                    extra === 'targeting_spec' || extra === 'targeting_optimization_mode'
+                      ? 'Targeting edits are not qualified: TikTok’s page does not say whether a partial targeting_spec replaces or merges.'
+                      : 'No qualified route of AMCP changes this field of an existing Smart+ ad group.',
+                },
+              ];
+  return {
+    field: extra,
+    message:
       '"' +
-        extra +
-        '" is outside the qualified Smart+ ad group edit contract' +
-        (extra === 'budget' || extra === 'budget_auto_adjust_strategy'
-          ? '; change budgets through the Smart+ ad group budget family.'
-          : extra === 'targeting_spec' || extra === 'targeting_optimization_mode'
-            ? '; targeting edits are not qualified.'
-            : extra === 'operation_status'
-              ? '; pause or enable through the Smart+ status family.'
-              : '.'),
-    );
-  if (body.advertiser_id !== undefined && String(body.advertiser_id) !== plan.accountId)
-    invalid('advertiser_id', 'advertiser_id must equal the selected advertiser.');
-  if (!numeric(body.adgroup_id))
-    invalid('adgroup_id', 'adgroup_id must be the numeric ID of an Upgraded Smart+ ad group.');
-  if (!editable.some(k => body[k] !== undefined))
-    invalid('adgroup_name', 'Send at least one of ' + editable.join(', ') + '.');
-  if (
-    body.adgroup_name !== undefined &&
-    (typeof body.adgroup_name !== 'string' ||
-      !body.adgroup_name.trim() ||
-      width(body.adgroup_name) > 512 ||
-      emoji.test(body.adgroup_name))
-  )
-    invalid('adgroup_name', 'adgroup_name must be nonempty, at most 512 characters and without emoji.');
-  if (
-    body.schedule_end_time !== undefined &&
-    (typeof body.schedule_end_time !== 'string' ||
-      !time.test(body.schedule_end_time) ||
-      !Number.isFinite(utc(body.schedule_end_time)) ||
-      body.schedule_end_time >= '2038-01-01 00:00:00')
-  )
-    invalid('schedule_end_time', 'schedule_end_time is "YYYY-MM-DD HH:MM:SS" in UTC, before 2038-01-01 00:00:00.');
-  if (body.schedule_type !== undefined && !['SCHEDULE_FROM_NOW', 'SCHEDULE_START_END'].includes(body.schedule_type))
-    invalid('schedule_type', 'schedule_type must be SCHEDULE_FROM_NOW or SCHEDULE_START_END.');
-  if (
-    body.schedule_start_time !== undefined &&
-    (typeof body.schedule_start_time !== 'string' ||
-      !time.test(body.schedule_start_time) ||
-      !Number.isFinite(utc(body.schedule_start_time)) ||
-      body.schedule_start_time >= '2028-01-01 00:00:00')
-  )
-    invalid('schedule_start_time', 'schedule_start_time is YYYY-MM-DD HH:MM:SS in UTC, before 2028-01-01 00:00:00.');
-  if (body.dayparting !== undefined && (typeof body.dayparting !== 'string' || !/^[01]{336}$/.test(body.dayparting)))
-    invalid('dayparting', 'dayparting is 336 characters of 0 and 1, one per half hour from Monday 00:00.');
+      extra +
+      '" is outside the qualified Smart+ ad group edit contract' +
+      (extra === 'budget' || extra === 'budget_auto_adjust_strategy'
+        ? '; change budgets through the Smart+ ad group budget family.'
+        : extra === 'targeting_spec' || extra === 'targeting_optimization_mode'
+          ? '; targeting edits are not qualified.'
+          : extra === 'operation_status'
+            ? '; pause or enable through the Smart+ status family.'
+            : '.'),
+    kind: 'impossible',
+    alternatives,
+  };
+}
+/**
+ * Validates the request before review; nothing here reads or contacts TikTok. Every rule is judged and the edit is refused once with all of
+ * them, the impossible ones (a field this edit does not take) first and each with where it can be changed instead (r25-restate-first, theme C;
+ * as the Smart+ ad edit does, src/violation-set.ts).
+ */
+export function assertTiktokSmartPlusAdgroupUpdate(plan: CompiledRequest, body: JsonObject): void {
+  const found: Violation[] = [],
+    rule = (check: () => void) => collectViolations(adgroupCode, found, check);
+  for (const extra of Object.keys(body).filter(k => !['advertiser_id', 'adgroup_id', ...editable].includes(k)))
+    found.push(outsideContract(plan, body, extra));
+  rule(() => {
+    if (body.advertiser_id !== undefined && String(body.advertiser_id) !== plan.accountId)
+      invalid('advertiser_id', 'advertiser_id must equal the selected advertiser.');
+  });
+  rule(() => {
+    if (!numeric(body.adgroup_id))
+      invalid('adgroup_id', 'adgroup_id must be the numeric ID of an Upgraded Smart+ ad group.');
+  });
+  rule(() => {
+    if (!editable.some(k => body[k] !== undefined))
+      invalid('adgroup_name', 'Send at least one of ' + editable.join(', ') + '.');
+  });
+  rule(() => {
+    if (
+      body.adgroup_name !== undefined &&
+      (typeof body.adgroup_name !== 'string' ||
+        !body.adgroup_name.trim() ||
+        width(body.adgroup_name) > 512 ||
+        emoji.test(body.adgroup_name))
+    )
+      invalid('adgroup_name', 'adgroup_name must be nonempty, at most 512 characters and without emoji.');
+  });
+  rule(() => {
+    if (
+      body.schedule_end_time !== undefined &&
+      (typeof body.schedule_end_time !== 'string' ||
+        !time.test(body.schedule_end_time) ||
+        !Number.isFinite(utc(body.schedule_end_time)) ||
+        body.schedule_end_time >= '2038-01-01 00:00:00')
+    )
+      invalid('schedule_end_time', 'schedule_end_time is "YYYY-MM-DD HH:MM:SS" in UTC, before 2038-01-01 00:00:00.');
+  });
+  rule(() => {
+    if (body.schedule_type !== undefined && !['SCHEDULE_FROM_NOW', 'SCHEDULE_START_END'].includes(body.schedule_type))
+      invalid('schedule_type', 'schedule_type must be SCHEDULE_FROM_NOW or SCHEDULE_START_END.');
+  });
+  rule(() => {
+    if (
+      body.schedule_start_time !== undefined &&
+      (typeof body.schedule_start_time !== 'string' ||
+        !time.test(body.schedule_start_time) ||
+        !Number.isFinite(utc(body.schedule_start_time)) ||
+        body.schedule_start_time >= '2028-01-01 00:00:00')
+    )
+      invalid('schedule_start_time', 'schedule_start_time is YYYY-MM-DD HH:MM:SS in UTC, before 2028-01-01 00:00:00.');
+  });
+  rule(() => {
+    if (body.dayparting !== undefined && (typeof body.dayparting !== 'string' || !/^[01]{336}$/.test(body.dayparting)))
+      invalid('dayparting', 'dayparting is 336 characters of 0 and 1, one per half hour from Monday 00:00.');
+  });
   for (const k of ['comment_disabled', 'share_disabled'])
-    if (body[k] !== undefined && typeof body[k] !== 'boolean') invalid(k, k + ' must be true or false.');
+    rule(() => {
+      if (body[k] !== undefined && typeof body[k] !== 'boolean') invalid(k, k + ' must be true or false.');
+    });
   // The keywords' shape is the create's rule, raised here with this family's code (R2.5 M4); its sentence is the create's.
   if (body.search_keywords !== undefined)
-    try {
-      assertTiktokSmartPlusSearchKeywords(body.search_keywords);
-    } catch (e) {
-      if (e instanceof MirrorError && e.code === 'INVALID_TIKTOK_SMART_PLUS_ADGROUP')
-        invalid(String(e.details.field), e.message);
-      throw e;
-    }
-  if (body.automated_keywords_enabled !== undefined && typeof body.automated_keywords_enabled !== 'boolean')
-    invalid('automated_keywords_enabled', 'automated_keywords_enabled must be true or false.');
-  if (body.conversion_bid_price !== undefined && body.bid_price !== undefined)
-    invalid('bid_price', 'Send one bid field: conversion_bid_price or bid_price, according to the optimization goal.');
+    rule(() => {
+      try {
+        assertTiktokSmartPlusSearchKeywords(body.search_keywords);
+      } catch (e) {
+        if (e instanceof MirrorError && e.code === 'INVALID_TIKTOK_SMART_PLUS_ADGROUP')
+          invalid(String(e.details.field), e.message);
+        throw e;
+      }
+    });
+  rule(() => {
+    if (body.automated_keywords_enabled !== undefined && typeof body.automated_keywords_enabled !== 'boolean')
+      invalid('automated_keywords_enabled', 'automated_keywords_enabled must be true or false.');
+  });
+  rule(() => {
+    if (body.conversion_bid_price !== undefined && body.bid_price !== undefined)
+      invalid('bid_price', 'Send one bid field: conversion_bid_price or bid_price, according to the optimization goal.');
+  });
   const bid = bidField(body);
-  if (
-    bid &&
-    (typeof body[bid] !== 'number' ||
-      !Number.isFinite(body[bid]) ||
-      body[bid] <= 0 ||
-      Math.abs((body[bid] as number) * 100 - Math.round((body[bid] as number) * 100)) > 1e-9)
-  )
-    invalid(bid, bid + ' must be a positive amount in the account currency with at most two decimals.');
+  rule(() => {
+    if (
+      bid &&
+      (typeof body[bid] !== 'number' ||
+        !Number.isFinite(body[bid]) ||
+        body[bid] <= 0 ||
+        Math.abs((body[bid] as number) * 100 - Math.round((body[bid] as number) * 100)) > 1e-9)
+    )
+      invalid(bid, bid + ' must be a positive amount in the account currency with at most two decimals.');
+  });
+  refuseViolations(adgroupCode, found);
 }
 export function tiktokSmartPlusAdgroupUpdateRead(plan: CompiledRequest) {
   return {

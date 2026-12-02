@@ -1,0 +1,121 @@
+import {MirrorError} from './errors.js';
+import type {JsonObject} from './types.js';
+
+/**
+ * Every rule a request breaks, in one answer, impossibilities first (r25-restate-first, theme C and the A-note; owner 2026-12-02: "do not fix
+ * just the issue, everything needs to be fixed", for every provider the API allows). A family that judges its rules one at a time makes a
+ * caller learn of each by its own refusal, and the rule that no argument can cure may be the last of them: the owner needed three refusals to
+ * learn that a pixel could not be attached to a website ad, and none said where it could be done.
+ *
+ * - `fixable`: a change of the request's arguments meets the rule.
+ * - `impossible`: no argument does. It carries `alternatives`: another route of AMCP with its `next_call`, the provider's own place for it where
+ *   its documentation names one, or the plain statement that the provider's API has no route (`api_limit`). A UI path is never invented: where
+ *   none is documented, the alternative says only `api_limit`.
+ *
+ * Provider-neutral on purpose (the seam rule): a family brings its own refusal code, and the rest of the format is shared. The shape is the one
+ * the Smart+ ad create has used since r25-field-tiktok #6: the first violation is the message and `details.field`, every violation is in
+ * `details.violations` with its own sentence, and `details.violations_count` counts them all.
+ */
+export type ViolationKind = 'fixable' | 'impossible';
+/** Where an impossible rule can be met instead, or that it cannot be met at all. */
+export interface Alternative {
+  /** `amcp_route`: another call of AMCP; `provider_ui`: the provider's own page; `api_limit`: the provider's API has no route; `not_qualified`: the API may allow it, AMCP does not (yet). */
+  kind: 'amcp_route' | 'provider_ui' | 'api_limit' | 'not_qualified';
+  text: string;
+  /** The call that carries out an `amcp_route`, as the other next_calls of AMCP are built. */
+  next_call?: JsonObject;
+}
+/** One rule of the contract that a request breaks: the field it names and AMCP's own sentence. */
+export interface Violation {
+  field: string;
+  message: string;
+  kind?: ViolationKind;
+  alternatives?: Alternative[];
+}
+
+/** The most violations an answer lists; `violations_count` counts them all, and `violations_omitted` the rest. */
+const maxViolations = 20;
+/** What a multi-violation message says first when any rule is impossible. */
+const impossibleFirst =
+  'Part of this request cannot be done through this call, whatever its arguments (the impossible rules are listed first, each with its alternatives): ';
+
+/** An `amcp_route` alternative: the call that opens another action of the same gateway (an `inspect`, which lists what that action still needs). */
+export function routeAlternative(
+  plan: {gateway: string; accountId?: string},
+  action: string,
+  payload: JsonObject,
+  text: string,
+): Alternative {
+  return {
+    kind: 'amcp_route',
+    text,
+    next_call: {
+      tool: 'amcp_write',
+      arguments: {
+        action: 'inspect',
+        gateway: plan.gateway,
+        arguments: {action, account_id: plan.accountId, payload},
+      },
+      meaning: 'Opens ' + action + ' for this account; inspect lists every field it still needs.',
+    },
+  };
+}
+
+/** Raises the refusal of one rule that no argument can cure, with where it can be done instead. */
+export function impossibleRule(code: string, field: string, message: string, alternatives: Alternative[]): never {
+  throw new MirrorError(code, message, {field, kind: 'impossible', alternatives});
+}
+
+/**
+ * Runs one rule of the contract. A refusal of the family (`code`) is recorded and the contract goes on to its next rule; true when the rule
+ * held. Any other error is no rule of the contract and stands (a state that was not read, a target that is not the one named). A refusal that
+ * is itself a list is recorded rule by rule.
+ */
+export function collectViolations(code: string, found: Violation[], rule: () => void): boolean {
+  try {
+    rule();
+    return true;
+  } catch (e) {
+    if (!(e instanceof MirrorError) || e.code !== code) throw e;
+    const nested = e.details.violations;
+    if (Array.isArray(nested)) {
+      for (const v of nested as Violation[]) found.push(v);
+      return false;
+    }
+    found.push({
+      field: String(e.details.field),
+      message: e.message,
+      ...(e.details.kind === 'impossible' || e.details.kind === 'fixable' ? {kind: e.details.kind} : {}),
+      ...(Array.isArray(e.details.alternatives) ? {alternatives: e.details.alternatives as Alternative[]} : {}),
+    });
+    return false;
+  }
+}
+
+/**
+ * Refuses once with everything a request broke: the impossible rules first, in the order they were found, then the others. One violation is
+ * raised with its own sentence and field. Several are raised as the first one, whose sentence is the message (preceded by one sentence when
+ * any rule is impossible), with every violation in `details.violations`. A violation carries `kind` (and, if impossible, `alternatives`) only
+ * when some rule of the list set one, so a family that never sets them answers exactly as before.
+ */
+export function refuseViolations(code: string, found: Violation[]): void {
+  const impossible = found.filter(v => v.kind === 'impossible'),
+    [first, ...rest] = [...impossible, ...found.filter(v => v.kind !== 'impossible')];
+  if (!first) return;
+  const carried = (v: Violation) => ({
+    ...(v.kind ? {kind: v.kind} : {}),
+    ...(v.kind === 'impossible' && v.alternatives ? {alternatives: v.alternatives} : {}),
+  });
+  if (!rest.length) throw new MirrorError(code, first.message, {field: first.field, ...carried(first)});
+  const aware = found.some(v => v.kind !== undefined),
+    all = [first, ...rest];
+  throw new MirrorError(code, (impossible.length ? impossibleFirst : '') + first.message, {
+    field: first.field,
+    ...(impossible.length ? {impossible_count: impossible.length} : {}),
+    violations: all
+      .slice(0, maxViolations)
+      .map(v => ({field: v.field, message: v.message, ...(aware ? {kind: v.kind ?? 'fixable'} : {}), ...carried(v)})),
+    violations_count: all.length,
+    ...(all.length > maxViolations ? {violations_omitted: all.length - maxViolations} : {}),
+  });
+}
