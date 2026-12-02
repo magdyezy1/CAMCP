@@ -142,6 +142,8 @@ const whenSamples = [
     ],
   },
   {field: 'ad_configuration_patch', fix: [{path: '/ad_configuration', value: {}}]},
+  // TikTok's rule for a Smart+ ad, ad group or campaign edit that asks for something no argument can change (r25-restate-first) reads `kind`.
+  {kind: 'impossible', field: 'pixel_id', alternatives: []},
 ];
 
 test('errorRemedy answers a provider’s refusal with the remedy it declares, before any shared rule, as a copy', () => {

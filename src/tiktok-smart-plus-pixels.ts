@@ -159,7 +159,9 @@ export function tiktokPixelProbeObserved(pixel: string, actual: unknown): JsonOb
   const info = obj(actual) && obj(actual.ad_configuration) ? actual.ad_configuration.tracking_info : undefined,
     read = obj(info) ? info.tracking_pixel_id : undefined;
   if (read !== undefined && String(read) === pixel)
-    return {pixel_probe: {applied: true, meaning: 'TikTok applied the pixel to this website ad: the read-back shows it.'}};
+    return {
+      pixel_probe: {applied: true, meaning: 'TikTok applied the pixel to this website ad: the read-back shows it.'},
+    };
   return {
     pixel_probe: {
       applied: false,

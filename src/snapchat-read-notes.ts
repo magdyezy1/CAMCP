@@ -9,7 +9,8 @@ import type {CompiledRequest, JsonObject} from './types.js';
  * for the read of one ad squad, so the call names one (the first the read returned); the note says that others are read the same way.
  */
 const obj = (v: unknown): v is JsonObject => !!v && typeof v === 'object' && !Array.isArray(v);
-const idOf = (v: unknown): string | undefined => (typeof v === 'string' && /^[0-9a-f-]{20,64}$/i.test(v) ? v : undefined);
+const idOf = (v: unknown): string | undefined =>
+  typeof v === 'string' && /^[0-9a-f-]{20,64}$/i.test(v) ? v : undefined;
 const asked = (plan: CompiledRequest) => String(plan.query?.return_placement_v2).toLowerCase() === 'true';
 /** The records of a Snapchat answer: `{<collection>: [{<singular>: {...}}]}`. */
 const records = (data: unknown, collection: string, singular: string): JsonObject[] =>
@@ -30,14 +31,16 @@ export function snapchatReadNote(
   // Only for rows that lack the field: an ad squad whose row holds placement_v2 needs no note.
   const rows = squads ? records(data, 'adsquads', 'adsquad') : records(data, 'ads', 'ad');
   if (!rows.length || (squads && rows.every(r => r.placement_v2 !== undefined))) return undefined;
-  const squad = squads ? idOf(rows.find(r => r.placement_v2 === undefined)?.id) : idOf(rows.map(r => r.ad_squad_id).find(idOf));
+  const squad = squads
+    ? idOf(rows.find(r => r.placement_v2 === undefined)?.id)
+    : idOf(rows.map(r => r.ad_squad_id).find(idOf));
   if (!squad) return undefined;
   const call: JsonObject = {
     action: 'snapchat_adsquad_get',
     account_id: plan.accountId,
     ...(typeof input.connection_id === 'string' ? {connection_id: input.connection_id} : {}),
     ad_squad_id: squad,
-    return_placement_v2: true,
+    params: {return_placement_v2: true},
   };
   let ok = false;
   try {
@@ -54,7 +57,8 @@ export function snapchatReadNote(
             tool: plan.gateway,
             arguments: call,
             effects: {provider_requests: 1, saves: [], advertising_writes: 0},
-            meaning: 'Reads the ad squad with its placement_v2 (the same call, with the ID of another ad squad, reads another).',
+            meaning:
+              'Reads the ad squad with its placement_v2 (the same call, with the ID of another ad squad, reads another).',
           }
         : null,
     },

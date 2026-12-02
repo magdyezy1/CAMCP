@@ -76,7 +76,8 @@ export function assertTiktokSmartPlusCampaignUpdate(plan: CompiledRequest, body:
       invalid('campaign_id', 'campaign_id must be the numeric ID of an Upgraded Smart+ campaign.');
   });
   rule(() => {
-    if (!['campaign_name', 'budget', 'po_number'].some(k => body[k] !== undefined))
+    // Not listed beside a field this edit does not take: that field is why nothing editable was sent, and it is already listed.
+    if (!found.length && !['campaign_name', 'budget', 'po_number'].some(k => body[k] !== undefined))
       invalid('campaign_name', 'Send at least one of campaign_name, budget and po_number.');
   });
   rule(() => {

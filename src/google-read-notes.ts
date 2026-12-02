@@ -12,16 +12,22 @@ const fromAdGroup = /\bFROM\s+(ad_group_ad|ad_group)\b/i;
 const named = /PERFORMANCE_MAX/i;
 /** The rows of a search answer, whether a page (`{results}`) or a stream (a list of pages). */
 const rowsOf = (data: unknown): JsonObject[] =>
-  (Array.isArray(data) ? data : [data]).flatMap(page => (obj(page) && Array.isArray(page.results) ? page.results : [])).filter(obj);
+  (Array.isArray(data) ? data : [data])
+    .flatMap(page => (obj(page) && Array.isArray(page.results) ? page.results : []))
+    .filter(obj);
 const channelOf = (row: JsonObject): unknown =>
   obj(row.campaign) ? (row.campaign.advertisingChannelType ?? row.campaign.advertising_channel_type) : undefined;
 const campaignIdOf = (row: JsonObject): string | undefined => {
   const id = obj(row.campaign) ? row.campaign.id : undefined;
-  return (typeof id === 'string' || typeof id === 'number') && /^[1-9][0-9]{0,19}$/.test(String(id)) ? String(id) : undefined;
+  return (typeof id === 'string' || typeof id === 'number') && /^[1-9][0-9]{0,19}$/.test(String(id))
+    ? String(id)
+    : undefined;
 };
 /** Where the call keeps the query: the first of its argument bags that holds one, so the next call replaces it where the caller wrote it. */
 const bagOf = (input: JsonObject): JsonObject | undefined =>
-  ['params', 'payload', 'body', 'query'].map(k => input[k]).find((b): b is JsonObject => obj(b) && typeof b.query === 'string');
+  ['params', 'payload', 'body', 'query']
+    .map(k => input[k])
+    .find((b): b is JsonObject => obj(b) && typeof b.query === 'string');
 
 export function googleReadNote(
   plan: CompiledRequest,
@@ -43,7 +49,9 @@ export function googleReadNote(
   const ids = [...new Set(pmax.map(campaignIdOf).filter((id): id is string => !!id))].slice(0, 20),
     next =
       'SELECT asset_group.resource_name, asset_group.id, asset_group.name, asset_group.status, campaign.id, campaign.name FROM asset_group WHERE ' +
-      (ids.length ? 'campaign.id IN (' + ids.join(', ') + ')' : "campaign.advertising_channel_type = 'PERFORMANCE_MAX'") +
+      (ids.length
+        ? 'campaign.id IN (' + ids.join(', ') + ')'
+        : "campaign.advertising_channel_type = 'PERFORMANCE_MAX'") +
       ' LIMIT 100',
     bag = bagOf(input);
   let ok = false,
@@ -65,7 +73,11 @@ export function googleReadNote(
               tool: plan.gateway,
               arguments: call,
               effects: {provider_requests: 1, saves: [], advertising_writes: 0},
-              meaning: 'Lists the asset groups of ' + (ids.length ? 'the Performance Max campaigns this read returned.' : 'the Performance Max campaigns of the account.'),
+              meaning:
+                'Lists the asset groups of ' +
+                (ids.length
+                  ? 'the Performance Max campaigns this read returned.'
+                  : 'the Performance Max campaigns of the account.'),
             }
           : null,
     },

@@ -84,7 +84,10 @@ test('a conversion-goal ad keeps its refusal for a pixel, with the alternatives,
     assertRefused(r, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
     assert.equal(r.error.details.field, field);
     assert.equal(r.error.details.kind, 'impossible');
-    assert.match(r.error.message, /^TikTok applies an ad-level pixel only to Instant Form lead ads and app promotion ads/);
+    assert.match(
+      r.error.message,
+      /^TikTok applies an ad-level pixel only to Instant Form lead ads and app promotion ads/,
+    );
     assert.deepEqual(r.error.details.alternatives.map(a => a.kind).sort(), ['amcp_route', 'api_limit']);
     assert.match(r.error.next_action, /^Nothing was sent\./);
     assert.equal(f.writes.length, 0);
@@ -92,7 +95,10 @@ test('a conversion-goal ad keeps its refusal for a pixel, with the alternatives,
     const catalog = await f.prepare(pixelEdit('5305', '7001'));
     assertRefused(catalog, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
     assert.equal(catalog.error.details.kind, 'impossible');
-    assert.deepEqual(catalog.error.details.alternatives.map(a => a.kind), ['api_limit']);
+    assert.deepEqual(
+      catalog.error.details.alternatives.map(a => a.kind),
+      ['api_limit'],
+    );
   } finally {
     f.store.close();
   }
@@ -106,16 +112,22 @@ test('an ad group edit breaks several rules and hears of them once: the fields i
     assert.deepEqual(fields(r), ['pixel_id', 'budget', 'adgroup_name']);
     assert.deepEqual(kinds(r), ['impossible', 'impossible', 'fixable']);
     const [pixel, budget] = r.error.details.violations;
-    assert.deepEqual(pixel.alternatives.map(a => a.kind), ['api_limit']);
+    assert.deepEqual(
+      pixel.alternatives.map(a => a.kind),
+      ['api_limit'],
+    );
     assert.match(pixel.alternatives[0].text, /pixel of an existing ad group cannot be changed/);
     assert.equal(budget.alternatives[0].kind, 'amcp_route');
-    assert.equal(budget.alternatives[0].next_call.arguments.arguments.action, 'tiktok_smart_plus_adgroup_budget_update');
+    assert.equal(
+      budget.alternatives[0].next_call.arguments.arguments.action,
+      'tiktok_smart_plus_adgroup_budget_update',
+    );
     assert.match(r.error.next_action, /^Nothing was sent\. Part of what this request asks for cannot be done/);
     // One rule alone is still raised as itself, with its alternatives.
     const one = await f.prepareGroup({adgroup_id: '320', pixel_id: '7001'});
     assertRefused(one, 'INVALID_TIKTOK_SMART_PLUS_ADGROUP_UPDATE');
     assert.equal(one.error.details.field, 'pixel_id');
-    assert.equal(one.error.details.kind, 'impossible');
+    assert.equal(one.error.details.kind, 'impossible', JSON.stringify(one.error).slice(0, 600));
     assert.equal(one.error.details.violations, undefined);
     // Negative: an edit the contract takes is still prepared, and a name alone is refused by its own rule only.
     assert.equal((await f.prepareGroup({adgroup_id: '320', adgroup_name: 'Renamed'})).success, true);
@@ -138,7 +150,10 @@ test('a campaign edit hears of the field it does not take and of a fixable rule 
     assertRefused(r, 'INVALID_TIKTOK_SMART_PLUS_CAMPAIGN_UPDATE', {writes: () => f.writes.length});
     assert.deepEqual(fields(r), ['operation_status', 'budget']);
     assert.deepEqual(kinds(r), ['impossible', 'fixable']);
-    assert.equal(r.error.details.violations[0].alternatives[0].next_call.arguments.arguments.action, 'tiktok_smart_plus_campaign_status_update');
+    assert.equal(
+      r.error.details.violations[0].alternatives[0].next_call.arguments.arguments.action,
+      'tiktok_smart_plus_campaign_status_update',
+    );
   } finally {
     f.store.close();
   }
@@ -148,7 +163,8 @@ test('the shared helper: impossible first in the order found, one violation rais
   const code = 'INVALID_SYNTHETIC';
   const rule = (found, field, message, how) =>
     collectViolations(code, found, () => {
-      if (how === 'impossible') impossibleRule(code, field, message, [{kind: 'api_limit', text: 'API limit: synthetic'}]);
+      if (how === 'impossible')
+        impossibleRule(code, field, message, [{kind: 'api_limit', text: 'API limit: synthetic'}]);
       throw new MirrorError(code, message, {field});
     });
   const found = [];
@@ -156,12 +172,21 @@ test('the shared helper: impossible first in the order found, one violation rais
   rule(found, 'b', 'B is impossible', 'impossible');
   rule(found, 'c', 'C is fixable', 'fixable');
   rule(found, 'd', 'D is impossible', 'impossible');
-  assert.deepEqual(found.map(v => v.kind), [undefined, 'impossible', undefined, 'impossible']);
+  assert.deepEqual(
+    found.map(v => v.kind),
+    [undefined, 'impossible', undefined, 'impossible'],
+  );
   assert.throws(
     () => refuseViolations(code, found),
     e => {
-      assert.deepEqual(e.details.violations.map(v => v.field), ['b', 'd', 'a', 'c']);
-      assert.deepEqual(e.details.violations.map(v => v.kind), ['impossible', 'impossible', 'fixable', 'fixable']);
+      assert.deepEqual(
+        e.details.violations.map(v => v.field),
+        ['b', 'd', 'a', 'c'],
+      );
+      assert.deepEqual(
+        e.details.violations.map(v => v.kind),
+        ['impossible', 'impossible', 'fixable', 'fixable'],
+      );
       assert.equal(e.details.impossible_count, 2);
       assert.match(e.message, /^Part of this request cannot be done through this call.*B is impossible$/);
       return true;
@@ -238,7 +263,9 @@ test('a probe whose pixel TikTok keeps as "0" is reported plainly as an API limi
       assert.equal(probe.applied, false);
       assert.equal(probe.read_back, '0');
       assert.match(probe.meaning, /^API limit: TikTok accepted the pixel and did not apply it/);
-      assert.ok(probe.alternatives.some(a => a.kind === 'provider_ui' && /Tracking settings.*Website events/.test(a.text)));
+      assert.ok(
+        probe.alternatives.some(a => a.kind === 'provider_ui' && /Tracking settings.*Website events/.test(a.text)),
+      );
       assert.ok(probe.alternatives.some(a => a.kind === 'api_limit'));
     }
     assert.equal(f.writes.length, 1, 'nothing was sent again');
@@ -320,14 +347,22 @@ test('TikTok: the classic ad group and ad reads name the Smart+ read, for the ro
         : page([]),
   );
   try {
-    const groups = await f.service.call('tiktok_native_action', {action: 'tiktok_adgroup_get', account_id: '123'}, operator);
+    const groups = await f.service.call(
+      'tiktok_native_action',
+      {action: 'tiktok_adgroup_get', account_id: '123'},
+      operator,
+    );
     assert.equal(groups.success, true, JSON.stringify(groups.error ?? groups).slice(0, 400));
     assert.match(groups.read_note.text, /Upgraded Smart\+ campaign.*tiktok_smart_plus_adgroup_get/);
     assert.equal(groups.read_note.next_call.arguments.action, 'tiktok_smart_plus_adgroup_get');
     assert.deepEqual(groups.read_note.next_call.arguments.filtering, {adgroup_ids: ['9101', '9103']});
     // The note adds no request, and its call is an ordinary read that passes the same checks.
     assert.equal(f.requests.length, 1);
-    const followed = await f.service.call(groups.read_note.next_call.tool, groups.read_note.next_call.arguments, operator);
+    const followed = await f.service.call(
+      groups.read_note.next_call.tool,
+      groups.read_note.next_call.arguments,
+      operator,
+    );
     assert.equal(followed.success, true, JSON.stringify(followed.error ?? followed).slice(0, 400));
     assert.ok(f.requests.at(-1).path.endsWith('/smart_plus/adgroup/get/'));
     const ads = await f.service.call('tiktok_native_action', {action: 'tiktok_ad_get', account_id: '123'}, operator);
@@ -335,9 +370,15 @@ test('TikTok: the classic ad group and ad reads name the Smart+ read, for the ro
     assert.equal(ads.read_note.next_call.arguments.action, 'tiktok_smart_plus_ad_get');
     assert.deepEqual(ads.read_note.next_call.arguments.filtering, {adgroup_ids: ['9101']});
     // A read of classic rows has no note.
-    const g = readFixture('tiktok_native_action', '123', () => page([{adgroup_id: '9102', ...manual}, {adgroup_id: '9104'}]));
+    const g = readFixture('tiktok_native_action', '123', () =>
+      page([{adgroup_id: '9102', ...manual}, {adgroup_id: '9104'}]),
+    );
     try {
-      const plain = await g.service.call('tiktok_native_action', {action: 'tiktok_adgroup_get', account_id: '123'}, operator);
+      const plain = await g.service.call(
+        'tiktok_native_action',
+        {action: 'tiktok_adgroup_get', account_id: '123'},
+        operator,
+      );
       assert.equal(plain.success, true);
       assert.equal(plain.read_note, undefined);
     } finally {
@@ -349,7 +390,10 @@ test('TikTok: the classic ad group and ad reads name the Smart+ read, for the ro
 });
 
 test('Snapchat: an ad squad read without return_placement_v2 names the read that returns it, once, and a read that holds placement_v2 has no note', async () => {
-  const squad = (id, extra = {}) => ({sub_request_status: 'SUCCESS', adsquad: {id, name: 'S' + id, status: 'PAUSED', ...extra}});
+  const squad = (id, extra = {}) => ({
+    sub_request_status: 'SUCCESS',
+    adsquad: {id, name: 'S' + id, status: 'PAUSED', ...extra},
+  });
   let withPlacement = false;
   const f = readFixture('snapchat_native_action', uuid(1), u =>
     u.pathname.includes('/adsquads')
@@ -363,21 +407,39 @@ test('Snapchat: an ad squad read without return_placement_v2 names the read that
       : {request_status: 'SUCCESS'},
   );
   try {
-    const r = await f.service.call('snapchat_native_action', {action: 'snapchat_adsquad_list', account_id: uuid(1)}, operator);
+    const r = await f.service.call(
+      'snapchat_native_action',
+      {action: 'snapchat_adsquad_list', account_id: uuid(1)},
+      operator,
+    );
     assert.equal(r.success, true, JSON.stringify(r.error ?? r).slice(0, 400));
     assert.match(r.read_note.text, /return_placement_v2=true/);
     assert.equal(r.read_note.next_call.arguments.action, 'snapchat_adsquad_get');
     assert.equal(r.read_note.next_call.arguments.ad_squad_id, uuid(11));
-    assert.equal(r.read_note.next_call.arguments.return_placement_v2, true);
+    assert.notEqual(r.read_note.next_call, null, 'the call compiles: no null fallback hides a broken shape');
+    assert.deepEqual(r.read_note.next_call.arguments.params, {return_placement_v2: true});
     assert.equal(f.requests.length, 1);
     const followed = await f.service.call(r.read_note.next_call.tool, r.read_note.next_call.arguments, operator);
     assert.equal(followed.success, true, JSON.stringify(followed.error ?? followed).slice(0, 400));
     assert.equal(new URL('http://x' + f.requests.at(-1).path).pathname, '/v1/adsquads/' + uuid(11));
     // The read that asked, and rows that carry placement_v2, have no note.
     withPlacement = true;
-    const again = await f.service.call('snapchat_native_action', {action: 'snapchat_adsquad_list', account_id: uuid(1)}, operator);
+    const again = await f.service.call(
+      'snapchat_native_action',
+      {action: 'snapchat_adsquad_list', account_id: uuid(1)},
+      operator,
+    );
     assert.equal(again.success, true);
     assert.equal(again.read_note, undefined);
+    // A read that asked for it has no note, even when the answer lacks the field.
+    withPlacement = false;
+    const asked = await f.service.call(
+      'snapchat_native_action',
+      {action: 'snapchat_adsquad_list', account_id: uuid(1), params: {return_placement_v2: true}},
+      operator,
+    );
+    assert.equal(asked.success, true, JSON.stringify(asked.error ?? asked).slice(0, 400));
+    assert.equal(asked.read_note, undefined);
   } finally {
     f.store.close();
   }
@@ -386,16 +448,27 @@ test('Snapchat: an ad squad read without return_placement_v2 names the read that
 test('Google Ads: a query of ad_group_ad that names Performance Max, or returns a row of one, points to asset_group; any other query has no note', async () => {
   const f = readFixture('google_ads_native_action', '123', () => ({results: []}));
   const search = query =>
-    f.service.call('google_ads_native_action', {action: 'google_ads_v23_google_ads_search', customer_id: '123', payload: {query}}, operator);
+    f.service.call(
+      'google_ads_native_action',
+      {action: 'google_ads_v23_google_ads_search', customer_id: '123', payload: {query}},
+      operator,
+    );
   try {
     const named = await search(
       "SELECT ad_group_ad.ad.id, campaign.id FROM ad_group_ad WHERE campaign.advertising_channel_type = 'PERFORMANCE_MAX'",
     );
     assert.equal(named.success, true, JSON.stringify(named.error ?? named).slice(0, 400));
     assert.match(named.read_note.text, /Performance Max campaign has no ads in its ad groups/);
-    assert.match(named.read_note.next_call.arguments.payload.query, /FROM asset_group WHERE campaign\.advertising_channel_type = 'PERFORMANCE_MAX'/);
+    assert.match(
+      named.read_note.next_call.arguments.payload.query,
+      /FROM asset_group WHERE campaign\.advertising_channel_type = 'PERFORMANCE_MAX'/,
+    );
     assert.equal(f.requests.length, 1, 'the note adds no request');
-    const followed = await f.service.call(named.read_note.next_call.tool, named.read_note.next_call.arguments, operator);
+    const followed = await f.service.call(
+      named.read_note.next_call.tool,
+      named.read_note.next_call.arguments,
+      operator,
+    );
     assert.equal(followed.success, true, JSON.stringify(followed.error ?? followed).slice(0, 400));
     for (const query of [
       'SELECT campaign.id FROM campaign',
@@ -408,12 +481,19 @@ test('Google Ads: a query of ad_group_ad that names Performance Max, or returns 
   }
   // A row of a Performance Max campaign in the answer is enough, and its campaign is the one the next call asks for.
   const g = readFixture('google_ads_native_action', '123', () => ({
-    results: [{campaign: {id: '4001', advertisingChannelType: 'PERFORMANCE_MAX'}}, {campaign: {id: '4002', advertisingChannelType: 'SEARCH'}}],
+    results: [
+      {campaign: {id: '4001', advertisingChannelType: 'PERFORMANCE_MAX'}},
+      {campaign: {id: '4002', advertisingChannelType: 'SEARCH'}},
+    ],
   }));
   try {
     const r = await g.service.call(
       'google_ads_native_action',
-      {action: 'google_ads_v23_google_ads_search', customer_id: '123', payload: {query: 'SELECT campaign.id, campaign.advertising_channel_type FROM ad_group'}},
+      {
+        action: 'google_ads_v23_google_ads_search',
+        customer_id: '123',
+        payload: {query: 'SELECT campaign.id, campaign.advertising_channel_type FROM ad_group'},
+      },
       operator,
     );
     assert.equal(r.success, true, JSON.stringify(r.error ?? r).slice(0, 400));

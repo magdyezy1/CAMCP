@@ -572,7 +572,10 @@ function configurationPrerequisites(
           ' it.',
         [
           ...createAnother(plan, row, 'A new ad created with the setting as wanted has it from the start.'),
-          {kind: 'api_limit', text: 'API limit: TikTok does not change TRANSLATE_AND_DUB on an ad after it is created.'},
+          {
+            kind: 'api_limit',
+            text: 'API limit: TikTok does not change TRANSLATE_AND_DUB on an ad after it is created.',
+          },
         ],
       ),
     );
@@ -911,7 +914,12 @@ export function tiktokSmartPlusAdUpdatePrerequisites(plan: CompiledRequest, valu
         'Smart+ ad ' +
           ad +
           ' is built from existing posts (Spark Ads Pull), which use the post text: its ad texts are not edited.',
-        [{kind: 'not_qualified', text: 'An ad from existing posts uses each post’s own text, so it has no ad texts to edit.'}],
+        [
+          {
+            kind: 'not_qualified',
+            text: 'An ad from existing posts uses each post’s own text, so it has no ad texts to edit.',
+          },
+        ],
       ),
     );
   if (b.creative_list !== undefined) {

@@ -112,7 +112,13 @@ function outsideContract(plan: CompiledRequest, body: JsonObject, extra: string)
     group = numeric(body.adgroup_id) ? {adgroup_id: body.adgroup_id} : {},
     alternatives: Alternative[] =
       extra === 'budget' || extra === 'budget_auto_adjust_strategy'
-        ? [route('tiktok_smart_plus_adgroup_budget_update', group, 'Budgets are changed through the Smart+ ad group budget family.')]
+        ? [
+            route(
+              'tiktok_smart_plus_adgroup_budget_update',
+              group,
+              'Budgets are changed through the Smart+ ad group budget family.',
+            ),
+          ]
         : extra === 'operation_status'
           ? [
               route(
@@ -173,7 +179,8 @@ export function assertTiktokSmartPlusAdgroupUpdate(plan: CompiledRequest, body: 
       invalid('adgroup_id', 'adgroup_id must be the numeric ID of an Upgraded Smart+ ad group.');
   });
   rule(() => {
-    if (!editable.some(k => body[k] !== undefined))
+    // Not listed beside a field this edit does not take: that field is the reason nothing editable was sent, and it is already listed.
+    if (!found.length && !editable.some(k => body[k] !== undefined))
       invalid('adgroup_name', 'Send at least one of ' + editable.join(', ') + '.');
   });
   rule(() => {
@@ -235,7 +242,10 @@ export function assertTiktokSmartPlusAdgroupUpdate(plan: CompiledRequest, body: 
   });
   rule(() => {
     if (body.conversion_bid_price !== undefined && body.bid_price !== undefined)
-      invalid('bid_price', 'Send one bid field: conversion_bid_price or bid_price, according to the optimization goal.');
+      invalid(
+        'bid_price',
+        'Send one bid field: conversion_bid_price or bid_price, according to the optimization goal.',
+      );
   });
   const bid = bidField(body);
   rule(() => {
