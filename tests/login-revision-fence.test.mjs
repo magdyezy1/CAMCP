@@ -53,10 +53,16 @@ test('the store classifies every credential write: only AMCP refresh and unchang
     assert.equal(store.listConnections(owner.tenantId)[0].loginId, created.loginId);
     assert.equal(store.credentials(owner.tenantId, id).accessToken, 'first', 'metadata edits never touch credentials');
     // r25-bind-panel: an administrator's binding change is the same login (lead's classification, gate 23).
-    store.updateResourceBindings(owner, owner.tenantId, id, () => [{accountId: '123', pathPrefix: '/rest/organizations/1'}]);
+    store.updateResourceBindings(owner, owner.tenantId, id, () => [
+      {accountId: '123', pathPrefix: '/rest/organizations/1'},
+    ]);
     assert.equal(revision(store), 0, 'a binding change is not a new login');
     assert.equal(store.listConnections(owner.tenantId)[0].loginId, created.loginId);
-    assert.equal(store.credentials(owner.tenantId, id).accessToken, 'first', 'a binding change never touches credentials');
+    assert.equal(
+      store.credentials(owner.tenantId, id).accessToken,
+      'first',
+      'a binding change never touches credentials',
+    );
     // AMCP's own refresh keeps the login.
     store.completeCredentialRefresh(meta, store.credentials(owner.tenantId, id), {accessToken: 'refreshed'});
     assert.equal(revision(store), 0);
