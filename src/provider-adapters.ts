@@ -651,7 +651,7 @@ const sharedRuleFacts: Readonly<Record<string, Pick<ProviderAdapter, 'pausedPare
     },
   },
   // r25-snap-shapes item 4 (Q1(b), owner 2026-11-15, extended 2026-12-02): a Reddit ad group or ad may start ACTIVE under parents the review reads
-  // ACTIVE (campaigns are always created PAUSED). A Reddit state row is {data: {...}}; an ad group names its campaign_id, a campaign names neither.
+  // ACTIVE; a Reddit campaign may be created ACTIVE too, with the flag (owner 2026-12-02), and has no parent. A Reddit state row is {data: {...}}; an ad group names its campaign_id, a campaign names neither.
   reddit: {
     pausedParents: plan => {
       const row = (s: unknown[], id: unknown, ofCampaign: boolean): JsonObject | undefined =>

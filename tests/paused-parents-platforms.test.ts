@@ -50,7 +50,12 @@ function fixture(platform: Platform) {
       const url = new URL(String(raw)),
         path = url.pathname.replace('/open_api', ''),
         method = init.method ?? 'GET',
-        body = init.body ? JSON.parse(String(init.body)) : undefined;
+        // Meta sends a form body, the other platforms JSON.
+        body = init.body
+          ? platform === 'meta'
+            ? Object.fromEntries(new URLSearchParams(String(init.body)))
+            : JSON.parse(String(init.body))
+          : undefined;
       if (method !== 'GET') writes.push({path, body});
       if (platform === 'snapchat') {
         if (method === 'GET' && path === '/v1/creatives/creative-1')
@@ -76,6 +81,8 @@ function fixture(platform: Platform) {
           return Response.json({id: '300', name: 'Parent', status: parents.campaign});
         if (method === 'GET' && path === '/v26.0/200')
           return Response.json({id: '200', name: 'Ad set', status: parents.child, campaign_id: '300'});
+        // The created object reads back as it was sent (execute's own confirmation read).
+        if (method === 'GET' && path === '/v26.0/901') return Response.json({...writes.at(-1)?.body, id: '901'});
         if (method === 'POST') return Response.json({id: '901'});
       }
       if (platform === 'tiktok') {
@@ -115,12 +122,12 @@ function fixture(platform: Platform) {
       connection_id: 'login',
       arguments: {action, account_id: '123', payload, ...(path_params ? {path_params} : {})},
     });
-  const execute = (review: JsonObject) =>
+  const execute = (review: JsonObject, spendFlag = true) =>
     call('amcp_write', {
       action: 'execute',
       review_id: review.data.review_id,
       confirmed: true,
-      spend_change_confirmed: true,
+      ...(spendFlag ? {spend_change_confirmed: true} : {}),
     });
   return {store, parents, writes, prepare, execute};
 }
@@ -371,3 +378,44 @@ for (const platform of ['snapchat', 'meta', 'tiktok'] as const)
       f.store.close();
     }
   });
+
+// r25-snap-shapes (owner 2026-12-02), the safety floor of an ACTIVE child under a serving parent: no spend flag, no send; the owner's allow_activation
+// switch off, no send even with the flag; with both, one send. Meta here; Reddit and X in tests/active-creates.test.mjs.
+const policy = (f: ReturnType<typeof fixture>, allow: boolean) =>
+  saveSpendPolicy(f.store, admin, {
+    scope: 'workspace',
+    confirmed: true,
+    policy: {ask_mode: 'spending', allow_activation: allow},
+  });
+const metaAdSet = () => children.meta.find(c => c.level === 'ad set')!;
+test('meta: an ACTIVE ad set under an ACTIVE campaign is not sent without spend_change_confirmed', async () => {
+  const f = fixture('meta');
+  try {
+    policy(f, true);
+    f.parents.campaign = 'ACTIVE';
+    const prepared = await f.prepare(...metaAdSet().request('ACTIVE'));
+    assert.equal(prepared.success, true, JSON.stringify(prepared).slice(0, 900));
+    const refused = await f.execute(prepared, false);
+    assert.equal(refused.error?.code, 'SPEND_CONFIRMATION_REQUIRED', JSON.stringify(refused).slice(0, 600));
+    assert.equal(f.writes.length, 0);
+    // With the flag and activation allowed, it is sent once.
+    const sent = await f.execute(prepared);
+    assert.equal(sent.success, true, JSON.stringify(sent).slice(0, 900));
+    assert.equal(f.writes.length, 1);
+  } finally {
+    f.store.close();
+  }
+});
+test('meta: with allow_activation off an ACTIVE ad set under an ACTIVE campaign is refused even with the flag', async () => {
+  const f = fixture('meta');
+  try {
+    policy(f, false);
+    f.parents.campaign = 'ACTIVE';
+    const prepared = await f.prepare(...metaAdSet().request('ACTIVE'));
+    const refused = prepared.success ? await f.execute(prepared) : prepared;
+    assert.equal(refused.error?.code, 'POLICY_ACTIVATION_FORBIDDEN', JSON.stringify(refused).slice(0, 600));
+    assert.equal(f.writes.length, 0);
+  } finally {
+    f.store.close();
+  }
+});
