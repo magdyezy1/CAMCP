@@ -8,6 +8,7 @@ import {
   type ExpectState,
   type ProviderHooks,
   type ProviderVerificationRead,
+  type ResolveStage,
   type ScopeContext,
   type StateTarget,
 } from './provider-adapter.js';
@@ -120,7 +121,8 @@ import {
   tiktokStateReads,
 } from './tiktok-state-reads.js';
 import {tiktokCreated} from './tiktok-write-reconciliation.js';
-import {tiktokCatalogBindingHooks, tiktokCatalogOrigin} from './tiktok-catalog-scope.js';
+import {resolveTiktokCatalogRequest, tiktokCatalogBindingHooks, tiktokCatalogOrigin} from './tiktok-catalog-scope.js';
+import {resolveTiktokAttached, tiktokAttachedAdmits, tiktokQualifiedRefusal} from './tiktok-attached.js';
 import {catalogCreateRoute, locationCurrencyRoute, withCatalogCountry} from './tiktok-catalog-regions.js';
 import {tiktokAdvertiserInfoPath, tiktokAdvertiserQuery, tiktokAdvertiserState} from './tiktok-advertiser-state.js';
 import {tiktokClone} from './tiktok-campaign-clone.js';
@@ -231,7 +233,11 @@ export const qualifiedTikTokReadPaths: Readonly<Record<string, readonly string[]
 const denied = (message: string): never => {
   throw new MirrorError('RESOURCE_SCOPE_REQUIRED', message, {}, 403);
 };
-/** A qualified TikTok read names the selected advertiser, or an administrator bound its exact identifiers. */
+/**
+ * A qualified TikTok read names the selected advertiser, or an administrator bound its exact identifiers, or (an identity's music
+ * authorization, a store's exclusive authorization) the login attached the identity or store to the advertiser and TikTok's own list, read
+ * again just now, still names it: the resolver marks such a read (src/tiktok-attached.ts), and a caller cannot.
+ */
 function authorizeQualifiedTikTokRead(p: CompiledRequest, c: Connection, account: string, store?: Store): boolean {
   const fields = qualifiedTikTokReadPaths[p.path]!;
   if (fields.some(k => typeof p.query[k] !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(p.query[k])))
@@ -262,10 +268,13 @@ function authorizeQualifiedTikTokRead(p: CompiledRequest, c: Connection, account
   // The catalog reads say what TikTok lacks, not that someone must bind (r25-tiktok-bc-auto, item 3): an assignment is re-read by the
   // review of a change and by no direct read, so an assigned catalog's product sets are read through a reviewed change, or an
   // administrator may bind the catalog as an optional override.
-  if (!bound && !catalogBound)
+  if (!bound && !catalogBound && !tiktokAttachedAdmits(p))
     denied(
       fields[0] !== 'bc_id'
-        ? 'An administrator must bind this exact read path and its native business/catalog/store/identity/message-account identifiers to the selected account and connection. Advertiser access alone does not grant access to these additional resources.'
+        ? // A store and an identity say what TikTok lacks (r25-auto-tiktok, row 44); a TikTok account's `business_id` and a messaging account have
+          // no list to find them in (rows 7 and 8: API limits), so their sentence stays.
+          (tiktokQualifiedRefusal(p.path) ??
+          'An administrator must bind this exact read path and its native business/catalog/store/identity/message-account identifiers to the selected account and connection. Advertiser access alone does not grant access to these additional resources.')
         : how === 'provider_assignment'
           ? 'TikTok assigns this catalog to the advertiser, but AMCP re-reads that assignment only inside the review of a change and never for a direct read of its product sets. An administrator may bind the catalog on the website as an optional override.'
           : 'TikTok gives AMCP no proof that this advertiser may read this catalog’s product sets: TikTok does not assign the catalog to the advertiser, AMCP did not create it on this login and no administrator bound it. Assign the catalog to this advertiser in TikTok Business Center, then Sync; an administrator may also bind it on the website as an optional override.',
@@ -600,8 +609,18 @@ const tiktokCatalog: CatalogHooks = Object.freeze({
 
 export const tiktokHooks: ProviderHooks = Object.freeze({
   gateway: 'tiktok_native_action',
-  // The Business Centers and catalogs an administrator binds to a login (r25-m4b-catalogs, stage A).
-  resourceBindings: tiktokCatalogBindingHooks,
+  // The Business Centers and catalogs an administrator binds to a login (r25-m4b-catalogs, stage A). What a request leaves out is found first
+  // in the Business Center and the currency of a catalog request, then in the attachments (r25-auto-tiktok): the two touch no request alike.
+  resourceBindings: Object.freeze({
+    ...tiktokCatalogBindingHooks,
+    async resolve(plan: CompiledRequest, stage: ResolveStage): Promise<JsonObject | undefined> {
+      const center = await resolveTiktokCatalogRequest(plan, stage),
+        attached = await resolveTiktokAttached(plan, stage);
+      if (!attached) return center;
+      if (!center) return attached;
+      return {...center, ...attached, message: [center.message, attached.message].filter(m => typeof m === 'string').join(' ')};
+    },
+  }),
   catalog: tiktokCatalog,
   // Its ads and their previews for amcp_ad_previews (src/ad-previews.ts).
   previews: tiktokAdPreviews,

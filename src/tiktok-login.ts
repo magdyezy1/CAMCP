@@ -19,6 +19,7 @@ import {
   tiktokCatalogIdPattern,
   tiktokPageCap,
 } from './tiktok-catalog-scope.js';
+import {tiktokIdentityFacts, tiktokPixelFacts, tiktokStorePaths, tiktokStoreRows} from './tiktok-attached.js';
 
 /**
  * TikTok's website login steps (ARC-01 phase B; registered in src/provider-logins.ts). OAuth: TikTok for Business's
@@ -50,6 +51,7 @@ async function tiktokDiscovery(kind: string, c: DiscoveryContext): Promise<Works
     throw new MirrorError('SELECT_ACCOUNT_FIRST', 'Select an advertiser before syncing its assets.', {}, 409);
   if (kind === 'catalogs') return tiktokCatalogs(c);
   if (kind === 'business_center_links') return tiktokBusinessCenterLinks(c);
+  if (kind === 'stores') return tiktokStores(c);
   // Every one of these reads names one advertiser, so what it lists belongs to that advertiser (r25-auto-attach). The
   // app list (/v1.3/app/list/) and the Instant Form pages (/v1.3/page/get/) are read from the fields their catalog entries
   // list; their answers' field names are UNVERIFIED (no page text was readable on 2026-12-01), so a shape this does not
@@ -91,8 +93,61 @@ async function tiktokDiscovery(kind: string, c: DiscoveryContext): Promise<Works
         // (the app's `app_id`/`app_name` above are UNVERIFIED, see `got`)
       };
       // An attachment never takes an advertiser ID a row happens to carry for its own (the stage's asset() prefers it).
-      return c.attach ? attachedAsset(c, row, kind, id, path) : c.asset(row, kind, id);
+      // An identity keeps its own type and Business Center, a pixel its code, where the row carries them (r25-auto-tiktok): the
+      // one-candidate fills and the catalog event source's choice read them. A row without them is kept as before.
+      const facts = kind === 'identities' ? tiktokIdentityFacts(r) : kind === 'pixels' ? tiktokPixelFacts(r) : undefined;
+      return c.attach ? attachedAsset(c, row, kind, id, path, false, facts) : c.asset(row, kind, id);
     });
+  });
+}
+
+/**
+ * The Shop stores TikTok lists for each advertiser (r25-auto-tiktok): `/v1.3/gmv_max/store/list/` and `/v1.3/store/list/`, each with the
+ * advertiser alone (the captured catalog lists no page parameter for either, so a list that says it has more than one page is not read whole).
+ * Every answer field is UNVERIFIED (see src/tiktok-attached.ts): a store is attached by its `store_id` with the Business Center its row names; a
+ * row without a usable `store_id` is dropped and leaves the advertiser's list incomplete, an answer in no known shape fails that list, and one
+ * list failing keeps the other's stores and leaves the advertiser incomplete: "exactly one" is never claimed on what was only partly understood.
+ * A store both lists name is one asset (the first list proves it, or the first that names its Business Center) and keeps a Business Center only
+ * where the lists do not disagree.
+ */
+async function tiktokStores(c: DiscoveryContext): Promise<WorkspaceAsset[] | AssetGroup> {
+  return perAccount(c, 'tiktok', 'stores', async account => {
+    const stores = new Map<string, {name?: string; proof: string; bc?: string | null}>(),
+      diagnostics: JsonObject[] = [],
+      flag = (e: unknown) => {
+        if (e instanceof MirrorError && loginErrors.includes(e.code)) throw e;
+        diagnostics.push(assetSyncDiagnostic(e, 'tiktok', c.connection.id, 'stores', account));
+      };
+    for (const path of tiktokStorePaths) {
+      try {
+        const body = (await c.request(c.plan(path, {advertiser_id: account}))).data as JsonObject,
+          data = body?.code === 0 && body.data && typeof body.data === 'object' ? (body.data as JsonObject) : undefined,
+          read = tiktokStoreRows(data),
+          pages = (data?.page_info as JsonObject | undefined)?.total_page;
+        if (!read) throw new MirrorError('ASSET_RESPONSE_INVALID', 'TikTok did not return the advertiser’s stores.', {}, 502);
+        if (typeof pages === 'number' && pages > 1)
+          throw new MirrorError('ASSET_SYNC_LIMIT', 'This TikTok store list requires further pagination.', {}, 409);
+        if (read.dropped)
+          flag(new MirrorError('ASSET_RESPONSE_INVALID', 'TikTok listed a store with no usable store_id.', {}, 502));
+        for (const r of read.rows) {
+          const seen = stores.get(r.id);
+          if (!seen) stores.set(r.id, {...(r.name ? {name: r.name} : {}), proof: path, bc: r.bc});
+          else if (r.bc !== undefined && seen.bc !== null) {
+            // The list that names the Business Center is the proof of it (it is the one read again): the first list that does.
+            if (seen.bc === undefined) Object.assign(seen, {bc: r.bc, proof: path});
+            else if (seen.bc !== r.bc) seen.bc = null;
+          }
+        }
+      } catch (e) {
+        flag(e);
+      }
+    }
+    const assets = [...stores].map(([id, s]) =>
+      c.attach
+        ? attachedAsset(c, {id, ...(s.name ? {name: s.name} : {})}, 'stores', account, s.proof, false, s.bc ? {store_authorized_bc_id: s.bc} : undefined)
+        : c.asset({id, ...(s.name ? {name: s.name} : {})}, 'stores', account),
+    );
+    return diagnostics.length ? {assets, diagnostics} : assets;
   });
 }
 
