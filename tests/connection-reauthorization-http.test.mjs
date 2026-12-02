@@ -243,6 +243,24 @@ test('Meta and LinkedIn renew in place: same connection id, selections and saved
   }
 });
 
+// r25-bind-panel: a Page or media an administrator bound on the website is part of the login's record, and a renewal rewrites that record.
+test('a LinkedIn login keeps its Page and media bindings through a renewal', async () => {
+  const s = await site(),
+    bindings = [
+      {accountId: '559535022', pathPrefix: '/rest/organizations/500'},
+      {accountId: '559535022', pathPrefix: '/rest/images/urn:li:image:C4E1'},
+    ];
+  try {
+    const stored = s.store.listConnections('local').find(c => c.id === linkedinLogin.id);
+    s.store.updateConnection(owner, {...stored, resourceBindings: bindings});
+    const linkedin = await renew(s, linkedinLogin.id, 'linkedin');
+    assert.equal(linkedin.progress.state, 'complete', linkedin.progress.message);
+    assert.deepEqual(s.store.listConnections('local').find(c => c.id === linkedinLogin.id).resourceBindings, bindings);
+  } finally {
+    await s.close();
+  }
+});
+
 test('a different Meta user is refused and the rollback flag restores Connect another', async () => {
   const s = await site({metaUser: '2000002'});
   try {

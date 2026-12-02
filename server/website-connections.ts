@@ -384,7 +384,9 @@ function publicConnectionView({
       reportJobsAvailable: providerJobGateways.includes(c.gateway),
       reportJobAccounts: reportJobAccounts(store, c),
       // r25-m4b-catalogs: whether an administrator may bind a Business Center or catalog to this login (TikTok).
-      resourceBindings: providerHooks(c.gateway)?.resourceBindings !== undefined,
+      // r25-bind-panel: `true` is the Business Center and catalog panel (TikTok); a provider's own panel is named (LinkedIn's `exact_paths`).
+      resourceBindings:
+        providerHooks(c.gateway)?.resourceBindings?.panel ?? providerHooks(c.gateway)?.resourceBindings !== undefined,
       // The login's own expiry: null while AMCP renews access automatically (CON-02).
       expiresAt: health.login_expires_at,
       credentialHealth: health,

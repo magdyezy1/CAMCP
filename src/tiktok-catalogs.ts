@@ -3,6 +3,7 @@ import type {TransportResult} from './transport.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import type {Store} from './store.js';
 import type {CreatedLookup, CreatedLookupContext, StateReadBuilder} from './provider-adapter.js';
+import {MirrorError} from './errors.js';
 import {assertNoMethodOverride} from './write-common.js';
 import {defineFamily, fail, stateReadOf} from './family-kit.js';
 import {
@@ -697,6 +698,31 @@ export function tiktokCatalogOperation(plan: CompiledRequest, state?: unknown[])
   };
 }
 
+/**
+ * A catalog create TikTok refused with code 40002 carries the Business Center the request named (r25-bind-panel item 5, found live 2026-12-02: TikTok
+ * answers a create with 40002, "currency matches the selected country", when the login has no catalog access in that Business Center; the owner
+ * confirmed it in TikTok's own Catalogs page). Only the ID the caller sent is added to the details, so that TikTok's remedy (src/tiktok-remedies.ts)
+ * can say where to look; TikTok's message stays in the details, marked untrusted, and no code changes. Any other refusal is returned as it is.
+ */
+export function withCatalogAccessHint(e: unknown, plan?: CompiledRequest): unknown {
+  const bc = plan && tiktokCatalogKind(plan) === 'create' ? body(plan).bc_id : undefined;
+  if (
+    !(e instanceof MirrorError) ||
+    e.details?.provider_code !== 40002 ||
+    typeof bc !== 'string' ||
+    !tiktokCatalogIdPattern.test(bc)
+  )
+    return e;
+  return new MirrorError(
+    e.code,
+    e.localization?.key ?? e.message,
+    {...e.details, catalog_create_bc_id: bc},
+    e.status,
+    e.retryable,
+    e.localization?.values,
+  );
+}
+
 /** Registers this family with the reviewed write lifecycle (src/reviewed-families.ts). */
 export const tiktokCatalogFamily: ReviewedFamily = defineFamily({
   name: 'tiktok_catalogs',
@@ -746,6 +772,7 @@ export const tiktokCatalogFamily: ReviewedFamily = defineFamily({
       'verified read-back',
     );
   },
+  safeError: withCatalogAccessHint,
   observed: tiktokCatalogObserved,
   destructive: plan => tiktokCatalogKind(plan) === 'delete',
   operation: tiktokCatalogOperation,

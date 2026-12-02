@@ -144,6 +144,8 @@ const whenSamples = [
   {field: 'ad_configuration_patch', fix: [{path: '/ad_configuration', value: {}}]},
   // TikTok's rule for a Smart+ ad, ad group or campaign edit that asks for something no argument can change (r25-restate-first) reads `kind`.
   {kind: 'impossible', field: 'pixel_id', alternatives: []},
+  // TikTok's rule for a catalog create rejected with code 40002 (r25-bind-panel item 5) reads the Business Center the request named.
+  {submission: 'rejected', http_status: 200, provider_code: 40002, catalog_create_bc_id: '7000000000001'},
 ];
 
 test('errorRemedy answers a provider’s refusal with the remedy it declares, before any shared rule, as a copy', () => {
@@ -170,6 +172,18 @@ test('errorRemedy answers a provider’s refusal with the remedy it declares, be
     providerRemedy('PLATFORM_ERROR', {submission: 'rejected', http_status: 200}).action,
     /^TikTok refused a parameter of this request and applied nothing/,
   );
+  // The catalog-access sentence answers only a rejected 40002 that carries the Business Center of a catalog create (r25-bind-panel).
+  const rejected = {submission: 'rejected', http_status: 200};
+  assert.match(
+    providerRemedy('PLATFORM_ERROR', {...rejected, provider_code: 40002, catalog_create_bc_id: '7000000000001'}).action,
+    /no catalog access in the Business Center this request named/,
+  );
+  for (const details of [
+    rejected,
+    {...rejected, provider_code: 40002},
+    {...rejected, catalog_create_bc_id: '7000000000001'},
+  ])
+    assert.doesNotMatch(providerRemedy('PLATFORM_ERROR', details).action, /no catalog access/, JSON.stringify(details));
   for (const details of [
     {},
     {http_status: 200},

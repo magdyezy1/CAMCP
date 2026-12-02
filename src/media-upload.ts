@@ -72,10 +72,10 @@ const linkedInMedia = (): MediaUploadHooks => providerHooks(providerById('linked
 const linkedinVideoOwner = /^urn:li:(?:organization|person):[A-Za-z0-9_-]+$/;
 /**
  * A LinkedIn video that names no owner takes the organization the ad account's own record names (r25-auto-linkedin, owner
- * 2026-12-01); this is what is left when AMCP holds none, saying what is missing and that a binding is the override.
+ * 2026-12-01); this is what is left when AMCP holds none, saying what is missing and that a binding on the website is the way through.
  */
 const linkedinVideoOwnerRequired =
-  'A LinkedIn video needs an organization or person as its owner (a sponsored account cannot own one), and none was named. AMCP uses the organization LinkedIn’s record of this ad account names once it has recorded it (Sync this LinkedIn login on the website); otherwise name owner_urn as an organization or person an administrator has bound to this account and login (the override).';
+  'A LinkedIn video needs an organization or person as its owner (a sponsored account cannot own one), and none was named. AMCP uses the organization LinkedIn’s record of this ad account names once it has recorded it (Sync this LinkedIn login on the website); otherwise name owner_urn as an organization an administrator has bound to this account and login on the website, under Connections, then this login.';
 /** The organization a video's owner was found as, with the read that proves it (`MediaUploadHooks.organizationOf`). */
 type FoundOwner = NonNullable<ReturnType<MediaUploadHooks['organizationOf']>>;
 /** What a review says of an owner AMCP found, in the form every automatic fill states it: what, and the read that proves it. */

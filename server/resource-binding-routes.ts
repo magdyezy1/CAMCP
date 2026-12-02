@@ -1,13 +1,15 @@
 import express from 'express';
 import {MirrorError} from '../src/errors.js';
 import {providerHooks} from '../src/provider-hooks.js';
+import type {LiveReads} from '../src/provider-adapter.js';
 import {handler, type WebsiteRoutes} from './website-site.js';
 
 /**
  * What an administrator binds to a login beyond its advertisers (r25-m4b-catalogs, stage A; QUESTIONS L5): the exact
  * Business Center, or the exact Business Center and catalog, of a login whose provider declares resource bindings (its
- * hooks; TikTok's, src/tiktok-catalog-scope.ts). A binding is audited with ids only, needs recent proof of identity as every
- * grant does (SEC-06), and removing one always works.
+ * hooks; TikTok's, src/tiktok-catalog-scope.ts; and, since r25-bind-panel, LinkedIn's Pages and media, src/linkedin-bindings.ts, whose bind
+ * reads LinkedIn first through `live`). A binding is audited with ids only, needs recent proof of identity as every
+ * grant does (SEC-06), and removing one always works. Only an administrator binds, and an administrator is never limited to a client set.
  */
 export const resourceBindingRoutes: WebsiteRoutes = ({
   router,
@@ -69,7 +71,7 @@ export const resourceBindingRoutes: WebsiteRoutes = ({
   router.put(
     route,
     express.json({limit: '4kb'}),
-    handler((req, res) => {
+    handler(async (req, res) => {
       const s = web.requireAdminMutation(req),
         narrowed = actorConnection(s.actor, String(req.params.id)),
         c = connection(s.actor.tenantId, narrowed.id),
@@ -82,7 +84,20 @@ export const resourceBindingRoutes: WebsiteRoutes = ({
           403,
         );
       webAccounts.fresh(s);
-      res.json({binding: hooks.bind(store, s.actor, c, req.body ?? {})});
+      // What a bind must prove is read now, with the login's own credentials, as the signed-in administrator (r25-bind-panel): the same
+      // read as a sync, with every check around its requests, and nothing it returns is stored.
+      const live: LiveReads = {
+        list: (kind, argument) =>
+          discovery.list(
+            connection(s.actor.tenantId, c.id),
+            kind,
+            () => {
+              web.requireSession(req);
+            },
+            argument,
+          ),
+      };
+      res.json({binding: await hooks.bind(store, s.actor, c, req.body ?? {}, live)});
     }),
   );
   router.delete(
