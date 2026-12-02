@@ -605,6 +605,14 @@ export function xCampaignCreateInstrument(p: CompiledRequest): string | undefine
   return typeof id === 'string' && native.test(id) ? id : undefined;
 }
 /**
+ * The shape rule of that create for its instrument: a value that is present (anything but undefined) and is no X ID is refused as a batch's is (`checkValue`),
+ * before anything is read. It can be neither filled (it is not undefined) nor proved (it names no instrument), so it would otherwise reach X unread.
+ */
+export function assertXCampaignCreate(p: CompiledRequest): void {
+  if (xCampaignCreate(p) && object(p.body) && p.body.funding_instrument_id !== undefined)
+    checkValue('funding_instrument_id', p.body.funding_instrument_id);
+}
+/**
  * The review's reads of that create: the account as every create reads it (kept to its identity, as before), and the batch's marked read of the instrument. The
  * account is not read twice: the marked read of a single create (`single`) reads the instrument alone, so a change of the account is still one named field.
  */

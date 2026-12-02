@@ -35,7 +35,7 @@ import {xAnalyticsTime} from './x-report-jobs.js';
 import {xCatalogIngestion} from './x-catalog-ingestion.js';
 import {xAdPreviews} from './x-ad-previews.js';
 import {resolveXAttached, xWorkflowRefusal} from './x-attached.js';
-import {xCampaignCreatePrerequisites, xCampaignCreateSnapshots} from './x-entity-batches.js';
+import {assertXCampaignCreate, xCampaignCreatePrerequisites, xCampaignCreateSnapshots} from './x-entity-batches.js';
 
 const obj = (v: unknown): JsonObject => (v && typeof v === 'object' && !Array.isArray(v) ? (v as JsonObject) : {});
 /** X's catalog reference gives products and product sets a "JSON body"; catalogs and feeds take parameters. */
@@ -95,6 +95,7 @@ export const xHooks: ProviderHooks = Object.freeze({
         if (/^\/12\/accounts\/[^/]+\/(campaigns|line_items)$/.test(plan.path) && plan.method === 'POST')
           expect(body, 'entity_status', ['PAUSED']);
         assertXTargeting(plan);
+        assertXCampaignCreate(plan);
       },
     }),
     // An entity read returns it under data.
