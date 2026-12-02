@@ -25,7 +25,7 @@ import type {MirrorError} from './errors.js';
 import type {ProviderErrorClass, ProviderErrorContext, ProviderErrorInput} from './provider-error-taxonomy.js';
 import type {ProviderErrorCandidate, ProviderErrorToken} from './provider-error-core.js';
 import type {Store} from './store.js';
-import type {AttachedFor} from './attached-candidates.js';
+import type {AttachedFor, AttachedLookup} from './attached-candidates.js';
 import type {Registry} from './catalog.js';
 import type {TransportResult} from './transport.js';
 import type {BuiltGroup} from './write-groups.js';
@@ -1161,12 +1161,58 @@ export interface ResolveStage {
    * (r25-auto-tiktok). An account the actor does not reach answers as one with nothing attached.
    */
   attached: AttachedFor;
+  /**
+   * What `AutomaticHooks.completeArguments` found before the request was compiled, if it found anything (r25-auto-xrg): a hook that completes the request
+   * afterwards knows which of its values it chose itself, as against one the caller typed, and proves only the first.
+   */
+  readonly earlier?: JsonObject;
+  /**
+   * Tells the scope guard what a list read this hook made through `open` just now names, as a native read of that list would: the IDs an account's own
+   * collection shows are the account's for five minutes (src/scope.ts). A hook uses it only after a live read of an account-scoped list has named the
+   * value it chose, so that the review's scope check finds the ownership a stored attachment cannot give (r25-auto-xrg).
+   */
+  observe?(read: CompiledRequest, data: unknown): void;
+}
+/**
+ * What a stage gives `AutomaticHooks.completeArguments`, before the request is compiled (r25-auto-xrg): the call it is making, and the stored attachments of an
+ * account. The account is named here because nothing is compiled yet: the hook reads it from the call's own arguments.
+ */
+export interface ArgumentsStage {
+  /** The call that prepares the same request with one more argument chosen: `field` is a parameter of the call (`params.<field>`). */
+  callWith(field: string, value: unknown): JsonObject;
+  /**
+   * What the login's stored attachments hold of one kind for `account`, as this actor sees it (src/attached-candidates.ts). It reads nothing from the
+   * provider: the review's own read, which runs after the request is compiled, is the proof. An account the actor does not reach answers as one with
+   * nothing attached.
+   */
+  attached(account: string, kind: string): AttachedLookup;
+}
+/**
+ * What a request leaves out that the provider's own lists settle, for a provider with no administrator binding to put it with (Reddit's, X's and Google
+ * Ads' IDs; r25-auto-xrg, owner 2026-12-02: nobody types an ID the platform proves from the login). The same rule as `ResourceBindingHooks.resolve`,
+ * which a provider with a binding panel keeps: putting `resourceBindings` on a provider would show a binding panel for it.
+ */
+export interface AutomaticHooks {
+  /**
+   * `ResourceBindingHooks.resolve`: asked at a prepare of a reviewed write, after the request is compiled and before anything checks it. It completes
+   * `plan` in place, returns what the answer says of it (`message`, one sentence of AMCP's own: "<label> <id>, found automatically: ..."), or refuses;
+   * undefined for a request it does not claim.
+   */
+  resolve?(plan: CompiledRequest, stage: ResolveStage): Promise<JsonObject | undefined>;
+  /**
+   * What a DELEGATED call leaves out that its compiler cannot build the request without (a path parameter): the call's arguments with it filled, or
+   * a refusal, from the stored attachments alone. Asked at a prepare of a reviewed write only (never an inspect), before the compile; undefined for a
+   * call it does not claim. `arguments` is the tool's input (`{operation, arguments: {action, params, payload}}`), never changed in place.
+   */
+  completeArguments?(args: JsonObject, stage: ArgumentsStage): {arguments: JsonObject; found: JsonObject} | undefined;
 }
 export interface ProviderHooks {
   /** The gateway of the provider adapter these hooks belong to. */
   readonly gateway: string;
   /** What an administrator may bind to a login on the website beyond its advertisers (TikTok's Business Centers and catalogs). */
   readonly resourceBindings?: ResourceBindingHooks;
+  /** What a request leaves out that the provider's own lists settle, with no binding panel (Reddit's, X's and Google Ads' IDs). */
+  readonly automatic?: AutomaticHooks;
   // Wave 4c (transport and catalog).
   readonly compile?: CompileHooks;
   readonly catalog?: CatalogHooks;
