@@ -1,0 +1,150 @@
+import {MirrorError} from './errors.js';
+import {attachedMissing, chooseCandidate, foundAutomatically, type AttachedCandidate} from './attached-candidates.js';
+import {stateReadOf} from './family-kit.js';
+import type {ResolveStage} from './provider-adapter.js';
+import type {CompiledRequest, JsonObject} from './types.js';
+import {xEntityBatchKind} from './x-entity-batches.js';
+import {xCatalogKind} from './x-product-catalogs.js';
+
+/**
+ * What X's own lists let AMCP find for an ad account instead of asking for it (r25-auto-xrg; owner 2026-12-01: "everything should be automated and
+ * seamless", and the lead's decisions of 2026-12-02). The rule is the one of `src/attached-candidates.ts`: a value a write leaves out is filled when the
+ * login's attachments hold exactly one candidate for the ad account; several are a choice of only those; none says what X lacks; a value the caller gave
+ * is never touched.
+ *
+ * A stored attachment only CHOOSES. The funding instrument and the promotable user are proved by the reads the review makes at prepare and again at
+ * execute (src/x-entity-batches.ts: the instrument is read, is the account's and `able_to_fund`; src/x-product-catalogs.ts: the account's FULL promotable
+ * users). A website tag has no such read, so it is proved here, by X's own list read just now (the review is frozen with it).
+ *
+ * Funding instruments are billing data: the attachments hold an instrument's ID, type, currency and whether it can fund, nothing else, and nothing else
+ * can appear in a sentence, a choice or the answer below.
+ *
+ * It names no other client's data: the candidates are the rows whose parent is the request's ad account, as this actor sees it.
+ */
+const gateway = 'x_ads_native_action',
+  origin = 'https://ads-api.x.com';
+const obj = (v: unknown): v is JsonObject => !!v && typeof v === 'object' && !Array.isArray(v);
+const named = (c: AttachedCandidate) => ({id: c.id, ...(c.name ? {name: c.name} : {})});
+
+const fundingLacks =
+  'X lists no funding instrument that can fund a campaign for this ad account (its funding instrument list: one that is deleted, cancelled, past its end time or unable to fund is not one). Add one or make one active in X Ads Manager, then Sync the login in Connections; or send funding_instrument_id yourself.';
+const userLacks =
+  'X lists no FULL promotable user for this ad account (its promotable user list), and a catalog belongs to one. Ask the account’s administrator to give the account a FULL promotable user in X Ads Manager, then Sync the login in Connections; or send user_id yourself.';
+const tagRead = 'GET /12/accounts/{account_id}/website_tags';
+
+/** An operation of a batch that creates, and its parameters. */
+const creates = (op: unknown): op is {operation_type: 'Create'; params: JsonObject} =>
+  obj(op) && op.operation_type === 'Create' && obj(op.params);
+/** The batch with `field` set to `value` in every create that `left` selects (new objects; the caller's own are never changed). */
+const fill = (ops: unknown[], left: (op: JsonObject) => boolean, field: string, value: string) =>
+  ops.map(op => (creates(op) && left(op.params) ? {...op, params: {...op.params, [field]: value}} : op));
+
+/**
+ * What a campaign batch, a line item batch and a catalog create leave out that the ad account's lists settle: a campaign's funding instrument, a line
+ * item's website tag where its goal needs a website conversion, and a catalog's promotable user. Completes `plan` in place and says what it found, or
+ * refuses; undefined for any other request. Prepare only, before the request is checked (the hook of `AutomaticHooks.resolve`).
+ */
+export async function resolveXAttached(plan: CompiledRequest, stage: ResolveStage): Promise<JsonObject | undefined> {
+  if (plan.gateway !== gateway || plan.method !== 'POST' || (plan.origin !== undefined && plan.origin !== origin))
+    return undefined;
+  if (!plan.accountId) return undefined;
+  const batch = xEntityBatchKind(plan);
+  if (batch === 'campaigns') return fundingInstrument(plan, stage);
+  if (batch === 'line_items') return websiteTag(plan, stage);
+  if (xCatalogKind(plan) === 'create') return promotableUser(plan, stage);
+  return undefined;
+}
+
+// ---- A campaign's funding instrument -------------------------------------------------------------------------------------------
+
+function fundingInstrument(plan: CompiledRequest, stage: ResolveStage): JsonObject | undefined {
+  const ops = Array.isArray(plan.body) ? (plan.body as unknown[]) : undefined,
+    left = (p: JsonObject) => p.funding_instrument_id === undefined;
+  if (!ops || !ops.some(op => creates(op) && left(op.params))) return undefined;
+  const got = chooseCandidate(
+    stage.attached('funding_instruments'),
+    c => c.facts?.able_to_fund === 'true',
+    {code: 'X_FUNDING_INSTRUMENT_CHOICE_REQUIRED', label: 'X funding instrument', field: 'funding_instrument_id'},
+    named,
+    id => stage.callWith('payload', fill(ops, left, 'funding_instrument_id', id)),
+  );
+  // Required by X: nothing found is a refusal that says why (the batch's shape check would refuse it too, without saying what X lacks).
+  if (!('candidate' in got))
+    throw new MirrorError('INVALID_X_ENTITY_BATCH', attachedMissing(got.state, 'X funding instrument', fundingLacks), {
+      field: 'funding_instrument_id',
+    });
+  plan.body = fill(ops, left, 'funding_instrument_id', got.candidate.id);
+  return {
+    funding_instrument: named(got.candidate),
+    message: foundAutomatically('X funding instrument', got.candidate),
+  };
+}
+
+// ---- A line item's website tag ----------------------------------------------------------------------------------------------------
+
+/** The goal or objective that measures website conversions: the one value AMCP's contract knows (src/x-entity-batches.ts; X's pinned objectives do not list it). */
+const conversion = 'WEBSITE_CONVERSIONS';
+
+async function websiteTag(plan: CompiledRequest, stage: ResolveStage): Promise<JsonObject | undefined> {
+  const ops = Array.isArray(plan.body) ? (plan.body as unknown[]) : undefined,
+    left = (p: JsonObject) =>
+      p.primary_web_event_tag === undefined && (p.goal === conversion || p.objective === conversion);
+  if (!ops || !ops.some(op => creates(op) && left(op.params))) return undefined;
+  const got = chooseCandidate(
+    stage.attached('pixels'),
+    () => true,
+    {code: 'X_WEBSITE_TAG_CHOICE_REQUIRED', label: 'X website tag', field: 'primary_web_event_tag'},
+    named,
+    id => stage.callWith('payload', fill(ops, left, 'primary_web_event_tag', id)),
+  );
+  // Optional in AMCP's contract and decided by X: none found, a list never read or one that did not finish leaves the request as it is.
+  if (!('candidate' in got)) return undefined;
+  // No review read proves a tag, so X's own list, read just now through the review's reader, must still name it.
+  const read = stateReadOf(plan, 'AMCP_X_WEBSITE_TAG_READ', '/12/accounts/' + plan.accountId + '/website_tags', {
+      count: 200,
+    }),
+    answer = await stage.open(read)(read),
+    d = answer.data,
+    rows = answer.status === 200 && obj(d) && Array.isArray(d.data) ? (d.data as unknown[]) : undefined;
+  if (!rows?.some(r => obj(r) && String(r.id) === got.candidate.id && r.deleted !== true))
+    throw new MirrorError(
+      'INVALID_X_ENTITY_BATCH',
+      'X did not confirm website tag ' +
+        got.candidate.id +
+        ' for this ad account just now (read ' +
+        tagRead +
+        '), so AMCP does not use the one it had attached. Sync the login in Connections, then try again.',
+      {field: 'primary_web_event_tag'},
+    );
+  plan.body = fill(ops, left, 'primary_web_event_tag', got.candidate.id);
+  return {website_tag: named(got.candidate), message: foundAutomatically('X website tag', got.candidate)};
+}
+
+// ---- A catalog's promotable user -------------------------------------------------------------------------------------------------
+
+/**
+ * The catalog's `user_id` is the numeric X user ID of a FULL promotable user of the ad account (`user_id` of the row, not its own `id`: what the catalog
+ * write validates as a numeric ID and what src/x-catalogs.ts reads from the same list). The review's own read of the account's FULL promotable users proves it.
+ */
+const userOf = (c: AttachedCandidate) => c.facts?.user_id;
+function promotableUser(plan: CompiledRequest, stage: ResolveStage): JsonObject | undefined {
+  const body = plan.body;
+  if (!obj(body) || body.user_id !== undefined) return undefined;
+  const got = chooseCandidate(
+    stage.attached('profiles'),
+    c => userOf(c) !== undefined && c.facts?.promotable_user_type === 'FULL',
+    {code: 'X_PROMOTABLE_USER_CHOICE_REQUIRED', label: 'X promotable user', field: 'user_id'},
+    c => ({id: userOf(c)!}),
+    id => stage.callWith('payload.user_id', id),
+  );
+  if (!('candidate' in got))
+    throw new MirrorError('INVALID_X_CATALOG', attachedMissing(got.state, 'X promotable user', userLacks), {
+      field: 'user_id',
+    });
+  const user = userOf(got.candidate)!;
+  plan.body = {...body, user_id: user};
+  return {
+    promotable_user: {id: user},
+    message: foundAutomatically('X promotable user', {id: user, proof: got.candidate.proof}),
+  };
+}

@@ -31,6 +31,7 @@ const labels = {
   instant_pages: 'Instant Form pages',
   business_center_links: 'Business Centers',
   stores: 'Stores',
+  funding_instruments: 'Funding instruments',
   conversion_actions: 'Conversion actions',
   merchant_center_links: 'Merchant Center links',
   ga4_links: 'GA4 links',

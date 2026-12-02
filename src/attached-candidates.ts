@@ -164,6 +164,25 @@ export function attachedMissing(state: AttachedState, label: string, lacks: stri
 export const choiceListLimit = 20;
 
 /**
+ * The one-candidate rule's decision for a value a write leaves out, taken from one stored list (r25-auto-xrg): the candidate when `usable` leaves exactly
+ * one and the list was read to its end; the choice refusal when it leaves several (a list that did not finish still names real candidates, the person
+ * chooses among those, and the live read decides); otherwise nothing is chosen and `state` says why (`read`: the platform lists none; `unread` or
+ * `incomplete`: AMCP cannot say yet). `shown` names a candidate in the refusal (an X user's ID is a fact of its row, not the row's ID), `nextCall` is the
+ * call that sends the shown ID.
+ */
+export function chooseCandidate(
+  lookup: AttachedLookup,
+  usable: (c: AttachedCandidate) => boolean,
+  what: Parameters<typeof choiceRefusal>[0],
+  shown: (c: AttachedCandidate) => {id: string; name?: string},
+  nextCall: (shownId: string) => JsonObject,
+): {candidate: AttachedCandidate} | {state: AttachedState} {
+  const rows = lookup.candidates.filter(usable);
+  if (rows.length > 1) throw choiceRefusal(what, rows.map(shown), nextCall);
+  return rows.length === 1 && lookup.state === 'read' ? {candidate: rows[0]!} : {state: lookup.state};
+}
+
+/**
  * The refusal of the one-candidate rule when several are attached: only those candidates (ID and name), each with the call that
  * sends it. Nothing is sent and nothing is chosen for the person: the refusal sets no call of its own (`details.next_call`), only one
  * per candidate. `code` is the provider's own `<PROVIDER>_<KIND>_CHOICE_REQUIRED`, declared in its remedy table. The message and the

@@ -8,7 +8,7 @@ import type {
 } from './provider-login.js';
 import type {JsonObject} from './types.js';
 import {MirrorError} from './errors.js';
-import {attachedAsset, perAccount} from './attached-assets.js';
+import {attachedAsset, fundingInstrumentAsset, perAccount} from './attached-assets.js';
 import {signOAuth1} from './oauth1-authorization.js';
 
 /**
@@ -20,10 +20,37 @@ import {signOAuth1} from './oauth1-authorization.js';
 async function xDiscovery(kind: string, c: DiscoveryContext): Promise<WorkspaceAsset[] | AssetGroup> {
   if (kind === 'ad_accounts')
     return (await c.pages('/12/accounts', {count: 200}, d => d.data)).map(r => c.asset(r, kind));
-  const edge = kind === 'profiles' ? 'promotable_users' : kind === 'pixels' ? 'website_tags' : 'app_lists';
+  const edge =
+    kind === 'profiles'
+      ? 'promotable_users'
+      : kind === 'pixels'
+        ? 'website_tags'
+        : kind === 'funding_instruments'
+          ? 'funding_instruments'
+          : 'app_lists';
   // One account that refuses is that account's diagnostic; the others keep their assets (r25-auto-attach, S7).
   return perAccount(c, 'x', kind, async id => {
-    const rows = await c.pages('/12/accounts/' + encodeURIComponent(id) + '/' + edge, {count: 200}, d => d.data);
+    const rows = await c.pages('/12/accounts/' + encodeURIComponent(id) + '/' + edge, {count: 200}, d => d.data),
+      proof = 'GET /12/accounts/{account_id}/' + edge;
+    // r25-auto-xrg: a funding instrument is billing data. Only its ID, type, currency and whether it can fund are kept: X's `able_to_fund`, the row not
+    // deleted or cancelled and its `end_time` not past. Its description (card text), credit limit and amounts are never read into the attachment.
+    if (kind === 'funding_instruments')
+      return rows
+        .filter(r => r.deleted !== true)
+        .map(r =>
+          fundingInstrumentAsset(
+            c,
+            {
+              id: r.id,
+              type: r.type,
+              currency: r.currency,
+              fundable: r.able_to_fund === true && r.cancelled !== true,
+              endTime: r.end_time,
+            },
+            id,
+            proof,
+          ),
+        );
     // Account-scoped by its path (r25-auto-attach, owner 2026-12-01): /12/accounts/{account_id}/{edge} answers for that
     // account only. Its proof is recorded; no conversion-event read is documented for an account (an API limit).
     return rows.map(r =>
@@ -32,10 +59,26 @@ async function xDiscovery(kind: string, c: DiscoveryContext): Promise<WorkspaceA
         {...r, id: r.id ?? r.user_id, name: r.name ?? r.screen_name},
         kind,
         id,
-        'GET /12/accounts/{account_id}/' + edge,
+        proof,
+        false,
+        kind === 'profiles' ? xUserFacts(r) : undefined,
       ),
     );
   });
+}
+/**
+ * What a promotable user's row says that the writes read (r25-auto-xrg): `user_id`, the numeric X user ID a catalog's `user_id` is (the asset's own ID is the row's `id`,
+ * which is another thing), and its type (a catalog belongs to a FULL one). The catalog family reads the same two fields of this list (src/x-catalogs.ts), and
+ * its `user_id` must be a numeric ID (`xSnowflake`). A deleted user, or one with no such ID, keeps no fact and is never a candidate.
+ */
+function xUserFacts(row: JsonObject): Record<string, string> | undefined {
+  const user = typeof row.user_id === 'number' && Number.isSafeInteger(row.user_id) ? String(row.user_id) : row.user_id,
+    type = row.promotable_user_type;
+  if (row.deleted === true || typeof user !== 'string' || !/^[1-9][0-9]{0,24}$/.test(user)) return undefined;
+  return {
+    user_id: user,
+    ...(typeof type === 'string' && /^[A-Z][A-Z_]{0,31}$/.test(type) ? {promotable_user_type: type} : {}),
+  };
 }
 
 const xAccessToken = 'https://api.x.com/oauth/access_token';

@@ -903,6 +903,15 @@ an AMCP review. Read-back verifies the submitted configuration/link, not feed pr
 provider approval, destination quality or ad delivery. Keep the original idempotency key
 after a lost response and reconcile before preparing any correction.
 
+A `MERCHANT_CENTER_FEED` create that leaves out `merchantCenterFeed.merchantId` (or the whole
+`merchantCenterFeed`) is not asked for the ID. The login attaches each customer's accepted Merchant
+Center links (an invitation is another resource and is never one), and AMCP fills the one it lists
+for this customer after Google's own `product_link` list, read again just now, still names it; the
+review's `found_automatically` and its reasons say so, in the spelling the request used. Several
+links are `GOOGLE_MERCHANT_CENTER_CHOICE_REQUIRED` with only those candidates in `details.candidates`,
+one ready call each and none that chooses, so ask the user which one; none, or a list AMCP has not
+read, says what Google lacks. An ID you give is never changed.
+
 ### Saved Keyword Planner workspaces
 
 The five v23 `keywordPlans`, `keywordPlanCampaigns`, `keywordPlanAdGroups`,

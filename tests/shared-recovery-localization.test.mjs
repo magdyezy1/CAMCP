@@ -53,7 +53,7 @@ test('shared recovery ownership includes only literal hints in the exact authore
   assert.equal(inspectProviderCaptureRemedies(source, 'src/errors.ts').size, 8);
   assert.equal(inspectMeasurementRemedies(source, 'src/errors.ts').size, 12);
 });
-test('all 223 shared recovery hints keep exact native tool fields and quantities', () => {
+test('all 226 shared recovery hints keep exact native tool fields and quantities', () => {
   // 163 since SEC-08 added ACCOUNT_SCOPE_RESTRICTED's remedy, CMP-03 added LOCATION_PARENT_NOT_PAUSED's remedy
   // (Microsoft location criteria of a campaign not paused), and PRV-06 added the REDDIT_PIXEL_NOT_IN_ACCOUNT,
   // SNAPCHAT_SEGMENT_UNAVAILABLE, META_ADVANTAGE_CREATIVE_CHOICE_REQUIRED and
@@ -211,12 +211,17 @@ test('all 223 shared recovery hints keep exact native tool fields and quantities
   // TikTok choice refusals (TIKTOK_IDENTITY_CHOICE_REQUIRED, TIKTOK_PIXEL_CHOICE_REQUIRED, TIKTOK_STORE_CHOICE_REQUIRED, TIKTOK_INSTANT_FORM_CHOICE_REQUIRED).
   // Measured with this test's own inspectors: 223 + 1 = 224 in all, 172 in src/errors.ts (unchanged), and 222 + 1 = 223 without the inventory hint, the number
   // in the title above.
-  assert.equal(hints.size, 224);
+  // Package r25-auto-xrg (2026-12-02) adds one remedy to each of three provider tables (src/reddit-remedies.ts, src/x-remedies.ts, src/google-remedies.ts), none to src/errors.ts: the
+  // one rule of the choice refusals of each (REDDIT_PROFILE_CHOICE_REQUIRED, REDDIT_PIXEL_CHOICE_REQUIRED; X_FUNDING_INSTRUMENT_CHOICE_REQUIRED,
+  // X_PROMOTABLE_USER_CHOICE_REQUIRED, X_WEBSITE_TAG_CHOICE_REQUIRED; GOOGLE_MERCHANT_CENTER_CHOICE_REQUIRED; Reddit's funding instrument is never a choice, since Reddit does not require it).
+  // The three sentences differ, since each file counts its own hints once.
+  // Measured with this test's own inspectors: 224 + 3 = 227 in all, 172 in src/errors.ts (unchanged), and 223 + 3 = 226 without the inventory hint, the number in the title above.
+  assert.equal(hints.size, 227);
   assert.equal(inspectSharedRecoveryHints(source, 'src/errors.ts').size, 172);
   const inventoryHint = errorResult(new MirrorError('PORTFOLIO_INVALID_RESPONSE', 'Fixture'), 'ref', 0).error
     .next_action;
   assert.ok(hints.has(inventoryHint));
-  assert.equal([...hints].filter(hint => hint !== inventoryHint).length, 223);
+  assert.equal([...hints].filter(hint => hint !== inventoryHint).length, 226);
 });
 test('the actual formatter displays every shared hint without changing its original envelope', () => {
   const f = accountWorkflowFixture();

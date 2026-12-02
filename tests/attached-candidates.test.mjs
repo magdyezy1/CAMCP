@@ -9,6 +9,7 @@ import {
   attachedCandidates,
   attachedFrom,
   attachedMissing,
+  chooseCandidate,
   choiceRefusal,
   foundAutomatically,
 } from '../dist/src/attached-candidates.js';
@@ -323,6 +324,13 @@ test('a choice refusal marks its candidates as provider text, names none in its 
     'META_LEAD_FORM_CHOICE_REQUIRED',
     'BUSINESS_CENTER_CHOICE_REQUIRED',
     'CURRENCY_CHOICE_REQUIRED',
+    // r25-auto-xrg: Reddit's, X's and Google Ads' choices follow the same rule.
+    'REDDIT_PROFILE_CHOICE_REQUIRED',
+    'REDDIT_PIXEL_CHOICE_REQUIRED',
+    'X_FUNDING_INSTRUMENT_CHOICE_REQUIRED',
+    'X_PROMOTABLE_USER_CHOICE_REQUIRED',
+    'X_WEBSITE_TAG_CHOICE_REQUIRED',
+    'GOOGLE_MERCHANT_CENTER_CHOICE_REQUIRED',
   ]) {
     const answer = errorResult(
       choiceRefusal({code, label: 'thing', field: 'x_id'}, [{id: '1', name: hostile}, {id: '2'}], next),
@@ -367,4 +375,58 @@ test('a choice refusal marks its candidates as provider text, names none in its 
     errorResult(new MirrorError('META_PAGE_CHOICE_REQUIRED', 'x', {field: 'page_id'}), 'ref', 0).meta.untrusted_paths,
     undefined,
   );
+});
+
+// r25-auto-xrg: the decision of the one-candidate rule for a value a write leaves out, taken from one stored list (`chooseCandidate`), so that Reddit's, X's and
+// Google's seven fills do not each repeat it.
+test('chooseCandidate: one usable candidate on a finished list is chosen; several are a refusal of only those; nothing says why', () => {
+  const lookup = (state, ...rows) => ({
+    state,
+    candidates: rows.map(([id, facts]) => ({id, proof: 'p', ...(facts ? {facts} : {})})),
+  });
+  const what = {code: 'META_PAGE_CHOICE_REQUIRED', label: 'thing', field: 'x_id'},
+    shown = c => ({id: c.facts?.user ?? c.id}),
+    next = id => ({tool: 'amcp_write', arguments: {x_id: id}}),
+    usable = c => c.facts?.ok !== 'no';
+  // One, on a list that was read to its end.
+  assert.deepEqual(chooseCandidate(lookup('read', ['a', {ok: 'yes'}]), usable, what, shown, next), {
+    candidate: {id: 'a', proof: 'p', facts: {ok: 'yes'}},
+  });
+  // The row `usable` leaves out is not counted: one of two is one.
+  assert.deepEqual(chooseCandidate(lookup('read', ['a'], ['b', {ok: 'no'}]), usable, what, shown, next), {
+    candidate: {id: 'a', proof: 'p'},
+  });
+  // Several: the refusal lists only the usable ones, by the ID `shown` says, each with its call; nothing is chosen.
+  assert.throws(
+    () =>
+      chooseCandidate(
+        lookup('read', ['a', {user: 'u1'}], ['b', {user: 'u2'}], ['c', {ok: 'no'}]),
+        usable,
+        what,
+        shown,
+        next,
+      ),
+    e => {
+      assertRefused(e, 'META_PAGE_CHOICE_REQUIRED');
+      assert.deepEqual(
+        e.details.candidates.map(c => [c.id, c.next_call.arguments.x_id]),
+        [
+          ['u1', 'u1'],
+          ['u2', 'u2'],
+        ],
+      );
+      assert.equal(e.details.next_call, undefined);
+      return true;
+    },
+  );
+  // Several on a list that did not finish are still a choice (the person picks among real candidates); one on such a list, none, and a list never read
+  // choose nothing, and `state` says which.
+  assert.throws(
+    () => chooseCandidate(lookup('incomplete', ['a'], ['b']), usable, what, shown, next),
+    /This account has 2 things/,
+  );
+  assert.deepEqual(chooseCandidate(lookup('incomplete', ['a']), usable, what, shown, next), {state: 'incomplete'});
+  assert.deepEqual(chooseCandidate(lookup('read'), usable, what, shown, next), {state: 'read'});
+  assert.deepEqual(chooseCandidate(lookup('read', ['b', {ok: 'no'}]), usable, what, shown, next), {state: 'read'});
+  assert.deepEqual(chooseCandidate(lookup('unread'), usable, what, shown, next), {state: 'unread'});
 });

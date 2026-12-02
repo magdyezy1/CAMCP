@@ -121,7 +121,7 @@ import {storedAccountOf} from './account-metadata.js';
 // named the provider before; the review imports no provider module.
 import {providerHooks} from './provider-hooks.js';
 import {providerById} from './provider-adapters.js';
-import {attachedCandidates} from './attached-candidates.js';
+import {attachedCandidates, type AttachedFor} from './attached-candidates.js';
 import type {WriteReviewHooks} from './provider-adapter.js';
 
 /**
@@ -273,13 +273,15 @@ export function locateRefusedRecord(
 }
 /**
  * The caller's arguments with one more value, for the call that prepares the same request with a choice made (`ResolveStage.callWith`): a
- * parameter of the call, or, for `payload.<field>`, that field of the payload as the caller sent it (`payload`, or `body`), replaced whole.
+ * parameter of the call, or, for `payload.<field>`, that field of the payload as the caller sent it (`payload`, or `body`), replaced whole, or,
+ * for `payload`, the whole payload (a body that is a list: a batch of operations, r25-auto-xrg).
  */
 export function argumentsWith(given: JsonObject, field: string, value: unknown): JsonObject {
   const inside = field.startsWith('payload.') ? field.slice('payload.'.length) : undefined;
-  if (inside === undefined) return {...given, params: {...object(given.params), [field]: value}};
   // shortcut: a payload the caller sent inside `params` (params.payload) is not replaced in place, so such a call keeps both; upgrade when a caller does.
   const sent = given.payload === undefined && given.body !== undefined ? 'body' : 'payload';
+  if (field === 'payload') return {...given, [sent]: value};
+  if (inside === undefined) return {...given, params: {...object(given.params), [field]: value}};
   return {...given, [sent]: {...object(given[sent]), [inside]: value}};
 }
 /** The shape check of inspect and prepare, which also names the record a refusal of a record list is for. */
@@ -721,8 +723,11 @@ export class WriteReviewService {
     plan: CompiledRequest,
     connectionId: unknown,
     callWith: (field: string, value: unknown) => JsonObject,
+    earlier?: JsonObject,
   ): Promise<JsonObject | undefined> {
-    const resolve = providerHooks(plan.gateway)?.resourceBindings?.resolve;
+    // A provider with an administrator binding panel keeps its own `resolve` (TikTok's); one without has it under `automatic` (r25-auto-xrg).
+    const hooks = providerHooks(plan.gateway),
+      resolve = hooks?.resourceBindings?.resolve ?? hooks?.automatic?.resolve;
     return resolve
       ? resolve(plan, {
           open: first => this.treeReader(actor, first, connectionId as string | undefined),
@@ -731,30 +736,62 @@ export class WriteReviewService {
           visible: () =>
             this.store.resolveConnection(actor, plan.gateway, plan.accountId, connectionId as string | undefined)
               .accounts,
-          // What the login's stored attachments hold for this request's account, as this actor sees it (r25-auto-tiktok). A login that cannot
-          // be resolved here answers as an account with nothing attached: `access` refuses it in its own words.
-          attached: (kind, options) => {
-            let login: Connection;
-            try {
-              login = this.store.resolveConnection(
-                actor,
-                plan.gateway,
-                plan.accountId,
-                connectionId as string | undefined,
-              );
-            } catch (e) {
-              if (e instanceof MirrorError) return {candidates: [], state: 'unread'};
-              throw e;
-            }
-            return attachedCandidates(this.store, actor, {
-              connection_id: login.id,
-              account_id: String(plan.accountId),
-              kind,
-              ...options,
-            });
-          },
+          // What the login's stored attachments hold for this request's account, as this actor sees it (r25-auto-tiktok).
+          attached: this.attachedOf(actor, plan.gateway, plan.accountId, connectionId),
+          ...(earlier ? {earlier} : {}),
+          // What a list read of the hook's own, made just now through the reader above, names (r25-auto-xrg): the scope guard learns it as it does from a native read.
+          observe: (read, data) =>
+            new ScopeGuard(this.registry, this.store).observe(
+              read,
+              this.store.resolveConnection(actor, plan.gateway, plan.accountId, connectionId as string | undefined),
+              data,
+            ),
         })
       : Promise.resolve(undefined);
+  }
+  /**
+   * What the login's stored attachments hold of one kind for one account, as this actor sees it (src/attached-candidates.ts). A login that cannot be
+   * resolved here answers as an account with nothing attached: `access` refuses it in its own words.
+   */
+  private attachedOf(actor: Actor, gateway: string, account: unknown, connectionId: unknown): AttachedFor {
+    return (kind, options) => {
+      let login: Connection;
+      try {
+        login = this.store.resolveConnection(
+          actor,
+          gateway,
+          account as string | undefined,
+          connectionId as string | undefined,
+        );
+      } catch (e) {
+        if (e instanceof MirrorError) return {candidates: [], state: 'unread'};
+        throw e;
+      }
+      return attachedCandidates(this.store, actor, {
+        connection_id: login.id,
+        account_id: String(account),
+        kind,
+        ...options,
+      });
+    };
+  }
+  /**
+   * What a delegated call leaves out that its compiler cannot build the request without (a path parameter: Reddit's post author, r25-auto-xrg): its provider's
+   * `automatic.completeArguments` completes the call's arguments from the account's stored attachments before anything is compiled. Prepare only; it reads
+   * and sends nothing, and the review's own reads still prove the value, at prepare and at execute.
+   */
+  private completeArguments(
+    actor: Actor,
+    gateway: string,
+    args: JsonObject,
+    connectionId: unknown,
+    callWith: (field: string, value: unknown) => JsonObject,
+  ): {arguments: JsonObject; found: JsonObject} | undefined {
+    const complete = providerHooks(gateway)?.automatic?.completeArguments;
+    return complete?.(args, {
+      callWith,
+      attached: (account, kind) => this.attachedOf(actor, gateway, account, connectionId)(kind),
+    });
   }
   /**
    * A write whose family declares secret-like body fields (`secretFields`, src/secret-fields.ts): each is replaced in the plan by its
@@ -1326,9 +1363,28 @@ export class WriteReviewService {
         next_step: unavailable.replacement,
       };
     }
+    // The call that prepares the same request with one more argument chosen, for a refusal that asks the caller to choose (`ResolveStage.callWith`). A
+    // delegated tool carries the arguments of its native call one level down, so that is where the choice goes (r25-auto-xrg).
+    const callWith = (field: string, value: unknown): JsonObject => ({
+      tool: writeTool.name,
+      arguments: {
+        action: 'prepare',
+        gateway: input.gateway,
+        ...(input.connection_id !== undefined ? {connection_id: input.connection_id} : {}),
+        arguments: isDelegated
+          ? {...given, arguments: argumentsWith(nativeArgs, field, value)}
+          : argumentsWith(given, field, value),
+      },
+    });
+    // What a delegated call leaves out that its compiler cannot build the request without (a path parameter) is found now, from the account's stored
+    // attachments, and goes into the call before it is compiled; an inspect makes no lookup (r25-auto-xrg).
+    const early =
+      isDelegated && input.action !== 'inspect'
+        ? this.completeArguments(actor, input.gateway, args, input.connection_id ?? nativeArgs.connection_id, callWith)
+        : undefined;
     const plan = applyExecutionRisk(
       isDelegated
-        ? this.delegated.compile(input.gateway, args)
+        ? this.delegated.compile(input.gateway, early?.arguments ?? args)
         : this.compiler.compile(input.gateway, args, this.options),
     );
     // A tree review the server built from a source (src/google-listing-group-build.ts) carries the mark of its operations, which lets it pass the
@@ -1435,16 +1491,16 @@ export class WriteReviewService {
     // What the request leaves out and its provider names from the login itself (TikTok's Business Center of a catalog request) is found
     // now, before anything checks the request, and the review says so (r25-tiktok-bc-auto, owner 2026-12-01). An inspect sends nothing,
     // so it never gets here, and an execute runs a review that already holds what was found. Before the identity below, so that a
-    // typed value and a found one are the same request to the guard against creating twice.
-    const found = await this.found(actor, plan, input.connection_id ?? nativeArgs.connection_id, (field, value) => ({
-      tool: writeTool.name,
-      arguments: {
-        action: 'prepare',
-        gateway: input.gateway,
-        ...(input.connection_id !== undefined ? {connection_id: input.connection_id} : {}),
-        arguments: argumentsWith(given, field, value),
-      },
-    }));
+    // typed value and a found one are the same request to the guard against creating twice. What the compile could not do without
+    // (`early`, above) is what is said; no provider both completes a call's arguments and resolves its request, so there is nothing to join.
+    const resolved = await this.found(
+        actor,
+        plan,
+        input.connection_id ?? nativeArgs.connection_id,
+        callWith,
+        early?.found,
+      ),
+      found = early?.found ?? resolved;
     // What the account's stored attachments settle in the request (a creative's Page or Instagram account) is part of the request as sent: it goes
     // in before the identity below, so that a typed value and a found one are one request to the guard against creating twice.
     this.completeFromAttachments(actor, plan, input.connection_id ?? nativeArgs.connection_id);

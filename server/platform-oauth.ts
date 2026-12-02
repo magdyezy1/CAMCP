@@ -199,7 +199,8 @@ export const platforms: PlatformDefinition[] = [
     authorize: oauthOf('x').authorize,
     token: oauthOf('x').token,
     scopes: [],
-    assetKinds: ['ad_accounts', 'profiles', 'pixels', 'mobile_apps'],
+    // funding_instruments (r25-auto-xrg): each account's funding instruments, as an ID, a type, a currency and whether it can fund; never billing detail.
+    assetKinds: ['ad_accounts', 'profiles', 'pixels', 'mobile_apps', 'funding_instruments'],
   },
   {
     id: 'ga4',
@@ -315,7 +316,8 @@ export const platforms: PlatformDefinition[] = [
     authorize: oauthOf('reddit').authorize,
     token: oauthOf('reddit').token,
     scopes: requested('reddit'),
-    assetKinds: ['ad_accounts', 'pixels', 'profiles', 'apps', 'lead_forms'],
+    // funding_instruments (r25-auto-xrg): each ad account's funding instruments, as an ID, a currency and whether it can serve; never billing detail.
+    assetKinds: ['ad_accounts', 'pixels', 'profiles', 'apps', 'lead_forms', 'funding_instruments'],
     reviewedWrites: true,
   },
 ];

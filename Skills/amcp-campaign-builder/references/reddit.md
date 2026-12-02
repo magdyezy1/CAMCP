@@ -67,7 +67,9 @@ not a missing user confirmation. Do not retry another legacy route to bypass it.
 ## Create a post and use it in a paused ad
 
 Prefer `reddit_post_ops` action `CREATE_STRUCTURED_POST_JOB`, with the exact
-`params.profile_id` from the selected account's profile discovery. The numeric
+`params.profile_id` from the selected account's profile discovery (leave it out and AMCP
+uses the one profile Reddit lists for the account: see "Pixels, funding instruments and
+profiles are found, not typed" below). The numeric
 profile ID differs from its `t2_` Reddit author ID. Supply explicit
 `payload.data.allow_comments` and `payload.data.creative`. Native formats are
 TEXT, IMAGE, VIDEO, CAROUSEL and account-bound PROMOTED_POST. Every create uses
@@ -124,3 +126,23 @@ enforces owner activation policy and verifies the original's comment flag after
 creation. Original voting state is not independently exposed by this read
 contract. Reddit still decides SFW/public-community eligibility and ad approval;
 profile posts cannot be promoted through this API.
+
+## Pixels, funding instruments and profiles are found, not typed
+
+The login attaches each ad account's pixels, profiles and funding instruments, each with the Reddit read that listed it (the Funding instruments
+tab keeps only an ID, its currency and whether it can serve, never a name, limit or amount). Leave a value out and AMCP fills it as the
+one-candidate rule says: exactly one is filled and `found_automatically` (the review's answer and its reasons) says so; several are
+`REDDIT_PIXEL_CHOICE_REQUIRED` or `REDDIT_PROFILE_CHOICE_REQUIRED`, with only those candidates in `details.candidates`, one ready call each and
+none that chooses, so ask the user which one; none, or a list AMCP has not read, says what Reddit lacks. A value you give is never changed, and a
+stored row only chooses: Reddit's own reads are the proof, at prepare and again at execute. The one exception is a campaign's funding instrument,
+which Reddit does not require (below).
+
+- `conversion_pixel_id` of an ad group and of a CBO campaign (Reddit requires one): the review's read of the ad account's pixel list proves it
+  (`REDDIT_PIXEL_NOT_IN_ACCOUNT` otherwise).
+- `funding_instrument_id` of a campaign is optional for Reddit, which uses the ad account's default funding instrument when a campaign names none:
+  a campaign is never refused for it and there is no choice. Exactly one instrument that can serve, which Reddit's own read confirms just now, is
+  filled and said in `found_automatically`. With several, none, a list AMCP has not read or one Reddit no longer returns, the field is left out as
+  it always was and the review says in one sentence that Reddit uses the default. Send `funding_instrument_id: null` for a campaign that names
+  none: it is never touched.
+- `params.profile_id` of `CREATE_POST` and `CREATE_STRUCTURED_POST_JOB`: the one profile of the ad account, after Reddit's own profile list, read
+  again just now, still names it. A profile you type is checked as it always was.
