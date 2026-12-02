@@ -73,10 +73,17 @@ export function assertRedditWrite(plan: CompiledRequest) {
     if (route.kind === 'saved_audiences') {
       if (d.type !== 'REDDIT_AUDIENCE' || !object(d.targeting))
         fail('Saved-audience creation requires type REDDIT_AUDIENCE and native targeting.');
-    } else if (d.configured_status !== 'PAUSED')
+    } else if (
+      d.configured_status !== 'PAUSED' &&
+      // Q1(b), owner 2026-11-15, extended 2026-12-02: an ad group or ad may be created ACTIVE when the review reads every parent it names
+      // (src/paused-parents.ts, the provider's pausedParents levels); a campaign is always created PAUSED.
+      !(d.configured_status === 'ACTIVE' && (route.kind === 'ad_groups' || route.kind === 'ads'))
+    )
       throw new MirrorError(
         'PAUSED_CREATION_REQUIRED',
-        'New Reddit serving entities must use configured_status: PAUSED.',
+        route.kind === 'campaigns'
+          ? 'New Reddit campaigns must use configured_status: PAUSED.'
+          : 'New Reddit ad groups and ads must use configured_status: PAUSED or ACTIVE.',
       );
     if (route.kind === 'ad_groups' && !identifier(d.campaign_id)) fail('Ad groups require an existing campaign_id.');
     if (route.kind === 'ads' && (!identifier(d.ad_group_id) || !identifier(d.post_id)))

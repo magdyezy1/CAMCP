@@ -647,6 +647,48 @@ const sharedRuleFacts: Readonly<Record<string, Pick<ProviderAdapter, 'pausedPare
       return undefined;
     },
   },
+  // r25-snap-shapes item 4 (Q1(b), owner 2026-11-15, extended 2026-12-02): a Reddit ad group or ad may start ACTIVE under parents the review reads
+  // ACTIVE (campaigns are always created PAUSED). A Reddit state row is {data: {...}}; an ad group names its campaign_id, a campaign names neither.
+  reddit: {
+    pausedParents: plan => {
+      const row = (s: unknown[], id: unknown, ofCampaign: boolean): JsonObject | undefined =>
+        s
+          .map(r => (parentRecord(r) && parentRecord(r.data) ? r.data : undefined))
+          .find(
+            (r): r is JsonObject =>
+              !!r && String(r.id) === String(id) && (ofCampaign ? r.campaign_id === undefined : r.campaign_id !== undefined),
+          );
+      const data = (b: JsonObject): JsonObject => (parentRecord(b.data) ? b.data : {});
+      if (/^\/api\/v3\/ad_accounts\/[^/]+\/ad_groups$/.test(plan.path))
+        return {
+          child: 'ad group',
+          parent: 'campaign',
+          field: 'configured_status',
+          active: 'ACTIVE',
+          paused: 'PAUSED',
+          statuses: b => [data(b).configured_status],
+          parentRow: (b, s) => row(s, data(b).campaign_id, true),
+          serving: 'confirm',
+        };
+      if (/^\/api\/v3\/ad_accounts\/[^/]+\/ads$/.test(plan.path))
+        return {
+          child: 'ad',
+          parent: 'ad group',
+          field: 'configured_status',
+          active: 'ACTIVE',
+          paused: 'PAUSED',
+          statuses: b => [data(b).configured_status],
+          parentRow: (b, s) => row(s, data(b).ad_group_id, false),
+          serving: 'confirm',
+          campaign: {
+            id: p => p.campaign_id,
+            read: (r, id) => ({...r, path: '/api/v3/campaigns/' + id, query: {}}),
+            row: (s, id) => row(s, id, true),
+          },
+        };
+      return undefined;
+    },
+  },
   meta: {
     pausedParents: plan => {
       const level = /^\/v[^/]+\/act_[^/]+\/(adsets|ads)$/.exec(plan.path)?.[1];

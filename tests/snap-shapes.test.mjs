@@ -8,6 +8,7 @@ import {servingParents, servingChildImpact, validatePausedParents} from '../dist
 import {assertSnapCreativeText} from '../dist/src/snapchat-adapter.js';
 import {assertRedditWrite} from '../dist/src/reddit-writes.js';
 import {providerHooks} from '../dist/src/provider-hooks.js';
+import {assertXEntityBatch, xEntityBatchPrerequisites} from '../dist/src/x-entity-batches.js';
 
 // r25-snap-shapes (owner 2026-12-02): pausing or renaming asks for no spend confirmation, a child may start ACTIVE under serving parents
 // with the flag, and creative text over a documented limit is refused before any request.
@@ -184,4 +185,51 @@ test('meta: an ACTIVE ad set under a serving campaign is covered by the flag; an
   validatePausedParents(create, st('ACTIVE'));
   refused(() => validatePausedParents(create, st(undefined)), 'PARENT_SERVING');
   validatePausedParents(create, st('PAUSED'));
+});
+
+// Reddit and X (Q1(b), owner 2026-11-15, extended 2026-12-02): ad groups, ads and line items may be created ACTIVE; campaigns stay PAUSED.
+const redditCreate = (kind, data) => plan('reddit_native_action', 'POST', '/api/v3/ad_accounts/1234567890123/' + kind, {data});
+const group = status => redditCreate('ad_groups', {name: 'G', configured_status: status, campaign_id: 'c1', conversion_pixel_id: 'px1'});
+const redditAd = status => redditCreate('ads', {name: 'A', configured_status: status, ad_group_id: 'g1', post_id: 't3_1'});
+const row = (id, status, extra = {}) => ({data: {id, configured_status: status, ...extra}});
+test('reddit: an ACTIVE ad group or ad is accepted by the shape; an ACTIVE campaign is still refused', () => {
+  assertRedditWrite(group('ACTIVE'));
+  assertRedditWrite(redditAd('ACTIVE'));
+  refused(() => assertRedditWrite(redditCreate('campaigns', {name: 'C', configured_status: 'ACTIVE'})), 'PAUSED_CREATION_REQUIRED');
+  refused(() => assertRedditWrite(group('ARCHIVED')), 'PAUSED_CREATION_REQUIRED');
+});
+test('reddit: ACTIVE under serving parents asks for the flag; an unread parent refuses; a paused parent covers', () => {
+  const g = group('ACTIVE'),
+    served = [row('c1', 'ACTIVE')];
+  validatePausedParents(g, served);
+  assert.equal(spendConfirmationError(g, served)?.code, 'SPEND_CONFIRMATION_REQUIRED');
+  assert.equal(servingChildImpact('reddit', g, served).may_affect_serving, true);
+  refused(() => validatePausedParents(g, [row('c1', undefined)]), 'PARENT_SERVING');
+  refused(() => validatePausedParents(g, []), 'PARENT_SERVING');
+  validatePausedParents(g, [row('c1', 'PAUSED')]);
+  const a = redditAd('ACTIVE'),
+    chain = (groupStatus, campaignStatus) => [row('g1', groupStatus, {campaign_id: 'c1'}), row('c1', campaignStatus)];
+  validatePausedParents(a, chain('ACTIVE', 'ACTIVE'));
+  refused(() => validatePausedParents(a, chain('ACTIVE', undefined)), 'PARENT_SERVING');
+  refused(() => validatePausedParents(a, [row('g1', 'ACTIVE', {campaign_id: 'c1'})]), 'PARENT_SERVING');
+  validatePausedParents(a, chain('PAUSED', 'ACTIVE'));
+});
+
+const xLine = status => plan('x_ads_native_action', 'POST', '/12/batch/accounts/acct1/line_items', [
+  {operation_type: 'Create', params: {campaign_id: 'c1', objective: 'ENGAGEMENTS', product_type: 'PROMOTED_TWEETS', placements: 'ALL_ON_TWITTER', bid_strategy: 'MAX', bid_amount_local_micro: 1500000, entity_status: status, name: 'L'}},
+], {accountId: 'acct1'});
+const xState = campaignStatus => [{account: {id: 'acct1', deleted: false}, entities: {}, parents: {pc1: {present: true, id: 'c1', account_id: null, entity_status: campaignStatus}}}];
+test('x: an ACTIVE line item needs a campaign read ACTIVE or PAUSED; an ACTIVE campaign create is still refused', () => {
+  assertXEntityBatch(xLine('PAUSED'));
+  assertXEntityBatch(xLine('ACTIVE'));
+  refused(() => assertXEntityBatch(xLine('ARCHIVED')), 'INVALID_X_ENTITY_BATCH');
+  xEntityBatchPrerequisites(xLine('ACTIVE'), xState('ACTIVE'));
+  xEntityBatchPrerequisites(xLine('ACTIVE'), xState('PAUSED'));
+  refused(() => xEntityBatchPrerequisites(xLine('ACTIVE'), xState(null)), 'PARENT_SERVING');
+  xEntityBatchPrerequisites(xLine('PAUSED'), xState(null));
+  assert.equal(spendConfirmationError(xLine('ACTIVE'), xState('ACTIVE'))?.code, 'SPEND_CONFIRMATION_REQUIRED');
+  const campaign = plan('x_ads_native_action', 'POST', '/12/batch/accounts/acct1/campaigns', [
+    {operation_type: 'Create', params: {funding_instrument_id: 'fi1', name: 'C', entity_status: 'ACTIVE'}},
+  ], {accountId: 'acct1'});
+  assert.throws(() => assertXEntityBatch(campaign), e => /entity_status PAUSED/.test(e.message));
 });

@@ -379,9 +379,13 @@ export function assertXEntityBatch(p: CompiledRequest): void {
     if (type === 'Update' && keys.length < 2)
       invalid('An Update names ' + idKey[kind] + ' and at least one change (' + where + ').');
     if (type === 'Create') {
-      if (params.entity_status !== 'PAUSED')
+      // Q1(b), owner 2026-11-15, extended 2026-12-02 (r25-snap-shapes item 4): a line item, a child, may be created ACTIVE under a campaign the
+      // review reads (xEntityBatchPrerequisites) and asks for spend_change_confirmed; a campaign is always created PAUSED.
+      if (params.entity_status !== 'PAUSED' && !(kind === 'line_items' && params.entity_status === 'ACTIVE'))
         invalid(
-          'Create ' + noun[kind] + 's with entity_status PAUSED (' + where + '); activate them with a reviewed update.',
+          kind === 'line_items'
+            ? 'Create line items with entity_status PAUSED or ACTIVE (' + where + ').'
+            : 'Create ' + noun[kind] + 's with entity_status PAUSED (' + where + '); activate them with a reviewed update.',
         );
       const required =
         kind === 'campaigns'
@@ -556,6 +560,20 @@ export function xEntityBatchPrerequisites(p: CompiledRequest, states: unknown[])
     label = noun[kind].charAt(0).toUpperCase() + noun[kind].slice(1) + ' ';
   if (op === 'Create') {
     assertParents(p, kind, stateOf(p).parents, s.parents as JsonObject);
+    // An ACTIVE line item serves as soon as it is created unless its campaign reads PAUSED: the campaign's status must have been read, as ACTIVE or PAUSED.
+    operations(p).forEach((o, i) => {
+      if (kind !== 'line_items' || o.params.entity_status !== 'ACTIVE') return;
+      const parent = (s.parents as JsonObject)['p' + String(o.params.campaign_id)],
+        status = object(parent) ? parent.entity_status : undefined;
+      if (status !== 'ACTIVE' && status !== 'PAUSED')
+        fail(
+          'PARENT_SERVING',
+          'A new line item may start ACTIVE only when the status of its campaign is read as ACTIVE or PAUSED. Operation ' +
+            i +
+            ' reads the campaign as unread; create it PAUSED.',
+          {field: 'entity_status', parent: 'campaign', parent_status: null, allowed: ['PAUSED'], parent_unread: true},
+        );
+    });
     return;
   }
   operations(p).forEach((o, i) => {
@@ -692,6 +710,7 @@ export function xEntityBatchImpact(p: CompiledRequest, state: unknown[]): JsonOb
         : {}),
     };
   });
+  const activeLines = op === 'Create' && kind === 'line_items' && ops.some(o => o.params.entity_status === 'ACTIVE');
   const serving =
     op === 'Delete'
       ? items.some(r => (r as JsonObject).entity_status === 'ACTIVE')
@@ -702,14 +721,20 @@ export function xEntityBatchImpact(p: CompiledRequest, state: unknown[]): JsonOb
     scope: kind,
     operation: op.toLowerCase() + '_batch',
     items,
-    may_affect_serving: serving,
+    may_affect_serving: serving || activeLines,
     effect:
       op === 'Create'
-        ? 'Creates ' +
-          ops.length +
-          ' paused ' +
-          noun[kind] +
-          '(s) in one batch; none serves until a reviewed update activates it.'
+        ? activeLines
+          ? 'Creates ' +
+            ops.length +
+            ' ' +
+            noun[kind] +
+            '(s) in one batch; those created ACTIVE under a serving campaign serve at once, so execute needs spend_change_confirmed.'
+          : 'Creates ' +
+            ops.length +
+            ' paused ' +
+            noun[kind] +
+            '(s) in one batch; none serves until a reviewed update activates it.'
         : op === 'Update'
           ? 'Changes ' +
             ops.length +
@@ -762,7 +787,7 @@ export function xEntityBatchOutcome(p: CompiledRequest, r: TransportResult): boo
     const row = (d.data as unknown[])[i];
     if (!object(row) || typeof row.id !== 'string' || !native.test(row.id) || seen.has(row.id)) return false;
     seen.add(row.id);
-    if (op === 'Create') return row.deleted !== true && row.entity_status === 'PAUSED';
+    if (op === 'Create') return row.deleted !== true && row.entity_status === (o.params.entity_status ?? 'PAUSED');
     return row.id === o.params[idKey[kind]] && (op === 'Delete' ? row.deleted === true : row.deleted !== true);
   });
 }
