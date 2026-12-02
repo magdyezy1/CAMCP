@@ -41,6 +41,7 @@ import {
   linkedinDescribedVersion,
 } from './linkedin-version.js';
 import {linkedinQuery} from './linkedin-restli.js';
+import {linkedinBindingHooks} from './linkedin-bindings.js';
 // Wave 4c round 6 (w4c-arc6-versions): the reviewed versions, a stored request's version and the owner's status view.
 import {linkedinStoredVersion, linkedinVersionStatus, linkedinVersions} from './linkedin-version.js';
 import {errorInteger, errorObject, errorToken, providerReference} from './provider-error-core.js';
@@ -280,6 +281,10 @@ export const linkedinHooks: ProviderHooks = Object.freeze({
   gateway: 'linkedin_native_action',
   // Its creatives and their previews for amcp_ad_previews (src/ad-previews.ts).
   previews: linkedinAdPreviews,
+  // The Pages and media an administrator binds to a login on the website (r25-bind-panel): exact path bindings of the connection, proved by a live
+  // read each. It declares no `resolve`: a LinkedIn write resolves what it did before (the shared `??` of write-review finds none, and LinkedIn has no
+  // `automatic` hook either: its author and media checks are the scope guard's).
+  resourceBindings: linkedinBindingHooks,
   compile: linkedinCompile,
   // Wave 4c (transport and catalog): its captured catalog reports 202605 (its li-lms-2026-05 snapshot); it is read at
   // the reviewed version AMCP sends (PRV-02, src/catalog-versions.ts), as that version is when it is read.

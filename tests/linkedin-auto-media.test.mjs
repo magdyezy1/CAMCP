@@ -211,7 +211,9 @@ test('with no organization to find, a video that names no owner is refused sayin
         const r = await f.prepare(extra);
         assertRefused(r, 'LINKEDIN_VIDEO_OWNER_REQUIRED');
         assert.match(r.error.message, /Sync this LinkedIn login/, label);
-        assert.match(r.error.message, /\(the override\)/, label);
+        // r25-bind-panel (declared change): the sentence names the website path, not "(the override)"; the codes and the rest are unchanged.
+        assert.match(r.error.message, /on the website, under Connections, then this login/, label);
+        assert.doesNotMatch(r.error.message, /\(the override\)|npm run admin/, label);
         assert.doesNotMatch(r.error.message, /explicitly bound|must bind/, label);
       }
       assertRefused(await f.prepare({owner_urn: 'urn:li:sponsoredAccount:123'}), 'LINKEDIN_VIDEO_OWNER_REQUIRED');
@@ -234,7 +236,9 @@ test('an organization owner that is the account’s own needs no binding; anothe
     const other = await f.prepare({owner_urn: 'urn:li:organization:501'});
     assertRefused(other, 'LINKEDIN_ORGANIZATION_BINDING_REQUIRED');
     assert.match(other.error.message, /names organization 500, not 501/);
-    assert.match(other.error.message, /\(the override\)/);
+    // r25-bind-panel (declared change): the website path replaces "(the override)".
+    assert.match(other.error.message, /on the website, under Connections, then this login/);
+    assert.doesNotMatch(other.error.message, /\(the override\)|npm run admin/);
     assert.doesNotMatch(other.error.message, /An administrator must bind|999|700/);
   } finally {
     f.store.close();

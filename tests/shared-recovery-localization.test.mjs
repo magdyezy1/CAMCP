@@ -53,7 +53,7 @@ test('shared recovery ownership includes only literal hints in the exact authore
   assert.equal(inspectProviderCaptureRemedies(source, 'src/errors.ts').size, 8);
   assert.equal(inspectMeasurementRemedies(source, 'src/errors.ts').size, 12);
 });
-test('all 227 shared recovery hints keep exact native tool fields and quantities', () => {
+test('all 229 shared recovery hints keep exact native tool fields and quantities', () => {
   // 163 since SEC-08 added ACCOUNT_SCOPE_RESTRICTED's remedy, CMP-03 added LOCATION_PARENT_NOT_PAUSED's remedy
   // (Microsoft location criteria of a campaign not paused), and PRV-06 added the REDDIT_PIXEL_NOT_IN_ACCOUNT,
   // SNAPCHAT_SEGMENT_UNAVAILABLE, META_ADVANTAGE_CREATIVE_CHOICE_REQUIRED and
@@ -220,12 +220,16 @@ test('all 227 shared recovery hints keep exact native tool fields and quantities
   // form decides what the ad is, so a lead generation brief without one is refused with the account's forms, even when there is one). Its rewording of three hints (the two
   // RESOURCE_SCOPE_REQUIRED ones in src/errors.ts and X's choice remedy in src/x-remedies.ts) replaces sentences and adds none: each stays one distinct hint.
   // Measured with this test's own inspectors: 227 + 1 = 228 in all, 172 in src/errors.ts (unchanged), and 226 + 1 = 227 without the inventory hint, the number in the title above.
-  assert.equal(hints.size, 228);
-  assert.equal(inspectSharedRecoveryHints(source, 'src/errors.ts').size, 172);
+  // Package r25-bind-panel (2026-12-02) adds two hints: one to TikTok's own table (src/tiktok-remedies.ts: a rejected catalog create with code 40002 says TikTok also gives
+  // it when the login has no catalog access in the Business Center the request named) and one to src/errors.ts (the next step of LinkedIn's two binding refusals, which now names
+  // the website instead of the operator's command; the generic RESOURCE_SCOPE_REQUIRED sentence stays for the other providers). Measured with this test's own inspectors:
+  // 228 + 2 = 230 in all, 172 + 1 = 173 in src/errors.ts, and 227 + 2 = 229 without the inventory hint, the number in the title above.
+  assert.equal(hints.size, 230);
+  assert.equal(inspectSharedRecoveryHints(source, 'src/errors.ts').size, 173);
   const inventoryHint = errorResult(new MirrorError('PORTFOLIO_INVALID_RESPONSE', 'Fixture'), 'ref', 0).error
     .next_action;
   assert.ok(hints.has(inventoryHint));
-  assert.equal([...hints].filter(hint => hint !== inventoryHint).length, 227);
+  assert.equal([...hints].filter(hint => hint !== inventoryHint).length, 229);
 });
 test('the actual formatter displays every shared hint without changing its original envelope', () => {
   const f = accountWorkflowFixture();

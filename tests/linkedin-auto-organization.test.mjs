@@ -236,7 +236,9 @@ test('another organization still needs the administrator’s binding; the refusa
     const r = await f.prepare(post({author: other}));
     assertRefused(r, 'LINKEDIN_ORGANIZATION_BINDING_REQUIRED', {writes: () => f.posts()});
     assert.match(r.error.message, /names organization 500, not 501/);
-    assert.match(r.error.message, /\(the override\)/);
+    // r25-bind-panel (declared change): the website path replaces "(the override)".
+    assert.match(r.error.message, /on the website, under Connections, then this login/);
+    assert.doesNotMatch(r.error.message, /\(the override\)|npm run admin/);
     assert.doesNotMatch(r.error.message, /An administrator must bind/);
     assert.doesNotMatch(r.error.message, /999|700/, 'no other account’s organization appears');
     assert.equal(f.calls.length, 0, 'refused before anything was read');
@@ -304,7 +306,9 @@ test('with no organization to find, a post that names none is refused saying wha
     const r = await none.prepare(post());
     assertRefused(r, 'LINKEDIN_ORGANIZATION_BINDING_REQUIRED', {writes: () => none.posts()});
     assert.match(r.error.message, /names no organization/);
-    assert.match(r.error.message, /\(the override\)/);
+    // r25-bind-panel (declared change): the website path replaces "(the override)".
+    assert.match(r.error.message, /on the website, under Connections, then this login/);
+    assert.doesNotMatch(r.error.message, /\(the override\)|npm run admin/);
     assert.equal(none.calls.length, 0);
   } finally {
     none.store.close();

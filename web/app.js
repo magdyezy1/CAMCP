@@ -1164,6 +1164,8 @@ function reportJobPanel(c) {
  */
 function resourceBindingPanel(c) {
   if (!c.resourceBindings) return '';
+  // The server names a provider's own panel (r25-bind-panel): LinkedIn's Pages and media; `true` is the Business Center and catalog one.
+  if (c.resourceBindings === 'exact_paths') return exactPathPanel(c);
   const rows = resourceBindings[c.id],
     failed = rows === null,
     bindings = Array.isArray(rows) ? rows : [],
@@ -1181,6 +1183,31 @@ function centersChoice(c) {
   if (!list.length)
     return html`<p class="muted">${uiText('This login sees no Business Center. Type the ID instead.')}</p>`;
   return html`<div class="actions">${list.map(b => html`<button class="button quiet small" data-pick-center="${b.id}">${b.name ? b.name + ' · ' : ''}${b.id}</button>`)}</div>`;
+}
+/**
+ * The Pages and media an administrator binds to a LinkedIn login (r25-bind-panel, rows 13 and 14). LinkedIn ties no Page to an ad account and lists
+ * no account's media, so a person chooses; they never type a Page ID (the login's own Page list is read live and picked from), and the media URN is
+ * the one thing typed, because no list exists. Every bind is proved by a read of LinkedIn on the server; this only asks.
+ */
+function exactPathPanel(c) {
+  const rows = resourceBindings[c.id],
+    failed = rows === null,
+    bindings = Array.isArray(rows) ? rows : [],
+    admin = session.administrator === true || ['owner', 'admin'].includes(session.workspaceRole),
+    assets = (c.groups ?? []).flatMap(g => g.assets),
+    nameOf = id => assets.find(a => a.id === id)?.name ?? id,
+    kindName = kind => (kind === 'media' ? uiText('Media') : uiText('Page'));
+  return html`<section class="panel consent-panel" aria-labelledby="exact-path-heading"><h3 id="exact-path-heading">${uiText('Pages and media access')}</h3><p>${uiText('LinkedIn does not tie a Page to an ad account, so an administrator chooses which Pages and which images or videos each ad account may use. AMCP already uses the organization an ad account’s own record names, with no binding. Binding changes nothing at LinkedIn.')}</p>${bindings.length ? html`<table class="asset-table"><thead><tr><th scope="col">${uiText('Ad account')}</th><th scope="col">${uiText('Type')}</th><th scope="col">${uiText('ID')}</th><th scope="col"></th></tr></thead><tbody>${bindings.map(b => html`<tr><td><bdi>${nameOf(b.account_id)}</bdi><small><bdi dir="ltr">${b.account_id}</bdi></small></td><td>${kindName(b.kind)}</td><td><bdi dir="ltr">${b.id}</bdi></td><td>${admin ? html`<button class="button quiet small" data-remove-path-binding="${b.account_id}|${b.kind}|${b.id}" aria-label="${uiText('Remove the binding of {id}', {id: kindName(b.kind) + ' ' + b.id + ' / ' + b.account_id})}">${uiText('Remove')}</button>` : ''}</td></tr>`)}</tbody></table>` : html`<p class="muted" role="status">${failed ? uiText('The bindings could not be loaded. Reopen this window to try again.') : uiText('Nothing is bound yet.')}</p>`}${admin ? html`<div class="login-identity"><label for="binding-account">${uiText('Ad account')}</label><div class="copy-row"><select id="binding-account">${c.accounts.map(id => html`<option value="${id}">${nameOf(id)} (${id})</option>`)}</select></div><h4>${uiText('Bind a Page')}</h4><p class="muted">${uiText('The Pages this login’s member holds an approved role on that can sponsor content. Choose one; nothing is typed.')}</p><div class="copy-row"><button class="button small" data-load-centers="1">${uiText('Show my Pages')}</button></div>${pagesChoice(c)}<h4>${uiText('Bind an image or video')}</h4><p class="muted">${uiText('LinkedIn lists no ad account’s existing images or videos, so this is the one place where you type something: the URN of the image or video (urn:li:image:… or urn:li:video:…). AMCP reads it with this login and binds it only when its owner is a Page this ad account may use.')}</p><label for="binding-media">${uiText('Image or video URN')}</label><div class="copy-row"><input id="binding-media" type="text" maxlength="260" autocomplete="off" spellcheck="false"><button class="button small" data-bind-media="1">${uiText('Bind media')}</button></div></div>` : ''}</section>`;
+}
+/** The Pages the login listed, each a button that binds it to the ad account chosen above; nothing is bound until one is pressed. */
+function pagesChoice(c) {
+  const list = resourceCenters[c.id];
+  if (list === undefined) return '';
+  if (list === null)
+    return html`<p class="muted" role="status">${uiText('The Pages could not be listed. Try again; if it repeats, reconnect this login.')}</p>`;
+  if (!list.length)
+    return html`<p class="muted" role="status">${uiText('This login’s member holds no approved role on a Page that can sponsor content.')}</p>`;
+  return html`<div class="actions">${list.map(p => html`<button class="button quiet small" data-bind-page="${p.id}" aria-label="${uiText('Bind {name} to the ad account chosen above', {name: p.name ?? 'Page ' + p.id})}">${uiText('Bind {name}', {name: p.name ?? 'Page ' + p.id})}</button>`)}</div>`;
 }
 async function loadResourceBindings(connectionId) {
   const c = platforms.flatMap(p => p.connections).find(x => x.id === connectionId);
@@ -2357,7 +2384,10 @@ document.addEventListener('click', async event => {
       // The Business Centers the login sees, as a choice (r25-catalog-live-fixes, finding 7); typing an ID stays possible, and
       // listing binds nothing.
       // What is already typed in the form stays (review N6): the list redraws the panel.
-      const typed = ['#binding-account', '#binding-bc', '#binding-catalog'].map(id => [id, $(id)?.value]);
+      const typed = ['#binding-account', '#binding-bc', '#binding-catalog', '#binding-media'].map(id => [
+        id,
+        $(id)?.value,
+      ]);
       disableControl();
       try {
         resourceCenters[currentConnection] = (
@@ -2390,6 +2420,46 @@ document.addEventListener('click', async event => {
       });
       await loadResourceBindings(currentConnection);
       toast(uiText('Bound. Nothing was changed at the provider.'));
+      return;
+    }
+    if (el.dataset.bindPage || el.dataset.bindMedia) {
+      // LinkedIn's Pages and media (r25-bind-panel): a Page is picked from the login's own list, a media URN is the one thing typed. The server
+      // proves each with a read of LinkedIn before it stores anything.
+      const account_id = $('#binding-account')?.value,
+        page = el.dataset.bindPage,
+        id = page ?? $('#binding-media')?.value.trim();
+      if (!id) {
+        toast(uiText('Enter the image or video URN.'), 'error');
+        return;
+      }
+      disableControl();
+      await api('/api/connections/' + encodeURIComponent(currentConnection) + '/resource-bindings', {
+        method: 'PUT',
+        body: JSON.stringify({account_id, kind: page ? 'page' : 'media', id}),
+      });
+      await loadResourceBindings(currentConnection);
+      toast(uiText('Bound. Nothing was changed at the provider.'));
+      return;
+    }
+    if (el.dataset.removePathBinding) {
+      const [account_id, kind, id] = el.dataset.removePathBinding.split('|');
+      if (
+        !(await confirmAction({
+          title: uiText('Remove this binding?'),
+          consequence: uiText(
+            'AMCP can no longer use this Page or media for the ad account. Nothing is deleted at the provider.',
+          ),
+          confirmLabel: uiText('Remove binding'),
+        }))
+      )
+        return;
+      disableControl();
+      await api('/api/connections/' + encodeURIComponent(currentConnection) + '/resource-bindings', {
+        method: 'DELETE',
+        body: JSON.stringify({account_id, kind, id}),
+      });
+      await loadResourceBindings(currentConnection);
+      toast(uiText('Binding removed.'));
       return;
     }
     if (el.dataset.removeBinding) {
