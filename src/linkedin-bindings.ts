@@ -65,7 +65,12 @@ export function listLinkedinBindings(connection: Connection): JsonObject[] {
 
 /** One live read that must have worked: its assets, or the read's own refusal (never relabelled, as the Business Center list does). */
 async function proved(live: LiveReads | undefined, kind: string, argument?: string) {
-  if (!live) return refuse('PROVIDER_SETUP_REQUIRED', 'A LinkedIn binding is proved by a read of LinkedIn, which this call cannot make.', 409);
+  if (!live)
+    return refuse(
+      'PROVIDER_SETUP_REQUIRED',
+      'A LinkedIn binding is proved by a read of LinkedIn, which this call cannot make.',
+      409,
+    );
   const group = await live.list(kind, argument);
   if (!group.complete)
     return refuse(
@@ -138,7 +143,11 @@ export const linkedinBindingHooks: ResourceBindingHooks = {
     if (b.kind === 'page') {
       // A Page is the login's member's, not one client's: a member limited to some clients may not bind one to their client's account.
       if (actor.accessSetId !== undefined)
-        refuse('FORBIDDEN', 'A member limited to some clients does not bind a Page; ask a workspace administrator.', 403);
+        refuse(
+          'FORBIDDEN',
+          'A member limited to some clients does not bind a Page; ask a workspace administrator.',
+          403,
+        );
       const listed = await proved(live, 'organization_roles');
       if (!listed.some(a => a.id === b.id))
         refuse(

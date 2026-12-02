@@ -340,7 +340,10 @@ test('r25-bind-panel: the LinkedIn panel lists Pages and media, offers a Page pi
   assert.match(html, /data-load-centers/);
   assert.match(html, /id="binding-media"/);
   // The panel says why the media URN is typed.
-  assert.match(html, /LinkedIn lists no ad account’s existing images or videos, so this is the one place where you type something/);
+  assert.match(
+    html,
+    /LinkedIn lists no ad account’s existing images or videos, so this is the one place where you type something/,
+  );
   assert.doesNotMatch(html, /id="binding-bc"|id="binding-catalog"|data-save-binding/);
   // The TikTok login still gets its own panel from `true`.
   assert.match(manage(fixture(), []), /Business Center and catalog access/);
@@ -361,7 +364,9 @@ test('r25-bind-panel: Show my Pages lists the login’s Pages without binding, a
   manage(f, [], linkedinPlatform());
   f.context.api = async (url, args) => {
     f.calls.push({url, method: args?.method, body: args?.body ? JSON.parse(args.body) : undefined});
-    return url.endsWith('/centers') ? {centers: [{id: '5550000000001', name: 'Organization 5550000000001'}]} : {bindings: []};
+    return url.endsWith('/centers')
+      ? {centers: [{id: '5550000000001', name: 'Organization 5550000000001'}]}
+      : {bindings: []};
   };
   Object.defineProperty(f.node('#manage-content'), 'innerHTML', {
     configurable: true,

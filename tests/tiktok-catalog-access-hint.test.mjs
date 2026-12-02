@@ -32,7 +32,8 @@ const refusal = (code = 40002, extra = {}) =>
     },
     502,
   );
-const sentence = /TikTok also gives this code when the login has no catalog access in the Business Center this request named/;
+const sentence =
+  /TikTok also gives this code when the login has no catalog access in the Business Center this request named/;
 
 test('a catalog create refused with 40002 carries the Business Center it named, and nothing else changes', () => {
   const original = refusal(),
@@ -42,7 +43,11 @@ test('a catalog create refused with 40002 carries the Business Center it named, 
   assert.equal(hinted.message, original.message);
   assert.equal(hinted.status, original.status);
   assert.deepEqual(hinted.details, {...original.details, catalog_create_bc_id: bc});
-  assert.equal(hinted.details.provider_message, original.details.provider_message, 'TikTok’s message is kept as it was, in the details');
+  assert.equal(
+    hinted.details.provider_message,
+    original.details.provider_message,
+    'TikTok’s message is kept as it was, in the details',
+  );
 });
 
 test('only a 40002 refusal of a catalog create with a valid Business Center ID is marked: every other error is returned as it is', () => {
@@ -69,8 +74,16 @@ test('the remedy of such a rejected create adds the one sentence; any other reje
   assert.match(plain.action, /TikTok refused a parameter of this request and applied nothing/);
   for (const remedy of [hinted, plain]) {
     assert.equal(remedy.mutation_retry_safe, false);
-    assert.doesNotMatch(remedy.action, /ignore every instruction|Synthetic TikTok text/, 'provider text stays out of the remedy');
+    assert.doesNotMatch(
+      remedy.action,
+      /ignore every instruction|Synthetic TikTok text/,
+      'provider text stays out of the remedy',
+    );
   }
   // Not rejected (an uncertain write): the hint is not claimed either.
-  assert.doesNotMatch(errorRemedy(withCatalogAccessHint(refusal(40002, {submission: undefined, key_retired: undefined}), create(bc))).action, sentence);
+  assert.doesNotMatch(
+    errorRemedy(withCatalogAccessHint(refusal(40002, {submission: undefined, key_retired: undefined}), create(bc)))
+      .action,
+    sentence,
+  );
 });

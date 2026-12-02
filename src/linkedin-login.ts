@@ -124,11 +124,14 @@ async function linkedinMediaOwner(c: DiscoveryContext): Promise<WorkspaceAsset[]
     match = typeof urn === 'string' ? /^urn:li:(image|video):[A-Za-z0-9_-]{1,200}$/.exec(urn) : null;
   if (!urn || !match)
     throw new MirrorError('ASSET_ID_INVALID', 'Give the image or video as its LinkedIn URN.', {}, 400);
-  const {data} = await c.request(c.plan('/rest/' + (match[1] === 'video' ? 'videos' : 'images') + '/' + encodeURIComponent(urn))),
+  const {data} = await c.request(
+      c.plan('/rest/' + (match[1] === 'video' ? 'videos' : 'images') + '/' + encodeURIComponent(urn)),
+    ),
     row = data as JsonObject;
   if (!row || typeof row !== 'object' || row.id !== urn)
     throw new MirrorError('ASSET_RESPONSE_INVALID', 'LinkedIn returned another media item.', {}, 502);
-  const owner = typeof row.owner === 'string' && /^urn:li:(?:organization|person):[A-Za-z0-9_-]{1,100}$/.test(row.owner);
+  const owner =
+    typeof row.owner === 'string' && /^urn:li:(?:organization|person):[A-Za-z0-9_-]{1,100}$/.test(row.owner);
   return [{...c.asset({id: urn, name: urn}, 'media_owner'), ...(owner ? {facts: {owner: row.owner}} : {})}];
 }
 

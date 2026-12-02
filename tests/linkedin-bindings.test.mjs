@@ -42,12 +42,25 @@ const acl = (organization, role = 'ADMINISTRATOR', state = 'APPROVED') => ({
   roleAssignee: 'urn:li:person:abc',
 });
 const listOf = elements => ({elements, paging: {start: 0, count: 100, total: elements.length}});
-const mediaAnswer = (urn, owner, extra = {}) => ({id: urn, ...(owner === undefined ? {} : {owner}), status: 'AVAILABLE', ...extra});
+const mediaAnswer = (urn, owner, extra = {}) => ({
+  id: urn,
+  ...(owner === undefined ? {} : {owner}),
+  status: 'AVAILABLE',
+  ...extra,
+});
 
 async function site({answer, accounts = [account, second]} = {}) {
   const store = new Store(':memory:', key),
     sent = [],
-    connection = {id: login, tenantId: 'local', gateway: 'linkedin_native_action', accounts, enabled: true, label: 'L', scopes: []};
+    connection = {
+      id: login,
+      tenantId: 'local',
+      gateway: 'linkedin_native_action',
+      accounts,
+      enabled: true,
+      label: 'L',
+      scopes: [],
+    };
   store.putConnection(admin, connection, {accessToken: token});
   const options = {
       origin,
@@ -96,16 +109,25 @@ async function site({answer, accounts = [account, second]} = {}) {
   store.db.prepare("UPDATE workspace_memberships SET role='viewer' WHERE user_id=?").run(member.id);
   store.putConnection(
     {tenantId: memberTenant, userId: member.id, role: 'admin'},
-    {...connection, tenantId: memberTenant, label: 'M', resourceBindings: [
-      {accountId: account, pathPrefix: '/rest/organizations/' + page},
-      {accountId: second, pathPrefix: '/rest/organizations/' + otherPage},
-    ]},
+    {
+      ...connection,
+      tenantId: memberTenant,
+      label: 'M',
+      resourceBindings: [
+        {accountId: account, pathPrefix: '/rest/organizations/' + page},
+        {accountId: second, pathPrefix: '/rest/organizations/' + otherPage},
+      ],
+    },
     {accessToken: 'synthetic-member-token'},
   );
-  const set = saveAccessSet(store, {tenantId: memberTenant, userId: member.id, role: 'admin'}, {
-    name: 'Client A',
-    bindings: [{gateway: 'linkedin_native_action', connection_id: login, account_id: account}],
-  });
+  const set = saveAccessSet(
+    store,
+    {tenantId: memberTenant, userId: member.id, role: 'admin'},
+    {
+      name: 'Client A',
+      bindings: [{gateway: 'linkedin_native_action', connection_id: login, account_id: account}],
+    },
+  );
   setMemberAccessSet(store, memberTenant, member.id, set.id);
   const memberSession = accountsOf.session(accountsOf.user(member.id), memberTenant),
     viewer = {Cookie: web.cookie(memberSession.id).split(';')[0], 'X-AMCP-CSRF': memberSession.csrf};
@@ -159,8 +181,16 @@ test('the Pages the login’s member may sponsor for are listed live with the lo
   try {
     const r = await s.request(route + '/centers', 'GET', undefined, s.administrator);
     assert.equal(r.status, 200, JSON.stringify(r.json));
-    assert.deepEqual(r.json, {centers: [{id: page, name: 'Organization ' + page}, {id: otherPage, name: 'Organization ' + otherPage}]});
-    assert.deepEqual(s.sent.map(x => x.path), ['/rest/organizationAcls']);
+    assert.deepEqual(r.json, {
+      centers: [
+        {id: page, name: 'Organization ' + page},
+        {id: otherPage, name: 'Organization ' + otherPage},
+      ],
+    });
+    assert.deepEqual(
+      s.sent.map(x => x.path),
+      ['/rest/organizationAcls'],
+    );
     assert.match(s.sent[0].query, /q=roleAssignee/);
     assert.match(s.sent[0].wire, new RegExp(token));
     assert.equal(s.stored().resourceBindings, undefined, 'listing grants nothing');
@@ -185,7 +215,10 @@ test('an administrator binds a listed Page, lists it, and removes it; each chang
     assert.equal(linkedinOrganizationProof(s.stored(), account, 'urn:li:organization:' + page), 'binding');
     assert.equal(linkedinOrganizationProof(s.stored(), second, 'urn:li:organization:' + page), undefined);
     // Binding the same Page again changes nothing and audits nothing more.
-    assert.equal((await s.request(route, 'PUT', {account_id: account, kind: 'page', id: page}, s.administrator)).status, 200);
+    assert.equal(
+      (await s.request(route, 'PUT', {account_id: account, kind: 'page', id: page}, s.administrator)).status,
+      200,
+    );
     assert.equal(s.stored().resourceBindings.length, 1);
     assert.equal(s.audit('linkedin_binding_bound').length, 1);
     const listed = await s.request(route, 'GET', undefined, s.administrator);
@@ -193,7 +226,10 @@ test('an administrator binds a listed Page, lists it, and removes it; each chang
     const gone = await s.request(route, 'DELETE', {account_id: account, kind: 'page', id: page}, s.administrator);
     assert.deepEqual(gone.json, {removed: true});
     assert.deepEqual(s.stored().resourceBindings, []);
-    assert.deepEqual((await s.request(route, 'DELETE', {account_id: account, kind: 'page', id: page}, s.administrator)).json, {removed: false});
+    assert.deepEqual(
+      (await s.request(route, 'DELETE', {account_id: account, kind: 'page', id: page}, s.administrator)).json,
+      {removed: false},
+    );
     const audit = [...s.audit('linkedin_binding_bound'), ...s.audit('linkedin_binding_unbound')];
     assert.equal(audit.length, 2);
     for (const e of audit) {
@@ -212,10 +248,19 @@ test('an administrator binds a listed Page, lists it, and removes it; each chang
 test('a Page the list does not show is refused, and so is one whose list could not be read: nothing is stored or audited', async () => {
   const s = await site({answer: linkedin});
   try {
-    const unlisted = await s.request(route, 'PUT', {account_id: account, kind: 'page', id: '5550000000009'}, s.administrator);
+    const unlisted = await s.request(
+      route,
+      'PUT',
+      {account_id: account, kind: 'page', id: '5550000000009'},
+      s.administrator,
+    );
     assert.equal(unlisted.status, 409);
     assertRefused(unlisted.json.error, 'LINKEDIN_PAGE_NOT_FOUND');
-    assert.deepEqual(s.sent.map(x => x.path), ['/rest/organizationAcls'], 'the list was read again just now');
+    assert.deepEqual(
+      s.sent.map(x => x.path),
+      ['/rest/organizationAcls'],
+      'the list was read again just now',
+    );
     assert.equal(s.stored().resourceBindings, undefined);
   } finally {
     await s.close();
@@ -279,7 +324,10 @@ test('a member limited to one client lists only the bindings of that client’s 
   try {
     const listed = await s.request(route, 'GET', undefined, s.viewer);
     assert.equal(listed.status, 200);
-    assert.deepEqual(listed.json.bindings.map(b => [b.account_id, b.id]), [[account, page]]);
+    assert.deepEqual(
+      listed.json.bindings.map(b => [b.account_id, b.id]),
+      [[account, page]],
+    );
     assert.doesNotMatch(JSON.stringify(listed.json), new RegExp(otherPage), 'another client’s Page is not shown');
     assert.equal((await s.request(route, 'PUT', {account_id: second, kind: 'page', id: page}, s.viewer)).status, 403);
     assert.equal(s.sent.length, 0);
@@ -297,7 +345,10 @@ test('an administrator binds media the login can read whose owner is a Page this
     assertRefused(early.json.error, 'LINKEDIN_MEDIA_OWNER_MISMATCH');
     assert.doesNotMatch(JSON.stringify(early.json), new RegExp(page), 'the owner is not named');
     assert.equal(s.stored().resourceBindings, undefined);
-    assert.equal((await s.request(route, 'PUT', {account_id: account, kind: 'page', id: page}, s.administrator)).status, 200);
+    assert.equal(
+      (await s.request(route, 'PUT', {account_id: account, kind: 'page', id: page}, s.administrator)).status,
+      200,
+    );
     const bound = await s.request(route, 'PUT', {account_id: account, kind: 'media', id: image}, s.administrator);
     assert.equal(bound.status, 200, JSON.stringify(bound.json));
     assert.deepEqual(s.stored().resourceBindings, [
@@ -326,7 +377,13 @@ test('an administrator binds media the login can read whose owner is a Page this
       })(),
       'LINKEDIN_MEDIA_BINDING_REQUIRED',
     );
-    assert.deepEqual(listLinkedinBindings(s.stored()).map(b => [b.kind, b.id]), [['page', page], ['media', image]]);
+    assert.deepEqual(
+      listLinkedinBindings(s.stored()).map(b => [b.kind, b.id]),
+      [
+        ['page', page],
+        ['media', image],
+      ],
+    );
     const gone = await s.request(route, 'DELETE', {account_id: account, kind: 'media', id: image}, s.administrator);
     assert.equal(gone.json.removed, true);
     assert.deepEqual(bindings(s), ['/rest/organizations/' + page]);
@@ -343,18 +400,30 @@ test('media is refused when LinkedIn does not show it, shows another item, names
     ['an answer that is not a media item', () => ['not', 'an', 'object'], /./],
     ['no owner', () => mediaAnswer(image, undefined), 'LINKEDIN_MEDIA_OWNER_MISMATCH'],
     ['a person owner', () => mediaAnswer(image, 'urn:li:person:abc'), 'LINKEDIN_MEDIA_OWNER_MISMATCH'],
-    ['an owner of another shape', () => mediaAnswer(image, 'urn:li:sponsoredAccount:123'), 'LINKEDIN_MEDIA_OWNER_MISMATCH'],
-    ['an organization of another client', () => mediaAnswer(image, 'urn:li:organization:5550000000099'), 'LINKEDIN_MEDIA_OWNER_MISMATCH'],
+    [
+      'an owner of another shape',
+      () => mediaAnswer(image, 'urn:li:sponsoredAccount:123'),
+      'LINKEDIN_MEDIA_OWNER_MISMATCH',
+    ],
+    [
+      'an organization of another client',
+      () => mediaAnswer(image, 'urn:li:organization:5550000000099'),
+      'LINKEDIN_MEDIA_OWNER_MISMATCH',
+    ],
   ];
   for (const [label, answerMedia, expected] of cases) {
     const s = await site({answer: path => (path === '/rest/images/' + image ? answerMedia() : linkedin(path))});
     try {
       // The Page owning it is bound, so only the media's own answer can decide.
-      assert.equal((await s.request(route, 'PUT', {account_id: account, kind: 'page', id: page}, s.administrator)).status, 200);
+      assert.equal(
+        (await s.request(route, 'PUT', {account_id: account, kind: 'page', id: page}, s.administrator)).status,
+        200,
+      );
       const r = await s.request(route, 'PUT', {account_id: account, kind: 'media', id: image}, s.administrator);
       assert.ok(r.status >= 400, label + ': ' + JSON.stringify(r.json));
       if (typeof expected === 'string') assertRefused(r.json.error, expected);
-      else assert.ok(r.json.error?.code && r.json.error.code !== 'INTERNAL_ERROR', label + ': ' + JSON.stringify(r.json));
+      else
+        assert.ok(r.json.error?.code && r.json.error.code !== 'INTERNAL_ERROR', label + ': ' + JSON.stringify(r.json));
       assert.deepEqual(bindings(s), ['/rest/organizations/' + page], label);
       assert.equal(s.audit('linkedin_binding_bound').length, 1, label + ': only the Page was audited');
     } finally {
@@ -414,20 +483,33 @@ test('a Page bind is refused for an actor limited to some clients, at the hook, 
     };
     await assert.rejects(
       async () =>
-        linkedinBindingHooks.bind(s.store, {userId: 'u', accessSetId: 'set-1'}, s.stored(), {account_id: account, kind: 'page', id: page}, live),
+        linkedinBindingHooks.bind(
+          s.store,
+          {userId: 'u', accessSetId: 'set-1'},
+          s.stored(),
+          {account_id: account, kind: 'page', id: page},
+          live,
+        ),
       e => assertRefused(e, 'FORBIDDEN'),
     );
     assert.equal(reads, 0);
     // Without a reader of LinkedIn there is nothing to prove a bind by: refused, never trusted.
     await assert.rejects(
-      async () => linkedinBindingHooks.bind(s.store, {userId: 'u'}, s.stored(), {account_id: account, kind: 'page', id: page}),
+      async () =>
+        linkedinBindingHooks.bind(s.store, {userId: 'u'}, s.stored(), {account_id: account, kind: 'page', id: page}),
       e => assertRefused(e, 'PROVIDER_SETUP_REQUIRED'),
     );
     assert.equal(s.stored().resourceBindings, undefined);
     // A hook that is asked to bind for another provider's login refuses.
     await assert.rejects(
       async () =>
-        linkedinBindingHooks.bind(s.store, {userId: 'u'}, {...s.stored(), gateway: 'meta_native_action'}, {account_id: account, kind: 'page', id: page}, live),
+        linkedinBindingHooks.bind(
+          s.store,
+          {userId: 'u'},
+          {...s.stored(), gateway: 'meta_native_action'},
+          {account_id: account, kind: 'page', id: page},
+          live,
+        ),
       e => assertRefused(e, 'INVALID_ARGUMENT'),
     );
   } finally {
@@ -443,25 +525,51 @@ test('the bindings survive a sync and a selection, and one of an account that le
           {account: 'urn:li:sponsoredAccount:' + account, role: 'VIEWER'},
           {account: 'urn:li:sponsoredAccount:' + second, role: 'VIEWER'},
         ]);
-      if (path === '/rest/adAccounts/' + account) return {id: Number(account), name: 'First', currency: 'USD', status: 'ACTIVE'};
-      if (path === '/rest/adAccounts/' + second) return {id: Number(second), name: 'Second', currency: 'USD', status: 'ACTIVE'};
+      if (path === '/rest/adAccounts/' + account)
+        return {id: Number(account), name: 'First', currency: 'USD', status: 'ACTIVE'};
+      if (path === '/rest/adAccounts/' + second)
+        return {id: Number(second), name: 'Second', currency: 'USD', status: 'ACTIVE'};
       return linkedin(path);
     },
   });
   try {
-    for (const [a, id] of [[account, page], [second, otherPage]])
+    for (const [a, id] of [
+      [account, page],
+      [second, otherPage],
+    ])
       assert.equal((await s.request(route, 'PUT', {account_id: a, kind: 'page', id}, s.administrator)).status, 200);
     const before = JSON.stringify(s.stored().resourceBindings);
-    const synced = await s.request('/api/connections/' + login + '/sync', 'POST', {kinds: ['ad_accounts']}, s.administrator);
+    const synced = await s.request(
+      '/api/connections/' + login + '/sync',
+      'POST',
+      {kinds: ['ad_accounts']},
+      s.administrator,
+    );
     assert.equal(synced.status, 200, JSON.stringify(synced.json).slice(0, 400));
-    assert.equal(JSON.stringify(s.stored().resourceBindings), before, 'the sync rewrote the record and kept the bindings');
+    assert.equal(
+      JSON.stringify(s.stored().resourceBindings),
+      before,
+      'the sync rewrote the record and kept the bindings',
+    );
     // The account that leaves the selection takes its bindings with it, and the selection is not refused for them.
-    const only = await s.request('/api/connections/' + login + '/assets', 'PATCH', {selected: ['ad_accounts:' + second]}, s.administrator);
+    const only = await s.request(
+      '/api/connections/' + login + '/assets',
+      'PATCH',
+      {selected: ['ad_accounts:' + second]},
+      s.administrator,
+    );
     assert.equal(only.status, 200, JSON.stringify(only.json).slice(0, 400));
     assert.deepEqual(s.stored().accounts, [second]);
-    assert.deepEqual(s.stored().resourceBindings, [{accountId: second, pathPrefix: '/rest/organizations/' + otherPage}]);
+    assert.deepEqual(s.stored().resourceBindings, [
+      {accountId: second, pathPrefix: '/rest/organizations/' + otherPage},
+    ]);
     // It does not come back when the account does: a stale trust statement is not revived.
-    const both = await s.request('/api/connections/' + login + '/assets', 'PATCH', {selected: ['ad_accounts:' + account, 'ad_accounts:' + second]}, s.administrator);
+    const both = await s.request(
+      '/api/connections/' + login + '/assets',
+      'PATCH',
+      {selected: ['ad_accounts:' + account, 'ad_accounts:' + second]},
+      s.administrator,
+    );
     assert.equal(both.status, 200, JSON.stringify(both.json).slice(0, 400));
     assert.deepEqual(bindings(s), ['/rest/organizations/' + otherPage]);
   } finally {
@@ -472,7 +580,11 @@ test('the bindings survive a sync and a selection, and one of an account that le
 test('a LinkedIn write still resolves what it did before: the binding panel declares no resolve and the automatic fallback is untouched', () => {
   const hooks = providerHooks('linkedin_native_action');
   assert.equal(hooks.resourceBindings, linkedinBindingHooks);
-  assert.equal(hooks.resourceBindings.resolve, undefined, 'write-review asks `resourceBindings?.resolve ?? automatic?.resolve`');
+  assert.equal(
+    hooks.resourceBindings.resolve,
+    undefined,
+    'write-review asks `resourceBindings?.resolve ?? automatic?.resolve`',
+  );
   assert.equal(hooks.automatic, undefined, 'LinkedIn has no automatic hook to lose');
   assert.equal(hooks.resourceBindings.panel, 'exact_paths');
   // TikTok keeps its own panel and its own resolve.

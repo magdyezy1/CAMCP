@@ -39,7 +39,8 @@ export const resourceBindingRoutes: WebsiteRoutes = ({
         c = actorConnection(s.actor, String(req.params.id)),
         centers = hooksOf(c).centers;
       if (s.actor.role !== 'admin' || !centers)
-        throw new MirrorError('FORBIDDEN', 'Only an administrator lists the Business Centers of a login.', {}, 403);      const group = await discovery.list(connection(s.actor.tenantId, c.id), centers.kind, () => {
+        throw new MirrorError('FORBIDDEN', 'Only an administrator lists the Business Centers of a login.', {}, 403);
+      const group = await discovery.list(connection(s.actor.tenantId, c.id), centers.kind, () => {
         web.requireSession(req);
       });
       res.setHeader('Cache-Control', 'no-store');
