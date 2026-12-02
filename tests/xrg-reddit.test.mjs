@@ -294,7 +294,7 @@ test('no pixel, a list never read and a list that did not finish each say what R
       [attachedGroup('pixels', [pixelRow(foreignPixel, other)])],
       /Reddit lists no conversion pixel for this ad account \(its pixel list\)/,
     ],
-    ['never read', [], /AMCP has not read this account’s Reddit pixel list yet\. Sync the login in Connections, then try again\./],
+    ['never read', [], /AMCP has not read this account’s Reddit pixel list yet\. Sync the login in Connections, then try again(?:\.|: [\w.]+\.)$/],
     [
       'unfinished',
       [
@@ -578,7 +578,7 @@ test('several profiles are a choice of only the ad account’s own, before anyth
 test('no profile and a list never read say so under the compiler’s own code; a post whose attached profile Reddit no longer lists is refused', async () => {
   for (const [groups, message] of [
     [[attachedGroup('profiles', [profileRow(foreignProfile, other)])], /Reddit lists no profile for this ad account \(its profile list\)/],
-    [[], /AMCP has not read this account’s Reddit profile list yet\. Sync the login in Connections, then try again\./],
+    [[], /AMCP has not read this account’s Reddit profile list yet\. Sync the login in Connections, then try again(?:\.|: [\w.]+\.)$/],
   ]) {
     const f = fixture({groups, accounts: [mine, other]});
     try {

@@ -286,7 +286,7 @@ test('no instrument that can fund, a list never read and a list that did not fin
       [attachedGroup('funding_instruments', [fundingRow('fi3', mine, 'false'), fundingRow(foreignInstrument, other)])],
       /X lists no funding instrument that can fund a campaign for this ad account \(its funding instrument list/,
     ],
-    ['never read', [], /AMCP has not read this account’s X funding instrument list yet\. Sync the login in Connections, then try again\./],
+    ['never read', [], /AMCP has not read this account’s X funding instrument list yet\. Sync the login in Connections, then try again(?:\.|: [\w.]+\.)$/],
     [
       'unfinished',
       [
@@ -313,7 +313,8 @@ test('no instrument that can fund, a list never read and a list that did not fin
 });
 
 test('an instrument that was attached and that X no longer lets fund is refused when the review reads it, and again at execute', async () => {
-  const gone = fixture({groups: [attachedGroup('funding_instruments', [fundingRow('fi_gone', mine)])]});
+  // An X ID is letters and digits: `figone` passes the format check, so the review's own read of it is what refuses.
+  const gone = fixture({groups: [attachedGroup('funding_instruments', [fundingRow('figone', mine)])]});
   try {
     assertRefused(await gone.prepare('campaigns', [campaignOp()]), 'STATE_NOT_FOUND', {writes: gone.writes});
   } finally {
@@ -500,7 +501,7 @@ test('a user the request names is never changed; several FULL users are a choice
     storeAttachments(x.store, 'xrg-x-catalog', 'x', []);
     assertRefused(await catalogCreate(x, {name: 'Never read'}), 'INVALID_X_CATALOG', {
       writes: x.writes,
-      message: /AMCP has not read this account’s X promotable user list yet\. Sync the login in Connections, then try again\./,
+      message: /AMCP has not read this account’s X promotable user list yet\. Sync the login in Connections, then try again(?:\.|: [\w.]+\.)$/,
     });
   } finally {
     x.store.close();

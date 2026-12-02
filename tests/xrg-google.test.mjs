@@ -235,7 +235,7 @@ test('no accepted link, a list never read and a list that did not finish say wha
     [
       'never read',
       [],
-      /AMCP has not read this account’s Merchant Center link list yet\. Sync the login in Connections, then try again\./,
+      /AMCP has not read this account’s Merchant Center link list yet\. Sync the login in Connections, then try again(?:\.|: [\w.]+\.)$/,
     ],
     [
       'unfinished',
