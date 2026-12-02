@@ -50,7 +50,8 @@ test('every new kind is declared by its platform, once', () => {
   ]);
   assert.deepEqual(kinds.microsoft.slice(1), ['uet_tags', 'conversion_goals']);
   assert.deepEqual(kinds.linkedin.slice(1), ['organizations', 'insight_tags', 'conversion_rules', 'lead_forms']);
-  assert.deepEqual(kinds.reddit.slice(1), ['pixels', 'profiles', 'apps', 'lead_forms']);
+  // r25-auto-xrg: each ad account's funding instruments are attached too (kind `funding_instruments`, last; tests/xrg-attached-kinds.test.mjs).
+  assert.deepEqual(kinds.reddit.slice(1), ['pixels', 'profiles', 'apps', 'lead_forms', 'funding_instruments']);
   assert.deepEqual(kinds.apple.slice(1), ['apps']);
   assert.deepEqual(kinds.dv360.slice(1), ['channels', 'floodlight_groups', 'floodlight_activities']);
   for (const p of platforms) assert.equal(new Set(p.assetKinds).size, p.assetKinds.length, p.id);

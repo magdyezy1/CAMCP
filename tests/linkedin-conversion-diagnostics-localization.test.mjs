@@ -127,9 +127,12 @@ test('LinkedIn conversion failure selector owns only exact source helpers and li
   // Package r25-auto-meta-snap (2026-12-01) adds one remedy to Meta's own table (src/meta-remedies.ts): the one rule of the four META_*_CHOICE_REQUIRED refusals, as tests/shared-recovery-localization.test.mjs counts it. The package moved that pin and left this one; gate 17 (r25-frictions-batch-17) found it. Measured with this test's own inspector: 222 + 1 = 223 in all, 221 + 1 = 222 without the inventory hint.
   // Package r25-auto-tiktok (2026-12-02) adds one remedy to TikTok's own table (src/tiktok-remedies.ts): the one rule of the four TIKTOK_*_CHOICE_REQUIRED refusals, as
   // tests/shared-recovery-localization.test.mjs counts it. Measured with this test's own inspector: 223 + 1 = 224 in all, 222 + 1 = 223 without the inventory hint.
-  assert.equal(hints.size, 224);
+  // Package r25-auto-xrg (2026-12-02) adds one remedy to each of three provider tables (src/reddit-remedies.ts, src/x-remedies.ts, src/google-remedies.ts): the one rule of the
+  // choice refusals of each (REDDIT_PROFILE_*, REDDIT_PIXEL_*, REDDIT_FUNDING_INSTRUMENT_*; X_FUNDING_INSTRUMENT_*, X_PROMOTABLE_USER_*, X_WEBSITE_TAG_*; GOOGLE_MERCHANT_CENTER_*
+  // _CHOICE_REQUIRED), as tests/shared-recovery-localization.test.mjs counts it. Measured with this test's own inspector: 224 + 3 = 227 in all, 223 + 3 = 226 without the inventory hint.
+  assert.equal(hints.size, 227);
   assert.ok(hints.has(inventoryHint));
-  assert.equal([...hints].filter(hint => hint !== inventoryHint).length, 223);
+  assert.equal([...hints].filter(hint => hint !== inventoryHint).length, 226);
 });
 test('the source holds exactly 26 LinkedIn authored conversion failures', () => {
   const failures = inspectMeasurementFailures(source, file);
