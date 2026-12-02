@@ -1214,6 +1214,14 @@ item, are a failure that is never resubmitted. `amcp_campaign verify` reads each
 sets and times as instants; a field X does not return leaves the check inconclusive.
 `INVALID_X_ENTITY_BATCH` names the item and field to correct.
 
+A campaign `Create` that leaves out `funding_instrument_id` is not asked for it: the login attaches each account's funding instruments (the Funding
+instruments tab keeps only an ID, its type, its currency and whether it can fund, never a description, limit or amount), and AMCP fills the one that
+can fund; the review's `found_automatically` says so, and its own read of the instrument stays the proof, at prepare and at execute. Several are
+`X_FUNDING_INSTRUMENT_CHOICE_REQUIRED` (only those candidates, one ready call each that sends the whole batch, none that chooses); none, or a list
+AMCP has not read, says what X lacks. A line item `Create` whose `goal` is `WEBSITE_CONVERSIONS` and that leaves out `primary_web_event_tag` takes the
+one website tag X lists, after X's list, read just now, names it (several: `X_WEBSITE_TAG_CHOICE_REQUIRED`; none or unread: the request goes as it was,
+since X decides). A value you give is never changed. `advertiser_user_id` is never filled: it is optional and says whose ad it is.
+
 Reference: [Campaign Management](https://docs.x.com/x-ads-api/campaign-management/reference)
 (batch campaigns and line items and the single create, update and delete parameters), checked
 2026-09-28; the Update and Delete item IDs follow X's Python Ads SDK (`Batch.batch_save`).
@@ -1228,7 +1236,9 @@ of anyone else is `STATE_TARGET_MISMATCH`. All four families go through `amcp_wr
 prepare → execute` and `amcp_campaign verify`.
 
 - **Catalogs** (`x_product_catalogs`): `x_product_catalogs_post` with `payload: {name, user_id}`
-  (the promotable user's ID as a string; a user who already has one is `CONFIGURATION_EXISTS`),
+  (the promotable user's ID as a string, which is the `user_id` of its row in X's promotable user list, not the row's own `id`; leave it out and
+  AMCP uses the one FULL promotable user the login attached for the account, several being `X_PROMOTABLE_USER_CHOICE_REQUIRED`, and the review's
+  read of the account's FULL users proves it; a user who already has one is `CONFIGURATION_EXISTS`),
   `x_product_catalogs_product_catalog_id_put` with `payload: {name}`, and
   `x_product_catalogs_product_catalog_id_delete` ("a permanent deletion"). X does not say what
   deleting a catalog does to its contents, so only an empty catalog is deleted: products, product
