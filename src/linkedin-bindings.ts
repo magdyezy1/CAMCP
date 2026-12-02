@@ -164,11 +164,10 @@ export const linkedinBindingHooks: ResourceBindingHooks = {
       if (!linkedinOrganizationProof(connection, b.account, owner as string, store))
         refuse(
           'LINKEDIN_MEDIA_OWNER_MISMATCH',
-          'This media is owned by organization ' +
-            String(owner).split(':').at(-1) +
-            ', which is neither the organization the record of ad account ' +
+          // The owner is not named: it is another organization's, and a refusal never lists what the account may not use.
+          'The owner of this media is neither the organization the record of ad account ' +
             b.account +
-            ' names nor a Page bound to it, so AMCP does not bind the media. Bind that Page to the account first.',
+            ' names nor a Page bound to it, so AMCP does not bind the media. Bind the owning Page to the account first, if it may use it.',
           409,
           {account_id: b.account},
         );

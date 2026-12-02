@@ -284,6 +284,166 @@ test('r25-catalog-live-fixes finding 7: the administrator loads the login’s Bu
   assert.doesNotMatch(manage(g, []), /data-load-centers/);
 });
 
+// r25-bind-panel: LinkedIn's Pages and media. The server names the panel (`resourceBindings: 'exact_paths'`); the Page is picked from the login's own list,
+// and the media URN is the one thing typed, because LinkedIn lists no account's media.
+const linkedinPlatform = () => ({
+  id: 'linkedin',
+  name: 'LinkedIn',
+  kind: 'Advertising',
+  configured: true,
+  accountRead: true,
+  selectionKind: 'ad_accounts',
+  selectableKinds: ['ad_accounts'],
+  assetKinds: ['ad_accounts'],
+  gateway: 'linkedin_native_action',
+  connections: [
+    {
+      id: 'login-001',
+      name: 'LinkedIn login',
+      identity: null,
+      gateway: 'linkedin_native_action',
+      enabled: true,
+      isDefault: true,
+      accounts: ['123', '456'],
+      writeAccounts: [],
+      defaultWriteAccess: false,
+      resourceBindings: 'exact_paths',
+      selected: ['ad_accounts:123', 'ad_accounts:456'],
+      groups: [
+        {
+          kind: 'ad_accounts',
+          complete: true,
+          assets: [
+            {id: '123', name: 'First account'},
+            {id: '456', name: 'Second account'},
+          ],
+        },
+      ],
+      credentialHealth: {state: 'healthy'},
+    },
+  ],
+});
+const pathRows = [
+  {account_id: '123', kind: 'page', id: '5550000000001', origin: 'administrator'},
+  {account_id: '456', kind: 'media', id: 'urn:li:image:C4E22AA0000000001', origin: 'administrator'},
+];
+
+test('r25-bind-panel: the LinkedIn panel lists Pages and media, offers a Page picker and one typed field with its reason, and the TikTok panel does not appear', () => {
+  const f = fixture(),
+    html = manage(f, pathRows, linkedinPlatform());
+  assert.match(html, /Pages and media access/);
+  assert.doesNotMatch(html, /Business Center and catalog access/);
+  assert.match(html, /data-remove-path-binding="123\|page\|5550000000001"/);
+  assert.match(html, /data-remove-path-binding="456\|media\|urn:li:image:C4E22AA0000000001"/);
+  assert.match(html, /First account/);
+  assert.match(html, /<select id="binding-account">/);
+  assert.match(html, /data-load-centers/);
+  assert.match(html, /id="binding-media"/);
+  // The panel says why the media URN is typed.
+  assert.match(html, /LinkedIn lists no ad account’s existing images or videos, so this is the one place where you type something/);
+  assert.doesNotMatch(html, /id="binding-bc"|id="binding-catalog"|data-save-binding/);
+  // The TikTok login still gets its own panel from `true`.
+  assert.match(manage(fixture(), []), /Business Center and catalog access/);
+});
+
+test('r25-bind-panel: a member who is not an administrator sees the LinkedIn bindings without a way to bind or remove', () => {
+  const g = fixture();
+  g.run("session.administrator=false;session.workspaceRole='operator'");
+  const html = manage(g, pathRows, linkedinPlatform());
+  assert.match(html, /5550000000001/);
+  assert.doesNotMatch(html, /data-remove-path-binding|data-bind-media|data-load-centers|binding-account/);
+  assert.match(manage(fixture(), null, linkedinPlatform()), /The bindings could not be loaded/);
+  assert.match(manage(fixture(), [], linkedinPlatform()), /Nothing is bound yet/);
+});
+
+test('r25-bind-panel: Show my Pages lists the login’s Pages without binding, and a Page button binds exactly that Page to the chosen ad account', async () => {
+  const f = fixture();
+  manage(f, [], linkedinPlatform());
+  f.context.api = async (url, args) => {
+    f.calls.push({url, method: args?.method, body: args?.body ? JSON.parse(args.body) : undefined});
+    return url.endsWith('/centers') ? {centers: [{id: '5550000000001', name: 'Organization 5550000000001'}]} : {bindings: []};
+  };
+  Object.defineProperty(f.node('#manage-content'), 'innerHTML', {
+    configurable: true,
+    get: () => f.drawn ?? '',
+    set(v) {
+      f.drawn = v;
+      for (const id of ['#binding-account', '#binding-media']) f.node(id).value = '';
+    },
+  });
+  f.node('#binding-account').value = '456';
+  f.node('#binding-media').value = 'urn:li:image:ABC';
+  await f.click({loadCenters: '1'});
+  assert.equal(f.calls.at(-1).url, '/api/connections/login-001/resource-bindings/centers');
+  assert.equal(f.node('#binding-account').value, '456', 'what was chosen and typed before stays');
+  assert.equal(f.node('#binding-media').value, 'urn:li:image:ABC');
+  const html = f.node('#manage-content').innerHTML;
+  assert.match(html, /data-bind-page="5550000000001"/);
+  assert.match(html, /aria-label="Bind Organization 5550000000001 to the ad account chosen above"/);
+  assert.equal(f.calls.filter(c => c.method === 'PUT').length, 0, 'listing binds nothing');
+  await f.click({bindPage: '5550000000001'});
+  assert.deepEqual(
+    f.calls.find(c => c.method === 'PUT'),
+    {
+      url: '/api/connections/login-001/resource-bindings',
+      method: 'PUT',
+      body: {account_id: '456', kind: 'page', id: '5550000000001'},
+    },
+  );
+});
+
+test('r25-bind-panel: a failed or empty Page list says so in a status message', async () => {
+  for (const [answer, text] of [
+    [null, /The Pages could not be listed/],
+    [[], /holds no approved role on a Page that can sponsor content/],
+  ]) {
+    const f = fixture();
+    manage(f, [], linkedinPlatform());
+    f.context.api = async () => {
+      if (answer === null) throw new Error('synthetic');
+      return {centers: answer};
+    };
+    await f.click({loadCenters: '1'});
+    const html = f.node('#manage-content').innerHTML;
+    assert.match(html, text);
+    assert.match(html, /role="status"/);
+  }
+});
+
+test('r25-bind-panel: Bind media sends the typed URN and the chosen ad account; an empty field is not sent; Remove asks first and sends the exact binding', async () => {
+  const f = fixture();
+  manage(f, pathRows, linkedinPlatform());
+  f.node('#binding-account').value = '123';
+  f.node('#binding-media').value = '   ';
+  await f.click({bindMedia: '1'});
+  assert.equal(f.calls.length, 0);
+  f.node('#binding-media').value = ' urn:li:video:D5Z33BB0000000002 ';
+  await f.click({bindMedia: '1'});
+  assert.deepEqual(
+    f.calls.find(c => c.method === 'PUT'),
+    {
+      url: '/api/connections/login-001/resource-bindings',
+      method: 'PUT',
+      body: {account_id: '123', kind: 'media', id: 'urn:li:video:D5Z33BB0000000002'},
+    },
+  );
+  f.calls.length = 0;
+  f.context.confirmAnswer = false;
+  await f.click({removePathBinding: '456|media|urn:li:image:C4E22AA0000000001'});
+  assert.equal(f.calls.length, 0);
+  assert.equal(f.confirmations.length, 1);
+  f.context.confirmAnswer = true;
+  await f.click({removePathBinding: '456|media|urn:li:image:C4E22AA0000000001'});
+  assert.deepEqual(
+    f.calls.find(c => c.method === 'DELETE'),
+    {
+      url: '/api/connections/login-001/resource-bindings',
+      method: 'DELETE',
+      body: {account_id: '456', kind: 'media', id: 'urn:li:image:C4E22AA0000000001'},
+    },
+  );
+});
+
 test('r25-catalog-live-fixes finding 8: a real owner (administrator false, workspace role owner) sees the binding form and the Business Center picker; a viewer does not', () => {
   const owner = fixture();
   owner.run("session.administrator=false;session.workspaceRole='owner'");

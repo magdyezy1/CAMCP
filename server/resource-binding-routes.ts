@@ -7,8 +7,9 @@ import {handler, type WebsiteRoutes} from './website-site.js';
 /**
  * What an administrator binds to a login beyond its advertisers (r25-m4b-catalogs, stage A; QUESTIONS L5): the exact
  * Business Center, or the exact Business Center and catalog, of a login whose provider declares resource bindings (its
- * hooks; TikTok's, src/tiktok-catalog-scope.ts). A binding is audited with ids only, needs recent proof of identity as every
- * grant does (SEC-06), and removing one always works.
+ * hooks; TikTok's, src/tiktok-catalog-scope.ts; and, since r25-bind-panel, LinkedIn's Pages and media, src/linkedin-bindings.ts, whose bind
+ * reads LinkedIn first through `live`). A binding is audited with ids only, needs recent proof of identity as every
+ * grant does (SEC-06), and removing one always works. Only an administrator binds, and an administrator is never limited to a client set.
  */
 export const resourceBindingRoutes: WebsiteRoutes = ({
   router,
@@ -38,17 +39,7 @@ export const resourceBindingRoutes: WebsiteRoutes = ({
         c = actorConnection(s.actor, String(req.params.id)),
         centers = hooksOf(c).centers;
       if (s.actor.role !== 'admin' || !centers)
-        throw new MirrorError('FORBIDDEN', 'Only an administrator lists the Business Centers of a login.', {}, 403);
-      // A login-wide list with no account to follow is not shown to a member limited to some clients (r25-bind-panel, the visibility
-      // rule of r25-auto): LinkedIn's Pages are the member's, not one client's.
-      if (s.actor.accessSetId !== undefined)
-        throw new MirrorError(
-          'FORBIDDEN',
-          'A member limited to some clients does not list what the whole login can see.',
-          {},
-          403,
-        );
-      const group = await discovery.list(connection(s.actor.tenantId, c.id), centers.kind, () => {
+        throw new MirrorError('FORBIDDEN', 'Only an administrator lists the Business Centers of a login.', {}, 403);      const group = await discovery.list(connection(s.actor.tenantId, c.id), centers.kind, () => {
         web.requireSession(req);
       });
       res.setHeader('Cache-Control', 'no-store');
