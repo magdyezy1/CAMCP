@@ -57,7 +57,8 @@ test('sandbox runner follows AMCP prepare/execute/verify and retains completed r
         depends_on: [],
         arguments: {
           action: 'x_accounts_account_id_campaigns_post',
-          payload: {name: 'Synthetic sandbox campaign', entity_status: 'PAUSED'},
+          // r25-auto-finish (item 6): a campaign create names its funding instrument, which the review reads (below) like a batch's.
+          payload: {name: 'Synthetic sandbox campaign', entity_status: 'PAUSED', funding_instrument_id: 'fi1'},
         },
       },
     ],
@@ -73,7 +74,13 @@ test('sandbox runner follows AMCP prepare/execute/verify and retains completed r
       record = {id: 'campaign1', ...Object.fromEntries(new URLSearchParams(String(init.body)))};
       return Response.json({data: record});
     }
-    return Response.json({data: url.pathname.endsWith('/test123') ? {id: 'test123', name: 'Sandbox'} : record});
+    return Response.json({
+      data: url.pathname.endsWith('/test123')
+        ? {id: 'test123', name: 'Sandbox'}
+        : url.pathname.endsWith('/funding_instruments/fi1')
+          ? {id: 'fi1', account_id: 'test123', entity_status: 'ACTIVE', able_to_fund: true}
+          : record,
+    });
   };
   try {
     assert.equal((await runSandbox(config, store, credentials, 'run-1', 'a'.repeat(64), fetcher)).status, 'verified');

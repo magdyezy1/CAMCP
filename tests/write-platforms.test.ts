@@ -175,7 +175,11 @@ const cases: {
   {
     gateway: 'x_ads',
     label: 'create',
-    args: {action: 'x_accounts_account_id_campaigns_post', payload: {name: 'Draft', entity_status: 'PAUSED'}},
+    // r25-auto-finish (item 6): a campaign create names its funding instrument, which the review reads (the account's, able to fund) like a batch's.
+    args: {
+      action: 'x_accounts_account_id_campaigns_post',
+      payload: {name: 'Draft', entity_status: 'PAUSED', funding_instrument_id: 'fi1'},
+    },
     response: {data: {id: '111'}},
   },
   {
@@ -287,7 +291,16 @@ for (const c of cases)
               ? {results: [{customer: {id: '123', currencyCode: 'USD', timeZone: 'UTC'}}]}
               : {results: [{campaign: {resourceName: 'customers/123/campaigns/111', name: 'Draft', status: 'PAUSED'}}]};
           if (c.gateway === 'linkedin') d = {id: Number(id), name: 'Draft', status: 'PAUSED'};
-          if (c.gateway === 'x_ads') d = {data: {id, name: 'Draft', entity_status: 'PAUSED'}};
+          if (c.gateway === 'x_ads')
+            d = {
+              data: {
+                id,
+                name: 'Draft',
+                entity_status: 'PAUSED',
+                // The funding instrument of the create (item 6): X's read of it says it is the account's and can fund.
+                ...(p.includes('/funding_instruments/') ? {account_id: '123', able_to_fund: true} : {}),
+              },
+            };
           if (c.gateway === 'dv360')
             d = p.endsWith('/123')
               ? {advertiserId: '123', displayName: 'Account'}
