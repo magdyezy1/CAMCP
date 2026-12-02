@@ -87,7 +87,12 @@ test('the guard refusal of every provider that gives no ownership read gets the 
         if (error.details.next_call || error.details.ownership_reads?.length) continue;
         const envelope = errorResult(error, 'request-2', 0).error;
         // The guard's own message says to read the account-scoped collection: the step must not say the opposite.
-        assert.match(envelope.message, /Read its account-scoped collection first/, adapter.id);
+        // (r25-auto-finish, row 44: the sentence names the one path left, the deployment operator's binding, and the command that makes it.)
+        assert.match(
+          envelope.message,
+          /Read its account-scoped collection first\. If no list of the account shows it, only the deployment operator can add an exact resource binding for it \(npm run admin -- provision\)\.$/,
+          adapter.id,
+        );
         assert.equal(envelope.next_action, neutral, adapter.id);
         assert.ok(!envelope.next_action.includes(gateway), adapter.id + ': the step names no provider');
         reached.push(adapter.id);

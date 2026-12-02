@@ -148,6 +148,13 @@ test('a lead form is never filled, not even the only one: the brief is refused w
       JSON.stringify([r.error.message, r.error.remedy, r.error.next_action]),
       /Ignore|instructions|Spring/,
     );
+    // The remedy of the code (src/linkedin-remedies.ts) says nothing was sent and that the person chooses, even when the account has one; it is the next action.
+    assert.equal(r.error.remedy.category, 'request');
+    assert.match(
+      r.error.remedy.action,
+      /^Nothing was sent\. A lead form decides what the ad is, so AMCP never chooses one for the user, not even when the ad account has only one\. Ask the user which form to use, from details\.candidates only/,
+    );
+    assert.equal(r.error.next_action, r.error.remedy.action);
     assert.equal(r.error.details.next_call, undefined);
     assert.equal(r.error.next_call, undefined);
     assert.ok(!JSON.stringify(r).includes(FB) && !JSON.stringify(r).includes('Another client'));
