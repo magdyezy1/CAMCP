@@ -977,7 +977,7 @@ export class Store {
   /**
    * At a claim, a review's frozen copy is kept for its transfer window (MED-01 Stage D), so a qualified resume can
    * continue after the five-minute confirmation window. The caller caps `until` at a website upload's absolute deadline;
-   * the cleanup timer caps it again. Uploaded originals (`src-â€¦`) never use this.
+   * the cleanup timer caps it again. Uploaded originals (`src-…`) never use this.
    */
   holdStagedTransfer(tenant: string, id: string, until: number) {
     if (!Number.isSafeInteger(until) || until <= Date.now() || id.startsWith('src-'))
@@ -1186,7 +1186,7 @@ export class Store {
   /**
    * Reserves one review slot. A review prepared one file at a time counts a whole media limit, as it always did (two per
    * workspace, eight in all). A batch member (`sized`, its expected size) counts its own size, so the same byte budget
-   * holds up to ten small files (r25-media-frictions F4, owner 2026-11-30). A crop preview (id `var-â€¦`) takes its own small
+   * holds up to ten small files (r25-media-frictions F4, owner 2026-11-30). A crop preview (id `var-…`) takes its own small
    * pool instead, so previews never hold the slots an upload needs.
    */
   reserveMedia(tenant: string, id: string, expiresAt: number, sized?: {bytes: number}) {
@@ -2337,9 +2337,7 @@ export class Store {
    * login revision, so a concurrent token refresh is neither overwritten nor reported as a login change.
    */
   updateConnection(actor: Actor, connection: Connection): void {
-    // A binding of an account that left the selection goes with it (r25-bind-panel): the shape check below refuses a binding of an unselected
-    // account, which would make every later change of the selection fail, and a stale trust statement must not come back with the account.
-    const dropped = (connection.resourceBindings ?? []).filter(b => !connection.accounts.includes(b.accountId));
+    const dropped = this.droppedBindings(connection);
     if (dropped.length)
       connection = {
         ...connection,
@@ -2367,15 +2365,63 @@ export class Store {
         .prepare('DELETE FROM resource_ownership WHERE tenant_id=? AND connection_id=?')
         .run(connection.tenantId, connection.id);
       this.invalidateReadiness(connection.tenantId, connection.id);
-      // What was dropped is recorded with IDs only (the account and the exact path of each binding), as a bind and an unbind are.
-      if (dropped.length)
-        this.appendAudit(connection.tenantId, randomUUID(), {
-          event: 'resource_bindings_dropped',
-          connection_id: connection.id,
-          bindings: dropped.map(b => ({account_id: b.accountId, path_prefix: b.pathPrefix})),
-          actor: actor.userId,
-          vendor_writes: 0,
-        });
+      this.auditDroppedBindings(connection, dropped, actor.userId);
+    });
+  }
+  /**
+   * The bindings of a record whose account is not (or no longer) one of its selected accounts (r25-bind-panel): a selection or a sync that
+   * removes an account takes its bindings with it, as the shape check below would otherwise refuse the whole change, and a stale trust
+   * statement must not come back with the account.
+   */
+  private droppedBindings(connection: Connection) {
+    return (connection.resourceBindings ?? []).filter(b => !connection.accounts.includes(b.accountId));
+  }
+  /** What was dropped is recorded with IDs only (the account and the exact path of each binding), as a bind and an unbind are. */
+  private auditDroppedBindings(
+    connection: Connection,
+    dropped: {accountId: string; pathPrefix: string}[],
+    actor: string,
+  ) {
+    if (dropped.length)
+      this.appendAudit(connection.tenantId, randomUUID(), {
+        event: 'resource_bindings_dropped',
+        connection_id: connection.id,
+        bindings: dropped.map(b => ({account_id: b.accountId, path_prefix: b.pathPrefix})),
+        actor,
+        vendor_writes: 0,
+      });
+  }
+  /**
+   * Changes the resource bindings of one login and nothing else (r25-bind-panel): an administrator's bind or unbind of a Page or media. `change`
+   * receives the record as stored now and returns the new list, or undefined for no change. It keeps the shape checks and the transaction of
+   * `updateConnection`, but leaves the ownership AMCP has observed for the login (`resource_ownership`) and the login revision untouched:
+   * a binding says nothing of what the login's accounts own, and clearing it would make every write after a bind list its resources again.
+   * True when the record changed.
+   */
+  updateResourceBindings(
+    actor: Actor,
+    tenantId: string,
+    connectionId: string,
+    change: (current: Connection) => Connection['resourceBindings'] | undefined,
+  ): boolean {
+    return this.transaction(() => {
+      const row = this.db
+        .prepare('SELECT data FROM connections WHERE tenant_id=? AND id=?')
+        .get(tenantId, connectionId) as {data: string} | undefined;
+      if (!row) throw new MirrorError('CONNECTION_REQUIRED', 'Connection was removed.', {}, 403);
+      const previous = JSON.parse(row.data) as Connection,
+        next = change(previous);
+      if (next === undefined) return false;
+      const connection: Connection = {...previous, resourceBindings: next},
+        dropped = this.droppedBindings(connection);
+      if (dropped.length) connection.resourceBindings = next.filter(b => connection.accounts.includes(b.accountId));
+      this.assertConnectionShape(actor, connection);
+      this.db
+        .prepare('UPDATE connections SET data=? WHERE tenant_id=? AND id=?')
+        .run(JSON.stringify(connection), tenantId, connectionId);
+      this.invalidateReadiness(tenantId, connectionId);
+      this.auditDroppedBindings(connection, dropped, actor.userId);
+      return true;
     });
   }
   /** Whether a row already holds exactly these credentials; an unreadable secret counts as different. The deployment's

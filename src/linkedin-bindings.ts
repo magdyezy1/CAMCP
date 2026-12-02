@@ -92,25 +92,22 @@ function change(
   path: string,
   add: boolean,
 ): boolean {
-  return store.transaction(() => {
-    const current = store.listConnections(connection.tenantId).find(c => c.id === connection.id);
-    if (!current) return refuse('CONNECTION_NOT_FOUND', 'The connection was not found in this workspace.', 404);
-    const held = current.resourceBindings ?? [],
-      present = held.some(b => b.accountId === account && exact(b, path));
-    if (present === add) return false;
-    if (add && !current.accounts.includes(account))
-      refuse('ACCOUNT_SCOPE_MISMATCH', 'This ad account is no longer granted to this login.', 403);
-    store.updateConnection(
-      {tenantId: connection.tenantId, userId, role: 'admin'},
-      {
-        ...current,
-        resourceBindings: add
-          ? [...held, {accountId: account, pathPrefix: path}]
-          : held.filter(b => !(b.accountId === account && exact(b, path))),
-      },
-    );
-    return true;
-  });
+  // The binding list alone: the ownership AMCP observed for the login is kept (Store.updateResourceBindings).
+  return store.updateResourceBindings(
+    {tenantId: connection.tenantId, userId, role: 'admin'},
+    connection.tenantId,
+    connection.id,
+    current => {
+      const held = current.resourceBindings ?? [],
+        present = held.some(b => b.accountId === account && exact(b, path));
+      if (present === add) return undefined;
+      if (add && !current.accounts.includes(account))
+        refuse('ACCOUNT_SCOPE_MISMATCH', 'This ad account is no longer granted to this login.', 403);
+      return add
+        ? [...held, {accountId: account, pathPrefix: path}]
+        : held.filter(b => !(b.accountId === account && exact(b, path)));
+    },
+  );
 }
 const audit = (
   store: Store,

@@ -165,7 +165,7 @@ const linkedin = (path, u) => {
 };
 const bindings = s => (s.stored().resourceBindings ?? []).map(b => b.pathPrefix);
 
-test('the Pages the loginÃ¢â‚¬â„¢s member may sponsor for are listed live with the loginÃ¢â‚¬â„¢s own read; nothing is stored', async () => {
+test('the Pages the login’s member may sponsor for are listed live with the login’s own read; nothing is stored', async () => {
   const s = await site({
     answer: path =>
       path === '/rest/organizationAcls'
@@ -319,7 +319,7 @@ test('refused before any read or change: not an administrator, no recent proof o
   }
 });
 
-test('a member limited to one client lists only the bindings of that clientÃ¢â‚¬â„¢s accounts, and cannot bind', async () => {
+test('a member limited to one client lists only the bindings of that client’s accounts, and cannot bind', async () => {
   const s = await site({answer: linkedin});
   try {
     const listed = await s.request(route, 'GET', undefined, s.viewer);
@@ -328,11 +328,7 @@ test('a member limited to one client lists only the bindings of that clientÃ¢�
       listed.json.bindings.map(b => [b.account_id, b.id]),
       [[account, page]],
     );
-    assert.doesNotMatch(
-      JSON.stringify(listed.json),
-      new RegExp(otherPage),
-      'another clientÃ¢â‚¬â„¢s Page is not shown',
-    );
+    assert.doesNotMatch(JSON.stringify(listed.json), new RegExp(otherPage), 'another client’s Page is not shown');
     assert.equal((await s.request(route, 'PUT', {account_id: second, kind: 'page', id: page}, s.viewer)).status, 403);
     assert.equal(s.sent.length, 0);
   } finally {
@@ -436,7 +432,7 @@ test('media is refused when LinkedIn does not show it, shows another item, names
   }
 });
 
-test('media owned by the organization the accountÃ¢â‚¬â„¢s own record names is bound without a Page binding; a video is read as a video', async () => {
+test('media owned by the organization the account’s own record names is bound without a Page binding; a video is read as a video', async () => {
   const s = await site({
     answer: path =>
       path === '/rest/videos/' + video ? mediaAnswer(video, 'urn:li:organization:' + ownPage) : linkedin(path),
@@ -580,6 +576,42 @@ test('the bindings survive a sync and a selection, and one of an account that le
     );
     assert.equal(both.status, 200, JSON.stringify(both.json).slice(0, 400));
     assert.deepEqual(bindings(s), ['/rest/organizations/' + otherPage]);
+  } finally {
+    await s.close();
+  }
+});
+
+test('a bind and an unbind keep the ownership AMCP observed for the login and its login revision; a change of the login still clears it', async () => {
+  const s = await site({answer: linkedin});
+  try {
+    // An ad of the account was listed a moment ago: AMCP remembers that it belongs to it.
+    s.store.rememberResource(s.connection, account, 'ad:5550000000777');
+    assert.equal(s.store.ownsResource(s.connection, account, 'ad:5550000000777'), true);
+    const without = c => JSON.stringify({...c, resourceBindings: undefined}),
+      before = without(s.stored());
+    assert.equal(
+      (await s.request(route, 'PUT', {account_id: account, kind: 'page', id: page}, s.administrator)).status,
+      200,
+    );
+    assert.equal(
+      s.store.ownsResource(s.connection, account, 'ad:5550000000777'),
+      true,
+      'a bind keeps what the login owns',
+    );
+    assert.equal(
+      without(s.stored()),
+      before,
+      'nothing of the record but the bindings changed, the login revision included',
+    );
+    assert.equal(
+      (await s.request(route, 'DELETE', {account_id: account, kind: 'page', id: page}, s.administrator)).json.removed,
+      true,
+    );
+    assert.equal(s.store.ownsResource(s.connection, account, 'ad:5550000000777'), true, 'an unbind keeps it too');
+    assert.equal(without(s.stored()), before);
+    // The control: a change of the login (a selection) clears it, as it always did.
+    s.store.updateConnection(admin, s.stored());
+    assert.equal(s.store.ownsResource(s.connection, account, 'ad:5550000000777'), false);
   } finally {
     await s.close();
   }
