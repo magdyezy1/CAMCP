@@ -55,7 +55,8 @@ export const resourceBindingRoutes: WebsiteRoutes = ({
       if (!group.complete)
         throw new MirrorError(
           String(group.diagnostics?.[0]?.code ?? 'PLATFORM_ERROR'),
-          group.error ?? 'The ' + (hooksOf(c).panel ? 'Pages' : 'Business Centers') + ' of this login could not be listed.',
+          group.error ??
+            'The ' + (hooksOf(c).panel ? 'Pages' : 'Business Centers') + ' of this login could not be listed.',
           {},
           502,
         );

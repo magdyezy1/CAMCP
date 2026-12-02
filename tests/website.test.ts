@@ -369,7 +369,9 @@ test('browser provider OAuth adapters preserve callback, state, PKCE and provide
 test('LinkedIn offset pagination and unsafe Meta pagination fail or complete truthfully', async () => {
   const store = new Store(':memory:', master);
   try {
-    const connection = {...c, gateway: 'linkedin_native_action'},
+    // r25-bind-live-fixes: the fixture is a LinkedIn login, so it records LinkedIn's scopes (Meta's `ads_read` is not one LinkedIn reads with, and
+    // the discovery now refuses a read the recorded scopes do not allow before it is sent).
+    const connection = {...c, gateway: 'linkedin_native_action', scopes: ['r_ads']},
       offsets: string[] = [];
     store.putConnection(owner, connection, {accessToken: 'synthetic'});
     const discovery = new AssetDiscovery(store, async url => {

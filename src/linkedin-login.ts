@@ -168,7 +168,13 @@ async function lookupNames(c: DiscoveryContext, ids: string[]) {
         const row = results && typeof results === 'object' ? (results as JsonObject)[id] : undefined,
           name = row && typeof row === 'object' && String(row.id) === id ? row.localizedName : undefined,
           // Provider text: one short line, no control characters.
-          clean = typeof name === 'string' ? name.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 120) : '';
+          clean =
+            typeof name === 'string'
+              ? name
+                  .replace(/[\u0000-\u001f\u007f]+/g, ' ')
+                  .trim()
+                  .slice(0, 120)
+              : '';
         if (clean) state.names.set(id, clean);
       }
     } catch (e) {

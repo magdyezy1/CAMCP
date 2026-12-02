@@ -696,7 +696,9 @@ const aclPages = path => (path === '/rest/organizationAcls' ? listOf([acl(page),
 
 test('some Pages named and some not: the unnamed keep their number, and one line says why', async () => {
   const s = await site({
-    answer: path => aclPages(path) ?? (path === '/rest/organizations' ? lookup({[page]: 'Synthetic Page One', [otherPage]: null}) : undefined),
+    answer: path =>
+      aclPages(path) ??
+      (path === '/rest/organizations' ? lookup({[page]: 'Synthetic Page One', [otherPage]: null}) : undefined),
   });
   try {
     const r = await s.request(route + '/centers', 'GET', undefined, s.administrator);
@@ -726,16 +728,27 @@ test('without the name permission no lookup is sent, the Pages show their number
       r.json.centers.map(c => c.name),
       ['Organization ' + page, 'Organization ' + otherPage],
     );
-    assert.match(r.json.note, /rw_organization_admin.*not granted.*AMCP_LINKEDIN_SCOPES.*Auth tab.*Reauthorize this login/s);
+    assert.match(
+      r.json.note,
+      /rw_organization_admin.*not granted.*AMCP_LINKEDIN_SCOPES.*Auth tab.*Reauthorize this login/s,
+    );
   } finally {
     await s.close();
   }
   // Either permission lets the lookup go.
-  for (const scopes of [['r_ads', 'r_compliance'], ['rw_organization_admin']]) {
-    const t = await site({answer: path => aclPages(path) ?? (path === '/rest/organizations' ? lookup({[page]: 'N1', [otherPage]: 'N2'}) : undefined), scopes});
+  for (const scopes of [['r_organization_admin', 'r_compliance'], ['rw_organization_admin']]) {
+    const t = await site({
+      answer: path =>
+        aclPages(path) ?? (path === '/rest/organizations' ? lookup({[page]: 'N1', [otherPage]: 'N2'}) : undefined),
+      scopes,
+    });
     try {
       const r = await t.request(route + '/centers', 'GET', undefined, t.administrator);
-      assert.deepEqual(r.json.centers.map(c => c.name), ['N1', 'N2'], JSON.stringify(scopes));
+      assert.deepEqual(
+        r.json.centers.map(c => c.name),
+        ['N1', 'N2'],
+        JSON.stringify(scopes),
+      );
       assert.equal(r.json.note, undefined);
     } finally {
       await t.close();
@@ -745,7 +758,9 @@ test('without the name permission no lookup is sent, the Pages show their number
 
 test('a refused lookup never fails the list, and the bind still uses the number and its own proof', async () => {
   const s = await site({
-    answer: path => aclPages(path) ?? (path === '/rest/organizations' ? {status: 403, body: {message: 'synthetic: refused'}} : undefined),
+    answer: path =>
+      aclPages(path) ??
+      (path === '/rest/organizations' ? {status: 403, body: {message: 'synthetic: refused'}} : undefined),
   });
   try {
     const r = await s.request(route + '/centers', 'GET', undefined, s.administrator);
@@ -757,16 +772,30 @@ test('a refused lookup never fails the list, and the bind still uses the number 
   }
   // With names shown, a bind sends the number, re-reads the list without any lookup, and stores the number only.
   const t = await site({
-    answer: path => aclPages(path) ?? (path === '/rest/organizations' ? lookup({[page]: 'Synthetic Page One', [otherPage]: 'Two'}) : undefined),
+    answer: path =>
+      aclPages(path) ??
+      (path === '/rest/organizations' ? lookup({[page]: 'Synthetic Page One', [otherPage]: 'Two'}) : undefined),
   });
   try {
     const bound = await t.request(route, 'PUT', {account_id: account, kind: 'page', id: page}, t.administrator);
     assert.equal(bound.status, 200, JSON.stringify(bound.json));
-    assert.deepEqual(t.sent.map(x => x.path), ['/rest/organizationAcls'], 'the bind sends no lookup');
+    assert.deepEqual(
+      t.sent.map(x => x.path),
+      ['/rest/organizationAcls'],
+      'the bind sends no lookup',
+    );
     assert.deepEqual(t.stored().resourceBindings, [{accountId: account, pathPrefix: '/rest/organizations/' + page}]);
-    assert.doesNotMatch(JSON.stringify([t.stored().resourceBindings, t.audit('linkedin_binding_bound')]), /Synthetic Page/);
+    assert.doesNotMatch(
+      JSON.stringify([t.stored().resourceBindings, t.audit('linkedin_binding_bound')]),
+      /Synthetic Page/,
+    );
     // A name never stands for the number: asking to bind by the name is refused.
-    const byName = await t.request(route, 'PUT', {account_id: account, kind: 'page', id: 'Synthetic Page One'}, t.administrator);
+    const byName = await t.request(
+      route,
+      'PUT',
+      {account_id: account, kind: 'page', id: 'Synthetic Page One'},
+      t.administrator,
+    );
     assert.equal(byName.status, 400);
   } finally {
     await t.close();
@@ -796,7 +825,12 @@ test('the scopes each LinkedIn kind needs are the catalog’s own oauth_scopes f
 });
 
 test('the Pages list reads the documented field names: organization, else organizationTarget; a row with neither is skipped', async () => {
-  const row = (field, id, extra = {}) => ({role: 'ADMINISTRATOR', state: 'APPROVED', [field]: 'urn:li:organization:' + id, ...extra});
+  const row = (field, id, extra = {}) => ({
+    role: 'ADMINISTRATOR',
+    state: 'APPROVED',
+    [field]: 'urn:li:organization:' + id,
+    ...extra,
+  });
   const s = await site({
     answer: path =>
       path === '/rest/organizationAcls'

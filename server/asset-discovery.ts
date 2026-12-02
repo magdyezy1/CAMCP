@@ -344,7 +344,8 @@ export class AssetDiscovery {
     need: {readonly any: readonly string[]; readonly step?: string} | undefined,
   ): MirrorError | undefined {
     const granted = connection.scopes ?? [];
-    if (!need || !granted.length || providerGrant(connection.gateway)?.grantSource !== 'token_response') return undefined;
+    if (!need || !granted.length || providerGrant(connection.gateway)?.grantSource !== 'token_response')
+      return undefined;
     if (need.any.some(s => granted.includes(s))) return undefined;
     const [first, ...rest] = need.any;
     return new MirrorError(

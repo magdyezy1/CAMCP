@@ -422,7 +422,10 @@ test('r25-bind-live-fixes: the Page buttons show the names the server sent, and 
   const f = fixture();
   manage(f, [], linkedinPlatform());
   f.context.api = async () => ({
-    centers: [{id: '5550000000001', name: 'Synthetic Page One'}, {id: '5550000000002', name: 'Organization 5550000000002'}],
+    centers: [
+      {id: '5550000000001', name: 'Synthetic Page One'},
+      {id: '5550000000002', name: 'Organization 5550000000002'},
+    ],
     note: 'LinkedIn gave no name for some Pages, so they show their number.',
   });
   await f.click({loadCenters: '1'});
@@ -436,7 +439,11 @@ test('r25-bind-live-fixes: the Page buttons show the names the server sent, and 
 // r25-bind-live-fixes (owner 2026-12-02): a failed list shows the refusal's own sentence, and nothing tells anyone to reconnect.
 test('r25-bind-live-fixes: a failed list shows the server’s own sentence; one that gave none asks for a retry; neither says to reconnect', async () => {
   for (const [platform, thrown, shown] of [
-    [linkedinPlatform(), 'INSUFFICIENT_SCOPE: add the permission, then Reauthorize.', /add the permission, then Reauthorize/],
+    [
+      linkedinPlatform(),
+      'INSUFFICIENT_SCOPE: add the permission, then Reauthorize.',
+      /add the permission, then Reauthorize/,
+    ],
     [linkedinPlatform(), '', /AMCP could not read the answer\. Try again in a minute\./],
     [undefined, 'PROVIDER_ACCESS_DENIED — TikTok said no.', /PROVIDER_ACCESS_DENIED — TikTok said no\./],
   ]) {

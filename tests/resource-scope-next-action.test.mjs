@@ -103,11 +103,18 @@ test('the guard refusal of every provider that gives no ownership read gets the 
           assert.ok(envelope.message.includes(panel), adapter.id + ': the message names the website panel');
           assert.equal(envelope.next_action, panel, adapter.id);
           assert.match(envelope.next_action, /Connections, then Manage on this login/, adapter.id);
-          assert.doesNotMatch(envelope.next_action, /npm run admin/, adapter.id + ': the step is not the operator’s command');
+          assert.doesNotMatch(
+            envelope.next_action,
+            /npm run admin/,
+            adapter.id + ': the step is not the operator’s command',
+          );
           withPanel.push(adapter.id);
         } else {
           assert.equal(envelope.next_action, neutral, adapter.id);
-          assert.ok(!envelope.message.includes('on the website'), adapter.id + ': no panel is named where there is none');
+          assert.ok(
+            !envelope.message.includes('on the website'),
+            adapter.id + ': no panel is named where there is none',
+          );
         }
         assert.ok(!envelope.next_action.includes(gateway), adapter.id + ': the step names no provider');
         reached.push(adapter.id);

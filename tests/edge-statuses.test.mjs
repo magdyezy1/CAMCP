@@ -37,9 +37,17 @@ test('the edge-safe status maps exactly 502 and 504 to 424, and leaves every oth
 test('no server source writes a 502 or a 504 response itself, and no error response takes its status from the error unmapped', () => {
   for (const file of files) {
     const source = code(file);
-    assert.doesNotMatch(source, /\.status\(\s*50[24]\s*\)|statusCode\s*=\s*50[24]\b|writeHead\(\s*50[24]\b|sendStatus\(\s*50[24]\s*\)/, file);
+    assert.doesNotMatch(
+      source,
+      /\.status\(\s*50[24]\s*\)|statusCode\s*=\s*50[24]\b|writeHead\(\s*50[24]\b|sendStatus\(\s*50[24]\s*\)/,
+      file,
+    );
     // A response status taken from an error object skips the shared mapping.
-    assert.doesNotMatch(source, /\.status\(\s*(?:e|err|error)\.status\s*\)/, file + ' answers with an error’s own status');
+    assert.doesNotMatch(
+      source,
+      /\.status\(\s*(?:e|err|error)\.status\s*\)/,
+      file + ' answers with an error’s own status',
+    );
   }
   // The shared error handler maps through edgeSafeStatus in both of its answers (the website's JSON and the MCP endpoint's JSON-RPC).
   const app = code('http-app.ts');
@@ -108,7 +116,10 @@ test('the website answer of a 502 carries only the allow-listed provider facts a
   assert.deepEqual(sent.body.error.details, {http_status: 500, request_id: 'abc-123', upstream_status: 502});
   assert.doesNotMatch(JSON.stringify(sent.body), /planted/);
   // An ordinary refusal still carries no details at all.
-  assert.equal(answer(new MirrorError('NOPE', 'no', {access_token: 'planted'}, 409), '/api/x').body.error.details, undefined);
+  assert.equal(
+    answer(new MirrorError('NOPE', 'no', {access_token: 'planted'}, 409), '/api/x').body.error.details,
+    undefined,
+  );
 });
 
 test('a 502 or 504 error of any route, website or MCP, answers 424 with its code, its message and its original status', async () => {
@@ -119,7 +130,15 @@ test('a 502 or 504 error of any route, website or MCP, answers 424 with its code
     store = new Store(':memory:', key);
   store.putConnection(
     admin,
-    {id: 'login-1', tenantId: 'local', gateway: 'tiktok_native_action', accounts: ['123'], enabled: true, label: 'S', scopes: []},
+    {
+      id: 'login-1',
+      tenantId: 'local',
+      gateway: 'tiktok_native_action',
+      accounts: ['123'],
+      enabled: true,
+      label: 'S',
+      scopes: [],
+    },
     {accessToken: 'synthetic-edge-token'},
   );
   // TikTok answers 200 with a refusal in its body: the route throws its own 502, which must leave as 424.
