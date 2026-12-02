@@ -20,7 +20,7 @@ import {extendMetaPostWorkflow} from './meta-post-extensions.js';
 import {metaRuleActions} from './meta-rule-routes.js';
 import {metaActivityActions} from './meta-activities.js';
 import {metaCreativeFeaturesObserved} from './meta-creative-features.js';
-import {pausedParentChildStatuses} from './paused-parents.js';
+import {activeUnderServingParent, pausedParentChildStatuses, servingChildImpact} from './paused-parents.js';
 import {currentMetaCapture, metaActionVersion, metaApiVersion, metaPrefix, metaRoute} from './meta-version.js';
 import {metaRejectionIsNonApplied} from './meta-write-rejection.js';
 import {MirrorError} from './errors.js';
@@ -609,7 +609,10 @@ export const metaHooks: ProviderHooks = Object.freeze({
     }),
     parentChecks: metaAdSetAudienceChoice,
     // A creative's shop destination and creative feature choices (src/write-impact.ts).
-    impact: (plan: CompiledRequest, state: unknown[]) => metaCreativeImpact(plan, state),
+    impact: (plan: CompiledRequest, state: unknown[]) =>
+      metaCreativeImpact(plan, state) ?? servingChildImpact('meta', plan, state),
+    // r25-snap-shapes item 4 (owner 2026-12-02): an ad set or ad created ACTIVE under parents the review reads ACTIVE asks for the spend flag.
+    activatesUnderServingParent: activeUnderServingParent,
     // An uncertain write's reconciliation (src/write-reconciliation.ts): a campaign, ad set or ad create found by name
     // and creation time, a node edit's ID as the receipt.
     createdLookup: metaCreated,

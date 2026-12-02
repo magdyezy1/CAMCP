@@ -258,13 +258,15 @@ test('an ad squad edit whose campaign and ad squad lapsed prepares in one call a
   }
 });
 
-test('an ACTIVE ad created under a serving ad squad, with its squad, campaign and creative lapsed, reaches PARENT_SERVING and not RESOURCE_SCOPE_REQUIRED (#8, #12)', async () => {
+test('an ACTIVE ad created under a serving ad squad, with its squad, campaign and creative lapsed, prepares and asks for spend_change_confirmed, not RESOURCE_SCOPE_REQUIRED (#8, #12; r25-snap-shapes)', async () => {
   const f = chain({lapsed: ['adsquads/sq-1', 'campaigns/camp-1', 'creatives/creative-1']});
   try {
     const r = await adCreate(f);
-    // The paused-parent rule is the owner's and stays: a new ad starts paused under a serving ad squad and campaign.
-    assertRefused(r, 'PARENT_SERVING', {writes: () => f.writes.length});
-    assert.equal(r.error.details.parent_status, 'ACTIVE');
+    // r25-snap-shapes (owner 2026-12-02): an ACTIVE ad under a serving ad squad and campaign prepares and needs the spend flag; the ownership
+    // refresh is what this test pins and is unchanged.
+    assert.equal(r.success, true, JSON.stringify(r).slice(0, 800));
+    assert.equal(r.data.execute_requirements.spend_change_confirmed, true);
+    assert.equal(f.writes.length, 0);
     assert.deepEqual(r.meta.ownership_refreshed_all, [
       renewal('snapchat_adsquad_list', 'sq-1'),
       renewal('snapchat_campaign_list', 'camp-1'),

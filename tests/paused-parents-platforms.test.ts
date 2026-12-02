@@ -260,9 +260,8 @@ const paused: Record<Platform, string> = {snapchat: 'PAUSED', meta: 'PAUSED', ti
 
 // R2.5 M4, package r25-m4-smartops (Q1, owner 2026-11-15; the lead's design (b) of L5): TikTok's levels confirm a serving parent, so under
 // serving parents a TikTok child prepares and asks for spend_change_confirmed instead of being refused (tests/tiktok-serving-parent-children
-// .test.mjs has the matrix). Snapchat and Meta are unchanged (M9, M13): their rows keep the refusal.
-const servingRule = (platform: Platform) =>
-  platform === 'tiktok' ? 'and under a serving one only with spend_change_confirmed' : 'and not under a serving one';
+// .test.mjs has the matrix). r25-snap-shapes (owner 2026-12-02): Snapchat and Meta follow, so every platform's row now prepares under serving parents and asks for the flag.
+const servingRule = (_platform: Platform) => 'and under a serving one only with spend_change_confirmed';
 for (const platform of ['snapchat', 'meta', 'tiktok'] as const)
   for (const c of children[platform])
     test(`${platform}: a new ${c.level} may start ${c.on} under a paused parent, ${servingRule(platform)}`, async () => {
@@ -274,14 +273,8 @@ for (const platform of ['snapchat', 'meta', 'tiktok'] as const)
         assert.equal(f.writes.length, 0);
         f.parents.campaign = f.parents.child = serving[platform];
         const refused = await f.prepare(...c.request(c.on));
-        if (platform === 'tiktok') {
-          assert.equal(refused.success, true, JSON.stringify(refused).slice(0, 900));
-          assert.equal(refused.data.execute_requirements.spend_change_confirmed, true);
-        } else {
-          assert.equal(refused.error?.code, 'PARENT_SERVING', JSON.stringify(refused).slice(0, 900));
-          assert.equal(refused.error.details.field, 'status');
-          assert.equal(refused.error.details.parent_status, serving[platform]);
-        }
+        assert.equal(refused.success, true, JSON.stringify(refused).slice(0, 900));
+        assert.equal(refused.data.execute_requirements.spend_change_confirmed, true);
         // Starting paused is always accepted.
         const off = await f.prepare(...c.request(c.off));
         assert.equal(off.success, true, JSON.stringify(off).slice(0, 900));

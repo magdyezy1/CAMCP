@@ -9,6 +9,7 @@ import {
 import type {CompiledRequest, JsonObject, Connection} from './types.js';
 import type {TransportResult} from './transport.js';
 import {MirrorError} from './errors.js';
+import {assertTextLimits, textsOver} from './text-limits.js';
 import {defineFamily, familyCodeError, type OneCodeRefusal, readOf} from './family-kit.js';
 import {recordedWriteGrant} from './provider-grants.js';
 const kinds = ['campaigns', 'ad_groups', 'ads', 'saved_audiences'];
@@ -50,6 +51,12 @@ export function assertRedditWrite(plan: CompiledRequest) {
     'is_max',
   ];
   if (Object.keys(d).some(k => readOnly.includes(k))) fail('Do not submit server-derived or read-only entity fields.');
+  // r25-snap-shapes item 5 (owner 2026-12-02): maxLength of the pinned schema .mirror/VENDOR/reddit-v3.json: an ad's supplementary_text 100
+  // (ad create dynamic template and ad patch), a campaign's invoice_label 80. UTF-16 units, as the schema names no other rule.
+  assertTextLimits(
+    textsOver(d, route.kind === 'ads' ? {supplementary_text: 100} : route.kind === 'campaigns' ? {invoice_label: 80} : {}, 'data.'),
+    '.mirror/VENDOR/reddit-v3.json',
+  );
   if (d.ad_account_id !== undefined && d.ad_account_id !== plan.accountId)
     fail('ad_account_id must match the selected account.');
   if (

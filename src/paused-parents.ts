@@ -18,7 +18,7 @@ import type {CompiledRequest, JsonObject} from './types.js';
  * lets its child start active under parents the review reads as serving, every one it names read, because the spend flag then asks: the
  * provider's `writes.activatesUnderServingParent` (src/preflight.ts) requires spend_change_confirmed and names the serving parents, and
  * the owner's allow_activation still refuses the child. A parent the review could not read still refuses (`parent_unread`), and a level
- * without the option (Snapchat, Meta) is unchanged: they follow in M9 and M13.
+ * without the option behaves as before. Snapchat and Meta follow (r25-snap-shapes item 4, owner 2026-12-02).
  */
 const object = (v: unknown): v is JsonObject => !!v && typeof v === 'object' && !Array.isArray(v);
 const safeId = (v: unknown) => (typeof v === 'string' || typeof v === 'number') && /^[\w-]{1,64}$/.test(String(v));
@@ -85,6 +85,28 @@ export function servingParents(plan: CompiledRequest, states: readonly unknown[]
 /** Whether a child is created active under parents the review's state reads as serving, on a level that confirms them (`servingParents`). */
 export const activeUnderServingParent = (plan: CompiledRequest, states: readonly unknown[]): boolean =>
   servingParents(plan, states) !== undefined;
+/**
+ * The review's disclosure of a child created active under parents it reads as serving (r25-snap-shapes item 4, owner 2026-12-02; the one rule
+ * for Snapchat and Meta, as TikTok's 	iktokServingChildImpact); undefined for every other request. provider is the adapter's own name.
+ */
+export function servingChildImpact(provider: string, plan: CompiledRequest, states: readonly unknown[]): JsonObject | undefined {
+  const serving = servingParents(plan, states),
+    level = levelOf(plan);
+  if (!serving || !level) return undefined;
+  return {
+    provider,
+    may_affect_serving: true,
+    effect:
+      'Creates an ' +
+      level.active +
+      ' ' +
+      level.child +
+      ' under a ' +
+      level.parent +
+      ' the review reads as serving: it starts serving at once, so execute needs spend_change_confirmed.',
+    serving_parents: serving,
+  };
+}
 export function validatePausedParents(plan: CompiledRequest, states: unknown[]) {
   const r = parentReading(plan, states);
   if (!r || r.reading === 'paused') return;

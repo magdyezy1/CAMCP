@@ -3,6 +3,7 @@ import {MirrorError} from './errors.js';
 import {stable} from './security.js';
 import {isReviewVolatile} from './review-state-core.js';
 import {snapchatReviewVolatile} from './snapchat-review-volatile.js';
+import {servingChildImpact} from './paused-parents.js';
 import type {CompiledRequest, JsonObject} from './types.js';
 
 /**
@@ -106,5 +107,6 @@ export function snapchatWriteImpact(plan: CompiledRequest, state: unknown[]): Js
   }
   if (plan.method === 'PUT' && /^\/v1\/adaccounts\/[^/]+\/segments$/.test(plan.path))
     return snapSegmentImpact(plan, state);
-  return undefined;
+  // r25-snap-shapes item 4: an ad squad or ad created ACTIVE under parents the review reads as serving.
+  return servingChildImpact('snapchat', plan, state);
 }

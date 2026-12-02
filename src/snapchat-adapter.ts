@@ -15,7 +15,8 @@ import type {Store} from './store.js';
 import type {TransportResult} from './transport.js';
 // The write-shape and state refusals keep the write stages' own helpers (src/write-common.ts).
 import {fail, object} from './write-common.js';
-import {pausedParentChildStatuses} from './paused-parents.js';
+import {assertTextLimits, textsOver, type TextLimit} from './text-limits.js';
+import {activeUnderServingParent, pausedParentChildStatuses} from './paused-parents.js';
 import {snapAdCreativePaths} from './snapchat-ad-creatives.js';
 import {assertSnapLeadCreativeRefs, assertSnapLeadForms, snapLeadFormProjection} from './snapchat-lead-forms.js';
 import {
@@ -181,11 +182,32 @@ function observeSnapchatCreated(
   }
 }
 /**
+ * Creative text limits (r25-snap-shapes item 5, decision d, owner 2026-12-02), from Snap's Creatives page,
+ * https://developers.snap.com/marketing-api/Ads-API/creatives (read 2026-12-02): headline 34, brand_name 32, name 375. The page does not say
+ * how Snapchat counts, so AMCP counts UTF-16 units (src/text-limits.ts). shortcut: the chat message and default response limits (500) are not
+ * checked, since the repo holds no field name for them; add them with the Snap page's field names.
+ */
+const snapCreativeTextLimits = Object.freeze({headline: 34, brand_name: 32, name: 375});
+export function assertSnapCreativeText(plan: CompiledRequest, body: JsonObject) {
+  if (!/\/creatives(?:\/[^/]+)?$/.test(plan.path)) return;
+  const over: TextLimit[] = [];
+  if (['POST', 'PUT'].includes(plan.method) && Array.isArray(body.creatives))
+    body.creatives.forEach((row: unknown, i: number) =>
+      over.push(...textsOver(row, snapCreativeTextLimits, 'creatives[' + i + '].')),
+    );
+  if (plan.method === 'PATCH' && Array.isArray(plan.body))
+    for (const op of plan.body)
+      if (op && ['add', 'replace'].includes(op.op) && typeof op.path === 'string')
+        over.push(...textsOver({[op.path.slice(1)]: op.value}, snapCreativeTextLimits));
+  assertTextLimits(over, 'https://developers.snap.com/marketing-api/Ads-API/creatives');
+}
+/**
  * Snapchat's write shape after the generic checks: 1–25 native records per creation, each new serving entity paused
  * unless its parent is read as paused (paused-parents.ts), lead forms, segments and lead creatives by their own
  * contracts, segment updates, and JSON Patch operations of a PATCH.
  */
 function snapchatWriteShape(plan: CompiledRequest, body: JsonObject, expect: ExpectState) {
+  assertSnapCreativeText(plan, body);
   if (plan.method === 'POST') {
     const kind = plan.path.split('/').at(-1)!;
     if (!Array.isArray(body[kind]) || !body[kind].length || body[kind].length > 25)
@@ -537,6 +559,8 @@ export const snapchatHooks: ProviderHooks = Object.freeze({
     // A request writes a list of records, and a creative edit or segment replacement changes more than its target.
     recordCount: (body: JsonObject, kind: string) => (Array.isArray(body[kind]) ? body[kind].length : undefined),
     impact: snapchatWriteImpact,
+    // A new ad squad or ad created ACTIVE under parents the review reads as serving serves at once, so it asks for the spend flag (item 4).
+    activatesUnderServingParent: activeUnderServingParent,
     // Snapchat creates with a POST and updates with a PUT or a PATCH: every POST its review accepts creates, one entity for
     // each record of the list its route takes (R2.5 S2-2, S3-2).
     operation: snapchatOperation,
