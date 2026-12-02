@@ -80,7 +80,10 @@ function world(groups, {limited = false} = {}) {
     create: (extra = {}, account = mine, actor = who) =>
       service.call(
         'amcp_native_action',
-        {operation: 'create_campaign', arguments: {platform: 'x', account_id: account, name: 'Spring', objective: 'REACH', ...extra}},
+        {
+          operation: 'create_campaign',
+          arguments: {platform: 'x', account_id: account, name: 'Spring', objective: 'REACH', ...extra},
+        },
         actor,
       ),
     again: next => service.call(next.tool, next.arguments, who),
@@ -185,7 +188,10 @@ test('with no instrument that can fund, the refusal is the one it always was and
   try {
     const r = await unread.create();
     assertRefused(r, 'FUNDING_INSTRUMENT_REQUIRED');
-    assert.match(r.error.message, /^Provide funding_instrument_id in platform_form_data\. AMCP has not read this account’s X funding instrument list yet\./);
+    assert.match(
+      r.error.message,
+      /^Provide funding_instrument_id in platform_form_data\. AMCP has not read this account’s X funding instrument list yet\./,
+    );
   } finally {
     unread.store.close();
   }

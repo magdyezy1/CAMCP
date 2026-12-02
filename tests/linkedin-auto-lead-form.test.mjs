@@ -144,12 +144,18 @@ test('a lead form is never filled, not even the only one: the brief is refused w
     );
     // The platform's name is its own text: the answer marks it, and AMCP's own words name nobody, nor choose.
     assert.deepEqual(r.meta.untrusted_paths, ['error.details.candidates']);
-    assert.doesNotMatch(JSON.stringify([r.error.message, r.error.remedy, r.error.next_action]), /Ignore|instructions|Spring/);
+    assert.doesNotMatch(
+      JSON.stringify([r.error.message, r.error.remedy, r.error.next_action]),
+      /Ignore|instructions|Spring/,
+    );
     assert.equal(r.error.details.next_call, undefined);
     assert.equal(r.error.next_call, undefined);
     assert.ok(!JSON.stringify(r).includes(FB) && !JSON.stringify(r).includes('Another client'));
     // Create is refused the same way and saves nothing.
-    assertRefused(await w.call({action: 'create_from_recipe', recipe, business: brief()}), 'LINKEDIN_LEAD_FORM_CHOICE_REQUIRED');
+    assertRefused(
+      await w.call({action: 'create_from_recipe', recipe, business: brief()}),
+      'LINKEDIN_LEAD_FORM_CHOICE_REQUIRED',
+    );
     assert.equal(w.store.documents(tenant, 'campaign_run').length, 0);
     // The call that sends the form is the person's choice; sent, it runs, and the form is the one named (not "found").
     const chosen = await w.call(r.error.details.candidates[0].next_call.arguments);
@@ -220,9 +226,10 @@ test('with no lead form attached, what LinkedIn lacks is said plainly and no ID 
     assert.equal(r.data.ready, false);
     assert.match(r.data.provenance.not_attached.lead_form_id, /did not finish.*Sync the login in Connections/);
     assert.ok(!JSON.stringify(r).includes(F1));
-    assert.deepEqual(recipeContext(unfinished.store, owner, recipe, undefined, {account_id: A}).targets[0].candidates_incomplete, [
-      'lead_form_id',
-    ]);
+    assert.deepEqual(
+      recipeContext(unfinished.store, owner, recipe, undefined, {account_id: A}).targets[0].candidates_incomplete,
+      ['lead_form_id'],
+    );
   } finally {
     unfinished.store.close();
   }
