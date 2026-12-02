@@ -35,7 +35,12 @@ import {snapCatalogCreated, snapCatalogWriteActions, snapOwnOrganization} from '
 import {snapProductFeedCreated} from './snapchat-product-feeds.js';
 import {snapProductSetCreated} from './snapchat-product-sets.js';
 import type {CreatedLookupContext} from './provider-adapter.js';
-import {snapchatOrganizationPixels, snapchatRenewalChain, snapchatScopedResource} from './snapchat-scope.js';
+import {
+  snapchatOrganizationPixels,
+  snapchatOwnedFor,
+  snapchatRenewalChain,
+  snapchatScopedResource,
+} from './snapchat-scope.js';
 import {snapchatRoute} from './snapchat-business-api.js';
 // Writes and campaigns (wave 4c).
 import {
@@ -115,7 +120,7 @@ function observeSnapchat(plan: CompiledRequest, connection: Connection, id: stri
           ? kind !== 'segments'
           : typeof entity.ad_account_id === 'string' && entity.ad_account_id === id)
       )
-        store.rememberResource(connection, id, kind + '/' + entity.id);
+        store.rememberResource(connection, id, kind + '/' + entity.id, snapchatOwnedFor(kind));
     }
   // The account's own read names its organization; that binds only the organization's pixel list (S6).
   const own = /^\/v1\/adaccounts\/([\w-]+)$/.exec(plan.path)?.[1],
@@ -145,7 +150,8 @@ function observeSnapchat(plan: CompiledRequest, connection: Connection, id: stri
       ? typeof entity?.[parentField] === 'string' &&
         store.ownsResource(connection, id, (kind === 'adsquads' ? 'campaigns/' : 'adsquads/') + entity[parentField])
       : entity?.ad_account_id === id;
-    if (entity?.id === single[2] && confirmed) store.rememberResource(connection, id, kind + '/' + single[2]);
+    if (entity?.id === single[2] && confirmed)
+      store.rememberResource(connection, id, kind + '/' + single[2], snapchatOwnedFor(kind));
   }
 }
 /** Ownership of what a verified creation made: each successful row the account (or the parent in the path) owns. */
@@ -178,7 +184,7 @@ function observeSnapchatCreated(
       entity[parent[1] === 'campaigns' ? 'campaign_id' : 'ad_squad_id'] !== parent[2]
     )
       continue;
-    store.rememberResource(connection, id, kind + '/' + entity.id);
+    store.rememberResource(connection, id, kind + '/' + entity.id, snapchatOwnedFor(kind));
   }
 }
 /**

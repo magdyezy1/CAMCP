@@ -61,3 +61,13 @@ export function snapchatRenewalChain(call: JsonObject, rows: unknown): string[] 
   for (const wrapped of records(plain(rows).adsquads)) add('campaigns', plain(wrapped.adsquad ?? wrapped).campaign_id);
   return Object.entries(named).flatMap(([kind, ids]) => [...ids].map(id => '/v1/' + kind + '/' + id));
 }
+
+/**
+ * How long what the account listed, or AMCP created, vouches for a Snapchat ID (r25-snap-ownership, lead decision (a), owner's "never ask" default
+ * of 2026-12-02, following Q22 of 2026-11-15 for Meta, src/meta-ownership.ts). A campaign, an ad squad and an ad never change ad account, so six
+ * hours; a creative, media, pixel, lead form or segment can be shared and keeps the store's five minutes (undefined). A deleted entity stays
+ * "owned" until then, but the provider still refuses the request and the review's state read still sees it. The store keeps the last writer's
+ * lifetime, so every writer of these kinds passes this.
+ */
+export const snapchatOwnedFor = (kind: string): number | undefined =>
+  kind === 'campaigns' || kind === 'adsquads' || kind === 'ads' ? 6 * 60 * 60 * 1000 : undefined;

@@ -2,6 +2,7 @@ import {bad, fingerprint, obj, validate, type ToolCall} from './workspace-core.j
 import type {Store} from './store.js';
 import type {Actor, JsonObject} from './types.js';
 import {snapchatScope} from './provider-grants.js';
+import {snapchatOwnedFor} from './snapchat-scope.js';
 import {openCursor, sealCursor} from './signed-cursor.js';
 import {portfolioAuthority, portfolioReader, withPortfolioBudget, type PortfolioAdapter} from './portfolio-runner.js';
 
@@ -302,7 +303,7 @@ export async function snapchatPortfolioPage(store: Store, call: ToolCall, actor:
       budget.check();
       for (const row of rows) {
         store.rememberResource(active, account, observation(entity, row.id));
-        store.rememberResource(active, account, groups[entity]! + '/' + row.id);
+        store.rememberResource(active, account, groups[entity]! + '/' + row.id, snapchatOwnedFor(groups[entity]!));
       }
       const continuation = {
         version: 1,
