@@ -204,6 +204,7 @@ test('every platform’s automatic kinds are its asset kinds beyond its accounts
     'lead_forms',
   ]);
   // r25-tiktok-bc-auto: the Business Centers that hold each advertiser are attached too (the picker's login-wide list is no kind).
+  // r25-auto-tiktok: the Shop stores TikTok lists for each advertiser are attached too (kind `stores`, last).
   assert.deepEqual(attachKinds(platform('tiktok')), [
     'pixels',
     'identities',
@@ -211,6 +212,7 @@ test('every platform’s automatic kinds are its asset kinds beyond its accounts
     'apps',
     'instant_pages',
     'business_center_links',
+    'stores',
   ]);
   // Drive's folders and Business Profile's business accounts are selected by a person, never discovered for accounts.
   assert.deepEqual(attachKinds(platform('drive')), []);
