@@ -1822,10 +1822,13 @@ export class MirrorService {
               },
             })
           : undefined,
-        legacyLimit = nativeReadSteps.disclosed(plan, result.data, input, call => {
+        compileCall = (call: JsonObject) => {
           this.registry.validate(plan.gateway, call, this.options);
           return this.compiler.compile(plan.gateway, call, this.options);
-        });
+        },
+        legacyLimit = nativeReadSteps.disclosed(plan, result.data, input, compileCall),
+        // Where a read's real settings live, when the read cannot show them (r25-restate-first, theme D).
+        steered = nativeReadSteps.steered(plan, result.data, input, compileCall);
       const kept = wantedIds ? nativeReadSteps.keep(result.data, wantedIds, result.pages, result.truncated) : undefined;
       if (kept) result.data = kept.data;
       const nativeCsv = plan.tiktokReportRead?.kind === 'download' ? (result.data as JsonObject) : undefined;
@@ -1869,6 +1872,7 @@ export class MirrorService {
         // Names and places, never values: this is under data, which the envelope labels untrusted, and the audit keeps it.
         ...(drifts.length ? {vendor_schema_drift: mergeVendorDrift(drifts)} : {}),
         ...(generation ? {generation} : {}),
+        ...(steered ?? {}),
         truncated: result.truncated || projected.truncated,
         ...(projected.truncated ? {response_truncated: true} : {}),
         ...(kept ? {result_ids: kept.summary} : {}),

@@ -142,6 +142,8 @@ const whenSamples = [
     ],
   },
   {field: 'ad_configuration_patch', fix: [{path: '/ad_configuration', value: {}}]},
+  // TikTok's rule for a Smart+ ad, ad group or campaign edit that asks for something no argument can change (r25-restate-first) reads `kind`.
+  {kind: 'impossible', field: 'pixel_id', alternatives: []},
   // TikTok's rule for a catalog create rejected with code 40002 (r25-bind-panel item 5) reads the Business Center the request named.
   {submission: 'rejected', http_status: 200, provider_code: 40002, catalog_create_bc_id: '7000000000001'},
 ];

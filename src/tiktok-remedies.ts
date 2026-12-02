@@ -100,6 +100,25 @@ export const tiktokRemedies: readonly ProviderRemedy[] = [
       mutation_retry_safe: false,
     },
   },
+  // A Smart+ ad or ad group edit that asks for something no argument can change (r25-restate-first; src/violation-set.ts): the answer lists
+  // each rule, those that cannot be met first, and for each of them where it can be done instead. It comes before the remedy of several rules,
+  // whose advice (correct every rule) would be wrong for them. In AMCP's words alone, with no field, argument or path in it (WEB-03).
+  {
+    codes: [
+      'INVALID_TIKTOK_SMART_PLUS_AD',
+      'INVALID_TIKTOK_SMART_PLUS_ADGROUP_UPDATE',
+      'INVALID_TIKTOK_SMART_PLUS_CAMPAIGN_UPDATE',
+    ],
+    when: details =>
+      details.kind === 'impossible' || (typeof details.impossible_count === 'number' && details.impossible_count > 0),
+    remedy: {
+      category: 'request',
+      owner: 'operator',
+      action:
+        'Nothing was sent. Part of what this request asks for cannot be done through this call, whatever its arguments are. The details list every rule it breaks, those that cannot be met first, and for each of them where it can be done instead: another call of AMCP that is ready in the answer, a page of the provider where its documentation names one, or the plain fact that the provider’s API has no route. Meet the other rules, use an alternative, and prepare a new review; this one is never sent.',
+      mutation_retry_safe: false,
+    },
+  },
   // A Smart+ ad create or edit that breaks several rules of its contract (r25-field-tiktok #6, round 2; the lead's review, S3-1). The
   // message of such a refusal is the first rule's own sentence, so that a page shows it as it does a refusal of that one rule,
   // and this remedy says there are more: it is the next action, in AMCP's words alone, with no field, argument or path in it, so the
