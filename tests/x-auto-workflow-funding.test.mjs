@@ -178,7 +178,8 @@ test('with no instrument that can fund, the refusal is the one it always was and
       r.error.message,
       /^Provide funding_instrument_id in platform_form_data\. X lists no funding instrument that can fund a campaign for this ad account/,
     );
-    assert.equal(r.error.details.candidates, undefined);
+    // The refusal has no details of its own, so the envelope carries none: nothing is listed.
+    assert.equal(r.error.details?.candidates, undefined);
     assert.doesNotMatch(r.error.message, /bind|administrator/i);
     assert.ok(!JSON.stringify(r).includes(foreignInstrument));
   } finally {
@@ -224,7 +225,7 @@ test('an instrument the call names is untouched and refuses nothing; every other
     // A refusal that is not about the funding instrument is raised as it was, with nothing added to it.
     const budgets = await w.create({daily_budget: 10, lifetime_budget: 20});
     assertRefused(budgets, 'INVALID_BUDGET');
-    assert.equal(budgets.error.details.candidates, undefined);
+    assert.equal(budgets.error.details?.candidates, undefined);
     assert.equal(w.calls.length, 0);
   } finally {
     w.store.close();
