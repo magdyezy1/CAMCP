@@ -3,6 +3,7 @@ import {attachedMissing, chooseCandidate, foundAutomatically, type AttachedCandi
 import {stateReadOf} from './family-kit.js';
 import {nativeParameterKey} from './parameter-key.js';
 import type {ArgumentsStage, ResolveStage} from './provider-adapter.js';
+import {readRedditProfiles} from './reddit-creative-writes.js';
 import {redditPostCreation} from './reddit-post-creation.js';
 import {redditWriteKind} from './reddit-writes.js';
 import type {CompiledRequest, JsonObject} from './types.js';
@@ -149,18 +150,17 @@ async function confirmAuthor(
 ): Promise<JsonObject | undefined> {
   const earlier = stage.earlier?.profile;
   if (!obj(earlier) || earlier.id !== profile || !plan.accountId || !stage.observe) return undefined;
+  // Reddit lists at most 100 profiles a page (its pinned OpenAPI: a page.size above it is its own 400), so the list is read 100 at a time through the review's own
+  // reader of it, which follows its pages to the end and refuses more than 1,000 profiles (src/reddit-creative-writes.ts; r25-auto-finish, item 7).
   const read = stateReadOf(plan, 'AMCP_REDDIT_PROFILE_LIST', '/api/v3/ad_accounts/' + plan.accountId + '/profiles', {
-      'page.size': 1000,
+      'page.size': 100,
     }),
-    answer = await stage.open(read)(read),
-    d = answer.data;
+    answer = await readRedditProfiles({...read, redditProfilesState: true}, stage.open(read)),
+    d = answer.data,
+    rows = obj(d) && Array.isArray(d.amcpRedditProfiles) ? d.amcpRedditProfiles : [];
   if (!(
     answer.status === 200 &&
-    obj(d) &&
-    Array.isArray(d.data) &&
-    d.data.some(
-      p => obj(p) && p.id === profile && (p.ad_account_id === undefined || p.ad_account_id === plan.accountId),
-    )
+    rows.some(p => obj(p) && p.id === profile && (p.ad_account_id === undefined || p.ad_account_id === plan.accountId))
   ))
     throw new MirrorError(
       'INVALID_REDDIT_MUTATION',
@@ -169,7 +169,8 @@ async function confirmAuthor(
         ' for this ad account just now (its profile list), so AMCP does not use the one it had attached. Sync the login in Connections, then try again.',
       {field: 'profile_id'},
     );
-  stage.observe(read, d);
+  // The scope guard learns every profile the list named, from every page, as it does from a native read of the list.
+  stage.observe(read, {data: rows});
   return undefined;
 }
 
