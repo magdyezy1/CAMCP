@@ -1,5 +1,6 @@
 import {MirrorError} from './errors.js';
 import type {CompiledRequest, DeclaredOperation, JsonObject} from './types.js';
+import type {StateReadBuilder} from './provider-adapter.js';
 import type {TransportResult} from './transport.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {defineFamily, fail, stateReadOf} from './family-kit.js';
@@ -20,7 +21,8 @@ import {xReviewVolatile} from './x-review-volatile.js';
  */
 type Kind = 'campaigns' | 'line_items';
 type Op = 'Create' | 'Update' | 'Delete';
-type State = {kind: Kind; op: Op; ids: string[]; parents: string[]; verify?: true};
+// `single`: the read of the one create of a campaign (xCampaignCreateSnapshots), whose account is the review's own read of it: only its parent is read here.
+type State = {kind: Kind; op: Op; ids: string[]; parents: string[]; verify?: true; single?: true};
 type Read = CompiledRequest & {xEntityBatchState?: State};
 const gateway = 'x_ads_native_action',
   origin = 'https://ads-api.x.com',
@@ -449,8 +451,9 @@ export async function readXEntityBatches(
     for (const id of s.ids) entities['e' + id] = await entity(id);
     return {status: 200, headers: {}, data: {entities}};
   }
-  const account = await get('');
-  if (!account || String(account.id) !== p.accountId) unverified('X did not return the selected account.');
+  const account = s.single ? null : await get('');
+  if (!s.single && (!account || String(account.id) !== p.accountId))
+    unverified('X did not return the selected account.');
   const parents: JsonObject = {};
   for (const id of s.parents) {
     const row = await get((s.kind === 'campaigns' ? '/funding_instruments/' : '/campaigns/') + id);
@@ -487,11 +490,15 @@ export async function readXEntityBatches(
     status: 200,
     headers: {},
     data: {
-      account: {
-        id: String(account.id),
-        approval_status: account.approval_status ?? null,
-        deleted: account.deleted ?? null,
-      },
+      ...(account
+        ? {
+            account: {
+              id: String(account.id),
+              approval_status: account.approval_status ?? null,
+              deleted: account.deleted ?? null,
+            },
+          }
+        : {}),
       parents,
       entities,
     },
@@ -507,9 +514,36 @@ export function validateXEntityBatchState(p: CompiledRequest, r: TransportResult
     !object(d.entities) ||
     s.ids.some(id => !object((d.entities as JsonObject)['e' + id])) ||
     (!s.verify &&
-      (!object(d.account) || !object(d.parents) || s.parents.some(id => !object((d.parents as JsonObject)['p' + id]))))
+      ((!s.single && !object(d.account)) ||
+        !object(d.parents) ||
+        s.parents.some(id => !object((d.parents as JsonObject)['p' + id]))))
   )
     unverified('Missing verified campaign or line item state.');
+}
+/**
+ * What a create needs of each parent it is made under, from the marked read: a campaign's funding instrument, a line item's campaign. It is present, it is the
+ * selected account's, and an instrument can fund (`able_to_fund`, never its status: X keeps ended instruments listed as ACTIVE). Shared by a batch of creates and,
+ * since r25-auto-finish (item 6), by the one create of a campaign (`xCampaignCreatePrerequisites`).
+ */
+function assertParents(p: CompiledRequest, kind: Kind, ids: string[], parents: JsonObject): void {
+  for (const id of ids) {
+    const e = parents['p' + id],
+      what = kind === 'campaigns' ? 'Funding instrument ' : 'Campaign ';
+    if (!object(e) || e.present !== true)
+      fail('STATE_NOT_FOUND', what + id + ' was not found in the selected account.', {id}, 404);
+    if (e.account_id !== undefined && e.account_id !== null && e.account_id !== p.accountId)
+      fail('RESOURCE_SCOPE_REQUIRED', what + id + ' belongs to another account.', {id}, 403);
+    if (kind === 'campaigns' && e.able_to_fund !== true)
+      invalid(
+        'Funding instrument ' +
+          id +
+          ' cannot fund campaigns' +
+          (Array.isArray(e.reasons_not_able_to_fund) && e.reasons_not_able_to_fund.length
+            ? ' (' + e.reasons_not_able_to_fund.join(', ') + ')'
+            : '') +
+          '.',
+      );
+  }
 }
 export function xEntityBatchPrerequisites(p: CompiledRequest, states: unknown[]): void {
   const kind = xEntityBatchKind(p);
@@ -521,24 +555,7 @@ export function xEntityBatchPrerequisites(p: CompiledRequest, states: unknown[])
   const op = opOf(p),
     label = noun[kind].charAt(0).toUpperCase() + noun[kind].slice(1) + ' ';
   if (op === 'Create') {
-    for (const id of stateOf(p).parents) {
-      const e = (s.parents as JsonObject)['p' + id],
-        what = kind === 'campaigns' ? 'Funding instrument ' : 'Campaign ';
-      if (!object(e) || e.present !== true)
-        fail('STATE_NOT_FOUND', what + id + ' was not found in the selected account.', {id}, 404);
-      if (e.account_id !== undefined && e.account_id !== null && e.account_id !== p.accountId)
-        fail('RESOURCE_SCOPE_REQUIRED', what + id + ' belongs to another account.', {id}, 403);
-      if (kind === 'campaigns' && e.able_to_fund !== true)
-        invalid(
-          'Funding instrument ' +
-            id +
-            ' cannot fund campaigns' +
-            (Array.isArray(e.reasons_not_able_to_fund) && e.reasons_not_able_to_fund.length
-              ? ' (' + e.reasons_not_able_to_fund.join(', ') + ')'
-              : '') +
-            '.',
-        );
-    }
+    assertParents(p, kind, stateOf(p).parents, s.parents as JsonObject);
     return;
   }
   operations(p).forEach((o, i) => {
@@ -565,6 +582,49 @@ export function xEntityBatchPrerequisites(p: CompiledRequest, states: unknown[])
     );
   });
 }
+// ---- The one create of a campaign (r25-auto-finish, item 6) ---------------------------------------------------------------------------
+// A campaign made by the single route is made under a funding instrument just as a batch's Create is, and its review proves the instrument the way the batch's
+// does: the marked read of the batch (the account, and the instrument kept to what decides whether it can fund: never a description, limit or amount), at
+// prepare and again at execute, and the same check of it. So an instrument that X no longer offers, one of another account, or one that cannot fund, a stored
+// attachment or a typed one, is refused before anything is sent.
+const campaignRoute = /^\/12\/accounts\/([a-z0-9]{1,32})\/campaigns$/;
+/** Whether the request is the one create of a campaign (`POST /12/accounts/{account_id}/campaigns`; its fields travel as the body, as a reviewed write takes no query). */
+export function xCampaignCreate(p: CompiledRequest): boolean {
+  return (
+    p.gateway === gateway &&
+    p.method === 'POST' &&
+    !p.specialTransport &&
+    (p.origin === undefined || p.origin === origin) &&
+    campaignRoute.test(p.path)
+  );
+}
+/** The funding instrument the one create of a campaign names, as an X ID; undefined for any other request and for a create that names none. */
+export function xCampaignCreateInstrument(p: CompiledRequest): string | undefined {
+  if (!xCampaignCreate(p) || !object(p.body)) return undefined;
+  const id = p.body.funding_instrument_id;
+  return typeof id === 'string' && native.test(id) ? id : undefined;
+}
+/**
+ * The review's reads of that create: the account as every create reads it (kept to its identity, as before), and the batch's marked read of the instrument. The
+ * account is not read twice: the marked read of a single create (`single`) reads the instrument alone, so a change of the account is still one named field.
+ */
+export function xCampaignCreateSnapshots(p: CompiledRequest, base: StateReadBuilder): CompiledRequest[] | undefined {
+  const id = xCampaignCreateInstrument(p);
+  if (id === undefined) return undefined;
+  return [
+    {...base('/12/accounts/' + p.accountId), stateRole: 'account'},
+    read(p, '/funding_instruments/' + id, {}, {kind: 'campaigns', op: 'Create', ids: [], parents: [id], single: true}),
+  ];
+}
+/** The batch's check of the instrument, of the create that names one; nothing for any other request. */
+export function xCampaignCreatePrerequisites(p: CompiledRequest, states: unknown[]): void {
+  const id = xCampaignCreateInstrument(p);
+  if (id === undefined) return;
+  const s = states.find(v => object(v) && object(v.parents));
+  if (!object(s) || !object(s.parents)) unverified('Missing verified funding instrument state.');
+  assertParents(p, 'campaigns', [id], s.parents as JsonObject);
+}
+
 type Amount = {path: string; key: string; amount: number; decimal: string};
 /** Each new budget is compared with its own entity's current budget under the owner spending policy; a create has none. */
 export function xEntityBatchPolicyAmounts(p: CompiledRequest, before: unknown) {

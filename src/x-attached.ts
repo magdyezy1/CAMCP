@@ -11,7 +11,7 @@ import {stateReadOf} from './family-kit.js';
 import type {ResolveStage} from './provider-adapter.js';
 import type {Store} from './store.js';
 import type {Actor, CompiledRequest, Connection, JsonObject} from './types.js';
-import {xEntityBatchKind} from './x-entity-batches.js';
+import {xCampaignCreate, xEntityBatchKind} from './x-entity-batches.js';
 import {xCatalogKind} from './x-product-catalogs.js';
 
 /**
@@ -49,9 +49,9 @@ const fill = (ops: unknown[], left: (op: JsonObject) => boolean, field: string, 
   ops.map(op => (creates(op) && left(op.params) ? {...op, params: {...op.params, [field]: value}} : op));
 
 /**
- * What a campaign batch, a line item batch and a catalog create leave out that the ad account's lists settle: a campaign's funding instrument, a line
- * item's website tag where its goal needs a website conversion, and a catalog's promotable user. Completes `plan` in place and says what it found, or
- * refuses; undefined for any other request. Prepare only, before the request is checked (the hook of `AutomaticHooks.resolve`).
+ * What a campaign batch, the one create of a campaign, a line item batch and a catalog create leave out that the ad account's lists settle: a campaign's
+ * funding instrument, a line item's website tag where its goal needs a website conversion, and a catalog's promotable user. Completes `plan` in place and
+ * says what it found, or refuses; undefined for any other request. Prepare only, before the request is checked (the hook of `AutomaticHooks.resolve`).
  */
 export async function resolveXAttached(plan: CompiledRequest, stage: ResolveStage): Promise<JsonObject | undefined> {
   if (plan.gateway !== gateway || plan.method !== 'POST' || (plan.origin !== undefined && plan.origin !== origin))
@@ -61,7 +61,43 @@ export async function resolveXAttached(plan: CompiledRequest, stage: ResolveStag
   if (batch === 'campaigns') return fundingInstrument(plan, stage);
   if (batch === 'line_items') return websiteTag(plan, stage);
   if (xCatalogKind(plan) === 'create') return promotableUser(plan, stage);
+  if (xCampaignCreate(plan)) return singleFundingInstrument(plan, stage);
   return undefined;
+}
+
+// ---- The funding instrument of the one create of a campaign ------------------------------------------------------------------------
+
+/**
+ * `POST /12/accounts/{account_id}/campaigns` is a campaign batch of one, and X requires its funding instrument just as it does there (r25-auto-finish, item 6;
+ * lead, 2026-12-02): the same candidates (the ad account's instruments that can fund, never judged by their status, which X keeps ACTIVE after an instrument
+ * has ended), the same choice (`X_FUNDING_INSTRUMENT_CHOICE_REQUIRED`) and the same sentence of what X lacks, here under `FUNDING_INSTRUMENT_REQUIRED`, the
+ * code the generic workflow already gives for it. The field is the body's, where the one create carries it (a reviewed write takes no query, and X reads a POST's
+ * parameters from its form body), and a value the caller gave is never touched. The review then proves the instrument, a typed one too, as a batch's does
+ * (`xCampaignCreateSnapshots`): X's own read of it, the account's and able to fund, at prepare and again at execute.
+ */
+function singleFundingInstrument(plan: CompiledRequest, stage: ResolveStage): JsonObject | undefined {
+  const body = plan.body;
+  if (!obj(body) || body.funding_instrument_id !== undefined) return undefined;
+  const got = chooseCandidate(
+    stage.attached('funding_instruments'),
+    c => c.facts?.able_to_fund === 'true',
+    {code: 'X_FUNDING_INSTRUMENT_CHOICE_REQUIRED', label: 'X funding instrument', field: 'funding_instrument_id'},
+    named,
+    id => stage.callWith('payload', {...body, funding_instrument_id: id}),
+  );
+  if (!('candidate' in got))
+    throw new MirrorError(
+      'FUNDING_INSTRUMENT_REQUIRED',
+      attachedMissing(got.state, 'X funding instrument', fundingLacks),
+      {
+        field: 'funding_instrument_id',
+      },
+    );
+  plan.body = {...body, funding_instrument_id: got.candidate.id};
+  return {
+    funding_instrument: named(got.candidate),
+    message: foundAutomatically('X funding instrument', got.candidate),
+  };
 }
 
 // ---- A campaign's funding instrument -------------------------------------------------------------------------------------------

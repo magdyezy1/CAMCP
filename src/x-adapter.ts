@@ -4,6 +4,7 @@ import type {
   ExpectState,
   ProviderHooks,
   ProviderVerificationRead,
+  StateReadBuilder,
   StateTarget,
 } from './provider-adapter.js';
 import type {CompiledRequest, Credentials, JsonObject} from './types.js';
@@ -34,6 +35,7 @@ import {xAnalyticsTime} from './x-report-jobs.js';
 import {xCatalogIngestion} from './x-catalog-ingestion.js';
 import {xAdPreviews} from './x-ad-previews.js';
 import {resolveXAttached, xWorkflowRefusal} from './x-attached.js';
+import {xCampaignCreatePrerequisites, xCampaignCreateSnapshots} from './x-entity-batches.js';
 
 const obj = (v: unknown): JsonObject => (v && typeof v === 'object' && !Array.isArray(v) ? (v as JsonObject) : {});
 /** X's catalog reference gives products and product sets a "JSON body"; catalogs and feeds take parameters. */
@@ -204,7 +206,10 @@ export const xHooks: ProviderHooks = Object.freeze({
     // Its response contract for the one mutation (src/write-outcome.ts).
     confirms: xConfirms,
     parentChecks: validateXTargetingState,
-    snapshots: (plan: CompiledRequest) => (xTargetingKind(plan) ? xTargetingSnapshots(plan) : undefined),
+    // The one create of a campaign reads the funding instrument it names as a batch's Create does, at prepare and again at execute (r25-auto-finish, item 6).
+    prerequisites: xCampaignCreatePrerequisites,
+    snapshots: (plan: CompiledRequest, read: StateReadBuilder) =>
+      xTargetingKind(plan) ? xTargetingSnapshots(plan) : xCampaignCreateSnapshots(plan, read),
     accountPath: /^\/12\/accounts\/[^/]+/,
   }),
   // Writes and campaigns (wave 4c): a plan's preflight places a predecessor's media key and card URI by their own
