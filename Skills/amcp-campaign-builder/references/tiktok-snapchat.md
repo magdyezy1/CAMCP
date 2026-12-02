@@ -2045,6 +2045,29 @@ Official contracts checked 2026-10-04: [lead generation](https://developers.snap
 [creatives](https://developers.snap.com/marketing-api/Ads-API/creatives) and
 [ads](https://developers.snap.com/marketing-api/Ads-API/ads). Local lifecycle fixtures do not establish live acceptance.
 
+## TikTok identities, pixels, Instant Forms and stores are found, not typed
+
+The login attaches each advertiser's identities (with `identity_type` and, for a Business Center identity, `identity_authorized_bc_id`),
+pixels (with `pixel_code`), Instant Form pages and Shop stores (the Stores tab, with the Business Center each names), each with the TikTok read that
+listed it. TikTok's answer shapes for these are unconfirmed, so a row AMCP does not recognise is not used and leaves that advertiser's list unfinished.
+Leave a value out and AMCP fills it as the one-candidate rule says: exactly one is filled and `found_automatically` (a recipe's provenance, a
+review, or a read's answer) says so; several are `TIKTOK_IDENTITY_CHOICE_REQUIRED`, `TIKTOK_PIXEL_CHOICE_REQUIRED` or `TIKTOK_STORE_CHOICE_REQUIRED`,
+with only those candidates in `details.candidates`, one ready call for each and none that chooses, so ask the user which one; none says what TikTok
+lacks. A value you give is never changed, and a stored row only chooses: TikTok's own read is the proof.
+
+- The launch, Search and Smart+ packs fill `identity_id`, with its `identity_type` and `identity_authorized_bc_id` (TT_USER, or BC_AUTH_TT whose Business
+  Center the list names), and `pixel_id` for a conversion goal. Give `identity_id` alone and its type and Business Center come from the same row. The
+  pack's own preflight reads stay the proof.
+- An Instant Form (`page_id`) is never filled, even when there is one, because the form decides what the ad is: a lead pack without it is
+  `TIKTOK_INSTANT_FORM_CHOICE_REQUIRED`, listing the advertiser's forms.
+- An ads preview (`preview_type` ADS_CREATION) may leave out its identity, the Business Center of a BC_AUTH_TT identity, and the
+  `store_authorized_bc_id` of the `store_id` it names; AMCP confirms them with TikTok first and refuses what it cannot find.
+- `tiktok_gmv_max_exclusive_authorization_get` takes the advertiser's one store, and its Business Center, when `store_id` is left out. A store, or an
+  identity read by `tiktok_identity_music_authorization_get`, that the login attached and TikTok's list still names needs no administrator's binding;
+  an exact binding stays an override.
+- A catalog event source bind with neither `app_id` nor `pixel_code` is `TIKTOK_PIXEL_CHOICE_REQUIRED`: a pixel or an app is the user's choice, so AMCP
+  lists the advertiser's pixels (`pixel_code`) and fills none.
+
 ## Guided TikTok website traffic and purchases
 
 Select `tiktok_website_traffic` (clicks) or `tiktok_website_conversions` (a purchase event of a pixel) through
