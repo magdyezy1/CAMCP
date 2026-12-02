@@ -5,6 +5,18 @@ import type {ProviderRemedy} from './provider-remedies.js';
  * provider’s table (src/provider-remedies.ts) before its shared rules. A leaf: nothing is imported at load.
  */
 export const linkedinRemedies: readonly ProviderRemedy[] = [
+  // The one-candidate rule for a lead form (r25-auto-finish, owner 2026-12-02): a form decides what the ad is, so a lead generation brief that leaves
+  // it out is refused with the ad account's forms even when there is only one, and AMCP never chooses. Nothing was sent.
+  {
+    codes: ['LINKEDIN_LEAD_FORM_CHOICE_REQUIRED'],
+    remedy: {
+      category: 'request',
+      owner: 'operator',
+      action:
+        'Nothing was sent. A lead form decides what the ad is, so AMCP never chooses one for the user, not even when the ad account has only one. Ask the user which form to use, from details.candidates only (each carries the call that sends it), then repeat the call with that form. Never choose for them.',
+      mutation_retry_safe: false,
+    },
+  },
   // An empty analytics answer (R25 M0, owner 2026-11-15, error 8 of the live checks): no activity and missing reporting
   // access look alike, so no zero is saved, and retrying the same window gives the same answer. The remedy says what to do
   // instead. It names no tool, action or argument, because the website shows it as written, on the Overview's source card and

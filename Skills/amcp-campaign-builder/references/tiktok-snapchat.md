@@ -67,12 +67,16 @@ authorization status, location/hashtag lookup, brand-safety partner status, CTM
 message-event sets, Shop exclusive-authorization status and video music rights.
 These exact GET routes do not publish content or grant permissions. Use the
 discovered native parameters. Business/catalog/Shop/identity/message-account
-reads require an administrator's exact path and native-ID binding for the chosen
-AMCP connection/account; an advertiser grant alone is insufficient. For example,
-`/v1.3/catalog/set/get` needs both `bc_id` and `catalog_id` in that binding (`bc_id` may be left out and is found, see TikTok
-catalogs; the catalog itself still needs its binding for this direct read).
-`RESOURCE_SCOPE_REQUIRED` means ask the workspace administrator for that binding,
-not try another login or invent an advertiser-to-Business Account relationship.
+reads need more than an advertiser grant. A Shop store or an identity that the
+login attached to the advertiser, and that TikTok's own list still names just
+now, is admitted without a binding. A catalog's product sets are read directly
+only after an administrator binds the catalog on the website's TikTok panel
+(`/v1.3/catalog/set/get` needs both `bc_id` and `catalog_id`; `bc_id` may be left
+out and is found, see TikTok catalogs). TikTok lists no TikTok accounts
+(`business_id`) or messaging accounts for an advertiser, so those reads need an
+exact binding of the read path and IDs, which only the deployment operator can
+add (`npm run admin -- provision`). `RESOURCE_SCOPE_REQUIRED` means that: do not
+try another login or invent an advertiser-to-Business Account relationship.
 Read the actual returned eligibility and restrictions before using an identity.
 
 Snapchat creative updates support the documented collection PUT, `snapchat_adaccounts_ad_account_id_creatives_update` with a complete `payload: {creatives: [{id, ad_account_id, type, ...native configuration}]}`. Each target gets an exact snapshot and must belong to the selected connection/account. `INCOMPLETE_CREATIVE_REPLACEMENT` lists omitted existing fields (including nested defaults); explicitly preserve intended settings or use PATCH. `INVALID_CREATIVE_REPLACEMENT` requires preserving immutable identity/type and configuration. An edited shared creative can affect all attached ads and trigger re-review; inspect `creative_impact`. Prepare lists the ads that use the edited creative from a bounded read of the account's ads (at most 25 pages): `affected_ad_ids` and `affected_ads` (id, name, status, ad squad), `incomplete: false`. Past the bound, or when that read fails (`SNAPCHAT_ADS_READ_INVALID` when Snapchat returns an ads page AMCP cannot read completely), `affected_ad_ids: null` with `incomplete: true` is unknown, not zero; inspect may still show `null` since it reads nothing. Do not infer that a historical PATCH error means the provider removed PATCH.

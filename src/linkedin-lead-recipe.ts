@@ -4,7 +4,7 @@ import type {Actor, CompiledRequest, JsonObject} from './types.js';
 import {fingerprint} from './workspace-core.js';
 import {currencyMinorDigits} from './budget-units.js';
 import {recipeChoices, recipeEnum, recipeFolds, recipeTimestamp, recipeTimestampInput} from './recipe-values.js';
-import type {DependencyEvidenceContext, RecipeContextFacts} from './provider-adapter.js';
+import type {DependencyEvidenceContext, RecipeAttachedInput, RecipeContextFacts} from './provider-adapter.js';
 
 /**
  * linkedin_lead_generation (CMP-07 optional stretch, built before P7 named it; the owner may remove it): a guided
@@ -302,6 +302,24 @@ export async function linkedinRecipePrerequisites(
   ];
 }
 
+/**
+ * The lead form of the pack (r25-auto-finish, owner 2026-12-02: nobody types an ID the platform lists for the login). The login attaches the
+ * account's own forms (src/linkedin-login.ts, kind `lead_forms`: GET /rest/leadForms?q=owner, a form that names another account is refused), and
+ * `recipe_context` lists them for each target account. A form decides what the ad is, so AMCP never fills it, not even the only one: a brief that
+ * leaves it out is refused with the account's forms, one call each that sends it (src/attached-candidates.ts `decides`; the same rule as Meta's lead
+ * forms and TikTok's Instant Forms). Only an ARCHIVED form is left out, as the preflight leaves it out (`linkedinRecipePrerequisites`): a form is made
+ * DRAFT and the activation plan waits for PUBLISHED. The stored list only chooses; the preflight reads the account's forms again at prepare. `post_urn`
+ * stays the person's creative choice. LinkedIn has no read of the forms an organization owns for an ad account (an API limit), so the sentence says so.
+ */
+const linkedinLeadFormInput: RecipeAttachedInput = Object.freeze({
+  kind: 'lead_forms',
+  label: 'lead form',
+  code: 'LINKEDIN_LEAD_FORM_CHOICE_REQUIRED',
+  lacks:
+    'No lead form is attached to this ad account: LinkedIn lists none that this ad account owns (its lead form list), and it lists no form that an organization owns for an ad account. Create a lead form for the ad account, then Sync the login in Connections.',
+  fill: false,
+  exclude_status: Object.freeze(['ARCHIVED']),
+});
 // Writes and campaigns (ARC-04, wave 4c): what recipe_context says of the recipe, moved verbatim from
 // src/recipe-context.ts, which asks the recipe's provider (its adapter's `campaign.recipes`).
 export const linkedinLeadContext: RecipeContextFacts = Object.freeze({
@@ -309,6 +327,7 @@ export const linkedinLeadContext: RecipeContextFacts = Object.freeze({
     'Sponsors an existing post with the account’s existing lead form and maximum-delivery bidding. Preflight reads the account’s lead forms; post eligibility, privacy-policy acceptance, ad review and objective acceptance remain unverified. Activation is separate.',
   ]),
   prerequisite: 'existing post and account-owned lead form with explicit location, locale and schedule inputs',
+  attached: Object.freeze({lead_form_id: linkedinLeadFormInput}),
 });
 
 // Writes and campaigns (wave 4c): moved verbatim from recipeEligibility (src/recipe-eligibility.ts), which asks the

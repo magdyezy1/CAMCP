@@ -1,8 +1,16 @@
 import {MirrorError} from './errors.js';
-import {attachedMissing, chooseCandidate, foundAutomatically, type AttachedCandidate} from './attached-candidates.js';
+import {
+  attachedCandidates,
+  attachedMissing,
+  chooseCandidate,
+  choiceRefusal,
+  foundAutomatically,
+  type AttachedCandidate,
+} from './attached-candidates.js';
 import {stateReadOf} from './family-kit.js';
 import type {ResolveStage} from './provider-adapter.js';
-import type {CompiledRequest, JsonObject} from './types.js';
+import type {Store} from './store.js';
+import type {Actor, CompiledRequest, Connection, JsonObject} from './types.js';
 import {xEntityBatchKind} from './x-entity-batches.js';
 import {xCatalogKind} from './x-product-catalogs.js';
 
@@ -26,8 +34,9 @@ const gateway = 'x_ads_native_action',
 const obj = (v: unknown): v is JsonObject => !!v && typeof v === 'object' && !Array.isArray(v);
 const named = (c: AttachedCandidate) => ({id: c.id, ...(c.name ? {name: c.name} : {})});
 
-const fundingLacks =
-  'X lists no funding instrument that can fund a campaign for this ad account (its funding instrument list: one that is deleted, cancelled, past its end time or unable to fund is not one). Add one or make one active in X Ads Manager, then Sync the login in Connections; or send funding_instrument_id yourself.';
+const fundingNone =
+  'X lists no funding instrument that can fund a campaign for this ad account (its funding instrument list: one that is deleted, cancelled, past its end time or unable to fund is not one). Add one or make one active in X Ads Manager, then Sync the login in Connections';
+const fundingLacks = fundingNone + '; or send funding_instrument_id yourself.';
 const userLacks =
   'X lists no FULL promotable user for this ad account (its promotable user list), and a catalog belongs to one. Ask the account’s administrator to give the account a FULL promotable user in X Ads Manager, then Sync the login in Connections; or send user_id yourself.';
 const tagRead = 'GET /12/accounts/{account_id}/website_tags';
@@ -147,4 +156,65 @@ function promotableUser(plan: CompiledRequest, stage: ResolveStage): JsonObject 
     promotable_user: {id: user},
     message: foundAutomatically('X promotable user', {id: user, proof: got.candidate.proof}),
   };
+}
+
+// ---- The generic create_campaign workflow's funding instrument ------------------------------------------------------------------------
+
+/**
+ * The generic `create_campaign` workflow (src/workflows.ts) refuses a campaign that names no `funding_instrument_id` (`FUNDING_INSTRUMENT_REQUIRED`). It
+ * compiles from the call alone and reads nothing from X, so no read of an instrument proves one chosen for the caller: nothing is filled, not even the only one
+ * there is (r25-auto-finish, owner 2026-12-02). The refusal lists the funding instruments the login attached to the ad account that can fund, as this actor
+ * sees them (their ID and a name made of type and currency; never a description, limit or amount, which the attachment does not hold), one call each that
+ * repeats the workflow with that instrument (`X_FUNDING_INSTRUMENT_CHOICE_REQUIRED`). None attached, or a list not read to its end, keeps the refusal and says what X
+ * lacks or that the list is not read. No single login for this account, as this actor sees them, leaves the refusal as it was: nothing is listed.
+ */
+export function xWorkflowRefusal(
+  refusal: MirrorError,
+  args: JsonObject,
+  store: Store,
+  actor: Actor,
+): MirrorError | undefined {
+  const account = typeof args.account_id === 'string' ? args.account_id : undefined;
+  if (refusal.code !== 'FUNDING_INSTRUMENT_REQUIRED' || !account) return undefined;
+  let login: Connection;
+  try {
+    login = store.resolveConnection(actor, gateway, account);
+  } catch {
+    return undefined;
+  }
+  const lookup = attachedCandidates(store, actor, {
+      connection_id: login.id,
+      account_id: account,
+      kind: 'funding_instruments',
+    }),
+    // A list the run did not read to its end names no instrument here: the count of this sentence would be a guess, and nothing proves one later.
+    rows = lookup.state === 'read' ? lookup.candidates.filter(c => c.facts?.able_to_fund === 'true') : [];
+  if (!rows.length)
+    return new MirrorError(
+      refusal.code,
+      refusal.message + ' ' + attachedMissing(lookup.state, 'X funding instrument', fundingNone + '.'),
+      refusal.details,
+      refusal.status,
+    );
+  const form = obj(args.platform_form_data) ? args.platform_form_data : {},
+    choice = choiceRefusal(
+      {code: 'X_FUNDING_INSTRUMENT_CHOICE_REQUIRED', label: 'X funding instrument', field: 'funding_instrument_id'},
+      rows.map(named),
+      id => ({
+        tool: 'amcp_native_action',
+        arguments: {
+          operation: 'create_campaign',
+          arguments: {...args, platform_form_data: {...form, funding_instrument_id: id}},
+        },
+      }),
+    );
+  return new MirrorError(
+    choice.code,
+    'This ad account lists ' +
+      rows.length +
+      (rows.length === 1 ? ' funding instrument' : ' funding instruments') +
+      ' that can fund a campaign. This workflow reads nothing from X that would prove one, so AMCP chooses none for you, even when there is only one. Send one as funding_instrument_id in platform_form_data; details.candidates lists only these, each with the call that sends it.',
+    choice.details,
+    choice.status,
+  );
 }

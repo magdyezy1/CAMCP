@@ -173,7 +173,9 @@ function organizationRefusal(connection: Connection, account: string, organizati
   if (!store)
     return fail(
       'LINKEDIN_ORGANIZATION_BINDING_REQUIRED',
-      'An administrator must bind this exact organization to the selected account and connection. Account access does not establish Page access.',
+      // r25-auto-finish (row 44): no stored list was given to read, so the refusal cannot say what the account's record names; it says what LinkedIn lacks
+      // and who can bind (the deployment operator; the website has no panel for LinkedIn).
+      'LinkedIn gives AMCP no list of the Pages an ad account may use beyond the one the account’s own record names. Account access does not establish Page access, so this organization needs an exact resource binding to the selected account and connection, which only the deployment operator can add (npm run admin -- provision).',
     );
   const {found, recorded} = accountOrganizations(connection, account, store),
     record = 'LinkedIn’s record of ad account ' + account;

@@ -33,7 +33,7 @@ import {xAnalyticsTime} from './x-report-jobs.js';
 // Wave 4c round 6 (w4c-arc6-catalog).
 import {xCatalogIngestion} from './x-catalog-ingestion.js';
 import {xAdPreviews} from './x-ad-previews.js';
-import {resolveXAttached} from './x-attached.js';
+import {resolveXAttached, xWorkflowRefusal} from './x-attached.js';
 
 const obj = (v: unknown): JsonObject => (v && typeof v === 'object' && !Array.isArray(v) ? (v as JsonObject) : {});
 /** X's catalog reference gives products and product sets a "JSON body"; catalogs and feeds take parameters. */
@@ -270,8 +270,9 @@ export const xHooks: ProviderHooks = Object.freeze({
     },
   ]),
   // Wave 4c round 6 (w4c-arc6-workspace): the generic X report of amcp_native_action (src/workflows.ts) states its
-  // range in X's whole UTC hours.
-  genericWorkflows: Object.freeze({statsTime: xAnalyticsTime}),
+  // range in X's whole UTC hours. r25-auto-finish: its campaign create that names no funding instrument lists the ad account's
+  // attached ones (src/x-attached.ts); it fills none.
+  genericWorkflows: Object.freeze({statsTime: xAnalyticsTime, attachedRefusal: xWorkflowRefusal}),
   // Wave 4c round 6 (w4c-arc6-catalog): its catalog destination's projection (src/catalog-ingestion.ts).
   catalogProjection: xCatalogIngestion,
 });
