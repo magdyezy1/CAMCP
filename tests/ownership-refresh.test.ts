@@ -391,6 +391,11 @@ test('an execute whose ownership lapsed is never renewed or retried by AMCP', as
     assertRefused(e, 'RESOURCE_SCOPE_REQUIRED', {writes: () => f.writes.length});
     assert.equal(e.meta?.ownership_refreshed, undefined);
     assert.deepEqual(f.requests.slice(before), [], 'no list read, no retry');
+    // r25-snap-ownership (friction 5), a declared change of this test: AMCP still never renews or retries an execute (the property above is unchanged); the refusal now also says nothing was sent and names the review that can run again.
+    assert.equal(e.error.details.submission, 'not_sent');
+    assert.equal(e.error.details.review_id, p.data.review_id);
+    assert.equal(e.error.details.review_executable_until, p.data.expires_at);
+    assert.match(e.error.next_action, /^Nothing was sent\./);
   } finally {
     f.close();
   }

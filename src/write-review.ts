@@ -693,7 +693,11 @@ export class WriteReviewService {
       }
       access();
       const response = await this.request(actor, plan, request, c, auth);
-      access();
+      const reader = access();
+      // r25-snap-ownership: a state read of an entity this login already owns keeps that ownership fresh, as the generic loop's does (below).
+      // `authorize` ran before the request, so an ID not owned never reached the provider; `observe` learns nothing new from a state read.
+      if (reviewHooks(request.gateway)?.observeState)
+        new ScopeGuard(this.registry, this.store).observe(request, reader, response.data);
       return response;
     };
     return {read, bound: () => bound!};
@@ -1872,7 +1876,7 @@ export class WriteReviewService {
           accepted: executeFields,
         },
       );
-    this.access(actor, plan, review.connection_id);
+    this.ownershipNotSent(actor, review, () => this.access(actor, plan, review.connection_id));
     if (input.idempotency_key !== input.review_id)
       fail('IDEMPOTENCY_REQUIRED', 'Use the exact idempotency_key returned by prepare.');
     // The account's ask_mode waives the acknowledgements AMCP no longer demands (r25-approval-modes); every check below, and the call a
@@ -2112,8 +2116,39 @@ export class WriteReviewService {
     try {
       return await this.state(actor, plan, review.connection_id, review.reads);
     } catch (e) {
-      throw e instanceof MirrorError && refusedBeforeSending.includes(e.code) ? notSent(e, reviewId) : e;
+      throw e instanceof MirrorError && refusedBeforeSending.includes(e.code) ? notSent(e, reviewId) : this.ownershipRefused(actor, review, e);
     }
+  }
+  /**
+   * An execute refused for ownership before anything is claimed (r25-snap-ownership, friction 5): the review stays valid, so the refusal says nothing
+   * was sent, names the review and the time it may still be executed, and the call that executes it again once the ownership read has run. AMCP never
+   * renews ownership or retries an execute itself; the next execute runs every check again. Every other refusal passes unchanged.
+   */
+  private ownershipNotSent<T>(actor: Actor, review: JsonObject, run: () => T): T {
+    try {
+      return run();
+    } catch (e) {
+      throw this.ownershipRefused(actor, review, e);
+    }
+  }
+  private ownershipRefused(actor: Actor, review: JsonObject, e: unknown): unknown {
+      if (!(e instanceof MirrorError) || e.code !== 'RESOURCE_SCOPE_REQUIRED') return e;
+      const id = String(review.id),
+        held = planRefusalCall(this.store, actor.tenantId, id, review, 'unsubmitted') !== undefined,
+        marked = notSent(e, id) as MirrorError;
+      return new MirrorError(
+        marked.code,
+        e.localization?.key ?? e.message,
+        {
+          ...marked.details,
+          review_executable_until: new Date(Number(review.expires_at)).toISOString(),
+          // A step of a campaign plan is executed through its plan, which its own refusals name.
+          ...(held ? {} : {execute_call: {tool: 'amcp_write', arguments: {action: 'execute', review_id: id, idempotency_key: id}}}),
+        },
+        e.status,
+        e.retryable,
+        e.localization?.values,
+      );
   }
   private async submit(
     actor: Actor,
@@ -2182,9 +2217,9 @@ export class WriteReviewService {
       );
     }
     familyOf(plan)?.stateChecks?.(plan, current, false);
-    const c = this.access(actor, plan, review.connection_id),
+    const c = this.ownershipNotSent(actor, review, () => this.access(actor, plan, review.connection_id)),
       auth = await this.credentials.get(c);
-    this.access(actor, plan, review.connection_id);
+    this.ownershipNotSent(actor, review, () => this.access(actor, plan, review.connection_id));
     reviewHooks(plan.gateway)?.ownedReferences?.(plan, current, resource =>
       this.store.ownsResource(c, normalizeAccount(plan.gateway, plan.accountId!), resource),
     );

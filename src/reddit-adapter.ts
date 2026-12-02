@@ -96,6 +96,13 @@ function redditResourceScope(
   const entity = ownedEntity.exec(decoded);
   return !!entity && store.ownsResource(connection, id, entity[1] + '/' + entity[2]);
 }
+/**
+ * How long a listing or a verified creation vouches for a Reddit ID (r25-snap-ownership, lead decision (a), 2026-12-02, following Meta's Q22). A campaign, an
+ * ad group and an ad are created under one ad account and the v3 spec (.mirror/VENDOR/reddit-v3.json) has no call that moves or copies one to another,
+ * so six hours; profiles, saved audiences, lead forms, funding instruments and posts can be shared or re-owned and keep five minutes (undefined).
+ */
+const redditOwnedFor = (kind: string): number | undefined =>
+  kind === 'campaigns' || kind === 'ad_groups' || kind === 'ads' ? 6 * 60 * 60 * 1000 : undefined;
 /** Ownership of entities listed by the selected account's own collections (or a profile's posts). */
 function observeReddit(plan: CompiledRequest, connection: Connection, id: string, data: unknown, store: Store) {
   const d = data as JsonObject;
@@ -110,7 +117,7 @@ function observeReddit(plan: CompiledRequest, connection: Connection, id: string
         /^[A-Za-z0-9_-]+$/.test(entity.id) &&
         (!entity.ad_account_id || entity.ad_account_id === id)
       )
-        store.rememberResource(connection, id, collection + '/' + entity.id);
+        store.rememberResource(connection, id, collection + '/' + entity.id, redditOwnedFor(collection));
 }
 /**
  * What changes by itself in a Reddit record (R2.5 M1, L5-02): Reddit computes `modified_at`, `updated_at`, `effective_status`
@@ -228,7 +235,7 @@ export const redditHooks: ProviderHooks = Object.freeze({
         /^[A-Za-z0-9_-]{1,128}$/.test(entity.id) &&
         entity.ad_account_id === id
       )
-        store.rememberResource(connection, id, kind + '/' + entity.id);
+        store.rememberResource(connection, id, kind + '/' + entity.id, redditOwnedFor(kind));
     },
   }),
   reads: Object.freeze({

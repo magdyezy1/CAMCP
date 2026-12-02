@@ -1604,11 +1604,16 @@ export function errorResult(error: unknown, requestId: string, latencyMs: number
         e.code === 'ACCOUNT_REQUIRED' && e.details.next_call
           ? 'Run details.next_call to list the accounts this connection grants, then use one of them as account_id where the call needs it.'
           : e.code === 'RESOURCE_SCOPE_REQUIRED' && e.details.next_call
-            ? 'Run the ownership read in details.next_call (the account list, narrowed to the refused ID where it can be), then send the call again; a write is prepared again.'
+            ? e.details.review_id !== undefined && e.details.submission === 'not_sent'
+              ? // r25-snap-ownership (friction 5): an execute refused before any claim keeps its review; only an expired one is prepared again.
+                'Nothing was sent. Run the ownership read in details.next_call, then execute the same review again before it expires (details.review_executable_until); prepare again only if it has expired.'
+              : 'Run the ownership read in details.next_call (the account list, narrowed to the refused ID where it can be), then send the call again; a write is prepared again.'
             : e.code === 'RESOURCE_SCOPE_REQUIRED' &&
                 Array.isArray(e.details.ownership_reads) &&
                 e.details.ownership_reads.length
-              ? 'Run the read in details.ownership_reads that matches the object’s type (the account list of campaigns, ad sets, ads or creatives), then send the call again; a write is prepared again.'
+              ? e.details.review_id !== undefined && e.details.submission === 'not_sent'
+                ? 'Nothing was sent. Run the read in details.ownership_reads that matches the object’s type, then execute the same review again before it expires (details.review_executable_until); prepare again only if it has expired.'
+                : 'Run the read in details.ownership_reads that matches the object’s type (the account list of campaigns, ad sets, ads or creatives), then send the call again; a write is prepared again.'
               : refusedByStateCheck(e) || refusedAfterClaim(e)
                 ? remedy.action
                 : (remediation[e.code] ?? remedy.action),
