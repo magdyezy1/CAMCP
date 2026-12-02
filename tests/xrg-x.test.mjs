@@ -92,7 +92,16 @@ function fixture({groups = [], accounts = [mine], limited = false} = {}) {
   const store = new Store(':memory:', Buffer.alloc(32, 91).toString('base64'));
   store.putConnection(
     admin,
-    {id: 'x', tenantId: tenant, gateway, accounts, writeAccounts: accounts, enabled: true, label: 'Synthetic', scopes: []},
+    {
+      id: 'x',
+      tenantId: tenant,
+      gateway,
+      accounts,
+      writeAccounts: accounts,
+      enabled: true,
+      label: 'Synthetic',
+      scopes: [],
+    },
     secret,
   );
   if (groups.length) storeAttachments(store, tenant, 'x', groups);
@@ -122,7 +131,13 @@ function fixture({groups = [], accounts = [mine], limited = false} = {}) {
       Response.json({errors: [{code: 'NOT_FOUND', message: 'Not found'}], request: {params: {}}}, {status: 404});
     if (method === 'GET') {
       if (path === '/12/accounts/' + mine)
-        return reply({id: mine, name: 'Account', approval_status: 'ACCEPTED', timezone: 'America/New_York', deleted: false});
+        return reply({
+          id: mine,
+          name: 'Account',
+          approval_status: 'ACCEPTED',
+          timezone: 'America/New_York',
+          deleted: false,
+        });
       let m = /^\/12\/accounts\/acct1\/funding_instruments\/(\w+)$/.exec(path);
       if (m) return state.funding[m[1]] ? reply(state.funding[m[1]]) : missing();
       if (path === '/12/accounts/acct1/campaigns/c1')
@@ -146,7 +161,9 @@ function fixture({groups = [], accounts = [mine], limited = false} = {}) {
       ops.map((o, i) => ({
         id: 'n' + (i + 1),
         ...o.params,
-        placements: String(o.params.placements ?? '').split(',').filter(Boolean),
+        placements: String(o.params.placements ?? '')
+          .split(',')
+          .filter(Boolean),
         deleted: false,
       })),
       {request: ops},
@@ -220,7 +237,9 @@ test('a campaign that leaves its funding instrument out takes the one instrument
 test('only the creates that leave the instrument out are filled; the one a create names is never changed, listed or not', async () => {
   const f = fixture({groups: [attachedGroup('funding_instruments', [fundingRow('fi1', mine)])]});
   try {
-    const p = ok(await f.prepare('campaigns', [campaignOp({funding_instrument_id: 'fi2'}), campaignOp({name: 'Summer'})]));
+    const p = ok(
+      await f.prepare('campaigns', [campaignOp({funding_instrument_id: 'fi2'}), campaignOp({name: 'Summer'})]),
+    );
     assert.deepEqual(
       p.data.request.body.map(o => o.params.funding_instrument_id),
       ['fi2', 'fi1'],
@@ -286,7 +305,11 @@ test('no instrument that can fund, a list never read and a list that did not fin
       [attachedGroup('funding_instruments', [fundingRow('fi3', mine, 'false'), fundingRow(foreignInstrument, other)])],
       /X lists no funding instrument that can fund a campaign for this ad account \(its funding instrument list/,
     ],
-    ['never read', [], /AMCP has not read this account’s X funding instrument list yet\. Sync the login in Connections, then try again(?:\.|: [\w.]+\.)$/],
+    [
+      'never read',
+      [],
+      /AMCP has not read this account’s X funding instrument list yet\. Sync the login in Connections, then try again(?:\.|: [\w.]+\.)$/,
+    ],
     [
       'unfinished',
       [
@@ -414,7 +437,12 @@ test('a website tag that X no longer lists, or lists as deleted, or on a page AM
   for (const groups of [
     [attachedGroup('pixels', [tagRow(foreignTag, other)])],
     [],
-    [attachedGroup('pixels', [tagRow('tag1', mine)], {complete: false, diagnostics: [{code: 'UPSTREAM_ERROR', account_id: mine}]})],
+    [
+      attachedGroup('pixels', [tagRow('tag1', mine)], {
+        complete: false,
+        diagnostics: [{code: 'UPSTREAM_ERROR', account_id: mine}],
+      }),
+    ],
   ]) {
     const f = fixture({groups, accounts: [mine, other]});
     try {
@@ -466,7 +494,11 @@ test('a user the request names is never changed; several FULL users are a choice
   const x = catalogSetup({tenant: 'xrg-x-catalog', noCatalog: true});
   try {
     storeAttachments(x.store, 'xrg-x-catalog', 'x', [
-      attachedGroup('profiles', [userRow('pu3', '333', 'acct1'), userRow('pu1', '111', 'acct1'), userRow('pu9', foreignUser, 'acct2')]),
+      attachedGroup('profiles', [
+        userRow('pu3', '333', 'acct1'),
+        userRow('pu1', '111', 'acct1'),
+        userRow('pu9', foreignUser, 'acct2'),
+      ]),
     ]);
     const typed = await catalogCreate(x, {name: 'Typed', user_id: '333'});
     assert.equal(typed.success, true, JSON.stringify(typed).slice(0, 600));
@@ -501,7 +533,8 @@ test('a user the request names is never changed; several FULL users are a choice
     storeAttachments(x.store, 'xrg-x-catalog', 'x', []);
     assertRefused(await catalogCreate(x, {name: 'Never read'}), 'INVALID_X_CATALOG', {
       writes: x.writes,
-      message: /AMCP has not read this account’s X promotable user list yet\. Sync the login in Connections, then try again(?:\.|: [\w.]+\.)$/,
+      message:
+        /AMCP has not read this account’s X promotable user list yet\. Sync the login in Connections, then try again(?:\.|: [\w.]+\.)$/,
     });
   } finally {
     x.store.close();
@@ -542,7 +575,11 @@ test('a member limited to one ad account fills from that account’s own attachm
     assert.doesNotMatch(JSON.stringify(foreign), /fi1/);
     // Two for this account and one for the other: only this account's are listed.
     storeAttachments(f.store, tenant, 'x', [
-      attachedGroup('funding_instruments', [fundingRow('fi1', mine), fundingRow('fi2', mine), fundingRow(foreignInstrument, other)]),
+      attachedGroup('funding_instruments', [
+        fundingRow('fi1', mine),
+        fundingRow('fi2', mine),
+        fundingRow(foreignInstrument, other),
+      ]),
     ]);
     const several = await f.prepare('campaigns', [campaignOp()]);
     assertRefused(several, 'X_FUNDING_INSTRUMENT_CHOICE_REQUIRED', {writes: f.writes});

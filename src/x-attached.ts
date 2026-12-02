@@ -37,9 +37,7 @@ const creates = (op: unknown): op is {operation_type: 'Create'; params: JsonObje
   obj(op) && op.operation_type === 'Create' && obj(op.params);
 /** The batch with `field` set to `value` in every create that `left` selects (new objects; the caller's own are never changed). */
 const fill = (ops: unknown[], left: (op: JsonObject) => boolean, field: string, value: string) =>
-  ops.map(op =>
-    creates(op) && left(op.params) ? {...op, params: {...op.params, [field]: value}} : op,
-  );
+  ops.map(op => (creates(op) && left(op.params) ? {...op, params: {...op.params, [field]: value}} : op));
 
 /**
  * What a campaign batch, a line item batch and a catalog create leave out that the ad account's lists settle: a campaign's funding instrument, a line
@@ -72,11 +70,9 @@ function fundingInstrument(plan: CompiledRequest, stage: ResolveStage): JsonObje
   );
   // Required by X: nothing found is a refusal that says why (the batch's shape check would refuse it too, without saying what X lacks).
   if (!('candidate' in got))
-    throw new MirrorError(
-      'INVALID_X_ENTITY_BATCH',
-      attachedMissing(got.state, 'X funding instrument', fundingLacks),
-      {field: 'funding_instrument_id'},
-    );
+    throw new MirrorError('INVALID_X_ENTITY_BATCH', attachedMissing(got.state, 'X funding instrument', fundingLacks), {
+      field: 'funding_instrument_id',
+    });
   plan.body = fill(ops, left, 'funding_instrument_id', got.candidate.id);
   return {
     funding_instrument: named(got.candidate),

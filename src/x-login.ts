@@ -75,7 +75,10 @@ function xUserFacts(row: JsonObject): Record<string, string> | undefined {
   const user = typeof row.user_id === 'number' && Number.isSafeInteger(row.user_id) ? String(row.user_id) : row.user_id,
     type = row.promotable_user_type;
   if (row.deleted === true || typeof user !== 'string' || !/^[1-9][0-9]{0,24}$/.test(user)) return undefined;
-  return {user_id: user, ...(typeof type === 'string' && /^[A-Z][A-Z_]{0,31}$/.test(type) ? {promotable_user_type: type} : {})};
+  return {
+    user_id: user,
+    ...(typeof type === 'string' && /^[A-Z][A-Z_]{0,31}$/.test(type) ? {promotable_user_type: type} : {}),
+  };
 }
 
 const xAccessToken = 'https://api.x.com/oauth/access_token';

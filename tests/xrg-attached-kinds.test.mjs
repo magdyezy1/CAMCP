@@ -44,7 +44,13 @@ test('X and Reddit attach the funding instruments of each account, last', () => 
   assert.equal(platform('x').assetKinds.at(-1), 'funding_instruments');
   assert.equal(platform('reddit').assetKinds.at(-1), 'funding_instruments');
   assert.deepEqual(attachKinds(platform('x')), ['profiles', 'pixels', 'mobile_apps', 'funding_instruments']);
-  assert.deepEqual(attachKinds(platform('reddit')), ['pixels', 'profiles', 'apps', 'lead_forms', 'funding_instruments']);
+  assert.deepEqual(attachKinds(platform('reddit')), [
+    'pixels',
+    'profiles',
+    'apps',
+    'lead_forms',
+    'funding_instruments',
+  ]);
   for (const id of ['x', 'reddit']) assert.equal(new Set(platform(id).assetKinds).size, platform(id).assetKinds.length);
 });
 
@@ -184,7 +190,13 @@ test('X: a promotable user keeps its user_id (a catalog’s user_id) and its typ
       if (u.pathname !== '/12/accounts/abc1/promotable_users') return;
       return json({
         data: [
-          {id: 'pu1', user_id: '756201191646691328', promotable_user_type: 'FULL', deleted: false, screen_name: 'brand'},
+          {
+            id: 'pu1',
+            user_id: '756201191646691328',
+            promotable_user_type: 'FULL',
+            deleted: false,
+            screen_name: 'brand',
+          },
           {id: 'pu2', user_id: '756201191646691329', promotable_user_type: 'RETWEETS_ONLY', deleted: false},
           {id: 'pu3', user_id: '756201191646691330', promotable_user_type: 'FULL', deleted: true},
           {id: 'pu4', user_id: 'not-a-number', promotable_user_type: 'FULL', deleted: false},

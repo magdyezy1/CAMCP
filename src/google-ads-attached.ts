@@ -58,7 +58,10 @@ function withMerchant(op: {create: JsonObject}, id: string): JsonObject {
  * The Merchant Center ID a feed asset set leaves out. Completes `plan` in place with new objects and says what it found, or refuses; undefined for any
  * other request. Prepare only, before the request is checked (the hook of `AutomaticHooks.resolve`).
  */
-export async function resolveGoogleAttached(plan: CompiledRequest, stage: ResolveStage): Promise<JsonObject | undefined> {
+export async function resolveGoogleAttached(
+  plan: CompiledRequest,
+  stage: ResolveStage,
+): Promise<JsonObject | undefined> {
   if (
     plan.gateway !== gateway ||
     plan.method !== 'POST' ||
@@ -74,17 +77,20 @@ export async function resolveGoogleAttached(plan: CompiledRequest, stage: Resolv
   const got = chooseCandidate(
     stage.attached('merchant_center_links'),
     () => true,
-    {code: 'GOOGLE_MERCHANT_CENTER_CHOICE_REQUIRED', label: 'Merchant Center link', plural: 'Merchant Center links', field: 'merchantCenterFeed.merchantId'},
+    {
+      code: 'GOOGLE_MERCHANT_CENTER_CHOICE_REQUIRED',
+      label: 'Merchant Center link',
+      plural: 'Merchant Center links',
+      field: 'merchantCenterFeed.merchantId',
+    },
     (c: AttachedCandidate) => ({id: c.id}),
     id => stage.callWith('payload.operations', fillAll(id)),
   );
   // Required by Google: nothing found is a refusal that says why (the asset set's own check would refuse it too, without saying what Google lacks).
   if (!('candidate' in got))
-    throw new MirrorError(
-      'INVALID_CONFIGURATION_MUTATION',
-      attachedMissing(got.state, 'Merchant Center link', lacks),
-      {field: 'merchantCenterFeed.merchantId'},
-    );
+    throw new MirrorError('INVALID_CONFIGURATION_MUTATION', attachedMissing(got.state, 'Merchant Center link', lacks), {
+      field: 'merchantCenterFeed.merchantId',
+    });
   // Google's own list, read again just now through the review's reader, must still name the link (a stored row can be a day old).
   const customer = plan.accountId.replaceAll('-', ''),
     read = readOf(plan, {

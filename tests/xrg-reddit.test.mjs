@@ -26,7 +26,8 @@ const gateway = 'reddit_native_action',
   foreignInstrument = 'FOREIGNFUNDING000000000777',
   leaks = /FOREIGN|99900000000000777/,
   // What a review says of a campaign that names no funding instrument and for which AMCP found none to name (the lead, 2026-12-02): Reddit uses its default.
-  defaultInstrument = 'This campaign names no funding instrument, so Reddit uses the ad account’s default funding instrument.',
+  defaultInstrument =
+    'This campaign names no funding instrument, so Reddit uses the ad account’s default funding instrument.',
   // Billing data of an instrument that no sentence, choice or attachment may hold.
   sentinelName = 'SENTINEL-NAME Winter Promo',
   sentinelDebt = 564738291,
@@ -100,7 +101,10 @@ function fixture({groups = [], accounts = [mine], limited = false, state: given 
   store.rememberResource(c, mine, 'campaigns/100');
   if (groups.length) storeAttachments(store, tenant, connectionId, groups);
   const set = limited
-      ? saveAccessSet(store, admin, {name: 'Client', bindings: [{gateway, connection_id: connectionId, account_id: mine}]})
+      ? saveAccessSet(store, admin, {
+          name: 'Client',
+          bindings: [{gateway, connection_id: connectionId, account_id: mine}],
+        })
       : undefined,
     who = {...actor, ...(set ? {accessSetId: set.id} : {})},
     state = {
@@ -147,7 +151,12 @@ function fixture({groups = [], accounts = [mine], limited = false, state: given 
     sent.push({path, data: body});
     if (/\/profiles\/[^/]+\/structured_posts\/jobs$/.test(path))
       return Response.json({
-        data: {id: 'job_12345678', status: 'PROCESSING', created_at: '2026-12-01T00:00:00Z', modified_at: '2026-12-01T00:00:00Z'},
+        data: {
+          id: 'job_12345678',
+          status: 'PROCESSING',
+          created_at: '2026-12-01T00:00:00Z',
+          modified_at: '2026-12-01T00:00:00Z',
+        },
       });
     const kind = path.split('/').at(-1),
       id = kind === 'ad_groups' ? '200' : '101',
@@ -294,7 +303,11 @@ test('no pixel, a list never read and a list that did not finish each say what R
       [attachedGroup('pixels', [pixelRow(foreignPixel, other)])],
       /Reddit lists no conversion pixel for this ad account \(its pixel list\)/,
     ],
-    ['never read', [], /AMCP has not read this account’s Reddit pixel list yet\. Sync the login in Connections, then try again(?:\.|: [\w.]+\.)$/],
+    [
+      'never read',
+      [],
+      /AMCP has not read this account’s Reddit pixel list yet\. Sync the login in Connections, then try again(?:\.|: [\w.]+\.)$/,
+    ],
     [
       'unfinished',
       [
@@ -380,7 +393,9 @@ test('a campaign that leaves its funding instrument out takes the one instrument
     assert.ok(!p.data.request.warnings.includes(defaultInstrument), JSON.stringify(p.data.request.warnings));
     // The review's own read of the instrument is the proof.
     assert.ok(
-      f.calls.some(x => x.startsWith('GET /api/v3/ad_accounts/a2_111/funding_instruments?funding_instrument_ids=fi_one')),
+      f.calls.some(x =>
+        x.startsWith('GET /api/v3/ad_accounts/a2_111/funding_instruments?funding_instrument_ids=fi_one'),
+      ),
       f.calls.join(', '),
     );
     // Billing data: the name and the debt are in no answer, no stored attachment, no audit row. (The credit limit, which the review's own read of an
@@ -415,7 +430,11 @@ test('several instruments that can serve are no choice and no refusal: the campa
     assert.equal(p.data.found_automatically, undefined);
     assert.deepEqual(reasons(p), []);
     assert.equal(p.data.request.body.data.funding_instrument_id, undefined);
-    assert.equal(p.data.request.warnings.filter(w => w === defaultInstrument).length, 1, JSON.stringify(p.data.request.warnings));
+    assert.equal(
+      p.data.request.warnings.filter(w => w === defaultInstrument).length,
+      1,
+      JSON.stringify(p.data.request.warnings),
+    );
     assert.doesNotMatch(JSON.stringify(p), new RegExp(sentinelName + '|' + sentinelDebt + '|' + sentinelLimit));
     assert.doesNotMatch(JSON.stringify(p), /REDDIT_FUNDING_INSTRUMENT_CHOICE_REQUIRED|fi_one|fi_two|fi_spent/);
     // Not one read of an instrument: none is named, so Reddit's list of them is not the review's to check.
@@ -545,7 +564,11 @@ test('several profiles are a choice of only the ad account’s own, before anyth
   const f = fixture({
     accounts: [mine, other],
     groups: [
-      attachedGroup('profiles', [profileRow('123', mine), profileRow('124', mine, {name: 'Second'}), profileRow(foreignProfile, other)]),
+      attachedGroup('profiles', [
+        profileRow('123', mine),
+        profileRow('124', mine, {name: 'Second'}),
+        profileRow(foreignProfile, other),
+      ]),
     ],
   });
   f.state.profiles[mine].push(profile('124'));
@@ -577,8 +600,14 @@ test('several profiles are a choice of only the ad account’s own, before anyth
 
 test('no profile and a list never read say so under the compiler’s own code; a post whose attached profile Reddit no longer lists is refused', async () => {
   for (const [groups, message] of [
-    [[attachedGroup('profiles', [profileRow(foreignProfile, other)])], /Reddit lists no profile for this ad account \(its profile list\)/],
-    [[], /AMCP has not read this account’s Reddit profile list yet\. Sync the login in Connections, then try again(?:\.|: [\w.]+\.)$/],
+    [
+      [attachedGroup('profiles', [profileRow(foreignProfile, other)])],
+      /Reddit lists no profile for this ad account \(its profile list\)/,
+    ],
+    [
+      [],
+      /AMCP has not read this account’s Reddit profile list yet\. Sync the login in Connections, then try again(?:\.|: [\w.]+\.)$/,
+    ],
   ]) {
     const f = fixture({groups, accounts: [mine, other]});
     try {
@@ -644,7 +673,11 @@ test('a member limited to one ad account fills from that account’s own attachm
     assert.doesNotMatch(JSON.stringify(foreign), /t2_pixel1|fi_one/);
     // Several for this account, and one more for the other: only this account's are listed.
     storeAttachments(f.store, tenant, connectionId, [
-      attachedGroup('pixels', [pixelRow('t2_pixel1', mine), pixelRow('t2_pixel2', mine), pixelRow(foreignPixel, other)]),
+      attachedGroup('pixels', [
+        pixelRow('t2_pixel1', mine),
+        pixelRow('t2_pixel2', mine),
+        pixelRow(foreignPixel, other),
+      ]),
     ]);
     const several = await f.adGroup();
     assertRefused(several, 'REDDIT_PIXEL_CHOICE_REQUIRED', {writes: f.writes});

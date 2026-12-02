@@ -1493,7 +1493,13 @@ export class WriteReviewService {
     // so it never gets here, and an execute runs a review that already holds what was found. Before the identity below, so that a
     // typed value and a found one are the same request to the guard against creating twice. What the compile could not do without
     // (`early`, above) is said with it, in one sentence of AMCP's own.
-    const resolved = await this.found(actor, plan, input.connection_id ?? nativeArgs.connection_id, callWith, early?.found),
+    const resolved = await this.found(
+        actor,
+        plan,
+        input.connection_id ?? nativeArgs.connection_id,
+        callWith,
+        early?.found,
+      ),
       found =
         early && resolved
           ? {...early.found, ...resolved, message: [early.found.message, resolved.message].filter(Boolean).join(' ')}

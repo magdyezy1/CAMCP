@@ -25,7 +25,8 @@ const gateway = 'google_ads_native_action',
   centerB = '5559876543',
   foreignCenter = '99900000000000777',
   leaks = /99900000000000777/,
-  proof = "POST /v25/customers/{customer}/googleAds:search FROM product_link WHERE product_link.type = 'MERCHANT_CENTER'";
+  proof =
+    "POST /v25/customers/{customer}/googleAds:search FROM product_link WHERE product_link.type = 'MERCHANT_CENTER'";
 const linkRow = (center, parent) =>
   attachedRow('merchant_center_links', parent + '~' + center, parent, proof, {
     providerId: center,
@@ -76,7 +77,9 @@ function fixture({groups = [], accounts = [mine], limited = false, links = [cent
           match[2] === 'customer'
             ? [{customer: {id: mine, currencyCode: 'USD', timeZone: 'UTC'}}]
             : match[2] === 'product_link'
-              ? state.links.map(id => ({productLink: {type: 'MERCHANT_CENTER', merchantCenter: {merchantCenterId: id}}}))
+              ? state.links.map(id => ({
+                  productLink: {type: 'MERCHANT_CENTER', merchantCenter: {merchantCenterId: id}},
+                }))
               : [];
         return Response.json({
           ...(results.length ? {results} : {}),
@@ -138,7 +141,10 @@ test('a feed that leaves its Merchant Center out takes the one accepted link the
       [{effect: 'found_automatically', reason: p.data.found_automatically.message}],
     );
     // The label the request gave is kept, and the ID is Google's own, in the request as it will be sent.
-    assert.deepEqual(p.data.request.body.operations[0].create.merchantCenterFeed, {feedLabel: 'SA', merchantId: centerA});
+    assert.deepEqual(p.data.request.body.operations[0].create.merchantCenterFeed, {
+      feedLabel: 'SA',
+      merchantId: centerA,
+    });
     // Google's own list was read again before anything was checked.
     assert.equal(f.links().length, 1);
     assert.doesNotMatch(JSON.stringify(p), leaks);
@@ -154,7 +160,9 @@ test('a feed with no feed object at all gets one, and the spelling the caller us
     const bare = ok(await f.prepare([feed()]));
     assert.deepEqual(bare.data.request.body.operations[0].create.merchantCenterFeed, {merchantId: centerA});
     const snake = ok(
-      await f.prepare([{create: {name: 'Merchant', type: 'MERCHANT_CENTER_FEED', merchant_center_feed: {feed_label: 'SA'}}}]),
+      await f.prepare([
+        {create: {name: 'Merchant', type: 'MERCHANT_CENTER_FEED', merchant_center_feed: {feed_label: 'SA'}}},
+      ]),
     );
     // Whichever spelling the compiled request keeps for a snake_case call, the ID is added in that one, once, beside the label the call gave.
     const create = snake.data.request.body.operations[0].create,
@@ -192,7 +200,11 @@ test('several accepted links are a choice of only the customer’s own, each wit
     accounts: [mine, other],
     links: [centerA, centerB],
     groups: [
-      attachedGroup('merchant_center_links', [linkRow(centerA, mine), linkRow(centerB, mine), linkRow(foreignCenter, other)]),
+      attachedGroup('merchant_center_links', [
+        linkRow(centerA, mine),
+        linkRow(centerB, mine),
+        linkRow(foreignCenter, other),
+      ]),
     ],
   });
   try {
@@ -304,7 +316,11 @@ test('an inspect looks nothing up: a feed with no Merchant Center is the asset s
   const f = fixture({groups: [attachedGroup('merchant_center_links', [linkRow(centerA, mine)])]});
   try {
     const r = await f.prepare([feed()], mine, 'inspect');
-    assert.equal(r.data?.error?.code ?? r.error?.code, 'INVALID_CONFIGURATION_MUTATION', JSON.stringify(r).slice(0, 600));
+    assert.equal(
+      r.data?.error?.code ?? r.error?.code,
+      'INVALID_CONFIGURATION_MUTATION',
+      JSON.stringify(r).slice(0, 600),
+    );
     assert.equal(r.data?.found_automatically, undefined);
     assert.equal(f.queries.length, 0);
   } finally {

@@ -39,7 +39,10 @@ const defaultInstrument =
  * objects (the caller's own are never changed) and says what it found, or refuses; undefined for any other request. Prepare only, before the request is
  * checked (the hook of `AutomaticHooks.resolve`).
  */
-export async function resolveRedditAttached(plan: CompiledRequest, stage: ResolveStage): Promise<JsonObject | undefined> {
+export async function resolveRedditAttached(
+  plan: CompiledRequest,
+  stage: ResolveStage,
+): Promise<JsonObject | undefined> {
   if (plan.gateway !== gateway || plan.method !== 'POST' || (plan.origin && plan.origin !== origin)) return undefined;
   const creation = redditPostCreation(plan);
   if (creation) return confirmAuthor(plan, stage, creation.profileId);
@@ -49,7 +52,9 @@ export async function resolveRedditAttached(plan: CompiledRequest, stage: Resolv
   // A body that is not the native {data:{...}} is left to the shape check, which refuses it.
   if (!obj(body) || !obj(body.data) || !plan.accountId) return undefined;
   const data = body.data,
-    wantsPixel = data.conversion_pixel_id === undefined && (route.kind === 'ad_groups' || data.is_campaign_budget_optimization === true),
+    wantsPixel =
+      data.conversion_pixel_id === undefined &&
+      (route.kind === 'ad_groups' || data.is_campaign_budget_optimization === true),
     // A campaign's funding instrument is optional in the pinned v3 schema, and `null` is Reddit's own "none": only a value left out is filled.
     wantsFunding = route.kind === 'campaigns' && data.funding_instrument_id === undefined;
   if (!wantsPixel && !wantsFunding) return undefined;
@@ -66,11 +71,9 @@ export async function resolveRedditAttached(plan: CompiledRequest, stage: Resolv
     );
     // Required by Reddit: nothing found is a refusal that says why (the shape check would refuse it too, without saying what Reddit lacks).
     if (!('candidate' in got))
-      throw new MirrorError(
-        'INVALID_REDDIT_MUTATION',
-        attachedMissing(got.state, 'Reddit pixel', pixelLacks),
-        {field: 'conversion_pixel_id'},
-      );
+      throw new MirrorError('INVALID_REDDIT_MUTATION', attachedMissing(got.state, 'Reddit pixel', pixelLacks), {
+        field: 'conversion_pixel_id',
+      });
     next.conversion_pixel_id = got.candidate.id;
     said.push(foundAutomatically('Reddit pixel', got.candidate));
     found.pixel = named(got.candidate);
@@ -102,10 +105,15 @@ export async function resolveRedditAttached(plan: CompiledRequest, stage: Resolv
  * (the actor, the grants, the scope guard) is never swallowed. Nothing of the answer is kept: only whether it names this instrument.
  */
 async function stillServes(plan: CompiledRequest, stage: ResolveStage, id: string): Promise<boolean> {
-  const read = stateReadOf(plan, 'AMCP_REDDIT_FUNDING_READ', '/api/v3/ad_accounts/' + plan.accountId + '/funding_instruments', {
-    funding_instrument_ids: id,
-    mode: 'ALL',
-  });
+  const read = stateReadOf(
+    plan,
+    'AMCP_REDDIT_FUNDING_READ',
+    '/api/v3/ad_accounts/' + plan.accountId + '/funding_instruments',
+    {
+      funding_instrument_ids: id,
+      mode: 'ALL',
+    },
+  );
   try {
     const answer = await stage.open(read)(read),
       d = answer.data,
@@ -119,7 +127,8 @@ async function stillServes(plan: CompiledRequest, stage: ResolveStage, id: strin
     );
   } catch (e) {
     // Reddit's own refusal carries the HTTP status the transport recorded, and a lost request is UPSTREAM_UNAVAILABLE.
-    if (e instanceof MirrorError && (e.details.http_status !== undefined || e.code === 'UPSTREAM_UNAVAILABLE')) return false;
+    if (e instanceof MirrorError && (e.details.http_status !== undefined || e.code === 'UPSTREAM_UNAVAILABLE'))
+      return false;
     throw e;
   }
 }
@@ -133,7 +142,11 @@ async function stillServes(plan: CompiledRequest, stage: ResolveStage, id: strin
  * read can. The review's complete profile list proves the author again, at prepare and at execute. A profile the caller typed is none of this: it is
  * left to the checks it always had.
  */
-async function confirmAuthor(plan: CompiledRequest, stage: ResolveStage, profile: string): Promise<JsonObject | undefined> {
+async function confirmAuthor(
+  plan: CompiledRequest,
+  stage: ResolveStage,
+  profile: string,
+): Promise<JsonObject | undefined> {
   const earlier = stage.earlier?.profile;
   if (!obj(earlier) || earlier.id !== profile || !plan.accountId || !stage.observe) return undefined;
   const read = stateReadOf(plan, 'AMCP_REDDIT_PROFILE_LIST', '/api/v3/ad_accounts/' + plan.accountId + '/profiles', {
@@ -141,14 +154,14 @@ async function confirmAuthor(plan: CompiledRequest, stage: ResolveStage, profile
     }),
     answer = await stage.open(read)(read),
     d = answer.data;
-  if (
-    !(
-      answer.status === 200 &&
-      obj(d) &&
-      Array.isArray(d.data) &&
-      d.data.some(p => obj(p) && p.id === profile && (p.ad_account_id === undefined || p.ad_account_id === plan.accountId))
+  if (!(
+    answer.status === 200 &&
+    obj(d) &&
+    Array.isArray(d.data) &&
+    d.data.some(
+      p => obj(p) && p.id === profile && (p.ad_account_id === undefined || p.ad_account_id === plan.accountId),
     )
-  )
+  ))
     throw new MirrorError(
       'INVALID_REDDIT_MUTATION',
       'Reddit did not confirm profile ' +
@@ -166,13 +179,11 @@ const postOperation = 'reddit_post_ops',
 /** The values a call gives a native parameter under any spelling of its name (`profile_id`, `profileId`), as the compiler reads them: none empty. */
 function given(native: JsonObject, names: readonly string[]): unknown[] {
   const keys = new Set(names.map(nativeParameterKey));
-  return [native, native.params, native.path_params]
-    .filter(obj)
-    .flatMap(bag =>
-      Object.entries(bag)
-        .filter(([k, v]) => keys.has(nativeParameterKey(k)) && v !== undefined && v !== null && v !== '')
-        .map(([, v]) => v),
-    );
+  return [native, native.params, native.path_params].filter(obj).flatMap(bag =>
+    Object.entries(bag)
+      .filter(([k, v]) => keys.has(nativeParameterKey(k)) && v !== undefined && v !== null && v !== '')
+      .map(([, v]) => v),
+  );
 }
 
 /**
