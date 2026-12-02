@@ -2116,7 +2116,9 @@ export class WriteReviewService {
     try {
       return await this.state(actor, plan, review.connection_id, review.reads);
     } catch (e) {
-      throw e instanceof MirrorError && refusedBeforeSending.includes(e.code) ? notSent(e, reviewId) : this.ownershipRefused(actor, review, e);
+      throw e instanceof MirrorError && refusedBeforeSending.includes(e.code)
+        ? notSent(e, reviewId)
+        : this.ownershipRefused(actor, review, e);
     }
   }
   /**
@@ -2132,23 +2134,25 @@ export class WriteReviewService {
     }
   }
   private ownershipRefused(actor: Actor, review: JsonObject, e: unknown): unknown {
-      if (!(e instanceof MirrorError) || e.code !== 'RESOURCE_SCOPE_REQUIRED') return e;
-      const id = String(review.id),
-        held = planRefusalCall(this.store, actor.tenantId, id, review, 'unsubmitted') !== undefined,
-        marked = notSent(e, id) as MirrorError;
-      return new MirrorError(
-        marked.code,
-        e.localization?.key ?? e.message,
-        {
-          ...marked.details,
-          review_executable_until: new Date(Number(review.expires_at)).toISOString(),
-          // A step of a campaign plan is executed through its plan, which its own refusals name.
-          ...(held ? {} : {execute_call: {tool: 'amcp_write', arguments: {action: 'execute', review_id: id, idempotency_key: id}}}),
-        },
-        e.status,
-        e.retryable,
-        e.localization?.values,
-      );
+    if (!(e instanceof MirrorError) || e.code !== 'RESOURCE_SCOPE_REQUIRED') return e;
+    const id = String(review.id),
+      held = planRefusalCall(this.store, actor.tenantId, id, review, 'unsubmitted') !== undefined,
+      marked = notSent(e, id) as MirrorError;
+    return new MirrorError(
+      marked.code,
+      e.localization?.key ?? e.message,
+      {
+        ...marked.details,
+        review_executable_until: new Date(Number(review.expires_at)).toISOString(),
+        // A step of a campaign plan is executed through its plan, which its own refusals name.
+        ...(held
+          ? {}
+          : {execute_call: {tool: 'amcp_write', arguments: {action: 'execute', review_id: id, idempotency_key: id}}}),
+      },
+      e.status,
+      e.retryable,
+      e.localization?.values,
+    );
   }
   private async submit(
     actor: Actor,
