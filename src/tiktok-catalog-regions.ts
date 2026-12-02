@@ -59,6 +59,28 @@ export function availableRegions(data: unknown): string[] | undefined {
 }
 
 /**
+ * A catalog create's `catalog_conf.country` (r25-tiktok-catalog-country, owner 2026-12-01): the live create refuses a body that names the region
+ * only as `region_code` (code 40002, four pairs tried, the lists agreeing), and TikTok's own get-catalogs answer calls the field `country`
+ * (src/tiktok-catalogs.ts reads it so); the page's v1.2 to v1.3 table says only that `country` became `region_code`. So AMCP sends both, equal.
+ * It goes into the plan's body from the compiler, so inspect, prepare and execute show what is sent and a caller who typed it and one who did
+ * not are one request to the guard against creating twice. A region that is no text is the shape check's, and so is a country the caller named
+ * (admitted only when equal to the region): neither is changed here.
+ */
+export const catalogCreateRoute = '/v1.3/catalog/create/';
+export function withCatalogCountry(body: unknown): unknown {
+  const conf = obj(body) ? body.catalog_conf : undefined;
+  if (
+    !obj(body) ||
+    !obj(conf) ||
+    conf.country !== undefined ||
+    typeof conf.region_code !== 'string' ||
+    !conf.region_code.trim()
+  )
+    return body;
+  return {...body, catalog_conf: {...conf, country: conf.region_code}};
+}
+
+/**
  * Whether TikTok, or the way to it, failed a read, as against AMCP's own checks around the read (the actor, the grants, the scope guard,
  * the login), which are never swallowed: a provider's refusal carries the HTTP status the transport recorded, and a lost request is
  * UPSTREAM_UNAVAILABLE. Used where a read that fails must not refuse (these two lists).

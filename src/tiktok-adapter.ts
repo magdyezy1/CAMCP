@@ -121,7 +121,7 @@ import {
 } from './tiktok-state-reads.js';
 import {tiktokCreated} from './tiktok-write-reconciliation.js';
 import {tiktokCatalogBindingHooks, tiktokCatalogOrigin} from './tiktok-catalog-scope.js';
-import {locationCurrencyRoute} from './tiktok-catalog-regions.js';
+import {catalogCreateRoute, locationCurrencyRoute, withCatalogCountry} from './tiktok-catalog-regions.js';
 import {tiktokAdvertiserInfoPath, tiktokAdvertiserQuery, tiktokAdvertiserState} from './tiktok-advertiser-state.js';
 import {tiktokClone} from './tiktok-campaign-clone.js';
 import {tiktokActivationSteps} from './tiktok-recipe-activation.js';
@@ -560,6 +560,8 @@ const tiktokCompile: CompileHooks = Object.freeze({
       tiktokSmartPlusAdDefaults(draft.route, draft.body);
       if (input.lead_region) draft.headers['X-Lead-Region'] = input.lead_region;
     }
+    // A catalog create names its region as `country` too (r25-tiktok-catalog-country): in the plan's body, so every stage shows what is sent.
+    if (draft.method === 'POST' && draft.route === catalogCreateRoute) draft.body = withCatalogCountry(draft.body);
     // The comment list read a comment status update is reviewed against; it rides beside the request, never in it.
     const commentScope = tiktokCommentScope(draft.route, input.comment_scope);
     return commentScope ? {tiktokCommentScope: commentScope} : undefined;

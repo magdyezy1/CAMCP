@@ -36,6 +36,8 @@ const LOCATIONS = '/v1.3/catalog/location_currency/get/',
     catalog_conf: {region_code: 'SA', currency: 'SAR'},
   },
   typed = {...createBody, bc_id: bc},
+  // r25-tiktok-catalog-country: what TikTok is sent is the typed body plus `country`, equal to the region (AMCP puts it in the plan's body).
+  wire = {...typed, catalog_conf: {...typed.catalog_conf, country: 'SA'}},
   // Another client's IDs and Business Centers, as the JSON shows them.
   leaks = /"(?:777000111|888000333)"|\b(?:777000111|888000333)\b|Unrelated BC/;
 const asked = (f, path) => f.requests.filter(r => r === 'GET ' + path).length,
@@ -428,7 +430,7 @@ test('a create whose region and currency TikTok lists passes prepare and execute
     ok(await f.execute(p));
     assert.equal(sentTo(f, REGIONS).length, 2, 'execute reads the regions again');
     assert.equal(sentTo(f, LOCATIONS).length, 2, 'execute reads the locations and currencies again');
-    assert.deepEqual(f.sent, [{path: '/v1.3/catalog/create/', body: typed}]);
+    assert.deepEqual(f.sent, [{path: '/v1.3/catalog/create/', body: wire}]);
     // The review keeps whether the pair is listed, not TikTok's lists.
     assert.doesNotMatch(JSON.stringify(review(f, p).state), /"DE"|"AED"|"CHF"/);
   } finally {
@@ -509,7 +511,8 @@ test('a region or currency that is typed in other letters or with spaces is not 
   try {
     const p = ok(await f.prepare('tiktok_catalog_create', {...typed, catalog_conf: conf}));
     ok(await f.execute(p));
-    assert.deepEqual(f.sent[0].body.catalog_conf, conf);
+    // r25-tiktok-catalog-country: `country` is the region as it was typed, so the two fields never disagree.
+    assert.deepEqual(f.sent[0].body.catalog_conf, {...conf, country: ' sa '});
   } finally {
     f.close();
   }
@@ -545,7 +548,7 @@ test('a currency left out is the one TikTok lists for the region: filled in, sta
   try {
     const p = ok(await left.prepare('tiktok_catalog_create', {...typed, catalog_conf: {region_code: 'SA'}})),
       t = ok(await named.prepare('tiktok_catalog_create', typed));
-    assert.deepEqual(p.data.request.body.catalog_conf, {region_code: 'SA', currency: 'SAR'});
+    assert.deepEqual(p.data.request.body.catalog_conf, {region_code: 'SA', currency: 'SAR', country: 'SA'});
     assert.deepEqual(p.data.found_automatically.currency, {code: 'SAR', region_code: 'SA'});
     const message =
       'Currency SAR, found automatically: TikTok’s list of locations and currencies (/v1.3/catalog/location_currency/get/) names it as the only currency for region SA.';
@@ -565,7 +568,7 @@ test('a currency left out is the one TikTok lists for the region: filled in, sta
     assert.equal(sentTo(named, LOCATIONS).length, 1);
     assert.equal(left.writes(), 0);
     ok(await left.execute(p));
-    assert.deepEqual(left.sent, [{path: '/v1.3/catalog/create/', body: typed}]);
+    assert.deepEqual(left.sent, [{path: '/v1.3/catalog/create/', body: wire}]);
   } finally {
     left.close();
     named.close();
@@ -577,7 +580,7 @@ test('a Business Center and a currency that both are left out are both found, an
   try {
     const p = ok(await f.prepare('tiktok_catalog_create', {...createBody, catalog_conf: {region_code: 'SA'}}));
     assert.equal(p.data.request.body.bc_id, bc);
-    assert.deepEqual(p.data.request.body.catalog_conf, {region_code: 'SA', currency: 'SAR'});
+    assert.deepEqual(p.data.request.body.catalog_conf, {region_code: 'SA', currency: 'SAR', country: 'SA'});
     assert.equal(p.data.found_automatically.business_center.id, bc);
     assert.equal(p.data.found_automatically.currency.code, 'SAR');
     assert.match(
@@ -593,7 +596,7 @@ test('a Business Center and a currency that both are left out are both found, an
     ok(await f.execute(p));
     assert.deepEqual(
       f.sent.map(s => s.body.catalog_conf),
-      [{region_code: 'SA', currency: 'SAR'}],
+      [{region_code: 'SA', currency: 'SAR', country: 'SA'}],
     );
     assert.doesNotMatch(JSON.stringify(p), leaks);
   } finally {
@@ -623,7 +626,7 @@ test('several currencies for the region: a choice with one call for each, chosen
     for (const c of r.error.details.candidates) {
       assert.equal(c.next_call.tool, 'amcp_write');
       const again = ok(await f.call(c.next_call.tool, c.next_call.arguments));
-      assert.deepEqual(again.data.request.body.catalog_conf, {region_code: 'CH', currency: c.id});
+      assert.deepEqual(again.data.request.body.catalog_conf, {region_code: 'CH', currency: c.id, country: 'CH'});
       assert.equal(again.data.found_automatically, undefined, 'a currency that was named is not "found"');
     }
     assert.deepEqual(f.sent, []);
@@ -646,7 +649,7 @@ test('the call for a currency keeps the payload the caller sent, whether it came
       // The caller's own arguments are not changed by building the calls.
       assert.deepEqual(sent, {...typed, catalog_conf: {region_code: 'CH'}});
       const again = ok(await f.call(eur.next_call.tool, eur.next_call.arguments));
-      assert.deepEqual(again.data.request.body.catalog_conf, {region_code: 'CH', currency: 'EUR'});
+      assert.deepEqual(again.data.request.body.catalog_conf, {region_code: 'CH', currency: 'EUR', country: 'CH'});
     }
   } finally {
     f.close();
@@ -775,7 +778,9 @@ test('a list that cannot be read never refuses the create: the review says the p
         // The same answer at execute: the review is unchanged, and TikTok decides.
         f.state.raw = {[path]: answer(path)};
         ok(await f.execute(p));
-        assert.deepEqual(f.sent, [{path: '/v1.3/catalog/create/', body: {...typed, catalog_conf: conf}}]);
+        assert.deepEqual(f.sent, [
+          {path: '/v1.3/catalog/create/', body: {...typed, catalog_conf: {...conf, country: conf.region_code}}},
+        ]);
       } finally {
         f.close();
       }
@@ -795,7 +800,9 @@ test('a list that is lost on the way never refuses the create either: a request 
       const p = ok(await f.prepare('tiktok_catalog_create', {...typed, catalog_conf: conf}));
       assert.deepEqual(p.data.creative_impact.region_currency_not_checked, listed, path);
       ok(await f.execute(p));
-      assert.deepEqual(f.sent, [{path: '/v1.3/catalog/create/', body: {...typed, catalog_conf: conf}}]);
+      assert.deepEqual(f.sent, [
+        {path: '/v1.3/catalog/create/', body: {...typed, catalog_conf: {...conf, country: conf.region_code}}},
+      ]);
     } finally {
       f.close();
     }
@@ -861,7 +868,7 @@ test('a create admitted by the Business Center’s membership reads the regions 
     ok(await f.execute(p));
     assert.ok(asked(f, '/v1.3/bc/get/') >= 4, 'execute reads the membership again');
     assert.equal(sentTo(f, REGIONS).length, 2);
-    assert.deepEqual(f.sent, [{path: '/v1.3/catalog/create/', body: typed}]);
+    assert.deepEqual(f.sent, [{path: '/v1.3/catalog/create/', body: wire}]);
     // Nothing of the other client's advertiser is in the review, its answer or its execution.
     assert.doesNotMatch(JSON.stringify(p), leaks);
   } finally {
