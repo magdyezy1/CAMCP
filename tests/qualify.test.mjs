@@ -449,3 +449,127 @@ test('every freshness gate reports in one pass, while the suites and anything af
     ['failed', 'not_run'],
   );
 });
+
+// r25-auto-finish (item 5): gate 20's test_suite failed one test, and the record kept only the output's hash and the failing files, so which test failed and
+// on what assertion was lost. A test stage that fails now keeps its whole output beside the record, `<source_tree_hash>.<stage>.output.txt`, created exclusively
+// (`wx`), and its stage result names the file as `output_file`. A stage that passes, a stage without tests and a run that keeps no record write nothing, and the
+// only key the record gains is that one.
+const failingLines = marker => [
+  'TAP version 13',
+  'ok 1 - passes',
+  'not ok 2 - the case that failed ' + marker,
+  '  error: synthetic assertion text ' + marker,
+  '# tests 2',
+  '# pass 1',
+  '# fail 1',
+  '# skipped 0',
+  '# cancelled 0',
+];
+// The output goes to both streams, as a test run's does: the file must hold the error stream too.
+const failingSuite = (marker = 'a1') => ({
+  ...suiteStage,
+  args: [
+    '-e',
+    'console.log(' + JSON.stringify(failingLines(marker).join('\n')) + '); console.error("synthetic stderr line")',
+  ],
+});
+
+test('a failed test stage keeps its whole output beside the record, named by output_file; a passing stage leaves neither', async t => {
+  const r = repository(t),
+    failed = await qualify({
+      root: r.root,
+      stages: [identityStage, failingSuite()],
+      recordsDir: r.records,
+      probe: present,
+    });
+  assert.equal(failed.result, 'failed');
+  const stage = failed.stages.find(s => s.name === 'synthetic_suite'),
+    hash = failed.source.source_tree_hash;
+  assert.equal(stage.status, 'failed');
+  assert.equal(stage.output_file, hash + '.synthetic_suite.output.txt');
+  // Beside the record: a name in the records directory, as `record_file` is, never a path out of it.
+  assert.equal(path.basename(stage.output_file), stage.output_file);
+  const kept = fs.readFileSync(path.join(r.records, stage.output_file));
+  // The whole output of the run: the very bytes the stage's hash covers, the failing case and the error stream among them.
+  assert.equal(sha(kept), stage.stdout_sha256);
+  assert.match(kept.toString('utf8'), /not ok 2 - the case that failed a1/);
+  assert.match(kept.toString('utf8'), /error: synthetic assertion text a1/);
+  assert.match(kept.toString('utf8'), /synthetic stderr line/);
+  // The record on disk names the file, and the gate that passed names none.
+  const written = JSON.parse(fs.readFileSync(path.join(r.records, failed.record_file), 'utf8'));
+  assert.equal(written.stages.find(s => s.name === 'synthetic_suite').output_file, stage.output_file);
+  assert.equal(
+    Object.hasOwn(
+      written.stages.find(s => s.name === 'build_release_identity'),
+      'output_file',
+    ),
+    false,
+  );
+  assert.deepEqual(
+    fs.readdirSync(r.records).sort(),
+    [hash + '.json', hash + '.synthetic_suite.output.txt', 'index.jsonl'].sort(),
+  );
+  // A passing stage leaves neither the key nor the file.
+  const p = repository(t),
+    ok = await qualify({
+      root: p.root,
+      stages: [identityStage, suiteStage],
+      recordsDir: p.records,
+      probe: present,
+    });
+  assert.equal(ok.result, 'passed');
+  const passing = ok.stages.find(s => s.name === 'synthetic_suite');
+  assert.equal(Object.hasOwn(passing, 'output_file'), false);
+  assert.deepEqual(fs.readdirSync(p.records).sort(), [ok.source.source_tree_hash + '.json', 'index.jsonl'].sort());
+  // Nothing else of the record's shape changed: a failed test stage has the keys of a passed one, and output_file.
+  assert.deepEqual(
+    Object.keys(stage)
+      .filter(key => key !== 'output_file')
+      .sort(),
+    Object.keys(passing).sort(),
+  );
+});
+
+test('a failed stage without tests, and a failed test stage of a run that keeps no record, leave no output file', async t => {
+  const r = repository(t),
+    gate = {
+      name: 'report_check',
+      command: 'node',
+      args: ['-e', 'console.log("synthetic gate failure"); process.exit(1)'],
+      blocking: true,
+      freshness: true,
+    },
+    record = await qualify({root: r.root, stages: [gate], recordsDir: r.records, probe: present});
+  assert.equal(record.result, 'failed');
+  assert.equal(Object.hasOwn(record.stages[0], 'output_file'), false);
+  assert.deepEqual(fs.readdirSync(r.records).sort(), [record.source.source_tree_hash + '.json', 'index.jsonl'].sort());
+  // No record, no file: the records directory is not even made.
+  const q = repository(t),
+    none = await qualify({
+      root: q.root,
+      stages: [failingSuite()],
+      recordsDir: q.records,
+      record: false,
+      probe: present,
+    });
+  assert.equal(none.result, 'failed');
+  assert.equal(Object.hasOwn(none.stages[0], 'output_file'), false);
+  assert.equal(fs.existsSync(q.records), false);
+});
+
+test('the output of an earlier failure of the same tree is never replaced: the next failure takes the next name', async t => {
+  const r = repository(t),
+    run = marker => qualify({root: r.root, stages: [failingSuite(marker)], recordsDir: r.records, probe: present});
+  const first = await run('first-run'),
+    second = await run('second-run'),
+    hash = first.source.source_tree_hash;
+  assert.equal(second.source.source_tree_hash, hash);
+  assert.equal(first.stages[0].output_file, hash + '.synthetic_suite.output.txt');
+  assert.equal(second.stages[0].output_file, hash + '.synthetic_suite.2.output.txt');
+  const one = fs.readFileSync(path.join(r.records, first.stages[0].output_file), 'utf8'),
+    two = fs.readFileSync(path.join(r.records, second.stages[0].output_file), 'utf8');
+  assert.match(one, /first-run/);
+  assert.doesNotMatch(one, /second-run/);
+  assert.match(two, /second-run/);
+  assert.doesNotMatch(two, /first-run/);
+});
