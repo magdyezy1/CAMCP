@@ -505,8 +505,9 @@ test('a failed test stage keeps its whole output beside the record, named by out
     ),
     false,
   );
+  // (ownEntries lists the folder: a test that lists a directory itself is one tests/always-run-marker.test.mjs asks to be marked.)
   assert.deepEqual(
-    fs.readdirSync(r.records).sort(),
+    ownEntries(r.records, () => true),
     [hash + '.json', hash + '.synthetic_suite.output.txt', 'index.jsonl'].sort(),
   );
   // A passing stage leaves neither the key nor the file.
@@ -520,7 +521,10 @@ test('a failed test stage keeps its whole output beside the record, named by out
   assert.equal(ok.result, 'passed');
   const passing = ok.stages.find(s => s.name === 'synthetic_suite');
   assert.equal(Object.hasOwn(passing, 'output_file'), false);
-  assert.deepEqual(fs.readdirSync(p.records).sort(), [ok.source.source_tree_hash + '.json', 'index.jsonl'].sort());
+  assert.deepEqual(
+    ownEntries(p.records, () => true),
+    [ok.source.source_tree_hash + '.json', 'index.jsonl'].sort(),
+  );
   // Nothing else of the record's shape changed: a failed test stage has the keys of a passed one, and output_file.
   assert.deepEqual(
     Object.keys(stage)
@@ -542,7 +546,10 @@ test('a failed stage without tests, and a failed test stage of a run that keeps 
     record = await qualify({root: r.root, stages: [gate], recordsDir: r.records, probe: present});
   assert.equal(record.result, 'failed');
   assert.equal(Object.hasOwn(record.stages[0], 'output_file'), false);
-  assert.deepEqual(fs.readdirSync(r.records).sort(), [record.source.source_tree_hash + '.json', 'index.jsonl'].sort());
+  assert.deepEqual(
+    ownEntries(r.records, () => true),
+    [record.source.source_tree_hash + '.json', 'index.jsonl'].sort(),
+  );
   // No record, no file: the records directory is not even made.
   const q = repository(t),
     none = await qualify({
@@ -572,4 +579,37 @@ test('the output of an earlier failure of the same tree is never replaced: the n
   assert.doesNotMatch(one, /second-run/);
   assert.match(two, /second-run/);
   assert.doesNotMatch(two, /first-run/);
+});
+
+test('the output file name keeps to plain characters whatever the stage is called, and a source with no valid hash writes no output file', async t => {
+  const r = repository(t),
+    record = await qualify({
+      root: r.root,
+      stages: [{...failingSuite(), name: 'odd name/with:marks'}],
+      recordsDir: r.records,
+      probe: present,
+    });
+  assert.equal(record.stages[0].output_file, record.source.source_tree_hash + '.odd_name_with_marks.output.txt');
+  assert.equal(path.basename(record.stages[0].output_file), record.stages[0].output_file);
+  // The record is refused for a source without its hash (QUALIFY_SOURCE_UNAVAILABLE), and no output file is left beside a record that was never written.
+  const q = repository(t);
+  await assert.rejects(
+    qualify({
+      root: q.root,
+      stages: [failingSuite()],
+      recordsDir: q.records,
+      probe: present,
+      source: () => ({
+        origin: 'checkout',
+        manifest_version: 2,
+        source_tree_hash: 'synthetic',
+        revision: null,
+        branch: null,
+        worktree_clean: null,
+        differs_from_revision: null,
+      }),
+    }),
+    {message: 'QUALIFY_SOURCE_UNAVAILABLE'},
+  );
+  assert.equal(fs.existsSync(q.records), false);
 });
