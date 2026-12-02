@@ -4,6 +4,7 @@ import {Registry} from '../src/catalog.js';
 import {Store} from '../src/store.js';
 import {MirrorService} from '../src/service.js';
 import {NativeTransport} from '../src/transport.js';
+import {saveSpendPolicy} from '../src/spend-policy.js';
 import type {JsonObject} from '../src/types.js';
 const registry = new Registry(),
   actor = {tenantId: 'xtargeting', userId: 'u', role: 'operator' as const},
@@ -110,13 +111,17 @@ test('X reviewed targeting create reads the parent line item, executes once and 
   }
 });
 
-test('X refuses targeting on a serving line item because criteria apply one at a time, and runs once it is paused', async () => {
-  const x = setup('ACTIVE');
+// r25-active-campaigns item 3 (owner 2026-12-02: "ads cant launch paused only active"): this test refused targeting on an ACTIVE line item
+// (TARGETING_PARENT_NOT_PAUSED) and ran it once paused. Declared change: an ACTIVE line item is accepted with spend_change_confirmed (the next
+// tests); the refusal, and the exit of it that tests/fixtures/refusal-exits.json pins, stay for a line item that is neither PAUSED nor ACTIVE,
+// here DRAFT. The property kept: a criterion is never applied one at a time to a line item in a state the review does not accept.
+test('X refuses targeting on a line item that is neither paused nor active, and runs once it is paused', async () => {
+  const x = setup('DRAFT');
   try {
     const p = (await x.prepare(create())) as any;
     assert.equal(p.success, false);
     assert.equal(p.error.code, 'TARGETING_PARENT_NOT_PAUSED', JSON.stringify(p));
-    assert.equal(p.error.details.entity_status, 'ACTIVE');
+    assert.equal(p.error.details.entity_status, 'DRAFT');
     assert.equal(x.writes(), 0);
     // QA-02 exit: once the line item is paused (its own reviewed change), the same targeting change reviews and runs.
     x.setLineItemStatus('PAUSED');
@@ -134,6 +139,45 @@ test('X refuses targeting on a serving line item because criteria apply one at a
     )) as any;
     assert.equal(run.success, true, JSON.stringify(run));
     assert.equal(x.writes(), 1);
+  } finally {
+    x.store.close();
+  }
+});
+
+test('X targeting on an ACTIVE line item prepares, asks for spend_change_confirmed, and is sent only with it', async () => {
+  const x = setup('ACTIVE');
+  try {
+    // r25-approval-modes: the spending gate is asked under ask_mode 'spending'; the default is never.
+    saveSpendPolicy(x.store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
+    const p = (await x.prepare(create())) as any;
+    assert.equal(p.success, true, JSON.stringify(p));
+    assert.equal(p.data.execute_requirements.spend_change_confirmed, true);
+    const args = {
+      action: 'execute',
+      review_id: p.data.review_id,
+      idempotency_key: p.data.idempotency_key,
+      confirmed: true,
+    };
+    // Without the flag it is refused, the refusal names the flag, and nothing is sent.
+    const refused = (await x.service.call('amcp_write', args, actor)) as any;
+    assert.equal(refused.error?.code, 'SPEND_CONFIRMATION_REQUIRED', JSON.stringify(refused).slice(0, 500));
+    assert.match(refused.error.message, /spend_change_confirmed=true/);
+    assert.equal(x.writes(), 0);
+    const run = (await x.service.call('amcp_write', {...args, spend_change_confirmed: true}, actor)) as any;
+    assert.equal(run.success, true, JSON.stringify(run).slice(0, 500));
+    assert.equal(x.writes(), 1);
+  } finally {
+    x.store.close();
+  }
+});
+
+test('X targeting on a PAUSED line item still asks for no spend flag', async () => {
+  const x = setup('PAUSED');
+  try {
+    saveSpendPolicy(x.store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
+    const p = (await x.prepare(create())) as any;
+    assert.equal(p.success, true, JSON.stringify(p));
+    assert.equal(p.data.execute_requirements.spend_change_confirmed, false);
   } finally {
     x.store.close();
   }

@@ -94,10 +94,12 @@ export function assertTiktokSmartPlusCampaign(plan: CompiledRequest, body: JsonO
       'request_id',
       'request_id is required: a string holding a positive 64-bit integer, which TikTok uses to create the campaign only once.',
     );
-  if (body.operation_status !== 'DISABLE')
+  // r25-active-campaigns (owner 2026-12-02): ENABLE is TikTok's own default for a new Smart+ campaign (the page above), so it may be sent
+  // explicitly; it asks for spend_change_confirmed and allow_activation as every ENABLE create does. An omitted status is still refused.
+  if (!['DISABLE', 'ENABLE'].includes(body.operation_status))
     invalid(
       'operation_status',
-      'Send operation_status DISABLE: TikTok enables new Smart+ campaigns by default. Turn them on later with a reviewed status change.',
+      'Send operation_status DISABLE, or ENABLE to start serving with spend_change_confirmed: TikTok enables new Smart+ campaigns by default, so the field is always named.',
     );
   if (!['WEB_CONVERSIONS', 'LEAD_GENERATION'].includes(body.objective_type))
     invalid('objective_type', 'objective_type must be WEB_CONVERSIONS or LEAD_GENERATION.');
@@ -178,12 +180,17 @@ export function tiktokSmartPlusCampaignImpact(plan: CompiledRequest, state: unkn
   return {
     provider: 'tiktok',
     scope: 'smart_plus_campaigns',
-    may_affect_serving: false,
+    // r25-active-campaigns (owner 2026-12-02): an ENABLE campaign is disclosed as one that can serve, and asks for spend_change_confirmed.
+    may_affect_serving: b.operation_status === 'ENABLE',
     effect:
-      'Creates a paused Upgraded Smart+ ' +
+      'Creates ' +
+      (b.operation_status === 'ENABLE' ? 'an enabled' : 'a paused') +
+      ' Upgraded Smart+ ' +
       (b.objective_type === 'WEB_CONVERSIONS' ? 'website conversion' : 'lead generation') +
       (search ? ' Search' : '') +
-      ' campaign. Nothing delivers until reviewed ad groups and ads exist and a reviewed status change turns it on.',
+      (b.operation_status === 'ENABLE'
+        ? ' campaign. It starts serving as soon as reviewed ad groups and ads exist, so execute needs spend_change_confirmed.'
+        : ' campaign. Nothing delivers until reviewed ad groups and ads exist and a reviewed status change turns it on.'),
     campaign: {
       name: b.campaign_name,
       objective_type: b.objective_type,
@@ -218,7 +225,7 @@ export function tiktokSmartPlusCampaignVerification(plan: CompiledRequest, resul
     campaign_id: id,
     campaign_name: b.campaign_name,
     objective_type: b.objective_type,
-    operation_status: 'DISABLE',
+    operation_status: b.operation_status,
     budget_optimize_on: cbo,
     budget_mode: mode,
     ...(b.sales_destination !== undefined ? {sales_destination: b.sales_destination} : {}),

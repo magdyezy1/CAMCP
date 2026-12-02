@@ -498,11 +498,16 @@ test('allow_activation false refuses an ENABLE Smart+ child under a paused paren
   });
 });
 
-test('a Smart+ campaign is still created DISABLE only (Q1): ENABLE and a missing status are refused before any request', async () => {
+// r25-active-campaigns (owner 2026-12-02, "every platform"): this was 'a Smart+ campaign is still created DISABLE only (Q1): ENABLE and a
+// missing status are refused before any request'. Declared change: ENABLE (TikTok's own default for a new Smart+ campaign) prepares, says it can
+// serve and needs spend_change_confirmed, with nothing written; a missing status is still refused before any request, as before.
+test('a Smart+ campaign may be created ENABLE with the spend flag, and a missing status is refused before any request', async () => {
   await withWorld(async f => {
     const enabled = await f.prepare(campaignBody('ENABLE'), 'tiktok_smart_plus_campaign_create');
-    assertRefused(enabled, 'INVALID_TIKTOK_SMART_PLUS_CAMPAIGN', {writes: () => f.writes.length});
-    assert.equal(enabled.error.details.field, 'operation_status');
+    assert.equal(enabled.success, true, JSON.stringify(enabled.error ?? enabled).slice(0, 400));
+    assert.equal(enabled.data.execute_requirements.spend_change_confirmed, true);
+    assert.equal(enabled.data.creative_impact.may_affect_serving, true);
+    assert.equal(f.writes.length, 0);
     const {operation_status: dropped, ...unset} = campaignBody('DISABLE');
     const none = await f.prepare(unset, 'tiktok_smart_plus_campaign_create');
     assertRefused(none, 'INVALID_TIKTOK_SMART_PLUS_CAMPAIGN', {writes: () => f.writes.length});

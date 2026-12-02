@@ -331,7 +331,10 @@ for (const row of cases)
   });
 test('native schemas reject unknown fields, bad enums, IDs, money, parents and unpaused creation before egress', async () => {
   const inputs: [Scenario, JsonObject][] = [
-    [cases[0], {...cases[0].create, status: 'ENABLED'}],
+    // r25-active-campaigns (owner 2026-12-02, "every platform"): an Apple ad group or ad may be created ENABLED now (with the spend flag), so
+    // this row's vehicle is a status the model does not name; a keyword is still refused any status but PAUSED (second row).
+    [cases[0], {...cases[0].create, status: 'ARCHIVED'}],
+    [cases[3], {...cases[3].create, status: 'ACTIVE'}],
     [cases[0], {...cases[0].create, pricingModel: 'CPC'}],
     [cases[0], {...cases[0].create, campaignId: '101'}],
     [cases[0], {...cases[0].create, targeting: {invented: {include: ['US']}}}],

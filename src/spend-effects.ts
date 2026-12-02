@@ -153,6 +153,10 @@ export function namesSpendField(plan: CompiledRequest): boolean {
   if (providerOf(plan.gateway)?.pausedCreation?.(plan)) return false;
   if (changedFieldNames(withoutUnsharedBudgets(plan)).some(name => !isNotMoneyName(name) && spendWords.test(name)))
     return true;
+  return namesActiveStatus(plan);
+}
+/** True when a status field of the request's query or body is set to an active value (the generic ACTIVE match; names, never content). */
+export function namesActiveStatus(plan: CompiledRequest): boolean {
   const active = (v: unknown, depth: number): boolean => {
     if (depth > maxDepth) return false;
     if (Array.isArray(v)) return v.some(x => active(x, depth + 1));

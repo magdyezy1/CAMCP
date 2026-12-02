@@ -312,9 +312,17 @@ test('snapchat: an ad squad reviewed under a paused campaign is not sent once th
   }
 });
 
-test('campaigns still start paused on every platform', async () => {
-  for (const [platform, action, payload] of [
-    ['snapchat', 'snapchat_campaign_create', {campaigns: [{name: 'C', ad_account_id: '123', status: 'ACTIVE'}]}],
+// r25-active-campaigns (owner 2026-12-02, "Yes every platform, specially on X because ads cant launch paused only active"): this was
+// 'campaigns still start paused on every platform', which expected PAUSED_CREATION_REQUIRED for an ACTIVE campaign. Declared change: a campaign
+// may start ACTIVE on Snapchat, Meta and TikTok. The shape accepts it, the review discloses that it can serve and needs the flag, and the gates
+// of every ACTIVE create hold: no flag, no send; allow_activation off, no send even with the flag; a budget over the cap, no send.
+const activeCampaigns = (budget?: number) =>
+  [
+    [
+      'snapchat',
+      'snapchat_campaign_create',
+      {campaigns: [{name: 'C', ad_account_id: '123', status: 'ACTIVE', ...(budget ? {daily_budget_micro: budget * 1000000} : {})}]},
+    ],
     [
       'meta',
       'meta_campaign_create',
@@ -333,18 +341,75 @@ test('campaigns still start paused on every platform', async () => {
         advertiser_id: '123',
         campaign_name: 'C',
         objective_type: 'TRAFFIC',
-        budget_mode: 'BUDGET_MODE_INFINITE',
+        budget_mode: budget ? 'BUDGET_MODE_DAY' : 'BUDGET_MODE_INFINITE',
+        ...(budget ? {budget} : {}),
         operation_status: 'ENABLE',
       },
     ],
-  ] as const) {
+  ] as const;
+test('a campaign may start ACTIVE on every platform: it prepares, says it can serve and needs the spend flag', async () => {
+  for (const [platform, action, payload] of activeCampaigns()) {
     const f = fixture(platform);
     try {
+      policy(f, true);
       const r = await f.prepare(action, payload as JsonObject);
-      assert.equal(r.error?.code, 'PAUSED_CREATION_REQUIRED', platform + ' ' + JSON.stringify(r).slice(0, 600));
+      assert.equal(r.success, true, platform + ' ' + JSON.stringify(r).slice(0, 600));
+      assert.equal(r.data.execute_requirements.spend_change_confirmed, true, platform);
+      assert.equal(r.data.creative_impact?.may_affect_serving, true, platform + ' ' + JSON.stringify(r.data).slice(0, 600));
+      // Without the flag nothing is sent; with allow_activation off nothing is sent even with it.
+      const refused = await f.execute(r, false);
+      assert.equal(refused.error?.code, 'SPEND_CONFIRMATION_REQUIRED', platform + ' ' + JSON.stringify(refused).slice(0, 400));
+      assert.equal(f.writes.length, 0, platform);
     } finally {
       f.store.close();
     }
+  }
+});
+test('a campaign created ACTIVE is refused with the flag when the owner forbids activation', async () => {
+  for (const [platform, action, payload] of activeCampaigns()) {
+    const f = fixture(platform);
+    try {
+      policy(f, false);
+      const r = await f.prepare(action, payload as JsonObject);
+      const refused = r.success ? await f.execute(r, true) : r;
+      assert.equal(refused.error?.code, 'POLICY_ACTIVATION_FORBIDDEN', platform + ' ' + JSON.stringify(refused).slice(0, 400));
+      assert.equal(f.writes.length, 0, platform);
+    } finally {
+      f.store.close();
+    }
+  }
+});
+test('a campaign created ACTIVE over the owner budget cap is refused and nothing is sent', async () => {
+  for (const [platform, action, payload] of activeCampaigns(500).filter(([p]) => p !== 'meta')) {
+    const f = fixture(platform);
+    try {
+      saveSpendPolicy(f.store, admin, {
+        scope: 'workspace',
+        confirmed: true,
+        policy: {ask_mode: 'spending', allow_activation: true, enforcement: 'block', max_budget_native: 100},
+      });
+      const r = await f.prepare(action, payload as JsonObject);
+      const refused = r.success ? await f.execute(r, true) : r;
+      assert.equal(refused.error?.code, 'POLICY_BUDGET_LIMIT', platform + ' ' + JSON.stringify(refused).slice(0, 400));
+      assert.equal(f.writes.length, 0, platform);
+    } finally {
+      f.store.close();
+    }
+  }
+});
+test('a campaign with a status that is neither paused nor active is still refused', async () => {
+  const f = fixture('meta');
+  try {
+    const r = await f.prepare('meta_campaign_create', {
+      name: 'C',
+      objective: 'OUTCOME_TRAFFIC',
+      status: 'ARCHIVED',
+      special_ad_categories: [],
+      is_adset_budget_sharing_enabled: false,
+    });
+    assert.equal(r.error?.code, 'PAUSED_CREATION_REQUIRED', JSON.stringify(r).slice(0, 600));
+  } finally {
+    f.store.close();
   }
 });
 

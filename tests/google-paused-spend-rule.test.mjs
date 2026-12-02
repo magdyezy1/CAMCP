@@ -187,9 +187,18 @@ test('a PAUSED campaign create asks for no flag, with or without a state, though
   assert.equal(asks(campaigns([campaignCreate(), campaignCreate('PAUSED', {name: 'DNU two'})])), false);
 });
 
+// r25-active-campaigns (owner 2026-12-02, "every platform"): ENABLED was in this list, refused by the shape. Declared change: the shape accepts
+// ENABLED, and the exemption still answers that it asks for the flag (the property of this test: only a PAUSED create is free). The refusal
+// is kept for no status and for REMOVED.
+test('an ENABLED campaign create asks for the flag, in every caller, and the shape accepts it', () => {
+  const plan = campaigns([campaignCreate('ENABLED')]);
+  assert.equal(asks(plan), true);
+  assert.equal(asks(plan, paused), true);
+  assert.equal(shapeRefusal(plan), undefined);
+});
+
 test('a campaign create that is not pinned PAUSED asks for the flag, and the shape refuses it too', () => {
   for (const [what, status] of [
-    ['ENABLED', 'ENABLED'],
     ['no status (Google would enable it)', null],
     ['REMOVED', 'REMOVED'],
   ]) {

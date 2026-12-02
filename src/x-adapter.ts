@@ -13,7 +13,12 @@ import {assertXTargeting} from './x-targeting-writes.js';
 import {xReviewVolatile} from './x-review-volatile.js';
 import {xRoleRecord} from './x-identity-state.js';
 // Writes and campaigns (wave 4c).
-import {validateXTargetingState, xTargetingKind, xTargetingSnapshots} from './x-targeting-writes.js';
+import {
+  validateXTargetingState,
+  xServingTargetingEdit,
+  xTargetingKind,
+  xTargetingSnapshots,
+} from './x-targeting-writes.js';
 import {authorizeXAudienceEstimate, xAudienceEstimatePlan, xAudienceEstimateRoute} from './x-audience-estimate.js';
 import {extendXReportTool, xReportRoute} from './x-report-jobs.js';
 import {scopeKey, sha256} from './security.js';
@@ -208,6 +213,8 @@ export const xHooks: ProviderHooks = Object.freeze({
     // Its response contract for the one mutation (src/write-outcome.ts).
     confirms: xConfirms,
     parentChecks: validateXTargetingState,
+    // A targeting criterion on an ACTIVE line item asks for spend_change_confirmed (r25-active-campaigns item 3, owner 2026-12-02).
+    servingEdit: xServingTargetingEdit,
     // The one create of a campaign reads the funding instrument it names as a batch's Create does, at prepare and again at execute (r25-auto-finish, item 6).
     prerequisites: xCampaignCreatePrerequisites,
     snapshots: (plan: CompiledRequest, read: StateReadBuilder) =>

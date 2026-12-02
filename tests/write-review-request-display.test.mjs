@@ -261,13 +261,14 @@ test('the stored audit row keeps the full redact(): the review display and the a
 test('a request that inspect refuses is shown the same way: ordinary text whole, hidden values listed', async () => {
   const x = setup();
   try {
-    // A campaign created ACTIVE is refused by the contract check (PAUSED_CREATION_REQUIRED); the answer still shows the request.
+    // A campaign created with a status the contract check refuses (PAUSED_CREATION_REQUIRED) still shows the request in the answer.
+    // r25-active-campaigns (owner 2026-12-02): the vehicle was status ACTIVE, which Meta campaigns may now start with; it is ARCHIVED here.
     for (const [text, hidden] of [
       [ordinary[0], false],
       ['Cookie: visit https://evil.example/landing now &password=hunter2', true],
     ]) {
       const input = write(text);
-      input.arguments.payload.status = 'ACTIVE';
+      input.arguments.payload.status = 'ARCHIVED';
       const answer = await ok(x.service, {action: 'inspect', ...input});
       assert.equal(answer.review_contract_supported, false);
       assert.equal(answer.error.code, 'PAUSED_CREATION_REQUIRED');

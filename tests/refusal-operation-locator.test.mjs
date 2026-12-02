@@ -22,7 +22,9 @@ const action = 'campaign_mutate_campaigns',
     Array.from({length: n}, (_, i) => ({
       create: {
         name: 'DNU campaign ' + i,
-        status: bad.includes(i) ? 'ENABLED' : 'PAUSED',
+        // r25-active-campaigns (owner 2026-12-02): ENABLED is a valid campaign start now, so the bad record carries REMOVED, which Google
+        // still refuses at create. The property tested (the locator names the first refused record) is unchanged.
+        status: bad.includes(i) ? 'REMOVED' : 'PAUSED',
         advertisingChannelType: 'SEARCH',
       },
     }));
@@ -132,7 +134,7 @@ test('execute never slices: a refusal at execute is the one the stored request g
     assert.equal(review.success, true, JSON.stringify(review).slice(0, 400));
     // The stored request is tampered with, as nothing but a corrupted store could: execute refuses its shape again, unsliced.
     const stored = x.store.document('google-world', 'write_review', review.data.review_id);
-    stored.plan.body.operations[11].create.status = 'ENABLED';
+    stored.plan.body.operations[11].create.status = 'REMOVED'; // r25-active-campaigns: was ENABLED, now a valid start
     x.store.putDocument('google-world', 'write_review', review.data.review_id, stored);
     const refused = await x.execute(review);
     assertRefused(refused, 'PAUSED_CREATION_REQUIRED', {writes: x.writes});
@@ -280,12 +282,15 @@ test('Snapchat record lists are located too', async () => {
         owner,
       );
     const record = (name, status) => ({name, status, start_time: '2026-12-01T00:00:00.000Z'});
-    const answer = (await inspect([record('DNU A', 'PAUSED'), record('DNU B', 'ACTIVE'), record('DNU C', 'PAUSED')]))
-      .data;
+    // r25-active-campaigns (owner 2026-12-02): ACTIVE is a valid Snapchat campaign start now, so the bad record carries ARCHIVED (the locator
+    // property is unchanged: the first refused record is named).
+    const answer = (
+      await inspect([record('DNU A', 'PAUSED'), record('DNU B', 'ARCHIVED'), record('DNU C', 'PAUSED')])
+    ).data;
     assert.equal(answer.error.code, 'PAUSED_CREATION_REQUIRED', JSON.stringify(answer.error).slice(0, 400));
     assert.equal(answer.error.details.operation, 1);
     // One record has no list to locate in.
-    const one = (await inspect([record('DNU B', 'ACTIVE')])).data;
+    const one = (await inspect([record('DNU B', 'ARCHIVED')])).data;
     assert.equal(one.error.code, 'PAUSED_CREATION_REQUIRED');
     assert.equal(one.error.details.operation, undefined);
   } finally {

@@ -642,9 +642,10 @@ function compileMutation(action: Action, verb: string, data: JsonObject, account
     let raw = normalized(obj(data.resource, 'resource'));
     if (verb === 'update') raw.resource_name = resourceName(type, {...data, ...raw}, account);
     if (verb === 'create' && ['CREATE_CAMPAIGN', 'CREATE_AD_GROUP', 'CREATE_AD'].includes(legacy)) {
-      if (raw.status !== undefined && raw.status !== 'PAUSED')
-        error('PAUSED_CREATION_REQUIRED', 'Campaigns, ad groups and ads must be created PAUSED.');
-      raw.status = 'PAUSED';
+      // r25-active-campaigns (owner 2026-12-02): ENABLED may be named; it asks for spend_change_confirmed. An omitted status stays PAUSED.
+      if (raw.status !== undefined && !['PAUSED', 'ENABLED'].includes(raw.status))
+        error('PAUSED_CREATION_REQUIRED', 'Campaigns, ad groups and ads must be created PAUSED or ENABLED.');
+      raw.status ??= 'PAUSED';
     }
     if (legacy === 'CREATE_CAMPAIGN') {
       for (const key of ['name', 'advertising_channel_type', 'campaign_budget'])

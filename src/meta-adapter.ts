@@ -385,11 +385,11 @@ export const metaHooks: ProviderHooks = Object.freeze({
       // Writes and campaigns (wave 4c): a creative's own contract, no budget schedules and no inline creatives, before
       // the generic checks (src/meta-write-shape.ts).
       before: metaWriteShapeBefore,
-      // Campaigns start paused. Ad sets and ads may start active under a parent the review reads as paused
-      // (paused-parents.ts, the owner's decision of 2026-09-29).
+      // Ad sets and ads may start active under a parent the review reads as paused (paused-parents.ts, the owner's decision of 2026-09-29).
+      // r25-active-campaigns (owner 2026-12-02): a campaign may start ACTIVE too, with spend_change_confirmed and the owner's allow_activation.
       after(plan: CompiledRequest, body: JsonObject, expect: ExpectState) {
         if (/^\/v[^/]+\/act_[^/]+\/(campaigns|adsets|ads)$/.test(plan.path) && plan.method === 'POST')
-          expect(body, 'status', pausedParentChildStatuses(plan) ?? ['PAUSED']);
+          expect(body, 'status', pausedParentChildStatuses(plan) ?? ['PAUSED', 'ACTIVE']);
       },
     }),
     // A node read names its ID last; a status asked for must be returned.

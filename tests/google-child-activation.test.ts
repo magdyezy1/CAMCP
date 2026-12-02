@@ -374,43 +374,91 @@ test('in a build, an ad group, an asset group and an ad operation with no status
   }
 });
 
-test('a campaign is still created PAUSED only: ENABLED is refused with PAUSED_CREATION_REQUIRED, alone or in a build', async () => {
+// r25-active-campaigns (owner 2026-12-02, "every platform"): this was 'a campaign is still created PAUSED only: ENABLED is refused with
+// PAUSED_CREATION_REQUIRED, alone or in a build'. Declared change: a campaign may be created ENABLED, with the spend flag and the owner's
+// allow_activation; a status that is neither PAUSED nor ENABLED is still refused, so the old refusal is kept for REMOVED.
+const enabledCampaignBuild = () => [
+  {
+    campaign_budget_operation: {
+      create: {
+        resource_name: 'customers/123/campaignBudgets/-1',
+        name: 'DNU budget',
+        amount_micros: '40000000',
+        delivery_method: 'STANDARD',
+        explicitly_shared: false,
+      },
+    },
+  },
+  {
+    campaign_operation: {
+      create: {
+        resource_name: 'customers/123/campaigns/-2',
+        name: 'DNU campaign',
+        status: 'ENABLED',
+        advertising_channel_type: 'SEARCH',
+        campaign_budget: 'customers/123/campaignBudgets/-1',
+        manual_cpc: {},
+        contains_eu_political_advertising: 'DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING',
+      },
+    },
+  },
+];
+test('a campaign may be created ENABLED: ACTIVE without the flag is refused, with it it is sent once, REMOVED is still refused', async () => {
   const x = googleWorld({world: worldOf('ENABLED')});
   try {
     const record = {create: {name: 'DNU campaign', status: 'ENABLED', advertisingChannelType: 'SEARCH'}};
-    assertRefused(await x.prepare('campaign_mutate_campaigns', [record]), 'PAUSED_CREATION_REQUIRED', {
+    const review = await x.prepare('campaign_mutate_campaigns', [record]);
+    assert.equal(review.success, true, JSON.stringify(review).slice(0, 700));
+    assert.equal(review.data.execute_requirements.spend_change_confirmed, true);
+    // The review says it can serve at once (src/write-impact.ts, `createsCampaign`).
+    assert.equal(review.data.creative_impact?.may_affect_serving, true, JSON.stringify(review.data).slice(0, 700));
+    assertRefused(await x.execute(review, {}), 'SPEND_CONFIRMATION_REQUIRED', {writes: x.writes});
+    const done = await x.execute(review);
+    assert.equal(done.success, true, JSON.stringify(done).slice(0, 700));
+    assert.equal(x.writes(), 1);
+    assert.equal(x.log.find(r => r.kind === 'write')!.body.operations[0].create.status, 'ENABLED');
+    // A status that is neither PAUSED nor ENABLED is still refused, alone.
+    assertRefused(
+      await x.prepare('campaign_mutate_campaigns', [{create: {...record.create, status: 'REMOVED'}}]),
+      'PAUSED_CREATION_REQUIRED',
+    );
+  } finally {
+    x.store.close();
+  }
+});
+test('a campaign created ENABLED is refused when the owner forbids activation', async () => {
+  const x = googleWorld({world: worldOf('ENABLED')});
+  try {
+    forbidActivation(x);
+    const record = {create: {name: 'DNU campaign', status: 'ENABLED', advertisingChannelType: 'SEARCH'}};
+    assertRefused(await x.prepare('campaign_mutate_campaigns', [record]), 'POLICY_ACTIVATION_FORBIDDEN', {
       writes: x.writes,
     });
-    assertRefused(
-      await x.prepareBuild([
-        {
-          campaign_budget_operation: {
-            create: {
-              resource_name: 'customers/123/campaignBudgets/-1',
-              name: 'DNU budget',
-              amount_micros: '40000000',
-              delivery_method: 'STANDARD',
-              explicitly_shared: false,
-            },
-          },
-        },
-        {
-          campaign_operation: {
-            create: {
-              resource_name: 'customers/123/campaigns/-2',
-              name: 'DNU campaign',
-              status: 'ENABLED',
-              advertising_channel_type: 'SEARCH',
-              campaign_budget: 'customers/123/campaignBudgets/-1',
-              manual_cpc: {},
-              contains_eu_political_advertising: 'DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING',
-            },
-          },
-        },
-      ]),
-      'PAUSED_CREATION_REQUIRED',
-      {writes: x.writes},
+    // PAUSED is no activation.
+    assert.equal(
+      (await x.prepare('campaign_mutate_campaigns', [{create: {...record.create, status: 'PAUSED'}}])).success,
+      true,
     );
+  } finally {
+    x.store.close();
+  }
+});
+test('a build whose campaign is created ENABLED asks for the flag, and its budget over the owner cap is refused', async () => {
+  const x = googleWorld({world: worldOf('ENABLED')});
+  try {
+    const build = await x.prepareBuild(enabledCampaignBuild());
+    assert.equal(build.success, true, JSON.stringify(build).slice(0, 700));
+    assert.equal(build.data.execute_requirements.spend_change_confirmed, true);
+    assertRefused(await x.execute(build, {}), 'SPEND_CONFIRMATION_REQUIRED', {writes: x.writes});
+    saveSpendPolicy(x.store, admin, {
+      confirmed: true,
+      gateway: google,
+      account_id: '123',
+      policy: {ask_mode: 'spending', enforcement: 'block', allow_activation: true, max_budget_native: 10},
+    });
+    const capped = await x.prepareBuild(enabledCampaignBuild());
+    const refused = capped.success ? await x.execute(capped) : capped;
+    assertRefused(refused, 'POLICY_BUDGET_LIMIT', {writes: x.writes});
   } finally {
     x.store.close();
   }
