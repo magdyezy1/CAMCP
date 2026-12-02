@@ -62,7 +62,7 @@ export async function resolveXAttached(plan: CompiledRequest, stage: ResolveStag
 function fundingInstrument(plan: CompiledRequest, stage: ResolveStage): JsonObject | undefined {
   const ops = Array.isArray(plan.body) ? (plan.body as unknown[]) : undefined,
     left = (p: JsonObject) => p.funding_instrument_id === undefined;
-  if (!ops?.some(op => creates(op) && left(op.params))) return undefined;
+  if (!ops || !ops.some(op => creates(op) && left(op.params))) return undefined;
   const got = chooseCandidate(
     stage.attached('funding_instruments'),
     c => c.facts?.able_to_fund === 'true',
@@ -93,7 +93,7 @@ async function websiteTag(plan: CompiledRequest, stage: ResolveStage): Promise<J
   const ops = Array.isArray(plan.body) ? (plan.body as unknown[]) : undefined,
     left = (p: JsonObject) =>
       p.primary_web_event_tag === undefined && (p.goal === conversion || p.objective === conversion);
-  if (!ops?.some(op => creates(op) && left(op.params))) return undefined;
+  if (!ops || !ops.some(op => creates(op) && left(op.params))) return undefined;
   const got = chooseCandidate(
     stage.attached('pixels'),
     () => true,

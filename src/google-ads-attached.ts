@@ -69,7 +69,7 @@ export async function resolveGoogleAttached(plan: CompiledRequest, stage: Resolv
     return undefined;
   const body = plan.body,
     ops = obj(body) && Array.isArray(body.operations) ? (body.operations as unknown[]) : undefined;
-  if (!ops?.some(leavesOut)) return undefined;
+  if (!ops || !ops.some(leavesOut)) return undefined;
   const fillAll = (id: string) => ops.map(op => (leavesOut(op) ? withMerchant(op, id) : op));
   const got = chooseCandidate(
     stage.attached('merchant_center_links'),
