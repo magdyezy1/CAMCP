@@ -105,7 +105,9 @@ export function assertLinkedInDSC(plan: CompiledRequest, authorOptional = false)
  * The organization an ad account's own record names (r25-auto-linkedin, owner 2026-12-01: nobody binds what AMCP can read).
  * The login's automatic run attaches it under the kind `organizations` (src/linkedin-login.ts): GET /rest/adAccounts/{id},
  * field `reference`. It is the only organization ever attached to an account: the Pages a member may sponsor are the member's
- * roles, not an assignment to one ad account, so AMCP never reads or lists them (an API limit; a refusal never names them).
+ * roles, not an assignment to one ad account, so AMCP never attaches them to an account and a refusal never names them (an API limit). Since
+ * r25-bind-panel an administrator on the website picks one from that list and binds it (src/linkedin-bindings.ts); the list is read for that
+ * administrator only, live, and stored nowhere.
  * `recorded`: the last run read this account's record (an organization was found, or the group was complete without one,
  * which means the record names none).
  */
@@ -174,8 +176,8 @@ function organizationRefusal(connection: Connection, account: string, organizati
     return fail(
       'LINKEDIN_ORGANIZATION_BINDING_REQUIRED',
       // r25-auto-finish (row 44): no stored list was given to read, so the refusal cannot say what the account's record names; it says what LinkedIn lacks
-      // and who can bind (the deployment operator; the website has no panel for LinkedIn).
-      'LinkedIn gives AMCP no list of the Pages an ad account may use beyond the one the account’s own record names. Account access does not establish Page access, so this organization needs an exact resource binding to the selected account and connection, which only the deployment operator can add (npm run admin -- provision).',
+      // and who can bind. r25-bind-panel: an administrator, on the website (Connections, this login), where the Pages the login's member may sponsor for are listed.
+      'LinkedIn gives AMCP no list of the Pages an ad account may use beyond the one the account’s own record names. Account access does not establish Page access, so this organization needs an exact binding to the selected account and connection: an administrator binds it on the website, under Connections, then this login.',
     );
   const {found, recorded} = accountOrganizations(connection, account, store),
     record = 'LinkedIn’s record of ad account ' + account;
@@ -187,13 +189,13 @@ function organizationRefusal(connection: Connection, account: string, organizati
           found.map(o => organizationNumber(o.urn)).join(', ') +
           ', not ' +
           (organizationNumber(organization) ?? 'this one') +
-          '. LinkedIn gives AMCP no list of the Pages an ad account may use beyond that one, and AMCP never reads the other organizations of the member, so this one needs an administrator’s binding to the account and login (the override).'
+          '. LinkedIn gives AMCP no list of the Pages an ad account may use beyond that one, so this one needs an administrator’s binding to the account and login: an administrator binds it on the website, under Connections, then this login.'
       : recorded
         ? record +
-          ' names no organization (its reference is empty or a person), and AMCP never reads the other organizations of the member. Only an organization an administrator has bound to this account and login (the override) can be used.'
+          ' names no organization (its reference is empty or a person). Only an organization an administrator has bound to this account and login can be used: an administrator binds it on the website, under Connections, then this login.'
         : 'AMCP has not yet recorded which organization ' +
           record +
-          ' names: Sync this LinkedIn login on the website to record it. An organization an administrator has bound to this account and login (the override) is used as it is.',
+          ' names: Sync this LinkedIn login on the website to record it. An organization an administrator has bound to this account and login on the website, under Connections, is used as it is.',
     {account_id: account},
   );
 }
@@ -211,7 +213,7 @@ export function assertAccountNamesOrganization(account: string, organization: st
       (typeof reference === 'string' && organizationNumber(reference)
         ? 'organization ' + organizationNumber(reference)
         : 'no organization') +
-      '), so AMCP no longer treats it as the account’s own. Prepare the request again to use the organization the record names now, or have an administrator bind this exact organization to the account and login (the override).',
+      '), so AMCP no longer treats it as the account’s own. Prepare the request again to use the organization the record names now, or have an administrator bind this exact organization to the account and login on the website, under Connections, then this login.',
     {account_id: account, reason: 'account_record_changed'},
   );
 }
@@ -271,10 +273,10 @@ function takeAuthor(plan: CompiledRequest, c: Connection, store: Store, account:
         : recorded
           ? 'This post names no author, and ' +
             record +
-            ' names no organization (its reference is empty or a person). Name author as an organization an administrator has bound to this account and login (the override).'
+            ' names no organization (its reference is empty or a person). Name author as an organization an administrator has bound to this account and login on the website, under Connections, then this login.'
           : 'This post names no author, and AMCP has not yet recorded which organization ' +
             record +
-            ' names: Sync this LinkedIn login on the website, or name author as an organization an administrator has bound to this account and login (the override).',
+            ' names: Sync this LinkedIn login on the website, or name author as an organization an administrator has bound to this account and login on the website, under Connections.',
       {account_id: account},
     );
   try {
@@ -319,7 +321,7 @@ function document(store: Store, tenant: string, kind: string, id: string): JsonO
 function mediaRefusal(): never {
   return fail(
     'LINKEDIN_MEDIA_BINDING_REQUIRED',
-    'AMCP holds no receipt of uploading this media with this connection and account, and LinkedIn gives AMCP no list of an ad account’s existing media to prove it is this account’s. Upload it through amcp_media with this login and account (AMCP then holds its receipt), or have an administrator bind this exact media to the account and login (the override).',
+    'AMCP holds no receipt of uploading this media with this connection and account, and LinkedIn gives AMCP no list of an ad account’s existing media to prove it is this account’s. Upload it through amcp_media with this login and account (AMCP then holds its receipt), or have an administrator bind this exact media to the account and login on the website, under Connections, then this login (the administrator gives its URN there).',
   );
 }
 function mediaBound(store: Store, c: Connection, id: string, urn: string) {

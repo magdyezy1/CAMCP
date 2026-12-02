@@ -47,6 +47,26 @@ export const tiktokRemedies: readonly ProviderRemedy[] = [
       mutation_retry_safe: false,
     },
   },
+  // r25-bind-panel (item 5), found live 2026-12-02: TikTok answers a catalog create with code 40002 ("currency matches the selected country") when the login has
+  // no catalog access in that Business Center, and the owner confirmed it in TikTok's own Catalogs page. The create's family adds the Business Center the
+  // request named to the details (src/tiktok-catalogs.ts, withCatalogAccessHint); this is the rule of the generic one below with one sentence more, first
+  // because the first rule that answers wins. TikTok's message stays in the details, marked untrusted. In AMCP's words alone, with no field, argument or
+  // path in it, so the website shows it to a person as written (WEB-03).
+  {
+    codes: ['PLATFORM_ERROR'],
+    when: details =>
+      details.submission === 'rejected' &&
+      details.http_status === 200 &&
+      details.provider_code === 40002 &&
+      typeof details.catalog_create_bc_id === 'string',
+    remedy: {
+      category: 'request',
+      owner: 'operator',
+      action:
+        'TikTok refused a parameter of this request and applied nothing, so nothing was created or changed. The code and TikTok’s own message, which AMCP marks as untrusted, name which parameter. TikTok also gives this code when the login has no catalog access in the Business Center this request named; an administrator of that Business Center grants it in TikTok Business Center, under Assets, then Catalogs. Otherwise correct the request and prepare it again as a new review; this review is never sent again.',
+      mutation_retry_safe: false,
+    },
+  },
   // A parameter refusal TikTok declared in an HTTP 200 answer, which AMCP rejects (R2.5 M2, Q16; src/tiktok-write-rejection.ts:
   // `submission: rejected`, and TikTok's own code in the answer). Before it, the live check of 2026-11-16 (LV-8) was told to look at
   // access, scopes and the app tier. This says what happened in AMCP's words alone; TikTok's code and sentence, which name the

@@ -1011,14 +1011,13 @@ function reviewRemedy(e: MirrorError): ErrorRemedy | undefined {
     return {
       category: 'grant',
       owner: 'workspace_or_account_admin',
-      action: [
-        'RESOURCE_SCOPE_REQUIRED',
-        'LINKEDIN_ORGANIZATION_BINDING_REQUIRED',
-        'LINKEDIN_MEDIA_BINDING_REQUIRED',
-      ].includes(e.code)
+        action: e.code === 'RESOURCE_SCOPE_REQUIRED'
         ? // r25-auto-finish (row 44): the binding is the deployment operator's to add (npm run admin -- provision); no one on the website can.
           'Establish ownership through the exact account collection. Where the platform lists none, only the deployment operator can add an exact organization or resource binding for this account and connection (npm run admin -- provision).'
-        : e.code === 'INSUFFICIENT_SCOPE'
+        : ['LINKEDIN_ORGANIZATION_BINDING_REQUIRED', 'LINKEDIN_MEDIA_BINDING_REQUIRED'].includes(e.code)
+          ? // r25-bind-panel: LinkedIn's two binding refusals have a way through on the website (src/linkedin-bindings.ts); the generic sentence above stays for the other providers.
+            'Establish ownership through the account’s own record or the media’s upload receipt. Where LinkedIn lists none, an administrator binds the Page or the media (its URN) to this account on the website, under Connections, then this login.'
+          : e.code === 'INSUFFICIENT_SCOPE'
           ? 'Check the recorded required and granted scopes; reauthorize the selected identity with the required permission.'
           : // r25-field2-access, B3 (the owner's field report of 2026-11-21, issue 4): a container looked up by its tag ID that belongs to a
             // Tag Manager account the login does not bind. The container was withheld whole; an administrator connects its account.

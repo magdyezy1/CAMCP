@@ -2337,6 +2337,13 @@ export class Store {
    * login revision, so a concurrent token refresh is neither overwritten nor reported as a login change.
    */
   updateConnection(actor: Actor, connection: Connection): void {
+    // A binding of an account that left the selection goes with it (r25-bind-panel): the shape check below refuses a binding of an unselected
+    // account, which would make every later change of the selection fail, and a stale trust statement must not come back with the account.
+    if (connection.resourceBindings?.some(b => !connection.accounts.includes(b.accountId)))
+      connection = {
+        ...connection,
+        resourceBindings: connection.resourceBindings.filter(b => connection.accounts.includes(b.accountId)),
+      };
     this.assertConnectionShape(actor, connection);
     this.transaction(() => {
       const row = this.db

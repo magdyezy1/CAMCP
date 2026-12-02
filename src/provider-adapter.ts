@@ -1108,8 +1108,24 @@ export interface AdPreviewHooks {
  * Business Centers and catalogs. Each call checks and audits itself and returns the binding as the website shows it.
  */
 export interface ResourceBindingHooks {
+  /**
+   * Which panel the website draws for this login (r25-bind-panel): absent is the Business Center and catalog panel (TikTok's);
+   * `exact_paths` is the panel of exact path bindings of `connection.resourceBindings` (LinkedIn's Pages and media).
+   */
+  readonly panel?: 'exact_paths';
   list(store: Store, connection: Connection): JsonObject[];
-  bind(store: Store, actor: Pick<Actor, 'userId'>, connection: Connection, input: JsonObject): JsonObject;
+  /**
+   * `live` reads, with the login's own credentials and as the signed-in administrator, what a bind must prove first (r25-bind-panel: a
+   * binding is a trust statement the scope guard accepts, so LinkedIn's bind reads the Page list or the media just now and refuses
+   * what the read does not show). A hook that proves nothing live ignores it. May be asynchronous.
+   */
+  bind(
+    store: Store,
+    actor: Pick<Actor, 'userId' | 'accessSetId'>,
+    connection: Connection,
+    input: JsonObject,
+    live?: LiveReads,
+  ): JsonObject | Promise<JsonObject>;
   /** True when a binding was removed. */
   unbind(store: Store, actor: Pick<Actor, 'userId'>, connection: Connection, input: JsonObject): boolean;
   /**
@@ -1138,6 +1154,21 @@ export interface ResourceBindingHooks {
    * sentence of AMCP's, and the answer's `data` is marked untrusted as every provider text is.
    */
   resolve?(plan: CompiledRequest, stage: ResolveStage): Promise<JsonObject | undefined>;
+}
+/**
+ * What `ResourceBindingHooks.bind` may read live (r25-bind-panel): one kind of the login's website discovery (src/<provider>-login.ts),
+ * read just now with the login's own credentials and every check around its requests, optionally with one argument the kind takes
+ * (a media URN). A read that failed is a group with `complete: false` and its diagnostics; nothing it returns is stored.
+ */
+export interface LiveReads {
+  list(
+    kind: string,
+    argument?: string,
+  ): Promise<{
+    complete: boolean;
+    assets: {id: string; name: string; facts?: Record<string, string>}[];
+    diagnostics?: JsonObject[];
+  }>;
 }
 /** What a stage gives `ResourceBindingHooks.resolve`: its authority-checked reader and its own call. */
 export interface ResolveStage {

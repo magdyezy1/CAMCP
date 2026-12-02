@@ -249,6 +249,7 @@ export class AssetDiscovery {
     assertActive: () => void = () => {},
     attach?: AttachRun,
     unlisted = false,
+    argument?: string,
   ): Promise<{
     groups: AssetGroup[];
     label?: string;
@@ -298,6 +299,7 @@ export class AssetDiscovery {
       selected,
       check,
       !!attaching,
+      argument,
     );
     if (attach?.truncated)
       found.groups = found.groups.map(g => {
@@ -321,8 +323,13 @@ export class AssetDiscovery {
    * list): the same read as a sync, with every check around its requests, and nothing is stored. A refusal of the read is the
    * group's failure, as in a sync.
    */
-  async list(connection: Connection, kind: string, assertActive: () => void = () => {}): Promise<AssetGroup> {
-    return (await this.sync(connection, [kind], assertActive, undefined, true)).groups[0]!;
+  async list(
+    connection: Connection,
+    kind: string,
+    assertActive: () => void = () => {},
+    argument?: string,
+  ): Promise<AssetGroup> {
+    return (await this.sync(connection, [kind], assertActive, undefined, true, argument)).groups[0]!;
   }
   private failure(p: PlatformDefinition, connection: Connection, kind: string, error: unknown): AssetGroup {
     const diagnostic = assetSyncDiagnostic(error, p.id, connection.id, kind);
@@ -359,6 +366,7 @@ export class AssetDiscovery {
     selected: string[],
     check: () => void,
     attach = false,
+    argument?: string,
   ): Promise<{groups: AssetGroup[]; label?: string; identity?: string; grants?: JsonObject}> {
     const groups: AssetGroup[] = [],
       found: DiscoveryFindings = {},
@@ -380,6 +388,7 @@ export class AssetDiscovery {
       credentials,
       found,
       attach,
+      ...(argument === undefined ? {} : {argument}),
       transport: this.transport,
       check,
       plan: (path: string, query?: JsonObject, method?: string, body?: unknown) =>

@@ -322,6 +322,8 @@ export interface DiscoveryContext {
    * holds every account the login holds, and a kind lists only what the provider ties to those accounts.
    */
   readonly attach: boolean;
+  /** The one argument a read of an unlisted kind takes (a LinkedIn media URN; r25-bind-panel), validated by the step that reads it. */
+  readonly argument?: string;
   /** The stage's transport, for a step that reads with other credentials (Google Ads' login customers). */
   readonly transport: NativeTransport;
   check(): void;

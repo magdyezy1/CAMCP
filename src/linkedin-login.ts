@@ -87,7 +87,54 @@ async function linkedinAccountKind(kind: string, c: DiscoveryContext): Promise<W
   });
 }
 
+/**
+ * The roles that let a member sponsor content for a Page (r25-bind-panel): LinkedIn's Direct Sponsored Content needs the Page's
+ * administrator or its direct sponsored content poster. UNVERIFIED against the page (no network in the package): an unlisted role is
+ * simply not offered, never guessed, and the list only offers; the bind re-reads it and LinkedIn still decides each request.
+ */
+const sponsoringRoles: readonly string[] = ['ADMINISTRATOR', 'DIRECT_SPONSORED_CONTENT_POSTER'];
+/**
+ * An unlisted kind, `organization_roles` (r25-bind-panel, row 13 of the inventory): the Pages the login's member holds an approved
+ * role on that can sponsor content, GET /rest/organizationAcls?q=roleAssignee (community-management/organizations/organization-access-
+ * control-by-role). It is the member's roles, not an assignment to one ad account, so it is never attached to an account and no tab
+ * lists it: an administrator chooses from it, and the bind reads it again. The answer names no Page, so each is "Organization <id>".
+ */
+async function linkedinPages(c: DiscoveryContext): Promise<WorkspaceAsset[]> {
+  const rows = await c.pages(
+      '/rest/organizationAcls',
+      {q: 'roleAssignee', state: 'APPROVED', count: 100, start: 0},
+      d => d.elements,
+    ),
+    ids = new Set<string>();
+  for (const r of rows) {
+    const org = r.organization ?? r.organizationalTarget,
+      match = typeof org === 'string' ? /^urn:li:organization:(\d+)$/.exec(org) : null;
+    if (match && r.state === 'APPROVED' && sponsoringRoles.includes(String(r.role))) ids.add(match[1]!);
+  }
+  return [...ids].map(id => c.asset({id, name: 'Organization ' + id}, 'organization_roles'));
+}
+/**
+ * An unlisted kind, `media_owner` (r25-bind-panel, row 14): the owner of one image or video, read with the login (GET /rest/images/{urn} or
+ * /rest/videos/{urn}). LinkedIn lists no account's media, so the URN is the administrator's to give; this proves it exists, that this login
+ * can read it, and who owns it. A URN of another shape is refused before anything is sent. The asset's `facts.owner` is the owner as one
+ * short URN, or absent when the answer names none in a closed shape.
+ */
+async function linkedinMediaOwner(c: DiscoveryContext): Promise<WorkspaceAsset[]> {
+  const urn = c.argument,
+    match = typeof urn === 'string' ? /^urn:li:(image|video):[A-Za-z0-9_-]{1,200}$/.exec(urn) : null;
+  if (!urn || !match)
+    throw new MirrorError('ASSET_ID_INVALID', 'Give the image or video as its LinkedIn URN.', {}, 400);
+  const {data} = await c.request(c.plan('/rest/' + (match[1] === 'video' ? 'videos' : 'images') + '/' + encodeURIComponent(urn))),
+    row = data as JsonObject;
+  if (!row || typeof row !== 'object' || row.id !== urn)
+    throw new MirrorError('ASSET_RESPONSE_INVALID', 'LinkedIn returned another media item.', {}, 502);
+  const owner = typeof row.owner === 'string' && /^urn:li:(?:organization|person):[A-Za-z0-9_-]{1,100}$/.test(row.owner);
+  return [{...c.asset({id: urn, name: urn}, 'media_owner'), ...(owner ? {facts: {owner: row.owner}} : {})}];
+}
+
 async function linkedinDiscovery(kind: string, c: DiscoveryContext): Promise<WorkspaceAsset[] | AssetGroup> {
+  if (kind === 'organization_roles') return linkedinPages(c);
+  if (kind === 'media_owner') return linkedinMediaOwner(c);
   if (kind !== 'ad_accounts') return linkedinAccountKind(kind, c);
   const rows = await c.pages('/rest/adAccountUsers', {q: 'authenticatedUser', count: 100, start: 0}, d => d.elements);
   const assets: WorkspaceAsset[] = [];

@@ -1,6 +1,7 @@
 import express from 'express';
 import {MirrorError} from '../src/errors.js';
 import {providerHooks} from '../src/provider-hooks.js';
+import type {LiveReads} from '../src/provider-adapter.js';
 import {handler, type WebsiteRoutes} from './website-site.js';
 
 /**
@@ -38,6 +39,15 @@ export const resourceBindingRoutes: WebsiteRoutes = ({
         centers = hooksOf(c).centers;
       if (s.actor.role !== 'admin' || !centers)
         throw new MirrorError('FORBIDDEN', 'Only an administrator lists the Business Centers of a login.', {}, 403);
+      // A login-wide list with no account to follow is not shown to a member limited to some clients (r25-bind-panel, the visibility
+      // rule of r25-auto): LinkedIn's Pages are the member's, not one client's.
+      if (s.actor.accessSetId !== undefined)
+        throw new MirrorError(
+          'FORBIDDEN',
+          'A member limited to some clients does not list what the whole login can see.',
+          {},
+          403,
+        );
       const group = await discovery.list(connection(s.actor.tenantId, c.id), centers.kind, () => {
         web.requireSession(req);
       });
@@ -69,7 +79,7 @@ export const resourceBindingRoutes: WebsiteRoutes = ({
   router.put(
     route,
     express.json({limit: '4kb'}),
-    handler((req, res) => {
+    handler(async (req, res) => {
       const s = web.requireAdminMutation(req),
         narrowed = actorConnection(s.actor, String(req.params.id)),
         c = connection(s.actor.tenantId, narrowed.id),
@@ -82,7 +92,20 @@ export const resourceBindingRoutes: WebsiteRoutes = ({
           403,
         );
       webAccounts.fresh(s);
-      res.json({binding: hooks.bind(store, s.actor, c, req.body ?? {})});
+      // What a bind must prove is read now, with the login's own credentials, as the signed-in administrator (r25-bind-panel): the same
+      // read as a sync, with every check around its requests, and nothing it returns is stored.
+      const live: LiveReads = {
+        list: (kind, argument) =>
+          discovery.list(
+            connection(s.actor.tenantId, c.id),
+            kind,
+            () => {
+              web.requireSession(req);
+            },
+            argument,
+          ),
+      };
+      res.json({binding: await hooks.bind(store, s.actor, c, req.body ?? {}, live)});
     }),
   );
   router.delete(
