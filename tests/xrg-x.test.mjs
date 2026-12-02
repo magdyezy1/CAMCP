@@ -398,17 +398,16 @@ test('a line item whose goal is a website conversion takes the one website tag X
 });
 
 test('a website tag that X no longer lists, or lists as deleted, or on a page AMCP does not read, is refused; several are a choice; none leaves the request as it was', async () => {
-  const stale = fixture({groups: [attachedGroup('pixels', [tagRow('tag_gone', mine)])]});
+  // An X ID is letters and digits, so `taggone` passes the batch's format check: only the live list refuses it, with its own sentence.
+  const stale = fixture({groups: [attachedGroup('pixels', [tagRow('taggone', mine)])]}),
+    unconfirmed = {writes: stale.writes, message: /X did not confirm website tag taggone for this ad account just now/};
   try {
-    assertRefused(await stale.prepare('line_items', [lineOp()]), 'INVALID_X_ENTITY_BATCH', {
-      writes: stale.writes,
-      message: /X did not confirm website tag tag_gone for this ad account just now/,
-    });
-    stale.state.tags = [{id: 'tag_gone', deleted: true}];
-    assertRefused(await stale.prepare('line_items', [lineOp()]), 'INVALID_X_ENTITY_BATCH', {writes: stale.writes});
+    assertRefused(await stale.prepare('line_items', [lineOp()]), 'INVALID_X_ENTITY_BATCH', unconfirmed);
+    stale.state.tags = [{id: 'taggone', deleted: true}];
+    assertRefused(await stale.prepare('line_items', [lineOp()]), 'INVALID_X_ENTITY_BATCH', unconfirmed);
     stale.state.tags = [];
     stale.state.tagsNext = 'more';
-    assertRefused(await stale.prepare('line_items', [lineOp()]), 'INVALID_X_ENTITY_BATCH', {writes: stale.writes});
+    assertRefused(await stale.prepare('line_items', [lineOp()]), 'INVALID_X_ENTITY_BATCH', unconfirmed);
   } finally {
     stale.close();
   }

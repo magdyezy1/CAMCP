@@ -645,6 +645,22 @@ test('an inspect looks nothing up: a post with no profile is the compiler’s re
   }
 });
 
+test('a post that names two different ad accounts is left to the compiler and the scope check: no profile is looked up for either', async () => {
+  const f = fixture({accounts: [mine, other], groups: [attachedGroup('profiles', [profileRow('123', mine)])]});
+  try {
+    const r = await f.prepare(
+      'reddit_post_ops',
+      'CREATE_STRUCTURED_POST_JOB',
+      {data: text},
+      {params: {ad_account_id: other}},
+    );
+    assertRefused(r, 'MISSING_PARAMETER', {writes: f.writes});
+    assert.equal(f.calls.length, 0);
+  } finally {
+    f.close();
+  }
+});
+
 // ---- A member limited to one ad account ------------------------------------------------------------------------------------------
 
 test('a member limited to one ad account fills from that account’s own attachments, and learns nothing of the other’s in any answer', async () => {

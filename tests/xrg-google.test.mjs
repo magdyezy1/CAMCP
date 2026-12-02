@@ -164,15 +164,12 @@ test('a feed with no feed object at all gets one, and the spelling the caller us
         {create: {name: 'Merchant', type: 'MERCHANT_CENTER_FEED', merchant_center_feed: {feed_label: 'SA'}}},
       ]),
     );
-    // Whichever spelling the compiled request keeps for a snake_case call, the ID is added in that one, once, beside the label the call gave.
-    const create = snake.data.request.body.operations[0].create,
-      feedObject = create.merchant_center_feed ?? create.merchantCenterFeed;
-    assert.deepEqual(
-      [feedObject.feed_label ?? feedObject.feedLabel, feedObject.merchant_id ?? feedObject.merchantId],
-      ['SA', centerA],
-    );
-    assert.equal(Object.keys(feedObject).filter(k => /^merchant_?id$/i.test(k)).length, 1);
-    assert.equal(Object.keys(create).filter(k => /^merchant_?center_?feed$/i.test(k)).length, 1);
+    // The compiled request keeps a snake_case call's spelling, and the ID is added in it, once, beside the label the call gave (measured on the built request).
+    assert.deepEqual(snake.data.request.body.operations[0].create, {
+      name: 'Merchant',
+      type: 'MERCHANT_CENTER_FEED',
+      merchant_center_feed: {feed_label: 'SA', merchant_id: centerA},
+    });
     // A page feed names no Merchant Center: nothing is filled and Google's links are not asked about.
     const before = f.links().length;
     const page = ok(await f.prepare([{create: {name: 'Landing pages', type: 'PAGE_FEED'}}]));

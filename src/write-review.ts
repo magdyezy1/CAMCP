@@ -1492,7 +1492,7 @@ export class WriteReviewService {
     // now, before anything checks the request, and the review says so (r25-tiktok-bc-auto, owner 2026-12-01). An inspect sends nothing,
     // so it never gets here, and an execute runs a review that already holds what was found. Before the identity below, so that a
     // typed value and a found one are the same request to the guard against creating twice. What the compile could not do without
-    // (`early`, above) is said with it, in one sentence of AMCP's own.
+    // (`early`, above) is what is said; no provider both completes a call's arguments and resolves its request, so there is nothing to join.
     const resolved = await this.found(
         actor,
         plan,
@@ -1500,10 +1500,7 @@ export class WriteReviewService {
         callWith,
         early?.found,
       ),
-      found =
-        early && resolved
-          ? {...early.found, ...resolved, message: [early.found.message, resolved.message].filter(Boolean).join(' ')}
-          : (early?.found ?? resolved);
+      found = early?.found ?? resolved;
     // What the account's stored attachments settle in the request (a creative's Page or Instagram account) is part of the request as sent: it goes
     // in before the identity below, so that a typed value and a found one are one request to the guard against creating twice.
     this.completeFromAttachments(actor, plan, input.connection_id ?? nativeArgs.connection_id);
