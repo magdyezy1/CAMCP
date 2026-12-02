@@ -122,7 +122,7 @@ export function spendConfirmationError(plan: CompiledRequest, state?: readonly u
       typeof spend.message === 'function' ? spend.message(plan) : spend.message,
     );
   // A provider whose every write changes what serves (Reddit: targeting, serving and shared lists).
-  if (providerOf(plan.gateway)?.everyWriteConfirmsSpend)
+  if (providerOf(plan.gateway)?.everyWriteConfirmsSpend && !providerOf(plan.gateway)?.pausesOrRenamesOnly?.(plan))
     return new MirrorError(
       'SPEND_CONFIRMATION_REQUIRED',
       'Targeting, serving and shared-list changes require spend_change_confirmed=true.',

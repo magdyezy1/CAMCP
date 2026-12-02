@@ -50,7 +50,12 @@ function fixture(platform: Platform) {
       const url = new URL(String(raw)),
         path = url.pathname.replace('/open_api', ''),
         method = init.method ?? 'GET',
-        body = init.body ? JSON.parse(String(init.body)) : undefined;
+        // Meta sends a form body, the other platforms JSON.
+        body = init.body
+          ? platform === 'meta'
+            ? Object.fromEntries(new URLSearchParams(String(init.body)))
+            : JSON.parse(String(init.body))
+          : undefined;
       if (method !== 'GET') writes.push({path, body});
       if (platform === 'snapchat') {
         if (method === 'GET' && path === '/v1/creatives/creative-1')
@@ -76,6 +81,8 @@ function fixture(platform: Platform) {
           return Response.json({id: '300', name: 'Parent', status: parents.campaign});
         if (method === 'GET' && path === '/v26.0/200')
           return Response.json({id: '200', name: 'Ad set', status: parents.child, campaign_id: '300'});
+        // The created object reads back as it was sent (execute's own confirmation read).
+        if (method === 'GET' && path === '/v26.0/901') return Response.json({...writes.at(-1)?.body, id: '901'});
         if (method === 'POST') return Response.json({id: '901'});
       }
       if (platform === 'tiktok') {
@@ -115,12 +122,12 @@ function fixture(platform: Platform) {
       connection_id: 'login',
       arguments: {action, account_id: '123', payload, ...(path_params ? {path_params} : {})},
     });
-  const execute = (review: JsonObject) =>
+  const execute = (review: JsonObject, spendFlag = true) =>
     call('amcp_write', {
       action: 'execute',
       review_id: review.data.review_id,
       confirmed: true,
-      spend_change_confirmed: true,
+      ...(spendFlag ? {spend_change_confirmed: true} : {}),
     });
   return {store, parents, writes, prepare, execute};
 }
@@ -260,9 +267,8 @@ const paused: Record<Platform, string> = {snapchat: 'PAUSED', meta: 'PAUSED', ti
 
 // R2.5 M4, package r25-m4-smartops (Q1, owner 2026-11-15; the lead's design (b) of L5): TikTok's levels confirm a serving parent, so under
 // serving parents a TikTok child prepares and asks for spend_change_confirmed instead of being refused (tests/tiktok-serving-parent-children
-// .test.mjs has the matrix). Snapchat and Meta are unchanged (M9, M13): their rows keep the refusal.
-const servingRule = (platform: Platform) =>
-  platform === 'tiktok' ? 'and under a serving one only with spend_change_confirmed' : 'and not under a serving one';
+// .test.mjs has the matrix). r25-snap-shapes (owner 2026-12-02): Snapchat and Meta follow, so every platform's row now prepares under serving parents and asks for the flag.
+const servingRule = (_platform: Platform) => 'and under a serving one only with spend_change_confirmed';
 for (const platform of ['snapchat', 'meta', 'tiktok'] as const)
   for (const c of children[platform])
     test(`${platform}: a new ${c.level} may start ${c.on} under a paused parent, ${servingRule(platform)}`, async () => {
@@ -274,14 +280,8 @@ for (const platform of ['snapchat', 'meta', 'tiktok'] as const)
         assert.equal(f.writes.length, 0);
         f.parents.campaign = f.parents.child = serving[platform];
         const refused = await f.prepare(...c.request(c.on));
-        if (platform === 'tiktok') {
-          assert.equal(refused.success, true, JSON.stringify(refused).slice(0, 900));
-          assert.equal(refused.data.execute_requirements.spend_change_confirmed, true);
-        } else {
-          assert.equal(refused.error?.code, 'PARENT_SERVING', JSON.stringify(refused).slice(0, 900));
-          assert.equal(refused.error.details.field, 'status');
-          assert.equal(refused.error.details.parent_status, serving[platform]);
-        }
+        assert.equal(refused.success, true, JSON.stringify(refused).slice(0, 900));
+        assert.equal(refused.data.execute_requirements.spend_change_confirmed, true);
         // Starting paused is always accepted.
         const off = await f.prepare(...c.request(c.off));
         assert.equal(off.success, true, JSON.stringify(off).slice(0, 900));
@@ -349,7 +349,7 @@ test('campaigns still start paused on every platform', async () => {
 });
 
 for (const platform of ['snapchat', 'meta', 'tiktok'] as const)
-  test(`${platform}: an active ad under a serving parent is covered by a paused campaign, which the review reads${platform === 'tiktok' ? ', and asks for the spend flag under a serving one' : ''}`, async () => {
+  test(`${platform}: an active ad under a serving parent is covered by a paused campaign, which the review reads, and asks for the spend flag under a serving one`, async () => {
     const f = fixture(platform),
       ad = children[platform].find(c => c.level === 'ad')!;
     try {
@@ -370,16 +370,52 @@ for (const platform of ['snapchat', 'meta', 'tiktok'] as const)
       );
       f.parents.campaign = serving[platform];
       const refused = await f.prepare(...ad.request(ad.on));
-      // R2.5 M4 (r25-m4-smartops, Q1): under a serving ad group and campaign a TikTok ad asks for the spend flag instead.
-      if (platform === 'tiktok') {
-        assert.equal(refused.success, true, JSON.stringify(refused).slice(0, 900));
-        assert.equal(refused.data.execute_requirements.spend_change_confirmed, true);
-      } else {
-        assert.equal(refused.error?.code, 'PARENT_SERVING', JSON.stringify(refused).slice(0, 900));
-        assert.equal(refused.error.details.campaign_status, serving[platform]);
-      }
+      // R2.5 M4 (r25-m4-smartops, Q1), extended by r25-snap-shapes (owner 2026-12-02) to Snapchat and Meta: under a serving parent and campaign an ad asks for the spend flag instead.
+      assert.equal(refused.success, true, JSON.stringify(refused).slice(0, 900));
+      assert.equal(refused.data.execute_requirements.spend_change_confirmed, true);
       assert.equal(f.writes.length, 0);
     } finally {
       f.store.close();
     }
   });
+
+// r25-snap-shapes (owner 2026-12-02), the safety floor of an ACTIVE child under a serving parent: no spend flag, no send; the owner's allow_activation
+// switch off, no send even with the flag; with both, one send. Meta here; Reddit and X in tests/active-creates.test.mjs.
+const policy = (f: ReturnType<typeof fixture>, allow: boolean) =>
+  saveSpendPolicy(f.store, admin, {
+    scope: 'workspace',
+    confirmed: true,
+    policy: {ask_mode: 'spending', allow_activation: allow},
+  });
+const metaAdSet = () => children.meta.find(c => c.level === 'ad set')!;
+test('meta: an ACTIVE ad set under an ACTIVE campaign is not sent without spend_change_confirmed', async () => {
+  const f = fixture('meta');
+  try {
+    policy(f, true);
+    f.parents.campaign = 'ACTIVE';
+    const prepared = await f.prepare(...metaAdSet().request('ACTIVE'));
+    assert.equal(prepared.success, true, JSON.stringify(prepared).slice(0, 900));
+    const refused = await f.execute(prepared, false);
+    assert.equal(refused.error?.code, 'SPEND_CONFIRMATION_REQUIRED', JSON.stringify(refused).slice(0, 600));
+    assert.equal(f.writes.length, 0);
+    // With the flag and activation allowed, it is sent once.
+    const sent = await f.execute(prepared);
+    assert.equal(sent.success, true, JSON.stringify(sent).slice(0, 900));
+    assert.equal(f.writes.length, 1);
+  } finally {
+    f.store.close();
+  }
+});
+test('meta: with allow_activation off an ACTIVE ad set under an ACTIVE campaign is refused even with the flag', async () => {
+  const f = fixture('meta');
+  try {
+    policy(f, false);
+    f.parents.campaign = 'ACTIVE';
+    const prepared = await f.prepare(...metaAdSet().request('ACTIVE'));
+    const refused = prepared.success ? await f.execute(prepared) : prepared;
+    assert.equal(refused.error?.code, 'POLICY_ACTIVATION_FORBIDDEN', JSON.stringify(refused).slice(0, 600));
+    assert.equal(f.writes.length, 0);
+  } finally {
+    f.store.close();
+  }
+});

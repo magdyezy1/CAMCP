@@ -321,6 +321,24 @@ function googlePausedCreation(plan: CompiledRequest): boolean {
   );
 }
 /**
+ * Reddit: an update of a campaign, ad group or ad whose whole body is a rename and/or configured_status PAUSED changes no targeting, serving
+ * or shared list and can start no spend, so it needs no spend confirmation (r25-snap-shapes item 1, owner 2026-12-02). The request shape is the proof;
+ * any other field, status or route keeps everyWriteConfirmsSpend.
+ */
+function redditPauseOrRenameOnly(plan: CompiledRequest): boolean {
+  const data = parentRecord(plan.body) ? plan.body.data : undefined,
+    keys = parentRecord(data) ? Object.keys(data) : [];
+  return (
+    plan.method === 'PATCH' &&
+    /^\/api\/v3\/(campaigns|ad_groups|ads)\/[^/]+$/.test(plan.path) &&
+    parentRecord(plan.body) &&
+    Object.keys(plan.body).length === 1 &&
+    parentRecord(data) &&
+    keys.length > 0 &&
+    keys.every(k => k === 'name' || (k === 'configured_status' && data[k] === 'PAUSED'))
+  );
+}
+/**
  * The facts of the review's summary and spending stages (ARC-01 phase B: branches of src/review-summary.ts,
  * src/preflight.ts and src/spend-effects.ts), by provider ID, each moved unchanged and frozen here; each adapter takes
  * its ID's entry. tests/provider-review-stages.test.mjs compares every stage with its branch as it was.
@@ -328,11 +346,14 @@ function googlePausedCreation(plan: CompiledRequest): boolean {
 const reviewStageFacts: Readonly<
   Record<
     string,
-    Pick<ProviderAdapter, 'reviewOperations' | 'everyWriteConfirmsSpend' | 'spendNeutralCreation' | 'pausedCreation'>
+    Pick<
+      ProviderAdapter,
+      'reviewOperations' | 'everyWriteConfirmsSpend' | 'pausesOrRenamesOnly' | 'spendNeutralCreation' | 'pausedCreation'
+    >
   >
 > = {
   google: {reviewOperations: Object.freeze({summarize: googleMutateOperations}), pausedCreation: googlePausedCreation},
-  reddit: {everyWriteConfirmsSpend: true},
+  reddit: {everyWriteConfirmsSpend: true, pausesOrRenamesOnly: redditPauseOrRenameOnly},
   // A new Meta campaign's top-level is_adset_budget_sharing_enabled: false names a budget but moves no money: each ad
   // set spends only its own budget, as every campaign did before Graph API v24.0 made the choice explicit (CMP-01).
   meta: {
@@ -594,6 +615,8 @@ const statusesOf = (rows: unknown, field: string) =>
  */
 const sharedRuleFacts: Readonly<Record<string, Pick<ProviderAdapter, 'pausedParents' | 'currencyOffsetBudgets'>>> = {
   snapchat: {
+    // r25-snap-shapes item 4 (owner 2026-12-02, the TikTok rule of Q1): an ad squad or ad may start ACTIVE under parents the review reads
+    // ACTIVE, with spend_change_confirmed (writes.activatesUnderServingParent); an unread parent still refuses.
     pausedParents: plan => {
       const squad = /^\/v1\/campaigns\/([^/]+)\/adsquads$/.exec(plan.path)?.[1];
       if (squad !== undefined)
@@ -605,6 +628,7 @@ const sharedRuleFacts: Readonly<Record<string, Pick<ProviderAdapter, 'pausedPare
           paused: 'PAUSED',
           statuses: b => statusesOf(b.adsquads, 'status'),
           parentRow: (_, s) => snapRow(s, 'campaigns', 'campaign', squad),
+          serving: 'confirm',
         };
       const ad = /^\/v1\/adsquads\/([^/]+)\/ads$/.exec(plan.path)?.[1];
       if (ad !== undefined)
@@ -616,10 +640,55 @@ const sharedRuleFacts: Readonly<Record<string, Pick<ProviderAdapter, 'pausedPare
           paused: 'PAUSED',
           statuses: b => statusesOf(b.ads, 'status'),
           parentRow: (_, s) => snapRow(s, 'adsquads', 'adsquad', ad),
+          serving: 'confirm',
           campaign: {
             id: p => p.campaign_id,
             read: (r, id) => ({...r, path: '/v1/campaigns/' + id}),
             row: (s, id) => snapRow(s, 'campaigns', 'campaign', id),
+          },
+        };
+      return undefined;
+    },
+  },
+  // r25-snap-shapes item 4 (Q1(b), owner 2026-11-15, extended 2026-12-02): a Reddit ad group or ad may start ACTIVE under parents the review reads
+  // ACTIVE; a Reddit campaign may be created ACTIVE too, with the flag (owner 2026-12-02), and has no parent. A Reddit state row is {data: {...}}; an ad group names its campaign_id, a campaign names neither.
+  reddit: {
+    pausedParents: plan => {
+      const row = (s: unknown[], id: unknown, ofCampaign: boolean): JsonObject | undefined =>
+        s
+          .map(r => (parentRecord(r) && parentRecord(r.data) ? r.data : undefined))
+          .find(
+            (r): r is JsonObject =>
+              !!r &&
+              String(r.id) === String(id) &&
+              (ofCampaign ? r.campaign_id === undefined : r.campaign_id !== undefined),
+          );
+      const data = (b: JsonObject): JsonObject => (parentRecord(b.data) ? b.data : {});
+      if (/^\/api\/v3\/ad_accounts\/[^/]+\/ad_groups$/.test(plan.path))
+        return {
+          child: 'ad group',
+          parent: 'campaign',
+          field: 'configured_status',
+          active: 'ACTIVE',
+          paused: 'PAUSED',
+          statuses: b => [data(b).configured_status],
+          parentRow: (b, s) => row(s, data(b).campaign_id, true),
+          serving: 'confirm',
+        };
+      if (/^\/api\/v3\/ad_accounts\/[^/]+\/ads$/.test(plan.path))
+        return {
+          child: 'ad',
+          parent: 'ad group',
+          field: 'configured_status',
+          active: 'ACTIVE',
+          paused: 'PAUSED',
+          statuses: b => [data(b).configured_status],
+          parentRow: (b, s) => row(s, data(b).ad_group_id, false),
+          serving: 'confirm',
+          campaign: {
+            id: p => p.campaign_id,
+            read: (r, id) => ({...r, path: '/api/v3/campaigns/' + id, query: {}}),
+            row: (s, id) => row(s, id, true),
           },
         };
       return undefined;
@@ -637,6 +706,7 @@ const sharedRuleFacts: Readonly<Record<string, Pick<ProviderAdapter, 'pausedPare
           paused: 'PAUSED',
           statuses: b => [b.status],
           parentRow: (b, s) => metaRow(s, b.campaign_id),
+          serving: 'confirm',
         };
       if (level === 'ads')
         return {
@@ -647,6 +717,7 @@ const sharedRuleFacts: Readonly<Record<string, Pick<ProviderAdapter, 'pausedPare
           paused: 'PAUSED',
           statuses: b => [b.status],
           parentRow: (b, s) => metaRow(s, b.adset_id),
+          serving: 'confirm',
           campaign: {
             id: p => p.campaign_id,
             read: (r, id) => ({...r, path: r.path.replace(/[^/]+$/, id), query: {fields: 'id,name,status'}}),

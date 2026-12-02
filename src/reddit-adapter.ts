@@ -14,6 +14,7 @@ import {createsOnPost} from './family-kit.js';
 import {redditNextPage} from './reddit-paging.js';
 // Writes and campaigns (wave 4c).
 import type {TransportResult} from './transport.js';
+import {activeUnderServingParent, servingChildImpact} from './paused-parents.js';
 import {assertRedditWrite, assertRedditWriteScopes, validateRedditState} from './reddit-writes.js';
 import {
   authorizeRedditPlanningRead,
@@ -288,7 +289,13 @@ export const redditHooks: ProviderHooks = Object.freeze({
   }),
   // Its review needs adsread and adsedit on the connection, before the family's scope check (src/write-review.ts).
   // Reddit creates with a POST and updates with a PATCH: every POST its review accepts creates (R2.5 S2-2).
-  writes: Object.freeze({writeScopes: assertRedditWriteScopes, operation: createsOnPost}),
+  writes: Object.freeze({
+    writeScopes: assertRedditWriteScopes,
+    operation: createsOnPost,
+    // An ad group or ad created ACTIVE under parents the review reads ACTIVE serves at once: it asks for the spend flag (r25-snap-shapes item 4).
+    activatesUnderServingParent: activeUnderServingParent,
+    impact: (plan: CompiledRequest, state: unknown[]) => servingChildImpact('reddit', plan, state),
+  }),
   // Wave 4c round 6 (w4c-arc6-versions): its catalog has write actions, which its gateway previews or refuses
   // (src/tool-notes.ts).
   notes: Object.freeze({delegatedWrites: true as const}),
