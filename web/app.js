@@ -65,6 +65,8 @@ let session = {authenticated: false, csrf: null},
   resourceCenters = {},
   // What the server said when that list failed: its own sentence, with the code and the step (r25-bind-live-fixes).
   resourceCentersWhy = {},
+  // One line the server adds to a list that shows some labels as bare numbers, and why (r25-bind-live-fixes).
+  resourceCentersNote = {},
   // The last Save and check access result of each login, shown inline in the asset manager (CON-05).
   accessChecks = new Map(),
   assetSearch = '',
@@ -1217,7 +1219,7 @@ function pagesChoice(c) {
     return html`<p class="muted" role="status">${uiText('The Pages could not be listed.')} ${listingWhy(c)}</p>`;
   if (!list.length)
     return html`<p class="muted" role="status">${uiText('LinkedIn lists no Page on which this member holds a sponsoring role. The Pages the ad accounts’ own records name are already used with no binding.')}</p>`;
-  return html`<div class="actions">${list.map(p => html`<button class="button quiet small" data-bind-page="${p.id}" aria-label="${uiText('Bind {name} to the ad account chosen above', {name: p.name ?? 'Page ' + p.id})}">${uiText('Bind {name}', {name: p.name ?? 'Page ' + p.id})}</button>`)}</div>`;
+  return html`${resourceCentersNote[c.id] ? html`<p class="muted" role="status">${resourceCentersNote[c.id]}</p>` : ''}<div class="actions">${list.map(p => html`<button class="button quiet small" data-bind-page="${p.id}" aria-label="${uiText('Bind {name} to the ad account chosen above', {name: p.name ?? 'Page ' + p.id})}">${uiText('Bind {name}', {name: p.name ?? 'Page ' + p.id})}</button>`)}</div>`;
 }
 async function loadResourceBindings(connectionId) {
   const c = platforms.flatMap(p => p.connections).find(x => x.id === connectionId);
@@ -2400,9 +2402,11 @@ document.addEventListener('click', async event => {
       ]);
       disableControl();
       try {
-        resourceCenters[currentConnection] = (
-          await api('/api/connections/' + encodeURIComponent(currentConnection) + '/resource-bindings/centers')
-        ).centers;
+        const listed = await api(
+          '/api/connections/' + encodeURIComponent(currentConnection) + '/resource-bindings/centers',
+        );
+        resourceCenters[currentConnection] = listed.centers;
+        resourceCentersNote[currentConnection] = typeof listed.note === 'string' ? listed.note : '';
       } catch (e) {
         // The refusal's own sentence (a missing permission names its step; a provider's refusal its code and words), never a guess.
         resourceCenters[currentConnection] = null;

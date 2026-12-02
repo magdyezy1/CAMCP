@@ -139,7 +139,7 @@ export const linkedinBindingHooks: ResourceBindingHooks = {
     'If it is a Page, or an image or a video, an administrator binds it on the website: Connections, then Manage on this login, under Pages and media access.',
   // The Pages the login's member may sponsor content for, read live with the login's own credentials (src/linkedin-login.ts); the website's
   // picker lists them for an administrator, and listing grants nothing.
-  centers: {kind: 'organization_roles'},
+  centers: {kind: 'organization_roles', argument: 'names'},
   list: (_store: Store, connection: Connection) => listLinkedinBindings(connection),
   async bind(store, actor, connection, input, live) {
     const b = named(connection, input),

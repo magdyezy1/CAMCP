@@ -418,6 +418,21 @@ test('r25-bind-panel: a failed or empty Page list says so in a status message', 
   }
 });
 
+test('r25-bind-live-fixes: the Page buttons show the names the server sent, and the one line of why a number is bare', async () => {
+  const f = fixture();
+  manage(f, [], linkedinPlatform());
+  f.context.api = async () => ({
+    centers: [{id: '5550000000001', name: 'Synthetic Page One'}, {id: '5550000000002', name: 'Organization 5550000000002'}],
+    note: 'LinkedIn gave no name for some Pages, so they show their number.',
+  });
+  await f.click({loadCenters: '1'});
+  const html = f.node('#manage-content').innerHTML;
+  assert.match(html, /Bind Synthetic Page One/);
+  assert.match(html, /Bind Organization 5550000000002/);
+  assert.match(html, /data-bind-page="5550000000001"/, 'the button still carries the number');
+  assert.match(html, /LinkedIn gave no name for some Pages, so they show their number\./);
+});
+
 // r25-bind-live-fixes (owner 2026-12-02): a failed list shows the refusal's own sentence, and nothing tells anyone to reconnect.
 test('r25-bind-live-fixes: a failed list shows the server’s own sentence; one that gave none asks for a retry; neither says to reconnect', async () => {
   for (const [platform, thrown, shown] of [

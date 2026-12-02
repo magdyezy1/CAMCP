@@ -44,8 +44,10 @@ async function linkedinAccountKind(kind: string, c: DiscoveryContext): Promise<W
       if (String((data as JsonObject)?.id) !== account)
         throw new MirrorError('ASSET_RESPONSE_INVALID', 'LinkedIn returned another ad account.', {}, 502);
       const match = typeof reference === 'string' ? /^urn:li:organization:(\d+)$/.exec(reference) : null;
+      // The name is a label only (r25-bind-live-fixes): looked up once per organization and run, "Organization <id>" without one.
+      const name = match ? (await lookupNames(c, [match[1]!])).names.get(match[1]!) : undefined;
       return match
-        ? [attachedAsset(c, {id: match[1], name: 'Organization ' + match[1]}, kind, account, proof, true)]
+        ? [attachedAsset(c, {id: match[1], name: name ?? 'Organization ' + match[1]}, kind, account, proof, true)]
         : [];
     }
     const specs: Record<string, {path: string; query: JsonObject}> = {
@@ -100,7 +102,7 @@ const sponsoringRoles: readonly string[] = ['ADMINISTRATOR', 'DIRECT_SPONSORED_C
  * control-by-role). It is the member's roles, not an assignment to one ad account, so it is never attached to an account and no tab
  * lists it: an administrator chooses from it, and the bind reads it again. The answer names no Page, so each is "Organization <id>".
  */
-async function linkedinPages(c: DiscoveryContext): Promise<WorkspaceAsset[]> {
+async function linkedinPages(c: DiscoveryContext): Promise<WorkspaceAsset[] | AssetGroup> {
   const rows = await c.pages(
       '/rest/organizationAcls',
       {q: 'roleAssignee', state: 'APPROVED', count: 100, start: 0},
@@ -115,7 +117,71 @@ async function linkedinPages(c: DiscoveryContext): Promise<WorkspaceAsset[]> {
       match = typeof org === 'string' ? /^urn:li:organization:(\d+)$/.exec(org) : null;
     if (match && r.state === 'APPROVED' && sponsoringRoles.includes(String(r.role))) ids.add(match[1]!);
   }
-  return [...ids].map(id => c.asset({id, name: 'Organization ' + id}, 'organization_roles'));
+  // The names are for the administrator's list only (the panel asks with the argument `names`); the bind's own re-read sends no lookup.
+  const named = c.argument === 'names' ? await lookupNames(c, [...ids]) : undefined,
+    assets = [...ids].map(id =>
+      c.asset({id, name: named?.names.get(id) ?? 'Organization ' + id}, 'organization_roles'),
+    ),
+    why = named && (named.why ?? (assets.some(a => !named.names.has(a.id)) ? namesPartial : undefined));
+  return why
+    ? {
+        kind: 'organization_roles',
+        assets,
+        complete: true,
+        diagnostics: [{code: 'LINKEDIN_PAGE_NAMES_UNAVAILABLE', message: why}],
+      }
+    : assets;
+}
+/**
+ * The name of an organization, a label only (r25-bind-live-fixes, owner 2026-12-02: the panel showed "Organization <number>"). One
+ * batch read of the Organization Lookup API, GET /rest/organizations?ids=List(...) (community-management/organizations/organization-
+ * lookup-api, li-lms-2026-11 page, read 2026-12-02): `results` is keyed by organization ID with `localizedName`, `errors` names the IDs it
+ * refused (403 for a Page the member does not administer). The page states no batch limit; shortcut: 20 IDs a request, widen only if
+ * the docs name a limit. The route needs r_compliance or rw_organization_admin (the pinned catalog): with scopes recorded and neither,
+ * nothing is sent. A refused or failed lookup never fails the list: that Page keeps "Organization <number>" and a line says why. The name
+ * decides nothing (a bind still uses the number and its proof) and is stored and logged nowhere beyond the list it labels.
+ */
+const nameScopes = ['r_compliance', 'rw_organization_admin'],
+  namesBatch = 20,
+  namesPartial = 'LinkedIn gave no name for some Pages, so they show their number.',
+  namesMissingScope =
+    'Page names need the permission rw_organization_admin, which this login was not granted, so the Pages show their number. Add rw_organization_admin to AMCP_LINKEDIN_SCOPES (keeping the scopes already listed) once the LinkedIn app’s Auth tab lists it, then Reauthorize this login.',
+  namesRefused = 'LinkedIn did not give the names of the Pages just now, so they show their number.';
+const lookedUp = new WeakMap<DiscoveryContext, {names: Map<string, string>; tried: Set<string>; why?: string}>();
+async function lookupNames(c: DiscoveryContext, ids: string[]) {
+  let state = lookedUp.get(c);
+  if (!state) lookedUp.set(c, (state = {names: new Map(), tried: new Set()}));
+  const need = ids.filter(id => !state.tried.has(id));
+  if (!need.length || state.why) return state;
+  const granted = c.connection.scopes ?? [];
+  if (granted.length && !nameScopes.some(s => granted.includes(s))) {
+    state.why = namesMissingScope;
+    return state;
+  }
+  for (let i = 0; i < need.length; i += namesBatch) {
+    const batch = need.slice(i, i + namesBatch);
+    try {
+      const {data} = await c.request(c.plan('/rest/organizations', {ids: batch}));
+      const results = (data as JsonObject)?.results;
+      for (const id of batch) {
+        state.tried.add(id);
+        const row = results && typeof results === 'object' ? (results as JsonObject)[id] : undefined,
+          name = row && typeof row === 'object' && String(row.id) === id ? row.localizedName : undefined,
+          // Provider text: one short line, no control characters.
+          clean = typeof name === 'string' ? name.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 120) : '';
+        if (clean) state.names.set(id, clean);
+      }
+    } catch (e) {
+      if (
+        e instanceof MirrorError &&
+        ['CONNECTION_CHANGED', 'CONNECTION_AUTHORITY_CHANGED', 'CONNECTION_NOT_FOUND'].includes(e.code)
+      )
+        throw e;
+      state.why = namesRefused;
+      break;
+    }
+  }
+  return state;
 }
 /**
  * An unlisted kind, `media_owner` (r25-bind-panel, row 14): the owner of one image or video, read with the login (GET /rest/images/{urn} or

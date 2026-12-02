@@ -42,6 +42,20 @@ const acl = (organization, role = 'ADMINISTRATOR', state = 'APPROVED') => ({
   organization: 'urn:li:organization:' + organization,
   roleAssignee: 'urn:li:person:abc',
 });
+// The Organization Lookup batch answer (results keyed by ID, per-ID statuses), for the IDs and names given; an ID given as null is refused 403.
+const lookup = names => ({
+  results: Object.fromEntries(
+    Object.entries(names)
+      .filter(([, name]) => name !== null)
+      .map(([id, name]) => [id, {id: Number(id), localizedName: name}]),
+  ),
+  statuses: Object.fromEntries(Object.entries(names).map(([id, name]) => [id, name === null ? 403 : 200])),
+  errors: Object.fromEntries(
+    Object.entries(names)
+      .filter(([, name]) => name === null)
+      .map(([id]) => [id, {message: 'synthetic: not an administrator', status: 403}]),
+  ),
+});
 const listOf = elements => ({elements, paging: {start: 0, count: 100, total: elements.length}});
 const mediaAnswer = (urn, owner, extra = {}) => ({
   id: urn,
@@ -177,21 +191,25 @@ test('the Pages the login’s member may sponsor for are listed live with the lo
             acl('5550000000005', 'ADMINISTRATOR', 'REQUESTED'),
             {role: 'ADMINISTRATOR', state: 'APPROVED', organization: 'urn:li:person:nobody'},
           ])
-        : undefined,
+        : path === '/rest/organizations'
+          ? lookup({[page]: 'Synthetic Page One', [otherPage]: 'Synthetic Page Two'})
+          : undefined,
   });
   try {
     const r = await s.request(route + '/centers', 'GET', undefined, s.administrator);
     assert.equal(r.status, 200, JSON.stringify(r.json));
+    // The names come from one batch lookup (r25-bind-live-fixes); a row that names a role that cannot sponsor is never looked up.
     assert.deepEqual(r.json, {
       centers: [
-        {id: page, name: 'Organization ' + page},
-        {id: otherPage, name: 'Organization ' + otherPage},
+        {id: page, name: 'Synthetic Page One'},
+        {id: otherPage, name: 'Synthetic Page Two'},
       ],
     });
     assert.deepEqual(
       s.sent.map(x => x.path),
-      ['/rest/organizationAcls'],
+      ['/rest/organizationAcls', '/rest/organizations'],
     );
+    assert.match(s.sent[1].query, /ids=List(\(|%28)5550000000001(,|%2C)5550000000002(\)|%29)/);
     assert.match(s.sent[0].query, /q=roleAssignee/);
     assert.match(s.sent[0].wire, new RegExp(token));
     assert.equal(s.stored().resourceBindings, undefined, 'listing grants nothing');
@@ -664,13 +682,94 @@ test('the scope check only refuses earlier: a login with either organization per
     try {
       const r = await s.request(route + '/centers', 'GET', undefined, s.administrator);
       assert.equal(r.status, 200, JSON.stringify(scopes) + JSON.stringify(r.json));
-      assert.deepEqual(
-        s.sent.map(x => x.path),
-        ['/rest/organizationAcls'],
-      );
+      // The Pages are read first; the name lookup (a refused one here) never changes the list.
+      assert.equal(s.sent[0].path, '/rest/organizationAcls');
+      assert.equal(r.json.centers.length, 2);
     } finally {
       await s.close();
     }
+  }
+});
+
+// ---- r25-bind-live-fixes: the names of the Pages (a label only) ----
+const aclPages = path => (path === '/rest/organizationAcls' ? listOf([acl(page), acl(otherPage)]) : undefined);
+
+test('some Pages named and some not: the unnamed keep their number, and one line says why', async () => {
+  const s = await site({
+    answer: path => aclPages(path) ?? (path === '/rest/organizations' ? lookup({[page]: 'Synthetic Page One', [otherPage]: null}) : undefined),
+  });
+  try {
+    const r = await s.request(route + '/centers', 'GET', undefined, s.administrator);
+    assert.equal(r.status, 200, JSON.stringify(r.json));
+    assert.deepEqual(r.json.centers, [
+      {id: page, name: 'Synthetic Page One'},
+      {id: otherPage, name: 'Organization ' + otherPage},
+    ]);
+    assert.match(r.json.note, /LinkedIn gave no name for some Pages, so they show their number\./);
+  } finally {
+    await s.close();
+  }
+});
+
+test('without the name permission no lookup is sent, the Pages show their number, and the line names the step', async () => {
+  // The login holds the organization permission that lists the Pages but neither r_compliance nor rw_organization_admin.
+  const s = await site({answer: aclPages, scopes: ['r_ads', 'r_organization_admin']});
+  try {
+    const r = await s.request(route + '/centers', 'GET', undefined, s.administrator);
+    assert.equal(r.status, 200, JSON.stringify(r.json));
+    assert.deepEqual(
+      s.sent.map(x => x.path),
+      ['/rest/organizationAcls'],
+      'no lookup was sent',
+    );
+    assert.deepEqual(
+      r.json.centers.map(c => c.name),
+      ['Organization ' + page, 'Organization ' + otherPage],
+    );
+    assert.match(r.json.note, /rw_organization_admin.*not granted.*AMCP_LINKEDIN_SCOPES.*Auth tab.*Reauthorize this login/s);
+  } finally {
+    await s.close();
+  }
+  // Either permission lets the lookup go.
+  for (const scopes of [['r_ads', 'r_compliance'], ['rw_organization_admin']]) {
+    const t = await site({answer: path => aclPages(path) ?? (path === '/rest/organizations' ? lookup({[page]: 'N1', [otherPage]: 'N2'}) : undefined), scopes});
+    try {
+      const r = await t.request(route + '/centers', 'GET', undefined, t.administrator);
+      assert.deepEqual(r.json.centers.map(c => c.name), ['N1', 'N2'], JSON.stringify(scopes));
+      assert.equal(r.json.note, undefined);
+    } finally {
+      await t.close();
+    }
+  }
+});
+
+test('a refused lookup never fails the list, and the bind still uses the number and its own proof', async () => {
+  const s = await site({
+    answer: path => aclPages(path) ?? (path === '/rest/organizations' ? {status: 403, body: {message: 'synthetic: refused'}} : undefined),
+  });
+  try {
+    const r = await s.request(route + '/centers', 'GET', undefined, s.administrator);
+    assert.equal(r.status, 200, JSON.stringify(r.json));
+    assert.equal(r.json.centers.length, 2);
+    assert.match(r.json.note, /did not give the names of the Pages just now, so they show their number/);
+  } finally {
+    await s.close();
+  }
+  // With names shown, a bind sends the number, re-reads the list without any lookup, and stores the number only.
+  const t = await site({
+    answer: path => aclPages(path) ?? (path === '/rest/organizations' ? lookup({[page]: 'Synthetic Page One', [otherPage]: 'Two'}) : undefined),
+  });
+  try {
+    const bound = await t.request(route, 'PUT', {account_id: account, kind: 'page', id: page}, t.administrator);
+    assert.equal(bound.status, 200, JSON.stringify(bound.json));
+    assert.deepEqual(t.sent.map(x => x.path), ['/rest/organizationAcls'], 'the bind sends no lookup');
+    assert.deepEqual(t.stored().resourceBindings, [{accountId: account, pathPrefix: '/rest/organizations/' + page}]);
+    assert.doesNotMatch(JSON.stringify([t.stored().resourceBindings, t.audit('linkedin_binding_bound')]), /Synthetic Page/);
+    // A name never stands for the number: asking to bind by the name is refused.
+    const byName = await t.request(route, 'PUT', {account_id: account, kind: 'page', id: 'Synthetic Page One'}, t.administrator);
+    assert.equal(byName.status, 400);
+  } finally {
+    await t.close();
   }
 });
 

@@ -1148,7 +1148,7 @@ export interface ResourceBindingHooks {
    * its website discovery that lists them (src/<provider>-login.ts), read with the login's own credentials, never through the
    * tool path (whose scope guard refuses a Business Center read). Listing grants nothing: binding stays `bind`.
    */
-  centers?: {kind: string};
+  centers?: {kind: string; /** The one argument the list's read takes (LinkedIn's `names`: look up each Page's name for the label). */ argument?: string};
   /**
    * What a request leaves out that the provider names from the login itself (TikTok's Business Center of a catalog request;
    * r25-tiktok-bc-auto, owner 2026-12-01: users do not type a Business Center ID for each advertiser). Asked by the stage that is about

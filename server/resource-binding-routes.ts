@@ -40,9 +40,14 @@ export const resourceBindingRoutes: WebsiteRoutes = ({
         centers = hooksOf(c).centers;
       if (s.actor.role !== 'admin' || !centers)
         throw new MirrorError('FORBIDDEN', 'Only an administrator lists the Business Centers of a login.', {}, 403);
-      const group = await discovery.list(connection(s.actor.tenantId, c.id), centers.kind, () => {
-        web.requireSession(req);
-      });
+      const group = await discovery.list(
+        connection(s.actor.tenantId, c.id),
+        centers.kind,
+        () => {
+          web.requireSession(req);
+        },
+        centers.argument,
+      );
       res.setHeader('Cache-Control', 'no-store');
       // A refusal of the read keeps its own code (AMCP's refusal, a shape it does not read, the provider's own error code),
       // never relabelled as a provider error, and its own sentence (r25-bind-live-fixes, owner 2026-12-02): a missing
@@ -54,7 +59,12 @@ export const resourceBindingRoutes: WebsiteRoutes = ({
           {},
           502,
         );
-      res.json({centers: group.assets.map(a => ({id: a.id, ...(a.name !== a.id ? {name: a.name} : {})}))});
+      // A complete list that says why some labels are bare numbers carries one line (r25-bind-live-fixes): the panel shows it.
+      const note = group.diagnostics?.find(d => typeof d.message === 'string')?.message;
+      res.json({
+        centers: group.assets.map(a => ({id: a.id, ...(a.name !== a.id ? {name: a.name} : {})})),
+        ...(note ? {note} : {}),
+      });
     }),
   );
   router.get(
