@@ -291,14 +291,23 @@ test('a candidate carries the plain facts its row holds; a choice names its plur
     choiceRefusal({...what, plural: 'TikTok identities'}, two).message,
     /^This account has 2 TikTok identities, so AMCP cannot choose one\. Choose one and send it as identity_id;/,
   );
-  const form = {code: 'TIKTOK_INSTANT_FORM_CHOICE_REQUIRED', label: 'Instant Form', plural: 'Instant Forms', field: 'page_id', decides: true};
+  const form = {
+    code: 'TIKTOK_INSTANT_FORM_CHOICE_REQUIRED',
+    label: 'Instant Form',
+    plural: 'Instant Forms',
+    field: 'page_id',
+    decides: true,
+  };
   assert.match(
     choiceRefusal(form, [{id: '1'}]).message,
     /^This account has 1 Instant Form\. AMCP never chooses one for you, because it decides what the ad is\. Choose one and send it as page_id;/,
   );
   assert.match(choiceRefusal(form, two).message, /^This account has 2 Instant Forms\. AMCP never chooses one for you/);
   // The details are the choice's own either way: the candidates, each with its call.
-  assert.deepEqual(choiceRefusal(form, [{id: '1', name: 'Form'}]).details, {field: 'page_id', candidates: [{id: '1', name: 'Form'}]});
+  assert.deepEqual(choiceRefusal(form, [{id: '1', name: 'Form'}]).details, {
+    field: 'page_id',
+    candidates: [{id: '1', name: 'Form'}],
+  });
 });
 
 // The lead's review M2 (2026-12-01): the candidates of a choice are the platform's own names, so errorResult marks them as provider text for

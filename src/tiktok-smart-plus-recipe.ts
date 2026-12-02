@@ -13,7 +13,12 @@ import {
   utc,
 } from './tiktok-launch-recipes.js';
 import {recipeChoices, recipeEnum, recipeTimestampInput} from './recipe-values.js';
-import {tiktokIdentityInput, tiktokInstantFormInput, tiktokPixelInput, tiktokSearchPixelInput} from './tiktok-attached.js';
+import {
+  tiktokIdentityInput,
+  tiktokInstantFormInput,
+  tiktokPixelInput,
+  tiktokSearchPixelInput,
+} from './tiktok-attached.js';
 import {tiktokSearchMatchTypes} from './tiktok-search-keywords.js';
 import {assertTiktokSmartPlusSearchKeywords} from './tiktok-smart-plus-adgroups.js';
 

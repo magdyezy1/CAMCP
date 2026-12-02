@@ -95,7 +95,8 @@ async function tiktokDiscovery(kind: string, c: DiscoveryContext): Promise<Works
       // An attachment never takes an advertiser ID a row happens to carry for its own (the stage's asset() prefers it).
       // An identity keeps its own type and Business Center, a pixel its code, where the row carries them (r25-auto-tiktok): the
       // one-candidate fills and the catalog event source's choice read them. A row without them is kept as before.
-      const facts = kind === 'identities' ? tiktokIdentityFacts(r) : kind === 'pixels' ? tiktokPixelFacts(r) : undefined;
+      const facts =
+        kind === 'identities' ? tiktokIdentityFacts(r) : kind === 'pixels' ? tiktokPixelFacts(r) : undefined;
       return c.attach ? attachedAsset(c, row, kind, id, path, false, facts) : c.asset(row, kind, id);
     });
   });
@@ -124,7 +125,8 @@ async function tiktokStores(c: DiscoveryContext): Promise<WorkspaceAsset[] | Ass
           data = body?.code === 0 && body.data && typeof body.data === 'object' ? (body.data as JsonObject) : undefined,
           read = tiktokStoreRows(data),
           pages = (data?.page_info as JsonObject | undefined)?.total_page;
-        if (!read) throw new MirrorError('ASSET_RESPONSE_INVALID', 'TikTok did not return the advertiser’s stores.', {}, 502);
+        if (!read)
+          throw new MirrorError('ASSET_RESPONSE_INVALID', 'TikTok did not return the advertiser’s stores.', {}, 502);
         if (typeof pages === 'number' && pages > 1)
           throw new MirrorError('ASSET_SYNC_LIMIT', 'This TikTok store list requires further pagination.', {}, 409);
         if (read.dropped)
@@ -144,7 +146,15 @@ async function tiktokStores(c: DiscoveryContext): Promise<WorkspaceAsset[] | Ass
     }
     const assets = [...stores].map(([id, s]) =>
       c.attach
-        ? attachedAsset(c, {id, ...(s.name ? {name: s.name} : {})}, 'stores', account, s.proof, false, s.bc ? {store_authorized_bc_id: s.bc} : undefined)
+        ? attachedAsset(
+            c,
+            {id, ...(s.name ? {name: s.name} : {})},
+            'stores',
+            account,
+            s.proof,
+            false,
+            s.bc ? {store_authorized_bc_id: s.bc} : undefined,
+          )
         : c.asset({id, ...(s.name ? {name: s.name} : {})}, 'stores', account),
     );
     return diagnostics.length ? {assets, diagnostics} : assets;

@@ -274,7 +274,7 @@ function authorizeQualifiedTikTokRead(p: CompiledRequest, c: Connection, account
         ? // A store and an identity say what TikTok lacks (r25-auto-tiktok, row 44); a TikTok account's `business_id` and a messaging account have
           // no list to find them in (rows 7 and 8: API limits), so their sentence stays.
           (tiktokQualifiedRefusal(p.path) ??
-          'An administrator must bind this exact read path and its native business/catalog/store/identity/message-account identifiers to the selected account and connection. Advertiser access alone does not grant access to these additional resources.')
+            'An administrator must bind this exact read path and its native business/catalog/store/identity/message-account identifiers to the selected account and connection. Advertiser access alone does not grant access to these additional resources.')
         : how === 'provider_assignment'
           ? 'TikTok assigns this catalog to the advertiser, but AMCP re-reads that assignment only inside the review of a change and never for a direct read of its product sets. An administrator may bind the catalog on the website as an optional override.'
           : 'TikTok gives AMCP no proof that this advertiser may read this catalog’s product sets: TikTok does not assign the catalog to the advertiser, AMCP did not create it on this login and no administrator bound it. Assign the catalog to this advertiser in TikTok Business Center, then Sync; an administrator may also bind it on the website as an optional override.',
@@ -618,7 +618,11 @@ export const tiktokHooks: ProviderHooks = Object.freeze({
         attached = await resolveTiktokAttached(plan, stage);
       if (!attached) return center;
       if (!center) return attached;
-      return {...center, ...attached, message: [center.message, attached.message].filter(m => typeof m === 'string').join(' ')};
+      return {
+        ...center,
+        ...attached,
+        message: [center.message, attached.message].filter(m => typeof m === 'string').join(' '),
+      };
     },
   }),
   catalog: tiktokCatalog,

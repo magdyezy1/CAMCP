@@ -6,7 +6,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {assertRefused} from './helpers/assert-refused.mjs';
-import {TIKTOK, account, bc, catalog, catalogFixture, catalogList, catalogRow, ok} from './helpers/tiktok-catalog-fixture.mjs';
+import {
+  TIKTOK,
+  account,
+  bc,
+  catalog,
+  catalogFixture,
+  catalogList,
+  catalogRow,
+  ok,
+} from './helpers/tiktok-catalog-fixture.mjs';
 
 const tenant = 'catalog-writes',
   other = '7000000000099', // another advertiser of the same login
@@ -40,7 +49,8 @@ const group = (kind, ...assets) => ({kind, complete: true, assets});
 const list = (id, bcId, name) => ({store_id: id, store_name: name ?? 'Name of ' + id, store_authorized_bc_id: bcId});
 /** Whether the answer marks `path` as a provider's text. */
 const untrustedAt = (r, path) =>
-  !!r.meta?.untrusted_provider_content && (r.meta.untrusted_paths ?? []).some(p => path === p || path.startsWith(p + '.'));
+  !!r.meta?.untrusted_provider_content &&
+  (r.meta.untrusted_paths ?? []).some(p => path === p || path.startsWith(p + '.'));
 const asked = (f, path) => f.queries.filter(q => q.path === path);
 
 /**
@@ -67,8 +77,10 @@ function fixture({stores = [], identities = {}, groups = [], ...extra} = {}) {
             }
           : Response.json({code: 40002, message: 'Identity does not exist', request_id: 'synthetic'});
       }
-      if (method === 'GET' && path === authorization) return {authorization_status: 'AUTHORIZED', store_id: query.store_id};
-      if (method === 'GET' && path === music) return {music_authorization: {status: 'AUTHORIZED'}, identity_id: query.identity_id};
+      if (method === 'GET' && path === authorization)
+        return {authorization_status: 'AUTHORIZED', store_id: query.store_id};
+      if (method === 'GET' && path === music)
+        return {music_authorization: {status: 'AUTHORIZED'}, identity_id: query.identity_id};
       if (method === 'POST' && path === previewRoute)
         return {
           preview_link: 'https://ads.tiktok.com/ad_preview_tool?ad_preview_id=synthetic',
@@ -85,7 +97,8 @@ function fixture({stores = [], identities = {}, groups = [], ...extra} = {}) {
       if (method === 'POST' && path === '/v1.3/catalog/eventsource/bind/') return {};
     },
   });
-  if (groups.length) f.store.putDocument(tenant, 'website_assets', TIKTOK, {groups, selected: [], lastSync: Date.now()});
+  if (groups.length)
+    f.store.putDocument(tenant, 'website_assets', TIKTOK, {groups, selected: [], lastSync: Date.now()});
   return f;
 }
 
@@ -97,7 +110,13 @@ const theStore = {id: '9100000000001', bc: '9001000000001'};
 test('a read that leaves its store out takes the one store TikTok lists for the advertiser, with its Business Center, after TikTok’s list names it again', async () => {
   const f = fixture({
     stores: [list(theStore.id, theStore.bc, hostile)],
-    groups: [group('stores', storeRow(theStore.id, account, theStore.bc, {name: hostile}), storeRow('9100000000777', other, '9002000000002', {name: 'Foreign shop'}))],
+    groups: [
+      group(
+        'stores',
+        storeRow(theStore.id, account, theStore.bc, {name: hostile}),
+        storeRow('9100000000777', other, '9002000000002', {name: 'Foreign shop'}),
+      ),
+    ],
   });
   try {
     const r = ok(await exclusive(f));
@@ -155,7 +174,10 @@ test('a store that is named alone takes its Business Center from its row, a stor
       {store_id: '9100000000555', store_authorized_bc_id: theStore.bc},
     ]) {
       const r = await f.read('tiktok_gmv_max_exclusive_authorization_get', params);
-      assertRefused(r, 'RESOURCE_SCOPE_REQUIRED', {writes: f.writes, message: /do not show AMCP that this store and this Business Center belong to it/});
+      assertRefused(r, 'RESOURCE_SCOPE_REQUIRED', {
+        writes: f.writes,
+        message: /do not show AMCP that this store and this Business Center belong to it/,
+      });
       assert.doesNotMatch(r.error.message, /must bind/);
       assert.match(r.error.message, /provision an exact resource binding for this read as an override/);
     }
@@ -177,7 +199,12 @@ test('a store that is named alone takes its Business Center from its row, a stor
       },
       {accessToken: 'synthetic'},
     );
-    ok(await f.read('tiktok_gmv_max_exclusive_authorization_get', {store_id: '9100000000555', store_authorized_bc_id: theStore.bc}));
+    ok(
+      await f.read('tiktok_gmv_max_exclusive_authorization_get', {
+        store_id: '9100000000555',
+        store_authorized_bc_id: theStore.bc,
+      }),
+    );
     assert.equal(asked(f, authorization).length, 3);
     assert.equal(asked(f, gmv).length, lists);
   } finally {
@@ -211,7 +238,10 @@ test('several stores are a choice of only the advertiser’s own, each with the 
     );
     assert.match(r.error.message, /This account has 2 TikTok Shop stores, so AMCP cannot choose one/);
     assert.deepEqual(r.meta.untrusted_paths, ['error.details.candidates']);
-    assert.doesNotMatch(JSON.stringify([r.error.message, r.error.remedy, r.error.next_action]), /Ignore|instructions|9100000000001/);
+    assert.doesNotMatch(
+      JSON.stringify([r.error.message, r.error.remedy, r.error.next_action]),
+      /Ignore|instructions|9100000000001/,
+    );
     assert.equal(r.error.details.next_call, undefined);
     assert.equal(r.error.next_call, undefined);
     assert.doesNotMatch(JSON.stringify(r), leaks);
@@ -232,7 +262,10 @@ test('with no store attached, what TikTok lacks is said plainly and nothing is s
   const empty = fixture({groups: [group('stores', storeRow('9100000000777', other, '9002000000002'))]});
   try {
     const r = await exclusive(empty);
-    assertRefused(r, 'RESOURCE_SCOPE_REQUIRED', {writes: empty.writes, message: /^No TikTok Shop store is attached to this advertiser: TikTok lists none for it/});
+    assertRefused(r, 'RESOURCE_SCOPE_REQUIRED', {
+      writes: empty.writes,
+      message: /^No TikTok Shop store is attached to this advertiser: TikTok lists none for it/,
+    });
     assert.doesNotMatch(r.error.message, /bind/i);
     assert.doesNotMatch(JSON.stringify(r), leaks);
     assert.equal(empty.queries.length, 0, 'TikTok was not asked anything');
@@ -241,7 +274,9 @@ test('with no store attached, what TikTok lacks is said plainly and nothing is s
   }
   const unread = fixture({groups: [group('pixels')]});
   try {
-    assertRefused(await exclusive(unread), 'RESOURCE_SCOPE_REQUIRED', {message: /not read this account’s TikTok Shop store list yet.*Sync/});
+    assertRefused(await exclusive(unread), 'RESOURCE_SCOPE_REQUIRED', {
+      message: /not read this account’s TikTok Shop store list yet.*Sync/,
+    });
   } finally {
     unread.close();
   }
@@ -258,7 +293,11 @@ test('with no store attached, what TikTok lacks is said plainly and nothing is s
   });
   try {
     assertRefused(await exclusive(unfinished), 'RESOURCE_SCOPE_REQUIRED', {message: /did not finish.*Sync the login/});
-    assert.equal(asked(unfinished, authorization).length, 0, 'one row of a list that did not finish is not "exactly one"');
+    assert.equal(
+      asked(unfinished, authorization).length,
+      0,
+      'one row of a list that did not finish is not "exactly one"',
+    );
   } finally {
     unfinished.close();
   }
@@ -269,13 +308,19 @@ test('a store TikTok’s list no longer names is refused, never used: nothing is
   try {
     // Left out: the stored store is not trusted alone.
     const left = await exclusive(f);
-    assertRefused(left, 'RESOURCE_SCOPE_REQUIRED', {writes: f.writes, message: /TikTok did not confirm store 9100000000001 for this advertiser just now \(read \/v1\.3\/gmv_max\/store\/list\/\)/});
+    assertRefused(left, 'RESOURCE_SCOPE_REQUIRED', {
+      writes: f.writes,
+      message:
+        /TikTok did not confirm store 9100000000001 for this advertiser just now \(read \/v1\.3\/gmv_max\/store\/list\/\)/,
+    });
     // Named: left to the administrator's binding, and the sentence says what TikTok lacks.
     const named = await f.read('tiktok_gmv_max_exclusive_authorization_get', {
       store_id: theStore.id,
       store_authorized_bc_id: theStore.bc,
     });
-    assertRefused(named, 'RESOURCE_SCOPE_REQUIRED', {message: /do not show AMCP that this store and this Business Center belong to it/});
+    assertRefused(named, 'RESOURCE_SCOPE_REQUIRED', {
+      message: /do not show AMCP that this store and this Business Center belong to it/,
+    });
     assert.equal(asked(f, authorization).length, 0);
     // A list TikTok answers in a shape nobody reads, or refuses, is no confirmation either.
     f.state.stores = [{surprise: true}];
@@ -326,14 +371,21 @@ test('an identity the login attached to the advertiser, which TikTok returns aga
       {identity_id: 'never-attached', identity_type: 'TT_USER'},
     ]) {
       const refused = await musicRead(f, {...params, locations: ['US']});
-      assertRefused(refused, 'RESOURCE_SCOPE_REQUIRED', {message: /does not show AMCP that this identity of this type belongs to it/});
+      assertRefused(refused, 'RESOURCE_SCOPE_REQUIRED', {
+        message: /does not show AMCP that this identity of this type belongs to it/,
+      });
       assert.doesNotMatch(refused.error.message, /must bind/);
     }
     f.state.identities = {};
-    assertRefused(await musicRead(f, {identity_id: 'tt-user-1', identity_type: 'TT_USER', locations: ['US']}), 'RESOURCE_SCOPE_REQUIRED');
+    assertRefused(
+      await musicRead(f, {identity_id: 'tt-user-1', identity_type: 'TT_USER', locations: ['US']}),
+      'RESOURCE_SCOPE_REQUIRED',
+    );
     assert.equal(asked(f, music).length, reads, 'none of the refused reads reached TikTok');
     // An identity left out is never filled for this read: it names its own.
-    assertRefused(await musicRead(f, {locations: ['US']}), 'RESOURCE_SCOPE_REQUIRED', {message: /Select the exact native/});
+    assertRefused(await musicRead(f, {locations: ['US']}), 'RESOURCE_SCOPE_REQUIRED', {
+      message: /Select the exact native/,
+    });
   } finally {
     f.close();
   }
@@ -342,8 +394,14 @@ test('an identity the login attached to the advertiser, which TikTok returns aga
 test('the reads of a TikTok account’s business_id and of a messaging account keep their own sentence: TikTok has no list to find them in', async () => {
   const f = fixture();
   try {
-    const r = await f.read('tiktok_business_publish_status_get', {business_id: '1230000000001', publish_id: 'synthetic'});
-    assertRefused(r, 'RESOURCE_SCOPE_REQUIRED', {writes: f.writes, message: /^An administrator must bind this exact read path/});
+    const r = await f.read('tiktok_business_publish_status_get', {
+      business_id: '1230000000001',
+      publish_id: 'synthetic',
+    });
+    assertRefused(r, 'RESOURCE_SCOPE_REQUIRED', {
+      writes: f.writes,
+      message: /^An administrator must bind this exact read path/,
+    });
     assert.equal(f.queries.length, 0);
   } finally {
     f.close();
@@ -376,7 +434,13 @@ const sentPreview = f => f.sent.filter(s => s.path === previewRoute).at(-1)?.bod
 test('a preview that leaves its identity out takes the one the advertiser has, with its type, once TikTok returns it; the request sent holds them', async () => {
   const f = fixture({
     identities: {'tt-user-1': {type: 'TT_USER'}},
-    groups: [group('identities', identityRow('tt-user-1', account, 'TT_USER', undefined, {name: hostile}), identityRow('tt-user-foreign', other, 'TT_USER'))],
+    groups: [
+      group(
+        'identities',
+        identityRow('tt-user-1', account, 'TT_USER', undefined, {name: hostile}),
+        identityRow('tt-user-foreign', other, 'TT_USER'),
+      ),
+    ],
   });
   try {
     const r = ok(await preview(f, creation));
@@ -392,7 +456,12 @@ test('a preview that leaves its identity out takes the one the advertiser has, w
       [info, previewRoute],
       'TikTok’s identity read comes before the preview',
     );
-    assert.deepEqual(sentPreview(f), {advertiser_id: account, ...creation, identity_id: 'tt-user-1', identity_type: 'TT_USER'});
+    assert.deepEqual(sentPreview(f), {
+      advertiser_id: account,
+      ...creation,
+      identity_id: 'tt-user-1',
+      identity_type: 'TT_USER',
+    });
     assert.doesNotMatch(JSON.stringify(r), leaks);
   } finally {
     f.close();
@@ -403,7 +472,10 @@ test('a Business Center identity named without its Business Center, and a store 
   const f = fixture({
     identities: {'bc-user-1': {type: 'BC_AUTH_TT', bc: '9001000000001'}},
     stores: [list(theStore.id, theStore.bc)],
-    groups: [group('identities', identityRow('bc-user-1', account, 'BC_AUTH_TT', '9001000000001')), group('stores', storeRow(theStore.id, account, theStore.bc))],
+    groups: [
+      group('identities', identityRow('bc-user-1', account, 'BC_AUTH_TT', '9001000000001')),
+      group('stores', storeRow(theStore.id, account, theStore.bc)),
+    ],
   });
   try {
     const r = ok(
@@ -418,14 +490,31 @@ test('a Business Center identity named without its Business Center, and a store 
       [sentPreview(f).identity_authorized_bc_id, sentPreview(f).store_authorized_bc_id],
       ['9001000000001', '9001000000001'],
     );
-    assert.match(r.data.found_automatically.message, /^Business Center 9001000000001, found automatically: .*\(read \/v1\.3\/identity\/get\/\)\. Business Center 9001000000001, found automatically: .*\(read \/v1\.3\/gmv_max\/store\/list\/\)\.$/);
+    assert.match(
+      r.data.found_automatically.message,
+      /^Business Center 9001000000001, found automatically: .*\(read \/v1\.3\/identity\/get\/\)\. Business Center 9001000000001, found automatically: .*\(read \/v1\.3\/gmv_max\/store\/list\/\)\.$/,
+    );
     // A store left out is never filled: a preview with no store is a preview of an ad with none.
-    const bare = ok(await preview(f, {...creation, identity_id: 'bc-user-1', identity_type: 'BC_AUTH_TT', identity_authorized_bc_id: '9001000000001'}));
+    const bare = ok(
+      await preview(f, {
+        ...creation,
+        identity_id: 'bc-user-1',
+        identity_type: 'BC_AUTH_TT',
+        identity_authorized_bc_id: '9001000000001',
+      }),
+    );
     assert.equal(sentPreview(f).store_id, undefined);
     assert.equal(bare.data.found_automatically, undefined);
     // The Business Center typed is the caller's, and TikTok is not asked about it.
     const reads = f.queries.length;
-    ok(await preview(f, {...creation, identity_id: 'bc-user-1', identity_type: 'BC_AUTH_TT', identity_authorized_bc_id: '9009000000009'}));
+    ok(
+      await preview(f, {
+        ...creation,
+        identity_id: 'bc-user-1',
+        identity_type: 'BC_AUTH_TT',
+        identity_authorized_bc_id: '9009000000009',
+      }),
+    );
     assert.equal(sentPreview(f).identity_authorized_bc_id, '9009000000009');
     assert.equal(f.queries.length, reads + 1, 'only the preview itself was sent');
   } finally {
@@ -435,9 +524,16 @@ test('a Business Center identity named without its Business Center, and a store 
 
 test('a Business Center identity named among several takes the type and the Business Center of its own row, never another’s', async () => {
   const f = fixture({
-    identities: {'bc-user-1': {type: 'BC_AUTH_TT', bc: '9001000000001'}, 'bc-user-2': {type: 'BC_AUTH_TT', bc: '9002000000002'}},
+    identities: {
+      'bc-user-1': {type: 'BC_AUTH_TT', bc: '9001000000001'},
+      'bc-user-2': {type: 'BC_AUTH_TT', bc: '9002000000002'},
+    },
     groups: [
-      group('identities', identityRow('bc-user-1', account, 'BC_AUTH_TT', '9001000000001'), identityRow('bc-user-2', account, 'BC_AUTH_TT', '9002000000002')),
+      group(
+        'identities',
+        identityRow('bc-user-1', account, 'BC_AUTH_TT', '9001000000001'),
+        identityRow('bc-user-2', account, 'BC_AUTH_TT', '9002000000002'),
+      ),
     ],
   });
   try {
@@ -445,8 +541,14 @@ test('a Business Center identity named among several takes the type and the Busi
     assert.equal(sentPreview(f).identity_authorized_bc_id, '9002000000002');
     // The type left out as well: both come from the row that names the identity.
     const r = ok(await preview(f, {...creation, identity_id: 'bc-user-2'}));
-    assert.deepEqual([sentPreview(f).identity_type, sentPreview(f).identity_authorized_bc_id], ['BC_AUTH_TT', '9002000000002']);
-    assert.match(r.data.found_automatically.message, /^Identity type BC_AUTH_TT, found automatically: .*Business Center 9002000000002, found automatically/);
+    assert.deepEqual(
+      [sentPreview(f).identity_type, sentPreview(f).identity_authorized_bc_id],
+      ['BC_AUTH_TT', '9002000000002'],
+    );
+    assert.match(
+      r.data.found_automatically.message,
+      /^Identity type BC_AUTH_TT, found automatically: .*Business Center 9002000000002, found automatically/,
+    );
     assert.doesNotMatch(JSON.stringify(r), /9001000000001|bc-user-1/);
   } finally {
     f.close();
@@ -454,7 +556,12 @@ test('a Business Center identity named among several takes the type and the Busi
 });
 
 test('a store TikTok’s list no longer names with that Business Center is given none: the preview is refused as before and nothing is sent', async () => {
-  const whole = {...creation, identity_id: '7000000000000000001', identity_type: 'CUSTOMIZED_USER', store_id: theStore.id};
+  const whole = {
+    ...creation,
+    identity_id: '7000000000000000001',
+    identity_type: 'CUSTOMIZED_USER',
+    store_id: theStore.id,
+  };
   // The list is empty now, or names the store with another Business Center: the stored row only chose, and TikTok did not confirm it.
   for (const live of [[], [list(theStore.id, '9002000000002')]]) {
     const f = fixture({stores: live, groups: [group('stores', storeRow(theStore.id, account, theStore.bc))]});
@@ -490,7 +597,10 @@ test('with nothing attached a preview is refused exactly as before and sends not
     );
     // The dry run of a request that leaves them out is not refused, says who finds them, and sends nothing.
     const dry = ok(await preview(f, without('identity_id'), {dry_run: true}));
-    assert.match(dry.data.request.warnings.join(' '), /leaves out an identity, or the Business Center of an identity or a store/);
+    assert.match(
+      dry.data.request.warnings.join(' '),
+      /leaves out an identity, or the Business Center of an identity or a store/,
+    );
     assert.equal(f.queries.length, 1);
   } finally {
     f.close();
@@ -501,7 +611,12 @@ test('several identities refuse a preview with a choice of only the advertiser�
   const f = fixture({
     identities: {'tt-user-1': {type: 'TT_USER'}, 'tt-user-2': {type: 'TT_USER'}},
     groups: [
-      group('identities', identityRow('tt-user-1', account, 'TT_USER'), identityRow('tt-user-2', account, 'TT_USER'), identityRow('tt-user-foreign', other, 'TT_USER')),
+      group(
+        'identities',
+        identityRow('tt-user-1', account, 'TT_USER'),
+        identityRow('tt-user-2', account, 'TT_USER'),
+        identityRow('tt-user-foreign', other, 'TT_USER'),
+      ),
     ],
   });
   try {
@@ -525,7 +640,13 @@ test('several identities refuse a preview with a choice of only the advertiser�
   // Business Center that is left out, the identity stays as it was typed and the request is refused as it always was.
   const stale = fixture({
     identities: {},
-    groups: [group('identities', identityRow('tt-user-1', account, 'TT_USER'), identityRow('bc-user-1', account, 'BC_AUTH_TT', '9001000000001'))],
+    groups: [
+      group(
+        'identities',
+        identityRow('tt-user-1', account, 'TT_USER'),
+        identityRow('bc-user-1', account, 'BC_AUTH_TT', '9001000000001'),
+      ),
+    ],
   });
   try {
     assertRefused(await preview(stale, {...creation, identity_type: 'TT_USER'}), 'RESOURCE_SCOPE_REQUIRED', {
@@ -548,7 +669,13 @@ test('a member limited to one advertiser has an identity found from that adverti
     accounts: [account, other],
     limited: true,
     identities: {'tt-user-1': {type: 'TT_USER'}, 'tt-user-foreign': {type: 'TT_USER'}},
-    groups: [group('identities', identityRow('tt-user-1', account, 'TT_USER'), identityRow('tt-user-foreign', other, 'TT_USER'))],
+    groups: [
+      group(
+        'identities',
+        identityRow('tt-user-1', account, 'TT_USER'),
+        identityRow('tt-user-foreign', other, 'TT_USER'),
+      ),
+    ],
   });
   try {
     ok(await preview(f, creation));
@@ -562,13 +689,21 @@ test('a member limited to one advertiser has an identity found from that adverti
 // ---- A catalog event source: a pixel or an app is the person's choice -----------------------------------------------------------------
 
 const bind = {advertiser_id: account, bc_id: bc, catalog_id: catalog};
-const pixelRow = (id, parent, code, extra = {}) => attachedRow('pixels', id, parent, '/v1.3/pixel/list/', {facts: {pixel_code: code}, ...extra});
+const pixelRow = (id, parent, code, extra = {}) =>
+  attachedRow('pixels', id, parent, '/v1.3/pixel/list/', {facts: {pixel_code: code}, ...extra});
 
 test('a bind that names neither a pixel nor an app is refused with the advertiser’s pixels, one call each, and fills none, not even the only one', async () => {
   const f = fixture({
     accounts: [account, other],
     limited: true,
-    groups: [group('pixels', pixelRow('100', account, 'CPIX1', {name: hostile}), pixelRow('101', account, 'CPIX2'), pixelRow('999', other, 'FOREIGNCODE'))],
+    groups: [
+      group(
+        'pixels',
+        pixelRow('100', account, 'CPIX1', {name: hostile}),
+        pixelRow('101', account, 'CPIX2'),
+        pixelRow('999', other, 'FOREIGNCODE'),
+      ),
+    ],
   });
   try {
     const r = await f.prepare('tiktok_catalog_eventsource_bind', bind);
@@ -580,9 +715,15 @@ test('a bind that names neither a pixel nor an app is refused with the advertise
         ['CPIX2', 'Name of 101'],
       ],
     );
-    assert.match(r.error.message, /a website pixel or a mobile app, and AMCP chooses neither\. This advertiser lists 2 pixels: send one as pixel_code, or name an app_id instead/);
+    assert.match(
+      r.error.message,
+      /a website pixel or a mobile app, and AMCP chooses neither\. This advertiser lists 2 pixels: send one as pixel_code, or name an app_id instead/,
+    );
     assert.deepEqual(r.meta.untrusted_paths, ['error.details.candidates']);
-    assert.doesNotMatch(JSON.stringify([r.error.message, r.error.remedy, r.error.next_action]), /Ignore|instructions|CPIX/);
+    assert.doesNotMatch(
+      JSON.stringify([r.error.message, r.error.remedy, r.error.next_action]),
+      /Ignore|instructions|CPIX/,
+    );
     assert.doesNotMatch(JSON.stringify(r), leaks);
     assert.equal(r.error.details.next_call, undefined);
     for (const c of r.error.details.candidates) {
@@ -612,18 +753,26 @@ test('a bind that names neither a pixel nor an app is refused with the advertise
 test('with no pixel attached, a bind that names no source keeps the family’s own refusal; a named source, and an unbind, are what they were', async () => {
   const f = fixture({groups: [group('pixels', pixelRow('999', other, 'FOREIGNCODE'))]});
   try {
-    assertRefused(await f.prepare('tiktok_catalog_eventsource_bind', bind), 'INVALID_TIKTOK_CATALOG_EVENT_SOURCE', {writes: f.writes});
+    assertRefused(await f.prepare('tiktok_catalog_eventsource_bind', bind), 'INVALID_TIKTOK_CATALOG_EVENT_SOURCE', {
+      writes: f.writes,
+    });
   } finally {
     f.close();
   }
   const g = fixture({groups: [group('pixels', pixelRow('100', account, 'CPIX1'), pixelRow('101', account, 'CPIX2'))]});
   try {
     // An unbind names what is bound, which its review reads: the pixels of the advertiser are not offered for it.
-    assertRefused(await g.prepare('tiktok_catalog_eventsource_unbind', bind), 'INVALID_TIKTOK_CATALOG_EVENT_SOURCE', {writes: g.writes});
+    assertRefused(await g.prepare('tiktok_catalog_eventsource_unbind', bind), 'INVALID_TIKTOK_CATALOG_EVENT_SOURCE', {
+      writes: g.writes,
+    });
     // A named pixel, or an app, is never offered a choice.
     const named = ok(await g.prepare('tiktok_catalog_eventsource_bind', {...bind, pixel_code: 'CPIX2'}));
     assert.equal(named.data.creative_impact.event_source.pixel_code, 'CPIX2');
-    assert.equal(ok(await g.prepare('tiktok_catalog_eventsource_bind', {...bind, app_id: '7001'})).data.creative_impact.event_source.app_id, '7001');
+    assert.equal(
+      ok(await g.prepare('tiktok_catalog_eventsource_bind', {...bind, app_id: '7001'})).data.creative_impact
+        .event_source.app_id,
+      '7001',
+    );
   } finally {
     g.close();
   }

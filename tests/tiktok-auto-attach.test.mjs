@@ -70,7 +70,12 @@ test('an identity keeps its type and its Business Center, and a pixel its code, 
           q.advertiser_id === A
             ? [
                 // TikTok's "0" for an identity that is no Business Center one is no Business Center.
-                {identity_id: 'tt-user-1', identity_type: 'TT_USER', display_name: 'Creator', identity_authorized_bc_id: '0'},
+                {
+                  identity_id: 'tt-user-1',
+                  identity_type: 'TT_USER',
+                  display_name: 'Creator',
+                  identity_authorized_bc_id: '0',
+                },
                 {
                   identity_id: 'bc-user-1',
                   identity_type: 'BC_AUTH_TT',
@@ -112,7 +117,11 @@ test('an identity keeps its type and its Business Center, and a pixel its code, 
     assert.deepEqual(codes[A + ':8800'].facts, {pixel_code: 'CODE8800'});
     assert.equal(Object.hasOwn(codes[A + ':8801'], 'facts'), false);
     // The resolver hands the facts to whoever chooses.
-    f.store.putDocument('local', 'website_assets', 'tt-login', {groups: [identities, pixels], selected: [], lastSync: Date.now()});
+    f.store.putDocument('local', 'website_assets', 'tt-login', {
+      groups: [identities, pixels],
+      selected: [],
+      lastSync: Date.now(),
+    });
     const found = attachedCandidates(f.store, owner, {connection_id: 'tt-login', account_id: A, kind: 'identities'});
     assert.deepEqual(found.candidates.find(c => c.id === 'bc-user-1').facts, {
       identity_type: 'BC_AUTH_TT',
@@ -135,7 +144,11 @@ const shopOne = {store_id: '9100000000001', store_name: 'Shop One', store_author
   shopTwo = {store_id: '9100000000002', store_name: 'Shop Two'};
 /** TikTok's two store lists, by path and advertiser: `lists[path][advertiser]` is the answer's `data`. */
 const stores = lists => (path, q) =>
-  path === gmv || path === plain ? (lists[path]?.[q.advertiser_id] ? ok(lists[path][q.advertiser_id]) : ok({list: []})) : undefined;
+  path === gmv || path === plain
+    ? lists[path]?.[q.advertiser_id]
+      ? ok(lists[path][q.advertiser_id])
+      : ok({list: []})
+    : undefined;
 
 test('the stores of an advertiser are attached from both lists, by the advertiser alone, each proved by the list that named it', async () => {
   const f = fixture(stores({[gmv]: {[A]: {store_list: [shopOne]}}, [plain]: {[A]: {stores: [shopOne, shopTwo]}}}));
@@ -147,7 +160,10 @@ test('the stores of an advertiser are attached from both lists, by the advertise
     assert.deepEqual(Object.keys(rows), [A + ':9100000000001', A + ':9100000000002']);
     const one = rows[A + ':9100000000001'],
       two = rows[A + ':9100000000002'];
-    assert.deepEqual([one.kind, one.name, one.proof, one.facts], ['stores', 'Shop One', gmv, {store_authorized_bc_id: '9001000000001'}]);
+    assert.deepEqual(
+      [one.kind, one.name, one.proof, one.facts],
+      ['stores', 'Shop One', gmv, {store_authorized_bc_id: '9001000000001'}],
+    );
     // A store only the second list names is attached with that list as its proof and no Business Center: AMCP is never told one.
     assert.deepEqual([two.name, two.proof, Object.hasOwn(two, 'facts')], ['Shop Two', plain, false]);
     for (const row of [one, two]) {
@@ -169,7 +185,12 @@ test('a store both lists name is one asset; the list that names its Business Cen
   const f = fixture(
     stores({
       [gmv]: {
-        [A]: {store_list: [{store_id: '9100000000011'}, {store_id: '9100000000012', store_authorized_bc_id: '9001000000001'}]},
+        [A]: {
+          store_list: [
+            {store_id: '9100000000011'},
+            {store_id: '9100000000012', store_authorized_bc_id: '9001000000001'},
+          ],
+        },
       },
       [plain]: {
         [A]: {
@@ -186,7 +207,10 @@ test('a store both lists name is one asset; the list that names its Business Cen
     assert.equal(group.complete, true);
     const rows = byAdvertiser(group);
     // The first list named no Business Center: the second one, which does, is the read that proves it (the one read again later).
-    assert.deepEqual([rows[A + ':9100000000011'].proof, rows[A + ':9100000000011'].facts], [plain, {store_authorized_bc_id: '9001000000001'}]);
+    assert.deepEqual(
+      [rows[A + ':9100000000011'].proof, rows[A + ':9100000000011'].facts],
+      [plain, {store_authorized_bc_id: '9001000000001'}],
+    );
     // The lists disagree: the platform's word is not one, so there is none.
     assert.equal(Object.hasOwn(rows[A + ':9100000000012'], 'facts'), false);
   } finally {
@@ -206,7 +230,11 @@ test('a row without a usable store_id is dropped and the advertiser’s list is 
   try {
     const [group] = await run(f, ['stores']);
     assert.equal(group.complete, false);
-    assert.deepEqual(Object.keys(byAdvertiser(group)), [A + ':9100000000001'], 'the readable row stays; the row without an ID is not made up');
+    assert.deepEqual(
+      Object.keys(byAdvertiser(group)),
+      [A + ':9100000000001'],
+      'the readable row stays; the row without an ID is not made up',
+    );
     assert.deepEqual(
       group.diagnostics.map(d => [d.account_id, d.code]),
       [
@@ -277,7 +305,10 @@ test('the kind is declared once, last, and every automatic run reads it', () => 
 const password = 'synthetic-tiktok-auto-owner',
   origin = 'https://amcp.shop',
   books = {
-    [A]: {identity: {identity_id: 'tt-user-a', identity_type: 'TT_USER', display_name: 'Creator of client A'}, store: shopOne},
+    [A]: {
+      identity: {identity_id: 'tt-user-a', identity_type: 'TT_USER', display_name: 'Creator of client A'},
+      store: shopOne,
+    },
     [B]: {
       identity: {identity_id: 'tt-user-b', identity_type: 'TT_USER', display_name: 'Creator of client B'},
       store: {store_id: '9100000000099', store_name: 'Shop of client B', store_authorized_bc_id: '9002000000002'},
@@ -399,12 +430,20 @@ test('a member limited to one advertiser sees only its stores and identities, wi
     const cookie = await s.member(A),
       admin = await s.view(s.session),
       seen = await s.view(cookie);
-    assert.deepEqual(kindOf(admin, 'stores').assets.map(a => a.parentId + ':' + a.id).sort(), [
-      A + ':9100000000001',
-      B + ':9100000000099',
-    ]);
-    assert.deepEqual(kindOf(seen, 'stores').assets.map(a => a.parentId + ':' + a.id), [A + ':9100000000001']);
-    assert.deepEqual(kindOf(seen, 'identities').assets.map(a => a.parentId + ':' + a.id), [A + ':tt-user-a']);
+    assert.deepEqual(
+      kindOf(admin, 'stores')
+        .assets.map(a => a.parentId + ':' + a.id)
+        .sort(),
+      [A + ':9100000000001', B + ':9100000000099'],
+    );
+    assert.deepEqual(
+      kindOf(seen, 'stores').assets.map(a => a.parentId + ':' + a.id),
+      [A + ':9100000000001'],
+    );
+    assert.deepEqual(
+      kindOf(seen, 'identities').assets.map(a => a.parentId + ':' + a.id),
+      [A + ':tt-user-a'],
+    );
     const text = JSON.stringify(seen);
     for (const hidden of [B, '9100000000099', 'Shop of client B', 'tt-user-b', 'Creator of client B', '9002000000002'])
       assert.ok(!text.includes(hidden), hidden + ' reached a member limited to advertiser ' + A);

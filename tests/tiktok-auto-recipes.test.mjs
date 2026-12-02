@@ -99,7 +99,8 @@ const conversionsBrief = (over = {}) => ({
   account_id: A,
   ...over,
 });
-const creative = r => r.data.plan.steps.find(s => s.id === 'smart_plus_ad').arguments.payload.creative_list[0].creative_info;
+const creative = r =>
+  r.data.plan.steps.find(s => s.id === 'smart_plus_ad').arguments.payload.creative_list[0].creative_info;
 const adgroup = r => r.data.plan.steps.find(s => s.id === 'smart_plus_adgroup').arguments.payload;
 const preview = (w, recipe, business, actor) => w.call({action: 'preview_recipe', recipe, business}, actor);
 
@@ -175,13 +176,22 @@ test('recipe_context lists, for each target advertiser, the identities a pack ca
 });
 
 test('a brief that leaves its identity out takes the one TikTok lists for the advertiser, with its type, and says where it came from', async () => {
-  const w = world([group('identities', identity('tt-user-1', A, 'TT_USER', undefined, {name: hostile}), identity('tt-user-b', B, 'TT_USER'))]);
+  const w = world([
+    group(
+      'identities',
+      identity('tt-user-1', A, 'TT_USER', undefined, {name: hostile}),
+      identity('tt-user-b', B, 'TT_USER'),
+    ),
+  ]);
   try {
     const r = await preview(w, traffic, trafficBrief());
     assert.equal(r.success, true, JSON.stringify(r).slice(0, 900));
     assert.equal(r.data.ready, true);
     const info = creative(r);
-    assert.deepEqual([info.identity_type, info.identity_id, info.identity_authorized_bc_id], ['TT_USER', 'tt-user-1', undefined]);
+    assert.deepEqual(
+      [info.identity_type, info.identity_id, info.identity_authorized_bc_id],
+      ['TT_USER', 'tt-user-1', undefined],
+    );
     const p = r.data.provenance;
     assert.equal(p.fields.identity_id.source, 'attached_asset');
     assert.equal(p.fields.identity_type.source, 'attached_asset');
@@ -204,7 +214,9 @@ test('a brief that leaves its identity out takes the one TikTok lists for the ad
 });
 
 test('a Business Center identity brings its Business Center; an identity named alone brings its type and Business Center; a typed value is never touched', async () => {
-  const w = world([group('identities', identity('bc-user-1', A, 'BC_AUTH_TT', '9001000000001'), identity('tt-user-1', A, 'TT_USER'))]);
+  const w = world([
+    group('identities', identity('bc-user-1', A, 'BC_AUTH_TT', '9001000000001'), identity('tt-user-1', A, 'TT_USER')),
+  ]);
   try {
     // The type narrows the choice between two identities, in any letters; the Business Center comes from the row, and the pack sends the listed value.
     const bc = await preview(w, traffic, trafficBrief({identity_type: 'bc_auth_tt'}));
@@ -264,7 +276,10 @@ test('several identities refuse with a choice of only those the advertiser lists
     assert.match(r.error.message, /This account has 2 TikTok identities, so AMCP cannot choose one/);
     // The names are the platform's text: the answer marks them, and AMCP's own words name nobody, nor choose.
     assert.deepEqual(r.meta.untrusted_paths, ['error.details.candidates']);
-    assert.doesNotMatch(JSON.stringify([r.error.message, r.error.remedy, r.error.next_action]), /Ignore|instructions|tt-user|bc-user/);
+    assert.doesNotMatch(
+      JSON.stringify([r.error.message, r.error.remedy, r.error.next_action]),
+      /Ignore|instructions|tt-user|bc-user/,
+    );
     assert.equal(r.error.details.next_call, undefined);
     assert.equal(r.error.next_call, undefined);
     assert.ok(!JSON.stringify(r).includes('tt-user-b') && !JSON.stringify(r).includes('another client'));
@@ -277,7 +292,10 @@ test('several identities refuse with a choice of only those the advertiser lists
       assert.equal(chosen.data.provenance.found_automatically, undefined);
     }
     // Create is refused the same way and saves nothing.
-    assertRefused(await w.call({action: 'create_from_recipe', recipe: traffic, business: trafficBrief()}), 'TIKTOK_IDENTITY_CHOICE_REQUIRED');
+    assertRefused(
+      await w.call({action: 'create_from_recipe', recipe: traffic, business: trafficBrief()}),
+      'TIKTOK_IDENTITY_CHOICE_REQUIRED',
+    );
     assert.equal(w.store.documents(tenant, 'campaign_run').length, 0);
   } finally {
     w.store.close();
@@ -298,7 +316,10 @@ test('with no identity TikTok lists for the advertiser, what TikTok lacks is sai
     const r = await preview(w, traffic, trafficBrief());
     assert.equal(r.data.ready, false);
     assert.deepEqual(r.data.missing_fields.sort(), ['identity_id', 'identity_type']);
-    assert.match(r.data.provenance.not_attached.identity_id, /^TikTok lists no TikTok account identity that this advertiser can promote a post with/);
+    assert.match(
+      r.data.provenance.not_attached.identity_id,
+      /^TikTok lists no TikTok account identity that this advertiser can promote a post with/,
+    );
     assert.doesNotMatch(JSON.stringify(r.data), /bind|tt-user-b/i);
     const created = await w.call({action: 'create_from_recipe', recipe: traffic, business: trafficBrief()});
     assertRefused(created, 'RECIPE_INPUT_REQUIRED');
@@ -357,7 +378,10 @@ test('the pixel of a conversion pack is the one TikTok lists, several are a choi
   } finally {
     w.store.close();
   }
-  const many = world([group('identities', identity('tt-user-1', A, 'TT_USER')), group('pixels', pixel('8800', A, 'CODE1'), pixel('8801', A, 'CODE2'))]);
+  const many = world([
+    group('identities', identity('tt-user-1', A, 'TT_USER')),
+    group('pixels', pixel('8800', A, 'CODE1'), pixel('8801', A, 'CODE2')),
+  ]);
   try {
     const r = await preview(many, conversions, conversionsBrief());
     assertRefused(r, 'TIKTOK_PIXEL_CHOICE_REQUIRED');
@@ -374,12 +398,18 @@ test('the pixel of a conversion pack is the one TikTok lists, several are a choi
   try {
     const r = await preview(none, conversions, conversionsBrief());
     assert.equal(r.data.ready, false);
-    assert.match(r.data.provenance.not_attached.pixel_id, /^No pixel is attached to this advertiser: TikTok lists none for it/);
+    assert.match(
+      r.data.provenance.not_attached.pixel_id,
+      /^No pixel is attached to this advertiser: TikTok lists none for it/,
+    );
   } finally {
     none.store.close();
   }
   // The Search pack needs a pixel only for the CONVERT goal: a click goal fills none and refuses none, though two pixels are attached.
-  const search = world([group('identities', identity('tt-user-1', A, 'TT_USER')), group('pixels', pixel('8800', A, 'CODE1'), pixel('8801', A, 'CODE2'))]);
+  const search = world([
+    group('identities', identity('tt-user-1', A, 'TT_USER')),
+    group('pixels', pixel('8800', A, 'CODE1'), pixel('8801', A, 'CODE2')),
+  ]);
   try {
     const {clicks, conversions: convert} = smartPlusSearchBriefs(CONNECTION),
       click = await preview(search, searchPack, {...without(clicks, 'identity_type', 'identity_id'), account_id: A});
@@ -399,11 +429,17 @@ test('the pixel of a conversion pack is the one TikTok lists, several are a choi
 test('an Instant Form is never filled, not even the only one: a lead pack without it is refused with the advertiser’s forms, one call each', async () => {
   const {form: brief} = smartPlusLeadBriefs(CONNECTION),
     lead = (over = {}) => ({...without(brief, 'identity_type', 'identity_id', 'page_id'), account_id: A, ...over});
-  const w = world([group('identities', identity('tt-user-1', A, 'TT_USER')), group('instant_pages', form('7700149', A), form('7700150', B))]);
+  const w = world([
+    group('identities', identity('tt-user-1', A, 'TT_USER')),
+    group('instant_pages', form('7700149', A), form('7700150', B)),
+  ]);
   try {
     const r = await preview(w, formPack, lead());
     assertRefused(r, 'TIKTOK_INSTANT_FORM_CHOICE_REQUIRED');
-    assert.match(r.error.message, /This account has 1 Instant Form\. AMCP never chooses one for you, because it decides what the ad is/);
+    assert.match(
+      r.error.message,
+      /This account has 1 Instant Form\. AMCP never chooses one for you, because it decides what the ad is/,
+    );
     assert.deepEqual(
       r.error.details.candidates.map(c => c.id),
       ['7700149'],
@@ -421,7 +457,10 @@ test('an Instant Form is never filled, not even the only one: a lead pack withou
   } finally {
     w.store.close();
   }
-  const none = world([group('identities', identity('tt-user-1', A, 'TT_USER')), group('instant_pages', form('7700150', B))]);
+  const none = world([
+    group('identities', identity('tt-user-1', A, 'TT_USER')),
+    group('instant_pages', form('7700150', B)),
+  ]);
   try {
     const created = await none.call({action: 'create_from_recipe', recipe: formPack, business: lead()});
     assertRefused(created, 'RECIPE_INPUT_REQUIRED');
@@ -496,7 +535,9 @@ test('the identity found is proved again at preflight: one TikTok no longer retu
         [
           group(
             'identities',
-            row('identities', 'tt-identity-1', smartPlusWebAccount, '/v1.3/identity/get/', {facts: {identity_type: 'TT_USER'}}),
+            row('identities', 'tt-identity-1', smartPlusWebAccount, '/v1.3/identity/get/', {
+              facts: {identity_type: 'TT_USER'},
+            }),
           ),
         ],
         {accounts: [smartPlusWebAccount], fetch: advertiser.fetch},
@@ -505,7 +546,11 @@ test('the identity found is proved again at preflight: one TikTok no longer retu
       const business = without(smartPlusWebBriefs(CONNECTION).traffic, 'identity_type', 'identity_id'),
         created = await w.call({action: 'create_from_recipe', recipe: traffic, business});
       assert.equal(created.success, true, JSON.stringify(created).slice(0, 800));
-      assert.equal(created.data.recipe.provenance.found_automatically.identity_id.id, 'tt-identity-1', 'the attached identity was chosen');
+      assert.equal(
+        created.data.recipe.provenance.found_automatically.identity_id.id,
+        'tt-identity-1',
+        'the attached identity was chosen',
+      );
       const checked = await w.call({action: 'preflight', id: created.data.id});
       assert.equal(checked.success, true, JSON.stringify(checked).slice(0, 800));
       const preflight = (await planOf(w, created.data.id)).preflight,

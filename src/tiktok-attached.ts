@@ -37,7 +37,8 @@ const given = (v: unknown): string | undefined => (typeof v === 'string' && v !=
 
 /** What an identity row says of itself that the fills read: its type and, for a Business Center identity, its Business Center. */
 export function tiktokIdentityFacts(row: JsonObject): Record<string, string> {
-  const type = typeof row.identity_type === 'string' && typeCode.test(row.identity_type) ? row.identity_type : undefined,
+  const type =
+      typeof row.identity_type === 'string' && typeCode.test(row.identity_type) ? row.identity_type : undefined,
     bc = asId(row.identity_authorized_bc_id, numericId);
   return {...(type ? {identity_type: type} : {}), ...(bc ? {identity_authorized_bc_id: bc} : {})};
 }
@@ -146,7 +147,8 @@ const storeAuthorizationRoute = '/v1.3/gmv_max/exclusive_authorization/get/',
   identityInfoRoute = '/v1.3/identity/info/',
   eventSourceBindRoute = '/v1.3/catalog/eventsource/bind/';
 const routeOf = (p: CompiledRequest) => p.path.replace(/^\/open_api/, '');
-const refusal = (message: string, details: JsonObject) => new MirrorError('RESOURCE_SCOPE_REQUIRED', message, details, 403);
+const refusal = (message: string, details: JsonObject) =>
+  new MirrorError('RESOURCE_SCOPE_REQUIRED', message, details, 403);
 /** What the request being completed carries that no later read of it may: the Business Center marks, which only their own reads set. */
 const unmarked = {
   tiktokCatalogState: undefined,
@@ -253,7 +255,11 @@ const bcOfStore = (c: AttachedCandidate) => c.facts?.store_authorized_bc_id;
  * row's. A store the login attached, whose list TikTok still names with that Business Center just now, admits the read in place of an
  * administrator's binding (the scope check reads the mark). A store that is not attached, or not confirmed, is left to that binding.
  */
-async function admitStore(plan: CompiledRequest, stage: ResolveStage, advertiser: string): Promise<JsonObject | undefined> {
+async function admitStore(
+  plan: CompiledRequest,
+  stage: ResolveStage,
+  advertiser: string,
+): Promise<JsonObject | undefined> {
   const storeId = given(plan.query.store_id),
     typedBc = given(plan.query.store_authorized_bc_id),
     lookup = stage.attached('stores'),
@@ -356,14 +362,23 @@ async function fillPreview(
     next: JsonObject = {...b},
     said: string[] = [],
     found: JsonObject = {};
-  if (blank('identity_id') || blank('identity_type') || (b.identity_type === 'BC_AUTH_TT' && blank('identity_authorized_bc_id'))) {
+  if (
+    blank('identity_id') ||
+    blank('identity_type') ||
+    (b.identity_type === 'BC_AUTH_TT' && blank('identity_authorized_bc_id'))
+  ) {
     const lookup = stage.attached('identities'),
       rows = lookup.candidates.filter(c => previewIdentity(c, b));
     // Named, `rows` holds at most the row of that ID (`previewIdentity`); left out, the one there is.
     const row = rows[0];
     if (blank('identity_id') && rows.length > 1)
       throw choiceRefusal(
-        {code: 'TIKTOK_IDENTITY_CHOICE_REQUIRED', label: 'TikTok identity', plural: 'TikTok identities', field: 'identity_id'},
+        {
+          code: 'TIKTOK_IDENTITY_CHOICE_REQUIRED',
+          label: 'TikTok identity',
+          plural: 'TikTok identities',
+          field: 'identity_id',
+        },
         rows.map(named),
         id => stage.callWith('payload.identity_id', id),
       );
@@ -372,7 +387,8 @@ async function fillPreview(
         bc = type === 'BC_AUTH_TT' ? row.facts?.identity_authorized_bc_id : undefined,
         held = await identityHeld(plan, stage, advertiser, row.id, type, bc);
       // A left-out identity that cannot be confirmed is refused (nothing was typed to keep); a named one is left as it was typed.
-      if (!held && blank('identity_id')) throw refusal(notConfirmed('identity', row.id, identityInfoRoute), {account_id: advertiser});
+      if (!held && blank('identity_id'))
+        throw refusal(notConfirmed('identity', row.id, identityInfoRoute), {account_id: advertiser});
       if (held) {
         if (blank('identity_id')) {
           next.identity_id = row.id;
@@ -420,7 +436,9 @@ function chooseEventSource(plan: CompiledRequest, stage: ResolveStage): undefine
   if (!obj(b) || b.app_id !== undefined || b.pixel_code !== undefined) return undefined;
   const pixels = stage
     .attached('pixels')
-    .candidates.flatMap(c => (c.facts?.pixel_code ? [{id: c.facts.pixel_code, ...(c.name ? {name: c.name} : {})}] : []));
+    .candidates.flatMap(c =>
+      c.facts?.pixel_code ? [{id: c.facts.pixel_code, ...(c.name ? {name: c.name} : {})}] : [],
+    );
   if (!pixels.length) return undefined;
   const choice = choiceRefusal(
     {code: 'TIKTOK_PIXEL_CHOICE_REQUIRED', label: 'TikTok pixel', field: 'pixel_code'},

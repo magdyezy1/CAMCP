@@ -736,7 +736,12 @@ export class WriteReviewService {
           attached: (kind, options) => {
             let login: Connection;
             try {
-              login = this.store.resolveConnection(actor, plan.gateway, plan.accountId, connectionId as string | undefined);
+              login = this.store.resolveConnection(
+                actor,
+                plan.gateway,
+                plan.accountId,
+                connectionId as string | undefined,
+              );
             } catch (e) {
               if (e instanceof MirrorError) return {candidates: [], state: 'unread'};
               throw e;
