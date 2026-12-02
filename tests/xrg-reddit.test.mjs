@@ -25,6 +25,8 @@ const gateway = 'reddit_native_action',
   foreignProfile = '99900000000000777',
   foreignInstrument = 'FOREIGNFUNDING000000000777',
   leaks = /FOREIGN|99900000000000777/,
+  // What a review says of a campaign that names no funding instrument and for which AMCP found none to name (the lead, 2026-12-02): Reddit uses its default.
+  defaultInstrument = 'This campaign names no funding instrument, so Reddit uses the ad account’s default funding instrument.',
   // Billing data of an instrument that no sentence, choice or attachment may hold.
   sentinelName = 'SENTINEL-NAME Winter Promo',
   sentinelDebt = 564738291,
@@ -77,8 +79,9 @@ const text = {
 };
 
 /**
- * A synthetic Reddit Ads API behind the real service. `state.pixels`, `.instruments` and `.profiles` are what Reddit lists for each ad account; `groups` is
- * what the login's automatic run stored. `limited` makes the operator a member limited to `mine` by a client access set.
+ * A synthetic Reddit Ads API behind the real service. `state.pixels`, `.instruments` and `.profiles` are what Reddit lists for each ad account
+ * (`state.refuseInstruments` makes it refuse every read of instruments); `groups` is what the login's automatic run stored. `limited` makes the
+ * operator a member limited to `mine` by a client access set.
  */
 function fixture({groups = [], accounts = [mine], limited = false, state: given = {}} = {}) {
   const store = new Store(':memory:', Buffer.alloc(32, 77).toString('base64')),
@@ -124,6 +127,7 @@ function fixture({groups = [], accounts = [mine], limited = false, state: given 
       if (account && path.endsWith('/profiles'))
         return Response.json({data: structuredClone(state.profiles[account] ?? []), pagination: {next_url: null}});
       if (account && path.endsWith('/funding_instruments')) {
+        if (state.refuseInstruments) return Response.json({message: 'Not allowed'}, {status: 403});
         const wanted = u.searchParams.get('funding_instrument_ids');
         return Response.json({
           data: structuredClone((state.instruments[account] ?? []).filter(i => !wanted || i.id === wanted)),
@@ -372,6 +376,8 @@ test('a campaign that leaves its funding instrument out takes the one instrument
     );
     assert.deepEqual(p.data.found_automatically.funding_instrument, {id: 'fi_one', name: 'USD'});
     assert.equal(p.data.request.body.data.funding_instrument_id, 'fi_one');
+    // An instrument was named, so the review has nothing to say of Reddit's default.
+    assert.ok(!p.data.request.warnings.includes(defaultInstrument), JSON.stringify(p.data.request.warnings));
     // The review's own read of the instrument is the proof.
     assert.ok(
       f.calls.some(x => x.startsWith('GET /api/v3/ad_accounts/a2_111/funding_instruments?funding_instrument_ids=fi_one')),
@@ -392,7 +398,7 @@ test('a campaign that leaves its funding instrument out takes the one instrument
   }
 });
 
-test('several instruments that can serve are a choice of only those, labelled by their currency; null is the caller’s own "none"', async () => {
+test('several instruments that can serve are no choice and no refusal: the campaign names none and the review says Reddit uses the ad account’s default', async () => {
   const f = fixture({
     groups: [
       attachedGroup('funding_instruments', [
@@ -404,30 +410,30 @@ test('several instruments that can serve are a choice of only those, labelled by
   });
   f.state.instruments[mine].push(instrument('fi_two'));
   try {
-    const r = await f.newCampaign();
-    assertRefused(r, 'REDDIT_FUNDING_INSTRUMENT_CHOICE_REQUIRED', {writes: f.writes});
-    assert.deepEqual(
-      r.error.details.candidates.map(c => [c.id, c.name]),
-      [
-        ['fi_one', 'USD'],
-        ['fi_two', 'USD'],
-      ],
-    );
-    assert.doesNotMatch(JSON.stringify(r), new RegExp(sentinelName + '|' + sentinelDebt + '|' + sentinelLimit));
-    for (const c of r.error.details.candidates) {
-      const chosen = ok(await f.call(c.next_call.tool, c.next_call.arguments));
-      assert.equal(chosen.data.request.body.data.funding_instrument_id, c.id);
-    }
-    // null is Reddit's own "no funding instrument" and is a value the caller gave: never touched, never refused.
+    const p = ok(await f.newCampaign());
+    // Nothing is found, nothing is chosen, nothing is refused: the request is the one that was accepted before, and the review says what Reddit then does.
+    assert.equal(p.data.found_automatically, undefined);
+    assert.deepEqual(reasons(p), []);
+    assert.equal(p.data.request.body.data.funding_instrument_id, undefined);
+    assert.equal(p.data.request.warnings.filter(w => w === defaultInstrument).length, 1, JSON.stringify(p.data.request.warnings));
+    assert.doesNotMatch(JSON.stringify(p), new RegExp(sentinelName + '|' + sentinelDebt + '|' + sentinelLimit));
+    assert.doesNotMatch(JSON.stringify(p), /REDDIT_FUNDING_INSTRUMENT_CHOICE_REQUIRED|fi_one|fi_two|fi_spent/);
+    // Not one read of an instrument: none is named, so Reddit's list of them is not the review's to check.
+    assert.ok(!f.calls.some(x => x.includes('/funding_instruments')), f.calls.join(', '));
+    assert.equal(f.writes(), 0);
+    ok(await f.execute(p));
+    assert.equal(f.sent[0].data.funding_instrument_id, undefined);
+    // null is Reddit's own "no funding instrument" and is a value the caller gave: never touched, never refused, and nothing is said of a default.
     const none = ok(await f.newCampaign({...campaign, funding_instrument_id: null}));
     assert.equal(none.data.found_automatically, undefined);
     assert.equal(none.data.request.body.data.funding_instrument_id, null);
+    assert.ok(!none.data.request.warnings.includes(defaultInstrument));
   } finally {
     f.close();
   }
 });
 
-test('a campaign’s instrument is optional for Reddit: none, a list never read or unfinished leave the request as it was accepted before', async () => {
+test('a campaign’s instrument is optional for Reddit: none, a list never read or unfinished leave the request as it was accepted before, and say so', async () => {
   for (const groups of [
     [attachedGroup('funding_instruments', [fundingRow('fi_spent', mine, 'false')])],
     [],
@@ -443,22 +449,53 @@ test('a campaign’s instrument is optional for Reddit: none, a list never read 
       const p = ok(await f.newCampaign());
       assert.equal(p.data.found_automatically, undefined);
       assert.equal(p.data.request.body.data.funding_instrument_id, undefined);
+      assert.ok(p.data.request.warnings.includes(defaultInstrument), JSON.stringify(p.data.request.warnings));
+      ok(await f.execute(p));
+      assert.equal(f.sent[0].data.funding_instrument_id, undefined);
     } finally {
       f.close();
     }
   }
 });
 
-test('an instrument the request names is never changed; one that was attached and that Reddit no longer returns is refused', async () => {
+test('an instrument the request names is never changed and has no sentence of a default; one that was attached and no longer holds is not used, and never refuses', async () => {
+  // fi_gone is attached as able to serve; Reddit no longer returns it.
   const f = fixture({groups: [attachedGroup('funding_instruments', [fundingRow('fi_gone', mine)])]});
   f.state.instruments[mine].push(instrument('fi_typed'));
   try {
     const typed = ok(await f.newCampaign({...campaign, funding_instrument_id: 'fi_typed'}));
     assert.equal(typed.data.request.body.data.funding_instrument_id, 'fi_typed');
     assert.equal(typed.data.found_automatically, undefined);
-    assertRefused(await f.newCampaign(), 'STATE_TARGET_MISMATCH', {writes: f.writes});
+    assert.ok(!typed.data.request.warnings.includes(defaultInstrument));
+    const gone = ok(await f.newCampaign());
+    assert.equal(gone.data.found_automatically, undefined);
+    assert.equal(gone.data.request.body.data.funding_instrument_id, undefined);
+    assert.ok(gone.data.request.warnings.includes(defaultInstrument));
+    assert.equal(f.writes(), 0);
   } finally {
     f.close();
+  }
+});
+
+test('the one attached instrument is used only while Reddit returns it as able to serve; a read Reddit fails leaves it out, and nothing is refused', async () => {
+  // Reddit says the instrument can no longer serve (it ended since the login was synced).
+  const ended = fixture({groups: [attachedGroup('funding_instruments', [fundingRow('fi_one', mine)])]});
+  ended.state.instruments[mine] = [instrument('fi_one', {is_servable: false})];
+  // Reddit refuses the read of it (a member without access to billing, a lost connection).
+  const refused = fixture({groups: [attachedGroup('funding_instruments', [fundingRow('fi_one', mine)])]});
+  refused.state.refuseInstruments = true;
+  try {
+    for (const f of [ended, refused]) {
+      const p = ok(await f.newCampaign());
+      assert.equal(p.data.found_automatically, undefined);
+      assert.equal(p.data.request.body.data.funding_instrument_id, undefined);
+      assert.ok(p.data.request.warnings.includes(defaultInstrument), JSON.stringify(p.data.request.warnings));
+      assert.doesNotMatch(JSON.stringify(p), new RegExp(sentinelName + '|' + sentinelDebt + '|' + sentinelLimit));
+      assert.equal(f.writes(), 0);
+    }
+  } finally {
+    ended.close();
+    refused.close();
   }
 });
 

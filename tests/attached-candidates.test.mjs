@@ -327,7 +327,6 @@ test('a choice refusal marks its candidates as provider text, names none in its 
     // r25-auto-xrg: Reddit's, X's and Google Ads' choices follow the same rule.
     'REDDIT_PROFILE_CHOICE_REQUIRED',
     'REDDIT_PIXEL_CHOICE_REQUIRED',
-    'REDDIT_FUNDING_INSTRUMENT_CHOICE_REQUIRED',
     'X_FUNDING_INSTRUMENT_CHOICE_REQUIRED',
     'X_PROMOTABLE_USER_CHOICE_REQUIRED',
     'X_WEBSITE_TAG_CHOICE_REQUIRED',

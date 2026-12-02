@@ -11,7 +11,8 @@ import type {CompiledRequest, JsonObject} from './types.js';
  * What Reddit's own lists let AMCP find for an ad account instead of asking for it (r25-auto-xrg; owner 2026-12-01: "everything should be automated
  * and seamless", and the lead's decisions of 2026-12-02). The rule is the one of `src/attached-candidates.ts`: a value a write leaves out is filled when
  * the login's attachments hold exactly one candidate for the ad account; several are a choice of only those; none says what Reddit lacks; a value the
- * caller gave is never touched (not even `null`, which is Reddit's own "none" for a campaign's funding instrument).
+ * caller gave is never touched (not even `null`, which is Reddit's own "none" for a campaign's funding instrument). A campaign's funding instrument is
+ * the one exception to the refusals: Reddit does not require it (it uses the ad account's default), so only exactly one is filled and nothing is ever refused.
  *
  * A stored attachment only CHOOSES. Nothing is proved here: the review's own reads, which run after this and again at execute, are the proof, and each
  * refuses what Reddit no longer lists: the complete profile list and its "one unambiguous author" check (src/reddit-creative-writes.ts), the ad account's
@@ -28,6 +29,9 @@ const pixelLacks =
   'Reddit lists no conversion pixel for this ad account (its pixel list), and Reddit requires one for every ad group and CBO campaign. Create a pixel in Reddit Events Manager and associate it with the ad account, then Sync the login in Connections; or send conversion_pixel_id yourself.';
 const profileLacks =
   'Reddit lists no profile for this ad account (its profile list), so there is no author to publish the post as. Associate a profile with the ad account in Reddit Ads Manager, then Sync the login in Connections; or send profile_id yourself.';
+/** What a review says of a campaign that names no funding instrument and for which AMCP found none to name (the lead's decision of 2026-12-02). */
+const defaultInstrument =
+  'This campaign names no funding instrument, so Reddit uses the ad account’s default funding instrument.';
 
 /**
  * What an ad group, a CBO campaign or a campaign leaves out that the ad account's lists settle: its conversion pixel (an ad group and a CBO campaign need
@@ -72,28 +76,52 @@ export async function resolveRedditAttached(plan: CompiledRequest, stage: Resolv
     found.pixel = named(got.candidate);
   }
   if (wantsFunding) {
-    // Only an instrument that can serve and is not past its end time (the attachment's `able_to_fund`) is a candidate.
-    const got = chooseCandidate(
-      stage.attached('funding_instruments'),
-      c => c.facts?.able_to_fund === 'true',
-      {
-        code: 'REDDIT_FUNDING_INSTRUMENT_CHOICE_REQUIRED',
-        label: 'Reddit funding instrument',
-        field: 'funding_instrument_id',
-      },
-      named,
-      id => stage.callWith('payload.data', {...data, funding_instrument_id: id}),
-    );
-    // Optional for Reddit: none found, a list never read or one that did not finish leaves the request as it is, as it was accepted before.
-    if ('candidate' in got) {
-      next.funding_instrument_id = got.candidate.id;
-      said.push(foundAutomatically('Reddit funding instrument', got.candidate));
-      found.funding_instrument = named(got.candidate);
-    }
+    // Only an instrument that can serve and is not past its end time (the attachment's `able_to_fund`) is a candidate. A campaign is never refused for
+    // this field (the lead, 2026-12-02): Reddit takes it only when present and uses the ad account's default funding instrument otherwise, so nothing
+    // here may be a choice. Exactly one on a list read to its end, which Reddit still returns and says can serve just now (`stillServes`), is filled and
+    // said; several, none, a list never read, one that did not finish and an attachment that no longer holds leave it out as it was accepted before,
+    // and the review says in one sentence what Reddit then does.
+    const lookup = stage.attached('funding_instruments'),
+      usable = lookup.candidates.filter(c => c.facts?.able_to_fund === 'true'),
+      only = usable.length === 1 && lookup.state === 'read' ? usable[0] : undefined;
+    if (only && (await stillServes(plan, stage, only.id))) {
+      next.funding_instrument_id = only.id;
+      said.push(foundAutomatically('Reddit funding instrument', only));
+      found.funding_instrument = named(only);
+    } else if (!plan.warnings.includes(defaultInstrument)) plan.warnings = [...plan.warnings, defaultInstrument];
   }
   if (!said.length) return undefined;
   plan.body = {...body, data: next};
   return {...found, message: said.join(' ')};
+}
+
+/**
+ * Whether Reddit still returns this instrument for the ad account and says it can serve, read just now as the review reads an instrument it is named
+ * (src/reddit-writes.ts; `mode=ALL` returns one that cannot serve too, so the read tells which). A campaign is never refused for an instrument it did
+ * not name, so an attachment that no longer holds, or a read Reddit failed, only means that nothing is filled. A refusal of AMCP's own around the read
+ * (the actor, the grants, the scope guard) is never swallowed. Nothing of the answer is kept: only whether it names this instrument.
+ */
+async function stillServes(plan: CompiledRequest, stage: ResolveStage, id: string): Promise<boolean> {
+  const read = stateReadOf(plan, 'AMCP_REDDIT_FUNDING_READ', '/api/v3/ad_accounts/' + plan.accountId + '/funding_instruments', {
+    funding_instrument_ids: id,
+    mode: 'ALL',
+  });
+  try {
+    const answer = await stage.open(read)(read),
+      d = answer.data,
+      row = obj(d) && Array.isArray(d.data) && d.data.length === 1 ? d.data[0] : undefined;
+    return (
+      answer.status === 200 &&
+      obj(row) &&
+      row.id === id &&
+      (row.ad_account_id === undefined || row.ad_account_id === plan.accountId) &&
+      row.is_servable === true
+    );
+  } catch (e) {
+    // Reddit's own refusal carries the HTTP status the transport recorded, and a lost request is UPSTREAM_UNAVAILABLE.
+    if (e instanceof MirrorError && (e.details.http_status !== undefined || e.code === 'UPSTREAM_UNAVAILABLE')) return false;
+    throw e;
+  }
 }
 
 // ---- A post's author: the profile in the path ---------------------------------------------------------------------------------
