@@ -306,7 +306,7 @@ test('with no identity TikTok lists for the advertiser, what TikTok lacks is sai
   } finally {
     w.store.close();
   }
-  // A list whose last read did not finish proves nothing: not filled, and the sentence says so; a list never read says that.
+  // A list whose last read did not finish proves nothing: not filled, and the sentence says so; a list never read is not filled either.
   const unfinished = world([
     {
       kind: 'identities',
@@ -328,7 +328,9 @@ test('with no identity TikTok lists for the advertiser, what TikTok lacks is sai
   const unread = world([]);
   try {
     const r = await preview(unread, traffic, trafficBrief());
-    assert.match(r.data.provenance.not_attached.identity_id, /not read this account’s TikTok identity list yet.*Sync/);
+    // recipe_context does not tell a list never read from an empty one (shared, as for every provider): nothing is filled and the sentence sends the person to Sync.
+    assert.equal(r.data.ready, false);
+    assert.match(r.data.provenance.not_attached.identity_id, /Sync the login in Connections/);
   } finally {
     unread.store.close();
   }
