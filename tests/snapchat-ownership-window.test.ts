@@ -6,6 +6,7 @@ import {Store} from '../src/store.js';
 import {MirrorService} from '../src/service.js';
 import {NativeTransport} from '../src/transport.js';
 import {redditOwnedFor} from '../src/reddit-adapter.js';
+import {providerHooks} from '../src/provider-hooks.js';
 import {assertRefused} from './helpers/assert-refused.js';
 import {SNAP, actor, admin, campaignStep, fixture, gateway} from './snapchat-plan-fixture.js';
 
@@ -348,6 +349,43 @@ test('Reddit: a campaign listed by the account keeps ownership 6 h', async () =>
       .prepare('SELECT expires_at FROM resource_ownership WHERE resource=?')
       .get('campaigns/1234567890123') as {expires_at: number};
     assert.ok(row.expires_at - Date.now() > 6 * HOUR - 60000);
+  } finally {
+    store.close();
+  }
+});
+
+test('Reddit: profiles, saved audiences, lead forms and funding instruments listed by the account keep five minutes', () => {
+  const store = new Store(':memory:', Buffer.alloc(32, 13).toString('base64'));
+  const who = {tenantId: 'reddit-own2', userId: 'operator', role: 'admin'} as const;
+  const connection = {
+    id: '00000000-0000-4000-8000-000000000003',
+    tenantId: who.tenantId,
+    gateway: 'reddit_native_action',
+    accounts: ['a2_111'],
+    enabled: true,
+    label: 'test',
+    scopes: ['adsread'],
+  };
+  store.putConnection(who, connection, {accessToken: 'synthetic'});
+  try {
+    const observe = providerHooks('reddit_native_action')!.scope!.observe!;
+    const kinds = ['campaigns', 'profiles', 'saved_audiences', 'lead_gen_forms', 'funding_instruments'];
+    for (const kind of kinds)
+      observe(
+        {path: '/api/v3/ad_accounts/a2_111/' + kind} as never,
+        connection as never,
+        'a2_111',
+        {data: [{id: kind + '_1234567890123', ad_account_id: 'a2_111'}]},
+        store,
+      );
+    for (const kind of kinds) {
+      const row = store.db
+        .prepare('SELECT expires_at FROM resource_ownership WHERE resource=?')
+        .get(kind + '/' + kind + '_1234567890123') as {expires_at: number};
+      const left = row.expires_at - Date.now();
+      if (kind === 'campaigns') assert.ok(left > 6 * HOUR - 60000, kind);
+      else assert.ok(left <= 5 * 60 * 1000 + 1000, kind + ' ' + left);
+    }
   } finally {
     store.close();
   }
