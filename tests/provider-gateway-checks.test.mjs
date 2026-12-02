@@ -229,7 +229,7 @@ test('each provider applies the stage’s paused-creation rule to its own new se
     ['status', ['PAUSED']],
   ]);
   assert.deepEqual(asked('x_ads_native_action', 'POST', '/12/accounts/123/line_items', {}), [
-    ['entity_status', ['PAUSED']],
+    ['entity_status', ['PAUSED', 'ACTIVE']], // r25-snap-shapes (owner 2026-12-02)
   ]);
   assert.deepEqual(asked('linkedin_native_action', 'POST', '/rest/adAccounts/123/adCampaigns', {}), [
     ['status', ['PAUSED', 'DRAFT']],

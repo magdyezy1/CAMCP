@@ -341,7 +341,8 @@ test('malformed batches are refused before any request; missing, unfunded, delet
     ['21 operations', 'campaigns', Array.from({length: 21}, (_, i) => pausedCampaign({name: 'C' + i}))],
     ['no operations', 'campaigns', []],
     ['an account_id', 'campaigns', [pausedCampaign({account_id: account})]],
-    ['an ACTIVE create', 'campaigns', [pausedCampaign({entity_status: 'ACTIVE'})]],
+    // r25-snap-shapes (owner 2026-12-02): a campaign may be created ACTIVE with the flag, so the refused case is a status that is neither.
+    ['an ARCHIVED create', 'campaigns', [pausedCampaign({entity_status: 'ARCHIVED'})]],
     ['a create without status', 'campaigns', [pausedCampaign({entity_status: undefined})]],
     ['a deprecated campaign field', 'campaigns', [pausedCampaign({standard_delivery: true})]],
     ['a line item field on a campaign', 'campaigns', [pausedCampaign({objective: 'REACH'})]],

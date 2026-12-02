@@ -1315,6 +1315,8 @@ export interface ProviderAdapter {
    * (Reddit: its writes change targeting, serving and shared lists), src/preflight.ts spendConfirmationError.
    */
   readonly everyWriteConfirmsSpend?: true;
+  /** A write that only renames or pauses is no spend even where every write confirms (Reddit; r25-snap-shapes item 1). */
+  pausesOrRenamesOnly?(plan: CompiledRequest): boolean;
   /** A creation field that names a budget but moves no money (Meta's unshared ad set budgets), src/spend-effects.ts. */
   readonly spendNeutralCreation?: SpendNeutralCreation;
   /**

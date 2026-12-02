@@ -607,6 +607,30 @@ export function snapUpdateActivates(p: CompiledRequest, before: unknown): boolea
     ([key, row]) => row.status === 'ACTIVE' && state.targets[key].status !== 'ACTIVE',
   );
 }
+/**
+ * Whether an update can change what serves, bids or spends (r25-snap-shapes item 1, owner 2026-12-02: pausing or renaming asks for no
+ * spend confirmation). False only when the verified baseline shows every changed field of every target is `name`, or `status` becoming
+ * PAUSED. Any other change (budget, bid, dates, pacing, tracking, creative, ACTIVE) is true, and so is anything that cannot be judged.
+ */
+export function snapUpdateSpends(p: CompiledRequest, state: readonly unknown[] | undefined): boolean {
+  const before = Array.isArray(state) ? state[0] : undefined;
+  if (!object(before) || !object(before.targets) || snapTargetingKind(p)) return true;
+  try {
+    const after = apply(p, before, false);
+    return Object.entries(after.targets as Record<string, JsonObject>).some(([key, row]) => {
+      const old = before.targets[key];
+      if (!object(old)) return true;
+      return [...new Set([...Object.keys(row), ...Object.keys(old)])].some(
+        field =>
+          field !== 'name' &&
+          stable(row[field] ?? null) !== stable(old[field] ?? null) &&
+          !(field === 'status' && row.status === 'PAUSED'),
+      );
+    });
+  } catch {
+    return true;
+  }
+}
 export function snapUpdateOutcome(p: CompiledRequest, r: TransportResult) {
   try {
     const k = snapUpdateKind(p)!,
@@ -723,7 +747,9 @@ export const snapUpdateFamily: ReviewedFamily = defineFamily({
   },
   verifyEveryTime: true,
   spendConfirmation: {
-    needed: () => true,
+    // r25-snap-shapes item 1 (owner 2026-12-02): a change that only renames or pauses asks for nothing; with no state, or for a
+    // targeting edit, it still asks. The rule is complete, so the generic field-name match is exempt below.
+    needed: (plan, state) => snapUpdateSpends(plan, state),
     message: plan =>
       snapTargetingKind(plan)
         ? snapTargetingSpendMessage
@@ -732,6 +758,7 @@ export const snapUpdateFamily: ReviewedFamily = defineFamily({
   activates: (plan, before) =>
     snapTargetingKind(plan) ? snapTargetingActivates(plan, before) : snapUpdateActivates(plan, before) === true,
   exemptFromActivationScan: true,
+  exemptFromSpendTextMatch: true,
   // A targeting edit names no budget or bid; the owner's amount caps have nothing to measure in it.
   policyAmounts: (plan, before) => (snapTargetingKind(plan) ? undefined : snapUpdateAmounts(plan, before)),
 });

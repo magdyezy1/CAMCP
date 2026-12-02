@@ -108,6 +108,8 @@ test('each provider declares exactly the review hooks of the parts the review na
     ],
     google_business_native_action: ['accessPolicy', 'operation', 'publishesLive', 'shownRequest'],
     meta_native_action: [
+      // r25-snap-shapes (owner 2026-12-02): the spend flag of a child created ACTIVE under parents the review reads serving, as TikTok's.
+      'activatesUnderServingParent',
       'confirms',
       'createdLookup',
       // The spending policy's: a currency cap Meta's offsets cannot convert.
@@ -144,6 +146,8 @@ test('each provider declares exactly the review hooks of the parts the review na
     snapchat_native_action: [
       'accountPath',
       'accountSnapshots',
+      // r25-snap-shapes (owner 2026-12-02): as Meta's.
+      'activatesUnderServingParent',
       'affectedAds',
       'batch',
       'confirms',
@@ -179,7 +183,8 @@ test('each provider declares exactly the review hooks of the parts the review na
       'sharedState',
       'writePermission',
     ],
-    reddit_native_action: ['operation', 'writeScopes'],
+    // r25-snap-shapes (owner 2026-12-02): the spend flag and the disclosure of an ad group or ad created ACTIVE under parents read serving.
+    reddit_native_action: ['activatesUnderServingParent', 'impact', 'operation', 'writeScopes'],
     ga4_native_action: ['operation', 'verificationPhase', 'writePermission'],
     gtm_native_action: ['concurrency', 'operation', 'outcomeData', 'publishesLive', 'writePermission'],
     google_search_console_native_action: ['operation', 'publishesLive', 'writePermission'],
