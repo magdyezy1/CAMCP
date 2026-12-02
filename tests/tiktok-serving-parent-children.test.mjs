@@ -507,7 +507,7 @@ test('a parent status that is no status token never reaches the PARENT_SERVING m
   );
 });
 
-test('only TikTok’s levels confirm a serving parent, and TikTok declares the hook that asks for the flag; Snapchat and Meta still refuse', () => {
+test('every level that confirms a serving parent declares the hook that asks for the flag, and a parent read PAUSED still covers its child (r25-snap-shapes widened TikTok-only Q1 to Snapchat and Meta, owner 2026-12-02)', () => {
   const tiktokLevels = [
     compile(gateway, 'tiktok_adgroup_create', {...standardBodies('123').adgroup.payload, operation_status: 'ENABLE'}),
     compile(gateway, 'tiktok_ad_create', creativeStatus('ENABLE')(standardBodies('123').ad.payload)),
@@ -515,8 +515,6 @@ test('only TikTok’s levels confirm a serving parent, and TikTok declares the h
     compile(gateway, 'tiktok_smart_plus_ad_create', smartPlusAd('ENABLE')),
   ];
   for (const plan of tiktokLevels) assert.equal(providerOf(gateway).pausedParents(plan)?.serving, 'confirm', plan.path);
-  assert.equal(typeof providerHooks(gateway).writes.activatesUnderServingParent, 'function');
-  // Meta's ad set and Snapchat's ad squad under a serving campaign: PARENT_SERVING as before, with no parent_unread and no option.
   const request = (gw, path, body) => ({
     gateway: gw,
     accountId: '1',
@@ -527,29 +525,29 @@ test('only TikTok’s levels confirm a serving parent, and TikTok declares the h
     body,
   });
   const adset = request('meta_native_action', '/v24.0/act_1/adsets', {status: 'ACTIVE', campaign_id: '7'});
-  assert.equal(providerOf('meta_native_action').pausedParents(adset)?.serving, undefined);
-  assert.throws(
-    () => validatePausedParents(adset, [{id: '7', status: 'ACTIVE'}]),
-    e =>
-      assertRefused(e, 'PARENT_SERVING') &&
-      e.details.parent_unread === undefined &&
-      e.details.parent_status === 'ACTIVE',
-  );
-  // Neither declares the hook: nothing of Q1 reaches their spend rule either.
-  for (const gw of ['meta_native_action', 'snapchat_native_action'])
-    assert.equal(providerHooks(gw)?.writes?.activatesUnderServingParent, undefined, gw);
   const squad = request('snapchat_native_action', '/v1/campaigns/300/adsquads', {
     adsquads: [{campaign_id: '300', status: 'ACTIVE'}],
   });
-  const level = providerOf('snapchat_native_action').pausedParents(squad);
-  assert.ok(level, 'Snapchat’s ad squad is a level');
-  assert.equal(level.serving, undefined);
+  for (const [gw, plan] of [
+    [gateway, tiktokLevels[0]],
+    ['meta_native_action', adset],
+    ['snapchat_native_action', squad],
+  ]) {
+    assert.equal(providerOf(gw).pausedParents(plan)?.serving, 'confirm', gw);
+    assert.equal(typeof providerHooks(gw).writes.activatesUnderServingParent, 'function', gw);
+  }
+  // A serving parent no longer refuses; a parent whose status is not read still does.
+  validatePausedParents(adset, [{id: '7', status: 'ACTIVE'}]);
   assert.throws(
-    () =>
-      validatePausedParents(squad, [
-        {campaigns: [{sub_request_status: 'SUCCESS', campaign: {id: '300', status: 'ACTIVE'}}]},
-      ]),
-    e => assertRefused(e, 'PARENT_SERVING') && e.details.parent_unread === undefined,
+    () => validatePausedParents(adset, [{id: '7'}]),
+    e => assertRefused(e, 'PARENT_SERVING') && e.details.parent_unread === true,
+  );
+  validatePausedParents(squad, [
+    {campaigns: [{sub_request_status: 'SUCCESS', campaign: {id: '300', status: 'ACTIVE'}}]},
+  ]);
+  assert.throws(
+    () => validatePausedParents(squad, [{campaigns: [{sub_request_status: 'SUCCESS', campaign: {id: '300'}}]}]),
+    e => assertRefused(e, 'PARENT_SERVING') && e.details.parent_unread === true,
   );
 });
 

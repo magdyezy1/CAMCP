@@ -587,7 +587,11 @@ test('Snapchat naming does not consume budget but activation and absent spending
         ask_mode: 'every_change',
       },
     });
-    const p = await f.prepare();
+    // r25-snap-shapes item 1 (owner 2026-12-02): a rename asks for no spend confirmation even under every_change's spend gate; a bid change still does.
+    const rename = await f.prepare();
+    assert.equal(rename.success, true, JSON.stringify(rename));
+    assert.equal(rename.data.execute_requirements.spend_change_confirmed, false);
+    const p = await f.prepare(f.args(undefined, [{op: 'replace', path: '/bid_micro', value: 2000000}]));
     assert.equal(p.success, true, JSON.stringify(p));
     assert.equal((await f.execute(p, {spend_change_confirmed: false})).error.code, 'SPEND_CONFIRMATION_REQUIRED');
     assert.equal((await f.execute(p)).success, true);

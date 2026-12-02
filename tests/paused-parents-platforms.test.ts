@@ -342,7 +342,7 @@ test('campaigns still start paused on every platform', async () => {
 });
 
 for (const platform of ['snapchat', 'meta', 'tiktok'] as const)
-  test(`${platform}: an active ad under a serving parent is covered by a paused campaign, which the review reads${platform === 'tiktok' ? ', and asks for the spend flag under a serving one' : ''}`, async () => {
+  test(`${platform}: an active ad under a serving parent is covered by a paused campaign, which the review reads, and asks for the spend flag under a serving one`, async () => {
     const f = fixture(platform),
       ad = children[platform].find(c => c.level === 'ad')!;
     try {
@@ -363,14 +363,9 @@ for (const platform of ['snapchat', 'meta', 'tiktok'] as const)
       );
       f.parents.campaign = serving[platform];
       const refused = await f.prepare(...ad.request(ad.on));
-      // R2.5 M4 (r25-m4-smartops, Q1): under a serving ad group and campaign a TikTok ad asks for the spend flag instead.
-      if (platform === 'tiktok') {
-        assert.equal(refused.success, true, JSON.stringify(refused).slice(0, 900));
-        assert.equal(refused.data.execute_requirements.spend_change_confirmed, true);
-      } else {
-        assert.equal(refused.error?.code, 'PARENT_SERVING', JSON.stringify(refused).slice(0, 900));
-        assert.equal(refused.error.details.campaign_status, serving[platform]);
-      }
+      // R2.5 M4 (r25-m4-smartops, Q1), extended by r25-snap-shapes (owner 2026-12-02) to Snapchat and Meta: under a serving parent and campaign an ad asks for the spend flag instead.
+      assert.equal(refused.success, true, JSON.stringify(refused).slice(0, 900));
+      assert.equal(refused.data.execute_requirements.spend_change_confirmed, true);
       assert.equal(f.writes.length, 0);
     } finally {
       f.store.close();

@@ -616,7 +616,14 @@ export function xCampaignCreate(p: CompiledRequest): boolean {
 const lineItemRoute = /^\/12\/accounts\/([a-z0-9]{1,32})\/line_items$/;
 /** The campaign an ACTIVE one create of a line item names (POST /12/accounts/{account_id}/line_items), as an X ID; undefined for any other request. */
 function xActiveLineItemCreate(p: CompiledRequest): {campaign: string | undefined} | undefined {
-  if (p.gateway !== gateway || p.method !== 'POST' || p.specialTransport || !lineItemRoute.test(p.path) || !object(p.body)) return undefined;
+  if (
+    p.gateway !== gateway ||
+    p.method !== 'POST' ||
+    p.specialTransport ||
+    !lineItemRoute.test(p.path) ||
+    !object(p.body)
+  )
+    return undefined;
   if (p.body.entity_status !== 'ACTIVE') return undefined;
   const id = p.body.campaign_id;
   return {campaign: typeof id === 'string' && native.test(id) ? id : undefined};
@@ -645,7 +652,12 @@ export function xCampaignCreateSnapshots(p: CompiledRequest, base: StateReadBuil
   if (line?.campaign !== undefined)
     return [
       {...base('/12/accounts/' + p.accountId), stateRole: 'account'},
-      read(p, '/campaigns/' + line.campaign, {}, {kind: 'line_items', op: 'Create', ids: [], parents: [line.campaign], single: true}),
+      read(
+        p,
+        '/campaigns/' + line.campaign,
+        {},
+        {kind: 'line_items', op: 'Create', ids: [], parents: [line.campaign], single: true},
+      ),
     ];
   const id = xCampaignCreateInstrument(p);
   if (id === undefined) return undefined;

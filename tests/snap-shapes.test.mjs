@@ -8,7 +8,12 @@ import {servingParents, servingChildImpact, validatePausedParents} from '../dist
 import {assertSnapCreativeText} from '../dist/src/snapchat-adapter.js';
 import {assertRedditWrite} from '../dist/src/reddit-writes.js';
 import {providerHooks} from '../dist/src/provider-hooks.js';
-import {assertXEntityBatch, xCampaignCreatePrerequisites, xCampaignCreateSnapshots, xEntityBatchPrerequisites} from '../dist/src/x-entity-batches.js';
+import {
+  assertXEntityBatch,
+  xCampaignCreatePrerequisites,
+  xCampaignCreateSnapshots,
+  xEntityBatchPrerequisites,
+} from '../dist/src/x-entity-batches.js';
 
 // r25-snap-shapes (owner 2026-12-02): pausing or renaming asks for no spend confirmation, a child may start ACTIVE under serving parents
 // with the flag, and creative text over a documented limit is refused before any request.
@@ -40,7 +45,10 @@ test('text counting: a 34-unit headline passes and a 35-unit one with an emoji i
   assert.deepEqual(found, [{field: 'creatives[0].headline', limit: 34, count: 35}]);
   assert.throws(
     () => assertTextLimits(found, 'src'),
-    e => e.code === 'INVALID_ARGUMENT' && /allows 34 characters and has 35/.test(e.message) && /emoji counts as two/.test(e.message),
+    e =>
+      e.code === 'INVALID_ARGUMENT' &&
+      /allows 34 characters and has 35/.test(e.message) &&
+      /emoji counts as two/.test(e.message),
   );
 });
 
@@ -49,24 +57,45 @@ test('snapchat creative text: POST rows, PUT rows and PATCH values are checked; 
   const row = {headline: 'h'.repeat(33) + '\u{1F600}', brand_name: 'b'.repeat(33), name: 'n'.repeat(375)};
   for (const method of ['POST', 'PUT'])
     assert.throws(
-      () => assertSnapCreativeText(plan('snapchat_native_action', method, path, {creatives: [row]}), {creatives: [row]}),
-      e => e.code === 'INVALID_ARGUMENT' && /creatives\[0\]\.headline/.test(e.message) && /creatives\[0\]\.brand_name/.test(e.message) && !/\.name/.test(e.message),
+      () =>
+        assertSnapCreativeText(plan('snapchat_native_action', method, path, {creatives: [row]}), {creatives: [row]}),
+      e =>
+        e.code === 'INVALID_ARGUMENT' &&
+        /creatives\[0\]\.headline/.test(e.message) &&
+        /creatives\[0\]\.brand_name/.test(e.message) &&
+        !/\.name/.test(e.message),
     );
   const ok = {headline: 'h'.repeat(34), brand_name: 'b'.repeat(32), name: 'n'.repeat(375)};
   assertSnapCreativeText(plan('snapchat_native_action', 'POST', path, {creatives: [ok]}), {creatives: [ok]});
-  const patch = plan('snapchat_native_action', 'PATCH', path + '/c-1', [{op: 'replace', path: '/headline', value: 'h'.repeat(35)}]);
+  const patch = plan('snapchat_native_action', 'PATCH', path + '/c-1', [
+    {op: 'replace', path: '/headline', value: 'h'.repeat(35)},
+  ]);
   refused(() => assertSnapCreativeText(patch, {}), 'INVALID_ARGUMENT');
-  const chat = {chat_properties: {additional_messages: [{text: 'm'.repeat(500)}], default_responses: [{text: 'r'.repeat(501)}]}};
+  const chat = {
+    chat_properties: {additional_messages: [{text: 'm'.repeat(500)}], default_responses: [{text: 'r'.repeat(501)}]},
+  };
   assert.throws(
-    () => assertSnapCreativeText(plan('snapchat_native_action', 'POST', path, {creatives: [chat]}), {creatives: [chat]}),
-    e => /chat_properties\.default_responses\[0\]\.text allows 500/.test(e.message) && !/additional_messages/.test(e.message),
+    () =>
+      assertSnapCreativeText(plan('snapchat_native_action', 'POST', path, {creatives: [chat]}), {creatives: [chat]}),
+    e =>
+      /chat_properties\.default_responses\[0\]\.text allows 500/.test(e.message) &&
+      !/additional_messages/.test(e.message),
   );
   // A different route is not a creative.
-  assertSnapCreativeText(plan('snapchat_native_action', 'POST', '/v1/adaccounts/1/campaigns', {campaigns: [row]}), {campaigns: [row]});
+  assertSnapCreativeText(plan('snapchat_native_action', 'POST', '/v1/adaccounts/1/campaigns', {campaigns: [row]}), {
+    campaigns: [row],
+  });
 });
 
 const ad = (id, state, extra = {}) => ({
-  ...{id, ad_squad_id: 'sq-1', creative_id: 'cr-1', type: 'SNAP_AD', render_type: 'STATIC', paying_advertiser_name: 'P'},
+  ...{
+    id,
+    ad_squad_id: 'sq-1',
+    creative_id: 'cr-1',
+    type: 'SNAP_AD',
+    render_type: 'STATIC',
+    paying_advertiser_name: 'P',
+  },
   ...{name: 'Ad', status: 'ACTIVE', start_time: '2030-01-01T00:00:00.000Z'},
   ...state,
   ...extra,
@@ -85,7 +114,13 @@ test('pausing or renaming a Snapchat ad needs no spend confirmation; enabling, o
   const paused = [{targets: {'ad-1': ad('ad-1', {status: 'PAUSED'})}}];
   assert.equal(snapUpdateSpends(adPatch(op('/status', 'ACTIVE')), paused), true, 'enabling asks');
   assert.equal(
-    snapUpdateSpends(adPatch(op('/status', 'PAUSED'), op('/third_party_paid_impression_tracking_urls', ['https://example.com/t'], 'add')), before),
+    snapUpdateSpends(
+      adPatch(
+        op('/status', 'PAUSED'),
+        op('/third_party_paid_impression_tracking_urls', ['https://example.com/t'], 'add'),
+      ),
+      before,
+    ),
     true,
     'a pause with a tracking change still asks',
   );
@@ -121,7 +156,10 @@ test('the shared rule: a nested Snapchat pause asks nothing, enabling asks, and 
     enable = adPatch(op('/status', 'ACTIVE'));
   assert.equal(spendConfirmationError(pause, before), undefined);
   assert.equal(spendConfirmationError(pause)?.code, 'SPEND_CONFIRMATION_REQUIRED');
-  assert.equal(spendConfirmationError(enable, [{targets: {'ad-1': ad('ad-1', {status: 'PAUSED'})}}])?.code, 'SPEND_CONFIRMATION_REQUIRED');
+  assert.equal(
+    spendConfirmationError(enable, [{targets: {'ad-1': ad('ad-1', {status: 'PAUSED'})}}])?.code,
+    'SPEND_CONFIRMATION_REQUIRED',
+  );
 });
 
 const reddit = body => plan('reddit_native_action', 'PATCH', '/api/v3/campaigns/c1', body);
@@ -138,7 +176,11 @@ test('Reddit: a pause or rename asks nothing; every other write keeps asking', (
   ])
     assert.equal(spendConfirmationError(reddit(body))?.code, 'SPEND_CONFIRMATION_REQUIRED', JSON.stringify(body));
   assert.equal(
-    spendConfirmationError(plan('reddit_native_action', 'POST', '/api/v3/ad_accounts/a/campaigns', {data: {name: 'N', configured_status: 'PAUSED'}}))?.code,
+    spendConfirmationError(
+      plan('reddit_native_action', 'POST', '/api/v3/ad_accounts/a/campaigns', {
+        data: {name: 'N', configured_status: 'PAUSED'},
+      }),
+    )?.code,
     'SPEND_CONFIRMATION_REQUIRED',
     'a create keeps asking',
   );
@@ -154,7 +196,8 @@ test('Reddit text limits: ad supplementary_text 100 and campaign invoice_label 8
 });
 
 // Item 4: the parents of an ACTIVE child, as the review's state reads them.
-const adCreate = status => plan('snapchat_native_action', 'POST', '/v1/adsquads/sq-1/ads', {ads: [{status, ad_squad_id: 'sq-1'}]});
+const adCreate = status =>
+  plan('snapchat_native_action', 'POST', '/v1/adsquads/sq-1/ads', {ads: [{status, ad_squad_id: 'sq-1'}]});
 const states = (squadStatus, campaignStatus) => [
   {adsquads: [{adsquad: {id: 'sq-1', campaign_id: 'camp-1', ...(squadStatus ? {status: squadStatus} : {})}}]},
   {campaigns: [{campaign: {id: 'camp-1', ...(campaignStatus ? {status: campaignStatus} : {})}}]},
@@ -167,7 +210,10 @@ test('snapchat: an ACTIVE ad under serving parents is covered by the flag; an un
     campaign_status: 'ACTIVE',
   });
   validatePausedParents(create, states('ACTIVE', 'ACTIVE'));
-  assert.equal(providerHooks('snapchat_native_action').writes.activatesUnderServingParent(create, states('ACTIVE', 'ACTIVE')), true);
+  assert.equal(
+    providerHooks('snapchat_native_action').writes.activatesUnderServingParent(create, states('ACTIVE', 'ACTIVE')),
+    true,
+  );
   assert.equal(spendConfirmationError(create, states('ACTIVE', 'ACTIVE'))?.code, 'SPEND_CONFIRMATION_REQUIRED');
   assert.equal(servingChildImpact('snapchat', create, states('ACTIVE', 'ACTIVE')).may_affect_serving, true);
   // Negatives: the campaign unread, the ad squad unread, and a status that is neither value refuse; a paused parent covers it.
@@ -179,7 +225,10 @@ test('snapchat: an ACTIVE ad under serving parents is covered by the flag; an un
 });
 
 test('meta: an ACTIVE ad set under a serving campaign is covered by the flag; an unread campaign still refuses', () => {
-  const create = plan('meta_native_action', 'POST', '/v25.0/act_1234567890123/adsets', {status: 'ACTIVE', campaign_id: '77'});
+  const create = plan('meta_native_action', 'POST', '/v25.0/act_1234567890123/adsets', {
+    status: 'ACTIVE',
+    campaign_id: '77',
+  });
   const st = status => [{id: '77', ...(status ? {status} : {})}];
   assert.equal(servingParents(create, st('ACTIVE'))?.parent, 'campaign');
   validatePausedParents(create, st('ACTIVE'));
@@ -188,16 +237,25 @@ test('meta: an ACTIVE ad set under a serving campaign is covered by the flag; an
 });
 
 // Reddit and X (Q1(b), owner 2026-11-15, extended 2026-12-02): ad groups, ads and line items may be created ACTIVE; campaigns stay PAUSED.
-const redditCreate = (kind, data) => plan('reddit_native_action', 'POST', '/api/v3/ad_accounts/1234567890123/' + kind, {data});
-const group = status => redditCreate('ad_groups', {name: 'G', configured_status: status, campaign_id: 'c1', conversion_pixel_id: 'px1'});
-const redditAd = status => redditCreate('ads', {name: 'A', configured_status: status, ad_group_id: 'g1', post_id: 't3_1'});
+const redditCreate = (kind, data) =>
+  plan('reddit_native_action', 'POST', '/api/v3/ad_accounts/1234567890123/' + kind, {data});
+const group = status =>
+  redditCreate('ad_groups', {name: 'G', configured_status: status, campaign_id: 'c1', conversion_pixel_id: 'px1'});
+const redditAd = status =>
+  redditCreate('ads', {name: 'A', configured_status: status, ad_group_id: 'g1', post_id: 't3_1'});
 const row = (id, status, extra = {}) => ({data: {id, configured_status: status, ...extra}});
 test('reddit: an ACTIVE campaign, ad group or ad is accepted by the shape and asks for the flag; any other status is refused', () => {
   assertRedditWrite(redditCreate('campaigns', {name: 'C', configured_status: 'ACTIVE'}));
-  assert.equal(spendConfirmationError(redditCreate('campaigns', {name: 'C', configured_status: 'ACTIVE'}))?.code, 'SPEND_CONFIRMATION_REQUIRED');
+  assert.equal(
+    spendConfirmationError(redditCreate('campaigns', {name: 'C', configured_status: 'ACTIVE'}))?.code,
+    'SPEND_CONFIRMATION_REQUIRED',
+  );
   assertRedditWrite(group('ACTIVE'));
   assertRedditWrite(redditAd('ACTIVE'));
-  refused(() => assertRedditWrite(redditCreate('campaigns', {name: 'C', configured_status: 'ARCHIVED'})), 'PAUSED_CREATION_REQUIRED');
+  refused(
+    () => assertRedditWrite(redditCreate('campaigns', {name: 'C', configured_status: 'ARCHIVED'})),
+    'PAUSED_CREATION_REQUIRED',
+  );
   refused(() => assertRedditWrite(redditCreate('campaigns', {name: 'C'})), 'PAUSED_CREATION_REQUIRED');
   refused(() => assertRedditWrite(group('ARCHIVED')), 'PAUSED_CREATION_REQUIRED');
 });
@@ -218,10 +276,35 @@ test('reddit: ACTIVE under serving parents asks for the flag; an unread parent r
   validatePausedParents(a, chain('PAUSED', 'ACTIVE'));
 });
 
-const xLine = status => plan('x_ads_native_action', 'POST', '/12/batch/accounts/acct1/line_items', [
-  {operation_type: 'Create', params: {campaign_id: 'c1', objective: 'ENGAGEMENTS', product_type: 'PROMOTED_TWEETS', placements: 'ALL_ON_TWITTER', bid_strategy: 'MAX', bid_amount_local_micro: 1500000, entity_status: status, name: 'L'}},
-], {accountId: 'acct1'});
-const xState = campaignStatus => [{account: {id: 'acct1', deleted: false}, entities: {}, parents: {pc1: {present: true, id: 'c1', account_id: null, entity_status: campaignStatus}}}];
+const xLine = status =>
+  plan(
+    'x_ads_native_action',
+    'POST',
+    '/12/batch/accounts/acct1/line_items',
+    [
+      {
+        operation_type: 'Create',
+        params: {
+          campaign_id: 'c1',
+          objective: 'ENGAGEMENTS',
+          product_type: 'PROMOTED_TWEETS',
+          placements: 'ALL_ON_TWITTER',
+          bid_strategy: 'MAX',
+          bid_amount_local_micro: 1500000,
+          entity_status: status,
+          name: 'L',
+        },
+      },
+    ],
+    {accountId: 'acct1'},
+  );
+const xState = campaignStatus => [
+  {
+    account: {id: 'acct1', deleted: false},
+    entities: {},
+    parents: {pc1: {present: true, id: 'c1', account_id: null, entity_status: campaignStatus}},
+  },
+];
 test('x: an ACTIVE line item needs a campaign read ACTIVE or PAUSED; an ACTIVE campaign create is accepted and asks for the flag', () => {
   assertXEntityBatch(xLine('PAUSED'));
   assertXEntityBatch(xLine('ACTIVE'));
@@ -231,15 +314,38 @@ test('x: an ACTIVE line item needs a campaign read ACTIVE or PAUSED; an ACTIVE c
   refused(() => xEntityBatchPrerequisites(xLine('ACTIVE'), xState(null)), 'PARENT_SERVING');
   xEntityBatchPrerequisites(xLine('PAUSED'), xState(null));
   assert.equal(spendConfirmationError(xLine('ACTIVE'), xState('ACTIVE'))?.code, 'SPEND_CONFIRMATION_REQUIRED');
-  const campaign = plan('x_ads_native_action', 'POST', '/12/batch/accounts/acct1/campaigns', [
-    {operation_type: 'Create', params: {funding_instrument_id: 'fi1', name: 'C', entity_status: 'ACTIVE'}},
-  ], {accountId: 'acct1'});
+  const campaign = plan(
+    'x_ads_native_action',
+    'POST',
+    '/12/batch/accounts/acct1/campaigns',
+    [{operation_type: 'Create', params: {funding_instrument_id: 'fi1', name: 'C', entity_status: 'ACTIVE'}}],
+    {accountId: 'acct1'},
+  );
   assertXEntityBatch(campaign);
-  assert.equal(spendConfirmationError(campaign, [{account: {id: 'acct1'}, entities: {}, parents: {}}])?.code, 'SPEND_CONFIRMATION_REQUIRED');
-  refused(() => assertXEntityBatch({...campaign, body: [{operation_type: 'Create', params: {funding_instrument_id: 'fi1', name: 'C', entity_status: 'ARCHIVED'}}]}), 'INVALID_X_ENTITY_BATCH');
+  assert.equal(
+    spendConfirmationError(campaign, [{account: {id: 'acct1'}, entities: {}, parents: {}}])?.code,
+    'SPEND_CONFIRMATION_REQUIRED',
+  );
+  refused(
+    () =>
+      assertXEntityBatch({
+        ...campaign,
+        body: [
+          {operation_type: 'Create', params: {funding_instrument_id: 'fi1', name: 'C', entity_status: 'ARCHIVED'}},
+        ],
+      }),
+    'INVALID_X_ENTITY_BATCH',
+  );
 });
 
-const xSingleLine = (status, campaign = 'c1') => plan('x_ads_native_action', 'POST', '/12/accounts/acct1/line_items', {campaign_id: campaign, objective: 'ENGAGEMENTS', entity_status: status}, {accountId: 'acct1'});
+const xSingleLine = (status, campaign = 'c1') =>
+  plan(
+    'x_ads_native_action',
+    'POST',
+    '/12/accounts/acct1/line_items',
+    {campaign_id: campaign, objective: 'ENGAGEMENTS', entity_status: status},
+    {accountId: 'acct1'},
+  );
 test('x: the single line item route reads its campaign when created ACTIVE, and refuses an unread one', () => {
   const base = path => ({path, query: {}});
   const reads = xCampaignCreateSnapshots(xSingleLine('ACTIVE'), base);

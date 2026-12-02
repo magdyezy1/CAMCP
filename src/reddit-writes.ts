@@ -54,7 +54,11 @@ export function assertRedditWrite(plan: CompiledRequest) {
   // r25-snap-shapes item 5 (owner 2026-12-02): maxLength of the pinned schema .mirror/VENDOR/reddit-v3.json: an ad's supplementary_text 100
   // (ad create dynamic template and ad patch), a campaign's invoice_label 80. UTF-16 units, as the schema names no other rule.
   assertTextLimits(
-    textsOver(d, route.kind === 'ads' ? {supplementary_text: 100} : route.kind === 'campaigns' ? {invoice_label: 80} : {}, 'data.'),
+    textsOver(
+      d,
+      route.kind === 'ads' ? {supplementary_text: 100} : route.kind === 'campaigns' ? {invoice_label: 80} : {},
+      'data.',
+    ),
     '.mirror/VENDOR/reddit-v3.json',
   );
   if (d.ad_account_id !== undefined && d.ad_account_id !== plan.accountId)

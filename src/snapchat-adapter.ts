@@ -189,11 +189,11 @@ function observeSnapchatCreated(
  */
 const snapCreativeTextLimits = Object.freeze({headline: 34, brand_name: 32, name: 375});
 function snapCreativeTexts(row: unknown, prefix: string): TextLimit[] {
-  const chat = object(row) ? row.chat_properties : undefined;
+  const chat: JsonObject = (row as JsonObject | undefined)?.chat_properties ?? {};
   return [
     ...textsOver(row, snapCreativeTextLimits, prefix),
     ...(['additional_messages', 'default_responses'] as const).flatMap(list =>
-      object(chat) && Array.isArray(chat[list])
+      Array.isArray(chat[list])
         ? chat[list].flatMap((item: unknown, i: number) =>
             textsOver(item, {text: 500}, prefix + 'chat_properties.' + list + '[' + i + '].'),
           )
@@ -205,9 +205,7 @@ export function assertSnapCreativeText(plan: CompiledRequest, body: JsonObject) 
   if (!/\/creatives(?:\/[^/]+)?$/.test(plan.path)) return;
   const over: TextLimit[] = [];
   if (['POST', 'PUT'].includes(plan.method) && Array.isArray(body.creatives))
-    body.creatives.forEach((row: unknown, i: number) =>
-      over.push(...snapCreativeTexts(row, 'creatives[' + i + '].')),
-    );
+    (body.creatives as unknown[]).forEach((row, i) => over.push(...snapCreativeTexts(row, 'creatives[' + i + '].')));
   if (plan.method === 'PATCH' && Array.isArray(plan.body))
     for (const op of plan.body)
       if (op && ['add', 'replace'].includes(op.op) && typeof op.path === 'string')

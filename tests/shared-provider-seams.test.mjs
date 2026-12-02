@@ -93,7 +93,7 @@ test('the paused-parent rule reads each platform’s child creates from its adap
   assertNamesNoProvider('src/paused-parents.ts');
   assert.deepEqual(
     providerAdapters.filter(a => a.pausedParents).map(a => a.id),
-    ['meta', 'tiktok', 'snapchat'],
+    ['meta', 'tiktok', 'snapchat', 'reddit'], // r25-snap-shapes (owner 2026-12-02): Reddit's ad group and ad are levels
   );
   for (const [gateway, path, statuses] of [
     ['snapchat_native_action', '/v1/campaigns/c1/adsquads', ['PAUSED', 'ACTIVE']],
@@ -116,16 +116,13 @@ test('the paused-parent rule reads each platform’s child creates from its adap
     ['toString', '/v1.3/adgroup/create/'],
   ])
     assert.equal(pausedParentChildStatuses(request(gateway, path, {})), undefined, gateway + ' ' + path);
-  // Meta: an active ad set is refused under a serving campaign and allowed under a paused one.
+  // Meta: an active ad set is allowed under a serving campaign (r25-snap-shapes, owner 2026-12-02: the spend flag asks), refused when the campaign's status
+  // is not read, and allowed under a paused one.
   const adset = request('meta_native_action', '/v24.0/act_1/adsets', {status: 'ACTIVE', campaign_id: '7'});
+  assert.equal(validatePausedParents(adset, [{id: '7', status: 'ACTIVE'}]), undefined);
   assert.throws(
-    () => validatePausedParents(adset, [{id: '7', status: 'ACTIVE'}]),
-    e =>
-      e.code === 'PARENT_SERVING' &&
-      e.message ===
-        'A new ad set must start PAUSED while its campaign can serve (campaign ACTIVE). Under a PAUSED campaign it may start ACTIVE.' &&
-      JSON.stringify(e.details) ===
-        JSON.stringify({field: 'status', parent: 'campaign', parent_status: 'ACTIVE', allowed: ['PAUSED']}),
+    () => validatePausedParents(adset, [{id: '7'}]),
+    e => e.code === 'PARENT_SERVING' && e.details.parent_unread === true && e.details.allowed?.[0] === 'PAUSED',
   );
   assert.equal(validatePausedParents(adset, [{id: '7', status: 'PAUSED'}]), undefined);
   // An active ad under a serving ad set reads the campaign its ad set names; TikTok's ad its ad group's campaign.

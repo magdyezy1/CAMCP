@@ -22,9 +22,7 @@ export function assertTextLimits(over: readonly TextLimit[], source: string): vo
   if (!over.length) return;
   throw new MirrorError(
     'INVALID_ARGUMENT',
-    over
-      .map(o => o.field + ' allows ' + o.limit + ' characters and has ' + o.count + '.')
-      .join(' ') +
+    over.map(o => o.field + ' allows ' + o.limit + ' characters and has ' + o.count + '.').join(' ') +
       ' AMCP counts UTF-16 units, so an emoji counts as two or more characters. Shorten the text before sending.',
     {text_limits: over.map(o => ({...o})), source},
   );

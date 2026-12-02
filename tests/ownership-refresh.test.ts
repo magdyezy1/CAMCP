@@ -265,7 +265,11 @@ test('an ACTIVE ad created under a serving ad squad, with its squad, campaign an
     // r25-snap-shapes (owner 2026-12-02): an ACTIVE ad under a serving ad squad and campaign prepares and needs the spend flag; the ownership
     // refresh is what this test pins and is unchanged.
     assert.equal(r.success, true, JSON.stringify(r).slice(0, 800));
-    assert.equal(r.data.execute_requirements.spend_change_confirmed, true);
+    // This fixture asks for no approval (ask_mode never), so the spend effect is the reason it lists, not a required flag.
+    assert.ok(
+      r.data.execute_requirements.reasons.some((x: JsonObject) => x.effect === 'spend'),
+      JSON.stringify(r.data.execute_requirements),
+    );
     assert.equal(f.writes.length, 0);
     assert.deepEqual(r.meta.ownership_refreshed_all, [
       renewal('snapchat_adsquad_list', 'sq-1'),

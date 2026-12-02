@@ -1378,10 +1378,9 @@ test('join 8 (b): on the same service a Smart+ recipe plan binds its two request
     {parent: 'Smart+ campaign', parent_status: 'ENABLE'},
     'the refusal names the parent it read, by kind and status',
   );
-  // The hook is TikTok's own: the other two providers that pause their parents keep none, so their children are asked as before.
-  for (const other of ['meta_native_action', 'snapchat_native_action'])
-    assert.equal(providerHooks(other)?.writes?.activatesUnderServingParent, undefined, other);
-  assert.equal(typeof providerHooks(gateway).writes.activatesUnderServingParent, 'function');
+  // r25-snap-shapes (owner 2026-12-02): Meta, Snapchat and Reddit now carry the same hook as TikTok, each answering from its own paused-parent level.
+  for (const other of [gateway, 'meta_native_action', 'snapchat_native_action', 'reddit_native_action'])
+    assert.equal(typeof providerHooks(other)?.writes?.activatesUnderServingParent, 'function', other);
 });
 
 test('join 8 (c): the shared refusal text: an ownership refusal of another provider names no call that does not exist, classic’s deprecation carries its template values, and DV360’s and Reddit’s are composed as before', async t => {

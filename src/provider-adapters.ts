@@ -346,7 +346,10 @@ function redditPauseOrRenameOnly(plan: CompiledRequest): boolean {
 const reviewStageFacts: Readonly<
   Record<
     string,
-    Pick<ProviderAdapter, 'reviewOperations' | 'everyWriteConfirmsSpend' | 'pausesOrRenamesOnly' | 'spendNeutralCreation' | 'pausedCreation'>
+    Pick<
+      ProviderAdapter,
+      'reviewOperations' | 'everyWriteConfirmsSpend' | 'pausesOrRenamesOnly' | 'spendNeutralCreation' | 'pausedCreation'
+    >
   >
 > = {
   google: {reviewOperations: Object.freeze({summarize: googleMutateOperations}), pausedCreation: googlePausedCreation},
@@ -656,7 +659,9 @@ const sharedRuleFacts: Readonly<Record<string, Pick<ProviderAdapter, 'pausedPare
           .map(r => (parentRecord(r) && parentRecord(r.data) ? r.data : undefined))
           .find(
             (r): r is JsonObject =>
-              !!r && String(r.id) === String(id) && (ofCampaign ? r.campaign_id === undefined : r.campaign_id !== undefined),
+              !!r &&
+              String(r.id) === String(id) &&
+              (ofCampaign ? r.campaign_id === undefined : r.campaign_id !== undefined),
           );
       const data = (b: JsonObject): JsonObject => (parentRecord(b.data) ? b.data : {});
       if (/^\/api\/v3\/ad_accounts\/[^/]+\/ad_groups$/.test(plan.path))
