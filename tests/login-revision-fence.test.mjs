@@ -52,6 +52,17 @@ test('the store classifies every credential write: only AMCP refresh and unchang
     assert.equal(revision(store), 0, 'callers never choose the revision');
     assert.equal(store.listConnections(owner.tenantId)[0].loginId, created.loginId);
     assert.equal(store.credentials(owner.tenantId, id).accessToken, 'first', 'metadata edits never touch credentials');
+    // r25-bind-panel: an administrator's binding change is the same login (lead's classification, gate 23).
+    store.updateResourceBindings(owner, owner.tenantId, id, () => [
+      {accountId: '123', pathPrefix: '/rest/organizations/1'},
+    ]);
+    assert.equal(revision(store), 0, 'a binding change is not a new login');
+    assert.equal(store.listConnections(owner.tenantId)[0].loginId, created.loginId);
+    assert.equal(
+      store.credentials(owner.tenantId, id).accessToken,
+      'first',
+      'a binding change never touches credentials',
+    );
     // AMCP's own refresh keeps the login.
     store.completeCredentialRefresh(meta, store.credentials(owner.tenantId, id), {accessToken: 'refreshed'});
     assert.equal(revision(store), 0);
@@ -86,6 +97,8 @@ test('every code path that writes the connections table is classified for the lo
       putConnection: 'provisioning; bumps when credentials or gateway change',
       updateConnection: 'metadata only; keeps revision and credentials',
       sealCredentials: 'replace bumps on different credentials; refresh and re-seal keep it',
+      // r25-bind-panel: an administrator's resource bindings, without touching credentials, the login or observed ownership.
+      updateResourceBindings: 'resource bindings only; keeps revision, credentials and observed ownership',
     },
     // ARC-04 stage D moved the website's two connection writes from createWebsite into its store-layer repository.
     'server/website-repository.ts': {label: 'json_set of $.label only', default: 'isDefault flag inside a transaction'},
