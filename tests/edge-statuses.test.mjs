@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {edgeSafeStatus, createHttpApp} from '../dist/server/http-app.js';
+import {MirrorError} from '../dist/src/errors.js';
 import {Store} from '../dist/src/store.js';
 import {Registry} from '../dist/src/catalog.js';
 import {MirrorService} from '../dist/src/service.js';
@@ -47,6 +48,67 @@ test('no server source writes a 502 or a 504 response itself, and no error respo
   // The probes keep 503.
   assert.match(app, /status: failed \? 503 : 200/);
   assert.match(app, /result\.status === 'matches_build' \? 200 : 503/);
+});
+
+/** Runs the app's shared error handler (its last layer) on one error, and returns what it sent. */
+function answer(error, path) {
+  const store = new Store(':memory:', Buffer.alloc(32, 43).toString('base64')),
+    app = createHttpApp(new MirrorService(new Registry(), store, undefined, undefined, readOnlyPolicy), store),
+    layers = app.router.stack,
+    sent = {};
+  const res = {
+    headersSent: false,
+    locals: {requestId: 'req-1'},
+    setHeader() {},
+    status(code) {
+      sent.status = code;
+      return this;
+    },
+    json(body) {
+      sent.body = body;
+      return this;
+    },
+  };
+  layers.at(-1).handleError(error, {baseUrl: '', path, headers: {}, body: {id: 1}}, res, () => {});
+  store.close();
+  return sent;
+}
+
+test('the MCP answer of a limit or modern refusal that is also a 502 keeps its own details and adds upstream_status', () => {
+  const limit = answer(new MirrorError('RATE_LIMITED', 'slow down', {retry_after_seconds: 3}, 502), '/mcp'),
+    modern = answer(new MirrorError('MCP_PROTOCOL_UNSUPPORTED', 'no', {supported: ['a'], requested: 'b'}, 504), '/mcp');
+  assert.equal(limit.status, 424);
+  assert.deepEqual(limit.body.error.data.details, {retry_after_seconds: 3, upstream_status: 502});
+  assert.equal(modern.status, 424);
+  assert.deepEqual(modern.body.error.data.supported, ['a']);
+  assert.equal(modern.body.error.data.details.upstream_status, 504);
+  // A refusal that was never 502 or 504 is unchanged: no upstream_status.
+  const plain = answer(new MirrorError('RATE_LIMITED', 'slow down', {retry_after_seconds: 3}, 429), '/mcp');
+  assert.equal(plain.status, 429);
+  assert.deepEqual(plain.body.error.data.details, {retry_after_seconds: 3});
+});
+
+test('the website answer of a 502 carries only the allow-listed provider facts and upstream_status, never other details', () => {
+  const sent = answer(
+    new MirrorError(
+      'UPSTREAM_ERROR',
+      'The provider failed.',
+      {
+        http_status: 500,
+        request_id: 'abc-123',
+        access_token: 'planted-secret-token',
+        client_secret: 'planted-secret',
+        upstream: {error: 'planted body'},
+      },
+      502,
+    ),
+    '/api/connections/x',
+  );
+  assert.equal(sent.status, 424);
+  assert.deepEqual(sent.body.error.details, {http_status: 500, request_id: 'abc-123', upstream_status: 502});
+  assert.doesNotMatch(JSON.stringify(sent.body), /planted/);
+  // An ordinary refusal still carries no details at all.
+  assert.equal(answer(new MirrorError('NOPE', 'no', {access_token: 'planted'}, 409), '/api/x').body.error.details, undefined);
 });
 
 test('a 502 or 504 error of any route, website or MCP, answers 424 with its code, its message and its original status', async () => {

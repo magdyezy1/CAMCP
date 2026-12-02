@@ -480,7 +480,13 @@ export function createHttpApp(service: MirrorService, store: Store, options: Htt
                       : new MirrorError('INTERNAL_ERROR', 'Request could not be processed.', {}, 500);
     res.locals.errorCode = error.code;
     const status = edgeSafeStatus(error.status),
-      upstream = status === error.status ? {} : {details: {...providerFactDetails(error), upstream_status: error.status}};
+      facts = {...providerFactDetails(error), upstream_status: error.status},
+      upstream = status === error.status ? {} : {details: facts},
+      shown: Record<string, unknown> = limitRefusals.has(error.code)
+        ? {details: error.details}
+        : error.code in modernRefusals
+          ? error.details
+          : {};
     // An MCP client reads JSON-RPC: a refusal in that shape shows its reason instead of a closed connection (F-88).
     if (req.baseUrl === '/mcp' || req.path === '/mcp' || req.path === '/mcp/next') {
       // The bearer challenge belongs to authentication refusals only (MCP-03): it names the protected-resource
@@ -508,12 +514,11 @@ export function createHttpApp(service: MirrorService, store: Store, options: Htt
           // refusal carries its details where MCP 2026-07-28 defines them.
           data: {
             code: error.code,
-            ...upstream,
-            ...(limitRefusals.has(error.code)
-              ? {details: error.details}
-              : error.code in modernRefusals
-                ? error.details
-                : {}),
+            ...shown,
+            // Merged into the refusal's own details, never replacing them (a limit or modern refusal that is also a 502).
+            ...(status === error.status
+              ? {}
+              : {details: {...(shown.details as Record<string, unknown> | undefined), ...facts}}),
           },
         },
       });
