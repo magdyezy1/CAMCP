@@ -107,14 +107,20 @@ function targetAttached(
       exclude_status: a.exclude_status,
     });
     if (found.state === 'incomplete') incomplete.push(input);
-    if (!found.candidates.length) continue;
-    candidates[input] = found.candidates.slice(0, candidateListLimit).map(c => ({
-      id: c.id,
-      ...(c.name ? {name: c.name} : {}),
-      proof: c.proof,
-      ...(a.container_field && c.container ? {[a.container_field]: c.container} : {}),
-    }));
-    if (found.candidates.length > candidateListLimit) total[input] = found.candidates.length;
+    // A candidate as the listing and the fill read it: its ID, name, the read that proved it, its container and what the platform's read
+    // said of it (an identity's type and Business Center, r25-auto-tiktok), flat; only those the input can use at all.
+    const rows: JsonObject[] = found.candidates
+      .map(c => ({
+        id: c.id,
+        ...(c.name ? {name: c.name} : {}),
+        proof: c.proof,
+        ...(a.container_field && c.container ? {[a.container_field]: c.container} : {}),
+        ...(c.facts ?? {}),
+      }))
+      .filter(row => !a.usable || a.usable(row, {}));
+    if (!rows.length) continue;
+    candidates[input] = rows.slice(0, candidateListLimit);
+    if (rows.length > candidateListLimit) total[input] = rows.length;
   }
   return {
     ...(Object.keys(candidates).length ? {candidates} : {}),
@@ -457,13 +463,19 @@ export function applyPlaybookConventions(
  * `<PROVIDER>_<KIND>_CHOICE_REQUIRED`, listing only those candidates, each with the call that sends it (`options.next_call`); none
  * leaves the input missing, and what is lacking is said plainly (`not_attached`). It needs the account the brief names. A stored
  * attachment only chooses: the preflight's live read of the account still proves it when the plan is prepared and executed.
+ * r25-auto-tiktok: an input may also carry `companions` (the row that names the ID supplies the other inputs the brief leaves out, a TikTok
+ * identity's type and Business Center, also when the brief gives the ID), `usable` (the candidates this brief can use), `applies` (whether the
+ * brief needs it) and be `fill: false`: AMCP then never fills it, and a recipe that cannot go on without it is refused with the list.
  */
 function attachedInputs(context: JsonObject, business: JsonObject, options: JsonObject) {
   const spec = campaignRecipeOf(context.recipe.id)?.context?.attached ?? {},
     gateway = recipeGateway(context.recipe.id),
     found: Record<string, JsonObject> = {},
     lacking: JsonObject = {},
+    // Every input an attachment filled, main or companion, with the read that proved it (the provenance says so for each).
+    sourced: Record<string, string> = {},
     filled: JsonObject = {...business},
+    left = (key: string) => business[key] === undefined || business[key] === '',
     target =
       gateway !== undefined && typeof business.connection_id === 'string' && typeof business.account_id === 'string'
         ? (context.targets as JsonObject[]).find(
@@ -472,20 +484,39 @@ function attachedInputs(context: JsonObject, business: JsonObject, options: Json
               normalizeAccount(gateway, t.account_id) === normalizeAccount(gateway, business.account_id),
           )
         : undefined;
-  if (!target) return {business, found, lacking};
+  if (!target) return {business, found, lacking, sourced};
   for (const [input, a] of Object.entries(spec)) {
-    if (!a.fill || (business[input] !== undefined && business[input] !== '')) continue;
-    const list = (target.candidates?.[input] ?? []) as JsonObject[],
+    if (a.applies && !a.applies(business)) continue;
+    const list = ((target.candidates?.[input] ?? []) as JsonObject[]).filter(c => !a.usable || a.usable(c, business)),
       incomplete = ((target.candidates_incomplete ?? []) as string[]).includes(input);
-    if (list.length > 1)
+    // The companions the brief leaves out are the ones of the row that names the ID: a value the brief gives is never touched, even a wrong one.
+    const supply = (row: JsonObject) => {
+      for (const key of a.companions ?? [])
+        if (left(key) && typeof row[key] === 'string') {
+          filled[key] = row[key];
+          sourced[key] = row.proof;
+        }
+    };
+    if (!left(input)) {
+      const named = list.find(c => c.id === business[input]);
+      if (named) supply(named);
+      continue;
+    }
+    // An input AMCP never fills (an Instant Form: it decides what the ad is) matters only when the recipe cannot go on without it.
+    if (!a.fill && !(context.recipe.required as string[]).includes(input)) continue;
+    // The Instant Form of a list that did not finish is not offered either: the count would be a guess.
+    const choose = a.fill ? list.length > 1 : list.length > 0 && !incomplete;
+    if (choose)
       throw choiceRefusal(
-        {code: a.code, label: a.label, field: input},
+        {code: a.code, label: a.label, field: input, plural: a.plural, ...(a.fill ? {} : {decides: true as const})},
         list.map(c => ({id: c.id, name: c.name})),
         typeof options.next_call === 'function' ? id => options.next_call(input, id) : undefined,
       );
-    const only = list[0];
+    const only = a.fill ? list[0] : undefined;
     if (only && !incomplete) {
       filled[input] = only.id;
+      sourced[input] = only.proof;
+      supply(only);
       // The statement is AMCP's sentence and names the ID only; the platform's name is its own text and stays in the structured field, under
       // `data`, which the answer marks as provider text (the lead's review M1).
       found[input] = {
@@ -496,7 +527,7 @@ function attachedInputs(context: JsonObject, business: JsonObject, options: Json
       };
     } else lacking[input] = attachedMissing(incomplete ? 'incomplete' : 'read', a.label, a.lacks);
   }
-  return {business: filled, found, lacking};
+  return {business: filled, found, lacking, sourced};
 }
 export function recipeInputs(context: JsonObject, input: JsonObject, options: JsonObject = {}): JsonObject {
   if (!input || typeof input !== 'object' || Array.isArray(input))
@@ -519,8 +550,8 @@ export function recipeInputs(context: JsonObject, input: JsonObject, options: Js
   const fields = Object.fromEntries(
     Object.keys(business).map(k => [
       k,
-      attached.found[k]
-        ? {source: 'attached_asset', read: attached.found[k]!.read}
+      attached.sourced[k]
+        ? {source: 'attached_asset', read: attached.sourced[k]}
         : conventions?.applied && conventions[k]
           ? {
               source: 'approved_profile_convention',

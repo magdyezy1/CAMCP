@@ -214,6 +214,14 @@ export interface CompiledRequest {
    * admits the read on it, for the one Business Center it names.
    */
   tiktokBcRegions?: {bc_id: string};
+  /**
+   * Set by the automatic fills of src/tiktok-attached.ts, never by a caller: the login's attachments hold this advertiser's identity or
+   * Shop store that this native read names, and TikTok's own list, read again just now, still names it (r25-auto-tiktok). The scope check
+   * of the two qualified reads admits the read on it, for the one identity or store it names, in place of an administrator's binding.
+   */
+  tiktokAttachedProof?:
+    | {kind: 'identity'; identity_type: string; identity_id: string}
+    | {kind: 'store'; store_id: string; store_authorized_bc_id: string};
   /** Server-derived original TikTok task binding and process-local deadline. */
   tiktokReportRead?: JsonObject;
   tiktokReportDeadline?: number;

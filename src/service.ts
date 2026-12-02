@@ -88,11 +88,13 @@ import {staleClientArguments} from './stale-client-arguments.js';
 import {nativeFields} from './parameters.js';
 import {
   WriteReviewService,
+  argumentsWith,
   assertExecutesThroughItsPlan,
   providerJobWriteTool,
   readOnlyWriteTool,
   writeTool,
 } from './write-review.js';
+import {attachedCandidates} from './attached-candidates.js';
 import {reviewedProviderJob} from './effect-class.js';
 import type {WriteOrigin} from './write-records.js';
 import {WorkspaceService, workspaceTool} from './workspace.js';
@@ -1606,18 +1608,20 @@ export class MirrorService {
         access();
         return result;
       },
-      callWith: (field, value) => ({
-        tool: plan.gateway,
-        arguments: {
-          ...input,
-          params: {
-            ...(input.params && typeof input.params === 'object' && !Array.isArray(input.params) ? input.params : {}),
-            [field]: value,
-          },
-        },
-      }),
+      // A parameter of the call, or (`payload.<field>`) one field of the payload the caller sent: a preview's identity (r25-auto-tiktok).
+      callWith: (field, value) => ({tool: plan.gateway, arguments: argumentsWith(input, field, value)}),
       // The connection was resolved for this actor above: a member limited to one client sees that client's accounts, not the login's.
       visible: () => connection.accounts,
+      // What this login's stored attachments hold for the request's account, as this actor sees it (r25-auto-tiktok).
+      attached: (kind, options) =>
+        plan.accountId
+          ? attachedCandidates(this.store, actor, {
+              connection_id: connection.id,
+              account_id: String(plan.accountId),
+              kind,
+              ...options,
+            })
+          : {candidates: [], state: 'unread'},
     });
   }
   /**

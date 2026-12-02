@@ -31,6 +31,8 @@ export interface AttachedCandidate {
   /** The container the asset is read through (a lead form's Page), when it has one. */
   readonly container?: string;
   readonly status?: string;
+  /** What the platform's read said of it beyond a name (an identity's type and Business Center): short plain IDs and codes, never text. */
+  readonly facts?: Readonly<Record<string, string>>;
 }
 
 /**
@@ -93,12 +95,16 @@ export function attachedFrom(doc: JsonObject | undefined, gateway: string, query
     const id = row.providerId ?? row.id;
     if (typeof id !== 'string' || !id || seen.has(id)) continue;
     seen.add(id);
+    const facts = object(row.facts)
+      ? Object.fromEntries(Object.entries(row.facts).filter(([, v]) => typeof v === 'string' && v !== ''))
+      : {};
     candidates.push({
       id,
       ...(text(row.name) && row.name !== id ? {name: clean(row.name as string)} : {}),
       proof: row.proof,
       ...(text(row.containerId) ? {container: row.containerId as string} : {}),
       ...(text(row.status) ? {status: row.status as string} : {}),
+      ...(Object.keys(facts).length ? {facts: facts as Record<string, string>} : {}),
     });
   }
   // A complete group was read to its end. An incomplete one carries a diagnostic for each thing that failed: one that names this
@@ -165,20 +171,38 @@ export const choiceListLimit = 20;
  * (src/errors.ts) marks that path untrusted for every code that ends in `_CHOICE_REQUIRED` (the lead's review M2, 2026-12-01).
  */
 export function choiceRefusal(
-  what: {code: string; label: string; field: string; limit?: number},
+  what: {
+    code: string;
+    label: string;
+    field: string;
+    limit?: number;
+    /** The label in the plural, where it is not the label and an s. */
+    plural?: string;
+    /** An input AMCP never fills, even when only one is listed (an Instant Form: it decides what the ad is): the sentence says so. */
+    decides?: true;
+  },
   found: readonly {id: string; name?: string}[],
   nextCall?: (id: string) => JsonObject,
 ): MirrorError {
-  const listed = found.slice(0, what.limit ?? choiceListLimit);
+  const listed = found.slice(0, what.limit ?? choiceListLimit),
+    many = what.plural ?? what.label + 's';
   return new MirrorError(
     what.code,
-    'This account has ' +
-      found.length +
-      ' ' +
-      what.label +
-      's, so AMCP cannot choose one. Choose one and send it as ' +
-      what.field +
-      '; details.candidates lists only these, each with the call that sends it.',
+    what.decides
+      ? 'This account has ' +
+          found.length +
+          ' ' +
+          (found.length === 1 ? what.label : many) +
+          '. AMCP never chooses one for you, because it decides what the ad is. Choose one and send it as ' +
+          what.field +
+          '; details.candidates lists only these, each with the call that sends it.'
+      : 'This account has ' +
+          found.length +
+          ' ' +
+          many +
+          ', so AMCP cannot choose one. Choose one and send it as ' +
+          what.field +
+          '; details.candidates lists only these, each with the call that sends it.',
     {
       field: what.field,
       candidates: listed.map(c => ({
