@@ -12,7 +12,7 @@ import {
   type GapContext,
   type GapEntity,
   type LevelRead,
-} from './tracking-gaps-core.js';
+} from './measurement-tracking-gaps-core.js';
 
 /**
  * TikTok's tracking gaps, classic and Upgraded Smart+ (r25-tracking-gaps, item 1 and finding 5). Reads, per advertiser, the ad groups and the ads

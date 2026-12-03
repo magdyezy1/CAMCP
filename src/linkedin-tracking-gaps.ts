@@ -3,7 +3,7 @@ import {MirrorError, providerFactDetails} from './errors.js';
 import {obj, type ToolCall} from './workspace-core.js';
 import {invalid} from './measurement-ledger-core.js';
 import {linkedinVersion} from './linkedin-version.js';
-import {idOf, nameOf, readLevel, readPages, type GapContext, type GapEntity} from './tracking-gaps-core.js';
+import {idOf, nameOf, readLevel, readPages, type GapContext, type GapEntity} from './measurement-tracking-gaps-core.js';
 
 /**
  * LinkedIn's tracking gaps (r25-tracking-gaps). Conversion tracking on LinkedIn is the association of a conversion to a campaign

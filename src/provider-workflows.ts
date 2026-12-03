@@ -59,7 +59,7 @@ import {measurementGoogleGoals} from './measurement-google-goals.js';
 import {googleChangeHistory} from './google-change-history.js';
 import {ga4AdminConfig} from './ga4-admin-config.js';
 import {measurementLedger} from './measurement-ledger.js';
-import {trackingGaps} from './tracking-gaps.js';
+import {trackingGaps} from './measurement-tracking-gaps.js';
 import {wooCommerceSource, type WooCommerceRequest} from './woocommerce-source.js';
 import {wooCommerceInventory} from './woocommerce-inventory.js';
 import {wooCommerceSourceList, wooCommerceSourcePath} from './woocommerce-workspace.js';

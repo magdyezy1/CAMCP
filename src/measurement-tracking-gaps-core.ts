@@ -16,7 +16,7 @@ import {
  * The shared parts of `tracking_gaps` (r25-tracking-gaps, owner 2026-12-03: "everything needs to be fixed"; every provider the API allows):
  * a read-only list of the live campaigns, ad groups and ads on a goal that needs conversion tracking, each marked `present`, `missing` or
  * `unknown` with the field read and the level that carries it. Provider-neutral on purpose (the seam rule): each provider's adapter
- * (src/tracking-gaps-<provider>.ts) names its own fields; this file holds the record, the verdict and the bounded read.
+ * (src/<provider>-tracking-gaps.ts) names its own fields; this file holds the record, the verdict and the bounded read.
  *
  * Rules every adapter keeps:
  * - A level that failed, was capped, or listed a partial page is `unknown`, never "none": its entities are never counted as a clean bill.

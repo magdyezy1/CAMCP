@@ -11,7 +11,7 @@ import {
   readPages,
   type GapContext,
   type GapEntity,
-} from './tracking-gaps-core.js';
+} from './measurement-tracking-gaps-core.js';
 
 /**
  * Meta's tracking gaps (r25-tracking-gaps). Reads the ad account's ACTIVE ad sets and ads (`effective_status`), in cursor pages.

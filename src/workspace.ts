@@ -67,7 +67,7 @@ import {
 import {randomUUID} from 'node:crypto';
 import {Store} from './store.js';
 import {MirrorError} from './errors.js';
-import {trackingGaps, trackingCheck} from './tracking-gaps.js';
+import {trackingCheck} from './tracking-check.js';
 import {providerHooks} from './provider-hooks.js';
 import {reportSourceError} from './report-errors.js';
 import {reportPlatforms} from './report-metrics.js';
@@ -880,19 +880,11 @@ export class WorkspaceService {
         );
       else
         try {
-          const read = await trackingGaps(
-              this.store,
-              this.registry,
-              this.transport,
-              this.credentials,
-              this.call,
-              actor,
-              {
-                gateway: c.gateway,
-                account_id: id,
-                connection_id: c.id,
-              },
-            ),
+          const read = await workspaceAction('tracking_gaps')!(this.workspaceContext(), actor, {
+              gateway: c.gateway,
+              account_id: id,
+              connection_id: c.id,
+            }),
             t = trackingCheck(read);
           check('tracking', t.pass, t.message, 'Read tracking_gaps for the entities and fix the gaps.', {
             verdict: read.verdict,

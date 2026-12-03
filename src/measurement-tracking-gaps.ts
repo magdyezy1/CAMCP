@@ -11,16 +11,23 @@ import {metaPrefix} from './meta-version.js';
 import {MirrorError} from './errors.js';
 import {bad, fingerprint, validate, type ToolCall} from './workspace-core.js';
 import {measurementLedgerLimits} from './measurement-ledger.js';
-import {gapContext, gapFence, gapRecord, type GapContext, type GapOut, type LevelRead} from './tracking-gaps-core.js';
-import {tiktokTrackingGaps} from './tracking-gaps-tiktok.js';
-import {metaGapPermitted, metaTrackingGaps} from './tracking-gaps-meta.js';
-import {snapchatGapPermitted, snapchatTrackingGaps} from './tracking-gaps-snapchat.js';
-import {redditTrackingGaps} from './tracking-gaps-reddit.js';
-import {googleTrackingGaps} from './tracking-gaps-google.js';
-import {linkedinTrackingGaps} from './tracking-gaps-linkedin.js';
-import {dv360TrackingGaps} from './tracking-gaps-dv360.js';
-import {xTrackingGaps} from './tracking-gaps-x.js';
-import {microsoftTrackingGaps} from './tracking-gaps-microsoft.js';
+import {
+  gapContext,
+  gapFence,
+  gapRecord,
+  type GapContext,
+  type GapOut,
+  type LevelRead,
+} from './measurement-tracking-gaps-core.js';
+import {tiktokTrackingGaps} from './tiktok-tracking-gaps.js';
+import {metaGapPermitted, metaTrackingGaps} from './meta-tracking-gaps.js';
+import {snapchatGapPermitted, snapchatTrackingGaps} from './snapchat-tracking-gaps.js';
+import {redditTrackingGaps} from './reddit-tracking-gaps.js';
+import {googleTrackingGaps} from './google-tracking-gaps.js';
+import {linkedinTrackingGaps} from './linkedin-tracking-gaps.js';
+import {dv360TrackingGaps} from './dv360-tracking-gaps.js';
+import {xTrackingGaps} from './x-tracking-gaps.js';
+import {microsoftTrackingGaps} from './microsoft-tracking-gaps.js';
 
 /**
  * The read-only `tracking_gaps` action of the workspace tool (r25-tracking-gaps, owner 2026-12-03): the live campaigns, ad groups and ads on a
@@ -207,25 +214,5 @@ export async function trackingGaps(
     captured_at: Date.now(),
     network_requests: usage.requests ?? 0,
     collection_usage: {requests: usage.requests, rows: usage.rows, bytes: usage.bytes, elapsed_ms: usage.elapsed_ms},
-  };
-}
-
-/** The `check` requirement `tracking: true`: one check from the same read (workspace check, live). */
-export function trackingCheck(record: JsonObject): {pass: boolean | null; message: string} {
-  const s = (record.summary ?? {}) as JsonObject;
-  if (record.verdict === 'no_gaps')
-    return {pass: true, message: 'No live entity on a goal that needs tracking lacks it.'};
-  if (record.verdict === 'gaps_found')
-    return {
-      pass: false,
-      message:
-        String(s.missing) + ' live entities on a goal that needs tracking have none; read tracking_gaps for the list.',
-    };
-  return {
-    pass: null,
-    message:
-      record.verdict === 'unavailable'
-        ? 'This providerâ€™s API names no tracking field, so tracking is not checked.'
-        : 'Tracking could not be read completely, so it is not passed.',
   };
 }

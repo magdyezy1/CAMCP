@@ -11,7 +11,7 @@ import {
   readPages,
   type GapContext,
   type GapEntity,
-} from './tracking-gaps-core.js';
+} from './measurement-tracking-gaps-core.js';
 
 /**
  * Reddit's tracking gaps (r25-tracking-gaps). Reads the ad account's campaigns and ad groups in pages (GET /api/v3/ad_accounts/{id}/campaigns and

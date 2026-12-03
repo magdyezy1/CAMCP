@@ -24,7 +24,7 @@ import {
 } from '../dist/src/tiktok-smart-plus-ads.js';
 import {tiktokPixelGroupKind} from '../dist/src/tiktok-smart-plus-pixels.js';
 import {resolveTiktokAttached} from '../dist/src/tiktok-attached.js';
-import {trackingGapsUnavailable} from '../dist/src/tracking-gaps.js';
+import {trackingGapsUnavailable} from '../dist/src/measurement-tracking-gaps.js';
 import {assertRefused} from './helpers/assert-refused.mjs';
 
 // r25-tracking-gaps: the read-only tracking_gaps action, per provider, against synthetic transports that serve only the account's list

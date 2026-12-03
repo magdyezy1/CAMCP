@@ -12,7 +12,7 @@ import {
   readPages,
   type GapContext,
   type GapEntity,
-} from './tracking-gaps-core.js';
+} from './measurement-tracking-gaps-core.js';
 
 /**
  * Snapchat's tracking gaps (r25-tracking-gaps). Reads the ad account's ACTIVE ad squads in cursor pages (GET /v1/adaccounts/{id}/adsquads,
