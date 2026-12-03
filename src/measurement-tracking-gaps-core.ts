@@ -52,6 +52,8 @@ export interface GapOut {
   entities: GapEntity[];
   /** Live entities that are on a goal that needs no tracking (or are not live): counted, not listed. */
   skipped: number;
+  /** Extra summary counts from the adapter, merged into the record's summary. */
+  summary?: JsonObject;
   source_references: JsonObject[];
 }
 /** What an adapter's level read returns: its entities and whether every page of the list was read. */
@@ -73,11 +75,13 @@ export interface GapContext extends ReadContext {
   levels: LevelRead[];
   entities: GapEntity[];
   skipped: {n: number};
+  /** Extra summary counts an adapter adds (r25-gaps-dedupe: entities another level of the same read judges, counted here and not twice). */
+  summary: JsonObject;
   /** The ledger's gateway request for one read of the account; every adapter builds its reads through this. */
   plan(action: string, method: 'GET' | 'POST', path: string, query?: JsonObject, body?: JsonObject): CompiledRequest;
 }
 export function gapContext(
-  base: Omit<GapContext, 'levels' | 'entities' | 'skipped' | 'plan'>,
+  base: Omit<GapContext, 'levels' | 'entities' | 'skipped' | 'summary' | 'plan'>,
   gateway: string,
 ): GapContext {
   return {
@@ -85,6 +89,7 @@ export function gapContext(
     levels: [],
     entities: [],
     skipped: {n: 0},
+    summary: {},
     plan: (action, method, path, query = {}, body) => ({
       gateway,
       accountId: base.account,
@@ -256,6 +261,7 @@ export function gapRecord(out: GapOut, extra: JsonObject): JsonObject {
       unknown,
       live_entities: out.entities.length,
       skipped_not_on_a_tracked_goal: out.skipped,
+      ...out.summary,
     },
     entities: sorted.slice(0, trackingGapsEntityLimit),
     ...(sorted.length > trackingGapsEntityLimit ? {entities_omitted: sorted.length - trackingGapsEntityLimit} : {}),

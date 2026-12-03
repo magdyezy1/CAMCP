@@ -296,6 +296,129 @@ test('TikTok: a page whose count does not match is refused as unknown, and no_ga
   assert.equal(clean.complete, true);
 });
 
+// r25-gaps-dedupe (lead's live finding, 2026-12-03): the classic reads also list the ad groups and ads of Upgraded Smart+ campaigns, the ads as
+// per-creative projections whose pixel stays "0". Synthetic IDs; the shape mirrors what the live read returned.
+const row = (id, camp, goal, extra = {}) => ({
+  adgroup_id: id,
+  adgroup_name: 'g' + id,
+  campaign_id: camp,
+  operation_status: 'ENABLE',
+  promotion_type: 'WEBSITE',
+  optimization_goal: goal,
+  ...extra,
+});
+const classicAd = (id, group, camp, extra = {}) => ({
+  ad_id: id,
+  ad_name: 'a' + id,
+  adgroup_id: group,
+  campaign_id: camp,
+  operation_status: 'ENABLE',
+  tracking_pixel_id: '0',
+  ...extra,
+});
+const smartAd = (id, group, pixel) => ({
+  smart_plus_ad_id: id,
+  ad_name: 's' + id,
+  adgroup_id: group,
+  operation_status: 'ENABLE',
+  ad_configuration: {tracking_info: {tracking_pixel_id: pixel}},
+});
+function upgradedAccount(t, {withField = false, campaigns} = {}) {
+  const mark = (r, type) => (withField ? {...r, campaign_automation_type: type} : r),
+    S = 'UPGRADED_SMART_PLUS';
+  return tiktok(t, {
+    'campaign/get/': () =>
+      ttPage([
+        {campaign_id: '101', campaign_automation_type: S},
+        {campaign_id: '102', campaign_automation_type: S},
+        {campaign_id: '103', campaign_automation_type: 'MANUAL'},
+      ]),
+    // The ad groups appear under both families, with the same IDs.
+    'adgroup/get/': () =>
+      ttPage([
+        mark(row('1101', '101', 'CLICK'), S),
+        mark(row('1102', '102', 'CONVERT', {pixel_id: '9001'}), S),
+        mark(row('1103', '103', 'CLICK'), 'MANUAL'),
+      ]),
+    'smart_plus/adgroup/get/': () =>
+      ttPage([row('1101', '101', 'CLICK'), row('1102', '102', 'CONVERT', {pixel_id: '9001'})]),
+    'ad/get/': () =>
+      ttPage([
+        mark(classicAd('2101', '1101', '101'), S),
+        mark(classicAd('2102', '1102', '102'), S),
+        mark(classicAd('2103', '1103', '103'), 'MANUAL'),
+      ]),
+    'smart_plus/ad/get/': () => ttPage([smartAd('3101', '1101', '9002'), smartAd('3102', '1102', '0')]),
+    ...campaigns,
+  });
+}
+for (const withField of [false, true])
+  test(`TikTok: an Upgraded Smart+ campaign is judged once, by the Smart+ levels (campaign type ${withField ? 'on the row' : 'from the campaign list'})`, async t => {
+    const f = upgradedAccount(t, {withField}),
+      out = await gaps(f, 'tiktok_native_action'),
+      d = out.data;
+    assert.equal(out.success, true, JSON.stringify(out.error));
+    const ids = d.entities.map(e => e.id);
+    assert.equal(new Set(ids).size, ids.length, 'no entity ID is counted in two levels: ' + ids);
+    assert.deepEqual(
+      d.entities.filter(e => e.tracking === 'missing').map(e => e.id),
+      ['2103'],
+      'only the real classic CLICK ad with no pixel is missing',
+    );
+    assert.deepEqual(
+      by(d, 'classic_ad').map(e => e.id),
+      ['2103'],
+    );
+    assert.equal(by(d, 'classic_ad_group').length, 0, 'the classic CLICK group has no pixel and is judged by its ad');
+    assert.equal(
+      by(d, 'smart_plus_ad').find(e => e.id === '3101').tracking,
+      'present',
+      'a Smart+ CLICK ad tracked at the ad',
+    );
+    assert.equal(by(d, 'smart_plus_ad').find(e => e.id === '3102').tracked_at, 'ad_group');
+    assert.equal(by(d, 'smart_plus_ad_group')[0].id, '1102');
+    assert.equal(d.summary.skipped_upgraded_smart_plus, 4, 'two ad groups and two ads');
+    assert.match(d.summary.upgraded_smart_plus_note, /smart_plus levels judge them/);
+    assert.equal(d.summary.missing, 1);
+    assert.equal(d.verdict, 'gaps_found');
+    assert.equal(
+      f.requests.some(r => r.path.endsWith('/campaign/get/')),
+      !withField,
+      'the campaign list is read only when a row lacks the field',
+    );
+    assertReadOnly(f, out);
+  });
+test('TikTok: when the campaign list cannot be read, classic rows without the campaign type are unknown, never missing or dropped', async t => {
+  const f = upgradedAccount(t, {campaigns: {'campaign/get/': () => new Response('{}', {status: 500})}}),
+    d = (await gaps(f, 'tiktok_native_action')).data;
+  assert.equal(d.summary.missing, 0, 'no classic row is called missing without the campaign type');
+  assert.deepEqual(
+    by(d, 'classic_ad')
+      .map(e => [e.id, e.tracking])
+      .sort(),
+    [
+      ['2101', 'unknown'],
+      ['2102', 'unknown'],
+      ['2103', 'unknown'],
+    ],
+  );
+  assert.equal(by(d, 'classic_ad_group').filter(e => e.tracking === 'unknown').length, 3);
+  assert.equal(d.verdict, 'unknown');
+});
+test('TikTok: a capped campaign list leaves the classic rows unknown too', async t => {
+  const f = upgradedAccount(t, {
+      campaigns: {
+        'campaign/get/': request => ttPage([], {page: Number(request.query.page), total_page: 99, total_number: 99}),
+      },
+    }),
+    d = (await gaps(f, 'tiktok_native_action')).data;
+  assert.equal(d.summary.missing, 0);
+  assert.equal(
+    by(d, 'classic_ad').every(e => e.tracking === 'unknown'),
+    true,
+  );
+});
+
 // ---------- Meta ----------
 const meta = '123';
 function metaFixture(t, o = {}) {

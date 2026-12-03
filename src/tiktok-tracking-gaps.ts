@@ -1,5 +1,6 @@
 import type {JsonObject} from './types.js';
 import {obj} from './workspace-core.js';
+import {MirrorError} from './errors.js';
 import {invalid} from './measurement-ledger-core.js';
 import {tiktokHeldPixel} from './tiktok-smart-plus-pixels.js';
 import {
@@ -145,11 +146,57 @@ const entity = (
   reason,
 });
 
+const UNKNOWN_ROUTE =
+  'The campaign list could not be read completely, so it is unknown whether this belongs to an Upgraded Smart+ campaign (judged by the smart_plus levels) or a classic one.';
 type GroupState = {tracked: boolean; kind: Exclude<TiktokGoalKind, undefined>; goal: string; observed: boolean};
 
+const upgraded = 'UPGRADED_SMART_PLUS';
 export async function tiktokTrackingGaps(ctx: GapContext): Promise<void> {
+  /**
+   * r25-gaps-dedupe (lead's live finding, 2026-12-03): the classic reads also list the ad groups and ads of Upgraded Smart+ campaigns (the
+   * ads as per-creative projections with a pixel of "0"), so each of them was judged twice and the classic ad read it wrongly. A Smart+
+   * campaign's entities are judged once, by the Smart+ levels. The campaign is known from the row's own `campaign_automation_type`
+   * (src/tiktok-manual-ad-identities.ts) or, when the row lacks it, from the campaign list (read once, only when needed).
+   */
+  let campaigns: Map<string, string> | undefined | null = null;
+  const automation = async (
+    row: JsonObject,
+    parentCampaign?: string | null,
+  ): Promise<'smart' | 'classic' | 'unknown'> => {
+    if (typeof row.campaign_automation_type === 'string')
+      return row.campaign_automation_type === upgraded ? 'smart' : 'classic';
+    const campaign = idOf(row.campaign_id) ?? parentCampaign;
+    if (!campaign) return 'classic';
+    if (campaigns === null) {
+      campaigns = undefined;
+      try {
+        const {rows, complete} = await list(
+          ctx,
+          'classic_campaigns',
+          'tiktok_campaign_get',
+          '/v1.3/campaign/get/',
+          500,
+        );
+        if (complete)
+          campaigns = new Map(rows.map(r => [idOf(r.campaign_id) ?? '', String(r.campaign_automation_type ?? '')]));
+      } catch (error) {
+        // The whole-read allowance and the fence end the read; any other failure leaves the rows unknown, never classic.
+        if (
+          !(error instanceof MirrorError) ||
+          error.code === 'REPORT_COLLECTION_LIMIT' ||
+          error.code === 'STATE_CHANGED'
+        )
+          throw error;
+      }
+    }
+    if (!campaigns) return 'unknown';
+    return campaigns.get(campaign) === upgraded ? 'smart' : 'classic';
+  };
+  let smartSkipped = 0;
   for (const f of families) {
-    const groups = new Map<string, GroupState>();
+    const groups = new Map<string, GroupState>(),
+      groupCampaign = new Map<string, string | null>(),
+      classic = f.name === 'classic';
     const groupLevel: LevelRead = await readLevel(ctx, f.name + '_ad_group', 'pixel_id, app_id', async () => {
       const {rows, complete} = await list(ctx, f.name + '_ad_groups', f.groupAction, f.groupPath, f.size);
       const entities: GapEntity[] = [];
@@ -159,6 +206,28 @@ export async function tiktokTrackingGaps(ctx: GapContext): Promise<void> {
         const id = idOf(g.adgroup_id),
           kind = tiktokGoalKind(g);
         if (!id) invalid('A TikTok ad group row has no exact ID.');
+        groupCampaign.set(id!, idOf(g.campaign_id));
+        const route = classic ? await automation(g) : 'classic';
+        if (route === 'smart') {
+          smartSkipped++;
+          continue;
+        }
+        if (route === 'unknown') {
+          entities.push(
+            entity(
+              f.name + '_ad_group',
+              g,
+              id,
+              idOf(g.campaign_id),
+              null,
+              'unknown',
+              null,
+              'campaign_automation_type',
+              UNKNOWN_ROUTE,
+            ),
+          );
+          continue;
+        }
         if (!kind) {
           skipped++;
           continue;
@@ -195,6 +264,17 @@ export async function tiktokTrackingGaps(ctx: GapContext): Promise<void> {
           parent = idOf(ad.adgroup_id),
           group = parent ? groups.get(parent) : undefined;
         if (!id) invalid('A TikTok ad row has no exact ID.');
+        const route = classic ? await automation(ad, groupCampaign.get(parent ?? '')) : 'classic';
+        if (route === 'smart') {
+          smartSkipped++;
+          continue;
+        }
+        if (route === 'unknown') {
+          entities.push(
+            entity(f.name + '_ad', ad, id, parent, null, 'unknown', null, 'campaign_automation_type', UNKNOWN_ROUTE),
+          );
+          continue;
+        }
         if (!group) {
           // An ad whose ad group was not read completely cannot be judged: it is unknown, never a gap and never tracked.
           if (groupLevel.state !== 'observed')
@@ -239,4 +319,7 @@ export async function tiktokTrackingGaps(ctx: GapContext): Promise<void> {
       return {rows: rows.length, entities, skipped: 0, complete};
     });
   }
+  ctx.summary.skipped_upgraded_smart_plus = smartSkipped;
+  ctx.summary.upgraded_smart_plus_note =
+    'Live ad groups and ads of Upgraded Smart+ campaigns are not judged by the classic levels; the smart_plus levels judge them once.';
 }
