@@ -14,7 +14,7 @@ keep a record of every change, on the website or through an AI assistant. Member
 
 - **Nothing changes without a review.** AMCP reads the account, shows exactly what would change and waits for
   approval.
-- **New campaigns start paused.** Turning one on is its own reviewed step.
+- **Guided recipes start paused.** An active create asks for the spend confirmation.
 - **Your limits apply.** Spending caps are checked before every change.
 - **Every change is checked afterwards.** An unclear outcome is reported, never sent twice.
 - **One switch stops everything:** **Workspace settings → Pause all writes**.
