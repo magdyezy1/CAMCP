@@ -56,7 +56,12 @@ import {snapAdCreativePrerequisites, snapAdLeadFormFollowUps} from './snapchat-a
 import {assertSnapCreativeReferences} from './snapchat-lead-forms.js';
 import {snapchatAffectedAdsDisclosure} from './snapchat-affected-ad-pages.js';
 import {snapchatAccountStateReads, snapchatStateReads} from './snapchat-state-reads.js';
-import {snapchatOmittedMoney, snapchatWriteImpact} from './snapchat-write-impact.js';
+import {
+  snapchatOmittedMoney,
+  snapchatUnchangedFields,
+  snapchatWithoutUnchanged,
+  snapchatWriteImpact,
+} from './snapchat-write-impact.js';
 import {snapchatClone} from './snapchat-campaign-clone.js';
 import {snapchatActivationGates, snapchatActivationSteps} from './snapchat-recipe-activation.js';
 import {snapchatPreflight} from './snapchat-preflight.js';
@@ -587,6 +592,8 @@ export const snapchatHooks: ProviderHooks = Object.freeze({
     operation: snapchatOperation,
     // The owner's spending policy (src/spend-policy.ts): the caps a campaign PUT clears by leaving them out.
     omittedMoney: snapchatOmittedMoney,
+    unchangedFields: snapchatUnchangedFields,
+    withoutUnchanged: snapchatWithoutUnchanged,
     // A refusal in a 200 answer whose every sub-request is ERROR with its reason applied nothing (r25-catalog-live-fixes, finding 2).
     rejectionIsNonApplied: snapchatRejectionIsNonApplied,
     // A lost create of a catalog, product feed or product set is looked up again by name (finding 3).

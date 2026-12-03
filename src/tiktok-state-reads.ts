@@ -104,17 +104,24 @@ function adUpdateIds(body: JsonObject, listed: unknown): unknown {
   const nested = creativeAdIds(body);
   if (!nested) return listed;
   if (listed === undefined) {
-    // The fields first: adding the flag would not help a body that changes one of the others.
+    // r25-restate-verbatim (theme A): a creative field outside the ten that an incremental update keeps is no longer refused here. The review
+    // restates every other creative field the ad holds from its live read (`tiktokAdUpdateImpact`), so the creative that is sent is whole. A key
+    // that is no field of a creative at all (a status, a parent, a CTA portfolio) is still refused, before any request: it is not an edit of the
+    // ad's creative, and nothing restates it.
     const offending = (body.creatives as unknown[]).flatMap((c, i) =>
       Object.keys(obj(c) ? c : {})
-        .filter(k => k !== 'ad_id' && !incrementalFields.includes(k))
+        .filter(k => k !== 'ad_id' && !incrementalFields.includes(k) && !tiktokCreativeFields.includes(k))
         .map(k => 'creatives[' + i + '].' + k),
     );
     if (offending.length)
       throw new MirrorError(
         'INVALID_ARGUMENT',
-        '{fields} cannot be changed in TikTok’s own shape: its incremental update (patch_update: true) keeps a field a creative leaves out only for ad_name, identity_id, identity_type, identity_authorized_bc_id, video_id, image_ids, music_id, tiktok_item_id, ad_text and ad_texts, and TikTok may overwrite every other field left out as null. AMCP does not restate fields for you, and does not check that a restatement is complete: change any other field in the earlier shape, a top-level ad_ids or ad_id beside creatives that restate every field of each ad. AMCP sends that body as written, shows in the review the fields its creatives leave out, and its result can be read back only as inconclusive, so read the ad again after the update. Nothing was sent.',
-        {field: offending[0], fields: offending, allowed: incrementalFields},
+        '{fields} are no creative fields of an ad in TikTok’s own shape of an ad update, which changes the ad’s creative only (its name, identity, media, text, call to action, landing page and tracking). AMCP restates the other creative fields the ad holds from its live read, and sends no other key. Nothing was sent.',
+        {
+          field: offending[0],
+          fields: offending,
+          allowed: [...incrementalFields, ...tiktokCreativeFields.filter(k => !incrementalFields.includes(k))],
+        },
         400,
         false,
         {fields: offending.slice(0, 5).join(', ') + (offending.length > 5 ? ' …' : '')},
@@ -243,6 +250,30 @@ const held = (v: unknown): boolean =>
  * listed. Undefined when no creative leaves such a field out.
  * UNVERIFIED: that the field list of the "Update manual ads" page is the create page's, which tiktokCreativeFields follows.
  */
+/** The creative fields `/v1.3/ad/update/` takes (its field list in generated/registry.json) that the create page's list (`tiktokCreativeFields`) lacks. */
+const adUpdateOnly = [
+  'item_group_ids',
+  'vertical_video_strategy',
+  'promotional_music_disabled',
+  'item_duet_status',
+  'item_stitch_status',
+  'shopping_ads_video_package_id',
+  'shopping_ads_deeplink_type',
+  'shopping_ads_fallback_type',
+  'instant_product_page_used',
+  'page_image_index',
+  'vast_moat_enabled',
+  'video_view_tracking_url',
+];
+/** Of those, the ones AMCP restates (review S3-4: `vast_moat_enabled`); a held one outside this list refuses the edit, naming it. */
+const restatedBeyondCreative = ['vast_moat_enabled'];
+/** Fields of a creative that exclude each other: a new value of one makes the read's value of the other no longer the creative's. */
+const exclusivePairs: readonly (readonly [string, string])[] = [
+  ['call_to_action', 'call_to_action_id'],
+  ['video_id', 'image_ids'],
+  ['landing_page_url', 'page_id'],
+  ['ad_text', 'ad_texts'],
+];
 export function tiktokAdUpdateImpact(plan: CompiledRequest, state: unknown[]): JsonObject | undefined {
   if (plan.gateway !== 'tiktok_native_action' || plan.method !== 'POST' || plan.path !== adUpdatePath) return undefined;
   const body = object(plan.body),
@@ -250,7 +281,9 @@ export function tiktokAdUpdateImpact(plan: CompiledRequest, state: unknown[]): J
     listed = Array.isArray(body.ad_ids) ? body.ad_ids : body.ad_id ? [body.ad_id] : [],
     incremental = body.patch_update === true,
     rows = adRows(state),
-    omitted: JsonObject[] = [];
+    omitted: JsonObject[] = [],
+    // r25-restate-verbatim (theme A): the creatives as sent, each with the fields its ad holds restated at their read values.
+    filled: unknown[] = [...creatives];
   creatives.forEach((creative: unknown, i: number) => {
     if (!obj(creative)) return;
     const named = creative.ad_id ?? (listed.length === creatives.length ? listed[i] : undefined),
@@ -259,20 +292,58 @@ export function tiktokAdUpdateImpact(plan: CompiledRequest, state: unknown[]): J
     // A creative that changes only the ten fields in incremental mode keeps every field it leaves out.
     if (!row || (incremental && Object.keys(creative).every(k => k === 'ad_id' || incrementalFields.includes(k))))
       return;
-    const fields = tiktokCreativeFields.filter(
-      k => !Object.hasOwn(creative, k) && held(row[k]) && !(incremental && incrementalFields.includes(k)),
+    // A field the ad holds that is neither a creative field nor one of the row's own (a status, an identifier, a time) cannot be restated, and a full update
+    // could null it: refused, naming it (review S3-4), as Snapchat and Criteo refuse what they cannot restate.
+    // Only a field `/v1.3/ad/update/` itself takes counts: a response-only field of the row (is_aco, a status, a time) cannot be overwritten by the update.
+    const unknown = Object.keys(row).filter(
+      k =>
+        held(row[k]) &&
+        adUpdateOnly.includes(k) &&
+        !tiktokCreativeFields.includes(k) &&
+        !restatedBeyondCreative.includes(k),
     );
-    if (fields.length) omitted.push({creative: i, ad_id: id!, fields});
+    if (unknown.length)
+      throw new MirrorError(
+        'INVALID_ARGUMENT',
+        'Ad {ad_id} holds fields that an ad update cannot restate ({fields}), and TikTok may overwrite a field a creative leaves out as null. Nothing was sent.',
+        {
+          field: 'creatives[' + i + ']',
+          ad_id: id,
+          fields: unknown.map(k => (/^[a-z][a-z0-9_]{0,63}$/.test(k) ? k : 'a field')),
+        },
+        400,
+        false,
+        {ad_id: id!, fields: unknown.map(k => (/^[a-z][a-z0-9_]{0,63}$/.test(k) ? k : 'a field')).join(', ')},
+      );
+    // A field whose partner the caller names is not restated beside it: the portfolio CTA next to a new call to action, old images next to a new video.
+    const excluded = new Set(
+      exclusivePairs.flatMap(([a, b]) => [Object.hasOwn(creative, a) ? b : '', Object.hasOwn(creative, b) ? a : '']),
+    );
+    const fields = [...tiktokCreativeFields, ...restatedBeyondCreative].filter(
+      k =>
+        !Object.hasOwn(creative, k) &&
+        !excluded.has(k) &&
+        held(row[k]) &&
+        !(incremental && incrementalFields.includes(k)),
+    );
+    if (fields.length) {
+      omitted.push({creative: i, ad_id: id!, fields});
+      filled[i] = {...creative, ...Object.fromEntries(fields.map(k => [k, row[k]]))};
+    }
   });
   if (!omitted.length) return undefined;
+  // The request that is sent holds them (replaced, not changed: the caller's own arguments stay as sent), before the review is fingerprinted.
+  plan.body = {...body, creatives: filled};
+  // The partners match the spend words and move no money; they are exempt only when they are the read's own, i.e. no creative of the caller names one.
+  if (!creatives.some(c => obj(c) && Object.keys(c).some(k => /postbid_partner$/.test(k)))) plan.readRestated = true;
   return {
     provider: 'tiktok',
     effect:
-      'TikTok may set the fields an ad update leaves out to null: only an incremental update (patch_update: true) keeps them, and only for ad_name, identity_id, identity_type, identity_authorized_bc_id, video_id, image_ids, music_id, tiktok_item_id, ad_text and ad_texts. AMCP sends this request exactly as written and does not check that its creatives restate every field of an ad; omitted_fields lists, for each creative, the fields its ad holds now that the creative leaves out.',
-    omitted_fields: omitted,
+      'TikTok may set the fields an ad update leaves out to null: only an incremental update (patch_update: true) keeps them, and only for ad_name, identity_id, identity_type, identity_authorized_bc_id, video_id, image_ids, music_id, tiktok_item_id, ad_text and ad_texts. So AMCP restates every other creative field the ad holds, at the value its live read returned (restated_unchanged lists them for each creative), and sends the whole creative. The read-back of this shape is inconclusive.',
+    restated_unchanged: omitted,
     source: 'https://business-api.tiktok.com/portal/docs/update-ads/v1.3',
     recovery:
-      'Restate in each creative the fields to keep, or change only those ten fields in TikTok’s own shape (patch_update: true). The read-back of this shape is inconclusive, so read the ads again after the update.',
+      'Read the ads again after the update. UNVERIFIED: that the field list of the update page is the create page’s, which the restated fields follow.',
   };
 }
 /**

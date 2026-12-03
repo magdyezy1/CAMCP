@@ -73,7 +73,7 @@ const squadIdentity = [
   'skadnetwork_properties',
   'campaign_budget_optimization_properties',
 ];
-const campaignFields = [
+export const campaignFields = [
   'id',
   'ad_account_id',
   'name',
@@ -140,8 +140,13 @@ const notReplacedByPut = new Set([
   'auto_bid',
   'target_bid',
   'separated_types',
+  // A campaign's `pacing_properties_version` (a number, 0 on every campaign of a live read, 2026-12-03): Snapchat's Campaigns page
+  // (https://developers.snap.com/marketing-api/Ads-API/campaigns, read 2026-12-03) shows it in the responses of its reads and of the PUT, and in no
+  // list of attributes a request sets, so it is the server's own version counter and a PUT need not carry it.
+  'pacing_properties_version',
 ]);
-const metadata = (field: string) => notReplacedByPut.has(field) || isReviewVolatile(snapchatReviewVolatile, field);
+export const metadata = (field: string) =>
+  notReplacedByPut.has(field) || isReviewVolatile(snapchatReviewVolatile, field);
 const fail: StateFlaggedRefusal = familyStateErrors('INVALID_SNAPCHAT_UPDATE', 'SNAPCHAT_UPDATE_STATE_UNVERIFIED');
 const fields = (k: Kind) =>
   k.collection === 'ads' ? [...adIdentity, ...adMutable] : [...squadIdentity, ...squadMutable];
@@ -297,16 +302,21 @@ export function assertSnapUpdate(p: CompiledRequest) {
       if (Object.keys(row).some(f => !fields(k).includes(f)))
         fail('PUT must contain only qualified native configuration fields, without provider telemetry.');
       const parent = k.collection === 'ads' ? 'ad_squad_id' : 'campaign_id';
+      // r25-restate-verbatim (theme A): a field the PUT leaves out is restated from the review's live read (`restatedPut`), so none is required
+      // here; one that is named must still be the exact parent, a text type and a valid creative.
       if (
-        row[parent] !== k.parentId ||
-        row.name === undefined ||
-        row.status === undefined ||
-        typeof row.type !== 'string' ||
-        (k.collection === 'ads' && !isId(row.creative_id))
+        (row[parent] !== undefined && row[parent] !== k.parentId) ||
+        (row.type !== undefined && typeof row.type !== 'string') ||
+        (k.collection === 'ads' && row.creative_id !== undefined && !isId(row.creative_id))
       )
-        fail('Preserve IDs, exact parent, immutable type and explicit name/status in the complete PUT.');
-      for (const field of mutable(k))
-        if (row[field] !== undefined && !preserved.includes(field)) value(field, row[field]);
+        fail(
+          'Name the exact parent, keep the immutable type and a valid creative; every other field is restated from the live read.',
+        );
+      // A request the review has filled (`readRestated`) holds read values that are not typed again here (a squad that reads no lifetime budget reads null,
+      // a bid of 0): what the caller named was judged at prepare, before the fill, and the stored body cannot change after it.
+      if (!p.readRestated)
+        for (const field of mutable(k))
+          if (row[field] !== undefined && !preserved.includes(field)) value(field, row[field]);
     }
 }
 /**
@@ -595,8 +605,59 @@ export async function readSnapUpdateState(p: CompiledRequest, send: Send, valida
     states.push(state);
   }
   if (stable(states[0]) !== stable(states[1])) fail('Configuration changed during the complete snapshot.', true);
-  if (validateChange) apply(p, states[0]!, true);
+  if (validateChange) {
+    // The PUT becomes the complete one that is sent: every field the read returned and the caller left out is restated, verbatim (theme A).
+    if (p.method === 'PUT') {
+      p.body = restatedPut(p, k, states[0]!);
+      p.readRestated = true;
+    }
+    apply(p, states[0]!, true);
+  }
   return [states[0]!];
+}
+/**
+ * The records of a PUT with every field of the live read the caller left out put back at its read value (r25-restate-verbatim, theme A; owner
+ * 2026-12-02: "do not fix just the issue"): the PUT replaces the record, so a field it omits could be reset, and AMCP no longer asks the caller to
+ * restate it. Only keys the read returned are filled (`state.targets` holds exactly those, without Snapchat's telemetry), so no value is guessed.
+ * The body is replaced, not changed: the caller's own arguments stay as sent. The review's state hash covers what was read, so a field that changed
+ * since is a refusal, as for every Snapchat edit.
+ */
+function restatedPut(p: CompiledRequest, k: Kind, state: JsonObject): JsonObject {
+  return {
+    ...(p.body as JsonObject),
+    [k.collection]: changes(p, k).map(row => {
+      const old = Object.hasOwn(state.targets, row.id) ? state.targets[row.id] : undefined;
+      return object(old)
+        ? {...Object.fromEntries(Object.entries(old).filter(([key]) => !Object.hasOwn(row, key))), ...row}
+        : row;
+    }),
+  };
+}
+/**
+ * What a PUT changes, per target: each field that differs, before and after, and each field that stays, with its value (`unchanged`), whether the
+ * caller named it or AMCP restated it from the read (r25-restate-verbatim). Undefined for a PATCH, whose operations are the change.
+ */
+function putChanges(p: CompiledRequest, state: unknown): JsonObject | undefined {
+  const k = snapUpdateKind(p),
+    before = Array.isArray(state) ? state[0] : undefined;
+  if (!k || p.method !== 'PUT' || !object(before) || !object(before.targets)) return undefined;
+  const targets: JsonObject = {};
+  for (const row of changes(p, k)) {
+    const old = Object.hasOwn(before.targets, row.id) ? before.targets[row.id] : undefined;
+    if (!object(old)) continue;
+    const changed: JsonObject = {},
+      unchanged: JsonObject = {};
+    for (const [field, value] of Object.entries(row)) {
+      if (stable(value ?? null) === stable(old[field] ?? null)) unchanged[field] = value;
+      else changed[field] = {before: old[field] ?? null, after: value};
+    }
+    targets[row.id] = {changed, unchanged};
+  }
+  return {
+    changes: targets,
+    restated_meaning:
+      'Fields under unchanged are the resource’s own, at the values its live read returned: the PUT replaces the record, so AMCP sends every field the caller left out, and the read-back compares each one.',
+  };
 }
 export function snapUpdateActivates(p: CompiledRequest, before: unknown): boolean | undefined {
   if (!snapUpdateKind(p)) return;
@@ -700,7 +761,7 @@ export const snapUpdateImpact = {
   effect:
     'Edits existing ads or auction ad squads under the exact reviewed parent. Status, bidding, dates and budget changes may affect current delivery immediately.',
   limits:
-    '1–25 complete PUT records or one target with 1–25 top-level PATCH operations. Requires explicit AUCTION and ad-squad budget ownership; reserved/Smart Budgets need separate contracts. Targeting changes alone, as one replace /targeting PATCH of the ad squad. Pixel/app identities, placement and scheduling structures may be preserved in PUT but need separate dependency contracts to change. Tracking URLs remain subject to provider-approved domains. No automatic field merging or array-index patching.',
+    '1–25 PUT records or one target with 1–25 top-level PATCH operations. Requires explicit AUCTION and ad-squad budget ownership; reserved/Smart Budgets need separate contracts. Targeting changes alone, as one replace /targeting PATCH of the ad squad. Pixel/app identities, placement and scheduling structures may be preserved in PUT but need separate dependency contracts to change. Tracking URLs remain subject to provider-approved domains. A PUT is restated from the live read: every field it leaves out is sent back at its read value (shown as unchanged), and no value is guessed. No array-index patching.',
   recovery:
     'Re-use the original review/key after a lost client response. A partial or uncertain provider result never permits resubmission. Read-back checks the parent chain and requested configuration, not editorial approval, impressions or delivery.',
 };
@@ -735,7 +796,8 @@ export const snapUpdateFamily: ReviewedFamily = defineFamily({
     ).read;
     return snapTargetingKind(plan) ? readSnapTargetingState(plan, read) : readSnapUpdateState(plan, read);
   },
-  impact: (plan, state) => (snapTargetingKind(plan) ? snapTargetingImpact(plan, state) : snapUpdateImpact),
+  impact: (plan, state) =>
+    snapTargetingKind(plan) ? snapTargetingImpact(plan, state) : {...snapUpdateImpact, ...putChanges(plan, state)},
   outcome: snapUpdateOutcome,
   verify: (plan, v) => {
     const read = v.guarded('Snapchat verification must remain read-only.', {

@@ -61,14 +61,18 @@ test('an Instant Form lead ad edit sets its pixel: the pixel and the ad group ar
     const impact = p.data.creative_impact;
     assert.equal(impact.may_affect_serving, false, 'a pixel changes measurement, not spend');
     assert.deepEqual(impact.tracking_pixel, {pixel_id: '7001', name: 'Site pixel', owned: true});
+    // r25-restate-verbatim: the ad's other tracking settings (the partner it reads) are restated beside the pixel the edit names.
     assert.deepEqual(impact.changes.ad_configuration.tracking_info, {
       before: {brand_safety_postbid_partner: 'UNSET', tracking_pixel_id: '0'},
-      after: {tracking_pixel_id: '7001'},
+      after: {brand_safety_postbid_partner: 'UNSET', tracking_pixel_id: '7001'},
     });
     const x = await f.execute(p.data.review_id);
     assert.equal(x.success, true, JSON.stringify(x));
     assert.equal(f.writes.length, 1);
-    assert.deepEqual(f.writes[0].ad_configuration.tracking_info, {tracking_pixel_id: '7001'});
+    assert.deepEqual(f.writes[0].ad_configuration.tracking_info, {
+      brand_safety_postbid_partner: 'UNSET',
+      tracking_pixel_id: '7001',
+    });
     // TikTok returns more keys of tracking_info than were sent: the read-back is compared on the keys that were sent.
     f.behaviour.extras = {viewability_postbid_partner: 'UNSET', tracking_message_event_set_id: '0'};
     const v = await f.verify(p.data.review_id);
@@ -159,11 +163,11 @@ test('a pixel the list does not return is STATE_TARGET_MISMATCH, an unbound one 
   }
 });
 
-test('every tracking_info key but the pixel is refused with its own field, before any request; so is a pixel that is no ID', async () => {
+test('an edit takes the nine tracking_info keys of TikTok’s update page and refuses any other with its own field; a create still takes only the pixel; a pixel that is no ID is refused', async () => {
   const f = editsFixture();
   try {
-    // The nine keys of TikTok's update page (and the two more of its create page): none of them is qualified.
-    const unqualified = {
+    // The nine keys of TikTok's update page (and the two more of its create page): a create qualifies none of them but the pixel.
+    const listed = {
       viewability_postbid_partner: 'DOUBLE_VERIFY',
       viewability_vast_url: 'https://track.example.test/v.xml',
       brand_safety_postbid_partner: 'IAS',
@@ -171,19 +175,23 @@ test('every tracking_info key but the pixel is refused with its own field, befor
       impression_tracking_url: 'https://track.example.test/i',
       click_tracking_url: 'https://track.example.test/c',
       tracking_app_id: '5000',
-      // tracking_offline_event_set_ids is an app ad's key now (r25-tracking-gaps item 4): its ad group's kind judges it (tests/tracking-gaps.test.mjs).
-      // tracking_message_event_set_id is an Instant Messaging ad's key (r25-m4b-smartlead): a create names it, and the ad group's kind judges it
-      // (tests/tiktok-smart-plus-lead-destinations.test.mjs); an edit refuses it, as below.
-      app_tracking_info_list: [{app_type: 'APP_ANDROID', app_id: '5000'}],
-      surprise: 'x',
+      tracking_offline_event_set_ids: ['6000'],
     };
-    for (const [name, value] of Object.entries(unqualified)) {
-      const r = await f.prepare(pixelEdit('5200', '7001', tracking({[name]: value, tracking_pixel_id: '7001'})));
-      assertRefused(r, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
-      assert.equal(r.error.details.field, 'ad_configuration.tracking_info.' + name, name);
+    // tracking_message_event_set_id is an Instant Messaging ad's key (r25-m4b-smartlead): a create names it, and the ad group's kind judges it
+    // (tests/tiktok-smart-plus-lead-destinations.test.mjs). app_tracking_info_list and a surprise are on no page of the update.
+    const unlisted = {app_tracking_info_list: [{app_type: 'APP_ANDROID', app_id: '5000'}], surprise: 'x'};
+    // The offline event sets of an app ad (r25-tracking-gaps item 4) are judged by the ad group's kind, so that create is refused after the state reads.
+    let kindReads = 0;
+    for (const [name, value] of Object.entries({...listed, ...unlisted})) {
       const created = await f.prepare(lead({}, tracking({[name]: value})), {}, create);
       assertRefused(created, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
       assert.equal(created.error.details.field, 'ad_configuration.tracking_info.' + name, name);
+      if (name === 'tracking_offline_event_set_ids') kindReads = f.requests.length;
+    }
+    for (const [name, value] of Object.entries(unlisted)) {
+      const r = await f.prepare(pixelEdit('5200', '7001', tracking({[name]: value, tracking_pixel_id: '7001'})));
+      assertRefused(r, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
+      assert.equal(r.error.details.field, 'ad_configuration.tracking_info.' + name, name);
     }
     for (const [name, info, expected] of [
       ['a list', ['7001'], 'ad_configuration.tracking_info'],
@@ -200,13 +208,41 @@ test('every tracking_info key but the pixel is refused with its own field, befor
       assertRefused(r, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
       assert.equal(r.error.details.field, expected, name);
     }
-    assert.equal(f.requests.length, 0, 'every one was refused before any request');
+    assert.equal(f.requests.length, kindReads, 'every one but the offline sets was refused before any request');
     // TikTok's read-back default of the partner, and "0", are accepted, so that a configuration copied from a read passes.
     const copied = await f.prepare({
       smart_plus_ad_id: '5200',
       ad_configuration: config(tracking({brand_safety_postbid_partner: 'UNSET', tracking_pixel_id: '0'})),
     });
     assert.equal(copied.success, true, JSON.stringify(copied.error ?? copied.data).slice(0, 400));
+    // The shape takes the nine keys of the update page, but a change of one is judged by what AMCP qualifies (review S1-1): the four tracking URLs
+    // (HTTPS, no credentials) and a partner at UNSET are; the other keys are refused as not qualified, naming the key.
+    const urls = {
+      viewability_vast_url: listed.viewability_vast_url,
+      brand_safety_vast_url: listed.brand_safety_vast_url,
+      impression_tracking_url: listed.impression_tracking_url,
+      click_tracking_url: listed.click_tracking_url,
+    };
+    const named = await f.prepared(
+      pixelEdit('5200', '7001', tracking({...urls, viewability_postbid_partner: 'UNSET', tracking_pixel_id: '7001'})),
+    );
+    assert.equal((await f.execute(named.data.review_id)).success, true);
+    assert.deepEqual(f.writes[0].ad_configuration.tracking_info, {
+      ...urls,
+      viewability_postbid_partner: 'UNSET',
+      brand_safety_postbid_partner: 'UNSET',
+      tracking_pixel_id: '7001',
+    });
+    for (const key of [
+      'viewability_postbid_partner',
+      'brand_safety_postbid_partner',
+      'tracking_app_id',
+      'tracking_offline_event_set_ids',
+    ]) {
+      const r = await f.prepare(pixelEdit('5200', '7001', tracking({[key]: listed[key], tracking_pixel_id: '7001'})));
+      assertRefused(r, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length - 1});
+      assert.equal(r.error.details.field, 'ad_configuration.tracking_info.' + key, key);
+    }
   } finally {
     f.store.close();
   }
@@ -264,20 +300,27 @@ test('a website ad takes no pixel of its own at creation: the pixel is its ad gr
   }
 });
 
-test('an edit never drops the pixel an ad has: refused at review, and again at execution when the pixel appeared after it', async () => {
+test('an edit never drops the pixel an ad has: it is restated from the read, naming "0" is refused, and at execution a pixel that appeared after the review is refused', async () => {
   const f = editsFixture();
   try {
     f.ads[5200].ad_configuration.tracking_info.tracking_pixel_id = '7001';
-    const dropped = await f.prepare({smart_plus_ad_id: '5200', ad_configuration: config()});
-    assertRefused(dropped, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
-    assert.equal(dropped.error.details.field, 'ad_configuration.tracking_info');
-    assert.match(dropped.error.message, /^Restate tracking_info: ad 5200 has a tracking pixel/);
-    // Naming no pixel, or "0", would clear it as well; naming a pixel (the same or another) is an edit of it.
-    for (const info of [{}, {tracking_pixel_id: '0'}, {brand_safety_postbid_partner: 'UNSET'}]) {
-      const r = await f.prepare({smart_plus_ad_id: '5200', ad_configuration: config(tracking(info))});
-      assertRefused(r, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
-      assert.equal(r.error.details.field, 'ad_configuration.tracking_info', JSON.stringify(info));
+    // r25-restate-verbatim: an edit that leaves the pixel out is no longer refused ("Restate tracking_info"): the pixel the ad holds is restated.
+    const kept = await f.prepared({smart_plus_ad_id: '5200', ad_configuration: config()});
+    assert.equal(kept.data.request.body.ad_configuration.tracking_info.tracking_pixel_id, '7001');
+    assert.equal(kept.data.creative_impact.tracking_pixel.pixel_id, '7001');
+    assert.equal(kept.data.creative_impact.changes.ad_configuration.tracking_info.unchanged, true);
+    // Naming no pixel in tracking_info, or the brand partner alone, is restated the same way; naming "0" would clear it, which is refused.
+    for (const info of [{}, {brand_safety_postbid_partner: 'UNSET'}]) {
+      const r = await f.prepared({smart_plus_ad_id: '5200', ad_configuration: config(tracking(info))});
+      assert.equal(r.data.request.body.ad_configuration.tracking_info.tracking_pixel_id, '7001', JSON.stringify(info));
     }
+    const cleared = await f.prepare({
+      smart_plus_ad_id: '5200',
+      ad_configuration: config(tracking({tracking_pixel_id: '0'})),
+    });
+    assertRefused(cleared, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
+    assert.equal(cleared.error.details.field, 'ad_configuration.tracking_info');
+    assert.match(cleared.error.message, /would clear it/);
     assert.equal((await f.prepare(pixelEdit('5200', '7001'))).success, true);
     assert.equal((await f.prepare(pixelEdit('5200', '7002'))).success, true);
     // "0" reads as no pixel: an ad with none may restate its configuration without tracking_info, or with "0".
@@ -336,8 +379,9 @@ test('property: no edit AMCP sends lacks a pixel the ad has, whether TikTok merg
           f.store.close();
         }
       }
-  // Every edit of an ad with a pixel that leaves it out is refused (2 worlds x 2 pixels x 4 edits); the other 32 are sent.
-  assert.deepEqual([refused, sent], [16, 32]);
+  // r25-restate-verbatim: an edit that leaves the pixel out is restated from the read and sent with it; only an edit that names "0" for an ad that holds a
+  // pixel is refused (2 worlds x 2 pixels x 1 edit); the other 44 are sent.
+  assert.deepEqual([refused, sent], [4, 44]);
 });
 
 test('"none" reads the same however TikTok writes it: restating "0" verifies when the read-back says null or 0, and a pixel read as a number is the pixel sent', async () => {
@@ -486,7 +530,7 @@ const over = (plan, path, value) => {
   return {...plan, body};
 };
 
-test('S3-6: the exemption from the spend field-name match is for brand_safety_postbid_partner alone: any other budget, bid or spend name in the plan still asks', () => {
+test('S3-6: the exemption from the spend field-name match is for the two postbid partner keys alone: any other budget, bid or spend name in the plan still asks', () => {
   const plan = spendPlan({
     smart_plus_ad_id: '5200',
     ad_configuration: config(tracking({brand_safety_postbid_partner: 'UNSET', tracking_pixel_id: '7001'})),
@@ -499,15 +543,22 @@ test('S3-6: the exemption from the spend field-name match is for brand_safety_po
     ['a budget at the top', over(plan, ['budget'], 100)],
     ['a budget in the configuration', over(plan, ['ad_configuration', 'daily_budget'], 100)],
     ['a spend name', over(plan, ['ad_configuration', 'spend_limit'], 100)],
-    [
-      'a bid beside the partner',
-      over(plan, ['ad_configuration', 'tracking_info', 'viewability_postbid_partner'], 'IAS'),
-    ],
   ]) {
     const refusal = spendConfirmationError(synthetic);
     assert.ok(refusal, name + ' asks for the confirmation');
     assertRefused(refusal, 'SPEND_CONFIRMATION_REQUIRED', {message: /spend_change_confirmed/});
   }
+  // Review S2-1: a partner a caller sets to anything but UNSET is a paid third-party service, not "no bid": it asks (the inverted case of the earlier test).
+  const bidBesidePartner = over(plan, ['ad_configuration', 'tracking_info', 'viewability_postbid_partner'], 'IAS');
+  assertRefused(spendConfirmationError(bidBesidePartner), 'SPEND_CONFIRMATION_REQUIRED', {
+    message: /spend_change_confirmed/,
+  });
+  // At UNSET the second partner key is exempt as the first; and once the review has filled the request from its read, a partner is the read's own.
+  assert.equal(
+    spendConfirmationError(over(plan, ['ad_configuration', 'tracking_info', 'viewability_postbid_partner'], 'UNSET')),
+    undefined,
+  );
+  assert.equal(spendConfirmationError({...bidBesidePartner, readRestated: true}), undefined);
   // A plan that carries no partner is judged by the whole rule, as for every family: a rename asks for nothing, a name or an active status asks.
   const plain = spendPlan({smart_plus_ad_id: '5200', ad_name: 'Renamed'});
   assert.equal(spendConfirmationError(plain), undefined);
@@ -613,12 +664,13 @@ test('a website ad that already holds a pixel stays editable: restating the pixe
   try {
     // A pixel attached in TikTok's UI: 7002, which is not its ad group's (the group 300 has 7001).
     f.ads[5101].ad_configuration.tracking_info.tracking_pixel_id = '7002';
-    const left = await f.prepare({
+    // r25-restate-verbatim: leaving it out is no longer refused ("could clear it"): the pixel it holds is restated, and the review says so.
+    const left = await f.prepared({
       smart_plus_ad_id: '5101',
       ad_configuration: config({utm_params: [{key: 'utm_source', value: 'tiktok'}]}),
     });
-    assertRefused(left, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
-    assert.match(left.error.message, /could clear it/);
+    assert.equal(left.data.request.body.ad_configuration.tracking_info.tracking_pixel_id, '7002');
+    assert.equal(left.data.creative_impact.tracking_pixel.restated_unchanged, true);
     // Another pixel, even its ad group's own, is a pixel edit of a website ad.
     const other = await f.prepare(websiteEdit('5101', '7001'));
     assertRefused(other, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
@@ -636,7 +688,10 @@ test('a website ad that already holds a pixel stays editable: restating the pixe
     const x = await f.execute(p.data.review_id);
     assert.equal(x.success, true, JSON.stringify(x));
     assert.equal(f.writes.length, 1);
-    assert.deepEqual(f.writes[0].ad_configuration.tracking_info, {tracking_pixel_id: '7002'});
+    assert.deepEqual(f.writes[0].ad_configuration.tracking_info, {
+      brand_safety_postbid_partner: 'UNSET',
+      tracking_pixel_id: '7002',
+    });
     const v = await f.verify(p.data.review_id);
     assert.equal(v.data.status, 'verified', JSON.stringify(v));
     assert.equal(f.ads[5101].ad_configuration.tracking_info.tracking_pixel_id, '7002');
@@ -993,14 +1048,22 @@ test('an ad as TikTok returns a UI-made one: the null entries of its list are dr
   try {
     // 5400 reads no creative_auto_add_toggle and a list padded with null, and carries catalog_creative_toggle false, its documented default
     // (S3-8: "Create an Upgraded Smart+ Ad", read 2026-11-21), which is let go: only the switch the read leaves out is refused.
+    // r25-restate-verbatim (finding 4 of the plan): a switch the read does not return is left out, never guessed and never demanded: the patch is
+    // merged without it and handed back.
     const missing = await f.prepare({
       smart_plus_ad_id: '5400',
       ad_configuration_patch: {call_to_action_id: '700'},
     });
     assertRefused(missing, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
-    assert.equal(missing.error.details.violations, undefined, 'one rule, one sentence');
-    assert.equal(missing.error.details.field, 'ad_configuration_patch.creative_auto_add_toggle');
-    assert.match(missing.error.message, /reads no creative_auto_add_toggle/);
+    assert.equal(missing.error.details.field, patchField);
+    assert.deepEqual(missing.error.details.fix[0].value, {
+      call_to_action_id: '700',
+      creative_auto_enhancement_strategy_list: ['VIDEO_QUALITY'],
+      utm_params: [{key: 'utm_source', value: 'tiktok'}],
+      tracking_info: {brand_safety_postbid_partner: 'UNSET', tracking_pixel_id: '0'},
+      product_specific_type: 'UNSET',
+      dark_post_status: 'ON',
+    });
     // Named by the patch, it is merged, and the list loses its null entries.
     const named = await f.prepare({
       smart_plus_ad_id: '5400',
@@ -1057,39 +1120,45 @@ test('S3-2: a list TikTok pads with null verifies against the list that was sent
   }
 });
 
-test('a key of the read that the merge cannot restate refuses the patch, naming it: a value other than the default, an unknown key with a value, and every empty one is let go', async () => {
-  const cases = [
-    ['product_specific_type ALL', c => (c.product_specific_type = 'ALL'), 'ad_configuration.product_specific_type'],
-    ['dark_post_status OFF', c => (c.dark_post_status = 'OFF'), 'ad_configuration.dark_post_status'],
+test('a key of the read that the update page lists is merged by the patch at its read value, one it does not list is left out, and every empty one is let go', async () => {
+  const listed = [
+    ['product_specific_type ALL', c => (c.product_specific_type = 'ALL'), v => v.product_specific_type, 'ALL'],
     [
       'a viewability partner',
       c => (c.tracking_info.viewability_postbid_partner = 'DOUBLE_VERIFY'),
-      'ad_configuration.tracking_info.viewability_postbid_partner',
+      v => v.tracking_info.viewability_postbid_partner,
+      'DOUBLE_VERIFY',
     ],
     [
       'a tracking URL',
       c => (c.tracking_info.click_tracking_url = 'https://track.example.test/c'),
-      'ad_configuration.tracking_info.click_tracking_url',
+      v => v.tracking_info.click_tracking_url,
+      'https://track.example.test/c',
     ],
-    ['an end card call to action', c => (c.end_card_cta = {type: 'CUSTOM'}), 'ad_configuration.end_card_cta'],
-    // S3-8: only a catalog toggle that is on; false is its documented default.
-    [
-      'catalog_creative_toggle true',
-      c => (c.catalog_creative_toggle = true),
-      'ad_configuration.catalog_creative_toggle',
-    ],
+    ['an end card call to action', c => (c.end_card_cta = {type: 'CUSTOM'}), v => v.end_card_cta, {type: 'CUSTOM'}],
+    // S3-8: a catalog toggle that is on is restated; false is its documented default and is let go.
+    ['catalog_creative_toggle true', c => (c.catalog_creative_toggle = true), v => v.catalog_creative_toggle, true],
   ];
-  for (const [name, change, expected] of cases) {
+  for (const [name, change, get, value] of listed) {
     const f = editsFixture();
     try {
       change(f.ads[5101].ad_configuration);
-      const r = await f.prepare(merge({tracking_info: {tracking_pixel_id: '7001'}}));
-      assertRefused(r, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
-      assert.equal(r.error.details.field, expected, name);
-      assert.equal(r.error.details.fix, undefined, name + ': nothing to send is handed back');
+      const r = await f.prepare(merge({creative_auto_add_toggle: true}));
+      assert.equal(r.error.details.field, patchField, name);
+      assert.deepEqual(get(r.error.details.fix[0].value), value, name + ': the merged configuration carries it');
     } finally {
       f.store.close();
     }
+  }
+  // A key the page does not list is not carried into the merged configuration (and does not block the patch).
+  const g = editsFixture();
+  try {
+    g.ads[5101].ad_configuration.auto_add_rule = {enabled: true};
+    const r = await g.prepare(merge({creative_auto_add_toggle: true}));
+    assert.equal(r.error.details.field, patchField);
+    assert.equal(Object.hasOwn(r.error.details.fix[0].value, 'auto_add_rule'), false);
+  } finally {
+    g.store.close();
   }
   // Keys that read as not set are let go: nothing is lost by a configuration that leaves them out. A catalog toggle that reads false
   // is not set either (S3-8): it is TikTok's default, and it is valid only with a catalog campaign, so it is not carried.
@@ -1109,7 +1178,18 @@ test('a key of the read that the merge cannot restate refuses the patch, naming 
     });
     const r = await f.prepare(merge({creative_auto_add_toggle: true}));
     assert.equal(r.error.details.field, patchField, JSON.stringify(r.error).slice(0, 400));
-    assert.deepEqual(r.error.details.fix[0].value, as5101({creative_auto_add_toggle: true}));
+    // The viewability partner reads UNSET, which is a value and is restated; the empty URL is let go.
+    assert.deepEqual(
+      r.error.details.fix[0].value,
+      as5101({
+        creative_auto_add_toggle: true,
+        tracking_info: {
+          brand_safety_postbid_partner: 'UNSET',
+          tracking_pixel_id: '0',
+          viewability_postbid_partner: 'UNSET',
+        },
+      }),
+    );
   } finally {
     f.store.close();
   }
@@ -1197,16 +1277,16 @@ test('a malformed patch, and a patch beside ad_configuration, are refused before
       ['null', merge(null), patchField],
       ['an unknown key', merge({surprise: 1}), 'ad_configuration_patch.surprise'],
       [
-        'an unqualified tracking key',
-        merge({tracking_info: {tracking_app_id: '5000'}}),
-        'ad_configuration_patch.tracking_info.tracking_app_id',
+        'a tracking key the page does not list',
+        merge({tracking_info: {surprise: '5000'}}),
+        'ad_configuration_patch.tracking_info.surprise',
       ],
       [
         'a pixel that is no ID',
         merge({tracking_info: {tracking_pixel_id: 'C7001'}}),
         'ad_configuration_patch.tracking_info.tracking_pixel_id',
       ],
-      ['a product mode', merge({product_info_enabled: 'NON_CATALOG'}), 'ad_configuration_patch.product_info_enabled'],
+      ['a product mode', merge({product_info_enabled: 'SOMETIMES'}), 'ad_configuration_patch.product_info_enabled'],
       ['a CTA that is no ID', merge({call_to_action_id: 'x'}), 'ad_configuration_patch.call_to_action_id'],
       [
         'an unknown enhancement',
@@ -1267,26 +1347,40 @@ const restated = {
   ad_configuration: config({utm_params: [{key: 'utm_source', value: 'tiktok'}]}),
 };
 
-test('an edit that leaves out product_info_enabled is refused when the ad’s product information is on, at review and again at execution', async () => {
+test('an edit that leaves out product_info_enabled restates the mode and the product information the ad holds, in every mode; naming UNSET is the caller’s own switch-off', async () => {
+  const info = {product_titles: ['Noir'], selling_points: ['Fast'], product_image_list: [{web_uri: 'img-1'}]};
   for (const mode of ['NON_CATALOG', 'CATALOG']) {
     const f = editsFixture();
     try {
-      f.ads[5101].ad_configuration.product_info_enabled = mode;
-      const r = await f.prepare(restated);
-      assertRefused(r, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
-      assert.equal(r.error.details.field, 'ad_configuration.product_info_enabled', mode);
-      assert.match(r.error.message, new RegExp('product information on \\(' + mode + '\\)'), mode);
-      // The sentence is the one the explicit UNSET has always had.
-      const explicit = await f.prepare({
+      f.behaviour.update = 'replace';
+      Object.assign(f.ads[5101].ad_configuration, {product_info_enabled: mode, product_info: info});
+      const r = await f.prepared(restated);
+      const sent = r.data.request.body.ad_configuration;
+      assert.equal(sent.product_info_enabled, mode);
+      assert.deepEqual(
+        sent.product_info,
+        info,
+        'the information goes back verbatim: the page says the update replaces it in full',
+      );
+      assert.equal(r.data.creative_impact.changes.ad_configuration.product_info.unchanged, true);
+      assert.equal((await f.execute(r.data.review_id)).success, true, mode);
+      assert.equal(f.ads[5101].ad_configuration.product_info_enabled, mode);
+      assert.deepEqual(f.ads[5101].ad_configuration.product_info, info);
+      assert.equal((await f.verify(r.data.review_id)).data.status, 'verified', mode);
+      // Naming UNSET is an edit the caller asked for: it is prepared, and the review shows the mode as changed.
+      const explicit = await f.prepared({
         ...restated,
         ad_configuration: config({...restated.ad_configuration, product_info_enabled: 'UNSET'}),
       });
-      assert.equal(explicit.error.message, r.error.message);
-      // The ad's mode is UNSET at review and on at execution: refused before anything is sent, whatever the state check would say.
+      assert.deepEqual(explicit.data.creative_impact.changes.ad_configuration.product_info_enabled, {
+        before: mode,
+        after: 'UNSET',
+      });
+      // The ad's mode is UNSET at review and on at execution: the state changed, so nothing is sent.
       f.ads[5101].ad_configuration.product_info_enabled = 'UNSET';
       const p = await f.prepared(restated);
       f.ads[5101].ad_configuration.product_info_enabled = mode;
-      assertRefused(await f.execute(p.data.review_id), 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
+      assertRefused(await f.execute(p.data.review_id), 'STATE_CHANGED', {writes: () => f.writes.length - 1});
     } finally {
       f.store.close();
     }
@@ -1320,15 +1414,16 @@ test('an edit of an ad whose product information is UNSET, or whose read has no 
   }
 });
 
-test('a patch of an ad whose product information is on is refused with the same sentence, and hands nothing back', async () => {
+test('a patch of an ad whose product information is on is merged with its mode and information, and handed back', async () => {
   const f = editsFixture();
   try {
-    f.ads[5101].ad_configuration.product_info_enabled = 'NON_CATALOG';
+    const info = {product_titles: ['Noir'], selling_points: ['Fast']};
+    Object.assign(f.ads[5101].ad_configuration, {product_info_enabled: 'NON_CATALOG', product_info: info});
     const r = await f.prepare(merge({creative_auto_add_toggle: true}));
     assertRefused(r, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
-    assert.equal(r.error.details.field, 'ad_configuration.product_info_enabled');
-    assert.match(r.error.message, /product information on \(NON_CATALOG\)/);
-    assert.equal(r.error.details.fix, undefined);
+    assert.equal(r.error.details.field, patchField);
+    assert.equal(r.error.details.fix[0].value.product_info_enabled, 'NON_CATALOG');
+    assert.deepEqual(r.error.details.fix[0].value.product_info, info);
   } finally {
     f.store.close();
   }
@@ -1347,107 +1442,253 @@ const switchEdit = () => ({
   smart_plus_ad_id: '5101',
   ad_configuration: config({creative_auto_add_toggle: true, utm_params: [{key: 'utm_source', value: 'tiktok'}]}),
 });
-const cannotRestate = [
-  [
-    'dark_post_status OFF',
-    c => (c.dark_post_status = 'OFF'),
-    'ad_configuration.dark_post_status',
-    /has dark_post_status OFF, which an ad_configuration sent from here cannot restate: only ON is qualified/,
-  ],
-  [
-    'product_specific_type ALL',
-    c => (c.product_specific_type = 'ALL'),
-    'ad_configuration.product_specific_type',
-    /has product_specific_type ALL, which an ad_configuration sent from here cannot restate: only UNSET is qualified/,
-  ],
+// r25-restate-verbatim settles it: the settings TikTok's update page lists are restated from the read at their read values (the live page read
+// 2026-12-03), so a full edit of one switch clears none of them under either semantics; only a setting the page does not list still refuses.
+/** The settings the page lists that a read can hold: how to put one in the ad, how to read it back, and its value. */
+const restatedSettings = [
+  ['product_specific_type ALL', c => (c.product_specific_type = 'ALL'), c => c.product_specific_type, 'ALL'],
   [
     'a click tracking URL',
     c => (c.tracking_info.click_tracking_url = 'https://track.example.test/c'),
-    'ad_configuration.tracking_info.click_tracking_url',
-    /has tracking_info\.click_tracking_url in its ad_configuration, and AMCP does not restate it/,
+    c => c.tracking_info.click_tracking_url,
+    'https://track.example.test/c',
   ],
   [
     'a viewability partner',
     c => (c.tracking_info.viewability_postbid_partner = 'IAS'),
-    'ad_configuration.tracking_info.viewability_postbid_partner',
-    /has tracking_info\.viewability_postbid_partner in its ad_configuration/,
+    c => c.tracking_info.viewability_postbid_partner,
+    'IAS',
   ],
-  [
-    'catalog_creative_toggle true',
-    c => (c.catalog_creative_toggle = true),
-    'ad_configuration.catalog_creative_toggle',
-    /has catalog_creative_toggle in its ad_configuration/,
-  ],
-  [
-    'an end card call to action',
-    c => (c.end_card_cta = {type: 'CUSTOM'}),
-    'ad_configuration.end_card_cta',
-    /has end_card_cta in its ad_configuration/,
-  ],
+  ['catalog_creative_toggle true', c => (c.catalog_creative_toggle = true), c => c.catalog_creative_toggle, true],
+  ['an end card call to action', c => (c.end_card_cta = {type: 'CUSTOM'}), c => c.end_card_cta, {type: 'CUSTOM'}],
+];
+/** Settings no page of TikTok's lists for the update: the only ones that cannot be sent back. */
+const cannotRestate = [
+  ['an unlisted setting (auto_add_rule)', c => (c.auto_add_rule = {enabled: true}), 'auto_add_rule'],
 ];
 
-test('a full ad_configuration edit is refused when the ad holds a setting AMCP cannot restate, and the patch gives the same answer', async () => {
-  for (const [name, change, expected, message] of cannotRestate) {
+test('a full ad_configuration edit restates every setting the page lists at its read value, whether TikTok merges or replaces, and shows it as unchanged', async () => {
+  for (const update of ['merge', 'replace'])
+    for (const [name, change, get, value] of restatedSettings) {
+      const f = editsFixture();
+      try {
+        f.behaviour.update = update;
+        change(f.ads[5101].ad_configuration);
+        const p = await f.prepared(switchEdit());
+        assert.deepEqual(get(p.data.request.body.ad_configuration), value, name + ': the request holds it');
+        assert.equal((await f.execute(p.data.review_id)).success, true, name);
+        assert.deepEqual(get(f.writes[0].ad_configuration), value, name + ': the request that was sent holds it');
+        assert.deepEqual(get(f.ads[5101].ad_configuration), value, update + ' / ' + name + ': the ad still has it');
+        assert.equal((await f.verify(p.data.review_id)).data.status, 'verified', name);
+      } finally {
+        f.store.close();
+      }
+    }
+  // The review shows each restated setting as unchanged with its value, and the switch that was edited as changed.
+  const f = editsFixture();
+  try {
+    f.ads[5101].ad_configuration.product_specific_type = 'ALL';
+    const p = await f.prepared(switchEdit());
+    const shown = p.data.creative_impact.changes.ad_configuration;
+    assert.deepEqual(shown.product_specific_type, {before: 'ALL', after: 'ALL', unchanged: true});
+    assert.equal(shown.creative_auto_add_toggle.unchanged, undefined);
+    assert.ok(p.data.creative_impact.restated_unchanged.includes('product_specific_type'));
+    assert.equal(p.data.creative_impact.restated_unchanged.includes('creative_auto_add_toggle'), false);
+  } finally {
+    f.store.close();
+  }
+});
+
+test('a setting the update page does not list is not sent by a full edit, a patch or an Instant Form ad edit, and does not block it; the review lists it with its value', async () => {
+  // The lead's decision of 2026-12-03 (TikTok's live read returns auto_add_rule, no page of the update names it): while omittedKeysKept holds.
+  for (const [name, change, path] of cannotRestate) {
     const f = editsFixture();
     try {
       change(f.ads[5101].ad_configuration);
-      const r = await f.prepare(switchEdit());
-      assertRefused(r, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
-      assert.equal(r.error.details.field, expected, name);
-      assert.match(r.error.message, message, name);
-      assert.match(r.error.message, /this ad’s ad_configuration is not edited here/, name);
-      assert.equal(r.error.details.fix, undefined, name + ': there is nothing to send');
-      // The patch refuses the same key with the same sentence: neither route sends a configuration that could clear it.
+      const r = await f.prepared(switchEdit());
+      assert.ok(
+        Object.hasOwn(r.data.creative_impact.not_sent, path),
+        name + ': ' + JSON.stringify(r.data.creative_impact.not_sent),
+      );
+      assert.match(r.data.creative_impact.not_sent_meaning, /TikTok keeps keys an update leaves out/, name);
+      const sent = r.data.request.body.ad_configuration;
+      assert.equal(
+        path.split('.').reduce((o, k) => o?.[k], sent),
+        undefined,
+        name + ': never sent',
+      );
+      // The patch is merged without it and handed back.
       const patch = await f.prepare(merge({creative_auto_add_toggle: true}));
-      assertRefused(patch, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
-      assert.equal(patch.error.message, r.error.message, name);
-      assert.equal(patch.error.details.field, expected, name);
+      assert.equal(patch.error.details.field, patchField, name);
+      assert.equal(
+        path.split('.').reduce((o, k) => o?.[k], patch.error.details.fix[0].value),
+        undefined,
+        name,
+      );
       // An Instant Form ad is judged by the same rule.
       change(f.ads[5200].ad_configuration);
       const lead = await f.prepare({
         smart_plus_ad_id: '5200',
         ad_configuration: config({creative_auto_add_toggle: true}),
       });
-      assertRefused(lead, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
-      assert.equal(lead.error.details.field, expected, name + ' (Instant Form ad)');
+      assert.equal(lead.success, true, name + ' (Instant Form ad) ' + JSON.stringify(lead.error ?? '').slice(0, 300));
+      // A caller who sends the undocumented key is refused, naming it.
+      const own = await f.prepare({
+        smart_plus_ad_id: '5101',
+        ad_configuration: path.includes('.') ? config({tracking_info: {some_other: 'x'}}) : config({auto_add_rule: {}}),
+      });
+      assertRefused(own, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
+      assert.equal(own.error.details.field, 'ad_configuration.' + path, name);
     } finally {
       f.store.close();
     }
   }
 });
 
-test('the refusal is made again at execution: a setting that appeared after the review is not cleared, and nothing is sent', async () => {
-  for (const [name, change, expected] of cannotRestate) {
+test('an unlisted setting that appeared after the review is a changed state at execution: refused, and nothing is sent', async () => {
+  for (const [name, change] of cannotRestate) {
     const f = editsFixture();
     try {
-      // TikTok replaces the keys it is not sent: the harm P2 showed, which the refusal must prevent.
       f.behaviour.update = 'replace';
       const p = await f.prepared(switchEdit());
       change(f.ads[5101].ad_configuration);
-      const r = await f.execute(p.data.review_id);
-      assertRefused(r, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
-      assert.equal(r.error.details.field, expected, name);
+      assertRefused(await f.execute(p.data.review_id), 'STATE_CHANGED', {writes: () => f.writes.length});
+      void name;
     } finally {
       f.store.close();
     }
   }
 });
 
-test('a refusal names every setting that cannot be restated, not the first alone', async () => {
+test('the review lists every unlisted setting with its value, not the first alone', async () => {
   const f = editsFixture();
   try {
-    f.ads[5101].ad_configuration.dark_post_status = 'OFF';
-    f.ads[5101].ad_configuration.tracking_info.click_tracking_url = 'https://track.example.test/c';
-    f.ads[5101].ad_configuration.end_card_cta = {type: 'CUSTOM'};
+    f.ads[5101].ad_configuration.auto_add_rule = {enabled: true};
+    f.ads[5101].ad_configuration.another_rule = 'x';
+    const r = await f.prepared(switchEdit());
+    assert.deepEqual(r.data.creative_impact.not_sent, {another_rule: 'x', auto_add_rule: {enabled: true}});
+  } finally {
+    f.store.close();
+  }
+});
+
+test('an unlisted sub-key of tracking_info blocks the edit, naming it, until the live proof covers keys inside that block (review S3-3)', async () => {
+  const f = editsFixture();
+  try {
+    f.ads[5101].ad_configuration.tracking_info.some_other = 'x';
     const r = await f.prepare(switchEdit());
     assertRefused(r, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
-    assert.deepEqual(fieldsOf(r), [
-      'ad_configuration.dark_post_status',
-      'ad_configuration.end_card_cta',
+    assert.equal(r.error.details.field, 'ad_configuration.tracking_info.some_other');
+    assert.equal(r.error.details.kind, 'impossible');
+  } finally {
+    f.store.close();
+  }
+});
+
+test('review S1-1: a key that differs from the read must be one AMCP qualifies; one equal to the read is a restate', async () => {
+  const f = editsFixture();
+  try {
+    const refused = async (ad_configuration, field) => {
+      const r = await f.prepare({smart_plus_ad_id: '5101', ad_configuration});
+      assertRefused(r, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
+      assert.equal(r.error.details.field, field, JSON.stringify(ad_configuration));
+      assert.equal(
+        r.error.details.alternatives.some(a => a.kind === 'not_qualified'),
+        true,
+      );
+    };
+    await refused({identity_id: 'other-account'}, 'ad_configuration.identity_id');
+    await refused({product_set_id: '888'}, 'ad_configuration.product_set_id');
+    await refused({catalog_creative_toggle: true}, 'ad_configuration.catalog_creative_toggle');
+    await refused({product_info_enabled: 'CATALOG'}, 'ad_configuration.product_info_enabled');
+    await refused(
+      {tracking_info: {click_tracking_url: 'http://redirect.example.test/?u='}},
       'ad_configuration.tracking_info.click_tracking_url',
-    ]);
-    assert.equal(r.error.details.field, 'ad_configuration.dark_post_status');
-    assert.equal(r.error.details.violations_count, 3);
+    );
+    await refused(
+      {tracking_info: {impression_tracking_url: 'https://user:pass@track.example.test/i'}},
+      'ad_configuration.tracking_info.impression_tracking_url',
+    );
+    await refused(
+      {tracking_info: {viewability_postbid_partner: 'IAS'}},
+      'ad_configuration.tracking_info.viewability_postbid_partner',
+    );
+    await refused({tracking_info: {tracking_app_id: '5000'}}, 'ad_configuration.tracking_info.tracking_app_id');
+    // An HTTPS URL without credentials, and a partner at UNSET, are qualified changes.
+    const ok = await f.prepared({
+      smart_plus_ad_id: '5101',
+      ad_configuration: {
+        tracking_info: {click_tracking_url: 'https://track.example.test/c', viewability_postbid_partner: 'UNSET'},
+      },
+    });
+    assert.equal(
+      ok.data.request.body.ad_configuration.tracking_info.click_tracking_url,
+      'https://track.example.test/c',
+    );
+    // The same keys at the values the ad holds are restates, and are accepted whatever their value is.
+    Object.assign(f.ads[5101].ad_configuration, {
+      identity_id: 'held',
+      product_set_id: '777',
+      catalog_creative_toggle: true,
+    });
+    Object.assign(f.ads[5101].ad_configuration.tracking_info, {
+      viewability_postbid_partner: 'IAS',
+      tracking_app_id: '5000',
+    });
+    const same = await f.prepared({
+      smart_plus_ad_id: '5101',
+      ad_configuration: {
+        identity_id: 'held',
+        tracking_info: {viewability_postbid_partner: 'IAS', tracking_app_id: '5000'},
+      },
+    });
+    assert.equal(same.data.request.body.ad_configuration.product_set_id, '777');
+    assert.equal(same.data.creative_impact.changes.ad_configuration.identity_id.unchanged, true);
+  } finally {
+    f.store.close();
+  }
+});
+
+test('review S1-1: an empty value is judged like any other value, for a key the read omits and for one it returns', async () => {
+  const f = editsFixture();
+  try {
+    const attempt = ad_configuration => f.prepare({smart_plus_ad_id: '5101', ad_configuration});
+    const refused = async (ad_configuration, field) => {
+      const r = await attempt(ad_configuration);
+      assertRefused(r, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
+      assert.equal(r.error.details.field, field, JSON.stringify(ad_configuration));
+    };
+    // The read omits both keys: an empty value is a change, not a restate (it could clear a setting the read did not show).
+    assert.equal(f.ads[5101].ad_configuration.promo_info_list, undefined);
+    assert.equal(f.ads[5101].ad_configuration.product_set_id, undefined);
+    await refused({promo_info_list: []}, 'ad_configuration.promo_info_list');
+    await refused({product_set_id: ''}, 'ad_configuration.product_set_id');
+    // The read returns both: an empty value differs from them and is refused; the caller's explicit value equal to the read is a restate.
+    Object.assign(f.ads[5101].ad_configuration, {promo_info_list: [{promo_id: 'p1'}], product_set_id: '777'});
+    await refused({promo_info_list: []}, 'ad_configuration.promo_info_list');
+    await refused({product_set_id: ''}, 'ad_configuration.product_set_id');
+    const same = await f.prepared({
+      smart_plus_ad_id: '5101',
+      ad_configuration: {promo_info_list: [{promo_id: 'p1'}], product_set_id: '777'},
+    });
+    assert.equal(same.data.request.body.ad_configuration.product_set_id, '777');
+    assert.deepEqual(same.data.request.body.ad_configuration.promo_info_list, [{promo_id: 'p1'}]);
+  } finally {
+    f.store.close();
+  }
+});
+
+test('review S1-1: a tracking URL with a fragment is refused, with or without text after the #', async () => {
+  const f = editsFixture();
+  try {
+    for (const url of ['https://track.example.test/c#x', 'https://track.example.test/c#']) {
+      const r = await f.prepare({
+        smart_plus_ad_id: '5101',
+        ad_configuration: {tracking_info: {click_tracking_url: url}},
+      });
+      assertRefused(r, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
+      assert.equal(r.error.details.field, 'ad_configuration.tracking_info.click_tracking_url', url);
+    }
   } finally {
     f.store.close();
   }
@@ -1545,22 +1786,21 @@ const toggled = value => ({
   ad_configuration: config({utm_params: [{key: 'utm_source', value: 'tiktok'}], catalog_creative_toggle: value}),
 });
 
-test('catalog_creative_toggle true is refused with its own field by an edit, a patch and a create, before any request; false is accepted by all three', async () => {
+test('catalog_creative_toggle that is no boolean is refused with its own field by an edit and a patch, and true or anything else by a create, before any request; false is accepted by all three', async () => {
   const f = editsFixture();
   try {
+    // r25-restate-verbatim: an edit takes a boolean toggle (the page lists it, and a read that holds true is restated); a create still takes false only.
     for (const value of [true, 'false', 'true', 0, null]) {
       const label = JSON.stringify(value);
-      const edit = await f.prepare(toggled(value));
-      assertRefused(edit, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
-      assert.equal(edit.error.details.field, 'ad_configuration.catalog_creative_toggle', label);
-      assert.match(
-        edit.error.message,
-        /^Set catalog_creative_toggle to false or leave it out: false is its default, and catalogs are outside the qualified Smart\+ Spark Ad contract/,
-        label,
-      );
-      const patch = await f.prepare(merge({catalog_creative_toggle: value}));
-      assertRefused(patch, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
-      assert.equal(patch.error.details.field, 'ad_configuration_patch.catalog_creative_toggle', label);
+      if (typeof value !== 'boolean') {
+        const edit = await f.prepare(toggled(value));
+        assertRefused(edit, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
+        assert.equal(edit.error.details.field, 'ad_configuration.catalog_creative_toggle', label);
+        assert.match(edit.error.message, /^Set catalog_creative_toggle to true or false/, label);
+        const patch = await f.prepare(merge({catalog_creative_toggle: value}));
+        assertRefused(patch, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
+        assert.equal(patch.error.details.field, 'ad_configuration_patch.catalog_creative_toggle', label);
+      }
       const created = await f.prepare(lead({}, {catalog_creative_toggle: value}), {}, create);
       assertRefused(created, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
       assert.equal(created.error.details.field, 'ad_configuration.catalog_creative_toggle', label);

@@ -1361,6 +1361,11 @@ export interface ProviderAdapter {
   /** A creation field that names a budget but moves no money (Meta's unshared ad set budgets), src/spend-effects.ts. */
   readonly spendNeutralCreation?: SpendNeutralCreation;
   /**
+   * Field names that match the spend words but move no money (TikTok's "postbid" partners), ignored by the field-name match for a request the review has
+   * filled from its read (`plan.readRestated`), where each is the read's own value (r25-restate-verbatim, review S3-4).
+   */
+  readonly spendNeutralWhenRestated?: readonly string[];
+  /**
    * A creation that cannot start spend (TikTok's creates, Q14, owner 2026-11-15; Google's campaign creates, owner 2026-11-19),
    * src/spend-effects.ts: everything it creates is pinned paused, or active only under a parent the review reads as paused,
    * so no budget, bid or status field of it names a spend and the field-name match skips it. It reads the plan alone, never a
@@ -2122,6 +2127,16 @@ export interface WriteReviewHooks {
    * one (r25-mf-caps). A field the state shows no value for is not omitted, and a record the state does not show is judged as holding every one.
    */
   omittedMoney?(plan: CompiledRequest, state: unknown): string[];
+  /**
+   * The delivery fields (snake_case) of a whole-record write whose value is the one the reviewed state reads: a field the review restated from its read
+   * is not an edit, so the spend confirmation does not count it (r25-restate-verbatim, review S2-4).
+   */
+  unchangedFields?(plan: CompiledRequest, state: unknown): string[];
+  /**
+   * The request as the spend field-name match, the active-status scan and the owner's activation scan read it: without the fields the review restated at
+   * the value the reviewed state reads (the plan itself when none is). A restated status or cap is no spend and no activation (review S2-4).
+   */
+  withoutUnchanged?(plan: CompiledRequest, state: unknown): CompiledRequest;
   /**
    * The money a write changes by naming another resource instead of an amount (a Google Ads campaign moved to another shared budget), as the
    * amount it moves to (amounts, at the request path of the reference) and the amount it leaves (old), both read by the review and tied to the

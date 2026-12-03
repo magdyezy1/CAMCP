@@ -4493,8 +4493,9 @@ export class CampaignRunner {
     // A recipe's compiled steps leave the fields a provider derives from the plan's own ID (TikTok's request_id of an Upgraded Smart+
     // create) at a placeholder: they are given their values here, once the plan's ID is known, and frozen in the saved steps (R2.5 M4, the
     // lead's decision L3). After the creation fingerprint, which names the request, so that a repeat of it finds this plan; before the
-    // plan's hash, so that the approval covers the keys. Only a recipe's plan: a plan made by hand keeps what its steps say.
-    if (origin?.recipe !== undefined) for (const [i, s] of steps.entries()) steps[i] = bindRecipeStep(s, id);
+    // plan's hash, so that the approval covers the keys. A plan made by hand is bound too (r25-restate-verbatim, finding 3): a create step that
+    // names no key gets one, as a recipe's does, and a key the caller wrote is kept, since the provider's binding only fills what is open.
+    for (const [i, s] of steps.entries()) steps[i] = bindRecipeStep(s, id);
     // Temporary files are deleted 30 minutes after they started: a plan that uses them is saved only with that
     // deadline acknowledged, and it records and shows the deadline (owner decision D23, MED-01).
     const temporary = temporaryMediaSources(this.store, actor.tenantId, steps),

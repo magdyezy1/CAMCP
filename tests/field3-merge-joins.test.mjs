@@ -916,7 +916,8 @@ test('J-F: a website Push ad that holds a pixel set in TikTok’s UI restates it
   assert.equal(f.world.writes[0].ad_configuration.dark_post_status, 'OFF');
   const v = await f.verify(p.data.review_id);
   assert.equal(v.data.status, 'verified', JSON.stringify(v.data.checks));
-  // Another pixel, even the pixel of its ad group, is a pixel edit of a website ad: refused, nothing is written. Leaving the held pixel out is refused as well.
+  // Another pixel, even the pixel of its ad group, is a pixel edit of a website ad: refused, nothing is written.
+  // r25-restate-verbatim: leaving the held pixel out is no longer refused: the review fills it from the read, so the request carries it unchanged.
   const other = await f.edit(restate({tracking_info: {tracking_pixel_id: '7001'}}));
   assertRefused(other, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.world.writes.length - 1});
   assert.match(
@@ -924,7 +925,11 @@ test('J-F: a website Push ad that holds a pixel set in TikTok’s UI restates it
     /^TikTok applies an ad-level pixel only to Instant Form lead ads and app promotion ads/,
   );
   assert.match(other.error.message, /Nothing was sent: ad_configuration\.tracking_info\.tracking_pixel_id\.$/);
-  assertRefused(await f.edit(restate({})), 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.world.writes.length - 1});
+  const left = await f.edit(restate({}));
+  assert.equal(left.success, true, JSON.stringify(left.error ?? left.data).slice(0, 400));
+  assert.equal(left.data.request.body.ad_configuration.tracking_info.tracking_pixel_id, '7002');
+  assert.equal(left.data.creative_impact.tracking_pixel.restated_unchanged, true);
+  assert.equal(f.world.writes.length, 1, 'the prepare of an omission sends nothing');
   // The ad is still an ad of uploads: it takes no posts, and its uploads and texts are still edited as an ad of uploads is.
   const posts = await f.edit({smart_plus_ad_id: '5113', creative_list: [pushPost('9001')]});
   assertRefused(posts, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.world.writes.length - 1});

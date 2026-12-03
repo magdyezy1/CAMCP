@@ -149,7 +149,7 @@ function flight(v: unknown): void {
     seen.add(key);
   }
 }
-function validate(kind: Kind, a: JsonObject): void {
+function validate(kind: Kind, a: JsonObject, complete = false): void {
   const own = kind === 'create' ? ['targetRetailerId', 'keywordStrategy'] : ['status'];
   const unknown = Object.keys(a).filter(k => ![...criteoLineItemFields, ...own].includes(k));
   if (unknown.length)
@@ -164,14 +164,14 @@ function validate(kind: Kind, a: JsonObject): void {
   const missing = [...criteoLineItemFields, ...(kind === 'create' ? ['targetRetailerId'] : ['status'])].filter(
     k => !Object.hasOwn(a, k),
   );
+  // r25-restate-verbatim (theme A): an update's missing fields are restated from the line item's live read in the prerequisites, which then run this
+  // whole validation on the complete record; only a create has to name every field.
+  if (missing.length && kind === 'update' && !complete) return;
   if (missing.length)
     invalid(
       'Include every writable field, with null where a limit is off. Missing: ' +
         missing.join(', ') +
-        '. ' +
-        (kind === 'update'
-          ? 'The PUT sets a field left out to null or its default, so start from the current line item.'
-          : 'A field left out would take a Criteo default.'),
+        '. A field left out would take a Criteo default.',
     );
   if (
     typeof a.name !== 'string' ||
@@ -472,6 +472,9 @@ function lineOf(v: unknown, wanted: string, campaign: string): JsonObject {
     flightSchedule: legs,
     keywordStrategy: a.keywordStrategy ?? null,
     status: running.includes(a.status) ? 'active' : a.status,
+    // What Criteo returned, which the review restates only when it is exactly active or paused (r25-restate-verbatim, review S2-3): "active" above is the
+    // comparison form of an ended or scheduled line item too.
+    rawStatus: a.status,
     unknownFields: Object.keys(a)
       .filter(k => !documented.includes(k))
       .sort(),
@@ -788,9 +791,32 @@ function requested(a: JsonObject): JsonObject {
 export function validateCriteoLineItemPrerequisites(plan: CompiledRequest, states: unknown[]): void {
   const kind = criteoLineItemKind(plan);
   if (!kind) return;
-  const s = states[0],
-    a = attributes(plan);
+  const s = states[0];
   if (!obj(s) || !obj(s.campaign) || !Array.isArray(s.siblings)) unverified('Missing verified Criteo line item state.');
+  // The PUT replaces every writable field, so the one that is sent is complete: what the update leaves out is put back at the value the line item's
+  // live read holds (`pick`, the reader's own normal form: null is how it shows a limit that is off), and the whole record is then validated. The body
+  // is replaced, not changed, before the review is fingerprinted; a stored plan holds it already. A status that is not active or paused (draft,
+  // ended) is not restated: Criteo sets those itself, so the caller names the one it wants.
+  if (kind === 'update' && obj(s.line)) {
+    const given = attributes(plan),
+      // The status is restated only as Criteo returned it, exactly active or paused: a draft, scheduled or ended line item (one the comparison form
+      // reads as active) is never put back as active, so the caller names the status it wants (review S2-3).
+      held = {...pick(s.line), ...(['active', 'paused'].includes(s.line.rawStatus) ? {status: s.line.rawStatus} : {})},
+      filled = {...Object.fromEntries(Object.entries(held).filter(([k]) => !Object.hasOwn(given, k))), ...given};
+    if (filled.status === undefined)
+      invalid(
+        'Line item ' +
+          s.line.id +
+          ' is ' +
+          (typeof s.line.rawStatus === 'string' ? s.line.rawStatus : 'in a status Criteo derives') +
+          ': Criteo sets that status itself, so name the status you want, active or paused.',
+      );
+    if (Object.keys(filled).length !== Object.keys(given).length)
+      plan.body = {...(plan.body as JsonObject), data: {...(plan.body as JsonObject).data, attributes: filled}};
+    // The complete record is validated at prepare and again at execute (the state is read again there), whatever the shape stage let through.
+    validate('update', filled, true);
+  }
+  const a = attributes(plan);
   if (kind === 'create' && s.campaign.retailerId !== null && a.targetRetailerId !== s.campaign.retailerId)
     invalid(
       'Campaign ' +
@@ -852,6 +878,10 @@ export function criteoLineItemImpact(plan: CompiledRequest, state: unknown[]): J
       : {line_item_id: target(plan), current_status: line?.status ?? null, requested_status: a.status}),
     before,
     after,
+    // The fields that stay as the live read holds them, whether the request named them or AMCP restated them (r25-restate-verbatim).
+    ...(before
+      ? {unchanged: Object.keys(after).filter(k => stable(after[k] ?? null) === stable(before[k] ?? null))}
+      : {}),
     removed_limits: before
       ? ['budget', 'monthlyPacing', 'dailyPacing', 'endDate', 'targetBid', 'maxBid', 'flightSchedule'].filter(
           k => before[k] !== null && after[k] === null,
@@ -988,6 +1018,8 @@ export function criteoLineItemPolicyAmounts(plan: CompiledRequest, before: unkno
   for (const key of limits) {
     if (key === 'dailyPacing' && a.isAutoDailyPacing === true) continue;
     const path = '/data/attributes/' + key;
+    // A limit an update leaves out is restated from the live read by the review (r25-restate-verbatim); until it has read it there is nothing to measure.
+    if (a[key] === undefined) continue;
     if (a[key] === null) {
       if (monetary) unsupported.push({field: path, reason: 'cleared'});
       continue;

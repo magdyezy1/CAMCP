@@ -3,6 +3,7 @@ import type {ReviewedFamily} from './reviewed-family.js';
 import {MirrorError} from './errors.js';
 import {collectViolations, refuseViolations} from './violation-set.js';
 import type {Violation} from './violation-set.js';
+import {checkProductInfo} from './tiktok-smart-plus-restate.js';
 import {tiktokPortfolioGetPath, tiktokCtaPortfolioCheck} from './tiktok-cta-portfolios.js';
 import {tiktokInstantFormRead, tiktokInstantFormCheck} from './tiktok-instant-forms.js';
 import {
@@ -154,6 +155,7 @@ const configKeys = [
   'creative_auto_add_toggle',
   'creative_auto_enhancement_strategy_list',
   'product_info_enabled',
+  'product_info',
   'utm_params',
   // r25-m4-smartedits (T5 and the restated read defaults, below): the tracking pixel, and the keys TikTok returns with every ad
   // at their defaults, which a body copied from a read carries.
@@ -809,13 +811,21 @@ export function checkAdConfiguration(
   });
   // Product information (r25-field-tiktok, #6): TikTok returns the mode with every ad (UNSET, NON_CATALOG or CATALOG; UNSET is
   // the default and switches it off), so a body copied from a read carries it. Only UNSET is qualified.
+  // r25-restate-verbatim: the non-catalog product information (NON_CATALOG with `product_info`: titles, images, selling points) is supported on
+  // create, as "Create an Upgraded Smart+ Ad" documents it (page read 2026-12-03). CATALOG needs a catalog ad group, and catalog web campaigns are
+  // outside this contract (a catalog_id ad group is refused), so it stays refused here.
   collect(found, () => {
-    if (c.product_info_enabled !== undefined && c.product_info_enabled !== 'UNSET')
+    if (c.product_info_enabled !== undefined && !['UNSET', 'NON_CATALOG'].includes(c.product_info_enabled as string))
       invalid(
         at + 'product_info_enabled',
-        'Set product_info_enabled to UNSET or leave it out: product information (NON_CATALOG or CATALOG) is outside the qualified Smart+ Spark Ad contract.',
+        'Set product_info_enabled to UNSET or NON_CATALOG, or leave it out: the catalog version (CATALOG) needs a catalog ad group, which this contract does not create.',
       );
   });
+  if (c.product_info !== undefined) {
+    const shape: Violation[] = [];
+    checkProductInfo(c.product_info, at + 'product_info', shape);
+    found.push(...shape);
+  }
   // The two defaults TikTok returns with every ad (r25-m4-smartedits; "Create an Upgraded Smart+ Ad", read 2026-11-20): without a
   // catalog product_specific_type "can only be set to UNSET", and dark_post_status is ON by default. Each is accepted at that value
   // only, so a body copied from a read passes and any other value stays outside the contract.
@@ -1533,6 +1543,17 @@ export function tiktokSmartPlusAdImpact(plan: CompiledRequest, state: unknown[])
           : 'excluded') +
         ').',
     },
+    // The non-catalog product information the request turns on (r25-restate-verbatim): its mode and the information, as sent.
+    ...(ac.product_info_enabled === 'NON_CATALOG'
+      ? {
+          product_information: {
+            product_info_enabled: 'NON_CATALOG',
+            product_info: ac.product_info ?? null,
+            meaning:
+              'The ad is created with product information on: the titles, images and selling points are used in ad variations, and TikTok reviews the ad again when they change.',
+          },
+        }
+      : {}),
     source: tiktokSmartPlusAdSource,
   };
 }

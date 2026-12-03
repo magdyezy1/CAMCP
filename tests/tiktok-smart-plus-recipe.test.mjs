@@ -680,7 +680,7 @@ test('a step prepared again after its state changed sends the key it was saved w
   assert.equal(keysOf(await planOf(f, id)).campaign, saved, 'and a get still shows it');
 });
 
-test('no request can leave with the placeholder: a hand-made plan of the preview’s steps is blocked at its preflight, before anything is created', async t => {
+test('no request can leave with the placeholder: a direct prepare of it is refused, and a hand-made plan of the preview’s steps gets its keys where it is saved', async t => {
   const f = setup();
   t.after(f.close);
   // The compiled steps are no sendable request: the contract of the create refuses the placeholder.
@@ -699,7 +699,8 @@ test('no request can leave with the placeholder: a hand-made plan of the preview
   );
   assertRefused(direct, 'INVALID_TIKTOK_SMART_PLUS_CAMPAIGN', {writes: () => f.writes.length});
   assert.equal(direct.error.details.field, 'request_id');
-  // A plan a caller makes of the steps a preview showed carries the placeholder as typed, and its step is refused when it is prepared.
+  // r25-restate-verbatim (finding 3 of the plan; owner 2026-12-01: never make users type what AMCP can make): a plan a caller makes of the steps a
+  // preview showed carries the placeholder as typed, and the plan engine gives each create its key where the plan is saved, as it does for a recipe.
   const preview = await f.call({action: 'preview_recipe', recipe: traffic, business: trafficBrief});
   const created = await f.call({
     action: 'create',
@@ -707,42 +708,40 @@ test('no request can leave with the placeholder: a hand-made plan of the preview
     steps: preview.data.plan.steps,
   });
   assert.equal(created.success, true, JSON.stringify(created).slice(0, 800));
-  const saved = await planOf(f, created.data.id);
-  assert.equal(saved.steps[0].arguments.payload.request_id, placeholder, 'a plain create assigns nothing');
-  // S4-1 (the lead's review of eb0c133f): the read-only preflight binds no probe to the steps of a saved plan, so the placeholder is blocked there,
-  // by the contract's own refusal, before anything is created. It used to report ready: the plan was approved and only its run refused it.
+  const saved = await planOf(f, created.data.id),
+    keys = keysOf(saved);
+  assert.match(keys.campaign, keyShape, 'the campaign step got a key');
+  assert.match(keys.adgroup, keyShape, 'the ad group step got a key');
+  assert.notEqual(keys.campaign, keys.adgroup);
+  // The read-only preflight no longer blocks the plan on the key: the contract of each create accepts what the plan saved.
   const checked = await f.call({action: 'preflight', id: created.data.id});
   assert.equal(checked.success, true, JSON.stringify(checked).slice(0, 800));
-  const preflight = (await planOf(f, created.data.id)).preflight,
-    blocked = preflight.checks.filter(c => c.status === 'blocked');
-  assert.equal(preflight.status, 'blocked', JSON.stringify(preflight.checks).slice(0, 600));
+  const preflight = (await planOf(f, created.data.id)).preflight;
   assert.deepEqual(
-    blocked.map(c => [c.step, c.error.code, c.error.details.field]),
-    [
-      ['smart_plus_campaign', 'INVALID_TIKTOK_SMART_PLUS_CAMPAIGN', 'request_id'],
-      ['smart_plus_adgroup', 'INVALID_TIKTOK_SMART_PLUS_ADGROUP', 'request_id'],
-    ],
+    preflight.checks.filter(c => c.status === 'blocked' && c.error?.details?.field === 'request_id'),
+    [],
+    JSON.stringify(preflight.checks).slice(0, 600),
   );
-  const preflighted = await f.call({action: 'approve', id: created.data.id});
-  if (preflighted.success) {
-    const approved = await f.call({
-      action: 'approve',
-      id: created.data.id,
-      confirmed: true,
-      plan_hash: preflighted.data.plan_hash,
-      summary_hash: preflighted.data.summary_hash,
-    });
-    if (approved.success) await f.call({action: 'run', id: created.data.id});
-  }
-  assert.equal(f.writes.length, 0, 'nothing was sent: ' + f.requests.join(' | '));
-  const after = await planOf(f, created.data.id);
-  assert.notEqual(after.state, 'complete');
-  const failed = after.steps.find(s => s.id === 'smart_plus_campaign');
-  assert.ok(
-    ['pending', 'failed', 'blocked'].includes(failed.status) &&
-      (failed.error === undefined || failed.error.code === 'INVALID_TIKTOK_SMART_PLUS_CAMPAIGN'),
-    JSON.stringify({status: failed.status, error: failed.error}),
-  );
+  assert.equal(f.writes.length, 0, 'saving and checking a plan sends nothing: ' + f.requests.join(' | '));
+});
+
+test('a create step of an explicit plan that names a request_id keeps it, a step that names none gets one, and the key is the plan’s own', async t => {
+  const f = setup();
+  t.after(f.close);
+  const preview = await f.call({action: 'preview_recipe', recipe: traffic, business: trafficBrief});
+  const steps = structuredClone(preview.data.plan.steps),
+    campaign = steps.find(s => s.id === 'smart_plus_campaign'),
+    adgroup = steps.find(s => s.id === 'smart_plus_adgroup');
+  campaign.arguments.payload.request_id = '9100000000000000042';
+  delete adgroup.arguments.payload.request_id;
+  const created = await f.call({action: 'create', name: 'Explicit keys', steps});
+  assert.equal(created.success, true, JSON.stringify(created).slice(0, 800));
+  const keys = keysOf(await planOf(f, created.data.id));
+  assert.equal(keys.campaign, '9100000000000000042', 'a key the caller wrote is kept');
+  assert.match(keys.adgroup, keyShape, 'a key the caller left out is made');
+  const again = await f.call({action: 'create', name: 'Explicit keys again', steps});
+  assert.notEqual(keysOf(await planOf(f, again.data.id)).adgroup, keys.adgroup, 'two plans never share a key');
+  assert.equal(f.writes.length, 0);
 });
 
 test('a Smart+ traffic plan reaches a verified paused launch in four MCP calls with exactly three creates, then drafts its one activation', async t => {

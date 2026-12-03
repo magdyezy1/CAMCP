@@ -243,60 +243,64 @@ test('with patch_update: true a native edit may change only the ten fields TikTo
     assert.equal((await f.execute(p.data.review_id)).success, true);
     assert.equal((await f.verify(p.data.review_id)).data.status, 'verified');
     const prepared = f.requests.length;
-    // Any other field of a creative is refused, with every offending field named and the ten that are allowed.
-    for (const [name, creatives, offending] of [
-      [
-        'a landing page',
-        [{ad_id: '400', landing_page_url: 'https://example.test/new'}],
-        ['creatives[0].landing_page_url'],
-      ],
-      ['a call to action', [{ad_id: '400', call_to_action: 'SHOP_NOW'}], ['creatives[0].call_to_action']],
-      ['a CTA portfolio', [{ad_id: '400', call_to_action_id: '700'}], ['creatives[0].call_to_action_id']],
-      ['an ad status', [{ad_id: '400', operation_status: 'ENABLE'}], ['creatives[0].operation_status']],
+    // r25-restate-verbatim: a creative field outside the ten is no longer refused. The creative that is sent is whole: every other creative field
+    // the ad holds is restated at its read value, and the review lists them as restated_unchanged. (Ad 400 holds the call to action and the
+    // landing page of the fixture beside the ten.)
+    for (const [name, creatives, restated] of [
+      ['a landing page', [{ad_id: '400', landing_page_url: 'https://example.test/new'}], ['call_to_action']],
+      ['a call to action', [{ad_id: '400', call_to_action: 'SHOP_NOW'}], ['landing_page_url']],
       [
         'a field beside an allowed one',
         [{ad_id: '400', ad_name: 'A', display_name: 'Brand'}],
-        ['creatives[0].display_name'],
+        ['call_to_action', 'landing_page_url'],
       ],
+    ]) {
+      const r = await f.prepare(native(creatives));
+      assert.equal(r.success, true, name + ' ' + JSON.stringify(r.error ?? r.data).slice(0, 400));
+      assert.deepEqual(
+        r.data.creative_impact.restated_unchanged,
+        [{creative: 0, ad_id: '400', fields: restated}],
+        name,
+      );
+      assert.deepEqual(
+        r.data.request.body.creatives[0],
+        {...creatives[0], ...Object.fromEntries(restated.map(k => [k, f.ads[400][k]]))},
+        name + ': the creative that is sent holds the read values',
+      );
+    }
+    // (A CTA portfolio named in either shape is still refused by the portfolio gate: the test "the CTA portfolio gate of an update stays" below covers the
+    // case this loop used to hold, review S3-6.)
+    // What is no creative field at all (an ad status, a parent) is still refused, with every offending field named, before any request.
+    const statuses = [
+      ['an ad status', [{ad_id: '400', operation_status: 'ENABLE'}], ['creatives[0].operation_status']],
       [
         'fields of two creatives',
         [
-          {ad_id: '400', call_to_action: 'SHOP_NOW'},
-          {ad_id: '401', ad_name: 'Fine', landing_page_url: 'https://example.test/new'},
+          {ad_id: '400', operation_status: 'ENABLE'},
+          {ad_id: '401', ad_name: 'Fine', campaign_id: '9'},
         ],
-        ['creatives[0].call_to_action', 'creatives[1].landing_page_url'],
+        ['creatives[0].operation_status', 'creatives[1].campaign_id'],
       ],
-    ]) {
+    ];
+    const asked = f.requests.length;
+    for (const [name, creatives, offending] of statuses) {
       const r = await f.prepare(native(creatives));
       assertRefused(r, 'INVALID_ARGUMENT', {writes: () => f.writes.length - 1});
       assert.equal(r.error.details?.field, offending[0], name);
       assert.deepEqual(r.error.details.fields, offending, name);
-      assert.deepEqual(r.error.details.allowed, incremental, name);
+      // The ten fields first, then the other creative fields the answer lists as allowed too.
+      assert.deepEqual(r.error.details.allowed.slice(0, incremental.length), incremental, name);
+      assert.ok(r.error.details.allowed.includes('landing_page_url'), name);
       for (const path of offending) assert.ok(r.error.message.includes(path), name + ' names ' + path);
-      assert.match(r.error.message, /TikTok may overwrite every other field left out as null/, name);
-      // It says that AMCP does not restate fields, and which shape a full update goes in.
-      assert.match(r.error.message, /does not restate fields for you/, name);
-      // And that nothing checks the restatement of the route it names, whose read-back is inconclusive (the lead's review S3-2).
-      assert.match(r.error.message, /does not check that a restatement is complete/, name);
-      assert.match(r.error.message, /read back only as inconclusive/, name);
-      assert.match(
-        r.error.message,
-        /earlier shape, a top-level ad_ids or ad_id beside creatives that restate every field of each ad/,
-        name,
-      );
+      assert.match(r.error.message, /no creative fields of an ad/, name);
       // Inspect says so too.
       const i = await f.inspect(native(creatives));
       assert.equal(i.data.review_contract_supported, false, name);
       assert.equal(i.data.error.details.field, offending[0], name);
     }
-    assert.equal(f.requests.length, prepared, 'every one is refused before any request');
-    // The fields come before patch_update: a full update attempt in this shape is told where it goes, not asked for a flag that would not help.
-    const full = native([{ad_id: '400', landing_page_url: 'https://example.test/new'}]);
-    delete full.patch_update;
-    const r = await f.prepare(full);
-    assertRefused(r, 'INVALID_ARGUMENT', {writes: () => f.writes.length - 1});
-    assert.equal(r.error.details.field, 'creatives[0].landing_page_url');
-    // The route it names accepts them: the earlier shape sends the body as written.
+    assert.equal(f.requests.length, asked, 'every one is refused before any request');
+    void prepared;
+    // The earlier shape takes the same creative fields, and restates the ones it leaves out as well (no patch_update: TikTok may null the rest).
     const route = {
       advertiser_id: account,
       adgroup_id: '200',
@@ -307,7 +311,10 @@ test('with patch_update: true a native edit may change only the ten fields TikTo
     };
     const accepted = await f.prepare(route);
     assert.equal(accepted.success, true, JSON.stringify(accepted.error ?? accepted.data).slice(0, 400));
-    assert.deepEqual(accepted.data.request.body, route);
+    const sent = accepted.data.request.body.creatives[0];
+    for (const k of Object.keys(route.creatives[0])) assert.deepEqual(sent[k], route.creatives[0][k], k);
+    // The text and the identity the ad holds now (the first edit above changed them) are restated, which the caller did not write.
+    for (const k of ['ad_text', 'identity_id', 'identity_type']) assert.deepEqual(sent[k], f.ads[400][k], k);
   } finally {
     f.store.close();
   }
@@ -553,28 +560,30 @@ test('an ad update that is not incremental lists at prepare the fields each ad h
     assert.equal(p.success, true, JSON.stringify(p.error ?? p.data).slice(0, 400));
     const impact = p.data.creative_impact;
     assert.equal(impact.provider, 'tiktok');
-    // Creative 0 leaves out five fields its ad holds; creative 1 restates all six of its ad, so it is not listed.
-    assert.deepEqual(impact.omitted_fields, [
-      {creative: 0, ad_id: '400', fields: holds.filter(k => k !== 'landing_page_url')},
-    ]);
+    // Creative 0 leaves out five fields its ad holds, which are restated at their read values (r25-restate-verbatim); creative 1 restates all six of
+    // its ad, so it is not listed.
+    const restated = holds.filter(k => k !== 'landing_page_url');
+    assert.deepEqual(impact.restated_unchanged, [{creative: 0, ad_id: '400', fields: restated}]);
     assert.match(impact.effect, /TikTok may set the fields an ad update leaves out to null/);
     assert.match(
       impact.effect,
       /ad_name, identity_id, identity_type, identity_authorized_bc_id, video_id, image_ids, music_id, tiktok_item_id, ad_text and ad_texts/,
     );
-    assert.match(impact.effect, /does not check that its creatives restate every field/);
+    assert.match(impact.effect, /AMCP restates every other creative field the ad holds/);
     assert.equal(impact.source, 'https://business-api.tiktok.com/portal/docs/update-ads/v1.3');
-    assert.match(impact.recovery, /read the ads again/);
-    // The review is as it was: the request it shows and sends is the caller's body, byte for byte, and the read-back is inconclusive as before.
-    assert.deepEqual(p.data.request.body, body);
+    assert.match(impact.recovery, /Read the ads again/);
+    // The request the review shows and sends is the caller's body with the restated fields in creative 0, and the read-back is inconclusive as before.
+    const whole = {
+      ...body,
+      creatives: [
+        {...body.creatives[0], ...Object.fromEntries(restated.map(k => [k, f.ads[400][k]]))},
+        body.creatives[1],
+      ],
+    };
+    assert.deepEqual(p.data.request.body, whole);
     const x = await f.execute(p.data.review_id);
     assert.equal(x.success, true, JSON.stringify(x).slice(0, 400));
-    assert.deepEqual(f.writes, [body]);
-    assert.deepEqual(
-      x.data.creative_impact.omitted_fields,
-      impact.omitted_fields,
-      'the state read again at execute says the same',
-    );
+    assert.deepEqual(f.writes, [whole], 'the stored request, already whole, is what is sent');
     assert.equal((await f.verify(p.data.review_id)).data.status, 'inconclusive');
   } finally {
     f.store.close();
@@ -599,11 +608,11 @@ test('the list is per creative, paired with its ad by its ad_id or by the top-le
       creatives: [{ad_name: 'A'}, {ad_name: 'B'}],
     });
     assert.equal(r.success, true, JSON.stringify(r.error ?? r.data).slice(0, 400));
-    assert.deepEqual(r.data.creative_impact.omitted_fields, [
+    assert.deepEqual(r.data.creative_impact.restated_unchanged, [
       {creative: 0, ad_id: '401', fields: ['identity_id', 'identity_type', 'image_ids', 'landing_page_url']},
       {creative: 1, ad_id: '400', fields: holds.filter(k => k !== 'ad_name')},
     ]);
-    const listed = r.data.creative_impact.omitted_fields.flatMap(o => o.fields);
+    const listed = r.data.creative_impact.restated_unchanged.flatMap(o => o.fields);
     for (const system of [
       'ad_id',
       'adgroup_id',
@@ -628,7 +637,7 @@ test('the list is per creative, paired with its ad by its ad_id or by the top-le
       ],
     });
     assert.deepEqual(
-      byId.data.creative_impact.omitted_fields.map(o => [o.creative, o.ad_id]),
+      byId.data.creative_impact.restated_unchanged.map(o => [o.creative, o.ad_id]),
       [
         [0, '400'],
         [1, '401'],
@@ -698,6 +707,99 @@ test('an incremental update, an update that restates every field of its ad, and 
   }
 });
 
+test('review S3-4: a held field that is neither a creative field nor the row’s own is refused, a field whose partner the caller names is not restated beside it, and the postbid partners are no spend', async () => {
+  const f = fixture();
+  try {
+    // A response-only field of the row (is_aco) never refuses; vast_moat_enabled is writable and restated; one the update takes and AMCP does not restate refuses.
+    f.ads[400].is_aco = false;
+    f.ads[400].vast_moat_enabled = false;
+    const restatedMoat = await f.prepare(native([{ad_id: '400', landing_page_url: 'https://example.test/new'}]));
+    assert.equal(restatedMoat.success, true, JSON.stringify(restatedMoat.error ?? restatedMoat.data).slice(0, 300));
+    assert.equal(restatedMoat.data.request.body.creatives[0].vast_moat_enabled, false);
+    assert.equal(Object.hasOwn(restatedMoat.data.request.body.creatives[0], 'is_aco'), false);
+    // A field the update takes that the create page's list lacks (the first of these that is not in it) and AMCP does not restate refuses.
+    const {tiktokCreativeFields} = await import('../dist/src/tiktok-campaign-clone.js');
+    const writable = [
+      'item_group_ids',
+      'vertical_video_strategy',
+      'promotional_music_disabled',
+      'item_duet_status',
+      'item_stitch_status',
+      'shopping_ads_video_package_id',
+      'shopping_ads_deeplink_type',
+      'shopping_ads_fallback_type',
+      'instant_product_page_used',
+      'page_image_index',
+      'video_view_tracking_url',
+    ].find(k => !tiktokCreativeFields.includes(k));
+    // (Today every such field is in the create page's list, so none is refused; the rule stays for the day one is not.)
+    if (writable) {
+      f.ads[400][writable] = 'x';
+      const unknown = await f.prepare(native([{ad_id: '400', landing_page_url: 'https://example.test/new'}]));
+      assertRefused(unknown, 'INVALID_ARGUMENT', {writes: () => f.writes.length});
+      assert.match(unknown.error.message, /cannot restate/);
+      assert.deepEqual(unknown.error.details.fields, [writable]);
+      delete f.ads[400][writable];
+    }
+    // The ad holds a CTA portfolio and a call to action: naming a new call to action leaves the portfolio out of the request.
+    f.ads[400].call_to_action_id = '700';
+    const pair = await f.prepare(native([{ad_id: '400', call_to_action: 'SHOP_NOW'}]));
+    assert.equal(pair.success, true, JSON.stringify(pair.error ?? pair.data).slice(0, 300));
+    assert.equal(Object.hasOwn(pair.data.request.body.creatives[0], 'call_to_action_id'), false);
+    // A held partner is restated and is no spend: the landing page edit asks for no spend confirmation.
+    delete f.ads[400].call_to_action_id;
+    f.ads[400].brand_safety_postbid_partner = 'IAS';
+    const partner = await f.prepare(native([{ad_id: '400', landing_page_url: 'https://example.test/new'}]));
+    assert.equal(partner.success, true, JSON.stringify(partner.error ?? partner.data).slice(0, 300));
+    assert.equal(partner.data.request.body.creatives[0].brand_safety_postbid_partner, 'IAS');
+    assert.equal(
+      (partner.data.execute_requirements?.reasons ?? []).some(r => r.flag === 'spend_change_confirmed'),
+      false,
+    );
+    // The creative that is sent is what the read-back compares: it is executed and read back field by field.
+    assert.equal((await f.execute(partner.data.review_id)).success, true);
+    assert.equal((await f.verify(partner.data.review_id)).data.status, 'verified');
+    // The same request prepared twice reads the same (the disclosure of execute is the stored, whole request).
+    const again = await f.prepare(native([{ad_id: '401', landing_page_url: 'https://example.test/x'}]));
+    const twice = await f.prepare(native([{ad_id: '401', landing_page_url: 'https://example.test/x'}]));
+    assert.deepEqual(again.data.creative_impact, twice.data.creative_impact);
+  } finally {
+    f.store.close();
+  }
+});
+
+test('review S3-6: execute sends the stored, whole request; a restated field that changed, or a held field that appeared, after the review is STATE_CHANGED and sends nothing', async () => {
+  const f = fixture();
+  try {
+    const body = {
+      advertiser_id: account,
+      adgroup_id: '200',
+      ad_ids: ['400'],
+      creatives: [{ad_id: '400', ad_name: 'R'}],
+    };
+    // 1 and 2: a restated field of the ad changes after the review.
+    const first = await f.prepare(body);
+    assert.equal(first.success, true, JSON.stringify(first.error ?? first.data).slice(0, 300));
+    f.ads[400].ad_text = 'Changed after the review';
+    const stale = await f.execute(first.data.review_id);
+    assertRefused(stale, 'STATE_CHANGED', {writes: () => f.writes.length});
+    assert.equal(stale.error.details.submission, 'not_sent');
+    // 3: a held creative field appears after the review; the impact that runs again at execute cannot add it to the frozen request.
+    const second = await f.prepare(body);
+    assert.equal(second.success, true);
+    f.ads[400].display_name = 'Brand';
+    assertRefused(await f.execute(second.data.review_id), 'STATE_CHANGED', {writes: () => f.writes.length});
+    // 4: on an unchanged state the request that is sent is the review's request, byte for byte.
+    const third = await f.prepare(body);
+    assert.equal(third.success, true, JSON.stringify(third.error ?? third.data).slice(0, 300));
+    const shown = structuredClone(third.data.request.body);
+    assert.equal((await f.execute(third.data.review_id)).success, true);
+    assert.deepEqual(f.writes, [shown]);
+  } finally {
+    f.store.close();
+  }
+});
+
 test('with patch_update: true and a field outside the ten, the earlier shape lists the fields outside the ten that its creative leaves out; the ten are kept', async () => {
   const f = fixture();
   try {
@@ -710,7 +812,7 @@ test('with patch_update: true and a field outside the ten, the earlier shape lis
     });
     assert.equal(r.success, true, JSON.stringify(r.error ?? r.data).slice(0, 400));
     // ad_name, ad_text and the identity fields are among the ten (kept); the call to action is restated; the landing page may be set to null.
-    assert.deepEqual(r.data.creative_impact.omitted_fields, [
+    assert.deepEqual(r.data.creative_impact.restated_unchanged, [
       {creative: 0, ad_id: '400', fields: ['landing_page_url']},
     ]);
   } finally {
@@ -739,7 +841,11 @@ test('the workaround, a top-level ad_id beside creatives that carry their own ad
       ['/v1.3/ad/get/'],
     );
     assert.equal((await f.execute(p.data.review_id)).success, true);
-    assert.deepEqual(f.writes, [body]);
+    // r25-restate-verbatim: the body is sent with the creative fields the ad holds restated (a full update would otherwise null them).
+    const kept = holds.filter(k => k !== 'ad_name');
+    assert.deepEqual(f.writes, [
+      {...body, creatives: [{...body.creatives[0], ...Object.fromEntries(kept.map(k => [k, row('400')[k]]))}]},
+    ]);
     const v = await f.verify(p.data.review_id);
     assert.equal(v.data.status, 'inconclusive', JSON.stringify(v.data).slice(0, 900));
     assert.deepEqual(v.data.checks[0].changed_fields, ['/creatives']);
@@ -772,7 +878,17 @@ test('a top-level ad_ids list beside creatives without their own ad_id prepares,
     assert.equal(p.success, true, JSON.stringify(p.error ?? p.data).slice(0, 400));
     assert.deepEqual(f.adReads, [['401', '400']]);
     assert.equal((await f.execute(p.data.review_id)).success, true);
-    assert.deepEqual(f.writes, [body]);
+    // r25-restate-verbatim: each creative is sent with the creative fields its own ad holds restated.
+    const kept = holds.filter(k => k !== 'ad_name');
+    assert.deepEqual(f.writes, [
+      {
+        ...body,
+        creatives: body.creatives.map((c, i) => ({
+          ...c,
+          ...Object.fromEntries(kept.map(k => [k, row(['401', '400'][i])[k]])),
+        })),
+      },
+    ]);
     const v = await f.verify(p.data.review_id);
     assert.equal(v.data.status, 'inconclusive', JSON.stringify(v.data).slice(0, 900));
     assert.deepEqual(f.adReads.slice(0, 2), [

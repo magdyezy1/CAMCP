@@ -949,15 +949,11 @@ test('dark_post_status of a Push ad: ON or OFF is restated, OFF is shown for wha
     assert.equal((await f.execute(off.data.review_id)).success, true);
     assert.equal(f.writes[0].ad_configuration.dark_post_status, 'OFF');
     assert.equal((await f.verify(off.data.review_id)).data.status, 'verified');
-    // An ad that reads OFF keeps it: a configuration that leaves the key out would set it back, so it is refused.
+    // An ad that reads OFF keeps it: a configuration that leaves the key out would set it back, so it is restated from the read
+    // (r25-restate-verbatim; it used to be refused with "Restate dark_post_status").
     const dropped = await edit(f, {smart_plus_ad_id: '5113', ad_configuration: config()});
-    assert.equal(
-      dropped.error?.code,
-      'INVALID_TIKTOK_SMART_PLUS_AD',
-      JSON.stringify(dropped.error ?? dropped.data).slice(0, 300),
-    );
-    assert.equal(dropped.error.details.field, 'ad_configuration.dark_post_status');
-    assert.match(dropped.error.message, /Restate dark_post_status/);
+    assert.equal(dropped.success, true, JSON.stringify(dropped.error ?? dropped.data).slice(0, 300));
+    assert.equal(dropped.data.request.body.ad_configuration.dark_post_status, 'OFF');
     assert.equal(
       (await edit(f, {smart_plus_ad_id: '5113', ad_configuration: config({dark_post_status: 'OFF'})})).success,
       true,

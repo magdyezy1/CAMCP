@@ -103,10 +103,12 @@ export function assertSnapSegmentUpdates(plan: CompiledRequest, rows: unknown[])
     if (!snapId(row.id)) invalid(index, 'id', 'Each update needs the exact segment id.');
     if (row.ad_account_id !== undefined && row.ad_account_id !== account(plan))
       invalid(index, 'ad_account_id', 'ad_account_id must equal the selected ad account.');
-    name(row.name, index);
+    // r25-restate-verbatim: the name, description and retention the update leaves out are restated from the segment's live read
+    // (`snapSegmentImpact`), so each is checked here only when it is named.
+    if (row.name !== undefined) name(row.name, index);
     description(row.description, index);
-    if (!Number.isSafeInteger(row.retention_in_days))
-      invalid(index, 'retention_in_days', 'retention_in_days is required on every update.');
+    if (row.retention_in_days !== undefined && !Number.isSafeInteger(row.retention_in_days))
+      invalid(index, 'retention_in_days', 'retention_in_days must be a whole number of days.');
   });
 }
 
@@ -131,19 +133,21 @@ const current = (state: unknown[], id: string) =>
     .find((r: JsonObject) => r?.id === id);
 
 /**
- * Snapchat documents name and retention as required on update and description as optional; like other
- * Snapchat PUTs an omitted field may reset, so an existing description must be restated or replaced.
+ * Snapchat documents name and retention as required on update and description as optional; like other Snapchat PUTs an omitted field may reset,
+ * so the PUT that is sent restates every one the update leaves out from the segment's live read, verbatim (r25-restate-verbatim, theme A):
+ * the name, the retention and an existing description. The review shows each as unchanged. The body is replaced, not changed.
  */
 export function snapSegmentImpact(plan: CompiledRequest, state: unknown[]): JsonObject {
-  const rows = (plan.body as JsonObject).segments as JsonObject[],
-    changes: JsonObject[] = [];
-  rows.forEach((row, index) => {
-    const before = current(state, row.id);
+  const sent = (plan.body as JsonObject).segments as JsonObject[],
+    changes: JsonObject[] = [],
+    rows: JsonObject[] = [];
+  sent.forEach((given, index) => {
+    const before = current(state, given.id);
     if (!obj(before) || before.ad_account_id !== plan.accountId)
       throw new MirrorError(
         'STATE_TARGET_MISMATCH',
         'A segment update requires the segment to belong to the selected ad account.',
-        {segment_id: row.id},
+        {segment_id: given.id},
       );
     const type = String(before.source_type);
     if (!retentionMax[type])
@@ -154,20 +158,23 @@ export function snapSegmentImpact(plan: CompiledRequest, state: unknown[]): Json
           type +
           ' segments are not documented; this contract updates FIRST_PARTY, LOOKALIKE and PIXEL segments.',
       );
+    const restated = ['name', 'retention_in_days', 'description'].filter(
+      f => given[f] === undefined && before[f] !== undefined && before[f] !== null && before[f] !== '',
+    );
+    const row: JsonObject = {...Object.fromEntries(restated.map(f => [f, before[f]])), ...given};
+    // The name and retention are required by Snapchat: a segment whose read returns none cannot be restated, and AMCP invents nothing.
+    name(row.name, index);
     retention(row.retention_in_days, type, index);
-    if (typeof before.description === 'string' && before.description && row.description === undefined)
-      throw new MirrorError(
-        'INCOMPLETE_SNAPCHAT_SEGMENT_UPDATE',
-        'Restate the current description or send its replacement; Snapchat PUT can reset omitted fields.',
-        {record: index, field: 'description'},
-      );
+    rows.push(row);
     changes.push({
       segment_id: row.id,
       source_type: type,
       retention_before: before.retention_in_days ?? null,
       retention_after: row.retention_in_days,
+      ...(restated.length ? {unchanged_from_read: restated} : {}),
     });
   });
+  plan.body = {...(plan.body as JsonObject), segments: rows};
   return {
     provider: 'snapchat',
     effect:
