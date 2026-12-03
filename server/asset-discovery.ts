@@ -15,6 +15,7 @@ import {assetSyncDiagnostic, assetSyncErrorMessage} from '../src/report-errors.j
 import {loginStamp, storedLogin} from '../src/connection-authority.js';
 import {runWithQuotaPurpose} from '../src/provider-quota.js';
 import {providerLogin} from '../src/provider-logins.js';
+import {providerGrant} from '../src/provider-grants.js';
 
 // The asset types are the website login contract's (src/provider-login.ts): each provider's discovery step builds them.
 export type {AssetGroup, WorkspaceAsset} from '../src/provider-login.js';
@@ -300,6 +301,7 @@ export class AssetDiscovery {
       check,
       !!attaching,
       argument,
+      true,
     );
     if (attach?.truncated)
       found.groups = found.groups.map(g => {
@@ -330,6 +332,32 @@ export class AssetDiscovery {
     argument?: string,
   ): Promise<AssetGroup> {
     return (await this.sync(connection, [kind], assertActive, undefined, true, argument)).groups[0]!;
+  }
+  /**
+   * A read the login was not granted the permission for, refused before it is sent (r25-bind-live-fixes, owner 2026-12-02): only
+   * where the provider records its granted scopes from the token response and this login recorded some. Unknown scopes never
+   * refuse. It only ever refuses earlier: a read that passes here is still checked by the provider and by every guard after it,
+   * and no token is read or named.
+   */
+  private scopeRefusal(
+    connection: Connection,
+    need: {readonly any: readonly string[]; readonly step?: string} | undefined,
+  ): MirrorError | undefined {
+    const granted = connection.scopes ?? [];
+    if (!need || !granted.length || providerGrant(connection.gateway)?.grantSource !== 'token_response')
+      return undefined;
+    if (need.any.some(s => granted.includes(s))) return undefined;
+    const [first, ...rest] = need.any;
+    return new MirrorError(
+      'INSUFFICIENT_SCOPE',
+      'This read needs the permission ' +
+        first +
+        (rest.length ? ' (or ' + rest.join(', ') + ')' : '') +
+        ', and this login was not granted it, so AMCP sent nothing. ' +
+        (need.step ?? 'Reauthorize this login and approve the permission.'),
+      {required_scopes: [...need.any], scope_denial: true},
+      403,
+    );
   }
   private failure(p: PlatformDefinition, connection: Connection, kind: string, error: unknown): AssetGroup {
     const diagnostic = assetSyncDiagnostic(error, p.id, connection.id, kind);
@@ -367,6 +395,9 @@ export class AssetDiscovery {
     check: () => void,
     attach = false,
     argument?: string,
+    // The stored login's own recorded scopes are checked before a read (a fresh authorization's `discoverWith` is not: its
+    // scopes are the new grant's, not the saved login's).
+    storedLogin = false,
   ): Promise<{groups: AssetGroup[]; label?: string; identity?: string; grants?: JsonObject}> {
     const groups: AssetGroup[] = [],
       found: DiscoveryFindings = {},
@@ -423,6 +454,8 @@ export class AssetDiscovery {
             {},
             501,
           );
+        const refusal = storedLogin ? this.scopeRefusal(connection, discovery.scopes?.[kind]) : undefined;
+        if (refusal) throw refusal;
         const assets = await discovery.kind(kind, context);
         if (!Array.isArray(assets)) {
           groups.push(assets);

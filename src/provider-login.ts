@@ -356,6 +356,13 @@ export interface AssetDiscoveryHooks {
   kind?(kind: string, context: DiscoveryContext): Promise<WorkspaceAsset[] | AssetGroup>;
   /** Discovers every selected kind in one bounded pass (Business Profile), in place of `kind`. */
   all?(selected: readonly string[], context: DiscoveryContext): Promise<AssetGroup[]>;
+  /**
+   * The permissions the reads of a kind need, any one of `any` (r25-bind-live-fixes, owner 2026-12-02), from the catalog's own
+   * `oauth_scopes` of its routes. A stored login whose provider records its granted scopes from the token response, and
+   * which records some, but none of these, is refused INSUFFICIENT_SCOPE before anything is sent; `step` says what grants it
+   * (an operator setting, then a reauthorization). With no recorded scopes (unknown) the read is sent, as before.
+   */
+  readonly scopes?: Readonly<Record<string, {readonly any: readonly string[]; readonly step?: string}>>;
   /** The headers every discovery request carries (LinkedIn's version headers). */
   headers?(): Record<string, string>;
   /** Checks a next-page link the stage accepted, before its cursor is read (Reddit: only the cursor may change). */

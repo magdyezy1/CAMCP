@@ -6,6 +6,7 @@ import {Registry} from '../dist/src/catalog.js';
 import {Store} from '../dist/src/store.js';
 import {ScopeGuard} from '../dist/src/scope.js';
 import {providerAdapters} from '../dist/src/provider-adapters.js';
+import {providerHooks} from '../dist/src/provider-hooks.js';
 import {assertRefused} from './helpers/assert-refused.mjs';
 
 // r25-field2-access, B6 (the owner's field report of 2026-11-21, issue 3; lead's brief) and its review round (lead review S2-1): a
@@ -17,8 +18,9 @@ import {assertRefused} from './helpers/assert-refused.mjs';
 
 // r25-auto-finish (row 44): the step no longer sends the reader to "an administrator" for a binding that no one on the website can make; it names who can (the
 // deployment operator) and how (npm run admin -- provision). It still promises no call and still says nothing of what a provider can prove.
+// r25-bind-live-fixes (owner 2026-12-02): the step now names the website panel where the provider has one, and keeps the operator's command as the last resort.
 const neutral =
-  'This refusal names no ownership read: do what its message says (list the resource through its account collection, or use the review that created it). Where the platform lists none, only the deployment operator can add an exact resource binding (npm run admin -- provision).';
+  'This refusal names no ownership read: do what its message says (list the resource through its account collection, or use the review that created it). Where the platform lists none, the message names the website panel that binds it, and only where there is none can the deployment operator add an exact resource binding (npm run admin -- provision).';
 const withdrawn =
   'No account collection proves ownership of this resource for AMCP; an administrator provisions a resource binding.';
 const refused = (details = {}, message = 'Resource ownership is not established.') =>
@@ -54,7 +56,8 @@ test('the guard refusal of every provider that gives no ownership read gets the 
   const store = new Store(':memory:', Buffer.alloc(32, 61).toString('base64'));
   try {
     const guard = new ScopeGuard(new Registry(), store),
-      reached = [];
+      reached = [],
+      withPanel = [];
     for (const adapter of providerAdapters) {
       const gateway = adapter.gateway,
         connection = {
@@ -88,12 +91,31 @@ test('the guard refusal of every provider that gives no ownership read gets the 
         const envelope = errorResult(error, 'request-2', 0).error;
         // The guard's own message says to read the account-scoped collection: the step must not say the opposite.
         // (r25-auto-finish, row 44: the sentence names the one path left, the deployment operator's binding, and the command that makes it.)
+        // r25-bind-live-fixes: a provider with a website binding panel (TikTok's, LinkedIn's) says where to bind, in the message and as the step; the
+        // operator's command ends every message, as the last resort.
         assert.match(
           envelope.message,
-          /Read its account-scoped collection first\. If no list of the account shows it, only the deployment operator can add an exact resource binding for it \(npm run admin -- provision\)\.$/,
+          /Read its account-scoped collection first\. If no list of the account shows it, AMCP cannot confirm it belongs to the account\. .*As a last resort, the deployment operator can add an exact resource binding for it \(npm run admin -- provision\)\.$/,
           adapter.id,
         );
-        assert.equal(envelope.next_action, neutral, adapter.id);
+        const panel = providerHooks(gateway)?.resourceBindings?.website;
+        if (panel) {
+          assert.ok(envelope.message.includes(panel), adapter.id + ': the message names the website panel');
+          assert.equal(envelope.next_action, panel, adapter.id);
+          assert.match(envelope.next_action, /Connections, then Manage on this login/, adapter.id);
+          assert.doesNotMatch(
+            envelope.next_action,
+            /npm run admin/,
+            adapter.id + ': the step is not the operator’s command',
+          );
+          withPanel.push(adapter.id);
+        } else {
+          assert.equal(envelope.next_action, neutral, adapter.id);
+          assert.ok(
+            !envelope.message.includes('on the website'),
+            adapter.id + ': no panel is named where there is none',
+          );
+        }
         assert.ok(!envelope.next_action.includes(gateway), adapter.id + ': the step names no provider');
         reached.push(adapter.id);
       }
@@ -102,6 +124,8 @@ test('the guard refusal of every provider that gives no ownership read gets the 
     for (const id of ['google', 'meta', 'tiktok', 'snapchat', 'linkedin', 'x', 'reddit', 'dv360', 'ga4', 'gtm'])
       assert.ok(reached.includes(id), id + ' reached the refusal');
     assert.ok(reached.length >= 12, 'the providers reached: ' + reached.join(', '));
+    // Every provider that has a website binding panel is reached with its panel named (the lead's item 5).
+    assert.deepEqual(withPanel.sort(), ['linkedin', 'tiktok']);
   } finally {
     store.close();
   }
@@ -118,7 +142,7 @@ test('a sample of the refusals other providers raise themselves, in their own wo
     ['src/criteo-budget-overrides.ts', 'Budget override reads need current account-scoped membership.'],
     [
       'src/scope.ts',
-      'Read its account-scoped collection first. If no list of the account shows it, only the deployment operator can add an exact resource binding for it (npm run admin -- provision).',
+      'Read its account-scoped collection first. If no list of the account shows it, AMCP cannot confirm it belongs to the account.',
     ],
   ];
   for (const [file, message] of sample) {

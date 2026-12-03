@@ -1113,6 +1113,12 @@ export interface ResourceBindingHooks {
    * `exact_paths` is the panel of exact path bindings of `connection.resourceBindings` (LinkedIn's Pages and media).
    */
   readonly panel?: 'exact_paths';
+  /**
+   * Where the website binds what this provider lets an administrator bind, as one sentence the generic RESOURCE_SCOPE_REQUIRED
+   * refusal adds (r25-bind-live-fixes, owner 2026-12-02): which resources, and the path to the panel. A refusal never sends anyone
+   * to the operator's command where this panel can do it.
+   */
+  readonly website: string;
   list(store: Store, connection: Connection): JsonObject[];
   /**
    * `live` reads, with the login's own credentials and as the signed-in administrator, what a bind must prove first (r25-bind-panel: a
@@ -1142,7 +1148,10 @@ export interface ResourceBindingHooks {
    * its website discovery that lists them (src/<provider>-login.ts), read with the login's own credentials, never through the
    * tool path (whose scope guard refuses a Business Center read). Listing grants nothing: binding stays `bind`.
    */
-  centers?: {kind: string};
+  centers?: {
+    kind: string;
+    /** The one argument the list's read takes (LinkedIn's `names`: look up each Page's name for the label). */ argument?: string;
+  };
   /**
    * What a request leaves out that the provider names from the login itself (TikTok's Business Center of a catalog request;
    * r25-tiktok-bc-auto, owner 2026-12-01: users do not type a Business Center ID for each advertiser). Asked by the stage that is about
@@ -1166,6 +1175,7 @@ export interface LiveReads {
     argument?: string,
   ): Promise<{
     complete: boolean;
+    error?: string;
     assets: {id: string; name: string; facts?: Record<string, string>}[];
     diagnostics?: JsonObject[];
   }>;

@@ -914,6 +914,8 @@ export function authorizeTiktokCatalog(
 const asJson = (b: TiktokCatalogBinding) => b as unknown as JsonObject;
 /** What the website's binding routes call (server/resource-binding-routes.ts), through the TikTok hooks. */
 export const tiktokCatalogBindingHooks: ResourceBindingHooks = {
+  website:
+    'If it is a Business Center or a catalog, an administrator binds it on the website: Connections, then Manage on this login, under Business Center and catalog access.',
   // The Business Centers the login sees: its website discovery's `business_centers` kind (src/tiktok-login.ts), which reads
   // GET /v1.3/bc/get/ with the login's own credentials. The tool path's scope guard refuses that read, so it never goes there.
   // An advertiser's own Business Centers are another kind, `business_center_links`, which the automatic run attaches (r25-tiktok-bc-auto).
