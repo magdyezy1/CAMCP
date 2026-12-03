@@ -1842,8 +1842,8 @@
     "amcp_media": "Use this to inspect account-scoped retained media metadata, original-source availability, verified AMCP plan usage and compatible retained ad performance. Actions: list, library, asset, asset_performance and asset_usage (bounded current Meta v26 image/video references, complete Google v25 image asset links with reference_view ad_images, performance_max or performance_max_brand, and the Snapchat snapchat_top_snap view). These reads create no snapshot, plan, ownership or write grant and need no upload write grant. This deployment exposes media reads only; uploading, source retention/removal and metadata changes require their separately enabled workflow. Help: {action:\"help\"}; one action: {action:\"help\",topic:\"<action>\"}."
    },
    "whole": {
-    "sha256": "c8b222108b900119ec2792a8383bb44759e587495110197873c94cf29da9e306",
-    "length": 91714
+    "sha256": "b9e9849406f769ae92662015f58ca2cc83d1af3b3ec992f8895f76463bcda559",
+    "length": 91730
    }
   },
   "read_only/full_descriptions": {
@@ -1882,8 +1882,8 @@
     "length": 71764
    },
    "whole": {
-    "sha256": "994be8352a8d371f92281169cf671053a2d791eb0c214cfd85dfe42f3e470859",
-    "length": 145931
+    "sha256": "89e9ab18246dcd59dc9a39eec7cc1042389065b470a0593539305d37b74097a4",
+    "length": 145947
    }
   },
   "read_only/enhanced_all": {
@@ -1922,8 +1922,8 @@
     "length": 17547
    },
    "whole": {
-    "sha256": "0282c4a569d592d8999856c58b688d2e3bb05d11b9212a5b4781041f393aaeea",
-    "length": 87926
+    "sha256": "16eb838d2c848e2a6a83b628afd097b2971517595580f2a38552681b64dc1a8f",
+    "length": 87942
    }
   },
   "writes/strict": {
@@ -2015,8 +2015,8 @@
     }
    },
    "whole": {
-    "sha256": "a928c9851f4c9861d27ae79d1a991bbd1a1573048e768add9c40ef9c5a1f0b5c",
-    "length": 94260
+    "sha256": "4987e5666fb35b5478349543d14aee6d2d65805c54aacd3a28862968d75ee318",
+    "length": 94276
    }
   },
   "writes/full_descriptions": {
@@ -2055,8 +2055,8 @@
     "length": 76457
    },
    "whole": {
-    "sha256": "6785ee42d8af6f5f1021e96192684919960200792d5d61255de0caf887c4d6af",
-    "length": 151696
+    "sha256": "668de3f9e21315d80557aafe3fb080f6dbcd350332345b0fe4b1712c451c7546",
+    "length": 151712
    }
   },
   "writes/enhanced_all": {
@@ -2095,8 +2095,8 @@
     "length": 19021
    },
    "whole": {
-    "sha256": "90f1decd52c17a774750299fffb78f903255033f905f6b3d4ce568cc5286b1a5",
-    "length": 90472
+    "sha256": "257a24fe130a69f67ad5b1b671d6371b1731a48739c7c0cc270c6764917d94a3",
+    "length": 90488
    }
   },
   "provider_jobs/strict": {
@@ -2185,8 +2185,8 @@
     "amcp_media": "Use this to inspect account-scoped retained media metadata, original-source availability, verified AMCP plan usage and compatible retained ad performance. Actions: list, library, asset, asset_performance and asset_usage (bounded current Meta v26 image/video references, complete Google v25 image asset links with reference_view ad_images, performance_max or performance_max_brand, and the Snapchat snapchat_top_snap view). These reads create no snapshot, plan, ownership or write grant and need no upload write grant. This deployment exposes media reads only; uploading, source retention/removal and metadata changes require their separately enabled workflow. Help: {action:\"help\"}; one action: {action:\"help\",topic:\"<action>\"}."
    },
    "whole": {
-    "sha256": "27758a68c0facf05cc96c9a2ff2d7bb96765ac13ba1ee9e60f84a52d83e26180",
-    "length": 92246
+    "sha256": "dffe9e19674c6122f50a0ed92e122cbab6c672b2c05c60cde137412f72503388",
+    "length": 92262
    }
   },
   "provider_jobs/full_descriptions": {
@@ -2225,8 +2225,8 @@
     "length": 72154
    },
    "whole": {
-    "sha256": "5a362f4047c116deacc50c060804be357423203cd3d61ab1169464b169aa3e39",
-    "length": 146349
+    "sha256": "60df738fd91eb1e19e430e7c710c9dabe09b1b6a46d397fdbe42a6faa5f33d6a",
+    "length": 146365
    }
   },
   "provider_jobs/enhanced_all": {
@@ -2265,8 +2265,8 @@
     "length": 18051
    },
    "whole": {
-    "sha256": "5a1b00b2a8fdd47a62b7ccd4e31bba4dbc4065dc34ea17377876d539f7fcdada",
-    "length": 88458
+    "sha256": "8fb3ce8dcd8505d8c6de9bd3ec46171a5e81951ee0bbf9e4be80ae3800d3fd65",
+    "length": 88474
    }
   }
  },
@@ -4079,8 +4079,8 @@
  },
  "contracts": {
   "table": {
-   "sha256": "b96c85c6f5d151aadd60afa0a275c8806373d716ddd165811b82b57fc54b5950",
-   "length": 67373
+   "sha256": "1e75e201f3323859c3985c8a517e9128c4538aa37cbf91290ae07ad1c4f22e4e",
+   "length": 67435
   },
   "effective": {
    "google/none": {
@@ -4121,20 +4121,20 @@
    },
    "tiktok/none": {
     "returns": {
-     "sha256": "37f0be296add628ea0bdf57b4dbe86847ee1b3258da2f95de1c23b8551d42018",
-     "length": 13457
+     "sha256": "d517c228bce292878cfd4b784c15f2cff8ec600af9db586d8ea7fe42283cb24f",
+     "length": 13519
     }
    },
    "tiktok/202609": {
     "returns": {
-     "sha256": "37f0be296add628ea0bdf57b4dbe86847ee1b3258da2f95de1c23b8551d42018",
-     "length": 13457
+     "sha256": "d517c228bce292878cfd4b784c15f2cff8ec600af9db586d8ea7fe42283cb24f",
+     "length": 13519
     }
    },
    "tiktok/202605": {
     "returns": {
-     "sha256": "37f0be296add628ea0bdf57b4dbe86847ee1b3258da2f95de1c23b8551d42018",
-     "length": 13457
+     "sha256": "d517c228bce292878cfd4b784c15f2cff8ec600af9db586d8ea7fe42283cb24f",
+     "length": 13519
     }
    },
    "snapchat/none": {
@@ -4468,26 +4468,26 @@
    },
    "tiktok_native_action/none": {
     "returns": {
-     "sha256": "ce26092ca2966331343ceee2c3ab30e81ba2f49ff64286384c1f2cc7fb98d1fe",
-     "length": 14817
+     "sha256": "b645af1a5b3dad3487a79f9a7e1452f0922979e8de14fd436f898ebeef72e448",
+     "length": 14879
     }
    },
    "tiktok_native_action/linkedin_sent": {
     "returns": {
-     "sha256": "ce26092ca2966331343ceee2c3ab30e81ba2f49ff64286384c1f2cc7fb98d1fe",
-     "length": 14817
+     "sha256": "b645af1a5b3dad3487a79f9a7e1452f0922979e8de14fd436f898ebeef72e448",
+     "length": 14879
     }
    },
    "tiktok_native_action/linkedin_other": {
     "returns": {
-     "sha256": "ce26092ca2966331343ceee2c3ab30e81ba2f49ff64286384c1f2cc7fb98d1fe",
-     "length": 14817
+     "sha256": "b645af1a5b3dad3487a79f9a7e1452f0922979e8de14fd436f898ebeef72e448",
+     "length": 14879
     }
    },
    "tiktok_native_action/no_header": {
     "returns": {
-     "sha256": "ce26092ca2966331343ceee2c3ab30e81ba2f49ff64286384c1f2cc7fb98d1fe",
-     "length": 14817
+     "sha256": "b645af1a5b3dad3487a79f9a7e1452f0922979e8de14fd436f898ebeef72e448",
+     "length": 14879
     }
    },
    "snapchat_native_action/none": {
@@ -5026,25 +5026,25 @@
    },
    "tiktok_native_action/none": {
     "returns": {
-     "sha256": "8afd29fe040ac1803d77a7f0e6339ea09ba7d1ae5a7ddcd2d695666bae3db85e",
+     "sha256": "69641c995af9d3d15cc6059e0e608dc4e668b08c58bd4dab79dc9b489763730a",
      "length": 502
     }
    },
    "tiktok_native_action/linkedin_sent": {
     "returns": {
-     "sha256": "8afd29fe040ac1803d77a7f0e6339ea09ba7d1ae5a7ddcd2d695666bae3db85e",
+     "sha256": "69641c995af9d3d15cc6059e0e608dc4e668b08c58bd4dab79dc9b489763730a",
      "length": 502
     }
    },
    "tiktok_native_action/linkedin_other": {
     "returns": {
-     "sha256": "8afd29fe040ac1803d77a7f0e6339ea09ba7d1ae5a7ddcd2d695666bae3db85e",
+     "sha256": "69641c995af9d3d15cc6059e0e608dc4e668b08c58bd4dab79dc9b489763730a",
      "length": 502
     }
    },
    "tiktok_native_action/no_header": {
     "returns": {
-     "sha256": "8afd29fe040ac1803d77a7f0e6339ea09ba7d1ae5a7ddcd2d695666bae3db85e",
+     "sha256": "69641c995af9d3d15cc6059e0e608dc4e668b08c58bd4dab79dc9b489763730a",
      "length": 502
     }
    },
