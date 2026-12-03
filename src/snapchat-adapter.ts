@@ -77,11 +77,14 @@ const obj = (v: unknown): JsonObject => (v && typeof v === 'object' && !Array.is
  * the route template, the body's list and the record field, which is also the name of the path value. The create and the replacement share each
  * template. An organization's records are not here: its catalog and pixel routes already compare the path and the body (src/snapchat-catalogs.ts).
  */
-const snapRecordParents: Record<string, {records: string; field: string}> = {
+const snapRecordParents: Record<string, {records: string; field: string; soft?: true}> = {
   '/v1/campaigns/{campaign_id}/adsquads': {records: 'adsquads', field: 'campaign_id'},
   '/v1/adsquads/{ad_squad_id}/ads': {records: 'ads', field: 'ad_squad_id'},
-  '/v1/catalogs/{catalog_id}/product_sets': {records: 'product_sets', field: 'catalog_id'},
+  // A product set's records hold only name and filter (src/snapchat-product-sets.ts), so no product-set route is here; a feed's name its catalog.
   '/v1/catalogs/{catalog_id}/product_feeds': {records: 'product_feeds', field: 'catalog_id'},
+  // The organization pixel rename (src/snapchat-pixel-names.ts): its records carry organization_id. Filled only when the path leaves it out; a clash
+  // keeps that family's own refusal (`soft`).
+  '/v1/organizations/{organization_id}/pixels': {records: 'pixels', field: 'organization_id', soft: true},
 };
 /**
  * A PATCH sent as a plain object of fields is a JSON Patch list that replaces each top-level field (r25-update-shapes item 2); where the review's
@@ -456,7 +459,7 @@ export const snapchatHooks: ProviderHooks = Object.freeze({
       // not the records, is what the ownership and paused-parent checks read, and a disagreement is refused.
       const parent = snapRecordParents[route];
       if (parent) {
-        const id = parentFromRecords(values[parent.records], parent.field, values[parent.field]);
+        const id = parentFromRecords(values[parent.records], parent.field, values[parent.field], !parent.soft);
         if (id !== undefined) values[parent.field] = id;
       }
       if (

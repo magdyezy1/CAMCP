@@ -230,17 +230,18 @@ function linkedinVerification(
 }
 
 /**
- * Wave 4c (transport and catalog): LinkedIn's part of the catalog compiler (src/compiler.ts). Its parameters go in
- * the query whatever the method; every request carries the LinkedIn-Version and Rest.li protocol headers, and may
- * name a Rest.li method or tunnel an HTTP method (a read stays a read only for a reading method); its keyed paths
- * take their Rest.li encoding before the report job's controls, its planning reads, message ads and insight domains
- * after them.
+ * Every LinkedIn family whose update is a Rest.li PARTIAL_UPDATE of one entity (POST /rest/{collection}/{id}, `{patch: {$set}}`): an ad account and the
+ * campaign groups, campaigns and creatives under it, A/B tests (adExperiments), audience templates (adTargetTemplates), conversion rules (conversions), DSC
+ * posts (posts), engagement audiences (dmpSegments), insight-tag domains and insight tags, lead forms and lift tests (r25-update-shapes). The families
+ * that take another Rest.li method (create, batch, delete, a finder or an action) are not here.
  */
+const linkedinPartialUpdateRoute =
+  /^\/rest\/(?:adAccounts\/[^/]+(?:\/(?:adCampaignGroups|adCampaigns|creatives)\/[^/]+)?|(?:adExperiments|adTargetTemplates|conversions|posts|dmpSegments|insightTagDomains|insightTags|leadForms|adLiftTests)\/[^/]+)$/;
 /**
- * An entity of an ad account (campaign group, campaign, creative) sent as a plain object of fields is a native Rest.li partial update
- * (r25-update-shapes): `{patch: {$set: fields}}` with X-RestLi-Method PARTIAL_UPDATE, the one form the entity POST accepts (`checks.shape.afterQuery`
- * below). A null is refused: a field is cleared with the native `$delete`, which a plain object cannot say. A body that already holds `patch`, or a call that
- * names another Rest.li method, is the caller's native form and stays as sent.
+ * An entity of those families sent as a plain object of fields is a native Rest.li partial update (r25-update-shapes): `{patch: {$set: fields}}` with
+ * X-RestLi-Method PARTIAL_UPDATE, the one form the entity POST accepts (`checks.shape.afterQuery` below, and each family's own check). A null is refused: a
+ * field is cleared with the native `$delete`, which a plain object cannot say, and so is a key that starts with `$`. A body that already holds `patch`, or a call
+ * that names another Rest.li method, is the caller's native form and stays as sent.
  */
 function linkedinPlainUpdate(plan: CompiledRequest): CompiledRequest | undefined {
   const fields = fieldsObject(plan.body),
@@ -250,9 +251,16 @@ function linkedinPlainUpdate(plan: CompiledRequest): CompiledRequest | undefined
     !fields ||
     Object.hasOwn(fields, 'patch') ||
     (method !== undefined && method.toUpperCase() !== 'PARTIAL_UPDATE') ||
-    !/^\/rest\/adAccounts\/[^/]+\/(?:adCampaignGroups|adCampaigns|creatives)\/[^/]+$/.test(plan.path)
+    !linkedinPartialUpdateRoute.test(plan.path)
   )
     return undefined;
+  const operator = Object.keys(fields).find(k => k.startsWith('$'));
+  if (operator !== undefined)
+    throw new MirrorError(
+      'INVALID_PARAMETER',
+      'A plain field name cannot start with $; send the native patch for a $ operator.',
+      {field: operator.slice(0, 40)},
+    );
   const cleared = Object.keys(fields).find(k => fields[k] === null);
   if (cleared !== undefined)
     throw new MirrorError(
@@ -262,6 +270,13 @@ function linkedinPlainUpdate(plan: CompiledRequest): CompiledRequest | undefined
     );
   return {...plan, body: {patch: {$set: fields}}, headers: {...plan.headers, 'X-RestLi-Method': 'PARTIAL_UPDATE'}};
 }
+/**
+ * Wave 4c (transport and catalog): LinkedIn's part of the catalog compiler (src/compiler.ts). Its parameters go in
+ * the query whatever the method; every request carries the LinkedIn-Version and Rest.li protocol headers, and may
+ * name a Rest.li method or tunnel an HTTP method (a read stays a read only for a reading method); its keyed paths
+ * take their Rest.li encoding before the report job's controls, its planning reads, message ads and insight domains
+ * after them.
+ */
 const linkedinCompile: CompileHooks = Object.freeze({
   queryParameters: true as const,
   request(draft: CompileDraft, input: JsonObject) {

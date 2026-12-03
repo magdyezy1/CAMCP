@@ -8,6 +8,7 @@ import type {Store} from './store.js';
 import type {CompiledRequest, Connection, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 import {criteoPrefix, criteoRoute} from './criteo-version.js';
+import {restateView} from './plain-update.js';
 
 type Send = (plan: CompiledRequest) => Promise<TransportResult>;
 const gateway = 'criteo_native_action',
@@ -94,7 +95,7 @@ function validateAttributes(a: JsonObject, partial = false) {
   if (partial) a = {...standIn, ...a};
   else if (criteoCampaignFields.some(f => !Object.hasOwn(a, f)))
     fail(
-      'Explicitly include every writable campaign field. Criteo PUT can clear omitted limits; copy the current configuration before editing.',
+      'The campaign PUT is not complete: every writable campaign field must be in it, because Criteo treats an omitted field as null. AMCP fills them from the live read, and this one did not return them all.',
     );
   if (
     !text(a.name, 255) ||
@@ -674,14 +675,16 @@ export const criteoCampaignFamily: ReviewedFamily = defineFamily({
     restateCriteoCampaign(plan, state);
     return state;
   },
-  impact: plan =>
-    plan.readRestated
-      ? {
-          ...criteoCampaignImpact,
-          restated_meaning:
-            'Fields the PUT left out are the campaign’s own, at the values its live read returned (Criteo treats an omitted field as null, so AMCP sends every writable field); the read-back compares each one.',
-        }
-      : criteoCampaignImpact,
+  impact: (plan, state) => {
+    if (!plan.readRestated) return criteoCampaignImpact;
+    // Each field of the sent PUT: `restated_unchanged` with its value when it equals the read (dates compared as instants), else `changed`.
+    const sent = attributes(plan),
+      held = ((state as unknown[])[0] as JsonObject | undefined)?.campaign?.attributes;
+    return {
+      ...criteoCampaignImpact,
+      ...restateView(sent, object(held) ? held : {}, canonicalAttributes(sent)),
+    };
+  },
   outcome: criteoCampaignOutcome,
   verify: async (plan, v) => {
     const verified = await verifyCriteoCampaign(

@@ -1,5 +1,5 @@
 import {snapSegmentImpact} from './snapchat-segments.js';
-import {campaignFields, metadata as snapMetadata, snapAddWhereAbsent} from './snapchat-nested-updates.js';
+import {campaignFields, metadata as snapMetadata, snapSettlePlain} from './snapchat-nested-updates.js';
 import {MirrorError} from './errors.js';
 import {stable} from './security.js';
 import {isReviewVolatile} from './review-state-core.js';
@@ -177,7 +177,7 @@ function settlePlainPatch(plan: CompiledRequest, state: unknown[]) {
     .flatMap(s => (object(s) && Array.isArray(s[match[1]!]) ? (s[match[1]!] as unknown[]) : []))
     .map(row => (object(row) && object(row[singular]) ? row[singular] : row))
     .find(row => object(row) && row.id === decodeURIComponent(match[2]!));
-  plan.body = snapAddWhereAbsent(plan.body as JsonObject[], record);
+  snapSettlePlain(plan, record);
 }
 /** The impact of a Snapchat creative edit or segment replacement, or undefined for another Snapchat write. */
 export function snapchatWriteImpact(plan: CompiledRequest, state: unknown[]): JsonObject | undefined {

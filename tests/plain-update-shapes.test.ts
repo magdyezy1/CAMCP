@@ -5,7 +5,16 @@ import {Compiler} from '../src/compiler.js';
 import {DelegatedNativeCompiler} from '../src/delegated-native.js';
 import {jsonPatchOps, maskPaths, parentFromRecords} from '../src/plain-update.js';
 import {assertRefused} from './helpers/assert-refused.js';
-import type {JsonObject} from '../src/types.js';
+import type {CompiledRequest, JsonObject} from '../src/types.js';
+import type {VendorRoute} from '../src/delegated-native.js';
+import {linkedinHooks} from '../src/linkedin-adapter.js';
+import {googleAdsHooks} from '../src/google-ads-adapter.js';
+import {criteoHooks} from '../src/criteo-adapter.js';
+import {snapchatHooks} from '../src/snapchat-adapter.js';
+import {snapchatWriteImpact} from '../src/snapchat-write-impact.js';
+import {appleTargetingRemoved} from '../src/apple-entity-writes.js';
+import {flatResourceTelemetry} from '../src/review-flat-telemetry.js';
+import {readFileSync} from 'node:fs';
 
 // r25-update-shapes: a parent ID taken from the records, and a plain object of fields compiled into the provider's native update form.
 // Every provider fact below follows the provider's documented native form (JSON Patch, Rest.li partial update, update mask, Reddit's data envelope).
@@ -256,8 +265,9 @@ test('Business Profile names the fields of every PATCH family in its updateMask,
 });
 
 test('Apple and Microsoft updates are already the plain form: only the fields given are sent, and nothing is added', () => {
-  // Apple's PUT is partial ("partial updates for most PUT calls", https://developer.apple.com/documentation/apple_ads/using-apple-search-ads-api-functionality,
-  // as its search summary read 2026-12-03; the page itself did not render for a fetch), and AMCP already accepts `{name}` alone (tests/measurement-writes.test.ts).
+  // Apple's Platform API PUT is partial: "It changes only the fields included in the request body. Omitted fields retain their current values."
+  // (https://developer.apple.com/tutorials/data/documentation/apple-ads-platform-api/put-campaigns-_id_.json, read 2026-12-03), and AMCP already accepts
+  // `{name}` alone (tests/measurement-writes.test.ts).
   const apple = compiler.compile(
     'apple_ads_native_action',
     {action: 'apple_ads_v1_campaign_update', account_id: '77', path_params: {id: '5'}, payload: {name: 'Updated'}},
@@ -272,6 +282,214 @@ test('Apple and Microsoft updates are already the plain form: only the fields gi
     options,
   );
   assert.deepEqual((microsoft.body as JsonObject).Campaigns, [{Id: '100', TrackingUrlTemplate: ''}]);
+});
+
+const plan = (over: Partial<CompiledRequest>): CompiledRequest =>
+  ({gateway: 'x', action: 'x', method: 'POST', path: '/', query: {}, headers: {}, ...over}) as unknown as CompiledRequest;
+
+test('every LinkedIn PARTIAL_UPDATE family takes a plain object; other Rest.li methods, other routes and a $ key stay as sent or refused', () => {
+  const hook = linkedinHooks.compile!.plainUpdate!;
+  for (const path of [
+    '/rest/adAccounts/1',
+    '/rest/adAccounts/1/adCampaigns/2',
+    '/rest/adExperiments/3',
+    '/rest/adTargetTemplates/4',
+    '/rest/conversions/5',
+    '/rest/posts/urn%3Ali%3Ashare%3A6',
+    '/rest/dmpSegments/7',
+    '/rest/insightTagDomains/8',
+    '/rest/insightTags/9',
+    '/rest/leadForms/10',
+    '/rest/adLiftTests/11',
+  ]) {
+    const out = hook(plan({path, body: {name: 'n'}}))!;
+    assert.deepEqual(out.body, {patch: {$set: {name: 'n'}}}, path);
+    assert.equal(out.headers['X-RestLi-Method'], 'PARTIAL_UPDATE', path);
+  }
+  for (const other of ['/rest/socialActions/urn/comments', '/rest/dmpSegments/7/users', '/rest/adAccounts/1/adCampaigns', '/rest/images/urn'])
+    assert.equal(hook(plan({path: other, body: {name: 'n'}})), undefined, other);
+  assert.equal(hook(plan({path: '/rest/adExperiments/3', body: {name: 'n'}, headers: {'X-RestLi-Method': 'CREATE'}})), undefined);
+  assert.throws(
+    () => hook(plan({path: '/rest/adExperiments/3', body: {$set: {a: 1}}})),
+    e => assertRefused(e, 'INVALID_PARAMETER'),
+  );
+});
+
+test('a plain Google Ads update names its mask in the singular operation of the customer services and in googleAds:mutate, leaf by leaf', () => {
+  const hook = googleAdsHooks.compile!.plainUpdate!;
+  const customer = hook(
+    plan({path: '/v25/customers/1:mutate', body: {operation: {update: {resourceName: 'customers/1', autoTaggingEnabled: true}}}}),
+  )!;
+  assert.equal((customer.body as JsonObject).operation.updateMask, 'autoTaggingEnabled');
+  const mutate = hook(
+    plan({
+      path: '/v25/customers/1/googleAds:mutate',
+      body: {
+        mutateOperations: [
+          {campaignOperation: {update: {resourceName: 'c', networkSettings: {targetSearchNetwork: true}}}},
+          {campaign_operation: {update: {resource_name: 'c', status: 'PAUSED'}}},
+          {campaignOperation: {update: {resourceName: 'c', manualCpc: {}}}},
+        ],
+      },
+    }),
+  )!;
+  const ops = (mutate.body as JsonObject).mutateOperations;
+  assert.equal(ops[0].campaignOperation.updateMask, 'networkSettings.targetSearchNetwork');
+  assert.equal(ops[1].campaign_operation.update_mask, 'status');
+  // An empty message names its own path, never a parent that would clear its siblings.
+  assert.equal(ops[2].campaignOperation.updateMask, 'manualCpc');
+});
+
+test('a plain Google Ads request equals its native request, so every spend and activation rule sees the same plan', () => {
+  const call = (operation: JsonObject) =>
+    compiler.compile(
+      'google_ads_native_action',
+      {action: 'google_ads_v23_campaign_mutate_campaigns', account_id: '1234567890', payload: {operations: [operation]}},
+      options,
+    );
+  const update = {resourceName: 'customers/1234567890/campaigns/1', status: 'ENABLED'};
+  assert.deepEqual(call({update}), call({update, updateMask: 'status'}));
+  const li = (payload: unknown, extra: JsonObject = {}) =>
+    compiler.compile(
+      'linkedin_native_action',
+      {
+        action: 'linkedin_rest_ad_accounts_ad_account_id_ad_campaigns_campaign_id_post',
+        account_id: '123',
+        path_params: {ad_account_id: '123', campaign_id: '456'},
+        payload,
+        ...extra,
+      },
+      options,
+    );
+  assert.deepEqual(li({status: 'ACTIVE'}), li({patch: {$set: {status: 'ACTIVE'}}}, {restli_method: 'PARTIAL_UPDATE'}));
+  const dv = (payload: unknown, query?: JsonObject) =>
+    compiler.compile(
+      'dv360_native_action',
+      {action: 'DV360_ADVERTISERS_CAMPAIGNS_PATCH', path_params: {advertiserId: '1', campaignId: '2'}, payload, ...(query ? {query} : {})},
+      options,
+    );
+  assert.deepEqual(dv({entityStatus: 'ENTITY_STATUS_ACTIVE'}), dv({entityStatus: 'ENTITY_STATUS_ACTIVE'}, {updateMask: 'entityStatus'}));
+  // The identity the caller leaves in the body is not a field to change.
+  assert.equal(dv({name: 'x', advertiserId: '1', entityStatus: 'ENTITY_STATUS_PAUSED'}).query.updateMask, 'entityStatus');
+  const reddit = (payload: unknown) =>
+    delegated.compile('reddit_native_action', {
+      operation: 'reddit_campaign_ops',
+      arguments: {action: 'UPDATE_AD_GROUP', account_id: 'a2_111', params: {ad_group_id: '200'}, payload},
+    });
+  assert.deepEqual(reddit({configured_status: 'ACTIVE'}), reddit({data: {configured_status: 'ACTIVE'}}));
+  const gbp = (payload: unknown, query?: JsonObject) =>
+    delegated.compile('google_business_native_action', {
+      operation: 'gmb_location_ops',
+      arguments: {action: 'PATCH_LOCATION', location_id: '456', payload, ...(query ? {query} : {})},
+    });
+  assert.deepEqual(gbp({websiteUri: 'https://shop.example'}), gbp({websiteUri: 'https://shop.example'}, {updateMask: 'websiteUri'}));
+});
+
+test('a Business Profile attribute update names the attributes it sends in attributeMask, and deletes none', () => {
+  const call = (attributes: unknown[], query?: JsonObject) =>
+    delegated.compile('google_business_native_action', {
+      operation: 'gmb_location_ops',
+      arguments: {action: 'UPDATE_LOCATION_ATTRIBUTES', location_id: '456', payload: {attributes}, ...(query ? {query} : {})},
+    });
+  const sent = [{name: 'attributes/url_menu', uriValues: [{uri: 'https://shop.example/menu'}]}, {name: 'attributes/has_wifi', values: [true]}];
+  assert.equal(call(sent).query.attributeMask, 'attributes/url_menu,attributes/has_wifi');
+  assert.equal(call(sent, {attributeMask: 'attributes/url_menu'}).query.attributeMask, 'attributes/url_menu');
+});
+
+test('Criteo line-item PUTs take a plain object as their data envelope; the campaign needs its ID; a native body and other routes stay', () => {
+  const hook = criteoHooks.delegated!.plainUpdate!;
+  const route = (operation: string, action: string) => ({operation, action}) as unknown as VendorRoute;
+  for (const action of ['UPDATE_AUCTION_LINE_ITEM', 'UPDATE_PREFERRED_LINE_ITEM_BY_LINE_ITEM_ID'])
+    assert.deepEqual(hook(route('criteo_line_item_ops', action), {name: 'n'}, {})!.body, {data: {attributes: {name: 'n'}}});
+  assert.deepEqual(
+    hook(route('criteo_campaign_ops', 'UPDATE_CAMPAIGN_BY_CAMPAIGN_ID'), {budget: 1}, {campaignId: '456'})!.body,
+    {data: {id: '456', type: 'Campaign', attributes: {budget: 1}}},
+  );
+  assert.equal(hook(route('criteo_campaign_ops', 'UPDATE_CAMPAIGN_BY_CAMPAIGN_ID'), {budget: 1}, {}), undefined);
+  assert.equal(hook(route('criteo_line_item_ops', 'UPDATE_AUCTION_LINE_ITEM'), {data: {attributes: {}}}, {}), undefined);
+  assert.equal(hook(route('criteo_line_item_ops', 'UPDATE_BID_MULTIPLIERS_BY_LINE_ITEM_ID'), {a: 1}, {}), undefined);
+});
+
+test('an organization pixel rename takes its organization from the records only when the path has none; a clash keeps that family’s refusal', () => {
+  const pathValues = snapchatHooks.compile!.pathValues!,
+    route = '/v1/organizations/{organization_id}/pixels';
+  const filled: JsonObject = {pixels: [{id: 'p1', name: 'n', organization_id: 'o1'}]};
+  pathValues(filled, route, 'snapchat_pixel_rename');
+  assert.equal(filled.organization_id, 'o1');
+  const clash: JsonObject = {organization_id: 'o9', pixels: [{id: 'p1', name: 'n', organization_id: 'o1'}]};
+  pathValues(clash, route, 'snapchat_pixel_rename');
+  assert.equal(clash.organization_id, 'o9');
+  assert.equal(parentFromRecords([{p: 'a'}], 'p', 'b', false), undefined);
+  assert.throws(() => parentFromRecords([{p: 2 ** 60}], 'p', undefined), e => assertRefused(e, 'UNSAFE_NUMERIC_ID'));
+});
+
+test('a plain Snapchat creative PATCH is settled from the live read; a later settle that would change it is refused', () => {
+  const creative = (over: Partial<CompiledRequest> = {}) =>
+    plan({
+      gateway: snap,
+      method: 'PATCH',
+      path: '/v1/adaccounts/a1/creatives/c1',
+      plainFields: true,
+      body: [
+        {op: 'replace', path: '/name', value: 'New'},
+        {op: 'replace', path: '/headline', value: 'Short'},
+      ],
+      ...over,
+    });
+  const state = [{creatives: [{creative: {id: 'c1', name: 'Old'}}]}];
+  const first = creative();
+  snapchatWriteImpact(first, state);
+  assert.deepEqual(first.body, [
+    {op: 'replace', path: '/name', value: 'New'},
+    {op: 'add', path: '/headline', value: 'Short'},
+  ]);
+  // At execute the same settle runs again: a field that appeared since the review changes an operation, so it is refused.
+  const later = [{creatives: [{creative: {id: 'c1', name: 'Old', headline: 'Appeared'}}]}];
+  assert.throws(() => snapchatWriteImpact(first, later), e => assertRefused(e, 'STATE_CHANGED'));
+  snapchatWriteImpact(first, state);
+});
+
+test('an Apple ad group targeting edit lists the entries it drops from each dimension, and says when it widens delivery', () => {
+  const group = (targeting: JsonObject) =>
+    plan({
+      gateway: 'apple_ads_native_action',
+      origin: 'https://api.ads.apple.com',
+      action: 'apple_ads_v1_adgroup_update',
+      method: 'PUT',
+      path: '/v1/adgroups/5',
+      body: {targeting},
+    });
+  const held = [
+    {result: {id: 5, targeting: {locality: {include: ['a', 'b', 'c']}, daypart: {exclude: ['1', '2']}, minAge: {include: ['18']}}}},
+  ];
+  const out = appleTargetingRemoved(group({locality: {include: ['a']}, daypart: {exclude: ['1']}}), held)!;
+  assert.deepEqual(out.targeting_removed, {locality: {include: ['b', 'c']}, daypart: {exclude: ['2']}});
+  assert.match(String(out.widens_delivery), /serve where it did not/);
+  // A dimension the request leaves out is unchanged, and an include-only edit does not widen.
+  const narrow = appleTargetingRemoved(group({locality: {include: ['a', 'b', 'c', 'd']}}), held)!;
+  assert.deepEqual(narrow.targeting_removed, {});
+  assert.equal(narrow.widens_delivery, undefined);
+  assert.equal(appleTargetingRemoved(group({locality: {include: ['a']}}), [])!.targeting_removed, 'unknown');
+});
+
+// The GTM restate fills a PUT from the review's state, which drops the names of `flatResourceTelemetry` at every depth. No writable Tag Manager property may
+// bear one of those names, or the fill would leave it out and Tag Manager would clear it (review S3-1).
+test('no Tag Manager property is named like a telemetry field the review state drops', () => {
+  const doc = JSON.parse(readFileSync('.mirror/VENDOR/gtm-v2.json', 'utf8')).document,
+    names = new Set<string>();
+  const walk = (node: unknown): void => {
+    if (Array.isArray(node)) return node.forEach(walk);
+    if (!node || typeof node !== 'object') return;
+    for (const [key, value] of Object.entries(node as JsonObject)) {
+      if (key === 'properties' && value && typeof value === 'object') for (const name of Object.keys(value)) names.add(name);
+      walk(value);
+    }
+  };
+  walk(doc.schemas);
+  assert.ok(names.size > 50, 'the pinned document lists its properties');
+  const snake = (name: string) => name.replace(/[A-Z]/g, c => '_' + c.toLowerCase());
+  const collisions = [...names].filter(name => (flatResourceTelemetry as readonly string[]).includes(snake(name)));
+  assert.deepEqual(collisions, []);
 });
 
 test('the helpers refuse what no native form could carry', () => {

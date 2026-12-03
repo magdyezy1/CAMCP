@@ -6,6 +6,7 @@ import {MirrorError} from './errors.js';
 import {defineFamily, familyCodeError, type OneCodeRefusal, readOf} from './family-kit.js';
 import type {CompiledRequest, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
+import {stable} from './security.js';
 
 export const appleEntityContracts = {
   adgroup: {collection: 'adgroups', model: 'AdGroup', parents: {campaignId: 'campaigns'}, paused: true},
@@ -355,6 +356,41 @@ export function appleEntityImpact(plan: CompiledRequest): JsonObject {
 }
 
 /**
+ * What an ad group's targeting edit drops (r25-update-shapes; Apple's Platform API: each dimension's `include` array "fully replaces the existing
+ * values for that dimension", https://developer.apple.com/tutorials/data/documentation/apple-ads-platform-api/put-adgroups-_id_.json, read 2026-12-03):
+ * per dimension and side, the entries the ad group holds now that the request leaves out. A shorter `exclude` list widens delivery, so it is named as
+ * such. A side the request omits is not listed (it is unchanged). With no read of the ad group the removed entries cannot be listed, and the answer says so.
+ */
+export function appleTargetingRemoved(plan: CompiledRequest, state: unknown[]): JsonObject | undefined {
+  if (appleEntityKind(plan) !== 'adgroup' || plan.method !== 'PUT' || !obj(plan.body) || !obj(plan.body.targeting))
+    return undefined;
+  const held = state
+      .map(s => (obj(s) && obj(s.result) ? s.result : undefined))
+      .find(r => r !== undefined && String(r.id) === plan.path.split('/').at(-1)),
+    before = held && obj(held.targeting) ? held.targeting : undefined;
+  if (!held) return {targeting_removed: 'unknown', targeting_removed_meaning: 'The ad group was not read, so the entries a targeting edit drops cannot be listed.'};
+  const removed: JsonObject = {};
+  for (const [dimension, next] of Object.entries(plan.body.targeting)) {
+    const old = before && obj(before[dimension]) ? (before[dimension] as JsonObject) : {};
+    if (!obj(next)) continue;
+    for (const side of ['include', 'exclude'] as const) {
+      if (!Array.isArray(next[side])) continue;
+      const kept = (next[side] as unknown[]).map(v => stable(v)),
+        gone = (Array.isArray(old[side]) ? (old[side] as unknown[]) : []).filter(v => !kept.includes(stable(v)));
+      if (gone.length) removed[dimension] = {...(obj(removed[dimension]) ? removed[dimension] : {}), [side]: gone};
+    }
+  }
+  return {
+    targeting_removed: removed,
+    targeting_removed_meaning:
+      'Per targeting dimension, the entries of include and exclude the ad group holds now and this edit drops (each list replaces the dimension’s list whole). Dropping an exclude entry widens delivery.',
+    ...(Object.values(removed).some(d => obj(d) && Array.isArray(d.exclude))
+      ? {widens_delivery: 'This edit removes excluded entries, so the ad group can serve where it did not.'}
+      : {}),
+  };
+}
+
+/**
  * A shared-budget write, which changes a budget several ad accounts share. Each account must remain writable by the
  * review's connection, so the review lifecycle checks them itself (write-review.ts, write-verification.ts).
  */
@@ -369,7 +405,7 @@ export const appleEntityFamily: ReviewedFamily = defineFamily({
   kind: appleEntityKind,
   snapshots: measurementSnapshots,
   prerequisites: (plan, state, reads) => validateAppleEntityPrerequisites(plan, reads, state),
-  impact: appleEntityImpact,
+  impact: (plan, state) => ({...appleEntityImpact(plan), ...appleTargetingRemoved(plan, state)}),
   outcome: measurementOutcome,
   verification: measurementVerification,
   spendConfirmation: {

@@ -23,11 +23,7 @@ import {usageNotExposed} from './provider-usage.js';
 import {fieldsObject, maskPaths} from './plain-update.js';
 import type {VendorRoute} from './delegated-native.js';
 
-/**
- * Wave 4c (transport and catalog): Business Profile's part of the delegated compiler (src/delegated-native.ts). Its
- * location and lodging reads need an explicit read mask; a request inside the account may be scoped by a location,
- * and the place-action type metadata by exactly one account or one location, the location given as its filter.
- */
+/** The PATCH families whose updateMask names top-level fields, each replaced whole (r25-update-shapes). */
 const businessTopLevelMasks = [
   'gmb_location_ops/PATCH_LOCATION',
   'gmb_account_ops/PATCH_ACCOUNT',
@@ -36,6 +32,13 @@ const businessTopLevelMasks = [
   'gmb_notification_ops/UPDATE_NOTIFICATION_SETTING',
   'gmb_engagement_ops/PATCH_PLACE_ACTION_LINK',
 ];
+const givenMask = (given: JsonObject, name: string) =>
+  Object.keys(given).some(k => k.replaceAll('_', '').toLowerCase() === name);
+/**
+ * Wave 4c (transport and catalog): Business Profile's part of the delegated compiler (src/delegated-native.ts). Its
+ * location and lodging reads need an explicit read mask; a request inside the account may be scoped by a location,
+ * and the place-action type metadata by exactly one account or one location, the location given as its filter.
+ */
 const businessDelegated: DelegatedHooks = Object.freeze({
   // An edit sent as the fields it changes names them in its updateMask, "a comma-separated list of fully qualified names of fields"
   // (https://developers.google.com/my-business/reference/businessinformation/rest/v1/locations/patch, read 2026-12-03; r25-update-shapes). The
@@ -45,10 +48,23 @@ const businessDelegated: DelegatedHooks = Object.freeze({
   plainUpdate(route: VendorRoute, body: JsonObject, given: JsonObject) {
     const kind = route.operation + '/' + route.action,
       deep = kind === 'gmb_lodging_ops/UPDATE_LODGING';
+    // The attribute update takes an `attributeMask` of attribute names, "Attribute name of attributes that you'd like to update"; attributes in the body
+    // but not in the mask are ignored, and one in the mask without an entry is deleted
+    // (https://developers.google.com/my-business/reference/businessinformation/rest/v1/locations/updateAttributes, read 2026-12-03). The mask built from the
+    // body names exactly the attributes it sends, so it deletes none; a deletion needs the caller's own mask.
+    if (kind === 'gmb_location_ops/UPDATE_LOCATION_ATTRIBUTES') {
+      const names = Array.isArray(body.attributes) ? body.attributes.map((a: JsonObject) => a?.name) : [];
+      return route.method === 'PATCH' &&
+        !givenMask(given, 'attributemask') &&
+        names.length &&
+        names.every((n: unknown) => typeof n === 'string' && /^attributes\/[A-Za-z0-9_.-]+$/.test(n))
+        ? {query: {attributeMask: names.join(',')}}
+        : undefined;
+    }
     if (
       route.method !== 'PATCH' ||
       !(deep || businessTopLevelMasks.includes(kind)) ||
-      Object.keys(given).some(k => k.replaceAll('_', '').toLowerCase() === 'updatemask') ||
+      givenMask(given, 'updatemask') ||
       !fieldsObject(body)
     )
       return undefined;

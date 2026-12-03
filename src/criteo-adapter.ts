@@ -16,14 +16,19 @@ import {fieldsObject} from './plain-update.js';
 const criteoDelegated: DelegatedHooks = Object.freeze({
   // A campaign update sent as the fields it changes is the native `{data: {id, type, attributes}}` body (r25-update-shapes); the review then puts the
   // fields it left out back from the live read (src/criteo-campaign-writes.ts). A body that holds `data` is the caller's own.
+  // The auction and preferred line-item PUTs take `{data: {attributes}}` the same way; their reviews restate what the body leaves out
+  // (src/criteo-auction-line-items.ts, src/criteo-preferred-line-items.ts). The other PUTs and PATCHes of Criteo send a whole list or have no
+  // reviewed contract, so they have no plain form (see the report).
   plainUpdate(route: VendorRoute, body: JsonObject, given: JsonObject) {
+    if (!fieldsObject(body) || Object.hasOwn(body, 'data')) return undefined;
     const id = given.campaignId ?? given.campaign_id;
-    return route.operation === 'criteo_campaign_ops' &&
-      route.action === 'UPDATE_CAMPAIGN_BY_CAMPAIGN_ID' &&
-      fieldsObject(body) &&
-      !Object.hasOwn(body, 'data') &&
-      (typeof id === 'string' || typeof id === 'number')
-      ? {body: {data: {id: String(id), type: 'Campaign', attributes: body}}}
+    if (route.operation === 'criteo_campaign_ops' && route.action === 'UPDATE_CAMPAIGN_BY_CAMPAIGN_ID')
+      return typeof id === 'string' || typeof id === 'number'
+        ? {body: {data: {id: String(id), type: 'Campaign', attributes: body}}}
+        : undefined;
+    return route.operation === 'criteo_line_item_ops' &&
+      ['UPDATE_AUCTION_LINE_ITEM', 'UPDATE_PREFERRED_LINE_ITEM_BY_LINE_ITEM_ID'].includes(route.action)
+      ? {body: {data: {attributes: body}}}
       : undefined;
   },
   bodySchema: Object.freeze({

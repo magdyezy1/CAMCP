@@ -418,6 +418,48 @@ test('a plain object PATCH of an ad is frozen as replace and add operations from
   }
 });
 
+// r25-update-shapes item 1: the parent the records name is the path, so ownership reads the compiled path: an ad squad this login never listed is refused
+// before any request, whether it is typed in the path or only in the records.
+test('a field that appears between prepare and execute of a plain PATCH is refused as STATE_CHANGED, and nothing is sent', async () => {
+  const f = fixture();
+  try {
+    delete f.rows['ads/ad1']!.end_time;
+    const p = await f.prepare(f.args('snapchat_ad_patch', {end_time: '2027-06-01T00:00:00Z'}));
+    assert.equal(p.success, true, JSON.stringify(p).slice(0, 600));
+    f.rows['ads/ad1']!.end_time = '2027-03-01T00:00:00Z';
+    assertRefused(await f.execute(p), 'STATE_CHANGED', {writes: f.stats.writes});
+    assert.equal(f.stats.writes, 0);
+  } finally {
+    f.store.close();
+  }
+});
+
+test('a parent taken from the records is the path the ownership check reads', async () => {
+  const f = fixture();
+  try {
+    const create = (squad: string) =>
+      f.service.call(
+        'amcp_write',
+        {
+          action: 'prepare',
+          gateway,
+          arguments: {
+            action: 'snapchat_ad_create',
+            account_id: account,
+            connection_id: f.c.id,
+            payload: {ads: [{ad_squad_id: squad, name: 'New ad', creative_id: 'creative1', type: 'REMOTE_WEBPAGE', status: 'PAUSED'}]},
+          },
+        },
+        actor,
+      );
+    const refused = await create('unlisted-squad');
+    assertRefused(refused, 'RESOURCE_SCOPE_REQUIRED', {writes: f.stats.writes});
+    assert.equal(f.calls.length, 0);
+  } finally {
+    f.store.close();
+  }
+});
+
 test('a plain object PATCH of an account-level campaign is settled from the live read before it is frozen', async () => {
   const f = fixture();
   try {

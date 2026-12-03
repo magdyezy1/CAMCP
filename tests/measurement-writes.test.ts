@@ -8,6 +8,7 @@ import {ReportWorker} from '../src/worker.js';
 import {PlatformOAuth} from '../server/platform-oauth.js';
 import {WebStore} from '../server/web-store.js';
 import {gtmWriteActions, gtmWriteScopes} from '../src/measurement-writes.js';
+import {gtmHooks} from '../src/gtm-adapter.js';
 import {saveSpendPolicy} from '../src/spend-policy.js';
 import {writeOutcome} from '../src/write-outcome.js';
 import {validateState} from '../src/write-state.js';
@@ -568,6 +569,12 @@ test('a Tag Manager PUT that names only what it changes is sent whole from the l
   try {
     const r = await prepare(f, s);
     assert.equal(r.success, true, JSON.stringify(r).slice(0, 600));
+    // The approver sees each filled field as unchanged, with its value, and what differs from the read as changed.
+    const shown = r.data.creative_impact;
+    assert.equal(shown.restated_unchanged.type, 'html');
+    assert.equal(shown.restated_unchanged.notes, 'kept');
+    assert.deepEqual(shown.restated_unchanged.firingTriggerId, ['2']);
+    assert.deepEqual(shown.changed, {});
     assert.equal((await execute(f, r.data)).success, true);
     const put = f.calls.find(c => c.method === 'PUT')!;
     assert.deepEqual(put.body, {
@@ -589,7 +596,10 @@ test('a Tag Manager PUT that names only what it changes is sent whole from the l
       },
       g = fixture(named);
     try {
-      assert.equal((await execute(g, (await prepare(g, named)).data)).success, true);
+      const second = await prepare(g, named);
+      assert.deepEqual(second.data.creative_impact.changed.name, {before: 'Synthetic', after: 'Renamed'});
+      assert.equal(second.data.creative_impact.restated_unchanged.type, 'html');
+      assert.equal((await execute(g, second.data)).success, true);
       const body = g.calls.find(c => c.method === 'PUT')!.body!;
       assert.equal(body.name, 'Renamed');
       assert.equal(body.notes, 'mine');
@@ -601,6 +611,50 @@ test('a Tag Manager PUT that names only what it changes is sent whole from the l
   } finally {
     f.store.close();
   }
+});
+// The restate refuses what the read cannot complete, and never puts back what the provider derives or the review keeps as a digest.
+const gtmPut = (body: JsonObject): CompiledRequest =>
+  ({
+    gateway: 'gtm_native_action',
+    action: 'gtm_ops/UPDATE_TAG',
+    method: 'PUT',
+    path: '/tagmanager/v2/accounts/44/containers/55/workspaces/66/tags/7',
+    query: {},
+    headers: {},
+    body,
+  }) as unknown as CompiledRequest;
+const gtmConcurrency = (plan: CompiledRequest, state: unknown[]) =>
+  gtmHooks.writes!.concurrency!(plan, state, []);
+test('a Tag Manager PUT whose read is not the target, or is missing, is refused and never sent partial', () => {
+  for (const state of [[], [{path: 'accounts/44/containers/55/workspaces/66/tags/8', name: 'other'}], [{name: 'no path'}]])
+    assert.throws(
+      () => gtmConcurrency(gtmPut({name: 'Renamed'}), state),
+      e => assertRefused(e, 'INCOMPLETE_STATE'),
+    );
+  // A write that is not a PUT is not a whole-record write and is left to its own checks.
+  const post = {...gtmPut({name: 'x'}), method: 'POST'};
+  gtmConcurrency(post, []);
+  assert.deepEqual(post.body, {name: 'x'});
+});
+test('a Tag Manager restate never puts back a derived field or an authorization-code digest', () => {
+  const plan = gtmPut({name: 'Renamed'});
+  gtmConcurrency(plan, [
+    {
+      path: 'accounts/44/containers/55/workspaces/66/tags/7',
+      name: 'Before',
+      type: 'html',
+      fingerprint: 'f',
+      tagManagerUrl: 'https://derived.example',
+      uniqueTriggerId: 'u',
+      amcpAuthorizationCodeHash: 'digest',
+    },
+  ]);
+  assert.deepEqual(plan.body, {
+    path: 'accounts/44/containers/55/workspaces/66/tags/7',
+    type: 'html',
+    name: 'Renamed',
+  });
+  assert.equal(plan.readRestated, true);
 });
 test('provider scope revocation and direct delegated requests cannot bypass mutation reviews', async () => {
   for (const s of [ga(), gtm('CREATE_TAG'), sc(), ap()]) {

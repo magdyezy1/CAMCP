@@ -720,11 +720,11 @@ function googleResultFields(draft: CompileDraft, input: JsonObject): JsonObject 
  * operation that updates nothing but the resource name is left as sent for Google's own rules.
  */
 function googleMaskedUpdates(plan: CompiledRequest): CompiledRequest | undefined {
-  const body = plain(plan.body),
-    operations: unknown[] = Array.isArray(body.operations) ? body.operations : [];
   if (!/:mutate$/.test(plan.path) || plan.method !== 'POST') return undefined;
+  const body = plain(plan.body);
   let changed = false;
-  const filled = operations.map(op => {
+  // `snakeMask`: the operation sits under a snake-case key (`campaign_operation`), so its mask is `update_mask`, as the atomic builds read it.
+  const fill = (op: unknown, snakeMask = false): unknown => {
     const operation = plain(op),
       update = plain(operation.update);
     if (!Object.keys(update).length || operation.updateMask !== undefined || operation.update_mask !== undefined)
@@ -734,9 +734,21 @@ function googleMaskedUpdates(plan: CompiledRequest): CompiledRequest | undefined
     );
     if (!Object.keys(fields).length) return op;
     changed = true;
-    return {...operation, updateMask: maskPaths(fields, true).join(',')};
-  });
-  return changed ? {...plan, body: {...body, operations: filled}} : undefined;
+    return {...operation, [snakeMask ? 'update_mask' : 'updateMask']: maskPaths(fields, true, true).join(',')};
+  };
+  const next: JsonObject = {...body};
+  // The plural `operations` of most services, the singular `operation` of the customer, user access and client link services, and the
+  // `mutateOperations` of googleAds:mutate, each of which holds one `<resource>Operation` (or `<resource>_operation`).
+  if (Array.isArray(body.operations)) next.operations = body.operations.map(op => fill(op));
+  if (body.operation && typeof body.operation === 'object' && !Array.isArray(body.operation))
+    next.operation = fill(body.operation);
+  if (Array.isArray(body.mutateOperations))
+    next.mutateOperations = body.mutateOperations.map(mutation =>
+      Object.fromEntries(
+        Object.entries(plain(mutation)).map(([key, op]) => [key, /operation$/i.test(key) ? fill(op, key.includes('_')) : op]),
+      ),
+    );
+  return changed ? {...plan, body: next} : undefined;
 }
 const googleAdsCompile: CompileHooks = Object.freeze({
   plainUpdate: googleMaskedUpdates,

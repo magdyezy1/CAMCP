@@ -466,6 +466,12 @@ test('a PUT that names only what it changes is sent complete, every other field 
       const p = await f.service.call('amcp_write', {action: 'prepare', gateway, arguments: n}, actor);
       assert.equal(p.success, true, JSON.stringify(p).slice(0, 700));
       assert.equal(f.data.writes, 0);
+      // The approver sees each filled field as unchanged, with its value (dates as Criteo wrote them), and the named one as changed.
+      const shown = p.data.creative_impact;
+      assert.equal(shown.restated_unchanged.name, 'Summer campaign');
+      assert.equal(shown.restated_unchanged.startDate, '2030-08-01T00:00:00Z');
+      assert.equal(shown.restated_unchanged.onBehalfCompanyName, null);
+      assert.deepEqual(shown.changed, {budget: {before: 1000, after: 2000}});
       assert.equal((await f.execute(p)).success, true);
       const put = f.calls.find(c => c.method === 'PUT')!.body.data.attributes;
       assert.deepEqual(put, {...attributes(), budget: 2000});

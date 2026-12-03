@@ -371,6 +371,8 @@ export interface CompiledRequest {
    * is settled from the review's read, at prepare and again at execute.
    */
   plainFields?: true;
+  /** Set by the review when it has settled a plain update's add and replace operations from its read, never by a caller; a later settle may not change them. */
+  plainSettled?: true;
   /** Server-derived Criteo catalog request read of the selected account; never caller supplied. */
   criteoCatalogState?: {catalogId?: string; optional?: boolean};
   /** Server-derived DV360 Demand Gen ad group read of the selected advertiser; never caller supplied. */

@@ -10,6 +10,7 @@ import {assertMeasurementScopes} from './measurement-writes.js';
 import {fail, object} from './write-common.js';
 import {assertConsentStep, consentCreationBinding} from './gtm-consent-plans.js';
 import {usageNotExposed} from './provider-usage.js';
+import {restateView} from './plain-update.js';
 
 /**
  * The resource collections of the Tag Manager API v2 a POST creates a member of (R2.5 S2-2): its reference names each
@@ -103,6 +104,7 @@ export const gtmHooks: ProviderHooks = Object.freeze({
   writes: Object.freeze({
     writePermission: assertMeasurementScopes,
     concurrency: gtmConcurrency,
+    impact: gtmRestateImpact,
     // A container version's publish takes effect for everyone at once (src/write-effects.ts).
     publishesLive: (plan: CompiledRequest) => plan.method === 'POST' && /:publish$/.test(plan.path),
     // A POST to a resource's collection creates a member of it (R2.5 S2-2); the others act on what exists.
@@ -141,7 +143,14 @@ function restateGtmPut(plan: CompiledRequest, state: unknown[]): void {
   const read = object(state[0]),
     resource = plan.path.replace(/^\/tagmanager\/v2\//, '');
   if (plan.method !== 'PUT' || !plan.body || typeof plan.body !== 'object' || Array.isArray(plan.body)) return;
-  if (read.path !== resource) return;
+  // A whole-record PUT that the read cannot complete is refused, never sent partial (the provider clears every field a PUT leaves out).
+  if (read.path !== resource)
+    fail(
+      'INCOMPLETE_STATE',
+      'The live read of this Tag Manager resource is required to complete its PUT, and it did not return the resource.',
+      {},
+      502,
+    );
   const given = plan.body as JsonObject,
     fill = Object.entries(read).filter(
       ([k, v]) => v !== undefined && !Object.hasOwn(given, k) && !gtmNotRestated.includes(k),
@@ -149,6 +158,12 @@ function restateGtmPut(plan: CompiledRequest, state: unknown[]): void {
   if (!fill.length) return;
   plan.body = {...Object.fromEntries(fill), ...given};
   plan.readRestated = true;
+}
+/** What the approver sees of a PUT the review filled: each field the request holds, `unchanged` (with its value) or `changed`. */
+function gtmRestateImpact(plan: CompiledRequest, state: unknown[]): JsonObject | undefined {
+  return plan.method === 'PUT' && plan.readRestated === true && object(plan.body) && !Array.isArray(plan.body)
+    ? restateView(plan.body as JsonObject, object(state[0]))
+    : undefined;
 }
 // Writes and campaigns (wave 4c): moved verbatim from WriteReviewService.prepareReview (src/write-review.ts).
 /** A route that takes the workspace fingerprint takes the state read's, refusing a stale one the caller supplied. */
