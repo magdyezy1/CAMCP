@@ -114,6 +114,9 @@ export function spendConfirmationError(plan: CompiledRequest, state?: readonly u
       'This creates a child that starts active under a parent the review reads as serving, so it serves as soon as it is created. Show the user before_state and provide spend_change_confirmed=true.',
       servingParents(plan, state) ?? {},
     );
+  // r25-active-campaigns item 3 (owner 2026-12-02): an edit of what a serving object does, which only the state shows (X's targeting on an ACTIVE line item).
+  const servingEdit = state !== undefined ? providerHooks(plan.gateway)?.writes?.servingEdit?.(plan, state) : undefined;
+  if (servingEdit) return new MirrorError('SPEND_CONFIRMATION_REQUIRED', servingEdit);
   // The owner's decision of 2026-11-19 (R2.5 field fix r25-field-pausedspend): children created under a parent the review reads PAUSED can
   // start no spend. Only when a state is given; the provider decides, and answers true only for a request that holds creates alone.
   if (state !== undefined && providerHooks(plan.gateway)?.writes?.pausedChildCreation?.(plan, state)) return undefined;

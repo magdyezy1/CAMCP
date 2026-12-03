@@ -111,10 +111,17 @@ export function assertAppleEntityWrite(p: CompiledRequest): void {
   for (const key of ['name', 'text']) if (body[key] !== undefined && !body[key].trim()) fail(key + ' cannot be blank.');
   for (const key of Object.keys(contract.parents))
     if (body[key] != null && !id(body[key])) fail(key + ' must be a positive resource ID.');
-  if (p.method === 'POST' && contract.paused && body.status !== 'PAUSED')
+  // r25-active-campaigns (owner 2026-12-02): an ad group or ad may be created ENABLED, with spend_change_confirmed and allow_activation.
+  // A keyword stays PAUSED: its status enum is ACTIVE, which the owner's activation rule for Apple (ENABLED) cannot see.
+  if (
+    p.method === 'POST' &&
+    contract.paused &&
+    body.status !== 'PAUSED' &&
+    !(body.status === 'ENABLED' && kind !== 'keyword')
+  )
     throw new MirrorError(
       'PAUSED_CREATION_REQUIRED',
-      'New Apple ad groups, ads and keywords require explicit status PAUSED.',
+      'New Apple ad groups and ads require explicit status PAUSED, or ENABLED with spend_change_confirmed. Keywords require PAUSED.',
     );
   if (
     kind === 'negative_keyword' &&

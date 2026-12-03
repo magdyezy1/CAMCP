@@ -99,8 +99,31 @@ for (const [what, plan] of paused)
   });
 
 // Each of these still needs it, or is refused before it matters.
+// r25-active-campaigns (owner 2026-12-02, "every platform"): 'a standard campaign created ENABLE' (PAUSED_CREATION_REQUIRED) and 'a Smart+
+// campaign created ENABLE' (INVALID_TIKTOK_SMART_PLUS_CAMPAIGN) were rows of this table. Declared change: both shapes are valid now and still
+// need spend_change_confirmed and are spend_affecting (what this table proves of them); they moved to the table after it. Everything else here
+// is unchanged, and a campaign that names no status, or one neither DISABLE nor ENABLE, is still refused (rows below and after).
+const active = [
+  ['a standard campaign created ENABLE', () => create('campaign', status('ENABLE'))],
+  ['a Smart+ campaign created ENABLE', () => smartPlus(smartPlusCampaigns, status('ENABLE'))],
+];
+for (const [what, plan] of active)
+  test(what + ' has a valid shape and still needs spend_change_confirmed', () => {
+    const p = plan();
+    assert.equal(shapeRefusal(p), undefined, 'the create is valid');
+    assert.equal(needsFlag(p), true);
+    assert.equal(effectClass(p), 'spend_affecting');
+  });
+test('a campaign created with a status that is neither DISABLE nor ENABLE is refused by its shape, standard and Smart+', () => {
+  assertRefused(shapeRefusal(create('campaign', status('DELETE'))), 'PAUSED_CREATION_REQUIRED');
+  assertRefused(shapeRefusal(smartPlus(smartPlusCampaigns, status('DELETE'))), 'INVALID_TIKTOK_SMART_PLUS_CAMPAIGN');
+  assertRefused(
+    shapeRefusal(smartPlus(smartPlusCampaigns, ({operation_status: _status, ...p}) => p)),
+    'INVALID_TIKTOK_SMART_PLUS_CAMPAIGN',
+  );
+});
+
 const stays = [
-  ['a standard campaign created ENABLE', () => create('campaign', status('ENABLE')), 'PAUSED_CREATION_REQUIRED'],
   [
     'a standard campaign that names no status (TikTok would enable it)',
     () => create('campaign', ({operation_status: _status, ...p}) => p),
@@ -115,11 +138,6 @@ const stays = [
     'a standard ad created with two creatives, one of them ENABLE',
     () => create('ad', p => ({...p, creatives: [p.creatives[0], {...p.creatives[0], operation_status: 'ENABLE'}]})),
     'WRITE_CONTRACT_UNAVAILABLE',
-  ],
-  [
-    'a Smart+ campaign created ENABLE',
-    () => smartPlus(smartPlusCampaigns, status('ENABLE')),
-    'INVALID_TIKTOK_SMART_PLUS_CAMPAIGN',
   ],
   // The Smart+ ad group and ad created ENABLE were rows here until R2.5 M4 (r25-m4-smartweb, L1-05): see the `paused` rows above. What
   // stays for the ad group is a status that is neither DISABLE nor ENABLE, which TikTok would read as its default (ENABLE). The ad names no

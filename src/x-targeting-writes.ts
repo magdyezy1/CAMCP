@@ -69,15 +69,33 @@ export function xTargetingSnapshots(plan: CompiledRequest): CompiledRequest[] {
 
 /** A criterion carries no status of its own, and X exposes no atomic non-batch path, so a
  * half-applied set is a valid, servable, narrower audience rather than a visible failure.
- * Requiring a paused parent makes partial application unable to spend. */
+ * A paused parent makes partial application unable to spend. r25-active-campaigns (owner 2026-12-02: "ads cant launch paused only active"):
+ * an ACTIVE line item is accepted too, and the edit then asks for spend_change_confirmed (`xServingTargetingEdit`, at prepare and at execute),
+ * so an X launch needs no separate activation step. A line item in any other state, or one not read, is refused as before. */
 export function validateXTargetingState(plan: CompiledRequest, states: unknown[]) {
   if (xTargetingKind(plan) !== 'create') return;
   const state = states[0],
     row = object(state) && object(state.data) ? state.data : undefined;
-  if (row?.entity_status !== 'PAUSED')
+  if (row?.entity_status !== 'PAUSED' && row?.entity_status !== 'ACTIVE')
     throw new MirrorError(
       'TARGETING_PARENT_NOT_PAUSED',
-      'X applies targeting criteria one at a time, so a partly applied set would serve as a narrower audience. Pause the line item, apply every criterion, then resume it.',
+      'X applies targeting criteria one at a time, so a partly applied set would serve as a narrower audience. Pause the line item, or keep it ACTIVE and provide spend_change_confirmed, apply every criterion, then resume it.',
       {line_item_id: row?.id ?? null, entity_status: row?.entity_status ?? null},
     );
+}
+/**
+ * The acknowledgement a targeting criterion needs on a line item the review reads ACTIVE (r25-active-campaigns item 3, owner 2026-12-02): it is
+ * served with a partly changed audience until the last criterion is applied. Asked by src/preflight.ts only with the review's state, as the
+ * paused-parent rule is: the one criterion's parent line item (`data`), or an atomic batch's line items (`lines`). Undefined for a paused line
+ * item, a request that is no targeting create, and a state it cannot read (the state check refuses that one before).
+ */
+export function xServingTargetingEdit(plan: CompiledRequest, state: readonly unknown[]): string | undefined {
+  const first = state[0];
+  const batch = plan.method === 'POST' && /^\/12\/batch\/accounts\/[^/]+\/targeting_criteria$/.test(plan.path);
+  const serving = batch
+    ? object(first) && Array.isArray(first.lines) && first.lines.some(l => object(l) && l.entity_status === 'ACTIVE')
+    : xTargetingKind(plan) === 'create' && object(first) && object(first.data) && first.data.entity_status === 'ACTIVE';
+  return serving
+    ? 'This changes the targeting of a line item that is ACTIVE, so it serves a partly changed audience until the last criterion is applied. Review before_state and provide spend_change_confirmed=true.'
+    : undefined;
 }

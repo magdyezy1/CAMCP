@@ -301,7 +301,8 @@ function tiktokPausedCreation(plan: CompiledRequest): boolean {
  * spend. The write shape pins every create's status PAUSED (googleWriteShape: PAUSED_CREATION_REQUIRED for anything else), and the budget
  * and bidding strategy it names move no money until the campaign is enabled, which is a reviewed write of its own that asks for
  * spend_change_confirmed (an update of an existing campaign's status is a delivery edit). So the spending field-name match skips it, as it
- * skips TikTok's creates. It needs no state, the shape being the proof, and it holds for the campaigns route alone and only for a request
+ * skips TikTok's creates. (r25-active-campaigns, owner 2026-12-02: the shape now also allows ENABLED, which this answers false for, so an ENABLED
+ * campaign create asks for the flag.) It needs no state, the shape being the proof, and it holds for the campaigns route alone and only for a request
  * whose every operation is a create that names PAUSED: an update, a removal or an operation that is two things is no create, and the request
  * keeps asking. The owner's caps, allow_activation, and the flag on every ENABLE and every budget or bid edit of an existing object are
  * other rules, not touched here.
@@ -348,12 +349,42 @@ const reviewStageFacts: Readonly<
     string,
     Pick<
       ProviderAdapter,
-      'reviewOperations' | 'everyWriteConfirmsSpend' | 'pausesOrRenamesOnly' | 'spendNeutralCreation' | 'pausedCreation' | 'spendNeutralWhenRestated'
+      | 'reviewOperations'
+      | 'everyWriteConfirmsSpend'
+      | 'pausesOrRenamesOnly'
+      | 'spendNeutralCreation'
+      | 'pausedCreation'
+      | 'spendNeutralWhenRestated'
+      | 'createsCampaign'
     >
   >
 > = {
-  google: {reviewOperations: Object.freeze({summarize: googleMutateOperations}), pausedCreation: googlePausedCreation},
-  reddit: {everyWriteConfirmsSpend: true, pausesOrRenamesOnly: redditPauseOrRenameOnly},
+  google: {
+    reviewOperations: Object.freeze({summarize: googleMutateOperations}),
+    pausedCreation: googlePausedCreation,
+    createsCampaign: plan => plan.method === 'POST' && googleCampaignCreateRoute.test(plan.path),
+  },
+  // r25-active-campaigns (owner 2026-12-02): the campaign creates whose ACTIVE start the review discloses (src/write-impact.ts). Each is the
+  // route or body a campaign is created by; the status values themselves are the generic active-status match's (src/spend-effects.ts).
+  snapchat: {createsCampaign: plan => plan.method === 'POST' && /^\/v1\/adaccounts\/[^/]+\/campaigns$/.test(plan.path)},
+  linkedin: {
+    createsCampaign: plan =>
+      plan.method === 'POST' && /^\/rest\/adAccounts\/[^/]+\/(adCampaigns|adCampaignGroups)$/.test(plan.path),
+  },
+  dv360: {createsCampaign: plan => plan.method === 'POST' && /^\/v\d+\/advertisers\/[^/]+\/campaigns$/.test(plan.path)},
+  microsoft: {
+    createsCampaign: plan => plan.method === 'POST' && parentRecord(plan.body) && Array.isArray(plan.body.Campaigns),
+  },
+  apple: {createsCampaign: plan => plan.method === 'POST' && plan.path === '/v1/campaigns'},
+  // X: the single route and the batch route (a Create operation of campaigns). Reddit's is in its entry below.
+  x: {
+    createsCampaign: plan => plan.method === 'POST' && /^\/12\/(?:batch\/)?accounts\/[^/]+\/campaigns$/.test(plan.path),
+  },
+  reddit: {
+    everyWriteConfirmsSpend: true,
+    pausesOrRenamesOnly: redditPauseOrRenameOnly,
+    createsCampaign: plan => plan.method === 'POST' && /^\/api\/v3\/ad_accounts\/[^/]+\/campaigns$/.test(plan.path),
+  },
   // A new Meta campaign's top-level is_adset_budget_sharing_enabled: false names a budget but moves no money: each ad
   // set spends only its own budget, as every campaign did before Graph API v24.0 made the choice explicit (CMP-01).
   meta: {
@@ -362,10 +393,13 @@ const reviewStageFacts: Readonly<
       field: 'is_adset_budget_sharing_enabled',
       value: false,
     }),
+    createsCampaign: plan => plan.method === 'POST' && /^\/v[^/]+\/act_[^/]+\/campaigns$/.test(plan.path),
   },
   tiktok: {
     pausedCreation: tiktokPausedCreation,
+    // The "postbid" partners match the spend words and move no money (r25-restate-verbatim, review S3-4).
     spendNeutralWhenRestated: Object.freeze(['brand_safety_postbid_partner', 'viewability_postbid_partner']),
+    createsCampaign: plan => plan.method === 'POST' && /^\/v1\.3\/campaign\/create\/$/.test(plan.path),
   },
 };
 
@@ -772,7 +806,7 @@ const sharedRuleFacts: Readonly<Record<string, Pick<ProviderAdapter, 'pausedPare
       // Q14, owner 2026-11-15; R2.5 M4, L1-05: an Upgraded Smart+ ad group and ad are levels like the standard ones, so a Smart+ go-live
       // is the one status change of the campaign, as a standard launch's is. Their parents are read from the Smart+ get routes, and the
       // Smart+ campaign follow-up of an ad is read from its own route (the standard one reads the legacy campaign/get). The Smart+
-      // campaign create is no level: campaigns are always created paused (Q1), and its shape allows DISABLE alone.
+      // campaign create is no level: its shape allows DISABLE, or ENABLE with spend_change_confirmed (r25-active-campaigns, owner 2026-12-02).
       if (plan.path === '/v1.3/smart_plus/adgroup/create/')
         return {
           child: 'Smart+ ad group',

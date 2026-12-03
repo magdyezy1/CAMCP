@@ -350,8 +350,10 @@ function tiktokResourceScope(
 function tiktokWriteShape(plan: CompiledRequest, body: JsonObject, expect: ExpectState) {
   // From 2027-01-01 a classic Sales, App Promotion or Lead Generation campaign create is refused as TikTok will (R2.5 M4, L2).
   tiktokManualCutoffShape(plan, body);
+  // r25-active-campaigns (owner 2026-12-02): a standard campaign may start ENABLE; the generic spend match asks for the flag (tiktokPausedCreation
+  // is false for it) and allow_activation applies. The ad group and ad levels always have a paused-parents level, so the fallback is the campaign's.
   if (/^\/v1\.3\/(?:campaign|adgroup)\/create\/$/.test(plan.path))
-    expect(body, 'operation_status', pausedParentChildStatuses(plan) ?? ['DISABLE']);
+    expect(body, 'operation_status', pausedParentChildStatuses(plan) ?? ['DISABLE', 'ENABLE']);
   tiktokAdgroupConversion(plan);
   tiktokCtaReferences(plan);
   if (plan.path === '/v1.3/ad/create/') {

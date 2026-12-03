@@ -1316,7 +1316,7 @@ function workspaceRemedy(e: MirrorError): ErrorRemedy | undefined {
       category: 'request',
       owner: 'operator',
       action:
-        'Create the object paused or as a draft, as the message names, and review its activation as a separate change.',
+        'Create the object with a status the message names: paused or as a draft, or active where the message allows it, which needs spend_change_confirmed. Review a later activation as a separate change.',
       mutation_retry_safe: false,
     };
   if (e.code === 'CONNECTION_REQUIRED')

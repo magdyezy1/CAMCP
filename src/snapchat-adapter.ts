@@ -232,7 +232,11 @@ function snapchatWriteShape(plan: CompiledRequest, body: JsonObject, expect: Exp
     if (kind === 'lead_generation_forms') assertSnapLeadForms(plan, body[kind]);
     else if (kind === 'segments') assertSnapSegments(plan, body[kind]);
     else if (kind === 'creatives') assertSnapLeadCreativeRefs(body[kind]);
-    else for (const row of body[kind]) expect(object(row), 'status', pausedParentChildStatuses(plan) ?? ['PAUSED']);
+    // r25-active-campaigns (owner 2026-12-02, "every platform"): a campaign may also start ACTIVE; it asks for spend_change_confirmed and the
+    // owner's allow_activation, as every ACTIVE create does (src/preflight.ts, src/spend-policy.ts).
+    else
+      for (const row of body[kind])
+        expect(object(row), 'status', pausedParentChildStatuses(plan) ?? ['PAUSED', 'ACTIVE']);
   }
   if (plan.method === 'PUT' && /^\/v1\/adaccounts\/[^/]+\/segments$/.test(plan.path)) {
     if (!Array.isArray(body.segments) || !body.segments.length || body.segments.length > 25)

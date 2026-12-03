@@ -173,8 +173,13 @@ export function assertMeasurementWrite(p: CompiledRequest): void {
       )
     )
       fail('Only Apple Platform API v1 campaign mutations are supported.');
-    if (p.method === 'POST' && b.status !== 'PAUSED')
-      throw new MirrorError('PAUSED_CREATION_REQUIRED', 'New Apple campaigns require status PAUSED.');
+    // r25-active-campaigns (owner 2026-12-02): ENABLED may be sent (Apple's campaign status is ENABLED or PAUSED); it asks for
+    // spend_change_confirmed and allow_activation. A campaign with no status is still refused.
+    if (p.method === 'POST' && !['PAUSED', 'ENABLED'].includes(b.status))
+      throw new MirrorError(
+        'PAUSED_CREATION_REQUIRED',
+        'New Apple campaigns require status PAUSED, or ENABLED with spend_change_confirmed.',
+      );
     if (b.status !== undefined && !['PAUSED', 'ENABLED'].includes(b.status))
       fail('Apple campaign status must be PAUSED or ENABLED.');
   } else if (p.gateway === 'ga4_native_action') {

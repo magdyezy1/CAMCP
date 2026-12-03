@@ -45,7 +45,7 @@ export const xRemedies: readonly ProviderRemedy[] = [
       category: 'state',
       owner: 'operator',
       action:
-        'Prepare and review a separate pause for each affected line item, then review the audience change. Do not activate automatically.',
+        'The line item is neither PAUSED nor ACTIVE. Read it, and review the audience change on a PAUSED or ACTIVE line item; an ACTIVE one needs spend_change_confirmed. Do not activate automatically.',
       mutation_retry_safe: false,
     },
   },
