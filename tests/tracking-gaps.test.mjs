@@ -257,6 +257,28 @@ test('TikTok: a partial or failed list is unknown, never "none"', async t => {
   assert.equal(capped.levels.find(l => l.level === 'classic_ad_group').reason, 'list_capped');
   assert.notEqual(capped.verdict, 'no_gaps');
 });
+test('TikTok: an ad of a Traffic ad group read from a capped list is unknown, never a gap', async t => {
+  // The ad group list goes on past the page cap, so it is incomplete: its Traffic group is read, but whether the list holds every group is not.
+  const f = tiktok(t, {
+    'adgroup/get/': request =>
+      ttPage(
+        request.query.page === '1'
+          ? [{adgroup_id: '41', operation_status: 'ENABLE', promotion_type: 'WEBSITE', optimization_goal: 'CLICK'}]
+          : [],
+        {
+          page: Number(request.query.page),
+          total_page: 99,
+          total_number: 99,
+        },
+      ),
+    'ad/get/': () => ttPage([{ad_id: '51', adgroup_id: '41', operation_status: 'ENABLE'}]),
+  });
+  const d = (await gaps(f, 'tiktok_native_action')).data,
+    ad = by(d, 'classic_ad')[0];
+  assert.equal(d.levels.find(l => l.level === 'classic_ad_group').reason, 'list_capped');
+  assert.equal(ad.tracking, 'unknown');
+  assert.equal(d.verdict, 'unknown');
+});
 test('TikTok: a page whose count does not match is refused as unknown, and no_gaps needs every level complete', async t => {
   const f = tiktok(t, {'adgroup/get/': () => ttPage([], {total_number: 5})});
   const d = (await gaps(f, 'tiktok_native_action')).data;
