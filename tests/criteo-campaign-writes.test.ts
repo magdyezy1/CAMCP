@@ -9,7 +9,7 @@ import {MirrorService} from '../src/service.js';
 import {NativeTransport} from '../src/transport.js';
 import {saveSpendPolicy} from '../src/spend-policy.js';
 import {actionContracts} from '../src/action-contracts.js';
-import {criteoCampaignFields} from '../src/criteo-campaign-writes.js';
+import {criteoCampaignFields, restateCriteoCampaign} from '../src/criteo-campaign-writes.js';
 import {DelegatedNativeCompiler} from '../src/delegated-native.js';
 import {removeTestDirectory} from './temp.js';
 import type {Connection, JsonObject} from '../src/types.js';
@@ -490,6 +490,41 @@ test('a restated PUT never invents a field and still refuses a named one that is
   } finally {
     f.store.close();
   }
+});
+// The relaxed `required` list lets a plain input reach the review; the request that is SENT is checked complete after the fill. A read that cannot complete
+// the record (a field it lacks, or no read at all) leaves it incomplete, and an incomplete record is refused, never sent.
+test('a restate that cannot complete the record is refused, so an incomplete PUT is never sent', () => {
+  const plan = () => new DelegatedNativeCompiler().compile(gateway, native('update', {budget: 2000} as JsonObject));
+  const held = (a: JsonObject) => [{campaign: {id: '456', attributes: a}}];
+  const whole = plan();
+  restateCriteoCampaign(whole, held(attributes()));
+  assert.equal(whole.readRestated, true);
+  assert.deepEqual((whole.body as JsonObject).data.attributes, {...attributes(), budget: 2000});
+  for (const lacking of ['dailyPacing', 'name', 'endDate']) {
+    const a = attributes();
+    delete a[lacking];
+    assertRefused(
+      (() => {
+        try {
+          restateCriteoCampaign(plan(), held(a));
+        } catch (e) {
+          return e;
+        }
+        return undefined;
+      })(),
+      'CRITEO_CAMPAIGN_INVALID',
+    );
+  }
+  assertRefused(
+    (() => {
+      try {
+        restateCriteoCampaign(plan(), []);
+      } catch (e) {
+        return e;
+      }
+    })(),
+    'CRITEO_CAMPAIGN_STATE_UNVERIFIED',
+  );
 });
 test('creation refuses preferred campaigns, guessed balances, wrong resource IDs and request overrides', async () => {
   const variants: Array<(n: JsonObject) => void> = [

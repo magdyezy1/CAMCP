@@ -143,7 +143,9 @@ export function assertCriteoCampaign(p: CompiledRequest) {
     fail('The native wrapper identity must match the exact campaign/account path.');
   only(d.attributes, [...criteoCampaignFields, ...(kind === 'create' ? ['type', 'drawableBalanceIds'] : [])]);
   // An update may leave fields out: the review restates them from its live read before the request is sent (below).
-  validateAttributes(d.attributes, kind === 'update');
+  // A stand-in stands for a left-out field only before the review has filled the request from its read (`readRestated`): the request that is
+  // sent is always checked complete, with the full list of writable fields required.
+  validateAttributes(d.attributes, kind === 'update' && p.readRestated !== true);
   if (kind === 'create' && (d.attributes.type !== 'auction' || !ids(d.attributes.drawableBalanceIds)))
     fail('Creation requires type=auction and an explicit set of up to 50 drawable balance IDs from this account.');
 }
@@ -524,7 +526,8 @@ export function restateCriteoCampaign(p: CompiledRequest, state: unknown[]): voi
         ? {...read.attributes, ...(object(read.wire) ? read.wire : {})}
         : undefined,
     given = attributes(p);
-  if (!held || criteoCampaignFields.every(f => Object.hasOwn(given, f))) return;
+  if (!held) return incomplete('The live read of the campaign is required to complete its PUT.');
+  if (criteoCampaignFields.every(f => Object.hasOwn(given, f))) return;
   const filled = {
     ...Object.fromEntries(
       criteoCampaignFields.filter(f => held[f] !== undefined && !Object.hasOwn(given, f)).map(f => [f, held[f]]),
