@@ -193,6 +193,7 @@ export async function trackingGaps(
       levels: ctx.levels,
       entities: ctx.entities,
       skipped: ctx.skipped.n,
+      summary: ctx.summary,
       source_references: ctx.references,
     });
   } catch (error) {
