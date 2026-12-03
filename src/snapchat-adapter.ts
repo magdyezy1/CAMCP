@@ -69,8 +69,34 @@ import type {MutationResponse} from './provider-adapter.js';
 // Wave 4c round 6 (w4c-arc6-catalog).
 import {snapchatCatalogIngestion} from './snapchat-catalog-ingestion.js';
 import {snapchatAdPreviews} from './snapchat-ad-previews.js';
+import {fieldsObject, jsonPatchOps, parentFromRecords} from './plain-update.js';
 
 const obj = (v: unknown): JsonObject => (v && typeof v === 'object' && !Array.isArray(v) ? (v as JsonObject) : {});
+/**
+ * The routes whose path names a parent that each record of the body also names (r25-update-shapes item 1, the Snapchat docs' request bodies):
+ * the route template, the body's list, the record field and the path value. The create and the replacement share each template.
+ */
+const snapRecordParents: Record<string, {records: string; field: string; param: string}> = Object.fromEntries([
+  ...[
+    ['/v1/campaigns/{campaign_id}/adsquads', 'adsquads', 'campaign_id'],
+    ['/v1/adsquads/{ad_squad_id}/ads', 'ads', 'ad_squad_id'],
+    ['/v1/catalogs/{catalog_id}/product_sets', 'product_sets', 'catalog_id'],
+    ['/v1/catalogs/{catalog_id}/product_feeds', 'product_feeds', 'catalog_id'],
+  ].map(([route, records, field]) => [route, {records, field, param: field}]),
+  ...['adaccounts', 'billingcenters', 'catalogs', 'members', 'pixels', 'roles'].map(records => [
+    '/v1/organizations/{organization_id}/' + records,
+    {records, field: 'organization_id', param: 'organization_id'},
+  ]),
+]);
+/**
+ * A PATCH sent as a plain object of fields is a JSON Patch list that replaces each top-level field (r25-update-shapes item 2); where the review's
+ * read shows a field absent it becomes an `add` there (src/snapchat-write-impact.ts, src/snapchat-nested-updates.ts). Every route's PATCH takes
+ * only a JSON Patch list, so a plain object was refused before and nothing a list could not say is accepted now.
+ */
+function snapchatPlainUpdate(plan: CompiledRequest): CompiledRequest | undefined {
+  const fields = plan.method === 'PATCH' ? fieldsObject(plan.body) : undefined;
+  return fields ? {...plan, body: jsonPatchOps(fields), plainFields: true} : undefined;
+}
 /** The list read that establishes ownership of each scoped entity kind. */
 const kindLists: Record<string, string> = {
   campaigns: 'snapchat_campaign_list',
@@ -426,10 +452,18 @@ export const snapchatHooks: ProviderHooks = Object.freeze({
   // Wave 4c (transport and catalog): its targeting insight and forecast POSTs are planned as reviewed reads.
   compile: Object.freeze({
     afterJob: snapchatPlanningPlan,
+    plainUpdate: snapchatPlainUpdate,
     // A catalog write that names no organization is made in the ad account's own (r25-auto-meta-snap, owner 2026-12-01): the compile cannot
     // read the account, so the path holds a name for it that the review replaces with the organization the account read returns, before the
     // review is fingerprinted (src/snapchat-catalogs.ts); a write that names its organization is as it was.
-    pathValues(values: JsonObject, _route: string, action: string) {
+    pathValues(values: JsonObject, route: string, action: string) {
+      // A parent the route names in its path that every record also names is taken from the records (r25-update-shapes item 1): the compiled path,
+      // not the records, is what the ownership and paused-parent checks read, and a disagreement is refused.
+      const parent = snapRecordParents[route];
+      if (parent) {
+        const id = parentFromRecords(values[parent.records], parent.field, values[parent.param]);
+        if (id !== undefined) values[parent.param] = id;
+      }
       if (
         snapCatalogWriteActions.includes(action) &&
         (values.organization_id === undefined || values.organization_id === null || values.organization_id === '')

@@ -20,6 +20,8 @@ import {placeActionSafe} from './google-place-action-links.js';
 import {assertBusinessAccessPolicy} from './google-business-access.js';
 import {extendGoogleBusinessTool} from './google-business-extensions.js';
 import {usageNotExposed} from './provider-usage.js';
+import {fieldsObject, maskPaths} from './plain-update.js';
+import type {VendorRoute} from './delegated-native.js';
 
 /**
  * Wave 4c (transport and catalog): Business Profile's part of the delegated compiler (src/delegated-native.ts). Its
@@ -27,6 +29,23 @@ import {usageNotExposed} from './provider-usage.js';
  * and the place-action type metadata by exactly one account or one location, the location given as its filter.
  */
 const businessDelegated: DelegatedHooks = Object.freeze({
+  // A location or lodging edit sent as the fields it changes names them in its updateMask (r25-update-shapes). A location's contract names top-level
+  // fields (each is replaced whole: src/google-business-location-edits.ts); a lodging's names dotted leaf paths (src/google-business-lodging.ts).
+  // A mask the caller named is never replaced.
+  plainUpdate(route: VendorRoute, body: JsonObject, given: JsonObject) {
+    const kind = route.operation + '/' + route.action;
+    if (
+      route.method !== 'PATCH' ||
+      !['gmb_location_ops/PATCH_LOCATION', 'gmb_lodging_ops/UPDATE_LODGING'].includes(kind) ||
+      Object.keys(given).some(k => k.replaceAll('_', '').toLowerCase() === 'updatemask') ||
+      !fieldsObject(body)
+    )
+      return undefined;
+    const fields = Object.fromEntries(Object.entries(body).filter(([k]) => k !== 'name'));
+    return Object.keys(fields).length
+      ? {query: {updateMask: maskPaths(fields, kind === 'gmb_lodging_ops/UPDATE_LODGING').join(',')}}
+      : undefined;
+  },
   // These discovery query descriptions and current provider docs require an explicit field selection.
   // Discovery omits the required flag; do not default to all fields or change other routes.
   requiredQuery(operation: string, action: string, key: string) {

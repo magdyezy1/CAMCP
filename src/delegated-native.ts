@@ -561,6 +561,9 @@ export class DelegatedNativeCompiler {
     if (!path.startsWith('/') || path.startsWith('//') || /[\r\n\\]/.test(path))
       throw new MirrorError('INVALID_PATH', 'Generated vendor path is invalid.');
     const query: JsonObject = {};
+    // A plain object of fields is the route's native update form from here on (r25-update-shapes); what the caller named is never replaced.
+    const plain = route.readOnly ? undefined : hooks?.plainUpdate?.(route, body, {...args, ...params, ...queryInput});
+    if (plain?.body) body = plain.body;
     for (const [key, schema] of Object.entries(route.parameters).filter(([, s]) => s.location === 'query')) {
       if (forbiddenQuery.has(key)) {
         if (singleValue(key, [args, params, queryInput]) !== undefined)
@@ -574,7 +577,7 @@ export class DelegatedNativeCompiler {
       }
       const value = singleValue(
         key,
-        [args, params, queryInput, hooks?.queryBody && !bodyAllowed ? body : {}],
+        [args, params, queryInput, hooks?.queryBody && !bodyAllowed ? body : {}, plain?.query ?? {}],
         aliases(key),
       );
       // A query parameter the provider's documentation requires although the snapshot does not mark it (Business

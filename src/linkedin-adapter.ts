@@ -16,6 +16,7 @@ import {readRole} from './review-state-core.js';
 import type {Store} from './store.js';
 import type {TransportResult} from './transport.js';
 import {MirrorError} from './errors.js';
+import {fieldsObject} from './plain-update.js';
 // The write-shape and state refusals keep the write stages' own helper (src/write-common.ts).
 import {fail} from './write-common.js';
 import {linkedinPlanningAccount, linkedinPlanningPlan, linkedinPlanningRoute} from './linkedin-planning-reads.js';
@@ -235,6 +236,32 @@ function linkedinVerification(
  * take their Rest.li encoding before the report job's controls, its planning reads, message ads and insight domains
  * after them.
  */
+/**
+ * An entity of an ad account (campaign group, campaign, creative) sent as a plain object of fields is a native Rest.li partial update
+ * (r25-update-shapes): `{patch: {$set: fields}}` with X-RestLi-Method PARTIAL_UPDATE, the one form the entity POST accepts (`checks.shape.afterQuery`
+ * below). A null is refused: a field is cleared with the native `$delete`, which a plain object cannot say. A body that already holds `patch`, or a call that
+ * names another Rest.li method, is the caller's native form and stays as sent.
+ */
+function linkedinPlainUpdate(plan: CompiledRequest): CompiledRequest | undefined {
+  const fields = fieldsObject(plan.body),
+    method = plan.headers['X-RestLi-Method'];
+  if (
+    plan.method !== 'POST' ||
+    !fields ||
+    Object.hasOwn(fields, 'patch') ||
+    (method !== undefined && method.toUpperCase() !== 'PARTIAL_UPDATE') ||
+    !/^\/rest\/adAccounts\/[^/]+\/(?:adCampaignGroups|adCampaigns|creatives)\/[^/]+$/.test(plan.path)
+  )
+    return undefined;
+  const cleared = Object.keys(fields).find(k => fields[k] === null);
+  if (cleared !== undefined)
+    throw new MirrorError(
+      'INVALID_PARAMETER',
+      'A plain field cannot be null. To clear ' + cleared.slice(0, 40) + ' send the native patch with $delete.',
+      {field: cleared.slice(0, 40)},
+    );
+  return {...plan, body: {patch: {$set: fields}}, headers: {...plan.headers, 'X-RestLi-Method': 'PARTIAL_UPDATE'}};
+}
 const linkedinCompile: CompileHooks = Object.freeze({
   queryParameters: true as const,
   request(draft: CompileDraft, input: JsonObject) {
@@ -273,6 +300,7 @@ const linkedinCompile: CompileHooks = Object.freeze({
     }
     return undefined;
   },
+  plainUpdate: linkedinPlainUpdate,
   beforeJob: (plan: CompiledRequest) => linkedinTrackingPlan(linkedinConversionPlan(plan)),
   afterJob: (plan: CompiledRequest) => linkedinDomainPlan(linkedinMessagePlan(linkedinPlanningPlan(plan))),
 });

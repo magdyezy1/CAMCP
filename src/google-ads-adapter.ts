@@ -16,6 +16,7 @@ import {googleAdsReviewVolatile} from './google-review-volatile.js';
 import type {Registry} from './catalog.js';
 import type {TransportResult} from './transport.js';
 import {MirrorError} from './errors.js';
+import {maskPaths} from './plain-update.js';
 // The write-shape and state refusals keep the write stages' own helpers (src/write-common.ts), and the verification
 // reads the workspace's (src/workspace-core.ts).
 import {fail, object, snake} from './write-common.js';
@@ -713,7 +714,32 @@ function googleResultFields(draft: CompileDraft, input: JsonObject): JsonObject 
     },
   };
 }
+/**
+ * A mutate operation that updates a resource without an update mask names the fields of its `update` in the mask, one path per leaf so that a nested
+ * object never clears its siblings (r25-update-shapes); the resource name stays out. A mask the caller wrote, in either spelling, is never replaced, and an
+ * operation that updates nothing but the resource name is left as sent for Google's own rules.
+ */
+function googleMaskedUpdates(plan: CompiledRequest): CompiledRequest | undefined {
+  const body = plain(plan.body),
+    operations: unknown[] = Array.isArray(body.operations) ? body.operations : [];
+  if (!/:mutate$/.test(plan.path) || plan.method !== 'POST') return undefined;
+  let changed = false;
+  const filled = operations.map(op => {
+    const operation = plain(op),
+      update = plain(operation.update);
+    if (!Object.keys(update).length || operation.updateMask !== undefined || operation.update_mask !== undefined)
+      return op;
+    const fields = Object.fromEntries(
+      Object.entries(update).filter(([k]) => !['resourceName', 'resource_name'].includes(k)),
+    );
+    if (!Object.keys(fields).length) return op;
+    changed = true;
+    return {...operation, updateMask: maskPaths(fields, true).join(',')};
+  });
+  return changed ? {...plan, body: {...body, operations: filled}} : undefined;
+}
 const googleAdsCompile: CompileHooks = Object.freeze({
+  plainUpdate: googleMaskedUpdates,
   legacy: adaptGoogleLegacy,
   accountValues(values: JsonObject, accountId: string) {
     values.customer_id = accountId.replaceAll('-', '');

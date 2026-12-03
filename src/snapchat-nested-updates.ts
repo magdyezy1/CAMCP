@@ -531,6 +531,17 @@ function apply(p: CompiledRequest, state: JsonObject, checkTime: boolean): JsonO
   }
   return next;
 }
+/**
+ * The operations of a plain-object PATCH (src/plain-update.ts), each settled from the live read of its record, not guessed: `replace` where the record
+ * holds the field, `add` where it does not. Only add and replace are touched; a test or remove the caller wrote natively never gets here (`plainFields`).
+ * A pure function of the read, so a second read at execute settles the same way.
+ */
+export function snapAddWhereAbsent(ops: JsonObject[], record: unknown): JsonObject[] {
+  if (!object(record)) return ops;
+  return ops.map(op =>
+    ['add', 'replace'].includes(op.op) ? {...op, op: Object.hasOwn(record, op.path.slice(1)) ? 'replace' : 'add'} : op,
+  );
+}
 export async function readSnapUpdateState(p: CompiledRequest, send: Send, validateChange = true): Promise<unknown[]> {
   assertSnapUpdate(p);
   const k = snapUpdateKind(p)!,
@@ -611,6 +622,9 @@ export async function readSnapUpdateState(p: CompiledRequest, send: Send, valida
       p.body = restatedPut(p, k, states[0]!);
       p.readRestated = true;
     }
+    // A plain object of fields was compiled to `replace` operations: each is an `add` where the live read does not hold the field (r25-update-shapes).
+    if (p.method === 'PATCH' && p.plainFields)
+      p.body = snapAddWhereAbsent(p.body as JsonObject[], states[0]!.targets[k.target!]);
     apply(p, states[0]!, true);
   }
   return [states[0]!];

@@ -1,5 +1,5 @@
 import {snapSegmentImpact} from './snapchat-segments.js';
-import {campaignFields, metadata as snapMetadata} from './snapchat-nested-updates.js';
+import {campaignFields, metadata as snapMetadata, snapAddWhereAbsent} from './snapchat-nested-updates.js';
 import {MirrorError} from './errors.js';
 import {stable} from './security.js';
 import {isReviewVolatile} from './review-state-core.js';
@@ -164,8 +164,24 @@ export function snapchatWithoutUnchanged(plan: CompiledRequest, state: unknown):
   );
   return {...plan, body: {...plan.body, campaigns}};
 }
+/**
+ * A plain-object PATCH of an account-level campaign or creative (src/plain-update.ts) settles each operation from the review's read of the record:
+ * `replace` where it holds the field, `add` where it does not (r25-update-shapes). The body is replaced before it is fingerprinted, so the approval
+ * sees what is sent; a record the state does not show leaves the operations as compiled.
+ */
+function settlePlainPatch(plan: CompiledRequest, state: unknown[]) {
+  const match = /^\/v1\/adaccounts\/[^/]+\/(campaigns|adsquads|ads|creatives)\/([^/]+)$/.exec(plan.path);
+  if (!match || !Array.isArray(plan.body)) return;
+  const singular = match[1] === 'adsquads' ? 'adsquad' : match[1]!.slice(0, -1);
+  const record = state
+    .flatMap(s => (object(s) && Array.isArray(s[match[1]!]) ? (s[match[1]!] as unknown[]) : []))
+    .map(row => (object(row) && object(row[singular]) ? row[singular] : row))
+    .find(row => object(row) && row.id === decodeURIComponent(match[2]!));
+  plan.body = snapAddWhereAbsent(plan.body as JsonObject[], record);
+}
 /** The impact of a Snapchat creative edit or segment replacement, or undefined for another Snapchat write. */
 export function snapchatWriteImpact(plan: CompiledRequest, state: unknown[]): JsonObject | undefined {
+  if (plan.method === 'PATCH' && plan.plainFields) settlePlainPatch(plan, state);
   if (plan.method === 'PUT' && /^\/v1\/adaccounts\/[^/]+\/campaigns$/.test(plan.path)) {
     const fields = restateCampaigns(plan, state);
     return {

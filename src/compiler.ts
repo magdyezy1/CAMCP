@@ -64,6 +64,11 @@ export function expandPath(template: string, values: JsonObject): {path: string;
 export class Compiler {
   constructor(private registry: Registry) {}
   compile(gateway: string, input: JsonObject, options: CallOptions): CompiledRequest {
+    const plan = this.build(gateway, input, options);
+    // A plain object of fields is turned into the provider's native update form here, before any shape check (r25-update-shapes).
+    return plan.readOnly ? plan : (providerHooks(gateway)?.compile?.plainUpdate?.(plan) ?? plan);
+  }
+  private build(gateway: string, input: JsonObject, options: CallOptions): CompiledRequest {
     guardInput(input);
     // A near-miss name (T7, src/action-aliases.ts) compiles as its canonical action, before anything reads the name: the
     // provider's hooks, the route and every later rule see the one action the call stands for, never a second route to it.
