@@ -1633,6 +1633,51 @@ test('review S1-1: a key that differs from the read must be one AMCP qualifies; 
   }
 });
 
+test('review S1-1: an empty value is judged like any other value, for a key the read omits and for one it returns', async () => {
+  const f = editsFixture();
+  try {
+    const attempt = ad_configuration => f.prepare({smart_plus_ad_id: '5101', ad_configuration});
+    const refused = async (ad_configuration, field) => {
+      const r = await attempt(ad_configuration);
+      assertRefused(r, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
+      assert.equal(r.error.details.field, field, JSON.stringify(ad_configuration));
+    };
+    // The read omits both keys: an empty value is a change, not a restate (it could clear a setting the read did not show).
+    assert.equal(f.ads[5101].ad_configuration.promo_info_list, undefined);
+    assert.equal(f.ads[5101].ad_configuration.product_set_id, undefined);
+    await refused({promo_info_list: []}, 'ad_configuration.promo_info_list');
+    await refused({product_set_id: ''}, 'ad_configuration.product_set_id');
+    // The read returns both: an empty value differs from them and is refused; the caller's explicit value equal to the read is a restate.
+    Object.assign(f.ads[5101].ad_configuration, {promo_info_list: [{promo_id: 'p1'}], product_set_id: '777'});
+    await refused({promo_info_list: []}, 'ad_configuration.promo_info_list');
+    await refused({product_set_id: ''}, 'ad_configuration.product_set_id');
+    const same = await f.prepared({
+      smart_plus_ad_id: '5101',
+      ad_configuration: {promo_info_list: [{promo_id: 'p1'}], product_set_id: '777'},
+    });
+    assert.equal(same.data.request.body.ad_configuration.product_set_id, '777');
+    assert.deepEqual(same.data.request.body.ad_configuration.promo_info_list, [{promo_id: 'p1'}]);
+  } finally {
+    f.store.close();
+  }
+});
+
+test('review S1-1: a tracking URL with a fragment is refused, with or without text after the #', async () => {
+  const f = editsFixture();
+  try {
+    for (const url of ['https://track.example.test/c#x', 'https://track.example.test/c#']) {
+      const r = await f.prepare({
+        smart_plus_ad_id: '5101',
+        ad_configuration: {tracking_info: {click_tracking_url: url}},
+      });
+      assertRefused(r, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
+      assert.equal(r.error.details.field, 'ad_configuration.tracking_info.click_tracking_url', url);
+    }
+  } finally {
+    f.store.close();
+  }
+});
+
 test('a full edit that restates everything the ad reads is prepared, executed and verified whether TikTok merges or replaces, and so is one that leaves the defaults out', async () => {
   for (const update of ['merge', 'replace']) {
     const f = editsFixture();
