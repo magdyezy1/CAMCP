@@ -655,10 +655,11 @@ async function renderedCase(site, kind, route, locale, width, authenticated, wor
       workflow === 'woocommerce-connection-error' &&
       response.request().method() === 'POST' &&
       new URL(response.url()).pathname === '/api/commerce/stores' &&
-      response.status() === 502
+      // 424 since r25-bind-live-fixes: an upstream failure no longer leaves AMCP as 502 (Cloudflare replaces its body).
+      response.status() === 424
     ) {
       result.expected_refusals ??= [];
-      result.expected_refusals.push({path: '/api/commerce/stores', status: 502});
+      result.expected_refusals.push({path: '/api/commerce/stores', status: 424});
     } else if (response.status() >= 400)
       result.failed_responses.push({path: new URL(response.url()).pathname, status: response.status()});
   });
