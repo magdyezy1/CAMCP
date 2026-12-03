@@ -1,6 +1,8 @@
 import {responseData, assertNoMethodOverride, object} from './write-common.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {MirrorError} from './errors.js';
+import {collectViolations, refuseViolations} from './violation-set.js';
+import type {Violation} from './violation-set.js';
 import {tiktokPortfolioGetPath, tiktokCtaPortfolioCheck} from './tiktok-cta-portfolios.js';
 import {tiktokInstantFormRead, tiktokInstantFormCheck} from './tiktok-instant-forms.js';
 import {
@@ -219,45 +221,24 @@ function identities(list: JsonObject[]): Identity[] {
 /**
  * One rule of the contract that a request breaks: the field it names and AMCP's own sentence (r25-field-tiktok, #6).
  */
-export interface Violation {
-  field: string;
-  message: string;
-}
+export type {Violation};
 /**
  * Runs one rule of the contract. A refusal of this family (`invalid`) is recorded and the contract goes on to its next rule, so a
  * request that breaks several rules hears of all of them at once and not one per call (r25-field-tiktok, #6); true when the rule
- * held. Any other error is no rule of the contract and stands.
+ * held. Any other error is no rule of the contract and stands. Since r25-restate-first the rule is `collectViolations` of
+ * src/violation-set.ts, shared by every family that adopts it.
  */
-export function collect(found: Violation[], rule: () => void): boolean {
-  try {
-    rule();
-    return true;
-  } catch (e) {
-    if (!(e instanceof MirrorError) || e.code !== 'INVALID_TIKTOK_SMART_PLUS_AD') throw e;
-    found.push({field: String(e.details.field), message: e.message});
-    return false;
-  }
-}
-/** The most violations an answer lists; `violations_count` counts them all, and `violations_omitted` the rest. */
-const maxViolations = 20;
+export const collect = (found: Violation[], rule: () => void): boolean =>
+  collectViolations('INVALID_TIKTOK_SMART_PLUS_AD', found, rule);
 /**
- * Refuses once with everything a request broke. One violation is raised as it always was, with its own sentence and field. Several
- * are raised as the first one, with its own sentence as the message and its field as `details.field`, so that the answer reads
- * exactly as a refusal of that one rule (the lead's review, S3-1). Every violation is in
- * `details.violations`, each with its own sentence, and `details.violations_count` counts them all; that there are more is said
- * by the remedy of this code (src/tiktok-remedies.ts), written for people (r25-field-tiktok, #6).
+ * Refuses once with everything a request broke (`refuseViolations`): the impossible rules first, with their alternatives, then the others.
+ * One violation is raised as it always was, with its own sentence and field. Several are raised as the first one, with its own sentence
+ * as the message (after one sentence that says so, when a rule is impossible) and its field as `details.field`, so that the answer reads
+ * as a refusal of that one rule (the lead's review, S3-1). Every violation is in `details.violations`, each with its own sentence, and
+ * `details.violations_count` counts them all; that there are more is said by the remedy of this code (src/tiktok-remedies.ts), written for
+ * people (r25-field-tiktok, #6).
  */
-export function refuse(found: Violation[]): void {
-  const [first, ...rest] = found;
-  if (!first) return;
-  if (!rest.length) invalid(first.field, first.message);
-  throw new MirrorError('INVALID_TIKTOK_SMART_PLUS_AD', first.message, {
-    field: first.field,
-    violations: found.slice(0, maxViolations),
-    violations_count: found.length,
-    ...(found.length > maxViolations ? {violations_omitted: found.length - maxViolations} : {}),
-  });
-}
+export const refuse = (found: Violation[]): void => refuseViolations('INVALID_TIKTOK_SMART_PLUS_AD', found);
 
 /**
  * Validates the request before review; nothing here reads or contacts TikTok. Every independent rule is run, and a request that
@@ -1188,7 +1169,7 @@ export function tiktokSmartPlusAdPrerequisites(plan: CompiledRequest, values: un
   }
   // T5 (r25-m4-smartedits): an Instant Form lead ad may name a pixel; a website ad takes none of its own, as its pixel is its ad group's.
   const pixel = tiktokAdPixel(b.ad_configuration);
-  if (pixel !== undefined) tiktokRefuseCreatedPixel(tiktokPixelGroupKind(group));
+  if (pixel !== undefined) tiktokRefuseCreatedPixel(tiktokPixelGroupKind(group), plan);
   if (
     group.placement_type === 'PLACEMENT_TYPE_NORMAL' &&
     !(Array.isArray(group.placements) && group.placements.includes('PLACEMENT_TIKTOK'))

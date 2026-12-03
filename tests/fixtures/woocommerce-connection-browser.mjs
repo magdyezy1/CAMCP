@@ -47,7 +47,8 @@ export async function exerciseWooConnection({page, site, workflow, locale, outpu
     await form.locator('button[type=submit]').click();
     const response = await pending,
       body = await response.json();
-    assert.equal(response.status(), 502);
+    // 424 since r25-bind-live-fixes: Cloudflare replaces the body of a 502, so an upstream failure leaves AMCP as 424.
+    assert.equal(response.status(), 424);
     assert.equal(body.error.code, 'WOOCOMMERCE_CONNECTION_UNAVAILABLE');
     assert.ok(body.meta.requestId);
     assert.doesNotMatch(JSON.stringify(body), /PRIVATE-SETUP|setupSynthetic|consumer_secret|Authorization/);
@@ -64,7 +65,7 @@ export async function exerciseWooConnection({page, site, workflow, locale, outpu
     assert.equal(await feedback.isVisible(), true);
     assert.equal(await feedback.innerText(), message);
     await feedback.screenshot({path: path.join(output, id + '-diagnostic.png')});
-    assert.deepEqual(result.expected_refusals, [{path: '/api/commerce/stores', status: 502}]);
+    assert.deepEqual(result.expected_refusals, [{path: '/api/commerce/stores', status: 424}]);
     result.woo_setup_failure = {
       safe_localized_diagnostic: true,
       reference_retained: true,

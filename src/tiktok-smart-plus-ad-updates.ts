@@ -11,11 +11,16 @@ import {
   tiktokAdPixelRead,
   tiktokHeldPixel,
   tiktokPixelGroupKind,
+  tiktokPixelProbe,
+  tiktokPixelProbeNote,
+  tiktokPixelProbeObserved,
   tiktokQuotedId,
   tiktokRefuseEditedPixel,
   tiktokRestatedPixelMeaning,
   tiktokRestatesHeldPixel,
 } from './tiktok-smart-plus-pixels.js';
+import {impossibleRule, routeAlternative} from './violation-set.js';
+import type {Alternative} from './violation-set.js';
 import {
   tiktokSmartPlusAdGetPath,
   checkSparkCreatives,
@@ -106,6 +111,37 @@ export const tiktokSmartPlusAdUpdateKind = (p: CompiledRequest) =>
 function invalid(field: string, message: string): never {
   throw new MirrorError('INVALID_TIKTOK_SMART_PLUS_AD', message, {field});
 }
+/**
+ * A rule that no argument of this call can meet, with where it can be done instead (r25-restate-first; src/violation-set.ts). Alternatives name
+ * another route of AMCP with its next call, or say plainly that the provider's API has none; a provider's page is named only where one is documented.
+ */
+function impossible(field: string, message: string, alternatives: Alternative[]): never {
+  return impossibleRule('INVALID_TIKTOK_SMART_PLUS_AD', field, message, alternatives);
+}
+/** The alternative of an ad that cannot be changed as asked: a new Smart+ ad in the same ad group, opened with `inspect`. */
+const createAnother = (plan: CompiledRequest, row: JsonObject, why: string): Alternative[] => [
+  routeAlternative(
+    plan,
+    'tiktok_smart_plus_ad_create',
+    numeric(String(row.adgroup_id)) ? {adgroup_id: String(row.adgroup_id)} : {},
+    why + ' (a new ad in the same ad group, tiktok_smart_plus_ad_create).',
+  ),
+];
+/** Where an ad whose edit is outside this contract can still be changed: its name, which needs no state rule. */
+const nameOnly: Alternative = {
+  kind: 'not_qualified',
+  text: 'Under this contract only the name of such an ad is edited: send ad_name alone.',
+};
+/**
+ * What an ad that holds a setting AMCP does not restate can still have edited: everything that sends no ad_configuration. It holds until the
+ * settings are restated from the read (package r25-restate-verbatim), so it is `not_qualified`, not an API limit.
+ */
+const notRestated: Alternative[] = [
+  {
+    kind: 'not_qualified',
+    text: 'AMCP does not restate this setting yet, so it sends no ad_configuration for this ad. An edit that leaves ad_configuration out (the name, creatives, ad texts, landing page) is not affected by it.',
+  },
+];
 
 /**
  * Validates the request before review; nothing here reads or contacts TikTok. Every independent rule is run, and an edit that
@@ -394,6 +430,14 @@ const groupRowOf = (row: JsonObject, values: unknown[]): {id: string; group?: Js
  * a pixel (one attached in TikTok's UI) stayed editable only if its pixel was restated, which this refusal also refused (S4-3 of the lead's review of
  * smartedits): so a pixel the ad holds, restated unchanged, is accepted since the fix round of this package (the lead's review S3-2 and decision), by a
  * whole configuration or a patch; any other pixel is refused with this sentence, and leaving the pixel out is refused by the guard below.
+ *
+ * r25-restate-first, item 4: the experiment is back for ONE case, a website ad whose ad group holds NO pixel (a click or traffic goal; the owner set
+ * the pixel of two Traffic ads in Ads Manager, and no page of TikTok names the scenario either way). The edit is sent once as a declared probe: the
+ * review says the pages name no such scenario (`tiktokPixelProbeNote`), only `tracking_info.tracking_pixel_id` is judged (src/tiktok-smart-plus-pixels.ts,
+ * `tiktokPixelProbe`), and the read-back decides: a pixel read back as "0" is a mismatch, reported plainly as an API limit with the Ads Manager
+ * alternative (`tiktokPixelProbeObserved`), and nothing is retried. A website ad whose ad group holds a pixel keeps the refusal, now with its
+ * alternatives. An ad that holds any setting AMCP cannot restate still refuses the edit, and says so in its first answer (`unrestatable`, listed
+ * with the pixel rule); package r25-restate-verbatim restates those settings.
  */
 const catalogGroup = (group: JsonObject): boolean =>
   group.catalog_id !== undefined && group.catalog_id !== null && !['', '0'].includes(String(group.catalog_id));
@@ -408,23 +452,32 @@ const catalogGroup = (group: JsonObject): boolean =>
  * A patch is judged as the whole configuration it is merged into (S3-1 of the lead's review): it carries the pixel the ad holds, and the
  * review reads that pixel's list entry and the ad's ad group as it does for a pixel an edit names (`tiktokSmartPlusAdUpdateFollowUp`).
  */
-function pixelPrerequisites(row: JsonObject, config: JsonObject, values: unknown[], ad: unknown): void {
+function pixelPrerequisites(
+  plan: CompiledRequest,
+  row: JsonObject,
+  config: JsonObject,
+  values: unknown[],
+  ad: unknown,
+  found: Violation[],
+): void {
   const held = tiktokHeldPixel(row.ad_configuration),
     pixel = tiktokAdPixel(config);
   if (held !== undefined && pixel === undefined) {
-    if (!obj(config.tracking_info))
+    collect(found, () => {
+      if (!obj(config.tracking_info))
+        invalid(
+          'ad_configuration.tracking_info',
+          'Restate tracking_info: ad ' + ad + ' has a tracking pixel, and a new ad_configuration could clear it.',
+        );
       invalid(
         'ad_configuration.tracking_info',
-        'Restate tracking_info: ad ' + ad + ' has a tracking pixel, and a new ad_configuration could clear it.',
+        'Ad ' +
+          ad +
+          ' has ' +
+          (tiktokQuotedId(held, '') ? 'tracking pixel ' + held : 'a tracking pixel') +
+          ', and this tracking_info would clear it: name a pixel in tracking_pixel_id (removing a pixel is not qualified).',
       );
-    invalid(
-      'ad_configuration.tracking_info',
-      'Ad ' +
-        ad +
-        ' has ' +
-        (tiktokQuotedId(held, '') ? 'tracking pixel ' + held : 'a tracking pixel') +
-        ', and this tracking_info would clear it: name a pixel in tracking_pixel_id (removing a pixel is not qualified).',
-    );
+    });
   }
   if (pixel === undefined) return;
   const {id: groupId, group} = groupRowOf(row, values);
@@ -437,12 +490,21 @@ function pixelPrerequisites(row: JsonObject, config: JsonObject, values: unknown
   // The pixel a website ad already holds, restated unchanged, is no edit of its pixel: its configuration stays editable, the pixel list is still checked, and the
   // ad group's pixel is not asked (the ad's is not its ad group's). Any other pixel keeps the refusal below (the lead's review S3-2).
   if (tiktokRestatesHeldPixel(pixel, held, group)) {
-    tiktokAdPixelListCheck(pixel, values);
+    collect(found, () => tiktokAdPixelListCheck(pixel, values));
     return;
   }
   const kind = tiktokPixelGroupKind(group);
-  if (kind !== 'instant_form') tiktokRefuseEditedPixel(kind === 'website' && catalogGroup(group) ? 'other' : kind);
-  tiktokAdPixelPrerequisites(pixel, group, groupId, values);
+  // A website ad whose ad group holds no pixel is the declared probe (r25-restate-first, item 4): it is judged by the pixel list alone, and
+  // the review and the read-back say what it is. A website ad whose ad group holds a pixel (a CONVERT goal), or a catalog one, stays refused.
+  if (tiktokPixelProbe(group)) {
+    collect(found, () => tiktokAdPixelListCheck(pixel, values));
+    return;
+  }
+  if (kind !== 'instant_form') {
+    collect(found, () => tiktokRefuseEditedPixel(kind === 'website' && catalogGroup(group) ? 'other' : kind, plan));
+    return;
+  }
+  collect(found, () => tiktokAdPixelPrerequisites(pixel, group, groupId, values));
 }
 /**
  * The product information sentence (r25-field-tiktok, #6; S4-1, r25-m4-smartedits): an ad whose mode is on keeps it, because UNSET
@@ -462,56 +524,74 @@ const productInformationRefusal = (ad: unknown, mode: unknown) =>
  * out (S3-1 of the lead's review): the CTA and the pixel the ad holds are read for it.
  */
 function configurationPrerequisites(
+  plan: CompiledRequest,
   row: JsonObject,
   config: JsonObject,
   values: unknown[],
   ad: unknown,
   spark: {dest: 'website' | 'form'; kind: 'pull' | 'push'},
+  found: Violation[],
 ): void {
   const current = row.ad_configuration as JsonObject,
     push = spark.kind === 'push';
-  // S2-1: an ad that holds a setting AMCP cannot restate is not edited here, whether the configuration is whole or a merged patch.
-  refuse(unrestatable(current, ad, push));
+  // S2-1: an ad that holds a setting AMCP cannot restate is not edited here, whether the configuration is whole or a merged patch. Since
+  // r25-restate-first it is one violation among the others, impossible and listed first, not a refusal that comes before the rest.
+  found.push(...unrestatable(current, ad, push));
   // r25-m4b-smartpush: the posts of an ad of uploads are on the identity's profile only with OFF, which "Update an Upgraded Smart+ Ad"
   // gives for Spark Ads Push alone. And a new configuration that leaves the key out could set an OFF back to ON, as one that leaves out
   // `utm_params` could clear them, so an ad that holds OFF has it restated.
-  if (!push && config.dark_post_status === 'OFF')
-    invalid(
-      'ad_configuration.dark_post_status',
-      'Set dark_post_status to ON or leave it out: ON is its default, and other values are outside the qualified Smart+ Spark Ad contract.',
-    );
-  if (push && current.dark_post_status === 'OFF' && config.dark_post_status === undefined)
-    invalid(
-      'ad_configuration.dark_post_status',
-      'Restate dark_post_status: ad ' +
-        ad +
-        ' has OFF (its posts also appear on the identity’s profile), and a new ad_configuration could set it back to ON.',
-    );
-  tiktokCtaPortfolioCheck(config.call_to_action_id as string, values, 'ad_configuration.call_to_action_id');
+  collect(found, () => {
+    if (!push && config.dark_post_status === 'OFF')
+      invalid(
+        'ad_configuration.dark_post_status',
+        'Set dark_post_status to ON or leave it out: ON is its default, and other values are outside the qualified Smart+ Spark Ad contract.',
+      );
+    if (push && current.dark_post_status === 'OFF' && config.dark_post_status === undefined)
+      invalid(
+        'ad_configuration.dark_post_status',
+        'Restate dark_post_status: ad ' +
+          ad +
+          ' has OFF (its posts also appear on the identity’s profile), and a new ad_configuration could set it back to ON.',
+      );
+  });
+  collect(found, () =>
+    tiktokCtaPortfolioCheck(config.call_to_action_id as string, values, 'ad_configuration.call_to_action_id'),
+  );
   const had =
       Array.isArray(current.creative_auto_enhancement_strategy_list) &&
       current.creative_auto_enhancement_strategy_list.includes('TRANSLATE_AND_DUB'),
     wants = (config.creative_auto_enhancement_strategy_list as string[]).includes('TRANSLATE_AND_DUB');
   if (had !== wants)
-    invalid(
-      'ad_configuration.creative_auto_enhancement_strategy_list',
-      'TRANSLATE_AND_DUB cannot be added or removed after creation; ad ' +
-        ad +
-        ' ' +
-        (had ? 'includes' : 'excludes') +
-        ' it.',
+    collect(found, () =>
+      impossible(
+        'ad_configuration.creative_auto_enhancement_strategy_list',
+        'TRANSLATE_AND_DUB cannot be added or removed after creation; ad ' +
+          ad +
+          ' ' +
+          (had ? 'includes' : 'excludes') +
+          ' it.',
+        [
+          ...createAnother(plan, row, 'A new ad created with the setting as wanted has it from the start.'),
+          {
+            kind: 'api_limit',
+            text: 'API limit: TikTok does not change TRANSLATE_AND_DUB on an ad after it is created.',
+          },
+        ],
+      ),
     );
-  if (Array.isArray(current.utm_params) && current.utm_params.length && config.utm_params === undefined)
-    invalid(
-      'ad_configuration.utm_params',
-      'Restate utm_params: ad ' + ad + ' has them, and a new ad_configuration could clear them.',
-    );
-  if (spark.dest === 'form' && config.utm_params !== undefined)
-    invalid(
-      'ad_configuration.utm_params',
-      'utm_params record landing page parameters; Instant Form ads have no landing page.',
-    );
-  pixelPrerequisites(row, config, values, ad);
+  collect(found, () => {
+    if (Array.isArray(current.utm_params) && current.utm_params.length && config.utm_params === undefined)
+      invalid(
+        'ad_configuration.utm_params',
+        'Restate utm_params: ad ' + ad + ' has them, and a new ad_configuration could clear them.',
+      );
+    if (spark.dest === 'form' && config.utm_params !== undefined)
+      invalid(
+        'ad_configuration.utm_params',
+        'utm_params record landing page parameters; Instant Form ads have no landing page.',
+      );
+  });
+  pixelPrerequisites(plan, row, config, values, ad, found);
 }
 
 /**
@@ -575,6 +655,7 @@ const carried = [
 function unrestatable(current: JsonObject, ad: unknown, push = false): Violation[] {
   const found: Violation[] = [],
     allowed = restatable(push);
+  // Each is impossible for the edit as sent, and listed first by `refuse` (r25-restate-first).
   const cannot = (path: string) =>
     found.push({
       field: 'ad_configuration.' + path,
@@ -584,11 +665,18 @@ function unrestatable(current: JsonObject, ad: unknown, push = false): Violation
         ' has ' +
         path +
         ' in its ad_configuration, and AMCP does not restate it, so an ad_configuration sent from here could clear it: this ad’s ad_configuration is not edited here.',
+      kind: 'impossible',
+      alternatives: notRestated,
     });
   for (const [key, value] of Object.entries(current)) {
     if (key === 'product_info_enabled') {
       if (!unset(value))
-        found.push({field: 'ad_configuration.product_info_enabled', message: productInformationRefusal(ad, value)});
+        found.push({
+          field: 'ad_configuration.product_info_enabled',
+          message: productInformationRefusal(ad, value),
+          kind: 'impossible',
+          alternatives: notRestated,
+        });
       continue;
     }
     if (carried.includes(key)) continue;
@@ -608,6 +696,8 @@ function unrestatable(current: JsonObject, ad: unknown, push = false): Violation
             ', which an ad_configuration sent from here cannot restate: only ' +
             allowed[key]!.join(' or ') +
             ' is qualified, so this ad’s ad_configuration is not edited here.',
+          kind: 'impossible',
+          alternatives: notRestated,
         });
       continue;
     }
@@ -620,8 +710,19 @@ function unrestatable(current: JsonObject, ad: unknown, push = false): Violation
     }
   return found;
 }
-function mergedConfiguration(current: JsonObject, patch: JsonObject, ad: unknown, push = false): JsonObject {
-  const found: Violation[] = unrestatable(current, ad, push),
+/**
+ * The merged configuration of a patch, or undefined when it cannot be built (a switch the patch must name, or a merge the contract does not
+ * accept): its violations are added to `found`, with the others of the edit. The settings AMCP cannot restate (`unrestatable`) are judged with the
+ * configuration (`configurationPrerequisites`), not here, so they are reported once and beside the rest (r25-restate-first).
+ */
+function mergedConfiguration(
+  current: JsonObject,
+  patch: JsonObject,
+  ad: unknown,
+  push: boolean,
+  all: Violation[],
+): JsonObject | undefined {
+  const found: Violation[] = [],
     merged: JsonObject = {};
   if (current.call_to_action_id !== undefined && current.call_to_action_id !== null && current.call_to_action_id !== '')
     merged.call_to_action_id = String(current.call_to_action_id);
@@ -660,12 +761,15 @@ function mergedConfiguration(current: JsonObject, patch: JsonObject, ad: unknown
           key +
           ', so a patch cannot restate it: name it in ad_configuration_patch, or send the whole ad_configuration.',
       });
-  refuse(found);
+  if (found.length) {
+    all.push(...found);
+    return undefined;
+  }
   // The merged configuration is what the next call sends, so it must be one the contract accepts.
   const contract: Violation[] = [];
   checkAdConfiguration(merged, undefined, contract, false, push ? 'any' : 'on');
-  refuse(contract);
-  return merged;
+  all.push(...contract);
+  return contract.length ? undefined : merged;
 }
 /**
  * The answer to a patch that was merged: this family's refusal, with the whole configuration in `details.fix` and the call that prepares it
@@ -721,36 +825,68 @@ export function tiktokSmartPlusAdUpdatePrerequisites(plan: CompiledRequest, valu
       'Smart+ ad ' + ad + ' was not returned for the selected advertiser.',
       {smart_plus_ad_id: ad},
     );
-  if (row.operation_status === 'FROZEN') invalid('smart_plus_ad_id', 'Smart+ ad ' + ad + ' is terminated (FROZEN).');
-  if (!content.some(k => b[k] !== undefined)) return;
-  const spark = sparkAd(row);
-  if (!spark)
-    invalid(
-      'smart_plus_ad_id',
-      'Smart+ ad ' +
-        ad +
-        ' is not an ad from existing TikTok posts or uploaded creatives (Spark Ads) with one landing page and a CTA portfolio; only its name can be edited under this contract.',
+  // Every state rule is judged and the edit is refused once with all of them, the impossible ones first and each with where it can be done
+  // instead (r25-restate-first, theme C and the A-note). What the read could not return (STATE_TARGET_MISMATCH, STATE_READ_FAILED) stands alone.
+  const found: Violation[] = [];
+  if (row.operation_status === 'FROZEN')
+    collect(found, () =>
+      impossible('smart_plus_ad_id', 'Smart+ ad ' + ad + ' is terminated (FROZEN).', [
+        ...createAnother(plan, row, 'A terminated ad is not edited.'),
+      ]),
     );
+  if (!content.some(k => b[k] !== undefined)) return refuse(found);
+  const spark = sparkAd(row);
+  if (!spark) {
+    collect(found, () =>
+      impossible(
+        'smart_plus_ad_id',
+        'Smart+ ad ' +
+          ad +
+          ' is not an ad from existing TikTok posts or uploaded creatives (Spark Ads) with one landing page and a CTA portfolio; only its name can be edited under this contract.',
+        [nameOnly],
+      ),
+    );
+    return refuse(found);
+  }
   // An Instant Form ad's posts and destination are not edited here (r25-m4-smartedits): only its name and its ad_configuration, where its pixel is
   // (and, for an ad of uploads, its ad texts).
   if (spark.dest === 'form' && (b.creative_list !== undefined || b.landing_page_url_list !== undefined))
-    invalid(
-      'smart_plus_ad_id',
-      'Smart+ ad ' +
-        ad +
-        ' collects leads with an Instant Form; under this contract its name, its Instant Form (page_list) and its ad_configuration can be edited, not its posts or a landing page.',
+    collect(found, () =>
+      impossible(
+        'smart_plus_ad_id',
+        'Smart+ ad ' +
+          ad +
+          ' collects leads with an Instant Form; under this contract its name, its Instant Form (page_list) and its ad_configuration can be edited, not its posts or a landing page.',
+        [
+          {
+            kind: 'not_qualified',
+            text: 'Under this contract an Instant Form ad takes edits of its name, its Instant Form (page_list) and its ad_configuration, not of its posts or a landing page.',
+          },
+        ],
+      ),
     );
   // The form of an Instant Form ad (r25-m4b-smartlead, E12): an ad that collects leads in a form changes its form, one published for the
   // advertiser; a website ad has a landing page and no form to change.
   if (b.page_list !== undefined) {
     if (spark.dest !== 'form')
-      invalid(
-        'page_list',
-        'Smart+ ad ' +
-          ad +
-          ' is a website ad with a landing page: page_list changes the Instant Form of an Instant Form lead ad.',
+      collect(found, () =>
+        impossible(
+          'page_list',
+          'Smart+ ad ' +
+            ad +
+            ' is a website ad with a landing page: page_list changes the Instant Form of an Instant Form lead ad.',
+          [
+            {
+              kind: 'not_qualified',
+              text: 'A website ad has a landing page, not a form: change its destination with landing_page_url_list.',
+            },
+          ],
+        ),
       );
-    tiktokInstantFormCheck((b.page_list as JsonObject[])[0]!.page_id as string, values, invalid);
+    else
+      collect(found, () =>
+        tiktokInstantFormCheck((b.page_list as JsonObject[])[0]!.page_id as string, values, invalid),
+      );
   }
   const push = spark.kind === 'push';
   // An edit keeps the ad's kind (r25-m4b-smartpush): an ad of uploads takes no posts, an ad of posts takes no uploads, and the texts of an
@@ -758,22 +894,33 @@ export function tiktokSmartPlusAdUpdatePrerequisites(plan: CompiledRequest, valu
   // A list that keeps every creative by its material ID names no kind (A16): they are the ad's own.
   const sentKind = b.creative_list !== undefined ? listKind(b.creative_list) : undefined;
   if (sentKind !== undefined && sentKind !== spark.kind)
-    invalid(
-      'creative_list',
-      push
-        ? 'Smart+ ad ' +
-            ad +
-            ' is built from uploads (Spark Ads Push): its creatives stay uploaded videos and carousels, and an edit does not turn it into an ad of posts.'
-        : 'Smart+ ad ' +
-            ad +
-            ' is built from existing posts (Spark Ads Pull): its creatives stay posts, and an edit does not turn it into an ad of uploads.',
+    collect(found, () =>
+      impossible(
+        'creative_list',
+        push
+          ? 'Smart+ ad ' +
+              ad +
+              ' is built from uploads (Spark Ads Push): its creatives stay uploaded videos and carousels, and an edit does not turn it into an ad of posts.'
+          : 'Smart+ ad ' +
+              ad +
+              ' is built from existing posts (Spark Ads Pull): its creatives stay posts, and an edit does not turn it into an ad of uploads.',
+        createAnother(plan, row, 'An ad of the other kind of creative is a new ad.'),
+      ),
     );
   if (b.ad_text_list !== undefined && !push)
-    invalid(
-      'ad_text_list',
-      'Smart+ ad ' +
-        ad +
-        ' is built from existing posts (Spark Ads Pull), which use the post text: its ad texts are not edited.',
+    collect(found, () =>
+      impossible(
+        'ad_text_list',
+        'Smart+ ad ' +
+          ad +
+          ' is built from existing posts (Spark Ads Pull), which use the post text: its ad texts are not edited.',
+        [
+          {
+            kind: 'not_qualified',
+            text: 'An ad from existing posts uses each post’s own text, so it has no ad texts to edit.',
+          },
+        ],
+      ),
     );
   if (b.creative_list !== undefined) {
     const list = b.creative_list as JsonObject[],
@@ -781,65 +928,94 @@ export function tiktokSmartPlusAdUpdatePrerequisites(plan: CompiledRequest, valu
     // A creative kept by its ad_material_id is one the ad holds now (A16); TikTok would otherwise answer for an ID it does not know.
     list.forEach((c, n) => {
       if (c.creative_info === undefined && typeof c.ad_material_id === 'string' && !held.has(c.ad_material_id))
-        invalid(
-          'creative_list[' + n + '].ad_material_id',
-          'Smart+ ad ' +
-            ad +
-            ' holds no creative with ad_material_id ' +
-            c.ad_material_id +
-            ': keep only the creatives the ad holds now, by the ad_material_id its read returns.',
+        collect(found, () =>
+          invalid(
+            'creative_list[' + n + '].ad_material_id',
+            'Smart+ ad ' +
+              ad +
+              ' holds no creative with ad_material_id ' +
+              c.ad_material_id +
+              ': keep only the creatives the ad holds now, by the ad_material_id its read returns.',
+          ),
         );
     });
-    // And a creative kept by its ID is not also sent by its content: it would be in the ad twice.
-    const keys = list.map(c =>
-      c.creative_info === undefined
-        ? creativeKey(held.get(String(c.ad_material_id))!, push)
-        : creativeKey(c.creative_info as JsonObject),
-    );
-    if (new Set(keys).size !== keys.length)
-      invalid(
-        'creative_list',
-        'A creative appears twice in creative_list: once by its ad_material_id and once by its content.',
+    // And a creative kept by its ID is not also sent by its content: it would be in the ad twice. (Judged only when every kept ID is one the
+    // ad holds: the key of one it does not hold cannot be told.)
+    if (!found.some(v => v.field.startsWith('creative_list['))) {
+      const keys = list.map(c =>
+        c.creative_info === undefined
+          ? creativeKey(held.get(String(c.ad_material_id))!, push)
+          : creativeKey(c.creative_info as JsonObject),
       );
-    sparkPrerequisites(
-      list,
-      values.map(v => (obj(v) && obj(v.data) ? v.data : undefined)).filter((d): d is JsonObject => !!d),
+      if (new Set(keys).size !== keys.length)
+        collect(found, () =>
+          invalid(
+            'creative_list',
+            'A creative appears twice in creative_list: once by its ad_material_id and once by its content.',
+          ),
+        );
+    }
+    collect(found, () =>
+      sparkPrerequisites(
+        list,
+        values.map(v => (obj(v) && obj(v.data) ? v.data : undefined)).filter((d): d is JsonObject => !!d),
+      ),
     );
-    if (push) carouselNames(row, list);
+    if (push) collect(found, () => carouselNames(row, list));
   }
   // The end cards (r25-m4b-endcards): "You can only use this field to update existing end cards in your ads", so an ad that holds none is not
   // given one by an edit; the ones an edit names are the advertiser's and are end cards.
   if (b.end_card_list !== undefined) {
     if (!endCardProjection(row.end_card_list).length)
-      invalid(
-        'end_card_list',
-        'TikTok’s page for the update says end_card_list can only update the end cards an ad already holds, and this ad holds none: create an ad with its end cards instead.',
+      collect(found, () =>
+        impossible(
+          'end_card_list',
+          'TikTok’s page for the update says end_card_list can only update the end cards an ad already holds, and this ad holds none: create an ad with its end cards instead.',
+          [
+            ...createAnother(plan, row, 'An ad created with its end cards holds them.'),
+            {kind: 'api_limit', text: 'API limit: TikTok’s update adds no end card to an ad that holds none.'},
+          ],
+        ),
       );
-    checkEndCardState(
-      b.end_card_list,
-      values.map(v => (obj(v) && obj(v.data) ? v.data : undefined)).filter((d): d is JsonObject => !!d),
-    );
+    else
+      collect(found, () =>
+        checkEndCardState(
+          b.end_card_list,
+          values.map(v => (obj(v) && obj(v.data) ? v.data : undefined)).filter((d): d is JsonObject => !!d),
+        ),
+      );
   }
   const current = row.ad_configuration as JsonObject,
     patch = obj(b.ad_configuration_patch) ? b.ad_configuration_patch : undefined,
     config = obj(b.ad_configuration)
       ? b.ad_configuration
       : patch
-        ? mergedConfiguration(current, patch, ad, push)
+        ? mergedConfiguration(current, patch, ad, push, found)
         : undefined;
-  if (config) configurationPrerequisites(row, config, values, ad, spark);
+  if (config) configurationPrerequisites(plan, row, config, values, ad, spark, found);
+  // A patch that could not be merged is still judged for what the ad holds that AMCP cannot restate, beside the rest.
+  else if (patch) found.push(...unrestatable(current, ad, push));
   // The UTM parameters in effect must still repeat the landing page in effect.
   const url =
     (b.landing_page_url_list as JsonObject[] | undefined)?.[0]?.landing_page_url ??
     (landingPagesOf(row)[0] as JsonObject | undefined)?.landing_page_url;
   const utm = config ? config.utm_params : current.utm_params;
-  if (typeof url === 'string' && Array.isArray(utm) && utm.length) assertUtmMatch(utm, url);
+  if (typeof url === 'string' && Array.isArray(utm) && utm.length) collect(found, () => assertUtmMatch(utm, url));
+  refuse(found);
   if (patch && config) handBack(plan, config);
 }
 /** Whether the pixel an edit names is the one the ad holds, on a website ad (the ad group is among the review's reads), so that the review says it is restated. */
 const restatedPixel = (row: JsonObject, pixel: string, state: unknown[]): boolean => {
   const {group} = groupRowOf(row, state);
   return !!group && tiktokRestatesHeldPixel(pixel, tiktokHeldPixel(row.ad_configuration), group);
+};
+/**
+ * Whether the pixel an edit names is a probe (r25-restate-first, item 4): a website ad whose ad group holds no pixel, and that does not hold the
+ * pixel already (a restatement is no probe). The review says so, and the read-back decides.
+ */
+const probedPixel = (row: JsonObject, pixel: string, state: unknown[]): boolean => {
+  const {group} = groupRowOf(row, state);
+  return !!group && !restatedPixel(row, pixel, state) && tiktokPixelProbe(group);
 };
 export function tiktokSmartPlusAdUpdateImpact(plan: CompiledRequest, state: unknown[], override: boolean): JsonObject {
   const b = plan.body as JsonObject,
@@ -959,7 +1135,9 @@ export function tiktokSmartPlusAdUpdateImpact(plan: CompiledRequest, state: unkn
             ...tiktokAdPixelImpact(pixel, state),
             ...(restatedPixel(row, pixel, state)
               ? {restated_unchanged: true, meaning: tiktokRestatedPixelMeaning}
-              : {}),
+              : probedPixel(row, pixel, state)
+                ? {probe: true, meaning: tiktokPixelProbeNote}
+                : {}),
           },
         }
       : {}),
@@ -994,6 +1172,9 @@ export function tiktokSmartPlusAdUpdateVerification(plan: CompiledRequest, befor
       .filter((c: JsonObject) => c.creative_info !== undefined)
       .map((c: JsonObject) => ({creative_info: c.creative_info}));
   Object.assign(expected, tiktokSmartPlusAdProjection(source, kind));
+  // A probe of a website ad's pixel (r25-restate-first, item 4): the read-back says plainly whether TikTok kept the pixel. The comparison of the
+  // edited keys is unchanged, so "0" is still a mismatch and never a success; this only adds what it means, and nothing is retried.
+  const pixel = tiktokAdPixel(b.ad_configuration);
   return [
     {
       path: tiktokSmartPlusAdGetPath,
@@ -1001,6 +1182,9 @@ export function tiktokSmartPlusAdUpdateVerification(plan: CompiledRequest, befor
       expected,
       id,
       kind,
+      ...(pixel !== undefined && probedPixel(row, pixel, before)
+        ? {observe: (actual: unknown) => tiktokPixelProbeObserved(pixel, actual)}
+        : {}),
     },
   ];
 }

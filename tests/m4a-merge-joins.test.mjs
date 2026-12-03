@@ -588,7 +588,7 @@ test('J-8: a recipe-built paused Smart+ campaign deletes with its enabled ad gro
 // TikTok documents an ad-level pixel only for app promotion and Instant Form ads: a website campaign's pixel is its CONVERT ad group's (`pixel_id`). So
 // the purchases pack sets the pixel on its ad group, and no pack passes an ad-level pixel when it creates the ad. An ad-level pixel edit of a
 // recipe-built website ad was smartedits' probe (a note that TikTok decides, done only when the read-back showed the pixel), and is refused before any write since r25-field3-livefix, item 4.
-test('J-3: the purchases pack puts the pixel on its CONVERT ad group and no pack passes an ad-level pixel at create; a recipe-built CLICK ad’s pixel edit is refused before any write', async t => {
+test('J-3: the purchases pack puts the pixel on its CONVERT ad group and no pack passes an ad-level pixel at create; a recipe-built CLICK ad’s pixel edit is the declared probe, sent once and decided by the read-back', async t => {
   const launched = async (recipe, brief) => {
     const f = setup();
     t.after(f.close);
@@ -622,19 +622,20 @@ test('J-3: the purchases pack puts the pixel on its CONVERT ad group and no pack
     smart_plus_ad_id: '902',
     ad_configuration: {...ad.ad_configuration, tracking_info: {tracking_pixel_id: '7001'}},
   });
-  // r25-field3-livefix, item 4: TikTok keeps "0" when a pixel is sent for a website ad (the live check LV-20 (b)), so the edit is refused before any
-  // write, whatever TikTok would answer; this test sent it as a probe, noted and verified only when the read-back showed the pixel.
+  // r25-field3-livefix, item 4 refused this edit before any write (TikTok keeps "0" when a pixel is sent for a website ad, the live check LV-20 (b)).
+  // r25-restate-first, item 4: an ad whose ad group holds no pixel (this CLICK one) is the declared probe again: sent once, and the read-back decides,
+  // verified only when it shows the pixel; the property the earlier test pinned (nothing is reported as applied that TikTok did not apply) is kept.
   for (const behaviour of ['stored', 'dropped']) {
-    const refused = edited();
-    refused.behaviour.pixel = behaviour;
-    const r = await refused.prepare(pixelEdit(refused.ads[902]));
-    assertRefused(r, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => refused.writes.length});
-    assert.match(
-      r.error.message,
-      /^TikTok applies an ad-level pixel only to Instant Form lead ads and app promotion ads/,
-      behaviour,
-    );
-    assert.equal(refused.writes.length, 0, behaviour + ': nothing was sent');
+    const probe = edited();
+    probe.behaviour.pixel = behaviour;
+    const p = await probe.prepared(pixelEdit(probe.ads[902]));
+    assert.equal(p.data.creative_impact.tracking_pixel.probe, true, behaviour);
+    assert.equal(probe.writes.length, 0, behaviour + ': the prepare sends nothing');
+    assert.equal((await probe.execute(p.data.review_id)).success, true, behaviour);
+    assert.equal(probe.writes.length, 1, behaviour + ': sent once');
+    const v = await probe.verify(p.data.review_id);
+    assert.equal(v.data.status === 'verified', behaviour === 'stored', behaviour + ' ' + JSON.stringify(v.data.checks));
+    assert.equal(v.data.checks[0].pixel_probe.applied, behaviour === 'stored', behaviour);
   }
 });
 
@@ -1387,8 +1388,9 @@ test('join 8 (c): the shared refusal text: an ownership refusal of another provi
   restoreClockAfter(t);
   // field2-access (S2-1): a RESOURCE_SCOPE_REQUIRED that names neither next_call nor ownership_reads sends the reader to its own message, for any provider.
   // r25-auto-finish (row 44): the same step as tests/resource-scope-next-action.test.mjs, naming the deployment operator and the command that makes a binding.
+  // r25-bind-live-fixes: the step names the website panel where there is one; the operator's command is the last resort.
   const neutral =
-    'This refusal names no ownership read: do what its message says (list the resource through its account collection, or use the review that created it). Where the platform lists none, only the deployment operator can add an exact resource binding (npm run admin -- provision).';
+    'This refusal names no ownership read: do what its message says (list the resource through its account collection, or use the review that created it). Where the platform lists none, the message names the website panel that binds it, and only where there is none can the deployment operator add an exact resource binding (npm run admin -- provision).';
   for (const gatewayName of [gateway, 'meta_native_action', 'snapchat_native_action', 'dv360_native_action']) {
     const shown = errorResult(
       new MirrorError(

@@ -406,7 +406,7 @@ test('the reads of a TikTok account’s business_id and of a messaging account s
     });
     assert.match(
       r.error.message,
-      /only the deployment operator can add an exact resource binding.*npm run admin -- provision/,
+      /the website binds only Business Centers and catalogs, so as a last resort the deployment operator can add an exact resource binding.*npm run admin -- provision/,
     );
     assert.doesNotMatch(r.error.message, /An administrator must bind/);
     assert.equal(f.queries.length, 0);

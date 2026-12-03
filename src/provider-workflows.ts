@@ -47,6 +47,9 @@ import {validateAppleResponse} from './apple-native.js';
 import {projectRedditAccountHistory, redditAccountHistoryRead} from './reddit-extensions.js';
 import {microsoftGateway, validateMicrosoftResponse} from './microsoft-native.js';
 import {legacyLimitDisclosure} from './google-legacy.js';
+import {googleReadNote} from './google-read-notes.js';
+import {snapchatReadNote} from './snapchat-read-notes.js';
+import {tiktokReadNote} from './tiktok-read-notes.js';
 // Wave 4c round 6 (w4c-arc6-workspace): the providers' actions of the workspace tool.
 import {measurementEvents} from './measurement-events.js';
 import {createConsentPlan, previewConsentPlan} from './gtm-consent-plans.js';
@@ -454,6 +457,21 @@ export const nativeReadSteps = Object.freeze({
     input: JsonObject,
     compile: (call: JsonObject) => CompiledRequest,
   ): JsonObject | undefined => legacyLimitDisclosure(plan, data, input, compile),
+  /**
+   * Where a read's real settings live, when the read cannot show them (r25-restate-first, theme D): `{read_note: {text, next_call}}` in AMCP's
+   * own words and with the IDs the read returned, never provider text. It adds no request, and its call is an ordinary read: TikTok's classic reads of
+   * Upgraded Smart+ rows, Snapchat's ad squad reads without placement_v2, Google's ad reads of a Performance Max campaign. Each provider's note
+   * acts on its own requests only.
+   */
+  steered: (
+    plan: CompiledRequest,
+    data: unknown,
+    input: JsonObject,
+    compile: (call: JsonObject) => CompiledRequest,
+  ): JsonObject | undefined =>
+    tiktokReadNote(plan, data, input, compile) ??
+    snapchatReadNote(plan, data, input, compile) ??
+    googleReadNote(plan, data, input, compile),
   /** The records a result_ids read asked for, and what was and was not found (Snapchat). */
   keep: keepResultIds,
   /** What a read produced besides its data (Google's generated drafts). */

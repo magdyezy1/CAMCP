@@ -1013,8 +1013,9 @@ function reviewRemedy(e: MirrorError): ErrorRemedy | undefined {
       owner: 'workspace_or_account_admin',
       action:
         e.code === 'RESOURCE_SCOPE_REQUIRED'
-          ? // r25-auto-finish (row 44): the binding is the deployment operator's to add (npm run admin -- provision); no one on the website can.
-            'Establish ownership through the exact account collection. Where the platform lists none, only the deployment operator can add an exact organization or resource binding for this account and connection (npm run admin -- provision).'
+          ? // r25-bind-live-fixes (owner 2026-12-02): where the provider has a binding panel on the website an administrator binds there; the
+            // operator's command (npm run admin -- provision) is the last resort, for an operator (r25-auto-finish, row 44).
+            'Establish ownership through the exact account collection. Where the platform lists none, an administrator binds the resource on the website if its provider has a binding panel there (Connections, then Manage on the login); only otherwise can the deployment operator add an exact organization or resource binding for this account and connection (npm run admin -- provision).'
           : ['LINKEDIN_ORGANIZATION_BINDING_REQUIRED', 'LINKEDIN_MEDIA_BINDING_REQUIRED'].includes(e.code)
             ? // r25-bind-panel: LinkedIn's two binding refusals have a way through on the website (src/linkedin-bindings.ts); the generic sentence above stays for the other providers.
               'Establish ownership through the account’s own record or the media’s upload receipt. Where LinkedIn lists none, an administrator binds the Page or the media (its URN) to this account on the website, under Connections, then this login.'
@@ -1542,7 +1543,7 @@ export function errorResult(error: unknown, requestId: string, latencyMs: number
     // is built below. The refusals of this code come from every provider, each saying in its own message what settles it (a list
     // read, the review that created the resource), so this step promises no call and says nothing about what a provider can prove.
     RESOURCE_SCOPE_REQUIRED:
-      'This refusal names no ownership read: do what its message says (list the resource through its account collection, or use the review that created it). Where the platform lists none, only the deployment operator can add an exact resource binding (npm run admin -- provision).',
+      'This refusal names no ownership read: do what its message says (list the resource through its account collection, or use the review that created it). Where the platform lists none, the message names the website panel that binds it, and only where there is none can the deployment operator add an exact resource binding (npm run admin -- provision).',
     STATE_CHANGED: 'Inspect changed_fields and the state hashes, then prepare and approve a fresh review.',
     REVIEW_EXPIRED:
       'Nothing was submitted. Prepare the same request again (details.next_call when present), review the new before_state and execute the new review within five minutes.',
@@ -1614,9 +1615,12 @@ export function errorResult(error: unknown, requestId: string, latencyMs: number
               ? e.details.review_id !== undefined && e.details.submission === 'not_sent'
                 ? 'Nothing was sent. Run the read in details.ownership_reads that matches the object’s type, then execute the same review again before it expires (details.review_executable_until); prepare again only if it has expired.'
                 : 'Run the read in details.ownership_reads that matches the object’s type (the account list of campaigns, ad sets, ads or creatives), then send the call again; a write is prepared again.'
-              : refusedByStateCheck(e) || refusedAfterClaim(e)
-                ? remedy.action
-                : (remediation[e.code] ?? remedy.action),
+              : e.code === 'RESOURCE_SCOPE_REQUIRED' && typeof e.details.binding_panel === 'string'
+                ? // The guard's own sentence for a provider with a website binding panel (src/scope.ts): where to bind, never the operator's command first.
+                  e.details.binding_panel
+                : refusedByStateCheck(e) || refusedAfterClaim(e)
+                  ? remedy.action
+                  : (remediation[e.code] ?? remedy.action),
     },
     meta: {
       requestId,

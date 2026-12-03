@@ -63,6 +63,10 @@ let session = {authenticated: false, csrf: null},
   resourceBindings = {},
   // The Business Centers each login lists for the binding choice (null: the list failed).
   resourceCenters = {},
+  // What the server said when that list failed: its own sentence, with the code and the step (r25-bind-live-fixes).
+  resourceCentersWhy = {},
+  // One line the server adds to a list that shows some labels as bare numbers, and why (r25-bind-live-fixes).
+  resourceCentersNote = {},
   // The last Save and check access result of each login, shown inline in the asset manager (CON-05).
   accessChecks = new Map(),
   assetSearch = '',
@@ -1174,12 +1178,20 @@ function resourceBindingPanel(c) {
     admin = session.administrator === true || ['owner', 'admin'].includes(session.workspaceRole);
   return html`<section class="panel consent-panel"><h3>${uiText('Business Center and catalog access')}</h3><p>${uiText('AMCP finds each advertiser’s Business Center and the catalogs TikTok assigns to it on its own, so nothing needs binding for that. Bind a Business Center or catalog here only to give one advertiser access beyond that, as an administrator’s optional override. A catalog AMCP creates is bound by its receipt. Binding changes nothing at TikTok.')}</p>${bindings.length ? html`<table class="asset-table"><thead><tr><th scope="col">${uiText('Advertiser')}</th><th scope="col">${uiText('Business Center')}</th><th scope="col">${uiText('Catalog')}</th><th scope="col">${uiText('Bound by')}</th><th scope="col"></th></tr></thead><tbody>${bindings.map(b => html`<tr><td>${b.account_id}</td><td>${b.bc_id}</td><td>${b.catalog_id || uiText('Whole Business Center')}</td><td>${b.origin === 'receipt' ? uiText('Created by AMCP') : b.origin === 'provider_assignment' ? uiText('Assigned in TikTok') : uiText('Administrator')}</td><td>${admin ? html`<button class="button quiet small" data-remove-binding="${b.account_id}|${b.bc_id}|${b.catalog_id}" aria-label="${uiText('Remove the binding of {id}', {id: b.account_id + ' / ' + b.bc_id + (b.catalog_id ? ' / ' + b.catalog_id : '')})}">${uiText('Remove')}</button>` : ''}</td></tr>`)}</tbody></table>` : html`<p class="muted">${failed ? uiText('The bindings could not be loaded. Reopen this window to try again.') : uiText('Nothing is bound yet.')}</p>`}${admin ? html`<div class="login-identity"><label for="binding-account">${uiText('Advertiser')}</label><div class="copy-row"><input id="binding-account" type="text" maxlength="40" value="${c.accounts[0] ?? ''}" autocomplete="off"></div><label for="binding-bc">${uiText('Business Center ID')}</label><div class="copy-row"><input id="binding-bc" type="text" maxlength="40" autocomplete="off"><button class="button small" data-load-centers="1">${uiText('Choose from my Business Centers')}</button></div>${centersChoice(c)}<label for="binding-catalog">${uiText('Catalog ID (optional)')}</label><div class="copy-row"><input id="binding-catalog" type="text" maxlength="40" autocomplete="off"><button class="button small" data-save-binding="1">${uiText('Bind')}</button></div></div>` : ''}</section>`;
 }
+/**
+ * Why a list could not be read: the server's own sentence for the refusal (r25-bind-live-fixes, owner 2026-12-02), which names the
+ * missing permission and the step that grants it, or the provider's code and words. Without one (the answer was unreadable) it says
+ * so and asks for a retry; it never tells anyone to reconnect, because reconnecting does not add a permission the app lacks.
+ */
+function listingWhy(c) {
+  return resourceCentersWhy[c.id] || uiText('AMCP could not read the answer. Try again in a minute.');
+}
 /** The Business Centers the login listed, each a button that fills the field; nothing is bound until Bind. */
 function centersChoice(c) {
   const list = resourceCenters[c.id];
   if (list === undefined) return '';
   if (list === null)
-    return html`<p class="muted">${uiText('The Business Centers could not be listed. Type the ID instead.')}</p>`;
+    return html`<p class="muted" role="status">${uiText('The Business Centers could not be listed.')} ${listingWhy(c)} ${uiText('You can still type the ID instead.')}</p>`;
   if (!list.length)
     return html`<p class="muted">${uiText('This login sees no Business Center. Type the ID instead.')}</p>`;
   return html`<div class="actions">${list.map(b => html`<button class="button quiet small" data-pick-center="${b.id}">${b.name ? b.name + ' · ' : ''}${b.id}</button>`)}</div>`;
@@ -1204,10 +1216,10 @@ function pagesChoice(c) {
   const list = resourceCenters[c.id];
   if (list === undefined) return '';
   if (list === null)
-    return html`<p class="muted" role="status">${uiText('The Pages could not be listed. Try again; if it repeats, reconnect this login.')}</p>`;
+    return html`<p class="muted" role="status">${uiText('The Pages could not be listed.')} ${listingWhy(c)}</p>`;
   if (!list.length)
-    return html`<p class="muted" role="status">${uiText('This login’s member holds no approved role on a Page that can sponsor content.')}</p>`;
-  return html`<div class="actions">${list.map(p => html`<button class="button quiet small" data-bind-page="${p.id}" aria-label="${uiText('Bind {name} to the ad account chosen above', {name: p.name ?? 'Page ' + p.id})}">${uiText('Bind {name}', {name: p.name ?? 'Page ' + p.id})}</button>`)}</div>`;
+    return html`<p class="muted" role="status">${uiText('LinkedIn lists no Page on which this member holds a sponsoring role. The Pages the ad accounts’ own records name are already used with no binding.')}</p>`;
+  return html`${resourceCentersNote[c.id] ? html`<p class="muted" role="status">${resourceCentersNote[c.id]}</p>` : ''}<div class="actions">${list.map(p => html`<button class="button quiet small" data-bind-page="${p.id}" aria-label="${uiText('Bind {name} to the ad account chosen above', {name: p.name ?? 'Page ' + p.id})}">${uiText('Bind {name}', {name: p.name ?? 'Page ' + p.id})}</button>`)}</div>`;
 }
 async function loadResourceBindings(connectionId) {
   const c = platforms.flatMap(p => p.connections).find(x => x.id === connectionId);
@@ -2390,11 +2402,15 @@ document.addEventListener('click', async event => {
       ]);
       disableControl();
       try {
-        resourceCenters[currentConnection] = (
-          await api('/api/connections/' + encodeURIComponent(currentConnection) + '/resource-bindings/centers')
-        ).centers;
-      } catch {
+        const listed = await api(
+          '/api/connections/' + encodeURIComponent(currentConnection) + '/resource-bindings/centers',
+        );
+        resourceCenters[currentConnection] = listed.centers;
+        resourceCentersNote[currentConnection] = typeof listed.note === 'string' ? listed.note : '';
+      } catch (e) {
+        // The refusal's own sentence (a missing permission names its step; a provider's refusal its code and words), never a guess.
         resourceCenters[currentConnection] = null;
+        resourceCentersWhy[currentConnection] = typeof e?.message === 'string' ? e.message : '';
       }
       renderManage();
       for (const [id, value] of typed) if (value && $(id)) $(id).value = value;

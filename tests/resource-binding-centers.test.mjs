@@ -185,9 +185,12 @@ test('an answer that is not the list this code reads is refused, never guessed',
     const s = await site(() => answer);
     try {
       const r = await s.get(route, s.administrator);
-      assert.equal(r.status, 502, JSON.stringify(answer));
+      // r25-bind-live-fixes: Cloudflare replaces the body of a 502, so the refusal leaves as 424 and keeps its code and sentence.
+      assert.equal(r.status, 424, JSON.stringify(answer));
       const body = await r.json();
       assert.ok(!('centers' in body), JSON.stringify(answer));
+      assert.equal(body.error.details.upstream_status, 502);
+      assert.match(body.error.message, /^\S+ — .+/, 'the sentence names a code and its words');
       // The code of the read's own refusal: a shape this code does not read, or the provider's own error code (40001).
       assert.match(body.error.code, /^(ASSET_RESPONSE_INVALID|ASSET_ID_INVALID|PROVIDER_ACCESS_DENIED)$/);
     } finally {
