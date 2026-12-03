@@ -196,6 +196,7 @@ export async function tiktokTrackingGaps(ctx: GapContext): Promise<void> {
   for (const f of families) {
     const groups = new Map<string, GroupState>(),
       groupCampaign = new Map<string, string | null>(),
+      unjudged = new Set<string>(),
       classic = f.name === 'classic';
     const groupLevel: LevelRead = await readLevel(ctx, f.name + '_ad_group', 'pixel_id, app_id', async () => {
       const {rows, complete} = await list(ctx, f.name + '_ad_groups', f.groupAction, f.groupPath, f.size);
@@ -213,6 +214,7 @@ export async function tiktokTrackingGaps(ctx: GapContext): Promise<void> {
           continue;
         }
         if (route === 'unknown') {
+          unjudged.add(id!);
           entities.push(
             entity(
               f.name + '_ad_group',
@@ -277,7 +279,8 @@ export async function tiktokTrackingGaps(ctx: GapContext): Promise<void> {
         }
         if (!group) {
           // An ad whose ad group was not read completely cannot be judged: it is unknown, never a gap and never tracked.
-          if (groupLevel.state !== 'observed')
+          // Also when the group's own campaign type was unknown (the group row is listed unknown, its ad is judged with it).
+          if (groupLevel.state !== 'observed' || (parent && unjudged.has(parent)))
             entities.push(
               entity(
                 f.name + '_ad',

@@ -405,6 +405,24 @@ test('TikTok: when the campaign list cannot be read, classic rows without the ca
   assert.equal(by(d, 'classic_ad_group').filter(e => e.tracking === 'unknown').length, 3);
   assert.equal(d.verdict, 'unknown');
 });
+test('TikTok: an ad with a known classic type under an ad group of unknown type is listed unknown, not dropped', async t => {
+  const f = tiktok(t, {
+      'campaign/get/': () => new Response('{}', {status: 500}),
+      'adgroup/get/': () => ttPage([row('1201', '103', 'CLICK')]),
+      'ad/get/': () =>
+        ttPage([
+          classicAd('2201', '1201', '103', {campaign_automation_type: 'MANUAL'}),
+          classicAd('2202', '1201', '103', {campaign_automation_type: 'UPGRADED_SMART_PLUS'}),
+        ]),
+    }),
+    d = (await gaps(f, 'tiktok_native_action')).data;
+  assert.deepEqual(
+    by(d, 'classic_ad').map(e => [e.id, e.tracking]),
+    [['2201', 'unknown']],
+  );
+  assert.equal(d.summary.skipped_upgraded_smart_plus, 1, 'the Smart+ ad is a counted outcome');
+  assert.equal(d.summary.missing, 0);
+});
 test('TikTok: a capped campaign list leaves the classic rows unknown too', async t => {
   const f = upgradedAccount(t, {
       campaigns: {
