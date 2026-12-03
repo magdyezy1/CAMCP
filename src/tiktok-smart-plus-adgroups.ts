@@ -121,6 +121,11 @@ const keys = [
   'app_id',
   'app_attribution_source',
   'app_data_source',
+  // The VALUE goal's own fields (assertValueFields).
+  'deep_bid_type',
+  'roas_bid',
+  'vbo_window',
+  'value_rule_set_id',
 ];
 /**
  * App promotion (r25-tracking-gaps item 4, lead 2026-12-03). "Create an Upgraded Smart+ Ad Group" (content_slug create-an-upgraded-smart-ad-group,

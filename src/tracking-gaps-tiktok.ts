@@ -191,7 +191,24 @@ export async function tiktokTrackingGaps(ctx: GapContext): Promise<void> {
           parent = idOf(ad.adgroup_id),
           group = parent ? groups.get(parent) : undefined;
         if (!id) invalid('A TikTok ad row has no exact ID.');
-        if (!group) continue;
+        if (!group) {
+          // An ad whose ad group was not read completely cannot be judged: it is unknown, never a gap and never tracked.
+          if (groupLevel.state !== 'observed')
+            entities.push(
+              entity(
+                f.name + '_ad',
+                ad,
+                id,
+                parent,
+                null,
+                'unknown',
+                null,
+                f.adPixelField,
+                'The ad group level was not read completely, so the ad’s goal and its ad group’s tracking are unknown.',
+              ),
+            );
+          continue;
+        }
         const own = group.kind === 'app' ? f.adApp(ad) : f.adPixel(ad),
           field = group.kind === 'app' ? 'tracking_app_id' : f.adPixelField;
         const [tracking, at, reason] = group.tracked

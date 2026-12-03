@@ -3,6 +3,7 @@ import {MirrorError, providerFactDetails} from './errors.js';
 import {obj, type ToolCall} from './workspace-core.js';
 import {invalid} from './measurement-ledger-core.js';
 import {microsoftCampaignTypes} from './microsoft-portfolio.js';
+import {attachedCandidates} from './attached-candidates.js';
 import {readLevel, type GapContext} from './tracking-gaps-core.js';
 
 /**
@@ -12,17 +13,13 @@ import {readLevel, type GapContext} from './tracking-gaps-core.js';
  * 2026-09-17) has AddCampaignConversionGoals and DeleteCampaignConversionGoals but no operation that reads a campaign's goals, and its Campaign has no
  * goal field: which goals one campaign uses cannot be read through the API.
  * - No ACTIVE campaign: nothing is live, so nothing is listed.
- * - Active campaigns and no ACTIVE conversion goal, or only goals whose tag is not recording (TrackingStatus TagInactive or
- *   InactiveDueToTagUnavailable): `missing` at the account.
+ * - Active campaigns and no ACTIVE conversion goal: `missing` at the account. The goals are the login's inventory of its last Sync (AMCP's pinned REST
+ *   contracts carry no live goals read, so a tag's tracking status is not read; the answer says it is the last Sync's).
  * - Otherwise `present` at the account, and the answer says that campaign-level goal selection is not readable.
  * A goal list or campaign list that cannot be read completely leaves the account `unknown`.
  */
 const gateway = 'microsoft_ads_native_action',
-  goalTypes = 'Url Duration PagesViewedPerVisit Event AppInstall OfflineConversion InStoreTransaction AppDownload',
   campaignLimit = 1000;
-const notRecording = ['TagInactive', 'InactiveDueToTagUnavailable'];
-export const microsoftGoalUsable = (g: JsonObject) =>
-  g.Status === 'Active' && !notRecording.includes(String(g.TrackingStatus));
 
 export async function microsoftTrackingGaps(ctx: GapContext, call: ToolCall): Promise<void> {
   const read = async (action: string, payload: JsonObject): Promise<JsonObject> => {
@@ -59,11 +56,20 @@ export async function microsoftTrackingGaps(ctx: GapContext, call: ToolCall): Pr
     const complete = (campaigns as unknown[]).length < campaignLimit,
       active = (campaigns as unknown[]).filter(c => obj(c) && c.Status === 'Active').length;
     if (!active) return {rows: (campaigns as unknown[]).length, entities: [], skipped: 0, complete};
-    const goals = (await read('GetConversionGoalsByIds', {ConversionGoalIds: null, ConversionGoalTypes: goalTypes}))
-      .ConversionGoals;
-    if (!Array.isArray(goals)) invalid('Microsoft Advertising did not return the conversion goals.');
-    ctx.budget.rows('conversion_goals', (goals as unknown[]).length);
-    const held = (goals as unknown[]).some(g => obj(g) && microsoftGoalUsable(g));
+    // The conversion goals come from the login's own inventory (the read src/microsoft-login.ts makes at a Sync: ConversionGoals/QueryByIds with null
+    // IDs). AMCP's pinned Microsoft REST contracts carry no live read of goals, so this is the last Sync's answer, and it says so.
+    const lookup = attachedCandidates(ctx.store, ctx.actor, {
+      connection_id: ctx.connection.id,
+      account_id: ctx.account,
+      kind: 'conversion_goals',
+    });
+    if (lookup.state !== 'read')
+      invalid(
+        'The account’s conversion goals were not read to their end at the last Sync (' +
+          lookup.state +
+          '), so they are unknown.',
+      );
+    const held = lookup.candidates.some(g => String(g.status ?? '').toLowerCase() === 'active');
     return {
       rows: (campaigns as unknown[]).length,
       entities: [
@@ -78,8 +84,10 @@ export async function microsoftTrackingGaps(ctx: GapContext, call: ToolCall): Pr
           field: 'ConversionGoals (Status, TrackingStatus)',
           reason:
             (held
-              ? 'The account has an active conversion goal whose tag is recording or not required.'
-              : 'The account has ' + active + ' active campaigns and no active conversion goal with a working tag.') +
+              ? 'The account has an active conversion goal (from the last Sync of this login).'
+              : 'The account has ' +
+                active +
+                ' active campaigns and no active conversion goal (from the last Sync of this login).') +
             ' Which goals one campaign uses cannot be read through the API (the Campaign Management v13 WSDL can add and delete a campaign’s goals but not read them).',
         },
       ],

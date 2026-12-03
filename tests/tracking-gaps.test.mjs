@@ -24,12 +24,13 @@ import {
 } from '../dist/src/tiktok-smart-plus-ads.js';
 import {tiktokPixelGroupKind} from '../dist/src/tiktok-smart-plus-pixels.js';
 import {resolveTiktokAttached} from '../dist/src/tiktok-attached.js';
+import {trackingGapsUnavailable} from '../dist/src/tracking-gaps.js';
 import {assertRefused} from './helpers/assert-refused.mjs';
 
 // r25-tracking-gaps: the read-only tracking_gaps action, per provider, against synthetic transports that serve only the account's list
 // routes. Every provider fixture follows the field names the provider's own documentation or vendored contract gives (src/tracking-gaps-*.ts).
 const registry = new Registry();
-function fixture(t, gateway, account, scopes, respond, credentials = {accessToken: 'synthetic'}) {
+function fixture(t, gateway, account, scopes, respond, credentials = {accessToken: 'synthetic'}, extra = {}) {
   const store = new Store(':memory:', Buffer.alloc(32, 61).toString('base64'));
   t.after(() => store.close());
   const actor = {tenantId: 'synthetic-gaps-' + gateway, userId: 'operator', role: 'operator'},
@@ -43,6 +44,7 @@ function fixture(t, gateway, account, scopes, respond, credentials = {accessToke
       enabled: true,
       label: 'Synthetic ' + gateway,
       scopes,
+      ...extra,
     };
   store.putConnection(admin, connection, credentials);
   const f = {store, actor, admin, connection, account, requests: []};
@@ -97,11 +99,11 @@ const ttPage = (list, extra = {}) => ({
   data: {list, page_info: {page: 1, page_size: 100, total_number: list.length, total_page: 1, ...extra}},
 });
 function tiktok(t, o = {}) {
-  const f = fixture(t, 'tiktok_native_action', tt, [], request => {
+  const f = fixture(t, 'tiktok_native_action', tt, [], (request, ff) => {
     assert.equal(request.query.advertiser_id, tt);
     const route = request.path.replace(/^.*\/v1\.3\//, '');
     if (o.fail?.includes(route)) return new Response('{}', {status: 500});
-    return o[route] ? o[route](request) : ttPage([]);
+    return o[route] ? o[route](request, ff) : ttPage([]);
   });
   return f;
 }
@@ -173,6 +175,10 @@ test('TikTok Smart+: a website ad whose ad group carries the pixel is tracked at
   });
   const out = await gaps(f, 'tiktok_native_action');
   assert.equal(out.success, true, JSON.stringify(out.error));
+  assert.ok(
+    out.data.levels.every(l => l.state !== 'unknown'),
+    JSON.stringify(out.data.levels),
+  );
   const d = out.data,
     ads = Object.fromEntries(by(d, 'smart_plus_ad').map(e => [e.id, e]));
   assert.equal(d.record_kind, 'tracking_gaps');
@@ -324,6 +330,10 @@ test('Meta: conversion ad sets need their pixel and event, and a traffic ad is t
   });
   const out = await gaps(f, 'meta_native_action');
   assert.equal(out.success, true, JSON.stringify(out.error));
+  assert.ok(
+    out.data.levels.every(l => l.state !== 'unknown'),
+    JSON.stringify(out.data.levels),
+  );
   const d = out.data,
     sets = Object.fromEntries(by(d, 'ad_set').map(e => [e.id, e.tracking])),
     ads = Object.fromEntries(by(d, 'ad').map(e => [e.id, e]));
@@ -368,6 +378,10 @@ test('Snapchat: an ad squad on a pixel goal needs its pixel; the ad level is una
   });
   const out = await gaps(f, 'snapchat_native_action');
   assert.equal(out.success, true, JSON.stringify(out.error));
+  assert.ok(
+    out.data.levels.every(l => l.state !== 'unknown'),
+    JSON.stringify(out.data.levels),
+  );
   const d = out.data;
   assert.deepEqual(Object.fromEntries(by(d, 'ad_squad').map(e => [e.id, e.tracking])), {s1: 'present', s2: 'missing'});
   assert.equal(d.levels.find(l => l.level === 'ad').state, 'unavailable');
@@ -378,38 +392,50 @@ test('Snapchat: an ad squad on a pixel goal needs its pixel; the ad level is una
 // ---------- Reddit ----------
 const reddit = 'a2_synthetic';
 test('Reddit: an ad group needs a pixel of its own or, when budget-optimized, its campaign’s', async t => {
-  const f = fixture(t, 'reddit_native_action', reddit, [], request => {
-    assert.ok(request.path.includes('/ad_accounts/' + reddit + '/'), request.path);
-    if (request.path.endsWith('/campaigns'))
+  const f = fixture(
+    t,
+    'reddit_native_action',
+    reddit,
+    [],
+    request => {
+      assert.ok(request.path.includes('/ad_accounts/' + reddit + '/'), request.path);
+      if (request.path.endsWith('/campaigns'))
+        return {
+          data: [{id: 'c1', conversion_pixel_id: 'p1', optimization_goal: 'PURCHASE'}],
+          pagination: {next_url: null},
+        };
       return {
-        data: [{id: 'c1', conversion_pixel_id: 'p1', optimization_goal: 'PURCHASE'}],
+        data: [
+          {
+            id: 'g1',
+            campaign_id: 'c1',
+            configured_status: 'ACTIVE',
+            optimization_goal: 'PURCHASE',
+            conversion_pixel_id: 'p9',
+          },
+          {
+            id: 'g2',
+            campaign_id: 'c1',
+            configured_status: 'ACTIVE',
+            optimization_goal: null,
+            is_campaign_budget_optimization: true,
+          },
+          {id: 'g3', campaign_id: 'c2', configured_status: 'ACTIVE', optimization_goal: 'CLICKS'},
+          {id: 'g4', campaign_id: 'c2', configured_status: 'PAUSED', optimization_goal: 'CLICKS'},
+          {id: 'g5', campaign_id: 'c2', configured_status: 'ACTIVE', optimization_goal: 'VIDEO_VIEW_6S'},
+        ],
         pagination: {next_url: null},
       };
-    return {
-      data: [
-        {
-          id: 'g1',
-          campaign_id: 'c1',
-          configured_status: 'ACTIVE',
-          optimization_goal: 'PURCHASE',
-          conversion_pixel_id: 'p9',
-        },
-        {
-          id: 'g2',
-          campaign_id: 'c1',
-          configured_status: 'ACTIVE',
-          optimization_goal: null,
-          is_campaign_budget_optimization: true,
-        },
-        {id: 'g3', campaign_id: 'c2', configured_status: 'ACTIVE', optimization_goal: 'CLICKS'},
-        {id: 'g4', campaign_id: 'c2', configured_status: 'PAUSED', optimization_goal: 'CLICKS'},
-        {id: 'g5', campaign_id: 'c2', configured_status: 'ACTIVE', optimization_goal: 'VIDEO_VIEW_6S'},
-      ],
-      pagination: {next_url: null},
-    };
-  });
+    },
+    {accessToken: 'synthetic'},
+    {userAgent: 'synthetic-agent'},
+  );
   const out = await gaps(f, 'reddit_native_action');
   assert.equal(out.success, true, JSON.stringify(out.error));
+  assert.ok(
+    out.data.levels.every(l => l.state !== 'unknown'),
+    JSON.stringify(out.data.levels),
+  );
   const g = Object.fromEntries(by(out.data, 'ad_group').map(e => [e.id, e]));
   assert.equal(g.g1.tracked_at, 'ad_group');
   assert.equal(g.g2.tracked_at, 'campaign');
@@ -466,6 +492,10 @@ test('Google Ads: a campaign bidding on conversions needs a biddable goal at the
   );
   const out = await gaps(f, 'google_ads_native_action');
   assert.equal(out.success, true, JSON.stringify(out.error));
+  assert.ok(
+    out.data.levels.every(l => l.state !== 'unknown'),
+    JSON.stringify(out.data.levels),
+  );
   const c = Object.fromEntries(by(out.data, 'campaign').map(e => [e.id, e]));
   assert.equal(c['1'].tracked_at, 'campaign');
   assert.equal(c['2'].tracked_at, 'account');
@@ -520,6 +550,10 @@ test('LinkedIn: a conversion-objective campaign needs an associated conversion',
   });
   const out = await gaps(f, 'linkedin_native_action');
   assert.equal(out.success, true, JSON.stringify(out.error));
+  assert.ok(
+    out.data.levels.every(l => l.state !== 'unknown'),
+    JSON.stringify(out.data.levels),
+  );
   assert.deepEqual(Object.fromEntries(by(out.data, 'campaign').map(e => [e.id, e.tracking])), {
     '1': 'present',
     '3': 'missing',
@@ -550,6 +584,10 @@ test('DV360: an active line item on a cost per action goal needs a Floodlight ac
   });
   const out = await gaps(f, 'dv360_native_action');
   assert.equal(out.success, true, JSON.stringify(out.error));
+  assert.ok(
+    out.data.levels.every(l => l.state !== 'unknown'),
+    JSON.stringify(out.data.levels),
+  );
   assert.deepEqual(Object.fromEntries(by(out.data, 'line_item').map(e => [e.id, e.tracking])), {
     '1': 'present',
     '2': 'missing',
@@ -559,20 +597,19 @@ test('DV360: an active line item on a cost per action goal needs a Floodlight ac
 
 // ---------- providers whose API names no field, and refusals ----------
 test('a provider with no tracking field is listed unavailable with its reason, and one with no such concept not_applicable; nothing is requested', async t => {
+  // Criteo and Amazon are parked in this deployment: the call is refused before any read, as for every parked provider; the reasons are a constant.
+  assert.match(trackingGapsUnavailable.criteo_native_action, /vendored API contract/);
+  assert.match(trackingGapsUnavailable.amazon_native_action, /No action catalog/);
   const f = fixture(t, 'criteo_native_action', 'cacct', [], () => assert.fail('no request'));
-  const out = await gaps(f, 'criteo_native_action');
-  assert.equal(out.success, true, JSON.stringify(out.error));
-  assert.equal(out.data.verdict, 'unavailable');
-  assert.match(out.data.levels[0].detail, /vendored API contract/);
-  assert.equal(f.requests.length, 0);
+  assertRefused(await gaps(f, 'criteo_native_action'), 'GATEWAY_NOT_OFFERED');
   const g = fixture(t, 'apple_ads_native_action', 'aacct', [], () => assert.fail('no request'));
   const apple = await gaps(g, 'apple_ads_native_action');
+  assert.equal(apple.success, true, JSON.stringify(apple.error));
   assert.equal(apple.data.verdict, 'not_applicable');
   assert.equal(apple.data.levels[0].state, 'not_applicable');
   assert.match(apple.data.levels[0].detail, /AdServices/);
   assert.equal(g.requests.length, 0);
 });
-
 // ---------- X ----------
 const xa = 'x18ab';
 test('X: an active WEBSITE_CONVERSIONS line item needs a website tag the account still lists', async t => {
@@ -611,10 +648,14 @@ test('X: an active WEBSITE_CONVERSIONS line item needs a website tag the account
         next_cursor: null,
       };
     },
-    {accessToken: 'synthetic', accessTokenSecret: 'synthetic'},
+    {consumerKey: 'k', consumerSecret: 's', accessToken: 'synthetic', tokenSecret: 'synthetic'},
   );
   const out = await gaps(f, 'x_ads_native_action');
   assert.equal(out.success, true, JSON.stringify(out.error));
+  assert.ok(
+    out.data.levels.every(l => l.state !== 'unknown'),
+    JSON.stringify(out.data.levels),
+  );
   const l = Object.fromEntries(by(out.data, 'line_item').map(e => [e.id, e]));
   assert.deepEqual(Object.fromEntries(Object.entries(l).map(([k, v]) => [k, v.tracking])), {
     a1: 'present',
@@ -642,7 +683,7 @@ test('X: a line item that names a tag is unknown, not missing, when the tag list
             ],
             next_cursor: null,
           },
-    {accessToken: 'synthetic', accessTokenSecret: 'synthetic'},
+    {consumerKey: 'k', consumerSecret: 's', accessToken: 'synthetic', tokenSecret: 'synthetic'},
   );
   const d = (await gaps(f, 'x_ads_native_action')).data;
   assert.equal(by(d, 'line_item')[0].tracking, 'unknown');
@@ -650,35 +691,54 @@ test('X: a line item that names a tag is unknown, not missing, when the tag list
 });
 
 // ---------- Microsoft Advertising (account level, with the API limit said) ----------
-test('Microsoft: active campaigns need an active conversion goal with a working tag at the account, and the campaign-level limit is said', async t => {
+function microsoftFixture(t, goals) {
   const f = fixture(
     t,
     'microsoft_ads_native_action',
     '1500001',
     ['https://ads.microsoft.com/msads.manage'],
-    request => {
-      if (/Campaigns\/QueryByAccountId$/.test(request.path))
-        return {
-          Campaigns: [
-            {Id: '1', Status: 'Active'},
-            {Id: '2', Status: 'Paused'},
-          ],
-        };
-      if (/ConversionGoals\/QueryByIds$/.test(request.path))
-        return {
-          ConversionGoals: [
-            {Id: '9', Status: 'Active', TrackingStatus: 'TagInactive'},
-            {Id: '10', Status: 'Paused', TrackingStatus: 'RecordingConversions'},
-          ],
-        };
-      return {};
-    },
+    request =>
+      /Campaigns\/QueryByAccountId$/.test(request.path)
+        ? {
+            Campaigns: [
+              {Id: '1', Status: 'Active'},
+              {Id: '2', Status: 'Paused'},
+            ],
+          }
+        : {},
+    {accessToken: 'synthetic', developerToken: 'synthetic'},
+    {accountCustomers: {'1500001': '456'}},
   );
-  const out = await gaps(f, 'microsoft_ads_native_action');
-  assert.equal(out.success, true, JSON.stringify(out.error));
-  assert.equal(out.data.entities[0].level, 'account');
-  assert.equal(out.data.entities[0].tracking, 'missing');
-  assert.match(out.data.entities[0].reason, /cannot be read through the API/);
+  // The login's inventory of its last Sync (conversion goals, read to their end).
+  f.store.putDocument(f.actor.tenantId, 'website_assets', f.connection.id, {
+    id: f.connection.id,
+    groups: [
+      {
+        kind: 'conversion_goals',
+        complete: true,
+        checkedAt: Date.now(),
+        assets: goals.map(([id, status]) => ({
+          id,
+          name: 'Goal ' + id,
+          status,
+          proof: 'POST /CampaignManagement/v13/ConversionGoals/QueryByIds',
+          parentId: '1500001',
+        })),
+      },
+    ],
+  });
+  return f;
+}
+test('Microsoft: active campaigns need an active conversion goal at the account, and the campaign-level limit is said', async t => {
+  const none = await gaps(microsoftFixture(t, [['10', 'Paused']]), 'microsoft_ads_native_action');
+  assert.equal(none.success, true, JSON.stringify(none.error));
+  assert.equal(none.data.entities[0].level, 'account');
+  assert.equal(none.data.entities[0].tracking, 'missing');
+  assert.match(none.data.entities[0].reason, /cannot be read through the API/);
+  assert.match(none.data.entities[0].reason, /last Sync/);
+  const some = await gaps(microsoftFixture(t, [['9', 'Active']]), 'microsoft_ads_native_action');
+  assert.equal(some.data.entities[0].tracking, 'present');
+  assert.equal(some.data.entities[0].tracked_at, 'account');
 });
 test('an unqualified gateway and a stray requirement are refused', async t => {
   const f = fixture(t, 'klaviyo_native_action', 'k1', [], () => assert.fail('no request'));
@@ -905,10 +965,12 @@ test('Smart+ app ad group review: the campaign type, the advertiser’s app list
         deep_bid_type: 'DEFAULT',
         app_attribution_source: 'SAN',
         app_data_source: 'EVENT_SDK',
+        budget_mode: undefined,
+        budget: undefined,
         ...extra,
       }),
     );
-  refused(value(), campaign(), apps());
+  refused(value({budget_mode: 'BUDGET_MODE_DYNAMIC_DAILY_BUDGET', budget: 50}), campaign(), apps());
   assert.ok(
     impact(value(), campaign({budget_optimize_on: true, budget_mode: 'BUDGET_MODE_DYNAMIC_DAILY_BUDGET'}), apps())
       .adgroup,
@@ -961,6 +1023,8 @@ test('Smart+ app custom conversion: read with the app platform ID, its event and
       custom_conversion_id: '31',
       app_attribution_source: 'SAN',
       app_data_source: 'EVENT_SDK',
+      budget_mode: undefined,
+      budget: undefined,
     }),
     plan = groupPlan(body);
   const campaign = {

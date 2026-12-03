@@ -76,6 +76,10 @@ export async function linkedinTrackingGaps(ctx: GapContext, call: ToolCall): Pro
       };
     });
     const live = listed.rows.filter(c => c.status === 'ACTIVE');
+    // Each campaign this account lists is the account's for the conversions read that follows (src/linkedin-adapter.ts, linkedinResourceScope).
+    for (const c of live)
+      if (c.account === 'urn:li:sponsoredAccount:' + ctx.account && idOf(c.id))
+        ctx.store.rememberResource(ctx.connection, ctx.account, 'campaigns/' + idOf(c.id));
     let skipped = 0;
     const tracked = new Set<string>(),
       covered = new Set<string>(),

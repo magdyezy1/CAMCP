@@ -161,8 +161,25 @@ function linkedinResourceScope(
   plan: CompiledRequest,
   _c: Connection,
   _id: string,
-  {decoded, compare, mismatch}: ScopeContext,
+  {decoded, compare, mismatch, store}: ScopeContext,
 ) {
+  // tracking_gaps (r25-tracking-gaps): the conversions of campaigns the account's own campaign list just named (the tracking read remembers each
+  // listed campaign of this account for five minutes). LinkedIn's finder by campaigns names no account, only campaigns.
+  if (
+    plan.readOnly &&
+    plan.method === 'GET' &&
+    decoded === '/rest/campaignConversions' &&
+    plan.query.q === 'campaigns'
+  ) {
+    let text: string;
+    try {
+      text = decodeURIComponent(JSON.stringify(plan.query.campaigns ?? ''));
+    } catch {
+      return mismatch('campaign filter');
+    }
+    const ids = [...text.matchAll(/urn:li:sponsoredCampaign:(\d+)/g)].map(m => m[1]!);
+    if (ids.length && ids.every(campaign => store.ownsResource(_c, _id, 'campaigns/' + campaign))) return true;
+  }
   if (
     ['/rest/adAnalytics', '/rest/audienceCounts'].includes(decoded) ||
     (plan.readOnly && plan.method === 'GET' && decoded === '/rest/adBudgetPricing')
