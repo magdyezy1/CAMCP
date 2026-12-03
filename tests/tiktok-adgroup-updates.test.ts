@@ -127,9 +127,13 @@ test('under Campaign Budget Optimization (the read returns a budget of 0) the bu
 
 test('a search keyword goes back without the output keys a read adds', () => {
   const body = filled({
-    search_keywords: [{keyword: 'shoes', match_type: 'EXACT', keyword_bid_type: 'CUSTOM', keyword_bid: 1, reject_info: {x: 1}}],
+    search_keywords: [
+      {keyword: 'shoes', match_type: 'EXACT', keyword_bid_type: 'CUSTOM', keyword_bid: 1, reject_info: {x: 1}},
+    ],
   });
-  assert.deepEqual(body.search_keywords, [{keyword: 'shoes', match_type: 'EXACT', keyword_bid_type: 'CUSTOM', keyword_bid: 1}]);
+  assert.deepEqual(body.search_keywords, [
+    {keyword: 'shoes', match_type: 'EXACT', keyword_bid_type: 'CUSTOM', keyword_bid: 1},
+  ]);
 });
 
 test('a named incremental field is disclosed as adding, and never restated', () => {

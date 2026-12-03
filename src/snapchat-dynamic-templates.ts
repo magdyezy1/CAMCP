@@ -373,7 +373,9 @@ export function snapTemplatePrerequisites(p: CompiledRequest, states: unknown[])
       ? rows(p).flatMap(t => {
           const current = templates['t' + t.id];
           return object(current) && Array.isArray(current.overlay_specs)
-            ? (current.overlay_specs as unknown[]).flatMap(o => (object(o) && o.media_id !== undefined ? [String(o.media_id)] : []))
+            ? (current.overlay_specs as unknown[]).flatMap(o =>
+                object(o) && o.media_id !== undefined ? [String(o.media_id)] : [],
+              )
             : [];
         })
       : [],

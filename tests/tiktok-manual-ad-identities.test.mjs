@@ -577,7 +577,11 @@ test('a partial classic ad group update is executed whole, and refused as STATE_
       bid_price: 2,
       location_ids: ['6252001'],
     });
-    const p = await f.prep('tiktok_adgroup_update', {advertiser_id: account, adgroup_id: '204', adgroup_name: 'Renamed'});
+    const p = await f.prep('tiktok_adgroup_update', {
+      advertiser_id: account,
+      adgroup_id: '204',
+      adgroup_name: 'Renamed',
+    });
     assert.equal(p.success, true, JSON.stringify(p.error ?? p.data).slice(0, 400));
     const e = await f.execute(p.data.review_id);
     assert.equal(e.success, true, JSON.stringify(e).slice(0, 500));
@@ -586,7 +590,11 @@ test('a partial classic ad group update is executed whole, and refused as STATE_
     assert.equal(f.writes[0].budget, 50);
     assert.equal(f.writes[0].bid_price, 2);
     assert.deepEqual(f.writes[0].location_ids, ['6252001']);
-    const q = await f.prep('tiktok_adgroup_update', {advertiser_id: account, adgroup_id: '204', adgroup_name: 'Renamed again'});
+    const q = await f.prep('tiktok_adgroup_update', {
+      advertiser_id: account,
+      adgroup_id: '204',
+      adgroup_name: 'Renamed again',
+    });
     assert.equal(q.success, true, JSON.stringify(q.error ?? q.data).slice(0, 400));
     f.groups['204'].budget = 99;
     assertRefused(await f.execute(q.data.review_id), 'STATE_CHANGED', {writes: () => f.writes.length - 1});

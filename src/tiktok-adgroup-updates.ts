@@ -194,16 +194,16 @@ export function tiktokAdgroupUpdateImpact(plan: CompiledRequest, state: unknown[
   if (row.secondary_optimization_event !== 'NEXT_DAY_OPEN') skip.add('next_day_retention');
   const none = (k: string) =>
     ['bid_price', 'conversion_bid_price', 'deep_cpa_bid', 'roas_bid'].includes(k) && Number(row[k]) === 0;
-  const fill = adgroupUpdateFields.filter(
-      k => !Object.hasOwn(body, k) && !skip.has(k) && held(row[k]) && !none(k),
-    ),
+  const fill = adgroupUpdateFields.filter(k => !Object.hasOwn(body, k) && !skip.has(k) && held(row[k]) && !none(k)),
     incremental = adgroupIncrementalFields.filter(k => Object.hasOwn(body, k));
   if (!fill.length && !incremental.length) return undefined;
   // A search keyword goes back as the page's own fields, without the output keys a read adds (reject_info and the like).
   const keyword = (v: unknown) =>
     obj(v)
       ? Object.fromEntries(
-          ['keyword', 'match_type', 'keyword_bid_type', 'keyword_bid'].filter(k => Object.hasOwn(v, k)).map(k => [k, v[k]]),
+          ['keyword', 'match_type', 'keyword_bid_type', 'keyword_bid']
+            .filter(k => Object.hasOwn(v, k))
+            .map(k => [k, v[k]]),
         )
       : v;
   const restated = Object.fromEntries(
