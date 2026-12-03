@@ -1214,6 +1214,28 @@ export function tiktokSmartPlusAdgroupImpact(plan: CompiledRequest, state: unkno
         'placements',
         'A Search ad group runs on the TikTok search placement only: send placement_type PLACEMENT_TYPE_NORMAL and placements ["PLACEMENT_TIKTOK"].',
       );
+    // App Search targeting (the "Available targeting settings" tables of create-an-upgraded-smart-non-dc-app-search-ads-campaign, read 2026-12-03):
+    // no interests and no actions; an install campaign takes no included audience (retargeting does).
+    if (app) {
+      const refusedKeys = [
+        'interest_category_ids',
+        'interest_keyword_ids',
+        'actions',
+        ...(campaign.app_promotion_type === 'APP_INSTALL' ? ['audience_ids'] : []),
+      ];
+      const found = refusedKeys.find(k => spec[k] !== undefined);
+      if (found)
+        invalid(
+          'targeting_spec/' + found,
+          'Smart+ campaign ' +
+            b.campaign_id +
+            ' is an app Search campaign: TikTok documents no ' +
+            found +
+            ' for it. The documented targeting is location, age, gender, languages, excluded audiences' +
+            (campaign.app_promotion_type === 'APP_INSTALL' ? '' : ', included audiences') +
+            ', spending power, household income, operating system and version, device model, connection type, carriers, internet service provider and device price.',
+        );
+    }
   } else
     for (const key of ['search_keywords', 'automated_keywords_enabled'])
       if (b[key] !== undefined)

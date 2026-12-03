@@ -1231,7 +1231,12 @@ export function tiktokSmartPlusAdPrerequisites(plan: CompiledRequest, values: un
     );
   // A custom product page (create-an-upgraded-smart-ad, read 2026-12-03): "Valid only when ... objective_type is APP_PROMOTION, app_promotion_type
   // is APP_RETARGETING, is_search_campaign is false; at the ad group level an iOS app is specified". The campaign row is read after the ad group's.
-  if (b.custom_product_page_list !== undefined) {
+  // App Search (create-an-upgraded-smart-non-dc-app-search-ads-campaign, read 2026-12-03): an install ad takes no landing page, an iOS ad none either,
+  // and a deeplink is NORMAL only. The campaign row says whether it is a Search campaign, so it is read for an app ad that names any of these.
+  const appCampaignFields = ['custom_product_page_list', 'landing_page_url_list', 'deeplink_list'].some(
+    k => b[k] !== undefined,
+  );
+  if (b.custom_product_page_list !== undefined || (app && appCampaignFields)) {
     const campaign = data
       .flatMap(d => (Array.isArray(d.list) ? d.list : []))
       .find(
@@ -1243,10 +1248,11 @@ export function tiktokSmartPlusAdPrerequisites(plan: CompiledRequest, values: un
     if (!campaign)
       throw new MirrorError('STATE_READ_FAILED', 'The campaign of ad group ' + b.adgroup_id + ' was not read.');
     if (
-      group.promotion_type !== 'APP_IOS' ||
-      campaign.objective_type !== 'APP_PROMOTION' ||
-      campaign.app_promotion_type !== 'APP_RETARGETING' ||
-      campaign.is_search_campaign === true
+      b.custom_product_page_list !== undefined &&
+      (group.promotion_type !== 'APP_IOS' ||
+        campaign.objective_type !== 'APP_PROMOTION' ||
+        campaign.app_promotion_type !== 'APP_RETARGETING' ||
+        campaign.is_search_campaign === true)
     )
       invalid(
         'custom_product_page_list',
@@ -1254,6 +1260,28 @@ export function tiktokSmartPlusAdPrerequisites(plan: CompiledRequest, values: un
           b.adgroup_id +
           ' is not one.',
       );
+    if (app && campaign.is_search_campaign === true) {
+      if (
+        b.landing_page_url_list !== undefined &&
+        (group.promotion_type === 'APP_IOS' || campaign.app_promotion_type === 'APP_INSTALL')
+      )
+        invalid(
+          'landing_page_url_list',
+          'Ad group ' +
+            b.adgroup_id +
+            ' is in an app Search campaign: its ads take no landing_page_url_list when the campaign is an install campaign or the app is an iOS app (TikTok documents no landing page for them).',
+        );
+      const type = Array.isArray(b.deeplink_list)
+        ? (b.deeplink_list[0] as JsonObject | undefined)?.deeplink_type
+        : undefined;
+      if (type !== undefined && type !== 'NORMAL')
+        invalid(
+          'deeplink_list/deeplink_type',
+          'Ad group ' +
+            b.adgroup_id +
+            ' is in an app Search campaign: its deeplink_type is NORMAL only (TikTok documents no other).',
+        );
+    }
   }
   if (app && b.page_list !== undefined)
     invalid('page_list', 'Ad group ' + b.adgroup_id + ' is an app promotion ad group; its ads take no Instant Form.');
@@ -1720,15 +1748,15 @@ export function tiktokSmartPlusAdFollowUps(
   data: unknown,
 ): CompiledRequest[] {
   const b = plan.body as JsonObject;
-  if (
-    !tiktokSmartPlusAdKind(plan) ||
-    b.custom_product_page_list === undefined ||
-    read.path !== '/v1.3/smart_plus/adgroup/get/'
-  )
-    return [];
+  if (!tiktokSmartPlusAdKind(plan) || read.path !== '/v1.3/smart_plus/adgroup/get/') return [];
   const row = (obj(data) && obj(data.data) && Array.isArray(data.data.list) ? data.data.list : []).find(
     (r: JsonObject) => String(r?.adgroup_id) === b.adgroup_id,
   ) as JsonObject | undefined;
+  // An app ad that names a landing page or a deeplink needs the campaign too: the app Search rules are its (S2-5).
+  const appNames =
+    ['APP_ANDROID', 'APP_IOS'].includes(row?.promotion_type as string) &&
+    (b.landing_page_url_list !== undefined || b.deeplink_list !== undefined);
+  if (b.custom_product_page_list === undefined && !appNames) return [];
   if (!row || !/^[1-9][0-9]{0,31}$/.test(String(row.campaign_id))) return [];
   return [
     {

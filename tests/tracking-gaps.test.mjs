@@ -22,6 +22,7 @@ import {
   assertDeeplinks,
   assertCustomProductPages,
   tiktokSmartPlusAdFollowUps,
+  tiktokSmartPlusAdPrerequisites,
   tiktokSmartPlusAdProjection,
 } from '../dist/src/tiktok-smart-plus-ads.js';
 import {tiktokPixelGroupKind} from '../dist/src/tiktok-smart-plus-pixels.js';
@@ -1426,6 +1427,111 @@ test('Smart+ ad: the campaign read follows the ad group read when a custom produ
   assert.equal(next.path, '/v1.3/smart_plus/campaign/get/');
   assert.deepEqual(next.query.filtering, {campaign_ids: ['55']});
   assert.deepEqual(tiktokSmartPlusAdFollowUps({...plan, body: {adgroup_id: '88'}}, read, {}), []);
+});
+
+// Review S2-5 (b) and (c): App Search ads (create-an-upgraded-smart-non-dc-app-search-ads-campaign, read 2026-12-03): no landing page for an install
+// campaign or an iOS app, and the deeplink type is NORMAL only.
+test('Smart+ App Search ads: no landing page for install or iOS ads, deeplinks NORMAL only; a non-Search campaign keeps both', () => {
+  const landing = [{landing_page_url: 'https://example.test/x'}],
+    ad = extra => ({
+      gateway: 'tiktok_native_action',
+      accountId: tt,
+      method: 'POST',
+      path: '/v1.3/smart_plus/ad/create/',
+      body: {adgroup_id: '88', ad_configuration: {}, ...extra},
+    }),
+    state = (promotion_type, app_promotion_type, search) => [
+      {
+        data: {
+          list: [{adgroup_id: '88', campaign_id: '55', promotion_type, optimization_goal: 'IN_APP_EVENT'}],
+        },
+      },
+      {
+        data: {
+          list: [{campaign_id: '55', objective_type: 'APP_PROMOTION', app_promotion_type, is_search_campaign: search}],
+        },
+      },
+    ];
+  // Past the Search rules, the review goes on to the ads read this synthetic state does not hold: that refusal is the pass.
+  const ok = (p, s) =>
+    assert.throws(
+      () => tiktokSmartPlusAdPrerequisites(p, s),
+      e => /ads of ad group 88 were not read/.test(e.message),
+    );
+  const no = (p, s, field) =>
+    assert.throws(
+      () => tiktokSmartPlusAdPrerequisites(p, s),
+      e => assertRefused(e, 'INVALID_TIKTOK_SMART_PLUS_AD') && e.details.field === field,
+    );
+  no(ad({landing_page_url_list: landing}), state('APP_ANDROID', 'APP_INSTALL', true), 'landing_page_url_list');
+  no(ad({landing_page_url_list: landing}), state('APP_IOS', 'APP_RETARGETING', true), 'landing_page_url_list');
+  ok(ad({landing_page_url_list: landing}), state('APP_ANDROID', 'APP_RETARGETING', true));
+  ok(ad({landing_page_url_list: landing}), state('APP_ANDROID', 'APP_INSTALL', false));
+  const deeplink = type => ({deeplink_list: [{deeplink: 'app://x', deeplink_type: type}]});
+  ok(ad(deeplink('NORMAL')), state('APP_ANDROID', 'APP_INSTALL', true));
+  no(ad(deeplink('DEFERRED_DEEPLINK')), state('APP_ANDROID', 'APP_INSTALL', true), 'deeplink_list/deeplink_type');
+  ok(ad(deeplink('DEFERRED_DEEPLINK')), state('APP_ANDROID', 'APP_INSTALL', false));
+  // The campaign is read for an app ad that names either.
+  const read = {
+    path: '/v1.3/smart_plus/adgroup/get/',
+    query: {advertiser_id: tt},
+    action: 'tiktok_smart_plus_adgroup_get',
+  };
+  const data = {data: {list: [{adgroup_id: '88', campaign_id: '55', promotion_type: 'APP_ANDROID'}]}};
+  assert.equal(tiktokSmartPlusAdFollowUps(ad(deeplink('NORMAL')), read, data).length, 1);
+  assert.equal(tiktokSmartPlusAdFollowUps(ad({}), read, data).length, 0);
+});
+// Review S2-5 (a): App Search targeting has no interests and no actions.
+test('Smart+ App Search ad group: interests and actions are refused, the documented targeting is allowed', () => {
+  const campaign = type => ({
+      data: {
+        list: [
+          {
+            campaign_id: '55',
+            objective_type: 'APP_PROMOTION',
+            app_promotion_type: type,
+            is_search_campaign: true,
+            budget_optimize_on: false,
+            budget_mode: 'BUDGET_MODE_INFINITE',
+          },
+        ],
+      },
+    }),
+    apps = {data: {apps: [{app_id: '777', platform: 'ANDROID', is_attribution_flex_enable: false}]}},
+    group = (spec, extra = {}) =>
+      groupPlan(
+        appGroup({
+          app_attribution_source: undefined,
+          app_data_source: undefined,
+          search_keywords: [{keyword: 'game', match_type: 'PHRASE_WORD'}],
+          targeting_optimization_mode: 'MANUAL',
+          placement_type: 'PLACEMENT_TYPE_NORMAL',
+          placements: ['PLACEMENT_TIKTOK'],
+          targeting_spec: {location_ids: ['1'], ...spec},
+          ...extra,
+        }),
+      ),
+    run = (p, type) => tiktokSmartPlusAdgroupImpact(p, [campaign(type), apps]);
+  assert.ok(run(group({age_groups: ['AGE_25_34']}), 'APP_INSTALL').adgroup.app);
+  for (const key of ['interest_category_ids', 'interest_keyword_ids', 'actions'])
+    assert.throws(
+      () => run(group({[key]: key === 'actions' ? [{}] : ['1']}), 'APP_INSTALL'),
+      e => assertRefused(e, 'INVALID_TIKTOK_SMART_PLUS_ADGROUP') && e.details.field === 'targeting_spec/' + key,
+    );
+  // An included audience is not in the install table, and is in the retargeting one.
+  assert.throws(
+    () => run(group({audience_ids: ['7']}), 'APP_INSTALL'),
+    e => assertRefused(e, 'INVALID_TIKTOK_SMART_PLUS_ADGROUP'),
+  );
+  // Retargeting is not refused by this rule: the audience itself is then the state's to prove (a different refusal).
+  assert.throws(
+    () =>
+      run(
+        group({audience_ids: ['7']}, {optimization_goal: 'IN_APP_EVENT', optimization_event: 'ACTIVE_PAY'}),
+        'APP_RETARGETING',
+      ),
+    e => assertRefused(e, 'STATE_TARGET_MISMATCH'),
+  );
 });
 
 // What the app ad group fill finds from TikTok's own answers (a fake stage that answers each read with a canned envelope).
