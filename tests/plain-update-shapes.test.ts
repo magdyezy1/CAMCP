@@ -631,7 +631,9 @@ test('a product feed update that names only what it changes is restated from the
   const p = update();
   assertSnapProductFeed(p);
   snapProductFeedPrerequisites(p, catalogFeedRead(heldFeed));
-  assert.deepEqual((p.body as JsonObject).product_feeds[0], {...heldFeed, name: 'New'});
+  // The status is Snapchat's own state of the feed and is not restated.
+  const {status: _status, ...restated} = heldFeed;
+  assert.deepEqual((p.body as JsonObject).product_feeds[0], {...restated, name: 'New'});
   assert.equal(p.readRestated, true);
   const impact = snapProductFeedImpact(p, catalogFeedRead(heldFeed))!;
   assert.equal(impact.restated_unchanged.default_currency, 'USD');
