@@ -3,6 +3,8 @@ import type {ReviewedFamily} from './reviewed-family.js';
 import {MirrorError} from './errors.js';
 import type {CompiledRequest, JsonObject} from './types.js';
 import {defineFamily} from './family-kit.js';
+import {collectViolations, refuseViolations, routeAlternative} from './violation-set.js';
+import type {Violation} from './violation-set.js';
 
 /**
  * Upgraded Smart+ campaign edits, per API for Business v1.3 "Update an Upgraded Smart+ Campaign" and "Get Upgraded
@@ -22,52 +24,96 @@ function invalid(field: string, message: string): never {
   throw new MirrorError('INVALID_TIKTOK_SMART_PLUS_CAMPAIGN_UPDATE', message, {field});
 }
 
-/** Validates the request before review; nothing here reads or contacts TikTok. */
+const campaignCode = 'INVALID_TIKTOK_SMART_PLUS_CAMPAIGN_UPDATE';
+/**
+ * Validates the request before review; nothing here reads or contacts TikTok. Every rule is judged and the edit is refused once with all of them,
+ * the impossible ones (a field this edit does not take, with where it can be changed instead) first (r25-restate-first, theme C; src/violation-set.ts).
+ */
 export function assertTiktokSmartPlusCampaignUpdate(plan: CompiledRequest, body: JsonObject): void {
-  const extra = Object.keys(body).find(
+  const found: Violation[] = [],
+    rule = (check: () => void) => collectViolations(campaignCode, found, check);
+  for (const extra of Object.keys(body).filter(
     k => !['advertiser_id', 'campaign_id', 'campaign_name', 'budget', 'po_number'].includes(k),
-  );
-  if (extra)
-    invalid(
-      extra,
-      '"' +
+  ))
+    found.push({
+      field: extra,
+      message:
+        '"' +
         extra +
         '" is outside the qualified Smart+ campaign edit contract' +
         (extra === 'budget_auto_adjust_strategy' ? '; Goal-based budget increase is allowlist-only.' : '.'),
-    );
-  if (body.advertiser_id !== undefined && String(body.advertiser_id) !== plan.accountId)
-    invalid('advertiser_id', 'advertiser_id must equal the selected advertiser.');
-  if (typeof body.campaign_id !== 'string' || !/^[1-9][0-9]{0,31}$/.test(body.campaign_id))
-    invalid('campaign_id', 'campaign_id must be the numeric ID of an Upgraded Smart+ campaign.');
-  if (!['campaign_name', 'budget', 'po_number'].some(k => body[k] !== undefined))
-    invalid('campaign_name', 'Send at least one of campaign_name, budget and po_number.');
-  if (
-    body.campaign_name !== undefined &&
-    (typeof body.campaign_name !== 'string' ||
-      !body.campaign_name.trim() ||
-      width(body.campaign_name) > 512 ||
-      emoji.test(body.campaign_name))
-  )
-    invalid(
-      'campaign_name',
-      'campaign_name must be nonempty, at most 512 characters (Chinese and Japanese count twice) and without emoji.',
-    );
-  if (
-    body.budget !== undefined &&
-    (typeof body.budget !== 'number' ||
-      !Number.isFinite(body.budget) ||
-      body.budget <= 0 ||
-      Math.abs(body.budget * 100 - Math.round(body.budget * 100)) > 1e-9)
-  )
-    invalid('budget', 'budget must be a positive amount in the account currency with at most two decimals.');
-  if (
-    body.po_number !== undefined &&
-    (typeof body.po_number !== 'string' ||
-      !body.po_number.trim() ||
-      [...body.po_number].length > 100 ||
-      /[\x00-\x1f]/.test(body.po_number))
-  )
-    invalid('po_number', 'po_number must be text of at most 100 characters.');
+      kind: 'impossible',
+      alternatives:
+        extra === 'operation_status'
+          ? [
+              routeAlternative(
+                plan,
+                'tiktok_smart_plus_campaign_status_update',
+                {},
+                'A campaign is paused or enabled through the Smart+ campaign status family.',
+              ),
+            ]
+          : extra === 'budget_auto_adjust_strategy'
+            ? [
+                {
+                  kind: 'api_limit',
+                  text: 'API limit: TikTok offers Goal-based budget increase to allowlisted advertisers only, and AMCP does not qualify it.',
+                },
+              ]
+            : [
+                {
+                  kind: 'not_qualified',
+                  text: 'No qualified route of AMCP changes this field of an existing Smart+ campaign.',
+                },
+              ],
+    });
+  rule(() => {
+    if (body.advertiser_id !== undefined && String(body.advertiser_id) !== plan.accountId)
+      invalid('advertiser_id', 'advertiser_id must equal the selected advertiser.');
+  });
+  rule(() => {
+    if (typeof body.campaign_id !== 'string' || !/^[1-9][0-9]{0,31}$/.test(body.campaign_id))
+      invalid('campaign_id', 'campaign_id must be the numeric ID of an Upgraded Smart+ campaign.');
+  });
+  rule(() => {
+    // Not listed beside a field this edit does not take: that field is why nothing editable was sent, and it is already listed.
+    if (!found.length && !['campaign_name', 'budget', 'po_number'].some(k => body[k] !== undefined))
+      invalid('campaign_name', 'Send at least one of campaign_name, budget and po_number.');
+  });
+  rule(() => {
+    if (
+      body.campaign_name !== undefined &&
+      (typeof body.campaign_name !== 'string' ||
+        !body.campaign_name.trim() ||
+        width(body.campaign_name) > 512 ||
+        emoji.test(body.campaign_name))
+    )
+      invalid(
+        'campaign_name',
+        'campaign_name must be nonempty, at most 512 characters (Chinese and Japanese count twice) and without emoji.',
+      );
+  });
+  rule(() => {
+    if (
+      body.budget !== undefined &&
+      (typeof body.budget !== 'number' ||
+        !Number.isFinite(body.budget) ||
+        body.budget <= 0 ||
+        Math.abs(body.budget * 100 - Math.round(body.budget * 100)) > 1e-9)
+    )
+      invalid('budget', 'budget must be a positive amount in the account currency with at most two decimals.');
+  });
+  rule(() => {
+    if (
+      body.po_number !== undefined &&
+      (typeof body.po_number !== 'string' ||
+        !body.po_number.trim() ||
+        [...body.po_number].length > 100 ||
+        /[\x00-\x1f]/.test(body.po_number))
+    )
+      invalid('po_number', 'po_number must be text of at most 100 characters.');
+  });
+  refuseViolations(campaignCode, found);
 }
 
 export function tiktokSmartPlusCampaignUpdateRead(plan: CompiledRequest) {

@@ -532,11 +532,11 @@ const websiteEdit = (id, pixel) => pixelEdit(id, pixel, {utm_params: [{key: 'utm
 test('an edit that names a pixel for a website ad is refused before any write, with the sentence that TikTok applies an ad-level pixel only to Instant Form and app ads, and the Instant Form ad is not refused', async () => {
   const f = editsFixture();
   try {
-    // 5101 is in a CONVERT ad group with a pixel of its own, 5100 in a CLICK one with none: both are website ads.
+    // 5101 is in a CONVERT ad group with a pixel of its own: a website ad whose pixel is its ad group's. (5100 is in a CLICK ad group with none:
+    // since r25-restate-first its pixel edit is the declared probe, in tests/r25-restate-first.test.mjs, no longer a refusal.)
     for (const [id, pixel] of [
       ['5101', '7001'],
-      ['5100', '7001'],
-      ['5100', '7002'],
+      ['5101', '7002'],
     ]) {
       const r = await f.prepare(websiteEdit(id, pixel));
       assertRefused(r, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
