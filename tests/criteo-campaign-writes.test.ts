@@ -11,6 +11,7 @@ import {saveSpendPolicy} from '../src/spend-policy.js';
 import {actionContracts} from '../src/action-contracts.js';
 import {criteoCampaignFields, restateCriteoCampaign} from '../src/criteo-campaign-writes.js';
 import {DelegatedNativeCompiler} from '../src/delegated-native.js';
+import {assertCriteoLineItem, validateCriteoLineItemPrerequisites} from '../src/criteo-auction-line-items.js';
 import {removeTestDirectory} from './temp.js';
 import type {Connection, JsonObject} from '../src/types.js';
 import {assertRefused} from './helpers/assert-refused.js';
@@ -530,6 +531,27 @@ test('a restate that cannot complete the record is refused, so an incomplete PUT
       }
     })(),
     'CRITEO_CAMPAIGN_STATE_UNVERIFIED',
+  );
+});
+// r25-update-shapes: a plain line-item PUT reaches the review (the pinned `required` list is relaxed for its attributes), and the review checks the complete
+// record after the fill. A line item whose read cannot complete the record (it holds no name) is refused, never sent.
+test('a plain line-item PUT reaches the review, and a line item the read cannot complete is refused', () => {
+  const compiler = new DelegatedNativeCompiler(),
+    plain = (action: string) =>
+      compiler.compile(gateway, {
+        operation: 'criteo_line_item_ops',
+        arguments: {action, account_id: '123', params: {lineItemId: '789'}, payload: {budget: 300}},
+      });
+  for (const action of ['UPDATE_AUCTION_LINE_ITEM', 'UPDATE_PREFERRED_LINE_ITEM_BY_LINE_ITEM_ID'])
+    assert.deepEqual(plain(action).body, {data: {attributes: {budget: 300}}}, action);
+  const auction = plain('UPDATE_AUCTION_LINE_ITEM');
+  assertCriteoLineItem(auction);
+  assert.throws(
+    () =>
+      validateCriteoLineItemPrerequisites(auction, [
+        {campaign: {id: '456'}, siblings: [], line: {id: '789', rawStatus: 'active'}},
+      ]),
+    e => assertRefused(e, 'INVALID_CRITEO_LINE_ITEM'),
   );
 });
 test('creation refuses preferred campaigns, guessed balances, wrong resource IDs and request overrides', async () => {

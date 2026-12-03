@@ -1,5 +1,6 @@
 import type {ReviewedFamily} from './reviewed-family.js';
 import {stable} from './security.js';
+import {restateView} from './plain-update.js';
 import type {CompiledRequest, Connection, DeclaredOperation, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 import type {CreatedLookup, CreatedLookupContext} from './provider-adapter.js';
@@ -55,6 +56,8 @@ export function snapCatalogKind(p: CompiledRequest): Kind | undefined {
 }
 /** The attributes an update sends back as the catalog has them (finding 1): Snapchat sets them, an update does not change them. */
 const carried = ['source', 'settings'];
+/** What stands in for an attribute an update leaves out until the review has filled it from its read; valid for every rule (r25-update-shapes). */
+const catalogStandIn: JsonObject = {name: 'x', vertical: 'COMMERCE', event_sources: []};
 /**
  * The organization of a catalog write that the request leaves out (r25-auto-meta-snap, owner 2026-12-01: nobody types an organization ID the
  * platform proves from the ad account). The compile gives the path this name (src/snapchat-adapter.ts `pathValues`) because it cannot read the
@@ -94,15 +97,18 @@ export function assertSnapCatalog(p: CompiledRequest): void {
   const b = p.body;
   if (!object(b) || Object.keys(b).some(k => k !== 'catalogs') || !Array.isArray(b.catalogs) || b.catalogs.length !== 1)
     invalid('Send {catalogs: [one catalog]}: AMCP writes one catalog at a time.');
-  const c = item(p),
+  // r25-update-shapes: "The API expects the entire object", so the review puts every attribute an update leaves out back from the catalog's live read
+  // (`snapCatalogStateChecks`) and the complete request is checked again (`readRestated`). Until then a stand-in stands for each left-out one, so a record that
+  // names only what it changes reaches the review; after the fill nothing stands in.
+  const partial = kind === 'update' && p.readRestated !== true,
+    c = partial ? {...catalogStandIn, ...item(p)} : item(p),
     fields = ['organization_id', 'name', 'vertical', 'event_sources', ...(kind === 'update' ? ['id', ...carried] : [])];
-  const extra = Object.keys(c).filter(k => !fields.includes(k));
+  const extra = Object.keys(item(p)).filter(k => !fields.includes(k));
   if (extra.length) invalid('A catalog takes ' + fields.join(', ') + '; unqualified: ' + extra.join(', ') + '.');
   if (kind === 'update') {
     if (!snapId(c.id)) invalid('id names the catalog to update.');
-    // "The API expects the entire object": an omitted attribute would be reset. `source` and `settings` are the catalog's own, which
-    // the review adds from what it read (snapCatalogStateChecks) when the request leaves them out.
-    // The organization is the review's to complete from the ad account (snapCatalogStateChecks), so it is not missing.
+    // `source` and `settings` are the catalog's own, which the review adds from what it read when the request leaves them out. The organization is the
+    // review's to complete from the ad account, so it is not missing.
     for (const k of fields)
       if (c[k] === undefined && !carried.includes(k) && k !== 'organization_id')
         invalid('An update sends the whole catalog: ' + k + ' is missing.');
@@ -371,9 +377,19 @@ export function snapCatalogStateChecks(p: CompiledRequest, state: unknown[], pre
   const s = state[0],
     c = item(p),
     before = object(s) && Array.isArray(s.catalogs) ? (s.catalogs as JsonObject[]).find(x => x.id === c.id) : undefined;
-  if (!before) return;
-  const add = Object.fromEntries(carried.filter(k => c[k] === undefined && before[k] != null).map(k => [k, before[k]]));
+  // From here the request is the one that is sent: no stand-in applies, so a catalog the read cannot complete is refused (`assertSnapCatalog`).
+  p.readRestated = true;
+  if (!before) return assertSnapCatalog(p);
+  // The whole catalog is sent ("the entire object"): every attribute the update leaves out is put back at the value of the catalog's live read, verbatim
+  // (r25-update-shapes, the restate rule of r25-restate-verbatim), and the complete request is checked with no stand-in. A catalog the read cannot
+  // complete is refused, never sent partial.
+  const add = Object.fromEntries(
+    [...carried, 'name', 'vertical', 'event_sources']
+      .filter(k => c[k] === undefined && before[k] != null)
+      .map(k => [k, before[k]]),
+  );
   if (Object.keys(add).length) p.body = {...(p.body as JsonObject), catalogs: [{...c, ...add}]};
+  assertSnapCatalog(p);
 }
 export function snapCatalogImpact(p: CompiledRequest, state: unknown[]): JsonObject | undefined {
   const kind = snapCatalogKind(p);
@@ -416,6 +432,10 @@ export function snapCatalogImpact(p: CompiledRequest, state: unknown[]): JsonObj
             dropped.map(x => String(x.id)).join(', ') +
             ': the whole catalog is sent, and what it leaves out is removed.',
         }
+      : {}),
+    // What the approver sees of an update the review filled: each attribute `restated_unchanged` (with its value) or `changed` (r25-update-shapes).
+    ...(kind === 'update' && p.readRestated === true && before
+      ? restateView(Object.fromEntries(Object.entries(c).filter(([k]) => k !== 'organization_id')), before)
       : {}),
     may_affect_serving: kind === 'update' && dropped.length > 0,
     effect:

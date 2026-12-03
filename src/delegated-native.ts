@@ -676,6 +676,8 @@ export class DelegatedNativeCompiler {
           route.vendorMethod +
           '. AMCP compiler and response-envelope parity are not asserted.',
         'Credential account bindings and ownership of globally addressed resources must be checked before execution.',
+        // What a plain object of fields means in this provider's native form (r25-update-shapes), told at approval time.
+        ...(plain?.note ? [plain.note] : []),
       ],
     };
   }

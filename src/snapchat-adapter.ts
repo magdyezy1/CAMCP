@@ -93,7 +93,14 @@ const snapRecordParents: Record<string, {records: string; field: string; soft?: 
  */
 function snapchatPlainUpdate(plan: CompiledRequest): CompiledRequest | undefined {
   const fields = plan.method === 'PATCH' ? fieldsObject(plan.body) : undefined;
-  return fields ? {...plan, body: jsonPatchOps(fields), plainFields: true} : undefined;
+  return fields
+    ? {
+        ...plan,
+        body: jsonPatchOps(fields),
+        plainFields: true,
+        warnings: [...plan.warnings, 'Plain fields sent as a JSON Patch: each named field is replaced whole, a nested object included.'],
+      }
+    : undefined;
 }
 /** The list read that establishes ownership of each scoped entity kind. */
 const kindLists: Record<string, string> = {

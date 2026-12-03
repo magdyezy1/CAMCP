@@ -268,7 +268,12 @@ function linkedinPlainUpdate(plan: CompiledRequest): CompiledRequest | undefined
       'A plain field cannot be null. To clear ' + cleared.slice(0, 40) + ' send the native patch with $delete.',
       {field: cleared.slice(0, 40)},
     );
-  return {...plan, body: {patch: {$set: fields}}, headers: {...plan.headers, 'X-RestLi-Method': 'PARTIAL_UPDATE'}};
+  return {
+    ...plan,
+    body: {patch: {$set: fields}},
+    headers: {...plan.headers, 'X-RestLi-Method': 'PARTIAL_UPDATE'},
+    warnings: [...plan.warnings, 'Plain fields sent as a Rest.li $set: each named field is replaced whole, a nested object included.'],
+  };
 }
 /**
  * Wave 4c (transport and catalog): LinkedIn's part of the catalog compiler (src/compiler.ts). Its parameters go in

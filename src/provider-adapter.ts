@@ -904,7 +904,7 @@ export interface DelegatedHooks {
     route: VendorRoute,
     body: JsonObject,
     given: JsonObject,
-  ): {body?: JsonObject; query?: JsonObject} | undefined;
+  ): {body?: JsonObject; query?: JsonObject; note?: string} | undefined;
   /** Its unexploded array parameters are sent comma-separated (Reddit). */
   readonly joinedArrays?: true;
   /**

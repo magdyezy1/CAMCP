@@ -460,6 +460,53 @@ test('a parent taken from the records is the path the ownership check reads', as
   }
 });
 
+// The same compiled path drives the paused-parent rule: an ACTIVE ad created under an ad squad that only the records name is read under that squad, found
+// serving, disclosed as serving at prepare, and asks for the spend confirmation at execute.
+test('a parent taken from the records drives the serving-parent rule at prepare and at execute', async () => {
+  const f = fixture();
+  try {
+    saveSpendPolicy(f.store, owner, {
+      scope: 'workspace',
+      confirmed: true,
+      policy: {
+        enforcement: 'block',
+        allow_activation: true,
+        max_budget_native: 0,
+        max_daily_increase_native: 0,
+        ask_mode: 'every_change',
+      },
+    });
+    f.rows['adsquads/squad1']!.status = 'ACTIVE';
+    f.rows['creatives/creative1'] = {id: 'creative1', ad_account_id: account, name: 'Creative', type: 'SNAP_AD'};
+    f.store.rememberResource(f.c, account, 'creatives/creative1');
+    const p = await f.service.call(
+      'amcp_write',
+      {
+        action: 'prepare',
+        gateway,
+        arguments: {
+          action: 'snapchat_ad_create',
+          account_id: account,
+          connection_id: f.c.id,
+          payload: {
+            ads: [{ad_squad_id: 'squad1', name: 'New ad', creative_id: 'creative1', type: 'SNAP_AD', status: 'ACTIVE'}],
+          },
+        },
+      },
+      actor,
+    );
+    assert.equal(p.success, true, JSON.stringify(p).slice(0, 700));
+    assert.equal(p.data.request.path, '/v1/adsquads/squad1/ads');
+    assert.equal(p.data.creative_impact.may_affect_serving, true);
+    assert.match(JSON.stringify(p.data.creative_impact.serving_parents), /squad1/);
+    assertRefused(await f.execute(p, {spend_change_confirmed: false}), 'SPEND_CONFIRMATION_REQUIRED', {
+      writes: f.stats.writes,
+    });
+  } finally {
+    f.store.close();
+  }
+});
+
 test('a plain object PATCH of an account-level campaign is settled from the live read before it is frozen', async () => {
   const f = fixture();
   try {

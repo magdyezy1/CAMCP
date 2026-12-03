@@ -58,7 +58,10 @@ const businessDelegated: DelegatedHooks = Object.freeze({
         !givenMask(given, 'attributemask') &&
         names.length &&
         names.every((n: unknown) => typeof n === 'string' && /^attributes\/[A-Za-z0-9_.-]+$/.test(n))
-        ? {query: {attributeMask: names.join(',')}}
+        ? {
+            query: {attributeMask: names.join(',')},
+            note: 'Plain attributes sent with an attributeMask naming exactly those attributes: each is replaced whole, and none is deleted.',
+          }
         : undefined;
     }
     if (
@@ -69,7 +72,14 @@ const businessDelegated: DelegatedHooks = Object.freeze({
     )
       return undefined;
     const fields = Object.fromEntries(Object.entries(body).filter(([k]) => k !== 'name'));
-    return Object.keys(fields).length ? {query: {updateMask: maskPaths(fields, deep).join(',')}} : undefined;
+    return Object.keys(fields).length
+      ? {
+          query: {updateMask: maskPaths(fields, deep).join(',')},
+          note: deep
+            ? 'Plain fields sent with an update mask of leaf paths: only the named leaves change, never their siblings.'
+            : 'Plain fields sent with a top-level update mask: each named field is replaced whole, a nested object included.',
+        }
+      : undefined;
   },
   // These discovery query descriptions and current provider docs require an explicit field selection.
   // Discovery omits the required flag; do not default to all fields or change other routes.

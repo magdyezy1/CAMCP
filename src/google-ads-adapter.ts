@@ -748,7 +748,13 @@ function googleMaskedUpdates(plan: CompiledRequest): CompiledRequest | undefined
         Object.entries(plain(mutation)).map(([key, op]) => [key, /operation$/i.test(key) ? fill(op, key.includes('_')) : op]),
       ),
     );
-  return changed ? {...plan, body: next} : undefined;
+  return changed
+    ? {
+        ...plan,
+        body: next,
+        warnings: [...plan.warnings, 'Plain fields sent with an update mask of leaf paths: only the named leaves change, never their siblings.'],
+      }
+    : undefined;
 }
 const googleAdsCompile: CompileHooks = Object.freeze({
   plainUpdate: googleMaskedUpdates,

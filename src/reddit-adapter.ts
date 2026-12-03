@@ -51,7 +51,10 @@ const redditDelegated: DelegatedHooks = Object.freeze({
   // An update sent as the fields it changes is the native `{data: fields}` body (r25-update-shapes); a body that holds `data` is the caller's own.
   plainUpdate: (route: VendorRoute, body: JsonObject) =>
     route.method === 'PATCH' && route.requestSchema && fieldsObject(body) && !Object.hasOwn(body, 'data')
-      ? {body: {data: body}}
+      ? {
+          body: {data: body},
+          note: 'Plain fields sent in Reddit’s data envelope: each named field is replaced whole, a nested object included.',
+        }
       : undefined,
   bodySchema: Object.freeze({
     applies: () => true,

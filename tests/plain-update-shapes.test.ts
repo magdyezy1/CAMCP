@@ -14,6 +14,7 @@ import {snapchatHooks} from '../src/snapchat-adapter.js';
 import {snapchatWriteImpact} from '../src/snapchat-write-impact.js';
 import {appleTargetingRemoved} from '../src/apple-entity-writes.js';
 import {flatResourceTelemetry} from '../src/review-flat-telemetry.js';
+import {assertSnapCatalog, snapCatalogStateChecks} from '../src/snapchat-catalogs.js';
 import {readFileSync} from 'node:fs';
 
 // r25-update-shapes: a parent ID taken from the records, and a plain object of fields compiled into the provider's native update form.
@@ -348,8 +349,14 @@ test('a plain Google Ads request equals its native request, so every spend and a
       options,
     );
   const update = {resourceName: 'customers/1234567890/campaigns/1', status: 'ENABLED'};
-  assert.deepEqual(call({update}), call({update, updateMask: 'status'}));
-  const li = (payload: unknown, extra: JsonObject = {}) =>
+  // The approver is told in one line what a plain object means for this provider (here the leaf masks); nothing else differs from the native plan.
+  const sameButNote = (plainPlan: CompiledRequest, nativePlan: CompiledRequest) => {
+    assert.equal(plainPlan.warnings.filter(w => /^Plain (fields|attributes) sent/.test(w)).length, 1);
+    assert.equal(nativePlan.warnings.filter(w => /^Plain (fields|attributes) sent/.test(w)).length, 0);
+    assert.deepEqual({...plainPlan, warnings: nativePlan.warnings}, nativePlan);
+  };
+  sameButNote(call({update}), call({update, updateMask: 'status'}));
+  const li =(payload: unknown, extra: JsonObject = {}) =>
     compiler.compile(
       'linkedin_native_action',
       {
@@ -361,14 +368,14 @@ test('a plain Google Ads request equals its native request, so every spend and a
       },
       options,
     );
-  assert.deepEqual(li({status: 'ACTIVE'}), li({patch: {$set: {status: 'ACTIVE'}}}, {restli_method: 'PARTIAL_UPDATE'}));
+  sameButNote(li({status: 'ACTIVE'}), li({patch: {$set: {status: 'ACTIVE'}}}, {restli_method: 'PARTIAL_UPDATE'}));
   const dv = (payload: unknown, query?: JsonObject) =>
     compiler.compile(
       'dv360_native_action',
       {action: 'DV360_ADVERTISERS_CAMPAIGNS_PATCH', path_params: {advertiserId: '1', campaignId: '2'}, payload, ...(query ? {query} : {})},
       options,
     );
-  assert.deepEqual(dv({entityStatus: 'ENTITY_STATUS_ACTIVE'}), dv({entityStatus: 'ENTITY_STATUS_ACTIVE'}, {updateMask: 'entityStatus'}));
+  sameButNote(dv({entityStatus: 'ENTITY_STATUS_ACTIVE'}), dv({entityStatus: 'ENTITY_STATUS_ACTIVE'}, {updateMask: 'entityStatus'}));
   // The identity the caller leaves in the body is not a field to change.
   assert.equal(dv({name: 'x', advertiserId: '1', entityStatus: 'ENTITY_STATUS_PAUSED'}).query.updateMask, 'entityStatus');
   const reddit = (payload: unknown) =>
@@ -376,13 +383,13 @@ test('a plain Google Ads request equals its native request, so every spend and a
       operation: 'reddit_campaign_ops',
       arguments: {action: 'UPDATE_AD_GROUP', account_id: 'a2_111', params: {ad_group_id: '200'}, payload},
     });
-  assert.deepEqual(reddit({configured_status: 'ACTIVE'}), reddit({data: {configured_status: 'ACTIVE'}}));
+  sameButNote(reddit({configured_status: 'ACTIVE'}), reddit({data: {configured_status: 'ACTIVE'}}));
   const gbp = (payload: unknown, query?: JsonObject) =>
     delegated.compile('google_business_native_action', {
       operation: 'gmb_location_ops',
       arguments: {action: 'PATCH_LOCATION', location_id: '456', payload, ...(query ? {query} : {})},
     });
-  assert.deepEqual(gbp({websiteUri: 'https://shop.example'}), gbp({websiteUri: 'https://shop.example'}, {updateMask: 'websiteUri'}));
+  sameButNote(gbp({websiteUri: 'https://shop.example'}), gbp({websiteUri: 'https://shop.example'}, {updateMask: 'websiteUri'}));
 });
 
 test('a Business Profile attribute update names the attributes it sends in attributeMask, and deletes none', () => {
@@ -490,6 +497,42 @@ test('no Tag Manager property is named like a telemetry field the review state d
   const snake = (name: string) => name.replace(/[A-Z]/g, c => '_' + c.toLowerCase());
   const collisions = [...names].filter(name => (flatResourceTelemetry as readonly string[]).includes(snake(name)));
   assert.deepEqual(collisions, []);
+});
+
+// Snapchat's catalog PUT "expects the entire object" (https://developers.snap.com/marketing-api/Ads-API/dynamic-product-ads): a record that names only what it
+// changes reaches the review, the review puts the other attributes back from the catalog's read, and a catalog the read cannot complete is refused.
+test('a catalog update that names only what it changes is restated from the live read; one the read cannot complete is refused', () => {
+  const update = (catalog: JsonObject) =>
+    plan({
+      gateway: snap,
+      method: 'PUT',
+      path: '/v1/organizations/o1/catalogs',
+      accountId: 'a1',
+      body: {catalogs: [catalog]},
+    });
+  const held = {
+    id: 'c1',
+    name: 'Old',
+    vertical: 'COMMERCE',
+    event_sources: [{id: 'p1', type: 'PIXEL'}],
+    source: 'FEED',
+    settings: {x: 1},
+  };
+  const p = update({id: 'c1', name: 'New'});
+  assertSnapCatalog(p);
+  snapCatalogStateChecks(p, [{organization_id: 'o1', catalogs: [held]}], true);
+  assert.deepEqual((p.body as JsonObject).catalogs[0], {...held, name: 'New', organization_id: 'o1'});
+  assert.equal(p.readRestated, true);
+  const lacking = update({id: 'c1', name: 'New'});
+  assert.throws(
+    () => snapCatalogStateChecks(lacking, [{organization_id: 'o1', catalogs: [{...held, vertical: null}]}], true),
+    e => assertRefused(e, 'INVALID_SNAPCHAT_CATALOG'),
+  );
+  const unread = update({id: 'c1', name: 'New'});
+  assert.throws(
+    () => snapCatalogStateChecks(unread, [{organization_id: 'o1', catalogs: []}], true),
+    e => assertRefused(e, 'INVALID_SNAPCHAT_CATALOG'),
+  );
 });
 
 test('the helpers refuse what no native form could carry', () => {

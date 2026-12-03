@@ -21,21 +21,28 @@ const criteoDelegated: DelegatedHooks = Object.freeze({
   // reviewed contract, so they have no plain form (see the report).
   plainUpdate(route: VendorRoute, body: JsonObject, given: JsonObject) {
     if (!fieldsObject(body) || Object.hasOwn(body, 'data')) return undefined;
-    const id = given.campaignId ?? given.campaign_id;
+    const id = given.campaignId ?? given.campaign_id,
+      note =
+        'Plain fields sent as the record’s attributes: each named field is replaced whole, and the review restates every other writable field from the live read.';
     if (route.operation === 'criteo_campaign_ops' && route.action === 'UPDATE_CAMPAIGN_BY_CAMPAIGN_ID')
       return typeof id === 'string' || typeof id === 'number'
-        ? {body: {data: {id: String(id), type: 'Campaign', attributes: body}}}
+        ? {body: {data: {id: String(id), type: 'Campaign', attributes: body}}, note}
         : undefined;
     return route.operation === 'criteo_line_item_ops' &&
       ['UPDATE_AUCTION_LINE_ITEM', 'UPDATE_PREFERRED_LINE_ITEM_BY_LINE_ITEM_ID'].includes(route.action)
-      ? {body: {data: {attributes: body}}}
+      ? {body: {data: {attributes: body}}, note}
       : undefined;
   },
   bodySchema: Object.freeze({
     applies: (route: VendorRoute) => !!route.responseSchemas,
-    // The campaign PUT may name only what it changes: the review restates the rest (src/criteo-campaign-writes.ts).
+    // The campaign and line-item PUTs may name only what they change: the review restates the rest from its live read and checks the complete record, with
+    // no stand-in, before it is sent (src/criteo-campaign-writes.ts, src/criteo-auction-line-items.ts, src/criteo-preferred-line-items.ts).
     relaxRequired: (route: VendorRoute) =>
-      route.action === 'UPDATE_CAMPAIGN_BY_CAMPAIGN_ID' ? ['EditableCampaignAttributesV202301'] : [],
+      ({
+        UPDATE_CAMPAIGN_BY_CAMPAIGN_ID: ['EditableCampaignAttributesV202301'],
+        UPDATE_AUCTION_LINE_ITEM: ['SponsoredProductsLineItemUpdateRequestModel'],
+        UPDATE_PREFERRED_LINE_ITEM_BY_LINE_ITEM_ID: ['PreferredLineItemUpdateModelV2'],
+      })[route.action] ?? [],
     refusal: 'Request body does not satisfy the pinned Criteo campaign schema.',
   }),
 });
