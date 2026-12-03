@@ -398,7 +398,21 @@ const reviewStageFacts: Readonly<
   tiktok: {
     pausedCreation: tiktokPausedCreation,
     // The "postbid" partners match the spend words and move no money (r25-restate-verbatim, review S3-4).
-    spendNeutralWhenRestated: Object.freeze(['brand_safety_postbid_partner', 'viewability_postbid_partner']),
+    // And the spend-named fields of a classic ad group update, put back at the read's value when the caller names none of them (r25-update-shapes;
+    // the list is `adgroupSpendFields` of src/tiktok-adgroup-updates.ts, which tests/tiktok-adgroup-updates.test.ts pins equal to this one).
+    spendNeutralWhenRestated: Object.freeze([
+      'brand_safety_postbid_partner',
+      'viewability_postbid_partner',
+      'budget',
+      'bid_type',
+      'bid_price',
+      'conversion_bid_price',
+      'deep_bid_type',
+      'deep_cpa_bid',
+      'roas_bid',
+      'keyword_bid',
+      'keyword_bid_type',
+    ]),
     createsCampaign: plan => plan.method === 'POST' && /^\/v1\.3\/campaign\/create\/$/.test(plan.path),
   },
 };

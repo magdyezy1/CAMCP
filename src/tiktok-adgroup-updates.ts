@@ -1,0 +1,192 @@
+import {MirrorError} from './errors.js';
+import type {CompiledRequest, JsonObject} from './types.js';
+
+/**
+ * The classic ad group update, POST /v1.3/adgroup/update/ (r25-update-shapes, the lead's decision of 2026-12-03). TikTok's page "Update an ad group"
+ * (slug update-an-ad-group, v1.3, read 2026-12-03 from the gateway JSON endpoint) says: "This update mode of this endpoint is full replacement, not
+ * incremental update. Even if you only want to update one data field, you need to specify all required data fields." Before this, AMCP sent a body that
+ * named only the fields it changed as it was given, so TikTok could reset what it left out. The review now puts every field the page lists for the
+ * update, which the ad group's live read holds, back into the request at the read's own value, verbatim, and shows each as `restated_unchanged`. A field
+ * the read does not hold is never invented, and a read that does not return the ad group refuses the update.
+ *
+ * What stays out of the fill, each by the page:
+ * - the three fields it marks incremental (share_disabled, zipcode_ids, purchase_intention_keyword_ids): a value the caller names adds to what the
+ *   ad group holds, and an omitted one is kept, so none is restated, and the review says so for each the caller names;
+ * - schedule_start_time, and schedule_type that goes with it, once the start is in the past ("cannot be updated if the schedule_start_time ... is earlier
+ *   than the current time"), and ios14_targeting with min_ios_version once it is IOS14_PLUS ("cannot be updated"): TikTok keeps what it cannot change;
+ * - the partner of a field the caller names (bid_price and conversion_bid_price, saved_audience_id and audience_ids, device_model_ids and
+ *   device_price_ranges, the two Pangle package lists): they exclude each other.
+ * UNVERIFIED: that the page's field list is exactly what the ad group read returns under the same names, and the budget and bid type while Campaign
+ * Budget Optimization is on (the page says they "cannot be updated" then; the read of the ad group does not say whether it is on).
+ */
+export const tiktokAdgroupUpdatePath = '/v1.3/adgroup/update/';
+const obj = (v: unknown): v is JsonObject => !!v && typeof v === 'object' && !Array.isArray(v);
+/** The request parameters the page lists, in its order, without the two identifiers. */
+export const adgroupUpdateFields: readonly string[] = Object.freeze([
+  'adgroup_name',
+  'catalog_authorized_bc_id',
+  'deep_funnel_optimization_status',
+  'deep_funnel_event_source',
+  'deep_funnel_event_source_id',
+  'deep_funnel_optimization_event',
+  'comment_disabled',
+  'share_disabled',
+  'blocked_pangle_app_ids',
+  'search_result_enabled',
+  'automated_keywords_enabled',
+  'search_keywords',
+  'audience_type',
+  'audience_rule',
+  'saved_audience_id',
+  'auto_targeting_enabled',
+  'shopping_ads_retargeting_type',
+  'shopping_ads_retargeting_actions_days',
+  'included_custom_actions',
+  'excluded_custom_actions',
+  'shopping_ads_retargeting_custom_audience_relation',
+  'location_ids',
+  'zipcode_ids',
+  'languages',
+  'gender',
+  'age_groups',
+  'exclude_age_under_eighteen',
+  'spending_power',
+  'household_income',
+  'audience_ids',
+  'smart_audience_enabled',
+  'excluded_audience_ids',
+  'interest_category_ids',
+  'interest_keyword_ids',
+  'purchase_intention_keyword_ids',
+  'actions',
+  'smart_interest_behavior_enabled',
+  'included_pangle_audience_package_ids',
+  'excluded_pangle_audience_package_ids',
+  'operating_systems',
+  'min_android_version',
+  'ios14_targeting',
+  'min_ios_version',
+  'device_model_ids',
+  'network_types',
+  'carrier_ids',
+  'isp_ids',
+  'device_price_ranges',
+  'targeting_expansion',
+  'contextual_tag_ids',
+  'brand_safety_type',
+  'category_exclusion_ids',
+  'vertical_sensitivity_id',
+  'budget',
+  'schedule_type',
+  'schedule_start_time',
+  'schedule_end_time',
+  'dayparting',
+  'frequency',
+  'frequency_schedule',
+  'secondary_optimization_event',
+  'bid_type',
+  'bid_price',
+  'conversion_bid_price',
+  'deep_bid_type',
+  'roas_bid',
+  'deep_cpa_bid',
+  'next_day_retention',
+  'pacing',
+  'is_hfss',
+  'is_lhf_compliance',
+]);
+/** Fields the page marks as supporting incremental updates: a value named adds to what the ad group holds. */
+export const adgroupIncrementalFields: readonly string[] = Object.freeze([
+  'share_disabled',
+  'zipcode_ids',
+  'purchase_intention_keyword_ids',
+]);
+/** The spend-named fields of the list: restated at the read's value they move no money (`spendNeutralWhenRestated`, src/provider-adapters.ts). */
+export const adgroupSpendFields: readonly string[] = Object.freeze([
+  'budget',
+  'bid_type',
+  'bid_price',
+  'conversion_bid_price',
+  'deep_bid_type',
+  'deep_cpa_bid',
+  'roas_bid',
+  'keyword_bid',
+  'keyword_bid_type',
+]);
+const exclusive: readonly (readonly [string, string])[] = [
+  ['bid_price', 'conversion_bid_price'],
+  ['saved_audience_id', 'audience_ids'],
+  ['device_model_ids', 'device_price_ranges'],
+  ['included_pangle_audience_package_ids', 'excluded_pangle_audience_package_ids'],
+];
+const held = (v: unknown): boolean =>
+  v !== undefined &&
+  v !== null &&
+  v !== '' &&
+  !(Array.isArray(v) && v.length === 0) &&
+  !(obj(v) && Object.keys(v).length === 0);
+const rows = (state: unknown[]): JsonObject[] =>
+  state.flatMap(v => (obj(v) && obj(v.data) && Array.isArray(v.data.list) ? v.data.list : [])).filter(obj);
+/** TikTok writes its times as 'YYYY-MM-DD HH:MM:SS' in UTC; a time that does not parse counts as passed (nothing is restated against it). */
+const passed = (v: unknown): boolean => {
+  const at = typeof v === 'string' ? Date.parse(v.replace(' ', 'T') + 'Z') : NaN;
+  return !Number.isFinite(at) || at < Date.now();
+};
+
+/**
+ * Fills a classic ad group update from the review's read and says what it did, or undefined when the request is not that update or there is nothing to
+ * say. Called after the state read and before the review is fingerprinted (the provider's `writes.impact`), at prepare and again at execute, where the
+ * body is already whole and nothing more is filled.
+ */
+export function tiktokAdgroupUpdateImpact(plan: CompiledRequest, state: unknown[]): JsonObject | undefined {
+  if (plan.gateway !== 'tiktok_native_action' || plan.method !== 'POST' || plan.path !== tiktokAdgroupUpdatePath)
+    return undefined;
+  const body = obj(plan.body) ? plan.body : {},
+    named = body.adgroup_id,
+    id = typeof named === 'string' || typeof named === 'number' ? String(named) : undefined;
+  if (id === undefined) return undefined;
+  const row = rows(state).find(r => String(r.adgroup_id) === id);
+  if (!row)
+    throw new MirrorError(
+      'INCOMPLETE_STATE',
+      'The live read of ad group {adgroup_id} is required to complete its update, because TikTok replaces the whole ad group, and it did not return the ad group. Nothing was sent.',
+      {adgroup_id: id},
+      502,
+      false,
+      {adgroup_id: id},
+    );
+  const skip = new Set<string>(adgroupIncrementalFields);
+  if (passed(row.schedule_start_time)) ['schedule_start_time', 'schedule_type'].forEach(k => skip.add(k));
+  if (row.ios14_targeting === 'IOS14_PLUS') ['ios14_targeting', 'min_ios_version'].forEach(k => skip.add(k));
+  for (const [a, b] of exclusive) {
+    if (Object.hasOwn(body, a)) skip.add(b);
+    if (Object.hasOwn(body, b)) skip.add(a);
+  }
+  const fill = adgroupUpdateFields.filter(k => !Object.hasOwn(body, k) && !skip.has(k) && held(row[k])),
+    incremental = adgroupIncrementalFields.filter(k => Object.hasOwn(body, k));
+  if (!fill.length && !incremental.length) return undefined;
+  const restated = Object.fromEntries(fill.map(k => [k, row[k]]));
+  if (fill.length) {
+    // The request that is sent holds them (replaced, not changed: the caller's arguments stay as sent), before the review is fingerprinted.
+    plan.body = {...body, ...restated};
+    // Restated at the read's value, a spend-named field moves no money; when the caller names one, the request is judged as it always was.
+    if (!adgroupSpendFields.some(k => Object.hasOwn(body, k))) plan.readRestated = true;
+  }
+  return {
+    provider: 'tiktok',
+    effect:
+      'TikTok replaces the whole ad group on an update, so a field the update leaves out may be reset. AMCP puts every field the update page lists that the ad group’s live read holds back into the request at its read value (restated_unchanged), and the read-back compares each one.',
+    ...(fill.length ? {restated_unchanged: [{adgroup_id: id, fields: restated}]} : {}),
+    ...(incremental.length
+      ? {
+          incremental_fields: Object.fromEntries(
+            incremental.map(k => [k, 'TikTok adds the value you name to what the ad group holds; it does not replace it.']),
+          ),
+        }
+      : {}),
+    source: 'https://business-api.tiktok.com/portal/docs/update-an-ad-group/v1.3',
+    docs_read: 'slug update-an-ad-group, 2026-12-03',
+    recovery:
+      'Read the ad group again after the update. UNVERIFIED: that the read returns every listed field under the update page’s names, and the budget and bid type while Campaign Budget Optimization is on.',
+  };
+}
