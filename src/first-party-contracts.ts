@@ -554,7 +554,7 @@ const rows: Record<string, Row[]> = {
     ),
     row(
       'tracking_gaps',
-      'Live campaigns, ad groups and ads on a goal that needs conversion tracking, each present, missing or unknown, with the field read and the level that carries it. A failed or capped read is unknown, never none. Nothing is sent or saved.',
+      'Live campaigns, ad groups and ads on a goal that needs conversion tracking, each present, missing or unknown. A failed or capped read is unknown, never none. Nothing is sent or saved.',
       ['gateway', 'account_id'],
       ['connection_id', 'requirements'],
       reads(),
