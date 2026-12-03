@@ -191,14 +191,14 @@ export function checkConfigurationEdit(ac: unknown, found: Violation[], shape: E
   rule(
     found,
     p + 'creative_auto_add_toggle',
-    'Set creative_auto_add_toggle to true or false.',
+    'Set creative_auto_add_toggle to true or false; its default depends on allowlist status.',
     ac.creative_auto_add_toggle === undefined || typeof ac.creative_auto_add_toggle === 'boolean',
   );
   const e = ac.creative_auto_enhancement_strategy_list;
   rule(
     found,
     p + 'creative_auto_enhancement_strategy_list',
-    'Set creative_auto_enhancement_strategy_list to a list, possibly empty, of ' + enhancements.join(', ') + '.',
+    'Set creative_auto_enhancement_strategy_list to a list, possibly empty, of ' + enhancements.join(', ') + '; its default depends on allowlist status.',
     e === undefined || (Array.isArray(e) && e.every(v => enhancements.includes(v)) && new Set(e).size === e.length),
   );
   rule(
