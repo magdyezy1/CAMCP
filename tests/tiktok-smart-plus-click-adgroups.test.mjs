@@ -420,8 +420,7 @@ test('the goals that are not qualified are refused naming the qualified ones', a
   const f = fixture();
   try {
     for (const [name, payload] of [
-      ['value', click({optimization_goal: 'VALUE', billing_event: 'OCPM'})],
-      ['install', click({promotion_type: 'APP_ANDROID', optimization_goal: 'INSTALL', billing_event: 'OCPM'})],
+      // r25-tracking-gaps item 4: VALUE and the app goals (INSTALL, IN_APP_EVENT) are qualified goals now, with their own rules (tests/tracking-gaps.test.mjs).
       ['no goal', without(click(), 'optimization_goal')],
       ['an inherited property as the goal', click({optimization_goal: 'constructor'})],
       ['a number as the goal', click({optimization_goal: 7})],
@@ -430,7 +429,9 @@ test('the goals that are not qualified are refused naming the qualified ones', a
       const r = await f.prepare(payload);
       assertRefused(r, 'INVALID_TIKTOK_SMART_PLUS_ADGROUP', {writes: () => f.writes.length});
       assert.equal(r.error.details.field, 'optimization_goal', name);
-      assert.match(r.error.message, /CONVERT, CLICK or TRAFFIC_LANDING_PAGE_VIEW/, name);
+      // r25-tracking-gaps item 4: the refusal lists what is qualified now (VALUE, and the app promotion goals).
+      assert.match(r.error.message, /CONVERT, VALUE, CLICK or TRAFFIC_LANDING_PAGE_VIEW/, name);
+      assert.match(r.error.message, /APP_ANDROID or APP_IOS\) that optimize for INSTALL, IN_APP_EVENT or VALUE/, name);
     }
     assert.equal(f.requests.length, 0);
   } finally {

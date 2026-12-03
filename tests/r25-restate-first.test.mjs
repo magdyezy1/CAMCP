@@ -94,7 +94,8 @@ test('a conversion-goal ad keeps its refusal for a pixel, with the alternatives,
       r.error.message,
       /^TikTok applies an ad-level pixel only to Instant Form lead ads and app promotion ads/,
     );
-    assert.deepEqual(r.error.details.alternatives.map(a => a.kind).sort(), ['amcp_route', 'api_limit']);
+    assert.deepEqual(r.error.details.alternatives.map(a => a.kind).sort(), ['amcp_route', 'api_limit', 'provider_ui']);
+    // r25-tracking-gaps item 3: the refusal also names TikTok Ads Manager (the ad, Tracking settings, Website events).
     assert.match(r.error.next_action, /^Nothing was sent\./);
     assert.equal(f.writes.length, 0);
     // A catalog ad group's ad is refused as another kind of group, with its own alternative.
@@ -236,7 +237,8 @@ test('the shared helper: impossible first in the order found, one violation rais
 test('a website ad whose ad group holds no pixel is sent once as a declared probe, read back, and a pixel TikTok kept is verified', async () => {
   const f = editsFixture();
   try {
-    // 5100 is in the CLICK ad group 304, which reads no pixel.
+    // 5100 is in ad group 304, which reads no pixel; r25-tracking-gaps item 3: the click goal is proven live (below), so the probe is a landing page view group.
+    f.groups[304].optimization_goal = 'TRAFFIC_LANDING_PAGE_VIEW';
     const p = await f.prepared(pixelEdit('5100', '7001'));
     const pixel = p.data.creative_impact.tracking_pixel;
     assert.equal(pixel.probe, true);
@@ -262,6 +264,7 @@ test('a website ad whose ad group holds no pixel is sent once as a declared prob
 test('a probe whose pixel TikTok keeps as "0" is reported plainly as an API limit with the Ads Manager alternative, is never a success, and is never retried', async () => {
   const f = editsFixture();
   try {
+    f.groups[304].optimization_goal = 'TRAFFIC_LANDING_PAGE_VIEW';
     f.behaviour.pixel = 'dropped';
     const p = await f.prepared(pixelEdit('5100', '7001'));
     assert.equal((await f.execute(p.data.review_id)).success, true);
@@ -284,6 +287,36 @@ test('a probe whose pixel TikTok keeps as "0" is reported plainly as an API limi
   }
 });
 
+test('a click (Traffic) ad group that holds no pixel takes the ad-level pixel as a supported write, verified live on 2026-12-03: no probe, the read-back still decides', async () => {
+  const f = editsFixture();
+  try {
+    // 5100 is in the CLICK ad group 304. TikTok kept the ad-level pixel on a test ad and on three Traffic ads (lead, production f2dac425).
+    const p = await f.prepared(pixelEdit('5100', '7001'));
+    const pixel = p.data.creative_impact.tracking_pixel;
+    assert.equal(pixel.probe, undefined);
+    assert.equal(pixel.verified_live, '2026-12-03');
+    assert.match(pixel.meaning, /verified live on 2026-12-03/);
+    assert.doesNotMatch(pixel.meaning, /experiment/);
+    assert.equal((await f.execute(p.data.review_id)).success, true);
+    const v = await f.verify(p.data.review_id);
+    assert.equal(v.data.status, 'verified', JSON.stringify(v.data.checks));
+    assert.equal(v.data.checks[0].pixel_probe, undefined);
+  } finally {
+    f.store.close();
+  }
+  // The same edit of a landing page view ad group is still the probe, and a conversion ad group's is still refused (fresh ad: this one now holds the pixel).
+  const g = editsFixture();
+  try {
+    g.groups[304].optimization_goal = 'TRAFFIC_LANDING_PAGE_VIEW';
+    assert.equal((await g.prepared(pixelEdit('5100', '7001'))).data.creative_impact.tracking_pixel.probe, true);
+    g.groups[304].optimization_goal = 'CONVERT';
+    assertRefused(await g.prepare(pixelEdit('5100', '7001')), 'INVALID_TIKTOK_SMART_PLUS_AD', {
+      writes: () => g.writes.length,
+    });
+  } finally {
+    g.store.close();
+  }
+});
 test('the probe is judged by the pixel list like any pixel: one TikTok does not return is refused, an unbound one is refused, and the probe never covers an ad group that holds a pixel', async () => {
   const f = editsFixture();
   try {
@@ -292,6 +325,7 @@ test('the probe is judged by the pixel list like any pixel: one TikTok does not 
     assertRefused(unbound, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
     assert.match(unbound.error.message, /unbound/);
     // Ad group 304 now holds a pixel: the same edit is no probe, it is refused.
+    f.groups[304].optimization_goal = 'TRAFFIC_LANDING_PAGE_VIEW';
     f.groups[304].pixel_id = '7001';
     const held = await f.prepare(pixelEdit('5100', '7001'));
     assertRefused(held, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});

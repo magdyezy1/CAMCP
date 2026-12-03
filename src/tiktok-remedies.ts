@@ -38,6 +38,8 @@ export const tiktokRemedies: readonly ProviderRemedy[] = [
       'TIKTOK_PIXEL_CHOICE_REQUIRED',
       'TIKTOK_STORE_CHOICE_REQUIRED',
       'TIKTOK_INSTANT_FORM_CHOICE_REQUIRED',
+      'TIKTOK_APP_CHOICE_REQUIRED',
+      'TIKTOK_APP_ATTRIBUTION_CHOICE_REQUIRED',
     ],
     remedy: {
       category: 'request',

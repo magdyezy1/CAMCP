@@ -122,7 +122,9 @@ const order = (a: unknown, b: unknown) => {
 const maxAds = 30,
   postsPerRead = 20;
 /** The optimization goals of the website ad groups this contract creates ads in (the module comment: r25-field-tiktok, #1). */
-const websiteGoals = ['CONVERT', 'CLICK', 'TRAFFIC_LANDING_PAGE_VIEW'];
+// r25-tracking-gaps item 4: VALUE (value-based optimization) is a qualified ad group goal, and the ad pages name no goal for an ad (create-an-upgraded-smart-ad,
+// read 2026-12-03), so its ads are created like a conversion ad group's.
+const websiteGoals = ['CONVERT', 'CLICK', 'TRAFFIC_LANDING_PAGE_VIEW', 'VALUE'];
 /** A provider token (a promotion type, a goal) as a message may quote it: capitals, digits and underscores only. */
 const token = (v: unknown) => (typeof v === 'string' && /^[A-Z][A-Z0-9_]{0,63}$/.test(v) ? v : undefined);
 /** The post type each ad format uses. */
@@ -144,6 +146,9 @@ const topKeys = [
   // r25-m4b-smartlead (src/tiktok-smart-plus-lead-ads.ts): the destination keys of the lead generation ads other than the Instant Form one.
   'auto_message_list',
   'multi_dest_list',
+  // r25-tracking-gaps item 4 (create-an-upgraded-smart-ad, read 2026-12-03): the app ad's deeplink and its iOS custom product page.
+  'deeplink_list',
+  'custom_product_page_list',
 ];
 const configKeys = [
   'call_to_action_id',
@@ -301,7 +306,9 @@ export function assertTiktokSmartPlusAd(plan: CompiledRequest, body: JsonObject)
   const kind = checkSparkCreatives(body.creative_list, found);
   checkAdTexts(body.ad_text_list, kind, found, true);
   if (body.end_card_list !== undefined) checkEndCards(body.end_card_list, found);
-  // The profile choice is for Spark Ads Push: an ad of posts takes ON only, as before (a read returns it).
+  if (body.deeplink_list !== undefined) collect(found, () => assertDeeplinks(body.deeplink_list));
+  if (body.custom_product_page_list !== undefined)
+    collect(found, () => assertCustomProductPages(body.custom_product_page_list)); // The profile choice is for Spark Ads Push: an ad of posts takes ON only, as before (a read returns it).
   const darkPost = kind === 'pull' ? 'on' : 'any';
   assertLeadAdShape(body, fn => collect(found, fn), invalid);
   // A multiple-destination ad names its destinations in `multi_dest_list` and no other (the ad group decides the rest: the prerequisites).
@@ -339,7 +346,63 @@ export function assertTiktokSmartPlusAd(plan: CompiledRequest, body: JsonObject)
     );
   refuse(found);
 }
-/** Exactly one Instant Form as the destination of a lead generation ad. */
+/**
+ * The deeplink of an ad ("Create an Upgraded Smart+ Ad", slug create-an-upgraded-smart-ad, read 2026-12-03): `deeplink_list` holds 0 to 1 items of
+ * `deeplink` ("the specific location where you want your audience to go if they have your app installed") and `deeplink_type`, required with it:
+ * DEFERRED_DEEPLINK or NORMAL. Its own utm parameters are not qualified.
+ */
+export function assertDeeplinks(list: unknown): void {
+  if (!Array.isArray(list) || list.length !== 1 || !obj(list[0]))
+    invalid('deeplink_list', 'deeplink_list holds exactly one {deeplink, deeplink_type}.');
+  const d = list[0] as JsonObject,
+    extra = Object.keys(d).find(k => !['deeplink', 'deeplink_type'].includes(k));
+  if (extra)
+    invalid(
+      'deeplink_list/' + extra,
+      '"' + extra + '" is outside the qualified deeplink: deeplink and deeplink_type only.',
+    );
+  if (
+    typeof d.deeplink !== 'string' ||
+    !d.deeplink.trim() ||
+    d.deeplink.length > 2048 ||
+    /[\s\u0000-\u001f\u007f]/.test(d.deeplink)
+  )
+    invalid('deeplink_list/deeplink', 'deeplink must be one link of at most 2048 characters without spaces.');
+  if (!['DEFERRED_DEEPLINK', 'NORMAL'].includes(d.deeplink_type))
+    invalid('deeplink_list/deeplink_type', 'deeplink_type is DEFERRED_DEEPLINK or NORMAL, and goes with the deeplink.');
+}
+/**
+ * The custom product page of an iOS app retargeting ad (same page): 0 to 1 items of `custom_product_page_url`, "Format: https://apple.com ... /app/
+ * {app_name}/id{app_id}?ppid={ppid}", at most 512 characters. Whether the ad group is an iOS app of an app retargeting campaign is the state's.
+ */
+export function assertCustomProductPages(list: unknown): void {
+  if (
+    !Array.isArray(list) ||
+    list.length !== 1 ||
+    !obj(list[0]) ||
+    Object.keys(list[0]).some(k => k !== 'custom_product_page_url')
+  )
+    invalid('custom_product_page_list', 'custom_product_page_list holds exactly one {custom_product_page_url}.');
+  const url = (list[0] as JsonObject).custom_product_page_url;
+  let u: URL | undefined;
+  try {
+    u = typeof url === 'string' && url.length <= 512 ? new URL(url) : undefined;
+  } catch {
+    u = undefined;
+  }
+  if (
+    !u ||
+    u.protocol !== 'https:' ||
+    u.hostname !== 'apps.apple.com' ||
+    u.username ||
+    u.password ||
+    !u.searchParams.get('ppid')
+  )
+    invalid(
+      'custom_product_page_list/custom_product_page_url',
+      'custom_product_page_url is an App Store link of at most 512 characters with its ppid: https://apps.apple.com/{region}/app/{app_name}/id{app_id}?ppid={ppid}.',
+    );
+} /** Exactly one Instant Form as the destination of a lead generation ad. */
 export function assertInstantFormPages(pages: unknown): string {
   if (
     !Array.isArray(pages) ||
@@ -820,6 +883,7 @@ export function checkAdConfiguration(
           ![
             'tracking_pixel_id',
             'brand_safety_postbid_partner',
+            'tracking_offline_event_set_ids',
             ...(creating ? ['tracking_message_event_set_id'] : []),
           ].includes(k),
       ))
@@ -834,6 +898,23 @@ export function checkAdConfiguration(
           invalid(
             at + 'tracking_info.tracking_pixel_id',
             'tracking_pixel_id must be the numeric ID of a pixel, or "0" for none.',
+          );
+      });
+      // r25-tracking-gaps item 4: the offline event sets of an app promotion ad (create and update "Upgraded Smart+ Ad", read 2026-12-03:
+      // "Max size: 50", valid only when the campaign is APP_PROMOTION with APP_INSTALL or APP_RETARGETING); whether the ad group is an app one is the state's.
+      collect(found, () => {
+        const sets = t.tracking_offline_event_set_ids;
+        if (
+          sets !== undefined &&
+          (!Array.isArray(sets) ||
+            !sets.length ||
+            sets.length > 50 ||
+            !sets.every(s => numeric(s)) ||
+            new Set(sets).size !== sets.length)
+        )
+          invalid(
+            at + 'tracking_info.tracking_offline_event_set_ids',
+            'tracking_offline_event_set_ids lists 1 to 50 distinct numeric offline event set IDs.',
           );
       });
       collect(found, () => {
@@ -1116,6 +1197,12 @@ export function tiktokSmartPlusAdPrerequisites(plan: CompiledRequest, values: un
       group.catalog_id !== undefined && group.catalog_id !== null && !['', '0'].includes(String(group.catalog_id)),
     website =
       group.promotion_type === 'WEBSITE' && websiteGoals.includes(group.optimization_goal as string) && !catalog,
+    // r25-tracking-gaps item 4: an app promotion ad group (APP_PROMOTION, APP_INSTALL or APP_RETARGETING; "Create an Upgraded Smart+ Ad Group", read 2026-12-03) is
+    // APP_ANDROID or APP_IOS with the goal INSTALL or IN_APP_EVENT. Its ads take the creative fields every Spark Ad takes and no landing page or form.
+    app =
+      ['APP_ANDROID', 'APP_IOS'].includes(group.promotion_type as string) &&
+      ['INSTALL', 'IN_APP_EVENT', 'VALUE'].includes(group.optimization_goal as string) &&
+      !catalog,
     lead =
       group.promotion_type === 'LEAD_GENERATION' &&
       group.promotion_target_type === 'INSTANT_PAGE' &&
@@ -1127,20 +1214,87 @@ export function tiktokSmartPlusAdPrerequisites(plan: CompiledRequest, values: un
       leadDestination !== 'instant_form' &&
       !catalog &&
       tiktokLeadGoals[leadDestination]!.includes(group.optimization_goal as string);
-  if (!website && !lead && !otherLead)
+  if (!website && !lead && !otherLead && !app)
     invalid(
       'adgroup_id',
       'adgroup_id ' +
         b.adgroup_id +
         ' is not an ad group these Spark Ads can be created in. The qualified kinds are a website ad group (WEBSITE) that optimizes for ' +
         websiteGoals.join(', ').replace(/, ([A-Z_]+)$/, ' or $1') +
-        ' and uses no catalog, an Instant Form lead generation ad group (LEAD_GENERATION, INSTANT_PAGE), and the other lead generation destinations (website form, TikTok direct messages, instant messaging apps, phone call and several destinations); this one is ' +
+        ' and uses no catalog, an app promotion ad group (APP_ANDROID or APP_IOS, INSTALL, IN_APP_EVENT or VALUE), an Instant Form lead generation ad group (LEAD_GENERATION, INSTANT_PAGE), and the other lead generation destinations (website form, TikTok direct messages, instant messaging apps, phone call and several destinations); this one is ' +
         (catalog
           ? 'a catalog ad group (its row has a catalog_id), which is not qualified'
           : (token(group.promotion_type) ?? 'of an unknown kind') +
             (token(group.promotion_target_type) ? ' (' + token(group.promotion_target_type) + ')' : '') +
             (token(group.optimization_goal) ? ' with the goal ' + token(group.optimization_goal) : '')) +
         '.',
+    );
+  // A custom product page (create-an-upgraded-smart-ad, read 2026-12-03): "Valid only when ... objective_type is APP_PROMOTION, app_promotion_type
+  // is APP_RETARGETING, is_search_campaign is false; at the ad group level an iOS app is specified". The campaign row is read after the ad group's.
+  // App Search (create-an-upgraded-smart-non-dc-app-search-ads-campaign, read 2026-12-03): an install ad takes no landing page, an iOS ad none either,
+  // and a deeplink is NORMAL only. The campaign row says whether it is a Search campaign, so it is read for an app ad that names any of these.
+  const appCampaignFields = ['custom_product_page_list', 'landing_page_url_list', 'deeplink_list'].some(
+    k => b[k] !== undefined,
+  );
+  if (b.custom_product_page_list !== undefined || (app && appCampaignFields)) {
+    const campaign = data
+      .flatMap(d => (Array.isArray(d.list) ? d.list : []))
+      .find(
+        (r: JsonObject) =>
+          String(r?.campaign_id) === String(group.campaign_id) &&
+          r?.objective_type !== undefined &&
+          !Object.hasOwn(r, 'adgroup_id'),
+      ) as JsonObject | undefined;
+    if (!campaign)
+      throw new MirrorError('STATE_READ_FAILED', 'The campaign of ad group ' + b.adgroup_id + ' was not read.');
+    if (
+      b.custom_product_page_list !== undefined &&
+      (group.promotion_type !== 'APP_IOS' ||
+        campaign.objective_type !== 'APP_PROMOTION' ||
+        campaign.app_promotion_type !== 'APP_RETARGETING' ||
+        campaign.is_search_campaign === true)
+    )
+      invalid(
+        'custom_product_page_list',
+        'A custom product page is valid only for an iOS app ad group (APP_IOS) of an app retargeting campaign that is not a Search campaign; ad group ' +
+          b.adgroup_id +
+          ' is not one.',
+      );
+    if (app && campaign.is_search_campaign === true) {
+      if (
+        b.landing_page_url_list !== undefined &&
+        (group.promotion_type === 'APP_IOS' || campaign.app_promotion_type === 'APP_INSTALL')
+      )
+        invalid(
+          'landing_page_url_list',
+          'Ad group ' +
+            b.adgroup_id +
+            ' is in an app Search campaign: its ads take no landing_page_url_list when the campaign is an install campaign or the app is an iOS app (TikTok documents no landing page for them).',
+        );
+      const type = Array.isArray(b.deeplink_list)
+        ? (b.deeplink_list[0] as JsonObject | undefined)?.deeplink_type
+        : undefined;
+      if (type !== undefined && type !== 'NORMAL')
+        invalid(
+          'deeplink_list/deeplink_type',
+          'Ad group ' +
+            b.adgroup_id +
+            ' is in an app Search campaign: its deeplink_type is NORMAL only (TikTok documents no other).',
+        );
+    }
+  }
+  if (app && b.page_list !== undefined)
+    invalid('page_list', 'Ad group ' + b.adgroup_id + ' is an app promotion ad group; its ads take no Instant Form.');
+  if (
+    !app &&
+    obj((b.ad_configuration as JsonObject).tracking_info) &&
+    ((b.ad_configuration as JsonObject).tracking_info as JsonObject).tracking_offline_event_set_ids !== undefined
+  )
+    invalid(
+      'ad_configuration.tracking_info.tracking_offline_event_set_ids',
+      'Offline event sets are valid only on the ads of app promotion ad groups (APP_INSTALL or APP_RETARGETING); ad group ' +
+        b.adgroup_id +
+        ' is not one.',
     );
   if (website && b.page_list !== undefined)
     invalid(
@@ -1396,7 +1550,14 @@ export function tiktokSmartPlusAdImpact(plan: CompiledRequest, state: unknown[])
       leadAdImpact(b) ??
       (b.page_list !== undefined
         ? {instant_form: (b.page_list as JsonObject[])[0]!.page_id}
-        : {landing_page_url: (b.landing_page_url_list as JsonObject[])[0]!.landing_page_url}),
+        : Array.isArray(b.landing_page_url_list)
+          ? {landing_page_url: (b.landing_page_url_list as JsonObject[])[0]!.landing_page_url}
+          : {
+              app:
+                'The app of ad group ' +
+                b.adgroup_id +
+                ' (no landing page: an app promotion ad opens the app or its store page).',
+            }),
     ...(ac.call_to_action_id !== undefined
       ? {call_to_action_id: ac.call_to_action_id}
       : {call_to_action: leadCtaOnly(b.call_to_action_list) ?? null}),
@@ -1501,6 +1662,15 @@ export function tiktokSmartPlusAdProjection(row: unknown, kind?: AdKind): JsonOb
     out.landing_page_url_list = row.landing_page_url_list
       .map((p: JsonObject) => (obj(p) ? (p.landing_page_url ?? null) : null))
       .sort();
+  // The deeplink and custom product page as the request names them (TikTok's read adds deeplink_utm_params and others, never compared).
+  if (Array.isArray(row.deeplink_list))
+    out.deeplink_list = row.deeplink_list.map((d: JsonObject) =>
+      obj(d) ? {deeplink: d.deeplink ?? null, deeplink_type: d.deeplink_type ?? null} : null,
+    );
+  if (Array.isArray(row.custom_product_page_list))
+    out.custom_product_page_list = row.custom_product_page_list.map((p: JsonObject) =>
+      obj(p) ? {custom_product_page_url: p.custom_product_page_url ?? null} : null,
+    );
   if (Array.isArray(row.page_list))
     out.page_list = row.page_list.map((p: JsonObject) => (obj(p) ? blank(p.page_id) : null)).sort();
   if (obj(row.ad_configuration)) {
@@ -1520,6 +1690,8 @@ export function tiktokSmartPlusAdProjection(row: unknown, kind?: AdKind): JsonOb
     // compared with the one sent whatever its type. The other tracking_info keys of a read are compared only when they were sent.
     if (obj(ac.tracking_info) && ac.tracking_info.tracking_pixel_id !== undefined)
       ac.tracking_info = {...ac.tracking_info, tracking_pixel_id: blank(ac.tracking_info.tracking_pixel_id) ?? '0'};
+    // TikTok's read drops catalog_creative_toggle: false (its default) after an update (observed live on 2026-12-03), so absent and false are one value.
+    if (ac.catalog_creative_toggle === false) delete ac.catalog_creative_toggle;
     out.ad_configuration = ac;
   }
   leadAdProjection(out, row);
@@ -1544,6 +1716,8 @@ export function tiktokSmartPlusAdVerification(plan: CompiledRequest, result: Jso
       ...(b.auto_message_list !== undefined ? {auto_message_list: b.auto_message_list} : {}),
       ...(b.call_to_action_list !== undefined ? {call_to_action_list: b.call_to_action_list} : {}),
       ...(b.multi_dest_list !== undefined ? {multi_dest_list: b.multi_dest_list} : {}),
+      ...(b.deeplink_list !== undefined ? {deeplink_list: b.deeplink_list} : {}),
+      ...(b.custom_product_page_list !== undefined ? {custom_product_page_list: b.custom_product_page_list} : {}),
       ad_configuration: b.ad_configuration,
     },
     kind,
@@ -1567,6 +1741,32 @@ export function tiktokSmartPlusAdVerification(plan: CompiledRequest, result: Jso
   ];
 }
 
+/** The campaign read of a custom product page, after the ad group read that names the campaign. */
+export function tiktokSmartPlusAdFollowUps(
+  plan: CompiledRequest,
+  read: CompiledRequest,
+  data: unknown,
+): CompiledRequest[] {
+  const b = plan.body as JsonObject;
+  if (!tiktokSmartPlusAdKind(plan) || read.path !== '/v1.3/smart_plus/adgroup/get/') return [];
+  const row = (obj(data) && obj(data.data) && Array.isArray(data.data.list) ? data.data.list : []).find(
+    (r: JsonObject) => String(r?.adgroup_id) === b.adgroup_id,
+  ) as JsonObject | undefined;
+  // An app ad that names a landing page or a deeplink needs the campaign too: the app Search rules are its (S2-5).
+  const appNames =
+    ['APP_ANDROID', 'APP_IOS'].includes(row?.promotion_type as string) &&
+    (b.landing_page_url_list !== undefined || b.deeplink_list !== undefined);
+  if (b.custom_product_page_list === undefined && !appNames) return [];
+  if (!row || !/^[1-9][0-9]{0,31}$/.test(String(row.campaign_id))) return [];
+  return [
+    {
+      ...read,
+      path: '/v1.3/smart_plus/campaign/get/',
+      action: 'tiktok_smart_plus_campaign_get',
+      query: {advertiser_id: plan.accountId, filtering: {campaign_ids: [String(row.campaign_id)]}, page_size: 100},
+    },
+  ];
+}
 /** Registers this family with the reviewed write lifecycle (src/reviewed-families.ts). */
 export const tiktokSmartPlusAdFamily: ReviewedFamily = defineFamily({
   name: 'tiktok_smart_plus_ads',
@@ -1584,6 +1784,8 @@ export const tiktokSmartPlusAdFamily: ReviewedFamily = defineFamily({
     ],
   ],
   kind: tiktokSmartPlusAdKind,
+  // The campaign of an ad group that a custom product page is judged against (r25-tracking-gaps item 4).
+  followUps: (plan, read, data) => tiktokSmartPlusAdFollowUps(plan, read, data),
   assert: (plan, gateway) => {
     assertNoMethodOverride(plan);
     gateway();

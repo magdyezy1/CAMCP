@@ -62,6 +62,14 @@ export type TiktokPixelGroupKind = 'instant_form' | 'website' | 'other';
 export function tiktokPixelGroupKind(group: JsonObject): TiktokPixelGroupKind {
   if (group.promotion_type === 'LEAD_GENERATION' && group.promotion_target_type === 'INSTANT_PAGE')
     return 'instant_form';
+  // r25-tracking-gaps item 4 (lead, 2026-12-03): scenario 1 of "Create an Upgraded Smart+ Ad" and "Update an Upgraded Smart+ Ad" (read 2026-12-03,
+  // content_slug create-an-upgraded-smart-ad and update-an-upgraded-smart-ad, v1.3): `tracking_pixel_id` is valid when the campaign is
+  // APP_PROMOTION with app_promotion_type APP_INSTALL or APP_RETARGETING, whose ad groups are APP_ANDROID or APP_IOS ones. They admit an ad-level pixel as the Instant Form does.
+  if (
+    ['APP_ANDROID', 'APP_IOS'].includes(group.promotion_type) &&
+    ['INSTALL', 'IN_APP_EVENT', 'VALUE'].includes(group.optimization_goal)
+  )
+    return 'instant_form';
   // The direct message, instant messaging app and phone call guides list `tracking_pixel_id` (optional) among the ad's tracking, and scenario 2
   // above holds for them (their promotion_target_type is not EXTERNAL_WEBSITE: r25-m4b-smartlead, pages read 2026-11-29). The multiple location
   // guide lists none, so such a group stays `other`.
@@ -117,14 +125,25 @@ export function tiktokRefuseCreatedPixel(kind: TiktokPixelGroupKind, route: Rout
  * whose ad group holds none is the probe again (`tiktokPixelProbe`). An Instant Form ad's pixel is the documented scenario and is not refused
  * here. The refusal is `impossible`, with where it can be done instead.
  */
-export function tiktokRefuseEditedPixel(kind: TiktokPixelGroupKind, route: Route): void {
-  if (kind === 'website')
+export function tiktokRefuseEditedPixel(kind: TiktokPixelGroupKind, route: Route, group?: JsonObject): void {
+  if (kind === 'website') {
+    // r25-tracking-gaps item 3 (lead, 2026-12-03): a pixel AMCP cannot set is refused before sending, and an ad group that holds the pixel
+    // already tracks the ad. TikTok shows the ad-level pixel of such an ad as "0" by design.
+    const own = group?.pixel_id,
+      held = own !== undefined && own !== null && !['', '0'].includes(String(own)) ? tiktokQuotedId(own, '') : '';
     impossibleRule(
       'INVALID_TIKTOK_SMART_PLUS_AD',
       tiktokAdPixelField,
-      'TikTok applies an ad-level pixel only to Instant Form lead ads and app promotion ads: on a website ad it accepts tracking_pixel_id and keeps "0" (checked live on 2026-11-21). A website ad’s pixel is its ad group’s: set pixel_id on a CONVERT ad group. Nothing was sent.',
-      pixelIsTheGroups(route),
+      'TikTok applies an ad-level pixel only to Instant Form lead ads and app promotion ads: on a website ad it accepts tracking_pixel_id and keeps "0" (checked live on 2026-11-21). A website ad’s pixel is its ad group’s: set pixel_id on a CONVERT ad group. ' +
+        (own !== undefined && own !== null && !['', '0'].includes(String(own))
+          ? 'This ad’s ad group already holds ' +
+            (held ? 'pixel ' + held : 'a pixel') +
+            ', and that pixel already tracks the ad; the ad-level "0" is how TikTok shows it. '
+          : '') +
+        'Nothing was sent.',
+      [...pixelIsTheGroups(route), adsManagerPixel],
     );
+  }
   if (kind === 'other') tiktokRefuseUndocumentedGroup();
 }
 export function tiktokRefuseUndocumentedGroup(): never {
@@ -141,19 +160,36 @@ export function tiktokRefuseUndocumentedGroup(): never {
   );
 }
 /**
- * The edit of a website ad's pixel whose ad group holds none (a click or traffic goal) is sent once as a declared experiment (r25-restate-first,
- * item 4, the earlier `websitePixelProbe`): TikTok's pages name no such scenario, and the owner set the pixel of two Traffic ads in Ads Manager.
- * Only a website ad group of no catalog and no pixel of its own; the one with a pixel stays refused, and the read-back decides.
+ * The edit of a website ad's pixel whose ad group holds none (a click or landing page view goal, no catalog): the only website ad whose ad-level pixel
+ * AMCP sends. A website ad whose ad group holds a pixel (CONVERT, VALUE) keeps its refusal: its pixel is the group's (LV-20 (b) of 2026-11-21).
+ * - CLICK (the Traffic objective) is a supported write, verified live on 2026-12-03 (lead; production f2dac425): TikTok kept the ad-level
+ *   `tracking_pixel_id` on a test ad and on three Traffic ads, each read back independently. It is sent like any edit, and the read-back must show it.
+ * - TRAFFIC_LANDING_PAGE_VIEW is unproven, so it stays a declared probe: sent once, and the read-back decides (r25-restate-first, item 4).
+ * (r25-tracking-gaps item 3 refused a CONVERT or VALUE ad group's edit before sending and made the Traffic case a switch; the live result replaced the switch.)
  */
-export function tiktokPixelProbe(group: JsonObject): boolean {
+export function tiktokPixelEditable(group: JsonObject): boolean {
   const pixel = group.pixel_id,
     catalog = group.catalog_id,
     none = (v: unknown) => v === undefined || v === null || ['', '0'].includes(String(v));
-  return tiktokPixelGroupKind(group) === 'website' && none(catalog) && none(pixel);
+  return (
+    tiktokPixelGroupKind(group) === 'website' &&
+    none(catalog) &&
+    none(pixel) &&
+    !['CONVERT', 'VALUE'].includes(group.optimization_goal)
+  );
 }
+/** The one edit that is still an experiment: a landing page view ad group (the click goal is proven, `tiktokPixelEditable`). */
+export const tiktokPixelProbe = (group: JsonObject): boolean =>
+  tiktokPixelEditable(group) && group.optimization_goal !== 'CLICK';
+/** The edit that is a supported write: a click (Traffic) ad group that holds no pixel. */
+export const tiktokPixelVerified = (group: JsonObject): boolean =>
+  tiktokPixelEditable(group) && group.optimization_goal === 'CLICK';
+/** What the review of a supported edit says: where the proof is, and that the read-back must still show the pixel. */
+export const tiktokPixelVerifiedNote =
+  'TikTok keeps an ad-level pixel on a website ad whose ad group is on the click (Traffic) goal and holds no pixel: verified live on 2026-12-03 (a test ad and three Traffic ads, each read back). The read-back must still show this pixel: a read-back of "0" is a mismatch, never a success.';
 /** What the review of a probe says, in AMCP’s words (no provider text): the pages name no such scenario, and the read-back decides. */
 export const tiktokPixelProbeNote =
-  'TikTok’s pages name no scenario for an ad-level pixel on a website ad whose ad group holds no pixel (they name app promotion and Instant Form lead ads only), so this edit is sent once as an experiment. If the read-back shows "0", TikTok did not apply the pixel: that is reported as an API limit with the Ads Manager alternative, and nothing is retried.';
+  'TikTok’s pages name no scenario for an ad-level pixel on a website ad whose ad group holds no pixel (they name app promotion and Instant Form lead ads only), and the click goal was proven live but the landing page view goal was not, so this edit is sent once as an experiment. If the read-back shows "0", TikTok did not apply the pixel: that is reported as an API limit with the Ads Manager alternative, and nothing is retried.';
 /** The read-back of a probe: whether TikTok kept the pixel, and, when it did not, the plain statement and where else it can be done. */
 export function tiktokPixelProbeObserved(pixel: string, actual: unknown): JsonObject {
   const info = obj(actual) && obj(actual.ad_configuration) ? actual.ad_configuration.tracking_info : undefined,
