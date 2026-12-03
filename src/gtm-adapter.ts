@@ -127,9 +127,33 @@ export const gtmHooks: ProviderHooks = Object.freeze({
   wireContract: Object.freeze({routes: Object.freeze({label: 'Google'})}),
 });
 
+/** What the provider derives or the review keeps as a digest: never put back into a PUT. */
+const gtmNotRestated = ['fingerprint', 'tagManagerUrl', 'uniqueTriggerId', 'amcpAuthorizationCodeHash'];
+/**
+ * A PUT of a Tag Manager resource replaces the whole resource (its update methods take a full Tag, Trigger, Variable and so on, and read, change and send the whole
+ * back: https://developers.google.com/tag-platform/tag-manager/api/v2/reference/accounts/containers/workspaces/tags/update and
+ * https://developers.google.com/tag-platform/tag-manager/api/v2/devguide, read 2026-12-03; the pages do not say it in words). So the PUT that is sent holds every field of the
+ * review's live read that the caller left out, verbatim, beside the read's fingerprint, which `gtmConcurrency` sends (r25-update-shapes, the restate
+ * rule of r25-restate-verbatim). A field the read does not return is never invented, and what the caller named stays as sent. The review's state keeps
+ * a trigger list in one order and an authorization code as a digest, so neither is a fill.
+ */
+function restateGtmPut(plan: CompiledRequest, state: unknown[]): void {
+  const read = object(state[0]),
+    resource = plan.path.replace(/^\/tagmanager\/v2\//, '');
+  if (plan.method !== 'PUT' || !plan.body || typeof plan.body !== 'object' || Array.isArray(plan.body)) return;
+  if (read.path !== resource) return;
+  const given = plan.body as JsonObject,
+    fill = Object.entries(read).filter(
+      ([k, v]) => v !== undefined && !Object.hasOwn(given, k) && !gtmNotRestated.includes(k),
+    );
+  if (!fill.length) return;
+  plan.body = {...Object.fromEntries(fill), ...given};
+  plan.readRestated = true;
+}
 // Writes and campaigns (wave 4c): moved verbatim from WriteReviewService.prepareReview (src/write-review.ts).
 /** A route that takes the workspace fingerprint takes the state read's, refusing a stale one the caller supplied. */
 function gtmConcurrency(plan: CompiledRequest, state: unknown[], routes: readonly VendorRoute[]): void {
+  restateGtmPut(plan, state);
   const route = routes.find(
       r => r.gateway === plan.gateway && r.operation + (r.action ? '/' + r.action : '') === plan.action,
     ),

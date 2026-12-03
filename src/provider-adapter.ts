@@ -914,6 +914,8 @@ export interface DelegatedHooks {
    */
   readonly bodySchema?: {
     applies(route: VendorRoute): boolean;
+    /** Schemas whose `required` lists a route leaves unchecked because its review restates the left-out fields from its live read (Criteo's campaign PUT). */
+    relaxRequired?(route: VendorRoute): readonly string[];
     readonly refusal: string;
     report?(action: string, body: JsonObject): void;
   };

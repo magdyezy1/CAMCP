@@ -385,16 +385,9 @@ test('campaign routes, complete PUT fields and scopes agree with the pinned nati
   assert.equal(spec.components.schemas.CampaignAttributesV202301.properties.budget.type, 'number');
 });
 test('PUT refuses missing limits and unqualified fields before any provider request', async () => {
+  // r25-update-shapes: a field the PUT leaves out is restated from the live read (the test below), so the three "delete" cases that stood here are
+  // no longer refusals; a field that is named and wrong is, as before.
   const changes: Array<(a: JsonObject) => void> = [
-    a => {
-      delete a.budget;
-    },
-    a => {
-      delete a.dailyPacing;
-    },
-    a => {
-      delete a.companyName;
-    },
     a => {
       a.budget = null;
     },
@@ -459,6 +452,43 @@ test('PUT refuses missing limits and unqualified fields before any provider requ
     } finally {
       f.store.close();
     }
+  }
+});
+// r25-update-shapes: Criteo's PUT treats an omitted field as null (https://developers.criteo.com/retail-media/docs/campaigns-endpoints, read 2026-12-03),
+// so the review puts every field the caller left out back at the value of its live read, and sends the complete PUT.
+test('a PUT that names only what it changes is sent complete, every other field at the live read’s value, and read back', async () => {
+  for (const plain of [false, true]) {
+    const f = fixture();
+    try {
+      await f.discover();
+      const n = native('update', {budget: 2000} as JsonObject);
+      if (plain) n.arguments.payload = {budget: 2000};
+      const p = await f.service.call('amcp_write', {action: 'prepare', gateway, arguments: n}, actor);
+      assert.equal(p.success, true, JSON.stringify(p).slice(0, 700));
+      assert.equal(f.data.writes, 0);
+      assert.equal((await f.execute(p)).success, true);
+      const put = f.calls.find(c => c.method === 'PUT')!.body.data.attributes;
+      assert.deepEqual(put, {...attributes(), budget: 2000});
+      assert.equal((await f.verify(p)).data.status, 'verified');
+    } finally {
+      f.store.close();
+    }
+  }
+});
+test('a restated PUT never invents a field and still refuses a named one that is wrong', async () => {
+  const f = fixture();
+  try {
+    await f.discover();
+    // A named field that is wrong is refused whatever the read holds.
+    for (const bad of [{budget: null}, {dailyPacing: 0}, {startDate: '2030-09-01T00:00:00Z'}, {status: 'active'}]) {
+      assertRefused(await f.prepare('update', bad as JsonObject), ['CRITEO_CAMPAIGN_INVALID', 'INVALID_VENDOR_BODY']);
+    }
+    // A read that lacks a writable field cannot be restated: the review is refused, nothing is guessed.
+    delete f.data.campaign.attributes.dailyPacing;
+    assertRefused(await f.prepare('update', {budget: 2000} as JsonObject), 'CRITEO_CAMPAIGN_STATE_UNVERIFIED');
+    assert.equal(f.data.writes, 0);
+  } finally {
+    f.store.close();
   }
 });
 test('creation refuses preferred campaigns, guessed balances, wrong resource IDs and request overrides', async () => {

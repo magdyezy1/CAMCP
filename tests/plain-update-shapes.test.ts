@@ -213,6 +213,67 @@ test('Reddit takes the fields of a PATCH as its data envelope, and Business Prof
   assert.equal(location({websiteUri: 'https://shop.example'}, {updateMask: 'labels'}).query.updateMask, 'labels');
 });
 
+test('Business Profile names the fields of every PATCH family in its updateMask, a lodging by leaf; a written mask and the attribute mask stay', () => {
+  const call = (operation: string, action: string, args: JsonObject, payload: unknown, query?: JsonObject) =>
+    delegated.compile('google_business_native_action', {
+      operation,
+      arguments: {action, ...args, payload, ...(query ? {query} : {})},
+    });
+  // Its updateMask is "a comma-separated list of fully qualified names of fields"
+  // (https://developers.google.com/my-business/reference/businessinformation/rest/v1/locations/patch, read 2026-12-03).
+  assert.equal(
+    call('gmb_account_ops', 'PATCH_ACCOUNT_ADMIN', {name: 'accounts/1/admins/2'}, {role: 'MANAGER'}).query.updateMask,
+    'role',
+  );
+  assert.equal(
+    call(
+      'gmb_notification_ops',
+      'UPDATE_NOTIFICATION_SETTING',
+      {name: 'accounts/1/notificationSetting'},
+      {pubsubTopic: 'projects/p/topics/t', notificationTypes: ['GOOGLE_UPDATE']},
+    ).query.updateMask,
+    'pubsubTopic,notificationTypes',
+  );
+  assert.equal(
+    call(
+      'gmb_lodging_ops',
+      'UPDATE_LODGING',
+      {name: 'locations/456/lodging'},
+      {services: {wifi: {x: 1}}, name: 'locations/456/lodging'},
+    ).query.updateMask,
+    'services.wifi.x',
+  );
+  assert.equal(
+    call(
+      'gmb_account_ops',
+      'PATCH_ACCOUNT_ADMIN',
+      {name: 'accounts/1/admins/2'},
+      {role: 'MANAGER'},
+      {updateMask: 'role'},
+    ).query.updateMask,
+    'role',
+  );
+});
+
+test('Apple and Microsoft updates are already the plain form: only the fields given are sent, and nothing is added', () => {
+  // Apple's PUT is partial ("partial updates for most PUT calls", https://developer.apple.com/documentation/apple_ads/using-apple-search-ads-api-functionality,
+  // as its search summary read 2026-12-03; the page itself did not render for a fetch), and AMCP already accepts `{name}` alone (tests/measurement-writes.test.ts).
+  const apple = compiler.compile(
+    'apple_ads_native_action',
+    {action: 'apple_ads_v1_campaign_update', account_id: '77', path_params: {id: '5'}, payload: {name: 'Updated'}},
+    options,
+  );
+  assert.deepEqual(apple.body, {name: 'Updated'});
+  // Microsoft: "If no value is set for the update, this setting is not changed" and "" clears a tracking template
+  // (https://learn.microsoft.com/en-us/advertising/campaign-management-service/campaign?view=bingads-13, read 2026-12-03).
+  const microsoft = compiler.compile(
+    'microsoft_ads_native_action',
+    {action: 'UpdateCampaigns', account_id: '123', payload: {Campaigns: [{Id: '100', TrackingUrlTemplate: ''}]}},
+    options,
+  );
+  assert.deepEqual((microsoft.body as JsonObject).Campaigns, [{Id: '100', TrackingUrlTemplate: ''}]);
+});
+
 test('the helpers refuse what no native form could carry', () => {
   assert.deepEqual(maskPaths({a: {b: 1, c: {d: null}}, e: [1]}, true), ['a.b', 'a.c.d', 'e']);
   assert.deepEqual(maskPaths({a: {b: 1}}, false), ['a']);

@@ -28,23 +28,32 @@ import type {VendorRoute} from './delegated-native.js';
  * location and lodging reads need an explicit read mask; a request inside the account may be scoped by a location,
  * and the place-action type metadata by exactly one account or one location, the location given as its filter.
  */
+const businessTopLevelMasks = [
+  'gmb_location_ops/PATCH_LOCATION',
+  'gmb_account_ops/PATCH_ACCOUNT',
+  'gmb_account_ops/PATCH_ACCOUNT_ADMIN',
+  'gmb_account_ops/PATCH_LOCATION_ADMIN',
+  'gmb_notification_ops/UPDATE_NOTIFICATION_SETTING',
+  'gmb_engagement_ops/PATCH_PLACE_ACTION_LINK',
+];
 const businessDelegated: DelegatedHooks = Object.freeze({
-  // A location or lodging edit sent as the fields it changes names them in its updateMask (r25-update-shapes). A location's contract names top-level
-  // fields (each is replaced whole: src/google-business-location-edits.ts); a lodging's names dotted leaf paths (src/google-business-lodging.ts).
-  // A mask the caller named is never replaced.
+  // An edit sent as the fields it changes names them in its updateMask, "a comma-separated list of fully qualified names of fields"
+  // (https://developers.google.com/my-business/reference/businessinformation/rest/v1/locations/patch, read 2026-12-03; r25-update-shapes). The
+  // lodging contract names dotted leaf paths (src/google-business-lodging.ts); every other PATCH of its families names top-level fields, each replaced whole
+  // (location edits, account rename, admin role, notification settings, place action links). A mask the caller named is never replaced. The attribute
+  // update takes an `attributeMask` of attribute names, not a field mask, so it is not here.
   plainUpdate(route: VendorRoute, body: JsonObject, given: JsonObject) {
-    const kind = route.operation + '/' + route.action;
+    const kind = route.operation + '/' + route.action,
+      deep = kind === 'gmb_lodging_ops/UPDATE_LODGING';
     if (
       route.method !== 'PATCH' ||
-      !['gmb_location_ops/PATCH_LOCATION', 'gmb_lodging_ops/UPDATE_LODGING'].includes(kind) ||
+      !(deep || businessTopLevelMasks.includes(kind)) ||
       Object.keys(given).some(k => k.replaceAll('_', '').toLowerCase() === 'updatemask') ||
       !fieldsObject(body)
     )
       return undefined;
     const fields = Object.fromEntries(Object.entries(body).filter(([k]) => k !== 'name'));
-    return Object.keys(fields).length
-      ? {query: {updateMask: maskPaths(fields, kind === 'gmb_lodging_ops/UPDATE_LODGING').join(',')}}
-      : undefined;
+    return Object.keys(fields).length ? {query: {updateMask: maskPaths(fields, deep).join(',')}} : undefined;
   },
   // These discovery query descriptions and current provider docs require an explicit field selection.
   // Discovery omits the required flag; do not default to all fields or change other routes.

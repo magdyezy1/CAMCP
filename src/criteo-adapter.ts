@@ -7,14 +7,30 @@ import {criteoPrefix, criteoRoute} from './criteo-version.js';
 // Wave 4c round 6 (w4c-arc6-versions): the version it sends and its guides.
 import {criteoApiVersion, criteoDocs} from './criteo-version.js';
 import {noPreviewRoute} from './ad-preview-kit.js';
+import {fieldsObject} from './plain-update.js';
 
 /**
  * Wave 4c (transport and catalog): Criteo's part of the delegated compiler (src/delegated-native.ts). The bodies of its
  * routes with documented responses are checked against the pinned campaign schemas.
  */
 const criteoDelegated: DelegatedHooks = Object.freeze({
+  // A campaign update sent as the fields it changes is the native `{data: {id, type, attributes}}` body (r25-update-shapes); the review then puts the
+  // fields it left out back from the live read (src/criteo-campaign-writes.ts). A body that holds `data` is the caller's own.
+  plainUpdate(route: VendorRoute, body: JsonObject, given: JsonObject) {
+    const id = given.campaignId ?? given.campaign_id;
+    return route.operation === 'criteo_campaign_ops' &&
+      route.action === 'UPDATE_CAMPAIGN_BY_CAMPAIGN_ID' &&
+      fieldsObject(body) &&
+      !Object.hasOwn(body, 'data') &&
+      (typeof id === 'string' || typeof id === 'number')
+      ? {body: {data: {id: String(id), type: 'Campaign', attributes: body}}}
+      : undefined;
+  },
   bodySchema: Object.freeze({
     applies: (route: VendorRoute) => !!route.responseSchemas,
+    // The campaign PUT may name only what it changes: the review restates the rest (src/criteo-campaign-writes.ts).
+    relaxRequired: (route: VendorRoute) =>
+      route.action === 'UPDATE_CAMPAIGN_BY_CAMPAIGN_ID' ? ['EditableCampaignAttributesV202301'] : [],
     refusal: 'Request body does not satisfy the pinned Criteo campaign schema.',
   }),
 });

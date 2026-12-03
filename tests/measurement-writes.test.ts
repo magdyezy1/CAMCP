@@ -550,6 +550,58 @@ test('Tag Manager snapshots include workspace contents or live version and nativ
     g.store.close();
   }
 });
+// r25-update-shapes: a Tag Manager PUT is the whole resource (its update takes a full Tag, read, changed and sent whole:
+// https://developers.google.com/tag-platform/tag-manager/api/v2/devguide, read 2026-12-03), so the review puts every field of its live read that the
+// caller left out back verbatim, sends the read's fingerprint, never invents a field the read lacks and never restates what the provider derives.
+test('a Tag Manager PUT that names only what it changes is sent whole from the live read, with its fingerprint', async () => {
+  const s = gtm('UPDATE_TAG'),
+    path = Object.keys(s.reads)[0]!;
+  s.reads[path] = {
+    ...(s.reads[path] as JsonObject),
+    type: 'html',
+    notes: 'kept',
+    parameter: [{type: 'template', key: 'html', value: '<b>x</b>'}],
+    firingTriggerId: ['2'],
+    tagManagerUrl: 'https://tagmanager.example/derived',
+  };
+  const f = fixture(s);
+  try {
+    const r = await prepare(f, s);
+    assert.equal(r.success, true, JSON.stringify(r).slice(0, 600));
+    assert.equal((await execute(f, r.data)).success, true);
+    const put = f.calls.find(c => c.method === 'PUT')!;
+    assert.deepEqual(put.body, {
+      path: path.replace('/tagmanager/v2/', ''),
+      name: 'Synthetic',
+      type: 'html',
+      notes: 'kept',
+      parameter: [{type: 'template', key: 'html', value: '<b>x</b>'}],
+      firingTriggerId: ['2'],
+    });
+    assert.equal(put.url.searchParams.get('fingerprint'), 'before');
+    // What the caller names is sent as named, and a field the read lacks is not invented.
+    const named = {
+        ...s,
+        input: {
+          ...s.input,
+          arguments: {...(s.input.arguments as JsonObject), payload: {name: 'Renamed', notes: 'mine'}},
+        },
+      },
+      g = fixture(named);
+    try {
+      assert.equal((await execute(g, (await prepare(g, named)).data)).success, true);
+      const body = g.calls.find(c => c.method === 'PUT')!.body!;
+      assert.equal(body.name, 'Renamed');
+      assert.equal(body.notes, 'mine');
+      assert.equal(body.type, 'html');
+      assert.equal(Object.hasOwn(body, 'blockingTriggerId'), false);
+    } finally {
+      g.store.close();
+    }
+  } finally {
+    f.store.close();
+  }
+});
 test('provider scope revocation and direct delegated requests cannot bypass mutation reviews', async () => {
   for (const s of [ga(), gtm('CREATE_TAG'), sc(), ap()]) {
     const f = fixture(s);
