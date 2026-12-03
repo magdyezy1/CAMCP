@@ -1197,6 +1197,11 @@ test('Smart+ app ad group review: the campaign type, the advertiser’s app list
     () => impact(groupPlan(appGroup({app_attribution_source: 'SAN', app_data_source: 'MMP'})), campaign(), apps()),
     e => assertRefused(e, 'INVALID_TIKTOK_SMART_PLUS_ADGROUP'),
   );
+  assert.throws(
+    () =>
+      impact(groupPlan(appGroup({app_attribution_source: 'MMP', app_data_source: 'EVENT_SDK'})), campaign(), apps()),
+    e => assertRefused(e, 'INVALID_TIKTOK_SMART_PLUS_ADGROUP'),
+  );
   assert.ok(
     tiktokSmartPlusAdgroupReads(plan).some(r => r.path === '/v1.3/tool/available/attribution_source/'),
     'the review reads the list',
