@@ -13,11 +13,26 @@ import type {CompiledRequest, JsonObject} from './types.js';
  * impact is the segment module's.
  */
 const object = (v: unknown): v is JsonObject => !!v && typeof v === 'object' && !Array.isArray(v);
-/** PUT resets omitted configuration. Never silently merge live state into the
- * frozen request or treat a sparse update as a complete replacement. */
-function assertSnapchatReplacement(plan: CompiledRequest, state: unknown[]) {
+/**
+ * PUT resets omitted configuration, so the PUT that is sent is complete: every field of the creative's live read that the caller left out is put
+ * back at its read value, nested objects included (r25-restate-verbatim, theme A; owner 2026-12-02), and the review shows what differs from the
+ * read. Only what the read returned is filled, never a guess. The body is replaced, not changed, so the caller's arguments stay as sent. The
+ * creative's ID must be named; its account and type are the read's.
+ */
+function restateSnapchatReplacement(plan: CompiledRequest, state: unknown[]) {
   const rows = (plan.body as JsonObject).creatives as JsonObject[];
-  for (const row of rows) {
+  const complete = (old: JsonObject, next: JsonObject, top: boolean): JsonObject => {
+    const out: JsonObject = {...next};
+    for (const [key, value] of Object.entries(old)) {
+      // A creative's creation time never changes, and its update time, media packaging and review are Snapchat's own
+      // telemetry (its review table): a complete PUT need not carry them.
+      if (top && (key === 'created_at' || isReviewVolatile(snapchatReviewVolatile, key))) continue;
+      if (!Object.hasOwn(next, key)) out[key] = structuredClone(value);
+      else if (object(value) && object(next[key])) out[key] = complete(value, next[key] as JsonObject, false);
+    }
+    return out;
+  };
+  const filled = rows.map(row => {
     const before = state
       .flatMap(s => (object(s) ? (s.creatives ?? []) : []))
       .map(r => r.creative)
@@ -28,42 +43,32 @@ function assertSnapchatReplacement(plan: CompiledRequest, state: unknown[]) {
         'The creative replacement requires its exact selected-account state.',
       );
     for (const field of ['id', 'ad_account_id', 'type'])
-      if (row[field] !== before[field] || row[field] === undefined)
+      if ((row[field] !== undefined && row[field] !== before[field]) || (field === 'id' && row.id === undefined))
         throw new MirrorError(
           'INVALID_CREATIVE_REPLACEMENT',
-          'Preserve the exact creative ID, account and immutable type.',
+          'Name the exact creative ID; its account and immutable type are the live read’s.',
           {field},
         );
     for (const field of ['skippable', 'collection_properties'])
       if (Object.hasOwn(row, field) && stable(row[field]) !== stable(before[field]))
         throw new MirrorError('INVALID_CREATIVE_REPLACEMENT', 'This creative field is immutable.', {field});
-    const missing: string[] = [];
-    const check = (old: JsonObject, next: JsonObject, path: string) => {
-      for (const [key, value] of Object.entries(old)) {
-        // A creative's creation time never changes, and its update time, media packaging and review are Snapchat's own
-        // telemetry (its review table): a complete PUT need not carry them.
-        if (!path && (key === 'created_at' || isReviewVolatile(snapchatReviewVolatile, key))) continue;
-        if (!Object.hasOwn(next, key)) {
-          missing.push(path + '/' + key);
-          continue;
-        }
-        if (object(value) && object(next[key])) check(value, next[key], path + '/' + key);
-      }
-    };
-    check(before, row, '');
-    if (missing.length)
-      throw new MirrorError(
-        'INCOMPLETE_CREATIVE_REPLACEMENT',
-        'Snapchat PUT can reset omitted fields; review a complete creative replacement or use the qualified PATCH route.',
+    return complete(before, row, true);
+  });
+  plan.body = {...(plan.body as JsonObject), creatives: filled};
+  // What each creative keeps and what it changes, for the review: a field equal to the read is `unchanged`, whoever named it.
+  return Object.fromEntries(
+    filled.map((row, i) => {
+      const before = state.flatMap(s => (object(s) ? (s.creatives ?? []) : [])).map(r => r.creative).find(r => r?.id === rows[i]!.id);
+      const keys = Object.keys(row);
+      return [
+        String(row.id),
         {
-          creative_id: row.id,
-          missing_fields: missing,
-          source: 'https://developers.snap.com/marketing-api/Ads-API/creatives',
-          next_action:
-            'Read the exact creative, preserve its intended configuration explicitly, remove provider-only status metadata, and prepare a new review. Optional removal must be explicit or use PATCH.',
+          unchanged: keys.filter(f => stable(row[f] ?? null) === stable(before?.[f] ?? null)),
+          changed: keys.filter(f => stable(row[f] ?? null) !== stable(before?.[f] ?? null)),
         },
-      );
-  }
+      ];
+    }),
+  );
 }
 /**
  * The money a campaign PUT clears by leaving it out (its adapter's `writes.omittedMoney`, r25-mf-caps). PUT /v1/adaccounts/{id}/campaigns
@@ -88,15 +93,51 @@ export function snapchatOmittedMoney(plan: CompiledRequest, state: unknown): str
       .map(field => '/body/campaigns/' + i + '/' + field);
   });
 }
+/**
+ * A campaign PUT's two money caps put back at their read values when the request leaves them out (r25-restate-verbatim, theme A): the review
+ * then shows no cleared cap, and the cap the campaign holds is the one that is sent. Only a cap the held record returns is filled; the rest of a
+ * campaign record is not (the family does not read the whole record, so no list of the fields a PUT takes is known: left, with its reason, in the
+ * package's report). The body is replaced, not changed.
+ */
+function restateCampaignCaps(plan: CompiledRequest, state: unknown[]): void {
+  if (!object(plan.body) || !Array.isArray(plan.body.campaigns)) return;
+  const held = state
+    .flatMap(s => (object(s) && Array.isArray(s.campaigns) ? s.campaigns : []))
+    .map(wrapped => (object(wrapped) && object(wrapped.campaign) ? wrapped.campaign : wrapped));
+  plan.body = {
+    ...plan.body,
+    campaigns: plan.body.campaigns.map((row: unknown) => {
+      const current = object(row) ? held.find(c => object(c) && c.id === row.id) : undefined;
+      if (!object(row) || !object(current)) return row;
+      return {
+        ...Object.fromEntries(
+          campaignCaps
+            .filter(f => !Object.hasOwn(row, f) && current[f] !== undefined && current[f] !== null)
+            .map(f => [f, current[f]]),
+        ),
+        ...row,
+      };
+    }),
+  };
+}
 /** The impact of a Snapchat creative edit or segment replacement, or undefined for another Snapchat write. */
 export function snapchatWriteImpact(plan: CompiledRequest, state: unknown[]): JsonObject | undefined {
+  if (plan.method === 'PUT' && /^\/v1\/adaccounts\/[^/]+\/campaigns$/.test(plan.path))
+    restateCampaignCaps(plan, state);
   if (['PUT', 'PATCH'].includes(plan.method) && /\/creatives(?:\/[^/]+)?$/.test(plan.path)) {
-    if (plan.method === 'PUT') assertSnapchatReplacement(plan, state);
+    const restated = plan.method === 'PUT' ? restateSnapchatReplacement(plan, state) : undefined;
     const rows = (plan.body as JsonObject)?.creatives;
     return {
       provider: 'snapchat',
       effect:
-        'All ads referencing an edited creative use the changed creative. Reviewable creative edits can pause delivery during provider re-review. PUT requires a complete replacement; omitted fields can reset to defaults.',
+        'All ads referencing an edited creative use the changed creative. Reviewable creative edits can pause delivery during provider re-review. A PUT is complete: every field the request left out is restated from the live read, and omitted fields are never left to reset.',
+      ...(restated
+        ? {
+            fields: restated,
+            fields_meaning:
+              'Fields under unchanged are the creative’s own, at the values its live read returned; those under changed differ from it.',
+          }
+        : {}),
       affected_creative_ids: Array.isArray(rows) ? rows.map(r => r.id) : [plan.path.split('/').at(-1)],
       affected_ad_ids: null,
       enumeration: 'not_available_in_this_contract',

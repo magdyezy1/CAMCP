@@ -141,15 +141,10 @@ function validate(kind: Kind, a: JsonObject): void {
       ? ['name', 'startDate', 'endDate', 'pacing', 'page', 'targetRetailerId', 'budget']
       : criteoPreferredFields;
   const missing = required.filter(k => !Object.hasOwn(a, k));
-  if (missing.length)
-    invalid(
-      'Missing: ' +
-        missing.join(', ') +
-        '.' +
-        (kind === 'update'
-          ? ' The PUT replaces the whole line item, so send every writable field, with null for no frequency cap or creative.'
-          : ''),
-    );
+  // r25-restate-verbatim (theme A): an update's missing fields are restated from the line item's live read in the prerequisites, which then run this
+  // whole validation on the complete record; only a create has to name its fields.
+  if (missing.length && kind === 'update') return;
+  if (missing.length) invalid('Missing: ' + missing.join(', ') + '.');
   if (
     typeof a.name !== 'string' ||
     !a.name.trim() ||
@@ -455,6 +450,34 @@ export function criteoPreferredPrerequisites(p: CompiledRequest, states: unknown
   if (!kind) return;
   const s = states[0];
   if (!obj(s) || !obj(s.campaign)) unverified('Missing verified preferred line item state.');
+  // The PUT replaces the whole line item, so the one that is sent is complete: what the update leaves out is put back at the value the live read
+  // holds (null stays null: how the read shows no frequency cap or creative), and the whole record is then validated. The body is replaced, not
+  // changed, before the review is fingerprinted; a stored plan holds it already. A status Criteo derives (scheduled, ended) is restated as active,
+  // as the review compares it; one that is neither is not restated, and the caller names the status it wants.
+  if (kind === 'update' && obj(s.line)) {
+    const line = s.line,
+      given = attributes(p),
+      status = running.includes(String(line.status)) ? 'active' : line.status === 'paused' ? 'paused' : undefined,
+      page = obj(line.page)
+        ? Object.fromEntries(Object.entries(line.page).filter(([, v]) => v !== null && v !== undefined))
+        : undefined,
+      held: JsonObject = {
+        ...(typeof line.name === 'string' ? {name: line.name} : {}),
+        ...(typeof line.startDate === 'string' ? {startDate: line.startDate} : {}),
+        ...(typeof line.endDate === 'string' ? {endDate: line.endDate} : {}),
+        ...(status ? {status} : {}),
+        ...(typeof line.budget === 'number' ? {budget: line.budget} : {}),
+        ...(typeof line.pacing === 'string' ? {pacing: line.pacing} : {}),
+        capping: line.capping ?? null,
+        creativeId: line.creativeId ?? null,
+        ...(page ? {page} : {}),
+      },
+      filled = {...Object.fromEntries(Object.entries(held).filter(([k]) => !Object.hasOwn(given, k))), ...given};
+    if (Object.keys(filled).length !== Object.keys(given).length) {
+      p.body = {...(p.body as JsonObject), data: {...(p.body as JsonObject).data, attributes: filled}};
+      validate('update', filled);
+    }
+  }
   const campaign = s.campaign as JsonObject,
     a = attributes(p);
   if (campaign.type !== 'preferred')
@@ -532,12 +555,15 @@ export function criteoPreferredPolicyAmounts(plan: CompiledRequest, before: unkn
     line =
       kind === 'update' && Array.isArray(before) && obj(before[0]) && obj(before[0].line) ? before[0].line : undefined,
     path = '/data/attributes/budget';
+  // An update that leaves the budget out has it restated from the live read (r25-restate-verbatim): until the review has read it there is nothing to measure.
+  const budget = typeof a.budget === 'number' ? a.budget : typeof line?.budget === 'number' ? line.budget : undefined;
+  if (budget === undefined) return;
   return {
     creating: kind === 'create',
-    amounts: [{path, key: 'budget', amount: a.budget as number}],
+    amounts: [{path, key: 'budget', amount: budget}],
     old:
       kind === 'update'
-        ? [{path, key: 'budget', amount: typeof line?.budget === 'number' ? line.budget : (a.budget as number)}]
+        ? [{path, key: 'budget', amount: typeof line?.budget === 'number' ? line.budget : budget}]
         : [],
   };
 }

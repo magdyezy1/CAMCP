@@ -259,12 +259,17 @@ const keyed = (step: JsonObject) =>
   keyedActions.includes(step.arguments.action) &&
   obj(step.arguments.payload);
 /**
- * A recipe's step as a saved plan with this ID holds it: a Smart+ campaign or ad group create whose request_id is the placeholder gets the
- * key of this plan and step; every other step, and a step that already has a key of its own, is returned as it is. Pure (the adapter's
- * `campaign.bindToPlan`).
+ * A step as a saved plan with this ID holds it: a Smart+ campaign or ad group create whose request_id is the placeholder, or that names none (an
+ * explicit amcp_campaign step: r25-restate-verbatim, finding 3; owner 2026-12-01: never make users type what AMCP can make), gets the key of this
+ * plan and step; every other step, and a step that already has a key of its own (a caller's value is kept), is returned as it is. Pure (the
+ * adapter's `campaign.bindToPlan`).
  */
 export function tiktokBindToPlan(step: JsonObject, planId: string): JsonObject {
-  if (!keyed(step) || step.arguments.payload.request_id !== tiktokRequestIdPlaceholder) return step;
+  if (
+    !keyed(step) ||
+    (step.arguments.payload.request_id !== tiktokRequestIdPlaceholder && step.arguments.payload.request_id !== undefined)
+  )
+    return step;
   return {
     ...step,
     arguments: {

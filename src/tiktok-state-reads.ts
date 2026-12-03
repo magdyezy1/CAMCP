@@ -104,21 +104,8 @@ function adUpdateIds(body: JsonObject, listed: unknown): unknown {
   const nested = creativeAdIds(body);
   if (!nested) return listed;
   if (listed === undefined) {
-    // The fields first: adding the flag would not help a body that changes one of the others.
-    const offending = (body.creatives as unknown[]).flatMap((c, i) =>
-      Object.keys(obj(c) ? c : {})
-        .filter(k => k !== 'ad_id' && !incrementalFields.includes(k))
-        .map(k => 'creatives[' + i + '].' + k),
-    );
-    if (offending.length)
-      throw new MirrorError(
-        'INVALID_ARGUMENT',
-        '{fields} cannot be changed in TikTok’s own shape: its incremental update (patch_update: true) keeps a field a creative leaves out only for ad_name, identity_id, identity_type, identity_authorized_bc_id, video_id, image_ids, music_id, tiktok_item_id, ad_text and ad_texts, and TikTok may overwrite every other field left out as null. AMCP does not restate fields for you, and does not check that a restatement is complete: change any other field in the earlier shape, a top-level ad_ids or ad_id beside creatives that restate every field of each ad. AMCP sends that body as written, shows in the review the fields its creatives leave out, and its result can be read back only as inconclusive, so read the ad again after the update. Nothing was sent.',
-        {field: offending[0], fields: offending, allowed: incrementalFields},
-        400,
-        false,
-        {fields: offending.slice(0, 5).join(', ') + (offending.length > 5 ? ' …' : '')},
-      );
+    // r25-restate-verbatim (theme A): a field outside the ten that an incremental update keeps is no longer refused here. The review restates every
+    // other creative field the ad holds from its live read (`tiktokAdUpdateImpact`), so the creative that is sent is whole.
     // The request's own keys, and no other (the lead's review S3-4): a key beside the creatives would be sent as written, and nothing here
     // restates or checks it. The earlier shape, which lists its ads at the top level, is not held to them (Q17).
     const stray = Object.keys(body).filter(k => !nativeKeys.includes(k));
@@ -250,7 +237,9 @@ export function tiktokAdUpdateImpact(plan: CompiledRequest, state: unknown[]): J
     listed = Array.isArray(body.ad_ids) ? body.ad_ids : body.ad_id ? [body.ad_id] : [],
     incremental = body.patch_update === true,
     rows = adRows(state),
-    omitted: JsonObject[] = [];
+    omitted: JsonObject[] = [],
+    // r25-restate-verbatim (theme A): the creatives as sent, each with the fields its ad holds restated at their read values.
+    filled: unknown[] = [...creatives];
   creatives.forEach((creative: unknown, i: number) => {
     if (!obj(creative)) return;
     const named = creative.ad_id ?? (listed.length === creatives.length ? listed[i] : undefined),
@@ -262,17 +251,22 @@ export function tiktokAdUpdateImpact(plan: CompiledRequest, state: unknown[]): J
     const fields = tiktokCreativeFields.filter(
       k => !Object.hasOwn(creative, k) && held(row[k]) && !(incremental && incrementalFields.includes(k)),
     );
-    if (fields.length) omitted.push({creative: i, ad_id: id!, fields});
+    if (fields.length) {
+      omitted.push({creative: i, ad_id: id!, fields});
+      filled[i] = {...creative, ...Object.fromEntries(fields.map(k => [k, row[k]]))};
+    }
   });
   if (!omitted.length) return undefined;
+  // The request that is sent holds them (replaced, not changed: the caller's own arguments stay as sent), before the review is fingerprinted.
+  plan.body = {...body, creatives: filled};
   return {
     provider: 'tiktok',
     effect:
-      'TikTok may set the fields an ad update leaves out to null: only an incremental update (patch_update: true) keeps them, and only for ad_name, identity_id, identity_type, identity_authorized_bc_id, video_id, image_ids, music_id, tiktok_item_id, ad_text and ad_texts. AMCP sends this request exactly as written and does not check that its creatives restate every field of an ad; omitted_fields lists, for each creative, the fields its ad holds now that the creative leaves out.',
-    omitted_fields: omitted,
+      'TikTok may set the fields an ad update leaves out to null: only an incremental update (patch_update: true) keeps them, and only for ad_name, identity_id, identity_type, identity_authorized_bc_id, video_id, image_ids, music_id, tiktok_item_id, ad_text and ad_texts. So AMCP restates every other creative field the ad holds, at the value its live read returned (restated_unchanged lists them for each creative), and sends the whole creative. The read-back of this shape is inconclusive.',
+    restated_unchanged: omitted,
     source: 'https://business-api.tiktok.com/portal/docs/update-ads/v1.3',
     recovery:
-      'Restate in each creative the fields to keep, or change only those ten fields in TikTok’s own shape (patch_update: true). The read-back of this shape is inconclusive, so read the ads again after the update.',
+      'Read the ads again after the update. UNVERIFIED: that the field list of the update page is the create page’s, which the restated fields follow.',
   };
 }
 /**
