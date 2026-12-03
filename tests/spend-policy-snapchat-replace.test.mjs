@@ -221,13 +221,15 @@ function reviewed(policy, held) {
   store.putConnection(actor, connection, {accessToken: 'fixture'});
   store.rememberResource(connection, '123', 'campaigns/111');
   if (policy) saveSpendPolicy(store, actor, {scope: 'workspace', confirmed: true, policy});
-  let writes = 0;
+  let writes = 0,
+    body;
   const service = new MirrorService(
     registry,
     store,
     new NativeTransport(async (input, init) => {
       if (init.method !== 'GET') {
         writes++;
+        body = JSON.parse(String(init.body));
         return Response.json({
           request_status: 'SUCCESS',
           campaigns: [{sub_request_status: 'SUCCESS', campaign: {id: '111', ad_account_id: '123', status: 'PAUSED'}}],
@@ -257,6 +259,7 @@ function reviewed(policy, held) {
   return {
     store,
     writes: () => writes,
+    sent: () => body,
     prepare: rows =>
       service.call(
         'amcp_write',
@@ -283,27 +286,29 @@ function reviewed(policy, held) {
 }
 const held = {daily_budget_micro: 100000000, lifetime_spend_cap_micro: 100000000};
 
-test('through amcp_write: a name-only campaign PUT is refused under a numeric cap, and without one it asks for the spend confirmation', async () => {
+test('through amcp_write: a name-only campaign PUT restates the caps the campaign holds, so it clears nothing and asks neither the cap policy nor the spend confirmation', async () => {
   const rename = [{id: '111', name: 'Renamed'}];
-  // Block: refused at prepare, and nothing is sent.
+  // r25-restate-verbatim: the two caps the campaign holds are put back at their read values before the policy and the confirmation judge the
+  // request, so the PUT that is sent clears nothing (it used to be refused under a numeric cap, and to ask for spend_change_confirmed).
   let f = reviewed({enforcement: 'block', max_budget_native: 200000000}, held);
   try {
-    assertRefused(await f.prepare(rename), 'POLICY_AMOUNT_UNSUPPORTED', {writes: f.writes});
+    const review = await f.prepare(rename);
+    assert.equal(review.success, true, JSON.stringify(review));
+    const sent = await f.execute(review.data);
+    assert.equal(sent.success, true, JSON.stringify(sent));
+    assert.deepEqual(f.sent(), {
+      campaigns: [{id: '111', name: 'Renamed', daily_budget_micro: 100000000, lifetime_spend_cap_micro: 100000000}],
+    });
   } finally {
     f.store.close();
   }
-  // No policy: prepared, and the review needs spend_change_confirmed, naming the two caps it would reset.
-  // r25-approval-modes: this test is about the spending gate (a policy with no cap, only the mode); the default is never.
+  // r25-approval-modes: the spending gate is the mode alone; the caps are restated, so the review names no reset cap.
   f = reviewed({ask_mode: 'spending'}, held);
   try {
     const review = await f.prepare(rename);
     assert.equal(review.success, true, JSON.stringify(review));
-    assert.deepEqual(
-      review.data.execute_requirements.reasons.map(r => [r.flag, r.fields]),
-      [['spend_change_confirmed', ['daily_budget_micro', 'lifetime_spend_cap_micro']]],
-    );
-    assertRefused(await f.execute(review.data), 'SPEND_CONFIRMATION_REQUIRED', {writes: f.writes});
-    const sent = await f.execute(review.data, {spend_change_confirmed: true});
+    assert.deepEqual(review.data.execute_requirements.reasons, []);
+    const sent = await f.execute(review.data);
     assert.equal(sent.success, true, JSON.stringify(sent));
     assert.equal(f.writes(), 1);
   } finally {

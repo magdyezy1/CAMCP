@@ -250,7 +250,8 @@ test('documented segment rules are enforced before any provider request', async 
     }
     for (const [name, row] of Object.entries({
       'missing id': {name: 'x', retention_in_days: 30},
-      'missing retention': {id: 'list1', name: 'x'},
+      // r25-restate-verbatim: a retention an update leaves out is restated from the read, so it is no longer refused here.
+      'fractional retention': {id: 'list1', name: 'x', retention_in_days: 1.5},
       'status field': {id: 'list1', name: 'x', retention_in_days: 30, status: 'PAUSED'},
       'source change': {id: 'list1', name: 'x', retention_in_days: 30, source_type: 'FIRST_PARTY'},
     })) {
@@ -361,14 +362,21 @@ test('an update reads the owned segment, reports retention impact, executes once
   }
 });
 
-test('updates cannot drop a description, exceed the source retention or touch another account segment', async () => {
+test('an update that leaves out the description, the name or the retention restates it from the read; it cannot exceed the source retention or touch another account segment', async () => {
   const f = fixture();
   try {
     await f.discover();
+    // r25-restate-verbatim: the description the segment holds is restated (it used to be refused as INCOMPLETE_SNAPCHAT_SEGMENT_UPDATE).
     const dropped = await f.prepare('snapchat_audience_update', {
       segments: [{id: 'list1', name: 'Renamed', retention_in_days: 60}],
     });
-    assert.equal(dropped.error.code, 'INCOMPLETE_SNAPCHAT_SEGMENT_UPDATE');
+    assert.equal(dropped.success, true, JSON.stringify(dropped));
+    assert.deepEqual(dropped.data.creative_impact.segments[0].unchanged_from_read, ['description']);
+    // The name and the retention may be left out too: the read's own are sent, and nothing changes but what is named.
+    const bare = await f.prepare('snapchat_audience_update', {segments: [{id: 'list1', description: 'New text'}]});
+    assert.equal(bare.success, true, JSON.stringify(bare));
+    assert.deepEqual(bare.data.creative_impact.segments[0].unchanged_from_read, ['name', 'retention_in_days']);
+    assert.equal(bare.data.creative_impact.segments[0].retention_before, bare.data.creative_impact.segments[0].retention_after);
     const long = await f.prepare('snapchat_audience_update', {
       segments: [{id: 'list1', name: 'Renamed', description: 'Kept', retention_in_days: 181}],
     });

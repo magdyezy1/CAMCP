@@ -29,22 +29,23 @@ const fields = r => r.error.details.violations.map(v => v.field);
 
 // ---- 1 and 2: all violations at once, impossibilities first, with alternatives ------------------------------------------------------------------
 
-test('an ad with product information on and a pixel named for a website conversion ad gets one refusal listing both, impossible first, each with its alternatives, and the fixable one last', async () => {
+test('an ad with a setting TikTok’s update does not list and a pixel named for a website conversion ad gets one refusal listing both, impossible first, each with its alternatives, and the fixable one last', async () => {
   const f = editsFixture();
   try {
-    // 5101 is in a CONVERT ad group with a pixel of its own, and its product information is on.
-    f.ads[5101].ad_configuration.product_info_enabled = 'NON_CATALOG';
-    // The edit also leaves out the UTM parameters the ad holds (a rule that a change of the arguments meets).
+    // 5101 is in a CONVERT ad group with a pixel of its own, and holds a key that TikTok's update page does not list (r25-restate-verbatim: product
+    // information is restated from the read now, so it is no longer one of the impossible rules).
+    f.ads[5101].ad_configuration.auto_add_rule = {enabled: true};
+    // The edit also asks for OFF on an ad of posts (a rule that a change of the arguments meets).
     const r = await f.prepare({
       smart_plus_ad_id: '5101',
-      ad_configuration: config({tracking_info: {tracking_pixel_id: '7002'}}),
+      ad_configuration: config({tracking_info: {tracking_pixel_id: '7002'}, dark_post_status: 'OFF'}),
     });
     assertRefused(r, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
-    assert.deepEqual(fields(r), ['ad_configuration.product_info_enabled', field, 'ad_configuration.utm_params']);
+    assert.deepEqual(fields(r), ['ad_configuration.auto_add_rule', field, 'ad_configuration.dark_post_status']);
     assert.deepEqual(kinds(r), ['impossible', 'impossible', 'fixable']);
     assert.equal(r.error.details.violations_count, 3);
     assert.equal(r.error.details.impossible_count, 2);
-    assert.equal(r.error.details.field, 'ad_configuration.product_info_enabled');
+    assert.equal(r.error.details.field, 'ad_configuration.auto_add_rule');
     assert.match(r.error.message, /^Part of this request cannot be done through this call, whatever its arguments/);
     // Each impossible rule says where it can be done instead; the fixable one has no alternatives.
     const [info, pixel, restate] = r.error.details.violations;
@@ -71,7 +72,7 @@ test('the first answer to a pixel edit of an ad that holds an unmodelled setting
     assert.equal(r.error.details.field, 'ad_configuration.auto_add_rule');
     assert.equal(r.error.details.kind, 'impossible');
     assert.ok(r.error.details.alternatives.length >= 1);
-    assert.match(r.error.message, /does not restate it/);
+    assert.match(r.error.message, /lists no such setting/);
   } finally {
     f.store.close();
   }
@@ -239,7 +240,11 @@ test('a website ad whose ad group holds no pixel is sent once as a declared prob
     assert.equal(f.writes.length, 0, 'the review sends nothing');
     assert.equal((await f.execute(p.data.review_id)).success, true);
     assert.equal(f.writes.length, 1, 'sent once');
-    assert.deepEqual(f.writes[0].ad_configuration.tracking_info, {tracking_pixel_id: '7001'});
+    // r25-restate-verbatim: the ad's other tracking settings (the partner its read holds) go back beside the pixel the edit names.
+    assert.deepEqual(f.writes[0].ad_configuration.tracking_info, {
+      brand_safety_postbid_partner: 'UNSET',
+      tracking_pixel_id: '7001',
+    });
     const v = await f.verify(p.data.review_id);
     assert.equal(v.data.status, 'verified', JSON.stringify(v.data.checks));
     assert.equal(v.data.checks[0].pixel_probe.applied, true);

@@ -337,7 +337,7 @@ test('a verification of an ad update reads its whole chain back after every obse
   }
 });
 
-test('Snapchat sparse PUT, mutable identity and unknown configuration cannot reset settings', async () => {
+test('Snapchat sparse PUT is restated from the read, and mutable identity and unknown configuration cannot reset settings', async () => {
   for (const mode of ['missing', 'nested', 'identity', 'unknown'] as const) {
     const f = fixture();
     try {
@@ -347,7 +347,13 @@ test('Snapchat sparse PUT, mutable identity and unknown configuration cannot res
       if (mode === 'nested') row.ad_squad_id = 'other';
       if (mode === 'unknown') f.mode('unknown_config');
       const p = await f.prepare(f.args('snapchat_ad_replace', {ads: [row]}));
-      assert.equal(p.success, false, mode);
+      // r25-restate-verbatim: a field the PUT leaves out is put back from the live read, so only the three that name something else are refused.
+      assert.equal(p.success, mode === 'missing', mode + ' ' + JSON.stringify(p).slice(0, 300));
+      if (mode === 'missing')
+        assert.ok(
+          Object.hasOwn(p.data.creative_impact.changes.ad1.unchanged, 'third_party_paid_impression_tracking_urls'),
+          'the left-out field is restated as unchanged',
+        );
       assert.equal(f.stats.writes, 0);
     } finally {
       f.store.close();
@@ -1248,12 +1254,21 @@ test('a changed placement_v2 of the edited ad squad or of an ad edit’s parent,
 test('a PUT of an ad squad carries placement_v2 unchanged, and no PATCH changes it', async () => {
   const omitted = fixture();
   try {
-    const {placement_v2: _dropped, ...row} = omitted.rows['adsquads/squad1']!;
+    // r25-restate-verbatim: a PUT that leaves placement_v2 out is no longer refused (INCOMPLETE_SNAPCHAT_REPLACEMENT): the field is restated from
+    // the live read, so the PUT that is sent carries it unchanged, and the review shows it as unchanged with its value.
+    const {placement_v2: dropped, ...row} = omitted.rows['adsquads/squad1']!;
     const r = await omitted.prepare(
       omitted.args('snapchat_adsquad_replace', {adsquads: [{...row, name: 'Reviewed name'}]}),
     );
-    assertRefused(r, 'INCOMPLETE_SNAPCHAT_REPLACEMENT', {writes: () => omitted.stats.writes});
-    assert.ok(r.error.details.missing_fields.includes('placement_v2'), JSON.stringify(r.error.details));
+    assert.equal(r.success, true, JSON.stringify(r));
+    assert.deepEqual(r.data.creative_impact.changes.squad1.unchanged.placement_v2, dropped);
+    assert.deepEqual(Object.keys(r.data.creative_impact.changes.squad1.changed), ['name']);
+    // Even a PUT that names only the squad and one field is whole: every other field of the read is restated.
+    const bare = await omitted.prepare(omitted.args('snapchat_adsquad_replace', {adsquads: [{id: 'squad1', name: 'Only a name'}]}));
+    assert.equal(bare.success, true, JSON.stringify(bare));
+    assert.deepEqual(Object.keys(bare.data.creative_impact.changes.squad1.changed), ['name']);
+    assert.deepEqual(bare.data.creative_impact.changes.squad1.unchanged.placement_v2, dropped);
+    assert.equal(omitted.stats.writes, 0);
   } finally {
     omitted.store.close();
   }

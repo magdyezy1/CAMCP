@@ -747,7 +747,7 @@ test('the plan seam of smartweb leaves every classic TikTok step as it is, and b
 });
 
 // ---- Join 1: the two TikTok `impact` hooks (classic x smartops) ---------------------------------------------------------------------------------
-// classic lists what an earlier-shape ad update leaves out (`omitted_fields`, route /v1.3/ad/update/); smartops discloses that a standard ad group or ad created
+// classic lists what an earlier-shape ad update leaves out and restates (`restated_unchanged`, route /v1.3/ad/update/); smartops discloses that a standard ad group or ad created
 // ENABLE under parents the review reads serving serves at once (`may_affect_serving`, routes /v1.3/adgroup/create/ and /v1.3/ad/create/). tsc refuses two
 // `impact` keys in one table (TS1117), so the merge composes them, classic's first; their routes are disjoint, so at most one answers.
 test('join 1: the composed impact hook gives classic’s listing for an earlier-shape ad update and smartops’ disclosure for a serving standard child, and no route gets both', async () => {
@@ -763,14 +763,18 @@ test('join 1: the composed impact hook gives classic’s listing for an earlier-
   const adRow = row([{ad_id: '10', ad_name: 'old', landing_page_url: 'https://x.test', call_to_action: 'LEARN_MORE'}]),
     campaignRow = row([{campaign_id: '300', operation_status: 'ENABLE'}]),
     adgroupRows = [...campaignRow, ...row([{adgroup_id: '200', campaign_id: '300', operation_status: 'ENABLE'}])];
-  // (1) an earlier-shape ad update lists the fields its creative leaves out, and says nothing of serving.
+  // (1) an earlier-shape ad update lists the fields its creative leaves out and that are restated from the read (r25-restate-verbatim: the hook puts them
+  // into the plan's body, so a second call is made on a plan of its own), and says nothing of serving.
   const listed = impact(update, adRow);
   assert.ok(
-    Array.isArray(listed?.omitted_fields) && listed.omitted_fields.length > 0,
+    Array.isArray(listed?.restated_unchanged) && listed.restated_unchanged.length > 0,
     JSON.stringify(listed).slice(0, 300),
   );
   assert.equal(listed.may_affect_serving, undefined);
-  assert.deepEqual(listed, tiktokAdUpdateImpact(update, adRow));
+  assert.deepEqual(
+    listed,
+    tiktokAdUpdateImpact(plan('/v1.3/ad/update/', {ad_ids: ['10'], creatives: [{ad_id: '10', ad_name: 'renamed'}]}), adRow),
+  );
   // (2) an ENABLE standard ad group, and an ENABLE ad, under parents read ENABLE disclose that they serve at once.
   for (const [what, p, state] of [
     ['ad group', group, campaignRow],
@@ -778,7 +782,7 @@ test('join 1: the composed impact hook gives classic’s listing for an earlier-
   ]) {
     const disclosed = impact(p, state);
     assert.equal(disclosed?.may_affect_serving, true, what + ': ' + JSON.stringify(disclosed));
-    assert.equal(disclosed.omitted_fields, undefined);
+    assert.equal(disclosed.restated_unchanged, undefined);
     assert.deepEqual(disclosed, tiktokServingChildImpact(p, state));
   }
   // (3) a standard create under a parent read DISABLE discloses nothing, and an update nothing of serving.
@@ -821,7 +825,7 @@ test('join 1: the composed impact hook gives classic’s listing for an earlier-
     const state = [...adRow, ...adgroupRows];
     const both = [tiktokAdUpdateImpact(p, state), tiktokServingChildImpact(p, state)].filter(a => a !== undefined);
     assert.ok(both.length <= 1, path + ' is answered by both hooks');
-    if (both.length) answered[path] = both[0].omitted_fields ? 'classic' : 'smartops';
+    if (both.length) answered[path] = both[0].restated_unchanged ? 'classic' : 'smartops';
   }
   assert.deepEqual(answered, {
     '/v1.3/ad/update/': 'classic',

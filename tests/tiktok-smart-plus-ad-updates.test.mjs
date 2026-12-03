@@ -451,12 +451,7 @@ test('edits the ad or its dependencies cannot carry are refused before any write
         'INVALID_TIKTOK_SMART_PLUS_AD',
         /TRANSLATE_AND_DUB cannot be added or removed/,
       ],
-      [
-        'UTM parameters dropped',
-        {smart_plus_ad_id: '5100', ad_configuration: config({utm_params: undefined})},
-        'INVALID_TIKTOK_SMART_PLUS_AD',
-        /Restate utm_params/,
-      ],
+      // r25-restate-verbatim: UTM parameters an edit leaves out are restated from the read, so "UTM parameters dropped" is no longer refused here.
       [
         'new URL without the UTM parameters',
         {smart_plus_ad_id: '5100', landing_page_url_list: [{landing_page_url: 'https://shop.example.test/new'}]},
@@ -553,7 +548,8 @@ test('an edit that breaks several rules is refused once: the message is the firs
       ad_text_list: [{ad_text: 'Sale'}],
       ad_name: '',
       creative_list: [post('abc')],
-      ad_configuration: {call_to_action_id: 'x', product_info_enabled: 'CATALOG'},
+      // r25-restate-verbatim: the two automatic switches are no longer demanded of an edit (the ad's are restated from its read), and CATALOG is a mode.
+      ad_configuration: {call_to_action_id: 'x', product_info_enabled: 'ON'},
     });
     assertRefused(r, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
     // ad_text_list is no longer an unknown key of an edit: it is judged by the kind of the creatives (r25-m4b-smartpush), so it is listed
@@ -565,15 +561,13 @@ test('an edit that breaks several rules is refused once: the message is the firs
       'creative_list[0].creative_info.tiktok_item_id',
       'ad_text_list',
       'ad_configuration.call_to_action_id',
-      'ad_configuration.creative_auto_add_toggle',
-      'ad_configuration.creative_auto_enhancement_strategy_list',
       'ad_configuration.product_info_enabled',
     ]);
     assert.equal(r.error.details.field, 'operation_status');
     const first =
       '"operation_status" is outside the qualified Smart+ Spark Ad edit contract; pause or enable the ad through the Smart+ status family.';
     assert.equal(r.error.details.violations[0].message, first);
-    assert.equal(r.error.details.violations_count, 9);
+    assert.equal(r.error.details.violations_count, 7);
     assert.equal(r.error.message, first, 'the first violation in its own sentence, with no count and no template');
     assert.equal(r.error.message_localization, undefined);
     assert.equal(r.error.next_action, severalRulesRemedy);
@@ -636,41 +630,47 @@ test('an edit may restate product_info_enabled UNSET when the ad has none or UNS
   }
 });
 
-test('an edit never switches product information off: UNSET over NON_CATALOG or CATALOG is refused at review and again at execution', async () => {
+test('an edit that names UNSET over NON_CATALOG or CATALOG switches product information off as the caller asked, and the review shows the mode as changed; at execution a changed state is refused', async () => {
+  // r25-restate-verbatim: UNSET over a mode that is on was refused ("never switches product information off"); the mode is now an ordinary setting of
+  // the update page, so a caller that names UNSET asks for it, and a caller that names nothing keeps the mode (the tracking tests).
   for (const current of ['NON_CATALOG', 'CATALOG']) {
     const f = fixture();
     try {
       f.ads[5100].ad_configuration.product_info_enabled = current;
       const edit = {smart_plus_ad_id: '5100', ad_configuration: config({product_info_enabled: 'UNSET'})};
       const r = await f.prepare(edit);
-      assertRefused(r, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
-      assert.equal(r.error.details.field, 'ad_configuration.product_info_enabled');
-      assert.match(r.error.message, new RegExp(current));
-      assert.match(r.error.message, /switch/);
-      // The same edit is accepted while the ad's mode is UNSET, and refused at execution once the ad turned out to have it on.
+      assert.equal(r.success, true, JSON.stringify(r.error ?? r.data).slice(0, 400));
+      assert.deepEqual(r.data.creative_impact.changes.ad_configuration.product_info_enabled, {
+        before: current,
+        after: 'UNSET',
+      });
+      // Refused at execution once the ad turned out to be otherwise than the review read it.
       f.ads[5100].ad_configuration.product_info_enabled = 'UNSET';
-      const p = await f.prepare(edit);
-      assert.equal(p.success, true, JSON.stringify(p.error ?? p.data).slice(0, 400));
-      f.ads[5100].ad_configuration.product_info_enabled = current;
-      assertRefused(await f.execute(p.data.review_id), 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
+      assertRefused(await f.execute(r.data.review_id), 'STATE_CHANGED', {writes: () => f.writes.length});
     } finally {
       f.store.close();
     }
   }
 });
 
-test('every other value of product_info_enabled is outside the edit contract and refused, before any request', async () => {
+test('a value of product_info_enabled that is no mode is refused with the modes named, before any request; the three modes are accepted', async () => {
   const f = fixture();
   try {
-    for (const value of ['ON', 'NON_CATALOG', 'CATALOG', 'unset', '', true, null, 0, ['UNSET']]) {
+    for (const value of ['ON', 'unset', '', true, null, 0, ['UNSET']]) {
       const edit = {smart_plus_ad_id: '5100', ad_configuration: config({product_info_enabled: value})};
       const r = await f.prepare(JSON.parse(JSON.stringify(edit)));
       const name = 'product_info_enabled ' + JSON.stringify(value);
       assertRefused(r, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
       assert.equal(r.error.details.field, 'ad_configuration.product_info_enabled', name);
-      assert.match(r.error.message, /Set product_info_enabled to UNSET or leave it out/, name);
+      assert.match(r.error.message, /Set product_info_enabled to UNSET, NON_CATALOG, CATALOG or leave it out/, name);
     }
     assert.equal(f.requests.length, 0);
+    for (const value of ['UNSET', 'NON_CATALOG', 'CATALOG'])
+      assert.equal(
+        (await f.prepare({smart_plus_ad_id: '5100', ad_configuration: config({product_info_enabled: value})})).success,
+        true,
+        value,
+      );
   } finally {
     f.store.close();
   }

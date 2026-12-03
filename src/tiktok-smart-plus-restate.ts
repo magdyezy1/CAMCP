@@ -68,17 +68,6 @@ export const documentedProductInfoKeys: readonly string[] = [
   'catalog_tag_list',
   'product_card_type',
 ];
-const promoKeys = [
-  'discount_type',
-  'discount_value',
-  'discount_currency',
-  'promo_code',
-  'minimum_purchase_type',
-  'minimum_purchase_value',
-  'minimum_purchase_currency',
-  'valid_start_time',
-  'valid_end_time',
-];
 /** The modes of `product_info_enabled` (page, read 2026-12-03). */
 export const productInfoModes: readonly string[] = ['UNSET', 'NON_CATALOG', 'CATALOG'];
 const productSpecificTypes = ['ALL', 'PRODUCT_SET', 'CUSTOMIZED_PRODUCTS', 'UNSET'];
@@ -222,24 +211,9 @@ export function checkConfigurationEdit(ac: unknown, found: Violation[], shape: E
     'Set catalog_creative_toggle to true or false.',
     ac.catalog_creative_toggle === undefined || typeof ac.catalog_creative_toggle === 'boolean',
   );
-  rule(
-    found,
-    p + 'product_set_id',
-    'product_set_id must be the numeric ID of a product set.',
-    ac.product_set_id === undefined || numeric(ac.product_set_id),
-  );
-  for (const k of ['product_ids', 'sku_ids'])
-    rule(found, p + k, k + ' is a list of at most 20 IDs.', ac[k] === undefined || strings(ac[k], 20));
-  for (const k of ['catalog_media_settings', 'catalog_carousel_settings', 'auto_disclaimer_types'])
-    rule(found, p + k, k + ' is a list of settings.', ac[k] === undefined || strings(ac[k]));
-  for (const k of ['catalog_template_video_id', 'end_card_cta', 'identity_type', 'identity_id', 'identity_authorized_bc_id'])
-    rule(found, p + k, k + ' must be a nonempty text.', ac[k] === undefined || text(ac[k]));
-  rule(
-    found,
-    p + 'catalog_creative_info',
-    'catalog_creative_info must be an object.',
-    ac.catalog_creative_info === undefined || obj(ac.catalog_creative_info),
-  );
+  // The catalog, identity and end card keys (product_set_id, product_ids, sku_ids, catalog_*, identity_*, end_card_cta,
+  // auto_disclaimer_types) are listed by the page and restated verbatim from a read; their value rules are TikTok's, which answers for them, so
+  // AMCP types none of them: a value the read returned must never be refused for a type AMCP guessed.
   for (const k of ['utm_params', 'deeplink_utm_params']) {
     const u = ac[k];
     rule(
@@ -266,9 +240,8 @@ export function checkConfigurationEdit(ac: unknown, found: Violation[], shape: E
   rule(
     found,
     p + 'promo_info_list',
-    'promo_info_list is a list of promotions, each an object of ' + promoKeys.join(', ') + '.',
-    promo === undefined ||
-      (Array.isArray(promo) && promo.every(q => obj(q) && Object.keys(q).every(k => promoKeys.includes(k)))),
+    'promo_info_list is a list of promotions, each an object (the update replaces the whole list).',
+    promo === undefined || (Array.isArray(promo) && promo.every(obj)),
   );
   if (ac.tracking_info !== undefined) {
     const t = ac.tracking_info;
@@ -286,14 +259,7 @@ export function checkConfigurationEdit(ac: unknown, found: Violation[], shape: E
       'tracking_pixel_id must be the numeric ID of a pixel, or "0" for none.',
       t.tracking_pixel_id === undefined || t.tracking_pixel_id === '0' || numeric(t.tracking_pixel_id),
     );
-    for (const k of documentedTrackingKeys.filter(k => k !== 'tracking_pixel_id' && k !== 'tracking_offline_event_set_ids'))
-      rule(found, p + 'tracking_info.' + k, k + ' must be a nonempty text.', t[k] === undefined || text(t[k]));
-    rule(
-      found,
-      p + 'tracking_info.tracking_offline_event_set_ids',
-      'tracking_offline_event_set_ids is a list of IDs.',
-      t.tracking_offline_event_set_ids === undefined || strings(t.tracking_offline_event_set_ids),
-    );
+    // The other eight keys are restated verbatim from a read and typed by TikTok.
   }
 }
 

@@ -437,6 +437,36 @@ test('a complete PUT verifies; activating a draft line item leaves its status un
   }
 });
 
+test('an update that names only what it changes is restated from the read: the PUT is complete, the review shows the rest as unchanged, and nothing resets', async () => {
+  const f = fixture();
+  try {
+    ok(await f.discover('line', '789'));
+    const before = structuredClone(f.lines.get('789').attributes);
+    // Only the name: every other writable field, and the status, come from the live read (the fixture resets whatever a PUT leaves out).
+    const p = ok(await f.update('789', {name: 'Renamed line'}));
+    const impact = p.data.creative_impact;
+    assert.ok(impact.unchanged.includes('budget') && impact.unchanged.includes('flightSchedule'), String(impact.unchanged));
+    assert.ok(!impact.unchanged.includes('name'));
+    assert.equal(p.data.request.body.data.attributes.budget, 200);
+    assert.equal(p.data.request.body.data.attributes.status, 'paused');
+    ok(await f.execute(p, {spend_change_confirmed: true}));
+    const after = f.lines.get('789').attributes;
+    assert.equal(after.name, 'Renamed line');
+    for (const k of ['budget', 'monthlyPacing', 'dailyPacing', 'bidStrategy', 'optimizationStrategy', 'targetBid', 'maxBid', 'startDate', 'endDate'])
+      assert.deepEqual(after[k], before[k], k + ' is what it was');
+    assert.equal(ok(await f.verify(p)).data.status, 'verified');
+    // A line item that holds a setting this contract does not know still refuses (fail closed), as before.
+    f.mode('extra');
+    assert.equal((await f.update('789', {name: 'Again'})).error?.code, 'INCOMPLETE_STATE');
+    // A draft line item names the status it wants: Criteo sets draft itself, so it is not restated.
+    ok(await f.discover('line', '791'));
+    f.mode('');
+    assert.equal((await f.update('791', {name: 'Draft renamed'})).error?.code, 'INVALID_CRITEO_LINE_ITEM');
+  } finally {
+    f.store.close();
+  }
+});
+
 test('left-out, invalid and unqualified fields fail before any request', async () => {
   const {status, ...createBase} = {...current(), targetRetailerId: '55'};
   const without = (o, k) => {
@@ -468,7 +498,7 @@ test('left-out, invalid and unqualified fields fail before any request', async (
     ['status on creation', 'create', {...createBase, status: 'active'}],
     ['retailer in an update', 'update', {...current(), targetRetailerId: '55'}],
     ['draft status', 'update', current({status: 'draft'})],
-    ['missing flight schedule', 'update', without(current(), 'flightSchedule')],
+    // r25-restate-verbatim: a field an update leaves out (the flight schedule here) is restated from the read, not refused: see the test above.
   ]) {
     const f = fixture();
     try {

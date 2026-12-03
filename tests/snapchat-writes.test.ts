@@ -93,6 +93,7 @@ test('Snapchat creative PUT reviews impact, preserves exact account scope, execu
       web_view_properties: {url: 'https://example.test', block_preload: true},
     },
     mutations = 0;
+  let sentCreative: any;
   const transport = new NativeTransport(async (input, init) => {
     const url = new URL(String(input));
     // WRT-05: the review names the ads that use the edited creative, from the account's ads collection.
@@ -108,7 +109,8 @@ test('Snapchat creative PUT reviews impact, preserves exact account scope, execu
     if (init?.method === 'PUT') {
       assert.equal(url.pathname, '/v1/adaccounts/123/creatives');
       mutations++;
-      row = {...row, ...JSON.parse(String(init.body)).creatives[0]};
+      sentCreative = JSON.parse(String(init.body)).creatives[0];
+      row = {...row, ...sentCreative};
     } else assert.equal(url.pathname, '/v1/creatives/creative1');
     return Response.json({request_status: 'SUCCESS', creatives: [{sub_request_status: 'SUCCESS', creative: row}]});
   });
@@ -132,6 +134,8 @@ test('Snapchat creative PUT reviews impact, preserves exact account scope, execu
       actor,
     );
   try {
+    // r25-restate-verbatim: a PUT that leaves fields out is no longer refused. Every field of the live read it leaves out is restated at its
+    // read value, nested objects included, and the review shows what stays (unchanged) and what differs (changed).
     const sparse = await prepare({
       id: row.id,
       ad_account_id: row.ad_account_id,
@@ -139,14 +143,21 @@ test('Snapchat creative PUT reviews impact, preserves exact account scope, execu
       name: 'After',
       headline: 'After',
     });
-    assert.equal(sparse.error.code, 'INCOMPLETE_CREATIVE_REPLACEMENT');
-    assert.ok(sparse.error.details.missing_fields.includes('/shareable'));
+    assert.equal(sparse.success, true, JSON.stringify(sparse));
+    const shown = sparse.data.creative_impact.fields.creative1;
+    assert.ok(shown.unchanged.includes('shareable') && shown.unchanged.includes('top_snap_media_id'), JSON.stringify(shown));
+    assert.deepEqual(shown.changed.sort(), ['headline', 'name']);
     assert.equal(mutations, 0);
     const nested = await prepare({...row, web_view_properties: {url: 'https://example.test/changed'}});
-    assert.equal(nested.error.code, 'INCOMPLETE_CREATIVE_REPLACEMENT');
-    assert.deepEqual(nested.error.details.missing_fields, ['/web_view_properties/block_preload']);
+    assert.equal(nested.success, true, JSON.stringify(nested));
+    assert.deepEqual(nested.data.creative_impact.fields.creative1.changed, ['web_view_properties']);
     assert.equal(mutations, 0);
-    const prepared = await prepare({...row, name: 'After', headline: 'After'});
+    // A creative that names a foreign account or type is still refused: only what the read returned is ever filled.
+    const foreign = await prepare({id: row.id, type: 'SNAP_AD', name: 'After'});
+    assert.equal(foreign.error.code, 'INVALID_CREATIVE_REPLACEMENT');
+    assert.equal(mutations, 0);
+    // The creative that is executed names only its ID and what it changes.
+    const prepared = await prepare({id: row.id, name: 'After', headline: 'After'});
     assert.equal(prepared.success, true, JSON.stringify(prepared));
     assert.equal(prepared.data.creative_impact.provider, 'snapchat');
     // Previously null ("not available in this contract"): the two ads sharing the creative are listed (WRT-05).
@@ -164,6 +175,20 @@ test('Snapchat creative PUT reviews impact, preserves exact account scope, execu
       confirmed: true,
     };
     assert.equal((await service.call('amcp_write', input, actor)).data.success, true);
+    // What was sent is the complete creative: the ID, the two fields that changed and every other field of the read, nested ones whole.
+    assert.deepEqual(sentCreative, {
+      id: 'creative1',
+      ad_account_id: '123',
+      type: 'WEB_VIEW',
+      name: 'After',
+      headline: 'After',
+      brand_name: 'Synthetic',
+      call_to_action: 'LEARN_MORE',
+      shareable: false,
+      top_snap_media_id: 'media1',
+      profile_properties: {profile_id: 'profile1'},
+      web_view_properties: {url: 'https://example.test', block_preload: true},
+    });
     assert.equal(
       (await new WriteVerifier(store, registry, transport, service.credentials).verify(actor, prepared.data.review_id))
         .status,

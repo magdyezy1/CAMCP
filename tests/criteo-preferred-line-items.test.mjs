@@ -363,6 +363,30 @@ test('the complete PUT verifies; activation needs confirmation and is an activat
   }
 });
 
+test('a PUT that names only what it changes is restated from the read: the request that is sent holds every writable field at its read value', async () => {
+  const f = fixture();
+  try {
+    await f.discover('campaign', '458');
+    await f.discover('line', '7001');
+    const p = ok(await f.update('7001', {name: 'Homepage takeover v3', startDate: '2030-08-01', endDate: '2030-08-31'}));
+    // The review shows the request that is sent: the name as changed, the budget, pacing, capping, creative, page and status as the read holds them.
+    assert.deepEqual(p.data.request.body.data.attributes, {
+      name: 'Homepage takeover v3',
+      startDate: '2030-08-01',
+      endDate: '2030-08-31',
+      status: 'paused',
+      budget: 5000,
+      pacing: 'standard',
+      capping: {type: 'day', count: 3},
+      creativeId: '901',
+      page: {pageType: 'home'},
+    });
+    assert.deepEqual(p.data.creative_impact.budget_change, {from: 5000, to: 5000});
+  } finally {
+    f.store.close();
+  }
+});
+
 test('malformed preferred line items are refused before any request', async () => {
   const cases = [
     [
@@ -387,7 +411,7 @@ test('malformed preferred line items are refused before any request', async () =
     ['bad capping', draft({capping: {type: 'week', count: 2}}), 'create'],
     ['active at creation', draft({status: 'active'}), 'create'],
     ['negative budget', draft({budget: -1}), 'create'],
-    ['partial PUT', {name: 'x', startDate: '2030-08-01', endDate: '2030-08-31', status: 'paused'}, 'update'],
+    // r25-restate-verbatim: a PUT that leaves fields out is no longer refused here: they are restated from the read (the test below).
     ['retailer in PUT', current({targetRetailerId: '55'}), 'update'],
     ['draft status in PUT', current({status: 'draft'}), 'update'],
   ];

@@ -1,6 +1,7 @@
 import {assertNoMethodOverride, object} from './write-common.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {MirrorError} from './errors.js';
+import {stable} from './security.js';
 import {tiktokPortfolioGetPath, tiktokCtaPortfolioCheck} from './tiktok-cta-portfolios.js';
 import {tiktokInstantFormRead, tiktokInstantFormCheck} from './tiktok-instant-forms.js';
 import {
@@ -882,7 +883,7 @@ const probedPixel = (row: JsonObject, pixel: string, state: unknown[]): boolean 
 /** Whether a setting is what the read holds: the same value, the `null` entries TikTok pads a list with being no value. */
 const sameSetting = (read: unknown, sent: unknown): boolean => {
   const strip = (v: unknown) => (Array.isArray(v) ? v.filter(x => x !== null) : v);
-  return read !== undefined && JSON.stringify(strip(read)) === JSON.stringify(strip(sent));
+  return read !== undefined && stable(strip(read)) === stable(strip(sent));
 };
 export function tiktokSmartPlusAdUpdateImpact(plan: CompiledRequest, state: unknown[], override: boolean): JsonObject {
   const b = plan.body as JsonObject,
