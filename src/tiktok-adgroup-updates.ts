@@ -180,7 +180,10 @@ export function tiktokAdgroupUpdateImpact(plan: CompiledRequest, state: unknown[
     ...(incremental.length
       ? {
           incremental_fields: Object.fromEntries(
-            incremental.map(k => [k, 'TikTok adds the value you name to what the ad group holds; it does not replace it.']),
+            incremental.map(k => [
+              k,
+              'TikTok adds the value you name to what the ad group holds; it does not replace it.',
+            ]),
           ),
         }
       : {}),

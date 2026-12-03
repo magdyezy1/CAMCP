@@ -301,7 +301,10 @@ function linkedinPlainUpdate(plan: CompiledRequest): CompiledRequest | undefined
     ...plan,
     body: {patch: {$set: fields}},
     headers: {...plan.headers, 'X-RestLi-Method': 'PARTIAL_UPDATE'},
-    warnings: [...plan.warnings, 'Plain fields sent as a Rest.li $set: each named field is replaced whole, a nested object included.'],
+    warnings: [
+      ...plan.warnings,
+      'Plain fields sent as a Rest.li $set: each named field is replaced whole, a nested object included.',
+    ],
   };
 }
 /**

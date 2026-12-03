@@ -447,7 +447,17 @@ test('a parent taken from the records is the path the ownership check reads', as
             action: 'snapchat_ad_create',
             account_id: account,
             connection_id: f.c.id,
-            payload: {ads: [{ad_squad_id: squad, name: 'New ad', creative_id: 'creative1', type: 'REMOTE_WEBPAGE', status: 'PAUSED'}]},
+            payload: {
+              ads: [
+                {
+                  ad_squad_id: squad,
+                  name: 'New ad',
+                  creative_id: 'creative1',
+                  type: 'REMOTE_WEBPAGE',
+                  status: 'PAUSED',
+                },
+              ],
+            },
           },
         },
         actor,
@@ -498,7 +508,12 @@ test('a parent taken from the records drives the serving-parent rule at prepare 
     assert.equal(p.success, true, JSON.stringify(p).slice(0, 700));
     assert.equal(p.data.request.path, '/v1/adsquads/squad1/ads');
     assert.equal(p.data.creative_impact.may_affect_serving, true);
-    assert.match(JSON.stringify(p.data.creative_impact.serving_parents), /squad1/);
+    // Read under the squad of the compiled path, which only the records named: its status is the one the rule judged.
+    assert.deepEqual(p.data.creative_impact.serving_parents, {
+      parent: 'ad squad',
+      parent_status: 'ACTIVE',
+      campaign_status: 'ACTIVE',
+    });
     assertRefused(await f.execute(p, {spend_change_confirmed: false}), 'SPEND_CONFIRMATION_REQUIRED', {
       writes: f.stats.writes,
     });

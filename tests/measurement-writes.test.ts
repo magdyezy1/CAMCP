@@ -623,10 +623,13 @@ const gtmPut = (body: JsonObject): CompiledRequest =>
     headers: {},
     body,
   }) as unknown as CompiledRequest;
-const gtmConcurrency = (plan: CompiledRequest, state: unknown[]) =>
-  gtmHooks.writes!.concurrency!(plan, state, []);
+const gtmConcurrency = (plan: CompiledRequest, state: unknown[]) => gtmHooks.writes!.concurrency!(plan, state, []);
 test('a Tag Manager PUT whose read is not the target, or is missing, is refused and never sent partial', () => {
-  for (const state of [[], [{path: 'accounts/44/containers/55/workspaces/66/tags/8', name: 'other'}], [{name: 'no path'}]])
+  for (const state of [
+    [],
+    [{path: 'accounts/44/containers/55/workspaces/66/tags/8', name: 'other'}],
+    [{name: 'no path'}],
+  ])
     assert.throws(
       () => gtmConcurrency(gtmPut({name: 'Renamed'}), state),
       e => assertRefused(e, 'INCOMPLETE_STATE'),

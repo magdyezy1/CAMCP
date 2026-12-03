@@ -1,6 +1,7 @@
 import type {ReviewedFamily} from './reviewed-family.js';
 import {MirrorError} from './errors.js';
 import {stable} from './security.js';
+import {restateView} from './plain-update.js';
 import type {CompiledRequest, Connection, DeclaredOperation, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 import type {CreatedLookup, CreatedLookupContext} from './provider-adapter.js';
@@ -102,6 +103,13 @@ function checkSchedule(s: unknown): void {
     }
   }
 }
+/** What stands in for an attribute an update leaves out until the review has filled it from its read; valid for every rule (r25-update-shapes). */
+const feedStandIn = (p: CompiledRequest): JsonObject => ({
+  catalog_id: catalogOf(p),
+  name: 'x',
+  default_currency: 'USD',
+  schedule: {url: 'https://example.test/feed.csv', interval_type: 'DAILY', hour: 0, minute: 0},
+});
 export function assertSnapProductFeed(p: CompiledRequest): void {
   const kind = snapProductFeedKind(p);
   if (!kind) return;
@@ -122,7 +130,10 @@ export function assertSnapProductFeed(p: CompiledRequest): void {
     b.product_feeds.length !== 1
   )
     invalid('Send {product_feeds: [one feed]}: a catalog holds one product feed.');
-  const f = item(p),
+  // r25-update-shapes: a feed update "sends a whole feed", so the review puts every attribute the update leaves out back from the feed's live read
+  // (`snapProductFeedPrerequisites`) and the complete request is checked again (`readRestated`). Until then a stand-in stands for each left-out one, so a
+  // record that names only what it changes reaches the review; after the fill nothing stands in.
+  const f = kind === 'update' && p.readRestated !== true ? {...feedStandIn(p), ...item(p)} : item(p),
     fields = [
       'catalog_id',
       'name',
@@ -132,7 +143,7 @@ export function assertSnapProductFeed(p: CompiledRequest): void {
       'schedule',
       ...(kind === 'update' ? ['id'] : []),
     ];
-  const extra = Object.keys(f).filter(k => !fields.includes(k));
+  const extra = Object.keys(item(p)).filter(k => !fields.includes(k));
   if (extra.length)
     invalid(
       'A product feed takes ' +
@@ -373,7 +384,18 @@ export function snapProductFeedPrerequisites(p: CompiledRequest, states: unknown
   }
   const before = feeds.find(x => x.id === f.id);
   if (!before) fail('STATE_NOT_FOUND', 'Product feed ' + String(f.id) + ' is not in catalog ' + catalog + '.', {}, 404);
-  const after = feedView({...f, feed_type: f.feed_type ?? 'PRIMARY'});
+  // The whole feed is sent: every attribute the update leaves out is put back at the value of the feed's live read, verbatim (r25-update-shapes, the
+  // restate rule of r25-restate-verbatim), and the complete request is checked with no stand-in. A feed the read cannot complete is refused.
+  const add = Object.fromEntries(
+    ['catalog_id', 'name', 'default_currency', 'status', 'feed_type', 'schedule']
+      .filter(k => f[k] === undefined && before[k] != null)
+      .map(k => [k, before[k]]),
+  );
+  p.readRestated = true;
+  if (Object.keys(add).length) p.body = {...(p.body as JsonObject), product_feeds: [{...f, ...add}]};
+  assertSnapProductFeed(p);
+  const filled = item(p),
+    after = feedView({...filled, feed_type: filled.feed_type ?? 'PRIMARY'});
   if (
     ['name', 'default_currency', 'schedule'].every(k => stable(after[k]) === stable(before[k])) &&
     (f.status === undefined || f.status === before.status)
@@ -424,6 +446,10 @@ export function snapProductFeedImpact(p: CompiledRequest, state: unknown[]): Jso
         ? {before, after: feedView(f)}
         : {deleting: before}),
     ...(kind !== 'delete' ? {fetches: when(scheduleView(f.schedule))} : {}),
+    // What the approver sees of an update the review filled: each attribute `restated_unchanged` (with its value) or `changed` (r25-update-shapes).
+    ...(kind === 'update' && p.readRestated === true && object(before)
+      ? restateView(f, feedView(before), feedView(f))
+      : {}),
     may_affect_serving: kind !== 'create',
     effect:
       kind === 'create'

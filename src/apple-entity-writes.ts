@@ -368,7 +368,11 @@ export function appleTargetingRemoved(plan: CompiledRequest, state: unknown[]): 
       .map(s => (obj(s) && obj(s.result) ? s.result : undefined))
       .find(r => r !== undefined && String(r.id) === plan.path.split('/').at(-1)),
     before = held && obj(held.targeting) ? held.targeting : undefined;
-  if (!held) return {targeting_removed: 'unknown', targeting_removed_meaning: 'The ad group was not read, so the entries a targeting edit drops cannot be listed.'};
+  if (!held)
+    return {
+      targeting_removed: 'unknown',
+      targeting_removed_meaning: 'The ad group was not read, so the entries a targeting edit drops cannot be listed.',
+    };
   const removed: JsonObject = {};
   for (const [dimension, next] of Object.entries(plan.body.targeting)) {
     const old = before && obj(before[dimension]) ? (before[dimension] as JsonObject) : {};

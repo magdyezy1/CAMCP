@@ -98,7 +98,10 @@ function snapchatPlainUpdate(plan: CompiledRequest): CompiledRequest | undefined
         ...plan,
         body: jsonPatchOps(fields),
         plainFields: true,
-        warnings: [...plan.warnings, 'Plain fields sent as a JSON Patch: each named field is replaced whole, a nested object included.'],
+        warnings: [
+          ...plan.warnings,
+          'Plain fields sent as a JSON Patch: each named field is replaced whole, a nested object included.',
+        ],
       }
     : undefined;
 }

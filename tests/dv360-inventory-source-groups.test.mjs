@@ -243,7 +243,9 @@ test('a group is created, renamed and deleted, each verified; creation needs no 
 test('a plain PATCH renames a group with a compiled mask, and a plain field that cannot be updated is refused before any request', async () => {
   const f = fixture();
   try {
-    const renamed = ok(await f.prepare(G + 'PATCH', {advertiserId: '123', inventorySourceGroupId: '501'}, {displayName: 'Plain rename'}));
+    const renamed = ok(
+      await f.prepare(G + 'PATCH', {advertiserId: '123', inventorySourceGroupId: '501'}, {displayName: 'Plain rename'}),
+    );
     assert.equal(renamed.data.request.query.updateMask, 'displayName');
     ok(await f.execute(renamed, {}));
     assert.equal(ok(await f.verify(renamed)).data.status, 'verified');

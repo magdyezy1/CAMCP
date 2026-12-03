@@ -745,14 +745,20 @@ function googleMaskedUpdates(plan: CompiledRequest): CompiledRequest | undefined
   if (Array.isArray(body.mutateOperations))
     next.mutateOperations = body.mutateOperations.map(mutation =>
       Object.fromEntries(
-        Object.entries(plain(mutation)).map(([key, op]) => [key, /operation$/i.test(key) ? fill(op, key.includes('_')) : op]),
+        Object.entries(plain(mutation)).map(([key, op]) => [
+          key,
+          /operation$/i.test(key) ? fill(op, key.includes('_')) : op,
+        ]),
       ),
     );
   return changed
     ? {
         ...plan,
         body: next,
-        warnings: [...plan.warnings, 'Plain fields sent with an update mask of leaf paths: only the named leaves change, never their siblings.'],
+        warnings: [
+          ...plan.warnings,
+          'Plain fields sent with an update mask of leaf paths: only the named leaves change, never their siblings.',
+        ],
       }
     : undefined;
 }
