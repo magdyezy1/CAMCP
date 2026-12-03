@@ -171,7 +171,7 @@ test('every tracking_info key but the pixel is refused with its own field, befor
       impression_tracking_url: 'https://track.example.test/i',
       click_tracking_url: 'https://track.example.test/c',
       tracking_app_id: '5000',
-      tracking_offline_event_set_ids: ['6000'],
+      // tracking_offline_event_set_ids is an app ad's key now (r25-tracking-gaps item 4): its ad group's kind judges it (tests/tracking-gaps.test.mjs).
       // tracking_message_event_set_id is an Instant Messaging ad's key (r25-m4b-smartlead): a create names it, and the ad group's kind judges it
       // (tests/tiktok-smart-plus-lead-destinations.test.mjs); an edit refuses it, as below.
       app_tracking_info_list: [{app_type: 'APP_ANDROID', app_id: '5000'}],
@@ -215,8 +215,9 @@ test('every tracking_info key but the pixel is refused with its own field, befor
 test('an ad group that is not an Instant Form lead group refuses an edit of the pixel, naming the documented scenarios', async () => {
   const f = editsFixture();
   try {
-    // 5213 is in a lead group that sends people to an external website, 5300 in an app install group.
-    for (const id of ['5213', '5300']) {
+    // 5213 is in a lead group that sends people to an external website. 5300 is in an app install group, which admits an ad-level pixel since
+    // r25-tracking-gaps item 4 (scenario 1 of TikTok's update page: APP_PROMOTION with APP_INSTALL), asserted after the loop.
+    for (const id of ['5213']) {
       // A website ad restates its UTM parameters, as every edit of its configuration must.
       const r = await f.prepare(
         pixelEdit(id, '7001', id === '5300' ? {utm_params: [{key: 'utm_source', value: 'tiktok'}]} : {}),
@@ -225,6 +226,8 @@ test('an ad group that is not an Instant Form lead group refuses an edit of the 
       assert.equal(r.error.details.field, field, id);
       assert.match(r.error.message, /app promotion.*Instant Form lead generation/, id);
     }
+    const app = await f.prepare(pixelEdit('5300', '7001', {utm_params: [{key: 'utm_source', value: 'tiktok'}]}));
+    assert.equal(app.success, true, JSON.stringify(app.error ?? '').slice(0, 400));
     // The Spark-only check of the edit contract stays: an uploaded-video ad under a custom identity can only be renamed (QUESTIONS L14;
     // since r25-m4b-smartpush an upload under a TikTok account is an ad of uploads, which is edited).
     const upload = await f.prepare(pixelEdit('5102', '7001'));
@@ -542,7 +545,11 @@ test('an edit that names a pixel for a website ad is refused before any write, w
       assertRefused(r, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
       assert.equal(r.error.details.field, field, id + ' ' + pixel);
       assert.match(r.error.message, websiteSentence, id + ' ' + pixel);
-      assert.match(r.error.message, /set pixel_id on a CONVERT ad group\. Nothing was sent/, id + ' ' + pixel);
+      assert.match(
+        r.error.message,
+        /set pixel_id on a CONVERT ad group\. (This ad’s ad group already holds pixel \d+, and that pixel already tracks the ad; the ad-level "0" is how TikTok shows it\. )?Nothing was sent/,
+        id + ' ' + pixel,
+      );
     }
     assert.equal(f.writes.length, 0, 'no write was sent');
     // The Instant Form case is the documented one: it prepares, and its review carries no note.
@@ -836,7 +843,7 @@ test('the patch reads the same pixel and ad group as the edit would, so a fix is
 // patch was handed back whose next call was refused. The reads follow the ad now, and the patch is refused with the edit's own sentence.
 const heldPixels = [
   ['5213', '7001', 'INVALID_TIKTOK_SMART_PLUS_AD', /app promotion ads and for Instant Form lead generation ads/],
-  ['5300', '7001', 'INVALID_TIKTOK_SMART_PLUS_AD', /app promotion ads and for Instant Form lead generation ads/],
+  // 5300 is in an app install group, which admits an ad-level pixel since r25-tracking-gaps item 4 (no longer a refusal).
   ['5200', '7006', 'INVALID_TIKTOK_SMART_PLUS_AD', /Pixel 7006 has been unbound/],
   ['5211', '7001', 'INVALID_TIKTOK_SMART_PLUS_AD', /Ad group 311 uses pixel 7002; the ad’s pixel must match it/],
   // The pixel list does not return it: the read of the pixel is refused by the state check itself, with its own sentence.

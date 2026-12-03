@@ -497,6 +497,8 @@ async function fillApp(
     found: JsonObject = {};
   if (route === smartAdgroupCreateRoute) {
     if (b.promotion_type !== 'APP_ANDROID' && b.promotion_type !== 'APP_IOS') return undefined;
+    // A body whose goal is no app goal is refused by its own shape rules; the app list is not read for it.
+    if (!['INSTALL', 'IN_APP_EVENT', 'VALUE'].includes(b.optimization_goal)) return undefined;
     // A regular app campaign has no app of its own (its ad groups name it), so the app is the one the advertiser lists for the platform.
     if (given(b.app_id) === undefined) {
       const platform = b.promotion_type === 'APP_ANDROID' ? 'ANDROID' : 'IOS',

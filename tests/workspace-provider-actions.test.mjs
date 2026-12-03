@@ -30,7 +30,7 @@ test('each provider action of the workspace tool is one provider’s listed acti
       ['gtm_native_action', ['preview_consent_plan', 'create_consent_plan', 'measurement_audit']],
       ['linkedin_native_action', ['measurement_conversions']],
       ['google_ads_native_action', ['measurement_google_goals', 'change_history']],
-      ['measurement', ['measurement_ledger']],
+      ['measurement', ['measurement_ledger', 'tracking_gaps']],
       ['commerce_native_action', ['catalog_source', 'catalog_sources']],
       ['x_ads_native_action', ['preview_catalog_removal', 'create_catalog_removal']],
     ],

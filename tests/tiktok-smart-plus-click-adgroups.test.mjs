@@ -420,8 +420,7 @@ test('the goals that are not qualified are refused naming the qualified ones', a
   const f = fixture();
   try {
     for (const [name, payload] of [
-      ['value', click({optimization_goal: 'VALUE', billing_event: 'OCPM'})],
-      ['install', click({promotion_type: 'APP_ANDROID', optimization_goal: 'INSTALL', billing_event: 'OCPM'})],
+      // r25-tracking-gaps item 4: VALUE and the app goals (INSTALL, IN_APP_EVENT) are qualified goals now, with their own rules (tests/tracking-gaps.test.mjs).
       ['no goal', without(click(), 'optimization_goal')],
       ['an inherited property as the goal', click({optimization_goal: 'constructor'})],
       ['a number as the goal', click({optimization_goal: 7})],

@@ -281,7 +281,8 @@ test('Search opens no other shape: every other rule of the campaign contract sti
     ['text', campaign({is_search_campaign: 'true'}), 'is_search_campaign'],
     ['a number', campaign({is_search_campaign: 1}), 'is_search_campaign'],
     ['null', campaign({is_search_campaign: null}), 'is_search_campaign'],
-    ['an app objective', campaign({objective_type: 'APP_PROMOTION'}), 'objective_type'],
+    // r25-tracking-gaps item 4: APP_PROMOTION is an objective now; an app campaign that keeps the website destination is refused for it.
+    ['an app objective with a website destination', campaign({objective_type: 'APP_PROMOTION'}), 'sales_destination'],
     ['an app destination', campaign({sales_destination: 'APP'}), 'sales_destination'],
     ['a website campaign with no destination', without(campaign(), 'sales_destination'), 'sales_destination'],
     ['a lead campaign with a destination', leadCampaign({sales_destination: 'WEBSITE'}), 'sales_destination'],

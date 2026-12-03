@@ -88,7 +88,8 @@ test('a conversion-goal ad keeps its refusal for a pixel, with the alternatives,
       r.error.message,
       /^TikTok applies an ad-level pixel only to Instant Form lead ads and app promotion ads/,
     );
-    assert.deepEqual(r.error.details.alternatives.map(a => a.kind).sort(), ['amcp_route', 'api_limit']);
+    assert.deepEqual(r.error.details.alternatives.map(a => a.kind).sort(), ['amcp_route', 'api_limit', 'provider_ui']);
+    // r25-tracking-gaps item 3: the refusal also names TikTok Ads Manager (the ad, Tracking settings, Website events).
     assert.match(r.error.next_action, /^Nothing was sent\./);
     assert.equal(f.writes.length, 0);
     // A catalog ad group's ad is refused as another kind of group, with its own alternative.

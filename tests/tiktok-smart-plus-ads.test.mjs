@@ -791,7 +791,7 @@ test('ad groups of other kinds are still refused, and the refusal names the qual
   const f = fixture();
   try {
     for (const [group, name] of [
-      ['306', 'app install (APP_ANDROID, INSTALL)'],
+      // r25-tracking-gaps item 4: an app install ad group (APP_ANDROID, INSTALL) is a qualified parent now (asserted below).
       ['307', 'lead generation that leaves TikTok (LEAD_GENERATION, EXTERNAL_WEBSITE)'],
       ['308', 'website with the VALUE goal'],
       ['309', 'website conversions in a catalog campaign (catalog_id)'],
@@ -812,6 +812,8 @@ test('ad groups of other kinds are still refused, and the refusal names the qual
     assert.match((await f.prepare(ad({adgroup_id: '309'}))).error.message, /catalog_id/);
     assert.match((await f.prepare(ad({adgroup_id: '308'}))).error.message, /WEBSITE with the goal VALUE/);
     assert.equal(f.writes.length, 0);
+    const app = await f.prepare(ad({adgroup_id: '306'}));
+    assert.equal(app.success, true, JSON.stringify(app.error ?? '').slice(0, 300));
   } finally {
     f.store.close();
   }

@@ -585,9 +585,7 @@ export const workspaceWorkflows: readonly WorkspaceWorkflow[] = Object.freeze([
   workspaceEntry('measurement', {
     measurement_ledger: (c, actor, input) =>
       measurementLedger(c.store, c.registry, c.transport, c.credentials, c.call, actor, input),
-  }),
-  workspaceEntry('tracking', {
-    // r25-tracking-gaps: a bounded read-only list of live entities on a goal that needs tracking, per provider.
+    // r25-tracking-gaps: a bounded read-only list of live entities on a goal that needs tracking, per provider (the ledger's fence and allowance).
     tracking_gaps: (c, actor, input) =>
       trackingGaps(c.store, c.registry, c.transport, c.credentials, c.call, actor, input),
   }),
