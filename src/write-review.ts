@@ -1518,6 +1518,8 @@ export class WriteReviewService {
     // per review switches off TikTok's own same-name refusal), so every body is still the caller's. A key would go into a body of its
     // own, so the caller's arguments (which prepare_input keeps, and a later prepare starts from) stay as sent; the shape and state
     // stages and the summary see the request that will be sent, and the fingerprint below covers it.
+    // Only a review's own fill may set this (r25-restate-verbatim, review S4): a request that arrives carrying it is judged as any other.
+    delete plan.readRestated;
     const reviewId = randomUUID(),
       deduped = reviewHooks(plan.gateway)?.dedupeBody?.(plan, reviewId);
     if (deduped) plan.body = deduped;

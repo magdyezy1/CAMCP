@@ -19,6 +19,16 @@ import {
   tiktokRestatedPixelMeaning,
   tiktokRestatesHeldPixel,
 } from './tiktok-smart-plus-pixels.js';
+import {
+  changedKeyViolations,
+  keyName,
+  partnersUnset,
+  sameValue,
+  checkConfigurationEdit,
+  leftOut,
+  omittedViolations,
+  restateConfiguration,
+} from './tiktok-smart-plus-restate.js';
 import {impossibleRule, routeAlternative} from './violation-set.js';
 import type {Alternative} from './violation-set.js';
 import {
@@ -28,7 +38,6 @@ import {
   checkEndCards,
   checkLandingPage,
   assertInstantFormPages,
-  checkAdConfiguration,
   collect,
   refuse,
   assertUtmMatch,
@@ -133,17 +142,6 @@ const nameOnly: Alternative = {
   text: 'Under this contract only the name of such an ad is edited: send ad_name alone.',
 };
 /**
- * What an ad that holds a setting AMCP does not restate can still have edited: everything that sends no ad_configuration. It holds until the
- * settings are restated from the read (package r25-restate-verbatim), so it is `not_qualified`, not an API limit.
- */
-const notRestated: Alternative[] = [
-  {
-    kind: 'not_qualified',
-    text: 'AMCP does not restate this setting yet, so it sends no ad_configuration for this ad. An edit that leaves ad_configuration out (the name, creatives, ad texts, landing page) is not affected by it.',
-  },
-];
-
-/**
  * Validates the request before review; nothing here reads or contacts TikTok. Every independent rule is run, and an edit that
  * breaks several is refused once with all of them, as a create is (`refuse` in src/tiktok-smart-plus-ads.ts; r25-field-tiktok, #6).
  */
@@ -212,7 +210,8 @@ export function assertTiktokSmartPlusAdUpdate(plan: CompiledRequest, body: JsonO
         invalid('landing_page_url_list', 'An edit names an Instant Form in page_list or a landing page, not both.'),
       );
   }
-  if (body.ad_configuration !== undefined) checkAdConfiguration(body.ad_configuration, url, found, false, darkPost);
+  if (body.ad_configuration !== undefined)
+    checkEdit(body.ad_configuration, url, found, false, darkPost, plan.readRestated === true);
   if (body.ad_configuration_patch !== undefined) {
     collect(found, () => {
       if (body.ad_configuration !== undefined)
@@ -221,9 +220,27 @@ export function assertTiktokSmartPlusAdUpdate(plan: CompiledRequest, body: JsonO
           'Send ad_configuration_patch or ad_configuration, not both: AMCP merges the patch into the ad’s current ad_configuration and hands the whole configuration back.',
         );
     });
-    checkAdConfiguration(body.ad_configuration_patch, undefined, found, true, darkPost);
+    checkEdit(body.ad_configuration_patch, undefined, found, true, darkPost);
   }
   refuse(found);
+}
+/**
+ * The shape of the configuration an edit sends: every key the update page lists, none required, because what the caller leaves out is restated from
+ * the ad's read (r25-restate-verbatim; src/tiktok-smart-plus-restate.ts). The UTM parameters still repeat the landing page the edit names.
+ */
+function checkEdit(
+  ac: unknown,
+  url: string | undefined,
+  found: Violation[],
+  patch: boolean,
+  darkPost: 'on' | 'any',
+  restated = false,
+): void {
+  const shape: Violation[] = [];
+  checkConfigurationEdit(ac, shape, {patch, darkPost, restated});
+  found.push(...shape);
+  if (url !== undefined && obj(ac) && ac.utm_params !== undefined && !shape.some(v => v.field.endsWith('.utm_params')))
+    collect(found, () => assertUtmMatch(ac.utm_params, url));
 }
 
 /** The configuration an edit names: the whole one, or the patch of it. The CTA portfolio and the pixel it names are read either way. */
@@ -286,7 +303,9 @@ export function tiktokSmartPlusAdUpdateFollowUp(
   const row = (obj(data) && obj(data.data) && Array.isArray(data.data.list) ? data.data.list : []).find(
     (r: JsonObject) => String(r?.smart_plus_ad_id) === b.smart_plus_ad_id,
   ) as JsonObject | undefined;
-  const patch = obj(b.ad_configuration_patch) ? b.ad_configuration_patch : undefined,
+  // An edit that names a configuration, whole or a patch of it, ends with what the ad holds for every key it leaves out (r25-restate-verbatim:
+  // the whole configuration is restated from the read as the patch always was), so the CTA portfolio and the pixel the ad holds are read for it.
+  const patch = namedConfiguration(b),
     held = obj(row?.ad_configuration) ? row.ad_configuration : undefined,
     named = tiktokAdPixel(namedConfiguration(b)),
     reads: CompiledRequest[] = [];
@@ -436,8 +455,8 @@ const groupRowOf = (row: JsonObject, values: unknown[]): {id: string; group?: Js
  * review says the pages name no such scenario (`tiktokPixelProbeNote`), only `tracking_info.tracking_pixel_id` is judged (src/tiktok-smart-plus-pixels.ts,
  * `tiktokPixelProbe`), and the read-back decides: a pixel read back as "0" is a mismatch, reported plainly as an API limit with the Ads Manager
  * alternative (`tiktokPixelProbeObserved`), and nothing is retried. A website ad whose ad group holds a pixel keeps the refusal, now with its
- * alternatives. An ad that holds any setting AMCP cannot restate still refuses the edit, and says so in its first answer (`unrestatable`, listed
- * with the pixel rule); package r25-restate-verbatim restates those settings.
+ * alternatives. Since r25-restate-verbatim the ad's other settings are restated from its read (`restateConfiguration`), so only a setting the update
+ * page does not list still refuses the edit, and says so in its first answer beside the pixel rule.
  */
 const catalogGroup = (group: JsonObject): boolean =>
   group.catalog_id !== undefined && group.catalog_id !== null && !['', '0'].includes(String(group.catalog_id));
@@ -507,21 +526,12 @@ function pixelPrerequisites(
   collect(found, () => tiktokAdPixelPrerequisites(pixel, group, groupId, values));
 }
 /**
- * The product information sentence (r25-field-tiktok, #6; S4-1, r25-m4-smartedits): an ad whose mode is on keeps it, because UNSET
- * would switch it off and no other mode is qualified, so its `ad_configuration` is not edited here.
- */
-const productInformationRefusal = (ad: unknown, mode: unknown) =>
-  'Ad ' +
-  ad +
-  ' has product information on (' +
-  (typeof mode === 'string' && /^[A-Z_]{1,32}$/.test(mode) ? mode : 'a mode other than UNSET') +
-  '); product_info_enabled UNSET would switch it off, and no other mode is qualified, so its ad_configuration is not edited here.';
-/**
  * What the checks of an `ad_configuration` an edit sends hold, whether it is the whole configuration or the one a patch was merged
- * into: the settings of the ad that AMCP cannot restate (`unrestatable`: the product information an ad has on is one), the CTA
- * portfolio, the membership of TRANSLATE_AND_DUB, the UTM parameters an ad has, the UTM parameters of an Instant Form ad, and the pixel.
- * A merged patch is judged exactly as the whole edit that is its next call, so none of its checks is skipped for a key the patch leaves
- * out (S3-1 of the lead's review): the CTA and the pixel the ad holds are read for it.
+ * into: the CTA portfolio, the membership of TRANSLATE_AND_DUB, the UTM parameters of an Instant Form ad, the settings the ad ends without that
+ * its read does not return, and the pixel. The configuration is the one the edit ends with: the caller's keys and the ad's other settings
+ * restated from its read (`restateConfiguration`), so no check is skipped for a key the caller leaves out (S3-1 of the lead's review of
+ * r25-m4-smartedits, and since r25-restate-verbatim for a whole configuration too). The settings the read holds that AMCP cannot send back
+ * (a key the update page does not list) are the violations of `restateConfiguration`, listed first beside the rest.
  */
 function configurationPrerequisites(
   plan: CompiledRequest,
@@ -534,34 +544,28 @@ function configurationPrerequisites(
 ): void {
   const current = row.ad_configuration as JsonObject,
     push = spark.kind === 'push';
-  // S2-1: an ad that holds a setting AMCP cannot restate is not edited here, whether the configuration is whole or a merged patch. Since
-  // r25-restate-first it is one violation among the others, impossible and listed first, not a refusal that comes before the rest.
-  found.push(...unrestatable(current, ad, push));
   // r25-m4b-smartpush: the posts of an ad of uploads are on the identity's profile only with OFF, which "Update an Upgraded Smart+ Ad"
-  // gives for Spark Ads Push alone. And a new configuration that leaves the key out could set an OFF back to ON, as one that leaves out
-  // `utm_params` could clear them, so an ad that holds OFF has it restated.
+  // gives for Spark Ads Push alone. An OFF the ad holds is restated from its read, so only a caller's OFF on an ad of posts is refused here.
   collect(found, () => {
     if (!push && config.dark_post_status === 'OFF')
       invalid(
         'ad_configuration.dark_post_status',
-        'Set dark_post_status to ON or leave it out: ON is its default, and other values are outside the qualified Smart+ Spark Ad contract.',
-      );
-    if (push && current.dark_post_status === 'OFF' && config.dark_post_status === undefined)
-      invalid(
-        'ad_configuration.dark_post_status',
-        'Restate dark_post_status: ad ' +
-          ad +
-          ' has OFF (its posts also appear on the identity’s profile), and a new ad_configuration could set it back to ON.',
+        'Set dark_post_status to ON or leave it out: ON is its default, and OFF is valid only for an ad built from uploads (Spark Ads Push).',
       );
   });
   collect(found, () =>
     tiktokCtaPortfolioCheck(config.call_to_action_id as string, values, 'ad_configuration.call_to_action_id'),
   );
+  // Whether the ad has TRANSLATE_AND_DUB is known only when its read returns the list (finding 4: no guess about a list the read omits).
   const had =
       Array.isArray(current.creative_auto_enhancement_strategy_list) &&
       current.creative_auto_enhancement_strategy_list.includes('TRANSLATE_AND_DUB'),
-    wants = (config.creative_auto_enhancement_strategy_list as string[]).includes('TRANSLATE_AND_DUB');
-  if (had !== wants)
+    wants = (
+      Array.isArray(config.creative_auto_enhancement_strategy_list)
+        ? config.creative_auto_enhancement_strategy_list
+        : []
+    ).includes('TRANSLATE_AND_DUB');
+  if (Array.isArray(current.creative_auto_enhancement_strategy_list) && had !== wants)
     collect(found, () =>
       impossible(
         'ad_configuration.creative_auto_enhancement_strategy_list',
@@ -579,18 +583,20 @@ function configurationPrerequisites(
         ],
       ),
     );
+  // The UTM parameters of an ad are restated from its read; only ones the caller names are refused on an Instant Form ad.
   collect(found, () => {
-    if (Array.isArray(current.utm_params) && current.utm_params.length && config.utm_params === undefined)
-      invalid(
-        'ad_configuration.utm_params',
-        'Restate utm_params: ad ' + ad + ' has them, and a new ad_configuration could clear them.',
-      );
-    if (spark.dest === 'form' && config.utm_params !== undefined)
+    // "Named" is judged by difference from the read: the UTM parameters the review restated are the ad's own.
+    const named = namedConfiguration(plan.body as JsonObject);
+    if (spark.dest === 'form' && named?.utm_params !== undefined && !sameValue(current.utm_params, named.utm_params))
       invalid(
         'ad_configuration.utm_params',
         'utm_params record landing page parameters; Instant Form ads have no landing page.',
       );
   });
+  // Settings the read does not return are left out (`omittedKeysKept`); if TikTok did not keep them they would be named here (finding 4).
+  found.push(...omittedViolations(config, ad));
+  // A key that differs from the read is a change, and only what AMCP qualifies may change (review S1-1); one equal to the read is a restate.
+  if (plan.readRestated !== true) found.push(...changedKeyViolations(current, config));
   pixelPrerequisites(plan, row, config, values, ad, found);
 }
 
@@ -598,122 +604,12 @@ function configurationPrerequisites(
  * The ad_configuration patch (r25-m4-smartedits; QUESTIONS L4 (a), the lead 2026-11-20). TikTok documents "Update an Upgraded Smart+ Ad"
  * as incremental (read 2026-11-20) and says nothing of whether the keys of `ad_configuration` are merged or replaced, so AMCP sends
  * none of it partially: a patch is laid over the ad's current configuration here, at review, and the whole configuration goes back to
- * the caller in `details.fix`, to be sent as an ordinary edit (`handBack`). What is merged:
- * - the qualified keys of the read, at their read value (the CTA portfolio, both automatic switches, the UTM parameters, the product
- *   information when it is UNSET, `tracking_info` with its pixel and the brand safety partner when it is UNSET), without the `null`
- *   entries TikTok pads the enhancement list with;
- * - the two keys TikTok returns with every ad at their default, `product_specific_type` UNSET and `dark_post_status` ON, which the
- *   contract accepts at that value only;
- * - then the patch over them, `tracking_info` key by key.
- * A setting of the read that this cannot restate refuses the patch, naming it (`unrestatable`, which a whole configuration answers to
- * as well). A switch or list the read leaves out (a UI-made ad has no `creative_auto_add_toggle`) cannot be restated either: the patch
- * must name it. Every key of the merged configuration then has to be one the contract accepts.
+ * the caller in `details.fix`, to be sent as an ordinary edit (`handBack`). The merge is `mergedConfiguration`, below.
  */
-const unset = (v: unknown) =>
-  v === undefined ||
-  v === null ||
-  v === '' ||
-  v === 'UNSET' ||
-  (Array.isArray(v) && !v.length) ||
-  (obj(v) && !Object.keys(v).length);
-/** What a message may repeat of a key or value TikTok returned: a name or token of its own alphabet, and otherwise words that name none. */
-const keyName = (k: string) => (/^[a-z][a-z0-9_]{0,63}$/.test(k) ? k : 'a key');
 /**
- * The values of the two keys a read returns with every ad that the contract restates at their own value (r25-m4-smartedits): UNSET, and
- * ON. An ad of uploads (Spark Ads Push) may also hold OFF, which a Push create accepts when it says so (r25-m4b-smartpush; the owner's
- * O1), so for it OFF is restated as well; for an ad of posts the key is valid for no other value than the ON a read returns.
- */
-const restatable = (push: boolean): Record<string, string[]> => ({
-  product_specific_type: ['UNSET'],
-  dark_post_status: push ? ['ON', 'OFF'] : ['ON'],
-});
-const carried = [
-  'call_to_action_id',
-  'creative_auto_add_toggle',
-  'creative_auto_enhancement_strategy_list',
-  'product_info_enabled',
-  'utm_params',
-  'tracking_info',
-];
-/**
- * The settings of an ad's current `ad_configuration` that AMCP cannot restate with their current value (S2-1 of the lead's review of
- * r25-m4-smartedits). TikTok documents "Update an Upgraded Smart+ Ad" as incremental and says nothing of whether the keys of
- * `ad_configuration` are merged or replaced, so a configuration that leaves out a setting of the ad could clear it. The contract can
- * send the keys of `carried` at their read value, and the two defaults of `restatable` at that default; any other setting that holds a
- * value cannot be sent, so an ad that holds one is not edited here at all, through a whole configuration or a patch (probe P2 of the
- * review: under replace semantics a full edit of one switch silently cleared each of `dark_post_status` OFF, `product_specific_type`
- * ALL, a tracking URL, a viewability partner, a catalog toggle that is on and an end card call to action, `end_card_cta`; the `end_card_list` of
- * r25-m4b-endcards is a key of its own, outside the configuration). What reads as not set is let go, because the
- * default of what is not set is not set: `null`, an empty text, list or object, and UNSET.
- * - Product information (r25-field-tiktok, #6; S4-1): only UNSET is qualified, and UNSET switches the mode off, so an ad whose mode is on
- *   keeps it; a mode that reads null or empty is no mode (S4-5).
- * - The two defaults TikTok returns with every ad are restatable at that default only: `product_specific_type` UNSET and `dark_post_status` ON.
- * - `catalog_creative_toggle` (S3-8; "Create an Upgraded Smart+ Ad", read 2026-11-21: default false, valid only with a catalog campaign): false
- *   is not set, and is let go and never carried; true cannot be restated.
- * - Within `tracking_info`, the pixel is carried at its read value (the restate guard judges it) and the brand safety partner at UNSET.
- */
-function unrestatable(current: JsonObject, ad: unknown, push = false): Violation[] {
-  const found: Violation[] = [],
-    allowed = restatable(push);
-  // Each is impossible for the edit as sent, and listed first by `refuse` (r25-restate-first).
-  const cannot = (path: string) =>
-    found.push({
-      field: 'ad_configuration.' + path,
-      message:
-        'Ad ' +
-        ad +
-        ' has ' +
-        path +
-        ' in its ad_configuration, and AMCP does not restate it, so an ad_configuration sent from here could clear it: this ad’s ad_configuration is not edited here.',
-      kind: 'impossible',
-      alternatives: notRestated,
-    });
-  for (const [key, value] of Object.entries(current)) {
-    if (key === 'product_info_enabled') {
-      if (!unset(value))
-        found.push({
-          field: 'ad_configuration.product_info_enabled',
-          message: productInformationRefusal(ad, value),
-          kind: 'impossible',
-          alternatives: notRestated,
-        });
-      continue;
-    }
-    if (carried.includes(key)) continue;
-    // S3-8: a catalog toggle that reads false is TikTok's documented default (valid only with a catalog campaign): it is not set, so it is let
-    // go and never carried; one that reads true cannot be restated.
-    if (key === 'catalog_creative_toggle' && value === false) continue;
-    if (Object.hasOwn(allowed, key)) {
-      if (!allowed[key]!.includes(value as string) && !unset(value))
-        found.push({
-          field: 'ad_configuration.' + key,
-          message:
-            'Ad ' +
-            ad +
-            ' has ' +
-            key +
-            (typeof value === 'string' && /^[A-Z][A-Z0-9_]{0,63}$/.test(value) ? ' ' + value : ' with a value') +
-            ', which an ad_configuration sent from here cannot restate: only ' +
-            allowed[key]!.join(' or ') +
-            ' is qualified, so this ad’s ad_configuration is not edited here.',
-          kind: 'impossible',
-          alternatives: notRestated,
-        });
-      continue;
-    }
-    if (!unset(value)) cannot(keyName(key));
-  }
-  if (obj(current.tracking_info))
-    for (const [k, v] of Object.entries(current.tracking_info)) {
-      if (k === 'tracking_pixel_id' || (k === 'brand_safety_postbid_partner' && v === 'UNSET')) continue;
-      if (!unset(v)) cannot('tracking_info.' + keyName(k));
-    }
-  return found;
-}
-/**
- * The merged configuration of a patch, or undefined when it cannot be built (a switch the patch must name, or a merge the contract does not
- * accept): its violations are added to `found`, with the others of the edit. The settings AMCP cannot restate (`unrestatable`) are judged with the
- * configuration (`configurationPrerequisites`), not here, so they are reported once and beside the rest (r25-restate-first).
+ * Since r25-restate-verbatim the merge is `restateConfiguration` (src/tiktok-smart-plus-restate.ts), the one rule for a patch and for a whole
+ * configuration: every documented setting the read returns, at its read value, under the caller's keys. A setting the update page does not list
+ * (`auto_add_rule`) is not sent, and a setting the read does not return is left out, never guessed (finding 4 of the plan).
  */
 function mergedConfiguration(
   current: JsonObject,
@@ -722,54 +618,44 @@ function mergedConfiguration(
   push: boolean,
   all: Violation[],
 ): JsonObject | undefined {
-  const found: Violation[] = [],
-    merged: JsonObject = {};
-  if (current.call_to_action_id !== undefined && current.call_to_action_id !== null && current.call_to_action_id !== '')
-    merged.call_to_action_id = String(current.call_to_action_id);
-  if (typeof current.creative_auto_add_toggle === 'boolean')
-    merged.creative_auto_add_toggle = current.creative_auto_add_toggle;
-  if (Array.isArray(current.creative_auto_enhancement_strategy_list))
-    merged.creative_auto_enhancement_strategy_list = current.creative_auto_enhancement_strategy_list.filter(
-      v => v !== null,
-    );
-  if (current.product_info_enabled === 'UNSET') merged.product_info_enabled = 'UNSET';
-  if (Array.isArray(current.utm_params) && current.utm_params.length) merged.utm_params = current.utm_params;
-  if (obj(current.tracking_info)) {
-    const info: JsonObject = {};
-    for (const [k, v] of Object.entries(current.tracking_info)) {
-      if (k === 'tracking_pixel_id') {
-        if (v !== undefined && v !== null && v !== '') info.tracking_pixel_id = String(v);
-      } else if (k === 'brand_safety_postbid_partner' && v === 'UNSET') info[k] = v;
-    }
-    if (Object.keys(info).length) merged.tracking_info = info;
-  }
-  for (const [key, values] of Object.entries(restatable(push)))
-    if (values.includes(current[key] as string)) merged[key] = current[key];
-  for (const [key, value] of Object.entries(patch))
-    merged[key] =
-      key === 'tracking_info' && obj(value)
-        ? {...(obj(merged.tracking_info) ? merged.tracking_info : {}), ...value}
-        : value;
-  for (const key of ['creative_auto_add_toggle', 'creative_auto_enhancement_strategy_list'])
-    if (merged[key] === undefined)
-      found.push({
-        field: 'ad_configuration_patch.' + key,
-        message:
-          'Ad ' +
-          ad +
-          ' reads no ' +
-          key +
-          ', so a patch cannot restate it: name it in ad_configuration_patch, or send the whole ad_configuration.',
-      });
-  if (found.length) {
-    all.push(...found);
-    return undefined;
-  }
+  const {config, violations} = restateConfiguration(current, patch, {ad, push});
+  all.push(...violations);
   // The merged configuration is what the next call sends, so it must be one the contract accepts.
   const contract: Violation[] = [];
-  checkAdConfiguration(merged, undefined, contract, false, push ? 'any' : 'on');
+  checkConfigurationEdit(config, contract, {darkPost: push ? 'any' : 'on'});
   all.push(...contract);
-  return contract.length ? undefined : merged;
+  return violations.length || contract.length ? undefined : config;
+}
+/**
+ * The configuration a whole `ad_configuration` edit ends with: the caller's keys and the ad's other settings restated from the review's read
+ * (theme A). The review and the execute that repeats it compute it from the same body and the same read, so a stored plan, which already holds it,
+ * restates to itself.
+ */
+function wholeConfiguration(
+  plan: CompiledRequest,
+  state: unknown[],
+): {config: JsonObject; violations: Violation[]} | undefined {
+  const b = plan.body as JsonObject,
+    row = adOf(plan, state);
+  if (!obj(b.ad_configuration) || !row || !obj(row.ad_configuration)) return undefined;
+  return restateConfiguration(row.ad_configuration, b.ad_configuration, {
+    ad: b.smart_plus_ad_id,
+    push: creativesOf(row) === 'push',
+  });
+}
+/**
+ * At prepare, the request becomes the one that is sent: the caller's `ad_configuration` plus the ad's other settings at their read values
+ * (src/tiktok-smart-plus-restate.ts), before the review is fingerprinted, so that what the person approves is what TikTok receives. The caller's
+ * own arguments stay as it sent them (the body is replaced, not changed), and execute sends the frozen request.
+ */
+function fillFromRead(plan: CompiledRequest, state: unknown[], preparing: boolean): void {
+  if (!preparing || !tiktokSmartPlusAdUpdateKind(plan)) return;
+  const filled = wholeConfiguration(plan, state);
+  if (filled) {
+    plan.body = {...(plan.body as JsonObject), ad_configuration: filled.config};
+    // Execute checks only the structure of what the review filled; the keys that differ from the read are judged again where the read is.
+    plan.readRestated = true;
+  }
 }
 /**
  * The answer to a patch that was merged: this family's refusal, with the whole configuration in `details.fix` and the call that prepares it
@@ -987,14 +873,13 @@ export function tiktokSmartPlusAdUpdatePrerequisites(plan: CompiledRequest, valu
   }
   const current = row.ad_configuration as JsonObject,
     patch = obj(b.ad_configuration_patch) ? b.ad_configuration_patch : undefined,
-    config = obj(b.ad_configuration)
-      ? b.ad_configuration
-      : patch
-        ? mergedConfiguration(current, patch, ad, push, found)
-        : undefined;
+    // A whole configuration ends as the caller's keys over the ad's read (theme A): what it leaves out is restated, and what cannot be is a violation.
+    whole = obj(b.ad_configuration) ? restateConfiguration(current, b.ad_configuration, {ad, push}) : undefined,
+    config = whole ? whole.config : patch ? mergedConfiguration(current, patch, ad, push, found) : undefined;
+  // At execute (the request is already filled) a drifted state is the hash check's to refuse, as STATE_CHANGED: what the review judged about the keys is not
+  // judged again against a read that has moved, which would blame the caller for a change that is the provider's.
+  if (whole && plan.readRestated !== true) found.push(...whole.violations);
   if (config) configurationPrerequisites(plan, row, config, values, ad, spark, found);
-  // A patch that could not be merged is still judged for what the ad holds that AMCP cannot restate, beside the rest.
-  else if (patch) found.push(...unrestatable(current, ad, push));
   // The UTM parameters in effect must still repeat the landing page in effect.
   const url =
     (b.landing_page_url_list as JsonObject[] | undefined)?.[0]?.landing_page_url ??
@@ -1017,9 +902,13 @@ const probedPixel = (row: JsonObject, pixel: string, state: unknown[]): boolean 
   const {group} = groupRowOf(row, state);
   return !!group && !restatedPixel(row, pixel, state) && tiktokPixelProbe(group);
 };
+const tiktokSmartPlusAdUpdateSource = 'https://business-api.tiktok.com/portal/docs/update-an-upgraded-smart-ad/v1.3';
+/** Whether a setting is what the read holds: the same value, an ID in either spelling, the `null` entries TikTok pads a list with being no value. */
+const sameSetting = sameValue;
 export function tiktokSmartPlusAdUpdateImpact(plan: CompiledRequest, state: unknown[], override: boolean): JsonObject {
   const b = plan.body as JsonObject,
     row = adOf(plan, state) ?? {},
+    restated: JsonObject = {},
     changes: JsonObject = {},
     // The ad's kind: an ad of uploads is told by its texts when a read also carries a generated post ID (r25-m4b-smartpush).
     push = creativesOf(row) === 'push',
@@ -1080,13 +969,43 @@ export function tiktokSmartPlusAdUpdateImpact(plan: CompiledRequest, state: unkn
       after: (b.landing_page_url_list as JsonObject[])[0]!.landing_page_url,
     };
   if (obj(b.ad_configuration)) {
-    const current = obj(row.ad_configuration) ? row.ad_configuration : {};
+    const current = obj(row.ad_configuration) ? row.ad_configuration : {},
+      after = b.ad_configuration;
+    // Each setting the request sends, before and after. One that equals the read is `unchanged`: AMCP restated it from the live read (or the caller
+    // sent the value the ad holds), and the read-back compares it like the others (r25-restate-verbatim).
     changes.ad_configuration = Object.fromEntries(
-      Object.keys(b.ad_configuration).map(k => [
+      Object.keys(after).map(k => [
         k,
-        {before: current[k] ?? null, after: (b.ad_configuration as JsonObject)[k]},
+        {
+          before: current[k] ?? null,
+          after: after[k],
+          ...(sameSetting(current[k], after[k]) ? {unchanged: true} : {}),
+        },
       ]),
     );
+    const unchanged = Object.keys(after).filter(k => sameSetting(current[k], after[k]));
+    if (unchanged.length) {
+      restated.restated_unchanged = unchanged;
+      restated.restated_meaning =
+        'The settings marked unchanged are the ad’s own, at the values its live read returned. AMCP sends every setting of the ad’s ad_configuration that TikTok’s update page lists, so that none depends on TikTok keeping what an edit leaves out, and the read-back compares each one.';
+    }
+    const unsent = restateConfiguration(current, after, {ad: b.smart_plus_ad_id, push}).unsent;
+    if (Object.keys(unsent).length) {
+      // Raw keys are what the read-back looks up; the review shows them as a message may (a name of the provider's own alphabet, else "a key").
+      restated.not_sent = Object.fromEntries(
+        Object.entries(unsent).map(([k, v], i) => [keyName(k) === 'a key' ? 'a key (' + (i + 1) + ')' : k, v]),
+      );
+      restated.not_sent_meaning =
+        'Not sent: TikTok’s live read returns these settings but the update page does not list them. TikTok keeps keys an update leaves out (incremental update, ' +
+        tiktokSmartPlusAdUpdateSource +
+        ', read 2026-12-03). The values shown are the ad’s own, and the read-back compares each one as it is.';
+    }
+    const missing = leftOut(after);
+    if (missing.length) {
+      restated.not_returned_by_read = missing;
+      restated.not_returned_meaning =
+        'The ad’s read does not return these settings, so AMCP sends none for them and invents no value: TikTok’s page says the update is incremental, so a setting left out keeps its value.';
+    }
   }
   const live = row.operation_status === 'ENABLE',
     edits = content.some(k => b[k] !== undefined),
@@ -1121,6 +1040,7 @@ export function tiktokSmartPlusAdUpdateImpact(plan: CompiledRequest, state: unkn
       operation_status: row.operation_status ?? null,
     },
     changes,
+    ...restated,
     // Keeping a creative by its ad_material_id is TikTok's allowlist-only feature: the review says what TikTok decides (A16).
     ...(keptMaterials(b.creative_list).length ? {allowlist: tiktokMaterialAllowlistNotice} : {}),
     // The end cards the edit names, with their own allowlist sentence and the caveat that every ad this contract edits is a Spark Ad, outside the
@@ -1172,6 +1092,16 @@ export function tiktokSmartPlusAdUpdateVerification(plan: CompiledRequest, befor
       .filter((c: JsonObject) => c.creative_info !== undefined)
       .map((c: JsonObject) => ({creative_info: c.creative_info}));
   Object.assign(expected, tiktokSmartPlusAdProjection(source, kind));
+  // Settings the update page does not list are never sent and must read back as they were: a change is a mismatch that names the key.
+  if (obj(b.ad_configuration) && obj(row.ad_configuration)) {
+    const unsent = restateConfiguration(row.ad_configuration, b.ad_configuration, {
+        ad: id,
+        push: kind === 'push',
+      }).unsent,
+      ac: JsonObject = obj(expected.ad_configuration) ? {...expected.ad_configuration} : {};
+    for (const [key, value] of Object.entries(unsent)) ac[key] = value;
+    if (Object.keys(unsent).length) expected.ad_configuration = ac;
+  }
   // A probe of a website ad's pixel (r25-restate-first, item 4): the read-back says plainly whether TikTok kept the pixel. The comparison of the
   // edited keys is unchanged, so "0" is still a mismatch and never a success; this only adds what it means, and nothing is retried.
   const pixel = tiktokAdPixel(b.ad_configuration);
@@ -1204,8 +1134,8 @@ const keyNames = (v: unknown, out: string[] = []): string[] => {
 };
 /** The words the spend rule matches in a name (`spendWords` in src/spend-effects.ts; a test in tests/tiktok-smart-plus-tracking.test.mjs pins that they are the same). */
 const spendWords = /budget|bid|spend/i;
-/** The one key whose name the spend rule reads as a bid: "postbid" is no bid. */
-const partner = 'brand_safety_postbid_partner';
+/** The keys whose name the spend rule reads as a bid: "postbid" is no bid. `viewability_postbid_partner` is restated from a read since r25-restate-verbatim. */
+const partners = ['brand_safety_postbid_partner', 'viewability_postbid_partner'];
 
 /** Registers this family with the reviewed write lifecycle (src/reviewed-families.ts). */
 export const tiktokSmartPlusAdUpdateFamily: ReviewedFamily = defineFamily({
@@ -1238,6 +1168,8 @@ export const tiktokSmartPlusAdUpdateFamily: ReviewedFamily = defineFamily({
     }),
   followUps: (plan, read, data) => tiktokSmartPlusAdUpdateFollowUp(plan, read, data),
   prerequisites: (plan, state) => tiktokSmartPlusAdUpdatePrerequisites(plan, state),
+  // At prepare the request becomes the one that is sent: the ad's other settings are filled in from the read (theme A).
+  stateChecks: (plan, state, preparing) => fillFromRead(plan, state, preparing),
   impact: (plan, state, review) => tiktokSmartPlusAdUpdateImpact(plan, state, review.creativeEditConfirmed),
   verification: (plan, result, before, verificationRead) =>
     tiktokSmartPlusAdUpdateVerification(plan, before).map(({kind, ...v}) => ({
@@ -1256,6 +1188,12 @@ export const tiktokSmartPlusAdUpdateFamily: ReviewedFamily = defineFamily({
   // without the partner is judged by the whole rule, its active statuses included.
   exemptFromSpendTextMatch: plan => {
     const names = keyNames({query: plan.query, body: plan.body});
-    return names.includes(partner) && names.every(name => name === partner || !spendWords.test(name));
+    // A partner a caller names is exempt only at UNSET (any other value is a paid third-party service, refused at review unless it is the read's own);
+    // once the review has filled the request (`readRestated`) every partner in it is the read's own or UNSET.
+    return (
+      (plan.readRestated === true || partnersUnset(plan.body)) &&
+      names.some(name => partners.includes(name)) &&
+      names.every(name => partners.includes(name) || !spendWords.test(name))
+    );
   },
 });

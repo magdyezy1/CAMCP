@@ -1174,7 +1174,10 @@ export function checkGroupSpendPolicy(
 export function policyActivates(plan: CompiledRequest, before: unknown, rule: Activation | null | undefined): boolean {
   if (!rule) return false;
   if (familyOf(plan)?.activates?.(plan, before) === true) return true;
-  return requestActivates(plan, rule);
+  // A status the review restated at the reviewed value activates nothing (the provider's `withoutUnchanged`, review S2-4).
+  const judged =
+    before === undefined ? plan : (providerHooks(plan.gateway)?.writes?.withoutUnchanged?.(plan, before) ?? plan);
+  return requestActivates(judged, rule);
 }
 /**
  * Whether the request itself names an active status under `rule`: policyActivates without a family's `activates` hook, which may need the reviewed state

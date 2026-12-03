@@ -354,6 +354,7 @@ const reviewStageFacts: Readonly<
       | 'pausesOrRenamesOnly'
       | 'spendNeutralCreation'
       | 'pausedCreation'
+      | 'spendNeutralWhenRestated'
       | 'createsCampaign'
     >
   >
@@ -396,6 +397,8 @@ const reviewStageFacts: Readonly<
   },
   tiktok: {
     pausedCreation: tiktokPausedCreation,
+    // The "postbid" partners match the spend words and move no money (r25-restate-verbatim, review S3-4).
+    spendNeutralWhenRestated: Object.freeze(['brand_safety_postbid_partner', 'viewability_postbid_partner']),
     createsCampaign: plan => plan.method === 'POST' && /^\/v1\.3\/campaign\/create\/$/.test(plan.path),
   },
 };

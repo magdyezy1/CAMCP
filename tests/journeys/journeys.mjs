@@ -1298,10 +1298,10 @@ export const journeys = Object.freeze([
         return {goal: done.done === true && world.writes.length === 1};
       },
       async failure(f) {
-        // A field outside the ten a patch keeps cannot be sent in the native shape: refused before any request, naming the earlier shape as the route.
+        // A creative field outside the ten a patch keeps is now restated from the ad's read (r25-restate-verbatim); a field that is no creative field of the update at all cannot be sent in the native shape: refused before any request, naming the earlier shape as the route.
         const world = nativeEditsAdvertiser();
         serveTikTok(f, world.fetch);
-        const done = await nativeUpdate(f, world.update([{ad_id: '400', call_to_action: 'SHOP_NOW'}]));
+        const done = await nativeUpdate(f, world.update([{ad_id: '400', ad_group_id: '201'}]));
         return {goal: done.done === true};
       },
       async unavailable_account(f) {

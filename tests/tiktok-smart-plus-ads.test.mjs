@@ -1170,12 +1170,13 @@ test('product_info_enabled UNSET, as a read returns it, is accepted, created onc
 test('every other value of product_info_enabled is outside the contract and refused, before any request', async () => {
   const f = fixture();
   try {
-    for (const value of ['ON', 'NON_CATALOG', 'CATALOG', 'unset', 'Unset', '', true, false, null, 0, ['UNSET'], {}]) {
+    // r25-restate-verbatim: NON_CATALOG (with product_info) is supported on create now (tests/r25-restate-verbatim.test.mjs); CATALOG needs a catalog ad group.
+    for (const value of ['ON', 'CATALOG', 'unset', 'Unset', '', true, false, null, 0, ['UNSET'], {}]) {
       const r = await f.prepare(JSON.parse(JSON.stringify(ad({}, {product_info_enabled: value}))));
       const name = 'product_info_enabled ' + JSON.stringify(value);
       assertRefused(r, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
       assert.equal(r.error.details.field, 'ad_configuration.product_info_enabled', name);
-      assert.match(r.error.message, /Set product_info_enabled to UNSET or leave it out/, name);
+      assert.match(r.error.message, /Set product_info_enabled to UNSET or NON_CATALOG, or leave it out/, name);
       assert.equal(r.error.details.violations, undefined, name + ' alone is one violation');
     }
     assert.equal(f.requests.length, 0);
