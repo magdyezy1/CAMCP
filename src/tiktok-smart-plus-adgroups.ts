@@ -645,7 +645,7 @@ export function assertTiktokSmartPlusAdgroup(plan: CompiledRequest, body: JsonOb
       extra,
       '"' +
         extra +
-        '" is outside the qualified Smart+ ad group contract (website conversion, click and landing page view and Instant Form lead generation ad groups).',
+        '" is outside the qualified Smart+ ad group contract (website conversion, value, click and landing page view, app promotion and Instant Form lead generation ad groups).',
     );
   if (body.advertiser_id !== undefined && String(body.advertiser_id) !== plan.accountId)
     invalid('advertiser_id', 'advertiser_id must equal the selected advertiser.');
@@ -698,7 +698,7 @@ export function assertTiktokSmartPlusAdgroup(plan: CompiledRequest, body: JsonOb
     if (!goal)
       invalid(
         'optimization_goal',
-        'Qualified ad groups are website ad groups (promotion_type WEBSITE) that optimize for CONVERT, CLICK or TRAFFIC_LANDING_PAGE_VIEW, or Instant Form lead generation ad groups (promotion_type LEAD_GENERATION).',
+        'Qualified ad groups are website ad groups (promotion_type WEBSITE) that optimize for CONVERT, VALUE, CLICK or TRAFFIC_LANDING_PAGE_VIEW, app promotion ad groups (promotion_type APP_ANDROID or APP_IOS) that optimize for INSTALL, IN_APP_EVENT or VALUE, or Instant Form lead generation ad groups (promotion_type LEAD_GENERATION).',
       );
     if (body.promotion_target_type !== undefined)
       invalid('promotion_target_type', 'promotion_target_type applies to lead generation ad groups only.');

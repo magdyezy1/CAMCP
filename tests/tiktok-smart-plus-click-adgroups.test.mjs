@@ -429,7 +429,9 @@ test('the goals that are not qualified are refused naming the qualified ones', a
       const r = await f.prepare(payload);
       assertRefused(r, 'INVALID_TIKTOK_SMART_PLUS_ADGROUP', {writes: () => f.writes.length});
       assert.equal(r.error.details.field, 'optimization_goal', name);
-      assert.match(r.error.message, /CONVERT, CLICK or TRAFFIC_LANDING_PAGE_VIEW/, name);
+      // r25-tracking-gaps item 4: the refusal lists what is qualified now (VALUE, and the app promotion goals).
+      assert.match(r.error.message, /CONVERT, VALUE, CLICK or TRAFFIC_LANDING_PAGE_VIEW/, name);
+      assert.match(r.error.message, /APP_ANDROID or APP_IOS\) that optimize for INSTALL, IN_APP_EVENT or VALUE/, name);
     }
     assert.equal(f.requests.length, 0);
   } finally {
