@@ -165,6 +165,9 @@ test('each provider declares exactly the review hooks of the parts the review na
       // r25-catalog-live-fixes (finding 2): a 200 answer whose every sub-request is ERROR with a reason applied nothing.
       'rejectionIsNonApplied',
       'snapshots',
+      // r25-restate-verbatim (review S2-4): the delivery fields of a campaign PUT the review restated at the reviewed value, and the request without them.
+      'unchangedFields',
+      'withoutUnchanged',
     ],
     // r25-auto-finish (item 6): the one create of a campaign reads its funding instrument as a batch's Create does (snapshots, and the batch's own check as a prerequisite).
     // r25-active-campaigns (owner 2026-12-02), item 3: 'servingEdit', the spend flag of a targeting criterion on an ACTIVE line item.
