@@ -4,6 +4,7 @@ import {stable} from './security.js';
 import type {CompiledRequest, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 import {metaPrefix, metaRoute} from './meta-version.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Meta value rule sets, per the Marketing API "Value Rules" guide (checked 2026-09-26 at Graph v25.0;
@@ -90,117 +91,188 @@ function age(value: string): boolean {
   if (range) return Number(range[1]) >= 13 && Number(range[2]) <= 64 && Number(range[1]) <= Number(range[2]);
   return !!open && Number(open[1]) >= 13 && Number(open[1]) <= 65;
 }
+/** A criterion: the type, the operator, the values and the id are judged together; what depends on a valid type or a valid list waits for it (r25-violations-sweep). */
 function criterion(c: unknown, at: string, updating: boolean): void {
+  const set = violationSet('INVALID_META_VALUE_RULE');
   if (
-    !obj(c) ||
-    Object.keys(c).some(
-      k =>
-        !['criteria_type', 'operator', 'criteria_values', 'criteria_value_types', ...(updating ? ['id'] : [])].includes(
-          k,
-        ),
+    !set.rule(at, () => {
+      if (
+        !obj(c) ||
+        Object.keys(c).some(
+          k =>
+            ![
+              'criteria_type',
+              'operator',
+              'criteria_values',
+              'criteria_value_types',
+              ...(updating ? ['id'] : []),
+            ].includes(k),
+        )
+      )
+        invalid(
+          at +
+            ' takes criteria_type, operator, criteria_values and criteria_value_types' +
+            (updating ? ', and the id of an existing criterion' : '') +
+            '.',
+        );
+    })
+  )
+    return set.done();
+  const k = c as JsonObject,
+    spec = criteria[k.criteria_type];
+  set.rule(at + '.criteria_type', () => {
+    if (!spec) invalid(at + '.criteria_type must be one of ' + Object.keys(criteria).join(', ') + '.');
+  });
+  set.rule(at + '.operator', () => {
+    if (k.operator !== 'CONTAINS') invalid(at + '.operator must be CONTAINS.');
+  });
+  const values = k.criteria_values,
+    kinds = k.criteria_value_types;
+  const listed = set.rule(at + '.criteria_values', () => {
+    if (
+      !Array.isArray(values) ||
+      !values.length ||
+      values.length > 100 ||
+      !Array.isArray(kinds) ||
+      kinds.length !== values.length ||
+      values.some(v => typeof v !== 'string' || !v.trim()) ||
+      new Set(values.map((v: string) => v.toUpperCase())).size !== values.length
     )
-  )
-    invalid(
-      at +
-        ' takes criteria_type, operator, criteria_values and criteria_value_types' +
-        (updating ? ', and the id of an existing criterion' : '') +
-        '.',
-    );
-  const spec = criteria[c.criteria_type];
-  if (!spec) invalid(at + '.criteria_type must be one of ' + Object.keys(criteria).join(', ') + '.');
-  if (c.operator !== 'CONTAINS') invalid(at + '.operator must be CONTAINS.');
-  const values = c.criteria_values,
-    kinds = c.criteria_value_types;
-  if (
-    !Array.isArray(values) ||
-    !values.length ||
-    values.length > 100 ||
-    !Array.isArray(kinds) ||
-    kinds.length !== values.length ||
-    values.some(v => typeof v !== 'string' || !v.trim()) ||
-    new Set(values.map((v: string) => v.toUpperCase())).size !== values.length
-  )
-    invalid(at + ' needs distinct criteria_values with one criteria_value_types entry each, in the same order.');
-  if (kinds.some((k: unknown) => typeof k !== 'string' || !spec.types.includes(k)))
-    invalid(
-      at +
-        '.criteria_value_types for ' +
-        c.criteria_type +
-        ' must be ' +
-        spec.types.join(' or ') +
-        (c.criteria_type === 'LOCATION'
-          ? '; Meta stopped applying LOCATION_DMA on 22 June 2026, use LOCATION_COMSCORE_MARKET'
-          : '') +
-        '.',
-    );
-  if (spec.values && values.some((v: string) => !spec.values!.includes(v.toUpperCase())))
-    invalid(at + '.criteria_values for ' + c.criteria_type + ' must be among ' + spec.values.join(', ') + '.');
-  if (c.criteria_type === 'AGE' && values.some((v: string) => !age(v)))
-    invalid(
-      at +
-        ' uses an age range Meta does not accept: use ranges such as 18-24 or 45+, and 18+ instead of an upper limit of 65.',
-    );
-  if (c.criteria_type === 'LOCATION')
-    values.forEach((v: string, i: number) => {
-      if (kinds[i] === 'LOCATION_COUNTRY' ? !/^[A-Z]{2}$/.test(v) : !numeric.test(v))
-        invalid(at + ' needs two-letter country codes and numeric Meta location keys.');
+      invalid(at + ' needs distinct criteria_values with one criteria_value_types entry each, in the same order.');
+  });
+  if (listed && spec) {
+    const vs = values as string[],
+      ks = kinds as unknown[];
+    set.rule(at + '.criteria_value_types', () => {
+      if (ks.some(x => typeof x !== 'string' || !spec.types.includes(x)))
+        invalid(
+          at +
+            '.criteria_value_types for ' +
+            k.criteria_type +
+            ' must be ' +
+            spec.types.join(' or ') +
+            (k.criteria_type === 'LOCATION'
+              ? '; Meta stopped applying LOCATION_DMA on 22 June 2026, use LOCATION_COMSCORE_MARKET'
+              : '') +
+            '.',
+        );
     });
-  if (c.id !== undefined && (typeof c.id !== 'string' || !numeric.test(c.id)))
-    invalid(at + '.id must be the ID of an existing criterion.');
+    set.rule(at + '.criteria_values', () => {
+      if (spec.values && vs.some(v => !spec.values!.includes(v.toUpperCase())))
+        invalid(at + '.criteria_values for ' + k.criteria_type + ' must be among ' + spec.values.join(', ') + '.');
+      if (k.criteria_type === 'AGE' && vs.some(v => !age(v)))
+        invalid(
+          at +
+            ' uses an age range Meta does not accept: use ranges such as 18-24 or 45+, and 18+ instead of an upper limit of 65.',
+        );
+      if (k.criteria_type === 'LOCATION')
+        vs.forEach((v, i) => {
+          if (ks[i] === 'LOCATION_COUNTRY' ? !/^[A-Z]{2}$/.test(v) : !numeric.test(v))
+            invalid(at + ' needs two-letter country codes and numeric Meta location keys.');
+        });
+    });
+  }
+  set.rule(at + '.id', () => {
+    if (k.id !== undefined && (typeof k.id !== 'string' || !numeric.test(k.id)))
+      invalid(at + '.id must be the ID of an existing criterion.');
+  });
+  set.done();
 }
+/** Every rule of the set is judged on its own, and so is each of its parts; the set is refused once (r25-violations-sweep). */
 function rules(value: unknown, updating: boolean): void {
-  if (!Array.isArray(value) || !value.length || value.length > maxRules)
-    invalid('rules must hold 1 to ' + maxRules + ' rules, in priority order.');
+  const set = violationSet('INVALID_META_VALUE_RULE');
+  if (
+    !set.rule('rules', () => {
+      if (!Array.isArray(value) || !value.length || value.length > maxRules)
+        invalid('rules must hold 1 to ' + maxRules + ' rules, in priority order.');
+    })
+  )
+    return set.done();
   const names = new Set<string>();
   (value as unknown[]).forEach((r, i) => {
     const at = 'rules[' + i + ']';
     if (
-      !obj(r) ||
-      Object.keys(r).some(
-        k => !['name', 'adjust_sign', 'adjust_value', 'criterias', ...(updating ? ['id', 'status'] : [])].includes(k),
-      )
+      !set.rule(at, () => {
+        if (
+          !obj(r) ||
+          Object.keys(r).some(
+            k =>
+              !['name', 'adjust_sign', 'adjust_value', 'criterias', ...(updating ? ['id', 'status'] : [])].includes(k),
+          )
+        )
+          invalid(
+            at +
+              ' takes name, adjust_sign, adjust_value and criterias' +
+              (updating ? ', and the id and status of an existing rule' : '') +
+              '.',
+          );
+      })
     )
-      invalid(
-        at +
-          ' takes name, adjust_sign, adjust_value and criterias' +
-          (updating ? ', and the id and status of an existing rule' : '') +
-          '.',
-      );
-    if (!text(r.name, 255)) invalid(at + '.name must be 1–255 characters.');
-    if (names.has(r.name.toLowerCase())) invalid('Rule names must be distinct within a set.');
-    names.add(r.name.toLowerCase());
-    if (!['INCREASE', 'DECREASE'].includes(r.adjust_sign)) invalid(at + '.adjust_sign must be INCREASE or DECREASE.');
-    const max = r.adjust_sign === 'INCREASE' ? 1000 : 90;
-    if (!Number.isInteger(r.adjust_value) || r.adjust_value < 1 || r.adjust_value > max)
-      invalid(at + '.adjust_value must be a whole percentage from 1 to ' + max + ' for ' + r.adjust_sign + '.');
-    if (!Array.isArray(r.criterias) || !r.criterias.length || r.criterias.length > maxCriteria)
-      invalid(at + '.criterias must hold 1 to ' + maxCriteria + ' criteria.');
-    if (new Set(r.criterias.map((c: JsonObject) => c?.criteria_type)).size !== r.criterias.length)
-      invalid(at + ' uses a criteria type twice; list its values in one criterion.');
-    r.criterias.forEach((c: unknown, j: number) => criterion(c, at + '.criterias[' + j + ']', updating));
-    if (r.id !== undefined && (typeof r.id !== 'string' || !numeric.test(r.id)))
-      invalid(at + '.id must be the ID of an existing rule.');
-    if (r.status !== undefined && r.status !== 'ACTIVE') invalid(at + '.status can only restate ACTIVE.');
+      return;
+    const x = r as JsonObject;
+    set.rule(at + '.name', () => {
+      if (!text(x.name, 255)) invalid(at + '.name must be 1–255 characters.');
+      if (names.has(x.name.toLowerCase())) invalid('Rule names must be distinct within a set.');
+      names.add(x.name.toLowerCase());
+    });
+    set.rule(at + '.adjust_sign', () => {
+      if (!['INCREASE', 'DECREASE'].includes(x.adjust_sign)) invalid(at + '.adjust_sign must be INCREASE or DECREASE.');
+      const max = x.adjust_sign === 'INCREASE' ? 1000 : 90;
+      if (!Number.isInteger(x.adjust_value) || x.adjust_value < 1 || x.adjust_value > max)
+        invalid(at + '.adjust_value must be a whole percentage from 1 to ' + max + ' for ' + x.adjust_sign + '.');
+    });
+    if (
+      set.rule(at + '.criterias', () => {
+        if (!Array.isArray(x.criterias) || !x.criterias.length || x.criterias.length > maxCriteria)
+          invalid(at + '.criterias must hold 1 to ' + maxCriteria + ' criteria.');
+        if (new Set(x.criterias.map((c: JsonObject) => c?.criteria_type)).size !== x.criterias.length)
+          invalid(at + ' uses a criteria type twice; list its values in one criterion.');
+      })
+    )
+      x.criterias.forEach((c: unknown, j: number) => {
+        const here = at + '.criterias[' + j + ']';
+        set.rule(here, () => criterion(c, here, updating));
+      });
+    set.rule(at + '.id', () => {
+      if (x.id !== undefined && (typeof x.id !== 'string' || !numeric.test(x.id)))
+        invalid(at + '.id must be the ID of an existing rule.');
+    });
+    set.rule(at + '.status', () => {
+      if (x.status !== undefined && x.status !== 'ACTIVE') invalid(at + '.status can only restate ACTIVE.');
+    });
   });
+  set.done();
 }
 export function assertMetaValueRule(p: CompiledRequest): void {
   const kind = metaValueRuleKind(p);
   if (!kind) return;
   if (kind === 'create' && p.path.split('/')[2] !== 'act_' + p.accountId)
     fail('ACCOUNT_SCOPE_MISMATCH', 'The value rule set must be created in the selected ad account.');
-  if (Object.keys(p.query).length || Object.keys(p.headers).length)
-    invalid('Value rule set reviews take no query or header overrides.');
+  const set = violationSet('INVALID_META_VALUE_RULE');
+  set.rule('query', () => {
+    if (Object.keys(p.query).length || Object.keys(p.headers).length)
+      invalid('Value rule set reviews take no query or header overrides.');
+  });
   const b = obj(p.body) ? p.body : {};
   if (kind === 'delete') {
-    if (p.body !== undefined && Object.keys(b).length) invalid('Deleting a value rule set takes an empty body.');
-    return;
+    set.rule('body', () => {
+      if (p.body !== undefined && Object.keys(b).length) invalid('Deleting a value rule set takes an empty body.');
+    });
+    return set.done();
   }
-  if (!obj(p.body) || Object.keys(b).some(k => !['name', 'rules', ...(kind === 'update' ? ['id'] : [])].includes(k)))
-    invalid('A value rule set takes name and rules' + (kind === 'update' ? ', and its own id' : '') + '.');
-  if (kind === 'update' && b.id !== undefined && b.id !== target(p))
-    invalid('The id in the body must be the rule set being updated.');
-  if (!text(b.name, 255)) invalid('name must be 1–255 characters.');
-  rules(b.rules, kind === 'update');
+  set.rule('body', () => {
+    if (!obj(p.body) || Object.keys(b).some(k => !['name', 'rules', ...(kind === 'update' ? ['id'] : [])].includes(k)))
+      invalid('A value rule set takes name and rules' + (kind === 'update' ? ', and its own id' : '') + '.');
+  });
+  set.rule('id', () => {
+    if (kind === 'update' && b.id !== undefined && b.id !== target(p))
+      invalid('The id in the body must be the rule set being updated.');
+  });
+  set.rule('name', () => {
+    if (!text(b.name, 255)) invalid('name must be 1–255 characters.');
+  });
+  set.rule('rules', () => rules(b.rules, kind === 'update'));
+  set.done();
 }
 export function metaValueRuleReads(p: CompiledRequest): CompiledRequest[] {
   return [

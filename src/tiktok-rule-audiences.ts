@@ -3,6 +3,7 @@ import type {TransportResult} from './transport.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {defineFamily, fail, stateReadOf} from './family-kit.js';
 import {tiktokAdvertiserInfoPath, tiktokAdvertiserQuery} from './tiktok-advertiser-state.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * TikTok audiences by rule, per API for Business v1.3 "Create an audience by rule", "Get audience details" and the
@@ -71,8 +72,9 @@ const textOperators = ['CONTAINS', 'DOES_NOT_CONTAIN', 'EQ', 'NOT_EQUAL'],
   comparisons = ['IS_LESS_THAN', 'IS_GREATER_THAN', 'IS_LESS_THAN_OR_EQUAL_TO', 'IS_GREATER_THAN_OR_EQUAL_TO'];
 const obj = (v: unknown): v is JsonObject => !!v && typeof v === 'object' && !Array.isArray(v);
 const numeric = (v: unknown): v is string => typeof v === 'string' && /^[1-9][0-9]{0,31}$/.test(v);
+const auditCode = 'INVALID_TIKTOK_RULE_AUDIENCE';
 function invalid(message: string): never {
-  return fail('INVALID_TIKTOK_RULE_AUDIENCE', message);
+  return fail(auditCode, message);
 }
 function unverified(message: string): never {
   return fail('INCOMPLETE_STATE', message, {}, 502);
@@ -117,17 +119,19 @@ function parameterFilter(f: unknown, at: string): string {
     invalid(at + ' compares numbers, so each value is a number.');
   return f.field;
 }
-function ruleSet(set: unknown, type: Type, at: string): void {
-  if (!obj(set)) invalid(at + ' is an object.');
-  only(set, ['operator', 'rules'], at);
-  if (set.operator !== 'OR') invalid(at + '.operator is OR.');
-  if (!Array.isArray(set.rules) || !set.rules.length || set.rules.length > maxRules)
-    invalid(at + '.rules lists 1–' + maxRules + ' rules.');
-  set.rules.forEach((r: unknown, i: number) => {
-    const here = at + '.rules[' + i + ']';
-    if (!obj(r)) invalid(here + ' is an object.');
-    only(r, ['event_source_ids', 'retention_days', 'filter_set'], here);
-    const ids = r.event_source_ids;
+/** One rule of a rule set: its event sources, its lookback window and its filter are independent, so all three are judged (r25-violations-sweep). */
+function oneRule(r: unknown, type: Type, here: string): void {
+  const v = violationSet(auditCode);
+  if (
+    !v.rule(here, () => {
+      if (!obj(r)) invalid(here + ' is an object.');
+      only(r, ['event_source_ids', 'retention_days', 'filter_set'], here);
+    })
+  )
+    return v.done();
+  const rule = r as JsonObject;
+  v.rule(here + '.event_source_ids', () => {
+    const ids = rule.event_source_ids;
     if (type === 'LEAD_GENERATION' && ids !== undefined)
       invalid(here + ': lead generation audiences take no event_source_ids.');
     if (type === 'PIXEL' && ids === undefined)
@@ -148,9 +152,13 @@ function ruleSet(set: unknown, type: Type, at: string): void {
           (type === 'PIXEL' ? 'pixel' : 'ad group') +
           ' IDs.',
       );
-    if (!lookback.includes(r.retention_days))
+  });
+  v.rule(here + '.retention_days', () => {
+    if (!lookback.includes(rule.retention_days))
       invalid(here + '.retention_days is a lookback window of ' + lookback.join(', ') + ' days.');
-    const fs = r.filter_set;
+  });
+  v.rule(here + '.filter_set', () => {
+    const fs = rule.filter_set;
     if (!obj(fs)) invalid(here + '.filter_set is an object.');
     only(fs, ['operator', 'filters'], here + '.filter_set');
     if (fs.operator !== 'OR') invalid(here + '.filter_set.operator is OR.');
@@ -173,57 +181,108 @@ function ruleSet(set: unknown, type: Type, at: string): void {
         invalid(fat + '.parameter_filters holds at most one URL filter and ten parameter filters.');
     }
   });
+  v.done();
 }
+function ruleSet(set: unknown, type: Type, at: string): void {
+  const v = violationSet(auditCode);
+  if (
+    v.rule(at, () => {
+      if (!obj(set)) invalid(at + ' is an object.');
+      only(set, ['operator', 'rules'], at);
+      if (set.operator !== 'OR') invalid(at + '.operator is OR.');
+      if (!Array.isArray(set.rules) || !set.rules.length || set.rules.length > maxRules)
+        invalid(at + '.rules lists 1–' + maxRules + ' rules.');
+    })
+  )
+    (set as JsonObject).rules.forEach((r: unknown, i: number) => {
+      const here = at + '.rules[' + i + ']';
+      v.rule(here, () => oneRule(r, type, here));
+    });
+  v.done();
+}
+/** Every rule of the creation is judged and the audience is refused once with all of them (r25-violations-sweep). */
 export function assertTiktokRuleAudience(p: CompiledRequest): void {
   if (!tiktokRuleAudienceKind(p)) return;
-  if (Object.keys(p.query).length) invalid('Audience creation takes no query parameters.');
+  const v = violationSet(auditCode);
+  v.rule('query', () => {
+    if (Object.keys(p.query).length) invalid('Audience creation takes no query parameters.');
+  });
   const b = p.body;
-  if (!obj(b)) invalid('Send the request as a JSON object.');
+  v.rule('body', () => {
+    if (!obj(b)) invalid('Send the request as a JSON object.');
+  });
+  if (!obj(b)) return v.done();
+  // The account is another code, and a body for another advertiser is judged by nothing else.
   if (String(b.advertiser_id) !== p.accountId)
     fail('ACCOUNT_SCOPE_MISMATCH', 'advertiser_id must be the selected advertiser.', {}, 403);
-  if (['identity_id', 'identity_type', 'identity_authorized_bc_id'].some(k => b[k] !== undefined))
-    invalid('Organic and live engagement audiences (identity fields) are not available here.');
-  only(
-    b,
-    [
-      'advertiser_id',
-      'custom_audience_name',
-      'audience_type',
-      'audience_sub_type',
-      'retention_in_days',
-      'is_auto_refresh',
-      'rule_spec',
-    ],
-    'An audience by rule',
+  v.rule('identity_id', () => {
+    if (['identity_id', 'identity_type', 'identity_authorized_bc_id'].some(k => b[k] !== undefined))
+      invalid('Organic and live engagement audiences (identity fields) are not available here.');
+  });
+  v.rule('body', () =>
+    only(
+      b,
+      [
+        'advertiser_id',
+        'custom_audience_name',
+        'audience_type',
+        'audience_sub_type',
+        'retention_in_days',
+        'is_auto_refresh',
+        'rule_spec',
+      ],
+      'An audience by rule',
+    ),
   );
-  if (!Object.hasOwn(values, String(b.audience_type)))
-    invalid(
-      'audience_type is PIXEL, ENGAGEMENT or LEAD_GENERATION; app, shop, business account, offline and organic or live engagement audiences are not available here.',
-    );
-  const n = b.custom_audience_name;
-  if (
-    typeof n !== 'string' ||
-    !n.trim() ||
-    n !== n.trim() ||
-    [...n].length > nameMax ||
-    /[\u0000-\u001f\u007f]/.test(n)
-  )
-    invalid('custom_audience_name has 1–' + nameMax + ' characters, without leading or trailing spaces.');
-  if (b.audience_sub_type !== undefined && !['NORMAL', 'REACH_FREQUENCY'].includes(b.audience_sub_type))
-    invalid('audience_sub_type is NORMAL or REACH_FREQUENCY.');
-  if (
-    b.retention_in_days !== undefined &&
-    (!Number.isInteger(b.retention_in_days) || b.retention_in_days < 1 || b.retention_in_days > 365)
-  )
-    invalid('retention_in_days is 1–365 days.');
-  if (b.is_auto_refresh !== undefined && typeof b.is_auto_refresh !== 'boolean')
-    invalid('is_auto_refresh is true or false.');
+  const typed = v.rule('audience_type', () => {
+    if (!Object.hasOwn(values, String(b.audience_type)))
+      invalid(
+        'audience_type is PIXEL, ENGAGEMENT or LEAD_GENERATION; app, shop, business account, offline and organic or live engagement audiences are not available here.',
+      );
+  });
+  v.rule('custom_audience_name', () => {
+    const n = b.custom_audience_name;
+    if (
+      typeof n !== 'string' ||
+      !n.trim() ||
+      n !== n.trim() ||
+      [...n].length > nameMax ||
+      /[\u0000-\u001f\u007f]/.test(n)
+    )
+      invalid('custom_audience_name has 1–' + nameMax + ' characters, without leading or trailing spaces.');
+  });
+  v.rule('audience_sub_type', () => {
+    if (b.audience_sub_type !== undefined && !['NORMAL', 'REACH_FREQUENCY'].includes(b.audience_sub_type))
+      invalid('audience_sub_type is NORMAL or REACH_FREQUENCY.');
+  });
+  v.rule('retention_in_days', () => {
+    if (
+      b.retention_in_days !== undefined &&
+      (!Number.isInteger(b.retention_in_days) || b.retention_in_days < 1 || b.retention_in_days > 365)
+    )
+      invalid('retention_in_days is 1–365 days.');
+  });
+  v.rule('is_auto_refresh', () => {
+    if (b.is_auto_refresh !== undefined && typeof b.is_auto_refresh !== 'boolean')
+      invalid('is_auto_refresh is true or false.');
+  });
   const spec = b.rule_spec;
-  if (!obj(spec)) invalid('rule_spec holds inclusion_rule_set and optionally exclusion_rule_set.');
-  only(spec, ['inclusion_rule_set', 'exclusion_rule_set'], 'rule_spec');
-  ruleSet(spec.inclusion_rule_set, b.audience_type as Type, 'rule_spec.inclusion_rule_set');
-  if (spec.exclusion_rule_set !== undefined)
-    ruleSet(spec.exclusion_rule_set, b.audience_type as Type, 'rule_spec.exclusion_rule_set');
+  const specOk = v.rule('rule_spec', () => {
+    if (!obj(spec)) invalid('rule_spec holds inclusion_rule_set and optionally exclusion_rule_set.');
+    only(spec, ['inclusion_rule_set', 'exclusion_rule_set'], 'rule_spec');
+  });
+  // The rules are judged against the audience type, so they wait for a valid one.
+  if (specOk && typed) {
+    const s = spec as JsonObject;
+    v.rule('rule_spec.inclusion_rule_set', () =>
+      ruleSet(s.inclusion_rule_set, b.audience_type as Type, 'rule_spec.inclusion_rule_set'),
+    );
+    if (s.exclusion_rule_set !== undefined)
+      v.rule('rule_spec.exclusion_rule_set', () =>
+        ruleSet(s.exclusion_rule_set, b.audience_type as Type, 'rule_spec.exclusion_rule_set'),
+      );
+  }
+  v.done();
 }
 const read = (p: CompiledRequest, action: string, path: string, query: JsonObject, state?: State): Read =>
   stateReadOf<Read>(p, action, path, {advertiser_id: p.accountId, ...query}, {tiktokRuleAudienceState: state});
@@ -358,14 +417,21 @@ export function tiktokRuleAudiencePrerequisites(p: CompiledRequest, states: unkn
     have = (rows: unknown[]) => new Set(rows.map(r => (obj(r) ? String(r.id) : '')));
   const missingPixels = want.pixels.filter(id => !have(s.pixels as unknown[]).has(id)),
     missingGroups = want.adgroups.filter(id => !have(s.adgroups as unknown[]).has(id));
+  // A pixel and an ad group that are not the advertiser's are two rules, answered together (r25-violations-sweep).
+  const v = violationSet('STATE_NOT_FOUND');
   if (missingPixels.length)
-    fail('STATE_NOT_FOUND', 'Not a pixel of the selected advertiser: ' + missingPixels.join(', ') + '.', {
-      ids: missingPixels,
+    v.found.push({
+      field: 'pixels',
+      message: 'Not a pixel of the selected advertiser: ' + missingPixels.join(', ') + '.',
+      extra: {ids: missingPixels},
     });
   if (missingGroups.length)
-    fail('STATE_NOT_FOUND', 'Not an ad group of the selected advertiser: ' + missingGroups.join(', ') + '.', {
-      ids: missingGroups,
+    v.found.push({
+      field: 'adgroups',
+      message: 'Not an ad group of the selected advertiser: ' + missingGroups.join(', ') + '.',
+      extra: {ids: missingGroups},
     });
+  v.done();
 }
 export function tiktokRuleAudienceImpact(p: CompiledRequest, state: unknown[]): JsonObject | undefined {
   if (!tiktokRuleAudienceKind(p)) return;

@@ -3,6 +3,7 @@ import type {TransportResult} from './transport.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {assertDV360WriteScope} from './dv360-scope.js';
 import {defineFamily, fail, stateReadOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Bulk status and EU political advertising updates of DV360 line items, per the pinned Display & Video 360 API v4 Discovery
@@ -51,37 +52,63 @@ export function assertDV360LineItemBulk(p: CompiledRequest): void {
   if (!dv360LineItemBulkKind(p)) return;
   if (advertiserOf(p) !== p.accountId)
     fail('ACCOUNT_SCOPE_MISMATCH', 'The request must use the selected advertiser.', {}, 403);
-  if (Object.keys(p.query).length || Object.keys(p.headers ?? {}).length)
-    invalid('Bulk line item updates take no query parameters or header overrides.');
+  // The independent rules of the request are judged together and answered once (r25-violations-sweep).
+  const set = violationSet('INVALID_DV360_LINE_ITEM_BULK');
+  set.rule('query', () => {
+    if (Object.keys(p.query).length || Object.keys(p.headers ?? {}).length)
+      invalid('Bulk line item updates take no query parameters or header overrides.');
+  });
   const b = p.body;
-  if (!object(b)) invalid('Provide the native BulkUpdateLineItemsRequest.');
-  const extra = Object.keys(b).filter(k => !['lineItemIds', 'targetLineItem', 'updateMask'].includes(k));
-  if (extra.length) invalid('Unqualified fields: ' + extra.join(', ') + '.');
-  const l = b.lineItemIds;
-  if (
-    !Array.isArray(l) ||
-    !l.length ||
-    l.length > maxLineItems ||
-    l.some(x => typeof x !== 'string' || !/^[1-9]\d*$/.test(x)) ||
-    new Set(l).size !== l.length
-  )
-    invalid('lineItemIds lists 1–' + maxLineItems + ' distinct line items of the advertiser as decimal strings.');
+  if (!object(b)) {
+    set.rule('body', () => invalid('Provide the native BulkUpdateLineItemsRequest.'));
+    return set.done();
+  }
+  set.rule('body', () => {
+    const extra = Object.keys(b).filter(k => !['lineItemIds', 'targetLineItem', 'updateMask'].includes(k));
+    if (extra.length) invalid('Unqualified fields: ' + extra.join(', ') + '.');
+  });
+  set.rule('lineItemIds', () => {
+    const l = b.lineItemIds;
+    if (
+      !Array.isArray(l) ||
+      !l.length ||
+      l.length > maxLineItems ||
+      l.some(x => typeof x !== 'string' || !/^[1-9]\d*$/.test(x)) ||
+      new Set(l).size !== l.length
+    )
+      invalid('lineItemIds lists 1–' + maxLineItems + ' distinct line items of the advertiser as decimal strings.');
+  });
   const m = mask(p);
-  if (!m.length || m.some(f => !fields.includes(f)) || new Set(m).size !== m.length)
-    invalid('updateMask lists entityStatus, containsEuPoliticalAds or both; DV360 supports no other bulk fields.');
+  const masked = set.rule('updateMask', () => {
+    if (!m.length || m.some(f => !fields.includes(f)) || new Set(m).size !== m.length)
+      invalid('updateMask lists entityStatus, containsEuPoliticalAds or both; DV360 supports no other bulk fields.');
+  });
   const t = b.targetLineItem;
-  if (!object(t)) invalid('targetLineItem holds the new values.');
-  const sent = Object.keys(t);
-  if (sent.some(k => !m.includes(k)) || m.some(k => t[k] === undefined))
-    invalid('targetLineItem carries exactly the fields in updateMask.');
-  if (t.entityStatus !== undefined && !statuses.includes(t.entityStatus))
-    invalid(
-      'entityStatus is ENTITY_STATUS_ACTIVE, ENTITY_STATUS_PAUSED or ENTITY_STATUS_ARCHIVED; a line item cannot return to draft.',
-    );
-  if (t.containsEuPoliticalAds !== undefined && !euValues.includes(t.containsEuPoliticalAds))
-    invalid(
-      'containsEuPoliticalAds is CONTAINS_EU_POLITICAL_ADVERTISING or DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING.',
-    );
+  const target = set.rule('targetLineItem', () => {
+    if (!object(t)) invalid('targetLineItem holds the new values.');
+  });
+  // What the target must carry is judged against a valid mask, and its values against a valid target.
+  if (target && masked)
+    set.rule('targetLineItem', () => {
+      if (Object.keys(t as JsonObject).some(k => !m.includes(k)) || m.some(k => (t as JsonObject)[k] === undefined))
+        invalid('targetLineItem carries exactly the fields in updateMask.');
+    });
+  if (target) {
+    const v = t as JsonObject;
+    set.rule('targetLineItem.entityStatus', () => {
+      if (v.entityStatus !== undefined && !statuses.includes(v.entityStatus))
+        invalid(
+          'entityStatus is ENTITY_STATUS_ACTIVE, ENTITY_STATUS_PAUSED or ENTITY_STATUS_ARCHIVED; a line item cannot return to draft.',
+        );
+    });
+    set.rule('targetLineItem.containsEuPoliticalAds', () => {
+      if (v.containsEuPoliticalAds !== undefined && !euValues.includes(v.containsEuPoliticalAds))
+        invalid(
+          'containsEuPoliticalAds is CONTAINS_EU_POLITICAL_ADVERTISING or DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING.',
+        );
+    });
+  }
+  set.done();
 }
 function read(p: CompiledRequest, path: string): Read {
   return stateReadOf<Read>(
@@ -161,20 +188,25 @@ export function dv360LineItemBulkPrerequisites(p: CompiledRequest, states: unkno
   if (!object(s) || !object(s.lineItems)) unverified('Missing verified line item state.');
   const t = obj(obj(p.body).targetLineItem);
   let changes = 0;
+  // Each line item that cannot be updated is its own violation, all listed together (r25-violations-sweep).
+  const set = violationSet('INVALID_DV360_LINE_ITEM_BULK');
   for (const id of ids(p)) {
     const li = obj(s.lineItems[id]);
-    if (youtube.test(String(li.lineItemType)))
-      invalid(
-        'Line item ' +
-          id +
-          ' is ' +
-          li.lineItemType +
-          '; YouTube & Partners line items cannot be updated through the API.',
-      );
-    if (li.entityStatus === 'ENTITY_STATUS_ARCHIVED' && t.entityStatus !== 'ENTITY_STATUS_ARCHIVED')
-      invalid('Line item ' + id + ' is archived.');
+    set.rule('lineItemIds', () => {
+      if (youtube.test(String(li.lineItemType)))
+        invalid(
+          'Line item ' +
+            id +
+            ' is ' +
+            li.lineItemType +
+            '; YouTube & Partners line items cannot be updated through the API.',
+        );
+      if (li.entityStatus === 'ENTITY_STATUS_ARCHIVED' && t.entityStatus !== 'ENTITY_STATUS_ARCHIVED')
+        invalid('Line item ' + id + ' is archived.');
+    });
     if (Object.entries(t).some(([k, v]) => li[k] !== v)) changes++;
   }
+  set.done();
   if (!changes) invalid('Every line item already has these values.');
 }
 /** Setting a line item active lets it spend once its insertion order is active. */

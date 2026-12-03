@@ -3,6 +3,7 @@ import type {ReviewedFamily} from './reviewed-family.js';
 import {MirrorError} from './errors.js';
 import {defineFamily, familyStateErrors, readOf, type StateFlaggedRefusal} from './family-kit.js';
 import {stable} from './security.js';
+import {violationSet} from './violation-set.js';
 import {changedComparableFields, isReviewVolatile} from './review-state-core.js';
 import {snapchatReviewVolatile} from './snapchat-review-volatile.js';
 import {
@@ -251,73 +252,83 @@ export function assertSnapUpdate(p: CompiledRequest) {
   if (!k) return;
   if (!isId(p.accountId) || Object.keys(p.query).length || Object.keys(p.headers).length)
     fail('Select one account and the exact native parent route without query/header overrides.');
+  // Each operation, each record and each field is its own rule; all that are broken are answered together (r25-violations-sweep).
+  const set = violationSet('INVALID_SNAPCHAT_UPDATE');
   if (p.method === 'PATCH') {
     if (!Array.isArray(p.body) || !p.body.length || p.body.length > 25) fail('Use 1–25 native JSON Patch operations.');
-    for (const op of p.body) {
-      if (
-        !object(op) ||
-        Object.keys(op).some(x => !['op', 'path', 'value'].includes(x)) ||
-        !['add', 'remove', 'replace', 'test'].includes(op.op) ||
-        typeof op.path !== 'string' ||
-        !/^\/[a-z_]+$/.test(op.path)
-      )
-        fail(
-          'Use top-level add, remove, replace or test; array indexes, copy, move and nested rewrites are not qualified.',
-        );
-      const field = op.path.slice(1);
-      // A targeting edit is its own reviewed contract (src/snapchat-adsquad-targeting.ts), never part of another edit.
-      if (k.collection === 'adsquads' && field === 'targeting' && op.op !== 'test')
-        fail(
-          'Change targeting alone: send exactly one replace /targeting operation that holds the complete new targeting.',
-        );
-      if (
-        !fields(k).includes(field) ||
-        (op.op !== 'test' && (!mutable(k).includes(field) || preserved.includes(field)))
-      )
-        fail('This field is immutable or needs a separate identity/targeting contract. Preserve its current value.');
-      // Native JSON Patch tests compare wire values. Do not compare their raw
-      // timestamps or tracking objects with AMCP's semantic projections.
-      if (
-        op.op === 'test' &&
-        (field.endsWith('_time') || field.startsWith('third_party_') || field.endsWith('_content_types'))
-      )
-        fail(
-          'A wire-value test on a normalized field is not qualified. AMCP already checks its semantic value across review.',
-        );
-      if (op.op === 'remove') {
+    for (const [i, op] of (p.body as JsonObject[]).entries())
+      set.rule('/' + i, () => {
         if (
-          Object.hasOwn(op, 'value') ||
-          !['end_time', ...adMutable.filter(f => f.startsWith('third_party_'))].includes(field)
+          !object(op) ||
+          Object.keys(op).some(x => !['op', 'path', 'value'].includes(x)) ||
+          !['add', 'remove', 'replace', 'test'].includes(op.op) ||
+          typeof op.path !== 'string' ||
+          !/^\/[a-z_]+$/.test(op.path)
         )
           fail(
-            'Only optional end time or tracking tags can be removed. Budgets and mandatory fields cannot be cleared.',
+            'Use top-level add, remove, replace or test; array indexes, copy, move and nested rewrites are not qualified.',
           );
-      } else {
-        if (!Object.hasOwn(op, 'value')) fail('Patch operation is missing its explicit value.');
-        if (op.op !== 'test') value(field, op.value);
-      }
-    }
+        const field = op.path.slice(1);
+        // A targeting edit is its own reviewed contract (src/snapchat-adsquad-targeting.ts), never part of another edit.
+        if (k.collection === 'adsquads' && field === 'targeting' && op.op !== 'test')
+          fail(
+            'Change targeting alone: send exactly one replace /targeting operation that holds the complete new targeting.',
+          );
+        if (
+          !fields(k).includes(field) ||
+          (op.op !== 'test' && (!mutable(k).includes(field) || preserved.includes(field)))
+        )
+          fail('This field is immutable or needs a separate identity/targeting contract. Preserve its current value.');
+        // Native JSON Patch tests compare wire values. Do not compare their raw
+        // timestamps or tracking objects with AMCP's semantic projections.
+        if (
+          op.op === 'test' &&
+          (field.endsWith('_time') || field.startsWith('third_party_') || field.endsWith('_content_types'))
+        )
+          fail(
+            'A wire-value test on a normalized field is not qualified. AMCP already checks its semantic value across review.',
+          );
+        if (op.op === 'remove') {
+          if (
+            Object.hasOwn(op, 'value') ||
+            !['end_time', ...adMutable.filter(f => f.startsWith('third_party_'))].includes(field)
+          )
+            fail(
+              'Only optional end time or tracking tags can be removed. Budgets and mandatory fields cannot be cleared.',
+            );
+        } else {
+          if (!Object.hasOwn(op, 'value')) fail('Patch operation is missing its explicit value.');
+          if (op.op !== 'test') value(field, op.value);
+        }
+      });
   } else
     for (const row of changes(p, k)) {
-      if (Object.keys(row).some(f => !fields(k).includes(f)))
-        fail('PUT must contain only qualified native configuration fields, without provider telemetry.');
+      const at = '/' + k.collection + '/' + row.id;
+      set.rule(at, () => {
+        if (Object.keys(row).some(f => !fields(k).includes(f)))
+          fail('PUT must contain only qualified native configuration fields, without provider telemetry.');
+      });
       const parent = k.collection === 'ads' ? 'ad_squad_id' : 'campaign_id';
       // r25-restate-verbatim (theme A): a field the PUT leaves out is restated from the review's live read (`restatedPut`), so none is required
       // here; one that is named must still be the exact parent, a text type and a valid creative.
-      if (
-        (row[parent] !== undefined && row[parent] !== k.parentId) ||
-        (row.type !== undefined && typeof row.type !== 'string') ||
-        (k.collection === 'ads' && row.creative_id !== undefined && !isId(row.creative_id))
-      )
-        fail(
-          'Name the exact parent, keep the immutable type and a valid creative; every other field is restated from the live read.',
-        );
+      set.rule(at, () => {
+        if (
+          (row[parent] !== undefined && row[parent] !== k.parentId) ||
+          (row.type !== undefined && typeof row.type !== 'string') ||
+          (k.collection === 'ads' && row.creative_id !== undefined && !isId(row.creative_id))
+        )
+          fail(
+            'Name the exact parent, keep the immutable type and a valid creative; every other field is restated from the live read.',
+          );
+      });
       // A request the review has filled (`readRestated`) holds read values that are not typed again here (a squad that reads no lifetime budget reads null,
       // a bid of 0): what the caller named was judged at prepare, before the fill, and the stored body cannot change after it.
       if (!p.readRestated)
         for (const field of mutable(k))
-          if (row[field] !== undefined && !preserved.includes(field)) value(field, row[field]);
+          if (row[field] !== undefined && !preserved.includes(field))
+            set.rule(at + '/' + field, () => value(field, row[field]));
     }
+  set.done();
 }
 /**
  * Snapchat returns an ad squad's placement_v2 only when the read asks for it: `return_placement_v2=true` on "Get a Specific

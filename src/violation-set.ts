@@ -31,6 +31,8 @@ export interface Violation {
   message: string;
   kind?: ViolationKind;
   alternatives?: Alternative[];
+  /** Facts the rule's own refusal carried (the IDs it named), kept on its entry and, when it stands alone, in the answer's details. */
+  extra?: JsonObject;
 }
 
 /** The most violations an answer lists; `violations_count` counts them all, and `violations_omitted` the rest. */
@@ -71,7 +73,7 @@ export function impossibleRule(code: string, field: string, message: string, alt
  * held. Any other error is no rule of the contract and stands (a state that was not read, a target that is not the one named). A refusal that
  * is itself a list is recorded rule by rule.
  */
-export function collectViolations(code: string, found: Violation[], rule: () => void): boolean {
+export function collectViolations(code: string, found: Violation[], rule: () => void, field?: string): boolean {
   try {
     rule();
     return true;
@@ -83,13 +85,24 @@ export function collectViolations(code: string, found: Violation[], rule: () => 
       return false;
     }
     found.push({
-      field: String(e.details.field),
+      // `field` names the rule when the family's own refusal carries none (r25-violations-sweep: a refusal never loses its field).
+      field: String(e.details.field ?? field ?? 'request'),
       message: e.message,
       ...(e.details.kind === 'impossible' || e.details.kind === 'fixable' ? {kind: e.details.kind} : {}),
       ...(Array.isArray(e.details.alternatives) ? {alternatives: e.details.alternatives as Alternative[]} : {}),
     });
     return false;
   }
+}
+
+/** One request's rules: `rule(field, check)` judges one and goes on (true when it held), `done()` refuses once with every broken rule. */
+export function violationSet(code: string) {
+  const found: Violation[] = [];
+  return {
+    found,
+    rule: (field: string, check: () => void) => collectViolations(code, found, check, field),
+    done: () => refuseViolations(code, found),
+  };
 }
 
 /**
@@ -103,6 +116,7 @@ export function refuseViolations(code: string, found: Violation[]): void {
     [first, ...rest] = [...impossible, ...found.filter(v => v.kind !== 'impossible')];
   if (!first) return;
   const carried = (v: Violation) => ({
+    ...(v.extra ?? {}),
     ...(v.kind ? {kind: v.kind} : {}),
     ...(v.kind === 'impossible' && v.alternatives ? {alternatives: v.alternatives} : {}),
   });

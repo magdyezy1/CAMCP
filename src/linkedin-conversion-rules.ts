@@ -4,6 +4,7 @@ import {parseLinkedInValue} from './linkedin-restli.js';
 import {linkedinAccountState} from './linkedin-account-state.js';
 import {linkedinConversionConfiguration} from './linkedin-conversion-state.js';
 import {assertLinkedInConversionScope} from './linkedin-conversion-links.js';
+import {violationSet} from './violation-set.js';
 import type {CompiledRequest, Connection, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 
@@ -48,40 +49,63 @@ export function linkedinRuleKind(p: CompiledRequest): boolean {
     /^\/rest\/conversions(?:\/[1-9][0-9]{0,19})?$/.test(p.path)
   );
 }
+/** Every field of a conversion is judged and the rule is refused once with all that are broken (r25-violations-sweep). */
 function dataFields(value: unknown, create = false): JsonObject {
-  if (!only(value, create ? [...fields, 'account'] : fields) || !Object.keys(value).length)
-    fail(
-      'Use documented conversion fields; account, campaign membership, callback data and nested patch operations are not mutable through this contract.',
-    );
+  const set = violationSet('INVALID_CONVERSION_RULE');
+  if (
+    !set.rule('body', () => {
+      if (!only(value, create ? [...fields, 'account'] : fields) || !Object.keys(value).length)
+        fail(
+          'Use documented conversion fields; account, campaign membership, callback data and nested patch operations are not mutable through this contract.',
+        );
+    })
+  )
+    set.done();
   const v = value as JsonObject;
-  if ((create || v.name !== undefined) && !text(v.name, 256)) fail('Conversion name must contain 1–256 characters.');
-  if (
-    (create || v.type !== undefined) &&
-    !['ADD_TO_CART', 'DOWNLOAD', 'INSTALL', 'KEY_PAGE_VIEW', 'LEAD', 'PURCHASE', 'SIGN_UP', 'OTHER'].includes(v.type)
-  )
-    fail('Choose a documented Insight Tag conversion type.');
-  if (v.enabled !== undefined && typeof v.enabled !== 'boolean') fail('enabled must be a boolean.');
+  set.rule('name', () => {
+    if ((create || v.name !== undefined) && !text(v.name, 256)) fail('Conversion name must contain 1–256 characters.');
+  });
+  set.rule('type', () => {
+    if (
+      (create || v.type !== undefined) &&
+      !['ADD_TO_CART', 'DOWNLOAD', 'INSTALL', 'KEY_PAGE_VIEW', 'LEAD', 'PURCHASE', 'SIGN_UP', 'OTHER'].includes(v.type)
+    )
+      fail('Choose a documented Insight Tag conversion type.');
+  });
+  set.rule('enabled', () => {
+    if (v.enabled !== undefined && typeof v.enabled !== 'boolean') fail('enabled must be a boolean.');
+  });
   for (const field of ['postClickAttributionWindowSize', 'viewThroughAttributionWindowSize'])
-    if (v[field] !== undefined && ![1, 7, 30].includes(v[field])) fail('Attribution windows must be 1, 7 or 30 days.');
-  if (
-    v.attributionType !== undefined &&
-    !['LAST_TOUCH_BY_CAMPAIGN', 'LAST_TOUCH_BY_CONVERSION'].includes(v.attributionType)
-  )
-    fail('Choose the documented attribution model.');
-  if (v.valueType !== undefined && !['DYNAMIC', 'FIXED', 'NO_VALUE'].includes(v.valueType))
-    fail('Choose DYNAMIC, FIXED or NO_VALUE.');
-  if (
-    v.value !== undefined &&
-    (!only(v.value, ['amount', 'currencyCode']) ||
-      typeof v.value.amount !== 'string' ||
-      !/^\d{1,20}(?:\.\d{1,9})?$/.test(v.value.amount) ||
-      typeof v.value.currencyCode !== 'string' ||
-      !/^[A-Z]{3}$/.test(v.value.currencyCode))
-  )
-    fail(
-      'Conversion value requires a nonnegative decimal string and ISO currency code. This is reported value, not a budget.',
-    );
-  if (v.urlMatchRuleExpression !== undefined) {
+    set.rule(field, () => {
+      if (v[field] !== undefined && ![1, 7, 30].includes(v[field]))
+        fail('Attribution windows must be 1, 7 or 30 days.');
+    });
+  set.rule('attributionType', () => {
+    if (
+      v.attributionType !== undefined &&
+      !['LAST_TOUCH_BY_CAMPAIGN', 'LAST_TOUCH_BY_CONVERSION'].includes(v.attributionType)
+    )
+      fail('Choose the documented attribution model.');
+  });
+  set.rule('valueType', () => {
+    if (v.valueType !== undefined && !['DYNAMIC', 'FIXED', 'NO_VALUE'].includes(v.valueType))
+      fail('Choose DYNAMIC, FIXED or NO_VALUE.');
+  });
+  set.rule('value', () => {
+    if (
+      v.value !== undefined &&
+      (!only(v.value, ['amount', 'currencyCode']) ||
+        typeof v.value.amount !== 'string' ||
+        !/^\d{1,20}(?:\.\d{1,9})?$/.test(v.value.amount) ||
+        typeof v.value.currencyCode !== 'string' ||
+        !/^[A-Z]{3}$/.test(v.value.currencyCode))
+    )
+      fail(
+        'Conversion value requires a nonnegative decimal string and ISO currency code. This is reported value, not a budget.',
+      );
+  });
+  set.rule('urlMatchRuleExpression', () => {
+    if (v.urlMatchRuleExpression === undefined) return;
     let terms = 0;
     const expression = v.urlMatchRuleExpression;
     if (
@@ -105,7 +129,8 @@ function dataFields(value: unknown, create = false): JsonObject {
       fail(
         'URL expressions have at most 25 OR groups/100 AND terms with exact native match types and literal text. Arrays replace the complete expression.',
       );
-  }
+  });
+  set.done();
   return v;
 }
 function patch(v: unknown): JsonObject {
