@@ -40,7 +40,8 @@ export interface GapEntity extends JsonObject {
 }
 export interface LevelRead extends JsonObject {
   level: string;
-  state: 'observed' | 'unknown' | 'unavailable';
+  /** `unavailable`: the provider's API names no such field; `not_applicable`: the provider has no such concept (an attribution provider itself). */
+  state: 'observed' | 'unknown' | 'unavailable' | 'not_applicable';
   reason: string;
   field: string;
   rows: number;
@@ -240,7 +241,9 @@ export function gapRecord(out: GapOut, extra: JsonObject): JsonObject {
         ? 'unknown'
         : observed > 0
           ? 'no_gaps'
-          : 'unavailable';
+          : out.levels.length && out.levels.every(l => l.state === 'not_applicable')
+            ? 'not_applicable'
+            : 'unavailable';
   return {
     record_kind: 'tracking_gaps',
     scope: out.scope,

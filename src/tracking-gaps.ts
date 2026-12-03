@@ -1,4 +1,4 @@
-import type {Store} from './store.js';
+﻿import type {Store} from './store.js';
 import type {Registry} from './catalog.js';
 import type {NativeTransport} from './transport.js';
 import type {CredentialProvider} from './auth.js';
@@ -19,6 +19,8 @@ import {redditTrackingGaps} from './tracking-gaps-reddit.js';
 import {googleTrackingGaps} from './tracking-gaps-google.js';
 import {linkedinTrackingGaps} from './tracking-gaps-linkedin.js';
 import {dv360TrackingGaps} from './tracking-gaps-dv360.js';
+import {xTrackingGaps} from './tracking-gaps-x.js';
+import {microsoftTrackingGaps} from './tracking-gaps-microsoft.js';
 
 /**
  * The read-only `tracking_gaps` action of the workspace tool (r25-tracking-gaps, owner 2026-12-03): the live campaigns, ad groups and ads on a
@@ -31,8 +33,8 @@ import {dv360TrackingGaps} from './tracking-gaps-dv360.js';
 type Ready = {
   gateway: string;
   permitted?: (c: Connection) => void;
-  /** The route the ScopeGuard checks the account binding against before any request. */
-  probe: (account: string) => [string, JsonObject];
+  /** The route the ScopeGuard checks the account binding against before any request; a native-call adapter (LinkedIn, Microsoft) has none: the call authorizes each read. */
+  probe?: (account: string) => [string, JsonObject];
   run: (ctx: GapContext, call: ToolCall) => Promise<void>;
   prepare?: (c: Connection) => void;
 };
@@ -65,11 +67,9 @@ const ready: Ready[] = [
     probe: a => [googleAdsCustomers + a + '/googleAds:search', {}],
     run: c => googleTrackingGaps(c),
   },
-  {
-    gateway: 'linkedin_native_action',
-    probe: a => ['/rest/adAccounts/' + a + '/adCampaigns', {}],
-    run: (c, call) => linkedinTrackingGaps(c, call),
-  },
+  {gateway: 'linkedin_native_action', run: (c, call) => linkedinTrackingGaps(c, call)},
+  {gateway: 'microsoft_ads_native_action', run: (c, call) => microsoftTrackingGaps(c, call)},
+  {gateway: 'x_ads_native_action', probe: a => ['/12/accounts/' + a + '/line_items', {}], run: c => xTrackingGaps(c)},
   {
     gateway: 'dv360_native_action',
     probe: a => ['/v4/advertisers/' + a + '/lineItems', {}],
@@ -78,18 +78,23 @@ const ready: Ready[] = [
 ];
 /** Providers whose API (as AMCP's vendored contracts name it) has no field linking a campaign, ad group or ad to its tracking. */
 export const trackingGapsUnavailable: Readonly<Record<string, string>> = Object.freeze({
-  x_ads_native_action:
-    'X Ads API v12: AMCP’s vendored X catalog has no web event tag route and no line item field that names one; its tracking_tags are partner click and impression trackers, not conversion tracking.',
-  microsoft_ads_native_action:
-    'Microsoft Advertising Campaign Management v13 can add and delete a campaign’s conversion goals, but has no operation that reads them, and its Campaign carries no goal field.',
   criteo_native_action:
-    'Criteo’s vendored API contract has no pixel, tag or conversion-tracking field on a campaign, line item or ad.',
-  apple_ads_native_action:
-    'No action catalog of Apple Ads is captured, so no field linking an entity to its tracking can be named.',
+    'Criteo’s vendored API contract (.mirror/VENDOR/criteo-retail-2026-07.json) and captured catalog (.mirror/CATALOG/criteo_native_action.json) have no pixel, tag or conversion-tracking field on a campaign, line item or ad: the only conversion word they hold is a report metric.',
   amazon_native_action:
-    'No action catalog of Amazon Ads is captured, so no field linking an entity to its tracking can be named.',
+    'No action catalog of Amazon Ads is captured (.mirror/CATALOG/amazon_native_action.json lists none), so no field linking an entity to its tracking can be named.',
 });
-export const trackingGapsGateways = [...ready.map(r => r.gateway), ...Object.keys(trackingGapsUnavailable)];
+/** Providers that have no such concept: they are attribution providers themselves, or have no pixel at all. */
+export const trackingGapsNotApplicable: Readonly<Record<string, string>> = Object.freeze({
+  apple_ads_native_action:
+    'Apple Ads measures installs through AdServices attribution and has no pixel or conversion tag to attach.',
+  adjust_native_action:
+    'Adjust is a mobile measurement partner itself: it is the tracking, not an entity that needs one.',
+});
+export const trackingGapsGateways = [
+  ...ready.map(r => r.gateway),
+  ...Object.keys(trackingGapsUnavailable),
+  ...Object.keys(trackingGapsNotApplicable),
+];
 
 export async function trackingGaps(
   store: Store,
@@ -102,12 +107,17 @@ export async function trackingGaps(
 ): Promise<JsonObject> {
   const gateway = String(input.gateway),
     adapter = ready.find(r => r.gateway === gateway),
-    unavailable = trackingGapsUnavailable[gateway];
-  if (!adapter && !unavailable)
+    unavailable = trackingGapsUnavailable[gateway],
+    notApplicable = trackingGapsNotApplicable[gateway];
+  if (!adapter && !unavailable && !notApplicable)
     bad(
-      'tracking_gaps covers Google Ads, Meta, TikTok, Snapchat, Reddit, LinkedIn and Display & Video 360 ad accounts, and names the providers whose API has no such field.',
+      'tracking_gaps covers Google Ads, Meta, TikTok, Snapchat, Reddit, LinkedIn, X, Microsoft Advertising and Display & Video 360 ad accounts, and names the providers whose API has no such field or that need none.',
       'TRACKING_GAPS_UNQUALIFIED',
-      {qualified: ready.map(r => r.gateway), unavailable: Object.keys(trackingGapsUnavailable)},
+      {
+        qualified: ready.map(r => r.gateway),
+        unavailable: Object.keys(trackingGapsUnavailable),
+        not_applicable: Object.keys(trackingGapsNotApplicable),
+      },
     );
   validate(input.requirements ?? {}, []);
   if (typeof input.account_id !== 'string' || !/^[A-Za-z0-9_.:-]{1,80}$/.test(input.account_id))
@@ -120,7 +130,23 @@ export async function trackingGaps(
     // Nothing is read for a provider with no such field: the account binding is still checked, so the answer names a login of this workspace.
     store.assertActorActive(actor);
     const levels: LevelRead[] = [
-      {level: 'entity', state: 'unavailable', reason: 'no_provider_field', field: 'none', rows: 0, detail: unavailable},
+      unavailable
+        ? {
+            level: 'entity',
+            state: 'unavailable',
+            reason: 'no_provider_field',
+            field: 'none',
+            rows: 0,
+            detail: unavailable,
+          }
+        : {
+            level: 'entity',
+            state: 'not_applicable',
+            reason: 'no_tracking_concept',
+            field: 'none',
+            rows: 0,
+            detail: notApplicable,
+          },
     ];
     return {
       ...gapRecord({scope, levels, entities: [], skipped: 0, source_references: []}, {}),
@@ -130,7 +156,7 @@ export async function trackingGaps(
     };
   }
   adapter.prepare?.(connection);
-  const [probePath, probeQuery] = adapter.probe(account);
+  const probe = adapter.probe?.(account);
   const ledger = fingerprint({tracking_gaps: gateway, account_id: account, connection_id: connection.id, requested_at});
   const fence = gapFence(store, actor, gateway, account, connection, adapter.permitted ?? (() => {}));
   let usage: JsonObject = {};
@@ -144,15 +170,14 @@ export async function trackingGaps(
   );
   const out: Partial<GapOut> = {};
   try {
-    const auth =
-      adapter.gateway === 'linkedin_native_action'
-        ? {}
-        : ((await credentials.get(connection)) as unknown as JsonObject);
+    // A native-call adapter (no probe route: LinkedIn, Microsoft) has the call fetch its own credentials.
+    const auth = probe ? ((await credentials.get(connection)) as unknown as JsonObject) : {};
     const ctx = gapContext(
       {store, registry, transport, actor, connection, auth, account, fence, budget, references: [], ledger},
       gateway,
     );
-    new ScopeGuard(registry, store).authorize(ctx.plan('AMCP_TRACKING_GAPS', 'GET', probePath, probeQuery), connection);
+    if (probe)
+      new ScopeGuard(registry, store).authorize(ctx.plan('AMCP_TRACKING_GAPS', 'GET', probe[0], probe[1]), connection);
     fence();
     await budget.run(() => adapter.run(ctx, call));
     fence();
@@ -200,7 +225,7 @@ export function trackingCheck(record: JsonObject): {pass: boolean | null; messag
     pass: null,
     message:
       record.verdict === 'unavailable'
-        ? 'This provider’s API names no tracking field, so tracking is not checked.'
+        ? 'This providerâ€™s API names no tracking field, so tracking is not checked.'
         : 'Tracking could not be read completely, so it is not passed.',
   };
 }

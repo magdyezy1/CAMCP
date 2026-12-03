@@ -206,6 +206,20 @@ export function tiktokSmartPlusCampaignImpact(plan: CompiledRequest, state: unkn
     {cbo, mode} = tiktokSmartPlusCampaignSettings(b),
     a = advertiser(state),
     search = b.is_search_campaign === true;
+  const app =
+    b.objective_type === 'APP_PROMOTION'
+      ? (state
+          .flatMap(s => (obj(s) && obj(s.data) && Array.isArray(s.data.apps) ? s.data.apps : []))
+          .find((r: JsonObject) => String(r?.app_id) === b.app_id) as JsonObject | undefined)
+      : undefined;
+  if (b.objective_type === 'APP_PROMOTION' && !app)
+    throw new MirrorError(
+      'STATE_TARGET_MISMATCH',
+      'App ' + b.app_id + ' was not returned for the selected advertiser.',
+      {
+        app_id: b.app_id,
+      },
+    );
   return {
     provider: 'tiktok',
     scope: 'smart_plus_campaigns',
@@ -233,6 +247,15 @@ export function tiktokSmartPlusCampaignImpact(plan: CompiledRequest, state: unkn
       budget: b.budget ?? null,
       currency: a?.currency ?? null,
       special_industries: b.special_industries ?? [],
+      ...(app
+        ? {
+            app: {
+              app_id: b.app_id,
+              app_promotion_type: b.app_promotion_type ?? 'APP_INSTALL',
+              platform: typeof app.platform === 'string' ? app.platform : null,
+            },
+          }
+        : {}),
     },
     ...(search ? {allowlist: tiktokSmartPlusSearchAllowlistNotice} : {}),
     budget_meaning:
@@ -314,7 +337,13 @@ export const tiktokSmartPlusCampaignFamily: ReviewedFamily = defineFamily({
   },
   snapshots: (plan, stateRead) => {
     const id = normalizeAccount(plan.gateway, plan.accountId!);
-    return [tiktokAdvertiserRead(stateRead, id)];
+    const read =
+      (plan.body as JsonObject | undefined)?.objective_type === 'APP_PROMOTION'
+        ? stateRead('/v1.3/app/list/', {advertiser_id: id})
+        : undefined;
+    if (read) read.action = 'tiktok_app_list_get';
+    // An app promotion campaign's app must be one the advertiser lists (r25-tracking-gaps item 4).
+    return [tiktokAdvertiserRead(stateRead, id), ...(read ? [read] : [])];
   },
   impact: tiktokSmartPlusCampaignImpact,
   outcome: (plan, result) => {

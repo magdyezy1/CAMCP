@@ -117,7 +117,25 @@ const keys = [
   'identity_type',
   'identity_id',
   'identity_authorized_bc_id',
+  // r25-tracking-gaps item 4: the app promotion ad group's own fields (module comment, "app promotion").
+  'app_id',
+  'app_attribution_source',
+  'app_data_source',
 ];
+/**
+ * App promotion (r25-tracking-gaps item 4, lead 2026-12-03). "Create an Upgraded Smart+ Ad Group" (content_slug create-an-upgraded-smart-ad-group,
+ * v1.3, read 2026-12-03; saved under .runtime/wave5-claude/impl/vendor-docs/tiktok) says: under a campaign with objective_type APP_PROMOTION and
+ * app_promotion_type APP_INSTALL, `promotion_type` is APP_ANDROID or APP_IOS; `app_id` is required (from /app/list/); `optimization_goal` INSTALL or
+ * IN_APP_EVENT (VALUE is documented too and stays outside this contract); `optimization_event` is required for IN_APP_EVENT and not for INSTALL;
+ * `pixel_id` is not supported for INSTALL or IN_APP_EVENT; `conversion_bid_price` is the custom bid, billing is OCPM; and `app_attribution_source` and
+ * `app_data_source` are required when the app is eligible (`is_attribution_flex_enable` true in /app/list/ or /app/info/), with values from
+ * /tool/available/attribution_source/, and "once set, cannot be updated". The attribution windows depend on /tool/attribution_window/, which AMCP does
+ * not read, so they stay refused here (fail closed). Nobody types the app or its attribution: they are found from the campaign and the app list
+ * (src/tiktok-attached.ts), and the review reads the app list again.
+ */
+export const tiktokSmartPlusAppAdgroup = (b: JsonObject): boolean =>
+  b.promotion_type === 'APP_ANDROID' || b.promotion_type === 'APP_IOS';
+const appGoals = ['INSTALL', 'IN_APP_EVENT'];
 const automatic = ['location_ids', 'spc_audience_age', 'languages', 'operating_systems', 'excluded_audience_ids'];
 const suggestions = [
   ...automatic,
@@ -472,6 +490,50 @@ function assertLeadDestination(b: JsonObject, destination: TiktokLeadDestination
       invalid('pixel_id', 'The website location needs pixel_id, the numeric ID of the pixel.');
   }
 }
+/** The shape rules of an app promotion ad group; the campaign, the app list and the app's eligibility are the state's (the impact below). */
+function assertAppAdgroup(b: JsonObject): void {
+  if (!appGoals.includes(b.optimization_goal as string))
+    invalid('optimization_goal', 'An app promotion ad group optimizes for INSTALL or IN_APP_EVENT.');
+  if (b.promotion_target_type !== undefined)
+    invalid('promotion_target_type', 'promotion_target_type applies to lead generation ad groups only.');
+  if (!tiktokNumericId(b.app_id))
+    invalid('app_id', 'app_id must be the numeric ID of an app the advertiser lists (/app/list/).');
+  if (b.optimization_goal === 'IN_APP_EVENT') {
+    if (typeof b.optimization_event !== 'string' || !/^[A-Z][A-Z0-9_]{1,63}$/.test(b.optimization_event))
+      invalid(
+        'optimization_event',
+        'An IN_APP_EVENT ad group needs optimization_event: an app event the app supports (/app/optimization_event/).',
+      );
+  } else if (b.optimization_event !== undefined)
+    invalid(
+      'optimization_event',
+      'An INSTALL ad group takes no optimization_event: TikTok requires it for IN_APP_EVENT only.',
+    );
+  for (const k of ['pixel_id', 'custom_conversion_id'])
+    if (b[k] !== undefined)
+      invalid(
+        k,
+        k + ' is not supported on an app ad group: TikTok does not support a pixel for INSTALL or IN_APP_EVENT.',
+      );
+  const window = [
+    'click_attribution_window',
+    'view_attribution_window',
+    'engaged_view_attribution_window',
+    'attribution_event_count',
+  ].find(k => b[k] !== undefined);
+  if (window)
+    invalid(
+      window,
+      window +
+        ' of an app ad group depends on the app’s attribution settings (/tool/attribution_window/), which AMCP does not read, so it is not set here.',
+    );
+  if (b.app_attribution_source !== undefined && !['MMP', 'SAN'].includes(b.app_attribution_source))
+    invalid('app_attribution_source', 'app_attribution_source is MMP or SAN.');
+  if (b.app_data_source !== undefined && !['MMP', 'EVENT_SDK', 'EVENT_API'].includes(b.app_data_source))
+    invalid('app_data_source', 'app_data_source is MMP, EVENT_SDK or EVENT_API.');
+  if ((b.app_attribution_source === undefined) !== (b.app_data_source === undefined))
+    invalid('app_data_source', 'app_attribution_source and app_data_source are set together.');
+}
 const tiktokNumericIdLike = (v: unknown) => typeof v === 'string' && /^[1-9][0-9]{0,18}$/.test(v);
 /** The instant messaging app, account and phone rules of one ad group (the guide and the ad group page: messaging_app_type and its notes). */
 function assertMessagingApp(b: JsonObject): void {
@@ -571,8 +633,14 @@ export function assertTiktokSmartPlusAdgroup(plan: CompiledRequest, body: JsonOb
     invalid('adgroup_name', 'adgroup_name must be nonempty text of at most 512 characters without emoji.');
   const lead = tiktokSmartPlusLeadAdgroup(body),
     destination = tiktokLeadDestination(body),
-    goal = lead ? undefined : websiteGoal(body);
+    app = tiktokSmartPlusAppAdgroup(body),
+    goal = lead || app ? undefined : websiteGoal(body);
   if (destination) assertLeadDestination(body, destination);
+  if (app) assertAppAdgroup(body);
+  else
+    for (const k of ['app_id', 'app_attribution_source', 'app_data_source'])
+      if (body[k] !== undefined)
+        invalid(k, k + ' belongs to app promotion ad groups (promotion_type APP_ANDROID or APP_IOS).');
   if (destination === 'instant_form') {
     if (body.promotion_target_type !== 'INSTANT_PAGE' || body.optimization_goal !== 'LEAD_GENERATION')
       invalid(
@@ -585,8 +653,8 @@ export function assertTiktokSmartPlusAdgroup(plan: CompiledRequest, body: JsonOb
         web,
         '"' + web + '" belongs to website conversion ad groups; Instant Form ad groups optimize for form submissions.',
       );
-  } else if (lead) {
-    // Each other destination's own rules were run above (assertLeadDestination).
+  } else if (lead || app) {
+    // Each other destination's own rules were run above (assertLeadDestination, assertAppAdgroup).
   } else {
     if (!goal)
       invalid(
@@ -780,6 +848,10 @@ export function tiktokSmartPlusAdgroupReads(
       query: {advertiser_id, filtering: {campaign_ids: [b.campaign_id]}, page_size: 100},
       action: 'tiktok_smart_plus_campaign_get',
     },
+    // An app ad group reads the advertiser's app list (r25-tracking-gaps item 4): the app must be listed, and its row says whether attribution applies.
+    ...(tiktokSmartPlusAppAdgroup(b)
+      ? [{path: '/v1.3/app/list/', query: {advertiser_id}, action: 'tiktok_app_list_get'}]
+      : []),
     // Only a conversion ad group optimizes for a pixel event: a lead generation or click ad group reads no pixel (R2.5 M4).
     ...(usesPixel(b)
       ? [{path: tiktokPixelListPath, query: {advertiser_id, pixel_id: b.pixel_id}, action: 'tiktok_pixel_list_get'}]
@@ -864,6 +936,7 @@ export function tiktokSmartPlusAdgroupImpact(plan: CompiledRequest, state: unkno
     spec = b.targeting_spec as JsonObject,
     {mode, suggest} = tiktokSmartPlusTargetingMode(b),
     lead = tiktokSmartPlusLeadAdgroup(b),
+    app = tiktokSmartPlusAppAdgroup(b),
     destination = tiktokLeadDestination(b),
     goal = b.optimization_goal;
   const campaign = lists(state).find(r => String(r.campaign_id) === b.campaign_id && r.objective_type !== undefined);
@@ -880,6 +953,68 @@ export function tiktokSmartPlusAdgroupImpact(plan: CompiledRequest, state: unkno
       invalid(
         'campaign_id',
         'Smart+ campaign ' + b.campaign_id + ' is not a lead generation campaign without catalog.',
+      );
+  } else if (app) {
+    // The campaign's own app is the ad group's (r25-tracking-gaps item 4): the app list of the advertiser, read just now, shows it and says whether
+    // the attribution settings are asked for.
+    if (
+      campaign.objective_type !== 'APP_PROMOTION' ||
+      campaign.app_promotion_type !== 'APP_INSTALL' ||
+      campaign.catalog_enabled === true
+    )
+      invalid(
+        'campaign_id',
+        'Smart+ campaign ' + b.campaign_id + ' is not an app promotion campaign for app installs without catalog.',
+      );
+    if (String(campaign.app_id) !== b.app_id)
+      invalid(
+        'app_id',
+        'Smart+ campaign ' +
+          b.campaign_id +
+          ' promotes app ' +
+          String(campaign.app_id).replace(/[^0-9]/g, '') +
+          '; the ad group promotes that app.',
+      );
+    const row = state
+      .flatMap(s => (obj(s) && obj(s.data) && Array.isArray(s.data.apps) ? s.data.apps : []))
+      .find((a: JsonObject) => String(a?.app_id) === b.app_id) as JsonObject | undefined;
+    if (!row)
+      throw new MirrorError(
+        'STATE_TARGET_MISMATCH',
+        'App ' + b.app_id + ' was not returned for the selected advertiser.',
+        {
+          app_id: b.app_id,
+        },
+      );
+    const platform = b.promotion_type === 'APP_ANDROID' ? 'ANDROID' : 'IOS';
+    if (row.platform !== undefined && row.platform !== platform)
+      invalid(
+        'promotion_type',
+        'App ' +
+          b.app_id +
+          ' is an ' +
+          String(row.platform).replace(/[^A-Z]/g, '') +
+          ' app; promotion_type ' +
+          b.promotion_type +
+          ' is for ' +
+          platform +
+          '.',
+      );
+    const eligible = row.is_attribution_flex_enable === true,
+      asked = b.app_attribution_source !== undefined;
+    if (eligible && !asked)
+      invalid(
+        'app_attribution_source',
+        'App ' +
+          b.app_id +
+          ' is eligible for attribution settings, so TikTok requires app_attribution_source and app_data_source (/tool/available/attribution_source/ lists them).',
+      );
+    if (!eligible && asked)
+      invalid(
+        'app_attribution_source',
+        'App ' +
+          b.app_id +
+          ' is not eligible for attribution settings: leave app_attribution_source and app_data_source out.',
       );
   } else if (
     campaign.objective_type !== 'WEB_CONVERSIONS' ||
@@ -1036,11 +1171,13 @@ export function tiktokSmartPlusAdgroupImpact(plan: CompiledRequest, state: unkno
       ' Upgraded Smart+ ' +
       (lead
         ? leadLabels[tiktokLeadDestination(b)!]
-        : goal === 'CLICK'
-          ? 'website click'
-          : goal === 'TRAFFIC_LANDING_PAGE_VIEW'
-            ? 'website landing page view'
-            : 'website conversion') +
+        : app
+          ? 'app promotion (' + String(goal) + ')'
+          : goal === 'CLICK'
+            ? 'website click'
+            : goal === 'TRAFFIC_LANDING_PAGE_VIEW'
+              ? 'website landing page view'
+              : 'website conversion') +
       (search ? ' Search' : '') +
       ' ad group in campaign ' +
       b.campaign_id +
@@ -1051,13 +1188,28 @@ export function tiktokSmartPlusAdgroupImpact(plan: CompiledRequest, state: unkno
           : '. Nothing delivers until it has reviewed ads and a reviewed status change turns it on.'),
     adgroup: {
       name: b.adgroup_name,
+      ...(app
+        ? {
+            app: {
+              app_id: b.app_id,
+              platform: b.promotion_type === 'APP_ANDROID' ? 'ANDROID' : 'IOS',
+              attribution: b.app_attribution_source
+                ? {attribution_source: b.app_attribution_source, data_source: b.app_data_source}
+                : 'not configured: the app is not eligible',
+            },
+          }
+        : {}),
       optimization: lead
         ? leadOptimization(b)
-        : goal === 'CLICK'
-          ? 'clicks (CPC)'
-          : goal === 'TRAFFIC_LANDING_PAGE_VIEW'
-            ? 'landing page views (OCPM)'
-            : b.optimization_event,
+        : app
+          ? goal === 'INSTALL'
+            ? 'app installs (OCPM)'
+            : 'the in-app event ' + String(b.optimization_event) + ' (OCPM)'
+          : goal === 'CLICK'
+            ? 'clicks (CPC)'
+            : goal === 'TRAFFIC_LANDING_PAGE_VIEW'
+              ? 'landing page views (OCPM)'
+              : b.optimization_event,
       pixel: pixel
         ? {
             pixel_id: b.pixel_id,

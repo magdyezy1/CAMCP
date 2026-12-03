@@ -62,6 +62,14 @@ export type TiktokPixelGroupKind = 'instant_form' | 'website' | 'other';
 export function tiktokPixelGroupKind(group: JsonObject): TiktokPixelGroupKind {
   if (group.promotion_type === 'LEAD_GENERATION' && group.promotion_target_type === 'INSTANT_PAGE')
     return 'instant_form';
+  // r25-tracking-gaps item 4 (lead, 2026-12-03): scenario 1 of "Create an Upgraded Smart+ Ad" and "Update an Upgraded Smart+ Ad" (read 2026-12-03,
+  // content_slug create-an-upgraded-smart-ad and update-an-upgraded-smart-ad, v1.3): `tracking_pixel_id` is valid when the campaign is
+  // APP_PROMOTION with app_promotion_type APP_INSTALL, whose ad groups are APP_ANDROID or APP_IOS ones. They admit an ad-level pixel as the Instant Form does.
+  if (
+    ['APP_ANDROID', 'APP_IOS'].includes(group.promotion_type) &&
+    ['INSTALL', 'IN_APP_EVENT'].includes(group.optimization_goal)
+  )
+    return 'instant_form';
   // The direct message, instant messaging app and phone call guides list `tracking_pixel_id` (optional) among the ad's tracking, and scenario 2
   // above holds for them (their promotion_target_type is not EXTERNAL_WEBSITE: r25-m4b-smartlead, pages read 2026-11-29). The multiple location
   // guide lists none, so such a group stays `other`.

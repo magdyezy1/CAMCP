@@ -456,6 +456,160 @@ function chooseEventSource(plan: CompiledRequest, stage: ResolveStage): undefine
   );
 }
 
+// ---- An app: the app list, the campaign's app and the app's attribution settings ----------------------------------------------
+
+const appListRoute = '/v1.3/app/list/',
+  campaignGetRoute = '/v1.3/smart_plus/campaign/get/',
+  attributionRoute = '/v1.3/tool/available/attribution_source/',
+  smartCampaignCreateRoute = '/v1.3/smart_plus/campaign/create/',
+  smartAdgroupCreateRoute = '/v1.3/smart_plus/adgroup/create/';
+/**
+ * Nobody types an app, or its attribution (r25-tracking-gaps item 4; owner 2026-12-01 and 2026-12-03). The answers read here are TikTok's own, from the
+ * pages "Get the app list", "Get info of an app" and "Get available attribution sources and data sources for an app" (content_slug get-the-app-list,
+ * get-info-of-an-app, get-available-attribution-sources-and-data-sources-for-an-app, v1.3, read 2026-12-03): `data.apps[]` with `app_id`, `app_name`,
+ * `platform`, `is_attribution_flex_enable`; and `data.available_attribution_source_list[]` with `available_attribution_source` and
+ * `available_data_source[]`. Each is a live read made just now, which is the proof; nothing stored is trusted.
+ * - An APP_PROMOTION Smart+ campaign create without `app_id`: the one app the advertiser lists (several: a choice; none: what TikTok lacks).
+ * - An app Smart+ ad group create without `app_id`: the app of its campaign (the campaign row says it). Without `app_attribution_source` and
+ *   `app_data_source`, for an app TikTok marks eligible: the one pair the app offers (several sources or data sources: a choice of only those).
+ * A value the caller gave is never touched.
+ */
+async function appRows(plan: CompiledRequest, stage: ResolveStage, advertiser: string): Promise<JsonObject[]> {
+  const env = await answer(stage, listRead(plan, advertiser, 'tiktok_app_list_get', appListRoute, {})),
+    apps = env && obj(env.data) && Array.isArray(env.data.apps) ? env.data.apps : undefined;
+  if (!apps)
+    throw refusal(
+      'TikTok’s app list for this advertiser could not be read just now (read ' +
+        appListRoute +
+        '), so AMCP cannot find the app. Try again.',
+      {account_id: advertiser},
+    );
+  return apps.filter((a): a is JsonObject => obj(a) && asId(a.app_id, numericId) !== undefined);
+}
+async function fillApp(
+  plan: CompiledRequest,
+  stage: ResolveStage,
+  advertiser: string,
+): Promise<JsonObject | undefined> {
+  const b = plan.body;
+  if (!obj(b) || plan.method !== 'POST') return undefined;
+  const route = routeOf(plan),
+    next: JsonObject = {...b},
+    said: string[] = [],
+    found: JsonObject = {};
+  if (route === smartCampaignCreateRoute) {
+    if (b.objective_type !== 'APP_PROMOTION' || given(b.app_id) !== undefined) return undefined;
+    const apps = await appRows(plan, stage, advertiser);
+    if (apps.length > 1)
+      throw choiceRefusal(
+        {code: 'TIKTOK_APP_CHOICE_REQUIRED', label: 'TikTok app', plural: 'TikTok apps', field: 'app_id'},
+        apps.map(a => ({
+          id: String(a.app_id),
+          ...(typeof a.app_name === 'string' && a.app_name.trim() ? {name: a.app_name.trim().slice(0, 100)} : {}),
+        })),
+        id => stage.callWith('payload.app_id', id),
+      );
+    if (!apps.length)
+      throw refusal(
+        'TikTok lists no app for this advertiser (read ' +
+          appListRoute +
+          '). Add the app in TikTok Events Manager, then try again; or send app_id yourself.',
+        {account_id: advertiser},
+      );
+    const only = String(apps[0]!.app_id);
+    next.app_id = only;
+    said.push(foundAutomatically('TikTok app', {id: only, proof: appListRoute}));
+    found.app = {id: only};
+  } else if (route === smartAdgroupCreateRoute) {
+    if (b.promotion_type !== 'APP_ANDROID' && b.promotion_type !== 'APP_IOS') return undefined;
+    if (given(b.app_id) === undefined && given(b.campaign_id) !== undefined) {
+      const env = await answer(
+          stage,
+          listRead(plan, advertiser, 'tiktok_smart_plus_campaign_get', campaignGetRoute, {
+            filtering: {campaign_ids: [b.campaign_id]},
+            page_size: 100,
+          }),
+        ),
+        rows = env && obj(env.data) && Array.isArray(env.data.list) ? env.data.list : [],
+        campaign = rows.find(
+          r => obj(r) && String(r.campaign_id) === b.campaign_id && r.objective_type === 'APP_PROMOTION',
+        ),
+        app = obj(campaign) ? asId(campaign.app_id, numericId) : undefined;
+      if (app) {
+        next.app_id = app;
+        said.push(foundAutomatically('TikTok app', {id: app, proof: campaignGetRoute}));
+        found.app = {id: app};
+      }
+    }
+    const app = given(next.app_id);
+    if (app !== undefined && b.app_attribution_source === undefined && b.app_data_source === undefined) {
+      const row = (await appRows(plan, stage, advertiser)).find(a => String(a.app_id) === app);
+      if (row?.is_attribution_flex_enable === true) {
+        const env = await answer(
+            stage,
+            listRead(plan, advertiser, 'tiktok_app_attribution_source_get', attributionRoute, {
+              app_id: app,
+              ...(given(b.optimization_event) ? {optimization_event: b.optimization_event} : {}),
+            }),
+          ),
+          options =
+            env && obj(env.data) && Array.isArray(env.data.available_attribution_source_list)
+              ? env.data.available_attribution_source_list.filter(
+                  (o: unknown): o is JsonObject =>
+                    obj(o) &&
+                    typeof o.available_attribution_source === 'string' &&
+                    Array.isArray(o.available_data_source),
+                )
+              : [];
+        if (options.length > 1)
+          throw choiceRefusal(
+            {
+              code: 'TIKTOK_APP_ATTRIBUTION_CHOICE_REQUIRED',
+              label: 'TikTok app attribution source',
+              plural: 'TikTok app attribution sources',
+              field: 'app_attribution_source',
+            },
+            options.map(o => ({id: String(o.available_attribution_source)})),
+            id => stage.callWith('payload.app_attribution_source', id),
+          );
+        const only = options[0],
+          sources = only
+            ? (only.available_data_source as unknown[]).filter((s): s is string => typeof s === 'string')
+            : [];
+        if (only && sources.length > 1)
+          throw choiceRefusal(
+            {
+              code: 'TIKTOK_APP_ATTRIBUTION_CHOICE_REQUIRED',
+              label: 'TikTok app data source',
+              plural: 'TikTok app data sources',
+              field: 'app_data_source',
+            },
+            sources.map(id => ({id})),
+            id => ({
+              ...stage.callWith('payload.app_data_source', id),
+            }),
+          );
+        if (only && sources.length === 1) {
+          next.app_attribution_source = String(only.available_attribution_source);
+          next.app_data_source = sources[0];
+          said.push(
+            foundAutomatically(
+              'App attribution source ' + String(only.available_attribution_source) + ' with data source',
+              {
+                id: sources[0]!,
+                proof: attributionRoute,
+              },
+            ),
+          );
+        }
+      }
+    }
+  } else return undefined;
+  if (!said.length) return undefined;
+  complete(plan, advertiser, {body: next});
+  return {...found, advertiser_id: advertiser, message: said.join(' ')};
+}
+
 // ---- The hook, the scope check and the words -----------------------------------------------------------------------------------
 
 /**
@@ -477,6 +631,8 @@ export async function resolveTiktokAttached(
   if (plan.method === 'GET' && plan.readOnly && route === musicAuthorizationRoute)
     return admitIdentity(plan, stage, advertiser);
   if (plan.method === 'POST' && route === eventSourceBindRoute) return chooseEventSource(plan, stage);
+  if (plan.method === 'POST' && (route === smartCampaignCreateRoute || route === smartAdgroupCreateRoute))
+    return fillApp(plan, stage, advertiser);
   return undefined;
 }
 /** Whether this qualified read carries the mark of a store or identity that was just proved for exactly the ones it names. */

@@ -11,6 +11,13 @@ import {
   tiktokRefuseEditedPixel,
   tiktokTrafficPixelProbe,
 } from '../dist/src/tiktok-smart-plus-pixels.js';
+import {
+  assertTiktokSmartPlusAdgroup,
+  tiktokSmartPlusAdgroupImpact,
+  tiktokSmartPlusAdgroupReads,
+} from '../dist/src/tiktok-smart-plus-adgroups.js';
+import {tiktokPixelGroupKind} from '../dist/src/tiktok-smart-plus-pixels.js';
+import {resolveTiktokAttached} from '../dist/src/tiktok-attached.js';
 import {assertRefused} from './helpers/assert-refused.mjs';
 
 // r25-tracking-gaps: the read-only tracking_gaps action, per provider, against synthetic transports that serve only the account's list
@@ -545,13 +552,127 @@ test('DV360: an active line item on a cost per action goal needs a Floodlight ac
 });
 
 // ---------- providers whose API names no field, and refusals ----------
-test('a provider with no tracking field is listed unavailable with its reason and nothing is requested', async t => {
-  const f = fixture(t, 'x_ads_native_action', 'xacct', [], () => assert.fail('no request'));
-  const out = await gaps(f, 'x_ads_native_action');
+test('a provider with no tracking field is listed unavailable with its reason, and one with no such concept not_applicable; nothing is requested', async t => {
+  const f = fixture(t, 'criteo_native_action', 'cacct', [], () => assert.fail('no request'));
+  const out = await gaps(f, 'criteo_native_action');
   assert.equal(out.success, true, JSON.stringify(out.error));
   assert.equal(out.data.verdict, 'unavailable');
-  assert.match(out.data.levels[0].detail, /web event tag/);
+  assert.match(out.data.levels[0].detail, /vendored API contract/);
   assert.equal(f.requests.length, 0);
+  const g = fixture(t, 'apple_ads_native_action', 'aacct', [], () => assert.fail('no request'));
+  const apple = await gaps(g, 'apple_ads_native_action');
+  assert.equal(apple.data.verdict, 'not_applicable');
+  assert.equal(apple.data.levels[0].state, 'not_applicable');
+  assert.match(apple.data.levels[0].detail, /AdServices/);
+  assert.equal(g.requests.length, 0);
+});
+
+// ---------- X ----------
+const xa = 'x18ab';
+test('X: an active WEBSITE_CONVERSIONS line item needs a website tag the account still lists', async t => {
+  const f = fixture(
+    t,
+    'x_ads_native_action',
+    xa,
+    [],
+    request => {
+      assert.ok(request.path.includes('/accounts/' + xa + '/'), request.path);
+      if (request.path.endsWith('/website_tags'))
+        return {
+          data: [
+            {id: 'tag1', deleted: false},
+            {id: 'tag2', deleted: true},
+          ],
+          next_cursor: null,
+        };
+      const li = (id, extra) => ({
+        id,
+        name: 'L' + id,
+        campaign_id: 'c1',
+        entity_status: 'ACTIVE',
+        objective: 'WEBSITE_CONVERSIONS',
+        ...extra,
+      });
+      return {
+        data: [
+          li('a1', {primary_web_event_tag: 'tag1'}),
+          li('a2'),
+          li('a3', {primary_web_event_tag: 'tag2'}),
+          li('a4', {primary_web_event_tag: 'gone'}),
+          li('a5', {objective: 'WEBSITE_CLICKS'}),
+          li('a6', {entity_status: 'PAUSED'}),
+        ],
+        next_cursor: null,
+      };
+    },
+    {accessToken: 'synthetic', accessTokenSecret: 'synthetic'},
+  );
+  const out = await gaps(f, 'x_ads_native_action');
+  assert.equal(out.success, true, JSON.stringify(out.error));
+  const l = Object.fromEntries(by(out.data, 'line_item').map(e => [e.id, e]));
+  assert.deepEqual(Object.fromEntries(Object.entries(l).map(([k, v]) => [k, v.tracking])), {
+    a1: 'present',
+    a2: 'missing',
+    a3: 'missing',
+    a4: 'missing',
+  });
+  assert.match(l.a3.reason, /marked deleted/);
+  assert.match(l.a4.reason, /no longer lists/);
+  assert.equal(out.data.summary.skipped_not_on_a_tracked_goal, 1);
+  assertReadOnly(f, out);
+});
+test('X: a line item that names a tag is unknown, not missing, when the tag list cannot be read', async t => {
+  const f = fixture(
+    t,
+    'x_ads_native_action',
+    xa,
+    [],
+    request =>
+      request.path.endsWith('/website_tags')
+        ? new Response('{}', {status: 500})
+        : {
+            data: [
+              {id: 'a1', entity_status: 'ACTIVE', objective: 'WEBSITE_CONVERSIONS', primary_web_event_tag: 'tag1'},
+            ],
+            next_cursor: null,
+          },
+    {accessToken: 'synthetic', accessTokenSecret: 'synthetic'},
+  );
+  const d = (await gaps(f, 'x_ads_native_action')).data;
+  assert.equal(by(d, 'line_item')[0].tracking, 'unknown');
+  assert.equal(d.verdict, 'unknown');
+});
+
+// ---------- Microsoft Advertising (account level, with the API limit said) ----------
+test('Microsoft: active campaigns need an active conversion goal with a working tag at the account, and the campaign-level limit is said', async t => {
+  const f = fixture(
+    t,
+    'microsoft_ads_native_action',
+    '1500001',
+    ['https://ads.microsoft.com/msads.manage'],
+    request => {
+      if (/Campaigns\/QueryByAccountId$/.test(request.path))
+        return {
+          Campaigns: [
+            {Id: '1', Status: 'Active'},
+            {Id: '2', Status: 'Paused'},
+          ],
+        };
+      if (/ConversionGoals\/QueryByIds$/.test(request.path))
+        return {
+          ConversionGoals: [
+            {Id: '9', Status: 'Active', TrackingStatus: 'TagInactive'},
+            {Id: '10', Status: 'Paused', TrackingStatus: 'RecordingConversions'},
+          ],
+        };
+      return {};
+    },
+  );
+  const out = await gaps(f, 'microsoft_ads_native_action');
+  assert.equal(out.success, true, JSON.stringify(out.error));
+  assert.equal(out.data.entities[0].level, 'account');
+  assert.equal(out.data.entities[0].tracking, 'missing');
+  assert.match(out.data.entities[0].reason, /cannot be read through the API/);
 });
 test('an unqualified gateway and a stray requirement are refused', async t => {
   const f = fixture(t, 'klaviyo_native_action', 'k1', [], () => assert.fail('no request'));
@@ -636,6 +757,204 @@ test('Smart+ pixel edit refusal is an api_limit with the Ads Manager path, and s
     refusal({optimization_goal: 'CLICK', promotion_type: 'WEBSITE'}).message,
     /already tracks the ad/,
   );
+});
+
+// ---------- item 4: Smart+ app promotion, ad group and ad ----------
+const appGroup = extra => ({
+  advertiser_id: tt,
+  request_id: '1234567890123457',
+  campaign_id: '55',
+  operation_status: 'DISABLE',
+  adgroup_name: 'Synthetic app group',
+  promotion_type: 'APP_ANDROID',
+  optimization_goal: 'INSTALL',
+  app_id: '777',
+  bid_type: 'BID_TYPE_NO_BID',
+  billing_event: 'OCPM',
+  targeting_spec: {location_ids: ['6252001']},
+  schedule_type: 'SCHEDULE_FROM_NOW',
+  schedule_start_time: '2026-12-10 00:00:00',
+  budget_mode: 'BUDGET_MODE_DYNAMIC_DAILY_BUDGET',
+  budget: 50,
+  ...extra,
+});
+const groupPlan = body => ({
+  gateway: 'tiktok_native_action',
+  accountId: tt,
+  method: 'POST',
+  path: '/v1.3/smart_plus/adgroup/create/',
+  body,
+});
+test('Smart+ app ad group: INSTALL and IN_APP_EVENT shapes pass; the rules TikTok documents are kept', () => {
+  const ok = body => assert.doesNotThrow(() => assertTiktokSmartPlusAdgroup(groupPlan(body), body));
+  const no = body =>
+    assert.throws(
+      () => assertTiktokSmartPlusAdgroup(groupPlan(body), body),
+      e => assertRefused(e, 'INVALID_TIKTOK_SMART_PLUS_ADGROUP'),
+    );
+  ok(appGroup());
+  ok(appGroup({promotion_type: 'APP_IOS', app_attribution_source: 'SAN', app_data_source: 'EVENT_SDK'}));
+  ok(
+    appGroup({
+      optimization_goal: 'IN_APP_EVENT',
+      optimization_event: 'ACTIVE_PAY',
+      bid_type: 'BID_TYPE_CUSTOM',
+      conversion_bid_price: 4,
+    }),
+  );
+  no(appGroup({optimization_event: 'ACTIVE_PAY'}));
+  no(appGroup({optimization_goal: 'IN_APP_EVENT'}));
+  no(appGroup({optimization_goal: 'CLICK'}));
+  no(appGroup({pixel_id: '5'}));
+  no(appGroup({app_id: undefined}));
+  no(appGroup({click_attribution_window: 'SEVEN_DAYS', view_attribution_window: 'ONE_DAY'}));
+  no(appGroup({app_attribution_source: 'MMP'}));
+  no(appGroup({app_attribution_source: 'MMP', app_data_source: 'NOPE'}));
+  no({
+    ...appGroup({promotion_type: 'WEBSITE', optimization_goal: 'CLICK'}),
+    billing_event: 'CPC',
+    bid_type: 'BID_TYPE_NO_BID',
+  });
+});
+test('Smart+ app ad group review: the campaign’s app, the advertiser’s app list and the app’s eligibility decide', () => {
+  const body = appGroup({app_attribution_source: 'SAN', app_data_source: 'EVENT_SDK'}),
+    plan = groupPlan(body);
+  const campaign = extra => ({
+    data: {
+      list: [
+        {
+          campaign_id: '55',
+          objective_type: 'APP_PROMOTION',
+          app_promotion_type: 'APP_INSTALL',
+          app_id: '777',
+          budget_optimize_on: false,
+          ...extra,
+        },
+      ],
+    },
+  });
+  const apps = row => ({
+    data: {apps: [{app_id: '777', platform: 'ANDROID', is_attribution_flex_enable: true, ...row}]},
+  });
+  const impact = (c, a) => tiktokSmartPlusAdgroupImpact(plan, [c, a]);
+  const out = impact(campaign(), apps());
+  assert.equal(out.adgroup.app.app_id, '777');
+  assert.match(out.effect, /app promotion \(INSTALL\)/);
+  const refused = (c, a, code = 'INVALID_TIKTOK_SMART_PLUS_ADGROUP') =>
+    assert.throws(
+      () => impact(c, a),
+      e => assertRefused(e, code),
+    );
+  refused(campaign({app_id: '888'}), apps());
+  refused(campaign({objective_type: 'WEB_CONVERSIONS'}), apps());
+  refused(campaign({app_promotion_type: 'APP_RETARGETING'}), apps());
+  refused(campaign(), apps({platform: 'IOS'}));
+  refused(campaign(), apps({is_attribution_flex_enable: false}));
+  refused(campaign(), {data: {apps: [{app_id: '999'}]}}, 'STATE_TARGET_MISMATCH');
+  // An eligible app asks for the attribution settings; the body above carries them, one without them is refused.
+  assert.throws(
+    () => tiktokSmartPlusAdgroupImpact(groupPlan(appGroup()), [campaign(), apps()]),
+    e => assertRefused(e, 'INVALID_TIKTOK_SMART_PLUS_ADGROUP'),
+  );
+});
+test('Smart+ app ad group reads the advertiser’s app list', () => {
+  assert.ok(tiktokSmartPlusAdgroupReads(groupPlan(appGroup())).some(r => r.path === '/v1.3/app/list/'));
+  assert.ok(
+    !tiktokSmartPlusAdgroupReads(
+      groupPlan({...appGroup(), promotion_type: 'WEBSITE', optimization_goal: 'CLICK'}),
+    ).some(r => r.path === '/v1.3/app/list/'),
+  );
+});
+test('Smart+ pixel kind: an app promotion ad group admits an ad-level pixel as the Instant Form does; a website one does not', () => {
+  assert.equal(tiktokPixelGroupKind({promotion_type: 'APP_ANDROID', optimization_goal: 'INSTALL'}), 'instant_form');
+  assert.equal(tiktokPixelGroupKind({promotion_type: 'APP_IOS', optimization_goal: 'IN_APP_EVENT'}), 'instant_form');
+  assert.equal(tiktokPixelGroupKind({promotion_type: 'APP_IOS', optimization_goal: 'VALUE'}), 'other');
+  assert.equal(tiktokPixelGroupKind({promotion_type: 'WEBSITE', optimization_goal: 'CONVERT'}), 'website');
+});
+
+// What the app fill finds from TikTok's own answers (a fake stage that answers each read with a canned envelope).
+const fillStage = answers => ({
+  open: () => async read => {
+    const hit = answers[read.path.replace(/^\/open_api/, '')];
+    return {status: 200, headers: {}, data: {code: 0, message: 'OK', data: hit}};
+  },
+  callWith: (field, value) => ({field, value}),
+  visible: () => [tt],
+  attached: () => ({candidates: [], state: 'unread'}),
+  learn: () => {},
+});
+const createPlan = (path, body) => ({
+  gateway: 'tiktok_native_action',
+  accountId: tt,
+  action: 'tiktok_smart_plus_create',
+  method: 'POST',
+  path,
+  query: {},
+  body,
+  headers: {},
+  readOnly: false,
+  destructive: false,
+  requiresConfirmation: true,
+  evidence: 'synthetic',
+  warnings: [],
+});
+test('Smart+ app fill: the campaign takes the advertiser’s one app, several are a choice, none is said; a given app is untouched', async () => {
+  const run = async (apps, body) => {
+    const plan = createPlan('/v1.3/smart_plus/campaign/create/', body);
+    return {plan, said: await resolveTiktokAttached(plan, fillStage({'/v1.3/app/list/': {apps}}))};
+  };
+  const base = {objective_type: 'APP_PROMOTION', campaign_name: 'x'};
+  const one = await run([{app_id: '777', app_name: 'Shop'}], base);
+  assert.equal(one.plan.body.app_id, '777');
+  assert.match(one.said.message, /TikTok app 777, found automatically/);
+  const given = await run([{app_id: '777'}, {app_id: '888'}], {...base, app_id: '888'});
+  assert.equal(given.plan.body.app_id, '888');
+  assert.equal(given.said, undefined);
+  await assert.rejects(run([{app_id: '777'}, {app_id: '888'}], base), e =>
+    assertRefused(e, 'TIKTOK_APP_CHOICE_REQUIRED'),
+  );
+  await assert.rejects(run([], base), e => assertRefused(e, 'RESOURCE_SCOPE_REQUIRED'));
+  const web = await run([{app_id: '777'}], {objective_type: 'WEB_CONVERSIONS'});
+  assert.equal(web.said, undefined);
+});
+test('Smart+ app fill: the ad group takes its campaign’s app and the one attribution pair an eligible app offers', async () => {
+  const body = {campaign_id: '55', promotion_type: 'APP_ANDROID', optimization_goal: 'INSTALL'};
+  const answers = options => ({
+    '/v1.3/smart_plus/campaign/get/': {list: [{campaign_id: '55', objective_type: 'APP_PROMOTION', app_id: '777'}]},
+    '/v1.3/app/list/': {apps: [{app_id: '777', is_attribution_flex_enable: true}]},
+    '/v1.3/tool/available/attribution_source/': {available_attribution_source_list: options},
+  });
+  const plan = createPlan('/v1.3/smart_plus/adgroup/create/', body);
+  const said = await resolveTiktokAttached(
+    plan,
+    fillStage(answers([{available_attribution_source: 'SAN', available_data_source: ['EVENT_SDK']}])),
+  );
+  assert.deepEqual(
+    [plan.body.app_id, plan.body.app_attribution_source, plan.body.app_data_source],
+    ['777', 'SAN', 'EVENT_SDK'],
+  );
+  assert.match(said.message, /found automatically/);
+  await assert.rejects(
+    resolveTiktokAttached(
+      createPlan('/v1.3/smart_plus/adgroup/create/', body),
+      fillStage(
+        answers([
+          {available_attribution_source: 'SAN', available_data_source: ['EVENT_SDK']},
+          {available_attribution_source: 'MMP', available_data_source: ['MMP']},
+        ]),
+      ),
+    ),
+    e => assertRefused(e, 'TIKTOK_APP_ATTRIBUTION_CHOICE_REQUIRED'),
+  );
+  // Values the caller gave are never replaced.
+  const typed = createPlan('/v1.3/smart_plus/adgroup/create/', {
+    ...body,
+    app_id: '777',
+    app_attribution_source: 'MMP',
+    app_data_source: 'MMP',
+  });
+  assert.equal(await resolveTiktokAttached(typed, fillStage(answers([]))), undefined);
+  assert.equal(typed.body.app_attribution_source, 'MMP');
 });
 
 // ---------- item 4: Smart+ campaign objectives ----------

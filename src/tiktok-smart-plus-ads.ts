@@ -810,6 +810,7 @@ export function checkAdConfiguration(
           ![
             'tracking_pixel_id',
             'brand_safety_postbid_partner',
+            'tracking_offline_event_set_ids',
             ...(creating ? ['tracking_message_event_set_id'] : []),
           ].includes(k),
       ))
@@ -824,6 +825,23 @@ export function checkAdConfiguration(
           invalid(
             at + 'tracking_info.tracking_pixel_id',
             'tracking_pixel_id must be the numeric ID of a pixel, or "0" for none.',
+          );
+      });
+      // r25-tracking-gaps item 4: the offline event sets of an app promotion ad (create and update "Upgraded Smart+ Ad", read 2026-12-03:
+      // "Max size: 50", valid only when the campaign is APP_PROMOTION with APP_INSTALL); whether the ad group is an app one is the state's.
+      collect(found, () => {
+        const sets = t.tracking_offline_event_set_ids;
+        if (
+          sets !== undefined &&
+          (!Array.isArray(sets) ||
+            !sets.length ||
+            sets.length > 50 ||
+            !sets.every(s => numeric(s)) ||
+            new Set(sets).size !== sets.length)
+        )
+          invalid(
+            at + 'tracking_info.tracking_offline_event_set_ids',
+            'tracking_offline_event_set_ids lists 1 to 50 distinct numeric offline event set IDs.',
           );
       });
       collect(found, () => {
@@ -1106,6 +1124,12 @@ export function tiktokSmartPlusAdPrerequisites(plan: CompiledRequest, values: un
       group.catalog_id !== undefined && group.catalog_id !== null && !['', '0'].includes(String(group.catalog_id)),
     website =
       group.promotion_type === 'WEBSITE' && websiteGoals.includes(group.optimization_goal as string) && !catalog,
+    // r25-tracking-gaps item 4: an app promotion ad group (APP_PROMOTION, APP_INSTALL; "Create an Upgraded Smart+ Ad Group", read 2026-12-03) is
+    // APP_ANDROID or APP_IOS with the goal INSTALL or IN_APP_EVENT. Its ads take the creative fields every Spark Ad takes and no landing page or form.
+    app =
+      ['APP_ANDROID', 'APP_IOS'].includes(group.promotion_type as string) &&
+      ['INSTALL', 'IN_APP_EVENT'].includes(group.optimization_goal as string) &&
+      !catalog,
     lead =
       group.promotion_type === 'LEAD_GENERATION' &&
       group.promotion_target_type === 'INSTANT_PAGE' &&
@@ -1117,20 +1141,33 @@ export function tiktokSmartPlusAdPrerequisites(plan: CompiledRequest, values: un
       leadDestination !== 'instant_form' &&
       !catalog &&
       tiktokLeadGoals[leadDestination]!.includes(group.optimization_goal as string);
-  if (!website && !lead && !otherLead)
+  if (!website && !lead && !otherLead && !app)
     invalid(
       'adgroup_id',
       'adgroup_id ' +
         b.adgroup_id +
         ' is not an ad group these Spark Ads can be created in. The qualified kinds are a website ad group (WEBSITE) that optimizes for ' +
         websiteGoals.join(', ').replace(/, ([A-Z_]+)$/, ' or $1') +
-        ' and uses no catalog, an Instant Form lead generation ad group (LEAD_GENERATION, INSTANT_PAGE), and the other lead generation destinations (website form, TikTok direct messages, instant messaging apps, phone call and several destinations); this one is ' +
+        ' and uses no catalog, an app promotion ad group (APP_ANDROID or APP_IOS, INSTALL or IN_APP_EVENT), an Instant Form lead generation ad group (LEAD_GENERATION, INSTANT_PAGE), and the other lead generation destinations (website form, TikTok direct messages, instant messaging apps, phone call and several destinations); this one is ' +
         (catalog
           ? 'a catalog ad group (its row has a catalog_id), which is not qualified'
           : (token(group.promotion_type) ?? 'of an unknown kind') +
             (token(group.promotion_target_type) ? ' (' + token(group.promotion_target_type) + ')' : '') +
             (token(group.optimization_goal) ? ' with the goal ' + token(group.optimization_goal) : '')) +
         '.',
+    );
+  if (app && b.page_list !== undefined)
+    invalid('page_list', 'Ad group ' + b.adgroup_id + ' is an app promotion ad group; its ads take no Instant Form.');
+  if (
+    !app &&
+    obj((b.ad_configuration as JsonObject).tracking_info) &&
+    ((b.ad_configuration as JsonObject).tracking_info as JsonObject).tracking_offline_event_set_ids !== undefined
+  )
+    invalid(
+      'ad_configuration.tracking_info.tracking_offline_event_set_ids',
+      'Offline event sets are valid only on the ads of app promotion ad groups (APP_INSTALL); ad group ' +
+        b.adgroup_id +
+        ' is not one.',
     );
   if (website && b.page_list !== undefined)
     invalid(
@@ -1386,7 +1423,14 @@ export function tiktokSmartPlusAdImpact(plan: CompiledRequest, state: unknown[])
       leadAdImpact(b) ??
       (b.page_list !== undefined
         ? {instant_form: (b.page_list as JsonObject[])[0]!.page_id}
-        : {landing_page_url: (b.landing_page_url_list as JsonObject[])[0]!.landing_page_url}),
+        : Array.isArray(b.landing_page_url_list)
+          ? {landing_page_url: (b.landing_page_url_list as JsonObject[])[0]!.landing_page_url}
+          : {
+              app:
+                'The app of ad group ' +
+                b.adgroup_id +
+                ' (no landing page: an app promotion ad opens the app or its store page).',
+            }),
     ...(ac.call_to_action_id !== undefined
       ? {call_to_action_id: ac.call_to_action_id}
       : {call_to_action: leadCtaOnly(b.call_to_action_list) ?? null}),
