@@ -355,6 +355,20 @@ test('the state changing between the review and the execute is refused: a filled
   }
 });
 
+test('a request that carries readRestated changes nothing: it is no key of the contract, and a changed key is still judged (review S4)', async () => {
+  const f = editsFixture();
+  try {
+    const r = await f.prepare({...pixelOnly, readRestated: true});
+    assertRefused(r, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
+    assert.equal(r.error.details.field, 'readRestated');
+    const changed = await f.prepare({smart_plus_ad_id: '5100', ad_configuration: {identity_id: 'other'}});
+    assertRefused(changed, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
+    assert.equal(changed.error.details.field, 'ad_configuration.identity_id');
+  } finally {
+    f.store.close();
+  }
+});
+
 test('a patch is merged by the same rule and handed back with the whole configuration, the read’s product information included', async () => {
   const f = editsFixture();
   try {
