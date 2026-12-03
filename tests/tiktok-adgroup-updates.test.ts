@@ -1,6 +1,10 @@
-import test from 'node:test';
+﻿import test from 'node:test';
 import assert from 'node:assert/strict';
-import {tiktokAdgroupUpdateImpact, adgroupSpendFields} from '../src/tiktok-adgroup-updates.js';
+import {
+  tiktokAdgroupUnchangedFields,
+  tiktokAdgroupUpdateImpact,
+  tiktokAdgroupWithoutUnchanged,
+} from '../src/tiktok-adgroup-updates.js';
 import {namesSpendField, namesActiveStatus} from '../src/spend-effects.js';
 import {assertRefused} from './helpers/assert-refused.js';
 import type {CompiledRequest, JsonObject} from '../src/types.js';
@@ -66,7 +70,6 @@ test('a partial classic ad group update is sent whole: every listed field the re
   assert.equal(shown.adgroup_id, '9');
   assert.equal(shown.fields.budget, 50);
   assert.equal(Object.hasOwn(shown.fields, 'adgroup_name'), false);
-  assert.equal(plan.readRestated, true);
   // At execute the body is whole already and nothing more is filled.
   assert.equal(tiktokAdgroupUpdateImpact(plan, read(row())), undefined);
 });
@@ -94,15 +97,20 @@ test('an update whose ad group the read did not return is refused, and nothing i
 });
 
 test('the spend and activation rules still judge only what the caller changed', () => {
-  // A rename restates the budget and the bid at their own values: it asks for no spend confirmation.
-  const rename = update({adgroup_name: 'New name'});
-  tiktokAdgroupUpdateImpact(rename, read(row()));
-  assert.equal(namesSpendField(rename), false);
-  assert.equal(namesActiveStatus(rename), false);
-  // A caller who changes the budget is judged as before: the restated fields join a request that names spend.
+  // A rename restates the budget and the bid at their own values: those are no edit, so it asks for no spend confirmation.
+  const state = read(row()),
+    rename = update({adgroup_name: 'New name'});
+  tiktokAdgroupUpdateImpact(rename, state);
+  const same = tiktokAdgroupUnchangedFields(rename, state);
+  assert.ok(same.includes('budget') && same.includes('bid_price') && same.includes('location_ids'));
+  assert.equal(same.includes('adgroup_name'), false);
+  const judged = tiktokAdgroupWithoutUnchanged(rename, state);
+  assert.equal(namesSpendField(judged), false);
+  assert.equal(namesActiveStatus(judged), false);
+  assert.equal((judged.body as JsonObject).adgroup_id, '9');
+  // A caller who changes the budget is judged as before: the changed field stays in what the rules read.
   const budget = update({budget: 60});
-  tiktokAdgroupUpdateImpact(budget, read(row()));
-  assert.equal(namesSpendField(budget), true);
-  // The pin: the provider's neutral list holds every spend-named field the restate may put back.
-  assert.ok(adgroupSpendFields.includes('budget') && adgroupSpendFields.includes('bid_price'));
+  tiktokAdgroupUpdateImpact(budget, state);
+  assert.equal(tiktokAdgroupUnchangedFields(budget, state).includes('budget'), false);
+  assert.equal(namesSpendField(tiktokAdgroupWithoutUnchanged(budget, state)), true);
 });

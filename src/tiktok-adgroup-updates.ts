@@ -1,4 +1,5 @@
 import {MirrorError} from './errors.js';
+import {stable} from './security.js';
 import type {CompiledRequest, JsonObject} from './types.js';
 
 /**
@@ -101,18 +102,6 @@ export const adgroupIncrementalFields: readonly string[] = Object.freeze([
   'zipcode_ids',
   'purchase_intention_keyword_ids',
 ]);
-/** The spend-named fields of the list: restated at the read's value they move no money (`spendNeutralWhenRestated`, src/provider-adapters.ts). */
-export const adgroupSpendFields: readonly string[] = Object.freeze([
-  'budget',
-  'bid_type',
-  'bid_price',
-  'conversion_bid_price',
-  'deep_bid_type',
-  'deep_cpa_bid',
-  'roas_bid',
-  'keyword_bid',
-  'keyword_bid_type',
-]);
 const exclusive: readonly (readonly [string, string])[] = [
   ['bid_price', 'conversion_bid_price'],
   ['saved_audience_id', 'audience_ids'],
@@ -132,6 +121,30 @@ const passed = (v: unknown): boolean => {
   const at = typeof v === 'string' ? Date.parse(v.replace(' ', 'T') + 'Z') : NaN;
   return !Number.isFinite(at) || at < Date.now();
 };
+
+/**
+ * The fields of a classic ad group update whose value is the ad group's own, as the review read it, whether the caller named them or AMCP restated them
+ * (the provider's `unchangedFields`, as Snapchat's campaign PUT): the spend and activation rules read no field of this list as an edit, so a rename that
+ * restates the budget and the bids asks for no spend confirmation, while a changed budget is judged as it always was.
+ */
+export function tiktokAdgroupUnchangedFields(plan: CompiledRequest, state: unknown): string[] {
+  if (plan.gateway !== 'tiktok_native_action' || plan.method !== 'POST' || plan.path !== tiktokAdgroupUpdatePath)
+    return [];
+  const body = obj(plan.body) ? plan.body : {},
+    row = rows(Array.isArray(state) ? state : []).find(r => String(r.adgroup_id) === String(body.adgroup_id));
+  return row
+    ? Object.keys(body).filter(
+        k => k !== 'advertiser_id' && k !== 'adgroup_id' && Object.hasOwn(row, k) && stable(body[k]) === stable(row[k]),
+      )
+    : [];
+}
+/** The update without those fields (the identifiers stay): what the spend and activation scans read. */
+export function tiktokAdgroupWithoutUnchanged(plan: CompiledRequest, state: unknown): CompiledRequest {
+  const same = new Set(tiktokAdgroupUnchangedFields(plan, state));
+  return same.size
+    ? {...plan, body: Object.fromEntries(Object.entries(plan.body as JsonObject).filter(([k]) => !same.has(k)))}
+    : plan;
+}
 
 /**
  * Fills a classic ad group update from the review's read and says what it did, or undefined when the request is not that update or there is nothing to
@@ -169,8 +182,6 @@ export function tiktokAdgroupUpdateImpact(plan: CompiledRequest, state: unknown[
   if (fill.length) {
     // The request that is sent holds them (replaced, not changed: the caller's arguments stay as sent), before the review is fingerprinted.
     plan.body = {...body, ...restated};
-    // Restated at the read's value, a spend-named field moves no money; when the caller names one, the request is judged as it always was.
-    if (!adgroupSpendFields.some(k => Object.hasOwn(body, k))) plan.readRestated = true;
   }
   return {
     provider: 'tiktok',

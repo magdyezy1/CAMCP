@@ -512,6 +512,49 @@ test('the campaign row "Get campaigns" returns names its automation type: a Smar
   }
 });
 
+// ---- r25-update-shapes: TikTok's classic ad group update is full replacement (slug update-an-ad-group, v1.3, read 2026-12-03) -----------------
+// Production inspect accepted a body that named only the fields it changes and would have sent it as given. The review now sends the whole ad group.
+
+test('a partial classic ad group update is prepared whole from the ad group read, each restated field shown, and nothing is sent', async () => {
+  const f = fixture();
+  try {
+    Object.assign(f.groups['204'], {
+      adgroup_name: 'Old name',
+      budget: 50,
+      bid_price: 2,
+      location_ids: ['6252001'],
+      share_disabled: true,
+      schedule_start_time: '2020-01-01 00:00:00',
+    });
+    const p = await f.prep('tiktok_adgroup_update', {
+      advertiser_id: account,
+      adgroup_id: '204',
+      adgroup_name: 'Renamed',
+    });
+    assert.equal(p.success, true, JSON.stringify(p.error ?? p.data).slice(0, 400));
+    const sent = JSON.stringify(p.data.request.body ?? p.data.request);
+    for (const kept of ['"adgroup_name":"Renamed"', '"budget":50', '"bid_price":2', '"location_ids":["6252001"]'])
+      assert.ok(sent.includes(kept), kept + ' in ' + sent.slice(0, 500));
+    for (const left of ['share_disabled', 'schedule_start_time']) assert.ok(!sent.includes(left), left);
+    assert.equal(p.data.creative_impact.restated_unchanged[0].fields.budget, 50);
+    // A rename moves no money: it asks for no spend confirmation, as before.
+    assert.notEqual(p.data.execute_requirements?.spend_change_confirmed, true);
+    assert.equal(f.writes.length, 0);
+    onlyReads(f);
+    // The ad group the read does not return cannot be completed: refused, never sent partial.
+    delete f.groups['204'];
+    const gone = await f.prep('tiktok_adgroup_update', {
+      advertiser_id: account,
+      adgroup_id: '204',
+      adgroup_name: 'Renamed',
+    });
+    assert.equal(gone.success, false);
+    assert.equal(f.writes.length, 0);
+  } finally {
+    f.store.close();
+  }
+});
+
 // ---- r25-fr-tiktok-route (friction B4): a classic edit of an Upgraded Smart+ object ------------------------------------------
 
 const onlyReads = f =>
