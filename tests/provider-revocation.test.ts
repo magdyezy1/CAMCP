@@ -249,7 +249,9 @@ for (const [name, answer, outcome] of [
     const s = await site({AMCP_PROVIDER_REVOCATION: 'on'}, answer);
     try {
       const refused = await s.disconnect(google.id, {revoke_at_provider: true});
-      assert.equal(refused.status, 502);
+      // r25-bind-live-fixes: Cloudflare replaces a 502, so the refusal leaves as 424 and keeps the original status in its details.
+      assert.equal(refused.status, 424);
+      assert.equal(refused.json.error.details.upstream_status, 502);
       assertRefused(refused.json.error, 'PROVIDER_REVOCATION_FAILED');
       assert.deepEqual(s.ids().sort(), [google.id, meta.id].sort());
       assert.match(s.audit(), new RegExp('"outcome":"' + outcome + '"'));
