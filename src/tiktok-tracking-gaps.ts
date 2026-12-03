@@ -190,7 +190,9 @@ export async function tiktokTrackingGaps(ctx: GapContext): Promise<void> {
       }
     }
     if (!campaigns) return 'unknown';
-    return campaigns.get(campaign) === upgraded ? 'smart' : 'classic';
+    const type = campaigns.get(campaign);
+    // A campaign the complete list does not hold has no known type: unknown, never classic.
+    return type === undefined ? 'unknown' : type === upgraded ? 'smart' : 'classic';
   };
   let smartSkipped = 0;
   for (const f of families) {

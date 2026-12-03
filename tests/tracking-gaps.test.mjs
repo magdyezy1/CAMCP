@@ -435,6 +435,22 @@ test('TikTok: an ad row that names no campaign takes its ad group’s campaign',
   assert.equal(d.summary.skipped_upgraded_smart_plus, 2);
   assert.equal(d.summary.missing, 0);
 });
+test('TikTok: a campaign the complete campaign list does not hold is unknown, never classic or missing', async t => {
+  const f = tiktok(t, {
+      'campaign/get/': () => ttPage([{campaign_id: '103', campaign_automation_type: 'MANUAL'}]),
+      'adgroup/get/': () => ttPage([row('1401', '999', 'CLICK')]),
+      'ad/get/': () => ttPage([classicAd('2401', '1401', '999')]),
+    }),
+    d = (await gaps(f, 'tiktok_native_action')).data;
+  assert.deepEqual(
+    d.entities.map(e => [e.level, e.tracking]),
+    [
+      ['classic_ad', 'unknown'],
+      ['classic_ad_group', 'unknown'],
+    ],
+  );
+  assert.equal(d.summary.missing, 0);
+});
 test('TikTok: a capped campaign list leaves the classic rows unknown too', async t => {
   const f = upgradedAccount(t, {
       campaigns: {
