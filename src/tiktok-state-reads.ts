@@ -104,8 +104,24 @@ function adUpdateIds(body: JsonObject, listed: unknown): unknown {
   const nested = creativeAdIds(body);
   if (!nested) return listed;
   if (listed === undefined) {
-    // r25-restate-verbatim (theme A): a field outside the ten that an incremental update keeps is no longer refused here. The review restates every
-    // other creative field the ad holds from its live read (`tiktokAdUpdateImpact`), so the creative that is sent is whole.
+    // r25-restate-verbatim (theme A): a creative field outside the ten that an incremental update keeps is no longer refused here. The review
+    // restates every other creative field the ad holds from its live read (`tiktokAdUpdateImpact`), so the creative that is sent is whole. A key
+    // that is no field of a creative at all (a status, a parent, a CTA portfolio) is still refused, before any request: it is not an edit of the
+    // ad's creative, and nothing restates it.
+    const offending = (body.creatives as unknown[]).flatMap((c, i) =>
+      Object.keys(obj(c) ? c : {})
+        .filter(k => k !== 'ad_id' && !incrementalFields.includes(k) && !tiktokCreativeFields.includes(k))
+        .map(k => 'creatives[' + i + '].' + k),
+    );
+    if (offending.length)
+      throw new MirrorError(
+        'INVALID_ARGUMENT',
+        '{fields} are no creative fields of an ad in TikTok’s own shape of an ad update, which changes the ad’s creative only (its name, identity, media, text, call to action, landing page and tracking). AMCP restates the other creative fields the ad holds from its live read, and sends no other key. Nothing was sent.',
+        {field: offending[0], fields: offending, allowed: [...incrementalFields, ...tiktokCreativeFields.filter(k => !incrementalFields.includes(k))]},
+        400,
+        false,
+        {fields: offending.slice(0, 5).join(', ') + (offending.length > 5 ? ' …' : '')},
+      );
     // The request's own keys, and no other (the lead's review S3-4): a key beside the creatives would be sent as written, and nothing here
     // restates or checks it. The earlier shape, which lists its ads at the top level, is not held to them (Q17).
     const stray = Object.keys(body).filter(k => !nativeKeys.includes(k));
@@ -230,6 +246,27 @@ const held = (v: unknown): boolean =>
  * listed. Undefined when no creative leaves such a field out.
  * UNVERIFIED: that the field list of the "Update manual ads" page is the create page's, which tiktokCreativeFields follows.
  */
+/** The fields of an ad row that are not creative fields: identifiers, parents, statuses and times, which a creative never carries. */
+const adRowFields = [
+  'ad_id',
+  'adgroup_id',
+  'adgroup_name',
+  'campaign_id',
+  'campaign_name',
+  'advertiser_id',
+  'operation_status',
+  'secondary_status',
+  'create_time',
+  'modify_time',
+  'status',
+];
+/** Fields of a creative that exclude each other: a new value of one makes the read's value of the other no longer the creative's. */
+const exclusivePairs: readonly (readonly [string, string])[] = [
+  ['call_to_action', 'call_to_action_id'],
+  ['video_id', 'image_ids'],
+  ['landing_page_url', 'page_id'],
+  ['ad_text', 'ad_texts'],
+];
 export function tiktokAdUpdateImpact(plan: CompiledRequest, state: unknown[]): JsonObject | undefined {
   if (plan.gateway !== 'tiktok_native_action' || plan.method !== 'POST' || plan.path !== adUpdatePath) return undefined;
   const body = object(plan.body),
@@ -248,8 +285,30 @@ export function tiktokAdUpdateImpact(plan: CompiledRequest, state: unknown[]): J
     // A creative that changes only the ten fields in incremental mode keeps every field it leaves out.
     if (!row || (incremental && Object.keys(creative).every(k => k === 'ad_id' || incrementalFields.includes(k))))
       return;
+    // A field the ad holds that is neither a creative field nor one of the row's own (a status, an identifier, a time) cannot be restated, and a full update
+    // could null it: refused, naming it (review S3-4), as Snapchat and Criteo refuse what they cannot restate.
+    const unknown = Object.keys(row).filter(
+      k => held(row[k]) && !tiktokCreativeFields.includes(k) && !adRowFields.includes(k),
+    );
+    if (unknown.length)
+      throw new MirrorError(
+        'INVALID_ARGUMENT',
+        'Ad {ad_id} holds fields that an ad update cannot restate ({fields}), and TikTok may overwrite a field a creative leaves out as null. Nothing was sent.',
+        {field: 'creatives[' + i + ']', ad_id: id, fields: unknown.map(k => (/^[a-z][a-z0-9_]{0,63}$/.test(k) ? k : 'a field'))},
+        400,
+        false,
+        {ad_id: id!, fields: unknown.map(k => (/^[a-z][a-z0-9_]{0,63}$/.test(k) ? k : 'a field')).join(', ')},
+      );
+    // A field whose partner the caller names is not restated beside it: the portfolio CTA next to a new call to action, old images next to a new video.
+    const excluded = new Set(
+      exclusivePairs.flatMap(([a, b]) => [Object.hasOwn(creative, a) ? b : '', Object.hasOwn(creative, b) ? a : '']),
+    );
     const fields = tiktokCreativeFields.filter(
-      k => !Object.hasOwn(creative, k) && held(row[k]) && !(incremental && incrementalFields.includes(k)),
+      k =>
+        !Object.hasOwn(creative, k) &&
+        !excluded.has(k) &&
+        held(row[k]) &&
+        !(incremental && incrementalFields.includes(k)),
     );
     if (fields.length) {
       omitted.push({creative: i, ad_id: id!, fields});
@@ -259,6 +318,8 @@ export function tiktokAdUpdateImpact(plan: CompiledRequest, state: unknown[]): J
   if (!omitted.length) return undefined;
   // The request that is sent holds them (replaced, not changed: the caller's own arguments stay as sent), before the review is fingerprinted.
   plan.body = {...body, creatives: filled};
+  // The partners match the spend words and move no money; they are exempt only when they are the read's own, i.e. no creative of the caller names one.
+  if (!creatives.some(c => obj(c) && Object.keys(c).some(k => /postbid_partner$/.test(k)))) plan.readRestated = true;
   return {
     provider: 'tiktok',
     effect:

@@ -124,7 +124,7 @@ function page(v: unknown): void {
       invalid('Each search keyword appears once.');
   }
 }
-function validate(kind: Kind, a: JsonObject): void {
+function validate(kind: Kind, a: JsonObject, complete = false): void {
   const allowed = kind === 'create' ? createFields : criteoPreferredFields,
     unknown = Object.keys(a).filter(k => !allowed.includes(k));
   if (unknown.length)
@@ -143,7 +143,7 @@ function validate(kind: Kind, a: JsonObject): void {
   const missing = required.filter(k => !Object.hasOwn(a, k));
   // r25-restate-verbatim (theme A): an update's missing fields are restated from the line item's live read in the prerequisites, which then run this
   // whole validation on the complete record; only a create has to name its fields.
-  if (missing.length && kind === 'update') return;
+  if (missing.length && kind === 'update' && !complete) return;
   if (missing.length) invalid('Missing: ' + missing.join(', ') + '.');
   if (
     typeof a.name !== 'string' ||
@@ -452,12 +452,13 @@ export function criteoPreferredPrerequisites(p: CompiledRequest, states: unknown
   if (!obj(s) || !obj(s.campaign)) unverified('Missing verified preferred line item state.');
   // The PUT replaces the whole line item, so the one that is sent is complete: what the update leaves out is put back at the value the live read
   // holds (null stays null: how the read shows no frequency cap or creative), and the whole record is then validated. The body is replaced, not
-  // changed, before the review is fingerprinted; a stored plan holds it already. A status Criteo derives (scheduled, ended) is restated as active,
-  // as the review compares it; one that is neither is not restated, and the caller names the status it wants.
+  // changed, before the review is fingerprinted; a stored plan holds it already. A status Criteo derives (scheduled, ended) is not
+  // restated: the caller names the status it wants.
   if (kind === 'update' && obj(s.line)) {
     const line = s.line,
       given = attributes(p),
-      status = running.includes(String(line.status)) ? 'active' : line.status === 'paused' ? 'paused' : undefined,
+      // Restated only as Criteo returned it, exactly active or paused (review S2-3): a scheduled, ended or budget-hit line item is never put back as active.
+      status = line.status === 'active' || line.status === 'paused' ? line.status : undefined,
       page = obj(line.page)
         ? Object.fromEntries(Object.entries(line.page).filter(([, v]) => v !== null && v !== undefined))
         : undefined,
@@ -473,10 +474,18 @@ export function criteoPreferredPrerequisites(p: CompiledRequest, states: unknown
         ...(page ? {page} : {}),
       },
       filled = {...Object.fromEntries(Object.entries(held).filter(([k]) => !Object.hasOwn(given, k))), ...given};
-    if (Object.keys(filled).length !== Object.keys(given).length) {
+    if (filled.status === undefined)
+      invalid(
+        'Line item ' +
+          line.id +
+          ' is ' +
+          (typeof line.status === 'string' ? line.status : 'in a status Criteo derives') +
+          ': Criteo sets that status itself, so name the status you want, active or paused.',
+      );
+    if (Object.keys(filled).length !== Object.keys(given).length)
       p.body = {...(p.body as JsonObject), data: {...(p.body as JsonObject).data, attributes: filled}};
-      validate('update', filled);
-    }
+    // The complete record is validated at prepare and again at execute, whatever the shape stage let through.
+    validate('update', filled, true);
   }
   const campaign = s.campaign as JsonObject,
     a = attributes(p);

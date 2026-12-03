@@ -1,4 +1,5 @@
 import {snapSegmentImpact} from './snapchat-segments.js';
+import {campaignFields, metadata as snapMetadata} from './snapchat-nested-updates.js';
 import {MirrorError} from './errors.js';
 import {stable} from './security.js';
 import {isReviewVolatile} from './review-state-core.js';
@@ -93,37 +94,78 @@ export function snapchatOmittedMoney(plan: CompiledRequest, state: unknown): str
       .map(field => '/body/campaigns/' + i + '/' + field);
   });
 }
-/**
- * A campaign PUT's two money caps put back at their read values when the request leaves them out (r25-restate-verbatim, theme A): the review
- * then shows no cleared cap, and the cap the campaign holds is the one that is sent. Only a cap the held record returns is filled; the rest of a
- * campaign record is not (the family does not read the whole record, so no list of the fields a PUT takes is known: left, with its reason, in the
- * package's report). The body is replaced, not changed.
- */
-function restateCampaignCaps(plan: CompiledRequest, state: unknown[]): void {
-  if (!object(plan.body) || !Array.isArray(plan.body.campaigns)) return;
-  const held = state
+const heldCampaigns = (state: unknown): JsonObject[] =>
+  (Array.isArray(state) ? state : [])
     .flatMap(s => (object(s) && Array.isArray(s.campaigns) ? s.campaigns : []))
-    .map(wrapped => (object(wrapped) && object(wrapped.campaign) ? wrapped.campaign : wrapped));
-  plan.body = {
-    ...plan.body,
-    campaigns: plan.body.campaigns.map((row: unknown) => {
-      const current = object(row) ? held.find(c => object(c) && c.id === row.id) : undefined;
-      if (!object(row) || !object(current)) return row;
-      return {
-        ...Object.fromEntries(
-          campaignCaps
-            .filter(f => !Object.hasOwn(row, f) && current[f] !== undefined && current[f] !== null)
-            .map(f => [f, current[f]]),
-        ),
-        ...row,
-      };
+    .map(wrapped => (object(wrapped) && object(wrapped.campaign) ? wrapped.campaign : wrapped))
+    .filter(object);
+/**
+ * A campaign PUT replaces the record, so the one that is sent is complete (r25-restate-verbatim, theme A; review S3-5): every field of the campaign's
+ * live read, projected to the fields of a campaign (`campaignFields`) that the request leaves out, is put back at its read value, as for an ad squad.
+ * A campaign whose read holds a field outside that list and outside Snapchat's own telemetry is refused (a PUT could clear it), as an ad squad is.
+ * Returns, per campaign, what stays and what differs, for the review. The body is replaced, not changed.
+ */
+function restateCampaigns(plan: CompiledRequest, state: unknown[]): JsonObject | undefined {
+  if (!object(plan.body) || !Array.isArray(plan.body.campaigns)) return undefined;
+  const held = heldCampaigns(state),
+    shown: JsonObject = {};
+  const campaigns = plan.body.campaigns.map((row: unknown) => {
+    const current = object(row) ? held.find(c => c.id === row.id) : undefined;
+    if (!object(row) || !object(current)) return row;
+    const extra = Object.keys(current).filter(k => !campaignFields.includes(k) && !snapMetadata(k));
+    if (extra.length)
+      throw new MirrorError(
+        'SNAPCHAT_UPDATE_STATE_UNVERIFIED',
+        'The provider returned additional campaign configuration that a complete PUT does not cover, so a PUT could clear it. Use a qualified PATCH instead.',
+        {resource_id: row.id, fields: extra.map(k => (/^[a-z][a-z0-9_]{0,63}$/.test(k) ? k : 'a field'))},
+        502,
+      );
+    const full: JsonObject = {
+      ...Object.fromEntries(
+        campaignFields.filter(k => current[k] !== undefined && !Object.hasOwn(row, k)).map(k => [k, current[k]]),
+      ),
+      ...row,
+    };
+    const same = Object.keys(full).filter(k => stable(full[k] ?? null) === stable(current[k] ?? null));
+    shown[String(row.id)] = {unchanged: same, changed: Object.keys(full).filter(k => !same.includes(k))};
+    return full;
+  });
+  plan.body = {...plan.body, campaigns};
+  plan.readRestated = true;
+  return shown;
+}
+/**
+ * The delivery fields of a campaign PUT whose value is the campaign's own (the spend confirmation reads them as edits otherwise, preflight.ts): the
+ * fields every campaign of the request holds at the value the reviewed state reads, snake_case.
+ */
+export function snapchatUnchangedFields(plan: CompiledRequest, state: unknown): string[] {
+  if (plan.method !== 'PUT' || !/^\/v1\/adaccounts\/[^/]+\/campaigns$/.test(plan.path) || !object(plan.body)) return [];
+  const held = heldCampaigns(state),
+    rows: unknown[] = Array.isArray(plan.body.campaigns) ? plan.body.campaigns : [],
+    names = new Set(rows.flatMap(r => (object(r) ? Object.keys(r) : [])));
+  return [...names].filter(k =>
+    rows.every(r => {
+      if (!object(r) || !Object.hasOwn(r, k)) return true;
+      const current = held.find(c => c.id === r.id);
+      return !!current && current[k] !== undefined && stable(r[k] ?? null) === stable(current[k] ?? null);
     }),
-  };
+  );
 }
 /** The impact of a Snapchat creative edit or segment replacement, or undefined for another Snapchat write. */
 export function snapchatWriteImpact(plan: CompiledRequest, state: unknown[]): JsonObject | undefined {
-  if (plan.method === 'PUT' && /^\/v1\/adaccounts\/[^/]+\/campaigns$/.test(plan.path))
-    restateCampaignCaps(plan, state);
+  if (plan.method === 'PUT' && /^\/v1\/adaccounts\/[^/]+\/campaigns$/.test(plan.path)) {
+    const fields = restateCampaigns(plan, state);
+    return {
+      ...(servingChildImpact('snapchat', plan, state) ?? {provider: 'snapchat'}),
+      ...(fields
+        ? {
+            fields,
+            fields_meaning:
+              'Fields under unchanged are the campaign’s own, at the values its live read returned (a PUT replaces the record, so AMCP sends every field the request left out); those under changed differ from it.',
+          }
+        : {}),
+    };
+  }
   if (['PUT', 'PATCH'].includes(plan.method) && /\/creatives(?:\/[^/]+)?$/.test(plan.path)) {
     const restated = plan.method === 'PUT' ? restateSnapchatReplacement(plan, state) : undefined;
     const rows = (plan.body as JsonObject)?.creatives;

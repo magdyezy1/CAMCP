@@ -90,7 +90,11 @@ export function spendConfirmationError(plan: CompiledRequest, state?: readonly u
   const omitted = (
       state === undefined ? [] : (providerHooks(plan.gateway)?.writes?.omittedMoney?.(plan, state) ?? [])
     ).map(path => path.split('/').at(-1)!),
-    fields = [...new Set([...(delivery?.fields ?? []), ...omitted])].sort();
+    // A field the review restated from its read at the value the state reads is no edit (the provider's `unchangedFields`).
+    same = new Set(
+      state === undefined ? [] : (providerHooks(plan.gateway)?.writes?.unchangedFields?.(plan, state) ?? []),
+    ),
+    fields = [...new Set([...(delivery?.fields ?? []).filter(f => !same.has(f)), ...omitted])].sort();
   if (delivery && fields.length)
     return new MirrorError(
       'SPEND_CONFIRMATION_REQUIRED',

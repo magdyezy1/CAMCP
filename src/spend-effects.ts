@@ -151,7 +151,12 @@ function withoutUnsharedBudgets(plan: CompiledRequest): CompiledRequest {
 export function namesSpendField(plan: CompiledRequest): boolean {
   // Q14, owner 2026-11-15: a create the provider's shape pins paused (TikTok's) can start no spend, whatever it names.
   if (providerOf(plan.gateway)?.pausedCreation?.(plan)) return false;
-  if (changedFieldNames(withoutUnsharedBudgets(plan)).some(name => !isNotMoneyName(name) && spendWords.test(name)))
+  const restatedNeutral = plan.readRestated === true ? (providerOf(plan.gateway)?.spendNeutralWhenRestated ?? []) : [];
+  if (
+    changedFieldNames(withoutUnsharedBudgets(plan)).some(
+      name => !isNotMoneyName(name) && !restatedNeutral.includes(name) && spendWords.test(name),
+    )
+  )
     return true;
   const active = (v: unknown, depth: number): boolean => {
     if (depth > maxDepth) return false;

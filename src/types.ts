@@ -360,6 +360,11 @@ export interface CompiledRequest {
   };
   /** Server-derived Criteo preferred line item read of the selected account; never caller supplied. */
   criteoPreferredState?: {campaignId?: string; lineItemId?: string; creativeId?: string};
+  /**
+   * Set by the review, never by a caller, once it has filled the request from its live read (r25-restate-verbatim): the stored body then holds values
+   * that are the provider's own, which are not typed again at execute, while every value that differs from the read is judged where the read is.
+   */
+  readRestated?: boolean;
   /** Server-derived Criteo catalog request read of the selected account; never caller supplied. */
   criteoCatalogState?: {catalogId?: string; optional?: boolean};
   /** Server-derived DV360 Demand Gen ad group read of the selected advertiser; never caller supplied. */

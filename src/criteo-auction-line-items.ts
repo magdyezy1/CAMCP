@@ -149,7 +149,7 @@ function flight(v: unknown): void {
     seen.add(key);
   }
 }
-function validate(kind: Kind, a: JsonObject): void {
+function validate(kind: Kind, a: JsonObject, complete = false): void {
   const own = kind === 'create' ? ['targetRetailerId', 'keywordStrategy'] : ['status'];
   const unknown = Object.keys(a).filter(k => ![...criteoLineItemFields, ...own].includes(k));
   if (unknown.length)
@@ -166,7 +166,7 @@ function validate(kind: Kind, a: JsonObject): void {
   );
   // r25-restate-verbatim (theme A): an update's missing fields are restated from the line item's live read in the prerequisites, which then run this
   // whole validation on the complete record; only a create has to name every field.
-  if (missing.length && kind === 'update') return;
+  if (missing.length && kind === 'update' && !complete) return;
   if (missing.length)
     invalid(
       'Include every writable field, with null where a limit is off. Missing: ' +
@@ -472,6 +472,9 @@ function lineOf(v: unknown, wanted: string, campaign: string): JsonObject {
     flightSchedule: legs,
     keywordStrategy: a.keywordStrategy ?? null,
     status: running.includes(a.status) ? 'active' : a.status,
+    // What Criteo returned, which the review restates only when it is exactly active or paused (r25-restate-verbatim, review S2-3): "active" above is the
+    // comparison form of an ended or scheduled line item too.
+    rawStatus: a.status,
     unknownFields: Object.keys(a)
       .filter(k => !documented.includes(k))
       .sort(),
@@ -796,12 +799,22 @@ export function validateCriteoLineItemPrerequisites(plan: CompiledRequest, state
   // ended) is not restated: Criteo sets those itself, so the caller names the one it wants.
   if (kind === 'update' && obj(s.line)) {
     const given = attributes(plan),
-      held = {...pick(s.line), ...(['active', 'paused'].includes(s.line.status) ? {status: s.line.status} : {})},
+      // The status is restated only as Criteo returned it, exactly active or paused: a draft, scheduled or ended line item (one the comparison form
+      // reads as active) is never put back as active, so the caller names the status it wants (review S2-3).
+      held = {...pick(s.line), ...(['active', 'paused'].includes(s.line.rawStatus) ? {status: s.line.rawStatus} : {})},
       filled = {...Object.fromEntries(Object.entries(held).filter(([k]) => !Object.hasOwn(given, k))), ...given};
-    if (Object.keys(filled).length !== Object.keys(given).length) {
+    if (filled.status === undefined)
+      invalid(
+        'Line item ' +
+          s.line.id +
+          ' is ' +
+          (typeof s.line.rawStatus === 'string' ? s.line.rawStatus : 'in a status Criteo derives') +
+          ': Criteo sets that status itself, so name the status you want, active or paused.',
+      );
+    if (Object.keys(filled).length !== Object.keys(given).length)
       plan.body = {...(plan.body as JsonObject), data: {...(plan.body as JsonObject).data, attributes: filled}};
-      validate('update', filled);
-    }
+    // The complete record is validated at prepare and again at execute (the state is read again there), whatever the shape stage let through.
+    validate('update', filled, true);
   }
   const a = attributes(plan);
   if (kind === 'create' && s.campaign.retailerId !== null && a.targetRetailerId !== s.campaign.retailerId)

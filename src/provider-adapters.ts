@@ -348,7 +348,7 @@ const reviewStageFacts: Readonly<
     string,
     Pick<
       ProviderAdapter,
-      'reviewOperations' | 'everyWriteConfirmsSpend' | 'pausesOrRenamesOnly' | 'spendNeutralCreation' | 'pausedCreation'
+      'reviewOperations' | 'everyWriteConfirmsSpend' | 'pausesOrRenamesOnly' | 'spendNeutralCreation' | 'pausedCreation' | 'spendNeutralWhenRestated'
     >
   >
 > = {
@@ -363,7 +363,10 @@ const reviewStageFacts: Readonly<
       value: false,
     }),
   },
-  tiktok: {pausedCreation: tiktokPausedCreation},
+  tiktok: {
+    pausedCreation: tiktokPausedCreation,
+    spendNeutralWhenRestated: Object.freeze(['brand_safety_postbid_partner', 'viewability_postbid_partner']),
+  },
 };
 
 // Wave 4c round 6 (w4c-arc6-tables): each provider's withdrawn methods and unsupported aliases, moved unchanged from

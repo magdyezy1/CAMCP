@@ -1,7 +1,6 @@
 import {assertNoMethodOverride, object} from './write-common.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {MirrorError} from './errors.js';
-import {stable} from './security.js';
 import {tiktokPortfolioGetPath, tiktokCtaPortfolioCheck} from './tiktok-cta-portfolios.js';
 import {tiktokInstantFormRead, tiktokInstantFormCheck} from './tiktok-instant-forms.js';
 import {
@@ -21,6 +20,10 @@ import {
   tiktokRestatesHeldPixel,
 } from './tiktok-smart-plus-pixels.js';
 import {
+  changedKeyViolations,
+  keyName,
+  partnersUnset,
+  sameValue,
   checkConfigurationEdit,
   leftOut,
   omittedViolations,
@@ -207,7 +210,8 @@ export function assertTiktokSmartPlusAdUpdate(plan: CompiledRequest, body: JsonO
         invalid('landing_page_url_list', 'An edit names an Instant Form in page_list or a landing page, not both.'),
       );
   }
-  if (body.ad_configuration !== undefined) checkEdit(body.ad_configuration, url, found, false, darkPost);
+  if (body.ad_configuration !== undefined)
+    checkEdit(body.ad_configuration, url, found, false, darkPost, plan.readRestated === true);
   if (body.ad_configuration_patch !== undefined) {
     collect(found, () => {
       if (body.ad_configuration !== undefined)
@@ -230,9 +234,10 @@ function checkEdit(
   found: Violation[],
   patch: boolean,
   darkPost: 'on' | 'any',
+  restated = false,
 ): void {
   const shape: Violation[] = [];
-  checkConfigurationEdit(ac, shape, {patch, darkPost});
+  checkConfigurationEdit(ac, shape, {patch, darkPost, restated});
   found.push(...shape);
   if (url !== undefined && obj(ac) && ac.utm_params !== undefined && !shape.some(v => v.field.endsWith('.utm_params')))
     collect(found, () => assertUtmMatch(ac.utm_params, url));
@@ -578,8 +583,9 @@ function configurationPrerequisites(
     );
   // The UTM parameters of an ad are restated from its read; only ones the caller names are refused on an Instant Form ad.
   collect(found, () => {
+    // "Named" is judged by difference from the read: the UTM parameters the review restated are the ad's own.
     const named = namedConfiguration(plan.body as JsonObject);
-    if (spark.dest === 'form' && named?.utm_params !== undefined)
+    if (spark.dest === 'form' && named?.utm_params !== undefined && !sameValue(current.utm_params, named.utm_params))
       invalid(
         'ad_configuration.utm_params',
         'utm_params record landing page parameters; Instant Form ads have no landing page.',
@@ -587,6 +593,8 @@ function configurationPrerequisites(
   });
   // Settings the read does not return are left out (`omittedKeysKept`); if TikTok did not keep them they would be named here (finding 4).
   found.push(...omittedViolations(config, ad));
+  // A key that differs from the read is a change, and only what AMCP qualifies may change (review S1-1); one equal to the read is a restate.
+  found.push(...changedKeyViolations(current, config));
   pixelPrerequisites(plan, row, config, values, ad, found);
 }
 
@@ -599,7 +607,7 @@ function configurationPrerequisites(
 /**
  * Since r25-restate-verbatim the merge is `restateConfiguration` (src/tiktok-smart-plus-restate.ts), the one rule for a patch and for a whole
  * configuration: every documented setting the read returns, at its read value, under the caller's keys. A setting the update page does not list
- * (`auto_add_rule`) still refuses, naming it; a setting the read does not return is left out, never guessed (finding 4 of the plan).
+ * (`auto_add_rule`) is not sent, and a setting the read does not return is left out, never guessed (finding 4 of the plan).
  */
 function mergedConfiguration(
   current: JsonObject,
@@ -635,7 +643,11 @@ function wholeConfiguration(plan: CompiledRequest, state: unknown[]): {config: J
 function fillFromRead(plan: CompiledRequest, state: unknown[], preparing: boolean): void {
   if (!preparing || !tiktokSmartPlusAdUpdateKind(plan)) return;
   const filled = wholeConfiguration(plan, state);
-  if (filled) plan.body = {...(plan.body as JsonObject), ad_configuration: filled.config};
+  if (filled) {
+    plan.body = {...(plan.body as JsonObject), ad_configuration: filled.config};
+    // Execute checks only the structure of what the review filled; the keys that differ from the read are judged again where the read is.
+    plan.readRestated = true;
+  }
 }
 /**
  * The answer to a patch that was merged: this family's refusal, with the whole configuration in `details.fix` and the call that prepares it
@@ -880,12 +892,9 @@ const probedPixel = (row: JsonObject, pixel: string, state: unknown[]): boolean 
   const {group} = groupRowOf(row, state);
   return !!group && !restatedPixel(row, pixel, state) && tiktokPixelProbe(group);
 };
-/** Whether a setting is what the read holds: the same value, the `null` entries TikTok pads a list with being no value. */
 const tiktokSmartPlusAdUpdateSource = 'https://business-api.tiktok.com/portal/docs/update-an-upgraded-smart-ad/v1.3';
-const sameSetting =(read: unknown, sent: unknown): boolean => {
-  const strip = (v: unknown) => (Array.isArray(v) ? v.filter(x => x !== null) : v);
-  return read !== undefined && stable(strip(read)) === stable(strip(sent));
-};
+/** Whether a setting is what the read holds: the same value, an ID in either spelling, the `null` entries TikTok pads a list with being no value. */
+const sameSetting = sameValue;
 export function tiktokSmartPlusAdUpdateImpact(plan: CompiledRequest, state: unknown[], override: boolean): JsonObject {
   const b = plan.body as JsonObject,
     row = adOf(plan, state) ?? {},
@@ -972,7 +981,10 @@ export function tiktokSmartPlusAdUpdateImpact(plan: CompiledRequest, state: unkn
     }
     const unsent = restateConfiguration(current, after, {ad: b.smart_plus_ad_id, push}).unsent;
     if (Object.keys(unsent).length) {
-      restated.not_sent = unsent;
+      // Raw keys are what the read-back looks up; the review shows them as a message may (a name of the provider's own alphabet, else "a key").
+      restated.not_sent = Object.fromEntries(
+        Object.entries(unsent).map(([k, v], i) => [keyName(k) === 'a key' ? 'a key (' + (i + 1) + ')' : k, v]),
+      );
       restated.not_sent_meaning =
         'Not sent: TikTok’s live read returns these settings but the update page does not list them. TikTok keeps keys an update leaves out (incremental update, ' +
         tiktokSmartPlusAdUpdateSource +
@@ -1074,11 +1086,7 @@ export function tiktokSmartPlusAdUpdateVerification(plan: CompiledRequest, befor
   if (obj(b.ad_configuration) && obj(row.ad_configuration)) {
     const unsent = restateConfiguration(row.ad_configuration, b.ad_configuration, {ad: id, push: kind === 'push'}).unsent,
       ac: JsonObject = obj(expected.ad_configuration) ? {...expected.ad_configuration} : {};
-    for (const [path, value] of Object.entries(unsent)) {
-      const [head, sub] = path.split('.');
-      if (sub === undefined) ac[head!] = value;
-      else ac[head!] = {...(obj(ac[head!]) ? ac[head!] : {}), [sub]: value};
-    }
+    for (const [key, value] of Object.entries(unsent)) ac[key] = value;
     if (Object.keys(unsent).length) expected.ad_configuration = ac;
   }
   // A probe of a website ad's pixel (r25-restate-first, item 4): the read-back says plainly whether TikTok kept the pixel. The comparison of the
@@ -1167,7 +1175,10 @@ export const tiktokSmartPlusAdUpdateFamily: ReviewedFamily = defineFamily({
   // without the partner is judged by the whole rule, its active statuses included.
   exemptFromSpendTextMatch: plan => {
     const names = keyNames({query: plan.query, body: plan.body});
+    // A partner a caller names is exempt only at UNSET (any other value is a paid third-party service, refused at review unless it is the read's own);
+    // once the review has filled the request (`readRestated`) every partner in it is the read's own or UNSET.
     return (
+      (plan.readRestated === true || partnersUnset(plan.body)) &&
       names.some(name => partners.includes(name)) &&
       names.every(name => partners.includes(name) || !spendWords.test(name))
     );

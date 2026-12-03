@@ -1,4 +1,5 @@
 import type {Alternative, Violation} from './violation-set.js';
+import {stable} from './security.js';
 import type {JsonObject} from './types.js';
 
 /**
@@ -145,6 +146,11 @@ export type EditShape = {
   patch?: boolean;
   /** `on`: the ad is of posts, so dark_post_status is ON or left out; `any`: ON or OFF (uploads, or an ad not yet known). */
   darkPost?: 'on' | 'any';
+  /**
+   * The body is the request after the review filled it from the read (`plan.readRestated`): only its structure is checked. Its caller-named keys were
+   * judged at prepare, and every key that differs from the read is judged again by `changedKeyViolations` at prepare and at execute, where the read is.
+   */
+  restated?: boolean;
 };
 /**
  * The shape of an `ad_configuration` an edit sends, or that AMCP restated into it: every key the update page lists, each by its own rule. Nothing
@@ -167,6 +173,12 @@ export function checkConfigurationEdit(ac: unknown, found: Violation[], shape: E
       message:
         '"' + keyName(k) + '" is not a key of ad_configuration on TikTok’s page for the update (read 2026-12-03).',
     });
+  if (shape.restated) {
+    if (obj(ac.tracking_info))
+      for (const k of Object.keys(ac.tracking_info).filter(k => !documentedTrackingKeys.includes(k)))
+        found.push({field: p + 'tracking_info.' + k, message: '"tracking_info.' + keyName(k) + '" is not a key of tracking_info.'});
+    return;
+  }
   rule(
     found,
     p + 'call_to_action_id',
@@ -312,14 +324,15 @@ export function restateConfiguration(
     });
   const unlisted = 'and TikTok’s page for the update lists no such setting (read 2026-12-03), so AMCP cannot send it back,';
   // A key the page does not list: not sent (and no block) while TikTok keeps what an update leaves out, else a violation naming it.
-  const notListed = (path: string, value: unknown) => {
-    if (kept) unsent[path] = value;
-    else cannot(path, unlisted);
+  // The key is kept raw (the read-back looks it up as it is); only a message names it through `keyName`.
+  const notListed = (key: string, value: unknown) => {
+    if (kept) unsent[key] = value;
+    else cannot(keyName(key), unlisted);
   };
   for (const [key, value] of Object.entries(current)) {
-    if (sent[key] !== undefined && key !== 'tracking_info') continue;
+    if (sent[key] !== undefined && key !== 'tracking_info' && key !== 'product_info') continue;
     if (!documentedConfigurationKeys.includes(key)) {
-      if (!notSet(value)) notListed(keyName(key), value);
+      if (!notSet(value)) notListed(key, value);
       continue;
     }
     if (key === 'creative_auto_enhancement_strategy_list') {
@@ -335,7 +348,8 @@ export function restateConfiguration(
       if (obj(value))
         for (const [k, v] of Object.entries(value)) {
           if (!documentedTrackingKeys.includes(k)) {
-            if (!notSet(v)) notListed('tracking_info.' + keyName(k), v);
+            // The page's "incremental" says nothing of the keys inside tracking_info: until the live proof covers one, it blocks.
+            if (!notSet(v)) cannot('tracking_info.' + keyName(k), unlisted);
           } else if (k === 'tracking_pixel_id' ? v !== undefined && v !== null && v !== '' : !notSet(v))
             info[k] = k === 'tracking_pixel_id' ? String(v) : v;
         }
@@ -354,7 +368,10 @@ export function restateConfiguration(
             'with image fields beyond the web_uri the update takes,',
           );
       }
-      if (!notSet(value)) config[key] = value;
+      // A caller's product_info is merged over the read's sub-keys: the update replaces the block in full, so AMCP sends the whole of it, and a
+      // sub-key is cleared only by naming it empty.
+      if (obj(sent.product_info)) config[key] = {...(obj(value) ? value : {}), ...sent.product_info};
+      else if (!notSet(value)) config[key] = value;
       continue;
     }
     if (key === 'call_to_action_id') {
@@ -365,8 +382,98 @@ export function restateConfiguration(
   }
   for (const [key, value] of Object.entries(sent))
     config[key] =
-      key === 'tracking_info' && obj(value) ? {...(obj(config.tracking_info) ? config.tracking_info : {}), ...value} : value;
+      key === 'tracking_info' && obj(value)
+        ? {...(obj(config.tracking_info) ? config.tracking_info : {}), ...value}
+        : key === 'product_info' && obj(value) && obj(config.product_info)
+          ? config.product_info
+          : value;
   return {config, violations, unsent};
+}
+
+/** A value as the comparison reads it: numbers as their text (a read may return an ID as a number), the `null` padding of a list dropped. */
+const canon = (v: unknown): unknown =>
+  Array.isArray(v)
+    ? v.filter(x => x !== null).map(canon)
+    : obj(v)
+      ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, canon(x)]))
+      : typeof v === 'number'
+        ? String(v)
+        : v;
+/** Whether a final value is what the read holds: the same value, an ID in either of its two spellings, null padding no difference. */
+export const sameValue = (read: unknown, final: unknown): boolean =>
+  read !== undefined && stable(canon(read)) === stable(canon(final));
+
+const urlKeys = ['viewability_vast_url', 'brand_safety_vast_url', 'impression_tracking_url', 'click_tracking_url'];
+const partnerKeys = ['viewability_postbid_partner', 'brand_safety_postbid_partner'];
+/** A tracking URL a caller may set: text, HTTPS, no credentials, no whitespace (as Snapchat's tracking tags are held). */
+const cleanUrl = (v: unknown): boolean => {
+  if (typeof v !== 'string' || v.length > 2048 || /\s/.test(v)) return false;
+  try {
+    const u = new URL(v);
+    return u.protocol === 'https:' && !!u.hostname && !u.username && !u.password;
+  } catch {
+    return false;
+  }
+};
+/**
+ * The keys of the configuration an edit ends with that DIFFER from the read, judged by what AMCP qualifies (r25-restate-verbatim, review S1-1): a key equal
+ * to the read is a restate, exempt from any typing; a key that differs is a change, and the page listing it does not make it qualified. Qualified, at the
+ * values the earlier contract took: the CTA portfolio, the two automatic switches, the UTM parameters, `product_info_enabled` UNSET or NON_CATALOG (CATALOG
+ * needs a catalog ad group), `product_info` (with the limits of its page), `product_specific_type` UNSET, `catalog_creative_toggle` false, `dark_post_status`
+ * (its own rule), and in `tracking_info` the pixel, a partner at UNSET and a tracking URL that is HTTPS without credentials. Every other key that differs
+ * is refused as not qualified, naming it. Judged at prepare and at execute, where the read is.
+ */
+export function changedKeyViolations(current: JsonObject, config: JsonObject): Violation[] {
+  const found: Violation[] = [],
+    refuse = (path: string, why: string) =>
+      found.push({
+        field: 'ad_configuration.' + path,
+        message:
+          'ad_configuration.' +
+          path +
+          ' ' +
+          why +
+          ' TikTok’s page for the update lists it, but AMCP qualifies no change of it: it is sent back unchanged, or the edit leaves it out.',
+        kind: 'impossible',
+        alternatives: [{kind: 'not_qualified', text: 'Not qualified yet: change it in TikTok Ads Manager, or edit what AMCP qualifies.'}],
+      });
+  const free = [
+    'call_to_action_id',
+    'creative_auto_add_toggle',
+    'creative_auto_enhancement_strategy_list',
+    'utm_params',
+    'product_info',
+    'dark_post_status',
+    'tracking_info',
+  ];
+  for (const [key, value] of Object.entries(config)) {
+    if (sameValue(current[key], value) || (current[key] === undefined && notSet(value))) continue;
+    if (key === 'product_info_enabled') {
+      if (!['UNSET', 'NON_CATALOG'].includes(value as string)) refuse(key, 'cannot be set to ' + String(value) + ': the catalog version needs a catalog ad group.');
+    } else if (key === 'product_specific_type') {
+      if (value !== 'UNSET') refuse(key, 'can only be UNSET without a catalog.');
+    } else if (key === 'catalog_creative_toggle') {
+      if (value !== false) refuse(key, 'can only be false: catalogs are not qualified.');
+    } else if (key === 'tracking_info') {
+      const before = obj(current.tracking_info) ? current.tracking_info : {};
+      for (const [k, v] of Object.entries(obj(value) ? value : {})) {
+        if (sameValue(before[k], v)) continue;
+        if (k === 'tracking_pixel_id') continue;
+        if (partnerKeys.includes(k)) {
+          if (v !== 'UNSET') refuse('tracking_info.' + k, 'can only be set to UNSET.');
+        } else if (urlKeys.includes(k)) {
+          if (!cleanUrl(v)) refuse('tracking_info.' + k, 'must be an HTTPS URL without credentials.');
+        } else refuse('tracking_info.' + keyName(k), 'cannot be changed.');
+      }
+    } else if (!free.includes(key)) refuse(keyName(key), 'cannot be changed.');
+  }
+  return found;
+}
+/** Whether every postbid partner a body names is UNSET (what the spend field-name match may let through for a request that has not been through the review). */
+export function partnersUnset(v: unknown): boolean {
+  if (Array.isArray(v)) return v.every(partnersUnset);
+  if (!obj(v)) return true;
+  return Object.entries(v).every(([k, x]) => (partnerKeys.includes(k) ? x === 'UNSET' : partnersUnset(x)));
 }
 
 /**

@@ -73,7 +73,7 @@ const squadIdentity = [
   'skadnetwork_properties',
   'campaign_budget_optimization_properties',
 ];
-const campaignFields = [
+export const campaignFields = [
   'id',
   'ad_account_id',
   'name',
@@ -141,7 +141,7 @@ const notReplacedByPut = new Set([
   'target_bid',
   'separated_types',
 ]);
-const metadata = (field: string) => notReplacedByPut.has(field) || isReviewVolatile(snapchatReviewVolatile, field);
+export const metadata = (field: string) => notReplacedByPut.has(field) || isReviewVolatile(snapchatReviewVolatile, field);
 const fail: StateFlaggedRefusal = familyStateErrors('INVALID_SNAPCHAT_UPDATE', 'SNAPCHAT_UPDATE_STATE_UNVERIFIED');
 const fields = (k: Kind) =>
   k.collection === 'ads' ? [...adIdentity, ...adMutable] : [...squadIdentity, ...squadMutable];
@@ -305,8 +305,11 @@ export function assertSnapUpdate(p: CompiledRequest) {
         (k.collection === 'ads' && row.creative_id !== undefined && !isId(row.creative_id))
       )
         fail('Name the exact parent, keep the immutable type and a valid creative; every other field is restated from the live read.');
-      for (const field of mutable(k))
-        if (row[field] !== undefined && !preserved.includes(field)) value(field, row[field]);
+      // A request the review has filled (`readRestated`) holds read values that are not typed again here (a squad that reads no lifetime budget reads null,
+      // a bid of 0): what the caller named was judged at prepare, before the fill, and the stored body cannot change after it.
+      if (!p.readRestated)
+        for (const field of mutable(k))
+          if (row[field] !== undefined && !preserved.includes(field)) value(field, row[field]);
     }
 }
 /**
@@ -597,7 +600,10 @@ export async function readSnapUpdateState(p: CompiledRequest, send: Send, valida
   if (stable(states[0]) !== stable(states[1])) fail('Configuration changed during the complete snapshot.', true);
   if (validateChange) {
     // The PUT becomes the complete one that is sent: every field the read returned and the caller left out is restated, verbatim (theme A).
-    if (p.method === 'PUT') p.body = restatedPut(p, k, states[0]!);
+    if (p.method === 'PUT') {
+      p.body = restatedPut(p, k, states[0]!);
+      p.readRestated = true;
+    }
     apply(p, states[0]!, true);
   }
   return [states[0]!];
