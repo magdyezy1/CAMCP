@@ -286,7 +286,7 @@ test('Search opens no other shape: every other rule of the campaign contract sti
     ['a website campaign with no destination', without(campaign(), 'sales_destination'), 'sales_destination'],
     ['a lead campaign with a destination', leadCampaign({sales_destination: 'WEBSITE'}), 'sales_destination'],
     ['a catalog campaign', campaign({catalog_enabled: true}), 'catalog_enabled'],
-    ['an enabled campaign', campaign({operation_status: 'ENABLE'}), 'operation_status'],
+    // r25-active-campaigns (owner 2026-12-02): 'an enabled campaign' was a row here; ENABLE is allowed now and has its own test below.
     ['no operation status', without(campaign(), 'operation_status'), 'operation_status'],
     ['no request_id', without(campaign(), 'request_id'), 'request_id'],
     [
@@ -301,6 +301,17 @@ test('Search opens no other shape: every other rule of the campaign contract sti
     assert.equal(r.error.details.field, field, name + ': ' + r.error.message);
   }
   assert.equal(f.requests.length, 0, 'every one is refused before any request: ' + f.requests.join(' | '));
+});
+
+test('a Search campaign created ENABLE (r25-active-campaigns, owner 2026-12-02) asks for the spend flag and is not sent without it', async t => {
+  const f = setup();
+  t.after(f.close);
+  const r = await f.prepare('tiktok_smart_plus_campaign_create', campaign({operation_status: 'ENABLE'}));
+  assert.equal(r.success, true, JSON.stringify(r.error ?? r.data).slice(0, 600));
+  assert.equal(r.data.execute_requirements.spend_change_confirmed, true);
+  assert.equal(r.data.creative_impact.may_affect_serving, true);
+  const refused = await f.execute(r.data.review_id);
+  assertRefused(refused, 'SPEND_CONFIRMATION_REQUIRED', {writes: () => f.writes.length});
 });
 
 test('the campaign edit family still refuses is_search_campaign: TikTok fixes it once the campaign exists', async t => {

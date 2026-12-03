@@ -173,7 +173,8 @@ test('only paused website and lead campaigns with documented budgets are accepte
       'no request_id': drop('request_id'),
       'text request_id': campaign({request_id: 'abc'}),
       'huge request_id': campaign({request_id: '9223372036854775808'}),
-      'enabled': campaign({operation_status: 'ENABLE'}),
+      // r25-active-campaigns (owner 2026-12-02, "every platform"): the case 'enabled' (ENABLE, refused here) moved to the test after this one:
+      // an ENABLE Smart+ campaign prepares, asks for the spend flag, and is refused without it, under allow_activation off and over the cap.
       'default status': drop('operation_status'),
       'app objective': campaign({objective_type: 'APP_PROMOTION'}),
       'app destination': campaign({sales_destination: 'APP'}),
@@ -208,6 +209,56 @@ test('only paused website and lead campaigns with documented budgets are accepte
       );
     }
     assert.equal(f.requests.length, 0);
+  } finally {
+    f.store.close();
+  }
+});
+
+// r25-active-campaigns (owner 2026-12-02, "every platform"): a Smart+ campaign created ENABLE, the rule that replaced the refusal above.
+const policyOf = (f, extra) =>
+  saveSpendPolicy(f.store, owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending', ...extra}});
+test('a Smart+ campaign created ENABLE asks for the spend flag, says it can serve, and is sent once with it', async () => {
+  const f = fixture();
+  try {
+    policyOf(f, {allow_activation: true});
+    const r = await f.prepare(campaign({operation_status: 'ENABLE'}));
+    assert.equal(r.success, true, JSON.stringify(r.error ?? r.data).slice(0, 400));
+    assert.equal(r.data.execute_requirements.spend_change_confirmed, true);
+    assert.equal(r.data.creative_impact.may_affect_serving, true);
+    const refused = await f.execute(r.data.review_id, {});
+    assert.equal(refused.error?.code, 'SPEND_CONFIRMATION_REQUIRED', JSON.stringify(refused).slice(0, 400));
+    assert.equal(f.writes.length, 0);
+    const sent = await f.execute(r.data.review_id);
+    assert.equal(sent.success, true, JSON.stringify(sent).slice(0, 400));
+    assert.equal(f.writes.length, 1);
+    assert.equal(f.writes[0].operation_status, 'ENABLE');
+  } finally {
+    f.store.close();
+  }
+});
+test('a Smart+ campaign created ENABLE is refused when the owner forbids activation, or over the cap, at prepare and at execute', async () => {
+  const off = fixture();
+  try {
+    policyOf(off, {allow_activation: false});
+    const r = await off.prepare(campaign({operation_status: 'ENABLE'}));
+    assert.equal(r.error?.code, 'POLICY_ACTIVATION_FORBIDDEN', JSON.stringify(r.error ?? r.data).slice(0, 400));
+    assert.equal(off.writes.length, 0);
+  } finally {
+    off.store.close();
+  }
+  const f = fixture();
+  try {
+    policyOf(f, {allow_activation: true});
+    const r = await f.prepare(campaign({operation_status: 'ENABLE'}));
+    assert.equal(r.success, true, JSON.stringify(r.error ?? r.data).slice(0, 400));
+    // The switch and the cap are asked again at execute, with the review as it was.
+    policyOf(f, {allow_activation: false});
+    assert.equal((await f.execute(r.data.review_id)).error?.code, 'POLICY_ACTIVATION_FORBIDDEN');
+    policyOf(f, {allow_activation: true, enforcement: 'block', max_budget_native: 100});
+    assert.equal((await f.execute(r.data.review_id)).error?.code, 'POLICY_BUDGET_LIMIT');
+    assert.equal(f.writes.length, 0);
+    const capped = await f.prepare(campaign({operation_status: 'ENABLE'}));
+    assert.equal(capped.error?.code, 'POLICY_BUDGET_LIMIT', JSON.stringify(capped.error ?? capped.data).slice(0, 400));
   } finally {
     f.store.close();
   }
