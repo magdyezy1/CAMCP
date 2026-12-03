@@ -121,7 +121,9 @@ const order = (a: unknown, b: unknown) => {
 const maxAds = 30,
   postsPerRead = 20;
 /** The optimization goals of the website ad groups this contract creates ads in (the module comment: r25-field-tiktok, #1). */
-const websiteGoals = ['CONVERT', 'CLICK', 'TRAFFIC_LANDING_PAGE_VIEW'];
+// r25-tracking-gaps item 4: VALUE (value-based optimization) is a qualified ad group goal, and the ad pages name no goal for an ad (create-an-upgraded-smart-ad,
+// read 2026-12-03), so its ads are created like a conversion ad group's.
+const websiteGoals = ['CONVERT', 'CLICK', 'TRAFFIC_LANDING_PAGE_VIEW', 'VALUE'];
 /** A provider token (a promotion type, a goal) as a message may quote it: capitals, digits and underscores only. */
 const token = (v: unknown) => (typeof v === 'string' && /^[A-Z][A-Z0-9_]{0,63}$/.test(v) ? v : undefined);
 /** The post type each ad format uses. */
@@ -1189,7 +1191,7 @@ export function tiktokSmartPlusAdPrerequisites(plan: CompiledRequest, values: un
     // APP_ANDROID or APP_IOS with the goal INSTALL or IN_APP_EVENT. Its ads take the creative fields every Spark Ad takes and no landing page or form.
     app =
       ['APP_ANDROID', 'APP_IOS'].includes(group.promotion_type as string) &&
-      ['INSTALL', 'IN_APP_EVENT'].includes(group.optimization_goal as string) &&
+      ['INSTALL', 'IN_APP_EVENT', 'VALUE'].includes(group.optimization_goal as string) &&
       !catalog,
     lead =
       group.promotion_type === 'LEAD_GENERATION' &&
@@ -1209,7 +1211,7 @@ export function tiktokSmartPlusAdPrerequisites(plan: CompiledRequest, values: un
         b.adgroup_id +
         ' is not an ad group these Spark Ads can be created in. The qualified kinds are a website ad group (WEBSITE) that optimizes for ' +
         websiteGoals.join(', ').replace(/, ([A-Z_]+)$/, ' or $1') +
-        ' and uses no catalog, an app promotion ad group (APP_ANDROID or APP_IOS, INSTALL or IN_APP_EVENT), an Instant Form lead generation ad group (LEAD_GENERATION, INSTANT_PAGE), and the other lead generation destinations (website form, TikTok direct messages, instant messaging apps, phone call and several destinations); this one is ' +
+        ' and uses no catalog, an app promotion ad group (APP_ANDROID or APP_IOS, INSTALL, IN_APP_EVENT or VALUE), an Instant Form lead generation ad group (LEAD_GENERATION, INSTANT_PAGE), and the other lead generation destinations (website form, TikTok direct messages, instant messaging apps, phone call and several destinations); this one is ' +
         (catalog
           ? 'a catalog ad group (its row has a catalog_id), which is not qualified'
           : (token(group.promotion_type) ?? 'of an unknown kind') +

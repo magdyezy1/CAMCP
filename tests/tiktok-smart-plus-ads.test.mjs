@@ -148,6 +148,23 @@ function fixture({readBack} = {}) {
       placement_type: 'PLACEMENT_TYPE_AUTOMATIC',
       operation_status: 'DISABLE',
     },
+    // r25-tracking-gaps item 4: the app ad groups of the other qualified goals.
+    330: {
+      adgroup_id: '330',
+      campaign_id: '82',
+      promotion_type: 'APP_IOS',
+      optimization_goal: 'IN_APP_EVENT',
+      placement_type: 'PLACEMENT_TYPE_AUTOMATIC',
+      operation_status: 'DISABLE',
+    },
+    331: {
+      adgroup_id: '331',
+      campaign_id: '82',
+      promotion_type: 'APP_ANDROID',
+      optimization_goal: 'VALUE',
+      placement_type: 'PLACEMENT_TYPE_AUTOMATIC',
+      operation_status: 'DISABLE',
+    },
     308: {
       adgroup_id: '308',
       campaign_id: '80',
@@ -594,7 +611,7 @@ test('ad groups, identities, posts and portfolios that cannot carry the ad are r
         ad({adgroup_id: '301'}),
         'INVALID_TIKTOK_SMART_PLUS_AD',
         // r25-field-tiktok (#1): the refusal names the qualified kinds (it said "neither a website conversion ad group ...").
-        /CONVERT, CLICK or TRAFFIC_LANDING_PAGE_VIEW/,
+        /CONVERT, CLICK, TRAFFIC_LANDING_PAGE_VIEW or VALUE/,
       ],
       [
         'Pangle-only ad group',
@@ -793,7 +810,7 @@ test('ad groups of other kinds are still refused, and the refusal names the qual
     for (const [group, name] of [
       // r25-tracking-gaps item 4: an app install ad group (APP_ANDROID, INSTALL) is a qualified parent now (asserted below).
       ['307', 'lead generation that leaves TikTok (LEAD_GENERATION, EXTERNAL_WEBSITE)'],
-      ['308', 'website with the VALUE goal'],
+      // r25-tracking-gaps item 4: a website VALUE ad group (308) is a qualified parent now (asserted below).
       ['309', 'website conversions in a catalog campaign (catalog_id)'],
       ['312', 'website clicks in a catalog campaign (catalog_id)'],
     ]) {
@@ -804,16 +821,18 @@ test('ad groups of other kinds are still refused, and the refusal names the qual
         name + ': ' + JSON.stringify(r.error ?? r.data).slice(0, 300),
       );
       assert.equal(r.error.details?.field, 'adgroup_id', name);
-      assert.match(r.error.message, /CONVERT, CLICK or TRAFFIC_LANDING_PAGE_VIEW/, name);
+      assert.match(r.error.message, /CONVERT, CLICK, TRAFFIC_LANDING_PAGE_VIEW or VALUE/, name);
       assert.match(r.error.message, /Instant Form lead generation ad group \(LEAD_GENERATION, INSTANT_PAGE\)/, name);
       assert.match(r.error.message, new RegExp('adgroup_id ' + group + ' is not an ad group'), name);
     }
     // A catalog is named for what it is, and the other kinds say what they are.
     assert.match((await f.prepare(ad({adgroup_id: '309'}))).error.message, /catalog_id/);
-    assert.match((await f.prepare(ad({adgroup_id: '308'}))).error.message, /WEBSITE with the goal VALUE/);
     assert.equal(f.writes.length, 0);
-    const app = await f.prepare(ad({adgroup_id: '306'}));
-    assert.equal(app.success, true, JSON.stringify(app.error ?? '').slice(0, 300));
+    // Every ad group kind that is qualified takes its ad: app INSTALL (306), app IN_APP_EVENT (330), app VALUE (331) and website VALUE (308).
+    for (const group of ['306', '330', '331', '308']) {
+      const accepted = await f.prepare(ad({adgroup_id: group}));
+      assert.equal(accepted.success, true, group + ' ' + JSON.stringify(accepted.error ?? '').slice(0, 300));
+    }
   } finally {
     f.store.close();
   }

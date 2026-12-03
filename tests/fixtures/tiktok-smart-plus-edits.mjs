@@ -78,6 +78,17 @@ const web = (id, extra = {}) => ({
   operation_status: 'DISABLE',
   ...extra,
 });
+// An app promotion ad group (APP_PROMOTION, APP_INSTALL): the app's own fields are the ad group's.
+const app = (id, extra = {}) => ({
+  adgroup_id: id,
+  campaign_id: '82',
+  promotion_type: 'APP_ANDROID',
+  optimization_goal: 'INSTALL',
+  app_id: '777',
+  placement_type: 'PLACEMENT_TYPE_AUTOMATIC',
+  operation_status: 'DISABLE',
+  ...extra,
+});
 const spark = (id, group, extra = {}) => ({
   smart_plus_ad_id: id,
   adgroup_id: group,
@@ -118,14 +129,11 @@ export function editsWorld({now = Date.now()} = {}) {
     304: web('304', {optimization_goal: 'CLICK', billing_event: 'CPC', pixel_id: null}),
     // A website ad group of a catalog campaign (its row carries a catalog_id): not a qualified website group.
     305: web('305', {optimization_goal: 'CONVERT', billing_event: 'OCPM', pixel_id: '7001', catalog_id: '7100'}),
-    306: {
-      adgroup_id: '306',
-      campaign_id: '82',
-      promotion_type: 'APP_ANDROID',
-      optimization_goal: 'INSTALL',
-      placement_type: 'PLACEMENT_TYPE_AUTOMATIC',
-      operation_status: 'DISABLE',
-    },
+    306: app('306'),
+    // r25-tracking-gaps item 4: the app ad groups of the other qualified goals, and a website VALUE ad group (its pixel is the group's).
+    340: {...app('340'), optimization_goal: 'IN_APP_EVENT', optimization_event: 'ACTIVE_PAY'},
+    341: {...app('341'), optimization_goal: 'VALUE', optimization_event: 'ACTIVE_PAY'},
+    342: web('342', {optimization_goal: 'VALUE', billing_event: 'OCPM', pixel_id: '7001'}),
     // The ad groups of the schedule edits (a group starts, runs and ends in UTC, as "Get Upgraded Smart+ Ad Groups" says).
     320: web('320', {
       campaign_id: '90',
@@ -214,6 +222,9 @@ export function editsWorld({now = Date.now()} = {}) {
     5305: spark('5305', '305'),
     // A Spark ad whose ad group is an app install group: a pixel there is no documented scenario of AMCP's.
     5300: spark('5300', '306'),
+    5340: spark('5340', '340'),
+    5341: spark('5341', '341'),
+    5342: spark('5342', '342'),
     // As TikTok returned the reference ad of a UI-made campaign: no automatic add switch, a list padded with null, catalog_creative_toggle.
     5400: spark('5400', '304', {
       ad_configuration: {

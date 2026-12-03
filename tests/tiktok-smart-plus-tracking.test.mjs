@@ -226,8 +226,14 @@ test('an ad group that is not an Instant Form lead group refuses an edit of the 
       assert.equal(r.error.details.field, field, id);
       assert.match(r.error.message, /app promotion.*Instant Form lead generation/, id);
     }
-    const app = await f.prepare(pixelEdit('5300', '7001', {utm_params: [{key: 'utm_source', value: 'tiktok'}]}));
-    assert.equal(app.success, true, JSON.stringify(app.error ?? '').slice(0, 400));
+    // Every app ad group kind AMCP qualifies (INSTALL, IN_APP_EVENT, VALUE) admits the edit; a website VALUE ad group's pixel is its own, as a CONVERT one's.
+    for (const id of ['5300', '5340', '5341']) {
+      const app = await f.prepare(pixelEdit(id, '7001', {utm_params: [{key: 'utm_source', value: 'tiktok'}]}));
+      assert.equal(app.success, true, id + ' ' + JSON.stringify(app.error ?? '').slice(0, 400));
+    }
+    const value = await f.prepare(pixelEdit('5342', '7002', {utm_params: [{key: 'utm_source', value: 'tiktok'}]}));
+    assertRefused(value, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
+    assert.equal(value.error.details.kind, 'impossible');
     // The Spark-only check of the edit contract stays: an uploaded-video ad under a custom identity can only be renamed (QUESTIONS L14;
     // since r25-m4b-smartpush an upload under a TikTok account is an ad of uploads, which is edited).
     const upload = await f.prepare(pixelEdit('5102', '7001'));

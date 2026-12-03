@@ -1095,6 +1095,8 @@ test('Smart+ app ad group reads the app list and a value rule set, and not the p
 test('Smart+ pixel kind: an app promotion ad group admits an ad-level pixel as the Instant Form does; a website one does not', () => {
   assert.equal(tiktokPixelGroupKind({promotion_type: 'APP_ANDROID', optimization_goal: 'INSTALL'}), 'instant_form');
   assert.equal(tiktokPixelGroupKind({promotion_type: 'APP_IOS', optimization_goal: 'IN_APP_EVENT'}), 'instant_form');
+  assert.equal(tiktokPixelGroupKind({promotion_type: 'APP_ANDROID', optimization_goal: 'VALUE'}), 'instant_form');
+  assert.equal(tiktokPixelProbe({promotion_type: 'WEBSITE', optimization_goal: 'VALUE'}), false);
   assert.equal(tiktokPixelGroupKind({promotion_type: 'WEBSITE', optimization_goal: 'CONVERT'}), 'website');
 });
 

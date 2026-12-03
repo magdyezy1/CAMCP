@@ -67,7 +67,7 @@ export function tiktokPixelGroupKind(group: JsonObject): TiktokPixelGroupKind {
   // APP_PROMOTION with app_promotion_type APP_INSTALL, whose ad groups are APP_ANDROID or APP_IOS ones. They admit an ad-level pixel as the Instant Form does.
   if (
     ['APP_ANDROID', 'APP_IOS'].includes(group.promotion_type) &&
-    ['INSTALL', 'IN_APP_EVENT'].includes(group.optimization_goal)
+    ['INSTALL', 'IN_APP_EVENT', 'VALUE'].includes(group.optimization_goal)
   )
     return 'instant_form';
   // The direct message, instant messaging app and phone call guides list `tracking_pixel_id` (optional) among the ad's tracking, and scenario 2
@@ -175,7 +175,7 @@ export function tiktokPixelProbe(group: JsonObject): boolean {
     tiktokPixelGroupKind(group) === 'website' &&
     none(catalog) &&
     none(pixel) &&
-    group.optimization_goal !== 'CONVERT'
+    !['CONVERT', 'VALUE'].includes(group.optimization_goal)
   );
 }
 /** One switch (lead, 2026-12-03): true sends a Traffic website ad's pixel once as a declared probe; false refuses it like a WEB_CONVERSIONS ad's. */
