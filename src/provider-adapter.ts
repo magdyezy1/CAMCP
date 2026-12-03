@@ -1369,6 +1369,11 @@ export interface ProviderAdapter {
    * rules and still apply.
    */
   readonly pausedCreation?: (plan: CompiledRequest) => boolean;
+  /**
+   * Whether the request creates campaigns, the one level whose ACTIVE start has no paused-parents rule to disclose it: the review of such a
+   * create that names an active status says it can serve at once (r25-active-campaigns, owner 2026-12-02), src/write-impact.ts.
+   */
+  readonly createsCampaign?: (plan: CompiledRequest) => boolean;
   readonly paging?: PagingFacts;
   /** Its writes take execution_options, whose validate-only values a reviewed write refuses (Meta, WRT-06). */
   readonly executionOptions?: true;
@@ -1978,6 +1983,13 @@ export interface WriteReviewHooks {
    * a parent it could not read before this is asked (src/paused-parents.ts, PARENT_SERVING).
    */
   activatesUnderServingParent?(plan: CompiledRequest, state: readonly unknown[]): boolean;
+  /**
+   * The sentence of an edit that changes what a serving object does where the stateless rules do not see it (X's targeting criteria on an
+   * ACTIVE line item, r25-active-campaigns item 3, owner 2026-12-02), or undefined. Asked only with the review's state, as
+   * `activatesUnderServingParent` is, so the edit then needs spend_change_confirmed at prepare and at execute; it only ever adds the
+   * acknowledgement and answers undefined for anything it cannot read.
+   */
+  servingEdit?(plan: CompiledRequest, state: readonly unknown[]): string | undefined;
   // The review's disclosures (src/write-effects.ts, src/write-impact.ts), after a family's own.
   /** Whether a write makes a change live for everyone once executed (Tag Manager, Search Console, Business Profile). */
   publishesLive?(plan: CompiledRequest): boolean;

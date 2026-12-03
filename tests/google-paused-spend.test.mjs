@@ -198,14 +198,37 @@ test('inspect says the same of a PAUSED campaign create (the shape needs no stat
   }
 });
 
-test('a campaign create that is not PAUSED is refused by the shape, with no flag to ask for and nothing sent', async () => {
+// r25-active-campaigns (owner 2026-12-02, "every platform"): this was 'a campaign create that is not PAUSED is refused by the shape', which
+// listed ENABLED beside a missing status. Declared change: ENABLED is accepted and asks for the flag (the exemption above is for PAUSED
+// creates only); a missing status and any other status are still refused, nothing sent.
+test('a campaign create with no status or an unknown one is refused by the shape, with no flag to ask for and nothing sent', async () => {
   const x = googleWorld({world: withBudget('PAUSED')});
   try {
-    for (const status of ['ENABLED', null])
+    for (const status of ['REMOVED', null])
       assertRefused(await x.prepare(CAMPAIGNS, [newCampaign(status)]), 'PAUSED_CREATION_REQUIRED', {writes: x.writes});
-    assertRefused(await x.prepare(CAMPAIGNS, [newCampaign(), newCampaign('ENABLED')]), 'PAUSED_CREATION_REQUIRED', {
+    assertRefused(await x.prepare(CAMPAIGNS, [newCampaign(), newCampaign('REMOVED')]), 'PAUSED_CREATION_REQUIRED', {
       writes: x.writes,
     });
+  } finally {
+    x.store.close();
+  }
+});
+
+test('an ENABLED campaign create asks for the flag, alone or beside a PAUSED one, and is sent only with it', async () => {
+  const x = googleWorld({world: withBudget('PAUSED')});
+  try {
+    for (const operations of [[newCampaign('ENABLED')], [newCampaign(), newCampaign('ENABLED')]]) {
+      const review = await x.prepare(CAMPAIGNS, operations);
+      assert.equal(review.success, true, JSON.stringify(review).slice(0, 600));
+      assert.equal(review.data.execute_requirements.spend_change_confirmed, true);
+      assert.equal(review.data.effect, 'spend_affecting');
+      assertRefused(await x.execute(review, {}), 'SPEND_CONFIRMATION_REQUIRED', {writes: x.writes});
+    }
+    assert.equal(x.writes(), 0);
+    const review = await x.prepare(CAMPAIGNS, [newCampaign('ENABLED')]);
+    assert.equal((await x.execute(review)).success, true);
+    assert.equal(x.writes(), 1);
+    assert.equal(written(x)[0].create.status, 'ENABLED');
   } finally {
     x.store.close();
   }

@@ -358,10 +358,14 @@ test('children of an existing serving campaign may start enabled; an existing ca
     }
     const paused = await x.prepare([adGroup('customers/123/campaigns/77', 'PAUSED'), keyword('acme')]);
     assert.equal(paused.success, true, JSON.stringify(paused).slice(0, 800));
-    // A new campaign itself must start paused.
+    // r25-active-campaigns (owner 2026-12-02, "every platform"): a new campaign may start ENABLED too, with the spend confirmation every build
+    // asks for; this assertion used ENABLED as the refused status. A status that is neither PAUSED nor ENABLED is still refused, naming the operation.
     const live = await x.prepare([budget, campaign('ENABLED')]);
-    assert.equal(live.error?.code, 'PAUSED_CREATION_REQUIRED', JSON.stringify(live).slice(0, 800));
-    assert.match(live.error.message, /^mutate_operations\[1\]: /);
+    assert.equal(live.success, true, JSON.stringify(live).slice(0, 800));
+    assert.equal(live.data.execute_requirements.spend_change_confirmed, true);
+    const removed = await x.prepare([budget, campaign('REMOVED')]);
+    assert.equal(removed.error?.code, 'PAUSED_CREATION_REQUIRED', JSON.stringify(removed).slice(0, 800));
+    assert.match(removed.error.message, /^mutate_operations\[1\]: /);
     assert.equal(x.mutates.length, 0);
   } finally {
     x.store.close();

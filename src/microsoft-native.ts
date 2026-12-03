@@ -478,8 +478,12 @@ export function assertMicrosoftWrite(plan: CompiledRequest) {
     for (const r of rows) {
       if (plan.method === 'POST') {
         if (r.Id !== undefined) fail('New resources must not supply Id.');
-        if (r.Status !== 'Paused')
-          throw new MirrorError('PAUSED_CREATION_REQUIRED', 'New Microsoft entities require Status: Paused.');
+        // r25-active-campaigns (owner 2026-12-02): Status Active may be sent; it asks for spend_change_confirmed and allow_activation.
+        if (!['Paused', 'Active'].includes(r.Status))
+          throw new MirrorError(
+            'PAUSED_CREATION_REQUIRED',
+            'New Microsoft entities require Status: Paused, or Active with spend_change_confirmed.',
+          );
       } else id(r.Id, 'Id');
       if (
         plan.method === 'POST' &&

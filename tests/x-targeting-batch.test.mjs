@@ -187,13 +187,35 @@ test('X atomic targeting batch prepares, sends JSON once, verifies full membersh
   }
 });
 
-test('X targeting batch refuses live parents before a mutation', async () => {
+// r25-active-campaigns item 3 (owner 2026-12-02: "ads cant launch paused only active"): this test refused an ACTIVE line item at prepare
+// (TARGETING_PARENT_NOT_PAUSED). Declared change: an ACTIVE line item prepares and the batch asks for spend_change_confirmed, sending nothing
+// without it. The property kept: a line item that is neither PAUSED nor ACTIVE is still refused before any mutation.
+test('X targeting batch on an ACTIVE line item asks for spend_change_confirmed and sends nothing without it', async () => {
   const x = setup();
   try {
+    // r25-approval-modes: the spending gate is asked under ask_mode 'spending'; the default is never.
+    saveSpendPolicy(x.store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
     x.state.lines.line1.entity_status = 'ACTIVE';
     const p = await x.prepare();
+    assert.equal(p.success, true, JSON.stringify(p).slice(0, 500));
+    assert.equal(p.data.execute_requirements.spend_change_confirmed, true);
+    const refused = await x.execute(p);
+    assert.equal(refused.error?.code, 'SPEND_CONFIRMATION_REQUIRED', JSON.stringify(refused).slice(0, 500));
+    assert.equal(x.writes(), 0);
+    const sent = await x.execute(p, actor, {spend_change_confirmed: true});
+    assert.equal(sent.success, true, JSON.stringify(sent).slice(0, 500));
+    assert.equal(x.writes(), 1);
+  } finally {
+    x.store.close();
+  }
+});
+test('X targeting batch refuses a line item that is neither paused nor active before a mutation', async () => {
+  const x = setup();
+  try {
+    x.state.lines.line1.entity_status = 'DRAFT';
+    const p = await x.prepare();
     assert.equal(p.success, false);
-    assert.equal(p.error.code, 'TARGETING_PARENT_NOT_PAUSED', JSON.stringify(p));
+    assert.equal(p.error.code, 'X_TARGETING_STATE_UNVERIFIED', JSON.stringify(p));
     assert.equal(x.writes(), 0);
   } finally {
     x.store.close();

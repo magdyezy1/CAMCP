@@ -12,7 +12,7 @@ import type {CompiledRequest, JsonObject} from './types.js';
  * group serves is also covered by a paused campaign: only then does the review read that campaign as well, named by
  * the parent's own record. Under serving parents, or ones the review could not read, the child still starts paused.
  * The check runs on the state read at prepare and again at execute, so a parent enabled in between stops the write.
- * Campaigns always start paused.
+ * Campaigns are no level: they start paused, or active with spend_change_confirmed (r25-active-campaigns, owner 2026-12-02).
  *
  * Q1, owner 2026-11-15 (R2.5 M4, package r25-m4-smartops; TikTok's levels): a level that confirms a serving parent (`serving: 'confirm'`)
  * lets its child start active under parents the review reads as serving, every one it names read, because the spend flag then asks: the

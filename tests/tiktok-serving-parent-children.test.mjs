@@ -396,10 +396,18 @@ test('a child prepared under a paused parent is not sent once the parent serves,
     }
 });
 
-test('campaigns are still created paused only (Q1): an ENABLE standard or Smart+ campaign is refused before any request', async () => {
+// r25-active-campaigns (owner 2026-12-02, "every platform"): this was 'campaigns are still created paused only (Q1): an ENABLE standard or
+// Smart+ campaign is refused before any request'. Declared change (Q1(b) is replaced for direct creates by the owner's ruling): an ENABLE
+// campaign prepares and needs spend_change_confirmed, sending nothing at prepare; a status that is neither DISABLE nor ENABLE is still refused.
+test('campaigns may be created ENABLE (owner 2026-12-02): they prepare, need the spend flag and send nothing at prepare', async () => {
   const f = standardCreates(advertiserWorld({rotating: false}), {tenant: 'serving-campaigns'});
   try {
-    assertRefused(await f.prepare('campaign', status('ENABLE')), 'PAUSED_CREATION_REQUIRED', {
+    // r25-approval-modes: the spending gate is asked under ask_mode 'spending'; the default is never.
+    saveSpendPolicy(f.store, f.owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
+    const standard = await f.prepare('campaign', status('ENABLE'));
+    assert.equal(standard.success, true, JSON.stringify(standard).slice(0, 500));
+    assert.equal(standard.data.execute_requirements.spend_change_confirmed, true);
+    assertRefused(await f.prepare('campaign', status('DELETE')), 'PAUSED_CREATION_REQUIRED', {
       writes: () => f.sent.length,
     });
   } finally {
@@ -407,6 +415,7 @@ test('campaigns are still created paused only (Q1): an ENABLE standard or Smart+
   }
   const w = smartPlusWorld('serving-campaigns');
   try {
+    saveSpendPolicy(w.store, w.owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
     const r = await w.call('amcp_write', {
       action: 'prepare',
       gateway,
@@ -425,8 +434,9 @@ test('campaigns are still created paused only (Q1): an ENABLE standard or Smart+
         },
       },
     });
-    assertRefused(r, 'INVALID_TIKTOK_SMART_PLUS_CAMPAIGN', {writes: () => w.sent.length});
-    assert.equal(r.error.details.field, 'operation_status');
+    assert.equal(r.success, true, JSON.stringify(r).slice(0, 500));
+    assert.equal(r.data.execute_requirements.spend_change_confirmed, true);
+    assert.equal(r.data.creative_impact?.may_affect_serving, true);
   } finally {
     w.store.close();
   }

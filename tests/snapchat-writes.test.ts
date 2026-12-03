@@ -176,18 +176,18 @@ test('Snapchat creative PUT reviews impact, preserves exact account scope, execu
   }
 });
 
-test('Snapchat creates must be explicitly paused', () => {
+test('Snapchat creates must carry an explicit status: paused, or active for a campaign', () => {
   accepted(plan({body: {campaigns: [{name: 'Launch', status: 'PAUSED'}]}}));
-  refused(plan({body: {campaigns: [{name: 'Launch', status: 'ACTIVE'}]}}), 'PAUSED_CREATION_REQUIRED');
+  // r25-active-campaigns (owner 2026-12-02, "every platform"): ACTIVE was refused here; it is accepted by the shape and asks for the flag
+  // later (tests/paused-parents-platforms.test.ts). A missing or other status is still refused.
+  accepted(plan({body: {campaigns: [{name: 'Launch', status: 'ACTIVE'}]}}));
   refused(plan({body: {campaigns: [{name: 'Launch'}]}}), 'PAUSED_CREATION_REQUIRED');
-  // One active record among several is still a refusal.
+  refused(plan({body: {campaigns: [{name: 'Launch', status: 'ARCHIVED'}]}}), 'PAUSED_CREATION_REQUIRED');
+  // One record without a status among several is still a refusal (it was an ACTIVE record before the owner's ruling).
   refused(
     plan({
       body: {
-        campaigns: [
-          {name: 'A', status: 'PAUSED'},
-          {name: 'B', status: 'ACTIVE'},
-        ],
+        campaigns: [{name: 'A', status: 'PAUSED'}, {name: 'B'}],
       },
     }),
     'PAUSED_CREATION_REQUIRED',

@@ -89,6 +89,10 @@ const activeStatusKeys = new Set([
   'entity_status',
   'entitystatus',
   'operation_status',
+  // r25-active-campaigns (owner 2026-12-02): Reddit's spelling, so its ACTIVE creates are named by the generic match too (the owner's
+  // allow_activation already read it through activationFields).
+  'configured_status',
+  'configuredstatus',
 ]);
 const activeValues = new Set(['ACTIVE', 'ENABLE', 'ENABLED', 'ENTITY_STATUS_ACTIVE']);
 
@@ -153,6 +157,10 @@ export function namesSpendField(plan: CompiledRequest): boolean {
   if (providerOf(plan.gateway)?.pausedCreation?.(plan)) return false;
   if (changedFieldNames(withoutUnsharedBudgets(plan)).some(name => !isNotMoneyName(name) && spendWords.test(name)))
     return true;
+  return namesActiveStatus(plan);
+}
+/** True when a status field of the request's query or body is set to an active value (the generic ACTIVE match; names, never content). */
+export function namesActiveStatus(plan: CompiledRequest): boolean {
   const active = (v: unknown, depth: number): boolean => {
     if (depth > maxDepth) return false;
     if (Array.isArray(v)) return v.some(x => active(x, depth + 1));

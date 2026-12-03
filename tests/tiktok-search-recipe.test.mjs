@@ -900,12 +900,13 @@ test('the gates the pack passes through: a serving parent asks for spend_change_
     'WRITE_CONTRACT_UNAVAILABLE',
     {writes: sent},
   );
-  // The Search campaign is created DISABLE, as every TikTok campaign is.
+  // The recipe creates its Search campaign DISABLE. r25-active-campaigns (owner 2026-12-02): a direct campaign create may be ENABLE now, so the
+  // vehicle of this refusal is a status that is neither (the recipe's own default is unchanged and still proven above).
   assertRefused(
     await f.prepare('tiktok_campaign_create', {
       ...campaignStep,
       campaign_name: 'Another Search',
-      operation_status: 'ENABLE',
+      operation_status: 'DELETE',
     }),
     'PAUSED_CREATION_REQUIRED',
     {writes: sent},

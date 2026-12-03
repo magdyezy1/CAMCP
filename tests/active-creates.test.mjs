@@ -10,12 +10,71 @@ import {NativeTransport} from '../dist/src/transport.js';
 import {saveSpendPolicy} from '../dist/src/spend-policy.js';
 
 const registry = new Registry();
-const policy = (store, owner, allow) =>
+const policy = (store, owner, allow, extra = {}) =>
   saveSpendPolicy(store, owner, {
     scope: 'workspace',
     confirmed: true,
-    policy: {ask_mode: 'spending', allow_activation: allow},
+    policy: {ask_mode: 'spending', allow_activation: allow, ...extra},
   });
+// r25-active-campaigns (owner 2026-12-02): the checks of every ACTIVE create hold at prepare and again at execute, and the review says it can serve.
+const capped = {enforcement: 'block', max_budget_native: 1, max_bid_native: 1};
+function gates(name, make, serves = false, cap = true, capCode = 'POLICY_BUDGET_LIMIT') {
+  if (serves)
+    test(name + ': the review carries the serving disclosure', async () => {
+      const f = make(true);
+      try {
+        const prepared = await f.prepare();
+        assert.equal(prepared.success, true, JSON.stringify(prepared).slice(0, 900));
+        assert.equal(
+          prepared.data.creative_impact?.may_affect_serving,
+          true,
+          JSON.stringify(prepared.data).slice(0, 900),
+        );
+      } finally {
+        f.close();
+      }
+    });
+  test(name + ': allow_activation turned off after prepare is refused at execute, even with the flag', async () => {
+    const f = make(true);
+    try {
+      const prepared = await f.prepare();
+      assert.equal(prepared.success, true, JSON.stringify(prepared).slice(0, 900));
+      f.setPolicy(false);
+      const refused = await f.execute(prepared, true);
+      assert.equal(refused.error?.code, 'POLICY_ACTIVATION_FORBIDDEN', JSON.stringify(refused).slice(0, 600));
+      assert.equal(f.writes(), 0);
+    } finally {
+      f.close();
+    }
+  });
+  // A line item carries a bid and no budget; max_budget_native does not cover it and the bid cap was not shown to refuse it here (reported), so no cap case.
+  if (cap)
+    test(
+      name + ': a budget over the owner cap is refused at prepare, and a cap set after prepare is refused at execute',
+      async () => {
+        const f = make(true, capped);
+        try {
+          const refused = await f.prepare();
+          const code = refused.success ? (await f.execute(refused, true)).error?.code : refused.error?.code;
+          assert.equal(code, capCode, JSON.stringify(refused).slice(0, 600));
+          assert.equal(f.writes(), 0);
+        } finally {
+          f.close();
+        }
+        const g = make(true);
+        try {
+          const prepared = await g.prepare();
+          assert.equal(prepared.success, true, JSON.stringify(prepared).slice(0, 900));
+          g.setPolicy(true, capped);
+          const refused = await g.execute(prepared, true);
+          assert.equal(refused.error?.code, capCode, JSON.stringify(refused).slice(0, 600));
+          assert.equal(g.writes(), 0);
+        } finally {
+          g.close();
+        }
+      },
+    );
+}
 
 /** Runs the three cases of a create against a fresh fixture each. `make(allow)` returns {prepare, execute, writes, close}. */
 function floor(name, make) {
@@ -54,7 +113,7 @@ function floor(name, make) {
 const rGateway = 'reddit_native_action',
   rActor = {tenantId: 'active-creates-reddit', userId: 'u', role: 'operator'},
   rOwner = {...rActor, role: 'admin'};
-function reddit(allow, action, data, parentCampaign) {
+function reddit(allow, action, data, parentCampaign, extra = {}) {
   const store = new Store(':memory:', Buffer.alloc(32, 76).toString('base64')),
     c = {
       id: 'r',
@@ -68,7 +127,7 @@ function reddit(allow, action, data, parentCampaign) {
       userAgent: 'server:amcp-tests:0.1.0 (local mock)',
     };
   store.putConnection(rOwner, c, {accessToken: 'synthetic'});
-  policy(store, rOwner, allow);
+  policy(store, rOwner, allow, extra);
   const state = new Map();
   if (parentCampaign) {
     store.rememberResource(c, 'a2_111', 'campaigns/100');
@@ -135,9 +194,21 @@ function reddit(allow, action, data, parentCampaign) {
         rActor,
       ),
     writes: () => writes,
+    setPolicy: (a, e) => policy(store, rOwner, a, e),
     close: () => store.close(),
   };
 }
+// Reddit's ACTIVE is caught as activation by `activationFields` (configured_status, src/spend-policy.ts), as a spend by `everyWriteConfirmsSpend`
+// (src/preflight.ts), and named by the generic match through `configured_status` in src/spend-effects.ts (the serving disclosure).
+const redditCampaign = (allow, extra) =>
+  reddit(
+    allow,
+    'CREATE_CAMPAIGN',
+    {name: 'Campaign', configured_status: 'ACTIVE', objective: 'CLICKS', spend_cap: 900000000000},
+    undefined,
+    extra,
+  );
+gates('reddit: a campaign created ACTIVE', redditCampaign, true);
 floor('reddit: a campaign created ACTIVE', allow =>
   reddit(allow, 'CREATE_CAMPAIGN', {name: 'Campaign', configured_status: 'ACTIVE', objective: 'CLICKS'}),
 );
@@ -174,7 +245,7 @@ const asRow = p => ({
   ),
   deleted: false,
 });
-function x(allow, kind, single, params) {
+function x(allow, kind, single, params, extra = {}) {
   const store = new Store(':memory:', Buffer.alloc(32, 77).toString('base64'));
   store.putConnection(
     xOwner,
@@ -190,7 +261,7 @@ function x(allow, kind, single, params) {
     },
     secret,
   );
-  policy(store, xOwner, allow);
+  policy(store, xOwner, allow, extra);
   const entities = {
     campaigns: {},
     line_items: {c1: undefined},
@@ -284,6 +355,7 @@ function x(allow, kind, single, params) {
         xActor,
       ),
     writes: () => writes,
+    setPolicy: (a, e) => policy(store, xOwner, a, e),
     close: () => store.close(),
   };
 }
@@ -305,6 +377,19 @@ const lineParams = {
   start_time: '2030-10-01T00:00:00Z',
   name: 'Search',
 };
+gates('x: a campaign created ACTIVE in a batch', (allow, e) => x(allow, 'campaigns', false, campaignParams, e), true);
+gates(
+  'x: a campaign created ACTIVE by the single route',
+  (allow, e) => x(allow, 'campaigns', true, campaignParams, e),
+  true,
+);
+gates(
+  'x: a line item created ACTIVE in a batch',
+  (allow, e) => x(allow, 'line_items', false, lineParams, e),
+  false,
+  true, // r25-active-campaigns (owner 2026-12-02): the cap case of a line item's bid, closed after the report named it a gap (max_bid_native)
+  'POLICY_BID_LIMIT',
+);
 floor('x: a campaign created ACTIVE in a batch', allow => x(allow, 'campaigns', false, campaignParams));
 floor('x: a campaign created ACTIVE by the single route', allow => x(allow, 'campaigns', true, campaignParams));
 floor('x: a line item created ACTIVE under an ACTIVE campaign in a batch', allow =>

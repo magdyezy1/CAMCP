@@ -167,7 +167,8 @@ test('each provider declares exactly the review hooks of the parts the review na
       'snapshots',
     ],
     // r25-auto-finish (item 6): the one create of a campaign reads its funding instrument as a batch's Create does (snapshots, and the batch's own check as a prerequisite).
-    x_ads_native_action: ['accountPath', 'confirms', 'parentChecks', 'prerequisites', 'snapshots'],
+    // r25-active-campaigns (owner 2026-12-02), item 3: 'servingEdit', the spend flag of a targeting criterion on an ACTIVE line item.
+    x_ads_native_action: ['accountPath', 'confirms', 'parentChecks', 'prerequisites', 'servingEdit', 'snapshots'],
     // The spending policy's: a creative's activation field.
     linkedin_native_action: ['accountPath', 'activationRule', 'confirms', 'operation'],
     // The spending policy's (r25-mf-caps): the money it reports by name.

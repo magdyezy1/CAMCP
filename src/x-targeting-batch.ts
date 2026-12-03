@@ -328,8 +328,9 @@ async function snapshot(p: CompiledRequest, read: Reader, parents: string[], pre
       !['PAUSED', 'ACTIVE'].includes(line.entity_status)
     )
       fail('The exact line item and parent campaign are required.');
-    if (preparation && line.entity_status !== 'PAUSED')
-      fail('Pause every affected line item before reviewing an atomic audience change.', 'TARGETING_PARENT_NOT_PAUSED');
+    // r25-active-campaigns item 3 (owner 2026-12-02): an ACTIVE line item is no longer refused at prepare. The batch is atomic, so no partly
+    // changed audience is served; the edit asks for spend_change_confirmed instead (`xServingTargetingEdit`, src/preflight.ts). Only a
+    // PAUSED or ACTIVE line item passes the check above, so any other state is still refused there.
     lines.push(line);
     campaignIds.add(line.campaign_id);
   }
@@ -482,7 +483,7 @@ export const xTargetingBatchImpact = () => ({
   workflow: 'atomic_targeting_batch',
   may_affect_serving: false,
   effect:
-    'Creates and removes audience criteria together on explicitly paused line items. It does not activate them or change monetary limits.',
+    'Creates and removes audience criteria together on paused line items, or on ACTIVE ones with spend_change_confirmed. It does not activate them or change monetary limits.',
   limits:
     '100 operations, 20 line items, 25 private references, 10000 criteria per collection, 320 reads, 8 MiB and 60 seconds. X documents a native maximum of 500; larger reviews require a separate capacity qualification.',
   verification:

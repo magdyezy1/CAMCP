@@ -313,7 +313,9 @@ export const linkedinHooks: ProviderHooks = Object.freeze({
             'LinkedIn entity POST requires a native patch and restli_method PARTIAL_UPDATE.',
           );
       },
-      // New campaign groups, campaigns and creatives start paused or as drafts; creatives use intendedStatus.
+      // New campaign groups, campaigns and creatives start paused or as drafts, or ACTIVE (r25-active-campaigns, owner 2026-12-02: the earlier
+      // note that LinkedIn never refused it was wrong; this rule did). ACTIVE asks for spend_change_confirmed and allow_activation (the
+      // creative's through `writes.activationRule`). Creatives use intendedStatus.
       after(plan: CompiledRequest, body: JsonObject, expect: ExpectState) {
         if (
           !/^\/rest\/adAccounts\/[^/]+\/(adCampaigns|adCampaignGroups|creatives)$/.test(plan.path) ||
@@ -323,7 +325,7 @@ export const linkedinHooks: ProviderHooks = Object.freeze({
         const creative = plan.path.endsWith('/creatives');
         if (creative && Object.hasOwn(body, 'status'))
           fail('INVALID_ARGUMENT', 'LinkedIn creatives use intendedStatus; remove the unsupported status field.');
-        expect(body, creative ? 'intendedStatus' : 'status', ['PAUSED', 'DRAFT']);
+        expect(body, creative ? 'intendedStatus' : 'status', ['PAUSED', 'DRAFT', 'ACTIVE']);
       },
     }),
     state: Object.freeze({target: linkedinStateTarget}),

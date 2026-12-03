@@ -385,8 +385,8 @@ function refuseEnableLocalOnCreate(create: JsonObject, operation: number) {
 }
 /**
  * Google's write shape: 1–25 homogeneous native operations, atomic and applied (never partial or validate-only), each
- * one create, update or remove. A new campaign starts PAUSED; its ad groups, ads and asset groups may start ENABLED
- * only under a parent the review reads as PAUSED (google-paused-parents.ts, the owner's item 6).
+ * one create, update or remove. A new campaign starts PAUSED, or ENABLED with spend_change_confirmed (r25-active-campaigns); its ad groups,
+ * ads and asset groups may start ENABLED under a parent the review reads as PAUSED, or as serving with the flag (google-paused-parents.ts).
  */
 function googleWriteShape(plan: CompiledRequest, body: JsonObject, expect: ExpectState) {
   // Operations linked by temporary names are one chain: they are never split, so they meet this limit as one request and
@@ -400,7 +400,9 @@ function googleWriteShape(plan: CompiledRequest, body: JsonObject, expect: Expec
   if (/\/campaigns:mutate$/.test(plan.path))
     for (const [i, op] of body.operations.entries()) {
       if (!op.create) continue;
-      expect(op.create, 'status', ['PAUSED']);
+      // r25-active-campaigns (owner 2026-12-02, "every platform"): a campaign may start ENABLED. googlePausedCreation is false for it, so the
+      // generic spend match asks for spend_change_confirmed, and the owner's allow_activation and the caps apply as to any ENABLED create.
+      expect(op.create, 'status', ['PAUSED', 'ENABLED']);
       refuseEnableLocalOnCreate(op.create, i);
     }
   if (/\/(adGroups|adGroupAds|assetGroups):mutate$/.test(plan.path))

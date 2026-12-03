@@ -219,41 +219,50 @@ test('each provider applies the stage’s paused-creation rule to its own new se
     );
     return calls;
   };
-  assert.deepEqual(asked('meta_native_action', 'POST', '/v26.0/act_123/campaigns', {}), [['status', ['PAUSED']]]);
+  // r25-active-campaigns (owner 2026-12-02, "every platform"): the campaign-level rows below now also allow the provider's active status
+  // (they were PAUSED, DISABLE, PAUSED, PAUSED/DRAFT, PAUSED); the spend flag and allow_activation are asked by the generic gates.
+  assert.deepEqual(asked('meta_native_action', 'POST', '/v26.0/act_123/campaigns', {}), [
+    ['status', ['PAUSED', 'ACTIVE']],
+  ]);
   assert.deepEqual(asked('meta_native_action', 'POST', '/v26.0/987', {}), []);
   assert.deepEqual(asked('tiktok_native_action', 'POST', '/v1.3/campaign/create/', {}), [
-    ['operation_status', ['DISABLE']],
+    ['operation_status', ['DISABLE', 'ENABLE']],
   ]);
   assert.deepEqual(asked('snapchat_native_action', 'POST', '/v1/adaccounts/123/campaigns', {campaigns: [{}, {}]}), [
-    ['status', ['PAUSED']],
-    ['status', ['PAUSED']],
+    ['status', ['PAUSED', 'ACTIVE']],
+    ['status', ['PAUSED', 'ACTIVE']],
   ]);
   assert.deepEqual(asked('x_ads_native_action', 'POST', '/12/accounts/123/line_items', {}), [
     ['entity_status', ['PAUSED', 'ACTIVE']], // r25-snap-shapes (owner 2026-12-02)
   ]);
   assert.deepEqual(asked('linkedin_native_action', 'POST', '/rest/adAccounts/123/adCampaigns', {}), [
-    ['status', ['PAUSED', 'DRAFT']],
+    ['status', ['PAUSED', 'DRAFT', 'ACTIVE']],
   ]);
   assert.deepEqual(asked('linkedin_native_action', 'POST', '/rest/adAccounts/123/creatives', {}), [
-    ['intendedStatus', ['PAUSED', 'DRAFT']],
+    ['intendedStatus', ['PAUSED', 'DRAFT', 'ACTIVE']],
   ]);
   assert.deepEqual(asked('dv360_native_action', 'POST', '/v4/advertisers/123/lineItems', {}), [
     ['entityStatus', ['ENTITY_STATUS_PAUSED', 'ENTITY_STATUS_DRAFT']],
   ]);
   assert.deepEqual(
     asked('google_ads_native_action', 'POST', '/v23/customers/123/campaigns:mutate', {operations: [{create: {}}]}),
-    [['status', ['PAUSED']]],
+    [['status', ['PAUSED', 'ENABLED']]],
   );
   assert.deepEqual(
     asked('google_ads_native_action', 'POST', '/v23/customers/123/adGroups:mutate', {operations: [{create: {}}]}),
     [['status', ['PAUSED', 'ENABLED']]],
   );
-  // The rule itself is the stage's: through it, an active creation is refused.
+  // DV360 campaigns also allow ENTITY_STATUS_ACTIVE (r25-active-campaigns); its insertion orders and line items stay as above (DRAFT only at create).
+  assert.deepEqual(asked('dv360_native_action', 'POST', '/v4/advertisers/123/campaigns', {}), [
+    ['entityStatus', ['ENTITY_STATUS_PAUSED', 'ENTITY_STATUS_DRAFT', 'ENTITY_STATUS_ACTIVE']],
+  ]);
+  // The rule itself is the stage's: through it, a creation with a status the provider's rule does not name is refused.
   const snapchat = (body, fields = {}) =>
     plan('snapchat_native_action', 'POST', '/v1/adaccounts/123/campaigns', {body, ...fields});
   assert.doesNotThrow(() => assertWriteShape(snapchat({campaigns: [{name: 'Launch', status: 'PAUSED'}]})));
+  assert.doesNotThrow(() => assertWriteShape(snapchat({campaigns: [{name: 'Launch', status: 'ACTIVE'}]})));
   refusal(
-    () => assertWriteShape(snapchat({campaigns: [{name: 'Launch', status: 'ACTIVE'}]})),
+    () => assertWriteShape(snapchat({campaigns: [{name: 'Launch', status: 'ARCHIVED'}]})),
     'PAUSED_CREATION_REQUIRED',
   );
 });

@@ -151,7 +151,16 @@ export const dv360Hooks: ProviderHooks = Object.freeze({
           /^\/v\d+\/advertisers\/[^/]+\/(campaigns|insertionOrders|lineItems)$/.test(plan.path) &&
           plan.method === 'POST'
         )
-          expect(body, 'entityStatus', ['ENTITY_STATUS_PAUSED', 'ENTITY_STATUS_DRAFT']);
+          // r25-active-campaigns (owner 2026-12-02): DV360 accepts ENTITY_STATUS_ACTIVE when a campaign is created (everything but ARCHIVED, the
+          // pinned dv360-v4 Campaign.entityStatus), so it is allowed, with spend_change_confirmed and allow_activation. DV360 refuses an
+          // insertion order or line item that is not DRAFT at creation ("only ENTITY_STATUS_DRAFT is allowed"), so those two stay as they were.
+          expect(
+            body,
+            'entityStatus',
+            /\/campaigns$/.test(plan.path)
+              ? ['ENTITY_STATUS_PAUSED', 'ENTITY_STATUS_DRAFT', 'ENTITY_STATUS_ACTIVE']
+              : ['ENTITY_STATUS_PAUSED', 'ENTITY_STATUS_DRAFT'],
+          );
       },
     }),
     // A resource read returns its ID under the resource's own field.

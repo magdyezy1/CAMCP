@@ -375,12 +375,35 @@ test('stale state, lost grants, absent-target changes and missing explicit confi
     }
   }
 });
+test('r25-active-campaigns: an Apple campaign created ENABLED prepares and asks for the spend flag; an omitted status is still refused', async () => {
+  const enabled = ap();
+  enabled.input.payload.status = 'ENABLED';
+  const f = fixture(enabled);
+  try {
+    saveSpendPolicy(f.store, admin, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
+    const p = (await prepare(f, enabled)) as any;
+    assert.equal(p.success, true, JSON.stringify(p).slice(0, 500));
+    assert.equal(p.data.execute_requirements.spend_change_confirmed, true);
+  } finally {
+    f.store.close();
+  }
+  const none = ap();
+  delete none.input.payload.status;
+  const g = fixture(none);
+  try {
+    assertRefused(await prepare(g, none), 'PAUSED_CREATION_REQUIRED');
+    assert.equal(g.calls.length, 0);
+  } finally {
+    g.store.close();
+  }
+});
 test('cross-resource and unqualified inputs fail before reads, including nested delegated connection conflicts', async () => {
   const scenarios = [ga(), gtm('UPDATE_TAG'), gtm('CREATE_TAG'), ap(), sc()];
   scenarios[0]!.input.arguments.request.audience = 'properties/999/audiences/1';
   scenarios[1]!.input.arguments.payload.accountId = '999';
   scenarios[2]!.input.arguments.payload.path = 'accounts/44/containers/999/workspaces/66/tags/7';
-  scenarios[3]!.input.payload.status = 'ENABLED';
+  // r25-active-campaigns (owner 2026-12-02): an Apple campaign may be created ENABLED now, so the unqualified status here is ARCHIVED.
+  scenarios[3]!.input.payload.status = 'ARCHIVED';
   scenarios[4]!.input.arguments.sitemap_url = 'javascript:alert(1)';
   for (const s of scenarios) {
     const f = fixture(s);
