@@ -265,6 +265,14 @@ function fixture({readBack} = {}) {
   const campaigns = {
     80: {campaign_id: '80', operation_status: 'DISABLE'},
     83: {campaign_id: '83', operation_status: 'DISABLE'},
+    // r25-tracking-gaps S2-5: an app ad that names a landing page reads its campaign (app Search rules); 82 is the app install campaign, not Search.
+    82: {
+      campaign_id: '82',
+      operation_status: 'DISABLE',
+      objective_type: 'APP_PROMOTION',
+      app_promotion_type: 'APP_INSTALL',
+      is_search_campaign: false,
+    },
   };
   const requests = [],
     writes = [];
