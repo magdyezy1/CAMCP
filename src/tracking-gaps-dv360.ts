@@ -25,7 +25,9 @@ export function dv360GoalType(lineItem: JsonObject): string | null {
 export const dv360HasFloodlight = (lineItem: JsonObject) =>
   obj(lineItem.conversionCounting) &&
   Array.isArray(lineItem.conversionCounting.floodlightActivityConfigs) &&
-  lineItem.conversionCounting.floodlightActivityConfigs.some(c => obj(c) && typeof c.floodlightActivityId === 'string' && c.floodlightActivityId !== '');
+  lineItem.conversionCounting.floodlightActivityConfigs.some(
+    c => obj(c) && typeof c.floodlightActivityId === 'string' && c.floodlightActivityId !== '',
+  );
 
 export async function dv360TrackingGaps(ctx: GapContext): Promise<void> {
   await readLevel(ctx, 'line_item', 'conversionCounting.floodlightActivityConfigs', async () => {

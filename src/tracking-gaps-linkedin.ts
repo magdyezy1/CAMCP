@@ -66,7 +66,12 @@ export async function linkedinTrackingGaps(ctx: GapContext, call: ToolCall): Pro
         rows: (data.elements as unknown[]).filter(obj) as JsonObject[],
         more,
         ...(more ? {cursor: next as string} : {}),
-        request: ctx.plan('linkedin_rest_ad_accounts_ad_account_id_ad_campaigns_get', 'GET', '/rest/adAccounts/' + ctx.account + '/adCampaigns', query as JsonObject),
+        request: ctx.plan(
+          'linkedin_rest_ad_accounts_ad_account_id_ad_campaigns_get',
+          'GET',
+          '/rest/adAccounts/' + ctx.account + '/adCampaigns',
+          query as JsonObject,
+        ),
         data,
       };
     });
@@ -92,18 +97,27 @@ export async function linkedinTrackingGaps(ctx: GapContext, call: ToolCall): Pro
           query = {q: 'campaigns', campaigns: urns, start, count},
           data = await read({action: 'linkedin_rest_campaign_conversions_get', query});
         if (!Array.isArray(data.elements)) invalid('LinkedIn did not return campaign conversions.');
-        const size = obj(data.paging) && Number.isSafeInteger((data.paging as JsonObject).count) ? ((data.paging as JsonObject).count as number) : count;
+        const size =
+          obj(data.paging) && Number.isSafeInteger((data.paging as JsonObject).count)
+            ? ((data.paging as JsonObject).count as number)
+            : count;
         const rows = (data.elements as unknown[]).filter(obj) as JsonObject[];
         return {
           rows,
           more: rows.length >= size && size > 0,
-          request: ctx.plan('linkedin_rest_campaign_conversions_get', 'GET', '/rest/campaignConversions', query as JsonObject),
+          request: ctx.plan(
+            'linkedin_rest_campaign_conversions_get',
+            'GET',
+            '/rest/campaignConversions',
+            query as JsonObject,
+          ),
           data,
         };
       });
       if (!pages.complete) complete = false;
       else for (const urn of urns) covered.add(urn);
-      for (const row of pages.rows) if (typeof row.campaign === 'string' && typeof row.conversion === 'string') tracked.add(row.campaign);
+      for (const row of pages.rows)
+        if (typeof row.campaign === 'string' && typeof row.conversion === 'string') tracked.add(row.campaign);
       // Forty association reads is this adapter's own share of the allowance: the campaigns after them stay unknown, never "none".
       if (i / batch >= 39 && i + batch < wanted.length) {
         complete = false;

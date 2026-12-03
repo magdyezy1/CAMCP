@@ -62,10 +62,12 @@ const gaps = (f, gateway, input = {}) =>
     {action: 'tracking_gaps', gateway, connection_id: f.connection.id, account_id: f.account, ...input},
     f.actor,
   );
-const documents = f => f.store.db.prepare("SELECT COUNT(*) AS n FROM documents WHERE kind <> 'service_timings'").get().n;
+const documents = f =>
+  f.store.db.prepare("SELECT COUNT(*) AS n FROM documents WHERE kind <> 'service_timings'").get().n;
 const by = (d, level) => d.entities.filter(e => e.level === level);
 function assertReadOnly(f, out, searchPosts = false) {
-  for (const r of f.requests) assert.ok(r.method === 'GET' || (searchPosts && r.path.endsWith('/googleAds:search')), r.method + r.path);
+  for (const r of f.requests)
+    assert.ok(r.method === 'GET' || (searchPosts && r.path.endsWith('/googleAds:search')), r.method + r.path);
   if (out?.success) {
     assert.equal(out.data.provider_mutations, 0);
     assert.equal(out.data.snapshot_saved, false);
@@ -93,15 +95,62 @@ function tiktok(t, o = {}) {
 // The owner's Noir cinema review (finding 5): a website ad whose ad group carries the pixel shows "0" on the ad by design and is tracked; a
 // Traffic ad whose ad group and ad hold none is the real gap.
 const noirGroups = [
-  {adgroup_id: '11', adgroup_name: 'Web', campaign_id: '1', operation_status: 'ENABLE', promotion_type: 'WEBSITE', optimization_goal: 'CONVERT', pixel_id: '9001'},
-  {adgroup_id: '12', adgroup_name: 'Traffic', campaign_id: '2', operation_status: 'ENABLE', promotion_type: 'WEBSITE', optimization_goal: 'CLICK'},
-  {adgroup_id: '13', adgroup_name: 'Off', campaign_id: '2', operation_status: 'DISABLE', promotion_type: 'WEBSITE', optimization_goal: 'CLICK'},
-  {adgroup_id: '14', adgroup_name: 'Reach', campaign_id: '3', operation_status: 'ENABLE', promotion_type: 'WEBSITE', optimization_goal: 'REACH'},
+  {
+    adgroup_id: '11',
+    adgroup_name: 'Web',
+    campaign_id: '1',
+    operation_status: 'ENABLE',
+    promotion_type: 'WEBSITE',
+    optimization_goal: 'CONVERT',
+    pixel_id: '9001',
+  },
+  {
+    adgroup_id: '12',
+    adgroup_name: 'Traffic',
+    campaign_id: '2',
+    operation_status: 'ENABLE',
+    promotion_type: 'WEBSITE',
+    optimization_goal: 'CLICK',
+  },
+  {
+    adgroup_id: '13',
+    adgroup_name: 'Off',
+    campaign_id: '2',
+    operation_status: 'DISABLE',
+    promotion_type: 'WEBSITE',
+    optimization_goal: 'CLICK',
+  },
+  {
+    adgroup_id: '14',
+    adgroup_name: 'Reach',
+    campaign_id: '3',
+    operation_status: 'ENABLE',
+    promotion_type: 'WEBSITE',
+    optimization_goal: 'REACH',
+  },
 ];
 const noirAds = [
-  {smart_plus_ad_id: '21', ad_name: 'tracked by its group', adgroup_id: '11', operation_status: 'ENABLE', ad_configuration: {tracking_info: {tracking_pixel_id: '0'}}},
-  {smart_plus_ad_id: '22', ad_name: 'the gap', adgroup_id: '12', operation_status: 'ENABLE', ad_configuration: {tracking_info: {tracking_pixel_id: '0'}}},
-  {smart_plus_ad_id: '23', ad_name: 'own pixel', adgroup_id: '12', operation_status: 'ENABLE', ad_configuration: {tracking_info: {tracking_pixel_id: '9002'}}},
+  {
+    smart_plus_ad_id: '21',
+    ad_name: 'tracked by its group',
+    adgroup_id: '11',
+    operation_status: 'ENABLE',
+    ad_configuration: {tracking_info: {tracking_pixel_id: '0'}},
+  },
+  {
+    smart_plus_ad_id: '22',
+    ad_name: 'the gap',
+    adgroup_id: '12',
+    operation_status: 'ENABLE',
+    ad_configuration: {tracking_info: {tracking_pixel_id: '0'}},
+  },
+  {
+    smart_plus_ad_id: '23',
+    ad_name: 'own pixel',
+    adgroup_id: '12',
+    operation_status: 'ENABLE',
+    ad_configuration: {tracking_info: {tracking_pixel_id: '9002'}},
+  },
   {smart_plus_ad_id: '24', ad_name: 'paused', adgroup_id: '12', operation_status: 'DISABLE', ad_configuration: {}},
 ];
 test('TikTok Smart+: a website ad whose ad group carries the pixel is tracked at the ad group; a Traffic ad with none is the gap', async t => {
@@ -121,7 +170,11 @@ test('TikTok Smart+: a website ad whose ad group carries the pixel is tracked at
   assert.equal(ads['23'].tracking, 'present');
   assert.equal(ads['23'].tracked_at, 'ad');
   assert.equal(ads['24'], undefined, 'a paused ad is not live');
-  assert.equal(by(d, 'smart_plus_ad_group').length, 1, 'only the conversion group is judged at the ad group; the traffic group is judged by its ads');
+  assert.equal(
+    by(d, 'smart_plus_ad_group').length,
+    1,
+    'only the conversion group is judged at the ad group; the traffic group is judged by its ads',
+  );
   assert.equal(by(d, 'smart_plus_ad_group')[0].tracking, 'present');
   assert.equal(d.verdict, 'gaps_found');
   assert.equal(d.summary.missing, 1);
@@ -134,9 +187,27 @@ test('TikTok: a conversion ad group with no pixel is missing, and a classic app 
   const f = tiktok(t, {
     'adgroup/get/': () =>
       ttPage([
-        {adgroup_id: '31', operation_status: 'ENABLE', promotion_type: 'WEBSITE', optimization_goal: 'CONVERT', pixel_id: '0'},
-        {adgroup_id: '32', operation_status: 'ENABLE', promotion_type: 'APP_ANDROID', optimization_goal: 'INSTALL', app_id: '555'},
-        {adgroup_id: '33', operation_status: 'ENABLE', promotion_type: 'APP_ANDROID', optimization_goal: 'IN_APP_EVENT', app_id: '555'},
+        {
+          adgroup_id: '31',
+          operation_status: 'ENABLE',
+          promotion_type: 'WEBSITE',
+          optimization_goal: 'CONVERT',
+          pixel_id: '0',
+        },
+        {
+          adgroup_id: '32',
+          operation_status: 'ENABLE',
+          promotion_type: 'APP_ANDROID',
+          optimization_goal: 'INSTALL',
+          app_id: '555',
+        },
+        {
+          adgroup_id: '33',
+          operation_status: 'ENABLE',
+          promotion_type: 'APP_ANDROID',
+          optimization_goal: 'IN_APP_EVENT',
+          app_id: '555',
+        },
       ]),
   });
   const d = (await gaps(f, 'tiktok_native_action')).data,
@@ -147,7 +218,9 @@ test('TikTok: a partial or failed list is unknown, never "none"', async t => {
   // total_page 2 with the second page failing: the ad group level is unknown, and the ads of a group never read are never judged a gap.
   const f = tiktok(t, {
     'smart_plus/adgroup/get/': request =>
-      request.query.page === '1' ? ttPage([noirGroups[1]], {total_page: 2, total_number: 2}) : new Response('{}', {status: 500}),
+      request.query.page === '1'
+        ? ttPage([noirGroups[1]], {total_page: 2, total_number: 2})
+        : new Response('{}', {status: 500}),
     'smart_plus/ad/get/': () => ttPage([noirAds[1]]),
   });
   const d = (await gaps(f, 'tiktok_native_action')).data,
@@ -179,23 +252,58 @@ const meta = '123';
 function metaFixture(t, o = {}) {
   return fixture(t, 'meta_native_action', meta, ['ads_read'], request => {
     assert.ok(request.path.startsWith(metaPrefix + 'act_' + meta + '/'), request.path);
-    return request.path.endsWith('/adsets') ? (o.adsets ?? (() => ({data: []})))(request) : (o.ads ?? (() => ({data: []})))(request);
+    return request.path.endsWith('/adsets')
+      ? (o.adsets ?? (() => ({data: []})))(request)
+      : (o.ads ?? (() => ({data: []})))(request);
   });
 }
 test('Meta: conversion ad sets need their pixel and event, and a traffic ad is tracked only by its ad set or its tracking_specs', async t => {
   const f = metaFixture(t, {
     adsets: () => ({
       data: [
-        {id: '1', name: 'conv ok', campaign_id: 'c', effective_status: 'ACTIVE', optimization_goal: 'OFFSITE_CONVERSIONS', promoted_object: {pixel_id: '99', custom_event_type: 'PURCHASE'}},
-        {id: '2', name: 'conv no event', campaign_id: 'c', effective_status: 'ACTIVE', optimization_goal: 'OFFSITE_CONVERSIONS', promoted_object: {pixel_id: '99'}},
-        {id: '3', name: 'traffic', campaign_id: 'c', effective_status: 'ACTIVE', optimization_goal: 'LINK_CLICKS', promoted_object: {}},
-        {id: '4', name: 'traffic pixel', campaign_id: 'c', effective_status: 'ACTIVE', optimization_goal: 'LANDING_PAGE_VIEWS', promoted_object: {pixel_id: '99'}},
+        {
+          id: '1',
+          name: 'conv ok',
+          campaign_id: 'c',
+          effective_status: 'ACTIVE',
+          optimization_goal: 'OFFSITE_CONVERSIONS',
+          promoted_object: {pixel_id: '99', custom_event_type: 'PURCHASE'},
+        },
+        {
+          id: '2',
+          name: 'conv no event',
+          campaign_id: 'c',
+          effective_status: 'ACTIVE',
+          optimization_goal: 'OFFSITE_CONVERSIONS',
+          promoted_object: {pixel_id: '99'},
+        },
+        {
+          id: '3',
+          name: 'traffic',
+          campaign_id: 'c',
+          effective_status: 'ACTIVE',
+          optimization_goal: 'LINK_CLICKS',
+          promoted_object: {},
+        },
+        {
+          id: '4',
+          name: 'traffic pixel',
+          campaign_id: 'c',
+          effective_status: 'ACTIVE',
+          optimization_goal: 'LANDING_PAGE_VIEWS',
+          promoted_object: {pixel_id: '99'},
+        },
         {id: '5', name: 'reach', campaign_id: 'c', effective_status: 'ACTIVE', optimization_goal: 'REACH'},
       ],
     }),
     ads: () => ({
       data: [
-        {id: 'a1', adset_id: '3', effective_status: 'ACTIVE', tracking_specs: [{'action.type': ['offsite_conversion'], fb_pixel: ['99']}]},
+        {
+          id: 'a1',
+          adset_id: '3',
+          effective_status: 'ACTIVE',
+          tracking_specs: [{'action.type': ['offsite_conversion'], fb_pixel: ['99']}],
+        },
         {id: 'a2', adset_id: '3', effective_status: 'ACTIVE'},
         {id: 'a3', adset_id: '4', effective_status: 'ACTIVE'},
       ],
@@ -231,7 +339,10 @@ const snap = '8f1c4a52-0b6e-4d1f-9a27-3c5d7e9f1a20';
 test('Snapchat: an ad squad on a pixel goal needs its pixel; the ad level is unavailable', async t => {
   const f = fixture(t, 'snapchat_native_action', snap, ['snapchat-marketing-api'], request => {
     assert.ok(request.path.endsWith('/adaccounts/' + snap + '/adsquads'), request.path);
-    const squad = (id, extra) => ({sub_request_status: 'SUCCESS', adsquad: {id, name: 'S' + id, campaign_id: 'c', status: 'ACTIVE', ...extra}});
+    const squad = (id, extra) => ({
+      sub_request_status: 'SUCCESS',
+      adsquad: {id, name: 'S' + id, campaign_id: 'c', status: 'ACTIVE', ...extra},
+    });
     return {
       request_status: 'SUCCESS',
       adsquads: [
@@ -257,11 +368,26 @@ test('Reddit: an ad group needs a pixel of its own or, when budget-optimized, it
   const f = fixture(t, 'reddit_native_action', reddit, [], request => {
     assert.ok(request.path.includes('/ad_accounts/' + reddit + '/'), request.path);
     if (request.path.endsWith('/campaigns'))
-      return {data: [{id: 'c1', conversion_pixel_id: 'p1', optimization_goal: 'PURCHASE'}], pagination: {next_url: null}};
+      return {
+        data: [{id: 'c1', conversion_pixel_id: 'p1', optimization_goal: 'PURCHASE'}],
+        pagination: {next_url: null},
+      };
     return {
       data: [
-        {id: 'g1', campaign_id: 'c1', configured_status: 'ACTIVE', optimization_goal: 'PURCHASE', conversion_pixel_id: 'p9'},
-        {id: 'g2', campaign_id: 'c1', configured_status: 'ACTIVE', optimization_goal: null, is_campaign_budget_optimization: true},
+        {
+          id: 'g1',
+          campaign_id: 'c1',
+          configured_status: 'ACTIVE',
+          optimization_goal: 'PURCHASE',
+          conversion_pixel_id: 'p9',
+        },
+        {
+          id: 'g2',
+          campaign_id: 'c1',
+          configured_status: 'ACTIVE',
+          optimization_goal: null,
+          is_campaign_budget_optimization: true,
+        },
         {id: 'g3', campaign_id: 'c2', configured_status: 'ACTIVE', optimization_goal: 'CLICKS'},
         {id: 'g4', campaign_id: 'c2', configured_status: 'PAUSED', optimization_goal: 'CLICKS'},
         {id: 'g5', campaign_id: 'c2', configured_status: 'ACTIVE', optimization_goal: 'VIDEO_VIEW_6S'},
@@ -296,7 +422,14 @@ test('Google Ads: a campaign bidding on conversions needs a biddable goal at the
           results: [
             {campaign: {id: '1', name: 'own list', status: 'ENABLED', biddingStrategyType: 'TARGET_CPA'}},
             {campaign: {id: '2', name: 'account list', status: 'ENABLED', biddingStrategyType: 'MAXIMIZE_CONVERSIONS'}},
-            {campaign: {id: '3', name: 'own list empty', status: 'ENABLED', biddingStrategyType: 'MAXIMIZE_CONVERSION_VALUE'}},
+            {
+              campaign: {
+                id: '3',
+                name: 'own list empty',
+                status: 'ENABLED',
+                biddingStrategyType: 'MAXIMIZE_CONVERSION_VALUE',
+              },
+            },
             {campaign: {id: '4', name: 'manual', status: 'ENABLED', biddingStrategyType: 'MANUAL_CPC'}},
           ],
         };
@@ -308,7 +441,12 @@ test('Google Ads: a campaign bidding on conversions needs a biddable goal at the
           ],
         };
       if (q.includes('FROM campaign_conversion_goal'))
-        return {results: [{campaignConversionGoal: {campaign: cid('1'), biddable: true}}, {campaignConversionGoal: {campaign: cid('3'), biddable: false}}]};
+        return {
+          results: [
+            {campaignConversionGoal: {campaign: cid('1'), biddable: true}},
+            {campaignConversionGoal: {campaign: cid('3'), biddable: false}},
+          ],
+        };
       return {results: [{customerConversionGoal: {biddable: true}}]};
     },
     {accessToken: 'synthetic', developerToken: 'synthetic'},
@@ -346,19 +484,33 @@ const li = '508012345';
 test('LinkedIn: a conversion-objective campaign needs an associated conversion', async t => {
   const f = fixture(t, 'linkedin_native_action', li, ['r_ads'], request => {
     if (request.path.endsWith('/adCampaigns')) {
-      const row = (id, objectiveType) => ({id, name: 'C' + id, status: 'ACTIVE', objectiveType, account: 'urn:li:sponsoredAccount:' + li});
-      return {elements: [row(1, 'WEBSITE_CONVERSION'), row(2, 'LEAD_GENERATION'), row(3, 'WEBSITE_CONVERSION')], metadata: {}};
+      const row = (id, objectiveType) => ({
+        id,
+        name: 'C' + id,
+        status: 'ACTIVE',
+        objectiveType,
+        account: 'urn:li:sponsoredAccount:' + li,
+      });
+      return {
+        elements: [row(1, 'WEBSITE_CONVERSION'), row(2, 'LEAD_GENERATION'), row(3, 'WEBSITE_CONVERSION')],
+        metadata: {},
+      };
     }
     if (request.path.endsWith('/campaignConversions'))
       return {
-        elements: [{campaign: 'urn:li:sponsoredCampaign:1', conversion: 'urn:lla:llaPartnerConversion:5', associatedAt: 1}],
+        elements: [
+          {campaign: 'urn:li:sponsoredCampaign:1', conversion: 'urn:lla:llaPartnerConversion:5', associatedAt: 1},
+        ],
         paging: {count: 100, start: 0, links: []},
       };
     return {};
   });
   const out = await gaps(f, 'linkedin_native_action');
   assert.equal(out.success, true, JSON.stringify(out.error));
-  assert.deepEqual(Object.fromEntries(by(out.data, 'campaign').map(e => [e.id, e.tracking])), {'1': 'present', '3': 'missing'});
+  assert.deepEqual(Object.fromEntries(by(out.data, 'campaign').map(e => [e.id, e.tracking])), {
+    '1': 'present',
+    '3': 'missing',
+  });
   assertReadOnly(f, out);
 });
 
@@ -367,7 +519,13 @@ const dv = '5550001';
 test('DV360: an active line item on a cost per action goal needs a Floodlight activity', async t => {
   const f = fixture(t, 'dv360_native_action', dv, ['https://www.googleapis.com/auth/display-video'], request => {
     assert.ok(request.path.endsWith('/advertisers/' + dv + '/lineItems'), request.path);
-    const li = (id, extra) => ({lineItemId: id, displayName: 'L' + id, entityStatus: 'ENTITY_STATUS_ACTIVE', campaignId: '7', ...extra});
+    const li = (id, extra) => ({
+      lineItemId: id,
+      displayName: 'L' + id,
+      entityStatus: 'ENTITY_STATUS_ACTIVE',
+      campaignId: '7',
+      ...extra,
+    });
     const cpa = {maximizeSpendAutoBid: {performanceGoalType: 'BIDDING_STRATEGY_PERFORMANCE_GOAL_TYPE_CPA'}};
     return {
       lineItems: [
@@ -379,7 +537,10 @@ test('DV360: an active line item on a cost per action goal needs a Floodlight ac
   });
   const out = await gaps(f, 'dv360_native_action');
   assert.equal(out.success, true, JSON.stringify(out.error));
-  assert.deepEqual(Object.fromEntries(by(out.data, 'line_item').map(e => [e.id, e.tracking])), {'1': 'present', '2': 'missing'});
+  assert.deepEqual(Object.fromEntries(by(out.data, 'line_item').map(e => [e.id, e.tracking])), {
+    '1': 'present',
+    '2': 'missing',
+  });
   assertReadOnly(f, out);
 });
 
@@ -402,7 +563,11 @@ test('an unqualified gateway and a stray requirement are refused', async t => {
 test('a login change during the read refuses the whole read', async t => {
   const f = tiktok(t, {
     'smart_plus/adgroup/get/': (_r, ff) => {
-      ff.store.putConnection(ff.admin, {...ff.connection, accounts: [tt, '7000000000000000003']}, {accessToken: 'rotated'});
+      ff.store.putConnection(
+        ff.admin,
+        {...ff.connection, accounts: [tt, '7000000000000000003']},
+        {accessToken: 'rotated'},
+      );
       return ttPage([]);
     },
   });
@@ -443,7 +608,11 @@ test('Smart+ pixel edit: a WEB_CONVERSIONS (CONVERT) website ad is never probed,
   const base = {promotion_type: 'WEBSITE'};
   assert.equal(tiktokPixelProbe({...base, optimization_goal: 'CONVERT'}), false);
   assert.equal(tiktokPixelProbe({...base, optimization_goal: 'CONVERT', pixel_id: '5'}), false);
-  assert.equal(tiktokPixelProbe({...base, optimization_goal: 'CLICK', pixel_id: '5'}), false, 'a group that holds a pixel is never a probe');
+  assert.equal(
+    tiktokPixelProbe({...base, optimization_goal: 'CLICK', pixel_id: '5'}),
+    false,
+    'a group that holds a pixel is never a probe',
+  );
   assert.equal(tiktokPixelProbe({...base, optimization_goal: 'CLICK'}), tiktokTrafficPixelProbe);
   assert.equal(tiktokPixelProbe({...base, optimization_goal: 'CLICK', catalog_id: '8'}), false);
 });
@@ -459,9 +628,14 @@ test('Smart+ pixel edit refusal is an api_limit with the Ads Manager path, and s
   const held = refusal({pixel_id: '9001', optimization_goal: 'CONVERT', promotion_type: 'WEBSITE'});
   assert.equal(held.details.kind, 'impossible');
   assert.ok(held.details.alternatives.some(a => a.kind === 'api_limit'));
-  assert.ok(held.details.alternatives.some(a => a.kind === 'provider_ui' && /Tracking settings.*Website events/.test(a.text)));
+  assert.ok(
+    held.details.alternatives.some(a => a.kind === 'provider_ui' && /Tracking settings.*Website events/.test(a.text)),
+  );
   assert.match(held.message, /pixel 9001, and that pixel already tracks the ad/);
-  assert.doesNotMatch(refusal({optimization_goal: 'CLICK', promotion_type: 'WEBSITE'}).message, /already tracks the ad/);
+  assert.doesNotMatch(
+    refusal({optimization_goal: 'CLICK', promotion_type: 'WEBSITE'}).message,
+    /already tracks the ad/,
+  );
 });
 
 // ---------- item 4: Smart+ campaign objectives ----------
@@ -478,10 +652,20 @@ const plan = {gateway: 'tiktok_native_action', accountId: tt};
 test('Smart+ campaign: TRAFFIC is an API limit with the Ads Manager path; APP_PROMOTION takes an app and APP_INSTALL', () => {
   assert.throws(
     () => assertTiktokSmartPlusCampaign(plan, campaign({objective_type: 'TRAFFIC'})),
-    e => e.details.kind === 'impossible' && e.details.alternatives.some(a => a.kind === 'api_limit') && /Ads Manager/.test(e.message),
+    e =>
+      e.details.kind === 'impossible' &&
+      e.details.alternatives.some(a => a.kind === 'api_limit') &&
+      /Ads Manager/.test(e.message),
   );
-  assert.doesNotThrow(() => assertTiktokSmartPlusCampaign(plan, campaign({objective_type: 'APP_PROMOTION', app_id: '777', app_promotion_type: 'APP_INSTALL'})));
-  assert.doesNotThrow(() => assertTiktokSmartPlusCampaign(plan, campaign({objective_type: 'APP_PROMOTION', app_id: '777'})));
+  assert.doesNotThrow(() =>
+    assertTiktokSmartPlusCampaign(
+      plan,
+      campaign({objective_type: 'APP_PROMOTION', app_id: '777', app_promotion_type: 'APP_INSTALL'}),
+    ),
+  );
+  assert.doesNotThrow(() =>
+    assertTiktokSmartPlusCampaign(plan, campaign({objective_type: 'APP_PROMOTION', app_id: '777'})),
+  );
   for (const bad of [
     campaign({objective_type: 'APP_PROMOTION'}),
     campaign({objective_type: 'APP_PROMOTION', app_id: 'x'}),
@@ -491,6 +675,11 @@ test('Smart+ campaign: TRAFFIC is an API limit with the Ads Manager path; APP_PR
     campaign({objective_type: 'LEAD_GENERATION', app_promotion_type: 'APP_INSTALL'}),
     campaign({objective_type: 'CATALOG_SALES'}),
   ])
-    assert.throws(() => assertTiktokSmartPlusCampaign(plan, bad), e => assertRefused(e, 'INVALID_TIKTOK_SMART_PLUS_CAMPAIGN'));
-  assert.doesNotThrow(() => assertTiktokSmartPlusCampaign(plan, campaign({objective_type: 'WEB_CONVERSIONS', sales_destination: 'WEBSITE'})));
+    assert.throws(
+      () => assertTiktokSmartPlusCampaign(plan, bad),
+      e => assertRefused(e, 'INVALID_TIKTOK_SMART_PLUS_CAMPAIGN'),
+    );
+  assert.doesNotThrow(() =>
+    assertTiktokSmartPlusCampaign(plan, campaign({objective_type: 'WEB_CONVERSIONS', sales_destination: 'WEBSITE'})),
+  );
 });

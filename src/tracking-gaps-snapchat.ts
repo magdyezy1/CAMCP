@@ -66,7 +66,9 @@ export async function snapchatTrackingGaps(ctx: GapContext): Promise<void> {
         tracking: held ? 'present' : 'missing',
         tracked_at: held ? 'ad_squad' : null,
         field: 'pixel_id',
-        reason: held ? 'The ad squad carries pixel_id for its goal.' : 'The ad squad is on ' + goal + ' and has no pixel_id.',
+        reason: held
+          ? 'The ad squad carries pixel_id for its goal.'
+          : 'The ad squad is on ' + goal + ' and has no pixel_id.',
       });
     }
     return {rows: rows.length, entities, skipped, complete};

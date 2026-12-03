@@ -11,14 +11,7 @@ import {metaPrefix} from './meta-version.js';
 import {MirrorError} from './errors.js';
 import {bad, fingerprint, validate, type ToolCall} from './workspace-core.js';
 import {measurementLedgerLimits} from './measurement-ledger.js';
-import {
-  gapContext,
-  gapFence,
-  gapRecord,
-  type GapContext,
-  type GapOut,
-  type LevelRead,
-} from './tracking-gaps-core.js';
+import {gapContext, gapFence, gapRecord, type GapContext, type GapOut, type LevelRead} from './tracking-gaps-core.js';
 import {tiktokTrackingGaps} from './tracking-gaps-tiktok.js';
 import {metaGapPermitted, metaTrackingGaps} from './tracking-gaps-meta.js';
 import {snapchatGapPermitted, snapchatTrackingGaps} from './tracking-gaps-snapchat.js';
@@ -44,7 +37,11 @@ type Ready = {
   prepare?: (c: Connection) => void;
 };
 const ready: Ready[] = [
-  {gateway: 'tiktok_native_action', probe: a => ['/v1.3/adgroup/get/', {advertiser_id: a}], run: c => tiktokTrackingGaps(c)},
+  {
+    gateway: 'tiktok_native_action',
+    probe: a => ['/v1.3/adgroup/get/', {advertiser_id: a}],
+    run: c => tiktokTrackingGaps(c),
+  },
   {
     gateway: 'meta_native_action',
     permitted: metaGapPermitted,
@@ -57,7 +54,11 @@ const ready: Ready[] = [
     probe: a => ['/v1/adaccounts/' + a + '/adsquads', {}],
     run: c => snapchatTrackingGaps(c),
   },
-  {gateway: 'reddit_native_action', probe: a => ['/api/v3/ad_accounts/' + a + '/ad_groups', {}], run: c => redditTrackingGaps(c)},
+  {
+    gateway: 'reddit_native_action',
+    probe: a => ['/api/v3/ad_accounts/' + a + '/ad_groups', {}],
+    run: c => redditTrackingGaps(c),
+  },
   {
     gateway: 'google_ads_native_action',
     prepare: assertGoogleAdsScope,
@@ -69,7 +70,11 @@ const ready: Ready[] = [
     probe: a => ['/rest/adAccounts/' + a + '/adCampaigns', {}],
     run: (c, call) => linkedinTrackingGaps(c, call),
   },
-  {gateway: 'dv360_native_action', probe: a => ['/v4/advertisers/' + a + '/lineItems', {}], run: c => dv360TrackingGaps(c)},
+  {
+    gateway: 'dv360_native_action',
+    probe: a => ['/v4/advertisers/' + a + '/lineItems', {}],
+    run: c => dv360TrackingGaps(c),
+  },
 ];
 /** Providers whose API (as AMCP's vendored contracts name it) has no field linking a campaign, ad group or ad to its tracking. */
 export const trackingGapsUnavailable: Readonly<Record<string, string>> = Object.freeze({
@@ -79,8 +84,10 @@ export const trackingGapsUnavailable: Readonly<Record<string, string>> = Object.
     'Microsoft Advertising Campaign Management v13 can add and delete a campaign’s conversion goals, but has no operation that reads them, and its Campaign carries no goal field.',
   criteo_native_action:
     'Criteo’s vendored API contract has no pixel, tag or conversion-tracking field on a campaign, line item or ad.',
-  apple_ads_native_action: 'No action catalog of Apple Ads is captured, so no field linking an entity to its tracking can be named.',
-  amazon_native_action: 'No action catalog of Amazon Ads is captured, so no field linking an entity to its tracking can be named.',
+  apple_ads_native_action:
+    'No action catalog of Apple Ads is captured, so no field linking an entity to its tracking can be named.',
+  amazon_native_action:
+    'No action catalog of Amazon Ads is captured, so no field linking an entity to its tracking can be named.',
 });
 export const trackingGapsGateways = [...ready.map(r => r.gateway), ...Object.keys(trackingGapsUnavailable)];
 
@@ -137,7 +144,10 @@ export async function trackingGaps(
   );
   const out: Partial<GapOut> = {};
   try {
-    const auth = adapter.gateway === 'linkedin_native_action' ? {} : ((await credentials.get(connection)) as unknown as JsonObject);
+    const auth =
+      adapter.gateway === 'linkedin_native_action'
+        ? {}
+        : ((await credentials.get(connection)) as unknown as JsonObject);
     const ctx = gapContext(
       {store, registry, transport, actor, connection, auth, account, fence, budget, references: [], ledger},
       gateway,
@@ -178,11 +188,13 @@ export async function trackingGaps(
 /** The `check` requirement `tracking: true`: one check from the same read (workspace check, live). */
 export function trackingCheck(record: JsonObject): {pass: boolean | null; message: string} {
   const s = (record.summary ?? {}) as JsonObject;
-  if (record.verdict === 'no_gaps') return {pass: true, message: 'No live entity on a goal that needs tracking lacks it.'};
+  if (record.verdict === 'no_gaps')
+    return {pass: true, message: 'No live entity on a goal that needs tracking lacks it.'};
   if (record.verdict === 'gaps_found')
     return {
       pass: false,
-      message: String(s.missing) + ' live entities on a goal that needs tracking have none; read tracking_gaps for the list.',
+      message:
+        String(s.missing) + ' live entities on a goal that needs tracking have none; read tracking_gaps for the list.',
     };
   return {
     pass: null,

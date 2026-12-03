@@ -62,7 +62,8 @@ const families: Family[] = [
     adId: 'smart_plus_ad_id',
     adPixel: ad => tiktokHeldPixel(ad.ad_configuration) !== undefined,
     adApp: ad => {
-      const info = obj(ad.ad_configuration) && obj(ad.ad_configuration.tracking_info) ? ad.ad_configuration.tracking_info : {};
+      const info =
+        obj(ad.ad_configuration) && obj(ad.ad_configuration.tracking_info) ? ad.ad_configuration.tracking_info : {};
       return heldId(info.tracking_app_id);
     },
     adPixelField: 'ad_configuration.tracking_info.tracking_pixel_id',
@@ -194,12 +195,24 @@ export async function tiktokTrackingGaps(ctx: GapContext): Promise<void> {
         const own = group.kind === 'app' ? f.adApp(ad) : f.adPixel(ad),
           field = group.kind === 'app' ? 'tracking_app_id' : f.adPixelField;
         const [tracking, at, reason] = group.tracked
-          ? (['present', 'ad_group', 'The ad group carries the tracking; TikTok shows the ad’s own pixel as "0" by design.'] as const)
+          ? ([
+              'present',
+              'ad_group',
+              'The ad group carries the tracking; TikTok shows the ad’s own pixel as "0" by design.',
+            ] as const)
           : own
             ? (['present', 'ad', 'The ad carries its own ' + field + '.'] as const)
             : groupLevel.state === 'observed'
-              ? (['missing', null, 'Neither the ad group nor the ad carries tracking for the ' + group.goal + ' goal.'] as const)
-              : (['unknown', null, 'The ad group level was not read completely, so the ad group’s tracking is unknown.'] as const);
+              ? ([
+                  'missing',
+                  null,
+                  'Neither the ad group nor the ad carries tracking for the ' + group.goal + ' goal.',
+                ] as const)
+              : ([
+                  'unknown',
+                  null,
+                  'The ad group level was not read completely, so the ad group’s tracking is unknown.',
+                ] as const);
         entities.push(entity(f.name + '_ad', ad, id, parent, group.goal, tracking, at, field, reason));
       }
       return {rows: rows.length, entities, skipped: 0, complete};

@@ -135,7 +135,10 @@ export function assertTiktokSmartPlusCampaign(plan: CompiledRequest, body: JsonO
   // APP_PROMOTION (SDK spec smart_plus_campaign_create.yml, read 2026-12-03): app_id, and app_promotion_type, of which only APP_INSTALL is valid.
   if (body.objective_type === 'APP_PROMOTION') {
     if (typeof body.app_id !== 'string' || !/^[1-9][0-9]{0,31}$/.test(body.app_id))
-      invalid('app_id', 'An app promotion campaign needs app_id: the numeric ID of an app the advertiser lists (tiktok_app_list_get).');
+      invalid(
+        'app_id',
+        'An app promotion campaign needs app_id: the numeric ID of an app the advertiser lists (tiktok_app_list_get).',
+      );
     if (body.app_promotion_type !== undefined && body.app_promotion_type !== 'APP_INSTALL')
       invalid('app_promotion_type', 'Only APP_INSTALL is qualified for app_promotion_type.');
   } else if (body.app_id !== undefined || body.app_promotion_type !== undefined)

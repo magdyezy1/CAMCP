@@ -22,7 +22,17 @@ import {
  *   pixel; MOBILE_CONVERSION_ goals need `app_id`; video view goals need neither. An ad group with no goal of its own takes its campaign's.
  * Reddit's ad carries no pixel field, so the ad level is `unavailable`.
  */
-const pixelGoals = ['PAGE_VISIT', 'VIEW_CONTENT', 'SEARCH', 'ADD_TO_CART', 'ADD_TO_WISHLIST', 'PURCHASE', 'LEAD', 'SIGN_UP', 'CLICKS'];
+const pixelGoals = [
+  'PAGE_VISIT',
+  'VIEW_CONTENT',
+  'SEARCH',
+  'ADD_TO_CART',
+  'ADD_TO_WISHLIST',
+  'PURCHASE',
+  'LEAD',
+  'SIGN_UP',
+  'CLICKS',
+];
 export type RedditGoalKind = 'pixel' | 'app' | undefined;
 export const redditGoalKind = (goal: unknown): RedditGoalKind =>
   typeof goal !== 'string'
@@ -73,7 +83,10 @@ export async function redditTrackingGaps(ctx: GapContext): Promise<void> {
         continue;
       }
       const inherits = g.is_campaign_budget_optimization === true,
-        own = kind === 'app' ? heldId(g.app_id) || (inherits && heldId(campaign?.app_id)) : heldId(g.conversion_pixel_id) || (inherits && heldId(campaign?.conversion_pixel_id)),
+        own =
+          kind === 'app'
+            ? heldId(g.app_id) || (inherits && heldId(campaign?.app_id))
+            : heldId(g.conversion_pixel_id) || (inherits && heldId(campaign?.conversion_pixel_id)),
         field = kind === 'app' ? 'app_id' : 'conversion_pixel_id',
         // A budget-optimized group with none of its own is judged by its campaign, which must have been read completely.
         known = own || !inherits || campaignLevel.state === 'observed',
@@ -88,7 +101,11 @@ export async function redditTrackingGaps(ctx: GapContext): Promise<void> {
         tracked_at: own ? (heldId(kind === 'app' ? g.app_id : g.conversion_pixel_id) ? 'ad_group' : 'campaign') : null,
         field,
         reason: own
-          ? 'The ' + (heldId(kind === 'app' ? g.app_id : g.conversion_pixel_id) ? 'ad group' : 'campaign') + ' carries ' + field + ' for its goal.'
+          ? 'The ' +
+            (heldId(kind === 'app' ? g.app_id : g.conversion_pixel_id) ? 'ad group' : 'campaign') +
+            ' carries ' +
+            field +
+            ' for its goal.'
           : known
             ? 'The ad group is on ' + String(goal) + ' and neither it nor its campaign has ' + field + '.'
             : 'The campaign level was not read completely, so the inherited ' + field + ' is unknown.',

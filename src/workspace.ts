@@ -767,11 +767,20 @@ export class WorkspaceService {
         'INVALID_ARGUMENT',
         {field: 'requirements.currency'},
       );
-    validate(requirements, ['write', 'assets', 'destination_url', 'native_request', 'tracking'], 262144, 'requirements key');
+    validate(
+      requirements,
+      ['write', 'assets', 'destination_url', 'native_request', 'tracking'],
+      262144,
+      'requirements key',
+    );
     if (requirements.tracking !== undefined && requirements.tracking !== true)
-      bad('requirements.tracking is true to read conversion tracking of live entities (live: true).', 'INVALID_ARGUMENT', {
-        field: 'requirements.tracking',
-      });
+      bad(
+        'requirements.tracking is true to read conversion tracking of live entities (live: true).',
+        'INVALID_ARGUMENT',
+        {
+          field: 'requirements.tracking',
+        },
+      );
     const checks: JsonObject[] = [];
     const check = (key: string, pass: boolean | null, message: string, next?: string, extra?: JsonObject) =>
       checks.push(readinessCheck(key, pass, message, next, extra));
@@ -863,14 +872,27 @@ export class WorkspaceService {
     // r25-tracking-gaps: `tracking: true` runs the read-only tracking_gaps read (live only) and passes only a complete read with no gap.
     if (requirements.tracking === true) {
       if (input.live !== true || !c.enabled)
-        check('tracking', null, 'Conversion tracking is read only with live: true.', 'Call check again with live: true.');
+        check(
+          'tracking',
+          null,
+          'Conversion tracking is read only with live: true.',
+          'Call check again with live: true.',
+        );
       else
         try {
-          const read = await trackingGaps(this.store, this.registry, this.transport, this.credentials, this.call, actor, {
-              gateway: c.gateway,
-              account_id: id,
-              connection_id: c.id,
-            }),
+          const read = await trackingGaps(
+              this.store,
+              this.registry,
+              this.transport,
+              this.credentials,
+              this.call,
+              actor,
+              {
+                gateway: c.gateway,
+                account_id: id,
+                connection_id: c.id,
+              },
+            ),
             t = trackingCheck(read);
           check('tracking', t.pass, t.message, 'Read tracking_gaps for the entities and fix the gaps.', {
             verdict: read.verdict,
@@ -878,7 +900,12 @@ export class WorkspaceService {
           });
         } catch (e) {
           if (!(e instanceof MirrorError)) throw e;
-          check('tracking', null, 'Conversion tracking could not be read (' + e.code + ').', 'Read tracking_gaps for the cause.');
+          check(
+            'tracking',
+            null,
+            'Conversion tracking could not be read (' + e.code + ').',
+            'Read tracking_gaps for the cause.',
+          );
         }
     }
     let liveAccount: JsonObject | undefined, evidence: JsonObject | undefined;

@@ -22,7 +22,7 @@ import {
  *   with no pixel on the ad set is judged by its ads: an ad is tracked only when its tracking_specs name one.
  * Lead goals and awareness goals need no pixel and are counted as skipped.
  */
-const adSetFields ='id,name,campaign_id,effective_status,optimization_goal,promoted_object',
+const adSetFields = 'id,name,campaign_id,effective_status,optimization_goal,promoted_object',
   adFields = 'id,name,adset_id,campaign_id,effective_status,tracking_specs';
 export const metaGapPermitted = (c: Connection) => {
   if (!c.scopes.some(s => s === 'ads_read' || s === 'ads_management'))
@@ -128,7 +128,9 @@ export async function metaTrackingGaps(ctx: GapContext): Promise<void> {
           t.held ? 'present' : 'missing',
           t.held ? 'ad_set' : null,
           t.field,
-          t.held ? 'The ad set carries ' + t.field + ' for its goal.' : 'The ad set is on ' + goal + ' and has no ' + t.field + '.',
+          t.held
+            ? 'The ad set carries ' + t.field + ' for its goal.'
+            : 'The ad set is on ' + goal + ' and has no ' + t.field + '.',
         ),
       );
     }
@@ -148,8 +150,16 @@ export async function metaTrackingGaps(ctx: GapContext): Promise<void> {
         : own
           ? (['present', 'ad', 'The ad’s tracking_specs name a pixel, an app or an offline dataset.'] as const)
           : setLevel.state === 'observed'
-            ? (['missing', null, 'Neither the ad set nor the ad’s tracking_specs carry tracking for the ' + set.goal + ' goal.'] as const)
-            : (['unknown', null, 'The ad set level was not read completely, so the ad set’s tracking is unknown.'] as const);
+            ? ([
+                'missing',
+                null,
+                'Neither the ad set nor the ad’s tracking_specs carry tracking for the ' + set.goal + ' goal.',
+              ] as const)
+            : ([
+                'unknown',
+                null,
+                'The ad set level was not read completely, so the ad set’s tracking is unknown.',
+              ] as const);
       entities.push(entity('ad', ad, parent, set.goal, tracking, at, 'tracking_specs', reason));
     }
     return {rows: rows.length, entities, skipped: 0, complete};

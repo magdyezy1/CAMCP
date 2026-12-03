@@ -2,15 +2,7 @@ import type {JsonObject} from './types.js';
 import {obj} from './workspace-core.js';
 import {invalid} from './measurement-ledger-core.js';
 import {googleAdsCustomers} from './google-version.js';
-import {
-  gapRead,
-  idOf,
-  nameOf,
-  readLevel,
-  readPages,
-  type GapContext,
-  type GapEntity,
-} from './tracking-gaps-core.js';
+import {gapRead, idOf, nameOf, readLevel, readPages, type GapContext, type GapEntity} from './tracking-gaps-core.js';
 
 /**
  * Google Ads' tracking gaps (r25-tracking-gaps). Google Ads has no pixel on a campaign or ad: tracking is the conversion goals the campaign bids
@@ -102,8 +94,11 @@ export async function googleTrackingGaps(ctx: GapContext): Promise<void> {
         tracked_at: held ? (uses === 'CAMPAIGN' ? 'campaign' : 'account') : null,
         field,
         reason: held
-          ? 'The campaign bids on conversions and uses a biddable conversion goal of its ' + (uses === 'CAMPAIGN' ? 'own list.' : 'account.')
-          : 'The campaign bids on conversions and its ' + (uses === 'CAMPAIGN' ? 'own' : 'account') + ' goal list has no biddable goal.',
+          ? 'The campaign bids on conversions and uses a biddable conversion goal of its ' +
+            (uses === 'CAMPAIGN' ? 'own list.' : 'account.')
+          : 'The campaign bids on conversions and its ' +
+            (uses === 'CAMPAIGN' ? 'own' : 'account') +
+            ' goal list has no biddable goal.',
       });
     }
     return {rows: campaigns.length, entities, skipped, complete: true};
