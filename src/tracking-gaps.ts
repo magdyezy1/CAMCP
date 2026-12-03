@@ -1,4 +1,4 @@
-﻿import type {Store} from './store.js';
+import type {Store} from './store.js';
 import type {Registry} from './catalog.js';
 import type {NativeTransport} from './transport.js';
 import type {CredentialProvider} from './auth.js';
