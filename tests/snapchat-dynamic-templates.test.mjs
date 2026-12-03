@@ -245,6 +245,32 @@ test('templates with overlays are created and verify after the template cursor; 
   }
 });
 
+// r25-update-shapes: an update that names only what it changes is prepared whole from the template's read, and EXECUTE sends that whole request. The
+// template's image overlay is its own: execute must not read it as an overlay the caller chose (it was never read), or a prepared update fails after approval.
+test('a partial update of a template with an image overlay is executed whole, and refused as STATE_CHANGED when the template changed since', async () => {
+  const f = fixture();
+  try {
+    const p = ok(await f.prepare(actions.update, [{id: 'tp-1', name: 'Renamed live'}]));
+    assert.equal(p.data.creative_impact.restated[0].restated_unchanged.layout, 'FILL_WIDTH');
+    ok(await f.execute(p));
+    const sent = f.templates.get('tp-1');
+    assert.equal(sent.name, 'Renamed live');
+    assert.equal(sent.layout, 'FILL_WIDTH');
+    assert.deepEqual(
+      sent.overlay_specs.map(o => o.media_id),
+      ['md-logo'],
+    );
+    assert.equal(ok(await f.verify(p)).data.status, 'verified');
+    const q = ok(await f.prepare(actions.update, [{id: 'tp-1', name: 'Renamed again'}]));
+    f.templates.get('tp-1').layout = 'FIT';
+    const changed = await f.execute(q);
+    assert.equal(changed.error?.code, 'STATE_CHANGED', JSON.stringify(changed).slice(0, 400));
+    assert.equal(f.writes(), 1);
+  } finally {
+    f.store.close();
+  }
+});
+
 test('malformed templates are refused before any request; unknown templates and media, video or unready media, taken names and unchanged values after reading', async () => {
   const cases = [
     ['empty list', []],

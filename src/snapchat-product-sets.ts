@@ -1,6 +1,7 @@
 import type {ReviewedFamily} from './reviewed-family.js';
 import {MirrorError} from './errors.js';
 import {stable} from './security.js';
+import {restateView} from './plain-update.js';
 import type {CompiledRequest, Connection, DeclaredOperation, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 import type {CreatedLookup, CreatedLookupContext} from './provider-adapter.js';
@@ -182,23 +183,33 @@ export function assertSnapProductSet(p: CompiledRequest): void {
         (max === maxById ? ' (name the catalog in the path for up to ' + perCatalog + ')' : '') +
         '.',
     );
+  // r25-update-shapes: an update names the whole product set, so the review puts the name and the filter a record leaves out back from the set's live
+  // read (`snapProductSetPrerequisites`) and checks the complete request again (`readRestated`); until then a record that names only its id and what it
+  // changes reaches the review, and after the fill every record is checked whole.
   const names = new Set<string>(),
     ids = new Set<string>(),
+    partial = kind === 'update' && p.readRestated !== true,
     fields = kind === 'create' ? ['name', 'filter'] : ['id', 'name', 'filter'];
   (b.product_sets as unknown[]).forEach((s, i) => {
     const at = 'product_sets[' + i + ']';
-    if (!object(s) || Object.keys(s).some(k => !fields.includes(k)) || fields.some(k => !Object.hasOwn(s, k)))
+    if (
+      !object(s) ||
+      Object.keys(s).some(k => !fields.includes(k)) ||
+      fields.some(k => !Object.hasOwn(s, k) && !(partial && k !== 'id'))
+    )
       invalid(at + ' takes ' + fields.join(', ') + '.');
     if (kind === 'update') {
       if (!snapId(s.id)) invalid(at + '.id names the product set to update.');
       if (ids.has(s.id)) invalid('Each product set appears once per request.');
       ids.add(s.id);
     }
-    if (!text(s.name, 3, 255))
-      invalid(at + '.name has 3–255 characters without surrounding spaces or control characters.');
-    if (names.has(s.name.toLowerCase())) invalid('Each product set name appears once per request.');
-    names.add(s.name.toLowerCase());
-    filter(s.filter, at + '.filter');
+    if (s.name !== undefined || !partial) {
+      if (!text(s.name, 3, 255))
+        invalid(at + '.name has 3–255 characters without surrounding spaces or control characters.');
+      if (names.has(s.name.toLowerCase())) invalid('Each product set name appears once per request.');
+      names.add(s.name.toLowerCase());
+    }
+    if (s.filter !== undefined || !partial) filter(s.filter, at + '.filter');
   });
 }
 const read = (
@@ -501,6 +512,20 @@ export function snapProductSetPrerequisites(p: CompiledRequest, states: unknown[
       );
     return;
   }
+  // The whole set is sent: what a record leaves out is put back at the value of the set's live read, verbatim (r25-update-shapes, the restate rule of
+  // r25-restate-verbatim), and every record is checked whole with no stand-in. A set the read cannot complete is refused, never sent partial.
+  p.readRestated = true;
+  p.body = {
+    ...(p.body as JsonObject),
+    product_sets: rows(p).map(r => {
+      const x = sets['s' + r.id] as JsonObject;
+      return {
+        ...Object.fromEntries(['name', 'filter'].filter(k => r[k] === undefined && x[k] != null).map(k => [k, x[k]])),
+        ...r,
+      };
+    }),
+  };
+  assertSnapProductSet(p);
   const renamed = new Map(rows(p).map(r => [String(r.id), String(r.name)]));
   for (const r of rows(p)) {
     const x = sets['s' + r.id] as JsonObject,
@@ -548,7 +573,22 @@ export function snapProductSetImpact(p: CompiledRequest, state: unknown[]): Json
     ...(kind === 'create'
       ? {creating: rows(p)}
       : kind === 'update'
-        ? {updating: rows(p).map(r => ({before: sets['s' + r.id] ?? null, after: r})), used_by: usage}
+        ? {
+            updating: rows(p).map(r => ({before: sets['s' + r.id] ?? null, after: r})),
+            used_by: usage,
+            // What the approver sees of an update the review filled: each attribute `restated_unchanged` (with its value) or `changed` (r25-update-shapes).
+            ...(p.readRestated === true
+              ? {
+                  restated: rows(p).map(r => ({
+                    id: r.id,
+                    ...restateView(
+                      Object.fromEntries(Object.entries(r).filter(([k]) => k !== 'id')),
+                      object(sets['s' + r.id]) ? (sets['s' + r.id] as JsonObject) : {},
+                    ),
+                  })),
+                }
+              : {}),
+          }
         : {deleting: sets['s' + setOf(p)] ?? {id: setOf(p)}}),
     may_affect_serving: serving,
     effect:

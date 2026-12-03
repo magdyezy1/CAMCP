@@ -142,6 +142,10 @@ test('each provider declares exactly the review hooks of the parts the review na
       // r25-m4b-smartlead: a business phone number is shown and audited masked but for its last four digits (src/tiktok-smart-plus-lead-ads.ts).
       'shownRequest',
       'snapshots',
+      // r25-update-shapes: a classic ad group update's fields that equal the ad group's own are no edit for the spend and activation rules
+      // (src/tiktok-adgroup-updates.ts), as Snapchat's campaign PUT.
+      'unchangedFields',
+      'withoutUnchanged',
     ],
     snapchat_native_action: [
       'accountPath',
@@ -190,7 +194,8 @@ test('each provider declares exactly the review hooks of the parts the review na
     // r25-snap-shapes (owner 2026-12-02): the spend flag and the disclosure of an ad group or ad created ACTIVE under parents read serving.
     reddit_native_action: ['activatesUnderServingParent', 'impact', 'operation', 'writeScopes'],
     ga4_native_action: ['operation', 'verificationPhase', 'writePermission'],
-    gtm_native_action: ['concurrency', 'operation', 'outcomeData', 'publishesLive', 'writePermission'],
+    // r25-update-shapes: `impact` shows each field a whole-record PUT restated from the read (src/gtm-adapter.ts).
+    gtm_native_action: ['concurrency', 'impact', 'operation', 'outcomeData', 'publishesLive', 'writePermission'],
     google_search_console_native_action: ['operation', 'publishesLive', 'writePermission'],
   });
   for (const hooks of registeredProviderHooks)
@@ -241,17 +246,19 @@ test('Tag Manager’s concurrency takes the state’s fingerprint for a route th
     routes = [{gateway: 'gtm_native_action', operation: 'tags', action: 'update', parameters: {fingerprint: {}}}],
     tag = (query = {}) =>
       plan('gtm_native_action', 'PUT', '/tagmanager/v2/accounts/1/x', {action: 'tags/update', query});
+  // r25-update-shapes: a PUT replaces the whole resource, so its read must be the resource itself (its path), or the review refuses it.
+  const own = {path: 'accounts/1/x'};
   const fresh = tag();
-  concurrency(fresh, [{fingerprint: 'f1'}], routes);
+  concurrency(fresh, [{...own, fingerprint: 'f1'}], routes);
   assert.equal(fresh.query.fingerprint, 'f1');
   const same = tag({fingerprint: 'f1'});
-  concurrency(same, [{fingerprint: 'f1'}], routes);
+  concurrency(same, [{...own, fingerprint: 'f1'}], routes);
   assert.equal(same.query.fingerprint, 'f1');
-  refusal(() => concurrency(tag({fingerprint: 'f0'}), [{fingerprint: 'f1'}], routes), 'STATE_CHANGED', /stale/);
+  refusal(() => concurrency(tag({fingerprint: 'f0'}), [{...own, fingerprint: 'f1'}], routes), 'STATE_CHANGED', /stale/);
   // A route without the parameter, or a state without a fingerprint, leaves the request as it is.
   const other = tag();
-  concurrency(other, [{fingerprint: 'f1'}], [{...routes[0], parameters: {}}]);
-  concurrency(other, [{}], routes);
+  concurrency(other, [{...own, fingerprint: 'f1'}], [{...routes[0], parameters: {}}]);
+  concurrency(other, [own], routes);
   assert.deepEqual(other.query, {});
 });
 

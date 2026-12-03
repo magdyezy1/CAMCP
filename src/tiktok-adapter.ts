@@ -120,6 +120,11 @@ import {
   tiktokOperation,
   tiktokStateReads,
 } from './tiktok-state-reads.js';
+import {
+  tiktokAdgroupUnchangedFields,
+  tiktokAdgroupUpdateImpact,
+  tiktokAdgroupWithoutUnchanged,
+} from './tiktok-adgroup-updates.js';
 import {tiktokCreated} from './tiktok-write-reconciliation.js';
 import {resolveTiktokCatalogRequest, tiktokCatalogBindingHooks, tiktokCatalogOrigin} from './tiktok-catalog-scope.js';
 import {resolveTiktokAttached, tiktokAttachedAdmits, tiktokQualifiedRefusal} from './tiktok-attached.js';
@@ -876,7 +881,12 @@ export const tiktokHooks: ProviderHooks = Object.freeze({
     // serving parent. Their routes are disjoint (the ad update; the standard ad group and ad creates, the only creates that have a serving parent: a
     // campaign is always created paused), so at most one of the two answers.
     impact: (plan: CompiledRequest, state: unknown[]) =>
-      tiktokAdUpdateImpact(plan, state) ?? tiktokServingChildImpact(plan, state),
+      tiktokAdUpdateImpact(plan, state) ??
+      tiktokAdgroupUpdateImpact(plan, state) ??
+      tiktokServingChildImpact(plan, state),
+    // A classic ad group update's fields that equal the ad group's own (restated or named) are no edit for the spend and activation rules (r25-update-shapes).
+    unchangedFields: tiktokAdgroupUnchangedFields,
+    withoutUnchanged: tiktokAdgroupWithoutUnchanged,
     // A campaign, ad group or ad write's state reads: the advertiser and parent of a create, or its exact targets.
     snapshots: tiktokStateReads,
     // An uncertain standard or Upgraded Smart+ create's reconciliation (src/write-reconciliation.ts): the advertiser's list in the

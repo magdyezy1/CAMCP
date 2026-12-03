@@ -365,6 +365,14 @@ export interface CompiledRequest {
    * that are the provider's own, which are not typed again at execute, while every value that differs from the read is judged where the read is.
    */
   readRestated?: boolean;
+  /**
+   * Set by a provider's `plainUpdate` (r25-update-shapes), never by a caller: the caller sent a plain object of fields and the compile turned it into the
+   * native update form. A form that needs the live read to be exact (Snapchat's `add` for a field the record does not hold, `replace` for one it does)
+   * is settled from the review's read, at prepare and again at execute.
+   */
+  plainFields?: true;
+  /** Set by the review when it has settled a plain update's add and replace operations from its read, never by a caller; a later settle may not change them. */
+  plainSettled?: true;
   /** Server-derived Criteo catalog request read of the selected account; never caller supplied. */
   criteoCatalogState?: {catalogId?: string; optional?: boolean};
   /** Server-derived DV360 Demand Gen ad group read of the selected advertiser; never caller supplied. */

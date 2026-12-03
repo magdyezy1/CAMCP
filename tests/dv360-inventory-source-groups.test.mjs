@@ -239,6 +239,31 @@ test('a group is created, renamed and deleted, each verified; creation needs no 
   }
 });
 
+// r25-update-shapes: a rename sent as the fields it changes gets its updateMask compiled; a field the mask may not name is still refused.
+test('a plain PATCH renames a group with a compiled mask, and a plain field that cannot be updated is refused before any request', async () => {
+  const f = fixture();
+  try {
+    const renamed = ok(
+      await f.prepare(G + 'PATCH', {advertiserId: '123', inventorySourceGroupId: '501'}, {displayName: 'Plain rename'}),
+    );
+    assert.equal(renamed.data.request.query.updateMask, 'displayName');
+    ok(await f.execute(renamed, {}));
+    assert.equal(ok(await f.verify(renamed)).data.status, 'verified');
+    assert.equal(f.groups.get('501').displayName, 'Plain rename');
+    const before = f.writes(),
+      refused = await f.prepare(
+        G + 'PATCH',
+        {advertiserId: '123', inventorySourceGroupId: '501'},
+        {displayName: 'Again', inventorySourceGroupId: '9'},
+      );
+    assert.equal(refused.success, false);
+    assert.equal(refused.error.code, 'INVALID_DV360_INVENTORY_GROUP');
+    assert.equal(f.writes(), before);
+  } finally {
+    f.store.close();
+  }
+});
+
 test("sources are assigned and removed one by one and in bulk after reading every assignment and the advertiser's sources page by page, each verified", async () => {
   const f = fixture();
   try {
@@ -330,10 +355,12 @@ test('malformed requests are refused before any request', async () => {
       'INVALID_DV360_INVENTORY_GROUP',
     ],
     [
-      'patch without mask',
+      // r25-update-shapes: a body of fields without a mask is the plain form now (the mask is compiled from it), so what stays refused is an
+      // update that names no field at all.
+      'patch without mask or fields',
       G + 'PATCH',
       {advertiserId: '123', inventorySourceGroupId: '501'},
-      {displayName: 'X'},
+      {},
       'INVALID_DV360_INVENTORY_GROUP',
     ],
     [

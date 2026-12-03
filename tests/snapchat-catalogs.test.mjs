@@ -198,8 +198,51 @@ test('shapes are refused before any request: batches, other verticals, apps, par
       {name: 'X', vertical: 'COMMERCE', source: 'FEED'},
     ])
       assert.equal((await f.create(catalog)).success, false, JSON.stringify(catalog));
-    assert.equal((await f.update({id: 'cat-1', name: 'Renamed'})).success, false, 'partial update');
     assert.equal(f.calls.length, 0);
+  } finally {
+    f.store.close();
+  }
+});
+
+// r25-update-shapes: "The API expects the entire object" (Dynamic Product Ads): an update that names only what it changes is no longer refused, the
+// review puts the other attributes back from the catalog's live read, and says so.
+test('an update that names only the id and the name is prepared whole from the catalog’s live read, each restated attribute shown', async () => {
+  const f = fixture();
+  try {
+    const p = ok(await f.update({id: 'cat-1', name: 'Renamed'}));
+    const sent = p.data.request.body.catalogs[0];
+    assert.equal(sent.name, 'Renamed');
+    assert.equal(sent.vertical, 'COMMERCE');
+    assert.deepEqual(sent.event_sources.map(x => x.id).sort(), ['px-1', 'px-2']);
+    assert.equal(p.data.creative_impact.restated_unchanged.vertical, 'COMMERCE');
+    assert.deepEqual(p.data.creative_impact.changed.name.after, 'Renamed');
+    assert.equal(p.data.creative_impact.may_affect_serving, false);
+  } finally {
+    f.store.close();
+  }
+});
+
+// r25-update-shapes: EXECUTE sends the whole catalog prepare reviewed. An event source the catalog already holds is its own: a pixel of a sibling ad account
+// passes prepare (the caller named none) and must not fail execute, which sees the restated sources.
+test('a partial update of a catalog that holds a pixel of a sibling account is executed whole, and refused as STATE_CHANGED when the catalog changed since', async () => {
+  const f = fixture();
+  try {
+    f.catalogs.get('cat-1').event_sources = [
+      {id: 'px-1', type: 'PIXEL'},
+      {id: 'px-9', type: 'PIXEL'},
+    ];
+    const p = ok(await f.update({id: 'cat-1', name: 'Renamed'}));
+    ok(await f.execute(p));
+    const after = f.catalogs.get('cat-1');
+    assert.equal(after.name, 'Renamed');
+    assert.deepEqual(after.event_sources.map(x => x.id).sort(), ['px-1', 'px-9']);
+    assert.equal(ok(await f.verify(p)).data.status, 'verified');
+    const q = ok(await f.update({id: 'cat-1', name: 'Renamed again'}));
+    f.catalogs.get('cat-1').vertical = 'COMMERCE';
+    f.catalogs.get('cat-1').name = 'Changed by someone else';
+    const changed = await f.execute(q);
+    assert.equal(changed.error?.code, 'STATE_CHANGED', JSON.stringify(changed).slice(0, 400));
+    assert.equal(f.writes(), 1);
   } finally {
     f.store.close();
   }

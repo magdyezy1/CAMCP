@@ -394,6 +394,205 @@ test('Snapchat patch rejects immutable, complex-resource, indexed, missing, malf
   }
 });
 
+// r25-update-shapes (item 2): a plain object of fields is compiled into the JSON Patch list the review freezes and sends; where the live read shows a
+// field absent the operation is an `add`, where it holds the field a `replace`. Every rule of the native list still runs on the compiled one.
+const sentPatch = (f: ReturnType<typeof fixture>) =>
+  JSON.parse(String(f.calls.find(c => c.method === 'PATCH')!.body)) as JsonObject[];
+test('a plain object PATCH of an ad is frozen as replace and add operations from the live read, sent once and read back', async () => {
+  const f = fixture();
+  try {
+    delete f.rows['ads/ad1']!.end_time;
+    const p = await f.prepare(f.args('snapchat_ad_patch', {name: 'Reviewed name', end_time: '2027-06-01T00:00:00Z'}));
+    assert.equal(p.success, true, JSON.stringify(p).slice(0, 600));
+    assert.equal(f.stats.writes, 0);
+    const e = await f.execute(p);
+    assert.equal(e.success, true, JSON.stringify(e).slice(0, 600));
+    assert.deepEqual(sentPatch(f), [
+      {op: 'replace', path: '/name', value: 'Reviewed name'},
+      {op: 'add', path: '/end_time', value: '2027-06-01T00:00:00Z'},
+    ]);
+    assert.equal((await f.verify(p)).data.status, 'verified');
+    assert.equal(f.stats.writes, 1);
+  } finally {
+    f.store.close();
+  }
+});
+
+// r25-update-shapes item 1: the parent the records name is the path, so ownership reads the compiled path: an ad squad this login never listed is refused
+// before any request, whether it is typed in the path or only in the records.
+test('a field that appears between prepare and execute of a plain PATCH is refused as STATE_CHANGED, and nothing is sent', async () => {
+  const f = fixture();
+  try {
+    delete f.rows['ads/ad1']!.end_time;
+    const p = await f.prepare(f.args('snapchat_ad_patch', {end_time: '2027-06-01T00:00:00Z'}));
+    assert.equal(p.success, true, JSON.stringify(p).slice(0, 600));
+    f.rows['ads/ad1']!.end_time = '2027-03-01T00:00:00Z';
+    assertRefused(await f.execute(p), 'STATE_CHANGED', {writes: f.stats.writes});
+    assert.equal(f.stats.writes, 0);
+  } finally {
+    f.store.close();
+  }
+});
+
+test('a parent taken from the records is the path the ownership check reads', async () => {
+  const f = fixture();
+  try {
+    const create = (squad: string) =>
+      f.service.call(
+        'amcp_write',
+        {
+          action: 'prepare',
+          gateway,
+          arguments: {
+            action: 'snapchat_ad_create',
+            account_id: account,
+            connection_id: f.c.id,
+            payload: {
+              ads: [
+                {
+                  ad_squad_id: squad,
+                  name: 'New ad',
+                  creative_id: 'creative1',
+                  type: 'REMOTE_WEBPAGE',
+                  status: 'PAUSED',
+                },
+              ],
+            },
+          },
+        },
+        actor,
+      );
+    const refused = await create('unlisted-squad');
+    assertRefused(refused, 'RESOURCE_SCOPE_REQUIRED', {writes: f.stats.writes});
+    assert.equal(f.calls.length, 0);
+  } finally {
+    f.store.close();
+  }
+});
+
+// The same compiled path drives the paused-parent rule: an ACTIVE ad created under an ad squad that only the records name is read under that squad, found
+// serving, disclosed as serving at prepare, and asks for the spend confirmation at execute.
+test('a parent taken from the records drives the serving-parent rule at prepare and at execute', async () => {
+  const f = fixture();
+  try {
+    saveSpendPolicy(f.store, owner, {
+      scope: 'workspace',
+      confirmed: true,
+      policy: {
+        enforcement: 'block',
+        allow_activation: true,
+        max_budget_native: 0,
+        max_daily_increase_native: 0,
+        ask_mode: 'every_change',
+      },
+    });
+    f.rows['adsquads/squad1']!.status = 'ACTIVE';
+    f.rows['creatives/creative1'] = {id: 'creative1', ad_account_id: account, name: 'Creative', type: 'SNAP_AD'};
+    f.store.rememberResource(f.c, account, 'creatives/creative1');
+    const p = await f.service.call(
+      'amcp_write',
+      {
+        action: 'prepare',
+        gateway,
+        arguments: {
+          action: 'snapchat_ad_create',
+          account_id: account,
+          connection_id: f.c.id,
+          payload: {
+            ads: [{ad_squad_id: 'squad1', name: 'New ad', creative_id: 'creative1', type: 'SNAP_AD', status: 'ACTIVE'}],
+          },
+        },
+      },
+      actor,
+    );
+    assert.equal(p.success, true, JSON.stringify(p).slice(0, 700));
+    assert.equal(p.data.request.path, '/v1/adsquads/squad1/ads');
+    assert.equal(p.data.creative_impact.may_affect_serving, true);
+    // Read under the squad of the compiled path, which only the records named: its status is the one the rule judged.
+    assert.deepEqual(p.data.creative_impact.serving_parents, {
+      parent: 'ad squad',
+      parent_status: 'ACTIVE',
+      campaign_status: 'ACTIVE',
+    });
+    assertRefused(await f.execute(p, {spend_change_confirmed: false}), 'SPEND_CONFIRMATION_REQUIRED', {
+      writes: f.stats.writes,
+    });
+  } finally {
+    f.store.close();
+  }
+});
+
+test('a plain object PATCH of an account-level campaign is settled from the live read before it is frozen', async () => {
+  const f = fixture();
+  try {
+    delete f.rows['campaigns/campaign1']!.lifetime_spend_cap_micro;
+    const p = await f.prepare(
+      f.args('snapchat_campaign_patch', {name: 'Renamed', lifetime_spend_cap_micro: 900000000}),
+    );
+    assert.equal(p.success, true, JSON.stringify(p).slice(0, 600));
+    const shown = JSON.stringify(p.data);
+    assert.ok(shown.includes('"op":"replace","path":"/name"'), shown.slice(0, 1500));
+    assert.ok(shown.includes('"op":"add","path":"/lifetime_spend_cap_micro"'), shown.slice(0, 1500));
+    assert.equal(f.stats.writes, 0);
+  } finally {
+    f.store.close();
+  }
+});
+
+test('the native list that names an absent field with replace is still refused, and a plain object cannot say what a list could not', async () => {
+  const f = fixture();
+  try {
+    delete f.rows['ads/ad1']!.end_time;
+    const native = await f.prepare(
+      f.args('snapchat_ad_patch', [{op: 'replace', path: '/end_time', value: '2027-06-01T00:00:00Z'}]),
+    );
+    assertRefused(native, 'INVALID_SNAPCHAT_UPDATE', {writes: f.stats.writes});
+    for (const plain of [
+      {ad_squad_id: 'elsewhere'},
+      {id: 'new'},
+      {status: 'ENABLED'},
+      {name: 'bad\nname'},
+      {pixel_id: 'guessed'},
+    ]) {
+      const r = await f.prepare(f.args('snapchat_ad_patch', plain));
+      assertRefused(r, 'INVALID_SNAPCHAT_UPDATE', {writes: f.stats.writes});
+    }
+    assert.equal(f.stats.writes, 0);
+  } finally {
+    f.store.close();
+  }
+});
+
+test('a plain object keeps every approval and policy gate of the native list: rename asks nothing, a bid asks, ACTIVE is forbidden', async () => {
+  const f = fixture();
+  try {
+    saveSpendPolicy(f.store, owner, {
+      scope: 'workspace',
+      confirmed: true,
+      policy: {
+        enforcement: 'block',
+        allow_activation: false,
+        max_budget_native: 0,
+        max_daily_increase_native: 0,
+        ask_mode: 'every_change',
+      },
+    });
+    const rename = await f.prepare(f.args(undefined, {name: 'Reviewed name'}));
+    assert.equal(rename.success, true, JSON.stringify(rename));
+    assert.equal(rename.data.execute_requirements.spend_change_confirmed, false);
+    const bid = await f.prepare(f.args(undefined, {bid_micro: 2000000}));
+    assert.equal(bid.success, true, JSON.stringify(bid));
+    assertRefused(await f.execute(bid, {spend_change_confirmed: false}), 'SPEND_CONFIRMATION_REQUIRED', {
+      writes: f.stats.writes,
+    });
+    assert.equal((await f.execute(bid)).success, true);
+    assert.deepEqual(sentPatch(f), [{op: 'replace', path: '/bid_micro', value: 2000000}]);
+    assertRefused(await f.prepare(f.args(undefined, {status: 'ACTIVE'})), 'POLICY_ACTIVATION_FORBIDDEN');
+  } finally {
+    f.store.close();
+  }
+});
+
 test('Snapchat native patch test/add/remove semantics use the frozen baseline and preserve ordered tracking tags', async () => {
   const f = fixture();
   try {

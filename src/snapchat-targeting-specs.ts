@@ -1,6 +1,7 @@
 import {assertNoMethodOverride} from './write-common.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {stable} from './security.js';
+import {restateView} from './plain-update.js';
 import type {CompiledRequest, Connection, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 import {defineFamily, fail, readOf} from './family-kit.js';
@@ -72,10 +73,21 @@ export function assertSnapchatSpec(p: CompiledRequest): void {
     invalid('The body is {targeting_specs: [{id, type: "GEO", geos}]}.');
   if (b.targeting_specs.length !== 1) invalid('An ad squad has one targeting spec; send exactly one.');
   const s = b.targeting_specs[0];
-  if (!object(s) || Object.keys(s).sort().join() !== 'geos,id,type')
+  // r25-update-shapes: the spec's id and type are its identity, which the review puts back from the ad squad's live read when the update names only its
+  // geos (`snapchatSpecPrerequisites`); until then they may be left out, and after the fill (`readRestated`) the spec is checked whole. The geos are the
+  // change itself and are always named.
+  const partial = p.readRestated !== true;
+  if (
+    !object(s) ||
+    Object.keys(s).some(k => !['geos', 'id', 'type'].includes(k)) ||
+    !Object.hasOwn(s, 'geos') ||
+    (!partial && Object.keys(s).length !== 3)
+  )
     invalid('The targeting spec takes id, type and geos.');
-  if (typeof s.id !== 'string' || !specId.test(s.id)) invalid('id is the ID of the ad squad’s targeting spec.');
-  if (s.type !== 'GEO') invalid('type is GEO, the only type Snap documents for targeting specs.');
+  if (!(partial && s.id === undefined) && (typeof s.id !== 'string' || !specId.test(s.id)))
+    invalid('id is the ID of the ad squad’s targeting spec.');
+  if (!(partial && s.type === undefined) && s.type !== 'GEO')
+    invalid('type is GEO, the only type Snap documents for targeting specs.');
   if (!Array.isArray(s.geos) || !s.geos.length) invalid('geos lists at least one geo entry.');
   const total = (s.geos as unknown[]).reduce<number>((n, g, i) => n + geo(g, i), 0);
   if (total > maxCriteria)
@@ -252,6 +264,22 @@ export function snapchatSpecPrerequisites(p: CompiledRequest, states: unknown[])
         ' keeps its targeting in the ad squad itself (500 criteria or fewer), not in a targeting spec; change it with the ad squad.',
     );
   const current = specs[0]!;
+  // The identity the update leaves out is put back at the spec's own, verbatim (r25-update-shapes, the restate rule of r25-restate-verbatim), and the
+  // complete spec is checked with no stand-in: a spec whose read holds no identity is refused, never sent partial.
+  const named = spec(p);
+  p.readRestated = true;
+  p.body = {
+    ...(p.body as JsonObject),
+    targeting_specs: [
+      {
+        ...Object.fromEntries(
+          ['id', 'type'].filter(k => named[k] === undefined && current[k] != null).map(k => [k, current[k]]),
+        ),
+        ...named,
+      },
+    ],
+  };
+  assertSnapchatSpec(p);
   if (current.id !== spec(p).id)
     invalid(
       'The targeting spec of ad squad ' + squad(p) + ' is ' + String(current.id) + ', not ' + String(spec(p).id) + '.',
@@ -293,6 +321,10 @@ export function snapchatSpecImpact(p: CompiledRequest, state: unknown[]): JsonOb
         ? ' The ad squad is active, so delivery changes at once.'
         : ''),
     verification: 'Reads the targeting spec again and compares its locations in any order and case.',
+    // The spec's identity the update left out is the read's own (r25-update-shapes): shown, with its value, as restated.
+    ...(p.readRestated === true
+      ? restateView({id: spec(p).id, type: spec(p).type}, {id: before.id ?? null, type: before.type ?? null})
+      : {}),
     source,
   };
 }

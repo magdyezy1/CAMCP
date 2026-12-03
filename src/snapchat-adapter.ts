@@ -69,8 +69,42 @@ import type {MutationResponse} from './provider-adapter.js';
 // Wave 4c round 6 (w4c-arc6-catalog).
 import {snapchatCatalogIngestion} from './snapchat-catalog-ingestion.js';
 import {snapchatAdPreviews} from './snapchat-ad-previews.js';
+import {fieldsObject, jsonPatchOps, parentFromRecords} from './plain-update.js';
 
 const obj = (v: unknown): JsonObject => (v && typeof v === 'object' && !Array.isArray(v) ? (v as JsonObject) : {});
+/**
+ * The routes whose path names a parent that each record of the body also names (r25-update-shapes item 1, the Snapchat docs' request bodies):
+ * the route template, the body's list and the record field, which is also the name of the path value. The create and the replacement share each
+ * template. An organization's records are not here: its catalog and pixel routes already compare the path and the body (src/snapchat-catalogs.ts).
+ */
+const snapRecordParents: Record<string, {records: string; field: string; soft?: true}> = {
+  '/v1/campaigns/{campaign_id}/adsquads': {records: 'adsquads', field: 'campaign_id'},
+  '/v1/adsquads/{ad_squad_id}/ads': {records: 'ads', field: 'ad_squad_id'},
+  // A product set's records hold only name and filter (src/snapchat-product-sets.ts), so no product-set route is here; a feed's name its catalog.
+  '/v1/catalogs/{catalog_id}/product_feeds': {records: 'product_feeds', field: 'catalog_id'},
+  // The organization pixel rename (src/snapchat-pixel-names.ts): its records carry organization_id. Filled only when the path leaves it out; a clash
+  // keeps that family's own refusal (`soft`).
+  '/v1/organizations/{organization_id}/pixels': {records: 'pixels', field: 'organization_id', soft: true},
+};
+/**
+ * A PATCH sent as a plain object of fields is a JSON Patch list that replaces each top-level field (r25-update-shapes item 2); where the review's
+ * read shows a field absent it becomes an `add` there (src/snapchat-write-impact.ts, src/snapchat-nested-updates.ts). Every route's PATCH takes
+ * only a JSON Patch list, so a plain object was refused before and nothing a list could not say is accepted now.
+ */
+function snapchatPlainUpdate(plan: CompiledRequest): CompiledRequest | undefined {
+  const fields = plan.method === 'PATCH' ? fieldsObject(plan.body) : undefined;
+  return fields
+    ? {
+        ...plan,
+        body: jsonPatchOps(fields),
+        plainFields: true,
+        warnings: [
+          ...plan.warnings,
+          'Plain fields sent as a JSON Patch: each named field is replaced whole, a nested object included.',
+        ],
+      }
+    : undefined;
+}
 /** The list read that establishes ownership of each scoped entity kind. */
 const kindLists: Record<string, string> = {
   campaigns: 'snapchat_campaign_list',
@@ -426,10 +460,18 @@ export const snapchatHooks: ProviderHooks = Object.freeze({
   // Wave 4c (transport and catalog): its targeting insight and forecast POSTs are planned as reviewed reads.
   compile: Object.freeze({
     afterJob: snapchatPlanningPlan,
+    plainUpdate: snapchatPlainUpdate,
     // A catalog write that names no organization is made in the ad account's own (r25-auto-meta-snap, owner 2026-12-01): the compile cannot
     // read the account, so the path holds a name for it that the review replaces with the organization the account read returns, before the
     // review is fingerprinted (src/snapchat-catalogs.ts); a write that names its organization is as it was.
-    pathValues(values: JsonObject, _route: string, action: string) {
+    pathValues(values: JsonObject, route: string, action: string) {
+      // A parent the route names in its path that every record also names is taken from the records (r25-update-shapes item 1): the compiled path,
+      // not the records, is what the ownership and paused-parent checks read, and a disagreement is refused.
+      const parent = snapRecordParents[route];
+      if (parent) {
+        const id = parentFromRecords(values[parent.records], parent.field, values[parent.field], !parent.soft);
+        if (id !== undefined) values[parent.field] = id;
+      }
       if (
         snapCatalogWriteActions.includes(action) &&
         (values.organization_id === undefined || values.organization_id === null || values.organization_id === '')

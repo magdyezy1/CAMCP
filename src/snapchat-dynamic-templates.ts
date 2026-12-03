@@ -1,5 +1,6 @@
 import type {ReviewedFamily} from './reviewed-family.js';
 import {stable} from './security.js';
+import {restateView} from './plain-update.js';
 import type {CompiledRequest, Connection, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 import {defineFamily, fail, stateReadOf} from './family-kit.js';
@@ -170,7 +171,8 @@ export function assertSnapTemplate(p: CompiledRequest): void {
   )
     invalid('Send {dynamic_templates: [...]} with 1–' + maxItems + ' templates.');
   const names = new Set<string>(),
-    ids = new Set<string>();
+    ids = new Set<string>(),
+    partial = kind === 'update' && p.readRestated !== true;
   (b.dynamic_templates as unknown[]).forEach((t, i) => {
     const at = 'dynamic_templates[' + i + ']',
       allowed = kind === 'update' ? ['id', ...fields] : fields;
@@ -181,19 +183,28 @@ export function assertSnapTemplate(p: CompiledRequest): void {
       if (ids.has(t.id)) invalid('Each template appears once per request.');
       ids.add(t.id);
     }
-    if (t.ad_account_id !== p.accountId) invalid(at + '.ad_account_id is the selected ad account.');
-    if (!text(t.name, 1, 375))
-      invalid(at + '.name has 1–375 characters without surrounding spaces or control characters.');
-    if (names.has(t.name.toLowerCase())) invalid('Each template name appears once per request.');
-    names.add(t.name.toLowerCase());
-    if (t.ios_url !== renderUrl || t.android_url !== renderUrl)
+    // r25-update-shapes: an update names the whole template, so the review puts each attribute a record leaves out back from the template's live read
+    // (`snapTemplatePrerequisites`) and checks the complete request again (`readRestated`). Until then an attribute a record leaves out is not checked, and
+    // after the fill every record is checked whole.
+    const left = (k: string) => partial && t[k] === undefined;
+    if (t.ad_account_id !== p.accountId && !left('ad_account_id'))
+      invalid(at + '.ad_account_id is the selected ad account.');
+    if (!left('name')) {
+      if (!text(t.name, 1, 375))
+        invalid(at + '.name has 1–375 characters without surrounding spaces or control characters.');
+      if (names.has(t.name.toLowerCase())) invalid('Each template name appears once per request.');
+      names.add(t.name.toLowerCase());
+    }
+    if ((t.ios_url !== renderUrl && !left('ios_url')) || (t.android_url !== renderUrl && !left('android_url')))
       invalid(at + ": ios_url and android_url are the guide's template renderer, " + renderUrl + '.');
-    if (!layouts.includes(t.layout as string)) invalid(at + '.layout is one of ' + layouts.join(', ') + '.');
+    if (!layouts.includes(t.layout as string) && !left('layout'))
+      invalid(at + '.layout is one of ' + layouts.join(', ') + '.');
     if (
-      !Array.isArray(t.text_fields) ||
-      t.text_fields.length < 1 ||
-      t.text_fields.length > 2 ||
-      t.text_fields.some((f: unknown) => typeof f !== 'string' || !textFields.includes(f))
+      !left('text_fields') &&
+      (!Array.isArray(t.text_fields) ||
+        t.text_fields.length < 1 ||
+        t.text_fields.length > 2 ||
+        t.text_fields.some((f: unknown) => typeof f !== 'string' || !textFields.includes(f)))
     )
       invalid(at + '.text_fields lists one or two catalog text fields such as title and price.');
     if (t.background_color !== undefined && !hex(t.background_color))
@@ -355,7 +366,21 @@ export function snapTemplatePrerequisites(p: CompiledRequest, states: unknown[])
   if (!object(s) || !object(s.templates)) unverified('Missing verified dynamic template state.');
   const templates = s.templates as JsonObject,
     present = Object.values(templates).filter((t): t is JsonObject => object(t) && t.present === true);
-  for (const id of media(p)) {
+  // An overlay image the template already holds is restated, not chosen (the review S2-A): prepare judged the caller's own overlays before the fill, and
+  // execute sees the filled request, so both skip the images each updated template holds now (they are the template's own, and unchanged by this write).
+  const held = new Set(
+    kind === 'update'
+      ? rows(p).flatMap(t => {
+          const current = templates['t' + t.id];
+          return object(current) && Array.isArray(current.overlay_specs)
+            ? (current.overlay_specs as unknown[]).flatMap(o =>
+                object(o) && o.media_id !== undefined ? [String(o.media_id)] : [],
+              )
+            : [];
+        })
+      : [],
+  );
+  for (const id of media(p).filter(m => !held.has(m))) {
     const m = object(s.media) ? (s.media as JsonObject)['m' + id] : undefined;
     if (!object(m) || m.present !== true)
       fail('STATE_NOT_FOUND', 'Media ' + id + ' is not media of the selected ad account.', {media_id: id});
@@ -363,6 +388,31 @@ export function snapTemplatePrerequisites(p: CompiledRequest, states: unknown[])
       invalid('Media ' + id + ' is ' + String(m.type) + '; overlays use IMAGE media.');
     if (m.media_status !== null && m.media_status !== undefined && String(m.media_status).toUpperCase() !== 'READY')
       invalid('Media ' + id + ' is ' + String(m.media_status) + '; overlays need READY media.');
+  }
+  // The whole template is sent: what a record leaves out is put back at the value of the template's live read, verbatim (r25-update-shapes, the restate
+  // rule of r25-restate-verbatim), and every record is checked whole with no stand-in. A template the read cannot complete is refused, never sent
+  // partial; one the read does not find is refused below. Overlay media are the template's own, so they need no media read of the account's.
+  if (
+    kind === 'update' &&
+    rows(p).every(t => object(templates['t' + t.id]) && (templates['t' + t.id] as JsonObject).present === true)
+  ) {
+    p.readRestated = true;
+    p.body = {
+      ...(p.body as JsonObject),
+      dynamic_templates: rows(p).map(t => {
+        const before = templates['t' + t.id] as JsonObject;
+        return {
+          ...Object.fromEntries(
+            fields
+              .filter(k => k !== 'ad_account_id' && t[k] === undefined && before[k] != null)
+              .map(k => [k, before[k]]),
+          ),
+          ad_account_id: p.accountId,
+          ...t,
+        };
+      }),
+    };
+    assertSnapTemplate(p);
   }
   const renamed = new Map(
     rows(p)
@@ -402,7 +452,19 @@ export function snapTemplateImpact(p: CompiledRequest, state: unknown[]): JsonOb
     operation: kind,
     ...(kind === 'create'
       ? {creating: rows(p).map(view)}
-      : {updating: rows(p).map(t => ({before: templates['t' + t.id] ?? null, after: view(t)})), used_by: usage}),
+      : {
+          updating: rows(p).map(t => ({before: templates['t' + t.id] ?? null, after: view(t)})),
+          used_by: usage,
+          // What the approver sees of an update the review filled: each attribute `restated_unchanged` (with its value) or `changed` (r25-update-shapes).
+          ...(p.readRestated === true
+            ? {
+                restated: rows(p).map(t => ({
+                  id: String(t.id),
+                  ...restateView(view(t), object(templates['t' + t.id]) ? (templates['t' + t.id] as JsonObject) : {}),
+                })),
+              }
+            : {}),
+        }),
     may_affect_serving: usage.some(u => (u.creatives as unknown[]).length > 0),
     effect:
       kind === 'create'

@@ -31,6 +31,7 @@ import {deepFrozen} from './frozen-facts.js';
 import {dv360ConditionalPrograms} from './dv360-conditional-programs.js';
 import {noPreviewRoute} from './ad-preview-kit.js';
 import {usageNotExposed} from './provider-usage.js';
+import {fieldsObject, maskPaths} from './plain-update.js';
 
 /** The ID field of each DV360 resource a state read names. */
 const stateIds: Record<string, string> = {
@@ -72,6 +73,24 @@ function advertiserIdAsString(draft: CompileDraft): undefined {
  * number is the string; the targeting search is planned as a reviewed read before the report job's controls.
  */
 const dv360Compile: CompileHooks = Object.freeze({
+  // A PATCH sent as the fields it changes names them in its updateMask, one path per leaf so that a nested object never clears its siblings
+  // (r25-update-shapes); an updateMask the caller named is never replaced.
+  plainUpdate(plan: CompiledRequest) {
+    const given = plan.method === 'PATCH' && plan.query.updateMask === undefined ? fieldsObject(plan.body) : undefined,
+      // The identity the caller left in the body (the advertiser, the resource name) is the route's, not a field to change.
+      fields =
+        given && Object.fromEntries(Object.entries(given).filter(([k]) => !['name', 'advertiserId'].includes(k)));
+    return fields && Object.keys(fields).length
+      ? {
+          ...plan,
+          query: {...plan.query, updateMask: maskPaths(fields, true).join(',')},
+          warnings: [
+            ...plan.warnings,
+            'Plain fields sent with an update mask of leaf paths: only the named leaves change, never their siblings.',
+          ],
+        }
+      : undefined;
+  },
   resourceAction: (registry: Registry, input: JsonObject) =>
     registry.data.supplemental.find(a => a.raw.resource === input.resource && a.raw.rpc === input.method),
   queryParameters: true as const,

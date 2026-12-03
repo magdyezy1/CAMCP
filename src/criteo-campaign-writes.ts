@@ -8,6 +8,7 @@ import type {Store} from './store.js';
 import type {CompiledRequest, Connection, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 import {criteoPrefix, criteoRoute} from './criteo-version.js';
+import {restateView} from './plain-update.js';
 
 type Send = (plan: CompiledRequest) => Promise<TransportResult>;
 const gateway = 'criteo_native_action',
@@ -69,10 +70,32 @@ export function criteoCampaignKind(p: CompiledRequest): 'create' | 'update' | un
   )
     return 'update';
 }
-function validateAttributes(a: JsonObject) {
-  if (criteoCampaignFields.some(f => !Object.hasOwn(a, f)))
+/**
+ * What stands in for a field a PUT leaves out while the request is checked before the review's live read (r25-update-shapes). Criteo's PUT replaces the
+ * record and treats an omitted field as null (https://developers.criteo.com/retail-media/docs/campaigns-endpoints, read 2026-12-03), so the review puts each
+ * left-out field back at the value its live read returned (`restateCriteoCampaign`) and then checks the complete request again with no stand-in.
+ * Each stand-in is valid for every rule and extreme enough that it never decides a rule between two fields the caller did name.
+ */
+const standIn: JsonObject = {
+  name: 'x',
+  budget: 1,
+  dailyPacing: 1,
+  monthlyPacing: 1,
+  isAutoDailyPacing: false,
+  startDate: '1970-01-01T00:00:00Z',
+  endDate: '2999-12-31T00:00:00Z',
+  clickAttributionWindow: '30D',
+  viewAttributionWindow: 'none',
+  clickAttributionScope: 'sameSku',
+  viewAttributionScope: 'sameSku',
+  companyName: null,
+  onBehalfCompanyName: null,
+};
+function validateAttributes(a: JsonObject, partial = false) {
+  if (partial) a = {...standIn, ...a};
+  else if (criteoCampaignFields.some(f => !Object.hasOwn(a, f)))
     fail(
-      'Explicitly include every writable campaign field. Criteo PUT can clear omitted limits; copy the current configuration before editing.',
+      'The campaign PUT is not complete: every writable campaign field must be in it, because Criteo treats an omitted field as null. AMCP fills them from the live read, and this one did not return them all.',
     );
   if (
     !text(a.name, 255) ||
@@ -120,7 +143,10 @@ export function assertCriteoCampaign(p: CompiledRequest) {
   )
     fail('The native wrapper identity must match the exact campaign/account path.');
   only(d.attributes, [...criteoCampaignFields, ...(kind === 'create' ? ['type', 'drawableBalanceIds'] : [])]);
-  validateAttributes(d.attributes);
+  // An update may leave fields out: the review restates them from its live read before the request is sent (below).
+  // A stand-in stands for a left-out field only before the review has filled the request from its read (`readRestated`): the request that is
+  // sent is always checked complete, with the full list of writable fields required.
+  validateAttributes(d.attributes, kind === 'update' && p.readRestated !== true);
   if (kind === 'create' && (d.attributes.type !== 'auction' || !ids(d.attributes.drawableBalanceIds)))
     fail('Creation requires type=auction and an explicit set of up to 50 drawable balance IDs from this account.');
 }
@@ -305,6 +331,8 @@ function campaign(row: JsonObject, account: string): JsonObject {
     incomplete('An unknown campaign configuration field requires contract review.');
   return {
     id: row.id,
+    // The two timestamps as Criteo wrote them, for a PUT that restates them verbatim (`restateCriteoCampaign`); the attributes hold them as instants.
+    wire: {startDate: a.startDate, endDate: a.endDate},
     attributes: {
       ...canonicalAttributes(a),
       accountId: account,
@@ -484,6 +512,33 @@ export async function readCriteoCampaignState(p: CompiledRequest, send: Send, ta
     incomplete('Campaign configuration or dependencies changed during preparation.');
   return [normalizeReviewState(before, criteoReviewVolatile)];
 }
+/**
+ * A PUT with the fields of the live read it left out put back (r25-update-shapes; owner 2026-12-02, "do not fix just the issue"): Criteo treats an
+ * omitted field of a PUT as null (https://developers.criteo.com/retail-media/docs/campaigns-endpoints, read 2026-12-03), so the one that is sent holds every
+ * writable field. A field the read does not return is never invented (the read itself is refused unless it returns them all, `campaign`). Every value is
+ * the read's own, the two timestamps as Criteo wrote them (`wire`). The complete request is then checked with no stand-in, and what the caller named
+ * stays as sent.
+ */
+export function restateCriteoCampaign(p: CompiledRequest, state: unknown[]): void {
+  if (criteoCampaignKind(p) !== 'update') return;
+  const read = (state[0] as JsonObject | undefined)?.campaign,
+    held =
+      object(read) && object(read.attributes)
+        ? {...read.attributes, ...(object(read.wire) ? read.wire : {})}
+        : undefined,
+    given = attributes(p);
+  if (!held) return incomplete('The live read of the campaign is required to complete its PUT.');
+  if (criteoCampaignFields.every(f => Object.hasOwn(given, f))) return;
+  const filled = {
+    ...Object.fromEntries(
+      criteoCampaignFields.filter(f => held[f] !== undefined && !Object.hasOwn(given, f)).map(f => [f, held[f]]),
+    ),
+    ...given,
+  };
+  p.body = {...(p.body as JsonObject), data: {...(p.body as JsonObject).data, attributes: filled}};
+  p.readRestated = true;
+  assertCriteoCampaign(p);
+}
 export function criteoCampaignOutcome(p: CompiledRequest, r: TransportResult): boolean {
   try {
     const d = r.data;
@@ -609,15 +664,27 @@ export const criteoCampaignFamily: ReviewedFamily = defineFamily({
   scope: (c, write) => assertCriteoCampaignScopes(c, write),
   authorize: (plan, connection, account, store) => authorizeCriteoCampaign(plan, connection, store, account),
   snapshots: criteoCampaignSnapshots,
-  state: (plan, readers) =>
-    readCriteoCampaignState(
+  state: async (plan, readers) => {
+    const state = await readCriteoCampaignState(
       plan,
       readers.guarded(
         'Campaign prerequisites must remain read-only.',
         readers.sameLogin('The selected login changed during campaign preparation. Prepare again.'),
       ).read,
-    ),
-  impact: () => criteoCampaignImpact,
+    );
+    restateCriteoCampaign(plan, state);
+    return state;
+  },
+  impact: (plan, state) => {
+    if (!plan.readRestated) return criteoCampaignImpact;
+    // Each field of the sent PUT: `restated_unchanged` with its value when it equals the read (dates compared as instants), else `changed`.
+    const sent = attributes(plan),
+      held = ((state as unknown[])[0] as JsonObject | undefined)?.campaign?.attributes;
+    return {
+      ...criteoCampaignImpact,
+      ...restateView(sent, object(held) ? held : {}, canonicalAttributes(sent)),
+    };
+  },
   outcome: criteoCampaignOutcome,
   verify: async (plan, v) => {
     const verified = await verifyCriteoCampaign(

@@ -7,14 +7,42 @@ import {criteoPrefix, criteoRoute} from './criteo-version.js';
 // Wave 4c round 6 (w4c-arc6-versions): the version it sends and its guides.
 import {criteoApiVersion, criteoDocs} from './criteo-version.js';
 import {noPreviewRoute} from './ad-preview-kit.js';
+import {fieldsObject} from './plain-update.js';
 
 /**
  * Wave 4c (transport and catalog): Criteo's part of the delegated compiler (src/delegated-native.ts). The bodies of its
  * routes with documented responses are checked against the pinned campaign schemas.
  */
 const criteoDelegated: DelegatedHooks = Object.freeze({
+  // A campaign update sent as the fields it changes is the native `{data: {id, type, attributes}}` body (r25-update-shapes); the review then puts the
+  // fields it left out back from the live read (src/criteo-campaign-writes.ts). A body that holds `data` is the caller's own.
+  // The auction and preferred line-item PUTs take `{data: {attributes}}` the same way; their reviews restate what the body leaves out
+  // (src/criteo-auction-line-items.ts, src/criteo-preferred-line-items.ts). The other PUTs and PATCHes of Criteo send a whole list or have no
+  // reviewed contract, so they have no plain form (see the report).
+  plainUpdate(route: VendorRoute, body: JsonObject, given: JsonObject) {
+    if (!fieldsObject(body) || Object.hasOwn(body, 'data')) return undefined;
+    const id = given.campaignId ?? given.campaign_id,
+      note =
+        'Plain fields sent as the record’s attributes: each named field is replaced whole, and the review restates every other writable field from the live read.';
+    if (route.operation === 'criteo_campaign_ops' && route.action === 'UPDATE_CAMPAIGN_BY_CAMPAIGN_ID')
+      return typeof id === 'string' || typeof id === 'number'
+        ? {body: {data: {id: String(id), type: 'Campaign', attributes: body}}, note}
+        : undefined;
+    return route.operation === 'criteo_line_item_ops' &&
+      ['UPDATE_AUCTION_LINE_ITEM', 'UPDATE_PREFERRED_LINE_ITEM_BY_LINE_ITEM_ID'].includes(route.action)
+      ? {body: {data: {attributes: body}}, note}
+      : undefined;
+  },
   bodySchema: Object.freeze({
     applies: (route: VendorRoute) => !!route.responseSchemas,
+    // The campaign and line-item PUTs may name only what they change: the review restates the rest from its live read and checks the complete record, with
+    // no stand-in, before it is sent (src/criteo-campaign-writes.ts, src/criteo-auction-line-items.ts, src/criteo-preferred-line-items.ts).
+    relaxRequired: (route: VendorRoute) =>
+      ({
+        UPDATE_CAMPAIGN_BY_CAMPAIGN_ID: ['EditableCampaignAttributesV202301'],
+        UPDATE_AUCTION_LINE_ITEM: ['SponsoredProductsLineItemUpdateRequestModel'],
+        UPDATE_PREFERRED_LINE_ITEM_BY_LINE_ITEM_ID: ['PreferredLineItemUpdateModelV2'],
+      })[route.action] ?? [],
     refusal: 'Request body does not satisfy the pinned Criteo campaign schema.',
   }),
 });

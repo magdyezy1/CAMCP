@@ -561,6 +561,11 @@ export class DelegatedNativeCompiler {
     if (!path.startsWith('/') || path.startsWith('//') || /[\r\n\\]/.test(path))
       throw new MirrorError('INVALID_PATH', 'Generated vendor path is invalid.');
     const query: JsonObject = {};
+    // A plain object of fields is the route's native update form from here on (r25-update-shapes); what the caller named is never replaced.
+    const plain = route.readOnly
+      ? undefined
+      : hooks?.plainUpdate?.(route, body, {...args, ...params, ...explicit, ...queryInput});
+    if (plain?.body) body = plain.body;
     for (const [key, schema] of Object.entries(route.parameters).filter(([, s]) => s.location === 'query')) {
       if (forbiddenQuery.has(key)) {
         if (singleValue(key, [args, params, queryInput]) !== undefined)
@@ -574,7 +579,7 @@ export class DelegatedNativeCompiler {
       }
       const value = singleValue(
         key,
-        [args, params, queryInput, hooks?.queryBody && !bodyAllowed ? body : {}],
+        [args, params, queryInput, hooks?.queryBody && !bodyAllowed ? body : {}, plain?.query ?? {}],
         aliases(key),
       );
       // A query parameter the provider's documentation requires although the snapshot does not mark it (Business
@@ -625,9 +630,24 @@ export class DelegatedNativeCompiler {
       const key = this.key(gateway, operation, action);
       let validator = this.validators.get(key);
       if (!validator) {
+        // A schema whose fields a PUT may leave out because the review restates them from its live read (r25-update-shapes) is checked without its
+        // `required` lists named by the provider; every type and enum of what is named stays, and the provider's family checks the complete request.
+        const relax = bodySchema.relaxRequired?.(route) ?? [],
+          components = this.data.schemaComponents?.[route.sourceFile];
         validator = this.ajv.compile({
           ...route.requestSchema,
-          components: this.data.schemaComponents?.[route.sourceFile],
+          components:
+            relax.length && components?.schemas
+              ? {
+                  ...components,
+                  schemas: {
+                    ...components.schemas,
+                    ...Object.fromEntries(
+                      relax.map(name => [name, {...components.schemas[name], required: undefined}]),
+                    ),
+                  },
+                }
+              : components,
         });
         this.validators.set(key, validator);
       }
@@ -656,6 +676,8 @@ export class DelegatedNativeCompiler {
           route.vendorMethod +
           '. AMCP compiler and response-envelope parity are not asserted.',
         'Credential account bindings and ownership of globally addressed resources must be checked before execution.',
+        // What a plain object of fields means in this provider's native form (r25-update-shapes), told at approval time.
+        ...(plain?.note ? [plain.note] : []),
       ],
     };
   }

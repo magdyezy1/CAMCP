@@ -20,13 +20,67 @@ import {placeActionSafe} from './google-place-action-links.js';
 import {assertBusinessAccessPolicy} from './google-business-access.js';
 import {extendGoogleBusinessTool} from './google-business-extensions.js';
 import {usageNotExposed} from './provider-usage.js';
+import {fieldsObject, maskPaths} from './plain-update.js';
+import type {VendorRoute} from './delegated-native.js';
 
+/** The PATCH families whose updateMask names top-level fields, each replaced whole (r25-update-shapes). */
+const businessTopLevelMasks = [
+  'gmb_location_ops/PATCH_LOCATION',
+  'gmb_account_ops/PATCH_ACCOUNT',
+  'gmb_account_ops/PATCH_ACCOUNT_ADMIN',
+  'gmb_account_ops/PATCH_LOCATION_ADMIN',
+  'gmb_notification_ops/UPDATE_NOTIFICATION_SETTING',
+  'gmb_engagement_ops/PATCH_PLACE_ACTION_LINK',
+];
+const givenMask = (given: JsonObject, name: string) =>
+  Object.keys(given).some(k => k.replaceAll('_', '').toLowerCase() === name);
 /**
  * Wave 4c (transport and catalog): Business Profile's part of the delegated compiler (src/delegated-native.ts). Its
  * location and lodging reads need an explicit read mask; a request inside the account may be scoped by a location,
  * and the place-action type metadata by exactly one account or one location, the location given as its filter.
  */
 const businessDelegated: DelegatedHooks = Object.freeze({
+  // An edit sent as the fields it changes names them in its updateMask, "a comma-separated list of fully qualified names of fields"
+  // (https://developers.google.com/my-business/reference/businessinformation/rest/v1/locations/patch, read 2026-12-03; r25-update-shapes). The
+  // lodging contract names dotted leaf paths (src/google-business-lodging.ts); every other PATCH of its families names top-level fields, each replaced whole
+  // (location edits, account rename, admin role, notification settings, place action links). A mask the caller named is never replaced. The attribute
+  // update takes an `attributeMask` of attribute names, not a field mask, so it is not here.
+  plainUpdate(route: VendorRoute, body: JsonObject, given: JsonObject) {
+    const kind = route.operation + '/' + route.action,
+      deep = kind === 'gmb_lodging_ops/UPDATE_LODGING';
+    // The attribute update takes an `attributeMask` of attribute names, "Attribute name of attributes that you'd like to update"; attributes in the body
+    // but not in the mask are ignored, and one in the mask without an entry is deleted
+    // (https://developers.google.com/my-business/reference/businessinformation/rest/v1/locations/updateAttributes, read 2026-12-03). The mask built from the
+    // body names exactly the attributes it sends, so it deletes none; a deletion needs the caller's own mask.
+    if (kind === 'gmb_location_ops/UPDATE_LOCATION_ATTRIBUTES') {
+      const names = Array.isArray(body.attributes) ? body.attributes.map((a: JsonObject) => a?.name) : [];
+      return route.method === 'PATCH' &&
+        !givenMask(given, 'attributemask') &&
+        names.length &&
+        names.every((n: unknown) => typeof n === 'string' && /^attributes\/[A-Za-z0-9_.-]+$/.test(n))
+        ? {
+            query: {attributeMask: names.join(',')},
+            note: 'Plain attributes sent with an attributeMask naming exactly those attributes: each is replaced whole, and none is deleted.',
+          }
+        : undefined;
+    }
+    if (
+      route.method !== 'PATCH' ||
+      !(deep || businessTopLevelMasks.includes(kind)) ||
+      givenMask(given, 'updatemask') ||
+      !fieldsObject(body)
+    )
+      return undefined;
+    const fields = Object.fromEntries(Object.entries(body).filter(([k]) => k !== 'name'));
+    return Object.keys(fields).length
+      ? {
+          query: {updateMask: maskPaths(fields, deep).join(',')},
+          note: deep
+            ? 'Plain fields sent with an update mask of leaf paths: only the named leaves change, never their siblings.'
+            : 'Plain fields sent with a top-level update mask: each named field is replaced whole, a nested object included.',
+        }
+      : undefined;
+  },
   // These discovery query descriptions and current provider docs require an explicit field selection.
   // Discovery omits the required flag; do not default to all fields or change other routes.
   requiredQuery(operation: string, action: string, key: string) {

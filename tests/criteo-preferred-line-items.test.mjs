@@ -389,6 +389,28 @@ test('a PUT that names only what it changes is restated from the read: the reque
   }
 });
 
+// r25-update-shapes: EXECUTE sends the whole record prepare reviewed, and refuses as STATE_CHANGED when the line item changed since.
+test('a partial preferred line item update is executed whole, and refused as STATE_CHANGED when the line item changed since', async () => {
+  const f = fixture();
+  try {
+    await f.discover('campaign', '458');
+    await f.discover('line', '7001');
+    const p = ok(await f.update('7001', {name: 'Renamed takeover'}));
+    ok(await f.execute(p, {spend_change_confirmed: true}));
+    const sent = f.lines.get('7001');
+    assert.equal(sent.name, 'Renamed takeover');
+    assert.equal(sent.budget, 5000);
+    assert.deepEqual(sent.capping, {type: 'day', count: 3});
+    const q = ok(await f.update('7001', {name: 'Renamed again'}));
+    f.lines.get('7001').budget = 6000;
+    const changed = await f.execute(q, {spend_change_confirmed: true});
+    assert.equal(changed.error?.code, 'STATE_CHANGED', JSON.stringify(changed).slice(0, 400));
+    assert.equal(f.writes(), 1);
+  } finally {
+    f.store.close();
+  }
+});
+
 test('review S2-3: an ended preferred line item is never put back as active; the caller names the status, and a bad record is refused whatever was left out', async () => {
   const f = fixture();
   try {

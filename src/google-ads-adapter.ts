@@ -16,6 +16,7 @@ import {googleAdsReviewVolatile} from './google-review-volatile.js';
 import type {Registry} from './catalog.js';
 import type {TransportResult} from './transport.js';
 import {MirrorError} from './errors.js';
+import {maskPaths} from './plain-update.js';
 // The write-shape and state refusals keep the write stages' own helpers (src/write-common.ts), and the verification
 // reads the workspace's (src/workspace-core.ts).
 import {fail, object, snake} from './write-common.js';
@@ -713,7 +714,56 @@ function googleResultFields(draft: CompileDraft, input: JsonObject): JsonObject 
     },
   };
 }
+/**
+ * A mutate operation that updates a resource without an update mask names the fields of its `update` in the mask, one path per leaf so that a nested
+ * object never clears its siblings (r25-update-shapes); the resource name stays out. A mask the caller wrote, in either spelling, is never replaced, and an
+ * operation that updates nothing but the resource name is left as sent for Google's own rules.
+ */
+function googleMaskedUpdates(plan: CompiledRequest): CompiledRequest | undefined {
+  if (!/:mutate$/.test(plan.path) || plan.method !== 'POST') return undefined;
+  const body = plain(plan.body);
+  let changed = false;
+  // `snakeMask`: the operation sits under a snake-case key (`campaign_operation`), so its mask is `update_mask`, as the atomic builds read it.
+  const fill = (op: unknown, snakeMask = false): unknown => {
+    const operation = plain(op),
+      update = plain(operation.update);
+    if (!Object.keys(update).length || operation.updateMask !== undefined || operation.update_mask !== undefined)
+      return op;
+    const fields = Object.fromEntries(
+      Object.entries(update).filter(([k]) => !['resourceName', 'resource_name'].includes(k)),
+    );
+    if (!Object.keys(fields).length) return op;
+    changed = true;
+    return {...operation, [snakeMask ? 'update_mask' : 'updateMask']: maskPaths(fields, true, true).join(',')};
+  };
+  const next: JsonObject = {...body};
+  // The plural `operations` of most services, the singular `operation` of the customer, user access and client link services, and the
+  // `mutateOperations` of googleAds:mutate, each of which holds one `<resource>Operation` (or `<resource>_operation`).
+  if (Array.isArray(body.operations)) next.operations = body.operations.map(op => fill(op));
+  if (body.operation && typeof body.operation === 'object' && !Array.isArray(body.operation))
+    next.operation = fill(body.operation);
+  if (Array.isArray(body.mutateOperations))
+    next.mutateOperations = body.mutateOperations.map(mutation =>
+      Object.fromEntries(
+        Object.entries(plain(mutation)).map(([key, op]) => [
+          key,
+          /operation$/i.test(key) ? fill(op, key.includes('_')) : op,
+        ]),
+      ),
+    );
+  return changed
+    ? {
+        ...plan,
+        body: next,
+        warnings: [
+          ...plan.warnings,
+          'Plain fields sent with an update mask of leaf paths: only the named leaves change, never their siblings.',
+        ],
+      }
+    : undefined;
+}
 const googleAdsCompile: CompileHooks = Object.freeze({
+  plainUpdate: googleMaskedUpdates,
   legacy: adaptGoogleLegacy,
   accountValues(values: JsonObject, accountId: string) {
     values.customer_id = accountId.replaceAll('-', '');

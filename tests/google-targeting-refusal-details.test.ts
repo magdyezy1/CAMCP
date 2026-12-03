@@ -161,9 +161,10 @@ const refusals: [string, string, JsonObject, string, string, Allowed?][] = [
     'operations[1].create.user_list.user_list',
   ],
   [
-    'an update without a mask',
+    // r25-update-shapes: an update that names fields gets its mask compiled from them; one that names none still has no mask.
+    'an update without a mask or a field',
     'adGroupCriteria',
-    {update: {resourceName: criterion, cpcBidMicros: '5'}},
+    {update: {resourceName: criterion}},
     'Updates require update_mask.',
     'operations[1].update_mask',
   ],

@@ -16,6 +16,7 @@ import {readRole} from './review-state-core.js';
 import type {Store} from './store.js';
 import type {TransportResult} from './transport.js';
 import {MirrorError} from './errors.js';
+import {fieldsObject} from './plain-update.js';
 // The write-shape and state refusals keep the write stages' own helper (src/write-common.ts).
 import {fail} from './write-common.js';
 import {linkedinPlanningAccount, linkedinPlanningPlan, linkedinPlanningRoute} from './linkedin-planning-reads.js';
@@ -258,6 +259,55 @@ function linkedinVerification(
 }
 
 /**
+ * Every LinkedIn family whose update is a Rest.li PARTIAL_UPDATE of one entity (POST /rest/{collection}/{id}, `{patch: {$set}}`): an ad account and the
+ * campaign groups, campaigns and creatives under it, A/B tests (adExperiments), audience templates (adTargetTemplates), conversion rules (conversions), DSC
+ * posts (posts), engagement audiences (dmpSegments), insight-tag domains and insight tags, lead forms and lift tests (r25-update-shapes). The families
+ * that take another Rest.li method (create, batch, delete, a finder or an action) are not here.
+ */
+const linkedinPartialUpdateRoute =
+  /^\/rest\/(?:adAccounts\/[^/]+(?:\/(?:adCampaignGroups|adCampaigns|creatives)\/[^/]+)?|(?:adExperiments|adTargetTemplates|conversions|posts|dmpSegments|insightTagDomains|insightTags|leadForms|adLiftTests)\/[^/]+)$/;
+/**
+ * An entity of those families sent as a plain object of fields is a native Rest.li partial update (r25-update-shapes): `{patch: {$set: fields}}` with
+ * X-RestLi-Method PARTIAL_UPDATE, the one form the entity POST accepts (`checks.shape.afterQuery` below, and each family's own check). A null is refused: a
+ * field is cleared with the native `$delete`, which a plain object cannot say, and so is a key that starts with `$`. A body that already holds `patch`, or a call
+ * that names another Rest.li method, is the caller's native form and stays as sent.
+ */
+function linkedinPlainUpdate(plan: CompiledRequest): CompiledRequest | undefined {
+  const fields = fieldsObject(plan.body),
+    method = plan.headers['X-RestLi-Method'];
+  if (
+    plan.method !== 'POST' ||
+    !fields ||
+    Object.hasOwn(fields, 'patch') ||
+    (method !== undefined && method.toUpperCase() !== 'PARTIAL_UPDATE') ||
+    !linkedinPartialUpdateRoute.test(plan.path)
+  )
+    return undefined;
+  const operator = Object.keys(fields).find(k => k.startsWith('$'));
+  if (operator !== undefined)
+    throw new MirrorError(
+      'INVALID_PARAMETER',
+      'A plain field name cannot start with $; send the native patch for a $ operator.',
+      {field: operator.slice(0, 40)},
+    );
+  const cleared = Object.keys(fields).find(k => fields[k] === null);
+  if (cleared !== undefined)
+    throw new MirrorError(
+      'INVALID_PARAMETER',
+      'A plain field cannot be null. To clear ' + cleared.slice(0, 40) + ' send the native patch with $delete.',
+      {field: cleared.slice(0, 40)},
+    );
+  return {
+    ...plan,
+    body: {patch: {$set: fields}},
+    headers: {...plan.headers, 'X-RestLi-Method': 'PARTIAL_UPDATE'},
+    warnings: [
+      ...plan.warnings,
+      'Plain fields sent as a Rest.li $set: each named field is replaced whole, a nested object included.',
+    ],
+  };
+}
+/**
  * Wave 4c (transport and catalog): LinkedIn's part of the catalog compiler (src/compiler.ts). Its parameters go in
  * the query whatever the method; every request carries the LinkedIn-Version and Rest.li protocol headers, and may
  * name a Rest.li method or tunnel an HTTP method (a read stays a read only for a reading method); its keyed paths
@@ -302,6 +352,7 @@ const linkedinCompile: CompileHooks = Object.freeze({
     }
     return undefined;
   },
+  plainUpdate: linkedinPlainUpdate,
   beforeJob: (plan: CompiledRequest) => linkedinTrackingPlan(linkedinConversionPlan(plan)),
   afterJob: (plan: CompiledRequest) => linkedinDomainPlan(linkedinMessagePlan(linkedinPlanningPlan(plan))),
 });

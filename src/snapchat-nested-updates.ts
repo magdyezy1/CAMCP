@@ -531,6 +531,35 @@ function apply(p: CompiledRequest, state: JsonObject, checkTime: boolean): JsonO
   }
   return next;
 }
+/**
+ * The operations of a plain-object PATCH (src/plain-update.ts), each settled from the live read of its record, not guessed: `replace` where the record
+ * holds the field, `add` where it does not. Only add and replace are touched; a test or remove the caller wrote natively never gets here (`plainFields`).
+ * A pure function of the read, so a second read at execute settles the same way.
+ */
+export function snapAddWhereAbsent(ops: JsonObject[], record: unknown): JsonObject[] {
+  if (!object(record)) return ops;
+  return ops.map(op =>
+    ['add', 'replace'].includes(op.op) ? {...op, op: Object.hasOwn(record, op.path.slice(1)) ? 'replace' : 'add'} : op,
+  );
+}
+/**
+ * Settles the operations of a plain-object PATCH from the review's read and keeps them settled: the first settle (at prepare) is what is frozen, so a
+ * second settle (at execute, after the fingerprint check) that would change an operation means a field appeared or went since the review, and is
+ * refused as STATE_CHANGED instead of rewriting the frozen body (r25-update-shapes, review S3-5).
+ */
+export function snapSettlePlain(plan: CompiledRequest, record: unknown): void {
+  const ops = plan.body as JsonObject[],
+    next = snapAddWhereAbsent(ops, record);
+  if (plan.plainSettled === true && stable(next) !== stable(ops))
+    throw new MirrorError(
+      'STATE_CHANGED',
+      'A field the plain update sets was added or removed since the review was prepared. Prepare the update again.',
+      {},
+      409,
+    );
+  plan.body = next;
+  plan.plainSettled = true;
+}
 export async function readSnapUpdateState(p: CompiledRequest, send: Send, validateChange = true): Promise<unknown[]> {
   assertSnapUpdate(p);
   const k = snapUpdateKind(p)!,
@@ -611,6 +640,8 @@ export async function readSnapUpdateState(p: CompiledRequest, send: Send, valida
       p.body = restatedPut(p, k, states[0]!);
       p.readRestated = true;
     }
+    // A plain object of fields was compiled to `replace` operations: each is an `add` where the live read does not hold the field (r25-update-shapes).
+    if (p.method === 'PATCH' && p.plainFields) snapSettlePlain(p, states[0]!.targets[k.target!]);
     apply(p, states[0]!, true);
   }
   return [states[0]!];

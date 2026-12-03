@@ -745,6 +745,14 @@ export interface CompileHooks {
    * query and readOnly, and returns the plan fields that ride beside the request (TikTok's comment scope).
    */
   request?(draft: CompileDraft, input: JsonObject, registry: Registry): Partial<CompiledRequest> | undefined;
+  /**
+   * An update sent as a plain object of the fields it changes, in the provider's native update form (r25-update-shapes, owner 2026-12-02:
+   * Snapchat's JSON Patch, LinkedIn's Rest.li patch, an update mask). Asked of the finished request of every call that is not a read, for a
+   * catalog route and a native request alike, before any shape check; it returns the native request, or undefined when the request is not a plain
+   * update (a native form the caller sent is never changed). The request it returns is the one that is frozen and sent. It must say nothing the
+   * native form could not say.
+   */
+  plainUpdate?(plan: CompiledRequest): CompiledRequest | undefined;
   /** The query parameter that makes a request carry other requests, never a read (Meta's Graph batch). */
   readonly batchParameter?: string;
   /** Its plan steps before the request controls of its gateway's report job (src/report-jobs.ts). */
@@ -886,6 +894,17 @@ export interface DelegatedHooks {
    * of its location and lodging reads): the check of a value given for it, which refuses an unusable one.
    */
   requiredQuery?(operation: string, action: string, key: string): ((value: unknown) => void) | undefined;
+  /**
+   * An update sent as a plain object of fields, in the route's native form (r25-update-shapes: Reddit's `{data: ...}` envelope, Business Profile's
+   * updateMask). Asked of every route that is not a read, before the query and the body are checked; `given` holds what the caller gave as arguments,
+   * params and query, so that a mask the caller named is never replaced. It returns the body and the query values it sets, or undefined when the
+   * request is not a plain update. It must say nothing the native form could not say.
+   */
+  plainUpdate?(
+    route: VendorRoute,
+    body: JsonObject,
+    given: JsonObject,
+  ): {body?: JsonObject; query?: JsonObject; note?: string} | undefined;
   /** Its unexploded array parameters are sent comma-separated (Reddit). */
   readonly joinedArrays?: true;
   /**
@@ -895,6 +914,8 @@ export interface DelegatedHooks {
    */
   readonly bodySchema?: {
     applies(route: VendorRoute): boolean;
+    /** Schemas whose `required` lists a route leaves unchecked because its review restates the left-out fields from its live read (Criteo's campaign PUT). */
+    relaxRequired?(route: VendorRoute): readonly string[];
     readonly refusal: string;
     report?(action: string, body: JsonObject): void;
   };

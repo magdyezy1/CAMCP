@@ -9,8 +9,9 @@ import {MirrorService} from '../src/service.js';
 import {NativeTransport} from '../src/transport.js';
 import {saveSpendPolicy} from '../src/spend-policy.js';
 import {actionContracts} from '../src/action-contracts.js';
-import {criteoCampaignFields} from '../src/criteo-campaign-writes.js';
+import {criteoCampaignFields, restateCriteoCampaign} from '../src/criteo-campaign-writes.js';
 import {DelegatedNativeCompiler} from '../src/delegated-native.js';
+import {assertCriteoLineItem, validateCriteoLineItemPrerequisites} from '../src/criteo-auction-line-items.js';
 import {removeTestDirectory} from './temp.js';
 import type {Connection, JsonObject} from '../src/types.js';
 import {assertRefused} from './helpers/assert-refused.js';
@@ -385,16 +386,9 @@ test('campaign routes, complete PUT fields and scopes agree with the pinned nati
   assert.equal(spec.components.schemas.CampaignAttributesV202301.properties.budget.type, 'number');
 });
 test('PUT refuses missing limits and unqualified fields before any provider request', async () => {
+  // r25-update-shapes: a field the PUT leaves out is restated from the live read (the test below), so the three "delete" cases that stood here are
+  // no longer refusals; a field that is named and wrong is, as before.
   const changes: Array<(a: JsonObject) => void> = [
-    a => {
-      delete a.budget;
-    },
-    a => {
-      delete a.dailyPacing;
-    },
-    a => {
-      delete a.companyName;
-    },
     a => {
       a.budget = null;
     },
@@ -460,6 +454,121 @@ test('PUT refuses missing limits and unqualified fields before any provider requ
       f.store.close();
     }
   }
+});
+// r25-update-shapes: Criteo's PUT treats an omitted field as null (https://developers.criteo.com/retail-media/docs/campaigns-endpoints, read 2026-12-03),
+// so the review puts every field the caller left out back at the value of its live read, and sends the complete PUT.
+test('a PUT that names only what it changes is sent complete, every other field at the live read’s value, and read back', async () => {
+  for (const plain of [false, true]) {
+    const f = fixture();
+    try {
+      await f.discover();
+      const n = native('update', {budget: 2000} as JsonObject);
+      if (plain) n.arguments.payload = {budget: 2000};
+      const p = await f.service.call('amcp_write', {action: 'prepare', gateway, arguments: n}, actor);
+      assert.equal(p.success, true, JSON.stringify(p).slice(0, 700));
+      assert.equal(f.data.writes, 0);
+      // The approver sees each filled field as unchanged, with its value (dates as Criteo wrote them), and the named one as changed.
+      const shown = p.data.creative_impact;
+      assert.equal(shown.restated_unchanged.name, 'Summer campaign');
+      assert.equal(shown.restated_unchanged.startDate, '2030-08-01T00:00:00Z');
+      assert.equal(shown.restated_unchanged.onBehalfCompanyName, null);
+      assert.deepEqual(shown.changed, {budget: {before: 1000, after: 2000}});
+      assert.equal((await f.execute(p)).success, true);
+      const put = f.calls.find(c => c.method === 'PUT')!.body.data.attributes;
+      assert.deepEqual(put, {...attributes(), budget: 2000});
+      assert.equal((await f.verify(p)).data.status, 'verified');
+    } finally {
+      f.store.close();
+    }
+  }
+});
+test('a restated campaign PUT is refused as STATE_CHANGED when the campaign changed before execute, and nothing is sent', async () => {
+  const f = fixture();
+  try {
+    await f.discover();
+    const p = await f.service.call(
+      'amcp_write',
+      {action: 'prepare', gateway, arguments: native('update', {budget: 2000} as JsonObject)},
+      actor,
+    );
+    assert.equal(p.success, true, JSON.stringify(p).slice(0, 400));
+    f.data.campaign.attributes.name = 'Renamed by someone else';
+    assertRefused(await f.execute(p), 'STATE_CHANGED', {writes: () => f.data.writes});
+  } finally {
+    f.store.close();
+  }
+});
+test('a restated PUT never invents a field and still refuses a named one that is wrong', async () => {
+  const f = fixture();
+  try {
+    await f.discover();
+    // A named field that is wrong is refused whatever the read holds.
+    for (const bad of [{budget: null}, {dailyPacing: 0}, {startDate: '2030-09-01T00:00:00Z'}, {status: 'active'}]) {
+      assertRefused(await f.prepare('update', bad as JsonObject), ['CRITEO_CAMPAIGN_INVALID', 'INVALID_VENDOR_BODY']);
+    }
+    // A read that lacks a writable field cannot be restated: the review is refused, nothing is guessed.
+    delete f.data.campaign.attributes.dailyPacing;
+    assertRefused(await f.prepare('update', {budget: 2000} as JsonObject), 'CRITEO_CAMPAIGN_STATE_UNVERIFIED');
+    assert.equal(f.data.writes, 0);
+  } finally {
+    f.store.close();
+  }
+});
+// The relaxed `required` list lets a plain input reach the review; the request that is SENT is checked complete after the fill. A read that cannot complete
+// the record (a field it lacks, or no read at all) leaves it incomplete, and an incomplete record is refused, never sent.
+test('a restate that cannot complete the record is refused, so an incomplete PUT is never sent', () => {
+  const plan = () => new DelegatedNativeCompiler().compile(gateway, native('update', {budget: 2000} as JsonObject));
+  const held = (a: JsonObject) => [{campaign: {id: '456', attributes: a}}];
+  const whole = plan();
+  restateCriteoCampaign(whole, held(attributes()));
+  assert.equal(whole.readRestated, true);
+  assert.deepEqual((whole.body as JsonObject).data.attributes, {...attributes(), budget: 2000});
+  for (const lacking of ['dailyPacing', 'name', 'endDate']) {
+    const a = attributes();
+    delete a[lacking];
+    assertRefused(
+      (() => {
+        try {
+          restateCriteoCampaign(plan(), held(a));
+        } catch (e) {
+          return e;
+        }
+        return undefined;
+      })(),
+      'CRITEO_CAMPAIGN_INVALID',
+    );
+  }
+  assertRefused(
+    (() => {
+      try {
+        restateCriteoCampaign(plan(), []);
+      } catch (e) {
+        return e;
+      }
+    })(),
+    'CRITEO_CAMPAIGN_STATE_UNVERIFIED',
+  );
+});
+// r25-update-shapes: a plain line-item PUT reaches the review (the pinned `required` list is relaxed for its attributes), and the review checks the complete
+// record after the fill. A line item whose read cannot complete the record (it holds no name) is refused, never sent.
+test('a plain line-item PUT reaches the review, and a line item the read cannot complete is refused', () => {
+  const compiler = new DelegatedNativeCompiler(),
+    plain = (action: string) =>
+      compiler.compile(gateway, {
+        operation: 'criteo_line_item_ops',
+        arguments: {action, account_id: '123', params: {lineItemId: '789'}, payload: {budget: 300}},
+      });
+  for (const action of ['UPDATE_AUCTION_LINE_ITEM', 'UPDATE_PREFERRED_LINE_ITEM_BY_LINE_ITEM_ID'])
+    assert.deepEqual(plain(action).body, {data: {attributes: {budget: 300}}}, action);
+  const auction = plain('UPDATE_AUCTION_LINE_ITEM');
+  assertCriteoLineItem(auction);
+  assert.throws(
+    () =>
+      validateCriteoLineItemPrerequisites(auction, [
+        {campaign: {id: '456'}, siblings: [], line: {id: '789', rawStatus: 'active'}},
+      ]),
+    e => assertRefused(e, 'INVALID_CRITEO_LINE_ITEM'),
+  );
 });
 test('creation refuses preferred campaigns, guessed balances, wrong resource IDs and request overrides', async () => {
   const variants: Array<(n: JsonObject) => void> = [

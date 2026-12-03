@@ -10,6 +10,7 @@ import {assertMeasurementScopes} from './measurement-writes.js';
 import {fail, object} from './write-common.js';
 import {assertConsentStep, consentCreationBinding} from './gtm-consent-plans.js';
 import {usageNotExposed} from './provider-usage.js';
+import {restateView} from './plain-update.js';
 
 /**
  * The resource collections of the Tag Manager API v2 a POST creates a member of (R2.5 S2-2): its reference names each
@@ -103,6 +104,7 @@ export const gtmHooks: ProviderHooks = Object.freeze({
   writes: Object.freeze({
     writePermission: assertMeasurementScopes,
     concurrency: gtmConcurrency,
+    impact: gtmRestateImpact,
     // A container version's publish takes effect for everyone at once (src/write-effects.ts).
     publishesLive: (plan: CompiledRequest) => plan.method === 'POST' && /:publish$/.test(plan.path),
     // A POST to a resource's collection creates a member of it (R2.5 S2-2); the others act on what exists.
@@ -127,9 +129,46 @@ export const gtmHooks: ProviderHooks = Object.freeze({
   wireContract: Object.freeze({routes: Object.freeze({label: 'Google'})}),
 });
 
+/** What the provider derives or the review keeps as a digest: never put back into a PUT. */
+const gtmNotRestated = ['fingerprint', 'tagManagerUrl', 'uniqueTriggerId', 'amcpAuthorizationCodeHash'];
+/**
+ * A PUT of a Tag Manager resource replaces the whole resource (its update methods take a full Tag, Trigger, Variable and so on, and read, change and send the whole
+ * back: https://developers.google.com/tag-platform/tag-manager/api/v2/reference/accounts/containers/workspaces/tags/update and
+ * https://developers.google.com/tag-platform/tag-manager/api/v2/devguide, read 2026-12-03; the pages do not say it in words). So the PUT that is sent holds every field of the
+ * review's live read that the caller left out, verbatim, beside the read's fingerprint, which `gtmConcurrency` sends (r25-update-shapes, the restate
+ * rule of r25-restate-verbatim). A field the read does not return is never invented, and what the caller named stays as sent. The review's state keeps
+ * a trigger list in one order and an authorization code as a digest, so neither is a fill.
+ */
+function restateGtmPut(plan: CompiledRequest, state: unknown[]): void {
+  const read = object(state[0]),
+    resource = plan.path.replace(/^\/tagmanager\/v2\//, '');
+  if (plan.method !== 'PUT' || !plan.body || typeof plan.body !== 'object' || Array.isArray(plan.body)) return;
+  // A whole-record PUT that the read cannot complete is refused, never sent partial (the provider clears every field a PUT leaves out).
+  if (read.path !== resource)
+    fail(
+      'INCOMPLETE_STATE',
+      'The live read of this Tag Manager resource is required to complete its PUT, and it did not return the resource.',
+      {},
+      502,
+    );
+  const given = plan.body as JsonObject,
+    fill = Object.entries(read).filter(
+      ([k, v]) => v !== undefined && !Object.hasOwn(given, k) && !gtmNotRestated.includes(k),
+    );
+  if (!fill.length) return;
+  plan.body = {...Object.fromEntries(fill), ...given};
+  plan.readRestated = true;
+}
+/** What the approver sees of a PUT the review filled: each field the request holds, `unchanged` (with its value) or `changed`. */
+function gtmRestateImpact(plan: CompiledRequest, state: unknown[]): JsonObject | undefined {
+  return plan.method === 'PUT' && plan.readRestated === true && object(plan.body) && !Array.isArray(plan.body)
+    ? restateView(plan.body as JsonObject, object(state[0]))
+    : undefined;
+}
 // Writes and campaigns (wave 4c): moved verbatim from WriteReviewService.prepareReview (src/write-review.ts).
 /** A route that takes the workspace fingerprint takes the state read's, refusing a stale one the caller supplied. */
 function gtmConcurrency(plan: CompiledRequest, state: unknown[], routes: readonly VendorRoute[]): void {
+  restateGtmPut(plan, state);
   const route = routes.find(
       r => r.gateway === plan.gateway && r.operation + (r.action ? '/' + r.action : '') === plan.action,
     ),

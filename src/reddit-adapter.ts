@@ -24,6 +24,8 @@ import {
 } from './reddit-extensions.js';
 import {assertRedditReportRules} from './reddit-report-rules.js';
 import {redditAdPreviews} from './reddit-ad-previews.js';
+import {fieldsObject} from './plain-update.js';
+import type {VendorRoute} from './delegated-native.js';
 import {redditAccountState, redditFundingInstrumentState} from './reddit-account-state.js';
 import {completeRedditArguments, resolveRedditAttached} from './reddit-attached.js';
 
@@ -46,6 +48,14 @@ const redditDelegated: DelegatedHooks = Object.freeze({
   routes: Object.freeze({components: 'reddit-v3', list: () => [...redditAudienceRoutes, ...redditReadRoutes()]}),
   aliases: (parameter: string) => redditAliases[parameter],
   joinedArrays: true as const,
+  // An update sent as the fields it changes is the native `{data: fields}` body (r25-update-shapes); a body that holds `data` is the caller's own.
+  plainUpdate: (route: VendorRoute, body: JsonObject) =>
+    route.method === 'PATCH' && route.requestSchema && fieldsObject(body) && !Object.hasOwn(body, 'data')
+      ? {
+          body: {data: body},
+          note: 'Plain fields sent in Reddit’s data envelope: each named field is replaced whole, a nested object included.',
+        }
+      : undefined,
   bodySchema: Object.freeze({
     applies: () => true,
     refusal: 'Request body does not satisfy the published Reddit API schema.',

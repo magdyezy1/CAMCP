@@ -42,6 +42,8 @@ test('the providers that take part in compilation, each with frozen hooks of the
     'required',
     'queryParameters',
     'request',
+    // r25-update-shapes: a plain object of fields compiled into the provider's native update form.
+    'plainUpdate',
     'batchParameter',
     'beforeJob',
     'afterJob',

@@ -299,6 +299,43 @@ test('sets are created, updated through either path and deleted, each verified; 
   }
 });
 
+test('an update that names only the id and the name is prepared whole: the filter is the set’s own, restated from its live read and shown', async () => {
+  const f = fixture();
+  try {
+    const r = await f.prepare(actions.update, {catalog_id: 'cat-1'}, {product_sets: [{id: 'ps-1', name: 'Stocked'}]});
+    assert.equal(r.success, true, JSON.stringify(r).slice(0, 400));
+    const sent = r.data.request.body.product_sets[0];
+    assert.equal(sent.name, 'Stocked');
+    assert.ok(sent.filter && typeof sent.filter === 'object', 'the filter is restated');
+    assert.deepEqual(r.data.creative_impact.restated[0].restated_unchanged.filter, sent.filter);
+  } finally {
+    f.store.close();
+  }
+});
+
+test('a partial product set update is executed whole, and refused as STATE_CHANGED when the set changed since', async () => {
+  const f = fixture();
+  try {
+    const p = ok(
+      await f.prepare(actions.update, {catalog_id: 'cat-1'}, {product_sets: [{id: 'ps-1', name: 'In stock now'}]}),
+    );
+    ok(await f.execute(p));
+    const sent = f.catalogs['cat-1'].sets.get('ps-1');
+    assert.equal(sent.name, 'In stock now');
+    assert.deepEqual(sent.filter, {AVAILABILITY: {EQ: 'IN_STOCK'}});
+    assert.equal(ok(await f.verify(p)).data.status, 'verified');
+    const q = ok(
+      await f.prepare(actions.update, {catalog_id: 'cat-1'}, {product_sets: [{id: 'ps-1', name: 'In stock again'}]}),
+    );
+    f.catalogs['cat-1'].sets.get('ps-1').filter = {AVAILABILITY: {EQ: 'OUT_OF_STOCK'}};
+    const changed = await f.execute(q);
+    assert.equal(changed.error?.code, 'STATE_CHANGED', JSON.stringify(changed).slice(0, 400));
+    assert.equal(f.writes(), 1);
+  } finally {
+    f.store.close();
+  }
+});
+
 test('malformed product sets are refused before any request; unknown catalogs and sets, taken names, default sets, full catalogs and sets in use after reading', async () => {
   const cases = [
     ['empty list', actions.create, {catalog_id: 'cat-1'}, {product_sets: []}],
@@ -359,7 +396,7 @@ test('malformed product sets are refused before any request; unknown catalogs an
       {catalog_id: 'cat-1'},
       {product_sets: [set({filter: {AND: Array.from({length: 11}, (_, i) => ({SIZE: {EQ: 's' + i}}))}})]},
     ],
-    ['update without filter', actions.update, {catalog_id: 'cat-1'}, {product_sets: [{id: 'ps-1', name: 'Stocked'}]}],
+    // r25-update-shapes: an update that leaves the filter out is no longer refused; the review restates it from the set's live read (the test below).
     [
       'a set listed twice',
       actions.updateById,

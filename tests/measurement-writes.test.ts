@@ -8,6 +8,7 @@ import {ReportWorker} from '../src/worker.js';
 import {PlatformOAuth} from '../server/platform-oauth.js';
 import {WebStore} from '../server/web-store.js';
 import {gtmWriteActions, gtmWriteScopes} from '../src/measurement-writes.js';
+import {gtmHooks} from '../src/gtm-adapter.js';
 import {saveSpendPolicy} from '../src/spend-policy.js';
 import {writeOutcome} from '../src/write-outcome.js';
 import {validateState} from '../src/write-state.js';
@@ -549,6 +550,133 @@ test('Tag Manager snapshots include workspace contents or live version and nativ
   } finally {
     g.store.close();
   }
+});
+// r25-update-shapes: a Tag Manager PUT is the whole resource (its update takes a full Tag, read, changed and sent whole:
+// https://developers.google.com/tag-platform/tag-manager/api/v2/devguide, read 2026-12-03), so the review puts every field of its live read that the
+// caller left out back verbatim, sends the read's fingerprint, never invents a field the read lacks and never restates what the provider derives.
+test('a Tag Manager PUT that names only what it changes is sent whole from the live read, with its fingerprint', async () => {
+  const s = gtm('UPDATE_TAG'),
+    path = Object.keys(s.reads)[0]!;
+  s.reads[path] = {
+    ...(s.reads[path] as JsonObject),
+    type: 'html',
+    notes: 'kept',
+    parameter: [{type: 'template', key: 'html', value: '<b>x</b>'}],
+    firingTriggerId: ['2'],
+    tagManagerUrl: 'https://tagmanager.example/derived',
+  };
+  const f = fixture(s);
+  try {
+    const r = await prepare(f, s);
+    assert.equal(r.success, true, JSON.stringify(r).slice(0, 600));
+    // The approver sees each filled field as unchanged, with its value, and what differs from the read as changed.
+    const shown = r.data.creative_impact;
+    assert.equal(shown.restated_unchanged.type, 'html');
+    assert.equal(shown.restated_unchanged.notes, 'kept');
+    assert.deepEqual(shown.restated_unchanged.firingTriggerId, ['2']);
+    assert.deepEqual(shown.changed, {});
+    assert.equal((await execute(f, r.data)).success, true);
+    const put = f.calls.find(c => c.method === 'PUT')!;
+    assert.deepEqual(put.body, {
+      path: path.replace('/tagmanager/v2/', ''),
+      name: 'Synthetic',
+      type: 'html',
+      notes: 'kept',
+      parameter: [{type: 'template', key: 'html', value: '<b>x</b>'}],
+      firingTriggerId: ['2'],
+    });
+    assert.equal(put.url.searchParams.get('fingerprint'), 'before');
+    // What the caller names is sent as named, and a field the read lacks is not invented.
+    const named = {
+        ...s,
+        input: {
+          ...s.input,
+          arguments: {...(s.input.arguments as JsonObject), payload: {name: 'Renamed', notes: 'mine'}},
+        },
+      },
+      g = fixture(named);
+    try {
+      const second = await prepare(g, named);
+      assert.deepEqual(second.data.creative_impact.changed.name, {before: 'Synthetic', after: 'Renamed'});
+      assert.equal(second.data.creative_impact.restated_unchanged.type, 'html');
+      assert.equal((await execute(g, second.data)).success, true);
+      const body = g.calls.find(c => c.method === 'PUT')!.body!;
+      assert.equal(body.name, 'Renamed');
+      assert.equal(body.notes, 'mine');
+      assert.equal(body.type, 'html');
+      assert.equal(Object.hasOwn(body, 'blockingTriggerId'), false);
+    } finally {
+      g.store.close();
+    }
+  } finally {
+    f.store.close();
+  }
+});
+test('a Tag Manager PUT filled from its read is refused as STATE_CHANGED when the tag changed before execute, and nothing is sent', async () => {
+  const s = gtm('UPDATE_TAG'),
+    path = Object.keys(s.reads)[0]!;
+  s.reads[path] = {...(s.reads[path] as JsonObject), type: 'html', notes: 'kept'};
+  const f = fixture(s);
+  try {
+    const r = await prepare(f, s);
+    assert.equal(r.success, true, JSON.stringify(r).slice(0, 400));
+    (f.state[path] as JsonObject).notes = 'changed by someone else';
+    const e = await execute(f, r.data);
+    assertRefused(e, 'STATE_CHANGED');
+    assert.equal(
+      f.calls.some(c => c.method === 'PUT'),
+      false,
+    );
+  } finally {
+    f.store.close();
+  }
+});
+// The restate refuses what the read cannot complete, and never puts back what the provider derives or the review keeps as a digest.
+const gtmPut = (body: JsonObject): CompiledRequest =>
+  ({
+    gateway: 'gtm_native_action',
+    action: 'gtm_ops/UPDATE_TAG',
+    method: 'PUT',
+    path: '/tagmanager/v2/accounts/44/containers/55/workspaces/66/tags/7',
+    query: {},
+    headers: {},
+    body,
+  }) as unknown as CompiledRequest;
+const gtmConcurrency = (plan: CompiledRequest, state: unknown[]) => gtmHooks.writes!.concurrency!(plan, state, []);
+test('a Tag Manager PUT whose read is not the target, or is missing, is refused and never sent partial', () => {
+  for (const state of [
+    [],
+    [{path: 'accounts/44/containers/55/workspaces/66/tags/8', name: 'other'}],
+    [{name: 'no path'}],
+  ])
+    assert.throws(
+      () => gtmConcurrency(gtmPut({name: 'Renamed'}), state),
+      e => assertRefused(e, 'INCOMPLETE_STATE'),
+    );
+  // A write that is not a PUT is not a whole-record write and is left to its own checks.
+  const post = {...gtmPut({name: 'x'}), method: 'POST'};
+  gtmConcurrency(post, []);
+  assert.deepEqual(post.body, {name: 'x'});
+});
+test('a Tag Manager restate never puts back a derived field or an authorization-code digest', () => {
+  const plan = gtmPut({name: 'Renamed'});
+  gtmConcurrency(plan, [
+    {
+      path: 'accounts/44/containers/55/workspaces/66/tags/7',
+      name: 'Before',
+      type: 'html',
+      fingerprint: 'f',
+      tagManagerUrl: 'https://derived.example',
+      uniqueTriggerId: 'u',
+      amcpAuthorizationCodeHash: 'digest',
+    },
+  ]);
+  assert.deepEqual(plan.body, {
+    path: 'accounts/44/containers/55/workspaces/66/tags/7',
+    type: 'html',
+    name: 'Renamed',
+  });
+  assert.equal(plan.readRestated, true);
 });
 test('provider scope revocation and direct delegated requests cannot bypass mutation reviews', async () => {
   for (const s of [ga(), gtm('CREATE_TAG'), sc(), ap()]) {
