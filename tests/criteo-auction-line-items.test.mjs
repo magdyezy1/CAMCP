@@ -458,10 +458,22 @@ test('an update that names only what it changes is restated from the read: the P
     // A line item that holds a setting this contract does not know still refuses (fail closed), as before.
     f.mode('extra');
     assert.equal((await f.update('789', {name: 'Again'})).error?.code, 'INCOMPLETE_STATE');
-    // A draft line item names the status it wants: Criteo sets draft itself, so it is not restated.
+    // A draft line item names the status it wants: Criteo sets draft itself, so it is not restated, and the complete record is validated strictly.
     ok(await f.discover('line', '791'));
     f.mode('');
-    assert.equal((await f.update('791', {name: 'Draft renamed'})).error?.code, 'INVALID_CRITEO_LINE_ITEM');
+    const draft791 = await f.update('791', {name: 'Draft renamed'});
+    assert.equal(draft791.error?.code, 'INVALID_CRITEO_LINE_ITEM');
+    assert.match(draft791.error.message, /draft: Criteo sets that status itself/);
+    // The record is validated whatever was left out: a bad budget with the status named is refused, not sent.
+    assert.equal((await f.update('791', {status: 'paused', budget: -5})).error?.code, 'INVALID_CRITEO_LINE_ITEM');
+    // Review S2-3: an ended line item is never put back as active. It comes back to the caller, who names the status it wants.
+    f.lines.get('789').attributes.status = 'ended';
+    const ended = await f.update('789', {endDate: '2031-01-01T00:00:00+00:00'});
+    assert.equal(ended.error?.code, 'INVALID_CRITEO_LINE_ITEM');
+    assert.match(ended.error.message, /ended: Criteo sets that status itself/);
+    const chosen = ok(await f.update('789', {endDate: '2031-01-01T00:00:00+00:00', status: 'paused'}));
+    assert.equal(chosen.data.request.body.data.attributes.status, 'paused');
+    assert.equal(f.writes(), 1, 'nothing was sent for the refusals');
   } finally {
     f.store.close();
   }

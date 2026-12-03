@@ -1269,6 +1269,10 @@ test('a PUT of an ad squad carries placement_v2 unchanged, and no PATCH changes 
     assert.deepEqual(Object.keys(bare.data.creative_impact.changes.squad1.changed), ['name']);
     assert.deepEqual(bare.data.creative_impact.changes.squad1.unchanged.placement_v2, dropped);
     assert.equal(omitted.stats.writes, 0);
+    // Review S3-1: the filled PUT is executed and verified, not only prepared: the values the review restated are not typed again at execute.
+    assert.equal((await omitted.execute(bare)).success, true);
+    assert.equal(omitted.stats.writes, 1);
+    assert.equal((await omitted.verify(bare)).data.status, 'verified');
   } finally {
     omitted.store.close();
   }

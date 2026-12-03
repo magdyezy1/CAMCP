@@ -177,8 +177,9 @@ test('with no cap to judge the policy passes it, and the spending confirmation s
     assert.equal(checkSpendPolicy(s, actor, rename, held).requested_increase_decimal, '0'),
   );
   assert.equal(spendConfirmationError(rename, held)?.code, 'SPEND_CONFIRMATION_REQUIRED');
-  // Without a state (a plan's approval, an inspect) nothing says what the PUT would reset: it asks as it always did.
-  assert.equal(spendConfirmationError(rename), undefined);
+  // Without a state (a plan's approval, an inspect) nothing says what the PUT would reset: it asks as it always did. (A plan of its own: the review's impact
+  // hook puts a campaign's caps back into the body it is given, r25-restate-verbatim, and `rename` has been through it.)
+  assert.equal(spendConfirmationError(put([{id: 'c1', name: 'Renamed'}])), undefined);
 });
 
 test("the hook is Snapchat's alone, answers for the account campaign PUT only, and reads the state it replaces", () => {
@@ -296,21 +297,49 @@ test('through amcp_write: a name-only campaign PUT restates the caps the campaig
     assert.equal(review.success, true, JSON.stringify(review));
     const sent = await f.execute(review.data);
     assert.equal(sent.success, true, JSON.stringify(sent));
+    // The PUT that is sent is the whole record: the caps and every other field of the read (here its account and status) are restated.
     assert.deepEqual(f.sent(), {
-      campaigns: [{id: '111', name: 'Renamed', daily_budget_micro: 100000000, lifetime_spend_cap_micro: 100000000}],
+      campaigns: [
+        {
+          id: '111',
+          name: 'Renamed',
+          ad_account_id: '123',
+          status: 'PAUSED',
+          daily_budget_micro: 100000000,
+          lifetime_spend_cap_micro: 100000000,
+        },
+      ],
     });
   } finally {
     f.store.close();
   }
-  // r25-approval-modes: the spending gate is the mode alone; the caps are restated, so the review names no reset cap.
+  // r25-approval-modes: the spending gate is the mode alone. The caps are restated at their read values, so they are no edit: the review names no cap, shows
+  // them as unchanged, and a rename asks for nothing.
   f = reviewed({ask_mode: 'spending'}, held);
   try {
     const review = await f.prepare(rename);
     assert.equal(review.success, true, JSON.stringify(review));
     assert.deepEqual(review.data.execute_requirements.reasons, []);
+    assert.deepEqual(review.data.creative_impact.fields['111'].unchanged.includes('daily_budget_micro'), true);
     const sent = await f.execute(review.data);
     assert.equal(sent.success, true, JSON.stringify(sent));
+    assert.deepEqual(f.sent().campaigns[0].daily_budget_micro, 100000000);
     assert.equal(f.writes(), 1);
+  } finally {
+    f.store.close();
+  }
+  // A real change of a cap still asks, and execute without the flag is refused.
+  f = reviewed({ask_mode: 'spending'}, held);
+  try {
+    const review = await f.prepare([{id: '111', daily_budget_micro: 120000000}]);
+    assert.equal(review.success, true, JSON.stringify(review));
+    assert.deepEqual(
+      review.data.execute_requirements.reasons.map(r => [r.flag, r.fields]),
+      [['spend_change_confirmed', ['daily_budget_micro']]],
+    );
+    assertRefused(await f.execute(review.data), 'SPEND_CONFIRMATION_REQUIRED', {writes: f.writes});
+    assert.equal((await f.execute(review.data, {spend_change_confirmed: true})).success, true);
+    assert.equal(f.sent().campaigns[0].lifetime_spend_cap_micro, 100000000, 'the cap that was not named is restated');
   } finally {
     f.store.close();
   }

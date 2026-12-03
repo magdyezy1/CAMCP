@@ -212,10 +212,29 @@ test('an edit takes the nine tracking_info keys of TikTok’s update page and re
       ad_configuration: config(tracking({brand_safety_postbid_partner: 'UNSET', tracking_pixel_id: '0'})),
     });
     assert.equal(copied.success, true, JSON.stringify(copied.error ?? copied.data).slice(0, 400));
-    // The nine keys of the update page are accepted by an edit and sent as the caller named them (r25-restate-verbatim); none asks for spend.
-    const named = await f.prepared(pixelEdit('5200', '7001', tracking({...listed, tracking_pixel_id: '7001'})));
+    // The shape takes the nine keys of the update page, but a change of one is judged by what AMCP qualifies (review S1-1): the four tracking URLs
+    // (HTTPS, no credentials) and a partner at UNSET are; the other keys are refused as not qualified, naming the key.
+    const urls = {
+      viewability_vast_url: listed.viewability_vast_url,
+      brand_safety_vast_url: listed.brand_safety_vast_url,
+      impression_tracking_url: listed.impression_tracking_url,
+      click_tracking_url: listed.click_tracking_url,
+    };
+    const named = await f.prepared(
+      pixelEdit('5200', '7001', tracking({...urls, viewability_postbid_partner: 'UNSET', tracking_pixel_id: '7001'})),
+    );
     assert.equal((await f.execute(named.data.review_id)).success, true);
-    assert.deepEqual(f.writes[0].ad_configuration.tracking_info, {...listed, tracking_pixel_id: '7001'});
+    assert.deepEqual(f.writes[0].ad_configuration.tracking_info, {
+      ...urls,
+      viewability_postbid_partner: 'UNSET',
+      brand_safety_postbid_partner: 'UNSET',
+      tracking_pixel_id: '7001',
+    });
+    for (const key of ['viewability_postbid_partner', 'brand_safety_postbid_partner', 'tracking_app_id', 'tracking_offline_event_set_ids']) {
+      const r = await f.prepare(pixelEdit('5200', '7001', tracking({[key]: listed[key], tracking_pixel_id: '7001'})));
+      assertRefused(r, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length - 1});
+      assert.equal(r.error.details.field, 'ad_configuration.tracking_info.' + key, key);
+    }
   } finally {
     f.store.close();
   }
@@ -509,12 +528,15 @@ test('S3-6: the exemption from the spend field-name match is for the two postbid
     assert.ok(refusal, name + ' asks for the confirmation');
     assertRefused(refusal, 'SPEND_CONFIRMATION_REQUIRED', {message: /spend_change_confirmed/});
   }
-  // r25-restate-verbatim: viewability_postbid_partner, restated from a read like the brand safety one, is no bid either.
+  // Review S2-1: a partner a caller sets to anything but UNSET is a paid third-party service, not "no bid": it asks (the inverted case of the earlier test).
+  const bidBesidePartner = over(plan, ['ad_configuration', 'tracking_info', 'viewability_postbid_partner'], 'IAS');
+  assertRefused(spendConfirmationError(bidBesidePartner), 'SPEND_CONFIRMATION_REQUIRED', {message: /spend_change_confirmed/});
+  // At UNSET the second partner key is exempt as the first; and once the review has filled the request from its read, a partner is the read's own.
   assert.equal(
-    spendConfirmationError(over(plan, ['ad_configuration', 'tracking_info', 'viewability_postbid_partner'], 'IAS')),
+    spendConfirmationError(over(plan, ['ad_configuration', 'tracking_info', 'viewability_postbid_partner'], 'UNSET')),
     undefined,
-    'the second partner key is exempt as the first',
   );
+  assert.equal(spendConfirmationError({...bidBesidePartner, readRestated: true}), undefined);
   // A plan that carries no partner is judged by the whole rule, as for every family: a rename asks for nothing, a name or an active status asks.
   const plain = spendPlan({smart_plus_ad_id: '5200', ad_name: 'Renamed'});
   assert.equal(spendConfirmationError(plain), undefined);
@@ -1413,7 +1435,6 @@ const restatedSettings = [
 /** Settings no page of TikTok's lists for the update: the only ones that cannot be sent back. */
 const cannotRestate = [
   ['an unlisted setting (auto_add_rule)', c => (c.auto_add_rule = {enabled: true}), 'auto_add_rule'],
-  ['an unlisted tracking key', c => (c.tracking_info.some_other = 'x'), 'tracking_info.some_other'],
 ];
 
 test('a full ad_configuration edit restates every setting the page lists at its read value, whether TikTok merges or replaces, and shows it as unchanged', async () => {
@@ -1500,13 +1521,61 @@ test('the review lists every unlisted setting with its value, not the first alon
   try {
     f.ads[5101].ad_configuration.auto_add_rule = {enabled: true};
     f.ads[5101].ad_configuration.another_rule = 'x';
-    f.ads[5101].ad_configuration.tracking_info.some_other = 'y';
     const r = await f.prepared(switchEdit());
-    assert.deepEqual(r.data.creative_impact.not_sent, {
-      another_rule: 'x',
-      auto_add_rule: {enabled: true},
-      'tracking_info.some_other': 'y',
+    assert.deepEqual(r.data.creative_impact.not_sent, {another_rule: 'x', auto_add_rule: {enabled: true}});
+  } finally {
+    f.store.close();
+  }
+});
+
+test('an unlisted sub-key of tracking_info blocks the edit, naming it, until the live proof covers keys inside that block (review S3-3)', async () => {
+  const f = editsFixture();
+  try {
+    f.ads[5101].ad_configuration.tracking_info.some_other = 'x';
+    const r = await f.prepare(switchEdit());
+    assertRefused(r, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
+    assert.equal(r.error.details.field, 'ad_configuration.tracking_info.some_other');
+    assert.equal(r.error.details.kind, 'impossible');
+  } finally {
+    f.store.close();
+  }
+});
+
+test('review S1-1: a key that differs from the read must be one AMCP qualifies; one equal to the read is a restate', async () => {
+  const f = editsFixture();
+  try {
+    const refused = async (ad_configuration, field) => {
+      const r = await f.prepare({smart_plus_ad_id: '5101', ad_configuration});
+      assertRefused(r, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
+      assert.equal(r.error.details.field, field, JSON.stringify(ad_configuration));
+      assert.equal(r.error.details.alternatives.some(a => a.kind === 'not_qualified'), true);
+    };
+    await refused({identity_id: 'other-account'}, 'ad_configuration.identity_id');
+    await refused({product_set_id: '888'}, 'ad_configuration.product_set_id');
+    await refused({catalog_creative_toggle: true}, 'ad_configuration.catalog_creative_toggle');
+    await refused({product_info_enabled: 'CATALOG'}, 'ad_configuration.product_info_enabled');
+    await refused({tracking_info: {click_tracking_url: 'http://redirect.example.test/?u='}}, 'ad_configuration.tracking_info.click_tracking_url');
+    await refused(
+      {tracking_info: {impression_tracking_url: 'https://user:pass@track.example.test/i'}},
+      'ad_configuration.tracking_info.impression_tracking_url',
+    );
+    await refused({tracking_info: {viewability_postbid_partner: 'IAS'}}, 'ad_configuration.tracking_info.viewability_postbid_partner');
+    await refused({tracking_info: {tracking_app_id: '5000'}}, 'ad_configuration.tracking_info.tracking_app_id');
+    // An HTTPS URL without credentials, and a partner at UNSET, are qualified changes.
+    const ok = await f.prepared({
+      smart_plus_ad_id: '5101',
+      ad_configuration: {tracking_info: {click_tracking_url: 'https://track.example.test/c', viewability_postbid_partner: 'UNSET'}},
     });
+    assert.equal(ok.data.request.body.ad_configuration.tracking_info.click_tracking_url, 'https://track.example.test/c');
+    // The same keys at the values the ad holds are restates, and are accepted whatever their value is.
+    Object.assign(f.ads[5101].ad_configuration, {identity_id: 'held', product_set_id: '777', catalog_creative_toggle: true});
+    Object.assign(f.ads[5101].ad_configuration.tracking_info, {viewability_postbid_partner: 'IAS', tracking_app_id: '5000'});
+    const same = await f.prepared({
+      smart_plus_ad_id: '5101',
+      ad_configuration: {identity_id: 'held', tracking_info: {viewability_postbid_partner: 'IAS', tracking_app_id: '5000'}},
+    });
+    assert.equal(same.data.request.body.ad_configuration.product_set_id, '777');
+    assert.equal(same.data.creative_impact.changes.ad_configuration.identity_id.unchanged, true);
   } finally {
     f.store.close();
   }

@@ -260,6 +260,8 @@ test('with patch_update: true a native edit may change only the ten fields TikTo
         name + ': the creative that is sent holds the read values',
       );
     }
+    // (A CTA portfolio named in either shape is still refused by the portfolio gate: the test "the CTA portfolio gate of an update stays" below covers the
+    // case this loop used to hold, review S3-6.)
     // What is no creative field at all (an ad status, a parent) is still refused, with every offending field named, before any request.
     const statuses = [
       ['an ad status', [{ad_id: '400', operation_status: 'ENABLE'}], ['creatives[0].operation_status']],
@@ -278,7 +280,9 @@ test('with patch_update: true a native edit may change only the ten fields TikTo
       assertRefused(r, 'INVALID_ARGUMENT', {writes: () => f.writes.length - 1});
       assert.equal(r.error.details?.field, offending[0], name);
       assert.deepEqual(r.error.details.fields, offending, name);
-      assert.deepEqual(r.error.details.allowed, incremental, name);
+      // The ten fields first, then the other creative fields the answer lists as allowed too.
+      assert.deepEqual(r.error.details.allowed.slice(0, incremental.length), incremental, name);
+      assert.ok(r.error.details.allowed.includes('landing_page_url'), name);
       for (const path of offending) assert.ok(r.error.message.includes(path), name + ' names ' + path);
       assert.match(r.error.message, /no creative fields of an ad/, name);
       // Inspect says so too.
@@ -690,6 +694,42 @@ test('an incremental update, an update that restates every field of its ad, and 
     });
     assert.equal(i.data.review_contract_supported, true);
     assert.equal(i.data.creative_impact, undefined);
+  } finally {
+    f.store.close();
+  }
+});
+
+test('review S3-4: a held field that is neither a creative field nor the row’s own is refused, a field whose partner the caller names is not restated beside it, and the postbid partners are no spend', async () => {
+  const f = fixture();
+  try {
+    f.ads[400].mystery_setting = 'x';
+    const unknown = await f.prepare(native([{ad_id: '400', landing_page_url: 'https://example.test/new'}]));
+    assertRefused(unknown, 'INVALID_ARGUMENT', {writes: () => f.writes.length});
+    assert.match(unknown.error.message, /cannot restate/);
+    assert.deepEqual(unknown.error.details.fields, ['mystery_setting']);
+    delete f.ads[400].mystery_setting;
+    // The ad holds a CTA portfolio and a call to action: naming a new call to action leaves the portfolio out of the request.
+    f.ads[400].call_to_action_id = '700';
+    const pair = await f.prepare(native([{ad_id: '400', call_to_action: 'SHOP_NOW'}]));
+    assert.equal(pair.success, true, JSON.stringify(pair.error ?? pair.data).slice(0, 300));
+    assert.equal(Object.hasOwn(pair.data.request.body.creatives[0], 'call_to_action_id'), false);
+    // A held partner is restated and is no spend: the landing page edit asks for no spend confirmation.
+    delete f.ads[400].call_to_action_id;
+    f.ads[400].brand_safety_postbid_partner = 'IAS';
+    const partner = await f.prepare(native([{ad_id: '400', landing_page_url: 'https://example.test/new'}]));
+    assert.equal(partner.success, true, JSON.stringify(partner.error ?? partner.data).slice(0, 300));
+    assert.equal(partner.data.request.body.creatives[0].brand_safety_postbid_partner, 'IAS');
+    assert.equal(
+      (partner.data.execute_requirements?.reasons ?? []).some(r => r.flag === 'spend_change_confirmed'),
+      false,
+    );
+    // The creative that is sent is what the read-back compares: it is executed and read back field by field.
+    assert.equal((await f.execute(partner.data.review_id)).success, true);
+    assert.equal((await f.verify(partner.data.review_id)).data.status, 'verified');
+    // The same request prepared twice reads the same (the disclosure of execute is the stored, whole request).
+    const again = await f.prepare(native([{ad_id: '401', landing_page_url: 'https://example.test/x'}]));
+    const twice = await f.prepare(native([{ad_id: '401', landing_page_url: 'https://example.test/x'}]));
+    assert.deepEqual(again.data.creative_impact, twice.data.creative_impact);
   } finally {
     f.store.close();
   }

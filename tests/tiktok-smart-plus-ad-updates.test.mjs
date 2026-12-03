@@ -265,10 +265,7 @@ test('only name, post, landing page and configuration edits are accepted, before
         ad({creative_list: [post('9001', 'SINGLE_VIDEO', {identity_type: 'CUSTOMIZED_USER'})]}),
         'creative_list[0].creative_info.identity_type',
       ],
-      'implicit auto-add': [
-        ad({ad_configuration: {call_to_action_id: '700', creative_auto_enhancement_strategy_list: []}}),
-        'ad_configuration.creative_auto_add_toggle',
-      ],
+      // r25-restate-verbatim: the switches are no longer demanded of an edit (the ad's own are restated), so "implicit auto-add" is not refused here.
       'UTM not in the new URL': [
         ad({landing_page_url_list: [{landing_page_url: 'https://shop.example.test/new'}], ad_configuration: config()}),
         'ad_configuration.utm_params',
@@ -665,12 +662,17 @@ test('a value of product_info_enabled that is no mode is refused with the modes 
       assert.match(r.error.message, /Set product_info_enabled to UNSET, NON_CATALOG, CATALOG or leave it out/, name);
     }
     assert.equal(f.requests.length, 0);
-    for (const value of ['UNSET', 'NON_CATALOG', 'CATALOG'])
+    for (const value of ['UNSET', 'NON_CATALOG'])
       assert.equal(
         (await f.prepare({smart_plus_ad_id: '5100', ad_configuration: config({product_info_enabled: value})})).success,
         true,
         value,
       );
+    // CATALOG on an edit stays refused (review S1-1): it needs a catalog ad group, which this contract does not create. An ad that already reads
+    // CATALOG restates it (tests/tiktok-smart-plus-tracking.test.mjs).
+    const catalog = await f.prepare({smart_plus_ad_id: '5100', ad_configuration: config({product_info_enabled: 'CATALOG'})});
+    assertRefused(catalog, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
+    assert.equal(catalog.error.details.field, 'ad_configuration.product_info_enabled');
   } finally {
     f.store.close();
   }

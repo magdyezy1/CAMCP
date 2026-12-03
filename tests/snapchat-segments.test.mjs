@@ -372,6 +372,9 @@ test('an update that leaves out the description, the name or the retention resta
     });
     assert.equal(dropped.success, true, JSON.stringify(dropped));
     assert.deepEqual(dropped.data.creative_impact.segments[0].unchanged_from_read, ['description']);
+    // Review S3-1: the restated update is executed and verified, not only prepared.
+    assert.equal((await f.execute(dropped.data.review_id)).success, true);
+    assert.equal((await f.verify(dropped.data.review_id)).data.status, 'verified');
     // The name and the retention may be left out too: the read's own are sent, and nothing changes but what is named.
     const bare = await f.prepare('snapchat_audience_update', {segments: [{id: 'list1', description: 'New text'}]});
     assert.equal(bare.success, true, JSON.stringify(bare));

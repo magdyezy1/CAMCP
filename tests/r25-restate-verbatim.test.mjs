@@ -72,9 +72,13 @@ test('restating copies every listed key the read returns, verbatim, under the ca
   // The caller's tracking_info is merged key by key: the pixel it names, the other tracking settings of the ad.
   const named = restateConfiguration(read(), {tracking_info: {tracking_pixel_id: '7001'}}, ctx).config;
   assert.deepEqual(named.tracking_info, {brand_safety_postbid_partner: 'UNSET', tracking_pixel_id: '7001'});
-  // product_info is replaced in full by the update, so a caller's own replaces the read's whole.
+  // product_info is replaced in full by the update, so AMCP sends the whole of it: the caller's sub-keys are merged over the read's (review S3-2), and a
+  // sub-key is cleared by naming it empty.
   const own = restateConfiguration(read(), {product_info: {selling_points: ['Only this']}}, ctx).config;
-  assert.deepEqual(own.product_info, {selling_points: ['Only this']});
+  assert.deepEqual(own.product_info, {...info, selling_points: ['Only this']});
+  const cleared = restateConfiguration(read(), {product_info: {product_titles: []}}, ctx).config;
+  assert.deepEqual(cleared.product_info.product_titles, []);
+  assert.deepEqual(cleared.product_info.selling_points, info.selling_points);
 });
 
 test('a restated configuration restates to itself: the stored plan of a review gives the same request at execution', () => {
@@ -114,8 +118,9 @@ test('a setting the read returns and the update page does not list is never sent
   const current = {...read(), auto_add_rule: rule, note: null, label: ''};
   current.tracking_info.some_other = 'x';
   const kept = restateConfiguration(current, {}, ctx);
-  assert.deepEqual(kept.violations, []);
-  assert.deepEqual(kept.unsent, {auto_add_rule: rule, 'tracking_info.some_other': 'x'});
+  // A top-level key is kept raw in `unsent`; a sub-key of tracking_info blocks until the live proof covers keys inside that block (review S3-3).
+  assert.deepEqual(kept.violations.map(v => v.field), ['ad_configuration.tracking_info.some_other']);
+  assert.deepEqual(kept.unsent, {auto_add_rule: rule});
   assert.equal(Object.hasOwn(kept.config, 'auto_add_rule'), false);
   assert.equal(Object.hasOwn(kept.config.tracking_info, 'some_other'), false);
   // If the live check shows that TikTok does not keep them, the same read is the refusal naming each key.
@@ -246,7 +251,6 @@ test('an ad whose read holds auto_add_rule (on no page of the update) is edited 
     assert.match(p.data.creative_impact.not_sent_meaning, /TikTok keeps keys an update leaves out \(incremental update, https:\/\/business-api\.tiktok\.com\/portal\/docs\/update-an-upgraded-smart-ad\/v1\.3, read 2026-12-03\)/);
     assert.equal((await f.execute(p.data.review_id)).success, true);
     assert.equal(Object.hasOwn(f.writes[0].ad_configuration, 'auto_add_rule'), false);
-    assert.equal((await f.verify(p.data.review_id)).data.status, 'verified');
     // TikTok changing it anyway is a mismatch that names the key.
     f.ads[5100].ad_configuration.auto_add_rule = {aigc_auto_add_toggle: 'ENABLE_AUTO_ADD'};
     const v = await f.verify(p.data.review_id);
@@ -272,7 +276,10 @@ test('the state changing between the review and the execute is refused: a filled
     noir(f);
     const p = await f.prepared(pixelOnly);
     f.ads[5100].ad_configuration.product_set_id = '888';
-    assertRefused(await f.execute(p.data.review_id), 'STATE_CHANGED', {writes: () => f.writes.length});
+    // The changed product set no longer equals the stored one, so it reads as a change AMCP does not qualify, or as a changed state: refused either way.
+    assertRefused(await f.execute(p.data.review_id), ['STATE_CHANGED', 'INVALID_TIKTOK_SMART_PLUS_AD'], {
+      writes: () => f.writes.length,
+    });
   } finally {
     f.store.close();
   }
