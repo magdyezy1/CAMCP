@@ -5,6 +5,7 @@ import {MirrorError} from './errors.js';
 import type {CompiledRequest, JsonObject} from './types.js';
 import {defineFamily} from './family-kit.js';
 import {tiktokAdvertiserRead} from './tiktok-advertiser-state.js';
+import {impossibleRule} from './violation-set.js';
 
 /**
  * Paused Upgraded Smart+ website-conversion and lead-generation campaigns, per API for Business v1.3 "Create an
@@ -47,6 +48,8 @@ const keys = [
   'budget',
   'po_number',
   'is_search_campaign',
+  'app_id',
+  'app_promotion_type',
 ];
 /**
  * What the review of a Search campaign says of the list that decides it (R2.5 M4, package r25-m4-search2): TikTok documents no read of
@@ -101,8 +104,23 @@ export function assertTiktokSmartPlusCampaign(plan: CompiledRequest, body: JsonO
       'operation_status',
       'Send operation_status DISABLE, or ENABLE to start serving with spend_change_confirmed: TikTok enables new Smart+ campaigns by default, so the field is always named.',
     );
-  if (!['WEB_CONVERSIONS', 'LEAD_GENERATION'].includes(body.objective_type))
-    invalid('objective_type', 'objective_type must be WEB_CONVERSIONS or LEAD_GENERATION.');
+  // r25-tracking-gaps item 4 (lead, 2026-12-03): TikTok creates Smart+ Traffic campaigns only in Ads Manager ("Create an Upgraded Smart+
+  // Campaign" v1.3 lists APP_PROMOTION, WEB_CONVERSIONS and LEAD_GENERATION), so a TRAFFIC create is an API limit, not a typo.
+  if (body.objective_type === 'TRAFFIC')
+    impossibleRule(
+      'INVALID_TIKTOK_SMART_PLUS_CAMPAIGN',
+      'objective_type',
+      'API limit: TikTok creates Smart+ Traffic campaigns only in Ads Manager; its create API takes APP_PROMOTION, WEB_CONVERSIONS and LEAD_GENERATION. Nothing was sent.',
+      [
+        {kind: 'api_limit', text: 'API limit: TikTok’s Smart+ campaign create API has no TRAFFIC objective.'},
+        {
+          kind: 'provider_ui',
+          text: 'TikTok Ads Manager: create the Smart+ Traffic campaign there; AMCP can then read and edit it.',
+        },
+      ],
+    );
+  if (!['WEB_CONVERSIONS', 'LEAD_GENERATION', 'APP_PROMOTION'].includes(body.objective_type))
+    invalid('objective_type', 'objective_type must be WEB_CONVERSIONS, LEAD_GENERATION or APP_PROMOTION.');
   if (
     body.objective_type === 'WEB_CONVERSIONS'
       ? body.sales_destination !== 'WEBSITE'
@@ -112,8 +130,16 @@ export function assertTiktokSmartPlusCampaign(plan: CompiledRequest, body: JsonO
       'sales_destination',
       body.objective_type === 'WEB_CONVERSIONS'
         ? 'Website conversion campaigns need sales_destination WEBSITE; app destinations need a catalog and are not qualified.'
-        : 'Lead generation campaigns take no sales_destination.',
+        : 'Only website conversion campaigns take a sales_destination.',
     );
+  // APP_PROMOTION (SDK spec smart_plus_campaign_create.yml, read 2026-12-03): app_id, and app_promotion_type, of which only APP_INSTALL is valid.
+  if (body.objective_type === 'APP_PROMOTION') {
+    if (typeof body.app_id !== 'string' || !/^[1-9][0-9]{0,31}$/.test(body.app_id))
+      invalid('app_id', 'An app promotion campaign needs app_id: the numeric ID of an app the advertiser lists (tiktok_app_list_get).');
+    if (body.app_promotion_type !== undefined && body.app_promotion_type !== 'APP_INSTALL')
+      invalid('app_promotion_type', 'Only APP_INSTALL is qualified for app_promotion_type.');
+  } else if (body.app_id !== undefined || body.app_promotion_type !== undefined)
+    invalid('app_id', 'app_id and app_promotion_type belong to APP_PROMOTION campaigns only.');
   // A Search campaign (R2.5 M4): the two objective shapes above are the ones TikTok's pages document it for, so its type is checked here and its
   // budget structure (campaign budget optimization off, sent) after budget_optimize_on is.
   if (body.is_search_campaign !== undefined && typeof body.is_search_campaign !== 'boolean')
@@ -186,7 +212,11 @@ export function tiktokSmartPlusCampaignImpact(plan: CompiledRequest, state: unkn
       'Creates ' +
       (b.operation_status === 'ENABLE' ? 'an enabled' : 'a paused') +
       ' Upgraded Smart+ ' +
-      (b.objective_type === 'WEB_CONVERSIONS' ? 'website conversion' : 'lead generation') +
+      (b.objective_type === 'WEB_CONVERSIONS'
+        ? 'website conversion'
+        : b.objective_type === 'APP_PROMOTION'
+          ? 'app promotion'
+          : 'lead generation') +
       (search ? ' Search' : '') +
       (b.operation_status === 'ENABLE'
         ? ' campaign. It starts serving as soon as reviewed ad groups and ads exist, so execute needs spend_change_confirmed.'
@@ -229,6 +259,9 @@ export function tiktokSmartPlusCampaignVerification(plan: CompiledRequest, resul
     budget_optimize_on: cbo,
     budget_mode: mode,
     ...(b.sales_destination !== undefined ? {sales_destination: b.sales_destination} : {}),
+    ...(b.objective_type === 'APP_PROMOTION'
+      ? {app_id: b.app_id, app_promotion_type: b.app_promotion_type ?? 'APP_INSTALL'}
+      : {}),
     // A Search campaign reads back as one (R2.5 M4); a key the body did not send is not asked of the read. A false that was sent is read
     // against a row with no such key (tiktokSmartPlusCampaignProjection: TikTok's get examples carry none on a campaign that is not Search).
     ...(b.is_search_campaign !== undefined ? {is_search_campaign: b.is_search_campaign} : {}),

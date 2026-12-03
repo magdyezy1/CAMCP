@@ -501,7 +501,7 @@ function pixelPrerequisites(
     return;
   }
   if (kind !== 'instant_form') {
-    collect(found, () => tiktokRefuseEditedPixel(kind === 'website' && catalogGroup(group) ? 'other' : kind, plan));
+    collect(found, () => tiktokRefuseEditedPixel(kind === 'website' && catalogGroup(group) ? 'other' : kind, plan, group));
     return;
   }
   collect(found, () => tiktokAdPixelPrerequisites(pixel, group, groupId, values));
