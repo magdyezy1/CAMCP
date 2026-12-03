@@ -19,6 +19,9 @@ import type {JsonObject} from './types.js';
  *   The ad's `ad_configuration` is then not edited here (fail closed), and the refusal names the key.
  * - what reads as not set (null, an empty text, list or object) and the `null` entries TikTok pads the enhancement list with, which are no value.
  */
+// Source: "Update an Upgraded Smart+ Ad" (https://business-api.tiktok.com/portal/docs/update-an-upgraded-smart-ad/v1.3), sentence "This endpoint supports
+// incremental updates", read 2026-12-03. Stated in the review as TikTok's documented behaviour; the lead proves it live on a DNU ad before any client ad is
+// touched (lead, 2026-12-03), and flips this one constant if the proof fails.
 export const omittedKeysKept = true;
 
 /** The keys of `ad_configuration` the update page lists (read 2026-12-03). */
@@ -271,7 +274,13 @@ export const unreadableAlternatives: Alternative[] = [
   },
 ];
 
-export type Restated = {config: JsonObject; violations: Violation[]};
+/**
+ * `unsent`: keys the read returns that the update page does not list (the lead's decision of 2026-12-03: TikTok's live read returns `auto_add_rule` on
+ * Smart+ ads, and neither the update nor the Get page names it), by path, with their read values. While `omittedKeysKept` holds they are never sent
+ * and never block the edit: TikTok keeps what an incremental update leaves out. The review lists them with their value, and the read-back compares each
+ * verbatim (a change is a mismatch that names the key). When it does not hold they are violations, as before.
+ */
+export type Restated = {config: JsonObject; violations: Violation[]; unsent: JsonObject};
 /**
  * The `ad_configuration` an edit ends with: the caller's keys, and for every other documented key the read returns, the read's value, verbatim.
  * `tracking_info` is merged key by key (a caller that names a pixel keeps the ad's other tracking settings). Pure: the same read and the same
@@ -282,8 +291,10 @@ export function restateConfiguration(
   current: JsonObject,
   sent: JsonObject,
   context: {ad: unknown; push: boolean},
+  kept: boolean = omittedKeysKept,
 ): Restated {
   const config: JsonObject = {},
+    unsent: JsonObject = {},
     violations: Violation[] = [];
   const cannot = (path: string, why: string) =>
     violations.push({
@@ -300,10 +311,15 @@ export function restateConfiguration(
       alternatives: unreadableAlternatives,
     });
   const unlisted = 'and TikTok’s page for the update lists no such setting (read 2026-12-03), so AMCP cannot send it back,';
+  // A key the page does not list: not sent (and no block) while TikTok keeps what an update leaves out, else a violation naming it.
+  const notListed = (path: string, value: unknown) => {
+    if (kept) unsent[path] = value;
+    else cannot(path, unlisted);
+  };
   for (const [key, value] of Object.entries(current)) {
     if (sent[key] !== undefined && key !== 'tracking_info') continue;
     if (!documentedConfigurationKeys.includes(key)) {
-      if (!notSet(value)) cannot(keyName(key), unlisted);
+      if (!notSet(value)) notListed(keyName(key), value);
       continue;
     }
     if (key === 'creative_auto_enhancement_strategy_list') {
@@ -319,7 +335,7 @@ export function restateConfiguration(
       if (obj(value))
         for (const [k, v] of Object.entries(value)) {
           if (!documentedTrackingKeys.includes(k)) {
-            if (!notSet(v)) cannot('tracking_info.' + keyName(k), unlisted);
+            if (!notSet(v)) notListed('tracking_info.' + keyName(k), v);
           } else if (k === 'tracking_pixel_id' ? v !== undefined && v !== null && v !== '' : !notSet(v))
             info[k] = k === 'tracking_pixel_id' ? String(v) : v;
         }
@@ -350,7 +366,7 @@ export function restateConfiguration(
   for (const [key, value] of Object.entries(sent))
     config[key] =
       key === 'tracking_info' && obj(value) ? {...(obj(config.tracking_info) ? config.tracking_info : {}), ...value} : value;
-  return {config, violations};
+  return {config, violations, unsent};
 }
 
 /**

@@ -109,10 +109,18 @@ test('finding 4: a setting the read does not return is left out and named, never
   ]);
 });
 
-test('a setting the update page does not list is a violation that names the key, with an API-limit alternative, and every empty one is let go', () => {
-  const current = {...read(), auto_add_rule: {enabled: true}, note: null, label: ''};
+test('a setting the read returns and the update page does not list is never sent and never blocks the edit while TikTok keeps what an update leaves out; every empty one is let go', () => {
+  const rule = {aigc_auto_add_toggle: 'DISABLE_AUTO_ADD'};
+  const current = {...read(), auto_add_rule: rule, note: null, label: ''};
   current.tracking_info.some_other = 'x';
-  const {config: made, violations} = restateConfiguration(current, {}, ctx);
+  const kept = restateConfiguration(current, {}, ctx);
+  assert.deepEqual(kept.violations, []);
+  assert.deepEqual(kept.unsent, {auto_add_rule: rule, 'tracking_info.some_other': 'x'});
+  assert.equal(Object.hasOwn(kept.config, 'auto_add_rule'), false);
+  assert.equal(Object.hasOwn(kept.config.tracking_info, 'some_other'), false);
+  // If the live check shows that TikTok does not keep them, the same read is the refusal naming each key.
+  const {config: made, violations, unsent} = restateConfiguration(current, {}, ctx, false);
+  assert.deepEqual(unsent, {});
   assert.deepEqual(violations.map(v => v.field).sort(), [
     'ad_configuration.auto_add_rule',
     'ad_configuration.tracking_info.some_other',
@@ -227,18 +235,32 @@ test('a value the caller names wins and is shown as changed; the rest is restate
   }
 });
 
-test('an ad that holds a setting the update page does not list (auto_add_rule) still refuses a pixel, naming it, and nothing is sent', async () => {
+test('an ad whose read holds auto_add_rule (on no page of the update) is edited without it: not sent, listed with its value, compared at read-back; a caller that sends it is refused', async () => {
   const f = editsFixture();
   try {
-    noir(f).auto_add_rule = {enabled: true};
-    const r = await f.prepare(pixelOnly);
-    assertRefused(r, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
-    assert.equal(r.error.details.field, 'ad_configuration.auto_add_rule');
-    assert.equal(r.error.details.kind, 'impossible');
-    assert.match(r.error.message, /lists no such setting/);
-    assert.ok(r.error.details.alternatives.some(a => a.kind === 'api_limit'));
-    // An edit of the same ad that sends no ad_configuration is not affected: only the configuration needs the setting restated.
-    assert.equal((await f.prepare({smart_plus_ad_id: '5100', ad_name: 'Renamed'})).success, true);
+    const rule = {aigc_auto_add_toggle: 'DISABLE_AUTO_ADD', own_content_auto_add_toggle: 'DISABLE_AUTO_ADD'};
+    noir(f).auto_add_rule = structuredClone(rule);
+    const p = await f.prepared(pixelOnly);
+    assert.equal(Object.hasOwn(p.data.request.body.ad_configuration, 'auto_add_rule'), false, 'never sent');
+    assert.deepEqual(p.data.creative_impact.not_sent, {auto_add_rule: rule});
+    assert.match(p.data.creative_impact.not_sent_meaning, /TikTok keeps keys an update leaves out \(incremental update, https:\/\/business-api\.tiktok\.com\/portal\/docs\/update-an-upgraded-smart-ad\/v1\.3, read 2026-12-03\)/);
+    assert.equal((await f.execute(p.data.review_id)).success, true);
+    assert.equal(Object.hasOwn(f.writes[0].ad_configuration, 'auto_add_rule'), false);
+    assert.equal((await f.verify(p.data.review_id)).data.status, 'verified');
+    // TikTok changing it anyway is a mismatch that names the key.
+    f.ads[5100].ad_configuration.auto_add_rule = {aigc_auto_add_toggle: 'ENABLE_AUTO_ADD'};
+    const v = await f.verify(p.data.review_id);
+    assert.notEqual(v.data.status, 'verified', JSON.stringify(v).slice(0, 400));
+    assert.ok(v.data.checks[0].changed_fields.some(c => c.includes('auto_add_rule')), JSON.stringify(v.data.checks[0].changed_fields));
+    // A caller who sends the undocumented key is refused, naming it.
+    const g = editsFixture();
+    try {
+      const r = await g.prepare({smart_plus_ad_id: '5100', ad_configuration: {auto_add_rule: rule}});
+      assertRefused(r, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => g.writes.length});
+      assert.equal(r.error.details.field, 'ad_configuration.auto_add_rule');
+    } finally {
+      g.store.close();
+    }
   } finally {
     f.store.close();
   }

@@ -29,23 +29,30 @@ const fields = r => r.error.details.violations.map(v => v.field);
 
 // ---- 1 and 2: all violations at once, impossibilities first, with alternatives ------------------------------------------------------------------
 
-test('an ad with a setting TikTok’s update does not list and a pixel named for a website conversion ad gets one refusal listing both, impossible first, each with its alternatives, and the fixable one last', async () => {
+test('an edit that adds TRANSLATE_AND_DUB and names a pixel for a website conversion ad gets one refusal listing both, impossible first, each with its alternatives, and the fixable one last', async () => {
   const f = editsFixture();
   try {
-    // 5101 is in a CONVERT ad group with a pixel of its own, and holds a key that TikTok's update page does not list (r25-restate-verbatim: product
-    // information is restated from the read now, so it is no longer one of the impossible rules).
-    f.ads[5101].ad_configuration.auto_add_rule = {enabled: true};
+    // 5101 is in a CONVERT ad group with a pixel of its own. (r25-restate-verbatim: product information is restated from the read, and a key the update
+    // page does not list is not sent, so neither is one of the impossible rules any more.)
     // The edit also asks for OFF on an ad of posts (a rule that a change of the arguments meets).
     const r = await f.prepare({
       smart_plus_ad_id: '5101',
-      ad_configuration: config({tracking_info: {tracking_pixel_id: '7002'}, dark_post_status: 'OFF'}),
+      ad_configuration: config({
+        tracking_info: {tracking_pixel_id: '7002'},
+        dark_post_status: 'OFF',
+        creative_auto_enhancement_strategy_list: ['VIDEO_QUALITY', 'TRANSLATE_AND_DUB'],
+      }),
     });
     assertRefused(r, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
-    assert.deepEqual(fields(r), ['ad_configuration.auto_add_rule', field, 'ad_configuration.dark_post_status']);
+    assert.deepEqual(fields(r), [
+      'ad_configuration.creative_auto_enhancement_strategy_list',
+      field,
+      'ad_configuration.dark_post_status',
+    ]);
     assert.deepEqual(kinds(r), ['impossible', 'impossible', 'fixable']);
     assert.equal(r.error.details.violations_count, 3);
     assert.equal(r.error.details.impossible_count, 2);
-    assert.equal(r.error.details.field, 'ad_configuration.auto_add_rule');
+    assert.equal(r.error.details.field, 'ad_configuration.creative_auto_enhancement_strategy_list');
     assert.match(r.error.message, /^Part of this request cannot be done through this call, whatever its arguments/);
     // Each impossible rule says where it can be done instead; the fixable one has no alternatives.
     const [info, pixel, restate] = r.error.details.violations;
@@ -62,17 +69,15 @@ test('an ad with a setting TikTok’s update does not list and a pixel named for
   }
 });
 
-test('the first answer to a pixel edit of an ad that holds an unmodelled setting lists it beside the pixel rule, so no second refusal is needed to learn it', async () => {
+test('a pixel edit of an ad that holds a setting the update page does not list is prepared (the probe case): the setting is not sent and the review lists it', async () => {
   const f = editsFixture();
   try {
     // 5100 is in a CLICK ad group with no pixel (the probe case), and holds a key AMCP has no model of.
     f.ads[5100].ad_configuration.auto_add_rule = {enabled: true};
     const r = await f.prepare(pixelEdit('5100', '7001'));
-    assertRefused(r, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
-    assert.equal(r.error.details.field, 'ad_configuration.auto_add_rule');
-    assert.equal(r.error.details.kind, 'impossible');
-    assert.ok(r.error.details.alternatives.length >= 1);
-    assert.match(r.error.message, /lists no such setting/);
+    assert.equal(r.success, true, JSON.stringify(r.error ?? r.data).slice(0, 400));
+    assert.deepEqual(r.data.creative_impact.not_sent, {auto_add_rule: {enabled: true}});
+    assert.equal(Object.hasOwn(r.data.request.body.ad_configuration, 'auto_add_rule'), false);
   } finally {
     f.store.close();
   }

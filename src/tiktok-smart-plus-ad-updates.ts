@@ -881,7 +881,8 @@ const probedPixel = (row: JsonObject, pixel: string, state: unknown[]): boolean 
   return !!group && !restatedPixel(row, pixel, state) && tiktokPixelProbe(group);
 };
 /** Whether a setting is what the read holds: the same value, the `null` entries TikTok pads a list with being no value. */
-const sameSetting = (read: unknown, sent: unknown): boolean => {
+const tiktokSmartPlusAdUpdateSource = 'https://business-api.tiktok.com/portal/docs/update-an-upgraded-smart-ad/v1.3';
+const sameSetting =(read: unknown, sent: unknown): boolean => {
   const strip = (v: unknown) => (Array.isArray(v) ? v.filter(x => x !== null) : v);
   return read !== undefined && stable(strip(read)) === stable(strip(sent));
 };
@@ -968,6 +969,14 @@ export function tiktokSmartPlusAdUpdateImpact(plan: CompiledRequest, state: unkn
       restated.restated_unchanged = unchanged;
       restated.restated_meaning =
         'The settings marked unchanged are the ad’s own, at the values its live read returned. AMCP sends every setting of the ad’s ad_configuration that TikTok’s update page lists, so that none depends on TikTok keeping what an edit leaves out, and the read-back compares each one.';
+    }
+    const unsent = restateConfiguration(current, after, {ad: b.smart_plus_ad_id, push}).unsent;
+    if (Object.keys(unsent).length) {
+      restated.not_sent = unsent;
+      restated.not_sent_meaning =
+        'Not sent: TikTok’s live read returns these settings but the update page does not list them. TikTok keeps keys an update leaves out (incremental update, ' +
+        tiktokSmartPlusAdUpdateSource +
+        ', read 2026-12-03). The values shown are the ad’s own, and the read-back compares each one as it is.';
     }
     const missing = leftOut(after);
     if (missing.length) {
@@ -1061,6 +1070,17 @@ export function tiktokSmartPlusAdUpdateVerification(plan: CompiledRequest, befor
       .filter((c: JsonObject) => c.creative_info !== undefined)
       .map((c: JsonObject) => ({creative_info: c.creative_info}));
   Object.assign(expected, tiktokSmartPlusAdProjection(source, kind));
+  // Settings the update page does not list are never sent and must read back as they were: a change is a mismatch that names the key.
+  if (obj(b.ad_configuration) && obj(row.ad_configuration)) {
+    const unsent = restateConfiguration(row.ad_configuration, b.ad_configuration, {ad: id, push: kind === 'push'}).unsent,
+      ac: JsonObject = obj(expected.ad_configuration) ? {...expected.ad_configuration} : {};
+    for (const [path, value] of Object.entries(unsent)) {
+      const [head, sub] = path.split('.');
+      if (sub === undefined) ac[head!] = value;
+      else ac[head!] = {...(obj(ac[head!]) ? ac[head!] : {}), [sub]: value};
+    }
+    if (Object.keys(unsent).length) expected.ad_configuration = ac;
+  }
   // A probe of a website ad's pixel (r25-restate-first, item 4): the read-back says plainly whether TikTok kept the pixel. The comparison of the
   // edited keys is unchanged, so "0" is still a mismatch and never a success; this only adds what it means, and nothing is retried.
   const pixel = tiktokAdPixel(b.ad_configuration);

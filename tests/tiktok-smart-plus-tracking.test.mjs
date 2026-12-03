@@ -1072,7 +1072,7 @@ test('S3-2: a list TikTok pads with null verifies against the list that was sent
   }
 });
 
-test('a key of the read that the update page lists is merged by the patch at its read value, one it does not list refuses the patch naming it, and every empty one is let go', async () => {
+test('a key of the read that the update page lists is merged by the patch at its read value, one it does not list is left out, and every empty one is let go', async () => {
   const listed = [
     ['product_specific_type ALL', c => (c.product_specific_type = 'ALL'), v => v.product_specific_type, 'ALL'],
     [
@@ -1102,14 +1102,13 @@ test('a key of the read that the update page lists is merged by the patch at its
       f.store.close();
     }
   }
-  // A key the page does not list refuses, naming it, and nothing is handed back.
+  // A key the page does not list is not carried into the merged configuration (and does not block the patch).
   const g = editsFixture();
   try {
     g.ads[5101].ad_configuration.auto_add_rule = {enabled: true};
     const r = await g.prepare(merge({creative_auto_add_toggle: true}));
-    assertRefused(r, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => g.writes.length});
-    assert.equal(r.error.details.field, 'ad_configuration.auto_add_rule');
-    assert.equal(r.error.details.fix, undefined, 'nothing to send is handed back');
+    assert.equal(r.error.details.field, patchField);
+    assert.equal(Object.hasOwn(r.error.details.fix[0].value, 'auto_add_rule'), false);
   } finally {
     g.store.close();
   }
@@ -1413,18 +1412,8 @@ const restatedSettings = [
 ];
 /** Settings no page of TikTok's lists for the update: the only ones that cannot be sent back. */
 const cannotRestate = [
-  [
-    'an unlisted setting (auto_add_rule)',
-    c => (c.auto_add_rule = {enabled: true}),
-    'ad_configuration.auto_add_rule',
-    /has auto_add_rule in its ad_configuration, and TikTok’s page for the update lists no such setting/,
-  ],
-  [
-    'an unlisted tracking key',
-    c => (c.tracking_info.some_other = 'x'),
-    'ad_configuration.tracking_info.some_other',
-    /has tracking_info\.some_other in its ad_configuration, and TikTok’s page for the update lists no such setting/,
-  ],
+  ['an unlisted setting (auto_add_rule)', c => (c.auto_add_rule = {enabled: true}), 'auto_add_rule'],
+  ['an unlisted tracking key', c => (c.tracking_info.some_other = 'x'), 'tracking_info.some_other'],
 ];
 
 test('a full ad_configuration edit restates every setting the page lists at its read value, whether TikTok merges or replaces, and shows it as unchanged', async () => {
@@ -1459,74 +1448,65 @@ test('a full ad_configuration edit restates every setting the page lists at its 
   }
 });
 
-test('a setting the update page does not list refuses a full edit and a patch alike, naming it, and an Instant Form ad is judged by the same rule', async () => {
-  for (const [name, change, expected, message] of cannotRestate) {
+test('a setting the update page does not list is not sent by a full edit, a patch or an Instant Form ad edit, and does not block it; the review lists it with its value', async () => {
+  // The lead's decision of 2026-12-03 (TikTok's live read returns auto_add_rule, no page of the update names it): while omittedKeysKept holds.
+  for (const [name, change, path] of cannotRestate) {
     const f = editsFixture();
     try {
       change(f.ads[5101].ad_configuration);
-      const r = await f.prepare(switchEdit());
-      assertRefused(r, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
-      assert.equal(r.error.details.field, expected, name);
-      assert.equal(r.error.details.kind, 'impossible', name);
-      assert.match(r.error.message, message, name);
-      assert.match(r.error.message, /this ad’s ad_configuration is not edited here/, name);
-      assert.equal(r.error.details.fix, undefined, name + ': there is nothing to send');
-      assert.ok(
-        r.error.details.alternatives.some(a => a.kind === 'api_limit'),
-        name,
-      );
-      // The patch refuses the same key with the same sentence: neither route sends a configuration that could clear it.
+      const r = await f.prepared(switchEdit());
+      assert.ok(Object.hasOwn(r.data.creative_impact.not_sent, path), name + ': ' + JSON.stringify(r.data.creative_impact.not_sent));
+      assert.match(r.data.creative_impact.not_sent_meaning, /TikTok keeps keys an update leaves out/, name);
+      const sent = r.data.request.body.ad_configuration;
+      assert.equal(path.split('.').reduce((o, k) => o?.[k], sent), undefined, name + ': never sent');
+      // The patch is merged without it and handed back.
       const patch = await f.prepare(merge({creative_auto_add_toggle: true}));
-      assertRefused(patch, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
-      assert.equal(patch.error.message, r.error.message, name);
-      assert.equal(patch.error.details.field, expected, name);
+      assert.equal(patch.error.details.field, patchField, name);
+      assert.equal(path.split('.').reduce((o, k) => o?.[k], patch.error.details.fix[0].value), undefined, name);
       // An Instant Form ad is judged by the same rule.
       change(f.ads[5200].ad_configuration);
-      const lead = await f.prepare({
-        smart_plus_ad_id: '5200',
-        ad_configuration: config({creative_auto_add_toggle: true}),
+      const lead = await f.prepare({smart_plus_ad_id: '5200', ad_configuration: config({creative_auto_add_toggle: true})});
+      assert.equal(lead.success, true, name + ' (Instant Form ad) ' + JSON.stringify(lead.error ?? '').slice(0, 300));
+      // A caller who sends the undocumented key is refused, naming it.
+      const own = await f.prepare({
+        smart_plus_ad_id: '5101',
+        ad_configuration: path.includes('.') ? config({tracking_info: {some_other: 'x'}}) : config({auto_add_rule: {}}),
       });
-      assertRefused(lead, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
-      assert.equal(lead.error.details.field, expected, name + ' (Instant Form ad)');
-      // An edit that sends no ad_configuration is no concern of it.
-      assert.equal((await f.prepare({smart_plus_ad_id: '5101', ad_name: 'Renamed'})).success, true, name);
+      assertRefused(own, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
+      assert.equal(own.error.details.field, 'ad_configuration.' + path, name);
     } finally {
       f.store.close();
     }
   }
 });
 
-test('the refusal is made again at execution: an unlisted setting that appeared after the review is not cleared, and nothing is sent', async () => {
-  for (const [name, change, expected] of cannotRestate) {
+test('an unlisted setting that appeared after the review is a changed state at execution: refused, and nothing is sent', async () => {
+  for (const [name, change] of cannotRestate) {
     const f = editsFixture();
     try {
-      // TikTok replaces the keys it is not sent: the harm P2 showed, which the refusal must prevent.
       f.behaviour.update = 'replace';
       const p = await f.prepared(switchEdit());
       change(f.ads[5101].ad_configuration);
-      const r = await f.execute(p.data.review_id);
-      assertRefused(r, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
-      assert.equal(r.error.details.field, expected, name);
+      assertRefused(await f.execute(p.data.review_id), 'STATE_CHANGED', {writes: () => f.writes.length});
+      void name;
     } finally {
       f.store.close();
     }
   }
 });
 
-test('a refusal names every setting that cannot be sent back, not the first alone', async () => {
+test('the review lists every unlisted setting with its value, not the first alone', async () => {
   const f = editsFixture();
   try {
     f.ads[5101].ad_configuration.auto_add_rule = {enabled: true};
     f.ads[5101].ad_configuration.another_rule = 'x';
-    f.ads[5101].ad_configuration.tracking_info.some_other = 'x';
-    const r = await f.prepare(switchEdit());
-    assertRefused(r, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
-    assert.deepEqual(fieldsOf(r).sort(), [
-      'ad_configuration.another_rule',
-      'ad_configuration.auto_add_rule',
-      'ad_configuration.tracking_info.some_other',
-    ]);
-    assert.equal(r.error.details.violations_count, 3);
+    f.ads[5101].ad_configuration.tracking_info.some_other = 'y';
+    const r = await f.prepared(switchEdit());
+    assert.deepEqual(r.data.creative_impact.not_sent, {
+      another_rule: 'x',
+      auto_add_rule: {enabled: true},
+      'tracking_info.some_other': 'y',
+    });
   } finally {
     f.store.close();
   }
