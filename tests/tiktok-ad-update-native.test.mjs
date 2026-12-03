@@ -768,6 +768,33 @@ test('review S3-4: a held field that is neither a creative field nor the row’s
   }
 });
 
+test('review S3-6: execute sends the stored, whole request; a restated field that changed, or a held field that appeared, after the review is STATE_CHANGED and sends nothing', async () => {
+  const f = fixture();
+  try {
+    const body = {advertiser_id: account, adgroup_id: '200', ad_ids: ['400'], creatives: [{ad_id: '400', ad_name: 'R'}]};
+    // 1 and 2: a restated field of the ad changes after the review.
+    const first = await f.prepare(body);
+    assert.equal(first.success, true, JSON.stringify(first.error ?? first.data).slice(0, 300));
+    f.ads[400].ad_text = 'Changed after the review';
+    const stale = await f.execute(first.data.review_id);
+    assertRefused(stale, 'STATE_CHANGED', {writes: () => f.writes.length});
+    assert.equal(stale.error.details.submission, 'not_sent');
+    // 3: a held creative field appears after the review; the impact that runs again at execute cannot add it to the frozen request.
+    const second = await f.prepare(body);
+    assert.equal(second.success, true);
+    f.ads[400].display_name = 'Brand';
+    assertRefused(await f.execute(second.data.review_id), 'STATE_CHANGED', {writes: () => f.writes.length});
+    // 4: on an unchanged state the request that is sent is the review's request, byte for byte.
+    const third = await f.prepare(body);
+    assert.equal(third.success, true, JSON.stringify(third.error ?? third.data).slice(0, 300));
+    const shown = structuredClone(third.data.request.body);
+    assert.equal((await f.execute(third.data.review_id)).success, true);
+    assert.deepEqual(f.writes, [shown]);
+  } finally {
+    f.store.close();
+  }
+});
+
 test('with patch_update: true and a field outside the ten, the earlier shape lists the fields outside the ten that its creative leaves out; the ten are kept', async () => {
   const f = fixture();
   try {

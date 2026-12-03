@@ -355,6 +355,45 @@ test('the state changing between the review and the execute is refused: a filled
   }
 });
 
+test('review S3-1: values the read holds that AMCP would not type are restated, executed and verified (a UTM on an Instant Form ad, an enum TikTok added, a key that is not snake_case)', async () => {
+  // An Instant Form ad whose read holds UTM parameters: they are the read's own, not "named" by the caller.
+  const a = editsFixture();
+  try {
+    a.ads[5200].ad_configuration.utm_params = [{key: 'utm_source', value: 'tiktok'}];
+    const p = await a.prepared({smart_plus_ad_id: '5200', ad_configuration: {creative_auto_add_toggle: true}});
+    assert.deepEqual(p.data.request.body.ad_configuration.utm_params, [{key: 'utm_source', value: 'tiktok'}]);
+    assert.equal((await a.execute(p.data.review_id)).success, true);
+    assert.equal((await a.verify(p.data.review_id)).data.status, 'verified');
+  } finally {
+    a.store.close();
+  }
+  // A value outside AMCP's enums, which TikTok added: restated, and executed.
+  const b = editsFixture();
+  try {
+    b.ads[5101].ad_configuration.creative_auto_enhancement_strategy_list = ['VIDEO_QUALITY', 'NEW_ENHANCEMENT'];
+    const p = await b.prepared({smart_plus_ad_id: '5101', ad_configuration: {creative_auto_add_toggle: true}});
+    assert.deepEqual(p.data.request.body.ad_configuration.creative_auto_enhancement_strategy_list, [
+      'VIDEO_QUALITY',
+      'NEW_ENHANCEMENT',
+    ]);
+    assert.equal((await b.execute(p.data.review_id)).success, true);
+    assert.equal((await b.verify(p.data.review_id)).data.status, 'verified');
+  } finally {
+    b.store.close();
+  }
+  // A read key that is not snake_case: not sent, shown under a sanitized name, and looked up as it is at read-back.
+  const c = editsFixture();
+  try {
+    noir(c)['Odd Key'] = {n: 1};
+    const p = await c.prepared(pixelOnly);
+    assert.deepEqual(Object.keys(p.data.creative_impact.not_sent), ['a key (1)']);
+    assert.equal((await c.execute(p.data.review_id)).success, true);
+    assert.equal((await c.verify(p.data.review_id)).data.status, 'verified');
+  } finally {
+    c.store.close();
+  }
+});
+
 test('a request that carries readRestated changes nothing: it is no key of the contract, and a changed key is still judged (review S4)', async () => {
   const f = editsFixture();
   try {

@@ -389,6 +389,24 @@ test('a PUT that names only what it changes is restated from the read: the reque
   }
 });
 
+test('review S2-3: an ended preferred line item is never put back as active; the caller names the status, and a bad record is refused whatever was left out', async () => {
+  const f = fixture();
+  try {
+    await f.discover('campaign', '458');
+    await f.discover('line', '7001');
+    f.lines.get('7001').status = 'ended';
+    const ended = await f.update('7001', {name: 'Homepage takeover v4'});
+    assert.equal(ended.error?.code, 'INVALID_CRITEO_PREFERRED_LINE_ITEM', JSON.stringify(ended).slice(0, 300));
+    assert.match(ended.error.message, /ended: Criteo sets that status itself/);
+    const bad = await f.update('7001', {status: 'paused', budget: -1});
+    assert.equal(bad.error?.code, 'INVALID_CRITEO_PREFERRED_LINE_ITEM');
+    const chosen = ok(await f.update('7001', {name: 'Homepage takeover v4', status: 'paused'}));
+    assert.equal(chosen.data.request.body.data.attributes.status, 'paused');
+  } finally {
+    f.store.close();
+  }
+});
+
 test('malformed preferred line items are refused before any request', async () => {
   const cases = [
     [

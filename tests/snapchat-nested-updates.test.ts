@@ -1251,6 +1251,24 @@ test('a changed placement_v2 of the edited ad squad or of an ad edit’s parent,
   }
 });
 
+test('review S3-1: a squad whose read holds a null lifetime budget, or AUTO_BID with a bid of 0, is restated, executed and verified', async () => {
+  for (const [name, change] of [
+    ['null lifetime budget', (row: JsonObject) => (row.lifetime_budget_micro = null)],
+    ['AUTO_BID with bid_micro 0', (row: JsonObject) => Object.assign(row, {bid_strategy: 'AUTO_BID', bid_micro: 0})],
+  ] as const) {
+    const f = fixture();
+    try {
+      change(f.rows['adsquads/squad1']!);
+      const p = await f.prepare(f.args('snapchat_adsquad_replace', {adsquads: [{id: 'squad1', name: 'Renamed ' + name}]}));
+      assert.equal(p.success, true, name + ' ' + JSON.stringify(p.error ?? p.data).slice(0, 300));
+      assert.equal((await f.execute(p)).success, true, name);
+      assert.equal((await f.verify(p)).data.status, 'verified', name);
+    } finally {
+      f.store.close();
+    }
+  }
+});
+
 test('a PUT of an ad squad carries placement_v2 unchanged, and no PATCH changes it', async () => {
   const omitted = fixture();
   try {
