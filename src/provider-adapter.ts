@@ -2121,6 +2121,11 @@ export interface WriteReviewHooks {
    */
   unchangedFields?(plan: CompiledRequest, state: unknown): string[];
   /**
+   * The request as the spend field-name match, the active-status scan and the owner's activation scan read it: without the fields the review restated at
+   * the value the reviewed state reads (the plan itself when none is). A restated status or cap is no spend and no activation (review S2-4).
+   */
+  withoutUnchanged?(plan: CompiledRequest, state: unknown): CompiledRequest;
+  /**
    * The money a write changes by naming another resource instead of an amount (a Google Ads campaign moved to another shared budget), as the
    * amount it moves to (amounts, at the request path of the reference) and the amount it leaves (old), both read by the review and tied to the
    * record they belong to by `resource`; unsupported: the request paths of a reference whose amount the review did not read. The spending policy

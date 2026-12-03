@@ -702,12 +702,35 @@ test('an incremental update, an update that restates every field of its ad, and 
 test('review S3-4: a held field that is neither a creative field nor the row’s own is refused, a field whose partner the caller names is not restated beside it, and the postbid partners are no spend', async () => {
   const f = fixture();
   try {
-    f.ads[400].mystery_setting = 'x';
+    // A response-only field of the row (is_aco) never refuses; vast_moat_enabled is writable and restated; one the update takes and AMCP does not restate refuses.
+    f.ads[400].is_aco = false;
+    f.ads[400].vast_moat_enabled = false;
+    const restatedMoat = await f.prepare(native([{ad_id: '400', landing_page_url: 'https://example.test/new'}]));
+    assert.equal(restatedMoat.success, true, JSON.stringify(restatedMoat.error ?? restatedMoat.data).slice(0, 300));
+    assert.equal(restatedMoat.data.request.body.creatives[0].vast_moat_enabled, false);
+    assert.equal(Object.hasOwn(restatedMoat.data.request.body.creatives[0], 'is_aco'), false);
+    // A field the update takes that the create page's list lacks (the first of these that is not in it) and AMCP does not restate refuses.
+    const {tiktokCreativeFields} = await import('../dist/src/tiktok-campaign-clone.js');
+    const writable = [
+      'item_group_ids',
+      'vertical_video_strategy',
+      'promotional_music_disabled',
+      'item_duet_status',
+      'item_stitch_status',
+      'shopping_ads_video_package_id',
+      'shopping_ads_deeplink_type',
+      'shopping_ads_fallback_type',
+      'instant_product_page_used',
+      'page_image_index',
+      'video_view_tracking_url',
+    ].find(k => !tiktokCreativeFields.includes(k));
+    assert.ok(writable, 'the update takes a field the create page does not list');
+    f.ads[400][writable] = 'x';
     const unknown = await f.prepare(native([{ad_id: '400', landing_page_url: 'https://example.test/new'}]));
     assertRefused(unknown, 'INVALID_ARGUMENT', {writes: () => f.writes.length});
     assert.match(unknown.error.message, /cannot restate/);
-    assert.deepEqual(unknown.error.details.fields, ['mystery_setting']);
-    delete f.ads[400].mystery_setting;
+    assert.deepEqual(unknown.error.details.fields, [writable]);
+    delete f.ads[400][writable];
     // The ad holds a CTA portfolio and a call to action: naming a new call to action leaves the portfolio out of the request.
     f.ads[400].call_to_action_id = '700';
     const pair = await f.prepare(native([{ad_id: '400', call_to_action: 'SHOP_NOW'}]));

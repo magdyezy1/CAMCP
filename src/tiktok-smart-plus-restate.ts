@@ -410,7 +410,7 @@ const cleanUrl = (v: unknown): boolean => {
   if (typeof v !== 'string' || v.length > 2048 || /\s/.test(v)) return false;
   try {
     const u = new URL(v);
-    return u.protocol === 'https:' && !!u.hostname && !u.username && !u.password;
+    return u.protocol === 'https:' && !!u.hostname && !u.username && !u.password && !u.hash && !v.includes('#');
   } catch {
     return false;
   }
@@ -447,7 +447,8 @@ export function changedKeyViolations(current: JsonObject, config: JsonObject): V
     'tracking_info',
   ];
   for (const [key, value] of Object.entries(config)) {
-    if (sameValue(current[key], value) || (current[key] === undefined && notSet(value))) continue;
+    // An empty value for a key the read omits is a change too (it could clear a setting the read did not show): judged like any other.
+    if (sameValue(current[key], value)) continue;
     if (key === 'product_info_enabled') {
       if (!['UNSET', 'NON_CATALOG'].includes(value as string)) refuse(key, 'cannot be set to ' + String(value) + ': the catalog version needs a catalog ad group.');
     } else if (key === 'product_specific_type') {

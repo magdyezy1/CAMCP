@@ -140,6 +140,10 @@ const notReplacedByPut = new Set([
   'auto_bid',
   'target_bid',
   'separated_types',
+  // A campaign's `pacing_properties_version` (a number, 0 on every campaign of a live read, 2026-12-03): Snapchat's Campaigns page
+  // (https://developers.snap.com/marketing-api/Ads-API/campaigns, read 2026-12-03) shows it in the responses of its reads and of the PUT, and in no
+  // list of attributes a request sets, so it is the server's own version counter and a PUT need not carry it.
+  'pacing_properties_version',
 ]);
 export const metadata = (field: string) => notReplacedByPut.has(field) || isReviewVolatile(snapchatReviewVolatile, field);
 const fail: StateFlaggedRefusal = familyStateErrors('INVALID_SNAPCHAT_UPDATE', 'SNAPCHAT_UPDATE_STATE_UNVERIFIED');

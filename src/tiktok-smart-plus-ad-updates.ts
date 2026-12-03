@@ -594,7 +594,7 @@ function configurationPrerequisites(
   // Settings the read does not return are left out (`omittedKeysKept`); if TikTok did not keep them they would be named here (finding 4).
   found.push(...omittedViolations(config, ad));
   // A key that differs from the read is a change, and only what AMCP qualifies may change (review S1-1); one equal to the read is a restate.
-  found.push(...changedKeyViolations(current, config));
+  if (plan.readRestated !== true) found.push(...changedKeyViolations(current, config));
   pixelPrerequisites(plan, row, config, values, ad, found);
 }
 
@@ -868,7 +868,9 @@ export function tiktokSmartPlusAdUpdatePrerequisites(plan: CompiledRequest, valu
     // A whole configuration ends as the caller's keys over the ad's read (theme A): what it leaves out is restated, and what cannot be is a violation.
     whole = obj(b.ad_configuration) ? restateConfiguration(current, b.ad_configuration, {ad, push}) : undefined,
     config = whole ? whole.config : patch ? mergedConfiguration(current, patch, ad, push, found) : undefined;
-  if (whole) found.push(...whole.violations);
+  // At execute (the request is already filled) a drifted state is the hash check's to refuse, as STATE_CHANGED: what the review judged about the keys is not
+  // judged again against a read that has moved, which would blame the caller for a change that is the provider's.
+  if (whole && plan.readRestated !== true) found.push(...whole.violations);
   if (config) configurationPrerequisites(plan, row, config, values, ad, spark, found);
   // The UTM parameters in effect must still repeat the landing page in effect.
   const url =

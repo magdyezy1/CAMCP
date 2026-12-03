@@ -131,7 +131,8 @@ function restateCampaigns(plan: CompiledRequest, state: unknown[]): JsonObject |
     return full;
   });
   plan.body = {...plan.body, campaigns};
-  plan.readRestated = true;
+  // Only when a field was actually filled (a read with an empty state fills none).
+  if (Object.keys(shown).length) plan.readRestated = true;
   return shown;
 }
 /**
@@ -150,6 +151,15 @@ export function snapchatUnchangedFields(plan: CompiledRequest, state: unknown): 
       return !!current && current[k] !== undefined && stable(r[k] ?? null) === stable(current[k] ?? null);
     }),
   );
+}
+/** The campaign PUT without the fields every campaign holds at the reviewed value (their ids stay): what the spend and activation scans read. */
+export function snapchatWithoutUnchanged(plan: CompiledRequest, state: unknown): CompiledRequest {
+  const same = new Set(snapchatUnchangedFields(plan, state));
+  if (!same.size || !object(plan.body) || !Array.isArray(plan.body.campaigns)) return plan;
+  const campaigns = plan.body.campaigns.map((r: unknown) =>
+    object(r) ? Object.fromEntries(Object.entries(r).filter(([k]) => k === 'id' || !same.has(k))) : r,
+  );
+  return {...plan, body: {...plan.body, campaigns}};
 }
 /** The impact of a Snapchat creative edit or segment replacement, or undefined for another Snapchat write. */
 export function snapchatWriteImpact(plan: CompiledRequest, state: unknown[]): JsonObject | undefined {

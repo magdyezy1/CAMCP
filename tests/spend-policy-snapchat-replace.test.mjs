@@ -53,11 +53,11 @@ const patch = ops => ({
   path: '/v1/adaccounts/123/campaigns/c1',
   body: ops,
 });
-const campaign = (id, caps = {daily_budget_micro: 100000000, lifetime_spend_cap_micro: 100000000}) => ({
+const campaign = (id, caps = {daily_budget_micro: 100000000, lifetime_spend_cap_micro: 100000000}, status = 'ACTIVE') => ({
   id,
   ad_account_id: '123',
   name: 'A',
-  status: 'ACTIVE',
+  status,
   end_time: '2027-01-01T00:00:00Z',
   ...caps,
 });
@@ -176,7 +176,21 @@ test('with no cap to judge the policy passes it, and the spending confirmation s
   withPolicy({enforcement: 'block', allow_activation: false}, s =>
     assert.equal(checkSpendPolicy(s, actor, rename, held).requested_increase_decimal, '0'),
   );
-  assert.equal(spendConfirmationError(rename, held)?.code, 'SPEND_CONFIRMATION_REQUIRED');
+  // The policy check above ran the review's impact hook, which put the caps and the status back at the reviewed values (r25-restate-verbatim, review S2-4):
+  // the request now holds them unchanged, so a rename asks for nothing and under allow_activation false it activates nothing. A request that has not been
+  // through the hook still asks, for the caps it would reset.
+  assert.equal(spendConfirmationError(rename, held), undefined);
+  assert.equal(
+    spendConfirmationError(put([{id: 'c1', name: 'Renamed'}]), held)?.code,
+    'SPEND_CONFIRMATION_REQUIRED',
+  );
+  // An ACTIVE campaign renamed under allow_activation false is not an activation; a real activation of a paused one still is.
+  withPolicy({enforcement: 'block', allow_activation: false}, s => {
+    checkSpendPolicy(s, actor, rename, held);
+    assert.throws(() => checkSpendPolicy(s, actor, put([{id: 'c1', status: 'ACTIVE'}]), state(campaign('c1', {}, 'PAUSED'))), {
+      code: 'POLICY_ACTIVATION_FORBIDDEN',
+    });
+  });
   // Without a state (a plan's approval, an inspect) nothing says what the PUT would reset: it asks as it always did. (A plan of its own: the review's impact
   // hook puts a campaign's caps back into the body it is given, r25-restate-verbatim, and `rename` has been through it.)
   assert.equal(spendConfirmationError(put([{id: 'c1', name: 'Renamed'}])), undefined);
@@ -285,7 +299,27 @@ function reviewed(policy, held) {
       ),
   };
 }
-const held = {daily_budget_micro: 100000000, lifetime_spend_cap_micro: 100000000};
+/**
+ * What a live Snapchat campaign read returned (the lead's read-only check of 2026-12-03, eight campaigns of one account, values synthetic): exactly this
+ * field list, so a field the code does not know fails a test. `updated_at`, `created_at` and `delivery_status` are Snapchat's telemetry, and
+ * `pacing_properties_version` is the server's own counter (a PUT need not carry them).
+ */
+const live = {
+  updated_at: '2026-11-11T15:14:34.196Z',
+  created_at: '2026-11-11T12:44:10.887Z',
+  objective: 'WEB_CONVERSION',
+  start_time: '2030-01-01T00:00:00.000Z',
+  end_time: '2030-02-01T00:00:00.000Z',
+  buy_model: 'AUCTION',
+  regulations: {restricted_delivery_signals: true},
+  delivery_status: ['INVALID_NOT_ACTIVE'],
+  creation_state: 'PUBLISHED',
+  objective_v2_properties: {objective_v2_type: 'SALES'},
+  pacing_level: 'CAMPAIGN',
+  pacing_properties_version: 0,
+  mobile_app_properties: {skad_network_status: 'ENABLED'},
+};
+const held = {daily_budget_micro: 100000000, lifetime_spend_cap_micro: 100000000, ...live};
 
 test('through amcp_write: a name-only campaign PUT restates the caps the campaign holds, so it clears nothing and asks neither the cap policy nor the spend confirmation', async () => {
   const rename = [{id: '111', name: 'Renamed'}];
@@ -297,7 +331,9 @@ test('through amcp_write: a name-only campaign PUT restates the caps the campaig
     assert.equal(review.success, true, JSON.stringify(review));
     const sent = await f.execute(review.data);
     assert.equal(sent.success, true, JSON.stringify(sent));
-    // The PUT that is sent is the whole record: the caps and every other field of the read (here its account and status) are restated.
+    // The PUT that is sent is the whole record: the caps and every other field of the read, but Snapchat's telemetry and its own version counter.
+    const {updated_at, created_at, delivery_status, pacing_properties_version, ...writable} = live;
+    void [updated_at, created_at, delivery_status, pacing_properties_version];
     assert.deepEqual(f.sent(), {
       campaigns: [
         {
@@ -307,6 +343,7 @@ test('through amcp_write: a name-only campaign PUT restates the caps the campaig
           status: 'PAUSED',
           daily_budget_micro: 100000000,
           lifetime_spend_cap_micro: 100000000,
+          ...writable,
         },
       ],
     });

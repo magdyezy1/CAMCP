@@ -246,20 +246,23 @@ const held = (v: unknown): boolean =>
  * listed. Undefined when no creative leaves such a field out.
  * UNVERIFIED: that the field list of the "Update manual ads" page is the create page's, which tiktokCreativeFields follows.
  */
-/** The fields of an ad row that are not creative fields: identifiers, parents, statuses and times, which a creative never carries. */
-const adRowFields = [
-  'ad_id',
-  'adgroup_id',
-  'adgroup_name',
-  'campaign_id',
-  'campaign_name',
-  'advertiser_id',
-  'operation_status',
-  'secondary_status',
-  'create_time',
-  'modify_time',
-  'status',
+/** The creative fields `/v1.3/ad/update/` takes (its field list in generated/registry.json) that the create page's list (`tiktokCreativeFields`) lacks. */
+const adUpdateOnly = [
+  'item_group_ids',
+  'vertical_video_strategy',
+  'promotional_music_disabled',
+  'item_duet_status',
+  'item_stitch_status',
+  'shopping_ads_video_package_id',
+  'shopping_ads_deeplink_type',
+  'shopping_ads_fallback_type',
+  'instant_product_page_used',
+  'page_image_index',
+  'vast_moat_enabled',
+  'video_view_tracking_url',
 ];
+/** Of those, the ones AMCP restates (review S3-4: `vast_moat_enabled`); a held one outside this list refuses the edit, naming it. */
+const restatedBeyondCreative = ['vast_moat_enabled'];
 /** Fields of a creative that exclude each other: a new value of one makes the read's value of the other no longer the creative's. */
 const exclusivePairs: readonly (readonly [string, string])[] = [
   ['call_to_action', 'call_to_action_id'],
@@ -287,8 +290,13 @@ export function tiktokAdUpdateImpact(plan: CompiledRequest, state: unknown[]): J
       return;
     // A field the ad holds that is neither a creative field nor one of the row's own (a status, an identifier, a time) cannot be restated, and a full update
     // could null it: refused, naming it (review S3-4), as Snapchat and Criteo refuse what they cannot restate.
+    // Only a field `/v1.3/ad/update/` itself takes counts: a response-only field of the row (is_aco, a status, a time) cannot be overwritten by the update.
     const unknown = Object.keys(row).filter(
-      k => held(row[k]) && !tiktokCreativeFields.includes(k) && !adRowFields.includes(k),
+      k =>
+        held(row[k]) &&
+        adUpdateOnly.includes(k) &&
+        !tiktokCreativeFields.includes(k) &&
+        !restatedBeyondCreative.includes(k),
     );
     if (unknown.length)
       throw new MirrorError(
@@ -303,7 +311,7 @@ export function tiktokAdUpdateImpact(plan: CompiledRequest, state: unknown[]): J
     const excluded = new Set(
       exclusivePairs.flatMap(([a, b]) => [Object.hasOwn(creative, a) ? b : '', Object.hasOwn(creative, b) ? a : '']),
     );
-    const fields = tiktokCreativeFields.filter(
+    const fields = [...tiktokCreativeFields, ...restatedBeyondCreative].filter(
       k =>
         !Object.hasOwn(creative, k) &&
         !excluded.has(k) &&

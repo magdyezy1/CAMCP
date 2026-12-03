@@ -142,7 +142,10 @@ export function spendConfirmationError(plan: CompiledRequest, state?: readonly u
   // Segment effects are decided by the contract above. Native ENABLED denotes
   // an available definition. The rule reads field names, not content, so a keyword, lead form question, campaign name
   // or report metric containing "budget" is not a budget edit.
-  if (!exemptFromSpendTextMatch(plan) && (statusPatch || namesSpendField(plan)))
+  // What the review restated at the reviewed value is no spend and no activation (the provider's `withoutUnchanged`, review S2-4).
+  const judged =
+    state === undefined ? plan : (providerHooks(plan.gateway)?.writes?.withoutUnchanged?.(plan, state) ?? plan);
+  if (!exemptFromSpendTextMatch(plan) && (statusPatch || namesSpendField(judged)))
     return new MirrorError('SPEND_CONFIRMATION_REQUIRED', 'Spend-affecting writes need spend_change_confirmed=true.');
   return undefined;
 }

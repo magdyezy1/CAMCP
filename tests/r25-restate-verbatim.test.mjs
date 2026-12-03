@@ -251,6 +251,28 @@ test('an ad whose read holds auto_add_rule (on no page of the update) is edited 
     assert.match(p.data.creative_impact.not_sent_meaning, /TikTok keeps keys an update leaves out \(incremental update, https:\/\/business-api\.tiktok\.com\/portal\/docs\/update-an-upgraded-smart-ad\/v1\.3, read 2026-12-03\)/);
     assert.equal((await f.execute(p.data.review_id)).success, true);
     assert.equal(Object.hasOwn(f.writes[0].ad_configuration, 'auto_add_rule'), false);
+    // Verified on a TikTok that merges (the fixture default), and a mismatch that names the key on one that replaces (review: restore the positive check).
+    const merged = editsFixture();
+    try {
+      noir(merged).auto_add_rule = structuredClone(rule);
+      const m = await merged.prepared(pixelOnly);
+      assert.equal((await merged.execute(m.data.review_id)).success, true);
+      assert.equal((await merged.verify(m.data.review_id)).data.status, 'verified');
+    } finally {
+      merged.store.close();
+    }
+    const replaced = editsFixture();
+    try {
+      replaced.behaviour.update = 'replace';
+      noir(replaced).auto_add_rule = structuredClone(rule);
+      const m = await replaced.prepared(pixelOnly);
+      assert.equal((await replaced.execute(m.data.review_id)).success, true);
+      const v = await replaced.verify(m.data.review_id);
+      assert.notEqual(v.data.status, 'verified');
+      assert.ok(v.data.checks[0].changed_fields.some(c => c.includes('auto_add_rule')), JSON.stringify(v.data.checks[0].changed_fields));
+    } finally {
+      replaced.store.close();
+    }
     // TikTok changing it anyway is a mismatch that names the key.
     f.ads[5100].ad_configuration.auto_add_rule = {aigc_auto_add_toggle: 'ENABLE_AUTO_ADD'};
     const v = await f.verify(p.data.review_id);
@@ -276,10 +298,15 @@ test('the state changing between the review and the execute is refused: a filled
     noir(f);
     const p = await f.prepared(pixelOnly);
     f.ads[5100].ad_configuration.product_set_id = '888';
-    // The changed product set no longer equals the stored one, so it reads as a change AMCP does not qualify, or as a changed state: refused either way.
-    assertRefused(await f.execute(p.data.review_id), ['STATE_CHANGED', 'INVALID_TIKTOK_SMART_PLUS_AD'], {
-      writes: () => f.writes.length,
-    });
+    // The drift is the hash check's to refuse, as STATE_CHANGED and not sent; it is not blamed on the caller as an unqualified change (review S2).
+    const r = await f.execute(p.data.review_id);
+    assertRefused(r, 'STATE_CHANGED', {writes: () => f.writes.length});
+    assert.equal(r.error.details.submission, 'not_sent');
+    // The same for an undocumented tracking_info sub-key that appears after the review.
+    const q = await f.prepared(pixelOnly);
+    f.ads[5100].ad_configuration.tracking_info.some_other = 'x';
+    const s = await f.execute(q.data.review_id);
+    assertRefused(s, 'STATE_CHANGED', {writes: () => f.writes.length});
   } finally {
     f.store.close();
   }
