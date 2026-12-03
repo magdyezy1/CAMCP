@@ -437,6 +437,21 @@ test('a complete PUT verifies; activating a draft line item leaves its status un
   }
 });
 
+// r25-update-shapes: a partial update is prepared whole, and EXECUTE refuses as STATE_CHANGED when the line item changed since.
+test('a partial auction line item update is refused as STATE_CHANGED at execute when the line item changed since prepare', async () => {
+  const f = fixture();
+  try {
+    ok(await f.discover('line', '789'));
+    const p = ok(await f.update('789', {name: 'Renamed line'}));
+    f.lines.get('789').attributes.budget = 250;
+    const changed = await f.execute(p, {spend_change_confirmed: true});
+    assert.equal(changed.error?.code, 'STATE_CHANGED', JSON.stringify(changed).slice(0, 400));
+    assert.equal(f.lines.get('789').attributes.name !== 'Renamed line', true);
+  } finally {
+    f.store.close();
+  }
+});
+
 test('an update that names only what it changes is restated from the read: the PUT is complete, the review shows the rest as unchanged, and nothing resets', async () => {
   const f = fixture();
   try {

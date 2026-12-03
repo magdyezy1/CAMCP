@@ -482,6 +482,22 @@ test('a PUT that names only what it changes is sent complete, every other field 
     }
   }
 });
+test('a restated campaign PUT is refused as STATE_CHANGED when the campaign changed before execute, and nothing is sent', async () => {
+  const f = fixture();
+  try {
+    await f.discover();
+    const p = await f.service.call(
+      'amcp_write',
+      {action: 'prepare', gateway, arguments: native('update', {budget: 2000} as JsonObject)},
+      actor,
+    );
+    assert.equal(p.success, true, JSON.stringify(p).slice(0, 400));
+    f.data.campaign.attributes.name = 'Renamed by someone else';
+    assertRefused(await f.execute(p), 'STATE_CHANGED', {writes: () => f.data.writes});
+  } finally {
+    f.store.close();
+  }
+});
 test('a restated PUT never invents a field and still refuses a named one that is wrong', async () => {
   const f = fixture();
   try {

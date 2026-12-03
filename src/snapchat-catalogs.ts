@@ -314,7 +314,13 @@ export function snapCatalogPrerequisites(p: CompiledRequest, states: unknown[]):
     );
   const c = item(p);
   if (!Array.isArray(s.pixels)) unverified('Missing the pixels of the ad account.');
-  const foreign = sources(c.event_sources).filter(x => !(s.pixels as string[]).includes(String(x.id)));
+  // An event source the catalog already holds is restated, not chosen (the review S2-A): prepare judged the caller's own sources before the fill, and execute
+  // sees the filled request, so both skip the sources the updated catalog holds now (they are its own, and unchanged by this write).
+  const heldCatalog = kind === 'update' ? catalogs.find(x => x.id === c.id) : undefined,
+    ownSources = new Set(sources(heldCatalog?.event_sources).map(x => String(x.id)));
+  const foreign = sources(c.event_sources).filter(
+    x => !ownSources.has(String(x.id)) && !(s.pixels as string[]).includes(String(x.id)),
+  );
   if (foreign.length)
     fail(
       'STATE_TARGET_MISMATCH',

@@ -612,6 +612,25 @@ test('a Tag Manager PUT that names only what it changes is sent whole from the l
     f.store.close();
   }
 });
+test('a Tag Manager PUT filled from its read is refused as STATE_CHANGED when the tag changed before execute, and nothing is sent', async () => {
+  const s = gtm('UPDATE_TAG'),
+    path = Object.keys(s.reads)[0]!;
+  s.reads[path] = {...(s.reads[path] as JsonObject), type: 'html', notes: 'kept'};
+  const f = fixture(s);
+  try {
+    const r = await prepare(f, s);
+    assert.equal(r.success, true, JSON.stringify(r).slice(0, 400));
+    (f.state[path] as JsonObject).notes = 'changed by someone else';
+    const e = await execute(f, r.data);
+    assertRefused(e, 'STATE_CHANGED');
+    assert.equal(
+      f.calls.some(c => c.method === 'PUT'),
+      false,
+    );
+  } finally {
+    f.store.close();
+  }
+});
 // The restate refuses what the read cannot complete, and never puts back what the provider derives or the review keeps as a digest.
 const gtmPut = (body: JsonObject): CompiledRequest =>
   ({

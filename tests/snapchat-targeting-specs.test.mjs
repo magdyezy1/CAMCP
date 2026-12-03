@@ -150,6 +150,25 @@ test('the targeting spec of a large ad squad is replaced with spending confirmat
   assert.equal(ok(await f.verify(p)).data.status, 'verified');
 });
 
+// r25-update-shapes: an update that names only its locations takes the spec's id and type from the read, and EXECUTE sends that whole spec (the outcome check
+// needs the id in the body, so a body without it would not be confirmed).
+test('a locations-only spec update is executed whole, and refused as STATE_CHANGED when the spec changed since', async () => {
+  const f = fixture();
+  const geos = [...postal(['20001', '20009', '20010'])];
+  const p = ok(await f.prepare('sq-big', {targeting_specs: [{geos}]}));
+  assert.equal(p.data.creative_impact.restated_unchanged.id, 'spec-1');
+  ok(await f.execute(p, {spend_change_confirmed: true}));
+  assert.equal(f.writes(), 1);
+  assert.equal(f.specs['sq-big'].id, 'spec-1');
+  assert.equal(f.specs['sq-big'].type, 'GEO');
+  assert.equal(ok(await f.verify(p)).data.status, 'verified');
+  const q = ok(await f.prepare('sq-big', {targeting_specs: [{geos: postal(['30000'])}]}));
+  f.specs['sq-big'].geos = postal(['40000']);
+  const changed = await f.execute(q, {spend_change_confirmed: true});
+  assert.equal(changed.error?.code, 'STATE_CHANGED', JSON.stringify(changed).slice(0, 400));
+  assert.equal(f.writes(), 1);
+});
+
 test('malformed specs are refused before any request', async () => {
   const f = fixture();
   const cases = [

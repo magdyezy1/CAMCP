@@ -203,6 +203,28 @@ test('schedules follow the interval table, over HTTPS, without credentials; supp
   }
 });
 
+// r25-update-shapes: a feed update that names only what it changes is prepared whole from the feed's read (not its status), and EXECUTE sends that request.
+test('a partial feed update is executed whole, and refused as STATE_CHANGED when the feed changed since', async () => {
+  const f = fixture();
+  try {
+    const p = ok(await f.update({id: 'feed-1', name: 'Renamed feed'}));
+    assert.equal(p.data.creative_impact.restated_unchanged.default_currency, 'SAR');
+    ok(await f.execute(p));
+    const sent = f.feeds.get('feed-1');
+    assert.equal(sent.name, 'Renamed feed');
+    assert.equal(sent.default_currency, 'SAR');
+    assert.equal(sent.schedule.url, 'https://shop.example.test/hourly.csv');
+    assert.equal(ok(await f.verify(p)).data.status, 'verified');
+    const q = ok(await f.update({id: 'feed-1', name: 'Renamed again'}));
+    f.feeds.get('feed-1').default_currency = 'USD';
+    const changed = await f.execute(q);
+    assert.equal(changed.error?.code, 'STATE_CHANGED', JSON.stringify(changed).slice(0, 400));
+    assert.equal(f.writes(), 1);
+  } finally {
+    f.store.close();
+  }
+});
+
 test('an update sends the whole feed and reads back; a deletion names what Snapchat does not document', async () => {
   const f = fixture();
   try {

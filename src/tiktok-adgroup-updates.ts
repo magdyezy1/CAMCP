@@ -175,10 +175,40 @@ export function tiktokAdgroupUpdateImpact(plan: CompiledRequest, state: unknown[
     if (Object.hasOwn(body, a)) skip.add(b);
     if (Object.hasOwn(body, b)) skip.add(a);
   }
-  const fill = adgroupUpdateFields.filter(k => !Object.hasOwn(body, k) && !skip.has(k) && held(row[k])),
+  // The bid fields follow the bid strategy the page names (the review S3-A; update-an-ad-group, read 2026-12-03): the ad group's own, or the one the caller
+  // names. bid_price "Valid only when bid_type is BID_TYPE_CUSTOM and billing_event is CPC, CPM, or CPV"; conversion_bid_price "Valid only when bid_type is
+  // BID_TYPE_CUSTOM and billing_event is OCPM"; roas_bid "Required when deep_bid_type is VO_MIN_ROAS"; deep_cpa_bid is for the other in-app event strategies;
+  // secondary_optimization_event is passed with deep_bid_type; next_day_retention "Only valid when ... secondary_optimization_event is NEXT_DAY_OPEN".
+  // The page says budget "cannot be updated" and returns 0.0 under Campaign Budget Optimization, and that bid_type and pacing are then not updatable or ignored:
+  // a budget of 0 is that case, so none of the three is restated. A zero bid is no price: it is never restated.
+  const bidType = Object.hasOwn(body, 'bid_type') ? body.bid_type : row.bid_type,
+    custom = bidType === 'BID_TYPE_CUSTOM',
+    deep = Object.hasOwn(body, 'deep_bid_type') ? body.deep_bid_type : row.deep_bid_type;
+  if (Number(row.budget) === 0 && row.budget !== undefined && row.budget !== null)
+    ['budget', 'bid_type', 'pacing'].forEach(k => skip.add(k));
+  if (!(custom && ['CPC', 'CPM', 'CPV'].includes(String(row.billing_event)))) skip.add('bid_price');
+  if (!(custom && row.billing_event === 'OCPM')) skip.add('conversion_bid_price');
+  if (deep !== 'VO_MIN_ROAS') skip.add('roas_bid');
+  if (!held(deep) || deep === 'VO_MIN_ROAS') skip.add('deep_cpa_bid');
+  if (!held(deep)) skip.add('secondary_optimization_event');
+  if (row.secondary_optimization_event !== 'NEXT_DAY_OPEN') skip.add('next_day_retention');
+  const none = (k: string) =>
+    ['bid_price', 'conversion_bid_price', 'deep_cpa_bid', 'roas_bid'].includes(k) && Number(row[k]) === 0;
+  const fill = adgroupUpdateFields.filter(
+      k => !Object.hasOwn(body, k) && !skip.has(k) && held(row[k]) && !none(k),
+    ),
     incremental = adgroupIncrementalFields.filter(k => Object.hasOwn(body, k));
   if (!fill.length && !incremental.length) return undefined;
-  const restated = Object.fromEntries(fill.map(k => [k, row[k]]));
+  // A search keyword goes back as the page's own fields, without the output keys a read adds (reject_info and the like).
+  const keyword = (v: unknown) =>
+    obj(v)
+      ? Object.fromEntries(
+          ['keyword', 'match_type', 'keyword_bid_type', 'keyword_bid'].filter(k => Object.hasOwn(v, k)).map(k => [k, v[k]]),
+        )
+      : v;
+  const restated = Object.fromEntries(
+    fill.map(k => [k, k === 'search_keywords' && Array.isArray(row[k]) ? (row[k] as unknown[]).map(keyword) : row[k]]),
+  );
   if (fill.length) {
     // The request that is sent holds them (replaced, not changed: the caller's arguments stay as sent), before the review is fingerprinted.
     plan.body = {...body, ...restated};

@@ -222,6 +222,32 @@ test('an update that names only the id and the name is prepared whole from the c
   }
 });
 
+// r25-update-shapes: EXECUTE sends the whole catalog prepare reviewed. An event source the catalog already holds is its own: a pixel of a sibling ad account
+// passes prepare (the caller named none) and must not fail execute, which sees the restated sources.
+test('a partial update of a catalog that holds a pixel of a sibling account is executed whole, and refused as STATE_CHANGED when the catalog changed since', async () => {
+  const f = fixture();
+  try {
+    f.catalogs.get('cat-1').event_sources = [
+      {id: 'px-1', type: 'PIXEL'},
+      {id: 'px-9', type: 'PIXEL'},
+    ];
+    const p = ok(await f.update({id: 'cat-1', name: 'Renamed'}));
+    ok(await f.execute(p));
+    const after = f.catalogs.get('cat-1');
+    assert.equal(after.name, 'Renamed');
+    assert.deepEqual(after.event_sources.map(x => x.id).sort(), ['px-1', 'px-9']);
+    assert.equal(ok(await f.verify(p)).data.status, 'verified');
+    const q = ok(await f.update({id: 'cat-1', name: 'Renamed again'}));
+    f.catalogs.get('cat-1').vertical = 'COMMERCE';
+    f.catalogs.get('cat-1').name = 'Changed by someone else';
+    const changed = await f.execute(q);
+    assert.equal(changed.error?.code, 'STATE_CHANGED', JSON.stringify(changed).slice(0, 400));
+    assert.equal(f.writes(), 1);
+  } finally {
+    f.store.close();
+  }
+});
+
 test('an update sends the whole catalog and says which event sources it drops', async () => {
   const f = fixture();
   try {

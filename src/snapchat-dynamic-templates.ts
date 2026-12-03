@@ -366,7 +366,19 @@ export function snapTemplatePrerequisites(p: CompiledRequest, states: unknown[])
   if (!object(s) || !object(s.templates)) unverified('Missing verified dynamic template state.');
   const templates = s.templates as JsonObject,
     present = Object.values(templates).filter((t): t is JsonObject => object(t) && t.present === true);
-  for (const id of media(p)) {
+  // An overlay image the template already holds is restated, not chosen (the review S2-A): prepare judged the caller's own overlays before the fill, and
+  // execute sees the filled request, so both skip the images each updated template holds now (they are the template's own, and unchanged by this write).
+  const held = new Set(
+    kind === 'update'
+      ? rows(p).flatMap(t => {
+          const current = templates['t' + t.id];
+          return object(current) && Array.isArray(current.overlay_specs)
+            ? (current.overlay_specs as unknown[]).flatMap(o => (object(o) && o.media_id !== undefined ? [String(o.media_id)] : []))
+            : [];
+        })
+      : [],
+  );
+  for (const id of media(p).filter(m => !held.has(m))) {
     const m = object(s.media) ? (s.media as JsonObject)['m' + id] : undefined;
     if (!object(m) || m.present !== true)
       fail('STATE_NOT_FOUND', 'Media ' + id + ' is not media of the selected ad account.', {media_id: id});

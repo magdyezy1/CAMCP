@@ -1,4 +1,4 @@
-﻿import test from 'node:test';
+import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   tiktokAdgroupUnchangedFields,
@@ -26,6 +26,7 @@ const row = (over: JsonObject = {}): JsonObject => ({
   adgroup_name: 'Old name',
   budget: 50,
   bid_type: 'BID_TYPE_CUSTOM',
+  billing_event: 'CPC',
   bid_price: 2,
   conversion_bid_price: null,
   location_ids: ['6252001'],
@@ -79,6 +80,56 @@ test('the partner of a field the caller names is not restated beside it', () => 
   tiktokAdgroupUpdateImpact(plan, read(row({conversion_bid_price: 1})));
   assert.equal((plan.body as JsonObject).bid_price, 3);
   assert.equal(Object.hasOwn(plan.body as JsonObject, 'conversion_bid_price'), false);
+});
+
+// The bid fields follow the bid strategy (update-an-ad-group, read 2026-12-03): bid_price "Valid only when bid_type is BID_TYPE_CUSTOM and billing_event is
+// CPC, CPM, or CPV"; conversion_bid_price "Valid only when bid_type is BID_TYPE_CUSTOM and billing_event is OCPM"; roas_bid "Required when deep_bid_type is
+// VO_MIN_ROAS"; budget "cannot be updated when Campaign Budget Optimization is on" (and is returned as 0.0 then). A zero bid is no price.
+const filled = (r: JsonObject, body: JsonObject = {adgroup_name: 'New name'}) => {
+  const plan = update(body);
+  tiktokAdgroupUpdateImpact(plan, read(row(r)));
+  return plan.body as JsonObject;
+};
+test('only the bid field of the ad group’s strategy is restated, per strategy', () => {
+  // A custom cost-per-click bid: the price, never the conversion price beside it.
+  let body = filled({bid_price: 2, conversion_bid_price: 3});
+  assert.equal(body.bid_price, 2);
+  assert.equal(Object.hasOwn(body, 'conversion_bid_price'), false);
+  // A custom optimized bid: the conversion price, never the click price.
+  body = filled({billing_event: 'OCPM', bid_price: 2, conversion_bid_price: 3});
+  assert.equal(body.conversion_bid_price, 3);
+  assert.equal(Object.hasOwn(body, 'bid_price'), false);
+  // No bid set by hand: neither price.
+  body = filled({bid_type: 'BID_TYPE_NO_BID', bid_price: 2, conversion_bid_price: 3});
+  assert.equal(body.bid_type, 'BID_TYPE_NO_BID');
+  assert.equal(Object.hasOwn(body, 'bid_price'), false);
+  assert.equal(Object.hasOwn(body, 'conversion_bid_price'), false);
+  // An in-app event strategy: the ROAS bid only for VO_MIN_ROAS, the cost bid for the others.
+  body = filled({deep_bid_type: 'VO_MIN_ROAS', roas_bid: 1.5, deep_cpa_bid: 4});
+  assert.equal(body.roas_bid, 1.5);
+  assert.equal(Object.hasOwn(body, 'deep_cpa_bid'), false);
+  body = filled({deep_bid_type: 'VO_MIN', roas_bid: 1.5, deep_cpa_bid: 4});
+  assert.equal(body.deep_cpa_bid, 4);
+  assert.equal(Object.hasOwn(body, 'roas_bid'), false);
+  // A strategy the caller names decides, not the ad group's own.
+  body = filled({billing_event: 'CPC', bid_price: 2}, {bid_type: 'BID_TYPE_NO_BID'});
+  assert.equal(Object.hasOwn(body, 'bid_price'), false);
+  // A zero the read returns is no price and is not restated.
+  body = filled({bid_price: 0});
+  assert.equal(Object.hasOwn(body, 'bid_price'), false);
+});
+
+test('under Campaign Budget Optimization (the read returns a budget of 0) the budget, bid type and pacing are not restated', () => {
+  const body = filled({budget: 0, pacing: 'PACING_MODE_SMOOTH'});
+  for (const left of ['budget', 'bid_type', 'pacing']) assert.equal(Object.hasOwn(body, left), false, left);
+  assert.equal(body.adgroup_name, 'New name');
+});
+
+test('a search keyword goes back without the output keys a read adds', () => {
+  const body = filled({
+    search_keywords: [{keyword: 'shoes', match_type: 'EXACT', keyword_bid_type: 'CUSTOM', keyword_bid: 1, reject_info: {x: 1}}],
+  });
+  assert.deepEqual(body.search_keywords, [{keyword: 'shoes', match_type: 'EXACT', keyword_bid_type: 'CUSTOM', keyword_bid: 1}]);
 });
 
 test('a named incremental field is disclosed as adding, and never restated', () => {

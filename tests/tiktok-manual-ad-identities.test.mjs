@@ -184,6 +184,12 @@ function fixture() {
       groups[group] = {...b, adgroup_id: group};
       return ok({adgroup_id: group});
     }
+    if (method === 'POST' && path === '/v1.3/adgroup/update/') {
+      const b = JSON.parse(init.body);
+      writes.push(b);
+      groups[b.adgroup_id] = {...groups[b.adgroup_id], ...b};
+      return ok({adgroup_id: b.adgroup_id});
+    }
     throw new Error('Unexpected TikTok request ' + method + ' ' + path);
   });
   const service = new MirrorService(new Registry(), store, transport, undefined, {
@@ -521,6 +527,8 @@ test('a partial classic ad group update is prepared whole from the ad group read
     Object.assign(f.groups['204'], {
       adgroup_name: 'Old name',
       budget: 50,
+      bid_type: 'BID_TYPE_CUSTOM',
+      billing_event: 'CPC',
       bid_price: 2,
       location_ids: ['6252001'],
       share_disabled: true,
@@ -551,6 +559,37 @@ test('a partial classic ad group update is prepared whole from the ad group read
     // TikTok's own read refuses it first, as it does for every ad group edit (the review's own refusal is the second guard: see tests/tiktok-adgroup-updates.test.ts).
     assertRefused(gone, 'STATE_TARGET_MISMATCH', {writes: () => f.writes.length});
     assert.equal(f.writes.length, 0);
+  } finally {
+    f.store.close();
+  }
+});
+
+// EXECUTE sends the whole ad group prepare reviewed (the production-inspect case: a partial tiktok_adgroup_update), and refuses as STATE_CHANGED when the
+// ad group changed since the review.
+test('a partial classic ad group update is executed whole, and refused as STATE_CHANGED when the ad group changed since', async () => {
+  const f = fixture();
+  try {
+    Object.assign(f.groups['204'], {
+      adgroup_name: 'Old name',
+      budget: 50,
+      bid_type: 'BID_TYPE_CUSTOM',
+      billing_event: 'CPC',
+      bid_price: 2,
+      location_ids: ['6252001'],
+    });
+    const p = await f.prep('tiktok_adgroup_update', {advertiser_id: account, adgroup_id: '204', adgroup_name: 'Renamed'});
+    assert.equal(p.success, true, JSON.stringify(p.error ?? p.data).slice(0, 400));
+    const e = await f.execute(p.data.review_id);
+    assert.equal(e.success, true, JSON.stringify(e).slice(0, 500));
+    assert.equal(f.writes.length, 1);
+    assert.equal(f.writes[0].adgroup_name, 'Renamed');
+    assert.equal(f.writes[0].budget, 50);
+    assert.equal(f.writes[0].bid_price, 2);
+    assert.deepEqual(f.writes[0].location_ids, ['6252001']);
+    const q = await f.prep('tiktok_adgroup_update', {advertiser_id: account, adgroup_id: '204', adgroup_name: 'Renamed again'});
+    assert.equal(q.success, true, JSON.stringify(q.error ?? q.data).slice(0, 400));
+    f.groups['204'].budget = 99;
+    assertRefused(await f.execute(q.data.review_id), 'STATE_CHANGED', {writes: () => f.writes.length - 1});
   } finally {
     f.store.close();
   }

@@ -1,4 +1,4 @@
-﻿import test from 'node:test';
+import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Registry} from '../src/catalog.js';
 import {Compiler} from '../src/compiler.js';
@@ -476,7 +476,7 @@ test('Criteo line-item PUTs take a plain object as their data envelope; the camp
   assert.equal(hook(route('criteo_line_item_ops', 'UPDATE_BID_MULTIPLIERS_BY_LINE_ITEM_ID'), {a: 1}, {}), undefined);
 });
 
-test('an organization pixel rename takes its organization from the records only when the path has none; a clash keeps that familyâ€™s refusal', () => {
+test('an organization pixel rename takes its organization from the records only when the path has none; a clash keeps that family’s refusal', () => {
   const pathValues = snapchatHooks.compile!.pathValues!,
     route = '/v1/organizations/{organization_id}/pixels';
   const filled: JsonObject = {pixels: [{id: 'p1', name: 'n', organization_id: 'o1'}]};
@@ -693,7 +693,7 @@ test('a dynamic template update that names only what it changes is restated from
   );
 });
 
-test('a targeting spec update that names only its locations takes the specâ€™s identity from the live read; a spec the read cannot identify is refused', () => {
+test('a targeting spec update that names only its locations takes the spec’s identity from the live read; a spec the read cannot identify is refused', () => {
   const held = {id: 'spec1', type: 'GEO', geos: [{country_code: 'ae', operation: 'INCLUDE'}]},
     read = (spec: JsonObject) => [
       {adsquad: {status: 'PAUSED', separated_types: ['GEO']}, campaign: {ad_account_id: 'a1'}, specs: [spec]},
