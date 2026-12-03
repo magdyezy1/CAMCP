@@ -423,6 +423,18 @@ test('TikTok: an ad with a known classic type under an ad group of unknown type 
   assert.equal(d.summary.skipped_upgraded_smart_plus, 1, 'the Smart+ ad is a counted outcome');
   assert.equal(d.summary.missing, 0);
 });
+test('TikTok: an ad row that names no campaign takes its ad group’s campaign', async t => {
+  const f = tiktok(t, {
+      'campaign/get/': () => ttPage([{campaign_id: '101', campaign_automation_type: 'UPGRADED_SMART_PLUS'}]),
+      'adgroup/get/': () => ttPage([row('1301', '101', 'CLICK')]),
+      'ad/get/': () =>
+        ttPage([{ad_id: '2301', adgroup_id: '1301', operation_status: 'ENABLE', tracking_pixel_id: '0'}]),
+    }),
+    d = (await gaps(f, 'tiktok_native_action')).data;
+  assert.equal(by(d, 'classic_ad').length, 0);
+  assert.equal(d.summary.skipped_upgraded_smart_plus, 2);
+  assert.equal(d.summary.missing, 0);
+});
 test('TikTok: a capped campaign list leaves the classic rows unknown too', async t => {
   const f = upgradedAccount(t, {
       campaigns: {
