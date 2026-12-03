@@ -237,7 +237,8 @@ test('malformed draft requests are refused before any request', async () => {
     ['line feed in name', [{create: {baseCampaign: campaign(1001), name: 'a\nb'}}]],
     ['campaign of another customer', [{create: {baseCampaign: 'customers/999/campaigns/1001', name: 'x'}}]],
     ['extra create field', [{create: {baseCampaign: campaign(1001), name: 'x', status: 'PROPOSED'}}]],
-    ['update without mask', [{update: {resourceName: draft(1001, 11), name: 'x'}}]],
+    // r25-update-shapes: an update that names fields gets its mask compiled from them; one that names none has nothing to mask and is refused.
+    ['update without mask or fields', [{update: {resourceName: draft(1001, 11)}}]],
     ['status update', [{update: {resourceName: draft(1001, 11), status: 'REMOVED'}, updateMask: 'status'}]],
     ['malformed removal', [{remove: C + 'campaignDrafts/1001'}]],
     [

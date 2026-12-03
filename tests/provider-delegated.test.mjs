@@ -41,6 +41,8 @@ test('the providers that take part in delegated compilation, each with frozen ho
     'bodyFields',
     'missingPathStep',
     'requiredQuery',
+    // r25-update-shapes: a plain object of fields compiled into the route's native update form.
+    'plainUpdate',
     'joinedArrays',
     'bodySchema',
     'scope',

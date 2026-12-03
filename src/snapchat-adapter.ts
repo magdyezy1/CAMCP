@@ -74,20 +74,15 @@ import {fieldsObject, jsonPatchOps, parentFromRecords} from './plain-update.js';
 const obj = (v: unknown): JsonObject => (v && typeof v === 'object' && !Array.isArray(v) ? (v as JsonObject) : {});
 /**
  * The routes whose path names a parent that each record of the body also names (r25-update-shapes item 1, the Snapchat docs' request bodies):
- * the route template, the body's list, the record field and the path value. The create and the replacement share each template.
+ * the route template, the body's list and the record field, which is also the name of the path value. The create and the replacement share each
+ * template. An organization's records are not here: its catalog and pixel routes already compare the path and the body (src/snapchat-catalogs.ts).
  */
-const snapRecordParents: Record<string, {records: string; field: string; param: string}> = Object.fromEntries([
-  ...[
-    ['/v1/campaigns/{campaign_id}/adsquads', 'adsquads', 'campaign_id'],
-    ['/v1/adsquads/{ad_squad_id}/ads', 'ads', 'ad_squad_id'],
-    ['/v1/catalogs/{catalog_id}/product_sets', 'product_sets', 'catalog_id'],
-    ['/v1/catalogs/{catalog_id}/product_feeds', 'product_feeds', 'catalog_id'],
-  ].map(([route, records, field]) => [route, {records, field, param: field}]),
-  ...['adaccounts', 'billingcenters', 'catalogs', 'members', 'pixels', 'roles'].map(records => [
-    '/v1/organizations/{organization_id}/' + records,
-    {records, field: 'organization_id', param: 'organization_id'},
-  ]),
-]);
+const snapRecordParents: Record<string, {records: string; field: string}> = {
+  '/v1/campaigns/{campaign_id}/adsquads': {records: 'adsquads', field: 'campaign_id'},
+  '/v1/adsquads/{ad_squad_id}/ads': {records: 'ads', field: 'ad_squad_id'},
+  '/v1/catalogs/{catalog_id}/product_sets': {records: 'product_sets', field: 'catalog_id'},
+  '/v1/catalogs/{catalog_id}/product_feeds': {records: 'product_feeds', field: 'catalog_id'},
+};
 /**
  * A PATCH sent as a plain object of fields is a JSON Patch list that replaces each top-level field (r25-update-shapes item 2); where the review's
  * read shows a field absent it becomes an `add` there (src/snapchat-write-impact.ts, src/snapchat-nested-updates.ts). Every route's PATCH takes
@@ -461,8 +456,8 @@ export const snapchatHooks: ProviderHooks = Object.freeze({
       // not the records, is what the ownership and paused-parent checks read, and a disagreement is refused.
       const parent = snapRecordParents[route];
       if (parent) {
-        const id = parentFromRecords(values[parent.records], parent.field, values[parent.param]);
-        if (id !== undefined) values[parent.param] = id;
+        const id = parentFromRecords(values[parent.records], parent.field, values[parent.field]);
+        if (id !== undefined) values[parent.field] = id;
       }
       if (
         snapCatalogWriteActions.includes(action) &&

@@ -330,10 +330,12 @@ test('malformed requests are refused before any request', async () => {
       'INVALID_DV360_INVENTORY_GROUP',
     ],
     [
-      'patch without mask',
+      // r25-update-shapes: a body of fields without a mask is the plain form now (the mask is compiled from it), so what stays refused is an
+      // update that names no field at all.
+      'patch without mask or fields',
       G + 'PATCH',
       {advertiserId: '123', inventorySourceGroupId: '501'},
-      {displayName: 'X'},
+      {},
       'INVALID_DV360_INVENTORY_GROUP',
     ],
     [
