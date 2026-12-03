@@ -548,7 +548,8 @@ test('a partial classic ad group update is prepared whole from the ad group read
       adgroup_id: '204',
       adgroup_name: 'Renamed',
     });
-    assert.equal(gone.success, false);
+    // TikTok's own read refuses it first, as it does for every ad group edit (the review's own refusal is the second guard: see tests/tiktok-adgroup-updates.test.ts).
+    assertRefused(gone, 'STATE_TARGET_MISMATCH', {writes: () => f.writes.length});
     assert.equal(f.writes.length, 0);
   } finally {
     f.store.close();
