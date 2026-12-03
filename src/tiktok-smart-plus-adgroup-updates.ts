@@ -72,6 +72,9 @@ const editable = [
   'bid_price',
   'search_keywords',
   'automated_keywords_enabled',
+  // r25-tracking-gaps item 4 (update-an-upgraded-smart-ad-group, read 2026-12-03): the target ROAS of VO_MIN_ROAS and the value rule set, which that page updates.
+  'roas_bid',
+  'value_rule_set_id',
 ];
 /** The fields the classic ad group edit shares by name, for the route refusal of src/tiktok-manual-ad-identities.ts (r25-fr-tiktok-route). */
 export const tiktokSmartPlusAdgroupEditable: readonly string[] = editable;
@@ -85,6 +88,8 @@ const spending = [
   'bid_price',
   'search_keywords',
   'automated_keywords_enabled',
+  'roas_bid',
+  'value_rule_set_id',
 ];
 /** The edits of the keywords of a Search ad group (R2.5 M4): the ones that read the group's campaign. */
 const searchKeys = ['search_keywords', 'automated_keywords_enabled'];
@@ -257,6 +262,15 @@ export function assertTiktokSmartPlusAdgroupUpdate(plan: CompiledRequest, body: 
         Math.abs((body[bid] as number) * 100 - Math.round((body[bid] as number) * 100)) > 1e-9)
     )
       invalid(bid, bid + ' must be a positive amount in the account currency with at most two decimals.');
+  });
+  rule(() => {
+    if (
+      body.roas_bid !== undefined &&
+      (typeof body.roas_bid !== 'number' || !(body.roas_bid >= 0.01 && body.roas_bid <= 1000))
+    )
+      invalid('roas_bid', 'roas_bid must be a number from 0.01 to 1000.');
+    if (body.value_rule_set_id !== undefined && !numeric(body.value_rule_set_id))
+      invalid('value_rule_set_id', 'value_rule_set_id must be the numeric ID of a value rule set of the advertiser.');
   });
   refuseViolations(adgroupCode, found);
 }
@@ -527,6 +541,29 @@ export function tiktokSmartPlusAdgroupUpdatePrerequisites(
       {adgroup_id: id},
     );
   if (searchEdit(b)) searchPrerequisites(plan, g, values, reads);
+  // r25-tracking-gaps item 4: "roas_bid is valid when deep_bid_type is VO_MIN_ROAS and a rule set is one the advertiser lists.
+  if (b.roas_bid !== undefined && g.deep_bid_type !== 'VO_MIN_ROAS')
+    invalid(
+      'roas_bid',
+      'Ad group ' + id + ' does not optimize with deep_bid_type VO_MIN_ROAS, so it has no target ROAS to edit.',
+    );
+  if (
+    b.value_rule_set_id !== undefined &&
+    !values.some(
+      v =>
+        obj(v) &&
+        obj(v.data) &&
+        Array.isArray(v.data.value_rule_sets) &&
+        v.data.value_rule_sets.some((r: JsonObject) => String(r?.value_rule_set_id) === b.value_rule_set_id),
+    )
+  )
+    throw new MirrorError(
+      'STATE_TARGET_MISMATCH',
+      'Value rule set ' + b.value_rule_set_id + ' was not returned for the selected advertiser.',
+      {
+        value_rule_set_id: b.value_rule_set_id,
+      },
+    );
   const bid = bidField(b);
   if (bid) {
     if (g.bid_type !== 'BID_TYPE_CUSTOM' || !bids[bid]!.includes(g.optimization_goal))
@@ -757,7 +794,16 @@ export const tiktokSmartPlusAdgroupUpdateFamily: ReviewedFamily = defineFamily({
     const r = tiktokSmartPlusAdgroupUpdateRead(plan),
       read = stateRead(r.path, r.query);
     read.action = r.action;
-    return [read];
+    const b = plan.body as JsonObject,
+      set =
+        b.value_rule_set_id === undefined
+          ? undefined
+          : stateRead('/v1.3/smart_plus/value_rule_set/get/', {
+              advertiser_id: plan.accountId,
+              value_rule_set_ids: [b.value_rule_set_id],
+            });
+    if (set) set.action = 'tiktok_smart_plus_value_rule_set_get';
+    return set ? [read, set] : [read];
   },
   followUps: (plan, read, data) => {
     const sibling = tiktokSmartPlusAdgroupUpdateSiblingRead(plan, read, data),

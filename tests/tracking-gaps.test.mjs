@@ -15,7 +15,13 @@ import {
   assertTiktokSmartPlusAdgroup,
   tiktokSmartPlusAdgroupImpact,
   tiktokSmartPlusAdgroupReads,
+  tiktokSmartPlusAppFollowUps,
 } from '../dist/src/tiktok-smart-plus-adgroups.js';
+import {
+  assertDeeplinks,
+  assertCustomProductPages,
+  tiktokSmartPlusAdFollowUps,
+} from '../dist/src/tiktok-smart-plus-ads.js';
 import {tiktokPixelGroupKind} from '../dist/src/tiktok-smart-plus-pixels.js';
 import {resolveTiktokAttached} from '../dist/src/tiktok-attached.js';
 import {assertRefused} from './helpers/assert-refused.mjs';
@@ -785,16 +791,16 @@ const groupPlan = body => ({
   path: '/v1.3/smart_plus/adgroup/create/',
   body,
 });
-test('Smart+ app ad group: INSTALL and IN_APP_EVENT shapes pass; the rules TikTok documents are kept', () => {
-  const ok = body => assert.doesNotThrow(() => assertTiktokSmartPlusAdgroup(groupPlan(body), body));
-  const no = body =>
-    assert.throws(
-      () => assertTiktokSmartPlusAdgroup(groupPlan(body), body),
-      e => assertRefused(e, 'INVALID_TIKTOK_SMART_PLUS_ADGROUP'),
-    );
-  ok(appGroup());
-  ok(appGroup({promotion_type: 'APP_IOS', app_attribution_source: 'SAN', app_data_source: 'EVENT_SDK'}));
-  ok(
+const shapeOk = body => assert.doesNotThrow(() => assertTiktokSmartPlusAdgroup(groupPlan(body), body));
+const shapeNo = body =>
+  assert.throws(
+    () => assertTiktokSmartPlusAdgroup(groupPlan(body), body),
+    e => assertRefused(e, 'INVALID_TIKTOK_SMART_PLUS_ADGROUP'),
+  );
+test('Smart+ app ad group: INSTALL, IN_APP_EVENT and VALUE shapes pass; the rules TikTok documents are kept', () => {
+  shapeOk(appGroup());
+  shapeOk(appGroup({promotion_type: 'APP_IOS', app_attribution_source: 'SAN', app_data_source: 'EVENT_SDK'}));
+  shapeOk(
     appGroup({
       optimization_goal: 'IN_APP_EVENT',
       optimization_event: 'ACTIVE_PAY',
@@ -802,21 +808,48 @@ test('Smart+ app ad group: INSTALL and IN_APP_EVENT shapes pass; the rules TikTo
       conversion_bid_price: 4,
     }),
   );
-  no(appGroup({optimization_event: 'ACTIVE_PAY'}));
-  no(appGroup({optimization_goal: 'IN_APP_EVENT'}));
-  no(appGroup({optimization_goal: 'CLICK'}));
-  no(appGroup({pixel_id: '5'}));
-  no(appGroup({app_id: undefined}));
-  no(appGroup({click_attribution_window: 'SEVEN_DAYS', view_attribution_window: 'ONE_DAY'}));
-  no(appGroup({app_attribution_source: 'MMP'}));
-  no(appGroup({app_attribution_source: 'MMP', app_data_source: 'NOPE'}));
-  no({
-    ...appGroup({promotion_type: 'WEBSITE', optimization_goal: 'CLICK'}),
-    billing_event: 'CPC',
-    bid_type: 'BID_TYPE_NO_BID',
-  });
+  shapeOk(appGroup({optimization_goal: 'IN_APP_EVENT', optimization_event: 'ACTIVE_PAY', custom_conversion_id: '31'}));
+  // The attribution windows are the caller's values and pass the shape (the review says so).
+  shapeOk(appGroup({click_attribution_window: 'SEVEN_DAYS', view_attribution_window: 'ONE_DAY'}));
+  shapeNo(appGroup({click_attribution_window: 'SEVEN_DAYS'}));
+  shapeNo(appGroup({optimization_event: 'ACTIVE_PAY'}));
+  shapeNo(appGroup({optimization_goal: 'IN_APP_EVENT'}));
+  shapeNo(appGroup({optimization_goal: 'CLICK'}));
+  shapeNo(appGroup({pixel_id: '5'}));
+  shapeNo(appGroup({custom_conversion_id: '31'}));
+  shapeNo(appGroup({app_id: undefined}));
+  shapeNo(appGroup({app_attribution_source: 'MMP'}));
+  shapeNo(appGroup({app_attribution_source: 'MMP', app_data_source: 'NOPE'}));
+  shapeNo(appGroup({app_id: '777', promotion_type: 'WEBSITE', optimization_goal: 'CLICK', billing_event: 'CPC'}));
 });
-test('Smart+ app ad group review: the campaign’s app, the advertiser’s app list and the app’s eligibility decide', () => {
+test('the VALUE goal, website and app: deep_bid_type decides the bid; roas_bid, vbo_window and the rule set follow their rules', () => {
+  const value = extra =>
+    appGroup({optimization_goal: 'VALUE', optimization_event: 'ACTIVE_PAY', deep_bid_type: 'DEFAULT', ...extra});
+  shapeOk(value());
+  shapeOk(value({deep_bid_type: 'VO_MIN_ROAS', roas_bid: 2.5, vbo_window: 'ZERO_DAY', value_rule_set_id: '12'}));
+  shapeNo(value({deep_bid_type: undefined}));
+  shapeNo(value({deep_bid_type: 'VO_MIN_ROAS'}));
+  shapeNo(value({deep_bid_type: 'VO_MIN_ROAS', roas_bid: 5000}));
+  shapeNo(value({roas_bid: 2}));
+  shapeNo(value({vbo_window: 'ONE_DAY'}));
+  shapeNo(value({bid_type: 'BID_TYPE_CUSTOM', conversion_bid_price: 3}));
+  shapeNo(value({conversion_bid_price: 3}));
+  shapeNo(appGroup({deep_bid_type: 'DEFAULT'}));
+  const web = extra =>
+    appGroup({
+      promotion_type: 'WEBSITE',
+      app_id: undefined,
+      optimization_goal: 'VALUE',
+      pixel_id: '9',
+      optimization_event: 'SHOPPING',
+      deep_bid_type: 'AEO',
+      ...extra,
+    });
+  shapeOk(web());
+  shapeNo(web({deep_bid_type: undefined}));
+  shapeNo(web({bid_type: 'BID_TYPE_CUSTOM', conversion_bid_price: 2}));
+});
+test('Smart+ app ad group review: the campaign type, the advertiser’s app list, the app’s eligibility and the VALUE rules decide', () => {
   const body = appGroup({app_attribution_source: 'SAN', app_data_source: 'EVENT_SDK'}),
     plan = groupPlan(body);
   const campaign = extra => ({
@@ -826,8 +859,8 @@ test('Smart+ app ad group review: the campaign’s app, the advertiser’s app l
           campaign_id: '55',
           objective_type: 'APP_PROMOTION',
           app_promotion_type: 'APP_INSTALL',
-          app_id: '777',
           budget_optimize_on: false,
+          budget_mode: 'BUDGET_MODE_INFINITE',
           ...extra,
         },
       ],
@@ -836,43 +869,220 @@ test('Smart+ app ad group review: the campaign’s app, the advertiser’s app l
   const apps = row => ({
     data: {apps: [{app_id: '777', platform: 'ANDROID', is_attribution_flex_enable: true, ...row}]},
   });
-  const impact = (c, a) => tiktokSmartPlusAdgroupImpact(plan, [c, a]);
-  const out = impact(campaign(), apps());
+  const impact = (p, ...state) => tiktokSmartPlusAdgroupImpact(p, state);
+  const out = impact(plan, campaign(), apps());
   assert.equal(out.adgroup.app.app_id, '777');
   assert.match(out.effect, /app promotion \(INSTALL\)/);
-  const refused = (c, a, code = 'INVALID_TIKTOK_SMART_PLUS_ADGROUP') =>
+  const refused = (p, c, a, code = 'INVALID_TIKTOK_SMART_PLUS_ADGROUP', ...more) =>
     assert.throws(
-      () => impact(c, a),
+      () => impact(p, c, a, ...more),
       e => assertRefused(e, code),
     );
-  refused(campaign({app_id: '888'}), apps());
-  refused(campaign({objective_type: 'WEB_CONVERSIONS'}), apps());
-  refused(campaign({app_promotion_type: 'APP_RETARGETING'}), apps());
-  refused(campaign(), apps({platform: 'IOS'}));
-  refused(campaign(), apps({is_attribution_flex_enable: false}));
-  refused(campaign(), {data: {apps: [{app_id: '999'}]}}, 'STATE_TARGET_MISMATCH');
-  // An eligible app asks for the attribution settings; the body above carries them, one without them is refused.
-  assert.throws(
-    () => tiktokSmartPlusAdgroupImpact(groupPlan(appGroup()), [campaign(), apps()]),
-    e => assertRefused(e, 'INVALID_TIKTOK_SMART_PLUS_ADGROUP'),
+  refused(plan, campaign({objective_type: 'WEB_CONVERSIONS'}), apps());
+  refused(plan, campaign({app_promotion_type: 'MINIS'}), apps());
+  refused(plan, campaign(), apps({platform: 'IOS'}));
+  refused(plan, campaign(), apps({is_attribution_flex_enable: false}));
+  refused(plan, campaign(), {data: {apps: [{app_id: '999'}]}}, 'STATE_TARGET_MISMATCH');
+  // Retargeting re-engages existing users: INSTALL is refused there, IN_APP_EVENT is not.
+  refused(plan, campaign({app_promotion_type: 'APP_RETARGETING'}), apps());
+  const event = groupPlan(
+    appGroup({
+      optimization_goal: 'IN_APP_EVENT',
+      optimization_event: 'ACTIVE_PAY',
+      app_attribution_source: 'SAN',
+      app_data_source: 'EVENT_SDK',
+    }),
+  );
+  assert.ok(impact(event, campaign({app_promotion_type: 'APP_RETARGETING'}), apps()).adgroup.app);
+  // An eligible app asks for the attribution settings.
+  refused(groupPlan(appGroup()), campaign(), apps());
+  // VALUE: no App Install value ad group under a campaign without campaign budget optimization; VO_MIN_ROAS needs a dynamic daily budget; a rule set is listed.
+  const value = extra =>
+    groupPlan(
+      appGroup({
+        optimization_goal: 'VALUE',
+        optimization_event: 'ACTIVE_PAY',
+        deep_bid_type: 'DEFAULT',
+        app_attribution_source: 'SAN',
+        app_data_source: 'EVENT_SDK',
+        ...extra,
+      }),
+    );
+  refused(value(), campaign(), apps());
+  assert.ok(
+    impact(value(), campaign({budget_optimize_on: true, budget_mode: 'BUDGET_MODE_DYNAMIC_DAILY_BUDGET'}), apps())
+      .adgroup,
+  );
+  const cbo = campaign({budget_optimize_on: true, budget_mode: 'BUDGET_MODE_TOTAL'});
+  refused(
+    value({
+      deep_bid_type: 'VO_MIN_ROAS',
+      roas_bid: 2,
+      budget_mode: undefined,
+      budget: undefined,
+      schedule_type: 'SCHEDULE_START_END',
+      schedule_end_time: '2027-01-10 00:00:00',
+    }),
+    cbo,
+    apps(),
+  );
+  const sets = {data: {value_rule_sets: [{value_rule_set_id: '12'}]}};
+  assert.ok(
+    impact(
+      value({value_rule_set_id: '12'}),
+      campaign({budget_optimize_on: true, budget_mode: 'BUDGET_MODE_DYNAMIC_DAILY_BUDGET'}),
+      apps(),
+      sets,
+    ).adgroup,
+  );
+  refused(
+    value({value_rule_set_id: '13'}),
+    campaign({budget_optimize_on: true, budget_mode: 'BUDGET_MODE_DYNAMIC_DAILY_BUDGET'}),
+    apps(),
+    'STATE_TARGET_MISMATCH',
+    sets,
+  );
+  refused(
+    value({value_rule_set_id: '12'}),
+    campaign({
+      budget_optimize_on: true,
+      budget_mode: 'BUDGET_MODE_DYNAMIC_DAILY_BUDGET',
+      special_industries: ['CREDIT'],
+    }),
+    apps(),
+    'INVALID_TIKTOK_SMART_PLUS_ADGROUP',
+    sets,
   );
 });
-test('Smart+ app ad group reads the advertiser’s app list', () => {
-  assert.ok(tiktokSmartPlusAdgroupReads(groupPlan(appGroup())).some(r => r.path === '/v1.3/app/list/'));
+test('Smart+ app custom conversion: read with the app platform ID, its event and activity decide', () => {
+  const body = appGroup({
+      optimization_goal: 'IN_APP_EVENT',
+      optimization_event: 'ACTIVE_PAY',
+      custom_conversion_id: '31',
+      app_attribution_source: 'SAN',
+      app_data_source: 'EVENT_SDK',
+    }),
+    plan = groupPlan(body);
+  const campaign = {
+    data: {
+      list: [
+        {
+          campaign_id: '55',
+          objective_type: 'APP_PROMOTION',
+          app_promotion_type: 'APP_INSTALL',
+          budget_optimize_on: true,
+          budget_mode: 'BUDGET_MODE_DYNAMIC_DAILY_BUDGET',
+        },
+      ],
+    },
+  };
+  const apps = {
+    data: {apps: [{app_id: '777', app_platform_id: '4001', platform: 'ANDROID', is_attribution_flex_enable: true}]},
+  };
+  const conversion = extra => ({
+    data: {
+      custom_conversion_id: '31',
+      event_source_id: '4001',
+      optimization_event: 'ACTIVE_PAY',
+      eligible: true,
+      ...extra,
+    },
+  });
+  assert.ok(tiktokSmartPlusAdgroupImpact(plan, [campaign, apps, conversion()]).adgroup);
+  for (const [bad, code] of [
+    [conversion({event_source_id: '4999'}), 'INVALID_TIKTOK_SMART_PLUS_ADGROUP'],
+    [conversion({optimization_event: 'SHOPPING'}), 'INVALID_TIKTOK_SMART_PLUS_ADGROUP'],
+    [conversion({eligible: false}), 'INVALID_TIKTOK_SMART_PLUS_ADGROUP'],
+  ])
+    assert.throws(
+      () => tiktokSmartPlusAdgroupImpact(plan, [campaign, apps, bad]),
+      e => assertRefused(e, code),
+    );
+  assert.throws(
+    () => tiktokSmartPlusAdgroupImpact(plan, [campaign, apps]),
+    e => assertRefused(e, 'STATE_TARGET_MISMATCH'),
+  );
+  // The follow-up read is built from the app list row, with the platform ID as the event source.
+  const read = {path: '/v1.3/app/list/', query: {advertiser_id: tt}, action: 'tiktok_app_list_get'};
+  const [next] = tiktokSmartPlusAppFollowUps({...plan, body}, read, apps);
+  assert.deepEqual(next.query, {
+    advertiser_id: tt,
+    custom_conversion_id: '31',
+    event_source_type: 'APP',
+    event_source_id: '4001',
+  });
+  assert.deepEqual(tiktokSmartPlusAppFollowUps({...plan, body: appGroup()}, read, apps), []);
+});
+test('Smart+ app ad group reads the app list and a value rule set, and not the pixel conversion read', () => {
+  const reads = body => tiktokSmartPlusAdgroupReads(groupPlan(body)).map(r => r.path);
+  assert.ok(reads(appGroup()).includes('/v1.3/app/list/'));
   assert.ok(
-    !tiktokSmartPlusAdgroupReads(
-      groupPlan({...appGroup(), promotion_type: 'WEBSITE', optimization_goal: 'CLICK'}),
-    ).some(r => r.path === '/v1.3/app/list/'),
+    reads(appGroup({optimization_goal: 'VALUE', value_rule_set_id: '12'})).includes(
+      '/v1.3/smart_plus/value_rule_set/get/',
+    ),
+  );
+  assert.ok(!reads({...appGroup(), promotion_type: 'WEBSITE', optimization_goal: 'CLICK'}).includes('/v1.3/app/list/'));
+  assert.ok(
+    !reads(
+      appGroup({optimization_goal: 'IN_APP_EVENT', optimization_event: 'X1', custom_conversion_id: '31'}),
+    ).includes('/v1.3/custom_conversion/get/'),
   );
 });
 test('Smart+ pixel kind: an app promotion ad group admits an ad-level pixel as the Instant Form does; a website one does not', () => {
   assert.equal(tiktokPixelGroupKind({promotion_type: 'APP_ANDROID', optimization_goal: 'INSTALL'}), 'instant_form');
   assert.equal(tiktokPixelGroupKind({promotion_type: 'APP_IOS', optimization_goal: 'IN_APP_EVENT'}), 'instant_form');
-  assert.equal(tiktokPixelGroupKind({promotion_type: 'APP_IOS', optimization_goal: 'VALUE'}), 'other');
   assert.equal(tiktokPixelGroupKind({promotion_type: 'WEBSITE', optimization_goal: 'CONVERT'}), 'website');
 });
 
-// What the app fill finds from TikTok's own answers (a fake stage that answers each read with a canned envelope).
+// The deeplink and the custom product page of an ad (shape; the campaign and iOS rule of a custom product page is the state's).
+test('Smart+ ad deeplink and custom product page shapes', () => {
+  const refuses = fn => assert.throws(fn, e => assertRefused(e, 'INVALID_TIKTOK_SMART_PLUS_AD'));
+  assert.doesNotThrow(() => assertDeeplinks([{deeplink: 'shop://item/1', deeplink_type: 'NORMAL'}]));
+  assert.doesNotThrow(() =>
+    assertDeeplinks([{deeplink: 'https://example.test/app', deeplink_type: 'DEFERRED_DEEPLINK'}]),
+  );
+  for (const bad of [
+    [],
+    'x',
+    [{deeplink: 'a b', deeplink_type: 'NORMAL'}],
+    [{deeplink: 'shop://x'}],
+    [{deeplink: 'shop://x', deeplink_type: 'OTHER'}],
+    [{deeplink: 'shop://x', deeplink_type: 'NORMAL', deeplink_utm_params: []}],
+  ])
+    refuses(() => assertDeeplinks(bad));
+  const cpp = 'https://apps.apple.com/us/app/shop/id835599320?ppid=12345a6b-c789-12d3-e4f5-0123456789ab';
+  assert.doesNotThrow(() => assertCustomProductPages([{custom_product_page_url: cpp}]));
+  for (const bad of [
+    [],
+    [{custom_product_page_url: 'http://apps.apple.com/us/app/x/id1?ppid=1'}],
+    [{custom_product_page_url: 'https://apps.apple.com/us/app/x/id1'}],
+    [{custom_product_page_url: 'https://example.test/?ppid=1'}],
+    [{custom_product_page_url: cpp, extra: 1}],
+  ])
+    refuses(() => assertCustomProductPages(bad));
+});
+test('Smart+ ad: the campaign read follows the ad group read when a custom product page is named', () => {
+  const plan = {
+    gateway: 'tiktok_native_action',
+    accountId: tt,
+    method: 'POST',
+    path: '/v1.3/smart_plus/ad/create/',
+    body: {adgroup_id: '88', custom_product_page_list: [{custom_product_page_url: 'x'}]},
+  };
+  const read = {
+    path: '/v1.3/smart_plus/adgroup/get/',
+    query: {advertiser_id: tt},
+    action: 'tiktok_smart_plus_adgroup_get',
+  };
+  const [next] = tiktokSmartPlusAdFollowUps(plan, read, {
+    data: {list: [{adgroup_id: '88', campaign_id: '55', promotion_type: 'APP_IOS'}]},
+  });
+  assert.equal(next.path, '/v1.3/smart_plus/campaign/get/');
+  assert.deepEqual(next.query.filtering, {campaign_ids: ['55']});
+  assert.deepEqual(tiktokSmartPlusAdFollowUps({...plan, body: {adgroup_id: '88'}}, read, {}), []);
+});
+
+// What the app ad group fill finds from TikTok's own answers (a fake stage that answers each read with a canned envelope).
 const fillStage = answers => ({
   open: () => async read => {
     const hit = answers[read.path.replace(/^\/open_api/, '')];
@@ -898,29 +1108,50 @@ const createPlan = (path, body) => ({
   evidence: 'synthetic',
   warnings: [],
 });
-test('Smart+ app fill: the campaign takes the advertiser’s one app, several are a choice, none is said; a given app is untouched', async () => {
+test('Smart+ app fill: the ad group takes the advertiser’s one app of its platform, several are a choice, none is said; a given app is untouched', async () => {
   const run = async (apps, body) => {
-    const plan = createPlan('/v1.3/smart_plus/campaign/create/', body);
+    const plan = createPlan('/v1.3/smart_plus/adgroup/create/', body);
     return {plan, said: await resolveTiktokAttached(plan, fillStage({'/v1.3/app/list/': {apps}}))};
   };
-  const base = {objective_type: 'APP_PROMOTION', campaign_name: 'x'};
-  const one = await run([{app_id: '777', app_name: 'Shop'}], base);
+  const base = {campaign_id: '55', promotion_type: 'APP_ANDROID', optimization_goal: 'INSTALL'};
+  const one = await run(
+    [
+      {app_id: '777', app_name: 'Shop', platform: 'ANDROID'},
+      {app_id: '778', platform: 'IOS'},
+    ],
+    base,
+  );
   assert.equal(one.plan.body.app_id, '777');
   assert.match(one.said.message, /TikTok app 777, found automatically/);
-  const given = await run([{app_id: '777'}, {app_id: '888'}], {...base, app_id: '888'});
-  assert.equal(given.plan.body.app_id, '888');
-  assert.equal(given.said, undefined);
-  await assert.rejects(run([{app_id: '777'}, {app_id: '888'}], base), e =>
-    assertRefused(e, 'TIKTOK_APP_CHOICE_REQUIRED'),
+  const given = await run(
+    [
+      {app_id: '777', platform: 'ANDROID'},
+      {app_id: '888', platform: 'ANDROID'},
+    ],
+    {...base, app_id: '888'},
   );
-  await assert.rejects(run([], base), e => assertRefused(e, 'RESOURCE_SCOPE_REQUIRED'));
-  const web = await run([{app_id: '777'}], {objective_type: 'WEB_CONVERSIONS'});
+  assert.equal(given.plan.body.app_id, '888');
+  await assert.rejects(
+    run(
+      [
+        {app_id: '777', platform: 'ANDROID'},
+        {app_id: '888', platform: 'ANDROID'},
+      ],
+      base,
+    ),
+    e => assertRefused(e, 'TIKTOK_APP_CHOICE_REQUIRED'),
+  );
+  await assert.rejects(run([{app_id: '778', platform: 'IOS'}], base), e => assertRefused(e, 'RESOURCE_SCOPE_REQUIRED'));
+  const web = await run([{app_id: '777'}], {
+    campaign_id: '55',
+    promotion_type: 'WEBSITE',
+    optimization_goal: 'CONVERT',
+  });
   assert.equal(web.said, undefined);
 });
-test('Smart+ app fill: the ad group takes its campaign’s app and the one attribution pair an eligible app offers', async () => {
-  const body = {campaign_id: '55', promotion_type: 'APP_ANDROID', optimization_goal: 'INSTALL'};
+test('Smart+ app fill: the one attribution pair an eligible app offers, a choice for several, typed values untouched', async () => {
+  const body = {campaign_id: '55', promotion_type: 'APP_ANDROID', optimization_goal: 'INSTALL', app_id: '777'};
   const answers = options => ({
-    '/v1.3/smart_plus/campaign/get/': {list: [{campaign_id: '55', objective_type: 'APP_PROMOTION', app_id: '777'}]},
     '/v1.3/app/list/': {apps: [{app_id: '777', is_attribution_flex_enable: true}]},
     '/v1.3/tool/available/attribution_source/': {available_attribution_source_list: options},
   });
@@ -929,10 +1160,7 @@ test('Smart+ app fill: the ad group takes its campaign’s app and the one attri
     plan,
     fillStage(answers([{available_attribution_source: 'SAN', available_data_source: ['EVENT_SDK']}])),
   );
-  assert.deepEqual(
-    [plan.body.app_id, plan.body.app_attribution_source, plan.body.app_data_source],
-    ['777', 'SAN', 'EVENT_SDK'],
-  );
+  assert.deepEqual([plan.body.app_attribution_source, plan.body.app_data_source], ['SAN', 'EVENT_SDK']);
   assert.match(said.message, /found automatically/);
   await assert.rejects(
     resolveTiktokAttached(
@@ -946,10 +1174,8 @@ test('Smart+ app fill: the ad group takes its campaign’s app and the one attri
     ),
     e => assertRefused(e, 'TIKTOK_APP_ATTRIBUTION_CHOICE_REQUIRED'),
   );
-  // Values the caller gave are never replaced.
   const typed = createPlan('/v1.3/smart_plus/adgroup/create/', {
     ...body,
-    app_id: '777',
     app_attribution_source: 'MMP',
     app_data_source: 'MMP',
   });
@@ -968,7 +1194,7 @@ const campaign = extra => ({
   ...extra,
 });
 const plan = {gateway: 'tiktok_native_action', accountId: tt};
-test('Smart+ campaign: TRAFFIC is an API limit with the Ads Manager path; APP_PROMOTION takes an app and APP_INSTALL', () => {
+test('Smart+ campaign: TRAFFIC is an API limit with the Ads Manager path; APP_PROMOTION takes APP_INSTALL or APP_RETARGETING and no campaign app', () => {
   assert.throws(
     () => assertTiktokSmartPlusCampaign(plan, campaign({objective_type: 'TRAFFIC'})),
     e =>
@@ -976,21 +1202,16 @@ test('Smart+ campaign: TRAFFIC is an API limit with the Ads Manager path; APP_PR
       e.details.alternatives.some(a => a.kind === 'api_limit') &&
       /Ads Manager/.test(e.message),
   );
-  assert.doesNotThrow(() =>
-    assertTiktokSmartPlusCampaign(
-      plan,
-      campaign({objective_type: 'APP_PROMOTION', app_id: '777', app_promotion_type: 'APP_INSTALL'}),
-    ),
-  );
-  assert.doesNotThrow(() =>
-    assertTiktokSmartPlusCampaign(plan, campaign({objective_type: 'APP_PROMOTION', app_id: '777'})),
-  );
+  for (const type of ['APP_INSTALL', 'APP_RETARGETING'])
+    assert.doesNotThrow(() =>
+      assertTiktokSmartPlusCampaign(plan, campaign({objective_type: 'APP_PROMOTION', app_promotion_type: type})),
+    );
   for (const bad of [
     campaign({objective_type: 'APP_PROMOTION'}),
-    campaign({objective_type: 'APP_PROMOTION', app_id: 'x'}),
-    campaign({objective_type: 'APP_PROMOTION', app_id: '777', app_promotion_type: 'APP_RETARGETING'}),
-    campaign({objective_type: 'APP_PROMOTION', app_id: '777', sales_destination: 'WEBSITE'}),
-    campaign({objective_type: 'WEB_CONVERSIONS', sales_destination: 'WEBSITE', app_id: '777'}),
+    campaign({objective_type: 'APP_PROMOTION', app_promotion_type: 'MINIS'}),
+    campaign({objective_type: 'APP_PROMOTION', app_promotion_type: 'APP_INSTALL', app_id: '777'}),
+    campaign({objective_type: 'APP_PROMOTION', app_promotion_type: 'APP_INSTALL', sales_destination: 'WEBSITE'}),
+    campaign({objective_type: 'WEB_CONVERSIONS', sales_destination: 'WEBSITE', app_promotion_type: 'APP_INSTALL'}),
     campaign({objective_type: 'LEAD_GENERATION', app_promotion_type: 'APP_INSTALL'}),
     campaign({objective_type: 'CATALOG_SALES'}),
   ])

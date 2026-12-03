@@ -51,6 +51,7 @@ const keys = [
   'app_id',
   'app_promotion_type',
 ];
+// `app_id` stays a known key so that its own refusal (above) says why, instead of "outside the contract".
 /**
  * What the review of a Search campaign says of the list that decides it (R2.5 M4, package r25-m4-search2): TikTok documents no read of
  * its Search allowlist, so only its refusal at this create tells.
@@ -132,17 +133,22 @@ export function assertTiktokSmartPlusCampaign(plan: CompiledRequest, body: JsonO
         ? 'Website conversion campaigns need sales_destination WEBSITE; app destinations need a catalog and are not qualified.'
         : 'Only website conversion campaigns take a sales_destination.',
     );
-  // APP_PROMOTION (SDK spec smart_plus_campaign_create.yml, read 2026-12-03): app_id, and app_promotion_type, of which only APP_INSTALL is valid.
+  // APP_PROMOTION ("Create an Upgraded Smart+ Campaign", content_slug create-an-upgraded-smart-campaign, v1.3, read 2026-12-03): app_promotion_type is
+  // required (APP_INSTALL or APP_RETARGETING; MINIS is the Growth Max guide's, with its own fields). `app_id` is a campaign field only for an iOS 14
+  // dedicated campaign (campaign_type IOS14_CAMPAIGN, not qualified here); a regular campaign's app is its ad groups' (the ad group's app_id).
   if (body.objective_type === 'APP_PROMOTION') {
-    if (typeof body.app_id !== 'string' || !/^[1-9][0-9]{0,31}$/.test(body.app_id))
+    if (!['APP_INSTALL', 'APP_RETARGETING'].includes(body.app_promotion_type))
+      invalid(
+        'app_promotion_type',
+        'An app promotion campaign needs app_promotion_type APP_INSTALL or APP_RETARGETING.',
+      );
+    if (body.app_id !== undefined)
       invalid(
         'app_id',
-        'An app promotion campaign needs app_id: the numeric ID of an app the advertiser lists (tiktok_app_list_get).',
+        'A regular app promotion campaign takes no app_id: the app is set on its ad groups (app_id of the ad group). A campaign-level app_id belongs to iOS 14 dedicated campaigns, which are not qualified.',
       );
-    if (body.app_promotion_type !== undefined && body.app_promotion_type !== 'APP_INSTALL')
-      invalid('app_promotion_type', 'Only APP_INSTALL is qualified for app_promotion_type.');
-  } else if (body.app_id !== undefined || body.app_promotion_type !== undefined)
-    invalid('app_id', 'app_id and app_promotion_type belong to APP_PROMOTION campaigns only.');
+  } else if (body.app_promotion_type !== undefined || body.app_id !== undefined)
+    invalid('app_promotion_type', 'app_promotion_type belongs to APP_PROMOTION campaigns only.');
   // A Search campaign (R2.5 M4): the two objective shapes above are the ones TikTok's pages document it for, so its type is checked here and its
   // budget structure (campaign budget optimization off, sent) after budget_optimize_on is.
   if (body.is_search_campaign !== undefined && typeof body.is_search_campaign !== 'boolean')
@@ -206,20 +212,6 @@ export function tiktokSmartPlusCampaignImpact(plan: CompiledRequest, state: unkn
     {cbo, mode} = tiktokSmartPlusCampaignSettings(b),
     a = advertiser(state),
     search = b.is_search_campaign === true;
-  const app =
-    b.objective_type === 'APP_PROMOTION'
-      ? (state
-          .flatMap(s => (obj(s) && obj(s.data) && Array.isArray(s.data.apps) ? s.data.apps : []))
-          .find((r: JsonObject) => String(r?.app_id) === b.app_id) as JsonObject | undefined)
-      : undefined;
-  if (b.objective_type === 'APP_PROMOTION' && !app)
-    throw new MirrorError(
-      'STATE_TARGET_MISMATCH',
-      'App ' + b.app_id + ' was not returned for the selected advertiser.',
-      {
-        app_id: b.app_id,
-      },
-    );
   return {
     provider: 'tiktok',
     scope: 'smart_plus_campaigns',
@@ -247,15 +239,7 @@ export function tiktokSmartPlusCampaignImpact(plan: CompiledRequest, state: unkn
       budget: b.budget ?? null,
       currency: a?.currency ?? null,
       special_industries: b.special_industries ?? [],
-      ...(app
-        ? {
-            app: {
-              app_id: b.app_id,
-              app_promotion_type: b.app_promotion_type ?? 'APP_INSTALL',
-              platform: typeof app.platform === 'string' ? app.platform : null,
-            },
-          }
-        : {}),
+      ...(b.objective_type === 'APP_PROMOTION' ? {app_promotion_type: b.app_promotion_type} : {}),
     },
     ...(search ? {allowlist: tiktokSmartPlusSearchAllowlistNotice} : {}),
     budget_meaning:
@@ -285,9 +269,7 @@ export function tiktokSmartPlusCampaignVerification(plan: CompiledRequest, resul
     budget_optimize_on: cbo,
     budget_mode: mode,
     ...(b.sales_destination !== undefined ? {sales_destination: b.sales_destination} : {}),
-    ...(b.objective_type === 'APP_PROMOTION'
-      ? {app_id: b.app_id, app_promotion_type: b.app_promotion_type ?? 'APP_INSTALL'}
-      : {}),
+    ...(b.objective_type === 'APP_PROMOTION' ? {app_promotion_type: b.app_promotion_type} : {}),
     // A Search campaign reads back as one (R2.5 M4); a key the body did not send is not asked of the read. A false that was sent is read
     // against a row with no such key (tiktokSmartPlusCampaignProjection: TikTok's get examples carry none on a campaign that is not Search).
     ...(b.is_search_campaign !== undefined ? {is_search_campaign: b.is_search_campaign} : {}),
@@ -337,13 +319,7 @@ export const tiktokSmartPlusCampaignFamily: ReviewedFamily = defineFamily({
   },
   snapshots: (plan, stateRead) => {
     const id = normalizeAccount(plan.gateway, plan.accountId!);
-    const read =
-      (plan.body as JsonObject | undefined)?.objective_type === 'APP_PROMOTION'
-        ? stateRead('/v1.3/app/list/', {advertiser_id: id})
-        : undefined;
-    if (read) read.action = 'tiktok_app_list_get';
-    // An app promotion campaign's app must be one the advertiser lists (r25-tracking-gaps item 4).
-    return [tiktokAdvertiserRead(stateRead, id), ...(read ? [read] : [])];
+    return [tiktokAdvertiserRead(stateRead, id)];
   },
   impact: tiktokSmartPlusCampaignImpact,
   outcome: (plan, result) => {

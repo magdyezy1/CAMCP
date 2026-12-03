@@ -126,7 +126,7 @@ const keys = [
  * App promotion (r25-tracking-gaps item 4, lead 2026-12-03). "Create an Upgraded Smart+ Ad Group" (content_slug create-an-upgraded-smart-ad-group,
  * v1.3, read 2026-12-03; saved under .runtime/wave5-claude/impl/vendor-docs/tiktok) says: under a campaign with objective_type APP_PROMOTION and
  * app_promotion_type APP_INSTALL, `promotion_type` is APP_ANDROID or APP_IOS; `app_id` is required (from /app/list/); `optimization_goal` INSTALL or
- * IN_APP_EVENT (VALUE is documented too and stays outside this contract); `optimization_event` is required for IN_APP_EVENT and not for INSTALL;
+ * IN_APP_EVENT or VALUE (assertValueFields); `optimization_event` is required for IN_APP_EVENT and not for INSTALL;
  * `pixel_id` is not supported for INSTALL or IN_APP_EVENT; `conversion_bid_price` is the custom bid, billing is OCPM; and `app_attribution_source` and
  * `app_data_source` are required when the app is eligible (`is_attribution_flex_enable` true in /app/list/ or /app/info/), with values from
  * /tool/available/attribution_source/, and "once set, cannot be updated". The attribution windows depend on /tool/attribution_window/, which AMCP does
@@ -135,7 +135,42 @@ const keys = [
  */
 export const tiktokSmartPlusAppAdgroup = (b: JsonObject): boolean =>
   b.promotion_type === 'APP_ANDROID' || b.promotion_type === 'APP_IOS';
-const appGoals = ['INSTALL', 'IN_APP_EVENT'];
+const appGoals = ['INSTALL', 'IN_APP_EVENT', 'VALUE'];
+/**
+ * The VALUE goal (value-based optimization), website and app (same page, read 2026-12-03): `deep_bid_type` is required (DEFAULT, AEO, VO_MIN_ROAS or
+ * VO_HIGHEST_VALUE); `roas_bid` is required for VO_MIN_ROAS (0.01 to 1,000); `vbo_window` is SEVEN_DAYS or ZERO_DAY (some combinations are allowlist-only,
+ * which TikTok's answer decides); `value_rule_set_id` is a rule set of the advertiser (/smart_plus/value_rule_set/get/) and is refused with
+ * special_industries. `conversion_bid_price` is documented for CONVERT, TRAFFIC_LANDING_PAGE_VIEW, INSTALL and IN_APP_EVENT only, and `bid_price` for CLICK,
+ * so a VALUE ad group bids with deep_bid_type and sends maximum delivery as its bid type. "Starting at the end of September 2026, you can no longer
+ * create non-CBO App Install VBO campaigns via the API" (the campaign page, same slug family): the review refuses that combination.
+ */
+const deepBidTypes = ['DEFAULT', 'AEO', 'VO_MIN_ROAS', 'VO_HIGHEST_VALUE'];
+function assertValueFields(b: JsonObject): void {
+  const value = b.optimization_goal === 'VALUE';
+  if (!value) {
+    for (const k of ['deep_bid_type', 'roas_bid', 'vbo_window'])
+      if (b[k] !== undefined) invalid(k, k + ' belongs to ad groups that optimize for VALUE.');
+  } else {
+    if (!deepBidTypes.includes(b.deep_bid_type))
+      invalid('deep_bid_type', 'A VALUE ad group needs deep_bid_type: ' + deepBidTypes.join(', ') + '.');
+    if (b.deep_bid_type === 'VO_MIN_ROAS') {
+      if (typeof b.roas_bid !== 'number' || !Number.isFinite(b.roas_bid) || b.roas_bid < 0.01 || b.roas_bid > 1000)
+        invalid('roas_bid', 'deep_bid_type VO_MIN_ROAS needs roas_bid: a number from 0.01 to 1000.');
+    } else if (b.roas_bid !== undefined) invalid('roas_bid', 'roas_bid is for deep_bid_type VO_MIN_ROAS only.');
+    if (b.vbo_window !== undefined && !['SEVEN_DAYS', 'ZERO_DAY'].includes(b.vbo_window))
+      invalid('vbo_window', 'vbo_window is SEVEN_DAYS or ZERO_DAY.');
+    for (const k of ['conversion_bid_price', 'bid_price'])
+      if (b[k] !== undefined)
+        invalid(k, k + ' is not documented for the VALUE goal: its bidding is deep_bid_type (and roas_bid).');
+    if (b.bid_type !== 'BID_TYPE_NO_BID')
+      invalid(
+        'bid_type',
+        'A VALUE ad group sends bid_type BID_TYPE_NO_BID: no custom bid price is documented for its goal.',
+      );
+  }
+  if (b.value_rule_set_id !== undefined && !tiktokNumericId(b.value_rule_set_id))
+    invalid('value_rule_set_id', 'value_rule_set_id must be the numeric ID of a value rule set of the advertiser.');
+}
 const automatic = ['location_ids', 'spc_audience_age', 'languages', 'operating_systems', 'excluded_audience_ids'];
 const suggestions = [
   ...automatic,
@@ -263,6 +298,8 @@ const websiteOnly = [
  */
 const websiteGoals: Readonly<Record<string, {billing: string; bid: string; pixel: boolean}>> = Object.freeze({
   CONVERT: {billing: 'OCPM', bid: 'conversion_bid_price', pixel: true},
+  // r25-tracking-gaps item 4: VALUE (see assertValueFields); its bid is not a price field, so `bid` names the one the conversion goals use only for the type.
+  VALUE: {billing: 'OCPM', bid: 'conversion_bid_price', pixel: true},
   CLICK: {billing: 'CPC', bid: 'bid_price', pixel: false},
   TRAFFIC_LANDING_PAGE_VIEW: {billing: 'OCPM', bid: 'conversion_bid_price', pixel: false},
 });
@@ -493,40 +530,37 @@ function assertLeadDestination(b: JsonObject, destination: TiktokLeadDestination
 /** The shape rules of an app promotion ad group; the campaign, the app list and the app's eligibility are the state's (the impact below). */
 function assertAppAdgroup(b: JsonObject): void {
   if (!appGoals.includes(b.optimization_goal as string))
-    invalid('optimization_goal', 'An app promotion ad group optimizes for INSTALL or IN_APP_EVENT.');
+    invalid('optimization_goal', 'An app promotion ad group optimizes for INSTALL, IN_APP_EVENT or VALUE.');
   if (b.promotion_target_type !== undefined)
     invalid('promotion_target_type', 'promotion_target_type applies to lead generation ad groups only.');
   if (!tiktokNumericId(b.app_id))
     invalid('app_id', 'app_id must be the numeric ID of an app the advertiser lists (/app/list/).');
-  if (b.optimization_goal === 'IN_APP_EVENT') {
+  // "optimization_event is required ... pixel_id is not specified and optimization_goal is IN_APP_EVENT or VALUE"; INSTALL names none.
+  if (b.optimization_goal !== 'INSTALL') {
     if (typeof b.optimization_event !== 'string' || !/^[A-Z][A-Z0-9_]{1,63}$/.test(b.optimization_event))
       invalid(
         'optimization_event',
-        'An IN_APP_EVENT ad group needs optimization_event: an app event the app supports (/app/optimization_event/).',
+        'An IN_APP_EVENT or VALUE ad group needs optimization_event: an app event the app supports (/app/optimization_event/).',
       );
   } else if (b.optimization_event !== undefined)
     invalid(
       'optimization_event',
-      'An INSTALL ad group takes no optimization_event: TikTok requires it for IN_APP_EVENT only.',
+      'An INSTALL ad group takes no optimization_event: TikTok requires it for IN_APP_EVENT and VALUE only.',
     );
-  for (const k of ['pixel_id', 'custom_conversion_id'])
-    if (b[k] !== undefined)
-      invalid(
-        k,
-        k + ' is not supported on an app ad group: TikTok does not support a pixel for INSTALL or IN_APP_EVENT.',
-      );
-  const window = [
-    'click_attribution_window',
-    'view_attribution_window',
-    'engaged_view_attribution_window',
-    'attribution_event_count',
-  ].find(k => b[k] !== undefined);
-  if (window)
+  if (b.pixel_id !== undefined)
     invalid(
-      window,
-      window +
-        ' of an app ad group depends on the app’s attribution settings (/tool/attribution_window/), which AMCP does not read, so it is not set here.',
+      'pixel_id',
+      'pixel_id is not supported on an app ad group: TikTok does not support a pixel for INSTALL or IN_APP_EVENT.',
     );
+  // "custom_conversion_id ... valid only when ... optimization_goal is CONVERT or IN_APP_EVENT" and optimization_event matches (the review reads it).
+  if (b.custom_conversion_id !== undefined) {
+    if (b.optimization_goal !== 'IN_APP_EVENT')
+      invalid('custom_conversion_id', 'A custom conversion goes with the goal IN_APP_EVENT (or CONVERT, on a pixel).');
+    if (!tiktokNumericId(b.custom_conversion_id))
+      invalid('custom_conversion_id', 'custom_conversion_id must be a numeric custom conversion ID.');
+  }
+  // The attribution windows are typed by the caller and judged by TikTok: the allowed combinations come from /tool/attribution_window/, which AMCP's
+  // captured catalog does not hold, so the review names them as the caller's values (r25-tracking-gaps, the lead's rule (b)).
   if (b.app_attribution_source !== undefined && !['MMP', 'SAN'].includes(b.app_attribution_source))
     invalid('app_attribution_source', 'app_attribution_source is MMP or SAN.');
   if (b.app_data_source !== undefined && !['MMP', 'EVENT_SDK', 'EVENT_API'].includes(b.app_data_source))
@@ -690,12 +724,19 @@ export function assertTiktokSmartPlusAdgroup(plan: CompiledRequest, body: JsonOb
   // conversion_bid_price and bills with OCPM (the guides above).
   const clickBid = goal ? goal.bid === 'bid_price' : lead && body.optimization_goal === 'CLICK';
   const bid = clickBid ? 'bid_price' : 'conversion_bid_price';
-  if (bid === 'bid_price') {
+  // The VALUE goal (website or app) bids with deep_bid_type: its own rules (assertValueFields) replace the price rules below.
+  assertValueFields(body);
+  const isValue = !lead && body.optimization_goal === 'VALUE';
+  if (isValue) {
+    // no bid price field is documented for VALUE
+  } else if (bid === 'bid_price') {
     if (body.conversion_bid_price !== undefined)
       invalid('conversion_bid_price', 'A CLICK ad group sets its custom bid in bid_price, not conversion_bid_price.');
   } else if (body.bid_price !== undefined)
     invalid('bid_price', 'bid_price is the custom bid of a CLICK ad group; this ad group sets conversion_bid_price.');
-  if (body.bid_type === 'BID_TYPE_CUSTOM') {
+  if (isValue) {
+    // bid_type is checked by assertValueFields
+  } else if (body.bid_type === 'BID_TYPE_CUSTOM') {
     if (!amount(body[bid])) {
       if (bid === 'bid_price')
         invalid(
@@ -852,11 +893,21 @@ export function tiktokSmartPlusAdgroupReads(
     ...(tiktokSmartPlusAppAdgroup(b)
       ? [{path: '/v1.3/app/list/', query: {advertiser_id}, action: 'tiktok_app_list_get'}]
       : []),
+    // A value rule set is read from the advertiser's own list (slug get-rule-sets-within-an-ad-account, read 2026-12-03).
+    ...(b.value_rule_set_id !== undefined
+      ? [
+          {
+            path: '/v1.3/smart_plus/value_rule_set/get/',
+            query: {advertiser_id, value_rule_set_ids: [b.value_rule_set_id]},
+            action: 'tiktok_smart_plus_value_rule_set_get',
+          },
+        ]
+      : []),
     // Only a conversion ad group optimizes for a pixel event: a lead generation or click ad group reads no pixel (R2.5 M4).
     ...(usesPixel(b)
       ? [{path: tiktokPixelListPath, query: {advertiser_id, pixel_id: b.pixel_id}, action: 'tiktok_pixel_list_get'}]
       : []),
-    ...(b.custom_conversion_id !== undefined
+    ...(b.custom_conversion_id !== undefined && !tiktokSmartPlusAppAdgroup(b)
       ? [
           {
             path: tiktokConversionGetPath,
@@ -955,25 +1006,27 @@ export function tiktokSmartPlusAdgroupImpact(plan: CompiledRequest, state: unkno
         'Smart+ campaign ' + b.campaign_id + ' is not a lead generation campaign without catalog.',
       );
   } else if (app) {
-    // The campaign's own app is the ad group's (r25-tracking-gaps item 4): the app list of the advertiser, read just now, shows it and says whether
-    // the attribution settings are asked for.
+    // An app ad group sits in an app promotion campaign (APP_INSTALL or APP_RETARGETING, no catalog); the advertiser's app list, read just now, shows
+    // the app and says whether the attribution settings are asked for (r25-tracking-gaps item 4; slug create-an-upgraded-smart-ad-group, read 2026-12-03).
     if (
       campaign.objective_type !== 'APP_PROMOTION' ||
-      campaign.app_promotion_type !== 'APP_INSTALL' ||
+      !['APP_INSTALL', 'APP_RETARGETING'].includes(campaign.app_promotion_type) ||
       campaign.catalog_enabled === true
     )
       invalid(
         'campaign_id',
-        'Smart+ campaign ' + b.campaign_id + ' is not an app promotion campaign for app installs without catalog.',
+        'Smart+ campaign ' + b.campaign_id + ' is not an app install or app retargeting campaign without catalog.',
       );
-    if (String(campaign.app_id) !== b.app_id)
+    if (campaign.app_promotion_type === 'APP_RETARGETING' && goal === 'INSTALL')
       invalid(
-        'app_id',
-        'Smart+ campaign ' +
-          b.campaign_id +
-          ' promotes app ' +
-          String(campaign.app_id).replace(/[^0-9]/g, '') +
-          '; the ad group promotes that app.',
+        'optimization_goal',
+        'An app retargeting campaign re-engages existing users to take an action in the app: its ad groups optimize for IN_APP_EVENT or VALUE, not INSTALL.',
+      );
+    // "Starting at the end of September 2026, you can no longer create non-CBO App Install VBO campaigns via the API" (create-an-upgraded-smart-campaign).
+    if (goal === 'VALUE' && campaign.app_promotion_type === 'APP_INSTALL' && campaign.budget_optimize_on === false)
+      invalid(
+        'optimization_goal',
+        'TikTok no longer lets the API create an App Install value-based ad group under a campaign without campaign budget optimization (create-an-upgraded-smart-campaign): use a campaign with budget_optimize_on true.',
       );
     const row = state
       .flatMap(s => (obj(s) && obj(s.data) && Array.isArray(s.data.apps) ? s.data.apps : []))
@@ -1016,6 +1069,37 @@ export function tiktokSmartPlusAdgroupImpact(plan: CompiledRequest, state: unkno
           b.app_id +
           ' is not eligible for attribution settings: leave app_attribution_source and app_data_source out.',
       );
+    // The app's custom conversion is read with the app's platform ID as its event source (get-custom-conversions-associated-with-an-event-source,
+    // read 2026-12-03: "When event_source_type is APP, specify the app platform ID"); its event must be the ad group's, and TikTok must call it active.
+    if (b.custom_conversion_id !== undefined) {
+      const c = state
+        .map(s => (obj(s) && obj(s.data) ? s.data : undefined))
+        .find(
+          d => d !== undefined && d.custom_conversion_id === b.custom_conversion_id && Object.hasOwn(d, 'eligible'),
+        );
+      if (!c)
+        throw new MirrorError('STATE_TARGET_MISMATCH', 'The custom conversion was not returned for this app.', {
+          custom_conversion_id: b.custom_conversion_id,
+        });
+      if (c.event_source_id !== String(row.app_platform_id) || c.optimization_event !== b.optimization_event)
+        invalid(
+          'custom_conversion_id',
+          'Custom conversion ' +
+            b.custom_conversion_id +
+            ' must belong to app ' +
+            b.app_id +
+            " and use the ad group's optimization_event " +
+            b.optimization_event +
+            '.',
+        );
+      if (c.eligible !== true)
+        invalid(
+          'custom_conversion_id',
+          'Custom conversion ' +
+            b.custom_conversion_id +
+            ' has no qualifying activity yet; TikTok accepts it only when ACTIVE or NO_RECENT_ACTIVITY.',
+        );
+    }
   } else if (
     campaign.objective_type !== 'WEB_CONVERSIONS' ||
     campaign.sales_destination !== 'WEBSITE' ||
@@ -1102,6 +1186,28 @@ export function tiktokSmartPlusAdgroupImpact(plan: CompiledRequest, state: unkno
     : b.budget_mode === 'BUDGET_MODE_DYNAMIC_DAILY_BUDGET';
   if (b.schedule_type === 'SCHEDULE_FROM_NOW' && !dynamic)
     invalid('schedule_type', 'SCHEDULE_FROM_NOW needs a dynamic daily budget on the campaign or the ad group.');
+  // VALUE (r25-tracking-gaps item 4): "You can only set deep_bid_type to VO_MIN_ROAS" under a dynamic daily budget; a value rule set is one the
+  // advertiser lists (/smart_plus/value_rule_set/get/), and "value rules are incompatible with special ad categories".
+  if (b.deep_bid_type === 'VO_MIN_ROAS' && !dynamic)
+    invalid('deep_bid_type', 'VO_MIN_ROAS needs a dynamic daily budget on the campaign or the ad group.');
+  if (b.value_rule_set_id !== undefined) {
+    const sets = state.flatMap(s =>
+      obj(s) && obj(s.data) && Array.isArray(s.data.value_rule_sets) ? s.data.value_rule_sets : [],
+    );
+    if (!sets.some((r: JsonObject) => String(r?.value_rule_set_id) === b.value_rule_set_id))
+      throw new MirrorError(
+        'STATE_TARGET_MISMATCH',
+        'Value rule set ' + b.value_rule_set_id + ' was not returned for the selected advertiser.',
+        {
+          value_rule_set_id: b.value_rule_set_id,
+        },
+      );
+    if (Array.isArray(campaign.special_industries) && campaign.special_industries.length)
+      invalid(
+        'value_rule_set_id',
+        'Value rules are incompatible with special ad categories, and campaign ' + b.campaign_id + ' has some.',
+      );
+  }
   const total = cbo ? campaign.budget_mode === 'BUDGET_MODE_TOTAL' : b.budget_mode === 'BUDGET_MODE_TOTAL';
   if (b.schedule_type === 'SCHEDULE_START_END' && !total)
     invalid(
@@ -1123,7 +1229,7 @@ export function tiktokSmartPlusAdgroupImpact(plan: CompiledRequest, state: unkno
     );
   if (pixel && obj(pixel.asset_ownership) && pixel.asset_ownership.asset_relation_status === 'UNBOUND')
     invalid('pixel_id', 'Pixel ' + b.pixel_id + ' has been unbound from this advertiser.');
-  if (b.custom_conversion_id !== undefined) {
+  if (b.custom_conversion_id !== undefined && !app) {
     const c = state
       .map(s => (obj(s) && obj(s.data) ? s.data : undefined))
       .find(d => d !== undefined && d.custom_conversion_id === b.custom_conversion_id && Object.hasOwn(d, 'eligible'));
@@ -1412,6 +1518,34 @@ export function leadSafeError(e: unknown, plan?: CompiledRequest): unknown {
     numbers = plan ? phoneNumbersOf(plan.body) : new Set<string>();
   return numbers.size ? scrubSecretError(hinted, numbers) : hinted;
 }
+/** The read of an app ad group's custom conversion, after the app list read that names the app's platform ID. */
+export function tiktokSmartPlusAppFollowUps(
+  plan: CompiledRequest,
+  read: CompiledRequest,
+  data: unknown,
+): CompiledRequest[] {
+  const b = plan.body as JsonObject;
+  if (!tiktokSmartPlusAdgroupKind(plan) || !tiktokSmartPlusAppAdgroup(b) || b.custom_conversion_id === undefined)
+    return [];
+  if (read.path !== '/v1.3/app/list/') return [];
+  const row = (obj(data) && obj(data.data) && Array.isArray(data.data.apps) ? data.data.apps : []).find(
+    (a: JsonObject) => String(a?.app_id) === b.app_id,
+  ) as JsonObject | undefined;
+  if (!row || !/^[1-9][0-9]{0,31}$/.test(String(row.app_platform_id))) return [];
+  return [
+    {
+      ...read,
+      path: tiktokConversionGetPath,
+      action: 'tiktok_custom_conversion_get',
+      query: {
+        advertiser_id: plan.accountId,
+        custom_conversion_id: b.custom_conversion_id,
+        event_source_type: 'APP',
+        event_source_id: String(row.app_platform_id),
+      },
+    },
+  ];
+}
 /** Registers this family with the reviewed write lifecycle (src/reviewed-families.ts). */
 export const tiktokSmartPlusAdgroupFamily: ReviewedFamily = defineFamily({
   name: 'tiktok_smart_plus_adgroups',
@@ -1448,6 +1582,8 @@ export const tiktokSmartPlusAdgroupFamily: ReviewedFamily = defineFamily({
       }),
     ];
   },
+  // An app custom conversion is read with the app's platform ID, which only the app list read (before it) says (r25-tracking-gaps item 4).
+  followUps: (plan, read, data) => tiktokSmartPlusAppFollowUps(plan, read, data),
   impact: tiktokSmartPlusAdgroupImpact,
   // 40118 on multiple location selection or on choosing the TikTok account of a direct message group says what to ask TikTok (r25-m4b-smartlead).
   safeError: leadSafeError,
