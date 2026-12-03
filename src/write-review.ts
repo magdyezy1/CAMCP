@@ -12,6 +12,7 @@ import {
   refusedBeforeSending,
 } from './errors.js';
 import {writeImpact} from './write-impact.js';
+import {compactState, compactStateMeaning, shortImpact} from './compact-state.js';
 import {evidenceForm, executionEvidence, type EvidenceForm} from './contract-evidence.js';
 import {Registry} from './catalog.js';
 import {Compiler} from './compiler.js';
@@ -199,6 +200,9 @@ const auditedState = (plan: CompiledRequest, state: unknown): unknown => {
   const text = stable(state);
   return {state_bytes: text.length, state_sha256: sha256(text)};
 };
+/** The impact an answer shows: short for a request that touches no creative, unless the caller asked for evidence "full" (r25-compact-prepare). */
+const shortenImpact = (plan: CompiledRequest, impact: JsonObject | undefined, creativeGiven: boolean, form: EvidenceForm) =>
+  form === 'full' ? impact : shortImpact(plan, impact, creativeGiven);
 /** The request as a review shows and returns it: its provider's view (place-action links made safe), or itself. */
 const shownRequest = (plan: CompiledRequest): unknown => {
   const shown = reviewHooks(plan.gateway)?.shownRequest,
@@ -311,11 +315,18 @@ const reviewedRequest = (plan: CompiledRequest) => {
  * with nothing to say that a value was hidden. `redacted` lists the hidden values of both: the request's paths as they were
  * (from the root of the request) and the before-state's under a `before_state` root, so the reader can tell them apart.
  */
-const reviewedPrepare = (plan: CompiledRequest, state: unknown[]) => {
-  const request = redactCredentialShapesWithPaths(shownRequest(plan)),
-    before = redactCredentialShapesWithPaths({before_state: familyOf(plan)?.shownState?.(plan, state) ?? state}),
+const reviewedPrepare = (plan: CompiledRequest, state: unknown[], form: EvidenceForm) => {
+  const shown = familyOf(plan)?.shownState?.(plan, state) ?? state,
+    // r25-compact-prepare: the answer shows the compact view unless the caller asked for evidence "full"; the stored state is whole.
+    request = redactCredentialShapesWithPaths(shownRequest(plan)),
+    before = redactCredentialShapesWithPaths({before_state: form === 'full' ? shown : compactState(plan, shown)}),
     redacted = [...request.redacted, ...before.redacted];
-  return {request: request.value, before_state: before.value.before_state, ...(redacted.length ? {redacted} : {})};
+  return {
+    request: request.value,
+    before_state: before.value.before_state,
+    ...(form === 'ref' ? {before_state_form: compactStateMeaning} : {}),
+    ...(redacted.length ? {redacted} : {}),
+  };
 };
 
 /**
@@ -1187,15 +1198,10 @@ export class WriteReviewService {
     return new WriteReconciler(this.store, this.registry, this.transport, this.credentials, this.policy);
   }
   /**
-   * `evidenceDefault` is the evidence form of a caller that sent none: see ContractMemory. `origin` is who prepares:
-   * the person directly (a retained standalone record, WRT-08), a campaign plan's step, or a group's part.
+   * A caller that sends no `evidence` gets the compact form (r25-compact-prepare, lead decision (c) 2026-12-02), on every path. `origin` is
+   * who prepares: the person directly (a retained standalone record, WRT-08), a campaign plan's step, or a group's part.
    */
-  async call(
-    input: JsonObject,
-    actor: Actor,
-    evidenceDefault?: EvidenceForm,
-    origin: WriteOrigin = 'standalone',
-  ): Promise<unknown> {
+  async call(input: JsonObject, actor: Actor, origin: WriteOrigin = 'standalone'): Promise<unknown> {
     guardInput(input);
     for (const key of Object.keys(input))
       if (!Object.hasOwn(writeTool.inputSchema.properties, key))
@@ -1229,7 +1235,7 @@ export class WriteReviewService {
       fail('INVALID_ARGUMENT', 'destructive_confirmed is a boolean that execute takes.', {
         field: 'destructive_confirmed',
       });
-    const evidence = input.evidence === undefined ? (evidenceDefault ?? 'full') : evidenceForm(input.evidence);
+    const evidence = evidenceForm(input.evidence);
     const reviewing = actionHandler(this.reviewActions, input.action);
     if (reviewing) return reviewing({input, actor, evidence, origin});
     if (input.action !== 'execute' || typeof input.review_id !== 'string')
@@ -1595,7 +1601,7 @@ export class WriteReviewService {
       creativeGiven =
         input.creative_edit_confirmed === true ||
         (approvalPolicy.ask_mode === 'never' && !!familyOf(plan)?.creativeEditConfirmation?.(plan));
-    const creativeImpact = writeImpact(plan, state, creativeGiven, c.id);
+    const creativeImpact = shortenImpact(plan, writeImpact(plan, state, creativeGiven, c.id), creativeGiven, evidence);
     // A creative edit changes every ad that uses the creative: its provider names them, from a bounded read (WRT-05;
     // Snapchat's, whose impact lists the creatives and leaves the ads to this read).
     const affected =
@@ -1772,7 +1778,7 @@ export class WriteReviewService {
       review_id: reviewId,
       idempotency_key: reviewId,
       expires_at: new Date(expiresAt).toISOString(),
-      ...askAware(reviewedPrepare(plan, state), requirements.confirmed === true || acknowledgements.length > 0),
+      ...askAware(reviewedPrepare(plan, state, evidence),requirements.confirmed === true || acknowledgements.length > 0),
       contract_evidence: executionEvidence(plan, evidence),
       spend_policy: spendPolicy,
       state_hash: stateHash,
@@ -2194,7 +2200,12 @@ export class WriteReviewService {
       current = await this.currentState(actor, plan, review, input.review_id as string),
       expectedHash = reviewStateHash(expectedState, volatile),
       actualHash = reviewStateHash(current, volatile);
-    const creativeImpact = writeImpact(plan, current, review.creative_edit_confirmed === true, review.connection_id);
+    const creativeImpact = shortenImpact(
+      plan,
+      writeImpact(plan, current, review.creative_edit_confirmed === true, review.connection_id),
+      review.creative_edit_confirmed === true,
+      'ref',
+    );
     if (actualHash !== expectedHash) {
       // The provider's table drops from the diff what it drops from the hash (R2.5 M1), so `changed_fields` names exactly
       // what made the hashes differ. It is computed once: `material` and `recurring_paths` are built from it.

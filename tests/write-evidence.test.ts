@@ -6,7 +6,7 @@ import {NativeTransport} from '../src/transport.js';
 import {MirrorService} from '../src/service.js';
 import {providerContracts} from '../src/provider-contracts.js';
 import {gatewayOffered} from '../src/provider-offering.js';
-import {providerContractView, providerContractReference, ContractMemory} from '../src/contract-evidence.js';
+import {providerContractView, providerContractReference} from '../src/contract-evidence.js';
 import type {Actor, JsonObject} from '../src/types.js';
 import {assertRefused} from './helpers/assert-refused.js';
 import {offeredParkedGateways} from './helpers/parked-providers.js';
@@ -206,41 +206,37 @@ test('a campaign plan keeps a reference to the provider contract in each prepare
   }
 });
 
-// The owner, from live use: "Every step repeated about 6 KB of capability description. Send it once per session." (F-89)
-test('without an evidence choice, a caller receives each provider contract once, then a reference, until it expires', async () => {
+// r25-compact-prepare (lead decision (c), 2026-12-02): the compact form is the default for every caller, every time, with no first-time-whole memory.
+test('without an evidence choice every call receives the reference, the first time and every time, and "full" still returns the whole', async () => {
   const x = setup();
   try {
-    let now = Date.parse('2026-09-29T12:00:00Z');
-    x.service.contractMemory = new ContractMemory(12 * 3600000, () => now);
-    const token = x.store.createKey({...actor}),
-      caller = x.store.authenticate(token),
+    const caller = x.store.authenticate(x.store.createKey({...actor})),
       provider = async (who: Actor, extra: JsonObject = {}) =>
         (await x.service.call('amcp_write', {action: 'inspect', ...write, ...extra}, who)).data.contract_evidence
           .provider;
-    assert.ok((await provider(caller)).write_scope, 'first time: the whole contract');
-    const again = await provider(x.store.authenticate(token));
-    assert.deepEqual(again, providerContractReference('meta_native_action'), 'then a reference');
-    assert.ok((await provider(caller, {evidence: 'full'})).write_scope, 'an explicit choice still wins');
-    // Another credential is another session.
-    assert.ok((await provider(x.store.authenticate(x.store.createKey({...actor})))).write_scope);
-    // A prepare counts as well, and the memory lasts twelve hours.
+    for (const who of [caller, x.store.authenticate(x.store.createKey({...actor}))]) {
+      assert.deepEqual(await provider(who), providerContractReference('meta_native_action'));
+      assert.deepEqual(await provider(who), providerContractReference('meta_native_action'));
+    }
+    assert.ok((await provider(caller, {evidence: 'full'})).write_scope, 'an explicit choice still returns the whole');
     const prepared = await x.service.call('amcp_write', {action: 'prepare', ...write}, caller);
     assert.ok(prepared.data.contract_evidence.provider.full_contract);
-    now += 12 * 3600000 + 1;
-    assert.ok((await provider(caller)).write_scope, 'after twelve hours: the whole contract again');
+    assert.ok(prepared.data.contract_evidence.live_qualification, 'the live-qualification status line stays');
+    assert.equal(typeof prepared.data.before_state_form, 'string', 'the compact before_state says so');
+    const whole = await x.service.call('amcp_write', {action: 'prepare', ...write, evidence: 'full'}, caller);
+    assert.equal(whole.data.before_state_form, undefined);
+    assert.ok(bytes(prepared.data) < bytes(whole.data), 'the default answer is shorter than the full one');
   } finally {
     x.store.close();
   }
 });
 
-test('a refused request does not count as having delivered the contract', async () => {
+test('a refused request carries no contract at all', async () => {
   const x = setup();
   try {
-    const caller = x.store.authenticate(x.store.createKey({...actor}));
-    const refused = await x.service.call('amcp_write', {action: 'prepare', ...write, arguments: {}}, caller);
+    const refused = await x.service.call('amcp_write', {action: 'prepare', ...write, arguments: {}}, actor);
     assertRefused(refused, 'INVALID_ARGUMENT');
-    const first = await x.service.call('amcp_write', {action: 'inspect', ...write}, caller);
-    assert.ok(first.data.contract_evidence.provider.write_scope);
+    assert.equal(refused.data?.contract_evidence, undefined);
   } finally {
     x.store.close();
   }

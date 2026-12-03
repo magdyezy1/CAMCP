@@ -60,7 +60,7 @@ export function driveDownloadUrl(input: string): URL {
   const match = /^\/file\/d\/([A-Za-z0-9_-]+)(?:\/view|\/preview|\/edit)?\/?$/.exec(source.pathname);
   const id = match?.[1] ?? (/^\/(?:open|uc)$/.test(source.pathname) ? source.searchParams.get('id') : null);
   if (!id || !idPattern.test(id))
-    throw new MirrorError('INVALID_DRIVE_LINK', 'Link must identify one Drive file, not a folder or Google document.');
+    throw new MirrorError('INVALID_DRIVE_LINK', 'Link must identify one Drive file, not a folder or Google document. For a folder, connect Google Drive on the website and select it, then use amcp_media drive_folder: it lists the folder and returns the import call.');
   const url = new URL('https://drive.usercontent.google.com/download');
   url.searchParams.set('id', id);
   url.searchParams.set('export', 'download');
