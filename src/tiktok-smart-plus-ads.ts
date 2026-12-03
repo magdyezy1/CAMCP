@@ -1662,6 +1662,8 @@ export function tiktokSmartPlusAdProjection(row: unknown, kind?: AdKind): JsonOb
     // compared with the one sent whatever its type. The other tracking_info keys of a read are compared only when they were sent.
     if (obj(ac.tracking_info) && ac.tracking_info.tracking_pixel_id !== undefined)
       ac.tracking_info = {...ac.tracking_info, tracking_pixel_id: blank(ac.tracking_info.tracking_pixel_id) ?? '0'};
+    // TikTok's read drops catalog_creative_toggle: false (its default) after an update (observed live on 2026-12-03), so absent and false are one value.
+    if (ac.catalog_creative_toggle === false) delete ac.catalog_creative_toggle;
     out.ad_configuration = ac;
   }
   leadAdProjection(out, row);

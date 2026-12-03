@@ -11,7 +11,10 @@ import {
   tiktokAdPixelRead,
   tiktokHeldPixel,
   tiktokPixelGroupKind,
+  tiktokPixelEditable,
   tiktokPixelProbe,
+  tiktokPixelVerified,
+  tiktokPixelVerifiedNote,
   tiktokPixelProbeNote,
   tiktokPixelProbeObserved,
   tiktokQuotedId,
@@ -546,7 +549,7 @@ function pixelPrerequisites(
   const kind = tiktokPixelGroupKind(group);
   // A website ad whose ad group holds no pixel is the declared probe (r25-restate-first, item 4): it is judged by the pixel list alone, and
   // the review and the read-back say what it is. A website ad whose ad group holds a pixel (a CONVERT goal), or a catalog one, stays refused.
-  if (tiktokPixelProbe(group)) {
+  if (tiktokPixelEditable(group)) {
     collect(found, () => tiktokAdPixelListCheck(pixel, values));
     return;
   }
@@ -975,6 +978,11 @@ const probedPixel = (row: JsonObject, pixel: string, state: unknown[]): boolean 
 const tiktokSmartPlusAdUpdateSource = 'https://business-api.tiktok.com/portal/docs/update-an-upgraded-smart-ad/v1.3';
 /** Whether a setting is what the read holds: the same value, an ID in either spelling, the `null` entries TikTok pads a list with being no value. */
 const sameSetting = sameValue;
+/** Whether the pixel an edit names is the supported write of a click (Traffic) ad group that holds no pixel (verified live on 2026-12-03). */
+const verifiedPixel = (row: JsonObject, pixel: string, state: unknown[]): boolean => {
+  const {group} = groupRowOf(row, state);
+  return !!group && !restatedPixel(row, pixel, state) && tiktokPixelVerified(group);
+};
 export function tiktokSmartPlusAdUpdateImpact(plan: CompiledRequest, state: unknown[], override: boolean): JsonObject {
   const b = plan.body as JsonObject,
     row = adOf(plan, state) ?? {},
@@ -1127,7 +1135,9 @@ export function tiktokSmartPlusAdUpdateImpact(plan: CompiledRequest, state: unkn
               ? {restated_unchanged: true, meaning: tiktokRestatedPixelMeaning}
               : probedPixel(row, pixel, state)
                 ? {probe: true, meaning: tiktokPixelProbeNote}
-                : {}),
+                : verifiedPixel(row, pixel, state)
+                  ? {verified_live: '2026-12-03', meaning: tiktokPixelVerifiedNote}
+                  : {}),
           },
         }
       : {}),

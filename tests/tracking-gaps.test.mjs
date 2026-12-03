@@ -7,9 +7,10 @@ import {NativeTransport} from '../dist/src/transport.js';
 import {metaPrefix} from '../dist/src/meta-version.js';
 import {assertTiktokSmartPlusCampaign} from '../dist/src/tiktok-smart-plus-campaigns.js';
 import {
+  tiktokPixelEditable,
   tiktokPixelProbe,
+  tiktokPixelVerified,
   tiktokRefuseEditedPixel,
-  tiktokTrafficPixelProbe,
 } from '../dist/src/tiktok-smart-plus-pixels.js';
 import {
   assertTiktokSmartPlusAdgroup,
@@ -21,6 +22,7 @@ import {
   assertDeeplinks,
   assertCustomProductPages,
   tiktokSmartPlusAdFollowUps,
+  tiktokSmartPlusAdProjection,
 } from '../dist/src/tiktok-smart-plus-ads.js';
 import {tiktokPixelGroupKind} from '../dist/src/tiktok-smart-plus-pixels.js';
 import {resolveTiktokAttached} from '../dist/src/tiktok-attached.js';
@@ -813,17 +815,33 @@ test('check with tracking: true runs the read and does not pass while a gap or a
 });
 
 // ---------- item 3: a pixel AMCP cannot set is refused before sending ----------
-test('Smart+ pixel edit: a WEB_CONVERSIONS (CONVERT) website ad is never probed, a Traffic one follows the switch', () => {
-  const base = {promotion_type: 'WEBSITE'};
-  assert.equal(tiktokPixelProbe({...base, optimization_goal: 'CONVERT'}), false);
-  assert.equal(tiktokPixelProbe({...base, optimization_goal: 'CONVERT', pixel_id: '5'}), false);
-  assert.equal(
-    tiktokPixelProbe({...base, optimization_goal: 'CLICK', pixel_id: '5'}),
-    false,
-    'a group that holds a pixel is never a probe',
+test('Smart+ pixel edit: CONVERT and VALUE website ads are never sent; a CLICK ad is a supported write (verified live 2026-12-03); only a landing page view ad is probed', () => {
+  const base = {promotion_type: 'WEBSITE'},
+    kinds = g => [tiktokPixelEditable(g), tiktokPixelVerified(g), tiktokPixelProbe(g)];
+  // A WEB_CONVERSIONS ad's pixel is its ad group's (LV-20 (b) kept "0"): refused before sending, never probed, never supported.
+  for (const goal of ['CONVERT', 'VALUE']) {
+    assert.deepEqual(kinds({...base, optimization_goal: goal}), [false, false, false], goal);
+    assert.deepEqual(kinds({...base, optimization_goal: goal, pixel_id: '5'}), [false, false, false], goal);
+  }
+  // Traffic, click goal: TikTok kept the ad-level pixel live on 2026-12-03 (a test ad and three Traffic ads): a supported write, not a probe.
+  assert.deepEqual(kinds({...base, optimization_goal: 'CLICK'}), [true, true, false]);
+  // Landing page views are unproven: the declared probe stays for that goal only.
+  assert.deepEqual(kinds({...base, optimization_goal: 'TRAFFIC_LANDING_PAGE_VIEW'}), [true, false, true]);
+  // A group that holds a pixel, or a catalog group, takes neither.
+  assert.deepEqual(kinds({...base, optimization_goal: 'CLICK', pixel_id: '5'}), [false, false, false]);
+  assert.deepEqual(kinds({...base, optimization_goal: 'CLICK', catalog_id: '8'}), [false, false, false]);
+});
+test('Smart+ ad read-back: TikTok drops catalog_creative_toggle false after an update, so absent and false are one value', () => {
+  const sent = tiktokSmartPlusAdProjection({
+      ad_configuration: {catalog_creative_toggle: false, call_to_action_id: '7'},
+    }),
+    read = tiktokSmartPlusAdProjection({ad_configuration: {call_to_action_id: '7'}});
+  assert.deepEqual(sent, read);
+  assert.deepEqual(
+    tiktokSmartPlusAdProjection({ad_configuration: {catalog_creative_toggle: true}}).ad_configuration,
+    {catalog_creative_toggle: true},
+    'a true toggle is still compared',
   );
-  assert.equal(tiktokPixelProbe({...base, optimization_goal: 'CLICK'}), tiktokTrafficPixelProbe);
-  assert.equal(tiktokPixelProbe({...base, optimization_goal: 'CLICK', catalog_id: '8'}), false);
 });
 test('Smart+ pixel edit refusal is an api_limit with the Ads Manager path, and says the ad group pixel already tracks the ad', () => {
   const refusal = group => {
