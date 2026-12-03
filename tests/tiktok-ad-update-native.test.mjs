@@ -249,11 +249,19 @@ test('with patch_update: true a native edit may change only the ten fields TikTo
     for (const [name, creatives, restated] of [
       ['a landing page', [{ad_id: '400', landing_page_url: 'https://example.test/new'}], ['call_to_action']],
       ['a call to action', [{ad_id: '400', call_to_action: 'SHOP_NOW'}], ['landing_page_url']],
-      ['a field beside an allowed one', [{ad_id: '400', ad_name: 'A', display_name: 'Brand'}], ['call_to_action', 'landing_page_url']],
+      [
+        'a field beside an allowed one',
+        [{ad_id: '400', ad_name: 'A', display_name: 'Brand'}],
+        ['call_to_action', 'landing_page_url'],
+      ],
     ]) {
       const r = await f.prepare(native(creatives));
       assert.equal(r.success, true, name + ' ' + JSON.stringify(r.error ?? r.data).slice(0, 400));
-      assert.deepEqual(r.data.creative_impact.restated_unchanged, [{creative: 0, ad_id: '400', fields: restated}], name);
+      assert.deepEqual(
+        r.data.creative_impact.restated_unchanged,
+        [{creative: 0, ad_id: '400', fields: restated}],
+        name,
+      );
       assert.deepEqual(
         r.data.request.body.creatives[0],
         {...creatives[0], ...Object.fromEntries(restated.map(k => [k, f.ads[400][k]]))},

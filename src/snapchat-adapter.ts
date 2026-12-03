@@ -56,7 +56,12 @@ import {snapAdCreativePrerequisites, snapAdLeadFormFollowUps} from './snapchat-a
 import {assertSnapCreativeReferences} from './snapchat-lead-forms.js';
 import {snapchatAffectedAdsDisclosure} from './snapchat-affected-ad-pages.js';
 import {snapchatAccountStateReads, snapchatStateReads} from './snapchat-state-reads.js';
-import {snapchatOmittedMoney, snapchatUnchangedFields, snapchatWithoutUnchanged, snapchatWriteImpact} from './snapchat-write-impact.js';
+import {
+  snapchatOmittedMoney,
+  snapchatUnchangedFields,
+  snapchatWithoutUnchanged,
+  snapchatWriteImpact,
+} from './snapchat-write-impact.js';
 import {snapchatClone} from './snapchat-campaign-clone.js';
 import {snapchatActivationGates, snapchatActivationSteps} from './snapchat-recipe-activation.js';
 import {snapchatPreflight} from './snapchat-preflight.js';

@@ -117,7 +117,11 @@ function adUpdateIds(body: JsonObject, listed: unknown): unknown {
       throw new MirrorError(
         'INVALID_ARGUMENT',
         '{fields} are no creative fields of an ad in TikTok’s own shape of an ad update, which changes the ad’s creative only (its name, identity, media, text, call to action, landing page and tracking). AMCP restates the other creative fields the ad holds from its live read, and sends no other key. Nothing was sent.',
-        {field: offending[0], fields: offending, allowed: [...incrementalFields, ...tiktokCreativeFields.filter(k => !incrementalFields.includes(k))]},
+        {
+          field: offending[0],
+          fields: offending,
+          allowed: [...incrementalFields, ...tiktokCreativeFields.filter(k => !incrementalFields.includes(k))],
+        },
         400,
         false,
         {fields: offending.slice(0, 5).join(', ') + (offending.length > 5 ? ' …' : '')},
@@ -302,7 +306,11 @@ export function tiktokAdUpdateImpact(plan: CompiledRequest, state: unknown[]): J
       throw new MirrorError(
         'INVALID_ARGUMENT',
         'Ad {ad_id} holds fields that an ad update cannot restate ({fields}), and TikTok may overwrite a field a creative leaves out as null. Nothing was sent.',
-        {field: 'creatives[' + i + ']', ad_id: id, fields: unknown.map(k => (/^[a-z][a-z0-9_]{0,63}$/.test(k) ? k : 'a field'))},
+        {
+          field: 'creatives[' + i + ']',
+          ad_id: id,
+          fields: unknown.map(k => (/^[a-z][a-z0-9_]{0,63}$/.test(k) ? k : 'a field')),
+        },
         400,
         false,
         {ad_id: id!, fields: unknown.map(k => (/^[a-z][a-z0-9_]{0,63}$/.test(k) ? k : 'a field')).join(', ')},

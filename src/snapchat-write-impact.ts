@@ -59,7 +59,10 @@ function restateSnapchatReplacement(plan: CompiledRequest, state: unknown[]) {
   // What each creative keeps and what it changes, for the review: a field equal to the read is `unchanged`, whoever named it.
   return Object.fromEntries(
     filled.map((row, i) => {
-      const before = state.flatMap(s => (object(s) ? (s.creatives ?? []) : [])).map(r => r.creative).find(r => r?.id === rows[i]!.id);
+      const before = state
+        .flatMap(s => (object(s) ? (s.creatives ?? []) : []))
+        .map(r => r.creative)
+        .find(r => r?.id === rows[i]!.id);
       const keys = Object.keys(row);
       return [
         String(row.id),

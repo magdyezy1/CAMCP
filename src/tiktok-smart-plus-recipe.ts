@@ -267,7 +267,8 @@ const keyed = (step: JsonObject) =>
 export function tiktokBindToPlan(step: JsonObject, planId: string): JsonObject {
   if (
     !keyed(step) ||
-    (step.arguments.payload.request_id !== tiktokRequestIdPlaceholder && step.arguments.payload.request_id !== undefined)
+    (step.arguments.payload.request_id !== tiktokRequestIdPlaceholder &&
+      step.arguments.payload.request_id !== undefined)
   )
     return step;
   return {

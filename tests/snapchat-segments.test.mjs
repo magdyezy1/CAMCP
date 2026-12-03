@@ -379,7 +379,10 @@ test('an update that leaves out the description, the name or the retention resta
     const bare = await f.prepare('snapchat_audience_update', {segments: [{id: 'list1', description: 'New text'}]});
     assert.equal(bare.success, true, JSON.stringify(bare));
     assert.deepEqual(bare.data.creative_impact.segments[0].unchanged_from_read, ['name', 'retention_in_days']);
-    assert.equal(bare.data.creative_impact.segments[0].retention_before, bare.data.creative_impact.segments[0].retention_after);
+    assert.equal(
+      bare.data.creative_impact.segments[0].retention_before,
+      bare.data.creative_impact.segments[0].retention_after,
+    );
     const long = await f.prepare('snapchat_audience_update', {
       segments: [{id: 'list1', name: 'Renamed', description: 'Kept', retention_in_days: 181}],
     });

@@ -108,9 +108,10 @@ test('finding 4: a setting the read does not return is left out and named, never
   assert.match(refused[0].message, /does not return creative_auto_add_toggle/);
   assert.equal(unreadKeyViolation('x', '1').kind, 'fixable');
   // A key the caller sends is the caller's value, and is not left out.
-  assert.deepEqual(leftOut(restateConfiguration({call_to_action_id: '700'}, {creative_auto_add_toggle: true}, ctx).config), [
-    'creative_auto_enhancement_strategy_list',
-  ]);
+  assert.deepEqual(
+    leftOut(restateConfiguration({call_to_action_id: '700'}, {creative_auto_add_toggle: true}, ctx).config),
+    ['creative_auto_enhancement_strategy_list'],
+  );
 });
 
 test('a setting the read returns and the update page does not list is never sent and never blocks the edit while TikTok keeps what an update leaves out; every empty one is let go', () => {
@@ -119,7 +120,10 @@ test('a setting the read returns and the update page does not list is never sent
   current.tracking_info.some_other = 'x';
   const kept = restateConfiguration(current, {}, ctx);
   // A top-level key is kept raw in `unsent`; a sub-key of tracking_info blocks until the live proof covers keys inside that block (review S3-3).
-  assert.deepEqual(kept.violations.map(v => v.field), ['ad_configuration.tracking_info.some_other']);
+  assert.deepEqual(
+    kept.violations.map(v => v.field),
+    ['ad_configuration.tracking_info.some_other'],
+  );
   assert.deepEqual(kept.unsent, {auto_add_rule: rule});
   assert.equal(Object.hasOwn(kept.config, 'auto_add_rule'), false);
   assert.equal(Object.hasOwn(kept.config.tracking_info, 'some_other'), false);
@@ -139,24 +143,39 @@ test('a setting the read returns and the update page does not list is never sent
   assert.equal(Object.hasOwn(made, 'auto_add_rule'), false);
   assert.equal(Object.hasOwn(made.tracking_info, 'some_other'), false);
   // dark_post_status is valid only for an ad built from uploads: an ad of posts never has it sent, and an ad of uploads keeps its OFF.
-  assert.equal(Object.hasOwn(restateConfiguration({dark_post_status: 'OFF'}, {}, ctx).config, 'dark_post_status'), false);
-  assert.equal(restateConfiguration({dark_post_status: 'OFF'}, {}, {...ctx, push: true}).config.dark_post_status, 'OFF');
+  assert.equal(
+    Object.hasOwn(restateConfiguration({dark_post_status: 'OFF'}, {}, ctx).config, 'dark_post_status'),
+    false,
+  );
+  assert.equal(
+    restateConfiguration({dark_post_status: 'OFF'}, {}, {...ctx, push: true}).config.dark_post_status,
+    'OFF',
+  );
 });
 
 test('the shape of an edit takes every listed key and mode, nothing is required, and a body copied from a read passes', () => {
   assert.deepEqual(configurationShape({}), []);
   // (The null padding of a UI-made ad's list is dropped by the restate, which is what the shape sees; a caller's own list holds no null.)
   assert.deepEqual(configurationShape({...read(), creative_auto_enhancement_strategy_list: ['VIDEO_QUALITY']}), []);
-  for (const mode of ['UNSET', 'NON_CATALOG', 'CATALOG']) assert.deepEqual(configurationShape({product_info_enabled: mode}), []);
+  for (const mode of ['UNSET', 'NON_CATALOG', 'CATALOG'])
+    assert.deepEqual(configurationShape({product_info_enabled: mode}), []);
   const fields = ac => configurationShape(ac).map(v => v.field);
   assert.deepEqual(fields({product_info_enabled: 'ON'}), ['ad_configuration.product_info_enabled']);
   assert.deepEqual(fields({surprise: 1}), ['ad_configuration.surprise']);
   assert.deepEqual(fields({tracking_info: {surprise: 1}}), ['ad_configuration.tracking_info.surprise']);
   // The limits of product_info are the page's: 1 title of 40 characters, 10 images, 15 selling points of 25 characters, no emoji.
-  assert.deepEqual(fields({product_info: {product_titles: ['a', 'b']}}), ['ad_configuration.product_info.product_titles']);
-  assert.deepEqual(fields({product_info: {product_titles: ['x'.repeat(41)]}}), ['ad_configuration.product_info.product_titles']);
-  assert.deepEqual(fields({product_info: {selling_points: ['x'.repeat(26)]}}), ['ad_configuration.product_info.selling_points']);
-  assert.deepEqual(fields({product_info: {selling_points: ['Fast 🚚']}}), ['ad_configuration.product_info.selling_points']);
+  assert.deepEqual(fields({product_info: {product_titles: ['a', 'b']}}), [
+    'ad_configuration.product_info.product_titles',
+  ]);
+  assert.deepEqual(fields({product_info: {product_titles: ['x'.repeat(41)]}}), [
+    'ad_configuration.product_info.product_titles',
+  ]);
+  assert.deepEqual(fields({product_info: {selling_points: ['x'.repeat(26)]}}), [
+    'ad_configuration.product_info.selling_points',
+  ]);
+  assert.deepEqual(fields({product_info: {selling_points: ['Fast 🚚']}}), [
+    'ad_configuration.product_info.selling_points',
+  ]);
   assert.deepEqual(fields({product_info: {product_image_list: Array.from({length: 11}, () => ({web_uri: 'i'}))}}), [
     'ad_configuration.product_info.product_image_list',
   ]);
@@ -194,11 +213,16 @@ test('a pixel on an ad with product information on is prepared, sent with the wh
       assert.equal(Object.hasOwn(sent, 'creative_auto_add_toggle'), false);
       assert.equal(Object.hasOwn(sent, 'creative_auto_enhancement_strategy_list'), false);
       const impact = p.data.creative_impact;
-      assert.deepEqual(impact.not_returned_by_read, ['creative_auto_add_toggle', 'creative_auto_enhancement_strategy_list']);
+      assert.deepEqual(impact.not_returned_by_read, [
+        'creative_auto_add_toggle',
+        'creative_auto_enhancement_strategy_list',
+      ]);
       for (const key of ['product_info_enabled', 'product_set_id', 'product_info', 'utm_params', 'call_to_action_id'])
         assert.equal(impact.changes.ad_configuration[key].unchanged, true, key);
       assert.equal(impact.changes.ad_configuration.tracking_info.unchanged, undefined, 'the pixel is the change');
-      assert.ok(impact.restated_unchanged.includes('product_info') && !impact.restated_unchanged.includes('tracking_info'));
+      assert.ok(
+        impact.restated_unchanged.includes('product_info') && !impact.restated_unchanged.includes('tracking_info'),
+      );
       assert.match(impact.restated_meaning, /at the values its live read returned/);
       assert.equal(f.writes.length, 0, 'preparing sends nothing');
       const x = await f.execute(p.data.review_id);
@@ -208,7 +232,13 @@ test('a pixel on an ad with product information on is prepared, sent with the wh
       assert.deepEqual(f.writes[0].ad_configuration, sent);
       // And the ad keeps every setting it had, under replacement as under merge.
       const after = f.ads[5100].ad_configuration;
-      for (const key of ['product_info_enabled', 'product_set_id', 'product_specific_type', 'product_info', 'utm_params'])
+      for (const key of [
+        'product_info_enabled',
+        'product_set_id',
+        'product_specific_type',
+        'product_info',
+        'utm_params',
+      ])
         assert.deepEqual(after[key], before[key], update + ' / ' + key);
       assert.equal(after.tracking_info.tracking_pixel_id, '7001');
       const v = await f.verify(p.data.review_id);
@@ -223,7 +253,11 @@ test('a value the caller names wins and is shown as changed; the rest is restate
   const f = editsFixture();
   try {
     noir(f);
-    const own = {product_titles: ['Noir Cinema 2'], selling_points: ['Free shipping'], product_image_list: [{web_uri: 'img-1'}]};
+    const own = {
+      product_titles: ['Noir Cinema 2'],
+      selling_points: ['Free shipping'],
+      product_image_list: [{web_uri: 'img-1'}],
+    };
     const p = await f.prepared({
       smart_plus_ad_id: '5100',
       ad_configuration: {product_info: own, tracking_info: {tracking_pixel_id: '7001'}},
@@ -248,7 +282,10 @@ test('an ad whose read holds auto_add_rule (on no page of the update) is edited 
     const p = await f.prepared(pixelOnly);
     assert.equal(Object.hasOwn(p.data.request.body.ad_configuration, 'auto_add_rule'), false, 'never sent');
     assert.deepEqual(p.data.creative_impact.not_sent, {auto_add_rule: rule});
-    assert.match(p.data.creative_impact.not_sent_meaning, /TikTok keeps keys an update leaves out \(incremental update, https:\/\/business-api\.tiktok\.com\/portal\/docs\/update-an-upgraded-smart-ad\/v1\.3, read 2026-12-03\)/);
+    assert.match(
+      p.data.creative_impact.not_sent_meaning,
+      /TikTok keeps keys an update leaves out \(incremental update, https:\/\/business-api\.tiktok\.com\/portal\/docs\/update-an-upgraded-smart-ad\/v1\.3, read 2026-12-03\)/,
+    );
     assert.equal((await f.execute(p.data.review_id)).success, true);
     assert.equal(Object.hasOwn(f.writes[0].ad_configuration, 'auto_add_rule'), false);
     // Verified on a TikTok that merges (the fixture default), and a mismatch that names the key on one that replaces (review: restore the positive check).
@@ -269,7 +306,10 @@ test('an ad whose read holds auto_add_rule (on no page of the update) is edited 
       assert.equal((await replaced.execute(m.data.review_id)).success, true);
       const v = await replaced.verify(m.data.review_id);
       assert.notEqual(v.data.status, 'verified');
-      assert.ok(v.data.checks[0].changed_fields.some(c => c.includes('auto_add_rule')), JSON.stringify(v.data.checks[0].changed_fields));
+      assert.ok(
+        v.data.checks[0].changed_fields.some(c => c.includes('auto_add_rule')),
+        JSON.stringify(v.data.checks[0].changed_fields),
+      );
     } finally {
       replaced.store.close();
     }
@@ -277,7 +317,10 @@ test('an ad whose read holds auto_add_rule (on no page of the update) is edited 
     f.ads[5100].ad_configuration.auto_add_rule = {aigc_auto_add_toggle: 'ENABLE_AUTO_ADD'};
     const v = await f.verify(p.data.review_id);
     assert.notEqual(v.data.status, 'verified', JSON.stringify(v).slice(0, 400));
-    assert.ok(v.data.checks[0].changed_fields.some(c => c.includes('auto_add_rule')), JSON.stringify(v.data.checks[0].changed_fields));
+    assert.ok(
+      v.data.checks[0].changed_fields.some(c => c.includes('auto_add_rule')),
+      JSON.stringify(v.data.checks[0].changed_fields),
+    );
     // A caller who sends the undocumented key is refused, naming it.
     const g = editsFixture();
     try {
@@ -386,9 +429,18 @@ test('a plan step of a Smart+ create that names no request_id gets the plan’s 
     assert.match(bound.arguments.payload.request_id, keyShape);
     assert.ok(BigInt(bound.arguments.payload.request_id) <= 9223372036854775807n);
     // Again for the same plan and step: the same key; for another plan or step: another.
-    assert.equal(tiktokBindToPlan(step(action, {name: 'x'}), 'plan-1').arguments.payload.request_id, bound.arguments.payload.request_id);
-    assert.notEqual(tiktokBindToPlan(step(action, {name: 'x'}), 'plan-2').arguments.payload.request_id, bound.arguments.payload.request_id);
-    assert.notEqual(tiktokBindToPlan(step(action, {name: 'x'}, 'other'), 'plan-1').arguments.payload.request_id, bound.arguments.payload.request_id);
+    assert.equal(
+      tiktokBindToPlan(step(action, {name: 'x'}), 'plan-1').arguments.payload.request_id,
+      bound.arguments.payload.request_id,
+    );
+    assert.notEqual(
+      tiktokBindToPlan(step(action, {name: 'x'}), 'plan-2').arguments.payload.request_id,
+      bound.arguments.payload.request_id,
+    );
+    assert.notEqual(
+      tiktokBindToPlan(step(action, {name: 'x'}, 'other'), 'plan-1').arguments.payload.request_id,
+      bound.arguments.payload.request_id,
+    );
     // The step's other keys stay, and the caller's own step is not changed.
     assert.equal(bound.arguments.payload.name, 'x');
     const own = step(action, {name: 'x', request_id: '123'});

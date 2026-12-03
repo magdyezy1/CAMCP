@@ -145,7 +145,8 @@ const notReplacedByPut = new Set([
   // list of attributes a request sets, so it is the server's own version counter and a PUT need not carry it.
   'pacing_properties_version',
 ]);
-export const metadata = (field: string) => notReplacedByPut.has(field) || isReviewVolatile(snapchatReviewVolatile, field);
+export const metadata = (field: string) =>
+  notReplacedByPut.has(field) || isReviewVolatile(snapchatReviewVolatile, field);
 const fail: StateFlaggedRefusal = familyStateErrors('INVALID_SNAPCHAT_UPDATE', 'SNAPCHAT_UPDATE_STATE_UNVERIFIED');
 const fields = (k: Kind) =>
   k.collection === 'ads' ? [...adIdentity, ...adMutable] : [...squadIdentity, ...squadMutable];
@@ -308,7 +309,9 @@ export function assertSnapUpdate(p: CompiledRequest) {
         (row.type !== undefined && typeof row.type !== 'string') ||
         (k.collection === 'ads' && row.creative_id !== undefined && !isId(row.creative_id))
       )
-        fail('Name the exact parent, keep the immutable type and a valid creative; every other field is restated from the live read.');
+        fail(
+          'Name the exact parent, keep the immutable type and a valid creative; every other field is restated from the live read.',
+        );
       // A request the review has filled (`readRestated`) holds read values that are not typed again here (a squad that reads no lifetime budget reads null,
       // a bid of 0): what the caller named was judged at prepare, before the fill, and the stored body cannot change after it.
       if (!p.readRestated)
@@ -624,7 +627,9 @@ function restatedPut(p: CompiledRequest, k: Kind, state: JsonObject): JsonObject
     ...(p.body as JsonObject),
     [k.collection]: changes(p, k).map(row => {
       const old = Object.hasOwn(state.targets, row.id) ? state.targets[row.id] : undefined;
-      return object(old) ? {...Object.fromEntries(Object.entries(old).filter(([key]) => !Object.hasOwn(row, key))), ...row} : row;
+      return object(old)
+        ? {...Object.fromEntries(Object.entries(old).filter(([key]) => !Object.hasOwn(row, key))), ...row}
+        : row;
     }),
   };
 }

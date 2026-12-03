@@ -145,7 +145,10 @@ test('Snapchat creative PUT reviews impact, preserves exact account scope, execu
     });
     assert.equal(sparse.success, true, JSON.stringify(sparse));
     const shown = sparse.data.creative_impact.fields.creative1;
-    assert.ok(shown.unchanged.includes('shareable') && shown.unchanged.includes('top_snap_media_id'), JSON.stringify(shown));
+    assert.ok(
+      shown.unchanged.includes('shareable') && shown.unchanged.includes('top_snap_media_id'),
+      JSON.stringify(shown),
+    );
     assert.deepEqual(shown.changed.sort(), ['headline', 'name']);
     assert.equal(mutations, 0);
     const nested = await prepare({...row, web_view_properties: {url: 'https://example.test/changed'}});

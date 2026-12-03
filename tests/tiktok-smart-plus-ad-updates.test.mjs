@@ -670,7 +670,10 @@ test('a value of product_info_enabled that is no mode is refused with the modes 
       );
     // CATALOG on an edit stays refused (review S1-1): it needs a catalog ad group, which this contract does not create. An ad that already reads
     // CATALOG restates it (tests/tiktok-smart-plus-tracking.test.mjs).
-    const catalog = await f.prepare({smart_plus_ad_id: '5100', ad_configuration: config({product_info_enabled: 'CATALOG'})});
+    const catalog = await f.prepare({
+      smart_plus_ad_id: '5100',
+      ad_configuration: config({product_info_enabled: 'CATALOG'}),
+    });
     assertRefused(catalog, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
     assert.equal(catalog.error.details.field, 'ad_configuration.product_info_enabled');
   } finally {

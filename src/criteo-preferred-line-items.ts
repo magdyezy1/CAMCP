@@ -571,9 +571,7 @@ export function criteoPreferredPolicyAmounts(plan: CompiledRequest, before: unkn
     creating: kind === 'create',
     amounts: [{path, key: 'budget', amount: budget}],
     old:
-      kind === 'update'
-        ? [{path, key: 'budget', amount: typeof line?.budget === 'number' ? line.budget : budget}]
-        : [],
+      kind === 'update' ? [{path, key: 'budget', amount: typeof line?.budget === 'number' ? line.budget : budget}] : [],
   };
 }
 export function criteoPreferredOutcome(p: CompiledRequest, r: TransportResult): boolean {

@@ -561,7 +561,9 @@ function configurationPrerequisites(
       Array.isArray(current.creative_auto_enhancement_strategy_list) &&
       current.creative_auto_enhancement_strategy_list.includes('TRANSLATE_AND_DUB'),
     wants = (
-      Array.isArray(config.creative_auto_enhancement_strategy_list) ? config.creative_auto_enhancement_strategy_list : []
+      Array.isArray(config.creative_auto_enhancement_strategy_list)
+        ? config.creative_auto_enhancement_strategy_list
+        : []
     ).includes('TRANSLATE_AND_DUB');
   if (Array.isArray(current.creative_auto_enhancement_strategy_list) && had !== wants)
     collect(found, () =>
@@ -629,11 +631,17 @@ function mergedConfiguration(
  * (theme A). The review and the execute that repeats it compute it from the same body and the same read, so a stored plan, which already holds it,
  * restates to itself.
  */
-function wholeConfiguration(plan: CompiledRequest, state: unknown[]): {config: JsonObject; violations: Violation[]} | undefined {
+function wholeConfiguration(
+  plan: CompiledRequest,
+  state: unknown[],
+): {config: JsonObject; violations: Violation[]} | undefined {
   const b = plan.body as JsonObject,
     row = adOf(plan, state);
   if (!obj(b.ad_configuration) || !row || !obj(row.ad_configuration)) return undefined;
-  return restateConfiguration(row.ad_configuration, b.ad_configuration, {ad: b.smart_plus_ad_id, push: creativesOf(row) === 'push'});
+  return restateConfiguration(row.ad_configuration, b.ad_configuration, {
+    ad: b.smart_plus_ad_id,
+    push: creativesOf(row) === 'push',
+  });
 }
 /**
  * At prepare, the request becomes the one that is sent: the caller's `ad_configuration` plus the ad's other settings at their read values
@@ -1086,7 +1094,10 @@ export function tiktokSmartPlusAdUpdateVerification(plan: CompiledRequest, befor
   Object.assign(expected, tiktokSmartPlusAdProjection(source, kind));
   // Settings the update page does not list are never sent and must read back as they were: a change is a mismatch that names the key.
   if (obj(b.ad_configuration) && obj(row.ad_configuration)) {
-    const unsent = restateConfiguration(row.ad_configuration, b.ad_configuration, {ad: id, push: kind === 'push'}).unsent,
+    const unsent = restateConfiguration(row.ad_configuration, b.ad_configuration, {
+        ad: id,
+        push: kind === 'push',
+      }).unsent,
       ac: JsonObject = obj(expected.ad_configuration) ? {...expected.ad_configuration} : {};
     for (const [key, value] of Object.entries(unsent)) ac[key] = value;
     if (Object.keys(unsent).length) expected.ad_configuration = ac;

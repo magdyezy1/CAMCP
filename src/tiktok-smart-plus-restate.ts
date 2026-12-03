@@ -176,7 +176,10 @@ export function checkConfigurationEdit(ac: unknown, found: Violation[], shape: E
   if (shape.restated) {
     if (obj(ac.tracking_info))
       for (const k of Object.keys(ac.tracking_info).filter(k => !documentedTrackingKeys.includes(k)))
-        found.push({field: p + 'tracking_info.' + k, message: '"tracking_info.' + keyName(k) + '" is not a key of tracking_info.'});
+        found.push({
+          field: p + 'tracking_info.' + k,
+          message: '"tracking_info.' + keyName(k) + '" is not a key of tracking_info.',
+        });
     return;
   }
   rule(
@@ -196,8 +199,7 @@ export function checkConfigurationEdit(ac: unknown, found: Violation[], shape: E
     found,
     p + 'creative_auto_enhancement_strategy_list',
     'Set creative_auto_enhancement_strategy_list to a list, possibly empty, of ' + enhancements.join(', ') + '.',
-    e === undefined ||
-      (Array.isArray(e) && e.every(v => enhancements.includes(v)) && new Set(e).size === e.length),
+    e === undefined || (Array.isArray(e) && e.every(v => enhancements.includes(v)) && new Set(e).size === e.length),
   );
   rule(
     found,
@@ -260,13 +262,14 @@ export function checkConfigurationEdit(ac: unknown, found: Violation[], shape: E
   );
   if (ac.tracking_info !== undefined) {
     const t = ac.tracking_info;
-    if (!obj(t))
-      return void found.push({field: p + 'tracking_info', message: 'tracking_info must be an object.'});
+    if (!obj(t)) return void found.push({field: p + 'tracking_info', message: 'tracking_info must be an object.'});
     for (const k of Object.keys(t).filter(k => !documentedTrackingKeys.includes(k)))
       found.push({
         field: p + 'tracking_info.' + k,
         message:
-          '"tracking_info.' + keyName(k) + '" is not a key of tracking_info on TikTok’s page for the update (read 2026-12-03).',
+          '"tracking_info.' +
+          keyName(k) +
+          '" is not a key of tracking_info on TikTok’s page for the update (read 2026-12-03).',
       });
     rule(
       found,
@@ -322,7 +325,8 @@ export function restateConfiguration(
       kind: 'impossible',
       alternatives: unreadableAlternatives,
     });
-  const unlisted = 'and TikTok’s page for the update lists no such setting (read 2026-12-03), so AMCP cannot send it back,';
+  const unlisted =
+    'and TikTok’s page for the update lists no such setting (read 2026-12-03), so AMCP cannot send it back,';
   // A key the page does not list: not sent (and no block) while TikTok keeps what an update leaves out, else a violation naming it.
   // The key is kept raw (the read-back looks it up as it is); only a message names it through `keyName`.
   const notListed = (key: string, value: unknown) => {
@@ -363,10 +367,7 @@ export function restateConfiguration(
           if (!notSet(value[k])) cannot('product_info.' + keyName(k), unlisted);
         const images = value.product_image_list;
         if (Array.isArray(images) && images.some(i => !obj(i) || Object.keys(i).some(k => k !== 'web_uri')))
-          cannot(
-            'product_info.product_image_list',
-            'with image fields beyond the web_uri the update takes,',
-          );
+          cannot('product_info.product_image_list', 'with image fields beyond the web_uri the update takes,');
       }
       // A caller's product_info is merged over the read's sub-keys: the update replaces the block in full, so AMCP sends the whole of it, and a
       // sub-key is cleared only by naming it empty.
@@ -435,7 +436,12 @@ export function changedKeyViolations(current: JsonObject, config: JsonObject): V
           why +
           ' TikTok’s page for the update lists it, but AMCP qualifies no change of it: it is sent back unchanged, or the edit leaves it out.',
         kind: 'impossible',
-        alternatives: [{kind: 'not_qualified', text: 'Not qualified yet: change it in TikTok Ads Manager, or edit what AMCP qualifies.'}],
+        alternatives: [
+          {
+            kind: 'not_qualified',
+            text: 'Not qualified yet: change it in TikTok Ads Manager, or edit what AMCP qualifies.',
+          },
+        ],
       });
   const free = [
     'call_to_action_id',
@@ -450,7 +456,8 @@ export function changedKeyViolations(current: JsonObject, config: JsonObject): V
     // An empty value for a key the read omits is a change too (it could clear a setting the read did not show): judged like any other.
     if (sameValue(current[key], value)) continue;
     if (key === 'product_info_enabled') {
-      if (!['UNSET', 'NON_CATALOG'].includes(value as string)) refuse(key, 'cannot be set to ' + String(value) + ': the catalog version needs a catalog ad group.');
+      if (!['UNSET', 'NON_CATALOG'].includes(value as string))
+        refuse(key, 'cannot be set to ' + String(value) + ': the catalog version needs a catalog ad group.');
     } else if (key === 'product_specific_type') {
       if (value !== 'UNSET') refuse(key, 'can only be UNSET without a catalog.');
     } else if (key === 'catalog_creative_toggle') {

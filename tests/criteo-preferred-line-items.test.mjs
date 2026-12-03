@@ -368,7 +368,9 @@ test('a PUT that names only what it changes is restated from the read: the reque
   try {
     await f.discover('campaign', '458');
     await f.discover('line', '7001');
-    const p = ok(await f.update('7001', {name: 'Homepage takeover v3', startDate: '2030-08-01', endDate: '2030-08-31'}));
+    const p = ok(
+      await f.update('7001', {name: 'Homepage takeover v3', startDate: '2030-08-01', endDate: '2030-08-31'}),
+    );
     // The review shows the request that is sent: the name as changed, the budget, pacing, capping, creative, page and status as the read holds them.
     assert.deepEqual(p.data.request.body.data.attributes, {
       name: 'Homepage takeover v3',

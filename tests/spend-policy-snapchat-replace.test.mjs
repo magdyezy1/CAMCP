@@ -53,7 +53,11 @@ const patch = ops => ({
   path: '/v1/adaccounts/123/campaigns/c1',
   body: ops,
 });
-const campaign = (id, caps = {daily_budget_micro: 100000000, lifetime_spend_cap_micro: 100000000}, status = 'ACTIVE') => ({
+const campaign = (
+  id,
+  caps = {daily_budget_micro: 100000000, lifetime_spend_cap_micro: 100000000},
+  status = 'ACTIVE',
+) => ({
   id,
   ad_account_id: '123',
   name: 'A',
@@ -180,16 +184,16 @@ test('with no cap to judge the policy passes it, and the spending confirmation s
   // the request now holds them unchanged, so a rename asks for nothing and under allow_activation false it activates nothing. A request that has not been
   // through the hook still asks, for the caps it would reset.
   assert.equal(spendConfirmationError(rename, held), undefined);
-  assert.equal(
-    spendConfirmationError(put([{id: 'c1', name: 'Renamed'}]), held)?.code,
-    'SPEND_CONFIRMATION_REQUIRED',
-  );
+  assert.equal(spendConfirmationError(put([{id: 'c1', name: 'Renamed'}]), held)?.code, 'SPEND_CONFIRMATION_REQUIRED');
   // An ACTIVE campaign renamed under allow_activation false is not an activation; a real activation of a paused one still is.
   withPolicy({enforcement: 'block', allow_activation: false}, s => {
     checkSpendPolicy(s, actor, rename, held);
-    assert.throws(() => checkSpendPolicy(s, actor, put([{id: 'c1', status: 'ACTIVE'}]), state(campaign('c1', {}, 'PAUSED'))), {
-      code: 'POLICY_ACTIVATION_FORBIDDEN',
-    });
+    assert.throws(
+      () => checkSpendPolicy(s, actor, put([{id: 'c1', status: 'ACTIVE'}]), state(campaign('c1', {}, 'PAUSED'))),
+      {
+        code: 'POLICY_ACTIVATION_FORBIDDEN',
+      },
+    );
   });
   // Without a state (a plan's approval, an inspect) nothing says what the PUT would reset: it asks as it always did. (A plan of its own: the review's impact
   // hook puts a campaign's caps back into the body it is given, r25-restate-verbatim, and `rename` has been through it.)

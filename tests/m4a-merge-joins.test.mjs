@@ -773,7 +773,10 @@ test('join 1: the composed impact hook gives classic’s listing for an earlier-
   assert.equal(listed.may_affect_serving, undefined);
   assert.deepEqual(
     listed,
-    tiktokAdUpdateImpact(plan('/v1.3/ad/update/', {ad_ids: ['10'], creatives: [{ad_id: '10', ad_name: 'renamed'}]}), adRow),
+    tiktokAdUpdateImpact(
+      plan('/v1.3/ad/update/', {ad_ids: ['10'], creatives: [{ad_id: '10', ad_name: 'renamed'}]}),
+      adRow,
+    ),
   );
   // (2) an ENABLE standard ad group, and an ENABLE ad, under parents read ENABLE disclose that they serve at once.
   for (const [what, p, state] of [

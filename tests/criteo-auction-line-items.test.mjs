@@ -445,14 +445,27 @@ test('an update that names only what it changes is restated from the read: the P
     // Only the name: every other writable field, and the status, come from the live read (the fixture resets whatever a PUT leaves out).
     const p = ok(await f.update('789', {name: 'Renamed line'}));
     const impact = p.data.creative_impact;
-    assert.ok(impact.unchanged.includes('budget') && impact.unchanged.includes('flightSchedule'), String(impact.unchanged));
+    assert.ok(
+      impact.unchanged.includes('budget') && impact.unchanged.includes('flightSchedule'),
+      String(impact.unchanged),
+    );
     assert.ok(!impact.unchanged.includes('name'));
     assert.equal(p.data.request.body.data.attributes.budget, 200);
     assert.equal(p.data.request.body.data.attributes.status, 'paused');
     ok(await f.execute(p, {spend_change_confirmed: true}));
     const after = f.lines.get('789').attributes;
     assert.equal(after.name, 'Renamed line');
-    for (const k of ['budget', 'monthlyPacing', 'dailyPacing', 'bidStrategy', 'optimizationStrategy', 'targetBid', 'maxBid', 'startDate', 'endDate'])
+    for (const k of [
+      'budget',
+      'monthlyPacing',
+      'dailyPacing',
+      'bidStrategy',
+      'optimizationStrategy',
+      'targetBid',
+      'maxBid',
+      'startDate',
+      'endDate',
+    ])
       assert.deepEqual(after[k], before[k], k + ' is what it was');
     assert.equal(ok(await f.verify(p)).data.status, 'verified');
     // A line item that holds a setting this contract does not know still refuses (fail closed), as before.

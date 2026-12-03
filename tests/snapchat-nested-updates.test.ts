@@ -1264,7 +1264,9 @@ test('a PUT of an ad squad carries placement_v2 unchanged, and no PATCH changes 
     assert.deepEqual(r.data.creative_impact.changes.squad1.unchanged.placement_v2, dropped);
     assert.deepEqual(Object.keys(r.data.creative_impact.changes.squad1.changed), ['name']);
     // Even a PUT that names only the squad and one field is whole: every other field of the read is restated.
-    const bare = await omitted.prepare(omitted.args('snapchat_adsquad_replace', {adsquads: [{id: 'squad1', name: 'Only a name'}]}));
+    const bare = await omitted.prepare(
+      omitted.args('snapchat_adsquad_replace', {adsquads: [{id: 'squad1', name: 'Only a name'}]}),
+    );
     assert.equal(bare.success, true, JSON.stringify(bare));
     assert.deepEqual(Object.keys(bare.data.creative_impact.changes.squad1.changed), ['name']);
     assert.deepEqual(bare.data.creative_impact.changes.squad1.unchanged.placement_v2, dropped);
