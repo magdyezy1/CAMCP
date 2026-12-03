@@ -26,8 +26,13 @@ import {
 } from '../dist/src/tiktok-smart-plus-ads.js';
 import {tiktokPixelGroupKind} from '../dist/src/tiktok-smart-plus-pixels.js';
 import {resolveTiktokAttached} from '../dist/src/tiktok-attached.js';
+import {
+  tiktokSmartPlusAdgroupUpdateCampaignRead,
+  tiktokSmartPlusAdgroupUpdatePrerequisites,
+} from '../dist/src/tiktok-smart-plus-adgroup-updates.js';
 import {trackingGapsUnavailable} from '../dist/src/measurement-tracking-gaps.js';
 import {assertRefused} from './helpers/assert-refused.mjs';
+import {linkedinVersion} from '../dist/src/linkedin-version.js';
 
 // r25-tracking-gaps: the read-only tracking_gaps action, per provider, against synthetic transports that serve only the account's list
 // routes. Every provider fixture follows the field names the provider's own documentation or vendored contract gives (src/tracking-gaps-*.ts).
@@ -109,9 +114,9 @@ function tiktok(t, o = {}) {
   });
   return f;
 }
-// The owner's Noir cinema review (finding 5): a website ad whose ad group carries the pixel shows "0" on the ad by design and is tracked; a
+// A reviewed account's finding 5: a website ad whose ad group carries the pixel shows "0" on the ad by design and is tracked; a
 // Traffic ad whose ad group and ad hold none is the real gap.
-const noirGroups = [
+const gapGroups = [
   {
     adgroup_id: '11',
     adgroup_name: 'Web',
@@ -146,7 +151,7 @@ const noirGroups = [
     optimization_goal: 'REACH',
   },
 ];
-const noirAds = [
+const gapAds = [
   {
     smart_plus_ad_id: '21',
     ad_name: 'tracked by its group',
@@ -172,8 +177,8 @@ const noirAds = [
 ];
 test('TikTok Smart+: a website ad whose ad group carries the pixel is tracked at the ad group; a Traffic ad with none is the gap', async t => {
   const f = tiktok(t, {
-    'smart_plus/adgroup/get/': () => ttPage(noirGroups),
-    'smart_plus/ad/get/': () => ttPage(noirAds),
+    'smart_plus/adgroup/get/': () => ttPage(gapGroups),
+    'smart_plus/ad/get/': () => ttPage(gapAds),
   });
   const out = await gaps(f, 'tiktok_native_action');
   assert.equal(out.success, true, JSON.stringify(out.error));
@@ -240,9 +245,9 @@ test('TikTok: a partial or failed list is unknown, never "none"', async t => {
   const f = tiktok(t, {
     'smart_plus/adgroup/get/': request =>
       request.query.page === '1'
-        ? ttPage([noirGroups[1]], {total_page: 2, total_number: 2})
+        ? ttPage([gapGroups[1]], {total_page: 2, total_number: 2})
         : new Response('{}', {status: 500}),
-    'smart_plus/ad/get/': () => ttPage([noirAds[1]]),
+    'smart_plus/ad/get/': () => ttPage([gapAds[1]]),
   });
   const d = (await gaps(f, 'tiktok_native_action')).data,
     level = d.levels.find(l => l.level === 'smart_plus_ad_group');
@@ -369,6 +374,43 @@ test('Meta: conversion ad sets need their pixel and event, and a traffic ad is t
   assert.ok(f.requests.every(r => r.query.effective_status === '["ACTIVE"]'));
   assertReadOnly(f, out);
 });
+// Review S2-2 and S3-5.
+test('Meta: app event, app value and omnichannel ad sets carry their tracking in application_id (or omnichannel_object); an ad of an unread ad set is unknown', async t => {
+  const set = (id, goal, promoted_object) => ({
+    id,
+    name: 'set ' + id,
+    campaign_id: 'c',
+    effective_status: 'ACTIVE',
+    optimization_goal: goal,
+    promoted_object,
+  });
+  const f = metaFixture(t, {
+    adsets: () => ({
+      data: [
+        set('1', 'OFFSITE_CONVERSIONS', {
+          application_id: '7',
+          object_store_url: 'https://x.test/a',
+          custom_event_type: 'PURCHASE',
+        }),
+        set('2', 'VALUE', {application_id: '7', object_store_url: 'https://x.test/a', custom_event_type: 'PURCHASE'}),
+        set('3', 'OFFSITE_CONVERSIONS', {
+          omnichannel_object: {
+            app: [{application_id: '7', custom_event_type: 'PURCHASE'}],
+            pixel: [{pixel_id: '99', custom_event_type: 'PURCHASE'}],
+          },
+        }),
+        set('4', 'OFFSITE_CONVERSIONS', {application_id: '7'}),
+        set('5', 'OFFSITE_CONVERSIONS', {omnichannel_object: {app: [], pixel: []}}),
+      ],
+    }),
+    ads: () => ({data: [{id: 'a9', adset_id: 'not-read', effective_status: 'ACTIVE'}]}),
+  });
+  const d = (await gaps(f, 'meta_native_action')).data,
+    sets = Object.fromEntries(by(d, 'ad_set').map(e => [e.id, e.tracking]));
+  assert.deepEqual(sets, {'1': 'present', '2': 'present', '3': 'present', '4': 'missing', '5': 'missing'});
+  assert.equal(by(d, 'ad_set').find(e => e.id === '1').field, 'promoted_object.application_id');
+  assert.equal(by(d, 'ad').find(e => e.id === 'a9').tracking, 'unknown');
+});
 test('Meta: a page that announces more without a cursor leaves the level unknown', async t => {
   const f = metaFixture(t, {adsets: () => ({data: [], paging: {next: 'https://graph.example.test/next'}})});
   const d = (await gaps(f, 'meta_native_action')).data;
@@ -397,6 +439,8 @@ test('Snapchat: an ad squad on a pixel goal needs its pixel; the ad level is una
         squad('s2', {optimization_goal: 'PIXEL_SIGNUP'}),
         squad('s3', {optimization_goal: 'SWIPES'}),
         squad('s4', {optimization_goal: 'PIXEL_PURCHASE', status: 'PAUSED'}),
+        // Review S3-6: LANDING_PAGE_VIEW is a pixel signal in Snapchat's own table (spend_guidance, developers.snap.com, read 2026-12-03).
+        squad('s5', {optimization_goal: 'LANDING_PAGE_VIEW'}),
       ],
     };
   });
@@ -407,7 +451,11 @@ test('Snapchat: an ad squad on a pixel goal needs its pixel; the ad level is una
     JSON.stringify(out.data.levels),
   );
   const d = out.data;
-  assert.deepEqual(Object.fromEntries(by(d, 'ad_squad').map(e => [e.id, e.tracking])), {s1: 'present', s2: 'missing'});
+  assert.deepEqual(Object.fromEntries(by(d, 'ad_squad').map(e => [e.id, e.tracking])), {
+    s1: 'present',
+    s2: 'missing',
+    s5: 'missing',
+  });
   assert.equal(d.levels.find(l => l.level === 'ad').state, 'unavailable');
   assert.equal(d.verdict, 'gaps_found');
   assertReadOnly(f, out);
@@ -447,6 +495,8 @@ test('Reddit: an ad group needs a pixel of its own or, when budget-optimized, it
           {id: 'g3', campaign_id: 'c2', configured_status: 'ACTIVE', optimization_goal: 'CLICKS'},
           {id: 'g4', campaign_id: 'c2', configured_status: 'PAUSED', optimization_goal: 'CLICKS'},
           {id: 'g5', campaign_id: 'c2', configured_status: 'ACTIVE', optimization_goal: 'VIDEO_VIEW_6S'},
+          // Review S3-4: no goal of its own and a campaign the read never listed: its goal nobody saw, so unknown (not skipped).
+          {id: 'g6', campaign_id: 'c9', configured_status: 'ACTIVE'},
         ],
         pagination: {next_url: null},
       };
@@ -466,6 +516,8 @@ test('Reddit: an ad group needs a pixel of its own or, when budget-optimized, it
   assert.equal(g.g3.tracking, 'missing');
   assert.equal(g.g4, undefined);
   assert.equal(g.g5, undefined);
+  assert.equal(g.g6.tracking, 'unknown');
+  assert.notEqual(out.data.verdict, 'no_gaps');
   assertReadOnly(f, out);
 });
 
@@ -583,6 +635,60 @@ test('LinkedIn: a conversion-objective campaign needs an associated conversion',
     '3': 'missing',
   });
   assertReadOnly(f, out);
+  // Review S3-3: the wire format of the two LinkedIn reads is pinned (a wrong encoding would only ever read as unknown).
+  const conversions = f.requests.find(r => r.path.endsWith('/campaignConversions'));
+  assert.equal(conversions.query.q, 'campaigns');
+  assert.equal(conversions.query.campaigns, 'List(urn:li:sponsoredCampaign:1,urn:li:sponsoredCampaign:3)');
+  const campaignsList = f.requests.find(r => r.path.endsWith('/adCampaigns'));
+  assert.equal(campaignsList.query.q, 'search');
+  assert.match(campaignsList.query.search, /^\(status:\(values:List\(ACTIVE\)\)\)$/);
+});
+// Review S3-2: the scope rule for the conversions read is the exact shape of the internal conversion read, not a pattern over the query.
+test('LinkedIn: the conversions-by-campaigns read is allowed only for 1 to 25 exact campaign URNs the account listed, and no other key', async t => {
+  const f = fixture(t, 'linkedin_native_action', li, ['r_ads'], request =>
+    request.path.endsWith('/adCampaigns')
+      ? {
+          elements: [
+            {
+              id: 1,
+              name: 'C1',
+              status: 'ACTIVE',
+              objectiveType: 'WEBSITE_CONVERSION',
+              account: 'urn:li:sponsoredAccount:' + li,
+            },
+          ],
+          metadata: {},
+        }
+      : {elements: [], paging: {count: 100, start: 0, links: []}},
+  );
+  assert.equal((await gaps(f, 'linkedin_native_action')).success, true);
+  const read = query =>
+    f.service.call(
+      'linkedin_native_action',
+      {
+        action: 'linkedin_rest_campaign_conversions_get',
+        account_id: li,
+        connection_id: f.connection.id,
+        api_version: linkedinVersion(),
+        aggregate_pages: false,
+        dry_run: false,
+        query,
+      },
+      f.actor,
+    );
+  const urn = id => 'urn:li:sponsoredCampaign:' + id;
+  assert.equal((await read({q: 'campaigns', campaigns: [urn(1)]})).success, true);
+  const before = f.requests.length;
+  for (const query of [
+    {q: 'campaigns', campaigns: [urn(1), urn(2)]}, // 2 was never listed by this account
+    {q: 'campaigns', campaigns: [urn(1), 'urn:li:sponsoredCampaignGroup:1']},
+    {q: 'campaigns', campaigns: [urn(1) + '/extra']},
+    {q: 'campaigns', campaigns: [urn(1)], search: 'x'},
+    {q: 'campaigns', campaigns: Array.from({length: 26}, () => urn(1))},
+    {q: 'campaigns', campaigns: []},
+  ])
+    assertRefused(await read(query), 'RESOURCE_SCOPE_REQUIRED');
+  assert.equal(f.requests.length, before, 'a refused read sends nothing');
 });
 
 // ---------- DV360 ----------
@@ -603,6 +709,19 @@ test('DV360: an active line item on a cost per action goal needs a Floodlight ac
         li('1', {bidStrategy: cpa, conversionCounting: {floodlightActivityConfigs: [{floodlightActivityId: '88'}]}}),
         li('2', {bidStrategy: cpa}),
         li('3', {bidStrategy: {fixedBid: {bidAmountMicros: '1'}}}),
+        // Review S2-3: YouTube & Partners conversion bidding counts conversions through Floodlight too.
+        li('4', {
+          bidStrategy: {youtubeAndPartnersBid: {type: 'YOUTUBE_AND_PARTNERS_BIDDING_STRATEGY_TYPE_TARGET_CPA'}},
+          conversionCounting: {floodlightActivityConfigs: [{floodlightActivityId: '88'}]},
+        }),
+        li('5', {
+          bidStrategy: {
+            youtubeAndPartnersBid: {type: 'YOUTUBE_AND_PARTNERS_BIDDING_STRATEGY_TYPE_MAXIMIZE_CONVERSION_VALUE'},
+          },
+        }),
+        li('6', {
+          bidStrategy: {youtubeAndPartnersBid: {type: 'YOUTUBE_AND_PARTNERS_BIDDING_STRATEGY_TYPE_MANUAL_CPV'}},
+        }),
       ],
     };
   });
@@ -615,6 +734,8 @@ test('DV360: an active line item on a cost per action goal needs a Floodlight ac
   assert.deepEqual(Object.fromEntries(by(out.data, 'line_item').map(e => [e.id, e.tracking])), {
     '1': 'present',
     '2': 'missing',
+    '4': 'present',
+    '5': 'missing',
   });
   assertReadOnly(f, out);
 });
@@ -760,6 +881,9 @@ test('Microsoft: active campaigns need an active conversion goal at the account,
   assert.equal(none.data.entities[0].tracking, 'missing');
   assert.match(none.data.entities[0].reason, /cannot be read through the API/);
   assert.match(none.data.entities[0].reason, /last Sync/);
+  // Review S3-1: only the goal's Status is read, so the field says so and the reason says tag health is not read.
+  assert.equal(none.data.entities[0].field, 'ConversionGoals (Status)');
+  assert.match(none.data.entities[0].reason, /UET tag health \(TrackingStatus\) is not read/);
   const some = await gaps(microsoftFixture(t, [['9', 'Active']]), 'microsoft_ads_native_action');
   assert.equal(some.data.entities[0].tracking, 'present');
   assert.equal(some.data.entities[0].tracked_at, 'account');
@@ -789,8 +913,8 @@ test('a login change during the read refuses the whole read', async t => {
 // ---------- check requirement ----------
 test('check with tracking: true runs the read and does not pass while a gap or an unknown remains', async t => {
   const f = tiktok(t, {
-    'smart_plus/adgroup/get/': () => ttPage(noirGroups),
-    'smart_plus/ad/get/': () => ttPage(noirAds),
+    'smart_plus/adgroup/get/': () => ttPage(gapGroups),
+    'smart_plus/ad/get/': () => ttPage(gapAds),
   });
   const run = (live = true) =>
     f.service.call(
@@ -949,6 +1073,94 @@ test('the VALUE goal, website and app: deep_bid_type decides the bid; roas_bid, 
   shapeNo(web({deep_bid_type: undefined}));
   shapeNo(web({bid_type: 'BID_TYPE_CUSTOM', conversion_bid_price: 2}));
 });
+// Review S2-4: TikTok documents App Search (slug create-an-upgraded-smart-non-dc-app-search-ads-campaign, v1.3; the campaign page allows
+// is_search_campaign for APP_PROMOTION), so it is qualified through the ad group: INSTALL or IN_APP_EVENT, keywords, custom targeting, the TikTok placement.
+test('Smart+ App Search ad group: INSTALL and IN_APP_EVENT with keywords, custom targeting and the TikTok placement; VALUE is not documented for Search', () => {
+  const search = {
+      search_keywords: [{keyword: 'game', match_type: 'PHRASE_WORD'}],
+      targeting_optimization_mode: 'MANUAL',
+      placement_type: 'PLACEMENT_TYPE_NORMAL',
+      placements: ['PLACEMENT_TIKTOK'],
+    },
+    campaign = extra => ({
+      data: {
+        list: [
+          {
+            campaign_id: '55',
+            objective_type: 'APP_PROMOTION',
+            app_promotion_type: 'APP_INSTALL',
+            is_search_campaign: true,
+            budget_optimize_on: false,
+            budget_mode: 'BUDGET_MODE_INFINITE',
+            ...extra,
+          },
+        ],
+      },
+    }),
+    apps = {data: {apps: [{app_id: '777', platform: 'ANDROID', is_attribution_flex_enable: true}]}},
+    attr = {
+      data: {
+        available_attribution_source_list: [
+          {available_attribution_source: 'SAN', available_data_source: ['EVENT_SDK']},
+        ],
+      },
+    },
+    group = extra => groupPlan(appGroup({app_attribution_source: 'SAN', app_data_source: 'EVENT_SDK', ...extra}));
+  assert.ok(tiktokSmartPlusAdgroupImpact(group(search), [campaign(), apps, attr]).adgroup.app);
+  const refused = (p, c) =>
+    assert.throws(
+      () => tiktokSmartPlusAdgroupImpact(p, [c, apps, attr]),
+      e => assertRefused(e, 'INVALID_TIKTOK_SMART_PLUS_ADGROUP'),
+    );
+  refused(
+    group({...search, optimization_goal: 'VALUE', optimization_event: 'ACTIVE_PAY', deep_bid_type: 'DEFAULT'}),
+    campaign(),
+  );
+  refused(group({...search, search_keywords: undefined}), campaign());
+  refused(group({...search, placements: ['PLACEMENT_PANGLE']}), campaign());
+  assert.ok(
+    tiktokSmartPlusAdgroupImpact(
+      group({...search, optimization_goal: 'IN_APP_EVENT', optimization_event: 'ACTIVE_PAY'}),
+      [campaign({app_promotion_type: 'APP_RETARGETING'}), apps, attr],
+    ).adgroup.app,
+  );
+});
+// Review S3-7: an ad group update that sets a value rule set reads the campaign, and a campaign with special ad categories refuses it, as the create does.
+test('Smart+ ad group update: value_rule_set_id reads the campaign and is refused under special ad categories', () => {
+  const plan = {
+      gateway: 'tiktok_native_action',
+      accountId: tt,
+      method: 'POST',
+      path: '/v1.3/smart_plus/adgroup/update/',
+      body: {advertiser_id: tt, adgroup_id: '900', value_rule_set_id: '12'},
+    },
+    group = {
+      data: {list: [{adgroup_id: '900', campaign_id: '55', optimization_goal: 'VALUE', deep_bid_type: 'VO_MIN_ROAS'}]},
+    },
+    sets = {data: {value_rule_sets: [{value_rule_set_id: '12'}]}},
+    campaign = extra => ({data: {list: [{campaign_id: '55', objective_type: 'APP_PROMOTION', ...extra}]}}),
+    reads = [
+      {path: '/v1.3/smart_plus/adgroup/get/'},
+      {path: '/v1.3/smart_plus/value_rule_set/get/'},
+      {path: '/v1.3/smart_plus/campaign/get/'},
+    ];
+  const read = tiktokSmartPlusAdgroupUpdateCampaignRead(
+    plan,
+    {path: '/v1.3/smart_plus/adgroup/get/', query: {filtering: {adgroup_ids: ['900']}}},
+    group,
+  );
+  assert.equal(read?.path, '/v1.3/smart_plus/campaign/get/');
+  assert.doesNotThrow(() => tiktokSmartPlusAdgroupUpdatePrerequisites(plan, [group, sets, campaign({})], reads));
+  assert.throws(
+    () =>
+      tiktokSmartPlusAdgroupUpdatePrerequisites(plan, [group, sets, campaign({special_industries: ['CREDIT']})], reads),
+    e => assertRefused(e, 'INVALID_TIKTOK_SMART_PLUS_ADGROUP_UPDATE'),
+  );
+  assert.throws(
+    () => tiktokSmartPlusAdgroupUpdatePrerequisites(plan, [group, sets], reads.slice(0, 2)),
+    e => assertRefused(e, 'STATE_READ_FAILED'),
+  );
+});
 test('Smart+ app ad group review: the campaign type, the advertiser’s app list, the app’s eligibility and the VALUE rules decide', () => {
   const body = appGroup({app_attribution_source: 'SAN', app_data_source: 'EVENT_SDK'}),
     plan = groupPlan(body);
@@ -969,8 +1181,26 @@ test('Smart+ app ad group review: the campaign type, the advertiser’s app list
   const apps = row => ({
     data: {apps: [{app_id: '777', platform: 'ANDROID', is_attribution_flex_enable: true, ...row}]},
   });
-  const impact = (p, ...state) => tiktokSmartPlusAdgroupImpact(p, state);
+  // Review S3-8: the pair a group names must be one TikTok lists for the app (the read /tool/available/attribution_source/).
+  const attribution = {
+    data: {
+      available_attribution_source_list: [{available_attribution_source: 'SAN', available_data_source: ['EVENT_SDK']}],
+    },
+  };
+  const impact = (p, ...state) => tiktokSmartPlusAdgroupImpact(p, [...state, attribution]);
   const out = impact(plan, campaign(), apps());
+  assert.throws(
+    () => tiktokSmartPlusAdgroupImpact(plan, [campaign(), apps()]),
+    e => assertRefused(e, 'STATE_READ_FAILED'),
+  );
+  assert.throws(
+    () => impact(groupPlan(appGroup({app_attribution_source: 'SAN', app_data_source: 'MMP'})), campaign(), apps()),
+    e => assertRefused(e, 'INVALID_TIKTOK_SMART_PLUS_ADGROUP'),
+  );
+  assert.ok(
+    tiktokSmartPlusAdgroupReads(plan).some(r => r.path === '/v1.3/tool/available/attribution_source/'),
+    'the review reads the list',
+  );
   assert.equal(out.adgroup.app.app_id, '777');
   assert.match(out.effect, /app promotion \(INSTALL\)/);
   const refused = (p, c, a, code = 'INVALID_TIKTOK_SMART_PLUS_ADGROUP', ...more) =>
@@ -1083,6 +1313,11 @@ test('Smart+ app custom conversion: read with the app platform ID, its event and
   const apps = {
     data: {apps: [{app_id: '777', app_platform_id: '4001', platform: 'ANDROID', is_attribution_flex_enable: true}]},
   };
+  const attr = {
+    data: {
+      available_attribution_source_list: [{available_attribution_source: 'SAN', available_data_source: ['EVENT_SDK']}],
+    },
+  };
   const conversion = extra => ({
     data: {
       custom_conversion_id: '31',
@@ -1092,18 +1327,18 @@ test('Smart+ app custom conversion: read with the app platform ID, its event and
       ...extra,
     },
   });
-  assert.ok(tiktokSmartPlusAdgroupImpact(plan, [campaign, apps, conversion()]).adgroup);
+  assert.ok(tiktokSmartPlusAdgroupImpact(plan, [campaign, apps, conversion(), attr]).adgroup);
   for (const [bad, code] of [
     [conversion({event_source_id: '4999'}), 'INVALID_TIKTOK_SMART_PLUS_ADGROUP'],
     [conversion({optimization_event: 'SHOPPING'}), 'INVALID_TIKTOK_SMART_PLUS_ADGROUP'],
     [conversion({eligible: false}), 'INVALID_TIKTOK_SMART_PLUS_ADGROUP'],
   ])
     assert.throws(
-      () => tiktokSmartPlusAdgroupImpact(plan, [campaign, apps, bad]),
+      () => tiktokSmartPlusAdgroupImpact(plan, [campaign, apps, bad, attr]),
       e => assertRefused(e, code),
     );
   assert.throws(
-    () => tiktokSmartPlusAdgroupImpact(plan, [campaign, apps]),
+    () => tiktokSmartPlusAdgroupImpact(plan, [campaign, apps, attr]),
     e => assertRefused(e, 'STATE_TARGET_MISMATCH'),
   );
   // The follow-up read is built from the app list row, with the platform ID as the event source.
@@ -1194,7 +1429,12 @@ const fillStage = answers => ({
     const hit = answers[read.path.replace(/^\/open_api/, '')];
     return {status: 200, headers: {}, data: {code: 0, message: 'OK', data: hit}};
   },
-  callWith: (field, value) => ({field, value}),
+  callWith: (field, value) => ({
+    field,
+    value,
+    tool: 'tiktok_native_action',
+    arguments: {payload: {[field.replace('payload.', '')]: value}},
+  }),
   visible: () => [tt],
   attached: () => ({candidates: [], state: 'unread'}),
   learn: () => {},
@@ -1287,6 +1527,56 @@ test('Smart+ app fill: the one attribution pair an eligible app offers, a choice
   });
   assert.equal(await resolveTiktokAttached(typed, fillStage(answers([]))), undefined);
   assert.equal(typed.body.app_attribution_source, 'MMP');
+});
+// Review S2-1: a choice's next_call replayed (as the caller would) must leave the pair whole, never one half ("set together" refusal).
+test('Smart+ app fill: every attribution candidate next_call, replayed, leaves the whole pair', async () => {
+  const body = {campaign_id: '55', promotion_type: 'APP_ANDROID', optimization_goal: 'INSTALL', app_id: '777'};
+  const stage = answers => ({
+    ...fillStage(answers),
+    callWith: (field, value) => ({
+      tool: 'tiktok_native_action',
+      arguments: {payload: {...body, [field.replace('payload.', '')]: value}},
+    }),
+  });
+  const answers = options => ({
+    '/v1.3/app/list/': {apps: [{app_id: '777', is_attribution_flex_enable: true}]},
+    '/v1.3/tool/available/attribution_source/': {available_attribution_source_list: options},
+  });
+  const replay = async options => {
+    const e = await resolveTiktokAttached(
+      createPlan('/v1.3/smart_plus/adgroup/create/', body),
+      stage(answers(options)),
+    ).then(
+      () => assert.fail('a choice was expected'),
+      x => x,
+    );
+    assert.ok(e.details.candidates.length > 1);
+    for (const c of e.details.candidates) {
+      const again = createPlan('/v1.3/smart_plus/adgroup/create/', c.next_call.arguments.payload);
+      await resolveTiktokAttached(again, stage(answers(options)));
+      assert.ok(again.body.app_attribution_source !== undefined, 'source set for ' + c.id);
+      assert.ok(again.body.app_data_source !== undefined, 'data source set for ' + c.id);
+    }
+  };
+  // several sources (one of them with one data source, one with two): each candidate is a whole pair or fills the rest on the next pass
+  await replay([
+    {available_attribution_source: 'SAN', available_data_source: ['EVENT_SDK']},
+    {available_attribution_source: 'MMP', available_data_source: ['MMP']},
+  ]);
+  // one source with several data sources: a choice of the data source, and the pair is whole in the next_call
+  await replay([{available_attribution_source: 'MMP', available_data_source: ['MMP', 'EVENT_SDK']}]);
+  // a typed source alone is narrowed by the read and the data source filled
+  const half = createPlan('/v1.3/smart_plus/adgroup/create/', {...body, app_attribution_source: 'SAN'});
+  await resolveTiktokAttached(
+    half,
+    stage(
+      answers([
+        {available_attribution_source: 'SAN', available_data_source: ['EVENT_SDK']},
+        {available_attribution_source: 'MMP', available_data_source: ['MMP']},
+      ]),
+    ),
+  );
+  assert.deepEqual([half.body.app_attribution_source, half.body.app_data_source], ['SAN', 'EVENT_SDK']);
 });
 
 // ---------- item 4: Smart+ campaign objectives ----------

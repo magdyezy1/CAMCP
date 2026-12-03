@@ -149,8 +149,10 @@ export function assertTiktokSmartPlusCampaign(plan: CompiledRequest, body: JsonO
       );
   } else if (body.app_promotion_type !== undefined || body.app_id !== undefined)
     invalid('app_promotion_type', 'app_promotion_type belongs to APP_PROMOTION campaigns only.');
-  // A Search campaign (R2.5 M4): the two objective shapes above are the ones TikTok's pages document it for, so its type is checked here and its
-  // budget structure (campaign budget optimization off, sent) after budget_optimize_on is.
+  // A Search campaign (R2.5 M4): TikTok documents it for WEB_CONVERSIONS, LEAD_GENERATION and APP_PROMOTION (create-an-upgraded-smart-campaign:
+  // "Valid only when objective_type is APP_PROMOTION, WEB_CONVERSIONS, or LEAD_GENERATION"; the app shape: create-an-upgraded-smart-non-dc-app-search-ads-campaign,
+  // read 2026-12-03, APP_INSTALL or APP_RETARGETING, no iOS 14 dedicated campaign). Its type is checked here and its budget structure
+  // (campaign budget optimization off, sent) after budget_optimize_on is.
   if (body.is_search_campaign !== undefined && typeof body.is_search_campaign !== 'boolean')
     invalid('is_search_campaign', 'is_search_campaign must be true or false.');
   if (body.campaign_type !== undefined && body.campaign_type !== 'REGULAR_CAMPAIGN')

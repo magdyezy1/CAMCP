@@ -64,7 +64,7 @@ export function tiktokPixelGroupKind(group: JsonObject): TiktokPixelGroupKind {
     return 'instant_form';
   // r25-tracking-gaps item 4 (lead, 2026-12-03): scenario 1 of "Create an Upgraded Smart+ Ad" and "Update an Upgraded Smart+ Ad" (read 2026-12-03,
   // content_slug create-an-upgraded-smart-ad and update-an-upgraded-smart-ad, v1.3): `tracking_pixel_id` is valid when the campaign is
-  // APP_PROMOTION with app_promotion_type APP_INSTALL, whose ad groups are APP_ANDROID or APP_IOS ones. They admit an ad-level pixel as the Instant Form does.
+  // APP_PROMOTION with app_promotion_type APP_INSTALL or APP_RETARGETING, whose ad groups are APP_ANDROID or APP_IOS ones. They admit an ad-level pixel as the Instant Form does.
   if (
     ['APP_ANDROID', 'APP_IOS'].includes(group.promotion_type) &&
     ['INSTALL', 'IN_APP_EVENT', 'VALUE'].includes(group.optimization_goal)

@@ -33,7 +33,7 @@ import {microsoftTrackingGaps} from './microsoft-tracking-gaps.js';
  * The read-only `tracking_gaps` action of the workspace tool (r25-tracking-gaps, owner 2026-12-03): the live campaigns, ad groups and ads on a
  * goal that needs conversion tracking, each `present`, `missing` or `unknown`, on every provider whose API names the field. It reuses the
  * measurement ledger's allowance (`measurementLedgerLimits`: 96 requests, 8000 rows, 8 MiB, 150 seconds for the whole read), its fence (actor,
- * login, account permission) and the readiness binding of the login's access to the account. Nothing is sent, saved or tested; a failed or
+ * login, account permission) and the readiness binding of the login's access to the account. Nothing is sent or tested and no snapshot is saved (the one memory is LinkedIn's five-minute record of the campaigns the read just listed, which lets its own conversions read through); a failed or
  * capped read leaves its level unknown, never "none". A provider whose API names no such field is listed as `unavailable` with the reason,
  * and no request is sent for it.
  */

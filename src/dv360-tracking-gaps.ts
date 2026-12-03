@@ -28,8 +28,17 @@ export function dv360GoalType(lineItem: JsonObject): string | null {
     const s = bid[key];
     if (obj(s) && typeof s.performanceGoalType === 'string') return s.performanceGoalType;
   }
+  // YouTube & Partners line items: BiddingStrategy.youtubeAndPartnersBid.type (pinned v4 document); these four count conversions.
+  const yt = bid.youtubeAndPartnersBid;
+  if (obj(yt) && typeof yt.type === 'string') return ytConversionTypes.includes(yt.type) ? cpa : yt.type;
   return null;
 }
+const ytConversionTypes = [
+  'YOUTUBE_AND_PARTNERS_BIDDING_STRATEGY_TYPE_TARGET_CPA',
+  'YOUTUBE_AND_PARTNERS_BIDDING_STRATEGY_TYPE_MAXIMIZE_CONVERSIONS',
+  'YOUTUBE_AND_PARTNERS_BIDDING_STRATEGY_TYPE_TARGET_ROAS',
+  'YOUTUBE_AND_PARTNERS_BIDDING_STRATEGY_TYPE_MAXIMIZE_CONVERSION_VALUE',
+];
 export const dv360HasFloodlight = (lineItem: JsonObject) =>
   obj(lineItem.conversionCounting) &&
   Array.isArray(lineItem.conversionCounting.floodlightActivityConfigs) &&

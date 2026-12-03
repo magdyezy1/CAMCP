@@ -320,7 +320,8 @@ export function tiktokSmartPlusAdgroupUpdateCampaignRead(
 ): CompiledRequest | undefined {
   if (
     !tiktokSmartPlusAdgroupUpdateKind(plan) ||
-    !searchEdit(plan.body as JsonObject) ||
+    // A rule set edit reads the campaign too: value rules are incompatible with special ad categories (S3-7).
+    !(searchEdit(plan.body as JsonObject) || (plan.body as JsonObject).value_rule_set_id !== undefined) ||
     read.path !== getPath ||
     !Array.isArray((read.query?.filtering as JsonObject | undefined)?.adgroup_ids)
   )
@@ -477,6 +478,8 @@ function searchPrerequisites(plan: CompiledRequest, g: JsonObject, values: unkno
     campaign.catalog_enabled === true ||
     !(
       campaign.objective_type === 'LEAD_GENERATION' ||
+      (campaign.objective_type === 'APP_PROMOTION' &&
+        ['APP_INSTALL', 'APP_RETARGETING'].includes(campaign.app_promotion_type)) ||
       (campaign.objective_type === 'WEB_CONVERSIONS' && campaign.sales_destination === 'WEBSITE')
     )
   )
@@ -484,7 +487,7 @@ function searchPrerequisites(plan: CompiledRequest, g: JsonObject, values: unkno
       key,
       'Ad group ' +
         id +
-        ' is not in a Smart+ Search campaign of the qualified shapes (website conversions with a website destination, or lead generation), so its keywords are not edited here.',
+        ' is not in a Smart+ Search campaign of the qualified shapes (website conversions with a website destination, lead generation, or app install or retargeting), so its keywords are not edited here.',
     );
   if (b.search_keywords === undefined) return;
   const current = keywordsOf(g),
@@ -541,6 +544,25 @@ export function tiktokSmartPlusAdgroupUpdatePrerequisites(
       {adgroup_id: id},
     );
   if (searchEdit(b)) searchPrerequisites(plan, g, values, reads);
+  if (b.value_rule_set_id !== undefined) {
+    const at = reads.findIndex(r => r.path === campaignGetPath),
+      campaign =
+        at < 0
+          ? undefined
+          : rows([values[at]]).find(
+              r => !Object.hasOwn(r, 'adgroup_id') && String(r.campaign_id) === String(g.campaign_id),
+            );
+    if (!campaign) throw new MirrorError('STATE_READ_FAILED', 'The campaign of ad group ' + id + ' was not read.');
+    if (Array.isArray(campaign.special_industries) && campaign.special_industries.length)
+      invalid(
+        'value_rule_set_id',
+        'Ad group ' +
+          id +
+          ' is in a campaign with special ad categories (' +
+          campaign.special_industries.join(', ') +
+          '), and TikTok’s value rules are incompatible with them.',
+      );
+  }
   // r25-tracking-gaps item 4: "roas_bid is valid when deep_bid_type is VO_MIN_ROAS and a rule set is one the advertiser lists.
   if (b.roas_bid !== undefined && g.deep_bid_type !== 'VO_MIN_ROAS')
     invalid(

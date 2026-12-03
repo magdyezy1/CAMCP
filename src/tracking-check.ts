@@ -14,8 +14,10 @@ export function trackingCheck(record: JsonObject): {pass: boolean | null; messag
   return {
     pass: null,
     message:
-      record.verdict === 'unavailable'
-        ? 'This providerâ€™s API names no tracking field, so tracking is not checked.'
-        : 'Tracking could not be read completely, so it is not passed.',
+      record.verdict === 'not_applicable'
+        ? 'This provider has no tracking pixel or tag to check (it measures through its own attribution), so tracking is not checked.'
+        : record.verdict === 'unavailable'
+          ? 'This provider’s API names no tracking field, so tracking is not checked.'
+          : 'Tracking could not be read completely, so it is not passed.',
   };
 }

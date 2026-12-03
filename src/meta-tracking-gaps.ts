@@ -42,16 +42,39 @@ export const metaGoalKind = (goal: unknown): MetaGoalKind =>
         : undefined;
 /** Whether an ad set's promoted_object carries the tracking its goal needs, and the field that says so. */
 export function metaAdSetTracking(kind: Exclude<MetaGoalKind, undefined>, promoted: unknown) {
-  const p = obj(promoted) ? (promoted as JsonObject) : {};
-  if (kind === 'app') return {held: heldId(p.application_id), field: 'promoted_object.application_id'};
-  if (kind === 'conversion')
+  const p = obj(promoted) ? (promoted as JsonObject) : {},
+    // omnichannel_object (website-and-app sales): `app` and `pixel` lists of {application_id | pixel_id, custom_event_type}.
+    omni = obj(p.omnichannel_object) ? (p.omnichannel_object as JsonObject) : {},
+    entry = (list: unknown, key: string, needsEvent: boolean) =>
+      Array.isArray(list) &&
+      list.some(
+        e => obj(e) && heldId((e as JsonObject)[key]) && (!needsEvent || heldId((e as JsonObject).custom_event_type)),
+      ),
+    omniApp = entry(omni.app, 'application_id', false),
+    omniPixel = entry(omni.pixel, 'pixel_id', true);
+  if (kind === 'app')
     return {
-      held:
-        (heldId(p.pixel_id) && heldId(p.custom_event_type)) ||
-        heldId(p.custom_conversion_id) ||
-        heldId(p.offline_conversion_data_set_id),
-      field: 'promoted_object.pixel_id',
+      held: heldId(p.application_id) || omniApp,
+      field: heldId(p.application_id)
+        ? 'promoted_object.application_id'
+        : omniApp
+          ? 'promoted_object.omnichannel_object.app'
+          : 'promoted_object.application_id',
     };
+  if (kind === 'conversion') {
+    // Documented shapes: pixel_id + custom_event_type; application_id + custom_event_type (app event and app value goals);
+    // custom_conversion_id; offline_conversion_data_set_id; omnichannel_object (app and pixel lists).
+    const shapes: [boolean, string][] = [
+      [!!(heldId(p.pixel_id) && heldId(p.custom_event_type)), 'promoted_object.pixel_id'],
+      [!!(heldId(p.application_id) && heldId(p.custom_event_type)), 'promoted_object.application_id'],
+      [!!heldId(p.custom_conversion_id), 'promoted_object.custom_conversion_id'],
+      [!!heldId(p.offline_conversion_data_set_id), 'promoted_object.offline_conversion_data_set_id'],
+      [entry(omni.app, 'application_id', true), 'promoted_object.omnichannel_object.app'],
+      [omniPixel, 'promoted_object.omnichannel_object.pixel'],
+    ];
+    const hit = shapes.find(([ok]) => ok);
+    return {held: !!hit, field: hit ? hit[1] : 'promoted_object.pixel_id'};
+  }
   return {held: heldId(p.pixel_id), field: 'promoted_object.pixel_id'};
 }
 /** Whether an ad's tracking_specs name a pixel, an app or an offline dataset. */
@@ -102,13 +125,15 @@ const entity = (
 });
 
 export async function metaTrackingGaps(ctx: GapContext): Promise<void> {
-  const sets = new Map<string, {tracked: boolean; kind: Exclude<MetaGoalKind, undefined>; goal: string}>();
+  const seen = new Set<string>(),
+    sets = new Map<string, {tracked: boolean; kind: Exclude<MetaGoalKind, undefined>; goal: string}>();
   const setLevel = await readLevel(ctx, 'ad_set', 'promoted_object', async () => {
     const {rows, complete} = await list(ctx, 'ad_sets', 'adsets', adSetFields);
     const entities: GapEntity[] = [];
     let skipped = 0;
     for (const s of rows) {
       if (s.effective_status !== 'ACTIVE') continue;
+      if (idOf(s.id)) seen.add(idOf(s.id)!);
       const kind = metaGoalKind(s.optimization_goal);
       if (!kind) {
         skipped++;
@@ -143,7 +168,23 @@ export async function metaTrackingGaps(ctx: GapContext): Promise<void> {
       if (ad.effective_status !== 'ACTIVE') continue;
       const parent = idOf(ad.adset_id),
         set = parent ? sets.get(parent) : undefined;
-      if (!set) continue;
+      if (!set) {
+        // An ad whose ad set was not read (a capped or failed ad set list) is listed as unknown, as TikTok does; an ad of a goal that needs no tracking is skipped.
+        if (!parent || !seen.has(parent))
+          entities.push(
+            entity(
+              'ad',
+              ad,
+              parent,
+              'unknown',
+              'unknown',
+              null,
+              'tracking_specs',
+              'The ad’s ad set was not read, so its goal and tracking are unknown.',
+            ),
+          );
+        continue;
+      }
       const own = metaAdTracked(ad.tracking_specs);
       const [tracking, at, reason] = set.tracked
         ? (['present', 'ad_set', 'The ad set carries the tracking for its goal.'] as const)

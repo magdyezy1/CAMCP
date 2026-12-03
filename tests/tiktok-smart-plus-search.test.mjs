@@ -304,6 +304,25 @@ test('Search opens no other shape: every other rule of the campaign contract sti
   assert.equal(f.requests.length, 0, 'every one is refused before any request: ' + f.requests.join(' | '));
 });
 
+test('an App Search campaign (APP_INSTALL or APP_RETARGETING, no campaign app) is the shape TikTok documents for app Search and is accepted; an unlisted app type is not', async t => {
+  // create-an-upgraded-smart-campaign: "is_search_campaign ... valid only when objective_type is APP_PROMOTION, WEB_CONVERSIONS, or LEAD_GENERATION";
+  // create-an-upgraded-smart-non-dc-app-search-ads-campaign (v1.3, read 2026-12-03): app_promotion_type APP_INSTALL or APP_RETARGETING, REGULAR_CAMPAIGN.
+  const f = setup();
+  t.after(f.close);
+  for (const type of ['APP_INSTALL', 'APP_RETARGETING']) {
+    const r = await f.prepare(
+      'tiktok_smart_plus_campaign_create',
+      campaign({objective_type: 'APP_PROMOTION', app_promotion_type: type, sales_destination: undefined}),
+    );
+    assert.equal(r.success, true, type + ' ' + JSON.stringify(r.error ?? '').slice(0, 400));
+  }
+  const refused = await f.prepare(
+    'tiktok_smart_plus_campaign_create',
+    campaign({objective_type: 'APP_PROMOTION', app_promotion_type: 'MINIS', sales_destination: undefined}),
+  );
+  assertRefused(refused, 'INVALID_TIKTOK_SMART_PLUS_CAMPAIGN', {writes: () => f.writes.length});
+});
+
 test('a Search campaign created ENABLE (r25-active-campaigns, owner 2026-12-02) asks for the spend flag and is not sent without it', async t => {
   const f = setup();
   t.after(f.close);

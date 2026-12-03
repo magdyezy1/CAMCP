@@ -22,7 +22,7 @@ import {
  * - A level that failed, was capped, or listed a partial page is `unknown`, never "none": its entities are never counted as a clean bill.
  * - A tracked parent makes its children `present` at the parent's level (a TikTok website ad shows its own pixel as "0" by design), and a child
  *   is `missing` only when its parent's level was observed completely.
- * - Nothing is sent, nothing is saved, no test event: GET (or a read-only search POST) requests under the ledger's own allowance.
+ * - Nothing is sent, no snapshot is saved (except LinkedIn's five-minute ownership memory of the listed campaigns), no test event: GET (or a read-only search POST) requests under the ledger's own allowance.
  */
 export type Tracking = 'present' | 'missing' | 'unknown';
 export interface GapEntity extends JsonObject {

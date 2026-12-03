@@ -901,7 +901,7 @@ export function checkAdConfiguration(
           );
       });
       // r25-tracking-gaps item 4: the offline event sets of an app promotion ad (create and update "Upgraded Smart+ Ad", read 2026-12-03:
-      // "Max size: 50", valid only when the campaign is APP_PROMOTION with APP_INSTALL); whether the ad group is an app one is the state's.
+      // "Max size: 50", valid only when the campaign is APP_PROMOTION with APP_INSTALL or APP_RETARGETING); whether the ad group is an app one is the state's.
       collect(found, () => {
         const sets = t.tracking_offline_event_set_ids;
         if (
@@ -1197,7 +1197,7 @@ export function tiktokSmartPlusAdPrerequisites(plan: CompiledRequest, values: un
       group.catalog_id !== undefined && group.catalog_id !== null && !['', '0'].includes(String(group.catalog_id)),
     website =
       group.promotion_type === 'WEBSITE' && websiteGoals.includes(group.optimization_goal as string) && !catalog,
-    // r25-tracking-gaps item 4: an app promotion ad group (APP_PROMOTION, APP_INSTALL; "Create an Upgraded Smart+ Ad Group", read 2026-12-03) is
+    // r25-tracking-gaps item 4: an app promotion ad group (APP_PROMOTION, APP_INSTALL or APP_RETARGETING; "Create an Upgraded Smart+ Ad Group", read 2026-12-03) is
     // APP_ANDROID or APP_IOS with the goal INSTALL or IN_APP_EVENT. Its ads take the creative fields every Spark Ad takes and no landing page or form.
     app =
       ['APP_ANDROID', 'APP_IOS'].includes(group.promotion_type as string) &&
@@ -1264,7 +1264,7 @@ export function tiktokSmartPlusAdPrerequisites(plan: CompiledRequest, values: un
   )
     invalid(
       'ad_configuration.tracking_info.tracking_offline_event_set_ids',
-      'Offline event sets are valid only on the ads of app promotion ad groups (APP_INSTALL); ad group ' +
+      'Offline event sets are valid only on the ads of app promotion ad groups (APP_INSTALL or APP_RETARGETING); ad group ' +
         b.adgroup_id +
         ' is not one.',
     );

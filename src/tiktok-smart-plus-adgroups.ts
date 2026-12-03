@@ -135,7 +135,7 @@ const keys = [
  * `pixel_id` is not supported for INSTALL or IN_APP_EVENT; `conversion_bid_price` is the custom bid, billing is OCPM; and `app_attribution_source` and
  * `app_data_source` are required when the app is eligible (`is_attribution_flex_enable` true in /app/list/ or /app/info/), with values from
  * /tool/available/attribution_source/, and "once set, cannot be updated". The attribution windows depend on /tool/attribution_window/, which AMCP does
- * not read, so they stay refused here (fail closed). Nobody types the app or its attribution: they are found from the campaign and the app list
+ * not read, so a window is the caller's, sent as typed (no read proves it). Nobody types the app or its attribution: they are found from the campaign and the app list
  * (src/tiktok-attached.ts), and the review reads the app list again.
  */
 export const tiktokSmartPlusAppAdgroup = (b: JsonObject): boolean =>
@@ -298,8 +298,7 @@ const websiteOnly = [
 ];
 /**
  * The website goals of this contract and what each takes (R2.5 M4; the module comment says where each fact is from): its billing event
- * (CPC for CLICK, OCPM for every other goal), the field of its custom bid, and whether it optimizes for a pixel event. The row of VALUE
- * waits for someone to ask for it.
+ * (CPC for CLICK, OCPM for every other goal), the field of its custom bid, and whether it optimizes for a pixel event.
  */
 const websiteGoals: Readonly<Record<string, {billing: string; bid: string; pixel: boolean}>> = Object.freeze({
   CONVERT: {billing: 'OCPM', bid: 'conversion_bid_price', pixel: true},
@@ -898,6 +897,20 @@ export function tiktokSmartPlusAdgroupReads(
     ...(tiktokSmartPlusAppAdgroup(b)
       ? [{path: '/v1.3/app/list/', query: {advertiser_id}, action: 'tiktok_app_list_get'}]
       : []),
+    // The attribution pair is read from TikTok's list for the app ("the exact value you can specify depends on your app"), and must be listed.
+    ...(tiktokSmartPlusAppAdgroup(b) && b.app_attribution_source !== undefined
+      ? [
+          {
+            path: '/v1.3/tool/available/attribution_source/',
+            query: {
+              advertiser_id,
+              app_id: b.app_id,
+              ...(b.optimization_event !== undefined ? {optimization_event: b.optimization_event} : {}),
+            },
+            action: 'tiktok_app_attribution_source_get',
+          },
+        ]
+      : []),
     // A value rule set is read from the advertiser's own list (slug get-rule-sets-within-an-ad-account, read 2026-12-03).
     ...(b.value_rule_set_id !== undefined
       ? [
@@ -1074,6 +1087,36 @@ export function tiktokSmartPlusAdgroupImpact(plan: CompiledRequest, state: unkno
           b.app_id +
           ' is not eligible for attribution settings: leave app_attribution_source and app_data_source out.',
       );
+    if (eligible && asked) {
+      const listed = state
+        .map(s => (obj(s) && obj(s.data) ? s.data.available_attribution_source_list : undefined))
+        .find(Array.isArray) as JsonObject[] | undefined;
+      if (!listed)
+        throw new MirrorError(
+          'STATE_READ_FAILED',
+          'TikTok’s list of attribution sources for app ' + b.app_id + ' was not read.',
+          {app_id: b.app_id},
+        );
+      if (
+        !listed.some(
+          o =>
+            obj(o) &&
+            o.available_attribution_source === b.app_attribution_source &&
+            Array.isArray(o.available_data_source) &&
+            o.available_data_source.includes(b.app_data_source),
+        )
+      )
+        invalid(
+          'app_attribution_source',
+          'TikTok does not list the attribution source ' +
+            b.app_attribution_source +
+            ' with data source ' +
+            b.app_data_source +
+            ' for app ' +
+            b.app_id +
+            ' (/tool/available/attribution_source/ lists what the app can use).',
+        );
+    }
     // The app's custom conversion is read with the app's platform ID as its event source (get-custom-conversions-associated-with-an-event-source,
     // read 2026-12-03: "When event_source_type is APP, specify the app platform ID"); its event must be the ad group's, and TikTok must call it active.
     if (b.custom_conversion_id !== undefined) {
@@ -1132,7 +1175,16 @@ export function tiktokSmartPlusAdgroupImpact(plan: CompiledRequest, state: unkno
           b.campaign_id +
           ' is a Search campaign: its website form ad groups optimize for CONVERT, the one goal TikTok documents.',
       );
-    if (!lead && goal !== 'CLICK' && goal !== 'CONVERT')
+    // App Search (slug create-an-upgraded-smart-non-dc-app-search-ads-campaign, v1.3, read 2026-12-03): an app install group takes INSTALL or
+    // IN_APP_EVENT, an app retargeting group IN_APP_EVENT; the page lists no VALUE goal for Search.
+    if (app && goal !== 'INSTALL' && goal !== 'IN_APP_EVENT')
+      invalid(
+        'optimization_goal',
+        'Smart+ campaign ' +
+          b.campaign_id +
+          ' is a Search campaign: its app ad groups optimize for INSTALL (app install) or IN_APP_EVENT, the goals TikTok documents for Smart+ App Search.',
+      );
+    if (!lead && !app && goal !== 'CLICK' && goal !== 'CONVERT')
       invalid(
         'optimization_goal',
         'Smart+ campaign ' +

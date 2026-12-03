@@ -255,9 +255,7 @@ test('an ad group that is not an Instant Form lead group refuses an edit of the 
     // r25-tracking-gaps item 4 (scenario 1 of TikTok's update page: APP_PROMOTION with APP_INSTALL), asserted after the loop.
     for (const id of ['5213']) {
       // A website ad restates its UTM parameters, as every edit of its configuration must.
-      const r = await f.prepare(
-        pixelEdit(id, '7001', id === '5300' ? {utm_params: [{key: 'utm_source', value: 'tiktok'}]} : {}),
-      );
+      const r = await f.prepare(pixelEdit(id, '7001', {}));
       assertRefused(r, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
       assert.equal(r.error.details.field, field, id);
       assert.match(r.error.message, /app promotion.*Instant Form lead generation/, id);

@@ -171,14 +171,26 @@ function linkedinResourceScope(
     decoded === '/rest/campaignConversions' &&
     plan.query.q === 'campaigns'
   ) {
-    let text: string;
-    try {
-      text = decodeURIComponent(JSON.stringify(plan.query.campaigns ?? ''));
-    } catch {
-      return mismatch('campaign filter');
+    // The exact shape of src/linkedin-conversion-links.ts: 1 to 25 exact campaign URNs (an array, or one List(...) string), no other key than
+    // q, campaigns, start and count, and every campaign remembered as this account's; anything else is not this read.
+    let list: unknown = plan.query.campaigns;
+    if (typeof list === 'string') {
+      try {
+        list = /^List\((.*)\)$/s.exec(decodeURIComponent(list))?.[1]?.split(',');
+      } catch {
+        return mismatch('campaign filter');
+      }
     }
-    const ids = [...text.matchAll(/urn:li:sponsoredCampaign:(\d+)/g)].map(m => m[1]!);
-    if (ids.length && ids.every(campaign => store.ownsResource(_c, _id, 'campaigns/' + campaign))) return true;
+    const ids = Array.isArray(list)
+      ? list.map(v => (typeof v === 'string' ? /^urn:li:sponsoredCampaign:([1-9][0-9]*)$/.exec(v)?.[1] : undefined))
+      : [];
+    if (
+      ids.length > 0 &&
+      ids.length <= 25 &&
+      Object.keys(plan.query).every(k => ['q', 'campaigns', 'start', 'count'].includes(k)) &&
+      ids.every(campaign => campaign !== undefined && store.ownsResource(_c, _id, 'campaigns/' + campaign))
+    )
+      return true;
   }
   if (
     ['/rest/adAnalytics', '/rest/audienceCounts'].includes(decoded) ||

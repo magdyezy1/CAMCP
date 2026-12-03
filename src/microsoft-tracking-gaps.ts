@@ -81,14 +81,14 @@ export async function microsoftTrackingGaps(ctx: GapContext, call: ToolCall): Pr
           goal: null,
           tracking: held ? 'present' : 'missing',
           tracked_at: held ? 'account' : null,
-          field: 'ConversionGoals (Status, TrackingStatus)',
+          field: 'ConversionGoals (Status)',
           reason:
             (held
               ? 'The account has an active conversion goal (from the last Sync of this login).'
               : 'The account has ' +
                 active +
                 ' active campaigns and no active conversion goal (from the last Sync of this login).') +
-            ' Which goals one campaign uses cannot be read through the API (the Campaign Management v13 WSDL can add and delete a campaign’s goals but not read them).',
+            ' The goal’s UET tag health (TrackingStatus) is not read. Which goals one campaign uses cannot be read through the API (the Campaign Management v13 WSDL can add and delete a campaign’s goals but not read them).',
         },
       ],
       skipped: 0,

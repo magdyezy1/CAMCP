@@ -18,7 +18,9 @@ import {
  * Snapchat's tracking gaps (r25-tracking-gaps). Reads the ad account's ACTIVE ad squads in cursor pages (GET /v1/adaccounts/{id}/adsquads,
  * the "snapchat_adsquad_list" action of AMCP's vendored catalog; src/snapchat-nested-updates.ts keeps `pixel_id` as an ad squad field).
  * - An ad squad on a pixel goal (`optimization_goal` PIXEL_PURCHASE, PIXEL_SIGNUP, PIXEL_ADD_CART, PIXEL_PAGE_VIEW and the other PIXEL_ goals)
- *   needs `pixel_id`: present when it holds one, missing when it does not.
+ *   or LANDING_PAGE_VIEW needs `pixel_id`: present when it holds one, missing when it does not. Doc source (read 2026-12-03):
+ *   https://developers.snap.com/api/marketing-api/Ads-API/ad-squads, the ad squad's optimization_goal list (PIXEL_PAGE_VIEW, PIXEL_ADD_TO_CART, PIXEL_PURCHASE,
+ *   PIXEL_SIGNUP, LANDING_PAGE_VIEW, APP_* goals) and its spend_guidance table, which lists LANDING_PAGE_VIEW with the PIXEL signal type.
  * - Other goals (impressions, swipes, video views, app goals) need no pixel field AMCP can read and are counted as skipped.
  * - Snapchat's ad carries no pixel field, so the ad level is `unavailable`: an ad is tracked by its ad squad.
  */
@@ -27,7 +29,8 @@ export const snapchatGapPermitted = (c: Connection) => {
   if (!c.scopes.includes(snapchatScope))
     bad('Reading Snapchat ad squads requires the snapchat-marketing-api permission.', 'INSUFFICIENT_SCOPE');
 };
-export const snapchatNeedsPixel = (goal: unknown) => typeof goal === 'string' && /^PIXEL_[A-Z0-9_]{1,48}$/.test(goal);
+export const snapchatNeedsPixel = (goal: unknown) =>
+  typeof goal === 'string' && (goal === 'LANDING_PAGE_VIEW' || /^PIXEL_[A-Z0-9_]{1,48}$/.test(goal));
 
 export async function snapchatTrackingGaps(ctx: GapContext): Promise<void> {
   await readLevel(ctx, 'ad_squad', 'pixel_id', async () => {

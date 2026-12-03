@@ -79,7 +79,21 @@ export async function redditTrackingGaps(ctx: GapContext): Promise<void> {
         goal = g.optimization_goal ?? campaign?.optimization_goal,
         kind = redditGoalKind(goal);
       if (!kind) {
-        skipped++;
+        // A group with no goal of its own whose campaign was not read has a goal nobody saw: unknown, never a goal that needs no tracking.
+        if (goal === undefined && !campaign)
+          entities.push({
+            level: 'ad_group',
+            id: idOf(g.id) ?? invalid('A Reddit ad group has no exact ID.'),
+            name: nameOf(g.name),
+            parent_id: parent,
+            goal: 'unknown',
+            tracking: 'unknown',
+            tracked_at: null,
+            field: 'conversion_pixel_id',
+            reason:
+              'The ad group has no goal of its own and its campaign was not read, so its goal and tracking are unknown.',
+          });
+        else skipped++;
         continue;
       }
       const inherits = g.is_campaign_budget_optimization === true,

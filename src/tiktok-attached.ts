@@ -529,7 +529,10 @@ async function fillApp(
       found.app = {id: only};
     }
     const app = given(next.app_id);
-    if (app !== undefined && b.app_attribution_source === undefined && b.app_data_source === undefined) {
+    const haveSource = given(b.app_attribution_source),
+      haveData = given(b.app_data_source);
+    // Both halves given is the caller's (typed values stay untouched); one given is narrowed by the read, so a choice's next_call may set one field.
+    if (app !== undefined && (haveSource === undefined || haveData === undefined)) {
       const row = (await appRows(plan, stage, advertiser)).find(a => String(a.app_id) === app);
       if (row?.is_attribution_flex_enable === true) {
         const env = await answer(
@@ -539,7 +542,7 @@ async function fillApp(
               ...(given(b.optimization_event) ? {optimization_event: b.optimization_event} : {}),
             }),
           ),
-          options =
+          listed =
             env && obj(env.data) && Array.isArray(env.data.available_attribution_source_list)
               ? env.data.available_attribution_source_list.filter(
                   (o: unknown): o is JsonObject =>
@@ -547,8 +550,22 @@ async function fillApp(
                     typeof o.available_attribution_source === 'string' &&
                     Array.isArray(o.available_data_source),
                 )
-              : [];
-        if (options.length > 1)
+              : [],
+          dataOf = (o: JsonObject) =>
+            (o.available_data_source as unknown[]).filter((x): x is string => typeof x === 'string'),
+          options = listed.filter(
+            o =>
+              (haveSource === undefined || o.available_attribution_source === haveSource) &&
+              (haveData === undefined || dataOf(o).includes(String(haveData))),
+          ),
+          // The next_call sets the whole pair, so the shape rule ("set together") passes on the next pass.
+          pair = (source: string, data: string): JsonObject => {
+            const c = stage.callWith('payload.app_attribution_source', source),
+              inputs = c.arguments as JsonObject,
+              key = inputs.payload === undefined && inputs.body !== undefined ? 'body' : 'payload';
+            return {...c, arguments: {...inputs, [key]: {...(inputs[key] as JsonObject), app_data_source: data}}};
+          };
+        if (options.length > 1 && haveSource === undefined)
           throw choiceRefusal(
             {
               code: 'TIKTOK_APP_ATTRIBUTION_CHOICE_REQUIRED',
@@ -557,13 +574,15 @@ async function fillApp(
               field: 'app_attribution_source',
             },
             options.map(o => ({id: String(o.available_attribution_source)})),
-            id => stage.callWith('payload.app_attribution_source', id),
+            id => {
+              const o = options.find(x => x.available_attribution_source === id)!,
+                data = haveData !== undefined ? String(haveData) : dataOf(o).length === 1 ? dataOf(o)[0]! : undefined;
+              return data === undefined ? stage.callWith('payload.app_attribution_source', id) : pair(id, data);
+            },
           );
         const only = options[0],
-          sources = only
-            ? (only.available_data_source as unknown[]).filter((s): s is string => typeof s === 'string')
-            : [];
-        if (only && sources.length > 1)
+          sources = only ? dataOf(only) : [];
+        if (only && haveData === undefined && sources.length > 1)
           throw choiceRefusal(
             {
               code: 'TIKTOK_APP_ATTRIBUTION_CHOICE_REQUIRED',
@@ -572,22 +591,21 @@ async function fillApp(
               field: 'app_data_source',
             },
             sources.map(id => ({id})),
-            id => ({
-              ...stage.callWith('payload.app_data_source', id),
-            }),
+            id => pair(String(only.available_attribution_source), id),
           );
-        if (only && sources.length === 1) {
-          next.app_attribution_source = String(only.available_attribution_source);
-          next.app_data_source = sources[0];
-          said.push(
-            foundAutomatically(
-              'App attribution source ' + String(only.available_attribution_source) + ' with data source',
-              {
-                id: sources[0]!,
+        if (only && options.length === 1) {
+          const source = String(only.available_attribution_source),
+            data = haveData !== undefined ? String(haveData) : sources.length === 1 ? sources[0]! : undefined;
+          if (data !== undefined) {
+            next.app_attribution_source = source;
+            next.app_data_source = data;
+            said.push(
+              foundAutomatically('App attribution source ' + source + ' with data source', {
+                id: data,
                 proof: attributionRoute,
-              },
-            ),
-          );
+              }),
+            );
+          }
         }
       }
     }

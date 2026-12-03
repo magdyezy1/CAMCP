@@ -87,7 +87,11 @@ export function tiktokGoalKind(group: JsonObject): TiktokGoalKind {
 export function tiktokGroupTracking(group: JsonObject, kind: Exclude<TiktokGoalKind, undefined>) {
   if (kind === 'app') {
     const event = group.optimization_goal === 'INSTALL' || heldId(group.optimization_event);
-    return {held: heldId(group.app_id) && event, field: 'app_id'};
+    // An app group with its app and no optimization_event is missing the event, not the app.
+    return {
+      held: heldId(group.app_id) && event,
+      field: heldId(group.app_id) && !event ? 'optimization_event' : 'app_id',
+    };
   }
   return {held: heldId(group.pixel_id), field: 'pixel_id'};
 }
