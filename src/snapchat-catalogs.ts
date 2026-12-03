@@ -335,7 +335,16 @@ export function snapCatalogPrerequisites(p: CompiledRequest, states: unknown[]):
   const before = catalogs.find(x => x.id === c.id);
   if (!before)
     fail('STATE_NOT_FOUND', 'Catalog ' + String(c.id) + " is not a catalog of the ad account's organization.", {}, 404);
-  if (before.vertical !== c.vertical) invalid('A catalog keeps its vertical; only name and event_sources change.');
+  // What the update leaves out is the catalog's own (the review restates it, `snapCatalogStateChecks`), so it is judged as the whole catalog it sends.
+  const whole = {
+    ...c,
+    ...Object.fromEntries(
+      ['name', 'vertical', 'event_sources']
+        .filter(k => c[k] === undefined && before[k] != null)
+        .map(k => [k, before[k]]),
+    ),
+  };
+  if (before.vertical !== whole.vertical) invalid('A catalog keeps its vertical; only name and event_sources change.');
   // The reference lists source as read-only and an update changes name and event_sources: naming another source or other settings is refused.
   for (const k of carried)
     if (c[k] !== undefined && stable(c[k]) !== stable(before[k]))
@@ -348,7 +357,7 @@ export function snapCatalogPrerequisites(p: CompiledRequest, states: unknown[]):
           k +
           ' out and AMCP sends the current one unchanged.',
       );
-  if (before.name === c.name && stable(before.event_sources) === stable(sources(c.event_sources)))
+  if (before.name === whole.name && stable(before.event_sources) === stable(sources(whole.event_sources)))
     invalid('Catalog ' + String(c.id) + ' already has these values.');
 }
 /**

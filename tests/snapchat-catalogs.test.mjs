@@ -198,8 +198,25 @@ test('shapes are refused before any request: batches, other verticals, apps, par
       {name: 'X', vertical: 'COMMERCE', source: 'FEED'},
     ])
       assert.equal((await f.create(catalog)).success, false, JSON.stringify(catalog));
-    assert.equal((await f.update({id: 'cat-1', name: 'Renamed'})).success, false, 'partial update');
     assert.equal(f.calls.length, 0);
+  } finally {
+    f.store.close();
+  }
+});
+
+// r25-update-shapes: "The API expects the entire object" (Dynamic Product Ads): an update that names only what it changes is no longer refused, the
+// review puts the other attributes back from the catalog's live read, and says so.
+test('an update that names only the id and the name is prepared whole from the catalog’s live read, each restated attribute shown', async () => {
+  const f = fixture();
+  try {
+    const p = ok(await f.update({id: 'cat-1', name: 'Renamed'}));
+    const sent = p.data.request.body.catalogs[0];
+    assert.equal(sent.name, 'Renamed');
+    assert.equal(sent.vertical, 'COMMERCE');
+    assert.deepEqual(sent.event_sources.map(x => x.id).sort(), ['px-1', 'px-2']);
+    assert.equal(p.data.creative_impact.restated_unchanged.vertical, 'COMMERCE');
+    assert.deepEqual(p.data.creative_impact.changed.name.after, 'Renamed');
+    assert.equal(p.data.creative_impact.may_affect_serving, false);
   } finally {
     f.store.close();
   }

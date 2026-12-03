@@ -387,7 +387,8 @@ export function snapProductFeedPrerequisites(p: CompiledRequest, states: unknown
   // The whole feed is sent: every attribute the update leaves out is put back at the value of the feed's live read, verbatim (r25-update-shapes, the
   // restate rule of r25-restate-verbatim), and the complete request is checked with no stand-in. A feed the read cannot complete is refused.
   const add = Object.fromEntries(
-    ['catalog_id', 'name', 'default_currency', 'status', 'feed_type', 'schedule']
+    // Not the status: it is Snapchat's own state of the feed (the reference documents only ACTIVE as a value to send), so an update names it or leaves it out.
+    ['catalog_id', 'name', 'default_currency', 'feed_type', 'schedule']
       .filter(k => f[k] === undefined && before[k] != null)
       .map(k => [k, before[k]]),
   );
