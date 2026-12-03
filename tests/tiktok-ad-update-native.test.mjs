@@ -771,7 +771,12 @@ test('review S3-4: a held field that is neither a creative field nor the row’s
 test('review S3-6: execute sends the stored, whole request; a restated field that changed, or a held field that appeared, after the review is STATE_CHANGED and sends nothing', async () => {
   const f = fixture();
   try {
-    const body = {advertiser_id: account, adgroup_id: '200', ad_ids: ['400'], creatives: [{ad_id: '400', ad_name: 'R'}]};
+    const body = {
+      advertiser_id: account,
+      adgroup_id: '200',
+      ad_ids: ['400'],
+      creatives: [{ad_id: '400', ad_name: 'R'}],
+    };
     // 1 and 2: a restated field of the ad changes after the review.
     const first = await f.prepare(body);
     assert.equal(first.success, true, JSON.stringify(first.error ?? first.data).slice(0, 300));

@@ -1259,7 +1259,9 @@ test('review S3-1: a squad whose read holds a null lifetime budget, or AUTO_BID 
     const f = fixture();
     try {
       change(f.rows['adsquads/squad1']!);
-      const p = await f.prepare(f.args('snapchat_adsquad_replace', {adsquads: [{id: 'squad1', name: 'Renamed ' + name}]}));
+      const p = await f.prepare(
+        f.args('snapchat_adsquad_replace', {adsquads: [{id: 'squad1', name: 'Renamed ' + name}]}),
+      );
       assert.equal(p.success, true, name + ' ' + JSON.stringify(p.error ?? p.data).slice(0, 300));
       assert.equal((await f.execute(p)).success, true, name);
       assert.equal((await f.verify(p)).data.status, 'verified', name);
