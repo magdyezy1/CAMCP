@@ -456,6 +456,165 @@ function chooseEventSource(plan: CompiledRequest, stage: ResolveStage): undefine
   );
 }
 
+// ---- An app: the app list, the campaign's app and the app's attribution settings ----------------------------------------------
+
+const appListRoute = '/v1.3/app/list/',
+  attributionRoute = '/v1.3/tool/available/attribution_source/',
+  smartAdgroupCreateRoute = '/v1.3/smart_plus/adgroup/create/';
+/**
+ * Nobody types an app, or its attribution (r25-tracking-gaps item 4; owner 2026-12-01 and 2026-12-03). The answers read here are TikTok's own, from the
+ * pages "Get the app list", "Get info of an app" and "Get available attribution sources and data sources for an app" (content_slug get-the-app-list,
+ * get-info-of-an-app, get-available-attribution-sources-and-data-sources-for-an-app, v1.3, read 2026-12-03): `data.apps[]` with `app_id`, `app_name`,
+ * `platform`, `is_attribution_flex_enable`; and `data.available_attribution_source_list[]` with `available_attribution_source` and
+ * `available_data_source[]`. Each is a live read made just now, which is the proof; nothing stored is trusted.
+ * - An app Smart+ ad group create without `app_id`: the one app the advertiser lists for the platform (a regular app campaign has no app of its own;
+ *   several apps: a choice of only those; none: what TikTok lacks). Without `app_attribution_source` and
+ *   `app_data_source`, for an app TikTok marks eligible: the one pair the app offers (several sources or data sources: a choice of only those).
+ * A value the caller gave is never touched.
+ */
+async function appRows(plan: CompiledRequest, stage: ResolveStage, advertiser: string): Promise<JsonObject[]> {
+  const env = await answer(stage, listRead(plan, advertiser, 'tiktok_app_list_get', appListRoute, {})),
+    apps = env && obj(env.data) && Array.isArray(env.data.apps) ? env.data.apps : undefined;
+  if (!apps)
+    throw refusal(
+      'TikTok’s app list for this advertiser could not be read just now (read ' +
+        appListRoute +
+        '), so AMCP cannot find the app. Try again.',
+      {account_id: advertiser},
+    );
+  return apps.filter((a): a is JsonObject => obj(a) && asId(a.app_id, numericId) !== undefined);
+}
+async function fillApp(
+  plan: CompiledRequest,
+  stage: ResolveStage,
+  advertiser: string,
+): Promise<JsonObject | undefined> {
+  const b = plan.body;
+  if (!obj(b) || plan.method !== 'POST') return undefined;
+  const route = routeOf(plan),
+    next: JsonObject = {...b},
+    said: string[] = [],
+    found: JsonObject = {};
+  if (route === smartAdgroupCreateRoute) {
+    if (b.promotion_type !== 'APP_ANDROID' && b.promotion_type !== 'APP_IOS') return undefined;
+    // A body whose goal is no app goal is refused by its own shape rules; the app list is not read for it.
+    if (!['INSTALL', 'IN_APP_EVENT', 'VALUE'].includes(b.optimization_goal)) return undefined;
+    // A regular app campaign has no app of its own (its ad groups name it), so the app is the one the advertiser lists for the platform.
+    if (given(b.app_id) === undefined) {
+      const platform = b.promotion_type === 'APP_ANDROID' ? 'ANDROID' : 'IOS',
+        apps = (await appRows(plan, stage, advertiser)).filter(
+          a => a.platform === undefined || a.platform === platform,
+        );
+      if (apps.length > 1)
+        throw choiceRefusal(
+          {code: 'TIKTOK_APP_CHOICE_REQUIRED', label: 'TikTok app', plural: 'TikTok apps', field: 'app_id'},
+          apps.map(a => ({
+            id: String(a.app_id),
+            ...(typeof a.app_name === 'string' && a.app_name.trim() ? {name: a.app_name.trim().slice(0, 100)} : {}),
+          })),
+          id => stage.callWith('payload.app_id', id),
+        );
+      if (!apps.length)
+        throw refusal(
+          'TikTok lists no ' +
+            platform +
+            ' app for this advertiser (read ' +
+            appListRoute +
+            '). Add the app in TikTok Events Manager, then try again; or send app_id yourself.',
+          {account_id: advertiser},
+        );
+      const only = String(apps[0]!.app_id);
+      next.app_id = only;
+      said.push(foundAutomatically('TikTok app', {id: only, proof: appListRoute}));
+      found.app = {id: only};
+    }
+    const app = given(next.app_id);
+    const haveSource = given(b.app_attribution_source),
+      haveData = given(b.app_data_source);
+    // Both halves given is the caller's (typed values stay untouched); one given is narrowed by the read, so a choice's next_call may set one field.
+    if (app !== undefined && (haveSource === undefined || haveData === undefined)) {
+      const row = (await appRows(plan, stage, advertiser)).find(a => String(a.app_id) === app);
+      if (row?.is_attribution_flex_enable === true) {
+        const env = await answer(
+            stage,
+            listRead(plan, advertiser, 'tiktok_app_attribution_source_get', attributionRoute, {
+              app_id: app,
+              ...(given(b.optimization_event) ? {optimization_event: b.optimization_event} : {}),
+            }),
+          ),
+          listed =
+            env && obj(env.data) && Array.isArray(env.data.available_attribution_source_list)
+              ? env.data.available_attribution_source_list.filter(
+                  (o: unknown): o is JsonObject =>
+                    obj(o) &&
+                    typeof o.available_attribution_source === 'string' &&
+                    Array.isArray(o.available_data_source),
+                )
+              : [],
+          dataOf = (o: JsonObject) =>
+            (o.available_data_source as unknown[]).filter((x): x is string => typeof x === 'string'),
+          options = listed.filter(
+            o =>
+              (haveSource === undefined || o.available_attribution_source === haveSource) &&
+              (haveData === undefined || dataOf(o).includes(String(haveData))),
+          ),
+          // The next_call sets the whole pair, so the shape rule ("set together") passes on the next pass.
+          pair = (source: string, data: string): JsonObject => {
+            const c = stage.callWith('payload.app_attribution_source', source),
+              inputs = c.arguments as JsonObject,
+              key = inputs.payload === undefined && inputs.body !== undefined ? 'body' : 'payload';
+            return {...c, arguments: {...inputs, [key]: {...(inputs[key] as JsonObject), app_data_source: data}}};
+          };
+        if (options.length > 1 && haveSource === undefined)
+          throw choiceRefusal(
+            {
+              code: 'TIKTOK_APP_ATTRIBUTION_CHOICE_REQUIRED',
+              label: 'TikTok app attribution source',
+              plural: 'TikTok app attribution sources',
+              field: 'app_attribution_source',
+            },
+            options.map(o => ({id: String(o.available_attribution_source)})),
+            id => {
+              const o = options.find(x => x.available_attribution_source === id)!,
+                data = haveData !== undefined ? String(haveData) : dataOf(o).length === 1 ? dataOf(o)[0]! : undefined;
+              return data === undefined ? stage.callWith('payload.app_attribution_source', id) : pair(id, data);
+            },
+          );
+        const only = options[0],
+          sources = only ? dataOf(only) : [];
+        if (only && haveData === undefined && sources.length > 1)
+          throw choiceRefusal(
+            {
+              code: 'TIKTOK_APP_ATTRIBUTION_CHOICE_REQUIRED',
+              label: 'TikTok app data source',
+              plural: 'TikTok app data sources',
+              field: 'app_data_source',
+            },
+            sources.map(id => ({id})),
+            id => pair(String(only.available_attribution_source), id),
+          );
+        if (only && options.length === 1) {
+          const source = String(only.available_attribution_source),
+            data = haveData !== undefined ? String(haveData) : sources.length === 1 ? sources[0]! : undefined;
+          if (data !== undefined) {
+            next.app_attribution_source = source;
+            next.app_data_source = data;
+            said.push(
+              foundAutomatically('App attribution source ' + source + ' with data source', {
+                id: data,
+                proof: attributionRoute,
+              }),
+            );
+          }
+        }
+      }
+    }
+  } else return undefined;
+  if (!said.length) return undefined;
+  complete(plan, advertiser, {body: next});
+  return {...found, advertiser_id: advertiser, message: said.join(' ')};
+}
+
 // ---- The hook, the scope check and the words -----------------------------------------------------------------------------------
 
 /**
@@ -477,6 +636,7 @@ export async function resolveTiktokAttached(
   if (plan.method === 'GET' && plan.readOnly && route === musicAuthorizationRoute)
     return admitIdentity(plan, stage, advertiser);
   if (plan.method === 'POST' && route === eventSourceBindRoute) return chooseEventSource(plan, stage);
+  if (plan.method === 'POST' && route === smartAdgroupCreateRoute) return fillApp(plan, stage, advertiser);
   return undefined;
 }
 /** Whether this qualified read carries the mark of a store or identity that was just proved for exactly the ones it names. */

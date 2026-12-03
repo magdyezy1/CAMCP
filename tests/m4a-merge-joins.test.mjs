@@ -611,10 +611,11 @@ test('J-3: the purchases pack puts the pixel on its CONVERT ad group and no pack
     assert.doesNotMatch(JSON.stringify(ad), /tracking_pixel_id/);
   }
   // The edit: smartedits' world (its reads) holding the ad group and the ad the recipe built, the ad's configuration restated as read.
-  const edited = () => {
+  const edited = goal => {
     const e = editsFixture();
     t.after(() => e.store.close());
     e.groups[901] = structuredClone(traffic.groups.get('901'));
+    if (goal) e.groups[901].optimization_goal = goal;
     e.ads[902] = structuredClone(traffic.ads.get('902'));
     return e;
   };
@@ -625,8 +626,10 @@ test('J-3: the purchases pack puts the pixel on its CONVERT ad group and no pack
   // r25-field3-livefix, item 4 refused this edit before any write (TikTok keeps "0" when a pixel is sent for a website ad, the live check LV-20 (b)).
   // r25-restate-first, item 4: an ad whose ad group holds no pixel (this CLICK one) is the declared probe again: sent once, and the read-back decides,
   // verified only when it shows the pixel; the property the earlier test pinned (nothing is reported as applied that TikTok did not apply) is kept.
+  // r25-tracking-gaps item 3 (lead, 2026-12-03): the click goal is proven live (TikTok kept the pixel on a test ad and three Traffic ads), so only a landing page
+  // view ad group is still the declared probe; the click ad group below is a supported write, verified by the same read-back.
   for (const behaviour of ['stored', 'dropped']) {
-    const probe = edited();
+    const probe = edited('TRAFFIC_LANDING_PAGE_VIEW');
     probe.behaviour.pixel = behaviour;
     const p = await probe.prepared(pixelEdit(probe.ads[902]));
     assert.equal(p.data.creative_impact.tracking_pixel.probe, true, behaviour);
@@ -636,6 +639,19 @@ test('J-3: the purchases pack puts the pixel on its CONVERT ad group and no pack
     const v = await probe.verify(p.data.review_id);
     assert.equal(v.data.status === 'verified', behaviour === 'stored', behaviour + ' ' + JSON.stringify(v.data.checks));
     assert.equal(v.data.checks[0].pixel_probe.applied, behaviour === 'stored', behaviour);
+  }
+  for (const behaviour of ['stored', 'dropped']) {
+    const click = edited();
+    click.behaviour.pixel = behaviour;
+    const p = await click.prepared(pixelEdit(click.ads[902]));
+    const pixel = p.data.creative_impact.tracking_pixel;
+    assert.equal(pixel.probe, undefined, behaviour + ': a click ad group is no probe');
+    assert.equal(pixel.verified_live, '2026-12-03', behaviour);
+    assert.equal((await click.execute(p.data.review_id)).success, true, behaviour);
+    const v = await click.verify(p.data.review_id);
+    // A pixel TikTok did not keep is a mismatch, never a success: the read-back decides, as for every edit.
+    assert.equal(v.data.status === 'verified', behaviour === 'stored', behaviour + ' ' + JSON.stringify(v.data.checks));
+    assert.equal(v.data.checks[0].pixel_probe, undefined, behaviour);
   }
 });
 

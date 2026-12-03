@@ -27,6 +27,12 @@ const sites = [
     size: 200,
     routes: ['GET /ad_accounts/{ad_account_id}/ad_groups', 'GET /ad_accounts/{ad_account_id}/ads'],
   },
+  // r25-tracking-gaps: the tracking read lists the account's campaigns and ad groups, 500 a page (the maximum of each route is 1000).
+  {
+    file: 'src/reddit-tracking-gaps.ts',
+    size: 500,
+    routes: ['GET /ad_accounts/{ad_account_id}/ad_groups', 'GET /ad_accounts/{ad_account_id}/campaigns'],
+  },
   {file: 'src/reddit-writes.ts', size: 1000, routes: ['GET /ad_accounts/{ad_account_id}/pixels']},
 ];
 const byFile = (a, b) => a.file.localeCompare(b.file) || a.size - b.size;

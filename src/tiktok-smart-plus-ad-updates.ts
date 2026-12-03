@@ -11,7 +11,10 @@ import {
   tiktokAdPixelRead,
   tiktokHeldPixel,
   tiktokPixelGroupKind,
+  tiktokPixelEditable,
   tiktokPixelProbe,
+  tiktokPixelVerified,
+  tiktokPixelVerifiedNote,
   tiktokPixelProbeNote,
   tiktokPixelProbeObserved,
   tiktokQuotedId,
@@ -38,6 +41,8 @@ import {
   checkEndCards,
   checkLandingPage,
   assertInstantFormPages,
+  assertDeeplinks,
+  assertCustomProductPages,
   collect,
   refuse,
   assertUtmMatch,
@@ -103,6 +108,9 @@ const editable = [
   'page_list',
   'ad_configuration',
   'ad_configuration_patch',
+  // r25-tracking-gaps item 4 (update-an-upgraded-smart-ad, read 2026-12-03): the deeplink and the iOS custom product page of an app ad.
+  'deeplink_list',
+  'custom_product_page_list',
 ];
 const content = [
   'creative_list',
@@ -112,6 +120,8 @@ const content = [
   'page_list',
   'ad_configuration',
   'ad_configuration_patch',
+  'deeplink_list',
+  'custom_product_page_list',
 ];
 
 export const tiktokSmartPlusAdUpdateKind = (p: CompiledRequest) =>
@@ -199,6 +209,9 @@ export function assertTiktokSmartPlusAdUpdate(plan: CompiledRequest, body: JsonO
     else checkAdTexts(body.ad_text_list, kind, found, false);
   }
   if (body.end_card_list !== undefined) checkEndCards(body.end_card_list, found);
+  if (body.deeplink_list !== undefined) collect(found, () => assertDeeplinks(body.deeplink_list));
+  if (body.custom_product_page_list !== undefined)
+    collect(found, () => assertCustomProductPages(body.custom_product_page_list));
   // The profile choice is a Push's: an edit that names posts takes ON only, and one that names no creatives leaves it to the ad it edits.
   const darkPost = kind === 'pull' ? 'on' : 'any';
   const url =
@@ -294,6 +307,26 @@ export function tiktokSmartPlusAdUpdateFollowUp(
 ): CompiledRequest[] {
   const b = plan.body as JsonObject,
     filtering = read.query?.filtering as JsonObject | undefined;
+  // A custom product page is judged against the campaign of the ad's ad group, read after the ad group (r25-tracking-gaps item 4).
+  if (
+    tiktokSmartPlusAdUpdateKind(plan) &&
+    b.custom_product_page_list !== undefined &&
+    read.path === '/v1.3/smart_plus/adgroup/get/'
+  ) {
+    const g = (obj(data) && obj(data.data) && Array.isArray(data.data.list) ? data.data.list : []).find(
+      (r: JsonObject) => Object.hasOwn(r ?? {}, 'promotion_type'),
+    ) as JsonObject | undefined;
+    return g && numeric(String(g.campaign_id))
+      ? [
+          {
+            ...read,
+            path: '/v1.3/smart_plus/campaign/get/',
+            action: 'tiktok_smart_plus_campaign_get',
+            query: {advertiser_id: plan.accountId, filtering: {campaign_ids: [String(g.campaign_id)]}, page_size: 100},
+          },
+        ]
+      : [];
+  }
   if (
     !tiktokSmartPlusAdUpdateKind(plan) ||
     read.path !== tiktokSmartPlusAdGetPath ||
@@ -322,8 +355,9 @@ export function tiktokSmartPlusAdUpdateFollowUp(
   const patchNamesPixel = obj(patch?.tracking_info) && patch.tracking_info.tracking_pixel_id !== undefined,
     kept = patch && !patchNamesPixel ? tiktokHeldPixel(held) : undefined,
     pixel = named ?? (numeric(kept) ? kept : undefined);
-  if (pixel === undefined) return reads;
-  if (named === undefined) reads.push({...read, ...tiktokAdPixelRead(plan.accountId, pixel)});
+  const cpp = b.custom_product_page_list !== undefined;
+  if (pixel === undefined && !cpp) return reads;
+  if (pixel !== undefined && named === undefined) reads.push({...read, ...tiktokAdPixelRead(plan.accountId, pixel)});
   const group = String(row?.adgroup_id);
   if (numeric(group))
     reads.push({
@@ -515,12 +549,14 @@ function pixelPrerequisites(
   const kind = tiktokPixelGroupKind(group);
   // A website ad whose ad group holds no pixel is the declared probe (r25-restate-first, item 4): it is judged by the pixel list alone, and
   // the review and the read-back say what it is. A website ad whose ad group holds a pixel (a CONVERT goal), or a catalog one, stays refused.
-  if (tiktokPixelProbe(group)) {
+  if (tiktokPixelEditable(group)) {
     collect(found, () => tiktokAdPixelListCheck(pixel, values));
     return;
   }
   if (kind !== 'instant_form') {
-    collect(found, () => tiktokRefuseEditedPixel(kind === 'website' && catalogGroup(group) ? 'other' : kind, plan));
+    collect(found, () =>
+      tiktokRefuseEditedPixel(kind === 'website' && catalogGroup(group) ? 'other' : kind, plan, group),
+    );
     return;
   }
   collect(found, () => tiktokAdPixelPrerequisites(pixel, group, groupId, values));
@@ -700,6 +736,42 @@ function handBack(plan: CompiledRequest, merged: JsonObject): never {
   );
 }
 /** Checked against the state read before review and again before execution. */
+/**
+ * A custom product page is "valid only when ... objective_type is APP_PROMOTION, app_promotion_type is APP_RETARGETING, is_search_campaign is false;
+ * at the ad group level an iOS app is specified" (update-an-upgraded-smart-ad, read 2026-12-03): the ad's ad group and its campaign decide.
+ */
+function customProductPagePrerequisite(row: JsonObject, values: unknown[]): void {
+  const {id, group} = groupRowOf(row, values);
+  if (!group)
+    throw new MirrorError(
+      'STATE_TARGET_MISMATCH',
+      'The ad group of Smart+ ad ' + String(row.smart_plus_ad_id) + ' was not returned.',
+      {
+        adgroup_id: id,
+      },
+    );
+  const campaign = values
+    .flatMap(v => (obj(v) && obj(v.data) && Array.isArray(v.data.list) ? v.data.list : []))
+    .find(
+      (r: JsonObject) =>
+        String(r?.campaign_id) === String(group.campaign_id) &&
+        r?.objective_type !== undefined &&
+        !Object.hasOwn(r, 'adgroup_id'),
+    ) as JsonObject | undefined;
+  if (!campaign) throw new MirrorError('STATE_READ_FAILED', 'The campaign of ad group ' + id + ' was not read.');
+  if (
+    group.promotion_type !== 'APP_IOS' ||
+    campaign.objective_type !== 'APP_PROMOTION' ||
+    campaign.app_promotion_type !== 'APP_RETARGETING' ||
+    campaign.is_search_campaign === true
+  )
+    invalid(
+      'custom_product_page_list',
+      'A custom product page is valid only for an iOS app ad group (APP_IOS) of an app retargeting campaign that is not a Search campaign; ad group ' +
+        id +
+        ' is not one.',
+    );
+}
 export function tiktokSmartPlusAdUpdatePrerequisites(plan: CompiledRequest, values: unknown[]): void {
   if (!tiktokSmartPlusAdUpdateKind(plan)) return;
   const b = plan.body as JsonObject,
@@ -714,6 +786,7 @@ export function tiktokSmartPlusAdUpdatePrerequisites(plan: CompiledRequest, valu
   // Every state rule is judged and the edit is refused once with all of them, the impossible ones first and each with where it can be done
   // instead (r25-restate-first, theme C and the A-note). What the read could not return (STATE_TARGET_MISMATCH, STATE_READ_FAILED) stands alone.
   const found: Violation[] = [];
+  if (b.custom_product_page_list !== undefined) collect(found, () => customProductPagePrerequisite(row, values));
   if (row.operation_status === 'FROZEN')
     collect(found, () =>
       impossible('smart_plus_ad_id', 'Smart+ ad ' + ad + ' is terminated (FROZEN).', [
@@ -905,6 +978,11 @@ const probedPixel = (row: JsonObject, pixel: string, state: unknown[]): boolean 
 const tiktokSmartPlusAdUpdateSource = 'https://business-api.tiktok.com/portal/docs/update-an-upgraded-smart-ad/v1.3';
 /** Whether a setting is what the read holds: the same value, an ID in either spelling, the `null` entries TikTok pads a list with being no value. */
 const sameSetting = sameValue;
+/** Whether the pixel an edit names is the supported write of a click (Traffic) ad group that holds no pixel (verified live on 2026-12-03). */
+const verifiedPixel = (row: JsonObject, pixel: string, state: unknown[]): boolean => {
+  const {group} = groupRowOf(row, state);
+  return !!group && !restatedPixel(row, pixel, state) && tiktokPixelVerified(group);
+};
 export function tiktokSmartPlusAdUpdateImpact(plan: CompiledRequest, state: unknown[], override: boolean): JsonObject {
   const b = plan.body as JsonObject,
     row = adOf(plan, state) ?? {},
@@ -1057,7 +1135,9 @@ export function tiktokSmartPlusAdUpdateImpact(plan: CompiledRequest, state: unkn
               ? {restated_unchanged: true, meaning: tiktokRestatedPixelMeaning}
               : probedPixel(row, pixel, state)
                 ? {probe: true, meaning: tiktokPixelProbeNote}
-                : {}),
+                : verifiedPixel(row, pixel, state)
+                  ? {verified_live: '2026-12-03', meaning: tiktokPixelVerifiedNote}
+                  : {}),
           },
         }
       : {}),
