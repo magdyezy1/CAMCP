@@ -7,23 +7,24 @@ import type {CompiledRequest, JsonObject} from './types.js';
  * finding 2026-12-04: a campaign create with an invented objective_type and budget_mode passed prepare, and only the provider refused it).
  *
  * Owner rule: never refuse what the platform accepts. So a rule exists only where AMCP holds a documented list, and each says how far to trust it:
- * - `authoritative`: the list is the provider's closed, documented set; a value outside it is refused, every broken field in one answer.
- * - `advisory`: the list may be stale (a provider that adds values often) or was captured in part; a value outside it only adds a warning to
- *   the review, and the provider decides.
+ * - `authoritative`: the documentation lists every value; a value outside it is refused, every broken field in one answer.
+ * - `advisory`: the list may be stale (a provider that adds values often), conflicts within its own page, or was captured in part; a value
+ *   outside it only adds a warning to the review, and the provider decides.
  * An empty or missing `values` is no check at all, never a refusal. A route whose family has hand-written enum rules is left to the family
  * (assertWriteShape skips the table there), so a field is never reported twice. Providers with a pinned vendor schema are covered by the wire
  * contract (src/wire-contracts.ts: enum absent from the pinned document), not repeated here.
- * shortcut: top-level body fields only; widen to nested paths when a documented nested list needs it.
  */
 export interface EnumRule {
-  method: string;
-  /** The exact route paths the rule covers. */
-  paths: readonly string[];
-  /** A top-level body field holding a string or a list of strings. */
+  /** The HTTP methods the rule covers. */
+  methods: readonly string[];
+  /** The route paths the rule covers (exact, or a pattern), and/or the actions it covers: a match of either applies. */
+  paths: readonly (string | RegExp)[];
+  actions?: readonly string[];
+  /** A body field path: `a.b` nests, `a[]` walks a list of records. The value is a string or a list of strings (a comma-joined string is split). */
   field: string;
   values: readonly string[];
   authority: 'authoritative' | 'advisory';
-  /** Where the full list is: the document it was read from, and the table that holds it. */
+  /** Where the full list is: the document it was read from (URL and date), and the table that holds it. */
   source: string;
 }
 
@@ -31,15 +32,36 @@ export interface EnumRule {
 const shown = 12;
 const echo = (v: string) => (v.length > 60 ? v.slice(0, 60) + '...' : v);
 
+/** Every string at `field` (a dotted path, `[]` walking lists) of `value`. */
+function stringsAt(value: unknown, field: string): string[] {
+  let level: unknown[] = [value];
+  for (const part of field.split('.')) {
+    const walk = part.endsWith('[]'),
+      key = walk ? part.slice(0, -2) : part;
+    level = level.flatMap(v => {
+      const next = v && typeof v === 'object' && !Array.isArray(v) ? (v as JsonObject)[key] : undefined;
+      return walk ? (Array.isArray(next) ? next : []) : [next];
+    });
+  }
+  return level
+    .flatMap(v => (Array.isArray(v) ? v : [v]))
+    .filter((v): v is string => typeof v === 'string')
+    .flatMap(v => v.split(',').map(s => s.trim()))
+    .filter(Boolean);
+}
+
+const covers = (rule: EnumRule, plan: CompiledRequest) =>
+  rule.methods.includes(plan.method) &&
+  (rule.paths.some(p => (typeof p === 'string' ? p === plan.path : p.test(plan.path))) ||
+    !!rule.actions?.includes(plan.action));
+
 export function assertEnumValues(plan: CompiledRequest, rules: readonly EnumRule[]): void {
   const body = plan.body;
   if (!body || typeof body !== 'object' || Array.isArray(body)) return;
   const set = violationSet('INVALID_ENUM_VALUE');
   for (const rule of rules) {
-    if (!rule.values.length || rule.method !== plan.method || !rule.paths.includes(plan.path)) continue;
-    const raw = (body as JsonObject)[rule.field],
-      given = (Array.isArray(raw) ? raw : [raw]).filter((v): v is string => typeof v === 'string');
-    const bad = [...new Set(given.filter(v => !rule.values.includes(v)))];
+    if (!rule.values.length || !covers(rule, plan)) continue;
+    const bad = [...new Set(stringsAt(body, rule.field).filter(v => !rule.values.includes(v)))];
     if (!bad.length) continue;
     const list = rule.values.slice(0, shown).join(', ') + (rule.values.length > shown ? ', ...' : ''),
       what = bad.map(v => '"' + echo(v) + '"').join(', ');
@@ -57,7 +79,9 @@ export function assertEnumValues(plan: CompiledRequest, rules: readonly EnumRule
           what +
           ' is not one of the documented values: ' +
           list +
-          (rule.values.length > shown ? ' (' + rule.values.length + ' values; the full list is in ' + rule.source + ')' : '') +
+          (rule.values.length > shown
+            ? ' (' + rule.values.length + ' values; the full list is in ' + rule.source + ')'
+            : '') +
           '.',
         {
           field: rule.field,

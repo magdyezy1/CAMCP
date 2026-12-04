@@ -1,8 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {assertEnumValues} from '../dist/src/enum-checks.js';
-import {tiktokEnumRules} from '../dist/src/tiktok-enums.js';
-import {assertRefused} from './helpers/assert-refused.mjs';
+import {tiktokEnumRules} from '../dist/src/tiktok-enums.js';import {assertRefused} from './helpers/assert-refused.mjs';
 import {advertiserWorld} from './helpers/tiktok-advertiser-noise.mjs';
 import {standardCreates} from './helpers/tiktok-standard-creates.mjs';
 
@@ -81,7 +80,7 @@ test('an advisory list warns in the review and refuses nothing', async () => {
 
 const plan = body => ({method: 'POST', path: '/p', body, warnings: []});
 const rule = (values, authority = 'authoritative') => ({
-  method: 'POST',
+  methods: ['POST'],
   paths: ['/p'],
   field: 'kind',
   values,

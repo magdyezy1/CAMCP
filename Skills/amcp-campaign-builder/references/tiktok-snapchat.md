@@ -904,12 +904,6 @@ do it, and cannot end an authorization either. Two reviewed families take the re
   UI-made ad has no `creative_auto_add_toggle`) must be named by the patch.
 - An edit that breaks several rules is refused once with every violation in `details.violations`,
   as a create is.
-- A classic campaign or ad group write whose enum field holds a value outside TikTok's documented
-  list (`objective_type`, `budget_mode`, `campaign_type`, `campaign_app_profile_page_state`) is
-  refused with `INVALID_ENUM_VALUE` before any request: each violation names the field, the value
-  and the allowed values (the first 12, `allowed_count` counts them all). A list AMCP holds only in
-  part (`app_promotion_type`, `campaign_product_source`, `sales_destination`) never refuses: the
-  review carries a warning and TikTok decides. A field with no documented list is not checked.
 - Verification reads the ad and compares the edited fields; the read-back of `tracking_info` is
   compared on the keys that were sent, because TikTok returns more.
 
