@@ -67,7 +67,8 @@ test('J10, the tree part: a retail asset group with its 24-node tree is one revi
   // mutate (3). Its verification is a third call of 6 reads (r25-m5-readbacks; it was 21): one per resource type, and one of the whole tree. (R2.5 M3
   // round 2, S4-1: J10 was counted with its verification and J11 without, and J10 was not pinned.)
   const requests = x.queries.length + x.mutates.length;
-  assert.equal(requests, 7, 'provider requests of prepare and execute: ' + x.queries.join(' | ').slice(0, 800));
+  // r25-name-uniqueness: 8, one more than the 7 counted above: execute reads the names of the new campaign again before it sends (an asset group under that new campaign claims none).
+  assert.equal(requests, 8, 'provider requests of prepare and execute: ' + x.queries.join(' | ').slice(0, 800));
   const verified = await x.call('amcp_campaign', {action: 'verify', review_id: review.data.review_id});
   assert.equal(verified.data.status, 'verified', JSON.stringify(verified.data).slice(0, 2000));
   assert.equal(verified.data.checks.length, 44 - 24 + 1, 'every other operation keeps its own read; the tree is one');
@@ -476,7 +477,8 @@ test('J11: a Standard Shopping campaign with its 5-node product tree is one revi
   // mutate. Its verification is a third call of 6 reads (7 before r25-m3-live, F3, dropped the language criterion Google refuses): one per
   // operation but the tree's, and one of the whole tree.
   const requests = x.queries.length + x.mutates.length;
-  assert.equal(requests, 5, 'provider requests of prepare and execute: ' + x.queries.join(' | ').slice(0, 600));
+  // r25-name-uniqueness: 6, one more than the 5 counted above: execute reads the names of the new campaign again before it sends.
+  assert.equal(requests, 6, 'provider requests of prepare and execute: ' + x.queries.join(' | ').slice(0, 600));
   const verified = await x.verify(review);
   assert.equal(verified.data.status, 'verified', JSON.stringify(verified.data).slice(0, 2000));
   assert.equal(verified.data.checks.length, 5 + 1, 'every other operation keeps its own read; the tree is one');

@@ -91,6 +91,7 @@ import {googlePreflight} from './google-preflight.js';
 import type {DependencyEvidenceContext, MutationResponse} from './provider-adapter.js';
 import {googleRejectionIsNonApplied} from './google-write-rejection.js';
 import {googleCreated, googleNamedTargets} from './google-write-reconciliation.js';
+import {googleNameLookup} from './google-name-lookup.js';
 import {assertChainWithin, chainLimits, containsTempName} from './google-temp-names.js';
 import {withDefaultListingSource} from './google-listing-groups.js';
 import {googleShoppingTreeKind} from './google-shopping-tree.js';
@@ -105,6 +106,7 @@ import {normalizeAccount} from './account-id.js';
 import {googleAdPreviews} from './google-ad-previews.js';
 import {resolveGoogleAttached} from './google-ads-attached.js';
 import {usageNotExposed} from './provider-usage.js';
+import {googleBulk} from './google-ads-bulk-edits.js';
 
 /** The first errorCode token of a Google Ads failure (GoogleAdsFailure details), else the RPC status. */
 function googleErrorCode(body: unknown): string | number | undefined {
@@ -1070,6 +1072,8 @@ export const googleAdsHooks: ProviderHooks = Object.freeze({
   // Its parts of the reviewed write lifecycle (src/write-review.ts): targeting and the paused parents of new entities are
   // checked against the state, in that order, before the review's paused-parent check.
   writes: Object.freeze({
+    // "Set field F to V on these entities" (src/bulk-edits.ts, r25-bulk-edits).
+    bulk: googleBulk,
     // Its response contract for the one mutation (src/write-outcome.ts).
     confirms: googleConfirms,
     // A long mutation's parts of 25 under one approval (src/write-groups.ts).
@@ -1095,6 +1099,9 @@ export const googleAdsHooks: ProviderHooks = Object.freeze({
     // An uncertain write's reconciliation (src/write-reconciliation.ts): its named creates found by name, the
     // operations' resources as the receipt of an update or removal.
     createdLookup: googleCreated,
+    // A campaign, ad group, asset group or named budget whose name another holds is refused before it is sent (r25-name-uniqueness, 2026-12-04;
+    // src/google-name-lookup.ts cites the error enums).
+    nameLookup: googleNameLookup,
     namedTargets: googleNamedTargets,
     // The owner's spending policy (src/spend-policy.ts): its switches over the user access a write grants, and the
     // money fields of the pinned Discovery document.

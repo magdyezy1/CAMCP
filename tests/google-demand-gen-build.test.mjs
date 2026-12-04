@@ -75,7 +75,7 @@ function setup(options = {}) {
   };
 }
 
-test('the J12 build is two MCP calls, one provider mutate and six provider requests, the default validation included', async () => {
+test('the J12 build is two MCP calls, one provider mutate and seven provider requests, the default validation included (r25-name-uniqueness: the execute reads the names again)', async () => {
   const x = setup();
   try {
     const review = await x.prepare();
@@ -102,7 +102,7 @@ test('the J12 build is two MCP calls, one provider mutate and six provider reque
     assert.equal(x.mcpCalls(), 2, 'prepare and execute');
     assert.deepEqual(
       {reads: x.count('read'), validations: x.count('validation'), writes: x.count('write'), requests: x.requests()},
-      {reads: 4, validations: 1, writes: 1, requests: 6},
+      {reads: 5, validations: 1, writes: 1, requests: 7},
     );
     // What was sent is the build, whole: the geography is on the ad group, and no campaign-level criterion is in it.
     const sent = x.responder.log.find(r => r.kind === 'write').body.mutate_operations;

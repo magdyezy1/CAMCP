@@ -70,6 +70,7 @@ import type {MutationResponse} from './provider-adapter.js';
 import {snapchatCatalogIngestion} from './snapchat-catalog-ingestion.js';
 import {snapchatAdPreviews} from './snapchat-ad-previews.js';
 import {fieldsObject, jsonPatchOps, parentFromRecords} from './plain-update.js';
+import {snapchatBulk} from './snapchat-bulk-edits.js';
 
 const obj = (v: unknown): JsonObject => (v && typeof v === 'object' && !Array.isArray(v) ? (v as JsonObject) : {});
 /**
@@ -611,6 +612,8 @@ export const snapchatHooks: ProviderHooks = Object.freeze({
   // reads; an ad's lead form is read after its creative, and its creatives' prerequisites are checked after every read;
   // an edited creative's references must be the account's, and the ads a creative edit changes are listed.
   writes: Object.freeze({
+    // "Set field F to V on these entities" (src/bulk-edits.ts, r25-bulk-edits).
+    bulk: snapchatBulk,
     // Its response contract for the one mutation (src/write-outcome.ts).
     confirms: snapchatConfirms,
     // A long record list's parts of 25 under one approval (src/write-groups.ts).

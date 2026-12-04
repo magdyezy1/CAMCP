@@ -76,6 +76,8 @@ export function smartPlusWebAdvertiser({identity = {}, post = {}, pixel = {}, po
       return page([
         {advertiser_id: smartPlusWebAccount, currency: 'USD', timezone: 'Etc/GMT', status: 'STATUS_ENABLE'},
       ]);
+    // r25-name-uniqueness (review S2-4): the read of a campaign create's name finds no holder (see tiktok-smart-plus-search.mjs).
+    if (method === 'GET' && path === '/v1.3/campaign/get/' && filtering.campaign_name !== undefined) return page([]);
     if (method === 'GET' && path === '/v1.3/smart_plus/campaign/get/')
       return page(idsOf('campaign_ids', campaigns, 'campaign_id'));
     if (method === 'GET' && path === '/v1.3/smart_plus/adgroup/get/')

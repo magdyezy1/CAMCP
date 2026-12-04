@@ -81,13 +81,13 @@ test('the J10 build without its tree, under an existing PAUSED retail campaign, 
   // mutate. The read-back of the 66 created resources is the separate verify call below, one read after another: batching them
   // is L2-11, which M5 owns and must lower (QUESTIONS Q1, the lead's decision of 2026-11-17).
   const searches = () => x.log.requests.filter((r: any) => r.path.endsWith(':search')).length;
-  assert.deepEqual({mcp: x.calls(), reads: searches(), mutates: x.log.mutates.length}, {mcp: 2, reads: 7, mutates: 1});
+  assert.deepEqual({mcp: x.calls(), reads: searches(), mutates: x.log.mutates.length}, {mcp: 2, reads: 8, mutates: 1}); // r25-name-uniqueness: +1 read, the names of the build read again at execute (one search of the prepare serves both the duplicate guard and the name check)
   const verified = await x.verify(review);
   assert.equal(verified.data.status, 'verified', JSON.stringify(verified.data).slice(0, 1500));
   assert.equal(verified.data.checks.length, 66);
   assert.deepEqual(
     {mcp: x.calls(), reads: searches()},
-    {mcp: 3, reads: 10},
+    {mcp: 3, reads: 11},
     'verify reads the 66 resources with one search for each resource type (3 searches; it was 66), r25-m5-readbacks',
   );
   assert.ok(

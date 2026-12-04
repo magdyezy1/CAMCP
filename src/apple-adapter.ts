@@ -17,6 +17,7 @@ import {
 import {appleActions, validateApplePlan} from './apple-native.js';
 import {requestAppleAccessToken} from './apple-auth.js';
 import {noPreviewRoute} from './ad-preview-kit.js';
+import {appleBulk} from './apple-bulk-edits.js';
 
 const obj = (v: unknown): JsonObject => (v && typeof v === 'object' && !Array.isArray(v) ? (v as JsonObject) : {});
 // SDK output-only processing/approval observations are not advertiser edits.
@@ -168,6 +169,8 @@ export const appleHooks: ProviderHooks = Object.freeze({
   // Writes and campaigns (wave 4c): its parts of the reviewed write lifecycle (src/write-review.ts). A shared budget
   // changes every account it spans, each bound and granted like the selected one; its organization is frozen.
   writes: Object.freeze({
+    // "Set field F to V on these entities" (src/bulk-edits.ts, r25-bulk-edits).
+    bulk: appleBulk,
     sharedAccounts: (plan: CompiledRequest) => appleSharedAccounts(plan),
     writePermission: assertMeasurementScopes,
     sharedState: appleSharedBudgetState,

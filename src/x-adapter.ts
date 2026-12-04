@@ -41,6 +41,7 @@ import {xCatalogIngestion} from './x-catalog-ingestion.js';
 import {xAdPreviews} from './x-ad-previews.js';
 import {resolveXAttached, xWorkflowRefusal} from './x-attached.js';
 import {assertXCampaignCreate, xCampaignCreatePrerequisites, xCampaignCreateSnapshots} from './x-entity-batches.js';
+import {xBulk} from './x-bulk-edits.js';
 
 const obj = (v: unknown): JsonObject => (v && typeof v === 'object' && !Array.isArray(v) ? (v as JsonObject) : {});
 /** X's catalog reference gives products and product sets a "JSON body"; catalogs and feeds take parameters. */
@@ -210,6 +211,8 @@ export const xHooks: ProviderHooks = Object.freeze({
   // review's paused-parent check (src/write-review.ts).
   // Its targeting criteria are read from their line item, and a create on an account reads the account.
   writes: Object.freeze({
+    // "Set field F to V on these entities" (src/bulk-edits.ts, r25-bulk-edits).
+    bulk: xBulk,
     // Its response contract for the one mutation (src/write-outcome.ts).
     confirms: xConfirms,
     parentChecks: validateXTargetingState,

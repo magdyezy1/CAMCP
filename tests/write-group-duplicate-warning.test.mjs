@@ -12,7 +12,11 @@ import {keywordAction, keywordWorld, keywords} from './helpers/google-keyword-gr
  * part's own warning is on its entry. The guard is the single review's: a warning, never a refusal; the person may want two. 30 synthetic budgets are
  * two parts, of 25 and 5.
  */
-const budget = (name, amount = 5000000) => ({create: {name, amountMicros: String(amount), deliveryMethod: 'STANDARD'}});
+// r25-name-uniqueness: Google refuses a second explicitly shared budget of one name (CampaignBudgetError DUPLICATE_NAME), so a repeated group of them is
+// refused at prepare. These budgets are unshared, which claim no name, so the guard against creating twice (a warning, never a refusal) is what is tested.
+const budget = (name, amount = 5000000) => ({
+  create: {name, amountMicros: String(amount), deliveryMethod: 'STANDARD', explicitlyShared: false},
+});
 const names = (prefix, from, to) => Array.from({length: to - from}, (_, i) => budget(prefix + ' ' + (from + i)));
 const prepare = (f, operations) =>
   f.write({

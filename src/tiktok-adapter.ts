@@ -127,6 +127,7 @@ import {
   tiktokAdgroupWithoutUnchanged,
 } from './tiktok-adgroup-updates.js';
 import {tiktokCreated} from './tiktok-write-reconciliation.js';
+import {tiktokNameLookup} from './tiktok-name-lookup.js';
 import {resolveTiktokCatalogRequest, tiktokCatalogBindingHooks, tiktokCatalogOrigin} from './tiktok-catalog-scope.js';
 import {resolveTiktokAttached, tiktokAttachedAdmits, tiktokQualifiedRefusal} from './tiktok-attached.js';
 import {catalogCreateRoute, locationCurrencyRoute, withCatalogCountry} from './tiktok-catalog-regions.js';
@@ -139,6 +140,7 @@ import {tiktokReportRoute} from './tiktok-report-jobs.js';
 import {tiktokAdPreviews} from './tiktok-ad-previews.js';
 import {tiktokRejectionIsNonApplied} from './tiktok-write-rejection.js';
 import {tiktokActivatesUnderServingParent, tiktokServingChildImpact} from './tiktok-serving-children.js';
+import {tiktokBulk} from './tiktok-bulk-edits.js';
 
 const obj = (v: unknown): JsonObject => (v && typeof v === 'object' && !Array.isArray(v) ? (v as JsonObject) : {});
 
@@ -869,6 +871,8 @@ export const tiktokHooks: ProviderHooks = Object.freeze({
   // own: r25-field-tiktok, #2), a custom conversion, a CTA portfolio and a manual ad identity are checked against the
   // state, in that order, after every read.
   writes: Object.freeze({
+    // "Set field F to V on these entities" (src/bulk-edits.ts, r25-bulk-edits).
+    bulk: tiktokBulk,
     // Its response contract for the one mutation (src/write-outcome.ts).
     confirms: tiktokConfirms,
     // A status update to DELETE deletes, though its route is an update (src/write-effects.ts).
@@ -895,6 +899,10 @@ export const tiktokHooks: ProviderHooks = Object.freeze({
     // An uncertain standard or Upgraded Smart+ create's reconciliation (src/write-reconciliation.ts): the advertiser's list in the
     // creation window around the claim, under the frozen parent, matched by exact name (R2.5 M2, L1-07; Smart+, R2.5 M4).
     createdLookup: tiktokCreated,
+    // A classic campaign create without a request_id whose name an existing campaign holds is refused before it is sent: TikTok refuses a
+    // duplicate name unless the request carries a request_id (every Smart+ create does), and then it is a warning (r25-name-uniqueness,
+    // 2026-12-04; src/tiktok-name-lookup.ts cites the pages).
+    nameLookup: tiktokNameLookup,
     // Q1, owner 2026-11-15 (R2.5 M4, the lead's design (b) of L5): a child created ENABLE under parents the review reads serving serves at
     // once, so it asks for spend_change_confirmed (src/preflight.ts), and a standard one's review says so (Smart+ families say it themselves).
     activatesUnderServingParent: tiktokActivatesUnderServingParent,

@@ -29,6 +29,7 @@ import type {AttachedFor, AttachedLookup} from './attached-candidates.js';
 import type {Registry} from './catalog.js';
 import type {TransportResult} from './transport.js';
 import type {BuiltGroup} from './write-groups.js';
+import type {BulkTable} from './bulk-edits.js';
 import type {VerificationRead} from './reviewed-family.js';
 import type {ReviewVolatile} from './review-state-core.js';
 import type {UsageProfile} from './provider-usage.js';
@@ -2075,6 +2076,8 @@ export interface WriteReviewHooks {
   shownRequest?(plan: CompiledRequest): unknown;
   /** A write the provider builds from state it reads (Google Ads' copy of product trees and match of a list of item ids). */
   readonly build?: BuildHooks;
+  /** The levels and fields "set field F to V on these entities" takes on this provider (src/bulk-edits.ts, r25-bulk-edits). */
+  readonly bulk?: BulkTable;
   /** The concurrency token a route takes from the state, unless its family owns it (Tag Manager's fingerprint). */
   concurrency?(plan: CompiledRequest, state: unknown[], routes: readonly VendorRoute[]): void;
   /** The provider's resources the state names, each owned by the account (Snapchat's creative references); refuses. */
@@ -2168,6 +2171,53 @@ export interface WriteReviewHooks {
     plan: CompiledRequest,
     state: unknown,
   ): {amounts: ReferencedMoney[]; old: ReferencedMoney[]; unsupported: string[]} | undefined;
+  /**
+   * The names a create or a rename claims where the provider's own documentation says it refuses a duplicate (r25-name-uniqueness, live finding
+   * 2026-12-04: TikTok refused a campaign create with 40002 after the review had passed), and the bounded reads that find who holds them. Asked at
+   * prepare and again at execute (src/name-uniqueness.ts); undefined for a write that claims no unique name. Each provider cites its page at its
+   * declaration. A holder found refuses the prepare (NAME_ALREADY_USED) and, at execute, the review (STATE_CHANGED); a list that was capped or
+   * failed leaves the check unknown, and the provider decides.
+   */
+  nameLookup?(
+    plan: CompiledRequest,
+    read: StateReadBuilder,
+    prefetched?: TransportResult[],
+    // The review's own state, at prepare (Tag Manager's complete workspace snapshot answers its check without a second read; review S3-2).
+    state?: readonly unknown[],
+  ): NameLookup | undefined;
+}
+/** An existing object that holds a name a write claims, as the review names it. */
+export interface NameHolder {
+  /** What it is (campaign, ad group, asset group, budget), as the message says it. */
+  kind: string;
+  /** The name it holds, as the provider lists it. */
+  name: string;
+  id: string;
+  status: string | null;
+  /** The provider's documentation does not back refusing this one (a paused ad group, a name that differs in case): a warning only. */
+  warn?: boolean;
+}
+/** The lookup of a write's claimed names (`WriteReviewHooks.nameLookup`). Reads only; nothing is sent. */
+export interface NameLookup {
+  /**
+   * True where the provider's documentation does not say the name must be unique (a rename whose page is silent): a holder found is then a warning
+   * in the review (`name_check.status` warning, a reason that asks for no flag), never a refusal, and execute does not call it a changed state.
+   */
+  advisory?: boolean;
+  /**
+   * Answers the review already holds of this lookup's reads (a create's own lookup of what exists, read at prepare, which Google's name check
+   * shares): they count as read, in order, and `reads` holds only what is still to ask. Execute never has them.
+   */
+  answered?: TransportResult[];
+  /** The first reads; every one is read-only and read through the review's own guarded reader. */
+  reads: CompiledRequest[];
+  /** The reads that follow the responses so far (the next page of a list that names one); none once every list is whole. */
+  more?(responses: TransportResult[]): CompiledRequest[];
+  /**
+   * From every response read, in order: the objects that hold a claimed name (never the object a rename targets, and a name compared as the
+   * provider compares it), and whether the lists read were whole. A holder found is evidence whether or not the list was whole.
+   */
+  held(responses: TransportResult[]): {holders: NameHolder[]; whole: boolean};
 }
 /** One amount a write changes through a reference (WriteReviewHooks.referencedMoney). */
 export interface ReferencedMoney {

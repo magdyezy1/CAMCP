@@ -32,6 +32,7 @@ import {dv360ConditionalPrograms} from './dv360-conditional-programs.js';
 import {noPreviewRoute} from './ad-preview-kit.js';
 import {usageNotExposed} from './provider-usage.js';
 import {fieldsObject, maskPaths} from './plain-update.js';
+import {dv360Bulk} from './dv360-bulk-edits.js';
 
 /** The ID field of each DV360 resource a state read names. */
 const stateIds: Record<string, string> = {
@@ -249,6 +250,8 @@ export const dv360Hooks: ProviderHooks = Object.freeze({
   }),
   // Writes and campaigns (wave 4c): a create on an advertiser reads the advertiser (src/write-snapshots.ts).
   writes: Object.freeze({
+    // "Set field F to V on these entities" (src/bulk-edits.ts, r25-bulk-edits).
+    bulk: dv360Bulk,
     // Its response contract for the one mutation (src/write-outcome.ts).
     confirms: dv360Confirms,
     accountPath: /^\/v\d+\/advertisers\/[^/]+/,

@@ -1,4 +1,5 @@
 import type {DelegatedHooks, ProviderHooks, ScopeContext} from './provider-adapter.js';
+import {criteoBulk} from './criteo-bulk-edits.js';
 import type {CompiledRequest, Connection, JsonObject} from './types.js';
 import {criteoReviewVolatile} from './criteo-review-volatile.js';
 import type {Store} from './store.js';
@@ -95,6 +96,8 @@ export const criteoHooks: ProviderHooks = Object.freeze({
   delegated: criteoDelegated,
   // Its campaign and line-item resources are flat (`updatedAt` is `updated_at`): the flat-resource names change by themselves.
   review: Object.freeze({volatile: criteoReviewVolatile}),
+  // "Set field F to V on these entities" (src/bulk-edits.ts, r25-bulk-edits).
+  writes: Object.freeze({bulk: criteoBulk}),
   reads: Object.freeze({
     postRead: (_plan: CompiledRequest, pathname: string) =>
       /\/(?:search|preview)$/.test(pathname) ||

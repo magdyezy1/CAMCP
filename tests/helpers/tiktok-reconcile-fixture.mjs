@@ -162,7 +162,12 @@ export function tiktokReconcileFixture({tenant = 'tiktok-reconcile'} = {}) {
     // in the zone the server applies the filter in.
     const local = r =>
       stamp((r._at ?? Date.parse(String(r.create_time ?? r._created).replace(' ', 'T') + 'Z')) + state.filterZoneMs);
+    // r25-name-uniqueness: the read of a campaign create's name (a name filter, no creation window) finds no holder unless a test sets
+    // `nameHolders`: these tests exercise the lookup of a lost create and the guard against creating twice, which model a same-name twin
+    // that a real TikTok would refuse; the name check itself is tested in tests/name-uniqueness.test.mjs.
+    const nameRead = kind === 'campaign' && filtering.campaign_name !== undefined && !state.nameHolders;
     const all = rows[kind]
+      .filter(() => !nameRead)
       .filter(r => !filtering[kind + '_ids'] || filtering[kind + '_ids'].includes(r[idKey[kind]]))
       .filter(r => !filtering.campaign_ids || filtering.campaign_ids.includes(r.campaign_id) || kind === 'campaign')
       .filter(r => !filtering.adgroup_ids || filtering.adgroup_ids.includes(r.adgroup_id))

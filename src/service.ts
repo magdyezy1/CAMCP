@@ -97,6 +97,7 @@ import {
 import {attachedCandidates} from './attached-candidates.js';
 import {reviewedProviderJob} from './effect-class.js';
 import type {WriteOrigin} from './write-records.js';
+import {bulkShellArguments, expandBulkSet, inspectBulkSet, isBulkSet, parseBulkSet} from './bulk-edits.js';
 import {duringGroupPart} from './review-window.js';
 import {WorkspaceService, workspaceTool} from './workspace.js';
 import {CampaignRunner, campaignTool, runBudgetMs} from './campaign-runner.js';
@@ -917,6 +918,17 @@ export class MirrorService {
       // An action its provider builds from state it reads (Google Ads' AMCP_COPY_LISTING_GROUPS and AMCP_MATCH_LISTING_GROUPS, r25-fr-listings) has no
       // request of its own to compile: as a native action it is refused by name, with the call that prepares it (the Opus review, S3-4: it was an
       // INTERNAL_ERROR from the family that reads the request's operations).
+      if (isBulkSet({gateway: tool, arguments: {action: sent.action}}))
+        throw new MirrorError(
+          'WRITE_REVIEW_REQUIRED',
+          'bulk_set builds one reviewed group from the entities it reads, so it is called with amcp_write prepare and never as a native action. Nothing was read or sent.',
+          {
+            next_call: {
+              ...reviewInspection(tool, sent),
+              arguments: {...(reviewInspection(tool, sent).arguments as JsonObject), action: 'prepare'},
+            },
+          },
+        );
       if (providerHooks(tool)?.writes?.build?.claims({gateway: tool, arguments: {action: sent.action}})) {
         const inspect = reviewInspection(tool, sent);
         throw new MirrorError(
@@ -1330,6 +1342,69 @@ export class MirrorService {
       };
     return groups.prepare(input, actor, this.origin(input), group);
   }
+  /**
+   * "Set field F to V on these entities" (src/bulk-edits.ts, r25-bulk-edits): the entities are read through a review's own authority (`treeReader`),
+   * the ones that already hold the value are left out, and one ordinary update review is prepared for each request the provider takes, as one write
+   * group: one approval, one idempotency record, the group claim and lease, and a stop at the first failure.
+   */
+  private async bulkBuild(input: JsonObject, actor: Actor, groups: WriteGroups): Promise<unknown> {
+    const table = typeof input.gateway === 'string' ? providerHooks(input.gateway)?.writes?.bulk : undefined;
+    if (!table)
+      throw new MirrorError(
+        'INVALID_ARGUMENT',
+        'bulk_set is not available for this provider yet. Nothing was read or sent.',
+        {
+          field: 'arguments.action',
+        },
+      );
+    const call = parseBulkSet(input, table);
+    if (input.action === 'inspect') return inspectBulkSet(call, table);
+    // A delegated gateway (Reddit) takes {operation, arguments}, as a review compiles it (src/write-review.ts).
+    const gateway = String(input.gateway),
+      delegated = this.registry.tools.get(gateway)?.mode === 'delegated',
+      compile = (args: JsonObject) =>
+        delegated ? this.delegatedCompiler.compile(gateway, args) : this.compiler.compile(gateway, args, this.options);
+    // A read is compiled and run through the review's reader: its refusals (access, ownership, a read that fails) are the review's own.
+    // The build's reads, and the first access of its reader, renew a lapsed ownership observation as a part's reads do (r25-review-window, review
+    // S3-4); the parts themselves are prepared and executed through `writeGroups()`, which gives each the group window (`reviewWindowMs`) and
+    // re-checks ownership at execute.
+    const {group, skipped, digest} = await duringGroupPart(
+      (details, connectionId) => this.renewOwnership(actor, details, connectionId),
+      async () => {
+        const reader = await new WriteReviewService(
+          this.registry,
+          this.compiler,
+          this.store,
+          this.transport,
+          this.credentials,
+          this.options,
+          this.policy,
+          this.delegatedCompiler,
+        ).renewedTreeReader(actor, compile(bulkShellArguments(call, table)), call.connectionId);
+        return expandBulkSet(call, table, args => reader(compile(args)));
+      },
+    );
+    if (!group)
+      return {
+        success: true,
+        executed: false,
+        no_change: true,
+        build: {
+          ...digest,
+          summary: 'Every entity already holds this value, so nothing was prepared and nothing was sent.',
+        },
+        meaning:
+          'The entities already hold the value: there is no review to approve, and preparing it again changes nothing.',
+        skipped,
+      };
+    // The login the build read with is the one the parts write with, whether the call named it beside `arguments` or inside it (review S3-2).
+    return groups.prepare(
+      call.connectionId !== undefined ? {...input, connection_id: call.connectionId} : input,
+      actor,
+      this.origin(input),
+      group,
+    );
+  }
   async verifyWrite(actor: Actor, id: string, sink?: VerificationSink): Promise<JsonObject> {
     // A verification read-back may use the reserved slice of a shared provider app quota (OPS-08).
     return runWithQuotaPurpose('reserved', () => {
@@ -1555,6 +1630,9 @@ export class MirrorService {
       return groups.execute(input, actor, this.origin(input));
     // A write its provider builds from state it reads (Google Ads' copy of product trees, r25-fr-listings): the group is built and prepared here,
     // and executed as any group is.
+    // "Set field F to V on these entities" (r25-bulk-edits): any provider with a table; tried before the provider's own build (Google's is taken by listing groups).
+    if ((input.action === 'prepare' || input.action === 'inspect') && isBulkSet(input))
+      return this.bulkBuild(input, actor, groups);
     const build = typeof input.gateway === 'string' ? providerHooks(input.gateway)?.writes?.build : undefined;
     if ((input.action === 'prepare' || input.action === 'inspect') && build?.claims(input))
       return this.groupBuild(input, actor, groups, build);
