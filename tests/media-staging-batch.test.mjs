@@ -233,6 +233,28 @@ test('prepare_batch makes one review per file within the byte budget; a refused 
   }
 });
 
+test('r25-review-window: a prepare_batch member lasts fifteen minutes, a single upload review five', async () => {
+  const f = fixture();
+  try {
+    const left = r => Date.parse(r.expires_at) - Date.now();
+    const single = await prepare(f, 1);
+    assert.ok(left(single.data) > 280000 && left(single.data) <= 300000, 'single: ' + left(single.data));
+    const batch = await f.call({
+      action: 'prepare_batch',
+      platform: 'meta',
+      account_id: '123',
+      files: [{drive_url: link(2)}],
+    });
+    assert.equal(batch.success, true, JSON.stringify(batch));
+    assert.ok(
+      left(batch.data.results[0]) > 880000 && left(batch.data.results[0]) <= 900000,
+      'batch: ' + left(batch.data.results[0]),
+    );
+  } finally {
+    f.close();
+  }
+});
+
 test('prepare_batch is bounded: eleven files, a duplicate-free list and the review pool bytes are all enforced', async () => {
   const f = fixture();
   try {
