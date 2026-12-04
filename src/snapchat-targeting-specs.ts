@@ -137,15 +137,19 @@ export function assertSnapchatSpec(p: CompiledRequest): void {
   )
     return set.done();
   const geos = sp.geos as unknown[];
+  const before = set.found.length;
   const total = geos.reduce<number>((n, g, i) => n + geo(g, i, set), 0);
-  set.rule('geos', () => {
-    if (total > maxCriteria)
-      invalid('A targeting spec holds at most ' + maxCriteria + ' criteria; this one has ' + total + '.');
-  });
-  set.rule('geos', () => {
-    if (!(geos as JsonObject[]).some(g => object(g) && g.operation === 'INCLUDE'))
-      invalid('geos includes at least one location; exclusions alone target nowhere.');
-  });
+  // The count and the include rule read every entry, so they are judged only when every entry held.
+  if (set.found.length === before) {
+    set.rule('geos', () => {
+      if (total > maxCriteria)
+        invalid('A targeting spec holds at most ' + maxCriteria + ' criteria; this one has ' + total + '.');
+    });
+    set.rule('geos', () => {
+      if (!(geos as JsonObject[]).some(g => object(g) && g.operation === 'INCLUDE'))
+        invalid('geos includes at least one location; exclusions alone target nowhere.');
+    });
+  }
   set.done();
 }
 function read(p: CompiledRequest, path: string): Read {

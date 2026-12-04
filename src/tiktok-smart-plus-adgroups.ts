@@ -457,7 +457,8 @@ function assertLeadDestination(b: JsonObject, destination: TiktokLeadDestination
     const f = fields.find(k => b[k] !== undefined);
     if (f) invalid(f, '"' + f + '" ' + why);
   };
-  set.rule('optimization_goal', () => {
+  // The rules that read the goal are judged only when the goal itself held.
+  const goalOk = set.rule('optimization_goal', () => {
     if (destination !== 'instant_form' && !goals.includes(b.optimization_goal as string))
       invalid(
         'optimization_goal',
@@ -517,6 +518,7 @@ function assertLeadDestination(b: JsonObject, destination: TiktokLeadDestination
     });
     set.rule('optimization_event', () => {
       if (
+        goalOk &&
         b.optimization_event !== undefined &&
         !(b.optimization_goal === 'CONVERSATION' && b.optimization_event === 'MESSAGE')
       )
@@ -559,7 +561,7 @@ function assertLeadDestination(b: JsonObject, destination: TiktokLeadDestination
       refuseFields(['custom_conversion_id'], 'is not part of the website form ad group contract.'),
     );
     set.rule('attribution', () => {
-      if (b.optimization_goal === 'WEBSITE_ENGAGEMENT') {
+      if (goalOk && b.optimization_goal === 'WEBSITE_ENGAGEMENT') {
         const w = websiteOnly
           .filter(k => !['pixel_id', 'optimization_event'].includes(k))
           .find(k => b[k] !== undefined);
@@ -567,7 +569,7 @@ function assertLeadDestination(b: JsonObject, destination: TiktokLeadDestination
       }
     });
   }
-  if (destination === 'im_app') set.rule('messaging_app', () => assertMessagingApp(b));
+  if (destination === 'im_app') set.rule('messaging_app', () => assertMessagingApp(b, goalOk));
   if (destination === 'multi') {
     set.rule('optimization_event', () => {
       if (b.optimization_event !== 'FORM')
@@ -629,7 +631,8 @@ function assertLeadDestination(b: JsonObject, destination: TiktokLeadDestination
 function assertAppAdgroup(b: JsonObject): void {
   // Every independent rule is judged and the ad group is refused once with all that are broken (r25-violations-waves-1).
   const set = violationSet('INVALID_TIKTOK_SMART_PLUS_ADGROUP');
-  set.rule('optimization_goal', () => {
+  // The rules that read the goal are judged only when the goal itself held.
+  const goalOk = set.rule('optimization_goal', () => {
     if (!appGoals.includes(b.optimization_goal as string))
       invalid('optimization_goal', 'An app promotion ad group optimizes for INSTALL, IN_APP_EVENT or VALUE.');
   });
@@ -642,19 +645,20 @@ function assertAppAdgroup(b: JsonObject): void {
       invalid('app_id', 'app_id must be the numeric ID of an app the advertiser lists (/app/list/).');
   });
   // "optimization_event is required ... pixel_id is not specified and optimization_goal is IN_APP_EVENT or VALUE"; INSTALL names none.
-  set.rule('optimization_event', () => {
-    if (b.optimization_goal !== 'INSTALL') {
-      if (typeof b.optimization_event !== 'string' || !/^[A-Z][A-Z0-9_]{1,63}$/.test(b.optimization_event))
+  if (goalOk)
+    set.rule('optimization_event', () => {
+      if (b.optimization_goal !== 'INSTALL') {
+        if (typeof b.optimization_event !== 'string' || !/^[A-Z][A-Z0-9_]{1,63}$/.test(b.optimization_event))
+          invalid(
+            'optimization_event',
+            'An IN_APP_EVENT or VALUE ad group needs optimization_event: an app event the app supports (/app/optimization_event/).',
+          );
+      } else if (b.optimization_event !== undefined)
         invalid(
           'optimization_event',
-          'An IN_APP_EVENT or VALUE ad group needs optimization_event: an app event the app supports (/app/optimization_event/).',
+          'An INSTALL ad group takes no optimization_event: TikTok requires it for IN_APP_EVENT and VALUE only.',
         );
-    } else if (b.optimization_event !== undefined)
-      invalid(
-        'optimization_event',
-        'An INSTALL ad group takes no optimization_event: TikTok requires it for IN_APP_EVENT and VALUE only.',
-      );
-  });
+    });
   set.rule('pixel_id', () => {
     if (b.pixel_id !== undefined)
       invalid(
@@ -665,7 +669,7 @@ function assertAppAdgroup(b: JsonObject): void {
   // "custom_conversion_id ... valid only when ... optimization_goal is CONVERT or IN_APP_EVENT" and optimization_event matches (the review reads it).
   set.rule('custom_conversion_id', () => {
     if (b.custom_conversion_id !== undefined) {
-      if (b.optimization_goal !== 'IN_APP_EVENT')
+      if (goalOk && b.optimization_goal !== 'IN_APP_EVENT')
         invalid(
           'custom_conversion_id',
           'A custom conversion goes with the goal IN_APP_EVENT (or CONVERT, on a pixel).',
@@ -692,7 +696,7 @@ function assertAppAdgroup(b: JsonObject): void {
 }
 const tiktokNumericIdLike = (v: unknown) => typeof v === 'string' && /^[1-9][0-9]{0,18}$/.test(v);
 /** The instant messaging app, account and phone rules of one ad group (the guide and the ad group page: messaging_app_type and its notes). */
-function assertMessagingApp(b: JsonObject): void {
+function assertMessagingApp(b: JsonObject, goalOk = true): void {
   // The messaging app's type decides which account rules apply; the type rules are judged together with the rest (r25-violations-waves-1).
   const set = violationSet('INVALID_TIKTOK_SMART_PLUS_ADGROUP');
   const goal = b.optimization_goal,
@@ -749,7 +753,7 @@ function assertMessagingApp(b: JsonObject): void {
     } else if (b.zalo_id_type === 'ZALO_PHONE_ACCOUNT') {
       // An unknown zalo_id_type has said its own sentence; the phone account's rules are judged only for the phone account.
       set.rule('zalo_id_type', () => {
-        if (goal !== 'CLICK') invalid('zalo_id_type', 'ZALO_PHONE_ACCOUNT goes with the CLICK goal only.');
+        if (goalOk && goal !== 'CLICK') invalid('zalo_id_type', 'ZALO_PHONE_ACCOUNT goes with the CLICK goal only.');
       });
       phone();
       none('messaging_app_account_id', 'is ignored for a Zalo phone account: TikTok fills it from phone_info.');
@@ -763,7 +767,8 @@ function assertMessagingApp(b: JsonObject): void {
   }
   if (b.message_event_set_id !== undefined) {
     set.rule('message_event_set_id', () => {
-      if (goal !== 'CONVERSATION')
+      // The goal half is judged only when the goal itself held (the destination's goal rule).
+      if (goalOk && goal !== 'CONVERSATION')
         invalid('message_event_set_id', 'message_event_set_id is for the CONVERSATION goal.');
     });
     set.rule('message_event_set_id', () => {
@@ -904,42 +909,52 @@ export function assertTiktokSmartPlusAdgroup(plan: CompiledRequest, body: JsonOb
   // The VALUE goal (website or app) bids with deep_bid_type: its own rules (assertValueFields) replace the price rules below.
   set.rule('value', () => assertValueFields(body));
   const isValue = !lead && body.optimization_goal === 'VALUE';
-  set.rule('bid', () => {
-    if (isValue) {
-      // no bid price field is documented for VALUE
-    } else if (bid === 'bid_price') {
-      if (body.conversion_bid_price !== undefined)
-        invalid('conversion_bid_price', 'A CLICK ad group sets its custom bid in bid_price, not conversion_bid_price.');
-    } else if (body.bid_price !== undefined)
-      invalid('bid_price', 'bid_price is the custom bid of a CLICK ad group; this ad group sets conversion_bid_price.');
-    if (isValue) {
-      // bid_type is checked by assertValueFields
-    } else if (body.bid_type === 'BID_TYPE_CUSTOM') {
-      if (!amount(body[bid])) {
-        if (bid === 'bid_price')
+  // The bid and the billing event read the goal, so they are judged only when no rule refused the goal.
+  const goalHeld = !set.found.some(v => v.field === 'optimization_goal');
+  if (goalHeld)
+    set.rule('bid', () => {
+      if (isValue) {
+        // no bid price field is documented for VALUE
+      } else if (bid === 'bid_price') {
+        if (body.conversion_bid_price !== undefined)
           invalid(
-            'bid_price',
-            'A custom bid (BID_TYPE_CUSTOM) on a CLICK ad group needs bid_price: a positive amount with at most two decimals.',
+            'conversion_bid_price',
+            'A CLICK ad group sets its custom bid in bid_price, not conversion_bid_price.',
           );
+      } else if (body.bid_price !== undefined)
         invalid(
-          'conversion_bid_price',
-          'Cost cap bidding needs conversion_bid_price: a positive amount with at most two decimals.',
+          'bid_price',
+          'bid_price is the custom bid of a CLICK ad group; this ad group sets conversion_bid_price.',
         );
+      if (isValue) {
+        // bid_type is checked by assertValueFields
+      } else if (body.bid_type === 'BID_TYPE_CUSTOM') {
+        if (!amount(body[bid])) {
+          if (bid === 'bid_price')
+            invalid(
+              'bid_price',
+              'A custom bid (BID_TYPE_CUSTOM) on a CLICK ad group needs bid_price: a positive amount with at most two decimals.',
+            );
+          invalid(
+            'conversion_bid_price',
+            'Cost cap bidding needs conversion_bid_price: a positive amount with at most two decimals.',
+          );
+        }
+      } else if (body.bid_type === 'BID_TYPE_NO_BID') {
+        if (body[bid] !== undefined) {
+          if (bid === 'bid_price') invalid('bid_price', 'Maximum delivery (BID_TYPE_NO_BID) takes no bid_price.');
+          invalid('conversion_bid_price', 'Maximum delivery (BID_TYPE_NO_BID) takes no conversion_bid_price.');
+        }
+      } else invalid('bid_type', 'bid_type must be BID_TYPE_NO_BID or BID_TYPE_CUSTOM.');
+    });
+  if (goalHeld)
+    set.rule('billing_event', () => {
+      const billing = goal?.billing ?? (clickBid ? 'CPC' : 'OCPM');
+      if (body.billing_event !== billing) {
+        if (billing === 'CPC') invalid('billing_event', 'Click ad groups bill with CPC.');
+        invalid('billing_event', 'Website conversion, landing page view and lead generation ad groups bill with OCPM.');
       }
-    } else if (body.bid_type === 'BID_TYPE_NO_BID') {
-      if (body[bid] !== undefined) {
-        if (bid === 'bid_price') invalid('bid_price', 'Maximum delivery (BID_TYPE_NO_BID) takes no bid_price.');
-        invalid('conversion_bid_price', 'Maximum delivery (BID_TYPE_NO_BID) takes no conversion_bid_price.');
-      }
-    } else invalid('bid_type', 'bid_type must be BID_TYPE_NO_BID or BID_TYPE_CUSTOM.');
-  });
-  set.rule('billing_event', () => {
-    const billing = goal?.billing ?? (clickBid ? 'CPC' : 'OCPM');
-    if (body.billing_event !== billing) {
-      if (billing === 'CPC') invalid('billing_event', 'Click ad groups bill with CPC.');
-      invalid('billing_event', 'Website conversion, landing page view and lead generation ad groups bill with OCPM.');
-    }
-  });
+    });
   set.rule('attribution', () => {
     const windows = ['click_attribution_window', 'view_attribution_window', 'engaged_view_attribution_window'].filter(
       k => body[k] !== undefined,

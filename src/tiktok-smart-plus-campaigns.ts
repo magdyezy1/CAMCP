@@ -124,7 +124,8 @@ export function assertTiktokSmartPlusCampaign(plan: CompiledRequest, body: JsonO
   });
   // r25-tracking-gaps item 4 (lead, 2026-12-03): TikTok creates Smart+ Traffic campaigns only in Ads Manager ("Create an Upgraded Smart+
   // Campaign" v1.3 lists APP_PROMOTION, WEB_CONVERSIONS and LEAD_GENERATION), so a TRAFFIC create is an API limit, not a typo.
-  set.rule('objective_type', () => {
+  // The rules that read the objective are judged only when the objective itself held.
+  const objective = set.rule('objective_type', () => {
     if (body.objective_type === 'TRAFFIC')
       impossibleRule(
         'INVALID_TIKTOK_SMART_PLUS_CAMPAIGN',
@@ -141,24 +142,27 @@ export function assertTiktokSmartPlusCampaign(plan: CompiledRequest, body: JsonO
     if (!['WEB_CONVERSIONS', 'LEAD_GENERATION', 'APP_PROMOTION'].includes(body.objective_type))
       invalid('objective_type', 'objective_type must be WEB_CONVERSIONS, LEAD_GENERATION or APP_PROMOTION.');
   });
-  set.rule('sales_destination', () => {
-    if (
-      body.objective_type === 'WEB_CONVERSIONS'
-        ? body.sales_destination !== 'WEBSITE'
-        : body.sales_destination !== undefined
-    )
-      invalid(
-        'sales_destination',
+  if (objective)
+    set.rule('sales_destination', () => {
+      if (
         body.objective_type === 'WEB_CONVERSIONS'
-          ? 'Website conversion campaigns need sales_destination WEBSITE; app destinations need a catalog and are not qualified.'
-          : 'Only website conversion campaigns take a sales_destination.',
-      );
-  });
+          ? body.sales_destination !== 'WEBSITE'
+          : body.sales_destination !== undefined
+      )
+        invalid(
+          'sales_destination',
+          body.objective_type === 'WEB_CONVERSIONS'
+            ? 'Website conversion campaigns need sales_destination WEBSITE; app destinations need a catalog and are not qualified.'
+            : 'Only website conversion campaigns take a sales_destination.',
+        );
+    });
   // APP_PROMOTION ("Create an Upgraded Smart+ Campaign", content_slug create-an-upgraded-smart-campaign, v1.3, read 2026-12-03): app_promotion_type is
   // required (APP_INSTALL or APP_RETARGETING; MINIS is the Growth Max guide's, with its own fields). `app_id` is a campaign field only for an iOS 14
   // dedicated campaign (campaign_type IOS14_CAMPAIGN, not qualified here); a regular campaign's app is its ad groups' (the ad group's app_id).
   const ios14 = body.campaign_type === 'IOS14_CAMPAIGN';
-  if (body.objective_type === 'APP_PROMOTION') {
+  if (!objective) {
+    // An objective that was refused says so; the rules that read it are not judged.
+  } else if (body.objective_type === 'APP_PROMOTION') {
     // MINIS (Growth Max, guides create-an-upgraded-smart-mini-games-campaign and create-an-upgraded-smart-minis-campaign, read 2026-12-04): Search off,
     // regular campaign, no app_id, no catalog; its ad groups name the TikTok Mini.
     set.rule('app_promotion_type', () => {
@@ -276,7 +280,7 @@ export function assertTiktokSmartPlusCampaign(plan: CompiledRequest, body: JsonO
       invalid('campaign_type', 'campaign_type is REGULAR_CAMPAIGN or IOS14_CAMPAIGN.');
   });
   set.rule('campaign_type', () => {
-    if (ios14 && body.objective_type !== 'APP_PROMOTION')
+    if (objective && ios14 && body.objective_type !== 'APP_PROMOTION')
       invalid('campaign_type', 'IOS14_CAMPAIGN belongs to app promotion campaigns (objective_type APP_PROMOTION).');
   });
   set.rule('campaign_name', () => {
@@ -297,7 +301,7 @@ export function assertTiktokSmartPlusCampaign(plan: CompiledRequest, body: JsonO
     )
       invalid('special_industries', 'special_industries lists unique values from HOUSING, EMPLOYMENT and CREDIT.');
   });
-  set.rule('budget_optimize_on', () => {
+  const optimized = set.rule('budget_optimize_on', () => {
     if (body.budget_optimize_on !== undefined && typeof body.budget_optimize_on !== 'boolean')
       invalid('budget_optimize_on', 'budget_optimize_on must be true or false.');
   });
@@ -310,15 +314,18 @@ export function assertTiktokSmartPlusCampaign(plan: CompiledRequest, body: JsonO
       );
   });
   const {cbo, mode} = tiktokSmartPlusCampaignSettings(body);
-  const moded = set.rule('budget_mode', () => {
-    if (!(cbo ? cboModes : limitModes).includes(mode))
-      invalid(
-        'budget_mode',
-        cbo
-          ? 'With campaign budget optimization, budget_mode is BUDGET_MODE_DYNAMIC_DAILY_BUDGET or BUDGET_MODE_TOTAL.'
-          : 'Without campaign budget optimization, budget_mode is BUDGET_MODE_INFINITE, BUDGET_MODE_DAY or BUDGET_MODE_TOTAL.',
-      );
-  });
+  // The budget mode is judged against campaign budget optimization, so only when that value held.
+  const moded =
+    optimized &&
+    set.rule('budget_mode', () => {
+      if (!(cbo ? cboModes : limitModes).includes(mode))
+        invalid(
+          'budget_mode',
+          cbo
+            ? 'With campaign budget optimization, budget_mode is BUDGET_MODE_DYNAMIC_DAILY_BUDGET or BUDGET_MODE_TOTAL.'
+            : 'Without campaign budget optimization, budget_mode is BUDGET_MODE_INFINITE, BUDGET_MODE_DAY or BUDGET_MODE_TOTAL.',
+        );
+    });
   // The amount is judged against the budget mode, which is only known when the mode itself held.
   if (moded)
     set.rule('budget', () => {

@@ -141,7 +141,8 @@ export function assertXCreative(p: CompiledRequest) {
     }
     text('thank_you_text', 23, false);
     text('title', 23, false);
-    for (const k of Object.keys(b).filter(k => k.endsWith('media_key')))
+    // A key this route refused above is not judged again as a media key.
+    for (const k of Object.keys(b).filter(k => k.endsWith('media_key') && fields.includes(k)))
       set.rule(k, () => {
         if (typeof b[k] !== 'string' || !mediaKey.test(b[k]))
           invalid(k + ' is a media key of the media library.', {field: k});
@@ -158,7 +159,10 @@ export function assertXCreative(p: CompiledRequest) {
       }
     });
   }
-  if (kind === 'card_create' || (kind === 'card_update' && b.components !== undefined)) {
+  if (
+    kind === 'card_create' ||
+    (kind === 'card_update' && b.components !== undefined && fields.includes('components'))
+  ) {
     const components = b.components;
     const paired = set.rule('components', () => {
       if (

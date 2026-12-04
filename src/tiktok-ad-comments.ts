@@ -144,7 +144,7 @@ export function assertTiktokComments(p: CompiledRequest): void {
     }) &&
     !obj(b)
   ) {
-    set.rule('scope', () => assertScope(p));
+    set.rule('comment_scope', () => assertScope(p));
     return set.done();
   }
   const bd = b as JsonObject;

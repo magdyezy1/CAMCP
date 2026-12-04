@@ -259,9 +259,11 @@ export function validateSnapTargeting(t: unknown): number {
   });
   let total = 0,
     listed = true;
+  const dimensionsFrom = set.found.length;
   for (const dimension of Object.keys(snapTargetingDimensions)) {
     const v = tg[dimension];
-    if (v === undefined) continue;
+    // geos was judged above: a geos value that failed there is not judged again, with a second and contrary sentence.
+    if (v === undefined || (dimension === 'geos' && !located)) continue;
     const ok = set.rule(dimension, () => {
       if (!Array.isArray(v) || !v.length || v.length > maxCriteria)
         invalid('A targeting dimension lists 1 to 500 entries; leave it out to remove the dimension.', {
@@ -271,8 +273,10 @@ export function validateSnapTargeting(t: unknown): number {
     listed &&= ok;
     if (Array.isArray(v)) v.slice(0, maxCriteria).forEach((x, i) => (total += entry(dimension, x, i, set)));
   }
+  // The include rule and the count read every entry, so they are judged only when every list and entry held.
+  const entriesHeld = set.found.length === dimensionsFrom;
   set.rule('geos', () => {
-    if (located && !(tg.geos as JsonObject[]).some(g => object(g) && g.operation === 'INCLUDE'))
+    if (located && entriesHeld && !(tg.geos as JsonObject[]).some(g => object(g) && g.operation === 'INCLUDE'))
       invalid('geos includes at least one location; exclusions alone target nowhere.', {field: 'geos'});
   });
   // The duplicate rules read the atoms of the whole object, which are only meaningful when every list and entry held.
@@ -294,7 +298,7 @@ export function validateSnapTargeting(t: unknown): number {
       });
   }
   set.rule('value', () => {
-    if (total > maxCriteria)
+    if (entriesHeld && total > maxCriteria)
       invalid(
         'An ad squad keeps at most 500 targeting criteria in its own targeting; larger GEO targeting belongs in a targeting spec.',
         {

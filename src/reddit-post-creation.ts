@@ -128,34 +128,34 @@ function destination(value: unknown) {
 }
 // Every independent rule of an asset, a post or a lead form is judged and the creation is refused once with all that are broken
 // (r25-violations-waves-1). A nested asset answers as a list, which the caller's set records rule by rule.
-function asset(value: unknown, video = false) {
+function asset(value: unknown, video = false, at = 'asset') {
   const set = violationSet('INVALID_REDDIT_MUTATION'),
     st: {a?: JsonObject; m?: JsonObject} = {};
-  set.rule('asset', () => {
+  set.rule(at, () => {
     st.a = shape(value, video ? ['media', 'name', 'gifify'] : ['media', 'name', 'crop']);
   });
   if (st.a)
-    set.rule('media', () => {
+    set.rule(at + '.media', () => {
       st.m = shape(st.a!.media, ['type', 'url']);
     });
   if (st.m) {
-    set.rule('media.type', () => {
+    set.rule(at + '.media.type', () => {
       if (st.m!.type !== 'URL') invalid('Supply a URL media source.');
     });
-    set.rule('media.url', () => void redditPublicUrl(st.m!.url, true));
+    set.rule(at + '.media.url', () => void redditPublicUrl(st.m!.url, true));
   }
   const a = st.a;
   if (!a) return set.done();
-  set.rule('name', () => {
+  set.rule(at + '.name', () => {
     if (a.name !== undefined && !text(a.name)) invalid('Asset names must be nonempty text.');
   });
   if (video) {
-    set.rule('gifify', () => {
+    set.rule(at + '.gifify', () => {
       if (a.gifify !== undefined && typeof a.gifify !== 'boolean') invalid('gifify must be a boolean.');
     });
     return set.done();
   }
-  set.rule('crop', () => {
+  set.rule(at + '.crop', () => {
     if (a.crop != null) {
       const c = shape(a.crop, ['top_left_coordinates', 'dimensions', 'type']),
         xy = shape(c.top_left_coordinates, ['x', 'y']),
@@ -213,8 +213,9 @@ function structured(d: JsonObject, set: PostSet) {
     if (c.supplementary_text !== undefined && c.supplementary_text !== null && !text(c.supplementary_text))
       invalid('supplementary_text must be nonempty text.');
   });
+  // A video's thumbnail is required and judged with the video below, once.
   set.rule('creative.thumbnail', () => {
-    if (c.thumbnail != null) asset(c.thumbnail);
+    if (c.thumbnail != null && c.type !== 'VIDEO') asset(c.thumbnail, false, 'creative.thumbnail');
   });
   if (c.type === 'TEXT')
     set.rule('creative.body', () => {
@@ -223,12 +224,12 @@ function structured(d: JsonObject, set: PostSet) {
       if (c.text_format === 'RICH_TEXT_JSON') richText(c.body);
     });
   if (c.type === 'IMAGE') {
-    set.rule('creative.image', () => asset(c.image));
+    set.rule('creative.image', () => asset(c.image, false, 'creative.image'));
     set.rule('creative.destination', () => destination(c.destination));
   }
   if (c.type === 'VIDEO') {
-    set.rule('creative.video', () => asset(c.video, true));
-    set.rule('creative.thumbnail', () => asset(c.thumbnail));
+    set.rule('creative.video', () => asset(c.video, true, 'creative.video'));
+    set.rule('creative.thumbnail', () => asset(c.thumbnail, false, 'creative.thumbnail'));
     set.rule('creative.destination', () => destination(c.destination));
   }
   if (c.type === 'CAROUSEL') {
@@ -241,7 +242,7 @@ function structured(d: JsonObject, set: PostSet) {
       c.carousel.slice(0, 7).forEach((item: unknown, i: number) =>
         set.rule('creative.carousel[' + i + ']', () => {
           const card = shape(item, ['image', 'destination', 'caption']);
-          asset(card.image);
+          asset(card.image, false, 'creative.carousel[' + i + '].image');
           destination(card.destination);
           if (card.caption !== undefined && !text(card.caption, 180))
             invalid('Carousel captions must be text of at most 180 characters.');
@@ -294,9 +295,13 @@ function legacy(d: JsonObject, set: PostSet) {
     'data',
     () => void shape(d, ['type', 'headline', 'allow_comments', 'body', 'is_richtext', 'content', 'thumbnail_url']),
   );
-  set.rule('type', () => {
-    if (!['TEXT', 'IMAGE', 'VIDEO', 'CAROUSEL'].includes(d.type) || !text(d.headline, 2000))
+  // The rules that read the post's type are judged only when the type held (an unknown type has said so).
+  const typed = set.rule('type', () => {
+    if (!['TEXT', 'IMAGE', 'VIDEO', 'CAROUSEL'].includes(d.type))
       invalid('Use a native post type and explicit headline.');
+  });
+  set.rule('headline', () => {
+    if (!text(d.headline, 2000)) invalid('Use a native post type and explicit headline.');
   });
   set.rule('body', () => {
     if (d.body !== undefined && !text(d.body)) invalid('The body must be nonempty text of at most 40,000 characters.');
@@ -304,23 +309,26 @@ function legacy(d: JsonObject, set: PostSet) {
   set.rule('is_richtext', () => {
     if (d.is_richtext != null && typeof d.is_richtext !== 'boolean') invalid('is_richtext must be boolean or null.');
   });
-  set.rule('body', () => {
-    if (d.type === 'TEXT' && !text(d.body)) invalid('Text posts need a body.');
-  });
+  if (typed)
+    set.rule('body', () => {
+      if (d.type === 'TEXT' && !text(d.body)) invalid('Text posts need a body.');
+    });
   set.rule('body', () => {
     if (d.is_richtext === true) richText(d.body);
   });
   set.rule('thumbnail_url', () => {
     if (d.thumbnail_url != null) redditPublicUrl(d.thumbnail_url, true);
   });
-  set.rule('thumbnail_url', () => {
-    if (d.type === 'VIDEO' && !d.thumbnail_url) invalid('Video posts require a thumbnail URL.');
-  });
-  set.rule('content', () => {
-    if (d.type !== 'TEXT' && (!Array.isArray(d.content) || !d.content.length))
-      invalid('Media posts require native content.');
-  });
-  if (d.content !== undefined) {
+  if (typed) {
+    set.rule('thumbnail_url', () => {
+      if (d.type === 'VIDEO' && !d.thumbnail_url) invalid('Video posts require a thumbnail URL.');
+    });
+    set.rule('content', () => {
+      if (d.type !== 'TEXT' && (!Array.isArray(d.content) || !d.content.length))
+        invalid('Media posts require native content.');
+    });
+  }
+  if (typed && d.content !== undefined) {
     set.rule('content', () => {
       if (
         !Array.isArray(d.content) ||

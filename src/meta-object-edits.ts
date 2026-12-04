@@ -93,7 +93,9 @@ export function assertMetaObject(p: CompiledRequest): void {
     if (b.name !== undefined) text(b.name, 'name', k.object === 'creative' ? 100 : 255);
   });
   set.rule('description', () => {
+    // A creative has no description: the body rule above already refuses it, so it is judged for an audience only.
     if (
+      k.object === 'audience' &&
       b.description !== undefined &&
       (typeof b.description !== 'string' ||
         [...b.description].length > 1000 ||

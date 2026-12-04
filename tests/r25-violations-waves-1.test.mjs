@@ -193,10 +193,222 @@ test('Meta ad rule schedule: type and entries together', () => {
       status: 'ENABLED',
       evaluation_spec: {evaluation_type: 'SCHEDULE', filters: [{field: 'entity_type', value: 'AD', operator: 'EQUAL'}]},
       execution_spec: {execution_type: 'NOTIFICATION'},
-      schedule_spec: {schedule_type: 'X', schedule: 5},
+      schedule_spec: {schedule_type: 'CUSTOM', schedule: [5, {start_minute: 7}]},
     },
   };
-  together(() => assertMetaRule(plan), 'INVALID_META_AD_RULE', ['schedule_type', 'schedule']);
+  // two broken CUSTOM entries: only checkSchedule's own entry rule gives both
+  const e = together(() => assertMetaRule(plan), 'INVALID_META_AD_RULE', ['schedule']);
+  assert.equal(fieldsOf(e).filter(f => f === 'schedule').length, 2);
+});
+
+test('Meta ad rule execution: two broken options come back as two violations', () => {
+  const plan = {
+    ...base,
+    gateway: 'meta_native_action',
+    action: 'meta_ad_account_id_adrules_library_create',
+    method: 'POST',
+    path: metaPrefix + 'act_123/adrules_library',
+    body: {
+      name: 'r',
+      status: 'ENABLED',
+      evaluation_spec: {evaluation_type: 'SCHEDULE', filters: [{field: 'entity_type', value: 'AD', operator: 'EQUAL'}]},
+      execution_spec: {execution_type: 'NOTIFICATION', execution_options: [5, 6]},
+      schedule_spec: {schedule_type: 'DAILY'},
+    },
+  };
+  const e = together(() => assertMetaRule(plan), 'INVALID_META_AD_RULE', ['execution_options']);
+  assert.equal(fieldsOf(e).filter(f => f === 'execution_options').length, 2);
+});
+
+// S1 (review of 2179c23d): a collected rule never crashes on input an earlier rule refused.
+const metaRulePlan = body => ({
+  ...base,
+  gateway: 'meta_native_action',
+  action: 'meta_ad_account_id_adrules_library_create',
+  method: 'POST',
+  path: metaPrefix + 'act_123/adrules_library',
+  body: {name: 'r', status: 'ENABLED', execution_spec: {execution_type: 'NOTIFICATION'}, ...body},
+});
+const lone = (fn, code, field) => {
+  const e = caught(fn);
+  assertRefused(e, code);
+  assert.equal(e.details.violations, undefined, 'one violation, not a list: ' + e.message);
+  assert.equal(e.details.field, field);
+};
+test('S1: a null filter and a null lead form question are refused, not crashes', () => {
+  const e = caught(() =>
+    assertMetaRule(
+      metaRulePlan({
+        evaluation_spec: {evaluation_type: 'SCHEDULE', filters: [null]},
+        schedule_spec: {schedule_type: 'DAILY'},
+      }),
+    ),
+  );
+  assertRefused(e, 'INVALID_META_AD_RULE');
+  assert.ok(fieldsOf(e).includes('filters[0]') || e.details.field === 'filters[0]');
+  const plan = {
+    ...base,
+    gateway: 'reddit_native_action',
+    method: 'POST',
+    path: '/api/v3/ad_accounts/1/lead_gen_forms',
+    accountId: '1',
+    body: {data: {name: 'n', prompt: 'p', privacy_link: 'https://a.example/p', questions: [null]}},
+  };
+  const r = caught(() => assertRedditCreative(plan));
+  assertRefused(r, 'INVALID_REDDIT_MUTATION');
+  assert.equal(r.details.field, 'questions');
+});
+
+// S2 (review of 2179c23d): a refused discriminator says so once; the rules that read it are not judged.
+const specs = {
+  evaluation_spec: {evaluation_type: 'SCHEDULE', filters: [{field: 'entity_type', value: 'AD', operator: 'EQUAL'}]},
+  schedule_spec: {schedule_type: 'DAILY'},
+};
+test('S2 Meta: a mistyped evaluation type, schedule type, execution type and trigger type give one violation each', () => {
+  lone(
+    () =>
+      assertMetaRule(
+        metaRulePlan({
+          ...specs,
+          evaluation_spec: {...specs.evaluation_spec, evaluation_type: 'schedule', trigger: {type: 'X'}},
+        }),
+      ),
+    'INVALID_META_AD_RULE',
+    'evaluation_type',
+  );
+  lone(
+    () => assertMetaRule(metaRulePlan({...specs, schedule_spec: {schedule_type: 'custom', schedule: [{days: [1]}]}})),
+    'INVALID_META_AD_RULE',
+    'schedule_type',
+  );
+  lone(
+    () =>
+      assertMetaRule(
+        metaRulePlan({
+          ...specs,
+          execution_spec: {
+            execution_type: 'bogus',
+            execution_options: [{field: 'user_ids', value: [1], operator: 'EQUAL'}],
+          },
+        }),
+      ),
+    'INVALID_META_AD_RULE',
+    'execution_type',
+  );
+  lone(
+    () =>
+      assertMetaRule(
+        metaRulePlan({
+          ...specs,
+          evaluation_spec: {evaluation_type: 'TRIGGER', filters: specs.evaluation_spec.filters, trigger: {type: 'X'}},
+          schedule_spec: undefined,
+        }),
+      ),
+    'INVALID_META_AD_RULE',
+    'trigger.type',
+  );
+});
+
+test('S2 Reddit legacy post: a mistyped type gives one violation', () => {
+  const legacy = {...base, gateway: 'reddit_native_action', method: 'POST', path: '/api/v3/profiles/abc/posts'};
+  lone(
+    () => assertRedditPostCreation(legacy, {allow_comments: true, type: 'TEXTT', headline: 'h'}),
+    'INVALID_REDDIT_MUTATION',
+    'type',
+  );
+});
+
+test('S2 Snapchat: an unknown operation gives one violation, not an extra "no location"', () => {
+  const plan = {
+    ...base,
+    gateway: 'snapchat_native_action',
+    method: 'PUT',
+    path: '/v1/adsquads/abc/targeting_specs',
+    body: {targeting_specs: [{id: 'x', type: 'GEO', geos: [{country_code: 'US', operation: 'include'}]}]},
+  };
+  lone(() => assertSnapchatSpec(plan), 'INVALID_SNAPCHAT_TARGETING_SPEC', 'geos[0].operation');
+  lone(
+    () => validateSnapTargeting({geos: [{country_code: 'US', operation: 'include'}]}),
+    'INVALID_SNAPCHAT_TARGETING',
+    'geos[0].operation',
+  );
+  lone(() => validateSnapTargeting({geos: 'x'}), 'INVALID_SNAPCHAT_TARGETING', 'geos');
+});
+
+test('S2 X: components under a legacy conversation card are refused once, as a key the route does not take', () => {
+  const plan = {
+    ...base,
+    gateway: 'x_ads_native_action',
+    method: 'PUT',
+    path: '/12/accounts/abc/cards/image_conversation/abc',
+    body: {name: 'ok', components: []},
+  };
+  lone(() => assertXCreative(plan), 'INVALID_X_CREATIVE', 'components');
+});
+
+test('S2 TikTok Smart+ campaign: a mistyped objective gives one violation', () => {
+  lone(
+    () =>
+      assertTiktokSmartPlusCampaign(
+        {...base, accountId: '123'},
+        {
+          request_id: '1',
+          operation_status: 'DISABLE',
+          objective_type: 'web_conversions',
+          sales_destination: 'WEBSITE',
+          campaign_name: 'n',
+          budget_optimize_on: true,
+          budget_mode: 'BUDGET_MODE_DYNAMIC_DAILY_BUDGET',
+          budget: 10,
+        },
+      ),
+    'INVALID_TIKTOK_SMART_PLUS_CAMPAIGN',
+    'objective_type',
+  );
+});
+
+test('S2 TikTok Smart+ ad group: a mistyped goal adds no bid, billing, event or message-set sentences', () => {
+  const plan = {
+    ...base,
+    gateway: 'tiktok_native_action',
+    method: 'POST',
+    path: '/v1.3/smart_plus/adgroup/create/',
+    accountId: '123',
+  };
+  const absent = (body, banned) => {
+    const e = caught(() => assertTiktokSmartPlusAdgroup(plan, {advertiser_id: '123', ...body}));
+    assertRefused(e, 'INVALID_TIKTOK_SMART_PLUS_ADGROUP');
+    const f = e.details.violations ? fieldsOf(e) : [e.details.field];
+    for (const b of banned) assert.ok(!f.includes(b), b + ' must not be judged: ' + f.join(', '));
+    assert.ok(f.includes('optimization_goal'), 'the goal itself is refused: ' + f.join(', '));
+  };
+  absent({promotion_type: 'WEBSITE', optimization_goal: 'click', bid_price: 1, billing_event: 'CPC'}, [
+    'billing_event',
+    'bid_price',
+    'conversion_bid_price',
+    'bid_type',
+  ]);
+  absent({promotion_type: 'APP_ANDROID', optimization_goal: 'install', app_id: '123'}, ['optimization_event']);
+  // the phone ad group refuses a website field on its own; the "MESSAGE for the CONVERSATION goal" sentence reads the goal and is not judged
+  const phone = caught(() =>
+    assertTiktokSmartPlusAdgroup(plan, {
+      advertiser_id: '123',
+      promotion_type: 'LEAD_GEN_CLICK_TO_CALL',
+      optimization_goal: 'X',
+      optimization_event: 'MESSAGE',
+    }),
+  );
+  assert.ok(phone.details.violations.every(v => !/CONVERSATION goal/.test(v.message)));
+  absent(
+    {
+      promotion_type: 'LEAD_GEN_CLICK_TO_SOCIAL_MEDIA_APP_MESSAGE',
+      optimization_goal: 'X',
+      messaging_app_type: 'MESSENGER',
+      messaging_app_account_id: '123',
+      message_event_set_id: '123',
+    },
+    ['message_event_set_id'],
+  );
 });
 
 test('Meta copy: status, deep_copy and a target together', () => {
@@ -215,7 +427,7 @@ test('Meta copy: status, deep_copy and a target together', () => {
   );
 });
 
-test('Meta creative rename: name and description together', () => {
+test('Meta audience rename: name and description together', () => {
   const plan = {
     ...base,
     gateway: 'meta_native_action',
@@ -285,9 +497,10 @@ test('Reddit lead form: name, prompt and privacy link together', () => {
 test('Reddit post creation: allow_comments and type together, and a structured image with a bad asset', () => {
   const legacy = {...base, gateway: 'reddit_native_action', method: 'POST', path: '/api/v3/profiles/abc/posts'};
   together(
-    () => assertRedditPostCreation(legacy, {allow_comments: 'x', type: 'BAD', headline: 'h'}),
+    () =>
+      assertRedditPostCreation(legacy, {allow_comments: 'x', type: 'BAD', headline: ' ', body: '', is_richtext: 'x'}),
     'INVALID_REDDIT_MUTATION',
-    ['allow_comments', 'type'],
+    ['allow_comments', 'type', 'headline', 'body', 'is_richtext'],
     'allow_comments',
   );
   const structured = {
@@ -303,7 +516,7 @@ test('Reddit post creation: allow_comments and type together, and a structured i
         creative: {type: 'IMAGE', headline: 'h', image: {media: {type: 'BAD', url: 'x'}, name: ' '}, destination: 5},
       }),
     'INVALID_REDDIT_MUTATION',
-    ['media.type', 'name', 'creative.destination'],
+    ['creative.image.media.type', 'creative.image.name', 'creative.destination'],
   );
 });
 

@@ -126,7 +126,7 @@ export function assertRedditCreative(p: CompiledRequest): void {
         }
       });
       set.rule('questions', () => {
-        if (asked && !d.questions.some((q: JsonObject) => q.required))
+        if (asked && !d.questions.some((q: unknown) => object(q) && q.required))
           invalid('At least one lead-form question must be required.');
       });
     }

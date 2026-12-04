@@ -234,7 +234,7 @@ function checkEvaluation(e: JsonObject | undefined, set: RuleSet): JsonObject | 
   )
     return undefined;
   const ev = e as JsonObject;
-  set.rule('evaluation_type', () => {
+  const typed = set.rule('evaluation_type', () => {
     if (!['SCHEDULE', 'TRIGGER'].includes(String(ev.evaluation_type)))
       invalid('evaluation_type is SCHEDULE or TRIGGER.');
   });
@@ -244,7 +244,8 @@ function checkEvaluation(e: JsonObject | undefined, set: RuleSet): JsonObject | 
   });
   if (Array.isArray(f)) f.slice(0, 50).forEach((x, i) => checkFilter(x, 'filters[' + i + ']', set));
   if (listed && Array.isArray(f)) {
-    const fields = f.map(x => (x as JsonObject).field);
+    // An entry that is no object has said so already (checkFilter); it names no field.
+    const fields = f.map(x => (object(x) ? x.field : undefined));
     set.rule('evaluation_spec.filters', () => {
       if (!fields.includes('entity_type') && !fields.includes('id'))
         invalid('Meta requires an entity_type or id filter on every rule (Evaluation Spec).');
@@ -263,23 +264,26 @@ function checkEvaluation(e: JsonObject | undefined, set: RuleSet): JsonObject | 
       })
     ) {
       const tr = t as JsonObject;
-      set.rule('trigger.type', () => {
+      // The field and milestone rules read the trigger's type, so they are judged only when the type held.
+      const trigTyped = set.rule('trigger.type', () => {
         if (!triggers.includes(String(tr.type))) invalid('trigger.type is one of ' + triggers.join(', ') + '.');
       });
-      set.rule('trigger.field', () => {
-        if (tr.type !== 'METADATA_CREATION' && (typeof tr.field !== 'string' || !tr.field))
-          invalid('trigger.field is required except for METADATA_CREATION.');
-      });
-      set.rule('trigger.operator', () => {
-        if (tr.type === 'STATS_MILESTONE' && tr.operator !== 'EQUAL')
-          invalid('A STATS_MILESTONE trigger uses EQUAL (Trigger based ad rules).');
-      });
+      if (trigTyped) {
+        set.rule('trigger.field', () => {
+          if (tr.type !== 'METADATA_CREATION' && (typeof tr.field !== 'string' || !tr.field))
+            invalid('trigger.field is required except for METADATA_CREATION.');
+        });
+        set.rule('trigger.operator', () => {
+          if (tr.type === 'STATS_MILESTONE' && tr.operator !== 'EQUAL')
+            invalid('A STATS_MILESTONE trigger uses EQUAL (Trigger based ad rules).');
+        });
+      }
       set.rule('trigger.operator', () => {
         if (tr.operator !== undefined && !operators.includes(String(tr.operator)))
           invalid('trigger.operator is one of ' + operators.join(', ') + '.');
       });
     }
-  } else
+  } else if (typed)
     set.rule('trigger', () => {
       if (ev.trigger !== undefined) invalid('Only TRIGGER rules have a trigger.');
     });
@@ -300,7 +304,8 @@ function checkExecution(x: JsonObject | undefined, evaluation: string, set: Rule
       invalid(
         'PING_ENDPOINT pings a webhook subscription of the app, and AMCP runs no endpoint for it. Use NOTIFICATION.',
       );
-    if (!executions[type]) invalid('execution_type is one of ' + Object.keys(executions).join(', ') + '.');
+    if (!Object.hasOwn(executions, type))
+      invalid('execution_type is one of ' + Object.keys(executions).join(', ') + '.');
     if (['SCHEDULE', 'TRIGGER'].includes(evaluation) && !executions[type]!.includes(evaluation))
       invalid(type + ' runs only in ' + executions[type]!.join(' or ') + ' rules (Execution Spec).');
   });
@@ -377,7 +382,8 @@ function checkExecution(x: JsonObject | undefined, evaluation: string, set: Rule
             invalid('change_spec.limit is an amount in minor units.');
         });
     }
-  } else
+  } else if (Object.hasOwn(executions, type))
+    // An unknown execution type has said so; what each type takes is judged only for a known one.
     set.rule('change_spec', () => {
       if (o.change_spec !== undefined)
         invalid('change_spec applies to CHANGE_BUDGET, CHANGE_CAMPAIGN_BUDGET and CHANGE_BID.');
@@ -417,7 +423,7 @@ function checkExecution(x: JsonObject | undefined, evaluation: string, set: Rule
           invalid('rebalance_spec.target_count is a positive whole number.');
       });
     }
-  } else
+  } else if (Object.hasOwn(executions, type))
     set.rule('rebalance_spec', () => {
       if (o.rebalance_spec !== undefined) invalid('rebalance_spec applies to REBALANCE_BUDGET.');
     });
@@ -432,10 +438,12 @@ function checkSchedule(s: JsonObject | undefined, set: RuleSet): void {
   )
     return;
   const sp = s as JsonObject;
-  set.rule('schedule_type', () => {
+  const typed = set.rule('schedule_type', () => {
     if (!['DAILY', 'HOURLY', 'SEMI_HOURLY', 'CUSTOM'].includes(String(sp.schedule_type)))
       invalid('schedule_type is DAILY, HOURLY, SEMI_HOURLY or CUSTOM.');
   });
+  // The schedule is judged against its type, which only a valid type gives.
+  if (!typed) return;
   if (sp.schedule_type !== 'CUSTOM') {
     set.rule('schedule', () => {
       if (sp.schedule !== undefined) invalid('Only CUSTOM schedules list times.');
@@ -480,7 +488,7 @@ function checkRule(b: JsonObject, set: RuleSet): void {
   const e = checkEvaluation(spec(b.evaluation_spec), set),
     x = checkExecution(spec(b.execution_spec), String(e?.evaluation_type), set);
   if (e?.evaluation_type === 'SCHEDULE') checkSchedule(spec(b.schedule_spec), set);
-  else if (e)
+  else if (e?.evaluation_type === 'TRIGGER')
     set.rule('schedule_spec', () => {
       if (b.schedule_spec !== undefined) invalid('TRIGGER rules take no schedule_spec: Meta checks them in real time.');
     });
