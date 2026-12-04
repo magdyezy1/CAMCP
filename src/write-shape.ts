@@ -8,6 +8,7 @@ import {withheldWriteProgramId, withheldWriteReason} from './withheld-writes.js'
 import {assertNoMethodOverride, object, fail} from './write-common.js';
 import {providerOf, reviewedWriteGateways} from './provider-adapters.js';
 import {providerHooks} from './provider-hooks.js';
+import {assertEnumValues} from './enum-checks.js';
 
 /** The gateways with reviewed mutation contracts, from the provider adapter registry (ARC-01 phase B). */
 export const writeContractGateways: ReadonlySet<string> = new Set(reviewedWriteGateways);
@@ -25,8 +26,15 @@ export function metaValidationOptions(body: JsonObject): string[] {
   const values = (Array.isArray(options) ? options : [options]).map(v => String(v).trim().toLowerCase());
   return ['validate_only', 'include_recommendations'].filter(v => values.includes(v));
 }
+/** A provider's enum table, unless a family with its own assert claims the route: the family keeps its enum rules, one violation per field. */
+export function assertEnumTable(plan: CompiledRequest, rules: Parameters<typeof assertEnumValues>[1]) {
+  if (!familyOf(plan)?.assert) assertEnumValues(plan, rules);
+}
 export function assertWriteShape(plan: CompiledRequest) {
   assertReviewedShape(plan);
+  // r25-enum-checks: documented value lists of enum fields, after the family's own rules (a family with its own enum rules keeps them).
+  const enums = providerHooks(plan.gateway)?.checks?.enums;
+  if (enums) assertEnumTable(plan, enums);
   // PRV-05: after the family's own refusals, which name the reviewed contract more precisely, a write whose body
   // differs from its pinned vendor contract is refused at inspect, prepare and execute when enforcement is on.
   assertWireContract(plan);

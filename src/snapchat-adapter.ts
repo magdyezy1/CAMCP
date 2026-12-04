@@ -10,6 +10,7 @@ import type {
   StateTarget,
 } from './provider-adapter.js';
 import type {Action, CompiledRequest, Connection, Credentials, DeclaredOperation, JsonObject} from './types.js';
+import {snapchatEnumRules} from './snapchat-enums.js';
 import {snapchatReviewVolatile} from './snapchat-review-volatile.js';
 import type {Store} from './store.js';
 import type {TransportResult} from './transport.js';
@@ -495,6 +496,7 @@ export const snapchatHooks: ProviderHooks = Object.freeze({
     },
   }),
   checks: Object.freeze({
+    enums: snapchatEnumRules,
     // An ad's creative references are checked before anything else (src/snapchat-ad-creatives.ts).
     shape: Object.freeze({
       before: (plan: CompiledRequest) => void snapAdCreativePaths(plan),
