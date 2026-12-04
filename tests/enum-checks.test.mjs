@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {assertEnumValues} from '../dist/src/enum-checks.js';
-import {tiktokEnumRules} from '../dist/src/tiktok-enums.js';import {assertRefused} from './helpers/assert-refused.mjs';
+import {tiktokEnumRules} from '../dist/src/tiktok-enums.js';
+import {assertRefused} from './helpers/assert-refused.mjs';
 import {advertiserWorld} from './helpers/tiktok-advertiser-noise.mjs';
 import {standardCreates} from './helpers/tiktok-standard-creates.mjs';
 
@@ -57,12 +58,20 @@ test('every documented value prepares, and so does a campaign with no enum field
   try {
     for (const mode of tiktokEnumRules.find(r => r.field === 'budget_mode').values) {
       // Another rule (a spend rule on a budget) may still speak; the enum check must not.
-      const ok = await f.prepare('campaign', p => ({...p, budget_mode: mode, ...(mode === 'BUDGET_MODE_INFINITE' ? {} : {budget: 50})}));
+      const ok = await f.prepare('campaign', p => ({
+        ...p,
+        budget_mode: mode,
+        ...(mode === 'BUDGET_MODE_INFINITE' ? {} : {budget: 50}),
+      }));
       assert.notEqual(ok.error?.code, 'INVALID_ENUM_VALUE', mode);
     }
     assert.equal((await f.prepare('campaign')).success, true, 'the plain valid create prepares');
     // A field TikTok documents without a list AMCP holds is never checked.
-    const free = await f.prepare('campaign', p => ({...p, special_industries: ['ANY_FUTURE_CATEGORY'], po_number: 'x'}));
+    const free = await f.prepare('campaign', p => ({
+      ...p,
+      special_industries: ['ANY_FUTURE_CATEGORY'],
+      po_number: 'x',
+    }));
     assert.equal(free.success, true, JSON.stringify(free.error));
     assert.equal(f.sent.length, 0, 'prepare sends nothing');
   } finally {
@@ -113,6 +122,11 @@ test('an empty list is no check, a long list is cut and names where the full lis
     e => assertRefused(e, 'INVALID_ENUM_VALUE') && e.details.value === 'NOPE',
   );
   // A value that is no string is another rule's business, a route the rule does not name is not checked.
+  // An advisory warning is added once, however many stages (inspect, prepare, execute) judge the same plan.
+  const twice = plan({kind: 'NOPE'});
+  assertEnumValues(twice, [rule(many, 'advisory')]);
+  assertEnumValues(twice, [rule(many, 'advisory')]);
+  assert.equal(twice.warnings.length, 1);
   assert.doesNotThrow(() => assertEnumValues(plan({kind: 7}), [rule(many)]));
   assert.doesNotThrow(() => assertEnumValues({...plan({kind: 'X'}), path: '/other'}, [rule(many)]));
 });

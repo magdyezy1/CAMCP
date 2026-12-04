@@ -67,7 +67,14 @@ export function assertEnumValues(plan: CompiledRequest, rules: readonly EnumRule
       what = bad.map(v => '"' + echo(v) + '"').join(', ');
     if (rule.authority === 'advisory') {
       const warning =
-        rule.field + ' ' + what + ' is not in the documented values (' + list + '); sent as given, the provider decides. Source: ' + rule.source + '.';
+        rule.field +
+        ' ' +
+        what +
+        ' is not in the documented values (' +
+        list +
+        '); sent as given, the provider decides. Source: ' +
+        rule.source +
+        '.';
       if (!plan.warnings.includes(warning)) plan.warnings.push(warning);
       continue;
     }

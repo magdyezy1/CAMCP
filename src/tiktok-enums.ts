@@ -21,17 +21,22 @@ export const tiktokEnumRules: readonly EnumRule[] = Object.freeze([
   // Objectives: no current page enumerates them (slug create-a-campaign links to https://business-api.tiktok.com/marketing_api/docs?id=1737585562434561;
   // 2026-12-04 re-read: the nine below are the ones the docs and AMCP name), so the row is advisory (lead and owner rule, 2026-12-04: a false
   // refusal is worse than TikTok's own, which costs nothing). Make it authoritative only when a current page enumerates every objective.
-  rule(create, 'objective_type', [
-    'REACH',
-    'RF_REACH',
-    'TRAFFIC',
-    'VIDEO_VIEWS',
-    'LEAD_GENERATION',
-    'ENGAGEMENT',
-    'APP_PROMOTION',
-    'WEB_CONVERSIONS',
-    'PRODUCT_SALES',
-  ], 'advisory'),
+  rule(
+    create,
+    'objective_type',
+    [
+      'REACH',
+      'RF_REACH',
+      'TRAFFIC',
+      'VIDEO_VIEWS',
+      'LEAD_GENERATION',
+      'ENGAGEMENT',
+      'APP_PROMOTION',
+      'WEB_CONVERSIONS',
+      'PRODUCT_SALES',
+    ],
+    'advisory',
+  ),
   // Campaign create and the Budget page (slug `budget`) agree on the four modes. The ad group create page names only BUDGET_MODE_TOTAL and the
   // Budget page lists three for an ad group (no INFINITE), but a Reach & Frequency ad group is not covered by either: advisory.
   // The campaign and ad group update routes take no budget_mode (slugs update-a-campaign, update-an-ad-group), so they are not listed.

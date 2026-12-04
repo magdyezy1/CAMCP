@@ -11,7 +11,14 @@ const create = /^\/rest\/adAccounts\/[^/]+\/adCampaigns$/,
   update = /^\/rest\/adAccounts\/[^/]+\/adCampaigns\/[^/]+$/;
 const source = 'LinkedIn Marketing API, Create and Manage Campaigns (src/linkedin-enums.ts)';
 const rules = (field: string, values: readonly string[], authority: EnumRule['authority']): EnumRule[] =>
-  [field, 'patch.$set.' + field].map(f => ({methods: ['POST'], paths: [create, update], field: f, values, authority, source}));
+  [field, 'patch.$set.' + field].map(f => ({
+    methods: ['POST'],
+    paths: [create, update],
+    field: f,
+    values,
+    authority,
+    source,
+  }));
 
 export const linkedinEnumRules: readonly EnumRule[] = Object.freeze([
   ...rules('type', ['TEXT_AD', 'SPONSORED_UPDATES', 'SPONSORED_INMAILS', 'DYNAMIC'], 'authoritative'),
@@ -23,7 +30,15 @@ export const linkedinEnumRules: readonly EnumRule[] = Object.freeze([
   ),
   ...rules(
     'objectiveType',
-    ['BRAND_AWARENESS', 'ENGAGEMENT', 'JOB_APPLICANTS', 'LEAD_GENERATION', 'WEBSITE_CONVERSIONS', 'WEBSITE_VISITS', 'VIDEO_VIEWS'],
+    [
+      'BRAND_AWARENESS',
+      'ENGAGEMENT',
+      'JOB_APPLICANTS',
+      'LEAD_GENERATION',
+      'WEBSITE_CONVERSIONS',
+      'WEBSITE_VISITS',
+      'VIDEO_VIEWS',
+    ],
     'advisory',
   ),
 ]);

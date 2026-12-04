@@ -20,7 +20,15 @@ const rule = (
   field: string,
   values: readonly string[],
   authority: EnumRule['authority'] = 'advisory',
-): EnumRule => ({methods: ['POST'], paths: where.paths ?? [], actions: where.actions, field, values, authority, source});
+): EnumRule => ({
+  methods: ['POST'],
+  paths: where.paths ?? [],
+  actions: where.actions,
+  field,
+  values,
+  authority,
+  source,
+});
 const bidStrategies = ['LOWEST_COST_WITHOUT_CAP', 'LOWEST_COST_WITH_BID_CAP', 'COST_CAP', 'LOWEST_COST_WITH_MIN_ROAS'];
 
 export const metaEnumRules: readonly EnumRule[] = Object.freeze([
