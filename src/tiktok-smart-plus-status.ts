@@ -4,6 +4,7 @@ import {tiktokBatch} from './tiktok-batched-reads.js';
 import {MirrorError} from './errors.js';
 import type {CompiledRequest, JsonObject} from './types.js';
 import {defineFamily} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Pausing and enabling Upgraded Smart+ campaigns, ad groups and ads, per API for Business v1.3 "Update the
@@ -52,29 +53,40 @@ function request(plan: CompiledRequest) {
 export function assertTiktokSmartPlusStatus(plan: CompiledRequest, body: JsonObject): void {
   const kind = tiktokSmartPlusStatusKind(plan)!,
     field = ids[kind];
-  const extra = Object.keys(body).find(k => !['advertiser_id', field, 'operation_status'].includes(k));
-  if (extra)
-    invalid(
-      extra,
-      '"' +
-        extra +
-        '" is outside the qualified Smart+ status contract' +
-        (extra === 'postback_window_mode' ? '; SKAN 4.0 postback windows need their own review.' : '.'),
-    );
-  if (body.advertiser_id !== undefined && String(body.advertiser_id) !== plan.accountId)
-    invalid('advertiser_id', 'advertiser_id must equal the selected advertiser.');
-  const list = body[field];
-  if (
-    !Array.isArray(list) ||
-    !list.length ||
-    list.length > 20 ||
-    !list.every(numeric) ||
-    new Set(list).size !== list.length
-  )
-    invalid(field, field + ' must list 1 to 20 unique numeric IDs.');
+  // Every independent rule is judged and the change is refused once with all that are broken (r25-violations-waves-1).
+  const set = violationSet('INVALID_TIKTOK_SMART_PLUS_STATUS');
+  set.rule('body', () => {
+    const extra = Object.keys(body).find(k => !['advertiser_id', field, 'operation_status'].includes(k));
+    if (extra)
+      invalid(
+        extra,
+        '"' +
+          extra +
+          '" is outside the qualified Smart+ status contract' +
+          (extra === 'postback_window_mode' ? '; SKAN 4.0 postback windows need their own review.' : '.'),
+      );
+  });
+  set.rule('advertiser_id', () => {
+    if (body.advertiser_id !== undefined && String(body.advertiser_id) !== plan.accountId)
+      invalid('advertiser_id', 'advertiser_id must equal the selected advertiser.');
+  });
+  set.rule(field, () => {
+    const list = body[field];
+    if (
+      !Array.isArray(list) ||
+      !list.length ||
+      list.length > 20 ||
+      !list.every(numeric) ||
+      new Set(list).size !== list.length
+    )
+      invalid(field, field + ' must list 1 to 20 unique numeric IDs.');
+  });
   // A DELETE never reaches this assert: the deletion family claims it (tiktokSmartPlusStatusKind).
-  if (!['ENABLE', 'DISABLE'].includes(body.operation_status))
-    invalid('operation_status', 'operation_status must be ENABLE or DISABLE.');
+  set.rule('operation_status', () => {
+    if (!['ENABLE', 'DISABLE'].includes(body.operation_status))
+      invalid('operation_status', 'operation_status must be ENABLE or DISABLE.');
+  });
+  set.done();
 }
 
 export function tiktokSmartPlusStatusRead(plan: CompiledRequest) {

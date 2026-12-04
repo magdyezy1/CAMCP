@@ -4,6 +4,7 @@ import type {TransportResult} from './transport.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {googleAdsCustomers} from './google-version.js';
 import {defineFamily, fail, readOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Campaign drafts, Google Ads API v23 (pinned Discovery document: CampaignDraftService MutateCampaignDrafts and
@@ -74,77 +75,100 @@ export function assertGoogleDrafts(p: CompiledRequest): void {
   if (!kind) return;
   if (p.path.split('/')[3] !== account(p))
     fail('ACCOUNT_SCOPE_MISMATCH', 'The path must use the selected customer.', {}, 403);
-  if (Object.keys(p.query).length || Object.keys(p.headers).length)
-    invalid('Campaign draft reviews take no query or header overrides.');
+  // Every independent rule is judged and the review is refused once with all that are broken (r25-violations-waves-1).
+  const set = violationSet('INVALID_GOOGLE_CAMPAIGN_DRAFT');
+  set.rule('query', () => {
+    if (Object.keys(p.query).length || Object.keys(p.headers).length)
+      invalid('Campaign draft reviews take no query or header overrides.');
+  });
   const b = googleJson(p.body);
   if (kind === 'promote') {
-    draftName(p, promoted(p), 'The promoted draft');
-    if (
-      b !== undefined &&
-      b !== null &&
-      (!object(b) ||
-        Object.keys(b).some(k => k !== 'validateOnly') ||
-        (b.validateOnly !== undefined && b.validateOnly !== false))
-    )
-      invalid('Promotion takes no body besides validateOnly false.');
-    if (p.action in legacy) invalid('Use a promotion action to promote a draft.');
-    return;
+    set.rule('path', () => draftName(p, promoted(p), 'The promoted draft'));
+    set.rule('body', () => {
+      if (
+        b !== undefined &&
+        b !== null &&
+        (!object(b) ||
+          Object.keys(b).some(k => k !== 'validateOnly') ||
+          (b.validateOnly !== undefined && b.validateOnly !== false))
+      )
+        invalid('Promotion takes no body besides validateOnly false.');
+    });
+    set.rule('action', () => {
+      if (p.action in legacy) invalid('Use a promotion action to promote a draft.');
+    });
+    return set.done();
   }
-  if (!object(b) || Object.keys(b).some(k => !['operations', 'partialFailure', 'validateOnly'].includes(k)))
-    invalid('Send {operations} only.');
-  if (b.partialFailure !== undefined && b.partialFailure !== false)
-    invalid('partialFailure must be false: every operation is applied, or none.');
-  if (b.validateOnly !== undefined && b.validateOnly !== false)
-    invalid('validateOnly must be false; inspect the review instead.');
-  if (!Array.isArray(b.operations) || !b.operations.length || b.operations.length > maxOperations)
-    invalid('Send 1–' + maxOperations + ' operations.');
+  if (
+    !set.rule('body', () => {
+      if (!object(b) || Object.keys(b).some(k => !['operations', 'partialFailure', 'validateOnly'].includes(k)))
+        invalid('Send {operations} only.');
+    })
+  )
+    return set.done();
+  set.rule('partialFailure', () => {
+    if (b.partialFailure !== undefined && b.partialFailure !== false)
+      invalid('partialFailure must be false: every operation is applied, or none.');
+  });
+  set.rule('validateOnly', () => {
+    if (b.validateOnly !== undefined && b.validateOnly !== false)
+      invalid('validateOnly must be false; inspect the review instead.');
+  });
+  set.rule('operations', () => {
+    if (!Array.isArray(b.operations) || !b.operations.length || b.operations.length > maxOperations)
+      invalid('Send 1–' + maxOperations + ' operations.');
+  });
+  if (!Array.isArray(b.operations)) return set.done();
   const verb = legacy[p.action],
     seen = new Set<string>(),
     names = new Map<string, Set<string>>();
-  (b.operations as unknown[]).forEach((op, i) => {
+  (b.operations as unknown[]).slice(0, maxOperations).forEach((op, i) => {
     const at = 'operations[' + i + ']';
-    if (!object(op)) invalid(at + ' is an object.');
-    const kinds = ['create', 'update', 'remove'].filter(k => op[k] !== undefined);
-    if (kinds.length !== 1 || Object.keys(op).some(k => ![...kinds, 'updateMask'].includes(k)))
-      invalid(at + ' is exactly one of create, update (with updateMask) or remove.');
-    if (verb && kinds[0] !== verb) invalid(at + ': ' + p.action + ' takes ' + verb + ' operations only.');
-    let base: string, name: string | undefined;
-    if (op.create !== undefined) {
-      const c = op.create;
-      if (!object(c) || Object.keys(c).some(k => !['baseCampaign', 'name'].includes(k)))
-        invalid(at + '.create is {baseCampaign, name}.');
-      if (
-        typeof c.baseCampaign !== 'string' ||
-        !new RegExp('^customers/' + account(p) + '/campaigns/[1-9][0-9]*$').test(c.baseCampaign)
-      )
-        invalid(at + '.create.baseCampaign is a campaign resource name of the selected customer.');
-      base = c.baseCampaign.split('/').at(-1)!;
-      name = nameValue(c.name, at + '.create.name');
-      if (op.updateMask !== undefined) invalid(at + ': creation takes no updateMask.');
-    } else if (op.update !== undefined) {
-      const u = op.update;
-      if (!object(u) || Object.keys(u).some(k => !['resourceName', 'name'].includes(k)))
-        invalid(at + '.update is {resourceName, name}; only the name of a draft changes.');
-      const r = draftName(p, u.resourceName, at + '.update.resourceName');
-      if (op.updateMask !== 'name') invalid(at + '.updateMask is name.');
-      if (seen.has(r)) invalid('Each draft appears once.');
-      seen.add(r);
-      base = draftPattern(p).exec(r)![1]!;
-      name = nameValue(u.name, at + '.update.name');
-    } else {
-      const r = draftName(p, op.remove, at + '.remove');
-      if (op.updateMask !== undefined) invalid(at + ': removal takes no updateMask.');
-      if (seen.has(r)) invalid('Each draft appears once.');
-      seen.add(r);
-      base = draftPattern(p).exec(r)![1]!;
-    }
-    if (name !== undefined) {
-      const set = names.get(base) ?? new Set<string>();
-      if (set.has(name)) invalid('Two operations give drafts of campaign ' + base + ' the same name.');
-      set.add(name);
-      names.set(base, set);
-    }
+    set.rule(at, () => {
+      if (!object(op)) invalid(at + ' is an object.');
+      const kinds = ['create', 'update', 'remove'].filter(k => op[k] !== undefined);
+      if (kinds.length !== 1 || Object.keys(op).some(k => ![...kinds, 'updateMask'].includes(k)))
+        invalid(at + ' is exactly one of create, update (with updateMask) or remove.');
+      if (verb && kinds[0] !== verb) invalid(at + ': ' + p.action + ' takes ' + verb + ' operations only.');
+      let base: string, name: string | undefined;
+      if (op.create !== undefined) {
+        const c = op.create;
+        if (!object(c) || Object.keys(c).some(k => !['baseCampaign', 'name'].includes(k)))
+          invalid(at + '.create is {baseCampaign, name}.');
+        if (
+          typeof c.baseCampaign !== 'string' ||
+          !new RegExp('^customers/' + account(p) + '/campaigns/[1-9][0-9]*$').test(c.baseCampaign)
+        )
+          invalid(at + '.create.baseCampaign is a campaign resource name of the selected customer.');
+        base = c.baseCampaign.split('/').at(-1)!;
+        name = nameValue(c.name, at + '.create.name');
+        if (op.updateMask !== undefined) invalid(at + ': creation takes no updateMask.');
+      } else if (op.update !== undefined) {
+        const u = op.update;
+        if (!object(u) || Object.keys(u).some(k => !['resourceName', 'name'].includes(k)))
+          invalid(at + '.update is {resourceName, name}; only the name of a draft changes.');
+        const r = draftName(p, u.resourceName, at + '.update.resourceName');
+        if (op.updateMask !== 'name') invalid(at + '.updateMask is name.');
+        if (seen.has(r)) invalid('Each draft appears once.');
+        seen.add(r);
+        base = draftPattern(p).exec(r)![1]!;
+        name = nameValue(u.name, at + '.update.name');
+      } else {
+        const r = draftName(p, op.remove, at + '.remove');
+        if (op.updateMask !== undefined) invalid(at + ': removal takes no updateMask.');
+        if (seen.has(r)) invalid('Each draft appears once.');
+        seen.add(r);
+        base = draftPattern(p).exec(r)![1]!;
+      }
+      if (name !== undefined) {
+        const used = names.get(base) ?? new Set<string>();
+        if (used.has(name)) invalid('Two operations give drafts of campaign ' + base + ' the same name.');
+        used.add(name);
+        names.set(base, used);
+      }
+    });
   });
+  set.done();
 }
 const quote = (v: string[]) => v.map(n => "'" + n + "'").join(', ');
 function read(p: CompiledRequest, query: string): Read {

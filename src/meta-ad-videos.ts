@@ -3,6 +3,7 @@ import type {TransportResult} from './transport.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {metaPrefix, metaRoute} from './meta-version.js';
 import {defineFamily, fail, stateReadOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Removing videos from a Meta ad account's video library, Marketing API ("Ad Account Advideos" reference, Deleting; read
@@ -36,12 +37,21 @@ export function assertMetaVideo(p: CompiledRequest): void {
   if (!metaVideoKind(p)) return;
   if (account(p.path.split('/')[2]) !== account(p.accountId))
     fail('ACCOUNT_SCOPE_MISMATCH', 'The path must use the selected ad account.', {}, 403);
-  if (Object.keys(p.headers).length || (p.body !== undefined && !(object(p.body) && !Object.keys(p.body).length)))
-    invalid('Video removal takes only video_id, without a body or header overrides.');
-  const extra = Object.keys(p.query).filter(k => k !== 'video_id');
-  if (extra.length) invalid('Video removal takes only video_id; unqualified parameters: ' + extra.join(', ') + '.');
-  if (typeof p.query.video_id !== 'string' || !videoPattern.test(p.query.video_id))
-    invalid('video_id is the numeric ID of a video in the ad account library.');
+  // Every independent rule is judged and the removal is refused once with all that are broken (r25-violations-waves-1).
+  const set = violationSet('INVALID_META_AD_VIDEO');
+  set.rule('body', () => {
+    if (Object.keys(p.headers).length || (p.body !== undefined && !(object(p.body) && !Object.keys(p.body).length)))
+      invalid('Video removal takes only video_id, without a body or header overrides.');
+  });
+  set.rule('query', () => {
+    const extra = Object.keys(p.query).filter(k => k !== 'video_id');
+    if (extra.length) invalid('Video removal takes only video_id; unqualified parameters: ' + extra.join(', ') + '.');
+  });
+  set.rule('video_id', () => {
+    if (typeof p.query.video_id !== 'string' || !videoPattern.test(p.query.video_id))
+      invalid('video_id is the numeric ID of a video in the ad account library.');
+  });
+  set.done();
 }
 export function assertMetaVideoScope(c: Connection, write = false): void {
   if (write ? !c.scopes.includes('ads_management') : !c.scopes.some(s => s === 'ads_management' || s === 'ads_read'))

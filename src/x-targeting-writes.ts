@@ -1,5 +1,6 @@
 import {MirrorError} from './errors.js';
 import type {CompiledRequest, JsonObject} from './types.js';
+import {violationSet} from './violation-set.js';
 
 const object = (v: unknown): v is JsonObject => !!v && typeof v === 'object' && !Array.isArray(v);
 const nativeId = /^[a-z0-9]+$/;
@@ -23,22 +24,33 @@ function parent(plan: CompiledRequest): string {
 }
 export function assertXTargeting(plan: CompiledRequest) {
   if (xTargetingKind(plan) !== 'create') return;
+  // Every independent rule is judged and the criterion is refused once with all that are broken (r25-violations-waves-1).
+  const set = violationSet('INVALID_TARGETING_MUTATION');
   const body = object(plan.body) ? plan.body : invalid('Provide one native targeting criterion.');
   for (const key of Object.keys(body))
-    if (!fields.includes(key)) invalid('Unqualified targeting field: ' + key, {field: key});
-  parent(plan);
+    set.rule(key, () => {
+      if (!fields.includes(key)) invalid('Unqualified targeting field: ' + key, {field: key});
+    });
+  set.rule('line_item_id', () => void parent(plan));
   // X owns the targeting_type vocabulary and rejects unknown tokens itself; only shape is checked.
-  if (typeof body.targeting_type !== 'string' || !/^[A-Z][A-Z0-9_]*$/.test(body.targeting_type))
-    invalid('targeting_type must be a native X targeting type token.');
-  if (
-    typeof body.targeting_value !== 'string' ||
-    !body.targeting_value.trim() ||
-    body.targeting_value.length > 1024 ||
-    /[\r\n]/.test(body.targeting_value)
-  )
-    invalid('targeting_value must be a nonempty single-line native string.');
-  if (body.operator_type !== undefined && !['EQ', 'NE'].includes(String(body.operator_type)))
-    invalid('operator_type must be EQ or NE.');
+  set.rule('targeting_type', () => {
+    if (typeof body.targeting_type !== 'string' || !/^[A-Z][A-Z0-9_]*$/.test(body.targeting_type))
+      invalid('targeting_type must be a native X targeting type token.');
+  });
+  set.rule('targeting_value', () => {
+    if (
+      typeof body.targeting_value !== 'string' ||
+      !body.targeting_value.trim() ||
+      body.targeting_value.length > 1024 ||
+      /[\r\n]/.test(body.targeting_value)
+    )
+      invalid('targeting_value must be a nonempty single-line native string.');
+  });
+  set.rule('operator_type', () => {
+    if (body.operator_type !== undefined && !['EQ', 'NE'].includes(String(body.operator_type)))
+      invalid('operator_type must be EQ or NE.');
+  });
+  set.done();
 }
 
 /** Reads resolve the parent line item on create and the criterion itself on delete, so the

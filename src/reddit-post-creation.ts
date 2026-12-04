@@ -8,6 +8,7 @@ import type {CompiledRequest, Connection, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 import {writeClaim} from './job-repository.js';
 import {readOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 const object = (v: unknown): v is JsonObject => !!v && typeof v === 'object' && !Array.isArray(v);
 const invalid = (message: string): never => {
@@ -125,27 +126,49 @@ function destination(value: unknown) {
   display(d.display_url, d.url);
   cta(d.call_to_action);
 }
-function asset(value: unknown, video = false) {
-  const a = shape(value, video ? ['media', 'name', 'gifify'] : ['media', 'name', 'crop']),
-    m = shape(a.media, ['type', 'url']);
-  if (m.type !== 'URL') invalid('Supply a URL media source.');
-  redditPublicUrl(m.url, true);
-  if (a.name !== undefined && !text(a.name)) invalid('Asset names must be nonempty text.');
+// Every independent rule of an asset, a post or a lead form is judged and the creation is refused once with all that are broken
+// (r25-violations-waves-1). A nested asset answers as a list, which the caller's set records rule by rule.
+function asset(value: unknown, video = false, at = 'asset') {
+  const set = violationSet('INVALID_REDDIT_MUTATION'),
+    st: {a?: JsonObject; m?: JsonObject} = {};
+  set.rule(at, () => {
+    st.a = shape(value, video ? ['media', 'name', 'gifify'] : ['media', 'name', 'crop']);
+  });
+  if (st.a)
+    set.rule(at + '.media', () => {
+      st.m = shape(st.a!.media, ['type', 'url']);
+    });
+  if (st.m) {
+    set.rule(at + '.media.type', () => {
+      if (st.m!.type !== 'URL') invalid('Supply a URL media source.');
+    });
+    set.rule(at + '.media.url', () => void redditPublicUrl(st.m!.url, true));
+  }
+  const a = st.a;
+  if (!a) return set.done();
+  set.rule(at + '.name', () => {
+    if (a.name !== undefined && !text(a.name)) invalid('Asset names must be nonempty text.');
+  });
   if (video) {
-    if (a.gifify !== undefined && typeof a.gifify !== 'boolean') invalid('gifify must be a boolean.');
-    return;
+    set.rule(at + '.gifify', () => {
+      if (a.gifify !== undefined && typeof a.gifify !== 'boolean') invalid('gifify must be a boolean.');
+    });
+    return set.done();
   }
-  if (a.crop != null) {
-    const c = shape(a.crop, ['top_left_coordinates', 'dimensions', 'type']),
-      xy = shape(c.top_left_coordinates, ['x', 'y']),
-      wh = shape(c.dimensions, ['width', 'height']);
-    if (
-      (c.type !== undefined && c.type !== 'MANUAL') ||
-      ['x', 'y'].some(k => !Number.isSafeInteger(xy[k]) || xy[k] < 0) ||
-      ['width', 'height'].some(k => !Number.isSafeInteger(wh[k]) || wh[k] < 1)
-    )
-      invalid('Use nonnegative integer crop coordinates and positive dimensions; crop type is MANUAL.');
-  }
+  set.rule(at + '.crop', () => {
+    if (a.crop != null) {
+      const c = shape(a.crop, ['top_left_coordinates', 'dimensions', 'type']),
+        xy = shape(c.top_left_coordinates, ['x', 'y']),
+        wh = shape(c.dimensions, ['width', 'height']);
+      if (
+        (c.type !== undefined && c.type !== 'MANUAL') ||
+        ['x', 'y'].some(k => !Number.isSafeInteger(xy[k]) || xy[k] < 0) ||
+        ['width', 'height'].some(k => !Number.isSafeInteger(wh[k]) || wh[k] < 1)
+      )
+        invalid('Use nonnegative integer crop coordinates and positive dimensions; crop type is MANUAL.');
+    }
+  });
+  set.done();
 }
 function richText(body: unknown) {
   if (!text(body)) invalid('Provide a nonempty text body of at most 40,000 characters.');
@@ -157,11 +180,19 @@ function richText(body: unknown) {
   }
   if (!object(v)) invalid('Rich text must encode an object; provider document-node validation still applies.');
 }
-function structured(d: JsonObject) {
-  shape(d, ['allow_comments', 'creative']);
+type PostSet = ReturnType<typeof violationSet>;
+function structured(d: JsonObject, set: PostSet) {
+  set.rule('data', () => void shape(d, ['allow_comments', 'creative']));
   const c = d.creative;
-  if (!object(c) || !text(c.headline, 2000))
-    invalid('Provide an explicit creative and headline of at most 2,000 characters.');
+  if (
+    !set.rule('creative', () => {
+      if (!object(c)) invalid('Provide an explicit creative and headline of at most 2,000 characters.');
+    })
+  )
+    return;
+  set.rule('creative.headline', () => {
+    if (!text(c.headline, 2000)) invalid('Provide an explicit creative and headline of at most 2,000 characters.');
+  });
   const common = ['type', 'headline', 'thumbnail', 'supplementary_text'];
   const fields: Record<string, string[]> = {
     TEXT: ['body', 'text_format', 'enhancements'],
@@ -170,107 +201,167 @@ function structured(d: JsonObject) {
     CAROUSEL: ['carousel'],
     PROMOTED_POST: ['post'],
   };
-  if (!fields[c.type]) invalid('Choose TEXT, IMAGE, VIDEO, CAROUSEL or PROMOTED_POST.');
-  shape(c, [...common, ...fields[c.type]!]);
-  if (c.supplementary_text !== undefined && c.supplementary_text !== null && !text(c.supplementary_text))
-    invalid('supplementary_text must be nonempty text.');
-  if (c.thumbnail != null) asset(c.thumbnail);
-  if (c.type === 'TEXT') {
-    if (!text(c.body) || !['PLAIN_TEXT', 'RICH_TEXT_JSON'].includes(c.text_format))
-      invalid('Text creatives require a body and native text_format.');
-    if (c.text_format === 'RICH_TEXT_JSON') richText(c.body);
-  }
+  // The creative's own fields depend on its type: an unknown type judges no more of them.
+  if (
+    !set.rule('creative.type', () => {
+      if (!fields[c.type]) invalid('Choose TEXT, IMAGE, VIDEO, CAROUSEL or PROMOTED_POST.');
+    })
+  )
+    return;
+  set.rule('creative', () => void shape(c, [...common, ...fields[c.type]!]));
+  set.rule('creative.supplementary_text', () => {
+    if (c.supplementary_text !== undefined && c.supplementary_text !== null && !text(c.supplementary_text))
+      invalid('supplementary_text must be nonempty text.');
+  });
+  // A video's thumbnail is required and judged with the video below, once.
+  set.rule('creative.thumbnail', () => {
+    if (c.thumbnail != null && c.type !== 'VIDEO') asset(c.thumbnail, false, 'creative.thumbnail');
+  });
+  if (c.type === 'TEXT')
+    set.rule('creative.body', () => {
+      if (!text(c.body) || !['PLAIN_TEXT', 'RICH_TEXT_JSON'].includes(c.text_format))
+        invalid('Text creatives require a body and native text_format.');
+      if (c.text_format === 'RICH_TEXT_JSON') richText(c.body);
+    });
   if (c.type === 'IMAGE') {
-    asset(c.image);
-    destination(c.destination);
+    set.rule('creative.image', () => asset(c.image, false, 'creative.image'));
+    set.rule('creative.destination', () => destination(c.destination));
   }
   if (c.type === 'VIDEO') {
-    asset(c.video, true);
-    asset(c.thumbnail);
-    destination(c.destination);
+    set.rule('creative.video', () => asset(c.video, true, 'creative.video'));
+    set.rule('creative.thumbnail', () => asset(c.thumbnail, false, 'creative.thumbnail'));
+    set.rule('creative.destination', () => destination(c.destination));
   }
   if (c.type === 'CAROUSEL') {
     // The setup guide is narrower than OpenAPI's 1..40 schema. Use their common range.
-    if (!Array.isArray(c.carousel) || c.carousel.length < 2 || c.carousel.length > 7)
-      invalid('The Reddit setup guide qualifies 2–7 ordered carousel cards.');
-    for (const item of c.carousel) {
-      const card = shape(item, ['image', 'destination', 'caption']);
-      asset(card.image);
-      destination(card.destination);
-      if (card.caption !== undefined && !text(card.caption, 180))
-        invalid('Carousel captions must be text of at most 180 characters.');
-    }
-  }
-  if (c.type === 'PROMOTED_POST') {
-    const post = shape(c.post, ['type', 'post_id', 'destination']);
-    if (post.type !== 'PROMOTED_COMMUNITY_POST' || !postId(post.post_id) || d.allow_comments !== false)
-      invalid(
-        'Community promotion requires an existing t3 post and allow_comments: false. It also disables the original post comments and voting.',
+    set.rule('creative.carousel', () => {
+      if (!Array.isArray(c.carousel) || c.carousel.length < 2 || c.carousel.length > 7)
+        invalid('The Reddit setup guide qualifies 2–7 ordered carousel cards.');
+    });
+    if (Array.isArray(c.carousel))
+      c.carousel.slice(0, 7).forEach((item: unknown, i: number) =>
+        set.rule('creative.carousel[' + i + ']', () => {
+          const card = shape(item, ['image', 'destination', 'caption']);
+          asset(card.image, false, 'creative.carousel[' + i + '].image');
+          destination(card.destination);
+          if (card.caption !== undefined && !text(card.caption, 180))
+            invalid('Carousel captions must be text of at most 180 characters.');
+        }),
       );
-    if (post.destination !== undefined) destination(post.destination);
   }
-  if (c.event !== undefined) {
-    const e = shape(c.event, ['type', 'start_time']);
-    if (
-      e.type !== 'REMINDER' ||
-      typeof e.start_time !== 'string' ||
-      !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?Z$/.test(e.start_time) ||
-      !Number.isFinite(Date.parse(e.start_time))
-    )
-      invalid('Events require type REMINDER and an explicit UTC start_time.');
-  }
-  if (c.enhancements !== undefined) {
-    const e = shape(c.enhancements, ['allow_user_generated_content', 'user_generated_content']);
-    if (
-      !Object.keys(e).length ||
-      (e.allow_user_generated_content !== undefined && typeof e.allow_user_generated_content !== 'boolean')
-    )
-      invalid('Use explicit enhancement enrollment.');
-    if (e.user_generated_content !== undefined) {
-      const u = shape(e.user_generated_content, ['enroll_status']);
+  if (c.type === 'PROMOTED_POST')
+    set.rule('creative.post', () => {
+      const post = shape(c.post, ['type', 'post_id', 'destination']);
+      if (post.type !== 'PROMOTED_COMMUNITY_POST' || !postId(post.post_id) || d.allow_comments !== false)
+        invalid(
+          'Community promotion requires an existing t3 post and allow_comments: false. It also disables the original post comments and voting.',
+        );
+      if (post.destination !== undefined) destination(post.destination);
+    });
+  set.rule('creative.event', () => {
+    if (c.event !== undefined) {
+      const e = shape(c.event, ['type', 'start_time']);
       if (
-        !['OPT_IN', 'OPT_OUT'].includes(u.enroll_status) ||
-        (e.allow_user_generated_content !== undefined &&
-          e.allow_user_generated_content !== (u.enroll_status === 'OPT_IN'))
+        e.type !== 'REMINDER' ||
+        typeof e.start_time !== 'string' ||
+        !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?Z$/.test(e.start_time) ||
+        !Number.isFinite(Date.parse(e.start_time))
       )
-        invalid('UGC enhancement settings conflict or have an unknown enrollment value.');
+        invalid('Events require type REMINDER and an explicit UTC start_time.');
     }
-  }
+  });
+  set.rule('creative.enhancements', () => {
+    if (c.enhancements !== undefined) {
+      const e = shape(c.enhancements, ['allow_user_generated_content', 'user_generated_content']);
+      if (
+        !Object.keys(e).length ||
+        (e.allow_user_generated_content !== undefined && typeof e.allow_user_generated_content !== 'boolean')
+      )
+        invalid('Use explicit enhancement enrollment.');
+      if (e.user_generated_content !== undefined) {
+        const u = shape(e.user_generated_content, ['enroll_status']);
+        if (
+          !['OPT_IN', 'OPT_OUT'].includes(u.enroll_status) ||
+          (e.allow_user_generated_content !== undefined &&
+            e.allow_user_generated_content !== (u.enroll_status === 'OPT_IN'))
+        )
+          invalid('UGC enhancement settings conflict or have an unknown enrollment value.');
+      }
+    }
+  });
 }
-function legacy(d: JsonObject) {
-  shape(d, ['type', 'headline', 'allow_comments', 'body', 'is_richtext', 'content', 'thumbnail_url']);
-  if (!['TEXT', 'IMAGE', 'VIDEO', 'CAROUSEL'].includes(d.type) || !text(d.headline, 2000))
-    invalid('Use a native post type and explicit headline.');
-  if (d.body !== undefined && !text(d.body)) invalid('The body must be nonempty text of at most 40,000 characters.');
-  if (d.is_richtext != null && typeof d.is_richtext !== 'boolean') invalid('is_richtext must be boolean or null.');
-  if (d.type === 'TEXT' && !text(d.body)) invalid('Text posts need a body.');
-  if (d.is_richtext === true) richText(d.body);
-  if (d.thumbnail_url != null) redditPublicUrl(d.thumbnail_url, true);
-  if (d.type === 'VIDEO' && !d.thumbnail_url) invalid('Video posts require a thumbnail URL.');
-  if (d.type !== 'TEXT' && (!Array.isArray(d.content) || !d.content.length))
-    invalid('Media posts require native content.');
-  if (d.content !== undefined) {
-    if (
-      !Array.isArray(d.content) ||
-      (d.type === 'CAROUSEL' ? d.content.length < 2 || d.content.length > 7 : d.content.length !== 1)
-    )
-      invalid('Use one content item, or 2–7 ordered carousel cards.');
-    for (const value of d.content) {
-      const item = shape(value, ['media_url', 'destination_url', 'display_url', 'call_to_action', 'caption']);
-      if (d.type !== 'TEXT' || item.media_url != null) redditPublicUrl(item.media_url, true);
-      if (['IMAGE', 'CAROUSEL'].includes(d.type) || item.destination_url != null) redditPublicUrl(item.destination_url);
-      if (item.display_url != null) display(item.display_url, item.destination_url);
-      cta(item.call_to_action);
-      if (item.caption != null && !text(item.caption, 180)) invalid('Captions must be text of at most 180 characters.');
-    }
+function legacy(d: JsonObject, set: PostSet) {
+  set.rule(
+    'data',
+    () => void shape(d, ['type', 'headline', 'allow_comments', 'body', 'is_richtext', 'content', 'thumbnail_url']),
+  );
+  // The rules that read the post's type are judged only when the type held (an unknown type has said so).
+  const typed = set.rule('type', () => {
+    if (!['TEXT', 'IMAGE', 'VIDEO', 'CAROUSEL'].includes(d.type))
+      invalid('Use a native post type and explicit headline.');
+  });
+  set.rule('headline', () => {
+    if (!text(d.headline, 2000)) invalid('Use a native post type and explicit headline.');
+  });
+  set.rule('body', () => {
+    if (d.body !== undefined && !text(d.body)) invalid('The body must be nonempty text of at most 40,000 characters.');
+  });
+  set.rule('is_richtext', () => {
+    if (d.is_richtext != null && typeof d.is_richtext !== 'boolean') invalid('is_richtext must be boolean or null.');
+  });
+  if (typed)
+    set.rule('body', () => {
+      if (d.type === 'TEXT' && !text(d.body)) invalid('Text posts need a body.');
+    });
+  set.rule('body', () => {
+    if (d.is_richtext === true) richText(d.body);
+  });
+  set.rule('thumbnail_url', () => {
+    if (d.thumbnail_url != null) redditPublicUrl(d.thumbnail_url, true);
+  });
+  if (typed) {
+    set.rule('thumbnail_url', () => {
+      if (d.type === 'VIDEO' && !d.thumbnail_url) invalid('Video posts require a thumbnail URL.');
+    });
+    set.rule('content', () => {
+      if (d.type !== 'TEXT' && (!Array.isArray(d.content) || !d.content.length))
+        invalid('Media posts require native content.');
+    });
+  }
+  if (typed && d.content !== undefined) {
+    set.rule('content', () => {
+      if (
+        !Array.isArray(d.content) ||
+        (d.type === 'CAROUSEL' ? d.content.length < 2 || d.content.length > 7 : d.content.length !== 1)
+      )
+        invalid('Use one content item, or 2–7 ordered carousel cards.');
+    });
+    if (Array.isArray(d.content))
+      d.content.slice(0, 7).forEach((value: unknown, i: number) =>
+        set.rule('content[' + i + ']', () => {
+          const item = shape(value, ['media_url', 'destination_url', 'display_url', 'call_to_action', 'caption']);
+          if (d.type !== 'TEXT' || item.media_url != null) redditPublicUrl(item.media_url, true);
+          if (['IMAGE', 'CAROUSEL'].includes(d.type) || item.destination_url != null)
+            redditPublicUrl(item.destination_url);
+          if (item.display_url != null) display(item.display_url, item.destination_url);
+          cta(item.call_to_action);
+          if (item.caption != null && !text(item.caption, 180))
+            invalid('Captions must be text of at most 180 characters.');
+        }),
+      );
   }
 }
 export function assertRedditPostCreation(p: CompiledRequest, d: JsonObject) {
   const kind = redditPostCreation(p)!;
-  if (!nativeId(kind.profileId) || typeof d.allow_comments !== 'boolean')
-    invalid('Select an exact profile and explicitly choose allow_comments.');
-  if (kind.structured) structured(d);
-  else legacy(d);
+  // Every independent rule is judged and the post is refused once with all that are broken (r25-violations-waves-1).
+  const set = violationSet('INVALID_REDDIT_MUTATION');
+  set.rule('allow_comments', () => {
+    if (!nativeId(kind.profileId) || typeof d.allow_comments !== 'boolean')
+      invalid('Select an exact profile and explicitly choose allow_comments.');
+  });
+  if (kind.structured) structured(d, set);
+  else legacy(d, set);
+  set.done();
 }
 
 export const redditPostRead = (p: CompiledRequest, path: string, reviewId?: string): CompiledRequest =>

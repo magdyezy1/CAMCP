@@ -7,6 +7,7 @@ import {stable, sha256} from './security.js';
 import {xAccountState} from './x-identity-state.js';
 import type {CompiledRequest, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
+import {violationSet} from './violation-set.js';
 
 const gateway = 'x_ads_native_action';
 const native = /^[a-z0-9]{1,32}$/,
@@ -85,7 +86,13 @@ export function assertXCreative(p: CompiledRequest) {
   function invalid(message: string, details: JsonObject = {}): never {
     throw new MirrorError('INVALID_X_CREATIVE', message, details);
   }
-  if (!object(b)) invalid('Provide a native object payload.');
+  // Every independent rule is judged and the write is refused once with all that are broken (r25-violations-waves-1); a group of rules
+  // that reads the same part of the payload stops at its own first broken rule.
+  const set = violationSet('INVALID_X_CREATIVE');
+  if (!object(b)) {
+    set.rule('body', () => invalid('Provide a native object payload.'));
+    return set.done();
+  }
   const allowed: Record<Kind, string[]> = {
     card_create: ['name', 'components'],
     card_update: ['name', 'components'],
@@ -97,112 +104,156 @@ export function assertXCreative(p: CompiledRequest) {
   };
   const fields = kind === 'card_update' && xLegacyCardType(p) ? legacyFields[xLegacyCardType(p)!]! : allowed[kind];
   for (const key of Object.keys(b))
-    if (!fields.includes(key))
-      invalid('This field is not qualified for this X creative route.', {
-        field: key,
-        ...(key === 'entity_status'
-          ? {next_action: 'Remove entity_status. Promotion is an activation action, not a paused ad create.'}
-          : key === 'card_type'
-            ? {next_action: 'Omit card_type; X derives the card format from its ordered components.'}
-            : {}),
-      });
-  const text = (key: string, max: number, required = true) => {
-    if (!required && b[key] === undefined) return;
-    if (typeof b[key] !== 'string' || !b[key].trim() || Array.from(b[key]).length > max)
-      invalid('Provide a nonempty ' + key + ' of at most ' + max + ' characters.', {field: key});
-  };
+    set.rule(key, () => {
+      if (!fields.includes(key))
+        invalid('This field is not qualified for this X creative route.', {
+          field: key,
+          ...(key === 'entity_status'
+            ? {next_action: 'Remove entity_status. Promotion is an activation action, not a paused ad create.'}
+            : key === 'card_type'
+              ? {next_action: 'Omit card_type; X derives the card format from its ordered components.'}
+              : {}),
+        });
+    });
+  const text = (key: string, max: number, required = true) =>
+    set.rule(key, () => {
+      if (!required && b[key] === undefined) return;
+      if (typeof b[key] !== 'string' || !b[key].trim() || Array.from(b[key]).length > max)
+        invalid('Provide a nonempty ' + key + ' of at most ' + max + ' characters.', {field: key});
+    });
   if (['card_create', 'tweet_rename'].includes(kind)) text('name', 80);
   if (['card_update', 'tweet_create'].includes(kind)) text('name', 80, false);
-  if (kind === 'card_update' && !Object.keys(b).length)
-    invalid(
-      xLegacyCardType(p)
-        ? 'Provide the conversation card fields to update.'
-        : 'Provide a name or complete ordered components to update.',
-    );
+  set.rule('body', () => {
+    if (kind === 'card_update' && !Object.keys(b).length)
+      invalid(
+        xLegacyCardType(p)
+          ? 'Provide the conversation card fields to update.'
+          : 'Provide a name or complete ordered components to update.',
+      );
+  });
   if (kind === 'card_update' && xLegacyCardType(p)) {
     for (const o of ['first', 'second', 'third', 'fourth']) {
-      if (b[o + '_cta'] !== undefined && (typeof b[o + '_cta'] !== 'string' || !ctaTag.test(b[o + '_cta'])))
-        invalid(o + '_cta is a hashtag: # and 1–20 letters, digits or underscores.', {field: o + '_cta'});
+      set.rule(o + '_cta', () => {
+        if (b[o + '_cta'] !== undefined && (typeof b[o + '_cta'] !== 'string' || !ctaTag.test(b[o + '_cta'])))
+          invalid(o + '_cta is a hashtag: # and 1–20 letters, digits or underscores.', {field: o + '_cta'});
+      });
       text(o + '_cta_tweet', 280, false);
     }
     text('thank_you_text', 23, false);
     text('title', 23, false);
-    for (const k of Object.keys(b).filter(k => k.endsWith('media_key')))
-      if (typeof b[k] !== 'string' || !mediaKey.test(b[k]))
-        invalid(k + ' is a media key of the media library.', {field: k});
-    if (b.thank_you_url !== undefined) {
-      let u: URL | undefined;
-      try {
-        u = new URL(String(b.thank_you_url));
-      } catch {
-        u = undefined;
+    // A key this route refused above is not judged again as a media key.
+    for (const k of Object.keys(b).filter(k => k.endsWith('media_key') && fields.includes(k)))
+      set.rule(k, () => {
+        if (typeof b[k] !== 'string' || !mediaKey.test(b[k]))
+          invalid(k + ' is a media key of the media library.', {field: k});
+      });
+    set.rule('thank_you_url', () => {
+      if (b.thank_you_url !== undefined) {
+        let u: URL | undefined;
+        try {
+          u = new URL(String(b.thank_you_url));
+        } catch {
+          u = undefined;
+        }
+        if (!u || u.protocol !== 'https:') invalid('thank_you_url is an https URL.', {field: 'thank_you_url'});
       }
-      if (!u || u.protocol !== 'https:') invalid('thank_you_url is an https URL.', {field: 'thank_you_url'});
-    }
+    });
   }
-  if (kind === 'card_create' || (kind === 'card_update' && b.components !== undefined)) {
+  if (
+    kind === 'card_create' ||
+    (kind === 'card_update' && b.components !== undefined && fields.includes('components'))
+  ) {
     const components = b.components;
-    if (
-      !Array.isArray(components) ||
-      components.length !== 2 ||
-      components[0]?.type !== 'MEDIA' ||
-      components[1]?.type !== 'DETAILS'
-    )
-      invalid(
-        'This contract supports one image/video website card: MEDIA followed by DETAILS. Other formats need a separate qualified contract.',
-      );
-    const [media, details] = components;
-    if (
-      Object.keys(media).some(k => !['type', 'media_key'].includes(k)) ||
-      typeof media.media_key !== 'string' ||
-      !mediaKey.test(media.media_key)
-    )
-      invalid('MEDIA requires the exact registered media_key.');
-    if (
-      Object.keys(details).some(k => !['type', 'title', 'destination'].includes(k)) ||
-      typeof details.title !== 'string' ||
-      !details.title.trim() ||
-      Array.from(details.title).length > 70
-    )
-      invalid('DETAILS requires a headline of at most 70 characters.');
-    const d = details.destination;
-    if (!object(d) || d.type !== 'WEBSITE' || Object.keys(d).some(k => !['type', 'url'].includes(k)))
-      invalid('Use a WEBSITE destination.');
-    let url: URL;
-    try {
-      url = new URL(d.url);
-    } catch {
-      return invalid('Provide an absolute website destination URL.');
+    const paired = set.rule('components', () => {
+      if (
+        !Array.isArray(components) ||
+        components.length !== 2 ||
+        components[0]?.type !== 'MEDIA' ||
+        components[1]?.type !== 'DETAILS'
+      )
+        invalid(
+          'This contract supports one image/video website card: MEDIA followed by DETAILS. Other formats need a separate qualified contract.',
+        );
+    });
+    // The MEDIA and DETAILS rules read the two components, which only a pair of them has.
+    if (paired) {
+      const [media, details] = components;
+      set.rule('components', () => {
+        if (
+          Object.keys(media).some(k => !['type', 'media_key'].includes(k)) ||
+          typeof media.media_key !== 'string' ||
+          !mediaKey.test(media.media_key)
+        )
+          invalid('MEDIA requires the exact registered media_key.');
+      });
+      set.rule('components', () => {
+        if (
+          Object.keys(details).some(k => !['type', 'title', 'destination'].includes(k)) ||
+          typeof details.title !== 'string' ||
+          !details.title.trim() ||
+          Array.from(details.title).length > 70
+        )
+          invalid('DETAILS requires a headline of at most 70 characters.');
+      });
+      const d = details.destination;
+      if (
+        set.rule('components', () => {
+          if (!object(d) || d.type !== 'WEBSITE' || Object.keys(d).some(k => !['type', 'url'].includes(k)))
+            invalid('Use a WEBSITE destination.');
+        })
+      )
+        set.rule('components', () => {
+          let url: URL;
+          try {
+            url = new URL(d.url);
+          } catch {
+            return invalid('Provide an absolute website destination URL.');
+          }
+          if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password)
+            invalid('Use an HTTP(S) website destination without embedded credentials.');
+        });
     }
-    if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password)
-      invalid('Use an HTTP(S) website destination without embedded credentials.');
   }
   if (kind === 'tweet_create') {
-    if (typeof b.as_user_id !== 'string' || !snowflake.test(b.as_user_id))
-      invalid('as_user_id must be the exact string ID of an account promotable user.');
-    if (typeof b.card_uri !== 'string' || !/^card:\/\/[0-9]+$/.test(b.card_uri))
-      invalid('Use the card_uri returned by the selected account card create.');
+    set.rule('as_user_id', () => {
+      if (typeof b.as_user_id !== 'string' || !snowflake.test(b.as_user_id))
+        invalid('as_user_id must be the exact string ID of an account promotable user.');
+    });
+    set.rule('card_uri', () => {
+      if (typeof b.card_uri !== 'string' || !/^card:\/\/[0-9]+$/.test(b.card_uri))
+        invalid('Use the card_uri returned by the selected account card create.');
+    });
     text('text', 280);
-    if (b.nullcast !== true)
-      invalid('This ad-build contract requires nullcast=true. An unpromoted nullcast Tweet is the staging state.');
+    set.rule('nullcast', () => {
+      if (b.nullcast !== true)
+        invalid('This ad-build contract requires nullcast=true. An unpromoted nullcast Tweet is the staging state.');
+    });
   }
   if (kind === 'library_create') {
-    if (typeof b.media_key !== 'string' || !mediaKey.test(b.media_key)) invalid('Provide the exact upload media_key.');
+    set.rule('media_key', () => {
+      if (typeof b.media_key !== 'string' || !mediaKey.test(b.media_key))
+        invalid('Provide the exact upload media_key.');
+    });
     text('name', 100, false);
     text('file_name', 255, false);
   }
   if (kind === 'promotion') {
-    if (typeof b.line_item_id !== 'string' || !native.test(b.line_item_id)) invalid('Provide an exact line_item_id.');
-    if (typeof b.tweet_ids !== 'string') invalid('tweet_ids must contain 1–4 comma-separated string IDs.');
-    const ids = b.tweet_ids.split(',');
-    if (
-      !ids.length ||
-      ids.length > 4 ||
-      new Set(ids).size !== ids.length ||
-      ids.some((id: string) => !snowflake.test(id))
-    )
-      invalid('Provide 1–4 unique decimal Tweet IDs without spaces.');
+    set.rule('line_item_id', () => {
+      if (typeof b.line_item_id !== 'string' || !native.test(b.line_item_id)) invalid('Provide an exact line_item_id.');
+    });
+    set.rule('tweet_ids', () => {
+      if (typeof b.tweet_ids !== 'string') invalid('tweet_ids must contain 1–4 comma-separated string IDs.');
+      const ids = b.tweet_ids.split(',');
+      if (
+        !ids.length ||
+        ids.length > 4 ||
+        new Set(ids).size !== ids.length ||
+        ids.some((id: string) => !snowflake.test(id))
+      )
+        invalid('Provide 1–4 unique decimal Tweet IDs without spaces.');
+    });
   }
+  set.done();
 }
 export function xRead(p: CompiledRequest, suffix: string, query: JsonObject = {}): CompiledRequest {
   const account = /^\/12\/accounts\/[a-z0-9]+/.exec(p.path)?.[0];

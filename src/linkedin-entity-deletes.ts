@@ -3,6 +3,7 @@ import type {CompiledRequest, Connection, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {defineFamily, fail, readOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Batch deletion of LinkedIn campaign groups and creatives, per "Create and Manage Campaign Groups" and "Create and Manage
@@ -94,30 +95,51 @@ export function assertLinkedInDelete(p: CompiledRequest): void {
   if (!kind) return;
   if (p.path.split('/')[3] !== account(p))
     invalid('The path names the selected sponsored account; batch operations stay within one ad account.');
+  // Every independent rule is judged and the batch is refused once with all that are broken (r25-violations-waves-1).
+  const set = violationSet('INVALID_LINKEDIN_BATCH_DELETE');
+  set.rule('headers', () => {
+    if (
+      Object.keys(p.headers).some(
+        k => !['LinkedIn-Version', 'X-Restli-Protocol-Version', 'X-RestLi-Method'].includes(k),
+      ) ||
+      p.headers['X-Restli-Protocol-Version'] !== '2.0.0' ||
+      !/^20\d{4}$/.test(p.headers['LinkedIn-Version'] ?? '')
+    )
+      invalid('Use the native versioned REST.li 2.0 contract without other headers.');
+  });
+  set.rule('restli_method', () => {
+    if (p.headers['X-RestLi-Method']?.toUpperCase() !== 'BATCH_DELETE')
+      invalid(
+        'A batch deletion is a BATCH_DELETE (restli_method) with query ids; delete one entity through its own path.',
+      );
+  });
+  set.rule('query', () => {
+    if (Object.keys(p.query).some(k => k !== 'ids')) invalid('The only query parameter is ids.');
+  });
+  set.rule('body', () => {
+    if (p.body !== undefined && p.body !== null && !(object(p.body) && !Object.keys(p.body).length))
+      invalid('A batch deletion has no payload.');
+  });
+  let ids: string[] = [];
   if (
-    Object.keys(p.headers).some(
-      k => !['LinkedIn-Version', 'X-Restli-Protocol-Version', 'X-RestLi-Method'].includes(k),
-    ) ||
-    p.headers['X-Restli-Protocol-Version'] !== '2.0.0' ||
-    !/^20\d{4}$/.test(p.headers['LinkedIn-Version'] ?? '')
+    set.rule('ids', () => {
+      ids = idsOf(p);
+      if (!ids.length || ids.length > maxIds || new Set(ids).size !== ids.length)
+        invalid(
+          'ids lists 1–' + maxIds + ' distinct ' + (kind === 'groups' ? 'campaign group IDs.' : 'creative URNs.'),
+        );
+    }) ||
+    ids.length
   )
-    invalid('Use the native versioned REST.li 2.0 contract without other headers.');
-  if (p.headers['X-RestLi-Method']?.toUpperCase() !== 'BATCH_DELETE')
-    invalid(
-      'A batch deletion is a BATCH_DELETE (restli_method) with query ids; delete one entity through its own path.',
-    );
-  if (Object.keys(p.query).some(k => k !== 'ids')) invalid('The only query parameter is ids.');
-  if (p.body !== undefined && p.body !== null && !(object(p.body) && !Object.keys(p.body).length))
-    invalid('A batch deletion has no payload.');
-  const ids = idsOf(p);
-  if (!ids.length || ids.length > maxIds || new Set(ids).size !== ids.length)
-    invalid('ids lists 1–' + maxIds + ' distinct ' + (kind === 'groups' ? 'campaign group IDs.' : 'creative URNs.'));
-  for (const id of ids) {
-    if (kind === 'groups' && !/^[1-9][0-9]{0,19}$/.test(id))
-      invalid('Campaign groups are listed by numeric ID, as the reference shows: ' + id + '.');
-    if (kind === 'creatives' && !creativeUrn.test(id))
-      invalid('Creatives are listed by URN (urn:li:sponsoredCreative:{id}), as the reference shows: ' + id + '.');
-  }
+    for (const id of ids) {
+      set.rule('ids', () => {
+        if (kind === 'groups' && !/^[1-9][0-9]{0,19}$/.test(id))
+          invalid('Campaign groups are listed by numeric ID, as the reference shows: ' + id + '.');
+        if (kind === 'creatives' && !creativeUrn.test(id))
+          invalid('Creatives are listed by URN (urn:li:sponsoredCreative:{id}), as the reference shows: ' + id + '.');
+      });
+    }
+  set.done();
 }
 export function assertLinkedInDeleteScope(c: Connection, write = false): void {
   if (!c.scopes.some(s => (write ? s === 'rw_ads' : ['r_ads', 'rw_ads'].includes(s))))
