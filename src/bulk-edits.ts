@@ -35,6 +35,8 @@ export interface BulkLevel {
   label: string;
   /** How many ids one provider request takes (1 for one request an entity); the parts are chunks of it. */
   per: number;
+  /** A field whose provider request takes another number of ids than `per` (TikTok's status list takes 20, its name update one entity). */
+  perField?: Readonly<Record<string, number>>;
   /** How many ids one read takes. */
   readSize: number;
   fields: Readonly<Record<string, BulkField>>;
@@ -107,7 +109,14 @@ export function isBulkSet(input: JsonObject): boolean {
 }
 
 /** The most ids one call takes: a part for each `per` ids, at most `groupMaxParts` parts (the cap is kept for now, lead 2026-12-04). */
-export const bulkMaxIds = (level: BulkLevel) => level.per * groupMaxParts;
+export const bulkPer = (level: BulkLevel, field?: string) => (field && level.perField?.[field]) || level.per;
+export const bulkMaxIds = (level: BulkLevel, field?: string) => bulkPer(level, field) * groupMaxParts;
+
+/**
+ * The keys a provider's own calls name the account by. `bulk_set` takes any of them as an alias of `account_id` (owner 2026-12-04: a caller who writes
+ * `advertiser_id` for TikTok or `customer_id` for Google is not refused); two that name different accounts are a conflict.
+ */
+const accountAliases = ['advertiser_id', 'customer_id', 'ad_account_id'];
 
 /** The call, checked before anything is read. */
 export function parseBulkSet(input: JsonObject, table: BulkTable): BulkCall {
@@ -116,8 +125,19 @@ export function parseBulkSet(input: JsonObject, table: BulkTable): BulkCall {
     if (!['action', 'gateway', 'arguments', 'connection_id', 'provider_check', 'evidence'].includes(key))
       bad('bulk_set takes action, gateway, arguments, connection_id, provider_check and evidence.', key);
   for (const key of Object.keys(args))
-    if (!['action', 'account_id', 'connection_id', 'payload'].includes(key))
+    if (!['action', 'account_id', 'connection_id', 'payload', ...accountAliases].includes(key))
       bad('bulk_set takes action, account_id, connection_id and payload in arguments.', 'arguments.' + key);
+  // The account: `account_id`, or the provider's own key as its alias; two that differ refuse (parent_conflict).
+  let accountKey = args.account_id;
+  for (const key of accountAliases) {
+    if (args[key] === undefined) continue;
+    if (accountKey !== undefined && String(args[key]) !== String(accountKey))
+      bad('arguments.' + key + ' and the account already named are different accounts; name one.', 'arguments.' + key, {
+        code: 'parent_conflict',
+        expected: String(accountKey),
+      });
+    accountKey ??= args[key];
+  }
   const payload = args.payload;
   if (!obj(payload)) return bad('bulk_set takes a payload: {level, ids, field, value}.', 'arguments.payload');
   for (const key of Object.keys(payload))
@@ -155,7 +175,8 @@ export function parseBulkSet(input: JsonObject, table: BulkTable): BulkCall {
     bad('payload.ids lists the IDs of the ' + level.label + 's to change, as text.', 'payload.ids');
   const list = ids as string[];
   if (new Set(list).size !== list.length) bad('An ID is named twice.', 'payload.ids');
-  const limit = bulkMaxIds(level);
+  const per = bulkPer(level, payload.field),
+    limit = bulkMaxIds(level, payload.field);
   if (list.length > limit)
     bad(
       'One review takes at most ' +
@@ -165,7 +186,7 @@ export function parseBulkSet(input: JsonObject, table: BulkTable): BulkCall {
         's (' +
         groupMaxParts +
         ' parts' +
-        (level.per > 1 ? ' of ' + level.per : ', one for each') +
+        (per > 1 ? ' of ' + per : ', one for each') +
         '); this names ' +
         list.length +
         '. Nothing was read or sent. Split the IDs into calls of at most ' +
@@ -209,9 +230,12 @@ export function parseBulkSet(input: JsonObject, table: BulkTable): BulkCall {
       },
     );
   const value = level.fields[payload.field as string]!.check(payload.value);
-  const account = args.account_id;
+  const account = accountKey;
   if (typeof account !== 'string' && typeof account !== 'number')
     bad('account_id names the account the entities belong to.', 'arguments.account_id');
+  const canonical = structuredClone(args);
+  for (const key of accountAliases) delete canonical[key];
+  canonical.account_id = account;
   const connectionId = input.connection_id ?? args.connection_id;
   if (
     input.connection_id !== undefined &&
@@ -232,7 +256,7 @@ export function parseBulkSet(input: JsonObject, table: BulkTable): BulkCall {
     ...(connectionId !== undefined ? {connectionId: connectionId as string} : {}),
     prepareInput: {
       gateway: input.gateway,
-      arguments: structuredClone(args),
+      arguments: canonical,
       ...(connectionId !== undefined ? {connection_id: connectionId} : {}),
       ...(typeof input.provider_check === 'boolean' ? {provider_check: input.provider_check} : {}),
     },
@@ -252,7 +276,7 @@ export function inspectBulkSet(call: BulkCall, table: BulkTable): JsonObject {
       'Use prepare: it reads each ' +
       level.label +
       ', leaves out those that already hold the value, and returns the rest as one write group, a review for each request (' +
-      (level.per > 1 ? 'up to ' + level.per + ' per request' : 'one for each') +
+      (bulkPer(level, call.field) > 1 ? 'up to ' + bulkPer(level, call.field) + ' per request' : 'one for each') +
       '). One approval executes every part; the parts are sent in order and stop at the first that does not succeed.',
   };
 }
@@ -449,10 +473,11 @@ export async function expandBulkSet(
   };
   if (!changing) return {skipped, digest};
   // One part for each parent, then chunks of what the provider's request takes: the ids of two parents are never one request.
-  const parts: BuiltGroup['parts'] = [];
+  const parts: BuiltGroup['parts'] = [],
+    per = bulkPer(level, call.field);
   for (const [parent, list] of todo)
-    for (let i = 0; i < list.length; i += level.per) {
-      const ids = list.slice(i, i + level.per);
+    for (let i = 0; i < list.length; i += per) {
+      const ids = list.slice(i, i + per);
       parts.push({
         arguments: level.part(
           call.account,
@@ -474,7 +499,7 @@ export async function expandBulkSet(
         's need ' +
         parts.length +
         ' requests (one for each parent, ' +
-        level.per +
+        per +
         ' at most each) and a review takes at most ' +
         groupMaxParts +
         '. Nothing was sent. Split the IDs into calls (by parent, or in groups of ' +

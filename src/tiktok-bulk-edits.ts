@@ -17,17 +17,29 @@ const tiktokStatus: BulkField = {
   check: choice(['ENABLE', 'DISABLE'], {ACTIVE: 'ENABLE', PAUSED: 'DISABLE'}),
   current: row => row.operation_status,
 };
+/**
+ * A rename is one update an entity (campaign_name, adgroup_name, ad_name on the family's update route, r25-bulk-edits-rest): the family restates what the
+ * classic ad group's full replacement needs (src/tiktok-adgroup-updates.ts), and a rename to a held name is the family's own warning (`name_check`,
+ * src/tiktok-name-lookup.ts), never a refusal, so no `uniqueName` is set here. The status list stays 20 ids a request.
+ */
 const tiktokStatusLevel = (
   label: string,
   prefix: string,
   idsKey: string,
   idKey: string,
   filter: string,
+  rename: {wire: string; edit?: (id: string, value: string, row: JsonObject | undefined) => JsonObject} = {
+    wire: idKey.replace(/_id$/, '_name'),
+  },
 ): BulkLevel => ({
   label,
   per: 20,
+  perField: {name: 1},
   readSize: 100,
-  fields: {status: tiktokStatus},
+  fields: {
+    status: tiktokStatus,
+    name: {check: text('The ' + label + ' name', 512), current: row => row[rename.wire]},
+  },
   read: (account, ids) => ({
     action: prefix + '_get',
     account_id: account,
@@ -35,12 +47,33 @@ const tiktokStatusLevel = (
   }),
   rows: tiktokRows,
   idOf: row => String(row[idKey]),
-  part: (account, ids, _field, value) => ({
-    action: prefix + '_status_update',
-    account_id: account,
-    payload: {advertiser_id: account, [idsKey]: ids, operation_status: value},
-  }),
+  part: (account, ids, field, value, _parent, rows) =>
+    field === 'name'
+      ? {
+          action: prefix + '_update',
+          account_id: account,
+          payload: {
+            advertiser_id: account,
+            ...(rename.edit
+              ? rename.edit(ids[0]!, value as string, rows?.[0])
+              : {[idKey]: ids[0], [rename.wire]: value as string}),
+          },
+        }
+      : {
+          action: prefix + '_status_update',
+          account_id: account,
+          payload: {advertiser_id: account, [idsKey]: ids, operation_status: value},
+        },
 });
+// The classic ad update in TikTok's own shape: the ad's ad group from its read, incremental (`patch_update`), the one creative naming the ad (the family
+// takes ad_name in that shape, tests/tiktok-ad-update-native.test.mjs).
+const classicAdRename = (id: string, value: string, row: JsonObject | undefined): JsonObject => {
+  if (row?.adgroup_id === undefined || row.adgroup_id === null)
+    refuse('The ad ' + id + ' did not name its ad group in the read, so it cannot be renamed here.', {
+      field: 'payload.ids',
+    });
+  return {adgroup_id: String(row!.adgroup_id), patch_update: true, creatives: [{ad_id: id, ad_name: value}]};
+};
 const smartAd = 'tiktok_smart_plus_ad';
 const configuration = (row: JsonObject): JsonObject => (obj(row.ad_configuration) ? row.ad_configuration : {});
 /** A Smart+ ad's field in `ad_configuration`: only the changed key is named; the review restates the rest from the read (r25-restate-verbatim). */
@@ -118,7 +151,7 @@ const tiktokSmartAd: BulkLevel = {
 export const tiktokBulk: BulkTable = Object.freeze({
   campaign: tiktokStatusLevel('campaign', 'tiktok_campaign', 'campaign_ids', 'campaign_id', 'campaign_ids'),
   adgroup: tiktokStatusLevel('ad group', 'tiktok_adgroup', 'adgroup_ids', 'adgroup_id', 'adgroup_ids'),
-  ad: tiktokStatusLevel('ad', 'tiktok_ad', 'ad_ids', 'ad_id', 'ad_ids'),
+  ad: tiktokStatusLevel('ad', 'tiktok_ad', 'ad_ids', 'ad_id', 'ad_ids', {wire: 'ad_name', edit: classicAdRename}),
   smart_plus_campaign: tiktokStatusLevel(
     'Smart+ campaign',
     'tiktok_smart_plus_campaign',
