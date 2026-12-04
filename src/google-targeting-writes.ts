@@ -196,11 +196,7 @@ function criterion(r: JsonObject, kinds: string[], index: number, campaign = fal
         if (typeof v[field] !== 'string' || !v[field].trim())
           refuse(index, type + '.' + field + ' is required as a native string.', at + '.' + field);
       });
-  // `negative` is the discriminator of the exclusion rules below: they read it only when it is a boolean or absent.
-  const negative = set.rule('create.negative', () => {
-    if (r.negative !== undefined && typeof r.negative !== 'boolean')
-      refuse(index, 'negative must be a boolean.', 'create.negative');
-  });
+  // The rules run in the order the throw-first code judged them, so the first refusal is the old one.
   if (type === 'keyword') {
     if (held.text)
       set.rule(at + '.text', () => {
@@ -214,7 +210,7 @@ function criterion(r: JsonObject, kinds: string[], index: number, campaign = fal
             allowed: keywordMatchTypes,
           });
       });
-    if (negative && campaign)
+    if (campaign)
       set.rule('create.negative', () => {
         if (r.negative !== true)
           refuse(
@@ -224,6 +220,11 @@ function criterion(r: JsonObject, kinds: string[], index: number, campaign = fal
           );
       });
   }
+  // `negative` is the discriminator of the exclusion rules below: they read it only when it is a boolean or absent.
+  const negative = set.rule('create.negative', () => {
+    if (r.negative !== undefined && typeof r.negative !== 'boolean')
+      refuse(index, 'negative must be a boolean.', 'create.negative');
+  });
   if (negative)
     set.rule('create.negative', () => {
       if (

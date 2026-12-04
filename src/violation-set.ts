@@ -88,7 +88,10 @@ export function collectViolations(
     rule();
     return true;
   } catch (e) {
-    if (!(e instanceof MirrorError) || (e.code !== code && !also.includes(e.code))) throw e; // A refusal with its own status or a localized sentence is not one more rule of a 400 list: it stands, so it never loses either (S3-3).
+    // The account scope is the access boundary: it stands and stops at once, whatever a family's default code or `also` list says.
+    if (e instanceof MirrorError && e.code === 'ACCOUNT_SCOPE_MISMATCH') throw e;
+    if (!(e instanceof MirrorError) || (e.code !== code && !also.includes(e.code))) throw e;
+    // A refusal with its own status or a localized sentence is not one more rule of a 400 list: it stands, so it never loses either (S3-3).
     if (e.status !== 400 || e.localization) throw e;
     const nested = e.details.violations;
     if (Array.isArray(nested)) {

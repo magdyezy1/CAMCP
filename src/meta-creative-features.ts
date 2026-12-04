@@ -152,15 +152,17 @@ export function validateMetaCreativeFeatures(value: unknown, path?: string): voi
     })
   )
     return rules.done();
-  const entries = Object.entries(features as JsonObject);
-  rules.rule(field, () => {
-    if (entries.length > maxOptOutNames)
+  const allEntries = Object.entries(features as JsonObject);
+  // A spec over the size limit is refused with the limit alone: the two rules below echo every key, which the limit bounds.
+  const sized = rules.rule(field, () => {
+    if (allEntries.length > maxOptOutNames)
       throw new MirrorError(
         'WRITE_CONTRACT_UNAVAILABLE',
         'creative_features_spec lists at most ' + maxOptOutNames + ' features.',
         {field, limit: maxOptOutNames},
       );
   });
+  const entries = sized ? allEntries : [];
   // OPT_OUT needs no list: Meta's answer decides (owner friction F2, 2026-11-30). Only OPT_IN, which changes what the ad
   // shows, must name a feature of the pinned SDK release.
   const unknown = entries
@@ -489,9 +491,11 @@ export function validateMetaCreative(body: JsonObject, path?: string, fillFromRe
     body.object_story_spec && typeof body.object_story_spec === 'object' && !Array.isArray(body.object_story_spec)
       ? body.object_story_spec
       : {};
+  let feedHeld = true;
   if (body.asset_feed_spec !== undefined) {
     // The two rules below read the spec's own keys, so they run only when the spec held.
-    if (set.rule('asset_feed_spec', () => validateMetaAssetFeedSpec(body.asset_feed_spec))) {
+    feedHeld = set.rule('asset_feed_spec', () => validateMetaAssetFeedSpec(body.asset_feed_spec));
+    if (feedHeld) {
       // The asset-free format-automation feed shows the products of a catalog: without a set it is a creative with no content.
       set.rule('product_set_id', () => {
         if (isFormatAutomationFeed(body.asset_feed_spec) && body.product_set_id === undefined)
@@ -524,7 +528,7 @@ export function validateMetaCreative(body: JsonObject, path?: string, fillFromRe
       });
     }
   }
-  set.rule('product_set_id', () => validateMetaProductSetCreative(body));
+  set.rule('product_set_id', () => validateMetaProductSetCreative(body, feedHeld));
   // A Page story's link_data, video_data, photo_data and text_data: allow-listed, value-checked, IDs read at review.
   set.rule('object_story_spec', () => validateMetaPageStory(story));
   const missing: string[] = [];
@@ -569,7 +573,7 @@ export function validateMetaCreative(body: JsonObject, path?: string, fillFromRe
       missing.push('object_story_id (Facebook pageId_postId)');
     if (Object.keys(story).length && !numeric(story.page_id) && !(fillFromReview && story.page_id === undefined))
       missing.push('object_story_spec.page_id');
-    if (story.link_data && !story.link_data.link) missing.push('object_story_spec.link_data.link');
+    if (isObject(story.link_data) && !story.link_data.link) missing.push('object_story_spec.link_data.link');
   }
   set.rule('identity', () => {
     if (missing.length)

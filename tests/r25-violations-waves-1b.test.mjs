@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import {assertRefused} from './helpers/assert-refused.mjs';
 import {MirrorError} from '../dist/src/errors.js';
 import {collectViolations} from '../dist/src/violation-set.js';
-import {assertDeeplinks} from '../dist/src/tiktok-smart-plus-ads.js';
+import {assertCustomProductPages, assertDeeplinks} from '../dist/src/tiktok-smart-plus-ads.js';
 import {assertLeadAdShape} from '../dist/src/tiktok-smart-plus-lead-ads.js';
-import {assertXEntityBatch} from '../dist/src/x-entity-batches.js';
+import {assertXEntityBatch, xEntityBatchPrerequisites} from '../dist/src/x-entity-batches.js';
 import {assertGoogleTargeting} from '../dist/src/google-targeting-writes.js';
 import {assertGoogleBid} from '../dist/src/google-bid-modifiers.js';
 import {assertGoogleBiddingEvent} from '../dist/src/google-bidding-events.js';
@@ -189,12 +189,24 @@ test('Google targeting criterion: schedule fields, keyword fields and the exclus
   );
   // A refused text is not also called a missing one.
   assert.equal(fieldsOf(e).filter(f => f.endsWith('keyword.text')).length, 1);
-  // A mistyped `negative` is the one violation: the exclusion rules do not read it.
-  alone(
+  // The envelope is the old first refusal (the match type), then the campaign keyword rule and the boolean rule, in the old order.
+  const f = together(
+    caught(() => googleTargeting({keyword: {text: 'a', match_type: 'X'}, negative: 'yes'})),
+    'INVALID_TARGETING_MUTATION',
+    [],
+    3,
+  );
+  assert.equal(f.details.field, 'operations[0].create.keyword.match_type');
+  assert.match(f.message, /Keywords require text/);
+  assert.deepEqual(fieldsOf(f).slice(1), ['operations[0].create.negative', 'operations[0].create.negative']);
+  // A mistyped `negative` alone: the exclusion rules do not read it, so only the two negative rules speak.
+  const g = together(
     caught(() => googleTargeting({keyword: {text: 'a', match_type: 'EXACT'}, negative: 'yes'})),
     'INVALID_TARGETING_MUTATION',
-    'operations[0].create.negative',
+    [],
+    2,
   );
+  assert.match(g.message, /Campaign-level keywords must be negative/);
 });
 
 const googleBid = operation =>
@@ -546,6 +558,117 @@ test('Meta existing posts input: an unknown action and an alias conflict togethe
   assert.equal(codesOf(e).page_id, 'CONFLICTING_PARAMETER');
   e = caught(() => metaPostInput({action: 'GET_PAGE_POSTS', account_id: 'x', page_id: 'y', limit: 500}));
   together(e, 'INVALID_META_POST_INPUT', ['account_id', 'page_id', 'limit'], 3);
+});
+
+test('review fixes: bidding events keep the old first refusal (description before scope)', () => {
+  const e = together(
+    caught(() => biddingEvent({description: 'x'.repeat(2049), scope: 'WORLD'})),
+    'INVALID_BIDDING_EVENT',
+    ['description', 'scope'],
+    2,
+  );
+  assert.equal(e.details.field, 'description');
+  assert.match(e.message, /Descriptions use at most 2048/);
+});
+
+test('review fixes: an X operation of another type has the type violation alone', () => {
+  const e = caught(() =>
+    assertXEntityBatch({
+      ...base,
+      gateway: 'x_ads_native_action',
+      method: 'POST',
+      path: '/12/batch/accounts/acc1/campaigns',
+      accountId: 'acc1',
+      body: [
+        {operation_type: 'Create', params: {funding_instrument_id: 'abc', name: 'n', entity_status: 'PAUSED'}},
+        {operation_type: 'Update', params: {campaign_id: 'c1', name: 'B'}},
+      ],
+    }),
+  );
+  alone(e, 'INVALID_X_ENTITY_BATCH', 'operation 1.operation_type');
+});
+
+test('review fixes: the X state check of an update judges both item rules', () => {
+  const plan = {
+    ...base,
+    gateway: 'x_ads_native_action',
+    method: 'POST',
+    path: '/12/batch/accounts/acc1/line_items',
+    accountId: 'acc1',
+    body: [
+      {
+        operation_type: 'Update',
+        params: {
+          line_item_id: 'abc',
+          bid_strategy: 'AUTO',
+          bid_amount_local_micro: 5000000,
+          daily_budget_amount_local_micro: 9000000,
+          total_budget_amount_local_micro: 1000000,
+        },
+      },
+    ],
+  };
+  const e = caught(() =>
+    xEntityBatchPrerequisites(plan, [{account: {}, parents: {}, entities: {eabc: {present: true}}}]),
+  );
+  together(e, 'INVALID_X_ENTITY_BATCH', [], 2);
+});
+
+test('review fixes: a feed that was refused is not also called a second source of a catalog creative', () => {
+  const e = caught(() =>
+    validateMetaCreative(
+      {
+        asset_feed_spec: {optimization_type: 'FORMAT_AUTOMATON', ad_formats: ['COLLECTION']},
+        product_set_id: '123',
+        object_story_spec: {page_id: '1', template_data: {link: 'https://a.example'}},
+      },
+      '/v26.0/act_1/adcreatives',
+    ),
+  );
+  const messages = (e.details.violations ?? [{message: e.message}]).map(v => v.message).join(' | ');
+  assert.doesNotMatch(messages, /its own source|story holds only/);
+});
+
+test('review fixes: a link_data that is no object does not also ask for a link', () => {
+  const e = caught(() =>
+    validateMetaCreative({object_story_spec: {page_id: '123', link_data: true}}, '/v26.0/act_1/adcreatives'),
+  );
+  assert.equal(e.details.missing_fields, undefined);
+  assert.ok(!(e.details.violations ?? []).some(v => v.field === 'identity'));
+});
+
+test('review fixes: a creative feature list over the limit is refused with the limit alone', () => {
+  const spec = Object.fromEntries(Array.from({length: 201}, (_, i) => ['f' + i, {enroll_status: 'OPT_OUT'}]));
+  spec.bogus_feature = {};
+  const e = caught(() => validateMetaCreativeFeatures({creative_features_spec: spec}, '/v26.0/act_1/adcreatives'));
+  alone(e, 'WRITE_CONTRACT_UNAVAILABLE');
+  assert.equal(e.details.limit, 200);
+});
+
+test('review fixes: the account scope is never collected, whatever the set default is', () => {
+  const scope = () => {
+    throw new MirrorError('ACCOUNT_SCOPE_MISMATCH', 'scope', {field: 'account_id'});
+  };
+  const set = violationSet('ACCOUNT_SCOPE_MISMATCH');
+  assert.throws(
+    () => set.rule('y', scope),
+    err => err.code === 'ACCOUNT_SCOPE_MISMATCH',
+  );
+  const named = violationSet('CODE_A', ['ACCOUNT_SCOPE_MISMATCH']);
+  assert.throws(
+    () => named.rule('y', scope),
+    err => err.code === 'ACCOUNT_SCOPE_MISMATCH',
+  );
+  assert.equal(named.found.length, 0);
+});
+
+test('review fixes: a custom product page with an extra key and a bad link reports both', () => {
+  together(
+    caught(() => assertCustomProductPages([{custom_product_page_url: 'http://x.example', foo: 1}])),
+    'INVALID_TIKTOK_SMART_PLUS_AD',
+    ['custom_product_page_list', 'custom_product_page_list/custom_product_page_url'],
+    2,
+  );
 });
 
 test('TikTok ad group custom conversion: every field it needs is judged together', () => {

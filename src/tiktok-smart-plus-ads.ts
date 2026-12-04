@@ -388,32 +388,37 @@ export function assertDeeplinks(list: unknown): void {
  * {app_name}/id{app_id}?ppid={ppid}", at most 512 characters. Whether the ad group is an iOS app of an app retargeting campaign is the state's.
  */
 export function assertCustomProductPages(list: unknown): void {
-  if (
-    !Array.isArray(list) ||
-    list.length !== 1 ||
-    !obj(list[0]) ||
-    Object.keys(list[0]).some(k => k !== 'custom_product_page_url')
-  )
+  // The list and its one object are the guard; the extra-key rule and the link rule read only what they name, so both are judged.
+  if (!Array.isArray(list) || list.length !== 1 || !obj(list[0]))
     invalid('custom_product_page_list', 'custom_product_page_list holds exactly one {custom_product_page_url}.');
-  const url = (list[0] as JsonObject).custom_product_page_url;
-  let u: URL | undefined;
-  try {
-    u = typeof url === 'string' && url.length <= 512 ? new URL(url) : undefined;
-  } catch {
-    u = undefined;
-  }
-  if (
-    !u ||
-    u.protocol !== 'https:' ||
-    u.hostname !== 'apps.apple.com' ||
-    u.username ||
-    u.password ||
-    !u.searchParams.get('ppid')
-  )
-    invalid(
-      'custom_product_page_list/custom_product_page_url',
-      'custom_product_page_url is an App Store link of at most 512 characters with its ppid: https://apps.apple.com/{region}/app/{app_name}/id{app_id}?ppid={ppid}.',
-    );
+  const item = list[0] as JsonObject,
+    set = violationSet('INVALID_TIKTOK_SMART_PLUS_AD');
+  set.rule('custom_product_page_list', () => {
+    if (Object.keys(item).some(k => k !== 'custom_product_page_url'))
+      invalid('custom_product_page_list', 'custom_product_page_list holds exactly one {custom_product_page_url}.');
+  });
+  set.rule('custom_product_page_list/custom_product_page_url', () => {
+    const url = item.custom_product_page_url;
+    let u: URL | undefined;
+    try {
+      u = typeof url === 'string' && url.length <= 512 ? new URL(url) : undefined;
+    } catch {
+      u = undefined;
+    }
+    if (
+      !u ||
+      u.protocol !== 'https:' ||
+      u.hostname !== 'apps.apple.com' ||
+      u.username ||
+      u.password ||
+      !u.searchParams.get('ppid')
+    )
+      invalid(
+        'custom_product_page_list/custom_product_page_url',
+        'custom_product_page_url is an App Store link of at most 512 characters with its ppid: https://apps.apple.com/{region}/app/{app_name}/id{app_id}?ppid={ppid}.',
+      );
+  });
+  set.done();
 } /** Exactly one Instant Form as the destination of a lead generation ad. */
 export function assertInstantFormPages(pages: unknown): string {
   if (

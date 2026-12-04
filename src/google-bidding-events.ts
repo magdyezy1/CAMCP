@@ -157,10 +157,15 @@ function record(p: CompiledRequest, kind: Kind, row: JsonObject, complete = fals
   // each runs only when those held: a refused scope is not also called a missing one, a refused date not also called out of order.
   const set = violationSet('INVALID_BIDDING_EVENT'),
     ok = (field: string, present: boolean, check: () => void) => !present || set.rule(field, check);
+  // The rules run in the order the throw-first code judged them (name, description, scope, lists, devices, dates, multiplier), so the first
+  // refusal is the old one.
   const name = ok('name', row.name !== undefined, () => {
-      if (!text(row.name, 255)) fail('Event names require 1–255 characters.');
-    }),
-    scope = ok('scope', row.scope !== undefined, () => {
+    if (!text(row.name, 255)) fail('Event names require 1–255 characters.');
+  });
+  ok('description', row.description !== undefined, () => {
+    if (!text(row.description, 2048, true)) fail('Descriptions use at most 2048 characters.');
+  });
+  const scope = ok('scope', row.scope !== undefined, () => {
       if (!(observed ? ['CAMPAIGN', 'CHANNEL', 'CUSTOMER'] : ['CAMPAIGN', 'CHANNEL']).includes(row.scope))
         fail('Choose CAMPAIGN or CHANNEL; CUSTOMER is a read-only legacy scope.');
     }),
@@ -169,12 +174,7 @@ function record(p: CompiledRequest, kind: Kind, row: JsonObject, complete = fals
     ),
     channels = ok('advertisingChannelTypes', row.advertisingChannelTypes !== undefined, () =>
       list(row.advertisingChannelTypes, 3, v => typeof v === 'string' && ['SEARCH', 'SHOPPING', 'DISPLAY'].includes(v)),
-    ),
-    start = ok('startDateTime', row.startDateTime !== undefined, () => void wall(row.startDateTime)),
-    end = ok('endDateTime', row.endDateTime !== undefined, () => void wall(row.endDateTime));
-  ok('description', row.description !== undefined, () => {
-    if (!text(row.description, 2048, true)) fail('Descriptions use at most 2048 characters.');
-  });
+    );
   ok('devices', row.devices !== undefined, () =>
     list(
       row.devices,
@@ -182,6 +182,8 @@ function record(p: CompiledRequest, kind: Kind, row: JsonObject, complete = fals
       v => typeof v === 'string' && ['MOBILE', 'TABLET', 'DESKTOP', 'CONNECTED_TV', 'OTHER'].includes(v),
     ),
   );
+  const start = ok('startDateTime', row.startDateTime !== undefined, () => void wall(row.startDateTime)),
+    end = ok('endDateTime', row.endDateTime !== undefined, () => void wall(row.endDateTime));
   ok('conversionRateModifier', row.conversionRateModifier !== undefined, () => {
     if (
       kind !== 'biddingSeasonalityAdjustments' ||

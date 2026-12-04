@@ -353,18 +353,22 @@ export function assertXEntityBatch(p: CompiledRequest): void {
     )
       return;
     const op = o as JsonObject;
-    set.rule(where + '.operation_type', () => {
-      if (op.operation_type !== type)
-        invalid(
-          'AMCP reviews one operation type per batch; ' +
-            where +
-            ' is ' +
-            String(op.operation_type) +
-            ', not ' +
-            type +
-            '.',
-        );
-    });
+    // Every later rule judges the operation by the batch's type, so an operation of another type has this one violation and no other.
+    if (
+      !set.rule(where + '.operation_type', () => {
+        if (op.operation_type !== type)
+          invalid(
+            'AMCP reviews one operation type per batch; ' +
+              where +
+              ' is ' +
+              String(op.operation_type) +
+              ', not ' +
+              type +
+              '.',
+          );
+      })
+    )
+      return;
     const params = op.params as JsonObject,
       keys = Object.keys(params);
     set.rule(where + '.account_id', () => {

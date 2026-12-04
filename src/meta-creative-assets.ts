@@ -440,7 +440,7 @@ function placementSpec(cs: unknown, field: string): void {
 }
 
 /** The creative's template_data and product_set_id: both or neither, an owned set is read at review. */
-export function validateMetaProductSetCreative(body: JsonObject): void {
+export function validateMetaProductSetCreative(body: JsonObject, feedHeld = true): void {
   const story = isObject(body.object_story_spec) ? body.object_story_spec : {},
     data = story.template_data,
     set = body.product_set_id;
@@ -492,7 +492,8 @@ export function validateMetaProductSetCreative(body: JsonObject): void {
   // A catalog creative may carry the format-automation feed (ad_formats, no assets) beside its template_data (owner friction F1, 2026-11-30).
   rules.rule('product_set_id', () => {
     if (
-      (body.asset_feed_spec !== undefined && !isFormatAutomationFeed(body.asset_feed_spec)) ||
+      // A feed that its own check refused is not also called a second source (`feedHeld` is that check's result).
+      (feedHeld && body.asset_feed_spec !== undefined && !isFormatAutomationFeed(body.asset_feed_spec)) ||
       body.object_story_id !== undefined ||
       body.source_instagram_media_id !== undefined
     )
