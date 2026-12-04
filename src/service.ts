@@ -122,7 +122,7 @@ import {
   mediaDiscovery,
   mediaInstructions,
 } from './media-routing.js';
-import {ContractMemory, evidenceForm} from './contract-evidence.js';
+import {evidenceForm} from './contract-evidence.js';
 import {accountKind, accountMetadataView, resolveAccountMetadata} from './account-metadata.js';
 import {readinessContract} from './readiness.js';
 import {assertGatewayOffered, gatewayOffered} from './provider-offering.js';
@@ -344,8 +344,6 @@ export class MirrorService {
   readonly introspection: Introspection;
   readonly credentials: CredentialProvider;
   readonly delegatedCompiler = new DelegatedNativeCompiler();
-  /** Which caller has received which provider contract whole (F-89). */
-  contractMemory = new ContractMemory();
   /**
    * Receives one metadata-only entry per tool failure that needs an operator (OPS-02): internal and storage failures
    * and failed audit appends. Never messages, SQL, arguments or identities.
@@ -1592,10 +1590,8 @@ export class MirrorService {
         if (media) return this.media_(mediaNext(await this.media().call(media, actor)));
       }
     }
-    // A caller that does not choose receives each provider contract whole once per session, then a reference to it.
-    const session = this.store.sessionIdentity(actor) ?? actor.tenantId + '\0' + actor.userId,
-      gateway = typeof input.gateway === 'string' ? input.gateway : undefined;
-    const result = (await new WriteReviewService(
+    // A caller that does not choose receives the compact form on every path; evidence "full" returns the whole (r25-compact-prepare).
+    return (await new WriteReviewService(
       this.registry,
       this.compiler,
       this.store,
@@ -1604,15 +1600,7 @@ export class MirrorService {
       this.options,
       this.policy,
       this.delegatedCompiler,
-    ).call(
-      input,
-      actor,
-      gateway ? this.contractMemory.form(session, gateway) : undefined,
-      this.origin(input),
-    )) as JsonObject;
-    if (gateway && result?.contract_evidence?.provider?.write_scope !== undefined)
-      this.contractMemory.delivered(session, gateway);
-    return result;
+    ).call(input, actor, this.origin(input))) as JsonObject;
   }
   /**
    * What a native read leaves out that its provider names from the login itself (`ResourceBindingHooks.resolve`; TikTok's Business
