@@ -1,5 +1,6 @@
 import {MirrorError} from './errors.js';
 import {choice, obj, text} from './bulk-edit-tables.js';
+import {microsoftAdTypes} from './microsoft-portfolio.js';
 import type {BulkField, BulkLevel, BulkTable} from './bulk-edits.js';
 import type {JsonObject} from './types.js';
 
@@ -158,7 +159,7 @@ const microsoftBelow = (label: string, kind: Kind): BulkLevel => {
           if (!wanted.size || (parent && String(g.Id) !== parent)) continue;
           const data = await list(
             listAction,
-            {AdGroupId: g.Id, ...(kind === 'Ads' ? {AdTypes: ['ResponsiveSearch']} : {})},
+            {AdGroupId: g.Id, ...(kind === 'Ads' ? {AdTypes: [...microsoftAdTypes]} : {})},
             campaign,
           );
           if (!data) break;
@@ -171,7 +172,16 @@ const microsoftBelow = (label: string, kind: Kind): BulkLevel => {
       }
       return found;
     },
-    part: (account, ids, f, value, parent) => {
+    // The write family takes ResponsiveSearch ads only (src/microsoft-native.ts assertMicrosoftWrite): an ad of another type, which its own read names, is refused by id.
+    ...(kind === 'Ads'
+      ? {
+          unsupported: (row: JsonObject) =>
+            row.Type === 'ResponsiveSearch'
+              ? undefined
+              : 'is a ' + String(row.Type ?? 'unknown type') + ' ad; AMCP changes ResponsiveSearch ads only.',
+        }
+      : {}),
+    part: (account, ids, f, value, parent, rows) => {
       const [campaign, adGroup] = (parent ?? '').split('/'),
         key = f === 'status' ? 'Status' : 'Name';
       if (kind === 'AdGroups')
@@ -186,7 +196,8 @@ const microsoftBelow = (label: string, kind: Kind): BulkLevel => {
         campaign_id: campaign,
         payload: {
           AdGroupId: adGroup,
-          [kind]: ids.map(id => ({Id: id, ...(kind === 'Ads' ? {Type: 'ResponsiveSearch'} : {}), [key]: value})),
+          // An ad is sent with the Type its own read names, never an assumed one.
+          [kind]: ids.map((id, i) => ({Id: id, ...(kind === 'Ads' ? {Type: rows?.[i]?.Type} : {}), [key]: value})),
         },
       };
     },

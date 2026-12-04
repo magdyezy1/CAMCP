@@ -60,7 +60,9 @@ export interface BulkLevel {
   /** The id a row carries. */
   idOf(row: JsonObject): string;
   /** The arguments of the ordinary update that sets `field` to the checked value on these ids. */
-  part(account: string, ids: string[], field: string, value: unknown, parent?: string): JsonObject;
+  part(account: string, ids: string[], field: string, value: unknown, parent?: string, rows?: JsonObject[]): JsonObject;
+  /** Why an entity, from its own read, cannot be changed by the family's update (an ad of a type the update does not take): named with that type. */
+  unsupported?(row: JsonObject): string | undefined;
 }
 export type BulkTable = Readonly<Record<string, BulkLevel>>;
 
@@ -263,7 +265,15 @@ export async function expandBulkSet(
           kind: 'fixable',
           extra: {id, ...(call.parent ? {code: 'parent_conflict', expected: call.parent} : {})},
         });
-    } else if (level.parent && at.parent === undefined)
+    } else if (level.unsupported?.(at.row))
+      found.push({
+        field: 'payload.ids',
+        message: level.label + ' ' + id + ' ' + level.unsupported!(at.row),
+        kind: 'impossible',
+        alternatives: [{kind: 'not_qualified', text: 'AMCP does not qualify the update of this kind of ' + level.label + ' yet; change it in the provider’s own page.'}],
+        extra: {id},
+      });
+    else if (level.parent && at.parent === undefined)
       found.push({
         field: 'payload.ids',
         message: level.label + ' ' + id + ' did not name its ' + level.parent + ' in the read, so it cannot be changed here.',
@@ -304,7 +314,14 @@ export async function expandBulkSet(
     for (let i = 0; i < list.length; i += level.per) {
       const ids = list.slice(i, i + level.per);
       parts.push({
-        arguments: level.part(call.account, ids, call.field, call.value, parent || undefined),
+        arguments: level.part(
+          call.account,
+          ids,
+          call.field,
+          call.value,
+          parent || undefined,
+          ids.map(id => rows.get(id)!.row),
+        ),
         target: {ids, ...(parent ? {parent} : {})},
         records: ids.length,
       });

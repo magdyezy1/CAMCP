@@ -238,6 +238,7 @@ const microsoftAccount = {
   c1: {g1: {ads: ['a1', 'a2'], keywords: ['k1']}, g2: {ads: ['a3'], keywords: []}},
   c2: {g3: {ads: ['a4'], keywords: ['k2']}},
 };
+const adTypes = {a1: 'ResponsiveSearch', a2: 'ResponsiveSearch', a3: 'ExpandedText', a4: 'ResponsiveSearch'};
 const microsoftRead = reads => async args => {
   reads.push(args);
   const p = args.payload,
@@ -248,7 +249,11 @@ const microsoftRead = reads => async args => {
       : args.action === 'GetAdGroupsByCampaignId'
         ? {AdGroups: Object.keys(microsoftAccount[p.CampaignId] ?? {}).map(id => row(id))}
         : args.action === 'GetAdsByAdGroupId'
-          ? {Ads: Object.values(microsoftAccount).flatMap(c => c[p.AdGroupId]?.ads ?? []).map(id => row(id))}
+          ? {
+              Ads: Object.values(microsoftAccount)
+                .flatMap(c => c[p.AdGroupId]?.ads ?? [])
+                .map(id => ({...row(id), Type: adTypes[id]})),
+            }
           : {Keywords: Object.values(microsoftAccount).flatMap(c => c[p.AdGroupId]?.keywords ?? []).map(id => row(id))};
   return {status: 200, headers: {}, data};
 };
@@ -276,7 +281,23 @@ test('Microsoft ads and keywords carry their ad group and their campaign, both f
     ['c1', 'g1', ['a1', 'a2']],
     ['c2', 'g3', ['a4']],
   ]);
-  assert.equal(ads.group.parts[0].arguments.payload.Ads[0].Type, 'ResponsiveSearch');
+  assert.deepEqual(ads.group.parts[0].arguments.payload.Ads.map(r => r.Type), ['ResponsiveSearch', 'ResponsiveSearch'], 'the type is the read’s');
+  // Two ad types: the ad whose type the update does not take is refused by id with its type named, beside the id that is not found at all.
+  await assert.rejects(
+    () =>
+      expandBulkSet(
+        parseBulkSet(call('microsoft_ads_native_action', 'ad', undefined, ['a1', 'a3', 'a9'], 'status', 'Paused'), table),
+        table,
+        microsoftRead([]),
+      ),
+    e =>
+      e.code === 'BULK_EDIT_REFUSED' &&
+      e.details.violations_count === 2 &&
+      e.details.violations[0].kind === 'impossible' &&
+      e.details.violations[0].id === 'a3' &&
+      /ExpandedText/.test(e.details.violations[0].message) &&
+      e.details.violations[1].id === 'a9',
+  );
   const keywords = await expandBulkSet(
     parseBulkSet(call('microsoft_ads_native_action', 'keyword', undefined, ['k1', 'k2'], 'status', 'Paused'), table),
     table,
