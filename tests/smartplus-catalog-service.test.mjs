@@ -140,7 +140,15 @@ function fixture({bind = 'administrator', sets = [{product_set_id: '81', product
         ]),
       );
     }
-    if (method === 'GET' && path === '/v1.3/catalog/set/get/') return ok(page(state.sets));
+    if (method === 'GET' && path === '/v1.3/catalog/set/get/') {
+      (state.setQueries ??= []).push(q('product_set_id'));
+      return ok(page(state.sets));
+    }
+    // r25-smartplus-catalog-rest: the catalog overview (get-the-overview-of-a-catalog, read 2026-12-05), asked for by every catalog ad review.
+    if (method === 'GET' && path === '/v1.3/catalog/overview/')
+      return state.overviewFails
+        ? Response.json({code: 40001, message: 'synthetic failure', request_id: 'r' + ++n})
+        : ok({approved: state.approved ?? 12, rejected: 0, processing: 1});
     if (method === 'GET' && path === '/v1.3/bc/asset/advertiser/assigned/')
       return ok({...page(state.assigned ? [{advertiser_id: account}] : [])});
     if (method === 'GET' && path === '/v1.3/identity/info/')
@@ -332,6 +340,54 @@ test('catalog settings on an ad of an ad group without a catalog are refused at 
       if (field) assert.equal(r.error.details.field, field);
     }
     assert.equal(f.writes.length, 0);
+  } finally {
+    f.store.close();
+  }
+});
+
+// ---- r25-smartplus-catalog-rest (get-the-overview-of-a-catalog and get-product-sets, read 2026-12-05) ----
+test('a catalog ad review shows the approved products read just now, and reads them again at execute', async () => {
+  const f = fixture();
+  try {
+    f.state.approved = 12;
+    const p = await prepareAd(f);
+    assert.equal(p.success, true, JSON.stringify(p.error ?? p).slice(0, 700));
+    assert.deepEqual(p.data.creative_impact.catalog_ad.approved_products, {approved: 12, rejected: 0, processing: 1});
+    assert.equal(f.count('/v1.3/catalog/overview/'), 1);
+    const done = await f.execute(p.data.review_id);
+    assert.equal(done.success, true, JSON.stringify(done.error ?? done).slice(0, 700));
+    assert.equal(f.count('/v1.3/catalog/overview/') >= 2, true, 'read again at execute');
+  } finally {
+    f.store.close();
+  }
+});
+test('COLLAGE_CAROUSEL needs eight approved products: fewer is refused with nothing written, a count TikTok does not give is no reason to refuse', async () => {
+  const f = fixture();
+  try {
+    const collage = adBody({
+      catalog_creative_info: {catalog_media_settings: ['IMAGE'], catalog_carousel_settings: ['COLLAGE_CAROUSEL']},
+    });
+    f.state.approved = 5;
+    const few = await prepareAd(f, collage);
+    assertRefused(few, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
+    assert.equal(few.error.details.field, 'ad_configuration.catalog_creative_info.catalog_carousel_settings');
+    f.state.approved = 8;
+    assert.equal((await prepareAd(f, collage)).success, true, 'eight approved products are enough');
+    f.state.overviewFails = true;
+    const unknown = await prepareAd(f, collage);
+    assert.equal(unknown.success, true, JSON.stringify(unknown.error ?? unknown).slice(0, 700));
+    assert.match(unknown.data.creative_impact.catalog_ad.approved_products, /not known/);
+    assert.equal(f.writes.length, 0, 'a review writes nothing');
+  } finally {
+    f.store.close();
+  }
+});
+test('the product set of a catalog ad is read by its ID', async () => {
+  const f = fixture();
+  try {
+    const p = await prepareAd(f, adBody({product_specific_type: 'PRODUCT_SET', product_set_id: '81'}));
+    assert.equal(p.success, true, JSON.stringify(p.error ?? p).slice(0, 700));
+    assert.deepEqual(f.state.setQueries, ['81'], 'the set read names the set it wants');
   } finally {
     f.store.close();
   }

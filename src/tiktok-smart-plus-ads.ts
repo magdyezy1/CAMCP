@@ -1922,6 +1922,7 @@ export const tiktokSmartPlusAdFamily: ReviewedFamily = defineFamily({
       'tests/smartplus-app-rest.test.mjs',
       'tests/smartplus-catalog.test.mjs',
       'tests/smartplus-catalog-service.test.mjs',
+      'tests/smartplus-catalog-rest.test.mjs',
     ],
   ],
   kind: tiktokSmartPlusAdKind,

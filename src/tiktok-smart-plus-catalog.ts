@@ -21,9 +21,13 @@ import {tiktokCatalogReadSpecs} from './tiktok-catalog-sets.js';
  *   `deeplink_utm_params` ("Valid only when ... sales_destination is APP ... deeplink_type is DEFERRED_DEEPLINK"; "currently an allowlist-only feature");
  * - create-upgraded-smart-e-commerce-catalog-ads and create-upgraded-smart-catalog-ads-for-app: the steps and the examples of the two shapes built here;
  * - available-product-information-settings-in-upgraded-smart-campaigns: product_info by campaign (below).
- * Not built, and said so in each review where it matters: lead generic catalogs, app online-to-offline and app travel catalogs, iOS 14 dedicated
- * catalog campaigns, Search catalog campaigns, the creative guides of TRAVEL_ENTERTAINMENT and MINI_SERIES catalogs (their ads are posts bound to the
- * catalog), shopping-ads retargeting audiences, single videos beside the catalog carousel, and edits of catalog ads.
+ * Not built, and said so in each review where it matters: app online-to-offline and app travel catalogs, iOS 14 dedicated catalog campaigns, Search catalog
+ * campaigns, WEB_AND_APP catalogs, the catalog creatives of TRAVEL_ENTERTAINMENT and MINI_SERIES catalogs (their ads are posts bound to the catalog),
+ * shopping-ads retargeting audiences, single videos beside the catalog carousel, lead generic catalog creatives and edits of catalog ads.
+ * r25-smartplus-catalog-rest (pages read 2026-12-05: create-upgraded-smart-lead-generic-catalog-ads, create-upgraded-smart-mini-series-catalog-ads,
+ * create-upgraded-smart-app-travel-catalog-ads, get-the-overview-of-a-catalog, get-product-sets): lead generic catalogs (the campaign, and the Instant Form ad group
+ * and its ads of posts or uploads), the mini series ad's one-series rule, the approved counts of /catalog/overview/ shown before a catalog ad is created, the product
+ * set read by its ID, and the rules of the catalog fields as violation sets.
  */
 const obj = (v: unknown): v is JsonObject => !!v && typeof v === 'object' && !Array.isArray(v);
 type Invalid = (field: string, message: string) => never;
@@ -47,41 +51,90 @@ export const catalogCampaignTypes: Readonly<Record<string, readonly string[]>> =
   WEBSITE: Object.freeze(['ECOMMERCE', 'TRAVEL_ENTERTAINMENT', 'MINI_SERIES', 'GENERIC']),
   APP: Object.freeze(['ECOMMERCE', 'TRAVEL_ENTERTAINMENT']),
 });
-/** The shape rules of `catalog_enabled` and `catalog_type` of a campaign create (the sales destination was judged before). */
-export function assertCatalogCampaign(b: JsonObject, invalid: Invalid): void {
-  if (b.catalog_enabled !== undefined && typeof b.catalog_enabled !== 'boolean')
-    invalid('catalog_enabled', 'catalog_enabled must be true or false.');
+/**
+ * The catalog type a lead generation catalog campaign takes: GENERIC only ("create-upgraded-smart-lead-generic-catalog-ads" and create-an-upgraded-smart-campaign,
+ * read 2026-12-05: "When objective_type is LEAD_GENERATION, catalog_enabled is true, and you want to create ... Lead Generic Catalog Ads", catalog_type GENERIC, Search and
+ * iOS 14 dedicated campaigns off). Its Instant Form ad groups carry the catalog (the website, direct message and other destinations are not built with one).
+ */
+export const leadCatalogTypes: readonly string[] = Object.freeze(['GENERIC']);
+/** One rule of a violation set (`set.rule`), or, as `throwing`, the first refusal alone (the call of a unit test or of an older caller). */
+export type SetRule = (field: string, check: () => void) => boolean;
+const throwing: SetRule = (_field, check) => {
+  check();
+  return true;
+};
+/**
+ * The shape rules of `catalog_enabled` and `catalog_type` of a campaign create (the sales destination was judged before). Each is a rule of the violation set
+ * (r25-smartplus-catalog-rest, review S4): a rule that reads another runs only when that one held, and the order is the earlier first refusal's.
+ */
+export function assertCatalogCampaign(b: JsonObject, invalid: Invalid, rule: SetRule = throwing): void {
+  const typed = rule('catalog_enabled', () => {
+    if (b.catalog_enabled !== undefined && typeof b.catalog_enabled !== 'boolean')
+      invalid('catalog_enabled', 'catalog_enabled must be true or false.');
+  });
+  if (!typed) return;
   if (b.catalog_enabled !== true) {
-    if (b.catalog_type !== undefined) invalid('catalog_type', 'catalog_type goes with catalog_enabled true.');
+    rule('catalog_type', () => {
+      if (b.catalog_type !== undefined) invalid('catalog_type', 'catalog_type goes with catalog_enabled true.');
+    });
     return;
   }
-  if (b.objective_type !== 'WEB_CONVERSIONS')
-    invalid(
-      'catalog_enabled',
-      'Catalog campaigns are qualified for the sales objective (WEB_CONVERSIONS, with a website or an app destination): lead generation generic catalogs and app online-to-offline and app travel catalogs are not built.',
-    );
-  if (b.is_search_campaign === true)
-    invalid(
-      'is_search_campaign',
-      'A catalog campaign is not a Search campaign here: TikTok’s catalog Search campaigns are not built.',
-    );
-  if (b.campaign_type === 'IOS14_CAMPAIGN')
-    invalid(
-      'campaign_type',
-      'A catalog campaign is a regular campaign here: iOS 14 dedicated catalog campaigns are not built.',
-    );
-  const types = Object.hasOwn(catalogCampaignTypes, String(b.sales_destination))
-    ? catalogCampaignTypes[String(b.sales_destination)]!
-    : [];
-  if (!has(b.catalog_type, types))
-    invalid(
-      'catalog_type',
-      'A catalog campaign with sales_destination ' +
-        String(b.sales_destination).replace(/[^A-Z_]/g, '') +
-        ' needs catalog_type ' +
-        types.join(', ') +
-        '.',
-    );
+  const lead = b.objective_type === 'LEAD_GENERATION';
+  const objective = rule('catalog_enabled', () => {
+    if (b.objective_type !== 'WEB_CONVERSIONS' && !lead)
+      invalid(
+        'catalog_enabled',
+        'Catalog campaigns are qualified for the sales objective (WEB_CONVERSIONS, with a website or an app destination) and for lead generic catalogs (LEAD_GENERATION with catalog_type GENERIC): app online-to-offline and app travel catalogs (APP_PROMOTION, allowlist-only) are not built.',
+      );
+  });
+  rule('is_search_campaign', () => {
+    if (b.is_search_campaign === true)
+      invalid(
+        'is_search_campaign',
+        'A catalog campaign is not a Search campaign here: TikTok’s catalog Search campaigns are not built.',
+      );
+  });
+  rule('campaign_type', () => {
+    if (b.campaign_type === 'IOS14_CAMPAIGN')
+      invalid(
+        'campaign_type',
+        'A catalog campaign is a regular campaign here: iOS 14 dedicated catalog campaigns are not built.',
+      );
+  });
+  // Reads the objective: judged only when the objective held.
+  if (objective)
+    rule('catalog_type', () => {
+      const types = lead
+        ? leadCatalogTypes
+        : Object.hasOwn(catalogCampaignTypes, String(b.sales_destination))
+          ? catalogCampaignTypes[String(b.sales_destination)]!
+          : [];
+      if (!has(b.catalog_type, types))
+        invalid(
+          'catalog_type',
+          lead
+            ? 'A lead generation catalog campaign needs catalog_type ' + types.join(', ') + '.'
+            : 'A catalog campaign with sales_destination ' +
+                String(b.sales_destination).replace(/[^A-Z_]/g, '') +
+                ' needs catalog_type ' +
+                types.join(', ') +
+                '.',
+        );
+    });
+}
+/**
+ * Whether a campaign row is one whose ad group's catalog may be filled in: a sales catalog campaign of a type its destination takes, or a lead generic one under an
+ * Instant Form ad group (the ad group body `b`).
+ */
+export function catalogFillCampaign(campaign: JsonObject, b: JsonObject): boolean {
+  if (campaign.catalog_enabled !== true) return false;
+  if (b.promotion_type === 'LEAD_GENERATION')
+    return campaign.objective_type === 'LEAD_GENERATION' && has(campaign.catalog_type, leadCatalogTypes);
+  return (
+    campaign.objective_type === 'WEB_CONVERSIONS' &&
+    Object.hasOwn(catalogCampaignTypes, String(campaign.sales_destination)) &&
+    catalogCampaignTypes[String(campaign.sales_destination)]!.includes(String(campaign.catalog_type))
+  );
 }
 /** The catalog of a campaign create as its review shows it. */
 export const catalogCampaignSummary = (b: JsonObject): JsonObject =>
@@ -222,28 +275,34 @@ export function catalogAdgroupCheck(
       'catalog_id',
       'Smart+ campaign ' + b.campaign_id + ' is not a catalog campaign: its ad groups take no catalog.',
     );
-  if (campaign.objective_type !== 'WEB_CONVERSIONS' || campaign.is_search_campaign === true)
+  // An Instant Form ad group of a lead generic campaign (r25-smartplus-catalog-rest), a sales catalog campaign's website or app ad group otherwise.
+  const lead = b.promotion_type === 'LEAD_GENERATION';
+  if (campaign.objective_type !== (lead ? 'LEAD_GENERATION' : 'WEB_CONVERSIONS') || campaign.is_search_campaign === true)
     invalid(
       'campaign_id',
       'Smart+ campaign ' +
         b.campaign_id +
-        ' is not a sales catalog campaign without Search (the catalog ad groups built here).',
+        (lead
+          ? ' is not a lead generation catalog campaign without Search (the lead generic ad groups built here).'
+          : ' is not a sales catalog campaign without Search (the catalog ad groups built here).'),
     );
   const app = b.promotion_type === 'APP_ANDROID' || b.promotion_type === 'APP_IOS',
-    destination = app ? 'APP' : 'WEBSITE',
-    allowed = catalogCampaignTypes[destination]!;
-  if (campaign.sales_destination !== destination || !has(campaign.catalog_type, allowed))
+    destination = lead ? 'LEAD' : app ? 'APP' : 'WEBSITE',
+    allowed = lead ? leadCatalogTypes : catalogCampaignTypes[destination]!;
+  if ((!lead && campaign.sales_destination !== destination) || !has(campaign.catalog_type, allowed))
     invalid(
       'campaign_id',
       'Smart+ campaign ' +
         b.campaign_id +
-        ' is not a catalog campaign with sales_destination ' +
-        destination +
-        ' (' +
-        allowed.join(', ') +
-        '): ' +
-        (app ? 'an app ad group (APP_ANDROID or APP_IOS)' : 'a website ad group') +
-        ' belongs to one.',
+        (lead
+          ? ' is not a lead generic catalog campaign (' + allowed.join(', ') + '): an Instant Form ad group belongs to one.'
+          : ' is not a catalog campaign with sales_destination ' +
+            destination +
+            ' (' +
+            allowed.join(', ') +
+            '): ' +
+            (app ? 'an app ad group (APP_ANDROID or APP_IOS)' : 'a website ad group') +
+            ' belongs to one.'),
     );
   const catalog = catalogStateOf(state);
   if (!catalog) throw new MirrorError('STATE_READ_FAILED', 'The catalog of the ad group was not read.', {});
@@ -305,6 +364,9 @@ export function catalogAdgroupReads(b: JsonObject) {
 // ---- The ad -------------------------------------------------------------------------------------------------------------------
 
 const specificTypes = ['ALL', 'PRODUCT_SET', 'CUSTOMIZED_PRODUCTS', 'UNSET'];
+// Verified for generic catalogs (r25-smartplus-catalog-rest, review S4; pages read 2026-12-05): the lead generic guide gives the catalog video from the catalog's product
+// video URLs (VIDEO), the Sales to an app guide lists IMAGE and TEMPLATE_VIDEO for GENERIC, and the create-an-upgraded-smart-ad enum names VIDEO, IMAGE and TEMPLATE_VIDEO
+// for "E-commerce, entertainment, generic, or online-to-offline" catalogs. MULTI_SHOW belongs to streaming ads and is not built.
 const mediaSettings = ['VIDEO', 'IMAGE', 'TEMPLATE_VIDEO'];
 const carouselSettings = ['IMAGE_CAROUSEL', 'COLLAGE_CAROUSEL', 'SINGLE_IMAGE'];
 /** The catalog tags of an e-commerce catalog's product information (create-an-upgraded-smart-ad, catalog_tag_list scenario 1). */
@@ -410,29 +472,41 @@ export function checkCatalogConfiguration(
             ' goes with catalog creatives (catalog_creative_toggle true): a Spark Ad of posts or uploads names its identity in creative_list.',
         ),
       );
-  if (toggle)
-    rule(found, () => {
+  // The identity of the catalog creatives: one rule for each field (r25-smartplus-catalog-rest, review S4); the Business Center rule reads the type, so it runs
+  // only when the type held. The old first refusal (type, then ID, then Business Center) is kept.
+  if (toggle) {
+    const typed = rule(found, () => {
       if (!has(c.identity_type, ['TT_USER', 'BC_AUTH_TT']))
         invalid(
           at + 'identity_type',
           'A catalog creative ad runs as a Spark Ad: identity_type is TT_USER or BC_AUTH_TT (custom identities are not qualified).',
         );
+    });
+    rule(found, () => {
       if (typeof c.identity_id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(c.identity_id))
         invalid(at + 'identity_id', 'identity_id must be the TikTok account identity the ad runs as.');
-      if (
-        (c.identity_type === 'BC_AUTH_TT') !== (c.identity_authorized_bc_id !== undefined) ||
-        (c.identity_authorized_bc_id !== undefined && !/^[1-9][0-9]{0,31}$/.test(String(c.identity_authorized_bc_id)))
-      )
-        invalid(
-          at + 'identity_authorized_bc_id',
-          'identity_authorized_bc_id is the Business Center ID, required for BC_AUTH_TT and only for it.',
-        );
     });
-  if (c.catalog_creative_info !== undefined)
+    if (typed)
+      rule(found, () => {
+        if (
+          (c.identity_type === 'BC_AUTH_TT') !== (c.identity_authorized_bc_id !== undefined) ||
+          (c.identity_authorized_bc_id !== undefined &&
+            !/^[1-9][0-9]{0,31}$/.test(String(c.identity_authorized_bc_id)))
+        )
+          invalid(
+            at + 'identity_authorized_bc_id',
+            'identity_authorized_bc_id is the Business Center ID, required for BC_AUTH_TT and only for it.',
+          );
+      });
+  }
+  // catalog_creative_info: its rules one by one; the rules that read the media settings run only when they held.
+  if (c.catalog_creative_info !== undefined) {
     rule(found, () => {
-      const info = c.catalog_creative_info;
       if (!toggle)
         invalid(at + 'catalog_creative_info', 'catalog_creative_info goes with catalog_creative_toggle true.');
+    });
+    const info = c.catalog_creative_info;
+    const shaped = rule(found, () => {
       if (
         !obj(info) ||
         Object.keys(info).some(
@@ -443,28 +517,39 @@ export function checkCatalogConfiguration(
           at + 'catalog_creative_info',
           'catalog_creative_info holds catalog_media_settings, catalog_template_video_id and catalog_carousel_settings only.',
         );
-      const media = (info as JsonObject).catalog_media_settings,
-        template = (info as JsonObject).catalog_template_video_id,
-        carousel = (info as JsonObject).catalog_carousel_settings;
-      if (media !== undefined && !uniqueOf(media, mediaSettings, 1, 3))
-        invalid(
-          at + 'catalog_creative_info.catalog_media_settings',
-          'catalog_media_settings lists one to three of VIDEO, IMAGE and TEMPLATE_VIDEO.',
-        );
-      if (template !== undefined && (!idOk(template) || !(Array.isArray(media) && media.includes('TEMPLATE_VIDEO'))))
-        invalid(
-          at + 'catalog_creative_info.catalog_template_video_id',
-          'catalog_template_video_id is the ID of a video template of the catalog and goes with TEMPLATE_VIDEO in catalog_media_settings.',
-        );
-      if (
-        carousel !== undefined &&
-        (!uniqueOf(carousel, carouselSettings, 1, 3) || !(Array.isArray(media) && media.includes('IMAGE')))
-      )
-        invalid(
-          at + 'catalog_creative_info.catalog_carousel_settings',
-          'catalog_carousel_settings lists one to three of IMAGE_CAROUSEL, COLLAGE_CAROUSEL and SINGLE_IMAGE, and goes with IMAGE in catalog_media_settings.',
-        );
     });
+    if (shaped && obj(info)) {
+      const media = info.catalog_media_settings,
+        template = info.catalog_template_video_id,
+        carousel = info.catalog_carousel_settings;
+      const mediaHeld = rule(found, () => {
+        if (media !== undefined && !uniqueOf(media, mediaSettings, 1, 3))
+          invalid(
+            at + 'catalog_creative_info.catalog_media_settings',
+            'catalog_media_settings lists one to three of VIDEO, IMAGE and TEMPLATE_VIDEO.',
+          );
+      });
+      if (mediaHeld) {
+        rule(found, () => {
+          if (template !== undefined && (!idOk(template) || !(Array.isArray(media) && media.includes('TEMPLATE_VIDEO'))))
+            invalid(
+              at + 'catalog_creative_info.catalog_template_video_id',
+              'catalog_template_video_id is the ID of a video template of the catalog and goes with TEMPLATE_VIDEO in catalog_media_settings.',
+            );
+        });
+        rule(found, () => {
+          if (
+            carousel !== undefined &&
+            (!uniqueOf(carousel, carouselSettings, 1, 3) || !(Array.isArray(media) && media.includes('IMAGE')))
+          )
+            invalid(
+              at + 'catalog_creative_info.catalog_carousel_settings',
+              'catalog_carousel_settings lists one to three of IMAGE_CAROUSEL, COLLAGE_CAROUSEL and SINGLE_IMAGE, and goes with IMAGE in catalog_media_settings.',
+            );
+        });
+      }
+    }
+  }
   if (c.deeplink_utm_params !== undefined)
     rule(found, () => {
       const u = c.deeplink_utm_params;
@@ -532,12 +617,23 @@ export const productSetOf = (b: JsonObject): string | undefined =>
   idOk(b.ad_configuration.product_set_id)
     ? b.ad_configuration.product_set_id
     : undefined;
-/** The reads of a catalog ad, once its ad group names the catalog: the catalog, and the product set the ad names. */
+/**
+ * The reads of a catalog ad, once its ad group names the catalog: the catalog, the product set the ad names (read by its ID) and the catalog's overview, the counts of
+ * its products by audit status (get-the-overview-of-a-catalog, read 2026-12-05), which the review shows before the ad is created.
+ */
 export function catalogAdFollowReads(b: JsonObject, row: JsonObject) {
   return catalogGroup(row) && idOk(row.catalog_id) && idOk(row.catalog_authorized_bc_id)
-    ? tiktokCatalogReadSpecs(String(row.catalog_authorized_bc_id), String(row.catalog_id), productSetOf(b))
+    ? tiktokCatalogReadSpecs(String(row.catalog_authorized_bc_id), String(row.catalog_id), productSetOf(b), true)
     : [];
 }
+/** The catalog overview of a review (`{overview: {known, approved, rejected, processing}}`), when it was read. */
+export const overviewStateOf = (state: unknown[]) =>
+  state.map(s => (obj(s) && obj(s.overview) ? s.overview : undefined)).find(c => c !== undefined);
+/** The number of approved products a review's overview knows, or undefined (not read, or TikTok gave no count). */
+const approvedOf = (state: unknown[]): number | undefined => {
+  const o = overviewStateOf(state);
+  return o && o.known === true && typeof o.approved === 'number' ? o.approved : undefined;
+};
 
 const knownSales = (campaign: JsonObject) =>
   has(campaign.catalog_type, catalogCampaignTypes[String(campaign.sales_destination)] ?? []);
@@ -633,19 +729,23 @@ export function catalogAdPrerequisites(
         ' names no Business Center for its catalog, so the catalog was not read.',
       {},
     );
-  const app = group.promotion_type === 'APP_ANDROID' || group.promotion_type === 'APP_IOS';
+  const app = group.promotion_type === 'APP_ANDROID' || group.promotion_type === 'APP_IOS',
+    // An Instant Form ad group of a lead generic campaign (r25-smartplus-catalog-rest): the ads of the other lead destinations take no catalog.
+    leadGroup = group.promotion_type === 'LEAD_GENERATION' && group.promotion_target_type !== 'EXTERNAL_WEBSITE';
   if (
     campaign.catalog_enabled !== true ||
-    campaign.objective_type !== 'WEB_CONVERSIONS' ||
     campaign.is_search_campaign === true ||
-    !knownSales(campaign) ||
-    campaign.sales_destination !== (app ? 'APP' : 'WEBSITE')
+    !(leadGroup
+      ? campaign.objective_type === 'LEAD_GENERATION' && has(campaign.catalog_type, leadCatalogTypes)
+      : campaign.objective_type === 'WEB_CONVERSIONS' &&
+        knownSales(campaign) &&
+        campaign.sales_destination === (app ? 'APP' : 'WEBSITE'))
   )
     invalid(
       'adgroup_id',
       'Catalog ad group ' +
         b.adgroup_id +
-        ' is not in a sales catalog campaign (website or app destination, no Search): these ads are not built for it.',
+        ' is not in a sales catalog campaign (website or app destination, no Search) or a lead generic one: these ads are not built for it.',
     );
   const catalog = catalogStateOf(state);
   if (!catalog)
@@ -708,10 +808,44 @@ export function catalogAdPrerequisites(
         },
       );
   }
+  // A mini series catalog ad names one series ("Specific series: Select one mini series": product_specific_type CUSTOMIZED_PRODUCTS, one product in product_ids,
+  // product_set_id not passed; create-upgraded-smart-mini-series-catalog-ads, read 2026-12-05).
+  if (
+    campaign.catalog_type === 'MINI_SERIES' &&
+    (kind !== 'CUSTOMIZED_PRODUCTS' || !Array.isArray(ac.product_ids) || ac.product_ids.length !== 1)
+  )
+    invalid(
+      'ad_configuration.product_specific_type',
+      'A mini series catalog ad names one series: product_specific_type CUSTOMIZED_PRODUCTS with exactly one product in product_ids (and no product_set_id).',
+    );
   const ecommerce = campaign.catalog_type === 'ECOMMERCE',
     generic = campaign.catalog_type === 'GENERIC',
-    media = obj(ac.catalog_creative_info) ? ac.catalog_creative_info : {};
+    media = obj(ac.catalog_creative_info) ? ac.catalog_creative_info : {},
+    approved = approvedOf(state);
   if (ac.catalog_creative_toggle === true) {
+    // The lead generic creative guide puts the identity inside each creative, with an end card image, music and product display fields: not built here.
+    if (leadGroup)
+      invalid(
+        'ad_configuration.catalog_creative_toggle',
+        'Lead generic catalog creatives (the identity in each creative, an end card image, product display fields and generic catalog tags) are not built: leave catalog_creative_toggle false and use posts or uploads.',
+      );
+    // "To ensure successful delivery, use the COLLAGE_CAROUSEL value only when your catalog contains at least eight products ... If you set this field to
+    // ["COLLAGE_CAROUSEL"] when the catalog has fewer than eight products, an error will occur" (create-an-upgraded-smart-ad, read 2026-12-04): the count is the
+    // catalog overview's `approved`, read for this review (get-the-overview-of-a-catalog, read 2026-12-05). A count TikTok did not give is not a reason to refuse.
+    if (
+      Array.isArray(media.catalog_carousel_settings) &&
+      media.catalog_carousel_settings.includes('COLLAGE_CAROUSEL') &&
+      approved !== undefined &&
+      approved < 8
+    )
+      invalid(
+        'ad_configuration.catalog_creative_info.catalog_carousel_settings',
+        'COLLAGE_CAROUSEL needs at least eight approved products: catalog ' +
+          String(group.catalog_id) +
+          ' has ' +
+          approved +
+          ' (/catalog/overview/).',
+      );
     if (!ecommerce && !generic)
       invalid(
         'ad_configuration.catalog_creative_toggle',
@@ -830,7 +964,9 @@ export function catalogAdPrerequisites(
     if (ac.deeplink_utm_params !== undefined || b.deeplink_list !== undefined)
       invalid(
         b.deeplink_list !== undefined ? 'deeplink_list' : 'ad_configuration.deeplink_utm_params',
-        'A deeplink belongs to the ads of app ad groups; catalog ad group ' + b.adgroup_id + ' is a website ad group.',
+        'A deeplink belongs to the ads of app ad groups; catalog ad group ' +
+          b.adgroup_id +
+          (leadGroup ? ' is a lead generation ad group.' : ' is a website ad group.'),
       );
   }
 }
@@ -842,10 +978,24 @@ export function catalogAdImpact(b: JsonObject, group: JsonObject | undefined, st
     set = productSetStateOf(state),
     media = obj(ac.catalog_creative_info) ? ac.catalog_creative_info : {};
   const carousel = Array.isArray(media.catalog_carousel_settings) ? media.catalog_carousel_settings : [];
+  // The counts of products by audit status, read for this review (get-the-overview-of-a-catalog, read 2026-12-05), shown before the ad is created.
+  const overview = overviewStateOf(state),
+    approved = approvedOf(state);
+  const counts =
+    overview && approved !== undefined
+      ? {approved, rejected: overview.rejected ?? null, processing: overview.processing ?? null}
+      : 'not known: TikTok gave no count for this catalog (/catalog/overview/)';
+  const needsTwo =
+    ac.catalog_creative_toggle === true &&
+    Array.isArray(media.catalog_media_settings) &&
+    media.catalog_media_settings.includes('IMAGE') &&
+    approved !== undefined &&
+    approved < 2;
   return {
     catalog_ad: {
       catalog_id: group.catalog_id,
       catalog_name: catalog && typeof catalog.name === 'string' ? catalog.name : null,
+      approved_products: counts,
       products: {
         product_specific_type: ac.product_specific_type,
         ...(ac.product_set_id !== undefined ? {product_set_id: ac.product_set_id, present: set?.present === true} : {}),
@@ -868,6 +1018,14 @@ export function catalogAdImpact(b: JsonObject, group: JsonObject | undefined, st
           : {catalog_creative_toggle: false, creatives: 'posts or uploads bound to the catalog'},
       product_information: ac.product_info_enabled ?? 'UNSET',
     },
+    ...(needsTwo
+      ? {
+          catalog_carousel_count:
+            'The catalog carousel needs at least two approved products (create-an-upgraded-smart-ad guides: "should be at least two"): this catalog has ' +
+            approved +
+            '. AMCP does not refuse it; TikTok’s answer decides.',
+        }
+      : {}),
     ...(carousel.includes('SINGLE_IMAGE')
       ? {
           catalog_single_image:
@@ -877,7 +1035,10 @@ export function catalogAdImpact(b: JsonObject, group: JsonObject | undefined, st
     ...(carousel.includes('COLLAGE_CAROUSEL')
       ? {
           catalog_collage:
-            'The collage carousel needs at least eight approved products in the catalog (TikTok: "If you set this field to [COLLAGE_CAROUSEL] when the catalog has fewer than eight products, an error will occur"): AMCP does not count them, and TikTok’s answer decides.',
+            'The collage carousel needs at least eight approved products in the catalog (TikTok: "If you set this field to [COLLAGE_CAROUSEL] when the catalog has fewer than eight products, an error will occur"): ' +
+            (approved !== undefined
+              ? 'this catalog has ' + approved + ' (read just now).'
+              : 'TikTok gave no count, so AMCP does not judge it and TikTok’s answer decides.'),
         }
       : {}),
     ...(ac.deeplink_utm_params !== undefined

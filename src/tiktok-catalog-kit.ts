@@ -48,6 +48,8 @@ export interface Role {
   paged?: true;
   /** The key of the rows in a paged answer, list unless the page names another (the pixel list's pixels). */
   rows?: string;
+  /** What an answer TikTok did not give projects to, instead of a refusal: a read that only informs a review (the catalog overview's counts). */
+  soft?: JsonObject;
 }
 export interface Step {
   role: string;
@@ -136,6 +138,7 @@ export function catalogFamily(spec: Spec): FamilyDeclaration {
     });
     if (!role.paged) {
       const d = okData(await once(p));
+      if (!d && role.soft) return out(role.soft);
       if (!d) unverified('TikTok did not answer the ' + m.role + ' read.');
       return out(role.project(d, m.ctx));
     }

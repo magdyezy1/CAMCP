@@ -74,9 +74,10 @@ test('catalog campaign: an app destination needs a catalog; website and app, oth
     'sales_destination',
   );
   campaignNo(campaign({sales_destination: 'WEB_AND_APP'}), 'sales_destination');
+  // r25-smartplus-catalog-rest: lead generation takes the GENERIC catalog (tested in smartplus-catalog-rest.test.mjs), no other type.
   campaignNo(
-    campaign({objective_type: 'LEAD_GENERATION', sales_destination: undefined, catalog_type: 'GENERIC'}),
-    'catalog_enabled',
+    campaign({objective_type: 'LEAD_GENERATION', sales_destination: undefined, catalog_type: 'ECOMMERCE'}),
+    'catalog_type',
   );
   campaignNo(
     campaign({objective_type: 'APP_PROMOTION', sales_destination: undefined, app_promotion_type: 'APP_INSTALL'}),
@@ -1113,16 +1114,19 @@ test('catalog ad: the reads are the identity of the creatives, and after the ad 
   const more = tiktokSmartPlusAdFollowUps(adCall(body), groupRead, {data: {list: [adgroupRow()]}});
   assert.deepEqual(
     more.map(r => r.path),
-    ['/v1.3/smart_plus/campaign/get/', '/v1.3/catalog/get/', '/v1.3/catalog/set/get/'],
+    // r25-smartplus-catalog-rest: the set is read by its ID (role smart_set), and the catalog overview follows.
+    ['/v1.3/smart_plus/campaign/get/', '/v1.3/catalog/get/', '/v1.3/catalog/set/get/', '/v1.3/catalog/overview/'],
   );
   const catalogReads = more.filter(r => r.tiktokCatalogKit);
   assert.deepEqual(
     catalogReads.map(r => [r.tiktokCatalogKit.family, r.tiktokCatalogKit.role]),
     [
       ['tiktok_catalog_sets', 'smart_catalog'],
-      ['tiktok_catalog_sets', 'set'],
+      ['tiktok_catalog_sets', 'smart_set'],
+      ['tiktok_catalog_sets', 'overview'],
     ],
   );
+  assert.equal(catalogReads[1].query.product_set_id, '81');
   assert.deepEqual(catalogReads[0].query, {bc_id: '7200', catalog_id: '7100', page: 1, page_size: 10});
   // the catalog reads are no parent of the ad: only the ad group's own read is
   assert.ok(catalogReads.every(r => r.stateRole === undefined));
@@ -1133,7 +1137,7 @@ test('catalog ad: the reads are the identity of the creatives, and after the ad 
   );
   assert.deepEqual(
     tiktokSmartPlusAdFollowUps(adCall(catalogAd({})), groupRead, {data: {list: [adgroupRow()]}}).map(r => r.path),
-    ['/v1.3/smart_plus/campaign/get/', '/v1.3/catalog/get/'],
+    ['/v1.3/smart_plus/campaign/get/', '/v1.3/catalog/get/', '/v1.3/catalog/overview/'],
   );
 });
 test('catalog ad: the read-back compares the creatives with the identity of ad_configuration, and the lists as sets', () => {
