@@ -277,7 +277,10 @@ export function catalogAdgroupCheck(
     );
   // An Instant Form ad group of a lead generic campaign (r25-smartplus-catalog-rest), a sales catalog campaign's website or app ad group otherwise.
   const lead = b.promotion_type === 'LEAD_GENERATION';
-  if (campaign.objective_type !== (lead ? 'LEAD_GENERATION' : 'WEB_CONVERSIONS') || campaign.is_search_campaign === true)
+  if (
+    campaign.objective_type !== (lead ? 'LEAD_GENERATION' : 'WEB_CONVERSIONS') ||
+    campaign.is_search_campaign === true
+  )
     invalid(
       'campaign_id',
       'Smart+ campaign ' +
@@ -295,7 +298,9 @@ export function catalogAdgroupCheck(
       'Smart+ campaign ' +
         b.campaign_id +
         (lead
-          ? ' is not a lead generic catalog campaign (' + allowed.join(', ') + '): an Instant Form ad group belongs to one.'
+          ? ' is not a lead generic catalog campaign (' +
+            allowed.join(', ') +
+            '): an Instant Form ad group belongs to one.'
           : ' is not a catalog campaign with sales_destination ' +
             destination +
             ' (' +
@@ -490,8 +495,7 @@ export function checkCatalogConfiguration(
       rule(found, () => {
         if (
           (c.identity_type === 'BC_AUTH_TT') !== (c.identity_authorized_bc_id !== undefined) ||
-          (c.identity_authorized_bc_id !== undefined &&
-            !/^[1-9][0-9]{0,31}$/.test(String(c.identity_authorized_bc_id)))
+          (c.identity_authorized_bc_id !== undefined && !/^[1-9][0-9]{0,31}$/.test(String(c.identity_authorized_bc_id)))
         )
           invalid(
             at + 'identity_authorized_bc_id',
@@ -531,7 +535,10 @@ export function checkCatalogConfiguration(
       });
       if (mediaHeld) {
         rule(found, () => {
-          if (template !== undefined && (!idOk(template) || !(Array.isArray(media) && media.includes('TEMPLATE_VIDEO'))))
+          if (
+            template !== undefined &&
+            (!idOk(template) || !(Array.isArray(media) && media.includes('TEMPLATE_VIDEO')))
+          )
             invalid(
               at + 'catalog_creative_info.catalog_template_video_id',
               'catalog_template_video_id is the ID of a video template of the catalog and goes with TEMPLATE_VIDEO in catalog_media_settings.',

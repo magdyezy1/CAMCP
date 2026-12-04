@@ -1307,7 +1307,10 @@ export function tiktokSmartPlusAdgroupImpact(plan: CompiledRequest, state: unkno
   const search = campaign.is_search_campaign === true;
   if (lead) {
     // A lead generic catalog campaign takes the Instant Form ad group (`catalogAdgroupCheck` judges the catalog and the campaign); no other lead ad group.
-    if (campaign.objective_type !== 'LEAD_GENERATION' || (campaign.catalog_enabled === true && destination !== 'instant_form'))
+    if (
+      campaign.objective_type !== 'LEAD_GENERATION' ||
+      (campaign.catalog_enabled === true && destination !== 'instant_form')
+    )
       invalid(
         'campaign_id',
         'Smart+ campaign ' +

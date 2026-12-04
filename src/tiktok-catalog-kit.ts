@@ -137,7 +137,11 @@ export function catalogFamily(spec: Spec): FamilyDeclaration {
       data: others ? {...data, assigned_to_other_advertisers: others} : data,
     });
     if (!role.paged) {
-      const d = okData(await once(p));
+      // A soft read (the overview's counts) that the provider refuses or fails is "not known", like one it does not answer; the scope refusal is not
+      // raised here (it comes before the reader), so only the provider's own failure is softened.
+      const d = role.soft
+        ? okData(await once(p).catch(() => ({status: 0, headers: {}, data: undefined})))
+        : okData(await once(p));
       if (!d && role.soft) return out(role.soft);
       if (!d) unverified('TikTok did not answer the ' + m.role + ' read.');
       return out(role.project(d, m.ctx));

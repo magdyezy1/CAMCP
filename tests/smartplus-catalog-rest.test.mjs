@@ -1,9 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {
-  assertTiktokSmartPlusCampaign,
-  tiktokSmartPlusCampaignImpact,
-} from '../dist/src/tiktok-smart-plus-campaigns.js';
+import {assertTiktokSmartPlusCampaign, tiktokSmartPlusCampaignImpact} from '../dist/src/tiktok-smart-plus-campaigns.js';
 import {assertTiktokSmartPlusAdgroup, tiktokSmartPlusAdgroupImpact} from '../dist/src/tiktok-smart-plus-adgroups.js';
 import {assertTiktokSmartPlusAd} from '../dist/src/tiktok-smart-plus-ads.js';
 import {catalogAdImpact, catalogAdPrerequisites} from '../dist/src/tiktok-smart-plus-catalog.js';
@@ -165,7 +162,9 @@ const leadRow = extra => ({
   budget: 300,
   ...extra,
 });
-const catalogState = extra => ({catalog: {present: true, name: 'Synthetic catalog', catalog_type: 'GENERIC', ...extra}});
+const catalogState = extra => ({
+  catalog: {present: true, name: 'Synthetic catalog', catalog_type: 'GENERIC', ...extra},
+});
 const reviewGroup = (body, row = leadRow(), ...rest) =>
   tiktokSmartPlusAdgroupImpact(groupPlan(body), [{data: {list: [row]}}, ...rest]);
 const reviewNo = (body, row, rest, code, field) =>
@@ -325,7 +324,8 @@ const group = extra => ({
   catalog_authorized_bc_id: '7200',
   ...extra,
 });
-const webGroup = extra => group({promotion_type: 'WEBSITE', promotion_target_type: undefined, optimization_goal: 'CLICK', ...extra});
+const webGroup = extra =>
+  group({promotion_type: 'WEBSITE', promotion_target_type: undefined, optimization_goal: 'CLICK', ...extra});
 const invalid = (field, message) => {
   throw Object.assign(new Error(message), {field});
 };
@@ -339,10 +339,11 @@ const prereqNo = (args, field) =>
   );
 test('lead generic ad: posts or uploads bound to the catalog; the generic catalog creatives are not built', () => {
   assert.doesNotThrow(() => prereq({ac: {product_specific_type: 'ALL', catalog_creative_toggle: false}}));
-  assert.doesNotThrow(() =>
-    prereq({ac: {product_specific_type: 'CUSTOMIZED_PRODUCTS', product_ids: ['p1', 'p2']}}),
+  assert.doesNotThrow(() => prereq({ac: {product_specific_type: 'CUSTOMIZED_PRODUCTS', product_ids: ['p1', 'p2']}}));
+  prereqNo(
+    {ac: {product_specific_type: 'ALL', catalog_creative_toggle: true}},
+    'ad_configuration.catalog_creative_toggle',
   );
-  prereqNo({ac: {product_specific_type: 'ALL', catalog_creative_toggle: true}}, 'ad_configuration.catalog_creative_toggle');
   prereqNo({ac: {}}, 'ad_configuration.product_specific_type');
   // the campaign must be a lead generic one: a sales campaign's lead group, or a Search one, is not
   prereqNo({ac: {product_specific_type: 'ALL'}, row: leadRow({catalog_type: 'ECOMMERCE'})}, 'adgroup_id');
@@ -363,8 +364,7 @@ const miniRow = extra =>
   });
 test('mini series catalog ad: one series, product_specific_type CUSTOMIZED_PRODUCTS with exactly one product in product_ids', () => {
   const state = [catalogState({catalog_type: 'MINI_SERIES', is_multi_country: false})];
-  const ok = ac =>
-    assert.doesNotThrow(() => prereq({ac, g: webGroup(), row: miniRow(), state}), JSON.stringify(ac));
+  const ok = ac => assert.doesNotThrow(() => prereq({ac, g: webGroup(), row: miniRow(), state}), JSON.stringify(ac));
   const no = ac => prereqNo({ac, g: webGroup(), row: miniRow(), state}, 'ad_configuration.product_specific_type');
   ok({product_specific_type: 'CUSTOMIZED_PRODUCTS', product_ids: ['s1']});
   no({product_specific_type: 'ALL'});
@@ -400,8 +400,14 @@ test('mini series catalog ad: one series, product_specific_type CUSTOMIZED_PRODU
     }),
   );
 });
-const ecommerceRow = leadRow({objective_type: 'WEB_CONVERSIONS', sales_destination: 'WEBSITE', catalog_type: 'ECOMMERCE'});
-const overview = approved => ({overview: {known: approved !== undefined, approved: approved ?? null, rejected: 0, processing: 2}});
+const ecommerceRow = leadRow({
+  objective_type: 'WEB_CONVERSIONS',
+  sales_destination: 'WEBSITE',
+  catalog_type: 'ECOMMERCE',
+});
+const overview = approved => ({
+  overview: {known: approved !== undefined, approved: approved ?? null, rejected: 0, processing: 2},
+});
 const identity = {
   identity_info: {
     identity_id: 'idn-1',
@@ -420,7 +426,14 @@ const collage = {
 };
 const withCounts = approved => [catalogState({catalog_type: 'ECOM'}), overview(approved)];
 const collageCall = approved =>
-  catalogAdPrerequisites({adgroup_id: '88', ad_configuration: collage}, webGroup(), ecommerceRow, withCounts(approved), [identity], invalid);
+  catalogAdPrerequisites(
+    {adgroup_id: '88', ad_configuration: collage},
+    webGroup(),
+    ecommerceRow,
+    withCounts(approved),
+    [identity],
+    invalid,
+  );
 test('approved products: COLLAGE_CAROUSEL needs eight, shown before the ad is created; a count TikTok does not give refuses nothing', () => {
   assert.throws(
     () => collageCall(7),
@@ -433,7 +446,8 @@ test('approved products: COLLAGE_CAROUSEL needs eight, shown before the ad is cr
     catalogAdImpact({ad_configuration: collage}, webGroup(), withCounts(approved)).catalog_ad.approved_products;
   assert.deepEqual(review(12), {approved: 12, rejected: 0, processing: 2});
   assert.match(review(undefined), /not known/);
-  const collageNote = approved => catalogAdImpact({ad_configuration: collage}, webGroup(), withCounts(approved)).catalog_collage;
+  const collageNote = approved =>
+    catalogAdImpact({ad_configuration: collage}, webGroup(), withCounts(approved)).catalog_collage;
   assert.match(collageNote(12), /has 12/);
   assert.match(collageNote(undefined), /no count/);
   // the carousel's two products: said, not refused
@@ -442,7 +456,10 @@ test('approved products: COLLAGE_CAROUSEL needs eight, shown before the ad is cr
     catalogAdImpact({ad_configuration: carousel}, webGroup(), withCounts(1)).catalog_carousel_count,
     /at least two approved products.*has 1|this catalog has 1/,
   );
-  assert.equal(catalogAdImpact({ad_configuration: carousel}, webGroup(), withCounts(2)).catalog_carousel_count, undefined);
+  assert.equal(
+    catalogAdImpact({ad_configuration: carousel}, webGroup(), withCounts(2)).catalog_carousel_count,
+    undefined,
+  );
 });
 
 // ---------- the ad's violation sets ----------
@@ -492,7 +509,10 @@ test('the identity of catalog creatives: each field is a rule, the Business Cent
   assert.ok(all.includes('ad_configuration.identity_id'));
   assert.ok(all.includes('ad_configuration.identity_authorized_bc_id'));
   // the old first refusal is the type
-  assert.equal(adFields(catalogAd({identity_type: 'CUSTOMIZED_USER', identity_id: 5}))[0], 'ad_configuration.identity_type');
+  assert.equal(
+    adFields(catalogAd({identity_type: 'CUSTOMIZED_USER', identity_id: 5}))[0],
+    'ad_configuration.identity_type',
+  );
 });
 test('catalog_creative_info: its rules are listed together; the template and carousel rules run only when the media settings held', () => {
   const media = adFields(
