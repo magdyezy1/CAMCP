@@ -7,7 +7,7 @@ import {Registry} from '../dist/src/catalog.js';
 import {MirrorService} from '../dist/src/service.js';
 import {NativeTransport} from '../dist/src/transport.js';
 import {bulkTables} from './helpers/bulk-tables.mjs';
-import {bulkShellArguments, parseBulkSet} from '../dist/src/bulk-edits.js';
+import {bulkPer, bulkShellArguments, parseBulkSet} from '../dist/src/bulk-edits.js';
 
 const store = new Store(':memory:', Buffer.alloc(32, 12).toString('base64')),
   registry = new Registry(),
@@ -65,7 +65,7 @@ for (const [gateway, table] of Object.entries(bulkTables))
             };
           });
         } else compiled.push(compile(gateway, level.read(account, ['11', '12'].slice(0, level.readSize), parent)));
-        const ids = ['11', '12'].slice(0, level.per === 1 ? 1 : 2);
+        const ids = ['11', '12'].slice(0, bulkPer(level, field) === 1 ? 1 : 2);
         compiled.push(
           compile(
             gateway,
@@ -75,7 +75,7 @@ for (const [gateway, table] of Object.entries(bulkTables))
               field,
               value,
               parent,
-              ids.map(() => ({Type: 'ResponsiveSearch'})),
+              ids.map(() => ({Type: 'ResponsiveSearch', adgroup_id: '7'})),
             ),
           ),
         );
@@ -88,7 +88,7 @@ for (const [gateway, table] of Object.entries(bulkTables))
               field,
               value,
               parent,
-              ids.map(() => ({Type: 'ResponsiveSearch'})),
+              ids.map(() => ({Type: 'ResponsiveSearch', adgroup_id: '7'})),
             ),
           ),
         );

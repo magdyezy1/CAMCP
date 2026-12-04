@@ -1,5 +1,5 @@
 import {MirrorError} from './errors.js';
-import type {BulkField} from './bulk-edits.js';
+import type {BulkField, BulkTable} from './bulk-edits.js';
 import type {JsonObject} from './types.js';
 
 /** Helpers the provider tables of r25-bulk-edits share (src/bulk-edits.ts); nothing here names a provider. */
@@ -27,6 +27,18 @@ export const choice =
       );
     return v;
   };
+
+/**
+ * The keys a provider's own calls name the account by (advertiser_id for TikTok, customer_id for Google, from each gateway's own argument names).
+ * A provider's table registers its keys here; `bulk_set` takes only the keys of the request's own gateway as aliases of `account_id` (owner 2026-12-04).
+ */
+export const accountKeysOf = new WeakMap<BulkTable, readonly string[]>(),
+  knownAccountKeys = new Set<string>();
+export const withAccountKeys = (table: BulkTable, keys: readonly string[]): BulkTable => {
+  accountKeysOf.set(table, keys);
+  for (const key of keys) knownAccountKeys.add(key);
+  return table;
+};
 
 export const rowsAt = (data: unknown, key: string, inner?: string): JsonObject[] => {
   const list = obj(data) ? data[key] : undefined;

@@ -1,4 +1,4 @@
-import {text, choice, rowsAt, field} from './bulk-edit-kit.js';
+import {text, choice, rowsAt, field, withAccountKeys} from './bulk-edit-kit.js';
 import type {BulkLevel, BulkTable} from './bulk-edits.js';
 import type {JsonObject} from './types.js';
 
@@ -45,18 +45,21 @@ const snapchatLevel = (
     payload: [{op: 'replace', path: '/' + f, value}],
   }),
 });
-export const snapchatBulk: BulkTable = Object.freeze({
-  campaign: snapchatLevel('campaign', 'campaign', 'campaigns', undefined, (account, id) => ({
-    ad_account_id: account,
-    campaign_id: id,
-  })),
-  adsquad: snapchatLevel(
-    'ad squad',
-    'adsquad',
-    'adsquads',
-    'campaign_id',
-    (_a, id, p) => ({campaign_id: p!, ad_squad_id: id}),
-    'campaign_id',
-  ),
-  ad: snapchatLevel('ad', 'ad', 'ads', 'ad_squad_id', (_a, id, p) => ({ad_squad_id: p!, ad_id: id}), 'ad_squad_id'),
-});
+export const snapchatBulk: BulkTable = withAccountKeys(
+  Object.freeze({
+    campaign: snapchatLevel('campaign', 'campaign', 'campaigns', undefined, (account, id) => ({
+      ad_account_id: account,
+      campaign_id: id,
+    })),
+    adsquad: snapchatLevel(
+      'ad squad',
+      'adsquad',
+      'adsquads',
+      'campaign_id',
+      (_a, id, p) => ({campaign_id: p!, ad_squad_id: id}),
+      'campaign_id',
+    ),
+    ad: snapchatLevel('ad', 'ad', 'ads', 'ad_squad_id', (_a, id, p) => ({ad_squad_id: p!, ad_id: id}), 'ad_squad_id'),
+  }),
+  ['ad_account_id'],
+);
