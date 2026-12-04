@@ -27,6 +27,9 @@ const discloses = (key: string): boolean => {
   return changeRank(key) <= 2 || changeRank(name) <= 2 || disclosureWords.test(name);
 };
 const identity = /(^|[a-z])(id|ids|name|names|status|type)$/;
+// Where an ad sends people (a landing page, a tracking or licence link): the approver reads it even when the request names no URL, and a
+// parameter of it that changes between review and execute is a STATE_CHANGED the approver was shown (review of gate 33, TikTok S2-2).
+const destination = /(url|urls|uri|link|links)$/;
 // The links to a parent that sit under a plain parent name (Google adGroup.campaign, LinkedIn campaignGroup and account): the brief wants the ID of every parent.
 const parentLink = new Set([
   'campaign',
@@ -86,7 +89,8 @@ function prune(value: unknown, names: Set<string>, depth: number): unknown {
   for (const [key, v] of Object.entries(value)) {
     const n = norm(key);
     if (names.has(n) || discloses(key)) out[key] = v;
-    else if ((identity.test(n) || parentLink.has(n)) && (primitive(v) || primitiveList(v))) out[key] = v;
+    else if ((identity.test(n) || destination.test(n) || parentLink.has(n)) && (primitive(v) || primitiveList(v)))
+      out[key] = v;
     else if (v && typeof v === 'object' && !primitiveList(v)) {
       const kept = prune(v, names, depth + 1);
       if (empty(kept)) omitted++;

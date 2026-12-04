@@ -126,6 +126,21 @@ test('money, schedule, time zone and parent links of other providers stay when t
   assert.doesNotMatch(text, /"keywords"|"note"/, 'a list and a note the request does not touch are left out');
 });
 
+test('a landing page or tracking link stays, with its parameters, whatever the request names', () => {
+  const held = [
+    {
+      id: 'a',
+      landing_page_url: 'https://shop.example/p?utm_source=amcp&aff=AFF1',
+      trackingLinks: ['https://t.example/x'],
+      blob: 'drop me',
+    },
+  ];
+  const text = json(compactState(plan({name: 'New'}), held));
+  assert.ok(text.includes('p?utm_source=amcp&aff=AFF1'));
+  assert.ok(text.includes('https://t.example/x'));
+  assert.doesNotMatch(text, /drop me/);
+});
+
 test('a status key with a word on either side (configured_status, effective_status, statusReason) stays', () => {
   const held = [
     {id: 'a', configured_status: 'PAUSED', effectiveStatus: 'ACTIVE', status_reason: 'x', other: 'drop me'},
