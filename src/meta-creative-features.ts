@@ -415,7 +415,10 @@ export function withLeadFormHint(plan: object, error: unknown): unknown {
   const form = metaLeadFormHint.get(plan);
   if (!form || !(error instanceof MirrorError)) return error;
   // The missing link is on the top level when it is the refusal's own, and on its entry of `violations` when other rules broke too.
-  const entries: JsonObject[] = [error.details, ...(Array.isArray(error.details.violations) ? error.details.violations : [])];
+  const entries: JsonObject[] = [
+    error.details,
+    ...(Array.isArray(error.details.violations) ? error.details.violations : []),
+  ];
   const asksLink = entries.some(
     d =>
       (d.code ?? error.code) === 'CREATIVE_INPUT_REQUIRED' &&

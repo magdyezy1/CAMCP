@@ -200,9 +200,11 @@ function body(v: unknown, label: string) {
   if (v.mediaAttachment !== undefined) {
     const m = v.mediaAttachment,
       at = label + '.mediaAttachment';
-    if (set.rule(at, () => {
+    if (
+      set.rule(at, () => {
         if (!object(m)) invalid(at + ' is an object.');
-      })) {
+      })
+    ) {
       const media = m as JsonObject;
       set.rule(at, () => keys(media, ['attachment', 'text'], at));
       set.rule(at + '.attachment', () => {
@@ -251,8 +253,7 @@ function message(v: unknown, label: string, conversation: string, partial = fals
   set.rule(label + '.bodySource', () => {
     if (!partial && v.bodySource === undefined) invalid(label + '.bodySource is required.');
   });
-  if (v.bodySource !== undefined)
-    set.rule(label + '.bodySource', () => body(v.bodySource, label + '.bodySource'));
+  if (v.bodySource !== undefined) set.rule(label + '.bodySource', () => body(v.bodySource, label + '.bodySource'));
   if (v.nextAction !== undefined)
     set.rule(label + '.nextAction', () => options(v.nextAction, label + '.nextAction', conversation));
   set.rule(label, () => {

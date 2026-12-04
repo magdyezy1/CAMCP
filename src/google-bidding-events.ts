@@ -168,11 +168,7 @@ function record(p: CompiledRequest, kind: Kind, row: JsonObject, complete = fals
       list(row.campaigns, 2000, v => typeof v === 'string' && rn(p, v, 'campaigns') === v),
     ),
     channels = ok('advertisingChannelTypes', row.advertisingChannelTypes !== undefined, () =>
-      list(
-        row.advertisingChannelTypes,
-        3,
-        v => typeof v === 'string' && ['SEARCH', 'SHOPPING', 'DISPLAY'].includes(v),
-      ),
+      list(row.advertisingChannelTypes, 3, v => typeof v === 'string' && ['SEARCH', 'SHOPPING', 'DISPLAY'].includes(v)),
     ),
     start = ok('startDateTime', row.startDateTime !== undefined, () => void wall(row.startDateTime)),
     end = ok('endDateTime', row.endDateTime !== undefined, () => void wall(row.endDateTime));
@@ -197,10 +193,15 @@ function record(p: CompiledRequest, kind: Kind, row: JsonObject, complete = fals
       fail('The conversion-rate multiplier is a number from 0.1 to 10, not a percentage.');
   });
   if (complete) {
-    const present = name && scope && start && end && set.rule('name', () => {
-      if (!text(row.name, 255) || !row.scope || !row.startDateTime || !row.endDateTime)
-        fail('The complete event needs name, scope and both dates.');
-    });
+    const present =
+      name &&
+      scope &&
+      start &&
+      end &&
+      set.rule('name', () => {
+        if (!text(row.name, 255) || !row.scope || !row.startDateTime || !row.endDateTime)
+          fail('The complete event needs name, scope and both dates.');
+      });
     if (present && campaigns && channels)
       set.rule('scope', () => {
         if (

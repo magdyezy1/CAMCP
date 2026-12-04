@@ -573,10 +573,9 @@ function linkDataValues(td: JsonObject, tdAt: string, ctx: LinkCtx): void {
   if (td.image_overlay_spec !== undefined)
     rule('image_overlay_spec', () => imageOverlay(td.image_overlay_spec, tdAt + 'image_overlay_spec'));
   if (td.post_click_configuration !== undefined)
-    rule('post_click_configuration', () =>
-      postClick(td.post_click_configuration, tdAt + 'post_click_configuration'),
-    );
-  if (td.app_link_spec !== undefined) rule('app_link_spec', () => appLinkSpec(td.app_link_spec, tdAt + 'app_link_spec'));
+    rule('post_click_configuration', () => postClick(td.post_click_configuration, tdAt + 'post_click_configuration'));
+  if (td.app_link_spec !== undefined)
+    rule('app_link_spec', () => appLinkSpec(td.app_link_spec, tdAt + 'app_link_spec'));
   if (td.sponsorship_info !== undefined)
     rule('sponsorship_info', () => sponsorshipInfo(td.sponsorship_info, tdAt + 'sponsorship_info'));
   if (td.customization_rules_spec !== undefined)
@@ -1543,19 +1542,16 @@ function richCtaValue(value: unknown, at: string, type: string, ctx: LinkCtx): v
   for (const key of ['link_format', 'app_destination'])
     if (v[key] !== undefined)
       set.rule(at + '.' + key, () => {
-        if (
-          !(
-            typeof v[key] === 'string' &&
-            /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(v[key] as string) &&
-            !/[0-9]{6,}/.test(v[key] as string)
-          )
-        )
+        if (!(
+          typeof v[key] === 'string' &&
+          /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(v[key] as string) &&
+          !/[0-9]{6,}/.test(v[key] as string)
+        ))
           invalid(at + '.' + key, key + ' is an enum value.');
       });
   for (const key of ['app_link', 'android_url', 'ios_url'])
     if (v[key] !== undefined) set.rule(at + '.' + key, () => appUrl(v[key], at + '.' + key));
-  if (v.product_link !== undefined)
-    set.rule(at + '.product_link', () => https(v.product_link, at + '.product_link'));
+  if (v.product_link !== undefined) set.rule(at + '.product_link', () => https(v.product_link, at + '.product_link'));
   if (v.object_store_urls !== undefined) {
     const listAt = at + '.object_store_urls';
     // The list's shape is the guard of its links.

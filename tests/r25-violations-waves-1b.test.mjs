@@ -71,7 +71,11 @@ test('TikTok Smart+ deeplink: extra key, link and type together; a bad list is o
     ['deeplink_list/extra', 'deeplink_list/deeplink', 'deeplink_list/deeplink_type'],
     3,
   );
-  alone(caught(() => assertDeeplinks('x')), 'INVALID_TIKTOK_SMART_PLUS_AD', 'deeplink_list');
+  alone(
+    caught(() => assertDeeplinks('x')),
+    'INVALID_TIKTOK_SMART_PLUS_AD',
+    'deeplink_list',
+  );
 });
 
 test('TikTok Smart+ lead ad: each multiple destination is judged; once-each runs only when all held', () => {
@@ -84,10 +88,10 @@ test('TikTok Smart+ lead ad: each multiple destination is judged; once-each runs
     assertLeadAdShape({multi_dest_list: list}, rule, invalid);
     return found.map(v => v.field);
   };
-  assert.deepEqual(
-    run([{dest_type: 'EXTERNAL_WEBSITE', landing_page_url: 'nope'}, {dest_type: 'BOGUS'}]),
-    ['multi_dest_list/0', 'multi_dest_list/1/dest_type'],
-  );
+  assert.deepEqual(run([{dest_type: 'EXTERNAL_WEBSITE', landing_page_url: 'nope'}, {dest_type: 'BOGUS'}]), [
+    'multi_dest_list/0',
+    'multi_dest_list/1/dest_type',
+  ]);
   // Two held destinations of one type: only the once-each rule speaks, and once.
   assert.deepEqual(
     run([
@@ -180,11 +184,7 @@ test('Google targeting criterion: schedule fields, keyword fields and the exclus
   const e = together(
     caught(() => googleTargeting({keyword: {text: ' ', match_type: 'X'}})),
     'INVALID_TARGETING_MUTATION',
-    [
-      'operations[0].create.keyword.text',
-      'operations[0].create.keyword.match_type',
-      'operations[0].create.negative',
-    ],
+    ['operations[0].create.keyword.text', 'operations[0].create.keyword.match_type', 'operations[0].create.negative'],
     3,
   );
   // A refused text is not also called a missing one.
@@ -329,11 +329,7 @@ test('LinkedIn InMail sub-content: unknown key, text length and landing page tog
       }),
     ),
     'INVALID_LINKEDIN_MESSAGE_AD',
-    [
-      'subContent.regular',
-      'subContent.regular.callToActionText',
-      'subContent.regular.callToActionLandingPageUrl',
-    ],
+    ['subContent.regular', 'subContent.regular.callToActionText', 'subContent.regular.callToActionLandingPageUrl'],
     3,
   );
 });
@@ -347,11 +343,7 @@ test('LinkedIn conversation message and its body: every rule of each, the body l
       }),
     ),
     'INVALID_LINKEDIN_MESSAGE_AD',
-    [
-      'Message.bodySource.mediaAttachment.attachment',
-      'Message.bodySource.mediaAttachment.text',
-      'Message.nextAction',
-    ],
+    ['Message.bodySource.mediaAttachment.attachment', 'Message.bodySource.mediaAttachment.text', 'Message.nextAction'],
     3,
   );
   together(
@@ -398,9 +390,11 @@ test('violation set with two codes: the answer carries the first violation code,
 });
 
 test('violation set envelope: first in original order, the impossible one first when there is one, details kept on top', () => {
-  const refuse = (code, field, details = {}) => () => {
-    throw new MirrorError(code, field + ' refused', {field, ...details});
-  };
+  const refuse =
+    (code, field, details = {}) =>
+    () => {
+      throw new MirrorError(code, field + ' refused', {field, ...details});
+    };
   const impossible = {kind: 'impossible', alternatives: [{kind: 'api_limit', text: 'none'}]};
   // No impossible rule: the envelope is the first violation in original order.
   let set = violationSet('CODE_A', ['CODE_B']);
@@ -447,7 +441,9 @@ test('Meta Advantage+ feature choices: version, unknown feature and missing choi
     e.details.violations.map(v => v.code),
     ['META_ADVANTAGE_CREATIVE_FEATURE_UNAVAILABLE', 'META_ADVANTAGE_CREATIVE_CHOICE_REQUIRED'],
   );
-  e = caught(() => validateMetaCreativeFeatures({creative_features_spec: {image_touchups: {}}}, '/v25.0/act_1/adcreatives'));
+  e = caught(() =>
+    validateMetaCreativeFeatures({creative_features_spec: {image_touchups: {}}}, '/v25.0/act_1/adcreatives'),
+  );
   together(e, 'WRITE_CONTRACT_UNAVAILABLE', [], 2);
 });
 

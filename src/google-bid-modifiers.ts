@@ -110,7 +110,9 @@ const groupFor = (p: CompiledRequest, op: JsonObject) =>
         .at(-1)!
         .split('~')[0];
 /** The criterion's rules go into the operation's `set` (r25-violations-waves-1b); the kind and the object are its guards and stop it alone. */
-function criterion(r: JsonObject, set: ReturnType<typeof violationSet>): string {
+function criterion(r: JsonObject, into?: ReturnType<typeof violationSet>): string {
+  // Without a caller's set (a state check of a read criterion) the criterion's own rules are judged together and refused at its end.
+  const set = into ?? violationSet('INVALID_BID_MODIFIER');
   const kinds = Object.keys(criteria).filter(k => r[k] !== undefined);
   if (kinds.length !== 1) fail('Supply exactly one device or hotel criterion.');
   const k = kinds[0]!,
@@ -157,6 +159,7 @@ function criterion(r: JsonObject, set: ReturnType<typeof violationSet>): string 
         if (v.startDate > v.endDate) fail('Supply valid ordered YYYY-MM-DD hotel check-in dates.');
       });
   }
+  if (!into) set.done();
   return k;
 }
 function modifier(value: unknown, device: boolean) {

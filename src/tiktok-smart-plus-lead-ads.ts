@@ -81,10 +81,7 @@ export function assertLeadAdShape(b: JsonObject, rule: Rule, invalid: Fail): voi
           if (!obj(d)) invalid(at, 'Each destination is an object.');
           const x = d as JsonObject;
           if (x.dest_type === 'EXTERNAL_WEBSITE') {
-            if (
-              Object.keys(x).some(k => !['dest_type', 'landing_page_url'].includes(k)) ||
-              !webUrl(x.landing_page_url)
-            )
+            if (Object.keys(x).some(k => !['dest_type', 'landing_page_url'].includes(k)) || !webUrl(x.landing_page_url))
               invalid(
                 at,
                 'A EXTERNAL_WEBSITE destination holds landing_page_url, an http or https URL, and nothing else.',

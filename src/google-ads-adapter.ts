@@ -406,11 +406,14 @@ export function googleWriteShape(plan: CompiledRequest, body: JsonObject, expect
     'TEMP_ID_CHAIN_TOO_LONG',
     'PAUSED_CREATION_REQUIRED',
   ]);
-  set.rule('operations', () => assertChainWithin(body.operations, chainLimits.oneService, plan.action));
-  const counted = set.rule('operations', () => {
-    if (!Array.isArray(body.operations) || !body.operations.length || body.operations.length > 25)
-      fail('WRITE_CONTRACT_UNAVAILABLE', 'Reviewed Google mutations require 1–25 homogeneous native operations.');
-  });
+  // A chain over the limit is the same fact as an over-long list, said with its own code: the count rule runs only when the chain rule held.
+  const chained = set.rule('operations', () => assertChainWithin(body.operations, chainLimits.oneService, plan.action));
+  const counted =
+    chained &&
+    set.rule('operations', () => {
+      if (!Array.isArray(body.operations) || !body.operations.length || body.operations.length > 25)
+        fail('WRITE_CONTRACT_UNAVAILABLE', 'Reviewed Google mutations require 1–25 homogeneous native operations.');
+    });
   const operations: unknown[] = counted ? body.operations : [];
   const isObjectOp = (op: unknown): op is JsonObject => !!op && typeof op === 'object';
   if (/\/campaigns:mutate$/.test(plan.path))

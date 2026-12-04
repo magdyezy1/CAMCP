@@ -88,7 +88,7 @@ export function collectViolations(
     rule();
     return true;
   } catch (e) {
-    if (!(e instanceof MirrorError) || (e.code !== code && !also.includes(e.code))) throw e;    // A refusal with its own status or a localized sentence is not one more rule of a 400 list: it stands, so it never loses either (S3-3).
+    if (!(e instanceof MirrorError) || (e.code !== code && !also.includes(e.code))) throw e; // A refusal with its own status or a localized sentence is not one more rule of a 400 list: it stands, so it never loses either (S3-3).
     if (e.status !== 400 || e.localization) throw e;
     const nested = e.details.violations;
     if (Array.isArray(nested)) {
@@ -167,16 +167,14 @@ export function refuseViolations(code: string, found: Violation[]): void {
     ...carried(first),
     field: first.field,
     ...(impossible.length ? {impossible_count: impossible.length} : {}),
-    violations: all
-      .slice(0, maxViolations)
-      .map(v => ({
-        field: v.field,
-        message: v.message,
-        // Once any entry has its own code every entry names one, so a reader never has to know the set's default.
-        ...(mixed ? {code: v.code ?? code} : {}),
-        ...(aware ? {kind: v.kind ?? 'fixable'} : {}),
-        ...carried(v),
-      })),
+    violations: all.slice(0, maxViolations).map(v => ({
+      field: v.field,
+      message: v.message,
+      // Once any entry has its own code every entry names one, so a reader never has to know the set's default.
+      ...(mixed ? {code: v.code ?? code} : {}),
+      ...(aware ? {kind: v.kind ?? 'fixable'} : {}),
+      ...carried(v),
+    })),
     violations_count: all.length,
     ...(all.length > maxViolations ? {violations_omitted: all.length - maxViolations} : {}),
   });
