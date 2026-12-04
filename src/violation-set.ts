@@ -31,6 +31,8 @@ export interface Violation {
   message: string;
   kind?: ViolationKind;
   alternatives?: Alternative[];
+  /** Facts the rule's own refusal carried (the IDs it named), kept on its entry and, when it stands alone, in the answer's details. */
+  extra?: JsonObject;
 }
 
 /** The most violations an answer lists; `violations_count` counts them all, and `violations_omitted` the rest. */
@@ -71,25 +73,59 @@ export function impossibleRule(code: string, field: string, message: string, alt
  * held. Any other error is no rule of the contract and stands (a state that was not read, a target that is not the one named). A refusal that
  * is itself a list is recorded rule by rule.
  */
-export function collectViolations(code: string, found: Violation[], rule: () => void): boolean {
+export function collectViolations(code: string, found: Violation[], rule: () => void, field?: string): boolean {
   try {
     rule();
     return true;
   } catch (e) {
     if (!(e instanceof MirrorError) || e.code !== code) throw e;
+    // A refusal with its own status or a localized sentence is not one more rule of a 400 list: it stands, so it never loses either (S3-3).
+    if (e.status !== 400 || e.localization) throw e;
     const nested = e.details.violations;
     if (Array.isArray(nested)) {
-      for (const v of nested as Violation[]) found.push(v);
+      for (const v of nested as Violation[]) {
+        const {field: f, message, kind, alternatives, ...extra} = v as Violation & JsonObject;
+        found.push({
+          field: f,
+          message,
+          ...(kind ? {kind} : {}),
+          ...(alternatives ? {alternatives} : {}),
+          ...(Object.keys(extra).length ? {extra: extra as JsonObject} : {}),
+        });
+      }
       return false;
     }
+    // Every other key of the refusal (a next_call, the IDs it named, the allowed values) stays on its entry.
+    const {
+      field: own,
+      kind,
+      alternatives,
+      violations: _l,
+      violations_count: _c,
+      impossible_count: _i,
+      violations_omitted: _o,
+      ...rest
+    } = e.details;
     found.push({
-      field: String(e.details.field),
+      // `field` names the rule when the family's own refusal carries none (r25-violations-sweep: a refusal never loses its field).
+      field: String(own ?? field ?? 'request'),
       message: e.message,
-      ...(e.details.kind === 'impossible' || e.details.kind === 'fixable' ? {kind: e.details.kind} : {}),
-      ...(Array.isArray(e.details.alternatives) ? {alternatives: e.details.alternatives as Alternative[]} : {}),
+      ...(kind === 'impossible' || kind === 'fixable' ? {kind} : {}),
+      ...(Array.isArray(alternatives) ? {alternatives: alternatives as Alternative[]} : {}),
+      ...(Object.keys(rest).length ? {extra: rest as JsonObject} : {}),
     });
     return false;
   }
+}
+
+/** One request's rules: `rule(field, check)` judges one and goes on (true when it held), `done()` refuses once with every broken rule. */
+export function violationSet(code: string) {
+  const found: Violation[] = [];
+  return {
+    found,
+    rule: (field: string, check: () => void) => collectViolations(code, found, check, field),
+    done: () => refuseViolations(code, found),
+  };
 }
 
 /**
@@ -103,6 +139,7 @@ export function refuseViolations(code: string, found: Violation[]): void {
     [first, ...rest] = [...impossible, ...found.filter(v => v.kind !== 'impossible')];
   if (!first) return;
   const carried = (v: Violation) => ({
+    ...(v.extra ?? {}),
     ...(v.kind ? {kind: v.kind} : {}),
     ...(v.kind === 'impossible' && v.alternatives ? {alternatives: v.alternatives} : {}),
   });
