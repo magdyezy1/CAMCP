@@ -29,9 +29,7 @@ import {metaOwnedFor, metaOwnedMs} from './meta-ownership.js';
 import {metaCopiedIds} from './meta-copies.js';
 import {accountListCall, normalizeAccount} from './account-id.js';
 import {metaAdLibraryRead} from './meta-ad-library-contract.js';
-import {assertMetaLabelScope, metaLabelIdentities} from './meta-label-writes.js';
-import {metaBulk} from './bulk-edit-tables.js';
-import {
+import {assertMetaLabelScope, metaLabelIdentities} from './meta-label-writes.js';import {
   authorizeMetaCatalogRead,
   metaCatalogRefusal,
   metaCatalogRoute,
@@ -593,8 +591,6 @@ export const metaHooks: ProviderHooks = Object.freeze({
   // creative's identity sources, which Meta's module reads itself through the review's access check; an ad set's audience
   // choice is checked after the review's paused-parent check.
   writes: Object.freeze({
-    // "Set field F to V on these entities" (src/bulk-edits.ts, r25-bulk-edits).
-    bulk: metaBulk,
     // Its response contract for the one mutation (src/write-outcome.ts).
     confirms: metaConfirms,
     // An account-edge creation reads the account and its parent, a node edit the node (src/meta-state-reads.ts), and the

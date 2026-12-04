@@ -38,14 +38,16 @@ export interface BulkLevel {
   /** How many ids one read takes. */
   readSize: number;
   fields: Readonly<Record<string, BulkField>>;
+  /** The parent the provider's route needs and cannot find from the entity (Microsoft's ad groups under a campaign, Snapchat's ad squads under a campaign): the call names it as `payload.parent_id`. */
+  parent?: string;
   /** The arguments of the read of these ids (a native action of the provider's catalog), for the account. */
-  read(account: string, ids: string[]): JsonObject;
+  read(account: string, ids: string[], parent?: string): JsonObject;
   /** The rows a read answered, or a refusal when the answer is not the provider's list. */
   rows(data: unknown): JsonObject[];
   /** The id a row carries. */
   idOf(row: JsonObject): string;
   /** The arguments of the ordinary update that sets `field` to the checked value on these ids. */
-  part(account: string, ids: string[], field: string, value: unknown): JsonObject;
+  part(account: string, ids: string[], field: string, value: unknown, parent?: string): JsonObject;
 }
 export type BulkTable = Readonly<Record<string, BulkLevel>>;
 
@@ -55,6 +57,7 @@ export interface BulkCall {
   field: string;
   value: unknown;
   account: string;
+  parent?: string;
   connectionId?: string;
   prepareInput: JsonObject;
 }
@@ -88,8 +91,10 @@ export function parseBulkSet(input: JsonObject, table: BulkTable): BulkCall {
   const payload = args.payload;
   if (!obj(payload)) return bad('bulk_set takes a payload: {level, ids, field, value}.', 'arguments.payload');
   for (const key of Object.keys(payload))
-    if (!['level', 'ids', 'field', 'value'].includes(key))
-      bad('payload.' + key + ' is not accepted.', 'payload.' + key, {allowed: ['level', 'ids', 'field', 'value']});
+    if (!['level', 'ids', 'field', 'value', 'parent_id'].includes(key))
+      bad('payload.' + key + ' is not accepted.', 'payload.' + key, {
+        allowed: ['level', 'ids', 'field', 'value', 'parent_id'],
+      });
   const levels = Object.keys(table),
     level = typeof payload.level === 'string' ? table[payload.level] : undefined;
   if (!level) return bad('payload.level is one of: ' + levels.join(', ') + '.', 'payload.level', {allowed: levels});
@@ -98,8 +103,14 @@ export function parseBulkSet(input: JsonObject, table: BulkTable): BulkCall {
     bad('payload.field for a ' + level.label + ' is one of: ' + fields.join(', ') + '.', 'payload.field', {
       allowed: fields,
     });
+  // One parent for every id of a call: the ids of other parents are another call (the cap's split is by parent).
+  const parent = payload.parent_id;
+  if (level.parent && (typeof parent !== 'string' || !/^[A-Za-z0-9_.:~-]{1,64}$/.test(parent)))
+    bad('A ' + level.label + ' is changed under its ' + level.parent.replace(/_id$/, '') + ': name it as payload.parent_id.', 'payload.parent_id');
+  if (!level.parent && parent !== undefined)
+    bad('A ' + level.label + ' has no parent to name; remove payload.parent_id.', 'payload.parent_id');
   const ids = payload.ids;
-  if (!Array.isArray(ids) || !ids.length || !ids.every(i => typeof i === 'string' && /^[A-Za-z0-9_.:-]{1,64}$/.test(i)))
+  if (!Array.isArray(ids) || !ids.length || !ids.every(i => typeof i === 'string' && /^[A-Za-z0-9_.:~-]{1,64}$/.test(i)))
     bad('payload.ids lists the IDs of the ' + level.label + 's to change, as text.', 'payload.ids');
   const list = ids as string[];
   if (new Set(list).size !== list.length) bad('An ID is named twice.', 'payload.ids');
@@ -140,6 +151,7 @@ export function parseBulkSet(input: JsonObject, table: BulkTable): BulkCall {
     field: payload.field as string,
     value,
     account: String(account),
+    ...(typeof parent === 'string' ? {parent} : {}),
     ...(connectionId !== undefined ? {connectionId: connectionId as string} : {}),
     prepareInput: {
       gateway: input.gateway,
@@ -170,7 +182,7 @@ export function inspectBulkSet(call: BulkCall, table: BulkTable): JsonObject {
 
 /** The arguments of the first part, with the id the group starts from: what the review's access checks read before the first read (the shell). */
 export const bulkShellArguments = (call: BulkCall, table: BulkTable): JsonObject =>
-  table[call.level]!.part(call.account, [call.ids[0]!], call.field, call.value);
+  table[call.level]!.part(call.account, [call.ids[0]!], call.field, call.value, call.parent);
 
 const same = (a: unknown, b: unknown) => a !== undefined && stable(a) === stable(b);
 
@@ -190,7 +202,7 @@ export async function expandBulkSet(
   for (let i = 0; i < call.ids.length; i += level.readSize) {
     const chunk = call.ids.slice(i, i + level.readSize);
     try {
-      const answer = await read(level.read(call.account, chunk));
+      const answer = await read(level.read(call.account, chunk, call.parent));
       if (answer.status !== 200) throw new MirrorError('STATE_READ_FAILED', 'The read answered HTTP ' + answer.status + '.');
       for (const row of level.rows(answer.data)) rows.set(level.idOf(row), row);
     } catch (e) {
@@ -234,7 +246,7 @@ export async function expandBulkSet(
   for (let i = 0; i < todo.length; i += level.per) {
     const ids = todo.slice(i, i + level.per);
     parts.push({
-      arguments: level.part(call.account, ids, call.field, call.value),
+      arguments: level.part(call.account, ids, call.field, call.value, call.parent),
       target: {ids},
       records: ids.length,
     });

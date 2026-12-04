@@ -10,16 +10,16 @@ import type {JsonObject} from './types.js';
  * Not yet tabled: Google Ads, Microsoft, X, LinkedIn, Reddit, Snapchat and the other providers whose update shape is a record list or a patch; each is
  * one more table here and an entry in the adapter's `writes.bulk`.
  */
-const obj = (v: unknown): v is JsonObject => !!v && typeof v === 'object' && !Array.isArray(v);
+export const obj = (v: unknown): v is JsonObject => !!v && typeof v === 'object' && !Array.isArray(v);
 const refuse = (message: string, extra: JsonObject = {}): never => {
   throw new MirrorError('INVALID_ARGUMENT', message, {field: 'payload.value', ...extra});
 };
-const text = (label: string, max: number): BulkField['check'] => value => {
+export const text = (label: string, max: number): BulkField['check'] => value => {
   if (typeof value !== 'string' || !value.trim() || [...value].length > max)
     refuse(label + ' is a nonempty text of at most ' + max + ' characters.');
   return value;
 };
-const choice =
+export const choice =
   (allowed: string[], aliases: Record<string, string> = {}): BulkField['check'] =>
   value => {
     const v = typeof value === 'string' ? (aliases[value.toUpperCase()] ?? value.toUpperCase()) : undefined;

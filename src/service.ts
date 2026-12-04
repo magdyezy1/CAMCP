@@ -97,6 +97,7 @@ import {
 import {attachedCandidates} from './attached-candidates.js';
 import {reviewedProviderJob} from './effect-class.js';
 import type {WriteOrigin} from './write-records.js';
+import {bulkTables} from './bulk-edit-registry.js';
 import {bulkShellArguments, expandBulkSet, inspectBulkSet, isBulkSet, parseBulkSet} from './bulk-edits.js';
 import {duringGroupPart} from './review-window.js';
 import {WorkspaceService, workspaceTool} from './workspace.js';
@@ -1345,14 +1346,18 @@ export class MirrorService {
    * group: one approval, one idempotency record, the group claim and lease, and a stop at the first failure.
    */
   private async bulkBuild(input: JsonObject, actor: Actor, groups: WriteGroups): Promise<unknown> {
-    const table = typeof input.gateway === 'string' ? providerHooks(input.gateway)?.writes?.bulk : undefined;
+    const table = typeof input.gateway === 'string' ? bulkTables[input.gateway] : undefined;
     if (!table)
       throw new MirrorError('INVALID_ARGUMENT', 'bulk_set is not available for this provider yet. Nothing was read or sent.', {
         field: 'arguments.action',
       });
     const call = parseBulkSet(input, table);
     if (input.action === 'inspect') return inspectBulkSet(call, table);
-    const compile = (args: JsonObject) => this.compiler.compile(String(input.gateway), args, this.options);
+    // A delegated gateway (Reddit) takes {operation, arguments}, as a review compiles it (src/write-review.ts).
+    const gateway = String(input.gateway),
+      delegated = this.registry.tools.get(gateway)?.mode === 'delegated',
+      compile = (args: JsonObject) =>
+        delegated ? this.delegatedCompiler.compile(gateway, args) : this.compiler.compile(gateway, args, this.options);
     const reader = new WriteReviewService(
       this.registry,
       this.compiler,
