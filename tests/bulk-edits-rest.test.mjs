@@ -51,12 +51,21 @@ function fixture({ads, accountId = account} = {}) {
     if (ads && (path.startsWith('/v1.3/ad/') || path === '/v1.3/advertiser/info/')) return ads.fetch(raw, init);
     if (path === '/v1.3/campaign/get/') {
       // The family's advisory name read (filtering by name) finds no holder.
-      const list = filtering.campaign_name !== undefined ? [] : [...campaigns.values()].filter(r => !filtering.campaign_ids || filtering.campaign_ids.includes(r.campaign_id));
+      const list =
+        filtering.campaign_name !== undefined
+          ? []
+          : [...campaigns.values()].filter(
+              r => !filtering.campaign_ids || filtering.campaign_ids.includes(r.campaign_id),
+            );
       return ok(page(structuredClone(list)));
     }
     if (path === '/v1.3/adgroup/get/')
       return ok(
-        page(structuredClone([...adgroups.values()].filter(r => !filtering.adgroup_ids || filtering.adgroup_ids.includes(r.adgroup_id)))),
+        page(
+          structuredClone(
+            [...adgroups.values()].filter(r => !filtering.adgroup_ids || filtering.adgroup_ids.includes(r.adgroup_id)),
+          ),
+        ),
       );
     if (method === 'POST') {
       const body = JSON.parse(init.body);
@@ -75,7 +84,8 @@ function fixture({ads, accountId = account} = {}) {
     requireBeforeState: true,
     maxBudgetChange: 0,
   });
-  const remember = id => store.rememberResource({id: CONNECTION, tenantId: actor.tenantId, gateway: TIKTOK}, accountId, id);
+  const remember = id =>
+    store.rememberResource({id: CONNECTION, tenantId: actor.tenantId, gateway: TIKTOK}, accountId, id);
   const bulk = (payload, args = {account_id: accountId}, action = 'prepare') =>
     service.call(
       'amcp_write',
@@ -95,7 +105,13 @@ function fixture({ads, accountId = account} = {}) {
       remember(id);
     },
     addAdgroup: (id, extra = {}) => {
-      adgroups.set(id, {adgroup_id: id, adgroup_name: 'G' + id, campaign_id: '1', operation_status: 'ENABLE', ...extra});
+      adgroups.set(id, {
+        adgroup_id: id,
+        adgroup_name: 'G' + id,
+        campaign_id: '1',
+        operation_status: 'ENABLE',
+        ...extra,
+      });
       remember(id);
     },
     execute: id =>
@@ -121,7 +137,10 @@ test('advertiser_id and customer_id stand for account_id; the same account named
   );
   assert.throws(
     () => parse('tiktok_native_action', {advertiser_id: '9', account_id: '8'}, {...p, value: 'DISABLE'}),
-    e => e.code === 'INVALID_ARGUMENT' && e.details.code === 'parent_conflict' && e.details.field === 'arguments.advertiser_id',
+    e =>
+      e.code === 'INVALID_ARGUMENT' &&
+      e.details.code === 'parent_conflict' &&
+      e.details.field === 'arguments.advertiser_id',
   );
   // Another provider's key is refused by name, never taken as the account.
   assert.throws(
@@ -159,7 +178,16 @@ test('customer_id alone, in its dashed form, reads the account the gateway binds
     seen = [];
   store.putConnection(
     owner,
-    {id: CONNECTION, tenantId: actor.tenantId, gateway, accounts: ['1234567890'], writeAccounts: ['1234567890'], enabled: true, label: 'Synthetic Google', scopes: []},
+    {
+      id: CONNECTION,
+      tenantId: actor.tenantId,
+      gateway,
+      accounts: ['1234567890'],
+      writeAccounts: ['1234567890'],
+      enabled: true,
+      label: 'Synthetic Google',
+      scopes: [],
+    },
     {accessToken: 'synthetic'},
   );
   const transport = new NativeTransport(async (raw, init = {}) => {
@@ -187,8 +215,11 @@ test('customer_id alone, in its dashed form, reads the account the gateway binds
       actor,
     );
     // The campaign is not in the synthetic account, so the call is refused; what matters is that the read went to the bound account, undashed.
-    assert.equal(r.success, false);
-    assert.ok(seen.some(u => u.includes('1234567890')), seen.join('\n'));
+    assert.equal(r.error?.code, 'BULK_EDIT_REFUSED');
+    assert.ok(
+      seen.some(u => u.includes('1234567890')),
+      seen.join('\n'),
+    );
     assert.ok(!seen.some(u => u.includes('123-456-7890')), 'no dashed account reaches the provider');
   } finally {
     store.close();
@@ -215,28 +246,41 @@ test('Reddit takes no alias, Apple’s v5 orgId is not its account key, and Link
       () => parse('linkedin_native_action', {[key]: 'urn:li:sponsoredAccount:5'}, p),
       e => e.details.field === 'arguments.' + key,
     );
-  assert.throws(() => parse('reddit_native_action', {ad_account_id: '5'}, p), e => e.details.field === 'arguments.ad_account_id');
+  assert.throws(
+    () => parse('reddit_native_action', {ad_account_id: '5'}, p),
+    e => e.details.field === 'arguments.ad_account_id',
+  );
   for (const key of ['org_id', 'orgId'])
-    assert.throws(() => parse('apple_ads_native_action', {[key]: '5'}, p), e => e.details.field === 'arguments.' + key);
+    assert.throws(
+      () => parse('apple_ads_native_action', {[key]: '5'}, p),
+      e => e.details.field === 'arguments.' + key,
+    );
 });
 for (const [gateway, [keys, level, value]] of Object.entries(ownKeys))
   for (const key of keys)
-    test('bulk_set takes ' + key + ' for ' + gateway + ' as the account, refuses a different account beside account_id, and no other key stands for it', () => {
-      const payload = {level, ids: ['1'], field: 'status', value};
-      assert.equal(parse(gateway, {[key]: '55'}, payload).account, '55');
-      assert.throws(
-        () => parse(gateway, {[key]: '55', account_id: '56'}, payload),
-        e => e.details.code === 'parent_conflict' && e.details.field === 'arguments.' + key,
-      );
-      // A key that belongs to another gateway (and no key of this one) is refused by name.
-      const foreign = Object.values(ownKeys)
-        .flatMap(([k]) => k)
-        .find(k => !keys.includes(k) && !ownKeys[gateway][0].includes(k));
-      assert.throws(
-        () => parse(gateway, {[foreign]: '55'}, payload),
-        e => e.details.field === 'arguments.' + foreign && /another provider/.test(e.message),
-      );
-    });
+    test(
+      'bulk_set takes ' +
+        key +
+        ' for ' +
+        gateway +
+        ' as the account, refuses a different account beside account_id, and no other key stands for it',
+      () => {
+        const payload = {level, ids: ['1'], field: 'status', value};
+        assert.equal(parse(gateway, {[key]: '55'}, payload).account, '55');
+        assert.throws(
+          () => parse(gateway, {[key]: '55', account_id: '56'}, payload),
+          e => e.details.code === 'parent_conflict' && e.details.field === 'arguments.' + key,
+        );
+        // A key that belongs to another gateway (and no key of this one) is refused by name.
+        const foreign = Object.values(ownKeys)
+          .flatMap(([k]) => k)
+          .find(k => !keys.includes(k) && !ownKeys[gateway][0].includes(k));
+        assert.throws(
+          () => parse(gateway, {[foreign]: '55'}, payload),
+          e => e.details.field === 'arguments.' + foreign && /another provider/.test(e.message),
+        );
+      },
+    );
 
 test('a bulk set that names only advertiser_id prepares and executes through the service, and a conflicting pair is refused before any read', async () => {
   const f = fixture();
@@ -250,7 +294,10 @@ test('a bulk set that names only advertiser_id prepares and executes through the
     const review = await f.bulk(status, {advertiser_id: account});
     assert.equal(review.success, true, JSON.stringify(review).slice(0, 500));
     assert.equal((await f.execute(review.data.review_id)).success, true);
-    assert.deepEqual(f.writes.map(w => w.body.campaign_ids), [['100']]);
+    assert.deepEqual(
+      f.writes.map(w => w.body.campaign_ids),
+      [['100']],
+    );
     assert.equal(f.campaigns.get('100').operation_status, 'DISABLE');
   } finally {
     f.store.close();
@@ -285,7 +332,12 @@ test('campaigns are renamed one request each with campaign_name, the status list
 test('a classic ad group rename carries the restated fields of its full replacement and no spend confirmation for the restated budget', async () => {
   const f = fixture();
   try {
-    f.addAdgroup('200', {budget: 50, bid_type: 'BID_TYPE_NO_BID', pacing: 'PACING_MODE_SMOOTH', comment_disabled: false});
+    f.addAdgroup('200', {
+      budget: 50,
+      bid_type: 'BID_TYPE_NO_BID',
+      pacing: 'PACING_MODE_SMOOTH',
+      comment_disabled: false,
+    });
     const review = await f.bulk(rename('adgroup', ['200'], 'Renamed group'));
     assert.equal(review.success, true, JSON.stringify(review).slice(0, 600));
     assert.equal((await f.execute(review.data.review_id)).success, true);
@@ -310,8 +362,18 @@ test('classic ads are renamed one update each in TikTok’s own shape, under the
     assert.equal(review.data.parts.length, 2);
     assert.equal((await f.execute(review.data.review_id)).success, true);
     assert.deepEqual(ads.writes, [
-      {advertiser_id: nativeAdAccount, adgroup_id: '200', patch_update: true, creatives: [{ad_id: '400', ad_name: 'Autumn'}]},
-      {advertiser_id: nativeAdAccount, adgroup_id: '201', patch_update: true, creatives: [{ad_id: '450', ad_name: 'Autumn'}]},
+      {
+        advertiser_id: nativeAdAccount,
+        adgroup_id: '200',
+        patch_update: true,
+        creatives: [{ad_id: '400', ad_name: 'Autumn'}],
+      },
+      {
+        advertiser_id: nativeAdAccount,
+        adgroup_id: '201',
+        patch_update: true,
+        creatives: [{ad_id: '450', ad_name: 'Autumn'}],
+      },
     ]);
     assert.equal(ads.ads[400].ad_name, 'Autumn');
     assert.equal(ads.ads[401].ad_name, 'Ad 401', 'an ad not named is untouched');

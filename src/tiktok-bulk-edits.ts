@@ -68,11 +68,12 @@ const tiktokStatusLevel = (
 // The classic ad update in TikTok's own shape: the ad's ad group from its read, incremental (`patch_update`), the one creative naming the ad (the family
 // takes ad_name in that shape, tests/tiktok-ad-update-native.test.mjs).
 const classicAdRename = (id: string, value: string, row: JsonObject | undefined): JsonObject => {
-  if (row?.adgroup_id === undefined || row.adgroup_id === null)
+  // No row is the build's shell (the review's access checks, before any read): the ad group stands as a placeholder there.
+  if (row !== undefined && (row.adgroup_id === undefined || row.adgroup_id === null))
     refuse('The ad ' + id + ' did not name its ad group in the read, so it cannot be renamed here.', {
       field: 'payload.ids',
     });
-  return {adgroup_id: String(row!.adgroup_id), patch_update: true, creatives: [{ad_id: id, ad_name: value}]};
+  return {adgroup_id: row ? String(row.adgroup_id) : '0', patch_update: true, creatives: [{ad_id: id, ad_name: value}]};
 };
 const smartAd = 'tiktok_smart_plus_ad';
 const configuration = (row: JsonObject): JsonObject => (obj(row.ad_configuration) ? row.ad_configuration : {});
@@ -148,23 +149,26 @@ const tiktokSmartAd: BulkLevel = {
     };
   },
 };
-export const tiktokBulk: BulkTable = withAccountKeys(Object.freeze({
-  campaign: tiktokStatusLevel('campaign', 'tiktok_campaign', 'campaign_ids', 'campaign_id', 'campaign_ids'),
-  adgroup: tiktokStatusLevel('ad group', 'tiktok_adgroup', 'adgroup_ids', 'adgroup_id', 'adgroup_ids'),
-  ad: tiktokStatusLevel('ad', 'tiktok_ad', 'ad_ids', 'ad_id', 'ad_ids', {wire: 'ad_name', edit: classicAdRename}),
-  smart_plus_campaign: tiktokStatusLevel(
-    'Smart+ campaign',
-    'tiktok_smart_plus_campaign',
-    'campaign_ids',
-    'campaign_id',
-    'campaign_ids',
-  ),
-  smart_plus_adgroup: tiktokStatusLevel(
-    'Smart+ ad group',
-    'tiktok_smart_plus_adgroup',
-    'adgroup_ids',
-    'adgroup_id',
-    'adgroup_ids',
-  ),
-  smart_plus_ad: tiktokSmartAd,
-}), ['advertiser_id']);
+export const tiktokBulk: BulkTable = withAccountKeys(
+  Object.freeze({
+    campaign: tiktokStatusLevel('campaign', 'tiktok_campaign', 'campaign_ids', 'campaign_id', 'campaign_ids'),
+    adgroup: tiktokStatusLevel('ad group', 'tiktok_adgroup', 'adgroup_ids', 'adgroup_id', 'adgroup_ids'),
+    ad: tiktokStatusLevel('ad', 'tiktok_ad', 'ad_ids', 'ad_id', 'ad_ids', {wire: 'ad_name', edit: classicAdRename}),
+    smart_plus_campaign: tiktokStatusLevel(
+      'Smart+ campaign',
+      'tiktok_smart_plus_campaign',
+      'campaign_ids',
+      'campaign_id',
+      'campaign_ids',
+    ),
+    smart_plus_adgroup: tiktokStatusLevel(
+      'Smart+ ad group',
+      'tiktok_smart_plus_adgroup',
+      'adgroup_ids',
+      'adgroup_id',
+      'adgroup_ids',
+    ),
+    smart_plus_ad: tiktokSmartAd,
+  }),
+  ['advertiser_id'],
+);
