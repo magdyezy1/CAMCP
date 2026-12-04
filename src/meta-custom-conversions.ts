@@ -4,6 +4,7 @@ import type {TransportResult} from './transport.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {metaPrefix, metaRoute} from './meta-version.js';
 import {defineFamily, fail, stateReadOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Creating custom conversions in a Meta ad account, Marketing API v25.0 ("Ad Account Customconversions" reference,
@@ -85,62 +86,86 @@ export function assertMetaConversion(p: CompiledRequest): void {
   if (!metaConversionKind(p)) return;
   if (account(p.path.split('/')[2]) !== account(p.accountId))
     fail('ACCOUNT_SCOPE_MISMATCH', 'The path must use the selected ad account.', {}, 403);
-  if (Object.keys(p.query).length || Object.keys(p.headers).length)
-    invalid('Custom conversion creation takes its fields in the body, without query or header overrides.');
+  // Every independent field is judged and the creation is refused once with all that are broken (r25-violations-sweep).
+  const set = violationSet('INVALID_META_CUSTOM_CONVERSION');
+  set.rule('query', () => {
+    if (Object.keys(p.query).length || Object.keys(p.headers).length)
+      invalid('Custom conversion creation takes its fields in the body, without query or header overrides.');
+  });
   const b = p.body;
-  if (!object(b)) invalid('Send the custom conversion fields.');
-  const extra = Object.keys(b).filter(
-    k =>
-      ![
-        'name',
-        'rule',
-        'event_source_id',
-        'custom_event_type',
-        'default_conversion_value',
-        'description',
-        'action_source_type',
-      ].includes(k),
-  );
-  if (extra.length)
-    invalid(
-      (extra.includes('advanced_rule') ? 'Advanced multi-source rules are outside this contract. ' : '') +
-        'Unqualified fields: ' +
-        extra.join(', ') +
-        '.',
+  if (!object(b)) {
+    set.rule('body', () => invalid('Send the custom conversion fields.'));
+    return set.done();
+  }
+  set.rule('body', () => {
+    const extra = Object.keys(b).filter(
+      k =>
+        ![
+          'name',
+          'rule',
+          'event_source_id',
+          'custom_event_type',
+          'default_conversion_value',
+          'description',
+          'action_source_type',
+        ].includes(k),
     );
-  if (
-    typeof b.name !== 'string' ||
-    !b.name.trim() ||
-    b.name !== b.name.trim() ||
-    [...b.name].length > 100 ||
-    /[\u0000-\u001f]/.test(b.name)
-  )
-    invalid('name has 1–100 characters without surrounding spaces or control characters.');
-  if (
-    !numeric(String(b.event_source_id ?? '')) ||
-    (typeof b.event_source_id !== 'string' && typeof b.event_source_id !== 'number')
-  )
-    invalid('event_source_id is the ID of a pixel of the ad account.');
-  parsedRule(b.rule);
-  if (b.custom_event_type !== undefined && !eventTypes.includes(b.custom_event_type))
-    invalid('custom_event_type is one of ' + eventTypes.join(', ') + '.');
-  if (
-    b.default_conversion_value !== undefined &&
-    (typeof b.default_conversion_value !== 'number' ||
-      !Number.isFinite(b.default_conversion_value) ||
-      b.default_conversion_value < 0 ||
-      b.default_conversion_value > 1e9)
-  )
-    invalid('default_conversion_value is a number from 0 in the account currency.');
-  if (
-    b.description !== undefined &&
-    (typeof b.description !== 'string' ||
-      [...b.description].length > 1000 ||
-      /[\u0000-\u0008\u000b-\u001f]/.test(b.description))
-  )
-    invalid('description is text of up to 1000 characters.');
-  if (b.action_source_type !== undefined && !sources.includes(b.action_source_type))
-    invalid('action_source_type is one of ' + sources.join(', ') + '.');
+    if (extra.length)
+      invalid(
+        (extra.includes('advanced_rule') ? 'Advanced multi-source rules are outside this contract. ' : '') +
+          'Unqualified fields: ' +
+          extra.join(', ') +
+          '.',
+      );
+  });
+  set.rule('name', () => {
+    if (
+      typeof b.name !== 'string' ||
+      !b.name.trim() ||
+      b.name !== b.name.trim() ||
+      [...b.name].length > 100 ||
+      /[\u0000-\u001f]/.test(b.name)
+    )
+      invalid('name has 1–100 characters without surrounding spaces or control characters.');
+  });
+  set.rule('event_source_id', () => {
+    if (
+      !numeric(String(b.event_source_id ?? '')) ||
+      (typeof b.event_source_id !== 'string' && typeof b.event_source_id !== 'number')
+    )
+      invalid('event_source_id is the ID of a pixel of the ad account.');
+  });
+  set.rule('rule', () => {
+    parsedRule(b.rule);
+  });
+  set.rule('custom_event_type', () => {
+    if (b.custom_event_type !== undefined && !eventTypes.includes(b.custom_event_type))
+      invalid('custom_event_type is one of ' + eventTypes.join(', ') + '.');
+  });
+  set.rule('default_conversion_value', () => {
+    if (
+      b.default_conversion_value !== undefined &&
+      (typeof b.default_conversion_value !== 'number' ||
+        !Number.isFinite(b.default_conversion_value) ||
+        b.default_conversion_value < 0 ||
+        b.default_conversion_value > 1e9)
+    )
+      invalid('default_conversion_value is a number from 0 in the account currency.');
+  });
+  set.rule('description', () => {
+    if (
+      b.description !== undefined &&
+      (typeof b.description !== 'string' ||
+        [...b.description].length > 1000 ||
+        /[\u0000-\u0008\u000b-\u001f]/.test(b.description))
+    )
+      invalid('description is text of up to 1000 characters.');
+  });
+  set.rule('action_source_type', () => {
+    if (b.action_source_type !== undefined && !sources.includes(b.action_source_type))
+      invalid('action_source_type is one of ' + sources.join(', ') + '.');
+  });
+  set.done();
 }
 export function assertMetaConversionScope(c: Connection, write = false): void {
   if (write ? !c.scopes.includes('ads_management') : !c.scopes.some(s => s === 'ads_management' || s === 'ads_read'))

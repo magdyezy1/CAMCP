@@ -8,6 +8,10 @@ import {metaPrefix} from '../dist/src/meta-version.js';
 import {assertGoogleValueRuleRecord} from '../dist/src/google-value-rules.js';
 import {assertDV360LineItemBulk, dv360LineItemBulkPrerequisites} from '../dist/src/dv360-line-item-bulk-update.js';
 import {assertSnapUpdate} from '../dist/src/snapchat-nested-updates.js';
+import {assertTiktokAudienceEdit, tiktokAudienceEditPaths} from '../dist/src/tiktok-audience-edits.js';
+import {assertMetaConversion} from '../dist/src/meta-custom-conversions.js';
+import {assertCriteoCreative} from '../dist/src/criteo-creatives.js';
+import {criteoPrefix} from '../dist/src/criteo-version.js';
 
 // r25-violations-sweep: a family that judges independent rules answers every broken rule at once, with its own code, and each entry names its field.
 const caught = fn => {
@@ -196,6 +200,51 @@ test('DV360 bulk line item update: ids, mask and values come back together; each
   const blocked = caught(() => dv360LineItemBulkPrerequisites(ok, [s]));
   assertRefused(blocked, 'INVALID_DV360_LINE_ITEM_BULK');
   assert.equal(blocked.details.violations.length, 2);
+});
+
+test('TikTok audience edit: id, sub type and name of an update come back together', () => {
+  const e = caught(() =>
+    assertTiktokAudienceEdit({
+      gateway: 'tiktok_native_action',
+      method: 'POST',
+      path: tiktokAudienceEditPaths.update,
+      query: {},
+      accountId: '12',
+      body: {advertiser_id: '12', custom_audience_id: 'x', custom_audience_name: ' ', audience_sub_type: 'NORMAL'},
+    }),
+  );
+  together(e, 'INVALID_TIKTOK_AUDIENCE_EDIT', ['custom_audience_id', 'custom_audience_name', 'audience_sub_type']);
+});
+
+test('Meta custom conversion: name, pixel, rule and event type come back together', () => {
+  const e = caught(() =>
+    assertMetaConversion({
+      gateway: 'meta_native_action',
+      method: 'POST',
+      path: metaPrefix + 'act_9/customconversions',
+      query: {},
+      headers: {},
+      accountId: '9',
+      body: {name: ' ', event_source_id: 'x', rule: 'not json', custom_event_type: 'NOPE'},
+    }),
+  );
+  together(e, 'INVALID_META_CUSTOM_CONVERSION', ['name', 'event_source_id', 'rule', 'custom_event_type']);
+});
+
+test('Criteo creative: name, ids and variable list come back together', () => {
+  const e = caught(() =>
+    assertCriteoCreative({
+      gateway: 'criteo_native_action',
+      method: 'POST',
+      action: 'criteo_creative_ops/CREATE_CREATIVE',
+      path: criteoPrefix + '/accounts/5/creatives',
+      query: {},
+      headers: {},
+      accountId: '5',
+      body: {name: '', retailerId: 'x', templateId: 'y', templateVariableValues: 'z'},
+    }),
+  );
+  together(e, 'INVALID_CRITEO_CREATIVE', ['name', 'retailerId', 'templateId', 'templateVariableValues']);
 });
 
 test('Snapchat update: two bad patch operations and two bad PUT fields are each refused together', () => {
