@@ -191,7 +191,7 @@ const websiteRemedies = [
   ],
   [
     /^REVIEW_HELD_ELSEWHERE$/,
-    'Continue this step where its review was prepared (an AI client or another sign-in). A review that is never executed expires after five minutes, and the step can then be prepared again here.',
+    'Continue this step where its review was prepared (an AI client or another sign-in). A review that is never executed expires after five minutes (fifteen for a part of a group), and the step can then be prepared again here.',
   ],
   [
     /^DISTINCT_APPROVER_REQUIRED$/,

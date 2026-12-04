@@ -97,6 +97,7 @@ import {
 import {attachedCandidates} from './attached-candidates.js';
 import {reviewedProviderJob} from './effect-class.js';
 import type {WriteOrigin} from './write-records.js';
+import {duringGroupPart} from './review-window.js';
 import {WorkspaceService, workspaceTool} from './workspace.js';
 import {CampaignRunner, campaignTool, runBudgetMs} from './campaign-runner.js';
 import {inlineVerification, type VerificationSink} from './write-inline-check.js';
@@ -572,6 +573,26 @@ export class MirrorService {
       if (Array.isArray(found) && found.length) out.push(renewed(chained.tool, chained.arguments.action, found));
     }
     return out;
+  }
+  /**
+   * r25-review-window (friction 1, step B): a read a group part makes was refused RESOURCE_SCOPE_REQUIRED. When this login observed the resource
+   * before and the observation merely lapsed, renews it from the account's own list narrowed to that ID, run as this person through this
+   * connection, and answers true when the list returned it. A resource the login never observed, or that the account no longer lists (it moved
+   * to another account), is not renewed: the read stays refused and nothing is sent. Reads only; the caller retries its read once.
+   */
+  async renewOwnership(actor: Actor, details: JsonObject, connectionId: unknown): Promise<boolean> {
+    if (typeof details.path !== 'string' || typeof details.account_id !== 'string') return false;
+    const reads = ownershipReads(
+        String(details.gateway),
+        details.path,
+        details.account_id,
+        typeof connectionId === 'string' ? connectionId : '',
+      ),
+      next = reads.length === 1 ? narrowedAccountList(reads[0], details.gateway) : undefined;
+    if (!next || !this.ownershipLapsed(actor, details, next.arguments)) return false;
+    const read = await this.callOnce(next.tool, next.arguments, actor),
+      found = read.success === true && (read.data as JsonObject)?.result_ids?.found;
+    return Array.isArray(found) && found.length > 0;
   }
   /** Whether the refused resource was observed through this connection and the observation merely expired. A resource
    * never observed, or whose observations re-provisioning cleared, is not renewed automatically. */
@@ -1230,7 +1251,11 @@ export class MirrorService {
         // The calls a group makes for its parts, to prepare each and to execute each in turn, are marked: a part executed by its group's execute
         // was checked with the group (the maker-checker of CMP-05 runs once, for the group, in WriteGroups.execute).
         if (input.action === 'prepare' || input.action === 'execute') this.groupParts.add(input);
-        return this.reviewed(input, actor);
+        // A part's reads renew a lapsed ownership observation of this login from the account's list (src/review-window.ts, friction 1 step B).
+        return duringGroupPart(
+          (details, connectionId) => this.renewOwnership(actor, details, connectionId),
+          () => this.reviewed(input, actor),
+        );
       },
       (actor, id, flags) =>
         new WriteReviewService(
@@ -1244,6 +1269,21 @@ export class MirrorService {
           this.delegatedCompiler,
         ).admit(actor, id, flags),
       (actor, id) => assertExecutesThroughItsPlan(this.store, actor, id),
+      (actor, id) =>
+        duringGroupPart(
+          (details, connectionId) => this.renewOwnership(actor, details, connectionId),
+          () =>
+            new WriteReviewService(
+              this.registry,
+              this.compiler,
+              this.store,
+              this.transport,
+              this.credentials,
+              this.options,
+              this.policy,
+              this.delegatedCompiler,
+            ).renewAccess(actor, id),
+        ),
     );
   }
   /**

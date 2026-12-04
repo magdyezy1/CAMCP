@@ -4,6 +4,15 @@
   "routes": [
     {
       "gateway": "tiktok_native_action",
+      "action": "tiktok_attribution_window_get",
+      "method": "GET",
+      "path": "/v1.3/tool/attribution_window/",
+      "url": "https://business-api.tiktok.com/portal/docs/get-available-attribution-windows-and-event-count-by-different-settings/v1.3",
+      "checked_at": "2026-12-04",
+      "note": "Get available attribution windows and event counts: advertiser_id, objective_type, promotion_type and optimization_goal; valid_attribution_windows and default_attribution_settings (src/tiktok-attribution-window.ts)."
+    },
+    {
+      "gateway": "tiktok_native_action",
       "action": "tiktok_catalog_capitalize_migrate",
       "method": "POST",
       "path": "/v1.3/catalog/capitalize/",

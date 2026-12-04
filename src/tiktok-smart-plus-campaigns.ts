@@ -10,7 +10,7 @@ import {impossibleRule} from './violation-set.js';
 /**
  * Paused Upgraded Smart+ website-conversion and lead-generation campaigns, per API for Business v1.3 "Create an
  * Upgraded Smart+ Campaign" and "Get Upgraded Smart+ Campaigns" (checked 2026-09-26). App, catalog,
- * promotional, iOS dedicated and RTA campaigns, and allowlist-only Goal-based budget increase, are outside this
+ * promotional and iOS 14 dedicated retargeting campaigns, and allowlist-only Goal-based budget increase, are outside this
  * contract. Campaigns are created with operation_status DISABLE, since TikTok's default is ENABLE.
  *
  * R2.5 M4 (package r25-m4-search2): a Search campaign. TikTok's hub "Create Upgraded Smart+ Search Ads Campaigns"
@@ -50,6 +50,12 @@ const keys = [
   'is_search_campaign',
   'app_id',
   'app_promotion_type',
+  // r25-smartplus-app-rest (create-an-upgraded-smart-campaign, v1.3, read 2026-12-04): the iOS 14 dedicated campaign's and the RTA's fields.
+  'disable_skan_campaign',
+  'gaming_ad_compliance_agreement',
+  'postback_window_mode',
+  'rta_id',
+  'rta_bid_enabled',
 ];
 // `app_id` stays a known key so that its own refusal (above) says why, instead of "outside the contract".
 /**
@@ -85,7 +91,7 @@ export function assertTiktokSmartPlusCampaign(plan: CompiledRequest, body: JsonO
       extra,
       '"' +
         extra +
-        '" is outside the qualified Smart+ campaign contract (app, catalog, promotional, iOS dedicated, RTA and Goal-based budget increase campaigns are not qualified).',
+        '" is outside the qualified Smart+ campaign contract (catalog, promotional, iOS 14 dedicated retargeting and Goal-based budget increase campaigns are not qualified).',
     );
   if (body.advertiser_id !== undefined && String(body.advertiser_id) !== plan.accountId)
     invalid('advertiser_id', 'advertiser_id must equal the selected advertiser.');
@@ -136,27 +142,86 @@ export function assertTiktokSmartPlusCampaign(plan: CompiledRequest, body: JsonO
   // APP_PROMOTION ("Create an Upgraded Smart+ Campaign", content_slug create-an-upgraded-smart-campaign, v1.3, read 2026-12-03): app_promotion_type is
   // required (APP_INSTALL or APP_RETARGETING; MINIS is the Growth Max guide's, with its own fields). `app_id` is a campaign field only for an iOS 14
   // dedicated campaign (campaign_type IOS14_CAMPAIGN, not qualified here); a regular campaign's app is its ad groups' (the ad group's app_id).
+  const ios14 = body.campaign_type === 'IOS14_CAMPAIGN';
   if (body.objective_type === 'APP_PROMOTION') {
-    if (!['APP_INSTALL', 'APP_RETARGETING'].includes(body.app_promotion_type))
+    // MINIS (Growth Max, guides create-an-upgraded-smart-mini-games-campaign and create-an-upgraded-smart-minis-campaign, read 2026-12-04): Search off,
+    // regular campaign, no app_id, no catalog; its ad groups name the TikTok Mini.
+    if (!['APP_INSTALL', 'APP_RETARGETING', 'MINIS'].includes(body.app_promotion_type))
       invalid(
         'app_promotion_type',
-        'An app promotion campaign needs app_promotion_type APP_INSTALL or APP_RETARGETING.',
+        'An app promotion campaign needs app_promotion_type APP_INSTALL, APP_RETARGETING or MINIS.',
       );
-    if (body.app_id !== undefined)
+    if (body.app_promotion_type === 'MINIS') {
+      if (ios14 || body.app_id !== undefined)
+        invalid('campaign_type', 'A MINIS campaign is a regular campaign with no app_id (TikTok Growth Max guides).');
+      if (body.is_search_campaign === true)
+        invalid('is_search_campaign', 'A MINIS campaign is not a Search campaign (TikTok Growth Max guides).');
+    }
+    // iOS 14 dedicated campaign: app_id is required with APP_INSTALL ("camapign_type is IOS14_CAMPAIGN"); the app is an iOS app the review reads.
+    if (ios14) {
+      if (body.app_promotion_type !== 'APP_INSTALL')
+        invalid(
+          'campaign_type',
+          'An iOS 14 dedicated campaign is qualified for app installs (APP_INSTALL) only: TikTok documents app_id and the SKAN fields for that shape.',
+        );
+      if (body.is_search_campaign === true)
+        invalid('is_search_campaign', 'An iOS 14 dedicated Search campaign is not qualified.');
+      // A string only (S2-2): a number is never coerced, so a typed value is judged as typed and never replaced.
+      if (typeof body.app_id !== 'string' || !/^[1-9][0-9]{0,31}$/.test(body.app_id))
+        invalid(
+          'app_id',
+          'An iOS 14 dedicated campaign needs app_id, the numeric ID of an iOS app the advertiser lists (/app/list/).',
+        );
+    } else if (body.app_id !== undefined)
       invalid(
         'app_id',
-        'A regular app promotion campaign takes no app_id: the app is set on its ad groups (app_id of the ad group). A campaign-level app_id belongs to iOS 14 dedicated campaigns, which are not qualified.',
+        'A regular app promotion campaign takes no app_id: the app is set on its ad groups (app_id of the ad group). A campaign-level app_id belongs to iOS 14 dedicated campaigns (campaign_type IOS14_CAMPAIGN).',
       );
   } else if (body.app_promotion_type !== undefined || body.app_id !== undefined)
     invalid('app_promotion_type', 'app_promotion_type belongs to APP_PROMOTION campaigns only.');
+  if (!ios14)
+    for (const k of ['disable_skan_campaign', 'gaming_ad_compliance_agreement', 'postback_window_mode'])
+      if (body[k] !== undefined)
+        invalid(k, k + ' belongs to iOS 14 dedicated campaigns (campaign_type IOS14_CAMPAIGN).');
+  if (body.disable_skan_campaign !== undefined && typeof body.disable_skan_campaign !== 'boolean')
+    invalid('disable_skan_campaign', 'disable_skan_campaign must be true or false.');
+  if (body.gaming_ad_compliance_agreement !== undefined && !['ON', 'OFF'].includes(body.gaming_ad_compliance_agreement))
+    invalid('gaming_ad_compliance_agreement', 'gaming_ad_compliance_agreement is ON or OFF.');
+  // S2-3 (Opus review of 48224faf; lead's ruling): ON is a legal attestation ("You confirm and attest that any gaming application ... complies with all
+  // applicable laws", create-an-upgraded-smart-campaign). AMCP never sets it by default, fill or recipe (no code path writes the key); a caller who sends ON
+  // explicitly is accepted, and the review says that it is the caller's own attestation. TikTok's default is OFF and the page does not require the field,
+  // so a body that leaves it out sends nothing.
+  if (
+    body.postback_window_mode !== undefined &&
+    (!['POSTBACK_WINDOW_MODE1', 'POSTBACK_WINDOW_MODE2', 'POSTBACK_WINDOW_MODE3'].includes(body.postback_window_mode) ||
+      body.operation_status !== 'DISABLE')
+  )
+    invalid(
+      'postback_window_mode',
+      'postback_window_mode is POSTBACK_WINDOW_MODE1, 2 or 3 and valid only on a disabled campaign (operation_status DISABLE).',
+    );
+  // RTA (allowlist-only; "To obtain the list of RTA IDs associated with your ad account, contact your TikTok representative": no read lists them, so
+  // rta_id is the caller's). rta_bid_enabled true only for APP_RETARGETING with rta_id (scenario 2); the sales-to-app scenario is not qualified.
+  if (body.rta_id !== undefined && (typeof body.rta_id !== 'string' || !/^[1-9][0-9]{0,31}$/.test(body.rta_id)))
+    invalid('rta_id', 'rta_id must be the numeric RTA strategy ID TikTok gave you.');
+  if (body.rta_bid_enabled !== undefined) {
+    if (typeof body.rta_bid_enabled !== 'boolean') invalid('rta_bid_enabled', 'rta_bid_enabled must be true or false.');
+    if (body.rta_bid_enabled && (body.rta_id === undefined || body.app_promotion_type !== 'APP_RETARGETING'))
+      invalid(
+        'rta_bid_enabled',
+        'rta_bid_enabled true is valid for an APP_RETARGETING campaign that names rta_id (create-an-upgraded-smart-campaign, scenario 2).',
+      );
+  }
   // A Search campaign (R2.5 M4): TikTok documents it for WEB_CONVERSIONS, LEAD_GENERATION and APP_PROMOTION (create-an-upgraded-smart-campaign:
   // "Valid only when objective_type is APP_PROMOTION, WEB_CONVERSIONS, or LEAD_GENERATION"; the app shape: create-an-upgraded-smart-non-dc-app-search-ads-campaign,
   // read 2026-12-03, APP_INSTALL or APP_RETARGETING, no iOS 14 dedicated campaign). Its type is checked here and its budget structure
   // (campaign budget optimization off, sent) after budget_optimize_on is.
   if (body.is_search_campaign !== undefined && typeof body.is_search_campaign !== 'boolean')
     invalid('is_search_campaign', 'is_search_campaign must be true or false.');
-  if (body.campaign_type !== undefined && body.campaign_type !== 'REGULAR_CAMPAIGN')
-    invalid('campaign_type', 'Only REGULAR_CAMPAIGN is qualified.');
+  if (body.campaign_type !== undefined && !['REGULAR_CAMPAIGN', 'IOS14_CAMPAIGN'].includes(body.campaign_type))
+    invalid('campaign_type', 'campaign_type is REGULAR_CAMPAIGN or IOS14_CAMPAIGN.');
+  if (ios14 && body.objective_type !== 'APP_PROMOTION')
+    invalid('campaign_type', 'IOS14_CAMPAIGN belongs to app promotion campaigns (objective_type APP_PROMOTION).');
   const name = body.campaign_name;
   if (typeof name !== 'string' || !name.trim() || width(name) > 512 || emoji.test(name))
     invalid(
@@ -205,6 +270,34 @@ export function assertTiktokSmartPlusCampaign(plan: CompiledRequest, body: JsonO
     invalid('po_number', 'po_number must be text of at most 100 characters.');
 }
 
+/**
+ * The app of an iOS 14 dedicated campaign, against the app list read just now ("Create an Upgraded Smart+ Campaign", read 2026-12-04): it must be listed,
+ * be an iOS app, and for disable_skan_campaign carry `advanced_dedicated_campaign_allowed` (the page: "check the returned advanced_dedicated_campaign_allowed").
+ */
+export function tiktokIos14AppCheck(b: JsonObject, state: unknown[]): void {
+  const row = state
+    .flatMap(s => (obj(s) && obj(s.data) && Array.isArray(s.data.apps) ? s.data.apps : []))
+    .find((a: JsonObject) => String(a?.app_id) === b.app_id) as JsonObject | undefined;
+  if (!row)
+    throw new MirrorError(
+      'STATE_TARGET_MISMATCH',
+      'App ' + b.app_id + ' was not returned for the selected advertiser.',
+      {
+        app_id: b.app_id,
+      },
+    );
+  if (row.platform !== undefined && row.platform !== 'IOS')
+    invalid('app_id', 'App ' + b.app_id + ' is not an iOS app; an iOS 14 dedicated campaign promotes an iOS app.');
+  // Whenever the key is present (true or false): "Valid only when ... app_id is ... eligible for Advanced Dedicated Campaigns".
+  if (b.disable_skan_campaign !== undefined && row.advanced_dedicated_campaign_allowed !== true)
+    invalid(
+      'disable_skan_campaign',
+      'App ' +
+        b.app_id +
+        ' is not eligible for Advanced Dedicated Campaigns (/app/list/ advanced_dedicated_campaign_allowed), so SKAN cannot be disabled.',
+    );
+}
+
 const advertiser = (state: unknown[]) =>
   state
     .flatMap(s => (obj(s) && obj(s.data) && Array.isArray(s.data.list) ? s.data.list : []))
@@ -242,7 +335,29 @@ export function tiktokSmartPlusCampaignImpact(plan: CompiledRequest, state: unkn
       currency: a?.currency ?? null,
       special_industries: b.special_industries ?? [],
       ...(b.objective_type === 'APP_PROMOTION' ? {app_promotion_type: b.app_promotion_type} : {}),
+      ...(b.campaign_type === 'IOS14_CAMPAIGN'
+        ? {
+            ios14_dedicated: {
+              app_id: b.app_id,
+              skan: b.disable_skan_campaign === true ? 'disabled (SAN metrics only)' : 'enabled (bound by quota)',
+              gaming_compliance_agreement: b.gaming_ad_compliance_agreement ?? 'OFF',
+            },
+          }
+        : {}),
+      ...(b.rta_id !== undefined ? {rta: {rta_id: b.rta_id, rta_bid_enabled: b.rta_bid_enabled === true}} : {}),
     },
+    ...(b.gaming_ad_compliance_agreement === 'ON'
+      ? {
+          agreement:
+            'gaming_ad_compliance_agreement ON is the caller’s own legal attestation (TikTok’s Compliance Assurance Policy for Gaming Advertisers); AMCP never sets it.',
+        }
+      : {}),
+    ...(b.rta_id !== undefined
+      ? {
+          rta_notice:
+            'RTA is allowlist-only and no read lists the RTA IDs: TikTok refuses an advertiser that is not on its allowlist.',
+        }
+      : {}),
     ...(search ? {allowlist: tiktokSmartPlusSearchAllowlistNotice} : {}),
     budget_meaning:
       mode === 'BUDGET_MODE_INFINITE'
@@ -272,6 +387,14 @@ export function tiktokSmartPlusCampaignVerification(plan: CompiledRequest, resul
     budget_mode: mode,
     ...(b.sales_destination !== undefined ? {sales_destination: b.sales_destination} : {}),
     ...(b.objective_type === 'APP_PROMOTION' ? {app_promotion_type: b.app_promotion_type} : {}),
+    ...(b.campaign_type === 'IOS14_CAMPAIGN' ? {campaign_type: b.campaign_type, app_id: b.app_id} : {}),
+    ...(b.disable_skan_campaign !== undefined ? {disable_skan_campaign: b.disable_skan_campaign} : {}),
+    ...(b.gaming_ad_compliance_agreement !== undefined
+      ? {gaming_ad_compliance_agreement: b.gaming_ad_compliance_agreement}
+      : {}),
+    ...(b.postback_window_mode !== undefined ? {postback_window_mode: b.postback_window_mode} : {}),
+    ...(b.rta_bid_enabled !== undefined ? {rta_bid_enabled: b.rta_bid_enabled} : {}),
+    ...(b.rta_id !== undefined ? {rta_id: b.rta_id} : {}),
     // A Search campaign reads back as one (R2.5 M4); a key the body did not send is not asked of the read. A false that was sent is read
     // against a row with no such key (tiktokSmartPlusCampaignProjection: TikTok's get examples carry none on a campaign that is not Search).
     ...(b.is_search_campaign !== undefined ? {is_search_campaign: b.is_search_campaign} : {}),
@@ -311,6 +434,7 @@ export const tiktokSmartPlusCampaignFamily: ReviewedFamily = defineFamily({
       'tests/tiktok-smart-plus-campaigns.test.mjs',
       'tests/tiktok-smart-plus-reconcile.test.mjs',
       'tests/tiktok-smart-plus-search.test.mjs',
+      'tests/smartplus-app-rest.test.mjs',
     ],
   ],
   kind: tiktokSmartPlusCampaignKind,
@@ -321,9 +445,17 @@ export const tiktokSmartPlusCampaignFamily: ReviewedFamily = defineFamily({
   },
   snapshots: (plan, stateRead) => {
     const id = normalizeAccount(plan.gateway, plan.accountId!);
-    return [tiktokAdvertiserRead(stateRead, id)];
+    const b = plan.body as JsonObject,
+      apps = stateRead('/v1.3/app/list/', {advertiser_id: id});
+    apps.action = 'tiktok_app_list_get';
+    // An iOS 14 dedicated campaign names its app: the advertiser's app list, read now, must show it (and its SKAN eligibility).
+    return [tiktokAdvertiserRead(stateRead, id), ...(b.campaign_type === 'IOS14_CAMPAIGN' ? [apps] : [])];
   },
-  impact: tiktokSmartPlusCampaignImpact,
+  impact: (plan, state) => {
+    const b = plan.body as JsonObject;
+    if (b.campaign_type === 'IOS14_CAMPAIGN') tiktokIos14AppCheck(b, state);
+    return tiktokSmartPlusCampaignImpact(plan, state);
+  },
   outcome: (plan, result) => {
     const d = responseData(result);
     return d.code === 0 && !!tiktokSmartPlusCampaignId(d);
