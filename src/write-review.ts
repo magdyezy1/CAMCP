@@ -2214,7 +2214,8 @@ export class WriteReviewService {
       plan,
       writeImpact(plan, current, review.creative_edit_confirmed === true, review.connection_id),
       review.creative_edit_confirmed === true,
-      'ref',
+      // A review prepared with evidence "full" keeps the whole impact at execute too.
+      review.prepare_input?.evidence === 'full' ? 'full' : 'ref',
     );
     if (actualHash !== expectedHash) {
       // The provider's table drops from the diff what it drops from the hash (R2.5 M1), so `changed_fields` names exactly

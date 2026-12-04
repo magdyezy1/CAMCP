@@ -48,6 +48,35 @@ test('with more rows than the summary holds, changes_total comes before changes 
   assert.match(String(s.text), /setting_14 v14 → changed/);
 });
 
+// The review of 2026-12-04 (S2-1): the fold judged the clipped rows (79 characters), so a change past them was "kept unchanged".
+test('a change past the 79th character of a long value is a change, named in the line and listed before the restated settings', () => {
+  const old = '0'.repeat(336),
+    next = old.slice(0, 200) + '1' + old.slice(201),
+    held = [{adgroup_id: '900', adgroup_name: 'Old name', budget: 50, ...settings, dayparting: old}],
+    s = reviewSummary(plan({...settings, budget: 60, dayparting: next}), held);
+  const text = String(s.text);
+  assert.match(text, /dayparting/, text);
+  assert.doesNotMatch(text, /dayparting [^;]*\(unchanged\)/, 'a changed value is never said unchanged');
+  const fields = s.changes.map(r => r.field);
+  assert.ok(fields.indexOf('dayparting') >= 0 && fields.indexOf('dayparting') < 2, fields.join());
+  assert.match(text, /and \d+ settings kept unchanged/);
+  assert.equal(
+    Number(/and (\d+) settings kept/.exec(text)[1]),
+    Object.keys(settings).length - 2,
+    'budget and dayparting are not in the count',
+  );
+});
+
+// The review of 2026-12-04 (S2-2): the 0/1 rule must skip only the hash rule, never the sent-identifier mask.
+test('a sent identifier made of 0s and 1s is still masked, as a value, a key and under a schedule key', () => {
+  const sent = new Set(['10010']);
+  assert.equal(scrubPeople('10010', sent), '[personal data]');
+  assert.equal(scrubPeople('order 10010 done', sent), 'order [personal data] done');
+  assert.deepEqual(Object.keys(scrubPeople({10010: 'x'}, sent)).includes('10010'), false);
+  assert.equal(scrubPeople({dayparting: '10010'}, sent).dayparting, '[personal data]');
+  assert.equal(scrubPeople(dayparting, sent), dayparting, 'a schedule that is not an identifier stays');
+});
+
 test('a string of only 0s and 1s is never masked as personal data, and a phone number or a hash still is', () => {
   assert.equal(scrubPeople(dayparting), dayparting);
   const digits = '1234567890'.repeat(7);

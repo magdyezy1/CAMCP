@@ -55,7 +55,7 @@ function setup() {
       const id = path.split('/').at(-1);
       return Response.json(
         id === 'act_123'
-          ? {id: 'act_123', currency: 'USD', account_status: 1}
+          ? {id: 'act_123', currency: 'USD', account_status: 1, business_city: 'Riyadh'}
           : {id, name: 'Draft', status: 'PAUSED', objective: 'OUTCOME_TRAFFIC'},
       );
     }
@@ -105,8 +105,17 @@ test('inspect and prepare return the whole provider contract with evidence "full
       assert.ok(bytes(reference) * 8 < bytes(whole), bytes(reference) + ' of ' + bytes(whole) + ' bytes');
       if (action === 'prepare') {
         // The form of the evidence is not part of the review: same request, same state, same fingerprint.
-        for (const field of ['request', 'before_state', 'state_hash', 'state_reads', 'spend_policy', 'fingerprint'])
+        for (const field of ['request', 'state_hash', 'state_reads', 'spend_policy', 'fingerprint'])
           assert.deepEqual(ref[field], full[field], field);
+        // r25-compact-prepare (review S3-5): the two views differ, the compact one loses only what the request does not need, and the whole
+        // read is what the review stored and what both hashes were taken from.
+        assert.notDeepEqual(ref.before_state, full.before_state);
+        const compact = JSON.stringify(ref.before_state);
+        assert.match(compact, /omitted_fields/);
+        assert.doesNotMatch(compact, /business_city/);
+        assert.match(JSON.stringify(full.before_state), /business_city/);
+        for (const kept of ['act_123', '"USD"', 'account_status']) assert.ok(compact.includes(kept), kept);
+        assert.deepEqual(x.store.document(actor.tenantId, 'write_review', ref.review_id).state, full.before_state);
         const executed = await ok(x.service, 'amcp_write', {
           action: 'execute',
           review_id: ref.review_id,
@@ -199,6 +208,15 @@ test('a campaign plan keeps a reference to the provider contract in each prepare
     assert.deepEqual(provider, providerContractReference('meta_native_action')!);
     const stored = await ok(x.service, 'amcp_campaign', {action: 'get', id: run.id, detail: 'full'});
     assert.deepEqual(stored.steps[0].review.contract_evidence.provider, provider);
+    // r25-compact-prepare (review S3-2): the step's answer is compact, and its before_state topic returns the whole read the review stored.
+    assert.doesNotMatch(JSON.stringify(stored.steps[0].review.before_state), /business_city/);
+    const fullRead = await ok(x.service, 'amcp_campaign', {
+      action: 'get',
+      id: run.id,
+      step_id: stored.steps[0].id,
+      topic: 'before_state',
+    });
+    assert.match(JSON.stringify(fullRead), /business_city/);
     const whole = bytes(providerContractView('meta_native_action'));
     assert.ok(bytes(stored) + whole - bytes(provider) > bytes(stored) * 1.5, String(bytes(stored)));
   } finally {

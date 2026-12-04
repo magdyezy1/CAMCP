@@ -246,19 +246,16 @@ function valueIn(record: JsonObject | undefined, field: string): ChangeValue | u
 }
 const deletion = (r: RequestChange) => r.field === 'object' && r.new === 'deleted';
 /** A row whose value the request restates at the value the review read (a whole-record update puts every field back): it changes nothing. */
-const kept = (row: RequestChange) => {
-  // Judged as the line says it (rowText compares the clipped row), so a long value is not "changed" in the list and "(unchanged)" in the line.
-  const r = clipRow(row);
-  return !deletion(r) && r.old !== undefined && String(r.old) === String(r.new);
-};
-/** What one row says in a line: the field, its old value where the review read one, and the value it is given, money in the account's currency. */
-function rowText(r: RequestChange, gateway: string, currency?: string): string {
+/**
+ * What one row says in a line: the field, its old value where the review read one, and the value it is given, money in the account's currency.
+ * `same` is the verdict on the whole values (`kept`, in reviewSummary): the row's old value is clipped, so it cannot say whether the value stays.
+ */
+function rowText(r: RequestChange, gateway: string, currency: string | undefined, same: boolean): string {
   // The row of an object a request deletes beside what it changes of another (a Google update and a remove in one request).
   if (deletion(r)) return 'deleted';
   const leaf = r.field.split('.').at(-1) ?? r.field,
     money = changeRank(r.field) === 0 && typeof r.new !== 'object' && r.new !== null,
-    now = money ? readableAmount(gateway, leaf, r.new, currency) : undefined,
-    same = r.old !== undefined && String(r.old) === String(r.new);
+    now = money ? readableAmount(gateway, leaf, r.new, currency) : undefined;
   if (now) {
     const before = r.old === undefined || same ? undefined : readableAmount(gateway, leaf, r.old, currency);
     return (
@@ -358,6 +355,13 @@ export function reviewSummary(
   } catch {
     // A request whose entity the summary cannot name has no rows, and the line says what it always said: the head, the money and the statuses.
   }
+  // A row the request only restates (a whole-record update puts every field back). Judged on the whole values, never the clipped ones: a row's old
+  // value is cut at 80 characters, and a value that changes only past them (a 336-character dayparting) is a change (review S2-1, 2026-12-04).
+  const kept = (r: RequestChange) => {
+    if (deletion(r)) return false;
+    const old = r.id !== undefined && r.ids === undefined ? (valueIn(index.get(r.id), r.field) ?? r.old) : r.old;
+    return old !== undefined && String(old) === String(r.new);
+  };
   const byObject = new Map<string, RequestChange[]>();
   for (const r of rows) {
     const key = JSON.stringify([r.object, r.id ?? r.ids ?? null]);
@@ -380,7 +384,7 @@ export function reviewSummary(
   // settings it only puts back at their own value are one count, so the one real change is not buried.
   const everyone = [...byObject.values()].map(list => {
       const say = (rs: RequestChange[]) => [
-          ...new Set(rs.map(r => rowText(clipRow(r), plan.gateway, account.currency))),
+          ...new Set(rs.map(r => rowText(clipRow(r), plan.gateway, account.currency, kept(r)))),
         ],
         eligibleRows = list.filter(eligible),
         changed = eligibleRows.filter(r => !kept(r));

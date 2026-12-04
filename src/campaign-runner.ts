@@ -3912,6 +3912,17 @@ export class CampaignRunner {
     }
     return this.respond(input, run, undefined, {recipe: run.recipe});
   }
+  /** The whole state the step's review read, from the stored review of the same person; undefined when there is none to read. */
+  private storedState(actor: Actor, step: JsonObject): unknown {
+    const id = step.review?.review_id;
+    if (typeof id !== 'string') return undefined;
+    try {
+      const stored = this.store.document(actor.tenantId, 'write_review', id);
+      return stored.user_id === actor.userId && Array.isArray(stored.state) ? stored.state : undefined;
+    } catch {
+      return undefined;
+    }
+  }
   /**
    * get with a step_id and a topic (r25-field3-errors, AMCP-11): one part of the step (`topic`: its request, arguments, before state or
    * receipt, and for a write group its parts, each with its review id and its state now: the lead re-review N2) as canonical JSON text in
@@ -3922,6 +3933,7 @@ export class CampaignRunner {
    * query and cursor were its properties already.
    */
   private stepPart(actor: Actor, run: JsonObject, step: JsonObject, input: JsonObject): JsonObject {
+    // (r25-compact-prepare, review S3-2) The step's answer keeps a compact before_state; the topic returns the whole read the review stored.
     const part: string = input.topic;
     if (!(stepParts as readonly string[]).includes(part))
       bad(
@@ -3935,7 +3947,7 @@ export class CampaignRunner {
         : part === 'arguments'
           ? step.arguments
           : part === 'before_state'
-            ? step.review?.before_state
+            ? (this.storedState(actor, step) ?? step.review?.before_state)
             : part === 'parts'
               ? Array.isArray(step.review?.parts)
                 ? groupPartsView(step.review, id => writePartState(this.store, actor.tenantId, id))
