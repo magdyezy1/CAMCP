@@ -14,7 +14,9 @@ import {MirrorError} from '../dist/src/errors.js';
 import {saveSpendPolicy} from '../dist/src/spend-policy.js';
 import {WriteGroups} from '../dist/src/write-groups.js';
 import {parseBulkSet} from '../dist/src/bulk-edits.js';
-import {metaBulk, tiktokBulk} from '../dist/src/bulk-edit-tables.js';
+import {bulkTables} from './helpers/bulk-tables.mjs';
+const metaBulk = bulkTables.meta_native_action,
+  tiktokBulk = bulkTables.tiktok_native_action;
 
 const TIKTOK = 'tiktok_native_action',
   actor = {tenantId: 'bulk-edits', userId: 'operator', role: 'operator'},

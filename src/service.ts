@@ -97,7 +97,6 @@ import {
 import {attachedCandidates} from './attached-candidates.js';
 import {reviewedProviderJob} from './effect-class.js';
 import type {WriteOrigin} from './write-records.js';
-import {bulkTables} from './bulk-edit-registry.js';
 import {bulkShellArguments, expandBulkSet, inspectBulkSet, isBulkSet, parseBulkSet} from './bulk-edits.js';
 import {duringGroupPart} from './review-window.js';
 import {WorkspaceService, workspaceTool} from './workspace.js';
@@ -1349,7 +1348,7 @@ export class MirrorService {
    * group: one approval, one idempotency record, the group claim and lease, and a stop at the first failure.
    */
   private async bulkBuild(input: JsonObject, actor: Actor, groups: WriteGroups): Promise<unknown> {
-    const table = typeof input.gateway === 'string' ? bulkTables[input.gateway] : undefined;
+    const table = typeof input.gateway === 'string' ? providerHooks(input.gateway)?.writes?.bulk : undefined;
     if (!table)
       throw new MirrorError(
         'INVALID_ARGUMENT',

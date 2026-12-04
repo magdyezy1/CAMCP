@@ -28,6 +28,7 @@ import {fieldsObject} from './plain-update.js';
 import type {VendorRoute} from './delegated-native.js';
 import {redditAccountState, redditFundingInstrumentState} from './reddit-account-state.js';
 import {completeRedditArguments, resolveRedditAttached} from './reddit-attached.js';
+import {redditBulk} from './reddit-bulk-edits.js';
 
 /** The other names Reddit's tool arguments give its native parameters. */
 const redditAliases: Record<string, string[]> = {
@@ -307,6 +308,8 @@ export const redditHooks: ProviderHooks = Object.freeze({
   // Its review needs adsread and adsedit on the connection, before the family's scope check (src/write-review.ts).
   // Reddit creates with a POST and updates with a PATCH: every POST its review accepts creates (R2.5 S2-2).
   writes: Object.freeze({
+    // "Set field F to V on these entities" (src/bulk-edits.ts, r25-bulk-edits).
+    bulk: redditBulk,
     writeScopes: assertRedditWriteScopes,
     operation: createsOnPost,
     // An ad group or ad created ACTIVE under parents the review reads ACTIVE serves at once: it asks for the spend flag (r25-snap-shapes item 4).

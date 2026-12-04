@@ -21,7 +21,8 @@ import {tiktokAttributionWindowActions} from './tiktok-attribution-window.js';
 // The write-shape and state refusals keep the write stages' own helper (src/write-common.ts).
 import {fail} from './write-common.js';
 import {pausedParentChildStatuses} from './paused-parents.js';
-import {tiktokAdgroupConversion, tiktokConversionEligibility} from './tiktok-adgroup-conversions.js';import {
+import {tiktokAdgroupConversion, tiktokConversionEligibility} from './tiktok-adgroup-conversions.js';
+import {
   tiktokCtaPortfolioProjection,
   tiktokCtaPortfolioState,
   tiktokCtaReferences,
@@ -138,6 +139,7 @@ import {tiktokReportRoute} from './tiktok-report-jobs.js';
 import {tiktokAdPreviews} from './tiktok-ad-previews.js';
 import {tiktokRejectionIsNonApplied} from './tiktok-write-rejection.js';
 import {tiktokActivatesUnderServingParent, tiktokServingChildImpact} from './tiktok-serving-children.js';
+import {tiktokBulk} from './tiktok-bulk-edits.js';
 
 const obj = (v: unknown): JsonObject => (v && typeof v === 'object' && !Array.isArray(v) ? (v as JsonObject) : {});
 
@@ -868,6 +870,8 @@ export const tiktokHooks: ProviderHooks = Object.freeze({
   // own: r25-field-tiktok, #2), a custom conversion, a CTA portfolio and a manual ad identity are checked against the
   // state, in that order, after every read.
   writes: Object.freeze({
+    // "Set field F to V on these entities" (src/bulk-edits.ts, r25-bulk-edits).
+    bulk: tiktokBulk,
     // Its response contract for the one mutation (src/write-outcome.ts).
     confirms: tiktokConfirms,
     // A status update to DELETE deletes, though its route is an update (src/write-effects.ts).

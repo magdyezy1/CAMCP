@@ -31,6 +31,7 @@ import {nameCandidates, searchTerm} from './name-candidates.js';
 import {microsoftWireContract} from './microsoft-wire-contract.js';
 import {noPreviewRoute} from './ad-preview-kit.js';
 import {microsoftAccountState} from './microsoft-account-state.js';
+import {microsoftBulk} from './microsoft-bulk-edits.js';
 
 /**
  * Wave 4c (transport and catalog): Microsoft's part of the catalog registry (src/catalog.ts). Its tool and catalog are
@@ -242,6 +243,8 @@ export const microsoftHooks: ProviderHooks = Object.freeze({
   }),
   // Its review needs msads.manage, after the family's scope check (src/write-review.ts).
   writes: Object.freeze({
+    // "Set field F to V on these entities" (src/bulk-edits.ts, r25-bulk-edits).
+    bulk: microsoftBulk,
     writeGrant: microsoftWriteGrant,
     // The owner's spending policy: an ad group's CpcBid and a keyword's Bid set to null inherit the bid above them, they clear no cap.
     moneyFields: () => microsoftMoneyFields,

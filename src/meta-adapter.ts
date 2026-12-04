@@ -29,7 +29,8 @@ import {metaOwnedFor, metaOwnedMs} from './meta-ownership.js';
 import {metaCopiedIds} from './meta-copies.js';
 import {accountListCall, normalizeAccount} from './account-id.js';
 import {metaAdLibraryRead} from './meta-ad-library-contract.js';
-import {assertMetaLabelScope, metaLabelIdentities} from './meta-label-writes.js';import {
+import {assertMetaLabelScope, metaLabelIdentities} from './meta-label-writes.js';
+import {
   authorizeMetaCatalogRead,
   metaCatalogRefusal,
   metaCatalogRoute,
@@ -78,6 +79,7 @@ import type {Action} from './types.js';
 import {metaCatalogIngestion} from './meta-catalog-ingestion.js';
 import {metaAdPreviews} from './meta-ad-previews.js';
 import {metaInsightsRead, metaUsage} from './meta-usage.js';
+import {metaBulk} from './meta-bulk-edits.js';
 
 const obj = (v: unknown): JsonObject => (v && typeof v === 'object' && !Array.isArray(v) ? (v as JsonObject) : {});
 
@@ -591,6 +593,8 @@ export const metaHooks: ProviderHooks = Object.freeze({
   // creative's identity sources, which Meta's module reads itself through the review's access check; an ad set's audience
   // choice is checked after the review's paused-parent check.
   writes: Object.freeze({
+    // "Set field F to V on these entities" (src/bulk-edits.ts, r25-bulk-edits).
+    bulk: metaBulk,
     // Its response contract for the one mutation (src/write-outcome.ts).
     confirms: metaConfirms,
     // An account-edge creation reads the account and its parent, a node edit the node (src/meta-state-reads.ts), and the

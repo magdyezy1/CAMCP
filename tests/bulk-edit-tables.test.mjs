@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Registry} from '../dist/src/catalog.js';
-import {bulkTables} from '../dist/src/bulk-edit-registry.js';
+import {bulkTables} from './helpers/bulk-tables.mjs';
 import {expandBulkSet, parseBulkSet} from '../dist/src/bulk-edits.js';
 
 const registry = new Registry(),

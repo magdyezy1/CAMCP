@@ -75,6 +75,7 @@ import {
 } from './linkedin-media-resume.js';
 // Wave 4c round 6 (w4c-arc6-catalog).
 import {linkedinConditionalPrograms} from './linkedin-conditional-programs.js';
+import {linkedinBulk} from './linkedin-bulk-edits.js';
 
 const obj = (v: unknown): JsonObject => (v && typeof v === 'object' && !Array.isArray(v) ? (v as JsonObject) : {});
 /**
@@ -570,6 +571,8 @@ export const linkedinHooks: ProviderHooks = Object.freeze({
   }),
   // A create on an ad account reads the account (src/write-snapshots.ts).
   writes: Object.freeze({
+    // "Set field F to V on these entities" (src/bulk-edits.ts, r25-bulk-edits).
+    bulk: linkedinBulk,
     // Its response contract for the one mutation (src/write-outcome.ts).
     confirms: linkedinConfirms,
     // The summary names a POST to a collection a create and a POST to an entity an update, as Rest.li does.

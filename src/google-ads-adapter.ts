@@ -105,6 +105,7 @@ import {normalizeAccount} from './account-id.js';
 import {googleAdPreviews} from './google-ad-previews.js';
 import {resolveGoogleAttached} from './google-ads-attached.js';
 import {usageNotExposed} from './provider-usage.js';
+import {googleBulk} from './google-ads-bulk-edits.js';
 
 /** The first errorCode token of a Google Ads failure (GoogleAdsFailure details), else the RPC status. */
 function googleErrorCode(body: unknown): string | number | undefined {
@@ -1070,6 +1071,8 @@ export const googleAdsHooks: ProviderHooks = Object.freeze({
   // Its parts of the reviewed write lifecycle (src/write-review.ts): targeting and the paused parents of new entities are
   // checked against the state, in that order, before the review's paused-parent check.
   writes: Object.freeze({
+    // "Set field F to V on these entities" (src/bulk-edits.ts, r25-bulk-edits).
+    bulk: googleBulk,
     // Its response contract for the one mutation (src/write-outcome.ts).
     confirms: googleConfirms,
     // A long mutation's parts of 25 under one approval (src/write-groups.ts).

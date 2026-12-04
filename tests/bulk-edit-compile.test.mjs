@@ -6,7 +6,7 @@ import {Store} from '../dist/src/store.js';
 import {Registry} from '../dist/src/catalog.js';
 import {MirrorService} from '../dist/src/service.js';
 import {NativeTransport} from '../dist/src/transport.js';
-import {bulkTables} from '../dist/src/bulk-edit-registry.js';
+import {bulkTables} from './helpers/bulk-tables.mjs';
 
 const store = new Store(':memory:', Buffer.alloc(32, 12).toString('base64')),
   registry = new Registry(),

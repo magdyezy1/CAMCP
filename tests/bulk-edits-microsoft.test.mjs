@@ -1,4 +1,4 @@
-﻿// r25-bulk-edits through the real service on a synthetic Microsoft Advertising: ad groups of two campaigns, with no parent_id, are found by the scan
+// r25-bulk-edits through the real service on a synthetic Microsoft Advertising: ad groups of two campaigns, with no parent_id, are found by the scan
 // down from the account (ScopeGuard authorizes every scan read), become one part for each campaign, and are sent once, each under its own campaign.
 import test from 'node:test';
 import assert from 'node:assert/strict';
