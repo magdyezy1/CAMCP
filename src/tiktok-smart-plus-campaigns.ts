@@ -156,7 +156,10 @@ export function assertTiktokSmartPlusCampaign(plan: CompiledRequest, body: JsonO
       // app destination (WEB_AND_APP) is not built.
       if (
         body.objective_type === 'WEB_CONVERSIONS'
-          ? !(body.sales_destination === 'WEBSITE' || (body.sales_destination === 'APP' && body.catalog_enabled === true))
+          ? !(
+              body.sales_destination === 'WEBSITE' ||
+              (body.sales_destination === 'APP' && body.catalog_enabled === true)
+            )
           : body.sales_destination !== undefined
       )
         invalid(

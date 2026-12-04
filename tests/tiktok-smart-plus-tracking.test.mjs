@@ -1802,7 +1802,11 @@ test('catalog_creative_toggle that is no boolean is refused with its own field b
       const created = await f.prepare(lead({}, {catalog_creative_toggle: value}), {}, create);
       assertRefused(created, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
       // r25-smartplus-catalog: true is a catalog creative now (its creative_list is judged first); anything else is no boolean.
-      assert.equal(created.error.details.field, value === true ? 'creative_list' : 'ad_configuration.catalog_creative_toggle', label);
+      assert.equal(
+        created.error.details.field,
+        value === true ? 'creative_list' : 'ad_configuration.catalog_creative_toggle',
+        label,
+      );
     }
     assert.equal(f.requests.length, 0, 'every one was refused before any request');
     // False is TikTok's default: an edit that carries it, as a body copied from a read does, is prepared, sent and verified.

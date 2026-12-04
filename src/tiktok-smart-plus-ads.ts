@@ -196,7 +196,8 @@ export const tiktokSmartPlusAdKind = (p: CompiledRequest) =>
  */
 export function tiktokSmartPlusAdDefaults(path: string, body: unknown): void {
   // A catalog carousel is no upload: its dark_post_status is the catalog creatives' own (r25-smartplus-catalog).
-  if (path !== tiktokSmartPlusAdPath || !obj(body) || listKind(body.creative_list) !== 'push' || catalogCreative(body)) return;
+  if (path !== tiktokSmartPlusAdPath || !obj(body) || listKind(body.creative_list) !== 'push' || catalogCreative(body))
+    return;
   if (obj(body.ad_configuration) && body.ad_configuration.dark_post_status === undefined)
     body.ad_configuration = {...body.ad_configuration, dark_post_status: 'ON'};
 }
@@ -844,7 +845,9 @@ export function checkAdConfiguration(
   collect(found, () => {
     if (
       c.product_info_enabled !== undefined &&
-      !(creating ? ['UNSET', 'NON_CATALOG', 'CATALOG'] : ['UNSET', 'NON_CATALOG']).includes(c.product_info_enabled as string)
+      !(creating ? ['UNSET', 'NON_CATALOG', 'CATALOG'] : ['UNSET', 'NON_CATALOG']).includes(
+        c.product_info_enabled as string,
+      )
     )
       invalid(
         at + 'product_info_enabled',
@@ -1016,7 +1019,8 @@ export function tiktokSmartPlusAdReads(plan: CompiledRequest): Read[] {
   ];
   // The catalog's own creatives name their identity in ad_configuration (r25-smartplus-catalog); posts and uploads name theirs in each creative.
   if (catalogCreative(b)) reads.push(catalogIdentityRead(id, b.ad_configuration as JsonObject));
-  else reads.push(...sparkReads(id, b.creative_list as JsonObject[]), ...(assetReads(id, b.creative_list) as AssetRead[]));
+  else
+    reads.push(...sparkReads(id, b.creative_list as JsonObject[]), ...(assetReads(id, b.creative_list) as AssetRead[]));
   if (b.page_list !== undefined || multiInstantForm(b) !== undefined) reads.push(tiktokInstantFormRead(id));
   reads.push(...leadAdReads(id, b));
   // A direct message or phone call ad has a fixed call to action and no portfolio (r25-m4b-smartlead).
@@ -1288,7 +1292,9 @@ export function tiktokSmartPlusAdPrerequisites(plan: CompiledRequest, values: un
       .flatMap(d => (Array.isArray(d.list) ? d.list : []))
       .find(
         (r: JsonObject) =>
-          String(r?.campaign_id) === String(group.campaign_id) && r?.objective_type !== undefined && !Object.hasOwn(r, 'adgroup_id'),
+          String(r?.campaign_id) === String(group.campaign_id) &&
+          r?.objective_type !== undefined &&
+          !Object.hasOwn(r, 'adgroup_id'),
       ) as JsonObject | undefined,
     values,
     data,

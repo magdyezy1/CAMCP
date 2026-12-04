@@ -650,7 +650,10 @@ async function catalogHeld(
         page_size: 10,
       }),
     ),
-    row = env && obj(env.data) && Array.isArray(env.data.list) ? env.data.list.find(r => obj(r) && String(r.catalog_id) === id) : undefined;
+    row =
+      env && obj(env.data) && Array.isArray(env.data.list)
+        ? env.data.list.find(r => obj(r) && String(r.catalog_id) === id)
+        : undefined;
   return obj(row) ? row : undefined;
 }
 /**
@@ -734,9 +737,12 @@ async function fillCatalog(
     said.push(foundAutomatically('TikTok catalog', {id: only.id, proof: catalogGetRoute}));
     return;
   }
-  throw refusal(attachedMissing(lookup.state === 'read' && usable.length ? 'incomplete' : lookup.state, 'catalog', lacks), {
-    account_id: advertiser,
-  });
+  throw refusal(
+    attachedMissing(lookup.state === 'read' && usable.length ? 'incomplete' : lookup.state, 'catalog', lacks),
+    {
+      account_id: advertiser,
+    },
+  );
 }
 /**
  * The product set of a catalog ad that asks for PRODUCT_SET and names none (r25-smartplus-catalog): the product sets of the catalog of its ad group, read just
@@ -778,13 +784,19 @@ async function fillProductSet(
     rows = sets && obj(sets.data) && Array.isArray(sets.data.list) ? sets.data.list : undefined;
   if (!rows)
     throw refusal(
-      'TikTok’s list of product sets of catalog ' + catalog + ' could not be read just now (read ' + productSetGetRoute + '), so AMCP cannot find the product set. Try again, or send product_set_id yourself.',
+      'TikTok’s list of product sets of catalog ' +
+        catalog +
+        ' could not be read just now (read ' +
+        productSetGetRoute +
+        '), so AMCP cannot find the product set. Try again, or send product_set_id yourself.',
       {account_id: advertiser},
     );
   const total = obj(sets!.data) && obj(sets!.data.page_info) ? sets!.data.page_info.total_page : undefined;
   if (typeof total === 'number' && total > 1)
     throw refusal(
-      'Catalog ' + catalog + ' has more product sets than one read lists, so AMCP cannot choose one. Send product_set_id yourself.',
+      'Catalog ' +
+        catalog +
+        ' has more product sets than one read lists, so AMCP cannot choose one. Send product_set_id yourself.',
       {account_id: advertiser},
     );
   const found = rows.flatMap(r =>

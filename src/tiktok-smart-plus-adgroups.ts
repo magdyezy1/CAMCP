@@ -1025,7 +1025,11 @@ export function assertTiktokSmartPlusAdgroup(plan: CompiledRequest, body: JsonOb
     const spec = body.targeting_spec;
     if (!obj(spec)) invalid('targeting_spec', 'targeting_spec is required.');
     // The catalog of a catalog ad group (r25-smartplus-catalog): its shape, and the app targeting type of Sales to an app.
-    assertCatalogAdgroup(body, spec, invalid, {lead, minis: tiktokSmartPlusMinisAdgroup(body), app: tiktokSmartPlusAppAdgroup(body)});
+    assertCatalogAdgroup(body, spec, invalid, {
+      lead,
+      minis: tiktokSmartPlusMinisAdgroup(body),
+      app: tiktokSmartPlusAppAdgroup(body),
+    });
     // Growth Max (S3-1, Opus review of 48224faf): automatic targeting also lists gender and zipcode_ids for a Mini.
     const base =
       mode === 'MANUAL'
@@ -1036,7 +1040,8 @@ export function assertTiktokSmartPlusAdgroup(plan: CompiledRequest, body: JsonOb
             ? [...automatic, 'gender', 'zipcode_ids']
             : automatic;
     // Sales to an app names its app targeting type in the targeting (create-an-upgraded-smart-ad-group: "targeting_spec.app_targeting_type").
-    const allowed = tiktokSmartPlusAppAdgroup(body) && body.catalog_id !== undefined ? [...base, 'app_targeting_type'] : base;
+    const allowed =
+      tiktokSmartPlusAppAdgroup(body) && body.catalog_id !== undefined ? [...base, 'app_targeting_type'] : base;
     const ignored = Object.keys(spec).find(k => !allowed.includes(k));
     if (ignored)
       invalid(
