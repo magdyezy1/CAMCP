@@ -3,7 +3,7 @@ import type {TransportResult} from './transport.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {defineFamily, fail, stateReadOf} from './family-kit.js';
 import {tiktokAdvertiserInfoPath, tiktokAdvertiserQuery} from './tiktok-advertiser-state.js';
-import {violationSet} from './violation-set.js';
+import {impossibleRule, violationSet} from './violation-set.js';
 
 /**
  * TikTok audiences by rule, per API for Business v1.3 "Create an audience by rule", "Get audience details" and the
@@ -204,25 +204,38 @@ function ruleSet(set: unknown, type: Type, at: string): void {
 export function assertTiktokRuleAudience(p: CompiledRequest): void {
   if (!tiktokRuleAudienceKind(p)) return;
   const v = violationSet(auditCode);
+  const b = p.body;
+  // The account decides first and alone (it is another code, 403): a body for another advertiser is refused before any other rule is judged.
+  if (obj(b) && String(b.advertiser_id) !== p.accountId)
+    fail('ACCOUNT_SCOPE_MISMATCH', 'advertiser_id must be the selected advertiser.', {}, 403);
   v.rule('query', () => {
     if (Object.keys(p.query).length) invalid('Audience creation takes no query parameters.');
   });
-  const b = p.body;
-  v.rule('body', () => {
+  v.rule('request', () => {
     if (!obj(b)) invalid('Send the request as a JSON object.');
   });
   if (!obj(b)) return v.done();
-  // The account is another code, and a body for another advertiser is judged by nothing else.
-  if (String(b.advertiser_id) !== p.accountId)
-    fail('ACCOUNT_SCOPE_MISMATCH', 'advertiser_id must be the selected advertiser.', {}, 403);
   v.rule('identity_id', () => {
     if (['identity_id', 'identity_type', 'identity_authorized_bc_id'].some(k => b[k] !== undefined))
-      invalid('Organic and live engagement audiences (identity fields) are not available here.');
+      impossibleRule(
+        auditCode,
+        'identity_id',
+        'Organic and live engagement audiences (identity fields) are not available here.',
+        [
+          {
+            kind: 'not_qualified',
+            text: 'AMCP does not qualify audiences built on a TikTok identity; the API may allow them, and no AMCP route creates them.',
+          },
+        ],
+      );
   });
-  v.rule('body', () =>
+  v.rule('request', () =>
     only(
       b,
       [
+        'identity_id',
+        'identity_type',
+        'identity_authorized_bc_id',
         'advertiser_id',
         'custom_audience_name',
         'audience_type',
@@ -235,10 +248,19 @@ export function assertTiktokRuleAudience(p: CompiledRequest): void {
     ),
   );
   const typed = v.rule('audience_type', () => {
-    if (!Object.hasOwn(values, String(b.audience_type)))
-      invalid(
-        'audience_type is PIXEL, ENGAGEMENT or LEAD_GENERATION; app, shop, business account, offline and organic or live engagement audiences are not available here.',
-      );
+    if (!Object.hasOwn(values, String(b.audience_type))) {
+      const message =
+        'audience_type is PIXEL, ENGAGEMENT or LEAD_GENERATION; app, shop, business account, offline and organic or live engagement audiences are not available here.';
+      // A named type of another kind is not a typo: no argument makes it qualified.
+      if (/APP|SHOP|BUSINESS|OFFLINE|IDENTITY|ORGANIC|LIVE/.test(String(b.audience_type).toUpperCase()))
+        impossibleRule(auditCode, 'audience_type', message, [
+          {
+            kind: 'not_qualified',
+            text: 'AMCP qualifies website, ad engagement and lead generation audiences by rule only.',
+          },
+        ]);
+      invalid(message);
+    }
   });
   v.rule('custom_audience_name', () => {
     const n = b.custom_audience_name;
@@ -421,13 +443,13 @@ export function tiktokRuleAudiencePrerequisites(p: CompiledRequest, states: unkn
   const v = violationSet('STATE_NOT_FOUND');
   if (missingPixels.length)
     v.found.push({
-      field: 'pixels',
+      field: 'rule_spec',
       message: 'Not a pixel of the selected advertiser: ' + missingPixels.join(', ') + '.',
       extra: {ids: missingPixels},
     });
   if (missingGroups.length)
     v.found.push({
-      field: 'adgroups',
+      field: 'rule_spec',
       message: 'Not an ad group of the selected advertiser: ' + missingGroups.join(', ') + '.',
       extra: {ids: missingGroups},
     });

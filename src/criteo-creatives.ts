@@ -175,7 +175,8 @@ export function assertCriteoCreative(p: CompiledRequest): void {
       set.rule(at, () => checkValue(v, at));
     });
     set.rule('templateVariableValues', () => {
-      const ids = (list as unknown[]).map(v => (v as JsonObject)?.id);
+      // Over the ids of entries that are objects with an id: an entry already refused above is not counted twice.
+      const ids = (list as unknown[]).flatMap(v => (object(v) && typeof v.id === 'string' ? [v.id] : []));
       if (new Set(ids).size !== ids.length) invalid('Each template variable takes one value.');
     });
   }

@@ -4,7 +4,7 @@ import type {TransportResult} from './transport.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {metaPrefix, metaRoute} from './meta-version.js';
 import {defineFamily, fail, stateReadOf} from './family-kit.js';
-import {violationSet} from './violation-set.js';
+import {impossibleRule, violationSet} from './violation-set.js';
 
 /**
  * Creating custom conversions in a Meta ad account, Marketing API v25.0 ("Ad Account Customconversions" reference,
@@ -110,13 +110,21 @@ export function assertMetaConversion(p: CompiledRequest): void {
           'action_source_type',
         ].includes(k),
     );
-    if (extra.length)
-      invalid(
+    if (extra.length) {
+      const message =
         (extra.includes('advanced_rule') ? 'Advanced multi-source rules are outside this contract. ' : '') +
-          'Unqualified fields: ' +
-          extra.join(', ') +
-          '.',
-      );
+        'Unqualified fields: ' +
+        extra.join(', ') +
+        '.';
+      if (extra.includes('advanced_rule'))
+        impossibleRule('INVALID_META_CUSTOM_CONVERSION', 'advanced_rule', message, [
+          {
+            kind: 'not_qualified',
+            text: 'AMCP qualifies the single-pixel rule of a custom conversion only; an advanced multi-source rule has no route of AMCP.',
+          },
+        ]);
+      invalid(message);
+    }
   });
   set.rule('name', () => {
     if (

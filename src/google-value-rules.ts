@@ -1,6 +1,6 @@
 import {MirrorError} from './errors.js';
 import type {JsonObject} from './types.js';
-import {violationSet} from './violation-set.js';
+import {impossibleRule, violationSet} from './violation-set.js';
 
 /**
  * Google Ads conversion value rules and rule sets, per the v23 "Conversion value rules" guide, the ConversionValueRule
@@ -93,7 +93,17 @@ export function assertGoogleValueRuleRecord(kind: string, r: JsonObject, creatin
       keys(r.action, ['operation', 'value'], 'action');
       const value = r.action.value;
       if (r.action.operation === 'SET')
-        invalid('SET actions are allowlist-only or limited to store-visit sets; use ADD or MULTIPLY.');
+        impossibleRule(
+          'INVALID_GOOGLE_VALUE_RULE',
+          'action',
+          'SET actions are allowlist-only or limited to store-visit sets; use ADD or MULTIPLY.',
+          [
+            {
+              kind: 'not_qualified',
+              text: 'Google offers SET actions to allowlisted accounts and store-visit sets only, and AMCP does not qualify them; ADD or MULTIPLY are the qualified operations.',
+            },
+          ],
+        );
       if (r.action.operation === 'ADD' && !(typeof value === 'number' && value > 0 && Number.isFinite(value)))
         invalid('An ADD action adds a positive value.');
       if (r.action.operation === 'MULTIPLY' && !(typeof value === 'number' && value >= 0.5 && value <= 10))

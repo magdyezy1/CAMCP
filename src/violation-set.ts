@@ -79,17 +79,40 @@ export function collectViolations(code: string, found: Violation[], rule: () => 
     return true;
   } catch (e) {
     if (!(e instanceof MirrorError) || e.code !== code) throw e;
+    // A refusal with its own status or a localized sentence is not one more rule of a 400 list: it stands, so it never loses either (S3-3).
+    if (e.status !== 400 || e.localization) throw e;
     const nested = e.details.violations;
     if (Array.isArray(nested)) {
-      for (const v of nested as Violation[]) found.push(v);
+      for (const v of nested as Violation[]) {
+        const {field: f, message, kind, alternatives, ...extra} = v as Violation & JsonObject;
+        found.push({
+          field: f,
+          message,
+          ...(kind ? {kind} : {}),
+          ...(alternatives ? {alternatives} : {}),
+          ...(Object.keys(extra).length ? {extra: extra as JsonObject} : {}),
+        });
+      }
       return false;
     }
+    // Every other key of the refusal (a next_call, the IDs it named, the allowed values) stays on its entry.
+    const {
+      field: own,
+      kind,
+      alternatives,
+      violations: _l,
+      violations_count: _c,
+      impossible_count: _i,
+      violations_omitted: _o,
+      ...rest
+    } = e.details;
     found.push({
       // `field` names the rule when the family's own refusal carries none (r25-violations-sweep: a refusal never loses its field).
-      field: String(e.details.field ?? field ?? 'request'),
+      field: String(own ?? field ?? 'request'),
       message: e.message,
-      ...(e.details.kind === 'impossible' || e.details.kind === 'fixable' ? {kind: e.details.kind} : {}),
-      ...(Array.isArray(e.details.alternatives) ? {alternatives: e.details.alternatives as Alternative[]} : {}),
+      ...(kind === 'impossible' || kind === 'fixable' ? {kind} : {}),
+      ...(Array.isArray(alternatives) ? {alternatives: alternatives as Alternative[]} : {}),
+      ...(Object.keys(rest).length ? {extra: rest as JsonObject} : {}),
     });
     return false;
   }

@@ -3,7 +3,7 @@ import type {TransportResult} from './transport.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {assertDV360WriteScope} from './dv360-scope.js';
 import {defineFamily, fail, stateReadOf} from './family-kit.js';
-import {violationSet} from './violation-set.js';
+import {impossibleRule, violationSet} from './violation-set.js';
 
 /**
  * Bulk status and EU political advertising updates of DV360 line items, per the pinned Display & Video 360 API v4 Discovery
@@ -96,10 +96,18 @@ export function assertDV360LineItemBulk(p: CompiledRequest): void {
   if (target) {
     const v = t as JsonObject;
     set.rule('targetLineItem.entityStatus', () => {
-      if (v.entityStatus !== undefined && !statuses.includes(v.entityStatus))
-        invalid(
-          'entityStatus is ENTITY_STATUS_ACTIVE, ENTITY_STATUS_PAUSED or ENTITY_STATUS_ARCHIVED; a line item cannot return to draft.',
-        );
+      if (v.entityStatus !== undefined && !statuses.includes(v.entityStatus)) {
+        const message =
+          'entityStatus is ENTITY_STATUS_ACTIVE, ENTITY_STATUS_PAUSED or ENTITY_STATUS_ARCHIVED; a line item cannot return to draft.';
+        if (v.entityStatus === 'ENTITY_STATUS_DRAFT')
+          impossibleRule('INVALID_DV360_LINE_ITEM_BULK', 'targetLineItem.entityStatus', message, [
+            {
+              kind: 'api_limit',
+              text: 'API limit: a Display & Video 360 line item cannot return to draft once it has left it.',
+            },
+          ]);
+        invalid(message);
+      }
     });
     set.rule('targetLineItem.containsEuPoliticalAds', () => {
       if (v.containsEuPoliticalAds !== undefined && !euValues.includes(v.containsEuPoliticalAds))
@@ -194,12 +202,23 @@ export function dv360LineItemBulkPrerequisites(p: CompiledRequest, states: unkno
     const li = obj(s.lineItems[id]);
     set.rule('lineItemIds', () => {
       if (youtube.test(String(li.lineItemType)))
-        invalid(
+        impossibleRule(
+          'INVALID_DV360_LINE_ITEM_BULK',
+          'lineItemIds',
           'Line item ' +
             id +
             ' is ' +
             li.lineItemType +
             '; YouTube & Partners line items cannot be updated through the API.',
+          [
+            {
+              kind: 'api_limit',
+              text:
+                'API limit: the Display & Video 360 API does not update YouTube & Partners line items; leave line item ' +
+                id +
+                ' out of the request.',
+            },
+          ],
         );
       if (li.entityStatus === 'ENTITY_STATUS_ARCHIVED' && t.entityStatus !== 'ENTITY_STATUS_ARCHIVED')
         invalid('Line item ' + id + ' is archived.');

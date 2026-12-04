@@ -3,7 +3,7 @@ import type {ReviewedFamily} from './reviewed-family.js';
 import {MirrorError} from './errors.js';
 import {defineFamily, familyStateErrors, readOf, type StateFlaggedRefusal} from './family-kit.js';
 import {stable} from './security.js';
-import {violationSet} from './violation-set.js';
+import {impossibleRule, violationSet} from './violation-set.js';
 import {changedComparableFields, isReviewVolatile} from './review-state-core.js';
 import {snapchatReviewVolatile} from './snapchat-review-volatile.js';
 import {
@@ -257,7 +257,7 @@ export function assertSnapUpdate(p: CompiledRequest) {
   if (p.method === 'PATCH') {
     if (!Array.isArray(p.body) || !p.body.length || p.body.length > 25) fail('Use 1–25 native JSON Patch operations.');
     for (const [i, op] of (p.body as JsonObject[]).entries())
-      set.rule('/' + i, () => {
+      set.rule('body[' + i + ']', () => {
         if (
           !object(op) ||
           Object.keys(op).some(x => !['op', 'path', 'value'].includes(x)) ||
@@ -278,7 +278,22 @@ export function assertSnapUpdate(p: CompiledRequest) {
           !fields(k).includes(field) ||
           (op.op !== 'test' && (!mutable(k).includes(field) || preserved.includes(field)))
         )
-          fail('This field is immutable or needs a separate identity/targeting contract. Preserve its current value.');
+          impossibleRule(
+            'INVALID_SNAPCHAT_UPDATE',
+            'body[' + i + ']',
+            'This field is immutable or needs a separate identity/targeting contract. Preserve its current value.',
+            [
+              {
+                kind: 'api_limit',
+                text:
+                  'API limit: ' +
+                  field +
+                  ' cannot be changed on an existing ' +
+                  (k.collection === 'ads' ? 'ad' : 'ad squad') +
+                  ' through this edit; leave the operation out, or create a new one.',
+              },
+            ],
+          );
         // Native JSON Patch tests compare wire values. Do not compare their raw
         // timestamps or tracking objects with AMCP's semantic projections.
         if (

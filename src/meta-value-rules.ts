@@ -119,7 +119,7 @@ function criterion(c: unknown, at: string, updating: boolean): void {
   )
     return set.done();
   const k = c as JsonObject,
-    spec = criteria[k.criteria_type];
+    spec = Object.hasOwn(criteria, k.criteria_type) ? criteria[k.criteria_type] : undefined;
   set.rule(at + '.criteria_type', () => {
     if (!spec) invalid(at + '.criteria_type must be one of ' + Object.keys(criteria).join(', ') + '.');
   });

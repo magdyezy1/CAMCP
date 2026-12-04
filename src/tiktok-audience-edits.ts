@@ -2,7 +2,7 @@ import type {CompiledRequest, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {defineFamily, fail, stateReadOf} from './family-kit.js';
-import {violationSet} from './violation-set.js';
+import {impossibleRule, violationSet} from './violation-set.js';
 
 /**
  * TikTok custom audience edits, per API for Business v1.3 "Update an audience", "Delete audiences", "Apply audiences to
@@ -65,24 +65,43 @@ export function assertTiktokAudienceEdit(p: CompiledRequest): void {
   if (!route) return;
   // Every independent rule of the edit is judged and the edit is refused once with all of them (r25-violations-sweep).
   const set = violationSet('INVALID_TIKTOK_AUDIENCE_EDIT');
+  const b = p.body;
+  // The account decides first and alone (another code, 403), before any other rule is judged.
+  if (obj(b) && String(b.advertiser_id) !== p.accountId)
+    fail('ACCOUNT_SCOPE_MISMATCH', 'advertiser_id must be the selected advertiser.', {}, 403);
   set.rule('query', () => {
     if (Object.keys(p.query).length) invalid('Audience edits take no query parameters.');
   });
-  const b = p.body;
   if (!obj(b)) {
-    set.rule('body', () => invalid('Send the request as a JSON object.'));
+    set.rule('request', () => invalid('Send the request as a JSON object.'));
     return set.done();
   }
-  if (String(b.advertiser_id) !== p.accountId)
-    fail('ACCOUNT_SCOPE_MISMATCH', 'advertiser_id must be the selected advertiser.', {}, 403);
   if (route === 'update') {
     set.rule('file_paths', () => {
       if (b.file_paths !== undefined || b.action !== undefined)
-        invalid('Customer file changes (file_paths, action) upload customer data and are not available here.');
+        impossibleRule(
+          'INVALID_TIKTOK_AUDIENCE_EDIT',
+          b.file_paths !== undefined ? 'file_paths' : 'action',
+          'Customer file changes (file_paths, action) upload customer data and are not available here.',
+          [
+            {
+              kind: 'not_qualified',
+              text: 'AMCP does not upload customer files to an audience; no route of AMCP changes an audience by file.',
+            },
+          ],
+        );
     });
     set.rule('body', () => {
       const extra = Object.keys(b).filter(
-        k => !['advertiser_id', 'custom_audience_id', 'custom_audience_name', 'audience_sub_type'].includes(k),
+        k =>
+          ![
+            'advertiser_id',
+            'custom_audience_id',
+            'custom_audience_name',
+            'audience_sub_type',
+            'file_paths',
+            'action',
+          ].includes(k),
       );
       if (extra.length)
         invalid(
