@@ -8,6 +8,7 @@ import {MirrorError} from '../dist/src/errors.js';
 import {readNames, suggestName, nameCheckOf, nameRefusal} from '../dist/src/name-uniqueness.js';
 import {googleNameLookup} from '../dist/src/google-name-lookup.js';
 import {microsoftNameLookup} from '../dist/src/microsoft-name-lookup.js';
+import {gtmNameLookup, gtmNameRefuses} from '../dist/src/gtm-name-lookup.js';
 import {tiktokNameLookup, tiktokRenameRefuses} from '../dist/src/tiktok-name-lookup.js';
 import {advertiserWorld, answer} from './helpers/tiktok-advertiser-noise.mjs';
 import {standardCreates} from './helpers/tiktok-standard-creates.mjs';
@@ -260,6 +261,50 @@ test('Microsoft: an ad group clashes with a same-named ad group of its own campa
     ]).holders.length,
     0,
   );
+});
+
+// ---- Tag Manager (advisory: the API pages are silent, the interface's rule is proved live)
+const gtmPlan = (path, method, body) => ({gateway: 'gtm_native_action', method, path, accountId: '1', body, headers: {}, query: {}});
+const w = 'accounts/1/containers/2/workspaces/3';
+test('Tag Manager: an added or renamed tag, trigger or variable whose name another of the kind holds is named, as a warning lookup', () => {
+  assert.equal(gtmNameRefuses, false);
+  const lookup = gtmNameLookup(
+    gtmPlan('/tagmanager/v2/' + w + '/bulk_update', 'POST', {
+      changes: [
+        {tag: {tagId: 'new_1', name: 'Pixel'}, changeStatus: 'added'},
+        {trigger: {triggerId: '9', name: 'All Pages'}, changeStatus: 'updated'},
+        {variable: {variableId: '5', name: 'Gone'}, changeStatus: 'deleted'},
+      ],
+    }),
+  );
+  assert.equal(lookup.advisory, true);
+  assert.deepEqual(
+    lookup.reads.map(r => r.path),
+    ['/tagmanager/v2/' + w + '/tags', '/tagmanager/v2/' + w + '/triggers'],
+  );
+  const {holders, whole} = lookup.held([
+    {data: {tag: [{tagId: '1', name: 'Pixel'}, {tagId: '2', name: 'Other'}]}},
+    {data: {trigger: [{triggerId: '9', name: 'All Pages'}, {triggerId: '10', name: 'All Pages'}]}},
+  ]);
+  assert.deepEqual(
+    holders.map(h => [h.kind, h.id]),
+    [
+      ['tag', '1'],
+      ['trigger', '10'],
+    ],
+  );
+  assert.equal(whole, true);
+});
+
+test('Tag Manager: a page that names a next page is followed, and one left unread makes the list not whole; a plain create and update are read too', () => {
+  const lookup = gtmNameLookup(gtmPlan('/tagmanager/v2/' + w + '/variables', 'POST', {name: 'Var'}));
+  const first = {data: {variable: [], nextPageToken: 't2'}};
+  const next = lookup.more([first]);
+  assert.equal(next[0].query.pageToken, 't2');
+  assert.equal(lookup.held([first]).whole, false);
+  assert.equal(lookup.held([first, {data: {variable: [{variableId: '3', name: 'Var'}]}}]).whole, true);
+  assert.equal(gtmNameLookup(gtmPlan('/tagmanager/v2/' + w + '/variables/3', 'PUT', {name: 'Var'})).reads.length, 1);
+  assert.equal(gtmNameLookup(gtmPlan('/tagmanager/v2/' + w + '/variables/3', 'POST', {name: 'Var'})), undefined);
 });
 
 // ---- TikTok, through the review lifecycle (src/write-review.ts)

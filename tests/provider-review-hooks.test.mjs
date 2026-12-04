@@ -200,7 +200,16 @@ test('each provider declares exactly the review hooks of the parts the review na
     reddit_native_action: ['activatesUnderServingParent', 'impact', 'operation', 'writeScopes'],
     ga4_native_action: ['operation', 'verificationPhase', 'writePermission'],
     // r25-update-shapes: `impact` shows each field a whole-record PUT restated from the read (src/gtm-adapter.ts).
-    gtm_native_action: ['concurrency', 'impact', 'operation', 'outcomeData', 'publishesLive', 'writePermission'],
+    // r25-name-uniqueness (lead 2026-12-04): 'nameLookup', a warning only (src/gtm-name-lookup.ts).
+    gtm_native_action: [
+      'concurrency',
+      'impact',
+      'nameLookup',
+      'operation',
+      'outcomeData',
+      'publishesLive',
+      'writePermission',
+    ],
     google_search_console_native_action: ['operation', 'publishesLive', 'writePermission'],
   });
   for (const hooks of registeredProviderHooks)
