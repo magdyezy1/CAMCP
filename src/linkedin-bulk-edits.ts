@@ -52,4 +52,5 @@ export const linkedinBulk: BulkTable = withAccountKeys(Object.freeze({
       payload: {patch: {$set: {[f]: value}}},
     }),
   },
-}), ['ad_account_id', 'account', 'sponsoredAccount']);
+// Only the path parameter, which holds the plain number. `account` and `sponsoredAccount` carry the URN, which no shared helper strips from an account_id.
+}), ['ad_account_id']);

@@ -139,7 +139,7 @@ export function parseBulkSet(input: JsonObject, table: BulkTable): BulkCall {
   let accountKey = args.account_id;
   for (const key of accountAliases) {
     if (args[key] === undefined) continue;
-    // The same account written two ways (Meta act_123 and 123, Google with dashes, a LinkedIn URN) is not a conflict.
+    // The same account written two ways (Meta act_123 and 123, Google with dashes) is not a conflict.
     if (
       accountKey !== undefined &&
       normalizeAccount(String(input.gateway), args[key]) !== normalizeAccount(String(input.gateway), accountKey)
