@@ -407,11 +407,7 @@ test('only documented paused website conversion ad groups are accepted, before a
         name + ': ' + JSON.stringify(r.error ?? r.data).slice(0, 300),
       );
     }
-    // r25-smartplus-app-rest: a half-typed attribution window is looked up in TikTok's own list (reads only, GET) before the shape rule speaks; no write is sent.
-    assert.deepEqual(
-      f.requests.filter(r => !r.startsWith('GET ')),
-      [],
-    );
+    assert.equal(f.requests.length, 0);
   } finally {
     f.store.close();
   }

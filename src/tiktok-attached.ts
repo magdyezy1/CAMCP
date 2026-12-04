@@ -4,7 +4,6 @@ import {stateReadOf} from './family-kit.js';
 import type {RecipeAttachedInput, ResolveStage} from './provider-adapter.js';
 import type {CompiledRequest, JsonObject} from './types.js';
 import {providerFailure} from './tiktok-catalog-regions.js';
-import {tiktokAttributionWindowPath, tiktokValidWindows} from './tiktok-attribution-window.js';
 import {tiktokPreviewRoute, validateTiktokPreviewRead} from './tiktok-preview-reads.js';
 
 /**
@@ -517,86 +516,11 @@ async function onlyApp(
     );
   return String(apps[0]!.app_id);
 }
-const windowKeys = ['click_attribution_window', 'view_attribution_window', 'engaged_view_attribution_window'];
-/**
- * The attribution windows of an app or website conversion ad group, from TikTok's own list for its settings (r25-smartplus-app-rest; slug
- * get-available-attribution-windows-and-event-count-by-different-settings, read 2026-12-04). Nothing typed: TikTok's defaults apply and nothing is filled.
- * Some typed: the combinations that keep what was typed narrow the list; one left fills the missing windows, several are a choice of the next missing
- * field, none is refused with the typed values and the list. A full combination is the caller's and is never touched.
+/*
+ * Attribution windows are not filled (lead, 2026-12-04): a click window without a view window is a shape error ("set together") and a shape error is refused
+ * before any request, so no read may precede it; with nothing typed TikTok's own defaults apply. The read of TikTok's list is the catalog action
+ * `tiktok_attribution_window_get` (src/tiktok-attribution-window.ts), for the caller to ask.
  */
-async function fillWindows(
-  plan: CompiledRequest,
-  stage: ResolveStage,
-  advertiser: string,
-  b: JsonObject,
-  next: JsonObject,
-  said: string[],
-): Promise<void> {
-  const typed = windowKeys.filter(k => given(b[k]) !== undefined);
-  if (!typed.length || (given(b.click_attribution_window) && given(b.view_attribution_window))) return;
-  const app = b.promotion_type === 'APP_ANDROID' || b.promotion_type === 'APP_IOS';
-  // The campaign row names the app promotion type; the app row says whether self-attribution applies.
-  const campaigns = await answer(
-    stage,
-    listRead(plan, advertiser, 'tiktok_smart_plus_campaign_get', '/v1.3/smart_plus/campaign/get/', {
-      filtering: {campaign_ids: [b.campaign_id]},
-      page_size: 100,
-    }),
-  );
-  const campaign =
-    campaigns && obj(campaigns.data) && Array.isArray(campaigns.data.list) ? campaigns.data.list[0] : undefined;
-  if (!obj(campaign)) return;
-  let self: boolean | undefined;
-  if (app) {
-    const row = (await appRows(plan, stage, advertiser)).find(
-      a => String(a.app_id) === String(next.app_id ?? b.app_id),
-    );
-    self = row && typeof row.self_attribution_enabled === 'boolean' ? row.self_attribution_enabled : undefined;
-  }
-  const env = await answer(
-    stage,
-    listRead(plan, advertiser, 'tiktok_attribution_window_get', tiktokAttributionWindowPath, {
-      objective_type: campaign.objective_type,
-      ...(typeof campaign.app_promotion_type === 'string' ? {app_promotion_type: campaign.app_promotion_type} : {}),
-      ...(typeof campaign.campaign_type === 'string' ? {campaign_type: campaign.campaign_type} : {}),
-      promotion_type: b.promotion_type,
-      optimization_goal: b.optimization_goal,
-      ...(given(b.optimization_event) ? {optimization_event: b.optimization_event} : {}),
-      ...(app && given(next.app_id ?? b.app_id) ? {app_id: next.app_id ?? b.app_id} : {}),
-      ...(self !== undefined ? {self_attribution_enabled: self} : {}),
-    }),
-  );
-  const valid = tiktokValidWindows(env?.data).filter(w => typed.every(k => (w as unknown as JsonObject)[k] === b[k]));
-  // A list that could not be read is no proof: nothing is filled and the shape rules speak (a window pair is set together).
-  if (!env) return;
-  if (!valid.length)
-    throw refusal(
-      'TikTok lists no attribution window combination that keeps ' +
-        typed.map(k => k + ' ' + String(b[k])).join(' and ') +
-        ' for this ad group (read ' +
-        tiktokAttributionWindowPath +
-        '). Name a click and a view window that the read lists.',
-      {account_id: advertiser},
-    );
-  const missing = windowKeys.filter(
-    k => given(b[k]) === undefined && valid.some(w => (w as unknown as JsonObject)[k] !== undefined),
-  );
-  const field = missing.find(k => new Set(valid.map(w => (w as unknown as JsonObject)[k])).size > 1);
-  if (field)
-    throw choiceRefusal(
-      {code: 'TIKTOK_ATTRIBUTION_WINDOW_CHOICE_REQUIRED', label: 'TikTok attribution window', field},
-      [...new Set(valid.map(w => String((w as unknown as JsonObject)[field])))].map(id => ({id})),
-      id => stage.callWith('payload.' + field, id),
-    );
-  if (!missing.length) return;
-  for (const k of missing) next[k] = String((valid[0] as unknown as JsonObject)[k]);
-  said.push(
-    foundAutomatically('Attribution windows ' + missing.map(k => k + ' ' + String(next[k])).join(', '), {
-      id: missing.join(', '),
-      proof: tiktokAttributionWindowPath,
-    }),
-  );
-}
 async function fillApp(
   plan: CompiledRequest,
   stage: ResolveStage,
@@ -620,8 +544,7 @@ async function fillApp(
     if (b.promotion_type === 'MINI_APP' || b.promotion_type === 'MINI_GAME') {
       // The TikTok Mini of a Growth Max ad group (create-an-upgraded-smart-ad-group: minis_id "Required when promotion_type is MINI_APP or MINI_GAME";
       // the guides: select a Mini with minis_status ACTIVE and minis_type MINI_GAME, or MINI_SERIES for MINI_APP, from /minis/get/). The answer's row
-      // shape is read as `minis_id`, `minis_name`, `minis_status`, `minis_type` in `data.list`, `data.minis` or `data.minis_list`, UNVERIFIED like this
-      // file's other answers: a row that is not so is not a candidate.
+      // shape is UNVERIFIED (its page could not be fetched): rows are looked for in `data.list`, `data.minis` or `data.minis_list`, and only `minis_id` is read.
       if (given(b.minis_id) === undefined) {
         const type = b.promotion_type === 'MINI_GAME' ? 'MINI_GAME' : 'MINI_SERIES',
           env = await answer(stage, listRead(plan, advertiser, 'tiktok_minis_get', minisRoute, {page_size: 100})),
@@ -636,44 +559,40 @@ async function fillApp(
               '), so AMCP cannot find the Mini. Try again.',
             {account_id: advertiser},
           );
-        const minis = rows.filter(
-          (r): r is JsonObject =>
-            obj(r) && asId(r.minis_id, numericId) !== undefined && r.minis_status === 'ACTIVE' && r.minis_type === type,
-        );
-        if (minis.length > 1)
-          throw choiceRefusal(
-            {code: 'TIKTOK_MINIS_CHOICE_REQUIRED', label: 'TikTok Mini', plural: 'TikTok Minis', field: 'minis_id'},
-            minis.map(m => ({
-              id: String(m.minis_id),
-              ...(typeof m.minis_name === 'string' && m.minis_name.trim()
-                ? {name: m.minis_name.trim().slice(0, 100)}
-                : {}),
-            })),
-            id => stage.callWith('payload.minis_id', id),
-          );
-        if (!minis.length)
+        // Fails closed (lead, 2026-12-04): the page of /minis/get/ could not be fetched, so only `minis_id`, the field the ad group page documents, is read
+        // from a row. Whether a Mini is active and of the right type is not proved by any row shape AMCP has seen, so nothing is filled, not even a
+        // single Mini: the caller is asked to choose one (the guides: ACTIVE, and MINI_GAME or MINI_SERIES for this promotion_type).
+        const ids = [
+          ...new Set(rows.flatMap(r => (obj(r) && asId(r.minis_id, numericId) ? [String(r.minis_id)] : []))),
+        ];
+        if (!ids.length)
           throw refusal(
-            'TikTok lists no active ' +
-              type +
-              ' TikTok Mini for this advertiser (read ' +
+            'AMCP could not find a TikTok Mini in TikTok’s list for this advertiser (read ' +
               minisRoute +
-              '). Publish the Mini in TikTok, then try again; or send minis_id yourself.',
+              '). Send minis_id yourself: an active ' +
+              type +
+              ' TikTok Mini of this advertiser.',
             {account_id: advertiser},
           );
-        next.minis_id = String(minis[0]!.minis_id);
-        said.push(foundAutomatically('TikTok Mini', {id: next.minis_id as string, proof: minisRoute}));
-        found.minis = {id: next.minis_id};
+        const choice = choiceRefusal(
+          {code: 'TIKTOK_MINIS_CHOICE_REQUIRED', label: 'TikTok Mini', plural: 'TikTok Minis', field: 'minis_id'},
+          ids.map(id => ({id})),
+          id => stage.callWith('payload.minis_id', id),
+        );
+        throw new MirrorError(
+          choice.code,
+          'AMCP does not choose a TikTok Mini: its list does not prove here which one is active and of the type ' +
+            type +
+            '. Send minis_id, one of details.candidates (each has the call that sends it); the guides ask for a Mini whose minis_status is ACTIVE and minis_type is ' +
+            type +
+            '.',
+          choice.details,
+          400,
+        );
       }
-      await fillWindows(plan, stage, advertiser, b, next, said);
       if (!said.length) return undefined;
       complete(plan, advertiser, {body: next});
       return {...found, advertiser_id: advertiser, message: said.join(' ')};
-    }
-    if (b.promotion_type === 'WEBSITE' && ['CONVERT', 'VALUE'].includes(b.optimization_goal)) {
-      await fillWindows(plan, stage, advertiser, b, next, said);
-      if (!said.length) return undefined;
-      complete(plan, advertiser, {body: next});
-      return {advertiser_id: advertiser, message: said.join(' ')};
     }
     if (b.promotion_type !== 'APP_ANDROID' && b.promotion_type !== 'APP_IOS') return undefined;
     // A body whose goal is no app goal is refused by its own shape rules; the app list is not read for it.
@@ -766,7 +685,6 @@ async function fillApp(
         }
       }
     }
-    await fillWindows(plan, stage, advertiser, b, next, said);
   } else return undefined;
   if (!said.length) return undefined;
   complete(plan, advertiser, {body: next});

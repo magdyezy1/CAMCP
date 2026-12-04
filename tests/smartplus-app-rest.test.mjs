@@ -177,7 +177,7 @@ test('iOS 14 campaign fill: the one iOS app is filled, several are a choice, non
 });
 
 const minisBody = extra => ({campaign_id: '55', promotion_type: 'MINI_GAME', optimization_goal: 'VALUE', ...extra});
-test('MINIS ad group fill: the one active Mini of the right type is filled, several are a choice, none is said, a typed Mini is untouched', async () => {
+test('MINIS ad group: the Mini is never guessed (fails closed on an unverified row shape), a typed Mini is untouched', async () => {
   const run = async (minis, body) => {
     const p = createPlan('/v1.3/smart_plus/adgroup/create/', body);
     return {p, said: await resolveTiktokAttached(p, fillStage({'/v1.3/minis/get/': {list: minis}}))};
@@ -189,23 +189,31 @@ test('MINIS ad group fill: the one active Mini of the right type is filled, seve
     minis_type: 'MINI_GAME',
     ...extra,
   });
-  const one = await run(
-    [game('31'), game('32', {minis_status: 'INACTIVE'}), game('33', {minis_type: 'MINI_SERIES'})],
-    minisBody(),
+  // Fails closed (lead, 2026-12-04): the row shape of /minis/get/ is unverified, so nothing is ever filled, not even a lone Mini, and no other field is read.
+  for (const rows of [[game('31')], [game('31'), game('34')], [game('31', {minis_status: 'INACTIVE'})]]) {
+    const e = await run(rows, minisBody()).then(
+      () => assert.fail('a choice was expected'),
+      x => x,
+    );
+    assertRefused(e, 'TIKTOK_MINIS_CHOICE_REQUIRED');
+    assert.deepEqual(
+      e.details.candidates.map(c => c.id),
+      rows.map(r => r.minis_id),
+    );
+    assert.match(e.message, /does not choose a TikTok Mini/);
+    for (const c of e.details.candidates)
+      assert.deepEqual(
+        Object.keys(c).filter(k => /status|type/.test(k)),
+        [],
+      );
+  }
+  // no row with a minis_id, an unknown shape and an unreadable answer: a plain message, nothing filled
+  for (const answer of [[], [{id: '31'}], [{minis_id: 'abc'}]])
+    await assert.rejects(run(answer, minisBody()), e => assertRefused(e, 'RESOURCE_SCOPE_REQUIRED'));
+  await assert.rejects(
+    resolveTiktokAttached(createPlan('/v1.3/smart_plus/adgroup/create/', minisBody()), fillStage({})),
+    e => assertRefused(e, 'RESOURCE_SCOPE_REQUIRED'),
   );
-  assert.equal(one.p.body.minis_id, '31');
-  assert.match(one.said.message, /TikTok Mini 31, found automatically/);
-  await assert.rejects(run([game('31'), game('34')], minisBody()), e =>
-    assertRefused(e, 'TIKTOK_MINIS_CHOICE_REQUIRED'),
-  );
-  await assert.rejects(run([game('33', {minis_type: 'MINI_SERIES'})], minisBody()), e =>
-    assertRefused(e, 'RESOURCE_SCOPE_REQUIRED'),
-  );
-  const series = await run(
-    [game('33', {minis_type: 'MINI_SERIES'}), game('31')],
-    minisBody({promotion_type: 'MINI_APP'}),
-  );
-  assert.equal(series.p.body.minis_id, '33');
   const typed = await run([game('31'), game('34')], minisBody({minis_id: '34'}));
   assert.equal(typed.p.body.minis_id, '34');
   assert.equal(typed.said, undefined);
@@ -230,44 +238,32 @@ const w = (click, view, engaged) => ({
   view_attribution_window: view,
   engaged_view_attribution_window: engaged,
 });
-test('attribution window fill: nothing typed is TikTok’s default, a half typed pair is narrowed by the list, a whole pair is untouched', async () => {
-  const run = async (valid, body) => {
-    const p = createPlan('/v1.3/smart_plus/adgroup/create/', body);
-    return {p, said: await resolveTiktokAttached(p, windowStage(valid))};
+test('attribution windows: no read precedes the shape check, so a half-typed pair sends no request at all and nothing is filled', async () => {
+  // Lead, 2026-12-04: a click window without a view window is a shape error, refused before any request, read or write.
+  const reads = [];
+  const stage = {
+    ...windowStage([w('ONE_DAY', 'OFF', 'ONE_DAY')]),
+    open: () => async read => {
+      reads.push(read.path);
+      return {status: 200, headers: {}, data: {code: 0, message: 'OK', data: {}}};
+    },
   };
-  const valid = [
-    w('ONE_DAY', 'OFF', 'ONE_DAY'),
-    w('SEVEN_DAYS', 'ONE_DAY', 'ONE_DAY'),
-    w('SEVEN_DAYS', 'ONE_DAY', 'SEVEN_DAYS'),
-  ];
-  assert.equal((await run(valid, web())).said, undefined);
-  const whole = await run(valid, web({click_attribution_window: 'ONE_DAY', view_attribution_window: 'ONE_DAY'}));
-  assert.equal(whole.said, undefined);
-  assert.equal(whole.p.body.view_attribution_window, 'ONE_DAY');
-  const filled = await run(valid, web({click_attribution_window: 'ONE_DAY'}));
-  assert.deepEqual(
-    [
-      filled.p.body.click_attribution_window,
-      filled.p.body.view_attribution_window,
-      filled.p.body.engaged_view_attribution_window,
-    ],
-    ['ONE_DAY', 'OFF', 'ONE_DAY'],
-  );
-  assert.match(filled.said.message, /found automatically/);
-  // several remain: a choice of the next missing field, each candidate a call that sets it
-  const choice = await run(valid, web({click_attribution_window: 'SEVEN_DAYS'})).then(
-    () => assert.fail('a choice was expected'),
-    e => e,
-  );
-  assert.equal(choice.code, 'TIKTOK_ATTRIBUTION_WINDOW_CHOICE_REQUIRED');
-  assert.deepEqual(choice.details.candidates.map(c => c.id).sort(), ['ONE_DAY', 'SEVEN_DAYS']);
-  // none of the list keeps what was typed
-  await assert.rejects(run(valid, web({click_attribution_window: 'THIRTY_DAYS'})), e =>
-    assertRefused(e, 'RESOURCE_SCOPE_REQUIRED'),
-  );
-  // an unread list fills nothing and is refused rather than guessed
-  await assert.rejects(run([], web({click_attribution_window: 'ONE_DAY'})), e =>
-    assertRefused(e, 'RESOURCE_SCOPE_REQUIRED'),
+  for (const body of [
+    web(),
+    web({click_attribution_window: 'ONE_DAY'}),
+    web({view_attribution_window: 'ONE_DAY'}),
+    web({click_attribution_window: 'ONE_DAY', view_attribution_window: 'ONE_DAY'}),
+  ]) {
+    const p = createPlan('/v1.3/smart_plus/adgroup/create/', body);
+    assert.equal(await resolveTiktokAttached(p, stage), undefined);
+    assert.deepEqual(p.body, body);
+  }
+  assert.deepEqual(reads, []);
+  // the shape rule then speaks, with no request
+  const half = minisGroup({click_attribution_window: 'SEVEN_DAYS'});
+  assert.throws(
+    () => assertTiktokSmartPlusAdgroup(groupPlan(half), half),
+    e => assertRefused(e, 'INVALID_TIKTOK_SMART_PLUS_ADGROUP') && e.details.field === 'click_attribution_window',
   );
 });
 
