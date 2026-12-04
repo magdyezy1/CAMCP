@@ -2,15 +2,25 @@ import type {JsonObject} from './types.js';
 import {bad, fingerprint} from './workspace-core.js';
 import {catalogPrice, text, xCatalogProductGrouping} from './x-catalogs.js';
 import {catalogRequirement} from './catalog-requirements.js';
+import {violationSet} from './violation-set.js';
 
 /** Explicit read-only inspection; a supplied selection never establishes whole-store absence. */
 export function catalogInventoryRequested(input: JsonObject): boolean {
-  if (input.inspect_other_listed_products !== undefined && typeof input.inspect_other_listed_products !== 'boolean')
-    bad('Choose true or false for inspecting other listed catalog products.');
-  if (input.absent_source_policy !== undefined && input.absent_source_policy !== 'retain')
-    bad('Supplied products do not establish whole-store absence. The absent-source policy must be retain.');
-  if (input.inspect_other_listed_products === true && input.gateway !== 'x_ads_native_action')
-    bad('Inspection of other listed products is qualified for X catalogs only.');
+  // r25-violations-waves-2b (#72): the three rules are independent and judged together.
+  const set = violationSet('INVALID_ARGUMENT');
+  set.rule('inspect_other_listed_products', () => {
+    if (input.inspect_other_listed_products !== undefined && typeof input.inspect_other_listed_products !== 'boolean')
+      bad('Choose true or false for inspecting other listed catalog products.');
+  });
+  set.rule('absent_source_policy', () => {
+    if (input.absent_source_policy !== undefined && input.absent_source_policy !== 'retain')
+      bad('Supplied products do not establish whole-store absence. The absent-source policy must be retain.');
+  });
+  set.rule('inspect_other_listed_products', () => {
+    if (input.inspect_other_listed_products === true && input.gateway !== 'x_ads_native_action')
+      bad('Inspection of other listed products is qualified for X catalogs only.');
+  });
+  set.done();
   return input.inspect_other_listed_products === true;
 }
 
@@ -31,30 +41,41 @@ export function listedSelectionRequested(input: JsonObject): string[] | undefine
     return undefined;
   }
   if (selection !== 'listed_inventory') bad('Choose supplied_products or listed_inventory as the selection.');
-  if (input.gateway !== 'x_ads_native_action') bad('Selection of listed products is qualified for X catalogs only.');
-  if (
-    typeof input.catalog_id !== 'string' ||
-    !/^[1-9][0-9]{0,24}$/.test(input.catalog_id) ||
-    typeof input.account_id !== 'string' ||
-    !input.account_id
-  )
-    bad('Choose an exact X product catalog ID and selected X ad account.');
-  if (
-    ['products', 'retailer_ids', 'allow_upsert', 'inspect_other_listed_products', 'absent_source_policy', 'name'].some(
-      k => input[k] !== undefined,
-    ) ||
-    ['retire_retailer_ids', 'retire_availability', 'source'].some(k => catalogRequirement(input, k) !== undefined)
-  )
-    bad('A listed selection takes native product keys, not supplied products or retailer IDs.');
+  // r25-violations-waves-2b (#67): once the selection is listed_inventory, the four rules that follow are independent and judged together.
+  const set = violationSet('INVALID_ARGUMENT');
+  set.rule('gateway', () => {
+    if (input.gateway !== 'x_ads_native_action') bad('Selection of listed products is qualified for X catalogs only.');
+  });
+  set.rule('catalog_id', () => {
+    if (
+      typeof input.catalog_id !== 'string' ||
+      !/^[1-9][0-9]{0,24}$/.test(input.catalog_id) ||
+      typeof input.account_id !== 'string' ||
+      !input.account_id
+    )
+      bad('Choose an exact X product catalog ID and selected X ad account.');
+  });
+  set.rule('products', () => {
+    if (
+      ['products', 'retailer_ids', 'allow_upsert', 'inspect_other_listed_products', 'absent_source_policy', 'name'].some(
+        k => input[k] !== undefined,
+      ) ||
+      ['retire_retailer_ids', 'retire_availability', 'source'].some(k => catalogRequirement(input, k) !== undefined)
+    )
+      bad('A listed selection takes native product keys, not supplied products or retailer IDs.');
+  });
   const keys = catalogRequirement(input, 'product_keys');
-  if (
-    !Array.isArray(keys) ||
-    keys.length < 1 ||
-    keys.length > 50 ||
-    keys.some((k: unknown) => typeof k !== 'string' || !/^[1-9][0-9]{0,24}$/.test(k)) ||
-    new Set(keys).size !== keys.length
-  )
-    bad('Choose 1–50 distinct listed native product keys.');
+  set.rule('product_keys', () => {
+    if (
+      !Array.isArray(keys) ||
+      keys.length < 1 ||
+      keys.length > 50 ||
+      keys.some((k: unknown) => typeof k !== 'string' || !/^[1-9][0-9]{0,24}$/.test(k)) ||
+      new Set(keys).size !== keys.length
+    )
+      bad('Choose 1–50 distinct listed native product keys.');
+  });
+  set.done();
   return keys as string[];
 }
 

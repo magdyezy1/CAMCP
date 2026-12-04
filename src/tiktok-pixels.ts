@@ -3,6 +3,7 @@ import type {TransportResult} from './transport.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {assertNoMethodOverride} from './write-common.js';
 import {defineFamily, fail, stateReadOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Creating and renaming TikTok pixels, API for Business v1.3. The request fields come from TikTok's official Business
@@ -50,23 +51,36 @@ export function assertTiktokPixel(p: CompiledRequest, gatewayShape: () => void):
       kind === 'create'
         ? ['advertiser_id', 'pixel_name', 'pixel_category']
         : ['advertiser_id', 'pixel_id', 'pixel_name'];
+  // r25-violations-waves-2b (#33): every rule is judged and the write is refused once with all (no rule reads what another judges).
+  const set = violationSet('INVALID_TIKTOK_PIXEL');
   for (const key of Object.keys(b))
-    if (!allowed.includes(key))
-      invalid(
-        key,
-        key === 'advanced_matching_fields'
-          ? 'Advanced matching decides which personal data TikTok matches; it is outside the reviewed pixel contract.'
-          : key === 'partner_name'
-            ? 'Partner integrations are outside the reviewed pixel contract; create the pixel without partner_name.'
-            : '"' + key + '" is outside the reviewed pixel contract.',
-      );
-  if (String(b.advertiser_id) !== p.accountId)
-    invalid('advertiser_id', 'advertiser_id must equal the selected advertiser.');
-  if (typeof b.pixel_name !== 'string' || !b.pixel_name.trim()) invalid('pixel_name', 'pixel_name must not be empty.');
-  if (kind === 'create' && b.pixel_category !== undefined && !categories.includes(b.pixel_category))
-    invalid('pixel_category', 'pixel_category must be one of ' + categories.join(', ') + '.');
-  if (kind === 'rename' && !numeric(b.pixel_id))
-    invalid('pixel_id', 'pixel_id must be the numeric pixel ID from /pixel/list/.');
+    set.rule(key, () => {
+      if (!allowed.includes(key))
+        invalid(
+          key,
+          key === 'advanced_matching_fields'
+            ? 'Advanced matching decides which personal data TikTok matches; it is outside the reviewed pixel contract.'
+            : key === 'partner_name'
+              ? 'Partner integrations are outside the reviewed pixel contract; create the pixel without partner_name.'
+              : '"' + key + '" is outside the reviewed pixel contract.',
+        );
+    });
+  set.rule('advertiser_id', () => {
+    if (String(b.advertiser_id) !== p.accountId)
+      invalid('advertiser_id', 'advertiser_id must equal the selected advertiser.');
+  });
+  set.rule('pixel_name', () => {
+    if (typeof b.pixel_name !== 'string' || !b.pixel_name.trim()) invalid('pixel_name', 'pixel_name must not be empty.');
+  });
+  set.rule('pixel_category', () => {
+    if (kind === 'create' && b.pixel_category !== undefined && !categories.includes(b.pixel_category as string))
+      invalid('pixel_category', 'pixel_category must be one of ' + categories.join(', ') + '.');
+  });
+  set.rule('pixel_id', () => {
+    if (kind === 'rename' && !numeric(b.pixel_id))
+      invalid('pixel_id', 'pixel_id must be the numeric pixel ID from /pixel/list/.');
+  });
+  set.done();
 }
 const read = (p: CompiledRequest, state: State): Read =>
   stateReadOf<Read>(

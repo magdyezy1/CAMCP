@@ -1,6 +1,7 @@
 import type {ReviewedFamily} from './reviewed-family.js';
 import type {CompiledRequest, Connection, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
+import {violationSet} from './violation-set.js';
 import {defineFamily, fail, stateReadOf} from './family-kit.js';
 
 /**
@@ -164,35 +165,60 @@ export function assertSnapEvent(p: CompiledRequest): void {
     b.event_details.length > maxItems
   )
     invalid('Send {event_details: [...]} with 1–' + maxItems + ' events.');
+  // r25-violations-waves-2b (#25): every event's rules are judged and the create is refused once with all. An event that is no object, or names a
+  // key outside the four, is judged by its shape alone; the time rule reads the start only when it parsed, and the duplicate rule only when the
+  // name and the start held.
   const seen = new Set<string>(),
-    now = Date.now();
+    now = Date.now(),
+    set = violationSet('INVALID_SNAPCHAT_EVENT_DETAILS');
   (b.event_details as unknown[]).forEach((e, i) => {
     const at = 'event_details[' + i + ']';
     if (
-      !object(e) ||
-      Object.keys(e).some(k => !['event_name', 'event_time_zone', 'event_start_time', 'ad_account_id'].includes(k))
+      !set.rule(at, () => {
+        if (
+          !object(e) ||
+          Object.keys(e).some(k => !['event_name', 'event_time_zone', 'event_start_time', 'ad_account_id'].includes(k))
+        )
+          invalid(at + ' takes event_name, event_time_zone, event_start_time and ad_account_id.');
+      })
     )
-      invalid(at + ' takes event_name, event_time_zone, event_start_time and ad_account_id.');
-    if (e.ad_account_id !== p.accountId) invalid(at + '.ad_account_id is the selected ad account.');
-    if (!text(e.event_name, 1, 300))
-      invalid(at + '.event_name has 1–300 characters without surrounding spaces or control characters.');
-    if (e.event_time_zone !== undefined && !zones.includes(e.event_time_zone as string))
-      invalid(at + ".event_time_zone is one of the guide's time zones, such as America/New_York or UTC.");
-    const start = eventInstant(e.event_start_time);
-    if (!start)
-      invalid(
-        at +
-          '.event_start_time is a date with optional time, such as 2026-11-16T09:00:00, read as UTC unless it carries an offset.',
-      );
-    const t = Date.parse(start!);
-    if (t <= now || t > now + horizon)
-      invalid(
-        at + '.event_start_time lies in the future, within three years; the event details cannot be edited later.',
-      );
-    const key = e.event_name.toLowerCase() + '|' + start;
-    if (seen.has(key)) invalid('Each event appears once per request.');
-    seen.add(key);
+      return;
+    const o = e as JsonObject;
+    set.rule(at + '.ad_account_id', () => {
+      if (o.ad_account_id !== p.accountId) invalid(at + '.ad_account_id is the selected ad account.');
+    });
+    const named = set.rule(at + '.event_name', () => {
+      if (!text(o.event_name, 1, 300))
+        invalid(at + '.event_name has 1–300 characters without surrounding spaces or control characters.');
+    });
+    set.rule(at + '.event_time_zone', () => {
+      if (o.event_time_zone !== undefined && !zones.includes(o.event_time_zone as string))
+        invalid(at + ".event_time_zone is one of the guide's time zones, such as America/New_York or UTC.");
+    });
+    const start = eventInstant(o.event_start_time);
+    const parsed = set.rule(at + '.event_start_time', () => {
+      if (!start)
+        invalid(
+          at +
+            '.event_start_time is a date with optional time, such as 2026-11-16T09:00:00, read as UTC unless it carries an offset.',
+        );
+    });
+    if (!parsed) return;
+    const timed = set.rule(at + '.event_start_time', () => {
+      const t = Date.parse(start!);
+      if (t <= now || t > now + horizon)
+        invalid(
+          at + '.event_start_time lies in the future, within three years; the event details cannot be edited later.',
+        );
+    });
+    if (!named || !timed) return;
+    set.rule('event_details', () => {
+      const key = (o.event_name as string).toLowerCase() + '|' + start;
+      if (seen.has(key)) invalid('Each event appears once per request.');
+      seen.add(key);
+    });
   });
+  set.done();
 }
 const read = (p: CompiledRequest, path: string, state?: State): Read =>
   stateReadOf<Read>(p, 'AMCP_SNAPCHAT_EVENT_DETAILS_READ', path, {limit: pageSize}, {snapEventState: state});

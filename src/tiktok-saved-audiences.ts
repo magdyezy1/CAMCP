@@ -11,6 +11,7 @@ import {
 } from './tiktok-targeting.js';
 import type {CompiledRequest, JsonObject} from './types.js';
 import {defineFamily} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 import {tiktokAdvertiserRead} from './tiktok-advertiser-state.js';
 
 /**
@@ -52,17 +53,27 @@ function invalid(field: string, message: string): never {
 }
 /** Validates the request before review; nothing here reads or contacts TikTok. */
 export function assertTiktokSavedAudience(plan: CompiledRequest, body: JsonObject): void {
-  const extra = Object.keys(body).find(k => !keys.includes(k));
-  if (extra) invalid(extra, '"' + extra + '" is outside the qualified saved audience contract.');
-  if (body.advertiser_id !== undefined && String(body.advertiser_id) !== plan.accountId)
-    invalid('advertiser_id', 'advertiser_id must equal the selected advertiser.');
-  const name = body.saved_audience_name;
-  if (typeof name !== 'string' || !name.trim() || [...name].length > 512 || emoji.test(name))
-    invalid(
-      'saved_audience_name',
-      'saved_audience_name must be nonempty text of at most 512 characters without emoji.',
-    );
-  validateTiktokTargeting(body, invalid);
+  // r25-violations-waves-2b (#35): the request's own rules and the targeting (which stays one refusal of its own, #64 of the sweep) are judged
+  // together and refused once with all.
+  const set = violationSet('INVALID_TIKTOK_SAVED_AUDIENCE');
+  set.rule('request', () => {
+    const extra = Object.keys(body).find(k => !keys.includes(k));
+    if (extra) invalid(extra, '"' + extra + '" is outside the qualified saved audience contract.');
+  });
+  set.rule('advertiser_id', () => {
+    if (body.advertiser_id !== undefined && String(body.advertiser_id) !== plan.accountId)
+      invalid('advertiser_id', 'advertiser_id must equal the selected advertiser.');
+  });
+  set.rule('saved_audience_name', () => {
+    const name = body.saved_audience_name;
+    if (typeof name !== 'string' || !name.trim() || [...name].length > 512 || emoji.test(name))
+      invalid(
+        'saved_audience_name',
+        'saved_audience_name must be nonempty text of at most 512 characters without emoji.',
+      );
+  });
+  set.rule('targeting', () => validateTiktokTargeting(body, invalid));
+  set.done();
 }
 
 /** Referenced custom audiences are read so the review can confirm the advertiser owns them. */

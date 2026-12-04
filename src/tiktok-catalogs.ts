@@ -6,6 +6,7 @@ import type {CreatedLookup, CreatedLookupContext, StateReadBuilder} from './prov
 import {MirrorError} from './errors.js';
 import {assertNoMethodOverride} from './write-common.js';
 import {defineFamily, fail, stateReadOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 import {
   auditTiktokCatalogBinding,
   authorizeTiktokCatalog,
@@ -143,58 +144,88 @@ export function assertTiktokCatalog(p: CompiledRequest, gatewayShape: () => void
   assertNoMethodOverride(p);
   gatewayShape();
   const b = body(p);
+  // r25-violations-waves-2b (#31): every rule of the request is judged and it is refused once with all; the country rule reads a region_code
+  // that held, and the conf's own rules run only on an object.
+  const set = violationSet('INVALID_TIKTOK_CATALOG');
   for (const key of Object.keys(b))
-    if (!allowed[kind].includes(key))
-      invalid(
-        key,
-        // The page puts `channel` inside catalog_conf, so a top-level one is no field of the request (r25-tiktok-catalog-country).
-        key === 'channel'
-          ? '"channel" is no field of the request: the page puts it inside catalog_conf (catalog_conf.channel, PARTNER or CLIENT).'
-          : ['additional_config_list', 'is_multi_country'].includes(key)
-            ? '"' +
-              key +
-              '" is outside the reviewed catalog contract: the page does not say where it sits in the request, or needs its own documented steps.'
-            : '"' + key + '" is not a field of this catalog route.',
-      );
+    set.rule(key, () => {
+      if (!allowed[kind].includes(key))
+        invalid(
+          key,
+          // The page puts `channel` inside catalog_conf, so a top-level one is no field of the request (r25-tiktok-catalog-country).
+          key === 'channel'
+            ? '"channel" is no field of the request: the page puts it inside catalog_conf (catalog_conf.channel, PARTNER or CLIENT).'
+            : ['additional_config_list', 'is_multi_country'].includes(key)
+              ? '"' +
+                key +
+                '" is outside the reviewed catalog contract: the page does not say where it sits in the request, or needs its own documented steps.'
+              : '"' + key + '" is not a field of this catalog route.',
+        );
+    });
   // A request that names no Business Center has it found when it is prepared (r25-tiktok-bc-auto; an inspect sends nothing, so it
   // cannot find it); one that reaches the scope check without it is refused there. A bc_id that is given must be one.
-  if (b.bc_id !== undefined && (typeof b.bc_id !== 'string' || !tiktokCatalogIdPattern.test(b.bc_id)))
-    invalid('bc_id', 'bc_id must be the Business Center ID.');
-  if (kind !== 'create' && (typeof b.catalog_id !== 'string' || !tiktokCatalogIdPattern.test(b.catalog_id)))
-    invalid('catalog_id', 'catalog_id must be the catalog ID from /catalog/get/.');
-  if (kind === 'delete') return;
-  if (typeof b.name !== 'string' || !b.name.trim() || b.name.length > nameLimit)
-    invalid('name', 'name must be 1 to ' + nameLimit + ' characters.');
-  if (kind === 'update') return;
-  if (!catalogTypes.includes(b.catalog_type as string))
-    invalid('catalog_type', 'catalog_type must be one of ' + catalogTypes.join(', ') + '.');
+  set.rule('bc_id', () => {
+    if (b.bc_id !== undefined && (typeof b.bc_id !== 'string' || !tiktokCatalogIdPattern.test(b.bc_id)))
+      invalid('bc_id', 'bc_id must be the Business Center ID.');
+  });
+  set.rule('catalog_id', () => {
+    if (kind !== 'create' && (typeof b.catalog_id !== 'string' || !tiktokCatalogIdPattern.test(b.catalog_id)))
+      invalid('catalog_id', 'catalog_id must be the catalog ID from /catalog/get/.');
+  });
+  if (kind === 'delete') return set.done();
+  set.rule('name', () => {
+    if (typeof b.name !== 'string' || !b.name.trim() || b.name.length > nameLimit)
+      invalid('name', 'name must be 1 to ' + nameLimit + ' characters.');
+  });
+  if (kind === 'update') return set.done();
+  set.rule('catalog_type', () => {
+    if (!catalogTypes.includes(b.catalog_type as string))
+      invalid('catalog_type', 'catalog_type must be one of ' + catalogTypes.join(', ') + '.');
+  });
   const conf = b.catalog_conf;
-  if (!obj(conf)) return invalid('catalog_conf', 'catalog_conf must hold region_code and currency.');
-  for (const key of Object.keys(conf))
-    if (!['region_code', 'currency', 'country', 'channel'].includes(key))
-      invalid('catalog_conf.' + key, '"' + key + '" is outside the reviewed catalog contract.');
+  if (
+    !set.rule('catalog_conf', () => {
+      if (!obj(conf)) invalid('catalog_conf', 'catalog_conf must hold region_code and currency.');
+    })
+  )
+    return set.done();
+  const c = conf as JsonObject;
+  for (const key of Object.keys(c))
+    set.rule('catalog_conf.' + key, () => {
+      if (!['region_code', 'currency', 'country', 'channel'].includes(key))
+        invalid('catalog_conf.' + key, '"' + key + '" is outside the reviewed catalog contract.');
+    });
+  const held: Record<string, boolean> = {};
   for (const key of ['region_code', 'currency'])
-    if (typeof conf[key] !== 'string' || !(conf[key] as string).trim()) {
-      // A currency that is left out is found when the review is prepared (r25-tiktok-catalog-regions: the one currency TikTok lists
-      // for the region, or a choice), and an inspect sends nothing, so it cannot find it; a review that still lacks one is refused by
-      // `prerequisites`. A currency that is given must be one.
-      if (key === 'currency' && conf[key] === undefined) continue;
-      invalid('catalog_conf.' + key, 'catalog_conf.' + key + ' is required and cannot be changed after the create.');
-    }
+    held[key] = set.rule('catalog_conf.' + key, () => {
+      if (typeof c[key] !== 'string' || !(c[key] as string).trim()) {
+        // A currency that is left out is found when the review is prepared (r25-tiktok-catalog-regions: the one currency TikTok lists
+        // for the region, or a choice), and an inspect sends nothing, so it cannot find it; a review that still lacks one is refused by
+        // `prerequisites`. A currency that is given must be one.
+        if (key === 'currency' && c[key] === undefined) return;
+        invalid('catalog_conf.' + key, 'catalog_conf.' + key + ' is required and cannot be changed after the create.');
+      }
+    });
   // AMCP sends `country` itself, equal to the region (`withCatalogCountry`, put there by the compiler): one the caller named is admitted
   // only when it is the same text, so that what is typed and what is sent never disagree. The field to set is the region's.
-  if (conf.country !== undefined && conf.country !== conf.region_code)
-    invalid(
-      'catalog_conf.country',
-      'catalog_conf.country must equal catalog_conf.region_code: AMCP sends country itself, with the region_code value. Set the region in catalog_conf.region_code and leave country out.',
-    );
-  if (conf.channel !== undefined && !catalogChannels.includes(conf.channel as string))
-    invalid(
-      'catalog_conf.channel',
-      'catalog_conf.channel must be ' +
-        catalogChannels.join(' or ') +
-        ' (the channel of the catalog; it cannot be changed after the create), or left out.',
-    );
+  if (held.region_code)
+    set.rule('catalog_conf.country', () => {
+      if (c.country !== undefined && c.country !== c.region_code)
+        invalid(
+          'catalog_conf.country',
+          'catalog_conf.country must equal catalog_conf.region_code: AMCP sends country itself, with the region_code value. Set the region in catalog_conf.region_code and leave country out.',
+        );
+    });
+  set.rule('catalog_conf.channel', () => {
+    if (c.channel !== undefined && !catalogChannels.includes(c.channel as string))
+      invalid(
+        'catalog_conf.channel',
+        'catalog_conf.channel must be ' +
+          catalogChannels.join(' or ') +
+          ' (the channel of the catalog; it cannot be changed after the create), or left out.',
+      );
+  });
+  set.done();
 }
 
 const read = (p: CompiledRequest, state: State): Read =>

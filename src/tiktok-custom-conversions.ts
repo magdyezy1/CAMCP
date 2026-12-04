@@ -3,6 +3,7 @@ import type {ReviewedFamily} from './reviewed-family.js';
 import {MirrorError} from './errors.js';
 import type {CompiledRequest, JsonObject} from './types.js';
 import {defineFamily} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * TikTok custom conversions for a pixel, per API for Business v1.3 "Create a Custom Conversion", "Get the details
@@ -159,92 +160,154 @@ const kindOf = (parameter: string) =>
 
 /** Validates the request before review; nothing here reads or contacts TikTok. */
 export function assertTiktokCustomConversion(plan: CompiledRequest, body: JsonObject): void {
-  const extra = Object.keys(body).find(
-    k =>
-      ![
-        'advertiser_id',
-        'name',
-        'description',
-        'event_source_type',
-        'event_source_id',
-        'optimization_event',
-        'rules',
-      ].includes(k),
-  );
-  if (extra)
-    invalid(
-      extra,
-      '"' +
-        extra +
-        '" is outside the qualified custom conversion contract' +
-        (extra === 'custom_event_type'
-          ? '; the details read does not return custom event mappings, so they cannot be verified.'
-          : '.'),
+  // r25-violations-waves-2b (#29): every rule of the conversion and of each condition is judged and the create is refused once with all. The
+  // standard-event rule reads a name that held; a condition that is no object is judged by that alone; the operator, the value rules and the
+  // duplicate rule read the parameter, the operator and the values that held.
+  const set = violationSet('INVALID_TIKTOK_CUSTOM_CONVERSION');
+  set.rule('request', () => {
+    const extra = Object.keys(body).find(
+      k =>
+        ![
+          'advertiser_id',
+          'name',
+          'description',
+          'event_source_type',
+          'event_source_id',
+          'optimization_event',
+          'rules',
+        ].includes(k),
     );
-  if (body.advertiser_id !== undefined && String(body.advertiser_id) !== plan.accountId)
-    invalid('advertiser_id', 'advertiser_id must equal the selected advertiser.');
-  const name = body.name;
-  if (typeof name !== 'string' || !/^\p{L}[\p{L}\p{N} _-]*$/u.test(name) || [...name].length > 50)
-    invalid(
-      'name',
-      'name must start with a letter, use only letters, numbers, spaces, underscores or hyphens, and have at most 50 characters.',
-    );
-  if (standardNames.has(squash(name))) invalid('name', 'name must not be the name of a standard event.');
-  if (
-    body.description !== undefined &&
-    (typeof body.description !== 'string' || [...body.description].length > 500 || emoji.test(body.description))
-  )
-    invalid('description', 'description must be text of at most 500 characters without emoji.');
-  if (body.event_source_type !== 'PIXEL')
-    invalid('event_source_type', 'Only PIXEL event sources are qualified; app (SAN) custom conversions are not.');
-  if (typeof body.event_source_id !== 'string' || !/^[1-9][0-9]{0,31}$/.test(body.event_source_id))
-    invalid('event_source_id', 'event_source_id must be the numeric pixel ID from /pixel/list/.');
-  if (typeof body.optimization_event !== 'string' || !Object.hasOwn(pixelEvents, body.optimization_event))
-    invalid(
-      'optimization_event',
-      'optimization_event must be one of the documented pixel events: ' + Object.keys(pixelEvents).join(', ') + '.',
-    );
-  const rules = body.rules;
-  if (!Array.isArray(rules) || !rules.length || rules.length > 10)
-    invalid('rules', 'rules must list 1 to 10 conditions.');
-  const seen = new Set<string>();
-  rules.forEach((r: unknown, i: number) => {
-    const path = 'rules/' + i;
-    if (!obj(r)) invalid(path, 'Each rule must be an object.');
-    const bad = Object.keys(r).find(k => !['parameter', 'operator', 'values'].includes(k));
-    if (bad) invalid(path + '/' + bad, '"' + bad + '" is outside the qualified rule contract.');
-    if (typeof r.parameter !== 'string' || ![...textParameters, ...numberParameters, 'CURRENCY'].includes(r.parameter))
-      invalid(path + '/parameter', 'parameter must be a documented rule parameter.');
-    const kind = kindOf(r.parameter);
-    if (!operators[kind]!.includes(r.operator))
-      invalid(path + '/operator', r.parameter + ' allows only ' + operators[kind]!.join(', ') + '.');
-    const values = r.values;
-    if (!Array.isArray(values) || !values.length || values.length > 100 || values.some(v => typeof v !== 'string'))
-      invalid(path + '/values', 'values must be 1 to 100 strings.');
-    if (new Set(values).size !== values.length) invalid(path + '/values', 'Rule values must be unique.');
-    if (comparisons.includes(r.operator) && values.length !== 1)
-      invalid(path + '/values', r.operator + ' compares with exactly one value.');
-    for (const v of values as string[]) {
-      if (kind === 'text' && (!v.trim() || [...v].length > 100))
-        invalid(path + '/values', 'Text values must be nonempty with at most 100 characters.');
-      if (kind === 'CURRENCY' && !currencies.includes(v))
-        invalid(path + '/values', 'Currency values must be documented currency codes.');
-      if (kind === 'number') {
-        const pattern =
-          r.parameter === 'NUM_ITEMS' ? /^(?:0|[1-9][0-9]{0,9})$/ : /^(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,2})?$/;
-        if (!pattern.test(v) || Number(v) > 1e9)
-          invalid(
-            path + '/values',
-            r.parameter === 'NUM_ITEMS'
-              ? 'NUM_ITEMS values are whole numbers from 0 to 1,000,000,000.'
-              : r.parameter + ' values are amounts from 0.00 to 1,000,000,000.00 with at most two decimals.',
-          );
-      }
-    }
-    const key = JSON.stringify(ruleKey(r));
-    if (seen.has(key)) invalid(path, 'Each rule may appear once.');
-    seen.add(key);
+    if (extra)
+      invalid(
+        extra,
+        '"' +
+          extra +
+          '" is outside the qualified custom conversion contract' +
+          (extra === 'custom_event_type'
+            ? '; the details read does not return custom event mappings, so they cannot be verified.'
+            : '.'),
+      );
   });
+  set.rule('advertiser_id', () => {
+    if (body.advertiser_id !== undefined && String(body.advertiser_id) !== plan.accountId)
+      invalid('advertiser_id', 'advertiser_id must equal the selected advertiser.');
+  });
+  const name = body.name;
+  if (
+    set.rule('name', () => {
+      if (typeof name !== 'string' || !/^\p{L}[\p{L}\p{N} _-]*$/u.test(name) || [...name].length > 50)
+        invalid(
+          'name',
+          'name must start with a letter, use only letters, numbers, spaces, underscores or hyphens, and have at most 50 characters.',
+        );
+    })
+  )
+    set.rule('name', () => {
+      if (standardNames.has(squash(name as string))) invalid('name', 'name must not be the name of a standard event.');
+    });
+  set.rule('description', () => {
+    if (
+      body.description !== undefined &&
+      (typeof body.description !== 'string' || [...body.description].length > 500 || emoji.test(body.description))
+    )
+      invalid('description', 'description must be text of at most 500 characters without emoji.');
+  });
+  set.rule('event_source_type', () => {
+    if (body.event_source_type !== 'PIXEL')
+      invalid('event_source_type', 'Only PIXEL event sources are qualified; app (SAN) custom conversions are not.');
+  });
+  set.rule('event_source_id', () => {
+    if (typeof body.event_source_id !== 'string' || !/^[1-9][0-9]{0,31}$/.test(body.event_source_id))
+      invalid('event_source_id', 'event_source_id must be the numeric pixel ID from /pixel/list/.');
+  });
+  set.rule('optimization_event', () => {
+    if (typeof body.optimization_event !== 'string' || !Object.hasOwn(pixelEvents, body.optimization_event))
+      invalid(
+        'optimization_event',
+        'optimization_event must be one of the documented pixel events: ' + Object.keys(pixelEvents).join(', ') + '.',
+      );
+  });
+  const rules = body.rules;
+  if (
+    set.rule('rules', () => {
+      if (!Array.isArray(rules) || !rules.length || rules.length > 10)
+        invalid('rules', 'rules must list 1 to 10 conditions.');
+    })
+  ) {
+    const seen = new Set<string>();
+    (rules as unknown[]).forEach((r: unknown, i: number) => {
+      const path = 'rules/' + i;
+      if (
+        !set.rule(path, () => {
+          if (!obj(r)) invalid(path, 'Each rule must be an object.');
+        })
+      )
+        return;
+      const o = r as JsonObject;
+      set.rule(path, () => {
+        const bad = Object.keys(o).find(k => !['parameter', 'operator', 'values'].includes(k));
+        if (bad) invalid(path + '/' + bad, '"' + bad + '" is outside the qualified rule contract.');
+      });
+      const parametered = set.rule(path + '/parameter', () => {
+        if (
+          typeof o.parameter !== 'string' ||
+          ![...textParameters, ...numberParameters, 'CURRENCY'].includes(o.parameter)
+        )
+          invalid(path + '/parameter', 'parameter must be a documented rule parameter.');
+      });
+      const kind = parametered ? kindOf(o.parameter as string) : undefined;
+      const operated =
+        !!kind &&
+        set.rule(path + '/operator', () => {
+          if (!operators[kind]!.includes(o.operator as string))
+            invalid(path + '/operator', o.parameter + ' allows only ' + operators[kind]!.join(', ') + '.');
+        });
+      const valued = set.rule(path + '/values', () => {
+        const values = o.values;
+        if (!Array.isArray(values) || !values.length || values.length > 100 || values.some(v => typeof v !== 'string'))
+          invalid(path + '/values', 'values must be 1 to 100 strings.');
+      });
+      let unique = false;
+      if (valued) {
+        const values = o.values as string[];
+        unique = set.rule(path + '/values', () => {
+          if (new Set(values).size !== values.length) invalid(path + '/values', 'Rule values must be unique.');
+        });
+        set.rule(path + '/values', () => {
+          if (comparisons.includes(o.operator as string) && values.length !== 1)
+            invalid(path + '/values', o.operator + ' compares with exactly one value.');
+        });
+        if (kind)
+          for (const v of values)
+            set.rule(path + '/values', () => {
+              if (kind === 'text' && (!v.trim() || [...v].length > 100))
+                invalid(path + '/values', 'Text values must be nonempty with at most 100 characters.');
+              if (kind === 'CURRENCY' && !currencies.includes(v))
+                invalid(path + '/values', 'Currency values must be documented currency codes.');
+              if (kind === 'number') {
+                const pattern =
+                  o.parameter === 'NUM_ITEMS'
+                    ? /^(?:0|[1-9][0-9]{0,9})$/
+                    : /^(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,2})?$/;
+                if (!pattern.test(v) || Number(v) > 1e9)
+                  invalid(
+                    path + '/values',
+                    o.parameter === 'NUM_ITEMS'
+                      ? 'NUM_ITEMS values are whole numbers from 0 to 1,000,000,000.'
+                      : o.parameter + ' values are amounts from 0.00 to 1,000,000,000.00 with at most two decimals.',
+                  );
+              }
+            });
+      }
+      if (parametered && operated && valued && unique)
+        set.rule(path, () => {
+          const key = JSON.stringify(ruleKey(o));
+          if (seen.has(key)) invalid(path, 'Each rule may appear once.');
+          seen.add(key);
+        });
+    });
+  }
+  set.done();
 }
 
 /** Rules compare as a set: rule order and value order carry no meaning, and numeric values compare as numbers. */

@@ -1,5 +1,6 @@
 import {MirrorError} from './errors.js';
 import {fail} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 import type {JsonObject} from './types.js';
 
 /**
@@ -136,43 +137,54 @@ export function assertCatalogPair(conf: JsonObject, states: unknown[]): void {
     const s = states.find(x => obj(x) && x.role === role);
     return obj(s) ? s : undefined;
   };
-  if (typeof conf.currency !== 'string' || !conf.currency.trim())
-    fail('INVALID_TIKTOK_CATALOG', 'catalog_conf.currency is required and cannot be changed after the create.', {
-      field: 'catalog_conf.currency',
-    });
+  // r25-violations-waves-2b (#34): the missing currency and the unlisted region are judged together; the currency list is judged for a region
+  // TikTok lists and a currency that was named (a missing currency or an unlisted region has no list to read it against).
+  const set = violationSet('INVALID_TIKTOK_CATALOG');
+  const named = set.rule('catalog_conf.currency', () => {
+    if (typeof conf.currency !== 'string' || !conf.currency.trim())
+      fail('INVALID_TIKTOK_CATALOG', 'catalog_conf.currency is required and cannot be changed after the create.', {
+        field: 'catalog_conf.currency',
+      });
+  });
   const regions = find('regions'),
     currencies = find('currencies');
-  if (regions?.checked === true && regions.listed === false) {
-    const codes: string[] = Array.isArray(regions.codes) ? regions.codes : [];
-    fail(
-      'INVALID_TIKTOK_CATALOG',
-      'TikTok does not list ' +
-        word(conf.region_code, 'region') +
-        ' among the regions this Business Center’s catalogs can be delivered to. It lists: ' +
-        listOf(codes) +
-        ' (all in details.listed_regions). Choose one of them as catalog_conf.region_code: it cannot be changed after the create.',
-      {field: 'catalog_conf.region_code', listed_regions: codes},
-    );
-  }
-  if (currencies?.checked === true && currencies.listed === false) {
-    const codes: string[] = Array.isArray(currencies.codes) ? currencies.codes : [];
-    if (!codes.length)
-      fail('INVALID_TIKTOK_CATALOG', noCurrency(conf.region_code), {
-        field: 'catalog_conf.region_code',
-        listed_currencies: codes,
-      });
-    fail(
-      'INVALID_TIKTOK_CATALOG',
-      'TikTok does not list ' +
-        word(conf.currency, 'currency') +
-        ' for ' +
-        word(conf.region_code, 'region') +
-        '. It lists: ' +
-        listOf(codes) +
-        ' (details.listed_currencies). Use one of them as catalog_conf.currency: it cannot be changed after the create.',
-      {field: 'catalog_conf.currency', listed_currencies: codes},
-    );
-  }
+  const listed = set.rule('catalog_conf.region_code', () => {
+    if (regions?.checked === true && regions.listed === false) {
+      const codes: string[] = Array.isArray(regions.codes) ? regions.codes : [];
+      fail(
+        'INVALID_TIKTOK_CATALOG',
+        'TikTok does not list ' +
+          word(conf.region_code, 'region') +
+          ' among the regions this Business Center’s catalogs can be delivered to. It lists: ' +
+          listOf(codes) +
+          ' (all in details.listed_regions). Choose one of them as catalog_conf.region_code: it cannot be changed after the create.',
+        {field: 'catalog_conf.region_code', listed_regions: codes},
+      );
+    }
+  });
+  if (named && listed)
+    set.rule('catalog_conf.currency', () => {
+      if (currencies?.checked === true && currencies.listed === false) {
+        const codes: string[] = Array.isArray(currencies.codes) ? currencies.codes : [];
+        if (!codes.length)
+          fail('INVALID_TIKTOK_CATALOG', noCurrency(conf.region_code), {
+            field: 'catalog_conf.region_code',
+            listed_currencies: codes,
+          });
+        fail(
+          'INVALID_TIKTOK_CATALOG',
+          'TikTok does not list ' +
+            word(conf.currency, 'currency') +
+            ' for ' +
+            word(conf.region_code, 'region') +
+            '. It lists: ' +
+            listOf(codes) +
+            ' (details.listed_currencies). Use one of them as catalog_conf.currency: it cannot be changed after the create.',
+          {field: 'catalog_conf.currency', listed_currencies: codes},
+        );
+      }
+    });
+  set.done();
 }
 
 /** What a review says of a pair that could not be checked (a list that was not read): nothing is refused, and TikTok decides. */

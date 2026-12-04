@@ -1,6 +1,7 @@
 import type {ReviewedFamily} from './reviewed-family.js';
 import {MirrorError} from './errors.js';
 import {stable} from './security.js';
+import {violationSet} from './violation-set.js';
 import {restateView} from './plain-update.js';
 import type {CompiledRequest, Connection, DeclaredOperation, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
@@ -149,11 +150,21 @@ function filter(f: unknown, at: string): void {
   }
   const list = f[key];
   if (!Array.isArray(list) || !list.length || list.length > 10) invalid(at + '.' + key + ' lists 1–10 conditions.');
+  // r25-violations-waves-2b (#60): every condition of the list is judged and the filter is refused once with all. A condition's own rules read
+  // what the one before judged (the operator reads the attribute's kind, the value the operator), so `condition` stays one refusal per
+  // condition; the nesting rule runs first, and a condition that nests another is not judged as a condition.
+  const set = violationSet('INVALID_SNAPCHAT_PRODUCT_SET');
   (list as unknown[]).forEach((e, i) => {
-    if (object(e) && (Object.hasOwn(e, 'AND') || Object.hasOwn(e, 'OR')))
-      invalid('A product set filter uses one logical operator; ' + at + '.' + key + '[' + i + '] nests another.');
-    condition(e, at + '.' + key + '[' + i + ']');
+    const where = at + '.' + key + '[' + i + ']';
+    if (
+      set.rule(where, () => {
+        if (object(e) && (Object.hasOwn(e, 'AND') || Object.hasOwn(e, 'OR')))
+          invalid('A product set filter uses one logical operator; ' + where + ' nests another.');
+      })
+    )
+      set.rule(where, () => condition(e, where));
   });
+  set.done();
 }
 export function assertSnapProductSet(p: CompiledRequest): void {
   const kind = snapProductSetKind(p);
@@ -186,31 +197,50 @@ export function assertSnapProductSet(p: CompiledRequest): void {
   // r25-update-shapes: an update names the whole product set, so the review puts the name and the filter a record leaves out back from the set's live
   // read (`snapProductSetPrerequisites`) and checks the complete request again (`readRestated`); until then a record that names only its id and what it
   // changes reaches the review, and after the fill every record is checked whole.
+  // r25-violations-waves-2b (#28): every product set's rules are judged and the write is refused once with all (a set whose shape was refused is
+  // judged by that alone; the duplicate rules read an id and a name that held; the filter nests its own conditions).
   const names = new Set<string>(),
     ids = new Set<string>(),
     partial = kind === 'update' && p.readRestated !== true,
-    fields = kind === 'create' ? ['name', 'filter'] : ['id', 'name', 'filter'];
+    fields = kind === 'create' ? ['name', 'filter'] : ['id', 'name', 'filter'],
+    set = violationSet('INVALID_SNAPCHAT_PRODUCT_SET');
   (b.product_sets as unknown[]).forEach((s, i) => {
     const at = 'product_sets[' + i + ']';
     if (
-      !object(s) ||
-      Object.keys(s).some(k => !fields.includes(k)) ||
-      fields.some(k => !Object.hasOwn(s, k) && !(partial && k !== 'id'))
+      !set.rule(at, () => {
+        if (
+          !object(s) ||
+          Object.keys(s).some(k => !fields.includes(k)) ||
+          fields.some(k => !Object.hasOwn(s, k) && !(partial && k !== 'id'))
+        )
+          invalid(at + ' takes ' + fields.join(', ') + '.');
+      })
     )
-      invalid(at + ' takes ' + fields.join(', ') + '.');
-    if (kind === 'update') {
-      if (!snapId(s.id)) invalid(at + '.id names the product set to update.');
-      if (ids.has(s.id)) invalid('Each product set appears once per request.');
-      ids.add(s.id);
+      return;
+    const o = s as JsonObject;
+    if (kind === 'update' && set.rule(at + '.id', () => {
+        if (!snapId(o.id)) invalid(at + '.id names the product set to update.');
+      }))
+      set.rule(at + '.id', () => {
+        if (ids.has(o.id as string)) invalid('Each product set appears once per request.');
+        ids.add(o.id as string);
+      });
+    if (o.name !== undefined || !partial) {
+      if (
+        set.rule(at + '.name', () => {
+          if (!text(o.name, 3, 255))
+            invalid(at + '.name has 3–255 characters without surrounding spaces or control characters.');
+        })
+      )
+        set.rule(at + '.name', () => {
+          const lower = (o.name as string).toLowerCase();
+          if (names.has(lower)) invalid('Each product set name appears once per request.');
+          names.add(lower);
+        });
     }
-    if (s.name !== undefined || !partial) {
-      if (!text(s.name, 3, 255))
-        invalid(at + '.name has 3–255 characters without surrounding spaces or control characters.');
-      if (names.has(s.name.toLowerCase())) invalid('Each product set name appears once per request.');
-      names.add(s.name.toLowerCase());
-    }
-    if (s.filter !== undefined || !partial) filter(s.filter, at + '.filter');
+    if (o.filter !== undefined || !partial) set.rule(at + '.filter', () => filter(o.filter, at + '.filter'));
   });
+  set.done();
 }
 const read = (
   p: CompiledRequest,

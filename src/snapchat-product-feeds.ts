@@ -1,6 +1,7 @@
 import type {ReviewedFamily} from './reviewed-family.js';
 import {MirrorError} from './errors.js';
 import {stable} from './security.js';
+import {violationSet} from './violation-set.js';
 import {restateView} from './plain-update.js';
 import type {CompiledRequest, Connection, DeclaredOperation, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
@@ -68,40 +69,74 @@ const item = (p: CompiledRequest): JsonObject =>
   (object(p.body) && Array.isArray(p.body.product_feeds) && object(p.body.product_feeds[0])
     ? p.body.product_feeds[0]
     : {}) as JsonObject;
+// r25-violations-waves-2b (#59): every schedule rule is judged and the schedule is refused once with all; the rules that read the interval's
+// table run only when the interval_type held, and nothing runs on a schedule that is no object.
 function checkSchedule(s: unknown): void {
-  if (!object(s)) invalid('schedule is required: Snapchat fetches the feed from it (file uploads stay outside AMCP).');
-  if (s.username !== undefined || s.password !== undefined)
-    invalid(
-      'The schedule carries no username or password: credentials never pass through AMCP. Use a URL the host serves without them.',
-    );
-  let url: URL | undefined;
-  try {
-    url = new URL(String(s.url));
-  } catch {}
-  if (!url || url.protocol !== 'https:' || url.username || url.password || String(s.url).length > 2048)
-    invalid('schedule.url is an HTTPS address without credentials in it.');
-  const rule = intervals[String(s.interval_type)];
-  if (!rule) invalid('schedule.interval_type is ' + Object.keys(intervals).join(', ') + '.');
-  const allowed = ['url', 'timezone', 'interval_type', ...rule.required, ...rule.optional];
-  const extra = Object.keys(s).filter(k => !allowed.includes(k));
-  if (extra.length)
-    invalid('A ' + s.interval_type + ' schedule takes ' + allowed.join(', ') + '; not ' + extra.join(', ') + '.');
-  const missing = rule.required.filter(k => s[k] === undefined);
-  if (missing.length) invalid('A ' + s.interval_type + ' schedule needs ' + missing.join(', ') + '.');
-  if (s.hour !== undefined && !whole(s.hour, 0, 23)) invalid('schedule.hour is 0 to 23.');
-  if (s.minute !== undefined && !whole(s.minute, 0, 59)) invalid('schedule.minute is 0 to 59.');
-  if (s.day_of_month !== undefined && !whole(s.day_of_month, 1, 31)) invalid('schedule.day_of_month is 1 to 31.');
-  if (s.day_of_week !== undefined && !weekdays.includes(s.day_of_week))
-    invalid('schedule.day_of_week is a weekday name.');
-  if (s.interval_count !== undefined && !whole(s.interval_count, 1, rule.count!))
-    invalid('schedule.interval_count is 1 to ' + rule.count + ' for ' + s.interval_type + ' schedules.');
-  if (s.timezone !== undefined) {
+  const set = violationSet('INVALID_SNAPCHAT_PRODUCT_FEED');
+  if (
+    !set.rule('schedule', () => {
+      if (!object(s)) invalid('schedule is required: Snapchat fetches the feed from it (file uploads stay outside AMCP).');
+    })
+  )
+    return set.done();
+  const o = s as JsonObject;
+  set.rule('schedule.username', () => {
+    if (o.username !== undefined || o.password !== undefined)
+      invalid(
+        'The schedule carries no username or password: credentials never pass through AMCP. Use a URL the host serves without them.',
+      );
+  });
+  set.rule('schedule.url', () => {
+    let url: URL | undefined;
     try {
-      new Intl.DateTimeFormat('en', {timeZone: String(s.timezone)});
+      url = new URL(String(o.url));
+    } catch {}
+    if (!url || url.protocol !== 'https:' || url.username || url.password || String(o.url).length > 2048)
+      invalid('schedule.url is an HTTPS address without credentials in it.');
+  });
+  const rule = Object.hasOwn(intervals, String(o.interval_type)) ? intervals[String(o.interval_type)] : undefined;
+  if (
+    set.rule('schedule.interval_type', () => {
+      if (!rule) invalid('schedule.interval_type is ' + Object.keys(intervals).join(', ') + '.');
+    })
+  ) {
+    const allowed = ['url', 'timezone', 'interval_type', ...rule!.required, ...rule!.optional];
+    set.rule('schedule', () => {
+      const extra = Object.keys(o).filter(k => !allowed.includes(k));
+      if (extra.length)
+        invalid('A ' + o.interval_type + ' schedule takes ' + allowed.join(', ') + '; not ' + extra.join(', ') + '.');
+    });
+    set.rule('schedule', () => {
+      const missing = rule!.required.filter(k => o[k] === undefined);
+      if (missing.length) invalid('A ' + o.interval_type + ' schedule needs ' + missing.join(', ') + '.');
+    });
+    set.rule('schedule.hour', () => {
+      if (o.hour !== undefined && !whole(o.hour, 0, 23)) invalid('schedule.hour is 0 to 23.');
+    });
+    set.rule('schedule.minute', () => {
+      if (o.minute !== undefined && !whole(o.minute, 0, 59)) invalid('schedule.minute is 0 to 59.');
+    });
+    set.rule('schedule.day_of_month', () => {
+      if (o.day_of_month !== undefined && !whole(o.day_of_month, 1, 31)) invalid('schedule.day_of_month is 1 to 31.');
+    });
+    set.rule('schedule.day_of_week', () => {
+      if (o.day_of_week !== undefined && !weekdays.includes(o.day_of_week as string))
+        invalid('schedule.day_of_week is a weekday name.');
+    });
+    set.rule('schedule.interval_count', () => {
+      if (o.interval_count !== undefined && !whole(o.interval_count, 1, rule!.count!))
+        invalid('schedule.interval_count is 1 to ' + rule!.count + ' for ' + o.interval_type + ' schedules.');
+    });
+  }
+  set.rule('schedule.timezone', () => {
+    if (o.timezone === undefined) return;
+    try {
+      new Intl.DateTimeFormat('en', {timeZone: String(o.timezone)});
     } catch {
       invalid('schedule.timezone is an IANA time zone such as Asia/Riyadh.');
     }
-  }
+  });
+  set.done();
 }
 /** What stands in for an attribute an update leaves out until the review has filled it from its read; valid for every rule (r25-update-shapes). */
 const feedStandIn = (p: CompiledRequest): JsonObject => ({
@@ -143,23 +178,40 @@ export function assertSnapProductFeed(p: CompiledRequest): void {
       'schedule',
       ...(kind === 'update' ? ['id'] : []),
     ];
-  const extra = Object.keys(item(p)).filter(k => !fields.includes(k));
-  if (extra.length)
-    invalid(
-      'A product feed takes ' +
-        fields.join(', ') +
-        '; unqualified: ' +
-        extra.join(', ') +
-        ' (supplemental feeds stay outside AMCP).',
-    );
-  if (kind === 'update' && !snapId(f.id)) invalid('id names the product feed to update.');
-  if (f.catalog_id !== catalogOf(p)) invalid('catalog_id is the catalog in the path.');
-  if (!text(f.name, 375)) invalid('name has 1 to 375 characters without surrounding spaces.');
-  if (typeof f.default_currency !== 'string' || !/^[A-Z]{3}$/.test(f.default_currency))
-    invalid('default_currency is an ISO 4217 code (required).');
-  if (f.status !== undefined && f.status !== 'ACTIVE') invalid('status is ACTIVE, the documented value.');
-  if (f.feed_type !== undefined && f.feed_type !== 'PRIMARY') invalid('AMCP writes PRIMARY feeds only.');
-  checkSchedule(f.schedule);
+  const set = violationSet('INVALID_SNAPCHAT_PRODUCT_FEED');
+  set.rule('product_feeds', () => {
+    const extra = Object.keys(item(p)).filter(k => !fields.includes(k));
+    if (extra.length)
+      invalid(
+        'A product feed takes ' +
+          fields.join(', ') +
+          '; unqualified: ' +
+          extra.join(', ') +
+          ' (supplemental feeds stay outside AMCP).',
+      );
+  });
+  // r25-violations-waves-2b (#23): the feed's rules are judged together (the shape guards above stay first); the schedule's own rules nest.
+  set.rule('id', () => {
+    if (kind === 'update' && !snapId(f.id)) invalid('id names the product feed to update.');
+  });
+  set.rule('catalog_id', () => {
+    if (f.catalog_id !== catalogOf(p)) invalid('catalog_id is the catalog in the path.');
+  });
+  set.rule('name', () => {
+    if (!text(f.name, 375)) invalid('name has 1 to 375 characters without surrounding spaces.');
+  });
+  set.rule('default_currency', () => {
+    if (typeof f.default_currency !== 'string' || !/^[A-Z]{3}$/.test(f.default_currency))
+      invalid('default_currency is an ISO 4217 code (required).');
+  });
+  set.rule('status', () => {
+    if (f.status !== undefined && f.status !== 'ACTIVE') invalid('status is ACTIVE, the documented value.');
+  });
+  set.rule('feed_type', () => {
+    if (f.feed_type !== undefined && f.feed_type !== 'PRIMARY') invalid('AMCP writes PRIMARY feeds only.');
+  });
+  set.rule('schedule', () => checkSchedule(f.schedule));
+  set.done();
 }
 const read = (
   p: CompiledRequest,

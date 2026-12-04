@@ -13,6 +13,7 @@ import {
 } from './tiktok-catalog-kit.js';
 import {tiktokCatalogIdPattern} from './tiktok-catalog-scope.js';
 import {defineFamily, fail} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 import {sha256, stable} from './security.js';
 
 /**
@@ -133,34 +134,77 @@ const logStep = (b: JsonObject, receipt: JsonObject) => ({
   id: 'product handling ' + receipt.feed_log_id,
 });
 function checkProducts(b: JsonObject, requireAll: boolean): string[] {
-  checkIds(b, code);
-  if (b.feed_id !== undefined && !logId(b.feed_id)) invalid(code, 'feed_id', 'feed_id must be a feed ID.');
-  const list = b.products;
-  if (!Array.isArray(list) || !list.length || list.length > maxProducts)
-    invalid(code, 'products', 'products must list 1 to ' + maxProducts + ' products.');
-  const ids: string[] = [];
-  list.forEach((p, i) => {
-    if (!obj(p)) return invalid(code, 'products[' + i + ']', 'Each product must be an object.');
-    for (const key of Object.keys(p))
-      if (!productKeys.has(key))
-        invalid(code, 'products[' + i + '].' + key, '"' + key + '" is not a product field TikTok’s pages list.');
-    const given = idKeys.filter(k => p[k] !== undefined);
-    if (given.length !== 1)
-      invalid(code, 'products[' + i + ']', 'Each product needs exactly one identifier of ' + idKeys.join(', ') + '.');
-    const id = p[given[0]!];
-    if (typeof id !== 'string' || !id.trim() || id.length > 100)
-      invalid(code, 'products[' + i + '].' + given[0], 'The identifier must be a text of 1 to 100 characters.');
-    ids.push(given[0] + ':' + id);
-    if (!clean(p))
-      invalid(code, 'products[' + i + ']', 'A product field holds a control character or an unsupported value.');
-    if (p.availability !== undefined && !availability.includes(p.availability as string))
-      invalid(code, 'products[' + i + '].availability', 'availability must be ' + availability.join(', ') + '.');
-    if (requireAll && given[0] === 'sku_id')
-      for (const need of ['title', 'description', 'availability', 'brand', 'image_url'])
-        if (p[need] === undefined)
-          invalid(code, 'products[' + i + '].' + need, need + ' is required for a new E-commerce product.');
+  // r25-violations-waves-2b (#65): every rule of the request and of each product is judged and the write is refused once with all. A product
+  // that is no object is judged by that alone; the identifier rules read the one identifier a product has, and the duplicate rule runs when every
+  // product held.
+  const set = violationSet(code);
+  set.rule('request', () => checkIds(b, code));
+  set.rule('feed_id', () => {
+    if (b.feed_id !== undefined && !logId(b.feed_id)) invalid(code, 'feed_id', 'feed_id must be a feed ID.');
   });
-  if (new Set(ids).size !== ids.length) invalid(code, 'products', 'Duplicate product identifiers are not supported.');
+  const list = b.products;
+  if (
+    !set.rule('products', () => {
+      if (!Array.isArray(list) || !list.length || list.length > maxProducts)
+        invalid(code, 'products', 'products must list 1 to ' + maxProducts + ' products.');
+    })
+  ) {
+    set.done();
+    return [];
+  }
+  const ids: string[] = [];
+  let all = true;
+  (list as unknown[]).forEach((p, i) => {
+    const at = 'products[' + i + ']';
+    if (
+      !set.rule(at, () => {
+        if (!obj(p)) invalid(code, at, 'Each product must be an object.');
+      })
+    )
+      return void (all = false);
+    const o = p as JsonObject;
+    for (const key of Object.keys(o))
+      all =
+        set.rule(at + '.' + key, () => {
+          if (!productKeys.has(key)) invalid(code, at + '.' + key, '"' + key + '" is not a product field TikTok’s pages list.');
+        }) && all;
+    const given = idKeys.filter(k => o[k] !== undefined);
+    const one = set.rule(at, () => {
+      if (given.length !== 1)
+        invalid(code, at, 'Each product needs exactly one identifier of ' + idKeys.join(', ') + '.');
+    });
+    if (one) {
+      const id = o[given[0]!];
+      if (
+        set.rule(at + '.' + given[0], () => {
+          if (typeof id !== 'string' || !id.trim() || id.length > 100)
+            invalid(code, at + '.' + given[0], 'The identifier must be a text of 1 to 100 characters.');
+        })
+      )
+        ids.push(given[0] + ':' + id);
+      else all = false;
+    } else all = false;
+    all =
+      set.rule(at, () => {
+        if (!clean(o)) invalid(code, at, 'A product field holds a control character or an unsupported value.');
+      }) && all;
+    all =
+      set.rule(at + '.availability', () => {
+        if (o.availability !== undefined && !availability.includes(o.availability as string))
+          invalid(code, at + '.availability', 'availability must be ' + availability.join(', ') + '.');
+      }) && all;
+    if (one && requireAll && given[0] === 'sku_id')
+      for (const need of ['title', 'description', 'availability', 'brand', 'image_url'])
+        set.rule(at + '.' + need, () => {
+          if (o[need] === undefined) invalid(code, at + '.' + need, need + ' is required for a new E-commerce product.');
+        });
+  });
+  if (all)
+    set.rule('products', () => {
+      if (new Set(ids).size !== ids.length)
+        invalid(code, 'products', 'Duplicate product identifiers are not supported.');
+    });
+  set.done();
   return ids;
 }
 const skus = (ids: string[]) => ids.filter(i => i.startsWith('sku_id:')).map(i => i.slice(7));
