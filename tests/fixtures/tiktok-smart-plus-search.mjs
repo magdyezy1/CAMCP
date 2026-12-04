@@ -146,6 +146,9 @@ export function smartPlusSearchAdvertiser({
       return page([
         {advertiser_id: smartPlusSearchAccount, currency: 'USD', timezone: 'Etc/GMT', status: 'STATUS_ENABLE'},
       ]);
+    // r25-name-uniqueness (review S2-4): the read of a campaign create's name (the classic list filtered by the name) finds no holder. Without
+    // this answer the read failed, was retried three times at prepare and at execute, and the journeys pinned those retries.
+    if (method === 'GET' && path === '/v1.3/campaign/get/' && filtering.campaign_name !== undefined) return page([]);
     if (method === 'GET' && path === '/v1.3/smart_plus/campaign/get/')
       return page(idsOf('campaign_ids', campaigns, 'campaign_id').map(row => structuredClone(row)));
     if (method === 'GET' && path === '/v1.3/smart_plus/adgroup/get/') {

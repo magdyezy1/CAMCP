@@ -11,10 +11,10 @@ import {object} from './write-common.js';
  *   128 characters. The service performs a case-insensitive comparison when it compares the name to existing campaign names."
  * - adgroup, element Name: "The name must be unique among all active ad groups within the campaign. The name can contain a maximum of 256
  *   characters."
- * The campaign page cites case-insensitivity; the ad group page does not, and says "active" without defining it. Lead's rule (2026-12-04): where a
- * line cannot be cited, compare case-insensitively and count every status. So an ad group name is compared as a campaign's is (trimmed,
- * case-insensitively) and an ad group holds its name in any status the list returns; a campaign holds its name while it is Active, Paused,
- * BudgetPaused or BudgetAndManualPaused (the page's "active or paused"). Microsoft does not page these lists: a list of a thousand or more is cut and not whole.
+ * The campaign page cites case-insensitivity and "active or paused": a campaign holds its name while it is Active, Paused, BudgetPaused or
+ * BudgetAndManualPaused, compared case-insensitively. The ad group page cites neither: following its words (lead 2026-12-04, replacing the earlier
+ * rule), an ad group is REFUSED only for an exact-case match on an Active ad group; a paused or expired holder, or a name that differs in case, is
+ * listed as a warning (`warn`), never a refusal. Microsoft does not page these lists: a list of a thousand or more is cut and not whole.
  * The read is GetCampaignsByAccountId (every campaign type) or GetAdGroupsByCampaignId. Checked: AddCampaigns, UpdateCampaigns (a Name set),
  * AddAdGroups and UpdateAdGroups (a Name set); the campaign or ad group a rename targets is never its own holder.
  */
@@ -70,6 +70,9 @@ export function microsoftNameLookup(plan: CompiledRequest): NameLookup | undefin
             name: claim.name,
             id: String(row.Id),
             status: typeof row.Status === 'string' ? row.Status : null,
+            // An ad group is refused only for an exact-case match on an Active one (the page: "unique among all active ad groups"); any other
+            // match, a paused or expired holder or a name that differs in case, is a warning (review S2-2, lead 2026-12-04).
+            ...(!campaigns && !(row.Status === 'Active' && row.Name === claim.name) ? {warn: true} : {}),
           });
         }
       return {holders, whole: rows === null || (Array.isArray(rows) && rows.length < listLimit)};

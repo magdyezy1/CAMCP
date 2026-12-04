@@ -130,6 +130,7 @@ import {
   nameUnknownReason,
   nameWarningReason,
   readNames,
+  refusingHolders,
 } from './name-uniqueness.js';
 import {attachedCandidates, type AttachedFor} from './attached-candidates.js';
 import type {WriteReviewHooks} from './provider-adapter.js';
@@ -1119,12 +1120,15 @@ export class WriteReviewService {
     actor: Actor,
     plan: CompiledRequest,
     connectionId: string,
+    // The answers read, for the name check of the same prepare to use (review S3-1): one read of the same names, not two.
+    seen: TransportResult[] = [],
   ): Promise<{ids: string[]; whole: boolean} | undefined> {
     const lookup = findCreated(plan);
     if (!lookup?.existing) return undefined;
     const {read} = this.guardedReader(actor, plan, connectionId, 'The read of what already exists must be read-only.');
     const responses: TransportResult[] = [];
     for (const request of lookup.reads) responses.push(await read(request));
+    seen.push(...responses);
     return lookup.existing(responses);
   }
   /**
@@ -1132,11 +1136,19 @@ export class WriteReviewService {
    * who holds them, through the review's guarded reader (src/name-uniqueness.ts). Undefined for a write that claims none. The holders found,
    * and whether the lists were whole, are the caller's to judge: prepare refuses a holder, execute calls it a changed state.
    */
-  private async claimedNames(actor: Actor, plan: CompiledRequest, connectionId: string) {
-    const lookup = reviewHooks(plan.gateway)?.nameLookup?.(plan, (path, query = {}, body, method = 'GET') =>
-      stateRead(plan, path, query, body, method),
+  private async claimedNames(
+    actor: Actor,
+    plan: CompiledRequest,
+    connectionId: string,
+    // `prefetched`: what the create's own lookup read at this prepare. `refusingOnly`: execute, where a lookup that only warns is never read (review S2-3).
+    options: {prefetched?: TransportResult[]; refusingOnly?: boolean} = {},
+  ) {
+    const lookup = reviewHooks(plan.gateway)?.nameLookup?.(
+      plan,
+      (path, query = {}, body, method = 'GET') => stateRead(plan, path, query, body, method),
+      options.prefetched?.length ? options.prefetched : undefined,
     );
-    if (!lookup) return undefined;
+    if (!lookup || (options.refusingOnly && lookup.advisory)) return undefined;
     const {read} = this.guardedReader(actor, plan, connectionId, 'The read of the claimed names must be read-only.');
     return readNames(lookup, read);
   }
@@ -1147,18 +1159,19 @@ export class WriteReviewService {
   private async namesStillFree(actor: Actor, plan: CompiledRequest, review: JsonObject): Promise<void> {
     let names;
     try {
-      names = await this.claimedNames(actor, plan, review.connection_id);
+      names = await this.claimedNames(actor, plan, review.connection_id, {refusingOnly: true});
     } catch (e) {
       throw e instanceof MirrorError && refusedBeforeSending.includes(e.code)
         ? notSent(e, String(review.id))
         : this.ownershipRefused(actor, review, e);
     }
-    if (!names?.holders.length || names.advisory) return;
+    const taken = names ? refusingHolders(names) : [];
+    if (!taken.length) return;
     fail(
       'STATE_CHANGED',
       'A name this review claims was taken after it was prepared (the details name the object that holds it). Prepare and review a fresh request with another name.',
       {
-        ...nameTakenDetails(names.holders),
+        ...nameTakenDetails(taken),
         submission: 'not_sent',
         gateway: plan.gateway,
         ...this.again(actor, review, true),
@@ -1729,10 +1742,11 @@ export class WriteReviewService {
     );
     const override = creativeGiven ? {creative_edit_confirmed: true} : {};
     // What already exists of what a create would make, frozen with the review (R2.5 M2, lead re-review N3).
-    const existing = await this.freezeExisting(actor, plan, c.id);
+    const seen: TransportResult[] = [],
+      existing = await this.freezeExisting(actor, plan, c.id, seen);
     // A name the provider keeps unique and an object already holds is refused here, before anything is stored or sent (r25-name-uniqueness).
-    const claimed = await this.claimedNames(actor, plan, c.id);
-    if (claimed?.holders.length && !claimed.advisory) throw nameRefusal(claimed.holders);
+    const claimed = await this.claimedNames(actor, plan, c.id, {prefetched: seen});
+    if (claimed && refusingHolders(claimed).length) throw nameRefusal(refusingHolders(claimed));
     const nameCheck = claimed ? nameCheckOf(claimed) : undefined;
     const fingerprint = sha256(
         stable({tenant: actor.tenantId, user: actor.userId, connection: c.id, plan, ...override}),

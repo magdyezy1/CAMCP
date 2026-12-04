@@ -5,6 +5,7 @@ import {googleAdsCustomers} from './google-version.js';
 import {object} from './write-common.js';
 import {frozen} from './created-agreement.js';
 import {googleBuildLookup} from './google-atomic-builds.js';
+import type {TransportResult} from './transport.js';
 
 /**
  * Google Ads names that must be unique (r25-name-uniqueness, 2026-12-04). The pages, read 2026-12-04 at developers.google.com/google-ads/api/
@@ -61,25 +62,59 @@ const rowsOf = (response: {data?: unknown} | undefined, resource: Resource): Jso
 const livePart = (r: Resource) => (r === 'campaign' ? "IN ('ENABLED', 'PAUSED')" : "!= 'REMOVED'");
 const list = (values: string[]) => values.map(v => "'" + v + "'").join(', ');
 
-function claimsOf(plan: CompiledRequest): Claim[] | undefined {
+/**
+ * What a write claims, and what its create's own lookup (src/google-write-reconciliation.ts) reads at prepare, in order: that lookup's answers
+ * serve the check (review S3-1) unless its search was narrowed to the campaigns' budgets, which would hide a campaign of the name on another budget.
+ */
+interface Claims {
+  claims: Claim[];
+  /** The resources of the create's own lookup, one search each, in its order. */
+  order: Resource[];
+  /** The campaign search of that lookup is filtered by budget: its answer cannot show a campaign of the name on another budget. */
+  campaignFiltered: boolean;
+}
+function claimsOf(plan: CompiledRequest): Claims | undefined {
   const route = /\/([A-Za-z]+):mutate$/.exec(plan.path)?.[1];
   if (plan.method !== 'POST') return undefined;
   if (route === 'googleAds') {
     const build = googleBuildLookup(plan);
     if (!build) return undefined;
-    return build.anchors.flatMap((a): Claim[] => {
-      const resource = a.resource as Resource;
-      if (!Object.hasOwn(shownKind, resource)) return [];
-      if (!underCampaign(resource)) return [{resource, name: a.name}];
-      // A parent the build itself creates is new, so nothing can be in it yet.
-      return a.parent && campaignName.test(a.parent.ref) && !build.anchorTemps.includes(a.parent.ref)
-        ? [{resource, name: a.name, parent: a.parent.ref}]
-        : [];
-    });
+    const campaigns = build.anchors.filter(a => a.resource === 'campaign');
+    return {
+      order: [...new Set(build.anchors.map(a => a.resource as Resource))],
+      // The lookup filters campaigns by budget when every one names an existing budget (the same test as its own).
+      campaignFiltered:
+        campaigns.length > 0 &&
+        campaigns.every(
+          a =>
+            !!a.parent &&
+            !build.anchorTemps.includes(a.parent.ref) &&
+            !/\/-\d+$/.test(a.parent.ref) &&
+            gaqlText(a.parent.ref),
+        ),
+      claims: build.anchors.flatMap((a): Claim[] => {
+        const resource = a.resource as Resource;
+        if (!Object.hasOwn(shownKind, resource)) return [];
+        if (!underCampaign(resource)) return [{resource, name: a.name}];
+        // A parent the build itself creates is new, so nothing can be in it yet.
+        return a.parent && campaignName.test(a.parent.ref) && !build.anchorTemps.includes(a.parent.ref)
+          ? [{resource, name: a.name, parent: a.parent.ref}]
+          : [];
+      }),
+    };
   }
   const resource = route ? routes[route] : undefined,
     operations = object(plan.body).operations;
   if (!resource || !Array.isArray(operations) || !operations.length) return undefined;
+  const claims = direct(resource, operations);
+  return {
+    claims,
+    order: [resource],
+    campaignFiltered:
+      resource === 'campaign' && operations.every(op => gaqlText(frozen(object(object(op).create), 'campaign_budget'))),
+  };
+}
+function direct(resource: Resource, operations: unknown[]): Claim[] {
   return operations.flatMap((op): Claim[] => {
     const create = object(object(op).create),
       update = object(object(op).update);
@@ -100,14 +135,28 @@ function claimsOf(plan: CompiledRequest): Claim[] | undefined {
   });
 }
 
-export function googleNameLookup(plan: CompiledRequest, read: StateReadBuilder): NameLookup | undefined {
-  const claims = claimsOf(plan)?.filter(c => gaqlText(c.name));
-  if (!claims?.length || !plan.accountId) return undefined;
+export function googleNameLookup(
+  plan: CompiledRequest,
+  read: StateReadBuilder,
+  prefetched?: TransportResult[],
+): NameLookup | undefined {
+  const found = claimsOf(plan),
+    claims = found?.claims.filter(c => gaqlText(c.name));
+  if (!found || !claims?.length || !plan.accountId) return undefined;
+  // The answers of the create's own lookup of what exists, read once at this prepare (review S3-1): used as they are when they are one search per
+  // resource, from a create (a rename's lookup is its own), and not narrowed by budget. Anything else is read again.
+  const shared =
+    prefetched !== undefined &&
+    prefetched.length === found.order.length &&
+    !found.campaignFiltered &&
+    claims.every(c => c.self === undefined);
   const search = googleAdsCustomers + normalizeAccount(plan.gateway, plan.accountId) + '/googleAds:search',
     resources = [...new Set(claims.map(c => c.resource))],
     // The reads in order: for each resource the rows that hold its names, then (ad groups and asset groups renamed) the renamed rows' own campaigns.
-    plans: {resource: Resource; role: 'names' | 'selves'}[] = [],
-    reads = resources.flatMap(resource => {
+    plans: {resource: Resource; role: 'names' | 'selves'}[] = shared
+      ? found.order.map(resource => ({resource, role: 'names' as const}))
+      : [],
+    reads = (shared ? [] : resources).flatMap(resource => {
       const mine = claims.filter(c => c.resource === resource),
         parentCol = underCampaign(resource) ? 'campaign' : undefined,
         // A parent filter only where every claim names its parent (a rename's parent is read in the selves read).
@@ -125,6 +174,7 @@ export function googleNameLookup(plan: CompiledRequest, read: StateReadBuilder):
                   resource + '.name',
                   resource + '.status',
                   ...(parentCol ? [resource + '.' + parentCol] : []),
+                  ...(resource === 'campaign_budget' ? [resource + '.explicitly_shared'] : []),
                 ].join(', ') +
                 ' FROM ' +
                 resource +
@@ -136,6 +186,8 @@ export function googleNameLookup(plan: CompiledRequest, read: StateReadBuilder):
                 resource +
                 '.status ' +
                 livePart(resource) +
+                // A budget that is not explicitly shared takes its name from its campaign and holds none (CampaignBudget.explicitly_shared, review S2-1).
+                (resource === 'campaign_budget' ? ' AND campaign_budget.explicitly_shared = TRUE' : '') +
                 (bound
                   ? ' AND ' + resource + '.campaign IN (' + list([...new Set(mine.map(c => c.parent!))]) + ')'
                   : '') +
@@ -176,6 +228,7 @@ export function googleNameLookup(plan: CompiledRequest, read: StateReadBuilder):
     });
   return {
     reads,
+    ...(shared ? {answered: prefetched} : {}),
     held(responses) {
       const holders: NameHolder[] = [];
       let whole = true;
@@ -203,6 +256,13 @@ export function googleNameLookup(plan: CompiledRequest, read: StateReadBuilder):
         for (const row of rowsOf(answer(claim.resource, 'names'), claim.resource)) {
           if (text(row, 'name') !== claim.name || text(row, 'resource_name') === claim.self) continue;
           if (parentCol && text(row, 'campaign') !== parent) continue;
+          // The query says these too; a shared answer was read without them (review S2-1, S3-1): a budget holds a name only while explicitly shared,
+          // and a campaign only while enabled or paused.
+          if (claim.resource === 'campaign_budget' && (row.explicitlyShared ?? row.explicitly_shared) !== true)
+            continue;
+          const status = text(row, 'status');
+          if (claim.resource === 'campaign' && status !== undefined && !['ENABLED', 'PAUSED'].includes(status))
+            continue;
           holders.push({
             kind: shownKind[claim.resource],
             name: claim.name,

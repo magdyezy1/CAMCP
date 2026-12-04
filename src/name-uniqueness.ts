@@ -41,7 +41,8 @@ export async function readNames(lookup: NameLookup, read: Read): Promise<NameRea
   return lookup.advisory ? {...reading, advisory: true} : reading;
 }
 async function readNamesOf(lookup: NameLookup, read: Read): Promise<NameReading> {
-  const responses: TransportResult[] = [];
+  // The answers a create's own lookup already read at prepare (review S3-1) count as read: nothing asks the provider again for them.
+  const responses: TransportResult[] = [...(lookup.answered ?? [])];
   let incomplete: string | undefined,
     batch = lookup.reads;
   try {
@@ -74,9 +75,16 @@ export function suggestName(name: string): string {
 const shown = (v: string | null) => (v === null ? null : v.replace(/[^\w .:-]/g, '').slice(0, 64));
 const holderView = (h: NameHolder): JsonObject => ({kind: h.kind, id: shown(h.id), status: shown(h.status)});
 
+/**
+ * The holders a refusal may name: none for an advisory lookup, and for any other the holders the provider's documentation backs (a holder
+ * marked `warn` is shown as a warning, never refused: review S2-2).
+ */
+export const refusingHolders = (reading: NameReading): NameHolder[] =>
+  reading.advisory ? [] : reading.holders.filter(h => !h.warn);
+
 /** The check's answer, as stored with the review and shown by it. */
 export function nameCheckOf(reading: NameReading, now = Date.now()): NameCheck {
-  if (reading.advisory && reading.holders.length)
+  if (reading.holders.length && !refusingHolders(reading).length)
     return {status: 'warning', checked_at: now, existing: reading.holders.slice(0, 5).map(holderView)};
   return reading.incomplete === undefined
     ? {status: 'free', checked_at: now}

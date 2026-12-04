@@ -31,12 +31,20 @@ const creates = new Set(['/v1.3/campaign/create/', '/v1.3/smart_plus/campaign/cr
  * Set true to refuse it as a create is, once a live check on a campaign made for it shows TikTok refusing the duplicate.
  */
 export const tiktokRenameRefuses = false;
+/**
+ * THE other switch (review S1-1, lead 2026-12-04): a create that carries a `request_id` is a WARNING, never a refusal. The pages' own line is that
+ * request_id is the "Request ID with which you can create campaigns with duplicate names" (create-a-campaign, create-an-upgraded-smart-campaign,
+ * read 2026-12-04), and AMCP sends one on every Smart+ create (src/tiktok-smart-plus-campaigns.ts). The live 40002 of 2026-12-04 was a classic create
+ * with no key, which stays refused. Set true once a live check shows TikTok refusing a duplicate that carries a key.
+ */
+export const tiktokKeyedCreateRefuses = false;
 export function tiktokNameLookup(plan: CompiledRequest, read: StateReadBuilder): NameLookup | undefined {
   const rename = renames.has(plan.path);
   if (!(creates.has(plan.path) && plan.method === 'POST') && !(rename && plan.method === 'POST')) return undefined;
   if (!plan.accountId) return undefined;
   const given = object(plan.body).campaign_name,
     self = rename ? String(object(plan.body).campaign_id ?? '') : undefined,
+    keyed = !rename && typeof object(plan.body).request_id === 'string' && object(plan.body).request_id !== '',
     name = typeof given === 'string' ? given.trim() : '';
   if (!name || name.length > 512 || (rename && !/^\d+$/.test(self!))) return undefined;
   const list = read('/v1.3/campaign/get/', {
@@ -49,7 +57,7 @@ export function tiktokNameLookup(plan: CompiledRequest, read: StateReadBuilder):
   list.action = 'tiktok_campaign_get';
   const dataOf = (response: {data?: unknown} | undefined) => object(object(response?.data).data);
   return {
-    ...(rename && !tiktokRenameRefuses ? {advisory: true} : {}),
+    ...((rename && !tiktokRenameRefuses) || (keyed && !tiktokKeyedCreateRefuses) ? {advisory: true} : {}),
     reads: [list],
     more(responses) {
       const last = dataOf(responses.at(-1)),

@@ -2175,7 +2175,7 @@ export interface WriteReviewHooks {
    * declaration. A holder found refuses the prepare (NAME_ALREADY_USED) and, at execute, the review (STATE_CHANGED); a list that was capped or
    * failed leaves the check unknown, and the provider decides.
    */
-  nameLookup?(plan: CompiledRequest, read: StateReadBuilder): NameLookup | undefined;
+  nameLookup?(plan: CompiledRequest, read: StateReadBuilder, prefetched?: TransportResult[]): NameLookup | undefined;
 }
 /** An existing object that holds a name a write claims, as the review names it. */
 export interface NameHolder {
@@ -2185,6 +2185,8 @@ export interface NameHolder {
   name: string;
   id: string;
   status: string | null;
+  /** The provider's documentation does not back refusing this one (a paused ad group, a name that differs in case): a warning only. */
+  warn?: boolean;
 }
 /** The lookup of a write's claimed names (`WriteReviewHooks.nameLookup`). Reads only; nothing is sent. */
 export interface NameLookup {
@@ -2193,6 +2195,11 @@ export interface NameLookup {
    * in the review (`name_check.status` warning, a reason that asks for no flag), never a refusal, and execute does not call it a changed state.
    */
   advisory?: boolean;
+  /**
+   * Answers the review already holds of this lookup's reads (a create's own lookup of what exists, read at prepare, which Google's name check
+   * shares): they count as read, in order, and `reads` holds only what is still to ask. Execute never has them.
+   */
+  answered?: TransportResult[];
   /** The first reads; every one is read-only and read through the review's own guarded reader. */
   reads: CompiledRequest[];
   /** The reads that follow the responses so far (the next page of a list that names one); none once every list is whole. */

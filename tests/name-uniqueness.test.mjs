@@ -5,11 +5,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {MirrorError} from '../dist/src/errors.js';
-import {readNames, suggestName, nameCheckOf, nameRefusal} from '../dist/src/name-uniqueness.js';
+import {readNames, suggestName, nameCheckOf, nameRefusal, refusingHolders} from '../dist/src/name-uniqueness.js';
 import {googleNameLookup} from '../dist/src/google-name-lookup.js';
 import {microsoftNameLookup} from '../dist/src/microsoft-name-lookup.js';
 import {gtmNameLookup, gtmNameRefuses} from '../dist/src/gtm-name-lookup.js';
-import {tiktokNameLookup, tiktokRenameRefuses} from '../dist/src/tiktok-name-lookup.js';
+import {tiktokNameLookup, tiktokRenameRefuses, tiktokKeyedCreateRefuses} from '../dist/src/tiktok-name-lookup.js';
 import {advertiserWorld, answer} from './helpers/tiktok-advertiser-noise.mjs';
 import {standardCreates} from './helpers/tiktok-standard-creates.mjs';
 import {assertRefused} from './helpers/assert-refused.mjs';
@@ -206,6 +206,50 @@ test('Google: an unshared budget is no claim, a shared one is, and a name that c
   assert.equal(googleNameLookup(googlePlan('campaignCriteria', [{create: {name: 'x'}}]), read), undefined);
 });
 
+test('Google: only an explicitly shared budget holds a budget name; the budget a campaign carries under its own name holds nothing (review S2-1)', () => {
+  const lookup = googleNameLookup(googlePlan('campaignBudgets', [{create: {name: 'Brand'}}]), read);
+  assert.match(lookup.reads[0].body.query, /campaign_budget\.explicitly_shared = TRUE/);
+  const budget = (id, explicitlyShared) =>
+    row('campaignBudget', {
+      resourceName: 'customers/123/campaignBudgets/' + id,
+      name: 'Brand',
+      status: 'ENABLED',
+      explicitlyShared,
+    });
+  assert.deepEqual(lookup.held([results(budget(1, false))]).holders, []);
+  assert.deepEqual(
+    lookup.held([results(budget(1, false), budget(2, true))]).holders.map(h => h.id),
+    ['customers/123/campaignBudgets/2'],
+  );
+});
+
+test('Google: the rows a create’s own lookup already read are the answer at prepare, with no second read; a mismatched answer is read again (review S3-1)', async () => {
+  const plan = googlePlan('campaigns', [{create: {name: 'Spring'}}]),
+    prefetched = [results(campaignRow(9, 'Spring'), campaignRow(10, 'Spring', 'REMOVED'))],
+    seen = googleNameLookup(plan, read, prefetched);
+  assert.deepEqual(seen.reads, []);
+  const reading = await readNames(seen, async () => assert.fail('a prefetched answer is read again'));
+  assert.deepEqual(
+    reading.holders.map(h => h.id),
+    ['customers/123/campaigns/9'],
+    'a removed campaign holds no name',
+  );
+  assert.equal(reading.incomplete, undefined);
+  // Two answers for one resource is not what the create's lookup reads: the check reads for itself.
+  assert.equal(googleNameLookup(plan, read, [results(), results()]).reads.length, 1);
+  // A create's own search is narrowed to the budgets the campaigns name, so it cannot show a campaign of the name on another budget: read again.
+  const onBudget = googlePlan('campaigns', [
+    {create: {name: 'Spring', campaignBudget: 'customers/123/campaignBudgets/5'}},
+  ]);
+  assert.equal(googleNameLookup(onBudget, read, [results()]).reads.length, 1);
+  // A cut answer is not whole, and says so.
+  const cut = Array.from({length: 100}, (_, i) => campaignRow(i + 100, 'Other ' + i));
+  assert.equal(
+    (await readNames(googleNameLookup(plan, read, [results(...cut)]), async () => assert.fail('read'))).incomplete,
+    'list_not_whole',
+  );
+});
+
 // ---- Microsoft Advertising
 const microsoftPlan = (action, body) => ({
   gateway: 'microsoft_ads_native_action',
@@ -247,29 +291,30 @@ test('Microsoft: a campaign rename is never its own holder, and a list of a thou
   );
 });
 
-test('Microsoft: an ad group clashes with a same-named ad group of its own campaign in any status (the page’s "active" is not defined)', () => {
+test('Microsoft: an ad group is refused only for an exact-case match on an Active ad group of its campaign; a paused holder or a case-only match is a warning (review S2-2)', async () => {
   const lookup = microsoftNameLookup(
     microsoftPlan('AddAdGroups', {CampaignId: '77', AdGroups: [{Name: 'Core', Status: 'Paused'}]}),
   );
   assert.equal(lookup.reads[0].action, 'GetAdGroupsByCampaignId');
   assert.equal(lookup.reads[0].body.CampaignId, '77');
-  const {holders} = lookup.held([
-    {
-      data: {
-        AdGroups: [
-          {Id: '5', Name: 'core', Status: 'Active'},
-          {Id: '6', Name: 'Core', Status: 'Paused'},
-        ],
-      },
-    },
-  ]);
+  const answer = rows => [{data: {AdGroups: rows}}];
+  const reading = async rows => readNames({...lookup, held: () => lookup.held(answer(rows))}, async () => ({data: {}}));
+  const exact = await reading([{Id: '5', Name: 'Core', Status: 'Active'}]);
   assert.deepEqual(
-    holders.map(h => [h.kind, h.id, h.status]),
-    [
-      ['ad group', '5', 'Active'],
-      ['ad group', '6', 'Paused'],
-    ],
+    refusingHolders(exact).map(h => [h.kind, h.id, h.status]),
+    [['ad group', '5', 'Active']],
   );
+  for (const rows of [
+    [{Id: '6', Name: 'Core', Status: 'Paused'}],
+    [{Id: '7', Name: 'Core', Status: 'Expired'}],
+    [{Id: '8', Name: 'core', Status: 'Active'}],
+  ]) {
+    const warned = await reading(rows);
+    assert.equal(warned.holders.length, 1);
+    assert.deepEqual(refusingHolders(warned), [], JSON.stringify(rows));
+    assert.equal(nameCheckOf(warned).status, 'warning');
+  }
+  assert.equal(nameCheckOf(await reading([])).status, 'free');
   assert.equal(
     microsoftNameLookup(microsoftPlan('UpdateAdGroups', {CampaignId: '77', AdGroups: [{Id: '5', Name: 'Core'}]})).held([
       {data: {AdGroups: [{Id: '5', Name: 'Core', Status: 'Active'}]}},
@@ -464,6 +509,71 @@ test('the compact view keeps the review’s name lines: the default prepare answ
     const view = reviewView(review, 'run', 'step');
     assert.equal(view.name_check.status, 'unknown');
     assert.ok(view.execute_requirements.reasons.some(r => r.effect === 'name_not_checked'));
+  } finally {
+    f.close();
+  }
+});
+
+test('TikTok: a create that carries a request_id is a warning, never a refusal: the page says that key is how a duplicate name is created (review S1-1)', async () => {
+  assert.equal(tiktokKeyedCreateRefuses, false);
+  const names = nameWorld({rows: [campaignRowOf('555', 'Synthetic campaign')]}),
+    f = standardCreates(world(), {tenant: 'name-keyed', get: names.get});
+  try {
+    const review = (await f.prepare('campaign', p => ({...p, request_id: '700100200300'}))).data;
+    assert.equal(review.name_check.status, 'warning');
+    assert.deepEqual(
+      review.name_check.existing.map(e => e.id),
+      ['555'],
+    );
+    assert.ok(review.execute_requirements.reasons.some(r => r.effect === 'name_may_clash'));
+    assert.equal((await f.execute(review)).success, true);
+    assert.equal(f.sent.length, 1);
+    // The warning is read once, at prepare: its answer is never used at execute.
+    assert.equal(names.state.asked.length, 1);
+    // The same create without a key is the live case: refused.
+    assertRefused(await f.prepare('campaign'), 'NAME_ALREADY_USED', {writes: () => f.sent.length - 1});
+  } finally {
+    f.close();
+  }
+});
+
+test('TikTok: a Smart+ create (it always carries a request_id) is advisory, a classic one without a key refuses (review S1-1)', () => {
+  const plan = (path, body) => ({
+    gateway: 'tiktok_native_action',
+    method: 'POST',
+    path,
+    accountId: '9000000000000000001',
+    body,
+  });
+  assert.equal(
+    tiktokNameLookup(plan('/v1.3/smart_plus/campaign/create/', {campaign_name: 'Spring', request_id: '1'}), read)
+      .advisory,
+    true,
+  );
+  assert.equal(
+    tiktokNameLookup(plan('/v1.3/campaign/create/', {campaign_name: 'Spring', request_id: '1'}), read).advisory,
+    true,
+  );
+  assert.equal(tiktokNameLookup(plan('/v1.3/campaign/create/', {campaign_name: 'Spring'}), read).advisory, undefined);
+});
+
+test('TikTok: a warning-only check is not read again at execute (review S2-3)', async () => {
+  const names = nameWorld({rows: [campaignRowOf('555', 'Renamed')]}),
+    f = standardCreates(world(), {tenant: 'name-no-reread', get: names.get});
+  try {
+    const review = (
+      await f.write({
+        action: 'prepare',
+        arguments: {
+          action: 'tiktok_campaign_update',
+          account_id: f.world.id,
+          payload: {advertiser_id: f.world.id, campaign_id: '300', campaign_name: 'Renamed'},
+        },
+      })
+    ).data;
+    assert.equal(names.state.asked.length, 1);
+    assert.equal((await f.execute(review)).success, true);
+    assert.equal(names.state.asked.length, 1, 'no name read at execute');
   } finally {
     f.close();
   }
