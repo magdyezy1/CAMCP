@@ -493,7 +493,12 @@ function fixture(file = ':memory:', allowWrites = true) {
     ...extra,
   });
   const prepare = (operations: JsonObject[] = [update()], extra: JsonObject = {}) =>
-    service.call('amcp_write', {action: 'prepare', gateway, arguments: args(operations, extra)}, actor);
+    // evidence "full": these tests read the goal graph and the campaign lists AMCP read (what it hashes and compares), not the approver's compact view.
+    service.call(
+      'amcp_write',
+      {action: 'prepare', gateway, evidence: 'full', arguments: args(operations, extra)},
+      actor,
+    );
   const execute = (r: JsonObject, extra: JsonObject = {}) =>
     service.call(
       'amcp_write',

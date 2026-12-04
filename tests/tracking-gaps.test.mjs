@@ -1739,7 +1739,8 @@ test('Smart+ app fill: the ad group takes the advertiser’s one app of its plat
     const plan = createPlan('/v1.3/smart_plus/adgroup/create/', body);
     return {plan, said: await resolveTiktokAttached(plan, fillStage({'/v1.3/app/list/': {apps}}))};
   };
-  const base = {campaign_id: '55', promotion_type: 'APP_ANDROID', optimization_goal: 'INSTALL'};
+  // r25-smartplus-app-rest: discovery runs after the shape check, so the body is a whole ad group without its app.
+  const base = appGroup({app_id: undefined});
   const one = await run(
     [
       {app_id: '777', app_name: 'Shop', platform: 'ANDROID'},
@@ -1776,7 +1777,7 @@ test('Smart+ app fill: the ad group takes the advertiser’s one app of its plat
   assert.equal(web.said, undefined);
 });
 test('Smart+ app fill: the one attribution pair an eligible app offers, a choice for several, typed values untouched', async () => {
-  const body = {campaign_id: '55', promotion_type: 'APP_ANDROID', optimization_goal: 'INSTALL', app_id: '777'};
+  const body = appGroup({app_id: '777'});
   const answers = options => ({
     '/v1.3/app/list/': {apps: [{app_id: '777', is_attribution_flex_enable: true}]},
     '/v1.3/tool/available/attribution_source/': {available_attribution_source_list: options},
@@ -1810,7 +1811,7 @@ test('Smart+ app fill: the one attribution pair an eligible app offers, a choice
 });
 // Review S2-1: a choice's next_call replayed (as the caller would) must leave the pair whole, never one half ("set together" refusal).
 test('Smart+ app fill: every attribution candidate next_call, replayed, leaves the whole pair', async () => {
-  const body = {campaign_id: '55', promotion_type: 'APP_ANDROID', optimization_goal: 'INSTALL', app_id: '777'};
+  const body = appGroup({app_id: '777'});
   const stage = answers => ({
     ...fillStage(answers),
     callWith: (field, value) => ({
@@ -1884,7 +1885,8 @@ test('Smart+ campaign: TRAFFIC is an API limit with the Ads Manager path; APP_PR
     );
   for (const bad of [
     campaign({objective_type: 'APP_PROMOTION'}),
-    campaign({objective_type: 'APP_PROMOTION', app_promotion_type: 'MINIS'}),
+    // r25-smartplus-app-rest: MINIS is qualified now (tests/smartplus-app-rest.test.mjs); a MINIS campaign with an app stays refused.
+    campaign({objective_type: 'APP_PROMOTION', app_promotion_type: 'MINIS', app_id: '777'}),
     campaign({objective_type: 'APP_PROMOTION', app_promotion_type: 'APP_INSTALL', app_id: '777'}),
     campaign({objective_type: 'APP_PROMOTION', app_promotion_type: 'APP_INSTALL', sales_destination: 'WEBSITE'}),
     campaign({objective_type: 'WEB_CONVERSIONS', sales_destination: 'WEBSITE', app_promotion_type: 'APP_INSTALL'}),

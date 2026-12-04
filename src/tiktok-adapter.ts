@@ -17,6 +17,7 @@ import type {Store} from './store.js';
 import type {ReviewVolatile} from './review-state-core.js';
 import type {TransportResult} from './transport.js';
 import {MirrorError} from './errors.js';
+import {tiktokAttributionWindowActions} from './tiktok-attribution-window.js';
 // The write-shape and state refusals keep the write stages' own helper (src/write-common.ts).
 import {fail} from './write-common.js';
 import {pausedParentChildStatuses} from './paused-parents.js';
@@ -605,6 +606,8 @@ const refiled = (record: JsonObject): JsonObject =>
     ? record
     : {...record, category: 'Files'};
 const tiktokCatalog: CatalogHooks = Object.freeze({
+  // The attribution-window read, which the capture lacks (r25-smartplus-app-rest; src/tiktok-attribution-window.ts).
+  supplemental: Object.freeze({actions: tiktokAttributionWindowActions, requires: 'catalog' as const}),
   action: (a: Action): Action => {
     const raw = refiled(a.raw);
     return raw === a.raw ? a : {...a, raw};
@@ -918,6 +921,7 @@ export const tiktokHooks: ProviderHooks = Object.freeze({
       tiktokManualAdIdentityPrerequisites(plan, values);
     },
   }),
+  listing: Object.freeze({extra: tiktokAttributionWindowActions}),
   // Wave 4c round 6 (w4c-arc6-versions): what tools/list and amcp_tool_help say of its gateway (src/tool-notes.ts).
   notes: Object.freeze({
     description: 'Run one TikTok Business API action by name; LIST_ACTIONS and DESCRIBE_ACTION find it.',
