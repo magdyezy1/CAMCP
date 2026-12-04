@@ -43,9 +43,15 @@ export function listedSelectionRequested(input: JsonObject): string[] | undefine
   if (selection !== 'listed_inventory') bad('Choose supplied_products or listed_inventory as the selection.');
   // r25-violations-waves-2b (#67): once the selection is listed_inventory, the four rules that follow are independent and judged together.
   const set = violationSet('INVALID_ARGUMENT');
-  set.rule('gateway', () => {
-    if (input.gateway !== 'x_ads_native_action') bad('Selection of listed products is qualified for X catalogs only.');
-  });
+  // The other three rules are X's own contract: on another gateway the gateway refusal stands alone.
+  if (
+    !set.rule('gateway', () => {
+      if (input.gateway !== 'x_ads_native_action') bad('Selection of listed products is qualified for X catalogs only.');
+    })
+  ) {
+    set.done();
+    return undefined;
+  }
   set.rule('catalog_id', () => {
     if (
       typeof input.catalog_id !== 'string' ||

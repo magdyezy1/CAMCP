@@ -67,7 +67,10 @@ export function xCatalogIngestion(input: JsonObject) {
       });
       // An optional sale (COM-02 A): X's "amount CUR" and one "start/end" effective period.
       let sale = undefined as {amount: string} | undefined;
-      const sold = set.rule(at + '.sale_price', () => {
+      // The sale rule compares the sale's currency with the product's, so it waits for a currency that held.
+      const sold =
+        currency &&
+        set.rule(at + '.sale_price', () => {
         sale = catalogSale(p, i);
         if (sale && (p.sale_price_start_date === undefined) !== (p.sale_price_end_date === undefined))
           bad('X needs both the sale start and the sale end, or neither.', 'INVALID_CATALOG_SALE', {product: i + 1});

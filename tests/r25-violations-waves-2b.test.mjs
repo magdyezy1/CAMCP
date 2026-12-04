@@ -642,7 +642,8 @@ test('X catalog selection: the inspection flags and the listed selection rules a
     2,
     'inspect_other_listed_products',
   );
-  together(
+  // On another gateway the X-only rules do not run after the gateway refusal.
+  alone(
     caught(() =>
       listedSelectionRequested({
         gateway: 'snapchat_native_action',
@@ -651,9 +652,20 @@ test('X catalog selection: the inspection flags and the listed selection rules a
       }),
     ),
     'INVALID_ARGUMENT',
-    ['gateway', 'catalog_id', 'product_keys'],
-    3,
     'gateway',
+  );
+  together(
+    caught(() =>
+      listedSelectionRequested({
+        gateway: 'x_ads_native_action',
+        catalog_id: 'x',
+        requirements: {selection_source: 'listed_inventory', product_keys: []},
+      }),
+    ),
+    'INVALID_ARGUMENT',
+    ['catalog_id', 'product_keys'],
+    2,
+    'catalog_id',
   );
   // The selection itself is judged first and alone.
   alone(
@@ -692,5 +704,78 @@ test('X catalog ingestion: the request rules answer together with their own code
     ['products[1].retailer_id', 'products[1].currency'],
     2,
     'products[1].retailer_id',
+  );
+  const ok = {catalog_id: '123', allow_upsert: true};
+  // A currency that was refused leaves the sale rule (which compares currencies) unjudged.
+  alone(
+    caught(() => xCatalogIngestion({...ok, products: [{...a, currency: 'usd', sale_price: '5 USD'}]})),
+    'INVALID_X_CATALOG_IMPORT',
+    'products[0].currency',
+  );
+  // Each documented code nests under the old first refusal: a bad catalog_id leads, and every entry names its own code.
+  const codes = e => Object.fromEntries(e.details.violations.map(v => [v.field, v.code]));
+  const product = caught(() =>
+    xCatalogIngestion({catalog_id: 'bad', allow_upsert: true, products: [{...a, name: 'x'.repeat(151)}]}),
+  );
+  assertRefused(product, 'INVALID_X_CATALOG_IMPORT');
+  assert.equal(product.details.field, 'catalog_id');
+  assert.equal(codes(product).title, 'INVALID_X_CATALOG_PRODUCT');
+  const sale = caught(() => xCatalogIngestion({catalog_id: 'bad', allow_upsert: true, products: [{...a, sale_price: 'cheap'}]}));
+  assertRefused(sale, 'INVALID_X_CATALOG_IMPORT');
+  assert.equal(codes(sale)['products[0].sale_price'], 'INVALID_CATALOG_SALE');
+  const retire = caught(() =>
+    xCatalogIngestion({
+      catalog_id: 'bad',
+      allow_upsert: true,
+      products: [a],
+      requirements: {retire_retailer_ids: ['r1'], retire_availability: 'bogus'},
+    }),
+  );
+  assert.equal(codes(retire).retire_retailer_ids, 'INVALID_CATALOG_RETIREMENT');
+  assert.ok('catalog_id' in codes(retire));
+  const unknown = caught(() => xCatalogIngestion({catalog_id: 'bad', allow_upsert: true, products: [{...a, bogus: 1}]}));
+  assertRefused(unknown, 'INVALID_X_CATALOG_IMPORT');
+  assert.equal(codes(unknown)['products[0]'], 'INVALID_ARGUMENT');
+});
+
+test('TikTok custom conversion: a refused operator leaves the one-value rule unjudged', () => {
+  const run = rule =>
+    caught(() =>
+      assertTiktokCustomConversion(tt('/v1.3/custom_conversion/create/', {}), {
+        name: 'Mine',
+        event_source_type: 'PIXEL',
+        event_source_id: '123',
+        optimization_event: 'SHOPPING',
+        rules: [rule],
+      }),
+    );
+  alone(
+    run({parameter: 'BRAND', operator: 'GT', values: ['a', 'b']}),
+    'INVALID_TIKTOK_CUSTOM_CONVERSION',
+    'rules/0/operator',
+  );
+  alone(
+    run({parameter: 'PRICEE', operator: 'GT', values: ['a', 'b']}),
+    'INVALID_TIKTOK_CUSTOM_CONVERSION',
+    'rules/0/parameter',
+  );
+});
+
+test('Snapchat catalog ingestion: codes nest under the first refusal; a refused currency leaves the sale rule unjudged', () => {
+  const p = {retailer_id: 'r1', name: 'n', price: '10', currency: 'USD', image_url: 'https://a.example/i.jpg'};
+  const ok = {catalog_id: 'abc-123'};
+  alone(
+    caught(() => snapchatCatalogIngestion({...ok, products: [{...p, currency: 'usd', sale_price: '5 USD'}]})),
+    'INVALID_ARGUMENT',
+    'products[0].price',
+  );
+  const sale = caught(() =>
+    snapchatCatalogIngestion({catalog_id: 'bad id!', products: [{...p, sale_price: 'cheap'}]}),
+  );
+  assertRefused(sale, 'INVALID_SNAPCHAT_CATALOG_COMPARISON');
+  assert.equal(sale.details.field, 'catalog_id');
+  assert.equal(
+    sale.details.violations.find(v => v.field === 'products[0].sale_price').code,
+    'INVALID_CATALOG_SALE',
   );
 });

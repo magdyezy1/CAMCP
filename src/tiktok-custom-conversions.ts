@@ -273,10 +273,11 @@ export function assertTiktokCustomConversion(plan: CompiledRequest, body: JsonOb
         unique = set.rule(path + '/values', () => {
           if (new Set(values).size !== values.length) invalid(path + '/values', 'Rule values must be unique.');
         });
-        set.rule(path + '/values', () => {
-          if (comparisons.includes(o.operator as string) && values.length !== 1)
-            invalid(path + '/values', o.operator + ' compares with exactly one value.');
-        });
+        if (operated)
+          set.rule(path + '/values', () => {
+            if (comparisons.includes(o.operator as string) && values.length !== 1)
+              invalid(path + '/values', o.operator + ' compares with exactly one value.');
+          });
         if (kind)
           for (const v of values)
             set.rule(path + '/values', () => {

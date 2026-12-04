@@ -67,11 +67,15 @@ export function snapchatCatalogIngestion(input: JsonObject) {
           }) && required;
       if (required)
         set.rule(at + '.retailer_id', () => {
-          if ((p.retailer_id as string).length > 100 || (p.name as string).length > 500 || seen.has(p.retailer_id as string))
+          const id = p.retailer_id as string,
+            known = seen.has(id);
+          seen.add(id);
+          if (id.length > 100 || (p.name as string).length > 500 || known)
             bad('Product retailer IDs must be unique and at most 100 characters; names at most 500.');
-          seen.add(p.retailer_id as string);
         });
-      if (required)
+      // The sale rule compares the sale's currency with the product's, so it waits for a price and a currency that held.
+      const priced =
+        required &&
         set.rule(at + '.price', () => {
           if (!/^\d{1,12}(\.\d{1,6})?$/.test(p.price as string) || !/^[A-Z]{3}$/.test(p.currency as string))
             bad('Use an explicit currency and a nonnegative decimal price.');
@@ -103,7 +107,9 @@ export function snapchatCatalogIngestion(input: JsonObject) {
           bad('Use new, used or refurbished condition.');
       });
       let sale = undefined as {amount: string} | undefined;
-      const sold = set.rule(at + '.sale_price', () => {
+      const sold =
+        priced &&
+        set.rule(at + '.sale_price', () => {
         sale = catalogSale(p, i);
         if (sale && !/^\d{1,12}(\.\d{1,6})?$/.test(sale.amount))
           bad(

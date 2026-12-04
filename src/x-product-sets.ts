@@ -85,7 +85,7 @@ function keysOf(v: unknown): string[] {
 function checkFilters(v: unknown): void {
   if (!Array.isArray(v) || !v.length || v.length > maxFilters)
     invalid('filters lists 1 to ' + maxFilters + ' filters of {attribute, operator, value}.');
-  // r25-violations-waves-2b (#67): every filter's rules are judged and the filters are refused once with all; a filter of the wrong shape is
+  // r25-violations-waves-2b (#38, the filters): every filter's rules are judged and the filters are refused once with all; a filter of the wrong shape is
   // judged by that alone, and the format rules read an attribute and a value that held.
   const set = violationSet('INVALID_X_PRODUCT_SET');
   (v as unknown[]).forEach((f, i) => {
