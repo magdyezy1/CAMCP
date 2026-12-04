@@ -232,6 +232,16 @@ function assertValueFields(b: JsonObject): void {
     invalid('value_rule_set_id', 'value_rule_set_id must be the numeric ID of a value rule set of the advertiser.');
 }
 const automatic = ['location_ids', 'spc_audience_age', 'languages', 'operating_systems', 'excluded_audience_ids'];
+/** A Sales to an app catalog ad group, automatic targeting, suggestions off (create-an-upgraded-smart-ad-group, read 2026-12-04). */
+const catalogAppAutomatic = [
+  'location_ids',
+  'zipcode_ids',
+  'spc_audience_age',
+  'languages',
+  'audience_ids',
+  'excluded_audience_ids',
+  'gender',
+];
 const suggestions = [
   ...automatic,
   'age_groups',
@@ -675,7 +685,11 @@ function assertAppAdgroup(b: JsonObject): void {
             'optimization_event',
             'An IN_APP_EVENT or VALUE ad group needs optimization_event: an app event the app supports (/app/optimization_event/).',
           );
-      } else if (b.optimization_event !== undefined)
+      } else if (
+        // create-upgraded-smart-catalog-ads-for-app: "INSTALL (with optimization_event as ACTIVE)" for a Sales to an app catalog ad group (review S3-5).
+        !(b.catalog_id !== undefined && b.optimization_goal === 'INSTALL' && b.optimization_event === 'ACTIVE') &&
+        b.optimization_event !== undefined
+      )
         invalid(
           'optimization_event',
           'An ' +
@@ -1024,24 +1038,21 @@ export function assertTiktokSmartPlusAdgroup(plan: CompiledRequest, body: JsonOb
       );
     const spec = body.targeting_spec;
     if (!obj(spec)) invalid('targeting_spec', 'targeting_spec is required.');
-    // The catalog of a catalog ad group (r25-smartplus-catalog): its shape, and the app targeting type of Sales to an app.
-    assertCatalogAdgroup(body, spec, invalid, {
-      lead,
-      minis: tiktokSmartPlusMinisAdgroup(body),
-      app: tiktokSmartPlusAppAdgroup(body),
-    });
     // Growth Max (S3-1, Opus review of 48224faf): automatic targeting also lists gender and zipcode_ids for a Mini.
+    const catalogApp = tiktokSmartPlusAppAdgroup(body) && body.catalog_id !== undefined;
     const base =
       mode === 'MANUAL'
         ? manual
-        : suggest
-          ? suggestions
-          : tiktokSmartPlusMinisAdgroup(body)
-            ? [...automatic, 'gender', 'zipcode_ids']
-            : automatic;
+        : catalogApp
+          ? // A Sales to an app ad group in automatic mode, suggestions off: the page's own list (create-an-upgraded-smart-ad-group, read 2026-12-04; review S3-3).
+            catalogAppAutomatic
+          : suggest
+            ? suggestions
+            : tiktokSmartPlusMinisAdgroup(body)
+              ? [...automatic, 'gender', 'zipcode_ids']
+              : automatic;
     // Sales to an app names its app targeting type in the targeting (create-an-upgraded-smart-ad-group: "targeting_spec.app_targeting_type").
-    const allowed =
-      tiktokSmartPlusAppAdgroup(body) && body.catalog_id !== undefined ? [...base, 'app_targeting_type'] : base;
+    const allowed = catalogApp ? [...base, 'app_targeting_type'] : base;
     const ignored = Object.keys(spec).find(k => !allowed.includes(k));
     if (ignored)
       invalid(
@@ -1066,6 +1077,17 @@ export function assertTiktokSmartPlusAdgroup(plan: CompiledRequest, body: JsonOb
       path: 'targeting_spec/',
       maxAges: ['AGE_18_24', 'AGE_25_34', 'AGE_35_44', 'AGE_45_54', 'AGE_55_100'],
     });
+  });
+  // The catalog of a catalog ad group (r25-smartplus-catalog): its shape, and the app targeting type of Sales to an app. A rule of its own, so that it
+  // and the targeting rule report together (review S3-2).
+  set.rule('catalog_id', () => {
+    const spec = body.targeting_spec;
+    if (obj(spec))
+      assertCatalogAdgroup(body, spec, invalid, {
+        lead,
+        minis: tiktokSmartPlusMinisAdgroup(body),
+        app: tiktokSmartPlusAppAdgroup(body),
+      });
   });
   set.rule('budget', () => {
     if (

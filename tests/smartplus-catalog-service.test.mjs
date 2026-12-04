@@ -1,0 +1,338 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {Store} from '../dist/src/store.js';
+import {Registry} from '../dist/src/catalog.js';
+import {MirrorService} from '../dist/src/service.js';
+import {NativeTransport} from '../dist/src/transport.js';
+import {bindTiktokCatalog} from '../dist/src/tiktok-catalog-scope.js';
+import {assertRefused} from './helpers/assert-refused.mjs';
+
+// r25-smartplus-catalog, review S2-4: a catalog ad group and a catalog ad go through the real service (prepare and execute), so that the catalog family's own
+// read, its scope check, its assignment re-read and its projection are all exercised. Every ID is synthetic.
+const TIKTOK = '41414141-4141-4414-8414-414141414141',
+  gateway = 'tiktok_native_action',
+  account = '123',
+  bc = '7200',
+  catalog = '7100';
+const actor = {tenantId: 'tiktok-catalog-service', userId: 'operator', role: 'operator'},
+  owner = {...actor, role: 'admin'},
+  key = Buffer.alloc(32, 82).toString('base64');
+const connection = {
+  id: TIKTOK,
+  tenantId: actor.tenantId,
+  gateway,
+  accounts: [account],
+  writeAccounts: [account],
+  enabled: true,
+  label: 'Synthetic TikTok',
+  scopes: [],
+};
+const group = extra => ({
+  request_id: '810200300777',
+  campaign_id: '90',
+  operation_status: 'DISABLE',
+  adgroup_name: 'Synthetic catalog group',
+  promotion_type: 'WEBSITE',
+  optimization_goal: 'CLICK',
+  bid_type: 'BID_TYPE_NO_BID',
+  billing_event: 'CPC',
+  catalog_id: catalog,
+  catalog_authorized_bc_id: bc,
+  targeting_optimization_mode: 'AUTOMATIC',
+  targeting_spec: {location_ids: ['102358'], spc_audience_age: 'OVER_EIGHTEEN', languages: ['ar']},
+  schedule_type: 'SCHEDULE_FROM_NOW',
+  schedule_start_time: '2026-12-10 00:00:00',
+  ...extra,
+});
+const adBody = (ac = {}, extra = {}) => ({
+  adgroup_id: '9100',
+  ad_name: 'Synthetic catalog ad',
+  operation_status: 'DISABLE',
+  creative_list: [{creative_info: {ad_format: 'CATALOG_CAROUSEL', music_info: {music_id: 'music-1'}}}],
+  landing_page_url_list: [{landing_page_url: 'https://shop.example.test/sale'}],
+  ad_configuration: {
+    call_to_action_id: '700',
+    creative_auto_add_toggle: false,
+    creative_auto_enhancement_strategy_list: [],
+    identity_type: 'BC_AUTH_TT',
+    identity_id: 'idn-1',
+    identity_authorized_bc_id: '7000',
+    catalog_creative_toggle: true,
+    product_specific_type: 'ALL',
+    ...ac,
+  },
+  ...extra,
+});
+function fixture({bind = 'administrator', sets = [{product_set_id: '81', product_set_name: 'Sale'}]} = {}) {
+  const store = new Store(':memory:', key);
+  store.putConnection(owner, connection, {accessToken: 'synthetic'});
+  if (bind)
+    bindTiktokCatalog(
+      store,
+      {userId: 'admin'},
+      connection,
+      {account_id: account, bc_id: bc, catalog_id: catalog},
+      bind,
+    );
+  const state = {assigned: true, sets, catalogBc: bc},
+    requests = [],
+    writes = [],
+    groups = new Map([
+      [
+        '9100',
+        {
+          adgroup_id: '9100',
+          campaign_id: '90',
+          promotion_type: 'WEBSITE',
+          optimization_goal: 'CLICK',
+          catalog_id: catalog,
+          catalog_authorized_bc_id: bc,
+          placement_type: 'PLACEMENT_TYPE_AUTOMATIC',
+          operation_status: 'DISABLE',
+        },
+      ],
+    ]);
+  const campaignRow = {
+    campaign_id: '90',
+    operation_status: 'DISABLE',
+    objective_type: 'WEB_CONVERSIONS',
+    sales_destination: 'WEBSITE',
+    catalog_enabled: true,
+    catalog_type: 'ECOMMERCE',
+    budget_optimize_on: true,
+    budget_mode: 'BUDGET_MODE_DYNAMIC_DAILY_BUDGET',
+    budget: 100,
+  };
+  let n = 0;
+  const ok = data => Response.json({code: 0, message: 'OK', request_id: 'r' + ++n, data});
+  const page = list => ({list, page_info: {page: 1, page_size: 100, total_number: list.length, total_page: 1}});
+  const transport = new NativeTransport(async (raw, init = {}) => {
+    const url = new URL(String(raw)),
+      path = url.pathname.replace(/^\/open_api/, ''),
+      method = init.method ?? 'GET',
+      q = k => url.searchParams.get(k);
+    requests.push(method + ' ' + path);
+    if (method === 'GET' && path === '/v1.3/advertiser/info/')
+      return ok({
+        list: [{advertiser_id: account, name: 'Synthetic advertiser', currency: 'SAR', timezone: 'Asia/Riyadh'}],
+      });
+    if (method === 'GET' && path === '/v1.3/smart_plus/campaign/get/') return ok(page([structuredClone(campaignRow)]));
+    if (method === 'GET' && path === '/v1.3/smart_plus/adgroup/get/')
+      return ok(
+        page(
+          JSON.parse(q('filtering'))
+            .adgroup_ids.filter(id => groups.has(id))
+            .map(id => structuredClone(groups.get(id))),
+        ),
+      );
+    if (method === 'GET' && path === '/v1.3/smart_plus/ad/get/') return ok(page([]));
+    if (method === 'GET' && path === '/v1.3/catalog/get/') {
+      if (q('catalog_id') !== catalog) return ok(page([]));
+      return ok(
+        page([
+          {
+            catalog_id: catalog,
+            catalog_name: 'Synthetic catalog',
+            catalog_type: 'ECOM',
+            bc_info: {bc_id: state.catalogBc},
+            catalog_conf: {is_multi_country: false},
+          },
+        ]),
+      );
+    }
+    if (method === 'GET' && path === '/v1.3/catalog/set/get/') return ok(page(state.sets));
+    if (method === 'GET' && path === '/v1.3/bc/asset/advertiser/assigned/')
+      return ok({...page(state.assigned ? [{advertiser_id: account}] : [])});
+    if (method === 'GET' && path === '/v1.3/identity/info/')
+      return ok({
+        identity_info: {
+          identity_id: q('identity_id'),
+          identity_type: q('identity_type'),
+          identity_authorized_bc_id: '7000',
+          available_status: 'AVAILABLE',
+          can_pull_video: true,
+          is_gpppa: false,
+        },
+      });
+    if (method === 'GET' && path === '/v1.3/creative/portfolio/get/')
+      return ok({
+        creative_portfolio_id: q('creative_portfolio_id'),
+        creative_portfolio_type: 'CTA',
+        portfolio_content: [{asset_ids: ['201781'], asset_content: 'learn_more'}],
+      });
+    if (method === 'POST' && path === '/v1.3/smart_plus/adgroup/create/') {
+      const b = JSON.parse(init.body);
+      writes.push({path, b});
+      const {advertiser_id, request_id, ...stored} = b;
+      const read = {
+        ...stored,
+        adgroup_id: '9100000000000101',
+        targeting_spec: {
+          brand_safety_type: 'STANDARD_INVENTORY',
+          spending_power: 'ALL',
+          ...structuredClone(b.targeting_spec),
+        },
+        placement_type: 'PLACEMENT_TYPE_AUTOMATIC',
+        placements: ['PLACEMENT_TIKTOK'],
+        product_source: 'CATALOG',
+      };
+      groups.set(read.adgroup_id, read);
+      return ok(structuredClone(read));
+    }
+    if (method === 'POST' && path === '/v1.3/smart_plus/ad/create/') {
+      const b = JSON.parse(init.body);
+      writes.push({path, b});
+      return ok({smart_plus_ad_id: '5001', ...structuredClone(b)});
+    }
+    throw new Error('Unexpected TikTok request ' + method + ' ' + path);
+  });
+  const service = new MirrorService(new Registry(), store, transport, undefined, {
+    allowWrites: true,
+    requireBeforeState: true,
+    maxBudgetChange: 0,
+  });
+  const call = (tool, input) => service.call(tool, input, actor);
+  const prepare = (payload, action) =>
+    call('amcp_write', {
+      action: 'prepare',
+      gateway,
+      connection_id: TIKTOK,
+      arguments: {action, account_id: account, payload},
+    });
+  const execute = id => call('amcp_write', {action: 'execute', review_id: id, idempotency_key: id, confirmed: true});
+  const count = path => requests.filter(r => r === 'GET ' + path).length;
+  return {store, state, requests, writes, groups, prepare, execute, count};
+}
+const prepareGroup = (f, payload = group()) => f.prepare(payload, 'tiktok_smart_plus_adgroup_create');
+const prepareAd = (f, payload = adBody()) => f.prepare(payload, 'tiktok_smart_plus_ad_create');
+
+test('a catalog ad group: the bound catalog is read through the catalog family at prepare and again at execute, then created once', async () => {
+  const f = fixture();
+  try {
+    const p = await prepareGroup(f);
+    assert.equal(p.success, true, JSON.stringify(p.error ?? p).slice(0, 600));
+    assert.ok(
+      p.data.state_reads.some(r => r.path === '/v1.3/catalog/get/'),
+      JSON.stringify(p.data.state_reads),
+    );
+    assert.equal(p.data.creative_impact.adgroup.catalog.name, 'Synthetic catalog');
+    assert.equal(f.count('/v1.3/catalog/get/'), 1);
+    const done = await f.execute(p.data.review_id);
+    assert.equal(done.success, true, JSON.stringify(done.error ?? done).slice(0, 600));
+    assert.equal(f.count('/v1.3/catalog/get/') >= 2, true, 'read again at execute');
+    assert.equal(f.writes.length, 1);
+    assert.equal(f.writes[0].b.catalog_id, catalog);
+    assert.equal(f.writes[0].b.catalog_authorized_bc_id, bc);
+  } finally {
+    f.store.close();
+  }
+});
+test('a catalog ad group of a catalog no binding or assignment admits is refused with nothing written', async () => {
+  const f = fixture({bind: null});
+  try {
+    const p = await prepareGroup(f);
+    assertRefused(p, 'RESOURCE_SCOPE_REQUIRED', {writes: () => f.writes.length});
+    assert.equal(f.writes.length, 0);
+    // another catalog of the same Business Center, or the bound catalog under another Business Center, is no binding either
+    const g = fixture();
+    try {
+      const other = await prepareGroup(g, group({catalog_id: '7101'}));
+      assertRefused(other, 'RESOURCE_SCOPE_REQUIRED', {writes: () => g.writes.length});
+      const wrongBc = await prepareGroup(g, group({catalog_authorized_bc_id: '7201'}));
+      assertRefused(wrongBc, 'RESOURCE_SCOPE_REQUIRED', {writes: () => g.writes.length});
+      assert.equal(g.writes.length, 0);
+    } finally {
+      g.store.close();
+    }
+  } finally {
+    f.store.close();
+  }
+});
+test('a catalog TikTok assigns to the advertiser: the assignment is read at prepare and at execute, and a withdrawn one refuses with nothing written', async () => {
+  const f = fixture({bind: 'provider_assignment'});
+  try {
+    const p = await prepareGroup(f);
+    assert.equal(p.success, true, JSON.stringify(p.error ?? p).slice(0, 600));
+    assert.equal(f.count('/v1.3/bc/asset/advertiser/assigned/'), 1);
+    f.state.assigned = false;
+    const done = await f.execute(p.data.review_id);
+    assertRefused(done, 'RESOURCE_SCOPE_REQUIRED', {writes: () => f.writes.length});
+    assert.equal(f.count('/v1.3/bc/asset/advertiser/assigned/'), 2, 'read again at execute');
+    assert.equal(f.writes.length, 0);
+  } finally {
+    f.store.close();
+  }
+});
+test('a catalog whose own record names another Business Center is refused (review S3-6) with nothing written', async () => {
+  const f = fixture();
+  try {
+    f.state.catalogBc = '7999';
+    const p = await prepareGroup(f);
+    assertRefused(p, 'STATE_TARGET_MISMATCH', {writes: () => f.writes.length});
+    assert.equal(f.writes.length, 0);
+  } finally {
+    f.store.close();
+  }
+});
+test('a catalog ad: the catalog and the product set are read after the ad group, at prepare and at execute; an absent set is refused', async () => {
+  const f = fixture();
+  try {
+    const p = await prepareAd(f, adBody({product_specific_type: 'PRODUCT_SET', product_set_id: '81'}));
+    assert.equal(p.success, true, JSON.stringify(p.error ?? p).slice(0, 700));
+    assert.equal(f.count('/v1.3/catalog/get/'), 1);
+    assert.equal(f.count('/v1.3/catalog/set/get/'), 1);
+    assert.equal(p.data.creative_impact.catalog_ad.catalog_name, 'Synthetic catalog');
+    assert.equal(p.data.creative_impact.catalog_ad.products.present, true);
+    const done = await f.execute(p.data.review_id);
+    assert.equal(done.success, true, JSON.stringify(done.error ?? done).slice(0, 700));
+    assert.equal(
+      f.count('/v1.3/catalog/get/') >= 2 && f.count('/v1.3/catalog/set/get/') >= 2,
+      true,
+      'both read again at execute',
+    );
+    assert.equal(f.writes.length, 1);
+    assert.equal(f.writes[0].b.ad_configuration.product_set_id, '81');
+    const missing = await prepareAd(f, adBody({product_specific_type: 'PRODUCT_SET', product_set_id: '99'}));
+    assertRefused(missing, 'STATE_TARGET_MISMATCH', {writes: () => f.writes.length - 1});
+    assert.equal(f.writes.length, 1, 'nothing more was written');
+  } finally {
+    f.store.close();
+  }
+});
+test('a catalog ad of an unbound catalog is refused with nothing written', async () => {
+  const f = fixture({bind: null});
+  try {
+    assertRefused(await prepareAd(f), 'RESOURCE_SCOPE_REQUIRED', {writes: () => f.writes.length});
+    assert.equal(f.writes.length, 0);
+  } finally {
+    f.store.close();
+  }
+});
+test('catalog settings on an ad of an ad group without a catalog are refused at prepare with nothing written', async () => {
+  const f = fixture();
+  try {
+    f.groups.set('9200', {
+      adgroup_id: '9200',
+      campaign_id: '90',
+      promotion_type: 'WEBSITE',
+      optimization_goal: 'CLICK',
+      placement_type: 'PLACEMENT_TYPE_AUTOMATIC',
+      operation_status: 'DISABLE',
+    });
+    for (const [ac, field] of [
+      [{}, 'ad_configuration.product_specific_type'],
+      [{product_specific_type: undefined}, 'ad_configuration.catalog_creative_toggle'],
+      [
+        {product_specific_type: undefined, catalog_creative_toggle: undefined, product_info_enabled: 'CATALOG'},
+        undefined,
+      ],
+    ]) {
+      const r = await prepareAd(f, adBody(ac, {adgroup_id: '9200'}));
+      assertRefused(r, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
+      if (field) assert.equal(r.error.details.field, field);
+    }
+    assert.equal(f.writes.length, 0);
+  } finally {
+    f.store.close();
+  }
+});

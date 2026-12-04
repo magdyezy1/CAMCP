@@ -172,10 +172,18 @@ const catalogKinds: Readonly<Record<string, readonly string[]>> = Object.freeze(
   ECOMMERCE: Object.freeze(['ECOM']),
   TRAVEL_ENTERTAINMENT: Object.freeze(['HOTEL', 'FLIGHT', 'DESTINATION', 'ENTERTAINMENT']),
   GENERIC: Object.freeze(['GENERIC']),
+  // "get-catalogs" (read 2026-12-04) lists catalog_type MINI_SERIES beside ECOM, HOTEL, FLIGHT, DESTINATION, ENTERTAINMENT, GENERIC, AUTO_* and ONLINE_TO_OFFLINE.
+  MINI_SERIES: Object.freeze(['MINI_SERIES']),
 });
-/** The catalog types a campaign's `catalog_type` admits, or undefined where the pages name none (MINI_SERIES: TikTok decides). */
-export const catalogKindsFor = (campaignCatalogType: unknown): readonly string[] | undefined =>
-  Object.hasOwn(catalogKinds, String(campaignCatalogType)) ? catalogKinds[String(campaignCatalogType)] : undefined;
+/** With an RTA ID on a Sales to an app campaign the catalog may be ECOM, ENTERTAINMENT or GENERIC only (create-an-upgraded-smart-campaign, sales_destination APP). */
+const rtaKinds = ['ECOM', 'ENTERTAINMENT', 'GENERIC'];
+const hasRta = (campaign: JsonObject) =>
+  campaign.rta_id !== undefined && campaign.rta_id !== null && !['', '0'].includes(String(campaign.rta_id));
+/** The catalog types a campaign admits (its `catalog_type`, narrowed by an RTA ID); undefined for a campaign type the pages do not name. */
+export const catalogKindsFor = (campaign: JsonObject): readonly string[] | undefined => {
+  const kinds = Object.hasOwn(catalogKinds, String(campaign.catalog_type)) ? catalogKinds[String(campaign.catalog_type)] : undefined;
+  return kinds && hasRta(campaign) ? kinds.filter(k => rtaKinds.includes(k)) : kinds;
+};
 /** The catalog and product set reads of a review, from the projections the catalog family's reader returns (`{catalog: {present, name, catalog_type}}`, `{set: {present}}`). */
 export const catalogStateOf = (state: unknown[]) =>
   state.map(s => (obj(s) && obj(s.catalog) ? s.catalog : undefined)).find(c => c !== undefined);
@@ -244,7 +252,16 @@ export function catalogAdgroupCheck(
         catalog_id: b.catalog_id,
       },
     );
-  const kinds = catalogKinds[String(campaign.catalog_type)];
+  // The catalog's own record names its Business Center (get-catalogs: bc_info.bc_id): it must be the ad group's (review S3-6).
+  if (catalog.bc_id !== null && catalog.bc_id !== undefined && String(catalog.bc_id) !== String(b.catalog_authorized_bc_id))
+    throw stateMissing(
+      'Catalog ' + b.catalog_id + ' belongs to another Business Center than ' + b.catalog_authorized_bc_id + '.',
+      {catalog_id: b.catalog_id},
+    );
+  const kinds = catalogKindsFor(campaign);
+  // A kind that applies and a catalog that names no type cannot be judged (review S2-3): refused as unknown.
+  if (kinds && typeof catalog.catalog_type !== 'string')
+    throw new MirrorError('STATE_READ_FAILED', 'TikTok’s record of catalog ' + b.catalog_id + ' names no catalog type.', {});
   if (kinds && typeof catalog.catalog_type === 'string' && !kinds.includes(catalog.catalog_type))
     invalid(
       'catalog_id',
@@ -282,7 +299,7 @@ const mediaSettings = ['VIDEO', 'IMAGE', 'TEMPLATE_VIDEO'];
 const carouselSettings = ['IMAGE_CAROUSEL', 'COLLAGE_CAROUSEL', 'SINGLE_IMAGE'];
 /** The catalog tags of an e-commerce catalog's product information (create-an-upgraded-smart-ad, catalog_tag_list scenario 1). */
 const ecommerceTags = ['PRICE', 'STRIKETHROUGH_PRICE', 'DISCOUNT', 'FREE_SHIPPING'];
-const cardTypes = ['PRODUCT_CARD', 'PRODUCT_TILE', 'PRODUCT_INFO_CARD', 'PRODUCT_SHOWCASE_TILE', 'ANCHOR'];
+const cardTypes = ['PRODUCT_CARD', 'PRODUCT_TILE', 'PRODUCT_INFO_CARD', 'PRODUCT_SHOWCASE_TILE', 'ANCHOR', 'CAROUSEL_LABEL'];
 /** The keys of `ad_configuration` that a catalog ad adds to a create (a patch of an edit never takes them). */
 export const catalogConfigKeys: readonly string[] = [
   'product_set_id',
@@ -520,9 +537,9 @@ function productInformation(ac: JsonObject, campaign: JsonObject, invalid: Inval
   if (mode === 'CATALOG' && !ecommerce)
     invalid(
       'ad_configuration.product_info_enabled',
-      'The catalog version of product information (CATALOG) is documented for e-commerce catalog campaigns only (a ' +
+      'The catalog version of product information (CATALOG) is built for e-commerce catalog campaigns (the product-information table lists no other); for a ' +
         String(campaign.catalog_type).replace(/[^A-Z_]/g, '') +
-        ' catalog campaign has none).',
+        ' catalog campaign it is not built (the ad page lists generic catalog tags, which conflict with that table).',
     );
   if (ac.product_info !== undefined && mode !== 'CATALOG')
     invalid(
@@ -623,7 +640,31 @@ export function catalogAdPrerequisites(
         catalog_id: group.catalog_id,
       },
     );
+  if (catalog.bc_id !== null && catalog.bc_id !== undefined && String(catalog.bc_id) !== String(group.catalog_authorized_bc_id))
+    throw stateMissing(
+      'Catalog ' + group.catalog_id + ' belongs to another Business Center than ' + group.catalog_authorized_bc_id + '.',
+      {catalog_id: group.catalog_id},
+    );
   const kind = ac.product_specific_type;
+  // product_ids is for single-country catalogs (and multi-country mini series ones), sku_ids for multi-country e-commerce, hotel, flight and destination
+  // catalogs (create-an-upgraded-smart-ad); the catalog's `catalog_conf.is_multi_country` says which (review S3-4). Unknown: either list, TikTok decides.
+  if (kind === 'CUSTOMIZED_PRODUCTS' && typeof catalog.is_multi_country === 'boolean') {
+    const wants = catalog.is_multi_country && campaign.catalog_type !== 'MINI_SERIES' ? 'sku_ids' : 'product_ids',
+      other = wants === 'sku_ids' ? 'product_ids' : 'sku_ids';
+    if (ac[other] !== undefined)
+      invalid(
+        'ad_configuration.' + other,
+        'Catalog ' +
+          group.catalog_id +
+          ' is a ' +
+          (catalog.is_multi_country ? 'multi-country' : 'single-country') +
+          ' catalog: its customized products are ' +
+          wants +
+          ', not ' +
+          other +
+          '.',
+      );
+  }
   if (kind === undefined || kind === 'UNSET')
     invalid(
       'ad_configuration.product_specific_type',
@@ -741,14 +782,12 @@ export function catalogAdPrerequisites(
           'deeplink_utm_params need the deferred deeplink they build on (deeplink_list).',
         );
       // As utm_params: a deeplink that already carries parameters is matched exactly ("ensure that deeplink_utm_params exactly matches").
-      let query: [string, string][] = [];
-      try {
-        query = [...new URL(String(deeplink!.deeplink)).searchParams.entries()];
-      } catch {
-        query = [];
-      }
+      // Compared as written (no decoding): a value sent as %20 or + is the same text in both lists (review S4).
+      const text = String(deeplink!.deeplink),
+        at = text.indexOf('?'),
+        sentPairs = at < 0 ? [] : text.slice(at + 1).split('#')[0]!.split('&').filter(Boolean);
       const listed = (ac.deeplink_utm_params as JsonObject[]).map(p => p.key + '=' + p.value).sort(),
-        sent = query.map(([k, v]) => k + '=' + v).sort();
+        sent = sentPairs.sort();
       if (sent.length && JSON.stringify(listed) !== JSON.stringify(sent))
         invalid(
           'ad_configuration.deeplink_utm_params',

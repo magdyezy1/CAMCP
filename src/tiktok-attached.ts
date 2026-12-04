@@ -8,7 +8,7 @@ import {tiktokAttributionWindowPath, tiktokValidWindows} from './tiktok-attribut
 import {assertTiktokSmartPlusAdgroup} from './tiktok-smart-plus-adgroups.js';
 import {assertTiktokSmartPlusCampaign} from './tiktok-smart-plus-campaigns.js';
 import {assertTiktokSmartPlusAd} from './tiktok-smart-plus-ads.js';
-import {catalogGroup, catalogKindsFor} from './tiktok-smart-plus-catalog.js';
+import {catalogCampaignTypes, catalogGroup, catalogKindsFor} from './tiktok-smart-plus-catalog.js';
 import {tiktokPreviewRoute, validateTiktokPreviewRead} from './tiktok-preview-reads.js';
 
 /**
@@ -633,35 +633,43 @@ const catalogRead = (plan: CompiledRequest, advertiser: string, action: string, 
   stateReadOf(plan, action, path, query, {...unmarked, accountId: advertiser});
 /** The catalogs a refusal or a fill reads for at most: a longer list is not judged here, and the caller names the catalog. */
 const catalogCandidateLimit = 20;
-/** The catalog of this Business Center, read just now from the Business Center's own catalog list (found by its ID), or undefined. */
+/**
+ * What TikTok says, read just now, of one attached catalog (review S2-3): `held` (its own record, in this Business Center), `absent` (TikTok answered and
+ * does not list it there) or `unknown` (the read failed or was refused, or the record cannot be judged: a catalog_type or bc_info that contradicts the
+ * Business Center). Only `held` is a candidate; `unknown` is never a reason to fill another one.
+ */
+type CatalogProof = {state: 'held'; row: JsonObject} | {state: 'absent'} | {state: 'unknown'};
 async function catalogHeld(
   plan: CompiledRequest,
   stage: ResolveStage,
   advertiser: string,
   bc: string,
   id: string,
-): Promise<JsonObject | undefined> {
+): Promise<CatalogProof> {
   const env = await answer(
-      stage,
-      catalogRead(plan, advertiser, 'tiktok_catalog_get', catalogGetRoute, {
-        bc_id: bc,
-        catalog_id: id,
-        page: 1,
-        page_size: 10,
-      }),
-    ),
-    row =
-      env && obj(env.data) && Array.isArray(env.data.list)
-        ? env.data.list.find(r => obj(r) && String(r.catalog_id) === id)
-        : undefined;
-  return obj(row) ? row : undefined;
+    stage,
+    catalogRead(plan, advertiser, 'tiktok_catalog_get', catalogGetRoute, {
+      bc_id: bc,
+      catalog_id: id,
+      page: 1,
+      page_size: 10,
+    }),
+  );
+  if (!env || !obj(env.data) || !Array.isArray(env.data.list)) return {state: 'unknown'};
+  const row = env.data.list.find(r => obj(r) && String(r.catalog_id) === id);
+  if (!obj(row)) return {state: 'absent'};
+  // The catalog's own record names its Business Center (get-catalogs: bc_info.bc_id): another one is a record that cannot be used (review S3-6).
+  if (obj(row.bc_info) && row.bc_info.bc_id !== undefined && String(row.bc_info.bc_id) !== bc) return {state: 'unknown'};
+  return {state: 'held', row};
 }
 /**
  * The catalog of a catalog campaign's ad group, left out (r25-smartplus-catalog; owner 2026-12-01: "everything should be automated and seamless"): the one
  * catalog TikTok assigns to this advertiser (the login's stored catalog attachments CHOOSE the candidates; each is read again just now, which is the proof,
  * and its type must be the campaign's kind: ECOMMERCE takes an ECOM catalog, TRAVEL_ENTERTAINMENT a HOTEL, FLIGHT, DESTINATION or ENTERTAINMENT one, GENERIC a
- * GENERIC one). Several: a choice of only those (TIKTOK_CATALOG_CHOICE_REQUIRED, each with the call that sends both IDs); none: what TikTok lacks. A
- * catalog_id the caller gave is never replaced; a typed Business Center only narrows the candidates. The shape check comes before any read.
+ * GENERIC one, MINI_SERIES a MINI_SERIES one). A candidate whose read failed is unknown and is never skipped to fill another: with it there are two
+ * candidates, so the choice lists both. Several: a choice of only those (TIKTOK_CATALOG_CHOICE_REQUIRED, each with the call that sends both IDs); none: what TikTok
+ * lacks. A catalog_id the caller gave is never replaced; a typed Business Center only narrows the candidates. The shape check comes before any read, and only
+ * a WEB_CONVERSIONS catalog campaign of a type its destination takes is filled.
  */
 async function fillCatalog(
   plan: CompiledRequest,
@@ -688,8 +696,14 @@ async function fillCatalog(
   // review's own check says what a catalog campaign's ad group needs.
   if (!lookup.candidates.length) return;
   const campaign = await campaignRow(plan, stage, advertiser, b.campaign_id);
-  if (campaign?.catalog_enabled !== true) return;
-  const kinds = catalogKindsFor(campaign.catalog_type);
+  if (
+    campaign?.catalog_enabled !== true ||
+    campaign.objective_type !== 'WEB_CONVERSIONS' ||
+    !Object.hasOwn(catalogCampaignTypes, String(campaign.sales_destination)) ||
+    !catalogCampaignTypes[String(campaign.sales_destination)]!.includes(String(campaign.catalog_type))
+  )
+    return;
+  const kinds = catalogKindsFor(campaign);
   if (lookup.candidates.length > catalogCandidateLimit)
     throw refusal(
       'This advertiser has more than ' +
@@ -697,14 +711,18 @@ async function fillCatalog(
         ' catalogs, so AMCP cannot choose one for the ad group. Send catalog_id and catalog_authorized_bc_id yourself.',
       {account_id: advertiser},
     );
-  const usable: {id: string; bc: string; name?: string}[] = [];
+  const usable: {id: string; bc: string; name?: string}[] = [],
+    unknown: {id: string; bc: string; name?: string}[] = [];
   for (const c of lookup.candidates) {
     const bc = asId(c.container, plainId),
       id = asId(c.id, plainId);
     if (!bc || !id) continue;
-    const row = await catalogHeld(plan, stage, advertiser, bc, id);
-    if (!row || (kinds && !kinds.includes(String(row.catalog_type)))) continue;
-    usable.push({id, bc, ...(c.name ? {name: c.name} : {})});
+    const proof = await catalogHeld(plan, stage, advertiser, bc, id),
+      named = {id, bc, ...(c.name ? {name: c.name} : {})};
+    if (proof.state === 'absent') continue;
+    // A kind that applies and a record that names no type cannot be judged either.
+    if (proof.state === 'unknown' || (kinds && typeof proof.row.catalog_type !== 'string')) unknown.push(named);
+    else if (!kinds || kinds.includes(String(proof.row.catalog_type))) usable.push(named);
   }
   const lacks =
     'TikTok lists no catalog for this advertiser that a ' +
@@ -713,10 +731,11 @@ async function fillCatalog(
     (kinds ? ' (a ' + kinds.join(', ') + ' catalog)' : '') +
     (typed !== undefined ? ' in Business Center ' + typed : '') +
     '. Assign a catalog of that type to the advertiser in TikTok Business Center, then Sync the login in Connections; or send catalog_id and catalog_authorized_bc_id yourself.';
-  if (usable.length > 1)
+  const candidates = [...usable, ...unknown];
+  if (candidates.length > 1)
     throw choiceRefusal(
       {code: 'TIKTOK_CATALOG_CHOICE_REQUIRED', label: 'TikTok catalog', plural: 'TikTok catalogs', field: 'catalog_id'},
-      usable.map(c => ({id: c.id, ...(c.name ? {name: c.name} : {})})),
+      candidates.map(c => ({id: c.id, ...(c.name ? {name: c.name} : {})})),
       id => {
         const call = stage.callWith('payload.catalog_id', id),
           inputs = call.arguments as JsonObject,
@@ -725,7 +744,7 @@ async function fillCatalog(
           ...call,
           arguments: {
             ...inputs,
-            [key]: {...(inputs[key] as JsonObject), catalog_authorized_bc_id: usable.find(c => c.id === id)!.bc},
+            [key]: {...(inputs[key] as JsonObject), catalog_authorized_bc_id: candidates.find(c => c.id === id)!.bc},
           },
         };
       },
@@ -738,13 +757,10 @@ async function fillCatalog(
     return;
   }
   throw refusal(
-    attachedMissing(lookup.state === 'read' && usable.length ? 'incomplete' : lookup.state, 'catalog', lacks),
-    {
-      account_id: advertiser,
-    },
+    attachedMissing(unknown.length || usable.length ? 'incomplete' : lookup.state, 'catalog', lacks),
+    {account_id: advertiser},
   );
-}
-/**
+}/**
  * The product set of a catalog ad that asks for PRODUCT_SET and names none (r25-smartplus-catalog): the product sets of the catalog of its ad group, read just
  * now (the ad group row names the catalog and its Business Center). Exactly one is filled in; several are a choice of only those
  * (TIKTOK_PRODUCT_SET_CHOICE_REQUIRED); none, or a list longer than one read, says so. A product_set_id the caller gave is never replaced.

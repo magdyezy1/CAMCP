@@ -283,11 +283,7 @@ test('catalog ad group review: the campaign and the catalog read just now must a
   );
   // MINI_SERIES names no catalog type of its own: TikTok decides
   assert.ok(
-    reviewGroup(
-      webGroup({}),
-      campaignRow({catalog_type: 'MINI_SERIES'}),
-      catalogState({catalog_type: 'ENTERTAINMENT'}),
-    ),
+    reviewGroup(webGroup({}), campaignRow({catalog_type: 'MINI_SERIES'}), catalogState({catalog_type: 'MINI_SERIES'})),
   );
   // a catalog the Business Center does not hold, or none read at all
   reviewNo(webGroup({}), campaignRow(), [catalogState({present: false})], 'STATE_TARGET_MISMATCH');
@@ -329,7 +325,7 @@ test('catalog ad group: the catalog is read by the catalog family’s own read, 
   assert.equal(read.path, '/v1.3/catalog/get/');
   assert.deepEqual(read.query, {bc_id: '7200', catalog_id: '7100', page: 1, page_size: 10});
   assert.equal(read.kit.family, 'tiktok_catalog_sets');
-  assert.equal(read.kit.role, 'catalog');
+  assert.equal(read.kit.role, 'smart_catalog');
   assert.equal(withCatalog.filter(r => r.kit).length, 1);
   const plain = tiktokSmartPlusAdgroupReads({
     ...groupPlan(webGroup({catalog_id: undefined, catalog_authorized_bc_id: undefined})),
@@ -362,7 +358,16 @@ const createPlan = (path, body) => ({
   warnings: [],
 });
 // A stage whose provider answers by path (and, for a catalog, by its ID), and whose attached catalogs are `catalogs`.
-const stageOf = ({catalogs = [], state = 'read', row = campaignRow(), types = {}, sets = [], group, setPages}) => {
+const stageOf = ({
+  catalogs = [],
+  state = 'read',
+  row = campaignRow(),
+  types = {},
+  sets = [],
+  group,
+  setPages,
+  fail = [],
+}) => {
   const reads = [];
   return {
     reads,
@@ -370,6 +375,8 @@ const stageOf = ({catalogs = [], state = 'read', row = campaignRow(), types = {}
       open: () => async read => {
         const path = read.path.replace(/^\/open_api/, '');
         reads.push(path);
+        if (path === '/v1.3/catalog/get/' && fail.includes(read.query.catalog_id))
+          return {status: 200, headers: {}, data: {code: 40001, message: 'synthetic failure'}};
         const data =
           path === '/v1.3/smart_plus/campaign/get/'
             ? {list: [row]}
@@ -381,7 +388,9 @@ const stageOf = ({catalogs = [], state = 'read', row = campaignRow(), types = {}
                       ? [
                           {
                             catalog_id: read.query.catalog_id,
-                            catalog_type: types[read.query.catalog_id],
+                            ...(types[read.query.catalog_id] !== undefined
+                              ? {catalog_type: types[read.query.catalog_id]}
+                              : {}),
                             catalog_name: 'x',
                           },
                         ]
@@ -1110,7 +1119,7 @@ test('catalog ad: the reads are the identity of the creatives, and after the ad 
   assert.deepEqual(
     catalogReads.map(r => [r.tiktokCatalogKit.family, r.tiktokCatalogKit.role]),
     [
-      ['tiktok_catalog_sets', 'catalog'],
+      ['tiktok_catalog_sets', 'smart_catalog'],
       ['tiktok_catalog_sets', 'set'],
     ],
   );
@@ -1152,4 +1161,198 @@ test('restating a catalog ad’s configuration unchanged is no change; changing 
   assert.deepEqual(changedKeyViolations(current, {...current}), []);
   assert.ok(changedKeyViolations(current, {...current, product_specific_type: 'ALL'}).length > 0);
   assert.ok(changedKeyViolations(current, {...current, product_set_id: '82'}).length > 0);
+});
+
+// ---------- review fixes (OPUS-REVIEW of cd8043bc) ----------
+import {tiktokPixelGroupKind} from '../dist/src/tiktok-smart-plus-pixels.js';
+test('S2-2: a Sales to an app catalog ad group admits no ad-level pixel (create-an-upgraded-smart-ad: tracking_pixel_id is valid for app promotion and lead ads only)', () => {
+  assert.equal(
+    tiktokPixelGroupKind(adgroupRow({promotion_type: 'APP_ANDROID', optimization_goal: 'IN_APP_EVENT'})),
+    'other',
+  );
+  assert.equal(
+    tiktokPixelGroupKind({promotion_type: 'APP_ANDROID', optimization_goal: 'IN_APP_EVENT'}),
+    'instant_form',
+    'an app promotion ad group without a catalog still admits it',
+  );
+  const group = adgroupRow({promotion_type: 'APP_ANDROID', optimization_goal: 'CLICK'}),
+    row = campaignRow({sales_destination: 'APP'}),
+    body = catalogAd(
+      {tracking_info: {tracking_pixel_id: '9001'}},
+      {landing_page_url_list: undefined, deeplink_list: undefined},
+    );
+  assert.throws(
+    () => tiktokSmartPlusAdPrerequisites(adCall(body), stateOf({group, row})),
+    e => e.code === 'INVALID_TIKTOK_SMART_PLUS_AD' || e.code === 'STATE_TARGET_MISMATCH',
+  );
+});
+test('S2-3: a candidate whose proof read failed is unknown: nothing is filled, the choice names it too', async () => {
+  const failing = {
+    catalogs: [attachedCatalog('7100', '7200', 'Shop'), attachedCatalog('7102', '7201', 'Outlet')],
+    types: {7100: 'ECOM', 7102: 'ECOM'},
+    fail: ['7102'],
+  };
+  const e = await fill(webGroup(noCatalogIds), failing).then(
+    () => assert.fail('a refusal was expected'),
+    x => x,
+  );
+  assertRefused(e, 'TIKTOK_CATALOG_CHOICE_REQUIRED');
+  assert.deepEqual(e.details.candidates.map(c => c.id).sort(), ['7100', '7102']);
+  // one candidate whose read failed: not filled, and the refusal says the list is incomplete
+  await assert.rejects(
+    fill(webGroup(noCatalogIds), {
+      catalogs: [attachedCatalog('7102', '7201', 'Outlet')],
+      types: {7102: 'ECOM'},
+      fail: ['7102'],
+    }),
+    x => assertRefused(x, 'RESOURCE_SCOPE_REQUIRED') && /did not finish/.test(x.message),
+  );
+  // a row with no catalog_type cannot be judged against the campaign's kind
+  await assert.rejects(
+    fill(webGroup(noCatalogIds), {catalogs: [attachedCatalog('7100', '7200', 'Shop')], types: {7100: undefined}}),
+    x => assertRefused(x, 'RESOURCE_SCOPE_REQUIRED'),
+  );
+});
+test('S3-1: a MINI_SERIES campaign takes a MINI_SERIES catalog only, and no catalog is found for a campaign that is not a sales catalog one; RTA narrows the app kinds', async () => {
+  const mini = campaignRow({catalog_type: 'MINI_SERIES'});
+  await assert.rejects(
+    fill(webGroup(noCatalogIds), {
+      catalogs: [attachedCatalog('7100', '7200', 'Shop')],
+      types: {7100: 'ECOM'},
+      row: mini,
+    }),
+    x => assertRefused(x, 'RESOURCE_SCOPE_REQUIRED'),
+    'an ECOM catalog is no candidate for a MINI_SERIES campaign',
+  );
+  const ok = await fill(webGroup(noCatalogIds), {
+    catalogs: [attachedCatalog('7103', '7200', 'Series')],
+    types: {7103: 'MINI_SERIES'},
+    row: mini,
+  }).catch(x => x);
+  assert.equal(ok.p?.body.catalog_id, '7103');
+  reviewNo(
+    webGroup({}),
+    mini,
+    [catalogState({catalog_type: 'ECOM'})],
+    'INVALID_TIKTOK_SMART_PLUS_ADGROUP',
+    'catalog_id',
+  );
+  const other = await fill(webGroup(noCatalogIds), {
+    catalogs: [attachedCatalog('7100', '7200', 'Shop')],
+    types: {7100: 'ECOM'},
+    row: campaignRow({
+      objective_type: 'APP_PROMOTION',
+      sales_destination: undefined,
+      app_promotion_type: 'APP_INSTALL',
+    }),
+  });
+  assert.equal(other.p.body.catalog_id, undefined);
+  const app = campaignRow({sales_destination: 'APP', catalog_type: 'TRAVEL_ENTERTAINMENT', rta_id: '5001'});
+  reviewNo(
+    appGroup({}),
+    app,
+    [appsState, catalogState({catalog_type: 'HOTEL'})],
+    'INVALID_TIKTOK_SMART_PLUS_ADGROUP',
+    'catalog_id',
+  );
+});
+test('S3-2: a catalog shape error and a targeting error are reported together', () => {
+  const body = webGroup({
+    catalog_authorized_bc_id: undefined,
+    targeting_spec: {location_ids: ['6252001'], interest_category_ids: ['1']},
+    targeting_optimization_mode: 'AUTOMATIC',
+  });
+  assert.throws(
+    () => assertTiktokSmartPlusAdgroup(groupPlan(body), body),
+    e =>
+      assertRefused(e, 'INVALID_TIKTOK_SMART_PLUS_ADGROUP') &&
+      fieldsOf(e).includes('catalog_authorized_bc_id') &&
+      fieldsOf(e).includes('targeting_spec/interest_category_ids'),
+  );
+});
+test('S3-3: a Sales to an app ad group in automatic mode takes the page�s list: audiences and gender, no operating systems', () => {
+  const spec = extra => ({location_ids: ['6252001'], app_targeting_type: 'PROSPECT', ...extra});
+  groupOk(
+    appGroup({
+      targeting_spec: spec({
+        gender: 'GENDER_FEMALE',
+        excluded_audience_ids: ['5'],
+        audience_ids: ['6'],
+        languages: ['en'],
+        spc_audience_age: 'OVER_EIGHTEEN',
+      }),
+    }),
+  );
+  groupNo(appGroup({targeting_spec: spec({operating_systems: ['ANDROID']})}), 'targeting_spec/operating_systems');
+});
+test('S3-4: product_ids or sku_ids follow the catalog�s is_multi_country; S3-6: the catalog�s own Business Center must be the ad group�s', () => {
+  const sku = catalogAd({product_specific_type: 'CUSTOMIZED_PRODUCTS', sku_ids: ['s1']}),
+    ids = catalogAd({product_specific_type: 'CUSTOMIZED_PRODUCTS', product_ids: ['p1']});
+  const multi = catalogState({is_multi_country: true}),
+    single = catalogState({is_multi_country: false});
+  prerequisitesOk(sku, stateOf({catalog: multi}));
+  prerequisitesOk(ids, stateOf({catalog: single}));
+  prerequisitesNo(ids, stateOf({catalog: multi}), 'INVALID_TIKTOK_SMART_PLUS_AD', 'ad_configuration.product_ids');
+  prerequisitesNo(sku, stateOf({catalog: single}), 'INVALID_TIKTOK_SMART_PLUS_AD', 'ad_configuration.sku_ids');
+  prerequisitesOk(sku, stateOf({catalog: catalogState({})}));
+  prerequisitesNo(catalogAd({}), stateOf({catalog: catalogState({bc_id: '7999'})}), 'STATE_TARGET_MISMATCH');
+  reviewNo(webGroup({}), campaignRow(), [catalogState({bc_id: '7999'})], 'STATE_TARGET_MISMATCH');
+  assert.ok(reviewGroup(webGroup({}), campaignRow(), catalogState({bc_id: '7200'})));
+});
+test('S3-5: CAROUSEL_LABEL cards, INSTALL with the ACTIVE event on a catalog app ad group; the generic message says not built', () => {
+  adOk(catalogAd({product_info_enabled: 'CATALOG', product_info: {product_card_type: ['CAROUSEL_LABEL']}}));
+  groupOk(
+    appGroup({
+      optimization_goal: 'INSTALL',
+      optimization_event: 'ACTIVE',
+      billing_event: 'OCPM',
+      targeting_spec: {location_ids: ['6252001']},
+    }),
+  );
+  groupNo(
+    appGroup({
+      optimization_goal: 'INSTALL',
+      optimization_event: 'PURCHASE',
+      billing_event: 'OCPM',
+      targeting_spec: {location_ids: ['6252001']},
+    }),
+    'optimization_event',
+  );
+  groupNo(
+    appGroup({
+      catalog_id: undefined,
+      catalog_authorized_bc_id: undefined,
+      optimization_goal: 'INSTALL',
+      optimization_event: 'ACTIVE',
+      billing_event: 'OCPM',
+      targeting_spec: {location_ids: ['6252001']},
+    }),
+    'optimization_event',
+  );
+  assert.throws(
+    () =>
+      tiktokSmartPlusAdPrerequisites(
+        adCall(catalogAd({product_info_enabled: 'CATALOG'})),
+        stateOf({row: campaignRow({catalog_type: 'GENERIC'}), catalog: catalogState({catalog_type: 'GENERIC'})}),
+      ),
+    e => /not built/.test(e.message),
+  );
+});
+test('S4: a deeplink�s parameters are compared as written (an encoded value is no mismatch)', () => {
+  const group = adgroupRow({promotion_type: 'APP_ANDROID', optimization_goal: 'CLICK'}),
+    row = campaignRow({sales_destination: 'APP'}),
+    app = ac =>
+      catalogAd(ac, {
+        landing_page_url_list: undefined,
+        deeplink_list: [{deeplink: 'myapp://item?q=a%20b&id=1', deeplink_type: 'DEFERRED_DEEPLINK'}],
+      });
+  prerequisitesOk(
+    app({
+      deeplink_utm_params: [
+        {key: 'q', value: 'a%20b'},
+        {key: 'id', value: '1'},
+      ],
+    }),
+    stateOf({group, row}),
+  );
 });
