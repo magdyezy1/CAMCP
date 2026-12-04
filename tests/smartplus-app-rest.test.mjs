@@ -166,7 +166,12 @@ test('iOS 14 campaign fill: the one iOS app is filled, several are a choice, non
   assert.match(one.said.message, /TikTok app 778, found automatically/);
   // S2-3: the fill sets nothing but the app: the attestation is never set by AMCP
   assert.equal(one.p.body.gaming_ad_compliance_agreement, undefined);
-  assert.deepEqual(Object.keys(one.p.body).sort(), Object.keys({...body, app_id: '778'}).filter(k => body[k] !== undefined || k === 'app_id').sort());
+  assert.deepEqual(
+    Object.keys(one.p.body).sort(),
+    Object.keys({...body, app_id: '778'})
+      .filter(k => body[k] !== undefined || k === 'app_id')
+      .sort(),
+  );
   await assert.rejects(
     run(
       [
@@ -190,7 +195,10 @@ test('iOS 14 campaign fill: the one iOS app is filled, several are a choice, non
   // S3-3: the shape check comes first: a campaign the shape rules refuse sends no read
   const reads = [];
   const quiet = fillStage({});
-  const half = createPlan('/v1.3/smart_plus/campaign/create/', ios14({app_id: undefined, postback_window_mode: 'MODE9'}));
+  const half = createPlan(
+    '/v1.3/smart_plus/campaign/create/',
+    ios14({app_id: undefined, postback_window_mode: 'MODE9'}),
+  );
   assert.equal(
     await resolveTiktokAttached(half, {
       ...quiet,
@@ -389,9 +397,15 @@ test('iOS 14 dedicated campaign: its ad group takes the campaign’s app with no
   assert.equal(p.body.app_id, '778');
   assert.match(said.message, /TikTok app 778, found automatically/);
   // a regular campaign with the same two apps is a choice, as before
-  const regular = createPlan('/v1.3/smart_plus/adgroup/create/', appBody({promotion_type: 'APP_IOS', app_id: undefined}));
+  const regular = createPlan(
+    '/v1.3/smart_plus/adgroup/create/',
+    appBody({promotion_type: 'APP_IOS', app_id: undefined}),
+  );
   await assert.rejects(
-    resolveTiktokAttached(regular, stage(iosApps, ios14Campaign({campaign_type: 'REGULAR_CAMPAIGN', app_id: undefined}))),
+    resolveTiktokAttached(
+      regular,
+      stage(iosApps, ios14Campaign({campaign_type: 'REGULAR_CAMPAIGN', app_id: undefined})),
+    ),
     e => assertRefused(e, 'TIKTOK_APP_CHOICE_REQUIRED'),
   );
   // a typed app is untouched
@@ -407,11 +421,17 @@ test('iOS 14 dedicated campaign: its ad group takes the campaign’s app with no
   assert.ok(review(appBody({promotion_type: 'APP_IOS', app_id: '778'})).adgroup.app);
   assert.throws(
     () => review(appBody({promotion_type: 'APP_ANDROID', app_id: '777'})),
-    e => assertRefused(e, 'INVALID_TIKTOK_SMART_PLUS_ADGROUP') && e.details.field === 'promotion_type' && /app 778/.test(e.message),
+    e =>
+      assertRefused(e, 'INVALID_TIKTOK_SMART_PLUS_ADGROUP') &&
+      e.details.field === 'promotion_type' &&
+      /app 778/.test(e.message),
   );
   assert.throws(
     () => review(appBody({promotion_type: 'APP_IOS', app_id: '779'})),
-    e => assertRefused(e, 'INVALID_TIKTOK_SMART_PLUS_ADGROUP') && e.details.field === 'app_id' && /app 778/.test(e.message),
+    e =>
+      assertRefused(e, 'INVALID_TIKTOK_SMART_PLUS_ADGROUP') &&
+      e.details.field === 'app_id' &&
+      /app 778/.test(e.message),
   );
 });
 
@@ -532,7 +552,10 @@ test('MINIS ad group review: the campaign must be a MINIS one; RTA campaigns tak
   });
   // S3-5: a typed minis_id is one of the Minis list's IDs when that list shows any; a list that shows none cannot prove it and leaves it to TikTok
   const minis = ids => ({data: {list: ids.map(minis_id => ({minis_id}))}});
-  assert.match(tiktokSmartPlusAdgroupImpact(p, [row({}), minis(['31', '32'])]).adgroup.minis.proof, /caller’s and TikTok decides/);
+  assert.match(
+    tiktokSmartPlusAdgroupImpact(p, [row({}), minis(['31', '32'])]).adgroup.minis.proof,
+    /caller’s and TikTok decides/,
+  );
   assert.throws(
     () => tiktokSmartPlusAdgroupImpact(p, [row({}), minis(['32', '33'])]),
     e => assertRefused(e, 'STATE_TARGET_MISMATCH') && e.details.minis_id === '31',
@@ -549,7 +572,10 @@ test('MINIS ad group: only VO_MIN_ROAS or VO_HIGHEST_VALUE bids and automatic ta
   ok(minisGroup({targeting_optimization_mode: 'AUTOMATIC'}));
   // the guides list gender and zipcode_ids among the automatic settings of a Mini, which a website ad group does not take
   ok(minisGroup({targeting_spec: {location_ids: ['6252001'], gender: 'GENDER_FEMALE', zipcode_ids: ['1']}}));
-  shapeNo(minisGroup({targeting_spec: {location_ids: ['6252001'], interest_category_ids: ['1']}}), 'targeting_spec/interest_category_ids');
+  shapeNo(
+    minisGroup({targeting_spec: {location_ids: ['6252001'], interest_category_ids: ['1']}}),
+    'targeting_spec/interest_category_ids',
+  );
 });
 test('MINIS ad: it needs the TikTok Minis URL and no Instant Form', () => {
   const ad = extra => ({

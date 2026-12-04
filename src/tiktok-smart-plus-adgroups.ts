@@ -1124,12 +1124,22 @@ export function tiktokSmartPlusAdgroupImpact(plan: CompiledRequest, state: unkno
       if (b.promotion_type !== 'APP_IOS')
         invalid(
           'promotion_type',
-          'Campaign ' + b.campaign_id + ' is an iOS 14 dedicated campaign for app ' + campaign.app_id + ': its ad groups are APP_IOS.',
+          'Campaign ' +
+            b.campaign_id +
+            ' is an iOS 14 dedicated campaign for app ' +
+            campaign.app_id +
+            ': its ad groups are APP_IOS.',
         );
       if (campaign.app_id !== undefined && String(campaign.app_id) !== String(b.app_id))
         invalid(
           'app_id',
-          'Campaign ' + b.campaign_id + ' is an iOS 14 dedicated campaign for app ' + campaign.app_id + ': its ad groups promote that app, not ' + b.app_id + '.',
+          'Campaign ' +
+            b.campaign_id +
+            ' is an iOS 14 dedicated campaign for app ' +
+            campaign.app_id +
+            ': its ad groups promote that app, not ' +
+            b.app_id +
+            '.',
         );
     }
     if (campaign.app_promotion_type === 'APP_RETARGETING' && goal === 'INSTALL')
@@ -1490,7 +1500,8 @@ export function tiktokSmartPlusAdgroupImpact(plan: CompiledRequest, state: unkno
         ? {
             minis: {
               minis_id: b.minis_id,
-              proof: 'checked against /minis/get/ when that list shows Mini IDs; otherwise the ID is the caller’s and TikTok decides',
+              proof:
+                'checked against /minis/get/ when that list shows Mini IDs; otherwise the ID is the caller’s and TikTok decides',
             },
           }
         : {}),

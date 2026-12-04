@@ -1782,7 +1782,7 @@ test('Smart+ app fill: the one attribution pair an eligible app offers, a choice
     '/v1.3/app/list/': {apps: [{app_id: '777', is_attribution_flex_enable: true}]},
     '/v1.3/tool/available/attribution_source/': {available_attribution_source_list: options},
   });
-  const plan =createPlan('/v1.3/smart_plus/adgroup/create/', body);
+  const plan = createPlan('/v1.3/smart_plus/adgroup/create/', body);
   const said = await resolveTiktokAttached(
     plan,
     fillStage(answers([{available_attribution_source: 'SAN', available_data_source: ['EVENT_SDK']}])),

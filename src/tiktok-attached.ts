@@ -719,7 +719,10 @@ async function fillApp(
       next.app_id = only;
       said.push(
         own
-          ? foundAutomatically('TikTok app', {id: only, proof: '/v1.3/smart_plus/campaign/get/ (the iOS 14 dedicated campaign’s app)'})
+          ? foundAutomatically('TikTok app', {
+              id: only,
+              proof: '/v1.3/smart_plus/campaign/get/ (the iOS 14 dedicated campaign’s app)',
+            })
           : foundAutomatically('TikTok app', {id: only, proof: appListRoute}),
       );
       found.app = {id: only};
