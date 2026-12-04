@@ -197,6 +197,27 @@ test('a TikTok campaign is cloned from the advertiser’s lists, with only docum
   }
 });
 
+test('a source whose read holds UNSET (never-set fields, as /campaign/get/ returns them) is cloned: enum checks admit UNSET (r25-enum-checks)', async () => {
+  const x = setup();
+  try {
+    x.campaigns.set('300', {
+      ...source.campaign,
+      campaign_type: 'UNSET',
+      app_promotion_type: 'UNSET',
+      campaign_product_source: 'UNSET',
+      sales_destination: null,
+    });
+    const r = await x.clone();
+    assert.equal(r.success, true, JSON.stringify(r).slice(0, 900));
+    const plan = (await x.call('amcp_campaign', {action: 'get', id: r.data.id, detail: 'full'})).data;
+    const payload = plan.steps.find((s: JsonObject) => s.id === 'campaign').arguments.payload;
+    assert.equal(payload.app_promotion_type, 'UNSET', 'the read value is copied, and not refused');
+    assert.doesNotMatch(JSON.stringify(plan), /is not in the documented values/, 'and not warned about');
+  } finally {
+    x.store.close();
+  }
+});
+
 test('the TikTok clone is approved once and runs, every entity verified', async () => {
   const x = setup();
   try {

@@ -6,7 +6,8 @@ import type {EnumRule} from './enum-checks.js';
  * with content_slug create-a-campaign, create-an-ad-group, update-a-campaign, update-an-ad-group and budget. Smart+ routes keep their family's
  * own rules and are not listed.
  */
-const create = ['/v1.3/campaign/create/'],
+const unset = 'UNSET',
+  create = ['/v1.3/campaign/create/'],
   adgroupCreate = ['/v1.3/adgroup/create/'],
   docs = 'TikTok API for Business v1.3 docs, slugs create-a-campaign, create-an-ad-group, budget (src/tiktok-enums.ts)';
 const rule = (
@@ -46,10 +47,13 @@ export const tiktokEnumRules: readonly EnumRule[] = Object.freeze([
     ['BUDGET_MODE_DAY', 'BUDGET_MODE_TOTAL', 'BUDGET_MODE_DYNAMIC_DAILY_BUDGET', 'BUDGET_MODE_INFINITE'],
     'advisory',
   ),
-  rule(create, 'campaign_type', ['REGULAR_CAMPAIGN', 'IOS14_CAMPAIGN']),
-  rule(create, 'campaign_app_profile_page_state', ['ON', 'OFF']),
-  rule(create, 'campaign_product_source', ['CATALOG', 'STORE']),
-  rule(create, 'sales_destination', ['TIKTOK_SHOP', 'WEBSITE', 'APP', 'WEB_AND_APP']),
+  // UNSET is what /campaign/get/ returns for a field never set (read-only check by the lead, 2026-12-04: app_promotion_type "UNSET"), and the
+  // clone (src/tiktok-campaign-clone.ts) copies read values into a create that TikTok accepts: UNSET is admitted on every field it copies.
+  rule(create, 'campaign_type', ['REGULAR_CAMPAIGN', 'IOS14_CAMPAIGN', unset]),
+  rule(create, 'campaign_app_profile_page_state', ['ON', 'OFF', unset]),
+  rule(create, 'campaign_product_source', ['CATALOG', 'STORE', unset]),
+  // Advisory: the list gained WEB_AND_APP recently, so new values may keep coming (lead, 2026-12-04).
+  rule(create, 'sales_destination', ['TIKTOK_SHOP', 'WEBSITE', 'APP', 'WEB_AND_APP', unset], 'advisory'),
   // The page lists three, but Smart+ names MINIS too: a route that may take more is advisory.
-  rule(create, 'app_promotion_type', ['APP_INSTALL', 'APP_RETARGETING', 'APP_PREREGISTRATION'], 'advisory'),
+  rule(create, 'app_promotion_type', ['APP_INSTALL', 'APP_RETARGETING', 'APP_PREREGISTRATION', unset], 'advisory'),
 ]);

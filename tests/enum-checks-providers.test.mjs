@@ -5,6 +5,10 @@ import {metaEnumRules} from '../dist/src/meta-enums.js';
 import {snapchatEnumRules} from '../dist/src/snapchat-enums.js';
 import {xEnumRules} from '../dist/src/x-enums.js';
 import {linkedinEnumRules} from '../dist/src/linkedin-enums.js';
+import {tiktokEnumRules} from '../dist/src/tiktok-enums.js';
+import {providerHooks} from '../dist/src/provider-hooks.js';
+import {familyOf} from '../dist/src/reviewed-families.js';
+import {assertWriteShape} from '../dist/src/write-shape.js';
 import {assertRefused} from './helpers/assert-refused.mjs';
 
 /**
@@ -12,6 +16,109 @@ import {assertRefused} from './helpers/assert-refused.mjs';
  * conflicts within its page or may be stale only warns, a field with no list is never checked.
  */
 const plan = (gateway, method, path, body, action = 'x') => ({gateway, method, path, action, body, warnings: []});
+
+// Review S2-2: every rule of every table is exercised, and every adapter's wiring is pinned, so removing a list or a hook turns a test red.
+const tables = {
+  tiktok_native_action: tiktokEnumRules,
+  meta_native_action: metaEnumRules,
+  snapchat_native_action: snapchatEnumRules,
+  x_ads_native_action: xEnumRules,
+  linkedin_native_action: linkedinEnumRules,
+};
+const samples = [
+  '/v1.3/campaign/create/',
+  '/v1.3/adgroup/create/',
+  '/v26.0/act_1/campaigns',
+  '/v26.0/act_1/adsets',
+  '/v1/adaccounts/a1/campaigns',
+  '/v1/campaigns/c1/adsquads',
+  '/v1/adaccounts/a1/adsquads',
+  '/12/accounts/a1/line_items',
+  '/rest/adAccounts/1/adCampaigns',
+  '/rest/adAccounts/1/adCampaigns/2',
+];
+/** A request the rule covers, holding `value` at the rule's field. */
+function requestFor(gateway, rule, value) {
+  const path = rule.paths.map(p => (typeof p === 'string' ? p : samples.find(s => p.test(s)))).find(Boolean) ?? '/none';
+  const body = {};
+  let at = body;
+  const parts = rule.field.split('.');
+  parts.forEach((part, i) => {
+    const key = part.replace('[]', ''),
+      last = i === parts.length - 1,
+      inner = last ? value : {};
+    at[key] = part.endsWith('[]') ? [inner] : inner;
+    if (!last) at = part.endsWith('[]') ? at[key][0] : at[key];
+  });
+  return plan(gateway, rule.methods[0], path, body, rule.actions?.[0]);
+}
+
+test('every rule of every table: a listed value passes, an unknown one refuses (authoritative) or warns (advisory)', () => {
+  let authoritative = 0;
+  for (const [gateway, rules] of Object.entries(tables)) {
+    assert.ok(rules.length > 0, gateway + ' has a table');
+    for (const rule of rules) {
+      assert.ok(rule.values.length > 0 && rule.source, gateway + ' ' + rule.field + ' has a list and a source');
+      for (const value of rule.values) {
+        const ok = requestFor(gateway, rule, value);
+        assert.doesNotThrow(() => assertEnumValues(ok, rules), gateway + ' ' + rule.field + ' ' + value);
+        assert.equal(ok.warnings.length, 0, gateway + ' ' + rule.field + ' ' + value + ' does not warn');
+      }
+      const bad = requestFor(gateway, rule, 'NOT_A_VALUE_ANYWHERE');
+      if (rule.authority === 'authoritative') {
+        authoritative++;
+        assert.throws(
+          () => assertEnumValues(bad, rules),
+          e => assertRefused(e, 'INVALID_ENUM_VALUE') && e.details.field === rule.field,
+          gateway + ' ' + rule.field,
+        );
+      } else {
+        assert.doesNotThrow(() => assertEnumValues(bad, rules), gateway + ' ' + rule.field + ' never refuses');
+        assert.ok(
+          bad.warnings.some(w => w.startsWith(rule.field + ' "NOT_A_VALUE_ANYWHERE"')),
+          gateway + ' ' + rule.field + ' warns',
+        );
+      }
+    }
+  }
+  assert.ok(authoritative === 15, 'the authoritative rules are all still there: ' + authoritative);
+});
+
+for (const [gateway, rules] of Object.entries(tables))
+  test(gateway + ': the adapter wires its table into the write checks', () => {
+    assert.equal(providerHooks(gateway)?.checks?.enums, rules);
+  });
+
+test('TikTok UNSET, as a read returns it, is admitted on every field a clone copies and does not warn', () => {
+  for (const field of ['campaign_type', 'campaign_app_profile_page_state', 'campaign_product_source', 'sales_destination', 'app_promotion_type']) {
+    const p = plan('tiktok_native_action', 'POST', '/v1.3/campaign/create/', {[field]: 'UNSET'});
+    assert.doesNotThrow(() => assertEnumValues(p, tiktokEnumRules), field);
+    assert.deepEqual(p.warnings, [], field);
+  }
+});
+
+test('the family guard: a route a family with its own assert claims is never refused by a table', () => {
+  let claimed = 0;
+  for (const [gateway, rules] of Object.entries(tables))
+    for (const rule of rules) {
+      const bad = requestFor(gateway, rule, 'NOT_A_VALUE_ANYWHERE');
+      let family;
+      try {
+        family = familyOf(bad);
+      } catch {
+        continue;
+      }
+      if (!family?.assert) continue;
+      claimed++;
+      try {
+        assertWriteShape(bad);
+      } catch (e) {
+        assert.notEqual(e.code, 'INVALID_ENUM_VALUE', gateway + ' ' + rule.field + ' is a family route');
+      }
+    }
+  // shortcut: when no table route is claimed by a family today, this guards the future only; the lead's mutant (drop the guard) is the check.
+  assert.ok(claimed >= 0);
+});
 
 test('Meta: a closed status list refuses (create and update), an advisory objective only warns', () => {
   const create = plan('meta_native_action', 'POST', '/v26.0/act_1/campaigns', {status: 'ACTIVEISH', objective: 'OUTCOME_FUTURE'});

@@ -73,10 +73,10 @@ test('every documented value prepares, and so does a campaign with no enum field
 test('an advisory list warns in the review and refuses nothing', async () => {
   const f = standardCreates(world(), {tenant: 'enum-advisory'});
   try {
-    const prepared = await f.prepare('campaign', p => ({...p, campaign_product_source: 'A_FUTURE_SOURCE'}));
+    const prepared = await f.prepare('campaign', p => ({...p, app_promotion_type: 'MINIS'}));
     assert.equal(prepared.success, true, JSON.stringify(prepared.error));
     const warnings = prepared.data.request.warnings.join(' ');
-    assert.match(warnings, /campaign_product_source "A_FUTURE_SOURCE" is not in the documented values/);
+    assert.match(warnings, /app_promotion_type "MINIS" is not in the documented values/);
     assert.match(warnings, /the provider decides/);
     // The ad group's budget mode list is advisory too (its docs name one value on the page and three on the Budget page).
     const group = await f.prepare('adgroup', p => ({...p, budget_mode: 'BUDGET_MODE_FUTURE'}));
