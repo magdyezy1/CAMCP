@@ -186,7 +186,8 @@ test('only paused website and lead campaigns with documented budgets are accepte
       // (tests/tiktok-smart-plus-search.test.mjs); what stays refused is the key with a value that is no boolean.
       'search flag that is no boolean': campaign({is_search_campaign: 'yes'}),
       'goal-based increase': campaign({budget_auto_adjust_strategy: 'AUTO_BUDGET_INCREASE'}),
-      'rta': campaign({rta_id: '1'}),
+      // r25-smartplus-app-rest: an rta_id is qualified now (tests/smartplus-app-rest.test.mjs); an RTA bid without an app retargeting campaign stays refused.
+      'rta bid on a website campaign': campaign({rta_id: '1', rta_bid_enabled: true}),
       'emoji name': campaign({campaign_name: 'Smart+ 🚀'}),
       'long name': campaign({campaign_name: 'x'.repeat(513)}),
       'wide name': campaign({campaign_name: '広告'.repeat(129)}),

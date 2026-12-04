@@ -567,7 +567,9 @@ async function fillWindows(
     }),
   );
   const valid = tiktokValidWindows(env?.data).filter(w => typed.every(k => (w as unknown as JsonObject)[k] === b[k]));
-  if (!env || !valid.length)
+  // A list that could not be read is no proof: nothing is filled and the shape rules speak (a window pair is set together).
+  if (!env) return;
+  if (!valid.length)
     throw refusal(
       'TikTok lists no attribution window combination that keeps ' +
         typed.map(k => k + ' ' + String(b[k])).join(' and ') +
