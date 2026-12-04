@@ -159,6 +159,15 @@ function assertMinisAdgroup(b: JsonObject): void {
     invalid('optimization_event', 'A Growth Max ad group’s optimization_event is AD_REVENUE_VALUE or ACTIVE_PAY.');
   for (const k of ['pixel_id', 'app_id', 'custom_conversion_id', 'app_attribution_source', 'app_data_source'])
     if (b[k] !== undefined) invalid(k, k + ' does not apply to a Growth Max ad group.');
+  // The guides: "Set deep_bid_type to VO_MIN_ROAS or VO_HIGHEST_VALUE, and set bid_type to BID_TYPE_NO_BID" (DEFAULT and AEO are the other VALUE ad
+  // groups'), and targeting is "AUTOMATIC or not specified", without audience suggestions. The table gives AD_REVENUE_VALUE; its own request example sends
+  // ACTIVE_PAY, so both are accepted and TikTok decides.
+  if (!['VO_MIN_ROAS', 'VO_HIGHEST_VALUE'].includes(b.deep_bid_type))
+    invalid('deep_bid_type', 'A Growth Max ad group’s deep_bid_type is VO_MIN_ROAS or VO_HIGHEST_VALUE.');
+  if (b.targeting_optimization_mode !== undefined && b.targeting_optimization_mode !== 'AUTOMATIC')
+    invalid('targeting_optimization_mode', 'A Growth Max ad group uses AUTOMATIC targeting (or leaves it out).');
+  if (b.suggestion_audience_enabled !== undefined)
+    invalid('suggestion_audience_enabled', 'A Growth Max ad group takes no audience suggestions setting.');
   if (
     b.placement_type !== 'PLACEMENT_TYPE_NORMAL' ||
     !Array.isArray(b.placements) ||
@@ -734,7 +743,7 @@ export function assertTiktokSmartPlusAdgroup(plan: CompiledRequest, body: JsonOb
     if (!goal)
       invalid(
         'optimization_goal',
-        'Qualified ad groups are website ad groups (promotion_type WEBSITE) that optimize for CONVERT, VALUE, CLICK or TRAFFIC_LANDING_PAGE_VIEW, app promotion ad groups (promotion_type APP_ANDROID or APP_IOS) that optimize for INSTALL, IN_APP_EVENT or VALUE, or Instant Form lead generation ad groups (promotion_type LEAD_GENERATION).',
+        'Qualified ad groups are website ad groups (promotion_type WEBSITE) that optimize for CONVERT, VALUE, CLICK or TRAFFIC_LANDING_PAGE_VIEW, app promotion ad groups (promotion_type APP_ANDROID or APP_IOS) that optimize for INSTALL, IN_APP_EVENT or VALUE, Growth Max ad groups (promotion_type MINI_GAME or MINI_APP) that optimize for VALUE, or Instant Form lead generation ad groups (promotion_type LEAD_GENERATION).',
       );
     if (body.promotion_target_type !== undefined)
       invalid('promotion_target_type', 'promotion_target_type applies to lead generation ad groups only.');
@@ -834,7 +843,16 @@ export function assertTiktokSmartPlusAdgroup(plan: CompiledRequest, body: JsonOb
     );
   const spec = body.targeting_spec;
   if (!obj(spec)) invalid('targeting_spec', 'targeting_spec is required.');
-  const allowed = mode === 'MANUAL' ? manual : suggest ? suggestions : automatic;
+  // Growth Max (S3-1, Opus review of 48224faf; guides create-an-upgraded-smart-mini-games-campaign, create-an-upgraded-smart-minis-campaign): automatic
+  // targeting also lists gender and zipcode_ids for a Mini.
+  const allowed =
+    mode === 'MANUAL'
+      ? manual
+      : suggest
+        ? suggestions
+        : tiktokSmartPlusMinisAdgroup(body)
+          ? [...automatic, 'gender', 'zipcode_ids']
+          : automatic;
   const ignored = Object.keys(spec).find(k => !allowed.includes(k));
   if (ignored)
     invalid(
@@ -930,6 +948,10 @@ export function tiktokSmartPlusAdgroupReads(
       query: {advertiser_id, filtering: {campaign_ids: [b.campaign_id]}, page_size: 100},
       action: 'tiktok_smart_plus_campaign_get',
     },
+    // A Growth Max ad group's Mini is one the advertiser's Minis list holds (S3-5; only its `minis_id` is read: the row shape is unverified).
+    ...(tiktokSmartPlusMinisAdgroup(b)
+      ? [{path: '/v1.3/minis/get/', query: {advertiser_id, page_size: 100}, action: 'tiktok_minis_get'}]
+      : []),
     // An app ad group reads the advertiser's app list (r25-tracking-gaps item 4): the app must be listed, and its row says whether attribution applies.
     ...(tiktokSmartPlusAppAdgroup(b)
       ? [{path: '/v1.3/app/list/', query: {advertiser_id}, action: 'tiktok_app_list_get'}]
@@ -1073,6 +1095,17 @@ export function tiktokSmartPlusAdgroupImpact(plan: CompiledRequest, state: unkno
         'campaign_id',
         'Smart+ campaign ' + b.campaign_id + ' is not a MINIS (Growth Max) campaign without catalog.',
       );
+    // The Mini is one of the advertiser's, when the read shows any `minis_id` (S3-5); a read that shows none cannot prove it and leaves it to TikTok.
+    const listed = state
+      .flatMap(s => (obj(s) && obj(s.data) ? [s.data.list, s.data.minis, s.data.minis_list] : []))
+      .flatMap(rows => (Array.isArray(rows) ? rows : []))
+      .flatMap((r: JsonObject) => (obj(r) && r.minis_id !== undefined ? [String(r.minis_id)] : []));
+    if (listed.length && !listed.includes(String(b.minis_id)))
+      throw new MirrorError(
+        'STATE_TARGET_MISMATCH',
+        'TikTok Mini ' + b.minis_id + ' was not returned for the selected advertiser.',
+        {minis_id: b.minis_id},
+      );
   } else if (app) {
     // An app ad group sits in an app promotion campaign (APP_INSTALL or APP_RETARGETING, no catalog); the advertiser's app list, read just now, shows
     // the app and says whether the attribution settings are asked for (r25-tracking-gaps item 4; slug create-an-upgraded-smart-ad-group, read 2026-12-03).
@@ -1085,6 +1118,20 @@ export function tiktokSmartPlusAdgroupImpact(plan: CompiledRequest, state: unkno
         'campaign_id',
         'Smart+ campaign ' + b.campaign_id + ' is not an app install or app retargeting campaign without catalog.',
       );
+    // An iOS 14 dedicated campaign names its app and is iOS only ("app_id Required when ... campaign_type is REGULAR_CAMPAIGN", create-an-upgraded-smart-ad-group;
+    // get-upgraded-smart-campaigns returns campaign_type and app_id): its ad group is APP_IOS and for that app (S2-1).
+    if (campaign.campaign_type === 'IOS14_CAMPAIGN') {
+      if (b.promotion_type !== 'APP_IOS')
+        invalid(
+          'promotion_type',
+          'Campaign ' + b.campaign_id + ' is an iOS 14 dedicated campaign for app ' + campaign.app_id + ': its ad groups are APP_IOS.',
+        );
+      if (campaign.app_id !== undefined && String(campaign.app_id) !== String(b.app_id))
+        invalid(
+          'app_id',
+          'Campaign ' + b.campaign_id + ' is an iOS 14 dedicated campaign for app ' + campaign.app_id + ': its ad groups promote that app, not ' + b.app_id + '.',
+        );
+    }
     if (campaign.app_promotion_type === 'APP_RETARGETING' && goal === 'INSTALL')
       invalid(
         'optimization_goal',
@@ -1439,6 +1486,14 @@ export function tiktokSmartPlusAdgroupImpact(plan: CompiledRequest, state: unkno
           : '. Nothing delivers until it has reviewed ads and a reviewed status change turns it on.'),
     adgroup: {
       name: b.adgroup_name,
+      ...(minis
+        ? {
+            minis: {
+              minis_id: b.minis_id,
+              proof: 'checked against /minis/get/ when that list shows Mini IDs; otherwise the ID is the caller’s and TikTok decides',
+            },
+          }
+        : {}),
       ...(app
         ? {
             app: {
@@ -1705,6 +1760,7 @@ export const tiktokSmartPlusAdgroupFamily: ReviewedFamily = defineFamily({
       'tests/tiktok-smart-plus-reconcile.test.mjs',
       'tests/tiktok-smart-plus-search.test.mjs',
       'tests/tiktok-smart-plus-lead-destinations.test.mjs',
+      'tests/smartplus-app-rest.test.mjs',
     ],
   ],
   kind: tiktokSmartPlusAdgroupKind,

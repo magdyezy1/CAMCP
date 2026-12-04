@@ -10,7 +10,7 @@ import {impossibleRule} from './violation-set.js';
 /**
  * Paused Upgraded Smart+ website-conversion and lead-generation campaigns, per API for Business v1.3 "Create an
  * Upgraded Smart+ Campaign" and "Get Upgraded Smart+ Campaigns" (checked 2026-09-26). App, catalog,
- * promotional, iOS dedicated and RTA campaigns, and allowlist-only Goal-based budget increase, are outside this
+ * promotional and iOS 14 dedicated retargeting campaigns, and allowlist-only Goal-based budget increase, are outside this
  * contract. Campaigns are created with operation_status DISABLE, since TikTok's default is ENABLE.
  *
  * R2.5 M4 (package r25-m4-search2): a Search campaign. TikTok's hub "Create Upgraded Smart+ Search Ads Campaigns"
@@ -91,7 +91,7 @@ export function assertTiktokSmartPlusCampaign(plan: CompiledRequest, body: JsonO
       extra,
       '"' +
         extra +
-        '" is outside the qualified Smart+ campaign contract (app, catalog, promotional, iOS dedicated, RTA and Goal-based budget increase campaigns are not qualified).',
+        '" is outside the qualified Smart+ campaign contract (catalog, promotional, iOS 14 dedicated retargeting and Goal-based budget increase campaigns are not qualified).',
     );
   if (body.advertiser_id !== undefined && String(body.advertiser_id) !== plan.accountId)
     invalid('advertiser_id', 'advertiser_id must equal the selected advertiser.');
@@ -166,7 +166,8 @@ export function assertTiktokSmartPlusCampaign(plan: CompiledRequest, body: JsonO
         );
       if (body.is_search_campaign === true)
         invalid('is_search_campaign', 'An iOS 14 dedicated Search campaign is not qualified.');
-      if (!/^[1-9][0-9]{0,31}$/.test(String(body.app_id ?? '')))
+      // A string only (S2-2): a number is never coerced, so a typed value is judged as typed and never replaced.
+      if (typeof body.app_id !== 'string' || !/^[1-9][0-9]{0,31}$/.test(body.app_id))
         invalid(
           'app_id',
           'An iOS 14 dedicated campaign needs app_id, the numeric ID of an iOS app the advertiser lists (/app/list/).',
@@ -185,9 +186,21 @@ export function assertTiktokSmartPlusCampaign(plan: CompiledRequest, body: JsonO
   if (body.disable_skan_campaign !== undefined && typeof body.disable_skan_campaign !== 'boolean')
     invalid('disable_skan_campaign', 'disable_skan_campaign must be true or false.');
   if (body.gaming_ad_compliance_agreement !== undefined && !['ON', 'OFF'].includes(body.gaming_ad_compliance_agreement))
-    invalid(
+    invalid('gaming_ad_compliance_agreement', 'gaming_ad_compliance_agreement is ON or OFF.');
+  // S2-3 (Opus review of 48224faf; lead): ON is a legal attestation ("You confirm and attest that any gaming application ... complies with all applicable
+  // laws", create-an-upgraded-smart-campaign). AMCP never sets it, by default or by fill, and does not send it on a body that merely names it: only OFF is
+  // qualified; the advertiser agrees to the policy in Ads Manager, which is the advertiser's own act.
+  if (body.gaming_ad_compliance_agreement === 'ON')
+    impossibleRule(
+      'INVALID_TIKTOK_SMART_PLUS_CAMPAIGN',
       'gaming_ad_compliance_agreement',
-      'gaming_ad_compliance_agreement is ON or OFF; ON is the caller’s own agreement.',
+      'gaming_ad_compliance_agreement ON is the advertiser’s own legal attestation, so AMCP does not send it for you: leave it out or send OFF. Nothing was sent.',
+      [
+        {
+          kind: 'provider_ui',
+          text: 'TikTok Ads Manager: the advertiser agrees to the Compliance Assurance Policy for Gaming Advertisers there (allowlist-only on TikTok).',
+        },
+      ],
     );
   if (
     body.postback_window_mode !== undefined &&
@@ -286,7 +299,8 @@ export function tiktokIos14AppCheck(b: JsonObject, state: unknown[]): void {
     );
   if (row.platform !== undefined && row.platform !== 'IOS')
     invalid('app_id', 'App ' + b.app_id + ' is not an iOS app; an iOS 14 dedicated campaign promotes an iOS app.');
-  if (b.disable_skan_campaign === true && row.advanced_dedicated_campaign_allowed !== true)
+  // Whenever the key is present (true or false): "Valid only when ... app_id is ... eligible for Advanced Dedicated Campaigns".
+  if (b.disable_skan_campaign !== undefined && row.advanced_dedicated_campaign_allowed !== true)
     invalid(
       'disable_skan_campaign',
       'App ' +
@@ -343,10 +357,10 @@ export function tiktokSmartPlusCampaignImpact(plan: CompiledRequest, state: unkn
         : {}),
       ...(b.rta_id !== undefined ? {rta: {rta_id: b.rta_id, rta_bid_enabled: b.rta_bid_enabled === true}} : {}),
     },
-    ...(b.gaming_ad_compliance_agreement === 'ON'
+    ...(b.campaign_type === 'IOS14_CAMPAIGN'
       ? {
           agreement:
-            'gaming_ad_compliance_agreement ON states, for the advertiser, TikTok’s Compliance Assurance Policy for Gaming Advertisers. TikTok lists it as allowlist-only; it is sent only because the request names it.',
+            'The Compliance Assurance Policy for Gaming Advertisers is the advertiser’s own attestation: this review sends it OFF (or not at all) and never ON.',
         }
       : {}),
     ...(b.rta_id !== undefined
@@ -386,6 +400,11 @@ export function tiktokSmartPlusCampaignVerification(plan: CompiledRequest, resul
     ...(b.objective_type === 'APP_PROMOTION' ? {app_promotion_type: b.app_promotion_type} : {}),
     ...(b.campaign_type === 'IOS14_CAMPAIGN' ? {campaign_type: b.campaign_type, app_id: b.app_id} : {}),
     ...(b.disable_skan_campaign !== undefined ? {disable_skan_campaign: b.disable_skan_campaign} : {}),
+    ...(b.gaming_ad_compliance_agreement !== undefined
+      ? {gaming_ad_compliance_agreement: b.gaming_ad_compliance_agreement}
+      : {}),
+    ...(b.postback_window_mode !== undefined ? {postback_window_mode: b.postback_window_mode} : {}),
+    ...(b.rta_bid_enabled !== undefined ? {rta_bid_enabled: b.rta_bid_enabled} : {}),
     ...(b.rta_id !== undefined ? {rta_id: b.rta_id} : {}),
     // A Search campaign reads back as one (R2.5 M4); a key the body did not send is not asked of the read. A false that was sent is read
     // against a row with no such key (tiktokSmartPlusCampaignProjection: TikTok's get examples carry none on a campaign that is not Search).
@@ -426,6 +445,7 @@ export const tiktokSmartPlusCampaignFamily: ReviewedFamily = defineFamily({
       'tests/tiktok-smart-plus-campaigns.test.mjs',
       'tests/tiktok-smart-plus-reconcile.test.mjs',
       'tests/tiktok-smart-plus-search.test.mjs',
+      'tests/smartplus-app-rest.test.mjs',
     ],
   ],
   kind: tiktokSmartPlusCampaignKind,

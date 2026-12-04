@@ -1238,7 +1238,7 @@ export function tiktokSmartPlusAdPrerequisites(plan: CompiledRequest, values: un
         b.adgroup_id +
         ' is not an ad group these Spark Ads can be created in. The qualified kinds are a website ad group (WEBSITE) that optimizes for ' +
         websiteGoals.join(', ').replace(/, ([A-Z_]+)$/, ' or $1') +
-        ' and uses no catalog, an app promotion ad group (APP_ANDROID or APP_IOS, INSTALL, IN_APP_EVENT or VALUE), an Instant Form lead generation ad group (LEAD_GENERATION, INSTANT_PAGE), and the other lead generation destinations (website form, TikTok direct messages, instant messaging apps, phone call and several destinations); this one is ' +
+        ' and uses no catalog, an app promotion ad group (APP_ANDROID or APP_IOS, INSTALL, IN_APP_EVENT or VALUE), a Growth Max ad group (MINI_GAME or MINI_APP, VALUE), an Instant Form lead generation ad group (LEAD_GENERATION, INSTANT_PAGE), and the other lead generation destinations (website form, TikTok direct messages, instant messaging apps, phone call and several destinations); this one is ' +
         (catalog
           ? 'a catalog ad group (its row has a catalog_id), which is not qualified'
           : (token(group.promotion_type) ?? 'of an unknown kind') +
@@ -1798,6 +1798,7 @@ export const tiktokSmartPlusAdFamily: ReviewedFamily = defineFamily({
       'tests/tiktok-smart-plus-push.test.mjs',
       'tests/tiktok-smart-plus-end-cards.test.mjs',
       'tests/tiktok-smart-plus-lead-destinations.test.mjs',
+      'tests/smartplus-app-rest.test.mjs',
     ],
   ],
   kind: tiktokSmartPlusAdKind,

@@ -6,6 +6,7 @@ import type {CompiledRequest, JsonObject} from './types.js';
 import {providerFailure} from './tiktok-catalog-regions.js';
 import {tiktokAttributionWindowPath, tiktokValidWindows} from './tiktok-attribution-window.js';
 import {assertTiktokSmartPlusAdgroup} from './tiktok-smart-plus-adgroups.js';
+import {assertTiktokSmartPlusCampaign} from './tiktok-smart-plus-campaigns.js';
 import {tiktokPreviewRoute, validateTiktokPreviewRead} from './tiktok-preview-reads.js';
 
 /**
@@ -520,6 +521,37 @@ async function onlyApp(
 }
 const windowKeys = ['click_attribution_window', 'view_attribution_window', 'engaged_view_attribution_window'];
 /**
+ * Whether the request, with `patch` in place of what is about to be discovered, passes its shape rules. Every discovery read comes AFTER this (lead,
+ * 2026-12-04; Opus review S3-3): a body the shape rules refuse sends no request here and is refused by them afterwards.
+ */
+function shapeHolds(plan: CompiledRequest, body: JsonObject, patch: JsonObject): boolean {
+  const whole = {...body, ...patch};
+  try {
+    if (routeOf(plan) === smartCampaignCreateRoute) assertTiktokSmartPlusCampaign(plan, whole);
+    else assertTiktokSmartPlusAdgroup({...plan, body: whole}, whole);
+    return true;
+  } catch {
+    return false;
+  }
+}
+/** The Smart+ campaign row of this ID, read just now, or undefined. */
+async function campaignRow(
+  plan: CompiledRequest,
+  stage: ResolveStage,
+  advertiser: string,
+  id: unknown,
+): Promise<JsonObject | undefined> {
+  const env = await answer(
+      stage,
+      listRead(plan, advertiser, 'tiktok_smart_plus_campaign_get', '/v1.3/smart_plus/campaign/get/', {
+        filtering: {campaign_ids: [id]},
+        page_size: 100,
+      }),
+    ),
+    row = env && obj(env.data) && Array.isArray(env.data.list) ? env.data.list[0] : undefined;
+  return obj(row) && String(row.campaign_id) === String(id) ? row : undefined;
+}
+/**
  * The attribution windows of an app, Growth Max or website conversion ad group, left out entirely (r25-smartplus-app-rest; lead, 2026-12-04; slug
  * get-available-attribution-windows-and-event-count-by-different-settings, read 2026-12-04):
  * - the shape check comes BEFORE any read: the body is checked as it would be sent, and one the shape rules refuse (a half-typed pair, any other shape error)
@@ -537,22 +569,10 @@ async function fillWindows(
   said: string[],
 ): Promise<void> {
   if (windowKeys.some(k => b[k] !== undefined)) return;
-  try {
-    assertTiktokSmartPlusAdgroup({...plan, body: next}, next);
-  } catch {
-    return;
-  }
+  if (!shapeHolds(plan, next, {})) return;
   const app = b.promotion_type === 'APP_ANDROID' || b.promotion_type === 'APP_IOS',
-    campaigns = await answer(
-      stage,
-      listRead(plan, advertiser, 'tiktok_smart_plus_campaign_get', '/v1.3/smart_plus/campaign/get/', {
-        filtering: {campaign_ids: [b.campaign_id]},
-        page_size: 100,
-      }),
-    ),
-    campaign =
-      campaigns && obj(campaigns.data) && Array.isArray(campaigns.data.list) ? campaigns.data.list[0] : undefined;
-  if (!obj(campaign)) return;
+    campaign = await campaignRow(plan, stage, advertiser, b.campaign_id);
+  if (!campaign) return;
   let self: boolean | undefined;
   if (app) {
     const row = (await appRows(plan, stage, advertiser)).find(a => String(a.app_id) === String(next.app_id));
@@ -566,7 +586,10 @@ async function fillWindows(
       ...(typeof campaign.campaign_type === 'string' ? {campaign_type: campaign.campaign_type} : {}),
       promotion_type: b.promotion_type,
       optimization_goal: b.optimization_goal,
-      ...(given(b.optimization_event) ? {optimization_event: b.optimization_event} : {}),
+      // "optimization_event: Valid when optimization_goal is IN_APP_EVENT or VALUE" (the read's own page).
+      ...(given(b.optimization_event) && ['IN_APP_EVENT', 'VALUE'].includes(b.optimization_goal)
+        ? {optimization_event: b.optimization_event}
+        : {}),
       ...(app && given(next.app_id) ? {app_id: next.app_id} : {}),
       ...(self !== undefined ? {self_attribution_enabled: self} : {}),
     }),
@@ -612,8 +635,10 @@ async function fillApp(
     found: JsonObject = {};
   if (route === smartCampaignCreateRoute) {
     // An iOS 14 dedicated app install campaign names its app (the one iOS app the advertiser lists); nothing else is filled.
-    if (b.campaign_type !== 'IOS14_CAMPAIGN' || b.app_promotion_type !== 'APP_INSTALL' || given(b.app_id) !== undefined)
+    // A typed app_id, of any type, is the caller's and is never replaced (S2-2).
+    if (b.campaign_type !== 'IOS14_CAMPAIGN' || b.app_promotion_type !== 'APP_INSTALL' || b.app_id !== undefined)
       return undefined;
+    if (!shapeHolds(plan, b, {app_id: '1'})) return undefined;
     const only = await onlyApp(plan, stage, advertiser, 'IOS');
     next.app_id = only;
     said.push(foundAutomatically('TikTok app', {id: only, proof: appListRoute}));
@@ -623,7 +648,9 @@ async function fillApp(
       // The TikTok Mini of a Growth Max ad group (create-an-upgraded-smart-ad-group: minis_id "Required when promotion_type is MINI_APP or MINI_GAME";
       // the guides: select a Mini with minis_status ACTIVE and minis_type MINI_GAME, or MINI_SERIES for MINI_APP, from /minis/get/). The answer's row
       // shape is UNVERIFIED (its page could not be fetched): rows are looked for in `data.list`, `data.minis` or `data.minis_list`, and only `minis_id` is read.
-      if (given(b.minis_id) === undefined) {
+      if (b.minis_id === undefined) {
+        // The shape check first (S3-3): a body the shape rules refuse sends no request here.
+        if (!shapeHolds(plan, b, {minis_id: '1'})) return undefined;
         const type = b.promotion_type === 'MINI_GAME' ? 'MINI_GAME' : 'MINI_SERIES',
           env = await answer(stage, listRead(plan, advertiser, 'tiktok_minis_get', minisRoute, {page_size: 100})),
           rows =
@@ -634,7 +661,7 @@ async function fillApp(
           throw refusal(
             'TikTok’s list of TikTok Minis for this advertiser could not be read just now (read ' +
               minisRoute +
-              '), so AMCP cannot find the Mini. Try again.',
+              '), so AMCP cannot find the Mini. Try again, or send minis_id yourself.',
             {account_id: advertiser},
           );
         // Fails closed (lead, 2026-12-04): the page of /minis/get/ could not be fetched, so only `minis_id`, the field the ad group page documents, is read
@@ -661,17 +688,16 @@ async function fillApp(
           choice.code,
           'AMCP does not choose a TikTok Mini: its list does not prove here which one is active and of the type ' +
             type +
-            '. Send minis_id, one of details.candidates (each has the call that sends it); the guides ask for a Mini whose minis_status is ACTIVE and minis_type is ' +
+            '. Send minis_id, one of details.candidates (the first 100 of TikTok’s list, each with the call that sends it); the guides ask for a Mini whose minis_status is ACTIVE and minis_type is ' +
             type +
             '.',
           choice.details,
           400,
         );
       }
-      await fillWindows(plan, stage, advertiser, b, next, said);
-      if (!said.length) return undefined;
-      complete(plan, advertiser, {body: next});
-      return {...found, advertiser_id: advertiser, message: said.join(' ')};
+      // No window fill for a Growth Max ad group (S3-2): both guides' attribution row says "Not specified" and that click_attribution_window defaults to
+      // THIRTY_DAYS, and a window cannot be updated once set, so TikTok's own default is left to TikTok.
+      return undefined;
     }
     if (b.promotion_type === 'WEBSITE' && ['CONVERT', 'VALUE'].includes(b.optimization_goal)) {
       await fillWindows(plan, stage, advertiser, b, next, said);
@@ -682,11 +708,20 @@ async function fillApp(
     if (b.promotion_type !== 'APP_ANDROID' && b.promotion_type !== 'APP_IOS') return undefined;
     // A body whose goal is no app goal is refused by its own shape rules; the app list is not read for it.
     if (!['INSTALL', 'IN_APP_EVENT', 'VALUE'].includes(b.optimization_goal)) return undefined;
-    // A regular app campaign has no app of its own (its ad groups name it), so the app is the one the advertiser lists for the platform.
-    if (given(b.app_id) === undefined) {
-      const only = await onlyApp(plan, stage, advertiser, b.promotion_type === 'APP_ANDROID' ? 'ANDROID' : 'IOS');
+    // The shape check first (S3-3); a typed app_id of any type is the caller's, judged by the shape rule, never replaced (S2-2).
+    if (!shapeHolds(plan, b, b.app_id === undefined ? {app_id: '1'} : {})) return undefined;
+    if (b.app_id === undefined) {
+      // An iOS 14 dedicated campaign names its app (S2-1; get-upgraded-smart-campaigns returns campaign_type and app_id), so the ad group asks for nothing.
+      // A regular app campaign has no app of its own (its ad groups name it): the app is the one the advertiser lists for the platform.
+      const campaign = await campaignRow(plan, stage, advertiser, b.campaign_id),
+        own = campaign?.campaign_type === 'IOS14_CAMPAIGN' ? asId(campaign.app_id, numericId) : undefined,
+        only = own ?? (await onlyApp(plan, stage, advertiser, b.promotion_type === 'APP_ANDROID' ? 'ANDROID' : 'IOS'));
       next.app_id = only;
-      said.push(foundAutomatically('TikTok app', {id: only, proof: appListRoute}));
+      said.push(
+        own
+          ? foundAutomatically('TikTok app', {id: only, proof: '/v1.3/smart_plus/campaign/get/ (the iOS 14 dedicated campaign’s app)'})
+          : foundAutomatically('TikTok app', {id: only, proof: appListRoute}),
+      );
       found.app = {id: only};
     }
     const app = given(next.app_id);
