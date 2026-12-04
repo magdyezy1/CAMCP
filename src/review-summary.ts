@@ -245,6 +245,12 @@ function valueIn(record: JsonObject | undefined, field: string): ChangeValue | u
   return v === null || typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean' ? v : undefined;
 }
 const deletion = (r: RequestChange) => r.field === 'object' && r.new === 'deleted';
+/** A row whose value the request restates at the value the review read (a whole-record update puts every field back): it changes nothing. */
+const kept = (row: RequestChange) => {
+  // Judged as the line says it (rowText compares the clipped row), so a long value is not "changed" in the list and "(unchanged)" in the line.
+  const r = clipRow(row);
+  return !deletion(r) && r.old !== undefined && String(r.old) === String(r.new);
+};
 /** What one row says in a line: the field, its old value where the review read one, and the value it is given, money in the account's currency. */
 function rowText(r: RequestChange, gateway: string, currency?: string): string {
   // The row of an object a request deletes beside what it changes of another (a Google update and a remove in one request).
@@ -370,9 +376,16 @@ export function reviewSummary(
           r.field === 'people' ||
           (changeRank(r.field) === 0 && isAmount(r.new));
   // Each object's changes in a line, each said once (a request that makes ten of one thing says its status once), the first few of them.
+  // r25-compact-prepare (production 2026-12-04, a TikTok rename that restated 19 settings): what the request changes comes first, and the
+  // settings it only puts back at their own value are one count, so the one real change is not buried.
   const everyone = [...byObject.values()].map(list => ({
       first: list[0]!,
-      texts: [...new Set(list.filter(eligible).map(r => rowText(clipRow(r), plan.gateway, account.currency)))],
+      texts: [
+        ...new Set(
+          list.filter(r => eligible(r) && !kept(r)).map(r => rowText(clipRow(r), plan.gateway, account.currency)),
+        ),
+      ],
+      kept: list.filter(r => eligible(r) && kept(r)).length,
     })),
     // An object the line can say nothing of, with neither a name nor an id (the rest of a request that lists its records beside a parent's ID), is
     // left out: it would only repeat the head.
@@ -380,6 +393,7 @@ export function reviewSummary(
       ({first, texts}) =>
         texts.length > 0 || first.id !== undefined || first.ids !== undefined || /"/.test(first.object),
     ),
+    keptTotal = said.reduce((n, o) => n + o.kept, 0),
     clauses = said.slice(0, objectsNamed).map(({first, texts}) => {
       const who = first.ids
         ? first.ids.slice(0, 3).join(', ') + (first.ids.length > 3 ? ' and ' + (first.ids.length - 3) + ' more' : '')
@@ -438,6 +452,7 @@ export function reviewSummary(
       head +
       (clauses.length ? ': ' + clauses.join('; ') : legacy.length ? '; ' + legacy.join('; ') : '') +
       (hidden > 0 ? '; and ' + hidden + ' more' : '') +
+      (keptTotal > 0 ? '; and ' + keptTotal + (keptTotal === 1 ? ' setting' : ' settings') + ' kept unchanged' : '') +
       (!rows.length && (amounts.length > 5 || statuses.length > 5) ? '; …' : '') +
       '.',
     operation,
@@ -450,10 +465,15 @@ export function reviewSummary(
     ...(statuses.length ? {status: statuses.slice(0, summaryEntries)} : {}),
     ...(statuses.length > summaryEntries ? {status_total: statuses.length} : {}),
     // The rows of what it changes, the first of them (the request below holds every one), and the objects whose names the review read.
-    ...(rows.length
-      ? {changes: rows.slice(0, summaryEntries).map(r => showRow({...clipRow(r)}, plan.gateway, account.currency))}
-      : {}),
+    // The total comes first, then the rows with what changes before what is only restated.
     ...(rows.length > summaryEntries ? {changes_total: rows.length} : {}),
+    ...(rows.length
+      ? {
+          changes: [...rows.filter(r => !kept(r)), ...rows.filter(kept)]
+            .slice(0, summaryEntries)
+            .map(r => showRow({...clipRow(r)}, plan.gateway, account.currency)),
+        }
+      : {}),
     ...(objects.length ? {objects} : {}),
     authority: 'The exact native request below is what is sent; this line only summarizes it.',
   };

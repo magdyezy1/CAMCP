@@ -55,7 +55,7 @@ test('compacting never changes the state it was given', () => {
 });
 
 test('an impact that names a creative or can serve is returned whole', () => {
-  const long = 'Edits change every ad that uses the creative. Second sentence with more words.';
+  const long = 'Edits change every ad that uses the creative.';
   const impact = {provider: 'p', effect: long, recovery: 'Do this.', affected_creative_ids: ['1']};
   assert.deepEqual(shortImpact(plan({}, {}, '/v1/ads/1'), impact, false), impact);
   assert.deepEqual(shortImpact(plan({creatives: [{id: '1'}]}), {provider: 'p', effect: long}, false), {
@@ -67,21 +67,23 @@ test('an impact that names a creative or can serve is returned whole', () => {
   assert.deepEqual(shortImpact(plan({}), impact, true), impact, 'a confirmed creative edit keeps its impact');
 });
 
-test('an impact of a request that touches no creative is cut to its first sentence, and lists and flags stay', () => {
+test('an impact of a request that touches no creative loses its reference text, and never what this change does', () => {
   const impact = {
     provider: 'p',
     effect: 'The whole record is replaced. Every field it leaves out is restated.',
+    note: 'Applies within about 24 hours.',
+    limits: 'Up to 25 records.',
     recovery: 'Read it again.',
     source: 'https://example.invalid/doc',
     restated_unchanged: [{id: '1', fields: {a: 1}}],
     known_behaviour: {note: 'kept whole. Even this.'},
   };
   const short = shortImpact(plan({status: 'PAUSED'}), impact, false)!;
-  assert.equal(short.effect, 'The whole record is replaced.');
-  assert.equal(short.recovery, undefined);
-  assert.equal(short.source, undefined);
+  assert.equal(short.effect, impact.effect, 'the effect is never cut');
+  assert.equal(short.note, impact.note);
+  for (const gone of ['limits', 'recovery', 'source']) assert.equal(short[gone], undefined, gone);
   assert.deepEqual(short.restated_unchanged, impact.restated_unchanged);
   assert.deepEqual(short.known_behaviour, impact.known_behaviour);
-  assert.match(String(short.detail), /full/);
+  assert.match(String(short.detail), /limits, recovery, source.*full/);
   assert.equal(shortImpact(plan({}), undefined, false), undefined);
 });

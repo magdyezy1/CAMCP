@@ -201,8 +201,12 @@ const auditedState = (plan: CompiledRequest, state: unknown): unknown => {
   return {state_bytes: text.length, state_sha256: sha256(text)};
 };
 /** The impact an answer shows: short for a request that touches no creative, unless the caller asked for evidence "full" (r25-compact-prepare). */
-const shortenImpact = (plan: CompiledRequest, impact: JsonObject | undefined, creativeGiven: boolean, form: EvidenceForm) =>
-  form === 'full' ? impact : shortImpact(plan, impact, creativeGiven);
+const shortenImpact = (
+  plan: CompiledRequest,
+  impact: JsonObject | undefined,
+  creativeGiven: boolean,
+  form: EvidenceForm,
+) => (form === 'full' ? impact : shortImpact(plan, impact, creativeGiven));
 /** The request as a review shows and returns it: its provider's view (place-action links made safe), or itself. */
 const shownRequest = (plan: CompiledRequest): unknown => {
   const shown = reviewHooks(plan.gateway)?.shownRequest,
@@ -316,15 +320,18 @@ const reviewedRequest = (plan: CompiledRequest) => {
  * (from the root of the request) and the before-state's under a `before_state` root, so the reader can tell them apart.
  */
 const reviewedPrepare = (plan: CompiledRequest, state: unknown[], form: EvidenceForm) => {
-  const shown = familyOf(plan)?.shownState?.(plan, state) ?? state,
+  const own = familyOf(plan)?.shownState?.(plan, state),
     // r25-compact-prepare: the answer shows the compact view unless the caller asked for evidence "full"; the stored state is whole.
+    // A family that shows its own view (shownState) has already chosen what the approver sees: that view is not cut again.
     request = redactCredentialShapesWithPaths(shownRequest(plan)),
-    before = redactCredentialShapesWithPaths({before_state: form === 'full' ? shown : compactState(plan, shown)}),
+    before = redactCredentialShapesWithPaths({
+      before_state: own ?? (form === 'full' ? state : compactState(plan, state)),
+    }),
     redacted = [...request.redacted, ...before.redacted];
   return {
     request: request.value,
     before_state: before.value.before_state,
-    ...(form === 'ref' ? {before_state_form: compactStateMeaning} : {}),
+    ...(form === 'ref' && !own ? {before_state_form: compactStateMeaning} : {}),
     ...(redacted.length ? {redacted} : {}),
   };
 };
@@ -1778,7 +1785,10 @@ export class WriteReviewService {
       review_id: reviewId,
       idempotency_key: reviewId,
       expires_at: new Date(expiresAt).toISOString(),
-      ...askAware(reviewedPrepare(plan, state, evidence),requirements.confirmed === true || acknowledgements.length > 0),
+      ...askAware(
+        reviewedPrepare(plan, state, evidence),
+        requirements.confirmed === true || acknowledgements.length > 0,
+      ),
       contract_evidence: executionEvidence(plan, evidence),
       spend_policy: spendPolicy,
       state_hash: stateHash,

@@ -77,20 +77,21 @@ export const compactStateMeaning =
 
 // Words of an impact that say a creative is involved.
 const creativeKey = /creative|ad_?text|headline|primary_?text|video_?id|image|media|asset|affected_ad/i;
-// Keys that carry a disclosure or a changed value: never shortened.
-const keepWhole = new Set(['serving_disclosure', 'known_behaviour', 'may_affect_serving']);
-const shortenable = new Set(['effect', 'fields_meaning', 'meaning', 'recovery', 'source', 'docs_read', 'enumeration']);
-const firstSentence = (s: string): string => {
-  const end = s.search(/[.;](\s|$)/);
-  return end > 0 && end < 200 ? s.slice(0, end + 1) : s;
-};
+// Reference text, which describes the provider's route and not this change: how to recover, the route's limits, where it is documented.
+// `effect`, `note`, `meaning`, every list, value and flag are never dropped: they say what THIS change does (a first version that cut
+// `effect` to its first sentence hid "Changes it already made stay" and a 24-hour delay, and tests pinned them).
+const reference = new Set(['limits', 'recovery', 'source', 'docs_read', 'enumeration']);
 
 /**
- * A short impact for a request that touches no creative (r25-compact-prepare): the long explanations of what a creative edit does to its
- * ads are cut to their first sentence and the pointers (source, recovery) are left out; every list, value and flag stays, and so does
- * any impact that can affect serving or names a creative. Undefined stays undefined.
+ * A short impact for a request that touches no creative (r25-compact-prepare): the reference text (limits, recovery, source) is left out and
+ * `detail` says where to find it; everything else stays, and so does the whole of any impact that can affect serving or names a creative.
+ * Undefined stays undefined.
  */
-export function shortImpact(plan: CompiledRequest, impact: JsonObject | undefined, creativeGiven: boolean): JsonObject | undefined {
+export function shortImpact(
+  plan: CompiledRequest,
+  impact: JsonObject | undefined,
+  creativeGiven: boolean,
+): JsonObject | undefined {
   if (!impact || creativeGiven || impact.may_affect_serving === true) return impact;
   const named = (v: unknown, depth = 0): boolean =>
     depth <= maxDepth &&
@@ -98,16 +99,9 @@ export function shortImpact(plan: CompiledRequest, impact: JsonObject | undefine
       ? v.some(i => named(i, depth + 1))
       : object(v) && Object.entries(v).some(([k, i]) => creativeKey.test(k) || named(i, depth + 1)));
   if (named(plan.body) || named(impact) || /creative|\/ad\//i.test(plan.path)) return impact;
-  const out: JsonObject = {};
-  let cut = false;
-  for (const [k, v] of Object.entries(impact)) {
-    if (keepWhole.has(k) || !shortenable.has(k) || typeof v !== 'string') out[k] = v;
-    else if (k === 'effect' || k === 'fields_meaning' || k === 'meaning') {
-      const first = firstSentence(v);
-      if (first.length < v.length) cut = true;
-      out[k] = first;
-    } else cut = true;
-  }
-  if (cut) out.detail = 'evidence: "full" returns the whole impact text.';
+  const cut = Object.keys(impact).filter(k => reference.has(k) && typeof impact[k] === 'string');
+  if (!cut.length) return impact;
+  const out = Object.fromEntries(Object.entries(impact).filter(([k]) => !cut.includes(k)));
+  out.detail = 'Left out: ' + cut.join(', ') + '. evidence: "full" returns the whole impact.';
   return out;
 }
