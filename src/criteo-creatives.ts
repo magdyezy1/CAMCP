@@ -5,6 +5,7 @@ import type {TransportResult} from './transport.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {criteoPrefix, criteoRoute} from './criteo-version.js';
 import {createsOnPost, defineFamily, fail, readOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 import {restateView} from './plain-update.js';
 
 /**
@@ -132,29 +133,61 @@ export function assertCriteoCreative(p: CompiledRequest): void {
   if (!kind) return;
   if (!id(p.accountId) || accountOf(p) !== p.accountId)
     fail('ACCOUNT_SCOPE_MISMATCH', 'The request must use the selected Criteo account.', {}, 403);
-  if (Object.keys(p.query).length || Object.keys(p.headers).length)
-    invalid('Creative writes take their body only, without query or header overrides.');
+  // Every independent field is judged and the creative is refused once with all that are broken (r25-violations-sweep).
+  const set = violationSet('INVALID_CRITEO_CREATIVE');
+  set.rule('query', () => {
+    if (Object.keys(p.query).length || Object.keys(p.headers).length)
+      invalid('Creative writes take their body only, without query or header overrides.');
+  });
   const b = p.body;
-  if (!object(b)) invalid('Send the creative as {name, retailerId, templateId, templateVariableValues, brandId?}.');
+  if (!object(b)) {
+    set.rule('body', () =>
+      invalid('Send the creative as {name, retailerId, templateId, templateVariableValues, brandId?}.'),
+    );
+    return set.done();
+  }
   const fields = ['name', 'retailerId', 'templateId', 'templateVariableValues', 'brandId'];
-  const extra = Object.keys(b).filter(k => !fields.includes(k));
-  if (extra.length) invalid('A creative takes ' + fields.join(', ') + '; unqualified: ' + extra.join(', ') + '.');
+  set.rule('body', () => {
+    const extra = Object.keys(b).filter(k => !fields.includes(k));
+    if (extra.length) invalid('A creative takes ' + fields.join(', ') + '; unqualified: ' + extra.join(', ') + '.');
+  });
   // r25-update-shapes-rest: the PUT sends the whole creative, so an update may leave out what the creative already holds; the review puts it back from the
   // creative's live read (`restateCriteoCreative`) and the complete request is checked after the fill (readRestated), with no stand-in.
   const left = (k: string) => kind === 'update' && p.readRestated !== true && b[k] === undefined;
-  if (!left('name') && !text(b.name, 255))
-    invalid('name has 1 to 255 characters without surrounding spaces or control characters.');
-  if (!left('retailerId') && !int(b.retailerId)) invalid('retailerId is the retailer of the template, as a number.');
-  if (!left('templateId') && !int(b.templateId)) invalid('templateId is the creative template, as a number.');
-  if (b.brandId !== undefined && b.brandId !== null && !int(b.brandId, Number.MAX_SAFE_INTEGER))
-    invalid('brandId is a brand ID, as a number.');
-  if (left('templateVariableValues')) return;
+  set.rule('name', () => {
+    if (!left('name') && !text(b.name, 255))
+      invalid('name has 1 to 255 characters without surrounding spaces or control characters.');
+  });
+  set.rule('retailerId', () => {
+    if (!left('retailerId') && !int(b.retailerId)) invalid('retailerId is the retailer of the template, as a number.');
+  });
+  set.rule('templateId', () => {
+    if (!left('templateId') && !int(b.templateId)) invalid('templateId is the creative template, as a number.');
+  });
+  set.rule('brandId', () => {
+    if (b.brandId !== undefined && b.brandId !== null && !int(b.brandId, Number.MAX_SAFE_INTEGER))
+      invalid('brandId is a brand ID, as a number.');
+  });
+  // A creative that leaves its variable values out is restated from the live read; what was judged so far still refuses.
+  if (left('templateVariableValues')) return set.done();
   const list = b.templateVariableValues;
-  if (!Array.isArray(list) || list.length > maxValues)
-    invalid('templateVariableValues lists up to ' + maxValues + ' values of template variables.');
-  list.forEach((v, i) => checkValue(v, 'templateVariableValues[' + i + ']'));
-  const ids = list.map(v => (v as JsonObject).id);
-  if (new Set(ids).size !== ids.length) invalid('Each template variable takes one value.');
+  if (
+    set.rule('templateVariableValues', () => {
+      if (!Array.isArray(list) || list.length > maxValues)
+        invalid('templateVariableValues lists up to ' + maxValues + ' values of template variables.');
+    })
+  ) {
+    (list as unknown[]).forEach((v, i) => {
+      const at = 'templateVariableValues[' + i + ']';
+      set.rule(at, () => checkValue(v, at));
+    });
+    set.rule('templateVariableValues', () => {
+      // Over the ids of entries that are objects with an id: an entry already refused above is not counted twice.
+      const ids = (list as unknown[]).flatMap(v => (object(v) && typeof v.id === 'string' ? [v.id] : []));
+      if (new Set(ids).size !== ids.length) invalid('Each template variable takes one value.');
+    });
+  }
+  set.done();
 }
 export function assertCriteoCreativeScopes(c: {scopes: string[]}, write = false): void {
   const required = [

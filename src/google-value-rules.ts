@@ -1,5 +1,6 @@
 import {MirrorError} from './errors.js';
 import type {JsonObject} from './types.js';
+import {impossibleRule, violationSet} from './violation-set.js';
 
 /**
  * Google Ads conversion value rules and rule sets, per the v23 "Conversion value rules" guide, the ConversionValueRule
@@ -84,28 +85,45 @@ function condition(kind: string, v: unknown, customer: string) {
 }
 /** Record checks after the generic field checks. */
 export function assertGoogleValueRuleRecord(kind: string, r: JsonObject, creating: boolean, customer: string): void {
+  const set = violationSet('INVALID_GOOGLE_VALUE_RULE');
   if (kind === 'conversionValueRules') {
-    if (r.action !== undefined) {
+    set.rule('action', () => {
+      if (r.action === undefined) return;
       if (!obj(r.action)) invalid('action must be an object.');
       keys(r.action, ['operation', 'value'], 'action');
       const value = r.action.value;
       if (r.action.operation === 'SET')
-        invalid('SET actions are allowlist-only or limited to store-visit sets; use ADD or MULTIPLY.');
+        impossibleRule(
+          'INVALID_GOOGLE_VALUE_RULE',
+          'action',
+          'SET actions are allowlist-only or limited to store-visit sets; use ADD or MULTIPLY.',
+          [
+            {
+              kind: 'not_qualified',
+              text: 'Google offers SET actions to allowlisted accounts and store-visit sets only, and AMCP does not qualify them; ADD or MULTIPLY are the qualified operations.',
+            },
+          ],
+        );
       if (r.action.operation === 'ADD' && !(typeof value === 'number' && value > 0 && Number.isFinite(value)))
         invalid('An ADD action adds a positive value.');
       if (r.action.operation === 'MULTIPLY' && !(typeof value === 'number' && value >= 0.5 && value <= 10))
         invalid('A MULTIPLY action multiplies by 0.5 to 10.');
       if (!['ADD', 'MULTIPLY'].includes(r.action.operation)) invalid('action.operation must be ADD or MULTIPLY.');
-    }
+    });
     const used = Object.keys(conditions).filter(k => r[k] !== undefined);
-    if (used.length > 2)
-      invalid('A rule has at most two of audienceCondition, deviceCondition and geoLocationCondition.');
-    for (const k of used) condition(k, r[k], customer);
-    if (r.status !== undefined && !['ENABLED', 'PAUSED'].includes(r.status))
-      invalid('A rule status is ENABLED or PAUSED; remove a rule with a remove operation.');
+    set.rule('conditions', () => {
+      if (used.length > 2)
+        invalid('A rule has at most two of audienceCondition, deviceCondition and geoLocationCondition.');
+    });
+    for (const k of used) set.rule(k, () => condition(k, r[k], customer));
+    set.rule('status', () => {
+      if (r.status !== undefined && !['ENABLED', 'PAUSED'].includes(r.status))
+        invalid('A rule status is ENABLED or PAUSED; remove a rule with a remove operation.');
+    });
   }
   if (kind === 'conversionValueRuleSets') {
-    if (r.conversionValueRules !== undefined) {
+    set.rule('conversionValueRules', () => {
+      if (r.conversionValueRules === undefined) return;
       names(
         r.conversionValueRules,
         new RegExp('^customers/' + customer + '/conversionValueRules/[1-9][0-9]*$'),
@@ -113,27 +131,35 @@ export function assertGoogleValueRuleRecord(kind: string, r: JsonObject, creatin
         100,
       );
       if (!r.conversionValueRules.length) invalid('A rule set needs at least one rule.');
-    }
-    if (
-      r.dimensions !== undefined &&
-      (!Array.isArray(r.dimensions) ||
-        !r.dimensions.length ||
-        r.dimensions.length > 2 ||
-        new Set(r.dimensions).size !== r.dimensions.length ||
-        !r.dimensions.every((d: unknown) => dimensions.includes(d as string)))
-    )
-      invalid(
-        'dimensions lists one or two of ' +
-          dimensions.join(', ') +
-          ' (the first is the primary dimension); NO_CONDITION and ITINERARY are not qualified.',
-      );
+    });
+    set.rule('dimensions', () => {
+      if (
+        r.dimensions !== undefined &&
+        (!Array.isArray(r.dimensions) ||
+          !r.dimensions.length ||
+          r.dimensions.length > 2 ||
+          new Set(r.dimensions).size !== r.dimensions.length ||
+          !r.dimensions.every((d: unknown) => dimensions.includes(d as string)))
+      )
+        invalid(
+          'dimensions lists one or two of ' +
+            dimensions.join(', ') +
+            ' (the first is the primary dimension); NO_CONDITION and ITINERARY are not qualified.',
+        );
+    });
     if (creating) {
-      if (!['CUSTOMER', 'CAMPAIGN'].includes(r.attachmentType))
-        invalid('attachmentType is CUSTOMER (the whole account) or CAMPAIGN.');
-      if ((r.attachmentType === 'CAMPAIGN') !== (r.campaign !== undefined))
-        invalid('A campaign is named exactly when attachmentType is CAMPAIGN.');
+      const attached = set.rule('attachmentType', () => {
+        if (!['CUSTOMER', 'CAMPAIGN'].includes(r.attachmentType))
+          invalid('attachmentType is CUSTOMER (the whole account) or CAMPAIGN.');
+      });
+      if (attached)
+        set.rule('campaign', () => {
+          if ((r.attachmentType === 'CAMPAIGN') !== (r.campaign !== undefined))
+            invalid('A campaign is named exactly when attachmentType is CAMPAIGN.');
+        });
     }
   }
+  set.done();
 }
 /** The rule names a rule set operation includes, for the extra state read. */
 export function valueRuleSetRuleNames(kind: string, ops: JsonObject[]): string[] {
