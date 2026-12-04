@@ -271,6 +271,49 @@ test('a partial update of a template with an image overlay is executed whole, an
   }
 });
 
+// r25-update-shapes-rest items 3 and 4: media the caller ADDS is judged on an update, and a template's own held media exempt only that template.
+test('an update that adds an overlay with unknown, video or unready media is still refused', async () => {
+  for (const [media, code] of [
+    ['md-9', 'STATE_NOT_FOUND'],
+    ['md-video', 'INVALID_SNAPCHAT_DYNAMIC_TEMPLATE'],
+    ['md-pending', 'INVALID_SNAPCHAT_DYNAMIC_TEMPLATE'],
+  ]) {
+    const f = fixture();
+    try {
+      const r = await f.prepare(actions.update, [
+        {
+          id: 'tp-1',
+          overlay_specs: [
+            {type: 'IMAGE', media_id: 'md-logo', position: 'TOP_LEFT'},
+            {type: 'IMAGE', media_id: media, position: 'BOTTOM_LEFT'},
+          ],
+        },
+      ]);
+      assert.equal(r.error?.code, code, media + ': ' + JSON.stringify(r).slice(0, 300));
+      assert.equal(f.writes(), 0);
+    } finally {
+      f.store.close();
+    }
+  }
+});
+
+test('media held by one template does not exempt another template of the same request', async () => {
+  const f = fixture();
+  try {
+    f.templates.get('tp-1').overlay_specs.push({type: 'IMAGE', media_id: 'md-video', position: 'BOTTOM_LEFT'});
+    const r = await f.prepare(actions.update, [
+      {id: 'tp-1', name: 'Renamed live'},
+      {id: 'tp-2', overlay_specs: [{type: 'IMAGE', media_id: 'md-video', position: 'TOP_LEFT'}]},
+    ]);
+    assert.equal(r.error?.code, 'INVALID_SNAPCHAT_DYNAMIC_TEMPLATE', JSON.stringify(r).slice(0, 300));
+    // Alone, tp-1 keeps the media it already holds.
+    ok(await f.prepare(actions.update, [{id: 'tp-1', name: 'Renamed live'}]));
+    assert.equal(f.writes(), 0);
+  } finally {
+    f.store.close();
+  }
+});
+
 test('malformed templates are refused before any request; unknown templates and media, video or unready media, taken names and unchanged values after reading', async () => {
   const cases = [
     ['empty list', []],
