@@ -181,7 +181,9 @@ const hasRta = (campaign: JsonObject) =>
   campaign.rta_id !== undefined && campaign.rta_id !== null && !['', '0'].includes(String(campaign.rta_id));
 /** The catalog types a campaign admits (its `catalog_type`, narrowed by an RTA ID); undefined for a campaign type the pages do not name. */
 export const catalogKindsFor = (campaign: JsonObject): readonly string[] | undefined => {
-  const kinds = Object.hasOwn(catalogKinds, String(campaign.catalog_type)) ? catalogKinds[String(campaign.catalog_type)] : undefined;
+  const kinds = Object.hasOwn(catalogKinds, String(campaign.catalog_type))
+    ? catalogKinds[String(campaign.catalog_type)]
+    : undefined;
   return kinds && hasRta(campaign) ? kinds.filter(k => rtaKinds.includes(k)) : kinds;
 };
 /** The catalog and product set reads of a review, from the projections the catalog family's reader returns (`{catalog: {present, name, catalog_type}}`, `{set: {present}}`). */
@@ -253,7 +255,11 @@ export function catalogAdgroupCheck(
       },
     );
   // The catalog's own record names its Business Center (get-catalogs: bc_info.bc_id): it must be the ad group's (review S3-6).
-  if (catalog.bc_id !== null && catalog.bc_id !== undefined && String(catalog.bc_id) !== String(b.catalog_authorized_bc_id))
+  if (
+    catalog.bc_id !== null &&
+    catalog.bc_id !== undefined &&
+    String(catalog.bc_id) !== String(b.catalog_authorized_bc_id)
+  )
     throw stateMissing(
       'Catalog ' + b.catalog_id + ' belongs to another Business Center than ' + b.catalog_authorized_bc_id + '.',
       {catalog_id: b.catalog_id},
@@ -261,7 +267,11 @@ export function catalogAdgroupCheck(
   const kinds = catalogKindsFor(campaign);
   // A kind that applies and a catalog that names no type cannot be judged (review S2-3): refused as unknown.
   if (kinds && typeof catalog.catalog_type !== 'string')
-    throw new MirrorError('STATE_READ_FAILED', 'TikTok’s record of catalog ' + b.catalog_id + ' names no catalog type.', {});
+    throw new MirrorError(
+      'STATE_READ_FAILED',
+      'TikTok’s record of catalog ' + b.catalog_id + ' names no catalog type.',
+      {},
+    );
   if (kinds && typeof catalog.catalog_type === 'string' && !kinds.includes(catalog.catalog_type))
     invalid(
       'catalog_id',
@@ -299,7 +309,14 @@ const mediaSettings = ['VIDEO', 'IMAGE', 'TEMPLATE_VIDEO'];
 const carouselSettings = ['IMAGE_CAROUSEL', 'COLLAGE_CAROUSEL', 'SINGLE_IMAGE'];
 /** The catalog tags of an e-commerce catalog's product information (create-an-upgraded-smart-ad, catalog_tag_list scenario 1). */
 const ecommerceTags = ['PRICE', 'STRIKETHROUGH_PRICE', 'DISCOUNT', 'FREE_SHIPPING'];
-const cardTypes = ['PRODUCT_CARD', 'PRODUCT_TILE', 'PRODUCT_INFO_CARD', 'PRODUCT_SHOWCASE_TILE', 'ANCHOR', 'CAROUSEL_LABEL'];
+const cardTypes = [
+  'PRODUCT_CARD',
+  'PRODUCT_TILE',
+  'PRODUCT_INFO_CARD',
+  'PRODUCT_SHOWCASE_TILE',
+  'ANCHOR',
+  'CAROUSEL_LABEL',
+];
 /** The keys of `ad_configuration` that a catalog ad adds to a create (a patch of an edit never takes them). */
 export const catalogConfigKeys: readonly string[] = [
   'product_set_id',
@@ -640,9 +657,17 @@ export function catalogAdPrerequisites(
         catalog_id: group.catalog_id,
       },
     );
-  if (catalog.bc_id !== null && catalog.bc_id !== undefined && String(catalog.bc_id) !== String(group.catalog_authorized_bc_id))
+  if (
+    catalog.bc_id !== null &&
+    catalog.bc_id !== undefined &&
+    String(catalog.bc_id) !== String(group.catalog_authorized_bc_id)
+  )
     throw stateMissing(
-      'Catalog ' + group.catalog_id + ' belongs to another Business Center than ' + group.catalog_authorized_bc_id + '.',
+      'Catalog ' +
+        group.catalog_id +
+        ' belongs to another Business Center than ' +
+        group.catalog_authorized_bc_id +
+        '.',
       {catalog_id: group.catalog_id},
     );
   const kind = ac.product_specific_type;
@@ -785,7 +810,14 @@ export function catalogAdPrerequisites(
       // Compared as written (no decoding): a value sent as %20 or + is the same text in both lists (review S4).
       const text = String(deeplink!.deeplink),
         at = text.indexOf('?'),
-        sentPairs = at < 0 ? [] : text.slice(at + 1).split('#')[0]!.split('&').filter(Boolean);
+        sentPairs =
+          at < 0
+            ? []
+            : text
+                .slice(at + 1)
+                .split('#')[0]!
+                .split('&')
+                .filter(Boolean);
       const listed = (ac.deeplink_utm_params as JsonObject[]).map(p => p.key + '=' + p.value).sort(),
         sent = sentPairs.sort();
       if (sent.length && JSON.stringify(listed) !== JSON.stringify(sent))

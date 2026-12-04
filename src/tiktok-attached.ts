@@ -659,7 +659,8 @@ async function catalogHeld(
   const row = env.data.list.find(r => obj(r) && String(r.catalog_id) === id);
   if (!obj(row)) return {state: 'absent'};
   // The catalog's own record names its Business Center (get-catalogs: bc_info.bc_id): another one is a record that cannot be used (review S3-6).
-  if (obj(row.bc_info) && row.bc_info.bc_id !== undefined && String(row.bc_info.bc_id) !== bc) return {state: 'unknown'};
+  if (obj(row.bc_info) && row.bc_info.bc_id !== undefined && String(row.bc_info.bc_id) !== bc)
+    return {state: 'unknown'};
   return {state: 'held', row};
 }
 /**
@@ -756,11 +757,10 @@ async function fillCatalog(
     said.push(foundAutomatically('TikTok catalog', {id: only.id, proof: catalogGetRoute}));
     return;
   }
-  throw refusal(
-    attachedMissing(unknown.length || usable.length ? 'incomplete' : lookup.state, 'catalog', lacks),
-    {account_id: advertiser},
-  );
-}/**
+  throw refusal(attachedMissing(unknown.length || usable.length ? 'incomplete' : lookup.state, 'catalog', lacks), {
+    account_id: advertiser,
+  });
+} /**
  * The product set of a catalog ad that asks for PRODUCT_SET and names none (r25-smartplus-catalog): the product sets of the catalog of its ad group, read just
  * now (the ad group row names the catalog and its Business Center). Exactly one is filled in; several are a choice of only those
  * (TIKTOK_PRODUCT_SET_CHOICE_REQUIRED); none, or a list longer than one read, says so. A product_set_id the caller gave is never replaced.
