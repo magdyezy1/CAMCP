@@ -90,6 +90,8 @@ test('each provider declares exactly the review hooks of the parts the review na
       // r25-fr-listings (the owner's friction report A2): the copy of product trees and the match of a list of item ids, built from the trees
       // the service reads and prepared as one write group (src/google-listing-group-build.ts). The review names no provider for it.
       'build',
+      // r25-bulk-edits: "set field F to V on these entities", the table of levels and fields each provider takes (src/bulk-edits.ts); every table is listed here.
+      'bulk',
       'confirms',
       'createdLookup',
       // r25-fr-live-gaps (g2): the removal of budgets that no campaign uses, asked by the spending acknowledgement (src/preflight.ts) and the
@@ -110,6 +112,7 @@ test('each provider declares exactly the review hooks of the parts the review na
     meta_native_action: [
       // r25-snap-shapes (owner 2026-12-02): the spend flag of a child created ACTIVE under parents the review reads serving, as TikTok's.
       'activatesUnderServingParent',
+      'bulk',
       'confirms',
       'createdLookup',
       // The spending policy's: a currency cap Meta's offsets cannot convert.
@@ -128,6 +131,7 @@ test('each provider declares exactly the review hooks of the parts the review na
       // R2.5 M4, package r25-m4-smartops (Q1, owner 2026-11-15; the lead's design (b) of L5): the spend flag of a child created ENABLE under
       // parents the review reads serving, and the disclosure of such a standard child, src/tiktok-serving-children.ts.
       'activatesUnderServingParent',
+      'bulk',
       'confirms',
       'createdLookup',
       'deletes',
@@ -154,6 +158,7 @@ test('each provider declares exactly the review hooks of the parts the review na
       'activatesUnderServingParent',
       'affectedAds',
       'batch',
+      'bulk',
       'confirms',
       // r25-catalog-live-fixes (finding 3): a lost catalog, product feed or product set create is looked up again by name.
       'createdLookup',
@@ -175,15 +180,26 @@ test('each provider declares exactly the review hooks of the parts the review na
     ],
     // r25-auto-finish (item 6): the one create of a campaign reads its funding instrument as a batch's Create does (snapshots, and the batch's own check as a prerequisite).
     // r25-active-campaigns (owner 2026-12-02), item 3: 'servingEdit', the spend flag of a targeting criterion on an ACTIVE line item.
-    x_ads_native_action: ['accountPath', 'confirms', 'parentChecks', 'prerequisites', 'servingEdit', 'snapshots'],
+    x_ads_native_action: [
+      'accountPath',
+      'bulk',
+      'confirms',
+      'parentChecks',
+      'prerequisites',
+      'servingEdit',
+      'snapshots',
+    ],
     // The spending policy's: a creative's activation field.
-    linkedin_native_action: ['accountPath', 'activationRule', 'confirms', 'operation'],
+    linkedin_native_action: ['accountPath', 'activationRule', 'bulk', 'confirms', 'operation'],
     // The spending policy's (r25-mf-caps): the money it reports by name.
-    dv360_native_action: ['accountPath', 'confirms', 'moneyFields', 'operation'],
+    dv360_native_action: ['accountPath', 'bulk', 'confirms', 'moneyFields', 'operation'],
     // The spending policy's (r25-mf-caps, review F6): the bid objects whose null inherits the bid above them.
-    microsoft_ads_native_action: ['emptyErrors', 'moneyFields', 'writeGrant'],
+    microsoft_ads_native_action: ['bulk', 'emptyErrors', 'moneyFields', 'writeGrant'],
+    // r25-bulk-edits: Criteo's only write hook is its table (its line item PUT is restated by the review's own family).
+    criteo_native_action: ['bulk'],
     // The spending policy's: a shared budget's current value.
     apple_ads_native_action: [
+      'bulk',
       'operation',
       'policyState',
       'prerequisites',
@@ -192,7 +208,7 @@ test('each provider declares exactly the review hooks of the parts the review na
       'writePermission',
     ],
     // r25-snap-shapes (owner 2026-12-02): the spend flag and the disclosure of an ad group or ad created ACTIVE under parents read serving.
-    reddit_native_action: ['activatesUnderServingParent', 'impact', 'operation', 'writeScopes'],
+    reddit_native_action: ['activatesUnderServingParent', 'bulk', 'impact', 'operation', 'writeScopes'],
     ga4_native_action: ['operation', 'verificationPhase', 'writePermission'],
     // r25-update-shapes: `impact` shows each field a whole-record PUT restated from the read (src/gtm-adapter.ts).
     gtm_native_action: ['concurrency', 'impact', 'operation', 'outcomeData', 'publishesLive', 'writePermission'],
