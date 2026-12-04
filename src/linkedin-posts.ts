@@ -86,7 +86,10 @@ export function assertLinkedInDSC(plan: CompiledRequest, authorOptional = false)
       )
         bad('adContext must identify exactly the selected sponsored account and ACTIVE content availability.');
     });
-  if (set.rule('content', () => keys(b.content, ['media'])) && set.rule('content', () => keys(b.content.media, ['id', 'title', 'altText']))) {
+  if (
+    set.rule('content', () => keys(b.content, ['media'])) &&
+    set.rule('content', () => keys(b.content.media, ['id', 'title', 'altText']))
+  ) {
     set.rule('content', () => {
       if (!/^urn:li:(?:image|video):[A-Za-z0-9_-]+$/.test(b.content.media.id ?? ''))
         bad('Use one provider-ready image/video URN. Other post formats are not qualified.');

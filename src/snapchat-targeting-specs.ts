@@ -129,7 +129,12 @@ export function assertSnapchatSpec(p: CompiledRequest): void {
     if (!(partial && sp.type === undefined) && sp.type !== 'GEO')
       invalid('type is GEO, the only type Snap documents for targeting specs.');
   });
-  if (!set.rule('geos', () => !(Array.isArray(sp.geos) && sp.geos.length) && invalid('geos lists at least one geo entry.')))
+  if (
+    !set.rule(
+      'geos',
+      () => !(Array.isArray(sp.geos) && sp.geos.length) && invalid('geos lists at least one geo entry.'),
+    )
+  )
     return set.done();
   const geos = sp.geos as unknown[];
   const total = geos.reduce<number>((n, g, i) => n + geo(g, i, set), 0);

@@ -1203,6 +1203,12 @@ export function tiktokSmartPlusAdPrerequisites(plan: CompiledRequest, values: un
       ['APP_ANDROID', 'APP_IOS'].includes(group.promotion_type as string) &&
       ['INSTALL', 'IN_APP_EVENT', 'VALUE'].includes(group.optimization_goal as string) &&
       !catalog,
+    // r25-smartplus-app-rest: a Growth Max (MINIS) ad group (MINI_GAME or MINI_APP, goal VALUE); its ads' destination is a TikTok Minis URL in
+    // landing_page_url_list ("create-an-upgraded-smart-mini-games-campaign", ad table, read 2026-12-04: "Specify a valid TikTok Minis URL").
+    minis =
+      ['MINI_GAME', 'MINI_APP'].includes(group.promotion_type as string) &&
+      group.optimization_goal === 'VALUE' &&
+      !catalog,
     lead =
       group.promotion_type === 'LEAD_GENERATION' &&
       group.promotion_target_type === 'INSTANT_PAGE' &&
@@ -1214,14 +1220,25 @@ export function tiktokSmartPlusAdPrerequisites(plan: CompiledRequest, values: un
       leadDestination !== 'instant_form' &&
       !catalog &&
       tiktokLeadGoals[leadDestination]!.includes(group.optimization_goal as string);
-  if (!website && !lead && !otherLead && !app)
+  if (minis) {
+    if (b.landing_page_url_list === undefined)
+      invalid(
+        'landing_page_url_list',
+        'Ad group ' +
+          b.adgroup_id +
+          ' is a Growth Max ad group; its ads need landing_page_url_list with the TikTok Minis URL.',
+      );
+    if (b.page_list !== undefined)
+      invalid('page_list', 'Ad group ' + b.adgroup_id + ' is a Growth Max ad group; its ads take no Instant Form.');
+  }
+  if (!website && !lead && !otherLead && !app && !minis)
     invalid(
       'adgroup_id',
       'adgroup_id ' +
         b.adgroup_id +
         ' is not an ad group these Spark Ads can be created in. The qualified kinds are a website ad group (WEBSITE) that optimizes for ' +
         websiteGoals.join(', ').replace(/, ([A-Z_]+)$/, ' or $1') +
-        ' and uses no catalog, an app promotion ad group (APP_ANDROID or APP_IOS, INSTALL, IN_APP_EVENT or VALUE), an Instant Form lead generation ad group (LEAD_GENERATION, INSTANT_PAGE), and the other lead generation destinations (website form, TikTok direct messages, instant messaging apps, phone call and several destinations); this one is ' +
+        ' and uses no catalog, an app promotion ad group (APP_ANDROID or APP_IOS, INSTALL, IN_APP_EVENT or VALUE), a Growth Max ad group (MINI_GAME or MINI_APP, VALUE), an Instant Form lead generation ad group (LEAD_GENERATION, INSTANT_PAGE), and the other lead generation destinations (website form, TikTok direct messages, instant messaging apps, phone call and several destinations); this one is ' +
         (catalog
           ? 'a catalog ad group (its row has a catalog_id), which is not qualified'
           : (token(group.promotion_type) ?? 'of an unknown kind') +
@@ -1781,6 +1798,7 @@ export const tiktokSmartPlusAdFamily: ReviewedFamily = defineFamily({
       'tests/tiktok-smart-plus-push.test.mjs',
       'tests/tiktok-smart-plus-end-cards.test.mjs',
       'tests/tiktok-smart-plus-lead-destinations.test.mjs',
+      'tests/smartplus-app-rest.test.mjs',
     ],
   ],
   kind: tiktokSmartPlusAdKind,

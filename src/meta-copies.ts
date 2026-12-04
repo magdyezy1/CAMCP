@@ -89,7 +89,9 @@ export function assertMetaCopy(plan: CompiledRequest, body: JsonObject): void {
   });
   const rename = body.rename_options;
   if (rename !== undefined) {
-    if (!set.rule('rename_options', () => !obj(rename) && invalid('rename_options', 'rename_options must be an object.')))
+    if (
+      !set.rule('rename_options', () => !obj(rename) && invalid('rename_options', 'rename_options must be an object.'))
+    )
       return set.done();
     const ro = rename as JsonObject;
     set.rule('rename_options', () => {

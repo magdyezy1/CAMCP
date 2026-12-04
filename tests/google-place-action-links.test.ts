@@ -222,7 +222,8 @@ function fixture(file = ':memory:') {
     maxBudgetChange: 0,
   });
   const prepare = (input: JsonObject = args()) =>
-    service.call('amcp_write', {action: 'prepare', gateway, arguments: input}, actor);
+    // evidence "full": the tests read the links state AMCP read (the displaced preferences it checks and verifies), not the approver's compact view.
+    service.call('amcp_write', {action: 'prepare', gateway, evidence: 'full', arguments: input}, actor);
   const execute = (r: JsonObject, extra: JsonObject = {}) =>
     service.call(
       'amcp_write',

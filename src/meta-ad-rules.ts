@@ -410,7 +410,10 @@ function checkExecution(x: JsonObject | undefined, evaluation: string, set: Rule
           invalid('rebalance_spec.target_field is required unless type is EVEN without target_count.');
       });
       set.rule('rebalance_spec.target_count', () => {
-        if (rs.target_count !== undefined && !(Number.isSafeInteger(rs.target_count) && (rs.target_count as number) > 0))
+        if (
+          rs.target_count !== undefined &&
+          !(Number.isSafeInteger(rs.target_count) && (rs.target_count as number) > 0)
+        )
           invalid('rebalance_spec.target_count is a positive whole number.');
       });
     }
@@ -479,8 +482,7 @@ function checkRule(b: JsonObject, set: RuleSet): void {
   if (e?.evaluation_type === 'SCHEDULE') checkSchedule(spec(b.schedule_spec), set);
   else if (e)
     set.rule('schedule_spec', () => {
-      if (b.schedule_spec !== undefined)
-        invalid('TRIGGER rules take no schedule_spec: Meta checks them in real time.');
+      if (b.schedule_spec !== undefined) invalid('TRIGGER rules take no schedule_spec: Meta checks them in real time.');
     });
   // What the rule can raise is read from specs that held; a broken spec has said its own sentence.
   if (!e || !x || set.found.length > before) return;

@@ -65,7 +65,12 @@ test('Google campaign drafts: query override, partialFailure and validateOnly to
     query: {a: '1'},
     body: {operations: [], partialFailure: true, validateOnly: true},
   };
-  together(() => assertGoogleDrafts(plan), 'INVALID_GOOGLE_CAMPAIGN_DRAFT', ['query', 'partialFailure', 'validateOnly'], 'query');
+  together(
+    () => assertGoogleDrafts(plan),
+    'INVALID_GOOGLE_CAMPAIGN_DRAFT',
+    ['query', 'partialFailure', 'validateOnly'],
+    'query',
+  );
 });
 
 test('Google Smart campaign settings: the same three plus a bad operation', () => {
@@ -96,7 +101,12 @@ test('LinkedIn lead form: headers, query, name and state together', () => {
     query: {a: '1'},
     body: {name: ' ', state: 'PUBLISHED'},
   };
-  together(() => assertLinkedInLeadForm(plan), 'INVALID_LINKEDIN_LEAD_FORM', ['headers', 'query', 'name', 'state'], 'headers');
+  together(
+    () => assertLinkedInLeadForm(plan),
+    'INVALID_LINKEDIN_LEAD_FORM',
+    ['headers', 'query', 'name', 'state'],
+    'headers',
+  );
 });
 
 test('LinkedIn DSC post: author, commentary and distribution together', () => {
@@ -113,7 +123,12 @@ test('LinkedIn batch deletion: headers, method and query together', () => {
     accountId: '123',
     query: {ids: 'List(1)', other: '1'},
   };
-  together(() => assertLinkedInDelete(plan), 'INVALID_LINKEDIN_BATCH_DELETE', ['headers', 'restli_method', 'query'], 'headers');
+  together(
+    () => assertLinkedInDelete(plan),
+    'INVALID_LINKEDIN_BATCH_DELETE',
+    ['headers', 'restli_method', 'query'],
+    'headers',
+  );
 });
 
 test('Meta budget schedule: type, value and a missing time together', () => {
@@ -242,7 +257,12 @@ test('Meta video removal: body, query and video_id together', () => {
 
 test('Microsoft location criteria: criterion type and rows together', () => {
   const plan = {...base, method: 'POST', body: {CriterionType: 'Location', CampaignCriterions: 'bad'}};
-  together(() => assertMicrosoftCriteria(plan), 'INVALID_MICROSOFT_REQUEST', ['CriterionType', 'CampaignCriterions'], 'CriterionType');
+  together(
+    () => assertMicrosoftCriteria(plan),
+    'INVALID_MICROSOFT_REQUEST',
+    ['CriterionType', 'CampaignCriterions'],
+    'CriterionType',
+  );
 });
 
 test('Reddit lead form: name, prompt and privacy link together', () => {
@@ -254,7 +274,12 @@ test('Reddit lead form: name, prompt and privacy link together', () => {
     accountId: '1',
     body: {data: {name: ' ', prompt: ' ', privacy_link: 'x', questions: []}},
   };
-  together(() => assertRedditCreative(plan), 'INVALID_REDDIT_MUTATION', ['name', 'prompt', 'privacy_link', 'questions']);
+  together(() => assertRedditCreative(plan), 'INVALID_REDDIT_MUTATION', [
+    'name',
+    'prompt',
+    'privacy_link',
+    'questions',
+  ]);
 });
 
 test('Reddit post creation: allow_comments and type together, and a structured image with a bad asset', () => {
@@ -265,7 +290,12 @@ test('Reddit post creation: allow_comments and type together, and a structured i
     ['allow_comments', 'type'],
     'allow_comments',
   );
-  const structured = {...base, gateway: 'reddit_native_action', method: 'POST', path: '/api/v3/profiles/abc/structured_posts/jobs'};
+  const structured = {
+    ...base,
+    gateway: 'reddit_native_action',
+    method: 'POST',
+    path: '/api/v3/profiles/abc/structured_posts/jobs',
+  };
   together(
     () =>
       assertRedditPostCreation(structured, {
@@ -317,7 +347,12 @@ test('TikTok entity status: query, IDs and status together', () => {
     query: {a: '1'},
     body: {advertiser_id: '123', campaign_ids: [], operation_status: 'X'},
   };
-  together(() => assertTiktokEntityStatus(plan), 'INVALID_TIKTOK_STATUS', ['query', 'campaign_ids', 'operation_status'], 'query');
+  together(
+    () => assertTiktokEntityStatus(plan),
+    'INVALID_TIKTOK_STATUS',
+    ['query', 'campaign_ids', 'operation_status'],
+    'query',
+  );
 });
 
 test('TikTok ad group budgets: advertiser and rows together', () => {
@@ -454,7 +489,13 @@ test('TikTok Smart+ ad group: identity fields, an app ad group and a website lea
 });
 
 test('X creative: card name and components together; promotion fields together', () => {
-  const card = {...base, gateway: 'x_ads_native_action', method: 'POST', path: '/12/accounts/abc/cards', body: {name: ' ', components: []}};
+  const card = {
+    ...base,
+    gateway: 'x_ads_native_action',
+    method: 'POST',
+    path: '/12/accounts/abc/cards',
+    body: {name: ' ', components: []},
+  };
   together(() => assertXCreative(card), 'INVALID_X_CREATIVE', ['name', 'components']);
   const promo = {
     ...base,
@@ -474,5 +515,9 @@ test('X targeting criterion: type, value and operator together', () => {
     path: '/12/accounts/abc/targeting_criteria',
     body: {line_item_id: 'abc', targeting_type: 'bad type', targeting_value: ' ', operator_type: 'XX'},
   };
-  together(() => assertXTargeting(plan), 'INVALID_TARGETING_MUTATION', ['targeting_type', 'targeting_value', 'operator_type']);
+  together(() => assertXTargeting(plan), 'INVALID_TARGETING_MUTATION', [
+    'targeting_type',
+    'targeting_value',
+    'operator_type',
+  ]);
 });

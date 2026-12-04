@@ -321,7 +321,13 @@ test('the notes, listings, jobs, owner settings and legacy names the shared modu
     ],
   );
   // Listings (src/introspection.ts): Google Ads' counts, Meta's DESCRIBE_ACTION record, Snapchat's cursor pages of 25.
-  assert.deepEqual(declaring('listing'), ['google_ads_native_action', 'meta_native_action', 'snapchat_native_action']);
+  // r25-smartplus-app-rest: TikTok's listing adds its attribution-window read (a supplemental action) to a search of LIST_ACTIONS.
+  assert.deepEqual(declaring('listing'), [
+    'google_ads_native_action',
+    'meta_native_action',
+    'tiktok_native_action',
+    'snapchat_native_action',
+  ]);
   assert.deepEqual({...providerHooks('snapchat_native_action').listing}, {defaultLimit: 25, cursorPages: true});
   // Provider jobs (src/effect-class.ts): Microsoft's report submission, as the effect taxonomy answered before.
   assert.deepEqual(declaring('jobs'), ['microsoft_ads_native_action']);

@@ -490,6 +490,8 @@ const scrubbedSent = (text: string, sent: ReadonlySet<string>) => {
       );
   return text;
 };
+// Fields that hold a schedule as digits, never a person (by name; the 0/1 string rule in scrubPeople covers any provider's other mask).
+const scheduleMask = /^(?:day_?parting|(?:schedule|hour|week|time)_?(?:mask|bits?))$/i;
 /**
  * Removes from a platform's reply anything that may be a person's data before it is kept or returned: a platform may
  * echo a value back. Only hashes leave AMCP for people, so a reply can hold only hashes; e-mail addresses and E.164
@@ -502,7 +504,13 @@ const scrubbedSent = (text: string, sent: ReadonlySet<string>) => {
  * `scope` (r25-approval-fields, S3-A: given only for a display an approver reads, as `phoneScope` says) keeps the E.164 number that an ad dials (a call
  * asset's, a call to action's): a request's rows hold it as the review shows it. A number anywhere else, or in a person's data, goes as always.
  */
-export function scrubPeople(value: unknown, sent: ReadonlySet<string> = new Set(), scope?: number): unknown {
+export function scrubPeople(
+  value: unknown,
+  sent: ReadonlySet<string> = new Set(),
+  scope?: number,
+  /** Internal: the value is digits under a schedule-mask key (its 64-character runs are not hashes). */
+  schedule = false,
+): unknown {
   if (Array.isArray(value)) return value.map(v => scrubPeople(v, sent, scope));
   if (object(value)) {
     const out: JsonObject = {},
@@ -513,7 +521,12 @@ export function scrubPeople(value: unknown, sent: ReadonlySet<string> = new Set(
     let redacted = 0;
     for (const [k, v] of Object.entries(value)) {
       const key = String(scrubPeople(k, sent)),
-        clean = scrubPeople(v, sent, scope === undefined ? undefined : phoneScope(scope, k));
+        clean = scrubPeople(
+          v,
+          sent,
+          scope === undefined ? undefined : phoneScope(scope, k),
+          typeof v === 'string' && scheduleMask.test(k) && /^\d+$/.test(v),
+        );
       if (key !== k) redacted++;
       if (!Object.hasOwn(out, key)) {
         set(key, clean);
@@ -535,11 +548,15 @@ export function scrubPeople(value: unknown, sent: ReadonlySet<string> = new Set(
     if (redacted) set('redacted_key_count', redacted);
     return out;
   }
-  if (typeof value === 'string')
-    return scrubbedSent(value, sent)
-      .replace(/[0-9a-fA-F]{64}/g, '[personal data]')
+  if (typeof value === 'string') {
+    // A string of only 0s and 1s, or digits under a schedule-mask key, is a schedule (TikTok's dayparting, 336 characters), never a hash: its
+    // 64-character runs matched the hash rule and were hidden in a review's summary (r25-compact-prepare, production 2026-12-04). Only the hash
+    // rule is skipped: a sent identifier made of 0s and 1s (an order ID) is still hidden, and the e-mail and phone rules still run.
+    const text = scrubbedSent(value, sent);
+    return (/^[01]+$/.test(value) || schedule ? text : text.replace(/[0-9a-fA-F]{64}/g, '[personal data]'))
       .replace(/[^\s@"'<>(),;:]+@[^\s@"'<>(),;:]+/g, '[personal data]')
       .replace(/\+[1-9][0-9]{7,14}(?![0-9])/g, number => (scope === 1 ? number : '[personal data]'));
+  }
   return value;
 }
 /** An error as it may be kept and returned after a personal-data request: its details scrubbed of people. */

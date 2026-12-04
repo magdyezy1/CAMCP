@@ -227,145 +227,144 @@ export function assertLinkedInLeadForm(p: CompiledRequest): void {
     optionLabels = new Set<unknown>();
   if (Array.isArray(c.questions))
     c.questions.forEach((q: unknown, i: number) => {
-    const path = 'content/questions/' + i;
-    set.rule(path, () => {
-    if (!object(q)) invalid(path, 'Each question must be an object.');
-    only(
-      q,
-      [
-        'name',
-        'question',
-        'textPrompt',
-        'predefinedField',
-        'responseEditable',
-        'responseRequired',
-        'questionDetails',
-        'label',
-      ],
-      path + '/',
-    );
-    if (!text(q.name)) invalid(path + '/name', 'Each question needs a nonempty name.');
-    unique(names, q.name, path + '/name', 'Question names must be unique within the form.');
-    L(q.question, path + '/question');
-    if (q.textPrompt !== undefined) L(q.textPrompt, path + '/textPrompt');
-    if (q.predefinedField !== undefined) {
-      if (!predefined.includes(q.predefinedField))
-        invalid(path + '/predefinedField', 'predefinedField must be one of ' + predefined.join(', ') + '.');
-      unique(fields, q.predefinedField, path + '/predefinedField', 'Each predefined field may be requested once.');
-    }
-    for (const k of ['responseEditable', 'responseRequired'])
-      if (q[k] !== undefined && typeof q[k] !== 'boolean') invalid(path + '/' + k, k + ' must be true or false.');
-    if (q.label !== undefined) {
-      if (!text(q.label)) invalid(path + '/label', 'Labels must be nonempty text.');
-      unique(questionLabels, q.label, path + '/label', 'Question labels must be unique within the form.');
-    }
-    const d = q.questionDetails,
-      kind = object(d) ? Object.keys(d) : [];
-    if (kind.length !== 1 || !['textQuestionDetails', 'multipleChoiceQuestionDetails'].includes(kind[0]!))
-      invalid(
-        path + '/questionDetails',
-        'questionDetails must be exactly one of textQuestionDetails and multipleChoiceQuestionDetails.',
-      );
-    const details = (d as JsonObject)[kind[0]!];
-    if (!object(details)) invalid(path + '/questionDetails/' + kind[0], kind[0] + ' must be an object.');
-    if (kind[0] === 'textQuestionDetails') {
-      only(details, ['defaultResponse', 'maxResponseLength'], path + '/questionDetails/textQuestionDetails/');
-      if (details.defaultResponse !== undefined && !text(details.defaultResponse))
-        invalid(
-          path + '/questionDetails/textQuestionDetails/defaultResponse',
-          'defaultResponse must be nonempty text when set.',
+      const path = 'content/questions/' + i;
+      set.rule(path, () => {
+        if (!object(q)) invalid(path, 'Each question must be an object.');
+        only(
+          q,
+          [
+            'name',
+            'question',
+            'textPrompt',
+            'predefinedField',
+            'responseEditable',
+            'responseRequired',
+            'questionDetails',
+            'label',
+          ],
+          path + '/',
         );
-      if (
-        details.maxResponseLength !== undefined &&
-        (!Number.isSafeInteger(details.maxResponseLength) ||
-          details.maxResponseLength < 1 ||
-          details.maxResponseLength > 300)
-      )
-        invalid(
-          path + '/questionDetails/textQuestionDetails/maxResponseLength',
-          'maxResponseLength must be 1 to 300 characters.',
-        );
-    } else {
-      const mc = path + '/questionDetails/multipleChoiceQuestionDetails';
-      only(details, ['options', 'defaultSelectedOption'], mc + '/');
-      if (!Array.isArray(details.options) || details.options.length < 2 || details.options.length > 15)
-        invalid(mc + '/options', 'Multiple choice questions need 2 to 15 options.');
-      const ids = new Set<unknown>();
-      details.options.forEach((o: unknown, j: number) => {
-        const op = mc + '/options/' + j;
-        if (!object(o)) invalid(op, 'Each option must be an object.');
-        only(o, ['id', 'text', 'label'], op + '/');
-        if (!int(o.id)) invalid(op + '/id', 'Option ids are required integers.');
-        unique(ids, o.id, op + '/id', 'Option ids must be unique within the question.');
-        L(o.text, op + '/text');
-        if (o.label !== undefined) {
-          if (!text(o.label)) invalid(op + '/label', 'Labels must be nonempty text.');
-          unique(optionLabels, o.label, op + '/label', 'Option labels must be unique within the form.');
+        if (!text(q.name)) invalid(path + '/name', 'Each question needs a nonempty name.');
+        unique(names, q.name, path + '/name', 'Question names must be unique within the form.');
+        L(q.question, path + '/question');
+        if (q.textPrompt !== undefined) L(q.textPrompt, path + '/textPrompt');
+        if (q.predefinedField !== undefined) {
+          if (!predefined.includes(q.predefinedField))
+            invalid(path + '/predefinedField', 'predefinedField must be one of ' + predefined.join(', ') + '.');
+          unique(fields, q.predefinedField, path + '/predefinedField', 'Each predefined field may be requested once.');
+        }
+        for (const k of ['responseEditable', 'responseRequired'])
+          if (q[k] !== undefined && typeof q[k] !== 'boolean') invalid(path + '/' + k, k + ' must be true or false.');
+        if (q.label !== undefined) {
+          if (!text(q.label)) invalid(path + '/label', 'Labels must be nonempty text.');
+          unique(questionLabels, q.label, path + '/label', 'Question labels must be unique within the form.');
+        }
+        const d = q.questionDetails,
+          kind = object(d) ? Object.keys(d) : [];
+        if (kind.length !== 1 || !['textQuestionDetails', 'multipleChoiceQuestionDetails'].includes(kind[0]!))
+          invalid(
+            path + '/questionDetails',
+            'questionDetails must be exactly one of textQuestionDetails and multipleChoiceQuestionDetails.',
+          );
+        const details = (d as JsonObject)[kind[0]!];
+        if (!object(details)) invalid(path + '/questionDetails/' + kind[0], kind[0] + ' must be an object.');
+        if (kind[0] === 'textQuestionDetails') {
+          only(details, ['defaultResponse', 'maxResponseLength'], path + '/questionDetails/textQuestionDetails/');
+          if (details.defaultResponse !== undefined && !text(details.defaultResponse))
+            invalid(
+              path + '/questionDetails/textQuestionDetails/defaultResponse',
+              'defaultResponse must be nonempty text when set.',
+            );
+          if (
+            details.maxResponseLength !== undefined &&
+            (!Number.isSafeInteger(details.maxResponseLength) ||
+              details.maxResponseLength < 1 ||
+              details.maxResponseLength > 300)
+          )
+            invalid(
+              path + '/questionDetails/textQuestionDetails/maxResponseLength',
+              'maxResponseLength must be 1 to 300 characters.',
+            );
+        } else {
+          const mc = path + '/questionDetails/multipleChoiceQuestionDetails';
+          only(details, ['options', 'defaultSelectedOption'], mc + '/');
+          if (!Array.isArray(details.options) || details.options.length < 2 || details.options.length > 15)
+            invalid(mc + '/options', 'Multiple choice questions need 2 to 15 options.');
+          const ids = new Set<unknown>();
+          details.options.forEach((o: unknown, j: number) => {
+            const op = mc + '/options/' + j;
+            if (!object(o)) invalid(op, 'Each option must be an object.');
+            only(o, ['id', 'text', 'label'], op + '/');
+            if (!int(o.id)) invalid(op + '/id', 'Option ids are required integers.');
+            unique(ids, o.id, op + '/id', 'Option ids must be unique within the question.');
+            L(o.text, op + '/text');
+            if (o.label !== undefined) {
+              if (!text(o.label)) invalid(op + '/label', 'Labels must be nonempty text.');
+              unique(optionLabels, o.label, op + '/label', 'Option labels must be unique within the form.');
+            }
+          });
+          if (details.defaultSelectedOption !== undefined && !ids.has(details.defaultSelectedOption))
+            invalid(mc + '/defaultSelectedOption', 'defaultSelectedOption must be one of the option ids.');
         }
       });
-      if (details.defaultSelectedOption !== undefined && !ids.has(details.defaultSelectedOption))
-        invalid(mc + '/defaultSelectedOption', 'defaultSelectedOption must be one of the option ids.');
-    }
     });
-  });
   set.rule('content/legalInfo', () => {
-  const legal = c.legalInfo;
-  if (!object(legal)) invalid('content/legalInfo', 'legalInfo is required.');
-  only(legal, ['privacyPolicyUrl', 'legalDisclaimer', 'consents'], 'content/legalInfo/');
-  if (legal.privacyPolicyUrl !== undefined && !webUrl(legal.privacyPolicyUrl))
-    invalid(
-      'content/legalInfo/privacyPolicyUrl',
-      'privacyPolicyUrl must be an absolute http(s) URL without credentials.',
-    );
-  if (legal.legalDisclaimer !== undefined)
-    L(legal.legalDisclaimer, 'content/legalInfo/legalDisclaimer', 2000);
-  if (legal.consents !== undefined) {
-    if (!Array.isArray(legal.consents)) invalid('content/legalInfo/consents', 'consents must be an array.');
-    const ids = new Set<unknown>(),
-      labels = new Set<unknown>();
-    legal.consents.forEach((x: unknown, i: number) => {
-      const cp = 'content/legalInfo/consents/' + i;
-      set.rule(cp, () => {
-      if (!object(x)) invalid(cp, 'Each consent must be an object.');
-      only(x, ['id', 'consent', 'checkRequired', 'label'], cp + '/');
-      if (!int(x.id)) invalid(cp + '/id', 'Consent ids are required integers.');
-      unique(ids, x.id, cp + '/id', 'Consent ids must be unique.');
-      L(x.consent, cp + '/consent');
-      if (typeof x.checkRequired !== 'boolean')
-        invalid(cp + '/checkRequired', 'checkRequired is required and must be true or false.');
-      if (x.label !== undefined) {
-        if (!text(x.label)) invalid(cp + '/label', 'Labels must be nonempty text.');
-        unique(labels, x.label, cp + '/label', 'Consent labels must be unique within the form.');
-      }
+    const legal = c.legalInfo;
+    if (!object(legal)) invalid('content/legalInfo', 'legalInfo is required.');
+    only(legal, ['privacyPolicyUrl', 'legalDisclaimer', 'consents'], 'content/legalInfo/');
+    if (legal.privacyPolicyUrl !== undefined && !webUrl(legal.privacyPolicyUrl))
+      invalid(
+        'content/legalInfo/privacyPolicyUrl',
+        'privacyPolicyUrl must be an absolute http(s) URL without credentials.',
+      );
+    if (legal.legalDisclaimer !== undefined) L(legal.legalDisclaimer, 'content/legalInfo/legalDisclaimer', 2000);
+    if (legal.consents !== undefined) {
+      if (!Array.isArray(legal.consents)) invalid('content/legalInfo/consents', 'consents must be an array.');
+      const ids = new Set<unknown>(),
+        labels = new Set<unknown>();
+      legal.consents.forEach((x: unknown, i: number) => {
+        const cp = 'content/legalInfo/consents/' + i;
+        set.rule(cp, () => {
+          if (!object(x)) invalid(cp, 'Each consent must be an object.');
+          only(x, ['id', 'consent', 'checkRequired', 'label'], cp + '/');
+          if (!int(x.id)) invalid(cp + '/id', 'Consent ids are required integers.');
+          unique(ids, x.id, cp + '/id', 'Consent ids must be unique.');
+          L(x.consent, cp + '/consent');
+          if (typeof x.checkRequired !== 'boolean')
+            invalid(cp + '/checkRequired', 'checkRequired is required and must be true or false.');
+          if (x.label !== undefined) {
+            if (!text(x.label)) invalid(cp + '/label', 'Labels must be nonempty text.');
+            unique(labels, x.label, cp + '/label', 'Consent labels must be unique within the form.');
+          }
+        });
       });
-    });
-  }
+    }
   });
   const post = c.postSubmissionInfo;
   if (post !== undefined)
     set.rule('content/postSubmissionInfo', () => {
-    if (!object(post)) invalid('content/postSubmissionInfo', 'postSubmissionInfo must be an object.');
-    only(post, ['message', 'callToAction'], 'content/postSubmissionInfo/');
-    L(post.message, 'content/postSubmissionInfo/message');
-    const cta = post.callToAction;
-    if (!object(cta))
-      invalid('content/postSubmissionInfo/callToAction', 'callToAction is required with a post-submission message.');
-    only(cta, ['callToActionLabel', 'callToActionTarget'], 'content/postSubmissionInfo/callToAction/');
-    if (!ctaLabels.includes(cta.callToActionLabel))
-      invalid(
-        'content/postSubmissionInfo/callToAction/callToActionLabel',
-        'callToActionLabel must be one of ' + ctaLabels.join(', ') + '.',
-      );
-    if (
-      cta.callToActionTarget !== undefined &&
-      (!object(cta.callToActionTarget) ||
-        Object.keys(cta.callToActionTarget).join() !== 'landingPageUrl' ||
-        !webUrl(cta.callToActionTarget.landingPageUrl))
-    )
-      invalid(
-        'content/postSubmissionInfo/callToAction/callToActionTarget',
-        'callToActionTarget must be {landingPageUrl} with an absolute http(s) URL.',
-      );
+      if (!object(post)) invalid('content/postSubmissionInfo', 'postSubmissionInfo must be an object.');
+      only(post, ['message', 'callToAction'], 'content/postSubmissionInfo/');
+      L(post.message, 'content/postSubmissionInfo/message');
+      const cta = post.callToAction;
+      if (!object(cta))
+        invalid('content/postSubmissionInfo/callToAction', 'callToAction is required with a post-submission message.');
+      only(cta, ['callToActionLabel', 'callToActionTarget'], 'content/postSubmissionInfo/callToAction/');
+      if (!ctaLabels.includes(cta.callToActionLabel))
+        invalid(
+          'content/postSubmissionInfo/callToAction/callToActionLabel',
+          'callToActionLabel must be one of ' + ctaLabels.join(', ') + '.',
+        );
+      if (
+        cta.callToActionTarget !== undefined &&
+        (!object(cta.callToActionTarget) ||
+          Object.keys(cta.callToActionTarget).join() !== 'landingPageUrl' ||
+          !webUrl(cta.callToActionTarget.landingPageUrl))
+      )
+        invalid(
+          'content/postSubmissionInfo/callToAction/callToActionTarget',
+          'callToActionTarget must be {landingPageUrl} with an absolute http(s) URL.',
+        );
     });
   set.done();
 }

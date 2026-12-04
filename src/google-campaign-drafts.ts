@@ -99,10 +99,12 @@ export function assertGoogleDrafts(p: CompiledRequest): void {
     });
     return set.done();
   }
-  if (!set.rule('body', () => {
-    if (!object(b) || Object.keys(b).some(k => !['operations', 'partialFailure', 'validateOnly'].includes(k)))
-      invalid('Send {operations} only.');
-  }))
+  if (
+    !set.rule('body', () => {
+      if (!object(b) || Object.keys(b).some(k => !['operations', 'partialFailure', 'validateOnly'].includes(k)))
+        invalid('Send {operations} only.');
+    })
+  )
     return set.done();
   set.rule('partialFailure', () => {
     if (b.partialFailure !== undefined && b.partialFailure !== false)
@@ -123,47 +125,47 @@ export function assertGoogleDrafts(p: CompiledRequest): void {
   (b.operations as unknown[]).slice(0, maxOperations).forEach((op, i) => {
     const at = 'operations[' + i + ']';
     set.rule(at, () => {
-    if (!object(op)) invalid(at + ' is an object.');
-    const kinds = ['create', 'update', 'remove'].filter(k => op[k] !== undefined);
-    if (kinds.length !== 1 || Object.keys(op).some(k => ![...kinds, 'updateMask'].includes(k)))
-      invalid(at + ' is exactly one of create, update (with updateMask) or remove.');
-    if (verb && kinds[0] !== verb) invalid(at + ': ' + p.action + ' takes ' + verb + ' operations only.');
-    let base: string, name: string | undefined;
-    if (op.create !== undefined) {
-      const c = op.create;
-      if (!object(c) || Object.keys(c).some(k => !['baseCampaign', 'name'].includes(k)))
-        invalid(at + '.create is {baseCampaign, name}.');
-      if (
-        typeof c.baseCampaign !== 'string' ||
-        !new RegExp('^customers/' + account(p) + '/campaigns/[1-9][0-9]*$').test(c.baseCampaign)
-      )
-        invalid(at + '.create.baseCampaign is a campaign resource name of the selected customer.');
-      base = c.baseCampaign.split('/').at(-1)!;
-      name = nameValue(c.name, at + '.create.name');
-      if (op.updateMask !== undefined) invalid(at + ': creation takes no updateMask.');
-    } else if (op.update !== undefined) {
-      const u = op.update;
-      if (!object(u) || Object.keys(u).some(k => !['resourceName', 'name'].includes(k)))
-        invalid(at + '.update is {resourceName, name}; only the name of a draft changes.');
-      const r = draftName(p, u.resourceName, at + '.update.resourceName');
-      if (op.updateMask !== 'name') invalid(at + '.updateMask is name.');
-      if (seen.has(r)) invalid('Each draft appears once.');
-      seen.add(r);
-      base = draftPattern(p).exec(r)![1]!;
-      name = nameValue(u.name, at + '.update.name');
-    } else {
-      const r = draftName(p, op.remove, at + '.remove');
-      if (op.updateMask !== undefined) invalid(at + ': removal takes no updateMask.');
-      if (seen.has(r)) invalid('Each draft appears once.');
-      seen.add(r);
-      base = draftPattern(p).exec(r)![1]!;
-    }
-    if (name !== undefined) {
-      const used = names.get(base) ?? new Set<string>();
-      if (used.has(name)) invalid('Two operations give drafts of campaign ' + base + ' the same name.');
-      used.add(name);
-      names.set(base, used);
-    }
+      if (!object(op)) invalid(at + ' is an object.');
+      const kinds = ['create', 'update', 'remove'].filter(k => op[k] !== undefined);
+      if (kinds.length !== 1 || Object.keys(op).some(k => ![...kinds, 'updateMask'].includes(k)))
+        invalid(at + ' is exactly one of create, update (with updateMask) or remove.');
+      if (verb && kinds[0] !== verb) invalid(at + ': ' + p.action + ' takes ' + verb + ' operations only.');
+      let base: string, name: string | undefined;
+      if (op.create !== undefined) {
+        const c = op.create;
+        if (!object(c) || Object.keys(c).some(k => !['baseCampaign', 'name'].includes(k)))
+          invalid(at + '.create is {baseCampaign, name}.');
+        if (
+          typeof c.baseCampaign !== 'string' ||
+          !new RegExp('^customers/' + account(p) + '/campaigns/[1-9][0-9]*$').test(c.baseCampaign)
+        )
+          invalid(at + '.create.baseCampaign is a campaign resource name of the selected customer.');
+        base = c.baseCampaign.split('/').at(-1)!;
+        name = nameValue(c.name, at + '.create.name');
+        if (op.updateMask !== undefined) invalid(at + ': creation takes no updateMask.');
+      } else if (op.update !== undefined) {
+        const u = op.update;
+        if (!object(u) || Object.keys(u).some(k => !['resourceName', 'name'].includes(k)))
+          invalid(at + '.update is {resourceName, name}; only the name of a draft changes.');
+        const r = draftName(p, u.resourceName, at + '.update.resourceName');
+        if (op.updateMask !== 'name') invalid(at + '.updateMask is name.');
+        if (seen.has(r)) invalid('Each draft appears once.');
+        seen.add(r);
+        base = draftPattern(p).exec(r)![1]!;
+        name = nameValue(u.name, at + '.update.name');
+      } else {
+        const r = draftName(p, op.remove, at + '.remove');
+        if (op.updateMask !== undefined) invalid(at + ': removal takes no updateMask.');
+        if (seen.has(r)) invalid('Each draft appears once.');
+        seen.add(r);
+        base = draftPattern(p).exec(r)![1]!;
+      }
+      if (name !== undefined) {
+        const used = names.get(base) ?? new Set<string>();
+        if (used.has(name)) invalid('Two operations give drafts of campaign ' + base + ' the same name.');
+        used.add(name);
+        names.set(base, used);
+      }
     });
   });
   set.done();

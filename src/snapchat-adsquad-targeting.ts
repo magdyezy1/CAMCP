@@ -216,7 +216,9 @@ function entry(dimension: string, v: unknown, i: number, set: ReturnType<typeof 
 /** Validates a complete targeting object; returns its number of criteria. */
 export function validateSnapTargeting(t: unknown): number {
   const set = violationSet('INVALID_SNAPCHAT_TARGETING');
-  if (!set.rule('value', () => !object(t) && invalid('value is the complete new targeting object.', {field: 'value'}))) {
+  if (
+    !set.rule('value', () => !object(t) && invalid('value is the complete new targeting object.', {field: 'value'}))
+  ) {
     set.done();
     return 0;
   }

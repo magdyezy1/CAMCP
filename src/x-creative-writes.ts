@@ -227,7 +227,8 @@ export function assertXCreative(p: CompiledRequest) {
   }
   if (kind === 'library_create') {
     set.rule('media_key', () => {
-      if (typeof b.media_key !== 'string' || !mediaKey.test(b.media_key)) invalid('Provide the exact upload media_key.');
+      if (typeof b.media_key !== 'string' || !mediaKey.test(b.media_key))
+        invalid('Provide the exact upload media_key.');
     });
     text('name', 100, false);
     text('file_name', 255, false);
