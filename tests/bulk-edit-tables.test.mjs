@@ -67,14 +67,28 @@ const cases = [
     ]),
   ],
   [
-    'microsoft_ads_native_action',
-    'ad_group',
-    '77',
-    ['31', '32'],
-    'Paused',
-    'Active',
-    (ids, held) => ({AdGroups: ids.map(id => ({Id: id, Status: held}))}),
-    parts => assert.equal(parts[0].arguments.payload.CampaignId, '77'),
+    'criteo_native_action',
+    'line_item',
+    undefined,
+    ['101', '102'],
+    'paused',
+    'active',
+    (ids, held) => ({data: ids.map(id => ({id, type: 'RetailMediaLineItem', attributes: {name: 'L' + id, status: held}}))}),
+    parts => {
+      assert.equal(parts.length, 2, 'one complete PUT an entity, which the review fills from the live read');
+      assert.deepEqual(parts[1].arguments.arguments.payload, {data: {type: 'SponsoredProductsLineItem', attributes: {status: 'paused'}}});
+      assert.deepEqual(parts[1].arguments.arguments.params, {lineItemId: '102'});
+    },
+  ],
+  [
+    'linkedin_native_action',
+    'campaign_group',
+    undefined,
+    ['111', '112'],
+    'PAUSED',
+    'ACTIVE',
+    (ids, held) => ({id: Number(ids[0]), status: held, name: 'G'}),
+    parts => assert.equal(parts[1].arguments.path_params.campaign_group_id, '112'),
   ],
   [
     'x_ads_native_action',
@@ -121,11 +135,11 @@ const cases = [
   [
     'snapchat_native_action',
     'adsquad',
-    'camp1',
+    undefined,
     ['61', '62'],
     'PAUSED',
     'ACTIVE',
-    (ids, held) => ({adsquads: [{adsquad: {id: ids[0], status: held, name: 'N'}}]}),
+    (ids, held) => ({adsquads: [{adsquad: {id: ids[0], campaign_id: 'camp1', status: held, name: 'N'}}]}),
     parts => {
       assert.equal(parts.length, 2);
       assert.deepEqual(parts[0].arguments.path_params, {campaign_id: 'camp1', ad_squad_id: '61'});
@@ -209,14 +223,98 @@ test('every table has a status field, and no table can delete or touch money', (
     }
 });
 
-test('a level with a parent needs payload.parent_id, and one without refuses it', () => {
+test('a level without a parent refuses payload.parent_id; one with a parent takes it as optional', () => {
   const ms = bulkTables.microsoft_ads_native_action;
-  assert.throws(
-    () => parseBulkSet(call('microsoft_ads_native_action', 'ad_group', undefined, ['1'], 'status', 'Paused'), ms),
-    e => e.details.field === 'payload.parent_id',
-  );
   assert.throws(
     () => parseBulkSet(call('microsoft_ads_native_action', 'campaign', '9', ['1'], 'status', 'Paused'), ms),
     e => e.details.field === 'payload.parent_id',
   );
+  assert.doesNotThrow(() => parseBulkSet(call('microsoft_ads_native_action', 'ad_group', undefined, ['1'], 'status', 'Paused'), ms));
+  assert.doesNotThrow(() => parseBulkSet(call('microsoft_ads_native_action', 'ad_group', '9', ['1'], 'status', 'Paused'), ms));
+});
+
+/** A synthetic Microsoft account: campaign -> ad groups -> ads and keywords, answered by the action a read names. */
+const microsoftAccount = {
+  c1: {g1: {ads: ['a1', 'a2'], keywords: ['k1']}, g2: {ads: ['a3'], keywords: []}},
+  c2: {g3: {ads: ['a4'], keywords: ['k2']}},
+};
+const microsoftRead = reads => async args => {
+  reads.push(args);
+  const p = args.payload,
+    row = (Id, Status = 'Active') => ({Id, Status, Name: 'N' + Id});
+  const data =
+    args.action === 'GetCampaignsByAccountId'
+      ? {Campaigns: Object.keys(microsoftAccount).map(id => row(id))}
+      : args.action === 'GetAdGroupsByCampaignId'
+        ? {AdGroups: Object.keys(microsoftAccount[p.CampaignId] ?? {}).map(id => row(id))}
+        : args.action === 'GetAdsByAdGroupId'
+          ? {Ads: Object.values(microsoftAccount).flatMap(c => c[p.AdGroupId]?.ads ?? []).map(id => row(id))}
+          : {Keywords: Object.values(microsoftAccount).flatMap(c => c[p.AdGroupId]?.keywords ?? []).map(id => row(id))};
+  return {status: 200, headers: {}, data};
+};
+
+test('Microsoft ad groups of two campaigns, with no parent_id, make one part for each campaign (the parent is found by reading down)', async () => {
+  const table = bulkTables.microsoft_ads_native_action,
+    reads = [],
+    parsed = parseBulkSet(call('microsoft_ads_native_action', 'ad_group', undefined, ['g1', 'g2', 'g3'], 'status', 'Paused'), table),
+    built = await expandBulkSet(parsed, table, microsoftRead(reads));
+  assert.deepEqual(built.group.parts.map(p => [p.arguments.payload.CampaignId, p.arguments.payload.AdGroups.map(r => r.Id)]), [
+    ['c1', ['g1', 'g2']],
+    ['c2', ['g3']],
+  ]);
+  assert.ok(reads.length <= 40, 'the scan is bounded');
+});
+
+test('Microsoft ads and keywords carry their ad group and their campaign, both found from the reads', async () => {
+  const table = bulkTables.microsoft_ads_native_action;
+  const ads = await expandBulkSet(
+    parseBulkSet(call('microsoft_ads_native_action', 'ad', undefined, ['a1', 'a2', 'a4'], 'status', 'Paused'), table),
+    table,
+    microsoftRead([]),
+  );
+  assert.deepEqual(ads.group.parts.map(p => [p.arguments.campaign_id, p.arguments.payload.AdGroupId, p.arguments.payload.Ads.map(r => r.Id)]), [
+    ['c1', 'g1', ['a1', 'a2']],
+    ['c2', 'g3', ['a4']],
+  ]);
+  assert.equal(ads.group.parts[0].arguments.payload.Ads[0].Type, 'ResponsiveSearch');
+  const keywords = await expandBulkSet(
+    parseBulkSet(call('microsoft_ads_native_action', 'keyword', undefined, ['k1', 'k2'], 'status', 'Paused'), table),
+    table,
+    microsoftRead([]),
+  );
+  assert.deepEqual(keywords.group.parts.map(p => [p.arguments.campaign_id, p.arguments.payload.AdGroupId]), [
+    ['c1', 'g1'],
+    ['c2', 'g3'],
+  ]);
+});
+
+test('a parent_id that is not the one the read found is refused as parent_conflict, with every such entity named', async () => {
+  const table = bulkTables.microsoft_ads_native_action,
+    // g1 is under c1, g3 under c2: asking for both under c1 finds g1 only; the scan of c1 does not hold g3.
+    parsed = parseBulkSet(call('microsoft_ads_native_action', 'ad_group', 'c1', ['g1', 'g3'], 'status', 'Paused'), table);
+  await assert.rejects(
+    () => expandBulkSet(parsed, table, microsoftRead([])),
+    e => e.code === 'BULK_EDIT_REFUSED' && /parent_conflict/.test(e.message) && e.details.field === 'payload.ids',
+  );
+  // Snapchat: the ad squad names its campaign in its own read, and a named one that differs is a conflict.
+  const snap = bulkTables.snapchat_native_action,
+    read = async () => ({status: 200, headers: {}, data: {adsquads: [{adsquad: {id: '61', campaign_id: 'campA', status: 'ACTIVE'}}]}});
+  await assert.rejects(
+    () => expandBulkSet(parseBulkSet(call('snapchat_native_action', 'adsquad', 'campB', ['61'], 'status', 'PAUSED'), snap), snap, read),
+    e => e.code === 'BULK_EDIT_REFUSED' && e.details.violations === undefined && e.details.field === 'payload.parent_id' && /parent_conflict/.test(e.message),
+  );
+});
+
+test('Snapchat ad squads of two campaigns, with no parent_id, are patched under their own campaigns', async () => {
+  const snap = bulkTables.snapchat_native_action,
+    parentOf = {61: 'campA', 62: 'campB'},
+    read = async args => {
+      const id = args.ad_squad_id;
+      return {status: 200, headers: {}, data: {adsquads: [{adsquad: {id, campaign_id: parentOf[id], status: 'ACTIVE'}}]}};
+    },
+    built = await expandBulkSet(parseBulkSet(call('snapchat_native_action', 'adsquad', undefined, ['61', '62'], 'status', 'PAUSED'), snap), snap, read);
+  assert.deepEqual(built.group.parts.map(p => p.arguments.path_params), [
+    {campaign_id: 'campA', ad_squad_id: '61'},
+    {campaign_id: 'campB', ad_squad_id: '62'},
+  ]);
 });

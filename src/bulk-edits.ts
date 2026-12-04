@@ -40,6 +40,19 @@ export interface BulkLevel {
   fields: Readonly<Record<string, BulkField>>;
   /** The parent the provider's route needs and cannot find from the entity (Microsoft's ad groups under a campaign, Snapchat's ad squads under a campaign): the call names it as `payload.parent_id`. */
   parent?: string;
+  /** The parent of an entity, from its own read (Snapchat's ad squad of an ad): the call never types it (owner 2026-12-01). */
+  parentOf?(row: JsonObject): string | undefined;
+  /** A parent id named by the call is the one the read found: same text unless a level keeps a composite parent. */
+  sameParent?(given: string, found: string): boolean;
+  /** Finds the entities and their parents by reading down from the account, where no read by id exists (Microsoft's ad groups need their campaign to be read). */
+  locate?(
+    call: {account: string; ids: string[]; parent?: string},
+    read: (args: JsonObject) => Promise<TransportResult>,
+  ): Promise<Map<string, {row: JsonObject; parent?: string}>>;
+  /** A write the review's access checks can read before the parents are known (an update of the account's own entity), when `part` needs a parent. */
+  shell?(account: string, ids: string[], field: string, value: unknown, parent?: string): JsonObject;
+  /** What stands for the parent in the shell. */
+  placeholder?: string;
   /** The arguments of the read of these ids (a native action of the provider's catalog), for the account. */
   read(account: string, ids: string[], parent?: string): JsonObject;
   /** The rows a read answered, or a refusal when the answer is not the provider's list. */
@@ -105,10 +118,14 @@ export function parseBulkSet(input: JsonObject, table: BulkTable): BulkCall {
     });
   // One parent for every id of a call: the ids of other parents are another call (the cap's split is by parent).
   const parent = payload.parent_id;
-  if (level.parent && (typeof parent !== 'string' || !/^[A-Za-z0-9_.:~-]{1,64}$/.test(parent)))
-    bad('A ' + level.label + ' is changed under its ' + level.parent.replace(/_id$/, '') + ': name it as payload.parent_id.', 'payload.parent_id');
-  if (!level.parent && parent !== undefined)
-    bad('A ' + level.label + ' has no parent to name; remove payload.parent_id.', 'payload.parent_id');
+  // payload.parent_id is optional: each entity's parent comes from its own read (owner 2026-12-01). When it is named it must match the read.
+  if (parent !== undefined && (!level.parent || typeof parent !== 'string' || !/^[A-Za-z0-9_.:~-]{1,64}$/.test(parent)))
+    bad(
+      level.parent
+        ? 'payload.parent_id is the ID of the ' + level.parent.replace(/_id$/, '').replace(/_/g, ' ') + ', as text.'
+        : 'A ' + level.label + ' has no parent to name; remove payload.parent_id.',
+      'payload.parent_id',
+    );
   const ids = payload.ids;
   if (!Array.isArray(ids) || !ids.length || !ids.every(i => typeof i === 'string' && /^[A-Za-z0-9_.:~-]{1,64}$/.test(i)))
     bad('payload.ids lists the IDs of the ' + level.label + 's to change, as text.', 'payload.ids');
@@ -181,8 +198,11 @@ export function inspectBulkSet(call: BulkCall, table: BulkTable): JsonObject {
 }
 
 /** The arguments of the first part, with the id the group starts from: what the review's access checks read before the first read (the shell). */
-export const bulkShellArguments = (call: BulkCall, table: BulkTable): JsonObject =>
-  table[call.level]!.part(call.account, [call.ids[0]!], call.field, call.value, call.parent);
+export const bulkShellArguments = (call: BulkCall, table: BulkTable): JsonObject => {
+  const level = table[call.level]!;
+  // The parent is not known until the entities are read; the shell only stands for the write the review's access checks look at.
+  return (level.shell ?? level.part)(call.account, [call.ids[0]!], call.field, call.value, call.parent ?? level.placeholder ?? '1');
+};
 
 const same = (a: unknown, b: unknown) => a !== undefined && stable(a) === stable(b);
 
@@ -198,59 +218,113 @@ export async function expandBulkSet(
   const level = table[call.level]!,
     field = level.fields[call.field]!,
     found: Violation[] = [],
-    rows = new Map<string, JsonObject>();
-  for (let i = 0; i < call.ids.length; i += level.readSize) {
-    const chunk = call.ids.slice(i, i + level.readSize);
-    try {
-      const answer = await read(level.read(call.account, chunk, call.parent));
-      if (answer.status !== 200) throw new MirrorError('STATE_READ_FAILED', 'The read answered HTTP ' + answer.status + '.');
-      for (const row of level.rows(answer.data)) rows.set(level.idOf(row), row);
-    } catch (e) {
-      if (!(e instanceof MirrorError)) throw e;
-      for (const id of chunk)
+    rows = new Map<string, {row: JsonObject; parent?: string}>(),
+    unread = (ids: string[], e: MirrorError) => {
+      for (const id of ids)
         found.push({
           field: 'payload.ids',
           message: level.label + ' ' + id + ' was not read: ' + e.message,
           kind: 'fixable',
           extra: {id, code: e.code},
         });
+    };
+  if (level.locate) {
+    try {
+      for (const [id, at] of await level.locate({account: call.account, ids: call.ids, parent: call.parent}, read)) rows.set(id, at);
+    } catch (e) {
+      if (!(e instanceof MirrorError)) throw e;
+      unread(call.ids, e);
     }
-  }
-  for (const id of call.ids)
-    if (!rows.has(id) && !found.some(v => v.extra?.id === id))
+  } else
+    for (let i = 0; i < call.ids.length; i += level.readSize) {
+      const chunk = call.ids.slice(i, i + level.readSize);
+      try {
+        const answer = await read(level.read(call.account, chunk, call.parent));
+        if (answer.status !== 200) throw new MirrorError('STATE_READ_FAILED', 'The read answered HTTP ' + answer.status + '.');
+        for (const row of level.rows(answer.data)) rows.set(level.idOf(row), {row, parent: level.parentOf?.(row)});
+      } catch (e) {
+        if (!(e instanceof MirrorError)) throw e;
+        unread(chunk, e);
+      }
+    }
+  for (const id of call.ids) {
+    const at = rows.get(id);
+    if (!at) {
+      if (!found.some(v => v.extra?.id === id))
+        found.push({
+          field: 'payload.ids',
+          message:
+            level.label +
+            ' ' +
+            id +
+            (call.parent
+              ? ' was not found under ' + level.parent + ' ' + call.parent + ' (parent_conflict, or not in this account).'
+              : ' is not among this account’s entities the login can read.'),
+          kind: 'fixable',
+          extra: {id, ...(call.parent ? {code: 'parent_conflict', expected: call.parent} : {})},
+        });
+    } else if (level.parent && at.parent === undefined)
       found.push({
         field: 'payload.ids',
-        message: level.label + ' ' + id + ' is not among this account’s entities the login can read.',
+        message: level.label + ' ' + id + ' did not name its ' + level.parent + ' in the read, so it cannot be changed here.',
         kind: 'fixable',
-        extra: {id},
+        extra: {id, code: 'parent_unknown'},
       });
+    else if (call.parent && at.parent !== undefined && !(level.sameParent ?? ((a, b) => a === b))(call.parent, at.parent))
+      found.push({
+        field: 'payload.parent_id',
+        message: level.label + ' ' + id + ' is under ' + level.parent + ' ' + at.parent + ', not ' + call.parent + ' (parent_conflict).',
+        kind: 'fixable',
+        extra: {id, code: 'parent_conflict', expected: call.parent, found: at.parent},
+      });
+  }
   refuseViolations('BULK_EDIT_REFUSED', found);
   const skipped: JsonObject[] = [],
-    todo: string[] = [];
+    todo = new Map<string, string[]>();
   for (const id of call.ids) {
-    if (same(field.current(rows.get(id)!), call.value)) skipped.push({id, reason: 'already holds this value'});
-    else todo.push(id);
+    const at = rows.get(id)!;
+    if (same(field.current(at.row), call.value)) skipped.push({id, reason: 'already holds this value'});
+    else todo.set(at.parent ?? '', [...(todo.get(at.parent ?? '') ?? []), id]);
   }
+  const changing = [...todo.values()].reduce((n, l) => n + l.length, 0);
   const digest: JsonObject = {
     action: bulkSetAction,
     level: call.level,
     field: call.field,
     value: call.value as JsonObject,
     entities: call.ids.length,
-    changing: todo.length,
+    changing,
     skipped,
     full_reads: 'Each part is an ordinary review: prepare it with evidence:"full", or read it with amcp_write status, for its full state reads.',
   };
-  if (!todo.length) return {skipped, digest};
+  if (!changing) return {skipped, digest};
+  // One part for each parent, then chunks of what the provider's request takes: the ids of two parents are never one request.
   const parts: BuiltGroup['parts'] = [];
-  for (let i = 0; i < todo.length; i += level.per) {
-    const ids = todo.slice(i, i + level.per);
-    parts.push({
-      arguments: level.part(call.account, ids, call.field, call.value, call.parent),
-      target: {ids},
-      records: ids.length,
-    });
-  }
+  for (const [parent, list] of todo)
+    for (let i = 0; i < list.length; i += level.per) {
+      const ids = list.slice(i, i + level.per);
+      parts.push({
+        arguments: level.part(call.account, ids, call.field, call.value, parent || undefined),
+        target: {ids, ...(parent ? {parent} : {})},
+        records: ids.length,
+      });
+    }
+  if (parts.length > groupMaxParts)
+    throw new MirrorError(
+      'INVALID_ARGUMENT',
+      'These ' +
+        level.label +
+        's need ' +
+        parts.length +
+        ' requests (one for each parent, ' +
+        level.per +
+        ' at most each) and a review takes at most ' +
+        groupMaxParts +
+        '. Nothing was sent. Split the IDs into calls (by parent, or in groups of ' +
+        groupMaxParts +
+        ' requests), one approval for each.',
+      {field: 'payload.ids', limit: groupMaxParts, count: parts.length},
+    );
   return {
     skipped,
     digest,
@@ -266,7 +340,7 @@ export async function expandBulkSet(
         change: (parts[index]!.target.ids as string[]).map(id => ({
           id,
           field: call.field,
-          from: field.current(rows.get(id)!) ?? null,
+          from: field.current(rows.get(id)!.row) ?? null,
           to: call.value as JsonObject,
         })),
         state_hash: answer.state_hash,
@@ -283,10 +357,10 @@ export async function expandBulkSet(
           'Set ' +
           call.field +
           ' on ' +
-          todo.length +
+          changing +
           ' ' +
           level.label +
-          (todo.length === 1 ? '' : 's') +
+          (changing === 1 ? '' : 's') +
           ' in ' +
           views.length +
           ' request' +

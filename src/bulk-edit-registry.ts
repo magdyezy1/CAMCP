@@ -2,6 +2,7 @@ import type {BulkTable} from './bulk-edits.js';
 import {metaBulk, tiktokBulk} from './bulk-edit-tables.js';
 import {
   appleBulk,
+  criteoBulk,
   dv360Bulk,
   googleBulk,
   linkedinBulk,
@@ -27,4 +28,5 @@ export const bulkTables: Readonly<Record<string, BulkTable>> = Object.freeze({
   snapchat_native_action: snapchatBulk,
   dv360_native_action: dv360Bulk,
   apple_ads_native_action: appleBulk,
+  criteo_native_action: criteoBulk,
 });
