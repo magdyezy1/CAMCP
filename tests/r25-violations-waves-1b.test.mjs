@@ -12,6 +12,15 @@ import {assertGoogleBiddingEvent} from '../dist/src/google-bidding-events.js';
 import {googleClone} from '../dist/src/google-campaign-clone.js';
 import {assertLinkedInMessage} from '../dist/src/linkedin-message-ads.js';
 import {tiktokAdgroupConversion} from '../dist/src/tiktok-adgroup-conversions.js';
+import {violationSet} from '../dist/src/violation-set.js';
+import {validateMetaCreative, validateMetaCreativeFeatures} from '../dist/src/meta-creative-features.js';
+import {
+  validateMetaAssetFeedSpec,
+  validateMetaPageStory,
+  validateMetaProductSetCreative,
+} from '../dist/src/meta-creative-assets.js';
+import {googleWriteShape} from '../dist/src/google-ads-adapter.js';
+import {input as metaPostInput} from '../dist/src/meta-existing-posts.js';
 
 // r25-violations-waves-1b: the rest of wave 1. Each family answers every broken independent rule at once with its own code and one
 // entry per rule naming its field; a rule that reads what another refused does not run on it (one test per family where a
@@ -352,6 +361,148 @@ test('LinkedIn conversation message and its body: every rule of each, the body l
     ['Message', 'Message.bodySource.text', 'Message.nextAction'],
     3,
   );
+});
+
+const codesOf = e => Object.fromEntries(e.details.violations.map(v => [v.field, v.code]));
+
+test('violation set with two codes: the answer carries the first violation code, the list every code', () => {
+  const refuse = (code, field) => () => {
+    throw new MirrorError(code, field + ' refused', {field});
+  };
+  const run = (first, second) => {
+    const set = violationSet('CODE_A', ['CODE_B']);
+    set.rule('x', refuse(first, 'x'));
+    set.rule('y', refuse(second, 'y'));
+    return caught(() => set.done());
+  };
+  let e = run('CODE_A', 'CODE_B');
+  together(e, 'CODE_A', ['x', 'y'], 2);
+  assert.deepEqual(codesOf(e), {x: 'CODE_A', y: 'CODE_B'});
+  e = run('CODE_B', 'CODE_A');
+  together(e, 'CODE_B', ['x', 'y'], 2);
+  assert.deepEqual(codesOf(e), {x: 'CODE_B', y: 'CODE_A'});
+  // One code only: the entries carry no code, as before.
+  e = run('CODE_A', 'CODE_A');
+  assert.equal(e.details.violations[0].code, undefined);
+  // A code the set does not name, and the account scope, are never collected: they stand.
+  const other = violationSet('CODE_A', ['CODE_B']);
+  assert.throws(
+    () => other.rule('z', refuse('ACCOUNT_SCOPE_MISMATCH', 'z')),
+    err => err.code === 'ACCOUNT_SCOPE_MISMATCH',
+  );
+});
+
+test('Meta Advantage+ feature choices: version, unknown feature and missing choice together, each with its code', () => {
+  const features = {creative_features_spec: {bogus_feature: {enroll_status: 'OPT_IN'}, image_touchups: {}}};
+  let e = caught(() => validateMetaCreativeFeatures(features, '/v26.0/act_1/adcreatives'));
+  together(e, 'META_ADVANTAGE_CREATIVE_FEATURE_UNAVAILABLE', [], 2);
+  assert.deepEqual(
+    e.details.violations.map(v => v.code),
+    ['META_ADVANTAGE_CREATIVE_FEATURE_UNAVAILABLE', 'META_ADVANTAGE_CREATIVE_CHOICE_REQUIRED'],
+  );
+  e = caught(() => validateMetaCreativeFeatures({creative_features_spec: {image_touchups: {}}}, '/v25.0/act_1/adcreatives'));
+  together(e, 'WRITE_CONTRACT_UNAVAILABLE', [], 2);
+});
+
+test('Meta creative: an unsupported field and a missing identity together, the first rule gives the code', () => {
+  const e = caught(() => validateMetaCreative({bogus: 1}, '/v26.0/act_1/adcreatives'));
+  together(e, 'WRITE_CONTRACT_UNAVAILABLE', ['request', 'identity'], 2);
+  assert.deepEqual(codesOf(e), {request: 'WRITE_CONTRACT_UNAVAILABLE', identity: 'CREATIVE_INPUT_REQUIRED'});
+});
+
+test('Meta asset feed spec: unsupported key, image hash, video id and a non-https thumbnail together', () => {
+  const e = caught(() =>
+    validateMetaAssetFeedSpec({
+      images: [{hash: 'bad'}],
+      videos: [{video_id: 'x', thumbnail_url: 'http://x.example/a.png'}],
+      bogus: 1,
+    }),
+  );
+  together(
+    e,
+    'WRITE_CONTRACT_UNAVAILABLE',
+    [
+      'asset_feed_spec',
+      'asset_feed_spec.images[0].hash',
+      'asset_feed_spec.videos[0].video_id',
+      'asset_feed_spec.videos[0].thumbnail_url',
+    ],
+    4,
+  );
+  assert.equal(codesOf(e)['asset_feed_spec.videos[0].thumbnail_url'], 'DESTINATION_REQUIRED');
+});
+
+test('Meta catalog creative: set id, destination link and a value together', () => {
+  const e = caught(() =>
+    validateMetaProductSetCreative({
+      product_set_id: 'x',
+      object_story_spec: {template_data: {link: 'http://x.example', message: ' '}},
+    }),
+  );
+  together(e, 'CREATIVE_INPUT_REQUIRED', ['product_set_id', 'object_story_spec.template_data.link'], 3);
+  assert.equal(codesOf(e)['object_story_spec.template_data.link'], 'DESTINATION_REQUIRED');
+});
+
+test('Meta Page story link data and its call to action value: every key judged, the nested list flattened', () => {
+  const e = caught(() =>
+    validateMetaPageStory({
+      page_id: '123',
+      link_data: {
+        message: ' ',
+        call_to_action: {type: 'LEARN_MORE', value: {link: 'http://y.example', bogus: 1, lead_gen_form_id: 'zz'}},
+      },
+    }),
+  );
+  together(e, 'CREATIVE_INPUT_REQUIRED', [], 4);
+  const codes = e.details.violations.map(v => v.code).sort();
+  assert.deepEqual(codes, [
+    'CREATIVE_INPUT_REQUIRED',
+    'CREATIVE_INPUT_REQUIRED',
+    'DESTINATION_REQUIRED',
+    'WRITE_CONTRACT_UNAVAILABLE',
+  ]);
+});
+
+test('Google write shape: paused creation, enable_local, partial failure and a null operation together', () => {
+  const expect = (record, key, values) => {
+    if (!values.includes(record[key]))
+      throw new MirrorError('PAUSED_CREATION_REQUIRED', 'paused', {field: key, allowed: values});
+  };
+  const e = caught(() =>
+    googleWriteShape(
+      {path: '/v23/customers/123/campaigns:mutate', action: 'x'},
+      {
+        operations: [
+          {create: {name: 'c'}},
+          {
+            create: {
+              status: 'PAUSED',
+              advertising_channel_type: 'SHOPPING',
+              shopping_setting: {enable_local: false},
+            },
+          },
+          null,
+        ],
+        partial_failure: true,
+      },
+      expect,
+    ),
+  );
+  together(
+    e,
+    'PAUSED_CREATION_REQUIRED',
+    ['status', 'operations[1].create.shopping_setting.enable_local', 'partial_failure', 'operations[2]'],
+    4,
+  );
+  assert.equal(codesOf(e)['operations[2]'], 'INVALID_MUTATION');
+});
+
+test('Meta existing posts input: an unknown action and an alias conflict together; ids and limit are judged', () => {
+  let e = caught(() => metaPostInput({action: 'NOPE', account_id: '1', page_id: '2', pageId: '3'}));
+  together(e, 'INVALID_META_POST_INPUT', ['action', 'page_id'], 2);
+  assert.equal(codesOf(e).page_id, 'CONFLICTING_PARAMETER');
+  e = caught(() => metaPostInput({action: 'GET_PAGE_POSTS', account_id: 'x', page_id: 'y', limit: 500}));
+  together(e, 'INVALID_META_POST_INPUT', ['account_id', 'page_id', 'limit'], 3);
 });
 
 test('TikTok ad group custom conversion: every field it needs is judged together', () => {

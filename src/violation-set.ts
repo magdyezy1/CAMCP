@@ -33,6 +33,8 @@ export interface Violation {
   alternatives?: Alternative[];
   /** Facts the rule's own refusal carried (the IDs it named), kept on its entry and, when it stands alone, in the answer's details. */
   extra?: JsonObject;
+  /** The refusal code of a rule that is not the set's default (a family whose rules carry several documented codes); absent = the default. */
+  code?: string;
 }
 
 /** The most violations an answer lists; `violations_count` counts them all, and `violations_omitted` the rest. */
@@ -73,21 +75,31 @@ export function impossibleRule(code: string, field: string, message: string, alt
  * held. Any other error is no rule of the contract and stands (a state that was not read, a target that is not the one named). A refusal that
  * is itself a list is recorded rule by rule.
  */
-export function collectViolations(code: string, found: Violation[], rule: () => void, field?: string): boolean {
+export function collectViolations(
+  code: string,
+  found: Violation[],
+  rule: () => void,
+  field?: string,
+  // Other documented codes of the same contract (r25-violations-waves-1b): a refusal with one of them is recorded with its own `code`. Never
+  // ACCOUNT_SCOPE_MISMATCH: that stands and stops at once.
+  also: readonly string[] = [],
+): boolean {
   try {
     rule();
     return true;
   } catch (e) {
-    if (!(e instanceof MirrorError) || e.code !== code) throw e;
-    // A refusal with its own status or a localized sentence is not one more rule of a 400 list: it stands, so it never loses either (S3-3).
+    if (!(e instanceof MirrorError) || (e.code !== code && !also.includes(e.code))) throw e;    // A refusal with its own status or a localized sentence is not one more rule of a 400 list: it stands, so it never loses either (S3-3).
     if (e.status !== 400 || e.localization) throw e;
     const nested = e.details.violations;
     if (Array.isArray(nested)) {
       for (const v of nested as Violation[]) {
-        const {field: f, message, kind, alternatives, ...extra} = v as Violation & JsonObject;
+        const {field: f, message, kind, alternatives, code: vc, ...extra} = v as Violation & JsonObject;
+        // An entry of a nested list has its own code, or the nested set's default, which is the refusal's code.
+        const vcode = vc ?? e.code;
         found.push({
           field: f,
           message,
+          ...(vcode !== code ? {code: vcode} : {}),
           ...(kind ? {kind} : {}),
           ...(alternatives ? {alternatives} : {}),
           ...(Object.keys(extra).length ? {extra: extra as JsonObject} : {}),
@@ -110,6 +122,7 @@ export function collectViolations(code: string, found: Violation[], rule: () => 
       // `field` names the rule when the family's own refusal carries none (r25-violations-sweep: a refusal never loses its field).
       field: String(own ?? field ?? 'request'),
       message: e.message,
+      ...(code !== e.code ? {code: e.code} : {}),
       ...(kind === 'impossible' || kind === 'fixable' ? {kind} : {}),
       ...(Array.isArray(alternatives) ? {alternatives: alternatives as Alternative[]} : {}),
       ...(Object.keys(rest).length ? {extra: rest as JsonObject} : {}),
@@ -119,11 +132,11 @@ export function collectViolations(code: string, found: Violation[], rule: () => 
 }
 
 /** One request's rules: `rule(field, check)` judges one and goes on (true when it held), `done()` refuses once with every broken rule. */
-export function violationSet(code: string) {
+export function violationSet(code: string, also: readonly string[] = []) {
   const found: Violation[] = [];
   return {
     found,
-    rule: (field: string, check: () => void) => collectViolations(code, found, check, field),
+    rule: (field: string, check: () => void) => collectViolations(code, found, check, field, also),
     done: () => refuseViolations(code, found),
   };
 }
@@ -143,15 +156,24 @@ export function refuseViolations(code: string, found: Violation[]): void {
     ...(v.kind ? {kind: v.kind} : {}),
     ...(v.kind === 'impossible' && v.alternatives ? {alternatives: v.alternatives} : {}),
   });
-  if (!rest.length) throw new MirrorError(code, first.message, {field: first.field, ...carried(first)});
-  const aware = found.some(v => v.kind !== undefined),
+  // The envelope's code is the first violation's own: with rules run in the old throw-first order, the code the old code threw first.
+  if (!rest.length) throw new MirrorError(first.code ?? code, first.message, {field: first.field, ...carried(first)});
+  const mixed = found.some(v => v.code !== undefined),
+    aware = found.some(v => v.kind !== undefined),
     all = [first, ...rest];
-  throw new MirrorError(code, (impossible.length ? impossibleFirst : '') + first.message, {
+  throw new MirrorError(first.code ?? code, (impossible.length ? impossibleFirst : '') + first.message, {
     field: first.field,
     ...(impossible.length ? {impossible_count: impossible.length} : {}),
     violations: all
       .slice(0, maxViolations)
-      .map(v => ({field: v.field, message: v.message, ...(aware ? {kind: v.kind ?? 'fixable'} : {}), ...carried(v)})),
+      .map(v => ({
+        field: v.field,
+        message: v.message,
+        // Once any entry has its own code every entry names one, so a reader never has to know the set's default.
+        ...(mixed ? {code: v.code ?? code} : {}),
+        ...(aware ? {kind: v.kind ?? 'fixable'} : {}),
+        ...carried(v),
+      })),
     violations_count: all.length,
     ...(all.length > maxViolations ? {violations_omitted: all.length - maxViolations} : {}),
   });

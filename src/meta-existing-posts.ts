@@ -1,6 +1,7 @@
 import {MirrorError} from './errors.js';
 import {familyErrors, type ReasonFirstRefusal} from './family-kit.js';
 import {stable} from './security.js';
+import {violationSet} from './violation-set.js';
 import type {Actor, CompiledRequest, JsonObject} from './types.js';
 import type {Store} from './store.js';
 import type {NativeTransport} from './transport.js';
@@ -111,7 +112,7 @@ export function metaPostPermalink(value: unknown): Lookup {
     url: 'https://www.facebook.com/' + match![1] + '/posts/' + match![2],
   };
 }
-function input(args: JsonObject) {
+export function input(args: JsonObject) {
   if (
     Object.keys(args).some(k => !allowed.includes(k)) ||
     (args.params !== undefined && !object(args.params)) ||
@@ -121,14 +122,29 @@ function input(args: JsonObject) {
     fail(
       'Use only the documented account, identity, post, permalink and pagination arguments; arbitrary Graph fields/payloads are unavailable.',
     );
+  // r25-violations-waves-1b: each rule of the input is judged, with its own code (the alias conflict is CONFLICTING_PARAMETER). The rules
+  // that read a value run only when the rules that produced it held: aliases, then the action, the identities, the pagination values and
+  // the permalink. A permalink that names another Page is the account scope: it is never collected and stands where it was reached,
+  // after every other rule held, as before.
+  const set = violationSet('INVALID_META_POST_INPUT', ['CONFLICTING_PARAMETER']);
   const sources = [args, args.params ?? {}];
+  let aliasesHeld = true;
   const choose = (...names: string[]) => {
-    const values = sources.flatMap(s => names.filter(n => s[n] !== undefined).map(n => s[n]));
-    if (values.some(v => stable(v) !== stable(values[0])))
-      fail('Conflicting aliases: ' + names.join(', '), 'CONFLICTING_PARAMETER');
-    return values[0];
+    let value: any;
+    if (
+      !set.rule(names[0]!, () => {
+        const values = sources.flatMap(s => names.filter(n => s[n] !== undefined).map(n => s[n]));
+        if (values.some(v => stable(v) !== stable(values[0])))
+          fail('Conflicting aliases: ' + names.join(', '), 'CONFLICTING_PARAMETER');
+        value = values[0];
+      })
+    )
+      aliasesHeld = false;
+    return value;
   };
-  if (!metaPostActions.includes(args.action)) fail('Choose one of the six documented existing-post actions.');
+  const actionHeld = set.rule('action', () => {
+    if (!metaPostActions.includes(args.action)) fail('Choose one of the six documented existing-post actions.');
+  });
   const rawAccount = choose('account_id'),
     account = typeof rawAccount === 'string' ? rawAccount.replace(/^act_/, '') : rawAccount,
     page = choose('page_id', 'pageId'),
@@ -138,28 +154,57 @@ function input(args: JsonObject) {
     after = choose('after', 'pageToken'),
     rawPost = choose('post_id', 'postId'),
     rawUrl = choose('url', 'source_url');
-  if (!id(account) || !id(page))
-    fail('Supply account_id and page_id as exact string IDs. Discover the selected ad account’s Pages first.');
-  if (
-    (instagram !== undefined && !id(instagram)) ||
-    (connection !== undefined && (typeof connection !== 'string' || !connection)) ||
-    !Number.isSafeInteger(limit) ||
-    limit < 1 ||
-    limit > 100 ||
-    (after !== undefined && (typeof after !== 'string' || !after || after.length > 32768)) ||
-    (args.dry_run !== undefined && typeof args.dry_run !== 'boolean')
-  )
-    fail('Use exact string identities, limit 1–100 and the unchanged AMCP continuation from next_call.');
-  const lookup = args.action === 'LOOKUP_POST_BY_URL' ? metaPostPermalink(rawUrl) : undefined,
-    ig = args.action.includes('IG_MEDIA') || lookup?.network === 'instagram',
-    single = ['GET_IG_MEDIA', 'GET_POST_BY_ID'].includes(args.action);
-  if (
-    (!lookup && rawUrl !== undefined) ||
-    (!ig && instagram !== undefined) ||
-    (single && after !== undefined) ||
-    (!single && rawPost !== undefined)
-  )
-    fail('Use post_id only for exact reads, url only for URL lookup, and Instagram identity only for Instagram reads.');
+  // Every later rule reads the chosen values; the rules of the permalink and of the exact read also read the action.
+  if (!aliasesHeld) {
+    set.done(); // a rule failed, so it refuses here
+    throw new Error('unreachable');
+  }
+  const identity = 'Supply account_id and page_id as exact string IDs. Discover the selected ad account’s Pages first.',
+    values = 'Use exact string identities, limit 1–100 and the unchanged AMCP continuation from next_call.';
+  set.rule('account_id', () => {
+    if (!id(account)) fail(identity);
+  });
+  const pageHeld = set.rule('page_id', () => {
+      if (!id(page)) fail(identity);
+    }),
+    valuesHeld = [
+      set.rule('instagram_user_id', () => {
+        if (instagram !== undefined && !id(instagram)) fail(values);
+      }),
+      set.rule('connection_id', () => {
+        if (connection !== undefined && (typeof connection !== 'string' || !connection)) fail(values);
+      }),
+      set.rule('limit', () => {
+        if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) fail(values);
+      }),
+      set.rule('after', () => {
+        if (after !== undefined && (typeof after !== 'string' || !after || after.length > 32768)) fail(values);
+      }),
+      set.rule('dry_run', () => {
+        if (args.dry_run !== undefined && typeof args.dry_run !== 'boolean') fail(values);
+      }),
+    ].every(Boolean);
+  let lookup = undefined as Lookup | undefined;
+  const lookupHeld =
+    args.action !== 'LOOKUP_POST_BY_URL' ||
+    set.rule('url', () => {
+      lookup = metaPostPermalink(rawUrl);
+    });
+  const action = actionHeld ? (args.action as string) : '',
+    ig = action.includes('IG_MEDIA') || lookup?.network === 'instagram',
+    single = ['GET_IG_MEDIA', 'GET_POST_BY_ID'].includes(action);
+  if (actionHeld && lookupHeld && valuesHeld)
+    set.rule('post_id', () => {
+      if (
+        (!lookup && rawUrl !== undefined) ||
+        (!ig && instagram !== undefined) ||
+        (single && after !== undefined) ||
+        (!single && rawPost !== undefined)
+      )
+        fail(
+          'Use post_id only for exact reads, url only for URL lookup, and Instagram identity only for Instagram reads.',
+        );
+    });
   const post = single
     ? ig
       ? rawPost
@@ -167,11 +212,15 @@ function input(args: JsonObject) {
         ? page + '_' + rawPost
         : rawPost
     : undefined;
-  if (
-    single &&
-    (ig ? !id(post) : typeof post !== 'string' || !new RegExp('^' + page + '_[1-9][0-9]{0,39}$').test(post))
-  )
-    fail('An exact read requires a post_id belonging to the selected Page, or the exact Instagram media ID.');
+  if (actionHeld && pageHeld)
+    set.rule('post_id', () => {
+      if (
+        single &&
+        (ig ? !id(post) : typeof post !== 'string' || !new RegExp('^' + page + '_[1-9][0-9]{0,39}$').test(post))
+      )
+        fail('An exact read requires a post_id belonging to the selected Page, or the exact Instagram media ID.');
+    });
+  set.done();
   if (
     lookup?.network === 'facebook' &&
     (lookup.key.startsWith('story:') || id(lookup.key.split(':')[1])) &&
