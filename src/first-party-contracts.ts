@@ -1686,7 +1686,7 @@ const rows: Record<string, Row[]> = {
     ),
     row(
       'prepare_batch',
-      'Fetches and encrypts up to ten files for one account, each its own five-minute upload review.',
+      'Fetches and encrypts up to ten files for one account, each its own fifteen-minute upload review.',
       ['platform', 'account_id', 'files'],
       [
         'connection_id',

@@ -69,7 +69,7 @@ const query = () =>
     max(coalesce(json_extract(d.data,'$.updated_at'),0), coalesce(json_extract(d.data,'$.completed_at'),0),
       coalesce(json_extract(d.data,'$.created_at'),0), coalesce(j.updated_at,0), coalesce(i.created_at,0),
       coalesce(json_extract(o.data,'$.updated_at'),0),
-      CASE WHEN d.kind='media_review' THEN coalesce(json_extract(d.data,'$.expires_at')-300000,0) ELSE 0 END) AS at,
+      CASE WHEN d.kind='media_review' AND json_extract(d.data,'$.created_at') IS NULL THEN coalesce(json_extract(d.data,'$.expires_at')-300000,0) ELSE 0 END) AS at,
     json_object(
       'name', CASE d.kind WHEN 'media_review' THEN json_extract(d.data,'$.plan.name')
         WHEN 'report_incident' THEN json_extract(d.data,'$.monitor_name')

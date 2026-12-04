@@ -24,6 +24,7 @@ import {planRefusalCall, type WriteOrigin} from './write-records.js';
 import {providerHooks} from './provider-hooks.js';
 import {builtInputs} from './built-requests.js';
 import {refuseViolations} from './violation-set.js';
+import {reviewWindowSeconds} from './review-window.js';
 
 /**
  * One approval for a request longer than one native call allows (the owner's item 4, 2026-09-29): Google Ads
@@ -164,6 +165,7 @@ export class WriteGroups {
     private reviewed: Reviewed,
     private admit?: Admit,
     private planGate?: PlanGate,
+    private renew?: (actor: Actor, reviewId: string) => Promise<void>,
   ) {}
   /** The parts' frozen requests and reviewed state, in order. */
   private reviews(actor: Actor, parts: string[]): {plan: CompiledRequest; state: unknown; expiresAt: number}[] {
@@ -328,7 +330,7 @@ export class WriteGroups {
         {
           parts: count,
           seconds_per_part: seconds,
-          review_window_seconds: 300,
+          review_window_seconds: reviewWindowSeconds(stored[0]?.plan, true),
           // R2.5 M3 round 2, S4-3: a part validated by default (L2-12) spent a request of its own, and its time is part of what each part
           // is given, so the opt-out is named beside fewer records, but only where it would change something (details only).
           shorten_by: [
@@ -669,6 +671,9 @@ export class WriteGroups {
     // part needs. A refusal here sends nothing and claims nothing.
     if (this.admit) {
       assertWritesNotPaused(this.store, actor.tenantId);
+      // A part's write path whose ownership lapsed while the group waited is renewed first (r25-review-window, friction 1 step B); a part that
+      // cannot be renewed is refused by its own admit below.
+      for (const part of group.parts as string[]) await this.renew?.(actor, part);
       // r25-askmode-parity: a part's stale-review refusal (a flag it did not list) names the call that prepares the group again.
       const admitted = (group.parts as string[]).map(part => {
         try {

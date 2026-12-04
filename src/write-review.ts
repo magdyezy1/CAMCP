@@ -44,6 +44,7 @@ import {accountWriteGranted, assertAccountWrite} from './write-access.js';
 import {pausedParentFollowUp, validatePausedParents} from './paused-parents.js';
 import {familyOf, readThroughFamilies} from './reviewed-families.js';
 import {builtInputs, builtMark} from './built-requests.js';
+import {groupRenewer, reviewWindowMs} from './review-window.js';
 import {assertWritesNotPaused} from './owner-operations.js';
 import {planPolicy} from './campaign-inventory.js';
 import {approvalMoney, approvalSummary} from './plan-approval.js';
@@ -665,6 +666,44 @@ export class WriteReviewService {
    * response. With a binding, the login must also stay the one the first read used: the binding reduces credentials to
    * a value (undefined when they are unusable), which the stored login must keep matching.
    */
+  /**
+   * r25-review-window (friction 1, step B; the 16-minute floor of the first cut is gone). Inside the calls of a group's parts, a check refused
+   * RESOURCE_SCOPE_REQUIRED only because this login's observation lapsed is renewed from the account's own list narrowed to that ID
+   * (`MirrorService.renewOwnership`), then runs again, at most four times. An ID the list no longer returns, or one this login never observed,
+   * stays refused. Only reads are renewed here; nothing is sent. Outside a group `run` is called once, as before.
+   */
+  private async renewing<T>(actor: Actor, connectionId: unknown, run: () => T): Promise<T> {
+    const renew = groupRenewer();
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return run();
+      } catch (e) {
+        if (
+          !renew ||
+          attempt >= 4 ||
+          !(e instanceof MirrorError) ||
+          e.code !== 'RESOURCE_SCOPE_REQUIRED' ||
+          !(await renew(e.details as JsonObject, connectionId))
+        )
+          throw e;
+      }
+    }
+  }
+  /** A group part's write path, renewed before the group admits its parts (src/write-groups.ts); nothing is refused here. */
+  async renewAccess(actor: Actor, reviewId: string): Promise<void> {
+    const review = optional(this.store, actor.tenantId, 'write_review', reviewId);
+    if (!review?.plan) return;
+    const plan = review.plan as CompiledRequest;
+    await this.renewFirst(actor, review.connection_id, () => this.access(actor, plan, review.connection_id));
+    for (const read of Array.isArray(review.reads) ? (review.reads as CompiledRequest[]) : [])
+      await this.renewFirst(actor, review.connection_id, () =>
+        new ScopeGuard(this.registry, this.store).authorize(read, this.access(actor, plan, review.connection_id)),
+      );
+  }
+  /** `renewing` for a check whose own refusal is raised afterwards, by the caller's line: a refusal here is left to that line. */
+  private async renewFirst(actor: Actor, connectionId: unknown, run: () => unknown): Promise<void> {
+    await this.renewing(actor, connectionId, run).catch(() => undefined);
+  }
   private guardedReader(
     actor: Actor,
     plan: CompiledRequest,
@@ -684,7 +723,7 @@ export class WriteReviewService {
         }
         return current;
       };
-      const c = access(),
+      const c = await this.renewing(actor, connectionId, access),
         auth = await this.credentials.get(c);
       if (binding) {
         const value = binding.value(auth);
@@ -948,8 +987,11 @@ export class WriteReviewService {
     if (ownState?.claims(plan)) {
       const read = reads[0]!,
         access = () => this.access(actor, plan, connectionId),
-        c = access();
-      new ScopeGuard(this.registry, this.store).authorize(read, c);
+        c = await this.renewing(actor, connectionId, () => {
+          const first = access();
+          new ScopeGuard(this.registry, this.store).authorize(read, first);
+          return first;
+        });
       const auth = await this.credentials.get(c);
       access();
       const result = await this.request(actor, plan, read, c, auth);
@@ -970,16 +1012,22 @@ export class WriteReviewService {
     for (const read of reads) {
       if (!applyExecutionRisk(read).readOnly)
         fail('STATE_READ_UNSAFE', 'The state check must be independently read-only.');
-      const c = this.access(actor, plan, connectionId);
-      new ScopeGuard(this.registry, this.store).authorize(read, c);
+      const c = await this.renewing(actor, connectionId, () => {
+        const first = this.access(actor, plan, connectionId);
+        new ScopeGuard(this.registry, this.store).authorize(read, first);
+        return first;
+      });
       const auth = await this.credentials.get(c);
       this.access(actor, plan, connectionId);
       let result: TransportResult;
       try {
         const load = () =>
           readThroughFamilies(read, async page => {
-            const current = this.access(actor, plan, connectionId);
-            new ScopeGuard(this.registry, this.store).authorize(page, current);
+            const current = await this.renewing(actor, connectionId, () => {
+              const now = this.access(actor, plan, connectionId);
+              new ScopeGuard(this.registry, this.store).authorize(page, now);
+              return now;
+            });
             const response = await this.request(actor, plan, page, current, auth);
             this.access(actor, plan, connectionId);
             return response;
@@ -1139,7 +1187,11 @@ export class WriteReviewService {
     const plan = review.plan as CompiledRequest;
     assertWriteShape(plan);
     rejectedByProvider(review, actor);
-    this.access(actor, plan, review.connection_id);
+    const connection = this.access(actor, plan, review.connection_id);
+    // The part's own state reads need the ownership its execute needs (r25-review-window, friction 1 step B): a part that cannot read its state
+    // refuses the whole group here, before part 1 is sent, instead of stopping the group half applied. Sends nothing.
+    for (const read of Array.isArray(review.reads) ? (review.reads as CompiledRequest[]) : [])
+      new ScopeGuard(this.registry, this.store).authorize(read, connection);
     // The state the part froze, as its own execute reads it first: a part of children under a parent that read PAUSED asks for nothing here
     // that it will not ask for itself (R2.5 field fix r25-field-pausedspend); the part's execute still reads the state again.
     flags = askModeFill(
@@ -1622,7 +1674,8 @@ export class WriteReviewService {
     const fingerprint = sha256(
         stable({tenant: actor.tenantId, user: actor.userId, connection: c.id, plan, ...override}),
       ),
-      expiresAt = Date.now() + 300000;
+      windowMs = reviewWindowMs(plan, origin === 'group_part'),
+      expiresAt = Date.now() + windowMs;
     // WRT-09 (P5's opt-in tier): a deletion on an account whose owner turned the destructive_confirmed tier on.
     const destructive = destructiveRequest(plan, state),
       destructiveTier = destructive && approvalPolicy.require_destructive_confirmation;
@@ -1780,7 +1833,7 @@ export class WriteReviewService {
       fingerprint,
       // True only when execute_requirements lists an acknowledgement (r25-ask-mode-hints; under ask_mode `never` it asks for none).
       confirmation_required: requirements.confirmed === true || acknowledgements.length > 0,
-      expires_in_seconds: 300,
+      expires_in_seconds: windowMs / 1000,
       // A review the provider rejected is returned as before (success and the old fields), and says it cannot be executed
       // (r25-field3-errors, AMCP-03): an agent that reads only the top of the answer is no longer left with a ready review.
       ...(providerCheck?.status === 'provider_rejected' ? {executable: false} : {}),
@@ -1878,6 +1931,7 @@ export class WriteReviewService {
           accepted: executeFields,
         },
       );
+    await this.renewFirst(actor, review.connection_id, () => this.access(actor, plan, review.connection_id));
     this.ownershipNotSent(actor, review, () => this.access(actor, plan, review.connection_id));
     if (input.idempotency_key !== input.review_id)
       fail('IDEMPOTENCY_REQUIRED', 'Use the exact idempotency_key returned by prepare.');
@@ -2223,11 +2277,15 @@ export class WriteReviewService {
       );
     }
     familyOf(plan)?.stateChecks?.(plan, current, false);
+    await this.renewFirst(actor, review.connection_id, () => this.access(actor, plan, review.connection_id));
     const c = this.ownershipNotSent(actor, review, () => this.access(actor, plan, review.connection_id)),
       auth = await this.credentials.get(c);
     this.ownershipNotSent(actor, review, () => this.access(actor, plan, review.connection_id));
-    reviewHooks(plan.gateway)?.ownedReferences?.(plan, current, resource =>
-      this.store.ownsResource(c, normalizeAccount(plan.gateway, plan.accountId!), resource),
+    // A reference a creative update changes (a lead form, top-snap media) is re-proven from the account's list when its observation lapsed inside a group.
+    await this.renewing(actor, review.connection_id, () =>
+      reviewHooks(plan.gateway)?.ownedReferences?.(plan, current, resource =>
+        this.store.ownsResource(c, normalizeAccount(plan.gateway, plan.accountId!), resource),
+      ),
     );
     if (review.expires_at <= Date.now())
       fail(
