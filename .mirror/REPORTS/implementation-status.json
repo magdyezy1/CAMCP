@@ -27,9 +27,9 @@
     "coverage": {
       "guides": 13,
       "reviewed_write_gateways": 15,
-      "modules": 552,
-      "write_path_codes": 541,
-      "documented_codes": 367,
+      "modules": 551,
+      "write_path_codes": 540,
+      "documented_codes": 366,
       "family_codes": 131,
       "listed_codes": 43,
       "missing_gateways": [],
