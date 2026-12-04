@@ -1,0 +1,111 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {assertEnumValues} from '../dist/src/enum-checks.js';
+import {tiktokEnumRules} from '../dist/src/tiktok-enums.js';
+import {assertRefused} from './helpers/assert-refused.mjs';
+import {advertiserWorld} from './helpers/tiktok-advertiser-noise.mjs';
+import {standardCreates} from './helpers/tiktok-standard-creates.mjs';
+
+/**
+ * Package r25-enum-checks (live finding 2026-12-04): a TikTok classic campaign create with an invented objective_type and budget_mode passed
+ * prepare and was refused only by TikTok. An enum field is now checked against the documented list before anything is sent; every broken field
+ * is named in one answer. Owner rule: never refuse what the platform accepts, so a field with no list is never checked and an advisory list
+ * only warns.
+ */
+const world = () => advertiserWorld({rotating: false});
+
+test('the live case: an invented objective and budget mode are refused together, before anything is sent', async () => {
+  const f = standardCreates(world(), {tenant: 'enum-live'});
+  try {
+    const refused = await f.prepare('campaign', p => ({
+      ...p,
+      objective_type: 'NOT_AN_OBJECTIVE',
+      budget_mode: 'BUDGET_MODE_SOMETIMES',
+    }));
+    assertRefused(refused, 'INVALID_ENUM_VALUE', {writes: () => f.sent.length});
+    const d = refused.error.details;
+    assert.equal(d.violations_count, 2);
+    assert.deepEqual(d.violations.map(v => v.field).sort(), ['budget_mode', 'objective_type']);
+    const budget = d.violations.find(v => v.field === 'budget_mode');
+    assert.match(budget.message, /BUDGET_MODE_SOMETIMES/);
+    assert.ok(budget.allowed.includes('BUDGET_MODE_DAY'), 'the entry names the allowed values');
+    assert.equal(budget.value, 'BUDGET_MODE_SOMETIMES');
+  } finally {
+    f.close();
+  }
+});
+
+test('one bad field is refused with its own field, value and allowed values', async () => {
+  const f = standardCreates(world(), {tenant: 'enum-one'});
+  try {
+    const refused = await f.prepare('adgroup', p => ({...p, budget_mode: 'DAILY'}));
+    assertRefused(refused, 'INVALID_ENUM_VALUE', {writes: () => f.sent.length});
+    assert.equal(refused.error.details.field, 'budget_mode');
+    assert.equal(refused.error.details.value, 'DAILY');
+    assert.ok(refused.error.details.allowed.includes('BUDGET_MODE_TOTAL'));
+  } finally {
+    f.close();
+  }
+});
+
+test('every documented value prepares, and so does a campaign with no enum field the table lists', async () => {
+  const f = standardCreates(world(), {tenant: 'enum-valid'});
+  try {
+    for (const mode of tiktokEnumRules.find(r => r.field === 'budget_mode').values) {
+      // Another rule (a spend rule on a budget) may still speak; the enum check must not.
+      const ok = await f.prepare('campaign', p => ({...p, budget_mode: mode, ...(mode === 'BUDGET_MODE_INFINITE' ? {} : {budget: 50})}));
+      assert.notEqual(ok.error?.code, 'INVALID_ENUM_VALUE', mode);
+    }
+    assert.equal((await f.prepare('campaign')).success, true, 'the plain valid create prepares');
+    // A field TikTok documents without a list AMCP holds is never checked.
+    const free = await f.prepare('campaign', p => ({...p, special_industries: ['ANY_FUTURE_CATEGORY'], po_number: 'x'}));
+    assert.equal(free.success, true, JSON.stringify(free.error));
+    assert.equal(f.sent.length, 0, 'prepare sends nothing');
+  } finally {
+    f.close();
+  }
+});
+
+test('an advisory list warns in the review and refuses nothing', async () => {
+  const f = standardCreates(world(), {tenant: 'enum-advisory'});
+  try {
+    const prepared = await f.prepare('campaign', p => ({...p, campaign_product_source: 'A_FUTURE_SOURCE'}));
+    assert.equal(prepared.success, true, JSON.stringify(prepared.error));
+    const warnings = prepared.data.request.warnings.join(' ');
+    assert.match(warnings, /campaign_product_source "A_FUTURE_SOURCE" is not in the documented values/);
+    assert.match(warnings, /the provider decides/);
+  } finally {
+    f.close();
+  }
+});
+
+const plan = body => ({method: 'POST', path: '/p', body, warnings: []});
+const rule = (values, authority = 'authoritative') => ({
+  method: 'POST',
+  paths: ['/p'],
+  field: 'kind',
+  values,
+  authority,
+  source: 'the vendor document (test)',
+});
+
+test('an empty list is no check, a long list is cut and names where the full list is, an array is checked value by value', () => {
+  assert.doesNotThrow(() => assertEnumValues(plan({kind: 'ANYTHING'}), [rule([])]));
+  const many = Array.from({length: 15}, (_, i) => 'V' + i);
+  assert.throws(
+    () => assertEnumValues(plan({kind: 'X'}), [rule(many)]),
+    e =>
+      assertRefused(e, 'INVALID_ENUM_VALUE') &&
+      e.details.allowed.length === 12 &&
+      e.details.allowed_count === 15 &&
+      /15 values; the full list is in the vendor document \(test\)/.test(e.message),
+  );
+  assert.doesNotThrow(() => assertEnumValues(plan({kind: ['V1', 'V2']}), [rule(many)]));
+  assert.throws(
+    () => assertEnumValues(plan({kind: ['V1', 'NOPE']}), [rule(many)]),
+    e => assertRefused(e, 'INVALID_ENUM_VALUE') && e.details.value === 'NOPE',
+  );
+  // A value that is no string is another rule's business, a route the rule does not name is not checked.
+  assert.doesNotThrow(() => assertEnumValues(plan({kind: 7}), [rule(many)]));
+  assert.doesNotThrow(() => assertEnumValues({...plan({kind: 'X'}), path: '/other'}, [rule(many)]));
+});
