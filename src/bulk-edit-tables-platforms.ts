@@ -14,7 +14,8 @@ import type {JsonObject} from './types.js';
  */
 const rowsAt = (data: unknown, key: string, inner?: string): JsonObject[] => {
   const list = obj(data) ? data[key] : undefined;
-  if (!Array.isArray(list)) throw new MirrorError('INCOMPLETE_STATE', 'The provider did not answer with its list of ' + key + '.', {}, 502);
+  if (!Array.isArray(list))
+    throw new MirrorError('INCOMPLETE_STATE', 'The provider did not answer with its list of ' + key + '.', {}, 502);
   return list.map(x => (inner && obj(x) ? x[inner] : x)).filter(obj);
 };
 const single = (data: unknown, wrapper?: string): JsonObject[] => {
@@ -40,7 +41,10 @@ const googleLevel = (
     per: 25,
     readSize: 100,
     fields: {
-      status: {check: choice(['ENABLED', 'PAUSED'], {ACTIVE: 'ENABLED', ENABLE: 'ENABLED'}), current: row => row.status},
+      status: {
+        check: choice(['ENABLED', 'PAUSED'], {ACTIVE: 'ENABLED', ENABLE: 'ENABLED'}),
+        current: row => row.status,
+      },
       ...(named ? {name: field('name', text('The name', 255))} : {}),
     },
     read: (account, ids) => ({
@@ -68,18 +72,44 @@ const googleLevel = (
     part: (account, ids, f, value) => ({
       action: mutate,
       account_id: account,
-      payload: {operations: ids.map(id => ({update: {resource_name: resource(account, id), [f]: value}, update_mask: f}))},
+      payload: {
+        operations: ids.map(id => ({update: {resource_name: resource(account, id), [f]: value}, update_mask: f})),
+      },
     }),
   };
 };
 export const googleBulk: BulkTable = Object.freeze({
-  campaign: googleLevel('campaign', 'campaign', 'campaign', 'campaigns', 'google_ads_v23_campaign_mutate_campaigns', true),
-  ad_group: googleLevel('ad group', 'ad_group', 'adGroup', 'adGroups', 'google_ads_v23_ad_group_mutate_ad_groups', true),
-  ad_group_ad: googleLevel('ad', 'ad_group_ad', 'adGroupAd', 'adGroupAds', 'google_ads_v23_ad_group_ad_mutate_ad_group_ads', false),
+  campaign: googleLevel(
+    'campaign',
+    'campaign',
+    'campaign',
+    'campaigns',
+    'google_ads_v23_campaign_mutate_campaigns',
+    true,
+  ),
+  ad_group: googleLevel(
+    'ad group',
+    'ad_group',
+    'adGroup',
+    'adGroups',
+    'google_ads_v23_ad_group_mutate_ad_groups',
+    true,
+  ),
+  ad_group_ad: googleLevel(
+    'ad',
+    'ad_group_ad',
+    'adGroupAd',
+    'adGroupAds',
+    'google_ads_v23_ad_group_ad_mutate_ad_group_ads',
+    false,
+  ),
 });
 
 // ---- Microsoft Advertising: UpdateCampaigns / UpdateAdGroups take up to 25 native records (a record with only Id and the changed field).
-const microsoftStatus: BulkField = {check: choice(['Active', 'Paused'], {ACTIVE: 'Active', PAUSED: 'Paused'}), current: row => row.Status};
+const microsoftStatus: BulkField = {
+  check: choice(['Active', 'Paused'], {ACTIVE: 'Active', PAUSED: 'Paused'}),
+  current: row => row.Status,
+};
 // The records' keys are the provider's (`Status`, `Name`, `Id`); a call's field names are lower case.
 const microsoftCampaigns: BulkLevel = {
   label: 'campaign',
@@ -109,7 +139,8 @@ const scanBudget = 40;
 type Kind = 'AdGroups' | 'Ads' | 'Keywords';
 const microsoftBelow = (label: string, kind: Kind): BulkLevel => {
   const rowKey = kind,
-    listAction = kind === 'AdGroups' ? 'GetAdGroupsByCampaignId' : kind === 'Ads' ? 'GetAdsByAdGroupId' : 'GetKeywordsByAdGroupId';
+    listAction =
+      kind === 'AdGroups' ? 'GetAdGroupsByCampaignId' : kind === 'Ads' ? 'GetAdsByAdGroupId' : 'GetKeywordsByAdGroupId';
   const level: BulkLevel = {
     label,
     per: 25,
@@ -134,14 +165,26 @@ const microsoftBelow = (label: string, kind: Kind): BulkLevel => {
         list = async (action: string, payload: JsonObject, campaign?: string) => {
           if (reads >= scanBudget) return undefined;
           reads++;
-          const answer = await read({action, account_id: account, payload, ...(campaign ? {campaign_id: campaign} : {})});
-          if (answer.status !== 200) throw new MirrorError('STATE_READ_FAILED', 'Microsoft answered HTTP ' + answer.status + ' to ' + action + '.');
+          const answer = await read({
+            action,
+            account_id: account,
+            payload,
+            ...(campaign ? {campaign_id: campaign} : {}),
+          });
+          if (answer.status !== 200)
+            throw new MirrorError(
+              'STATE_READ_FAILED',
+              'Microsoft answered HTTP ' + answer.status + ' to ' + action + '.',
+            );
           return answer.data;
         };
       const campaigns =
         kind === 'AdGroups' && parent
           ? [parent]
-          : rowsAt(await list('GetCampaignsByAccountId', {AccountId: account, CampaignType: 'Search'}), 'Campaigns').map(r => String(r.Id));
+          : rowsAt(
+              await list('GetCampaignsByAccountId', {AccountId: account, CampaignType: 'Search'}),
+              'Campaigns',
+            ).map(r => String(r.Id));
       for (const campaign of campaigns ?? []) {
         if (!wanted.size) break;
         const groupsData = await list('GetAdGroupsByCampaignId', {CampaignId: campaign}, campaign);
@@ -179,7 +222,9 @@ const microsoftBelow = (label: string, kind: Kind): BulkLevel => {
           unsupported: (row: JsonObject) =>
             row.Type === 'ResponsiveSearch'
               ? undefined
-              : 'is a ' + String(row.Type ?? 'unknown type') + ' ad, and AMCP has not qualified the update of that type yet (not a Microsoft limit).',
+              : 'is a ' +
+                String(row.Type ?? 'unknown type') +
+                ' ad, and AMCP has not qualified the update of that type yet (not a Microsoft limit).',
         }
       : {}),
     part: (account, ids, f, value, parent, rows) => {
@@ -223,13 +268,20 @@ const xLevel = (label: string, kind: 'campaigns' | 'line_items'): BulkLevel => {
       status: {check: choice(['ACTIVE', 'PAUSED']), current: row => row.entity_status},
       name: field('name', text('The name', 255)),
     },
-    read: (account, ids) => ({action: 'x_accounts_account_id_' + kind + '_' + idKey + '_get', account_id: account, [idKey]: ids[0]}),
+    read: (account, ids) => ({
+      action: 'x_accounts_account_id_' + kind + '_' + idKey + '_get',
+      account_id: account,
+      [idKey]: ids[0],
+    }),
     rows: data => single(data, 'data'),
     idOf: row => String(row.id),
     part: (account, ids, f, value) => ({
       action: 'x_batch_accounts_account_id_' + kind + '_post',
       account_id: account,
-      payload: ids.map(id => ({operation_type: 'Update', params: {[idKey]: id, [f === 'status' ? 'entity_status' : 'name']: value}})),
+      payload: ids.map(id => ({
+        operation_type: 'Update',
+        params: {[idKey]: id, [f === 'status' ? 'entity_status' : 'name']: value},
+      })),
     }),
   };
 };
@@ -308,10 +360,14 @@ export const criteoBulk: BulkTable = Object.freeze({
           const v = typeof value === 'string' ? value.toLowerCase() : '';
           if (v === 'enable' || v === 'enabled') return 'active';
           if (!['active', 'paused'].includes(v))
-            throw new MirrorError('INVALID_ARGUMENT', 'The status is active or paused; Criteo sets every other status itself.', {
-              field: 'payload.value',
-              allowed: ['active', 'paused'],
-            });
+            throw new MirrorError(
+              'INVALID_ARGUMENT',
+              'The status is active or paused; Criteo sets every other status itself.',
+              {
+                field: 'payload.value',
+                allowed: ['active', 'paused'],
+              },
+            );
           return v;
         },
         // A running line item (scheduled, budget hit, ended) reads as active: it is not restated as paused-to-active by a no-op.
@@ -452,8 +508,8 @@ const dvLevel = (label: string, plural: string, idKey: string): BulkLevel => ({
     name: field('displayName', text('The name', 240)),
   },
   read: (account, ids) => ({
+    // The account is the advertiser: DV360 takes it as the path parameter, not as account_id.
     action: 'DV360_ADVERTISERS_' + plural + '_GET',
-    account_id: account,
     params: {advertiserId: account, [idKey]: ids[0]},
   }),
   rows: data => single(data),
@@ -462,7 +518,6 @@ const dvLevel = (label: string, plural: string, idKey: string): BulkLevel => ({
     const wire = f === 'status' ? 'entityStatus' : 'displayName';
     return {
       action: 'DV360_ADVERTISERS_' + plural + '_PATCH',
-      account_id: account,
       params: {advertiserId: account, [idKey]: ids[0], updateMask: wire},
       body: {[wire]: value},
     };

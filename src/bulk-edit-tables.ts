@@ -14,11 +14,13 @@ export const obj = (v: unknown): v is JsonObject => !!v && typeof v === 'object'
 const refuse = (message: string, extra: JsonObject = {}): never => {
   throw new MirrorError('INVALID_ARGUMENT', message, {field: 'payload.value', ...extra});
 };
-export const text = (label: string, max: number): BulkField['check'] => value => {
-  if (typeof value !== 'string' || !value.trim() || [...value].length > max)
-    refuse(label + ' is a nonempty text of at most ' + max + ' characters.');
-  return value;
-};
+export const text =
+  (label: string, max: number): BulkField['check'] =>
+  value => {
+    if (typeof value !== 'string' || !value.trim() || [...value].length > max)
+      refuse(label + ' is a nonempty text of at most ' + max + ' characters.');
+    return value;
+  };
 export const choice =
   (allowed: string[], aliases: Record<string, string> = {}): BulkField['check'] =>
   value => {
@@ -35,7 +37,8 @@ export const choice =
 
 // ---- Meta: a POST to the node, one request an entity.
 const metaLevel = (label: string, kind: 'campaign' | 'adset' | 'ad'): BulkLevel => {
-  const idKey = kind + '_id';
+  // The catalog names an ad set's path parameter ad_set_id (meta_adset_update: /{ad_set_id}).
+  const idKey = kind === 'adset' ? 'ad_set_id' : kind + '_id';
   return {
     label,
     per: 1,
@@ -132,13 +135,18 @@ const tiktokSmartAd: BulkLevel = {
       row => configuration(row).utm_params,
     ),
     // The pixel keeps its rules: a website ad's pixel is its ad group's, and each part's review refuses an ad it cannot be set on, with the reason.
-    tracking_pixel_id: smartAdConfiguration(
-      text('tracking_pixel_id', 32),
-      row => (obj(configuration(row).tracking_info) ? (configuration(row).tracking_info as JsonObject).tracking_pixel_id : undefined),
+    tracking_pixel_id: smartAdConfiguration(text('tracking_pixel_id', 32), row =>
+      obj(configuration(row).tracking_info)
+        ? (configuration(row).tracking_info as JsonObject).tracking_pixel_id
+        : undefined,
     ),
     landing_page_url_list: {
       check: value => {
-        if (!Array.isArray(value) || !value.length || !value.every(u => obj(u) && typeof u.landing_page_url === 'string'))
+        if (
+          !Array.isArray(value) ||
+          !value.length ||
+          !value.every(u => obj(u) && typeof u.landing_page_url === 'string')
+        )
           refuse('landing_page_url_list is a list of {landing_page_url} objects.');
         return value;
       },

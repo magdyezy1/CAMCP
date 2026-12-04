@@ -923,7 +923,12 @@ export class MirrorService {
         throw new MirrorError(
           'WRITE_REVIEW_REQUIRED',
           'bulk_set builds one reviewed group from the entities it reads, so it is called with amcp_write prepare and never as a native action. Nothing was read or sent.',
-          {next_call: {...reviewInspection(tool, sent), arguments: {...(reviewInspection(tool, sent).arguments as JsonObject), action: 'prepare'}}},
+          {
+            next_call: {
+              ...reviewInspection(tool, sent),
+              arguments: {...(reviewInspection(tool, sent).arguments as JsonObject), action: 'prepare'},
+            },
+          },
         );
       if (providerHooks(tool)?.writes?.build?.claims({gateway: tool, arguments: {action: sent.action}})) {
         const inspect = reviewInspection(tool, sent);
@@ -1346,9 +1351,13 @@ export class MirrorService {
   private async bulkBuild(input: JsonObject, actor: Actor, groups: WriteGroups): Promise<unknown> {
     const table = typeof input.gateway === 'string' ? bulkTables[input.gateway] : undefined;
     if (!table)
-      throw new MirrorError('INVALID_ARGUMENT', 'bulk_set is not available for this provider yet. Nothing was read or sent.', {
-        field: 'arguments.action',
-      });
+      throw new MirrorError(
+        'INVALID_ARGUMENT',
+        'bulk_set is not available for this provider yet. Nothing was read or sent.',
+        {
+          field: 'arguments.action',
+        },
+      );
     const call = parseBulkSet(input, table);
     if (input.action === 'inspect') return inspectBulkSet(call, table);
     // A delegated gateway (Reddit) takes {operation, arguments}, as a review compiles it (src/write-review.ts).
@@ -1378,8 +1387,12 @@ export class MirrorService {
         success: true,
         executed: false,
         no_change: true,
-        build: {...digest, summary: 'Every entity already holds this value, so nothing was prepared and nothing was sent.'},
-        meaning: 'The entities already hold the value: there is no review to approve, and preparing it again changes nothing.',
+        build: {
+          ...digest,
+          summary: 'Every entity already holds this value, so nothing was prepared and nothing was sent.',
+        },
+        meaning:
+          'The entities already hold the value: there is no review to approve, and preparing it again changes nothing.',
         skipped,
       };
     return groups.prepare(input, actor, this.origin(input), group);

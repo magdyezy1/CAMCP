@@ -129,7 +129,11 @@ export function parseBulkSet(input: JsonObject, table: BulkTable): BulkCall {
       'payload.parent_id',
     );
   const ids = payload.ids;
-  if (!Array.isArray(ids) || !ids.length || !ids.every(i => typeof i === 'string' && /^[A-Za-z0-9_.:~-]{1,64}$/.test(i)))
+  if (
+    !Array.isArray(ids) ||
+    !ids.length ||
+    !ids.every(i => typeof i === 'string' && /^[A-Za-z0-9_.:~-]{1,64}$/.test(i))
+  )
     bad('payload.ids lists the IDs of the ' + level.label + 's to change, as text.', 'payload.ids');
   const list = ids as string[];
   if (new Set(list).size !== list.length) bad('An ID is named twice.', 'payload.ids');
@@ -159,7 +163,11 @@ export function parseBulkSet(input: JsonObject, table: BulkTable): BulkCall {
   if (typeof account !== 'string' && typeof account !== 'number')
     bad('account_id names the account the entities belong to.', 'arguments.account_id');
   const connectionId = input.connection_id ?? args.connection_id;
-  if (input.connection_id !== undefined && args.connection_id !== undefined && input.connection_id !== args.connection_id)
+  if (
+    input.connection_id !== undefined &&
+    args.connection_id !== undefined &&
+    input.connection_id !== args.connection_id
+  )
     bad('Connection IDs must agree.', 'connection_id');
   if (connectionId !== undefined && typeof connectionId !== 'string') bad('connection_id is text.', 'connection_id');
   if (input.provider_check !== undefined && typeof input.provider_check !== 'boolean')
@@ -203,7 +211,13 @@ export function inspectBulkSet(call: BulkCall, table: BulkTable): JsonObject {
 export const bulkShellArguments = (call: BulkCall, table: BulkTable): JsonObject => {
   const level = table[call.level]!;
   // The parent is not known until the entities are read; the shell only stands for the write the review's access checks look at.
-  return (level.shell ?? level.part)(call.account, [call.ids[0]!], call.field, call.value, call.parent ?? level.placeholder ?? '1');
+  return (level.shell ?? level.part)(
+    call.account,
+    [call.ids[0]!],
+    call.field,
+    call.value,
+    call.parent ?? level.placeholder ?? '1',
+  );
 };
 
 const same = (a: unknown, b: unknown) => a !== undefined && stable(a) === stable(b);
@@ -232,7 +246,8 @@ export async function expandBulkSet(
     };
   if (level.locate) {
     try {
-      for (const [id, at] of await level.locate({account: call.account, ids: call.ids, parent: call.parent}, read)) rows.set(id, at);
+      for (const [id, at] of await level.locate({account: call.account, ids: call.ids, parent: call.parent}, read))
+        rows.set(id, at);
     } catch (e) {
       if (!(e instanceof MirrorError)) throw e;
       unread(call.ids, e);
@@ -242,7 +257,8 @@ export async function expandBulkSet(
       const chunk = call.ids.slice(i, i + level.readSize);
       try {
         const answer = await read(level.read(call.account, chunk, call.parent));
-        if (answer.status !== 200) throw new MirrorError('STATE_READ_FAILED', 'The read answered HTTP ' + answer.status + '.');
+        if (answer.status !== 200)
+          throw new MirrorError('STATE_READ_FAILED', 'The read answered HTTP ' + answer.status + '.');
         for (const row of level.rows(answer.data)) rows.set(level.idOf(row), {row, parent: level.parentOf?.(row)});
       } catch (e) {
         if (!(e instanceof MirrorError)) throw e;
@@ -260,7 +276,11 @@ export async function expandBulkSet(
             ' ' +
             id +
             (call.parent
-              ? ' was not found under ' + level.parent + ' ' + call.parent + ' (parent_conflict, or not in this account).'
+              ? ' was not found under ' +
+                level.parent +
+                ' ' +
+                call.parent +
+                ' (parent_conflict, or not in this account).'
               : ' is not among this account’s entities the login can read.'),
           kind: 'fixable',
           extra: {id, ...(call.parent ? {code: 'parent_conflict', expected: call.parent} : {})},
@@ -274,20 +294,38 @@ export async function expandBulkSet(
         extra: {
           id,
           code: 'not_qualified',
-          alternative: {kind: 'not_qualified', text: 'AMCP does not qualify the update of this kind of ' + level.label + ' yet.'},
+          alternative: {
+            kind: 'not_qualified',
+            text: 'AMCP does not qualify the update of this kind of ' + level.label + ' yet.',
+          },
         },
       });
     else if (level.parent && at.parent === undefined)
       found.push({
         field: 'payload.ids',
-        message: level.label + ' ' + id + ' did not name its ' + level.parent + ' in the read, so it cannot be changed here.',
+        message:
+          level.label + ' ' + id + ' did not name its ' + level.parent + ' in the read, so it cannot be changed here.',
         kind: 'fixable',
         extra: {id, code: 'parent_unknown'},
       });
-    else if (call.parent && at.parent !== undefined && !(level.sameParent ?? ((a, b) => a === b))(call.parent, at.parent))
+    else if (
+      call.parent &&
+      at.parent !== undefined &&
+      !(level.sameParent ?? ((a, b) => a === b))(call.parent, at.parent)
+    )
       found.push({
         field: 'payload.parent_id',
-        message: level.label + ' ' + id + ' is under ' + level.parent + ' ' + at.parent + ', not ' + call.parent + ' (parent_conflict).',
+        message:
+          level.label +
+          ' ' +
+          id +
+          ' is under ' +
+          level.parent +
+          ' ' +
+          at.parent +
+          ', not ' +
+          call.parent +
+          ' (parent_conflict).',
         kind: 'fixable',
         extra: {id, code: 'parent_conflict', expected: call.parent, found: at.parent},
       });
@@ -309,7 +347,8 @@ export async function expandBulkSet(
     entities: call.ids.length,
     changing,
     skipped,
-    full_reads: 'Each part is an ordinary review: prepare it with evidence:"full", or read it with amcp_write status, for its full state reads.',
+    full_reads:
+      'Each part is an ordinary review: prepare it with evidence:"full", or read it with amcp_write status, for its full state reads.',
   };
   if (!changing) return {skipped, digest};
   // One part for each parent, then chunks of what the provider's request takes: the ids of two parents are never one request.
