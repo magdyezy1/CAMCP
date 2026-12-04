@@ -1803,9 +1803,15 @@ export class WriteReviewService {
       requirements.reasons = [...requirements.reasons, {effect: 'found_automatically', reason: found.message}];
     // A claimed name that could not be checked is said so, and asks for no flag: the provider decides (r25-name-uniqueness).
     if (nameCheck?.status === 'unknown')
-      requirements.reasons = [...requirements.reasons, {effect: 'name_not_checked', reason: nameUnknownReason(nameCheck)}];
+      requirements.reasons = [
+        ...requirements.reasons,
+        {effect: 'name_not_checked', reason: nameUnknownReason(nameCheck)},
+      ];
     if (nameCheck?.status === 'warning')
-      requirements.reasons = [...requirements.reasons, {effect: 'name_may_clash', reason: nameWarningReason(nameCheck)}];
+      requirements.reasons = [
+        ...requirements.reasons,
+        {effect: 'name_may_clash', reason: nameWarningReason(nameCheck)},
+      ];
     // R2.5 M3, L2-12 (the lead's decision on Q2, 2026-11-17): the provider's validate-only check also runs when the call says nothing
     // about it, the deployment's policy turns the default on and the provider declares it (Google Ads), and not when the call sends
     // `provider_check: false`. This module names no provider: the declaration is the provider's (`validation.byDefault`).

@@ -454,6 +454,8 @@ function stepReview(review: JsonObject, level: number): JsonObject {
       'execute_requirements',
       'state_hash',
       'duplicate_warning',
+      // r25-name-uniqueness: free, unknown or warning, as the review said it (its reason is in execute_requirements).
+      'name_check',
       'approval',
       // What the request and the before state hide, by path: an approver is told that a value was hidden and where (P2A-02, Ruling 16).
       'redacted',
@@ -690,6 +692,8 @@ export function reviewView(review: JsonObject, runId: string, stepId: string): J
       'reused',
       // An identical create completed in the last ten minutes (R2.5 M2, L5-06): the agent shows it before a second object is made.
       'duplicate_warning',
+      // r25-name-uniqueness: free, unknown or warning (its reason is in execute_requirements).
+      'name_check',
     ]),
     // What the provider's check at prepare came to (r25-field3-errors, AMCP-03): its status, and the rows and paths of a rejection, without
     // the provider's whole answer (the full review holds it, when it is small enough).

@@ -46,7 +46,8 @@ const shownKind: Record<Resource, string> = {
 };
 const underCampaign = (r: Resource) => r === 'ad_group' || r === 'asset_group';
 const searchLimit = 100;
-const gaqlText = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 255 && !/['\\\n\r]/.test(v);
+const gaqlText = (v: unknown): v is string =>
+  typeof v === 'string' && v.length > 0 && v.length <= 255 && !/['\\\n\r]/.test(v);
 const campaignName = /^customers\/\d+\/campaigns\/\d+$/;
 const camel = (s: string) => s.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase());
 const text = (row: JsonObject, field: string) => {
@@ -86,7 +87,10 @@ function claimsOf(plan: CompiledRequest): Claim[] | undefined {
       const name = frozen(create, 'name'),
         parent = frozen(create, 'campaign');
       if (resource === 'campaign_budget' && frozen(create, 'explicitly_shared') === false) return [];
-      if (underCampaign(resource)) return typeof parent === 'string' && campaignName.test(parent) ? [{resource, name: name as string, parent}] : [];
+      if (underCampaign(resource))
+        return typeof parent === 'string' && campaignName.test(parent)
+          ? [{resource, name: name as string, parent}]
+          : [];
       return [{resource, name: name as string}];
     }
     const mask = String(object(op).updateMask ?? object(op).update_mask ?? ''),
@@ -116,11 +120,27 @@ export function googleNameLookup(plan: CompiledRequest, read: StateReadBuilder):
             {
               query:
                 'SELECT ' +
-                [resource + '.resource_name', resource + '.name', resource + '.status', ...(parentCol ? [resource + '.' + parentCol] : [])].join(', ') +
-                ' FROM ' + resource +
-                ' WHERE ' + resource + '.name IN (' + list(names) + ') AND ' + resource + '.status ' + livePart(resource) +
-                (bound ? ' AND ' + resource + '.campaign IN (' + list([...new Set(mine.map(c => c.parent!))]) + ')' : '') +
-                ' LIMIT ' + searchLimit,
+                [
+                  resource + '.resource_name',
+                  resource + '.name',
+                  resource + '.status',
+                  ...(parentCol ? [resource + '.' + parentCol] : []),
+                ].join(', ') +
+                ' FROM ' +
+                resource +
+                ' WHERE ' +
+                resource +
+                '.name IN (' +
+                list(names) +
+                ') AND ' +
+                resource +
+                '.status ' +
+                livePart(resource) +
+                (bound
+                  ? ' AND ' + resource + '.campaign IN (' + list([...new Set(mine.map(c => c.parent!))]) + ')'
+                  : '') +
+                ' LIMIT ' +
+                searchLimit,
             },
             'POST',
           ),
@@ -134,8 +154,18 @@ export function googleNameLookup(plan: CompiledRequest, read: StateReadBuilder):
             {},
             {
               query:
-                'SELECT ' + resource + '.resource_name, ' + resource + '.campaign FROM ' + resource +
-                ' WHERE ' + resource + '.resource_name IN (' + list(selves) + ') LIMIT ' + searchLimit,
+                'SELECT ' +
+                resource +
+                '.resource_name, ' +
+                resource +
+                '.campaign FROM ' +
+                resource +
+                ' WHERE ' +
+                resource +
+                '.resource_name IN (' +
+                list(selves) +
+                ') LIMIT ' +
+                searchLimit,
             },
             'POST',
           ),
@@ -160,7 +190,9 @@ export function googleNameLookup(plan: CompiledRequest, read: StateReadBuilder):
       for (const claim of claims) {
         const parentCol = underCampaign(claim.resource),
           selfRow = claim.self
-            ? rowsOf(answer(claim.resource, 'selves'), claim.resource).find(r => text(r, 'resource_name') === claim.self)
+            ? rowsOf(answer(claim.resource, 'selves'), claim.resource).find(
+                r => text(r, 'resource_name') === claim.self,
+              )
             : undefined,
           parent = claim.parent ?? (selfRow ? text(selfRow, 'campaign') : undefined);
         // A rename whose own parent could not be read cannot be judged: nothing is called taken, and the answer is not whole.

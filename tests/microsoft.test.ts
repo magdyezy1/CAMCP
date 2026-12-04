@@ -292,11 +292,12 @@ test('Microsoft paginated discovery binds each advertiser to its own parent cust
   }
 });
 
-test('Microsoft reviewed hierarchy creates campaign → ad group → RSA → keyword with no list calls', async () => {
+test('Microsoft reviewed hierarchy creates campaign → ad group → RSA → keyword with no list calls but the name checks of the campaign and the ad group', async () => {
   const store = new Store(':memory:', key);
   store.putConnection(admin, connection, {accessToken: 'synthetic', developerToken: 'synthetic-developer'});
   let writes = 0,
-    reads = 0;
+    reads = 0,
+    nameReads = 0;
   const sent: JsonObject[] = [],
     service = new MirrorService(
       new Registry(),
@@ -316,6 +317,16 @@ test('Microsoft reviewed hierarchy creates campaign → ad group → RSA → key
         if (path.endsWith('/AdGroups/QueryByIds')) {
           assert.equal(body.CampaignId, '100');
           return reply({AdGroups: [{Id: '200', Name: 'Ad group', Status: 'Paused'}]});
+        }
+        // r25-name-uniqueness: a campaign or ad group create reads the names Microsoft keeps unique, at prepare and again at execute; the account
+        // and the campaign have none of that name yet (the lists the test answered before the creates).
+        if (path.endsWith('/Campaigns/QueryByAccountId')) {
+          nameReads++;
+          return reply({Campaigns: []});
+        }
+        if (path.endsWith('/AdGroups/QueryByCampaignId')) {
+          nameReads++;
+          return reply({AdGroups: []});
         }
         writes++;
         sent.push(body);
@@ -397,6 +408,8 @@ test('Microsoft reviewed hierarchy creates campaign → ad group → RSA → key
       '100',
     );
     assert.equal(writes, 4);
+    // The campaign create and the ad group create each read their names at prepare and at execute; an ad or keyword create reads no list.
+    assert.equal(nameReads, 4);
     assert.equal(sent[0]!.Campaigns[0].DailyBudget, 50);
     assert.equal(sent[2]!.CampaignId, undefined);
     assert.equal(store.verifyAudit(), true);

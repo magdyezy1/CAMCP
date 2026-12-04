@@ -154,11 +154,16 @@ test('Google: a campaign rename is never its own holder, and another campaign of
   const rename = {update: {resourceName: 'customers/123/campaigns/9', name: 'Spring'}, updateMask: 'name'},
     lookup = googleNameLookup(googlePlan('campaigns', [rename]), read);
   assert.deepEqual(lookup.held([results(campaignRow(9, 'Spring'))]).holders, []);
-  assert.equal(lookup.held([results(campaignRow(9, 'Spring'), campaignRow(10, 'Spring', 'ENABLED'))]).holders.length, 1);
+  assert.equal(
+    lookup.held([results(campaignRow(9, 'Spring'), campaignRow(10, 'Spring', 'ENABLED'))]).holders.length,
+    1,
+  );
   // An update that does not set the name claims none.
   assert.equal(
     googleNameLookup(
-      googlePlan('campaigns', [{update: {resourceName: 'customers/123/campaigns/9', status: 'PAUSED'}, updateMask: 'status'}]),
+      googlePlan('campaigns', [
+        {update: {resourceName: 'customers/123/campaigns/9', status: 'PAUSED'}, updateMask: 'status'},
+      ]),
       read,
     ),
     undefined,
@@ -172,7 +177,9 @@ test('Google: an ad group rename reads the ad group’s own campaign first and c
   assert.match(lookup.reads[1].body.query, /ad_group\.resource_name IN \('customers\/123\/adGroups\/5'\)/);
   const adGroup = (id, campaign) =>
     row('adGroup', {resourceName: 'customers/123/adGroups/' + id, name: 'Group', status: 'PAUSED', campaign});
-  const selves = results(row('adGroup', {resourceName: 'customers/123/adGroups/5', campaign: 'customers/123/campaigns/7'}));
+  const selves = results(
+    row('adGroup', {resourceName: 'customers/123/adGroups/5', campaign: 'customers/123/campaigns/7'}),
+  );
   const names = results(
     adGroup(5, 'customers/123/campaigns/7'),
     adGroup(6, 'customers/123/campaigns/8'),
@@ -187,7 +194,10 @@ test('Google: an ad group rename reads the ad group’s own campaign first and c
 });
 
 test('Google: an unshared budget is no claim, a shared one is, and a name that cannot go into a query is left to Google', () => {
-  assert.equal(googleNameLookup(googlePlan('campaignBudgets', [{create: {name: 'B', explicitlyShared: false}}]), read), undefined);
+  assert.equal(
+    googleNameLookup(googlePlan('campaignBudgets', [{create: {name: 'B', explicitlyShared: false}}]), read),
+    undefined,
+  );
   const shared = googleNameLookup(googlePlan('campaignBudgets', [{create: {name: 'B'}}]), read);
   assert.match(shared.reads[0].body.query, /campaign_budget\.name IN \('B'\)/);
   assert.equal(googleNameLookup(googlePlan('campaigns', [{create: {name: "O'Brien"}}]), read), undefined);
@@ -208,7 +218,9 @@ const microsoftPlan = (action, body) => ({
 const campaigns = (...rows) => ({data: {Campaigns: rows}});
 
 test('Microsoft: a campaign create is compared case-insensitively with the account’s active and paused campaigns', () => {
-  const lookup = microsoftNameLookup(microsoftPlan('AddCampaigns', {Campaigns: [{Name: 'Brand Search', Status: 'Paused'}]}));
+  const lookup = microsoftNameLookup(
+    microsoftPlan('AddCampaigns', {Campaigns: [{Name: 'Brand Search', Status: 'Paused'}]}),
+  );
   assert.equal(lookup.reads[0].action, 'GetCampaignsByAccountId');
   const {holders, whole} = lookup.held([
     campaigns(
@@ -229,7 +241,10 @@ test('Microsoft: a campaign rename is never its own holder, and a list of a thou
   assert.equal(lookup.held([campaigns(...thousand)]).whole, false);
   assert.equal(lookup.held([{data: {Campaigns: null}}]).whole, true);
   // An update that sets no name claims none.
-  assert.equal(microsoftNameLookup(microsoftPlan('UpdateCampaigns', {Campaigns: [{Id: '1', Status: 'Paused'}]})), undefined);
+  assert.equal(
+    microsoftNameLookup(microsoftPlan('UpdateCampaigns', {Campaigns: [{Id: '1', Status: 'Paused'}]})),
+    undefined,
+  );
 });
 
 test('Microsoft: an ad group clashes with a same-named ad group of its own campaign in any status (the page’s "active" is not defined)', () => {
@@ -264,7 +279,15 @@ test('Microsoft: an ad group clashes with a same-named ad group of its own campa
 });
 
 // ---- Tag Manager (advisory: the API pages are silent, the interface's rule is proved live)
-const gtmPlan = (path, method, body) => ({gateway: 'gtm_native_action', method, path, accountId: '1', body, headers: {}, query: {}});
+const gtmPlan = (path, method, body) => ({
+  gateway: 'gtm_native_action',
+  method,
+  path,
+  accountId: '1',
+  body,
+  headers: {},
+  query: {},
+});
 const w = 'accounts/1/containers/2/workspaces/3';
 test('Tag Manager: an added or renamed tag, trigger or variable whose name another of the kind holds is named, as a warning lookup', () => {
   assert.equal(gtmNameRefuses, false);
@@ -283,8 +306,22 @@ test('Tag Manager: an added or renamed tag, trigger or variable whose name anoth
     ['/tagmanager/v2/' + w + '/tags', '/tagmanager/v2/' + w + '/triggers'],
   );
   const {holders, whole} = lookup.held([
-    {data: {tag: [{tagId: '1', name: 'Pixel'}, {tagId: '2', name: 'Other'}]}},
-    {data: {trigger: [{triggerId: '9', name: 'All Pages'}, {triggerId: '10', name: 'All Pages'}]}},
+    {
+      data: {
+        tag: [
+          {tagId: '1', name: 'Pixel'},
+          {tagId: '2', name: 'Other'},
+        ],
+      },
+    },
+    {
+      data: {
+        trigger: [
+          {triggerId: '9', name: 'All Pages'},
+          {triggerId: '10', name: 'All Pages'},
+        ],
+      },
+    },
   ]);
   assert.deepEqual(
     holders.map(h => [h.kind, h.id]),
@@ -308,9 +345,16 @@ test('Tag Manager: a page that names a next page is followed, and one left unrea
 });
 
 // ---- TikTok, through the review lifecycle (src/write-review.ts)
-const campaignRowOf = (id, name, status = 'ENABLE') => ({campaign_id: id, campaign_name: name, operation_status: status});
+const campaignRowOf = (id, name, status = 'ENABLE') => ({
+  campaign_id: id,
+  campaign_name: name,
+  operation_status: status,
+});
 /** A TikTok whose campaign list answers a name read with `rows`; `page` shapes its page_info, a function of the page asked for. */
-function nameWorld({rows = [], page = n => ({page: n, page_size: 100, total_number: rows.length, total_page: 1})} = {}) {
+function nameWorld({
+  rows = [],
+  page = n => ({page: n, page_size: 100, total_number: rows.length, total_page: 1}),
+} = {}) {
   const state = {rows, page, asked: []};
   const get = (path, url) => {
     if (path !== '/v1.3/campaign/get/') return undefined;
@@ -397,10 +441,29 @@ test('TikTok: a list that is not whole leaves the check unknown, the review says
     assert.equal(review.name_check.status, 'unknown');
     assert.equal(review.name_check.reason, 'list_not_whole');
     assert.ok(
-      review.execute_requirements.reasons.some(r => r.effect === 'name_not_checked' && /provider decides/.test(r.reason)),
+      review.execute_requirements.reasons.some(
+        r => r.effect === 'name_not_checked' && /provider decides/.test(r.reason),
+      ),
     );
     assert.equal((await f.execute(review)).success, true);
     assert.equal(f.sent.length, 1);
+  } finally {
+    f.close();
+  }
+});
+
+test('the compact view keeps the review’s name lines: the default prepare answer and a plan step’s review view both carry name_check and its reason', async () => {
+  const names = nameWorld({page: () => ({page: 1, page_size: 100, total_number: 150, total_page: 2})}),
+    f = standardCreates(world(), {tenant: 'name-compact', get: names.get});
+  try {
+    // No `evidence` is sent: the compact form (r25-compact-prepare) is the answer.
+    const review = (await f.prepare('campaign')).data;
+    assert.equal(review.name_check.status, 'unknown');
+    assert.ok(review.execute_requirements.reasons.some(r => r.effect === 'name_not_checked'));
+    const {reviewView} = await import('../dist/src/campaign-view.js');
+    const view = reviewView(review, 'run', 'step');
+    assert.equal(view.name_check.status, 'unknown');
+    assert.ok(view.execute_requirements.reasons.some(r => r.effect === 'name_not_checked'));
   } finally {
     f.close();
   }
@@ -444,7 +507,11 @@ test('TikTok: the lookup reads the campaign list by the name, for a classic and 
     assert.deepEqual(lookup.reads[0].query.filtering, {campaign_name: 'Spring'});
   }
   for (const path of ['/v1.3/adgroup/create/', '/v1.3/ad/create/'])
-    assert.equal(tiktokNameLookup(plan(path, {campaign_name: 'Spring', adgroup_name: 'Spring'}), read), undefined, path);
+    assert.equal(
+      tiktokNameLookup(plan(path, {campaign_name: 'Spring', adgroup_name: 'Spring'}), read),
+      undefined,
+      path,
+    );
   // A rename is read too, but advisory (the one switch is tiktokRenameRefuses), and a status-only update claims no name.
   const rename = tiktokNameLookup(plan('/v1.3/campaign/update/', {campaign_id: '5', campaign_name: 'Spring'}), read);
   assert.equal(rename.advisory, true);

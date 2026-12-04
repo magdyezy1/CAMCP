@@ -94,7 +94,12 @@ export function gtmNameLookup(plan: CompiledRequest): NameLookup | undefined {
         for (const row of Array.isArray(data[kinds[kind].list]) ? (data[kinds[kind].list] as unknown[]) : []) {
           const r = object(row);
           for (const claim of claims)
-            if (claim.kind === kind && typeof r.name === 'string' && r.name.trim() === claim.name && String(r[kinds[kind].id]) !== claim.self)
+            if (
+              claim.kind === kind &&
+              typeof r.name === 'string' &&
+              r.name.trim() === claim.name &&
+              String(r[kinds[kind].id]) !== claim.self
+            )
               holders.push({kind, name: claim.name, id: String(r[kinds[kind].id]), status: null});
         }
       });

@@ -96,9 +96,9 @@ test('each provider declares exactly the review hooks of the parts the review na
       // effects (src/write-effects.ts) when they are given the review's state.
       'inertRemoval',
       'moneyFields',
-      'namedTargets',
       // r25-name-uniqueness (2026-12-04): the names a create or rename claims, read before it is sent (src/google-name-lookup.ts).
       'nameLookup',
+      'namedTargets',
       // r25-field-pausedspend (the owner's decision of 2026-11-19): the creates under a parent the review reads PAUSED, asked by the
       // spending acknowledgement (src/preflight.ts) when it is given the review's state.
       'pausedChildCreation',
