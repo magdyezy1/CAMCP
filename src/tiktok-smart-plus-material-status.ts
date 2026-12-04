@@ -3,6 +3,7 @@ import type {ReviewedFamily} from './reviewed-family.js';
 import {MirrorError} from './errors.js';
 import type {CompiledRequest, JsonObject} from './types.js';
 import {defineFamily} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Pausing and enabling creatives inside an Upgraded Smart+ ad, per API for Business v1.3 "Disable or enable creatives
@@ -24,28 +25,41 @@ function invalid(field: string, message: string): never {
 
 /** Validates the request before review; nothing here reads or contacts TikTok. */
 export function assertTiktokSmartPlusMaterialStatus(plan: CompiledRequest, body: JsonObject): void {
-  const extra = Object.keys(body).find(
-    k => !['advertiser_id', 'smart_plus_ad_id', 'ad_material_ids', 'operation_status'].includes(k),
-  );
-  if (extra) invalid(extra, '"' + extra + '" is outside the Smart+ creative status contract.');
-  if (body.advertiser_id !== undefined && String(body.advertiser_id) !== plan.accountId)
-    invalid('advertiser_id', 'advertiser_id must equal the selected advertiser.');
-  if (!numeric(body.smart_plus_ad_id))
-    invalid('smart_plus_ad_id', 'smart_plus_ad_id must be the numeric ID of an Upgraded Smart+ ad.');
-  const ids = body.ad_material_ids;
-  if (
-    !Array.isArray(ids) ||
-    !ids.length ||
-    ids.length > 20 ||
-    !ids.every(v => typeof v === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(v)) ||
-    new Set(ids).size !== ids.length
-  )
-    invalid(
-      'ad_material_ids',
-      'ad_material_ids must list 1-20 distinct ad material IDs from the ad, as /smart_plus/ad/get/ returns them.',
+  // Every independent rule is judged and the change is refused once with all that are broken (r25-violations-waves-1).
+  const set = violationSet('INVALID_TIKTOK_SMART_PLUS_MATERIAL_STATUS');
+  set.rule('body', () => {
+    const extra = Object.keys(body).find(
+      k => !['advertiser_id', 'smart_plus_ad_id', 'ad_material_ids', 'operation_status'].includes(k),
     );
-  if (body.operation_status !== 'ENABLE' && body.operation_status !== 'DISABLE')
-    invalid('operation_status', 'operation_status must be ENABLE or DISABLE.');
+    if (extra) invalid(extra, '"' + extra + '" is outside the Smart+ creative status contract.');
+  });
+  set.rule('advertiser_id', () => {
+    if (body.advertiser_id !== undefined && String(body.advertiser_id) !== plan.accountId)
+      invalid('advertiser_id', 'advertiser_id must equal the selected advertiser.');
+  });
+  set.rule('smart_plus_ad_id', () => {
+    if (!numeric(body.smart_plus_ad_id))
+      invalid('smart_plus_ad_id', 'smart_plus_ad_id must be the numeric ID of an Upgraded Smart+ ad.');
+  });
+  set.rule('ad_material_ids', () => {
+    const ids = body.ad_material_ids;
+    if (
+      !Array.isArray(ids) ||
+      !ids.length ||
+      ids.length > 20 ||
+      !ids.every(v => typeof v === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(v)) ||
+      new Set(ids).size !== ids.length
+    )
+      invalid(
+        'ad_material_ids',
+        'ad_material_ids must list 1-20 distinct ad material IDs from the ad, as /smart_plus/ad/get/ returns them.',
+      );
+  });
+  set.rule('operation_status', () => {
+    if (body.operation_status !== 'ENABLE' && body.operation_status !== 'DISABLE')
+      invalid('operation_status', 'operation_status must be ENABLE or DISABLE.');
+  });
+  set.done();
 }
 export function tiktokSmartPlusMaterialStatusRead(plan: CompiledRequest) {
   return {

@@ -4,6 +4,7 @@ import type {TransportResult} from './transport.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {googleAdsCustomers} from './google-version.js';
 import {defineFamily, fail, readOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Smart campaign settings, Google Ads API v23 (pinned Discovery document: SmartCampaignSettingService.
@@ -75,23 +76,38 @@ export function assertGoogleSmart(p: CompiledRequest): void {
   if (!googleSmartKind(p)) return;
   const id = account(p);
   if (p.path.split('/')[3] !== id) fail('ACCOUNT_SCOPE_MISMATCH', 'The path must use the selected customer.', {}, 403);
-  if (Object.keys(p.query).length || Object.keys(p.headers).length)
-    invalid('Smart campaign setting reviews take no query or header overrides.');
+  // Every independent rule is judged and the review is refused once with all that are broken (r25-violations-waves-1).
+  const set = violationSet('INVALID_GOOGLE_SMART_CAMPAIGN_SETTING');
+  set.rule('query', () => {
+    if (Object.keys(p.query).length || Object.keys(p.headers).length)
+      invalid('Smart campaign setting reviews take no query or header overrides.');
+  });
   const b = googleJson(p.body);
-  if (
-    !object(b) ||
-    Object.keys(b).some(k => !['operations', 'partialFailure', 'validateOnly', 'responseContentType'].includes(k))
-  )
-    invalid('Send {operations} only.');
-  if (b.partialFailure !== undefined && b.partialFailure !== false)
-    invalid('partialFailure must be false: every operation is applied, or none.');
-  if (b.validateOnly !== undefined && b.validateOnly !== false)
-    invalid('validateOnly must be false; inspect the review instead.');
-  if (!Array.isArray(b.operations) || !b.operations.length || b.operations.length > maxOperations)
-    invalid('Send 1–' + maxOperations + ' operations.');
+  const shaped = set.rule('body', () => {
+    if (
+      !object(b) ||
+      Object.keys(b).some(k => !['operations', 'partialFailure', 'validateOnly', 'responseContentType'].includes(k))
+    )
+      invalid('Send {operations} only.');
+  });
+  if (!shaped) return set.done();
+  set.rule('partialFailure', () => {
+    if (b.partialFailure !== undefined && b.partialFailure !== false)
+      invalid('partialFailure must be false: every operation is applied, or none.');
+  });
+  set.rule('validateOnly', () => {
+    if (b.validateOnly !== undefined && b.validateOnly !== false)
+      invalid('validateOnly must be false; inspect the review instead.');
+  });
+  set.rule('operations', () => {
+    if (!Array.isArray(b.operations) || !b.operations.length || b.operations.length > maxOperations)
+      invalid('Send 1–' + maxOperations + ' operations.');
+  });
+  if (!Array.isArray(b.operations)) return set.done();
   const seen = new Set<string>();
-  (b.operations as unknown[]).forEach((op, i) => {
+  (b.operations as unknown[]).slice(0, maxOperations).forEach((op, i) => {
     const at = 'operations[' + i + ']';
+    set.rule(at, () => {
     if (!object(op) || Object.keys(op).some(k => !['update', 'updateMask'].includes(k)) || !object(op.update))
       invalid(at + ' is {update, updateMask}: each Smart campaign has one setting, which is only updated.');
     const u = op.update,
@@ -132,7 +148,9 @@ export function assertGoogleSmart(p: CompiledRequest): void {
       if (f === 'businessProfileLocation' && (typeof v !== 'string' || !/^locations\/[0-9]+$/.test(v)))
         invalid(at + '.update.businessProfileLocation is locations/{location}.');
     }
+    });
   });
+  set.done();
 }
 const quote = (v: string[]) => v.map(n => "'" + n + "'").join(', ');
 function read(p: CompiledRequest, names: string[]): Read {

@@ -17,6 +17,7 @@ import {stable} from './security.js';
 import type {CompiledRequest, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 import {defineFamily, stateReadOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 export const redditLeadFormSunset = '2026-09-21T00:00:00Z';
 export const redditLeadFormSource = 'https://ads-api.reddit.com/docs/v3/history';
@@ -52,57 +53,91 @@ export function assertRedditCreativeAvailable(p: CompiledRequest): void {
 export function assertRedditCreative(p: CompiledRequest): void {
   const c = redditCreativeKind(p);
   if (!c) return;
-  if (Object.keys(p.query).length || Object.keys(p.headers).length || p.specialTransport)
-    invalid('Use the native Reddit JSON contract without query or header overrides.');
+  // Every independent rule is judged and the write is refused once with all that are broken (r25-violations-waves-1).
+  const set = violationSet('INVALID_REDDIT_MUTATION');
+  set.rule('request', () => {
+    if (Object.keys(p.query).length || Object.keys(p.headers).length || p.specialTransport)
+      invalid('Use the native Reddit JSON contract without query or header overrides.');
+  });
   const b = p.body;
-  if (!object(b) || Object.keys(b).some(k => k !== 'data') || !object(b.data))
-    return invalid('Use a native {data:{...}} request.');
-  const d = b.data;
-  if (redditPostCreation(p)) return assertRedditPostCreation(p, d);
+  if (
+    !set.rule('data', () => {
+      if (!object(b) || Object.keys(b).some(k => k !== 'data') || !object(b.data))
+        invalid('Use a native {data:{...}} request.');
+    })
+  )
+    return set.done();
+  const d = (b as JsonObject).data as JsonObject;
+  // The post creation judges its own rules (reddit-post-creation.ts); a refusal of the envelope stops it, as it did.
+  if (redditPostCreation(p)) {
+    set.done();
+    return assertRedditPostCreation(p, d);
+  }
   if (c.kind === 'lead_gen_forms') {
-    if (Object.keys(d).some(k => !['ad_account_id', 'name', 'privacy_link', 'prompt', 'questions'].includes(k)))
-      invalid('Lead forms accept only advertiser-defined fields.');
-    if (d.ad_account_id !== undefined && d.ad_account_id !== p.accountId)
-      invalid('The lead form must belong to the selected account.');
+    set.rule('data', () => {
+      if (Object.keys(d).some(k => !['ad_account_id', 'name', 'privacy_link', 'prompt', 'questions'].includes(k)))
+        invalid('Lead forms accept only advertiser-defined fields.');
+    });
+    set.rule('ad_account_id', () => {
+      if (d.ad_account_id !== undefined && d.ad_account_id !== p.accountId)
+        invalid('The lead form must belong to the selected account.');
+    });
     for (const key of ['name', 'prompt'])
-      if (typeof d[key] !== 'string' || !d[key].trim() || d[key].length > 10000 || /[\u0000]/.test(d[key]))
-        invalid('Provide explicit nonempty lead-form ' + key + '.');
-    let url: URL;
-    try {
-      url = new URL(d.privacy_link);
-    } catch {
-      return invalid('Provide an HTTPS privacy-policy URL.');
+      set.rule(key, () => {
+        if (typeof d[key] !== 'string' || !d[key].trim() || d[key].length > 10000 || /[\u0000]/.test(d[key]))
+          invalid('Provide explicit nonempty lead-form ' + key + '.');
+      });
+    set.rule('privacy_link', () => {
+      let url: URL;
+      try {
+        url = new URL(d.privacy_link);
+      } catch {
+        return invalid('Provide an HTTPS privacy-policy URL.');
+      }
+      if (url.protocol !== 'https:' || url.username || url.password || !url.hostname || /[\r\n]/.test(d.privacy_link))
+        invalid('The privacy-policy URL must use HTTPS without embedded credentials.');
+    });
+    const asked = set.rule('questions', () => {
+      if (!Array.isArray(d.questions) || !d.questions.length || d.questions.length > 8)
+        invalid('Choose explicit native questions, with at least one required.');
+    });
+    if (Array.isArray(d.questions)) {
+      const types = new Set<string>();
+      set.rule('questions', () => {
+        for (const q of d.questions.slice(0, 8)) {
+          if (
+            !object(q) ||
+            Object.keys(q).some(k => !['type', 'required'].includes(k)) ||
+            ![
+              'EMAIL',
+              'FIRST_NAME',
+              'LAST_NAME',
+              'PHONE_NUMBER',
+              'POSTAL_CODE',
+              'JOB_TITLE',
+              'COMPANY',
+              'COMPANY_EMAIL',
+            ].includes(q.type) ||
+            typeof q.required !== 'boolean' ||
+            types.has(q.type)
+          )
+            invalid('Every lead question needs a unique native type and explicit required boolean.');
+          types.add(q.type);
+        }
+      });
+      set.rule('questions', () => {
+        if (asked && !d.questions.some((q: JsonObject) => q.required))
+          invalid('At least one lead-form question must be required.');
+      });
     }
-    if (url.protocol !== 'https:' || url.username || url.password || !url.hostname || /[\r\n]/.test(d.privacy_link))
-      invalid('The privacy-policy URL must use HTTPS without embedded credentials.');
-    if (!Array.isArray(d.questions) || !d.questions.length || d.questions.length > 8)
-      invalid('Choose explicit native questions, with at least one required.');
-    const types = new Set<string>();
-    for (const q of d.questions) {
-      if (
-        !object(q) ||
-        Object.keys(q).some(k => !['type', 'required'].includes(k)) ||
-        ![
-          'EMAIL',
-          'FIRST_NAME',
-          'LAST_NAME',
-          'PHONE_NUMBER',
-          'POSTAL_CODE',
-          'JOB_TITLE',
-          'COMPANY',
-          'COMPANY_EMAIL',
-        ].includes(q.type) ||
-        typeof q.required !== 'boolean' ||
-        types.has(q.type)
-      )
-        invalid('Every lead question needs a unique native type and explicit required boolean.');
-      types.add(q.type);
-    }
-    if (!d.questions.some((q: JsonObject) => q.required)) invalid('At least one lead-form question must be required.');
-  } else if (!postId(c.target) || Object.keys(d).length !== 1 || typeof d.allow_comments !== 'boolean')
-    invalid(
-      'Post updates can only set an explicit allow_comments boolean on an exact t3_ post ID. Create a new post to change content.',
-    );
+  } else
+    set.rule('data', () => {
+      if (!postId(c.target) || Object.keys(d).length !== 1 || typeof d.allow_comments !== 'boolean')
+        invalid(
+          'Post updates can only set an explicit allow_comments boolean on an exact t3_ post ID. Create a new post to change content.',
+        );
+    });
+  set.done();
 }
 const read = (p: CompiledRequest, path: string): CompiledRequest =>
   stateReadOf(p, 'AMCP_REDDIT_CREATIVE_READ', path, {}, {redditProfilesState: undefined});

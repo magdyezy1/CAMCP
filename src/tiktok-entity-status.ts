@@ -5,6 +5,7 @@ import {tiktokBatch} from './tiktok-batched-reads.js';
 import type {TransportResult} from './transport.js';
 import type {CompiledRequest, JsonObject} from './types.js';
 import {defineFamily} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Operation statuses of standard TikTok campaigns, ad groups and ads, per API for Business v1.3 "Update the status of
@@ -60,34 +61,52 @@ function request(p: CompiledRequest): {kind: Kind; ids: string[]; status: Status
 export function assertTiktokEntityStatus(p: CompiledRequest): void {
   const kind = tiktokEntityStatusKind(p);
   if (!kind) return;
-  if (Object.keys(p.query).length) invalid('query', 'Send the status change in the body, without query parameters.');
+  // Every independent rule is judged and the change is refused once with all that are broken (r25-violations-waves-1).
+  const set = violationSet('INVALID_TIKTOK_STATUS');
+  set.rule('query', () => {
+    if (Object.keys(p.query).length) invalid('query', 'Send the status change in the body, without query parameters.');
+  });
   const b = p.body;
-  if (!obj(b)) invalid('body', 'Send the status change as a native object.');
-  const extra = Object.keys(b).find(k => !allowed[kind].includes(k));
-  if (extra)
-    invalid(
-      extra,
-      '"' + extra + '" is outside the qualified status contract' + (outside[extra] ? '; ' + outside[extra] : '.'),
-    );
-  if (b.advertiser_id !== undefined && String(b.advertiser_id) !== p.accountId)
-    invalid('advertiser_id', 'advertiser_id must equal the selected advertiser.');
-  const list = b[ids[kind]];
-  if (
-    !Array.isArray(list) ||
-    !list.length ||
-    list.length > maxIds ||
-    !list.every(numeric) ||
-    new Set(list).size !== list.length
-  )
-    invalid(ids[kind], ids[kind] + ' must list 1 to ' + maxIds + ' unique numeric IDs.');
-  if (!['ENABLE', 'DISABLE', 'DELETE'].includes(b.operation_status))
-    invalid('operation_status', 'operation_status must be ENABLE, DISABLE or DELETE.');
+  if (!obj(b)) {
+    set.rule('body', () => invalid('body', 'Send the status change as a native object.'));
+    return set.done();
+  }
+  set.rule('body', () => {
+    const extra = Object.keys(b).find(k => !allowed[kind].includes(k));
+    if (extra)
+      invalid(
+        extra,
+        '"' + extra + '" is outside the qualified status contract' + (outside[extra] ? '; ' + outside[extra] : '.'),
+      );
+  });
+  set.rule('advertiser_id', () => {
+    if (b.advertiser_id !== undefined && String(b.advertiser_id) !== p.accountId)
+      invalid('advertiser_id', 'advertiser_id must equal the selected advertiser.');
+  });
+  set.rule(ids[kind], () => {
+    const list = b[ids[kind]];
+    if (
+      !Array.isArray(list) ||
+      !list.length ||
+      list.length > maxIds ||
+      !list.every(numeric) ||
+      new Set(list).size !== list.length
+    )
+      invalid(ids[kind], ids[kind] + ' must list 1 to ' + maxIds + ' unique numeric IDs.');
+  });
+  set.rule('operation_status', () => {
+    if (!['ENABLE', 'DISABLE', 'DELETE'].includes(b.operation_status))
+      invalid('operation_status', 'operation_status must be ENABLE, DISABLE or DELETE.');
+  });
   // A partial success would leave some entities changed and others not, which one receipt cannot prove.
-  if (b.allow_partial_success !== undefined && b.allow_partial_success !== false)
-    invalid(
-      'allow_partial_success',
-      'allow_partial_success must be false or left out: a partial success cannot be verified as one reviewed change.',
-    );
+  set.rule('allow_partial_success', () => {
+    if (b.allow_partial_success !== undefined && b.allow_partial_success !== false)
+      invalid(
+        'allow_partial_success',
+        'allow_partial_success must be false or left out: a partial success cannot be verified as one reviewed change.',
+      );
+  });
+  set.done();
 }
 
 /** True for a DELETE: the owner policy with allow_deletion:false refuses it, whatever the catalog says of the route. */

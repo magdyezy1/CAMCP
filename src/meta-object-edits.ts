@@ -4,6 +4,7 @@ import type {TransportResult} from './transport.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {metaPrefix, metaRoute} from './meta-version.js';
 import {defineFamily, fail, stateReadOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Renaming and deleting Meta ad creatives and custom audiences, Marketing API v25.0 ("Ad Creative" and "Custom Audience"
@@ -58,33 +59,49 @@ export function assertMetaObject(p: CompiledRequest): void {
   const k = metaObjectKind(p);
   if (!k) return;
   if (!numeric(account(p.accountId))) invalid('Select one Meta ad account.');
-  if (Object.keys(p.query).length || Object.keys(p.headers).length)
-    invalid('These reviews take no query or header overrides.');
+  // Every independent rule is judged and the edit is refused once with all that are broken (r25-violations-waves-1).
+  const set = violationSet('INVALID_META_OBJECT_EDIT');
+  set.rule('query', () => {
+    if (Object.keys(p.query).length || Object.keys(p.headers).length)
+      invalid('These reviews take no query or header overrides.');
+  });
   const b = p.body ?? {};
-  if (!object(b)) invalid('Send a native object body.');
+  if (!object(b)) {
+    set.rule('body', () => invalid('Send a native object body.'));
+    return set.done();
+  }
   if (k.op === 'delete') {
-    if (Object.keys(b).length) invalid('Deletion takes no body.');
-    return;
+    set.rule('body', () => {
+      if (Object.keys(b).length) invalid('Deletion takes no body.');
+    });
+    return set.done();
   }
   const allowed = k.object === 'creative' ? ['name'] : ['name', 'description'],
     extra = Object.keys(b).filter(f => !allowed.includes(f));
-  if (!Object.keys(b).length || extra.length)
-    invalid(
-      'A ' +
-        (k.object === 'creative'
-          ? 'creative rename sets name'
-          : 'custom audience rename sets name and/or description') +
-        (extra.length ? '; unqualified fields: ' + extra.join(', ') : '') +
-        '.',
-    );
-  if (b.name !== undefined) text(b.name, 'name', k.object === 'creative' ? 100 : 255);
-  if (
-    b.description !== undefined &&
-    (typeof b.description !== 'string' ||
-      [...b.description].length > 1000 ||
-      /[\u0000-\u0008\u000b-\u001f]/.test(b.description))
-  )
-    invalid('description is text of up to 1000 characters.');
+  set.rule('body', () => {
+    if (!Object.keys(b).length || extra.length)
+      invalid(
+        'A ' +
+          (k.object === 'creative'
+            ? 'creative rename sets name'
+            : 'custom audience rename sets name and/or description') +
+          (extra.length ? '; unqualified fields: ' + extra.join(', ') : '') +
+          '.',
+      );
+  });
+  set.rule('name', () => {
+    if (b.name !== undefined) text(b.name, 'name', k.object === 'creative' ? 100 : 255);
+  });
+  set.rule('description', () => {
+    if (
+      b.description !== undefined &&
+      (typeof b.description !== 'string' ||
+        [...b.description].length > 1000 ||
+        /[\u0000-\u0008\u000b-\u001f]/.test(b.description))
+    )
+      invalid('description is text of up to 1000 characters.');
+  });
+  set.done();
 }
 export function assertMetaObjectScope(c: Connection, write = false): void {
   if (write ? !c.scopes.includes('ads_management') : !c.scopes.some(s => s === 'ads_management' || s === 'ads_read'))

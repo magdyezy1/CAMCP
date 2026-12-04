@@ -2,6 +2,7 @@ import type {CompiledRequest, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {defineFamily, fail, stateReadOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Hiding and unhiding comments on an advertiser's ads (PRV-06 B), per TikTok's official Business API SDK
@@ -72,47 +73,101 @@ function date(v: unknown, field: string): number {
 }
 /** The comment list read that finds the comments: one ad, ad group or campaign and at most 31 days. */
 function assertScope(p: CompiledRequest, now = Date.now()): void {
+  // Every independent rule is judged and the scope is refused once with all that are broken (r25-violations-waves-1).
+  const set = violationSet('INVALID_TIKTOK_COMMENT');
   const s = p.tiktokCommentScope;
-  if (s === undefined)
-    invalid(
-      'Give comment_scope beside the request: the comment list read that finds these comments (search_field, search_value, start_time, end_time).',
-      {field: 'comment_scope'},
-    );
-  if (!obj(s) || Object.keys(s).sort().join() !== 'end_time,search_field,search_value,start_time')
-    invalid('comment_scope takes exactly search_field, search_value, start_time and end_time.', {
-      field: 'comment_scope',
+  if (
+    !set.rule('comment_scope', () => {
+      if (s === undefined)
+        invalid(
+          'Give comment_scope beside the request: the comment list read that finds these comments (search_field, search_value, start_time, end_time).',
+          {field: 'comment_scope'},
+        );
+    }) ||
+    !set.rule('comment_scope', () => {
+      if (!obj(s) || Object.keys(s).sort().join() !== 'end_time,search_field,search_value,start_time')
+        invalid('comment_scope takes exactly search_field, search_value, start_time and end_time.', {
+          field: 'comment_scope',
+        });
+    })
+  )
+    return set.done();
+  const sc = s as JsonObject;
+  set.rule('comment_scope.search_field', () => {
+    if (!Object.hasOwn(scopes, sc.search_field as string))
+      invalid('comment_scope.search_field is AD_ID, ADGROUP_ID or CAMPAIGN_ID.', {
+        field: 'comment_scope.search_field',
+      });
+  });
+  set.rule('comment_scope.search_value', () => {
+    if (!numeric(sc.search_value))
+      invalid('comment_scope.search_value is the ID of an ad, ad group or campaign of the advertiser.', {
+        field: 'comment_scope.search_value',
+      });
+  });
+  const dates: number[] = [];
+  for (const k of ['start_time', 'end_time'])
+    set.rule('comment_scope.' + k, () => {
+      dates.push(date(sc[k], k));
     });
-  if (!Object.hasOwn(scopes, s.search_field as string))
-    invalid('comment_scope.search_field is AD_ID, ADGROUP_ID or CAMPAIGN_ID.', {field: 'comment_scope.search_field'});
-  if (!numeric(s.search_value))
-    invalid('comment_scope.search_value is the ID of an ad, ad group or campaign of the advertiser.', {
-      field: 'comment_scope.search_value',
+  if (dates.length === 2) {
+    const [start, end] = dates as [number, number];
+    set.rule('comment_scope.end_time', () => {
+      if (end < start) invalid('end_time is on or after start_time.', {field: 'comment_scope.end_time'});
     });
-  const start = date(s.start_time, 'start_time'),
-    end = date(s.end_time, 'end_time');
-  if (end < start) invalid('end_time is on or after start_time.', {field: 'comment_scope.end_time'});
-  if ((end - start) / day + 1 > maxWindowDays)
-    invalid('The comment window spans at most 31 days.', {field: 'comment_scope', limit_days: maxWindowDays});
-  if (end > now + day) invalid('end_time is not in the future.', {field: 'comment_scope.end_time'});
+    set.rule('comment_scope', () => {
+      if ((end - start) / day + 1 > maxWindowDays)
+        invalid('The comment window spans at most 31 days.', {field: 'comment_scope', limit_days: maxWindowDays});
+    });
+    set.rule('comment_scope.end_time', () => {
+      if (end > now + day) invalid('end_time is not in the future.', {field: 'comment_scope.end_time'});
+    });
+  }
+  set.done();
 }
 export function assertTiktokComments(p: CompiledRequest): void {
   if (!tiktokCommentKind(p)) return;
-  if (Object.keys(p.query).length || Object.keys(p.headers).length)
-    invalid('A comment status update takes no query or header overrides.');
-  const b = p.body;
-  if (!obj(b) || Object.keys(b).some(k => !['advertiser_id', 'comment_ids', 'operation', 'ad_type'].includes(k)))
-    invalid('This request takes advertiser_id, comment_ids, operation and ad_type.');
-  if (String(b.advertiser_id) !== p.accountId)
+  // The advertiser is the account boundary: it is checked first and alone.
+  if (obj(p.body) && String(p.body.advertiser_id) !== p.accountId)
     fail('ACCOUNT_SCOPE_MISMATCH', 'advertiser_id must be the selected advertiser.', {}, 403);
-  const list = b.comment_ids;
-  if (!Array.isArray(list) || !list.length || list.length > maxComments || !list.every(numeric))
-    invalid('comment_ids lists 1 to 100 comment IDs, each a string of digits.', {field: 'comment_ids'});
-  if (new Set(list).size !== list.length) invalid('comment_ids lists a comment twice.', {field: 'comment_ids'});
-  if (!['HIDDEN', 'PUBLIC'].includes(b.operation as string))
-    invalid('operation is HIDDEN (hide) or PUBLIC (unhide).', {field: 'operation'});
-  if (b.ad_type !== undefined && !['BIDDING', 'BRAND'].includes(b.ad_type as string))
-    invalid('ad_type is BIDDING (the default) or BRAND.', {field: 'ad_type'});
-  assertScope(p);
+  // Every independent rule is judged and the update is refused once with all that are broken (r25-violations-waves-1).
+  const set = violationSet('INVALID_TIKTOK_COMMENT');
+  set.rule('query', () => {
+    if (Object.keys(p.query).length || Object.keys(p.headers).length)
+      invalid('A comment status update takes no query or header overrides.');
+  });
+  const b = p.body;
+  if (
+    !set.rule('body', () => {
+      if (!obj(b) || Object.keys(b).some(k => !['advertiser_id', 'comment_ids', 'operation', 'ad_type'].includes(k)))
+        invalid('This request takes advertiser_id, comment_ids, operation and ad_type.');
+    }) &&
+    !obj(b)
+  ) {
+    set.rule('scope', () => assertScope(p));
+    return set.done();
+  }
+  const bd = b as JsonObject;
+  const listed = set.rule('comment_ids', () => {
+    const list = bd.comment_ids;
+    if (!Array.isArray(list) || !list.length || list.length > maxComments || !list.every(numeric))
+      invalid('comment_ids lists 1 to 100 comment IDs, each a string of digits.', {field: 'comment_ids'});
+  });
+  if (listed)
+    set.rule('comment_ids', () => {
+      if (new Set(bd.comment_ids).size !== (bd.comment_ids as unknown[]).length)
+        invalid('comment_ids lists a comment twice.', {field: 'comment_ids'});
+    });
+  set.rule('operation', () => {
+    if (!['HIDDEN', 'PUBLIC'].includes(bd.operation as string))
+      invalid('operation is HIDDEN (hide) or PUBLIC (unhide).', {field: 'operation'});
+  });
+  set.rule('ad_type', () => {
+    if (bd.ad_type !== undefined && !['BIDDING', 'BRAND'].includes(bd.ad_type as string))
+      invalid('ad_type is BIDDING (the default) or BRAND.', {field: 'ad_type'});
+  });
+  set.rule('comment_scope', () => assertScope(p));
+  set.done();
 }
 const listRead = (p: CompiledRequest): Read => {
   const s = scopeOf(p);

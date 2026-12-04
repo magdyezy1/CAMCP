@@ -5,6 +5,7 @@ import {restateView} from './plain-update.js';
 import type {CompiledRequest, Connection, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 import {defineFamily, fail, readOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Snapchat ad squad targeting specs, per Snap's Audience Targeting page, "Targeting Specs - Greater than 500 rows"
@@ -41,59 +42,106 @@ export function snapchatSpecKind(p: CompiledRequest): boolean {
 const squad = (p: CompiledRequest) => route.exec(p.path)![1]!;
 const spec = (p: CompiledRequest) => ((p.body as JsonObject).targeting_specs as JsonObject[])[0]!;
 /** One geo entry: a country, its operation, and at most one list inside it. Returns its number of criteria. */
-function geo(v: unknown, i: number): number {
+function geo(v: unknown, i: number, set: ReturnType<typeof violationSet>): number {
   const at = 'geos[' + i + ']';
-  if (!object(v)) invalid(at + ' is an object.');
-  const keys = Object.keys(v),
+  if (!set.rule(at, () => !object(v) && invalid(at + ' is an object.'))) return 0;
+  const g = v as JsonObject;
+  const keys = Object.keys(g),
     inner = keys.filter(k => lists.includes(k));
-  if (keys.some(k => !['country_code', 'operation', ...lists].includes(k)))
-    invalid(at + ' takes country_code, operation and one of ' + lists.join(', ') + '.');
-  if (typeof v.country_code !== 'string' || !/^[A-Za-z]{2}$/.test(v.country_code))
-    invalid(at + '.country_code is a two-letter country code.');
-  if (!['INCLUDE', 'EXCLUDE'].includes(v.operation as string)) invalid(at + '.operation is INCLUDE or EXCLUDE.');
-  if (inner.length > 1) invalid(at + ' names one of ' + lists.join(', ') + '; put each in its own entry.');
-  if (!inner.length) return 1;
-  const list = v[inner[0]!];
+  set.rule(at, () => {
+    if (keys.some(k => !['country_code', 'operation', ...lists].includes(k)))
+      invalid(at + ' takes country_code, operation and one of ' + lists.join(', ') + '.');
+  });
+  set.rule(at + '.country_code', () => {
+    if (typeof g.country_code !== 'string' || !/^[A-Za-z]{2}$/.test(g.country_code))
+      invalid(at + '.country_code is a two-letter country code.');
+  });
+  set.rule(at + '.operation', () => {
+    if (!['INCLUDE', 'EXCLUDE'].includes(g.operation as string)) invalid(at + '.operation is INCLUDE or EXCLUDE.');
+  });
   if (
-    !Array.isArray(list) ||
-    !list.length ||
-    list.some(x => typeof x !== 'string' || !/^[A-Za-z0-9 -]{1,20}$/.test(x)) ||
-    new Set(list).size !== list.length
+    !set.rule(at, () => {
+      if (inner.length > 1) invalid(at + ' names one of ' + lists.join(', ') + '; put each in its own entry.');
+    })
   )
-    invalid(at + '.' + inner[0] + ' lists distinct IDs or codes as strings.');
-  return list.length;
+    return 0;
+  if (!inner.length) return 1;
+  const list = g[inner[0]!];
+  return set.rule(at + '.' + inner[0], () => {
+    if (
+      !Array.isArray(list) ||
+      !list.length ||
+      list.some(x => typeof x !== 'string' || !/^[A-Za-z0-9 -]{1,20}$/.test(x)) ||
+      new Set(list).size !== list.length
+    )
+      invalid(at + '.' + inner[0] + ' lists distinct IDs or codes as strings.');
+  })
+    ? (list as unknown[]).length
+    : 0;
 }
 export function assertSnapchatSpec(p: CompiledRequest): void {
   if (!snapchatSpecKind(p)) return;
   assertNoMethodOverride(p);
-  if (Object.keys(p.query).length || Object.keys(p.headers).length)
-    invalid('A targeting spec update takes no query or header overrides.');
+  // Every independent rule is judged and the update is refused once with all that are broken (r25-violations-waves-1).
+  const set = violationSet('INVALID_SNAPCHAT_TARGETING_SPEC');
+  set.rule('query', () => {
+    if (Object.keys(p.query).length || Object.keys(p.headers).length)
+      invalid('A targeting spec update takes no query or header overrides.');
+  });
   const b = p.body;
-  if (!object(b) || Object.keys(b).join() !== 'targeting_specs' || !Array.isArray(b.targeting_specs))
-    invalid('The body is {targeting_specs: [{id, type: "GEO", geos}]}.');
-  if (b.targeting_specs.length !== 1) invalid('An ad squad has one targeting spec; send exactly one.');
-  const s = b.targeting_specs[0];
+  if (
+    !set.rule('body', () => {
+      if (!object(b) || Object.keys(b).join() !== 'targeting_specs' || !Array.isArray(b.targeting_specs))
+        invalid('The body is {targeting_specs: [{id, type: "GEO", geos}]}.');
+    })
+  )
+    return set.done();
+  const specs = (b as JsonObject).targeting_specs as unknown[];
+  if (
+    !set.rule('targeting_specs', () => {
+      if (specs.length !== 1) invalid('An ad squad has one targeting spec; send exactly one.');
+    })
+  )
+    return set.done();
+  const s = specs[0];
   // r25-update-shapes: the spec's id and type are its identity, which the review puts back from the ad squad's live read when the update names only its
   // geos (`snapchatSpecPrerequisites`); until then they may be left out, and after the fill (`readRestated`) the spec is checked whole. The geos are the
   // change itself and are always named.
   const partial = p.readRestated !== true;
   if (
-    !object(s) ||
-    Object.keys(s).some(k => !['geos', 'id', 'type'].includes(k)) ||
-    !Object.hasOwn(s, 'geos') ||
-    (!partial && Object.keys(s).length !== 3)
+    !set.rule('targeting_specs', () => {
+      if (
+        !object(s) ||
+        Object.keys(s).some(k => !['geos', 'id', 'type'].includes(k)) ||
+        !Object.hasOwn(s, 'geos') ||
+        (!partial && Object.keys(s).length !== 3)
+      )
+        invalid('The targeting spec takes id, type and geos.');
+    })
   )
-    invalid('The targeting spec takes id, type and geos.');
-  if (!(partial && s.id === undefined) && (typeof s.id !== 'string' || !specId.test(s.id)))
-    invalid('id is the ID of the ad squad’s targeting spec.');
-  if (!(partial && s.type === undefined) && s.type !== 'GEO')
-    invalid('type is GEO, the only type Snap documents for targeting specs.');
-  if (!Array.isArray(s.geos) || !s.geos.length) invalid('geos lists at least one geo entry.');
-  const total = (s.geos as unknown[]).reduce<number>((n, g, i) => n + geo(g, i), 0);
-  if (total > maxCriteria)
-    invalid('A targeting spec holds at most ' + maxCriteria + ' criteria; this one has ' + total + '.');
-  if (!(s.geos as JsonObject[]).some(g => g.operation === 'INCLUDE'))
-    invalid('geos includes at least one location; exclusions alone target nowhere.');
+    return set.done();
+  const sp = s as JsonObject;
+  set.rule('id', () => {
+    if (!(partial && sp.id === undefined) && (typeof sp.id !== 'string' || !specId.test(sp.id)))
+      invalid('id is the ID of the ad squad’s targeting spec.');
+  });
+  set.rule('type', () => {
+    if (!(partial && sp.type === undefined) && sp.type !== 'GEO')
+      invalid('type is GEO, the only type Snap documents for targeting specs.');
+  });
+  if (!set.rule('geos', () => !(Array.isArray(sp.geos) && sp.geos.length) && invalid('geos lists at least one geo entry.')))
+    return set.done();
+  const geos = sp.geos as unknown[];
+  const total = geos.reduce<number>((n, g, i) => n + geo(g, i, set), 0);
+  set.rule('geos', () => {
+    if (total > maxCriteria)
+      invalid('A targeting spec holds at most ' + maxCriteria + ' criteria; this one has ' + total + '.');
+  });
+  set.rule('geos', () => {
+    if (!(geos as JsonObject[]).some(g => object(g) && g.operation === 'INCLUDE'))
+      invalid('geos includes at least one location; exclusions alone target nowhere.');
+  });
+  set.done();
 }
 function read(p: CompiledRequest, path: string): Read {
   return readOf<Read>(

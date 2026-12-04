@@ -5,6 +5,7 @@ import {metaPrefix, metaRoute} from './meta-version.js';
 import {assertNoMethodOverride} from './write-common.js';
 import {optionalMetaRead} from './meta-catalogs.js';
 import {defineFamily, fail, readOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Meta automated rules (the Ad Rules Engine), unblocked by the owner on 2026-09-30. Meta's references (read 2026-09-30):
@@ -174,217 +175,382 @@ function effect(x: JsonObject | undefined): {raises: boolean; activates: boolean
     changes: !!changeLevel[type] && (type === 'REBALANCE_BUDGET' || up),
   };
 }
-function checkFilter(f: unknown, at: string): void {
-  if (!object(f) || Object.keys(f).some(k => !['field', 'value', 'operator'].includes(k)))
-    invalid(at + ' is {field, value, operator}.');
-  if (typeof f.field !== 'string' || !/^[A-Za-z0-9_.:()+\-*/ ]{1,200}$/.test(f.field))
-    invalid(at + '.field is an Insights or metadata field name.');
-  if (!operators.includes(String(f.operator))) invalid(at + '.operator is one of ' + operators.join(', ') + '.');
-  const v = f.value;
+type RuleSet = ReturnType<typeof violationSet>;
+// Every independent rule of a rule write is judged and the write is refused once with all that are broken (r25-violations-waves-1).
+// A check that a later one reads (a spec's shape, its evaluation type) stops that later check, never the independent ones.
+function checkFilter(f: unknown, at: string, set: RuleSet): void {
+  if (
+    !set.rule(at, () => {
+      if (!object(f) || Object.keys(f).some(k => !['field', 'value', 'operator'].includes(k)))
+        invalid(at + ' is {field, value, operator}.');
+    })
+  )
+    return;
+  const g = f as JsonObject;
+  set.rule(at + '.field', () => {
+    if (typeof g.field !== 'string' || !/^[A-Za-z0-9_.:()+\-*/ ]{1,200}$/.test(g.field))
+      invalid(at + '.field is an Insights or metadata field name.');
+  });
+  set.rule(at + '.operator', () => {
+    if (!operators.includes(String(g.operator))) invalid(at + '.operator is one of ' + operators.join(', ') + '.');
+  });
+  const v = g.value;
   const scalar = (x: unknown) => num(x) || typeof x === 'boolean' || (typeof x === 'string' && x.length <= 200);
-  if (!(scalar(v) || (Array.isArray(v) && v.length > 0 && v.length <= 200 && v.every(scalar))))
-    invalid(at + '.value is a number, text or a list of them.');
-  if (f.field === 'time_preset' && (f.operator !== 'EQUAL' || !timePresets.includes(String(v))))
-    invalid('time_preset is EQUAL to one of ' + timePresets.join(', ') + '.');
-  if (f.field === 'attribution_window' && (f.operator !== 'EQUAL' || v !== 'ACCOUNT_DEFAULT'))
-    invalid('attribution_window is EQUAL to ACCOUNT_DEFAULT, the only value Meta allows.');
-  if (f.field === 'entity_type' && (f.operator !== 'EQUAL' || !['AD', 'ADSET', 'CAMPAIGN'].includes(String(v))))
-    invalid('entity_type is EQUAL to AD, ADSET or CAMPAIGN.');
-  if (['id', 'ad.id', 'adset.id', 'campaign.id', 'aggregation_id'].includes(f.field)) {
-    const ids = idList(v);
+  set.rule(at + '.value', () => {
+    if (!(scalar(v) || (Array.isArray(v) && v.length > 0 && v.length <= 200 && v.every(scalar))))
+      invalid(at + '.value is a number, text or a list of them.');
+  });
+  set.rule(at + '.time_preset', () => {
+    if (g.field === 'time_preset' && (g.operator !== 'EQUAL' || !timePresets.includes(String(v))))
+      invalid('time_preset is EQUAL to one of ' + timePresets.join(', ') + '.');
+  });
+  set.rule(at + '.attribution_window', () => {
+    if (g.field === 'attribution_window' && (g.operator !== 'EQUAL' || v !== 'ACCOUNT_DEFAULT'))
+      invalid('attribution_window is EQUAL to ACCOUNT_DEFAULT, the only value Meta allows.');
+  });
+  set.rule(at + '.entity_type', () => {
+    if (g.field === 'entity_type' && (g.operator !== 'EQUAL' || !['AD', 'ADSET', 'CAMPAIGN'].includes(String(v))))
+      invalid('entity_type is EQUAL to AD, ADSET or CAMPAIGN.');
+  });
+  set.rule(at + '.ids', () => {
+    if (['id', 'ad.id', 'adset.id', 'campaign.id', 'aggregation_id'].includes(String(g.field))) {
+      const ids = idList(v);
+      if (
+        !['EQUAL', 'IN', 'NOT_IN'].includes(String(g.operator)) ||
+        !ids.length ||
+        ids.length > maxIds ||
+        !ids.every(numeric)
+      )
+        invalid(g.field + ' lists 1 to ' + maxIds + ' numeric IDs with EQUAL, IN or NOT_IN.');
+    }
+  });
+}
+function checkEvaluation(e: JsonObject | undefined, set: RuleSet): JsonObject | undefined {
+  if (
+    !set.rule('evaluation_spec', () => {
+      if (!e || Object.keys(e).some(k => !['evaluation_type', 'filters', 'trigger'].includes(k)))
+        invalid('evaluation_spec is {evaluation_type, filters, trigger?}.');
+    })
+  )
+    return undefined;
+  const ev = e as JsonObject;
+  set.rule('evaluation_type', () => {
+    if (!['SCHEDULE', 'TRIGGER'].includes(String(ev.evaluation_type)))
+      invalid('evaluation_type is SCHEDULE or TRIGGER.');
+  });
+  const f = ev.filters;
+  const listed = set.rule('evaluation_spec.filters', () => {
+    if (!Array.isArray(f) || !f.length || f.length > 50) invalid('evaluation_spec.filters lists 1 to 50 filters.');
+  });
+  if (Array.isArray(f)) f.slice(0, 50).forEach((x, i) => checkFilter(x, 'filters[' + i + ']', set));
+  if (listed && Array.isArray(f)) {
+    const fields = f.map(x => (x as JsonObject).field);
+    set.rule('evaluation_spec.filters', () => {
+      if (!fields.includes('entity_type') && !fields.includes('id'))
+        invalid('Meta requires an entity_type or id filter on every rule (Evaluation Spec).');
+    });
+    for (const once of ['time_preset', 'attribution_window', 'entity_type', 'id'])
+      set.rule('evaluation_spec.filters', () => {
+        if (fields.filter(x => x === once).length > 1) invalid('A rule has one ' + once + ' filter.');
+      });
+  }
+  if (ev.evaluation_type === 'TRIGGER') {
+    const t = ev.trigger;
     if (
-      !['EQUAL', 'IN', 'NOT_IN'].includes(String(f.operator)) ||
-      !ids.length ||
-      ids.length > maxIds ||
-      !ids.every(numeric)
-    )
-      invalid(f.field + ' lists 1 to ' + maxIds + ' numeric IDs with EQUAL, IN or NOT_IN.');
-  }
+      set.rule('trigger', () => {
+        if (!object(t) || Object.keys(t).some(k => !['type', 'field', 'value', 'operator'].includes(k)))
+          invalid('A TRIGGER rule has one trigger {type, field, value, operator}.');
+      })
+    ) {
+      const tr = t as JsonObject;
+      set.rule('trigger.type', () => {
+        if (!triggers.includes(String(tr.type))) invalid('trigger.type is one of ' + triggers.join(', ') + '.');
+      });
+      set.rule('trigger.field', () => {
+        if (tr.type !== 'METADATA_CREATION' && (typeof tr.field !== 'string' || !tr.field))
+          invalid('trigger.field is required except for METADATA_CREATION.');
+      });
+      set.rule('trigger.operator', () => {
+        if (tr.type === 'STATS_MILESTONE' && tr.operator !== 'EQUAL')
+          invalid('A STATS_MILESTONE trigger uses EQUAL (Trigger based ad rules).');
+      });
+      set.rule('trigger.operator', () => {
+        if (tr.operator !== undefined && !operators.includes(String(tr.operator)))
+          invalid('trigger.operator is one of ' + operators.join(', ') + '.');
+      });
+    }
+  } else
+    set.rule('trigger', () => {
+      if (ev.trigger !== undefined) invalid('Only TRIGGER rules have a trigger.');
+    });
+  return ev;
 }
-function checkEvaluation(e: JsonObject | undefined): JsonObject {
-  if (!e || Object.keys(e).some(k => !['evaluation_type', 'filters', 'trigger'].includes(k)))
-    invalid('evaluation_spec is {evaluation_type, filters, trigger?}.');
-  if (!['SCHEDULE', 'TRIGGER'].includes(String(e.evaluation_type))) invalid('evaluation_type is SCHEDULE or TRIGGER.');
-  const f = e.filters;
-  if (!Array.isArray(f) || !f.length || f.length > 50) invalid('evaluation_spec.filters lists 1 to 50 filters.');
-  f.forEach((x, i) => checkFilter(x, 'filters[' + i + ']'));
-  const fields = f.map(x => (x as JsonObject).field);
-  if (!fields.includes('entity_type') && !fields.includes('id'))
-    invalid('Meta requires an entity_type or id filter on every rule (Evaluation Spec).');
-  for (const once of ['time_preset', 'attribution_window', 'entity_type', 'id'])
-    if (fields.filter(x => x === once).length > 1) invalid('A rule has one ' + once + ' filter.');
-  if (e.evaluation_type === 'TRIGGER') {
-    const t = e.trigger;
-    if (!object(t) || Object.keys(t).some(k => !['type', 'field', 'value', 'operator'].includes(k)))
-      invalid('A TRIGGER rule has one trigger {type, field, value, operator}.');
-    if (!triggers.includes(String(t.type))) invalid('trigger.type is one of ' + triggers.join(', ') + '.');
-    if (t.type !== 'METADATA_CREATION' && (typeof t.field !== 'string' || !t.field))
-      invalid('trigger.field is required except for METADATA_CREATION.');
-    if (t.type === 'STATS_MILESTONE' && t.operator !== 'EQUAL')
-      invalid('A STATS_MILESTONE trigger uses EQUAL (Trigger based ad rules).');
-    if (t.operator !== undefined && !operators.includes(String(t.operator)))
-      invalid('trigger.operator is one of ' + operators.join(', ') + '.');
-  } else if (e.trigger !== undefined) invalid('Only TRIGGER rules have a trigger.');
-  return e;
-}
-function checkExecution(x: JsonObject | undefined, evaluation: string): JsonObject {
-  if (!x || Object.keys(x).some(k => !['execution_type', 'execution_options'].includes(k)))
-    invalid('execution_spec is {execution_type, execution_options?}.');
-  const type = String(x.execution_type);
-  if (type === 'PING_ENDPOINT')
-    invalid(
-      'PING_ENDPOINT pings a webhook subscription of the app, and AMCP runs no endpoint for it. Use NOTIFICATION.',
-    );
-  if (!executions[type]) invalid('execution_type is one of ' + Object.keys(executions).join(', ') + '.');
-  if (!executions[type]!.includes(evaluation))
-    invalid(type + ' runs only in ' + executions[type]!.join(' or ') + ' rules (Execution Spec).');
-  const opts = x.execution_options;
-  if (opts !== undefined && (!Array.isArray(opts) || opts.length > optionFields.length))
-    invalid('execution_options lists {field, value, operator: "EQUAL"} options.');
+function checkExecution(x: JsonObject | undefined, evaluation: string, set: RuleSet): JsonObject | undefined {
+  if (
+    !set.rule('execution_spec', () => {
+      if (!x || Object.keys(x).some(k => !['execution_type', 'execution_options'].includes(k)))
+        invalid('execution_spec is {execution_type, execution_options?}.');
+    })
+  )
+    return undefined;
+  const xs = x as JsonObject;
+  const type = String(xs.execution_type);
+  set.rule('execution_type', () => {
+    if (type === 'PING_ENDPOINT')
+      invalid(
+        'PING_ENDPOINT pings a webhook subscription of the app, and AMCP runs no endpoint for it. Use NOTIFICATION.',
+      );
+    if (!executions[type]) invalid('execution_type is one of ' + Object.keys(executions).join(', ') + '.');
+    if (['SCHEDULE', 'TRIGGER'].includes(evaluation) && !executions[type]!.includes(evaluation))
+      invalid(type + ' runs only in ' + executions[type]!.join(' or ') + ' rules (Execution Spec).');
+  });
+  const opts = xs.execution_options;
+  set.rule('execution_options', () => {
+    if (opts !== undefined && (!Array.isArray(opts) || opts.length > optionFields.length))
+      invalid('execution_options lists {field, value, operator: "EQUAL"} options.');
+  });
   const seen = new Set<string>();
-  for (const o of (opts ?? []) as unknown[]) {
-    if (!object(o) || Object.keys(o).some(k => !['field', 'value', 'operator'].includes(k)) || o.operator !== 'EQUAL')
-      invalid('Each execution option is {field, value, operator: "EQUAL"}, the only operator Meta supports.');
-    if (!optionFields.includes(String(o.field))) invalid('Execution options are ' + optionFields.join(', ') + '.');
-    if (seen.has(String(o.field))) invalid('Each execution option appears once.');
-    seen.add(String(o.field));
-  }
-  const o = optionsOf(x);
-  if (o.user_ids !== undefined) {
-    const u = o.user_ids;
-    if (!Array.isArray(u) || !u.length || u.length > 50 || !u.every(v => numeric(String(v))))
-      invalid('user_ids lists 1 to 50 numeric user IDs.');
-  }
+  if (Array.isArray(opts))
+    for (const o of opts.slice(0, optionFields.length) as unknown[])
+      set.rule('execution_options', () => {
+        if (
+          !object(o) ||
+          Object.keys(o).some(k => !['field', 'value', 'operator'].includes(k)) ||
+          o.operator !== 'EQUAL'
+        )
+          invalid('Each execution option is {field, value, operator: "EQUAL"}, the only operator Meta supports.');
+        if (!optionFields.includes(String(o.field))) invalid('Execution options are ' + optionFields.join(', ') + '.');
+        if (seen.has(String(o.field))) invalid('Each execution option appears once.');
+        seen.add(String(o.field));
+      });
+  const o = optionsOf(xs);
+  set.rule('user_ids', () => {
+    if (o.user_ids !== undefined) {
+      const u = o.user_ids;
+      if (!Array.isArray(u) || !u.length || u.length > 50 || !u.every(v => numeric(String(v))))
+        invalid('user_ids lists 1 to 50 numeric user IDs.');
+    }
+  });
   for (const k of ['execution_count_limit', 'action_frequency'])
-    if (o[k] !== undefined && !(Number.isSafeInteger(o[k]) && (o[k] as number) > 0))
-      invalid(k + ' is a positive whole number.');
+    set.rule(k, () => {
+      if (o[k] !== undefined && !(Number.isSafeInteger(o[k]) && (o[k] as number) > 0))
+        invalid(k + ' is a positive whole number.');
+    });
   const budgetOrBid = ['CHANGE_BUDGET', 'CHANGE_CAMPAIGN_BUDGET', 'CHANGE_BID'].includes(type);
   if (budgetOrBid) {
     const c = o.change_spec;
-    if (!object(c) || Object.keys(c).some(k => !['amount', 'limit', 'unit', 'target_field'].includes(k)))
-      invalid(type + ' needs change_spec {amount, unit, limit?, target_field?}.');
-    if (!num(c.amount) || c.amount === 0) invalid('change_spec.amount is a number other than 0.');
-    if (c.target_field === undefined && !['PERCENTAGE', 'ACCOUNT_CURRENCY'].includes(String(c.unit)))
-      invalid('change_spec.unit is PERCENTAGE or ACCOUNT_CURRENCY unless target_field is set.');
-    if (c.target_field !== undefined) {
-      if (typeof c.target_field !== 'string' || !/^[a-z0-9_]{1,100}$/.test(c.target_field))
-        invalid('change_spec.target_field is an Insights field.');
-      const range = c.limit;
-      if (!Array.isArray(range) || range.length !== 2 || !range.every(num) || range[0]! >= range[1]!)
-        invalid('With target_field, change_spec.limit is [lowest, highest] (Change Spec), which bounds the scaling.');
-    } else if (c.amount > 0 && !(num(c.limit) && c.limit > 0))
-      invalid(
-        'An increase needs change_spec.limit, the highest ' +
-          (type === 'CHANGE_BID' ? 'bid' : 'budget') +
-          ' Meta may set, in minor units of the account currency.',
-      );
-    else if (c.limit !== undefined && !(num(c.limit) && c.limit >= 0))
-      invalid('change_spec.limit is an amount in minor units.');
-  } else if (o.change_spec !== undefined)
-    invalid('change_spec applies to CHANGE_BUDGET, CHANGE_CAMPAIGN_BUDGET and CHANGE_BID.');
+    if (
+      set.rule('change_spec', () => {
+        if (!object(c) || Object.keys(c).some(k => !['amount', 'limit', 'unit', 'target_field'].includes(k)))
+          invalid(type + ' needs change_spec {amount, unit, limit?, target_field?}.');
+      })
+    ) {
+      const cs = c as JsonObject;
+      const amount = set.rule('change_spec.amount', () => {
+        if (!num(cs.amount) || cs.amount === 0) invalid('change_spec.amount is a number other than 0.');
+      });
+      set.rule('change_spec.unit', () => {
+        if (cs.target_field === undefined && !['PERCENTAGE', 'ACCOUNT_CURRENCY'].includes(String(cs.unit)))
+          invalid('change_spec.unit is PERCENTAGE or ACCOUNT_CURRENCY unless target_field is set.');
+      });
+      if (cs.target_field !== undefined) {
+        set.rule('change_spec.target_field', () => {
+          if (typeof cs.target_field !== 'string' || !/^[a-z0-9_]{1,100}$/.test(cs.target_field))
+            invalid('change_spec.target_field is an Insights field.');
+        });
+        set.rule('change_spec.limit', () => {
+          const range = cs.limit;
+          if (!Array.isArray(range) || range.length !== 2 || !range.every(num) || range[0]! >= range[1]!)
+            invalid(
+              'With target_field, change_spec.limit is [lowest, highest] (Change Spec), which bounds the scaling.',
+            );
+        });
+      } else
+        set.rule('change_spec.limit', () => {
+          if (amount && (cs.amount as number) > 0 && !(num(cs.limit) && cs.limit > 0))
+            invalid(
+              'An increase needs change_spec.limit, the highest ' +
+                (type === 'CHANGE_BID' ? 'bid' : 'budget') +
+                ' Meta may set, in minor units of the account currency.',
+            );
+          else if (cs.limit !== undefined && !(num(cs.limit) && cs.limit >= 0))
+            invalid('change_spec.limit is an amount in minor units.');
+        });
+    }
+  } else
+    set.rule('change_spec', () => {
+      if (o.change_spec !== undefined)
+        invalid('change_spec applies to CHANGE_BUDGET, CHANGE_CAMPAIGN_BUDGET and CHANGE_BID.');
+    });
   if (type === 'REBALANCE_BUDGET') {
     const r = o.rebalance_spec;
     if (
-      !object(r) ||
-      Object.keys(r).some(k => !['type', 'target_field', 'target_count', 'is_cross_campaign', 'is_inverse'].includes(k))
-    )
-      invalid(
-        'REBALANCE_BUDGET needs rebalance_spec {type, target_field?, target_count?, is_cross_campaign?, is_inverse?}.',
-      );
-    if (!rebalanceTypes.includes(String(r.type)))
-      invalid('rebalance_spec.type is one of ' + rebalanceTypes.join(', ') + '.');
-    if ((r.type !== 'EVEN' || r.target_count !== undefined) && (typeof r.target_field !== 'string' || !r.target_field))
-      invalid('rebalance_spec.target_field is required unless type is EVEN without target_count.');
-    if (r.target_count !== undefined && !(Number.isSafeInteger(r.target_count) && (r.target_count as number) > 0))
-      invalid('rebalance_spec.target_count is a positive whole number.');
-  } else if (o.rebalance_spec !== undefined) invalid('rebalance_spec applies to REBALANCE_BUDGET.');
-  return x;
+      set.rule('rebalance_spec', () => {
+        if (
+          !object(r) ||
+          Object.keys(r).some(
+            k => !['type', 'target_field', 'target_count', 'is_cross_campaign', 'is_inverse'].includes(k),
+          )
+        )
+          invalid(
+            'REBALANCE_BUDGET needs rebalance_spec {type, target_field?, target_count?, is_cross_campaign?, is_inverse?}.',
+          );
+      })
+    ) {
+      const rs = r as JsonObject;
+      set.rule('rebalance_spec.type', () => {
+        if (!rebalanceTypes.includes(String(rs.type)))
+          invalid('rebalance_spec.type is one of ' + rebalanceTypes.join(', ') + '.');
+      });
+      set.rule('rebalance_spec.target_field', () => {
+        if (
+          (rs.type !== 'EVEN' || rs.target_count !== undefined) &&
+          (typeof rs.target_field !== 'string' || !rs.target_field)
+        )
+          invalid('rebalance_spec.target_field is required unless type is EVEN without target_count.');
+      });
+      set.rule('rebalance_spec.target_count', () => {
+        if (rs.target_count !== undefined && !(Number.isSafeInteger(rs.target_count) && (rs.target_count as number) > 0))
+          invalid('rebalance_spec.target_count is a positive whole number.');
+      });
+    }
+  } else
+    set.rule('rebalance_spec', () => {
+      if (o.rebalance_spec !== undefined) invalid('rebalance_spec applies to REBALANCE_BUDGET.');
+    });
+  return xs;
 }
-function checkSchedule(s: JsonObject | undefined): void {
-  if (!s || Object.keys(s).some(k => !['schedule_type', 'schedule'].includes(k)))
-    invalid('schedule_spec is {schedule_type, schedule?}.');
-  if (!['DAILY', 'HOURLY', 'SEMI_HOURLY', 'CUSTOM'].includes(String(s.schedule_type)))
-    invalid('schedule_type is DAILY, HOURLY, SEMI_HOURLY or CUSTOM.');
-  if (s.schedule_type !== 'CUSTOM') {
-    if (s.schedule !== undefined) invalid('Only CUSTOM schedules list times.');
+function checkSchedule(s: JsonObject | undefined, set: RuleSet): void {
+  if (
+    !set.rule('schedule_spec', () => {
+      if (!s || Object.keys(s).some(k => !['schedule_type', 'schedule'].includes(k)))
+        invalid('schedule_spec is {schedule_type, schedule?}.');
+    })
+  )
+    return;
+  const sp = s as JsonObject;
+  set.rule('schedule_type', () => {
+    if (!['DAILY', 'HOURLY', 'SEMI_HOURLY', 'CUSTOM'].includes(String(sp.schedule_type)))
+      invalid('schedule_type is DAILY, HOURLY, SEMI_HOURLY or CUSTOM.');
+  });
+  if (sp.schedule_type !== 'CUSTOM') {
+    set.rule('schedule', () => {
+      if (sp.schedule !== undefined) invalid('Only CUSTOM schedules list times.');
+    });
     return;
   }
-  const list = s.schedule;
-  if (!Array.isArray(list) || !list.length || list.length > 50) invalid('A CUSTOM schedule lists 1 to 50 entries.');
-  for (const e of list as unknown[]) {
-    if (!object(e) || Object.keys(e).some(k => !['start_minute', 'end_minute', 'days'].includes(k)))
-      invalid('A schedule entry is {start_minute?, end_minute?, days?}.');
-    if (e.start_minute === undefined && e.days === undefined) invalid('Each schedule entry has start_minute or days.');
-    const minute = (v: unknown) =>
-      Number.isSafeInteger(v) && (v as number) >= 0 && (v as number) < 1440 && (v as number) % 30 === 0;
-    if (e.start_minute !== undefined && !minute(e.start_minute))
-      invalid('start_minute is minutes after midnight, a multiple of 30.');
-    if (
-      e.end_minute !== undefined &&
-      (!minute(e.end_minute) || e.start_minute === undefined || (e.end_minute as number) < (e.start_minute as number))
-    )
-      invalid('end_minute is a multiple of 30, not before start_minute.');
-    if (e.days !== undefined) {
-      const d = e.days;
+  const list = sp.schedule;
+  set.rule('schedule', () => {
+    if (!Array.isArray(list) || !list.length || list.length > 50) invalid('A CUSTOM schedule lists 1 to 50 entries.');
+  });
+  if (!Array.isArray(list)) return;
+  for (const e of list.slice(0, 50) as unknown[])
+    set.rule('schedule', () => {
+      if (!object(e) || Object.keys(e).some(k => !['start_minute', 'end_minute', 'days'].includes(k)))
+        invalid('A schedule entry is {start_minute?, end_minute?, days?}.');
+      if (e.start_minute === undefined && e.days === undefined)
+        invalid('Each schedule entry has start_minute or days.');
+      const minute = (v: unknown) =>
+        Number.isSafeInteger(v) && (v as number) >= 0 && (v as number) < 1440 && (v as number) % 30 === 0;
+      if (e.start_minute !== undefined && !minute(e.start_minute))
+        invalid('start_minute is minutes after midnight, a multiple of 30.');
       if (
-        !Array.isArray(d) ||
-        !d.length ||
-        !d.every(x => Number.isSafeInteger(x) && x >= 0 && x <= 6) ||
-        new Set(d).size !== d.length
+        e.end_minute !== undefined &&
+        (!minute(e.end_minute) || e.start_minute === undefined || (e.end_minute as number) < (e.start_minute as number))
       )
-        invalid('days lists different days from 0 (Sunday) to 6 (Saturday).');
-    }
-  }
+        invalid('end_minute is a multiple of 30, not before start_minute.');
+      if (e.days !== undefined) {
+        const d = e.days;
+        if (
+          !Array.isArray(d) ||
+          !d.length ||
+          !d.every(x => Number.isSafeInteger(x) && x >= 0 && x <= 6) ||
+          new Set(d).size !== d.length
+        )
+          invalid('days lists different days from 0 (Sunday) to 6 (Saturday).');
+      }
+    });
 }
 /** The rule's full definition, validated: the one sent by a create or a full update. */
-function checkRule(b: JsonObject): void {
-  const e = checkEvaluation(spec(b.evaluation_spec)),
-    x = checkExecution(spec(b.execution_spec), String(e.evaluation_type));
-  if (e.evaluation_type === 'SCHEDULE') checkSchedule(spec(b.schedule_spec));
-  else if (b.schedule_spec !== undefined)
-    invalid('TRIGGER rules take no schedule_spec: Meta checks them in real time.');
+function checkRule(b: JsonObject, set: RuleSet): void {
+  const before = set.found.length;
+  const e = checkEvaluation(spec(b.evaluation_spec), set),
+    x = checkExecution(spec(b.execution_spec), String(e?.evaluation_type), set);
+  if (e?.evaluation_type === 'SCHEDULE') checkSchedule(spec(b.schedule_spec), set);
+  else if (e)
+    set.rule('schedule_spec', () => {
+      if (b.schedule_spec !== undefined)
+        invalid('TRIGGER rules take no schedule_spec: Meta checks them in real time.');
+    });
+  // What the rule can raise is read from specs that held; a broken spec has said its own sentence.
+  if (!e || !x || set.found.length > before) return;
   const t = targets(e),
     type = String(x.execution_type),
     fx = effect(x);
   if (fx.raises) {
     // A rule that can raise spend or delivery names what it acts on, so the review can list it and bound it.
-    if (type === 'ROTATE') {
-      if (!filtersOf(e).some(f => f.field === 'adset.id') || t.level !== 'AD')
-        invalid('ROTATE needs an adset.id filter and entity_type AD (Execution Spec).');
-    } else if (!t.ids.length || filtersOf(e).find(f => f.field === 'id')?.operator === 'NOT_IN')
-      invalid(
-        'A rule that can raise spend or delivery names the objects it acts on with an id filter (IN or EQUAL), so the review can list and bound each one.',
-      );
-    if (changeLevel[type] && t.level !== changeLevel[type])
-      invalid(type + ' acts on ' + changeLevel[type] + ' objects: add entity_type ' + changeLevel[type] + '.');
-    if (type === 'UNPAUSE' && !t.level) invalid('Name the level of the objects with entity_type.');
+    set.rule('evaluation_spec', () => {
+      if (type === 'ROTATE') {
+        if (!filtersOf(e).some(f => f.field === 'adset.id') || t.level !== 'AD')
+          invalid('ROTATE needs an adset.id filter and entity_type AD (Execution Spec).');
+      } else if (!t.ids.length || filtersOf(e).find(f => f.field === 'id')?.operator === 'NOT_IN')
+        invalid(
+          'A rule that can raise spend or delivery names the objects it acts on with an id filter (IN or EQUAL), so the review can list and bound each one.',
+        );
+    });
+    set.rule('entity_type', () => {
+      if (changeLevel[type] && t.level !== changeLevel[type])
+        invalid(type + ' acts on ' + changeLevel[type] + ' objects: add entity_type ' + changeLevel[type] + '.');
+    });
+    set.rule('entity_type', () => {
+      if (type === 'UNPAUSE' && !t.level) invalid('Name the level of the objects with entity_type.');
+    });
   }
 }
 export function assertMetaRule(p: CompiledRequest): void {
   const kind = metaRuleKind(p);
   if (!kind) return;
   assertNoMethodOverride(p);
-  if (Object.keys(p.query).length || Object.keys(p.headers).length)
-    invalid('Rule writes take their parameters in the body, without query or header overrides.');
+  const set = violationSet('INVALID_META_AD_RULE');
+  set.rule('query', () => {
+    if (Object.keys(p.query).length || Object.keys(p.headers).length)
+      invalid('Rule writes take their parameters in the body, without query or header overrides.');
+  });
   const b = p.body === undefined ? {} : p.body;
-  if (!object(b)) invalid('Send the rule as an object.');
+  if (!object(b)) {
+    set.rule('body', () => invalid('Send the rule as an object.'));
+    return set.done();
+  }
   if (kind === 'delete') {
-    if (Object.keys(b).length) invalid('Deletion takes only the rule in the path.');
-    return;
+    set.rule('body', () => {
+      if (Object.keys(b).length) invalid('Deletion takes only the rule in the path.');
+    });
+    return set.done();
   }
   const fields = ['name', 'evaluation_spec', 'execution_spec', 'schedule_spec', 'status'];
-  const extra = Object.keys(b).filter(k => !fields.includes(k));
-  if (extra.length) invalid('A rule takes ' + fields.join(', ') + '; unqualified: ' + extra.join(', ') + '.');
-  if (b.status !== undefined && !['ENABLED', 'DISABLED'].includes(String(b.status)))
-    invalid('status is ENABLED or DISABLED.');
-  if (kind === 'update' && Object.keys(b).length === 1 && b.status !== undefined) return;
-  if (kind === 'create' && b.status === undefined)
-    invalid('Name the status, ENABLED or DISABLED: a rule acts as soon as it is enabled.');
-  if (!text(b.name, 255)) invalid('name has 1 to 255 characters without surrounding spaces or control characters.');
+  set.rule('body', () => {
+    const extra = Object.keys(b).filter(k => !fields.includes(k));
+    if (extra.length) invalid('A rule takes ' + fields.join(', ') + '; unqualified: ' + extra.join(', ') + '.');
+  });
+  set.rule('status', () => {
+    if (b.status !== undefined && !['ENABLED', 'DISABLED'].includes(String(b.status)))
+      invalid('status is ENABLED or DISABLED.');
+  });
+  if (kind === 'update' && Object.keys(b).length === 1 && b.status !== undefined) return set.done();
+  set.rule('status', () => {
+    if (kind === 'create' && b.status === undefined)
+      invalid('Name the status, ENABLED or DISABLED: a rule acts as soon as it is enabled.');
+  });
+  set.rule('name', () => {
+    if (!text(b.name, 255)) invalid('name has 1 to 255 characters without surrounding spaces or control characters.');
+  });
   // "To update a spec, provide all fields, including those that are unchanged" (API Calls).
-  if (b.evaluation_spec === undefined || b.execution_spec === undefined)
-    invalid('Send evaluation_spec and execution_spec whole: Meta replaces them, so an update restates every field.');
-  checkRule(b);
+  const whole = set.rule('evaluation_spec', () => {
+    if (b.evaluation_spec === undefined || b.execution_spec === undefined)
+      invalid('Send evaluation_spec and execution_spec whole: Meta replaces them, so an update restates every field.');
+  });
+  if (whole) checkRule(b, set);
+  set.done();
 }
 const graph = (p: CompiledRequest, path: string, query: JsonObject, page: {object?: string} = {}): Read =>
   readOf<Read>(p, {

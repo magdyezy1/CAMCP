@@ -5,6 +5,7 @@ import type {GatewayStateChecks, ReviewedFamily} from './reviewed-family.js';
 import {MirrorError} from './errors.js';
 import type {CompiledRequest, JsonObject} from './types.js';
 import {defineFamily} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Meta native copies, per the Marketing API reference for Ad Campaign Group, Ad Campaign and Adgroup /copies
@@ -53,40 +54,66 @@ function invalid(field: string, message: string): never {
 /** Validates the request before review; nothing here reads or contacts Meta. */
 export function assertMetaCopy(plan: CompiledRequest, body: JsonObject): void {
   const kind = metaCopyKind(plan)!;
-  const extra = Object.keys(body).find(k => !allowed[kind].includes(k));
-  if (extra) invalid(extra, '"' + extra + '" is outside the qualified ' + kind + ' copy contract.');
-  if (body.status_option !== 'PAUSED') invalid('status_option', 'Copies must be created with status_option PAUSED.');
-  if (body.deep_copy !== undefined && typeof body.deep_copy !== 'boolean')
-    invalid('deep_copy', 'deep_copy must be true or false.');
-  if (kind === 'campaign' && body.deep_copy !== true)
-    for (const field of ['start_time', 'end_time'])
-      if (body[field] !== undefined)
-        invalid(field, field + ' applies to the ad sets of a deep campaign copy; set deep_copy true or omit it.');
-  const target = kind === 'adset' ? 'campaign_id' : kind === 'ad' ? 'adset_id' : undefined;
-  if (target && body[target] !== undefined && !numeric(body[target]))
-    invalid(target, target + ' must be a numeric Meta ID.');
+  // Every independent rule is judged and the copy is refused once with all that are broken (r25-violations-waves-1).
+  const set = violationSet('INVALID_META_COPY');
+  set.rule('body', () => {
+    const extra = Object.keys(body).find(k => !allowed[kind].includes(k));
+    if (extra) invalid(extra, '"' + extra + '" is outside the qualified ' + kind + ' copy contract.');
+  });
+  set.rule('status_option', () => {
+    if (body.status_option !== 'PAUSED') invalid('status_option', 'Copies must be created with status_option PAUSED.');
+  });
+  set.rule('deep_copy', () => {
+    if (body.deep_copy !== undefined && typeof body.deep_copy !== 'boolean')
+      invalid('deep_copy', 'deep_copy must be true or false.');
+  });
   for (const field of ['start_time', 'end_time'])
-    if (body[field] !== undefined && (!Number.isSafeInteger(body[field]) || body[field] < 0))
-      invalid(field, field + ' must be a UTC UNIX timestamp in seconds.');
-  if (body.end_time > 0 && body.start_time !== undefined && body.end_time <= body.start_time)
-    invalid('end_time', 'end_time must be after start_time (or 0 for no end).');
+    set.rule(field, () => {
+      if (kind === 'campaign' && body.deep_copy !== true && body[field] !== undefined)
+        invalid(field, field + ' applies to the ad sets of a deep campaign copy; set deep_copy true or omit it.');
+    });
+  const target = kind === 'adset' ? 'campaign_id' : kind === 'ad' ? 'adset_id' : undefined;
+  set.rule(target ?? 'target', () => {
+    if (target && body[target] !== undefined && !numeric(body[target]))
+      invalid(target, target + ' must be a numeric Meta ID.');
+  });
+  const times = ['start_time', 'end_time'].map(field =>
+    set.rule(field, () => {
+      if (body[field] !== undefined && (!Number.isSafeInteger(body[field]) || body[field] < 0))
+        invalid(field, field + ' must be a UTC UNIX timestamp in seconds.');
+    }),
+  );
+  set.rule('end_time', () => {
+    if (times[0] && times[1] && body.end_time > 0 && body.start_time !== undefined && body.end_time <= body.start_time)
+      invalid('end_time', 'end_time must be after start_time (or 0 for no end).');
+  });
   const rename = body.rename_options;
   if (rename !== undefined) {
-    if (!obj(rename)) invalid('rename_options', 'rename_options must be an object.');
-    const bad = Object.keys(rename).find(k => !['rename_strategy', 'rename_prefix', 'rename_suffix'].includes(k));
-    if (bad) invalid('rename_options/' + bad, '"rename_options/' + bad + '" is outside the documented rename options.');
-    if (
-      rename.rename_strategy !== undefined &&
-      !['DEEP_RENAME', 'ONLY_TOP_LEVEL_RENAME', 'NO_RENAME'].includes(rename.rename_strategy)
-    )
-      invalid(
-        'rename_options/rename_strategy',
-        'rename_strategy must be DEEP_RENAME, ONLY_TOP_LEVEL_RENAME or NO_RENAME.',
-      );
+    if (!set.rule('rename_options', () => !obj(rename) && invalid('rename_options', 'rename_options must be an object.')))
+      return set.done();
+    const ro = rename as JsonObject;
+    set.rule('rename_options', () => {
+      const bad = Object.keys(ro).find(k => !['rename_strategy', 'rename_prefix', 'rename_suffix'].includes(k));
+      if (bad)
+        invalid('rename_options/' + bad, '"rename_options/' + bad + '" is outside the documented rename options.');
+    });
+    set.rule('rename_options/rename_strategy', () => {
+      if (
+        ro.rename_strategy !== undefined &&
+        !['DEEP_RENAME', 'ONLY_TOP_LEVEL_RENAME', 'NO_RENAME'].includes(ro.rename_strategy as string)
+      )
+        invalid(
+          'rename_options/rename_strategy',
+          'rename_strategy must be DEEP_RENAME, ONLY_TOP_LEVEL_RENAME or NO_RENAME.',
+        );
+    });
     for (const k of ['rename_prefix', 'rename_suffix'])
-      if (rename[k] !== undefined && (typeof rename[k] !== 'string' || [...rename[k]].length > 100))
-        invalid('rename_options/' + k, k + ' must be text of at most 100 characters.');
+      set.rule('rename_options/' + k, () => {
+        if (ro[k] !== undefined && (typeof ro[k] !== 'string' || [...(ro[k] as string)].length > 100))
+          invalid('rename_options/' + k, k + ' must be text of at most 100 characters.');
+      });
   }
+  set.done();
 }
 
 const childSetFields = 'id,campaign_id,daily_budget,lifetime_budget',

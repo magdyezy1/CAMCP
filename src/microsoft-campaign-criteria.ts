@@ -3,6 +3,7 @@ import {MirrorError} from './errors.js';
 import {defineFamily, familyCodeError, type OneCodeRefusal} from './family-kit.js';
 import type {CompiledRequest, DeclaredOperation, JsonObject} from './types.js';
 import {compileMicrosoft, getByIdsPayload} from './microsoft-native.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Microsoft Advertising campaign location criteria (CMP-03, owner decision P7). A campaign created through the API has
@@ -121,31 +122,45 @@ const shape =
   'Add 1–100 positive location criteria, each exactly {"Type":"BiddableCampaignCriterion","CampaignId","Criterion":{"Type":"LocationCriterion","LocationId"}}. Negative criteria, other criterion types, Id, Status and bid or cashback adjustments are not part of this reviewed contract; Microsoft applies no bid adjustment when CriterionBid is omitted.';
 export function assertMicrosoftCriteria(p: CompiledRequest): void {
   const b = p.body as JsonObject;
-  if (b.CriterionType !== 'Targets')
-    fail('Microsoft location criteria are added and deleted with CriterionType Targets.', {field: 'CriterionType'});
-  if (p.method === 'DELETE') return;
+  // Every independent rule is judged and the request is refused once with all that are broken (r25-violations-waves-1).
+  const set = violationSet('INVALID_MICROSOFT_REQUEST');
+  set.rule('CriterionType', () => {
+    if (b.CriterionType !== 'Targets')
+      fail('Microsoft location criteria are added and deleted with CriterionType Targets.', {field: 'CriterionType'});
+  });
+  if (p.method === 'DELETE') return set.done();
   const rows = b.CampaignCriterions;
-  if (
-    !Array.isArray(rows) ||
-    !rows.length ||
-    rows.length > 100 ||
-    rows.some(
-      r =>
-        !obj(r) ||
-        Object.keys(r).sort().join() !== 'CampaignId,Criterion,Type' ||
-        r.Type !== 'BiddableCampaignCriterion' ||
-        !numeric(r.CampaignId) ||
-        !obj(r.Criterion) ||
-        Object.keys(r.Criterion).sort().join() !== 'LocationId,Type' ||
-        r.Criterion.Type !== 'LocationCriterion' ||
-        !numeric(r.Criterion.LocationId),
+  // The same-campaign and unique-location rules read every row, so they are judged only when the rows have the shape.
+  const shaped = set.rule('CampaignCriterions', () => {
+    if (
+      !Array.isArray(rows) ||
+      !rows.length ||
+      rows.length > 100 ||
+      rows.some(
+        r =>
+          !obj(r) ||
+          Object.keys(r).sort().join() !== 'CampaignId,Criterion,Type' ||
+          r.Type !== 'BiddableCampaignCriterion' ||
+          !numeric(r.CampaignId) ||
+          !obj(r.Criterion) ||
+          Object.keys(r.Criterion).sort().join() !== 'LocationId,Type' ||
+          r.Criterion.Type !== 'LocationCriterion' ||
+          !numeric(r.Criterion.LocationId),
+      )
     )
-  )
-    fail(shape);
-  if (new Set(rows.map((r: JsonObject) => r.CampaignId)).size !== 1)
-    fail('All location criteria of one request must name the same campaign.');
-  if (new Set(rows.map((r: JsonObject) => r.Criterion.LocationId)).size !== rows.length)
-    fail('Each location may be added once per request.');
+      fail(shape, {field: 'CampaignCriterions'});
+  });
+  if (shaped) {
+    set.rule('CampaignCriterions', () => {
+      if (new Set(rows.map((r: JsonObject) => r.CampaignId)).size !== 1)
+        fail('All location criteria of one request must name the same campaign.', {field: 'CampaignCriterions'});
+    });
+    set.rule('CampaignCriterions', () => {
+      if (new Set(rows.map((r: JsonObject) => r.Criterion.LocationId)).size !== rows.length)
+        fail('Each location may be added once per request.', {field: 'CampaignCriterions'});
+    });
+  }
+  set.done();
 }
 export function microsoftCriterionSnapshots(p: CompiledRequest): CompiledRequest[] {
   const campaign = criterionCampaign(p),
