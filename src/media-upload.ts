@@ -1849,8 +1849,12 @@ export class MediaUploadService {
     if (!/^[A-Za-z0-9_-]+$/.test(account)) fail('INVALID_ARGUMENT', 'Invalid account ID.');
     const c = this.access(actor, input.platform, account, input.connection_id),
       reviewId = randomUUID();
-    // A member of prepare_batch is a group's part: it gets the group window (src/review-window.ts), a single upload review the five minutes.
-    let expires = Date.now() + reviewWindowMs(undefined, this.batchRun.getStore() === true);
+    // A member of prepare_batch is a group's part: it gets the group window (src/review-window.ts), a single upload review the five minutes. A member
+    // that reuses a media ID already in the provider is checked at execute against that ID's five-minute ownership, which nothing renews here, so it
+    // keeps the five minutes (r25-review-window, review S3-1).
+    let expires =
+      Date.now() +
+      reviewWindowMs(undefined, this.batchRun.getStore() === true && input.existing_media_id === undefined);
     if (
       input.platform === 'linkedin' &&
       typeof input.owner_urn === 'string' &&

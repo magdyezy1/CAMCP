@@ -779,7 +779,7 @@ async function renderOwnerSettings() {
       !(await confirmAction({
         title: uiText('Pause every reviewed write of this workspace?'),
         consequence: uiText(
-          'Executions and media uploads are refused until an owner resumes writes. Reviews prepared now stay valid for five minutes.',
+          'Executions and media uploads are refused until an owner resumes writes. Reviews prepared now stay valid for five minutes (fifteen for a part of a group).',
         ),
         confirmLabel: uiText('Pause all writes'),
       }))

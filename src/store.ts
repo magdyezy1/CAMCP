@@ -1,7 +1,6 @@
 import type {MediaSink} from './media-buffer.js';
 import {operationRecovery, type OperationPhase} from './operation-journal.js';
 import {journalErrorRows} from './provider-error-core.js';
-import {groupOwnershipFloorMs} from './review-window.js';
 import {createHash} from 'node:crypto';
 import {MAX_MEDIA_BYTES} from './drive-media.js';
 import {retainedMediaStats} from './retained-media.js';
@@ -2678,14 +2677,7 @@ export class Store {
       .prepare(
         'INSERT INTO resource_ownership VALUES(?,?,?,?,?) ON CONFLICT(tenant_id,connection_id,account_id,resource) DO UPDATE SET expires_at=excluded.expires_at',
       )
-      .run(
-        connection.tenantId,
-        connection.id,
-        accountId,
-        resource,
-        // A group part's observation outlives the group window (src/review-window.ts); outside a group the floor is 0.
-        Date.now() + Math.min(Math.max(ttlMs, groupOwnershipFloorMs()), 6 * 60 * 60 * 1000),
-      );
+      .run(connection.tenantId, connection.id, accountId, resource, Date.now() + Math.min(ttlMs, 6 * 60 * 60 * 1000));
   }
   /** True when this connection observed the resource in the account's list and that observation has since expired;
    * false when it never did, or when re-provisioning cleared its observations. */

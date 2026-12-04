@@ -158,6 +158,7 @@ export class WriteGroups {
     private reviewed: Reviewed,
     private admit?: Admit,
     private planGate?: PlanGate,
+    private renew?: (actor: Actor, reviewId: string) => Promise<void>,
   ) {}
   /** The parts' frozen requests and reviewed state, in order. */
   private reviews(actor: Actor, parts: string[]): {plan: CompiledRequest; state: unknown; expiresAt: number}[] {
@@ -637,6 +638,9 @@ export class WriteGroups {
     // part needs. A refusal here sends nothing and claims nothing.
     if (this.admit) {
       assertWritesNotPaused(this.store, actor.tenantId);
+      // A part's write path whose ownership lapsed while the group waited is renewed first (r25-review-window, friction 1 step B); a part that
+      // cannot be renewed is refused by its own admit below.
+      for (const part of group.parts as string[]) await this.renew?.(actor, part);
       // r25-askmode-parity: a part's stale-review refusal (a flag it did not list) names the call that prepares the group again.
       const admitted = (group.parts as string[]).map(part => {
         try {
