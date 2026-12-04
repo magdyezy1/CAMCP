@@ -127,7 +127,9 @@ test('money, schedule, time zone and parent links of other providers stay when t
 });
 
 test('a status key with a word on either side (configured_status, effective_status, statusReason) stays', () => {
-  const held = [{id: 'a', configured_status: 'PAUSED', effectiveStatus: 'ACTIVE', status_reason: 'x', other: 'drop me'}];
+  const held = [
+    {id: 'a', configured_status: 'PAUSED', effectiveStatus: 'ACTIVE', status_reason: 'x', other: 'drop me'},
+  ];
   const text = json(compactState(plan({name: 'New'}), held));
   for (const kept of ['PAUSED', 'ACTIVE', '"x"']) assert.ok(text.includes(kept), kept);
   assert.doesNotMatch(text, /drop me/);
