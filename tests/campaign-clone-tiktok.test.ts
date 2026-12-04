@@ -205,14 +205,32 @@ test('a source whose read holds UNSET (never-set fields, as /campaign/get/ retur
       campaign_type: 'UNSET',
       app_promotion_type: 'UNSET',
       campaign_product_source: 'UNSET',
+      campaign_app_profile_page_state: 'UNSET',
       sales_destination: null,
     });
     const r = await x.clone();
     assert.equal(r.success, true, JSON.stringify(r).slice(0, 900));
     const plan = (await x.call('amcp_campaign', {action: 'get', id: r.data.id, detail: 'full'})).data;
     const payload = plan.steps.find((s: JsonObject) => s.id === 'campaign').arguments.payload;
-    assert.equal(payload.app_promotion_type, 'UNSET', 'the read value is copied, and not refused');
-    assert.doesNotMatch(JSON.stringify(plan), /is not in the documented values/, 'and not warned about');
+    assert.equal(payload.app_promotion_type, 'UNSET', 'the read value is copied');
+    // The plan step swallows a compile refusal, so the check that matters is the real prepare: approve and run, as the clone test below does.
+    const summary = (await x.call('amcp_campaign', r.data.next_call.arguments)).data;
+    const approved = await x.call('amcp_campaign', {
+      ...summary.next_call.arguments,
+      ...summary.next_call.add_after_user_approval,
+    });
+    assert.equal(approved.success, true, JSON.stringify(approved).slice(0, 800));
+    const ran = await x.call('amcp_campaign', {action: 'run', id: r.data.id});
+    assert.equal(ran.success, true, JSON.stringify(ran).slice(0, 1200));
+    const sent = x.writes.find(w => w.path === '/v1.3/campaign/create/')!.body as JsonObject;
+    for (const field of [
+      'campaign_type',
+      'app_promotion_type',
+      'campaign_product_source',
+      'campaign_app_profile_page_state',
+    ])
+      assert.equal(sent[field], 'UNSET', field + ' reaches TikTok as read');
+    assert.doesNotMatch(JSON.stringify(ran), /is not in the documented values/, 'and is not warned about');
   } finally {
     x.store.close();
   }
