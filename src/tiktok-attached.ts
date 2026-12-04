@@ -709,7 +709,21 @@ async function fillApp(
     // A body whose goal is no app goal is refused by its own shape rules; the app list is not read for it.
     if (!['INSTALL', 'IN_APP_EVENT', 'VALUE'].includes(b.optimization_goal)) return undefined;
     // The shape check first (S3-3); a typed app_id of any type is the caller's, judged by the shape rule, never replaced (S2-2).
-    if (!shapeHolds(plan, b, b.app_id === undefined ? {app_id: '1'} : {})) return undefined;
+    // The attribution pair's missing half is also discovered here (a choice's next_call may set one field), so a pair with one half typed is judged with a
+    // placeholder for the other; a window pair is not discovered by halves and stays whole-or-nothing.
+    const halfPair = (b.app_attribution_source === undefined) !== (b.app_data_source === undefined);
+    if (
+      !shapeHolds(plan, b, {
+        ...(b.app_id === undefined ? {app_id: '1'} : {}),
+        ...(halfPair
+          ? {
+              app_attribution_source: b.app_attribution_source ?? 'SAN',
+              app_data_source: b.app_data_source ?? 'EVENT_SDK',
+            }
+          : {}),
+      })
+    )
+      return undefined;
     if (b.app_id === undefined) {
       // An iOS 14 dedicated campaign names its app (S2-1; get-upgraded-smart-campaigns returns campaign_type and app_id), so the ad group asks for nothing.
       // A regular app campaign has no app of its own (its ad groups name it): the app is the one the advertiser lists for the platform.
