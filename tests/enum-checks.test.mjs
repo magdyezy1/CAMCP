@@ -13,7 +13,7 @@ import {standardCreates} from './helpers/tiktok-standard-creates.mjs';
  */
 const world = () => advertiserWorld({rotating: false});
 
-test('the live case: an invented objective and budget mode are refused together, before anything is sent', async () => {
+test('the live case: an invented budget mode is refused before anything is sent, an invented objective only warns', async () => {
   const f = standardCreates(world(), {tenant: 'enum-live'});
   try {
     const refused = await f.prepare('campaign', p => ({
@@ -21,14 +21,19 @@ test('the live case: an invented objective and budget mode are refused together,
       objective_type: 'NOT_AN_OBJECTIVE',
       budget_mode: 'BUDGET_MODE_SOMETIMES',
     }));
+    // No current TikTok page enumerates objective_type, so it is advisory (a warning); the closed budget_mode list refuses.
     assertRefused(refused, 'INVALID_ENUM_VALUE', {writes: () => f.sent.length});
     const d = refused.error.details;
-    assert.equal(d.violations_count, 2);
-    assert.deepEqual(d.violations.map(v => v.field).sort(), ['budget_mode', 'objective_type']);
-    const budget = d.violations.find(v => v.field === 'budget_mode');
-    assert.match(budget.message, /BUDGET_MODE_SOMETIMES/);
-    assert.ok(budget.allowed.includes('BUDGET_MODE_DAY'), 'the entry names the allowed values');
-    assert.equal(budget.value, 'BUDGET_MODE_SOMETIMES');
+    assert.equal(d.field, 'budget_mode');
+    assert.match(refused.error.message, /BUDGET_MODE_SOMETIMES/);
+    assert.equal(d.value, 'BUDGET_MODE_SOMETIMES');
+    assert.ok(d.allowed.includes('BUDGET_MODE_DAY'), 'the refusal names the allowed values');
+    const warned = await f.prepare('campaign', p => ({...p, objective_type: 'NOT_AN_OBJECTIVE'}));
+    assert.equal(warned.success, true, JSON.stringify(warned.error));
+    const text = warned.data.request.warnings.join(' ');
+    assert.match(text, /objective_type "NOT_AN_OBJECTIVE" is not in the documented values/);
+    assert.match(text, /TRAFFIC/);
+    assert.match(text, /create-a-campaign/);
   } finally {
     f.close();
   }

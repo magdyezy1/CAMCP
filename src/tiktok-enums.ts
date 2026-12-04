@@ -8,7 +8,7 @@ import type {EnumRule} from './enum-checks.js';
  */
 const create = ['/v1.3/campaign/create/'],
   adgroupCreate = ['/v1.3/adgroup/create/'],
-  docs = 'TikTok API for Business v1.3 campaign and ad group create (src/tiktok-enums.ts)';
+  docs = 'TikTok API for Business v1.3 docs, slugs create-a-campaign, create-an-ad-group, budget (src/tiktok-enums.ts)';
 const rule = (
   paths: readonly string[],
   field: string,
@@ -17,9 +17,9 @@ const rule = (
 ): EnumRule => ({methods: ['POST'], paths, field, values, authority, source: docs});
 
 export const tiktokEnumRules: readonly EnumRule[] = Object.freeze([
-  // Objectives: no current page enumerates them (create-a-campaign links to https://business-api.tiktok.com/marketing_api/docs?id=1737585562434561;
-  // 2026-12-04 re-read: the nine below are the ones the docs and AMCP name). If TikTok adds an objective, a valid create is refused until this row
-  // gains it: flip the row to 'advisory' (a warning only) and add the value.
+  // Objectives: no current page enumerates them (slug create-a-campaign links to https://business-api.tiktok.com/marketing_api/docs?id=1737585562434561;
+  // 2026-12-04 re-read: the nine below are the ones the docs and AMCP name), so the row is advisory (lead and owner rule, 2026-12-04: a false
+  // refusal is worse than TikTok's own, which costs nothing). Make it authoritative only when a current page enumerates every objective.
   rule(create, 'objective_type', [
     'REACH',
     'RF_REACH',
@@ -30,7 +30,7 @@ export const tiktokEnumRules: readonly EnumRule[] = Object.freeze([
     'APP_PROMOTION',
     'WEB_CONVERSIONS',
     'PRODUCT_SALES',
-  ]),
+  ], 'advisory'),
   // Campaign create and the Budget page (slug `budget`) agree on the four modes. The ad group create page names only BUDGET_MODE_TOTAL and the
   // Budget page lists three for an ad group (no INFINITE), but a Reach & Frequency ad group is not covered by either: advisory.
   // The campaign and ad group update routes take no budget_mode (slugs update-a-campaign, update-an-ad-group), so they are not listed.
