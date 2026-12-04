@@ -312,6 +312,35 @@ test('an update sends the whole creative, names the line items using it, and kee
   }
 });
 
+test('r25-update-shapes-rest: an update that names only the name is restated whole from the creative read, shown, and executed whole', async () => {
+  const f = fixture();
+  try {
+    const p = ok(await f.update('3001', {name: 'Autumn'}));
+    const sent = p.data.request.body;
+    assert.equal(sent.name, 'Autumn');
+    assert.equal(sent.retailerId, 77);
+    assert.equal(sent.templateId, 501);
+    assert.equal(sent.templateVariableValues.length, values().length);
+    assert.equal('brandId' in sent, false, 'a creative with no brand gets none invented');
+    const impact = p.data.creative_impact;
+    assert.deepEqual(Object.keys(impact.changed), ['name']);
+    assert.equal(impact.restated_unchanged.retailerId, 77);
+    assert.ok(impact.restated_unchanged.templateVariableValues.length);
+    ok(await f.execute(p));
+    assert.equal(ok(await f.verify(p)).data.status, 'verified');
+    // A creative the read cannot find is refused, never sent partial.
+    refused(await f.update('3999', {name: 'x'}), 'STATE_NOT_FOUND');
+    // A named field stays as sent: an incomplete value list is still judged whole against the template.
+    refused(
+      await f.update('3001', {templateVariableValues: [{id: 'headline', textVariableValue: {text: 'x'}}]}),
+      'INVALID_CRITEO_CREATIVE',
+      /requires/,
+    );
+  } finally {
+    f.store.close();
+  }
+});
+
 test('only the tagged template read is allowed outside the account; the ledger lists both writes', () => {
   const plan = {
     gateway,

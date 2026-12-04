@@ -5,6 +5,7 @@ import type {TransportResult} from './transport.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {criteoPrefix, criteoRoute} from './criteo-version.js';
 import {createsOnPost, defineFamily, fail, readOf} from './family-kit.js';
+import {restateView} from './plain-update.js';
 
 /**
  * Creatives of a Criteo Retail Media account, API 2026-07, from the pinned OpenAPI document (CreateCreative,
@@ -138,11 +139,16 @@ export function assertCriteoCreative(p: CompiledRequest): void {
   const fields = ['name', 'retailerId', 'templateId', 'templateVariableValues', 'brandId'];
   const extra = Object.keys(b).filter(k => !fields.includes(k));
   if (extra.length) invalid('A creative takes ' + fields.join(', ') + '; unqualified: ' + extra.join(', ') + '.');
-  if (!text(b.name, 255)) invalid('name has 1 to 255 characters without surrounding spaces or control characters.');
-  if (!int(b.retailerId)) invalid('retailerId is the retailer of the template, as a number.');
-  if (!int(b.templateId)) invalid('templateId is the creative template, as a number.');
+  // r25-update-shapes-rest: the PUT sends the whole creative, so an update may leave out what the creative already holds; the review puts it back from the
+  // creative's live read (`restateCriteoCreative`) and the complete request is checked after the fill (readRestated), with no stand-in.
+  const left = (k: string) => kind === 'update' && p.readRestated !== true && b[k] === undefined;
+  if (!left('name') && !text(b.name, 255))
+    invalid('name has 1 to 255 characters without surrounding spaces or control characters.');
+  if (!left('retailerId') && !int(b.retailerId)) invalid('retailerId is the retailer of the template, as a number.');
+  if (!left('templateId') && !int(b.templateId)) invalid('templateId is the creative template, as a number.');
   if (b.brandId !== undefined && b.brandId !== null && !int(b.brandId, Number.MAX_SAFE_INTEGER))
     invalid('brandId is a brand ID, as a number.');
+  if (left('templateVariableValues')) return;
   const list = b.templateVariableValues;
   if (!Array.isArray(list) || list.length > maxValues)
     invalid('templateVariableValues lists up to ' + maxValues + ' values of template variables.');
@@ -185,8 +191,9 @@ export function criteoCreativeSnapshots(p: CompiledRequest): Read[] {
   return [
     stateRead(p, {
       kind,
-      retailer: String(b.retailerId),
-      template: String(b.templateId),
+      // An update that leaves them out has them read from the creative itself (`readCriteoCreatives`).
+      retailer: b.retailerId === undefined ? '' : String(b.retailerId),
+      template: b.templateId === undefined ? '' : String(b.templateId),
       ...(kind === 'update' ? {creative: creativeOf(p)} : {}),
     }),
   ];
@@ -312,21 +319,27 @@ export async function readCriteoCreatives(
     const c = await creative(s.creative!);
     return {status: 200, headers: {}, data: {creative: c ?? {present: false, id: s.creative}}};
   }
-  const found = envelope(await fetch(retailerSearch(p, s.retailer)), 'retailer');
-  const row = (Array.isArray(found.data) ? (found.data as JsonObject[]) : []).find(
-    r => object(r) && String(r.id) === s.retailer,
-  );
+  // The creative first when the request names no retailer or template (an update that leaves them to the review): they are the creative's own.
+  const early = s.creative && (!s.retailer || !s.template) ? await creative(s.creative) : undefined;
+  const retailerId = s.retailer || (early?.retailerId == null ? '' : String(early.retailerId)),
+    templateId = s.template || (early?.templateId == null ? '' : String(early.templateId));
+  const found = envelope(await fetch(retailerSearch(p, retailerId)), 'retailer');
+  const row = retailerId
+    ? (Array.isArray(found.data) ? (found.data as JsonObject[]) : []).find(
+        r => object(r) && String(r.id) === retailerId,
+      )
+    : undefined;
   const out: JsonObject = {
     account_id: p.accountId!,
-    retailer: row ? {id: s.retailer, name: object(row.attributes) ? (row.attributes.name ?? null) : null} : null,
+    retailer: row ? {id: retailerId, name: object(row.attributes) ? (row.attributes.name ?? null) : null} : null,
   };
   if (row) {
     let t: JsonObject | undefined;
     try {
       t = envelope(
         await fetch(
-          read(p, criteoPrefix + '/retailers/' + s.retailer + '/templates/' + s.template, {}, undefined, {
-            criteoTemplatePage: {retailer: s.retailer, template: s.template},
+          read(p, criteoPrefix + '/retailers/' + retailerId + '/templates/' + templateId, {}, undefined, {
+            criteoTemplatePage: {retailer: retailerId, template: templateId},
           }),
         ),
         'template',
@@ -336,10 +349,10 @@ export async function readCriteoCreatives(
     }
     const a = t && object(t.data) && object(t.data.attributes) ? t.data.attributes : undefined;
     out.template = a
-      ? {id: s.template, name: a.name ?? null, format: a.creativeFormat ?? null, variables: variables(a)}
+      ? {id: templateId, name: a.name ?? null, format: a.creativeFormat ?? null, variables: variables(a)}
       : null;
   }
-  if (s.creative) out.creative = (await creative(s.creative)) ?? {present: false, id: s.creative};
+  if (s.creative) out.creative = early ?? (await creative(s.creative)) ?? {present: false, id: s.creative};
   return {status: 200, headers: {}, data: out};
 }
 export function validateCriteoCreativeState(p: CompiledRequest, r: TransportResult): void {
@@ -348,12 +361,36 @@ export function validateCriteoCreativeState(p: CompiledRequest, r: TransportResu
   if (!s || r.status !== 200 || !object(d) || (s.verify ? !object(d.creative) : !('retailer' in d)))
     unverified('Missing verified creative state.');
 }
+/**
+ * The PUT sends the whole creative (CreativeUpdateModel202207), so each field the update leaves out is put back at the value of the creative's live read
+ * (r25-update-shapes-rest; the restate rule of r25-restate-verbatim). Values are the review's view of the read (colours in upper case, chosen options
+ * sorted), which the API takes as the same value. A field the read does not hold (a creative with no brand) is never invented, what the caller named stays as
+ * sent, and the complete request is then checked with no stand-in. Page: https://developers.criteo.com/retail-media/reference (UPDATE_CREATIVE in the pinned
+ * document), whose body has no partial form.
+ */
+function restateCriteoCreative(p: CompiledRequest, s: JsonObject): void {
+  const c = s.creative;
+  if (!object(c) || c.present === false)
+    fail('STATE_NOT_FOUND', 'Creative ' + creativeOf(p) + ' is not a creative of the account.', {}, 404);
+  const b = body(p),
+    add = Object.entries({
+      name: c.name,
+      retailerId: c.retailerId,
+      templateId: c.templateId,
+      brandId: c.brandId,
+      templateVariableValues: c.templateVariableValues,
+    }).filter(([k, v]) => v != null && b[k] === undefined);
+  p.body = {...Object.fromEntries(add), ...b};
+  p.readRestated = true;
+  assertCriteoCreative(p);
+}
 export function criteoCreativePrerequisites(p: CompiledRequest, states: unknown[]): void {
   const kind = criteoCreativeKind(p);
   if (!kind) return;
-  const s = states[0],
-    b = body(p);
+  const s = states[0];
   if (!object(s)) unverified('Missing verified creative state.');
+  if (kind === 'update') restateCriteoCreative(p, s);
+  const b = body(p);
   if (!object(s.retailer))
     fail('STATE_TARGET_MISMATCH', 'Retailer ' + String(b.retailerId) + ' is not a retailer of the account.', {}, 409);
   if (!object(s.template))
@@ -473,6 +510,21 @@ export function criteoCreativeImpact(p: CompiledRequest, state: unknown[]): Json
           after,
         }),
     ...(lines.length ? {line_items: lines} : {}),
+    // What the approver sees of an update the review filled: each field `restated_unchanged` (with its value) or `changed` (r25-update-shapes-rest).
+    ...(kind === 'update' && p.readRestated === true && c
+      ? {
+          ...restateView(
+            {
+              name: b.name,
+              retailerId: b.retailerId,
+              templateId: b.templateId,
+              ...(b.brandId !== undefined ? {brandId: b.brandId} : {}),
+              templateVariableValues: after.templateVariableValues,
+            },
+            {...c, templateVariableValues: c.templateVariableValues},
+          ),
+        }
+      : {}),
     ...(files
       ? {
           note: 'Files name asset IDs from CreateAsset; Criteo offers no read of an asset, so it checks their format and size itself.',

@@ -248,6 +248,26 @@ test('a partial update of a catalog that holds a pixel of a sibling account is e
   }
 });
 
+// r25-update-shapes-rest item 4: a pixel the caller ADDS (not held in the read) is still judged, though the catalog's own sources are exempt.
+test('an update that adds a pixel of no ad account is refused, with the held sources restated', async () => {
+  const f = fixture();
+  try {
+    refused(
+      await f.update({
+        id: 'cat-1',
+        event_sources: [
+          {id: 'px-1', type: 'PIXEL'},
+          {id: 'px-99', type: 'PIXEL'},
+        ],
+      }),
+      'STATE_TARGET_MISMATCH',
+    );
+    assert.equal(f.writes(), 0);
+  } finally {
+    f.store.close();
+  }
+});
+
 test('an update sends the whole catalog and says which event sources it drops', async () => {
   const f = fixture();
   try {

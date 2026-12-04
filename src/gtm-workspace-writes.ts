@@ -7,6 +7,7 @@ import {validateDiscoveryBody} from './discovery-body.js';
 import type {CompiledRequest, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 import {pinnedJson} from './pinned-json.js';
+import {restateView} from './plain-update.js';
 
 const prefix = '/tagmanager/v2/';
 const workspacePattern = 'accounts/[A-Za-z0-9_-]+/containers/[A-Za-z0-9_-]+/workspaces/[A-Za-z0-9_-]+';
@@ -104,9 +105,12 @@ function walkReferences(value: unknown, visit: (id: string, kind: Kind | undefin
       )
     : value;
 }
-function validateChange(c: Change, w: string, bulk: boolean): void {
+function validateChange(c: Change, w: string, bulk: boolean, restated = false): void {
   if (!['added', 'updated', 'deleted', ...(bulk ? [] : ['none'])].includes(c.status))
     invalid('Use an explicit added, updated or deleted changeStatus (none is also valid for conflict resolution).');
+  // r25-update-shapes-rest: a whole-entity replacement may leave out what the entity already holds; the review puts it back from the live read
+  // (`restateWorkspaceChanges`) and the complete entity is checked after the fill, so the completeness checks below wait for it.
+  const left = !restated && (c.status === 'updated' || c.status === 'none');
   validateDiscoveryBody(gtmWorkspaceEntities[c.kind].model, schemas(), c.row);
   bindings(c.row, w);
   if (c.row.tagManagerUrl !== undefined || c.row.uniqueTriggerId !== undefined)
@@ -124,14 +128,24 @@ function validateChange(c: Change, w: string, bulk: boolean): void {
   )
     invalid('Entity path must identify the existing entity in this workspace; omit paths on creates.');
   if (c.status !== 'deleted') {
-    if (!['builtInVariable', 'gtagConfig'].includes(c.kind) && (typeof c.row.name !== 'string' || !c.row.name.trim()))
+    const named = (k: string) => left && c.row[k] === undefined;
+    if (
+      !['builtInVariable', 'gtagConfig'].includes(c.kind) &&
+      !named('name') &&
+      (typeof c.row.name !== 'string' || !c.row.name.trim())
+    )
       invalid('Provide a complete named entity configuration.');
     if (
       ['tag', 'variable', 'trigger', 'client', 'transformation', 'gtagConfig'].includes(c.kind) &&
+      !named('type') &&
       (typeof c.row.type !== 'string' || !c.row.type)
     )
       invalid('Provide the native entity type.');
-    if (c.kind === 'customTemplate' && (typeof c.row.templateData !== 'string' || !c.row.templateData))
+    if (
+      c.kind === 'customTemplate' &&
+      !named('templateData') &&
+      (typeof c.row.templateData !== 'string' || !c.row.templateData)
+    )
       invalid('Custom templates require explicit templateData.');
   }
   if (
@@ -175,7 +189,7 @@ export function assertGtmWorkspace(p: CompiledRequest): void {
     temporary = new Map<string, Kind>(),
     names = new Set<string>();
   for (const edit of edits) {
-    validateChange(edit, w, action === 'BULK_UPDATE_WORKSPACE');
+    validateChange(edit, w, action === 'BULK_UPDATE_WORKSPACE', p.readRestated === true);
     const key = edit.kind + '/' + edit.id;
     if (seen.has(key)) invalid('Only one change per entity is allowed.');
     seen.add(key);
@@ -457,11 +471,56 @@ export function validateGtmWorkspaceState(p: CompiledRequest, response: Transpor
     }
   }
 }
+/** What the provider derives and the review never sends back (a bulk entity's output-only fields). */
+const workspaceNotRestated = ['tagManagerUrl', 'uniqueTriggerId'];
+/**
+ * An entity a bulk update or a conflict resolution replaces is sent whole, so each field its record leaves out is put back at the value of the entity's
+ * live read, verbatim (r25-update-shapes-rest; the restate rule of r25-restate-verbatim, as the single-entity PUT does in src/gtm-adapter.ts). A bulk entity
+ * also takes the read's own fingerprint, which the provider compares; a conflict resolution takes it as the query parameter below. What the caller named stays
+ * as sent, a field the read does not return is never invented, and the complete request is checked after the fill. Pages: workspaces.bulk_update and
+ * workspaces.resolve_conflict, https://developers.google.com/tag-platform/tag-manager/api/v2/reference/accounts/containers/workspaces/bulk_update (read 2026-12-04).
+ */
+function restateWorkspaceChanges(p: CompiledRequest, s: JsonObject): void {
+  const action = gtmWorkspaceKind(p);
+  if (action !== 'BULK_UPDATE_WORKSPACE' && action !== 'RESOLVE_WORKSPACE_CONFLICT') return;
+  let found = false;
+  const whole = (raw: unknown): JsonObject => {
+    const c = parseChange(raw),
+      current = s.entities[c.kind][c.id];
+    if (!['updated', 'none'].includes(c.status) || !obj(current)) return raw as JsonObject;
+    found = true;
+    const skip = action === 'BULK_UPDATE_WORKSPACE' ? workspaceNotRestated : [...workspaceNotRestated, 'fingerprint'],
+      add = Object.entries(current).filter(
+        ([k, v]) => v !== undefined && !Object.hasOwn(c.row, k) && !skip.includes(k),
+      );
+    return add.length
+      ? {...(raw as JsonObject), [c.kind]: {...Object.fromEntries(add), ...c.row}}
+      : (raw as JsonObject);
+  };
+  const body = p.body as JsonObject;
+  p.body =
+    action === 'BULK_UPDATE_WORKSPACE' ? {...body, changes: (body.changes as unknown[]).map(whole)} : whole(body);
+  if (!found) return;
+  p.readRestated = true;
+  assertGtmWorkspace(p);
+}
+/** What the approver sees of an update the review filled: per entity, each field `restated_unchanged` (with its value) or `changed`. */
+function restatedWorkspaceChanges(p: CompiledRequest, state: unknown[]): JsonObject[] | undefined {
+  const s = state[0];
+  if (p.readRestated !== true || !obj(s) || !obj(s.entities)) return;
+  return changes(p)
+    .filter(c => c.status === 'updated' || c.status === 'none')
+    .map(c => ({
+      entity: entityKey(c),
+      ...restateView(c.row, obj(s.entities[c.kind]?.[c.id]) ? s.entities[c.kind][c.id] : {}),
+    }));
+}
 export function validateGtmWorkspacePrerequisites(p: CompiledRequest, states: unknown[]): void {
   const action = gtmWorkspaceKind(p);
   if (!action) return;
-  const s = states[0] as JsonObject,
-    edits = changes(p);
+  const s = states[0] as JsonObject;
+  restateWorkspaceChanges(p, s);
+  const edits = changes(p);
   if (action !== 'RESOLVE_WORKSPACE_CONFLICT' && s.status.mergeConflict.length)
     fail('STATE_CONFLICT', 'Resolve the existing workspace conflicts with a separate reviewed resolution first.');
   for (const c of edits) {
@@ -754,10 +813,12 @@ export function gtmWorkspaceDestructive(p: CompiledRequest): boolean {
 }
 
 /** What a workspace workflow changes, as prepare returns it for review. */
-export function gtmWorkspaceImpact(plan: CompiledRequest): JsonObject {
+export function gtmWorkspaceImpact(plan: CompiledRequest, state: unknown[] = []): JsonObject {
+  const restated = restatedWorkspaceChanges(plan, state);
   return {
     provider: 'gtm',
     workflow: gtmWorkspaceKind(plan),
+    ...(restated?.length ? {restated} : {}),
     effect:
       'Changes this workspace without publishing. Sync and quick preview can replace or remove unmodified entities using the latest version; bulk deletions and conflict resolutions can discard workspace edits.',
     verification:
