@@ -183,7 +183,7 @@ test('a bulk rename gets each part’s name check: a name another campaign holds
       },
       operator,
     );
-    assert.equal(two.success, false);
+    assert.equal(two.error.code, 'INVALID_ARGUMENT');
     assert.equal(two.error.details.kind, 'impossible');
   } finally {
     store.close();
