@@ -4,6 +4,7 @@ import {stateReadOf} from './family-kit.js';
 import type {RecipeAttachedInput, ResolveStage} from './provider-adapter.js';
 import type {CompiledRequest, JsonObject} from './types.js';
 import {providerFailure} from './tiktok-catalog-regions.js';
+import {tiktokAttributionWindowPath, tiktokValidWindows} from './tiktok-attribution-window.js';
 import {tiktokPreviewRoute, validateTiktokPreviewRead} from './tiktok-preview-reads.js';
 
 /**
@@ -460,7 +461,9 @@ function chooseEventSource(plan: CompiledRequest, stage: ResolveStage): undefine
 
 const appListRoute = '/v1.3/app/list/',
   attributionRoute = '/v1.3/tool/available/attribution_source/',
-  smartAdgroupCreateRoute = '/v1.3/smart_plus/adgroup/create/';
+  smartAdgroupCreateRoute = '/v1.3/smart_plus/adgroup/create/',
+  smartCampaignCreateRoute = '/v1.3/smart_plus/campaign/create/',
+  minisRoute = '/v1.3/minis/get/';
 /**
  * Nobody types an app, or its attribution (r25-tracking-gaps item 4; owner 2026-12-01 and 2026-12-03). The answers read here are TikTok's own, from the
  * pages "Get the app list", "Get info of an app" and "Get available attribution sources and data sources for an app" (content_slug get-the-app-list,
@@ -484,6 +487,114 @@ async function appRows(plan: CompiledRequest, stage: ResolveStage, advertiser: s
     );
   return apps.filter((a): a is JsonObject => obj(a) && asId(a.app_id, numericId) !== undefined);
 }
+/** The one app the advertiser lists for a platform (several: a choice of only those; none: what TikTok lacks). */
+async function onlyApp(
+  plan: CompiledRequest,
+  stage: ResolveStage,
+  advertiser: string,
+  platform: 'ANDROID' | 'IOS',
+): Promise<string> {
+  const apps = (await appRows(plan, stage, advertiser)).filter(
+    a => a.platform === undefined || a.platform === platform,
+  );
+  if (apps.length > 1)
+    throw choiceRefusal(
+      {code: 'TIKTOK_APP_CHOICE_REQUIRED', label: 'TikTok app', plural: 'TikTok apps', field: 'app_id'},
+      apps.map(a => ({
+        id: String(a.app_id),
+        ...(typeof a.app_name === 'string' && a.app_name.trim() ? {name: a.app_name.trim().slice(0, 100)} : {}),
+      })),
+      id => stage.callWith('payload.app_id', id),
+    );
+  if (!apps.length)
+    throw refusal(
+      'TikTok lists no ' +
+        platform +
+        ' app for this advertiser (read ' +
+        appListRoute +
+        '). Add the app in TikTok Events Manager, then try again; or send app_id yourself.',
+      {account_id: advertiser},
+    );
+  return String(apps[0]!.app_id);
+}
+const windowKeys = ['click_attribution_window', 'view_attribution_window', 'engaged_view_attribution_window'];
+/**
+ * The attribution windows of an app or website conversion ad group, from TikTok's own list for its settings (r25-smartplus-app-rest; slug
+ * get-available-attribution-windows-and-event-count-by-different-settings, read 2026-12-04). Nothing typed: TikTok's defaults apply and nothing is filled.
+ * Some typed: the combinations that keep what was typed narrow the list; one left fills the missing windows, several are a choice of the next missing
+ * field, none is refused with the typed values and the list. A full combination is the caller's and is never touched.
+ */
+async function fillWindows(
+  plan: CompiledRequest,
+  stage: ResolveStage,
+  advertiser: string,
+  b: JsonObject,
+  next: JsonObject,
+  said: string[],
+): Promise<void> {
+  const typed = windowKeys.filter(k => given(b[k]) !== undefined);
+  if (!typed.length || (given(b.click_attribution_window) && given(b.view_attribution_window))) return;
+  const app = b.promotion_type === 'APP_ANDROID' || b.promotion_type === 'APP_IOS';
+  // The campaign row names the app promotion type; the app row says whether self-attribution applies.
+  const campaigns = await answer(
+    stage,
+    listRead(plan, advertiser, 'tiktok_smart_plus_campaign_get', '/v1.3/smart_plus/campaign/get/', {
+      filtering: {campaign_ids: [b.campaign_id]},
+      page_size: 100,
+    }),
+  );
+  const campaign =
+    campaigns && obj(campaigns.data) && Array.isArray(campaigns.data.list) ? campaigns.data.list[0] : undefined;
+  if (!obj(campaign)) return;
+  let self: boolean | undefined;
+  if (app) {
+    const row = (await appRows(plan, stage, advertiser)).find(
+      a => String(a.app_id) === String(next.app_id ?? b.app_id),
+    );
+    self = row && typeof row.self_attribution_enabled === 'boolean' ? row.self_attribution_enabled : undefined;
+  }
+  const env = await answer(
+    stage,
+    listRead(plan, advertiser, 'tiktok_attribution_window_get', tiktokAttributionWindowPath, {
+      objective_type: campaign.objective_type,
+      ...(typeof campaign.app_promotion_type === 'string' ? {app_promotion_type: campaign.app_promotion_type} : {}),
+      ...(typeof campaign.campaign_type === 'string' ? {campaign_type: campaign.campaign_type} : {}),
+      promotion_type: b.promotion_type,
+      optimization_goal: b.optimization_goal,
+      ...(given(b.optimization_event) ? {optimization_event: b.optimization_event} : {}),
+      ...(app && given(next.app_id ?? b.app_id) ? {app_id: next.app_id ?? b.app_id} : {}),
+      ...(self !== undefined ? {self_attribution_enabled: self} : {}),
+    }),
+  );
+  const valid = tiktokValidWindows(env?.data).filter(w => typed.every(k => (w as unknown as JsonObject)[k] === b[k]));
+  if (!env || !valid.length)
+    throw refusal(
+      'TikTok lists no attribution window combination that keeps ' +
+        typed.map(k => k + ' ' + String(b[k])).join(' and ') +
+        ' for this ad group (read ' +
+        tiktokAttributionWindowPath +
+        '). Name a click and a view window that the read lists.',
+      {account_id: advertiser},
+    );
+  const missing = windowKeys.filter(
+    k => given(b[k]) === undefined && valid.some(w => (w as unknown as JsonObject)[k] !== undefined),
+  );
+  const field = missing.find(k => new Set(valid.map(w => (w as unknown as JsonObject)[k])).size > 1);
+  if (field)
+    throw choiceRefusal(
+      {code: 'TIKTOK_ATTRIBUTION_WINDOW_CHOICE_REQUIRED', label: 'TikTok attribution window', field},
+      [...new Set(valid.map(w => String((w as unknown as JsonObject)[field])))].map(id => ({id})),
+      id => stage.callWith('payload.' + field, id),
+    );
+  if (!missing.length) return;
+  for (const k of missing) next[k] = String((valid[0] as unknown as JsonObject)[k]);
+  said.push(
+    foundAutomatically('Attribution windows ' + missing.map(k => k + ' ' + String(next[k])).join(', '), {
+      id: missing.join(', '),
+      proof: tiktokAttributionWindowPath,
+    }),
+  );
+}
 async function fillApp(
   plan: CompiledRequest,
   stage: ResolveStage,
@@ -495,35 +606,79 @@ async function fillApp(
     next: JsonObject = {...b},
     said: string[] = [],
     found: JsonObject = {};
-  if (route === smartAdgroupCreateRoute) {
+  if (route === smartCampaignCreateRoute) {
+    // An iOS 14 dedicated app install campaign names its app (the one iOS app the advertiser lists); nothing else is filled.
+    if (b.campaign_type !== 'IOS14_CAMPAIGN' || b.app_promotion_type !== 'APP_INSTALL' || given(b.app_id) !== undefined)
+      return undefined;
+    const only = await onlyApp(plan, stage, advertiser, 'IOS');
+    next.app_id = only;
+    said.push(foundAutomatically('TikTok app', {id: only, proof: appListRoute}));
+    found.app = {id: only};
+  } else if (route === smartAdgroupCreateRoute) {
+    if (b.promotion_type === 'MINI_APP' || b.promotion_type === 'MINI_GAME') {
+      // The TikTok Mini of a Growth Max ad group (create-an-upgraded-smart-ad-group: minis_id "Required when promotion_type is MINI_APP or MINI_GAME";
+      // the guides: select a Mini with minis_status ACTIVE and minis_type MINI_GAME, or MINI_SERIES for MINI_APP, from /minis/get/). The answer's row
+      // shape is read as `minis_id`, `minis_name`, `minis_status`, `minis_type` in `data.list`, `data.minis` or `data.minis_list`, UNVERIFIED like this
+      // file's other answers: a row that is not so is not a candidate.
+      if (given(b.minis_id) === undefined) {
+        const type = b.promotion_type === 'MINI_GAME' ? 'MINI_GAME' : 'MINI_SERIES',
+          env = await answer(stage, listRead(plan, advertiser, 'tiktok_minis_get', minisRoute, {page_size: 100})),
+          rows =
+            env && obj(env.data)
+              ? ([env.data.list, env.data.minis, env.data.minis_list].find(Array.isArray) as unknown[] | undefined)
+              : undefined;
+        if (!rows)
+          throw refusal(
+            'TikTok’s list of TikTok Minis for this advertiser could not be read just now (read ' +
+              minisRoute +
+              '), so AMCP cannot find the Mini. Try again.',
+            {account_id: advertiser},
+          );
+        const minis = rows.filter(
+          (r): r is JsonObject =>
+            obj(r) && asId(r.minis_id, numericId) !== undefined && r.minis_status === 'ACTIVE' && r.minis_type === type,
+        );
+        if (minis.length > 1)
+          throw choiceRefusal(
+            {code: 'TIKTOK_MINIS_CHOICE_REQUIRED', label: 'TikTok Mini', plural: 'TikTok Minis', field: 'minis_id'},
+            minis.map(m => ({
+              id: String(m.minis_id),
+              ...(typeof m.minis_name === 'string' && m.minis_name.trim()
+                ? {name: m.minis_name.trim().slice(0, 100)}
+                : {}),
+            })),
+            id => stage.callWith('payload.minis_id', id),
+          );
+        if (!minis.length)
+          throw refusal(
+            'TikTok lists no active ' +
+              type +
+              ' TikTok Mini for this advertiser (read ' +
+              minisRoute +
+              '). Publish the Mini in TikTok, then try again; or send minis_id yourself.',
+            {account_id: advertiser},
+          );
+        next.minis_id = String(minis[0]!.minis_id);
+        said.push(foundAutomatically('TikTok Mini', {id: next.minis_id as string, proof: minisRoute}));
+        found.minis = {id: next.minis_id};
+      }
+      await fillWindows(plan, stage, advertiser, b, next, said);
+      if (!said.length) return undefined;
+      complete(plan, advertiser, {body: next});
+      return {...found, advertiser_id: advertiser, message: said.join(' ')};
+    }
+    if (b.promotion_type === 'WEBSITE' && ['CONVERT', 'VALUE'].includes(b.optimization_goal)) {
+      await fillWindows(plan, stage, advertiser, b, next, said);
+      if (!said.length) return undefined;
+      complete(plan, advertiser, {body: next});
+      return {advertiser_id: advertiser, message: said.join(' ')};
+    }
     if (b.promotion_type !== 'APP_ANDROID' && b.promotion_type !== 'APP_IOS') return undefined;
     // A body whose goal is no app goal is refused by its own shape rules; the app list is not read for it.
     if (!['INSTALL', 'IN_APP_EVENT', 'VALUE'].includes(b.optimization_goal)) return undefined;
     // A regular app campaign has no app of its own (its ad groups name it), so the app is the one the advertiser lists for the platform.
     if (given(b.app_id) === undefined) {
-      const platform = b.promotion_type === 'APP_ANDROID' ? 'ANDROID' : 'IOS',
-        apps = (await appRows(plan, stage, advertiser)).filter(
-          a => a.platform === undefined || a.platform === platform,
-        );
-      if (apps.length > 1)
-        throw choiceRefusal(
-          {code: 'TIKTOK_APP_CHOICE_REQUIRED', label: 'TikTok app', plural: 'TikTok apps', field: 'app_id'},
-          apps.map(a => ({
-            id: String(a.app_id),
-            ...(typeof a.app_name === 'string' && a.app_name.trim() ? {name: a.app_name.trim().slice(0, 100)} : {}),
-          })),
-          id => stage.callWith('payload.app_id', id),
-        );
-      if (!apps.length)
-        throw refusal(
-          'TikTok lists no ' +
-            platform +
-            ' app for this advertiser (read ' +
-            appListRoute +
-            '). Add the app in TikTok Events Manager, then try again; or send app_id yourself.',
-          {account_id: advertiser},
-        );
-      const only = String(apps[0]!.app_id);
+      const only = await onlyApp(plan, stage, advertiser, b.promotion_type === 'APP_ANDROID' ? 'ANDROID' : 'IOS');
       next.app_id = only;
       said.push(foundAutomatically('TikTok app', {id: only, proof: appListRoute}));
       found.app = {id: only};
@@ -609,6 +764,7 @@ async function fillApp(
         }
       }
     }
+    await fillWindows(plan, stage, advertiser, b, next, said);
   } else return undefined;
   if (!said.length) return undefined;
   complete(plan, advertiser, {body: next});
@@ -636,7 +792,8 @@ export async function resolveTiktokAttached(
   if (plan.method === 'GET' && plan.readOnly && route === musicAuthorizationRoute)
     return admitIdentity(plan, stage, advertiser);
   if (plan.method === 'POST' && route === eventSourceBindRoute) return chooseEventSource(plan, stage);
-  if (plan.method === 'POST' && route === smartAdgroupCreateRoute) return fillApp(plan, stage, advertiser);
+  if (plan.method === 'POST' && (route === smartAdgroupCreateRoute || route === smartCampaignCreateRoute))
+    return fillApp(plan, stage, advertiser);
   return undefined;
 }
 /** Whether this qualified read carries the mark of a store or identity that was just proved for exactly the ones it names. */

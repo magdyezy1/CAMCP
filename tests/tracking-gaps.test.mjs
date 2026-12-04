@@ -1884,7 +1884,8 @@ test('Smart+ campaign: TRAFFIC is an API limit with the Ads Manager path; APP_PR
     );
   for (const bad of [
     campaign({objective_type: 'APP_PROMOTION'}),
-    campaign({objective_type: 'APP_PROMOTION', app_promotion_type: 'MINIS'}),
+    // r25-smartplus-app-rest: MINIS is qualified now (tests/smartplus-app-rest.test.mjs); a MINIS campaign with an app stays refused.
+    campaign({objective_type: 'APP_PROMOTION', app_promotion_type: 'MINIS', app_id: '777'}),
     campaign({objective_type: 'APP_PROMOTION', app_promotion_type: 'APP_INSTALL', app_id: '777'}),
     campaign({objective_type: 'APP_PROMOTION', app_promotion_type: 'APP_INSTALL', sales_destination: 'WEBSITE'}),
     campaign({objective_type: 'WEB_CONVERSIONS', sales_destination: 'WEBSITE', app_promotion_type: 'APP_INSTALL'}),

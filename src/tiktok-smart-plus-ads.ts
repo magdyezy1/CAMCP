@@ -1203,6 +1203,12 @@ export function tiktokSmartPlusAdPrerequisites(plan: CompiledRequest, values: un
       ['APP_ANDROID', 'APP_IOS'].includes(group.promotion_type as string) &&
       ['INSTALL', 'IN_APP_EVENT', 'VALUE'].includes(group.optimization_goal as string) &&
       !catalog,
+    // r25-smartplus-app-rest: a Growth Max (MINIS) ad group (MINI_GAME or MINI_APP, goal VALUE); its ads' destination is a TikTok Minis URL in
+    // landing_page_url_list ("create-an-upgraded-smart-mini-games-campaign", ad table, read 2026-12-04: "Specify a valid TikTok Minis URL").
+    minis =
+      ['MINI_GAME', 'MINI_APP'].includes(group.promotion_type as string) &&
+      group.optimization_goal === 'VALUE' &&
+      !catalog,
     lead =
       group.promotion_type === 'LEAD_GENERATION' &&
       group.promotion_target_type === 'INSTANT_PAGE' &&
@@ -1214,7 +1220,18 @@ export function tiktokSmartPlusAdPrerequisites(plan: CompiledRequest, values: un
       leadDestination !== 'instant_form' &&
       !catalog &&
       tiktokLeadGoals[leadDestination]!.includes(group.optimization_goal as string);
-  if (!website && !lead && !otherLead && !app)
+  if (minis) {
+    if (b.landing_page_url_list === undefined)
+      invalid(
+        'landing_page_url_list',
+        'Ad group ' +
+          b.adgroup_id +
+          ' is a Growth Max ad group; its ads need landing_page_url_list with the TikTok Minis URL.',
+      );
+    if (b.page_list !== undefined)
+      invalid('page_list', 'Ad group ' + b.adgroup_id + ' is a Growth Max ad group; its ads take no Instant Form.');
+  }
+  if (!website && !lead && !otherLead && !app && !minis)
     invalid(
       'adgroup_id',
       'adgroup_id ' +
