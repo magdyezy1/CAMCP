@@ -623,7 +623,7 @@ export class NativeTransport {
       scopedRateKey = usageScope ? scopeKey(accountRateKey, 'usage-scope', usageScope) : undefined;
     // A read is attempted three times unless its provider sends it once (Google's generation drafts, Microsoft's
     // report submission); a write is always sent once.
-    const maxAttempts = plan.readOnly && wire?.singleAttempt?.(plan) !== true ? 3 : 1;
+    const maxAttempts = plan.readOnly && plan.singleAttempt !== true && wire?.singleAttempt?.(plan) !== true ? 3 : 1;
     // A bounded report read whose bytes are checked whole and whose numbers keep their source text (Adjust).
     const adjustRead = wire?.boundedReport?.(plan, url) === true;
     // The monotonic deadline of a bounded read, from the plan field its provider's bounded reads carry.

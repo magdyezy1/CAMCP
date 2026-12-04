@@ -103,10 +103,15 @@ export function googleCreated(
   const query =
     'SELECT ' +
     [
-      resource + '.resource_name',
-      resource + '.name',
-      ...(parentCol ? [resource + '.' + parentCol] : []),
-      ...echoes.map(([, listed]) => resource + '.' + listed),
+      ...new Set([
+        resource + '.resource_name',
+        resource + '.name',
+        ...(parentCol ? [resource + '.' + parentCol] : []),
+        ...echoes.map(([, listed]) => resource + '.' + listed),
+        // The name check of the same prepare uses this answer (r25-name-uniqueness, review S3-1): a holder's status, and whether a budget is shared.
+        resource + '.status',
+        ...(resource === 'campaign_budget' ? [resource + '.explicitly_shared'] : []),
+      ]),
     ].join(', ') +
     ' FROM ' +
     resource +
@@ -179,7 +184,14 @@ function googleBuildCreated(
   const reads = resources.map(resource => {
     const anchors = build.anchors.filter(a => a.resource === resource),
       names = [...new Set(anchors.map(a => a.name))],
-      fields = ['resource_name', 'name', ...(parentField[resource] ? [parentField[resource]!] : [])],
+      fields = [
+        'resource_name',
+        'name',
+        ...(parentField[resource] ? [parentField[resource]!] : []),
+        // The name check of the same prepare uses this answer (r25-name-uniqueness, review S3-1).
+        'status',
+        ...(resource === 'campaign_budget' ? ['explicitly_shared'] : []),
+      ],
       // The parent the build gave them, in the query, where every one of them is an existing resource (not one the build creates):
       // ad group and asset group names repeat across campaigns, so a search by name alone may be cut by its LIMIT (S2-4).
       parents =

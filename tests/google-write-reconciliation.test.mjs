@@ -83,23 +83,25 @@ const build = (...ops) => ({mutate_operations: ops.length ? ops : [budgetOp(), c
 test('a build is looked up by the names Google keeps unique, one bounded search for each kind, in the order of its operations', () => {
   const lookup = findCreated(compile(buildAction, build()), context());
   assert.ok(lookup, 'a build has a lookup');
+  // r25-name-uniqueness: each search also selects status (and a budget's explicitly_shared), so that the name check of the same prepare is
+  // answered by this one read; the kinds, their order, the names, the parents and the limit are what they were.
   assert.deepEqual(
     lookup.reads.map(r => [r.method, r.readOnly, r.body.query]),
     [
       [
         'POST',
         true,
-        "SELECT campaign_budget.resource_name, campaign_budget.name FROM campaign_budget WHERE campaign_budget.name IN ('Reconcile budget') AND campaign_budget.status != 'REMOVED' LIMIT 100",
+        "SELECT campaign_budget.resource_name, campaign_budget.name, campaign_budget.status, campaign_budget.explicitly_shared FROM campaign_budget WHERE campaign_budget.name IN ('Reconcile budget') AND campaign_budget.status != 'REMOVED' LIMIT 100",
       ],
       [
         'POST',
         true,
-        "SELECT campaign.resource_name, campaign.name, campaign.campaign_budget FROM campaign WHERE campaign.name IN ('Reconcile campaign') AND campaign.status != 'REMOVED' LIMIT 100",
+        "SELECT campaign.resource_name, campaign.name, campaign.campaign_budget, campaign.status FROM campaign WHERE campaign.name IN ('Reconcile campaign') AND campaign.status != 'REMOVED' LIMIT 100",
       ],
       [
         'POST',
         true,
-        "SELECT ad_group.resource_name, ad_group.name, ad_group.campaign FROM ad_group WHERE ad_group.name IN ('Reconcile ad group') AND ad_group.status != 'REMOVED' LIMIT 100",
+        "SELECT ad_group.resource_name, ad_group.name, ad_group.campaign, ad_group.status FROM ad_group WHERE ad_group.name IN ('Reconcile ad group') AND ad_group.status != 'REMOVED' LIMIT 100",
       ],
     ],
   );

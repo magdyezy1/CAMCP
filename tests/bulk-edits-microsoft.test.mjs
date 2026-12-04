@@ -117,3 +117,75 @@ test('Microsoft ad groups of two campaigns: scanned from the account, one PUT fo
     store.close();
   }
 });
+
+test('a bulk rename gets each part’s name check: a name another campaign holds is NAME_ALREADY_USED, a free one carries its name_check (name-uniqueness agrees with the same-scope rule)', async () => {
+  const store = new Store(':memory:', Buffer.alloc(32, 58).toString('base64')),
+    campaigns = ['100', '200'].map(Id => ({
+      Id,
+      Name: 'C' + Id,
+      Status: 'Active',
+      CampaignType: 'Search',
+      DailyBudget: 10,
+    }));
+  store.putConnection(admin, connection, {accessToken: 'synthetic', developerToken: 'synthetic'});
+  const service = new MirrorService(
+    new Registry(),
+    store,
+    new NativeTransport(async (url, init = {}) => {
+      const path = new URL(String(url)).pathname,
+        body = init.body ? JSON.parse(String(init.body)) : {};
+      if (path.endsWith('/Campaigns/QueryByAccountId')) return Response.json({Campaigns: campaigns});
+      if (path.endsWith('/Campaigns/QueryByIds'))
+        return Response.json({Campaigns: campaigns.filter(c => body.CampaignIds.includes(c.Id))});
+      if (/GetAccount|Account/.test(path))
+        return Response.json({Account: {Id: '123', ParentCustomerId: '456', CurrencyCode: 'USD'}});
+      throw new Error('Unexpected Microsoft request ' + path);
+    }),
+    undefined,
+    {allowWrites: true, maxBudgetChange: 0, requireBeforeState: true},
+  );
+  try {
+    const login = {id: 'ms', tenantId: 'ms-bulk', gateway};
+    for (const id of ['campaigns/100', 'campaigns/200']) store.rememberResource(login, '123', id);
+    const rename = name =>
+      service.call(
+        'amcp_write',
+        {
+          action: 'prepare',
+          gateway,
+          connection_id: 'ms',
+          arguments: {
+            action: 'bulk_set',
+            account_id: '123',
+            payload: {level: 'campaign', ids: ['100'], field: 'name', value: name},
+          },
+        },
+        operator,
+      );
+    const taken = await rename('C200');
+    assert.equal(taken.success, false);
+    assert.equal(taken.error.code, 'NAME_ALREADY_USED', JSON.stringify(taken.error).slice(0, 600));
+    const free = await rename('Fresh name');
+    assert.equal(free.success, true, JSON.stringify(free.error ?? free.data).slice(0, 800));
+    assert.ok(free.data.parts[0].name_check, 'the part shows its name_check');
+    // Two ids on one name: the same-scope rule refuses first, before any read, and agrees with the provider's rule.
+    const two = await service.call(
+      'amcp_write',
+      {
+        action: 'prepare',
+        gateway,
+        connection_id: 'ms',
+        arguments: {
+          action: 'bulk_set',
+          account_id: '123',
+          payload: {level: 'campaign', ids: ['100', '200'], field: 'name', value: 'Same'},
+        },
+      },
+      operator,
+    );
+    assert.equal(two.success, false);
+    assert.equal(two.error.details.kind, 'impossible');
+  } finally {
+    store.close();
+  }
+});

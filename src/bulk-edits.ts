@@ -508,7 +508,9 @@ export async function expandBulkSet(
         ...(answer.duplicate_warning ? {duplicate_warning: answer.duplicate_warning} : {}),
         // The part's own disclosures (review S3-5): the group's reasons keep the first part's words only, and a creative edit says what it changes per part.
         ...Object.fromEntries(
-          ['creative_impact', 'summary', 'effect'].filter(k => answer[k] !== undefined).map(k => [k, answer[k]]),
+          ['creative_impact', 'summary', 'effect', 'name_check']
+            .filter(k => answer[k] !== undefined)
+            .map(k => [k, answer[k]]),
         ),
       }),
       digest: views => ({

@@ -98,6 +98,8 @@ test('each provider declares exactly the review hooks of the parts the review na
       // effects (src/write-effects.ts) when they are given the review's state.
       'inertRemoval',
       'moneyFields',
+      // r25-name-uniqueness (2026-12-04): the names a create or rename claims, read before it is sent (src/google-name-lookup.ts).
+      'nameLookup',
       'namedTargets',
       // r25-field-pausedspend (the owner's decision of 2026-11-19): the creates under a parent the review reads PAUSED, asked by the
       // spending acknowledgement (src/preflight.ts) when it is given the review's state.
@@ -139,6 +141,8 @@ test('each provider declares exactly the review hooks of the parts the review na
       // Merge r25-m4a-merge, join 1: one 'impact', the composition classic's listing then smartops' disclosure (tests/m4a-merge-joins.test.mjs).
       'impact',
       'morePages',
+      // r25-name-uniqueness (2026-12-04): a campaign create's name, read before it is sent (src/tiktok-name-lookup.ts).
+      'nameLookup',
       'operation',
       'prerequisites',
       // The rejected outcome (r25-m2-refusal, L1-07): TikTok's closed set of return codes in an HTTP 200 answer.
@@ -194,7 +198,8 @@ test('each provider declares exactly the review hooks of the parts the review na
     // The spending policy's (r25-mf-caps): the money it reports by name.
     dv360_native_action: ['accountPath', 'bulk', 'confirms', 'moneyFields', 'operation'],
     // The spending policy's (r25-mf-caps, review F6): the bid objects whose null inherits the bid above them.
-    microsoft_ads_native_action: ['bulk', 'emptyErrors', 'moneyFields', 'writeGrant'],
+    // r25-name-uniqueness (2026-12-04): 'nameLookup', a campaign or ad group name read before it is sent (src/microsoft-name-lookup.ts).
+    microsoft_ads_native_action: ['bulk', 'emptyErrors', 'moneyFields', 'nameLookup', 'writeGrant'],
     // r25-bulk-edits: Criteo's only write hook is its table (its line item PUT is restated by the review's own family).
     criteo_native_action: ['bulk'],
     // The spending policy's: a shared budget's current value.
@@ -211,7 +216,16 @@ test('each provider declares exactly the review hooks of the parts the review na
     reddit_native_action: ['activatesUnderServingParent', 'bulk', 'impact', 'operation', 'writeScopes'],
     ga4_native_action: ['operation', 'verificationPhase', 'writePermission'],
     // r25-update-shapes: `impact` shows each field a whole-record PUT restated from the read (src/gtm-adapter.ts).
-    gtm_native_action: ['concurrency', 'impact', 'operation', 'outcomeData', 'publishesLive', 'writePermission'],
+    // r25-name-uniqueness (lead 2026-12-04): 'nameLookup', a warning only (src/gtm-name-lookup.ts).
+    gtm_native_action: [
+      'concurrency',
+      'impact',
+      'nameLookup',
+      'operation',
+      'outcomeData',
+      'publishesLive',
+      'writePermission',
+    ],
     google_search_console_native_action: ['operation', 'publishesLive', 'writePermission'],
   });
   for (const hooks of registeredProviderHooks)

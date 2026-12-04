@@ -123,6 +123,15 @@ import {storedAccountOf} from './account-metadata.js';
 // named the provider before; the review imports no provider module.
 import {providerHooks} from './provider-hooks.js';
 import {providerById} from './provider-adapters.js';
+import {
+  nameCheckOf,
+  nameRefusal,
+  nameTakenDetails,
+  nameUnknownReason,
+  nameWarningReason,
+  readNames,
+  refusingHolders,
+} from './name-uniqueness.js';
 import {attachedCandidates, type AttachedFor} from './attached-candidates.js';
 import type {WriteReviewHooks} from './provider-adapter.js';
 
@@ -1120,13 +1129,67 @@ export class WriteReviewService {
     actor: Actor,
     plan: CompiledRequest,
     connectionId: string,
+    // The answers read, for the name check of the same prepare to use (review S3-1): one read of the same names, not two.
+    seen: TransportResult[] = [],
   ): Promise<{ids: string[]; whole: boolean} | undefined> {
     const lookup = findCreated(plan);
     if (!lookup?.existing) return undefined;
     const {read} = this.guardedReader(actor, plan, connectionId, 'The read of what already exists must be read-only.');
     const responses: TransportResult[] = [];
     for (const request of lookup.reads) responses.push(await read(request));
+    seen.push(...responses);
     return lookup.existing(responses);
+  }
+  /**
+   * The names a create or rename claims where its provider keeps them unique (r25-name-uniqueness, 2026-12-04): the provider's bounded read of
+   * who holds them, through the review's guarded reader (src/name-uniqueness.ts). Undefined for a write that claims none. The holders found,
+   * and whether the lists were whole, are the caller's to judge: prepare refuses a holder, execute calls it a changed state.
+   */
+  private async claimedNames(
+    actor: Actor,
+    plan: CompiledRequest,
+    connectionId: string,
+    // `prefetched`: what the create's own lookup read at this prepare. `refusingOnly`: execute, where a lookup that only warns is never read (review S2-3).
+    options: {prefetched?: TransportResult[]; refusingOnly?: boolean; state?: readonly unknown[]} = {},
+  ) {
+    const lookup = reviewHooks(plan.gateway)?.nameLookup?.(
+      plan,
+      (path, query = {}, body, method = 'GET') => stateRead(plan, path, query, body, method),
+      options.prefetched?.length ? options.prefetched : undefined,
+      options.state,
+    );
+    if (!lookup || (options.refusingOnly && lookup.advisory)) return undefined;
+    const {read} = this.guardedReader(actor, plan, connectionId, 'The read of the claimed names must be read-only.');
+    // One attempt each (review S4-4): a failed read leaves the check unknown and the provider decides, so retrying it only spends the review window.
+    return readNames(lookup, request => read({...request, singleAttempt: true}));
+  }
+  /**
+   * At execute, before anything is claimed or sent: a name this review claimed, free or unknown when it was prepared, that an object holds now
+   * is a changed state (STATE_CHANGED, nothing sent). A read that cannot be completed leaves it to the provider, as at prepare.
+   */
+  private async namesStillFree(actor: Actor, plan: CompiledRequest, review: JsonObject): Promise<void> {
+    let names;
+    try {
+      names = await this.claimedNames(actor, plan, review.connection_id, {refusingOnly: true});
+    } catch (e) {
+      throw e instanceof MirrorError && refusedBeforeSending.includes(e.code)
+        ? notSent(e, String(review.id))
+        : this.ownershipRefused(actor, review, e);
+    }
+    const taken = names ? refusingHolders(names) : [];
+    if (!taken.length) return;
+    fail(
+      'STATE_CHANGED',
+      'A name this review claims was taken after it was prepared (the details name the object that holds it). Prepare and review a fresh request with another name.',
+      {
+        ...nameTakenDetails(taken),
+        // The remedy names the new holder and a name to try (src/errors.ts), not the generic hashes (review S3-3).
+        reason: 'name_taken',
+        submission: 'not_sent',
+        gateway: plan.gateway,
+        ...this.again(actor, review, true),
+      },
+    );
   }
   /**
    * The provider validates the reviewed request without applying it (provider_check, WRT-06): through the review's own
@@ -1692,7 +1755,12 @@ export class WriteReviewService {
     );
     const override = creativeGiven ? {creative_edit_confirmed: true} : {};
     // What already exists of what a create would make, frozen with the review (R2.5 M2, lead re-review N3).
-    const existing = await this.freezeExisting(actor, plan, c.id);
+    const seen: TransportResult[] = [],
+      existing = await this.freezeExisting(actor, plan, c.id, seen);
+    // A name the provider keeps unique and an object already holds is refused here, before anything is stored or sent (r25-name-uniqueness).
+    const claimed = await this.claimedNames(actor, plan, c.id, {prefetched: seen, state});
+    if (claimed && refusingHolders(claimed).length) throw nameRefusal(refusingHolders(claimed));
+    const nameCheck = claimed ? nameCheckOf(claimed) : undefined;
     const fingerprint = sha256(
         stable({tenant: actor.tenantId, user: actor.userId, connection: c.id, plan, ...override}),
       ),
@@ -1760,6 +1828,17 @@ export class WriteReviewService {
     // person approving on the website reads it too. It asks for no flag (r25-tiktok-bc-auto).
     if (typeof found?.message === 'string')
       requirements.reasons = [...requirements.reasons, {effect: 'found_automatically', reason: found.message}];
+    // A claimed name that could not be checked is said so, and asks for no flag: the provider decides (r25-name-uniqueness).
+    if (nameCheck?.status === 'unknown')
+      requirements.reasons = [
+        ...requirements.reasons,
+        {effect: 'name_not_checked', reason: nameUnknownReason(nameCheck)},
+      ];
+    if (nameCheck?.status === 'warning')
+      requirements.reasons = [
+        ...requirements.reasons,
+        {effect: 'name_may_clash', reason: nameWarningReason(nameCheck)},
+      ];
     // R2.5 M3, L2-12 (the lead's decision on Q2, 2026-11-17): the provider's validate-only check also runs when the call says nothing
     // about it, the deployment's policy turns the default on and the provider declares it (Google Ads), and not when the call sends
     // `provider_check: false`. This module names no provider: the declaration is the provider's (`validation.byDefault`).
@@ -1805,6 +1884,7 @@ export class WriteReviewService {
       approval_context: {reasons: requirements.reasons, effects: effects ?? null},
       ...(supersedes ? {supersedes_uncertain: supersedes} : {}),
       ...(existing ? {existing} : {}),
+      ...(nameCheck ? {name_check: nameCheck} : {}),
       // What the person was shown at prepare: execute refuses once, with this review's own code, an identical create that
       // completed after it was prepared (src/write-duplicates.ts assertCreateNotRepeated). The warning covers the identical creates it
       // named: `duplicate_twins` keeps their review IDs (never shown: a colleague's review is not named), so that execute refuses one
@@ -1867,6 +1947,8 @@ export class WriteReviewService {
       ...(supersedes ? {supersedes_uncertain: supersedes} : {}),
       ...(ignored ? {supersedes_ignored: ignored} : {}),
       ...(earlier?.completed.length ? {duplicate_warning: repeatedCreateWarning(earlier.completed)} : {}),
+      // free, or unknown (the provider decides); a name an object holds never gets here (NAME_ALREADY_USED).
+      ...(nameCheck ? {name_check: nameCheck} : {}),
       summary: reviewSummary(plan, state, storedAccountOf(this.store, actor, plan.gateway, plan.accountId, c.id)),
       ...(found ? {found_automatically: found} : {}),
       effect: effectClass(plan, state),
@@ -2309,6 +2391,7 @@ export class WriteReviewService {
     }
     familyOf(plan)?.stateChecks?.(plan, current, false);
     await this.renewFirst(actor, review.connection_id, () => this.access(actor, plan, review.connection_id));
+    await this.namesStillFree(actor, plan, review);
     const c = this.ownershipNotSent(actor, review, () => this.access(actor, plan, review.connection_id)),
       auth = await this.credentials.get(c);
     this.ownershipNotSent(actor, review, () => this.access(actor, plan, review.connection_id));

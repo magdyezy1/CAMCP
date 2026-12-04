@@ -282,6 +282,7 @@ const children = [
     action: 'asset_group_mutate_asset_groups',
     parents: 'campaign',
     refusal: 'PARENT_SERVING',
+    // r25-name-uniqueness: the name check uses the answer of this one lookup (review S3-1), so the reads are what they always were.
     reads: ['customer', 'campaign', 'asset_group'],
     record: () => ({create: {name: 'DNU asset group', campaign: campaign(9), status: 'ENABLED'}}),
   },
