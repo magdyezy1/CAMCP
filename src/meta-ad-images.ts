@@ -3,6 +3,7 @@ import type {TransportResult} from './transport.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {metaPrefix, metaRoute} from './meta-version.js';
 import {defineFamily, fail, stateReadOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Deleting ad images from a Meta ad account's library, Marketing API v25.0 ("Ad Image" reference, Deleting; checked
@@ -30,12 +31,21 @@ export function assertMetaImage(p: CompiledRequest): void {
   if (!metaImageKind(p)) return;
   if (account(p.path.split('/')[2]) !== account(p.accountId))
     fail('ACCOUNT_SCOPE_MISMATCH', 'The path must use the selected ad account.', {}, 403);
-  if (Object.keys(p.headers).length || (p.body !== undefined && !(object(p.body) && !Object.keys(p.body).length)))
-    invalid('Image deletion takes only the hash, without a body or header overrides.');
-  const extra = Object.keys(p.query).filter(k => k !== 'hash');
-  if (extra.length) invalid('Image deletion takes only hash; unqualified parameters: ' + extra.join(', ') + '.');
-  if (typeof p.query.hash !== 'string' || !hashPattern.test(p.query.hash))
-    invalid('hash is the 32-character image hash from the ad account library.');
+  // Every independent rule is judged and the deletion is refused once with all that are broken (r25-violations-waves-1).
+  const set = violationSet('INVALID_META_AD_IMAGE');
+  set.rule('body', () => {
+    if (Object.keys(p.headers).length || (p.body !== undefined && !(object(p.body) && !Object.keys(p.body).length)))
+      invalid('Image deletion takes only the hash, without a body or header overrides.');
+  });
+  set.rule('query', () => {
+    const extra = Object.keys(p.query).filter(k => k !== 'hash');
+    if (extra.length) invalid('Image deletion takes only hash; unqualified parameters: ' + extra.join(', ') + '.');
+  });
+  set.rule('hash', () => {
+    if (typeof p.query.hash !== 'string' || !hashPattern.test(p.query.hash))
+      invalid('hash is the 32-character image hash from the ad account library.');
+  });
+  set.done();
 }
 export function assertMetaImageScope(c: Connection, write = false): void {
   if (write ? !c.scopes.includes('ads_management') : !c.scopes.some(s => s === 'ads_management' || s === 'ads_read'))

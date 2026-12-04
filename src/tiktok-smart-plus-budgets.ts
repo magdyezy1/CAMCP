@@ -3,6 +3,7 @@ import type {ReviewedFamily} from './reviewed-family.js';
 import {MirrorError} from './errors.js';
 import type {CompiledRequest, JsonObject} from './types.js';
 import {defineFamily} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Upgraded Smart+ ad group budget updates, per API for Business v1.3 "Update the budgets of Upgraded Smart+ Ad
@@ -30,32 +31,44 @@ const rowsOf = (plan: CompiledRequest) =>
 
 /** Validates the request before review; nothing here reads or contacts TikTok. */
 export function assertTiktokSmartPlusBudget(plan: CompiledRequest, body: JsonObject): void {
-  const extra = Object.keys(body).find(k => !['advertiser_id', 'budget'].includes(k));
-  if (extra)
-    invalid(
-      extra,
-      '"' +
-        extra +
-        '" is outside the qualified Smart+ budget contract' +
-        (extra === 'scheduled_budget' ? '; scheduled Smart+ budgets are allowlist-only.' : '.'),
-    );
-  if (body.advertiser_id !== undefined && String(body.advertiser_id) !== plan.accountId)
-    invalid('advertiser_id', 'advertiser_id must equal the selected advertiser.');
-  const rows = body.budget;
-  if (!Array.isArray(rows) || !rows.length || rows.length > 20)
-    invalid('budget', 'budget must list 1 to 20 ad groups.');
-  const seen = new Set<string>();
-  rows.forEach((r: unknown, i: number) => {
-    if (!obj(r)) invalid('budget/' + i, 'Each entry must be an object.');
-    const bad = Object.keys(r).find(k => !['adgroup_id', 'budget'].includes(k));
-    if (bad) invalid('budget/' + i + '/' + bad, '"' + bad + '" is outside the qualified Smart+ budget contract.');
-    if (!numeric(r.adgroup_id)) invalid('budget/' + i + '/adgroup_id', 'adgroup_id must be a numeric TikTok ID.');
-    if (seen.has(r.adgroup_id)) invalid('budget/' + i + '/adgroup_id', 'Each ad group may appear once.');
-    seen.add(r.adgroup_id);
-    const v = r.budget;
-    if (typeof v !== 'number' || !Number.isFinite(v) || v <= 0 || Math.abs(v * 100 - Math.round(v * 100)) > 1e-9)
-      invalid('budget/' + i + '/budget', 'budget must be a positive number with at most two decimals.');
+  // Every independent rule is judged and the update is refused once with all that are broken (r25-violations-waves-1).
+  const set = violationSet('INVALID_TIKTOK_SMART_PLUS_BUDGET');
+  set.rule('body', () => {
+    const extra = Object.keys(body).find(k => !['advertiser_id', 'budget'].includes(k));
+    if (extra)
+      invalid(
+        extra,
+        '"' +
+          extra +
+          '" is outside the qualified Smart+ budget contract' +
+          (extra === 'scheduled_budget' ? '; scheduled Smart+ budgets are allowlist-only.' : '.'),
+      );
   });
+  set.rule('advertiser_id', () => {
+    if (body.advertiser_id !== undefined && String(body.advertiser_id) !== plan.accountId)
+      invalid('advertiser_id', 'advertiser_id must equal the selected advertiser.');
+  });
+  const rows = body.budget;
+  set.rule('budget', () => {
+    if (!Array.isArray(rows) || !rows.length || rows.length > 20)
+      invalid('budget', 'budget must list 1 to 20 ad groups.');
+  });
+  const seen = new Set<string>();
+  if (Array.isArray(rows))
+    rows.slice(0, 20).forEach((r: unknown, i: number) => {
+      set.rule('budget/' + i, () => {
+        if (!obj(r)) invalid('budget/' + i, 'Each entry must be an object.');
+        const bad = Object.keys(r).find(k => !['adgroup_id', 'budget'].includes(k));
+        if (bad) invalid('budget/' + i + '/' + bad, '"' + bad + '" is outside the qualified Smart+ budget contract.');
+        if (!numeric(r.adgroup_id)) invalid('budget/' + i + '/adgroup_id', 'adgroup_id must be a numeric TikTok ID.');
+        if (seen.has(r.adgroup_id)) invalid('budget/' + i + '/adgroup_id', 'Each ad group may appear once.');
+        seen.add(r.adgroup_id);
+        const v = r.budget;
+        if (typeof v !== 'number' || !Number.isFinite(v) || v <= 0 || Math.abs(v * 100 - Math.round(v * 100)) > 1e-9)
+          invalid('budget/' + i + '/budget', 'budget must be a positive number with at most two decimals.');
+      });
+    });
+  set.done();
 }
 
 export function tiktokSmartPlusBudgetRead(plan: CompiledRequest) {

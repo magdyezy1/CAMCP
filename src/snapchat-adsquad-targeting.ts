@@ -5,6 +5,7 @@ import {normalGeos} from './snapchat-targeting-specs.js';
 import type {CompiledRequest, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 import {fail, stateReadOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Targeting edits of Snapchat ad squads (PRV-06 A), per Snap's Marketing API v1 Audience Targeting and Ad Squads pages
@@ -118,123 +119,197 @@ const age = (v: unknown) =>
   (typeof v === 'string' && /^\d{2}\+?$/.test(v)) ||
   (Number.isSafeInteger(v) && (v as number) >= 13 && (v as number) <= 99);
 /** One entry of a list dimension; returns its number of criteria. */
-function entry(dimension: string, v: unknown, i: number): number {
+// Every independent rule of an entry and of a targeting object is judged and the edit is refused once with all that are broken
+// (r25-violations-waves-1). An entry that is no object, or a dimension that is no list, has no more rules to judge.
+function entry(dimension: string, v: unknown, i: number, set: ReturnType<typeof violationSet>): number {
   const at = dimension + '[' + i + ']',
     allowed = snapTargetingDimensions[dimension]!;
-  if (!object(v)) invalid('Each entry of a targeting dimension is an object.', {field: at});
-  const extra = Object.keys(v).filter(k => !allowed.includes(k));
-  if (extra.length)
-    invalid('A targeting entry names a key its dimension does not document.', {
-      field: at + '.' + extra[0],
-      accepted: [...allowed],
-    });
-  if (Object.keys(v).every(k => k === 'operation')) invalid('A targeting entry names no criterion.', {field: at});
-  if (operated.includes(dimension) && !['INCLUDE', 'EXCLUDE'].includes(v.operation as string))
-    invalid('Every location, segment and interest entry states operation INCLUDE or EXCLUDE.', {
-      field: at + '.operation',
-    });
-  if (v.operation !== undefined && !['INCLUDE', 'EXCLUDE'].includes(v.operation as string))
-    invalid('operation is INCLUDE or EXCLUDE.', {field: at + '.operation'});
+  if (!set.rule(at, () => !object(v) && invalid('Each entry of a targeting dimension is an object.', {field: at})))
+    return 0;
+  const e = v as JsonObject;
+  set.rule(at, () => {
+    const extra = Object.keys(e).filter(k => !allowed.includes(k));
+    if (extra.length)
+      invalid('A targeting entry names a key its dimension does not document.', {
+        field: at + '.' + extra[0],
+        accepted: [...allowed],
+      });
+  });
+  set.rule(at, () => {
+    if (Object.keys(e).every(k => k === 'operation')) invalid('A targeting entry names no criterion.', {field: at});
+  });
+  set.rule(at + '.operation', () => {
+    if (operated.includes(dimension) && !['INCLUDE', 'EXCLUDE'].includes(e.operation as string))
+      invalid('Every location, segment and interest entry states operation INCLUDE or EXCLUDE.', {
+        field: at + '.operation',
+      });
+    if (e.operation !== undefined && !['INCLUDE', 'EXCLUDE'].includes(e.operation as string))
+      invalid('operation is INCLUDE or EXCLUDE.', {field: at + '.operation'});
+  });
   let n = 0;
   for (const [key, pattern] of Object.entries(lists[dimension] ?? {}))
-    if (v[key] !== undefined) n += distinctList(v[key], at + '.' + key, pattern).length;
-  if (dimension === 'geos') {
-    if (typeof v.country_code !== 'string' || !/^[A-Za-z]{2}$/.test(v.country_code))
-      invalid('country_code is a two-letter country code.', {field: at + '.country_code'});
-    if (geoLists.filter(k => v[k] !== undefined).length > 1)
-      invalid('A location entry names one of region_id, metro_id or postal_code; put each in its own entry.', {
-        field: at,
+    if (e[key] !== undefined)
+      set.rule(at + '.' + key, () => {
+        n += distinctList(e[key], at + '.' + key, pattern).length;
       });
+  if (dimension === 'geos') {
+    set.rule(at + '.country_code', () => {
+      if (typeof e.country_code !== 'string' || !/^[A-Za-z]{2}$/.test(e.country_code))
+        invalid('country_code is a two-letter country code.', {field: at + '.country_code'});
+    });
+    set.rule(at, () => {
+      if (geoLists.filter(k => e[k] !== undefined).length > 1)
+        invalid('A location entry names one of region_id, metro_id or postal_code; put each in its own entry.', {
+          field: at,
+        });
+    });
     return n || 1;
   }
-  if (dimension === 'segments' && v.segment_id === undefined)
-    invalid('A segment entry needs segment_id, a list of segment IDs.', {field: at + '.segment_id'});
-  if (dimension === 'interests' && v.category_id === undefined)
-    invalid('An interest entry needs category_id, a list of interest category IDs.', {field: at + '.category_id'});
+  if (dimension === 'segments')
+    set.rule(at + '.segment_id', () => {
+      if (e.segment_id === undefined)
+        invalid('A segment entry needs segment_id, a list of segment IDs.', {field: at + '.segment_id'});
+    });
+  if (dimension === 'interests')
+    set.rule(at + '.category_id', () => {
+      if (e.category_id === undefined)
+        invalid('An interest entry needs category_id, a list of interest category IDs.', {
+          field: at + '.category_id',
+        });
+    });
   if (dimension === 'demographics') {
-    if (v.gender !== undefined && !['MALE', 'FEMALE'].includes(v.gender as string))
-      invalid('gender is MALE or FEMALE.', {field: at + '.gender'});
+    set.rule(at + '.gender', () => {
+      if (e.gender !== undefined && !['MALE', 'FEMALE'].includes(e.gender as string))
+        invalid('gender is MALE or FEMALE.', {field: at + '.gender'});
+    });
     for (const k of ['min_age', 'max_age'])
-      if (v[k] !== undefined && !age(v[k]))
-        invalid('min_age and max_age are ages such as "18" or "35+".', {field: at + '.' + k});
-    if (v.age_groups !== undefined && (v.min_age !== undefined || v.max_age !== undefined))
-      invalid('A demographics entry names age_groups or a min_age and max_age range, not both.', {
-        field: at + '.age_groups',
+      set.rule(at + '.' + k, () => {
+        if (e[k] !== undefined && !age(e[k]))
+          invalid('min_age and max_age are ages such as "18" or "35+".', {field: at + '.' + k});
       });
-    return n + (v.gender !== undefined ? 1 : 0) + (v.min_age !== undefined || v.max_age !== undefined ? 1 : 0);
+    set.rule(at + '.age_groups', () => {
+      if (e.age_groups !== undefined && (e.min_age !== undefined || e.max_age !== undefined))
+        invalid('A demographics entry names age_groups or a min_age and max_age range, not both.', {
+          field: at + '.age_groups',
+        });
+    });
+    return n + (e.gender !== undefined ? 1 : 0) + (e.min_age !== undefined || e.max_age !== undefined ? 1 : 0);
   }
   if (dimension === 'devices') {
-    if (v.os_type !== undefined && !['iOS', 'ANDROID', 'WEB'].includes(v.os_type as string))
-      invalid('os_type is iOS, ANDROID or WEB.', {field: at + '.os_type'});
-    if (v.connection_type !== undefined && !['WIFI', 'CELL'].includes(v.connection_type as string))
-      invalid('connection_type is WIFI or CELL.', {field: at + '.connection_type'});
+    set.rule(at + '.os_type', () => {
+      if (e.os_type !== undefined && !['iOS', 'ANDROID', 'WEB'].includes(e.os_type as string))
+        invalid('os_type is iOS, ANDROID or WEB.', {field: at + '.os_type'});
+    });
+    set.rule(at + '.connection_type', () => {
+      if (e.connection_type !== undefined && !['WIFI', 'CELL'].includes(e.connection_type as string))
+        invalid('connection_type is WIFI or CELL.', {field: at + '.connection_type'});
+    });
     for (const k of ['os_version_min', 'os_version_max'])
-      if (v[k] !== undefined && (typeof v[k] !== 'string' || !/^\d{1,3}(?:\.\d{1,3}){0,2}$/.test(v[k] as string)))
-        invalid('os_version_min and os_version_max are versions such as "16.0".', {field: at + '.' + k});
-    return n + (v.os_type !== undefined ? 1 : 0) + (v.connection_type !== undefined ? 1 : 0);
+      set.rule(at + '.' + k, () => {
+        if (e[k] !== undefined && (typeof e[k] !== 'string' || !/^\d{1,3}(?:\.\d{1,3}){0,2}$/.test(e[k] as string)))
+          invalid('os_version_min and os_version_max are versions such as "16.0".', {field: at + '.' + k});
+      });
+    return n + (e.os_type !== undefined ? 1 : 0) + (e.connection_type !== undefined ? 1 : 0);
   }
   return n;
 }
 /** Validates a complete targeting object; returns its number of criteria. */
 export function validateSnapTargeting(t: unknown): number {
-  if (!object(t)) invalid('value is the complete new targeting object.', {field: 'value'});
-  const extra = Object.keys(t).filter(k => !snapTargetingKeys.includes(k));
-  if (extra.includes('separated_types'))
-    invalid(
-      'separated_types is read-only: an ad squad with more than 500 criteria changes its locations through its targeting spec.',
-      {field: 'separated_types', next_action: specAction},
-    );
-  if (extra.length)
-    invalid('Targeting takes only the documented dimensions.', {field: extra[0]!, accepted: snapTargetingKeys});
-  if (t.regulated_content !== undefined && typeof t.regulated_content !== 'boolean')
-    invalid('regulated_content is true or false.', {field: 'regulated_content'});
-  if (t.auto_expansion_options !== undefined) {
-    const o = t.auto_expansion_options;
-    if (
-      !object(o) ||
-      Object.keys(o).some(k => !expansions.includes(k)) ||
-      Object.values(o).some(x => !object(x) || Object.keys(x).join() !== 'enabled' || typeof x.enabled !== 'boolean')
-    )
+  const set = violationSet('INVALID_SNAPCHAT_TARGETING');
+  if (
+    !set.rule('value', () => !object(t) && invalid('value is the complete new targeting object.', {field: 'value'}))
+  ) {
+    set.done();
+    return 0;
+  }
+  const tg = t as JsonObject;
+  const extra = Object.keys(tg).filter(k => !snapTargetingKeys.includes(k));
+  set.rule('separated_types', () => {
+    if (extra.includes('separated_types'))
       invalid(
-        'auto_expansion_options holds interest_expansion_option and custom_audience_expansion_option, each {enabled: true or false}.',
-        {field: 'auto_expansion_options'},
+        'separated_types is read-only: an ad squad with more than 500 criteria changes its locations through its targeting spec.',
+        {field: 'separated_types', next_action: specAction},
       );
-  }
-  if (!Array.isArray(t.geos) || !t.geos.length) invalid('geos lists at least one location.', {field: 'geos'});
-  let total = 0;
+  });
+  set.rule('targeting', () => {
+    const others = extra.filter(k => k !== 'separated_types');
+    if (others.length)
+      invalid('Targeting takes only the documented dimensions.', {field: others[0]!, accepted: snapTargetingKeys});
+  });
+  set.rule('regulated_content', () => {
+    if (tg.regulated_content !== undefined && typeof tg.regulated_content !== 'boolean')
+      invalid('regulated_content is true or false.', {field: 'regulated_content'});
+  });
+  set.rule('auto_expansion_options', () => {
+    if (tg.auto_expansion_options !== undefined) {
+      const o = tg.auto_expansion_options;
+      if (
+        !object(o) ||
+        Object.keys(o).some(k => !expansions.includes(k)) ||
+        Object.values(o).some(x => !object(x) || Object.keys(x).join() !== 'enabled' || typeof x.enabled !== 'boolean')
+      )
+        invalid(
+          'auto_expansion_options holds interest_expansion_option and custom_audience_expansion_option, each {enabled: true or false}.',
+          {field: 'auto_expansion_options'},
+        );
+    }
+  });
+  const located = set.rule('geos', () => {
+    if (!Array.isArray(tg.geos) || !tg.geos.length) invalid('geos lists at least one location.', {field: 'geos'});
+  });
+  let total = 0,
+    listed = true;
+  const dimensionsFrom = set.found.length;
   for (const dimension of Object.keys(snapTargetingDimensions)) {
-    const v = t[dimension];
-    if (v === undefined) continue;
-    if (!Array.isArray(v) || !v.length || v.length > maxCriteria)
-      invalid('A targeting dimension lists 1 to 500 entries; leave it out to remove the dimension.', {
-        field: dimension,
-      });
-    (v as unknown[]).forEach((x, i) => (total += entry(dimension, x, i)));
+    const v = tg[dimension];
+    // geos was judged above: a geos value that failed there is not judged again, with a second and contrary sentence.
+    if (v === undefined || (dimension === 'geos' && !located)) continue;
+    const ok = set.rule(dimension, () => {
+      if (!Array.isArray(v) || !v.length || v.length > maxCriteria)
+        invalid('A targeting dimension lists 1 to 500 entries; leave it out to remove the dimension.', {
+          field: dimension,
+        });
+    });
+    listed &&= ok;
+    if (Array.isArray(v)) v.slice(0, maxCriteria).forEach((x, i) => (total += entry(dimension, x, i, set)));
   }
-  if (!(t.geos as JsonObject[]).some(g => g.operation === 'INCLUDE'))
-    invalid('geos includes at least one location; exclusions alone target nowhere.', {field: 'geos'});
-  // A criterion both included and excluded, or named twice, has no documented meaning.
-  const atoms = criteria(t);
-  for (const dimension of operated) {
-    const values = (atoms[dimension] ?? []).map(a => a.slice(a.indexOf(' ') + 1));
-    if (new Set(values).size !== values.length)
-      invalid('A targeting dimension names the same criterion twice, or both includes and excludes it.', {
-        field: dimension,
+  // The include rule and the count read every entry, so they are judged only when every list and entry held.
+  const entriesHeld = set.found.length === dimensionsFrom;
+  set.rule('geos', () => {
+    if (located && entriesHeld && !(tg.geos as JsonObject[]).some(g => object(g) && g.operation === 'INCLUDE'))
+      invalid('geos includes at least one location; exclusions alone target nowhere.', {field: 'geos'});
+  });
+  // The duplicate rules read the atoms of the whole object, which are only meaningful when every list and entry held.
+  if (!set.found.length && listed) {
+    // A criterion both included and excluded, or named twice, has no documented meaning.
+    const atoms = criteria(tg);
+    for (const dimension of operated)
+      set.rule(dimension, () => {
+        const values = (atoms[dimension] ?? []).map(a => a.slice(a.indexOf(' ') + 1));
+        if (new Set(values).size !== values.length)
+          invalid('A targeting dimension names the same criterion twice, or both includes and excludes it.', {
+            field: dimension,
+          });
+      });
+    for (const dimension of ['demographics', 'devices'])
+      set.rule(dimension, () => {
+        if (new Set(atoms[dimension] ?? []).size !== (atoms[dimension] ?? []).length)
+          invalid('A targeting dimension names the same entry twice.', {field: dimension});
       });
   }
-  for (const dimension of ['demographics', 'devices'])
-    if (new Set(atoms[dimension] ?? []).size !== (atoms[dimension] ?? []).length)
-      invalid('A targeting dimension names the same entry twice.', {field: dimension});
-  if (total > maxCriteria)
-    invalid(
-      'An ad squad keeps at most 500 targeting criteria in its own targeting; larger GEO targeting belongs in a targeting spec.',
-      {
-        field: 'value',
-        criteria: total,
-        limit: maxCriteria,
-        next_action: specAction,
-      },
-    );
+  set.rule('value', () => {
+    if (entriesHeld && total > maxCriteria)
+      invalid(
+        'An ad squad keeps at most 500 targeting criteria in its own targeting; larger GEO targeting belongs in a targeting spec.',
+        {
+          field: 'value',
+          criteria: total,
+          limit: maxCriteria,
+          next_action: specAction,
+        },
+      );
+  });
+  set.done();
   return total;
 }
 export function assertSnapTargeting(p: CompiledRequest): void {

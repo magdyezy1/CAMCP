@@ -6,6 +6,7 @@ import type {CompiledRequest, Connection, JsonObject} from './types.js';
 import type {Store} from './store.js';
 import {writeClaim} from './job-repository.js';
 import {readRole} from './review-state-core.js';
+import {violationSet} from './violation-set.js';
 
 const object = (v: any): v is JsonObject => !!v && typeof v === 'object' && !Array.isArray(v);
 const fail: StatusRefusal = failWithStatus(403);
@@ -26,80 +27,114 @@ export function assertLinkedInDSC(plan: CompiledRequest, authorOptional = false)
   const keys = (v: any, allowed: string[]) => {
     if (!object(v) || Object.keys(v).some(k => !allowed.includes(k))) bad('Unsupported DSC field or object shape.');
   };
-  keys(b, [
-    'author',
-    'commentary',
-    'visibility',
-    'distribution',
-    'content',
-    'lifecycleState',
-    'isReshareDisabledByAuthor',
-    'adContext',
-    'contentLandingPage',
-    'contentCallToActionLabel',
-  ]);
-  if (
-    !/^\d+$/.test(plan.accountId ?? '') ||
-    (!(authorOptional && b.author === undefined) && !/^urn:li:organization:\d+$/.test(b.author ?? ''))
-  )
-    bad(
-      'Select an account and an organization author, or leave the author out to use the organization LinkedIn’s record of the account names. Person/organic posts are outside the reviewed DSC contract.',
-    );
-  if (typeof b.commentary !== 'string' || !b.commentary.trim() || b.commentary.length > 3000)
-    bad('Provide DSC commentary of 1–3000 characters.');
-  keys(b.distribution, ['feedDistribution', 'targetEntities', 'thirdPartyDistributionChannels']);
-  if (
-    b.visibility !== 'PUBLIC' ||
-    b.lifecycleState !== 'PUBLISHED' ||
-    b.distribution.feedDistribution !== 'NONE' ||
-    b.isReshareDisabledByAuthor !== true
-  )
-    bad(
-      'DSC posts require PUBLISHED, PUBLIC, feedDistribution NONE and isReshareDisabledByAuthor true. They have no paused state; create the later ad creative as PAUSED.',
-    );
-  for (const key of ['targetEntities', 'thirdPartyDistributionChannels'])
-    if (b.distribution[key] !== undefined && (!Array.isArray(b.distribution[key]) || b.distribution[key].length))
-      bad('Additional distribution is outside the reviewed non-feed DSC contract.');
-  keys(b.adContext, ['dscAdAccount', 'dscStatus']);
-  if (b.adContext.dscAdAccount !== 'urn:li:sponsoredAccount:' + plan.accountId || b.adContext.dscStatus !== 'ACTIVE')
-    bad('adContext must identify exactly the selected sponsored account and ACTIVE content availability.');
-  keys(b.content, ['media']);
-  keys(b.content.media, ['id', 'title', 'altText']);
-  if (!/^urn:li:(?:image|video):[A-Za-z0-9_-]+$/.test(b.content.media.id ?? ''))
-    bad('Use one provider-ready image/video URN. Other post formats are not qualified.');
-  for (const key of ['title', 'altText'])
+  // Every independent rule is judged and the post is refused once with all that are broken (r25-violations-waves-1).
+  const set = violationSet('INVALID_LINKEDIN_DSC');
+  set.rule('body', () =>
+    keys(b, [
+      'author',
+      'commentary',
+      'visibility',
+      'distribution',
+      'content',
+      'lifecycleState',
+      'isReshareDisabledByAuthor',
+      'adContext',
+      'contentLandingPage',
+      'contentCallToActionLabel',
+    ]),
+  );
+  // Every later rule reads the fields of an object body.
+  if (!object(b)) return set.done();
+  set.rule('author', () => {
     if (
-      b.content.media[key] !== undefined &&
-      (typeof b.content.media[key] !== 'string' || b.content.media[key].length > 1000)
+      !/^\d+$/.test(plan.accountId ?? '') ||
+      (!(authorOptional && b.author === undefined) && !/^urn:li:organization:\d+$/.test(b.author ?? ''))
     )
-      bad('Media title/altText must be text of at most 1000 characters.');
-  if (b.contentLandingPage !== undefined) {
-    let url: URL;
-    try {
-      url = new URL(b.contentLandingPage);
-    } catch {
-      return bad('Use a complete HTTPS landing-page URL.');
-    }
-    if (url.protocol !== 'https:' || url.username || url.password)
-      bad('Use an HTTPS landing-page URL without embedded credentials.');
-  }
+      bad(
+        'Select an account and an organization author, or leave the author out to use the organization LinkedIn’s record of the account names. Person/organic posts are outside the reviewed DSC contract.',
+      );
+  });
+  set.rule('commentary', () => {
+    if (typeof b.commentary !== 'string' || !b.commentary.trim() || b.commentary.length > 3000)
+      bad('Provide DSC commentary of 1–3000 characters.');
+  });
+  const dist = set.rule('distribution', () =>
+    keys(b.distribution, ['feedDistribution', 'targetEntities', 'thirdPartyDistributionChannels']),
+  );
+  set.rule('visibility', () => {
+    if (
+      b.visibility !== 'PUBLIC' ||
+      b.lifecycleState !== 'PUBLISHED' ||
+      (dist && b.distribution.feedDistribution !== 'NONE') ||
+      b.isReshareDisabledByAuthor !== true
+    )
+      bad(
+        'DSC posts require PUBLISHED, PUBLIC, feedDistribution NONE and isReshareDisabledByAuthor true. They have no paused state; create the later ad creative as PAUSED.',
+      );
+  });
+  if (dist)
+    set.rule('distribution', () => {
+      for (const key of ['targetEntities', 'thirdPartyDistributionChannels'])
+        if (b.distribution[key] !== undefined && (!Array.isArray(b.distribution[key]) || b.distribution[key].length))
+          bad('Additional distribution is outside the reviewed non-feed DSC contract.');
+    });
+  if (set.rule('adContext', () => keys(b.adContext, ['dscAdAccount', 'dscStatus'])))
+    set.rule('adContext', () => {
+      if (
+        b.adContext.dscAdAccount !== 'urn:li:sponsoredAccount:' + plan.accountId ||
+        b.adContext.dscStatus !== 'ACTIVE'
+      )
+        bad('adContext must identify exactly the selected sponsored account and ACTIVE content availability.');
+    });
   if (
-    b.contentCallToActionLabel !== undefined &&
-    (!b.contentLandingPage ||
-      ![
-        'APPLY',
-        'DOWNLOAD',
-        'VIEW_QUOTE',
-        'LEARN_MORE',
-        'SIGN_UP',
-        'SUBSCRIBE',
-        'REGISTER',
-        'JOIN',
-        'ATTEND',
-        'REQUEST_DEMO',
-      ].includes(b.contentCallToActionLabel))
-  )
-    bad('Select a documented call-to-action label and provide contentLandingPage.');
+    set.rule('content', () => keys(b.content, ['media'])) &&
+    set.rule('content', () => keys(b.content.media, ['id', 'title', 'altText']))
+  ) {
+    set.rule('content', () => {
+      if (!/^urn:li:(?:image|video):[A-Za-z0-9_-]+$/.test(b.content.media.id ?? ''))
+        bad('Use one provider-ready image/video URN. Other post formats are not qualified.');
+    });
+    set.rule('content', () => {
+      for (const key of ['title', 'altText'])
+        if (
+          b.content.media[key] !== undefined &&
+          (typeof b.content.media[key] !== 'string' || b.content.media[key].length > 1000)
+        )
+          bad('Media title/altText must be text of at most 1000 characters.');
+    });
+  }
+  set.rule('contentLandingPage', () => {
+    if (b.contentLandingPage !== undefined) {
+      let url: URL;
+      try {
+        url = new URL(b.contentLandingPage);
+      } catch {
+        return bad('Use a complete HTTPS landing-page URL.');
+      }
+      if (url.protocol !== 'https:' || url.username || url.password)
+        bad('Use an HTTPS landing-page URL without embedded credentials.');
+    }
+  });
+  set.rule('contentCallToActionLabel', () => {
+    if (
+      b.contentCallToActionLabel !== undefined &&
+      (!b.contentLandingPage ||
+        ![
+          'APPLY',
+          'DOWNLOAD',
+          'VIEW_QUOTE',
+          'LEARN_MORE',
+          'SIGN_UP',
+          'SUBSCRIBE',
+          'REGISTER',
+          'JOIN',
+          'ATTEND',
+          'REQUEST_DEMO',
+        ].includes(b.contentCallToActionLabel))
+    )
+      bad('Select a documented call-to-action label and provide contentLandingPage.');
+  });
+  set.done();
 }
 /**
  * The organization an ad account's own record names (r25-auto-linkedin, owner 2026-12-01: nobody binds what AMCP can read).

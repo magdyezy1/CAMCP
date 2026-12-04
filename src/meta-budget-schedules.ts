@@ -4,6 +4,7 @@ import type {PolicyAmounts, ReviewedFamily} from './reviewed-family.js';
 import {metaPrefix, metaRoute} from './meta-version.js';
 import {assertNoMethodOverride} from './write-common.js';
 import {defineFamily, fail, stateReadOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Meta budget scheduling (high demand periods), opened by the owner on 2026-09-29 on conditions. Meta's references (read
@@ -56,31 +57,63 @@ export function assertMetaBudgetSchedule(p: CompiledRequest, now = Date.now()): 
   if (!metaBudgetScheduleKind(p)) return;
   assertNoMethodOverride(p);
   if (!numeric(account(p.accountId))) invalid('Select one Meta ad account.');
-  if (Object.keys(p.query).length || Object.keys(p.headers).length)
-    invalid('A budget schedule takes no query or header overrides.');
-  if (!obj(p.body)) invalid('Send the period as a native object.');
+  // Every independent rule is judged and the period is refused once with all that are broken (r25-violations-waves-1).
+  const set = violationSet('INVALID_META_BUDGET_SCHEDULE');
+  set.rule('query', () => {
+    if (Object.keys(p.query).length || Object.keys(p.headers).length)
+      invalid('A budget schedule takes no query or header overrides.');
+  });
+  if (!obj(p.body)) {
+    set.rule('body', () => invalid('Send the period as a native object.'));
+    return set.done();
+  }
   const b = p.body,
     fields = ['budget_value', 'budget_value_type', 'time_start', 'time_end'];
-  const extra = Object.keys(b).filter(k => !fields.includes(k));
-  if (extra.length)
-    invalid('A period sets only ' + fields.join(', ') + '; unqualified fields: ' + extra.join(', ') + '.', {
-      fields: extra,
-    });
-  for (const k of fields) if (b[k] === undefined) invalid(k + ' is required.', {field: k});
-  if (!['ABSOLUTE', 'MULTIPLIER'].includes(b.budget_value_type))
-    invalid('budget_value_type is ABSOLUTE (a whole amount of the account currency) or MULTIPLIER (a percentage).', {
-      field: 'budget_value_type',
-    });
-  if (!Number.isSafeInteger(b.budget_value) || b.budget_value < 1)
-    invalid('budget_value is a whole number of at least 1.', {field: 'budget_value'});
-  if (b.budget_value_type === 'MULTIPLIER' && b.budget_value > (maxMultiple - 1) * 100)
-    invalid('Meta allows at most 8 times the daily budget, so a percentage increase is at most 700.', {
-      field: 'budget_value',
-    });
-  for (const k of ['time_start', 'time_end'])
-    if (!Number.isSafeInteger(b[k]) || b[k] < 0) invalid(k + ' is a Unix time in whole seconds.', {field: k});
-  if (b.time_start * 1000 <= now) invalid('The period must start in the future.', {field: 'time_start'});
-  if (b.time_end - b.time_start < 3 * hour) invalid('A high demand period lasts 3 hours or more.', {field: 'time_end'});
+  set.rule('fields', () => {
+    const extra = Object.keys(b).filter(k => !fields.includes(k));
+    if (extra.length)
+      invalid('A period sets only ' + fields.join(', ') + '; unqualified fields: ' + extra.join(', ') + '.', {
+        fields: extra,
+      });
+  });
+  // A missing field is its own violation; the rules below judge a field only when it is there.
+  for (const k of fields) set.rule(k, () => b[k] === undefined && invalid(k + ' is required.', {field: k}));
+  const there = (k: string) => b[k] !== undefined;
+  set.rule('budget_value_type', () => {
+    if (there('budget_value_type') && !['ABSOLUTE', 'MULTIPLIER'].includes(b.budget_value_type))
+      invalid('budget_value_type is ABSOLUTE (a whole amount of the account currency) or MULTIPLIER (a percentage).', {
+        field: 'budget_value_type',
+      });
+  });
+  set.rule('budget_value', () => {
+    if (there('budget_value') && (!Number.isSafeInteger(b.budget_value) || b.budget_value < 1))
+      invalid('budget_value is a whole number of at least 1.', {field: 'budget_value'});
+  });
+  set.rule('budget_value', () => {
+    if (
+      Number.isSafeInteger(b.budget_value) &&
+      b.budget_value_type === 'MULTIPLIER' &&
+      b.budget_value > (maxMultiple - 1) * 100
+    )
+      invalid('Meta allows at most 8 times the daily budget, so a percentage increase is at most 700.', {
+        field: 'budget_value',
+      });
+  });
+  const times = ['time_start', 'time_end'].map(k =>
+    set.rule(k, () => {
+      if (there(k) && (!Number.isSafeInteger(b[k]) || b[k] < 0))
+        invalid(k + ' is a Unix time in whole seconds.', {field: k});
+    }),
+  );
+  set.rule('time_start', () => {
+    if (times[0] && there('time_start') && b.time_start * 1000 <= now)
+      invalid('The period must start in the future.', {field: 'time_start'});
+  });
+  set.rule('time_end', () => {
+    if (times[0] && times[1] && there('time_start') && there('time_end') && b.time_end - b.time_start < 3 * hour)
+      invalid('A high demand period lasts 3 hours or more.', {field: 'time_end'});
+  });
+  set.done();
 }
 export function assertMetaBudgetScheduleScope(c: Connection, write = false): void {
   if (write ? !c.scopes.includes('ads_management') : !c.scopes.some(s => s === 'ads_management' || s === 'ads_read'))
