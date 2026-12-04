@@ -136,9 +136,10 @@ test('LinkedIn conversion failure selector owns only exact source helpers and li
   // src/errors.ts), as tests/shared-recovery-localization.test.mjs counts it. Measured with this test's own inspector: 228 + 2 = 230 in all, 227 + 2 = 229 without the inventory hint.
   // Package r25-restate-first (2026-12-02) adds one remedy to TikTok's own table (src/tiktok-remedies.ts): the one rule of an edit that asks for something no argument can
   // change, as tests/shared-recovery-localization.test.mjs counts it. Measured with this test's own inspector: 230 + 1 = 231 in all, 229 + 1 = 230 without the inventory hint.
-  assert.equal(hints.size, 231);
+  // Package r25-name-uniqueness (2026-12-04) adds two hints to src/errors.ts (NAME_ALREADY_USED, and STATE_CHANGED with details.reason name_taken): 231 + 2 = 233 in all, 230 + 2 = 232 without the inventory hint.
+  assert.equal(hints.size, 233);
   assert.ok(hints.has(inventoryHint));
-  assert.equal([...hints].filter(hint => hint !== inventoryHint).length, 230);
+  assert.equal([...hints].filter(hint => hint !== inventoryHint).length, 232);
 });
 test('the source holds exactly 26 LinkedIn authored conversion failures', () => {
   const failures = inspectMeasurementFailures(source, file);

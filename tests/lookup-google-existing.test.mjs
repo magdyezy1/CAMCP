@@ -28,7 +28,22 @@ const adGroupAction = 'google_ads_v23_ad_group_mutate_ad_groups',
   budgetAction = 'google_ads_v23_campaign_budget_mutate_campaign_budgets';
 const adGroupCreate = {name: 'Ad group 1', campaign: at('campaigns', '100'), status: 'PAUSED', type: 'SEARCH_STANDARD'};
 const reconcile = (f, id) => f.call('amcp_write', {action: 'reconcile', review_id: id});
-/** The account of probe P6: campaign 100 holds "Ad group 1", made last week. */
+/**
+ * The account of probe P6: campaign 100 holds "Ad group 1", made last week. A prepare that sees it is refused (r25-name-uniqueness: the name check),
+ * so it is olderAdGroup, which a test hands to lose as an object that appeared after the prepare, or seeds itself where the refusal is the point.
+ */
+const olderAdGroup = [
+  {
+    table: 'ad_group',
+    fields: {
+      resource_name: at('adGroups', '7000'),
+      name: 'Ad group 1',
+      status: 'PAUSED',
+      type: 'SEARCH_STANDARD',
+      campaign: at('campaigns', '100'),
+    },
+  },
+];
 function withOlderAdGroup() {
   const f = googleReconcileFixture();
   f.row('campaign_budget', {resource_name: at('campaignBudgets', '10'), name: 'Existing budget', status: 'ENABLED'});
@@ -39,20 +54,17 @@ function withOlderAdGroup() {
     advertising_channel_type: 'SEARCH',
     campaign_budget: at('campaignBudgets', '10'),
   });
-  f.row('ad_group', {
-    resource_name: at('adGroups', '7000'),
-    name: 'Ad group 1',
-    status: 'PAUSED',
-    type: 'SEARCH_STANDARD',
-    campaign: at('campaigns', '100'),
-  });
   return f;
 }
 
 test('P6: a create of a name that is already taken, refused by Google and lost, is not applied, and the older object is not its', async () => {
   const f = withOlderAdGroup();
   try {
-    const {id} = await f.lose(adGroupAction, {operations: [{create: adGroupCreate}]}, {applied: false});
+    const {id} = await f.lose(
+      adGroupAction,
+      {operations: [{create: adGroupCreate}]},
+      {applied: false, older: olderAdGroup},
+    );
     const r = await reconcile(f, id);
     assert.equal(r.data.classification, 'appears_not_applied', JSON.stringify(r.data));
     assert.equal(r.data.reason, 'not_found');
@@ -76,7 +88,15 @@ test('the review froze what existed at prepare: the older object, whole, and not
     const prepared = await f.prepare(adGroupAction, {operations: [{create: adGroupCreate}]});
     assert.equal(prepared.success, true, JSON.stringify(prepared).slice(0, 400));
     const review = f.store.document(f.actor.tenantId, 'write_review', prepared.data.review_id);
-    assert.deepEqual(review.existing, {ids: [at('adGroups', '7000')], whole: true});
+    // Nothing of another parent: the older object of the other campaign is no part of the frozen list, which is whole.
+    assert.deepEqual(review.existing, {ids: [], whole: true});
+    // r25-name-uniqueness: the older object of this campaign is what the name check refuses, naming it; nothing more is prepared.
+    for (const {table, fields} of olderAdGroup) f.row(table, fields);
+    const refused = await f.prepare(adGroupAction, {operations: [{create: adGroupCreate}]});
+    assert.equal(refused.success, false);
+    assert.equal(refused.error.code, 'NAME_ALREADY_USED');
+    assert.match(refused.error.message, /7000/);
+    assert.equal(f.store.documents(f.actor.tenantId, 'write_review').length, 1);
   } finally {
     f.close();
   }
@@ -86,7 +106,11 @@ test('an object made after the prepare is this write’s, beside the older one o
   const f = withOlderAdGroup();
   try {
     // Google would refuse the name; the synthetic provider keeps both, which is what a lost create that was applied looks like.
-    const {id} = await f.lose(adGroupAction, {operations: [{create: adGroupCreate}]}, {applied: true});
+    const {id} = await f.lose(
+      adGroupAction,
+      {operations: [{create: adGroupCreate}]},
+      {applied: true, older: olderAdGroup},
+    );
     const made = f.db.ad_group.filter(r => r.resource_name !== at('adGroups', '7000')).map(r => r.resource_name);
     assert.equal(made.length, 1);
     const r = await reconcile(f, id);
@@ -124,7 +148,7 @@ const adGroupBuild = {
 test('a build whose ad group name is already taken under the campaign is not applied, and the older ad group is not its', async () => {
   const f = withOlderAdGroup();
   try {
-    const {id} = await f.lose(buildAction, adGroupBuild, {applied: false});
+    const {id} = await f.lose(buildAction, adGroupBuild, {applied: false, older: olderAdGroup});
     const r = await reconcile(f, id);
     assert.equal(r.data.classification, 'appears_not_applied', JSON.stringify(r.data));
     assert.equal(r.data.observed_ids, undefined);
@@ -137,7 +161,7 @@ test('a build applied beside an older ad group of its name finds the ad group it
   const f = withOlderAdGroup();
   try {
     // Google would refuse the name; the synthetic provider keeps both, which is what a lost build that was applied looks like.
-    const {id} = await f.lose(buildAction, adGroupBuild, {applied: true});
+    const {id} = await f.lose(buildAction, adGroupBuild, {applied: true, older: olderAdGroup});
     const made = f.db.ad_group.filter(r => r.resource_name !== at('adGroups', '7000')).map(r => r.resource_name);
     assert.equal(made.length, 1);
     const r = await reconcile(f, id);
@@ -169,7 +193,8 @@ test('a prepare whose read of what already exists fails is refused with that rea
     const again = await f.prepare(adGroupAction, {operations: [{create: adGroupCreate}]});
     assert.equal(again.success, true, JSON.stringify(again).slice(0, 400));
     const review = f.store.document(f.actor.tenantId, 'write_review', again.data.review_id);
-    assert.deepEqual(review.existing, {ids: [at('adGroups', '7000')], whole: true});
+    // Whole, with nothing of the older ad group of the same name: that one would be refused (the test above).
+    assert.deepEqual(review.existing, {ids: [], whole: true});
   } finally {
     f.close();
   }

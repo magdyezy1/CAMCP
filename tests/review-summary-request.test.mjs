@@ -63,7 +63,8 @@ const cases = [
           }
         : {
             code: 0,
-            data: {list: [{campaign_id: '111', campaign_name: 'Synthetic launch', operation_status: 'DISABLE'}]},
+            // r25-name-uniqueness: the fixture's own campaign is not the one the create makes (a campaign of that name would refuse it).
+            data: {list: [{campaign_id: '111', campaign_name: 'Existing campaign', operation_status: 'DISABLE'}]},
           },
     write: {code: 0, data: {campaign_id: '111'}},
     text: 'Create 1 campaign in account Synthetic account (123): new campaign "Synthetic launch": operation_status DISABLE.',
@@ -126,7 +127,7 @@ const cases = [
           }
         : {
             results: [
-              {campaign: {resourceName: 'customers/123/campaigns/111', name: 'Synthetic campaign', status: 'PAUSED'}},
+              {campaign: {resourceName: 'customers/123/campaigns/111', name: 'Existing campaign', status: 'PAUSED'}},
             ],
           },
     write: {results: [{resourceName: 'customers/123/campaigns/111'}]},
@@ -187,8 +188,12 @@ const cases = [
         ],
       },
     },
-    postRead: p => p.endsWith('/Account/Query'),
-    read: () => ({Account: {Id: '123', ParentCustomerId: '456', CurrencyCode: 'USD'}}),
+    // r25-name-uniqueness: the account's campaigns are listed to check the names of the Add; none holds them.
+    postRead: p => p.endsWith('/Account/Query') || p.endsWith('/Campaigns/QueryByAccountId'),
+    read: p =>
+      p.endsWith('/Campaigns/QueryByAccountId')
+        ? {Campaigns: []}
+        : {Account: {Id: '123', ParentCustomerId: '456', CurrencyCode: 'USD'}},
     write: {CampaignIds: ['101', '102'], PartialErrors: null},
     text: 'Create 2 campaigns in account 123: new campaign "Synthetic A": DailyBudget 10.00 in account currency (10 account currency), Status Paused; new campaign "Synthetic B": DailyBudget 12.00 in account currency (12 account currency), Status Paused.',
     sent: {method: 'POST', path: '/CampaignManagement/v13/Campaigns'},
