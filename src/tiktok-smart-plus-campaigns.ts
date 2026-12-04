@@ -187,21 +187,10 @@ export function assertTiktokSmartPlusCampaign(plan: CompiledRequest, body: JsonO
     invalid('disable_skan_campaign', 'disable_skan_campaign must be true or false.');
   if (body.gaming_ad_compliance_agreement !== undefined && !['ON', 'OFF'].includes(body.gaming_ad_compliance_agreement))
     invalid('gaming_ad_compliance_agreement', 'gaming_ad_compliance_agreement is ON or OFF.');
-  // S2-3 (Opus review of 48224faf; lead): ON is a legal attestation ("You confirm and attest that any gaming application ... complies with all applicable
-  // laws", create-an-upgraded-smart-campaign). AMCP never sets it, by default or by fill, and does not send it on a body that merely names it: only OFF is
-  // qualified; the advertiser agrees to the policy in Ads Manager, which is the advertiser's own act.
-  if (body.gaming_ad_compliance_agreement === 'ON')
-    impossibleRule(
-      'INVALID_TIKTOK_SMART_PLUS_CAMPAIGN',
-      'gaming_ad_compliance_agreement',
-      'gaming_ad_compliance_agreement ON is the advertiser’s own legal attestation, so AMCP does not send it for you: leave it out or send OFF. Nothing was sent.',
-      [
-        {
-          kind: 'provider_ui',
-          text: 'TikTok Ads Manager: the advertiser agrees to the Compliance Assurance Policy for Gaming Advertisers there (allowlist-only on TikTok).',
-        },
-      ],
-    );
+  // S2-3 (Opus review of 48224faf; lead's ruling): ON is a legal attestation ("You confirm and attest that any gaming application ... complies with all
+  // applicable laws", create-an-upgraded-smart-campaign). AMCP never sets it by default, fill or recipe (no code path writes the key); a caller who sends ON
+  // explicitly is accepted, and the review says that it is the caller's own attestation. TikTok's default is OFF and the page does not require the field,
+  // so a body that leaves it out sends nothing.
   if (
     body.postback_window_mode !== undefined &&
     (!['POSTBACK_WINDOW_MODE1', 'POSTBACK_WINDOW_MODE2', 'POSTBACK_WINDOW_MODE3'].includes(body.postback_window_mode) ||
@@ -357,10 +346,10 @@ export function tiktokSmartPlusCampaignImpact(plan: CompiledRequest, state: unkn
         : {}),
       ...(b.rta_id !== undefined ? {rta: {rta_id: b.rta_id, rta_bid_enabled: b.rta_bid_enabled === true}} : {}),
     },
-    ...(b.campaign_type === 'IOS14_CAMPAIGN'
+    ...(b.gaming_ad_compliance_agreement === 'ON'
       ? {
           agreement:
-            'The Compliance Assurance Policy for Gaming Advertisers is the advertiser’s own attestation: this review sends it OFF (or not at all) and never ON.',
+            'gaming_ad_compliance_agreement ON is the caller’s own legal attestation (TikTok’s Compliance Assurance Policy for Gaming Advertisers); AMCP never sets it.',
         }
       : {}),
     ...(b.rta_id !== undefined

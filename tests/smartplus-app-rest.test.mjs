@@ -53,14 +53,8 @@ test('campaign: an iOS 14 dedicated app install campaign names its app; the SKAN
   refuse(ios14({postback_window_mode: 'POSTBACK_WINDOW_MODE1', operation_status: 'ENABLE'}));
   refuse(ios14({postback_window_mode: 'MODE9'}));
   refuse(ios14({gaming_ad_compliance_agreement: 'YES'}));
-  // S2-3: ON is the advertiser's own legal attestation: refused as an impossible rule with the Ads Manager path, never sent by AMCP.
-  assert.throws(
-    () => assertTiktokSmartPlusCampaign(plan, ios14({gaming_ad_compliance_agreement: 'ON'})),
-    e =>
-      assertRefused(e, 'INVALID_TIKTOK_SMART_PLUS_CAMPAIGN') &&
-      e.details.field === 'gaming_ad_compliance_agreement' &&
-      e.details.alternatives.some(a => a.kind === 'provider_ui'),
-  );
+  // S2-3: ON is the caller's own legal attestation: accepted only when the caller sends it, never set by AMCP (see the discovery and review tests).
+  assert.doesNotThrow(() => assertTiktokSmartPlusCampaign(plan, ios14({gaming_ad_compliance_agreement: 'ON'})));
   // S2-2: a number is not an app ID, and is never coerced.
   refuse(ios14({app_id: 778}));
   refuse(ios14({disable_skan_campaign: 'yes'}));
@@ -91,7 +85,11 @@ test('campaign: the review states the iOS app, the agreement and the RTA allowli
   const body = ios14({disable_skan_campaign: true, gaming_ad_compliance_agreement: 'OFF', rta_id: '5001'});
   const impact = tiktokSmartPlusCampaignImpact({...plan, body}, []);
   assert.equal(impact.campaign.ios14_dedicated.app_id, '778');
-  assert.match(impact.agreement, /the advertiser’s own attestation/);
+  // (1) nothing sent: nothing disclosed, nothing set; (2) OFF: nothing disclosed; (3) ON sent by the caller: disclosed as the caller's own attestation
+  assert.equal(impact.agreement, undefined);
+  assert.equal(tiktokSmartPlusCampaignImpact({...plan, body: ios14({})}, []).agreement, undefined);
+  const attested = tiktokSmartPlusCampaignImpact({...plan, body: ios14({gaming_ad_compliance_agreement: 'ON'})}, []);
+  assert.match(attested.agreement, /the caller’s own legal attestation.*AMCP never sets it/);
   assert.match(impact.rta_notice, /allowlist-only/);
   const apps = list => ({data: {apps: list}});
   assert.doesNotThrow(() =>
@@ -166,6 +164,9 @@ test('iOS 14 campaign fill: the one iOS app is filled, several are a choice, non
   );
   assert.equal(one.p.body.app_id, '778');
   assert.match(one.said.message, /TikTok app 778, found automatically/);
+  // S2-3: the fill sets nothing but the app: the attestation is never set by AMCP
+  assert.equal(one.p.body.gaming_ad_compliance_agreement, undefined);
+  assert.deepEqual(Object.keys(one.p.body).sort(), Object.keys({...body, app_id: '778'}).filter(k => body[k] !== undefined || k === 'app_id').sort());
   await assert.rejects(
     run(
       [
