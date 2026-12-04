@@ -23,6 +23,18 @@ const googleLevel = (
       },
       ...(named ? {name: field('name', text('The name', 255))} : {}),
     },
+    // Names are unique (doc lines cited by r25-name-uniqueness, 2026-12-04): one name on several would apply the first and refuse the rest.
+    ...(named
+      ? {
+          uniqueName: {
+            rule:
+              gaql === 'campaign'
+                ? 'Google Ads error DUPLICATE_CAMPAIGN_NAME, "the name is already assigned"'
+                : 'Google Ads error DUPLICATE_ADGROUP_NAME, "AdGroup with the same name already exists for the campaign"',
+            documented: true,
+          },
+        }
+      : {}),
     read: (account, ids) => ({
       action: 'google_ads_v23_google_ads_search',
       account_id: account,

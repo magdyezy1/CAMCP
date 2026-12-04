@@ -15,6 +15,11 @@ const microsoftCampaigns: BulkLevel = {
   per: 25,
   readSize: 100,
   fields: {status: microsoftStatus, name: field('Name', text('The name', 256))},
+  // Campaign.Name: "unique among all active or paused campaigns within the account" (Campaign Management API, cited by r25-name-uniqueness, 2026-12-04).
+  uniqueName: {
+    rule: 'Campaign.Name is unique among all active or paused campaigns within the account',
+    documented: true,
+  },
   read: (account, ids) => ({
     action: 'GetCampaignsByIds',
     account_id: account,
@@ -52,6 +57,17 @@ const microsoftBelow = (label: string, kind: Kind): BulkLevel => {
       kind === 'AdGroups'
         ? {status: microsoftStatus, name: field('Name', text('The name', 256))}
         : {status: microsoftStatus},
+    ...(kind === 'AdGroups'
+      ? {
+          // AdGroup.Name: "unique among all active ad groups within the campaign" (r25-name-uniqueness, 2026-12-04).
+          uniqueName: {rule: 'AdGroup.Name is unique among all active ad groups within the campaign', documented: true},
+        }
+      : {}),
+    // Microsoft has no read by ID below a campaign: the scan starts at the account and stops after its bound.
+    scanNote:
+      'Microsoft has no read by ID for it: the scan from the account stops after ' +
+      scanBudget +
+      ' reads, so name its parent as payload.parent_id (the campaign for an ad group, the ad group or "campaign/ad group" for an ad or keyword) if it is deeper.',
     read: () => {
       throw new MirrorError('INVALID_ARGUMENT', 'A Microsoft ' + label + ' is found by reading down from its account.');
     },
@@ -77,13 +93,14 @@ const microsoftBelow = (label: string, kind: Kind): BulkLevel => {
             );
           return answer.data;
         };
-      const campaigns =
-        kind === 'AdGroups' && parent
-          ? [parent]
-          : rowsAt(
-              await list('GetCampaignsByAccountId', {AccountId: account, CampaignType: 'Search'}),
-              'Campaigns',
-            ).map(r => String(r.Id));
+      // A named parent narrows the scan: the campaign of an ad group; for an ad or keyword the ad group, or "campaign/ad group" which also names the campaign.
+      const [namedCampaign, namedGroup] =
+        kind === 'AdGroups' ? [parent, undefined] : parent?.includes('/') ? parent.split('/') : [undefined, parent];
+      const campaigns = namedCampaign
+        ? [namedCampaign]
+        : rowsAt(await list('GetCampaignsByAccountId', {AccountId: account, CampaignType: 'Search'}), 'Campaigns').map(
+            r => String(r.Id),
+          );
       for (const campaign of campaigns ?? []) {
         if (!wanted.size) break;
         const groupsData = await list('GetAdGroupsByCampaignId', {CampaignId: campaign}, campaign);
@@ -98,7 +115,7 @@ const microsoftBelow = (label: string, kind: Kind): BulkLevel => {
           continue;
         }
         for (const g of groups) {
-          if (!wanted.size || (parent && String(g.Id) !== parent)) continue;
+          if (!wanted.size || (namedGroup && String(g.Id) !== namedGroup)) continue;
           const data = await list(
             listAction,
             {AdGroupId: g.Id, ...(kind === 'Ads' ? {AdTypes: [...microsoftAdTypes]} : {})},

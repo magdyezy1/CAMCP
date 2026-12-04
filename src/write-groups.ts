@@ -269,7 +269,9 @@ export class WriteGroups {
       } catch (e) {
         // A built part's refusal names the target it is about: its operations are numbered in its own request, not in a list of the whole.
         if (built && e instanceof MirrorError) e.details = {...e.details, part: i + 1, target: built.parts[i]!.target};
-        if (built?.collectRefusals && e instanceof MirrorError) {
+        // Only a refusal of the request itself (400, no localized sentence) is collected; a part's 403, 409, 429 or 502 stands at once, with its own
+        // status and details, as violation-set.ts does (review S3-1): the later parts are not prepared against a provider that is refusing or limiting.
+        if (built?.collectRefusals && e instanceof MirrorError && e.status === 400 && !e.localization) {
           refused.push(e);
           continue;
         }
@@ -283,17 +285,26 @@ export class WriteGroups {
         built.collectRefusals,
         refused.map(e => {
           const d = e.details as JsonObject,
-            ids = ((d.target as JsonObject | undefined)?.ids ?? []) as string[];
+            ids = ((d.target as JsonObject | undefined)?.ids ?? []) as string[],
+            listed = (Array.isArray(d.violations) ? d.violations : []) as JsonObject[],
+            // A part refused for one rule carries `kind`; one refused for several carries `impossible_count` and a kind on each violation.
+            firstImpossible = listed.find(v => v.kind === 'impossible'),
+            impossible = d.kind === 'impossible' || Number(d.impossible_count) > 0 || !!firstImpossible,
+            alternatives = Array.isArray(d.alternatives) ? d.alternatives : firstImpossible?.alternatives;
           return {
             field: 'payload.ids',
             message: 'Part ' + String(d.part) + ' (' + ids.join(', ') + '): ' + e.message,
-            kind: d.kind === 'impossible' ? ('impossible' as const) : ('fixable' as const),
-            ...(Array.isArray(d.alternatives) ? {alternatives: d.alternatives} : {}),
+            kind: impossible ? ('impossible' as const) : ('fixable' as const),
+            ...(impossible && Array.isArray(alternatives) ? {alternatives} : {}),
             extra: {
               part: d.part as number,
               ids,
               code: e.code,
-              ...(Array.isArray(d.violations) ? {violations: d.violations} : {}),
+              ...(listed.length ? {violations: listed} : {}),
+              // What the part's own refusal told the caller to do is kept with it.
+              ...Object.fromEntries(
+                ['next_call', 'fix', 'fix_base', 'ownership_reads'].filter(k => d[k] !== undefined).map(k => [k, d[k]]),
+              ),
             },
           };
         }),

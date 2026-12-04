@@ -306,3 +306,56 @@ test('a group without collectRefusals still stops at the first refused part', as
     e => e.code === 'INVALID_X' && e.details.part === 1,
   );
 });
+
+test('collected refusals keep their own status, kind and next call (review S3-1)', async () => {
+  const prepareWith = refusals => {
+    const groups = new WriteGroups({}, async input => {
+      const e = refusals[Number(input.arguments.n)];
+      if (e) throw e;
+      return {review_id: 'r' + input.arguments.n};
+    });
+    const part = n => ({arguments: {n}, target: {ids: ['id' + n]}, records: 1});
+    return groups.prepare({gateway: TIKTOK}, actor, 'standalone', {
+      parts: refusals.map((_, i) => part(i)),
+      prepareInput: {},
+      collectRefusals: 'BULK_EDIT_REFUSED',
+      view: () => ({}),
+      digest: () => ({}),
+    });
+  };
+  // A 429 stands at once with its status: the later part is never prepared against a provider that is limiting.
+  let prepared = 0;
+  const limited = new MirrorError('RATE_LIMITED', 'Slow down.', {retry_after_ms: 1000}, 429);
+  await assert.rejects(
+    () =>
+      prepareWith([
+        limited,
+        {
+          get never() {
+            prepared++;
+            return 1;
+          },
+        },
+      ]),
+    e => e.code === 'RATE_LIMITED' && e.status === 429 && e.details.part === 1 && e.details.retry_after_ms === 1000,
+  );
+  assert.equal(prepared, 0);
+  // A part refused for several rules, one of them impossible, is filed impossible, first, with that rule's alternatives and the next call it named.
+  const several = new MirrorError('INVALID_X', 'two rules', {
+    impossible_count: 1,
+    violations: [
+      {field: 'a', message: 'fixable one', kind: 'fixable'},
+      {field: 'b', message: 'no way', kind: 'impossible', alternatives: [{kind: 'api_limit', text: 'No route.'}]},
+    ],
+    next_call: {tool: 'amcp_write'},
+  });
+  await assert.rejects(
+    () => prepareWith([new MirrorError('INVALID_X', 'plain', {}), several]),
+    e =>
+      e.code === 'BULK_EDIT_REFUSED' &&
+      e.details.violations[0].kind === 'impossible' &&
+      e.details.violations[0].alternatives[0].kind === 'api_limit' &&
+      e.details.violations[0].next_call.tool === 'amcp_write' &&
+      e.details.violations[1].kind === 'fixable',
+  );
+});

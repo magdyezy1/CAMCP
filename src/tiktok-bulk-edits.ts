@@ -43,7 +43,7 @@ const tiktokStatusLevel = (
 });
 const smartAd = 'tiktok_smart_plus_ad';
 const configuration = (row: JsonObject): JsonObject => (obj(row.ad_configuration) ? row.ad_configuration : {});
-/** A Smart+ ad's field in `ad_configuration`: sent as a patch, which AMCP merges into the ad's own configuration (r25-restate-verbatim). */
+/** A Smart+ ad's field in `ad_configuration`: only the changed key is named; the review restates the rest from the read (r25-restate-verbatim). */
 const smartAdConfiguration = (check: BulkField['check'], current: BulkField['current']) => ({check, current});
 const tiktokSmartAd: BulkLevel = {
   label: 'Smart+ ad',
@@ -100,7 +100,10 @@ const tiktokSmartAd: BulkLevel = {
         : field === 'landing_page_url_list'
           ? {landing_page_url_list: value as JsonObject[]}
           : {
-              ad_configuration_patch:
+              // The whole-configuration form, naming only the changed key: the review restates every other key from the ad's live read at prepare
+              // (r25-restate-verbatim, `fillFromRead`; tracking_info merged key by key). `ad_configuration_patch` is always handed back, never prepared
+              // (review S2-1).
+              ad_configuration:
                 field === 'tracking_pixel_id'
                   ? {tracking_info: {tracking_pixel_id: value as string}}
                   : {[field]: value as JsonObject},

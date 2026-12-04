@@ -34,6 +34,12 @@ export const criteoBulk: BulkTable = Object.freeze({
       },
       name: field('name', text('The name', 255)),
     },
+    // AMCP's own rule, not Criteo's documentation (r25-name-uniqueness found none): the line item family refuses a name a sibling holds
+    // (CONFIGURATION_EXISTS, src/criteo-auction-line-items.ts), and part 2 would meet part 1's rename at execute (review S2-2).
+    uniqueName: {
+      rule: 'AMCP refuses a line item name another line item of the campaign already holds',
+      documented: false,
+    },
     read: (account, ids) => ({
       operation: 'criteo_line_item_ops',
       arguments: {

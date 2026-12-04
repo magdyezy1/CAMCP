@@ -1,4 +1,4 @@
-import {text, choice, single, field} from './bulk-edit-kit.js';
+import {text, choice, rowsAt, field} from './bulk-edit-kit.js';
 import type {BulkLevel, BulkTable} from './bulk-edits.js';
 
 // ---- X Ads: a batch of up to 20 Update items of one entity kind.
@@ -7,17 +7,19 @@ const xLevel = (label: string, kind: 'campaigns' | 'line_items'): BulkLevel => {
   return {
     label,
     per: 20,
-    readSize: 1,
+    // The list route takes the ids of one kind in one request, campaign_ids or line_item_ids, up to 200 (the page the review S3-6 names; the X Ads
+    // API v12 Campaign Management list endpoints), not one read an entity.
+    readSize: 200,
     fields: {
       status: {check: choice(['ACTIVE', 'PAUSED']), current: row => row.entity_status},
       name: field('name', text('The name', 255)),
     },
     read: (account, ids) => ({
-      action: 'x_accounts_account_id_' + kind + '_' + idKey + '_get',
+      action: 'x_accounts_account_id_' + kind + '_get',
       account_id: account,
-      [idKey]: ids[0],
+      query: {[idKey + 's']: ids.join(','), count: 200},
     }),
-    rows: data => single(data, 'data'),
+    rows: data => rowsAt(data, 'data'),
     idOf: row => String(row.id),
     part: (account, ids, f, value) => ({
       action: 'x_batch_accounts_account_id_' + kind + '_post',

@@ -112,7 +112,7 @@ const cases = [
     ['a1', 'a2'],
     'PAUSED',
     'ACTIVE',
-    (ids, held) => ({data: {id: ids[0], entity_status: held, name: 'N'}}),
+    (ids, held) => ({data: ids.map(id => ({id, entity_status: held, name: 'N'}))}),
     parts =>
       assert.deepEqual(parts[0].arguments.payload, [
         {operation_type: 'Update', params: {campaign_id: 'a1', entity_status: 'PAUSED'}},
@@ -462,4 +462,61 @@ test('Snapchat ad squads of two campaigns, with no parent_id, are patched under 
       {campaign_id: 'campB', ad_squad_id: '62'},
     ],
   );
+});
+
+test('X reads its entities in the list form: one request for up to 200 ids, not one an entity (review S3-6)', async () => {
+  const x = bulkTables.x_ads_native_action,
+    ids = Array.from({length: 45}, (_, i) => 'x' + i),
+    reads = [];
+  const read = async args => {
+    reads.push(args);
+    return {status: 200, headers: {}, data: {data: ids.map(id => ({id, entity_status: 'ACTIVE', name: 'N'}))}};
+  };
+  const built = await expandBulkSet(
+    parseBulkSet(call('x_ads_native_action', 'campaign', undefined, ids, 'status', 'PAUSED'), x),
+    x,
+    read,
+  );
+  assert.equal(reads.length, 1);
+  assert.equal(reads[0].action, 'x_accounts_account_id_campaigns_get');
+  assert.equal(reads[0].query.campaign_ids.split(',').length, 45);
+  assert.deepEqual(
+    built.group.parts.map(p => p.arguments.payload.length),
+    [20, 20, 5],
+  );
+});
+
+test('one name on several entities is refused before any read where names are unique, with the reason (review S2-2)', () => {
+  const refuse = (gateway, level) => () =>
+    parseBulkSet(call(gateway, level, undefined, ['1', '2'], 'name', 'Same'), bulkTables[gateway]);
+  // Documented by the provider: impossible, with the one-at-a-time route.
+  for (const [gateway, level] of [
+    ['microsoft_ads_native_action', 'campaign'],
+    ['microsoft_ads_native_action', 'ad_group'],
+    ['google_ads_native_action', 'campaign'],
+    ['google_ads_native_action', 'ad_group'],
+  ])
+    assert.throws(
+      refuse(gateway, level),
+      e =>
+        e.details.field === 'payload.ids' &&
+        e.details.kind === 'impossible' &&
+        e.details.alternatives?.length === 1 &&
+        /unique/.test(e.message),
+      gateway + ' ' + level,
+    );
+  // AMCP's own rule (Criteo's family refuses a sibling's name): fixable, never impossible.
+  assert.throws(
+    refuse('criteo_native_action', 'line_item'),
+    e => e.details.kind === 'fixable' && !e.details.alternatives && /unique/.test(e.message),
+  );
+  // One id, or a status, or a provider whose names may repeat, is not refused.
+  const ok = (gateway, level, ids, field) => () =>
+    parseBulkSet(
+      call(gateway, level, undefined, ids, field, field === 'name' ? 'Same' : 'PAUSED'),
+      bulkTables[gateway],
+    );
+  assert.doesNotThrow(ok('criteo_native_action', 'line_item', ['1'], 'name'));
+  assert.doesNotThrow(ok('microsoft_ads_native_action', 'campaign', ['1', '2'], 'status'));
+  assert.doesNotThrow(ok('meta_native_action', 'campaign', ['1', '2'], 'name'));
 });

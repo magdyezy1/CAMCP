@@ -7,6 +7,7 @@ import {Registry} from '../dist/src/catalog.js';
 import {MirrorService} from '../dist/src/service.js';
 import {NativeTransport} from '../dist/src/transport.js';
 import {bulkTables} from './helpers/bulk-tables.mjs';
+import {bulkShellArguments, parseBulkSet} from '../dist/src/bulk-edits.js';
 
 const store = new Store(':memory:', Buffer.alloc(32, 12).toString('base64')),
   registry = new Registry(),
@@ -98,3 +99,28 @@ for (const [gateway, table] of Object.entries(bulkTables))
         for (const read of compiled.slice(0, -2))
           assert.equal(read.readOnly, true, 'a read is read-only: ' + read.action);
       });
+
+test('a parent_id naming an ad group, or campaign/ad group, still gives a shell the Microsoft compiler takes (review S3-3)', () => {
+  const table = bulkTables.microsoft_ads_native_action;
+  for (const [level, parent] of [
+    ['ad', '5'],
+    ['ad', '4/5'],
+    ['keyword', '5'],
+    ['keyword', '4/5'],
+    ['ad_group', '4'],
+  ]) {
+    const call = parseBulkSet(
+        {
+          gateway: 'microsoft_ads_native_action',
+          arguments: {
+            action: 'bulk_set',
+            account_id: account,
+            payload: {level, ids: ['9'], field: 'status', value: 'Paused', parent_id: parent},
+          },
+        },
+        table,
+      ),
+      shell = compile('microsoft_ads_native_action', bulkShellArguments(call, table));
+    assert.equal(shell.readOnly, false, level + ' ' + parent);
+  }
+});

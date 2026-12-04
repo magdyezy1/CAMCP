@@ -89,3 +89,41 @@ test('Snapchat ad squads under two campaigns: one group, one PATCH under each sq
     f.close();
   }
 });
+
+test('an ad squad this login never observed refuses the whole call and is never read', async () => {
+  const f = fixture();
+  try {
+    f.campaigns.set('campA', {
+      id: 'campA',
+      name: 'campA',
+      ad_account_id: 'acct1',
+      status: 'PAUSED',
+      buy_model: 'AUCTION',
+    });
+    f.squads.set('s1', squad('s1', 'campA', 'PAUSED'));
+    f.squads.set('s9', {...squad('s9', 'campA', 'PAUSED'), name: 'Another client squad'});
+    const login = {id: SNAP, tenantId: 'snap-plan', gateway};
+    for (const id of ['campaigns/campA', 'adsquads/s1']) f.store.rememberResource(login, 'acct1', id);
+    const r = await f.call('amcp_write', {
+      action: 'prepare',
+      gateway,
+      connection_id: SNAP,
+      arguments: {
+        action: 'bulk_set',
+        account_id: 'acct1',
+        payload: {level: 'adsquad', ids: ['s1', 's9'], field: 'name', value: 'Renamed'},
+      },
+    });
+    assert.equal(r.success, false);
+    assert.equal(r.error.code, 'BULK_EDIT_REFUSED');
+    assert.match(JSON.stringify(r.error), /s9/);
+    assert.doesNotMatch(JSON.stringify(r), /Another client squad/);
+    assert.equal(
+      f.requests.some(q => q.includes('/adsquads/s9')),
+      false,
+      'no request named the unobserved squad',
+    );
+  } finally {
+    f.close();
+  }
+});

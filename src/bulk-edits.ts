@@ -53,6 +53,13 @@ export interface BulkLevel {
   shell?(account: string, ids: string[], field: string, value: unknown, parent?: string): JsonObject;
   /** What stands for the parent in the shell. */
   placeholder?: string;
+  /**
+   * Names of this level are unique in the provider (or by AMCP's own family rule): one name on several entities would apply the first and refuse the
+   * rest, a group half applied. `rule` says where it is documented; `documented` false marks an AMCP rule, which is `fixable`, never `impossible`.
+   */
+  uniqueName?: {rule: string; documented: boolean};
+  /** Said beside an id the read did not find, for a level whose read starts at the account and stops at a bound (Microsoft's scan). */
+  scanNote?: string;
   /** The arguments of the read of these ids (a native action of the provider's catalog), for the account. */
   read(account: string, ids: string[], parent?: string): JsonObject;
   /** The rows a read answered, or a refusal when the answer is not the provider's list. */
@@ -121,7 +128,10 @@ export function parseBulkSet(input: JsonObject, table: BulkTable): BulkCall {
   // One parent for every id of a call: the ids of other parents are another call (the cap's split is by parent).
   const parent = payload.parent_id;
   // payload.parent_id is optional: each entity's parent comes from its own read (owner 2026-12-01). When it is named it must match the read.
-  if (parent !== undefined && (!level.parent || typeof parent !== 'string' || !/^[A-Za-z0-9_.:~-]{1,64}$/.test(parent)))
+  if (
+    parent !== undefined &&
+    (!level.parent || typeof parent !== 'string' || !/^[A-Za-z0-9_.:~/-]{1,129}$/.test(parent))
+  )
     bad(
       level.parent
         ? 'payload.parent_id is the ID of the ' + level.parent.replace(/_id$/, '').replace(/_/g, ' ') + ', as text.'
@@ -158,6 +168,38 @@ export function parseBulkSet(input: JsonObject, table: BulkTable): BulkCall {
       'payload.ids',
       {limit, count: list.length},
     );
+  // One name on several entities where names are unique applies the first and refuses the rest (a group half applied): refused before any read (review S2-2).
+  if (payload.field === 'name' && level.uniqueName && list.length > 1)
+    throw new MirrorError(
+      'INVALID_ARGUMENT',
+      'The names of ' +
+        level.label +
+        's are unique (' +
+        level.uniqueName.rule +
+        '), so one name on ' +
+        list.length +
+        ' of them would apply the first and refuse the rest. Nothing was read or sent. Rename one ' +
+        level.label +
+        ' in each call, with its own name.',
+      {
+        field: 'payload.ids',
+        kind: level.uniqueName.documented ? 'impossible' : 'fixable',
+        count: list.length,
+        ...(level.uniqueName.documented
+          ? {
+              alternatives: [
+                {
+                  kind: 'amcp_route',
+                  text:
+                    'Rename each ' +
+                    level.label +
+                    ' with its own name: one bulk_set call with one id, or one review of its own.',
+                },
+              ],
+            }
+          : {}),
+      },
+    );
   const value = level.fields[payload.field as string]!.check(payload.value);
   const account = args.account_id;
   if (typeof account !== 'string' && typeof account !== 'number')
@@ -183,7 +225,7 @@ export function parseBulkSet(input: JsonObject, table: BulkTable): BulkCall {
     prepareInput: {
       gateway: input.gateway,
       arguments: structuredClone(args),
-      ...(input.connection_id !== undefined ? {connection_id: input.connection_id} : {}),
+      ...(connectionId !== undefined ? {connection_id: connectionId} : {}),
       ...(typeof input.provider_check === 'boolean' ? {provider_check: input.provider_check} : {}),
     },
   };
@@ -216,7 +258,7 @@ export const bulkShellArguments = (call: BulkCall, table: BulkTable): JsonObject
     [call.ids[0]!],
     call.field,
     call.value,
-    call.parent ?? level.placeholder ?? '1',
+    level.placeholder ?? call.parent ?? '1',
   );
 };
 
@@ -241,7 +283,14 @@ export async function expandBulkSet(
           field: 'payload.ids',
           message: level.label + ' ' + id + ' was not read: ' + e.message,
           kind: 'fixable',
-          extra: {id, code: e.code},
+          // What the read's own refusal named for the caller (the ownership read an unobserved ID needs, a next call): kept, never dropped.
+          extra: {
+            id,
+            code: e.code,
+            ...Object.fromEntries(
+              ['ownership_reads', 'next_call'].filter(k => e.details[k] !== undefined).map(k => [k, e.details[k]]),
+            ),
+          },
         });
     };
   if (level.locate) {
@@ -281,7 +330,8 @@ export async function expandBulkSet(
                 ' ' +
                 call.parent +
                 ' (parent_conflict, or not in this account).'
-              : ' is not among this account’s entities the login can read.'),
+              : ' is not among this account’s entities the login can read.' +
+                (level.scanNote ? ' ' + level.scanNote : '')),
           kind: 'fixable',
           extra: {id, ...(call.parent ? {code: 'parent_conflict', expected: call.parent} : {})},
         });
@@ -409,6 +459,10 @@ export async function expandBulkSet(
           ? {provider_check: {status: answer.provider_check.status, default: answer.provider_check.default === true}}
           : {}),
         ...(answer.duplicate_warning ? {duplicate_warning: answer.duplicate_warning} : {}),
+        // The part's own disclosures (review S3-5): the group's reasons keep the first part's words only, and a creative edit says what it changes per part.
+        ...Object.fromEntries(
+          ['creative_impact', 'summary', 'effect'].filter(k => answer[k] !== undefined).map(k => [k, answer[k]]),
+        ),
       }),
       digest: views => ({
         ...digest,

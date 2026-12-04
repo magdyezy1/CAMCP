@@ -1364,22 +1364,25 @@ export class MirrorService {
       delegated = this.registry.tools.get(gateway)?.mode === 'delegated',
       compile = (args: JsonObject) =>
         delegated ? this.delegatedCompiler.compile(gateway, args) : this.compiler.compile(gateway, args, this.options);
-    const reader = new WriteReviewService(
-      this.registry,
-      this.compiler,
-      this.store,
-      this.transport,
-      this.credentials,
-      this.options,
-      this.policy,
-      this.delegatedCompiler,
-    ).treeReader(actor, compile(bulkShellArguments(call, table)), call.connectionId);
     // A read is compiled and run through the review's reader: its refusals (access, ownership, a read that fails) are the review's own.
-    // The build's reads renew a lapsed ownership observation as a part's reads do (r25-review-window); the parts themselves are prepared and executed
-    // through `writeGroups()`, which gives each the group window (`reviewWindowMs`) and re-checks ownership at execute.
+    // The build's reads, and the first access of its reader, renew a lapsed ownership observation as a part's reads do (r25-review-window, review
+    // S3-4); the parts themselves are prepared and executed through `writeGroups()`, which gives each the group window (`reviewWindowMs`) and
+    // re-checks ownership at execute.
     const {group, skipped, digest} = await duringGroupPart(
       (details, connectionId) => this.renewOwnership(actor, details, connectionId),
-      () => expandBulkSet(call, table, args => reader(compile(args))),
+      async () => {
+        const reader = await new WriteReviewService(
+          this.registry,
+          this.compiler,
+          this.store,
+          this.transport,
+          this.credentials,
+          this.options,
+          this.policy,
+          this.delegatedCompiler,
+        ).renewedTreeReader(actor, compile(bulkShellArguments(call, table)), call.connectionId);
+        return expandBulkSet(call, table, args => reader(compile(args)));
+      },
     );
     if (!group)
       return {
@@ -1394,7 +1397,13 @@ export class MirrorService {
           'The entities already hold the value: there is no review to approve, and preparing it again changes nothing.',
         skipped,
       };
-    return groups.prepare(input, actor, this.origin(input), group);
+    // The login the build read with is the one the parts write with, whether the call named it beside `arguments` or inside it (review S3-2).
+    return groups.prepare(
+      call.connectionId !== undefined ? {...input, connection_id: call.connectionId} : input,
+      actor,
+      this.origin(input),
+      group,
+    );
   }
   async verifyWrite(actor: Actor, id: string, sink?: VerificationSink): Promise<JsonObject> {
     // A verification read-back may use the reserved slice of a shared provider app quota (OPS-08).
