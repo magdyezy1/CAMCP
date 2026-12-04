@@ -1,4 +1,4 @@
-import {obj, text, choice} from './bulk-edit-kit.js';
+import {obj, text, choice, withAccountKeys} from './bulk-edit-kit.js';
 import type {BulkLevel, BulkTable} from './bulk-edits.js';
 
 // ---- Meta: a POST to the node, one request an entity.
@@ -36,8 +36,11 @@ const metaLevel = (label: string, kind: 'campaign' | 'adset' | 'ad'): BulkLevel 
     }),
   };
 };
-export const metaBulk: BulkTable = Object.freeze({
-  campaign: metaLevel('campaign', 'campaign'),
-  adset: metaLevel('ad set', 'adset'),
-  ad: metaLevel('ad', 'ad'),
-});
+export const metaBulk: BulkTable = withAccountKeys(
+  Object.freeze({
+    campaign: metaLevel('campaign', 'campaign'),
+    adset: metaLevel('ad set', 'adset'),
+    ad: metaLevel('ad', 'ad'),
+  }),
+  ['ad_account_id'],
+);

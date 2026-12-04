@@ -1,4 +1,4 @@
-import {text, choice, single, field} from './bulk-edit-kit.js';
+import {text, choice, single, field, withAccountKeys} from './bulk-edit-kit.js';
 import type {BulkLevel, BulkTable} from './bulk-edits.js';
 
 // ---- DV360: a PATCH with an update mask, one entity a request.
@@ -33,8 +33,11 @@ const dvLevel = (label: string, plural: string, idKey: string): BulkLevel => ({
     };
   },
 });
-export const dv360Bulk: BulkTable = Object.freeze({
-  campaign: dvLevel('campaign', 'CAMPAIGNS', 'campaignId'),
-  insertion_order: dvLevel('insertion order', 'INSERTION_ORDERS', 'insertionOrderId'),
-  line_item: dvLevel('line item', 'LINE_ITEMS', 'lineItemId'),
-});
+export const dv360Bulk: BulkTable = withAccountKeys(
+  Object.freeze({
+    campaign: dvLevel('campaign', 'CAMPAIGNS', 'campaignId'),
+    insertion_order: dvLevel('insertion order', 'INSERTION_ORDERS', 'insertionOrderId'),
+    line_item: dvLevel('line item', 'LINE_ITEMS', 'lineItemId'),
+  }),
+  ['advertiserId', 'advertiser_id'],
+);

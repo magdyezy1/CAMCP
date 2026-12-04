@@ -1,4 +1,4 @@
-import {text, choice, rowsAt, field, lastSegment} from './bulk-edit-kit.js';
+import {text, choice, rowsAt, field, lastSegment, withAccountKeys} from './bulk-edit-kit.js';
 import type {BulkLevel, BulkTable} from './bulk-edits.js';
 import type {JsonObject} from './types.js';
 
@@ -70,29 +70,32 @@ const googleLevel = (
     }),
   };
 };
-export const googleBulk: BulkTable = Object.freeze({
-  campaign: googleLevel(
-    'campaign',
-    'campaign',
-    'campaign',
-    'campaigns',
-    'google_ads_v23_campaign_mutate_campaigns',
-    true,
-  ),
-  ad_group: googleLevel(
-    'ad group',
-    'ad_group',
-    'adGroup',
-    'adGroups',
-    'google_ads_v23_ad_group_mutate_ad_groups',
-    true,
-  ),
-  ad_group_ad: googleLevel(
-    'ad',
-    'ad_group_ad',
-    'adGroupAd',
-    'adGroupAds',
-    'google_ads_v23_ad_group_ad_mutate_ad_group_ads',
-    false,
-  ),
-});
+export const googleBulk: BulkTable = withAccountKeys(
+  Object.freeze({
+    campaign: googleLevel(
+      'campaign',
+      'campaign',
+      'campaign',
+      'campaigns',
+      'google_ads_v23_campaign_mutate_campaigns',
+      true,
+    ),
+    ad_group: googleLevel(
+      'ad group',
+      'ad_group',
+      'adGroup',
+      'adGroups',
+      'google_ads_v23_ad_group_mutate_ad_groups',
+      true,
+    ),
+    ad_group_ad: googleLevel(
+      'ad',
+      'ad_group_ad',
+      'adGroupAd',
+      'adGroupAds',
+      'google_ads_v23_ad_group_ad_mutate_ad_group_ads',
+      false,
+    ),
+  }),
+  ['customer_id', 'customerId'],
+);

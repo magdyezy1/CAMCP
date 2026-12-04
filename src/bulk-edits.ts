@@ -5,6 +5,8 @@ import type {BuiltGroup} from './write-groups.js';
 import type {JsonObject} from './types.js';
 import {groupMaxParts} from './write-groups.js';
 import {stable} from './security.js';
+import {normalizeAccount} from './account-id.js';
+import {accountKeysOf, knownAccountKeys} from './bulk-edit-kit.js';
 
 /**
  * "Set field F to value V on these entities" (r25-bulk-edits; friction 2 of impl\r25-snap-frictions-INVENTORY.md and section B of
@@ -35,6 +37,8 @@ export interface BulkLevel {
   label: string;
   /** How many ids one provider request takes (1 for one request an entity); the parts are chunks of it. */
   per: number;
+  /** A field whose provider request takes another number of ids than `per` (TikTok's status list takes 20, its name update one entity). */
+  perField?: Readonly<Record<string, number>>;
   /** How many ids one read takes. */
   readSize: number;
   fields: Readonly<Record<string, BulkField>>;
@@ -107,17 +111,45 @@ export function isBulkSet(input: JsonObject): boolean {
 }
 
 /** The most ids one call takes: a part for each `per` ids, at most `groupMaxParts` parts (the cap is kept for now, lead 2026-12-04). */
-export const bulkMaxIds = (level: BulkLevel) => level.per * groupMaxParts;
+export const bulkPer = (level: BulkLevel, field?: string) => (field && level.perField?.[field]) || level.per;
+export const bulkMaxIds = (level: BulkLevel, field?: string) => bulkPer(level, field) * groupMaxParts;
 
+// The own-gateway account keys (src/bulk-edit-kit.ts `withAccountKeys`) are aliases of account_id; another provider's key is refused by name, and two
+// keys that name different accounts are a conflict (parent_conflict).
 /** The call, checked before anything is read. */
 export function parseBulkSet(input: JsonObject, table: BulkTable): BulkCall {
-  const args = input.arguments as JsonObject;
+  const args = input.arguments as JsonObject,
+    accountAliases = accountKeysOf.get(table) ?? [];
   for (const key of Object.keys(input))
     if (!['action', 'gateway', 'arguments', 'connection_id', 'provider_check', 'evidence'].includes(key))
       bad('bulk_set takes action, gateway, arguments, connection_id, provider_check and evidence.', key);
   for (const key of Object.keys(args))
-    if (!['action', 'account_id', 'connection_id', 'payload'].includes(key))
-      bad('bulk_set takes action, account_id, connection_id and payload in arguments.', 'arguments.' + key);
+    if (!['action', 'account_id', 'connection_id', 'payload', ...accountAliases].includes(key))
+      bad(
+        knownAccountKeys.has(key)
+          ? 'arguments.' +
+              key +
+              ' is another provider’s account key, not this gateway’s. Name the account as account_id' +
+              (accountAliases.length ? ' or ' + accountAliases.join(', ') : '') +
+              '.'
+          : 'bulk_set takes action, account_id, connection_id and payload in arguments.',
+        'arguments.' + key,
+      );
+  // The account: `account_id`, or the provider's own key as its alias; two that differ refuse (parent_conflict).
+  let accountKey = args.account_id;
+  for (const key of accountAliases) {
+    if (args[key] === undefined) continue;
+    // The same account written two ways (Meta act_123 and 123, Google with dashes) is not a conflict.
+    if (
+      accountKey !== undefined &&
+      normalizeAccount(String(input.gateway), args[key]) !== normalizeAccount(String(input.gateway), accountKey)
+    )
+      bad('arguments.' + key + ' and the account already named are different accounts; name one.', 'arguments.' + key, {
+        code: 'parent_conflict',
+        expected: String(accountKey),
+      });
+    accountKey ??= args[key];
+  }
   const payload = args.payload;
   if (!obj(payload)) return bad('bulk_set takes a payload: {level, ids, field, value}.', 'arguments.payload');
   for (const key of Object.keys(payload))
@@ -155,7 +187,8 @@ export function parseBulkSet(input: JsonObject, table: BulkTable): BulkCall {
     bad('payload.ids lists the IDs of the ' + level.label + 's to change, as text.', 'payload.ids');
   const list = ids as string[];
   if (new Set(list).size !== list.length) bad('An ID is named twice.', 'payload.ids');
-  const limit = bulkMaxIds(level);
+  const per = bulkPer(level, payload.field),
+    limit = bulkMaxIds(level, payload.field);
   if (list.length > limit)
     bad(
       'One review takes at most ' +
@@ -165,7 +198,7 @@ export function parseBulkSet(input: JsonObject, table: BulkTable): BulkCall {
         's (' +
         groupMaxParts +
         ' parts' +
-        (level.per > 1 ? ' of ' + level.per : ', one for each') +
+        (per > 1 ? ' of ' + per : ', one for each') +
         '); this names ' +
         list.length +
         '. Nothing was read or sent. Split the IDs into calls of at most ' +
@@ -209,9 +242,14 @@ export function parseBulkSet(input: JsonObject, table: BulkTable): BulkCall {
       },
     );
   const value = level.fields[payload.field as string]!.check(payload.value);
-  const account = args.account_id;
+  const account = accountKey;
   if (typeof account !== 'string' && typeof account !== 'number')
     bad('account_id names the account the entities belong to.', 'arguments.account_id');
+  // The account in the form the gateway binds (as `account_id` is), for the build's reads and every part alike.
+  const normalized = normalizeAccount(String(input.gateway), account),
+    canonical = structuredClone(args);
+  for (const key of accountAliases) delete canonical[key];
+  canonical.account_id = normalized;
   const connectionId = input.connection_id ?? args.connection_id;
   if (
     input.connection_id !== undefined &&
@@ -227,12 +265,12 @@ export function parseBulkSet(input: JsonObject, table: BulkTable): BulkCall {
     ids: list,
     field: payload.field as string,
     value,
-    account: String(account),
+    account: normalized,
     ...(typeof parent === 'string' ? {parent} : {}),
     ...(connectionId !== undefined ? {connectionId: connectionId as string} : {}),
     prepareInput: {
       gateway: input.gateway,
-      arguments: structuredClone(args),
+      arguments: canonical,
       ...(connectionId !== undefined ? {connection_id: connectionId} : {}),
       ...(typeof input.provider_check === 'boolean' ? {provider_check: input.provider_check} : {}),
     },
@@ -252,7 +290,7 @@ export function inspectBulkSet(call: BulkCall, table: BulkTable): JsonObject {
       'Use prepare: it reads each ' +
       level.label +
       ', leaves out those that already hold the value, and returns the rest as one write group, a review for each request (' +
-      (level.per > 1 ? 'up to ' + level.per + ' per request' : 'one for each') +
+      (bulkPer(level, call.field) > 1 ? 'up to ' + bulkPer(level, call.field) + ' per request' : 'one for each') +
       '). One approval executes every part; the parts are sent in order and stop at the first that does not succeed.',
   };
 }
@@ -449,10 +487,11 @@ export async function expandBulkSet(
   };
   if (!changing) return {skipped, digest};
   // One part for each parent, then chunks of what the provider's request takes: the ids of two parents are never one request.
-  const parts: BuiltGroup['parts'] = [];
+  const parts: BuiltGroup['parts'] = [],
+    per = bulkPer(level, call.field);
   for (const [parent, list] of todo)
-    for (let i = 0; i < list.length; i += level.per) {
-      const ids = list.slice(i, i + level.per);
+    for (let i = 0; i < list.length; i += per) {
+      const ids = list.slice(i, i + per);
       parts.push({
         arguments: level.part(
           call.account,
@@ -474,7 +513,7 @@ export async function expandBulkSet(
         's need ' +
         parts.length +
         ' requests (one for each parent, ' +
-        level.per +
+        per +
         ' at most each) and a review takes at most ' +
         groupMaxParts +
         '. Nothing was sent. Split the IDs into calls (by parent, or in groups of ' +

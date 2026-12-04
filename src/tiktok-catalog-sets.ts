@@ -133,6 +133,24 @@ function checkConditions(c: unknown, field: string): number {
 
 const roles: Record<string, Role> = {
   catalog: catalogRole,
+  // r25-smartplus-catalog: the same read as `catalog`, projected with what an Upgraded Smart+ create checks beside it (get-catalogs, read 2026-12-04:
+  // `catalog_conf.is_multi_country` and `bc_info.bc_id`). A role of its own, so the snapshots of this family's writes do not change.
+  smart_catalog: {
+    ...catalogRole,
+    project(data, ctx) {
+      const base = catalogRole.project(data, ctx);
+      const row = (data.list as unknown[]).filter(obj).find(r => String(r.catalog_id) === String(ctx.catalog));
+      const conf = row && obj(row.catalog_conf) ? row.catalog_conf : undefined,
+        bc = row && obj(row.bc_info) ? row.bc_info.bc_id : undefined;
+      return {
+        catalog: {
+          ...(base.catalog as JsonObject),
+          is_multi_country: typeof conf?.is_multi_country === 'boolean' ? conf.is_multi_country : null,
+          bc_id: typeof bc === 'string' || typeof bc === 'number' ? String(bc) : null,
+        },
+      };
+    },
+  },
   sets: {
     path: '/v1.3/catalog/set/get/',
     action: 'tiktok_catalog_set_get',
@@ -441,6 +459,27 @@ const routes: Record<string, Route> = {
       }),
   },
 };
+
+/**
+ * The reads an Upgraded Smart+ create makes of the catalog and the product set it names (r25-smartplus-catalog): the catalog read and the product set read
+ * of this family, built from the same roles and marked as this family's own (`tiktokCatalogKit`), so that its reader, its projection and the re-read of
+ * a provider assignment apply to them at prepare and at execute, and the scope check admits them only for a catalog bound to the advertiser.
+ */
+export function tiktokCatalogReadSpecs(bc: string, catalog: string, set?: string) {
+  const spec = (key: 'smart_catalog' | 'set', ctx: JsonObject) => ({
+    path: roles[key]!.path,
+    action: roles[key]!.action,
+    query: roles[key]!.query(ctx),
+    kit: {family: 'tiktok_catalog_sets', role: key, ctx} as JsonObject,
+  });
+  return [spec('smart_catalog', {bc, catalog}), ...(set !== undefined ? [spec('set', {bc, catalog, set})] : [])];
+}
+/** The product set read of a catalog (the set list, `/catalog/set/get/`): the same list role the product set family reads. */
+export const tiktokCatalogSetListRead = (bc: string, catalog: string) => ({
+  path: roles.sets!.path,
+  action: roles.sets!.action,
+  query: roles.sets!.query({bc, catalog}),
+});
 
 /** A lost set create is looked up in the catalog's set list by name (the list dates no set). */
 export function tiktokSetCreated(plan: CompiledRequest, read_: StateReadBuilder, context: CreatedLookupContext) {

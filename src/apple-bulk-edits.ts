@@ -1,4 +1,4 @@
-import {text, choice, single, field} from './bulk-edit-kit.js';
+import {text, choice, single, field, withAccountKeys} from './bulk-edit-kit.js';
 import type {BulkLevel, BulkTable} from './bulk-edits.js';
 
 // ---- Apple Ads: a PUT of the fields named, one entity a request (the family's own partial update).
@@ -20,8 +20,12 @@ const appleLevel = (label: string, kind: 'campaign' | 'adgroup' | 'ad'): BulkLev
     payload: {[f]: value},
   }),
 });
-export const appleBulk: BulkTable = Object.freeze({
-  campaign: appleLevel('campaign', 'campaign'),
-  adgroup: appleLevel('ad group', 'adgroup'),
-  ad: appleLevel('ad', 'ad'),
-});
+// The v1 adAccountId, as Apple's own calls name it. The v5 orgId is a different kind of ID and is not accepted.
+export const appleBulk: BulkTable = withAccountKeys(
+  Object.freeze({
+    campaign: appleLevel('campaign', 'campaign'),
+    adgroup: appleLevel('ad group', 'adgroup'),
+    ad: appleLevel('ad', 'ad'),
+  }),
+  ['ad_account_id', 'adAccountId'],
+);

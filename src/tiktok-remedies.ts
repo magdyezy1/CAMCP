@@ -40,6 +40,9 @@ export const tiktokRemedies: readonly ProviderRemedy[] = [
       'TIKTOK_INSTANT_FORM_CHOICE_REQUIRED',
       'TIKTOK_APP_CHOICE_REQUIRED',
       'TIKTOK_APP_ATTRIBUTION_CHOICE_REQUIRED',
+      // r25-smartplus-catalog: the catalog of a catalog campaign's ad group, and the product set of an ad that asks for PRODUCT_SET.
+      'TIKTOK_CATALOG_CHOICE_REQUIRED',
+      'TIKTOK_PRODUCT_SET_CHOICE_REQUIRED',
     ],
     remedy: {
       category: 'request',
