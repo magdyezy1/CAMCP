@@ -21,7 +21,7 @@ const object = (v: unknown): v is JsonObject => !!v && typeof v === 'object' && 
 // rules (src/plan-approval.ts `changeRank`: money 0, status 1, dates and dayparting 2), read on the key as sent and in snake_case, so
 // LinkedIn unitCost, Google targetCpaMicros and targetRoas and TikTok dayparting are covered; the rest names delivery, the account's time zone
 // (without it a start or end time cannot be read), pacing and caps.
-const disclosureWords = /deliver|serving|activ|pause|enable|currency|time_?zone|pacing|(^|_)cap$/;
+const disclosureWords = /status|deliver|serving|activ|pause|enable|currency|time_?zone|pacing|(^|_)cap$/;
 const discloses = (key: string): boolean => {
   const name = riskFieldName(key);
   return changeRank(key) <= 2 || changeRank(name) <= 2 || disclosureWords.test(name);

@@ -126,6 +126,13 @@ test('money, schedule, time zone and parent links of other providers stay when t
   assert.doesNotMatch(text, /"keywords"|"note"/, 'a list and a note the request does not touch are left out');
 });
 
+test('a status key with a word on either side (configured_status, effective_status, statusReason) stays', () => {
+  const held = [{id: 'a', configured_status: 'PAUSED', effectiveStatus: 'ACTIVE', status_reason: 'x', other: 'drop me'}];
+  const text = json(compactState(plan({name: 'New'}), held));
+  for (const kept of ['PAUSED', 'ACTIVE', '"x"']) assert.ok(text.includes(kept), kept);
+  assert.doesNotMatch(text, /drop me/);
+});
+
 test('a list that loses items says how many, and a primitive list is kept or dropped whole whatever its length', () => {
   const rows = Array.from({length: 150}, (_, i) => 'v' + i);
   const shown = compactState(plan({}), [{items: [{id: 'a', junk: 1}, {junk: 2}, {junk: 3}], rows}]) as any[];
