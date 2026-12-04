@@ -8,7 +8,8 @@ import {linkedinEnumRules} from '../dist/src/linkedin-enums.js';
 import {tiktokEnumRules} from '../dist/src/tiktok-enums.js';
 import {providerHooks} from '../dist/src/provider-hooks.js';
 import {familyOf} from '../dist/src/reviewed-families.js';
-import {assertWriteShape} from '../dist/src/write-shape.js';
+import {assertEnumTable, assertWriteShape} from '../dist/src/write-shape.js';
+import {tiktokSmartPlusCampaignPath} from '../dist/src/tiktok-smart-plus-campaigns.js';
 import {assertRefused} from './helpers/assert-refused.mjs';
 
 /**
@@ -97,27 +98,42 @@ test('TikTok UNSET, as a read returns it, is admitted on every field a clone cop
   }
 });
 
-test('the family guard: a route a family with its own assert claims is never refused by a table', () => {
-  let claimed = 0;
-  for (const [gateway, rules] of Object.entries(tables))
-    for (const rule of rules) {
-      const bad = requestFor(gateway, rule, 'NOT_A_VALUE_ANYWHERE');
-      let family;
-      try {
-        family = familyOf(bad);
-      } catch {
-        continue;
-      }
-      if (!family?.assert) continue;
-      claimed++;
-      try {
-        assertWriteShape(bad);
-      } catch (e) {
-        assert.notEqual(e.code, 'INVALID_ENUM_VALUE', gateway + ' ' + rule.field + ' is a family route');
-      }
-    }
-  // shortcut: when no table route is claimed by a family today, this guards the future only; the lead's mutant (drop the guard) is the check.
-  assert.ok(claimed >= 0);
+test('the family guard: the Smart+ campaign create, claimed by a family with its own assert, is skipped by a table that names it', () => {
+  // A table row on a route a family claims (the shape of a future row): the family keeps its rules, so the field has one violation, not two.
+  const rule = {
+    methods: ['POST'],
+    paths: [tiktokSmartPlusCampaignPath],
+    field: 'budget_mode',
+    values: ['BUDGET_MODE_DAY'],
+    authority: 'authoritative',
+    source: 'test',
+  };
+  const p = {
+    gateway: 'tiktok_native_action',
+    action: 'tiktok_smart_plus_campaign_create',
+    method: 'POST',
+    path: tiktokSmartPlusCampaignPath,
+    query: {},
+    headers: {},
+    readOnly: false,
+    destructive: false,
+    requiresConfirmation: true,
+    evidence: 'OBSERVED',
+    warnings: [],
+    accountId: '1',
+    body: {advertiser_id: '1', budget_mode: 'NOT_A_MODE', objective_type: 'WEB_CONVERSIONS'},
+  };
+  const claimed = [p].filter(x => familyOf(x)?.assert);
+  assert.ok(claimed.length > 0, 'a real route is claimed by a family with its own assert');
+  // The table alone would refuse it; through the guard it does not.
+  assert.throws(() => assertEnumValues(p, [rule]), e => assertRefused(e, 'INVALID_ENUM_VALUE'));
+  assert.doesNotThrow(() => assertEnumTable(p, [rule]));
+  // And the whole stage never answers with the generic code for it.
+  try {
+    assertWriteShape(p);
+  } catch (e) {
+    assert.notEqual(e.code, 'INVALID_ENUM_VALUE');
+  }
 });
 
 test('Meta: a closed status list refuses (create and update), an advisory objective only warns', () => {
