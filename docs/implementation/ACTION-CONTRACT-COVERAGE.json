@@ -240,11 +240,11 @@
     },
     {
       "gateway": "tiktok_native_action",
-      "actions": 561,
+      "actions": 562,
       "counts": {
         "blocked_write": 140,
         "media_workflow": 4,
-        "native_read": 313,
+        "native_read": 314,
         "reviewed_write_family": 95,
         "unqualified_read": 9
       },
@@ -268,9 +268,9 @@
     }
   ],
   "acceptance_layers": {
-    "catalog": 3264,
-    "pinned": 3162,
-    "locally_qualified": 2657,
+    "catalog": 3265,
+    "pinned": 3163,
+    "locally_qualified": 2658,
     "read_accepted": 0,
     "write_accepted": 0,
     "refused": 0,
@@ -77580,6 +77580,38 @@
       "anchor": {
         "capture": ".mirror/RAW/tiktok_native_action/catalog-0001.json",
         "reason": "captured_catalog_only"
+      }
+    },
+    {
+      "gateway": "tiktok_native_action",
+      "action": "tiktok_attribution_window_get",
+      "aliases": [],
+      "method": "GET",
+      "path": "/v1.3/tool/attribution_window/",
+      "status": "native_read",
+      "implementation": "src/compiler.ts / src/delegated-native.ts / src/transport.ts",
+      "reason": "A mapped route passes independent read classification. Exact scope, payload, pagination and account/provider access still require verification.",
+      "source": "VENDOR_DOCUMENTED_NOT_AMCP_VERIFIED",
+      "tests": [
+        "tests/write-platforms.test.ts",
+        "tests/creative-chain-audit.test.ts",
+        "tests/tiktok-negative-keywords.test.mjs",
+        "tests/tiktok-brand-safety.test.mjs",
+        "tests/tiktok-blocked-words.test.mjs",
+        "tests/tiktok-conversion-edits.test.mjs",
+        "tests/tiktok-deletions.test.mjs",
+        "tests/tiktok-preview-reads.test.mjs",
+        "tests/tiktok-audience-edits.test.mjs",
+        "tests/tiktok-library-assets.test.mjs",
+        "tests/tiktok-rule-audiences.test.mjs",
+        "tests/tiktok-pixels.test.mjs",
+        "tests/tiktok-image-edits.test.mjs",
+        "tests/tiktok-change-logs.test.mjs"
+      ],
+      "live_qualification": "unverified",
+      "anchor_status": "unanchored",
+      "anchor": {
+        "reason": "independent_mapping_unpinned"
       }
     },
     {

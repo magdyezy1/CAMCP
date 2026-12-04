@@ -579,20 +579,22 @@
     },
     {
       "gateway": "tiktok_native_action",
-      "routes": 561,
-      "executable": 408,
+      "routes": 562,
+      "executable": 409,
       "anchored_executable": 25,
-      "read_unanchored": 312,
+      "read_unanchored": 313,
       "by_anchor_status": {
         "captured_only": 536,
-        "documented_url": 25
+        "documented_url": 25,
+        "unanchored": 1
       },
       "executable_by_anchor_status": {
         "captured_only": 383,
-        "documented_url": 25
+        "documented_url": 25,
+        "unanchored": 1
       },
       "target": {
-        "anchored_executable": 408,
+        "anchored_executable": 409,
         "met": false
       },
       "target_path": "No pinned TikTok artifact yet: pin the official TikTok Business API SDK or record dated documentation pages."
@@ -3046,6 +3048,7 @@
     "tiktok_native_action//tiktok_app_track": {"status":"blocked_write","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0008.json","reason":"captured_catalog_only"}},
     "tiktok_native_action//tiktok_app_update": {"status":"blocked_write","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0000.json","reason":"captured_catalog_only"}},
     "tiktok_native_action//tiktok_asset_bind_quota_get": {"status":"native_read","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0001.json","reason":"captured_catalog_only"}},
+    "tiktok_native_action//tiktok_attribution_window_get": {"status":"native_read","anchor_status":"unanchored","anchor":{"reason":"independent_mapping_unpinned"}},
     "tiktok_native_action//tiktok_audience_insight_info_get": {"status":"native_read","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0000.json","reason":"captured_catalog_only"}},
     "tiktok_native_action//tiktok_audience_insight_overlap_get": {"status":"native_read","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0000.json","reason":"captured_catalog_only"}},
     "tiktok_native_action//tiktok_audience_segment_operate": {"status":"blocked_write","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0001.json","reason":"captured_catalog_only"}},
