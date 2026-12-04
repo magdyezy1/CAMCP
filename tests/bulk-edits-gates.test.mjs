@@ -112,7 +112,7 @@ test('ENABLE without spend_change_confirmed is refused at execute and nothing is
     assert.equal(r.data.execute_requirements.spend_change_confirmed, true);
     const refused = await f.execute(r.data.review_id);
     assert.equal(refused.success, false);
-    assert.match(refused.error.code, /CONFIRMATION_REQUIRED|SPEND/);
+    assert.equal(refused.error.code, 'SPEND_CONFIRMATION_REQUIRED');
     assert.equal(f.writes.length, 0, 'nothing was sent');
     const done = await f.execute(r.data.review_id, {spend_change_confirmed: true});
     assert.equal(done.success, true, JSON.stringify(done.error ?? done.data).slice(0, 800));
@@ -186,7 +186,16 @@ test('an id the account does not hold refuses the whole call and names no other 
     assert.match(JSON.stringify(r.error), /555/);
     assert.doesNotMatch(JSON.stringify(r), /Foreign client campaign/);
     assert.equal(f.writes.length, 0);
-    assert.equal(f.campaigns.size, 2);
+    assert.equal(
+      f.requests.filter(q => q.method === 'POST').length,
+      0,
+      'nothing was sent: no write request of any kind',
+    );
+    assert.deepEqual(
+      [...f.campaigns.values()].map(c => c.operation_status),
+      ['DISABLE', 'DISABLE'],
+      'both campaigns are as they were',
+    );
   } finally {
     f.store.close();
   }

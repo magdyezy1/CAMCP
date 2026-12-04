@@ -1,3 +1,4 @@
+import type {JsonObject} from './types.js';
 import {MirrorError} from './errors.js';
 import {obj, text, rowsAt, field} from './bulk-edit-kit.js';
 import type {BulkTable} from './bulk-edits.js';
@@ -39,6 +40,8 @@ export const criteoBulk: BulkTable = Object.freeze({
     uniqueName: {
       rule: 'AMCP refuses a line item name another line item of the campaign already holds',
       documented: false,
+      // Line items of one campaign compete for a name; the list read names each one's campaign.
+      within: (row: JsonObject) => 'campaign ' + String(row.campaignId ?? 'unknown'),
     },
     read: (account, ids) => ({
       operation: 'criteo_line_item_ops',

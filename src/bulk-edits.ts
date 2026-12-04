@@ -57,7 +57,15 @@ export interface BulkLevel {
    * Names of this level are unique in the provider (or by AMCP's own family rule): one name on several entities would apply the first and refuse the
    * rest, a group half applied. `rule` says where it is documented; `documented` false marks an AMCP rule, which is `fixable`, never `impossible`.
    */
-  uniqueName?: {rule: string; documented: boolean};
+  uniqueName?: {
+    rule: string;
+    documented: boolean;
+    /**
+     * The scope a name is unique in, from the entity's own read (the campaign of an ad group). Without it the scope is the whole account and a name on
+     * more than one id is refused before any read; with it, only ids that share a scope are refused (the same name in two campaigns is valid).
+     */
+    within?(row: JsonObject, parent?: string): string;
+  };
   /** Said beside an id the read did not find, for a level whose read starts at the account and stops at a bound (Microsoft's scan). */
   scanNote?: string;
   /** The arguments of the read of these ids (a native action of the provider's catalog), for the account. */
@@ -169,7 +177,7 @@ export function parseBulkSet(input: JsonObject, table: BulkTable): BulkCall {
       {limit, count: list.length},
     );
   // One name on several entities where names are unique applies the first and refuses the rest (a group half applied): refused before any read (review S2-2).
-  if (payload.field === 'name' && level.uniqueName && list.length > 1)
+  if (payload.field === 'name' && level.uniqueName && !level.uniqueName.within && list.length > 1)
     throw new MirrorError(
       'INVALID_ARGUMENT',
       'The names of ' +
@@ -379,6 +387,45 @@ export async function expandBulkSet(
         kind: 'fixable',
         extra: {id, code: 'parent_conflict', expected: call.parent, found: at.parent},
       });
+  }
+  // A name that is unique within a scope (the campaign of an ad group) may repeat across scopes: only ids whose own reads put them in the same scope
+  // are refused, since one name on them would apply the first and refuse the rest (lead 2026-12-04, S3-A).
+  const within = level.uniqueName?.within;
+  if (call.field === 'name' && within) {
+    const scopes = new Map<string, string[]>();
+    for (const id of call.ids) {
+      const at = rows.get(id);
+      if (at) scopes.set(within(at.row, at.parent), [...(scopes.get(within(at.row, at.parent)) ?? []), id]);
+    }
+    for (const [scope, same] of scopes)
+      if (same.length > 1)
+        found.push({
+          field: 'payload.ids',
+          message:
+            level.label +
+            's ' +
+            same.join(', ') +
+            ' are in the same scope (' +
+            scope +
+            '), where names are unique (' +
+            level.uniqueName!.rule +
+            '): one name on them would apply the first and refuse the rest. Rename one in each call, or give them different names.',
+          kind: level.uniqueName!.documented ? 'impossible' : 'fixable',
+          ...(level.uniqueName!.documented
+            ? {
+                alternatives: [
+                  {
+                    kind: 'amcp_route' as const,
+                    text:
+                      'Rename each ' +
+                      level.label +
+                      ' with its own name: one bulk_set call with one id, or one review of its own.',
+                  },
+                ],
+              }
+            : {}),
+          extra: {ids: same, code: 'name_not_unique', scope},
+        });
   }
   refuseViolations('BULK_EDIT_REFUSED', found);
   const skipped: JsonObject[] = [],

@@ -1,5 +1,6 @@
 import {text, choice, rowsAt, field, lastSegment} from './bulk-edit-kit.js';
 import type {BulkLevel, BulkTable} from './bulk-edits.js';
+import type {JsonObject} from './types.js';
 
 // ---- Google Ads: a mutate of up to 25 updates, each with its update mask.
 const googleLevel = (
@@ -32,6 +33,8 @@ const googleLevel = (
                 ? 'Google Ads error DUPLICATE_CAMPAIGN_NAME, "the name is already assigned"'
                 : 'Google Ads error DUPLICATE_ADGROUP_NAME, "AdGroup with the same name already exists for the campaign"',
             documented: true,
+            // An ad group's name is unique within its campaign, which its own read names; a campaign's within the account (no scope function).
+            ...(gaql === 'ad_group' ? {within: (row: JsonObject) => lastSegment(row.campaign)} : {}),
           },
         }
       : {}),
@@ -46,6 +49,7 @@ const googleLevel = (
           gaql +
           '.status' +
           (named ? ', ' + gaql + '.name' : '') +
+          (gaql === 'ad_group' ? ', ad_group.campaign' : '') +
           ' FROM ' +
           gaql +
           ' WHERE ' +

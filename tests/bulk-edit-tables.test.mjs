@@ -492,9 +492,7 @@ test('one name on several entities is refused before any read where names are un
   // Documented by the provider: impossible, with the one-at-a-time route.
   for (const [gateway, level] of [
     ['microsoft_ads_native_action', 'campaign'],
-    ['microsoft_ads_native_action', 'ad_group'],
     ['google_ads_native_action', 'campaign'],
-    ['google_ads_native_action', 'ad_group'],
   ])
     assert.throws(
       refuse(gateway, level),
@@ -505,11 +503,13 @@ test('one name on several entities is refused before any read where names are un
         /unique/.test(e.message),
       gateway + ' ' + level,
     );
-  // AMCP's own rule (Criteo's family refuses a sibling's name): fixable, never impossible.
-  assert.throws(
-    refuse('criteo_native_action', 'line_item'),
-    e => e.details.kind === 'fixable' && !e.details.alternatives && /unique/.test(e.message),
-  );
+  // Where the scope is the entity's own campaign, the parse refuses nothing: the reads say which ids share one (next test).
+  for (const [gateway, level] of [
+    ['microsoft_ads_native_action', 'ad_group'],
+    ['google_ads_native_action', 'ad_group'],
+    ['criteo_native_action', 'line_item'],
+  ])
+    assert.doesNotThrow(refuse(gateway, level), gateway + ' ' + level);
   // One id, or a status, or a provider whose names may repeat, is not refused.
   const ok = (gateway, level, ids, field) => () =>
     parseBulkSet(
@@ -519,4 +519,78 @@ test('one name on several entities is refused before any read where names are un
   assert.doesNotThrow(ok('criteo_native_action', 'line_item', ['1'], 'name'));
   assert.doesNotThrow(ok('microsoft_ads_native_action', 'campaign', ['1', '2'], 'status'));
   assert.doesNotThrow(ok('meta_native_action', 'campaign', ['1', '2'], 'name'));
+});
+
+test('names unique within a campaign: the same name in two campaigns prepares, the same name in one campaign is refused (lead S3-A)', async () => {
+  const same = (gateway, level, ids) =>
+    parseBulkSet(call(gateway, level, undefined, ids, 'name', 'Same'), bulkTables[gateway]);
+  const run = (gateway, level, ids, read) => expandBulkSet(same(gateway, level, ids), bulkTables[gateway], read);
+  const refused = e =>
+    e.code === 'BULK_EDIT_REFUSED' &&
+    /same scope/.test(e.message) &&
+    e.details.field === 'payload.ids' &&
+    /names are unique/.test(e.message);
+  // Google ad groups: the campaign is read beside each ad group.
+  const googleRead = async () => ({
+    status: 200,
+    headers: {},
+    data: {
+      results: [
+        {
+          adGroup: {
+            resourceName: 'customers/12345/adGroups/1',
+            status: 'ENABLED',
+            name: 'A',
+            campaign: 'customers/12345/campaigns/10',
+          },
+        },
+        {
+          adGroup: {
+            resourceName: 'customers/12345/adGroups/2',
+            status: 'ENABLED',
+            name: 'B',
+            campaign: 'customers/12345/campaigns/20',
+          },
+        },
+        {
+          adGroup: {
+            resourceName: 'customers/12345/adGroups/3',
+            status: 'ENABLED',
+            name: 'C',
+            campaign: 'customers/12345/campaigns/10',
+          },
+        },
+      ],
+    },
+  });
+  const g = await run('google_ads_native_action', 'ad_group', ['1', '2'], googleRead);
+  assert.equal(g.group.parts[0].arguments.payload.operations.length, 2, 'two campaigns: prepared');
+  await assert.rejects(
+    () => run('google_ads_native_action', 'ad_group', ['1', '3'], googleRead),
+    e => refused(e) && e.details.kind === 'impossible',
+  );
+  // Microsoft ad groups: the campaign the scan found each under (g1 and g2 are in c1, g3 in c2).
+  const m = await run('microsoft_ads_native_action', 'ad_group', ['g1', 'g3'], microsoftRead([]));
+  assert.deepEqual(
+    m.group.parts.map(p => p.arguments.payload.CampaignId),
+    ['c1', 'c2'],
+  );
+  await assert.rejects(() => run('microsoft_ads_native_action', 'ad_group', ['g1', 'g2'], microsoftRead([])), refused);
+  // Criteo line items: AMCP's own rule, so fixable, never impossible; the campaign is in each row.
+  const criteoRead = async () => ({
+    status: 200,
+    headers: {},
+    data: {
+      data: [
+        {id: '101', attributes: {name: 'a', status: 'active', campaignId: '7'}},
+        {id: '102', attributes: {name: 'b', status: 'active', campaignId: '8'}},
+        {id: '103', attributes: {name: 'c', status: 'active', campaignId: '7'}},
+      ],
+    },
+  });
+  assert.ok((await run('criteo_native_action', 'line_item', ['101', '102'], criteoRead)).group);
+  await assert.rejects(
+    () => run('criteo_native_action', 'line_item', ['101', '103'], criteoRead),
+    e => refused(e) && e.details.kind === 'fixable' && !e.details.alternatives,
+  );
 });

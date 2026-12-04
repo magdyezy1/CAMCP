@@ -60,7 +60,12 @@ const microsoftBelow = (label: string, kind: Kind): BulkLevel => {
     ...(kind === 'AdGroups'
       ? {
           // AdGroup.Name: "unique among all active ad groups within the campaign" (r25-name-uniqueness, 2026-12-04).
-          uniqueName: {rule: 'AdGroup.Name is unique among all active ad groups within the campaign', documented: true},
+          uniqueName: {
+            rule: 'AdGroup.Name is unique among all active ad groups within the campaign',
+            documented: true,
+            // The campaign the scan found the ad group under.
+            within: (_row: JsonObject, parent?: string) => 'campaign ' + String(parent),
+          },
         }
       : {}),
     // Microsoft has no read by ID below a campaign: the scan starts at the account and stops after its bound.
