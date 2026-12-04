@@ -269,9 +269,13 @@ export async function expandBulkSet(
       found.push({
         field: 'payload.ids',
         message: level.label + ' ' + id + ' ' + level.unsupported!(at.row),
-        kind: 'impossible',
-        alternatives: [{kind: 'not_qualified', text: 'AMCP does not qualify the update of this kind of ' + level.label + ' yet; change it in the provider’s own page.'}],
-        extra: {id},
+        // An AMCP gap, not a provider limit (lead 2026-12-04): never `impossible`, which is only for a rule a provider's own documentation states.
+        kind: 'fixable',
+        extra: {
+          id,
+          code: 'not_qualified',
+          alternative: {kind: 'not_qualified', text: 'AMCP does not qualify the update of this kind of ' + level.label + ' yet.'},
+        },
       });
     else if (level.parent && at.parent === undefined)
       found.push({

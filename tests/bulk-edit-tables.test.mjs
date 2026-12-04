@@ -293,7 +293,8 @@ test('Microsoft ads and keywords carry their ad group and their campaign, both f
     e =>
       e.code === 'BULK_EDIT_REFUSED' &&
       e.details.violations_count === 2 &&
-      e.details.violations[0].kind === 'impossible' &&
+      e.details.violations[0].kind === 'fixable' &&
+      e.details.violations[0].code === 'not_qualified' &&
       e.details.violations[0].id === 'a3' &&
       /ExpandedText/.test(e.details.violations[0].message) &&
       e.details.violations[1].id === 'a9',

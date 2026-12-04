@@ -172,13 +172,14 @@ const microsoftBelow = (label: string, kind: Kind): BulkLevel => {
       }
       return found;
     },
-    // The write family takes ResponsiveSearch ads only (src/microsoft-native.ts assertMicrosoftWrite): an ad of another type, which its own read names, is refused by id.
+    // AMCP's own write family takes ResponsiveSearch ads only (src/microsoft-native.ts assertMicrosoftWrite: "Other ad formats need a qualified contract"):
+    // an AMCP gap, not Microsoft's, so the other types are not_qualified (a follow-up in the REPORT), never impossible.
     ...(kind === 'Ads'
       ? {
           unsupported: (row: JsonObject) =>
             row.Type === 'ResponsiveSearch'
               ? undefined
-              : 'is a ' + String(row.Type ?? 'unknown type') + ' ad; AMCP changes ResponsiveSearch ads only.',
+              : 'is a ' + String(row.Type ?? 'unknown type') + ' ad, and AMCP has not qualified the update of that type yet (not a Microsoft limit).',
         }
       : {}),
     part: (account, ids, f, value, parent, rows) => {
