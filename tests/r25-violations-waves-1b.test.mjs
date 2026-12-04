@@ -1,0 +1,371 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {assertRefused} from './helpers/assert-refused.mjs';
+import {MirrorError} from '../dist/src/errors.js';
+import {collectViolations} from '../dist/src/violation-set.js';
+import {assertDeeplinks} from '../dist/src/tiktok-smart-plus-ads.js';
+import {assertLeadAdShape} from '../dist/src/tiktok-smart-plus-lead-ads.js';
+import {assertXEntityBatch} from '../dist/src/x-entity-batches.js';
+import {assertGoogleTargeting} from '../dist/src/google-targeting-writes.js';
+import {assertGoogleBid} from '../dist/src/google-bid-modifiers.js';
+import {assertGoogleBiddingEvent} from '../dist/src/google-bidding-events.js';
+import {googleClone} from '../dist/src/google-campaign-clone.js';
+import {assertLinkedInMessage} from '../dist/src/linkedin-message-ads.js';
+import {tiktokAdgroupConversion} from '../dist/src/tiktok-adgroup-conversions.js';
+
+// r25-violations-waves-1b: the rest of wave 1. Each family answers every broken independent rule at once with its own code and one
+// entry per rule naming its field; a rule that reads what another refused does not run on it (one test per family where a
+// discriminator is refused). Every test sends two or more independent violations, so the throw-first mutant of its site answers one.
+const caught = fn => {
+  try {
+    fn();
+  } catch (e) {
+    return e;
+  }
+  assert.fail('expected a refusal');
+};
+const caughtAsync = async fn => {
+  try {
+    await fn();
+  } catch (e) {
+    return e;
+  }
+  assert.fail('expected a refusal');
+};
+const fieldsOf = e => e.details.violations.map(v => v.field);
+const together = (e, code, expected, count) => {
+  assertRefused(e, code);
+  assert.ok(Array.isArray(e.details.violations), 'violations listed: ' + e.message);
+  assert.equal(e.details.violations_count, e.details.violations.length);
+  for (const f of expected) assert.ok(fieldsOf(e).includes(f), f + ' missing from ' + fieldsOf(e).join(', '));
+  if (count !== undefined) assert.equal(e.details.violations_count, count, fieldsOf(e).join(', '));
+  assert.ok(e.details.violations.every(v => v.message && v.field !== undefined));
+  return e;
+};
+const alone = (e, code, field) => {
+  assertRefused(e, code);
+  assert.equal(e.details.violations, undefined, 'one violation, not a list: ' + e.message);
+  if (field !== undefined) assert.equal(e.details.field, field);
+  return e;
+};
+const base = {query: {}, headers: {}};
+
+test('TikTok Smart+ deeplink: extra key, link and type together; a bad list is one violation', () => {
+  together(
+    caught(() => assertDeeplinks([{deeplink: ' ', deeplink_type: 'X', extra: 1}])),
+    'INVALID_TIKTOK_SMART_PLUS_AD',
+    ['deeplink_list/extra', 'deeplink_list/deeplink', 'deeplink_list/deeplink_type'],
+    3,
+  );
+  alone(caught(() => assertDeeplinks('x')), 'INVALID_TIKTOK_SMART_PLUS_AD', 'deeplink_list');
+});
+
+test('TikTok Smart+ lead ad: each multiple destination is judged; once-each runs only when all held', () => {
+  const run = list => {
+    const found = [],
+      rule = fn => collectViolations('INVALID_TIKTOK_SMART_PLUS_AD', found, fn),
+      invalid = (field, message) => {
+        throw new MirrorError('INVALID_TIKTOK_SMART_PLUS_AD', message, {field});
+      };
+    assertLeadAdShape({multi_dest_list: list}, rule, invalid);
+    return found.map(v => v.field);
+  };
+  assert.deepEqual(
+    run([{dest_type: 'EXTERNAL_WEBSITE', landing_page_url: 'nope'}, {dest_type: 'BOGUS'}]),
+    ['multi_dest_list/0', 'multi_dest_list/1/dest_type'],
+  );
+  // Two held destinations of one type: only the once-each rule speaks, and once.
+  assert.deepEqual(
+    run([
+      {dest_type: 'EXTERNAL_WEBSITE', landing_page_url: 'https://a.example/x'},
+      {dest_type: 'EXTERNAL_WEBSITE', landing_page_url: 'https://a.example/y'},
+    ]),
+    ['multi_dest_list'],
+  );
+});
+
+test('X entity batch: every operation is judged; the duplicate rule needs a held id; item rules together', () => {
+  const plan = (kind, body) => ({
+    ...base,
+    gateway: 'x_ads_native_action',
+    method: 'POST',
+    path: '/12/batch/accounts/acc1/' + kind,
+    accountId: 'acc1',
+    body,
+  });
+  together(
+    caught(() =>
+      assertXEntityBatch(
+        plan('campaigns', [
+          {operation_type: 'Update', params: {campaign_id: 'abc12', bogus: 1}},
+          {operation_type: 'Update', params: {campaign_id: 'bad id!', name: ' '}},
+        ]),
+      ),
+    ),
+    'INVALID_X_ENTITY_BATCH',
+    ['operation 0.fields', 'operation 1.campaign_id', 'operation 1.name'],
+    3,
+  );
+  // A duplicated valid id is one violation of the second operation.
+  alone(
+    caught(() =>
+      assertXEntityBatch(
+        plan('campaigns', [
+          {operation_type: 'Update', params: {campaign_id: 'abc12', name: 'a'}},
+          {operation_type: 'Update', params: {campaign_id: 'abc12', name: 'b'}},
+        ]),
+      ),
+    ),
+    'INVALID_X_ENTITY_BATCH',
+    'operation 1.campaign_id',
+  );
+  together(
+    caught(() =>
+      assertXEntityBatch(
+        plan('line_items', [
+          {
+            operation_type: 'Update',
+            params: {
+              line_item_id: 'abc',
+              bid_strategy: 'AUTO',
+              bid_amount_local_micro: 5000000,
+              daily_budget_amount_local_micro: 9000000,
+              total_budget_amount_local_micro: 1000000,
+            },
+          },
+        ]),
+      ),
+    ),
+    'INVALID_X_ENTITY_BATCH',
+    ['operation 0.daily_budget_amount_local_micro', 'operation 0.bid_strategy'],
+    2,
+  );
+});
+
+const googleTargeting = create =>
+  assertGoogleTargeting({
+    ...base,
+    gateway: 'google_ads_native_action',
+    method: 'POST',
+    path: '/v23/customers/123/campaignCriteria:mutate',
+    accountId: '123',
+    body: {operations: [{create: {campaign: 'customers/123/campaigns/1', ...create}}]},
+  });
+
+test('Google targeting criterion: schedule fields, keyword fields and the exclusion rule together', () => {
+  together(
+    caught(() =>
+      googleTargeting({
+        ad_schedule: {day_of_week: 'FUNDAY', start_hour: 30, end_hour: 5, start_minute: 'ZERO', end_minute: 'ZERO'},
+      }),
+    ),
+    'INVALID_TARGETING_MUTATION',
+    ['operations[0].create.ad_schedule.day_of_week', 'operations[0].create.ad_schedule.start_hour'],
+    2,
+  );
+  const e = together(
+    caught(() => googleTargeting({keyword: {text: ' ', match_type: 'X'}})),
+    'INVALID_TARGETING_MUTATION',
+    [
+      'operations[0].create.keyword.text',
+      'operations[0].create.keyword.match_type',
+      'operations[0].create.negative',
+    ],
+    3,
+  );
+  // A refused text is not also called a missing one.
+  assert.equal(fieldsOf(e).filter(f => f.endsWith('keyword.text')).length, 1);
+  // A mistyped `negative` is the one violation: the exclusion rules do not read it.
+  alone(
+    caught(() => googleTargeting({keyword: {text: 'a', match_type: 'EXACT'}, negative: 'yes'})),
+    'INVALID_TARGETING_MUTATION',
+    'operations[0].create.negative',
+  );
+});
+
+const googleBid = operation =>
+  assertGoogleBid({
+    ...base,
+    gateway: 'google_ads_native_action',
+    method: 'POST',
+    path: '/v23/customers/123/adGroupBidModifiers:mutate',
+    accountId: '123',
+    body: {operations: [operation]},
+  });
+
+test('Google bid modifier criterion: extra key, weekday and the multiplier together; ordering needs held numbers', () => {
+  together(
+    caught(() =>
+      googleBid({
+        create: {
+          adGroup: 'customers/123/adGroups/1',
+          bidModifier: 99,
+          hotelCheckInDay: {dayOfWeek: 'FUNDAY', extra: 1},
+        },
+      }),
+    ),
+    'INVALID_BID_MODIFIER',
+    ['create.hotelCheckInDay', 'create.hotelCheckInDay.dayOfWeek', 'create.bidModifier'],
+    3,
+  );
+  alone(
+    caught(() =>
+      googleBid({
+        create: {
+          adGroup: 'customers/123/adGroups/1',
+          bidModifier: 1,
+          hotelAdvanceBookingWindow: {minDays: 'x', maxDays: 2},
+        },
+      }),
+    ),
+    'INVALID_BID_MODIFIER',
+  );
+  // An update's mask, multiplier and resource name are each judged.
+  together(
+    caught(() => googleBid({update: {resourceName: 'bad', bidModifier: 99}, updateMask: 'name'})),
+    'INVALID_BID_MODIFIER',
+    ['updateMask', 'update.bidModifier', 'update.resourceName'],
+    3,
+  );
+});
+
+const biddingEvent = create =>
+  assertGoogleBiddingEvent({
+    ...base,
+    gateway: 'google_ads_native_action',
+    method: 'POST',
+    path: '/v23/customers/123/biddingDataExclusions:mutate',
+    accountId: '123',
+    body: {operations: [{create}]},
+  });
+
+test('Google bidding event record: name, scope, devices and a date together; the complete rules need them held', () => {
+  together(
+    caught(() =>
+      biddingEvent({
+        name: ' ',
+        scope: 'WORLD',
+        devices: ['PHONE'],
+        startDateTime: 'bad',
+        endDateTime: '2026-01-01 00:00:00',
+      }),
+    ),
+    'INVALID_BIDDING_EVENT',
+    ['name', 'scope', 'devices', 'startDateTime'],
+    4,
+  );
+  // A complete event with no name or scope: the presence rule alone, not also an order rule.
+  alone(
+    caught(() =>
+      biddingEvent({devices: ['MOBILE'], startDateTime: '2026-01-02 00:00:00', endDateTime: '2026-01-01 00:00:00'}),
+    ),
+    'INVALID_BIDDING_EVENT',
+    'name',
+  );
+  alone(
+    caught(() =>
+      biddingEvent({
+        name: 'n',
+        scope: 'CHANNEL',
+        advertisingChannelTypes: ['SEARCH'],
+        startDateTime: '2026-01-02 00:00:00',
+        endDateTime: '2026-01-01 00:00:00',
+      }),
+    ),
+    'INVALID_BIDDING_EVENT',
+    'endDateTime',
+  );
+});
+
+test('Google campaign clone: the three arguments are judged before any read', async () => {
+  together(
+    await caughtAsync(() =>
+      googleClone(undefined, undefined, {
+        account_id: '123',
+        source: {campaign_id: 'abc', ad_group_ids: ['x'], languages: ['y']},
+      }),
+    ),
+    'INVALID_ARGUMENT',
+    ['source.campaign_id', 'source.ad_group_ids', 'source.languages'],
+    3,
+  );
+});
+
+const linkedinHeaders = {'X-Restli-Protocol-Version': '2.0.0', 'LinkedIn-Version': '202601'};
+const linkedin = (path, body) =>
+  assertLinkedInMessage({
+    ...base,
+    headers: linkedinHeaders,
+    gateway: 'linkedin_native_action',
+    method: 'POST',
+    path,
+    accountId: '123',
+    body,
+  });
+
+test('LinkedIn InMail sub-content: unknown key, text length and landing page together', () => {
+  together(
+    caught(() =>
+      linkedin('/rest/inMailContents', {
+        account: 'urn:li:sponsoredAccount:123',
+        name: 'n',
+        subject: 's',
+        sender: 'urn:li:person:abc',
+        subContent: {regular: {callToActionText: 'x'.repeat(30), callToActionLandingPageUrl: 'ftp://x', bogus: 1}},
+      }),
+    ),
+    'INVALID_LINKEDIN_MESSAGE_AD',
+    [
+      'subContent.regular',
+      'subContent.regular.callToActionText',
+      'subContent.regular.callToActionLandingPageUrl',
+    ],
+    3,
+  );
+});
+
+test('LinkedIn conversation message and its body: every rule of each, the body list flattened into the message', () => {
+  together(
+    caught(() =>
+      linkedin('/rest/conversationAds/1/sponsoredMessageContents', {
+        bodySource: {mediaAttachment: {attachment: 'x', text: ''}},
+        nextAction: 'zz',
+      }),
+    ),
+    'INVALID_LINKEDIN_MESSAGE_AD',
+    [
+      'Message.bodySource.mediaAttachment.attachment',
+      'Message.bodySource.mediaAttachment.text',
+      'Message.nextAction',
+    ],
+    3,
+  );
+  together(
+    caught(() =>
+      linkedin('/rest/conversationAds/1/sponsoredMessageContents', {
+        bodySource: {text: ''},
+        nextAction: {options: []},
+        bogus: 1,
+      }),
+    ),
+    'INVALID_LINKEDIN_MESSAGE_AD',
+    ['Message', 'Message.bodySource.text', 'Message.nextAction'],
+    3,
+  );
+});
+
+test('TikTok ad group custom conversion: every field it needs is judged together', () => {
+  together(
+    caught(() =>
+      tiktokAdgroupConversion({
+        gateway: 'tiktok_native_action',
+        method: 'POST',
+        path: '/v1.3/adgroup/create/',
+        body: {custom_conversion_id: 'abc', app_id: '1', optimization_goal: 'CLICK'},
+      }),
+    ),
+    'INVALID_TIKTOK_CUSTOM_CONVERSION',
+    ['custom_conversion_id', 'pixel_id', 'optimization_goal', 'optimization_event'],
+    5,
+  );
+});

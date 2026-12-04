@@ -1,6 +1,7 @@
 import {assertNoMethodOverride} from './write-common.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {MirrorError} from './errors.js';
+import {violationSet} from './violation-set.js';
 import type {CompiledRequest, JsonObject} from './types.js';
 import {googleAdsCustomers} from './google-version.js';
 import {defineFamily, readOf} from './family-kit.js';
@@ -184,65 +185,100 @@ function criterion(r: JsonObject, kinds: string[], index: number, campaign = fal
     v = r[type],
     at = 'create.' + type;
   if (!object(v)) refuse(index, type + ' must be a native object.', at);
-  fieldSet(v, criteria[type]!, index, at);
+  // Every rule of the criterion is judged (r25-violations-waves-1b); a rule that reads a value another rule refused does not run on it.
+  const set = violationSet('INVALID_TARGETING_MUTATION'),
+    held: Record<string, boolean> = {};
+  set.rule(at, () => fieldSet(v, criteria[type]!, index, at));
   for (const field of criteria[type]!)
-    if (type !== 'ad_schedule' && (typeof v[field] !== 'string' || !v[field].trim()))
-      refuse(index, type + '.' + field + ' is required as a native string.', at + '.' + field);
+    held[field] =
+      type === 'ad_schedule' ||
+      set.rule(at + '.' + field, () => {
+        if (typeof v[field] !== 'string' || !v[field].trim())
+          refuse(index, type + '.' + field + ' is required as a native string.', at + '.' + field);
+      });
+  // `negative` is the discriminator of the exclusion rules below: they read it only when it is a boolean or absent.
+  const negative = set.rule('create.negative', () => {
+    if (r.negative !== undefined && typeof r.negative !== 'boolean')
+      refuse(index, 'negative must be a boolean.', 'create.negative');
+  });
   if (type === 'keyword') {
-    if (typeof v.text !== 'string' || !v.text.trim() || Buffer.byteLength(v.text) > 1024)
-      refuse(index, 'Keywords require text and EXACT, PHRASE or BROAD match_type.', at + '.text');
-    if (!keywordMatchTypes.includes(v.match_type))
-      refuse(index, 'Keywords require text and EXACT, PHRASE or BROAD match_type.', at + '.match_type', {
-        allowed: keywordMatchTypes,
+    if (held.text)
+      set.rule(at + '.text', () => {
+        if (!v.text.trim() || Buffer.byteLength(v.text) > 1024)
+          refuse(index, 'Keywords require text and EXACT, PHRASE or BROAD match_type.', at + '.text');
       });
-    if (campaign && r.negative !== true)
-      refuse(
-        index,
-        'Campaign-level keywords must be negative. Positive Search keywords belong to an ad group.',
-        'create.negative',
-      );
+    if (held.match_type)
+      set.rule(at + '.match_type', () => {
+        if (!keywordMatchTypes.includes(v.match_type))
+          refuse(index, 'Keywords require text and EXACT, PHRASE or BROAD match_type.', at + '.match_type', {
+            allowed: keywordMatchTypes,
+          });
+      });
+    if (negative && campaign)
+      set.rule('create.negative', () => {
+        if (r.negative !== true)
+          refuse(
+            index,
+            'Campaign-level keywords must be negative. Positive Search keywords belong to an ad group.',
+            'create.negative',
+          );
+      });
   }
-  if (r.negative !== undefined && typeof r.negative !== 'boolean')
-    refuse(index, 'negative must be a boolean.', 'create.negative');
-  if (
-    ((campaign && ['age_range', 'gender', 'income_range', 'parental_status'].includes(type)) ||
-      (type === 'placement' && !shared)) &&
-    r.negative !== true
-  )
-    refuse(index, type + ' is only qualified for exclusions in this contract.', 'create.negative');
-  if (campaign && ['language', 'device', 'ad_schedule'].includes(type) && r.negative === true)
-    refuse(index, type + ' does not support campaign exclusion through this contract.', 'create.negative');
-  // Round 2 (the lead's answer 4, 2026-11-18; developers.google.com/google-ads/api/docs/targeting/criteria, supported criteria): Google
-  // takes language as a positive criterion only, at either level (the campaign level is refused above), so an ad group's language
-  // exclusion is refused, saying so. A location exclusion is not refused here: it is documented as supported in general and
-  // undocumented for Demand Gen, so the default validate-only answers at prepare (round 1 refused it, "not yet verified").
-  if (!campaign && !shared && type === 'language' && r.negative === true)
-    refuse(
-      index,
-      'Google does not take language exclusions. Add the languages to target; a language cannot be excluded.',
-      'create.negative',
-    );
+  if (negative)
+    set.rule('create.negative', () => {
+      if (
+        ((campaign && ['age_range', 'gender', 'income_range', 'parental_status'].includes(type)) ||
+          (type === 'placement' && !shared)) &&
+        r.negative !== true
+      )
+        refuse(index, type + ' is only qualified for exclusions in this contract.', 'create.negative');
+      if (campaign && ['language', 'device', 'ad_schedule'].includes(type) && r.negative === true)
+        refuse(index, type + ' does not support campaign exclusion through this contract.', 'create.negative');
+      // Round 2 (the lead's answer 4, 2026-11-18; developers.google.com/google-ads/api/docs/targeting/criteria, supported criteria): Google
+      // takes language as a positive criterion only, at either level (the campaign level is refused above), so an ad group's language
+      // exclusion is refused, saying so. A location exclusion is not refused here: it is documented as supported in general and
+      // undocumented for Demand Gen, so the default validate-only answers at prepare (round 1 refused it, "not yet verified").
+      if (!campaign && !shared && type === 'language' && r.negative === true)
+        refuse(
+          index,
+          'Google does not take language exclusions. Add the languages to target; a language cannot be excluded.',
+          'create.negative',
+        );
+    });
   if (type === 'ad_schedule') {
-    if (!adScheduleDays.includes(v.day_of_week))
-      refuse(index, 'Invalid ad schedule hours or day.', at + '.day_of_week', {allowed: adScheduleDays});
-    if (!Number.isInteger(v.start_hour) || v.start_hour < 0 || v.start_hour > 23)
-      refuse(index, 'Invalid ad schedule hours or day.', at + '.start_hour');
-    if (!Number.isInteger(v.end_hour) || v.end_hour < 0 || v.end_hour > 24)
-      refuse(index, 'Invalid ad schedule hours or day.', at + '.end_hour');
-    if (!adScheduleMinutes.includes(v.start_minute))
-      refuse(index, 'Ad schedules require an increasing same-day interval in quarter hours.', at + '.start_minute', {
-        allowed: adScheduleMinutes,
+    const whole = 'Ad schedules require an increasing same-day interval in quarter hours.',
+      ok = [
+        set.rule(at + '.day_of_week', () => {
+          if (!adScheduleDays.includes(v.day_of_week))
+            refuse(index, 'Invalid ad schedule hours or day.', at + '.day_of_week', {allowed: adScheduleDays});
+        }),
+        set.rule(at + '.start_hour', () => {
+          if (!Number.isInteger(v.start_hour) || v.start_hour < 0 || v.start_hour > 23)
+            refuse(index, 'Invalid ad schedule hours or day.', at + '.start_hour');
+        }),
+        set.rule(at + '.end_hour', () => {
+          if (!Number.isInteger(v.end_hour) || v.end_hour < 0 || v.end_hour > 24)
+            refuse(index, 'Invalid ad schedule hours or day.', at + '.end_hour');
+        }),
+        set.rule(at + '.start_minute', () => {
+          if (!adScheduleMinutes.includes(v.start_minute))
+            refuse(index, whole, at + '.start_minute', {allowed: adScheduleMinutes});
+        }),
+        set.rule(at + '.end_minute', () => {
+          if (!adScheduleMinutes.includes(v.end_minute))
+            refuse(index, whole, at + '.end_minute', {allowed: adScheduleMinutes});
+        }),
+      ];
+    // The interval reads the hours and minutes, so it runs only when each of them held.
+    if (ok.every(Boolean))
+      set.rule(at, () => {
+        if (
+          (v.end_hour === 24 && v.end_minute !== 'ZERO') ||
+          v.start_hour * 60 + adScheduleMinutes.indexOf(v.start_minute) * 15 >=
+            v.end_hour * 60 + adScheduleMinutes.indexOf(v.end_minute) * 15
+        )
+          refuse(index, whole, at);
       });
-    if (!adScheduleMinutes.includes(v.end_minute))
-      refuse(index, 'Ad schedules require an increasing same-day interval in quarter hours.', at + '.end_minute', {
-        allowed: adScheduleMinutes,
-      });
-    if (
-      (v.end_hour === 24 && v.end_minute !== 'ZERO') ||
-      v.start_hour * 60 + adScheduleMinutes.indexOf(v.start_minute) * 15 >=
-        v.end_hour * 60 + adScheduleMinutes.indexOf(v.end_minute) * 15
-    )
-      refuse(index, 'Ad schedules require an increasing same-day interval in quarter hours.', at);
   }
   const constants: Record<string, [string, string]> = {
     location: ['geo_target_constant', 'geoTargetConstants'],
@@ -250,16 +286,19 @@ function criterion(r: JsonObject, kinds: string[], index: number, campaign = fal
     topic: ['topic_constant', 'topicConstants'],
     user_interest: ['user_interest_category', 'userInterests'],
   };
-  if (constants[type]) {
+  if (constants[type] && held[constants[type]![0]]) {
     const [field, collection] = constants[type]!;
-    if (typeof v[field] !== 'string' || !new RegExp('^' + collection + '/[1-9][0-9]*$').test(v[field]))
-      refuse(index, 'Use an existing ' + collection + ' constant.', at + '.' + field);
+    set.rule(at + '.' + field, () => {
+      if (!new RegExp('^' + collection + '/[1-9][0-9]*$').test(v[field]))
+        refuse(index, 'Use an existing ' + collection + ' constant.', at + '.' + field);
+    });
   }
-  if (
-    type === 'placement' &&
-    (typeof v.url !== 'string' || !v.url.trim() || v.url.length > 250 || /[\r\n]/.test(v.url))
-  )
-    refuse(index, 'Provide a native placement URL of at most 250 characters.', at + '.url');
+  if (type === 'placement' && held.url)
+    set.rule(at + '.url', () => {
+      if (v.url.length > 250 || /[\r\n]/.test(v.url))
+        refuse(index, 'Provide a native placement URL of at most 250 characters.', at + '.url');
+    });
+  set.done();
   return type;
 }
 export function assertGoogleTargeting(plan: CompiledRequest) {

@@ -1,4 +1,5 @@
 import {MirrorError} from './errors.js';
+import {violationSet} from './violation-set.js';
 import type {Actor, JsonObject} from './types.js';
 import {obj, type ToolCall} from './workspace-core.js';
 import {pick, read, type Step} from './campaign-clone-core.js';
@@ -89,15 +90,25 @@ const byId = (a: string, b: string) => a.length - b.length || (a < b ? -1 : a > 
 export async function googleClone(call: ToolCall, actor: Actor, input: JsonObject) {
   const account = String(input.account_id).replace(/-/g, ''),
     id = String(input.source.campaign_id);
-  if (!/^\d+$/.test(id))
-    throw new MirrorError('INVALID_ARGUMENT', 'source.campaign_id is the numeric Google campaign ID.', {
-      field: 'source.campaign_id',
-    });
-  // The selection is checked before anything is read.
-  const adGroupIds = adGroupSelection(input.source.ad_group_ids),
-    languages = languageSelection(input.source.languages),
-    // GAQL's IN list of numbers is not quoted; the IDs were checked to be digits, so nothing else can enter the query.
-    inAdGroups = adGroupIds ? ' AND ad_group.id IN (' + adGroupIds.join(', ') + ')' : '';
+  // The arguments are checked before anything is read, and each broken one is named (r25-violations-waves-1b).
+  const set = violationSet('INVALID_ARGUMENT');
+  let adGroupIds = undefined as string[] | undefined,
+    languages = undefined as string[] | undefined;
+  set.rule('source.campaign_id', () => {
+    if (!/^\d+$/.test(id))
+      throw new MirrorError('INVALID_ARGUMENT', 'source.campaign_id is the numeric Google campaign ID.', {
+        field: 'source.campaign_id',
+      });
+  });
+  set.rule('source.ad_group_ids', () => {
+    adGroupIds = adGroupSelection(input.source.ad_group_ids);
+  });
+  set.rule('source.languages', () => {
+    languages = languageSelection(input.source.languages);
+  });
+  set.done();
+  // GAQL's IN list of numbers is not quoted; the IDs were checked to be digits, so nothing else can enter the query.
+  const inAdGroups = adGroupIds ? ' AND ad_group.id IN (' + (adGroupIds as string[]).join(', ') + ')' : '';
   const campaignName = 'customers/' + account + '/campaigns/' + id;
   // perAdGroup: the read is of ad groups, or of what they hold (keywords, ads), so choosing fewer ad groups makes it smaller.
   const search = async (query: string, perAdGroup = false) => {

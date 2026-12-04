@@ -5,6 +5,7 @@ import type {TransportResult} from './transport.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {defineFamily, fail, stateReadOf} from './family-kit.js';
 import {isReviewVolatile} from './review-state-core.js';
+import {violationSet} from './violation-set.js';
 import {xReviewVolatile} from './x-review-volatile.js';
 
 /**
@@ -296,19 +297,28 @@ function checkValue(field: string, v: unknown): void {
   invalid('Unqualified field ' + field + '.');
 }
 /** Rules that hold within one item, whatever the entity holds now. */
-function checkItem(params: JsonObject, where: string): void {
-  const daily = params.daily_budget_amount_local_micro,
+function checkItem(params: JsonObject, where: string, into?: ReturnType<typeof violationSet>): void {
+  // Without a caller's set (the state check of an update) the item's own rules are judged together and refused at its end.
+  const set = into ?? violationSet('INVALID_X_ENTITY_BATCH'),
+    daily = params.daily_budget_amount_local_micro,
     total = params.total_budget_amount_local_micro;
-  if (typeof daily === 'number' && typeof total === 'number' && daily > total)
-    invalid(where + ': daily_budget_amount_local_micro must not exceed total_budget_amount_local_micro.');
-  if (params.bid_strategy === 'AUTO' && params.bid_amount_local_micro !== undefined)
-    invalid(where + ': bid_strategy AUTO ignores bid_amount_local_micro; bid MAX or TARGET with it.');
-  if (
-    typeof params.start_time === 'string' &&
-    typeof params.end_time === 'string' &&
-    Date.parse(params.end_time) <= Date.parse(params.start_time)
-  )
-    invalid(where + ': end_time must be after start_time.');
+  set.rule(where + '.daily_budget_amount_local_micro', () => {
+    if (typeof daily === 'number' && typeof total === 'number' && daily > total)
+      invalid(where + ': daily_budget_amount_local_micro must not exceed total_budget_amount_local_micro.');
+  });
+  set.rule(where + '.bid_strategy', () => {
+    if (params.bid_strategy === 'AUTO' && params.bid_amount_local_micro !== undefined)
+      invalid(where + ': bid_strategy AUTO ignores bid_amount_local_micro; bid MAX or TARGET with it.');
+  });
+  set.rule(where + '.end_time', () => {
+    if (
+      typeof params.start_time === 'string' &&
+      typeof params.end_time === 'string' &&
+      Date.parse(params.end_time) <= Date.parse(params.start_time)
+    )
+      invalid(where + ': end_time must be after start_time.');
+  });
+  if (!into) set.done();
 }
 export function assertXEntityBatch(p: CompiledRequest): void {
   const kind = xEntityBatchKind(p);
@@ -330,68 +340,98 @@ export function assertXEntityBatch(p: CompiledRequest): void {
     type = object(first) ? first.operation_type : undefined;
   if (type !== 'Create' && type !== 'Update' && type !== 'Delete')
     invalid('operation_type is Create, Update or Delete.');
-  const ids = new Set<string>();
+  // Every rule of every operation is judged (r25-violations-waves-1b); the operations' shape is the guard of the rest of one operation.
+  const ids = new Set<string>(),
+    set = violationSet('INVALID_X_ENTITY_BATCH');
   (ops as unknown[]).forEach((o, i) => {
     const where = 'operation ' + i;
-    if (!object(o) || Object.keys(o).some(k => k !== 'operation_type' && k !== 'params') || !object(o.params))
-      invalid(where + ' is {operation_type, params}.');
-    if (o.operation_type !== type)
-      invalid(
-        'AMCP reviews one operation type per batch; ' +
-          where +
-          ' is ' +
-          String(o.operation_type) +
-          ', not ' +
-          type +
-          '.',
-      );
-    const params = o.params as JsonObject,
+    if (
+      !set.rule(where, () => {
+        if (!object(o) || Object.keys(o).some(k => k !== 'operation_type' && k !== 'params') || !object(o.params))
+          invalid(where + ' is {operation_type, params}.');
+      })
+    )
+      return;
+    const op = o as JsonObject;
+    set.rule(where + '.operation_type', () => {
+      if (op.operation_type !== type)
+        invalid(
+          'AMCP reviews one operation type per batch; ' +
+            where +
+            ' is ' +
+            String(op.operation_type) +
+            ', not ' +
+            type +
+            '.',
+        );
+    });
+    const params = op.params as JsonObject,
       keys = Object.keys(params);
-    if (Object.hasOwn(params, 'account_id'))
-      invalid('The account comes from the path; drop account_id from ' + where + '.');
+    set.rule(where + '.account_id', () => {
+      if (Object.hasOwn(params, 'account_id'))
+        invalid('The account comes from the path; drop account_id from ' + where + '.');
+    });
     if (type !== 'Create') {
-      checkValue(idKey[kind], params[idKey[kind]]);
-      const id = params[idKey[kind]] as string;
-      if (ids.has(id)) invalid('Each ' + noun[kind] + ' appears once per batch: ' + id + '.');
-      ids.add(id);
+      // The duplicate rule reads the ID, so it runs only when the ID held.
+      if (set.rule(where + '.' + idKey[kind], () => checkValue(idKey[kind], params[idKey[kind]]))) {
+        const id = params[idKey[kind]] as string;
+        set.rule(where + '.' + idKey[kind], () => {
+          if (ids.has(id)) invalid('Each ' + noun[kind] + ' appears once per batch: ' + id + '.');
+          ids.add(id);
+        });
+      }
     }
     if (type === 'Delete') {
-      if (keys.length !== 1) invalid('A Delete names only ' + idKey[kind] + ' (' + where + ').');
+      set.rule(where, () => {
+        if (keys.length !== 1) invalid('A Delete names only ' + idKey[kind] + ' (' + where + ').');
+      });
       return;
     }
     const fields = type === 'Create' ? allowed[kind].Create : [idKey[kind], ...allowed[kind].Update];
     const extra = keys.filter(k => !fields.includes(k));
-    if (extra.length)
-      invalid(
-        'Unqualified fields for a ' +
-          noun[kind] +
-          ' ' +
-          type +
-          ' (' +
-          where +
-          '): ' +
-          extra.join(', ') +
-          (kind === 'campaigns' && extra.includes('standard_delivery')
-            ? '; standard_delivery is deprecated for campaigns and set on line items.'
-            : '.'),
-      );
-    for (const k of keys) if (k !== idKey[kind] || type === 'Create') checkValue(k, params[k]);
-    if (type === 'Update' && keys.length < 2)
-      invalid('An Update names ' + idKey[kind] + ' and at least one change (' + where + ').');
+    set.rule(where + '.fields', () => {
+      if (extra.length)
+        invalid(
+          'Unqualified fields for a ' +
+            noun[kind] +
+            ' ' +
+            type +
+            ' (' +
+            where +
+            '): ' +
+            extra.join(', ') +
+            (kind === 'campaigns' && extra.includes('standard_delivery')
+              ? '; standard_delivery is deprecated for campaigns and set on line items.'
+              : '.'),
+        );
+    });
+    // A key the fields rule refused is not judged again as a value.
+    for (const k of keys)
+      if ((k !== idKey[kind] || type === 'Create') && fields.includes(k))
+        set.rule(where + '.' + k, () => checkValue(k, params[k]));
+    set.rule(where + '.' + idKey[kind], () => {
+      if (type === 'Update' && keys.length < 2)
+        invalid('An Update names ' + idKey[kind] + ' and at least one change (' + where + ').');
+    });
     if (type === 'Create') {
       // Q1(b), owner 2026-11-15, extended 2026-12-02 (r25-snap-shapes item 4): a line item may be created ACTIVE under a campaign the review reads
       // (xEntityBatchPrerequisites), and a campaign ACTIVE too (owner 2026-12-02: X ads launch only active); both ask for spend_change_confirmed.
-      if (params.entity_status !== 'PAUSED' && params.entity_status !== 'ACTIVE')
-        invalid('Create ' + noun[kind] + 's with entity_status PAUSED or ACTIVE (' + where + ').');
+      set.rule(where + '.entity_status', () => {
+        if (params.entity_status !== 'PAUSED' && params.entity_status !== 'ACTIVE')
+          invalid('Create ' + noun[kind] + 's with entity_status PAUSED or ACTIVE (' + where + ').');
+      });
       const required =
         kind === 'campaigns'
           ? ['funding_instrument_id', 'name']
           : ['campaign_id', 'objective', 'product_type', 'placements'];
-      const missing = required.filter(k => params[k] === undefined);
-      if (missing.length) invalid(where + ' needs ' + missing.join(', ') + '.');
+      set.rule(where + '.required', () => {
+        const missing = required.filter(k => params[k] === undefined);
+        if (missing.length) invalid(where + ' needs ' + missing.join(', ') + '.');
+      });
     }
-    checkItem(params, where);
+    checkItem(params, where, set);
   });
+  set.done();
 }
 function read(p: CompiledRequest, path: string, query: JsonObject = {}, state?: State): Read {
   return stateReadOf<Read>(p, marker, '/12/accounts/' + p.accountId + path, query, {xEntityBatchState: state});

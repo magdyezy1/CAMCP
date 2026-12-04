@@ -1,4 +1,5 @@
 import {MirrorError} from './errors.js';
+import {violationSet} from './violation-set.js';
 import {assertTiktokPhoneInfo, maskedPhone, tiktokLeadDestination} from './tiktok-smart-plus-adgroups.js';
 import type {CompiledRequest, JsonObject} from './types.js';
 
@@ -71,32 +72,42 @@ export function assertLeadAdShape(b: JsonObject, rule: Rule, invalid: Fail): voi
       const l = b.multi_dest_list;
       if (!Array.isArray(l) || l.length !== 2)
         invalid('multi_dest_list', 'multi_dest_list holds two destinations: the website URL and the Instant Form.');
-      const types = new Set<string>();
+      // Each destination is judged on its own (r25-violations-waves-1b); the once-each rule reads their types, so it runs only when all held.
+      const types = new Set<string>(),
+        set = violationSet('INVALID_TIKTOK_SMART_PLUS_AD');
       (l as unknown[]).forEach((d, i) => {
         const at = 'multi_dest_list/' + i;
-        if (!obj(d)) invalid(at, 'Each destination is an object.');
-        const x = d as JsonObject;
-        if (x.dest_type === 'EXTERNAL_WEBSITE') {
-          if (Object.keys(x).some(k => !['dest_type', 'landing_page_url'].includes(k)) || !webUrl(x.landing_page_url))
+        const held = set.rule(at, () => {
+          if (!obj(d)) invalid(at, 'Each destination is an object.');
+          const x = d as JsonObject;
+          if (x.dest_type === 'EXTERNAL_WEBSITE') {
+            if (
+              Object.keys(x).some(k => !['dest_type', 'landing_page_url'].includes(k)) ||
+              !webUrl(x.landing_page_url)
+            )
+              invalid(
+                at,
+                'A EXTERNAL_WEBSITE destination holds landing_page_url, an http or https URL, and nothing else.',
+              );
+          } else if (x.dest_type === 'INSTANT_PAGE') {
+            if (Object.keys(x).some(k => !['dest_type', 'page_id'].includes(k)) || !numeric(x.page_id))
+              invalid(
+                at,
+                'An INSTANT_PAGE destination holds page_id, the ID of a published Instant Form, and nothing else.',
+              );
+          } else
             invalid(
-              at,
-              'A EXTERNAL_WEBSITE destination holds landing_page_url, an http or https URL, and nothing else.',
+              at + '/dest_type',
+              'dest_type is EXTERNAL_WEBSITE or INSTANT_PAGE: the direct message destination is not qualified (its type is spelled TT_DIRECT_MESSAGAE on TikTok’s page).',
             );
-        } else if (x.dest_type === 'INSTANT_PAGE') {
-          if (Object.keys(x).some(k => !['dest_type', 'page_id'].includes(k)) || !numeric(x.page_id))
-            invalid(
-              at,
-              'An INSTANT_PAGE destination holds page_id, the ID of a published Instant Form, and nothing else.',
-            );
-        } else
-          invalid(
-            at + '/dest_type',
-            'dest_type is EXTERNAL_WEBSITE or INSTANT_PAGE: the direct message destination is not qualified (its type is spelled TT_DIRECT_MESSAGAE on TikTok’s page).',
-          );
-        types.add(x.dest_type as string);
+        });
+        if (held) types.add((d as JsonObject).dest_type as string);
       });
-      if (types.size !== 2)
-        invalid('multi_dest_list', 'The two destinations are the website URL and the Instant Form, once each.');
+      if (!set.found.length && types.size !== 2)
+        set.rule('multi_dest_list', () =>
+          invalid('multi_dest_list', 'The two destinations are the website URL and the Instant Form, once each.'),
+        );
+      set.done();
     });
   if (ac.phone_info !== undefined)
     rule(() => assertTiktokPhoneInfo(ac.phone_info, 'ad_configuration.phone_info', invalid));
