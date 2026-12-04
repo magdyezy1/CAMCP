@@ -13,7 +13,12 @@ import {googleClone} from '../dist/src/google-campaign-clone.js';
 import {assertLinkedInMessage} from '../dist/src/linkedin-message-ads.js';
 import {tiktokAdgroupConversion} from '../dist/src/tiktok-adgroup-conversions.js';
 import {violationSet} from '../dist/src/violation-set.js';
-import {validateMetaCreative, validateMetaCreativeFeatures} from '../dist/src/meta-creative-features.js';
+import {
+  metaLeadFormHint,
+  validateMetaCreative,
+  validateMetaCreativeFeatures,
+  withLeadFormHint,
+} from '../dist/src/meta-creative-features.js';
 import {
   validateMetaAssetFeedSpec,
   validateMetaPageStory,
@@ -390,6 +395,48 @@ test('violation set with two codes: the answer carries the first violation code,
     () => other.rule('z', refuse('ACCOUNT_SCOPE_MISMATCH', 'z')),
     err => err.code === 'ACCOUNT_SCOPE_MISMATCH',
   );
+});
+
+test('violation set envelope: first in original order, the impossible one first when there is one, details kept on top', () => {
+  const refuse = (code, field, details = {}) => () => {
+    throw new MirrorError(code, field + ' refused', {field, ...details});
+  };
+  const impossible = {kind: 'impossible', alternatives: [{kind: 'api_limit', text: 'none'}]};
+  // No impossible rule: the envelope is the first violation in original order.
+  let set = violationSet('CODE_A', ['CODE_B']);
+  set.rule('x', refuse('CODE_B', 'x', {missing_fields: ['q']}));
+  set.rule('y', refuse('CODE_A', 'y'));
+  let e = caught(() => set.done());
+  together(e, 'CODE_B', ['x', 'y'], 2);
+  assert.equal(e.details.field, 'x');
+  assert.deepEqual(e.details.missing_fields, ['q'], 'the first violation keeps its details on the top level');
+  assert.deepEqual(e.details.violations[0].missing_fields, ['q']);
+  // An impossible rule after a fixable one: today's helper behaviour, the impossible one is the envelope.
+  set = violationSet('CODE_A', ['CODE_B']);
+  set.rule('x', refuse('CODE_A', 'x'));
+  set.rule('y', refuse('CODE_B', 'y', impossible));
+  e = caught(() => set.done());
+  together(e, 'CODE_B', ['x', 'y'], 2);
+  assert.equal(e.details.field, 'y');
+  assert.equal(e.details.impossible_count, 1);
+});
+
+test('Meta lead form hint still fires when the missing link comes with other violations', () => {
+  const plan = {},
+    body = link => ({...link, object_story_spec: {page_id: '123', link_data: {message: 'm'}}});
+  metaLeadFormHint.set(plan, '777');
+  // Alone: the creative refusal keeps `missing_fields` on its top level.
+  let e = caught(() => validateMetaCreative(body({}), '/v26.0/act_1/adcreatives'));
+  assertRefused(e, 'CREATIVE_INPUT_REQUIRED');
+  assert.deepEqual(e.details.missing_fields, ['object_story_spec.link_data.link']);
+  let hinted = withLeadFormHint(plan, e);
+  assert.equal(hinted.details.lead_form_id, '777');
+  // With an unsupported field first, the missing link is on its entry and the hint still fires.
+  e = caught(() => validateMetaCreative(body({bogus: 1}), '/v26.0/act_1/adcreatives'));
+  assert.equal(e.code, 'WRITE_CONTRACT_UNAVAILABLE');
+  hinted = withLeadFormHint(plan, e);
+  assert.equal(hinted.details.lead_form_id, '777');
+  assert.match(hinted.message, /777/);
 });
 
 test('Meta Advantage+ feature choices: version, unknown feature and missing choice together, each with its code', () => {

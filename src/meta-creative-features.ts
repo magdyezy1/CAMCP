@@ -413,9 +413,16 @@ export const metaLeadFormHint = new WeakMap<object, string>();
 /** That refusal with the form named (ID only), when the review found one; any other refusal as it was. */
 export function withLeadFormHint(plan: object, error: unknown): unknown {
   const form = metaLeadFormHint.get(plan);
-  if (!form || !(error instanceof MirrorError) || error.code !== 'CREATIVE_INPUT_REQUIRED') return error;
-  const missing = error.details.missing_fields;
-  if (!Array.isArray(missing) || !missing.includes('object_story_spec.link_data.link')) return error;
+  if (!form || !(error instanceof MirrorError)) return error;
+  // The missing link is on the top level when it is the refusal's own, and on its entry of `violations` when other rules broke too.
+  const entries: JsonObject[] = [error.details, ...(Array.isArray(error.details.violations) ? error.details.violations : [])];
+  const asksLink = entries.some(
+    d =>
+      (d.code ?? error.code) === 'CREATIVE_INPUT_REQUIRED' &&
+      Array.isArray(d.missing_fields) &&
+      d.missing_fields.includes('object_story_spec.link_data.link'),
+  );
+  if (!asksLink) return error;
   return new MirrorError(
     error.code,
     error.message +

@@ -156,12 +156,15 @@ export function refuseViolations(code: string, found: Violation[]): void {
     ...(v.kind ? {kind: v.kind} : {}),
     ...(v.kind === 'impossible' && v.alternatives ? {alternatives: v.alternatives} : {}),
   });
-  // The envelope's code is the first violation's own: with rules run in the old throw-first order, the code the old code threw first.
   if (!rest.length) throw new MirrorError(first.code ?? code, first.message, {field: first.field, ...carried(first)});
+  // The top level is the first violation: with no impossible rule that is the first in original rule order (what the old throw-first code
+  // threw); with one, the impossible-first sort puts it first, as before. Its code, field, sentence and details (a lone refusal's
+  // `missing_fields`, ids, allowed values) stay at the top level; `violations` is added beside them.
   const mixed = found.some(v => v.code !== undefined),
     aware = found.some(v => v.kind !== undefined),
     all = [first, ...rest];
   throw new MirrorError(first.code ?? code, (impossible.length ? impossibleFirst : '') + first.message, {
+    ...carried(first),
     field: first.field,
     ...(impossible.length ? {impossible_count: impossible.length} : {}),
     violations: all
