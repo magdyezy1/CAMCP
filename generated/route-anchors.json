@@ -18,7 +18,7 @@
     "generated/vendor-routes.json": "5b7c8e8d4ea28837ac4c6d7d30a874c5fcf692e30f0803ea1d4c117eea5374a4",
     "tests/fixtures/meta-activities-sdk-v26.json": "30a8180a5fc3d79f15859d56c611f939afedae7212aa54dbbae829a99a0b5eab",
     "tests/fixtures/meta-sdk-changes-v26.json": "2524545545ff2a93893d314162c349d44111036c4ba0a70975ff1e0b67abb922",
-    "tools/route-anchor-documents.json": "dec0d3e3291af2c5eb78f558275c16cf381b840980e41a04d647b7701ca249fc"
+    "tools/route-anchor-documents.json": "0f7dc0431e57e8d71f7f4021ac8bb17d12ce5716df7c53756264eab50ae20daa"
   },
   "sources": {
     "apple-ads-platform-api-node@f90ac18b616e0ba2bbf2d17d73f54deeb2dd7af1": {
@@ -187,6 +187,10 @@
     "https://business-api.tiktok.com/portal/docs/delete-uploaded-catalog-videos/v1.3": {
       "kind": "documented_url",
       "url": "https://business-api.tiktok.com/portal/docs/delete-uploaded-catalog-videos/v1.3"
+    },
+    "https://business-api.tiktok.com/portal/docs/get-available-attribution-windows-and-event-count-by-different-settings/v1.3": {
+      "kind": "documented_url",
+      "url": "https://business-api.tiktok.com/portal/docs/get-available-attribution-windows-and-event-count-by-different-settings/v1.3"
     },
     "https://business-api.tiktok.com/portal/docs/get-spark-ad-posts/v1.3": {
       "kind": "documented_url",
@@ -579,20 +583,20 @@
     },
     {
       "gateway": "tiktok_native_action",
-      "routes": 561,
-      "executable": 408,
-      "anchored_executable": 25,
+      "routes": 562,
+      "executable": 409,
+      "anchored_executable": 26,
       "read_unanchored": 312,
       "by_anchor_status": {
         "captured_only": 536,
-        "documented_url": 25
+        "documented_url": 26
       },
       "executable_by_anchor_status": {
         "captured_only": 383,
-        "documented_url": 25
+        "documented_url": 26
       },
       "target": {
-        "anchored_executable": 408,
+        "anchored_executable": 409,
         "met": false
       },
       "target_path": "No pinned TikTok artifact yet: pin the official TikTok Business API SDK or record dated documentation pages."
@@ -3046,6 +3050,7 @@
     "tiktok_native_action//tiktok_app_track": {"status":"blocked_write","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0008.json","reason":"captured_catalog_only"}},
     "tiktok_native_action//tiktok_app_update": {"status":"blocked_write","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0000.json","reason":"captured_catalog_only"}},
     "tiktok_native_action//tiktok_asset_bind_quota_get": {"status":"native_read","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0001.json","reason":"captured_catalog_only"}},
+    "tiktok_native_action//tiktok_attribution_window_get": {"status":"native_read","anchor_status":"documented_url","anchor":{"source":"https://business-api.tiktok.com/portal/docs/get-available-attribution-windows-and-event-count-by-different-settings/v1.3","checked_at":"2026-12-04"}},
     "tiktok_native_action//tiktok_audience_insight_info_get": {"status":"native_read","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0000.json","reason":"captured_catalog_only"}},
     "tiktok_native_action//tiktok_audience_insight_overlap_get": {"status":"native_read","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0000.json","reason":"captured_catalog_only"}},
     "tiktok_native_action//tiktok_audience_segment_operate": {"status":"blocked_write","anchor_status":"captured_only","anchor":{"capture":".mirror/RAW/tiktok_native_action/catalog-0001.json","reason":"captured_catalog_only"}},
