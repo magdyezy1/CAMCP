@@ -2,14 +2,12 @@ import type {EnumRule} from './enum-checks.js';
 
 /**
  * TikTok's documented value lists for the classic campaign and ad group writes (r25-enum-checks, 2026-12-04), from API for Business v1.3
- * "Create a campaign" (https://business-api.tiktok.com/portal/docs?id=1739318962329602, captured 2026-09-04 in
- * .mirror/RAW/tiktok_native_action; it names every value below) and the lists AMCP already holds (src/tiktok-report-source.ts objectives,
- * src/tiktok-budgets.ts and src/tiktok-smart-plus-adgroups.ts budget modes). Smart+ routes keep their family's own rules and are not listed.
- * A description the capture cut short (app_promotion_type, campaign_product_source, sales_destination) is advisory: its list may be incomplete.
+ * re-read 2026-12-04 through the doc endpoint https://business-api.tiktok.com/gateway/api/doc/client/node/get/v2/?language=ENGLISH&version=1.3
+ * with content_slug create-a-campaign, create-an-ad-group, update-a-campaign, update-an-ad-group and budget. Smart+ routes keep their family's
+ * own rules and are not listed.
  */
-const classic = ['/v1.3/campaign/create/', '/v1.3/campaign/update/'],
-  budgeted = [...classic, '/v1.3/adgroup/create/', '/v1.3/adgroup/update/'],
-  create = ['/v1.3/campaign/create/'],
+const create = ['/v1.3/campaign/create/'],
+  adgroupCreate = ['/v1.3/adgroup/create/'],
   docs = 'TikTok API for Business v1.3 campaign and ad group create (src/tiktok-enums.ts)';
 const rule = (
   paths: readonly string[],
@@ -19,8 +17,9 @@ const rule = (
 ): EnumRule => ({methods: ['POST'], paths, field, values, authority, source: docs});
 
 export const tiktokEnumRules: readonly EnumRule[] = Object.freeze([
-  // Objectives list: https://business-api.tiktok.com/portal/docs?id=1737585562434561 (the nine AMCP holds, 2026-12-04). If TikTok adds an
-  // objective, a valid create is refused until this row gains it: flip the row to 'advisory' (a warning only) and add the value.
+  // Objectives: no current page enumerates them (create-a-campaign links to https://business-api.tiktok.com/marketing_api/docs?id=1737585562434561;
+  // 2026-12-04 re-read: the nine below are the ones the docs and AMCP name). If TikTok adds an objective, a valid create is refused until this row
+  // gains it: flip the row to 'advisory' (a warning only) and add the value.
   rule(create, 'objective_type', [
     'REACH',
     'RF_REACH',
@@ -32,15 +31,25 @@ export const tiktokEnumRules: readonly EnumRule[] = Object.freeze([
     'WEB_CONVERSIONS',
     'PRODUCT_SALES',
   ]),
-  rule(budgeted, 'budget_mode', [
+  // Campaign create and the Budget page (slug `budget`) agree on the four modes. The ad group create page names only BUDGET_MODE_TOTAL and the
+  // Budget page lists three for an ad group (no INFINITE), but a Reach & Frequency ad group is not covered by either: advisory.
+  // The campaign and ad group update routes take no budget_mode (slugs update-a-campaign, update-an-ad-group), so they are not listed.
+  rule(create, 'budget_mode', [
     'BUDGET_MODE_DAY',
     'BUDGET_MODE_TOTAL',
     'BUDGET_MODE_DYNAMIC_DAILY_BUDGET',
     'BUDGET_MODE_INFINITE',
   ]),
+  rule(
+    adgroupCreate,
+    'budget_mode',
+    ['BUDGET_MODE_DAY', 'BUDGET_MODE_TOTAL', 'BUDGET_MODE_DYNAMIC_DAILY_BUDGET', 'BUDGET_MODE_INFINITE'],
+    'advisory',
+  ),
   rule(create, 'campaign_type', ['REGULAR_CAMPAIGN', 'IOS14_CAMPAIGN']),
   rule(create, 'campaign_app_profile_page_state', ['ON', 'OFF']),
+  rule(create, 'campaign_product_source', ['CATALOG', 'STORE']),
+  rule(create, 'sales_destination', ['TIKTOK_SHOP', 'WEBSITE', 'APP', 'WEB_AND_APP']),
+  // The page lists three, but Smart+ names MINIS too: a route that may take more is advisory.
   rule(create, 'app_promotion_type', ['APP_INSTALL', 'APP_RETARGETING', 'APP_PREREGISTRATION'], 'advisory'),
-  rule(create, 'campaign_product_source', ['CATALOG', 'STORE'], 'advisory'),
-  rule(create, 'sales_destination', ['TIKTOK_SHOP', 'WEBSITE', 'APP'], 'advisory'),
 ]);

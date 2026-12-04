@@ -37,7 +37,7 @@ test('the live case: an invented objective and budget mode are refused together,
 test('one bad field is refused with its own field, value and allowed values', async () => {
   const f = standardCreates(world(), {tenant: 'enum-one'});
   try {
-    const refused = await f.prepare('adgroup', p => ({...p, budget_mode: 'DAILY'}));
+    const refused = await f.prepare('campaign', p => ({...p, budget_mode: 'DAILY'}));
     assertRefused(refused, 'INVALID_ENUM_VALUE', {writes: () => f.sent.length});
     assert.equal(refused.error.details.field, 'budget_mode');
     assert.equal(refused.error.details.value, 'DAILY');
@@ -73,6 +73,9 @@ test('an advisory list warns in the review and refuses nothing', async () => {
     const warnings = prepared.data.request.warnings.join(' ');
     assert.match(warnings, /campaign_product_source "A_FUTURE_SOURCE" is not in the documented values/);
     assert.match(warnings, /the provider decides/);
+    // The ad group's budget mode list is advisory too (its docs name one value on the page and three on the Budget page).
+    const group = await f.prepare('adgroup', p => ({...p, budget_mode: 'BUDGET_MODE_FUTURE'}));
+    assert.notEqual(group.error?.code, 'INVALID_ENUM_VALUE');
   } finally {
     f.close();
   }
