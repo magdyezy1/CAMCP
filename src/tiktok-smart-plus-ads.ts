@@ -1871,7 +1871,7 @@ export function tiktokSmartPlusAdFollowUps(
   if (b.custom_product_page_list === undefined && !appNames && !catalog) return [];
   if (!row || !/^[1-9][0-9]{0,31}$/.test(String(row.campaign_id))) return [];
   // The ad group read's own role (its parent mark) is not the catalog reads' or the campaign's.
-  const {stateRole: _parent, ...base} = read;
+  const base: CompiledRequest = {...read, stateRole: undefined};
   return [
     {
       ...read,
