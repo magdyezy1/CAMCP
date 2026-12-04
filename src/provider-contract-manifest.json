@@ -3,7 +3,7 @@
   "providers": {
     "google": {"contract_version": 29, "reviewed_at": "2026-11-22", "contract_digest": "sha256:5271fd6f141116a5fe70db9af2030a88af86d46a4e8ff856a969b0dc4038d853"},
     "meta": {"contract_version": 24, "reviewed_at": "2026-11-30", "contract_digest": "sha256:4df423f79c3d7c968dcfa81f8c155b285778207de67266984148f22c876bd3eb"},
-    "tiktok": {"contract_version": 50, "reviewed_at": "2026-12-04", "contract_digest": "sha256:14c674f9cda3dedbdec3abfa494c38eae35166a50b32152aff6e37fa51454761"},
+    "tiktok": {"contract_version": 51, "reviewed_at": "2026-12-04", "contract_digest": "sha256:276d703d6277a0f44026588672cfc18a8491347790f6b7e15d5086a68d5344a2"},
     "snapchat": {"contract_version": 18, "reviewed_at": "2026-10-15", "contract_digest": "sha256:eca52dfcbb74662d1e651fed9e012698b6599436ca08f9379876591e35d9a542"},
     "linkedin": {"contract_version": 20, "reviewed_at": "2026-12-01", "contract_digest": "sha256:4791f3df246a05254a65139b558e1be06254d8130346a9b01c552cd6ea3f4941"},
     "x": {"contract_version": 16, "reviewed_at": "2026-09-29", "contract_digest": "sha256:15d3e84f944fbf1bac7468d626292b5042d2bcb2bc580c4e8b78ebf82cc99759"},
