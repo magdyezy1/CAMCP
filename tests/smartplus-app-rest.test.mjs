@@ -219,52 +219,79 @@ test('MINIS ad group: the Mini is never guessed (fails closed on an unverified r
   assert.equal(typed.said, undefined);
 });
 
-const windowStage = valid =>
-  fillStage({
-    '/v1.3/smart_plus/campaign/get/': {
-      list: [{campaign_id: '55', objective_type: 'WEB_CONVERSIONS', campaign_type: 'REGULAR_CAMPAIGN'}],
-    },
-    '/v1.3/tool/attribution_window/': {valid_attribution_windows: valid},
-  });
-const web = extra => ({
-  campaign_id: '55',
-  promotion_type: 'WEBSITE',
-  optimization_goal: 'CONVERT',
-  optimization_event: 'SHOPPING',
-  ...extra,
-});
 const w = (click, view, engaged) => ({
   click_attribution_window: click,
   view_attribution_window: view,
   engaged_view_attribution_window: engaged,
 });
-test('attribution windows: no read precedes the shape check, so a half-typed pair sends no request at all and nothing is filled', async () => {
-  // Lead, 2026-12-04: a click window without a view window is a shape error, refused before any request, read or write.
+// A Growth Max ad group whose shape is whole (minisGroup, below), so that the shape check passes and the window read is the only question.
+const windowStage = (valid, defaults) => {
   const reads = [];
-  const stage = {
-    ...windowStage([w('ONE_DAY', 'OFF', 'ONE_DAY')]),
-    open: () => async read => {
-      reads.push(read.path);
-      return {status: 200, headers: {}, data: {code: 0, message: 'OK', data: {}}};
+  const answers = {
+    '/v1.3/smart_plus/campaign/get/': {
+      list: [{campaign_id: '55', objective_type: 'APP_PROMOTION', app_promotion_type: 'MINIS'}],
+    },
+    '/v1.3/tool/attribution_window/': {valid_attribution_windows: valid, default_attribution_settings: defaults},
+  };
+  const stage = fillStage(answers);
+  return {
+    reads,
+    stage: {
+      ...stage,
+      open: () => async read => {
+        reads.push(read.path.replace(/^\/open_api/, ''));
+        return stage.open()(read);
+      },
     },
   };
+};
+test('attribution windows: (a) a half-typed pair is refused before any request, (b) windows left out are filled from TikTok’s read, (c) a whole pair is untouched', async () => {
+  const defaults = w('SEVEN_DAYS', 'ONE_DAY', 'SEVEN_DAYS');
+  const valid = [w('ONE_DAY', 'OFF', 'ONE_DAY'), defaults];
+  const run = body => {
+    const s = windowStage(valid, defaults),
+      p = createPlan('/v1.3/smart_plus/adgroup/create/', body);
+    return resolveTiktokAttached(p, s.stage).then(said => ({p, said, reads: s.reads}));
+  };
+  // (a) a half-typed pair, or any other shape error: no read at all, the body untouched, and the shape rule then refuses it
   for (const body of [
-    web(),
-    web({click_attribution_window: 'ONE_DAY'}),
-    web({view_attribution_window: 'ONE_DAY'}),
-    web({click_attribution_window: 'ONE_DAY', view_attribution_window: 'ONE_DAY'}),
+    minisGroup({click_attribution_window: 'SEVEN_DAYS'}),
+    minisGroup({view_attribution_window: 'ONE_DAY'}),
+    minisGroup({budget: undefined}),
   ]) {
-    const p = createPlan('/v1.3/smart_plus/adgroup/create/', body);
-    assert.equal(await resolveTiktokAttached(p, stage), undefined);
-    assert.deepEqual(p.body, body);
+    const r = await run(body);
+    assert.deepEqual(r.reads, []);
+    assert.equal(r.said, undefined);
+    assert.deepEqual(r.p.body, body);
   }
-  assert.deepEqual(reads, []);
-  // the shape rule then speaks, with no request
   const half = minisGroup({click_attribution_window: 'SEVEN_DAYS'});
   assert.throws(
     () => assertTiktokSmartPlusAdgroup(groupPlan(half), half),
     e => assertRefused(e, 'INVALID_TIKTOK_SMART_PLUS_ADGROUP') && e.details.field === 'click_attribution_window',
   );
+  // (b) none typed: TikTok's default, which its list must hold, is filled and said
+  const filled = await run(minisGroup({}));
+  assert.deepEqual(
+    [
+      filled.p.body.click_attribution_window,
+      filled.p.body.view_attribution_window,
+      filled.p.body.engaged_view_attribution_window,
+    ],
+    ['SEVEN_DAYS', 'ONE_DAY', 'SEVEN_DAYS'],
+  );
+  assert.match(filled.said.message, /Attribution windows .* found automatically/);
+  assert.ok(filled.reads.includes('/v1.3/tool/attribution_window/'));
+  // a default that its own list does not hold, or a list that is not there, fills nothing
+  const unlisted = windowStage([w('ONE_DAY', 'OFF', 'ONE_DAY')], defaults),
+    p1 = createPlan('/v1.3/smart_plus/adgroup/create/', minisGroup({}));
+  assert.equal(await resolveTiktokAttached(p1, unlisted.stage), undefined);
+  assert.equal(p1.body.click_attribution_window, undefined);
+  // (c) a whole pair is the caller's: untouched, and no read of the list is made
+  const whole = minisGroup({click_attribution_window: 'ONE_DAY', view_attribution_window: 'OFF'});
+  const kept = await run(whole);
+  assert.equal(kept.said, undefined);
+  assert.deepEqual(kept.p.body, whole);
+  assert.deepEqual(kept.reads, []);
 });
 
 test('the attribution-window read is a documented read-only catalog action, wired as supplemental and listed', () => {

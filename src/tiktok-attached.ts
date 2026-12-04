@@ -4,6 +4,8 @@ import {stateReadOf} from './family-kit.js';
 import type {RecipeAttachedInput, ResolveStage} from './provider-adapter.js';
 import type {CompiledRequest, JsonObject} from './types.js';
 import {providerFailure} from './tiktok-catalog-regions.js';
+import {tiktokAttributionWindowPath, tiktokValidWindows} from './tiktok-attribution-window.js';
+import {assertTiktokSmartPlusAdgroup} from './tiktok-smart-plus-adgroups.js';
 import {tiktokPreviewRoute, validateTiktokPreviewRead} from './tiktok-preview-reads.js';
 
 /**
@@ -516,11 +518,87 @@ async function onlyApp(
     );
   return String(apps[0]!.app_id);
 }
-/*
- * Attribution windows are not filled (lead, 2026-12-04): a click window without a view window is a shape error ("set together") and a shape error is refused
- * before any request, so no read may precede it; with nothing typed TikTok's own defaults apply. The read of TikTok's list is the catalog action
- * `tiktok_attribution_window_get` (src/tiktok-attribution-window.ts), for the caller to ask.
+const windowKeys = ['click_attribution_window', 'view_attribution_window', 'engaged_view_attribution_window'];
+/**
+ * The attribution windows of an app, Growth Max or website conversion ad group, left out entirely (r25-smartplus-app-rest; lead, 2026-12-04; slug
+ * get-available-attribution-windows-and-event-count-by-different-settings, read 2026-12-04):
+ * - the shape check comes BEFORE any read: the body is checked as it would be sent, and one the shape rules refuse (a half-typed pair, any other shape error)
+ *   makes no request here, and the shape rule refuses it afterwards;
+ * - a window typed in part or whole is the caller's and is never touched;
+ * - none typed: TikTok's `default_attribution_settings` for these settings, which its `valid_attribution_windows` must list, is what the ad group gets;
+ *   a list that cannot be read, or a default that is not listed, fills nothing.
  */
+async function fillWindows(
+  plan: CompiledRequest,
+  stage: ResolveStage,
+  advertiser: string,
+  b: JsonObject,
+  next: JsonObject,
+  said: string[],
+): Promise<void> {
+  if (windowKeys.some(k => b[k] !== undefined)) return;
+  try {
+    assertTiktokSmartPlusAdgroup({...plan, body: next}, next);
+  } catch {
+    return;
+  }
+  const app = b.promotion_type === 'APP_ANDROID' || b.promotion_type === 'APP_IOS',
+    campaigns = await answer(
+      stage,
+      listRead(plan, advertiser, 'tiktok_smart_plus_campaign_get', '/v1.3/smart_plus/campaign/get/', {
+        filtering: {campaign_ids: [b.campaign_id]},
+        page_size: 100,
+      }),
+    ),
+    campaign =
+      campaigns && obj(campaigns.data) && Array.isArray(campaigns.data.list) ? campaigns.data.list[0] : undefined;
+  if (!obj(campaign)) return;
+  let self: boolean | undefined;
+  if (app) {
+    const row = (await appRows(plan, stage, advertiser)).find(a => String(a.app_id) === String(next.app_id));
+    self = row && typeof row.self_attribution_enabled === 'boolean' ? row.self_attribution_enabled : undefined;
+  }
+  const env = await answer(
+    stage,
+    listRead(plan, advertiser, 'tiktok_attribution_window_get', tiktokAttributionWindowPath, {
+      objective_type: campaign.objective_type,
+      ...(typeof campaign.app_promotion_type === 'string' ? {app_promotion_type: campaign.app_promotion_type} : {}),
+      ...(typeof campaign.campaign_type === 'string' ? {campaign_type: campaign.campaign_type} : {}),
+      promotion_type: b.promotion_type,
+      optimization_goal: b.optimization_goal,
+      ...(given(b.optimization_event) ? {optimization_event: b.optimization_event} : {}),
+      ...(app && given(next.app_id) ? {app_id: next.app_id} : {}),
+      ...(self !== undefined ? {self_attribution_enabled: self} : {}),
+    }),
+  );
+  const d =
+    env && obj(env.data) && obj(env.data.default_attribution_settings)
+      ? env.data.default_attribution_settings
+      : undefined;
+  if (!d || typeof d.click_attribution_window !== 'string' || typeof d.view_attribution_window !== 'string') return;
+  const listed = tiktokValidWindows(env!.data).some(
+    w =>
+      w.click_attribution_window === d.click_attribution_window &&
+      w.view_attribution_window === d.view_attribution_window &&
+      w.engaged_view_attribution_window ===
+        (typeof d.engaged_view_attribution_window === 'string' ? d.engaged_view_attribution_window : undefined),
+  );
+  if (!listed) return;
+  for (const k of windowKeys) if (typeof d[k] === 'string') next[k] = d[k];
+  said.push(
+    foundAutomatically(
+      'Attribution windows ' +
+        windowKeys
+          .filter(k => typeof d[k] === 'string')
+          .map(k => k + ' ' + String(d[k]))
+          .join(', '),
+      {
+        id: String(d.click_attribution_window),
+        proof: tiktokAttributionWindowPath,
+      },
+    ),
+  );
+}
 async function fillApp(
   plan: CompiledRequest,
   stage: ResolveStage,
@@ -590,9 +668,16 @@ async function fillApp(
           400,
         );
       }
+      await fillWindows(plan, stage, advertiser, b, next, said);
       if (!said.length) return undefined;
       complete(plan, advertiser, {body: next});
       return {...found, advertiser_id: advertiser, message: said.join(' ')};
+    }
+    if (b.promotion_type === 'WEBSITE' && ['CONVERT', 'VALUE'].includes(b.optimization_goal)) {
+      await fillWindows(plan, stage, advertiser, b, next, said);
+      if (!said.length) return undefined;
+      complete(plan, advertiser, {body: next});
+      return {advertiser_id: advertiser, message: said.join(' ')};
     }
     if (b.promotion_type !== 'APP_ANDROID' && b.promotion_type !== 'APP_IOS') return undefined;
     // A body whose goal is no app goal is refused by its own shape rules; the app list is not read for it.
@@ -685,6 +770,7 @@ async function fillApp(
         }
       }
     }
+    await fillWindows(plan, stage, advertiser, b, next, said);
   } else return undefined;
   if (!said.length) return undefined;
   complete(plan, advertiser, {body: next});
