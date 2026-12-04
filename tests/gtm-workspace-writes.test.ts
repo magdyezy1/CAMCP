@@ -746,6 +746,30 @@ test('a bulk update keeps a named field and a stale supplied fingerprint, and re
     named.store.close();
   }
 });
+// Review S2-1: an entity the workspace read does not hold (a delete/modify conflict) is never sent partial.
+test('a conflict resolution for an entity the workspace read lacks is refused when it names only notes; a bulk update with one missing entity is refused whole', async () => {
+  const f = fixture('RESOLVE_WORKSPACE_CONFLICT', change('tag', '77', {notes: 'restored'}));
+  try {
+    f.status.mergeConflict = [
+      {entityInWorkspace: {tag: nativeRow('tag', '77', {name: 'Gone', type: 'html'}), changeStatus: 'deleted'}},
+    ];
+    const p = await f.prepare();
+    assert.equal(p.success, false, JSON.stringify(p).slice(0, 300));
+    assert.equal(p.error.code, 'INVALID_GTM_REQUEST');
+    assert.equal(f.writes(), 0);
+  } finally {
+    f.store.close();
+  }
+  const mixed = fixture('BULK_UPDATE_WORKSPACE', {
+    changes: [change('tag', '1', {name: 'Found'}), change('tag', '77', {name: 'Missing'})],
+  });
+  try {
+    assert.equal((await mixed.prepare()).error.code, 'STATE_NOT_FOUND');
+    assert.equal(mixed.writes(), 0);
+  } finally {
+    mixed.store.close();
+  }
+});
 test('a conflict resolution that names only a name is restated whole, with the conflict fingerprint in the query only', async () => {
   const f = fixture('RESOLVE_WORKSPACE_CONFLICT', change('tag', '1', {name: 'Resolved only'}));
   try {

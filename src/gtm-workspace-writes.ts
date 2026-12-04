@@ -477,8 +477,9 @@ const workspaceNotRestated = ['tagManagerUrl', 'uniqueTriggerId'];
  * An entity a bulk update or a conflict resolution replaces is sent whole, so each field its record leaves out is put back at the value of the entity's
  * live read, verbatim (r25-update-shapes-rest; the restate rule of r25-restate-verbatim, as the single-entity PUT does in src/gtm-adapter.ts). A bulk entity
  * also takes the read's own fingerprint, which the provider compares; a conflict resolution takes it as the query parameter below. What the caller named stays
- * as sent, a field the read does not return is never invented, and the complete request is checked after the fill. Pages: workspaces.bulk_update and
- * workspaces.resolve_conflict, https://developers.google.com/tag-platform/tag-manager/api/v2/reference/accounts/containers/workspaces/bulk_update (read 2026-12-04).
+ * as sent, a field the read does not return is never invented, and the complete request is checked after the fill. Pages (URLs from the pinned Discovery
+ * document; the pages were not re-read for this package): https://developers.google.com/tag-platform/tag-manager/api/v2/reference/accounts/containers/workspaces/bulk_update
+ * and https://developers.google.com/tag-platform/tag-manager/api/v2/reference/accounts/containers/workspaces/resolve_conflict.
  */
 function restateWorkspaceChanges(p: CompiledRequest, s: JsonObject): void {
   const action = gtmWorkspaceKind(p);
@@ -487,7 +488,15 @@ function restateWorkspaceChanges(p: CompiledRequest, s: JsonObject): void {
   const whole = (raw: unknown): JsonObject => {
     const c = parseChange(raw),
       current = s.entities[c.kind][c.id];
-    if (!['updated', 'none'].includes(c.status) || !obj(current)) return raw as JsonObject;
+    if (!['updated', 'none'].includes(c.status)) return raw as JsonObject;
+    // An entity the read does not hold (a delete/modify conflict: the workspace deleted it) cannot be completed: a bulk update refuses it, and a resolution is
+    // checked whole below with no fill, as it was before this package, so it is never sent partial.
+    if (!obj(current)) {
+      if (action === 'BULK_UPDATE_WORKSPACE')
+        fail('STATE_NOT_FOUND', 'The change status does not match current workspace membership.');
+      found = true;
+      return raw as JsonObject;
+    }
     found = true;
     const skip = action === 'BULK_UPDATE_WORKSPACE' ? workspaceNotRestated : [...workspaceNotRestated, 'fingerprint'],
       add = Object.entries(current).filter(
@@ -532,6 +541,7 @@ export function validateGtmWorkspacePrerequisites(p: CompiledRequest, states: un
       );
     if (c.row.fingerprint !== undefined && current && c.row.fingerprint !== current.fingerprint)
       fail('STATE_CHANGED', 'The supplied entity fingerprint is stale.');
+    // After the fill this can fire only for a read that cannot complete the entity (a guard, not a normal refusal).
     if (c.status !== 'added' && c.status !== 'deleted' && current)
       for (const key of Object.keys(configuration(current)))
         if (!Object.hasOwn(c.row, key))

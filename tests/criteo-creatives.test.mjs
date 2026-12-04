@@ -341,6 +341,25 @@ test('r25-update-shapes-rest: an update that names only the name is restated who
   }
 });
 
+// Review S3-1 and S3-2: the values are restated as Criteo returned them (a lower-case colour stays lower case), and a field the read lacks is never invented.
+test('an update restates the values as the read returned them, and refuses a creative whose read lacks a required field', async () => {
+  const f = fixture();
+  try {
+    f.creatives.get('3001').templateVariableValues = [
+      ...values().filter(v => v.id !== 'background'),
+      {id: 'background', colorVariableValue: {color: '#aabbcc'}, textVariableValue: null},
+    ];
+    const p = ok(await f.update('3001', {name: 'Autumn'}));
+    const sent = p.data.request.body.templateVariableValues.find(v => v.id === 'background');
+    assert.deepEqual(sent, {id: 'background', colorVariableValue: {color: '#aabbcc'}});
+    f.creatives.get('3001').name = undefined;
+    refused(await f.update('3001', {templateVariableValues: values()}), 'INVALID_CRITEO_CREATIVE', /name/);
+    assert.equal(f.writes(), 0);
+  } finally {
+    f.store.close();
+  }
+});
+
 test('only the tagged template read is allowed outside the account; the ledger lists both writes', () => {
   const plan = {
     gateway,

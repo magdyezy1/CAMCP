@@ -294,6 +294,10 @@ const creativeView = (r: JsonObject): JsonObject => {
     status: a.status ?? null,
     line_items: (Array.isArray(a.associatedLineItemIds) ? a.associatedLineItemIds.map(String) : []).sort(),
     templateVariableValues: valuesView(a.templateVariableValues),
+    // The values as Criteo returned them (only the null padding of the other value keys is dropped): what an update restates, verbatim.
+    rawValues: (Array.isArray(a.templateVariableValues) ? (a.templateVariableValues as unknown[]) : [])
+      .filter(object)
+      .map(v => Object.fromEntries(Object.entries(v).filter(([, x]) => x !== null && x !== undefined))),
   };
 };
 /** The retailer among the account's retailers, its template and, for an update, the creative. */
@@ -323,7 +327,8 @@ export async function readCriteoCreatives(
   const early = s.creative && (!s.retailer || !s.template) ? await creative(s.creative) : undefined;
   const retailerId = s.retailer || (early?.retailerId == null ? '' : String(early.retailerId)),
     templateId = s.template || (early?.templateId == null ? '' : String(early.templateId));
-  const found = envelope(await fetch(retailerSearch(p, retailerId)), 'retailer');
+  // No search for a retailer nothing names (an update of a creative that does not exist): the prerequisites refuse it as not found.
+  const found: JsonObject = retailerId ? envelope(await fetch(retailerSearch(p, retailerId)), 'retailer') : {};
   const row = retailerId
     ? (Array.isArray(found.data) ? (found.data as JsonObject[]) : []).find(
         r => object(r) && String(r.id) === retailerId,
@@ -363,10 +368,11 @@ export function validateCriteoCreativeState(p: CompiledRequest, r: TransportResu
 }
 /**
  * The PUT sends the whole creative (CreativeUpdateModel202207), so each field the update leaves out is put back at the value of the creative's live read
- * (r25-update-shapes-rest; the restate rule of r25-restate-verbatim). Values are the review's view of the read (colours in upper case, chosen options
- * sorted), which the API takes as the same value. A field the read does not hold (a creative with no brand) is never invented, what the caller named stays as
- * sent, and the complete request is then checked with no stand-in. Page: https://developers.criteo.com/retail-media/reference (UPDATE_CREATIVE in the pinned
- * document), whose body has no partial form.
+ * (r25-update-shapes-rest; the restate rule of r25-restate-verbatim). Values are the read's own (`rawValues`: as Criteo returned them, minus the null padding
+ * of the unused value keys). A field the read does not hold (a creative with no brand, or no name) is never invented, what the caller named stays as sent, and
+ * the complete request is then checked with no stand-in, so a value the check does not know is refused. Source: UPDATE_CREATIVE in the pinned
+ * `.mirror/VENDOR/criteo-retail-2026-07.json` (CreativeUpdateModel202207, whole body, no partial form); https://developers.criteo.com/retail-media/reference
+ * was not re-read for this package.
  */
 function restateCriteoCreative(p: CompiledRequest, s: JsonObject): void {
   const c = s.creative;
@@ -378,7 +384,7 @@ function restateCriteoCreative(p: CompiledRequest, s: JsonObject): void {
       retailerId: c.retailerId,
       templateId: c.templateId,
       brandId: c.brandId,
-      templateVariableValues: c.templateVariableValues,
+      templateVariableValues: c.rawValues,
     }).filter(([k, v]) => v != null && b[k] === undefined);
   p.body = {...Object.fromEntries(add), ...b};
   p.readRestated = true;
