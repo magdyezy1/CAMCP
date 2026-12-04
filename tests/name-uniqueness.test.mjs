@@ -8,7 +8,7 @@ import {MirrorError} from '../dist/src/errors.js';
 import {readNames, suggestName, nameCheckOf, nameRefusal} from '../dist/src/name-uniqueness.js';
 import {googleNameLookup} from '../dist/src/google-name-lookup.js';
 import {microsoftNameLookup} from '../dist/src/microsoft-name-lookup.js';
-import {tiktokNameLookup} from '../dist/src/tiktok-name-lookup.js';
+import {tiktokNameLookup, tiktokRenameRefuses} from '../dist/src/tiktok-name-lookup.js';
 import {advertiserWorld, answer} from './helpers/tiktok-advertiser-noise.mjs';
 import {standardCreates} from './helpers/tiktok-standard-creates.mjs';
 import {assertRefused} from './helpers/assert-refused.mjs';
@@ -231,7 +231,7 @@ test('Microsoft: a campaign rename is never its own holder, and a list of a thou
   assert.equal(microsoftNameLookup(microsoftPlan('UpdateCampaigns', {Campaigns: [{Id: '1', Status: 'Paused'}]})), undefined);
 });
 
-test('Microsoft: an ad group clashes only with an active ad group of its own campaign', () => {
+test('Microsoft: an ad group clashes with a same-named ad group of its own campaign in any status (the page’s "active" is not defined)', () => {
   const lookup = microsoftNameLookup(
     microsoftPlan('AddAdGroups', {CampaignId: '77', AdGroups: [{Name: 'Core', Status: 'Paused'}]}),
   );
@@ -249,7 +249,10 @@ test('Microsoft: an ad group clashes only with an active ad group of its own cam
   ]);
   assert.deepEqual(
     holders.map(h => [h.kind, h.id, h.status]),
-    [['ad group', '5', 'Active']],
+    [
+      ['ad group', '5', 'Active'],
+      ['ad group', '6', 'Paused'],
+    ],
   );
   assert.equal(
     microsoftNameLookup(microsoftPlan('UpdateAdGroups', {CampaignId: '77', AdGroups: [{Id: '5', Name: 'Core'}]})).held([
@@ -395,6 +398,39 @@ test('TikTok: the lookup reads the campaign list by the name, for a classic and 
     assert.equal(lookup.reads[0].path, '/v1.3/campaign/get/');
     assert.deepEqual(lookup.reads[0].query.filtering, {campaign_name: 'Spring'});
   }
-  for (const path of ['/v1.3/campaign/update/', '/v1.3/adgroup/create/', '/v1.3/ad/create/'])
+  for (const path of ['/v1.3/adgroup/create/', '/v1.3/ad/create/'])
     assert.equal(tiktokNameLookup(plan(path, {campaign_name: 'Spring', adgroup_name: 'Spring'}), read), undefined, path);
+  // A rename is read too, but advisory (the one switch is tiktokRenameRefuses), and a status-only update claims no name.
+  const rename = tiktokNameLookup(plan('/v1.3/campaign/update/', {campaign_id: '5', campaign_name: 'Spring'}), read);
+  assert.equal(rename.advisory, true);
+  assert.equal(tiktokRenameRefuses, false);
+  assert.equal(tiktokNameLookup(plan('/v1.3/campaign/update/', {campaign_id: '5'}), read), undefined);
+  assert.equal(tiktokNameLookup(plan('/v1.3/campaign/create/', {campaign_name: 'Spring'}), read).advisory, undefined);
+});
+
+test('TikTok: a rename to a held name is a warning in the review, never a refusal, and never a changed state at execute; the renamed campaign is no holder of its own name', async () => {
+  const names = nameWorld({rows: [campaignRowOf('300', 'Renamed'), campaignRowOf('555', 'Renamed')]}),
+    f = standardCreates(world(), {tenant: 'name-rename', get: names.get});
+  try {
+    const review = (
+      await f.write({
+        action: 'prepare',
+        arguments: {
+          action: 'tiktok_campaign_update',
+          account_id: f.world.id,
+          payload: {advertiser_id: f.world.id, campaign_id: '300', campaign_name: 'Renamed'},
+        },
+      })
+    ).data;
+    assert.equal(review.name_check.status, 'warning');
+    assert.deepEqual(
+      review.name_check.existing.map(e => e.id),
+      ['555'],
+    );
+    assert.ok(review.execute_requirements.reasons.some(r => r.effect === 'name_may_clash'));
+    assert.equal((await f.execute(review)).success, true);
+    assert.equal(f.sent.length, 1);
+  } finally {
+    f.close();
+  }
 });

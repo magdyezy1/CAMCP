@@ -11,10 +11,10 @@ import {object} from './write-common.js';
  *   128 characters. The service performs a case-insensitive comparison when it compares the name to existing campaign names."
  * - adgroup, element Name: "The name must be unique among all active ad groups within the campaign. The name can contain a maximum of 256
  *   characters."
- * The documentation names no comparison for ad groups, so an ad group name is compared as a campaign's is (trimmed, case-insensitively): a name that
- * differs only in case is then refused by AMCP where Microsoft might accept it, and the person is told the existing ad group's ID and status.
- * A campaign holds its name while it is Active, Paused, BudgetPaused or BudgetAndManualPaused; an ad group while it is Active (the page says
- * "active", so a paused one is left to Microsoft). Microsoft does not page these lists: a list of a thousand or more is cut and not whole.
+ * The campaign page cites case-insensitivity; the ad group page does not, and says "active" without defining it. Lead's rule (2026-12-04): where a
+ * line cannot be cited, compare case-insensitively and count every status. So an ad group name is compared as a campaign's is (trimmed,
+ * case-insensitively) and an ad group holds its name in any status the list returns; a campaign holds its name while it is Active, Paused,
+ * BudgetPaused or BudgetAndManualPaused (the page's "active or paused"). Microsoft does not page these lists: a list of a thousand or more is cut and not whole.
  * The read is GetCampaignsByAccountId (every campaign type) or GetAdGroupsByCampaignId. Checked: AddCampaigns, UpdateCampaigns (a Name set),
  * AddAdGroups and UpdateAdGroups (a Name set); the campaign or ad group a rename targets is never its own holder.
  */
@@ -64,7 +64,7 @@ export function microsoftNameLookup(plan: CompiledRequest): NameLookup | undefin
       for (const claim of claims)
         for (const row of list) {
           if (!same(row.Name, claim.name) || String(row.Id) === claim.self) continue;
-          if (campaigns ? !heldCampaign.has(String(row.Status)) : row.Status !== 'Active') continue;
+          if (campaigns && !heldCampaign.has(String(row.Status))) continue;
           holders.push({
             kind: campaigns ? 'campaign' : 'ad group',
             name: claim.name,

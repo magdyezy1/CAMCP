@@ -121,7 +121,14 @@ import {storedAccountOf} from './account-metadata.js';
 // named the provider before; the review imports no provider module.
 import {providerHooks} from './provider-hooks.js';
 import {providerById} from './provider-adapters.js';
-import {nameCheckOf, nameRefusal, nameTakenDetails, nameUnknownReason, readNames} from './name-uniqueness.js';
+import {
+  nameCheckOf,
+  nameRefusal,
+  nameTakenDetails,
+  nameUnknownReason,
+  nameWarningReason,
+  readNames,
+} from './name-uniqueness.js';
 import {attachedCandidates, type AttachedFor} from './attached-candidates.js';
 import type {WriteReviewHooks} from './provider-adapter.js';
 
@@ -1080,7 +1087,7 @@ export class WriteReviewService {
         ? notSent(e, String(review.id))
         : this.ownershipRefused(actor, review, e);
     }
-    if (!names?.holders.length) return;
+    if (!names?.holders.length || names.advisory) return;
     fail(
       'STATE_CHANGED',
       'A name this review claims was taken after it was prepared (the details name the object that holds it). Prepare and review a fresh request with another name.',
@@ -1660,7 +1667,7 @@ export class WriteReviewService {
     const existing = await this.freezeExisting(actor, plan, c.id);
     // A name the provider keeps unique and an object already holds is refused here, before anything is stored or sent (r25-name-uniqueness).
     const claimed = await this.claimedNames(actor, plan, c.id);
-    if (claimed?.holders.length) throw nameRefusal(claimed.holders);
+    if (claimed?.holders.length && !claimed.advisory) throw nameRefusal(claimed.holders);
     const nameCheck = claimed ? nameCheckOf(claimed) : undefined;
     const fingerprint = sha256(
         stable({tenant: actor.tenantId, user: actor.userId, connection: c.id, plan, ...override}),
@@ -1731,6 +1738,8 @@ export class WriteReviewService {
     // A claimed name that could not be checked is said so, and asks for no flag: the provider decides (r25-name-uniqueness).
     if (nameCheck?.status === 'unknown')
       requirements.reasons = [...requirements.reasons, {effect: 'name_not_checked', reason: nameUnknownReason(nameCheck)}];
+    if (nameCheck?.status === 'warning')
+      requirements.reasons = [...requirements.reasons, {effect: 'name_may_clash', reason: nameWarningReason(nameCheck)}];
     // R2.5 M3, L2-12 (the lead's decision on Q2, 2026-11-17): the provider's validate-only check also runs when the call says nothing
     // about it, the deployment's policy turns the default on and the provider declares it (Google Ads), and not when the call sends
     // `provider_check: false`. This module names no provider: the declaration is the provider's (`validation.byDefault`).

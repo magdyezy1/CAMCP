@@ -18,21 +18,29 @@ import type {CompiledRequest, JsonObject} from './types.js';
 /** The most batches of reads one check makes: the first, and a page after it for each list that says more follows. */
 export const nameCheckBatches = 5;
 export interface NameCheck {
-  status: 'free' | 'unknown';
+  status: 'free' | 'unknown' | 'warning';
   checked_at: number;
   /** Why the check is unknown: the list was not whole, or the read failed (with its error code). */
   reason?: string;
+  /** For a warning: the objects that hold the name, which the provider's documentation does not say it refuses. */
+  existing?: JsonObject[];
 }
 /** What the reads came to: the holders found, and a reason the answer is not whole. */
 export interface NameReading {
   holders: NameHolder[];
   /** Undefined when every list was read whole. */
   incomplete?: string;
+  /** The lookup is advisory: its holders warn and never refuse. */
+  advisory?: boolean;
 }
 type Read = (request: CompiledRequest) => Promise<TransportResult>;
 
 /** Runs the lookup's reads (bounded) through `read`, the review's guarded reader. */
 export async function readNames(lookup: NameLookup, read: Read): Promise<NameReading> {
+  const reading = await readNamesOf(lookup, read);
+  return lookup.advisory ? {...reading, advisory: true} : reading;
+}
+async function readNamesOf(lookup: NameLookup, read: Read): Promise<NameReading> {
   const responses: TransportResult[] = [];
   let incomplete: string | undefined,
     batch = lookup.reads;
@@ -68,6 +76,8 @@ const holderView = (h: NameHolder): JsonObject => ({kind: h.kind, id: shown(h.id
 
 /** The check's answer, as stored with the review and shown by it. */
 export function nameCheckOf(reading: NameReading, now = Date.now()): NameCheck {
+  if (reading.advisory && reading.holders.length)
+    return {status: 'warning', checked_at: now, existing: reading.holders.slice(0, 5).map(holderView)};
   return reading.incomplete === undefined
     ? {status: 'free', checked_at: now}
     : {status: 'unknown', checked_at: now, reason: reading.incomplete};
@@ -77,6 +87,12 @@ export const nameUnknownReason = (check: NameCheck) =>
   'The claimed name could not be checked against what already exists (' +
   check.reason +
   '), so the provider decides: if the name is already taken it refuses the write, which is then reported as it is. Nothing was refused on this.';
+
+/** The sentence of a warning: the name is held, and the provider's documentation does not say it refuses that. */
+export const nameWarningReason = (check: NameCheck) =>
+  'An existing object already holds the name this write sets (' +
+  JSON.stringify(check.existing) +
+  '). The provider’s documentation does not say it refuses a duplicate here, so AMCP warns and does not refuse: the provider decides.';
 
 /** The refusal of a prepare whose claimed name is already held: nothing is stored and nothing is sent. */
 export function nameRefusal(holders: NameHolder[]): MirrorError {

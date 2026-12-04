@@ -2188,6 +2188,11 @@ export interface NameHolder {
 }
 /** The lookup of a write's claimed names (`WriteReviewHooks.nameLookup`). Reads only; nothing is sent. */
 export interface NameLookup {
+  /**
+   * True where the provider's documentation does not say the name must be unique (a rename whose page is silent): a holder found is then a warning
+   * in the review (`name_check.status` warning, a reason that asks for no flag), never a refusal, and execute does not call it a changed state.
+   */
+  advisory?: boolean;
   /** The first reads; every one is read-only and read through the review's own guarded reader. */
   reads: CompiledRequest[];
   /** The reads that follow the responses so far (the next page of a list that names one); none once every list is whole. */
