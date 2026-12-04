@@ -675,9 +675,13 @@ test('concurrency and lost responses keep one durable mutation claim', async () 
   }
 });
 test('replacements preserve explicit fields and verify clearing even when the provider omits empty arrays', async () => {
+  // r25-update-shapes-rest: a field the record leaves out is no longer refused; the review restates it from the live read (tests below), so the sparse
+  // record prepares whole and what it did not name keeps its value. Clearing a field still takes an explicit empty value (the loop below).
   const missing = fixture('BULK_UPDATE_WORKSPACE', {changes: [change('tag', '1', {name: 'Sparse', type: 'html'})]});
   try {
-    assert.equal((await missing.prepare()).error.code, 'INCOMPLETE_GTM_REPLACEMENT');
+    const p = await missing.prepare();
+    assert.equal(p.success, true, JSON.stringify(p));
+    assert.deepEqual(p.data.request.body.changes[0].tag.parameter, missing.rows.tag![0]!.parameter);
     assert.equal(missing.writes(), 0);
   } finally {
     missing.store.close();
@@ -695,6 +699,90 @@ test('replacements preserve explicit fields and verify clearing even when the pr
     } finally {
       f.store.close();
     }
+  }
+});
+// r25-update-shapes-rest item 1: an updated or resolved entity that names only what it changes is restated whole from the workspace's live read.
+test('a bulk update that names only a name is restated whole with the read fingerprint, shown, executed whole and verified', async () => {
+  const f = fixture('BULK_UPDATE_WORKSPACE', {changes: [change('tag', '1', {name: 'Renamed only'})]});
+  try {
+    const p = await f.prepare();
+    assert.equal(p.success, true, JSON.stringify(p));
+    const sent = p.data.request.body.changes[0].tag;
+    assert.equal(sent.name, 'Renamed only');
+    assert.equal(sent.type, 'html');
+    assert.deepEqual(sent.parameter, f.rows.tag![0]!.parameter);
+    assert.equal(sent.fingerprint, 'entity-1');
+    assert.match(JSON.stringify(p.data), /"entity":"tag\/1".*restated_unchanged/);
+    const e = await f.execute(p);
+    assert.equal(e.success, true, JSON.stringify(e));
+    const wrote = f.calls.find(c => c.method === 'POST')!.payload.changes[0].tag;
+    assert.deepEqual(wrote.parameter, [{type: 'template', key: 'html', value: '<b>reviewed</b>'}]);
+    assert.equal((await f.verify(p)).data.status, 'verified');
+  } finally {
+    f.store.close();
+  }
+});
+test('a bulk update keeps a named field and a stale supplied fingerprint, and refuses an entity the read does not hold', async () => {
+  const stale = fixture('BULK_UPDATE_WORKSPACE', {
+    changes: [change('tag', '1', {name: 'X', fingerprint: 'old-entity'})],
+  });
+  try {
+    assert.equal((await stale.prepare()).error.code, 'STATE_CHANGED');
+    assert.equal(stale.writes(), 0);
+  } finally {
+    stale.store.close();
+  }
+  const absent = fixture('BULK_UPDATE_WORKSPACE', {changes: [change('tag', '77', {name: 'X'})]});
+  try {
+    assert.equal((await absent.prepare()).error.code, 'STATE_NOT_FOUND');
+  } finally {
+    absent.store.close();
+  }
+  const named = fixture('BULK_UPDATE_WORKSPACE', {changes: [change('tag', '1', {name: 'Y', parameter: []})]});
+  try {
+    const p = await named.prepare();
+    assert.deepEqual(p.data.request.body.changes[0].tag.parameter, []);
+  } finally {
+    named.store.close();
+  }
+});
+// Review S2-1: an entity the workspace read does not hold (a delete/modify conflict) is never sent partial.
+test('a conflict resolution for an entity the workspace read lacks is refused when it names only notes; a bulk update with one missing entity is refused whole', async () => {
+  const f = fixture('RESOLVE_WORKSPACE_CONFLICT', change('tag', '77', {notes: 'restored'}));
+  try {
+    f.status.mergeConflict = [
+      {entityInWorkspace: {tag: nativeRow('tag', '77', {name: 'Gone', type: 'html'}), changeStatus: 'deleted'}},
+    ];
+    const p = await f.prepare();
+    assert.equal(p.success, false, JSON.stringify(p).slice(0, 300));
+    assert.equal(p.error.code, 'INVALID_GTM_REQUEST');
+    assert.equal(f.writes(), 0);
+  } finally {
+    f.store.close();
+  }
+  const mixed = fixture('BULK_UPDATE_WORKSPACE', {
+    changes: [change('tag', '1', {name: 'Found'}), change('tag', '77', {name: 'Missing'})],
+  });
+  try {
+    assert.equal((await mixed.prepare()).error.code, 'STATE_NOT_FOUND');
+    assert.equal(mixed.writes(), 0);
+  } finally {
+    mixed.store.close();
+  }
+});
+test('a conflict resolution that names only a name is restated whole, with the conflict fingerprint in the query only', async () => {
+  const f = fixture('RESOLVE_WORKSPACE_CONFLICT', change('tag', '1', {name: 'Resolved only'}));
+  try {
+    const p = await f.prepare();
+    assert.equal(p.success, true, JSON.stringify(p));
+    const sent = p.data.request.body.tag;
+    assert.equal(sent.type, 'html');
+    assert.deepEqual(sent.parameter, f.rows.tag![0]!.parameter);
+    assert.equal(sent.fingerprint, undefined);
+    assert.equal(p.data.request.query.fingerprint, 'entity-1');
+    assert.equal((await f.execute(p)).success, true);
+  } finally {
+    f.store.close();
   }
 });
 test('trigger membership is unordered while parameter sequences retain order in the frozen state', async () => {

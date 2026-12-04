@@ -105,18 +105,12 @@ function view(t: JsonObject): JsonObject {
       : t.overlay_specs;
   return out;
 }
-const media = (p: CompiledRequest) =>
-  [
-    ...new Set(
-      rows(p).flatMap(t =>
-        Array.isArray(t.overlay_specs)
-          ? (t.overlay_specs as JsonObject[])
-              .filter(o => object(o) && o.media_id !== undefined)
-              .map(o => String(o.media_id))
-          : [],
-      ),
-    ),
-  ].sort();
+/** The overlay media one record names. */
+const mediaOf = (t: JsonObject): string[] =>
+  Array.isArray(t.overlay_specs)
+    ? (t.overlay_specs as JsonObject[]).filter(o => object(o) && o.media_id !== undefined).map(o => String(o.media_id))
+    : [];
+const media = (p: CompiledRequest) => [...new Set(rows(p).flatMap(mediaOf))].sort();
 function overlay(o: unknown, at: string): void {
   if (
     !object(o) ||
@@ -367,20 +361,13 @@ export function snapTemplatePrerequisites(p: CompiledRequest, states: unknown[])
   const templates = s.templates as JsonObject,
     present = Object.values(templates).filter((t): t is JsonObject => object(t) && t.present === true);
   // An overlay image the template already holds is restated, not chosen (the review S2-A): prepare judged the caller's own overlays before the fill, and
-  // execute sees the filled request, so both skip the images each updated template holds now (they are the template's own, and unchanged by this write).
-  const held = new Set(
-    kind === 'update'
-      ? rows(p).flatMap(t => {
-          const current = templates['t' + t.id];
-          return object(current) && Array.isArray(current.overlay_specs)
-            ? (current.overlay_specs as unknown[]).flatMap(o =>
-                object(o) && o.media_id !== undefined ? [String(o.media_id)] : [],
-              )
-            : [];
-        })
-      : [],
-  );
-  for (const id of media(p).filter(m => !held.has(m))) {
+  // execute sees the filled request, so both skip, for each record, the images that record's own template holds now (r25-update-shapes-rest: per template,
+  // never pooled: an overlay a record adds that only another template holds is judged like any other).
+  const held = (t: JsonObject): Set<string> => {
+    const current = kind === 'update' ? templates['t' + t.id] : undefined;
+    return new Set(object(current) && Array.isArray(current.overlay_specs) ? mediaOf(current) : []);
+  };
+  for (const id of [...new Set(rows(p).flatMap(t => mediaOf(t).filter(m => !held(t).has(m))))].sort()) {
     const m = object(s.media) ? (s.media as JsonObject)['m' + id] : undefined;
     if (!object(m) || m.present !== true)
       fail('STATE_NOT_FOUND', 'Media ' + id + ' is not media of the selected ad account.', {media_id: id});

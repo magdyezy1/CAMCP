@@ -2,6 +2,7 @@ import type {CompiledRequest, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {defineFamily, fail, stateReadOf} from './family-kit.js';
+import {impossibleRule, violationSet} from './violation-set.js';
 
 /**
  * TikTok custom audience edits, per API for Business v1.3 "Update an audience", "Delete audiences", "Apply audiences to
@@ -62,64 +63,114 @@ function unique(v: unknown, field: string, label: string): void {
 export function assertTiktokAudienceEdit(p: CompiledRequest): void {
   const route = tiktokAudienceEditKind(p);
   if (!route) return;
-  if (Object.keys(p.query).length) invalid('Audience edits take no query parameters.');
+  // Every independent rule of the edit is judged and the edit is refused once with all of them (r25-violations-sweep).
+  const set = violationSet('INVALID_TIKTOK_AUDIENCE_EDIT');
   const b = p.body;
-  if (!obj(b)) invalid('Send the request as a JSON object.');
-  if (String(b.advertiser_id) !== p.accountId)
+  // The account decides first and alone (another code, 403), before any other rule is judged.
+  if (obj(b) && String(b.advertiser_id) !== p.accountId)
     fail('ACCOUNT_SCOPE_MISMATCH', 'advertiser_id must be the selected advertiser.', {}, 403);
+  set.rule('query', () => {
+    if (Object.keys(p.query).length) invalid('Audience edits take no query parameters.');
+  });
+  if (!obj(b)) {
+    set.rule('request', () => invalid('Send the request as a JSON object.'));
+    return set.done();
+  }
   if (route === 'update') {
-    if (b.file_paths !== undefined || b.action !== undefined)
-      invalid('Customer file changes (file_paths, action) upload customer data and are not available here.');
+    set.rule('file_paths', () => {
+      if (b.file_paths !== undefined || b.action !== undefined)
+        impossibleRule(
+          'INVALID_TIKTOK_AUDIENCE_EDIT',
+          b.file_paths !== undefined ? 'file_paths' : 'action',
+          'Customer file changes (file_paths, action) upload customer data and are not available here.',
+          [
+            {
+              kind: 'not_qualified',
+              text: 'AMCP does not upload customer files to an audience; no route of AMCP changes an audience by file.',
+            },
+          ],
+        );
+    });
+    set.rule('body', () => {
+      const extra = Object.keys(b).filter(
+        k =>
+          ![
+            'advertiser_id',
+            'custom_audience_id',
+            'custom_audience_name',
+            'audience_sub_type',
+            'file_paths',
+            'action',
+          ].includes(k),
+      );
+      if (extra.length)
+        invalid(
+          'An audience update takes custom_audience_id and custom_audience_name or audience_sub_type, not ' +
+            extra.join(', ') +
+            '.',
+        );
+    });
+    set.rule('custom_audience_id', () => {
+      if (!numeric(b.custom_audience_id)) invalid('custom_audience_id names the audience as a numeric string.');
+    });
+    set.rule('custom_audience_name', () => {
+      if ((b.custom_audience_name === undefined) === (b.audience_sub_type === undefined))
+        invalid(
+          'Send either custom_audience_name or audience_sub_type; TikTok ignores other fields when the sub type changes.',
+        );
+    });
+    set.rule('audience_sub_type', () => {
+      if (b.audience_sub_type !== undefined && b.audience_sub_type !== 'REACH_FREQUENCY')
+        invalid('audience_sub_type can only become REACH_FREQUENCY.');
+    });
+    set.rule('custom_audience_name', () => {
+      const n = b.custom_audience_name;
+      if (
+        n !== undefined &&
+        (typeof n !== 'string' ||
+          !n.trim() ||
+          n !== n.trim() ||
+          [...n].length > nameMax ||
+          /[\u0000-\u001f\u007f]/.test(n))
+      )
+        invalid('custom_audience_name has 1–' + nameMax + ' characters, without leading or trailing spaces.');
+    });
+    return set.done();
+  }
+  if (route === 'delete') {
+    set.rule('body', () => {
+      const extra = Object.keys(b).filter(k => !['advertiser_id', 'custom_audience_ids'].includes(k));
+      if (extra.length) invalid('A deletion takes custom_audience_ids, not ' + extra.join(', ') + '.');
+    });
+    set.rule('custom_audience_ids', () => unique(b.custom_audience_ids, 'custom_audience_ids', 'audience'));
+    return set.done();
+  }
+  set.rule('body', () => {
     const extra = Object.keys(b).filter(
-      k => !['advertiser_id', 'custom_audience_id', 'custom_audience_name', 'audience_sub_type'].includes(k),
+      k => !['advertiser_id', 'custom_audience_id', 'adgroup_ids', 'action_mode', 'usage_mode'].includes(k),
     );
     if (extra.length)
       invalid(
-        'An audience update takes custom_audience_id and custom_audience_name or audience_sub_type, not ' +
+        'Applying an audience takes custom_audience_id, adgroup_ids, action_mode and usage_mode, not ' +
           extra.join(', ') +
           '.',
       );
-    if (!numeric(b.custom_audience_id)) invalid('custom_audience_id names the audience as a numeric string.');
-    if ((b.custom_audience_name === undefined) === (b.audience_sub_type === undefined))
-      invalid(
-        'Send either custom_audience_name or audience_sub_type; TikTok ignores other fields when the sub type changes.',
-      );
-    if (b.audience_sub_type !== undefined && b.audience_sub_type !== 'REACH_FREQUENCY')
-      invalid('audience_sub_type can only become REACH_FREQUENCY.');
-    const n = b.custom_audience_name;
-    if (
-      n !== undefined &&
-      (typeof n !== 'string' ||
-        !n.trim() ||
-        n !== n.trim() ||
-        [...n].length > nameMax ||
-        /[\u0000-\u001f\u007f]/.test(n))
-    )
-      invalid('custom_audience_name has 1–' + nameMax + ' characters, without leading or trailing spaces.');
-    return;
-  }
-  if (route === 'delete') {
-    const extra = Object.keys(b).filter(k => !['advertiser_id', 'custom_audience_ids'].includes(k));
-    if (extra.length) invalid('A deletion takes custom_audience_ids, not ' + extra.join(', ') + '.');
-    unique(b.custom_audience_ids, 'custom_audience_ids', 'audience');
-    return;
-  }
-  const extra = Object.keys(b).filter(
-    k => !['advertiser_id', 'custom_audience_id', 'adgroup_ids', 'action_mode', 'usage_mode'].includes(k),
-  );
-  if (extra.length)
-    invalid(
-      'Applying an audience takes custom_audience_id, adgroup_ids, action_mode and usage_mode, not ' +
-        extra.join(', ') +
-        '.',
-    );
-  if (!numeric(b.custom_audience_id)) invalid('custom_audience_id names one audience as a numeric string.');
-  unique(b.adgroup_ids, 'adgroup_ids', 'ad group');
-  if (b.action_mode !== 'Apply' && b.action_mode !== 'Disconnect') invalid('action_mode is Apply or Disconnect.');
-  if (b.action_mode === 'Apply' && b.usage_mode !== 'Include' && b.usage_mode !== 'Exclude')
-    invalid('Applying an audience needs usage_mode Include or Exclude.');
-  if (b.action_mode === 'Disconnect' && b.usage_mode !== undefined)
-    invalid('Disconnecting an audience takes no usage_mode.');
+  });
+  set.rule('custom_audience_id', () => {
+    if (!numeric(b.custom_audience_id)) invalid('custom_audience_id names one audience as a numeric string.');
+  });
+  set.rule('adgroup_ids', () => unique(b.adgroup_ids, 'adgroup_ids', 'ad group'));
+  const moded = set.rule('action_mode', () => {
+    if (b.action_mode !== 'Apply' && b.action_mode !== 'Disconnect') invalid('action_mode is Apply or Disconnect.');
+  });
+  if (moded)
+    set.rule('usage_mode', () => {
+      if (b.action_mode === 'Apply' && b.usage_mode !== 'Include' && b.usage_mode !== 'Exclude')
+        invalid('Applying an audience needs usage_mode Include or Exclude.');
+      if (b.action_mode === 'Disconnect' && b.usage_mode !== undefined)
+        invalid('Disconnecting an audience takes no usage_mode.');
+    });
+  set.done();
 }
 const read = (p: CompiledRequest, action: string, path: string, query: JsonObject, state?: State): Read =>
   stateReadOf<Read>(p, action, path, {advertiser_id: p.accountId, ...query}, {tiktokAudienceEditState: state});
