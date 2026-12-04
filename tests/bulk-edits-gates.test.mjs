@@ -152,7 +152,11 @@ test('a part that fails stops the group: part 1 applied and never sent again, pa
     assert.equal(r.success, true, JSON.stringify(r.error ?? r.data).slice(0, 800));
     assert.equal(r.data.parts.length, 3);
     const stopped = await f.execute(r.data.review_id, {spend_change_confirmed: true});
-    assert.equal(stopped.success, false);
+    assert.equal(
+      stopped.error.code,
+      'WRITE_OUTCOME_UNCERTAIN',
+      'the part that was sent and not confirmed is never sent again',
+    );
     assert.equal(f.writes.length, 2, 'part 1 applied, part 2 attempted, part 3 never sent');
     const d = stopped.error.details,
       named = [...(d.parts ?? []).map(p => p.review_id), d.failed_part, ...(d.not_sent ?? [])];
@@ -164,7 +168,7 @@ test('a part that fails stops the group: part 1 applied and never sent again, pa
     assert.equal(d.parts[0].review_id, r.data.parts[0].review_id);
     // Executing the stopped group again re-sends nothing: part 1 holds its claim.
     const again = await f.execute(r.data.review_id, {spend_change_confirmed: true});
-    assert.equal(again.success, false);
+    assert.equal(again.error.code, 'WRITE_OUTCOME_UNCERTAIN');
     assert.equal(f.writes.length, 2, 'nothing more was sent');
     assert.equal(f.campaigns.get('3000').operation_status, 'ENABLE', 'part 1 stays applied');
     assert.equal(f.campaigns.get('3040').operation_status, 'DISABLE', 'part 3 was never sent');
