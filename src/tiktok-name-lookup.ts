@@ -10,11 +10,12 @@ import {object} from './write-common.js';
  * The documentation, read 2026-12-04 as JSON through the gateway's doc endpoint (content_slug in parentheses):
  * - "Create a Manual Campaign" (create-a-campaign) and "Create an Upgraded Smart+ Campaign" (create-an-upgraded-smart-campaign): `request_id` is
  *   "Request ID with which you can create campaigns with duplicate names", so without a different request_id a duplicate campaign name is
- *   refused. AMCP sends no request_id of its own (tests/tiktok-request-id.test.mjs), so the refusal is TikTok's default for every AMCP create.
+ *   refused. AMCP mints no request_id of its own on a classic create (tests/tiktok-request-id.test.mjs), so that create is refused (the live case);
+ *   a create that carries one (every Smart+ create sends the caller's, a classic one may) is a warning (`tiktokKeyedCreateRefuses`).
  * - "Get campaigns" (get-campaigns): `campaign_name` filter is "Filter by campaign name. Fuzzy match is supported.", and deleted data are "by
  *   default not queried". So the read below lists the fuzzy matches of a name that are not deleted and compares the exact name here.
- * - Not applicable: ad group and ad creates (create-an-ad-group, create-ads: no sentence on duplicate or unique names, and no request_id on the
- *   ad group page), so neither is checked.
+ * - Not applicable: ad group and ad creates (create-an-ad-group and create-ads carry no sentence on unique names; the Smart+ ad group page carries
+ *   a request_id "with which you can create ad groups with duplicate names", required, which AMCP always sends), so neither is checked.
  * - A campaign rename (classic and Smart+ update; update-a-campaign says nothing on duplicate or unique names) is read the same way but is advisory:
  *   a warning, never a refusal (`tiktokRenameRefuses`).
  *

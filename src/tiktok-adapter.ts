@@ -896,8 +896,9 @@ export const tiktokHooks: ProviderHooks = Object.freeze({
     // An uncertain standard or Upgraded Smart+ create's reconciliation (src/write-reconciliation.ts): the advertiser's list in the
     // creation window around the claim, under the frozen parent, matched by exact name (R2.5 M2, L1-07; Smart+, R2.5 M4).
     createdLookup: tiktokCreated,
-    // A campaign create whose name an existing campaign holds is refused before it is sent: TikTok refuses a duplicate name unless the
-    // request carries another request_id, which AMCP never sends (r25-name-uniqueness, 2026-12-04; src/tiktok-name-lookup.ts cites the pages).
+    // A classic campaign create without a request_id whose name an existing campaign holds is refused before it is sent: TikTok refuses a
+    // duplicate name unless the request carries a request_id (every Smart+ create does), and then it is a warning (r25-name-uniqueness,
+    // 2026-12-04; src/tiktok-name-lookup.ts cites the pages).
     nameLookup: tiktokNameLookup,
     // Q1, owner 2026-11-15 (R2.5 M4, the lead's design (b) of L5): a child created ENABLE under parents the review reads serving serves at
     // once, so it asks for spend_change_confirmed (src/preflight.ts), and a standard one's review says so (Smart+ families say it themselves).
