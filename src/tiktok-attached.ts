@@ -7,6 +7,8 @@ import {providerFailure} from './tiktok-catalog-regions.js';
 import {tiktokAttributionWindowPath, tiktokValidWindows} from './tiktok-attribution-window.js';
 import {assertTiktokSmartPlusAdgroup} from './tiktok-smart-plus-adgroups.js';
 import {assertTiktokSmartPlusCampaign} from './tiktok-smart-plus-campaigns.js';
+import {assertTiktokSmartPlusAd} from './tiktok-smart-plus-ads.js';
+import {catalogGroup, catalogKindsFor} from './tiktok-smart-plus-catalog.js';
 import {tiktokPreviewRoute, validateTiktokPreviewRead} from './tiktok-preview-reads.js';
 
 /**
@@ -465,6 +467,9 @@ const appListRoute = '/v1.3/app/list/',
   attributionRoute = '/v1.3/tool/available/attribution_source/',
   smartAdgroupCreateRoute = '/v1.3/smart_plus/adgroup/create/',
   smartCampaignCreateRoute = '/v1.3/smart_plus/campaign/create/',
+  smartAdCreateRoute = '/v1.3/smart_plus/ad/create/',
+  catalogGetRoute = '/v1.3/catalog/get/',
+  productSetGetRoute = '/v1.3/catalog/set/get/',
   minisRoute = '/v1.3/minis/get/';
 /**
  * Nobody types an app, or its attribution (r25-tracking-gaps item 4; owner 2026-12-01 and 2026-12-03). The answers read here are TikTok's own, from the
@@ -528,6 +533,7 @@ function shapeHolds(plan: CompiledRequest, body: JsonObject, patch: JsonObject):
   const whole = {...body, ...patch};
   try {
     if (routeOf(plan) === smartCampaignCreateRoute) assertTiktokSmartPlusCampaign(plan, whole);
+    else if (routeOf(plan) === smartAdCreateRoute) assertTiktokSmartPlusAd({...plan, body: whole}, whole);
     else assertTiktokSmartPlusAdgroup({...plan, body: whole}, whole);
     return true;
   } catch {
@@ -622,6 +628,205 @@ async function fillWindows(
     ),
   );
 }
+/** One read of a catalog route for the advertiser (the catalog's own reads take their Business Center and catalog, and no advertiser ID). */
+const catalogRead = (plan: CompiledRequest, advertiser: string, action: string, path: string, query: JsonObject) =>
+  stateReadOf(plan, action, path, query, {...unmarked, accountId: advertiser});
+/** The catalogs a refusal or a fill reads for at most: a longer list is not judged here, and the caller names the catalog. */
+const catalogCandidateLimit = 20;
+/** The catalog of this Business Center, read just now from the Business Center's own catalog list (found by its ID), or undefined. */
+async function catalogHeld(
+  plan: CompiledRequest,
+  stage: ResolveStage,
+  advertiser: string,
+  bc: string,
+  id: string,
+): Promise<JsonObject | undefined> {
+  const env = await answer(
+      stage,
+      catalogRead(plan, advertiser, 'tiktok_catalog_get', catalogGetRoute, {
+        bc_id: bc,
+        catalog_id: id,
+        page: 1,
+        page_size: 10,
+      }),
+    ),
+    row = env && obj(env.data) && Array.isArray(env.data.list) ? env.data.list.find(r => obj(r) && String(r.catalog_id) === id) : undefined;
+  return obj(row) ? row : undefined;
+}
+/**
+ * The catalog of a catalog campaign's ad group, left out (r25-smartplus-catalog; owner 2026-12-01: "everything should be automated and seamless"): the one
+ * catalog TikTok assigns to this advertiser (the login's stored catalog attachments CHOOSE the candidates; each is read again just now, which is the proof,
+ * and its type must be the campaign's kind: ECOMMERCE takes an ECOM catalog, TRAVEL_ENTERTAINMENT a HOTEL, FLIGHT, DESTINATION or ENTERTAINMENT one, GENERIC a
+ * GENERIC one). Several: a choice of only those (TIKTOK_CATALOG_CHOICE_REQUIRED, each with the call that sends both IDs); none: what TikTok lacks. A
+ * catalog_id the caller gave is never replaced; a typed Business Center only narrows the candidates. The shape check comes before any read.
+ */
+async function fillCatalog(
+  plan: CompiledRequest,
+  stage: ResolveStage,
+  advertiser: string,
+  b: JsonObject,
+  next: JsonObject,
+  said: string[],
+): Promise<void> {
+  if (b.catalog_id !== undefined) return;
+  if (b.catalog_authorized_bc_id !== undefined && asId(b.catalog_authorized_bc_id, plainId) === undefined) return;
+  // (An app ad group's app is found afterwards: its placeholder stands in for it, as in the app fill's own shape check.)
+  if (
+    !shapeHolds(plan, b, {
+      catalog_id: '1',
+      catalog_authorized_bc_id: b.catalog_authorized_bc_id ?? '1',
+      ...(['APP_ANDROID', 'APP_IOS'].includes(b.promotion_type) && b.app_id === undefined ? {app_id: '1'} : {}),
+    })
+  )
+    return;
+  const typed = given(b.catalog_authorized_bc_id),
+    lookup = stage.attached('catalogs', typed !== undefined ? {container: typed} : undefined);
+  // An advertiser with no attached catalog is no one's to fill (and an ad group without a catalog is the common case): nothing is read for it, and the
+  // review's own check says what a catalog campaign's ad group needs.
+  if (!lookup.candidates.length) return;
+  const campaign = await campaignRow(plan, stage, advertiser, b.campaign_id);
+  if (campaign?.catalog_enabled !== true) return;
+  const kinds = catalogKindsFor(campaign.catalog_type);
+  if (lookup.candidates.length > catalogCandidateLimit)
+    throw refusal(
+      'This advertiser has more than ' +
+        catalogCandidateLimit +
+        ' catalogs, so AMCP cannot choose one for the ad group. Send catalog_id and catalog_authorized_bc_id yourself.',
+      {account_id: advertiser},
+    );
+  const usable: {id: string; bc: string; name?: string}[] = [];
+  for (const c of lookup.candidates) {
+    const bc = asId(c.container, plainId),
+      id = asId(c.id, plainId);
+    if (!bc || !id) continue;
+    const row = await catalogHeld(plan, stage, advertiser, bc, id);
+    if (!row || (kinds && !kinds.includes(String(row.catalog_type)))) continue;
+    usable.push({id, bc, ...(c.name ? {name: c.name} : {})});
+  }
+  const lacks =
+    'TikTok lists no catalog for this advertiser that a ' +
+    String(campaign.catalog_type).replace(/[^A-Z_]/g, '') +
+    ' campaign can use' +
+    (kinds ? ' (a ' + kinds.join(', ') + ' catalog)' : '') +
+    (typed !== undefined ? ' in Business Center ' + typed : '') +
+    '. Assign a catalog of that type to the advertiser in TikTok Business Center, then Sync the login in Connections; or send catalog_id and catalog_authorized_bc_id yourself.';
+  if (usable.length > 1)
+    throw choiceRefusal(
+      {code: 'TIKTOK_CATALOG_CHOICE_REQUIRED', label: 'TikTok catalog', plural: 'TikTok catalogs', field: 'catalog_id'},
+      usable.map(c => ({id: c.id, ...(c.name ? {name: c.name} : {})})),
+      id => {
+        const call = stage.callWith('payload.catalog_id', id),
+          inputs = call.arguments as JsonObject,
+          key = inputs.payload === undefined && inputs.body !== undefined ? 'body' : 'payload';
+        return {
+          ...call,
+          arguments: {
+            ...inputs,
+            [key]: {...(inputs[key] as JsonObject), catalog_authorized_bc_id: usable.find(c => c.id === id)!.bc},
+          },
+        };
+      },
+    );
+  if (usable.length === 1 && lookup.state === 'read') {
+    const only = usable[0]!;
+    next.catalog_id = only.id;
+    next.catalog_authorized_bc_id = only.bc;
+    said.push(foundAutomatically('TikTok catalog', {id: only.id, proof: catalogGetRoute}));
+    return;
+  }
+  throw refusal(attachedMissing(lookup.state === 'read' && usable.length ? 'incomplete' : lookup.state, 'catalog', lacks), {
+    account_id: advertiser,
+  });
+}
+/**
+ * The product set of a catalog ad that asks for PRODUCT_SET and names none (r25-smartplus-catalog): the product sets of the catalog of its ad group, read just
+ * now (the ad group row names the catalog and its Business Center). Exactly one is filled in; several are a choice of only those
+ * (TIKTOK_PRODUCT_SET_CHOICE_REQUIRED); none, or a list longer than one read, says so. A product_set_id the caller gave is never replaced.
+ */
+async function fillProductSet(
+  plan: CompiledRequest,
+  stage: ResolveStage,
+  advertiser: string,
+): Promise<JsonObject | undefined> {
+  const b = plan.body;
+  if (!obj(b) || plan.method !== 'POST' || !obj(b.ad_configuration)) return undefined;
+  const ac = b.ad_configuration;
+  if (ac.product_specific_type !== 'PRODUCT_SET' || ac.product_set_id !== undefined) return undefined;
+  if (!shapeHolds(plan, b, {ad_configuration: {...ac, product_set_id: '1'}})) return undefined;
+  const env = await answer(
+      stage,
+      listRead(plan, advertiser, 'tiktok_smart_plus_adgroup_get', '/v1.3/smart_plus/adgroup/get/', {
+        filtering: {adgroup_ids: [b.adgroup_id]},
+        page_size: 100,
+      }),
+    ),
+    group =
+      env && obj(env.data) && Array.isArray(env.data.list)
+        ? env.data.list.find(r => obj(r) && String(r.adgroup_id) === String(b.adgroup_id))
+        : undefined,
+    bc = obj(group) ? asId(group.catalog_authorized_bc_id, plainId) : undefined,
+    catalog = obj(group) && catalogGroup(group) ? asId(group.catalog_id, plainId) : undefined;
+  if (!bc || !catalog) return undefined;
+  const sets = await answer(
+      stage,
+      catalogRead(plan, advertiser, 'tiktok_catalog_set_get', productSetGetRoute, {
+        bc_id: bc,
+        catalog_id: catalog,
+        return_product_count: false,
+      }),
+    ),
+    rows = sets && obj(sets.data) && Array.isArray(sets.data.list) ? sets.data.list : undefined;
+  if (!rows)
+    throw refusal(
+      'TikTok’s list of product sets of catalog ' + catalog + ' could not be read just now (read ' + productSetGetRoute + '), so AMCP cannot find the product set. Try again, or send product_set_id yourself.',
+      {account_id: advertiser},
+    );
+  const total = obj(sets!.data) && obj(sets!.data.page_info) ? sets!.data.page_info.total_page : undefined;
+  if (typeof total === 'number' && total > 1)
+    throw refusal(
+      'Catalog ' + catalog + ' has more product sets than one read lists, so AMCP cannot choose one. Send product_set_id yourself.',
+      {account_id: advertiser},
+    );
+  const found = rows.flatMap(r =>
+    obj(r) && asId(r.product_set_id, plainId)
+      ? [
+          {
+            id: String(r.product_set_id),
+            ...(typeof r.product_set_name === 'string' && r.product_set_name.trim()
+              ? {name: r.product_set_name.trim().slice(0, 100)}
+              : {}),
+          },
+        ]
+      : [],
+  );
+  if (found.length > 1)
+    throw choiceRefusal(
+      {
+        code: 'TIKTOK_PRODUCT_SET_CHOICE_REQUIRED',
+        label: 'product set',
+        plural: 'product sets',
+        field: 'ad_configuration.product_set_id',
+      },
+      found,
+      id => stage.callWith('payload.ad_configuration', {...ac, product_set_id: id}),
+    );
+  if (!found.length)
+    throw refusal(
+      'Catalog ' +
+        catalog +
+        ' has no product set (read ' +
+        productSetGetRoute +
+        '). Create one with a reviewed product set write, or ask for product_specific_type ALL (every product).',
+      {account_id: advertiser},
+    );
+  const only = found[0]!;
+  complete(plan, advertiser, {body: {...b, ad_configuration: {...ac, product_set_id: only.id}}});
+  return {
+    advertiser_id: advertiser,
+    message: foundAutomatically('Product set', {id: only.id, proof: productSetGetRoute}),
+    product_set: {id: only.id},
+  };
+}
 async function fillApp(
   plan: CompiledRequest,
   stage: ResolveStage,
@@ -699,21 +904,26 @@ async function fillApp(
       // THIRTY_DAYS, and a window cannot be updated once set, so TikTok's own default is left to TikTok.
       return undefined;
     }
-    if (b.promotion_type === 'WEBSITE' && ['CONVERT', 'VALUE'].includes(b.optimization_goal)) {
-      await fillWindows(plan, stage, advertiser, b, next, said);
+    if (b.promotion_type === 'WEBSITE') {
+      // The catalog of a catalog campaign's ad group (r25-smartplus-catalog), then the windows of a conversion goal.
+      await fillCatalog(plan, stage, advertiser, b, next, said);
+      if (['CONVERT', 'VALUE'].includes(b.optimization_goal)) await fillWindows(plan, stage, advertiser, b, next, said);
       if (!said.length) return undefined;
       complete(plan, advertiser, {body: next});
       return {advertiser_id: advertiser, message: said.join(' ')};
     }
     if (b.promotion_type !== 'APP_ANDROID' && b.promotion_type !== 'APP_IOS') return undefined;
-    // A body whose goal is no app goal is refused by its own shape rules; the app list is not read for it.
-    if (!['INSTALL', 'IN_APP_EVENT', 'VALUE'].includes(b.optimization_goal)) return undefined;
+    // A body whose goal is no app goal is refused by its own shape rules; the app list is not read for it. (CLICK is a Sales to an app catalog goal.)
+    if (!['CLICK', 'INSTALL', 'IN_APP_EVENT', 'VALUE'].includes(b.optimization_goal)) return undefined;
+    // The catalog of a Sales to an app campaign's ad group (r25-smartplus-catalog): first, because a CLICK app ad group is a catalog one and its shape
+    // is judged with the catalog that was found (the shape check of the fill itself comes before any read).
+    await fillCatalog(plan, stage, advertiser, b, next, said);
     // The shape check first (S3-3); a typed app_id of any type is the caller's, judged by the shape rule, never replaced (S2-2).
     // The attribution pair's missing half is also discovered here (a choice's next_call may set one field), so a pair with one half typed is judged with a
     // placeholder for the other; a window pair is not discovered by halves and stays whole-or-nothing.
     const halfPair = (b.app_attribution_source === undefined) !== (b.app_data_source === undefined);
     if (
-      !shapeHolds(plan, b, {
+      !shapeHolds(plan, next, {
         ...(b.app_id === undefined ? {app_id: '1'} : {}),
         ...(halfPair
           ? {
@@ -852,6 +1062,7 @@ export async function resolveTiktokAttached(
   if (plan.method === 'POST' && route === eventSourceBindRoute) return chooseEventSource(plan, stage);
   if (plan.method === 'POST' && (route === smartAdgroupCreateRoute || route === smartCampaignCreateRoute))
     return fillApp(plan, stage, advertiser);
+  if (plan.method === 'POST' && route === smartAdCreateRoute) return fillProductSet(plan, stage, advertiser);
   return undefined;
 }
 /** Whether this qualified read carries the mark of a store or identity that was just proved for exactly the ones it names. */

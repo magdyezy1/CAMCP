@@ -67,8 +67,28 @@ import {
   maxEndCards,
 } from './tiktok-smart-plus-end-cards.js';
 import type {EndCardMarked} from './tiktok-smart-plus-end-cards.js';
+import {
+  catalogAdFollowReads,
+  catalogAdImpact,
+  catalogAdPrerequisites,
+  catalogAppGoals,
+  catalogConfigKeys,
+  catalogCreative,
+  catalogGroup,
+  catalogIdentityRead,
+  checkCatalogConfiguration,
+  checkCatalogCreatives,
+} from './tiktok-smart-plus-catalog.js';
 
 /**
+ * r25-smartplus-catalog (create-an-upgraded-smart-ad, create-upgraded-smart-e-commerce-catalog-ads and create-upgraded-smart-catalog-ads-for-app, read 2026-12-04):
+ * an ad of a catalog ad group (the ad group row carries a `catalog_id`) is created here too. Its products are chosen by `ad_configuration.product_specific_type`
+ * (ALL, PRODUCT_SET with `product_set_id`, CUSTOMIZED_PRODUCTS with `product_ids` or `sku_ids`; UNSET without a catalog); its creatives are either posts or
+ * uploads as before (`catalog_creative_toggle` false), or the catalog's own (`catalog_creative_toggle` true: one catalog carousel with music, the identity
+ * in `ad_configuration`, and `catalog_creative_info`); `product_info_enabled` CATALOG is the catalog version of product information; and a Sales to an
+ * app ad takes a deferred deeplink with `deeplink_utm_params` (allowlist-only: TikTok's answer decides). What the state decides, and the review says, is
+ * src/tiktok-smart-plus-catalog.ts; an edit of a catalog ad is not built.
+ *
  * Paused Upgraded Smart+ website and Instant Form lead generation Spark Ads from existing TikTok posts, per API for
  * Business v1.3 "Create an Upgraded Smart+ Lead Generation Campaign with Location as Instant Form", "Create an Upgraded
  * Smart+ Ad", "Upgraded Smart+ ad creative combinations by identity and ad type", "Create a regular Upgraded Smart+ Web
@@ -175,7 +195,8 @@ export const tiktokSmartPlusAdKind = (p: CompiledRequest) =>
  * then shows it in the request, and only a request that says OFF puts the post on the profile. An ad of posts is left as it was.
  */
 export function tiktokSmartPlusAdDefaults(path: string, body: unknown): void {
-  if (path !== tiktokSmartPlusAdPath || !obj(body) || listKind(body.creative_list) !== 'push') return;
+  // A catalog carousel is no upload: its dark_post_status is the catalog creatives' own (r25-smartplus-catalog).
+  if (path !== tiktokSmartPlusAdPath || !obj(body) || listKind(body.creative_list) !== 'push' || catalogCreative(body)) return;
   if (obj(body.ad_configuration) && body.ad_configuration.dark_post_status === undefined)
     body.ad_configuration = {...body.ad_configuration, dark_post_status: 'ON'};
 }
@@ -303,13 +324,16 @@ export function assertTiktokSmartPlusAd(plan: CompiledRequest, body: JsonObject)
         'ad_name must be nonempty, at most 512 characters (Chinese and Japanese count twice) and without emoji.',
       );
   });
-  const kind = checkSparkCreatives(body.creative_list, found);
+  // The catalog's own creatives (catalog_creative_toggle true) are one catalog carousel; everything else is posts or uploads (r25-smartplus-catalog).
+  let kind: ListKind | undefined;
+  if (catalogCreative(body)) checkCatalogCreatives(body.creative_list, found, collect, invalid);
+  else kind = checkSparkCreatives(body.creative_list, found);
   checkAdTexts(body.ad_text_list, kind, found, true);
   if (body.end_card_list !== undefined) checkEndCards(body.end_card_list, found);
   if (body.deeplink_list !== undefined) collect(found, () => assertDeeplinks(body.deeplink_list));
   if (body.custom_product_page_list !== undefined)
     collect(found, () => assertCustomProductPages(body.custom_product_page_list)); // The profile choice is for Spark Ads Push: an ad of posts takes ON only, as before (a read returns it).
-  const darkPost = kind === 'pull' ? 'on' : 'any';
+  const darkPost = kind === 'pull' || catalogCreative(body) ? 'on' : 'any';
   assertLeadAdShape(body, fn => collect(found, fn), invalid);
   // A multiple-destination ad names its destinations in `multi_dest_list` and no other (the ad group decides the rest: the prerequisites).
   if (body.multi_dest_list !== undefined)
@@ -776,7 +800,9 @@ export function checkAdConfiguration(
   });
   if (!object) return;
   const c = ac as JsonObject;
-  for (const akey of Object.keys(c).filter(k => !configKeys.includes(k) && !(creating && k === 'phone_info')))
+  for (const akey of Object.keys(c).filter(
+    k => !configKeys.includes(k) && !(creating && (k === 'phone_info' || catalogConfigKeys.includes(k))),
+  ))
     collect(found, () => invalid(at + akey, '"' + akey + '" is outside the qualified Smart+ Spark Ad contract.'));
   collect(found, () => {
     if (
@@ -814,11 +840,17 @@ export function checkAdConfiguration(
   // r25-restate-verbatim: the non-catalog product information (NON_CATALOG with `product_info`: titles, images, selling points) is supported on
   // create, as "Create an Upgraded Smart+ Ad" documents it (page read 2026-12-03). CATALOG needs a catalog ad group, and catalog web campaigns are
   // outside this contract (a catalog_id ad group is refused), so it stays refused here.
+  // r25-smartplus-catalog: a create also takes CATALOG, the catalog version of product information; whether the ad group has a catalog is the state's.
   collect(found, () => {
-    if (c.product_info_enabled !== undefined && !['UNSET', 'NON_CATALOG'].includes(c.product_info_enabled as string))
+    if (
+      c.product_info_enabled !== undefined &&
+      !(creating ? ['UNSET', 'NON_CATALOG', 'CATALOG'] : ['UNSET', 'NON_CATALOG']).includes(c.product_info_enabled as string)
+    )
       invalid(
         at + 'product_info_enabled',
-        'Set product_info_enabled to UNSET or NON_CATALOG, or leave it out: the catalog version (CATALOG) needs a catalog ad group, which this contract does not create.',
+        creating
+          ? 'Set product_info_enabled to UNSET, NON_CATALOG or CATALOG, or leave it out.'
+          : 'Set product_info_enabled to UNSET or NON_CATALOG, or leave it out: the catalog version (CATALOG) needs a catalog ad group, which this contract does not create.',
       );
   });
   if (c.product_info !== undefined) {
@@ -830,7 +862,7 @@ export function checkAdConfiguration(
   // catalog product_specific_type "can only be set to UNSET", and dark_post_status is ON by default. Each is accepted at that value
   // only, so a body copied from a read passes and any other value stays outside the contract.
   collect(found, () => {
-    if (c.product_specific_type !== undefined && c.product_specific_type !== 'UNSET')
+    if (!creating && c.product_specific_type !== undefined && c.product_specific_type !== 'UNSET')
       invalid(
         at + 'product_specific_type',
         'Set product_specific_type to UNSET or leave it out: UNSET is its only value without a catalog, and catalogs are outside the qualified Smart+ Spark Ad contract.',
@@ -856,8 +888,10 @@ export function checkAdConfiguration(
   // catalog_creative_toggle (S3-8, the lead's review; "Create an Upgraded Smart+ Ad", read 2026-11-21): "Whether to enable auto-selection of
   // creatives from your catalog", valid only when catalog_enabled is true at the campaign level, default false. It is accepted at false
   // only, so that a body copied from a read passes and catalogs stay outside the contract.
+  // A create's catalog keys have their own rules (r25-smartplus-catalog, src/tiktok-smart-plus-catalog.ts); an edit keeps the earlier ones.
+  if (creating) checkCatalogConfiguration(c, at, found, collect, invalid);
   collect(found, () => {
-    if (c.catalog_creative_toggle !== undefined && c.catalog_creative_toggle !== false)
+    if (!creating && c.catalog_creative_toggle !== undefined && c.catalog_creative_toggle !== false)
       invalid(
         at + 'catalog_creative_toggle',
         'Set catalog_creative_toggle to false or leave it out: false is its default, and catalogs are outside the qualified Smart+ Spark Ad contract.',
@@ -980,7 +1014,9 @@ export function tiktokSmartPlusAdReads(plan: CompiledRequest): Read[] {
       action: 'tiktok_smart_plus_ad_get',
     },
   ];
-  reads.push(...sparkReads(id, b.creative_list as JsonObject[]), ...(assetReads(id, b.creative_list) as AssetRead[]));
+  // The catalog's own creatives name their identity in ad_configuration (r25-smartplus-catalog); posts and uploads name theirs in each creative.
+  if (catalogCreative(b)) reads.push(catalogIdentityRead(id, b.ad_configuration as JsonObject));
+  else reads.push(...sparkReads(id, b.creative_list as JsonObject[]), ...(assetReads(id, b.creative_list) as AssetRead[]));
   if (b.page_list !== undefined || multiInstantForm(b) !== undefined) reads.push(tiktokInstantFormRead(id));
   reads.push(...leadAdReads(id, b));
   // A direct message or phone call ad has a fixed call to action and no portfolio (r25-m4b-smartlead).
@@ -1192,17 +1228,15 @@ export function tiktokSmartPlusAdPrerequisites(plan: CompiledRequest, values: un
       'Smart+ ad group ' + b.adgroup_id + ' was not returned for the selected advertiser.',
       {adgroup_id: b.adgroup_id},
     );
-  // A row that carries a catalog is a catalog campaign's (an empty or zero catalog_id is none).
-  const catalog =
-      group.catalog_id !== undefined && group.catalog_id !== null && !['', '0'].includes(String(group.catalog_id)),
-    website =
-      group.promotion_type === 'WEBSITE' && websiteGoals.includes(group.optimization_goal as string) && !catalog,
+  // A row that carries a catalog is a catalog campaign's (an empty or zero catalog_id is none). Its website and app ad groups are qualified
+  // (r25-smartplus-catalog; a catalog app ad group is Sales to an app, which also optimizes for CLICK); the other kinds take no catalog.
+  const catalog = catalogGroup(group),
+    website = group.promotion_type === 'WEBSITE' && websiteGoals.includes(group.optimization_goal as string),
     // r25-tracking-gaps item 4: an app promotion ad group (APP_PROMOTION, APP_INSTALL or APP_RETARGETING; "Create an Upgraded Smart+ Ad Group", read 2026-12-03) is
     // APP_ANDROID or APP_IOS with the goal INSTALL or IN_APP_EVENT. Its ads take the creative fields every Spark Ad takes and no landing page or form.
     app =
       ['APP_ANDROID', 'APP_IOS'].includes(group.promotion_type as string) &&
-      ['INSTALL', 'IN_APP_EVENT', 'VALUE'].includes(group.optimization_goal as string) &&
-      !catalog,
+      (catalog ? catalogAppGoals : ['INSTALL', 'IN_APP_EVENT', 'VALUE']).includes(group.optimization_goal as string),
     // r25-smartplus-app-rest: a Growth Max (MINIS) ad group (MINI_GAME or MINI_APP, goal VALUE); its ads' destination is a TikTok Minis URL in
     // landing_page_url_list ("create-an-upgraded-smart-mini-games-campaign", ad table, read 2026-12-04: "Specify a valid TikTok Minis URL").
     minis =
@@ -1238,14 +1272,28 @@ export function tiktokSmartPlusAdPrerequisites(plan: CompiledRequest, values: un
         b.adgroup_id +
         ' is not an ad group these Spark Ads can be created in. The qualified kinds are a website ad group (WEBSITE) that optimizes for ' +
         websiteGoals.join(', ').replace(/, ([A-Z_]+)$/, ' or $1') +
-        ' and uses no catalog, an app promotion ad group (APP_ANDROID or APP_IOS, INSTALL, IN_APP_EVENT or VALUE), a Growth Max ad group (MINI_GAME or MINI_APP, VALUE), an Instant Form lead generation ad group (LEAD_GENERATION, INSTANT_PAGE), and the other lead generation destinations (website form, TikTok direct messages, instant messaging apps, phone call and several destinations); this one is ' +
-        (catalog
-          ? 'a catalog ad group (its row has a catalog_id), which is not qualified'
-          : (token(group.promotion_type) ?? 'of an unknown kind') +
-            (token(group.promotion_target_type) ? ' (' + token(group.promotion_target_type) + ')' : '') +
-            (token(group.optimization_goal) ? ' with the goal ' + token(group.optimization_goal) : '')) +
+        ' (with or without a catalog), an app promotion ad group (APP_ANDROID or APP_IOS, INSTALL, IN_APP_EVENT or VALUE, and CLICK with a catalog), a Growth Max ad group (MINI_GAME or MINI_APP, VALUE), an Instant Form lead generation ad group (LEAD_GENERATION, INSTANT_PAGE), and the other lead generation destinations (website form, TikTok direct messages, instant messaging apps, phone call and several destinations; none of them with a catalog); this one is ' +
+        (token(group.promotion_type) ?? 'of an unknown kind') +
+        (token(group.promotion_target_type) ? ' (' + token(group.promotion_target_type) + ')' : '') +
+        (token(group.optimization_goal) ? ' with the goal ' + token(group.optimization_goal) : '') +
+        (catalog ? ', and has a catalog (its row has a catalog_id)' : '') +
         '.',
     );
+  // The catalog of the ad group and the products, creatives, product information and deeplink of the ad (r25-smartplus-catalog). The campaign row is the
+  // one read after the ad group (`tiktokSmartPlusAdFollowUps`).
+  catalogAdPrerequisites(
+    b,
+    group,
+    data
+      .flatMap(d => (Array.isArray(d.list) ? d.list : []))
+      .find(
+        (r: JsonObject) =>
+          String(r?.campaign_id) === String(group.campaign_id) && r?.objective_type !== undefined && !Object.hasOwn(r, 'adgroup_id'),
+      ) as JsonObject | undefined,
+    values,
+    data,
+    invalid,
+  );
   // A custom product page (create-an-upgraded-smart-ad, read 2026-12-03): "Valid only when ... objective_type is APP_PROMOTION, app_promotion_type
   // is APP_RETARGETING, is_search_campaign is false; at the ad group level an iOS app is specified". The campaign row is read after the ad group's.
   // App Search (create-an-upgraded-smart-non-dc-app-search-ads-campaign, read 2026-12-03): an install ad takes no landing page, an iOS ad none either,
@@ -1372,7 +1420,7 @@ export function tiktokSmartPlusAdPrerequisites(plan: CompiledRequest, values: un
         maxAds +
         '.',
     );
-  sparkPrerequisites(b.creative_list as JsonObject[], data);
+  if (!catalogCreative(b)) sparkPrerequisites(b.creative_list as JsonObject[], data);
   if (b.page_list !== undefined)
     tiktokInstantFormCheck((b.page_list as JsonObject[])[0]!.page_id as string, values, invalid);
   if (multiInstantForm(b) !== undefined) tiktokInstantFormCheck(multiInstantForm(b) as string, values, invalid);
@@ -1489,11 +1537,14 @@ export function tiktokSmartPlusAdImpact(plan: CompiledRequest, state: unknown[])
     .find((r: JsonObject) => String(r?.adgroup_id) === b.adgroup_id) as JsonObject | undefined;
   const ads = data.find(d => obj(d?.adgroup_ads))?.adgroup_ads as JsonObject | undefined;
   // What the ad is made of (r25-m4b-smartpush): existing posts as before, or uploads published as posts of the identity (Spark Ads Push).
-  const push = listKind(b.creative_list) === 'push',
+  const catalogCreatives = catalogCreative(b),
+    push = listKind(b.creative_list) === 'push' && !catalogCreatives,
     dark = ac.dark_post_status === 'OFF' ? 'OFF' : 'ON',
-    what = push
-      ? creatives(b).length + ' uploaded creative(s) (Spark Ads Push)'
-      : creatives(b).length + ' existing TikTok post(s)',
+    what = catalogCreatives
+      ? 'the catalog’s own creatives (a catalog carousel, Spark Ad under identity ' + String(ac.identity_id) + ')'
+      : push
+        ? creatives(b).length + ' uploaded creative(s) (Spark Ads Push)'
+        : creatives(b).length + ' existing TikTok post(s)',
     // The post of an upload is published under the identity: ads only keeps it off the profile, and OFF puts it there too (the owner's O1).
     profile = push
       ? dark === 'OFF'
@@ -1532,6 +1583,7 @@ export function tiktokSmartPlusAdImpact(plan: CompiledRequest, state: unknown[])
     },
     // A post is shown as it always was; an upload by what it is made of (its video and cover, or its images and music).
     creatives: creatives(b).map(c => {
+      if (catalogCreatives) return {kind: 'catalog_carousel', ad_format: c.ad_format, music_id: musicOf(c)};
       const kind = creativeKind(c),
         who = {ad_format: c.ad_format, identity_type: c.identity_type, identity_id: c.identity_id};
       return kind === 'video'
@@ -1588,6 +1640,8 @@ export function tiktokSmartPlusAdImpact(plan: CompiledRequest, state: unknown[])
           : 'excluded') +
         ').',
     },
+    // The catalog of the ad group, the products the ad chooses, its catalog creatives and the allowlist-only settings it uses (r25-smartplus-catalog).
+    ...catalogAdImpact(b, group, state),
     // The non-catalog product information the request turns on (r25-restate-verbatim): its mode and the information, as sent.
     ...(ac.product_info_enabled === 'NON_CATALOG'
       ? {
@@ -1702,6 +1756,24 @@ export function tiktokSmartPlusAdProjection(row: unknown, kind?: AdKind): JsonOb
       ac.utm_params = ac.utm_params
         .map((p: JsonObject) => ({key: p?.key ?? null, value: p?.value ?? null}))
         .sort(order);
+    // The catalog settings as sets (r25-smartplus-catalog): TikTok states no order for the lists of a catalog ad.
+    for (const k of ['product_ids', 'sku_ids'])
+      if (Array.isArray(ac[k])) ac[k] = (ac[k] as unknown[]).map(String).sort();
+    if (Array.isArray(ac.deeplink_utm_params))
+      ac.deeplink_utm_params = ac.deeplink_utm_params
+        .map((p: JsonObject) => ({key: p?.key ?? null, value: p?.value ?? null}))
+        .sort(order);
+    if (obj(ac.catalog_creative_info))
+      ac.catalog_creative_info = Object.fromEntries(
+        Object.entries(ac.catalog_creative_info).map(([k, v]) => [k, Array.isArray(v) ? [...v].map(String).sort() : v]),
+      );
+    if (obj(ac.product_info))
+      ac.product_info = Object.fromEntries(
+        Object.entries(ac.product_info).map(([k, v]) => [
+          k,
+          ['catalog_tag_list', 'product_card_type'].includes(k) && Array.isArray(v) ? [...v].map(String).sort() : v,
+        ]),
+      );
     if (ac.call_to_action_id !== undefined) ac.call_to_action_id = blank(ac.call_to_action_id);
     // The pixel as a string, "0" for none (r25-m4-smartedits, T5): TikTok reads an ad with no pixel as "0", and its read of an ID is
     // compared with the one sent whatever its type. The other tracking_info keys of a read are compared only when they were sent.
@@ -1720,9 +1792,24 @@ export function tiktokSmartPlusAdVerification(plan: CompiledRequest, result: Jso
   if (!id) throw new MirrorError('VERIFICATION_UNSUPPORTED', 'The creation receipt has no Smart+ ad ID.');
   // The kind of ad the request was for is the kind its read-back is read as (the lead's review S2-1): the creatives of the request name it.
   const kind = adKindMark(listKind(b.creative_list)).tiktokAdKind;
+  // A catalog carousel reads back with the identity of ad_configuration (create-upgraded-smart-e-commerce-catalog-ads, response example: the creative_info
+  // carries identity_type, identity_id and identity_authorized_bc_id), which the request names there and not in the creative (r25-smartplus-catalog).
+  const creativeList = catalogCreative(b)
+    ? (b.creative_list as JsonObject[]).map(c => ({
+        ...c,
+        creative_info: {
+          ...(c.creative_info as JsonObject),
+          identity_type: (b.ad_configuration as JsonObject).identity_type,
+          identity_id: (b.ad_configuration as JsonObject).identity_id,
+          ...((b.ad_configuration as JsonObject).identity_authorized_bc_id !== undefined
+            ? {identity_authorized_bc_id: (b.ad_configuration as JsonObject).identity_authorized_bc_id}
+            : {}),
+        },
+      }))
+    : b.creative_list;
   const sent = tiktokSmartPlusAdProjection(
     {
-      creative_list: b.creative_list,
+      creative_list: creativeList,
       ...(b.ad_text_list !== undefined ? {ad_text_list: b.ad_text_list} : {}),
       ...(b.end_card_list !== undefined ? {end_card_list: b.end_card_list} : {}),
       ...(b.page_list !== undefined
@@ -1773,8 +1860,12 @@ export function tiktokSmartPlusAdFollowUps(
   const appNames =
     ['APP_ANDROID', 'APP_IOS'].includes(row?.promotion_type as string) &&
     (b.landing_page_url_list !== undefined || b.deeplink_list !== undefined);
-  if (b.custom_product_page_list === undefined && !appNames) return [];
+  // A catalog ad group's campaign decides the kind of catalog, and the catalog and the product set are read with the catalog family's own reads (r25-smartplus-catalog).
+  const catalog = row !== undefined && catalogGroup(row);
+  if (b.custom_product_page_list === undefined && !appNames && !catalog) return [];
   if (!row || !/^[1-9][0-9]{0,31}$/.test(String(row.campaign_id))) return [];
+  // The ad group read's own role (its parent mark) is not the catalog reads' or the campaign's.
+  const {stateRole: _parent, ...base} = read;
   return [
     {
       ...read,
@@ -1782,7 +1873,14 @@ export function tiktokSmartPlusAdFollowUps(
       action: 'tiktok_smart_plus_campaign_get',
       query: {advertiser_id: plan.accountId, filtering: {campaign_ids: [String(row.campaign_id)]}, page_size: 100},
     },
-  ];
+    ...catalogAdFollowReads(b, row).map(s => ({
+      ...base,
+      path: s.path,
+      action: s.action,
+      query: s.query,
+      tiktokCatalogKit: s.kit,
+    })),
+  ] as CompiledRequest[];
 }
 /** Registers this family with the reviewed write lifecycle (src/reviewed-families.ts). */
 export const tiktokSmartPlusAdFamily: ReviewedFamily = defineFamily({
@@ -1799,6 +1897,7 @@ export const tiktokSmartPlusAdFamily: ReviewedFamily = defineFamily({
       'tests/tiktok-smart-plus-end-cards.test.mjs',
       'tests/tiktok-smart-plus-lead-destinations.test.mjs',
       'tests/smartplus-app-rest.test.mjs',
+      'tests/smartplus-catalog.test.mjs',
     ],
   ],
   kind: tiktokSmartPlusAdKind,

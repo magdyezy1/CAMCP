@@ -6,12 +6,17 @@ import type {CompiledRequest, JsonObject} from './types.js';
 import {defineFamily} from './family-kit.js';
 import {tiktokAdvertiserRead} from './tiktok-advertiser-state.js';
 import {impossibleRule} from './violation-set.js';
+import {assertCatalogCampaign, catalogCampaignNotice, catalogCampaignSummary} from './tiktok-smart-plus-catalog.js';
 
 /**
  * Paused Upgraded Smart+ website-conversion and lead-generation campaigns, per API for Business v1.3 "Create an
- * Upgraded Smart+ Campaign" and "Get Upgraded Smart+ Campaigns" (checked 2026-09-26). App, catalog,
- * promotional and iOS 14 dedicated retargeting campaigns, and allowlist-only Goal-based budget increase, are outside this
+ * Upgraded Smart+ Campaign" and "Get Upgraded Smart+ Campaigns" (checked 2026-09-26). Promotional and iOS 14 dedicated
+ * retargeting campaigns, and allowlist-only Goal-based budget increase, are outside this
  * contract. Campaigns are created with operation_status DISABLE, since TikTok's default is ENABLE.
+ *
+ * r25-smartplus-catalog (create-an-upgraded-smart-campaign, read 2026-12-04): `catalog_enabled` and `catalog_type` build the catalog campaigns of the
+ * sales objective: WEB_CONVERSIONS with a website destination (ECOMMERCE, TRAVEL_ENTERTAINMENT, MINI_SERIES (allowlist-only), GENERIC) and Sales to an
+ * app (sales_destination APP, "product catalog required": ECOMMERCE or TRAVEL_ENTERTAINMENT). The rules are src/tiktok-smart-plus-catalog.ts.
  *
  * R2.5 M4 (package r25-m4-search2): a Search campaign. TikTok's hub "Create Upgraded Smart+ Search Ads Campaigns"
  * (https://business-api.tiktok.com/portal/docs/create-upgraded-smart-search-ads-campaigns/v1.3) and its Sales/Web non-catalog page
@@ -56,6 +61,9 @@ const keys = [
   'postback_window_mode',
   'rta_id',
   'rta_bid_enabled',
+  // r25-smartplus-catalog: the catalog campaigns (src/tiktok-smart-plus-catalog.ts).
+  'catalog_enabled',
+  'catalog_type',
 ];
 // `app_id` stays a known key so that its own refusal (above) says why, instead of "outside the contract".
 /**
@@ -91,7 +99,7 @@ export function assertTiktokSmartPlusCampaign(plan: CompiledRequest, body: JsonO
       extra,
       '"' +
         extra +
-        '" is outside the qualified Smart+ campaign contract (catalog, promotional, iOS 14 dedicated retargeting and Goal-based budget increase campaigns are not qualified).',
+        '" is outside the qualified Smart+ campaign contract (promotional, iOS 14 dedicated retargeting and Goal-based budget increase campaigns are not qualified).',
     );
   if (body.advertiser_id !== undefined && String(body.advertiser_id) !== plan.accountId)
     invalid('advertiser_id', 'advertiser_id must equal the selected advertiser.');
@@ -128,17 +136,20 @@ export function assertTiktokSmartPlusCampaign(plan: CompiledRequest, body: JsonO
     );
   if (!['WEB_CONVERSIONS', 'LEAD_GENERATION', 'APP_PROMOTION'].includes(body.objective_type))
     invalid('objective_type', 'objective_type must be WEB_CONVERSIONS, LEAD_GENERATION or APP_PROMOTION.');
+  // Sales to an app is a catalog campaign (create-an-upgraded-smart-campaign: "APP: App. Drive sales on your app (product catalog required)"); a website and
+  // app destination (WEB_AND_APP) is not built.
   if (
     body.objective_type === 'WEB_CONVERSIONS'
-      ? body.sales_destination !== 'WEBSITE'
+      ? !(body.sales_destination === 'WEBSITE' || (body.sales_destination === 'APP' && body.catalog_enabled === true))
       : body.sales_destination !== undefined
   )
     invalid(
       'sales_destination',
       body.objective_type === 'WEB_CONVERSIONS'
-        ? 'Website conversion campaigns need sales_destination WEBSITE; app destinations need a catalog and are not qualified.'
+        ? 'Website conversion campaigns need sales_destination WEBSITE, or APP with catalog_enabled true (an app destination needs a catalog); a website and app destination is not qualified.'
         : 'Only website conversion campaigns take a sales_destination.',
     );
+  assertCatalogCampaign(body, invalid);
   // APP_PROMOTION ("Create an Upgraded Smart+ Campaign", content_slug create-an-upgraded-smart-campaign, v1.3, read 2026-12-03): app_promotion_type is
   // required (APP_INSTALL or APP_RETARGETING; MINIS is the Growth Max guide's, with its own fields). `app_id` is a campaign field only for an iOS 14
   // dedicated campaign (campaign_type IOS14_CAMPAIGN, not qualified here); a regular campaign's app is its ad groups' (the ad group's app_id).
@@ -317,7 +328,11 @@ export function tiktokSmartPlusCampaignImpact(plan: CompiledRequest, state: unkn
       (b.operation_status === 'ENABLE' ? 'an enabled' : 'a paused') +
       ' Upgraded Smart+ ' +
       (b.objective_type === 'WEB_CONVERSIONS'
-        ? 'website conversion'
+        ? b.catalog_enabled === true
+          ? b.sales_destination === 'APP'
+            ? 'Sales to an app catalog'
+            : 'website conversion catalog'
+          : 'website conversion'
         : b.objective_type === 'APP_PROMOTION'
           ? 'app promotion'
           : 'lead generation') +
@@ -335,6 +350,7 @@ export function tiktokSmartPlusCampaignImpact(plan: CompiledRequest, state: unkn
       currency: a?.currency ?? null,
       special_industries: b.special_industries ?? [],
       ...(b.objective_type === 'APP_PROMOTION' ? {app_promotion_type: b.app_promotion_type} : {}),
+      ...catalogCampaignSummary(b),
       ...(b.campaign_type === 'IOS14_CAMPAIGN'
         ? {
             ios14_dedicated: {
@@ -359,6 +375,7 @@ export function tiktokSmartPlusCampaignImpact(plan: CompiledRequest, state: unkn
         }
       : {}),
     ...(search ? {allowlist: tiktokSmartPlusSearchAllowlistNotice} : {}),
+    ...catalogCampaignNotice(b),
     budget_meaning:
       mode === 'BUDGET_MODE_INFINITE'
         ? 'No campaign-level limit; each ad group needs its own budget.'
@@ -386,6 +403,9 @@ export function tiktokSmartPlusCampaignVerification(plan: CompiledRequest, resul
     budget_optimize_on: cbo,
     budget_mode: mode,
     ...(b.sales_destination !== undefined ? {sales_destination: b.sales_destination} : {}),
+    // The catalog campaign reads back as one (r25-smartplus-catalog; "Get Upgraded Smart+ Campaigns" returns catalog_enabled and catalog_type).
+    ...(b.catalog_enabled !== undefined ? {catalog_enabled: b.catalog_enabled} : {}),
+    ...(b.catalog_type !== undefined ? {catalog_type: b.catalog_type} : {}),
     ...(b.objective_type === 'APP_PROMOTION' ? {app_promotion_type: b.app_promotion_type} : {}),
     ...(b.campaign_type === 'IOS14_CAMPAIGN' ? {campaign_type: b.campaign_type, app_id: b.app_id} : {}),
     ...(b.disable_skan_campaign !== undefined ? {disable_skan_campaign: b.disable_skan_campaign} : {}),
@@ -435,6 +455,7 @@ export const tiktokSmartPlusCampaignFamily: ReviewedFamily = defineFamily({
       'tests/tiktok-smart-plus-reconcile.test.mjs',
       'tests/tiktok-smart-plus-search.test.mjs',
       'tests/smartplus-app-rest.test.mjs',
+      'tests/smartplus-catalog.test.mjs',
     ],
   ],
   kind: tiktokSmartPlusCampaignKind,

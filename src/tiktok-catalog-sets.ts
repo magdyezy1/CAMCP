@@ -442,6 +442,27 @@ const routes: Record<string, Route> = {
   },
 };
 
+/**
+ * The reads an Upgraded Smart+ create makes of the catalog and the product set it names (r25-smartplus-catalog): the catalog read and the product set read
+ * of this family, built from the same roles and marked as this family's own (`tiktokCatalogKit`), so that its reader, its projection and the re-read of
+ * a provider assignment apply to them at prepare and at execute, and the scope check admits them only for a catalog bound to the advertiser.
+ */
+export function tiktokCatalogReadSpecs(bc: string, catalog: string, set?: string) {
+  const spec = (key: 'catalog' | 'set', ctx: JsonObject) => ({
+    path: roles[key]!.path,
+    action: roles[key]!.action,
+    query: roles[key]!.query(ctx),
+    kit: {family: 'tiktok_catalog_sets', role: key, ctx} as JsonObject,
+  });
+  return [spec('catalog', {bc, catalog}), ...(set !== undefined ? [spec('set', {bc, catalog, set})] : [])];
+}
+/** The product set read of a catalog (the set list, `/catalog/set/get/`): the same list role the product set family reads. */
+export const tiktokCatalogSetListRead = (bc: string, catalog: string) => ({
+  path: roles.sets!.path,
+  action: roles.sets!.action,
+  query: roles.sets!.query({bc, catalog}),
+});
+
 /** A lost set create is looked up in the catalog's set list by name (the list dates no set). */
 export function tiktokSetCreated(plan: CompiledRequest, read_: StateReadBuilder, context: CreatedLookupContext) {
   const b = body(plan);
