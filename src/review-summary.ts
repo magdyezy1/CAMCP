@@ -378,15 +378,17 @@ export function reviewSummary(
   // Each object's changes in a line, each said once (a request that makes ten of one thing says its status once), the first few of them.
   // r25-compact-prepare (production 2026-12-04, a TikTok rename that restated 19 settings): what the request changes comes first, and the
   // settings it only puts back at their own value are one count, so the one real change is not buried.
-  const everyone = [...byObject.values()].map(list => ({
-      first: list[0]!,
-      texts: [
-        ...new Set(
-          list.filter(r => eligible(r) && !kept(r)).map(r => rowText(clipRow(r), plan.gateway, account.currency)),
-        ),
-      ],
-      kept: list.filter(r => eligible(r) && kept(r)).length,
-    })),
+  const everyone = [...byObject.values()].map(list => {
+      const say = (rs: RequestChange[]) => [
+          ...new Set(rs.map(r => rowText(clipRow(r), plan.gateway, account.currency))),
+        ],
+        eligibleRows = list.filter(eligible),
+        changed = eligibleRows.filter(r => !kept(r));
+      // An object whose every row is only restated has nothing to lead with: it says its rows as it always did (a value that stays what it is says so).
+      return changed.length
+        ? {first: list[0]!, texts: say(changed), kept: eligibleRows.length - changed.length}
+        : {first: list[0]!, texts: say(eligibleRows), kept: 0};
+    }),
     // An object the line can say nothing of, with neither a name nor an id (the rest of a request that lists its records beside a parent's ID), is
     // left out: it would only repeat the head.
     said = everyone.filter(
