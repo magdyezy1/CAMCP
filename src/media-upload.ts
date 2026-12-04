@@ -4,6 +4,7 @@ import {AsyncLocalStorage} from 'node:async_hooks';
 import {MirrorError} from './errors.js';
 import {askModeFill, reviewApprovalPolicy, unlistedFlagRefusal} from './write-approval.js';
 import {fail} from './family-kit.js';
+import {reviewWindowMs} from './review-window.js';
 import {websiteUploadDeadline, withWebsiteUploadDeadline} from './media-retention.js';
 import {Registry} from './catalog.js';
 import {Store, MEDIA_LEASE_MS} from './store.js';
@@ -1848,7 +1849,8 @@ export class MediaUploadService {
     if (!/^[A-Za-z0-9_-]+$/.test(account)) fail('INVALID_ARGUMENT', 'Invalid account ID.');
     const c = this.access(actor, input.platform, account, input.connection_id),
       reviewId = randomUUID();
-    let expires = Date.now() + 300000;
+    // A member of prepare_batch is a group's part: it gets the group window (src/review-window.ts), a single upload review the five minutes.
+    let expires = Date.now() + reviewWindowMs(undefined, this.batchRun.getStore() === true);
     if (
       input.platform === 'linkedin' &&
       typeof input.owner_urn === 'string' &&

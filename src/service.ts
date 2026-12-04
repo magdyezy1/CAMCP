@@ -97,6 +97,7 @@ import {
 import {attachedCandidates} from './attached-candidates.js';
 import {reviewedProviderJob} from './effect-class.js';
 import type {WriteOrigin} from './write-records.js';
+import {duringGroupPart} from './review-window.js';
 import {WorkspaceService, workspaceTool} from './workspace.js';
 import {CampaignRunner, campaignTool, runBudgetMs} from './campaign-runner.js';
 import {inlineVerification, type VerificationSink} from './write-inline-check.js';
@@ -1232,7 +1233,8 @@ export class MirrorService {
         // The calls a group makes for its parts, to prepare each and to execute each in turn, are marked: a part executed by its group's execute
         // was checked with the group (the maker-checker of CMP-05 runs once, for the group, in WriteGroups.execute).
         if (input.action === 'prepare' || input.action === 'execute') this.groupParts.add(input);
-        return this.reviewed(input, actor);
+        // Ownership a part observes outlives the group window (src/review-window.ts).
+        return duringGroupPart(() => this.reviewed(input, actor));
       },
       (actor, id, flags) =>
         new WriteReviewService(

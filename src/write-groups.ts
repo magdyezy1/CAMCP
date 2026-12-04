@@ -23,6 +23,7 @@ import {planRefusalCall, type WriteOrigin} from './write-records.js';
 // The record list a provider's request is split along (ARC-01 phase B, wave 4c: its adapter's `writes.batch`).
 import {providerHooks} from './provider-hooks.js';
 import {builtInputs} from './built-requests.js';
+import {reviewWindowSeconds} from './review-window.js';
 
 /**
  * One approval for a request longer than one native call allows (the owner's item 4, 2026-09-29): Google Ads
@@ -295,7 +296,7 @@ export class WriteGroups {
         {
           parts: count,
           seconds_per_part: seconds,
-          review_window_seconds: 300,
+          review_window_seconds: reviewWindowSeconds(stored[0]?.plan, true),
           // R2.5 M3 round 2, S4-3: a part validated by default (L2-12) spent a request of its own, and its time is part of what each part
           // is given, so the opt-out is named beside fewer records, but only where it would change something (details only).
           shorten_by: [

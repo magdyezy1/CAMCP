@@ -44,6 +44,7 @@ import {accountWriteGranted, assertAccountWrite} from './write-access.js';
 import {pausedParentFollowUp, validatePausedParents} from './paused-parents.js';
 import {familyOf, readThroughFamilies} from './reviewed-families.js';
 import {builtInputs, builtMark} from './built-requests.js';
+import {reviewWindowMs} from './review-window.js';
 import {assertWritesNotPaused} from './owner-operations.js';
 import {planPolicy} from './campaign-inventory.js';
 import {approvalMoney, approvalSummary} from './plan-approval.js';
@@ -1622,7 +1623,8 @@ export class WriteReviewService {
     const fingerprint = sha256(
         stable({tenant: actor.tenantId, user: actor.userId, connection: c.id, plan, ...override}),
       ),
-      expiresAt = Date.now() + 300000;
+      windowMs = reviewWindowMs(plan, origin === 'group_part'),
+      expiresAt = Date.now() + windowMs;
     // WRT-09 (P5's opt-in tier): a deletion on an account whose owner turned the destructive_confirmed tier on.
     const destructive = destructiveRequest(plan, state),
       destructiveTier = destructive && approvalPolicy.require_destructive_confirmation;
@@ -1780,7 +1782,7 @@ export class WriteReviewService {
       fingerprint,
       // True only when execute_requirements lists an acknowledgement (r25-ask-mode-hints; under ask_mode `never` it asks for none).
       confirmation_required: requirements.confirmed === true || acknowledgements.length > 0,
-      expires_in_seconds: 300,
+      expires_in_seconds: windowMs / 1000,
       // A review the provider rejected is returned as before (success and the old fields), and says it cannot be executed
       // (r25-field3-errors, AMCP-03): an agent that reads only the top of the answer is no longer left with a ready review.
       ...(providerCheck?.status === 'provider_rejected' ? {executable: false} : {}),
