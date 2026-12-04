@@ -1,6 +1,7 @@
 import {MirrorError} from './errors.js';
 import type {JsonObject} from './types.js';
 import {metaMessengerStoryRemoved} from './meta-contracts.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * The two creative fields r25-fr-meta-creatives qualifies (the owner's friction report A1, 2026-11-26; audit L3 M9 and
@@ -163,6 +164,18 @@ const maxItems = 50,
 const invalid = (field: string, message: string, extra: JsonObject = {}): never => {
   throw new MirrorError('CREATIVE_INPUT_REQUIRED', message, {field, ...extra});
 };
+/**
+ * The documented codes besides CREATIVE_INPUT_REQUIRED that the rules of a creative's contract carry; a violation set of the creative contract
+ * names them so that its answer lists every rule with its own code (ACCOUNT_SCOPE_MISMATCH is no creative rule and is never one of them).
+ */
+export const metaCreativeCodes: readonly string[] = Object.freeze([
+  'WRITE_CONTRACT_UNAVAILABLE',
+  'DESTINATION_REQUIRED',
+  'META_PLACEMENT_UNAVAILABLE',
+  'META_ADVANTAGE_CREATIVE_FEATURE_UNAVAILABLE',
+  'META_ADVANTAGE_CREATIVE_CHOICE_REQUIRED',
+  'CREATIVE_IDENTITY_CONFLICT',
+]);
 function unsupported(paths: string[], supported: readonly string[], field: string): void {
   if (paths.length)
     throw new MirrorError(
@@ -236,89 +249,163 @@ export function validateMetaAssetFeedSpec(spec: unknown): void {
         for (const key of Object.keys(rule.customization_spec))
           if (!metaCustomizationKeys.includes(key)) bad.push(at + '.customization_spec.' + key);
     });
-  unsupported(bad, metaAssetFeedKeys, 'asset_feed_spec');
+  // r25-violations-waves-1b: every rule of the spec is judged; its refusals carry three documented codes (the set's default and the others
+  // of `metaCreativeCodes`), and the first refusal keeps the code the old code threw first. A rule that reads what another refused is gated.
+  const set = violationSet('CREATIVE_INPUT_REQUIRED', metaCreativeCodes);
+  set.rule('asset_feed_spec', () => unsupported(bad, metaAssetFeedKeys, 'asset_feed_spec'));
 
-  const names: Record<string, Set<string>> = {};
+  const names: Record<string, Set<string>> = {},
+    listed: Record<string, boolean> = {};
+  let itemsHeld = true;
   for (const kind of Object.keys(metaAssetItemKeys)) {
     const list = feed[kind];
     names[kind] = new Set();
+    listed[kind] = true;
     if (list === undefined) continue;
     const field = 'asset_feed_spec.' + kind;
-    if (!Array.isArray(list) || !list.length || list.length > maxItems)
-      invalid(field, field + ' lists 1 to ' + maxItems + ' items.');
+    // The list's shape is the guard of its items.
+    if (
+      !(listed[kind] = set.rule(field, () => {
+        if (!Array.isArray(list) || !list.length || list.length > maxItems)
+          invalid(field, field + ' lists 1 to ' + maxItems + ' items.');
+      }))
+    ) {
+      itemsHeld = false;
+      continue;
+    }
     (list as unknown[]).forEach((item, i) => {
       const at = field + '[' + i + ']';
-      if (!isObject(item)) invalid(at, 'Each item of ' + field + ' is a native object.');
+      if (
+        !set.rule(at, () => {
+          if (!isObject(item)) invalid(at, 'Each item of ' + field + ' is a native object.');
+        })
+      ) {
+        itemsHeld = false;
+        return;
+      }
       const it = item as JsonObject;
-      if (kind === 'images' && !(typeof it.hash === 'string' && /^[A-Za-z0-9]{8,64}$/.test(it.hash)))
-        invalid(at + '.hash', 'Use the exact image hash Meta returned for this ad account.');
+      const ok = [
+        set.rule(at + '.hash', () => {
+          if (kind === 'images' && !(typeof it.hash === 'string' && /^[A-Za-z0-9]{8,64}$/.test(it.hash)))
+            invalid(at + '.hash', 'Use the exact image hash Meta returned for this ad account.');
+        }),
+      ];
       if (kind === 'videos') {
-        if (!numeric(it.video_id))
-          invalid(at + '.video_id', 'Use the video ID from this ad account’s library, as text.');
-        if (present(it.thumbnail_url)) https(it.thumbnail_url, at + '.thumbnail_url');
+        ok.push(
+          set.rule(at + '.video_id', () => {
+            if (!numeric(it.video_id))
+              invalid(at + '.video_id', 'Use the video ID from this ad account’s library, as text.');
+          }),
+        );
+        if (present(it.thumbnail_url))
+          ok.push(set.rule(at + '.thumbnail_url', () => https(it.thumbnail_url, at + '.thumbnail_url')));
       }
-      if (['bodies', 'titles', 'descriptions'].includes(kind)) text(it.text, at + '.text');
+      if (['bodies', 'titles', 'descriptions'].includes(kind))
+        ok.push(set.rule(at + '.text', () => text(it.text, at + '.text')));
       if (kind === 'link_urls') {
-        https(it.website_url, at + '.website_url');
-        if (present(it.display_url)) text(it.display_url, at + '.display_url');
+        ok.push(set.rule(at + '.website_url', () => https(it.website_url, at + '.website_url')));
+        if (present(it.display_url))
+          ok.push(set.rule(at + '.display_url', () => text(it.display_url, at + '.display_url')));
       }
-      for (const name of labelNames(it, at)) names[kind]!.add(name);
+      let labels: string[] = [];
+      ok.push(
+        set.rule(at + '.adlabels', () => {
+          labels = labelNames(it, at);
+        }),
+      );
+      for (const name of labels) names[kind]!.add(name);
+      if (!ok.every(Boolean)) itemsHeld = false;
     });
   }
-  // The catalog format-automation shape carries ad_formats and no assets (owner friction F1, 2026-11-30).
+  // The catalog format-automation shape carries ad_formats and no assets (owner friction F1, 2026-11-30). The rule reads both lists, so it
+  // runs only when they were well-formed.
   const formatOnly = feed.optimization_type === 'FORMAT_AUTOMATION' && Array.isArray(feed.ad_formats);
-  if (!feed.images?.length && !feed.videos?.length && !formatOnly)
-    invalid(
-      'asset_feed_spec',
-      'asset_feed_spec lists at least one image or video, unless it is {optimization_type: FORMAT_AUTOMATION, ad_formats}.',
-    );
-  if (present(feed.call_to_action_types)) {
-    const list = feed.call_to_action_types;
-    if (
-      !Array.isArray(list) ||
-      !list.length ||
-      list.length > 5 ||
-      list.some(v => !/^[A-Z][A-Z_]{0,63}$/.test(String(v)))
-    )
-      invalid('asset_feed_spec.call_to_action_types', 'call_to_action_types lists 1 to 5 call-to-action codes.');
-  }
-  if (present(feed.ad_formats)) {
-    const list = feed.ad_formats;
-    if (!Array.isArray(list) || !list.length || list.some(v => !metaAssetAdFormats.includes(v)))
-      invalid('asset_feed_spec.ad_formats', 'ad_formats lists only', {allowed: [...metaAssetAdFormats]});
-  }
-  if (present(feed.optimization_type) && !metaAssetOptimizationTypes.includes(feed.optimization_type as string))
-    invalid('asset_feed_spec.optimization_type', 'optimization_type is one of the qualified values.', {
-      allowed: [...metaAssetOptimizationTypes],
+  if (listed.images && listed.videos)
+    set.rule('asset_feed_spec', () => {
+      if (!feed.images?.length && !feed.videos?.length && !formatOnly)
+        invalid(
+          'asset_feed_spec',
+          'asset_feed_spec lists at least one image or video, unless it is {optimization_type: FORMAT_AUTOMATION, ad_formats}.',
+        );
     });
-  if (feed.asset_customization_rules === undefined) return;
+  if (present(feed.call_to_action_types))
+    set.rule('asset_feed_spec.call_to_action_types', () => {
+      const list = feed.call_to_action_types;
+      if (
+        !Array.isArray(list) ||
+        !list.length ||
+        list.length > 5 ||
+        list.some(v => !/^[A-Z][A-Z_]{0,63}$/.test(String(v)))
+      )
+        invalid('asset_feed_spec.call_to_action_types', 'call_to_action_types lists 1 to 5 call-to-action codes.');
+    });
+  if (present(feed.ad_formats))
+    set.rule('asset_feed_spec.ad_formats', () => {
+      const list = feed.ad_formats;
+      if (!Array.isArray(list) || !list.length || list.some(v => !metaAssetAdFormats.includes(v)))
+        invalid('asset_feed_spec.ad_formats', 'ad_formats lists only', {allowed: [...metaAssetAdFormats]});
+    });
+  if (present(feed.optimization_type))
+    set.rule('asset_feed_spec.optimization_type', () => {
+      if (!metaAssetOptimizationTypes.includes(feed.optimization_type as string))
+        invalid('asset_feed_spec.optimization_type', 'optimization_type is one of the qualified values.', {
+          allowed: [...metaAssetOptimizationTypes],
+        });
+    });
+  if (feed.asset_customization_rules === undefined) return set.done();
   const rules = feed.asset_customization_rules,
     field = 'asset_feed_spec.asset_customization_rules';
-  if (!Array.isArray(rules) || rules.length < 2 || rules.length > maxItems)
-    invalid(field, field + ' lists 2 to ' + maxItems + ' rules: Meta refuses an asset_feed_spec with fewer than two.');
+  if (
+    !set.rule(field, () => {
+      if (!Array.isArray(rules) || rules.length < 2 || rules.length > maxItems)
+        invalid(
+          field,
+          field + ' lists 2 to ' + maxItems + ' rules: Meta refuses an asset_feed_spec with fewer than two.',
+        );
+    })
+  )
+    return set.done();
   (rules as unknown[]).forEach((rule, i) => {
     const at = field + '[' + i + ']';
-    if (!isObject(rule)) invalid(at, 'Each rule is a native object.');
+    if (
+      !set.rule(at, () => {
+        if (!isObject(rule)) invalid(at, 'Each rule is a native object.');
+      })
+    )
+      return;
     const r = rule as JsonObject,
       labels = Object.keys(metaRuleLabels).filter(key => present(r[key]));
-    if (!labels.length) invalid(at, 'A rule names the asset it shows with a label (image_label, video_label, …).');
+    set.rule(at, () => {
+      if (!labels.length) invalid(at, 'A rule names the asset it shows with a label (image_label, video_label, …).');
+    });
     for (const key of labels) {
       const label = r[key];
-      if (!isObject(label) || Object.keys(label).join() !== 'name' || typeof label.name !== 'string')
-        invalid(at + '.' + key, key + ' is {name}.');
-      if (!names[metaRuleLabels[key]!]!.has((label as JsonObject).name as string))
-        invalid(
-          at + '.' + key,
-          'No ' + metaRuleLabels[key] + ' asset carries the label ' + JSON.stringify((label as JsonObject).name) + '.',
-          {
-            label: (label as JsonObject).name,
-          },
-        );
+      // The label must exist among the assets, which is judged only when the assets' own labels were well-formed.
+      const shaped = set.rule(at + '.' + key, () => {
+        if (!isObject(label) || Object.keys(label).join() !== 'name' || typeof label.name !== 'string')
+          invalid(at + '.' + key, key + ' is {name}.');
+      });
+      if (shaped && itemsHeld && listed[metaRuleLabels[key]!])
+        set.rule(at + '.' + key, () => {
+          if (!names[metaRuleLabels[key]!]!.has((label as JsonObject).name as string))
+            invalid(
+              at + '.' + key,
+              'No ' +
+                metaRuleLabels[key] +
+                ' asset carries the label ' +
+                JSON.stringify((label as JsonObject).name) +
+                '.',
+              {label: (label as JsonObject).name},
+            );
+        });
     }
-    if (present(r.priority) && !(Number.isInteger(r.priority) && (r.priority as number) >= 1))
-      invalid(at + '.priority', 'priority is a whole number from 1.');
-    placementSpec(r.customization_spec, at + '.customization_spec');
+    set.rule(at + '.priority', () => {
+      if (present(r.priority) && !(Number.isInteger(r.priority) && (r.priority as number) >= 1))
+        invalid(at + '.priority', 'priority is a whole number from 1.');
+    });
+    set.rule(at + '.customization_spec', () => placementSpec(r.customization_spec, at + '.customization_spec'));
   });
+  set.done();
 }
 
 /** One customization_spec: known platforms, each <platform>_positions required for its platform and known (asset rules and customization_rules_spec). */
@@ -353,51 +440,75 @@ function placementSpec(cs: unknown, field: string): void {
 }
 
 /** The creative's template_data and product_set_id: both or neither, an owned set is read at review. */
-export function validateMetaProductSetCreative(body: JsonObject): void {
+export function validateMetaProductSetCreative(body: JsonObject, feedHeld = true): void {
   const story = isObject(body.object_story_spec) ? body.object_story_spec : {},
     data = story.template_data,
     set = body.product_set_id;
   if (set === undefined && data === undefined) return;
-  if (set !== undefined && !numeric(set)) invalid('product_set_id', 'Use the product set ID, as text.');
-  if (set === undefined)
-    invalid('product_set_id', 'object_story_spec.template_data needs the product_set_id it shows.');
-  if (data === undefined)
-    invalid(
-      'object_story_spec.template_data',
-      'A catalog creative needs object_story_spec.template_data with its link.',
+  // r25-violations-waves-1b: the pairing of set and data, and the data's own rules, are each judged (several documented codes, see
+  // `metaCreativeCodes`). Only a missing or non-object template_data stops the rest: every later rule reads it.
+  const rules = violationSet('CREATIVE_INPUT_REQUIRED', metaCreativeCodes);
+  if (set !== undefined) {
+    rules.rule('product_set_id', () => {
+      if (!numeric(set)) invalid('product_set_id', 'Use the product set ID, as text.');
+    });
+  } else
+    rules.rule('product_set_id', () =>
+      invalid('product_set_id', 'object_story_spec.template_data needs the product_set_id it shows.'),
     );
-  if (!isObject(data)) invalid('object_story_spec.template_data', 'template_data must be a native object.');
+  if (set !== undefined && data === undefined)
+    rules.rule('object_story_spec.template_data', () =>
+      invalid(
+        'object_story_spec.template_data',
+        'A catalog creative needs object_story_spec.template_data with its link.',
+      ),
+    );
+  if (data !== undefined && !isObject(data))
+    rules.rule('object_story_spec.template_data', () =>
+      invalid('object_story_spec.template_data', 'template_data must be a native object.'),
+    );
+  if (!isObject(data)) return rules.done();
   const td = data as JsonObject;
-  unsupported(
-    Object.keys(td)
-      .filter(key => !metaTemplateDataKeys.includes(key) || metaTemplateUncheckedIdKeys.includes(key))
-      .map(key => 'object_story_spec.template_data.' + key),
-    metaTemplateDataKeys.filter(key => !metaTemplateUncheckedIdKeys.includes(key)),
-    'object_story_spec.template_data',
+  rules.rule('object_story_spec.template_data', () =>
+    unsupported(
+      Object.keys(td)
+        .filter(key => !metaTemplateDataKeys.includes(key) || metaTemplateUncheckedIdKeys.includes(key))
+        .map(key => 'object_story_spec.template_data.' + key),
+      metaTemplateDataKeys.filter(key => !metaTemplateUncheckedIdKeys.includes(key)),
+      'object_story_spec.template_data',
+    ),
   );
-  if (
-    Object.keys(story).some(
-      key => !['page_id', 'instagram_user_id', 'instagram_actor_id', 'template_data'].includes(key),
+  rules.rule('object_story_spec', () => {
+    if (
+      Object.keys(story).some(
+        key => !['page_id', 'instagram_user_id', 'instagram_actor_id', 'template_data'].includes(key),
+      )
     )
-  )
-    invalid(
-      'object_story_spec',
-      'A catalog creative’s story holds the Page, the Instagram account and template_data only.',
-    );
+      invalid(
+        'object_story_spec',
+        'A catalog creative’s story holds the Page, the Instagram account and template_data only.',
+      );
+  });
   // A catalog creative may carry the format-automation feed (ad_formats, no assets) beside its template_data (owner friction F1, 2026-11-30).
-  if (
-    (body.asset_feed_spec !== undefined && !isFormatAutomationFeed(body.asset_feed_spec)) ||
-    body.object_story_id !== undefined ||
-    body.source_instagram_media_id !== undefined
-  )
-    invalid(
-      'product_set_id',
-      'A catalog creative is its own source: do not combine it with a post, media or asset_feed_spec.',
-    );
-  if (td.link === undefined)
-    invalid('object_story_spec.template_data.link', 'template_data.link is the destination, over https.');
-  https(td.link, 'object_story_spec.template_data.link');
-  linkDataValues(td, 'object_story_spec.template_data.', {});
+  rules.rule('product_set_id', () => {
+    if (
+      // A feed that its own check refused is not also called a second source (`feedHeld` is that check's result).
+      (feedHeld && body.asset_feed_spec !== undefined && !isFormatAutomationFeed(body.asset_feed_spec)) ||
+      body.object_story_id !== undefined ||
+      body.source_instagram_media_id !== undefined
+    )
+      invalid(
+        'product_set_id',
+        'A catalog creative is its own source: do not combine it with a post, media or asset_feed_spec.',
+      );
+  });
+  rules.rule('object_story_spec.template_data.link', () => {
+    if (td.link === undefined)
+      invalid('object_story_spec.template_data.link', 'template_data.link is the destination, over https.');
+    https(td.link, 'object_story_spec.template_data.link');
+  });
+  rules.rule('object_story_spec.template_data', () => linkDataValues(td, 'object_story_spec.template_data.', {}));
+  rules.done();
 }
 
 /** What a call to action may carry beyond {link}: only a Page-story link_data or video_data has the Page (ctx.pageId). */
@@ -407,72 +518,128 @@ type LinkCtx = {pageId?: string; rich?: boolean};
  * value-checked and the IDs inside it are collected by metaCreativeAssetIds for the ownership reads at review.
  */
 function linkDataValues(td: JsonObject, tdAt: string, ctx: LinkCtx): void {
-  if (td.boosted_product_set_id !== undefined && !numeric(td.boosted_product_set_id))
-    invalid(tdAt + 'boosted_product_set_id', 'Use the product set ID, as text.');
+  // r25-violations-waves-1b: every field is judged and the refusal lists each, with its own code where the rule has one (see
+  // `metaCreativeCodes`). The fields are independent; only a card's shape is the guard of that card's own fields.
+  const set = violationSet('CREATIVE_INPUT_REQUIRED', metaCreativeCodes);
+  const rule = (key: string, check: () => void) => set.rule(tdAt + key, check);
+  if (td.boosted_product_set_id !== undefined)
+    rule('boosted_product_set_id', () => {
+      if (!numeric(td.boosted_product_set_id))
+        invalid(tdAt + 'boosted_product_set_id', 'Use the product set ID, as text.');
+    });
   for (const key of ['automated_product_tags', 'is_local_expansion', 'smart_pse_enabled'])
-    if (td[key] !== undefined && typeof td[key] !== 'boolean') invalid(tdAt + key, key + ' is true or false.');
-  for (const key of ['message', 'name', 'description', 'caption']) if (td[key] !== undefined) text(td[key], tdAt + key);
+    if (td[key] !== undefined)
+      rule(key, () => {
+        if (typeof td[key] !== 'boolean') invalid(tdAt + key, key + ' is true or false.');
+      });
+  for (const key of ['message', 'name', 'description', 'caption'])
+    if (td[key] !== undefined) rule(key, () => text(td[key], tdAt + key));
   for (const key of ['multi_share_end_card', 'multi_share_optimized', 'show_multiple_images', 'force_single_link'])
-    if (td[key] !== undefined && typeof td[key] !== 'boolean') invalid(tdAt + key, key + ' is true or false.');
-  if (td.image_hash !== undefined) imageHash(td.image_hash, tdAt + 'image_hash');
-  if (td.picture !== undefined) https(td.picture, tdAt + 'picture');
+    if (td[key] !== undefined)
+      rule(key, () => {
+        if (typeof td[key] !== 'boolean') invalid(tdAt + key, key + ' is true or false.');
+      });
+  if (td.image_hash !== undefined) rule('image_hash', () => imageHash(td.image_hash, tdAt + 'image_hash'));
+  if (td.picture !== undefined) rule('picture', () => https(td.picture, tdAt + 'picture'));
   // Every other accepted field is value-checked here, so none passes by its name alone (lead review S2-3).
-  for (const key of ['page_welcome_message', 'ad_context']) if (td[key] !== undefined) text(td[key], tdAt + key);
-  if (td.additional_image_index !== undefined && !integer(td.additional_image_index, 0, 100))
-    invalid(tdAt + 'additional_image_index', 'additional_image_index is a whole number from 0 to 100.');
-  if (td.use_flexible_image_aspect_ratio !== undefined && typeof td.use_flexible_image_aspect_ratio !== 'boolean')
-    invalid(tdAt + 'use_flexible_image_aspect_ratio', 'use_flexible_image_aspect_ratio is true or false.');
-  if (td.format_option !== undefined && !metaFormatOptions.includes(td.format_option as string))
-    invalid(tdAt + 'format_option', 'format_option is one of Meta’s values.', {allowed: metaFormatOptions});
-  if (
-    td.attachment_style !== undefined &&
-    !(typeof td.attachment_style === 'string' && /^[a-z_]{1,32}$/.test(td.attachment_style))
-  )
-    invalid(tdAt + 'attachment_style', 'attachment_style is a lowercase enum value.');
+  for (const key of ['page_welcome_message', 'ad_context'])
+    if (td[key] !== undefined) rule(key, () => text(td[key], tdAt + key));
+  if (td.additional_image_index !== undefined)
+    rule('additional_image_index', () => {
+      if (!integer(td.additional_image_index, 0, 100))
+        invalid(tdAt + 'additional_image_index', 'additional_image_index is a whole number from 0 to 100.');
+    });
+  if (td.use_flexible_image_aspect_ratio !== undefined)
+    rule('use_flexible_image_aspect_ratio', () => {
+      if (typeof td.use_flexible_image_aspect_ratio !== 'boolean')
+        invalid(tdAt + 'use_flexible_image_aspect_ratio', 'use_flexible_image_aspect_ratio is true or false.');
+    });
+  if (td.format_option !== undefined)
+    rule('format_option', () => {
+      if (!metaFormatOptions.includes(td.format_option as string))
+        invalid(tdAt + 'format_option', 'format_option is one of Meta’s values.', {allowed: metaFormatOptions});
+    });
+  if (td.attachment_style !== undefined)
+    rule('attachment_style', () => {
+      if (!(typeof td.attachment_style === 'string' && /^[a-z_]{1,32}$/.test(td.attachment_style)))
+        invalid(tdAt + 'attachment_style', 'attachment_style is a lowercase enum value.');
+    });
   for (const key of ['retailer_item_ids', 'preferred_image_tags', 'preferred_video_tags'])
-    if (td[key] !== undefined) stringList(td[key], tdAt + key, 100);
-  if (td.image_crops !== undefined) imageCrops(td.image_crops, tdAt + 'image_crops');
-  if (td.image_layer_specs !== undefined) imageLayers(td.image_layer_specs, tdAt + 'image_layer_specs');
-  if (td.static_fallback_spec !== undefined) staticFallback(td.static_fallback_spec, tdAt + 'static_fallback_spec');
-  if (td.image_overlay_spec !== undefined) imageOverlay(td.image_overlay_spec, tdAt + 'image_overlay_spec');
+    if (td[key] !== undefined) rule(key, () => stringList(td[key], tdAt + key, 100));
+  if (td.image_crops !== undefined) rule('image_crops', () => imageCrops(td.image_crops, tdAt + 'image_crops'));
+  if (td.image_layer_specs !== undefined)
+    rule('image_layer_specs', () => imageLayers(td.image_layer_specs, tdAt + 'image_layer_specs'));
+  if (td.static_fallback_spec !== undefined)
+    rule('static_fallback_spec', () => staticFallback(td.static_fallback_spec, tdAt + 'static_fallback_spec'));
+  if (td.image_overlay_spec !== undefined)
+    rule('image_overlay_spec', () => imageOverlay(td.image_overlay_spec, tdAt + 'image_overlay_spec'));
   if (td.post_click_configuration !== undefined)
-    postClick(td.post_click_configuration, tdAt + 'post_click_configuration');
-  if (td.app_link_spec !== undefined) appLinkSpec(td.app_link_spec, tdAt + 'app_link_spec');
-  if (td.sponsorship_info !== undefined) sponsorshipInfo(td.sponsorship_info, tdAt + 'sponsorship_info');
+    rule('post_click_configuration', () => postClick(td.post_click_configuration, tdAt + 'post_click_configuration'));
+  if (td.app_link_spec !== undefined)
+    rule('app_link_spec', () => appLinkSpec(td.app_link_spec, tdAt + 'app_link_spec'));
+  if (td.sponsorship_info !== undefined)
+    rule('sponsorship_info', () => sponsorshipInfo(td.sponsorship_info, tdAt + 'sponsorship_info'));
   if (td.customization_rules_spec !== undefined)
-    customizationRules(td.customization_rules_spec, tdAt + 'customization_rules_spec');
+    rule('customization_rules_spec', () =>
+      customizationRules(td.customization_rules_spec, tdAt + 'customization_rules_spec'),
+    );
   if (td.collection_thumbnails !== undefined)
-    collectionThumbnails(td.collection_thumbnails, tdAt + 'collection_thumbnails', td.child_attachments);
+    rule('collection_thumbnails', () =>
+      collectionThumbnails(td.collection_thumbnails, tdAt + 'collection_thumbnails', td.child_attachments),
+    );
   if (td.child_attachments !== undefined) {
     const at = tdAt + 'child_attachments',
       cards = td.child_attachments;
-    if (!Array.isArray(cards) || !cards.length || cards.length > 10)
-      invalid(at, 'child_attachments lists 1 to 10 cards (Meta: 2 to 5, up to 10 with multi_share_optimized).');
-    (cards as unknown[]).forEach((item, i) => {
-      const here = at + '[' + i + ']';
-      if (!isObject(item)) invalid(here, 'Each child attachment is a native object.');
-      const card = item as JsonObject;
-      unsupported(
-        Object.keys(card)
-          .filter(key => !metaChildAttachmentKeys.includes(key) || metaChildUncheckedIdKeys.includes(key))
-          .map(key => here + '.' + key),
-        metaChildAttachmentKeys.filter(key => !metaChildUncheckedIdKeys.includes(key)),
-        here,
-      );
-      if (card.video_id !== undefined && !numeric(card.video_id))
-        invalid(here + '.video_id', 'Use the video ID from this ad account’s library, as text.');
-      if (card.image_hash !== undefined) imageHash(card.image_hash, here + '.image_hash');
-      if (card.image_crops !== undefined) imageCrops(card.image_crops, here + '.image_crops');
-      if (card.picture !== undefined) https(card.picture, here + '.picture');
-      if (card.link !== undefined) https(card.link, here + '.link');
-      for (const key of ['name', 'description', 'caption'])
-        if (card[key] !== undefined) text(card[key], here + '.' + key);
-      if (card.static_card !== undefined && typeof card.static_card !== 'boolean')
-        invalid(here + '.static_card', 'static_card is true or false.');
-      if (card.call_to_action !== undefined) callToAction(card.call_to_action, here + '.call_to_action', ctx);
-    });
+    if (
+      set.rule(at, () => {
+        if (!Array.isArray(cards) || !cards.length || cards.length > 10)
+          invalid(at, 'child_attachments lists 1 to 10 cards (Meta: 2 to 5, up to 10 with multi_share_optimized).');
+      })
+    )
+      (cards as unknown[]).forEach((item, i) => {
+        const here = at + '[' + i + ']';
+        // A card that is no object is the guard of its own fields alone.
+        if (
+          !set.rule(here, () => {
+            if (!isObject(item)) invalid(here, 'Each child attachment is a native object.');
+          })
+        )
+          return;
+        const card = item as JsonObject,
+          cardRule = (key: string, check: () => void) => set.rule(here + '.' + key, check);
+        cardRule('keys', () =>
+          unsupported(
+            Object.keys(card)
+              .filter(key => !metaChildAttachmentKeys.includes(key) || metaChildUncheckedIdKeys.includes(key))
+              .map(key => here + '.' + key),
+            metaChildAttachmentKeys.filter(key => !metaChildUncheckedIdKeys.includes(key)),
+            here,
+          ),
+        );
+        if (card.video_id !== undefined)
+          cardRule('video_id', () => {
+            if (!numeric(card.video_id))
+              invalid(here + '.video_id', 'Use the video ID from this ad account’s library, as text.');
+          });
+        if (card.image_hash !== undefined)
+          cardRule('image_hash', () => imageHash(card.image_hash, here + '.image_hash'));
+        if (card.image_crops !== undefined)
+          cardRule('image_crops', () => imageCrops(card.image_crops, here + '.image_crops'));
+        if (card.picture !== undefined) cardRule('picture', () => https(card.picture, here + '.picture'));
+        if (card.link !== undefined) cardRule('link', () => https(card.link, here + '.link'));
+        for (const key of ['name', 'description', 'caption'])
+          if (card[key] !== undefined) cardRule(key, () => text(card[key], here + '.' + key));
+        if (card.static_card !== undefined)
+          cardRule('static_card', () => {
+            if (typeof card.static_card !== 'boolean') invalid(here + '.static_card', 'static_card is true or false.');
+          });
+        if (card.call_to_action !== undefined)
+          cardRule('call_to_action', () => callToAction(card.call_to_action, here + '.call_to_action', ctx));
+      });
   }
-  if (td.call_to_action !== undefined) callToAction(td.call_to_action, tdAt + 'call_to_action', ctx);
+  if (td.call_to_action !== undefined)
+    rule('call_to_action', () => callToAction(td.call_to_action, tdAt + 'call_to_action', ctx));
+  set.done();
 }
 
 /** The SDK 26.0.2 fields of AdCreativeLinkData that a Page story's link_data may carry (the 37 of template_data and 3 more). */
@@ -1355,42 +1522,65 @@ const metaCtaValueKeys = [
 function richCtaValue(value: unknown, at: string, type: string, ctx: LinkCtx): void {
   if (!isObject(value)) invalid(at, 'call_to_action.value must be a native object.');
   const v = value as JsonObject;
-  unsupported(
-    Object.keys(v)
-      .filter(key => !metaCtaValueKeys.includes(key))
-      .map(key => at + '.' + key),
-    metaCtaValueKeys,
-    at,
+  // r25-violations-waves-1b: every key of the value is judged, each refusal with its own code (see `metaCreativeCodes`).
+  const set = violationSet('CREATIVE_INPUT_REQUIRED', metaCreativeCodes);
+  set.rule(at, () =>
+    unsupported(
+      Object.keys(v)
+        .filter(key => !metaCtaValueKeys.includes(key))
+        .map(key => at + '.' + key),
+      metaCtaValueKeys,
+      at,
+    ),
   );
-  if (v.link !== undefined) {
-    if (type === 'CALL_NOW' && typeof v.link === 'string' && /^tel:\+?[0-9]{5,20}$/.test(v.link)) {
-      // a phone number to dial
-    } else https(v.link, at + '.link');
-  }
-  if (v.link_caption !== undefined) text(v.link_caption, at + '.link_caption');
+  if (v.link !== undefined)
+    set.rule(at + '.link', () => {
+      if (type === 'CALL_NOW' && typeof v.link === 'string' && /^tel:\+?[0-9]{5,20}$/.test(v.link)) {
+        // a phone number to dial
+      } else https(v.link, at + '.link');
+    });
+  if (v.link_caption !== undefined) set.rule(at + '.link_caption', () => text(v.link_caption, at + '.link_caption'));
   for (const key of ['link_format', 'app_destination'])
-    if (
-      v[key] !== undefined &&
-      !(
-        typeof v[key] === 'string' &&
-        /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(v[key] as string) &&
-        !/[0-9]{6,}/.test(v[key] as string)
-      )
-    )
-      invalid(at + '.' + key, key + ' is an enum value.');
-  for (const key of ['app_link', 'android_url', 'ios_url']) if (v[key] !== undefined) appUrl(v[key], at + '.' + key);
-  if (v.product_link !== undefined) https(v.product_link, at + '.product_link');
+    if (v[key] !== undefined)
+      set.rule(at + '.' + key, () => {
+        if (!(
+          typeof v[key] === 'string' &&
+          /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(v[key] as string) &&
+          !/[0-9]{6,}/.test(v[key] as string)
+        ))
+          invalid(at + '.' + key, key + ' is an enum value.');
+      });
+  for (const key of ['app_link', 'android_url', 'ios_url'])
+    if (v[key] !== undefined) set.rule(at + '.' + key, () => appUrl(v[key], at + '.' + key));
+  if (v.product_link !== undefined) set.rule(at + '.product_link', () => https(v.product_link, at + '.product_link'));
   if (v.object_store_urls !== undefined) {
-    if (!Array.isArray(v.object_store_urls) || !v.object_store_urls.length || v.object_store_urls.length > 10)
-      invalid(at + '.object_store_urls', 'object_store_urls lists 1 to 10 https store links.');
-    (v.object_store_urls as unknown[]).forEach((u, i) => https(u, at + '.object_store_urls[' + i + ']'));
+    const listAt = at + '.object_store_urls';
+    // The list's shape is the guard of its links.
+    if (
+      set.rule(listAt, () => {
+        if (!Array.isArray(v.object_store_urls) || !v.object_store_urls.length || v.object_store_urls.length > 10)
+          invalid(listAt, 'object_store_urls lists 1 to 10 https store links.');
+      })
+    )
+      (v.object_store_urls as unknown[]).forEach((u, i) =>
+        set.rule(listAt + '[' + i + ']', () => https(u, listAt + '[' + i + ']')),
+      );
   }
-  if (v.page !== undefined && (!numeric(v.page) || v.page !== ctx.pageId))
-    invalid(at + '.page', 'A call to action may name only this creative’s own Page (object_story_spec.page_id).');
-  if (v.lead_gen_form_id !== undefined && !numeric(v.lead_gen_form_id))
-    invalid(at + '.lead_gen_form_id', 'Use the lead form ID of this creative’s Page, as text.');
-  if (v.application !== undefined && !numeric(v.application))
-    invalid(at + '.application', 'Use the application ID of this ad account, as text.');
+  if (v.page !== undefined)
+    set.rule(at + '.page', () => {
+      if (!numeric(v.page) || v.page !== ctx.pageId)
+        invalid(at + '.page', 'A call to action may name only this creative’s own Page (object_story_spec.page_id).');
+    });
+  if (v.lead_gen_form_id !== undefined)
+    set.rule(at + '.lead_gen_form_id', () => {
+      if (!numeric(v.lead_gen_form_id))
+        invalid(at + '.lead_gen_form_id', 'Use the lead form ID of this creative’s Page, as text.');
+    });
+  if (v.application !== undefined)
+    set.rule(at + '.application', () => {
+      if (!numeric(v.application)) invalid(at + '.application', 'Use the application ID of this ad account, as text.');
+    });
+  set.done();
 }
 const list = (v: unknown): JsonObject[] => (Array.isArray(v) ? v.filter(isObject) : []);
 const names = (item: JsonObject): string[] =>

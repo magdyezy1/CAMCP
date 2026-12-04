@@ -1,4 +1,5 @@
 import {MirrorError} from './errors.js';
+import {violationSet} from './violation-set.js';
 import {tiktokConversionGetPath} from './tiktok-custom-conversions.js';
 import type {CompiledRequest, JsonObject} from './types.js';
 
@@ -32,16 +33,29 @@ export function tiktokAdgroupConversion(plan: CompiledRequest): {id: string; pix
       '/adgroup/update/ does not accept custom_conversion_id; create a new ad group to optimize for a custom conversion.',
     );
   if (plan.path !== '/v1.3/adgroup/create/') return;
-  if (!id(b.custom_conversion_id))
-    invalid('custom_conversion_id', 'custom_conversion_id must be a numeric custom conversion ID.');
-  if (b.app_id !== undefined || b.app_config !== undefined)
-    invalid('custom_conversion_id', 'Custom conversions on app event sources are not qualified.');
-  if (!id(b.pixel_id)) invalid('pixel_id', 'Send the pixel_id the custom conversion belongs to.');
-  if (b.optimization_goal !== 'CONVERT')
-    invalid('optimization_goal', 'A pixel custom conversion needs optimization_goal CONVERT.');
-  if (typeof b.optimization_event !== 'string')
-    invalid('optimization_event', 'Send the optimization_event the custom conversion is based on.');
-  return {id: b.custom_conversion_id, pixel: b.pixel_id};
+  // Every rule is judged and the create is refused once with all (r25-violations-waves-1b); no rule reads a value another judges.
+  const set = violationSet('INVALID_TIKTOK_CUSTOM_CONVERSION');
+  set.rule('custom_conversion_id', () => {
+    if (!id(b.custom_conversion_id))
+      invalid('custom_conversion_id', 'custom_conversion_id must be a numeric custom conversion ID.');
+  });
+  set.rule('custom_conversion_id', () => {
+    if (b.app_id !== undefined || b.app_config !== undefined)
+      invalid('custom_conversion_id', 'Custom conversions on app event sources are not qualified.');
+  });
+  set.rule('pixel_id', () => {
+    if (!id(b.pixel_id)) invalid('pixel_id', 'Send the pixel_id the custom conversion belongs to.');
+  });
+  set.rule('optimization_goal', () => {
+    if (b.optimization_goal !== 'CONVERT')
+      invalid('optimization_goal', 'A pixel custom conversion needs optimization_goal CONVERT.');
+  });
+  set.rule('optimization_event', () => {
+    if (typeof b.optimization_event !== 'string')
+      invalid('optimization_event', 'Send the optimization_event the custom conversion is based on.');
+  });
+  set.done();
+  return {id: b.custom_conversion_id as string, pixel: b.pixel_id as string};
 }
 /** Review state for the referenced conversion: its identity, pixel, event and whether TikTok accepts it now. */
 export function tiktokConversionEligibility(data: JsonObject): JsonObject {

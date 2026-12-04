@@ -3,6 +3,7 @@ import type {ReviewedFamily} from './reviewed-family.js';
 import {defineFamily, familyErrors, readOf, type ReasonFirstRefusal} from './family-kit.js';
 import {googleJson, assertGoogleAdsScope} from './google-contracts.js';
 import {stable, sha256} from './security.js';
+import {violationSet} from './violation-set.js';
 import type {CompiledRequest, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 import {googleAdsCustomers} from './google-version.js';
@@ -152,48 +153,75 @@ export function biddingEventInstant(value: string, zone: string): number {
   return matches[0]!;
 }
 function record(p: CompiledRequest, kind: Kind, row: JsonObject, complete = false, observed = false) {
-  if (row.name !== undefined && !text(row.name, 255)) fail('Event names require 1–255 characters.');
-  if (row.description !== undefined && !text(row.description, 2048, true))
-    fail('Descriptions use at most 2048 characters.');
-  if (
-    row.scope !== undefined &&
-    !(observed ? ['CAMPAIGN', 'CHANNEL', 'CUSTOMER'] : ['CAMPAIGN', 'CHANNEL']).includes(row.scope)
-  )
-    fail('Choose CAMPAIGN or CHANNEL; CUSTOMER is a read-only legacy scope.');
-  if (row.campaigns !== undefined) list(row.campaigns, 2000, v => typeof v === 'string' && rn(p, v, 'campaigns') === v);
-  if (row.advertisingChannelTypes !== undefined)
-    list(row.advertisingChannelTypes, 3, v => typeof v === 'string' && ['SEARCH', 'SHOPPING', 'DISPLAY'].includes(v));
-  if (row.devices !== undefined)
+  // Every rule of the record is judged (r25-violations-waves-1b). The rules of a complete event read the values the rules above them judge, so
+  // each runs only when those held: a refused scope is not also called a missing one, a refused date not also called out of order.
+  const set = violationSet('INVALID_BIDDING_EVENT'),
+    ok = (field: string, present: boolean, check: () => void) => !present || set.rule(field, check);
+  // The rules run in the order the throw-first code judged them (name, description, scope, lists, devices, dates, multiplier), so the first
+  // refusal is the old one.
+  const name = ok('name', row.name !== undefined, () => {
+    if (!text(row.name, 255)) fail('Event names require 1–255 characters.');
+  });
+  ok('description', row.description !== undefined, () => {
+    if (!text(row.description, 2048, true)) fail('Descriptions use at most 2048 characters.');
+  });
+  const scope = ok('scope', row.scope !== undefined, () => {
+      if (!(observed ? ['CAMPAIGN', 'CHANNEL', 'CUSTOMER'] : ['CAMPAIGN', 'CHANNEL']).includes(row.scope))
+        fail('Choose CAMPAIGN or CHANNEL; CUSTOMER is a read-only legacy scope.');
+    }),
+    campaigns = ok('campaigns', row.campaigns !== undefined, () =>
+      list(row.campaigns, 2000, v => typeof v === 'string' && rn(p, v, 'campaigns') === v),
+    ),
+    channels = ok('advertisingChannelTypes', row.advertisingChannelTypes !== undefined, () =>
+      list(row.advertisingChannelTypes, 3, v => typeof v === 'string' && ['SEARCH', 'SHOPPING', 'DISPLAY'].includes(v)),
+    );
+  ok('devices', row.devices !== undefined, () =>
     list(
       row.devices,
       5,
       v => typeof v === 'string' && ['MOBILE', 'TABLET', 'DESKTOP', 'CONNECTED_TV', 'OTHER'].includes(v),
-    );
-  if (row.startDateTime !== undefined) wall(row.startDateTime);
-  if (row.endDateTime !== undefined) wall(row.endDateTime);
-  if (
-    row.conversionRateModifier !== undefined &&
-    (kind !== 'biddingSeasonalityAdjustments' ||
+    ),
+  );
+  const start = ok('startDateTime', row.startDateTime !== undefined, () => void wall(row.startDateTime)),
+    end = ok('endDateTime', row.endDateTime !== undefined, () => void wall(row.endDateTime));
+  ok('conversionRateModifier', row.conversionRateModifier !== undefined, () => {
+    if (
+      kind !== 'biddingSeasonalityAdjustments' ||
       typeof row.conversionRateModifier !== 'number' ||
       !Number.isFinite(row.conversionRateModifier) ||
       row.conversionRateModifier < 0.1 ||
-      row.conversionRateModifier > 10)
-  )
-    fail('The conversion-rate multiplier is a number from 0.1 to 10, not a percentage.');
-  if (complete) {
-    if (!text(row.name, 255) || !row.scope || !row.startDateTime || !row.endDateTime)
-      fail('The complete event needs name, scope and both dates.');
-    if (
-      (row.scope === 'CAMPAIGN' && (!row.campaigns?.length || row.advertisingChannelTypes?.length)) ||
-      (row.scope === 'CHANNEL' && (!row.advertisingChannelTypes?.length || row.campaigns?.length)) ||
-      (row.scope === 'CUSTOMER' && (row.campaigns?.length || row.advertisingChannelTypes?.length))
+      row.conversionRateModifier > 10
     )
-      fail(
-        'Campaign and channel scopes are mutually exclusive; explicitly clear the previous scope list when changing scope.',
-      );
-    if (wall(row.endDateTime) <= wall(row.startDateTime))
-      fail('The end is exclusive and must follow the inclusive start.');
+      fail('The conversion-rate multiplier is a number from 0.1 to 10, not a percentage.');
+  });
+  if (complete) {
+    const present =
+      name &&
+      scope &&
+      start &&
+      end &&
+      set.rule('name', () => {
+        if (!text(row.name, 255) || !row.scope || !row.startDateTime || !row.endDateTime)
+          fail('The complete event needs name, scope and both dates.');
+      });
+    if (present && campaigns && channels)
+      set.rule('scope', () => {
+        if (
+          (row.scope === 'CAMPAIGN' && (!row.campaigns?.length || row.advertisingChannelTypes?.length)) ||
+          (row.scope === 'CHANNEL' && (!row.advertisingChannelTypes?.length || row.campaigns?.length)) ||
+          (row.scope === 'CUSTOMER' && (row.campaigns?.length || row.advertisingChannelTypes?.length))
+        )
+          fail(
+            'Campaign and channel scopes are mutually exclusive; explicitly clear the previous scope list when changing scope.',
+          );
+      });
+    if (present)
+      set.rule('endDateTime', () => {
+        if (wall(row.endDateTime) <= wall(row.startDateTime))
+          fail('The end is exclusive and must follow the inclusive start.');
+      });
   }
+  set.done();
 }
 function canonical(p: CompiledRequest, kind: Kind, value: JsonObject): JsonObject {
   const out: JsonObject = {

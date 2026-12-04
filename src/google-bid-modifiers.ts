@@ -4,6 +4,7 @@ import {defineFamily, familyErrors, readOf, type ReasonFirstRefusal} from './fam
 import * as campaignBid from './google-campaign-bid-modifiers.js';
 import {googleJson, assertGoogleAdsScope} from './google-contracts.js';
 import {stable} from './security.js';
+import {violationSet} from './violation-set.js';
 import type {CompiledRequest, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 import {googleAdsCustomers} from './google-version.js';
@@ -108,34 +109,41 @@ const groupFor = (p: CompiledRequest, op: JsonObject) =>
         .split('/')
         .at(-1)!
         .split('~')[0];
-function criterion(r: JsonObject): string {
+/** The criterion's rules go into the operation's `set` (r25-violations-waves-1b); the kind and the object are its guards and stop it alone. */
+function criterion(r: JsonObject, into?: ReturnType<typeof violationSet>): string {
+  // Without a caller's set (a state check of a read criterion) the criterion's own rules are judged together and refused at its end.
+  const set = into ?? violationSet('INVALID_BID_MODIFIER');
   const kinds = Object.keys(criteria).filter(k => r[k] !== undefined);
   if (kinds.length !== 1) fail('Supply exactly one device or hotel criterion.');
   const k = kinds[0]!,
     v = r[k];
   if (!object(v)) fail('The criterion must be a native object.');
-  const fields = criteria[k as keyof typeof criteria];
-  only(v, fields);
-  if (k === 'device' && !['MOBILE', 'DESKTOP', 'TABLET', 'CONNECTED_TV', 'OTHER'].includes(v.type))
-    fail('Choose a documented device enum.');
-  if (k === 'hotelDateSelectionType' && !['DEFAULT_SELECTION', 'USER_SELECTED'].includes(v.type))
-    fail('Choose DEFAULT_SELECTION or USER_SELECTED.');
-  if (
-    k === 'hotelCheckInDay' &&
-    !['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY', 'SUNDAY'].includes(v.dayOfWeek)
-  )
-    fail('Choose a hotel check-in weekday.');
+  const fields = criteria[k as keyof typeof criteria],
+    at = 'create.' + k;
+  set.rule(at, () => only(v, fields));
+  set.rule(at + '.type', () => {
+    if (k === 'device' && !['MOBILE', 'DESKTOP', 'TABLET', 'CONNECTED_TV', 'OTHER'].includes(v.type))
+      fail('Choose a documented device enum.');
+    if (k === 'hotelDateSelectionType' && !['DEFAULT_SELECTION', 'USER_SELECTED'].includes(v.type))
+      fail('Choose DEFAULT_SELECTION or USER_SELECTED.');
+  });
+  if (k === 'hotelCheckInDay')
+    set.rule(at + '.dayOfWeek', () => {
+      if (!['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY', 'SUNDAY'].includes(v.dayOfWeek))
+        fail('Choose a hotel check-in weekday.');
+    });
   if (k === 'hotelAdvanceBookingWindow' || k === 'hotelLengthOfStay') {
-    if (
-      fields.some(
-        f =>
-          !['string', 'number'].includes(typeof v[f]) ||
-          !/^\d+$/.test(String(v[f])) ||
-          BigInt(v[f]) > BigInt(Number.MAX_SAFE_INTEGER),
-      ) ||
-      BigInt(v[fields[0]!]) > BigInt(v[fields[1]!])
-    )
-      fail('Supply explicit increasing nonnegative whole-day/night boundaries.');
+    // The ordering reads both boundaries, so it runs only when each is a whole number.
+    const whole = (f: string) => ['string', 'number'].includes(typeof v[f]) && /^\d+$/.test(String(v[f]));
+    const held = set.rule(at, () => {
+      if (fields.some(f => !whole(f) || BigInt(v[f]) > BigInt(Number.MAX_SAFE_INTEGER)))
+        fail('Supply explicit increasing nonnegative whole-day/night boundaries.');
+    });
+    if (held)
+      set.rule(at, () => {
+        if (BigInt(v[fields[0]!]) > BigInt(v[fields[1]!]))
+          fail('Supply explicit increasing nonnegative whole-day/night boundaries.');
+      });
   }
   if (k === 'hotelCheckInDateRange') {
     const valid = (d: unknown) =>
@@ -143,9 +151,15 @@ function criterion(r: JsonObject): string {
       /^\d{4}-\d{2}-\d{2}$/.test(d) &&
       Number.isFinite(Date.parse(d)) &&
       new Date(d).toISOString().slice(0, 10) === d;
-    if (!valid(v.startDate) || !valid(v.endDate) || v.startDate > v.endDate)
-      fail('Supply valid ordered YYYY-MM-DD hotel check-in dates.');
+    const held = set.rule(at, () => {
+      if (!valid(v.startDate) || !valid(v.endDate)) fail('Supply valid ordered YYYY-MM-DD hotel check-in dates.');
+    });
+    if (held)
+      set.rule(at, () => {
+        if (v.startDate > v.endDate) fail('Supply valid ordered YYYY-MM-DD hotel check-in dates.');
+      });
   }
+  if (!into) set.done();
   return k;
 }
 function modifier(value: unknown, device: boolean) {
@@ -194,21 +208,32 @@ export function assertGoogleBid(p: CompiledRequest) {
     only(op, ['create', 'update', 'remove', 'updateMask']);
     if (['create', 'update', 'remove'].filter(k => op[k] !== undefined).length !== 1)
       fail('Each operation needs one create, update or remove.');
-    let key: string;
+    let key = '';
+    const set = violationSet('INVALID_BID_MODIFIER');
     if (op.create) {
       const r = op.create;
       if (!object(r)) fail('create requires an object.');
-      only(r, ['adGroup', 'bidModifier', ...Object.keys(criteria)]);
-      const k = criterion(r);
-      modifier(r.bidModifier, k === 'device');
+      set.rule('create', () => only(r, ['adGroup', 'bidModifier', ...Object.keys(criteria)]));
+      let k = undefined as string | undefined;
+      set.rule('create', () => {
+        k = criterion(r, set);
+      });
+      // Without a criterion kind the zero opt-out cannot be judged: it is a device's.
+      set.rule('create.bidModifier', () => modifier(r.bidModifier, k === undefined || k === 'device'));
+      set.done();
       key = groupFor(p, op) + '/' + criterionKey(r);
     } else if (op.update) {
       const r = op.update;
       if (!object(r)) fail('update requires an object.');
-      only(r, ['resourceName', 'bidModifier']);
-      if (op.updateMask !== 'bidModifier') fail('The updateMask must be bid_modifier.');
-      modifier(r.bidModifier, true);
-      key = rn(p, r.resourceName);
+      set.rule('update', () => only(r, ['resourceName', 'bidModifier']));
+      set.rule('updateMask', () => {
+        if (op.updateMask !== 'bidModifier') fail('The updateMask must be bid_modifier.');
+      });
+      set.rule('update.bidModifier', () => modifier(r.bidModifier, true));
+      set.rule('update.resourceName', () => {
+        key = rn(p, r.resourceName);
+      });
+      set.done();
     } else key = rn(p, op.remove);
     if (!op.update && op.updateMask !== undefined) fail('Only updates accept updateMask.');
     if (seen.has(key)) fail('Duplicate bid-modifier operations require separate reviews.');
