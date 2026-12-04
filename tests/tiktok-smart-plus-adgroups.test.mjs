@@ -126,6 +126,7 @@ const campaigns = {
     objective_type: 'WEB_CONVERSIONS',
     sales_destination: 'WEBSITE',
     catalog_enabled: true,
+    catalog_type: 'ECOMMERCE',
     budget_optimize_on: true,
     budget_mode: 'BUDGET_MODE_DYNAMIC_DAILY_BUDGET',
     budget: 300,
@@ -538,10 +539,11 @@ test('campaign budgets, schedules, pixels, custom conversions and audiences are 
         /website conversion campaign/,
       ],
       [
+        // r25-smartplus-catalog: a catalog campaign is qualified; its ad group without a catalog is refused for that, not for its campaign.
         'catalog campaign',
         adgroup({campaign_id: '84'}),
         'INVALID_TIKTOK_SMART_PLUS_ADGROUP',
-        /website conversion campaign/,
+        /catalog campaign \(ECOMMERCE\).*need catalog_id/s,
       ],
       ['missing campaign', adgroup({campaign_id: '89'}), 'STATE_TARGET_MISMATCH', /./],
       ['unbound pixel', adgroup({pixel_id: '7006'}), 'INVALID_TIKTOK_SMART_PLUS_ADGROUP', /unbound/],

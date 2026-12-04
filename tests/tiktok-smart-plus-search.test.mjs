@@ -286,7 +286,8 @@ test('Search opens no other shape: every other rule of the campaign contract sti
     ['an app destination', campaign({sales_destination: 'APP'}), 'sales_destination'],
     ['a website campaign with no destination', without(campaign(), 'sales_destination'), 'sales_destination'],
     ['a lead campaign with a destination', leadCampaign({sales_destination: 'WEBSITE'}), 'sales_destination'],
-    ['a catalog campaign', campaign({catalog_enabled: true}), 'catalog_enabled'],
+    // r25-smartplus-catalog: catalog campaigns are qualified; a catalog Search campaign is refused as a Search campaign (not built).
+    ['a catalog campaign', campaign({catalog_enabled: true}), 'is_search_campaign'],
     // r25-active-campaigns (owner 2026-12-02): 'an enabled campaign' was a row here; ENABLE is allowed now and has its own test below.
     ['no operation status', without(campaign(), 'operation_status'), 'operation_status'],
     ['no request_id', without(campaign(), 'request_id'), 'request_id'],
@@ -689,7 +690,8 @@ test('what the campaign is decides the keywords: a Search campaign needs them, a
       'optimization_goal',
     ],
     ['a TRAFFIC Search campaign, which TikTok documents no API shape for', adgroup('50'), 'campaign_id'],
-    ['a catalog Search campaign', adgroup('51'), 'campaign_id'],
+    // r25-smartplus-catalog: a catalog campaign is refused for the catalog its ad group lacks.
+    ['a catalog Search campaign', adgroup('51'), 'catalog_id'],
     ['a website ad group under a lead Search campaign', adgroup('52'), 'campaign_id'],
   ]) {
     const writes = f.writes.length,

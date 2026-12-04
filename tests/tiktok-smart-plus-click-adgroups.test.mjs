@@ -453,7 +453,8 @@ test('a click or landing page view ad group is accepted only in a website sales 
           'INVALID_TIKTOK_SMART_PLUS_ADGROUP',
           make === click ? 'search_keywords' : 'optimization_goal',
         ],
-        ['a catalog campaign', '93', 'INVALID_TIKTOK_SMART_PLUS_ADGROUP'],
+        // r25-smartplus-catalog: a catalog campaign is qualified; an ad group without a catalog in it is refused for the catalog, not the campaign.
+        ['a catalog campaign', '93', 'INVALID_TIKTOK_SMART_PLUS_ADGROUP', 'catalog_id'],
         ['a campaign TikTok does not return', '99', 'STATE_TARGET_MISMATCH'],
       ]) {
         const r = await f.prepare(make({campaign_id: id}));

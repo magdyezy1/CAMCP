@@ -75,7 +75,15 @@ export const documentedProductInfoKeys: readonly string[] = [
 /** The modes of `product_info_enabled` (page, read 2026-12-03). */
 export const productInfoModes: readonly string[] = ['UNSET', 'NON_CATALOG', 'CATALOG'];
 const productSpecificTypes = ['ALL', 'PRODUCT_SET', 'CUSTOMIZED_PRODUCTS', 'UNSET'];
-const productCardTypes = ['PRODUCT_CARD', 'PRODUCT_TILE', 'PRODUCT_INFO_CARD', 'PRODUCT_SHOWCASE_TILE', 'ANCHOR'];
+// CAROUSEL_LABEL is in the enum of create-an-upgraded-smart-ad (read 2026-12-04; r25-smartplus-catalog review S3-5).
+const productCardTypes = [
+  'PRODUCT_CARD',
+  'PRODUCT_TILE',
+  'PRODUCT_INFO_CARD',
+  'PRODUCT_SHOWCASE_TILE',
+  'ANCHOR',
+  'CAROUSEL_LABEL',
+];
 const enhancements = ['TRANSLATE_AND_DUB', 'MUSIC_REFRESH', 'VIDEO_QUALITY', 'IMAGE_QUALITY', 'IMAGE_RESIZE'];
 
 const obj = (v: unknown): v is JsonObject => !!v && typeof v === 'object' && !Array.isArray(v);
