@@ -1,4 +1,4 @@
-import {text, choice, single, field, withAccountKeys} from './bulk-edit-kit.js';
+import {text, choice, single, field} from './bulk-edit-kit.js';
 import type {BulkLevel, BulkTable} from './bulk-edits.js';
 
 // ---- Reddit: PATCH of one entity, through its operation tool (a delegated gateway: the call is {operation, arguments}).
@@ -29,11 +29,8 @@ const redditLevel = (label: string, kind: 'CAMPAIGN' | 'AD_GROUP' | 'AD'): BulkL
     }),
   };
 };
-export const redditBulk: BulkTable = withAccountKeys(
-  Object.freeze({
-    campaign: redditLevel('campaign', 'CAMPAIGN'),
-    ad_group: redditLevel('ad group', 'AD_GROUP'),
-    ad: redditLevel('ad', 'AD'),
-  }),
-  ['ad_account_id'],
-);
+export const redditBulk: BulkTable = Object.freeze({
+  campaign: redditLevel('campaign', 'CAMPAIGN'),
+  ad_group: redditLevel('ad group', 'AD_GROUP'),
+  ad: redditLevel('ad', 'AD'),
+});

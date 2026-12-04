@@ -20,12 +20,12 @@ const appleLevel = (label: string, kind: 'campaign' | 'adgroup' | 'ad'): BulkLev
     payload: {[f]: value},
   }),
 });
-// The account keys of Apple's own calls (the v1 adAccountId, the v5 orgId): a context the login must hold, so a wrong one is refused by the scope check.
+// The v1 adAccountId, as Apple's own calls name it. The v5 orgId is a different kind of ID and is not accepted.
 export const appleBulk: BulkTable = withAccountKeys(
   Object.freeze({
     campaign: appleLevel('campaign', 'campaign'),
     adgroup: appleLevel('ad group', 'adgroup'),
     ad: appleLevel('ad', 'ad'),
   }),
-  ['ad_account_id', 'adAccountId', 'org_id', 'orgId'],
+  ['ad_account_id', 'adAccountId'],
 );

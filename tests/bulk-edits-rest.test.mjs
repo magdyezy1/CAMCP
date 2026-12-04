@@ -143,10 +143,16 @@ const ownKeys = {
   google_ads_native_action: [['customer_id', 'customerId'], 'campaign', 'PAUSED'],
   microsoft_ads_native_action: [['AccountId', 'CustomerAccountId'], 'campaign', 'Paused'],
   dv360_native_action: [['advertiserId', 'advertiser_id'], 'campaign', 'PAUSED'],
-  apple_ads_native_action: [['ad_account_id', 'adAccountId', 'org_id', 'orgId'], 'campaign', 'PAUSED'],
+  apple_ads_native_action: [['ad_account_id', 'adAccountId'], 'campaign', 'PAUSED'],
   linkedin_native_action: [['ad_account_id', 'account', 'sponsoredAccount'], 'campaign', 'PAUSED'],
-  reddit_native_action: [['ad_account_id'], 'campaign', 'PAUSED'],
 };
+// Not accepted: no evidence the gateway uses it (lead 2026-12-04): Reddit's ad_account_id, Apple's v5 org_id / orgId.
+test('Reddit takes no alias, and Apple’s v5 orgId is not its account key', () => {
+  const p = {level: 'campaign', ids: ['1'], field: 'status', value: 'PAUSED'};
+  assert.throws(() => parse('reddit_native_action', {ad_account_id: '5'}, p), e => e.details.field === 'arguments.ad_account_id');
+  for (const key of ['org_id', 'orgId'])
+    assert.throws(() => parse('apple_ads_native_action', {[key]: '5'}, p), e => e.details.field === 'arguments.' + key);
+});
 for (const [gateway, [keys, level, value]] of Object.entries(ownKeys))
   for (const key of keys)
     test('bulk_set takes ' + key + ' for ' + gateway + ' as the account, refuses a different account beside account_id, and no other key stands for it', () => {
