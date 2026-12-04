@@ -576,6 +576,8 @@ function fixture(row = cases[0]!, allowWrites = true) {
       {
         action: 'prepare',
         gateway,
+        // evidence "full": the planning tests read the snapshots and hierarchies AMCP read and hashes, not the approver's compact view.
+        evidence: 'full',
         arguments: {action: 'google_ads_v23_' + row.rpc, account_id: '123', payload: {operations}},
       },
       actor,

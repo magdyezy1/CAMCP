@@ -31,7 +31,7 @@ Every part of AMCP is in one of these states:
 - **Externally blocked.** It needs an approval or a resource that only a provider can grant.
 - **Parked.** The owner deliberately put it aside; it is not offered.
 
-Nothing in AMCP is live-qualified yet: every one of the <!-- fact:ledger_actions -->3,264<!-- /fact --> actions in the
+Nothing in AMCP is live-qualified yet: every one of the <!-- fact:ledger_actions -->3,265<!-- /fact --> actions in the
 [action ledger](implementation/ACTION-CONTRACT-COVERAGE.json) still has `live_qualification: unverified`, and no
 authorized live write has been accepted. Read-only observations made on owner-selected accounts in early October 2026
 (account metadata and bounded report reads for Google Ads, Meta, Snapchat, LinkedIn, GA4 and Search Console) are kept
@@ -293,7 +293,7 @@ is offered only where `AMCP_PROVIDERS` names it.
 | Google Ads | `google_ads_native_action` | active | v25 | 2027-08 (published) | 28 | 462 | 221 |
 | Google Business Profile | `google_business_native_action` | active | v1 | no date recorded | 5 | 59 | 14 |
 | Meta | `meta_native_action` | active | v26.0 | no date recorded | 21 | 594 | 74 |
-| TikTok | `tiktok_native_action` | active | v1.3 | no date recorded | 40 | 561 | 95 |
+| TikTok | `tiktok_native_action` | active | v1.3 | no date recorded | 40 | 562 | 95 |
 | Snapchat | `snapchat_native_action` | active | v1 | no date recorded | 13 | 412 | 72 |
 | LinkedIn | `linkedin_native_action` | active | 202611 | 2027-11-16 (published) | 18 | 287 | 68 |
 | X | `x_ads_native_action` | active | 12 | no date recorded | 17 | 186 | 67 |

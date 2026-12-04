@@ -6,7 +6,7 @@ import {NativeTransport} from '../src/transport.js';
 import {MirrorService} from '../src/service.js';
 import {providerContracts} from '../src/provider-contracts.js';
 import {gatewayOffered} from '../src/provider-offering.js';
-import {providerContractView, providerContractReference, ContractMemory} from '../src/contract-evidence.js';
+import {providerContractView, providerContractReference} from '../src/contract-evidence.js';
 import type {Actor, JsonObject} from '../src/types.js';
 import {assertRefused} from './helpers/assert-refused.js';
 import {offeredParkedGateways} from './helpers/parked-providers.js';
@@ -55,7 +55,7 @@ function setup() {
       const id = path.split('/').at(-1);
       return Response.json(
         id === 'act_123'
-          ? {id: 'act_123', currency: 'USD', account_status: 1}
+          ? {id: 'act_123', currency: 'USD', account_status: 1, business_city: 'Riyadh'}
           : {id, name: 'Draft', status: 'PAUSED', objective: 'OUTCOME_TRAFFIC'},
       );
     }
@@ -105,8 +105,17 @@ test('inspect and prepare return the whole provider contract with evidence "full
       assert.ok(bytes(reference) * 8 < bytes(whole), bytes(reference) + ' of ' + bytes(whole) + ' bytes');
       if (action === 'prepare') {
         // The form of the evidence is not part of the review: same request, same state, same fingerprint.
-        for (const field of ['request', 'before_state', 'state_hash', 'state_reads', 'spend_policy', 'fingerprint'])
+        for (const field of ['request', 'state_hash', 'state_reads', 'spend_policy', 'fingerprint'])
           assert.deepEqual(ref[field], full[field], field);
+        // r25-compact-prepare (review S3-5): the two views differ, the compact one loses only what the request does not need, and the whole
+        // read is what the review stored and what both hashes were taken from.
+        assert.notDeepEqual(ref.before_state, full.before_state);
+        const compact = JSON.stringify(ref.before_state);
+        assert.match(compact, /omitted_fields/);
+        assert.doesNotMatch(compact, /business_city/);
+        assert.match(JSON.stringify(full.before_state), /business_city/);
+        for (const kept of ['act_123', '"USD"', 'account_status']) assert.ok(compact.includes(kept), kept);
+        assert.deepEqual(x.store.document(actor.tenantId, 'write_review', ref.review_id).state, full.before_state);
         const executed = await ok(x.service, 'amcp_write', {
           action: 'execute',
           review_id: ref.review_id,
@@ -199,6 +208,15 @@ test('a campaign plan keeps a reference to the provider contract in each prepare
     assert.deepEqual(provider, providerContractReference('meta_native_action')!);
     const stored = await ok(x.service, 'amcp_campaign', {action: 'get', id: run.id, detail: 'full'});
     assert.deepEqual(stored.steps[0].review.contract_evidence.provider, provider);
+    // r25-compact-prepare (review S3-2): the step's answer is compact, and its before_state topic returns the whole read the review stored.
+    assert.doesNotMatch(JSON.stringify(stored.steps[0].review.before_state), /business_city/);
+    const fullRead = await ok(x.service, 'amcp_campaign', {
+      action: 'get',
+      id: run.id,
+      step_id: stored.steps[0].id,
+      topic: 'before_state',
+    });
+    assert.match(JSON.stringify(fullRead), /business_city/);
     const whole = bytes(providerContractView('meta_native_action'));
     assert.ok(bytes(stored) + whole - bytes(provider) > bytes(stored) * 1.5, String(bytes(stored)));
   } finally {
@@ -206,41 +224,37 @@ test('a campaign plan keeps a reference to the provider contract in each prepare
   }
 });
 
-// The owner, from live use: "Every step repeated about 6 KB of capability description. Send it once per session." (F-89)
-test('without an evidence choice, a caller receives each provider contract once, then a reference, until it expires', async () => {
+// r25-compact-prepare (lead decision (c), 2026-12-02): the compact form is the default for every caller, every time, with no first-time-whole memory.
+test('without an evidence choice every call receives the reference, the first time and every time, and "full" still returns the whole', async () => {
   const x = setup();
   try {
-    let now = Date.parse('2026-09-29T12:00:00Z');
-    x.service.contractMemory = new ContractMemory(12 * 3600000, () => now);
-    const token = x.store.createKey({...actor}),
-      caller = x.store.authenticate(token),
+    const caller = x.store.authenticate(x.store.createKey({...actor})),
       provider = async (who: Actor, extra: JsonObject = {}) =>
         (await x.service.call('amcp_write', {action: 'inspect', ...write, ...extra}, who)).data.contract_evidence
           .provider;
-    assert.ok((await provider(caller)).write_scope, 'first time: the whole contract');
-    const again = await provider(x.store.authenticate(token));
-    assert.deepEqual(again, providerContractReference('meta_native_action'), 'then a reference');
-    assert.ok((await provider(caller, {evidence: 'full'})).write_scope, 'an explicit choice still wins');
-    // Another credential is another session.
-    assert.ok((await provider(x.store.authenticate(x.store.createKey({...actor})))).write_scope);
-    // A prepare counts as well, and the memory lasts twelve hours.
+    for (const who of [caller, x.store.authenticate(x.store.createKey({...actor}))]) {
+      assert.deepEqual(await provider(who), providerContractReference('meta_native_action'));
+      assert.deepEqual(await provider(who), providerContractReference('meta_native_action'));
+    }
+    assert.ok((await provider(caller, {evidence: 'full'})).write_scope, 'an explicit choice still returns the whole');
     const prepared = await x.service.call('amcp_write', {action: 'prepare', ...write}, caller);
     assert.ok(prepared.data.contract_evidence.provider.full_contract);
-    now += 12 * 3600000 + 1;
-    assert.ok((await provider(caller)).write_scope, 'after twelve hours: the whole contract again');
+    assert.ok(prepared.data.contract_evidence.live_qualification, 'the live-qualification status line stays');
+    assert.equal(typeof prepared.data.before_state_form, 'string', 'the compact before_state says so');
+    const whole = await x.service.call('amcp_write', {action: 'prepare', ...write, evidence: 'full'}, caller);
+    assert.equal(whole.data.before_state_form, undefined);
+    assert.ok(bytes(prepared.data) < bytes(whole.data), 'the default answer is shorter than the full one');
   } finally {
     x.store.close();
   }
 });
 
-test('a refused request does not count as having delivered the contract', async () => {
+test('a refused request carries no contract at all', async () => {
   const x = setup();
   try {
-    const caller = x.store.authenticate(x.store.createKey({...actor}));
-    const refused = await x.service.call('amcp_write', {action: 'prepare', ...write, arguments: {}}, caller);
+    const refused = await x.service.call('amcp_write', {action: 'prepare', ...write, arguments: {}}, actor);
     assertRefused(refused, 'INVALID_ARGUMENT');
-    const first = await x.service.call('amcp_write', {action: 'inspect', ...write}, caller);
-    assert.ok(first.data.contract_evidence.provider.write_scope);
+    assert.equal(refused.data?.contract_evidence, undefined);
   } finally {
     x.store.close();
   }

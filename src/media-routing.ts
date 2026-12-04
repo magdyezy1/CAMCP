@@ -58,7 +58,7 @@ export function mediaDiscovery(gateway?: string, profile: ContractProfile = 'leg
     ],
     limitations: [
       'One selected account per review',
-      'Private files require drive_connection_id and a selected Drive file; folders are not imported',
+      'Private files require drive_connection_id and a selected Drive file; a folder the Drive login selected is listed by drive_folder, ten files per import',
       'Provider dimensions, duration, codecs, permissions and app approvals still apply',
       'Google videos create UNLISTED videos on the account Google-managed YouTube channel',
       'A LinkedIn video takes the organization the ad account’s own record names; LinkedIn lists no other owner for an ad account, so another organization needs an administrator to bind its Page to the account on the website, under Connections, then this login (a person owner cannot be bound there)',

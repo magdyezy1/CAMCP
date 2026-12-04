@@ -1044,7 +1044,7 @@ function reviewRemedy(e: MirrorError): ErrorRemedy | undefined {
       owner: 'operator',
       action:
         e.code === 'REVIEW_EXPIRED'
-          ? 'Nothing was submitted. Prepare the same request again (details.next_call when present) and execute the new review within five minutes.'
+          ? 'Nothing was submitted. Prepare the same request again (details.next_call when present) and execute the new review within its window (five minutes; fifteen for a group).'
           : e.code === 'WRITE_OUTCOME_UNCERTAIN'
             ? 'Read the retained receipt and reconcile provider resources. Never retry under a new key merely because the response was lost.'
             : e.code === 'REVIEW_CHANGED' && e.details?.reason === 'approval_rules_changed'
@@ -1552,7 +1552,7 @@ export function errorResult(error: unknown, requestId: string, latencyMs: number
       'This refusal names no ownership read: do what its message says (list the resource through its account collection, or use the review that created it). Where the platform lists none, the message names the website panel that binds it, and only where there is none can the deployment operator add an exact resource binding (npm run admin -- provision).',
     STATE_CHANGED: 'Inspect changed_fields and the state hashes, then prepare and approve a fresh review.',
     REVIEW_EXPIRED:
-      'Nothing was submitted. Prepare the same request again (details.next_call when present), review the new before_state and execute the new review within five minutes.',
+      'Nothing was submitted. Prepare the same request again (details.next_call when present), review the new before_state and execute the new review within its window (five minutes; fifteen for a group).',
     WRITE_OUTCOME_UNCERTAIN:
       'Inspect the saved receipt and provider resources. Do not create another resource or use a new idempotency key.',
     REPORT_PENDING:

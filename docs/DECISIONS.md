@@ -245,7 +245,7 @@ Also applied in waves 1 to 3b (first recorded 2026-10-11 at the wave 2 gate): th
 code cites as owner decisions, as approved on 2026-10-11 ([P1–P12](#2026-10-11-product-direction-p1p12)) or, where
 the approval names nothing, the review's recommended or the ticket's proposed option:
 
-- **P5.** The 5-minute review window stays until the friction baseline is read (WRT-05). A spending cap may carry an
+- **P5.** Review: 5 minutes, a group part 15 (reopened 2026-12-02; friction 3; WRT-05). A spending cap may carry an
   ISO currency: a cap in another currency than the account's is `POLICY_CURRENCY_MISMATCH` (asked under `confirm`,
   refused under `block`, never converted) (WRT-07). A cap saved without one was compared as before while the owner
   was warned (`POLICY_CURRENCY_UNSET`) until wave 3b; as P5 approves, it now refuses every budget or bid change on

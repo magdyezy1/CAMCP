@@ -12,6 +12,7 @@ import {
   refusedBeforeSending,
 } from './errors.js';
 import {writeImpact} from './write-impact.js';
+import {compactState, compactStateMeaning, shortImpact} from './compact-state.js';
 import {evidenceForm, executionEvidence, type EvidenceForm} from './contract-evidence.js';
 import {Registry} from './catalog.js';
 import {Compiler} from './compiler.js';
@@ -44,6 +45,7 @@ import {accountWriteGranted, assertAccountWrite} from './write-access.js';
 import {pausedParentFollowUp, validatePausedParents} from './paused-parents.js';
 import {familyOf, readThroughFamilies} from './reviewed-families.js';
 import {builtInputs, builtMark} from './built-requests.js';
+import {groupRenewer, reviewWindowMs} from './review-window.js';
 import {assertWritesNotPaused} from './owner-operations.js';
 import {planPolicy} from './campaign-inventory.js';
 import {approvalMoney, approvalSummary} from './plan-approval.js';
@@ -207,6 +209,13 @@ const auditedState = (plan: CompiledRequest, state: unknown): unknown => {
   const text = stable(state);
   return {state_bytes: text.length, state_sha256: sha256(text)};
 };
+/** The impact an answer shows: short for a request that touches no creative, unless the caller asked for evidence "full" (r25-compact-prepare). */
+const shortenImpact = (
+  plan: CompiledRequest,
+  impact: JsonObject | undefined,
+  creativeGiven: boolean,
+  form: EvidenceForm,
+) => (form === 'full' ? impact : shortImpact(plan, impact, creativeGiven));
 /** The request as a review shows and returns it: its provider's view (place-action links made safe), or itself. */
 const shownRequest = (plan: CompiledRequest): unknown => {
   const shown = reviewHooks(plan.gateway)?.shownRequest,
@@ -319,11 +328,21 @@ const reviewedRequest = (plan: CompiledRequest) => {
  * with nothing to say that a value was hidden. `redacted` lists the hidden values of both: the request's paths as they were
  * (from the root of the request) and the before-state's under a `before_state` root, so the reader can tell them apart.
  */
-const reviewedPrepare = (plan: CompiledRequest, state: unknown[]) => {
-  const request = redactCredentialShapesWithPaths(shownRequest(plan)),
-    before = redactCredentialShapesWithPaths({before_state: familyOf(plan)?.shownState?.(plan, state) ?? state}),
+const reviewedPrepare = (plan: CompiledRequest, state: unknown[], form: EvidenceForm) => {
+  const own = familyOf(plan)?.shownState?.(plan, state),
+    // r25-compact-prepare: the answer shows the compact view unless the caller asked for evidence "full"; the stored state is whole.
+    // A family that shows its own view (shownState) has already chosen what the approver sees: that view is not cut again.
+    request = redactCredentialShapesWithPaths(shownRequest(plan)),
+    before = redactCredentialShapesWithPaths({
+      before_state: own ?? (form === 'full' ? state : compactState(plan, state)),
+    }),
     redacted = [...request.redacted, ...before.redacted];
-  return {request: request.value, before_state: before.value.before_state, ...(redacted.length ? {redacted} : {})};
+  return {
+    request: request.value,
+    before_state: before.value.before_state,
+    ...(form === 'ref' && !own ? {before_state_form: compactStateMeaning} : {}),
+    ...(redacted.length ? {redacted} : {}),
+  };
 };
 
 /**
@@ -673,6 +692,44 @@ export class WriteReviewService {
    * response. With a binding, the login must also stay the one the first read used: the binding reduces credentials to
    * a value (undefined when they are unusable), which the stored login must keep matching.
    */
+  /**
+   * r25-review-window (friction 1, step B; the 16-minute floor of the first cut is gone). Inside the calls of a group's parts, a check refused
+   * RESOURCE_SCOPE_REQUIRED only because this login's observation lapsed is renewed from the account's own list narrowed to that ID
+   * (`MirrorService.renewOwnership`), then runs again, at most four times. An ID the list no longer returns, or one this login never observed,
+   * stays refused. Only reads are renewed here; nothing is sent. Outside a group `run` is called once, as before.
+   */
+  private async renewing<T>(actor: Actor, connectionId: unknown, run: () => T): Promise<T> {
+    const renew = groupRenewer();
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return run();
+      } catch (e) {
+        if (
+          !renew ||
+          attempt >= 4 ||
+          !(e instanceof MirrorError) ||
+          e.code !== 'RESOURCE_SCOPE_REQUIRED' ||
+          !(await renew(e.details as JsonObject, connectionId))
+        )
+          throw e;
+      }
+    }
+  }
+  /** A group part's write path, renewed before the group admits its parts (src/write-groups.ts); nothing is refused here. */
+  async renewAccess(actor: Actor, reviewId: string): Promise<void> {
+    const review = optional(this.store, actor.tenantId, 'write_review', reviewId);
+    if (!review?.plan) return;
+    const plan = review.plan as CompiledRequest;
+    await this.renewFirst(actor, review.connection_id, () => this.access(actor, plan, review.connection_id));
+    for (const read of Array.isArray(review.reads) ? (review.reads as CompiledRequest[]) : [])
+      await this.renewFirst(actor, review.connection_id, () =>
+        new ScopeGuard(this.registry, this.store).authorize(read, this.access(actor, plan, review.connection_id)),
+      );
+  }
+  /** `renewing` for a check whose own refusal is raised afterwards, by the caller's line: a refusal here is left to that line. */
+  private async renewFirst(actor: Actor, connectionId: unknown, run: () => unknown): Promise<void> {
+    await this.renewing(actor, connectionId, run).catch(() => undefined);
+  }
   private guardedReader(
     actor: Actor,
     plan: CompiledRequest,
@@ -692,7 +749,7 @@ export class WriteReviewService {
         }
         return current;
       };
-      const c = access(),
+      const c = await this.renewing(actor, connectionId, access),
         auth = await this.credentials.get(c);
       if (binding) {
         const value = binding.value(auth);
@@ -956,8 +1013,11 @@ export class WriteReviewService {
     if (ownState?.claims(plan)) {
       const read = reads[0]!,
         access = () => this.access(actor, plan, connectionId),
-        c = access();
-      new ScopeGuard(this.registry, this.store).authorize(read, c);
+        c = await this.renewing(actor, connectionId, () => {
+          const first = access();
+          new ScopeGuard(this.registry, this.store).authorize(read, first);
+          return first;
+        });
       const auth = await this.credentials.get(c);
       access();
       const result = await this.request(actor, plan, read, c, auth);
@@ -978,16 +1038,22 @@ export class WriteReviewService {
     for (const read of reads) {
       if (!applyExecutionRisk(read).readOnly)
         fail('STATE_READ_UNSAFE', 'The state check must be independently read-only.');
-      const c = this.access(actor, plan, connectionId);
-      new ScopeGuard(this.registry, this.store).authorize(read, c);
+      const c = await this.renewing(actor, connectionId, () => {
+        const first = this.access(actor, plan, connectionId);
+        new ScopeGuard(this.registry, this.store).authorize(read, first);
+        return first;
+      });
       const auth = await this.credentials.get(c);
       this.access(actor, plan, connectionId);
       let result: TransportResult;
       try {
         const load = () =>
           readThroughFamilies(read, async page => {
-            const current = this.access(actor, plan, connectionId);
-            new ScopeGuard(this.registry, this.store).authorize(page, current);
+            const current = await this.renewing(actor, connectionId, () => {
+              const now = this.access(actor, plan, connectionId);
+              new ScopeGuard(this.registry, this.store).authorize(page, now);
+              return now;
+            });
             const response = await this.request(actor, plan, page, current, auth);
             this.access(actor, plan, connectionId);
             return response;
@@ -1185,7 +1251,11 @@ export class WriteReviewService {
     const plan = review.plan as CompiledRequest;
     assertWriteShape(plan);
     rejectedByProvider(review, actor);
-    this.access(actor, plan, review.connection_id);
+    const connection = this.access(actor, plan, review.connection_id);
+    // The part's own state reads need the ownership its execute needs (r25-review-window, friction 1 step B): a part that cannot read its state
+    // refuses the whole group here, before part 1 is sent, instead of stopping the group half applied. Sends nothing.
+    for (const read of Array.isArray(review.reads) ? (review.reads as CompiledRequest[]) : [])
+      new ScopeGuard(this.registry, this.store).authorize(read, connection);
     // The state the part froze, as its own execute reads it first: a part of children under a parent that read PAUSED asks for nothing here
     // that it will not ask for itself (R2.5 field fix r25-field-pausedspend); the part's execute still reads the state again.
     flags = askModeFill(
@@ -1233,15 +1303,10 @@ export class WriteReviewService {
     return new WriteReconciler(this.store, this.registry, this.transport, this.credentials, this.policy);
   }
   /**
-   * `evidenceDefault` is the evidence form of a caller that sent none: see ContractMemory. `origin` is who prepares:
-   * the person directly (a retained standalone record, WRT-08), a campaign plan's step, or a group's part.
+   * A caller that sends no `evidence` gets the compact form (r25-compact-prepare, lead decision (c) 2026-12-02), on every path. `origin` is
+   * who prepares: the person directly (a retained standalone record, WRT-08), a campaign plan's step, or a group's part.
    */
-  async call(
-    input: JsonObject,
-    actor: Actor,
-    evidenceDefault?: EvidenceForm,
-    origin: WriteOrigin = 'standalone',
-  ): Promise<unknown> {
+  async call(input: JsonObject, actor: Actor, origin: WriteOrigin = 'standalone'): Promise<unknown> {
     guardInput(input);
     for (const key of Object.keys(input))
       if (!Object.hasOwn(writeTool.inputSchema.properties, key))
@@ -1275,7 +1340,7 @@ export class WriteReviewService {
       fail('INVALID_ARGUMENT', 'destructive_confirmed is a boolean that execute takes.', {
         field: 'destructive_confirmed',
       });
-    const evidence = input.evidence === undefined ? (evidenceDefault ?? 'full') : evidenceForm(input.evidence);
+    const evidence = evidenceForm(input.evidence);
     const reviewing = actionHandler(this.reviewActions, input.action);
     if (reviewing) return reviewing({input, actor, evidence, origin});
     if (input.action !== 'execute' || typeof input.review_id !== 'string')
@@ -1641,7 +1706,7 @@ export class WriteReviewService {
       creativeGiven =
         input.creative_edit_confirmed === true ||
         (approvalPolicy.ask_mode === 'never' && !!familyOf(plan)?.creativeEditConfirmation?.(plan));
-    const creativeImpact = writeImpact(plan, state, creativeGiven, c.id);
+    const creativeImpact = shortenImpact(plan, writeImpact(plan, state, creativeGiven, c.id), creativeGiven, evidence);
     // A creative edit changes every ad that uses the creative: its provider names them, from a bounded read (WRT-05;
     // Snapchat's, whose impact lists the creatives and leaves the ads to this read).
     const affected =
@@ -1672,7 +1737,8 @@ export class WriteReviewService {
     const fingerprint = sha256(
         stable({tenant: actor.tenantId, user: actor.userId, connection: c.id, plan, ...override}),
       ),
-      expiresAt = Date.now() + 300000;
+      windowMs = reviewWindowMs(plan, origin === 'group_part'),
+      expiresAt = Date.now() + windowMs;
     // WRT-09 (P5's opt-in tier): a deletion on an account whose owner turned the destructive_confirmed tier on.
     const destructive = destructiveRequest(plan, state),
       destructiveTier = destructive && approvalPolicy.require_destructive_confirmation;
@@ -1828,7 +1894,10 @@ export class WriteReviewService {
       review_id: reviewId,
       idempotency_key: reviewId,
       expires_at: new Date(expiresAt).toISOString(),
-      ...askAware(reviewedPrepare(plan, state), requirements.confirmed === true || acknowledgements.length > 0),
+      ...askAware(
+        reviewedPrepare(plan, state, evidence),
+        requirements.confirmed === true || acknowledgements.length > 0,
+      ),
       contract_evidence: executionEvidence(plan, evidence),
       spend_policy: spendPolicy,
       state_hash: stateHash,
@@ -1836,7 +1905,7 @@ export class WriteReviewService {
       fingerprint,
       // True only when execute_requirements lists an acknowledgement (r25-ask-mode-hints; under ask_mode `never` it asks for none).
       confirmation_required: requirements.confirmed === true || acknowledgements.length > 0,
-      expires_in_seconds: 300,
+      expires_in_seconds: windowMs / 1000,
       // A review the provider rejected is returned as before (success and the old fields), and says it cannot be executed
       // (r25-field3-errors, AMCP-03): an agent that reads only the top of the answer is no longer left with a ready review.
       ...(providerCheck?.status === 'provider_rejected' ? {executable: false} : {}),
@@ -1936,6 +2005,7 @@ export class WriteReviewService {
           accepted: executeFields,
         },
       );
+    await this.renewFirst(actor, review.connection_id, () => this.access(actor, plan, review.connection_id));
     this.ownershipNotSent(actor, review, () => this.access(actor, plan, review.connection_id));
     if (input.idempotency_key !== input.review_id)
       fail('IDEMPOTENCY_REQUIRED', 'Use the exact idempotency_key returned by prepare.');
@@ -2252,7 +2322,13 @@ export class WriteReviewService {
       current = await this.currentState(actor, plan, review, input.review_id as string),
       expectedHash = reviewStateHash(expectedState, volatile),
       actualHash = reviewStateHash(current, volatile);
-    const creativeImpact = writeImpact(plan, current, review.creative_edit_confirmed === true, review.connection_id);
+    const creativeImpact = shortenImpact(
+      plan,
+      writeImpact(plan, current, review.creative_edit_confirmed === true, review.connection_id),
+      review.creative_edit_confirmed === true,
+      // A review prepared with evidence "full" keeps the whole impact at execute too.
+      review.prepare_input?.evidence === 'full' ? 'full' : 'ref',
+    );
     if (actualHash !== expectedHash) {
       // The provider's table drops from the diff what it drops from the hash (R2.5 M1), so `changed_fields` names exactly
       // what made the hashes differ. It is computed once: `material` and `recurring_paths` are built from it.
@@ -2281,12 +2357,16 @@ export class WriteReviewService {
       );
     }
     familyOf(plan)?.stateChecks?.(plan, current, false);
+    await this.renewFirst(actor, review.connection_id, () => this.access(actor, plan, review.connection_id));
     await this.namesStillFree(actor, plan, review);
     const c = this.ownershipNotSent(actor, review, () => this.access(actor, plan, review.connection_id)),
       auth = await this.credentials.get(c);
     this.ownershipNotSent(actor, review, () => this.access(actor, plan, review.connection_id));
-    reviewHooks(plan.gateway)?.ownedReferences?.(plan, current, resource =>
-      this.store.ownsResource(c, normalizeAccount(plan.gateway, plan.accountId!), resource),
+    // A reference a creative update changes (a lead form, top-snap media) is re-proven from the account's list when its observation lapsed inside a group.
+    await this.renewing(actor, review.connection_id, () =>
+      reviewHooks(plan.gateway)?.ownedReferences?.(plan, current, resource =>
+        this.store.ownsResource(c, normalizeAccount(plan.gateway, plan.accountId!), resource),
+      ),
     );
     if (review.expires_at <= Date.now())
       fail(
