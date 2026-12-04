@@ -11,7 +11,9 @@ import {
   validateMetaSourcingAndContextual,
   validateMetaProductSetCreative,
   validateMetaPageStory,
+  metaCreativeCodes,
 } from './meta-creative-assets.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Advantage+ creative features chosen one by one (PRV-06 C). Meta's Standard Enhancements page (read by the engineering
@@ -123,28 +125,47 @@ export function validateMetaCreativeFeatures(value: unknown, path?: string): voi
         source: metaCreativeFeaturesSource,
       },
     );
-  if (pathVersion(path) !== reviewedVersion)
-    throw new MirrorError(
-      'WRITE_CONTRACT_UNAVAILABLE',
-      "Advantage+ creative feature names are reviewed against Meta's SDK 26.0.2, which describes Graph API v26.0; this request goes to another version.",
-      {field: 'degrees_of_freedom_spec', sdk_tag: metaCreativeFeatureSdkTag, source: sdkSource},
-    );
+  // r25-violations-waves-1b: the version, the size and the two feature rules are each judged, with the code the old code gave each (the
+  // answer's own code is the first one's). The shape above is the guard: every rule reads `creative_features_spec`.
+  const rules = violationSet('WRITE_CONTRACT_UNAVAILABLE', [
+    'META_ADVANTAGE_CREATIVE_FEATURE_UNAVAILABLE',
+    'META_ADVANTAGE_CREATIVE_CHOICE_REQUIRED',
+  ]);
+  rules.rule('degrees_of_freedom_spec', () => {
+    if (pathVersion(path) !== reviewedVersion)
+      throw new MirrorError(
+        'WRITE_CONTRACT_UNAVAILABLE',
+        "Advantage+ creative feature names are reviewed against Meta's SDK 26.0.2, which describes Graph API v26.0; this request goes to another version.",
+        {field: 'degrees_of_freedom_spec', sdk_tag: metaCreativeFeatureSdkTag, source: sdkSource},
+      );
+  });
   const features = value.creative_features_spec;
-  if (!isObject(features) || !Object.keys(features).length)
-    throw new MirrorError(
-      'WRITE_CONTRACT_UNAVAILABLE',
-      'creative_features_spec names at least one Advantage+ creative feature, each with its own enroll_status.',
-      {field, supported_features: [...metaCreativeOptInFeatures]},
-    );
-  if (Object.keys(features).length > maxOptOutNames)
-    throw new MirrorError(
-      'WRITE_CONTRACT_UNAVAILABLE',
-      'creative_features_spec lists at most ' + maxOptOutNames + ' features.',
-      {field, limit: maxOptOutNames},
-    );
+  // A missing or empty list leaves nothing for the size and feature rules to judge.
+  if (
+    !rules.rule(field, () => {
+      if (!isObject(features) || !Object.keys(features).length)
+        throw new MirrorError(
+          'WRITE_CONTRACT_UNAVAILABLE',
+          'creative_features_spec names at least one Advantage+ creative feature, each with its own enroll_status.',
+          {field, supported_features: [...metaCreativeOptInFeatures]},
+        );
+    })
+  )
+    return rules.done();
+  const allEntries = Object.entries(features as JsonObject);
+  // A spec over the size limit is refused with the limit alone: the two rules below echo every key, which the limit bounds.
+  const sized = rules.rule(field, () => {
+    if (allEntries.length > maxOptOutNames)
+      throw new MirrorError(
+        'WRITE_CONTRACT_UNAVAILABLE',
+        'creative_features_spec lists at most ' + maxOptOutNames + ' features.',
+        {field, limit: maxOptOutNames},
+      );
+  });
+  const entries = sized ? allEntries : [];
   // OPT_OUT needs no list: Meta's answer decides (owner friction F2, 2026-11-30). Only OPT_IN, which changes what the ad
   // shows, must name a feature of the pinned SDK release.
-  const unknown = Object.entries(features)
+  const unknown = entries
     .filter(
       ([key, choice]) =>
         !metaCreativeOptInFeatures.includes(key) &&
@@ -152,7 +173,8 @@ export function validateMetaCreativeFeatures(value: unknown, path?: string): voi
     )
     .map(([key]) => key)
     .sort();
-  if (unknown.length) {
+  rules.rule(field, () => {
+    if (!unknown.length) return;
     const bundles = unknown.filter(key => metaCreativeFeatureBundles.includes(key));
     throw new MirrorError(
       'META_ADVANTAGE_CREATIVE_FEATURE_UNAVAILABLE',
@@ -168,29 +190,34 @@ export function validateMetaCreativeFeatures(value: unknown, path?: string): voi
         source: sdkSource,
       },
     );
-  }
-  const unchosen = Object.entries(features)
+  });
+  // A feature the rule above refused is not asked for a choice as well.
+  const unchosen = entries
     .filter(
-      ([, choice]) =>
-        !isObject(choice) ||
-        Object.keys(choice).join() !== 'enroll_status' ||
-        !metaEnrollStatuses.includes(choice.enroll_status as string),
+      ([key, choice]) =>
+        !unknown.includes(key) &&
+        (!isObject(choice) ||
+          Object.keys(choice).join() !== 'enroll_status' ||
+          !metaEnrollStatuses.includes(choice.enroll_status as string)),
     )
     .map(([key]) => key)
     .sort();
-  if (unchosen.length)
-    throw new MirrorError(
-      'META_ADVANTAGE_CREATIVE_CHOICE_REQUIRED',
-      'Each Advantage+ creative feature the request lists needs an explicit choice, {enroll_status: OPT_IN} or {enroll_status: OPT_OUT}, and nothing else.',
-      {
-        field: field + '.' + unchosen[0] + '.enroll_status',
-        features: unchosen,
-        allowed: [...metaEnrollStatuses],
-        source: metaCreativeFeaturesSource,
-        next_action:
-          'Ask the user, for each feature in details.features, whether Meta may apply it to this creative: set its enroll_status to OPT_IN or OPT_OUT, or leave the feature out, and prepare a new review. Never choose for them.',
-      },
-    );
+  rules.rule(field, () => {
+    if (unchosen.length)
+      throw new MirrorError(
+        'META_ADVANTAGE_CREATIVE_CHOICE_REQUIRED',
+        'Each Advantage+ creative feature the request lists needs an explicit choice, {enroll_status: OPT_IN} or {enroll_status: OPT_OUT}, and nothing else.',
+        {
+          field: field + '.' + unchosen[0] + '.enroll_status',
+          features: unchosen,
+          allowed: [...metaEnrollStatuses],
+          source: metaCreativeFeaturesSource,
+          next_action:
+            'Ask the user, for each feature in details.features, whether Meta may apply it to this creative: set its enroll_status to OPT_IN or OPT_OUT, or leave the feature out, and prepare a new review. Never choose for them.',
+        },
+      );
+  });
+  rules.done();
 }
 
 /**
@@ -388,9 +415,19 @@ export const metaLeadFormHint = new WeakMap<object, string>();
 /** That refusal with the form named (ID only), when the review found one; any other refusal as it was. */
 export function withLeadFormHint(plan: object, error: unknown): unknown {
   const form = metaLeadFormHint.get(plan);
-  if (!form || !(error instanceof MirrorError) || error.code !== 'CREATIVE_INPUT_REQUIRED') return error;
-  const missing = error.details.missing_fields;
-  if (!Array.isArray(missing) || !missing.includes('object_story_spec.link_data.link')) return error;
+  if (!form || !(error instanceof MirrorError)) return error;
+  // The missing link is on the top level when it is the refusal's own, and on its entry of `violations` when other rules broke too.
+  const entries: JsonObject[] = [
+    error.details,
+    ...(Array.isArray(error.details.violations) ? error.details.violations : []),
+  ];
+  const asksLink = entries.some(
+    d =>
+      (d.code ?? error.code) === 'CREATIVE_INPUT_REQUIRED' &&
+      Array.isArray(d.missing_fields) &&
+      d.missing_fields.includes('object_story_spec.link_data.link'),
+  );
+  if (!asksLink) return error;
   return new MirrorError(
     error.code,
     error.message +
@@ -410,97 +447,122 @@ export function withLeadFormHint(plan: object, error: unknown): unknown {
  * A plan step's contract check (src/meta-preflight.ts) reads nothing of the account, so it keeps refusing both.
  */
 export function validateMetaCreative(body: JsonObject, path?: string, fillFromReview = false) {
+  // r25-violations-waves-1b: each rule of the creative contract is judged, with the code the old code gave it (the answer's own code and
+  // field are the first rule's). A rule that reads what another refused is gated on it.
+  const set = violationSet('CREATIVE_INPUT_REQUIRED', metaCreativeCodes);
   const supported = metaCreativeFields;
   const unsupported = Object.keys(body).filter(key => !supported.includes(key));
-  if (unsupported.length)
-    throw new MirrorError(
-      'WRITE_CONTRACT_UNAVAILABLE',
-      'This creative contract supports owned Page stories, exact Facebook posts and existing Instagram media. Additional source/actor overrides and advanced creative fields need their own qualified contract.',
-      {unsupported_fields: unsupported, supported_fields: supported},
-    );
-  if (
-    body.destination_spec !== undefined &&
-    (!body.destination_spec ||
-      typeof body.destination_spec !== 'object' ||
-      Array.isArray(body.destination_spec) ||
-      Object.keys(body.destination_spec).join() !== 'destination_type' ||
-      !metaCreativeDestinations.includes(body.destination_spec.destination_type))
-  )
-    throw new MirrorError(
-      'WRITE_CONTRACT_UNAVAILABLE',
-      'A reviewed creative may set destination_spec only to {destination_type: WEBSITE_AND_SHOP_OPT_OUT}, which keeps it off the shop.',
-      {field: 'destination_spec', allowed: metaCreativeDestinations, source: metaShopChangelog},
-    );
-  if (body.destination_spec !== undefined && Number(/^\/v(\d+)\.0\//.exec(path ?? '')?.[1] ?? 0) < 26)
-    throw new MirrorError(
-      'WRITE_CONTRACT_UNAVAILABLE',
-      "destination_spec WEBSITE_AND_SHOP_OPT_OUT is documented from Graph API v26.0 only (Meta's v26.0 changelog); this request goes to an earlier version.",
-      {field: 'destination_spec', source: metaShopChangelog},
-    );
-  validateMetaCreativeFeatures(body.degrees_of_freedom_spec, path);
-  validateMetaSourcingAndContextual(body);
+  set.rule('request', () => {
+    if (unsupported.length)
+      throw new MirrorError(
+        'WRITE_CONTRACT_UNAVAILABLE',
+        'This creative contract supports owned Page stories, exact Facebook posts and existing Instagram media. Additional source/actor overrides and advanced creative fields need their own qualified contract.',
+        {unsupported_fields: unsupported, supported_fields: supported},
+      );
+  });
+  // The version rule of destination_spec reads a spec of the right shape.
+  const destination = set.rule('destination_spec', () => {
+    if (
+      body.destination_spec !== undefined &&
+      (!body.destination_spec ||
+        typeof body.destination_spec !== 'object' ||
+        Array.isArray(body.destination_spec) ||
+        Object.keys(body.destination_spec).join() !== 'destination_type' ||
+        !metaCreativeDestinations.includes(body.destination_spec.destination_type))
+    )
+      throw new MirrorError(
+        'WRITE_CONTRACT_UNAVAILABLE',
+        'A reviewed creative may set destination_spec only to {destination_type: WEBSITE_AND_SHOP_OPT_OUT}, which keeps it off the shop.',
+        {field: 'destination_spec', allowed: metaCreativeDestinations, source: metaShopChangelog},
+      );
+  });
+  if (destination)
+    set.rule('destination_spec', () => {
+      if (body.destination_spec !== undefined && Number(/^\/v(\d+)\.0\//.exec(path ?? '')?.[1] ?? 0) < 26)
+        throw new MirrorError(
+          'WRITE_CONTRACT_UNAVAILABLE',
+          "destination_spec WEBSITE_AND_SHOP_OPT_OUT is documented from Graph API v26.0 only (Meta's v26.0 changelog); this request goes to an earlier version.",
+          {field: 'destination_spec', source: metaShopChangelog},
+        );
+    });
+  set.rule('degrees_of_freedom_spec', () => validateMetaCreativeFeatures(body.degrees_of_freedom_spec, path));
+  set.rule('request', () => validateMetaSourcingAndContextual(body));
   const story =
     body.object_story_spec && typeof body.object_story_spec === 'object' && !Array.isArray(body.object_story_spec)
       ? body.object_story_spec
       : {};
+  let feedHeld = true;
   if (body.asset_feed_spec !== undefined) {
-    validateMetaAssetFeedSpec(body.asset_feed_spec);
-    // The asset-free format-automation feed shows the products of a catalog: without a set it is a creative with no content.
-    if (isFormatAutomationFeed(body.asset_feed_spec) && body.product_set_id === undefined)
-      throw new MirrorError(
-        'CREATIVE_INPUT_REQUIRED',
-        'An asset_feed_spec of {optimization_type: FORMAT_AUTOMATION, ad_formats} needs the product_set_id it shows.',
-        {field: 'product_set_id'},
-      );
-    // The Page (and Instagram account) identify the advertiser; the content is the spec's, never also a story or a post.
-    if (
-      body.object_story_id !== undefined ||
-      body.source_instagram_media_id !== undefined ||
-      Object.keys(story).some(
-        key =>
-          !['page_id', 'instagram_user_id', 'instagram_actor_id'].includes(key) &&
-          !(
-            key === 'template_data' &&
-            isFormatAutomationFeed(body.asset_feed_spec) &&
-            body.product_set_id !== undefined
-          ),
-      )
-    )
-      throw new MirrorError(
-        'CREATIVE_INPUT_REQUIRED',
-        'With asset_feed_spec the story holds only the Page and the Instagram account: the content is the spec’s.',
-        {field: 'object_story_spec'},
-      );
+    // The two rules below read the spec's own keys, so they run only when the spec held.
+    feedHeld = set.rule('asset_feed_spec', () => validateMetaAssetFeedSpec(body.asset_feed_spec));
+    if (feedHeld) {
+      // The asset-free format-automation feed shows the products of a catalog: without a set it is a creative with no content.
+      set.rule('product_set_id', () => {
+        if (isFormatAutomationFeed(body.asset_feed_spec) && body.product_set_id === undefined)
+          throw new MirrorError(
+            'CREATIVE_INPUT_REQUIRED',
+            'An asset_feed_spec of {optimization_type: FORMAT_AUTOMATION, ad_formats} needs the product_set_id it shows.',
+            {field: 'product_set_id'},
+          );
+      });
+      // The Page (and Instagram account) identify the advertiser; the content is the spec's, never also a story or a post.
+      set.rule('object_story_spec', () => {
+        if (
+          body.object_story_id !== undefined ||
+          body.source_instagram_media_id !== undefined ||
+          Object.keys(story).some(
+            key =>
+              !['page_id', 'instagram_user_id', 'instagram_actor_id'].includes(key) &&
+              !(
+                key === 'template_data' &&
+                isFormatAutomationFeed(body.asset_feed_spec) &&
+                body.product_set_id !== undefined
+              ),
+          )
+        )
+          throw new MirrorError(
+            'CREATIVE_INPUT_REQUIRED',
+            'With asset_feed_spec the story holds only the Page and the Instagram account: the content is the spec’s.',
+            {field: 'object_story_spec'},
+          );
+      });
+    }
   }
-  validateMetaProductSetCreative(body);
+  set.rule('product_set_id', () => validateMetaProductSetCreative(body, feedHeld));
   // A Page story's link_data, video_data, photo_data and text_data: allow-listed, value-checked, IDs read at review.
-  validateMetaPageStory(story);
+  set.rule('object_story_spec', () => validateMetaPageStory(story));
   const missing: string[] = [];
-  if (
-    body.object_story_spec !== undefined &&
-    (typeof body.object_story_spec !== 'object' ||
-      body.object_story_spec === null ||
-      Array.isArray(body.object_story_spec))
-  )
-    throw new MirrorError('CREATIVE_INPUT_REQUIRED', 'object_story_spec must be a native object.');
+  set.rule('object_story_spec', () => {
+    if (
+      body.object_story_spec !== undefined &&
+      (typeof body.object_story_spec !== 'object' ||
+        body.object_story_spec === null ||
+        Array.isArray(body.object_story_spec))
+    )
+      throw new MirrorError('CREATIVE_INPUT_REQUIRED', 'object_story_spec must be a native object.');
+  });
   const identities = [body.instagram_user_id, story.instagram_user_id, story.instagram_actor_id].filter(
     v => v !== undefined,
   );
   if (identities.some(v => !numeric(v))) missing.push('instagram_user_id');
-  if (new Set(identities).size > 1 || (body.object_story_id && Object.keys(story).length))
-    throw new MirrorError(
-      'CREATIVE_IDENTITY_CONFLICT',
-      'Use one consistent Instagram identity and one existing post or new Page story.',
-    );
+  set.rule('instagram_user_id', () => {
+    if (new Set(identities).size > 1 || (body.object_story_id && Object.keys(story).length))
+      throw new MirrorError(
+        'CREATIVE_IDENTITY_CONFLICT',
+        'Use one consistent Instagram identity and one existing post or new Page story.',
+      );
+  });
   if (body.source_instagram_media_id !== undefined) {
     if (!numeric(body.source_instagram_media_id)) missing.push('source_instagram_media_id');
     if (!numeric(body.instagram_user_id) && !(fillFromReview && body.instagram_user_id === undefined))
       missing.push('instagram_user_id');
-    if (body.object_story_id || Object.keys(story).length)
-      throw new MirrorError(
-        'CREATIVE_IDENTITY_CONFLICT',
-        'Choose existing Instagram media, a Facebook post, or a new Page story; do not combine these sources.',
-      );
+    set.rule('source_instagram_media_id', () => {
+      if (body.object_story_id || Object.keys(story).length)
+        throw new MirrorError(
+          'CREATIVE_IDENTITY_CONFLICT',
+          'Choose existing Instagram media, a Facebook post, or a new Page story; do not combine these sources.',
+        );
+    });
   } else {
     if (!body.object_story_id && !Object.keys(story).length)
       missing.push('object_story_spec.page_id or object_story_id');
@@ -511,12 +573,15 @@ export function validateMetaCreative(body: JsonObject, path?: string, fillFromRe
       missing.push('object_story_id (Facebook pageId_postId)');
     if (Object.keys(story).length && !numeric(story.page_id) && !(fillFromReview && story.page_id === undefined))
       missing.push('object_story_spec.page_id');
-    if (story.link_data && !story.link_data.link) missing.push('object_story_spec.link_data.link');
+    if (isObject(story.link_data) && !story.link_data.link) missing.push('object_story_spec.link_data.link');
   }
-  if (missing.length)
-    throw new MirrorError(
-      'CREATIVE_INPUT_REQUIRED',
-      'A Meta creative needs a verified identity: Page story, Facebook post, or existing Instagram media with its Instagram user. Link stories also need a destination URL.',
-      {missing_fields: missing},
-    );
+  set.rule('identity', () => {
+    if (missing.length)
+      throw new MirrorError(
+        'CREATIVE_INPUT_REQUIRED',
+        'A Meta creative needs a verified identity: Page story, Facebook post, or existing Instagram media with its Instagram user. Link stories also need a destination URL.',
+        {missing_fields: missing},
+      );
+  });
+  set.done();
 }

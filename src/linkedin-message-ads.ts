@@ -2,6 +2,7 @@ import type {CompiledRequest, Connection, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {defineFamily, fail, readOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * LinkedIn Message Ads and Conversation Ads content, per "Message Ads API" and "Conversation Ads API" of the Marketing API
@@ -150,23 +151,34 @@ function subContent(v: unknown, label: string) {
     invalid(label + ' is exactly one of regular, guidedReplies or form.');
   const [kind, c] = Object.entries(v)[0]!;
   if (!object(c)) invalid(label + '.' + kind + ' is an object.');
+  // Every rule of the sub-content is judged (r25-violations-waves-1b); the kind and the object above are its guards.
+  const set = violationSet('INVALID_LINKEDIN_MESSAGE_AD'),
+    at = label + '.' + kind;
   if (kind === 'regular') {
-    keys(c, ['callToActionText', 'callToActionLandingPageUrl', 'rightRailAdPicture'], label + '.regular');
-    text(c.callToActionText, 20, label + '.regular.callToActionText');
-    url(c.callToActionLandingPageUrl, label + '.regular.callToActionLandingPageUrl');
+    set.rule(at, () => keys(c, ['callToActionText', 'callToActionLandingPageUrl', 'rightRailAdPicture'], at));
+    set.rule(at + '.callToActionText', () => void text(c.callToActionText, 20, at + '.callToActionText'));
+    set.rule(
+      at + '.callToActionLandingPageUrl',
+      () => void url(c.callToActionLandingPageUrl, at + '.callToActionLandingPageUrl'),
+    );
   } else if (kind === 'form') {
-    keys(c, ['callToActionText', 'rightRailAdPicture'], label + '.form');
-    text(c.callToActionText, 20, label + '.form.callToActionText');
+    set.rule(at, () => keys(c, ['callToActionText', 'rightRailAdPicture'], at));
+    set.rule(at + '.callToActionText', () => void text(c.callToActionText, 20, at + '.callToActionText'));
   } else {
-    keys(c, ['sponsoredConversation', 'rightRailAdPicture'], label + '.guidedReplies');
-    if (typeof c.sponsoredConversation !== 'string' || !conversationUrn.test(c.sponsoredConversation))
-      invalid(label + '.guidedReplies.sponsoredConversation is a sponsored conversation URN.');
+    set.rule(at, () => keys(c, ['sponsoredConversation', 'rightRailAdPicture'], at));
+    set.rule(at + '.sponsoredConversation', () => {
+      if (typeof c.sponsoredConversation !== 'string' || !conversationUrn.test(c.sponsoredConversation))
+        invalid(label + '.guidedReplies.sponsoredConversation is a sponsored conversation URN.');
+    });
   }
-  if (
-    c.rightRailAdPicture !== undefined &&
-    (typeof c.rightRailAdPicture !== 'string' || !imageUrn.test(c.rightRailAdPicture))
-  )
-    invalid(label + '.' + kind + '.rightRailAdPicture is an image URN.');
+  set.rule(at + '.rightRailAdPicture', () => {
+    if (
+      c.rightRailAdPicture !== undefined &&
+      (typeof c.rightRailAdPicture !== 'string' || !imageUrn.test(c.rightRailAdPicture))
+    )
+      invalid(label + '.' + kind + '.rightRailAdPicture is an image URN.');
+  });
+  set.done();
 }
 function body(v: unknown, label: string) {
   if (
@@ -175,20 +187,34 @@ function body(v: unknown, label: string) {
     !['text', 'leadGenerationForm', 'mediaAttachment'].includes(Object.keys(v)[0]!)
   )
     invalid(label + ' is exactly one of text, leadGenerationForm or mediaAttachment.');
-  if (v.text !== undefined) text(v.text, 500, label + '.text');
-  if (
-    v.leadGenerationForm !== undefined &&
-    (typeof v.leadGenerationForm !== 'string' || !formUrn.test(v.leadGenerationForm))
-  )
-    invalid(label + '.leadGenerationForm is a lead form URN (urn:li:adForm:{id}).');
+  // The shape above leaves one of the three keys; the rules of the media attachment are each judged on their own (r25-violations-waves-1b).
+  const set = violationSet('INVALID_LINKEDIN_MESSAGE_AD');
+  if (v.text !== undefined) set.rule(label + '.text', () => void text(v.text, 500, label + '.text'));
+  set.rule(label + '.leadGenerationForm', () => {
+    if (
+      v.leadGenerationForm !== undefined &&
+      (typeof v.leadGenerationForm !== 'string' || !formUrn.test(v.leadGenerationForm))
+    )
+      invalid(label + '.leadGenerationForm is a lead form URN (urn:li:adForm:{id}).');
+  });
   if (v.mediaAttachment !== undefined) {
-    const m = v.mediaAttachment;
-    if (!object(m)) invalid(label + '.mediaAttachment is an object.');
-    keys(m, ['attachment', 'text'], label + '.mediaAttachment');
-    if (typeof m.attachment !== 'string' || !imageUrn.test(m.attachment))
-      invalid(label + '.mediaAttachment.attachment is an image URN.');
-    if (m.text !== undefined) text(m.text, 500, label + '.mediaAttachment.text');
+    const m = v.mediaAttachment,
+      at = label + '.mediaAttachment';
+    if (
+      set.rule(at, () => {
+        if (!object(m)) invalid(at + ' is an object.');
+      })
+    ) {
+      const media = m as JsonObject;
+      set.rule(at, () => keys(media, ['attachment', 'text'], at));
+      set.rule(at + '.attachment', () => {
+        if (typeof media.attachment !== 'string' || !imageUrn.test(media.attachment))
+          invalid(at + '.attachment is an image URN.');
+      });
+      if (media.text !== undefined) set.rule(at + '.text', () => void text(media.text, 500, at + '.text'));
+    }
   }
+  set.done();
 }
 function options(v: unknown, label: string, conversation: string) {
   if (
@@ -221,11 +247,19 @@ function options(v: unknown, label: string, conversation: string) {
 }
 function message(v: unknown, label: string, conversation: string, partial = false) {
   if (!object(v)) invalid(label + ' is an object.');
-  keys(v, ['bodySource', 'nextAction'], label);
-  if (!partial && v.bodySource === undefined) invalid(label + '.bodySource is required.');
-  if (v.bodySource !== undefined) body(v.bodySource, label + '.bodySource');
-  if (v.nextAction !== undefined) options(v.nextAction, label + '.nextAction', conversation);
-  if (partial && !Object.keys(v).length) invalid(label + ' sets bodySource, nextAction or both.');
+  // Every rule of the message is judged (r25-violations-waves-1b); the body and the options bring their own violations.
+  const set = violationSet('INVALID_LINKEDIN_MESSAGE_AD');
+  set.rule(label, () => keys(v, ['bodySource', 'nextAction'], label));
+  set.rule(label + '.bodySource', () => {
+    if (!partial && v.bodySource === undefined) invalid(label + '.bodySource is required.');
+  });
+  if (v.bodySource !== undefined) set.rule(label + '.bodySource', () => body(v.bodySource, label + '.bodySource'));
+  if (v.nextAction !== undefined)
+    set.rule(label + '.nextAction', () => options(v.nextAction, label + '.nextAction', conversation));
+  set.rule(label, () => {
+    if (partial && !Object.keys(v).length) invalid(label + ' sets bodySource, nextAction or both.');
+  });
+  set.done();
 }
 function patch(p: CompiledRequest): JsonObject {
   const b = p.body;

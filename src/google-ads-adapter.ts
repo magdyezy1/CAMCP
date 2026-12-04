@@ -22,6 +22,7 @@ import {maskPaths} from './plain-update.js';
 import {fail, object, snake} from './write-common.js';
 import {bad, obj} from './workspace-core.js';
 import {stable} from './security.js';
+import {violationSet} from './violation-set.js';
 import {keywordPlanObserved} from './google-keyword-plan-writes.js';
 import {assetSetCanonical} from './google-asset-set-writes.js';
 import {googleSegmentResource, googleSegmentCanonical} from './google-custom-segments.js';
@@ -391,39 +392,63 @@ function refuseEnableLocalOnCreate(create: JsonObject, operation: number) {
  * one create, update or remove. A new campaign starts PAUSED, or ENABLED with spend_change_confirmed (r25-active-campaigns); its ad groups,
  * ads and asset groups may start ENABLED under a parent the review reads as PAUSED, or as serving with the flag (google-paused-parents.ts).
  */
-function googleWriteShape(plan: CompiledRequest, body: JsonObject, expect: ExpectState) {
+export function googleWriteShape(plan: CompiledRequest, body: JsonObject, expect: ExpectState) {
   // Operations linked by temporary names are one chain: they are never split, so they meet this limit as one request and
   // are refused with their own code, whose message the splitter does not read (R2.5 M3, L2-06 and G4c). Google's 25 for
   // independent operations is not raised (Q28, owner 2026-11-15). L2-02, the lead's decision of 2026-11-30 (R2.5 M5): a one-service review stays at 25;
   // the volume of a go-live goes through the atomic edit build (src/google-atomic-builds.ts), which takes the updates and removals of one account in one
   // all-or-nothing request, up to 1,000 operations.
-  assertChainWithin(body.operations, chainLimits.oneService, plan.action);
-  if (!Array.isArray(body.operations) || !body.operations.length || body.operations.length > 25)
-    fail('WRITE_CONTRACT_UNAVAILABLE', 'Reviewed Google mutations require 1–25 homogeneous native operations.');
+  // r25-violations-waves-1b: every rule of the shape is judged. Its refusals carry four documented codes (the set's default and the others
+  // named here); the answer's own code and field are the first rule's, the one the old code threw first. The operation count is the guard of
+  // the rules that walk the operations, and a null or non-object operation is refused by its own rule instead of crashing a walk.
+  const set = violationSet('WRITE_CONTRACT_UNAVAILABLE', [
+    'INVALID_MUTATION',
+    'TEMP_ID_CHAIN_TOO_LONG',
+    'PAUSED_CREATION_REQUIRED',
+  ]);
+  // A chain over the limit is the same fact as an over-long list, said with its own code: the count rule runs only when the chain rule held.
+  const chained = set.rule('operations', () => assertChainWithin(body.operations, chainLimits.oneService, plan.action));
+  const counted =
+    chained &&
+    set.rule('operations', () => {
+      if (!Array.isArray(body.operations) || !body.operations.length || body.operations.length > 25)
+        fail('WRITE_CONTRACT_UNAVAILABLE', 'Reviewed Google mutations require 1–25 homogeneous native operations.');
+    });
+  const operations: unknown[] = counted ? body.operations : [];
+  const isObjectOp = (op: unknown): op is JsonObject => !!op && typeof op === 'object';
   if (/\/campaigns:mutate$/.test(plan.path))
-    for (const [i, op] of body.operations.entries()) {
-      if (!op.create) continue;
+    for (const [i, op] of operations.entries()) {
+      if (!isObjectOp(op) || !op.create) continue;
       // r25-active-campaigns (owner 2026-12-02, "every platform"): a campaign may start ENABLED. googlePausedCreation is false for it, so the
       // generic spend match asks for spend_change_confirmed, and the owner's allow_activation and the caps apply as to any ENABLED create.
-      expect(op.create, 'status', ['PAUSED', 'ENABLED']);
-      refuseEnableLocalOnCreate(op.create, i);
+      set.rule('operations[' + i + '].create.status', () => expect(op.create, 'status', ['PAUSED', 'ENABLED']));
+      set.rule('operations[' + i + '].create', () => refuseEnableLocalOnCreate(op.create, i));
     }
   if (/\/(adGroups|adGroupAds|assetGroups):mutate$/.test(plan.path))
-    for (const op of body.operations) if (op.create) expect(op.create, 'status', ['PAUSED', 'ENABLED']);
-  if (body.partial_failure === true || body.partialFailure === true)
-    fail(
-      'WRITE_CONTRACT_UNAVAILABLE',
-      'Execute homogeneous Google mutations atomically; partial_failure must be false.',
-    );
+    for (const [i, op] of operations.entries())
+      if (isObjectOp(op) && op.create)
+        set.rule('operations[' + i + '].create.status', () => expect(op.create, 'status', ['PAUSED', 'ENABLED']));
+  set.rule('partial_failure', () => {
+    if (body.partial_failure === true || body.partialFailure === true)
+      fail(
+        'WRITE_CONTRACT_UNAVAILABLE',
+        'Execute homogeneous Google mutations atomically; partial_failure must be false.',
+      );
+  });
   // The one sentence of every Google review that was sent validateOnly: what validates it instead (r25-fr-listings, the owner's friction report A3).
-  if (body.validate_only === true || body.validateOnly === true)
-    fail('WRITE_CONTRACT_UNAVAILABLE', validateOnlySentence, {
-      field: body.validateOnly === true ? 'validateOnly' : 'validate_only',
-      instead: 'provider_check',
+  set.rule('validate_only', () => {
+    if (body.validate_only === true || body.validateOnly === true)
+      fail('WRITE_CONTRACT_UNAVAILABLE', validateOnlySentence, {
+        field: body.validateOnly === true ? 'validateOnly' : 'validate_only',
+        instead: 'provider_check',
+      });
+  });
+  for (const [i, op] of operations.entries())
+    set.rule('operations[' + i + ']', () => {
+      if (!isObjectOp(op) || ['create', 'update', 'remove'].filter(k => op[k] !== undefined).length !== 1)
+        fail('INVALID_MUTATION', 'Each Google operation must contain exactly one create, update or remove.');
     });
-  for (const op of body.operations)
-    if (!op || typeof op !== 'object' || ['create', 'update', 'remove'].filter(k => op[k] !== undefined).length !== 1)
-      fail('INVALID_MUTATION', 'Each Google operation must contain exactly one create, update or remove.');
+  set.done();
 }
 
 /**
