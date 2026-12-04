@@ -1,0 +1,77 @@
+import type {CompiledRequest} from './types.js';
+import type {NameHolder, NameLookup, StateReadBuilder} from './provider-adapter.js';
+import {normalizeAccount} from './account-id.js';
+import {object} from './write-common.js';
+
+/**
+ * TikTok's campaign names (r25-name-uniqueness, live finding 2026-12-04: a create was refused with code 40002, "Campaign name already
+ * exists", after its review had passed).
+ *
+ * The documentation, read 2026-12-04 as JSON through the gateway's doc endpoint (content_slug in parentheses):
+ * - "Create a Manual Campaign" (create-a-campaign) and "Create an Upgraded Smart+ Campaign" (create-an-upgraded-smart-campaign): `request_id` is
+ *   "Request ID with which you can create campaigns with duplicate names", so without a different request_id a duplicate campaign name is
+ *   refused. AMCP sends no request_id of its own (tests/tiktok-request-id.test.mjs), so the refusal is TikTok's default for every AMCP create.
+ * - "Get campaigns" (get-campaigns): `campaign_name` filter is "Filter by campaign name. Fuzzy match is supported.", and deleted data are "by
+ *   default not queried". So the read below lists the fuzzy matches of a name that are not deleted and compares the exact name here.
+ * - Not applicable: ad group and ad creates (create-an-ad-group, create-ads: no sentence on duplicate or unique names, and no request_id on the
+ *   ad group page) and a campaign update (update-a-campaign: no sentence on duplicate or unique names), so none of them is checked.
+ *
+ * A name is compared as the lookup of an uncertain create compares it (src/tiktok-write-reconciliation.ts): trimmed, exactly. TikTok's own
+ * comparison is not documented, so a name that differs only in case is left to TikTok. The standard campaign list returns Upgraded Smart+
+ * campaigns too (the lead's read of 2026-11-21, kept in src/tiktok-write-reconciliation.ts), so one read covers both create routes. The fuzzy
+ * list is followed page by page; a list cut at the service's batch cap, or one that does not say how many pages it has, is not whole.
+ */
+const creates = new Set(['/v1.3/campaign/create/', '/v1.3/smart_plus/campaign/create/']);
+export function tiktokNameLookup(plan: CompiledRequest, read: StateReadBuilder): NameLookup | undefined {
+  if (plan.method !== 'POST' || !creates.has(plan.path) || !plan.accountId) return undefined;
+  const given = object(plan.body).campaign_name,
+    name = typeof given === 'string' ? given.trim() : '';
+  if (!name || name.length > 512) return undefined;
+  const list = read('/v1.3/campaign/get/', {
+    advertiser_id: normalizeAccount(plan.gateway, plan.accountId),
+    fields: ['campaign_id', 'campaign_name', 'operation_status'],
+    filtering: {campaign_name: name},
+    page_size: 100,
+  });
+  // The scope guard knows a TikTok read by the action it names (as the review's own state reads do).
+  list.action = 'tiktok_campaign_get';
+  const dataOf = (response: {data?: unknown} | undefined) => object(object(response?.data).data);
+  return {
+    reads: [list],
+    more(responses) {
+      const last = dataOf(responses.at(-1)),
+        counts = object(last.page_info);
+      return Array.isArray(last.list) &&
+        typeof counts.total_page === 'number' &&
+        counts.page === responses.length &&
+        responses.length < counts.total_page
+        ? [{...list, query: {...list.query, page: responses.length + 1}}]
+        : [];
+    },
+    held(responses) {
+      const answers = responses.map(dataOf),
+        holders: NameHolder[] = [];
+      for (const row of answers.flatMap(a => (Array.isArray(a.list) ? a.list : []))) {
+        const r = object(row);
+        if (typeof r.campaign_name !== 'string' || r.campaign_name.trim() !== name) continue;
+        // A deleted campaign is not queried by default; a row that says so anyway holds nothing.
+        if (r.operation_status === 'DELETE') continue;
+        holders.push({
+          kind: 'campaign',
+          name,
+          id: String(r.campaign_id),
+          status: typeof r.operation_status === 'string' ? r.operation_status : null,
+        });
+      }
+      const pages = object(answers.at(-1)?.page_info);
+      return {
+        holders,
+        whole:
+          answers.length > 0 &&
+          answers.every((a, i) => Array.isArray(a.list) && object(a.page_info).page === i + 1) &&
+          typeof pages.total_page === 'number' &&
+          answers.length === Math.max(1, pages.total_page),
+      };
+    },
+  };
+}

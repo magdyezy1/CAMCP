@@ -294,6 +294,12 @@ function familyRemedy(
       'request',
       'Choose a conditional program that capabilities returns (a workflow_id starting with program:).',
     );
+  // r25-name-uniqueness (2026-12-04): the provider keeps this name unique and an object already holds it; nothing was sent.
+  if (code === 'NAME_ALREADY_USED')
+    return r(
+      'request',
+      'Nothing was sent. The name is held by the object the details name (existing): choose another name (suggested_name is a start) and prepare the call again, or change the existing object instead.',
+    );
   if (/_LIMIT$/.test(code))
     return r(
       'request',

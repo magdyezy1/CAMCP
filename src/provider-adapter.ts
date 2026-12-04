@@ -2168,6 +2168,35 @@ export interface WriteReviewHooks {
     plan: CompiledRequest,
     state: unknown,
   ): {amounts: ReferencedMoney[]; old: ReferencedMoney[]; unsupported: string[]} | undefined;
+  /**
+   * The names a create or a rename claims where the provider's own documentation says it refuses a duplicate (r25-name-uniqueness, live finding
+   * 2026-12-04: TikTok refused a campaign create with 40002 after the review had passed), and the bounded reads that find who holds them. Asked at
+   * prepare and again at execute (src/name-uniqueness.ts); undefined for a write that claims no unique name. Each provider cites its page at its
+   * declaration. A holder found refuses the prepare (NAME_ALREADY_USED) and, at execute, the review (STATE_CHANGED); a list that was capped or
+   * failed leaves the check unknown, and the provider decides.
+   */
+  nameLookup?(plan: CompiledRequest, read: StateReadBuilder): NameLookup | undefined;
+}
+/** An existing object that holds a name a write claims, as the review names it. */
+export interface NameHolder {
+  /** What it is (campaign, ad group, asset group, budget), as the message says it. */
+  kind: string;
+  /** The name it holds, as the provider lists it. */
+  name: string;
+  id: string;
+  status: string | null;
+}
+/** The lookup of a write's claimed names (`WriteReviewHooks.nameLookup`). Reads only; nothing is sent. */
+export interface NameLookup {
+  /** The first reads; every one is read-only and read through the review's own guarded reader. */
+  reads: CompiledRequest[];
+  /** The reads that follow the responses so far (the next page of a list that names one); none once every list is whole. */
+  more?(responses: TransportResult[]): CompiledRequest[];
+  /**
+   * From every response read, in order: the objects that hold a claimed name (never the object a rename targets, and a name compared as the
+   * provider compares it), and whether the lists read were whole. A holder found is evidence whether or not the list was whole.
+   */
+  held(responses: TransportResult[]): {holders: NameHolder[]; whole: boolean};
 }
 /** One amount a write changes through a reference (WriteReviewHooks.referencedMoney). */
 export interface ReferencedMoney {

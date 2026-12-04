@@ -97,6 +97,8 @@ test('each provider declares exactly the review hooks of the parts the review na
       'inertRemoval',
       'moneyFields',
       'namedTargets',
+      // r25-name-uniqueness (2026-12-04): the names a create or rename claims, read before it is sent (src/google-name-lookup.ts).
+      'nameLookup',
       // r25-field-pausedspend (the owner's decision of 2026-11-19): the creates under a parent the review reads PAUSED, asked by the
       // spending acknowledgement (src/preflight.ts) when it is given the review's state.
       'pausedChildCreation',
@@ -135,6 +137,8 @@ test('each provider declares exactly the review hooks of the parts the review na
       // Merge r25-m4a-merge, join 1: one 'impact', the composition classic's listing then smartops' disclosure (tests/m4a-merge-joins.test.mjs).
       'impact',
       'morePages',
+      // r25-name-uniqueness (2026-12-04): a campaign create's name, read before it is sent (src/tiktok-name-lookup.ts).
+      'nameLookup',
       'operation',
       'prerequisites',
       // The rejected outcome (r25-m2-refusal, L1-07): TikTok's closed set of return codes in an HTTP 200 answer.
@@ -181,7 +185,8 @@ test('each provider declares exactly the review hooks of the parts the review na
     // The spending policy's (r25-mf-caps): the money it reports by name.
     dv360_native_action: ['accountPath', 'confirms', 'moneyFields', 'operation'],
     // The spending policy's (r25-mf-caps, review F6): the bid objects whose null inherits the bid above them.
-    microsoft_ads_native_action: ['emptyErrors', 'moneyFields', 'writeGrant'],
+    // r25-name-uniqueness (2026-12-04): 'nameLookup', a campaign or ad group name read before it is sent (src/microsoft-name-lookup.ts).
+    microsoft_ads_native_action: ['emptyErrors', 'moneyFields', 'nameLookup', 'writeGrant'],
     // The spending policy's: a shared budget's current value.
     apple_ads_native_action: [
       'operation',

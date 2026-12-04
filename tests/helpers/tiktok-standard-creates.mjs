@@ -70,11 +70,11 @@ export const standardBodies = id => ({
  * (r25-m1-hash) adds fields to the row of the `campaign` or `adgroup` parent on its n-th read, for noise that rotates or
  * for the configuration a parent carries; none by default. `post(path, body, n)` (r25-m2-refusal) answers the n-th provider
  * write: a Response replaces TikTok's success answer, a thrown error is a response that was lost, undefined keeps the
- * success answer.
+ * success answer. `get(path, url, n)` (r25-name-uniqueness) answers a read the same way (a Response, or undefined to keep the fixture's).
  */
 export function standardCreates(
   world,
-  {tenant = 'standard-creates', parentExtra = () => ({}), post = () => undefined} = {},
+  {tenant = 'standard-creates', parentExtra = () => ({}), post = () => undefined, get = () => undefined} = {},
 ) {
   const actor = {tenantId: tenant, userId: 'operator', role: 'operator'},
     owner = {...actor, userId: 'owner', role: 'admin'},
@@ -109,6 +109,9 @@ export function standardCreates(
       if (own !== undefined) return own;
       return Response.json(answer({campaign_id: '301', adgroup_id: '201', ad_ids: ['101']}));
     }
+    // r25-name-uniqueness: a test answers a read itself (the name read of a campaign create); undefined keeps the fixture's answer.
+    const own = get(path, url, requests.length);
+    if (own !== undefined) return own;
     if (path === '/v1.3/advertiser/info/') return Response.json(answer({list: [advertiserAnswer(world, url)]}));
     if (path === '/v1.3/campaign/get/')
       return Response.json(

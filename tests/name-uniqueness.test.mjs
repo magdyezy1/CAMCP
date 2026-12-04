@@ -1,0 +1,400 @@
+// Package r25-name-uniqueness (live finding 2026-12-04: TikTok refused a campaign create with 40002, "Campaign name already exists", after the
+// review had passed). A provider whose documentation says it refuses a duplicate name has its claimed names read before the write is sent:
+// a holder refuses the prepare (NAME_ALREADY_USED), a name taken after the prepare is STATE_CHANGED at execute, and a list that was capped or
+// failed leaves the check unknown, which the provider decides. The answers below are synthetic.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {MirrorError} from '../dist/src/errors.js';
+import {readNames, suggestName, nameCheckOf, nameRefusal} from '../dist/src/name-uniqueness.js';
+import {googleNameLookup} from '../dist/src/google-name-lookup.js';
+import {microsoftNameLookup} from '../dist/src/microsoft-name-lookup.js';
+import {tiktokNameLookup} from '../dist/src/tiktok-name-lookup.js';
+import {advertiserWorld, answer} from './helpers/tiktok-advertiser-noise.mjs';
+import {standardCreates} from './helpers/tiktok-standard-creates.mjs';
+import {assertRefused} from './helpers/assert-refused.mjs';
+
+const holder = (name = 'Spring', id = '9', status = 'PAUSED') => ({kind: 'campaign', name, id, status});
+
+// ---- the shared module
+test('a name that ends in a number is suggested with the next one; any other gets (2)', () => {
+  assert.equal(suggestName('Spring'), 'Spring (2)');
+  assert.equal(suggestName('Spring (2)'), 'Spring (3)');
+  assert.equal(suggestName('Spring (x)'), 'Spring (x) (2)');
+});
+
+test('the refusal names the holder, its status and a name to try, and says nothing was sent', () => {
+  const e = nameRefusal([holder('Spring', '555', 'ENABLE')]);
+  assert.equal(e.code, 'NAME_ALREADY_USED');
+  assert.equal(e.status, 409);
+  assert.match(e.message, /555/);
+  assert.match(e.message, /ENABLE/);
+  assert.match(e.message, /Spring \(2\)/);
+  assert.equal(e.details.submission, 'not_sent');
+  assert.deepEqual(e.details.existing, [{kind: 'campaign', id: '555', status: 'ENABLE'}]);
+});
+
+test('readNames: a list read whole with no holder is free; a holder is returned whether or not the list was whole', async () => {
+  const lookup = whole => ({reads: [{}], held: () => ({holders: [holder()], whole})});
+  const free = await readNames({reads: [{}], held: () => ({holders: [], whole: true})}, async () => ({data: {}}));
+  assert.deepEqual(free, {holders: []});
+  assert.equal(nameCheckOf(free).status, 'free');
+  for (const whole of [true, false]) {
+    const found = await readNames(lookup(whole), async () => ({data: {}}));
+    assert.equal(found.holders.length, 1, 'whole ' + whole);
+  }
+});
+
+test('readNames: a list that is not whole, a read the provider failed, or an answer that cannot be read leaves the check unknown, never a refusal', async () => {
+  const unwhole = await readNames({reads: [{}], held: () => ({holders: [], whole: false})}, async () => ({data: {}}));
+  assert.equal(nameCheckOf(unwhole).status, 'unknown');
+  assert.equal(nameCheckOf(unwhole).reason, 'list_not_whole');
+  const failed = await readNames({reads: [{}], held: () => assert.fail('no answer to read')}, async () => {
+    throw new MirrorError('UPSTREAM_UNAVAILABLE', 'down', {http_status: 503}, 503, true);
+  });
+  assert.deepEqual(failed.holders, []);
+  assert.equal(nameCheckOf(failed).reason, 'read_failed:UPSTREAM_UNAVAILABLE');
+  const unreadable = await readNames(
+    {
+      reads: [{}],
+      held: () => {
+        throw new TypeError('shape');
+      },
+    },
+    async () => ({data: {}}),
+  );
+  assert.equal(nameCheckOf(unreadable).reason, 'unreadable');
+});
+
+test('readNames: an AMCP authority refusal is raised, not turned into unknown', async () => {
+  await assert.rejects(
+    readNames({reads: [{}], held: () => ({holders: [], whole: true})}, async () => {
+      throw new MirrorError('FORBIDDEN', 'not yours', {}, 403);
+    }),
+    e => assertRefused(e, 'FORBIDDEN'),
+  );
+});
+
+test('readNames: pages are followed up to five batches; a sixth page leaves the list not whole', async () => {
+  let reads = 0;
+  const lookup = {
+    reads: [{page: 1}],
+    more: responses => [{page: responses.length + 1}],
+    held: () => ({holders: [], whole: true}),
+  };
+  const reading = await readNames(lookup, async () => ({data: {n: ++reads}}));
+  assert.equal(reads, 5);
+  assert.equal(reading.incomplete, 'list_not_whole');
+});
+
+// ---- Google Ads
+const googlePlan = (kind, operations) => ({
+  gateway: 'google_ads_native_action',
+  method: 'POST',
+  path: '/v25/customers/123/' + kind + ':mutate',
+  accountId: '123',
+  body: {operations},
+});
+const read = (path, query = {}, body, method = 'GET') => ({path, query, body, method});
+const row = (resource, fields) => ({[resource]: fields});
+const results = (...rows) => ({data: {results: rows}});
+const campaignRow = (id, name, status = 'PAUSED') =>
+  row('campaign', {resourceName: 'customers/123/campaigns/' + id, name, status});
+
+test('Google: a campaign create whose name an enabled or paused campaign holds names it', () => {
+  const lookup = googleNameLookup(googlePlan('campaigns', [{create: {name: 'Spring'}}]), read);
+  assert.equal(lookup.reads.length, 1);
+  const query = lookup.reads[0].body.query;
+  assert.match(query, /campaign\.name IN \('Spring'\)/);
+  assert.match(query, /campaign\.status IN \('ENABLED', 'PAUSED'\)/);
+  const {holders, whole} = lookup.held([results(campaignRow(9, 'Spring'), campaignRow(10, 'Summer'))]);
+  assert.deepEqual(holders, [{kind: 'campaign', name: 'Spring', id: 'customers/123/campaigns/9', status: 'PAUSED'}]);
+  assert.equal(whole, true);
+});
+
+test('Google: a name nobody holds is free, and a list cut at its limit is not whole', () => {
+  const lookup = googleNameLookup(googlePlan('campaigns', [{create: {name: 'Spring'}}]), read);
+  assert.deepEqual(lookup.held([results()]), {holders: [], whole: true});
+  const cut = Array.from({length: 100}, (_, i) => campaignRow(i + 100, 'Other ' + i));
+  assert.equal(lookup.held([results(...cut)]).whole, false);
+  assert.equal(lookup.held([{data: {results: [], nextPageToken: 'more'}}]).whole, false);
+});
+
+test('Google: an ad group clashes only inside its campaign, and only while not removed', () => {
+  const create = {name: 'Group', campaign: 'customers/123/campaigns/7'},
+    lookup = googleNameLookup(googlePlan('adGroups', [{create}]), read),
+    query = lookup.reads[0].body.query;
+  assert.match(query, /ad_group\.status != 'REMOVED'/);
+  assert.match(query, /ad_group\.campaign IN \('customers\/123\/campaigns\/7'\)/);
+  const adGroup = (id, campaign) =>
+    row('adGroup', {resourceName: 'customers/123/adGroups/' + id, name: 'Group', status: 'ENABLED', campaign});
+  const {holders} = lookup.held([
+    results(adGroup(1, 'customers/123/campaigns/7'), adGroup(2, 'customers/123/campaigns/8')),
+  ]);
+  assert.deepEqual(
+    holders.map(h => [h.kind, h.id]),
+    [['ad group', 'customers/123/adGroups/1']],
+  );
+});
+
+test('Google: an asset group is judged inside its campaign too', () => {
+  const lookup = googleNameLookup(
+    googlePlan('assetGroups', [{create: {name: 'Assets', campaign: 'customers/123/campaigns/7'}}]),
+    read,
+  );
+  const group = (id, campaign) =>
+    row('assetGroup', {resourceName: 'customers/123/assetGroups/' + id, name: 'Assets', status: 'ENABLED', campaign});
+  assert.equal(
+    lookup.held([results(group(1, 'customers/123/campaigns/7'), group(2, 'customers/123/campaigns/8'))]).holders.length,
+    1,
+  );
+});
+
+test('Google: a campaign rename is never its own holder, and another campaign of the new name is', () => {
+  const rename = {update: {resourceName: 'customers/123/campaigns/9', name: 'Spring'}, updateMask: 'name'},
+    lookup = googleNameLookup(googlePlan('campaigns', [rename]), read);
+  assert.deepEqual(lookup.held([results(campaignRow(9, 'Spring'))]).holders, []);
+  assert.equal(lookup.held([results(campaignRow(9, 'Spring'), campaignRow(10, 'Spring', 'ENABLED'))]).holders.length, 1);
+  // An update that does not set the name claims none.
+  assert.equal(
+    googleNameLookup(
+      googlePlan('campaigns', [{update: {resourceName: 'customers/123/campaigns/9', status: 'PAUSED'}, updateMask: 'status'}]),
+      read,
+    ),
+    undefined,
+  );
+});
+
+test('Google: an ad group rename reads the ad group’s own campaign first and compares inside it', () => {
+  const rename = {update: {resourceName: 'customers/123/adGroups/5', name: 'Group'}, updateMask: 'name'},
+    lookup = googleNameLookup(googlePlan('adGroups', [rename]), read);
+  assert.equal(lookup.reads.length, 2);
+  assert.match(lookup.reads[1].body.query, /ad_group\.resource_name IN \('customers\/123\/adGroups\/5'\)/);
+  const adGroup = (id, campaign) =>
+    row('adGroup', {resourceName: 'customers/123/adGroups/' + id, name: 'Group', status: 'PAUSED', campaign});
+  const selves = results(row('adGroup', {resourceName: 'customers/123/adGroups/5', campaign: 'customers/123/campaigns/7'}));
+  const names = results(
+    adGroup(5, 'customers/123/campaigns/7'),
+    adGroup(6, 'customers/123/campaigns/8'),
+    adGroup(7, 'customers/123/campaigns/7'),
+  );
+  assert.deepEqual(
+    lookup.held([names, selves]).holders.map(h => h.id),
+    ['customers/123/adGroups/7'],
+  );
+  // A rename whose own campaign could not be read is not judged, and the answer is not whole.
+  assert.deepEqual(lookup.held([names, results()]), {holders: [], whole: false});
+});
+
+test('Google: an unshared budget is no claim, a shared one is, and a name that cannot go into a query is left to Google', () => {
+  assert.equal(googleNameLookup(googlePlan('campaignBudgets', [{create: {name: 'B', explicitlyShared: false}}]), read), undefined);
+  const shared = googleNameLookup(googlePlan('campaignBudgets', [{create: {name: 'B'}}]), read);
+  assert.match(shared.reads[0].body.query, /campaign_budget\.name IN \('B'\)/);
+  assert.equal(googleNameLookup(googlePlan('campaigns', [{create: {name: "O'Brien"}}]), read), undefined);
+  assert.equal(googleNameLookup(googlePlan('campaigns', [{create: {name: 'a\nb'}}]), read), undefined);
+  // A route that is no named resource claims nothing.
+  assert.equal(googleNameLookup(googlePlan('campaignCriteria', [{create: {name: 'x'}}]), read), undefined);
+});
+
+// ---- Microsoft Advertising
+const microsoftPlan = (action, body) => ({
+  gateway: 'microsoft_ads_native_action',
+  action,
+  method: action.startsWith('Add') ? 'POST' : 'PUT',
+  path: '/CampaignManagement/v13/' + (action.endsWith('Campaigns') ? 'Campaigns' : 'AdGroups'),
+  accountId: '1234',
+  body,
+});
+const campaigns = (...rows) => ({data: {Campaigns: rows}});
+
+test('Microsoft: a campaign create is compared case-insensitively with the account’s active and paused campaigns', () => {
+  const lookup = microsoftNameLookup(microsoftPlan('AddCampaigns', {Campaigns: [{Name: 'Brand Search', Status: 'Paused'}]}));
+  assert.equal(lookup.reads[0].action, 'GetCampaignsByAccountId');
+  const {holders, whole} = lookup.held([
+    campaigns(
+      {Id: '1', Name: 'brand search', Status: 'Paused'},
+      {Id: '2', Name: 'Brand Search', Status: 'Deleted'},
+      {Id: '3', Name: 'Other', Status: 'Active'},
+    ),
+  ]);
+  assert.deepEqual(holders, [{kind: 'campaign', name: 'Brand Search', id: '1', status: 'Paused'}]);
+  assert.equal(whole, true);
+});
+
+test('Microsoft: a campaign rename is never its own holder, and a list of a thousand is not whole', () => {
+  const lookup = microsoftNameLookup(microsoftPlan('UpdateCampaigns', {Campaigns: [{Id: '1', Name: 'Brand Search'}]}));
+  assert.deepEqual(lookup.held([campaigns({Id: '1', Name: 'BRAND SEARCH', Status: 'Active'})]).holders, []);
+  assert.equal(lookup.held([campaigns({Id: '2', Name: 'Brand Search', Status: 'Active'})]).holders.length, 1);
+  const thousand = Array.from({length: 1000}, (_, i) => ({Id: String(i + 10), Name: 'N' + i, Status: 'Active'}));
+  assert.equal(lookup.held([campaigns(...thousand)]).whole, false);
+  assert.equal(lookup.held([{data: {Campaigns: null}}]).whole, true);
+  // An update that sets no name claims none.
+  assert.equal(microsoftNameLookup(microsoftPlan('UpdateCampaigns', {Campaigns: [{Id: '1', Status: 'Paused'}]})), undefined);
+});
+
+test('Microsoft: an ad group clashes only with an active ad group of its own campaign', () => {
+  const lookup = microsoftNameLookup(
+    microsoftPlan('AddAdGroups', {CampaignId: '77', AdGroups: [{Name: 'Core', Status: 'Paused'}]}),
+  );
+  assert.equal(lookup.reads[0].action, 'GetAdGroupsByCampaignId');
+  assert.equal(lookup.reads[0].body.CampaignId, '77');
+  const {holders} = lookup.held([
+    {
+      data: {
+        AdGroups: [
+          {Id: '5', Name: 'core', Status: 'Active'},
+          {Id: '6', Name: 'Core', Status: 'Paused'},
+        ],
+      },
+    },
+  ]);
+  assert.deepEqual(
+    holders.map(h => [h.kind, h.id, h.status]),
+    [['ad group', '5', 'Active']],
+  );
+  assert.equal(
+    microsoftNameLookup(microsoftPlan('UpdateAdGroups', {CampaignId: '77', AdGroups: [{Id: '5', Name: 'Core'}]})).held([
+      {data: {AdGroups: [{Id: '5', Name: 'Core', Status: 'Active'}]}},
+    ]).holders.length,
+    0,
+  );
+});
+
+// ---- TikTok, through the review lifecycle (src/write-review.ts)
+const campaignRowOf = (id, name, status = 'ENABLE') => ({campaign_id: id, campaign_name: name, operation_status: status});
+/** A TikTok whose campaign list answers a name read with `rows`; `page` shapes its page_info, a function of the page asked for. */
+function nameWorld({rows = [], page = n => ({page: n, page_size: 100, total_number: rows.length, total_page: 1})} = {}) {
+  const state = {rows, page, asked: []};
+  const get = (path, url) => {
+    if (path !== '/v1.3/campaign/get/') return undefined;
+    const filtering = JSON.parse(url.searchParams.get('filtering') ?? '{}');
+    if (filtering.campaign_name === undefined) return undefined;
+    const asked = Number(url.searchParams.get('page') ?? 1);
+    state.asked.push({name: filtering.campaign_name, page: asked});
+    return Response.json(answer({list: state.rows, page_info: state.page(asked)}));
+  };
+  return {state, get};
+}
+const world = () => advertiserWorld({rotating: false});
+
+test('TikTok: a campaign create whose name a campaign holds is refused at prepare, naming it, with nothing stored and nothing sent', async () => {
+  const names = nameWorld({rows: [campaignRowOf('555', 'Synthetic campaign')]}),
+    f = standardCreates(world(), {tenant: 'name-prepare', get: names.get});
+  try {
+    const refused = await f.prepare('campaign');
+    assertRefused(refused, 'NAME_ALREADY_USED', {writes: () => f.sent.length, message: /555/});
+    assert.match(refused.error.message, /ENABLE/);
+    assert.match(refused.error.message, /Synthetic campaign \(2\)/);
+    assert.deepEqual(names.state.asked, [{name: 'Synthetic campaign', page: 1}]);
+  } finally {
+    f.close();
+  }
+});
+
+test('TikTok: the corrected name prepares, says the check found it free, and executes', async () => {
+  const names = nameWorld({rows: [campaignRowOf('555', 'Synthetic campaign')]}),
+    f = standardCreates(world(), {tenant: 'name-free', get: names.get});
+  try {
+    const review = (await f.prepare('campaign', p => ({...p, campaign_name: 'Synthetic campaign (2)'}))).data;
+    assert.equal(review.name_check.status, 'free');
+    assert.equal(f.store.document(f.tenant, 'write_review', review.review_id).name_check.status, 'free');
+    assert.equal((await f.execute(review)).success, true);
+    assert.equal(f.sent.length, 1);
+  } finally {
+    f.close();
+  }
+});
+
+test('TikTok: only an exact, live name holds it: another case, a deleted campaign and a fuzzy neighbour hold nothing', async () => {
+  const names = nameWorld({
+      rows: [
+        campaignRowOf('1', 'synthetic campaign'),
+        campaignRowOf('2', 'Synthetic campaign', 'DELETE'),
+        campaignRowOf('3', 'Synthetic campaign 2024'),
+      ],
+    }),
+    f = standardCreates(world(), {tenant: 'name-exact', get: names.get});
+  try {
+    const review = (await f.prepare('campaign')).data;
+    assert.equal(review.name_check.status, 'free');
+  } finally {
+    f.close();
+  }
+});
+
+test('TikTok: a name taken after the prepare is STATE_CHANGED at execute, nothing claimed or sent', async () => {
+  const names = nameWorld(),
+    f = standardCreates(world(), {tenant: 'name-execute', get: names.get});
+  try {
+    const review = (await f.prepare('campaign')).data;
+    assert.equal(review.name_check.status, 'free');
+    names.state.rows = [campaignRowOf('777', 'Synthetic campaign', 'DISABLE')];
+    names.state.page = n => ({page: n, page_size: 100, total_number: 1, total_page: 1});
+    const refused = await f.execute(review);
+    assertRefused(refused, 'STATE_CHANGED', {writes: () => f.sent.length});
+    assert.equal(refused.error.details.submission, 'not_sent');
+    assert.deepEqual(refused.error.details.existing, [{kind: 'campaign', id: '777', status: 'DISABLE'}]);
+    assert.equal(refused.error.details.suggested_name, 'Synthetic campaign (2)');
+    assert.equal(f.claimState(review), undefined);
+  } finally {
+    f.close();
+  }
+});
+
+test('TikTok: a list that is not whole leaves the check unknown, the review says so, and execute leaves it to TikTok', async () => {
+  // Page 1 says there are two pages and the second answer repeats page 1: the list was not read whole.
+  const names = nameWorld({page: () => ({page: 1, page_size: 100, total_number: 150, total_page: 2})}),
+    f = standardCreates(world(), {tenant: 'name-unknown', get: names.get});
+  try {
+    const review = (await f.prepare('campaign')).data;
+    assert.equal(review.name_check.status, 'unknown');
+    assert.equal(review.name_check.reason, 'list_not_whole');
+    assert.ok(
+      review.execute_requirements.reasons.some(r => r.effect === 'name_not_checked' && /provider decides/.test(r.reason)),
+    );
+    assert.equal((await f.execute(review)).success, true);
+    assert.equal(f.sent.length, 1);
+  } finally {
+    f.close();
+  }
+});
+
+test('TikTok: a holder on the first page is a refusal although the list has more pages', async () => {
+  const names = nameWorld({
+      rows: [campaignRowOf('555', 'Synthetic campaign')],
+      page: n => ({page: n, page_size: 100, total_number: 500, total_page: 5}),
+    }),
+    f = standardCreates(world(), {tenant: 'name-evidence', get: names.get});
+  try {
+    assertRefused(await f.prepare('campaign'), 'NAME_ALREADY_USED', {writes: () => f.sent.length});
+  } finally {
+    f.close();
+  }
+});
+
+test('TikTok: an ad group or ad create claims no name: no campaign name read is made for it', async () => {
+  const names = nameWorld({rows: [campaignRowOf('555', 'Synthetic ad group')]}),
+    f = standardCreates(world(), {tenant: 'name-children', get: names.get});
+  try {
+    for (const kind of ['adgroup', 'ad']) assert.equal((await f.prepare(kind)).success, true, kind);
+    assert.deepEqual(names.state.asked, []);
+  } finally {
+    f.close();
+  }
+});
+
+test('TikTok: the lookup reads the campaign list by the name, for a classic and a Smart+ create, and for no other route', () => {
+  const plan = (path, body) => ({
+    gateway: 'tiktok_native_action',
+    method: 'POST',
+    path,
+    accountId: '9000000000000000001',
+    body,
+  });
+  for (const path of ['/v1.3/campaign/create/', '/v1.3/smart_plus/campaign/create/']) {
+    const lookup = tiktokNameLookup(plan(path, {campaign_name: '  Spring  '}), read);
+    assert.equal(lookup.reads[0].path, '/v1.3/campaign/get/');
+    assert.deepEqual(lookup.reads[0].query.filtering, {campaign_name: 'Spring'});
+  }
+  for (const path of ['/v1.3/campaign/update/', '/v1.3/adgroup/create/', '/v1.3/ad/create/'])
+    assert.equal(tiktokNameLookup(plan(path, {campaign_name: 'Spring', adgroup_name: 'Spring'}), read), undefined, path);
+});

@@ -91,6 +91,7 @@ import {googlePreflight} from './google-preflight.js';
 import type {DependencyEvidenceContext, MutationResponse} from './provider-adapter.js';
 import {googleRejectionIsNonApplied} from './google-write-rejection.js';
 import {googleCreated, googleNamedTargets} from './google-write-reconciliation.js';
+import {googleNameLookup} from './google-name-lookup.js';
 import {assertChainWithin, chainLimits, containsTempName} from './google-temp-names.js';
 import {withDefaultListingSource} from './google-listing-groups.js';
 import {googleShoppingTreeKind} from './google-shopping-tree.js';
@@ -1095,6 +1096,9 @@ export const googleAdsHooks: ProviderHooks = Object.freeze({
     // An uncertain write's reconciliation (src/write-reconciliation.ts): its named creates found by name, the
     // operations' resources as the receipt of an update or removal.
     createdLookup: googleCreated,
+    // A campaign, ad group, asset group or named budget whose name another holds is refused before it is sent (r25-name-uniqueness, 2026-12-04;
+    // src/google-name-lookup.ts cites the error enums).
+    nameLookup: googleNameLookup,
     namedTargets: googleNamedTargets,
     // The owner's spending policy (src/spend-policy.ts): its switches over the user access a write grants, and the
     // money fields of the pinned Discovery document.
