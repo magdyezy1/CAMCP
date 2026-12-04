@@ -849,7 +849,7 @@ export function checkAdConfiguration(
       invalid(
         at + 'product_info_enabled',
         creating
-          ? 'Set product_info_enabled to UNSET, NON_CATALOG or CATALOG, or leave it out.'
+          ? 'Set product_info_enabled to UNSET or NON_CATALOG, or leave it out: the catalog version (CATALOG) needs a catalog ad group.'
           : 'Set product_info_enabled to UNSET or NON_CATALOG, or leave it out: the catalog version (CATALOG) needs a catalog ad group, which this contract does not create.',
       );
   });

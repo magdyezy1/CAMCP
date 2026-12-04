@@ -751,7 +751,7 @@ test('an ad of an ad group without a catalog takes none of the catalog settings 
     );
   for (const [ac, field] of [
     [{product_specific_type: 'ALL'}, 'ad_configuration.product_specific_type'],
-    [{catalog_creative_toggle: true, identity_type: 'TT_USER', identity_id: 'tt-1'}, 'ad_configuration.catalog_creative_toggle'],
+    [{catalog_creative_toggle: true, product_specific_type: undefined, identity_type: 'TT_USER', identity_id: 'tt-1'},'ad_configuration.catalog_creative_toggle'],
     [{product_info_enabled: 'CATALOG'}, 'ad_configuration.product_info_enabled'],
     [{deeplink_utm_params: [{key: 'k', value: 'v'}]}, 'ad_configuration.deeplink_utm_params'],
   ]) {

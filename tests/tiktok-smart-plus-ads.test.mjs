@@ -264,7 +264,15 @@ function fixture({readBack} = {}) {
   // The Smart+ campaigns of the ad groups, read when an ENABLE ad is created in an ad group that serves (R2.5 M4, L1-05).
   const campaigns = {
     80: {campaign_id: '80', operation_status: 'DISABLE'},
-    83: {campaign_id: '83', operation_status: 'DISABLE'},
+    // r25-smartplus-catalog: 83 is a sales catalog campaign (its ad groups 309 and 312 hold a catalog_id but name no Business Center).
+    83: {
+      campaign_id: '83',
+      operation_status: 'DISABLE',
+      objective_type: 'WEB_CONVERSIONS',
+      sales_destination: 'WEBSITE',
+      catalog_enabled: true,
+      catalog_type: 'ECOMMERCE',
+    },
     // r25-tracking-gaps S2-5: an app ad that names a landing page reads its campaign (app Search rules); 82 is the app install campaign, not Search.
     82: {
       campaign_id: '82',
@@ -546,10 +554,7 @@ test('only paused Spark Ads from existing posts with explicit automatic switches
       ],
       // r25-m4-smartedits: ON is the documented default of dark_post_status and is accepted now, as a body copied from a read carries it (tests/tiktok-smart-plus-tracking.test.mjs); the other value stays outside the contract.
       'ads-only mode': [config('dark_post_status', 'OFF'), 'ad_configuration.dark_post_status'],
-      'product type other than UNSET': [
-        config('product_specific_type', 'ALL'),
-        'ad_configuration.product_specific_type',
-      ],
+      // r25-smartplus-catalog: product_specific_type ALL is a catalog setting now, refused by the review of an ad group without a catalog (next test), not by the shape.
       'UTM not in URL': [config('utm_params', [{key: 'utm_source', value: 'tiktok'}]), 'ad_configuration.utm_params'],
     };
     for (const [name, [payload, field]] of Object.entries(cases)) {
@@ -819,8 +824,6 @@ test('ad groups of other kinds are still refused, and the refusal names the qual
       // r25-tracking-gaps item 4: an app install ad group (APP_ANDROID, INSTALL) is a qualified parent now (asserted below).
       ['307', 'lead generation that leaves TikTok (LEAD_GENERATION, EXTERNAL_WEBSITE)'],
       // r25-tracking-gaps item 4: a website VALUE ad group (308) is a qualified parent now (asserted below).
-      ['309', 'website conversions in a catalog campaign (catalog_id)'],
-      ['312', 'website clicks in a catalog campaign (catalog_id)'],
     ]) {
       const r = await f.prepare(ad({adgroup_id: group}));
       assert.equal(
@@ -833,8 +836,12 @@ test('ad groups of other kinds are still refused, and the refusal names the qual
       assert.match(r.error.message, /Instant Form lead generation ad group \(LEAD_GENERATION, INSTANT_PAGE\)/, name);
       assert.match(r.error.message, new RegExp('adgroup_id ' + group + ' is not an ad group'), name);
     }
-    // A catalog is named for what it is, and the other kinds say what they are.
-    assert.match((await f.prepare(ad({adgroup_id: '309'}))).error.message, /catalog_id/);
+    // r25-smartplus-catalog: a catalog ad group is qualified (309 and 312); its ad is refused until its catalog is read, and the row names no Business Center.
+    for (const group of ['309', '312']) {
+      const r = await f.prepare(ad({adgroup_id: group}));
+      assert.equal(r.error?.code, 'STATE_READ_FAILED', group + JSON.stringify(r.error ?? '').slice(0, 300));
+      assert.match(r.error.message, /names no Business Center/, group);
+    }
     assert.equal(f.writes.length, 0);
     // Every ad group kind that is qualified takes its ad: app INSTALL (306), app IN_APP_EVENT (330), app VALUE (331) and website VALUE (308).
     for (const group of ['306', '330', '331', '308']) {
@@ -860,7 +867,8 @@ test('a website ad group whose catalog_id is empty is no catalog ad group', asyn
       );
     }
     f.groups[304].catalog_id = '7100';
-    assert.equal((await f.prepare(ad({adgroup_id: '304'}))).error?.code, 'INVALID_TIKTOK_SMART_PLUS_AD');
+    // r25-smartplus-catalog: a real catalog_id makes it a catalog ad group, whose ad needs its catalog read (the campaign row of 80 is no catalog campaign).
+    assert.equal((await f.prepare(ad({adgroup_id: '304'}))).error?.code, 'STATE_READ_FAILED');
   } finally {
     f.store.close();
   }
@@ -873,7 +881,8 @@ test('the ad group is read again at execution: a CLICK ad group that became a ca
     assert.equal(p.success, true);
     f.groups[304].catalog_id = '7100';
     const r = await f.execute(p.data.review_id);
-    assert.equal(r.error?.code, 'INVALID_TIKTOK_SMART_PLUS_AD', JSON.stringify(r.error));
+    // r25-smartplus-catalog: the re-read ad group is a catalog one now, whose catalog is not read: refused before any write, as before.
+    assert.equal(r.error?.code, 'STATE_READ_FAILED', JSON.stringify(r.error));
     assert.equal(f.writes.length, 0);
   } finally {
     f.store.close();
@@ -1200,7 +1209,8 @@ test('every other value of product_info_enabled is outside the contract and refu
   const f = fixture();
   try {
     // r25-restate-verbatim: NON_CATALOG (with product_info) is supported on create now (tests/r25-restate-verbatim.test.mjs); CATALOG needs a catalog ad group.
-    for (const value of ['ON', 'CATALOG', 'unset', 'Unset', '', true, false, null, 0, ['UNSET'], {}]) {
+    // r25-smartplus-catalog: CATALOG is a catalog ad's mode now, refused by the review of an ad group without a catalog (tests/smartplus-catalog.test.mjs), not by the shape.
+    for (const value of ['ON', 'unset', 'Unset', '', true, false, null, 0, ['UNSET'], {}]) {
       const r = await f.prepare(JSON.parse(JSON.stringify(ad({}, {product_info_enabled: value}))));
       const name = 'product_info_enabled ' + JSON.stringify(value);
       assertRefused(r, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});

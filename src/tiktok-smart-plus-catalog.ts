@@ -412,8 +412,6 @@ export function checkCatalogConfiguration(
     });
   // product_info in the catalog mode: the catalog tags and the card types the table lists (available-product-information-settings-in-upgraded-smart-campaigns).
   rule(found, () => {
-    if (c.product_info_enabled !== undefined && !has(c.product_info_enabled, ['UNSET', 'NON_CATALOG', 'CATALOG']))
-      invalid(at + 'product_info_enabled', 'product_info_enabled is UNSET, NON_CATALOG or CATALOG.');
     if (c.product_info_enabled === 'CATALOG' && obj(c.product_info)) {
       const info = c.product_info,
         other = Object.keys(info).find(k => k !== 'catalog_tag_list' && k !== 'product_card_type');
