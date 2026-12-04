@@ -782,6 +782,15 @@ export class WriteReviewService {
     const c = this.access(actor, shell, connectionId);
     return this.guardedReader(actor, shell, c.id, 'The read of a listing group tree must be read-only.').read;
   }
+  /** `treeReader` after the shell's own access was renewed, as a group part's is (r25-bulk-edits, review S3-4): a lapsed observation of the first ID no longer refuses the call. */
+  async renewedTreeReader(
+    actor: Actor,
+    shell: CompiledRequest,
+    connectionId?: string,
+  ): Promise<(request: CompiledRequest) => Promise<TransportResult>> {
+    await this.renewFirst(actor, connectionId, () => this.access(actor, shell, connectionId));
+    return this.treeReader(actor, shell, connectionId);
+  }
   /**
    * What the request leaves out that its provider names from the login itself (`ResourceBindingHooks.resolve`; TikTok's Business
    * Center of a catalog request, r25-tiktok-bc-auto), found through the review's own authority (`treeReader`: the actor, the account's

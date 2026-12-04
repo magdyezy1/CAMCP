@@ -29,6 +29,7 @@ import type {AttachedFor, AttachedLookup} from './attached-candidates.js';
 import type {Registry} from './catalog.js';
 import type {TransportResult} from './transport.js';
 import type {BuiltGroup} from './write-groups.js';
+import type {BulkTable} from './bulk-edits.js';
 import type {VerificationRead} from './reviewed-family.js';
 import type {ReviewVolatile} from './review-state-core.js';
 import type {UsageProfile} from './provider-usage.js';
@@ -2075,6 +2076,8 @@ export interface WriteReviewHooks {
   shownRequest?(plan: CompiledRequest): unknown;
   /** A write the provider builds from state it reads (Google Ads' copy of product trees and match of a list of item ids). */
   readonly build?: BuildHooks;
+  /** The levels and fields "set field F to V on these entities" takes on this provider (src/bulk-edits.ts, r25-bulk-edits). */
+  readonly bulk?: BulkTable;
   /** The concurrency token a route takes from the state, unless its family owns it (Tag Manager's fingerprint). */
   concurrency?(plan: CompiledRequest, state: unknown[], routes: readonly VendorRoute[]): void;
   /** The provider's resources the state names, each owned by the account (Snapchat's creative references); refuses. */

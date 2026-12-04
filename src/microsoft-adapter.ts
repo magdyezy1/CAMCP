@@ -31,6 +31,7 @@ import {nameCandidates, searchTerm} from './name-candidates.js';
 import {microsoftWireContract} from './microsoft-wire-contract.js';
 import {noPreviewRoute} from './ad-preview-kit.js';
 import {microsoftAccountState} from './microsoft-account-state.js';
+import {microsoftBulk} from './microsoft-bulk-edits.js';
 import {microsoftNameLookup} from './microsoft-name-lookup.js';
 
 /**
@@ -243,6 +244,8 @@ export const microsoftHooks: ProviderHooks = Object.freeze({
   }),
   // Its review needs msads.manage, after the family's scope check (src/write-review.ts).
   writes: Object.freeze({
+    // "Set field F to V on these entities" (src/bulk-edits.ts, r25-bulk-edits).
+    bulk: microsoftBulk,
     writeGrant: microsoftWriteGrant,
     // A campaign or ad group create or rename whose name another holds is refused before it is sent (r25-name-uniqueness, 2026-12-04;
     // src/microsoft-name-lookup.ts cites the pages).

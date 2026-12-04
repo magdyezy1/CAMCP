@@ -23,6 +23,7 @@ import {planRefusalCall, type WriteOrigin} from './write-records.js';
 // The record list a provider's request is split along (ARC-01 phase B, wave 4c: its adapter's `writes.batch`).
 import {providerHooks} from './provider-hooks.js';
 import {builtInputs} from './built-requests.js';
+import {refuseViolations} from './violation-set.js';
 import {reviewWindowSeconds} from './review-window.js';
 
 /**
@@ -54,12 +55,18 @@ export interface BuiltGroup {
     target: JsonObject;
     /** How many operations the part holds. */
     records: number;
-    mark: {by: string; prepareInput: JsonObject};
+    /** The mark of operations the service built (a tree). A part that is an ordinary update (r25-bulk-edits) has none, and keeps the 500-operation limit of a hand-sent review. */
+    mark?: {by: string; prepareInput: JsonObject};
     /** The uncertain review this part replaces (supersedes_review_id), when the call named one for this target. */
     supersedes?: string;
   }[];
   /** What a "prepare again" of a part or of the group repeats: the call that built them. */
   prepareInput: JsonObject;
+  /**
+   * The code a group raises when parts are refused at prepare (r25-bulk-edits, lead 2026-12-04). Set: every part is prepared, and all the refusals are
+   * returned once, impossible first (src/violation-set.ts), each naming its part and ids. Unset: the first refused part refuses the group.
+   */
+  collectRefusals?: string;
   /** One part's entry of the answer, from the answer of its prepare and the review it stored. */
   view(answer: JsonObject, review: JsonObject, index: number): JsonObject;
   /** The digest of the whole group, from the entries `view` made. */
@@ -230,7 +237,8 @@ export class WriteGroups {
           ? {field: 'payload.targets', limit: groupMaxParts}
           : {field: 'arguments.payload.' + batch!.key, limit: groupMaxParts * groupPartSize},
       );
-    const parts: JsonObject[] = [];
+    const parts: JsonObject[] = [],
+      refused: MirrorError[] = [];
     let slowest = 0;
     for (let i = 0; i < count; i++) {
       const args = built
@@ -248,7 +256,7 @@ export class WriteGroups {
             }
           : {...input, arguments: args};
       void _all;
-      if (built) builtInputs.set(partInput, built.parts[i]!.mark);
+      if (built?.parts[i]!.mark) builtInputs.set(partInput, built.parts[i]!.mark!);
       // Each part is an ordinary review. If one cannot be prepared, the group is refused: unexecuted part reviews
       // simply expire.
       const started = performance.now();
@@ -267,10 +275,46 @@ export class WriteGroups {
       } catch (e) {
         // A built part's refusal names the target it is about: its operations are numbered in its own request, not in a list of the whole.
         if (built && e instanceof MirrorError) e.details = {...e.details, part: i + 1, target: built.parts[i]!.target};
+        // Only a refusal of the request itself (400, no localized sentence) is collected; a part's 403, 409, 429 or 502 stands at once, with its own
+        // status and details, as violation-set.ts does (review S3-1): the later parts are not prepared against a provider that is refusing or limiting.
+        if (built?.collectRefusals && e instanceof MirrorError && e.status === 400 && !e.localization) {
+          refused.push(e);
+          continue;
+        }
         throw withGroupIndex(e, built ? 0 : i * groupPartSize);
       }
       slowest = Math.max(slowest, performance.now() - started);
     }
+    // r25-bulk-edits: every refused part in one answer, one violation for each, the impossible ones first. The parts that were prepared expire unused.
+    if (built?.collectRefusals && refused.length)
+      refuseViolations(
+        built.collectRefusals,
+        refused.map(e => {
+          const d = e.details as JsonObject,
+            ids = ((d.target as JsonObject | undefined)?.ids ?? []) as string[],
+            listed = (Array.isArray(d.violations) ? d.violations : []) as JsonObject[],
+            // A part refused for one rule carries `kind`; one refused for several carries `impossible_count` and a kind on each violation.
+            firstImpossible = listed.find(v => v.kind === 'impossible'),
+            impossible = d.kind === 'impossible' || Number(d.impossible_count) > 0 || !!firstImpossible,
+            alternatives = Array.isArray(d.alternatives) ? d.alternatives : firstImpossible?.alternatives;
+          return {
+            field: 'payload.ids',
+            message: 'Part ' + String(d.part) + ' (' + ids.join(', ') + '): ' + e.message,
+            kind: impossible ? ('impossible' as const) : ('fixable' as const),
+            ...(impossible && Array.isArray(alternatives) ? {alternatives} : {}),
+            extra: {
+              part: d.part as number,
+              ids,
+              code: e.code,
+              ...(listed.length ? {violations: listed} : {}),
+              // What the part's own refusal told the caller to do is kept with it.
+              ...Object.fromEntries(
+                ['next_call', 'fix', 'fix_base', 'ownership_reads'].filter(k => d[k] !== undefined).map(k => [k, d[k]]),
+              ),
+            },
+          };
+        }),
+      );
     // The parts together are one change for the owner's spending caps (WRT-04): each part counts the earlier parts'
     // increases, so a daily cap only the whole group crosses is named now, and refused now under `block`.
     const stored = this.reviews(
