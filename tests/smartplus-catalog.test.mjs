@@ -410,7 +410,8 @@ test('catalog ad group fill: the one catalog of the campaign’s kind is filled,
     x => assertRefused(x, 'RESOURCE_SCOPE_REQUIRED') && /did not finish/.test(x.message),
   );
   // a typed catalog_id is the caller's: untouched, and no catalog is read
-  const given = webGroup({catalog_id: '9000', catalog_authorized_bc_id: '9001'});
+  // (the typed Business Center is the one that holds an attached catalog, so only the typed catalog_id keeps it from being replaced)
+  const given = webGroup({catalog_id: '9000', catalog_authorized_bc_id: '7200'});
   const kept = await fill(given, {catalogs: [attachedCatalog('7100', '7200', 'Shop')], types: {7100: 'ECOM'}});
   assert.equal(kept.said, undefined);
   assert.deepEqual(kept.p.body, given);
