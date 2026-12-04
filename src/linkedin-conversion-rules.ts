@@ -164,35 +164,57 @@ export function assertLinkedInRule(p: CompiledRequest) {
   if (!linkedinRuleKind(p)) return;
   const selected = accountUrn(p),
     m = mode(p);
+  // r25-violations-waves-2a: every broken rule at once; the REST.li mode is a guard (the query rule reads it), and the rows are judged by ruleInputs.
+  const set = violationSet('INVALID_CONVERSION_RULE');
   if (
-    !['CREATE', 'BATCH_CREATE', 'PARTIAL_UPDATE', 'BATCH_PARTIAL_UPDATE'].includes(m) ||
-    single(p) !== (m === 'PARTIAL_UPDATE')
-  )
-    fail(
-      'Use CREATE/BATCH_CREATE on the collection or explicit PARTIAL_UPDATE/BATCH_PARTIAL_UPDATE on the corresponding route.',
-    );
-  if (
-    Object.keys(p.headers).some(
-      k => !['LinkedIn-Version', 'X-Restli-Protocol-Version', 'X-RestLi-Method'].includes(k),
-    ) ||
-    p.headers['X-Restli-Protocol-Version'] !== '2.0.0' ||
-    !/^20\d{4}$/.test(p.headers['LinkedIn-Version'] ?? '')
-  )
-    fail('Use versioned REST.li 2.0 without method tunneling.');
-  if (
-    Object.keys(p.query).some(k => !['account', ...(!creating(p) && !single(p) ? ['ids'] : [])].includes(k)) ||
-    (p.query.account !== undefined && p.query.account !== selected) ||
-    (!creating(p) && p.query.account !== selected)
-  )
-    fail('Bind the request to its exact account. Automatic campaign association is a separate unqualified workflow.');
-  const inputs = ruleInputs(p);
-  if (creating(p))
-    for (const row of inputs.values)
+    !set.rule('X-RestLi-Method', () => {
       if (
-        (row.account !== undefined && row.account !== selected) ||
-        (row.account === undefined && p.query.account !== selected)
+        !['CREATE', 'BATCH_CREATE', 'PARTIAL_UPDATE', 'BATCH_PARTIAL_UPDATE'].includes(m) ||
+        single(p) !== (m === 'PARTIAL_UPDATE')
       )
-        fail('Every created conversion needs the exact account in body or query.');
+        fail(
+          'Use CREATE/BATCH_CREATE on the collection or explicit PARTIAL_UPDATE/BATCH_PARTIAL_UPDATE on the corresponding route.',
+        );
+    })
+  )
+    return set.done();
+  set.rule('headers', () => {
+    if (
+      Object.keys(p.headers).some(
+        k => !['LinkedIn-Version', 'X-Restli-Protocol-Version', 'X-RestLi-Method'].includes(k),
+      ) ||
+      p.headers['X-Restli-Protocol-Version'] !== '2.0.0' ||
+      !/^20\d{4}$/.test(p.headers['LinkedIn-Version'] ?? '')
+    )
+      fail('Use versioned REST.li 2.0 without method tunneling.');
+  });
+  set.rule('query', () => {
+    if (
+      Object.keys(p.query).some(k => !['account', ...(!creating(p) && !single(p) ? ['ids'] : [])].includes(k)) ||
+      (p.query.account !== undefined && p.query.account !== selected) ||
+      (!creating(p) && p.query.account !== selected)
+    )
+      fail(
+        'Bind the request to its exact account. Automatic campaign association is a separate unqualified workflow.',
+      );
+  });
+  // The rows are judged together by ruleInputs (their own violations are listed); the account of each row is judged when they all held.
+  let inputs: {ids: string[]; values: JsonObject[]} | undefined;
+  set.rule('body', () => {
+    inputs = ruleInputs(p);
+  });
+  const rows = inputs as {ids: string[]; values: JsonObject[]} | undefined;
+  if (rows && creating(p))
+    rows.values.forEach((row, i) =>
+      set.rule('rows[' + i + '].account', () => {
+        if (
+          (row.account !== undefined && row.account !== selected) ||
+          (row.account === undefined && p.query.account !== selected)
+        )
+          fail('Every created conversion needs the exact account in body or query.');
+      }),
+    );
+  set.done();
 }
 export function linkedinRuleServing(p: CompiledRequest): boolean {
   return linkedinRuleKind(p) && (!creating(p) || ruleInputs(p).values.some(v => v.enabled !== false));

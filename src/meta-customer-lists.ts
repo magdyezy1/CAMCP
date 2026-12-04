@@ -12,6 +12,7 @@ import {
   type PersonalDataSpec,
 } from './personal-data.js';
 import {defineFamily, fail, readOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Meta customer lists (customer-file custom audiences) under the personal-data policy the owner approved on
@@ -111,45 +112,69 @@ export function assertMetaCustomerList(p: CompiledRequest): void {
   const kind = metaCustomerListKind(p);
   if (!kind) return;
   assertNoMethodOverride(p);
-  if (Object.keys(p.query).length || Object.keys(p.headers).length)
-    invalid('Customer-list writes take their parameters in the body, without query or header overrides.');
+  // r25-violations-waves-2a: every broken rule at once; the people's two rules carry their own documented codes (the multi-code form).
+  const set = violationSet('INVALID_META_CUSTOMER_LIST', ['PERSONAL_DATA_REQUIRED', 'PERSONAL_DATA_CHANGED']);
+  set.rule('headers', () => {
+    if (Object.keys(p.query).length || Object.keys(p.headers).length)
+      invalid('Customer-list writes take their parameters in the body, without query or header overrides.');
+  });
   const b = object(p.body) ? p.body : undefined;
   if (kind === 'list') {
-    const extra = Object.keys(b!).filter(k => !['name', 'description', 'subtype', 'customer_file_source'].includes(k));
-    if (extra.length)
-      invalid(
-        'A customer list takes name, description, subtype and customer_file_source; unqualified: ' +
-          extra.join(', ') +
-          '.',
+    set.rule('body', () => {
+      const extra = Object.keys(b!).filter(
+        k => !['name', 'description', 'subtype', 'customer_file_source'].includes(k),
       );
-    if (!text(b!.name, 255)) invalid('name has 1 to 255 characters without surrounding spaces or control characters.');
-    if (b!.description !== undefined && (typeof b!.description !== 'string' || [...b!.description].length > 1000))
-      invalid('description is text of at most 1,000 characters.');
-    if (!sources.includes(String(b!.customer_file_source)))
-      invalid('Name customer_file_source, how the people were collected: ' + sources.join(', ') + '.');
-    return;
+      if (extra.length)
+        invalid(
+          'A customer list takes name, description, subtype and customer_file_source; unqualified: ' +
+            extra.join(', ') +
+            '.',
+        );
+    });
+    set.rule('name', () => {
+      if (!text(b!.name, 255))
+        invalid('name has 1 to 255 characters without surrounding spaces or control characters.');
+    });
+    set.rule('description', () => {
+      if (b!.description !== undefined && (typeof b!.description !== 'string' || [...b!.description].length > 1000))
+        invalid('description is text of at most 1,000 characters.');
+    });
+    set.rule('customer_file_source', () => {
+      if (!sources.includes(String(b!.customer_file_source)))
+        invalid('Name customer_file_source, how the people were collected: ' + sources.join(', ') + '.');
+    });
+    return set.done();
   }
   const r = record(p);
-  if (!r)
-    fail(
-      'PERSONAL_DATA_REQUIRED',
-      'Send the people in people, beside arguments: AMCP hashes them in memory and builds the body. Remove payload.',
-    );
-  const payload = b && object(b.payload) ? b.payload : undefined,
-    session = b && object(b.session) ? b.session : undefined;
   if (
-    !b ||
-    Object.keys(b).join() !== 'payload,session' ||
-    !payload ||
-    Object.keys(payload).join() !== 'schema,data' ||
-    !session ||
-    typeof session.session_id !== 'number' ||
-    session.batch_seq !== 1 ||
-    session.last_batch_flag !== true ||
-    session.estimated_num_total !== r.counts.sent ||
-    !reviewedRows(r, payload.data)
+    !set.rule('people', () => {
+      if (!r)
+        fail(
+          'PERSONAL_DATA_REQUIRED',
+          'Send the people in people, beside arguments: AMCP hashes them in memory and builds the body. Remove payload.',
+        );
+    })
   )
-    fail('PERSONAL_DATA_CHANGED', 'The request body is not the one AMCP built from the reviewed people.');
+    return set.done();
+  // The changed-body rule reads the reviewed people, so it runs when they were sent.
+  set.rule('body', () => {
+    const payload = b && object(b.payload) ? b.payload : undefined,
+      session = b && object(b.session) ? b.session : undefined;
+    if (
+      !b ||
+      Object.keys(b).join() !== 'payload,session' ||
+      !payload ||
+      Object.keys(payload).join() !== 'schema,data' ||
+      !session ||
+      typeof session.session_id !== 'number' ||
+      session.batch_seq !== 1 ||
+      session.last_batch_flag !== true ||
+      session.estimated_num_total !== r!.counts.sent ||
+      !reviewedRows(r!, payload.data)
+    )
+      fail('PERSONAL_DATA_CHANGED', 'The request body is not the one AMCP built from the reviewed people.');
+  });
+  set.done();
 }
 
 const graph = (p: CompiledRequest, path: string, fields: string, s?: State): Read =>

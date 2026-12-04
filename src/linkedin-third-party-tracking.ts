@@ -3,6 +3,7 @@ import type {CompiledRequest, Connection, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {defineFamily, fail, readOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * LinkedIn third-party tracking tags, per "Third-Party Tracking" of the Marketing API (li-lms-2025-10 to li-lms-2026-09,
@@ -72,38 +73,64 @@ export function assertLinkedInThirdParty(p: CompiledRequest): void {
   if (!kind) return;
   account(p);
   const method = p.headers['X-RestLi-Method']?.toUpperCase();
-  if (
-    Object.keys(p.headers).some(
-      k => !['LinkedIn-Version', 'X-Restli-Protocol-Version', 'X-RestLi-Method'].includes(k),
-    ) ||
-    p.headers['X-Restli-Protocol-Version'] !== '2.0.0' ||
-    !/^20\d{4}$/.test(p.headers['LinkedIn-Version'] ?? '')
-  )
-    invalid('Use the native versioned REST.li 2.0 contract without other headers.');
-  if (method !== undefined && method !== (kind === 'create' ? 'CREATE' : 'DELETE'))
-    invalid('The REST.li method must match this ' + p.method + '.');
-  if (Object.keys(p.query).length) invalid('Tracking tag writes take no query parameters.');
+  // r25-violations-waves-2a: every broken rule at once; the body object is a guard, and the tag URL is one rule (its checks read each other).
+  const set = violationSet('INVALID_LINKEDIN_THIRD_PARTY_TAG');
+  set.rule('headers', () => {
+    if (
+      Object.keys(p.headers).some(
+        k => !['LinkedIn-Version', 'X-Restli-Protocol-Version', 'X-RestLi-Method'].includes(k),
+      ) ||
+      p.headers['X-Restli-Protocol-Version'] !== '2.0.0' ||
+      !/^20\d{4}$/.test(p.headers['LinkedIn-Version'] ?? '')
+    )
+      invalid('Use the native versioned REST.li 2.0 contract without other headers.');
+  });
+  set.rule('X-RestLi-Method', () => {
+    if (method !== undefined && method !== (kind === 'create' ? 'CREATE' : 'DELETE'))
+      invalid('The REST.li method must match this ' + p.method + '.');
+  });
+  set.rule('query', () => {
+    if (Object.keys(p.query).length) invalid('Tracking tag writes take no query parameters.');
+  });
   if (kind === 'delete') {
-    if (p.body !== undefined && p.body !== null && (!object(p.body) || Object.keys(p.body).length))
-      invalid('Deleting a tracking tag takes no body.');
-    return;
+    set.rule('body', () => {
+      if (p.body !== undefined && p.body !== null && (!object(p.body) || Object.keys(p.body).length))
+        invalid('Deleting a tracking tag takes no body.');
+    });
+    return set.done();
   }
   const b = p.body;
-  if (!object(b)) invalid('Provide the native tracking tag {entity, event, platform, trackingUrl}.');
-  const extra = Object.keys(b).filter(k => !['entity', 'event', 'platform', 'trackingUrl'].includes(k));
-  if (extra.length)
-    invalid(
-      'Unqualified fields: ' +
-        extra.join(', ') +
-        (extra.some(k => ['id', 'account'].includes(k)) ? ' (LinkedIn sets id and account)' : '') +
-        '.',
-    );
-  if (!creativeOf(p))
-    invalid('entity is the URN of a sponsored creative of the selected ad account (urn:li:sponsoredCreative:{id}).');
-  if (!events.includes(b.event)) invalid('event is IMPRESSION or CLICK.');
-  if (!platforms.includes(b.platform))
-    invalid('platform is DOUBLECLICK, the only tracking platform LinkedIn supports.');
-  trackingUrl(b.trackingUrl);
+  if (
+    !set.rule(
+      'body',
+      () => !object(b) && invalid('Provide the native tracking tag {entity, event, platform, trackingUrl}.'),
+    )
+  )
+    return set.done();
+  const tag = b as JsonObject;
+  set.rule('body', () => {
+    const extra = Object.keys(tag).filter(k => !['entity', 'event', 'platform', 'trackingUrl'].includes(k));
+    if (extra.length)
+      invalid(
+        'Unqualified fields: ' +
+          extra.join(', ') +
+          (extra.some(k => ['id', 'account'].includes(k)) ? ' (LinkedIn sets id and account)' : '') +
+          '.',
+      );
+  });
+  set.rule('entity', () => {
+    if (!creativeOf(p))
+      invalid('entity is the URN of a sponsored creative of the selected ad account (urn:li:sponsoredCreative:{id}).');
+  });
+  set.rule('event', () => {
+    if (!events.includes(tag.event)) invalid('event is IMPRESSION or CLICK.');
+  });
+  set.rule('platform', () => {
+    if (!platforms.includes(tag.platform))
+      invalid('platform is DOUBLECLICK, the only tracking platform LinkedIn supports.');
+  });
+  set.rule('trackingUrl', () => trackingUrl(tag.trackingUrl));
+  set.done();
 }
 export function assertLinkedInThirdPartyScope(c: Connection, write = false): void {
   if (!c.scopes.some(s => (write ? s === 'rw_ads' : ['r_ads', 'rw_ads'].includes(s))))

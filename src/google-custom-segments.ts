@@ -1,5 +1,6 @@
 import {familyCodeError, type OneCodeRefusal} from './family-kit.js';
 import {stable} from './security.js';
+import {violationSet} from './violation-set.js';
 import {googleJson} from './google-contracts.js';
 import type {CompiledRequest, JsonObject} from './types.js';
 
@@ -81,24 +82,48 @@ function members(value: unknown, interest: boolean, observed = false): JsonObjec
 }
 export function assertGoogleSegmentRecord(kind: string, row: JsonObject, creating: boolean) {
   if (!kinds.has(kind)) return;
-  const interest = kind === 'customInterests';
-  if (row.description !== undefined && !plain(row.description, 1024, true))
-    fail('Description is at most 1024 characters without control characters.');
-  if (creating && (!Array.isArray(row.members) || !row.members.length))
-    fail('Creation requires at least one explicit targeting member.');
-  if (
-    row.type !== undefined &&
-    !(interest ? ['CUSTOM_AFFINITY', 'CUSTOM_INTENT'] : ['AUTO', 'SEARCH']).includes(row.type)
-  )
-    fail('Choose a current native type; legacy INTEREST/PURCHASE_INTENT cannot be used for new custom audiences.');
-  if (!creating && row.type !== undefined)
-    fail('Changing an existing segment type is not qualified; preserve its native type.');
-  if (
-    row.status !== undefined &&
-    (!interest || !(creating ? ['ENABLED'] : ['ENABLED', 'REMOVED']).includes(row.status))
-  )
-    fail('Custom-audience status is output-only. Custom-interest deletion uses explicit REMOVED status.');
-  if (row.members !== undefined) members(row.members, interest);
+  const interest = kind === 'customInterests',
+    // r25-violations-waves-2a: every broken rule at once.
+    set = violationSet('INVALID_CUSTOM_SEGMENT');
+  set.rule('description', () => {
+    if (row.description !== undefined && !plain(row.description, 1024, true))
+      fail('Description is at most 1024 characters without control characters.');
+  });
+  const present = set.rule('members', () => {
+    if (creating && (!Array.isArray(row.members) || !row.members.length))
+      fail('Creation requires at least one explicit targeting member.');
+  });
+  set.rule('type', () => {
+    if (
+      row.type !== undefined &&
+      !(interest ? ['CUSTOM_AFFINITY', 'CUSTOM_INTENT'] : ['AUTO', 'SEARCH']).includes(row.type)
+    )
+      fail('Choose a current native type; legacy INTEREST/PURCHASE_INTENT cannot be used for new custom audiences.');
+  });
+  set.rule('type', () => {
+    if (!creating && row.type !== undefined)
+      fail('Changing an existing segment type is not qualified; preserve its native type.');
+  });
+  set.rule('status', () => {
+    if (
+      row.status !== undefined &&
+      (!interest || !(creating ? ['ENABLED'] : ['ENABLED', 'REMOVED']).includes(row.status))
+    )
+      fail('Custom-audience status is output-only. Custom-interest deletion uses explicit REMOVED status.');
+  });
+  // A missing or empty member list on create already said so; the size rule reads the same list.
+  if (row.members !== undefined && present) {
+    const list = row.members;
+    const sized = set.rule('members', () => {
+      if (!Array.isArray(list) || list.length > 1000) fail('A complete segment supports at most 1000 members per review.');
+    });
+    if (!sized) return set.done();
+    // Each member's checks run one after another on one value, so a member is one violation; the duplicate rule needs every member held.
+    const held = (list as unknown[]).map((v, i) => set.rule('members[' + i + ']', () => void member(v, interest)));
+    if (held.every(Boolean))
+      set.rule('members', () => void members(list, interest));
+  }
+  set.done();
 }
 export function assertGoogleSegmentOperation(kind: string, op: JsonObject) {
   if (!kinds.has(kind)) return;

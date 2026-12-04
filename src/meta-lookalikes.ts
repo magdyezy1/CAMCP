@@ -3,6 +3,7 @@ import type {ReviewedFamily} from './reviewed-family.js';
 import {MirrorError} from './errors.js';
 import type {CompiledRequest, JsonObject} from './types.js';
 import {defineFamily} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Meta lookalike audiences, per the Marketing API Lookalike Audiences guide (checked 2026-09-26): a LOOKALIKE
@@ -37,69 +38,117 @@ function only(v: JsonObject, keys: string[], path: string) {
 
 /** Validates the request before review; nothing here reads or contacts Meta. */
 export function assertMetaLookalike(body: JsonObject): void {
-  only(body, ['name', 'description', 'subtype', 'origin_audience_id', 'lookalike_spec'], '');
-  if (body.subtype !== 'LOOKALIKE')
-    invalid(
-      'subtype',
-      'Only subtype LOOKALIKE is qualified here; a customer list (subtype CUSTOM) is reviewed as meta_customer_lists, and website and engagement audiences need their own contracts.',
-    );
-  if (typeof body.name !== 'string' || !body.name.trim() || [...body.name].length > 255)
-    invalid('name', 'name must be text of 1 to 255 characters.');
-  if (body.description !== undefined && typeof body.description !== 'string')
-    invalid('description', 'description must be text.');
-  if (!numeric(body.origin_audience_id))
-    invalid('origin_audience_id', 'origin_audience_id must be the numeric ID of a seed custom audience.');
-  const spec = body.lookalike_spec;
-  if (!obj(spec)) invalid('lookalike_spec', 'lookalike_spec must be an object.');
-  only(
-    spec,
-    ['type', 'ratio', 'starting_ratio', 'country', 'location_spec', 'allow_international_seeds'],
-    'lookalike_spec/',
-  );
-  if ((spec.type === undefined) === (spec.ratio === undefined))
-    invalid('lookalike_spec/ratio', 'Give exactly one of type (similarity or reach) and ratio.');
-  if (spec.type !== undefined && !['similarity', 'reach'].includes(spec.type))
-    invalid('lookalike_spec/type', 'type must be similarity or reach.');
-  if (spec.ratio !== undefined) {
-    const r = percent(spec.ratio);
-    if (r === undefined || r < 1 || r > 20)
-      invalid('lookalike_spec/ratio', 'ratio must be 0.01 to 0.20 in 0.01 steps.');
-  }
-  if (spec.starting_ratio !== undefined) {
-    const s = percent(spec.starting_ratio);
-    if (spec.ratio === undefined || s === undefined || s < 0 || s >= percent(spec.ratio)!)
+  // r25-violations-waves-2a: every broken rule at once; the spec object is a guard, and the starting ratio reads a ratio that held.
+  const set = violationSet('INVALID_META_LOOKALIKE');
+  set.rule('body', () => only(body, ['name', 'description', 'subtype', 'origin_audience_id', 'lookalike_spec'], ''));
+  set.rule('subtype', () => {
+    if (body.subtype !== 'LOOKALIKE')
       invalid(
-        'lookalike_spec/starting_ratio',
-        'starting_ratio needs a ratio, uses 0.01 steps and must be below ratio.',
+        'subtype',
+        'Only subtype LOOKALIKE is qualified here; a customer list (subtype CUSTOM) is reviewed as meta_customer_lists, and website and engagement audiences need their own contracts.',
       );
-  }
-  if ((spec.country === undefined) === (spec.location_spec === undefined))
-    invalid('lookalike_spec/country', 'Give exactly one of country and location_spec.');
-  if (spec.country !== undefined && !country(spec.country))
-    invalid('lookalike_spec/country', 'country must be a two-letter code.');
+  });
+  set.rule('name', () => {
+    if (typeof body.name !== 'string' || !body.name.trim() || [...body.name].length > 255)
+      invalid('name', 'name must be text of 1 to 255 characters.');
+  });
+  set.rule('description', () => {
+    if (body.description !== undefined && typeof body.description !== 'string')
+      invalid('description', 'description must be text.');
+  });
+  set.rule('origin_audience_id', () => {
+    if (!numeric(body.origin_audience_id))
+      invalid('origin_audience_id', 'origin_audience_id must be the numeric ID of a seed custom audience.');
+  });
+  const raw = body.lookalike_spec;
+  if (!set.rule('lookalike_spec', () => !obj(raw) && invalid('lookalike_spec', 'lookalike_spec must be an object.')))
+    return set.done();
+  const spec = raw as JsonObject;
+  set.rule('lookalike_spec', () =>
+    only(
+      spec,
+      ['type', 'ratio', 'starting_ratio', 'country', 'location_spec', 'allow_international_seeds'],
+      'lookalike_spec/',
+    ),
+  );
+  set.rule('lookalike_spec/ratio', () => {
+    if ((spec.type === undefined) === (spec.ratio === undefined))
+      invalid('lookalike_spec/ratio', 'Give exactly one of type (similarity or reach) and ratio.');
+  });
+  set.rule('lookalike_spec/type', () => {
+    if (spec.type !== undefined && !['similarity', 'reach'].includes(spec.type))
+      invalid('lookalike_spec/type', 'type must be similarity or reach.');
+  });
+  const ratioHeld = set.rule('lookalike_spec/ratio', () => {
+    if (spec.ratio !== undefined) {
+      const r = percent(spec.ratio);
+      if (r === undefined || r < 1 || r > 20)
+        invalid('lookalike_spec/ratio', 'ratio must be 0.01 to 0.20 in 0.01 steps.');
+    }
+  });
+  if (spec.starting_ratio !== undefined && ratioHeld)
+    set.rule('lookalike_spec/starting_ratio', () => {
+      const s = percent(spec.starting_ratio);
+      if (spec.ratio === undefined || s === undefined || s < 0 || s >= percent(spec.ratio)!)
+        invalid(
+          'lookalike_spec/starting_ratio',
+          'starting_ratio needs a ratio, uses 0.01 steps and must be below ratio.',
+        );
+    });
+  set.rule('lookalike_spec/country', () => {
+    if ((spec.country === undefined) === (spec.location_spec === undefined))
+      invalid('lookalike_spec/country', 'Give exactly one of country and location_spec.');
+  });
+  set.rule('lookalike_spec/country', () => {
+    if (spec.country !== undefined && !country(spec.country))
+      invalid('lookalike_spec/country', 'country must be a two-letter code.');
+  });
   if (spec.location_spec !== undefined) {
     const l = spec.location_spec;
-    if (!obj(l)) invalid('lookalike_spec/location_spec', 'location_spec must be an object.');
-    only(l, ['geo_locations', 'excluded_geo_locations'], 'lookalike_spec/location_spec/');
-    for (const key of ['geo_locations', 'excluded_geo_locations']) {
-      const g = l[key];
-      if (g === undefined && key === 'excluded_geo_locations') continue;
-      if (!obj(g)) invalid('lookalike_spec/location_spec/' + key, key + ' must be an object.');
-      only(g, ['countries'], 'lookalike_spec/location_spec/' + key + '/');
-      if (
-        !Array.isArray(g.countries) ||
-        !g.countries.length ||
-        !g.countries.every(country) ||
-        new Set(g.countries).size !== g.countries.length
+    if (
+      set.rule(
+        'lookalike_spec/location_spec',
+        () => !obj(l) && invalid('lookalike_spec/location_spec', 'location_spec must be an object.'),
       )
-        invalid(
-          'lookalike_spec/location_spec/' + key + '/countries',
-          key + '.countries must list unique two-letter codes; country groups are not qualified.',
+    ) {
+      const loc = l as JsonObject;
+      set.rule('lookalike_spec/location_spec', () =>
+        only(loc, ['geo_locations', 'excluded_geo_locations'], 'lookalike_spec/location_spec/'),
+      );
+      for (const key of ['geo_locations', 'excluded_geo_locations']) {
+        const g = loc[key];
+        if (g === undefined && key === 'excluded_geo_locations') continue;
+        if (
+          !set.rule(
+            'lookalike_spec/location_spec/' + key,
+            () => !obj(g) && invalid('lookalike_spec/location_spec/' + key, key + ' must be an object.'),
+          )
+        )
+          continue;
+        const geo = g as JsonObject;
+        set.rule('lookalike_spec/location_spec/' + key, () =>
+          only(geo, ['countries'], 'lookalike_spec/location_spec/' + key + '/'),
         );
+        set.rule('lookalike_spec/location_spec/' + key + '/countries', () => {
+          if (
+            !Array.isArray(geo.countries) ||
+            !geo.countries.length ||
+            !geo.countries.every(country) ||
+            new Set(geo.countries).size !== geo.countries.length
+          )
+            invalid(
+              'lookalike_spec/location_spec/' + key + '/countries',
+              key + '.countries must list unique two-letter codes; country groups are not qualified.',
+            );
+        });
+      }
     }
   }
-  if (spec.allow_international_seeds !== undefined && typeof spec.allow_international_seeds !== 'boolean')
-    invalid('lookalike_spec/allow_international_seeds', 'allow_international_seeds must be true or false.');
+  set.rule('lookalike_spec/allow_international_seeds', () => {
+    if (spec.allow_international_seeds !== undefined && typeof spec.allow_international_seeds !== 'boolean')
+      invalid('lookalike_spec/allow_international_seeds', 'allow_international_seeds must be true or false.');
+  });
+  set.done();
 }
 
 export const metaLookalikeSeed = (p: CompiledRequest) => String((p.body as JsonObject).origin_audience_id);

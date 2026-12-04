@@ -4,6 +4,7 @@ import type {CompiledRequest, Connection, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {defineFamily, fail, readOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * LinkedIn engagement retargeting audiences, per LinkedIn's Engagement Retargeting and DMP Segments pages (Microsoft
@@ -128,42 +129,69 @@ function text(v: unknown, label: string, max: number, optional = false): void {
         ' characters without surrounding spaces or control characters.',
     );
 }
-function rule(v: unknown, i: number): {campaign: string; type: string; trigger: string; days: number} {
-  const at = 'Rule ' + (i + 1);
-  if (!object(v) || Object.keys(v).sort().join() !== 'engagementSource,engagementTrigger,timeFrame')
-    invalid(at + ' takes engagementSource, engagementTrigger and timeFrame.');
-  const campaign = campaignId(v.engagementSource);
-  if (!campaign)
-    invalid(
-      at +
-        ': engagementSource is a sponsored campaign of the account. Company pages, events and websites are not qualified.',
-    );
-  const t = triggerOf(v.engagementTrigger),
-    spec = t ? platforms[t[1]!] : undefined;
-  if (!t || !spec || !spec.triggers.includes(t[2]!))
-    invalid(
-      at +
-        ': engagementTrigger is urn:li:dmpEngagementTrigger:(urn:li:dmpEngagementSourceType:{type},{trigger}) for ' +
-        Object.entries(platforms)
-          .map(([k, s]) => k + ' (' + s.triggers.join(', ') + ')')
-          .join('; ') +
-        '.',
-    );
-  const span = object(v.timeFrame) ? v.timeFrame.timeSpan : undefined;
+type RuleSet = ReturnType<typeof violationSet>;
+type ParsedRule = {campaign: string; type: string; trigger: string; days: number};
+/** One rule of a creation. With `into` its broken rules are collected (the shape stops the rest; the lookback reads the trigger's source type). */
+function rule(v: unknown, i: number): ParsedRule;
+function rule(v: unknown, i: number, into: RuleSet): ParsedRule | undefined;
+function rule(v: unknown, i: number, into?: RuleSet): ParsedRule | undefined {
+  const at = 'Rule ' + (i + 1),
+    field = 'rules[' + i + ']';
+  let ok = true;
+  const run = (suffix: string, fn: () => void): boolean => {
+    const held = into ? into.rule(field + suffix, fn) : (fn(), true);
+    ok = ok && held;
+    return held;
+  };
   if (
-    !object(v.timeFrame) ||
-    Object.keys(v.timeFrame).join() !== 'timeSpan' ||
-    !object(span) ||
-    Object.keys(span).sort().join() !== 'duration,unit' ||
-    span.unit !== 'DAY' ||
-    !spec!.lookbacks.includes(span.duration as number)
+    !run('', () => {
+      if (!object(v) || Object.keys(v).sort().join() !== 'engagementSource,engagementTrigger,timeFrame')
+        invalid(at + ' takes engagementSource, engagementTrigger and timeFrame.');
+    })
   )
-    invalid(
-      at +
-        ': timeFrame.timeSpan is {duration, unit: "DAY"} with a lookback of ' +
-        spec!.lookbacks.join(', ') +
-        ' days.',
-    );
+    return undefined;
+  const r = v as JsonObject;
+  const campaign = campaignId(r.engagementSource);
+  run('.engagementSource', () => {
+    if (!campaign)
+      invalid(
+        at +
+          ': engagementSource is a sponsored campaign of the account. Company pages, events and websites are not qualified.',
+      );
+  });
+  const t = triggerOf(r.engagementTrigger),
+    spec = t ? platforms[t[1]!] : undefined;
+  const triggered = run('.engagementTrigger', () => {
+    if (!t || !spec || !spec.triggers.includes(t[2]!))
+      invalid(
+        at +
+          ': engagementTrigger is urn:li:dmpEngagementTrigger:(urn:li:dmpEngagementSourceType:{type},{trigger}) for ' +
+          Object.entries(platforms)
+            .map(([k, s]) => k + ' (' + s.triggers.join(', ') + ')')
+            .join('; ') +
+          '.',
+      );
+  });
+  // The lookbacks are the trigger's source type's, so the time frame is judged when the trigger held.
+  if (!triggered) return undefined;
+  const span = object(r.timeFrame) ? r.timeFrame.timeSpan : undefined;
+  run('.timeFrame', () => {
+    if (
+      !object(r.timeFrame) ||
+      Object.keys(r.timeFrame).join() !== 'timeSpan' ||
+      !object(span) ||
+      Object.keys(span).sort().join() !== 'duration,unit' ||
+      span.unit !== 'DAY' ||
+      !spec!.lookbacks.includes(span.duration as number)
+    )
+      invalid(
+        at +
+          ': timeFrame.timeSpan is {duration, unit: "DAY"} with a lookback of ' +
+          spec!.lookbacks.join(', ') +
+          ' days.',
+      );
+  });
+  if (!ok) return undefined;
   return {campaign: campaign!, type: t![1]!, trigger: t![2]!, days: (span as JsonObject).duration as number};
 }
 export function assertLinkedInEngagement(p: CompiledRequest): void {
@@ -171,14 +199,18 @@ export function assertLinkedInEngagement(p: CompiledRequest): void {
   if (!kind) return;
   account(p);
   const method = p.headers['X-RestLi-Method']?.toUpperCase();
-  if (
-    Object.keys(p.headers).some(
-      k => !['LinkedIn-Version', 'X-Restli-Protocol-Version', 'X-RestLi-Method'].includes(k),
-    ) ||
-    p.headers['X-Restli-Protocol-Version'] !== '2.0.0' ||
-    !/^20\d{4}$/.test(p.headers['LinkedIn-Version'] ?? '')
-  )
-    invalid('Use the native versioned REST.li 2.0 contract without other headers.');
+  // r25-violations-waves-2a: every broken rule at once; the body object and the rule list are guards of what reads them.
+  const set = violationSet('INVALID_LINKEDIN_ENGAGEMENT_AUDIENCE');
+  set.rule('headers', () => {
+    if (
+      Object.keys(p.headers).some(
+        k => !['LinkedIn-Version', 'X-Restli-Protocol-Version', 'X-RestLi-Method'].includes(k),
+      ) ||
+      p.headers['X-Restli-Protocol-Version'] !== '2.0.0' ||
+      !/^20\d{4}$/.test(p.headers['LinkedIn-Version'] ?? '')
+    )
+      invalid('Use the native versioned REST.li 2.0 contract without other headers.');
+  });
   const batchRules = kind === 'addRules' && Array.isArray((object(p.body) ? p.body : {}).elements);
   const expected: Record<Kind, (string | undefined)[]> = {
     create: [undefined, 'CREATE'],
@@ -189,70 +221,117 @@ export function assertLinkedInEngagement(p: CompiledRequest): void {
     deleteRule: [undefined, 'DELETE'],
     deleteRules: ['BATCH_DELETE'],
   };
-  if (!expected[kind].includes(method))
-    invalid(
-      'The REST.li method of this request is ' +
-        expected[kind].filter(Boolean).join(' or ') +
-        (expected[kind].includes(undefined) ? ' (or none)' : '') +
-        ' (restli_method).',
-    );
+  set.rule('X-RestLi-Method', () => {
+    if (!expected[kind].includes(method))
+      invalid(
+        'The REST.li method of this request is ' +
+          expected[kind].filter(Boolean).join(' or ') +
+          (expected[kind].includes(undefined) ? ' (or none)' : '') +
+          ' (restli_method).',
+      );
+  });
   if (kind === 'deleteMany' || kind === 'deleteRules') {
-    if (Object.keys(p.query).some(k => k !== 'ids')) invalid('A batch deletion takes only ids=List(...).');
-    const ids = idsOf(p);
-    if (!ids.length || ids.length > maxIds || ids.some(id => !numeric(id)) || new Set(ids).size !== ids.length)
-      invalid('ids lists 1–' + maxIds + ' distinct numeric IDs.');
-  } else if (Object.keys(p.query).length) invalid('These writes take no query parameters.');
+    set.rule('query', () => {
+      if (Object.keys(p.query).some(k => k !== 'ids')) invalid('A batch deletion takes only ids=List(...).');
+    });
+    set.rule('ids', () => {
+      const ids = idsOf(p);
+      if (!ids.length || ids.length > maxIds || ids.some(id => !numeric(id)) || new Set(ids).size !== ids.length)
+        invalid('ids lists 1–' + maxIds + ' distinct numeric IDs.');
+    });
+  } else
+    set.rule('query', () => {
+      if (Object.keys(p.query).length) invalid('These writes take no query parameters.');
+    });
   if (['delete', 'deleteMany', 'deleteRule', 'deleteRules'].includes(kind)) {
-    if (p.body !== undefined && p.body !== null && (!object(p.body) || Object.keys(p.body).length))
-      invalid('A deletion takes no body.');
-    return;
+    set.rule('body', () => {
+      if (p.body !== undefined && p.body !== null && (!object(p.body) || Object.keys(p.body).length))
+        invalid('A deletion takes no body.');
+    });
+    return set.done();
   }
   const b = p.body;
-  if (!object(b)) invalid('Provide the native body.');
+  if (!set.rule('body', () => !object(b) && invalid('Provide the native body.'))) return set.done();
+  const body = b as JsonObject;
   if (kind === 'addRules') {
-    if (batchRules && Object.keys(b).length !== 1) invalid('A batch of rules is {elements: [...]}.');
+    set.rule('body', () => {
+      if (batchRules && Object.keys(body).length !== 1) invalid('A batch of rules is {elements: [...]}.');
+    });
     const list = rulesOf(p);
-    if (!list.length || list.length > maxIds) invalid('Send 1–' + maxIds + ' rules.');
-    const parsed = list.map(rule);
-    if (new Set(parsed.map(r => r.campaign)).size !== parsed.length) invalid('Each campaign is a source once.');
-    if (new Set(parsed.map(r => r.type + ',' + r.trigger + ',' + r.days)).size !== 1)
-      invalid('The rules of a segment share one trigger and one lookback.');
-    return;
+    if (
+      !set.rule('rules', () => {
+        if (!list.length || list.length > maxIds) invalid('Send 1–' + maxIds + ' rules.');
+      })
+    )
+      return set.done();
+    const parsed = list.map((r, i) => rule(r, i, set));
+    // The campaign and shared-trigger rules compare every rule, so they run when each rule held.
+    if (parsed.every(r => r)) {
+      const all = parsed as ParsedRule[];
+      set.rule('rules', () => {
+        if (new Set(all.map(r => r.campaign)).size !== all.length) invalid('Each campaign is a source once.');
+      });
+      set.rule('rules', () => {
+        if (new Set(all.map(r => r.type + ',' + r.trigger + ',' + r.days)).size !== 1)
+          invalid('The rules of a segment share one trigger and one lookback.');
+      });
+    }
+    return set.done();
   }
   if (kind === 'update') {
-    if (
-      Object.keys(b).some(k => k !== 'patch') ||
-      !object(b.patch) ||
-      Object.keys(b.patch).some(k => k !== '$set') ||
-      !object(b.patch.$set) ||
-      !Object.keys(b.patch.$set).length
-    )
-      invalid('The patch sets whole top-level fields with $set.');
-    const extra = Object.keys(values(p)).filter(k => !['name', 'description', 'sourceSegmentId'].includes(k));
-    if (extra.length)
-      invalid('LinkedIn updates only name, description and sourceSegmentId; unqualified: ' + extra.join(', ') + '.');
+    set.rule('patch', () => {
+      if (
+        Object.keys(body).some(k => k !== 'patch') ||
+        !object(body.patch) ||
+        Object.keys(body.patch).some(k => k !== '$set') ||
+        !object(body.patch.$set) ||
+        !Object.keys(body.patch.$set).length
+      )
+        invalid('The patch sets whole top-level fields with $set.');
+    });
+    set.rule('patch.$set', () => {
+      const extra = Object.keys(values(p)).filter(k => !['name', 'description', 'sourceSegmentId'].includes(k));
+      if (extra.length)
+        invalid('LinkedIn updates only name, description and sourceSegmentId; unqualified: ' + extra.join(', ') + '.');
+    });
   }
   const v = values(p);
   if (kind === 'create') {
-    const extra = Object.keys(v).filter(
-      k => !['name', 'description', 'account', 'type', 'sourcePlatform', 'destinations', 'sourceSegmentId'].includes(k),
-    );
-    if (extra.length) invalid('Unqualified fields: ' + extra.join(', ') + '.');
-    if (v.account !== accountUrn(p)) invalid('account is the selected sponsored account.');
-    if (v.type !== 'USER') invalid('An engagement segment has type USER.');
-    if (!platforms[v.sourcePlatform as string])
-      invalid(
-        'sourcePlatform is the engagement source: ' +
-          Object.keys(platforms).join(', ') +
-          '. List uploads and streaming segments carry people and are not qualified.',
+    set.rule('body', () => {
+      const extra = Object.keys(v).filter(
+        k =>
+          !['name', 'description', 'account', 'type', 'sourcePlatform', 'destinations', 'sourceSegmentId'].includes(k),
       );
-    if (stable(v.destinations) !== stable([{destination: 'LINKEDIN'}]))
-      invalid('destinations is [{destination: "LINKEDIN"}], the only one LinkedIn accepts.');
-    if (v.name === undefined) invalid('A new segment needs a name.');
+      if (extra.length) invalid('Unqualified fields: ' + extra.join(', ') + '.');
+    });
+    set.rule('account', () => {
+      if (v.account !== accountUrn(p)) invalid('account is the selected sponsored account.');
+    });
+    set.rule('type', () => {
+      if (v.type !== 'USER') invalid('An engagement segment has type USER.');
+    });
+    set.rule('sourcePlatform', () => {
+      if (!platforms[v.sourcePlatform as string])
+        invalid(
+          'sourcePlatform is the engagement source: ' +
+            Object.keys(platforms).join(', ') +
+            '. List uploads and streaming segments carry people and are not qualified.',
+        );
+    });
+    set.rule('destinations', () => {
+      if (stable(v.destinations) !== stable([{destination: 'LINKEDIN'}]))
+        invalid('destinations is [{destination: "LINKEDIN"}], the only one LinkedIn accepts.');
+    });
+    set.rule('name', () => {
+      if (v.name === undefined) invalid('A new segment needs a name.');
+    });
   }
-  if (v.name !== undefined) text(v.name, 'name', 200);
-  text(v.description, 'description', 1000, true);
-  text(v.sourceSegmentId, 'sourceSegmentId', 200, true);
+  set.rule('name', () => {
+    if (v.name !== undefined) text(v.name, 'name', 200);
+  });
+  set.rule('description', () => text(v.description, 'description', 1000, true));
+  set.rule('sourceSegmentId', () => text(v.sourceSegmentId, 'sourceSegmentId', 200, true));
+  set.done();
 }
 export function assertLinkedInEngagementScope(c: Connection, write = false): void {
   if (!c.scopes.some(s => (write ? s === 'rw_ads' : ['r_ads', 'rw_ads'].includes(s))))
@@ -494,7 +573,7 @@ export function linkedinEngagementPrerequisites(p: CompiledRequest, states: unkn
       );
     if (kind === 'addRules') {
       const rules = Array.isArray(g.rules) ? (g.rules as JsonObject[]) : [],
-        sent = rulesOf(p).map(rule);
+        sent = rulesOf(p).map((r, i) => rule(r, i));
       const type = sent[0]!.type;
       if (type !== g.sourcePlatform)
         invalid(

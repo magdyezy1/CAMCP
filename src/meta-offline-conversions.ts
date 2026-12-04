@@ -13,6 +13,7 @@ import {
   type Row,
 } from './personal-data.js';
 import {defineFamily, fail, readOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Meta offline conversions through the Conversions API, under the personal-data policy the owner approved on
@@ -220,17 +221,29 @@ export const metaOfflineConversionPeople: PersonalDataSpec = {
 export function assertMetaOfflineConversion(p: CompiledRequest): void {
   if (!metaOfflineConversionKind(p)) return;
   assertNoMethodOverride(p);
-  if (Object.keys(p.query).length || Object.keys(p.headers).length)
-    fail('INVALID_ARGUMENT', 'Conversions take their events in the body, without query or header overrides.');
+  // r25-violations-waves-2a: every broken rule at once, each with its own documented code (the multi-code form); the changed-body rule reads the people.
+  const set = violationSet('INVALID_ARGUMENT', ['PERSONAL_DATA_REQUIRED', 'PERSONAL_DATA_CHANGED']);
+  set.rule('headers', () => {
+    if (Object.keys(p.query).length || Object.keys(p.headers).length)
+      fail('INVALID_ARGUMENT', 'Conversions take their events in the body, without query or header overrides.');
+  });
   const r = record(p);
-  if (!r)
-    fail(
-      'PERSONAL_DATA_REQUIRED',
-      'Send the events as people, beside arguments: AMCP hashes them in memory and builds the body. Remove payload.',
-    );
-  const b = object(p.body) ? p.body : undefined;
-  if (!b || Object.keys(b).join() !== 'data' || !reviewedRows(r, rowsOf(b.data, r.schema)))
-    fail('PERSONAL_DATA_CHANGED', 'The request body is not the one AMCP built from the reviewed events.');
+  if (
+    !set.rule('people', () => {
+      if (!r)
+        fail(
+          'PERSONAL_DATA_REQUIRED',
+          'Send the events as people, beside arguments: AMCP hashes them in memory and builds the body. Remove payload.',
+        );
+    })
+  )
+    return set.done();
+  set.rule('body', () => {
+    const b = object(p.body) ? p.body : undefined;
+    if (!b || Object.keys(b).join() !== 'data' || !reviewedRows(r!, rowsOf(b.data, r!.schema)))
+      fail('PERSONAL_DATA_CHANGED', 'The request body is not the one AMCP built from the reviewed events.');
+  });
+  set.done();
 }
 const read = (p: CompiledRequest, query: JsonObject, s?: {pixel: string}): Read =>
   readOf<Read>(p, {

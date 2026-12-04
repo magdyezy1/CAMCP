@@ -4,6 +4,7 @@ import type {TransportResult} from './transport.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {googleAdsCustomers} from './google-version.js';
 import {defineFamily, fail, readOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Account settings of a Google Ads customer, API v23 (pinned Discovery document: CustomerService.MutateCustomer,
@@ -95,76 +96,108 @@ export function assertGoogleCustomerSettings(p: CompiledRequest): void {
   const id = account(p);
   if (p.path.split('/')[3] !== id + ':mutate')
     fail('ACCOUNT_SCOPE_MISMATCH', 'The path must use the selected customer.', {}, 403);
-  if (Object.keys(p.query).length || Object.keys(p.headers).length)
-    invalid('Account setting reviews take no query or header overrides.');
+  // r25-violations-waves-2a: every broken rule at once; the body shape, the operation and the mask are guards that stop the rules after them.
+  const set = violationSet('INVALID_GOOGLE_CUSTOMER_SETTING');
+  set.rule('request', () => {
+    if (Object.keys(p.query).length || Object.keys(p.headers).length)
+      invalid('Account setting reviews take no query or header overrides.');
+  });
   const b = googleJson(p.body);
-  if (!object(b) || Object.keys(b).some(k => !['operation', 'validateOnly', 'responseContentType'].includes(k)))
-    invalid('Send {operation} with one update.');
-  if (b.validateOnly !== undefined && b.validateOnly !== false)
-    invalid('validateOnly must be false; inspect the review instead.');
   if (
-    b.responseContentType !== undefined &&
-    !['RESOURCE_NAME_ONLY', 'MUTABLE_RESOURCE'].includes(b.responseContentType)
+    !set.rule('body', () => {
+      if (!object(b) || Object.keys(b).some(k => !['operation', 'validateOnly', 'responseContentType'].includes(k)))
+        invalid('Send {operation} with one update.');
+    })
   )
-    invalid('responseContentType is RESOURCE_NAME_ONLY or MUTABLE_RESOURCE.');
-  const op = b.operation;
-  if (!object(op) || Object.keys(op).some(k => !['update', 'updateMask'].includes(k)) || !object(op.update))
-    invalid('The operation is {update, updateMask}: customers are not created or removed here.');
-  const u = op.update,
-    mask = masked(op.updateMask);
-  if (u.resourceName !== 'customers/' + id)
-    invalid('update.resourceName is customers/' + id + ', the selected customer.');
-  const tops = new Set(mask.map(f => f.split('.')[0]!));
-  const extra = Object.keys(u).filter(k => k !== 'resourceName' && !tops.has(k));
-  if (extra.length)
-    invalid('The update carries exactly the fields in updateMask; not masked: ' + extra.join(', ') + '.');
-  const w = writes(p);
-  for (const [f, v] of Object.entries(w)) {
-    if (v === undefined) invalid(f + ' is named in updateMask but not sent.');
+    return set.done();
+  set.rule('validateOnly', () => {
+    if (b.validateOnly !== undefined && b.validateOnly !== false)
+      invalid('validateOnly must be false; inspect the review instead.');
+  });
+  set.rule('responseContentType', () => {
     if (
-      f === 'autoTaggingEnabled' ||
-      f === 'callReportingSetting.callReportingEnabled' ||
-      f === 'callReportingSetting.callConversionReportingEnabled'
-    ) {
-      if (typeof v !== 'boolean') invalid(f + ' is a boolean.');
-      continue;
-    }
-    if (f === 'trackingUrlTemplate') {
-      url(v, f);
-      if (v !== '' && !/\{(?:lpurl|unescapedlpurl|escapedlpurl|lpurl\+2|lpurl\+3)\}/.test(String(v)))
-        invalid(
-          'trackingUrlTemplate includes {lpurl} (or {unescapedlpurl}, {escapedlpurl}, {lpurl+2}, {lpurl+3}) so the landing page is reached; send "" to clear it.',
-        );
-      if (v !== '' && !/^(?:https?:\/\/|\{)/.test(String(v)))
-        invalid('trackingUrlTemplate starts with http://, https:// or a ValueTrack parameter.');
-      continue;
-    }
-    if (f === 'finalUrlSuffix') {
-      url(v, f);
-      if (/^[?#&]/.test(String(v)))
-        invalid('finalUrlSuffix is key=value pairs joined by &, without a leading ?, # or &.');
-      continue;
-    }
-    if (f === 'descriptiveName') {
-      if (typeof v !== 'string' || !v.trim() || v !== v.trim() || [...v].length > 255 || /[\u0000-\u001f]/.test(v))
-        invalid('descriptiveName has 1–255 characters without surrounding spaces or control characters.');
-      continue;
-    }
-    if (f === 'videoBrandSafetySuitability') {
-      if (!suitability.includes(String(v))) invalid('videoBrandSafetySuitability is ' + suitability.join(', ') + '.');
-      continue;
-    }
-    if (
-      f === 'callReportingSetting.callConversionAction' &&
-      (typeof v !== 'string' || !new RegExp('^customers/' + id + '/conversionActions/[1-9][0-9]*$').test(v))
+      b.responseContentType !== undefined &&
+      !['RESOURCE_NAME_ONLY', 'MUTABLE_RESOURCE'].includes(b.responseContentType)
     )
-      invalid('callConversionAction is a conversion action of the selected customer.');
-  }
+      invalid('responseContentType is RESOURCE_NAME_ONLY or MUTABLE_RESOURCE.');
+  });
+  const op = b.operation;
   if (
-    w['callReportingSetting.callConversionReportingEnabled'] === true &&
-    w['callReportingSetting.callReportingEnabled'] === false
+    !set.rule('operation', () => {
+      if (!object(op) || Object.keys(op).some(k => !['update', 'updateMask'].includes(k)) || !object(op.update))
+        invalid('The operation is {update, updateMask}: customers are not created or removed here.');
+    })
   )
-    invalid('Call conversion reporting needs call reporting enabled.');
+    return set.done();
+  const u = op.update;
+  let mask: string[] = [];
+  const maskHeld = set.rule('operation.updateMask', () => {
+    mask = masked(op.updateMask);
+  });
+  set.rule('operation.update.resourceName', () => {
+    if (u.resourceName !== 'customers/' + id)
+      invalid('update.resourceName is customers/' + id + ', the selected customer.');
+  });
+  // The fields judged below come from the mask, so a refused mask stops here.
+  if (!maskHeld) return set.done();
+  const tops = new Set(mask.map(f => f.split('.')[0]!));
+  set.rule('operation.update', () => {
+    const extra = Object.keys(u).filter(k => k !== 'resourceName' && !tops.has(k));
+    if (extra.length)
+      invalid('The update carries exactly the fields in updateMask; not masked: ' + extra.join(', ') + '.');
+  });
+  const w = writes(p);
+  for (const [f, v] of Object.entries(w))
+    set.rule('operation.update.' + f, () => {
+      if (v === undefined) invalid(f + ' is named in updateMask but not sent.');
+      if (
+        f === 'autoTaggingEnabled' ||
+        f === 'callReportingSetting.callReportingEnabled' ||
+        f === 'callReportingSetting.callConversionReportingEnabled'
+      ) {
+        if (typeof v !== 'boolean') invalid(f + ' is a boolean.');
+        return;
+      }
+      if (f === 'trackingUrlTemplate') {
+        url(v, f);
+        if (v !== '' && !/\{(?:lpurl|unescapedlpurl|escapedlpurl|lpurl\+2|lpurl\+3)\}/.test(String(v)))
+          invalid(
+            'trackingUrlTemplate includes {lpurl} (or {unescapedlpurl}, {escapedlpurl}, {lpurl+2}, {lpurl+3}) so the landing page is reached; send "" to clear it.',
+          );
+        if (v !== '' && !/^(?:https?:\/\/|\{)/.test(String(v)))
+          invalid('trackingUrlTemplate starts with http://, https:// or a ValueTrack parameter.');
+        return;
+      }
+      if (f === 'finalUrlSuffix') {
+        url(v, f);
+        if (/^[?#&]/.test(String(v)))
+          invalid('finalUrlSuffix is key=value pairs joined by &, without a leading ?, # or &.');
+        return;
+      }
+      if (f === 'descriptiveName') {
+        if (typeof v !== 'string' || !v.trim() || v !== v.trim() || [...v].length > 255 || /[\u0000-\u001f]/.test(v))
+          invalid('descriptiveName has 1–255 characters without surrounding spaces or control characters.');
+        return;
+      }
+      if (f === 'videoBrandSafetySuitability') {
+        if (!suitability.includes(String(v)))
+          invalid('videoBrandSafetySuitability is ' + suitability.join(', ') + '.');
+        return;
+      }
+      if (
+        f === 'callReportingSetting.callConversionAction' &&
+        (typeof v !== 'string' || !new RegExp('^customers/' + id + '/conversionActions/[1-9][0-9]*$').test(v))
+      )
+        invalid('callConversionAction is a conversion action of the selected customer.');
+    });
+  set.rule('operation.update.callReportingSetting', () => {
+    if (
+      w['callReportingSetting.callConversionReportingEnabled'] === true &&
+      w['callReportingSetting.callReportingEnabled'] === false
+    )
+      invalid('Call conversion reporting needs call reporting enabled.');
+  });
+  set.done();
 }
 
 const settingsQuery =

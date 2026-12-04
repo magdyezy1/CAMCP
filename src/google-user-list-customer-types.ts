@@ -4,6 +4,7 @@ import type {TransportResult} from './transport.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {googleAdsCustomers} from './google-version.js';
 import {defineFamily, fail, readOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Customer types of Google Ads user lists, API v23 (pinned Discovery document: UserListCustomerTypeService
@@ -77,54 +78,97 @@ export function assertGoogleCustomerTypes(p: CompiledRequest): void {
   if (!googleCustomerTypeKind(p)) return;
   if (p.path.split('/')[3] !== account(p))
     fail('ACCOUNT_SCOPE_MISMATCH', 'The path must use the selected customer.', {}, 403);
-  if (Object.keys(p.query).length || Object.keys(p.headers).length)
-    invalid('Customer type reviews take no query or header overrides.');
+  // r25-violations-waves-2a: every broken rule at once; the body shape and the operation list are guards, an operation's value rules stop its key rules.
+  const set = violationSet('INVALID_GOOGLE_CUSTOMER_TYPE');
+  set.rule('request', () => {
+    if (Object.keys(p.query).length || Object.keys(p.headers).length)
+      invalid('Customer type reviews take no query or header overrides.');
+  });
   const b = googleJson(p.body);
-  if (!object(b) || Object.keys(b).some(k => !['operations', 'partialFailure', 'validateOnly'].includes(k)))
-    invalid('Send {operations} only.');
-  if (b.partialFailure !== undefined && b.partialFailure !== false)
-    invalid('partialFailure must be false: every operation is applied, or none.');
-  if (b.validateOnly !== undefined && b.validateOnly !== false)
-    invalid('validateOnly must be false; inspect the review instead.');
-  if (!Array.isArray(b.operations) || !b.operations.length || b.operations.length > maxOperations)
-    invalid('Send 1–' + maxOperations + ' operations.');
+  if (
+    !set.rule('body', () => {
+      if (!object(b) || Object.keys(b).some(k => !['operations', 'partialFailure', 'validateOnly'].includes(k)))
+        invalid('Send {operations} only.');
+    })
+  )
+    return set.done();
+  set.rule('partialFailure', () => {
+    if (b.partialFailure !== undefined && b.partialFailure !== false)
+      invalid('partialFailure must be false: every operation is applied, or none.');
+  });
+  set.rule('validateOnly', () => {
+    if (b.validateOnly !== undefined && b.validateOnly !== false)
+      invalid('validateOnly must be false; inspect the review instead.');
+  });
+  const listed = set.rule('operations', () => {
+    if (!Array.isArray(b.operations) || !b.operations.length || b.operations.length > maxOperations)
+      invalid('Send 1–' + maxOperations + ' operations.');
+  });
+  if (!listed) return set.done();
   const seen = new Set<string>(),
     lists = new Set<string>();
   (b.operations as unknown[]).forEach((op, i) => {
     const at = 'operations[' + i + ']';
-    if (!object(op) || Object.keys(op).length !== 1 || !['create', 'remove'].includes(Object.keys(op)[0]!))
-      invalid(at + ' is {create} or {remove}; customer types have no update.');
-    if (op.create !== undefined) {
-      const c = op.create;
-      if (!object(c) || Object.keys(c).some(k => !['userList', 'customerTypeCategory'].includes(k)))
-        invalid(at + '.create is {userList, customerTypeCategory}.');
-      if (
-        typeof c.userList !== 'string' ||
-        !new RegExp('^customers/' + account(p) + '/userLists/[1-9][0-9]*$').test(c.userList)
-      )
-        invalid(at + '.create.userList is a user list resource name of the selected customer.');
-      if (!googleCustomerTypeCategories.includes(c.customerTypeCategory))
-        invalid(at + '.create.customerTypeCategory is one of ' + googleCustomerTypeCategories.join(', ') + '.');
-    } else if (
-      typeof op.remove !== 'string' ||
-      !new RegExp(
-        '^customers/' +
-          account(p) +
-          '/userListCustomerTypes/[1-9][0-9]*~(' +
-          googleCustomerTypeCategories.join('|') +
-          ')$',
-      ).test(op.remove)
+    if (
+      !set.rule(at, () => {
+        if (!object(op) || Object.keys(op).length !== 1 || !['create', 'remove'].includes(Object.keys(op)[0]!))
+          invalid(at + ' is {create} or {remove}; customer types have no update.');
+      })
     )
-      invalid(
-        at +
-          '.remove is customers/{customer}/userListCustomerTypes/{user list ID}~{category} of the selected customer.',
-      );
-    const key = keyOf(p, op);
-    if (seen.has(key)) invalid('Each list and category appears once: ' + key + '.');
+      return;
+    const o = op as JsonObject;
+    let held: boolean;
+    if (o.create !== undefined) {
+      const c = o.create;
+      // userList and customerTypeCategory are read by the object's own rule; they are judged only when it held.
+      held = set.rule(at + '.create', () => {
+        if (!object(c) || Object.keys(c).some(k => !['userList', 'customerTypeCategory'].includes(k)))
+          invalid(at + '.create is {userList, customerTypeCategory}.');
+      });
+      if (object(c)) {
+        const a = set.rule(at + '.create.userList', () => {
+          if (
+            typeof c.userList !== 'string' ||
+            !new RegExp('^customers/' + account(p) + '/userLists/[1-9][0-9]*$').test(c.userList)
+          )
+            invalid(at + '.create.userList is a user list resource name of the selected customer.');
+        });
+        const k = set.rule(at + '.create.customerTypeCategory', () => {
+          if (!googleCustomerTypeCategories.includes(c.customerTypeCategory))
+            invalid(at + '.create.customerTypeCategory is one of ' + googleCustomerTypeCategories.join(', ') + '.');
+        });
+        held = held && a && k;
+      }
+    } else
+      held = set.rule(at + '.remove', () => {
+        if (
+          typeof o.remove !== 'string' ||
+          !new RegExp(
+            '^customers/' +
+              account(p) +
+              '/userListCustomerTypes/[1-9][0-9]*~(' +
+              googleCustomerTypeCategories.join('|') +
+              ')$',
+          ).test(o.remove)
+        )
+          invalid(
+            at +
+              '.remove is customers/{customer}/userListCustomerTypes/{user list ID}~{category} of the selected customer.',
+          );
+      });
+    // The key reads the held list and category, so an operation that broke a rule above is not keyed.
+    if (!held) return;
+    const key = keyOf(p, o);
+    set.rule(at, () => {
+      if (seen.has(key)) invalid('Each list and category appears once: ' + key + '.');
+    });
     seen.add(key);
     lists.add(listOf(key));
   });
-  if (lists.size > 50) invalid('A review covers at most 50 user lists.');
+  set.rule('operations', () => {
+    if (lists.size > 50) invalid('A review covers at most 50 user lists.');
+  });
+  set.done();
 }
 const quote = (names: string[]) => names.map(n => "'" + n + "'").join(', ');
 function read(p: CompiledRequest, query: string): Read {

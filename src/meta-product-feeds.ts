@@ -17,6 +17,7 @@ import {
   readMetaSharedIn,
 } from './meta-catalogs.js';
 import {defineFamily, fail, readOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Scheduled product feeds of Meta catalogs, opened by the owner on 2026-09-29. Meta's references (read 2026-09-29):
@@ -94,51 +95,94 @@ function scheduleOf(v: unknown, field: string): JsonObject | undefined {
   if (!object(s)) invalid(field + ' must be a JSON object.');
   return s;
 }
-function checkSchedule(v: unknown, field: string): void {
-  const s = scheduleOf(v, field);
+type RuleSet = ReturnType<typeof violationSet>;
+/**
+ * One schedule. With `into` (r25-violations-waves-2a) every broken rule is collected there; the schedule object is a guard, and the
+ * weekday and day-of-month rules read an interval that held. Without it the first broken rule is refused.
+ */
+function checkSchedule(v: unknown, field: string, into?: RuleSet): void {
+  const run = (suffix: string, fn: () => void): boolean => (into ? into.rule(field + suffix, fn) : (fn(), true));
+  let parsed: JsonObject | undefined;
+  if (
+    !run('', () => {
+      parsed = scheduleOf(v, field);
+    })
+  )
+    return;
+  const s = parsed as JsonObject | undefined;
   if (!s) return;
-  if (s.username !== undefined || s.password !== undefined)
-    invalid(
-      field + ' carries no username or password: credentials never pass through AMCP; set them in Commerce Manager.',
-    );
-  const extra = Object.keys(s).filter(k => !scheduleKeys.includes(k));
-  if (extra.length) invalid(field + ' takes ' + scheduleKeys.join(', ') + '; unqualified: ' + extra.join(', ') + '.');
-  let url: URL | undefined;
-  try {
-    url = new URL(String(s.url));
-  } catch {}
-  if (!url || url.protocol !== 'https:' || url.username || url.password || String(s.url).length > 2048)
-    invalid(field + '.url is an HTTPS address without credentials in it.');
-  if (!intervals.includes(s.interval)) invalid(field + '.interval is ' + intervals.join(', ') + '.');
-  if (s.interval_count !== undefined && !int(s.interval_count, 1, 1000))
-    invalid(field + '.interval_count is a whole number from 1.');
-  if (s.hour !== undefined && !int(Number(s.hour), 0, 23)) invalid(field + '.hour is 0 to 23.');
-  if (s.minute !== undefined && !int(Number(s.minute), 0, 59)) invalid(field + '.minute is 0 to 59.');
-  if (s.day_of_week !== undefined && (s.interval !== 'WEEKLY' || !weekdays.includes(s.day_of_week)))
-    invalid(field + '.day_of_week is a weekday name, for WEEKLY schedules.');
-  if (s.day_of_month !== undefined && (s.interval !== 'MONTHLY' || !int(Number(s.day_of_month), 1, 31)))
-    invalid(field + '.day_of_month is 1 to 31, for MONTHLY schedules.');
-  if (s.timezone !== undefined) {
+  run('', () => {
+    if (s.username !== undefined || s.password !== undefined)
+      invalid(
+        field + ' carries no username or password: credentials never pass through AMCP; set them in Commerce Manager.',
+      );
+  });
+  run('', () => {
+    const extra = Object.keys(s).filter(k => !scheduleKeys.includes(k));
+    if (extra.length)
+      invalid(field + ' takes ' + scheduleKeys.join(', ') + '; unqualified: ' + extra.join(', ') + '.');
+  });
+  run('.url', () => {
+    let url: URL | undefined;
     try {
-      new Intl.DateTimeFormat('en', {timeZone: String(s.timezone)});
-    } catch {
-      invalid(field + '.timezone is an IANA time zone.');
-    }
+      url = new URL(String(s.url));
+    } catch {}
+    if (!url || url.protocol !== 'https:' || url.username || url.password || String(s.url).length > 2048)
+      invalid(field + '.url is an HTTPS address without credentials in it.');
+  });
+  const interval = run('.interval', () => {
+    if (!intervals.includes(s.interval)) invalid(field + '.interval is ' + intervals.join(', ') + '.');
+  });
+  run('.interval_count', () => {
+    if (s.interval_count !== undefined && !int(s.interval_count, 1, 1000))
+      invalid(field + '.interval_count is a whole number from 1.');
+  });
+  run('.hour', () => {
+    if (s.hour !== undefined && !int(Number(s.hour), 0, 23)) invalid(field + '.hour is 0 to 23.');
+  });
+  run('.minute', () => {
+    if (s.minute !== undefined && !int(Number(s.minute), 0, 59)) invalid(field + '.minute is 0 to 59.');
+  });
+  // The weekday and day-of-month rules are about the WEEKLY and MONTHLY intervals, so they are judged when the interval held.
+  if (interval) {
+    run('.day_of_week', () => {
+      if (s.day_of_week !== undefined && (s.interval !== 'WEEKLY' || !weekdays.includes(s.day_of_week)))
+        invalid(field + '.day_of_week is a weekday name, for WEEKLY schedules.');
+    });
+    run('.day_of_month', () => {
+      if (s.day_of_month !== undefined && (s.interval !== 'MONTHLY' || !int(Number(s.day_of_month), 1, 31)))
+        invalid(field + '.day_of_month is 1 to 31, for MONTHLY schedules.');
+    });
   }
+  run('.timezone', () => {
+    if (s.timezone !== undefined) {
+      try {
+        new Intl.DateTimeFormat('en', {timeZone: String(s.timezone)});
+      } catch {
+        invalid(field + '.timezone is an IANA time zone.');
+      }
+    }
+  });
 }
 export function assertMetaProductFeed(p: CompiledRequest): void {
   const kind = metaProductFeedKind(p);
   if (!kind) return;
   if (!numeric(account(p.accountId))) invalid('Select one Meta ad account.');
-  if (Object.keys(p.headers).length || Object.keys(p.query).length)
-    invalid('Send the feed in the body, without query or header overrides.');
+  // r25-violations-waves-2a: every broken rule at once; the body object is a guard.
+  const set = violationSet('INVALID_META_PRODUCT_FEED');
+  set.rule('headers', () => {
+    if (Object.keys(p.headers).length || Object.keys(p.query).length)
+      invalid('Send the feed in the body, without query or header overrides.');
+  });
   if (kind === 'delete') {
-    if (p.body !== undefined && !(object(p.body) && !Object.keys(p.body).length))
-      invalid('Deleting a feed takes no parameters.');
-    return;
+    set.rule('body', () => {
+      if (p.body !== undefined && !(object(p.body) && !Object.keys(p.body).length))
+        invalid('Deleting a feed takes no parameters.');
+    });
+    return set.done();
   }
-  if (!object(p.body)) invalid('Send the feed as a native object.');
-  const b = p.body;
+  if (!set.rule('body', () => !object(p.body) && invalid('Send the feed as a native object.'))) return set.done();
+  const b = p.body as JsonObject;
   const allowed = [
     'name',
     'schedule',
@@ -150,40 +194,60 @@ export function assertMetaProductFeed(p: CompiledRequest): void {
     'quoted_fields_mode',
     ...(kind === 'create' ? ['country', 'feed_type'] : []),
   ];
-  const extra = Object.keys(b).filter(k => !allowed.includes(k));
-  if (extra.length)
-    invalid(
-      'Unqualified feed fields: ' +
-        extra.join(', ') +
-        ' (supplementary and localized feeds, feed rules, file uploads and moving items between feeds stay outside AMCP).',
-      {fields: extra},
-    );
+  set.rule('body', () => {
+    const extra = Object.keys(b).filter(k => !allowed.includes(k));
+    if (extra.length)
+      invalid(
+        'Unqualified feed fields: ' +
+          extra.join(', ') +
+          ' (supplementary and localized feeds, feed rules, file uploads and moving items between feeds stay outside AMCP).',
+        {fields: extra},
+      );
+  });
   if (kind === 'create') {
     for (const k of ['name', 'schedule', 'deletion_enabled'])
-      if (b[k] === undefined)
-        invalid(
-          k +
-            ' is required' +
-            (k === 'deletion_enabled'
-              ? ': Meta turns it on by default and it cannot be turned off, so choose it explicitly.'
-              : '.'),
-        );
-    if (b.feed_type !== undefined && b.feed_type !== 'PRODUCTS') invalid('AMCP creates PRODUCTS feeds only.');
-    if (b.country !== undefined && (typeof b.country !== 'string' || !/^[A-Z]{2}$/.test(b.country)))
-      invalid('country is a two-letter code.');
-  } else if (!Object.keys(b).length) invalid('Name at least one feed field to change.');
-  if (b.name !== undefined && !text(b.name, 255)) invalid('name has 1 to 255 characters without surrounding spaces.');
-  if (b.deletion_enabled !== undefined && typeof b.deletion_enabled !== 'boolean')
-    invalid('deletion_enabled is true or false.');
-  if (
-    b.default_currency !== undefined &&
-    (typeof b.default_currency !== 'string' || !/^[A-Z]{3}$/.test(b.default_currency))
-  )
-    invalid('default_currency is an ISO 4217 code.');
+      set.rule(k, () => {
+        if (b[k] === undefined)
+          invalid(
+            k +
+              ' is required' +
+              (k === 'deletion_enabled'
+                ? ': Meta turns it on by default and it cannot be turned off, so choose it explicitly.'
+                : '.'),
+          );
+      });
+    set.rule('feed_type', () => {
+      if (b.feed_type !== undefined && b.feed_type !== 'PRODUCTS') invalid('AMCP creates PRODUCTS feeds only.');
+    });
+    set.rule('country', () => {
+      if (b.country !== undefined && (typeof b.country !== 'string' || !/^[A-Z]{2}$/.test(b.country)))
+        invalid('country is a two-letter code.');
+    });
+  } else
+    set.rule('body', () => {
+      if (!Object.keys(b).length) invalid('Name at least one feed field to change.');
+    });
+  set.rule('name', () => {
+    if (b.name !== undefined && !text(b.name, 255)) invalid('name has 1 to 255 characters without surrounding spaces.');
+  });
+  set.rule('deletion_enabled', () => {
+    if (b.deletion_enabled !== undefined && typeof b.deletion_enabled !== 'boolean')
+      invalid('deletion_enabled is true or false.');
+  });
+  set.rule('default_currency', () => {
+    if (
+      b.default_currency !== undefined &&
+      (typeof b.default_currency !== 'string' || !/^[A-Z]{3}$/.test(b.default_currency))
+    )
+      invalid('default_currency is an ISO 4217 code.');
+  });
   for (const [k, values] of Object.entries(enums))
-    if (b[k] !== undefined && !values.includes(b[k])) invalid(k + ' is one of: ' + values.join(', ') + '.');
-  checkSchedule(b.schedule, 'schedule');
-  checkSchedule(b.update_schedule, 'update_schedule');
+    set.rule(k, () => {
+      if (b[k] !== undefined && !values.includes(b[k])) invalid(k + ' is one of: ' + values.join(', ') + '.');
+    });
+  checkSchedule(b.schedule, 'schedule', set);
+  checkSchedule(b.update_schedule, 'update_schedule', set);
+  set.done();
 }
 export function assertMetaProductFeedScope(c: Connection, write = false): void {
   assertMetaCatalogScope(c, write, 'Product feed changes');

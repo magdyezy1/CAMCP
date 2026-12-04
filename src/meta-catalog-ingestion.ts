@@ -1,6 +1,7 @@
 import {bad, fingerprint, validate} from './workspace-core.js';
 import type {JsonObject} from './types.js';
 import {assertMetaCatalogProductFields} from './meta-catalog-products.js';
+import {violationSet} from './violation-set.js';
 import {catalogDestinations, catalogSourceFields} from './catalog-destinations.js';
 import {catalogRetirement, catalogSale, retired} from './supplied-catalog-ingestion.js';
 
@@ -19,75 +20,93 @@ function hundredths(amount: string): bigint | undefined {
 export function metaCatalogIngestion(input: JsonObject) {
   const fields = catalogSourceFields(catalogDestinations[gateway]!),
     retire = catalogRetirement(input);
-  if (input.gateway !== gateway || !/^\d+$/.test(input.catalog_id ?? ''))
-    bad('Choose a numeric Meta product catalog ID and selected Meta ad account.');
-  if (!Array.isArray(input.products) || !input.products.length || input.products.length > 50)
-    bad('Import 1–50 products per reviewed plan.', 'CATALOG_IMPORT_LIMIT');
-  if (typeof input.allow_upsert !== 'boolean') bad('Explicitly choose whether existing retailer IDs may be updated.');
-  const seen = new Set<string>();
-  const products = input.products.map((p: JsonObject, i: number) => {
-    validate(p, fields, 16384, 'product field');
-    if (Object.values(p).some(v => typeof v !== 'string' || /[\x00-\x1f\x7f]/.test(v)))
-      bad('Product fields must be plain text without control characters.');
-    for (const key of ['retailer_id', 'name', 'price', 'currency', 'image_url'])
-      if (typeof p[key] !== 'string' || !p[key].trim()) bad('Product ' + (i + 1) + ' requires ' + key + '.');
-    if (p.retailer_id.length > 100 || p.name.length > 500 || seen.has(p.retailer_id))
-      bad('Product retailer IDs must be unique and at most 100 characters; names at most 500.');
-    seen.add(p.retailer_id);
-    if (!/^\d+(\.\d+)?$/.test(p.price) || !/^[A-Z]{3}$/.test(p.currency))
-      bad('Use an explicit currency and a nonnegative decimal price.');
-    // Meta counts hundredths (COM-01): the precision applies to the value, not the source text. Digits after the second
-    // decimal place must be zeros, so "12.500 KWD" is exactly 1250 while "12.345 KWD" cannot be represented and is
-    // refused. Nothing is rounded. The refusal names the exact price and currency after its fixed sentence.
-    const [whole, decimals = ''] = p.price.split('.');
-    if (/[1-9]/.test(decimals.slice(2)))
-      bad(
-        'Meta counts prices in hundredths of the currency, so digits after the second decimal place must be zeros; nothing is rounded. This price cannot be represented exactly.',
-        'INVALID_ARGUMENT',
-        // The suffix after the fixed sentence (message_parts) names the exact value for the website; MCP clients also
-        // read it structured. field carries that value because the message suffix is built from it.
-        {field: p.price + ' ' + p.currency, price: p.price, currency: p.currency, product: i + 1},
-      );
-    const fraction = decimals.slice(0, 2),
-      cents = BigInt(whole) * 100n + BigInt(fraction.padEnd(2, '0'));
-    if (cents > BigInt(Number.MAX_SAFE_INTEGER)) bad('Product price exceeds the safe native integer range.');
-    for (const key of ['image_url', 'url'])
-      if (p[key]) {
-        let u: URL;
-        try {
-          u = new URL(p[key]);
-        } catch {
-          return bad('Product ' + key + ' must be an HTTPS URL.');
-        }
-        if (u.protocol !== 'https:' || u.username || u.password)
-          bad('Product URLs must use HTTPS without embedded credentials.');
-      }
-    if (
-      p.availability &&
-      !['in stock', 'out of stock', 'preorder', 'available for order', 'discontinued'].includes(p.availability)
-    )
-      bad('Use a supported product availability.');
-    const q = retired(p, retire);
-    if (p.condition && !['new', 'used', 'refurbished'].includes(p.condition))
-      bad('Use new, used or refurbished condition.');
-    // An optional sale in the same hundredths (COM-02 A); its dates stay literal.
-    const sale = catalogSale(p, i),
-      saleCents = sale ? hundredths(sale.amount) : undefined;
-    if (sale && saleCents === undefined)
-      bad(
-        'Meta counts prices in hundredths of the currency, so digits after the second decimal place must be zeros; nothing is rounded. This price cannot be represented exactly.',
-        'INVALID_ARGUMENT',
-        {field: sale.amount + ' ' + p.currency, price: sale.amount, currency: p.currency, product: i + 1},
-      );
-    const payload = {
-      ...q,
-      price: Number(cents),
-      ...(saleCents !== undefined ? {sale_price: Number(saleCents)} : {}),
-      allow_upsert: input.allow_upsert,
-    };
-    assertMetaCatalogProductFields(payload);
-    return payload;
+  // r25-violations-waves-2a: every broken request rule at once, and every product's first broken rule (one violation per product: its
+  // checks read the parsed price, link and sale). The import limit and the product field rules carry their own documented codes.
+  const set = violationSet('INVALID_ARGUMENT', ['CATALOG_IMPORT_LIMIT', 'INVALID_META_CATALOG_PRODUCT']);
+  set.rule('catalog_id', () => {
+    if (input.gateway !== gateway || !/^\d+$/.test(input.catalog_id ?? ''))
+      bad('Choose a numeric Meta product catalog ID and selected Meta ad account.');
   });
+  const listed = set.rule('products', () => {
+    if (!Array.isArray(input.products) || !input.products.length || input.products.length > 50)
+      bad('Import 1–50 products per reviewed plan.', 'CATALOG_IMPORT_LIMIT');
+  });
+  set.rule('allow_upsert', () => {
+    if (typeof input.allow_upsert !== 'boolean') bad('Explicitly choose whether existing retailer IDs may be updated.');
+  });
+  // Without a product list there is nothing to judge product by product.
+  if (!listed) {
+    set.done();
+    return bad('Import 1–50 products per reviewed plan.', 'CATALOG_IMPORT_LIMIT');
+  }
+  const seen = new Set<string>(),
+    products: JsonObject[] = [];
+  (input.products as JsonObject[]).forEach((p: JsonObject, i: number) =>
+    set.rule('products[' + i + ']', () => {
+      validate(p, fields, 16384, 'product field');
+      if (Object.values(p).some(v => typeof v !== 'string' || /[\x00-\x1f\x7f]/.test(v)))
+        bad('Product fields must be plain text without control characters.');
+      for (const key of ['retailer_id', 'name', 'price', 'currency', 'image_url'])
+        if (typeof p[key] !== 'string' || !p[key].trim()) bad('Product ' + (i + 1) + ' requires ' + key + '.');
+      if (p.retailer_id.length > 100 || p.name.length > 500 || seen.has(p.retailer_id))
+        bad('Product retailer IDs must be unique and at most 100 characters; names at most 500.');
+      seen.add(p.retailer_id);
+      if (!/^\d+(\.\d+)?$/.test(p.price) || !/^[A-Z]{3}$/.test(p.currency))
+        bad('Use an explicit currency and a nonnegative decimal price.');
+      // Meta counts hundredths (COM-01): the precision applies to the value, not the source text. Digits after the second
+      // decimal place must be zeros, so "12.500 KWD" is exactly 1250 while "12.345 KWD" cannot be represented and is
+      // refused. Nothing is rounded. The refusal names the exact price and currency after its fixed sentence.
+      const [whole, decimals = ''] = p.price.split('.');
+      if (/[1-9]/.test(decimals.slice(2)))
+        bad(
+          'Meta counts prices in hundredths of the currency, so digits after the second decimal place must be zeros; nothing is rounded. This price cannot be represented exactly.',
+          'INVALID_ARGUMENT',
+          // The suffix after the fixed sentence (message_parts) names the exact value for the website; MCP clients also
+          // read it structured. field carries that value because the message suffix is built from it.
+          {field: p.price + ' ' + p.currency, price: p.price, currency: p.currency, product: i + 1},
+        );
+      const fraction = decimals.slice(0, 2),
+        cents = BigInt(whole) * 100n + BigInt(fraction.padEnd(2, '0'));
+      if (cents > BigInt(Number.MAX_SAFE_INTEGER)) bad('Product price exceeds the safe native integer range.');
+      for (const key of ['image_url', 'url'])
+        if (p[key]) {
+          let u: URL;
+          try {
+            u = new URL(p[key]);
+          } catch {
+            bad('Product ' + key + ' must be an HTTPS URL.');
+          }
+          if (u.protocol !== 'https:' || u.username || u.password)
+            bad('Product URLs must use HTTPS without embedded credentials.');
+        }
+      if (
+        p.availability &&
+        !['in stock', 'out of stock', 'preorder', 'available for order', 'discontinued'].includes(p.availability)
+      )
+        bad('Use a supported product availability.');
+      const q = retired(p, retire);
+      if (p.condition && !['new', 'used', 'refurbished'].includes(p.condition))
+        bad('Use new, used or refurbished condition.');
+      // An optional sale in the same hundredths (COM-02 A); its dates stay literal.
+      const sale = catalogSale(p, i),
+        saleCents = sale ? hundredths(sale.amount) : undefined;
+      if (sale && saleCents === undefined)
+        bad(
+          'Meta counts prices in hundredths of the currency, so digits after the second decimal place must be zeros; nothing is rounded. This price cannot be represented exactly.',
+          'INVALID_ARGUMENT',
+          {field: sale.amount + ' ' + p.currency, price: sale.amount, currency: p.currency, product: i + 1},
+        );
+      const payload = {
+        ...q,
+        price: Number(cents),
+        ...(saleCents !== undefined ? {sale_price: Number(saleCents)} : {}),
+        allow_upsert: input.allow_upsert,
+      };
+      assertMetaCatalogProductFields(payload);
+      products.push(payload);
+    }),
+  );
+  set.done();
   const source_hash = fingerprint(input.products),
     steps = products.map((payload: JsonObject, i: number) => ({
       id: 'product-' + (i + 1),

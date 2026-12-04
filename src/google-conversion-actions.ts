@@ -11,6 +11,7 @@ import {
 import {stable, sha256} from './security.js';
 import type {CompiledRequest, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
+import {violationSet} from './violation-set.js';
 
 type Send = (p: CompiledRequest) => Promise<TransportResult>;
 const object = (v: unknown): v is JsonObject => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -101,128 +102,220 @@ export function googleConversionActionKind(p: CompiledRequest): boolean {
     /^\/v\d+\/customers\/\d+\/conversionActions:mutate$/.test(p.path)
   );
 }
-function shape(row: JsonObject, creating: boolean) {
-  only(row, [...mutable, ...(creating ? ['type', 'status'] : ['resourceName'])]);
-  if (row.name !== undefined && !named(row.name)) fail('Conversion names need 1–100 UTF-8 bytes, already trimmed.');
-  if (row.category !== undefined && !googleConversionActionCategories.includes(row.category))
-    fail('Choose an explicit native conversion category.');
-  if (row.primaryForGoal !== undefined && typeof row.primaryForGoal !== 'boolean')
-    fail('primaryForGoal must be an explicit boolean.');
-  if (row.countingType !== undefined && !['ONE_PER_CLICK', 'MANY_PER_CLICK'].includes(row.countingType))
-    fail('Choose ONE_PER_CLICK or MANY_PER_CLICK.');
+type RuleSet = ReturnType<typeof violationSet>;
+/** Runs one rule into the set when there is one (every rule of the row is then judged), or directly, so the first broken rule is refused. */
+const rule = (set: RuleSet | undefined, field: string, check: () => void): boolean => {
+  if (set) return set.rule(field, check);
+  check();
+  return true;
+};
+/** One row's rules, all at once (r25-violations-waves-2a): a rule that reads another field's value runs only when that field's own rule held. */
+function shape(row: JsonObject, creating: boolean, set: RuleSet, at: string) {
+  rule(set, at, () => only(row, [...mutable, ...(creating ? ['type', 'status'] : ['resourceName'])]));
+  rule(set, at + '.name', () => {
+    if (row.name !== undefined && !named(row.name)) fail('Conversion names need 1–100 UTF-8 bytes, already trimmed.');
+  });
+  rule(set, at + '.category', () => {
+    if (row.category !== undefined && !googleConversionActionCategories.includes(row.category))
+      fail('Choose an explicit native conversion category.');
+  });
+  rule(set, at + '.primaryForGoal', () => {
+    if (row.primaryForGoal !== undefined && typeof row.primaryForGoal !== 'boolean')
+      fail('primaryForGoal must be an explicit boolean.');
+  });
+  rule(set, at + '.countingType', () => {
+    if (row.countingType !== undefined && !['ONE_PER_CLICK', 'MANY_PER_CLICK'].includes(row.countingType))
+      fail('Choose ONE_PER_CLICK or MANY_PER_CLICK.');
+  });
+  const windows: string[] = [];
   for (const field of ['clickThroughLookbackWindowDays', 'viewThroughLookbackWindowDays', 'phoneCallDurationSeconds'])
-    if (row[field] !== undefined)
-      integer(
-        row[field],
-        field === 'phoneCallDurationSeconds' ? 0 : 1,
-        field === 'phoneCallDurationSeconds' ? 10000 : field === 'clickThroughLookbackWindowDays' ? 60 : 30,
+    if (row[field] !== undefined) {
+      const held = rule(set, at + '.' + field, () =>
+        integer(
+          row[field],
+          field === 'phoneCallDurationSeconds' ? 0 : 1,
+          field === 'phoneCallDurationSeconds' ? 10000 : field === 'clickThroughLookbackWindowDays' ? 60 : 30,
+        ),
       );
+      if (!held) windows.push(field);
+    }
+  const leaves: Record<string, boolean> = {};
   for (const [parent, fields] of Object.entries(nested))
     if (row[parent] !== undefined) {
-      if (!object(row[parent]) || !Object.keys(row[parent]).length) fail('Use explicit mutable nested leaves.');
-      only(row[parent], fields);
+      leaves[parent] = rule(set, at + '.' + parent, () => {
+        if (!object(row[parent]) || !Object.keys(row[parent]).length) fail('Use explicit mutable nested leaves.');
+        only(row[parent], fields);
+      });
     }
-  if (row.valueSettings) {
+  if (row.valueSettings && leaves.valueSettings !== false) {
     const v = row.valueSettings;
-    if (
-      v.defaultValue !== undefined &&
-      (typeof v.defaultValue !== 'number' ||
-        !Number.isFinite(v.defaultValue) ||
-        v.defaultValue < 0 ||
-        v.defaultValue > 1e12)
-    )
-      fail('Conversion values are nonnegative currency units, not micros (local limit 1e12).');
-    if (
-      v.defaultCurrencyCode !== undefined &&
-      (typeof v.defaultCurrencyCode !== 'string' || !/^[A-Z]{3}$/.test(v.defaultCurrencyCode))
-    )
-      fail('Specify a three-letter uppercase conversion currency.');
-    if (v.alwaysUseDefaultValue !== undefined && typeof v.alwaysUseDefaultValue !== 'boolean')
-      fail('Choose whether to override event values explicitly.');
+    rule(set, at + '.valueSettings.defaultValue', () => {
+      if (
+        v.defaultValue !== undefined &&
+        (typeof v.defaultValue !== 'number' ||
+          !Number.isFinite(v.defaultValue) ||
+          v.defaultValue < 0 ||
+          v.defaultValue > 1e12)
+      )
+        fail('Conversion values are nonnegative currency units, not micros (local limit 1e12).');
+    });
+    rule(set, at + '.valueSettings.defaultCurrencyCode', () => {
+      if (
+        v.defaultCurrencyCode !== undefined &&
+        (typeof v.defaultCurrencyCode !== 'string' || !/^[A-Z]{3}$/.test(v.defaultCurrencyCode))
+      )
+        fail('Specify a three-letter uppercase conversion currency.');
+    });
+    rule(set, at + '.valueSettings.alwaysUseDefaultValue', () => {
+      if (v.alwaysUseDefaultValue !== undefined && typeof v.alwaysUseDefaultValue !== 'boolean')
+        fail('Choose whether to override event values explicitly.');
+    });
   }
-  if (row.attributionModelSettings && !attribution.includes(row.attributionModelSettings.attributionModel))
-    fail('Only Google last-click and data-driven attribution are qualified. Eligibility remains a provider check.');
+  if (row.attributionModelSettings && leaves.attributionModelSettings !== false)
+    rule(set, at + '.attributionModelSettings', () => {
+      if (!attribution.includes(row.attributionModelSettings.attributionModel))
+        fail(
+          'Only Google last-click and data-driven attribution are qualified. Eligibility remains a provider check.',
+        );
+    });
   if (creating) {
-    if (!googleConversionActionTypes.includes(row.type) || row.status !== 'ENABLED')
-      fail(
-        'Choose a qualified manual conversion type and ENABLED status. Imported/app/system types require their separate setup workflow.',
-      );
-    const required = [
-      'name',
-      'category',
-      'primaryForGoal',
-      'countingType',
-      'clickThroughLookbackWindowDays',
-      'valueSettings',
-      'attributionModelSettings',
-      calls(row.type) ? 'phoneCallDurationSeconds' : 'viewThroughLookbackWindowDays',
-    ];
-    if (required.some(k => row[k] === undefined) || nested.valueSettings!.some(k => row.valueSettings[k] === undefined))
-      fail(
-        'Provide the complete business definition: primary/secondary, category, counting, attribution, windows, value/currency behavior and call duration where applicable.',
-      );
-    typeRules(row, row.type, true);
+    const typed = rule(set, at + '.type', () => {
+      if (!googleConversionActionTypes.includes(row.type) || row.status !== 'ENABLED')
+        fail(
+          'Choose a qualified manual conversion type and ENABLED status. Imported/app/system types require their separate setup workflow.',
+        );
+    });
+    // The required list reads the type (call types need a duration), and a value setting that is not an object has no leaves to name.
+    if (typed)
+      rule(set, at, () => {
+        const required = [
+          'name',
+          'category',
+          'primaryForGoal',
+          'countingType',
+          'clickThroughLookbackWindowDays',
+          'valueSettings',
+          'attributionModelSettings',
+          calls(row.type) ? 'phoneCallDurationSeconds' : 'viewThroughLookbackWindowDays',
+        ];
+        if (
+          required.some(k => row[k] === undefined) ||
+          nested.valueSettings!.some(k => row.valueSettings?.[k] === undefined)
+        )
+          fail(
+            'Provide the complete business definition: primary/secondary, category, counting, attribution, windows, value/currency behavior and call duration where applicable.',
+          );
+      });
+    if (typed) typeRules(row, row.type, true, set, at, windows);
   }
 }
-function typeRules(row: JsonObject, type: string, input: boolean) {
-  if (!googleConversionActionTypes.includes(type))
-    fail('This definition type needs a separately qualified provider workflow.');
+/** The rules a type adds. With `set` each is judged on its own; `skip` names windows whose own rule already refused them. */
+function typeRules(row: JsonObject, type: string, input: boolean, set?: RuleSet, at = 'row', skip: string[] = []) {
+  rule(set, at + '.type', () => {
+    if (!googleConversionActionTypes.includes(type))
+      fail('This definition type needs a separately qualified provider workflow.');
+  });
   if (calls(type)) {
-    if (row.viewThroughLookbackWindowDays !== undefined)
-      fail('Google disallows view-through windows for AD_CALL and WEBSITE_CALL.');
-    if (row.valueSettings?.alwaysUseDefaultValue === false)
-      fail('Call-duration conversions require alwaysUseDefaultValue=true.');
-  } else if (row.phoneCallDurationSeconds !== undefined)
-    fail('Call duration is only qualified for AD_CALL and WEBSITE_CALL.');
-  if (row.clickThroughLookbackWindowDays !== undefined)
-    integer(row.clickThroughLookbackWindowDays, 1, input ? (calls(type) ? 60 : 30) : 90);
-  if (row.viewThroughLookbackWindowDays !== undefined) integer(row.viewThroughLookbackWindowDays, 1, 30);
+    rule(set, at + '.viewThroughLookbackWindowDays', () => {
+      if (row.viewThroughLookbackWindowDays !== undefined)
+        fail('Google disallows view-through windows for AD_CALL and WEBSITE_CALL.');
+    });
+    rule(set, at + '.valueSettings.alwaysUseDefaultValue', () => {
+      if (row.valueSettings?.alwaysUseDefaultValue === false)
+        fail('Call-duration conversions require alwaysUseDefaultValue=true.');
+    });
+  } else
+    rule(set, at + '.phoneCallDurationSeconds', () => {
+      if (row.phoneCallDurationSeconds !== undefined)
+        fail('Call duration is only qualified for AD_CALL and WEBSITE_CALL.');
+    });
+  if (row.clickThroughLookbackWindowDays !== undefined && !skip.includes('clickThroughLookbackWindowDays'))
+    rule(set, at + '.clickThroughLookbackWindowDays', () =>
+      integer(row.clickThroughLookbackWindowDays, 1, input ? (calls(type) ? 60 : 30) : 90),
+    );
+  if (row.viewThroughLookbackWindowDays !== undefined && !skip.includes('viewThroughLookbackWindowDays'))
+    rule(set, at + '.viewThroughLookbackWindowDays', () => integer(row.viewThroughLookbackWindowDays, 1, 30));
 }
 export function assertGoogleConversionAction(p: CompiledRequest) {
   if (!googleConversionActionKind(p)) return;
   account(p);
+  // r25-violations-waves-2a: every broken rule at once; the envelope and the operation list are guards of the rules after them.
+  const set = violationSet('INVALID_CONVERSION_ACTION');
   const body = googleJson(p.body);
-  if (!object(body)) fail('Use a native mutation envelope.');
-  only(body, ['operations', 'partialFailure', 'validateOnly', 'responseContentType']);
-  if (
-    Object.keys(p.headers).length ||
-    Object.keys(p.query).length ||
-    !Array.isArray(body.operations) ||
-    !body.operations.length ||
-    body.operations.length > 25 ||
-    (body.partialFailure !== undefined && body.partialFailure !== false) ||
-    (body.validateOnly !== undefined && body.validateOnly !== false) ||
-    (body.responseContentType !== undefined && body.responseContentType !== 'RESOURCE_NAME_ONLY')
-  )
-    fail('Review 1–25 atomic operations with resource-name receipts and no header/query overrides.');
+  if (!set.rule('body', () => !object(body) && fail('Use a native mutation envelope.'))) return set.done();
+  set.rule('body', () => only(body, ['operations', 'partialFailure', 'validateOnly', 'responseContentType']));
+  set.rule('operations', () => {
+    if (
+      Object.keys(p.headers).length ||
+      Object.keys(p.query).length ||
+      !Array.isArray(body.operations) ||
+      !body.operations.length ||
+      body.operations.length > 25 ||
+      (body.partialFailure !== undefined && body.partialFailure !== false) ||
+      (body.validateOnly !== undefined && body.validateOnly !== false) ||
+      (body.responseContentType !== undefined && body.responseContentType !== 'RESOURCE_NAME_ONLY')
+    )
+      fail('Review 1–25 atomic operations with resource-name receipts and no header/query overrides.');
+  });
+  if (!Array.isArray(body.operations) || !body.operations.length) return set.done();
   const seen = new Set<string>();
-  for (const op of body.operations) {
-    if (!object(op)) fail('Use native operation objects.');
-    only(op, ['create', 'update', 'remove', 'updateMask']);
-    if (['create', 'update', 'remove'].filter(k => op[k] !== undefined).length !== 1)
-      fail('Select one create, update or remove per operation.');
-    let key: string;
-    if (op.create !== undefined || op.update !== undefined) {
-      const row = op.create ?? op.update;
-      if (!object(row)) fail('Create/update requires an object.');
-      shape(row, op.create !== undefined);
-      key = op.create ? 'name:' + row.name : resource(p, row.resourceName);
-      if (op.update) {
-        if (typeof op.updateMask !== 'string' || !op.updateMask) fail('Updates require an exact leaf field mask.');
-        const mask = op.updateMask.split(','),
-          leaves = Object.keys(row)
-            .filter(k => k !== 'resourceName')
-            .flatMap(k => (nested[k] ? Object.keys(row[k]).map(f => k + '.' + f) : [k]));
-        if (!leaves.length || new Set(mask).size !== mask.length || stable([...mask].sort()) !== stable(leaves.sort()))
-          fail(
-            'The native mask must match every explicit mutable leaf. Nulls, whole-object masks, wildcards and implicit clearing are unsupported.',
-          );
-      }
-    } else key = resource(p, op.remove);
-    if (!op.update && op.updateMask !== undefined) fail('Only updates accept masks.');
-    if (seen.has(key)) fail('A target or new name may occur only once per review.');
-    seen.add(key);
-  }
+  (body.operations as unknown[]).forEach((op, i) => {
+    const at = 'operations[' + i + ']';
+    if (!set.rule(at, () => !object(op) && fail('Use native operation objects.'))) return;
+    const o = op as JsonObject;
+    set.rule(at, () => only(o, ['create', 'update', 'remove', 'updateMask']));
+    if (
+      !set.rule(at, () => {
+        if (['create', 'update', 'remove'].filter(k => o[k] !== undefined).length !== 1)
+          fail('Select one create, update or remove per operation.');
+      })
+    )
+      return;
+    let key: string | undefined;
+    if (o.create !== undefined || o.update !== undefined) {
+      const row = o.create ?? o.update,
+        where = at + (o.create !== undefined ? '.create' : '.update');
+      if (!set.rule(where, () => !object(row) && fail('Create/update requires an object.'))) return;
+      const r = row as JsonObject;
+      // The mask reads the nested leaves of the row, so it is judged only when every rule of the row held.
+      const before = set.found.length;
+      shape(r, o.create !== undefined, set, where);
+      const whole = set.found.length === before;
+      if (o.create) key = 'name:' + r.name;
+      else key = take(set, where + '.resourceName', () => resource(p, r.resourceName));
+      if (o.update && whole)
+        set.rule(at + '.updateMask', () => {
+          if (typeof o.updateMask !== 'string' || !o.updateMask) fail('Updates require an exact leaf field mask.');
+          const mask = (o.updateMask as string).split(','),
+            leaves = Object.keys(r)
+              .filter(k => k !== 'resourceName')
+              .flatMap(k => (nested[k] ? Object.keys(r[k]).map(f => k + '.' + f) : [k]));
+          if (!leaves.length || new Set(mask).size !== mask.length || stable([...mask].sort()) !== stable(leaves.sort()))
+            fail(
+              'The native mask must match every explicit mutable leaf. Nulls, whole-object masks, wildcards and implicit clearing are unsupported.',
+            );
+        });
+    } else key = take(set, at + '.remove', () => resource(p, o.remove));
+    set.rule(at + '.updateMask', () => {
+      if (!o.update && o.updateMask !== undefined) fail('Only updates accept masks.');
+    });
+    // The duplicate rule reads the key, which exists only when the target or the name held.
+    if (key === undefined) return;
+    const k = key;
+    set.rule(at, () => {
+      if (seen.has(k)) fail('A target or new name may occur only once per review.');
+    });
+    seen.add(k);
+  });
+  set.done();
+}
+function take<T>(set: RuleSet, field: string, fn: () => T): T | undefined {
+  let out: T | undefined;
+  return set.rule(field, () => {
+    out = fn();
+  })
+    ? out
+    : undefined;
 }
 function normalize(row: JsonObject): JsonObject {
   const out: JsonObject = {};

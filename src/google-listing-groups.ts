@@ -38,6 +38,7 @@ import {
   validateGoogleShoppingTreePrerequisites,
   validateGoogleShoppingTreeState,
 } from './google-shopping-tree.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Listing group filters of Performance Max retail asset groups, per Google Ads API v23 AssetGroupListingGroupFilterService
@@ -204,43 +205,59 @@ type Operation = TreeOperation & {group: string};
  * five-minute window.
  */
 const maxGroups = 10;
-/** The review's operations, in order, and the asset groups they edit, by ID (a retail launch has several groups: G4b). */
-function operations(p: CompiledRequest): {groups: string[]; ops: Operation[]} {
+type RuleSet = ReturnType<typeof violationSet>;
+/**
+ * The review's operations, in order, and the asset groups they edit, by ID (a retail launch has several groups: G4b). With `into`
+ * (the review's own check, r25-violations-waves-2a) every operation's broken rules are collected there and an operation that broke
+ * one is left out of the answer; without it the first broken rule is refused, as every other reader of the operations expects.
+ */
+function operations(p: CompiledRequest, into?: RuleSet): {groups: string[]; ops: Operation[]} {
   const c = account(p),
     b = googleBody(p.body),
     ops: Operation[] = [],
     groups = new Set<string>();
+  const run = (field: string, fn: () => void): boolean => {
+    if (into) return into.rule(field, fn);
+    fn();
+    return true;
+  };
   const joins = (g: string, field: string, i: number) => {
     groups.add(g);
-    if (groups.size > maxGroups)
-      invalid(
-        'A review edits the trees of at most ' +
-          maxGroups +
-          ' asset groups; ' +
-          field +
-          ' is asset group number ' +
-          groups.size +
-          '.',
-        {operation: i, field, rule: 'group_limit', limit: maxGroups, groups: groups.size},
-      );
+    run(field, () => {
+      if (groups.size > maxGroups)
+        invalid(
+          'A review edits the trees of at most ' +
+            maxGroups +
+            ' asset groups; ' +
+            field +
+            ' is asset group number ' +
+            groups.size +
+            '.',
+          {operation: i, field, rule: 'group_limit', limit: maxGroups, groups: groups.size},
+        );
+    });
   };
   for (const [i, op] of (b.operations as JsonObject[]).entries()) {
     const at = 'operations[' + i + ']';
     if (op.remove !== undefined) {
       const n = parseNode(c, op.remove);
-      if (!n || n.id.startsWith('-'))
-        invalid(at + '.remove must be an existing listing group filter of the selected customer.', {
-          operation: i,
-          field: at + '.remove',
-          rule: 'remove_target',
-        });
+      const held = run(at + '.remove', () => {
+        if (!n || n.id.startsWith('-'))
+          invalid(at + '.remove must be an existing listing group filter of the selected customer.', {
+            operation: i,
+            field: at + '.remove',
+            rule: 'remove_target',
+          });
+      });
+      if (!held) continue;
       joins(n!.group, at + '.remove', i);
       ops.push({remove: op.remove, op: i, at: at + '.remove', group: n!.group});
       continue;
     }
-    const {group, node} = pmaxCreate(c, op.create, at, i);
-    joins(group, at + '.create.assetGroup', i);
-    ops.push({create: node, group});
+    const made = pmaxCreate(c, op.create, at, i, false, into);
+    if (!made) continue;
+    joins(made.group, at + '.create.assetGroup', i);
+    ops.push({create: made.node, group: made.group});
   }
   return {groups: [...groups].sort((a, b) => Number(a) - Number(b)), ops};
 }
@@ -249,14 +266,32 @@ function operations(p: CompiledRequest): {groups: string[]; ops: Operation[]} {
  * case value; the tree rules are the shared module's (src/google-tree.ts). `at` is where the operation is in the request and `i`
  * its index. A build's tree operation meets the same checks (R2.5 M3, L2-09), `temporary` being its asset group, which the build
  * creates and names `-g`, so that its filters are named `-g~-n`. Its keys are camelCase (the caller reads them with googleJson).
+ * With `into` the create's broken rules are collected there (the keys and the asset group stop the rules after them, and the case
+ * value is judged only under a held parent) and the answer is undefined when any broke; without it the first one is refused.
  */
+export function pmaxCreate(c: string, r: unknown, at: string, i: number, temporary?: boolean): {group: string; node: TreeNode};
 export function pmaxCreate(
   c: string,
   r: unknown,
   at: string,
   i: number,
+  temporary: boolean,
+  into?: RuleSet,
+): {group: string; node: TreeNode} | undefined;
+export function pmaxCreate(
+  c: string,
+  value: unknown,
+  at: string,
+  i: number,
   temporary = false,
-): {group: string; node: TreeNode} {
+  into?: RuleSet,
+): {group: string; node: TreeNode} | undefined {
+  let ok = true;
+  const run = (field: string, fn: () => void): boolean => {
+    const held = into ? into.rule(field, fn) : (fn(), true);
+    ok = ok && held;
+    return held;
+  };
   // Every refusal of a create names the operation and the field it is about, and the closed list where it has one (L2-07).
   const about = (field: string, rule: NodeRule, extra: JsonObject = {}): JsonObject => ({
     operation: i,
@@ -265,57 +300,87 @@ export function pmaxCreate(
     ...extra,
   });
   const keys = ['resourceName', 'assetGroup', 'type', 'listingSource', 'caseValue', 'parentListingGroupFilter'];
-  if (!obj(r) || Object.keys(r).some(k => !keys.includes(k)))
-    invalid(
-      at +
-        '.create accepts resourceName, assetGroup, type, listingSource, caseValue and parentListingGroupFilter only.',
-      about('', 'create_keys', {allowed: keys}),
-    );
-  const g = new RegExp('^customers/(\\d+)/assetGroups/(' + (temporary ? '-' : '') + '[1-9][0-9]*)$').exec(
-    String(r.assetGroup),
-  );
-  if (!g || g[1] !== c)
-    invalid(
-      at + '.create.assetGroup must be an asset group of the selected customer.',
-      about('.assetGroup', 'create_group'),
-    );
-  const group = g![2]!;
-  if (!types.has(r.type))
-    invalid(
-      at + '.create.type must be SUBDIVISION, UNIT_INCLUDED or UNIT_EXCLUDED.',
-      about('.type', 'node_type', {allowed: [...types]}),
-    );
-  if (r.listingSource !== 'SHOPPING')
-    invalid(
-      at + '.create.listingSource must be SHOPPING; webpage listing groups are not reviewed here.',
-      about('.listingSource', 'listing_source', {allowed: ['SHOPPING']}),
-    );
-  const own = r.resourceName === undefined ? undefined : parseNode(c, r.resourceName, temporary);
-  if (r.resourceName !== undefined && (!own || !own.id.startsWith('-') || own.group !== group))
-    invalid(
-      at +
-        '.create.resourceName must be a temporary name customers/' +
-        c +
-        '/assetGroupListingGroupFilters/' +
-        group +
-        '~-N.',
-      about('.resourceName', 'node_name'),
-    );
-  if (r.type === 'SUBDIVISION' && !own)
-    invalid(
-      at + ' creates a subdivision; give it a temporary resourceName so its children can name it.',
-      about('.resourceName', 'subdivision_unnamed'),
-    );
-  if (r.parentListingGroupFilter !== undefined) {
-    const parent = parseNode(c, r.parentListingGroupFilter, temporary);
-    if (!parent || parent.group !== group)
-      invalid(
-        at + '.create.parentListingGroupFilter must be a listing group filter of the same asset group.',
-        about('.parentListingGroupFilter', 'parent_link'),
+  if (
+    !run(at + '.create', () => {
+      if (!obj(value) || Object.keys(value).some(k => !keys.includes(k)))
+        invalid(
+          at +
+            '.create accepts resourceName, assetGroup, type, listingSource, caseValue and parentListingGroupFilter only.',
+          about('', 'create_keys', {allowed: keys}),
+        );
+    })
+  )
+    return undefined;
+  const r = value as JsonObject;
+  let group = '';
+  if (
+    !run(at + '.create.assetGroup', () => {
+      const g = new RegExp('^customers/(\\d+)/assetGroups/(' + (temporary ? '-' : '') + '[1-9][0-9]*)$').exec(
+        String(r.assetGroup),
       );
-    dimension(pmaxTree, r.caseValue, at + '.create', {operation: i, field: at + '.create.caseValue'});
+      if (!g || g[1] !== c)
+        invalid(
+          at + '.create.assetGroup must be an asset group of the selected customer.',
+          about('.assetGroup', 'create_group'),
+        );
+      group = g![2]!;
+    })
+  )
+    return undefined;
+  run(at + '.create.type', () => {
+    if (!types.has(r.type))
+      invalid(
+        at + '.create.type must be SUBDIVISION, UNIT_INCLUDED or UNIT_EXCLUDED.',
+        about('.type', 'node_type', {allowed: [...types]}),
+      );
+  });
+  run(at + '.create.listingSource', () => {
+    if (r.listingSource !== 'SHOPPING')
+      invalid(
+        at + '.create.listingSource must be SHOPPING; webpage listing groups are not reviewed here.',
+        about('.listingSource', 'listing_source', {allowed: ['SHOPPING']}),
+      );
+  });
+  const own = r.resourceName === undefined ? undefined : parseNode(c, r.resourceName, temporary);
+  const named = run(at + '.create.resourceName', () => {
+    if (r.resourceName !== undefined && (!own || !own.id.startsWith('-') || own.group !== group))
+      invalid(
+        at +
+          '.create.resourceName must be a temporary name customers/' +
+          c +
+          '/assetGroupListingGroupFilters/' +
+          group +
+          '~-N.',
+        about('.resourceName', 'node_name'),
+      );
+  });
+  // The subdivision rule reads the name, so it is judged only when the name held.
+  if (named)
+    run(at + '.create.resourceName', () => {
+      if (r.type === 'SUBDIVISION' && !own)
+        invalid(
+          at + ' creates a subdivision; give it a temporary resourceName so its children can name it.',
+          about('.resourceName', 'subdivision_unnamed'),
+        );
+    });
+  if (r.parentListingGroupFilter !== undefined) {
+    const linked = run(at + '.create.parentListingGroupFilter', () => {
+      const parent = parseNode(c, r.parentListingGroupFilter, temporary);
+      if (!parent || parent.group !== group)
+        invalid(
+          at + '.create.parentListingGroupFilter must be a listing group filter of the same asset group.',
+          about('.parentListingGroupFilter', 'parent_link'),
+        );
+    });
+    if (linked)
+      run(at + '.create.caseValue', () =>
+        dimension(pmaxTree, r.caseValue, at + '.create', {operation: i, field: at + '.create.caseValue'}),
+      );
   } else if (r.caseValue !== undefined)
-    invalid(at + ' creates the root, which has no caseValue.', about('.caseValue', 'root_case_value'));
+    run(at + '.create.caseValue', () =>
+      invalid(at + ' creates the root, which has no caseValue.', about('.caseValue', 'root_case_value')),
+    );
+  if (!ok) return undefined;
   return {
     group,
     node: {
@@ -334,35 +399,47 @@ export function assertGoogleListingGroups(p: CompiledRequest): void {
   const c = account(p);
   if (p.path.split('/')[3] !== c)
     fail('ACCOUNT_SCOPE_MISMATCH', 'The Google Ads path must belong to the selected customer.');
-  if (Object.keys(p.query).length || Object.keys(p.headers).length)
-    invalid('Listing group reviews take no query or header overrides.', {
-      field: Object.keys(p.query).length ? 'query' : 'headers',
-    });
+  // r25-violations-waves-2a: the request-level rules are judged together, then every operation's rules; the body shape stops the rules after it.
+  const set = violationSet('INVALID_LISTING_GROUP');
+  set.rule(Object.keys(p.query).length ? 'query' : 'headers', () => {
+    if (Object.keys(p.query).length || Object.keys(p.headers).length)
+      invalid('Listing group reviews take no query or header overrides.', {
+        field: Object.keys(p.query).length ? 'query' : 'headers',
+      });
+  });
   const b = googleBody(p.body);
   // validateOnly has a sentence of its own, which names what validates a review (r25-fr-listings, the owner's friction report A3).
   const validating = obj(b) ? Object.keys(b).find(isValidateOnlyKey) : undefined;
-  if (validating)
-    invalid(validateOnlySentence, {
-      field: validating,
-      allowed: ['operations', 'responseContentType'],
-      instead: 'provider_check',
+  set.rule(validating ?? 'body', () => {
+    if (validating)
+      invalid(validateOnlySentence, {
+        field: validating,
+        allowed: ['operations', 'responseContentType'],
+        instead: 'provider_check',
+      });
+  });
+  // validateOnly is itself an unknown key of the shape rule, so the shape is judged only without it.
+  if (!validating)
+    set.rule('body', () => {
+      if (
+        !obj(b) ||
+        Object.keys(b).some(k => !['operations', 'responseContentType'].includes(k)) ||
+        (b.responseContentType !== undefined && b.responseContentType !== 'RESOURCE_NAME_ONLY')
+      )
+        invalid(
+          'Send operations, optionally with responseContentType RESOURCE_NAME_ONLY; validateOnly is not reviewed.',
+          !obj(b)
+            ? {field: 'body'}
+            : Object.keys(b).some(k => !['operations', 'responseContentType'].includes(k))
+              ? {
+                  field: Object.keys(b).find(k => !['operations', 'responseContentType'].includes(k)),
+                  allowed: ['operations', 'responseContentType'],
+                }
+              : {field: 'responseContentType', allowed: ['RESOURCE_NAME_ONLY']},
+        );
     });
-  if (
-    !obj(b) ||
-    Object.keys(b).some(k => !['operations', 'responseContentType'].includes(k)) ||
-    (b.responseContentType !== undefined && b.responseContentType !== 'RESOURCE_NAME_ONLY')
-  )
-    invalid(
-      'Send operations, optionally with responseContentType RESOURCE_NAME_ONLY; validateOnly is not reviewed.',
-      !obj(b)
-        ? {field: 'body'}
-        : Object.keys(b).some(k => !['operations', 'responseContentType'].includes(k))
-          ? {
-              field: Object.keys(b).find(k => !['operations', 'responseContentType'].includes(k)),
-              allowed: ['operations', 'responseContentType'],
-            }
-          : {field: 'responseContentType', allowed: ['RESOURCE_NAME_ONLY']},
-    );
+  // The rules below read the body, so the request-level refusals are answered first.
+  set.done();
   // A tree is one chain linked by temporary names, which is never split: a longer one is refused as such (R2.5 M3, G4c). A tree the server built
   // from a source may hold more (r25-fr-listings, Q28, owner 2026-11-27: "Yes, 10,000 for built trees"); `treeLimit` checks its mark.
   const limit = treeLimit(p, 'INVALID_LISTING_GROUP');
@@ -370,28 +447,34 @@ export function assertGoogleListingGroups(p: CompiledRequest): void {
   if (!Array.isArray(b.operations) || !b.operations.length || b.operations.length > limit)
     invalid('Review 1 to ' + limit + ' listing group operations.', {field: 'operations', limit});
   validateGoogleRequest(p);
-  const bad = (b.operations as unknown[]).findIndex(
-    op => !obj(op) || Object.keys(op).length !== 1 || !['create', 'remove'].includes(Object.keys(op)[0]!),
+  // An operation that is neither a create nor a remove cannot be walked: each is refused, and the walk of the rest waits.
+  (b.operations as unknown[]).forEach((op, bad) =>
+    set.rule('operations[' + bad + ']', () => {
+      if (!obj(op) || Object.keys(op).length !== 1 || !['create', 'remove'].includes(Object.keys(op)[0]!))
+        invalid('Each operation creates or removes one node; type, asset group and listing source cannot be updated.', {
+          operation: bad,
+          field: 'operations[' + bad + ']',
+          rule: 'operation_kind',
+          allowed: ['create', 'remove'],
+        });
+    }),
   );
-  if (bad >= 0)
-    invalid('Each operation creates or removes one node; type, asset group and listing source cannot be updated.', {
-      operation: bad,
-      field: 'operations[' + bad + ']',
-      rule: 'operation_kind',
-      allowed: ['create', 'remove'],
-    });
-  const {ops} = operations(p),
+  set.done();
+  const {ops} = operations(p, set),
     names = new Set<string>();
   for (const op of ops) {
     const name = op.remove ?? op.create!.name;
-    if (names.has(name))
-      invalid(name + ' appears twice in this review.', {
-        operation: op.remove ? op.op : op.create!.op,
-        field: op.remove ? op.at : op.create!.at + '.resourceName',
-        rule: 'node_twice',
-      });
+    set.rule(op.remove ? op.at : op.create!.at + '.resourceName', () => {
+      if (names.has(name))
+        invalid(name + ' appears twice in this review.', {
+          operation: op.remove ? op.op : op.create!.op,
+          field: op.remove ? op.at : op.create!.at + '.resourceName',
+          rule: 'node_twice',
+        });
+    });
     names.add(name);
   }
+  set.done();
 }
 function search(p: CompiledRequest, kind: 'group' | 'tree', group: string): CompiledRequest {
   const c = account(p),
