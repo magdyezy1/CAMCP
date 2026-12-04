@@ -13,7 +13,7 @@
       "generated/vendor-routes.json": "5b7c8e8d4ea28837ac4c6d7d30a874c5fcf692e30f0803ea1d4c117eea5374a4",
       "src/acceptance-ledger.json": "bd349c43a8039831620a4df23fb14c83577447ba6170596357bce8762d9ebfe4",
       "src/google-legacy-mapping.json": "eaba43d7f2d51c6310b3417f1b98a2e1941219c9e49543144a0ea6c0d88997b2",
-      "tools/route-anchor-documents.json": "dec0d3e3291af2c5eb78f558275c16cf381b840980e41a04d647b7701ca249fc"
+      "tools/route-anchor-documents.json": "0f7dc0431e57e8d71f7f4021ac8bb17d12ce5716df7c53756264eab50ae20daa"
     },
     "vendor_documents": "The SHA-256 of every pinned vendor document is in VENDOR-METHOD-COVERAGE.json summary.",
     "code": "The built classification modules under dist/src; the check reruns them, so a code change also makes it stale."
@@ -77609,9 +77609,10 @@
         "tests/tiktok-change-logs.test.mjs"
       ],
       "live_qualification": "unverified",
-      "anchor_status": "unanchored",
+      "anchor_status": "documented_url",
       "anchor": {
-        "reason": "independent_mapping_unpinned"
+        "source": "https://business-api.tiktok.com/portal/docs/get-available-attribution-windows-and-event-count-by-different-settings/v1.3",
+        "checked_at": "2026-12-04"
       }
     },
     {
@@ -88008,7 +88009,8 @@
         "tests/tiktok-smart-plus-reconcile.test.mjs",
         "tests/tiktok-smart-plus-push.test.mjs",
         "tests/tiktok-smart-plus-end-cards.test.mjs",
-        "tests/tiktok-smart-plus-lead-destinations.test.mjs"
+        "tests/tiktok-smart-plus-lead-destinations.test.mjs",
+        "tests/smartplus-app-rest.test.mjs"
       ],
       "live_qualification": "unverified",
       "family": "tiktok_smart_plus_ads",
@@ -88161,7 +88163,8 @@
         "tests/tiktok-serving-parent-children.test.mjs",
         "tests/tiktok-smart-plus-reconcile.test.mjs",
         "tests/tiktok-smart-plus-search.test.mjs",
-        "tests/tiktok-smart-plus-lead-destinations.test.mjs"
+        "tests/tiktok-smart-plus-lead-destinations.test.mjs",
+        "tests/smartplus-app-rest.test.mjs"
       ],
       "live_qualification": "unverified",
       "family": "tiktok_smart_plus_adgroups",
@@ -88273,7 +88276,8 @@
         "tests/tiktok-search-access-refusal.test.mjs",
         "tests/tiktok-smart-plus-campaigns.test.mjs",
         "tests/tiktok-smart-plus-reconcile.test.mjs",
-        "tests/tiktok-smart-plus-search.test.mjs"
+        "tests/tiktok-smart-plus-search.test.mjs",
+        "tests/smartplus-app-rest.test.mjs"
       ],
       "live_qualification": "unverified",
       "family": "tiktok_smart_plus_campaigns",
@@ -88473,7 +88477,8 @@
         "tests/tiktok-smart-plus-reconcile.test.mjs",
         "tests/tiktok-smart-plus-push.test.mjs",
         "tests/tiktok-smart-plus-end-cards.test.mjs",
-        "tests/tiktok-smart-plus-lead-destinations.test.mjs"
+        "tests/tiktok-smart-plus-lead-destinations.test.mjs",
+        "tests/smartplus-app-rest.test.mjs"
       ],
       "live_qualification": "unverified",
       "family": "tiktok_smart_plus_ads",
@@ -88691,7 +88696,8 @@
         "tests/tiktok-serving-parent-children.test.mjs",
         "tests/tiktok-smart-plus-reconcile.test.mjs",
         "tests/tiktok-smart-plus-search.test.mjs",
-        "tests/tiktok-smart-plus-lead-destinations.test.mjs"
+        "tests/tiktok-smart-plus-lead-destinations.test.mjs",
+        "tests/smartplus-app-rest.test.mjs"
       ],
       "live_qualification": "unverified",
       "family": "tiktok_smart_plus_adgroups",
@@ -88846,7 +88852,8 @@
         "tests/tiktok-search-access-refusal.test.mjs",
         "tests/tiktok-smart-plus-campaigns.test.mjs",
         "tests/tiktok-smart-plus-reconcile.test.mjs",
-        "tests/tiktok-smart-plus-search.test.mjs"
+        "tests/tiktok-smart-plus-search.test.mjs",
+        "tests/smartplus-app-rest.test.mjs"
       ],
       "live_qualification": "unverified",
       "family": "tiktok_smart_plus_campaigns",
