@@ -135,6 +135,67 @@ test('advertiser_id and customer_id stand for account_id; the same account named
   );
 });
 
+test('the same account written two ways is not a conflict, and the call carries it in the form the gateway binds', () => {
+  const p = (level, value) => ({level, ids: ['1'], field: 'status', value});
+  for (const [gateway, key, one, other, bound] of [
+    ['meta_native_action', 'ad_account_id', 'act_123', '123', '123'],
+    ['google_ads_native_action', 'customer_id', '123-456-7890', '1234567890', '1234567890'],
+    ['linkedin_native_action', 'sponsoredAccount', 'urn:li:sponsoredAccount:123', '123', '123'],
+  ]) {
+    const call = parse(gateway, {[key]: one, account_id: other}, p('campaign', 'PAUSED'));
+    assert.equal(call.account, bound, gateway);
+    assert.equal(call.prepareInput.arguments.account_id, bound, gateway);
+    assert.equal(parse(gateway, {[key]: one}, p('campaign', 'PAUSED')).account, bound, gateway + ' alias alone');
+    assert.throws(
+      () => parse(gateway, {[key]: one, account_id: '999'}, p('campaign', 'PAUSED')),
+      e => e.details.code === 'parent_conflict',
+      gateway,
+    );
+  }
+});
+
+test('customer_id alone, in its dashed form, reads the account the gateway binds (through the real service)', async () => {
+  const store = new Store(':memory:', Buffer.alloc(32, 79).toString('base64')),
+    gateway = 'google_ads_native_action',
+    seen = [];
+  store.putConnection(
+    owner,
+    {id: CONNECTION, tenantId: actor.tenantId, gateway, accounts: ['1234567890'], writeAccounts: ['1234567890'], enabled: true, label: 'Synthetic Google', scopes: []},
+    {accessToken: 'synthetic'},
+  );
+  const transport = new NativeTransport(async (raw, init = {}) => {
+    seen.push(String(raw));
+    return Response.json({results: []});
+  });
+  const service = new MirrorService(new Registry(), store, transport, undefined, {
+    allowWrites: true,
+    requireBeforeState: true,
+    maxBudgetChange: 0,
+  });
+  try {
+    const r = await service.call(
+      'amcp_write',
+      {
+        action: 'prepare',
+        gateway,
+        connection_id: CONNECTION,
+        arguments: {
+          action: 'bulk_set',
+          customer_id: '123-456-7890',
+          payload: {level: 'campaign', ids: ['11'], field: 'status', value: 'PAUSED'},
+        },
+      },
+      actor,
+    );
+    // The campaign is not in the synthetic account, so the call is refused; what matters is that the read went to the bound account, undashed.
+    assert.equal(r.success, false);
+    assert.ok(seen.some(u => u.includes('1234567890')), seen.join('\n'));
+    assert.ok(!seen.some(u => u.includes('123-456-7890')), 'no dashed account reaches the provider');
+  } finally {
+    store.close();
+  }
+});
+
 /** The key each gateway's own calls name the account by, with the level and status value its table takes (one test per key below). */
 const ownKeys = {
   meta_native_action: [['ad_account_id'], 'campaign', 'PAUSED'],

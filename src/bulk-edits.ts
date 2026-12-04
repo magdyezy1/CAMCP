@@ -5,6 +5,7 @@ import type {BuiltGroup} from './write-groups.js';
 import type {JsonObject} from './types.js';
 import {groupMaxParts} from './write-groups.js';
 import {stable} from './security.js';
+import {normalizeAccount} from './account-id.js';
 import {accountKeysOf, knownAccountKeys} from './bulk-edit-kit.js';
 
 /**
@@ -138,7 +139,11 @@ export function parseBulkSet(input: JsonObject, table: BulkTable): BulkCall {
   let accountKey = args.account_id;
   for (const key of accountAliases) {
     if (args[key] === undefined) continue;
-    if (accountKey !== undefined && String(args[key]) !== String(accountKey))
+    // The same account written two ways (Meta act_123 and 123, Google with dashes, a LinkedIn URN) is not a conflict.
+    if (
+      accountKey !== undefined &&
+      normalizeAccount(String(input.gateway), args[key]) !== normalizeAccount(String(input.gateway), accountKey)
+    )
       bad('arguments.' + key + ' and the account already named are different accounts; name one.', 'arguments.' + key, {
         code: 'parent_conflict',
         expected: String(accountKey),
@@ -240,8 +245,11 @@ export function parseBulkSet(input: JsonObject, table: BulkTable): BulkCall {
   const account = accountKey;
   if (typeof account !== 'string' && typeof account !== 'number')
     bad('account_id names the account the entities belong to.', 'arguments.account_id');
-  const canonical = structuredClone(args);
-  for (const key of accountAliases) delete canonical[key];  canonical.account_id = account;
+  // The account in the form the gateway binds (as `account_id` is), for the build's reads and every part alike.
+  const normalized = normalizeAccount(String(input.gateway), account),
+    canonical = structuredClone(args);
+  for (const key of accountAliases) delete canonical[key];
+  canonical.account_id = normalized;
   const connectionId = input.connection_id ?? args.connection_id;
   if (
     input.connection_id !== undefined &&
@@ -257,7 +265,7 @@ export function parseBulkSet(input: JsonObject, table: BulkTable): BulkCall {
     ids: list,
     field: payload.field as string,
     value,
-    account: String(account),
+    account: normalized,
     ...(typeof parent === 'string' ? {parent} : {}),
     ...(connectionId !== undefined ? {connectionId: connectionId as string} : {}),
     prepareInput: {
