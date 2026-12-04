@@ -13,6 +13,7 @@ import {
 } from './tiktok-targeting.js';
 import type {CompiledRequest, JsonObject} from './types.js';
 import {defineFamily} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 import {activeUnderServingParent, pausedParentChildStatuses} from './paused-parents.js';
 import {tiktokAdvertiserRead} from './tiktok-advertiser-state.js';
 import {tiktokSearchKeywordLimit, tiktokSearchKeywordSet, tiktokSearchMatchTypes} from './tiktok-search-keywords.js';
@@ -465,217 +466,320 @@ export function assertTiktokSmartPlusSearchKeywords(list: unknown): void {
 const identityFields = ['identity_type', 'identity_id', 'identity_authorized_bc_id'];
 /** One destination's own rules (r25-m4b-smartlead; the module comment says where each is from). Every refusal is before any read. */
 function assertLeadDestination(b: JsonObject, destination: TiktokLeadDestination): void {
+  // Every independent rule of the destination is judged and the ad group is refused once with all that are broken (r25-violations-waves-1).
+  const set = violationSet('INVALID_TIKTOK_SMART_PLUS_ADGROUP');
   const goals = tiktokLeadGoals[destination]!;
   const refuseFields = (fields: string[], why: string) => {
     const f = fields.find(k => b[k] !== undefined);
     if (f) invalid(f, '"' + f + '" ' + why);
   };
-  if (destination !== 'instant_form' && !goals.includes(b.optimization_goal as string))
-    invalid(
-      'optimization_goal',
-      'This lead generation destination optimizes for ' + goals.join(' or ') + ', and the page names no other goal.',
-    );
-  if (destination !== 'multi')
-    refuseFields(['optimization_locations'], 'belongs to a LEAD_GENERATION_MULTI_DESTINATION ad group.');
-  if (destination !== 'direct_message')
-    refuseFields(
-      identityFields,
-      'selects the TikTok account of a direct message ad group; no other destination takes it.',
-    );
-  if (destination !== 'im_app')
-    refuseFields(
-      ['messaging_app_type', 'zalo_id_type', 'messaging_app_account_id', 'message_event_set_id'],
-      'belongs to an instant messaging app ad group.',
-    );
-  if (destination !== 'im_app')
-    refuseFields(['phone_info'], 'belongs to a WhatsApp or Zalo ad group; the number of a phone call ad is the ad’s.');
-  if (
-    destination === 'direct_message' ||
-    destination === 'phone' ||
-    destination === 'im_app' ||
-    destination === 'multi'
-  ) {
-    if (b.promotion_target_type !== undefined)
-      invalid('promotion_target_type', 'promotion_target_type is not specified for this lead generation destination.');
-  }
-  if (destination !== 'website' && destination !== 'multi')
-    refuseFields(
-      ['pixel_id', 'custom_conversion_id'],
-      'belongs to a website lead ad group; this destination uses no pixel.',
-    );
-  if (destination === 'direct_message' || destination === 'phone' || destination === 'im_app') {
-    const web = websiteOnly.find(k => b[k] !== undefined);
-    if (web) invalid(web, '"' + web + '" is not specified for a message or phone call lead ad group.');
-    if (
-      b.optimization_event !== undefined &&
-      !(b.optimization_goal === 'CONVERSATION' && b.optimization_event === 'MESSAGE')
-    )
-      invalid('optimization_event', 'optimization_event is omitted, or MESSAGE for the CONVERSATION goal.');
-  }
-  if (destination === 'direct_message') {
-    const given = identityFields.filter(k => b[k] !== undefined);
-    if (given.length) {
-      if (
-        !['TT_USER', 'BC_AUTH_TT'].includes(b.identity_type as string) ||
-        !(typeof b.identity_id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(b.identity_id))
-      )
-        invalid(
-          'identity_type',
-          'Choosing the TikTok account takes identity_type TT_USER or BC_AUTH_TT and its identity_id (allowlist-only at TikTok).',
-        );
-      if ((b.identity_type === 'BC_AUTH_TT') !== (b.identity_authorized_bc_id !== undefined))
-        invalid(
-          'identity_authorized_bc_id',
-          'identity_authorized_bc_id goes with identity_type BC_AUTH_TT, and with no other.',
-        );
-    }
-  }
-  if (destination === 'website') {
-    if (b.promotion_target_type !== 'EXTERNAL_WEBSITE')
-      invalid('promotion_target_type', 'A website form ad group has promotion_target_type EXTERNAL_WEBSITE.');
-    if (!tiktokNumericId(b.pixel_id))
-      invalid('pixel_id', 'pixel_id must be the numeric ID of the pixel to optimize for.');
-    if (!leadEvents.includes(b.optimization_event as string))
-      invalid('optimization_event', 'optimization_event must be a pixel event: ' + leadEvents.join(', ') + '.');
-    refuseFields(['custom_conversion_id'], 'is not part of the website form ad group contract.');
-    if (b.optimization_goal === 'WEBSITE_ENGAGEMENT') {
-      const w = websiteOnly.filter(k => !['pixel_id', 'optimization_event'].includes(k)).find(k => b[k] !== undefined);
-      if (w) invalid(w, 'The WEBSITE_ENGAGEMENT goal takes no attribution setting: the page lists none for it.');
-    }
-  }
-  if (destination === 'im_app') assertMessagingApp(b);
-  if (destination === 'multi') {
-    if (b.optimization_event !== 'FORM')
-      invalid('optimization_event', 'A multiple-location ad group has optimization_event FORM.');
-    const places = b.optimization_locations;
-    if (!Array.isArray(places) || places.length < 2 || places.length > 2)
+  // The rules that read the goal are judged only when the goal itself held.
+  const goalOk = set.rule('optimization_goal', () => {
+    if (destination !== 'instant_form' && !goals.includes(b.optimization_goal as string))
       invalid(
-        'optimization_locations',
-        'optimization_locations holds the Website and the Instant form locations: two records.',
+        'optimization_goal',
+        'This lead generation destination optimizes for ' + goals.join(' or ') + ', and the page names no other goal.',
       );
-    const kinds = new Set<string>();
-    (places as unknown[]).forEach((l, i) => {
-      const at = 'optimization_locations/' + i;
-      if (
-        !obj(l) ||
-        Object.keys(l).some(k => !['promotion_type', 'promotion_target_type', 'optimization_event'].includes(k))
-      )
-        invalid(at, 'Each location holds promotion_type, promotion_target_type and optimization_event.');
-      const t = l as JsonObject;
-      if (t.promotion_type !== 'LEAD_GENERATION')
+  });
+  set.rule('optimization_locations', () => {
+    if (destination !== 'multi')
+      refuseFields(['optimization_locations'], 'belongs to a LEAD_GENERATION_MULTI_DESTINATION ad group.');
+  });
+  set.rule('identity_type', () => {
+    if (destination !== 'direct_message')
+      refuseFields(
+        identityFields,
+        'selects the TikTok account of a direct message ad group; no other destination takes it.',
+      );
+  });
+  set.rule('messaging_app_type', () => {
+    if (destination !== 'im_app')
+      refuseFields(
+        ['messaging_app_type', 'zalo_id_type', 'messaging_app_account_id', 'message_event_set_id'],
+        'belongs to an instant messaging app ad group.',
+      );
+  });
+  set.rule('phone_info', () => {
+    if (destination !== 'im_app')
+      refuseFields(
+        ['phone_info'],
+        'belongs to a WhatsApp or Zalo ad group; the number of a phone call ad is the ad’s.',
+      );
+  });
+  set.rule('promotion_target_type', () => {
+    if (
+      destination === 'direct_message' ||
+      destination === 'phone' ||
+      destination === 'im_app' ||
+      destination === 'multi'
+    ) {
+      if (b.promotion_target_type !== undefined)
         invalid(
-          at + '/promotion_type',
-          'A location here has promotion_type LEAD_GENERATION: the TikTok direct messages location is not qualified (its ad destination type is spelled TT_DIRECT_MESSAGAE on TikTok’s page).',
+          'promotion_target_type',
+          'promotion_target_type is not specified for this lead generation destination.',
         );
-      if (t.promotion_target_type === 'EXTERNAL_WEBSITE') {
-        if (!multiWebsiteEvents.includes(t.optimization_event as string))
-          invalid(
-            at + '/optimization_event',
-            'The website location’s optimization_event is one of ' + multiWebsiteEvents.join(', ') + '.',
-          );
-      } else if (t.promotion_target_type === 'INSTANT_PAGE') {
-        if (t.optimization_event !== 'FORM')
-          invalid(at + '/optimization_event', 'The Instant form location’s optimization_event is FORM.');
-      } else invalid(at + '/promotion_target_type', 'promotion_target_type is EXTERNAL_WEBSITE or INSTANT_PAGE.');
-      kinds.add(t.promotion_target_type as string);
+    }
+  });
+  set.rule('pixel_id', () => {
+    if (destination !== 'website' && destination !== 'multi')
+      refuseFields(
+        ['pixel_id', 'custom_conversion_id'],
+        'belongs to a website lead ad group; this destination uses no pixel.',
+      );
+  });
+  if (destination === 'direct_message' || destination === 'phone' || destination === 'im_app') {
+    set.rule('website_fields', () => {
+      const web = websiteOnly.find(k => b[k] !== undefined);
+      if (web) invalid(web, '"' + web + '" is not specified for a message or phone call lead ad group.');
     });
-    if (kinds.size !== 2)
-      invalid('optimization_locations', 'The two locations are the website and the Instant form, once each.');
-    if (!tiktokNumericId(b.pixel_id))
-      invalid('pixel_id', 'The website location needs pixel_id, the numeric ID of the pixel.');
+    set.rule('optimization_event', () => {
+      if (
+        goalOk &&
+        b.optimization_event !== undefined &&
+        !(b.optimization_goal === 'CONVERSATION' && b.optimization_event === 'MESSAGE')
+      )
+        invalid('optimization_event', 'optimization_event is omitted, or MESSAGE for the CONVERSATION goal.');
+    });
   }
+  if (destination === 'direct_message')
+    set.rule('identity_type', () => {
+      const given = identityFields.filter(k => b[k] !== undefined);
+      if (given.length) {
+        if (
+          !['TT_USER', 'BC_AUTH_TT'].includes(b.identity_type as string) ||
+          !(typeof b.identity_id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(b.identity_id))
+        )
+          invalid(
+            'identity_type',
+            'Choosing the TikTok account takes identity_type TT_USER or BC_AUTH_TT and its identity_id (allowlist-only at TikTok).',
+          );
+        if ((b.identity_type === 'BC_AUTH_TT') !== (b.identity_authorized_bc_id !== undefined))
+          invalid(
+            'identity_authorized_bc_id',
+            'identity_authorized_bc_id goes with identity_type BC_AUTH_TT, and with no other.',
+          );
+      }
+    });
+  if (destination === 'website') {
+    set.rule('promotion_target_type', () => {
+      if (b.promotion_target_type !== 'EXTERNAL_WEBSITE')
+        invalid('promotion_target_type', 'A website form ad group has promotion_target_type EXTERNAL_WEBSITE.');
+    });
+    set.rule('pixel_id', () => {
+      if (!tiktokNumericId(b.pixel_id))
+        invalid('pixel_id', 'pixel_id must be the numeric ID of the pixel to optimize for.');
+    });
+    set.rule('optimization_event', () => {
+      if (!leadEvents.includes(b.optimization_event as string))
+        invalid('optimization_event', 'optimization_event must be a pixel event: ' + leadEvents.join(', ') + '.');
+    });
+    set.rule('custom_conversion_id', () =>
+      refuseFields(['custom_conversion_id'], 'is not part of the website form ad group contract.'),
+    );
+    set.rule('attribution', () => {
+      if (goalOk && b.optimization_goal === 'WEBSITE_ENGAGEMENT') {
+        const w = websiteOnly
+          .filter(k => !['pixel_id', 'optimization_event'].includes(k))
+          .find(k => b[k] !== undefined);
+        if (w) invalid(w, 'The WEBSITE_ENGAGEMENT goal takes no attribution setting: the page lists none for it.');
+      }
+    });
+  }
+  if (destination === 'im_app') set.rule('messaging_app', () => assertMessagingApp(b, goalOk));
+  if (destination === 'multi') {
+    set.rule('optimization_event', () => {
+      if (b.optimization_event !== 'FORM')
+        invalid('optimization_event', 'A multiple-location ad group has optimization_event FORM.');
+    });
+    const places = b.optimization_locations;
+    const two = set.rule('optimization_locations', () => {
+      if (!Array.isArray(places) || places.length < 2 || places.length > 2)
+        invalid(
+          'optimization_locations',
+          'optimization_locations holds the Website and the Instant form locations: two records.',
+        );
+    });
+    const kinds = new Set<string>();
+    let located = two;
+    if (Array.isArray(places))
+      places.slice(0, 2).forEach((l: unknown, i: number) => {
+        const at = 'optimization_locations/' + i;
+        located =
+          set.rule(at, () => {
+            if (
+              !obj(l) ||
+              Object.keys(l).some(k => !['promotion_type', 'promotion_target_type', 'optimization_event'].includes(k))
+            )
+              invalid(at, 'Each location holds promotion_type, promotion_target_type and optimization_event.');
+            const t = l as JsonObject;
+            if (t.promotion_type !== 'LEAD_GENERATION')
+              invalid(
+                at + '/promotion_type',
+                'A location here has promotion_type LEAD_GENERATION: the TikTok direct messages location is not qualified (its ad destination type is spelled TT_DIRECT_MESSAGAE on TikTok’s page).',
+              );
+            if (t.promotion_target_type === 'EXTERNAL_WEBSITE') {
+              if (!multiWebsiteEvents.includes(t.optimization_event as string))
+                invalid(
+                  at + '/optimization_event',
+                  'The website location’s optimization_event is one of ' + multiWebsiteEvents.join(', ') + '.',
+                );
+            } else if (t.promotion_target_type === 'INSTANT_PAGE') {
+              if (t.optimization_event !== 'FORM')
+                invalid(at + '/optimization_event', 'The Instant form location’s optimization_event is FORM.');
+            } else invalid(at + '/promotion_target_type', 'promotion_target_type is EXTERNAL_WEBSITE or INSTANT_PAGE.');
+            kinds.add(t.promotion_target_type as string);
+          }) && located;
+      });
+    // The once-each rule reads the kinds of both locations, so it is judged only when both held.
+    if (located)
+      set.rule('optimization_locations', () => {
+        if (kinds.size !== 2)
+          invalid('optimization_locations', 'The two locations are the website and the Instant form, once each.');
+      });
+    set.rule('pixel_id', () => {
+      if (!tiktokNumericId(b.pixel_id))
+        invalid('pixel_id', 'The website location needs pixel_id, the numeric ID of the pixel.');
+    });
+  }
+  set.done();
 }
 /** The shape rules of an app promotion ad group; the campaign, the app list and the app's eligibility are the state's (the impact below). */
 function assertAppAdgroup(b: JsonObject): void {
-  // A Sales to an app catalog ad group also optimizes for CLICK (create-upgraded-smart-catalog-ads-for-app, read 2026-12-04).
-  if (!(b.catalog_id !== undefined ? catalogAppGoals : appGoals).includes(b.optimization_goal as string))
-    invalid(
-      'optimization_goal',
-      'An app promotion ad group optimizes for INSTALL, IN_APP_EVENT or VALUE' +
-        (b.catalog_id !== undefined ? ' (CLICK too, for a Sales to an app catalog ad group)' : '') +
-        '.',
-    );
-  if (b.promotion_target_type !== undefined)
-    invalid('promotion_target_type', 'promotion_target_type applies to lead generation ad groups only.');
-  if (!tiktokNumericId(b.app_id))
-    invalid('app_id', 'app_id must be the numeric ID of an app the advertiser lists (/app/list/).');
-  // "optimization_event is required ... pixel_id is not specified and optimization_goal is IN_APP_EVENT or VALUE"; INSTALL names none.
-  if (b.optimization_goal === 'IN_APP_EVENT' || b.optimization_goal === 'VALUE') {
-    if (typeof b.optimization_event !== 'string' || !/^[A-Z][A-Z0-9_]{1,63}$/.test(b.optimization_event))
+  // Every independent rule is judged and the ad group is refused once with all that are broken (r25-violations-waves-1).
+  const set = violationSet('INVALID_TIKTOK_SMART_PLUS_ADGROUP');
+  // The rules that read the goal are judged only when the goal itself held.
+  const goalOk = set.rule('optimization_goal', () => {
+    // A Sales to an app catalog ad group also optimizes for CLICK (create-upgraded-smart-catalog-ads-for-app, read 2026-12-04).
+    if (!(b.catalog_id !== undefined ? catalogAppGoals : appGoals).includes(b.optimization_goal as string))
       invalid(
-        'optimization_event',
-        'An IN_APP_EVENT or VALUE ad group needs optimization_event: an app event the app supports (/app/optimization_event/).',
+        'optimization_goal',
+        'An app promotion ad group optimizes for INSTALL, IN_APP_EVENT or VALUE' +
+          (b.catalog_id !== undefined ? ' (CLICK too, for a Sales to an app catalog ad group)' : '') +
+          '.',
       );
-  } else if (b.optimization_event !== undefined)
-    invalid(
-      'optimization_event',
-      'An ' +
-        String(b.optimization_goal).replace(/[^A-Z_]/g, '') +
-        ' ad group takes no optimization_event: TikTok requires it for IN_APP_EVENT and VALUE only.',
-    );
-  if (b.pixel_id !== undefined)
-    invalid(
-      'pixel_id',
-      'pixel_id is not supported on an app ad group: TikTok does not support a pixel for INSTALL or IN_APP_EVENT.',
-    );
+  });
+  set.rule('promotion_target_type', () => {
+    if (b.promotion_target_type !== undefined)
+      invalid('promotion_target_type', 'promotion_target_type applies to lead generation ad groups only.');
+  });
+  set.rule('app_id', () => {
+    if (!tiktokNumericId(b.app_id))
+      invalid('app_id', 'app_id must be the numeric ID of an app the advertiser lists (/app/list/).');
+  });
+  // "optimization_event is required ... pixel_id is not specified and optimization_goal is IN_APP_EVENT or VALUE"; INSTALL names none.
+  if (goalOk)
+    set.rule('optimization_event', () => {
+      if (b.optimization_goal === 'IN_APP_EVENT' || b.optimization_goal === 'VALUE') {
+        if (typeof b.optimization_event !== 'string' || !/^[A-Z][A-Z0-9_]{1,63}$/.test(b.optimization_event))
+          invalid(
+            'optimization_event',
+            'An IN_APP_EVENT or VALUE ad group needs optimization_event: an app event the app supports (/app/optimization_event/).',
+          );
+      } else if (b.optimization_event !== undefined)
+        invalid(
+          'optimization_event',
+          'An ' +
+            String(b.optimization_goal).replace(/[^A-Z_]/g, '') +
+            ' ad group takes no optimization_event: TikTok requires it for IN_APP_EVENT and VALUE only.',
+        );
+    });
+  set.rule('pixel_id', () => {
+    if (b.pixel_id !== undefined)
+      invalid(
+        'pixel_id',
+        'pixel_id is not supported on an app ad group: TikTok does not support a pixel for INSTALL or IN_APP_EVENT.',
+      );
+  });
   // "custom_conversion_id ... valid only when ... optimization_goal is CONVERT or IN_APP_EVENT" and optimization_event matches (the review reads it).
-  if (b.custom_conversion_id !== undefined) {
-    if (b.optimization_goal !== 'IN_APP_EVENT')
-      invalid('custom_conversion_id', 'A custom conversion goes with the goal IN_APP_EVENT (or CONVERT, on a pixel).');
-    if (!tiktokNumericId(b.custom_conversion_id))
-      invalid('custom_conversion_id', 'custom_conversion_id must be a numeric custom conversion ID.');
-  }
+  set.rule('custom_conversion_id', () => {
+    if (b.custom_conversion_id !== undefined) {
+      if (goalOk && b.optimization_goal !== 'IN_APP_EVENT')
+        invalid(
+          'custom_conversion_id',
+          'A custom conversion goes with the goal IN_APP_EVENT (or CONVERT, on a pixel).',
+        );
+      if (!tiktokNumericId(b.custom_conversion_id))
+        invalid('custom_conversion_id', 'custom_conversion_id must be a numeric custom conversion ID.');
+    }
+  });
   // The attribution windows are typed by the caller and judged by TikTok: the allowed combinations come from /tool/attribution_window/, which AMCP's
   // captured catalog does not hold, so the review names them as the caller's values (r25-tracking-gaps, the lead's rule (b)).
-  if (b.app_attribution_source !== undefined && !['MMP', 'SAN'].includes(b.app_attribution_source))
-    invalid('app_attribution_source', 'app_attribution_source is MMP or SAN.');
-  if (b.app_data_source !== undefined && !['MMP', 'EVENT_SDK', 'EVENT_API'].includes(b.app_data_source))
-    invalid('app_data_source', 'app_data_source is MMP, EVENT_SDK or EVENT_API.');
-  if ((b.app_attribution_source === undefined) !== (b.app_data_source === undefined))
-    invalid('app_data_source', 'app_attribution_source and app_data_source are set together.');
+  set.rule('app_attribution_source', () => {
+    if (b.app_attribution_source !== undefined && !['MMP', 'SAN'].includes(b.app_attribution_source))
+      invalid('app_attribution_source', 'app_attribution_source is MMP or SAN.');
+  });
+  set.rule('app_data_source', () => {
+    if (b.app_data_source !== undefined && !['MMP', 'EVENT_SDK', 'EVENT_API'].includes(b.app_data_source))
+      invalid('app_data_source', 'app_data_source is MMP, EVENT_SDK or EVENT_API.');
+  });
+  set.rule('app_data_source', () => {
+    if ((b.app_attribution_source === undefined) !== (b.app_data_source === undefined))
+      invalid('app_data_source', 'app_attribution_source and app_data_source are set together.');
+  });
+  set.done();
 }
 const tiktokNumericIdLike = (v: unknown) => typeof v === 'string' && /^[1-9][0-9]{0,18}$/.test(v);
 /** The instant messaging app, account and phone rules of one ad group (the guide and the ad group page: messaging_app_type and its notes). */
-function assertMessagingApp(b: JsonObject): void {
+function assertMessagingApp(b: JsonObject, goalOk = true): void {
+  // The messaging app's type decides which account rules apply; the type rules are judged together with the rest (r25-violations-waves-1).
+  const set = violationSet('INVALID_TIKTOK_SMART_PLUS_ADGROUP');
   const goal = b.optimization_goal,
     type = b.messaging_app_type ?? (goal === 'CLICK' ? 'IM_URL' : undefined);
-  if (!messagingTypes.includes(type as string))
-    invalid(
-      'messaging_app_type',
-      'messaging_app_type is MESSENGER, WHATSAPP, ZALO, LINE or IM_URL (the CONVERSATION goal needs one of the first three).',
-    );
-  if (goal === 'CONVERSATION' && !['MESSENGER', 'WHATSAPP', 'ZALO'].includes(type as string))
-    invalid('messaging_app_type', 'The CONVERSATION goal takes MESSENGER, WHATSAPP or ZALO only.');
-  const none = (k: string, why: string) => {
-    if (b[k] !== undefined) invalid(k, '"' + k + '" ' + why);
-  };
-  const account = () => {
-    if (
-      typeof b.messaging_app_account_id !== 'string' ||
-      !b.messaging_app_account_id.trim() ||
-      /\s/.test(b.messaging_app_account_id)
-    )
-      invalid('messaging_app_account_id', 'messaging_app_account_id is the ID of the messaging app account, as text.');
-  };
+  const known = set.rule('messaging_app_type', () => {
+    if (!messagingTypes.includes(type as string))
+      invalid(
+        'messaging_app_type',
+        'messaging_app_type is MESSENGER, WHATSAPP, ZALO, LINE or IM_URL (the CONVERSATION goal needs one of the first three).',
+      );
+  });
+  set.rule('messaging_app_type', () => {
+    if (known && goal === 'CONVERSATION' && !['MESSENGER', 'WHATSAPP', 'ZALO'].includes(type as string))
+      invalid('messaging_app_type', 'The CONVERSATION goal takes MESSENGER, WHATSAPP or ZALO only.');
+  });
+  const none = (k: string, why: string) =>
+    set.rule(k, () => {
+      if (b[k] !== undefined) invalid(k, '"' + k + '" ' + why);
+    });
+  const account = () =>
+    set.rule('messaging_app_account_id', () => {
+      if (
+        typeof b.messaging_app_account_id !== 'string' ||
+        !b.messaging_app_account_id.trim() ||
+        /\s/.test(b.messaging_app_account_id)
+      )
+        invalid(
+          'messaging_app_account_id',
+          'messaging_app_account_id is the ID of the messaging app account, as text.',
+        );
+    });
+  const phone = () => set.rule('phone_info', () => assertTiktokPhoneInfo(b.phone_info, 'phone_info', invalid));
+  if (!known) return set.done();
   if (type === 'MESSENGER') {
-    account();
-    if (!/^\d+$/.test(b.messaging_app_account_id as string))
-      invalid('messaging_app_account_id', 'A Messenger account is a Facebook Page ID: numbers only.');
+    if (account())
+      set.rule('messaging_app_account_id', () => {
+        if (!/^\d+$/.test(b.messaging_app_account_id as string))
+          invalid('messaging_app_account_id', 'A Messenger account is a Facebook Page ID: numbers only.');
+      });
     none('zalo_id_type', 'is for Zalo only.');
     none('phone_info', 'is for WhatsApp and Zalo phone accounts only.');
   } else if (type === 'WHATSAPP') {
-    assertTiktokPhoneInfo(b.phone_info, 'phone_info', invalid);
+    phone();
     none('zalo_id_type', 'is for Zalo only.');
     none('messaging_app_account_id', 'is ignored for WhatsApp: TikTok fills it from phone_info.');
   } else if (type === 'ZALO') {
-    if (!['ZALO_OFFICIAL_ACCOUNT', 'ZALO_PHONE_ACCOUNT'].includes(b.zalo_id_type as string))
-      invalid('zalo_id_type', 'zalo_id_type is ZALO_OFFICIAL_ACCOUNT or ZALO_PHONE_ACCOUNT.');
+    set.rule('zalo_id_type', () => {
+      if (!['ZALO_OFFICIAL_ACCOUNT', 'ZALO_PHONE_ACCOUNT'].includes(b.zalo_id_type as string))
+        invalid('zalo_id_type', 'zalo_id_type is ZALO_OFFICIAL_ACCOUNT or ZALO_PHONE_ACCOUNT.');
+    });
     if (b.zalo_id_type === 'ZALO_OFFICIAL_ACCOUNT') {
       account();
       none('phone_info', 'is for a Zalo phone account only.');
-    } else {
-      if (goal !== 'CLICK') invalid('zalo_id_type', 'ZALO_PHONE_ACCOUNT goes with the CLICK goal only.');
-      assertTiktokPhoneInfo(b.phone_info, 'phone_info', invalid);
+    } else if (b.zalo_id_type === 'ZALO_PHONE_ACCOUNT') {
+      // An unknown zalo_id_type has said its own sentence; the phone account's rules are judged only for the phone account.
+      set.rule('zalo_id_type', () => {
+        if (goalOk && goal !== 'CLICK') invalid('zalo_id_type', 'ZALO_PHONE_ACCOUNT goes with the CLICK goal only.');
+      });
+      phone();
       none('messaging_app_account_id', 'is ignored for a Zalo phone account: TikTok fills it from phone_info.');
     }
   } else if (type === 'LINE') {
@@ -686,10 +790,17 @@ function assertMessagingApp(b: JsonObject): void {
     for (const k of ['zalo_id_type', 'messaging_app_account_id', 'phone_info']) none(k, 'is not specified for IM_URL.');
   }
   if (b.message_event_set_id !== undefined) {
-    if (goal !== 'CONVERSATION') invalid('message_event_set_id', 'message_event_set_id is for the CONVERSATION goal.');
-    if (!tiktokNumericIdLike(b.message_event_set_id))
-      invalid('message_event_set_id', 'message_event_set_id must be the numeric ID of a message event set.');
+    set.rule('message_event_set_id', () => {
+      // The goal half is judged only when the goal itself held (the destination's goal rule).
+      if (goalOk && goal !== 'CONVERSATION')
+        invalid('message_event_set_id', 'message_event_set_id is for the CONVERSATION goal.');
+    });
+    set.rule('message_event_set_id', () => {
+      if (!tiktokNumericIdLike(b.message_event_set_id))
+        invalid('message_event_set_id', 'message_event_set_id must be the numeric ID of a message event set.');
+    });
   }
+  set.done();
 }
 
 /** The documented defaults for the targeting mode, applied so review and verification compare what TikTok creates. */
@@ -700,98 +811,119 @@ export const tiktokSmartPlusTargetingMode = (b: JsonObject) => ({
 
 /** Validates the request before review; nothing here reads or contacts TikTok. */
 export function assertTiktokSmartPlusAdgroup(plan: CompiledRequest, body: JsonObject): void {
-  const extra = Object.keys(body).find(k => !keys.includes(k));
-  if (extra)
-    invalid(
-      extra,
-      '"' +
-        extra +
-        '" is outside the qualified Smart+ ad group contract (website conversion, value, click and landing page view, app promotion and Instant Form lead generation ad groups).',
-    );
-  if (body.advertiser_id !== undefined && String(body.advertiser_id) !== plan.accountId)
-    invalid('advertiser_id', 'advertiser_id must equal the selected advertiser.');
-  if (
-    typeof body.request_id !== 'string' ||
-    !/^[1-9][0-9]{0,18}$/.test(body.request_id) ||
-    BigInt(body.request_id) > 9223372036854775807n
-  )
-    invalid(
-      'request_id',
-      'request_id is required: a string holding a positive 64-bit integer, which TikTok uses to create the ad group only once.',
-    );
-  if (!tiktokNumericId(body.campaign_id))
-    invalid('campaign_id', 'campaign_id must be the numeric ID of an Upgraded Smart+ campaign.');
+  // Every independent rule is judged and the ad group is refused once with all that are broken (r25-violations-waves-1). The rules below
+  // are grouped by what they read: a group stops at its own first broken rule, never another group's.
+  const set = violationSet('INVALID_TIKTOK_SMART_PLUS_ADGROUP');
+  set.rule('body', () => {
+    const extra = Object.keys(body).find(k => !keys.includes(k));
+    if (extra)
+      invalid(
+        extra,
+        '"' +
+          extra +
+          '" is outside the qualified Smart+ ad group contract (website conversion, value, click and landing page view, app promotion and Instant Form lead generation ad groups).',
+      );
+  });
+  set.rule('advertiser_id', () => {
+    if (body.advertiser_id !== undefined && String(body.advertiser_id) !== plan.accountId)
+      invalid('advertiser_id', 'advertiser_id must equal the selected advertiser.');
+  });
+  set.rule('request_id', () => {
+    if (
+      typeof body.request_id !== 'string' ||
+      !/^[1-9][0-9]{0,18}$/.test(body.request_id) ||
+      BigInt(body.request_id) > 9223372036854775807n
+    )
+      invalid(
+        'request_id',
+        'request_id is required: a string holding a positive 64-bit integer, which TikTok uses to create the ad group only once.',
+      );
+  });
+  set.rule('campaign_id', () => {
+    if (!tiktokNumericId(body.campaign_id))
+      invalid('campaign_id', 'campaign_id must be the numeric ID of an Upgraded Smart+ campaign.');
+  });
   // DISABLE, or ENABLE under a Smart+ campaign the review reads DISABLE (Q14, owner 2026-11-15; R2.5 M4, L1-05): the paused-parent rule of
   // src/paused-parents.ts decides that on the state it reads, at prepare and again at execute, so this shape check allows what its level does.
-  if (!(pausedParentChildStatuses(plan) ?? ['DISABLE']).includes(body.operation_status))
-    invalid(
-      'operation_status',
-      'Send operation_status DISABLE, or ENABLE under a Smart+ campaign the review reads DISABLE: TikTok enables new Smart+ ad groups by default.',
-    );
-  const name = body.adgroup_name;
-  if (typeof name !== 'string' || !name.trim() || [...name].length > 512 || emoji.test(name))
-    invalid('adgroup_name', 'adgroup_name must be nonempty text of at most 512 characters without emoji.');
+  set.rule('operation_status', () => {
+    if (!(pausedParentChildStatuses(plan) ?? ['DISABLE']).includes(body.operation_status))
+      invalid(
+        'operation_status',
+        'Send operation_status DISABLE, or ENABLE under a Smart+ campaign the review reads DISABLE: TikTok enables new Smart+ ad groups by default.',
+      );
+  });
+  set.rule('adgroup_name', () => {
+    const name = body.adgroup_name;
+    if (typeof name !== 'string' || !name.trim() || [...name].length > 512 || emoji.test(name))
+      invalid('adgroup_name', 'adgroup_name must be nonempty text of at most 512 characters without emoji.');
+  });
   const lead = tiktokSmartPlusLeadAdgroup(body),
     destination = tiktokLeadDestination(body),
     app = tiktokSmartPlusAppAdgroup(body),
     minis = tiktokSmartPlusMinisAdgroup(body),
     goal = lead || app || minis ? undefined : websiteGoal(body);
-  if (destination) assertLeadDestination(body, destination);
-  if (app) assertAppAdgroup(body);
-  else if (minis) assertMinisAdgroup(body);
+  if (destination) set.rule('destination', () => assertLeadDestination(body, destination));
+  if (app) set.rule('app', () => assertAppAdgroup(body));
+  else if (minis) set.rule('minis', () => assertMinisAdgroup(body));
   else
-    for (const k of ['app_id', 'app_attribution_source', 'app_data_source', 'minis_id'])
-      if (body[k] !== undefined)
+    set.rule('app_id', () => {
+      for (const k of ['app_id', 'app_attribution_source', 'app_data_source', 'minis_id'])
+        if (body[k] !== undefined)
+          invalid(
+            k,
+            k +
+              (k === 'minis_id'
+                ? ' belongs to Growth Max ad groups (promotion_type MINI_APP or MINI_GAME).'
+                : ' belongs to app promotion ad groups (promotion_type APP_ANDROID or APP_IOS).'),
+          );
+    });
+  set.rule('goal', () => {
+    if (destination === 'instant_form') {
+      if (body.promotion_target_type !== 'INSTANT_PAGE' || body.optimization_goal !== 'LEAD_GENERATION')
         invalid(
-          k,
-          k +
-            (k === 'minis_id'
-              ? ' belongs to Growth Max ad groups (promotion_type MINI_APP or MINI_GAME).'
-              : ' belongs to app promotion ad groups (promotion_type APP_ANDROID or APP_IOS).'),
+          'promotion_target_type',
+          'Instant Form lead generation ad groups use promotion_target_type INSTANT_PAGE and optimization_goal LEAD_GENERATION (a website form is promotion_target_type EXTERNAL_WEBSITE).',
         );
-  if (destination === 'instant_form') {
-    if (body.promotion_target_type !== 'INSTANT_PAGE' || body.optimization_goal !== 'LEAD_GENERATION')
-      invalid(
-        'promotion_target_type',
-        'Instant Form lead generation ad groups use promotion_target_type INSTANT_PAGE and optimization_goal LEAD_GENERATION (a website form is promotion_target_type EXTERNAL_WEBSITE).',
-      );
-    const web = websiteOnly.find(k => body[k] !== undefined);
-    if (web)
-      invalid(
-        web,
-        '"' + web + '" belongs to website conversion ad groups; Instant Form ad groups optimize for form submissions.',
-      );
-  } else if (lead || app || minis) {
-    // Each other destination's own rules were run above (assertLeadDestination, assertAppAdgroup).
-  } else {
-    if (!goal)
-      invalid(
-        'optimization_goal',
-        'Qualified ad groups are website ad groups (promotion_type WEBSITE) that optimize for CONVERT, VALUE, CLICK or TRAFFIC_LANDING_PAGE_VIEW, app promotion ad groups (promotion_type APP_ANDROID or APP_IOS) that optimize for INSTALL, IN_APP_EVENT or VALUE, Growth Max ad groups (promotion_type MINI_GAME or MINI_APP) that optimize for VALUE, or Instant Form lead generation ad groups (promotion_type LEAD_GENERATION).',
-      );
-    if (body.promotion_target_type !== undefined)
-      invalid('promotion_target_type', 'promotion_target_type applies to lead generation ad groups only.');
-    if (goal.pixel) {
-      if (!tiktokNumericId(body.pixel_id))
-        invalid('pixel_id', 'pixel_id must be the numeric ID of the pixel to optimize for.');
-      if (!events.includes(body.optimization_event))
-        invalid(
-          'optimization_event',
-          'optimization_event must be an optimizable pixel event: ' + events.join(', ') + '.',
-        );
-      if (body.custom_conversion_id !== undefined && !tiktokNumericId(body.custom_conversion_id))
-        invalid('custom_conversion_id', 'custom_conversion_id must be a numeric custom conversion ID.');
-    } else {
-      // TikTok supports no pixel for CLICK or TRAFFIC_LANDING_PAGE_VIEW and documents no attribution window for either (the module
-      // comment), so each field a conversion ad group carries is refused on a click or landing page view one.
       const web = websiteOnly.find(k => body[k] !== undefined);
       if (web)
         invalid(
           web,
-          'A click or landing page view ad group takes no pixel, optimization event, custom conversion or attribution setting: TikTok does not support them for these goals.',
+          '"' +
+            web +
+            '" belongs to website conversion ad groups; Instant Form ad groups optimize for form submissions.',
         );
+    } else if (lead || app || minis) {
+      // Each other destination's own rules were run above (assertLeadDestination, assertAppAdgroup).
+    } else {
+      if (!goal)
+        invalid(
+          'optimization_goal',
+          'Qualified ad groups are website ad groups (promotion_type WEBSITE) that optimize for CONVERT, VALUE, CLICK or TRAFFIC_LANDING_PAGE_VIEW, app promotion ad groups (promotion_type APP_ANDROID or APP_IOS) that optimize for INSTALL, IN_APP_EVENT or VALUE, Growth Max ad groups (promotion_type MINI_GAME or MINI_APP) that optimize for VALUE, or Instant Form lead generation ad groups (promotion_type LEAD_GENERATION).',
+        );
+      if (body.promotion_target_type !== undefined)
+        invalid('promotion_target_type', 'promotion_target_type applies to lead generation ad groups only.');
+      if (goal.pixel) {
+        if (!tiktokNumericId(body.pixel_id))
+          invalid('pixel_id', 'pixel_id must be the numeric ID of the pixel to optimize for.');
+        if (!events.includes(body.optimization_event))
+          invalid(
+            'optimization_event',
+            'optimization_event must be an optimizable pixel event: ' + events.join(', ') + '.',
+          );
+        if (body.custom_conversion_id !== undefined && !tiktokNumericId(body.custom_conversion_id))
+          invalid('custom_conversion_id', 'custom_conversion_id must be a numeric custom conversion ID.');
+      } else {
+        // TikTok supports no pixel for CLICK or TRAFFIC_LANDING_PAGE_VIEW and documents no attribution window for either (the module
+        // comment), so each field a conversion ad group carries is refused on a click or landing page view one.
+        const web = websiteOnly.find(k => body[k] !== undefined);
+        if (web)
+          invalid(
+            web,
+            'A click or landing page view ad group takes no pixel, optimization event, custom conversion or attribution setting: TikTok does not support them for these goals.',
+          );
+      }
     }
-  }
+  });
   // The custom bid is bid_price on a click ad group and conversion_bid_price on every other goal; the other field is refused, so that
   // a bid is never sent in a field its goal does not read.
   // A lead ad group's click goal bids with bid_price and bills with CPC, as a website click one does; every other lead goal bids with
@@ -799,168 +931,205 @@ export function assertTiktokSmartPlusAdgroup(plan: CompiledRequest, body: JsonOb
   const clickBid = goal ? goal.bid === 'bid_price' : (lead || app) && body.optimization_goal === 'CLICK';
   const bid = clickBid ? 'bid_price' : 'conversion_bid_price';
   // The VALUE goal (website or app) bids with deep_bid_type: its own rules (assertValueFields) replace the price rules below.
-  assertValueFields(body);
+  set.rule('value', () => assertValueFields(body));
   const isValue = !lead && body.optimization_goal === 'VALUE';
-  if (isValue) {
-    // no bid price field is documented for VALUE
-  } else if (bid === 'bid_price') {
-    if (body.conversion_bid_price !== undefined)
-      invalid('conversion_bid_price', 'A CLICK ad group sets its custom bid in bid_price, not conversion_bid_price.');
-  } else if (body.bid_price !== undefined)
-    invalid('bid_price', 'bid_price is the custom bid of a CLICK ad group; this ad group sets conversion_bid_price.');
-  if (isValue) {
-    // bid_type is checked by assertValueFields
-  } else if (body.bid_type === 'BID_TYPE_CUSTOM') {
-    if (!amount(body[bid])) {
-      if (bid === 'bid_price')
+  // The bid and the billing event read the goal, so they are judged only when no rule refused the goal.
+  const goalHeld = !set.found.some(v => v.field === 'optimization_goal');
+  if (goalHeld)
+    set.rule('bid', () => {
+      if (isValue) {
+        // no bid price field is documented for VALUE
+      } else if (bid === 'bid_price') {
+        if (body.conversion_bid_price !== undefined)
+          invalid(
+            'conversion_bid_price',
+            'A CLICK ad group sets its custom bid in bid_price, not conversion_bid_price.',
+          );
+      } else if (body.bid_price !== undefined)
         invalid(
           'bid_price',
-          'A custom bid (BID_TYPE_CUSTOM) on a CLICK ad group needs bid_price: a positive amount with at most two decimals.',
+          'bid_price is the custom bid of a CLICK ad group; this ad group sets conversion_bid_price.',
         );
+      if (isValue) {
+        // bid_type is checked by assertValueFields
+      } else if (body.bid_type === 'BID_TYPE_CUSTOM') {
+        if (!amount(body[bid])) {
+          if (bid === 'bid_price')
+            invalid(
+              'bid_price',
+              'A custom bid (BID_TYPE_CUSTOM) on a CLICK ad group needs bid_price: a positive amount with at most two decimals.',
+            );
+          invalid(
+            'conversion_bid_price',
+            'Cost cap bidding needs conversion_bid_price: a positive amount with at most two decimals.',
+          );
+        }
+      } else if (body.bid_type === 'BID_TYPE_NO_BID') {
+        if (body[bid] !== undefined) {
+          if (bid === 'bid_price') invalid('bid_price', 'Maximum delivery (BID_TYPE_NO_BID) takes no bid_price.');
+          invalid('conversion_bid_price', 'Maximum delivery (BID_TYPE_NO_BID) takes no conversion_bid_price.');
+        }
+      } else invalid('bid_type', 'bid_type must be BID_TYPE_NO_BID or BID_TYPE_CUSTOM.');
+    });
+  if (goalHeld)
+    set.rule('billing_event', () => {
+      const billing = goal?.billing ?? (clickBid ? 'CPC' : 'OCPM');
+      if (body.billing_event !== billing) {
+        if (billing === 'CPC') invalid('billing_event', 'Click ad groups bill with CPC.');
+        invalid('billing_event', 'Website conversion, landing page view and lead generation ad groups bill with OCPM.');
+      }
+    });
+  set.rule('attribution', () => {
+    const windows = ['click_attribution_window', 'view_attribution_window', 'engaged_view_attribution_window'].filter(
+      k => body[k] !== undefined,
+    );
+    if (windows.length && (body.click_attribution_window === undefined || body.view_attribution_window === undefined))
       invalid(
-        'conversion_bid_price',
-        'Cost cap bidding needs conversion_bid_price: a positive amount with at most two decimals.',
+        'click_attribution_window',
+        'Attribution windows are set together: click_attribution_window and view_attribution_window, optionally engaged_view_attribution_window.',
       );
-    }
-  } else if (body.bid_type === 'BID_TYPE_NO_BID') {
-    if (body[bid] !== undefined) {
-      if (bid === 'bid_price') invalid('bid_price', 'Maximum delivery (BID_TYPE_NO_BID) takes no bid_price.');
-      invalid('conversion_bid_price', 'Maximum delivery (BID_TYPE_NO_BID) takes no conversion_bid_price.');
-    }
-  } else invalid('bid_type', 'bid_type must be BID_TYPE_NO_BID or BID_TYPE_CUSTOM.');
-  const billing = goal?.billing ?? (clickBid ? 'CPC' : 'OCPM');
-  if (body.billing_event !== billing) {
-    if (billing === 'CPC') invalid('billing_event', 'Click ad groups bill with CPC.');
-    invalid('billing_event', 'Website conversion, landing page view and lead generation ad groups bill with OCPM.');
-  }
-  const windows = ['click_attribution_window', 'view_attribution_window', 'engaged_view_attribution_window'].filter(
-    k => body[k] !== undefined,
-  );
-  if (windows.length && (body.click_attribution_window === undefined || body.view_attribution_window === undefined))
-    invalid(
-      'click_attribution_window',
-      'Attribution windows are set together: click_attribution_window and view_attribution_window, optionally engaged_view_attribution_window.',
-    );
-  if (body.click_attribution_window !== undefined && !clicks.includes(body.click_attribution_window))
-    invalid('click_attribution_window', 'click_attribution_window must be one of ' + clicks.join(', ') + '.');
-  for (const k of ['view_attribution_window', 'engaged_view_attribution_window'])
-    if (body[k] !== undefined && !views.includes(body[k])) invalid(k, k + ' must be one of ' + views.join(', ') + '.');
-  if (body.attribution_event_count !== undefined && !['UNSET', 'EVERY', 'ONCE'].includes(body.attribution_event_count))
-    invalid('attribution_event_count', 'attribution_event_count must be UNSET, EVERY or ONCE.');
-  // Search keywords (R2.5 M4, package r25-m4-search2): their shape here; whether the campaign is a Search campaign is the state's, below.
-  if (body.search_keywords !== undefined) assertTiktokSmartPlusSearchKeywords(body.search_keywords);
-  if (body.automated_keywords_enabled !== undefined && typeof body.automated_keywords_enabled !== 'boolean')
-    invalid('automated_keywords_enabled', 'automated_keywords_enabled must be true or false.');
-  if (
-    body.targeting_optimization_mode !== undefined &&
-    !['AUTOMATIC', 'MANUAL'].includes(body.targeting_optimization_mode)
-  )
-    invalid('targeting_optimization_mode', 'targeting_optimization_mode must be AUTOMATIC or MANUAL.');
-  const {mode, suggest} = tiktokSmartPlusTargetingMode(body);
-  if (
-    body.suggestion_audience_enabled !== undefined &&
-    (typeof body.suggestion_audience_enabled !== 'boolean' || mode !== 'AUTOMATIC')
-  )
-    invalid(
-      'suggestion_audience_enabled',
-      'suggestion_audience_enabled is a boolean that applies to AUTOMATIC targeting only.',
-    );
-  const spec = body.targeting_spec;
-  if (!obj(spec)) invalid('targeting_spec', 'targeting_spec is required.');
-  // The catalog of a catalog ad group (r25-smartplus-catalog): its shape, and the app targeting type of Sales to an app.
-  assertCatalogAdgroup(body, spec, invalid, {lead, minis, app});
-  // Growth Max (S3-1, Opus review of 48224faf; guides create-an-upgraded-smart-mini-games-campaign, create-an-upgraded-smart-minis-campaign): automatic
-  // targeting also lists gender and zipcode_ids for a Mini.
-  const base =
-    mode === 'MANUAL'
-      ? manual
-      : suggest
-        ? suggestions
-        : tiktokSmartPlusMinisAdgroup(body)
-          ? [...automatic, 'gender', 'zipcode_ids']
-          : automatic;
-  // Sales to an app names its app targeting type in the targeting (create-an-upgraded-smart-ad-group: "targeting_spec.app_targeting_type").
-  const allowed = app && body.catalog_id !== undefined ? [...base, 'app_targeting_type'] : base;
-  const ignored = Object.keys(spec).find(k => !allowed.includes(k));
-  if (ignored)
-    invalid(
-      'targeting_spec/' + ignored,
-      '"' +
-        ignored +
-        '" is not used with ' +
-        (mode === 'MANUAL'
-          ? 'MANUAL targeting'
-          : suggest
-            ? 'AUTOMATIC targeting with audience suggestions'
-            : 'AUTOMATIC targeting without audience suggestions') +
-        '; TikTok would silently ignore it.',
-    );
-  if (spec.spc_audience_age !== undefined && !['OVER_EIGHTEEN', 'OVER_TWENTY_FIVE'].includes(spec.spc_audience_age))
-    invalid(
-      'targeting_spec/spc_audience_age',
-      'spc_audience_age must be OVER_EIGHTEEN or OVER_TWENTY_FIVE (ALL is allowlist-only).',
-    );
-  // Only app promotion ad groups may target 13-17 year olds.
-  validateTiktokTargeting(spec, invalid, {
-    path: 'targeting_spec/',
-    maxAges: ['AGE_18_24', 'AGE_25_34', 'AGE_35_44', 'AGE_45_54', 'AGE_55_100'],
-  });
-  if (
-    body.budget_mode !== undefined &&
-    !['BUDGET_MODE_TOTAL', 'BUDGET_MODE_DYNAMIC_DAILY_BUDGET'].includes(body.budget_mode)
-  )
-    invalid('budget_mode', 'budget_mode must be BUDGET_MODE_TOTAL or BUDGET_MODE_DYNAMIC_DAILY_BUDGET.');
-  if ((body.budget_mode === undefined) !== (body.budget === undefined))
-    invalid('budget', 'budget_mode and budget are set together, for campaigns without campaign budget optimization.');
-  if (body.budget !== undefined && !amount(body.budget))
-    invalid('budget', 'budget must be a positive amount with at most two decimals.');
-  if (!['SCHEDULE_FROM_NOW', 'SCHEDULE_START_END'].includes(body.schedule_type))
-    invalid('schedule_type', 'schedule_type must be SCHEDULE_FROM_NOW or SCHEDULE_START_END.');
-  if (!time(body.schedule_start_time) || body.schedule_start_time >= '2028-01-01 00:00:00')
-    invalid('schedule_start_time', 'schedule_start_time is YYYY-MM-DD HH:MM:SS in UTC, before 2028-01-01 00:00:00.');
-  if (body.schedule_type === 'SCHEDULE_START_END') {
+    if (body.click_attribution_window !== undefined && !clicks.includes(body.click_attribution_window))
+      invalid('click_attribution_window', 'click_attribution_window must be one of ' + clicks.join(', ') + '.');
+    for (const k of ['view_attribution_window', 'engaged_view_attribution_window'])
+      if (body[k] !== undefined && !views.includes(body[k]))
+        invalid(k, k + ' must be one of ' + views.join(', ') + '.');
     if (
-      !time(body.schedule_end_time) ||
-      body.schedule_end_time > '2038-01-01 00:00:00' ||
-      body.schedule_end_time <= body.schedule_start_time
+      body.attribution_event_count !== undefined &&
+      !['UNSET', 'EVERY', 'ONCE'].includes(body.attribution_event_count)
+    )
+      invalid('attribution_event_count', 'attribution_event_count must be UNSET, EVERY or ONCE.');
+  });
+  // Search keywords (R2.5 M4, package r25-m4-search2): their shape here; whether the campaign is a Search campaign is the state's, below.
+  set.rule('search_keywords', () => {
+    if (body.search_keywords !== undefined) assertTiktokSmartPlusSearchKeywords(body.search_keywords);
+  });
+  set.rule('automated_keywords_enabled', () => {
+    if (body.automated_keywords_enabled !== undefined && typeof body.automated_keywords_enabled !== 'boolean')
+      invalid('automated_keywords_enabled', 'automated_keywords_enabled must be true or false.');
+  });
+  set.rule('targeting', () => {
+    if (
+      body.targeting_optimization_mode !== undefined &&
+      !['AUTOMATIC', 'MANUAL'].includes(body.targeting_optimization_mode)
+    )
+      invalid('targeting_optimization_mode', 'targeting_optimization_mode must be AUTOMATIC or MANUAL.');
+    const {mode, suggest} = tiktokSmartPlusTargetingMode(body);
+    if (
+      body.suggestion_audience_enabled !== undefined &&
+      (typeof body.suggestion_audience_enabled !== 'boolean' || mode !== 'AUTOMATIC')
     )
       invalid(
-        'schedule_end_time',
-        'schedule_end_time is YYYY-MM-DD HH:MM:SS in UTC, after the start and no later than 2038-01-01 00:00:00.',
+        'suggestion_audience_enabled',
+        'suggestion_audience_enabled is a boolean that applies to AUTOMATIC targeting only.',
       );
-  } else if (body.schedule_end_time !== undefined) invalid('schedule_end_time', 'SCHEDULE_FROM_NOW takes no end time.');
-  if (body.budget_mode === 'BUDGET_MODE_TOTAL' && body.schedule_type !== 'SCHEDULE_START_END')
-    invalid('schedule_type', 'A lifetime budget needs SCHEDULE_START_END with an end time.');
-  // The converse: a schedule with an end needs a total budget on the campaign or the ad group (R2.5 M4, S2-1, the lead's review of eb0c133f). TikTok's
-  // update page allows SCHEDULE_START_END only then (DOCS-EVIDENCE row 4, 2026-11-20; the create page's text is unread, LV-19), so the contract fails
-  // closed: an ad group that carries its own dynamic daily budget says so itself, here; one under campaign budget optimization is judged on the
-  // campaign's mode, which the review reads (tiktokSmartPlusAdgroupImpact).
-  if (body.schedule_type === 'SCHEDULE_START_END' && body.budget_mode === 'BUDGET_MODE_DYNAMIC_DAILY_BUDGET')
-    invalid(
-      'schedule_type',
-      'A schedule with an end (SCHEDULE_START_END) needs a total budget (BUDGET_MODE_TOTAL) on the campaign or the ad group.',
-    );
-  if (body.dayparting !== undefined && (typeof body.dayparting !== 'string' || !/^[01]{336}$/.test(body.dayparting)))
-    invalid('dayparting', 'dayparting is 336 characters of 0 and 1 (48 half hours for each day, Monday first).');
-  if (
-    body.placement_type !== undefined &&
-    !['PLACEMENT_TYPE_AUTOMATIC', 'PLACEMENT_TYPE_NORMAL'].includes(body.placement_type)
-  )
-    invalid('placement_type', 'placement_type must be PLACEMENT_TYPE_AUTOMATIC or PLACEMENT_TYPE_NORMAL.');
-  const placements = lead
-    ? ['PLACEMENT_TIKTOK', 'PLACEMENT_PANGLE', 'PLACEMENT_GLOBAL_APP_BUNDLE']
-    : ['PLACEMENT_TIKTOK', 'PLACEMENT_PANGLE'];
-  if (body.placement_type === 'PLACEMENT_TYPE_NORMAL') {
-    const p = body.placements;
-    if (!Array.isArray(p) || !p.length || !p.every(v => placements.includes(v)) || new Set(p).size !== p.length)
-      invalid('placements', 'Selected placements are one or more of ' + placements.join(', ') + '.');
-  } else if (body.placements !== undefined)
-    invalid(
-      'placements',
-      'placements apply only with PLACEMENT_TYPE_NORMAL; TikTok overwrites them under automatic placement.',
-    );
-  for (const k of ['comment_disabled', 'share_disabled', 'video_download_disabled'])
-    if (body[k] !== undefined && typeof body[k] !== 'boolean') invalid(k, k + ' must be true or false.');
+    const spec = body.targeting_spec;
+    if (!obj(spec)) invalid('targeting_spec', 'targeting_spec is required.');
+    // The catalog of a catalog ad group (r25-smartplus-catalog): its shape, and the app targeting type of Sales to an app.
+    assertCatalogAdgroup(body, spec, invalid, {lead, minis: tiktokSmartPlusMinisAdgroup(body), app: tiktokSmartPlusAppAdgroup(body)});
+    // Growth Max (S3-1, Opus review of 48224faf): automatic targeting also lists gender and zipcode_ids for a Mini.
+    const base =
+      mode === 'MANUAL'
+        ? manual
+        : suggest
+          ? suggestions
+          : tiktokSmartPlusMinisAdgroup(body)
+            ? [...automatic, 'gender', 'zipcode_ids']
+            : automatic;
+    // Sales to an app names its app targeting type in the targeting (create-an-upgraded-smart-ad-group: "targeting_spec.app_targeting_type").
+    const allowed = tiktokSmartPlusAppAdgroup(body) && body.catalog_id !== undefined ? [...base, 'app_targeting_type'] : base;
+    const ignored = Object.keys(spec).find(k => !allowed.includes(k));
+    if (ignored)
+      invalid(
+        'targeting_spec/' + ignored,
+        '"' +
+          ignored +
+          '" is not used with ' +
+          (mode === 'MANUAL'
+            ? 'MANUAL targeting'
+            : suggest
+              ? 'AUTOMATIC targeting with audience suggestions'
+              : 'AUTOMATIC targeting without audience suggestions') +
+          '; TikTok would silently ignore it.',
+      );
+    if (spec.spc_audience_age !== undefined && !['OVER_EIGHTEEN', 'OVER_TWENTY_FIVE'].includes(spec.spc_audience_age))
+      invalid(
+        'targeting_spec/spc_audience_age',
+        'spc_audience_age must be OVER_EIGHTEEN or OVER_TWENTY_FIVE (ALL is allowlist-only).',
+      );
+    // Only app promotion ad groups may target 13-17 year olds.
+    validateTiktokTargeting(spec, invalid, {
+      path: 'targeting_spec/',
+      maxAges: ['AGE_18_24', 'AGE_25_34', 'AGE_35_44', 'AGE_45_54', 'AGE_55_100'],
+    });
+  });
+  set.rule('budget', () => {
+    if (
+      body.budget_mode !== undefined &&
+      !['BUDGET_MODE_TOTAL', 'BUDGET_MODE_DYNAMIC_DAILY_BUDGET'].includes(body.budget_mode)
+    )
+      invalid('budget_mode', 'budget_mode must be BUDGET_MODE_TOTAL or BUDGET_MODE_DYNAMIC_DAILY_BUDGET.');
+    if ((body.budget_mode === undefined) !== (body.budget === undefined))
+      invalid('budget', 'budget_mode and budget are set together, for campaigns without campaign budget optimization.');
+    if (body.budget !== undefined && !amount(body.budget))
+      invalid('budget', 'budget must be a positive amount with at most two decimals.');
+  });
+  set.rule('schedule', () => {
+    if (!['SCHEDULE_FROM_NOW', 'SCHEDULE_START_END'].includes(body.schedule_type))
+      invalid('schedule_type', 'schedule_type must be SCHEDULE_FROM_NOW or SCHEDULE_START_END.');
+    if (!time(body.schedule_start_time) || body.schedule_start_time >= '2028-01-01 00:00:00')
+      invalid('schedule_start_time', 'schedule_start_time is YYYY-MM-DD HH:MM:SS in UTC, before 2028-01-01 00:00:00.');
+    if (body.schedule_type === 'SCHEDULE_START_END') {
+      if (
+        !time(body.schedule_end_time) ||
+        body.schedule_end_time > '2038-01-01 00:00:00' ||
+        body.schedule_end_time <= body.schedule_start_time
+      )
+        invalid(
+          'schedule_end_time',
+          'schedule_end_time is YYYY-MM-DD HH:MM:SS in UTC, after the start and no later than 2038-01-01 00:00:00.',
+        );
+    } else if (body.schedule_end_time !== undefined)
+      invalid('schedule_end_time', 'SCHEDULE_FROM_NOW takes no end time.');
+    if (body.budget_mode === 'BUDGET_MODE_TOTAL' && body.schedule_type !== 'SCHEDULE_START_END')
+      invalid('schedule_type', 'A lifetime budget needs SCHEDULE_START_END with an end time.');
+    // The converse: a schedule with an end needs a total budget on the campaign or the ad group (R2.5 M4, S2-1, the lead's review of eb0c133f). TikTok's
+    // update page allows SCHEDULE_START_END only then (DOCS-EVIDENCE row 4, 2026-11-20; the create page's text is unread, LV-19), so the contract fails
+    // closed: an ad group that carries its own dynamic daily budget says so itself, here; one under campaign budget optimization is judged on the
+    // campaign's mode, which the review reads (tiktokSmartPlusAdgroupImpact).
+    if (body.schedule_type === 'SCHEDULE_START_END' && body.budget_mode === 'BUDGET_MODE_DYNAMIC_DAILY_BUDGET')
+      invalid(
+        'schedule_type',
+        'A schedule with an end (SCHEDULE_START_END) needs a total budget (BUDGET_MODE_TOTAL) on the campaign or the ad group.',
+      );
+  });
+  set.rule('dayparting', () => {
+    if (body.dayparting !== undefined && (typeof body.dayparting !== 'string' || !/^[01]{336}$/.test(body.dayparting)))
+      invalid('dayparting', 'dayparting is 336 characters of 0 and 1 (48 half hours for each day, Monday first).');
+  });
+  set.rule('placements', () => {
+    if (
+      body.placement_type !== undefined &&
+      !['PLACEMENT_TYPE_AUTOMATIC', 'PLACEMENT_TYPE_NORMAL'].includes(body.placement_type)
+    )
+      invalid('placement_type', 'placement_type must be PLACEMENT_TYPE_AUTOMATIC or PLACEMENT_TYPE_NORMAL.');
+    const placements = lead
+      ? ['PLACEMENT_TIKTOK', 'PLACEMENT_PANGLE', 'PLACEMENT_GLOBAL_APP_BUNDLE']
+      : ['PLACEMENT_TIKTOK', 'PLACEMENT_PANGLE'];
+    if (body.placement_type === 'PLACEMENT_TYPE_NORMAL') {
+      const p = body.placements;
+      if (!Array.isArray(p) || !p.length || !p.every(v => placements.includes(v)) || new Set(p).size !== p.length)
+        invalid('placements', 'Selected placements are one or more of ' + placements.join(', ') + '.');
+    } else if (body.placements !== undefined)
+      invalid(
+        'placements',
+        'placements apply only with PLACEMENT_TYPE_NORMAL; TikTok overwrites them under automatic placement.',
+      );
+  });
+  set.rule('flags', () => {
+    for (const k of ['comment_disabled', 'share_disabled', 'video_download_disabled'])
+      if (body[k] !== undefined && typeof body[k] !== 'boolean') invalid(k, k + ' must be true or false.');
+  });
+  set.done();
 }
 
 export function tiktokSmartPlusAdgroupReads(

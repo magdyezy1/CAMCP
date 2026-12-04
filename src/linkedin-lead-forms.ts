@@ -6,6 +6,7 @@ import type {Store} from './store.js';
 import type {TransportResult} from './transport.js';
 import type {CompiledRequest, Connection, JsonObject} from './types.js';
 import {defineFamily, readOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * LinkedIn sponsored lead gen forms, per Microsoft Learn "Lead Syncing" and "Lead Syncing Schema" (li-lms-2026-09,
@@ -110,211 +111,262 @@ function unique(seen: Set<unknown>, value: unknown, field: string, message: stri
 /** Validates the create request before review; nothing here reads or contacts LinkedIn. */
 export function assertLinkedInLeadForm(p: CompiledRequest): void {
   if (!formId(p.accountId)) invalid('account_id', 'Select one exact sponsored ad account.');
-  if (
-    Object.keys(p.headers).some(
-      k => !['LinkedIn-Version', 'X-Restli-Protocol-Version', 'X-RestLi-Method'].includes(k),
-    ) ||
-    p.headers['X-Restli-Protocol-Version'] !== '2.0.0' ||
-    !/^20\d{2}(?:0[1-9]|1[0-2])$/.test(p.headers['LinkedIn-Version'] ?? '')
-  )
-    invalid('headers', 'Use a monthly LinkedIn-Version and REST.li 2.0 without transport overrides.');
-  const method = p.headers['X-RestLi-Method'];
-  if (method !== undefined && method.toUpperCase() !== 'CREATE')
-    invalid(
-      'restli_method',
-      'Lead form creation is a single CREATE; batch creation and partial updates are not qualified.',
-    );
-  if (Object.keys(p.query).length) invalid('query', 'Lead form creation takes no query parameters.');
-  const body = p.body;
-  if (!object(body)) invalid('', 'The request body must be a lead form object.');
-  if (Buffer.byteLength(JSON.stringify(body)) > 64 * 1024)
-    invalid('', 'Lead form requests are limited to 64 KiB for review.');
-  only(body, ['owner', 'name', 'creationLocale', 'hiddenFields', 'content', 'state'], '');
-  if (
-    !object(body.owner) ||
-    Object.keys(body.owner).join() !== 'sponsoredAccount' ||
-    body.owner.sponsoredAccount !== accountUrn(p.accountId!)
-  )
-    invalid(
-      'owner',
-      'owner must be {sponsoredAccount} for the selected ad account; organization-owned forms are not qualified.',
-    );
-  if (!text(body.name)) invalid('name', 'name must be nonempty text without control characters.');
-  if (body.state !== 'DRAFT')
-    invalid(
-      'state',
-      'Send state DRAFT, as LinkedIn documents for creation; publishing happens when a reviewed ad uses the form.',
-    );
-  const loc = body.creationLocale;
-  if (!object(loc)) invalid('creationLocale', 'creationLocale is required.');
-  only(loc, ['country', 'language', 'variant'], 'creationLocale/');
-  if (
-    typeof loc.country !== 'string' ||
-    !/^[A-Z]{2}$/.test(loc.country) ||
-    typeof loc.language !== 'string' ||
-    !/^[a-z]{2}$/.test(loc.language) ||
-    (loc.variant !== undefined && (typeof loc.variant !== 'string' || !/^[A-Za-z0-9]{1,8}$/.test(loc.variant)))
-  )
-    invalid(
-      'creationLocale',
-      'creationLocale needs an uppercase ISO-3166 country, a lowercase ISO-639-1 language and an optional alphanumeric variant.',
-    );
-  const locale = loc.language + '_' + loc.country + (loc.variant ? '_' + loc.variant : '');
+  // Every independent rule is judged and the review is refused once with all that are broken (r25-violations-waves-1).
+  const set = violationSet('INVALID_LINKEDIN_LEAD_FORM');
+  set.rule('headers', () => {
+    if (
+      Object.keys(p.headers).some(
+        k => !['LinkedIn-Version', 'X-Restli-Protocol-Version', 'X-RestLi-Method'].includes(k),
+      ) ||
+      p.headers['X-Restli-Protocol-Version'] !== '2.0.0' ||
+      !/^20\d{2}(?:0[1-9]|1[0-2])$/.test(p.headers['LinkedIn-Version'] ?? '')
+    )
+      invalid('headers', 'Use a monthly LinkedIn-Version and REST.li 2.0 without transport overrides.');
+  });
+  set.rule('restli_method', () => {
+    const method = p.headers['X-RestLi-Method'];
+    if (method !== undefined && method.toUpperCase() !== 'CREATE')
+      invalid(
+        'restli_method',
+        'Lead form creation is a single CREATE; batch creation and partial updates are not qualified.',
+      );
+  });
+  set.rule('query', () => {
+    if (Object.keys(p.query).length) invalid('query', 'Lead form creation takes no query parameters.');
+  });
+  if (!object(p.body)) {
+    set.rule('', () => invalid('', 'The request body must be a lead form object.'));
+    return set.done();
+  }
+  const body: JsonObject = p.body;
+  set.rule('', () => {
+    if (Buffer.byteLength(JSON.stringify(body)) > 64 * 1024)
+      invalid('', 'Lead form requests are limited to 64 KiB for review.');
+  });
+  set.rule('', () => only(body, ['owner', 'name', 'creationLocale', 'hiddenFields', 'content', 'state'], ''));
+  set.rule('owner', () => {
+    if (
+      !object(body.owner) ||
+      Object.keys(body.owner).join() !== 'sponsoredAccount' ||
+      body.owner.sponsoredAccount !== accountUrn(p.accountId!)
+    )
+      invalid(
+        'owner',
+        'owner must be {sponsoredAccount} for the selected ad account; organization-owned forms are not qualified.',
+      );
+  });
+  set.rule('name', () => {
+    if (!text(body.name)) invalid('name', 'name must be nonempty text without control characters.');
+  });
+  set.rule('state', () => {
+    if (body.state !== 'DRAFT')
+      invalid(
+        'state',
+        'Send state DRAFT, as LinkedIn documents for creation; publishing happens when a reviewed ad uses the form.',
+      );
+  });
+  // The creation locale is what every localized text is judged against; without a valid one those texts are not judged.
+  const st: {locale?: string} = {};
+  set.rule('creationLocale', () => {
+    const loc = body.creationLocale;
+    if (!object(loc)) invalid('creationLocale', 'creationLocale is required.');
+    only(loc, ['country', 'language', 'variant'], 'creationLocale/');
+    if (
+      typeof loc.country !== 'string' ||
+      !/^[A-Z]{2}$/.test(loc.country) ||
+      typeof loc.language !== 'string' ||
+      !/^[a-z]{2}$/.test(loc.language) ||
+      (loc.variant !== undefined && (typeof loc.variant !== 'string' || !/^[A-Za-z0-9]{1,8}$/.test(loc.variant)))
+    )
+      invalid(
+        'creationLocale',
+        'creationLocale needs an uppercase ISO-3166 country, a lowercase ISO-639-1 language and an optional alphanumeric variant.',
+      );
+    st.locale = loc.language + '_' + loc.country + (loc.variant ? '_' + loc.variant : '');
+  });
+  const L = (v: unknown, path: string, max?: number) => {
+    if (st.locale !== undefined) localized(v, path, st.locale, max);
+  };
   const hidden = body.hiddenFields,
     hiddenNames = new Set<unknown>();
-  if (!Array.isArray(hidden) || hidden.length > 20)
-    invalid('hiddenFields', 'hiddenFields is required: an array of at most 20 fields (it may be empty).');
-  hidden.forEach((h: unknown, i: number) => {
-    if (!object(h)) invalid('hiddenFields/' + i, 'Each hidden field must be an object.');
-    only(h, ['name', 'value'], 'hiddenFields/' + i + '/');
-    if (!text(h.name) || !text(h.value)) invalid('hiddenFields/' + i, 'Hidden fields need a nonempty name and value.');
-    unique(hiddenNames, h.name, 'hiddenFields/' + i + '/name', 'Hidden field names must be unique.');
+  set.rule('hiddenFields', () => {
+    if (!Array.isArray(hidden) || hidden.length > 20)
+      invalid('hiddenFields', 'hiddenFields is required: an array of at most 20 fields (it may be empty).');
   });
-  const c = body.content;
-  if (!object(c)) invalid('content', 'content is required.');
-  only(c, ['headline', 'description', 'questions', 'legalInfo', 'postSubmissionInfo'], 'content/');
-  localized(c.headline, 'content/headline', locale);
-  if (c.description !== undefined) localized(c.description, 'content/description', locale);
-  if (!Array.isArray(c.questions) || !c.questions.length)
-    invalid('content/questions', 'At least one question is required.');
+  if (Array.isArray(hidden))
+    hidden.slice(0, 20).forEach((h: unknown, i: number) => {
+      set.rule('hiddenFields/' + i, () => {
+        if (!object(h)) invalid('hiddenFields/' + i, 'Each hidden field must be an object.');
+        only(h, ['name', 'value'], 'hiddenFields/' + i + '/');
+        if (!text(h.name) || !text(h.value))
+          invalid('hiddenFields/' + i, 'Hidden fields need a nonempty name and value.');
+        unique(hiddenNames, h.name, 'hiddenFields/' + i + '/name', 'Hidden field names must be unique.');
+      });
+    });
+  if (
+    !set.rule('content', () => {
+      if (!object(body.content)) invalid('content', 'content is required.');
+    })
+  )
+    return set.done();
+  const c = body.content as JsonObject;
+  set.rule('content/', () =>
+    only(c, ['headline', 'description', 'questions', 'legalInfo', 'postSubmissionInfo'], 'content/'),
+  );
+  set.rule('content/headline', () => L(c.headline, 'content/headline'));
+  set.rule('content/description', () => {
+    if (c.description !== undefined) L(c.description, 'content/description');
+  });
+  set.rule('content/questions', () => {
+    if (!Array.isArray(c.questions) || !c.questions.length)
+      invalid('content/questions', 'At least one question is required.');
+  });
   const names = new Set<unknown>(),
     fields = new Set<unknown>(),
     questionLabels = new Set<unknown>(),
     optionLabels = new Set<unknown>();
-  c.questions.forEach((q: unknown, i: number) => {
-    const path = 'content/questions/' + i;
-    if (!object(q)) invalid(path, 'Each question must be an object.');
-    only(
-      q,
-      [
-        'name',
-        'question',
-        'textPrompt',
-        'predefinedField',
-        'responseEditable',
-        'responseRequired',
-        'questionDetails',
-        'label',
-      ],
-      path + '/',
-    );
-    if (!text(q.name)) invalid(path + '/name', 'Each question needs a nonempty name.');
-    unique(names, q.name, path + '/name', 'Question names must be unique within the form.');
-    localized(q.question, path + '/question', locale);
-    if (q.textPrompt !== undefined) localized(q.textPrompt, path + '/textPrompt', locale);
-    if (q.predefinedField !== undefined) {
-      if (!predefined.includes(q.predefinedField))
-        invalid(path + '/predefinedField', 'predefinedField must be one of ' + predefined.join(', ') + '.');
-      unique(fields, q.predefinedField, path + '/predefinedField', 'Each predefined field may be requested once.');
-    }
-    for (const k of ['responseEditable', 'responseRequired'])
-      if (q[k] !== undefined && typeof q[k] !== 'boolean') invalid(path + '/' + k, k + ' must be true or false.');
-    if (q.label !== undefined) {
-      if (!text(q.label)) invalid(path + '/label', 'Labels must be nonempty text.');
-      unique(questionLabels, q.label, path + '/label', 'Question labels must be unique within the form.');
-    }
-    const d = q.questionDetails,
-      kind = object(d) ? Object.keys(d) : [];
-    if (kind.length !== 1 || !['textQuestionDetails', 'multipleChoiceQuestionDetails'].includes(kind[0]!))
-      invalid(
-        path + '/questionDetails',
-        'questionDetails must be exactly one of textQuestionDetails and multipleChoiceQuestionDetails.',
-      );
-    const details = (d as JsonObject)[kind[0]!];
-    if (!object(details)) invalid(path + '/questionDetails/' + kind[0], kind[0] + ' must be an object.');
-    if (kind[0] === 'textQuestionDetails') {
-      only(details, ['defaultResponse', 'maxResponseLength'], path + '/questionDetails/textQuestionDetails/');
-      if (details.defaultResponse !== undefined && !text(details.defaultResponse))
-        invalid(
-          path + '/questionDetails/textQuestionDetails/defaultResponse',
-          'defaultResponse must be nonempty text when set.',
+  if (Array.isArray(c.questions))
+    c.questions.forEach((q: unknown, i: number) => {
+      const path = 'content/questions/' + i;
+      set.rule(path, () => {
+        if (!object(q)) invalid(path, 'Each question must be an object.');
+        only(
+          q,
+          [
+            'name',
+            'question',
+            'textPrompt',
+            'predefinedField',
+            'responseEditable',
+            'responseRequired',
+            'questionDetails',
+            'label',
+          ],
+          path + '/',
         );
-      if (
-        details.maxResponseLength !== undefined &&
-        (!Number.isSafeInteger(details.maxResponseLength) ||
-          details.maxResponseLength < 1 ||
-          details.maxResponseLength > 300)
-      )
-        invalid(
-          path + '/questionDetails/textQuestionDetails/maxResponseLength',
-          'maxResponseLength must be 1 to 300 characters.',
-        );
-    } else {
-      const mc = path + '/questionDetails/multipleChoiceQuestionDetails';
-      only(details, ['options', 'defaultSelectedOption'], mc + '/');
-      if (!Array.isArray(details.options) || details.options.length < 2 || details.options.length > 15)
-        invalid(mc + '/options', 'Multiple choice questions need 2 to 15 options.');
-      const ids = new Set<unknown>();
-      details.options.forEach((o: unknown, j: number) => {
-        const op = mc + '/options/' + j;
-        if (!object(o)) invalid(op, 'Each option must be an object.');
-        only(o, ['id', 'text', 'label'], op + '/');
-        if (!int(o.id)) invalid(op + '/id', 'Option ids are required integers.');
-        unique(ids, o.id, op + '/id', 'Option ids must be unique within the question.');
-        localized(o.text, op + '/text', locale);
-        if (o.label !== undefined) {
-          if (!text(o.label)) invalid(op + '/label', 'Labels must be nonempty text.');
-          unique(optionLabels, o.label, op + '/label', 'Option labels must be unique within the form.');
+        if (!text(q.name)) invalid(path + '/name', 'Each question needs a nonempty name.');
+        unique(names, q.name, path + '/name', 'Question names must be unique within the form.');
+        L(q.question, path + '/question');
+        if (q.textPrompt !== undefined) L(q.textPrompt, path + '/textPrompt');
+        if (q.predefinedField !== undefined) {
+          if (!predefined.includes(q.predefinedField))
+            invalid(path + '/predefinedField', 'predefinedField must be one of ' + predefined.join(', ') + '.');
+          unique(fields, q.predefinedField, path + '/predefinedField', 'Each predefined field may be requested once.');
+        }
+        for (const k of ['responseEditable', 'responseRequired'])
+          if (q[k] !== undefined && typeof q[k] !== 'boolean') invalid(path + '/' + k, k + ' must be true or false.');
+        if (q.label !== undefined) {
+          if (!text(q.label)) invalid(path + '/label', 'Labels must be nonempty text.');
+          unique(questionLabels, q.label, path + '/label', 'Question labels must be unique within the form.');
+        }
+        const d = q.questionDetails,
+          kind = object(d) ? Object.keys(d) : [];
+        if (kind.length !== 1 || !['textQuestionDetails', 'multipleChoiceQuestionDetails'].includes(kind[0]!))
+          invalid(
+            path + '/questionDetails',
+            'questionDetails must be exactly one of textQuestionDetails and multipleChoiceQuestionDetails.',
+          );
+        const details = (d as JsonObject)[kind[0]!];
+        if (!object(details)) invalid(path + '/questionDetails/' + kind[0], kind[0] + ' must be an object.');
+        if (kind[0] === 'textQuestionDetails') {
+          only(details, ['defaultResponse', 'maxResponseLength'], path + '/questionDetails/textQuestionDetails/');
+          if (details.defaultResponse !== undefined && !text(details.defaultResponse))
+            invalid(
+              path + '/questionDetails/textQuestionDetails/defaultResponse',
+              'defaultResponse must be nonempty text when set.',
+            );
+          if (
+            details.maxResponseLength !== undefined &&
+            (!Number.isSafeInteger(details.maxResponseLength) ||
+              details.maxResponseLength < 1 ||
+              details.maxResponseLength > 300)
+          )
+            invalid(
+              path + '/questionDetails/textQuestionDetails/maxResponseLength',
+              'maxResponseLength must be 1 to 300 characters.',
+            );
+        } else {
+          const mc = path + '/questionDetails/multipleChoiceQuestionDetails';
+          only(details, ['options', 'defaultSelectedOption'], mc + '/');
+          if (!Array.isArray(details.options) || details.options.length < 2 || details.options.length > 15)
+            invalid(mc + '/options', 'Multiple choice questions need 2 to 15 options.');
+          const ids = new Set<unknown>();
+          details.options.forEach((o: unknown, j: number) => {
+            const op = mc + '/options/' + j;
+            if (!object(o)) invalid(op, 'Each option must be an object.');
+            only(o, ['id', 'text', 'label'], op + '/');
+            if (!int(o.id)) invalid(op + '/id', 'Option ids are required integers.');
+            unique(ids, o.id, op + '/id', 'Option ids must be unique within the question.');
+            L(o.text, op + '/text');
+            if (o.label !== undefined) {
+              if (!text(o.label)) invalid(op + '/label', 'Labels must be nonempty text.');
+              unique(optionLabels, o.label, op + '/label', 'Option labels must be unique within the form.');
+            }
+          });
+          if (details.defaultSelectedOption !== undefined && !ids.has(details.defaultSelectedOption))
+            invalid(mc + '/defaultSelectedOption', 'defaultSelectedOption must be one of the option ids.');
         }
       });
-      if (details.defaultSelectedOption !== undefined && !ids.has(details.defaultSelectedOption))
-        invalid(mc + '/defaultSelectedOption', 'defaultSelectedOption must be one of the option ids.');
+    });
+  set.rule('content/legalInfo', () => {
+    const legal = c.legalInfo;
+    if (!object(legal)) invalid('content/legalInfo', 'legalInfo is required.');
+    only(legal, ['privacyPolicyUrl', 'legalDisclaimer', 'consents'], 'content/legalInfo/');
+    if (legal.privacyPolicyUrl !== undefined && !webUrl(legal.privacyPolicyUrl))
+      invalid(
+        'content/legalInfo/privacyPolicyUrl',
+        'privacyPolicyUrl must be an absolute http(s) URL without credentials.',
+      );
+    if (legal.legalDisclaimer !== undefined) L(legal.legalDisclaimer, 'content/legalInfo/legalDisclaimer', 2000);
+    if (legal.consents !== undefined) {
+      if (!Array.isArray(legal.consents)) invalid('content/legalInfo/consents', 'consents must be an array.');
+      const ids = new Set<unknown>(),
+        labels = new Set<unknown>();
+      legal.consents.forEach((x: unknown, i: number) => {
+        const cp = 'content/legalInfo/consents/' + i;
+        set.rule(cp, () => {
+          if (!object(x)) invalid(cp, 'Each consent must be an object.');
+          only(x, ['id', 'consent', 'checkRequired', 'label'], cp + '/');
+          if (!int(x.id)) invalid(cp + '/id', 'Consent ids are required integers.');
+          unique(ids, x.id, cp + '/id', 'Consent ids must be unique.');
+          L(x.consent, cp + '/consent');
+          if (typeof x.checkRequired !== 'boolean')
+            invalid(cp + '/checkRequired', 'checkRequired is required and must be true or false.');
+          if (x.label !== undefined) {
+            if (!text(x.label)) invalid(cp + '/label', 'Labels must be nonempty text.');
+            unique(labels, x.label, cp + '/label', 'Consent labels must be unique within the form.');
+          }
+        });
+      });
     }
   });
-  const legal = c.legalInfo;
-  if (!object(legal)) invalid('content/legalInfo', 'legalInfo is required.');
-  only(legal, ['privacyPolicyUrl', 'legalDisclaimer', 'consents'], 'content/legalInfo/');
-  if (legal.privacyPolicyUrl !== undefined && !webUrl(legal.privacyPolicyUrl))
-    invalid(
-      'content/legalInfo/privacyPolicyUrl',
-      'privacyPolicyUrl must be an absolute http(s) URL without credentials.',
-    );
-  if (legal.legalDisclaimer !== undefined)
-    localized(legal.legalDisclaimer, 'content/legalInfo/legalDisclaimer', locale, 2000);
-  if (legal.consents !== undefined) {
-    if (!Array.isArray(legal.consents)) invalid('content/legalInfo/consents', 'consents must be an array.');
-    const ids = new Set<unknown>(),
-      labels = new Set<unknown>();
-    legal.consents.forEach((x: unknown, i: number) => {
-      const cp = 'content/legalInfo/consents/' + i;
-      if (!object(x)) invalid(cp, 'Each consent must be an object.');
-      only(x, ['id', 'consent', 'checkRequired', 'label'], cp + '/');
-      if (!int(x.id)) invalid(cp + '/id', 'Consent ids are required integers.');
-      unique(ids, x.id, cp + '/id', 'Consent ids must be unique.');
-      localized(x.consent, cp + '/consent', locale);
-      if (typeof x.checkRequired !== 'boolean')
-        invalid(cp + '/checkRequired', 'checkRequired is required and must be true or false.');
-      if (x.label !== undefined) {
-        if (!text(x.label)) invalid(cp + '/label', 'Labels must be nonempty text.');
-        unique(labels, x.label, cp + '/label', 'Consent labels must be unique within the form.');
-      }
-    });
-  }
   const post = c.postSubmissionInfo;
-  if (post !== undefined) {
-    if (!object(post)) invalid('content/postSubmissionInfo', 'postSubmissionInfo must be an object.');
-    only(post, ['message', 'callToAction'], 'content/postSubmissionInfo/');
-    localized(post.message, 'content/postSubmissionInfo/message', locale);
-    const cta = post.callToAction;
-    if (!object(cta))
-      invalid('content/postSubmissionInfo/callToAction', 'callToAction is required with a post-submission message.');
-    only(cta, ['callToActionLabel', 'callToActionTarget'], 'content/postSubmissionInfo/callToAction/');
-    if (!ctaLabels.includes(cta.callToActionLabel))
-      invalid(
-        'content/postSubmissionInfo/callToAction/callToActionLabel',
-        'callToActionLabel must be one of ' + ctaLabels.join(', ') + '.',
-      );
-    if (
-      cta.callToActionTarget !== undefined &&
-      (!object(cta.callToActionTarget) ||
-        Object.keys(cta.callToActionTarget).join() !== 'landingPageUrl' ||
-        !webUrl(cta.callToActionTarget.landingPageUrl))
-    )
-      invalid(
-        'content/postSubmissionInfo/callToAction/callToActionTarget',
-        'callToActionTarget must be {landingPageUrl} with an absolute http(s) URL.',
-      );
-  }
+  if (post !== undefined)
+    set.rule('content/postSubmissionInfo', () => {
+      if (!object(post)) invalid('content/postSubmissionInfo', 'postSubmissionInfo must be an object.');
+      only(post, ['message', 'callToAction'], 'content/postSubmissionInfo/');
+      L(post.message, 'content/postSubmissionInfo/message');
+      const cta = post.callToAction;
+      if (!object(cta))
+        invalid('content/postSubmissionInfo/callToAction', 'callToAction is required with a post-submission message.');
+      only(cta, ['callToActionLabel', 'callToActionTarget'], 'content/postSubmissionInfo/callToAction/');
+      if (!ctaLabels.includes(cta.callToActionLabel))
+        invalid(
+          'content/postSubmissionInfo/callToAction/callToActionLabel',
+          'callToActionLabel must be one of ' + ctaLabels.join(', ') + '.',
+        );
+      if (
+        cta.callToActionTarget !== undefined &&
+        (!object(cta.callToActionTarget) ||
+          Object.keys(cta.callToActionTarget).join() !== 'landingPageUrl' ||
+          !webUrl(cta.callToActionTarget.landingPageUrl))
+      )
+        invalid(
+          'content/postSubmissionInfo/callToAction/callToActionTarget',
+          'callToActionTarget must be {landingPageUrl} with an absolute http(s) URL.',
+        );
+    });
+  set.done();
 }
 
 function assertScope(c: Connection, write: boolean) {

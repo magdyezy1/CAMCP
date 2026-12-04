@@ -5,6 +5,7 @@ import {tiktokBatch} from './tiktok-batched-reads.js';
 import {MirrorError} from './errors.js';
 import type {CompiledRequest, JsonObject} from './types.js';
 import {defineFamily} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * TikTok manual ad group budget updates, per API for Business v1.3 "Update the budgets of manual ad groups" and
@@ -38,27 +39,45 @@ function request(plan: CompiledRequest): {field: Field; rows: {adgroup_id: strin
 
 /** Validates the request before review; nothing here reads or contacts TikTok. */
 export function assertTiktokBudget(plan: CompiledRequest, body: JsonObject): void {
-  const extra = Object.keys(body).find(k => !['advertiser_id', 'budget', 'scheduled_budget'].includes(k));
-  if (extra) invalid(extra, '"' + extra + '" is outside the qualified budget contract.');
-  if (body.advertiser_id !== undefined && String(body.advertiser_id) !== plan.accountId)
-    invalid('advertiser_id', 'advertiser_id must equal the selected advertiser.');
-  if ((body.budget === undefined) === (body.scheduled_budget === undefined))
-    invalid('budget', 'Send exactly one of budget (lifetime) and scheduled_budget (next-day daily).');
+  // Every independent rule is judged and the update is refused once with all that are broken (r25-violations-waves-1).
+  const set = violationSet('INVALID_TIKTOK_BUDGET');
+  set.rule('body', () => {
+    const extra = Object.keys(body).find(k => !['advertiser_id', 'budget', 'scheduled_budget'].includes(k));
+    if (extra) invalid(extra, '"' + extra + '" is outside the qualified budget contract.');
+  });
+  set.rule('advertiser_id', () => {
+    if (body.advertiser_id !== undefined && String(body.advertiser_id) !== plan.accountId)
+      invalid('advertiser_id', 'advertiser_id must equal the selected advertiser.');
+  });
+  if (
+    !set.rule('budget', () => {
+      if ((body.budget === undefined) === (body.scheduled_budget === undefined))
+        invalid('budget', 'Send exactly one of budget (lifetime) and scheduled_budget (next-day daily).');
+    })
+  )
+    return set.done();
   const field: Field = body.budget !== undefined ? 'budget' : 'scheduled_budget',
     rows = body[field];
-  if (!Array.isArray(rows) || !rows.length || rows.length > 20) invalid(field, field + ' must list 1 to 20 ad groups.');
-  const seen = new Set<string>();
-  rows.forEach((r: unknown, i: number) => {
-    if (!obj(r)) invalid(field + '/' + i, 'Each entry must be an object.');
-    const bad = Object.keys(r).find(k => !['adgroup_id', field].includes(k));
-    if (bad) invalid(field + '/' + i + '/' + bad, '"' + bad + '" is outside the qualified budget contract.');
-    if (!digits(r.adgroup_id)) invalid(field + '/' + i + '/adgroup_id', 'adgroup_id must be a numeric TikTok ID.');
-    if (seen.has(r.adgroup_id)) invalid(field + '/' + i + '/adgroup_id', 'Each ad group may appear once.');
-    seen.add(r.adgroup_id);
-    const v = r[field];
-    if (typeof v !== 'number' || !Number.isFinite(v) || v <= 0 || Math.abs(v * 100 - Math.round(v * 100)) > 1e-9)
-      invalid(field + '/' + i + '/' + field, field + ' must be a positive amount with at most two decimals.');
+  set.rule(field, () => {
+    if (!Array.isArray(rows) || !rows.length || rows.length > 20)
+      invalid(field, field + ' must list 1 to 20 ad groups.');
   });
+  const seen = new Set<string>();
+  if (Array.isArray(rows))
+    rows.slice(0, 20).forEach((r: unknown, i: number) => {
+      set.rule(field + '/' + i, () => {
+        if (!obj(r)) invalid(field + '/' + i, 'Each entry must be an object.');
+        const bad = Object.keys(r).find(k => !['adgroup_id', field].includes(k));
+        if (bad) invalid(field + '/' + i + '/' + bad, '"' + bad + '" is outside the qualified budget contract.');
+        if (!digits(r.adgroup_id)) invalid(field + '/' + i + '/adgroup_id', 'adgroup_id must be a numeric TikTok ID.');
+        if (seen.has(r.adgroup_id)) invalid(field + '/' + i + '/adgroup_id', 'Each ad group may appear once.');
+        seen.add(r.adgroup_id);
+        const v = r[field];
+        if (typeof v !== 'number' || !Number.isFinite(v) || v <= 0 || Math.abs(v * 100 - Math.round(v * 100)) > 1e-9)
+          invalid(field + '/' + i + '/' + field, field + ' must be a positive amount with at most two decimals.');
+      });
+    });
+  set.done();
 }
 
 export const tiktokBudgetAdgroupIds = (plan: CompiledRequest) => request(plan).rows.map(r => r.adgroup_id);
