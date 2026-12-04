@@ -276,15 +276,32 @@ export function googleReconcileFixture({tenant = 'google-reconcile', role = 'ope
     worker,
     claim: key => store.db.prepare('SELECT state FROM idempotency WHERE tenant_id=? AND key=?').get(tenant, key),
     /** Prepares a write and executes it with the response lost; `applied` says whether Google made it. */
-    async lose(action, payload, {applied} = {}) {
+    /**
+     * `older` (r25-name-uniqueness): rows `{table, fields}` of objects that already hold the name the create claims. A prepare that sees one is
+     * refused now (NAME_ALREADY_USED), so they are added after it, and the review's frozen list is set as the prepare would have frozen it; the
+     * search of the names is refused while the write is sent (an unreadable list leaves the check unknown, and Google decides): what these tests
+     * keep is the reconciliation of the lost write beside an older object.
+     */
+    async lose(action, payload, {applied, older = []} = {}) {
       const prepared = await prepare(action, payload);
       if (!prepared.success) throw new Error('prepare failed: ' + JSON.stringify(prepared).slice(0, 800));
+      const id = prepared.data.review_id;
+      if (older.length) {
+        for (const {table, fields} of older) row(table, fields);
+        const stored = store.document(tenant, 'write_review', id);
+        store.putDocument(tenant, 'write_review', id, {
+          ...stored,
+          existing: {ids: older.map(o => o.fields.resource_name), whole: true},
+        });
+        state.refuse = {match: /\.name IN \(/, status: 503};
+      }
       state.applied = applied;
       state.lose = true;
-      const refused = await execute(prepared.data.review_id);
+      const refused = await execute(id);
       state.lose = false;
       state.applied = undefined;
-      return {id: prepared.data.review_id, refused, review: prepared};
+      state.refuse = undefined;
+      return {id, refused, review: prepared};
     },
     close: () => store.close(),
   };

@@ -312,7 +312,8 @@ test('join 4: the duplicate guard runs before the default validate-only, so a bu
   x.mode.lose = true;
   assertRefused(await x.execute(first), 'WRITE_OUTCOME_UNCERTAIN');
   const before = sent(x);
-  assert.deepEqual(before, {reads: 6, validations: 1, writes: 1});
+  // r25-name-uniqueness: one more read, the names checked again at execute.
+  assert.deepEqual(before, {reads: 7, validations: 1, writes: 1});
   const second = await x.prepare(build);
   assertRefused(second, 'DUPLICATE_OF_UNCERTAIN_WRITE', {writes: () => x.mutates.length - 1});
   assert.equal(second.error.details.earlier_match, 'identical');
@@ -458,7 +459,7 @@ test('join 7, G8 with Shopping nodes: J11 under allow_activation false prepares 
 
 // ---- join 9 -------------------------------------------------------------------------------------------------------------------------
 
-test('join 9: J10 with its tree, composed from trees’ builder, is 2 MCP calls and 8 provider requests under the production policy (7 without), and pmax’s own J10 build is 9 (8)', async t => {
+test('join 9: J10 with its tree, composed from trees’ builder, is 2 MCP calls and 9 provider requests under the production policy (8 without), and pmax’s own J10 build is 10 (9)', async t => {
   const x = retail.retailCustomer({policy: production});
   t.after(() => x.store.close());
   const review = await x.prepare(retail.retailPmaxBuild());
@@ -466,8 +467,9 @@ test('join 9: J10 with its tree, composed from trees’ builder, is 2 MCP calls 
   assert.equal((await x.execute(review)).success, true);
   // Prepare: the customer, the existing image assets, the names of the new campaign and asset group (4 reads) and the validate-only
   // request; execute: the customer and the image assets again and the one mutate.
-  assert.deepEqual(sent(x), {reads: 6, validations: 1, writes: 1});
-  assert.equal(x.queries.length + x.validations.length + x.mutates.length, 8);
+  // r25-name-uniqueness: one more read, the names checked again at execute.
+  assert.deepEqual(sent(x), {reads: 7, validations: 1, writes: 1});
+  assert.equal(x.queries.length + x.validations.length + x.mutates.length, 9);
   const before = x.queries.length;
   const verified = await x.call('amcp_campaign', {action: 'verify', review_id: review.data.review_id});
   assert.equal(verified.data.status, 'verified', JSON.stringify(verified.data).slice(0, 1200));
@@ -476,7 +478,7 @@ test('join 9: J10 with its tree, composed from trees’ builder, is 2 MCP calls 
     6,
     'the verification (r25-m5-readbacks): one read for each resource type and one of the whole tree, a third call; it was 20 and one',
   );
-  // pmax's builder (an asset group under an existing campaign, no tree): 7 reads and one mutate, and the validate-only request.
+  // pmax's builder (an asset group under an existing campaign, no tree): 8 reads (one is the names again at execute, r25-name-uniqueness) and one mutate, and the validate-only request.
   const own = pmax.pmaxRetailWorld({policy: production});
   t.after(() => own.close());
   const ownReview = await own.prepareBuild(pmax.j10Build());
@@ -490,7 +492,7 @@ test('join 9: J10 with its tree, composed from trees’ builder, is 2 MCP calls 
       mutates: own.log.mutates.length,
       requests: own.log.requests.length,
     },
-    {reads: 7, validations: 1, mutates: 1, requests: 9},
+    {reads: 8, validations: 1, mutates: 1, requests: 10},
   );
 });
 
