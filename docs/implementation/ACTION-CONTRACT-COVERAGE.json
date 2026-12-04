@@ -88010,7 +88010,8 @@
         "tests/tiktok-smart-plus-push.test.mjs",
         "tests/tiktok-smart-plus-end-cards.test.mjs",
         "tests/tiktok-smart-plus-lead-destinations.test.mjs",
-        "tests/smartplus-app-rest.test.mjs"
+        "tests/smartplus-app-rest.test.mjs",
+        "tests/smartplus-catalog.test.mjs"
       ],
       "live_qualification": "unverified",
       "family": "tiktok_smart_plus_ads",
@@ -88164,7 +88165,8 @@
         "tests/tiktok-smart-plus-reconcile.test.mjs",
         "tests/tiktok-smart-plus-search.test.mjs",
         "tests/tiktok-smart-plus-lead-destinations.test.mjs",
-        "tests/smartplus-app-rest.test.mjs"
+        "tests/smartplus-app-rest.test.mjs",
+        "tests/smartplus-catalog.test.mjs"
       ],
       "live_qualification": "unverified",
       "family": "tiktok_smart_plus_adgroups",
@@ -88277,7 +88279,8 @@
         "tests/tiktok-smart-plus-campaigns.test.mjs",
         "tests/tiktok-smart-plus-reconcile.test.mjs",
         "tests/tiktok-smart-plus-search.test.mjs",
-        "tests/smartplus-app-rest.test.mjs"
+        "tests/smartplus-app-rest.test.mjs",
+        "tests/smartplus-catalog.test.mjs"
       ],
       "live_qualification": "unverified",
       "family": "tiktok_smart_plus_campaigns",
@@ -88478,7 +88481,8 @@
         "tests/tiktok-smart-plus-push.test.mjs",
         "tests/tiktok-smart-plus-end-cards.test.mjs",
         "tests/tiktok-smart-plus-lead-destinations.test.mjs",
-        "tests/smartplus-app-rest.test.mjs"
+        "tests/smartplus-app-rest.test.mjs",
+        "tests/smartplus-catalog.test.mjs"
       ],
       "live_qualification": "unverified",
       "family": "tiktok_smart_plus_ads",
@@ -88697,7 +88701,8 @@
         "tests/tiktok-smart-plus-reconcile.test.mjs",
         "tests/tiktok-smart-plus-search.test.mjs",
         "tests/tiktok-smart-plus-lead-destinations.test.mjs",
-        "tests/smartplus-app-rest.test.mjs"
+        "tests/smartplus-app-rest.test.mjs",
+        "tests/smartplus-catalog.test.mjs"
       ],
       "live_qualification": "unverified",
       "family": "tiktok_smart_plus_adgroups",
@@ -88853,7 +88858,8 @@
         "tests/tiktok-smart-plus-campaigns.test.mjs",
         "tests/tiktok-smart-plus-reconcile.test.mjs",
         "tests/tiktok-smart-plus-search.test.mjs",
-        "tests/smartplus-app-rest.test.mjs"
+        "tests/smartplus-app-rest.test.mjs",
+        "tests/smartplus-catalog.test.mjs"
       ],
       "live_qualification": "unverified",
       "family": "tiktok_smart_plus_campaigns",
