@@ -156,6 +156,8 @@ export interface CompiledRequest {
   origin?: string;
   headers: Record<string, string>;
   readOnly: boolean;
+  /** A read made once, never retried: the read of a claimed name, whose failure leaves the check unknown and the provider decides (r25-name-uniqueness, review S4-4). */
+  singleAttempt?: boolean;
   destructive: boolean;
   requiresConfirmation: boolean;
   accountId?: string;

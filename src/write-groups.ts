@@ -34,6 +34,12 @@ import {reviewWindowSeconds} from './review-window.js';
  * again, and the parts after it are not sent. The group has its own idempotency record, so a completed group replays
  * its receipt and an interrupted one is never re-sent.
  */
+/**
+ * What makes two reasons of a group's parts one: a flag, or an effect (the first part's target is shown for an effect reason). A name reason (a
+ * warning or an unchecked name) names its own holders, so each different sentence is kept (r25-name-uniqueness, review S4-2).
+ */
+export const groupReasonKey = (r: JsonObject): string =>
+  String(r.flag ?? 'effect:' + r.effect + (/^name_/.test(String(r.effect)) ? ':' + String(r.reason) : ''));
 export const groupPartSize = 25;
 export const groupMaxParts = 40;
 /**
@@ -316,8 +322,9 @@ export class WriteGroups {
         parts
           .flatMap(p => (p.execute_requirements?.reasons ?? []) as JsonObject[])
           .filter(r => r.flag !== 'cap_override_confirmed')
-          // An effect reason (WRT-05) names the first part's target; one per effect is kept.
-          .map(r => [r.flag ?? 'effect:' + r.effect, r]),
+          // An effect reason (WRT-05) names the first part's target; one per effect is kept. A name reason names its own holders (r25-name-uniqueness,
+          // review S4-2), so each different sentence is kept.
+          .map(r => [groupReasonKey(r), r]),
       ).values(),
       ...(cap
         ? [
@@ -446,6 +453,8 @@ export class WriteGroups {
           spend_policy: p.spend_policy,
           // The part's own warning (r25-mf-groups, audit finding 1): each part is a review that holds it, and the person is shown it here.
           ...(p.duplicate_warning ? {duplicate_warning: p.duplicate_warning} : {}),
+          // The part's own name check (r25-name-uniqueness, review S4-2): free, unknown or a warning naming its holders.
+          ...(p.name_check ? {name_check: p.name_check} : {}),
         })),
       ...(build ? {build} : {}),
       ...(warned.length ? {duplicate_warning: repeatedGroupWarning(warned)} : {}),

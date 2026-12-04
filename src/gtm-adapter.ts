@@ -1,6 +1,7 @@
 import type {ProviderHooks} from './provider-adapter.js';
 import type {CompiledRequest, DeclaredOperation, JsonObject} from './types.js';
 import {flatResourceTelemetry} from './review-flat-telemetry.js';
+import {gtmNameLookup} from './gtm-name-lookup.js';
 import type {TransportResult} from './transport.js';
 import {assertMeasurementWrite, validateMeasurementState} from './measurement-writes.js';
 import {gtmSafeConfiguration} from './gtm-workflow-writes.js';
@@ -103,6 +104,9 @@ export const gtmHooks: ProviderHooks = Object.freeze({
   // permission a write needs, and the workspace fingerprint a route takes from the state read.
   writes: Object.freeze({
     writePermission: assertMeasurementScopes,
+    // A tag, trigger or variable name another of the workspace holds is a warning in the review, never a refusal (r25-name-uniqueness, lead
+    // 2026-12-04; src/gtm-name-lookup.ts, switch gtmNameRefuses).
+    nameLookup: gtmNameLookup,
     concurrency: gtmConcurrency,
     impact: gtmRestateImpact,
     // A container version's publish takes effect for everyone at once (src/write-effects.ts).

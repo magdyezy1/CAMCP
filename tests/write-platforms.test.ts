@@ -57,7 +57,8 @@ const cases: {
     label: 'create',
     args: {
       action: 'tiktok_campaign_create',
-      payload: {campaign_name: 'Draft', objective_type: 'TRAFFIC', operation_status: 'DISABLE'},
+      // r25-name-uniqueness: the fixture's list holds a campaign named Draft, so a create of that name would now be refused (NAME_ALREADY_USED).
+      payload: {campaign_name: 'Fresh draft', objective_type: 'TRAFFIC', operation_status: 'DISABLE'},
     },
     response: {code: 0, data: {campaign_id: '111'}},
   },
@@ -116,7 +117,8 @@ const cases: {
     label: 'create',
     args: {
       action: google,
-      payload: {operations: [{create: {name: 'Draft', status: 'PAUSED', advertising_channel_type: 'SEARCH'}}]},
+      // r25-name-uniqueness: as the TikTok create above, the fixture's search holds a campaign named Draft.
+      payload: {operations: [{create: {name: 'Fresh draft', status: 'PAUSED', advertising_channel_type: 'SEARCH'}}]},
     },
     response: {results: [{resourceName: 'customers/123/campaigns/111'}]},
   },
