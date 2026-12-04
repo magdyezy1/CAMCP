@@ -1,5 +1,5 @@
 import {MirrorError} from './errors.js';
-import {text, choice, rowsAt, field} from './bulk-edit-kit.js';
+import {text, choice, rowsAt, field, withAccountKeys} from './bulk-edit-kit.js';
 import {microsoftAdTypes} from './microsoft-portfolio.js';
 import type {BulkField, BulkLevel, BulkTable} from './bulk-edits.js';
 import type {JsonObject} from './types.js';
@@ -171,9 +171,12 @@ const microsoftBelow = (label: string, kind: Kind): BulkLevel => {
   };
   return level;
 };
-export const microsoftBulk: BulkTable = Object.freeze({
-  campaign: microsoftCampaigns,
-  ad_group: microsoftBelow('ad group', 'AdGroups'),
-  ad: microsoftBelow('ad', 'Ads'),
-  keyword: microsoftBelow('keyword', 'Keywords'),
-});
+export const microsoftBulk: BulkTable = withAccountKeys(
+  Object.freeze({
+    campaign: microsoftCampaigns,
+    ad_group: microsoftBelow('ad group', 'AdGroups'),
+    ad: microsoftBelow('ad', 'Ads'),
+    keyword: microsoftBelow('keyword', 'Keywords'),
+  }),
+  ['AccountId', 'CustomerAccountId'],
+);

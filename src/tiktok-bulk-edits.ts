@@ -1,5 +1,5 @@
 import {MirrorError} from './errors.js';
-import {obj, refuse, text, choice} from './bulk-edit-kit.js';
+import {obj, refuse, text, choice, withAccountKeys} from './bulk-edit-kit.js';
 import type {BulkField, BulkLevel, BulkTable} from './bulk-edits.js';
 import type {JsonObject} from './types.js';
 
@@ -148,7 +148,7 @@ const tiktokSmartAd: BulkLevel = {
     };
   },
 };
-export const tiktokBulk: BulkTable = Object.freeze({
+export const tiktokBulk: BulkTable = withAccountKeys(Object.freeze({
   campaign: tiktokStatusLevel('campaign', 'tiktok_campaign', 'campaign_ids', 'campaign_id', 'campaign_ids'),
   adgroup: tiktokStatusLevel('ad group', 'tiktok_adgroup', 'adgroup_ids', 'adgroup_id', 'adgroup_ids'),
   ad: tiktokStatusLevel('ad', 'tiktok_ad', 'ad_ids', 'ad_id', 'ad_ids', {wire: 'ad_name', edit: classicAdRename}),
@@ -167,4 +167,4 @@ export const tiktokBulk: BulkTable = Object.freeze({
     'adgroup_ids',
   ),
   smart_plus_ad: tiktokSmartAd,
-});
+}), ['advertiser_id']);

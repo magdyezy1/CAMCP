@@ -5,6 +5,7 @@ import type {BuiltGroup} from './write-groups.js';
 import type {JsonObject} from './types.js';
 import {groupMaxParts} from './write-groups.js';
 import {stable} from './security.js';
+import {accountKeysOf, knownAccountKeys} from './bulk-edit-kit.js';
 
 /**
  * "Set field F to value V on these entities" (r25-bulk-edits; friction 2 of impl\r25-snap-frictions-INVENTORY.md and section B of
@@ -112,21 +113,27 @@ export function isBulkSet(input: JsonObject): boolean {
 export const bulkPer = (level: BulkLevel, field?: string) => (field && level.perField?.[field]) || level.per;
 export const bulkMaxIds = (level: BulkLevel, field?: string) => bulkPer(level, field) * groupMaxParts;
 
-/**
- * The keys a provider's own calls name the account by. `bulk_set` takes any of them as an alias of `account_id` (owner 2026-12-04: a caller who writes
- * `advertiser_id` for TikTok or `customer_id` for Google is not refused); two that name different accounts are a conflict.
- */
-const accountAliases = ['advertiser_id', 'customer_id', 'ad_account_id'];
-
+// The own-gateway account keys (src/bulk-edit-kit.ts `withAccountKeys`) are aliases of account_id; another provider's key is refused by name, and two
+// keys that name different accounts are a conflict (parent_conflict).
 /** The call, checked before anything is read. */
 export function parseBulkSet(input: JsonObject, table: BulkTable): BulkCall {
-  const args = input.arguments as JsonObject;
+  const args = input.arguments as JsonObject,
+    accountAliases = accountKeysOf.get(table) ?? [];
   for (const key of Object.keys(input))
     if (!['action', 'gateway', 'arguments', 'connection_id', 'provider_check', 'evidence'].includes(key))
       bad('bulk_set takes action, gateway, arguments, connection_id, provider_check and evidence.', key);
   for (const key of Object.keys(args))
     if (!['action', 'account_id', 'connection_id', 'payload', ...accountAliases].includes(key))
-      bad('bulk_set takes action, account_id, connection_id and payload in arguments.', 'arguments.' + key);
+      bad(
+        knownAccountKeys.has(key)
+          ? 'arguments.' +
+              key +
+              ' is another provider’s account key, not this gateway’s. Name the account as account_id' +
+              (accountAliases.length ? ' or ' + accountAliases.join(', ') : '') +
+              '.'
+          : 'bulk_set takes action, account_id, connection_id and payload in arguments.',
+        'arguments.' + key,
+      );
   // The account: `account_id`, or the provider's own key as its alias; two that differ refuse (parent_conflict).
   let accountKey = args.account_id;
   for (const key of accountAliases) {
@@ -234,8 +241,7 @@ export function parseBulkSet(input: JsonObject, table: BulkTable): BulkCall {
   if (typeof account !== 'string' && typeof account !== 'number')
     bad('account_id names the account the entities belong to.', 'arguments.account_id');
   const canonical = structuredClone(args);
-  for (const key of accountAliases) delete canonical[key];
-  canonical.account_id = account;
+  for (const key of accountAliases) delete canonical[key];  canonical.account_id = account;
   const connectionId = input.connection_id ?? args.connection_id;
   if (
     input.connection_id !== undefined &&

@@ -1,9 +1,9 @@
-import {text, choice, single, field} from './bulk-edit-kit.js';
+import {text, choice, single, field, withAccountKeys} from './bulk-edit-kit.js';
 import type {BulkTable} from './bulk-edits.js';
 
 // ---- LinkedIn: a REST.li PARTIAL_UPDATE of one campaign.
 const linkedinCampaignPath = 'linkedin_rest_ad_accounts_ad_account_id_ad_campaigns_campaign_id';
-export const linkedinBulk: BulkTable = Object.freeze({
+export const linkedinBulk: BulkTable = withAccountKeys(Object.freeze({
   campaign: {
     label: 'campaign',
     per: 1,
@@ -52,4 +52,4 @@ export const linkedinBulk: BulkTable = Object.freeze({
       payload: {patch: {$set: {[f]: value}}},
     }),
   },
-});
+}), ['ad_account_id', 'account', 'sponsoredAccount']);

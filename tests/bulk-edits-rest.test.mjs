@@ -123,9 +123,10 @@ test('advertiser_id and customer_id stand for account_id; the same account named
     () => parse('tiktok_native_action', {advertiser_id: '9', account_id: '8'}, {...p, value: 'DISABLE'}),
     e => e.code === 'INVALID_ARGUMENT' && e.details.code === 'parent_conflict' && e.details.field === 'arguments.advertiser_id',
   );
+  // Another provider's key is refused by name, never taken as the account.
   assert.throws(
-    () => parse('tiktok_native_action', {advertiser_id: '9', customer_id: '8'}, {...p, value: 'DISABLE'}),
-    e => e.details.code === 'parent_conflict',
+    () => parse('tiktok_native_action', {advertiser_id: '9', customer_id: '9'}, {...p, value: 'DISABLE'}),
+    e => e.details.field === 'arguments.customer_id' && /another provider/.test(e.message),
   );
   // A key that is no account key is still refused.
   assert.throws(
@@ -133,6 +134,37 @@ test('advertiser_id and customer_id stand for account_id; the same account named
     e => e.details.field === 'arguments.advertizer_id',
   );
 });
+
+/** The key each gateway's own calls name the account by, with the level and status value its table takes (one test per key below). */
+const ownKeys = {
+  meta_native_action: [['ad_account_id'], 'campaign', 'PAUSED'],
+  tiktok_native_action: [['advertiser_id'], 'campaign', 'DISABLE'],
+  snapchat_native_action: [['ad_account_id'], 'campaign', 'PAUSED'],
+  google_ads_native_action: [['customer_id', 'customerId'], 'campaign', 'PAUSED'],
+  microsoft_ads_native_action: [['AccountId', 'CustomerAccountId'], 'campaign', 'Paused'],
+  dv360_native_action: [['advertiserId', 'advertiser_id'], 'campaign', 'PAUSED'],
+  apple_ads_native_action: [['ad_account_id', 'adAccountId', 'org_id', 'orgId'], 'campaign', 'PAUSED'],
+  linkedin_native_action: [['ad_account_id', 'account', 'sponsoredAccount'], 'campaign', 'PAUSED'],
+  reddit_native_action: [['ad_account_id'], 'campaign', 'PAUSED'],
+};
+for (const [gateway, [keys, level, value]] of Object.entries(ownKeys))
+  for (const key of keys)
+    test('bulk_set takes ' + key + ' for ' + gateway + ' as the account, refuses a different account beside account_id, and no other key stands for it', () => {
+      const payload = {level, ids: ['1'], field: 'status', value};
+      assert.equal(parse(gateway, {[key]: '55'}, payload).account, '55');
+      assert.throws(
+        () => parse(gateway, {[key]: '55', account_id: '56'}, payload),
+        e => e.details.code === 'parent_conflict' && e.details.field === 'arguments.' + key,
+      );
+      // A key that belongs to another gateway (and no key of this one) is refused by name.
+      const foreign = Object.values(ownKeys)
+        .flatMap(([k]) => k)
+        .find(k => !keys.includes(k) && !ownKeys[gateway][0].includes(k));
+      assert.throws(
+        () => parse(gateway, {[foreign]: '55'}, payload),
+        e => e.details.field === 'arguments.' + foreign && /another provider/.test(e.message),
+      );
+    });
 
 test('a bulk set that names only advertiser_id prepares and executes through the service, and a conflicting pair is refused before any read', async () => {
   const f = fixture();
