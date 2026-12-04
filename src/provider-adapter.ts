@@ -2175,7 +2175,13 @@ export interface WriteReviewHooks {
    * declaration. A holder found refuses the prepare (NAME_ALREADY_USED) and, at execute, the review (STATE_CHANGED); a list that was capped or
    * failed leaves the check unknown, and the provider decides.
    */
-  nameLookup?(plan: CompiledRequest, read: StateReadBuilder, prefetched?: TransportResult[]): NameLookup | undefined;
+  nameLookup?(
+    plan: CompiledRequest,
+    read: StateReadBuilder,
+    prefetched?: TransportResult[],
+    // The review's own state, at prepare (Tag Manager's complete workspace snapshot answers its check without a second read; review S3-2).
+    state?: readonly unknown[],
+  ): NameLookup | undefined;
 }
 /** An existing object that holds a name a write claims, as the review names it. */
 export interface NameHolder {

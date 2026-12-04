@@ -1050,15 +1050,18 @@ function reviewRemedy(e: MirrorError): ErrorRemedy | undefined {
             : e.code === 'REVIEW_CHANGED' && e.details?.reason === 'approval_rules_changed'
               ? // r25-askmode-parity (lead review S2-1): never "resubmit this review"; the new review lists what it needs.
                 'Nothing was sent. What this review needs changed after it was prepared (details.flag). Prepare the same request again (details.next_call when present), show the user the new execute_requirements, and execute only the new review. Do not send this review again.'
-              : refusedByStateCheck(e)
-                ? // R25 M1 (L5-04, T2; owner 2026-11-15): the state really changed since prepare, what to check, and that no
-                  // flag skips this check (provider_check never did: it asks the provider to validate, not AMCP to compare).
-                  'Nothing was sent. The provider’s configuration changed after this review was prepared. Compare details.material (the changed fields that matter) with what the user approved, prepare the same request again (details.next_call when present), show the user the new before_state and execute only the new review. No flag skips this check. If the same paths change on every prepare (details.recurring_paths), a field that changes by itself is probably being compared: report those paths.'
-                : refusedAfterClaim(e)
-                  ? // Lead review S2-2: the same check after a claim (a media resume). Something may have been sent, so
-                    // "nothing was sent" is never said, and the request is never sent again on the strength of this refusal.
-                    'The provider’s configuration changed after this review was prepared, and this request was already submitted, so part of it may have been sent. Check its status or receipt first (details.next_call when present), compare details.material (the changed fields that matter) with what the user approved, and never send it again blindly: do not prepare the same request again until that check shows nothing was applied. No flag skips this check.'
-                  : 'Inspect state hashes and changed fields. Preserve previous outcomes and prepare a fresh review only for an unsubmitted or explicitly corrective request.',
+              : e.code === 'STATE_CHANGED' && e.details?.reason === 'name_taken' && e.details?.submission === 'not_sent'
+                ? // r25-name-uniqueness (review S3-3): the state check did not move; another object took the name this review claims.
+                  'Nothing was sent. Another object took the name this review claims after it was prepared (details.existing names it with its ID and status). Choose another name (details.suggested_name is a start, not yet checked) and prepare the request again (details.next_call when present). No flag skips this check.'
+                : refusedByStateCheck(e)
+                  ? // R25 M1 (L5-04, T2; owner 2026-11-15): the state really changed since prepare, what to check, and that no
+                    // flag skips this check (provider_check never did: it asks the provider to validate, not AMCP to compare).
+                    'Nothing was sent. The provider’s configuration changed after this review was prepared. Compare details.material (the changed fields that matter) with what the user approved, prepare the same request again (details.next_call when present), show the user the new before_state and execute only the new review. No flag skips this check. If the same paths change on every prepare (details.recurring_paths), a field that changes by itself is probably being compared: report those paths.'
+                  : refusedAfterClaim(e)
+                    ? // Lead review S2-2: the same check after a claim (a media resume). Something may have been sent, so
+                      // "nothing was sent" is never said, and the request is never sent again on the strength of this refusal.
+                      'The provider’s configuration changed after this review was prepared, and this request was already submitted, so part of it may have been sent. Check its status or receipt first (details.next_call when present), compare details.material (the changed fields that matter) with what the user approved, and never send it again blindly: do not prepare the same request again until that check shows nothing was applied. No flag skips this check.'
+                    : 'Inspect state hashes and changed fields. Preserve previous outcomes and prepare a fresh review only for an unsubmitted or explicitly corrective request.',
       mutation_retry_safe: false,
     };
   // A provider refusal proven to have applied nothing (CMP-04): the old key is retired, so only a corrected new review helps.

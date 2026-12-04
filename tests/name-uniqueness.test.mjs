@@ -5,7 +5,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {MirrorError} from '../dist/src/errors.js';
-import {readNames, suggestName, nameCheckOf, nameRefusal, refusingHolders} from '../dist/src/name-uniqueness.js';
+import {
+  readNames,
+  suggestName,
+  nameCheckOf,
+  nameRefusal,
+  nameUnknownReason,
+  refusingHolders,
+} from '../dist/src/name-uniqueness.js';
+import {googleBudgetFixture, budgetAction, gateway as budgetGateway} from './fixtures/google-budget-writes.mjs';
 import {googleNameLookup} from '../dist/src/google-name-lookup.js';
 import {microsoftNameLookup} from '../dist/src/microsoft-name-lookup.js';
 import {gtmNameLookup, gtmNameRefuses} from '../dist/src/gtm-name-lookup.js';
@@ -471,6 +479,11 @@ test('TikTok: a name taken after the prepare is STATE_CHANGED at execute, nothin
     assert.equal(refused.error.details.submission, 'not_sent');
     assert.deepEqual(refused.error.details.existing, [{kind: 'campaign', id: '777', status: 'DISABLE'}]);
     assert.equal(refused.error.details.suggested_name, 'Synthetic campaign (2)');
+    // The remedy names the new holder and a name to try, not the generic state hashes (review S3-3), and the next call is given.
+    assert.equal(refused.error.details.reason, 'name_taken');
+    assert.match(refused.error.remedy.action, /took the name this review claims/);
+    assert.match(refused.error.remedy.action, /suggested_name/);
+    assert.ok(refused.error.details.next_call, 'the call that prepares it again');
     assert.equal(f.claimState(review), undefined);
   } finally {
     f.close();
@@ -652,6 +665,169 @@ test('TikTok: a rename to a held name is a warning in the review, never a refusa
     assert.ok(review.execute_requirements.reasons.some(r => r.effect === 'name_may_clash'));
     assert.equal((await f.execute(review)).success, true);
     assert.equal(f.sent.length, 1);
+  } finally {
+    f.close();
+  }
+});
+
+// ---- review round 2 (S4-1, S3-2, S4-2, S4-3, S4-4)
+test('a match that differs only by whitespace is a warning, never a refusal: neither TikTok nor Microsoft documents trimming (review S4-1)', () => {
+  const tiktok = (claim, rowName) => {
+    const lookup = tiktokNameLookup(
+      {
+        gateway: 'tiktok_native_action',
+        method: 'POST',
+        path: '/v1.3/campaign/create/',
+        accountId: '9000000000000000001',
+        body: {campaign_name: claim},
+      },
+      read,
+    );
+    return lookup.held([{data: {data: {list: [campaignRowOf('5', rowName)], page_info: {page: 1, total_page: 1}}}}]);
+  };
+  const reading = found => ({holders: found.holders});
+  assert.deepEqual(
+    refusingHolders(reading(tiktok('Spring', 'Spring'))).map(h => h.id),
+    ['5'],
+  );
+  assert.deepEqual(
+    refusingHolders(reading(tiktok('Spring ', 'Spring '))).map(h => h.id),
+    ['5'],
+  );
+  for (const [claim, rowName] of [
+    ['Spring ', 'Spring'],
+    ['Spring', ' Spring'],
+    ['Spring', 'Spring '],
+  ]) {
+    const found = tiktok(claim, rowName);
+    assert.equal(found.holders.length, 1, JSON.stringify([claim, rowName]));
+    assert.deepEqual(refusingHolders(reading(found)), [], JSON.stringify([claim, rowName]));
+  }
+  const microsoft = (claim, rowName) =>
+    microsoftNameLookup(microsoftPlan('AddCampaigns', {Campaigns: [{Name: claim, Status: 'Paused'}]})).held([
+      campaigns({Id: '1', Name: rowName, Status: 'Paused'}),
+    ]);
+  assert.deepEqual(
+    refusingHolders(reading(microsoft('Brand', 'BRAND'))).map(h => h.id),
+    ['1'],
+    'case is cited',
+  );
+  assert.deepEqual(refusingHolders(reading(microsoft('Brand ', 'Brand'))), []);
+  assert.equal(microsoft('Brand ', 'Brand').holders.length, 1);
+});
+
+test('Tag Manager: the review’s own workspace snapshot answers the check with no read; a rename to the name an entity already holds claims nothing (review S3-2)', async () => {
+  const snapshot = {
+    amcpWorkspaceSnapshot: 1,
+    path: w,
+    entities: {
+      tag: {1: {tagId: '1', name: 'Pixel'}},
+      trigger: {},
+      variable: {3: {variableId: '3', name: 'Var'}},
+    },
+  };
+  const lookup = gtmNameLookup(
+    gtmPlan('/tagmanager/v2/' + w + '/bulk_update', 'POST', {
+      changes: [{tag: {tagId: 'new_1', name: 'Pixel'}, changeStatus: 'added'}],
+    }),
+    undefined,
+    undefined,
+    [snapshot],
+  );
+  assert.deepEqual(lookup.reads, []);
+  const reading = await readNames(lookup, async () => assert.fail('the snapshot was read again'));
+  assert.deepEqual(
+    reading.holders.map(h => [h.kind, h.id]),
+    [['tag', '1']],
+  );
+  assert.equal(reading.incomplete, undefined);
+  // Without the snapshot the lists are read, as before.
+  assert.equal(
+    gtmNameLookup(
+      gtmPlan('/tagmanager/v2/' + w + '/bulk_update', 'POST', {
+        changes: [{tag: {tagId: 'new_1', name: 'Pixel'}, changeStatus: 'added'}],
+      }),
+    ).reads.length,
+    1,
+  );
+  const put = gtmPlan('/tagmanager/v2/' + w + '/variables/3', 'PUT', {name: 'Var'});
+  assert.equal(gtmNameLookup(put, undefined, undefined, [{variableId: '3', name: 'Var'}]), undefined);
+  assert.equal(gtmNameLookup(put, undefined, undefined, [{variableId: '3', name: 'Old'}]).reads.length, 1);
+});
+
+test('an unknown check of an advisory lookup says nothing of the provider refusing; one of a documented rule does (review S4-3)', async () => {
+  const unknown = {reads: [{}], held: () => ({holders: [], whole: false})};
+  const advisory = nameCheckOf(await readNames({...unknown, advisory: true}, async () => ({data: {}}))),
+    refusing = nameCheckOf(await readNames(unknown, async () => ({data: {}})));
+  assert.equal(advisory.status, 'unknown');
+  assert.equal(advisory.advisory, true);
+  assert.doesNotMatch(nameUnknownReason(advisory), /refuses/);
+  assert.match(nameUnknownReason(refusing), /refuses the write/);
+});
+
+test('a name read is made once: a read the provider fails is not retried, and the review is prepared with the check unknown (review S4-4)', async () => {
+  let calls = 0;
+  const f = standardCreates(world(), {
+    tenant: 'name-once',
+    get: (path, url) => {
+      if (
+        path !== '/v1.3/campaign/get/' ||
+        JSON.parse(url.searchParams.get('filtering') ?? '{}').campaign_name === undefined
+      )
+        return undefined;
+      calls++;
+      return new Response('unavailable', {status: 503});
+    },
+  });
+  try {
+    const review = (await f.prepare('campaign')).data;
+    assert.equal(review.name_check.status, 'unknown');
+    assert.match(review.name_check.reason, /^read_failed:/);
+    assert.equal(calls, 1, 'a read-only request is otherwise tried three times');
+  } finally {
+    f.close();
+  }
+});
+
+test('the parts of a group show their own name check, and name reasons of different holders are not merged (review S4-2)', async () => {
+  const {groupReasonKey} = await import('../dist/src/write-groups.js');
+  const clash = reason => ({effect: 'name_may_clash', reason});
+  assert.notEqual(groupReasonKey(clash('holder 1')), groupReasonKey(clash('holder 2')));
+  assert.equal(groupReasonKey(clash('holder 1')), groupReasonKey(clash('holder 1')));
+  // Any other effect reason is still one per effect.
+  assert.equal(
+    groupReasonKey({effect: 'stops_delivery', reason: 'a'}),
+    groupReasonKey({effect: 'stops_delivery', reason: 'b'}),
+  );
+  assert.equal(groupReasonKey({flag: 'spend_change_confirmed', reason: 'a'}), 'spend_change_confirmed');
+  // A group of 30 shared budgets is two parts; each part's answer carries its own name_check, and so do the plan's views of it.
+  const f = googleBudgetFixture();
+  try {
+    const group = await f.write({
+      action: 'prepare',
+      gateway: budgetGateway,
+      connection_id: 'g',
+      arguments: {
+        action: budgetAction,
+        account_id: '123',
+        payload: {
+          operations: Array.from({length: 30}, (_, i) => ({
+            create: {name: 'Group budget ' + i, amountMicros: '5000000', deliveryMethod: 'STANDARD'},
+          })),
+        },
+      },
+    });
+    assert.equal(group.data.group, true, JSON.stringify(group).slice(0, 300));
+    assert.deepEqual(
+      group.data.parts.map(p => p.name_check?.status),
+      ['free', 'free'],
+    );
+    const {reviewView} = await import('../dist/src/campaign-view.js');
+    const view = reviewView({...group.data, parts: group.data.parts}, 'run', 'step');
+    assert.deepEqual(
+      view.parts.map(p => p.name_check?.status),
+      ['free', 'free'],
+    );
   } finally {
     f.close();
   }

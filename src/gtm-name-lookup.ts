@@ -2,6 +2,7 @@ import type {CompiledRequest} from './types.js';
 import type {NameHolder, NameLookup} from './provider-adapter.js';
 import {readOf} from './family-kit.js';
 import {object} from './write-common.js';
+import type {TransportResult} from './transport.js';
 
 /**
  * Tag Manager tag, trigger and variable names (r25-name-uniqueness, lead 2026-12-04). The Tag Manager API pages say nothing on unique names (read
@@ -53,13 +54,35 @@ function claimsOf(plan: CompiledRequest): {w: string; claims: Claim[]} | undefin
   return {w: at[1]!, claims: name ? [{kind: kindOfCollection(at[2]!), name, self: at[3]}] : []};
 }
 
-export function gtmNameLookup(plan: CompiledRequest): NameLookup | undefined {
-  const found = claimsOf(plan);
-  if (!found?.claims.length) return undefined;
-  const {w, claims} = found,
+export function gtmNameLookup(
+  plan: CompiledRequest,
+  _read?: unknown,
+  _prefetched?: unknown,
+  state?: readonly unknown[],
+): NameLookup | undefined {
+  const found = claimsOf(plan),
+    rows = (state ?? []).map(object);
+  // An update that leaves the name as the entity holds it claims nothing (the review's own read of the entity shows it).
+  const claims = found?.claims.filter(
+    c => !(c.self !== undefined && rows.some(r => String(r[kinds[c.kind].id]) === c.self && r.name === c.name)),
+  );
+  if (!found || !claims?.length) return undefined;
+  const w = found.w,
     wanted = [...new Set(claims.map(c => c.kind))],
     // The kind each response answers, in the order read.
     order: Kind[] = [];
+  // The complete workspace snapshot the review already read (src/gtm-workspace-writes.ts) lists every tag, trigger and variable: no second read (review S3-2).
+  const snapshot = rows.find(
+    r => r.amcpWorkspaceSnapshot === 1 && r.path === w && Object.keys(object(r.entities)).length,
+  );
+  const answered = snapshot
+    ? (wanted.map(kind => ({
+        status: 200,
+        headers: {},
+        data: {[kinds[kind].list]: Object.values(object(object(snapshot.entities)[kind]))},
+      })) as TransportResult[])
+    : undefined;
+  if (answered) order.push(...wanted);
   const list = (kind: Kind, pageToken?: string) => {
     order.push(kind);
     return readOf(
@@ -73,11 +96,12 @@ export function gtmNameLookup(plan: CompiledRequest): NameLookup | undefined {
       {gtmState: undefined, gtmWorkspaceState: undefined},
     );
   };
-  const reads = wanted.map(kind => list(kind));
-  let consumed = 0;
+  const reads = answered ? [] : wanted.map(kind => list(kind));
+  let consumed = answered?.length ?? 0;
   return {
     ...(gtmNameRefuses ? {} : {advisory: true}),
     reads,
+    ...(answered ? {answered} : {}),
     more(responses) {
       const next: CompiledRequest[] = [];
       for (; consumed < responses.length; consumed++) {

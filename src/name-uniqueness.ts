@@ -24,6 +24,8 @@ export interface NameCheck {
   reason?: string;
   /** For a warning: the objects that hold the name, which the provider's documentation does not say it refuses. */
   existing?: JsonObject[];
+  /** For an unknown check of an advisory lookup: the provider's documentation does not say it refuses a duplicate. */
+  advisory?: boolean;
 }
 /** What the reads came to: the holders found, and a reason the answer is not whole. */
 export interface NameReading {
@@ -88,13 +90,23 @@ export function nameCheckOf(reading: NameReading, now = Date.now()): NameCheck {
     return {status: 'warning', checked_at: now, existing: reading.holders.slice(0, 5).map(holderView)};
   return reading.incomplete === undefined
     ? {status: 'free', checked_at: now}
-    : {status: 'unknown', checked_at: now, reason: reading.incomplete};
+    : {
+        status: 'unknown',
+        checked_at: now,
+        reason: reading.incomplete,
+        ...(reading.advisory ? {advisory: true} : {}),
+      };
 }
-/** The sentence of an unknown check, for the review's reasons: the provider decides. */
+/**
+ * The sentence of an unknown check, for the review's reasons: the provider decides. Where the provider's documentation says it refuses a duplicate
+ * the sentence says so; for an advisory lookup (one whose documentation is silent) it does not (review S4-3).
+ */
 export const nameUnknownReason = (check: NameCheck) =>
   'The claimed name could not be checked against what already exists (' +
   check.reason +
-  '), so the provider decides: if the name is already taken it refuses the write, which is then reported as it is. Nothing was refused on this.';
+  (check.advisory
+    ? '), so the provider decides. Nothing was refused on this.'
+    : '), so the provider decides: if the name is already taken it refuses the write, which is then reported as it is. Nothing was refused on this.');
 
 /** The sentence of a warning: the name is held, and the provider's documentation does not say it refuses that. */
 export const nameWarningReason = (check: NameCheck) =>

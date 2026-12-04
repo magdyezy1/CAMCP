@@ -73,6 +73,8 @@ export function microsoftNameLookup(plan: CompiledRequest): NameLookup | undefin
             // An ad group is refused only for an exact-case match on an Active one (the page: "unique among all active ad groups"); any other
             // match, a paused or expired holder or a name that differs in case, is a warning (review S2-2, lead 2026-12-04).
             ...(!campaigns && !(row.Status === 'Active' && row.Name === claim.name) ? {warn: true} : {}),
+            // The campaign page cites case, not trimming: a campaign match that differs by more than case (whitespace) is a warning (review S4-1).
+            ...(campaigns && String(row.Name).toLowerCase() !== claim.name.toLowerCase() ? {warn: true} : {}),
           });
         }
       return {holders, whole: rows === null || (Array.isArray(rows) && rows.length < listLimit)};

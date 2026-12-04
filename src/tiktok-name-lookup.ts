@@ -18,7 +18,7 @@ import {object} from './write-common.js';
  * - A campaign rename (classic and Smart+ update; update-a-campaign says nothing on duplicate or unique names) is read the same way but is advisory:
  *   a warning, never a refusal (`tiktokRenameRefuses`).
  *
- * A name is compared as the lookup of an uncertain create compares it (src/tiktok-write-reconciliation.ts): trimmed, exactly. TikTok's own
+ * A name is compared exactly as sent: a match that differs only by whitespace is listed as a warning, never refused (TikTok documents no trimming). TikTok's own
  * comparison is not documented, so a name that differs only in case is left to TikTok. The standard campaign list returns Upgraded Smart+
  * campaigns too (the lead's read of 2026-11-21, kept in src/tiktok-write-reconciliation.ts), so one read covers both create routes. The fuzzy
  * list is followed page by page; a list cut at the service's batch cap, or one that does not say how many pages it has, is not whole.
@@ -82,6 +82,8 @@ export function tiktokNameLookup(plan: CompiledRequest, read: StateReadBuilder):
           name,
           id: String(r.campaign_id),
           status: typeof r.operation_status === 'string' ? r.operation_status : null,
+          // TikTok documents no trimming: a match that differs from the name as sent by its whitespace only is shown as a warning (review S4-1).
+          ...(r.campaign_name !== given ? {warn: true} : {}),
         });
       }
       const pages = object(answers.at(-1)?.page_info);

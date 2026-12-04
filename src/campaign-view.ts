@@ -438,7 +438,7 @@ function stepReview(review: JsonObject, level: number): JsonObject {
       parts_count: parts.length,
       ...(shared ? {parts_request: shared} : {}),
       parts: parts.slice(0, listedParts).map(p => ({
-        ...pick(p, ['part', 'review_id', 'records']),
+        ...pick(p, ['part', 'review_id', 'records', 'name_check']),
         ...(!shared && isObject(p.request) ? {request: pick(p.request, ['method', 'path'])} : {}),
       })),
       ...(parts.length > listedParts ? {parts_omitted: parts.length - listedParts} : {}),
@@ -645,7 +645,7 @@ export function reviewView(review: JsonObject, runId: string, stepId: string): J
     return {
       ...pick(review, ['review_id', 'idempotency_key', 'expires_at', 'expires_in_seconds', 'group', 'records']),
       parts: review.parts.map((p: JsonObject) => ({
-        ...pick(p, ['part', 'review_id', 'records', 'state_hash']),
+        ...pick(p, ['part', 'review_id', 'records', 'state_hash', 'name_check']),
         request: pick(p.request ?? {}, ['method', 'path']),
       })),
       ...pick(review, [
