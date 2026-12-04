@@ -252,7 +252,12 @@ export function assertTiktokRuleAudience(p: CompiledRequest): void {
       const message =
         'audience_type is PIXEL, ENGAGEMENT or LEAD_GENERATION; app, shop, business account, offline and organic or live engagement audiences are not available here.';
       // A named type of another kind is not a typo: no argument makes it qualified.
-      if (/APP|SHOP|BUSINESS|OFFLINE|IDENTITY|ORGANIC|LIVE/.test(String(b.audience_type).toUpperCase()))
+      if (
+        String(b.audience_type)
+          .toUpperCase()
+          .split(/[^A-Z]+/)
+          .some(t => ['APP', 'SHOP', 'BUSINESS', 'OFFLINE', 'IDENTITY', 'ORGANIC', 'LIVE'].includes(t))
+      )
         impossibleRule(auditCode, 'audience_type', message, [
           {
             kind: 'not_qualified',

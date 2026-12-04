@@ -110,21 +110,23 @@ export function assertMetaConversion(p: CompiledRequest): void {
           'action_source_type',
         ].includes(k),
     );
-    if (extra.length) {
-      const message =
-        (extra.includes('advanced_rule') ? 'Advanced multi-source rules are outside this contract. ' : '') +
-        'Unqualified fields: ' +
-        extra.join(', ') +
-        '.';
-      if (extra.includes('advanced_rule'))
-        impossibleRule('INVALID_META_CUSTOM_CONVERSION', 'advanced_rule', message, [
+    // advanced_rule is its own (impossible) rule; any other unknown key is an ordinary fixable one.
+    const others = extra.filter(k => k !== 'advanced_rule');
+    if (others.length) invalid('Unqualified fields: ' + others.join(', ') + '.');
+  });
+  set.rule('advanced_rule', () => {
+    if (b.advanced_rule !== undefined)
+      impossibleRule(
+        'INVALID_META_CUSTOM_CONVERSION',
+        'advanced_rule',
+        'Advanced multi-source rules are outside this contract. Unqualified fields: advanced_rule.',
+        [
           {
             kind: 'not_qualified',
             text: 'AMCP qualifies the single-pixel rule of a custom conversion only; an advanced multi-source rule has no route of AMCP.',
           },
-        ]);
-      invalid(message);
-    }
+        ],
+      );
   });
   set.rule('name', () => {
     if (

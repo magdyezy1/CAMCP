@@ -426,7 +426,72 @@ test('impossible rules come first with their alternatives (DV360, Google, TikTok
       ],
     }),
   );
-  impossibleFirst(snap, 'INVALID_SNAPCHAT_UPDATE', 'body[1]', 'api_limit');
+  // an identity field no Snapchat page is cited for is AMCP's limit, never an API limit (S2-2)
+  impossibleFirst(snap, 'INVALID_SNAPCHAT_UPDATE', 'body[1]', 'not_qualified');
+  assert.ok(!snap.details.violations[0].alternatives.some(a => a.kind === 'api_limit'));
+});
+
+test('TikTok audience_type APP is impossible, DELIVERY a typo; Meta advanced_rule beside another unknown key is two rules', () => {
+  const aud = type => ({
+    gateway: 'tiktok_native_action',
+    method: 'POST',
+    path: '/v1.3/dmp/custom_audience/rule/create/',
+    query: {},
+    accountId: '123',
+    body: {advertiser_id: '123', audience_type: type, custom_audience_name: ' '},
+  });
+  impossibleFirst(
+    caught(() => assertTiktokRuleAudience(aud('APP'))),
+    'INVALID_TIKTOK_RULE_AUDIENCE',
+    'audience_type',
+    'not_qualified',
+  );
+  const typo = caught(() => assertTiktokRuleAudience(aud('DELIVERY')));
+  assert.ok(typo.details.violations.every(v => v.kind === undefined || v.kind === 'fixable'));
+  const e = caught(() =>
+    assertMetaConversion({
+      gateway: 'meta_native_action',
+      method: 'POST',
+      path: metaPrefix + 'act_9/customconversions',
+      query: {},
+      headers: {},
+      accountId: '9',
+      body: {name: 'n', event_source_id: '1', rule: '{}', advanced_rule: '[]', bogus: 1},
+    }),
+  );
+  impossibleFirst(e, 'INVALID_META_CUSTOM_CONVERSION', 'advanced_rule', 'not_qualified');
+  assert.equal(e.details.violations[1].kind, 'fixable');
+  assert.doesNotMatch(e.details.violations[1].message, /advanced_rule/);
+});
+
+test('Snapchat patch: a typo is fixable, a field the PUT takes names the PUT, pixel_id is accepted by the PUT (S2-2)', () => {
+  const patch = body => ({
+    gateway: 'snapchat_native_action',
+    method: 'PATCH',
+    path: '/v1/adsquads/aaa/ads/bbb',
+    query: {},
+    headers: {},
+    accountId: 'acct-1',
+    body,
+  });
+  const squad = body => ({...patch(body), path: '/v1/campaigns/ccc/adsquads/sss'});
+  const typo = caught(() => assertSnapUpdate(patch([{op: 'replace', path: '/nmae', value: 'x'}])));
+  assertRefused(typo, 'INVALID_SNAPCHAT_UPDATE');
+  assert.equal(typo.details.kind, undefined);
+  assert.match(typo.message, /not a field/);
+  const pixel = caught(() => assertSnapUpdate(squad([{op: 'replace', path: '/pixel_id', value: 'p'}])));
+  assertRefused(pixel, 'INVALID_SNAPCHAT_UPDATE');
+  assert.equal(pixel.details.kind, undefined);
+  assert.match(pixel.message, /PUT update/);
+  const creative = caught(() => assertSnapUpdate(patch([{op: 'replace', path: '/creative_id', value: 'c1'}])));
+  assert.equal(creative.details.kind, undefined);
+  // the PUT accepts pixel_id
+  assertSnapUpdate({
+    ...squad(undefined),
+    method: 'PUT',
+    path: '/v1/campaigns/ccc/adsquads',
+    body: {adsquads: [{id: 'sss', pixel_id: 'p'}]},
+  });
 });
 
 test('account scope decides first and alone in both TikTok families (S3-1)', () => {

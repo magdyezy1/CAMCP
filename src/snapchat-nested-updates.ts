@@ -274,26 +274,34 @@ export function assertSnapUpdate(p: CompiledRequest) {
           fail(
             'Change targeting alone: send exactly one replace /targeting operation that holds the complete new targeting.',
           );
-        if (
-          !fields(k).includes(field) ||
-          (op.op !== 'test' && (!mutable(k).includes(field) || preserved.includes(field)))
-        )
+        // An unknown field (a typo) is an ordinary fixable rule: it is no limit of Snapchat's.
+        if (!fields(k).includes(field))
+          fail(field + ' is not a field of a Snapchat ' + (k.collection === 'ads' ? 'ad' : 'ad squad') + '.');
+        if (op.op !== 'test' && (!mutable(k).includes(field) || preserved.includes(field))) {
+          // A field the PUT of this family accepts (it restates pixel_id, the placement and the like; an ad's creative_id) is changed there, never "impossible".
+          if (preserved.includes(field) || field === 'creative_id')
+            fail(
+              field +
+                ' is not changed by a patch operation: send it in the PUT update of this collection, which restates the other fields from the live read.',
+            );
+          // The identity fields: no Snapchat page is cited here that calls them immutable, so this is AMCP's limit (`not_qualified`), never `api_limit`.
           impossibleRule(
             'INVALID_SNAPCHAT_UPDATE',
             'body[' + i + ']',
             'This field is immutable or needs a separate identity/targeting contract. Preserve its current value.',
             [
               {
-                kind: 'api_limit',
+                kind: 'not_qualified',
                 text:
-                  'API limit: ' +
+                  'AMCP does not change ' +
                   field +
-                  ' cannot be changed on an existing ' +
+                  ' of an existing ' +
                   (k.collection === 'ads' ? 'ad' : 'ad squad') +
-                  ' through this edit; leave the operation out, or create a new one.',
+                  ' through this edit; leave the operation out. (Whether Snapchat allows it is not established here.)',
               },
             ],
           );
+        }
         // Native JSON Patch tests compare wire values. Do not compare their raw
         // timestamps or tracking objects with AMCP's semantic projections.
         if (
