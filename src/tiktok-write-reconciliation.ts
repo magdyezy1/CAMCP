@@ -6,6 +6,7 @@ import {agrees, lookupKey, type Echo} from './created-agreement.js';
 import {tiktokCatalogCreated} from './tiktok-catalogs.js';
 import {tiktokFeedCreated} from './tiktok-catalog-feeds.js';
 import {tiktokSetCreated} from './tiktok-catalog-sets.js';
+import {tiktokCopyCreatedAs} from './tiktok-copy-tasks.js';
 
 /**
  * TikTok's part of the read-only reconciliation of an uncertain write (R2.5 M2, L1-07 created-lookup part, L5-05): the
@@ -179,6 +180,10 @@ export function tiktokCreated(
   if (plan.path === '/v1.3/catalog/create/') return tiktokCatalogCreated(plan, read_, context);
   if (plan.path === '/v1.3/catalog/feed/create/') return tiktokFeedCreated(plan, read_, context);
   if (plan.path === '/v1.3/catalog/set/create/') return tiktokSetCreated(plan, read_, context);
+  // r25-m4b-smartcopy: a lost campaign copy task made one campaign, found on the list of its kind by its name (the caller's, or COPIED_ and the
+  // source's), as the create of that kind is: the two share a lookup key, so an unresolved copy and a create of one name hold each other back.
+  const copied = tiktokCopyCreatedAs(plan, context.state);
+  if (copied) return tiktokCreated({...plan, path: copied.path, body: copied.body}, read_, context);
   const spec = plan.method === 'POST' && Object.hasOwn(kinds, plan.path) ? kinds[plan.path] : undefined,
     body = object(plan.body);
   if (!spec || !plan.accountId) return undefined;

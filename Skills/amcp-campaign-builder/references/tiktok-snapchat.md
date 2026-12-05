@@ -1344,6 +1344,29 @@ Value", "Lookback window")
   `CLONE_UNSUPPORTED` before its ad groups and ads are read, with no plan saved: read it with the
   `tiktok_smart_plus_*_get` actions. A row without the field is cloned as before.
 
+## TikTok campaign copy
+
+- `tiktok_smart_plus_campaign_copy_task_create` copies an Upgraded Smart+ campaign and
+  `tiktok_campaign_copy_task_create` a manual one, inside the same advertiser, as one asynchronous TikTok
+  task. Both are allowlist-only: AMCP never refuses on the list, TikTok's `40118` is a definitive refusal
+  (nothing is created) and the answer says to ask TikTok to allowlist the advertiser.
+- Send `campaign_id` (the source), a `request_id` (a string holding a 64-bit integer: TikTok's key for
+  the task) and, optionally, `campaign_name` (TikTok's default is `COPIED_` and the source's name),
+  `budget`, one shared schedule (UTC `YYYY-MM-DD HH:MM:SS`) and `deep_copy_mode`: `DEFAULT` copies every
+  ad group and ad; `CUSTOM` copies only `adgroup_list`, each with its overrides and `ad_list`.
+- The copy is created `DISABLE`. Only an explicit `operation_status: "ENABLE"` makes a copy that serves,
+  and then execute needs `spend_change_confirmed` and the owner's activation switch, as every active create.
+  The owner's budget caps see the copy's budget and every ad group budget the request names; the review
+  does not read the source's ad groups.
+- A source of the other kind is refused with the other action named. From 2027-01-01 a manual non-Search
+  Sales, App Promotion or Lead Generation source is refused (`PROVIDER_DEPRECATED`) as its create is.
+- `verify` reads the task: `pending` while TikTok reports `RUNNING` (manual: about a minute, Smart+: about
+  five), `verified` when the new campaign exists with every ad group and ad copied, `failed` with the
+  provider's own errors when only part was. Never send the copy again: a lost answer is looked up by the
+  new campaign's name (`reconcile`), and an identical copy is refused while the first is uncertain.
+- A plan cannot yet `$ref` the new campaign's ID: it exists only once the task finishes (the verification
+  names it).
+
 ## Snapchat planning reads
 
 Two planning requests use POST but only estimate, so AMCP runs them as reads (a reader can run

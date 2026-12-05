@@ -135,7 +135,8 @@ function fixture({readDrift} = {}) {
   };
 }
 
-test('paused Smart+ campaign creation is a reviewed TikTok family; campaign copies stay blocked', async () => {
+// r25-m4b-smartcopy: the campaign copy tasks are reviewed families now (tests/tiktok-copy-tasks.test.mjs); this test keeps the create supported.
+test('paused Smart+ campaign creation is a reviewed TikTok family; its copy task is a family of its own', async () => {
   const f = fixture();
   try {
     const r = await f.call('amcp_write', {
@@ -154,7 +155,7 @@ test('paused Smart+ campaign creation is a reviewed TikTok family; campaign copi
         'tiktok_smart_plus_campaign_copy_task_create',
       ),
     });
-    assert.notEqual(u.data?.review_contract_supported, true, JSON.stringify(u));
+    assert.equal(u.data?.review_contract_supported, true, JSON.stringify(u));
     assert.equal(f.requests.length, 0);
   } finally {
     f.store.close();

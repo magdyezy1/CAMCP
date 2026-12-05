@@ -1,0 +1,448 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {Store} from '../dist/src/store.js';
+import {Registry} from '../dist/src/catalog.js';
+import {MirrorService} from '../dist/src/service.js';
+import {NativeTransport} from '../dist/src/transport.js';
+import {saveSpendPolicy} from '../dist/src/spend-policy.js';
+import {setDeprecationClock} from '../dist/src/provider-deprecations.js';
+import {tiktokCopyCreatedAs, tiktokCopyRequestIdRoutes} from '../dist/src/tiktok-copy-tasks.js';
+import {pinBeforeTiktokCutoff, restoreClockAfter} from './helpers/tiktok-cutoff-clock.mjs';
+
+/**
+ * TikTok's asynchronous campaign copy tasks, manual and Upgraded Smart+ (package r25-m4b-smartcopy; API for Business v1.3, the four pages named
+ * in src/tiktok-copy-tasks.ts, read 2026-12-05). Fixtures follow the pages: the create answers data.task_id (empty with adgroup_error_list), the
+ * check answers task_status RUNNING, SUCCESS or FAILURE and a task_result with the new campaign_id.
+ */
+const TIKTOK = '29292929-2929-4292-8292-292929292929',
+  gateway = 'tiktok_native_action',
+  account = '123',
+  source = '1800000000000001',
+  copied = '1800000000000099';
+const actor = {tenantId: 'tiktok-copy-tasks', userId: 'operator', role: 'operator'},
+  owner = {...actor, role: 'admin'},
+  key = Buffer.alloc(32, 77).toString('base64');
+const kinds = {
+  smart: {
+    action: 'tiktok_smart_plus_campaign_copy_task_create',
+    create: '/v1.3/smart_plus/campaign/copy/task/create/',
+    check: '/v1.3/smart_plus/campaign/copy/task/check/',
+    get: '/v1.3/smart_plus/campaign/get/',
+    type: 'UPGRADED_SMART_PLUS',
+    objective: 'WEB_CONVERSIONS',
+    other: 'tiktok_campaign_copy_task_create',
+  },
+  manual: {
+    action: 'tiktok_campaign_copy_task_create',
+    create: '/v1.3/campaign/copy/task/create/',
+    check: '/v1.3/campaign/copy/task/check/',
+    get: '/v1.3/campaign/get/',
+    type: 'MANUAL',
+    objective: 'TRAFFIC',
+    other: 'tiktok_smart_plus_campaign_copy_task_create',
+  },
+};
+const payload = (extra = {}) => ({
+  request_id: '700100200301',
+  campaign_id: source,
+  operation_status: 'DISABLE',
+  campaign_name: 'AR launch',
+  ...extra,
+});
+function fixture(kind, {type = kind.type, objective = kind.objective} = {}) {
+  const store = new Store(':memory:', key);
+  store.putConnection(
+    owner,
+    {
+      id: TIKTOK,
+      tenantId: actor.tenantId,
+      gateway,
+      accounts: [account],
+      writeAccounts: [account],
+      enabled: true,
+      label: 'Synthetic TikTok',
+      scopes: [],
+    },
+    {accessToken: 'synthetic'},
+  );
+  const campaigns = new Map([
+      [
+        source,
+        {
+          advertiser_id: account,
+          campaign_id: source,
+          campaign_name: 'EN launch',
+          campaign_automation_type: type,
+          objective_type: objective,
+          operation_status: 'DISABLE',
+          budget: 100,
+          budget_mode: 'BUDGET_MODE_DAY',
+          budget_optimize_on: true,
+        },
+      ],
+    ]),
+    requests = [],
+    writes = [];
+  let n = 0,
+    mode = '',
+    checks = 0;
+  const ok = data => Response.json({code: 0, message: 'OK', request_id: 'r' + ++n, data});
+  const transport = new NativeTransport(async (raw, init = {}) => {
+    const url = new URL(String(raw)),
+      path = url.pathname.replace(/^\/open_api/, ''),
+      method = init.method ?? 'GET';
+    requests.push(method + ' ' + path);
+    if (method === 'GET' && path === '/v1.3/advertiser/info/')
+      return ok({list: [{advertiser_id: account, name: 'Synthetic', currency: 'SAR', timezone: 'Asia/Riyadh', status: 'STATUS_ENABLE'}]});
+    if (method === 'GET' && path === kind.get) {
+      const ids = JSON.parse(url.searchParams.get('filtering')).campaign_ids;
+      const list = ids
+        .filter(id => campaigns.has(id))
+        .map(id => structuredClone(campaigns.get(id)))
+        .filter(r => path !== '/v1.3/smart_plus/campaign/get/' || r.campaign_automation_type === 'UPGRADED_SMART_PLUS');
+      return ok({list, page_info: {page: 1, page_size: 10, total_number: list.length, total_page: 1}});
+    }
+    if (method === 'POST' && path === kind.create) {
+      const b = JSON.parse(init.body);
+      writes.push(b);
+      campaigns.set(copied, {
+        ...campaigns.get(source),
+        campaign_id: copied,
+        campaign_name: b.campaign_name ?? 'COPIED_EN launch',
+        operation_status: b.operation_status ?? 'DISABLE',
+      });
+      if (mode === 'lost') throw new Error('Synthetic accepted response lost');
+      if (mode === 'errors')
+        return ok({task_id: '', adgroup_error_list: [{adgroup_id: '1900000000000001', error_message: 'start time is earlier than now'}]});
+      if (mode === 'allowlist') return Response.json({code: 40118, message: 'not allowlisted', request_id: 'r' + ++n, data: {}});
+      return ok({task_id: 'task-1'});
+    }
+    if (method === 'GET' && path === kind.check) {
+      assert.equal(url.searchParams.get('task_id'), 'task-1');
+      if (mode === 'running' && ++checks === 1) return ok({task_status: 'RUNNING'});
+      const fail = mode === 'partial';
+      return ok({
+        task_status: 'SUCCESS',
+        task_info: {total_ad_count: 2, success_ad_count: fail ? 1 : 2},
+        task_result: {
+          campaign_id: copied,
+          campaign_name: 'AR launch',
+          campaign_error_infos: [],
+          adgroup_result_list: [
+            {
+              adgroup_id: '1900000000000002',
+              adgroup_name: 'group',
+              total_ad_count: 2,
+              success_ad_count: fail ? 1 : 2,
+              adgroup_error_list: [],
+              ad_status: fail ? 'PARTIAL_SUCCESS' : 'ALL_SUCCESS',
+              ad_result_list: [
+                {is_success: true, ad_error_list: []},
+                {is_success: !fail, ad_error_list: fail ? ['image not accessible'] : []},
+              ],
+            },
+          ],
+        },
+      });
+    }
+    throw new Error('Unexpected TikTok request ' + method + ' ' + path);
+  });
+  const service = new MirrorService(new Registry(), store, transport, undefined, {
+    allowWrites: true,
+    requireBeforeState: true,
+    maxBudgetChange: 0,
+  });
+  const call = (tool, input) => service.call(tool, input, actor);
+  const args = (body, action = kind.action) => ({action, account_id: account, payload: body});
+  return {
+    store,
+    requests,
+    writes,
+    mode: v => {
+      mode = v;
+    },
+    inspect: body => call('amcp_write', {action: 'inspect', gateway, connection_id: TIKTOK, arguments: args(body)}),
+    prepare: body => call('amcp_write', {action: 'prepare', gateway, connection_id: TIKTOK, arguments: args(body)}),
+    execute: (id, extra = {}) =>
+      call('amcp_write', {action: 'execute', review_id: id, idempotency_key: id, confirmed: true, ...extra}),
+    verify: id => call('amcp_campaign', {action: 'verify', review_id: id}),
+  };
+}
+const policyOf = (f, extra) =>
+  saveSpendPolicy(f.store, owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending', ...extra}});
+
+for (const [label, kind] of Object.entries(kinds)) {
+  test(label + ': a copy is a reviewed write, created DISABLE, sent once, and verified from the task and the new campaign', async () => {
+    const f = fixture(kind);
+    try {
+      assert.equal((await f.inspect(payload())).data.review_contract_supported, true);
+      const p = await f.prepare(payload());
+      assert.equal(p.success, true, JSON.stringify(p.error ?? p.data).slice(0, 400));
+      assert.deepEqual(
+        p.data.state_reads.map(r => r.path),
+        ['/v1.3/advertiser/info/', kind.get],
+      );
+      assert.equal(p.data.creative_impact.may_affect_serving, false);
+      assert.equal(p.data.creative_impact.copy.operation_status, 'DISABLE');
+      assert.match(p.data.creative_impact.allowlist, /allowlist/);
+      // Q14 (owner 2026-11-15): a copy created DISABLE names no spend.
+      assert.equal(p.data.execute_requirements.spend_change_confirmed, false);
+      const done = await f.execute(p.data.review_id);
+      assert.equal(done.success, true, JSON.stringify(done).slice(0, 400));
+      assert.equal(f.writes.length, 1);
+      assert.equal(f.writes[0].operation_status, 'DISABLE');
+      assert.equal(f.writes[0].request_id, '700100200301');
+      const v = await f.verify(p.data.review_id);
+      assert.equal(v.data.status, 'verified', JSON.stringify(v).slice(0, 600));
+      assert.equal((await f.execute(p.data.review_id)).data.replayed, true);
+      assert.equal(f.writes.length, 1, 'never sent twice');
+    } finally {
+      f.store.close();
+    }
+  });
+
+  test(label + ': a task still RUNNING is pending, then verified; a partial copy is failed and names the new campaign', async () => {
+    const f = fixture(kind);
+    try {
+      f.mode('running');
+      const p = await f.prepare(payload());
+      assert.equal((await f.execute(p.data.review_id)).success, true);
+      assert.equal((await f.verify(p.data.review_id)).data.status, 'pending');
+      assert.equal((await f.verify(p.data.review_id)).data.status, 'verified');
+      assert.equal(f.writes.length, 1);
+    } finally {
+      f.store.close();
+    }
+    const g = fixture(kind);
+    try {
+      g.mode('partial');
+      const p = await g.prepare(payload());
+      assert.equal((await g.execute(p.data.review_id)).success, true);
+      const v = await g.verify(p.data.review_id);
+      assert.equal(v.data.status, 'failed', JSON.stringify(v).slice(0, 600));
+      assert.match(JSON.stringify(v.data.checks), new RegExp(copied));
+    } finally {
+      g.store.close();
+    }
+  });
+
+  test(label + ': every broken rule is refused at once before any request', async () => {
+    const f = fixture(kind);
+    try {
+      const drop = k => {
+        const v = payload();
+        delete v[k];
+        return v;
+      };
+      const cases = {
+        'no request_id': drop('request_id'),
+        'text request_id': payload({request_id: 'abc'}),
+        'no campaign': drop('campaign_id'),
+        'bad status': payload({operation_status: 'PAUSED'}),
+        'extra key': payload({is_search_campaign: true}),
+        'three decimals': payload({budget: 10.005}),
+        'schedule without a start': payload({schedule_type: 'SCHEDULE_FROM_NOW'}),
+        'from now with an end': payload({
+          schedule_type: 'SCHEDULE_FROM_NOW',
+          schedule_start_time: '2026-12-10 10:00:00',
+          schedule_end_time: '2026-12-11 10:00:00',
+        }),
+        'list under DEFAULT': payload({adgroup_list: [{adgroup_id: '1900000000000001'}]}),
+        'CUSTOM without a list': payload({deep_copy_mode: 'CUSTOM'}),
+        'duplicate ad group': payload({
+          deep_copy_mode: 'CUSTOM',
+          adgroup_list: [
+            {adgroup_id: '1900000000000001', ad_list: []},
+            {adgroup_id: '1900000000000001', ad_list: []},
+          ],
+        }),
+        'bad override budget': payload({
+          deep_copy_mode: 'CUSTOM',
+          adgroup_list: [{adgroup_id: '1900000000000001', budget: -5, ad_list: []}],
+        }),
+        'unknown override': payload({
+          deep_copy_mode: 'CUSTOM',
+          adgroup_list: [{adgroup_id: '1900000000000001', bid_price: 1, ad_list: []}],
+        }),
+      };
+      for (const [name, body] of Object.entries(cases)) {
+        const r = await f.prepare(body);
+        assert.equal(r.error?.code, 'INVALID_TIKTOK_CAMPAIGN_COPY', name + ': ' + JSON.stringify(r.error ?? r.data).slice(0, 300));
+      }
+      const both = await f.prepare({...payload({request_id: 'abc', budget: 10.005})});
+      assert.ok(JSON.stringify(both.error).includes('request_id') && JSON.stringify(both.error).includes('budget'), 'all at once');
+      assert.equal(f.requests.length, 0);
+    } finally {
+      f.store.close();
+    }
+  });
+
+  test(label + ': an override of ad groups and ads under CUSTOM is accepted and sent as given', async () => {
+    const f = fixture(kind);
+    try {
+      const ad = kind.type === 'MANUAL' ? {ad_id: '2000000000000001', ad_name: 'AR ad'} : {smart_plus_ad_id: '2000000000000001', ad_name: 'AR ad'};
+      const body = payload({
+        deep_copy_mode: 'CUSTOM',
+        adgroup_list: [{adgroup_id: '1900000000000001', adgroup_name: 'AR group', budget: 50, ad_list: [ad]}],
+      });
+      const p = await f.prepare(body);
+      assert.equal(p.success, true, JSON.stringify(p.error ?? p.data).slice(0, 400));
+      assert.equal(p.data.creative_impact.copy.ad_groups, 1);
+      assert.equal((await f.execute(p.data.review_id)).success, true);
+      assert.deepEqual(f.writes[0].adgroup_list, body.adgroup_list);
+    } finally {
+      f.store.close();
+    }
+  });
+
+  test(label + ': a copy created ENABLE asks for the spend flag and the owner’s activation switch', async () => {
+    const off = fixture(kind);
+    try {
+      policyOf(off, {allow_activation: false});
+      const r = await off.prepare(payload({operation_status: 'ENABLE'}));
+      assert.equal(r.error?.code, 'POLICY_ACTIVATION_FORBIDDEN', JSON.stringify(r.error ?? r.data).slice(0, 400));
+      assert.equal(off.writes.length, 0);
+    } finally {
+      off.store.close();
+    }
+    const f = fixture(kind);
+    try {
+      policyOf(f, {allow_activation: true});
+      const r = await f.prepare(payload({operation_status: 'ENABLE'}));
+      assert.equal(r.success, true, JSON.stringify(r.error ?? r.data).slice(0, 400));
+      assert.equal(r.data.execute_requirements.spend_change_confirmed, true);
+      assert.equal(r.data.creative_impact.may_affect_serving, true);
+      assert.equal((await f.execute(r.data.review_id)).error?.code, 'SPEND_CONFIRMATION_REQUIRED');
+      assert.equal(f.writes.length, 0);
+      assert.equal((await f.execute(r.data.review_id, {spend_change_confirmed: true})).success, true);
+      assert.equal(f.writes[0].operation_status, 'ENABLE');
+    } finally {
+      f.store.close();
+    }
+  });
+
+  test(label + ': the owner’s cap sees the budget the copy will have', async () => {
+    const f = fixture(kind);
+    try {
+      policyOf(f, {allow_activation: true, enforcement: 'block', max_budget_native: 50});
+      const r = await f.prepare(payload({budget: 400}));
+      assert.equal(r.error?.code, 'POLICY_BUDGET_LIMIT', JSON.stringify(r.error ?? r.data).slice(0, 400));
+      assert.equal(f.writes.length, 0);
+    } finally {
+      f.store.close();
+    }
+  });
+
+  test(label + ': an answer with adgroup_error_list creates nothing, and a missing allowlist (40118) is a definitive refusal; neither is sent twice', async () => {
+    const f = fixture(kind);
+    try {
+      f.mode('errors');
+      const p = await f.prepare(payload());
+      const r = await f.execute(p.data.review_id);
+      assert.notEqual(r.success, true, JSON.stringify(r).slice(0, 400));
+      assert.equal(f.writes.length, 1);
+      await f.execute(p.data.review_id);
+      assert.equal(f.writes.length, 1, 'a settled review is not sent again');
+    } finally {
+      f.store.close();
+    }
+    const g = fixture(kind);
+    try {
+      g.mode('allowlist');
+      const p = await g.prepare(payload());
+      const r = await g.execute(p.data.review_id);
+      assert.notEqual(r.success, true);
+      assert.match(JSON.stringify(r), /allowlist/);
+      assert.equal(g.writes.length, 1);
+    } finally {
+      g.store.close();
+    }
+  });
+
+  test(label + ': an identical copy is refused while the first is uncertain', async () => {
+    const f = fixture(kind);
+    try {
+      f.mode('lost');
+      const p = await f.prepare(payload());
+      await f.execute(p.data.review_id);
+      f.mode('');
+      const again = await f.prepare(payload());
+      assert.equal(again.error?.code, 'DUPLICATE_OF_UNCERTAIN_WRITE', JSON.stringify(again.error ?? again.data).slice(0, 400));
+      assert.equal(f.writes.length, 1);
+    } finally {
+      f.store.close();
+    }
+  });
+}
+
+test('a source of the other kind is refused with the route that copies it, before anything is sent', async () => {
+  const smart = fixture(kinds.smart, {type: 'MANUAL'});
+  try {
+    const r = await smart.prepare(payload());
+    assert.equal(r.error?.code, 'STATE_TARGET_MISMATCH', JSON.stringify(r.error ?? r.data).slice(0, 400));
+    assert.equal(r.error?.details?.use_action, kinds.smart.other);
+    assert.equal(smart.writes.length, 0);
+  } finally {
+    smart.store.close();
+  }
+  const manual = fixture(kinds.manual, {type: 'UPGRADED_SMART_PLUS'});
+  try {
+    const r = await manual.prepare(payload());
+    assert.equal(r.error?.code, 'STATE_TARGET_MISMATCH', JSON.stringify(r.error ?? r.data).slice(0, 400));
+    assert.equal(r.error?.details?.use_action, kinds.manual.other);
+    assert.equal(manual.writes.length, 0);
+  } finally {
+    manual.store.close();
+  }
+});
+
+test('from 2027-01-01 a manual Sales source is refused, a Traffic one still copies, and before the day both do; the Smart+ copy is untouched', async t => {
+  restoreClockAfter(t);
+  pinBeforeTiktokCutoff();
+  const before = fixture(kinds.manual, {objective: 'WEB_CONVERSIONS'});
+  try {
+    assert.equal((await before.prepare(payload())).success, true);
+  } finally {
+    before.store.close();
+  }
+  setDeprecationClock(() => Date.parse('2027-01-01T00:00:00Z'));
+  const sales = fixture(kinds.manual, {objective: 'WEB_CONVERSIONS'});
+  try {
+    const r = await sales.prepare(payload());
+    assert.equal(r.error?.code, 'PROVIDER_DEPRECATED', JSON.stringify(r.error ?? r.data).slice(0, 400));
+    assert.equal(sales.writes.length, 0);
+  } finally {
+    sales.store.close();
+  }
+  for (const [kind, objective] of [
+    [kinds.manual, 'TRAFFIC'],
+    [kinds.smart, 'WEB_CONVERSIONS'],
+  ]) {
+    const f = fixture(kind, {objective});
+    try {
+      const r = await f.prepare(payload());
+      assert.equal(r.success, true, JSON.stringify(r.error ?? r.data).slice(0, 400));
+    } finally {
+      f.store.close();
+    }
+  }
+});
+
+test('a lost copy is looked up as the campaign it made: by the caller’s name, or COPIED_ and the source’s', () => {
+  const state = [{data: {list: [{campaign_id: source, campaign_name: 'EN launch'}]}}];
+  const plan = (path, body) => ({gateway, method: 'POST', path, accountId: account, body});
+  assert.deepEqual(tiktokCopyCreatedAs(plan(kinds.smart.create, {campaign_id: source, campaign_name: 'AR launch'}), state), {
+    path: '/v1.3/smart_plus/campaign/create/',
+    body: {campaign_name: 'AR launch'},
+  });
+  assert.deepEqual(tiktokCopyCreatedAs(plan(kinds.manual.create, {campaign_id: source}), state), {
+    path: '/v1.3/campaign/create/',
+    body: {campaign_name: 'COPIED_EN launch'},
+  });
+  assert.equal(tiktokCopyCreatedAs(plan(kinds.manual.create, {campaign_id: source}), []), undefined);
+  assert.equal(tiktokCopyCreatedAs(plan('/v1.3/campaign/create/', {campaign_name: 'x'}), state), undefined);
+});
+
+test('both copy routes are named for the request_id fill', () => {
+  assert.deepEqual([...tiktokCopyRequestIdRoutes], [kinds.manual.create, kinds.smart.create]);
+});
