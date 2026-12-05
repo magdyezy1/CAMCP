@@ -2,6 +2,7 @@ import type {JsonObject} from './types.js';
 import {bad, fingerprint, validate} from './workspace-core.js';
 import {allocationEvidence} from './report-allocation.js';
 import {metricRoundingLimitation} from './provider-decimal.js';
+import {violationSet} from './violation-set.js';
 
 const scale = 1000000000n,
   day = 86400000;
@@ -53,26 +54,34 @@ export function calibrateAllocation(report: JsonObject, ids: unknown, options: J
     minimum = options.minimum_training_conversions ?? 10,
     age = options.maximum_age_days ?? 7,
     share = options.central_share_percent ?? 80;
-  if (
-    !Number.isInteger(training) ||
-    training < 7 ||
-    training > 21 ||
-    !Number.isSafeInteger(minimum) ||
-    minimum < 1 ||
-    minimum > 1000000 ||
-    ![50, 60, 70, 80, 90].includes(share)
-  )
-    bad(
-      'Choose 7–21 training days, 1–1,000,000 minimum training conversions and a central share of 50, 60, 70, 80 or 90 percent.',
-    );
-  if (
-    !Array.isArray(ids) ||
-    ids.length < 1 ||
-    ids.length > 20 ||
-    ids.some(id => typeof id !== 'string') ||
-    new Set(ids).size !== ids.length
-  )
-    bad('Choose 1–20 distinct original report entity IDs for calibration.');
+  // r25-violations-waves-3d: the options and the IDs are judged together; the evidence rules below read the report and stay after them.
+  const set = violationSet('INVALID_ARGUMENT', [], true);
+  set.rule('options', () => {
+    if (
+      !Number.isInteger(training) ||
+      training < 7 ||
+      training > 21 ||
+      !Number.isSafeInteger(minimum) ||
+      minimum < 1 ||
+      minimum > 1000000 ||
+      ![50, 60, 70, 80, 90].includes(share)
+    )
+      bad(
+        'Choose 7–21 training days, 1–1,000,000 minimum training conversions and a central share of 50, 60, 70, 80 or 90 percent.',
+      );
+  });
+  set.rule('ids', () => {
+    if (
+      !Array.isArray(ids) ||
+      ids.length < 1 ||
+      ids.length > 20 ||
+      ids.some(id => typeof id !== 'string') ||
+      new Set(ids).size !== ids.length
+    )
+      bad('Choose 1–20 distinct original report entity IDs for calibration.');
+  });
+  set.done();
+  const chosen = ids as string[];
   const {semantics, start, end, evidence} = allocationEvidence(report, age, now),
     days = (end - start) / day + 1;
   if (days < training + 7 || days > 31)
@@ -82,7 +91,7 @@ export function calibrateAllocation(report: JsonObject, ids: unknown, options: J
     );
   if (typeof report.source_hash !== 'string' || !/^[a-f0-9]{64}$/.test(report.source_hash))
     bad('Retain the original report source SHA-256 for calibration.', 'CALIBRATION_EVIDENCE_REQUIRED');
-  const selected = ids.map(id => {
+  const selected = chosen.map(id => {
     const row = evidence.find(r => r.id === id);
     if (!row) bad('Choose calibration IDs from this exact retained report.', 'CALIBRATION_EVIDENCE_REQUIRED');
     return row;

@@ -1,6 +1,7 @@
 import type {Registry} from './catalog.js';
 import type {CallOptions, JsonObject} from './types.js';
 import {MirrorError} from './errors.js';
+import {violationSet} from './violation-set.js';
 import {guardInput, sha256, stable} from './security.js';
 import {registeredProviderHooks} from './provider-hooks.js';
 import {mediaDiscovery} from './media-routing.js';
@@ -189,26 +190,37 @@ const mediaOperation = /upload|image|video|media|asset/i;
  */
 export function toolHelp(ctx: HelpContext, input: JsonObject): JsonObject {
   guardInput(input);
+  // r25-violations-waves-3d: every broken rule at once, each naming its field.
+  const set = violationSet('INVALID_ARGUMENT', [], true);
   for (const key of Object.keys(input))
-    if (!helpArguments.includes(key))
-      throw new MirrorError('INVALID_ARGUMENT', 'Unknown amcp_tool_help argument.', {
-        field: key,
-        allowed: helpArguments,
-      });
-  for (const key of ['gateway', 'operation', 'topic'])
-    if (input[key] !== undefined && (typeof input[key] !== 'string' || !input[key] || input[key].length > 300))
-      throw new MirrorError('INVALID_ARGUMENT', 'Use a name of at most 300 characters.', {field: key});
-  if (input.include_guidance !== undefined && typeof input.include_guidance !== 'boolean')
-    throw new MirrorError('INVALID_ARGUMENT', 'include_guidance is true or false.', {field: 'include_guidance'});
-  if (input.topic !== undefined) {
-    if (input.gateway !== undefined || input.operation !== undefined)
-      throw new MirrorError('INVALID_ARGUMENT', 'Ask for a topic or a gateway, not both.', {field: 'topic'});
-    return guideTopic(input.topic, ctx.profile);
-  }
-  if (input.operation !== undefined && input.gateway === undefined)
-    throw new MirrorError('INVALID_ARGUMENT', 'Name the gateway whose operation you want described.', {
-      field: 'operation',
+    set.rule(key, () => {
+      if (!helpArguments.includes(key))
+        throw new MirrorError('INVALID_ARGUMENT', 'Unknown amcp_tool_help argument.', {
+          field: key,
+          allowed: helpArguments,
+        });
     });
+  for (const key of ['gateway', 'operation', 'topic'])
+    set.rule(key, () => {
+      if (input[key] !== undefined && (typeof input[key] !== 'string' || !input[key] || input[key].length > 300))
+        throw new MirrorError('INVALID_ARGUMENT', 'Use a name of at most 300 characters.', {field: key});
+    });
+  set.rule('include_guidance', () => {
+    if (input.include_guidance !== undefined && typeof input.include_guidance !== 'boolean')
+      throw new MirrorError('INVALID_ARGUMENT', 'include_guidance is true or false.', {field: 'include_guidance'});
+  });
+  set.rule('topic', () => {
+    if (input.topic !== undefined && (input.gateway !== undefined || input.operation !== undefined))
+      throw new MirrorError('INVALID_ARGUMENT', 'Ask for a topic or a gateway, not both.', {field: 'topic'});
+  });
+  set.rule('operation', () => {
+    if (input.topic === undefined && input.operation !== undefined && input.gateway === undefined)
+      throw new MirrorError('INVALID_ARGUMENT', 'Name the gateway whose operation you want described.', {
+        field: 'operation',
+      });
+  });
+  set.done();
+  if (input.topic !== undefined) return guideTopic(input.topic, ctx.profile);
   const global = {
     amcp_action_contracts: {
       tool: 'amcp_workspace',

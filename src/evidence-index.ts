@@ -1,6 +1,7 @@
 import type {Store} from './store.js';
 import type {Actor, JsonObject} from './types.js';
 import {bad, fingerprint} from './workspace-core.js';
+import {violationSet} from './violation-set.js';
 import {normalizeAccount} from './scope.js';
 import {reportPresets} from './report-presets.js';
 import {evidenceStatements} from './report-repository.js';
@@ -11,21 +12,36 @@ export function evidenceIndex(store: Store, actor: Actor, input: JsonObject) {
   store.assertActorActive(actor);
   const limit = input.limit ?? 30,
     search = input.search ?? '';
-  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) bad('Use an evidence page size of 1–100.');
-  if (input.offset !== undefined && input.offset !== 0)
-    bad('Saved evidence discovery uses next_cursor; restart from the first page.');
-  if (typeof search !== 'string' || search.length > 150 || /[\x00-\x1f\x7f]/.test(search))
-    bad('Use at most 150 plain-text search characters.');
+  // r25-violations-waves-3d: every broken rule at once.
+  const set = violationSet('INVALID_ARGUMENT', [], true);
+  set.rule('limit', () => {
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) bad('Use an evidence page size of 1–100.');
+  });
+  set.rule('offset', () => {
+    if (input.offset !== undefined && input.offset !== 0)
+      bad('Saved evidence discovery uses next_cursor; restart from the first page.');
+  });
+  set.rule('search', () => {
+    if (typeof search !== 'string' || search.length > 150 || /[\x00-\x1f\x7f]/.test(search))
+      bad('Use at most 150 plain-text search characters.');
+  });
   for (const key of ['gateway', 'connection_id', 'account_id'])
-    if (
-      input[key] !== undefined &&
-      (typeof input[key] !== 'string' || !input[key] || input[key].length > 200 || /[\x00-\x1f\x7f]/.test(input[key]))
-    )
-      bad('Use an exact ' + key + '.');
-  if (input.account_id !== undefined && input.gateway === undefined)
-    bad('Choose the gateway together with the account filter.');
-  if (input.preset !== undefined && !reportPresets.some(p => p.id === input.preset))
-    bad('Choose a supported evidence preset filter.');
+    set.rule(key, () => {
+      if (
+        input[key] !== undefined &&
+        (typeof input[key] !== 'string' || !input[key] || input[key].length > 200 || /[\x00-\x1f\x7f]/.test(input[key]))
+      )
+        bad('Use an exact ' + key + '.');
+    });
+  set.rule('account_id', () => {
+    if (input.account_id !== undefined && input.gateway === undefined)
+      bad('Choose the gateway together with the account filter.');
+  });
+  set.rule('preset', () => {
+    if (input.preset !== undefined && !reportPresets.some(p => p.id === input.preset))
+      bad('Choose a supported evidence preset filter.');
+  });
+  set.done();
   const filters = {
     search: search.trim().toLowerCase(),
     gateway: input.gateway ?? null,

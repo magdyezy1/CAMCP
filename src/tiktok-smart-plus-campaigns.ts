@@ -118,7 +118,7 @@ export function assertTiktokSmartPlusCampaign(plan: CompiledRequest, body: JsonO
     )
       invalid(
         'request_id',
-        'request_id is required: a string holding a positive 64-bit integer, which TikTok uses to create the campaign only once.',
+        'request_id, when sent, must be a string holding a positive 64-bit integer, which TikTok uses to create the campaign only once; leave it out and AMCP fills one at prepare.',
       );
   });
   // r25-active-campaigns (owner 2026-12-02): ENABLE is TikTok's own default for a new Smart+ campaign (the page above), so it may be sent

@@ -1,5 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import {MirrorError} from './errors.js';
+import {violationSet} from './violation-set.js';
 import {sha256, stable, redact} from './security.js';
 import {loginRevision} from './connection-authority.js';
 import {connectionRow, deleteConnectionRow, deleteResourceBindings} from './connection-repository.js';
@@ -195,21 +196,28 @@ export function connectionDisconnect(
   actor: Actor,
 ): JsonObject {
   access(store, actor);
-  if (
-    !connectionDisconnectKind(gateway, operation, input.action) ||
-    Object.keys(input).some(k => !['action', 'connection_id', 'dry_run'].includes(k)) ||
-    (input.dry_run !== undefined && typeof input.dry_run !== 'boolean')
-  )
-    throw new MirrorError(
-      'INVALID_ARGUMENT',
-      'Disconnect accepts only action, connection_id and dry_run. It never exchanges codes, refreshes tokens or calls the provider.',
-    );
-  const id = input.connection_id;
-  if (typeof id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))
-    throw new MirrorError(
-      'CONNECTION_ID_REQUIRED',
-      'Disconnect requires the exact connection UUID; use status or Connections to select it. No default login is inferred.',
-    );
+  // r25-violations-waves-3d: the argument rule and the connection ID are independent.
+  const set = violationSet('INVALID_ARGUMENT', ['CONNECTION_ID_REQUIRED'], true),
+    id = input.connection_id;
+  set.rule('arguments', () => {
+    if (
+      !connectionDisconnectKind(gateway, operation, input.action) ||
+      Object.keys(input).some(k => !['action', 'connection_id', 'dry_run'].includes(k)) ||
+      (input.dry_run !== undefined && typeof input.dry_run !== 'boolean')
+    )
+      throw new MirrorError(
+        'INVALID_ARGUMENT',
+        'Disconnect accepts only action, connection_id and dry_run. It never exchanges codes, refreshes tokens or calls the provider.',
+      );
+  });
+  set.rule('connection_id', () => {
+    if (typeof id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))
+      throw new MirrorError(
+        'CONNECTION_ID_REQUIRED',
+        'Disconnect requires the exact connection UUID; use status or Connections to select it. No default login is inferred.',
+      );
+  });
+  set.done();
   if (input.dry_run === false) return disconnectLocalConnection(store, actor, gateway, id, 'mcp');
   const c = find(store, actor, gateway, id);
   if (!c) {
