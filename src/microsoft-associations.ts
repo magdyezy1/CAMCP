@@ -58,7 +58,7 @@ export function assertMicrosoftAssociation(p: CompiledRequest) {
         ),
     )
   )
-    fail('Use 1â€“100 exact positive 64-bit string AdExtensionId/EntityId pairs.');
+    fail('Use 1–100 exact positive 64-bit string AdExtensionId/EntityId pairs.');
   });
   // The pair rules read every row, so they wait for the rows to be shaped.
   if (shaped)

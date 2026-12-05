@@ -285,7 +285,7 @@ test('Microsoft association: the type, the rows and the discovered types togethe
     ['AdExtensionIdToEntityIdAssociations', 'AssociationType'],
   );
   const other = microsoftExtensionTypes.find(t => t !== 'CallAdExtension' && t !== 'LocationAdExtension');
-  alone(
+  const rows = alone(
     caught(() =>
       assertMicrosoftAssociation(
         plan(
@@ -297,6 +297,8 @@ test('Microsoft association: the type, the rows and the discovered types togethe
     'INVALID_MICROSOFT_ASSOCIATION',
     'AdExtensionIdToEntityIdAssociations',
   );
+  // The exact sentence, with an en dash (U+2013), not the mojibake that shipped at the old head.
+  assert.equal(rows.message, 'Use 1–100 exact positive 64-bit string AdExtensionId/EntityId pairs.');
 });
 
 // --- Microsoft writes (#33) and compile (#125) ----------------------------------------------------------------------------------
