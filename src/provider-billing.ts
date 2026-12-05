@@ -25,7 +25,7 @@ function microsoftCodes(value: unknown, depth = 0): string[] {
 /**
  * Whether a provider refused a request because the account has no valid payment method, an outstanding balance or no funding
  * (r25-billing-remedy, live finding 2026-12-05: TikTok's code 40002 for a campaign create on an account with no payment method). A leaf: each
- * provider's adapter registers its own reader as wire.errors.billing, and src/provider-error-taxonomy.ts marks the layer illing. Only
+ * provider's adapter registers its own reader as wire.errors.billing, and src/provider-error-taxonomy.ts marks the layer billing. Only
  * refusals a provider documents or was seen to send are read. The provider's sentence only selects the category, is never copied, and stays
  * untrusted in the details.
  */
