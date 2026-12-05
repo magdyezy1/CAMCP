@@ -1,4 +1,5 @@
-﻿import {bad, fingerprint, validate} from './workspace-core.js';
+﻿import {MirrorError} from './errors.js';
+import {bad, fingerprint, validate} from './workspace-core.js';
 import type {JsonObject} from './types.js';
 import {violationSet} from './violation-set.js';
 import {assertXCatalogProductFields} from './x-catalog-products.js';
@@ -94,7 +95,19 @@ export function xCatalogIngestion(input: JsonObject) {
       };
       if (set.rule(at, () => assertXCatalogProductFields(product, at + '.'))) native.push(product);
     });
-  set.done();
+  try {
+    set.done();
+  } catch (e) {
+    // A lone sale-period refusal keeps its old details (the product number only): the set named a field it never had.
+    if (
+      e instanceof MirrorError &&
+      e.code === 'INVALID_CATALOG_SALE' &&
+      !e.details.violations &&
+      /^products\[\d+\]\.sale_price$/.test(String(e.details.field))
+    )
+      delete e.details.field;
+    throw e;
+  }
   const source_hash = fingerprint(input.products),
     steps = native.map((product: JsonObject, i: number) => ({
       id: 'product-' + (i + 1),
