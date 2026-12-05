@@ -123,12 +123,18 @@ export function assertCatalogCampaign(b: JsonObject, invalid: Invalid, rule: Set
     });
 }
 /**
+ * The lead ad groups the lead generic guide documents a catalog for (create-upgraded-smart-lead-generic-catalog-ads, read 2026-12-05): Instant Form and Website
+ * (both promotion_type LEAD_GENERATION, by promotion_target_type) and TikTok Direct Message. Any other lead ad group that names a catalog is sent with a warning.
+ */
+export const leadCatalogDestination = (b: JsonObject): boolean =>
+  b.promotion_type === 'LEAD_GENERATION' || b.promotion_type === 'LEAD_GEN_CLICK_TO_TT_DIRECT_MESSAGE';
+/**
  * Whether a campaign row is one whose ad group's catalog may be filled in: a sales catalog campaign of a type its destination takes, or a lead generic one under an
  * Instant Form ad group (the ad group body `b`).
  */
 export function catalogFillCampaign(campaign: JsonObject, b: JsonObject): boolean {
   if (campaign.catalog_enabled !== true) return false;
-  if (b.promotion_type === 'LEAD_GENERATION')
+  if (leadCatalogDestination(b))
     return campaign.objective_type === 'LEAD_GENERATION' && has(campaign.catalog_type, leadCatalogTypes);
   return (
     campaign.objective_type === 'WEB_CONVERSIONS' &&
@@ -268,7 +274,10 @@ export function catalogAdgroupCheck(
         b.campaign_id +
         ' is a catalog campaign (' +
         type +
-        '): its ad groups need catalog_id and catalog_authorized_bc_id. AMCP fills them in when the advertiser has exactly one catalog of that kind; otherwise name them.',
+        '): its ad groups need catalog_id and catalog_authorized_bc_id. ' +
+        (typeof b.promotion_type === 'string' && b.promotion_type.startsWith('LEAD_GEN') && !leadCatalogDestination(b)
+          ? 'AMCP does not find the catalog of this lead destination (the guide documents a catalog only for Instant Form, Website and TikTok Direct Message ad groups): name them.'
+          : 'AMCP fills them in when the advertiser has exactly one catalog of that kind; otherwise name them.'),
     );
   if (!catalogCampaign)
     invalid(
@@ -276,8 +285,9 @@ export function catalogAdgroupCheck(
       'Smart+ campaign ' + b.campaign_id + ' is not a catalog campaign: its ad groups take no catalog.',
     );
   // An Instant Form ad group of a lead generic campaign (r25-smartplus-catalog-rest), a sales catalog campaign's website or app ad group otherwise.
-  // The guide also documents a catalog for the Website and TikTok Direct Message ad groups (promotion_type LEAD_GENERATION with EXTERNAL_WEBSITE, or LEAD_GEN_CLICK_TO_TT_DIRECT_MESSAGE).
-  const lead = typeof b.promotion_type === 'string' && b.promotion_type.startsWith('LEAD_GEN');
+  // Any lead ad group is judged against a lead generic campaign; only the three documented destinations are filled and unwarned (`leadCatalogDestination`).
+  const lead = typeof b.promotion_type === 'string' && b.promotion_type.startsWith('LEAD_GEN'),
+    documentedLead = lead && leadCatalogDestination(b);
   if (
     campaign.objective_type !== (lead ? 'LEAD_GENERATION' : 'WEB_CONVERSIONS') ||
     campaign.is_search_campaign === true
@@ -358,7 +368,13 @@ export function catalogAdgroupCheck(
     campaign_catalog_type: type,
     destination,
     proof: 'read just now: /v1.3/catalog/get/ (the catalog is bound to this advertiser, or TikTok assigns it to it)',
-    ...(lead && !(b.promotion_type === 'LEAD_GENERATION' && b.promotion_target_type !== 'EXTERNAL_WEBSITE')
+    ...(lead && !documentedLead
+      ? {
+          catalog_warning:
+            'TikTok’s guide documents a catalog only for Instant Form, Website and TikTok Direct Message lead ad groups; TikTok decides whether it accepts one on this ad group.',
+        }
+      : {}),
+    ...(documentedLead && !(b.promotion_type === 'LEAD_GENERATION' && b.promotion_target_type !== 'EXTERNAL_WEBSITE')
       ? {
           catalog_ads:
             'AMCP does not yet create catalog ads in a lead generic Website or Direct Message ad group (the next package, r25-smartplus-catalog-3, builds them): add the ads in Ads Manager.',

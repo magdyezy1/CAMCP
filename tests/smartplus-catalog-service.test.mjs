@@ -162,6 +162,14 @@ function fixture({bind = 'administrator', sets = [{product_set_id: '81', product
           is_gpppa: false,
         },
       });
+    // The published Instant Forms of the advertiser (a lead ad names one in page_list).
+    if (method === 'GET' && path === '/v1.3/page/get/') {
+      const list =
+        q('status') === 'PUBLISHED' && q('business_type') === 'LEAD_GEN'
+          ? [{page_id: '7700149', status: 'PUBLISHED'}]
+          : [];
+      return ok({list, page_info: {page: 1, page_size: 100, total_number: list.length, total_page: 1}});
+    }
     // The pixel a Website lead ad group names (r25-smartplus-catalog-rest, review S2-2), and the post of an ad of posts.
     if (method === 'GET' && path === '/v1.3/pixel/list/')
       return ok({
@@ -566,6 +574,81 @@ test('a lead generic Website ad group with a catalog prepares, its pixel read, a
     assert.equal(p.success, true, JSON.stringify(p.error ?? p).slice(0, 700));
     assert.match(p.data.creative_impact.adgroup.catalog.catalog_ads, /r25-smartplus-catalog-3/);
     assert.equal(f.writes.length, 0);
+  } finally {
+    f.store.close();
+  }
+});
+test('a lead generic Website ad group with a catalog takes the CLICK goal: CPC, no pixel read (review R1)', async () => {
+  const f = fixture();
+  try {
+    asLeadGeneric(f);
+    const p = await prepareGroup(
+      f,
+      leadCatalogGroup({
+        promotion_target_type: 'EXTERNAL_WEBSITE',
+        optimization_goal: 'CLICK',
+        bid_type: 'BID_TYPE_NO_BID',
+        conversion_bid_price: undefined,
+        billing_event: 'CPC',
+      }),
+    );
+    assert.equal(p.success, true, JSON.stringify(p.error ?? p).slice(0, 700));
+    assert.equal(f.count('/v1.3/pixel/list/'), 0);
+    assert.match(p.data.creative_impact.adgroup.catalog.catalog_ads, /r25-smartplus-catalog-3/);
+  } finally {
+    f.store.close();
+  }
+});
+test('a phone call lead ad group that names a catalog prepares with a warning, never a refusal (review R3)', async () => {
+  const f = fixture();
+  try {
+    asLeadGeneric(f);
+    const p = await prepareGroup(
+      f,
+      leadCatalogGroup({
+        promotion_type: 'LEAD_GEN_CLICK_TO_CALL',
+        promotion_target_type: undefined,
+        optimization_goal: 'CLICK',
+        bid_type: 'BID_TYPE_NO_BID',
+        conversion_bid_price: undefined,
+        billing_event: 'CPC',
+      }),
+    );
+    assert.equal(p.success, true, JSON.stringify(p.error ?? p).slice(0, 700));
+    assert.match(p.data.creative_impact.adgroup.catalog.catalog_warning, /TikTok decides/);
+    assert.equal(f.writes.length, 0);
+  } finally {
+    f.store.close();
+  }
+});
+// ---- review R4: the lead generic Instant Form ad of posts, through the real service ----
+const leadAd = (base = postAd({product_specific_type: 'ALL'})) => ({
+  ...base,
+  page_list: [{page_id: '7700149'}],
+  landing_page_url_list: undefined,
+});
+const asInstantFormGroup = f =>
+  Object.assign(f.groups.get('9100'), {
+    promotion_type: 'LEAD_GENERATION',
+    promotion_target_type: 'INSTANT_PAGE',
+    optimization_goal: 'LEAD_GENERATION',
+  });
+test('a lead generic Instant Form ad of posts with ALL is prepared and executed once; toggle true is refused with nothing written (review R4)', async () => {
+  const f = fixture();
+  try {
+    asLeadGeneric(f);
+    asInstantFormGroup(f);
+    const p = await prepareAd(f, leadAd());
+    assert.equal(p.success, true, JSON.stringify(p.error ?? p).slice(0, 700));
+    assert.equal(p.data.creative_impact.catalog_ad.products.product_specific_type, 'ALL');
+    const done = await f.execute(p.data.review_id);
+    assert.equal(done.success, true, JSON.stringify(done.error ?? done).slice(0, 700));
+    assert.equal(f.writes.length, 1);
+    assert.equal(f.writes[0].b.ad_configuration.product_specific_type, 'ALL');
+    const toggled = await prepareAd(f, leadAd(adBody()));
+    assertRefused(toggled, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length - 1});
+    assert.equal(toggled.error.details.field, 'ad_configuration.catalog_creative_toggle');
+    assert.equal(f.writes.length, 1, 'nothing more was written');
   } finally {
     f.store.close();
   }

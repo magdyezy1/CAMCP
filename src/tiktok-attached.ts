@@ -8,7 +8,12 @@ import {tiktokAttributionWindowPath, tiktokValidWindows} from './tiktok-attribut
 import {assertTiktokSmartPlusAdgroup} from './tiktok-smart-plus-adgroups.js';
 import {assertTiktokSmartPlusCampaign} from './tiktok-smart-plus-campaigns.js';
 import {assertTiktokSmartPlusAd} from './tiktok-smart-plus-ads.js';
-import {catalogFillCampaign, catalogGroup, catalogKindsFor} from './tiktok-smart-plus-catalog.js';
+import {
+  catalogFillCampaign,
+  catalogGroup,
+  catalogKindsFor,
+  leadCatalogDestination,
+} from './tiktok-smart-plus-catalog.js';
 import {tiktokPreviewRoute, validateTiktokPreviewRead} from './tiktok-preview-reads.js';
 
 /**
@@ -927,8 +932,8 @@ async function fillApp(
       // THIRTY_DAYS, and a window cannot be updated once set, so TikTok's own default is left to TikTok.
       return undefined;
     }
-    if (b.promotion_type === 'LEAD_GENERATION' && b.promotion_target_type !== 'EXTERNAL_WEBSITE') {
-      // The catalog of a lead generic campaign's Instant Form ad group (r25-smartplus-catalog-rest; create-upgraded-smart-lead-generic-catalog-ads, read 2026-12-05).
+    if (leadCatalogDestination(b)) {
+      // The catalog of a lead generic campaign's Instant Form, Website or TikTok Direct Message ad group (r25-smartplus-catalog-rest; create-upgraded-smart-lead-generic-catalog-ads, read 2026-12-05).
       await fillCatalog(plan, stage, advertiser, b, next, said);
       if (!said.length) return undefined;
       complete(plan, advertiser, {body: next});

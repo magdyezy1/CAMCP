@@ -1290,7 +1290,7 @@ export function tiktokSmartPlusAdPrerequisites(plan: CompiledRequest, values: un
   if (catalog && leadDestination !== undefined && leadDestination !== 'instant_form')
     invalid(
       'adgroup_id',
-      'AMCP does not create lead generic catalog ads for Website or Direct Message ad groups yet (ad group ' +
+      'AMCP does not create lead generic catalog ads for Website or Direct Message ad groups yet, nor for the other lead destinations (ad group ' +
         b.adgroup_id +
         '): add the ad in Ads Manager, or use an Instant Form ad group.',
     );

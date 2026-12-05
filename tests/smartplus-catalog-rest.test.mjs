@@ -167,6 +167,44 @@ test('lead generic ad group: an Instant Form, Website or Direct Message ad group
     'the Instant Form ad group has ads built',
   );
 });
+const leadWebsite = extra =>
+  leadGroup({
+    promotion_target_type: 'EXTERNAL_WEBSITE',
+    optimization_goal: 'CONVERT',
+    pixel_id: '7001',
+    optimization_event: 'FORM',
+    ...extra,
+  });
+const leadWebsiteClick = extra =>
+  leadWebsite({
+    optimization_goal: 'CLICK',
+    pixel_id: undefined,
+    optimization_event: undefined,
+    bid_type: 'BID_TYPE_NO_BID',
+    conversion_bid_price: undefined,
+    billing_event: 'CPC',
+    ...extra,
+  });
+const leadDm = extra =>
+  leadGroup({
+    promotion_type: 'LEAD_GEN_CLICK_TO_TT_DIRECT_MESSAGE',
+    promotion_target_type: undefined,
+    optimization_goal: 'CLICK',
+    bid_type: 'BID_TYPE_NO_BID',
+    conversion_bid_price: undefined,
+    billing_event: 'CPC',
+    ...extra,
+  });
+test('a lead generic Website ad group with a catalog takes CLICK (CPC, no pixel, no event) as well as CONVERT; without a catalog CLICK stays refused (review R1)', () => {
+  const ok = body =>
+    assert.doesNotThrow(() => assertTiktokSmartPlusAdgroup(groupPlan(body), body), JSON.stringify(body));
+  ok(leadWebsite({}));
+  ok(leadWebsiteClick({}));
+  groupNo(leadWebsiteClick({pixel_id: '7001'}), 'pixel_id');
+  groupNo(leadWebsiteClick({optimization_event: 'FORM'}), 'optimization_event');
+  groupNo(leadWebsiteClick({billing_event: 'OCPM'}), 'billing_event');
+  groupNo(leadWebsiteClick({catalog_id: undefined, catalog_authorized_bc_id: undefined}), 'optimization_goal');
+});
 const leadRow = extra => ({
   campaign_id: '85',
   objective_type: 'LEAD_GENERATION',
@@ -327,6 +365,88 @@ test('lead generic ad group fill: the one GENERIC catalog is filled, several are
     undefined,
   );
   assert.equal(plain.body.catalog_id, undefined);
+});
+
+test('the catalog of a lead generic Website and Direct Message ad group is found as for Instant Form: one is filled, several are a choice, a typed one is untouched, an e-commerce catalog is no candidate (review R2)', async () => {
+  const none = {catalog_id: undefined, catalog_authorized_bc_id: undefined};
+  const generic = {catalogs: [attachedCatalog('7100', '7200', 'Leads')], types: {7100: 'GENERIC'}};
+  for (const [name, make] of [
+    ['website', leadWebsite],
+    ['website click', leadWebsiteClick],
+    ['direct message', leadDm],
+  ]) {
+    const one = createPlan(make(none));
+    const said = await resolveTiktokAttached(one, stageOf(generic));
+    assert.equal(one.body.catalog_id, '7100', name);
+    assert.equal(one.body.catalog_authorized_bc_id, '7200', name);
+    assert.match(said.message, /TikTok catalog 7100, found automatically/, name);
+    await assert.rejects(
+      resolveTiktokAttached(
+        createPlan(make(none)),
+        stageOf({
+          catalogs: [attachedCatalog('7100', '7200', 'Leads'), attachedCatalog('7102', '7201', 'More leads')],
+          types: {7100: 'GENERIC', 7102: 'GENERIC'},
+        }),
+      ),
+      e => assertRefused(e, 'TIKTOK_CATALOG_CHOICE_REQUIRED'),
+      name,
+    );
+    const typed = createPlan(make({}));
+    assert.equal(await resolveTiktokAttached(typed, stageOf(generic)), undefined, name);
+    assert.equal(typed.body.catalog_id, '7100', name);
+    // an e-commerce catalog is no candidate, as for Instant Form (the failed-read case is the shared fill's, tested above)
+    await assert.rejects(
+      resolveTiktokAttached(
+        createPlan(make(none)),
+        stageOf({catalogs: [attachedCatalog('7101', '7200', 'Shop')], types: {7101: 'ECOM'}}),
+      ),
+      e => assertRefused(e, 'RESOURCE_SCOPE_REQUIRED'),
+      name,
+    );
+  }
+});
+test('a catalog on a phone, instant messaging or multi destination lead ad group is sent with a warning, never refused, and its catalog is not found for it (review R3)', async () => {
+  const body = extra =>
+    leadGroup({
+      promotion_target_type: undefined,
+      optimization_goal: 'CLICK',
+      bid_type: 'BID_TYPE_NO_BID',
+      conversion_bid_price: undefined,
+      billing_event: 'CPC',
+      ...extra,
+    });
+  const phone = body({promotion_type: 'LEAD_GEN_CLICK_TO_CALL'});
+  assert.doesNotThrow(() => assertTiktokSmartPlusAdgroup(groupPlan(phone), phone));
+  const check = catalogAdgroupCheck(phone, leadRow(), [catalogState()], () => assert.fail('refused'));
+  assert.match(check.catalog_warning, /documents a catalog only for Instant Form, Website and TikTok Direct Message/);
+  assert.equal(check.catalog_ads, undefined);
+  for (const documented of [leadGroup({}), leadWebsite({}), leadDm({})])
+    assert.equal(
+      catalogAdgroupCheck(documented, leadRow(), [catalogState()], () => assert.fail('refused')).catalog_warning,
+      undefined,
+    );
+  // not found for it, and the refusal does not claim that it is
+  const without = body({
+    promotion_type: 'LEAD_GEN_CLICK_TO_CALL',
+    catalog_id: undefined,
+    catalog_authorized_bc_id: undefined,
+  });
+  assert.throws(
+    () =>
+      catalogAdgroupCheck(without, leadRow(), [], (field, message) => {
+        throw new Error(field + ': ' + message);
+      }),
+    e => /does not find the catalog of this lead destination/.test(e.message) && !/fills them in/.test(e.message),
+  );
+  const plan = createPlan(without);
+  assert.equal(
+    await resolveTiktokAttached(
+      plan,
+      stageOf({catalogs: [attachedCatalog('7100', '7200', 'Leads')], types: {7100: 'GENERIC'}}),
+    ),
+    undefined,
+  );
+  assert.equal(plan.body.catalog_id, undefined);
 });
 
 // ---------- the ads: lead generic, mini series, approved counts ----------

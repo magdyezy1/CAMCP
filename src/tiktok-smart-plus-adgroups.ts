@@ -379,11 +379,13 @@ const websiteGoal = (b: JsonObject) =>
   Object.hasOwn(websiteGoals, b.optimization_goal)
     ? websiteGoals[b.optimization_goal]
     : undefined;
+/** A lead website ad group that names a catalog: the lead generic guide's Website location, which also takes the CLICK goal. */
+const leadWebsiteCatalog = (b: JsonObject) => tiktokLeadDestination(b) === 'website' && b.catalog_id !== undefined;
 /** Whether the ad group optimizes for an event of a pixel: a website conversion ad group, and neither a click nor a lead generation one. */
 const websiteLocation = (l: unknown) => obj(l) && l.promotion_target_type === 'EXTERNAL_WEBSITE';
 const usesPixel = (b: JsonObject) =>
   websiteGoal(b)?.pixel === true ||
-  tiktokLeadDestination(b) === 'website' ||
+  (tiktokLeadDestination(b) === 'website' && !(leadWebsiteCatalog(b) && b.optimization_goal === 'CLICK')) ||
   (tiktokLeadDestination(b) === 'multi' &&
     Array.isArray(b.optimization_locations) &&
     b.optimization_locations.some(websiteLocation));
@@ -478,7 +480,8 @@ const identityFields = ['identity_type', 'identity_id', 'identity_authorized_bc_
 function assertLeadDestination(b: JsonObject, destination: TiktokLeadDestination): void {
   // Every independent rule of the destination is judged and the ad group is refused once with all that are broken (r25-violations-waves-1).
   const set = violationSet('INVALID_TIKTOK_SMART_PLUS_ADGROUP');
-  const goals = tiktokLeadGoals[destination]!;
+  // The lead generic guide (Website location, read 2026-12-05) takes CONVERT or CLICK for an ad group with a catalog; CLICK bills with CPC and takes no pixel or event.
+  const goals = leadWebsiteCatalog(b) ? [...tiktokLeadGoals.website!, 'CLICK'] : tiktokLeadGoals[destination]!;
   const refuseFields = (fields: string[], why: string) => {
     const f = fields.find(k => b[k] !== undefined);
     if (f) invalid(f, '"' + f + '" ' + why);
@@ -575,19 +578,23 @@ function assertLeadDestination(b: JsonObject, destination: TiktokLeadDestination
       if (b.promotion_target_type !== 'EXTERNAL_WEBSITE')
         invalid('promotion_target_type', 'A website form ad group has promotion_target_type EXTERNAL_WEBSITE.');
     });
+    const click = b.optimization_goal === 'CLICK';
     set.rule('pixel_id', () => {
-      if (!tiktokNumericId(b.pixel_id))
+      if (click) refuseFields(['pixel_id'], 'is not supported for the CLICK goal of a lead website ad group.');
+      else if (!tiktokNumericId(b.pixel_id))
         invalid('pixel_id', 'pixel_id must be the numeric ID of the pixel to optimize for.');
     });
     set.rule('optimization_event', () => {
-      if (!leadEvents.includes(b.optimization_event as string))
+      if (click)
+        refuseFields(['optimization_event'], 'is not supported for the CLICK goal of a lead website ad group.');
+      else if (!leadEvents.includes(b.optimization_event as string))
         invalid('optimization_event', 'optimization_event must be a pixel event: ' + leadEvents.join(', ') + '.');
     });
     set.rule('custom_conversion_id', () =>
       refuseFields(['custom_conversion_id'], 'is not part of the website form ad group contract.'),
     );
     set.rule('attribution', () => {
-      if (goalOk && b.optimization_goal === 'WEBSITE_ENGAGEMENT') {
+      if (goalOk && (b.optimization_goal === 'WEBSITE_ENGAGEMENT' || click)) {
         const w = websiteOnly
           .filter(k => !['pixel_id', 'optimization_event'].includes(k))
           .find(k => b[k] !== undefined);
@@ -1251,7 +1258,9 @@ const leadOptimization = (b: JsonObject) => {
   return d === 'website'
     ? b.optimization_goal === 'CONVERT'
       ? b.optimization_event
-      : 'website engagement (WEBSITE_ENGAGEMENT)'
+      : b.optimization_goal === 'CLICK'
+        ? 'clicks (CPC)'
+        : 'website engagement (WEBSITE_ENGAGEMENT)'
     : d === 'multi'
       ? 'leads (LEADS, FORM) across ' + (b.optimization_locations as unknown[]).length + ' destinations'
       : d === 'direct_message' || d === 'im_app'
