@@ -19,6 +19,7 @@ import {registeredProviderHooks, providerHooks} from '../dist/src/provider-hooks
 import {advertiserWorld, answer} from './helpers/tiktok-advertiser-noise.mjs';
 import {standardBodies, standardCreates} from './helpers/tiktok-standard-creates.mjs';
 import {assertRefused} from './helpers/assert-refused.mjs';
+import {requestIdentity} from '../dist/src/write-duplicates.js';
 import {smartPlusReconcileFixture} from './helpers/tiktok-smart-plus-reconcile-fixture.mjs';
 
 const world = () => advertiserWorld({rotating: false});
@@ -177,7 +178,7 @@ test('a Smart+ campaign create with no request_id prepares, the review shows the
   }
 });
 
-test('two separate reviews of the same body get different keys, and each execute sends exactly the key its review showed', async () => {
+test('two separate reviews of the same body get different keys, and its execute sends exactly the key its review showed', async () => {
   const f = standardCreates(world(), {tenant: 'request-id-fill-derived'});
   try {
     const first = (await prepareSmartCampaign(f, smartCampaign())).data,
@@ -186,8 +187,11 @@ test('two separate reviews of the same body get different keys, and each execute
     assert.notEqual(again.request.body.request_id, first.request.body.request_id);
     assert.equal((await f.execute(again)).success, true);
     assert.equal(f.sent[0].body.request_id, again.request.body.request_id);
-    assert.equal((await f.execute(first)).success, true);
-    assert.equal(f.sent[1].body.request_id, first.request.body.request_id);
+    // The earlier review's own key stays what it showed (the stored plan), whatever the later one sent.
+    assert.equal(
+      f.store.document(f.tenant, 'write_review', first.review_id).plan.body.request_id,
+      first.request.body.request_id,
+    );
   } finally {
     f.close();
   }
@@ -259,6 +263,23 @@ test('a Smart+ ad group create with no request_id is filled and says so; its cal
   } finally {
     f.close();
   }
+});
+
+test('the identity the guard against creating twice compares ignores request_id, so a filled key never makes one request two', () => {
+  const plan = key => ({
+    gateway: 'tiktok_native_action',
+    accountId: '7000000000000000002',
+    action: 'tiktok_smart_plus_campaign_create',
+    method: 'POST',
+    path: '/open_api/v1.3/smart_plus/campaign/create/',
+    query: {},
+    body: smartCampaign({request_id: key}),
+  });
+  assert.equal(requestIdentity(plan('111')), requestIdentity(plan('222')));
+  assert.notEqual(
+    requestIdentity(plan('111')),
+    requestIdentity({...plan('111'), body: smartCampaign({request_id: '1', budget: 1})}),
+  );
 });
 
 test('the same Smart+ create prepared again while the first is uncertain is still caught by the guard against creating twice', async () => {
