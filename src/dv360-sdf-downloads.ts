@@ -5,6 +5,7 @@ import type {Store} from './store.js';
 import type {CompiledRequest, Connection, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 import {defineFamily, fail, stateReadOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Structured Data File download tasks on Display & Video 360 API v4, per the pinned Discovery document
@@ -71,71 +72,122 @@ function ids(v: unknown, label: string, max = 200): void {
 }
 export function assertDV360Sdf(p: CompiledRequest): void {
   if (!dv360SdfKind(p)) return;
-  if (Object.keys(p.query).length || Object.keys(p.headers ?? {}).length)
-    invalid('SDF download tasks take no query or header overrides.');
   const b = p.body;
-  if (!obj(b)) invalid('Provide the CreateSdfDownloadTaskRequest body.');
-  if (b.partnerId !== undefined)
-    fail(
-      'ACCOUNT_SCOPE_MISMATCH',
-      'Partner-level SDF downloads are outside this contract; name the selected advertiser.',
-      {},
-      403,
+  // The account scope runs first and is never collected (r25-violations-waves-3c).
+  if (obj(b)) {
+    if (b.partnerId !== undefined)
+      fail(
+        'ACCOUNT_SCOPE_MISMATCH',
+        'Partner-level SDF downloads are outside this contract; name the selected advertiser.',
+        {},
+        403,
+      );
+    if (b.advertiserId !== p.accountId || !id(b.advertiserId))
+      fail(
+        'ACCOUNT_SCOPE_MISMATCH',
+        'advertiserId must be the selected advertiser.',
+        accountConflict(b.advertiserId),
+        403,
+      );
+  }
+  const set = violationSet('INVALID_DV360_SDF_DOWNLOAD');
+  set.rule('query', () => {
+    if (Object.keys(p.query).length || Object.keys(p.headers ?? {}).length)
+      invalid('SDF download tasks take no query or header overrides.');
+  });
+  if (!obj(b)) {
+    set.rule('body', () => invalid('Provide the CreateSdfDownloadTaskRequest body.'));
+    return set.done();
+  }
+  set.rule('body', () => {
+    const extra = Object.keys(b).filter(
+      k => !['version', 'advertiserId', 'parentEntityFilter', 'idFilter', 'inventorySourceFilter'].includes(k),
     );
-  if (b.advertiserId !== p.accountId || !id(b.advertiserId))
-    fail(
-      'ACCOUNT_SCOPE_MISMATCH',
-      'advertiserId must be the selected advertiser.',
-      accountConflict(b.advertiserId),
-      403,
-    );
-  const extra = Object.keys(b).filter(
-    k => !['version', 'advertiserId', 'parentEntityFilter', 'idFilter', 'inventorySourceFilter'].includes(k),
-  );
-  if (extra.length) invalid('Unqualified fields: ' + extra.join(', ') + '.');
-  if (typeof b.version !== 'string' || !/^SDF_VERSION_(UNSPECIFIED|\d+(_\d+)?)$/.test(b.version))
-    invalid('version is an SDF version such as SDF_VERSION_9, or SDF_VERSION_UNSPECIFIED for the advertiser default.');
-  const filters = ['parentEntityFilter', 'idFilter', 'inventorySourceFilter'].filter(k => b[k] !== undefined);
-  if (filters.length !== 1) invalid('Send exactly one of parentEntityFilter, idFilter or inventorySourceFilter.');
+    if (extra.length) invalid('Unqualified fields: ' + extra.join(', ') + '.');
+  });
+  set.rule('version', () => {
+    if (typeof b.version !== 'string' || !/^SDF_VERSION_(UNSPECIFIED|\d+(_\d+)?)$/.test(b.version))
+      invalid(
+        'version is an SDF version such as SDF_VERSION_9, or SDF_VERSION_UNSPECIFIED for the advertiser default.',
+      );
+  });
+  set.rule('filters', () => {
+    const filters = ['parentEntityFilter', 'idFilter', 'inventorySourceFilter'].filter(k => b[k] !== undefined);
+    if (filters.length !== 1) invalid('Send exactly one of parentEntityFilter, idFilter or inventorySourceFilter.');
+  });
   if (b.parentEntityFilter !== undefined) {
     const f = b.parentEntityFilter;
-    if (!obj(f) || Object.keys(f).some(k => !['fileType', 'filterType', 'filterIds'].includes(k)))
-      invalid('parentEntityFilter takes fileType, filterType and filterIds.');
+    // The shape is a guard: the filter's fields are read only when it is an object with its own keys.
     if (
-      !Array.isArray(f.fileType) ||
-      !f.fileType.length ||
-      f.fileType.some((t: unknown) => !fileTypes.includes(String(t))) ||
-      new Set(f.fileType).size !== f.fileType.length
-    )
-      invalid('fileType lists distinct file types such as FILE_TYPE_LINE_ITEM.');
-    if (!filterTypes.includes(f.filterType)) invalid('filterType is one of ' + filterTypes.join(', ') + '.');
-    if (f.filterType === 'FILTER_TYPE_NONE') {
-      if (f.filterIds !== undefined && !(Array.isArray(f.filterIds) && !f.filterIds.length))
-        invalid('FILTER_TYPE_NONE takes no filterIds.');
-    } else {
-      ids(f.filterIds, 'filterIds');
-      if (!(f.filterIds as unknown[]).length)
-        invalid('filterIds names at least one ID for ' + String(f.filterType) + '.');
-      if (
-        f.filterType === 'FILTER_TYPE_ADVERTISER_ID' &&
-        ((f.filterIds as string[]).length !== 1 || (f.filterIds as string[])[0] !== p.accountId)
-      )
-        invalid('FILTER_TYPE_ADVERTISER_ID names the selected advertiser only.');
+      set.rule('parentEntityFilter', () => {
+        if (!obj(f) || Object.keys(f).some(k => !['fileType', 'filterType', 'filterIds'].includes(k)))
+          invalid('parentEntityFilter takes fileType, filterType and filterIds.');
+      }) &&
+      obj(f)
+    ) {
+      set.rule('parentEntityFilter.fileType', () => {
+        if (
+          !Array.isArray(f.fileType) ||
+          !f.fileType.length ||
+          f.fileType.some((t: unknown) => !fileTypes.includes(String(t))) ||
+          new Set(f.fileType).size !== f.fileType.length
+        )
+          invalid('fileType lists distinct file types such as FILE_TYPE_LINE_ITEM.');
+      });
+      const typed = set.rule('parentEntityFilter.filterType', () => {
+        if (!filterTypes.includes(f.filterType)) invalid('filterType is one of ' + filterTypes.join(', ') + '.');
+      });
+      // The ID rules read the filter type: they run only when it held.
+      if (typed && f.filterType === 'FILTER_TYPE_NONE')
+        set.rule('parentEntityFilter.filterIds', () => {
+          if (f.filterIds !== undefined && !(Array.isArray(f.filterIds) && !f.filterIds.length))
+            invalid('FILTER_TYPE_NONE takes no filterIds.');
+        });
+      else if (typed) {
+        if (set.rule('parentEntityFilter.filterIds', () => ids(f.filterIds, 'filterIds'))) {
+          const named = set.rule('parentEntityFilter.filterIds', () => {
+            if (!(f.filterIds as unknown[]).length)
+              invalid('filterIds names at least one ID for ' + String(f.filterType) + '.');
+          });
+          if (named && f.filterType === 'FILTER_TYPE_ADVERTISER_ID')
+            set.rule('parentEntityFilter.filterIds', () => {
+              if ((f.filterIds as string[]).length !== 1 || (f.filterIds as string[])[0] !== p.accountId)
+                invalid('FILTER_TYPE_ADVERTISER_ID names the selected advertiser only.');
+            });
+        }
+      }
     }
   }
   if (b.idFilter !== undefined) {
     const f = b.idFilter;
-    if (!obj(f) || Object.keys(f).some(k => !idLists.includes(k)))
-      invalid('idFilter takes ' + idLists.join(', ') + '.');
-    for (const k of Object.keys(f)) ids(f[k], k, 150);
-    if (!Object.values(f).some(v => Array.isArray(v) && v.length)) invalid('idFilter names at least one ID.');
+    if (
+      set.rule('idFilter', () => {
+        if (!obj(f) || Object.keys(f).some(k => !idLists.includes(k)))
+          invalid('idFilter takes ' + idLists.join(', ') + '.');
+      }) &&
+      obj(f)
+    ) {
+      let held = true;
+      for (const k of Object.keys(f)) held = set.rule('idFilter.' + k, () => ids(f[k], k, 150)) && held;
+      if (held)
+        set.rule('idFilter', () => {
+          if (!Object.values(f).some(v => Array.isArray(v) && v.length)) invalid('idFilter names at least one ID.');
+        });
+    }
   }
   if (b.inventorySourceFilter !== undefined) {
     const f = b.inventorySourceFilter;
-    if (!obj(f) || Object.keys(f).some(k => k !== 'inventorySourceIds'))
-      invalid('inventorySourceFilter takes inventorySourceIds (empty for all).');
-    if (f.inventorySourceIds !== undefined) ids(f.inventorySourceIds, 'inventorySourceIds');
+    if (
+      set.rule('inventorySourceFilter', () => {
+        if (!obj(f) || Object.keys(f).some(k => k !== 'inventorySourceIds'))
+          invalid('inventorySourceFilter takes inventorySourceIds (empty for all).');
+      }) &&
+      obj(f) &&
+      f.inventorySourceIds !== undefined
+    )
+      set.rule('inventorySourceFilter.inventorySourceIds', () => ids(f.inventorySourceIds, 'inventorySourceIds'));
   }
+  set.done();
 }
 export function assertDV360SdfScope(c: Connection): void {
   if (!c.scopes.includes(oauthScope))

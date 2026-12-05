@@ -9,6 +9,7 @@ import {dv360AdGroupStateRead, readDV360AdGroups} from './dv360-demand-gen-ad-gr
 import {pinnedJson} from './pinned-json.js';
 import {deprecationEffective, refuseDeprecated} from './provider-deprecations.js';
 import {defineFamily, fail, stateReadOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Demand Gen ads on Display & Video 360 API v4, per the pinned Discovery document (AdGroupAd, DemandGenVideoAd,
@@ -190,63 +191,102 @@ function ad(type: string, a: unknown): void {
 export function assertDV360Ad(p: CompiledRequest): void {
   const kind = dv360AdKind(p);
   if (!kind) return;
+  // The account scope runs first and is never collected (r25-violations-waves-3c).
   if (advertiserOf(p) !== p.accountId)
     fail('ACCOUNT_SCOPE_MISMATCH', 'The request must use the selected advertiser.', {}, 403);
-  if (Object.keys(p.headers).length || Object.keys(p.query).some(k => kind !== 'patch' || k !== 'updateMask'))
-    invalid('Ad requests take no query or header overrides' + (kind === 'patch' ? ' besides updateMask' : '') + '.');
+  // The pinned model's refusal is INVALID_VENDOR_BODY (discovery-body.ts): it is a rule of this contract.
+  const rules = violationSet('INVALID_DV360_AD', ['INVALID_VENDOR_BODY']);
+  rules.rule('query', () => {
+    if (Object.keys(p.headers).length || Object.keys(p.query).some(k => kind !== 'patch' || k !== 'updateMask'))
+      invalid('Ad requests take no query or header overrides' + (kind === 'patch' ? ' besides updateMask' : '') + '.');
+  });
   if (kind === 'delete') {
-    if (p.body !== undefined && !(obj(p.body) && !Object.keys(p.body).length)) invalid('Deleting an ad takes no body.');
-    return;
+    rules.rule('body', () => {
+      if (p.body !== undefined && !(obj(p.body) && !Object.keys(p.body).length))
+        invalid('Deleting an ad takes no body.');
+    });
+    return rules.done();
   }
   const a = p.body;
-  if (!obj(a)) invalid('Provide the native AdGroupAd object.');
-  const allowed = kind === 'create' ? [...dv360AdFields, 'adGroupId'] : dv360AdFields,
-    unknown = Object.keys(a).filter(k => !allowed.includes(k));
-  if (unknown.length)
-    invalid(
-      'Unqualified ad fields: ' +
-        unknown.join(', ') +
-        '. IDs, names and policy are assigned by DV360' +
-        (kind === 'patch' ? ', and the ad group cannot change' : '') +
-        '; only Demand Gen ads can be written.',
-    );
-  validateDiscoveryBody('AdGroupAd', models(), a, kind === 'create');
-  let set: string[];
+  if (!obj(a)) {
+    rules.rule('body', () => invalid('Provide the native AdGroupAd object.'));
+    return rules.done();
+  }
+  const allowed = kind === 'create' ? [...dv360AdFields, 'adGroupId'] : dv360AdFields;
+  rules.rule('body', () => {
+    const unknown = Object.keys(a).filter(k => !allowed.includes(k));
+    if (unknown.length)
+      invalid(
+        'Unqualified ad fields: ' +
+          unknown.join(', ') +
+          '. IDs, names and policy are assigned by DV360' +
+          (kind === 'patch' ? ', and the ad group cannot change' : '') +
+          '; only Demand Gen ads can be written.',
+      );
+  });
+  // The field rules read values the pinned model has judged: they run only after it held.
+  const modeled = rules.rule('body', () => validateDiscoveryBody('AdGroupAd', models(), a, kind === 'create'));
+  let set: string[] | undefined;
   if (kind === 'create') {
-    if (typeof a.adGroupId !== 'string' || !numeric(a.adGroupId))
-      invalid('adGroupId is the numeric ID of the Demand Gen ad group, as a string.');
-    const missing = ['displayName', 'entityStatus'].filter(k => a[k] === undefined);
-    if (missing.length) invalid('Creation needs ' + missing.join(', ') + '.');
-    if (types.filter(t => a[t] !== undefined).length !== 1)
-      invalid('An ad is exactly one of ' + types.join(', ') + '.');
+    rules.rule('adGroupId', () => {
+      if (typeof a.adGroupId !== 'string' || !numeric(a.adGroupId))
+        invalid('adGroupId is the numeric ID of the Demand Gen ad group, as a string.');
+    });
+    rules.rule('body', () => {
+      const missing = ['displayName', 'entityStatus'].filter(k => a[k] === undefined);
+      if (missing.length) invalid('Creation needs ' + missing.join(', ') + '.');
+    });
+    rules.rule('body', () => {
+      if (types.filter(t => a[t] !== undefined).length !== 1)
+        invalid('An ad is exactly one of ' + types.join(', ') + '.');
+    });
     set = Object.keys(a);
   } else {
-    set = mask(p);
-    if (!set.length || set.some(f => !dv360AdFields.includes(f)) || new Set(set).size !== set.length)
-      invalid('updateMask lists distinct top-level fields among ' + dv360AdFields.join(', ') + '.');
-    const extra = Object.keys(a).filter(k => !set.includes(k)),
-      absent = set.filter(k => a[k] === undefined);
-    if (extra.length || absent.length)
-      invalid(
-        'The body carries exactly the fields in updateMask' +
-          (extra.length ? '; not masked: ' + extra.join(', ') : '') +
-          (absent.length ? '; missing: ' + absent.join(', ') : '') +
-          '.',
-      );
-    if (set.filter(f => types.includes(f)).length > 1) invalid('A patch sets at most one ad type.');
+    const m = mask(p);
+    // The mask is a guard for the rules that read it.
+    if (
+      rules.rule('updateMask', () => {
+        if (!m.length || m.some(f => !dv360AdFields.includes(f)) || new Set(m).size !== m.length)
+          invalid('updateMask lists distinct top-level fields among ' + dv360AdFields.join(', ') + '.');
+      })
+    ) {
+      set = m;
+      rules.rule('body', () => {
+        const extra = Object.keys(a).filter(k => !m.includes(k)),
+          absent = m.filter(k => a[k] === undefined);
+        if (extra.length || absent.length)
+          invalid(
+            'The body carries exactly the fields in updateMask' +
+              (extra.length ? '; not masked: ' + extra.join(', ') : '') +
+              (absent.length ? '; missing: ' + absent.join(', ') : '') +
+              '.',
+          );
+      });
+      rules.rule('updateMask', () => {
+        if (m.filter(f => types.includes(f)).length > 1) invalid('A patch sets at most one ad type.');
+      });
+    }
   }
-  if (
-    set.includes('displayName') &&
-    (typeof a.displayName !== 'string' ||
-      !a.displayName.trim() ||
-      a.displayName !== a.displayName.trim() ||
-      Buffer.byteLength(a.displayName, 'utf8') > 255 ||
-      /[\u0000-\u001f]/.test(a.displayName))
-  )
-    invalid('displayName is 1–255 UTF-8 bytes without surrounding spaces or control characters.');
-  if (set.includes('entityStatus') && !statuses.includes(a.entityStatus))
-    invalid('entityStatus is ENTITY_STATUS_PAUSED or ENTITY_STATUS_ACTIVE.');
-  for (const t of types) if (set.includes(t)) ad(t, a[t]);
+  if (set && modeled) {
+    const present = set;
+    if (present.includes('displayName'))
+      rules.rule('displayName', () => {
+        if (
+          typeof a.displayName !== 'string' ||
+          !a.displayName.trim() ||
+          a.displayName !== a.displayName.trim() ||
+          Buffer.byteLength(a.displayName, 'utf8') > 255 ||
+          /[\u0000-\u001f]/.test(a.displayName)
+        )
+          invalid('displayName is 1–255 UTF-8 bytes without surrounding spaces or control characters.');
+      });
+    if (present.includes('entityStatus'))
+      rules.rule('entityStatus', () => {
+        if (!statuses.includes(a.entityStatus)) invalid('entityStatus is ENTITY_STATUS_PAUSED or ENTITY_STATUS_ACTIVE.');
+      });
+    for (const t of types) if (present.includes(t)) rules.rule(t, () => ad(t, a[t]));
+  }
+  rules.done();
 }
 
 const videoIds = (p: CompiledRequest): string[] => {

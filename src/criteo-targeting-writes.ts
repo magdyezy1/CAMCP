@@ -5,6 +5,7 @@ import {stable} from './security.js';
 import type {CompiledRequest, Connection, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 import {criteoPrefix, criteoRoute} from './criteo-version.js';
+import {violationSet} from './violation-set.js';
 
 const prefix = criteoPrefix,
   gateway = 'criteo_native_action';
@@ -53,26 +54,61 @@ const lineId = (p: CompiledRequest) => p.path.split('/')[4]!;
 export function assertCriteoTargeting(p: CompiledRequest) {
   const kind = criteoTargetingKind(p);
   if (!kind) return;
-  if (!id(p.accountId) || Object.keys(p.query).length || Object.keys(p.headers).length)
-    fail('Use a selected numeric Criteo account without request overrides.');
-  if (!object(p.body)) fail('Provide a native data.attributes body.');
-  keys(p.body, ['data']);
-  const data = p.body.data;
-  if (!object(data) || !object(data.attributes)) fail('Provide native data.attributes.');
-  keys(data, ['type', 'attributes']);
-  if (data.type !== undefined && (typeof data.type !== 'string' || !data.type || data.type.length > 128))
-    fail('A supplied native type must be a nonempty string.');
+  const set = violationSet('CRITEO_TARGETING_INVALID');
+  set.rule('request', () => {
+    if (!id(p.accountId) || Object.keys(p.query).length || Object.keys(p.headers).length)
+      fail('Use a selected numeric Criteo account without request overrides.');
+  });
+  const body = p.body;
+  // The shapes are guards: the data and the attributes are read only from a body that held.
+  if (
+    !set.rule('body', () => {
+      if (!object(body)) fail('Provide a native data.attributes body.');
+    }) ||
+    !object(body)
+  )
+    return set.done();
+  set.rule('body', () => keys(body, ['data']));
+  const data = body.data;
+  if (
+    !set.rule('data', () => {
+      if (!object(data) || !object(data.attributes)) fail('Provide native data.attributes.');
+    }) ||
+    !object(data) ||
+    !object(data.attributes)
+  )
+    return set.done();
+  set.rule('data', () => keys(data, ['type', 'attributes']));
+  set.rule('data.type', () => {
+    if (data.type !== undefined && (typeof data.type !== 'string' || !data.type || data.type.length > 128))
+      fail('A supplied native type must be a nonempty string.');
+  });
   const attributes = data.attributes;
-  keys(attributes, [...fields[kind]!, ...(p.method === 'PUT' ? ['scope'] : [])]);
-  if (p.method === 'PUT' && !['include', 'exclude'].includes(attributes.scope))
-    fail('Scope changes require include or exclude.');
-  let n = 0;
+  set.rule('data.attributes', () =>
+    keys(attributes, [...fields[kind]!, ...(p.method === 'PUT' ? ['scope'] : [])]),
+  );
+  if (p.method === 'PUT')
+    set.rule('data.attributes.scope', () => {
+      if (!['include', 'exclude'].includes(attributes.scope)) fail('Scope changes require include or exclude.');
+    });
+  let n = 0,
+    counted = true;
   for (const key of fields[kind]!)
-    if (attributes[key] !== undefined) n += list(attributes[key], key, 100).length;
-    else if (p.method === 'PUT' || kind !== 'add-to-basket')
-      fail('Explicit native target arrays are required, including empty arrays when preserving an empty set.');
-  if (n > 100 || (p.method !== 'PUT' && !n))
-    fail('Each review accepts 1–100 membership changes, or a scope change preserving up to 100 existing targets.');
+    counted =
+      set.rule('data.attributes.' + key, () => {
+        if (attributes[key] !== undefined) n += list(attributes[key], key, 100).length;
+        else if (p.method === 'PUT' || kind !== 'add-to-basket')
+          fail('Explicit native target arrays are required, including empty arrays when preserving an empty set.');
+      }) && counted;
+  // The count reads every list that held: it runs only when they all did.
+  if (counted)
+    set.rule('data.attributes', () => {
+      if (n > 100 || (p.method !== 'PUT' && !n))
+        fail(
+          'Each review accepts 1–100 membership changes, or a scope change preserving up to 100 existing targets.',
+        );
+    });
+  set.done();
 }
 export function assertCriteoTargetingScopes(c: Connection) {
   if (!['RetailMedia_Campaign_Read', 'RetailMedia_Campaign_Manage'].every(s => c.scopes.includes(s)))

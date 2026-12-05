@@ -6,6 +6,7 @@ import type {CompiledRequest, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 import {pinnedJson} from './pinned-json.js';
 import {defineFamily, fail, stateReadOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * YouTube video ad assets of DV360 advertisers on Display & Video 360 API v4, per the pinned Discovery document (AdAsset,
@@ -52,44 +53,80 @@ export function assertDV360AdAsset(p: CompiledRequest): void {
   if (!kind) return;
   if (advertiserOf(p) !== p.accountId)
     fail('ACCOUNT_SCOPE_MISMATCH', 'The request must use the selected advertiser.', {}, 403);
-  if (Object.keys(p.query).length || Object.keys(p.headers).length)
-    invalid('Ad asset requests take no query or header overrides.');
+  // The account scope runs first and is never collected (r25-violations-waves-3c). The pinned model's refusal is INVALID_VENDOR_BODY
+  // (discovery-body.ts): it is a rule of this contract.
+  const set = violationSet('INVALID_DV360_AD_ASSET', ['INVALID_VENDOR_BODY']);
+  set.rule('query', () => {
+    if (Object.keys(p.query).length || Object.keys(p.headers).length)
+      invalid('Ad asset requests take no query or header overrides.');
+  });
   const b = p.body;
-  if (!obj(b)) invalid('Provide the native request object.');
-  validateDiscoveryBody(kind === 'create' ? 'CreateAdAssetRequest' : 'BulkCreateAdAssetsRequest', models(), b, true);
-  if (kind === 'create' && (Object.keys(b).length !== 1 || !obj(b.adAsset))) invalid('Creation takes {adAsset}.');
-  if (
-    kind === 'bulk' &&
-    (Object.keys(b).length !== 1 || !Array.isArray(b.adAssets) || !b.adAssets.length || b.adAssets.length > maxAssets)
-  )
-    invalid('Bulk creation takes {adAssets} with 1 to ' + maxAssets + ' assets.');
-  const seen = new Set<string>();
-  for (const a of assets(p)) {
-    if (
-      !obj(a) ||
-      Object.keys(a).some(k => !['adAssetType', 'youtubeVideoAsset', 'syntheticContentAttestationStatus'].includes(k))
-    )
-      invalid(
-        'An ad asset sets adAssetType, youtubeVideoAsset and optionally syntheticContentAttestationStatus; IDs, names and status are assigned by DV360.',
-      );
-    if (a.adAssetType !== 'AD_ASSET_TYPE_YOUTUBE_VIDEO')
-      invalid(
-        'Only YouTube video assets are created this way; image assets are uploaded as media, which is not qualified.',
-      );
-    if (
-      !obj(a.youtubeVideoAsset) ||
-      Object.keys(a.youtubeVideoAsset).some(k => k !== 'youtubeVideoId') ||
-      !video(a.youtubeVideoAsset.youtubeVideoId)
-    )
-      invalid('youtubeVideoAsset.youtubeVideoId is the 11-character ID of the YouTube video URL.');
-    if (
-      a.syntheticContentAttestationStatus !== undefined &&
-      !attestations.includes(a.syntheticContentAttestationStatus)
-    )
-      invalid('syntheticContentAttestationStatus is NOT_SYNTHETIC or IS_SYNTHETIC.');
-    if (seen.has(videoOf(a))) invalid('YouTube video ' + videoOf(a) + ' is listed twice.');
-    seen.add(videoOf(a));
+  if (!obj(b)) {
+    set.rule('body', () => invalid('Provide the native request object.'));
+    return set.done();
   }
+  const modeled = set.rule('body', () =>
+    validateDiscoveryBody(kind === 'create' ? 'CreateAdAssetRequest' : 'BulkCreateAdAssetsRequest', models(), b, true),
+  );
+  // The shape is a guard: the assets are read only from a body that held.
+  const shaped = set.rule(kind === 'create' ? 'adAsset' : 'adAssets', () => {
+    if (kind === 'create' && (Object.keys(b).length !== 1 || !obj(b.adAsset))) invalid('Creation takes {adAsset}.');
+    if (
+      kind === 'bulk' &&
+      (Object.keys(b).length !== 1 ||
+        !Array.isArray(b.adAssets) ||
+        !b.adAssets.length ||
+        b.adAssets.length > maxAssets)
+    )
+      invalid('Bulk creation takes {adAssets} with 1 to ' + maxAssets + ' assets.');
+  });
+  if (!modeled || !shaped) return set.done();
+  const seen = new Set<string>();
+  assets(p).forEach((a, i) => {
+    const at = kind === 'create' ? 'adAsset' : 'adAssets[' + i + ']';
+    // Each asset's rules read the asset: the shape is a guard, and the duplicate rule reads the video that held.
+    if (
+      !set.rule(at, () => {
+        if (
+          !obj(a) ||
+          Object.keys(a).some(
+            k => !['adAssetType', 'youtubeVideoAsset', 'syntheticContentAttestationStatus'].includes(k),
+          )
+        )
+          invalid(
+            'An ad asset sets adAssetType, youtubeVideoAsset and optionally syntheticContentAttestationStatus; IDs, names and status are assigned by DV360.',
+          );
+      })
+    )
+      return;
+    set.rule(at + '.adAssetType', () => {
+      if (a.adAssetType !== 'AD_ASSET_TYPE_YOUTUBE_VIDEO')
+        invalid(
+          'Only YouTube video assets are created this way; image assets are uploaded as media, which is not qualified.',
+        );
+    });
+    const named = set.rule(at + '.youtubeVideoAsset', () => {
+      if (
+        !obj(a.youtubeVideoAsset) ||
+        Object.keys(a.youtubeVideoAsset).some(k => k !== 'youtubeVideoId') ||
+        !video(a.youtubeVideoAsset.youtubeVideoId)
+      )
+        invalid('youtubeVideoAsset.youtubeVideoId is the 11-character ID of the YouTube video URL.');
+    });
+    set.rule(at + '.syntheticContentAttestationStatus', () => {
+      if (
+        a.syntheticContentAttestationStatus !== undefined &&
+        !attestations.includes(a.syntheticContentAttestationStatus)
+      )
+        invalid('syntheticContentAttestationStatus is NOT_SYNTHETIC or IS_SYNTHETIC.');
+    });
+    if (named)
+      set.rule(at + '.youtubeVideoAsset', () => {
+        if (seen.has(videoOf(a))) invalid('YouTube video ' + videoOf(a) + ' is listed twice.');
+        seen.add(videoOf(a));
+      });
+  });
+  set.done();
 }
 
 const read = (p: CompiledRequest, path: string, query: JsonObject): CompiledRequest =>

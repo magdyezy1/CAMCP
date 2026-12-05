@@ -9,6 +9,7 @@ import type {CompiledRequest, Connection, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 import {criteoPrefix, criteoRoute} from './criteo-version.js';
 import {restateView} from './plain-update.js';
+import {violationSet} from './violation-set.js';
 
 type Send = (plan: CompiledRequest) => Promise<TransportResult>;
 const gateway = 'criteo_native_action',
@@ -92,63 +93,99 @@ const standIn: JsonObject = {
   onBehalfCompanyName: null,
 };
 function validateAttributes(a: JsonObject, partial = false) {
+  const set = violationSet('CRITEO_CAMPAIGN_INVALID');
   if (partial) a = {...standIn, ...a};
-  else if (criteoCampaignFields.some(f => !Object.hasOwn(a, f)))
-    fail(
-      'The campaign PUT is not complete: every writable campaign field must be in it, because Criteo treats an omitted field as null. AMCP fills them from the live read, and this one did not return them all.',
-    );
-  if (
-    !text(a.name, 255) ||
-    a.isAutoDailyPacing !== false ||
-    !['budget', 'dailyPacing', 'monthlyPacing'].every(k => money(a[k])) ||
-    a.dailyPacing === 0 ||
-    a.monthlyPacing === 0
+  // Completeness is a guard: the rules below read the fields it requires.
+  else if (
+    !set.rule('data.attributes', () => {
+      if (criteoCampaignFields.some(f => !Object.hasOwn(a, f)))
+        fail(
+          'The campaign PUT is not complete: every writable campaign field must be in it, because Criteo treats an omitted field as null. AMCP fills them from the live read, and this one did not return them all.',
+        );
+    })
   )
-    fail(
-      'Use a named auction campaign with an explicit finite nonnegative lifetime limit and positive daily/monthly limits and isAutoDailyPacing=false. Uncapped and automatic pacing variants need a separate contract.',
-    );
-  if (!timestamp(a.startDate) || !timestamp(a.endDate) || Date.parse(a.startDate) >= Date.parse(a.endDate))
-    fail('Explicit startDate and later endDate must be ISO-8601 timestamps with offsets.');
-  if (
-    !['7D', '14D', '30D'].includes(a.clickAttributionWindow) ||
-    !['none', '1D', '7D', '14D', '30D'].includes(a.viewAttributionWindow) ||
-    (parseInt(a.viewAttributionWindow) || 0) > parseInt(a.clickAttributionWindow) ||
-    !attributionScopes.includes(a.clickAttributionScope) ||
-    !attributionScopes.includes(a.viewAttributionScope)
-  )
-    fail('Use explicit supported attribution scopes and windows, with view no longer than click.');
+    return set.done();
+  set.rule('name', () => {
+    if (
+      !text(a.name, 255) ||
+      a.isAutoDailyPacing !== false ||
+      !['budget', 'dailyPacing', 'monthlyPacing'].every(k => money(a[k])) ||
+      a.dailyPacing === 0 ||
+      a.monthlyPacing === 0
+    )
+      fail(
+        'Use a named auction campaign with an explicit finite nonnegative lifetime limit and positive daily/monthly limits and isAutoDailyPacing=false. Uncapped and automatic pacing variants need a separate contract.',
+      );
+  });
+  set.rule('startDate', () => {
+    if (!timestamp(a.startDate) || !timestamp(a.endDate) || Date.parse(a.startDate) >= Date.parse(a.endDate))
+      fail('Explicit startDate and later endDate must be ISO-8601 timestamps with offsets.');
+  });
+  set.rule('clickAttributionWindow', () => {
+    if (
+      !['7D', '14D', '30D'].includes(a.clickAttributionWindow) ||
+      !['none', '1D', '7D', '14D', '30D'].includes(a.viewAttributionWindow) ||
+      (parseInt(a.viewAttributionWindow) || 0) > parseInt(a.clickAttributionWindow) ||
+      !attributionScopes.includes(a.clickAttributionScope) ||
+      !attributionScopes.includes(a.viewAttributionScope)
+    )
+      fail('Use explicit supported attribution scopes and windows, with view no longer than click.');
+  });
   for (const k of ['companyName', 'onBehalfCompanyName'])
-    if (a[k] !== null && !text(a[k], 255))
-      fail('Company names must be explicit text or null; AMCP does not invent the advertiser identity.');
+    set.rule(k, () => {
+      if (a[k] !== null && !text(a[k], 255))
+        fail('Company names must be explicit text or null; AMCP does not invent the advertiser identity.');
+    });
+  set.done();
 }
 export function assertCriteoCampaign(p: CompiledRequest) {
   const kind = criteoCampaignKind(p);
   if (!kind) return;
+  const set = violationSet('CRITEO_CAMPAIGN_INVALID');
+  // One sentence names the account, the overrides and the body shape: it is a guard, and the wrapper is read only from a body that held.
   if (
-    !id(p.accountId) ||
-    Object.keys(p.query).length ||
-    Object.keys(p.headers).length ||
+    !set.rule('request', () => {
+      if (
+        !id(p.accountId) ||
+        Object.keys(p.query).length ||
+        Object.keys(p.headers).length ||
+        !object(p.body) ||
+        !object(p.body.data) ||
+        !object(p.body.data.attributes)
+      )
+        fail('Use one numeric account and a native data.attributes body without query/header overrides.');
+    }) ||
     !object(p.body) ||
     !object(p.body.data) ||
     !object(p.body.data.attributes)
   )
-    fail('Use one numeric account and a native data.attributes body without query/header overrides.');
-  only(p.body, ['data']);
-  const d = p.body.data;
-  only(d, kind === 'create' ? ['type', 'attributes'] : ['id', 'type', 'attributes']);
-  if (
-    d.type !== 'Campaign' ||
-    (kind === 'create' && p.path !== prefix + '/accounts/' + p.accountId + '/campaigns') ||
-    (kind === 'update' && (!id(d.id) || p.path !== prefix + '/campaigns/' + d.id))
-  )
-    fail('The native wrapper identity must match the exact campaign/account path.');
-  only(d.attributes, [...criteoCampaignFields, ...(kind === 'create' ? ['type', 'drawableBalanceIds'] : [])]);
+    return set.done();
+  const body = p.body,
+    d = p.body.data,
+    attrs = p.body.data.attributes;
+  set.rule('body', () => only(body, ['data']));
+  set.rule('data', () => only(d, kind === 'create' ? ['type', 'attributes'] : ['id', 'type', 'attributes']));
+  set.rule('data.type', () => {
+    if (
+      d.type !== 'Campaign' ||
+      (kind === 'create' && p.path !== prefix + '/accounts/' + p.accountId + '/campaigns') ||
+      (kind === 'update' && (!id(d.id) || p.path !== prefix + '/campaigns/' + d.id))
+    )
+      fail('The native wrapper identity must match the exact campaign/account path.');
+  });
+  set.rule('data.attributes', () =>
+    only(attrs, [...criteoCampaignFields, ...(kind === 'create' ? ['type', 'drawableBalanceIds'] : [])]),
+  );
   // An update may leave fields out: the review restates them from its live read before the request is sent (below).
   // A stand-in stands for a left-out field only before the review has filled the request from its read (`readRestated`): the request that is
   // sent is always checked complete, with the full list of writable fields required.
-  validateAttributes(d.attributes, kind === 'update' && p.readRestated !== true);
-  if (kind === 'create' && (d.attributes.type !== 'auction' || !ids(d.attributes.drawableBalanceIds)))
-    fail('Creation requires type=auction and an explicit set of up to 50 drawable balance IDs from this account.');
+  set.rule('data.attributes', () => validateAttributes(attrs, kind === 'update' && p.readRestated !== true));
+  if (kind === 'create')
+    set.rule('data.attributes.type', () => {
+      if (attrs.type !== 'auction' || !ids(attrs.drawableBalanceIds))
+        fail('Creation requires type=auction and an explicit set of up to 50 drawable balance IDs from this account.');
+    });
+  set.done();
 }
 export function assertCriteoCampaignScopes(c: Connection, write = false) {
   const required = [

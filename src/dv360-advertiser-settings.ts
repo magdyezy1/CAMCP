@@ -4,6 +4,7 @@ import type {TransportResult} from './transport.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {assertDV360WriteScope} from './dv360-scope.js';
 import {defineFamily, fail, stateReadOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Settings of the selected DV360 advertiser, Display & Video 360 API v4 (pinned Discovery document: advertisers.patch,
@@ -64,71 +65,93 @@ export function assertDV360Advertiser(p: CompiledRequest): void {
   if (!dv360AdvertiserKind(p)) return;
   if (advertiserOf(p) !== p.accountId)
     fail('ACCOUNT_SCOPE_MISMATCH', 'The request must use the selected advertiser.', {}, 403);
-  if (Object.keys(p.headers).length || Object.keys(p.query).some(k => k !== 'updateMask'))
-    invalid('Advertiser updates take updateMask and no other query or header overrides.');
+  const set = violationSet('INVALID_DV360_ADVERTISER_SETTING');
+  set.rule('query', () => {
+    if (Object.keys(p.headers).length || Object.keys(p.query).some(k => k !== 'updateMask'))
+      invalid('Advertiser updates take updateMask and no other query or header overrides.');
+  });
   const m = mask(p);
-  if (!m.length || new Set(m).size !== m.length || m.some(f => !fields.includes(f)))
-    invalid(
-      'updateMask lists fields among ' +
-        fields.join(', ') +
-        '; billing, ad server, currency, partner, data access and consent settings are outside this contract.',
-    );
+  // The mask is a guard: the body and the fields are judged against it only when it held.
+  const masked = set.rule('updateMask', () => {
+    if (!m.length || new Set(m).size !== m.length || m.some(f => !fields.includes(f)))
+      invalid(
+        'updateMask lists fields among ' +
+          fields.join(', ') +
+          '; billing, ad server, currency, partner, data access and consent settings are outside this contract.',
+      );
+  });
   const b = p.body;
-  if (!object(b)) invalid('Provide the native Advertiser object.');
+  if (!object(b)) {
+    set.rule('body', () => invalid('Provide the native Advertiser object.'));
+    return set.done();
+  }
+  if (!masked) return set.done();
   const tops = new Set(m.map(f => f.split('.')[0]!));
   for (const [k, v] of Object.entries(b)) {
-    if (!tops.has(k)) invalid('The body carries exactly the fields in updateMask; not masked: ' + k + '.');
-    if (object(v)) {
-      const extra = Object.keys(v).filter(c => !m.includes(k + '.' + c));
-      if (extra.length)
-        invalid(
-          'The body carries exactly the fields in updateMask; not masked: ' +
-            extra.map(c => k + '.' + c).join(', ') +
-            '.',
-        );
-    }
+    const known = set.rule(k, () => {
+      if (!tops.has(k)) invalid('The body carries exactly the fields in updateMask; not masked: ' + k + '.');
+    });
+    if (known)
+      set.rule(k, () => {
+        if (object(v)) {
+          const extra = Object.keys(v).filter(c => !m.includes(k + '.' + c));
+          if (extra.length)
+            invalid(
+              'The body carries exactly the fields in updateMask; not masked: ' +
+                extra.map(c => k + '.' + c).join(', ') +
+                '.',
+            );
+        }
+      });
   }
   for (const [f, v] of Object.entries(writes(p))) {
-    if (v === undefined) invalid(f + ' is named in updateMask but not sent.');
-    if (
-      f === 'displayName' &&
-      (typeof v !== 'string' ||
-        !v.trim() ||
-        v !== v.trim() ||
-        Buffer.byteLength(v, 'utf8') > 240 ||
-        /[\u0000-\u001f]/.test(v))
-    )
-      invalid('displayName is 1–240 UTF-8 bytes without surrounding spaces or control characters.');
-    if (f === 'entityStatus' && !statuses.includes(String(v)))
-      invalid(
-        'entityStatus is ENTITY_STATUS_ACTIVE or ENTITY_STATUS_PAUSED; scheduling the advertiser for deletion is outside this contract.',
-      );
-    if (
-      f === 'generalConfig.domainUrl' &&
-      (typeof v !== 'string' || !/^https?:\/\/[A-Za-z0-9.-]+(?::\d+)?\/?$/.test(v))
-    )
-      invalid('generalConfig.domainUrl is http:// or https:// and a domain, with no path or query string.');
-    if (
-      f === 'defaultBusinessName' &&
-      (typeof v !== 'string' || v !== v.trim() || [...v].length > 255 || /[\u0000-\u001f]/.test(v))
-    )
-      invalid(
-        'defaultBusinessName is text of up to 255 characters without surrounding spaces or control characters; "" clears it.',
-      );
-    if (f === 'defaultLogoAssetId' && (typeof v !== 'string' || !/^[1-9]\d{0,18}$/.test(v)))
-      invalid('defaultLogoAssetId is the numeric ID of an image ad asset of the advertiser, as a string.');
-    if (
-      f === 'integrationDetails.integrationCode' &&
-      (typeof v !== 'string' || [...v].length > 500 || /[\u0000-\u001f]/.test(v))
-    )
-      invalid('integrationDetails.integrationCode is text of up to 500 characters.');
-    if (f === 'servingConfig.exemptTvFromViewabilityTargeting' && typeof v !== 'boolean')
-      invalid('servingConfig.exemptTvFromViewabilityTargeting is a boolean.');
-    if (f === 'containsEuPoliticalAds' && !declarations.includes(String(v)))
-      invalid(
-        'containsEuPoliticalAds is CONTAINS_EU_POLITICAL_ADVERTISING or DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING.',
-      );
+    // A named field that was not sent has no value to judge.
+    const sent = set.rule(f, () => {
+      if (v === undefined) invalid(f + ' is named in updateMask but not sent.');
+    });
+    if (!sent) continue;
+    set.rule(f, () => {
+      if (
+        f === 'displayName' &&
+        (typeof v !== 'string' ||
+          !v.trim() ||
+          v !== v.trim() ||
+          Buffer.byteLength(v, 'utf8') > 240 ||
+          /[\u0000-\u001f]/.test(v))
+      )
+        invalid('displayName is 1–240 UTF-8 bytes without surrounding spaces or control characters.');
+      if (f === 'entityStatus' && !statuses.includes(String(v)))
+        invalid(
+          'entityStatus is ENTITY_STATUS_ACTIVE or ENTITY_STATUS_PAUSED; scheduling the advertiser for deletion is outside this contract.',
+        );
+      if (
+        f === 'generalConfig.domainUrl' &&
+        (typeof v !== 'string' || !/^https?:\/\/[A-Za-z0-9.-]+(?::\d+)?\/?$/.test(v))
+      )
+        invalid('generalConfig.domainUrl is http:// or https:// and a domain, with no path or query string.');
+      if (
+        f === 'defaultBusinessName' &&
+        (typeof v !== 'string' || v !== v.trim() || [...v].length > 255 || /[\u0000-\u001f]/.test(v))
+      )
+        invalid(
+          'defaultBusinessName is text of up to 255 characters without surrounding spaces or control characters; "" clears it.',
+        );
+      if (f === 'defaultLogoAssetId' && (typeof v !== 'string' || !/^[1-9]\d{0,18}$/.test(v)))
+        invalid('defaultLogoAssetId is the numeric ID of an image ad asset of the advertiser, as a string.');
+      if (
+        f === 'integrationDetails.integrationCode' &&
+        (typeof v !== 'string' || [...v].length > 500 || /[\u0000-\u001f]/.test(v))
+      )
+        invalid('integrationDetails.integrationCode is text of up to 500 characters.');
+      if (f === 'servingConfig.exemptTvFromViewabilityTargeting' && typeof v !== 'boolean')
+        invalid('servingConfig.exemptTvFromViewabilityTargeting is a boolean.');
+      if (f === 'containsEuPoliticalAds' && !declarations.includes(String(v)))
+        invalid(
+          'containsEuPoliticalAds is CONTAINS_EU_POLITICAL_ADVERTISING or DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING.',
+        );
+    });
   }
+  set.done();
 }
 const read = (p: CompiledRequest, path: string): Read =>
   stateReadOf<Read>(

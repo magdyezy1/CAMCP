@@ -6,6 +6,7 @@ import {validateDiscoveryBody} from './discovery-body.js';
 import type {CompiledRequest, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 import {pinnedJson} from './pinned-json.js';
+import {violationSet} from './violation-set.js';
 
 export const dv360ListContracts = {
   channels: {
@@ -102,37 +103,45 @@ function text(value: unknown, label: string, bytes: number) {
   if (typeof value !== 'string' || !value.trim() || Buffer.byteLength(value, 'utf8') > bytes)
     fail('INVALID_VENDOR_BODY', label + ' must be nonblank UTF-8 within ' + bytes + ' bytes.');
 }
-function item(c: (typeof dv360ListContracts)[Kind], value: JsonObject) {
-  validateDiscoveryBody(c.item, models(), value, true);
-  if (c.child === 'sites') {
-    text(value.urlOrAppId, 'urlOrAppId', 240);
-    if (/[\x00-\x20\\?#]/.test(value.urlOrAppId))
-      fail(
-        'INVALID_VENDOR_BODY',
-        'A channel site must be a native URL or app ID without controls or query delimiters.',
-      );
-  }
-  if (c.child === 'negativeKeywords') {
-    text(value.keywordValue, 'keywordValue', 255);
-    if (
-      !/^[\x20-\x7e]+$/.test(value.keywordValue) ||
-      value.keywordValue.length > 80 ||
-      value.keywordValue.trim().split(/\s+/).length > 10 ||
-      value.keywordValue !== value.keywordValue.trim() ||
-      /%(?!20)/i.test(value.keywordValue)
-    )
-      fail(
-        'INVALID_VENDOR_BODY',
-        'Negative keywords require 1–80 ASCII characters, at most 10 words, and canonical surrounding whitespace. Only %20 is accepted as a native whitespace escape.',
-      );
-  }
-  if (
-    c.child === 'assignedLocations' &&
-    (typeof value.targetingOptionId !== 'string' ||
-      !value.targetingOptionId ||
-      /[\x00-\x20\\?#/]/.test(value.targetingOptionId))
-  )
-    fail('INVALID_VENDOR_BODY', 'Provide a native targetingOptionId.');
+// r25-violations-waves-3c: a member's own rules are collected; the field rules read the member the pinned model has judged, so they run only
+// after it held.
+function item(c: (typeof dv360ListContracts)[Kind], value: JsonObject, at: string) {
+  const set = violationSet('INVALID_VENDOR_BODY');
+  if (!set.rule(at, () => validateDiscoveryBody(c.item, models(), value, true))) return set.done();
+  if (c.child === 'sites')
+    set.rule(at + '.urlOrAppId', () => {
+      text(value.urlOrAppId, 'urlOrAppId', 240);
+      if (/[\x00-\x20\\?#]/.test(value.urlOrAppId))
+        fail(
+          'INVALID_VENDOR_BODY',
+          'A channel site must be a native URL or app ID without controls or query delimiters.',
+        );
+    });
+  if (c.child === 'negativeKeywords')
+    set.rule(at + '.keywordValue', () => {
+      text(value.keywordValue, 'keywordValue', 255);
+      if (
+        !/^[\x20-\x7e]+$/.test(value.keywordValue) ||
+        value.keywordValue.length > 80 ||
+        value.keywordValue.trim().split(/\s+/).length > 10 ||
+        value.keywordValue !== value.keywordValue.trim() ||
+        /%(?!20)/i.test(value.keywordValue)
+      )
+        fail(
+          'INVALID_VENDOR_BODY',
+          'Negative keywords require 1–80 ASCII characters, at most 10 words, and canonical surrounding whitespace. Only %20 is accepted as a native whitespace escape.',
+        );
+    });
+  if (c.child === 'assignedLocations')
+    set.rule(at + '.targetingOptionId', () => {
+      if (
+        typeof value.targetingOptionId !== 'string' ||
+        !value.targetingOptionId ||
+        /[\x00-\x20\\?#/]/.test(value.targetingOptionId)
+      )
+        fail('INVALID_VENDOR_BODY', 'Provide a native targetingOptionId.');
+    });
+  set.done();
 }
 const nativeKey = (c: (typeof dv360ListContracts)[Kind], row: JsonObject) =>
   c.child === 'negativeKeywords'
@@ -154,67 +163,106 @@ export function assertDV360ListWrite(p: CompiledRequest): void {
   if (!r) return;
   const c = dv360ListContracts[r.kind],
     body = obj(p.body) ? p.body : {};
+  // The account scope runs first and is never collected (r25-violations-waves-3c).
   if (p.path.split('/')[3] !== p.accountId) fail('ACCOUNT_SCOPE_MISMATCH', 'DV360 path must belong to account_id.');
-  if (Object.keys(p.query).some(k => r.verb !== 'update' || k !== 'updateMask'))
-    fail(
-      'INVALID_VENDOR_BODY',
-      'Only explicit updateMask is accepted for list updates. Partner overrides need a separate partner contract.',
-    );
-  if (r.verb === 'delete') {
-    if (p.body !== undefined && (!obj(p.body) || Object.keys(body).length))
-      fail('INVALID_VENDOR_BODY', 'DELETE has no body.');
-    return;
-  }
-  if (!obj(p.body)) fail('INVALID_VENDOR_BODY', 'Provide the native request object.');
-  if (body.partnerId !== undefined || (body.advertiserId !== undefined && String(body.advertiserId) !== p.accountId))
+  if (
+    r.verb !== 'delete' &&
+    obj(p.body) &&
+    (body.partnerId !== undefined || (body.advertiserId !== undefined && String(body.advertiserId) !== p.accountId))
+  )
     fail('ACCOUNT_SCOPE_MISMATCH', 'List owner must be the selected advertiser.');
-  if (!r.child) {
-    validateDiscoveryBody(c.model, models(), body, r.verb === 'create');
-    text(body.displayName, 'displayName', c.maxNameBytes);
-    if (
-      r.verb === 'update' &&
-      (p.query.updateMask !== 'displayName' || Object.keys(body).some(k => k !== 'displayName'))
-    )
+  const set = violationSet('INVALID_VENDOR_BODY', ['INVALID_UPDATE_MASK']);
+  set.rule('query', () => {
+    if (Object.keys(p.query).some(k => r.verb !== 'update' || k !== 'updateMask'))
       fail(
-        'INVALID_UPDATE_MASK',
-        'List updates require updateMask=displayName and that field only; owner and location type are immutable.',
+        'INVALID_VENDOR_BODY',
+        'Only explicit updateMask is accepted for list updates. Partner overrides need a separate partner contract.',
       );
-    if (
-      r.kind === 'locationLists' &&
-      r.verb === 'create' &&
-      !['TARGETING_LOCATION_TYPE_PROXIMITY', 'TARGETING_LOCATION_TYPE_REGIONAL'].includes(body.locationType)
-    )
-      fail('INVALID_VENDOR_BODY', 'Choose the explicit location type.');
-    return;
+  });
+  if (r.verb === 'delete') {
+    set.rule('body', () => {
+      if (p.body !== undefined && (!obj(p.body) || Object.keys(body).length))
+        fail('INVALID_VENDOR_BODY', 'DELETE has no body.');
+    });
+    return set.done();
+  }
+  if (!obj(p.body)) {
+    set.rule('body', () => fail('INVALID_VENDOR_BODY', 'Provide the native request object.'));
+    return set.done();
+  }
+  if (!r.child) {
+    const modeled = set.rule('body', () => validateDiscoveryBody(c.model, models(), body, r.verb === 'create'));
+    // The name and the location type are judged by the pinned model too: their own rules run on a body it accepted.
+    if (modeled) set.rule('displayName', () => text(body.displayName, 'displayName', c.maxNameBytes));
+    if (r.verb === 'update')
+      set.rule('updateMask', () => {
+        if (p.query.updateMask !== 'displayName' || Object.keys(body).some(k => k !== 'displayName'))
+          fail(
+            'INVALID_UPDATE_MASK',
+            'List updates require updateMask=displayName and that field only; owner and location type are immutable.',
+          );
+      });
+    if (modeled && r.kind === 'locationLists' && r.verb === 'create')
+      set.rule('locationType', () => {
+        if (!['TARGETING_LOCATION_TYPE_PROXIMITY', 'TARGETING_LOCATION_TYPE_REGIONAL'].includes(body.locationType))
+          fail('INVALID_VENDOR_BODY', 'Choose the explicit location type.');
+      });
+    return set.done();
   }
   const suffix = c.child[0]!.toUpperCase() + c.child.slice(1),
     model = r.verb === 'create' ? c.item : (r.verb === 'replace' ? 'Replace' : 'BulkEdit') + suffix + 'Request';
-  validateDiscoveryBody(model, models(), body, true);
-  if (r.verb === 'replace' && !Array.isArray(body['new' + suffix]))
-    fail('INVALID_VENDOR_BODY', 'Replacement requires the explicit new membership array, including [] to clear it.');
-  const {adds, removes} = changes(p, r);
-  if (
-    !Array.isArray(adds) ||
-    !Array.isArray(removes) ||
-    adds.length + removes.length > 1000 ||
-    (r.verb === 'bulkEdit' && !adds.length && !removes.length)
-  )
-    fail(
-      'INVALID_VENDOR_BODY',
-      'A review supports 1–1000 bulk changes, or an explicit replacement of up to 1000 members.',
-    );
-  adds.forEach(v => {
-    if (!obj(v)) fail('INVALID_VENDOR_BODY', 'Members must be native objects.');
-    item(c, v);
+  // The model is a guard: the member lists are read only after it accepted the body.
+  if (!set.rule('body', () => validateDiscoveryBody(model, models(), body, true))) return set.done();
+  if (r.verb === 'replace')
+    set.rule('new' + suffix, () => {
+      if (!Array.isArray(body['new' + suffix]))
+        fail(
+          'INVALID_VENDOR_BODY',
+          'Replacement requires the explicit new membership array, including [] to clear it.',
+        );
+    });
+  let adds: JsonObject[] = [],
+    removes: string[] = [];
+  // The size is a guard: no member is read when the lists themselves are refused.
+  const sized = set.rule('changes', () => {
+    ({adds, removes} = changes(p, r));
+    if (
+      !Array.isArray(adds) ||
+      !Array.isArray(removes) ||
+      adds.length + removes.length > 1000 ||
+      (r.verb === 'bulkEdit' && !adds.length && !removes.length)
+    )
+      fail(
+        'INVALID_VENDOR_BODY',
+        'A review supports 1–1000 bulk changes, or an explicit replacement of up to 1000 members.',
+      );
   });
-  if (removes.some(v => typeof v !== 'string' || !v || /[\x00-\x1f]/.test(v)))
-    fail('INVALID_VENDOR_BODY', 'Removal identifiers must be nonempty strings.');
-  if (
-    new Set(adds.map(v => nativeKey(c, v))).size !== adds.length ||
-    new Set(removes).size !== removes.length ||
-    (c.child !== 'assignedLocations' && adds.some(v => removes.includes(nativeKey(c, v))))
-  )
-    fail('INVALID_VENDOR_BODY', 'A member cannot be duplicated or both added and removed in one review.');
+  if (!sized) return set.done();
+  const field = r.verb === 'create' ? 'body' : (r.verb === 'replace' ? 'new' : 'created') + suffix;
+  let allMembers = true;
+  adds.forEach((v, i) => {
+    const at = r.verb === 'create' ? field : field + '[' + i + ']';
+    allMembers =
+      set.rule(at, () => {
+        if (!obj(v)) fail('INVALID_VENDOR_BODY', 'Members must be native objects.');
+        item(c, v, at);
+      }) && allMembers;
+  });
+  const named = set.rule('deleted' + suffix, () => {
+    if (removes.some(v => typeof v !== 'string' || !v || /[\x00-\x1f]/.test(v)))
+      fail('INVALID_VENDOR_BODY', 'Removal identifiers must be nonempty strings.');
+  });
+  // The duplicate rule reads each member's key and each removal identifier: it runs only when they all held.
+  if (allMembers && named)
+    set.rule('changes', () => {
+      if (
+        new Set(adds.map(v => nativeKey(c, v))).size !== adds.length ||
+        new Set(removes).size !== removes.length ||
+        (c.child !== 'assignedLocations' && adds.some(v => removes.includes(nativeKey(c, v))))
+      )
+        fail('INVALID_VENDOR_BODY', 'A member cannot be duplicated or both added and removed in one review.');
+    });
+  set.done();
 }
 const base = (p: CompiledRequest, path: string, optional = false): CompiledRequest =>
   stateReadOf(p, optional ? 'AMCP_STATE_OPTIONAL' : 'AMCP_DV360_LIST_STATE', path, {});

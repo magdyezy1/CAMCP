@@ -5,6 +5,7 @@ import type {ReviewedFamily} from './reviewed-family.js';
 import {assertDV360WriteScope} from './dv360-scope.js';
 import {accountConflict} from './account-id.js';
 import {defineFamily, fail, stateReadOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Advertiser-owned inventory source groups on Display & Video 360 API v4, per the pinned Discovery document
@@ -82,20 +83,9 @@ function name(v: unknown): void {
 export function assertDV360InventoryGroup(p: CompiledRequest): void {
   const kind = dv360InventoryGroupKind(p);
   if (!kind) return;
+  // The account scope is the access boundary: it runs first and is never collected (r25-violations-waves-3c).
   if (!id(p.accountId))
     fail('ACCOUNT_REQUIRED', 'Select the DV360 advertiser that owns the inventory source group.', {}, 403);
-  if (Object.keys(p.headers).length) invalid('Inventory source group requests take no header overrides.');
-  const allowed =
-      kind === 'source_bulk' ? [] : kind === 'group_patch' ? ['advertiserId', 'updateMask'] : ['advertiserId'],
-    keys = Object.keys(p.query);
-  if (keys.some(k => !allowed.includes(k)) || allowed.some(k => p.query[k] === undefined))
-    invalid(
-      kind === 'source_bulk'
-        ? 'bulkEdit names the advertiser in the body (advertiserId) and takes no query parameters.'
-        : 'Name the owning advertiser in advertiserId' +
-            (kind === 'group_patch' ? ' with updateMask=displayName' : '') +
-            ' and nothing else; partnerId would act with partner access, which this connection is not bound to.',
-    );
   if (kind !== 'source_bulk' && p.query.advertiserId !== p.accountId)
     fail(
       'ACCOUNT_SCOPE_MISMATCH',
@@ -103,67 +93,116 @@ export function assertDV360InventoryGroup(p: CompiledRequest): void {
       accountConflict(p.query.advertiserId),
       403,
     );
-  if (kind === 'group_delete' || kind === 'source_delete') {
-    if (p.body !== undefined && !(obj(p.body) && !Object.keys(p.body).length)) invalid('Deletion takes no body.');
-    return;
-  }
-  const b = p.body;
-  if (!obj(b)) invalid('Provide the native request object.');
-  if (kind === 'group_create' || kind === 'group_patch') {
-    if (Object.keys(b).some(k => k !== 'displayName'))
-      invalid('An inventory source group sets only displayName; DV360 assigns its ID and name.');
-    name(b.displayName);
-    if (kind === 'group_patch' && p.query.updateMask !== 'displayName')
-      invalid('updateMask is displayName, the only field that can change.');
-    return;
-  }
-  if (kind === 'source_create') {
-    if (Object.keys(b).some(k => k !== 'inventorySourceId') || !id(b.inventorySourceId))
-      invalid(
-        'An assignment is {inventorySourceId} with the numeric ID of an inventory source the advertiser can use, as a string.',
-      );
-    return;
-  }
-  const extra = Object.keys(b).filter(
-    k => !['advertiserId', 'createdAssignedInventorySources', 'deletedAssignedInventorySources'].includes(k),
-  );
-  if (extra.length)
-    invalid(
-      'Unqualified fields: ' +
-        extra.join(', ') +
-        (extra.includes('partnerId')
-          ? ' (partner-owned groups need partner access, which this connection is not bound to)'
-          : '') +
-        '.',
-    );
-  if (b.advertiserId !== p.accountId)
+  if (kind === 'source_bulk' && obj(p.body) && p.body.advertiserId !== p.accountId)
     fail(
       'ACCOUNT_SCOPE_MISMATCH',
       'bulkEdit names the selected advertiser, the owner of the group, in body.advertiserId.',
-      accountConflict(b.advertiserId),
+      accountConflict(p.body.advertiserId),
       403,
     );
+  const set = violationSet('INVALID_DV360_INVENTORY_GROUP');
+  set.rule('headers', () => {
+    if (Object.keys(p.headers).length) invalid('Inventory source group requests take no header overrides.');
+  });
+  const allowed =
+      kind === 'source_bulk' ? [] : kind === 'group_patch' ? ['advertiserId', 'updateMask'] : ['advertiserId'],
+    keys = Object.keys(p.query);
+  set.rule('query', () => {
+    if (keys.some(k => !allowed.includes(k)) || allowed.some(k => p.query[k] === undefined))
+      invalid(
+        kind === 'source_bulk'
+          ? 'bulkEdit names the advertiser in the body (advertiserId) and takes no query parameters.'
+          : 'Name the owning advertiser in advertiserId' +
+              (kind === 'group_patch' ? ' with updateMask=displayName' : '') +
+              ' and nothing else; partnerId would act with partner access, which this connection is not bound to.',
+      );
+  });
+  if (kind === 'group_delete' || kind === 'source_delete') {
+    set.rule('body', () => {
+      if (p.body !== undefined && !(obj(p.body) && !Object.keys(p.body).length)) invalid('Deletion takes no body.');
+    });
+    return set.done();
+  }
+  const b = p.body;
+  if (!obj(b)) {
+    set.rule('body', () => invalid('Provide the native request object.'));
+    return set.done();
+  }
+  if (kind === 'group_create' || kind === 'group_patch') {
+    set.rule('body', () => {
+      if (Object.keys(b).some(k => k !== 'displayName'))
+        invalid('An inventory source group sets only displayName; DV360 assigns its ID and name.');
+    });
+    set.rule('displayName', () => name(b.displayName));
+    if (kind === 'group_patch')
+      set.rule('updateMask', () => {
+        if (p.query.updateMask !== 'displayName')
+          invalid('updateMask is displayName, the only field that can change.');
+      });
+    return set.done();
+  }
+  if (kind === 'source_create') {
+    set.rule('inventorySourceId', () => {
+      if (Object.keys(b).some(k => k !== 'inventorySourceId') || !id(b.inventorySourceId))
+        invalid(
+          'An assignment is {inventorySourceId} with the numeric ID of an inventory source the advertiser can use, as a string.',
+        );
+    });
+    return set.done();
+  }
+  set.rule('body', () => {
+    const extra = Object.keys(b).filter(
+      k => !['advertiserId', 'createdAssignedInventorySources', 'deletedAssignedInventorySources'].includes(k),
+    );
+    if (extra.length)
+      invalid(
+        'Unqualified fields: ' +
+          extra.join(', ') +
+          (extra.includes('partnerId')
+            ? ' (partner-owned groups need partner access, which this connection is not bound to)'
+            : '') +
+          '.',
+      );
+  });
   const created = b.createdAssignedInventorySources ?? [],
     deleted = b.deletedAssignedInventorySources ?? [];
-  if (
-    !Array.isArray(created) ||
-    !Array.isArray(deleted) ||
-    (!created.length && !deleted.length) ||
-    created.length + deleted.length > maxChanges
-  )
-    invalid(
-      'bulkEdit lists 1–' +
-        maxChanges +
-        ' changes in createdAssignedInventorySources and deletedAssignedInventorySources.',
-    );
-  for (const c of created)
-    if (!obj(c) || Object.keys(c).some(k => k !== 'inventorySourceId') || !id(c.inventorySourceId))
-      invalid('Each created assignment is {inventorySourceId} with a numeric ID as a string.');
-  for (const d of deleted)
-    if (!id(d)) invalid('deletedAssignedInventorySources lists assignedInventorySourceId values as strings.');
-  const {adds, removes} = changes(p);
-  if (new Set(adds).size !== adds.length || new Set(removes).size !== removes.length)
-    invalid('Each inventory source and each assignment appears once.');
+  // The list size is a guard: no element is read when the lists themselves are refused.
+  const sized = set.rule('changes', () => {
+    if (
+      !Array.isArray(created) ||
+      !Array.isArray(deleted) ||
+      (!created.length && !deleted.length) ||
+      created.length + deleted.length > maxChanges
+    )
+      invalid(
+        'bulkEdit lists 1–' +
+          maxChanges +
+          ' changes in createdAssignedInventorySources and deletedAssignedInventorySources.',
+      );
+  });
+  if (!sized) return set.done();
+  let held = true;
+  (created as unknown[]).forEach((c, i) => {
+    held =
+      set.rule('createdAssignedInventorySources[' + i + ']', () => {
+        if (!obj(c) || Object.keys(c).some(k => k !== 'inventorySourceId') || !id(c.inventorySourceId))
+          invalid('Each created assignment is {inventorySourceId} with a numeric ID as a string.');
+      }) && held;
+  });
+  (deleted as unknown[]).forEach((d, i) => {
+    held =
+      set.rule('deletedAssignedInventorySources[' + i + ']', () => {
+        if (!id(d)) invalid('deletedAssignedInventorySources lists assignedInventorySourceId values as strings.');
+      }) && held;
+  });
+  // The duplicate rule reads the IDs of the elements: it runs only when every element held.
+  if (held)
+    set.rule('changes', () => {
+      const {adds, removes} = changes(p);
+      if (new Set(adds).size !== adds.length || new Set(removes).size !== removes.length)
+        invalid('Each inventory source and each assignment appears once.');
+    });
+  set.done();
 }
 export function assertDV360InventoryGroupScope(c: Connection): void {
   if (!c.scopes.includes(oauthScope))

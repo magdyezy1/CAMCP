@@ -12,6 +12,7 @@ import {gtmSafeConfiguration} from './gtm-workflow-writes.js';
 import {gtmConsentDiff, gtmConsentEvidence} from './gtm-consent-evidence.js';
 import type {Actor, CompiledRequest, JsonObject} from './types.js';
 import {ownsRecord} from './actor-identity.js';
+import {violationSet} from './violation-set.js';
 
 export const gtmDiagnosticOperations = new Set(['gtm_action_job_status', 'gtm_audit_ops']);
 const gateway = 'gtm_native_action',
@@ -79,11 +80,18 @@ export async function gtmDiagnostics(
   store.assertActorActive(actor);
   if (operation === 'gtm_action_job_status') return jobStatus(store, input, actor);
   if (operation !== 'gtm_audit_ops') fail('UNKNOWN_OPERATION', 'Unknown Tag Manager diagnostic.');
+  // r25-violations-waves-3c: each ID and the hierarchy of the IDs are judged together; the connection is read only after they held.
+  const set = violationSet('INVALID_ARGUMENT', ['MISSING_PARAMETER']);
   for (const key of ['account_id', 'container_id', 'workspace_id'])
-    if (input[key] !== undefined && !simple(input[key]))
-      fail('INVALID_ARGUMENT', 'Use an exact native account, container and workspace ID.');
-  if ((input.workspace_id && !input.container_id) || (input.container_id && !input.account_id))
-    fail('MISSING_PARAMETER', 'Container audits require account_id; workspace audits also require container_id.');
+    set.rule(key, () => {
+      if (input[key] !== undefined && !simple(input[key]))
+        fail('INVALID_ARGUMENT', 'Use an exact native account, container and workspace ID.');
+    });
+  set.rule('container_id', () => {
+    if ((input.workspace_id && !input.container_id) || (input.container_id && !input.account_id))
+      fail('MISSING_PARAMETER', 'Container audits require account_id; workspace audits also require container_id.');
+  });
+  set.done();
   const connection = store.resolveConnection(actor, gateway, input.account_id, input.connection_id),
     scope = new ScopeGuard(registry, store),
     observedAccounts = new Set<string>();

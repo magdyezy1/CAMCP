@@ -3,6 +3,7 @@ import type {TransportResult} from './transport.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {criteoPrefix, criteoRoute} from './criteo-version.js';
 import {defineFamily, fail, readOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Audience segments of a Criteo Retail Media account, API 2026-07 (unchanged from 2026-01; pinned OpenAPI document:
@@ -74,90 +75,144 @@ function price(v: unknown, label: string, nillable: boolean): number | null | un
   return raw as number;
 }
 function events(v: unknown, at: string, create: boolean): void {
+  const set = violationSet('INVALID_CRITEO_AUDIENCE_SEGMENT');
+  // The shape is a guard: the fields are read only from an object that held.
   if (
-    !object(v) ||
-    Object.keys(v).some(
-      k => !['shopperActivity', 'lookbackDays', 'categoryIds', 'brandIds', 'minPrice', 'maxPrice'].includes(k),
-    )
+    !set.rule(at, () => {
+      if (
+        !object(v) ||
+        Object.keys(v).some(
+          k => !['shopperActivity', 'lookbackDays', 'categoryIds', 'brandIds', 'minPrice', 'maxPrice'].includes(k),
+        )
+      )
+        invalid(at + ' takes shopperActivity, lookbackDays, categoryIds, brandIds, minPrice and maxPrice.');
+    }) ||
+    !object(v)
   )
-    invalid(at + ' takes shopperActivity, lookbackDays, categoryIds, brandIds, minPrice and maxPrice.');
-  if ((create || v.shopperActivity !== undefined) && !activities.includes(v.shopperActivity))
-    invalid(at + '.shopperActivity is ' + activities.join(', ') + '.');
-  if ((create || v.lookbackDays !== undefined) && !lookbacks.includes(v.lookbackDays))
-    invalid(at + '.lookbackDays is one of ' + lookbacks.join(', ') + '.');
-  ids(v.categoryIds, at + '.categoryIds');
-  ids(v.brandIds, at + '.brandIds');
-  const min = price(v.minPrice, at + '.minPrice', !create),
-    max = price(v.maxPrice, at + '.maxPrice', !create);
-  if (typeof min === 'number' && typeof max === 'number' && min > max) invalid(at + ': minPrice is above maxPrice.');
-  if (!create && !Object.keys(v).length) invalid(at + ' changes at least one field.');
+    return set.done();
+  set.rule(at + '.shopperActivity', () => {
+    if ((create || v.shopperActivity !== undefined) && !activities.includes(v.shopperActivity))
+      invalid(at + '.shopperActivity is ' + activities.join(', ') + '.');
+  });
+  set.rule(at + '.lookbackDays', () => {
+    if ((create || v.lookbackDays !== undefined) && !lookbacks.includes(v.lookbackDays))
+      invalid(at + '.lookbackDays is one of ' + lookbacks.join(', ') + '.');
+  });
+  set.rule(at + '.categoryIds', () => ids(v.categoryIds, at + '.categoryIds'));
+  set.rule(at + '.brandIds', () => ids(v.brandIds, at + '.brandIds'));
+  const prices: {min?: number | null; max?: number | null} = {};
+  const minHeld = set.rule(at + '.minPrice', () => {
+    prices.min = price(v.minPrice, at + '.minPrice', !create);
+  });
+  const maxHeld = set.rule(at + '.maxPrice', () => {
+    prices.max = price(v.maxPrice, at + '.maxPrice', !create);
+  });
+  // The order rule reads both prices: it runs only when both held.
+  if (minHeld && maxHeld)
+    set.rule(at, () => {
+      const {min, max} = prices;
+      if (typeof min === 'number' && typeof max === 'number' && min > max) invalid(at + ': minPrice is above maxPrice.');
+    });
+  if (!create)
+    set.rule(at, () => {
+      if (!Object.keys(v).length) invalid(at + ' changes at least one field.');
+    });
+  set.done();
 }
-export function assertCriteoSegments(p: CompiledRequest): void {
-  const kind = criteoSegmentKind(p);
-  if (!kind) return;
-  if (accountOf(p) !== p.accountId) fail('ACCOUNT_SCOPE_MISMATCH', 'The path must use the selected account.', {}, 403);
-  if (Object.keys(p.query).length || Object.keys(p.headers).length)
-    invalid('Audience segment reviews take no query or header overrides.');
-  const b = p.body;
+// One segment's own rules together: the shape of the entry is a guard, and the rules that read the attributes run only on attributes that held.
+function segment(kind: Kind, raw: unknown, at: string, seen: Set<string>): void {
+  const set = violationSet('INVALID_CRITEO_AUDIENCE_SEGMENT');
   if (
-    !object(b) ||
-    Object.keys(b).some(k => k !== 'data') ||
-    !Array.isArray(b.data) ||
-    !b.data.length ||
-    b.data.length > maxItems
+    !set.rule(at, () => {
+      if (!object(raw)) invalid(at + ' is an object.');
+    }) ||
+    !object(raw)
   )
-    invalid('Send {data: [...]} with 1–' + maxItems + ' segments.');
-  const seen = new Set<string>();
-  b.data.forEach((raw: unknown, i: number) => {
-    const at = 'data[' + i + ']';
-    if (!object(raw)) invalid(at + ' is an object.');
+    return set.done();
+  set.rule(at + '.type', () => {
     if (raw.type !== undefined && typeof raw.type !== 'string') invalid(at + '.type is a string when given.');
-    if (kind === 'create') {
-      if (Object.keys(raw).some(k => !['type', 'attributes'].includes(k)) || !object(raw.attributes))
-        invalid(at + ' is {type, attributes}; Criteo assigns the ID.');
-      const a = raw.attributes;
+  });
+  if (kind === 'create') {
+    if (
+      !set.rule(at, () => {
+        if (Object.keys(raw).some(k => !['type', 'attributes'].includes(k)) || !object(raw.attributes))
+          invalid(at + ' is {type, attributes}; Criteo assigns the ID.');
+      }) ||
+      !object(raw.attributes)
+    )
+      return set.done();
+    const a = raw.attributes;
+    set.rule(at + '.attributes', () => {
       if (Object.keys(a).some(k => !['name', 'description', 'retailerId', 'events', 'contactList'].includes(k)))
         invalid(at + '.attributes takes name, description, retailerId, and events or contactList.');
-      text(a.name, at + '.attributes.name', 255);
-      text(a.description, at + '.attributes.description', 1000, true);
+    });
+    set.rule(at + '.attributes.name', () => text(a.name, at + '.attributes.name', 255));
+    set.rule(at + '.attributes.description', () => text(a.description, at + '.attributes.description', 1000, true));
+    set.rule(at + '.attributes.retailerId', () => {
       if (!id(a.retailerId))
         invalid(at + '.attributes.retailerId is the numeric ID of a retailer of the account, as a string.');
+    });
+    // The events or the contact list are judged only when exactly one of them was sent.
+    const one = set.rule(at + '.attributes', () => {
       if ((a.events === undefined) === (a.contactList === undefined))
         invalid(at + '.attributes sets exactly one of events or contactList.');
-      if (a.events !== undefined) events(a.events, at + '.attributes.events', true);
-      else if (
-        !object(a.contactList) ||
-        Object.keys(a.contactList).some(k => k !== 'identifierType') ||
-        !identifiers.includes(a.contactList.identifierType)
-      )
-        invalid(
-          at +
-            '.attributes.contactList is {identifierType}, one of ' +
-            identifiers.join(', ') +
-            '; contacts are added by a separate request that is outside this contract.',
-        );
-      return;
-    }
-    if (!id(raw.id)) invalid(at + '.id is the numeric ID of a segment of the account, as a string.');
-    if (seen.has(raw.id)) invalid('Each segment appears once.');
-    seen.add(raw.id);
-    if (kind === 'delete') {
+    });
+    if (one && a.events !== undefined)
+      set.rule(at + '.attributes.events', () => events(a.events, at + '.attributes.events', true));
+    else if (one)
+      set.rule(at + '.attributes.contactList', () => {
+        if (
+          !object(a.contactList) ||
+          Object.keys(a.contactList).some(k => k !== 'identifierType') ||
+          !identifiers.includes(a.contactList.identifierType)
+        )
+          invalid(
+            at +
+              '.attributes.contactList is {identifierType}, one of ' +
+              identifiers.join(', ') +
+              '; contacts are added by a separate request that is outside this contract.',
+          );
+      });
+    return set.done();
+  }
+  // The segment's ID is a guard: the repeat rule reads it.
+  if (
+    set.rule(at + '.id', () => {
+      if (!id(raw.id)) invalid(at + '.id is the numeric ID of a segment of the account, as a string.');
+    })
+  )
+    set.rule(at + '.id', () => {
+      if (seen.has(raw.id as string)) invalid('Each segment appears once.');
+      seen.add(raw.id as string);
+    });
+  if (kind === 'delete') {
+    set.rule(at, () => {
       if (
         Object.keys(raw).some(k => !['id', 'type', 'attributes'].includes(k)) ||
         (raw.attributes !== undefined && !(object(raw.attributes) && !Object.keys(raw.attributes).length))
       )
         invalid(at + ' is {id, type}.');
-      return;
-    }
-    if (Object.keys(raw).some(k => !['id', 'type', 'attributes'].includes(k)) || !object(raw.attributes))
-      invalid(at + ' is {id, type, attributes}.');
-    const a = raw.attributes;
+    });
+    return set.done();
+  }
+  if (
+    !set.rule(at, () => {
+      if (Object.keys(raw).some(k => !['id', 'type', 'attributes'].includes(k)) || !object(raw.attributes))
+        invalid(at + ' is {id, type, attributes}.');
+    }) ||
+    !object(raw.attributes)
+  )
+    return set.done();
+  const a = raw.attributes;
+  set.rule(at + '.attributes', () => {
     if (!Object.keys(a).length || Object.keys(a).some(k => !['name', 'description', 'events'].includes(k)))
       invalid(
         at +
           '.attributes changes name, description or events; the retailer, the type and a contact list identifier cannot change.',
       );
-    if (a.name !== undefined) text(a.name, at + '.attributes.name', 255);
+  });
+  if (a.name !== undefined) set.rule(at + '.attributes.name', () => text(a.name, at + '.attributes.name', 255));
+  set.rule(at + '.attributes.description', () => {
     if (
       a.description !== undefined &&
       (!object(a.description) ||
@@ -166,8 +221,44 @@ export function assertCriteoSegments(p: CompiledRequest): void {
           (typeof a.description.value !== 'string' || [...a.description.value].length > 1000)))
     )
       invalid(at + '.attributes.description is {value}, text of up to 1000 characters or null.');
-    if (a.events !== undefined) events(a.events, at + '.attributes.events', false);
   });
+  if (a.events !== undefined)
+    set.rule(at + '.attributes.events', () => events(a.events, at + '.attributes.events', false));
+  set.done();
+}
+export function assertCriteoSegments(p: CompiledRequest): void {
+  const kind = criteoSegmentKind(p);
+  if (!kind) return;
+  // The account scope runs first and is never collected (r25-violations-waves-3c).
+  if (accountOf(p) !== p.accountId) fail('ACCOUNT_SCOPE_MISMATCH', 'The path must use the selected account.', {}, 403);
+  const set = violationSet('INVALID_CRITEO_AUDIENCE_SEGMENT');
+  set.rule('request', () => {
+    if (Object.keys(p.query).length || Object.keys(p.headers).length)
+      invalid('Audience segment reviews take no query or header overrides.');
+  });
+  const b = p.body;
+  // The body shape is a guard: the segments are read only from a body that held (and a size limit still stops the checks).
+  if (
+    !set.rule('body', () => {
+      if (
+        !object(b) ||
+        Object.keys(b).some(k => k !== 'data') ||
+        !Array.isArray(b.data) ||
+        !b.data.length ||
+        b.data.length > maxItems
+      )
+        invalid('Send {data: [...]} with 1–' + maxItems + ' segments.');
+    }) ||
+    !object(b) ||
+    !Array.isArray(b.data)
+  )
+    return set.done();
+  const seen = new Set<string>();
+  b.data.forEach((raw: unknown, i: number) => {
+    const at = 'data[' + i + ']';
+    set.rule(at, () => segment(kind, raw, at, seen));
+  });
+  set.done();
 }
 /** Writes need Audience_Manage; the segment search Audience_Read; the retailer search of a creation Campaign_Read. */
 export function assertCriteoSegmentScopes(c: {scopes: string[]}, write = false, p?: CompiledRequest): void {

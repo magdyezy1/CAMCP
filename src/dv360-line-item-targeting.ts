@@ -1,6 +1,7 @@
 import {assertDV360WriteScope} from './dv360-scope.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {defineFamily, fail, stateReadOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 import {validateDiscoveryBody} from './discovery-body.js';
 import {dv360AdGroupStateRead} from './dv360-demand-gen-ad-groups.js';
 import {dv360AudienceCollections} from './dv360-audiences.js';
@@ -516,68 +517,103 @@ function radius(amount: unknown, unit: unknown, step: boolean) {
       'The proximity radius must be 1 to 500 miles or 1 to 800 kilometers' + (step ? ', in steps of 0.1' : '') + '.',
     );
 }
-function option(type: string, value: unknown, at: string): void {
-  if (!obj(value)) invalid(at + ' must be an assigned targeting option object.');
-  validateDiscoveryBody('AssignedTargetingOption', models(), value, true);
+// r25-violations-waves-3c: one option's rules together. The shape and the pinned model are guards: the value rules read the details they
+// judged, so they run only after both held.
+function option(type: string, value: unknown, at: string, path: string): void {
+  // The pinned model's refusal is INVALID_VENDOR_BODY (discovery-body.ts): it is a rule of this contract.
+  const set = violationSet('INVALID_DV360_TARGETING', ['INVALID_VENDOR_BODY']);
+  if (
+    !set.rule(path,() => {
+      if (!obj(value)) invalid(at + ' must be an assigned targeting option object.');
+    }) ||
+    !obj(value)
+  )
+    return set.done();
+  const modeled = set.rule(path,() => validateDiscoveryBody('AssignedTargetingOption', models(), value, true));
   const field = dv360DetailsField(type),
     d = value[field];
-  if (Object.keys(value).length !== 1 || !obj(d))
-    invalid(at + ' must hold only ' + field + ', the details of ' + type + '.');
-  for (const [k, v] of Object.entries(d))
-    if (typeof v === 'string' && /_UNSPECIFIED$/.test(v))
-      invalid(at + '.' + field + '.' + k + ' must name a specific value.');
-  if (typeof d.targetingOptionId === 'string' && (!d.targetingOptionId || /[\s/\\]/.test(d.targetingOptionId)))
-    invalid(at + ' needs the native targetingOptionId from targeting option search or list.');
+  const shaped = set.rule(path,() => {
+    if (Object.keys(value).length !== 1 || !obj(d)) invalid(at + ' must hold only ' + field + ', the details of ' + type + '.');
+  });
+  if (!modeled || !shaped || !obj(d)) return set.done();
+  set.rule(path + '.' + field, () => {
+    for (const [k, v] of Object.entries(d))
+      if (typeof v === 'string' && /_UNSPECIFIED$/.test(v))
+        invalid(at + '.' + field + '.' + k + ' must name a specific value.');
+  });
+  set.rule(path + '.' + field + '.targetingOptionId', () => {
+    if (typeof d.targetingOptionId === 'string' && (!d.targetingOptionId || /[\s/\\]/.test(d.targetingOptionId)))
+      invalid(at + ' needs the native targetingOptionId from targeting option search or list.');
+  });
   const ref = references[type];
-  if (ref && !numeric.test(String(d[ref.field])))
-    invalid(at + '.' + field + '.' + ref.field + ' must be the ID of an advertiser-owned ' + ref.label + '.');
+  if (ref)
+    set.rule(path + '.' + field + '.' + ref.field, () => {
+      if (!numeric.test(String(d[ref.field])))
+        invalid(at + '.' + field + '.' + ref.field + ' must be the ID of an advertiser-owned ' + ref.label + '.');
+    });
   if (type === 'TARGETING_TYPE_KEYWORD') {
-    const k = d.keyword;
-    if (
-      typeof k !== 'string' ||
-      !k.trim() ||
-      k !== k.trim() ||
-      Buffer.byteLength(k, 'utf8') > 255 ||
-      [...k].length > 80 ||
-      k.split(/\s+/).length > 10
-    )
-      invalid('A keyword needs 1–80 characters, at most 10 words and 255 UTF-8 bytes, without surrounding spaces.');
-    if (d.exemptedPolicyNames !== undefined)
-      invalid('Keyword policy exemptions apply only to allowlisted Demand Gen resources and are not qualified here.');
+    set.rule(path + '.' + field + '.keyword', () => {
+      const k = d.keyword;
+      if (
+        typeof k !== 'string' ||
+        !k.trim() ||
+        k !== k.trim() ||
+        Buffer.byteLength(k, 'utf8') > 255 ||
+        [...k].length > 80 ||
+        k.split(/\s+/).length > 10
+      )
+        invalid('A keyword needs 1–80 characters, at most 10 words and 255 UTF-8 bytes, without surrounding spaces.');
+    });
+    set.rule(path + '.' + field + '.exemptedPolicyNames', () => {
+      if (d.exemptedPolicyNames !== undefined)
+        invalid(
+          'Keyword policy exemptions apply only to allowlisted Demand Gen resources and are not qualified here.',
+        );
+    });
   }
-  if (
-    type === 'TARGETING_TYPE_URL' &&
-    (typeof d.url !== 'string' || !d.url || /[\s\x00-\x1f]/.test(d.url) || d.url.length > 2048)
-  )
-    invalid('A URL target is a native URL such as example.com/path, without spaces.');
+  if (type === 'TARGETING_TYPE_URL')
+    set.rule(path + '.' + field + '.url', () => {
+      if (typeof d.url !== 'string' || !d.url || /[\s\x00-\x1f]/.test(d.url) || d.url.length > 2048)
+        invalid('A URL target is a native URL such as example.com/path, without spaces.');
+    });
   if (type === 'TARGETING_TYPE_APP') {
-    if (typeof d.appId !== 'string' || !d.appId || /[\s\x00-\x1f]/.test(d.appId))
-      invalid('An app target needs the native app ID.');
-    if (d.appPlatform === undefined)
-      invalid(
-        'Name appPlatform explicitly; DV360 otherwise derives it from the app ID, and the review compares what it sent.',
-      );
+    set.rule(path + '.' + field + '.appId', () => {
+      if (typeof d.appId !== 'string' || !d.appId || /[\s\x00-\x1f]/.test(d.appId))
+        invalid('An app target needs the native app ID.');
+    });
+    set.rule(path + '.' + field + '.appPlatform', () => {
+      if (d.appPlatform === undefined)
+        invalid(
+          'Name appPlatform explicitly; DV360 otherwise derives it from the app ID, and the review compares what it sent.',
+        );
+    });
   }
-  if (
-    type === 'TARGETING_TYPE_DAY_AND_TIME' &&
-    (!Number.isInteger(d.startHour) ||
-      !Number.isInteger(d.endHour) ||
-      d.startHour < 0 ||
-      d.startHour > 23 ||
-      d.endHour < 1 ||
-      d.endHour > 24 ||
-      d.endHour <= d.startHour)
-  )
-    invalid('Day and time targeting needs a startHour from 0 to 23 before an endHour from 1 to 24.');
+  if (type === 'TARGETING_TYPE_DAY_AND_TIME')
+    set.rule(path + '.' + field, () => {
+      if (
+        !Number.isInteger(d.startHour) ||
+        !Number.isInteger(d.endHour) ||
+        d.startHour < 0 ||
+        d.startHour > 23 ||
+        d.endHour < 1 ||
+        d.endHour > 24 ||
+        d.endHour <= d.startHour
+      )
+        invalid('Day and time targeting needs a startHour from 0 to 23 before an endHour from 1 to 24.');
+    });
   if (type === 'TARGETING_TYPE_POI' || type === 'TARGETING_TYPE_BUSINESS_CHAIN')
-    radius(d.proximityRadiusAmount, d.proximityRadiusUnit, true);
-  if (type === 'TARGETING_TYPE_PROXIMITY_LOCATION_LIST') radius(d.proximityRadius, d.proximityRadiusUnit, false);
-  if (type === 'TARGETING_TYPE_AUDIENCE_GROUP') audienceGroup(d, at);
-  if (
-    type === 'TARGETING_TYPE_THIRD_PARTY_VERIFIER' &&
-    ['integralAdScience', 'doubleVerify', 'adloox'].filter(k => d[k] !== undefined).length !== 1
-  )
-    invalid('Third-party verification names exactly one verifier.');
+    set.rule(path + '.' + field + '.proximityRadiusAmount', () =>
+      radius(d.proximityRadiusAmount, d.proximityRadiusUnit, true),
+    );
+  if (type === 'TARGETING_TYPE_PROXIMITY_LOCATION_LIST')
+    set.rule(path + '.' + field + '.proximityRadius', () => radius(d.proximityRadius, d.proximityRadiusUnit, false));
+  if (type === 'TARGETING_TYPE_AUDIENCE_GROUP') set.rule(path + '.' + field, () => audienceGroup(d, at));
+  if (type === 'TARGETING_TYPE_THIRD_PARTY_VERIFIER')
+    set.rule(path + '.' + field, () => {
+      if (['integralAdScience', 'doubleVerify', 'adloox'].filter(k => d[k] !== undefined).length !== 1)
+        invalid('Third-party verification names exactly one verifier.');
+    });
+  set.done();
 }
 /**
  * Exclusions DV360 stops accepting in line item and ad group targeting from 2026-10-01 (src/provider-deprecations.ts):
@@ -616,114 +652,169 @@ export function assertDV360Targeting(p: CompiledRequest): void {
     types = advertiser ? dv360AdvertiserTargetingTypes : group ? dv360AdGroupTargetingTypes : dv360TargetingTypes,
     where = advertiser ? 'an advertiser' : group ? 'a Demand Gen ad group' : 'a line item';
   if (e.advertiser !== p.accountId) fail('ACCOUNT_SCOPE_MISMATCH', 'DV360 path must belong to account_id.');
-  if (Object.keys(p.query).length || Object.keys(p.headers ?? {}).length)
-    invalid('DV360 targeting reviews take no query parameters or header overrides.');
+  // The account scope above runs first and is never collected. The pinned model's refusal is INVALID_VENDOR_BODY (discovery-body.ts) and
+  // the deprecation refusal is PROVIDER_DEPRECATED (400): both are rules of this contract (r25-violations-waves-3c).
+  const set = violationSet('INVALID_DV360_TARGETING', ['INVALID_VENDOR_BODY', 'PROVIDER_DEPRECATED']);
+  set.rule('query', () => {
+    if (Object.keys(p.query).length || Object.keys(p.headers ?? {}).length)
+      invalid('DV360 targeting reviews take no query parameters or header overrides.');
+  });
   if (e.route === 'delete') {
-    if (p.body !== undefined && (!obj(p.body) || Object.keys(p.body).length))
-      invalid('Deleting an assigned targeting option takes no body.');
-    if (!e.deletes[0]!.ids[0]) invalid('Name the assigned targeting option ID to delete.');
-  } else if (!obj(p.body)) invalid('Provide the native request object.');
+    set.rule('body', () => {
+      if (p.body !== undefined && (!obj(p.body) || Object.keys(p.body).length))
+        invalid('Deleting an assigned targeting option takes no body.');
+    });
+    set.rule('assignedTargetingOptionId', () => {
+      if (!e.deletes[0]!.ids[0]) invalid('Name the assigned targeting option ID to delete.');
+    });
+  } else if (!obj(p.body)) {
+    set.rule('body', () => invalid('Provide the native request object.'));
+    return set.done();
+  }
   if (e.route === 'bulk') {
     const b = p.body as JsonObject;
-    validateDiscoveryBody(
-      advertiser
-        ? 'BulkEditAdvertiserAssignedTargetingOptionsRequest'
-        : group
-          ? 'BulkEditAdGroupAssignedTargetingOptionsRequest'
-          : 'BulkEditAssignedTargetingOptionsRequest',
-      models(),
-      b,
-      true,
+    set.rule('body', () =>
+      validateDiscoveryBody(
+        advertiser
+          ? 'BulkEditAdvertiserAssignedTargetingOptionsRequest'
+          : group
+            ? 'BulkEditAdGroupAssignedTargetingOptionsRequest'
+            : 'BulkEditAssignedTargetingOptionsRequest',
+        models(),
+        b,
+        true,
+      ),
     );
-    if (
-      group &&
-      (!Array.isArray(b.adGroupIds) ||
-        !b.adGroupIds.length ||
-        b.adGroupIds.length > maxAdGroups ||
-        b.adGroupIds.some(id => typeof id !== 'string' || !numeric.test(id)) ||
-        new Set(b.adGroupIds).size !== b.adGroupIds.length)
-    )
-      invalid(
-        'adGroupIds must name 1 to ' +
-          maxAdGroups +
-          ' distinct Demand Gen ad groups of the selected advertiser as decimal strings.',
-      );
-    if (
-      e.level === 'line_item' &&
-      (!Array.isArray(b.lineItemIds) ||
-        !b.lineItemIds.length ||
-        b.lineItemIds.length > maxLineItems ||
-        b.lineItemIds.some(id => typeof id !== 'string' || !numeric.test(id)) ||
-        new Set(b.lineItemIds).size !== b.lineItemIds.length)
-    )
-      invalid(
-        'lineItemIds must name 1 to ' +
-          maxLineItems +
-          ' distinct line items of the selected advertiser as decimal strings.',
-      );
-    if (
-      list(b.deleteRequests).some(
-        r => !obj(r) || !Array.isArray(r.assignedTargetingOptionIds) || !r.assignedTargetingOptionIds.length,
+    if (group)
+      set.rule('adGroupIds', () => {
+        if (
+          !Array.isArray(b.adGroupIds) ||
+          !b.adGroupIds.length ||
+          b.adGroupIds.length > maxAdGroups ||
+          b.adGroupIds.some(id => typeof id !== 'string' || !numeric.test(id)) ||
+          new Set(b.adGroupIds).size !== b.adGroupIds.length
+        )
+          invalid(
+            'adGroupIds must name 1 to ' +
+              maxAdGroups +
+              ' distinct Demand Gen ad groups of the selected advertiser as decimal strings.',
+          );
+      });
+    if (e.level === 'line_item')
+      set.rule('lineItemIds', () => {
+        if (
+          !Array.isArray(b.lineItemIds) ||
+          !b.lineItemIds.length ||
+          b.lineItemIds.length > maxLineItems ||
+          b.lineItemIds.some(id => typeof id !== 'string' || !numeric.test(id)) ||
+          new Set(b.lineItemIds).size !== b.lineItemIds.length
+        )
+          invalid(
+            'lineItemIds must name 1 to ' +
+              maxLineItems +
+              ' distinct line items of the selected advertiser as decimal strings.',
+          );
+      });
+    const deletes = set.rule('deleteRequests', () => {
+      if (
+        list(b.deleteRequests).some(
+          r => !obj(r) || !Array.isArray(r.assignedTargetingOptionIds) || !r.assignedTargetingOptionIds.length,
+        )
       )
-    )
-      invalid('Each delete request names a targeting type and at least one assigned targeting option ID.');
-    if (
-      list(b.createRequests).some(
-        r => !obj(r) || !Array.isArray(r.assignedTargetingOptions) || !r.assignedTargetingOptions.length,
+        invalid('Each delete request names a targeting type and at least one assigned targeting option ID.');
+    });
+    const creates = set.rule('createRequests', () => {
+      if (
+        list(b.createRequests).some(
+          r => !obj(r) || !Array.isArray(r.assignedTargetingOptions) || !r.assignedTargetingOptions.length,
+        )
       )
-    )
-      invalid('Each create request names a targeting type and at least one assigned targeting option.');
-    if (!list(b.deleteRequests).length && !list(b.createRequests).length)
-      invalid('A bulk edit needs at least one delete or create request.');
+        invalid('Each create request names a targeting type and at least one assigned targeting option.');
+    });
+    // The requirement of one request reads both lists: it runs only when both held.
+    if (deletes && creates)
+      set.rule('body', () => {
+        if (!list(b.deleteRequests).length && !list(b.createRequests).length)
+          invalid('A bulk edit needs at least one delete or create request.');
+      });
   }
   const deleted = new Set<string>(),
     created = new Set<string>();
   let changes = 0;
   for (const d of e.deletes) {
-    if (!types.includes(d.type)) invalid(d.type + ' is not ' + where + ' targeting type DV360 supports for deletion.');
-    if (deleted.has(d.type)) invalid('Name ' + d.type + ' once in deleteRequests.');
-    deleted.add(d.type);
-    if (
-      d.ids.some(
-        id => !id || id.length > 1024 || /[\x00-\x1f]/.test(id) || (e.route === 'delete' && /[/\\]/.test(id)),
-      ) ||
-      new Set(d.ids).size !== d.ids.length
-    )
-      invalid('Assigned targeting option IDs must be distinct native IDs.');
+    const at = e.route === 'bulk' ? 'deleteRequests[' + d.type + ']' : 'targetingType';
+    set.rule(at, () => {
+      if (!types.includes(d.type))
+        invalid(d.type + ' is not ' + where + ' targeting type DV360 supports for deletion.');
+    });
+    set.rule(at, () => {
+      if (deleted.has(d.type)) invalid('Name ' + d.type + ' once in deleteRequests.');
+      deleted.add(d.type);
+    });
+    set.rule(at + '.assignedTargetingOptionIds', () => {
+      if (
+        d.ids.some(
+          id => !id || id.length > 1024 || /[\x00-\x1f]/.test(id) || (e.route === 'delete' && /[/\\]/.test(id)),
+        ) ||
+        new Set(d.ids).size !== d.ids.length
+      )
+        invalid('Assigned targeting option IDs must be distinct native IDs.');
+    });
     changes += d.ids.length;
   }
   for (const c of e.creates) {
-    if (!types.includes(c.type)) invalid(c.type + ' is not ' + where + ' targeting type DV360 supports for creation.');
-    if (unreadReferences[c.type])
-      invalid(
-        'Assigning ' +
-          c.type +
-          ' references ' +
-          unreadReferences[c.type] +
-          ' whose access by this advertiser the review does not read yet; assign it in Display & Video 360.',
-      );
-    if (created.has(c.type)) invalid('Name ' + c.type + ' once in createRequests.');
-    created.add(c.type);
-    c.options.forEach((o, i) =>
-      option(c.type, o, e.route === 'bulk' ? 'createRequests[' + c.type + '][' + i + ']' : 'The option'),
-    );
-    if (!advertiser) deprecatedExclusions(c.type, c.options);
-    if (
-      advertiser &&
-      advertiserExclusions.has(c.type) &&
-      c.options.some(o => (o as JsonObject)[dv360DetailsField(c.type)].negative !== true)
-    )
-      invalid(
-        'Advertiser ' +
-          (c.type === 'TARGETING_TYPE_CHANNEL' ? 'channel' : 'keyword') +
-          ' targeting only excludes; set negative to true.',
-      );
-    const keys = c.options.map(o => optionKey(c.type, o));
-    if (new Set(keys).size !== keys.length) invalid('A ' + c.type + ' option is repeated in this review.');
+    const at = e.route === 'bulk' ? 'createRequests[' + c.type + ']' : 'targetingType';
+    // The options are judged by the type's own details: they run only for a type the contract supports.
+    const supported = set.rule(at, () => {
+      if (!types.includes(c.type))
+        invalid(c.type + ' is not ' + where + ' targeting type DV360 supports for creation.');
+    });
+    set.rule(at, () => {
+      if (unreadReferences[c.type])
+        invalid(
+          'Assigning ' +
+            c.type +
+            ' references ' +
+            unreadReferences[c.type] +
+            ' whose access by this advertiser the review does not read yet; assign it in Display & Video 360.',
+        );
+    });
+    set.rule(at, () => {
+      if (created.has(c.type)) invalid('Name ' + c.type + ' once in createRequests.');
+      created.add(c.type);
+    });
     changes += c.options.length;
+    if (!supported) continue;
+    let held = true;
+    c.options.forEach((o, i) => {
+      const path = e.route === 'bulk' ? 'createRequests[' + c.type + '][' + i + ']' : 'body';
+      held = set.rule(path, () => option(c.type, o, e.route === 'bulk' ? path : 'The option', path)) && held;
+    });
+    // The rules below read each option's details: they run only when every option held.
+    if (!held) continue;
+    if (!advertiser)
+      set.rule(at, () => {
+        deprecatedExclusions(c.type, c.options);
+      });
+    if (advertiser && advertiserExclusions.has(c.type))
+      set.rule(at, () => {
+        if (c.options.some(o => (o as JsonObject)[dv360DetailsField(c.type)].negative !== true))
+          invalid(
+            'Advertiser ' +
+              (c.type === 'TARGETING_TYPE_CHANNEL' ? 'channel' : 'keyword') +
+              ' targeting only excludes; set negative to true.',
+          );
+      });
+    set.rule(at, () => {
+      const keys = c.options.map(o => optionKey(c.type, o));
+      if (new Set(keys).size !== keys.length) invalid('A ' + c.type + ' option is repeated in this review.');
+    });
   }
-  if (changes * e.owners.length > maxChanges)
-    invalid('A review supports at most ' + maxChanges + ' targeting changes across its line items.');
+  set.rule('body', () => {
+    if (changes * e.owners.length > maxChanges)
+      invalid('A review supports at most ' + maxChanges + ' targeting changes across its line items.');
+  });
+  set.done();
 }
 const filterOf = (types: string[]) => types.map(t => 'targetingType="' + t + '"').join(' OR ');
 function chunks(types: string[]): string[][] {
