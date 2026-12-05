@@ -80,6 +80,7 @@ export function assertRedditWrite(plan: CompiledRequest) {
     if (d.ad_account_id !== undefined && d.ad_account_id !== plan.accountId)
       fail('ad_account_id must match the selected account.');
   });
+  const refused = new Set<string>();
   set.rule('data.type', () => {
     if (
       d.type !== undefined &&
@@ -132,18 +133,25 @@ export function assertRedditWrite(plan: CompiledRequest) {
         fail('Reddit requires conversion_pixel_id for ad groups and CBO campaigns.');
     });
   } else {
-    set.rule('data', () => {
-      if (d.campaign_id !== undefined || d.ad_group_id !== undefined || d.type !== undefined)
-        fail('A review cannot change an existing resource parent or type.');
-    });
-    if (route.kind === 'saved_audiences')
-      set.rule('data', () => {
+    // A key these update rules refused is one the caller must remove, so its value rules below do not judge it (S2-2).
+    if (
+      !set.rule('data', () => {
+        if (d.campaign_id !== undefined || d.ad_group_id !== undefined || d.type !== undefined)
+          fail('A review cannot change an existing resource parent or type.');
+      })
+    )
+      for (const k of ['campaign_id', 'ad_group_id', 'type']) refused.add(k);
+    if (
+      route.kind === 'saved_audiences' &&
+      !set.rule('data', () => {
         if (
           Object.keys(d).some(k => !['name', 'targeting', 'status'].includes(k)) ||
           (d.status !== undefined && d.status !== 'DELETED')
         )
           fail('Saved-audience updates support name/targeting or status DELETED.');
-      });
+      })
+    )
+      for (const k of Object.keys(d)) if (!['name', 'targeting', 'status'].includes(k)) refused.add(k);
   }
   if (d.configured_status !== undefined)
     set.rule('data.configured_status', () => {
@@ -151,7 +159,7 @@ export function assertRedditWrite(plan: CompiledRequest) {
         fail('Use a documented configured_status.');
     });
   for (const k of ['bid_value', 'goal_value', 'spend_cap'])
-    if (d[k] !== undefined && d[k] !== null)
+    if (d[k] !== undefined && d[k] !== null && !refused.has(k))
       set.rule('data.' + k, () => {
         if (!Number.isSafeInteger(d[k]) || d[k] < 0)
           fail(k + ' must use a nonnegative safe integer in native provider units.');
@@ -165,7 +173,7 @@ export function assertRedditWrite(plan: CompiledRequest) {
     'funding_instrument_id',
     'conversion_pixel_id',
   ])
-    if (d[k] !== undefined && d[k] !== null)
+    if (d[k] !== undefined && d[k] !== null && !refused.has(k))
       set.rule('data.' + k, () => {
         if (!identifier(d[k])) fail(k + ' must be an existing native identifier.');
       });

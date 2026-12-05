@@ -229,7 +229,8 @@ export function assertLinkedInDomain(p: CompiledRequest): void {
     let t = '';
     const ok = rules.rule('entities', () => {
       t = keyText(key(k));
-      if (seen.has(t) || !keys.some(x => keyText(x) === t))
+      // The match half reads the id list, so it waits for every id to hold (S2-3); an entity key is still judged once.
+      if (seen.has(t) || (keysHeld && !keys.some(x => keyText(x) === t)))
         invalid('Every entity key must match one of the ids, once.');
       seen.add(t);
     });

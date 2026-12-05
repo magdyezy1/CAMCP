@@ -354,6 +354,43 @@ test('Microsoft compile: the request rules together; the account selection and t
   const scope = caught(() => compileMicrosoft(input({payload: {AccountId: '222'}, download_report: 'yes'})));
   assertRefused(scope, 'ACCOUNT_SCOPE_MISMATCH', {status: 403});
   assert.equal(scope.details.violations, undefined);
+  // S1-2: a contract without AccountId keeps its old lone refusal for a foreign AccountId (400, unsupported field), not the 403.
+  const groups = (payload, extra = {}) => ({action: 'AddAdGroups', account_id: '111', payload, ...extra});
+  const unsupported = alone(
+    caught(() => compileMicrosoft(groups({CampaignId: '5', AdGroups: [], AccountId: '222'}))),
+    'INVALID_MICROSOFT_REQUEST',
+    'AccountId',
+  );
+  assert.match(unsupported.message, /Unsupported top-level payload field: AccountId/);
+  // S2-1: a key the contract does not list is refused once; its value rules do not run.
+  alone(
+    caught(() => compileMicrosoft(groups({CampaignId: '5', AdGroups: [], AdGroupId: 'x'}))),
+    'INVALID_MICROSOFT_REQUEST',
+    'AdGroupId',
+  );
+  // S2-1: a refused "Missing" key is not judged again by its value rules.
+  const gone = alone(
+    caught(() => compileMicrosoft(groups({CampaignId: null, AdGroups: []}))),
+    'INVALID_MICROSOFT_REQUEST',
+    'CampaignId',
+  );
+  assert.equal(gone.message, 'Missing CampaignId');
+  // S1-1: the association code thrown inside the type rule is collected, so a null type keeps "Missing AdExtensionType".
+  const typed = (payload, extra = {}) => ({action: 'GetAdExtensionsByIds', account_id: '111', payload, ...extra});
+  const nothing = alone(
+    caught(() => compileMicrosoft(typed({AdExtensionIds: ['1'], AdExtensionType: null}))),
+    'INVALID_MICROSOFT_REQUEST',
+    'AdExtensionType',
+  );
+  assert.equal(nothing.message, 'Missing AdExtensionType');
+  const mixed = together(
+    caught(() => compileMicrosoft(typed({AdExtensionIds: ['1', '1'], AdExtensionType: 'Nope'}))),
+    'INVALID_MICROSOFT_REQUEST',
+    ['AdExtensionIds', 'AdExtensionType'],
+    2,
+    'AdExtensionIds',
+  );
+  assert.equal(mixed.details.violations.find(v => v.field === 'AdExtensionType').code, 'INVALID_MICROSOFT_ASSOCIATION');
 });
 
 // --- Reddit writes (#61) --------------------------------------------------------------------------------------------------------
@@ -401,6 +438,31 @@ test('Reddit write: every entity rule together, with the paused-creation code be
     caught(() => assertRedditWrite(plan({}))),
     'INVALID_REDDIT_MUTATION',
     'body',
+  );
+  // S2-4: the text-limit refusal (INVALID_ARGUMENT) is collected beside the request rule, keeping the request rule as the envelope.
+  const limit = together(
+    caught(() =>
+      assertRedditWrite(
+        plan({data: {supplementary_text: 'x'.repeat(101)}}, {query: {x: '1'}, path: '/api/v3/ad_accounts/acc1/ads'}),
+      ),
+    ),
+    'INVALID_REDDIT_MUTATION',
+    ['request'],
+    undefined,
+    'request',
+  );
+  assert.ok(limit.details.violations.some(v => v.code === 'INVALID_ARGUMENT'));
+  // S2-2: on an update, a key the parent/type rule refused is not judged again by its value rule.
+  const update = (path, data) => plan({data}, {method: 'PATCH', path});
+  alone(
+    caught(() => assertRedditWrite(update('/api/v3/ad_groups/x', {campaign_id: 'a b'}))),
+    'INVALID_REDDIT_MUTATION',
+    'data',
+  );
+  alone(
+    caught(() => assertRedditWrite(update('/api/v3/saved_audiences/x', {name: 'n', bid_value: -1}))),
+    'INVALID_REDDIT_MUTATION',
+    'data',
   );
 });
 

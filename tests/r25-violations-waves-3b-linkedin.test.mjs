@@ -236,6 +236,28 @@ test('Insight Tag domains: each key, the account of a key and the body together;
     2,
     'body',
   );
+  // S2-3: an id list that was refused (21 ids) is not matched against the entities; the refusal stands alone, not with 21 false sentences.
+  const hosts = Array.from({length: 21}, (_, i) => 'h' + i + '.example.com');
+  const entities = Object.fromEntries(
+    hosts.map(h => ['(account:urn:li:sponsoredAccount:123,domainName:' + h + ')', {patch: {$set: {blocked: true}}}]),
+  );
+  alone(
+    caught(() =>
+      assertLinkedInDomain(
+        li(
+          'POST',
+          '/rest/insightTagDomains',
+          {entities},
+          {
+            headers: {...hdr(), 'X-RestLi-Method': 'BATCH_PARTIAL_UPDATE'},
+            query: {ids: hosts.map(h => domainKey(123, h))},
+          },
+        ),
+      ),
+    ),
+    'INVALID_LINKEDIN_INSIGHT_DOMAIN',
+    'ids',
+  );
 });
 
 test('Publisher lists: a registration judges headers, query and every field together', () => {

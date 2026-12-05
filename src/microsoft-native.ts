@@ -309,7 +309,8 @@ export function compileMicrosoft(input: JsonObject): CompiledRequest {
   if (!c) throw new MirrorError('UNKNOWN_ACTION', 'Unknown Microsoft action. Use LIST_ACTIONS.');
   // The account selection is the access boundary: it stays first and alone (r25-violations-waves-3b).
   id(input.account_id, 'account_id');
-  const set = violationSet('INVALID_MICROSOFT_REQUEST');
+  // `extensionTypes` throws the association code inside the type rules, so the set collects it too (S1-1).
+  const set = violationSet('INVALID_MICROSOFT_REQUEST', ['INVALID_MICROSOFT_ASSOCIATION']);
   set.rule('download_report', () => {
     if (
       input.download_report !== undefined &&
@@ -335,7 +336,8 @@ export function compileMicrosoft(input: JsonObject): CompiledRequest {
     return set.done() as never;
   }
   if (c.fields.includes('AccountId')) body.AccountId ??= input.account_id;
-  if (body.AccountId !== undefined) {
+  // Only a contract that lists AccountId reaches the scope check; elsewhere the unsupported-field rule refuses the key (S1-2).
+  if (c.fields.includes('AccountId') && body.AccountId !== undefined) {
     // R25 M0 (owner 2026-11-15, error 11 of the live checks): the number of account_id's digits is the same account. It is
     // sent as the decimal string AMCP's contract documents for every ID (docs/MICROSOFT-ADS.md). Another ID, or no ID, is
     // refused as a fault of the request, with both roles named: it is not a grant (the account is the one selected).
@@ -362,7 +364,7 @@ export function compileMicrosoft(input: JsonObject): CompiledRequest {
     )
       missing.add(k);
   for (const [k, v] of Object.entries(body))
-    if (!missing.has(k))
+    if (c.fields.includes(k) && !missing.has(k))
       set.rule(k, () => {
         if (['AccountId', 'CampaignId', 'AdGroupId'].includes(k)) id(v, k);
         if (/Ids$/.test(k) && k !== 'ReportRequestId' && v !== null) ids(v, k);
@@ -386,17 +388,19 @@ export function compileMicrosoft(input: JsonObject): CompiledRequest {
         fail('ad_extension_types is review context for association writes only.');
     });
   }
-  if (body.AdExtensionType !== undefined)
-    set.rule('AdExtensionType', () => void extensionTypes(body.AdExtensionType));
-  if (body.AssociationType !== undefined)
+  // A key's value rules judge only a key the contract lists and its own "Missing" rule did not refuse (S1-1, S2-1).
+  const judged = (k: string) => c.fields.includes(k) && !missing.has(k) && body[k] !== undefined;
+  if (judged('AdExtensionType')) set.rule('AdExtensionType', () => void extensionTypes(body.AdExtensionType));
+  if (judged('AssociationType'))
     set.rule('AssociationType', () => {
       if (!['Account', 'Campaign', 'AdGroup'].includes(body.AssociationType)) fail('Use one native AssociationType.');
     });
-  set.rule('campaign_id', () => {
-    if (body.CampaignId && input.campaign_id && body.CampaignId !== input.campaign_id)
-      fail('campaign_id conflicts with payload.CampaignId.');
-  });
-  if (body.AdTypes !== undefined)
+  if (c.fields.includes('CampaignId'))
+    set.rule('campaign_id', () => {
+      if (body.CampaignId && input.campaign_id && body.CampaignId !== input.campaign_id)
+        fail('campaign_id conflicts with payload.CampaignId.');
+    });
+  if (judged('AdTypes'))
     set.rule('AdTypes', () => {
       if (
         !Array.isArray(body.AdTypes) ||
