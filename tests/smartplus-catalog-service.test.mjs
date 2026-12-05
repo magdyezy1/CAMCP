@@ -168,7 +168,7 @@ function fixture({bind = 'administrator', sets = [{product_set_id: '81', product
           identity_authorized_bc_id: '7000',
           available_status: 'AVAILABLE',
           can_pull_video: true,
-          can_push_video: true,
+          can_push_video: q('identity_id') !== state.noPush,
           is_gpppa: false,
         },
       });
@@ -844,6 +844,11 @@ test('a single video beside the carousel, with its own Spark identity, prepares;
     assert.equal(p.data.creative_impact.creatives[1].identity_id, 'idn-2');
     assert.ok(f.requests.includes('GET /v1.3/file/video/ad/search/'));
     assert.ok(f.requests.includes('GET /v1.3/identity/info/'));
+    // The video's own identity is proven as any Spark Ad's: one that cannot publish uploads is refused with nothing written.
+    f.state.noPush = 'idn-2';
+    const refused = await prepareAd(f, body);
+    assertRefused(refused, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
+    assert.match(refused.error.message, /idn-2 cannot publish uploads/);
   } finally {
     f.store.close();
   }

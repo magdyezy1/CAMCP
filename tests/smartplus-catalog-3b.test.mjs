@@ -6,6 +6,7 @@ import {
   assertTiktokSmartPlusAd,
   tiktokSmartPlusAdImpact,
   tiktokSmartPlusAdPrerequisites,
+  tiktokSmartPlusAdVerification,
 } from '../dist/src/tiktok-smart-plus-ads.js';
 import {resolveTiktokAttached} from '../dist/src/tiktok-attached.js';
 import {tiktokTargetingProjection} from '../dist/src/tiktok-targeting.js';
@@ -232,6 +233,14 @@ test('app promotion catalog ad group review: the campaign row decides; product_s
   reviewNo(o2oGroup({}), campaignRow(), [appsState, o2o], GROUP, 'campaign_id');
   reviewNo(o2oGroup({}), appRow({is_search_campaign: true}), [appsState, o2o], GROUP, 'campaign_id');
   reviewNo(webGroup({}), appRow(), [o2o], GROUP, 'campaign_id');
+  // an app ad group without a catalog in an app promotion catalog campaign is told to name one (not that its campaign is wrong)
+  reviewNo(
+    o2oGroup({catalog_id: undefined, catalog_authorized_bc_id: undefined}),
+    appRow(),
+    [appsState],
+    GROUP,
+    'catalog_id',
+  );
   // an app campaign without a catalog is refused as before, and the app must be the advertiser's
   reviewNo(o2oGroup({}), appRow({catalog_enabled: false, catalog_type: undefined}), [appsState, o2o], GROUP);
   reviewNo(o2oGroup({app_id: '999'}), appRow(), [appsState, o2o], 'STATE_TARGET_MISMATCH');
@@ -351,6 +360,8 @@ test('Catalog Search ad group: search keywords, custom targeting, the TikTok pla
   groupNo(searchGroup({targeting_spec: {}}), 'targeting_spec/location_ids');
   groupNo(searchGroup({targeting_spec: spec({spending_power: 'LOW'})}), 'targeting_spec/spending_power');
   groupNo(searchGroup({targeting_spec: spec({household_income: ['TOP5', 'TOP5']})}), 'targeting_spec/household_income');
+  groupNo(searchGroup({targeting_spec: spec({household_income: ['TOP50']})}), 'targeting_spec/household_income');
+  groupNo(searchGroup({targeting_spec: spec({saved_audience_id: 'my audience'})}), 'targeting_spec/saved_audience_id');
   groupNo(searchGroup({targeting_spec: spec({zipcode_ids: ['9 1']})}), 'targeting_spec/zipcode_ids');
   groupNo(searchGroup({targeting_spec: spec({is_hfss: 'yes'})}), 'targeting_spec/is_hfss');
   // an ad group without a catalog takes none of these (as before)
@@ -481,9 +492,10 @@ test('shopping ads retargeting: LAB1 and LAB2 with their days, LAB3 with its act
           {code: 'PURCHASE', days: 7, extra: 1},
           {code: 'ADD_TO_CART', days: 3},
         ],
-        household_income: ['TOP10', 'TOP5'],
+        household_income: ['TOP5', 'TOP10'],
+        zipcode_ids: ['900002', '900001'],
       },
-      ['included_custom_actions', 'household_income'],
+      ['included_custom_actions', 'household_income', 'zipcode_ids'],
     ),
     {
       included_custom_actions: [
@@ -491,6 +503,7 @@ test('shopping ads retargeting: LAB1 and LAB2 with their days, LAB3 with its act
         {code: 'PURCHASE', days: 7},
       ],
       household_income: ['TOP10', 'TOP5'],
+      zipcode_ids: ['900001', '900002'],
     },
   );
 });
@@ -765,6 +778,15 @@ test('catalog ad review: single videos are shown beside the carousel, with their
   ]);
   assert.deepEqual(r.ad_texts, ['Shop the sale']);
 });
+test('catalog ad read-back: the carousel takes the identity of ad_configuration, a single video keeps its own Spark identity (review S1-1)', () => {
+  const own = {identity_type: 'BC_AUTH_TT', identity_id: 'idn-2', identity_authorized_bc_id: '7002'};
+  const body = catalogAd({}, {creative_list: [carousel, singleVideo(own)], ad_text_list: [{ad_text: 'Shop the sale'}]});
+  const [v] = tiktokSmartPlusAdVerification({accountId: tt, body}, {data: {data: {smart_plus_ad_id: '99'}}});
+  const byFormat = f => v.expected.creative_list.find(c => c.ad_format === f);
+  assert.equal(byFormat('CATALOG_CAROUSEL').identity_id, 'idn-1');
+  assert.equal(byFormat('SINGLE_VIDEO').identity_id, 'idn-2');
+  assert.equal(byFormat('SINGLE_VIDEO').identity_authorized_bc_id, '7002');
+});
 
 test('an ad-level pixel is documented for app online-to-offline and app travel ads, and still not for Sales to an app ones (review S1-2)', () => {
   const group = appAdgroup();
@@ -797,6 +819,13 @@ test('targeting of catalog ad groups: ZIP codes up to 3,000 with the locations, 
   );
   // an app ad group that may be an app promotion one takes the operating system of the page's app list
   groupOk(o2oGroup({targeting_spec: {location_ids: ['6252001'], operating_systems: ['ANDROID']}}));
+  // with audience suggestions on, the suggestions list applies (the guides' suggestions); the review judges it against the campaign
+  groupOk(
+    o2oGroup({
+      suggestion_audience_enabled: true,
+      targeting_spec: {location_ids: ['6252001'], interest_category_ids: ['1001']},
+    }),
+  );
   groupNo(
     o2oGroup({
       product_source: undefined,
