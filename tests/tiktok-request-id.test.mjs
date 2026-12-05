@@ -280,6 +280,29 @@ test('a replacement of an uncertain Smart+ create that is the same request sends
   }
 });
 
+test('a replacement whose request CHANGED is a new create and gets a fresh key, not the key of the review it replaces (F1)', async () => {
+  const f = smartPlusReconcileFixture({tenant: 'request-id-fill-replace-changed'});
+  try {
+    const dropKey = ({request_id: _key, ...rest}) => rest,
+      {id} = await f.lose('campaign', {applied: false, edit: dropKey}),
+      first = f.sent[0].body.request_id;
+    const reconciled = await f.call('amcp_write', {action: 'reconcile', review_id: id});
+    assert.equal(reconciled.data?.classification, 'appears_not_applied', JSON.stringify(reconciled).slice(0, 900));
+    const next = structuredClone(reconciled.data.next_call.arguments);
+    next.arguments.payload.campaign_name = 'Changed after the lost create';
+    const replacement = await f.call('amcp_write', next);
+    assert.equal(replacement.success, true, JSON.stringify(replacement).slice(0, 800));
+    const key = replacement.data.request.body.request_id;
+    assert.ok(positive64(key), String(key));
+    assert.notEqual(key, first);
+    assert.doesNotMatch(JSON.stringify(replacement.data), /kept from the uncertain review it replaces/);
+    assert.equal((await f.execute(replacement.data.review_id)).success, true);
+    assert.equal(f.sent[1].body.request_id, key);
+  } finally {
+    f.close();
+  }
+});
+
 test('an inspect of a Smart+ create with no request_id does not refuse it and says that a prepare fills one', async () => {
   const f = standardCreates(world(), {tenant: 'request-id-fill-inspect'});
   try {
