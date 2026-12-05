@@ -521,7 +521,7 @@ function radius(amount: unknown, unit: unknown, step: boolean) {
 // judged, so they run only after both held.
 function option(type: string, value: unknown, at: string, path: string): void {
   // The pinned model's refusal is INVALID_VENDOR_BODY (discovery-body.ts): it is a rule of this contract.
-  const set = violationSet('INVALID_DV360_TARGETING', ['INVALID_VENDOR_BODY']);
+  const set = violationSet('INVALID_DV360_TARGETING', ['INVALID_VENDOR_BODY'], true);
   if (
     !set.rule(path,() => {
       if (!obj(value)) invalid(at + ' must be an assigned targeting option object.');
@@ -654,7 +654,7 @@ export function assertDV360Targeting(p: CompiledRequest): void {
   if (e.advertiser !== p.accountId) fail('ACCOUNT_SCOPE_MISMATCH', 'DV360 path must belong to account_id.');
   // The account scope above runs first and is never collected. The pinned model's refusal is INVALID_VENDOR_BODY (discovery-body.ts) and
   // the deprecation refusal is PROVIDER_DEPRECATED (400): both are rules of this contract (r25-violations-waves-3c).
-  const set = violationSet('INVALID_DV360_TARGETING', ['INVALID_VENDOR_BODY', 'PROVIDER_DEPRECATED']);
+  const set = violationSet('INVALID_DV360_TARGETING', ['INVALID_VENDOR_BODY', 'PROVIDER_DEPRECATED'], true);
   set.rule('query', () => {
     if (Object.keys(p.query).length || Object.keys(p.headers ?? {}).length)
       invalid('DV360 targeting reviews take no query parameters or header overrides.');

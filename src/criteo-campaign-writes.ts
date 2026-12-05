@@ -93,7 +93,7 @@ const standIn: JsonObject = {
   onBehalfCompanyName: null,
 };
 function validateAttributes(a: JsonObject, partial = false) {
-  const set = violationSet('CRITEO_CAMPAIGN_INVALID');
+  const set = violationSet('CRITEO_CAMPAIGN_INVALID', [], true);
   if (partial) a = {...standIn, ...a};
   // Completeness is a guard: the rules below read the fields it requires.
   else if (
@@ -141,7 +141,7 @@ function validateAttributes(a: JsonObject, partial = false) {
 export function assertCriteoCampaign(p: CompiledRequest) {
   const kind = criteoCampaignKind(p);
   if (!kind) return;
-  const set = violationSet('CRITEO_CAMPAIGN_INVALID');
+  const set = violationSet('CRITEO_CAMPAIGN_INVALID', [], true);
   // One sentence names the account, the overrides and the body shape: it is a guard, and the wrapper is read only from a body that held.
   if (
     !set.rule('request', () => {

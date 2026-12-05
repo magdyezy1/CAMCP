@@ -106,7 +106,7 @@ function text(value: unknown, label: string, bytes: number) {
 // r25-violations-waves-3c: a member's own rules are collected; the field rules read the member the pinned model has judged, so they run only
 // after it held.
 function item(c: (typeof dv360ListContracts)[Kind], value: JsonObject, at: string) {
-  const set = violationSet('INVALID_VENDOR_BODY');
+  const set = violationSet('INVALID_VENDOR_BODY', [], true);
   if (!set.rule(at, () => validateDiscoveryBody(c.item, models(), value, true))) return set.done();
   if (c.child === 'sites')
     set.rule(at + '.urlOrAppId', () => {
@@ -171,7 +171,7 @@ export function assertDV360ListWrite(p: CompiledRequest): void {
     (body.partnerId !== undefined || (body.advertiserId !== undefined && String(body.advertiserId) !== p.accountId))
   )
     fail('ACCOUNT_SCOPE_MISMATCH', 'List owner must be the selected advertiser.');
-  const set = violationSet('INVALID_VENDOR_BODY', ['INVALID_UPDATE_MASK']);
+  const set = violationSet('INVALID_VENDOR_BODY', ['INVALID_UPDATE_MASK'], true);
   set.rule('query', () => {
     if (Object.keys(p.query).some(k => r.verb !== 'update' || k !== 'updateMask'))
       fail(

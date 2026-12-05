@@ -89,7 +89,7 @@ const attributes = (p: CompiledRequest): JsonObject => (p.body as JsonObject).da
 // r25-violations-waves-3c: the page's rules together. The list rules read the page type and the lists they judge, so the type is a guard
 // and the duplicate rules run only after their list held.
 function page(v: unknown): void {
-  const set = violationSet('INVALID_CRITEO_PREFERRED_LINE_ITEM');
+  const set = violationSet('INVALID_CRITEO_PREFERRED_LINE_ITEM', [], true);
   if (
     !set.rule('page', () => {
       if (
@@ -152,7 +152,7 @@ function page(v: unknown): void {
   set.done();
 }
 function validate(kind: Kind, a: JsonObject, complete = false): void {
-  const set = violationSet('INVALID_CRITEO_PREFERRED_LINE_ITEM');
+  const set = violationSet('INVALID_CRITEO_PREFERRED_LINE_ITEM', [], true);
   const allowed = kind === 'create' ? createFields : criteoPreferredFields;
   set.rule('data.attributes', () => {
     const unknown = Object.keys(a).filter(k => !allowed.includes(k));
@@ -241,7 +241,7 @@ function validate(kind: Kind, a: JsonObject, complete = false): void {
 export function assertCriteoPreferred(p: CompiledRequest): void {
   const kind = criteoPreferredKind(p);
   if (!kind) return;
-  const set = violationSet('INVALID_CRITEO_PREFERRED_LINE_ITEM');
+  const set = violationSet('INVALID_CRITEO_PREFERRED_LINE_ITEM', [], true);
   set.rule('request', () => {
     if (!id(p.accountId) || Object.keys(p.query).length || Object.keys(p.headers).length)
       invalid('Use one numeric Criteo account without query or header overrides.');

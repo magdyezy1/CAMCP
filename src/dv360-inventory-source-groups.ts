@@ -101,7 +101,7 @@ export function assertDV360InventoryGroup(p: CompiledRequest): void {
       accountConflict(p.body.advertiserId),
       403,
     );
-  const set = violationSet('INVALID_DV360_INVENTORY_GROUP');
+  const set = violationSet('INVALID_DV360_INVENTORY_GROUP', [], true);
   set.rule('headers', () => {
     if (Object.keys(p.headers).length) invalid('Inventory source group requests take no header overrides.');
   });

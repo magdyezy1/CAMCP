@@ -134,7 +134,7 @@ export function assertGtmWorkflow(p: CompiledRequest): void {
   // (r25-violations-waves-3c).
   if ((updateAccount || permission) && obj(p.body)) bound(b, resource);
   // The pinned model's refusal is INVALID_VENDOR_BODY (discovery-body.ts): it is a rule of this contract.
-  const set = violationSet('INVALID_GTM_REQUEST', ['INVALID_VENDOR_BODY']);
+  const set = violationSet('INVALID_GTM_REQUEST', ['INVALID_VENDOR_BODY'], true);
   const queried = set.rule('query', () => {
     if (Object.keys(p.query).some(k => !c.queries.includes(k)))
       invalid("Only this workflow's documented query fields are accepted.");

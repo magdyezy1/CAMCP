@@ -138,7 +138,7 @@ const reportOperators = [
 // r25-violations-waves-3c: the query, report and search rules of an Apple request together. A shape (a pagination, a list, a time range) is a
 // guard for the rules that read it, and each rule that reads another's value runs only when that one held.
 function queryBody(body: JsonObject, report: boolean) {
-  const set = violationSet('INVALID_APPLE_REQUEST');
+  const set = violationSet('INVALID_APPLE_REQUEST', [], true);
   set.rule('body', () =>
     keys(
       body,
@@ -230,7 +230,7 @@ function queryBody(body: JsonObject, report: boolean) {
   set.done();
 }
 function reportBody(plan: CompiledRequest, body: JsonObject) {
-  const set = violationSet('INVALID_APPLE_REQUEST');
+  const set = violationSet('INVALID_APPLE_REQUEST', [], true);
   set.rule('body', () => queryBody(body, true));
   const time = body.timeRange;
   // The time range is a guard: its dates, zone and granularity are read only from an object.
@@ -336,7 +336,7 @@ function reportBody(plan: CompiledRequest, body: JsonObject) {
 }
 /** App search (GET search/apps) takes only its documented URL selectors, bounded. */
 function searchQuery(query: JsonObject) {
-  const set = violationSet('INVALID_APPLE_REQUEST');
+  const set = violationSet('INVALID_APPLE_REQUEST', [], true);
   set.rule('query', () => keys(query, ['query', 'returnOwnedApps', 'limit', 'offset'], 'app search'));
   set.rule('query.query', () => {
     if (

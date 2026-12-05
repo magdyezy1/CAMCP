@@ -75,7 +75,7 @@ function price(v: unknown, label: string, nillable: boolean): number | null | un
   return raw as number;
 }
 function events(v: unknown, at: string, create: boolean): void {
-  const set = violationSet('INVALID_CRITEO_AUDIENCE_SEGMENT');
+  const set = violationSet('INVALID_CRITEO_AUDIENCE_SEGMENT', [], true);
   // The shape is a guard: the fields are read only from an object that held.
   if (
     !set.rule(at, () => {
@@ -121,7 +121,7 @@ function events(v: unknown, at: string, create: boolean): void {
 }
 // One segment's own rules together: the shape of the entry is a guard, and the rules that read the attributes run only on attributes that held.
 function checkSegment(kind: Kind, raw: unknown, at: string, seen: Set<string>): void {
-  const set = violationSet('INVALID_CRITEO_AUDIENCE_SEGMENT');
+  const set = violationSet('INVALID_CRITEO_AUDIENCE_SEGMENT', [], true);
   if (
     !set.rule(at, () => {
       if (!object(raw)) invalid(at + ' is an object.');
@@ -231,7 +231,7 @@ export function assertCriteoSegments(p: CompiledRequest): void {
   if (!kind) return;
   // The account scope runs first and is never collected (r25-violations-waves-3c).
   if (accountOf(p) !== p.accountId) fail('ACCOUNT_SCOPE_MISMATCH', 'The path must use the selected account.', {}, 403);
-  const set = violationSet('INVALID_CRITEO_AUDIENCE_SEGMENT');
+  const set = violationSet('INVALID_CRITEO_AUDIENCE_SEGMENT', [], true);
   set.rule('request', () => {
     if (Object.keys(p.query).length || Object.keys(p.headers).length)
       invalid('Audience segment reviews take no query or header overrides.');

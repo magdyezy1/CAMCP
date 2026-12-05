@@ -48,7 +48,7 @@ function selection(input: JsonObject) {
   const r = input.requirements ?? {};
   // r25-violations-waves-3c: the requirements' rules together. The account and login above are the selection and stay first and alone; the
   // requirements' shape and size are a guard, and the rules that read the consent types run only when the types held.
-  const set = violationSet('INVALID_ARGUMENT', ['CONSENT_CUSTOM_TYPES_UNACKNOWLEDGED']);
+  const set = violationSet('INVALID_ARGUMENT', ['CONSENT_CUSTOM_TYPES_UNACKNOWLEDGED'], true);
   if (
     !set.rule('requirements', () =>
       validate(r, ['container_id', 'workspace_id', 'tag_ids', 'required_types', 'custom_types_acknowledged']),
@@ -295,7 +295,7 @@ function draft(binding: JsonObject, previewId: string) {
 }
 function previewCurrent(store: Store, actor: Actor, p: JsonObject, input: JsonObject) {
   // r25-violations-waves-3c: the three rules of a saved preview together, each with its own sentence.
-  const set = violationSet('CONSENT_PREVIEW_CHANGED');
+  const set = violationSet('CONSENT_PREVIEW_CHANGED', [], true);
   const unchanged = set.rule('requirements', () => {
     if (
       ['gateway', 'account_id', 'connection_id'].some(

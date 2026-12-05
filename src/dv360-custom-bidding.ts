@@ -72,7 +72,7 @@ export function assertDV360Bidding(p: CompiledRequest): void {
       accountConflict(b.advertiserId),
       403,
     );
-  const set = violationSet('INVALID_DV360_CUSTOM_BIDDING');
+  const set = violationSet('INVALID_DV360_CUSTOM_BIDDING', [], true);
   set.rule('headers', () => {
     if (Object.keys(p.headers ?? {}).length) invalid('Custom bidding writes take no header overrides.');
   });

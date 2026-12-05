@@ -54,7 +54,7 @@ const lineId = (p: CompiledRequest) => p.path.split('/')[4]!;
 export function assertCriteoTargeting(p: CompiledRequest) {
   const kind = criteoTargetingKind(p);
   if (!kind) return;
-  const set = violationSet('CRITEO_TARGETING_INVALID');
+  const set = violationSet('CRITEO_TARGETING_INVALID', [], true);
   set.rule('request', () => {
     if (!id(p.accountId) || Object.keys(p.query).length || Object.keys(p.headers).length)
       fail('Use a selected numeric Criteo account without request overrides.');

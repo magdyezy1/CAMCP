@@ -146,7 +146,7 @@ const attributesOf = (p: CompiledRequest): JsonObject => (p.body as JsonObject).
 export function assertCriteoOverride(p: CompiledRequest): void {
   const kind = criteoOverrideKind(p);
   if (!kind) return;
-  const set = violationSet('INVALID_CRITEO_BUDGET_OVERRIDE');
+  const set = violationSet('INVALID_CRITEO_BUDGET_OVERRIDE', [], true);
   set.rule('request', () => {
     if (!id(p.accountId) || Object.keys(p.query).length || Object.keys(p.headers).length)
       invalid('Use one numeric Criteo account without query or header overrides.');

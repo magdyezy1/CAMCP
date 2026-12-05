@@ -150,7 +150,7 @@ function flight(v: unknown): void {
   }
 }
 function validate(kind: Kind, a: JsonObject, complete = false): void {
-  const set = violationSet('INVALID_CRITEO_LINE_ITEM');
+  const set = violationSet('INVALID_CRITEO_LINE_ITEM', [], true);
   const own = kind === 'create' ? ['targetRetailerId', 'keywordStrategy'] : ['status'];
   set.rule('data.attributes', () => {
     const unknown = Object.keys(a).filter(k => ![...criteoLineItemFields, ...own].includes(k));
@@ -276,7 +276,7 @@ function validate(kind: Kind, a: JsonObject, complete = false): void {
 export function assertCriteoLineItem(p: CompiledRequest): void {
   const kind = criteoLineItemKind(p);
   if (!kind) return;
-  const set = violationSet('INVALID_CRITEO_LINE_ITEM');
+  const set = violationSet('INVALID_CRITEO_LINE_ITEM', [], true);
   set.rule('request', () => {
     if (!id(p.accountId) || Object.keys(p.query).length || Object.keys(p.headers).length)
       invalid('Use one numeric Criteo account without query or header overrides.');

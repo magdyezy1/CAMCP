@@ -54,7 +54,7 @@ export function assertDV360AudienceEdit(p: CompiledRequest): void {
       accountConflict(p.query.advertiserId),
       403,
     );
-  const set = violationSet('INVALID_DV360_AUDIENCE_EDIT');
+  const set = violationSet('INVALID_DV360_AUDIENCE_EDIT', [], true);
   set.rule('path', () => {
     if (!id(audienceOf(p))) invalid('The path names one audience by its numeric ID.');
   });

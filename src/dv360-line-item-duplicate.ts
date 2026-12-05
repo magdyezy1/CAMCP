@@ -42,7 +42,7 @@ export function assertDV360LineItemDuplicate(p: CompiledRequest): void {
   if (!dv360LineItemDuplicateKind(p)) return;
   if (advertiserOf(p) !== p.accountId)
     fail('ACCOUNT_SCOPE_MISMATCH', 'The request must use the selected advertiser.', {}, 403);
-  const set = violationSet('INVALID_DV360_LINE_ITEM_DUPLICATE');
+  const set = violationSet('INVALID_DV360_LINE_ITEM_DUPLICATE', [], true);
   set.rule('query', () => {
     if (Object.keys(p.query).length || Object.keys(p.headers ?? {}).length)
       invalid('Line item duplication takes no query parameters or header overrides.');

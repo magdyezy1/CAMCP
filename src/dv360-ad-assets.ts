@@ -55,7 +55,7 @@ export function assertDV360AdAsset(p: CompiledRequest): void {
     fail('ACCOUNT_SCOPE_MISMATCH', 'The request must use the selected advertiser.', {}, 403);
   // The account scope runs first and is never collected (r25-violations-waves-3c). The pinned model's refusal is INVALID_VENDOR_BODY
   // (discovery-body.ts): it is a rule of this contract.
-  const set = violationSet('INVALID_DV360_AD_ASSET', ['INVALID_VENDOR_BODY']);
+  const set = violationSet('INVALID_DV360_AD_ASSET', ['INVALID_VENDOR_BODY'], true);
   set.rule('query', () => {
     if (Object.keys(p.query).length || Object.keys(p.headers).length)
       invalid('Ad asset requests take no query or header overrides.');

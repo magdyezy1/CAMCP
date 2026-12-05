@@ -54,7 +54,7 @@ export function assertAppleEntityWrite(p: CompiledRequest): void {
   const kind = appleEntityKind(p);
   if (!kind) return;
   // r25-violations-waves-3c: every rule of the request together. The paused-creation refusal is another documented code of this contract.
-  const set = violationSet('INVALID_APPLE_REQUEST', ['PAUSED_CREATION_REQUIRED']);
+  const set = violationSet('INVALID_APPLE_REQUEST', ['PAUSED_CREATION_REQUIRED'], true);
   set.rule('query', () => {
     if (Object.keys(p.query).length) fail('Apple entity mutations do not accept URL query overrides.');
   });

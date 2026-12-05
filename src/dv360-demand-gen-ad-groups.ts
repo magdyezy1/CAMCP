@@ -105,7 +105,7 @@ function inventory(v: unknown): void {
 // r25-violations-waves-3c: the product feed's rules together. The match-type and distinctness rules read the dimensions, so they run only
 // when the dimensions held.
 function product(v: unknown): void {
-  const set = violationSet('INVALID_DV360_AD_GROUP');
+  const set = violationSet('INVALID_DV360_AD_GROUP', [], true);
   if (
     !set.rule('productFeedData', () => {
       if (
@@ -163,7 +163,7 @@ function product(v: unknown): void {
   set.done();
 }
 function fields(a: JsonObject, present: string[]): void {
-  const set = violationSet('INVALID_DV360_AD_GROUP');
+  const set = violationSet('INVALID_DV360_AD_GROUP', [], true);
   if (present.includes('displayName'))
     set.rule('displayName', () => {
       if (
@@ -216,7 +216,7 @@ export function assertDV360AdGroup(p: CompiledRequest): void {
   if (advertiserOf(p) !== p.accountId)
     fail('ACCOUNT_SCOPE_MISMATCH', 'The request must use the selected advertiser.', {}, 403);
   // The pinned model's refusal is INVALID_VENDOR_BODY (discovery-body.ts): it is a rule of this contract.
-  const set = violationSet('INVALID_DV360_AD_GROUP', ['INVALID_VENDOR_BODY']);
+  const set = violationSet('INVALID_DV360_AD_GROUP', ['INVALID_VENDOR_BODY'], true);
   set.rule('query', () => {
     if (Object.keys(p.headers).length || Object.keys(p.query).some(k => kind !== 'patch' || k !== 'updateMask'))
       invalid(

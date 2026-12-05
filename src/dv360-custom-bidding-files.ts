@@ -73,7 +73,7 @@ export function assertDV360BiddingFile(p: CompiledRequest): void {
       accountConflict(p.query.advertiserId),
       403,
     );
-  const set = violationSet('INVALID_DV360_CUSTOM_BIDDING_FILE');
+  const set = violationSet('INVALID_DV360_CUSTOM_BIDDING_FILE', [], true);
   const pathed = set.rule('path', () => {
     if (!id(algorithmOf(p))) invalid('The path names a custom bidding algorithm ID.');
   });

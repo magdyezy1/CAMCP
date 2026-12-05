@@ -67,7 +67,7 @@ export function assertCriteoCatalog(p: CompiledRequest): void {
   if (!kind) return;
   if (!id(p.accountId) || account(p) !== p.accountId)
     fail('ACCOUNT_SCOPE_MISMATCH', 'The path must use the selected Criteo account.', {}, 403);
-  const set = violationSet('INVALID_CRITEO_CATALOG_REQUEST');
+  const set = violationSet('INVALID_CRITEO_CATALOG_REQUEST', [], true);
   set.rule('query', () => {
     if (Object.keys(p.query).length || Object.keys(p.headers).length)
       invalid('Catalog requests take no query or header overrides.');

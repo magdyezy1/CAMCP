@@ -195,7 +195,7 @@ export function assertDV360Ad(p: CompiledRequest): void {
   if (advertiserOf(p) !== p.accountId)
     fail('ACCOUNT_SCOPE_MISMATCH', 'The request must use the selected advertiser.', {}, 403);
   // The pinned model's refusal is INVALID_VENDOR_BODY (discovery-body.ts): it is a rule of this contract.
-  const rules = violationSet('INVALID_DV360_AD', ['INVALID_VENDOR_BODY']);
+  const rules = violationSet('INVALID_DV360_AD', ['INVALID_VENDOR_BODY'], true);
   rules.rule('query', () => {
     if (Object.keys(p.headers).length || Object.keys(p.query).some(k => kind !== 'patch' || k !== 'updateMask'))
       invalid('Ad requests take no query or header overrides' + (kind === 'patch' ? ' besides updateMask' : '') + '.');

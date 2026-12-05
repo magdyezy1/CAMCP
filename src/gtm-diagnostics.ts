@@ -81,7 +81,7 @@ export async function gtmDiagnostics(
   if (operation === 'gtm_action_job_status') return jobStatus(store, input, actor);
   if (operation !== 'gtm_audit_ops') fail('UNKNOWN_OPERATION', 'Unknown Tag Manager diagnostic.');
   // r25-violations-waves-3c: each ID and the hierarchy of the IDs are judged together; the connection is read only after they held.
-  const set = violationSet('INVALID_ARGUMENT', ['MISSING_PARAMETER']);
+  const set = violationSet('INVALID_ARGUMENT', ['MISSING_PARAMETER'], true);
   for (const key of ['account_id', 'container_id', 'workspace_id'])
     set.rule(key, () => {
       if (input[key] !== undefined && !simple(input[key]))

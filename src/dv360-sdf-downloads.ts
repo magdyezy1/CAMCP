@@ -90,7 +90,7 @@ export function assertDV360Sdf(p: CompiledRequest): void {
         403,
       );
   }
-  const set = violationSet('INVALID_DV360_SDF_DOWNLOAD');
+  const set = violationSet('INVALID_DV360_SDF_DOWNLOAD', [], true);
   set.rule('query', () => {
     if (Object.keys(p.query).length || Object.keys(p.headers ?? {}).length)
       invalid('SDF download tasks take no query or header overrides.');

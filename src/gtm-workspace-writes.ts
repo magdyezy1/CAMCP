@@ -110,7 +110,7 @@ function validateChange(c: Change, w: string, bulk: boolean, restated = false): 
   // The resource bindings are the account scope: they run first and are never collected (r25-violations-waves-3c).
   bindings(c.row, w);
   // The pinned model's refusal is INVALID_VENDOR_BODY (discovery-body.ts): it is a rule of this contract.
-  const set = violationSet('INVALID_GTM_REQUEST', ['INVALID_VENDOR_BODY']);
+  const set = violationSet('INVALID_GTM_REQUEST', ['INVALID_VENDOR_BODY'], true);
   // The status is a guard for the rules that read it (added, left, deleted).
   const statused = set.rule('changeStatus', () => {
     if (!['added', 'updated', 'deleted', ...(bulk ? [] : ['none'])].includes(c.status))
@@ -194,7 +194,7 @@ export function assertGtmWorkspace(p: CompiledRequest): void {
   if (w.split('/')[1] !== p.accountId)
     fail('ACCOUNT_SCOPE_MISMATCH', 'Selected account and workspace path must agree.');
   // The pinned model's refusal is INVALID_VENDOR_BODY (discovery-body.ts): it is a rule of this contract.
-  const set = violationSet('INVALID_GTM_REQUEST', ['INVALID_VENDOR_BODY']);
+  const set = violationSet('INVALID_GTM_REQUEST', ['INVALID_VENDOR_BODY'], true);
   set.rule('query', () => {
     if (
       Object.keys(p.query).some(k => action !== 'RESOLVE_WORKSPACE_CONFLICT' || k !== 'fingerprint') ||

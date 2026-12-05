@@ -65,7 +65,7 @@ export function validateDV360TargetingSearch(p: CompiledRequest) {
       accountConflict(body.advertiserId),
     );
   // The pinned model's refusal is INVALID_VENDOR_BODY (discovery-body.ts): it is a rule of this contract.
-  const set = violationSet('INVALID_DV360_SEARCH', ['INVALID_VENDOR_BODY']);
+  const set = violationSet('INVALID_DV360_SEARCH', ['INVALID_VENDOR_BODY'], true);
   // The type and the body are guards: the variant and the terms are read only from a route and a body that held.
   if (
     !set.rule('targetingType', () => {

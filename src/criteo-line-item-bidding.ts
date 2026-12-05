@@ -78,7 +78,7 @@ const multipliersOf = (p: CompiledRequest): JsonObject => (p.body as JsonObject)
 
 function envelope(p: CompiledRequest, type: string, code: string): JsonObject {
   const refuse = (message: string): never => fail(code, message);
-  const set = violationSet(code);
+  const set = violationSet(code, [], true);
   set.rule('request', () => {
     if (!id(p.accountId) || Object.keys(p.query).length || Object.keys(p.headers).length)
       refuse('Use one numeric Criteo account without query or header overrides.');

@@ -65,7 +65,7 @@ export function assertDV360Advertiser(p: CompiledRequest): void {
   if (!dv360AdvertiserKind(p)) return;
   if (advertiserOf(p) !== p.accountId)
     fail('ACCOUNT_SCOPE_MISMATCH', 'The request must use the selected advertiser.', {}, 403);
-  const set = violationSet('INVALID_DV360_ADVERTISER_SETTING');
+  const set = violationSet('INVALID_DV360_ADVERTISER_SETTING', [], true);
   set.rule('query', () => {
     if (Object.keys(p.headers).length || Object.keys(p.query).some(k => k !== 'updateMask'))
       invalid('Advertiser updates take updateMask and no other query or header overrides.');
