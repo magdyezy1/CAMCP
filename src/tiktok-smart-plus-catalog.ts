@@ -752,7 +752,10 @@ function appListNote(state: unknown[]): string {
   return rows.length
     ? ' This advertiser lists: ' +
         rows
-          .map(r => String(r.app_id) + (typeof r.platform === 'string' ? ' (' + r.platform.replace(/[^A-Z]/g, '') + ')' : ''))
+          .map(
+            r =>
+              String(r.app_id) + (typeof r.platform === 'string' ? ' (' + r.platform.replace(/[^A-Z]/g, '') + ')' : ''),
+          )
           .join(', ') +
         '.'
     : ' TikTok lists no app for this advertiser (read /app/list/): add one in TikTok Events Manager first.';
@@ -775,7 +778,10 @@ function appConfigRows(b: JsonObject, state: unknown[], invalid: Invalid): JsonO
     out.push({app_id: a.app_id, platform: typeof row.platform === 'string' ? row.platform : null});
   }
   if (new Set(platforms).size !== platforms.length)
-    invalid('app_config', 'app_config names two apps of one platform: it holds at most one Android app and one iOS app.');
+    invalid(
+      'app_config',
+      'app_config names two apps of one platform: it holds at most one Android app and one iOS app.',
+    );
   return out;
 }
 /**
@@ -783,13 +789,20 @@ function appConfigRows(b: JsonObject, state: unknown[], invalid: Invalid): JsonO
  * 2026-12-06: promotion_type WEBSITE, `app_config` "App IDs for an Android app, an iOS app, or both" from /app/list/, goals CONVERT or VALUE, a pixel). The campaign row says
  * whether app_config belongs; the apps are the advertiser's own, read just now. Undefined for an ad group outside a WEB_AND_APP campaign that names no app_config.
  */
-export function plainAppConfigCheck(b: JsonObject, campaign: JsonObject, state: unknown[], invalid: Invalid): JsonObject | undefined {
+export function plainAppConfigCheck(
+  b: JsonObject,
+  campaign: JsonObject,
+  state: unknown[],
+  invalid: Invalid,
+): JsonObject | undefined {
   const wa = campaign.objective_type === 'WEB_CONVERSIONS' && campaign.sales_destination === 'WEB_AND_APP';
   if (b.app_config === undefined && !wa) return undefined;
   if (!wa)
     invalid(
       'app_config',
-      'app_config belongs to the ad groups of a website and app (WEB_AND_APP) campaign; Smart+ campaign ' + b.campaign_id + ' is not one.',
+      'app_config belongs to the ad groups of a website and app (WEB_AND_APP) campaign; Smart+ campaign ' +
+        b.campaign_id +
+        ' is not one.',
     );
   if (b.app_config === undefined)
     invalid(
@@ -1408,12 +1421,19 @@ function catalogCreativeInfoChange(
     );
   const held = obj(current.catalog_creative_info) ? current.catalog_creative_info : {},
     info = obj(value) ? value : undefined;
-  if (!info || Object.keys(info).some(k => !['catalog_media_settings', 'catalog_template_video_id', 'catalog_carousel_settings'].includes(k)))
-    return fixable('catalog_creative_info holds catalog_media_settings, catalog_template_video_id and catalog_carousel_settings only.');
+  if (
+    !info ||
+    Object.keys(info).some(
+      k => !['catalog_media_settings', 'catalog_template_video_id', 'catalog_carousel_settings'].includes(k),
+    )
+  )
+    return fixable(
+      'catalog_creative_info holds catalog_media_settings, catalog_template_video_id and catalog_carousel_settings only.',
+    );
   // Only what the caller changed is judged: the merged value also holds the read's own sub-keys (`restateConfiguration`), which are never re-judged (a value the read
   // returned is never refused), and the update page's two limits on the carousel ("specified during ad creation") are TikTok's to answer: the read does not prove how
   // the ad was created (its defaults "vary based on your account eligibility"), so they are not refused here (review S2-4).
-  const changed = (k: string) => JSON.stringify(info[k]) !== JSON.stringify(held[k]);
+  const changed = (k: string) => info[k] !== undefined && JSON.stringify(info[k]) !== JSON.stringify(held[k]);
   const media = info.catalog_media_settings,
     template = info.catalog_template_video_id,
     carousel = info.catalog_carousel_settings;
@@ -1426,12 +1446,18 @@ function catalogCreativeInfoChange(
   // MULTI_SHOW is in the update page's enum (a read may return it); up to four values.
   if (changed('catalog_media_settings') && !uniqueOf(media, [...mediaSettings, 'MULTI_SHOW'], 1, 4))
     return fixable('catalog_media_settings lists one to four of VIDEO, IMAGE, TEMPLATE_VIDEO and MULTI_SHOW.');
-  if ((changed('catalog_template_video_id') || (template !== undefined && changed('catalog_media_settings'))) && (!idOk(template) || !(Array.isArray(media) && media.includes('TEMPLATE_VIDEO'))))
+  if (
+    (changed('catalog_template_video_id') || (template !== undefined && changed('catalog_media_settings'))) &&
+    (!idOk(template) || !(Array.isArray(media) && media.includes('TEMPLATE_VIDEO')))
+  )
     return fixable(
       'catalog_template_video_id is the ID of a video template of the catalog and goes with TEMPLATE_VIDEO in catalog_media_settings.',
     );
   // (the pairing is judged when the media changed too: a carousel that stays needs IMAGE; `restateConfiguration` already drops the one a dropped IMAGE leaves behind)
-  if ((changed('catalog_carousel_settings') || (carousel !== undefined && changed('catalog_media_settings'))) && (!uniqueOf(carousel, carouselSettings, 1, 3) || !(Array.isArray(media) && media.includes('IMAGE'))))
+  if (
+    (changed('catalog_carousel_settings') || (carousel !== undefined && changed('catalog_media_settings'))) &&
+    (!uniqueOf(carousel, carouselSettings, 1, 3) || !(Array.isArray(media) && media.includes('IMAGE')))
+  )
     return fixable(
       'catalog_carousel_settings lists one to three of IMAGE_CAROUSEL, COLLAGE_CAROUSEL and SINGLE_IMAGE, and goes with IMAGE in catalog_media_settings.',
     );
@@ -1497,7 +1523,8 @@ const knownSales = (campaign: JsonObject) =>
 function productInformation(ac: JsonObject, campaign: JsonObject, invalid: Invalid, leadCreativesIn = false): void {
   // The kind of product information follows the campaign's catalog_type wherever the identity sits: a lead generic ad, and a website and app ad (the guide's generic
   // catalog sends CUSTOMIZED_USER in ad_configuration; r25-smartplus-catalog-4, review S1-2). The other destinations keep the table's rules.
-  const leadCreatives = leadCreativesIn || (campaign.sales_destination === 'WEB_AND_APP' && ac.catalog_creative_toggle === true),
+  const leadCreatives =
+      leadCreativesIn || (campaign.sales_destination === 'WEB_AND_APP' && ac.catalog_creative_toggle === true),
     mode = ac.product_info_enabled,
     // A website and app campaign's ads are website ads too (the guide's ad has a landing page), so product cards are left to TikTok there.
     web = campaign.sales_destination !== 'APP',
@@ -1522,7 +1549,7 @@ function productInformation(ac: JsonObject, campaign: JsonObject, invalid: Inval
     );
   // Carousel creatives with their identity inside (lead generic, website and app): the tags are the catalog's kind, GENERIC_* for a generic catalog and the e-commerce tags
   // (with product cards) for an e-commerce one (r25-smartplus-catalog-4, review S2-4 of 3a).
-  if (leadCreatives && mode === 'CATALOG' && obj(ac.product_info)) {
+  if (mode === 'CATALOG' && obj(ac.product_info) && (leadCreatives || ecommerce)) {
     const tags = Array.isArray(ac.product_info.catalog_tag_list) ? ac.product_info.catalog_tag_list : [],
       genericTags = tags.some(t => String(t).startsWith('GENERIC_'));
     if (tags.length && ecommerce && genericTags)

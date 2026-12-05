@@ -52,6 +52,8 @@ export interface AttachedLookup {
   readonly reasons?: readonly string[];
   /** The containers (Business Center IDs) whose read failed, when the diagnostics name them. */
   readonly where?: readonly string[];
+  /** What TikTok answered for each failed container: its numeric code and message as the diagnostic holds them (no token or request), so a live check shows it. */
+  readonly failures?: readonly {container?: string; code?: string; message?: string}[];
 }
 
 export interface AttachedQuery {
@@ -126,7 +128,9 @@ export function attachedFrom(doc: JsonObject | undefined, gateway: string, query
         diagnostics.some(d => d.account_id === undefined || normalizeAccount(gateway, d.account_id) === wanted)) &&
       !(Array.isArray(group.diagnostics) && group.diagnostics.length > 0 && !diagnostics.length);
   if (!failed) return {candidates, state: 'read'};
-  const mine = diagnostics.filter(d => d.account_id === undefined || normalizeAccount(gateway, d.account_id) === wanted),
+  const mine = diagnostics.filter(
+      d => d.account_id === undefined || normalizeAccount(gateway, d.account_id) === wanted,
+    ),
     reasons = [
       ...new Set(
         mine
@@ -136,9 +140,32 @@ export function attachedFrom(doc: JsonObject | undefined, gateway: string, query
     ],
     // The Business Centers (IDs the login already knows) that failed to read, so the refusal can name them.
     where = [
-      ...new Set(mine.map(d => (typeof d.parent_id === 'string' && /^[0-9]{1,32}$/.test(d.parent_id) ? d.parent_id : undefined)).filter((c): c is string => c !== undefined)),
+      ...new Set(
+        mine
+          .map(d => (typeof d.parent_id === 'string' && /^[0-9]{1,32}$/.test(d.parent_id) ? d.parent_id : undefined))
+          .filter((c): c is string => c !== undefined),
+      ),
     ];
-  return {candidates, state: 'incomplete', ...(reasons.length ? {reasons} : {}), ...(where.length ? {where} : {})};
+  const clip = (v: unknown, n: number): string | undefined =>
+      typeof v === 'string' || typeof v === 'number'
+        ? String(v)
+            .replace(/[\r\n]+/g, ' ')
+            .slice(0, n)
+        : undefined,
+    failures = mine.slice(0, 5).map(d => {
+      const p = object(d.provider) ? d.provider : {},
+        container = clip(d.parent_id, 32),
+        code = clip(p.code ?? d.code, 64),
+        message = clip(p.message ?? d.message, 200);
+      return {...(container ? {container} : {}), ...(code ? {code} : {}), ...(message ? {message} : {})};
+    });
+  return {
+    candidates,
+    state: 'incomplete',
+    ...(reasons.length ? {reasons} : {}),
+    ...(where.length ? {where} : {}),
+    ...(failures.length ? {failures} : {}),
+  };
 }
 
 /**

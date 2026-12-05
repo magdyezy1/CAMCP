@@ -545,7 +545,7 @@ test('campaign budgets, schedules, pixels, custom conversions and audiences are 
         // r25-smartplus-catalog: a catalog campaign is qualified; its ad group without a catalog is refused for that, not for its campaign.
         'catalog campaign',
         adgroup({campaign_id: '84'}),
-        'INVALID_TIKTOK_SMART_PLUS_ADGROUP',
+        'RESOURCE_SCOPE_REQUIRED',
         /catalog campaign \(ECOMMERCE\).*need catalog_id/s,
       ],
       ['missing campaign', adgroup({campaign_id: '89'}), 'STATE_TARGET_MISMATCH', /./],

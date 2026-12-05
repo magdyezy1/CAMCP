@@ -741,7 +741,11 @@ async function fillCatalog(
             'catalog',
             catalogLacks(campaign, kinds, typed, {listed: 0, other: [], unknown: []}),
           )),
-      {field: 'catalog_id', account_id: advertiser},
+      {
+        field: 'catalog_id',
+        account_id: advertiser,
+        ...(lookup.failures?.length ? {failed_business_centers: lookup.failures} : {}),
+      },
     );
   if (lookup.candidates.length > catalogCandidateLimit)
     throw refusal(
@@ -1052,7 +1056,8 @@ async function fillAppConfig(
   if (b.catalog_id !== undefined && !['CONVERT', 'VALUE'].includes(String(b.optimization_goal))) return;
   if (!shapeHolds(plan, next, {app_config: [{app_id: '1'}]})) return;
   const campaign = await campaignRow(plan, stage, advertiser, b.campaign_id);
-  if (!campaign || campaign.objective_type !== 'WEB_CONVERSIONS' || campaign.sales_destination !== 'WEB_AND_APP') return;
+  if (!campaign || campaign.objective_type !== 'WEB_CONVERSIONS' || campaign.sales_destination !== 'WEB_AND_APP')
+    return;
   const dropped = {n: 0},
     apps = await appRows(plan, stage, advertiser, dropped),
     listed = apps.map(a => ({
@@ -1082,15 +1087,23 @@ async function fillAppConfig(
   // app_config holds an Android app, an iOS app, or both: each app alone, and every Android x iOS pair ("+" joins the two IDs).
   const android = listed.filter(a => a.platform === 'ANDROID'),
     ios = listed.filter(a => a.platform === 'IOS'),
-    pairs = android.flatMap(a => ios.map(i => ({id: a.id + '+' + i.id, name: 'both apps (Android ' + a.id + ' and iOS ' + i.id + ')'}))),
+    pairs = android.flatMap(a =>
+      ios.map(i => ({id: a.id + '+' + i.id, name: 'both apps (Android ' + a.id + ' and iOS ' + i.id + ')'})),
+    ),
     each = listed.map(a => ({
       id: a.id,
-      ...(a.name || a.platform ? {name: (a.name ? a.name + ' ' : '') + (a.platform ? '(' + a.platform + ')' : '')} : {}),
+      ...(a.name || a.platform
+        ? {name: (a.name ? a.name + ' ' : '') + (a.platform ? '(' + a.platform + ')' : '')}
+        : {}),
     }));
   const choice = choiceRefusal(
     {code: 'TIKTOK_APP_CHOICE_REQUIRED', label: 'TikTok app', plural: 'TikTok apps', field: 'app_config'},
     [...each, ...pairs],
-    id => stage.callWith('payload.app_config', id.split('+').map(app_id => ({app_id}))),
+    id =>
+      stage.callWith(
+        'payload.app_config',
+        id.split('+').map(app_id => ({app_id})),
+      ),
   );
   // The count is of the apps, not of the pairs (the choice counts every candidate it lists).
   const message = choice.message.replace(/This account has \d+ /, 'This account has ' + listed.length + ' ');

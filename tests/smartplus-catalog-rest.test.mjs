@@ -649,7 +649,8 @@ const adFields = body => {
   return assert.fail('a refusal was expected');
 };
 test('the identity of catalog creatives: each field is a rule, the Business Center rule runs only when the identity type held', () => {
-  const both = adFields(catalogAd({identity_type: 'CUSTOMIZED_USER', identity_id: 5}));
+  // CUSTOMIZED_USER is the website and app guide's own identity (r25-smartplus-catalog-4), so the failing type here is one TikTok has no such value for
+  const both = adFields(catalogAd({identity_type: 'NOT_A_TYPE', identity_id: 5}));
   assert.ok(both.includes('ad_configuration.identity_type'));
   assert.ok(both.includes('ad_configuration.identity_id'));
   assert.ok(!both.includes('ad_configuration.identity_authorized_bc_id'), 'reads the type that failed');
@@ -658,10 +659,7 @@ test('the identity of catalog creatives: each field is a rule, the Business Cent
   assert.ok(all.includes('ad_configuration.identity_id'));
   assert.ok(all.includes('ad_configuration.identity_authorized_bc_id'));
   // the old first refusal is the type
-  assert.equal(
-    adFields(catalogAd({identity_type: 'CUSTOMIZED_USER', identity_id: 5}))[0],
-    'ad_configuration.identity_type',
-  );
+  assert.equal(adFields(catalogAd({identity_type: 'NOT_A_TYPE', identity_id: 5}))[0], 'ad_configuration.identity_type');
 });
 test('catalog_creative_info: its rules are listed together; the template and carousel rules run only when the media settings held', () => {
   const media = adFields(

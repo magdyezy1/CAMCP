@@ -18,6 +18,7 @@ import {
 import {catalogAdImpact, catalogAdgroupCheck, catalogFillCampaign} from '../dist/src/tiktok-smart-plus-catalog.js';
 import {changedKeyViolations, restateConfiguration} from '../dist/src/tiktok-smart-plus-restate.js';
 import {resolveTiktokAttached} from '../dist/src/tiktok-attached.js';
+import {attachedFrom} from '../dist/src/attached-candidates.js';
 import {assertRefused} from './helpers/assert-refused.mjs';
 
 // r25-smartplus-catalog-3a: what discovery found for an ad group with no catalog (F2), a product_source that waits for discovery (F3), edits of the catalog keys of
@@ -126,21 +127,35 @@ const createPlan = body => ({
   warnings: [],
 });
 const attachedCatalog = (id, container, name) => ({id, container, name, proof: '/v1.3/bc/asset/get/'});
-const stageOf = ({catalogs = [], state = 'read', reasons, row = campaignRow(), types = {}, fail = []}) => ({
+const stageOf = ({
+  catalogs = [],
+  state = 'read',
+  reasons,
+  row = campaignRow(),
+  types = {},
+  fail = [],
+  apps,
+  seen = [],
+  failures,
+  where,
+}) => ({
   open: () => async read => {
     const path = read.path.replace(/^\/open_api/, '');
+    seen.push(path);
     if (path === '/v1.3/catalog/get/' && fail.includes(read.query.catalog_id))
       return {status: 200, headers: {}, data: {code: 40001, message: 'synthetic failure'}};
     const data =
       path === '/v1.3/smart_plus/campaign/get/'
         ? {list: [row]}
-        : path === '/v1.3/catalog/get/'
-          ? {
-              list: Object.hasOwn(types, read.query.catalog_id)
-                ? [{catalog_id: read.query.catalog_id, catalog_type: types[read.query.catalog_id], catalog_name: 'x'}]
-                : [],
-            }
-          : {};
+        : path === '/v1.3/app/list/'
+          ? {apps}
+          : path === '/v1.3/catalog/get/'
+            ? {
+                list: Object.hasOwn(types, read.query.catalog_id)
+                  ? [{catalog_id: read.query.catalog_id, catalog_type: types[read.query.catalog_id], catalog_name: 'x'}]
+                  : [],
+              }
+            : {};
     return {status: 200, headers: {}, data: {code: 0, message: 'OK', data}};
   },
   callWith: (field, value) => ({
@@ -157,6 +172,8 @@ const stageOf = ({catalogs = [], state = 'read', reasons, row = campaignRow(), t
         : [],
     state,
     ...(reasons ? {reasons} : {}),
+    ...(failures ? {failures} : {}),
+    ...(where ? {where} : {}),
   }),
   learn: () => {},
 });
@@ -550,11 +567,18 @@ test('edits of a catalog ad: its catalog keys change by the update page’s limi
   });
   assert.deepEqual(changedKeyViolations(creatives, merged), []);
   // r25-smartplus-catalog-4 (review S2-4/S2-5): the carousel limits ("specified during ad creation") are TikTok's to answer; an empty media list is the page's limit
-  const emptiedMedia = changedKeyViolations(creatives, {...creatives, catalog_creative_info: {catalog_media_settings: []}});
+  const emptiedMedia = changedKeyViolations(creatives, {
+    ...creatives,
+    catalog_creative_info: {catalog_media_settings: []},
+  });
   assert.equal(emptiedMedia[0].alternatives[0].kind, 'api_limit');
   assert.equal(emptiedMedia[0].field, 'ad_configuration.catalog_creative_info');
   // review S1-3: a read's unset sub-keys are not restated and a caller who drops TEMPLATE_VIDEO or IMAGE keeps no template or carousel
-  const withUnset = {catalog_media_settings: ['VIDEO', 'TEMPLATE_VIDEO'], catalog_template_video_id: '123', catalog_carousel_settings: []};
+  const withUnset = {
+    catalog_media_settings: ['VIDEO', 'TEMPLATE_VIDEO'],
+    catalog_template_video_id: '123',
+    catalog_carousel_settings: [],
+  };
   const dropTemplate = restateConfiguration(
     {...creatives, catalog_creative_info: withUnset},
     {catalog_creative_info: {catalog_media_settings: ['VIDEO']}},
@@ -567,7 +591,11 @@ test('edits of a catalog ad: its catalog keys change by the update page’s limi
     catalog_creative_info: {catalog_media_settings: ['VIDEO'], catalog_carousel_settings: ['IMAGE_CAROUSEL']},
   };
   assert.ok(changedKeyViolations(creatives, noImage).length, 'carousel settings are not valid without IMAGE');
-  const mediaOnly = {...all, catalog_creative_toggle: true, catalog_creative_info: {catalog_media_settings: ['IMAGE', 'VIDEO']}};
+  const mediaOnly = {
+    ...all,
+    catalog_creative_toggle: true,
+    catalog_creative_info: {catalog_media_settings: ['IMAGE', 'VIDEO']},
+  };
   assert.deepEqual(
     changedKeyViolations(mediaOnly, {...mediaOnly, catalog_creative_info: {catalog_media_settings: ['VIDEO']}}),
     [],
@@ -657,34 +685,34 @@ test('lead generic catalog creatives: the carousel names its identity, end card 
   adOk(leadAd({}, {creative_list: [leadCarousel({image_info: undefined})]}));
   adNo(leadAd({}, {creative_list: [leadCarousel({music_info: undefined})]}), 'creative_list');
   adNo(leadAd({}, {creative_list: [leadCarousel(), leadCarousel()]}), 'creative_list');
-  // a single video beside the carousel does not turn the creatives into the wrong kind (3b builds it); it is refused here as not qualified yet
-  adNo(
-    leadAd(
-      {},
+  // r25-smartplus-catalog-4: a single video beside the carousel is built; an uploaded one needs ad_text_list
+  const withVideo = extra => ({
+    creative_list: [
       {
-        creative_list: [
-          {
-            creative_info: {
-              ad_format: 'SINGLE_VIDEO',
-              identity_type: 'TT_USER',
-              identity_id: 'tt-1',
-              video_info: {video_id: 'v1'},
-              image_info: [{web_uri: 'c1'}],
-            },
-          },
-          leadCarousel(),
-        ],
+        creative_info: {
+          ad_format: 'SINGLE_VIDEO',
+          identity_type: 'TT_USER',
+          identity_id: 'tt-1',
+          video_info: {video_id: 'v1'},
+          image_info: [{web_uri: 'c1'}],
+        },
       },
-    ),
-    'creative_list',
-  );
+      leadCarousel(),
+    ],
+    ...extra,
+  });
+  adNo(leadAd({}, withVideo({})), 'ad_text_list');
+  adOk(leadAd({}, withVideo({ad_text_list: [{ad_text: 'Buy now'}]})));
+  adOk(leadAd({}, {creative_list: [leadCarousel({identity_type: 'AUTH_CODE', identity_authorized_bc_id: undefined})]}));
   // product information: at most two display fields and two GENERIC tags (three with both prices)
   adNo(
     leadAd({product_display_field_list: ['RATING', 'PRICE', 'DESCRIPTION']}),
     'ad_configuration.product_display_field_list',
   );
   adNo(leadAd({product_display_field_list: ['STARS']}), 'ad_configuration.product_display_field_list');
-  adNo(leadAd({product_info: {catalog_tag_list: ['PRICE']}}), 'ad_configuration.product_info.catalog_tag_list');
+  // the e-commerce tags are the shape's too (the state judges them by the campaign's catalog_type: r25-smartplus-catalog-4); an unknown tag is refused
+  adOk(leadAd({product_info: {catalog_tag_list: ['PRICE']}}));
+  adNo(leadAd({product_info: {catalog_tag_list: ['BOGUS']}}), 'ad_configuration.product_info.catalog_tag_list');
   adNo(
     leadAd({product_info: {catalog_tag_list: ['GENERIC_RATING', 'GENERIC_PRICE', 'GENERIC_DESCRIPTION']}}),
     'ad_configuration.product_info.catalog_tag_list',
@@ -949,4 +977,150 @@ test('S3 notes of the ad: the COLLAGE count is judged after the catalog’s type
     [catalogState(), {catalog_counts_read_now: {known: true, approved: 5, rejected: 0, processing: 0}}],
   );
   assert.match(impact.catalog_single_image, /exactly one approved product with ALL/);
+});
+
+// ---------- r25-smartplus-catalog-4 ----------
+const wapRow = campaignRow({sales_destination: 'WEB_AND_APP'});
+const appsOf = (...list) => list.map(([app_id, platform]) => ({app_id, platform}));
+const discoverWap = (extra, options) =>
+  resolveTiktokAttached(createPlan(wapGroup(extra)), stageOf({row: wapRow, ...options}));
+test('app_config discovery: one app is filled, several are a choice with every Android x iOS pair, none is refused with the reason, a typed app_config is never read', async () => {
+  const seen = [];
+  const filled = createPlan(wapGroup({app_config: undefined}));
+  const said = await resolveTiktokAttached(filled, stageOf({row: wapRow, apps: appsOf(['777', 'ANDROID']), seen}));
+  assert.deepEqual(filled.body.app_config, [{app_id: '777'}]);
+  assert.match(said.message, /found automatically/);
+  // each platform once: 777, 888 and "both"; the count is of apps
+  await assert.rejects(
+    discoverWap({app_config: undefined}, {apps: appsOf(['777', 'ANDROID'], ['888', 'IOS'])}),
+    e =>
+      e.code === 'TIKTOK_APP_CHOICE_REQUIRED' &&
+      e.details.field === 'app_config' &&
+      /This account has 2 /.test(e.message) &&
+      e.details.candidates.map(c => c.id).join() === '777,888,777+888' &&
+      JSON.stringify(e.details.candidates[2].next_call).includes('"888"'),
+  );
+  // two Android apps and one iOS: each alone and the two pairs
+  await assert.rejects(
+    discoverWap({app_config: undefined}, {apps: appsOf(['777', 'ANDROID'], ['778', 'ANDROID'], ['888', 'IOS'])}),
+    e => e.details.candidates.map(c => c.id).join() === '777,778,888,777+888,778+888',
+  );
+  // none
+  await assert.rejects(
+    discoverWap({app_config: undefined}, {apps: []}),
+    e =>
+      assertRefused(e, 'RESOURCE_SCOPE_REQUIRED') &&
+      e.details.field === 'app_config' &&
+      /TikTok lists no app/.test(e.message),
+  );
+  // a row without a usable app_id: never a fill from a list that was not read whole
+  await assert.rejects(
+    discoverWap(
+      {app_config: undefined},
+      {
+        apps: [
+          {app_id: '777', platform: 'ANDROID'},
+          {app_id: 'x y', platform: 'IOS'},
+        ],
+      },
+    ),
+    e => e.code === 'TIKTOK_APP_CHOICE_REQUIRED' && /no usable app ID/.test(e.message),
+  );
+  // typed: nothing is read for apps
+  const typedSeen = [];
+  await discoverWap({}, {apps: appsOf(['777', 'ANDROID']), seen: typedSeen});
+  assert.ok(!typedSeen.includes('/v1.3/app/list/'));
+  // a website campaign that is no WEB_AND_APP one: no app read
+  const plainSeen = [];
+  await resolveTiktokAttached(
+    createPlan(wapGroup({app_config: undefined})),
+    stageOf({
+      row: campaignRow(),
+      apps: appsOf(['777', 'ANDROID']),
+      seen: plainSeen,
+      catalogs: [attachedCatalog('7100', '7200', 'Shop')],
+      types: {7100: 'ECOM'},
+    }),
+  );
+  assert.ok(!plainSeen.includes('/v1.3/app/list/'));
+});
+test('a typed catalog_id with a goal other than CONVERT or VALUE adds no campaign read for app_config', async () => {
+  const seen = [];
+  await resolveTiktokAttached(createPlan(webGroup({})), stageOf({row: wapRow, apps: appsOf(['777', 'ANDROID']), seen}));
+  assert.ok(!seen.includes('/v1.3/smart_plus/campaign/get/'), seen.join());
+});
+test('one resolve reads the campaign once for discovery and the app_config fill', async () => {
+  const seen = [];
+  await discoverWap({app_config: undefined}, {apps: appsOf(['777', 'ANDROID']), seen});
+  assert.equal(seen.filter(p => p === '/v1.3/smart_plus/campaign/get/').length, 1);
+});
+test('a Business Center the login has no access to is skipped; any other failed one is named with TikTok’s own code and message', async () => {
+  const asset = {
+    id: '7100',
+    providerId: '7100',
+    name: 'Shop',
+    parentId: tt,
+    containerId: '7200',
+    proof: '/v1.3/bc/asset/get/',
+  };
+  const doc = diagnostics => ({groups: [{kind: 'catalogs', complete: false, assets: [asset], diagnostics}]});
+  const q = {kind: 'catalogs', account_id: tt};
+  const denied = {
+    code: 'PROVIDER_ACCESS_DENIED',
+    parent_id: '7299',
+    provider: {code: '40001', message: 'No permission'},
+  };
+  assert.equal(attachedFrom(doc([denied]), 'tiktok_native_action', q).state, 'read');
+  const broken = {code: 'PLATFORM_ERROR', parent_id: '7298', provider: {code: '50000', message: 'synthetic failure'}};
+  const mixed = attachedFrom(doc([denied, broken]), 'tiktok_native_action', q);
+  assert.equal(mixed.state, 'incomplete');
+  assert.deepEqual(mixed.where, ['7298']);
+  assert.deepEqual(mixed.failures, [{container: '7298', code: '50000', message: 'synthetic failure'}]);
+  // the refusal carries the details
+  await assert.rejects(
+    discover(webGroup(noCatalogIds), {
+      catalogs: [],
+      state: 'incomplete',
+      reasons: ['PLATFORM_ERROR'],
+      failures: mixed.failures,
+      where: mixed.where,
+    }),
+    e => /Business Center 7298/.test(e.message) && e.details.failed_business_centers?.[0]?.code === '50000',
+  );
+});
+test('catalog_creative_info edit: only the read’s set sub-keys are restated and only what the caller sent is judged', () => {
+  const read = {
+    product_specific_type: 'ALL',
+    call_to_action_id: '700',
+    catalog_creative_toggle: true,
+    catalog_creative_info: {
+      catalog_media_settings: ['VIDEO', 'IMAGE'],
+      catalog_template_video_id: '',
+      catalog_carousel_settings: [],
+    },
+  };
+  const merged = restateConfiguration(
+    read,
+    {catalog_creative_info: {catalog_media_settings: ['VIDEO']}},
+    {ad: '1', push: false},
+  ).config;
+  assert.deepEqual(merged.catalog_creative_info, {catalog_media_settings: ['VIDEO']});
+  assert.deepEqual(changedKeyViolations(read, merged), []);
+  // a value the read returned and AMCP does not know is no reason to refuse an edit of another sub-key
+  const multi = {...read, catalog_creative_info: {catalog_media_settings: ['MULTI_SHOW']}};
+  const same = restateConfiguration(
+    multi,
+    {catalog_creative_info: {catalog_template_video_id: '55'}},
+    {ad: '1', push: false},
+  ).config;
+  assert.ok(changedKeyViolations(multi, same).every(v => !/catalog_media_settings lists/.test(v.message)));
+  // MULTI_SHOW is in the update page's enum: an edit that keeps it among up to four values is no body error
+  const four = {...multi, catalog_creative_info: {catalog_media_settings: ['MULTI_SHOW', 'VIDEO']}};
+  assert.deepEqual(changedKeyViolations(multi, four), []);
+  // an empty media list is the page's limit
+  assert.equal(
+    changedKeyViolations(multi, {...multi, catalog_creative_info: {catalog_media_settings: []}})[0].alternatives[0]
+      .kind,
+    'api_limit',
+  );
 });

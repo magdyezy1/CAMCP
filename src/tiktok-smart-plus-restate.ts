@@ -418,7 +418,9 @@ export function restateConfiguration(
  * sent). A template the caller's media no longer lists, and a carousel list when the caller's media drops IMAGE, are not restated (r25-smartplus-catalog-4, review S1-3).
  */
 function mergedCatalogCreativeInfo(read: JsonObject, sent: JsonObject): JsonObject {
-  const held = Object.fromEntries(Object.entries(read).filter(([, v]) => !notSet(v) && !(Array.isArray(v) && v.length === 0))),
+  const held = Object.fromEntries(
+      Object.entries(read).filter(([, v]) => !notSet(v) && !(Array.isArray(v) && v.length === 0)),
+    ),
     media = sent.catalog_media_settings;
   if (Array.isArray(media) && sent.catalog_template_video_id === undefined && !media.includes('TEMPLATE_VIDEO'))
     delete held.catalog_template_video_id;

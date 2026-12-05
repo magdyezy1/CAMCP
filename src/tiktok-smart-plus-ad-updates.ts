@@ -5,7 +5,6 @@ import {tiktokPortfolioGetPath, tiktokCtaPortfolioCheck} from './tiktok-cta-port
 import {tiktokInstantFormRead, tiktokInstantFormCheck} from './tiktok-instant-forms.js';
 import {
   tiktokAdPixel,
-  tiktokAdPixelField,
   tiktokAdPixelImpact,
   tiktokAdPixelListCheck,
   tiktokAdPixelPrerequisites,
@@ -317,7 +316,10 @@ export function tiktokSmartPlusAdUpdateFollowUp(
       (r: JsonObject) => Object.hasOwn(r ?? {}, 'promotion_type'),
     ) as JsonObject | undefined;
     const appCatalog =
-      !!g && ['APP_ANDROID', 'APP_IOS'].includes(String(g.promotion_type)) && catalogGroup(g) && !!namedConfiguration(b);
+      !!g &&
+      ['APP_ANDROID', 'APP_IOS'].includes(String(g.promotion_type)) &&
+      catalogGroup(g) &&
+      !!namedConfiguration(b);
     if (b.custom_product_page_list === undefined && !appCatalog) return [];
     return g && numeric(String(g.campaign_id))
       ? [
@@ -471,15 +473,13 @@ const sparkAd = (row: JsonObject): {dest: 'website' | 'form'; kind: 'pull' | 'pu
  */
 const catalogCreativeAd = (row: JsonObject): {dest: 'website' | 'form'; kind: 'pull'} | undefined => {
   const ac = row.ad_configuration;
-  if (
-    !(
-      obj(ac) &&
-      ac.catalog_creative_toggle === true &&
-      isCatalogAd(ac) &&
-      !!ac.call_to_action_id &&
-      postsOf(row).some(ci => ci.ad_format === 'CATALOG_CAROUSEL')
-    )
-  )
+  if (!(
+    obj(ac) &&
+    ac.catalog_creative_toggle === true &&
+    isCatalogAd(ac) &&
+    !!ac.call_to_action_id &&
+    postsOf(row).some(ci => ci.ad_format === 'CATALOG_CAROUSEL')
+  ))
     return undefined;
   const pages = landingPagesOf(row),
     forms = Array.isArray(row.page_list) ? row.page_list : [];
@@ -848,7 +848,10 @@ export function tiktokSmartPlusAdUpdatePrerequisites(plan: CompiledRequest, valu
           ' has catalog creatives (its creative_list is a catalog carousel): its creatives and ad texts are not edited here, and an edit that names none leaves them as they are. Edit its name and its ad_configuration, or create a new ad with the creatives wanted.',
         [
           ...createAnother(plan, row, 'An ad created with the creatives wanted has them from the start.'),
-          {kind: 'not_qualified', text: 'Not qualified yet: change the catalog creatives of an existing ad in TikTok Ads Manager.'},
+          {
+            kind: 'not_qualified',
+            text: 'Not qualified yet: change the catalog creatives of an existing ad in TikTok Ads Manager.',
+          },
         ],
       ),
     );
