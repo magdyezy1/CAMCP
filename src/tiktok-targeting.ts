@@ -189,11 +189,19 @@ export function tiktokTargetingProjection(v: unknown, keys: string[]): JsonObjec
     const value = v[key];
     if (
       tiktokTargetingIdLists.includes(key) ||
-      ['age_groups', 'languages', 'network_types', 'operating_systems', 'placements'].includes(key)
+      ['age_groups', 'languages', 'network_types', 'operating_systems', 'placements', 'household_income', 'zipcode_ids'].includes(key)
     )
       out[key] = sorted(value);
     else if (key === 'device_price_ranges')
       out[key] = Array.isArray(value) && value.length ? [Math.min(...value), Math.max(...value)] : value;
+    else if (key === 'included_custom_actions' || key === 'excluded_custom_actions')
+      // Shopping ads retargeting (r25-smartplus-catalog-3b): a set of {code, days}.
+      out[key] = Array.isArray(value)
+        ? value
+            .filter(obj)
+            .map(a => ({code: a.code, days: a.days}))
+            .sort((x, y) => (String(x.code) < String(y.code) ? -1 : 1))
+        : value;
     else if (key === 'actions')
       out[key] = Array.isArray(value)
         ? value

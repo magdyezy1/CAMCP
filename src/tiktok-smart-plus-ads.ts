@@ -327,7 +327,7 @@ export function assertTiktokSmartPlusAd(plan: CompiledRequest, body: JsonObject)
   });
   // The catalog's own creatives (catalog_creative_toggle true) are one catalog carousel; everything else is posts or uploads (r25-smartplus-catalog).
   let kind: ListKind | undefined;
-  if (catalogCreative(body)) checkCatalogCreatives(body.creative_list, found, collect, invalid);
+  if (catalogCreative(body)) checkCatalogCreatives(body.creative_list, found, collect, invalid, body.ad_text_list);
   else kind = checkSparkCreatives(body.creative_list, found);
   checkAdTexts(body.ad_text_list, kind, found, true);
   if (body.end_card_list !== undefined) checkEndCards(body.end_card_list, found);
@@ -1614,7 +1614,11 @@ export function tiktokSmartPlusAdImpact(plan: CompiledRequest, state: unknown[])
     },
     // A post is shown as it always was; an upload by what it is made of (its video and cover, or its images and music).
     creatives: creatives(b).map(c => {
-      if (catalogCreatives) return {kind: 'catalog_carousel', ad_format: c.ad_format, music_id: musicOf(c)};
+      // A single video beside the catalog carousel (r25-smartplus-catalog-3b; live check: the page names no read-back for it).
+      if (catalogCreatives)
+        return creativeKind(c) === 'video'
+          ? {kind: 'video', ad_format: c.ad_format, video_id: videoOf(c), cover_image_id: imagesOf(c)[0]}
+          : {kind: 'catalog_carousel', ad_format: c.ad_format, music_id: musicOf(c)};
       const kind = creativeKind(c),
         who = {ad_format: c.ad_format, identity_type: c.identity_type, identity_id: c.identity_id};
       return kind === 'video'
@@ -1633,6 +1637,9 @@ export function tiktokSmartPlusAdImpact(plan: CompiledRequest, state: unknown[])
             }
           : {tiktok_item_id: c.tiktok_item_id, ...who};
     }),
+    ...(catalogCreatives && Array.isArray(b.ad_text_list)
+      ? {ad_texts: (b.ad_text_list as JsonObject[]).map(t => (obj(t) ? t.ad_text : undefined))}
+      : {}),
     ...(push
       ? {
           ad_texts: (b.ad_text_list as JsonObject[]).map(t => t.ad_text),
@@ -1931,6 +1938,7 @@ export const tiktokSmartPlusAdFamily: ReviewedFamily = defineFamily({
       'tests/smartplus-catalog.test.mjs',
       'tests/smartplus-catalog-service.test.mjs',
       'tests/smartplus-catalog-rest.test.mjs',
+      'tests/smartplus-catalog-3b.test.mjs',
     ],
   ],
   kind: tiktokSmartPlusAdKind,

@@ -693,6 +693,8 @@ async function fillCatalog(
       catalog_id: '1',
       catalog_authorized_bc_id: b.catalog_authorized_bc_id ?? '1',
       ...(['APP_ANDROID', 'APP_IOS'].includes(b.promotion_type) && b.app_id === undefined ? {app_id: '1'} : {}),
+      // An app promotion catalog ad group needs product_source CATALOG, which is filled in below; its app targeting rules are the review's (r25-smartplus-catalog-3b).
+      ...(b.product_source === undefined ? {product_source: 'CATALOG'} : {}),
     })
   )
     return;
@@ -953,6 +955,17 @@ async function fillApp(
     // The catalog of a Sales to an app campaign's ad group (r25-smartplus-catalog): first, because a CLICK app ad group is a catalog one and its shape
     // is judged with the catalog that was found (the shape check of the fill itself comes before any read).
     await fillCatalog(plan, stage, advertiser, b, next, said);
+    // An app promotion catalog campaign (online-to-offline, travel) needs product_source CATALOG on its ad groups ("Required"; create-upgraded-smart-non-dc-app-o2o-catalog-ads,
+    // read 2026-12-05): nobody types what the campaign row proves (r25-smartplus-catalog-3b).
+    if (next.catalog_id !== undefined && next.product_source === undefined) {
+      const row = await campaignRow(plan, stage, advertiser, b.campaign_id);
+      if (row?.objective_type === 'APP_PROMOTION' && row.catalog_enabled === true) {
+        next.product_source = 'CATALOG';
+        said.push(
+          'product_source CATALOG, set automatically: TikTok requires it on the ad groups of an app promotion catalog campaign (read: /v1.3/smart_plus/campaign/get/).',
+        );
+      }
+    }
     // The shape check first (S3-3); a typed app_id of any type is the caller's, judged by the shape rule, never replaced (S2-2).
     // The attribution pair's missing half is also discovered here (a choice's next_call may set one field), so a pair with one half typed is judged with a
     // placeholder for the other; a window pair is not discovered by halves and stays whole-or-nothing.

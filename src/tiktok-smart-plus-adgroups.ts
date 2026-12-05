@@ -18,10 +18,14 @@ import {activeUnderServingParent, pausedParentChildStatuses} from './paused-pare
 import {tiktokAdvertiserRead} from './tiktok-advertiser-state.js';
 import {tiktokSearchKeywordLimit, tiktokSearchKeywordSet, tiktokSearchMatchTypes} from './tiktok-search-keywords.js';
 import {
+  appCatalogTypes,
   assertCatalogAdgroup,
+  assertCatalogManualTargeting,
+  assertShoppingRetargeting,
   catalogAdgroupCheck,
   catalogAdgroupReads,
   catalogAppGoals,
+  catalogManualTargeting,
 } from './tiktok-smart-plus-catalog.js';
 
 /**
@@ -1047,10 +1051,16 @@ export function assertTiktokSmartPlusAdgroup(plan: CompiledRequest, body: JsonOb
     if (!obj(spec)) invalid('targeting_spec', 'targeting_spec is required.');
     // Growth Max (S3-1, Opus review of 48224faf): automatic targeting also lists gender and zipcode_ids for a Mini.
     const catalogApp = tiktokSmartPlusAppAdgroup(body) && body.catalog_id !== undefined;
+    // An app promotion catalog ad group with audience suggestions (r25-smartplus-catalog-3b): it names product_source CATALOG as a Sales to an app one may, so the
+    // suggestion list applies and the review (`catalogAdgroupCheck`) refuses what its campaign does not take.
+    const catalogApp0 = catalogApp && !(body.product_source === 'CATALOG' && suggest);
     const base =
       mode === 'MANUAL'
-        ? manual
-        : catalogApp
+        ? // A catalog ad group's custom targeting also lists shopping ads retargeting and the catalog Search page's settings (create-an-upgraded-smart-ad-group, read 2026-12-04).
+          body.catalog_id !== undefined
+          ? [...manual, ...catalogManualTargeting]
+          : manual
+        : catalogApp0
           ? // A Sales to an app ad group in automatic mode, suggestions off: the page's own list (create-an-upgraded-smart-ad-group, read 2026-12-04; review S3-3).
             catalogAppAutomatic
           : suggest
@@ -1083,7 +1093,13 @@ export function assertTiktokSmartPlusAdgroup(plan: CompiledRequest, body: JsonOb
     validateTiktokTargeting(spec, invalid, {
       path: 'targeting_spec/',
       maxAges: ['AGE_18_24', 'AGE_25_34', 'AGE_35_44', 'AGE_45_54', 'AGE_55_100'],
+      // "location_ids and/or zipcode_ids" (the catalog Search page, read 2026-12-05).
+      requireLocations: !(body.catalog_id !== undefined && mode === 'MANUAL' && spec.zipcode_ids !== undefined),
     });
+    if (body.catalog_id !== undefined && mode === 'MANUAL') {
+      assertCatalogManualTargeting(spec, invalid);
+      assertShoppingRetargeting(spec, mode, invalid);
+    }
   });
   // The catalog of a catalog ad group (r25-smartplus-catalog): its shape, and the app targeting type of Sales to an app. A rule of its own, so that it
   // and the targeting rule report together (review S3-2).
@@ -1347,7 +1363,8 @@ export function tiktokSmartPlusAdgroupImpact(plan: CompiledRequest, state: unkno
       b.catalog_id === undefined &&
       (campaign.objective_type !== 'APP_PROMOTION' ||
         !['APP_INSTALL', 'APP_RETARGETING'].includes(campaign.app_promotion_type) ||
-        campaign.catalog_enabled === true)
+        // An app promotion catalog campaign (online-to-offline, travel; r25-smartplus-catalog-3b) is judged by `catalogAdgroupCheck`, which also says what its ad group needs.
+        (campaign.catalog_enabled === true && !appCatalogTypes.includes(campaign.catalog_type)))
     )
       invalid(
         'campaign_id',
@@ -1377,10 +1394,16 @@ export function tiktokSmartPlusAdgroupImpact(plan: CompiledRequest, state: unkno
             '.',
         );
     }
-    if (campaign.app_promotion_type === 'APP_RETARGETING' && goal === 'INSTALL')
+    // (INSTALL, and CLICK of a catalog ad group: the O2O retargeting guide lists IN_APP_EVENT and VALUE only; create-upgraded-smart-non-dc-app-o2o-catalog-ads, read 2026-12-05.)
+    if (
+      campaign.app_promotion_type === 'APP_RETARGETING' &&
+      (goal === 'INSTALL' || (goal === 'CLICK' && campaign.objective_type === 'APP_PROMOTION'))
+    )
       invalid(
         'optimization_goal',
-        'An app retargeting campaign re-engages existing users to take an action in the app: its ad groups optimize for IN_APP_EVENT or VALUE, not INSTALL.',
+        'An app retargeting campaign re-engages existing users to take an action in the app: its ad groups optimize for IN_APP_EVENT or VALUE, not ' +
+          String(goal) +
+          '.',
       );
     // "Starting at the end of September 2026, you can no longer create non-CBO App Install VBO campaigns via the API" (create-an-upgraded-smart-campaign).
     if (goal === 'VALUE' && campaign.app_promotion_type === 'APP_INSTALL' && campaign.budget_optimize_on === false)
@@ -1521,12 +1544,19 @@ export function tiktokSmartPlusAdgroupImpact(plan: CompiledRequest, state: unkno
           b.campaign_id +
           ' is a Search campaign: its app ad groups optimize for INSTALL (app install) or IN_APP_EVENT, the goals TikTok documents for Smart+ App Search.',
       );
-    if (!lead && !app && goal !== 'CLICK' && goal !== 'CONVERT')
+    // A Catalog Search ad group also takes TRAFFIC_LANDING_PAGE_VIEW (create-an-upgraded-smart-e-commerce-search-ads-campaign-for-web, read 2026-12-05).
+    if (
+      !lead &&
+      !app &&
+      goal !== 'CLICK' &&
+      goal !== 'CONVERT' &&
+      !(catalog !== undefined && goal === 'TRAFFIC_LANDING_PAGE_VIEW')
+    )
       invalid(
         'optimization_goal',
         'Smart+ campaign ' +
           b.campaign_id +
-          ' is a Search campaign: its website ad groups optimize for CLICK or CONVERT, the goals TikTok documents for Smart+ Search.',
+          ' is a Search campaign: its website ad groups optimize for CLICK or CONVERT (a catalog Search one also TRAFFIC_LANDING_PAGE_VIEW), the goals TikTok documents for Smart+ Search.',
       );
     if (b.search_keywords === undefined)
       invalid(
@@ -2009,6 +2039,7 @@ export const tiktokSmartPlusAdgroupFamily: ReviewedFamily = defineFamily({
       'tests/smartplus-catalog.test.mjs',
       'tests/smartplus-catalog-service.test.mjs',
       'tests/smartplus-catalog-rest.test.mjs',
+      'tests/smartplus-catalog-3b.test.mjs',
     ],
   ],
   kind: tiktokSmartPlusAdgroupKind,
