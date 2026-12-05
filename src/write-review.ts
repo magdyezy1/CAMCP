@@ -1706,7 +1706,8 @@ export class WriteReviewService {
     // r25-request-id-fill (Opus review S1-1): a filled key must behave as if the caller had typed it. A replacement of an uncertain create
     // that is the same request sends the key of the review it replaces (its stored, sent body), never a new one: the first send may still
     // land, and TikTok de-duplicates by this key. A changed request is a new create and keeps its own key.
-    const filled = asRecord(found?.request_id), body = asRecord(plan.body);
+    const filled = asRecord(found?.request_id),
+      body = asRecord(plan.body);
     if (supersedes && found && filled && body && body.request_id === filled.value) {
       const old = optional(this.store, actor.tenantId, 'write_review', supersedes),
         kept = asRecord(asRecord(old?.plan)?.body)?.request_id;

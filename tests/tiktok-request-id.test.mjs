@@ -9,7 +9,7 @@
 // dedupe check (LV-10), and that check has not run. So a standard create is sent as the caller wrote it: the request the review
 // shows, the frozen plan and the body sent hold no request_id of AMCP's, nothing in the lifecycle can add one, and a key the caller
 // supplies is frozen and sent exactly as it is. The answers below are synthetic.
-import test from 'node:test';
+import test, {before, after} from 'node:test';
 import assert from 'node:assert/strict';
 import {Store} from '../dist/src/store.js';
 import {Registry} from '../dist/src/catalog.js';
@@ -21,6 +21,16 @@ import {standardBodies, standardCreates} from './helpers/tiktok-standard-creates
 import {assertRefused} from './helpers/assert-refused.mjs';
 import {requestIdentity} from '../dist/src/write-duplicates.js';
 import {smartPlusReconcileFixture} from './helpers/tiktok-smart-plus-reconcile-fixture.mjs';
+
+// The reconcile waits are shortened for the replacement test, as tests/tiktok-smart-plus-reconcile.test.mjs does.
+before(() => {
+  process.env.AMCP_WRITE_RECONCILE_DELAY_MS = '0';
+  process.env.AMCP_WRITE_RECONCILE_ROUND_MS = '0';
+});
+after(() => {
+  delete process.env.AMCP_WRITE_RECONCILE_DELAY_MS;
+  delete process.env.AMCP_WRITE_RECONCILE_ROUND_MS;
+});
 
 const world = () => advertiserWorld({rotating: false});
 const hasKey = (body, name) => Object.hasOwn(body, name);
@@ -258,7 +268,7 @@ test('a replacement of an uncertain Smart+ create that is the same request sends
       first = f.sent[0].body.request_id;
     assert.ok(positive64(first), String(first));
     const reconciled = await f.call('amcp_write', {action: 'reconcile', review_id: id});
-    assert.equal(reconciled.data.classification, 'appears_not_applied', JSON.stringify(reconciled.data));
+    assert.equal(reconciled.data?.classification, 'appears_not_applied', JSON.stringify(reconciled).slice(0, 900));
     const replacement = await f.call('amcp_write', reconciled.data.next_call.arguments);
     assert.equal(replacement.success, true, JSON.stringify(replacement).slice(0, 800));
     assert.equal(replacement.data.request.body.request_id, first);
