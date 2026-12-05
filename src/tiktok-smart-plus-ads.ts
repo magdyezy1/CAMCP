@@ -1044,7 +1044,13 @@ export function tiktokSmartPlusAdReads(plan: CompiledRequest): Read[] {
     reads.push(catalogIdentityRead(id, b.ad_configuration as JsonObject));
     // The single videos beside the carousel are read as any Spark Ad's: their identity (and posts), and the library for an upload (r25-smartplus-catalog-3b).
     const extra = catalogSingleVideos(b);
-    reads.push(...sparkReads(id, extra.filter(c => infos([c])[0]?.identity_type !== undefined)), ...(assetReads(id, extra) as AssetRead[]));
+    reads.push(
+      ...sparkReads(
+        id,
+        extra.filter(c => infos([c])[0]?.identity_type !== undefined),
+      ),
+      ...(assetReads(id, extra) as AssetRead[]),
+    );
   } else
     reads.push(...sparkReads(id, b.creative_list as JsonObject[]), ...(assetReads(id, b.creative_list) as AssetRead[]));
   if (b.page_list !== undefined || multiInstantForm(b) !== undefined) reads.push(tiktokInstantFormRead(id));
@@ -1475,7 +1481,11 @@ export function tiktokSmartPlusAdPrerequisites(plan: CompiledRequest, values: un
         '.',
     );
   if (!catalogCreative(b)) sparkPrerequisites(b.creative_list as JsonObject[], data);
-  else sparkPrerequisites(catalogSingleVideos(b).filter(c => infos([c])[0]?.identity_type !== undefined), data);
+  else
+    sparkPrerequisites(
+      catalogSingleVideos(b).filter(c => infos([c])[0]?.identity_type !== undefined),
+      data,
+    );
   if (b.page_list !== undefined)
     tiktokInstantFormCheck((b.page_list as JsonObject[])[0]!.page_id as string, values, invalid);
   if (multiInstantForm(b) !== undefined) tiktokInstantFormCheck(multiInstantForm(b) as string, values, invalid);
@@ -1646,10 +1656,19 @@ export function tiktokSmartPlusAdImpact(plan: CompiledRequest, state: unknown[])
               ad_format: c.ad_format,
               video_id: videoOf(c),
               cover_image_id: imagesOf(c)[0],
-              ...(c.identity_type !== undefined ? {identity_type: c.identity_type, identity_id: c.identity_id, ...bcOf(c)} : {}),
+              ...(c.identity_type !== undefined
+                ? {identity_type: c.identity_type, identity_id: c.identity_id, ...bcOf(c)}
+                : {}),
             }
           : creativeKind(c) === 'pull'
-            ? {kind: 'post', ad_format: c.ad_format, tiktok_item_id: c.tiktok_item_id, identity_type: c.identity_type, identity_id: c.identity_id, ...bcOf(c)}
+            ? {
+                kind: 'post',
+                ad_format: c.ad_format,
+                tiktok_item_id: c.tiktok_item_id,
+                identity_type: c.identity_type,
+                identity_id: c.identity_id,
+                ...bcOf(c),
+              }
             : {kind: 'catalog_carousel', ad_format: c.ad_format, music_id: musicOf(c)};
       const kind = creativeKind(c),
         who = {ad_format: c.ad_format, identity_type: c.identity_type, identity_id: c.identity_id};

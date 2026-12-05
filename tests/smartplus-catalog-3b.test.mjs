@@ -1,9 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {
-  assertTiktokSmartPlusCampaign,
-  tiktokSmartPlusCampaignImpact,
-} from '../dist/src/tiktok-smart-plus-campaigns.js';
+import {assertTiktokSmartPlusCampaign, tiktokSmartPlusCampaignImpact} from '../dist/src/tiktok-smart-plus-campaigns.js';
 import {assertTiktokSmartPlusAdgroup, tiktokSmartPlusAdgroupImpact} from '../dist/src/tiktok-smart-plus-adgroups.js';
 import {
   assertTiktokSmartPlusAd,
@@ -60,12 +57,23 @@ test('Catalog Search campaign: sales to a website with an e-commerce catalog onl
   campaignNo(campaign({is_search_campaign: true, sales_destination: 'APP'}), 'is_search_campaign');
   campaignNo(appCampaign({is_search_campaign: true}), 'is_search_campaign');
   campaignNo(
-    campaign({objective_type: 'LEAD_GENERATION', sales_destination: undefined, catalog_type: 'GENERIC', is_search_campaign: true}),
+    campaign({
+      objective_type: 'LEAD_GENERATION',
+      sales_destination: undefined,
+      catalog_type: 'GENERIC',
+      is_search_campaign: true,
+    }),
     'is_search_campaign',
   );
   // a Search campaign keeps its budget structure (campaign budget optimization off)
-  campaignNo(campaign({is_search_campaign: true, budget_optimize_on: undefined, budget_mode: undefined}), 'budget_optimize_on');
-  assert.match(tiktokSmartPlusCampaignImpact({...plan, body: campaign({is_search_campaign: true})}, []).effect, /website conversion catalog Search campaign/);
+  campaignNo(
+    campaign({is_search_campaign: true, budget_optimize_on: undefined, budget_mode: undefined}),
+    'budget_optimize_on',
+  );
+  assert.match(
+    tiktokSmartPlusCampaignImpact({...plan, body: campaign({is_search_campaign: true})}, []).effect,
+    /website conversion catalog Search campaign/,
+  );
   assert.match(
     tiktokSmartPlusCampaignImpact({...plan, body: campaign({is_search_campaign: true})}, []).catalog_campaign,
     /search_keywords/,
@@ -84,7 +92,10 @@ test('app promotion catalog campaigns: online-to-offline and travel, app install
   campaignNo(campaign({catalog_type: 'ONLINE_TO_OFFLINE'}), 'catalog_type');
   // iOS 14 dedicated: online-to-offline, with its app
   campaignOk(appCampaign({campaign_type: 'IOS14_CAMPAIGN', app_id: '778'}));
-  campaignNo(appCampaign({campaign_type: 'IOS14_CAMPAIGN', app_id: '778', catalog_type: 'TRAVEL_ENTERTAINMENT'}), 'campaign_type');
+  campaignNo(
+    appCampaign({campaign_type: 'IOS14_CAMPAIGN', app_id: '778', catalog_type: 'TRAVEL_ENTERTAINMENT'}),
+    'campaign_type',
+  );
   campaignNo(appCampaign({campaign_type: 'IOS14_CAMPAIGN', app_id: undefined}), 'app_id');
   const review = tiktokSmartPlusCampaignImpact({...plan, body: appCampaign({})}, []);
   assert.match(review.effect, /app promotion catalog campaign/);
@@ -140,7 +151,9 @@ test('app promotion catalog ad group: product_source CATALOG, no app_targeting_t
   groupOk(o2oGroup({optimization_goal: 'CLICK', optimization_event: undefined, billing_event: 'CPC'}));
   // without product_source it is a Sales to an app group: the app targeting type is its own rule, as before
   groupNo(o2oGroup({product_source: undefined}), 'targeting_spec/app_targeting_type');
-  groupOk(o2oGroup({product_source: undefined, targeting_spec: {location_ids: ['6252001'], app_targeting_type: 'PROSPECT'}}));
+  groupOk(
+    o2oGroup({product_source: undefined, targeting_spec: {location_ids: ['6252001'], app_targeting_type: 'PROSPECT'}}),
+  );
   // audience suggestions are an automatic-mode setting of the app promotion page; the Sales to an app refusal waits for the review
   groupOk(o2oGroup({suggestion_audience_enabled: true}));
   groupNo(
@@ -190,8 +203,12 @@ test('app promotion catalog ad group review: the campaign row decides; product_s
   assert.match(r.adgroup.catalog.catalog_allowlist, /allowlist-only at TikTok/);
   // travel: the catalog is a hotel, flight, destination or entertainment one
   assert.ok(
-    reviewGroup(o2oGroup({}), appRow({catalog_type: 'TRAVEL_ENTERTAINMENT'}), appsState, catalogState({catalog_type: 'FLIGHT'}))
-      .adgroup.catalog,
+    reviewGroup(
+      o2oGroup({}),
+      appRow({catalog_type: 'TRAVEL_ENTERTAINMENT'}),
+      appsState,
+      catalogState({catalog_type: 'FLIGHT'}),
+    ).adgroup.catalog,
   );
   reviewNo(o2oGroup({}), appRow({catalog_type: 'TRAVEL_ENTERTAINMENT'}), [appsState, o2o], GROUP, 'catalog_id');
   reviewNo(o2oGroup({}), appRow(), [appsState, catalogState({catalog_type: 'ECOM'})], GROUP, 'catalog_id');
@@ -223,7 +240,13 @@ test('app promotion catalog ad group review: retargeting takes IN_APP_EVENT or V
   const o2o = catalogState({catalog_type: 'ONLINE_TO_OFFLINE'});
   const retargeting = appRow({app_promotion_type: 'APP_RETARGETING'});
   assert.ok(reviewGroup(o2oGroup({}), retargeting, appsState, o2o));
-  reviewNo(o2oGroup({optimization_goal: 'INSTALL', optimization_event: undefined}), retargeting, [appsState, o2o], GROUP, 'optimization_goal');
+  reviewNo(
+    o2oGroup({optimization_goal: 'INSTALL', optimization_event: undefined}),
+    retargeting,
+    [appsState, o2o],
+    GROUP,
+    'optimization_goal',
+  );
   reviewNo(
     o2oGroup({optimization_goal: 'CLICK', optimization_event: undefined, billing_event: 'CPC'}),
     retargeting,
@@ -250,7 +273,10 @@ test('a Sales to an app group that sends product_source CATALOG is still judged 
     ),
   );
   reviewNo(
-    clicks({targeting_spec: {location_ids: ['6252001'], app_targeting_type: 'PROSPECT'}, suggestion_audience_enabled: true}),
+    clicks({
+      targeting_spec: {location_ids: ['6252001'], app_targeting_type: 'PROSPECT'},
+      suggestion_audience_enabled: true,
+    }),
     sales,
     [appsState, catalogState()],
     GROUP,
@@ -258,7 +284,8 @@ test('a Sales to an app group that sends product_source CATALOG is still judged 
   );
 });
 
-const searchRow = extra => campaignRow({is_search_campaign: true, budget_optimize_on: false, budget_mode: 'BUDGET_MODE_INFINITE', ...extra});
+const searchRow = extra =>
+  campaignRow({is_search_campaign: true, budget_optimize_on: false, budget_mode: 'BUDGET_MODE_INFINITE', ...extra});
 const searchGroup = extra =>
   webGroup({
     targeting_optimization_mode: 'MANUAL',
@@ -278,7 +305,13 @@ test('Catalog Search ad group: search keywords, custom targeting, the TikTok pla
   const lpv = searchGroup({optimization_goal: 'TRAFFIC_LANDING_PAGE_VIEW', billing_event: 'OCPM'});
   assert.ok(reviewGroup(lpv, searchRow(), catalogState()));
   reviewNo(
-    searchGroup({optimization_goal: 'VALUE', deep_bid_type: 'DEFAULT', pixel_id: '5', optimization_event: 'ON_WEB_ORDER', billing_event: 'OCPM'}),
+    searchGroup({
+      optimization_goal: 'VALUE',
+      deep_bid_type: 'DEFAULT',
+      pixel_id: '5',
+      optimization_event: 'ON_WEB_ORDER',
+      billing_event: 'OCPM',
+    }),
     searchRow(),
     [catalogState()],
     GROUP,
@@ -286,7 +319,13 @@ test('Catalog Search ad group: search keywords, custom targeting, the TikTok pla
   );
   // the rest of the Search rules still hold for it
   reviewNo(searchGroup({search_keywords: undefined}), searchRow(), [catalogState()], GROUP, 'search_keywords');
-  reviewNo(searchGroup({targeting_optimization_mode: undefined}), searchRow(), [catalogState()], GROUP, 'targeting_optimization_mode');
+  reviewNo(
+    searchGroup({targeting_optimization_mode: undefined}),
+    searchRow(),
+    [catalogState()],
+    GROUP,
+    'targeting_optimization_mode',
+  );
   // a Search campaign of another catalog type is no Catalog Search campaign
   reviewNo(
     searchGroup({}),
@@ -297,7 +336,17 @@ test('Catalog Search ad group: search keywords, custom targeting, the TikTok pla
   );
   // the targeting list: location_ids and/or zipcode_ids, spending power, household income, a saved audience, HFSS and LHF compliance
   const spec = extra => ({location_ids: ['6252001'], ...extra});
-  groupOk(searchGroup({targeting_spec: spec({spending_power: 'HIGH', household_income: ['TOP5', 'TOP10'], saved_audience_id: '55', is_hfss: true, is_lhf_compliance: true})}));
+  groupOk(
+    searchGroup({
+      targeting_spec: spec({
+        spending_power: 'HIGH',
+        household_income: ['TOP5', 'TOP10'],
+        saved_audience_id: '55',
+        is_hfss: true,
+        is_lhf_compliance: true,
+      }),
+    }),
+  );
   groupOk(searchGroup({targeting_spec: {zipcode_ids: ['90210', '10001']}}));
   groupNo(searchGroup({targeting_spec: {}}), 'targeting_spec/location_ids');
   groupNo(searchGroup({targeting_spec: spec({spending_power: 'LOW'})}), 'targeting_spec/spending_power');
@@ -306,7 +355,11 @@ test('Catalog Search ad group: search keywords, custom targeting, the TikTok pla
   groupNo(searchGroup({targeting_spec: spec({is_hfss: 'yes'})}), 'targeting_spec/is_hfss');
   // an ad group without a catalog takes none of these (as before)
   groupNo(
-    searchGroup({catalog_id: undefined, catalog_authorized_bc_id: undefined, targeting_spec: spec({spending_power: 'HIGH'})}),
+    searchGroup({
+      catalog_id: undefined,
+      catalog_authorized_bc_id: undefined,
+      targeting_spec: spec({spending_power: 'HIGH'}),
+    }),
     'targeting_spec/spending_power',
   );
 });
@@ -334,7 +387,10 @@ test('shopping ads retargeting: LAB1 and LAB2 with their days, LAB3 with its act
   );
   const t = 'targeting_spec/';
   groupNo(manual({shopping_ads_retargeting_type: 'LAB1'}), t + 'shopping_ads_retargeting_actions_days');
-  groupNo(manual({shopping_ads_retargeting_type: 'LAB1', shopping_ads_retargeting_actions_days: 5}), t + 'shopping_ads_retargeting_actions_days');
+  groupNo(
+    manual({shopping_ads_retargeting_type: 'LAB1', shopping_ads_retargeting_actions_days: 5}),
+    t + 'shopping_ads_retargeting_actions_days',
+  );
   groupNo(manual({shopping_ads_retargeting_type: 'LAB3'}), t + 'included_custom_actions');
   groupNo(
     manual({shopping_ads_retargeting_type: 'LAB3', included_custom_actions: [{code: 'BUY', days: 3}]}),
@@ -346,8 +402,20 @@ test('shopping ads retargeting: LAB1 and LAB2 with their days, LAB3 with its act
   );
   // what no page sentence refuses is sent: days or actions beside another type, more than three actions, a repeated code, a missing type (TikTok decides)
   groupOk(manual({shopping_ads_retargeting_actions_days: 7}));
-  groupOk(manual({shopping_ads_retargeting_type: 'LAB3', included_custom_actions: [{code: 'PURCHASE', days: 7}], shopping_ads_retargeting_actions_days: 7}));
-  groupOk(manual({shopping_ads_retargeting_type: 'LAB1', shopping_ads_retargeting_actions_days: 7, included_custom_actions: [{code: 'PURCHASE', days: 7}]}));
+  groupOk(
+    manual({
+      shopping_ads_retargeting_type: 'LAB3',
+      included_custom_actions: [{code: 'PURCHASE', days: 7}],
+      shopping_ads_retargeting_actions_days: 7,
+    }),
+  );
+  groupOk(
+    manual({
+      shopping_ads_retargeting_type: 'LAB1',
+      shopping_ads_retargeting_actions_days: 7,
+      included_custom_actions: [{code: 'PURCHASE', days: 7}],
+    }),
+  );
   groupOk(
     manual({
       shopping_ads_retargeting_type: 'LAB3',
@@ -386,8 +454,17 @@ test('shopping ads retargeting: LAB1 and LAB2 with their days, LAB3 with its act
   // the campaign half, in the review: an e-commerce catalog of a sales campaign
   const ok = manual({shopping_ads_retargeting_type: 'LAB1', shopping_ads_retargeting_actions_days: 7});
   assert.ok(reviewGroup(ok, campaignRow(), catalogState()));
-  reviewNo(ok, campaignRow({catalog_type: 'TRAVEL_ENTERTAINMENT'}), [catalogState({catalog_type: 'HOTEL'})], GROUP, t + 'shopping_ads_retargeting_type');
-  const purchase = manual({shopping_ads_retargeting_type: 'LAB3', included_custom_actions: [{code: 'PURCHASE', days: 7}]});
+  reviewNo(
+    ok,
+    campaignRow({catalog_type: 'TRAVEL_ENTERTAINMENT'}),
+    [catalogState({catalog_type: 'HOTEL'})],
+    GROUP,
+    t + 'shopping_ads_retargeting_type',
+  );
+  const purchase = manual({
+    shopping_ads_retargeting_type: 'LAB3',
+    included_custom_actions: [{code: 'PURCHASE', days: 7}],
+  });
   assert.ok(reviewGroup(purchase, campaignRow(), catalogState()));
   reviewNo(
     purchase,
@@ -399,7 +476,13 @@ test('shopping ads retargeting: LAB1 and LAB2 with their days, LAB3 with its act
   // the read-back compares the actions as sets
   assert.deepEqual(
     tiktokTargetingProjection(
-      {included_custom_actions: [{code: 'PURCHASE', days: 7, extra: 1}, {code: 'ADD_TO_CART', days: 3}], household_income: ['TOP10', 'TOP5']},
+      {
+        included_custom_actions: [
+          {code: 'PURCHASE', days: 7, extra: 1},
+          {code: 'ADD_TO_CART', days: 3},
+        ],
+        household_income: ['TOP10', 'TOP5'],
+      },
       ['included_custom_actions', 'household_income'],
     ),
     {
@@ -458,27 +541,71 @@ const adOk = body => assert.doesNotThrow(() => assertTiktokSmartPlusAd(adCall(bo
 test('catalog creatives: single videos beside the catalog carousel, with ad texts; still exactly one carousel', () => {
   const texts = [{ad_text: 'Shop the sale'}];
   adOk(catalogAd({}, {creative_list: [carousel, singleVideo()], ad_text_list: texts}));
-  adOk(catalogAd({}, {creative_list: [singleVideo(), carousel, singleVideo({video_info: {video_id: 'v-2'}})], ad_text_list: texts}));
+  adOk(
+    catalogAd(
+      {},
+      {creative_list: [singleVideo(), carousel, singleVideo({video_info: {video_id: 'v-2'}})], ad_text_list: texts},
+    ),
+  );
   adNo(catalogAd({}, {creative_list: [carousel, singleVideo()]}), 'ad_text_list');
   adNo(catalogAd({}, {creative_list: [carousel, singleVideo()], ad_text_list: []}), 'ad_text_list');
   adNo(catalogAd({}, {creative_list: [singleVideo()], ad_text_list: texts}), 'creative_list');
   adNo(catalogAd({}, {creative_list: [carousel, carousel], ad_text_list: texts}), 'creative_list');
   adNo(
-    catalogAd({}, {creative_list: [carousel, singleVideo({image_info: [{web_uri: 'a.jpg'}, {web_uri: 'b.jpg'}]})], ad_text_list: texts}),
+    catalogAd(
+      {},
+      {
+        creative_list: [carousel, singleVideo({image_info: [{web_uri: 'a.jpg'}, {web_uri: 'b.jpg'}]})],
+        ad_text_list: texts,
+      },
+    ),
     'creative_list',
   );
   adNo(catalogAd({}, {creative_list: [carousel, singleVideo({video_info: {}})], ad_text_list: texts}), 'creative_list');
   // the guides' own examples: the Spark identity inside the creative, and a video post (which needs no ad texts)
   const who = {identity_type: 'BC_AUTH_TT', identity_id: 'idn-2', identity_authorized_bc_id: '7000'};
   adOk(catalogAd({}, {creative_list: [carousel, singleVideo(who)], ad_text_list: texts}));
-  adOk(catalogAd({}, {creative_list: [carousel, singleVideo({identity_type: 'TT_USER', identity_id: 'tt-2'})], ad_text_list: texts}));
+  adOk(
+    catalogAd(
+      {},
+      {creative_list: [carousel, singleVideo({identity_type: 'TT_USER', identity_id: 'tt-2'})], ad_text_list: texts},
+    ),
+  );
   const post = extra => ({creative_info: {ad_format: 'SINGLE_VIDEO', tiktok_item_id: '9001', ...who, ...extra}});
   adOk(catalogAd({}, {creative_list: [carousel, post()]}));
-  adOk(catalogAd({}, {creative_list: [carousel, post({identity_type: 'AUTH_CODE', identity_authorized_bc_id: undefined})]}));
-  adNo(catalogAd({}, {creative_list: [carousel, post({identity_type: undefined, identity_id: undefined, identity_authorized_bc_id: undefined})]}), 'creative_list');
+  adOk(
+    catalogAd(
+      {},
+      {creative_list: [carousel, post({identity_type: 'AUTH_CODE', identity_authorized_bc_id: undefined})]},
+    ),
+  );
+  adNo(
+    catalogAd(
+      {},
+      {
+        creative_list: [
+          carousel,
+          post({identity_type: undefined, identity_id: undefined, identity_authorized_bc_id: undefined}),
+        ],
+      },
+    ),
+    'creative_list',
+  );
   adNo(catalogAd({}, {creative_list: [carousel, post({video_info: {video_id: 'v-1'}})]}), 'creative_list');
-  adNo(catalogAd({}, {creative_list: [carousel, singleVideo({identity_id: 'x'})], ad_text_list: texts}), 'creative_list');
-  adNo(catalogAd({}, {creative_list: [carousel, singleVideo({identity_type: 'CUSTOMIZED_USER', identity_id: 'x'})], ad_text_list: texts}), 'creative_list');
+  adNo(
+    catalogAd({}, {creative_list: [carousel, singleVideo({identity_id: 'x'})], ad_text_list: texts}),
+    'creative_list',
+  );
+  adNo(
+    catalogAd(
+      {},
+      {
+        creative_list: [carousel, singleVideo({identity_type: 'CUSTOMIZED_USER', identity_id: 'x'})],
+        ad_text_list: texts,
+      },
+    ),
+    'creative_list',
+  );
   // "a total of 1 to 50" single videos: the carousel is not counted
   const fifty = Array.from({length: 50}, (_, i) => singleVideo({video_info: {video_id: 'v-' + i}}));
   adOk(catalogAd({}, {creative_list: [carousel, ...fifty], ad_text_list: texts}));
@@ -538,7 +665,10 @@ test('catalog ads: a Catalog Search ad, and the ads of app online-to-offline and
   prerequisitesOk(catalogAd({}), stateOf({row: campaignRow({is_search_campaign: true})}));
   prerequisitesNo(
     catalogAd({}),
-    stateOf({row: campaignRow({is_search_campaign: true, catalog_type: 'TRAVEL_ENTERTAINMENT'}), catalog: catalogState({catalog_type: 'HOTEL'})}),
+    stateOf({
+      row: campaignRow({is_search_campaign: true, catalog_type: 'TRAVEL_ENTERTAINMENT'}),
+      catalog: catalogState({catalog_type: 'HOTEL'}),
+    }),
     AD,
     'adgroup_id',
   );
@@ -547,15 +677,34 @@ test('catalog ads: a Catalog Search ad, and the ads of app online-to-offline and
   prerequisitesOk(appAd({}), stateOf({group: appAdgroup(), row: appRow(), catalog: o2o}));
   prerequisitesOk(
     appAd({}),
-    stateOf({group: appAdgroup(), row: appRow({catalog_type: 'TRAVEL_ENTERTAINMENT'}), catalog: catalogState({catalog_type: 'HOTEL'})}),
+    stateOf({
+      group: appAdgroup(),
+      row: appRow({catalog_type: 'TRAVEL_ENTERTAINMENT'}),
+      catalog: catalogState({catalog_type: 'HOTEL'}),
+    }),
   );
-  prerequisitesNo(appAd({}), stateOf({group: appAdgroup(), row: appRow({is_search_campaign: true}), catalog: o2o}), AD, 'adgroup_id');
-  prerequisitesNo(appAd({}), stateOf({group: appAdgroup(), row: appRow({catalog_type: 'ECOMMERCE'}), catalog: o2o}), AD, 'adgroup_id');
+  prerequisitesNo(
+    appAd({}),
+    stateOf({group: appAdgroup(), row: appRow({is_search_campaign: true}), catalog: o2o}),
+    AD,
+    'adgroup_id',
+  );
+  prerequisitesNo(
+    appAd({}),
+    stateOf({group: appAdgroup(), row: appRow({catalog_type: 'ECOMMERCE'}), catalog: o2o}),
+    AD,
+    'adgroup_id',
+  );
   // deeplink URL parameters are Sales to an app only
   const deeplink = {deeplink_list: [{deeplink: 'myapp://item', deeplink_type: 'DEFERRED_DEEPLINK'}]};
   const utm = {deeplink_utm_params: [{key: 'id', value: '1'}]};
   prerequisitesOk(appAd(utm, deeplink), stateOf({group: appAdgroup(), row: campaignRow({sales_destination: 'APP'})}));
-  prerequisitesNo(appAd(utm, deeplink), stateOf({group: appAdgroup(), row: appRow(), catalog: o2o}), AD, 'ad_configuration.deeplink_utm_params');
+  prerequisitesNo(
+    appAd(utm, deeplink),
+    stateOf({group: appAdgroup(), row: appRow(), catalog: o2o}),
+    AD,
+    'ad_configuration.deeplink_utm_params',
+  );
 });
 test('app travel ads: a destination catalog takes ALL or a product set, never customized products; the web travel guides keep their sku_ids', () => {
   const travel = appRow({catalog_type: 'TRAVEL_ENTERTAINMENT'}),
@@ -563,10 +712,10 @@ test('app travel ads: a destination catalog takes ALL or a product set, never cu
     hotel = catalogState({catalog_type: 'HOTEL'});
   const state = catalog => stateOf({group: appAdgroup(), row: travel, catalog});
   prerequisitesOk(appAd({product_specific_type: 'ALL'}), state(destination));
-  prerequisitesOk(
-    appAd({product_specific_type: 'PRODUCT_SET', product_set_id: '81'}),
-    [...state(destination), {set: {present: true}}],
-  );
+  prerequisitesOk(appAd({product_specific_type: 'PRODUCT_SET', product_set_id: '81'}), [
+    ...state(destination),
+    {set: {present: true}},
+  ]);
   prerequisitesNo(
     appAd({product_specific_type: 'CUSTOMIZED_PRODUCTS', product_ids: ['p1']}),
     state(destination),
@@ -628,20 +777,38 @@ test('targeting of catalog ad groups: ZIP codes up to 3,000 with the locations, 
   const zips = n => Array.from({length: n}, (_, i) => String(10000 + i));
   groupOk(searchGroup({targeting_spec: {zipcode_ids: zips(3000)}}));
   groupNo(searchGroup({targeting_spec: {zipcode_ids: zips(3001)}}), 'targeting_spec/zipcode_ids');
-  groupNo(searchGroup({targeting_spec: {location_ids: ['6252001'], zipcode_ids: zips(3000)}}), 'targeting_spec/zipcode_ids');
-  groupOk(searchGroup({targeting_spec: {location_ids: ['6252001'], isp_ids: ['11', '12'], purchase_intention_keyword_ids: ['5']}}));
+  groupNo(
+    searchGroup({targeting_spec: {location_ids: ['6252001'], zipcode_ids: zips(3000)}}),
+    'targeting_spec/zipcode_ids',
+  );
+  groupOk(
+    searchGroup({
+      targeting_spec: {location_ids: ['6252001'], isp_ids: ['11', '12'], purchase_intention_keyword_ids: ['5']},
+    }),
+  );
   groupNo(searchGroup({targeting_spec: {location_ids: ['6252001'], isp_ids: ['11', '11']}}), 'targeting_spec/isp_ids');
   // an automatic catalog ad group may name ZIP codes alone, as the travel guide says
   groupOk(webGroup({targeting_spec: {zipcode_ids: ['90210']}}));
-  groupOk(webGroup({suggestion_audience_enabled: true, targeting_spec: {location_ids: ['6252001'], purchase_intention_keyword_ids: ['5']}}));
+  groupOk(
+    webGroup({
+      suggestion_audience_enabled: true,
+      targeting_spec: {location_ids: ['6252001'], purchase_intention_keyword_ids: ['5']},
+    }),
+  );
   // an app ad group that may be an app promotion one takes the operating system of the page's app list
   groupOk(o2oGroup({targeting_spec: {location_ids: ['6252001'], operating_systems: ['ANDROID']}}));
   groupNo(
-    o2oGroup({product_source: undefined, targeting_spec: {location_ids: ['6252001'], app_targeting_type: 'PROSPECT', operating_systems: ['ANDROID']}}),
+    o2oGroup({
+      product_source: undefined,
+      targeting_spec: {location_ids: ['6252001'], app_targeting_type: 'PROSPECT', operating_systems: ['ANDROID']},
+    }),
     'targeting_spec/operating_systems',
   );
   // an ad group without a catalog is as it was
-  groupNo(webGroup({catalog_id: undefined, catalog_authorized_bc_id: undefined, targeting_spec: {zipcode_ids: ['90210']}}), 'targeting_spec/zipcode_ids');
+  groupNo(
+    webGroup({catalog_id: undefined, catalog_authorized_bc_id: undefined, targeting_spec: {zipcode_ids: ['90210']}}),
+    'targeting_spec/zipcode_ids',
+  );
 });
 
 // ---------- discovery ----------
@@ -740,7 +907,10 @@ test('app promotion catalog ad group fill: the catalog and the app are found, pr
   );
   assert.equal(sales.body.catalog_id, '7100');
   assert.equal(sales.body.product_source, undefined);
-  const travel = createPlan('/v1.3/smart_plus/adgroup/create/', o2oGroup({...noCatalogIds, app_id: undefined, product_source: undefined}));
+  const travel = createPlan(
+    '/v1.3/smart_plus/adgroup/create/',
+    o2oGroup({...noCatalogIds, app_id: undefined, product_source: undefined}),
+  );
   await assert.rejects(
     resolveTiktokAttached(travel, stageOf({...world, row: appRow({catalog_type: 'TRAVEL_ENTERTAINMENT'})})),
     e => assertRefused(e, 'RESOURCE_SCOPE_REQUIRED'),

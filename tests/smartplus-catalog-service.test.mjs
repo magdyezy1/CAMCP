@@ -709,7 +709,11 @@ test('the product set of a catalog ad is read by its ID', async () => {
 
 // ---------- r25-smartplus-catalog-3b (docs read 2026-12-05; see tests/smartplus-catalog-3b.test.mjs) ----------
 const asAppPromotion = (f, type = 'ONLINE_TO_OFFLINE') => {
-  Object.assign(f.campaignRow, {objective_type: 'APP_PROMOTION', app_promotion_type: 'APP_INSTALL', catalog_type: type});
+  Object.assign(f.campaignRow, {
+    objective_type: 'APP_PROMOTION',
+    app_promotion_type: 'APP_INSTALL',
+    catalog_type: type,
+  });
   delete f.campaignRow.sales_destination;
   f.state.catalogKind = type === 'ONLINE_TO_OFFLINE' ? type : 'HOTEL';
   f.state.apps = [{app_id: '777', platform: 'ANDROID'}];
@@ -768,7 +772,11 @@ test('the app list is read as TikTok answers it (data.apps); an answer without a
 test('a Catalog Search ad group and its ad: an e-commerce catalog of a Search campaign prepares; another catalog type is refused with nothing written', async () => {
   const f = fixture();
   try {
-    Object.assign(f.campaignRow, {is_search_campaign: true, budget_optimize_on: false, budget_mode: 'BUDGET_MODE_INFINITE'});
+    Object.assign(f.campaignRow, {
+      is_search_campaign: true,
+      budget_optimize_on: false,
+      budget_mode: 'BUDGET_MODE_INFINITE',
+    });
     delete f.campaignRow.budget;
     const search = group({
       targeting_optimization_mode: 'MANUAL',

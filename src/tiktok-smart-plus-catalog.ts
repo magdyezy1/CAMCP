@@ -138,10 +138,10 @@ export function assertCatalogCampaign(b: JsonObject, invalid: Invalid, rule: Set
             : appPromo
               ? 'An app promotion catalog campaign needs catalog_type ' + types.join(' or ') + '.'
               : 'A catalog campaign with sales_destination ' +
-                  String(b.sales_destination).replace(/[^A-Z_]/g, '') +
-                  ' needs catalog_type ' +
-                  types.join(', ') +
-                  '.',
+                String(b.sales_destination).replace(/[^A-Z_]/g, '') +
+                ' needs catalog_type ' +
+                types.join(', ') +
+                '.',
         );
     });
 }
@@ -161,7 +161,10 @@ export function catalogFillCampaign(campaign: JsonObject, b: JsonObject): boolea
     return campaign.objective_type === 'LEAD_GENERATION' && has(campaign.catalog_type, leadCatalogTypes);
   // An app ad group of an app promotion catalog campaign (r25-smartplus-catalog-3b).
   if (campaign.objective_type === 'APP_PROMOTION')
-    return (b.promotion_type === 'APP_ANDROID' || b.promotion_type === 'APP_IOS') && has(campaign.catalog_type, appCatalogTypes);
+    return (
+      (b.promotion_type === 'APP_ANDROID' || b.promotion_type === 'APP_IOS') &&
+      has(campaign.catalog_type, appCatalogTypes)
+    );
   return (
     campaign.objective_type === 'WEB_CONVERSIONS' &&
     Object.hasOwn(catalogCampaignTypes, String(campaign.sales_destination)) &&
@@ -283,7 +286,10 @@ export function assertShoppingRetargeting(spec: JsonObject, mode: string, invali
   const first = named[0]!;
   rule(at + first, () => {
     if (mode !== 'MANUAL')
-      invalid(at + first, first + ' is valid only with custom (MANUAL) targeting: send targeting_optimization_mode MANUAL.');
+      invalid(
+        at + first,
+        first + ' is valid only with custom (MANUAL) targeting: send targeting_optimization_mode MANUAL.',
+      );
   });
   const type = spec.shopping_ads_retargeting_type;
   const typed = rule(at + 'shopping_ads_retargeting_type', () => {
@@ -379,7 +385,10 @@ export function assertCatalogManualTargeting(spec: JsonObject, invalid: Invalid,
       invalid(at + 'spending_power', 'spending_power is ALL or HIGH.');
   });
   rule(at + 'household_income', () => {
-    if (spec.household_income !== undefined && !uniqueOf(spec.household_income, ['TOP5', 'TOP10', 'TOP10_25', 'TOP25_50'], 1, 4))
+    if (
+      spec.household_income !== undefined &&
+      !uniqueOf(spec.household_income, ['TOP5', 'TOP10', 'TOP10_25', 'TOP25_50'], 1, 4)
+    )
       invalid(at + 'household_income', 'household_income lists TOP5, TOP10, TOP10_25 or TOP25_50.');
   });
   rule(at + 'saved_audience_id', () => {
@@ -484,7 +493,9 @@ export function catalogAdgroupCheck(
             allowed.join(', ') +
             '): an Instant Form ad group belongs to one.'
           : appPromo
-            ? ' is not an app promotion catalog campaign (' + allowed.join(', ') + '): an app ad group of one belongs to it.'
+            ? ' is not an app promotion catalog campaign (' +
+              allowed.join(', ') +
+              '): an app ad group of one belongs to it.'
             : ' is not a catalog campaign with sales_destination ' +
               destination +
               ' (' +
@@ -522,7 +533,9 @@ export function catalogAdgroupCheck(
   )
     invalid(
       'targeting_spec/included_custom_actions',
-      'Campaign ' + b.campaign_id + ' acquires new customers (ACQUIRE_NEW_CUSTOMERS): included_custom_actions takes no PURCHASE.',
+      'Campaign ' +
+        b.campaign_id +
+        ' acquires new customers (ACQUIRE_NEW_CUSTOMERS): included_custom_actions takes no PURCHASE.',
     );
   const catalog = catalogStateOf(state);
   if (!catalog) throw new MirrorError('STATE_READ_FAILED', 'The catalog of the ad group was not read.', {});
@@ -579,7 +592,10 @@ export function catalogAdgroupCheck(
         }
       : {}),
     ...(campaign.is_search_campaign === true
-      ? {search: 'A catalog Search ad group: search_keywords, MANUAL targeting and the TikTok placement alone (create-an-upgraded-smart-e-commerce-search-ads-campaign-for-web).'}
+      ? {
+          search:
+            'A catalog Search ad group: search_keywords, MANUAL targeting and the TikTok placement alone (create-an-upgraded-smart-e-commerce-search-ads-campaign-for-web).',
+        }
       : {}),
     ...(lead && !documentedLead
       ? {
@@ -650,7 +666,8 @@ export function checkCatalogCreatives(
   texts?: unknown,
 ): void {
   const carousel = (e: unknown) => {
-    const ci = obj(e) && Object.keys(e).every(k => k === 'creative_info') && obj(e.creative_info) ? e.creative_info : undefined;
+    const ci =
+      obj(e) && Object.keys(e).every(k => k === 'creative_info') && obj(e.creative_info) ? e.creative_info : undefined;
     return (
       !!ci &&
       Object.keys(ci).every(k => k === 'ad_format' || k === 'music_info') &&
@@ -665,11 +682,20 @@ export function checkCatalogCreatives(
   // without the Spark identity inside the creative ("For Spark Ads identities, specify values for identity_type and identity_id within the creative_info object"); a post
   // needs one. The identity is read by the review as for any Spark Ad (review S1-1 of 3b).
   const video = (e: unknown, upload?: boolean) => {
-    const ci = obj(e) && Object.keys(e).every(k => k === 'creative_info') && obj(e.creative_info) ? e.creative_info : undefined;
+    const ci =
+      obj(e) && Object.keys(e).every(k => k === 'creative_info') && obj(e.creative_info) ? e.creative_info : undefined;
     if (
       !ci ||
       !Object.keys(ci).every(k =>
-        ['ad_format', 'video_info', 'image_info', 'tiktok_item_id', 'identity_type', 'identity_id', 'identity_authorized_bc_id'].includes(k),
+        [
+          'ad_format',
+          'video_info',
+          'image_info',
+          'tiktok_item_id',
+          'identity_type',
+          'identity_id',
+          'identity_authorized_bc_id',
+        ].includes(k),
       ) ||
       ci.ad_format !== 'SINGLE_VIDEO'
     )
@@ -687,7 +713,13 @@ export function checkCatalogCreatives(
     )
       return false;
     if (ci.tiktok_item_id !== undefined)
-      return upload !== true && named && ci.video_info === undefined && ci.image_info === undefined && /^[1-9][0-9]{0,31}$/.test(String(ci.tiktok_item_id));
+      return (
+        upload !== true &&
+        named &&
+        ci.video_info === undefined &&
+        ci.image_info === undefined &&
+        /^[1-9][0-9]{0,31}$/.test(String(ci.tiktok_item_id))
+      );
     return (
       upload !== false &&
       obj(ci.video_info) &&
@@ -1257,7 +1289,9 @@ export function catalogAdPrerequisites(
     if (ac.deeplink_utm_params !== undefined && appPromo)
       invalid(
         'ad_configuration.deeplink_utm_params',
-        'deeplink_utm_params are valid for Sales to an app (sales_destination APP) only; ad group ' + String(b.adgroup_id) + ' is in an app promotion campaign.',
+        'deeplink_utm_params are valid for Sales to an app (sales_destination APP) only; ad group ' +
+          String(b.adgroup_id) +
+          ' is in an app promotion campaign.',
       );
     if (ac.deeplink_utm_params !== undefined && !appPromo) {
       if (!deeplink)
@@ -1326,7 +1360,9 @@ export function catalogAdImpact(b: JsonObject, group: JsonObject | undefined, st
         !Object.hasOwn(r, 'adgroup_id'),
     ) as JsonObject | undefined;
   const typeNote =
-    ac.catalog_creative_toggle === true && campaign && !['ECOMMERCE', 'GENERIC'].includes(String(campaign.catalog_type));
+    ac.catalog_creative_toggle === true &&
+    campaign &&
+    !['ECOMMERCE', 'GENERIC'].includes(String(campaign.catalog_type));
   return {
     catalog_ad: {
       catalog_id: group.catalog_id,

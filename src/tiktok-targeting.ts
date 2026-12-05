@@ -189,7 +189,15 @@ export function tiktokTargetingProjection(v: unknown, keys: string[]): JsonObjec
     const value = v[key];
     if (
       tiktokTargetingIdLists.includes(key) ||
-      ['age_groups', 'languages', 'network_types', 'operating_systems', 'placements', 'household_income', 'zipcode_ids'].includes(key)
+      [
+        'age_groups',
+        'languages',
+        'network_types',
+        'operating_systems',
+        'placements',
+        'household_income',
+        'zipcode_ids',
+      ].includes(key)
     )
       out[key] = sorted(value);
     else if (key === 'device_price_ranges')
