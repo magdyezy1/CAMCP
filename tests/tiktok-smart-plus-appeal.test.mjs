@@ -261,6 +261,60 @@ test('a read-back before TikTok shows the appeal is not a mismatch, and a later 
   }
 });
 
+test('re-appealing an ad whose earlier appeal failed is not verified by the old APPEAL_FAILED (last look S2-C)', async () => {
+  const f = fixture();
+  try {
+    f.lag(true);
+    const p = await f.prepare({smart_plus_ad_id: '6103'});
+    assert.equal(p.success, true, JSON.stringify(p).slice(0, 400));
+    assert.equal((await f.execute(p.data.review_id)).success, true);
+    const early = await f.verify(p.data.review_id);
+    assert.notEqual(early.data?.status, 'verified', JSON.stringify(early).slice(0, 400));
+    f.ads[6103].appeal_status = 'APPEALING';
+    assert.equal((await f.verify(p.data.review_id)).data.status, 'verified');
+  } finally {
+    f.store.close();
+  }
+});
+
+test('two reviews of one appeal are never both sent while TikTok still shows NOT_APPEALED (last look S2-B)', async () => {
+  const f = fixture();
+  try {
+    f.lag(true);
+    const first = await f.prepare({smart_plus_ad_id: '6100'}),
+      second = await f.prepare({smart_plus_ad_id: '6100'});
+    assert.equal((await f.execute(first.data.review_id)).success, true);
+    assertRefused(await f.execute(second.data.review_id), 'DUPLICATE_OF_COMPLETED_WRITE');
+    assert.equal(f.writes.length, 1, 'one request only');
+  } finally {
+    f.store.close();
+  }
+});
+
+test('an uncertain appeal holds a second one back, and reconcile under lag is indeterminate with no replacement (last look S2-B)', async () => {
+  const f = fixture({lose: true}),
+    saved = [process.env.AMCP_WRITE_RECONCILE_DELAY_MS, process.env.AMCP_WRITE_RECONCILE_ROUND_MS];
+  try {
+    f.lag(true);
+    const p = await f.prepare({smart_plus_ad_id: '6100'});
+    assertRefused(await f.execute(p.data.review_id), 'WRITE_OUTCOME_UNCERTAIN');
+    assertRefused(await f.prepare({smart_plus_ad_id: '6100'}), 'DUPLICATE_OF_UNCERTAIN_WRITE');
+    process.env.AMCP_WRITE_RECONCILE_DELAY_MS = '0';
+    process.env.AMCP_WRITE_RECONCILE_ROUND_MS = '0';
+    const rec = await f.call('amcp_write', {action: 'reconcile', review_id: p.data.review_id});
+    assert.equal(rec.success, true, JSON.stringify(rec).slice(0, 500));
+    assert.equal(rec.data.classification, 'indeterminate', JSON.stringify(rec.data).slice(0, 500));
+    assert.equal(rec.data.reason, 'not_shown_yet');
+    assert.notEqual(rec.data.next_call?.arguments?.action, 'prepare', 'AMCP never proposes a replacement appeal');
+    assert.equal(f.writes.length, 1);
+  } finally {
+    for (const [i, name] of ['AMCP_WRITE_RECONCILE_DELAY_MS', 'AMCP_WRITE_RECONCILE_ROUND_MS'].entries())
+      if (saved[i] === undefined) delete process.env[name];
+      else process.env[name] = saved[i];
+    f.store.close();
+  }
+});
+
 test('an appeal that began between prepare and execute is refused at execute with no write', async () => {
   const f = fixture();
   try {

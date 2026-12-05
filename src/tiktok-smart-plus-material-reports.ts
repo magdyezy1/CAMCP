@@ -26,7 +26,9 @@ const levels = ['advertiser_id', 'campaign_id', 'adgroup_id', 'smart_plus_ad_id'
     'interactive_add_on_entity_id',
   ],
   // "Supported dimensions for Upgraded Smart+ Creative Breakdown Reports" (slug supported-dimensions-for-upgraded-smart-creative-breakdown-reports, read 2026-12-05).
+  // The breakdown run page's filter rows also allow the four levels (advertiser_id to smart_plus_ad_id), so they are listed too (last look S3-2).
   breakdownDimensions = [
+    ...levels,
     'main_material_id',
     'ad_text_entity_id',
     'call_to_action_entity_id',
@@ -130,7 +132,9 @@ export function assertTiktokMaterialReport(p: CompiledRequest): string[] {
     if (m !== undefined && (!Array.isArray(m) || !m.every(x => typeof x === 'string')))
       invalid('metrics', 'metrics lists metric names such as spend, impressions or clicks.');
   });
-  set.rule('filtering', () => {
+  // Each independent rule of the filter is its own rule, so a request that breaks several names them all (last look S3-1); the rules that read
+  // the lists only run once the filter is an object whose lists are lists of strings.
+  const shapeHeld = set.rule('filtering', () => {
     if (filtering === undefined) return;
     if (!obj(filtering)) invalid('filtering', 'filtering is an object of ID lists.');
     const allowed = [...parentLists, 'main_material_types', ...sharedLists],
@@ -142,42 +146,56 @@ export function assertTiktokMaterialReport(p: CompiledRequest): string[] {
     for (const [k, v] of Object.entries(filtering))
       if (allowed.includes(k) && (!Array.isArray(v) || !v.every(x => typeof x === 'string')))
         invalid('filtering.' + k, k + ' lists IDs as strings.');
-    const named = parentLists.filter(k => filtering[k] !== undefined);
-    if (named.length > 1)
-      invalid('filtering', named.join(' and ') + ' cannot be used together; filter by one of them.', {lists: named});
-    for (const k of named)
-      if ((filtering[k] as unknown[]).length > maxParentIds)
-        invalid(
-          'filtering.' + k,
-          k + ' holds at most ' + maxParentIds + ' IDs; this request has ' + (filtering[k] as unknown[]).length + '.',
-        );
-    const counts = Object.fromEntries(
-        sharedLists.map(k => [k, Array.isArray(filtering[k]) ? (filtering[k] as unknown[]).length : 0]),
-      ),
-      total = Object.values(counts).reduce((a, b) => a + b, 0);
-    if (total > maxSharedIds)
-      invalid(
-        'filtering',
-        'main_material_ids, ad_text_entity_ids, call_to_action_entity_ids and interactive_add_on_entity_ids share ' +
-          maxSharedIds +
-          ' IDs in one request; this request has ' +
-          total +
-          '. Split it into ' +
-          Math.ceil(total / maxSharedIds) +
-          ' requests of at most ' +
-          maxSharedIds +
-          ' IDs, for example by ad group or by ID list.',
-        {counts, total, max: maxSharedIds, requests_needed: Math.ceil(total / maxSharedIds)},
-      );
-    const types = filtering.main_material_types as unknown[] | undefined;
-    if (types && !types.every(t => typeof t === 'string' && materialTypes.includes(t)))
-      invalid('filtering.main_material_types', 'main_material_types are ' + materialTypes.join(', ') + '.');
-    if (kind === 'overview' && filtering.main_material_ids !== undefined && (!types || types.length !== 1))
-      invalid(
-        'filtering.main_material_ids',
-        'main_material_ids needs main_material_types in the same request, with exactly one type.',
-      );
   });
+  if (shapeHeld && obj(filtering)) {
+    const named = parentLists.filter(k => filtering[k] !== undefined);
+    set.rule('filtering', () => {
+      if (named.length > 1)
+        invalid('filtering', named.join(' and ') + ' cannot be used together; filter by one of them.', {lists: named});
+    });
+    for (const k of named)
+      set.rule('filtering.' + k, () => {
+        if ((filtering[k] as unknown[]).length > maxParentIds)
+          invalid(
+            'filtering.' + k,
+            k + ' holds at most ' + maxParentIds + ' IDs; this request has ' + (filtering[k] as unknown[]).length + '.',
+          );
+      });
+    set.rule('filtering', () => {
+      const counts = Object.fromEntries(
+          sharedLists.map(k => [k, Array.isArray(filtering[k]) ? (filtering[k] as unknown[]).length : 0]),
+        ),
+        total = Object.values(counts).reduce((a, b) => a + b, 0);
+      if (total > maxSharedIds)
+        invalid(
+          'filtering',
+          'main_material_ids, ad_text_entity_ids, call_to_action_entity_ids and interactive_add_on_entity_ids share ' +
+            maxSharedIds +
+            ' IDs in one request; this request has ' +
+            total +
+            '. Split it into ' +
+            Math.ceil(total / maxSharedIds) +
+            ' requests of at most ' +
+            maxSharedIds +
+            ' IDs, for example by ad group or by ID list.',
+          {counts, total, max: maxSharedIds, requests_needed: Math.ceil(total / maxSharedIds)},
+        );
+    });
+    const types = filtering.main_material_types as unknown[] | undefined,
+      typesHeld = set.rule('filtering.main_material_types', () => {
+        if (types && !types.every(t => typeof t === 'string' && materialTypes.includes(t)))
+          invalid('filtering.main_material_types', 'main_material_types are ' + materialTypes.join(', ') + '.');
+      });
+    // Depends on the types rule: a list of types that was refused is not judged again here.
+    if (typesHeld)
+      set.rule('filtering.main_material_ids', () => {
+        if (kind === 'overview' && filtering.main_material_ids !== undefined && (!types || types.length !== 1))
+          invalid(
+            'filtering.main_material_ids',
+            'main_material_ids needs main_material_types in the same request, with exactly one type.',
+          );
+      });
+  }
   set.rule('dates', () => {
     const lifetime = kind === 'overview' && val(q.query_lifetime) === true;
     if (kind === 'overview' && q.query_lifetime !== undefined && typeof val(q.query_lifetime) !== 'boolean')
@@ -212,12 +230,16 @@ export function assertTiktokMaterialReport(p: CompiledRequest): string[] {
         'With stat_time_hour the window is at most ' + maxHourDays + ' days; this one is ' + gap + '.',
       );
   });
-  set.rule('paging', () => {
+  set.rule('sort_type', () => {
     if (q.sort_type !== undefined && q.sort_type !== 'ASC' && q.sort_type !== 'DESC')
       invalid('sort_type', 'sort_type is ASC or DESC.');
-    const page = q.page === undefined ? 1 : whole(q.page),
-      size = q.page_size === undefined ? 10 : whole(q.page_size);
+  });
+  set.rule('page', () => {
+    const page = q.page === undefined ? 1 : whole(q.page);
     if (page === undefined || page < 1) invalid('page', 'page is a whole number from 1.');
+  });
+  set.rule('page_size', () => {
+    const size = q.page_size === undefined ? 10 : whole(q.page_size);
     if (size === undefined || size < 1 || size > 100) invalid('page_size', 'page_size is 1-100.');
   });
   set.done();
@@ -226,5 +248,7 @@ export function assertTiktokMaterialReport(p: CompiledRequest): string[] {
 /** Compiler hook (src/tiktok-adapter.ts): a creative report read is checked and otherwise planned as before, with a warning for each name the pages do not list. */
 export function tiktokMaterialReportPlan(p: CompiledRequest): CompiledRequest {
   const warnings = assertTiktokMaterialReport(p);
-  return warnings.length ? {...p, warnings: [...p.warnings, ...warnings]} : p;
+  return warnings.length
+    ? {...p, warnings: [...p.warnings, ...warnings], checkWarnings: [...(p.checkWarnings ?? []), ...warnings]}
+    : p;
 }

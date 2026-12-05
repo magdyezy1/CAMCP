@@ -158,10 +158,13 @@ test('a dimension, filter or metric the pages do not list is sent with a warning
   );
   assert.match(JSON.stringify(dry), /smart_plus_creative_id is not a dimension the overview report page lists/);
   // Listed on the overview page, not on the breakdown page's list.
-  const breakdown = await f.run('breakdown', {dimensions: ['campaign_id', 'stat_time_day'], ...window});
+  const breakdown = await f.run('breakdown', {dimensions: ['ad_id', 'stat_time_day'], ...window});
   assert.equal(breakdown.success, true, JSON.stringify(breakdown).slice(0, 500));
-  const dryBreakdown = await f.run('breakdown', {dimensions: ['campaign_id', 'stat_time_day'], ...window}, true);
-  assert.match(JSON.stringify(dryBreakdown), /campaign_id is not a dimension the breakdown report page lists/);
+  const dryBreakdown = await f.run('breakdown', {dimensions: ['ad_id', 'stat_time_day'], ...window}, true);
+  assert.match(JSON.stringify(dryBreakdown), /ad_id is not a dimension the breakdown report page lists/);
+  // The four levels are listed on the breakdown run page too (last look S3-2).
+  const levels = await f.run('breakdown', {dimensions: ['campaign_id', 'stat_time_day'], ...window}, true);
+  assert.doesNotMatch(JSON.stringify(levels), /is not a dimension/);
   const listed = await f.run('breakdown', {dimensions: ['main_material_id', 'stat_time_day'], ...window}, true);
   assert.doesNotMatch(JSON.stringify(listed), /is not a dimension/);
   assert.equal(f.calls.length, 2);
@@ -178,5 +181,20 @@ test('every broken rule is named at once', async t => {
   assertRefused(r, 'INVALID_TIKTOK_MATERIAL_REPORT');
   assert.match(JSON.stringify(r), /no time breakdown/);
   assert.match(JSON.stringify(r), /page_size/);
+  assert.equal(f.calls.length, 0);
+});
+
+test('the independent rules inside the filter and the paging are named together (last look S3-1)', async t => {
+  const f = fixture(t),
+    r = await f.run('overview', {
+      dimensions: ['campaign_id'],
+      filtering: {campaign_ids: ids(201, 'c'), main_material_types: ['NOT_A_TYPE']},
+      sort_type: 'UP',
+      page_size: 500,
+      ...window,
+    });
+  assertRefused(r, 'INVALID_TIKTOK_MATERIAL_REPORT');
+  const fields = r.error.details.violations.map(v => v.field).sort();
+  assert.deepEqual(fields, ['filtering.campaign_ids', 'filtering.main_material_types', 'page_size', 'sort_type']);
   assert.equal(f.calls.length, 0);
 });

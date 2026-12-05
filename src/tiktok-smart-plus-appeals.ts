@@ -79,7 +79,8 @@ export function assertTiktokSmartPlusAppeal(plan: CompiledRequest, body: JsonObj
   set.done();
 }
 
-type Marked = CompiledRequest & {tiktokSmartPlusAppeal?: {smart_plus_ad_id: string}};
+/** `prior_appeal_status`: an appeal state the ad already had when the review was made, which a read-back must see change before it shows the new appeal. */
+type Marked = CompiledRequest & {tiktokSmartPlusAppeal?: {smart_plus_ad_id: string; prior_appeal_status?: string}};
 const markerOf = (read: CompiledRequest) => (read as Marked).tiktokSmartPlusAppeal;
 export const isTiktokSmartPlusAppealRead = (read: CompiledRequest): boolean =>
   read.gateway === 'tiktok_native_action' && read.path === smartPlusReviewInfoPath && markerOf(read) !== undefined;
@@ -88,6 +89,7 @@ const infoRead = (
   read: (path: string, query?: JsonObject) => CompiledRequest,
   account: string | undefined,
   id: string,
+  prior?: string,
 ): Marked => {
   const r: Marked = read(smartPlusReviewInfoPath, {
     advertiser_id: account,
@@ -95,7 +97,7 @@ const infoRead = (
     extra_info_setting: {include_reject_info: true},
   });
   r.action = 'tiktok_smart_plus_ad_review_info_get';
-  r.tiktokSmartPlusAppeal = {smart_plus_ad_id: id};
+  r.tiktokSmartPlusAppeal = {smart_plus_ad_id: id, ...(prior ? {prior_appeal_status: prior} : {})};
   return r;
 };
 /** The ad's review info, marked as this family's read. */
@@ -159,6 +161,7 @@ export const tiktokSmartPlusAppealState = (read: CompiledRequest, data: JsonObje
       : {tiktok_smart_plus_appeal: {}}
     : undefined;
 
+const appealedStates = ['APPEALING', 'APPEAL_SUCCESSFUL', 'APPEAL_FAILED', 'APPEAL_DONE'];
 const adIn = (state: unknown[]): JsonObject | undefined =>
   state.map(s => (obj(s) ? s.tiktok_smart_plus_appeal : undefined)).find(obj) as JsonObject | undefined;
 
@@ -241,13 +244,15 @@ export const tiktokSmartPlusAppealOutcome = (_plan: CompiledRequest, result: Tra
 export function tiktokSmartPlusAppealVerification(
   plan: CompiledRequest,
   _result: JsonObject,
-  _before: unknown[],
+  before: unknown[],
   verificationRead: (path: string, query?: JsonObject) => CompiledRequest,
 ): {read: CompiledRequest; expected: JsonObject; id: string}[] {
-  const id = String(object(plan.body).smart_plus_ad_id);
-  return [{read: infoRead(verificationRead, plan.accountId, id), expected: {appealed: true}, id}];
+  const id = String(object(plan.body).smart_plus_ad_id),
+    // An earlier appeal's state (an ad whose last appeal failed) must not prove the new one: the read-back waits for it to change (S2-C).
+    earlier = object(object(adIn(before)).ad).appeal_status,
+    prior = typeof earlier === 'string' && appealedStates.includes(earlier) ? earlier : undefined;
+  return [{read: infoRead(verificationRead, plan.accountId, id, prior), expected: {appealed: true}, id}];
 }
-const appealedStates = ['APPEALING', 'APPEAL_SUCCESSFUL', 'APPEAL_FAILED', 'APPEAL_DONE'];
 export function tiktokSmartPlusAppealObserved(
   read: CompiledRequest,
   data: JsonObject,
@@ -255,9 +260,15 @@ export function tiktokSmartPlusAppealObserved(
 ) {
   if (!isTiktokSmartPlusAppealRead(read)) return gatewayObserved();
   const s = object(data.tiktok_smart_plus_appeal),
-    status = object(s.ad).appeal_status;
-  // NOT_APPEALED right after the write is TikTok not showing the appeal yet ("wait for some time"), so it is unknown, never a mismatch.
-  return {appealed: typeof status === 'string' && appealedStates.includes(status) ? true : null};
+    status = object(s.ad).appeal_status,
+    prior = markerOf(read)?.prior_appeal_status,
+    shown =
+      typeof status === 'string' &&
+      appealedStates.includes(status) &&
+      (prior === undefined || status !== prior || status === 'APPEALING');
+  // NOT_APPEALED right after the write, or the earlier appeal's own state, is TikTok not showing the new appeal yet ("wait for some time"):
+  // unknown and pending (`amcp_pending`: reconcile never reads it as not applied), never a mismatch.
+  return shown ? {appealed: true} : {appealed: null, amcp_pending: true};
 }
 /** The uncertain appeal is reconciled from the review info, which names the ad. */
 const appealTargets = (plan: CompiledRequest): JsonObject => ({
@@ -293,4 +304,6 @@ export const tiktokSmartPlusAppealFamily: ReviewedFamily = defineFamily({
   operation: appealOperation,
   // An appeal changes no budget, bid or status: the spend text match does not apply (the appeal_reason may say any word).
   exemptFromSpendTextMatch: true,
+  // A second identical appeal is held back while the first is unresolved or was just sent: TikTok may still show NOT_APPEALED (S2-B).
+  oneShot: true,
 });
