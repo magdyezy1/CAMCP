@@ -214,6 +214,21 @@ test('iOS 14 campaign fill: the one iOS app is filled, several are a choice, non
   assert.equal(regular.said, undefined);
 });
 
+// F2 (Opus last look, r25-request-id-fill): the key is filled BEFORE the app lookup. Discovery's shape check refuses a body with no request_id, so
+// a fill after `fillApp` would skip the lookup and prepare would ask the caller to type app_id.
+test('iOS 14 campaign fill with no request_id: the key is filled first, so the app is still found and nothing is typed', async () => {
+  const p = createPlan('/v1.3/smart_plus/campaign/create/', ios14({app_id: undefined, request_id: undefined}));
+  const said = await resolveTiktokAttached(p, {
+    ...fillStage({'/v1.3/app/list/': {apps: [{app_id: '778', platform: 'IOS'}]}}),
+    reviewId: 'review-for-the-order-pin',
+  });
+  assert.equal(p.body.app_id, '778');
+  assert.match(p.body.request_id, /^[1-9][0-9]{0,18}$/);
+  assert.equal(said.request_id.value, p.body.request_id);
+  assert.match(said.message, /request_id \d+, filled by AMCP/);
+  assert.match(said.message, /TikTok app 778, found automatically/);
+});
+
 // A whole Growth Max ad group (the shape check passes), as discovery runs after it; the Mini is left out unless `extra` names it.
 const minisBody = extra => minisGroup({minis_id: undefined, ...extra});
 test('MINIS ad group: the Mini is never guessed (fails closed on an unverified row shape), a typed Mini is untouched', async () => {

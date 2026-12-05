@@ -1189,6 +1189,11 @@ export interface ResourceBindingHooks {
    * sentence of AMCP's, and the answer's `data` is marked untrusted as every provider text is.
    */
   resolve?(plan: CompiledRequest, stage: ResolveStage): Promise<JsonObject | undefined>;
+  /**
+   * An inspect never fills (it makes no lookup and sends nothing), so a key that a prepare fills would be refused as missing: this returns the plan to
+   * judge with the key present, and the sentence that says a prepare fills it; undefined for a request that needs none (TikTok's Smart+ request_id).
+   */
+  inspectProbe?(plan: CompiledRequest): {plan: CompiledRequest; message: string} | undefined;
 }
 /**
  * What `ResourceBindingHooks.bind` may read live (r25-bind-panel): one kind of the login's website discovery (src/<provider>-login.ts),
@@ -1233,6 +1238,8 @@ export interface ResolveStage {
    * afterwards knows which of its values it chose itself, as against one the caller typed, and proves only the first.
    */
   readonly earlier?: JsonObject;
+  /** The ID of the review being prepared, which exists before anything is read: the source of a key the provider requires and AMCP fills (TikTok's Smart+ request_id). */
+  readonly reviewId?: string;
   /**
    * Tells the scope guard what a list read this hook made through `open` just now names, as a native read of that list would: the IDs an account's own
    * collection shows are the account's for five minutes (src/scope.ts). A hook uses it only after a live read of an account-scoped list has named the

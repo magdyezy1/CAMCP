@@ -35,6 +35,8 @@ export interface Violation {
   extra?: JsonObject;
   /** The refusal code of a rule that is not the set's default (a family whose rules carry several documented codes); absent = the default. */
   code?: string;
+  /** The field is the rule's name, not one its own refusal carried (r25-violations-waves-3d: a lone refusal may then answer without it, as the old throw did). */
+  synthetic?: true;
 }
 
 /** The most violations an answer lists; `violations_count` counts them all, and `violations_omitted` the rest. */
@@ -124,6 +126,7 @@ export function collectViolations(
     found.push({
       // `field` names the rule when the family's own refusal carries none (r25-violations-sweep: a refusal never loses its field).
       field: String(own ?? field ?? 'request'),
+      ...(own === undefined ? {synthetic: true as const} : {}),
       message: e.message,
       ...(code !== e.code ? {code: e.code} : {}),
       ...(kind === 'impossible' || kind === 'fixable' ? {kind} : {}),
@@ -135,12 +138,12 @@ export function collectViolations(
 }
 
 /** One request's rules: `rule(field, check)` judges one and goes on (true when it held), `done()` refuses once with every broken rule. */
-export function violationSet(code: string, also: readonly string[] = []) {
+export function violationSet(code: string, also: readonly string[] = [], loneAsOld = false) {
   const found: Violation[] = [];
   return {
     found,
     rule: (field: string, check: () => void) => collectViolations(code, found, check, field, also),
-    done: () => refuseViolations(code, found),
+    done: () => refuseViolations(code, found, loneAsOld),
   };
 }
 
@@ -150,7 +153,7 @@ export function violationSet(code: string, also: readonly string[] = []) {
  * any rule is impossible), with every violation in `details.violations`. A violation carries `kind` (and, if impossible, `alternatives`) only
  * when some rule of the list set one, so a family that never sets them answers exactly as before.
  */
-export function refuseViolations(code: string, found: Violation[]): void {
+export function refuseViolations(code: string, found: Violation[], loneAsOld = false): void {
   const impossible = found.filter(v => v.kind === 'impossible'),
     [first, ...rest] = [...impossible, ...found.filter(v => v.kind !== 'impossible')];
   if (!first) return;
@@ -159,7 +162,12 @@ export function refuseViolations(code: string, found: Violation[]): void {
     ...(v.kind ? {kind: v.kind} : {}),
     ...(v.kind === 'impossible' && v.alternatives ? {alternatives: v.alternatives} : {}),
   });
-  if (!rest.length) throw new MirrorError(first.code ?? code, first.message, {field: first.field, ...carried(first)});
+  // `loneAsOld`: a lone refusal whose rule carried no field of its own answers exactly as the old throw did, with none.
+  if (!rest.length)
+    throw new MirrorError(first.code ?? code, first.message, {
+      ...(loneAsOld && first.synthetic ? {} : {field: first.field}),
+      ...carried(first),
+    });
   // The top level is the first violation: with no impossible rule that is the first in original rule order (what the old throw-first code
   // threw); with one, the impossible-first sort puts it first, as before. Its code, field, sentence and details (a lone refusal's
   // `missing_fields`, ids, allowed values) stay at the top level; `violations` is added beside them.
