@@ -42,7 +42,7 @@ export async function syncMeasurementConnection(
       ? ['connection_id', 'include_details', 'max_pages', 'dry_run']
       : ['action', 'connection_id', 'dry_run'];
   // r25-violations-waves-3d: the argument rule and the connection ID are independent.
-  const set = violationSet('INVALID_ARGUMENT', ['CONNECTION_ID_REQUIRED']);
+  const set = violationSet('INVALID_ARGUMENT', ['CONNECTION_ID_REQUIRED'], true);
   set.rule('arguments', () => {
     if (
       !measurementConnectionSyncKind(gateway, operation, input.action) ||

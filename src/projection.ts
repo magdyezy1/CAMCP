@@ -79,7 +79,7 @@ export function responseControls(gateway: string, action: Action, input: JsonObj
   const fields = input.result_fields ?? alias;
   // A list of paths is an array of text; anything else is told so, by example (a client that cannot type the argument sends it as text).
   // r25-violations-waves-3d: every broken rule at once; the path rule reads the list the first rule accepted.
-  const set = violationSet('INVALID_PARAMETER');
+  const set = violationSet('INVALID_PARAMETER', [], true);
   if (
     set.rule('result_fields', () => {
       if (fields !== undefined && !Array.isArray(fields))

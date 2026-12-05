@@ -286,7 +286,7 @@ export function capabilities(
 ) {
   const view = input.view ?? (graphByDefault ? 'graph' : 'summary');
   // r25-violations-waves-3d: every broken rule at once, each naming its field.
-  const set = violationSet('INVALID_ARGUMENT');
+  const set = violationSet('INVALID_ARGUMENT', [], true);
   const viewOk = set.rule('view', () => {
     if (view !== 'summary' && view !== 'graph')
       bad('view is "summary" (the default) or "graph".', 'INVALID_ARGUMENT', {field: 'view'});

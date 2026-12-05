@@ -240,7 +240,7 @@ export async function searchOverlap(store: Store, call: ToolCall, actor: Actor, 
     includePages = config.include_pages ?? false,
     today = day(new Date().toISOString().slice(0, 10))!;
   // r25-violations-waves-3d: every broken rule at once.
-  const set = violationSet('INVALID_ARGUMENT');
+  const set = violationSet('INVALID_ARGUMENT', [], true);
   set.rule('site_url', () => {
     if (
       typeof site !== 'string' ||

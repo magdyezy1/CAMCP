@@ -256,7 +256,7 @@ export function listPlans(store: Store, actor: Actor, input: JsonObject): JsonOb
   store.assertActorActive(actor);
   const limit = input.limit ?? 50;
   // r25-violations-waves-3d: every broken rule at once, each naming its field.
-  const set = violationSet('INVALID_ARGUMENT');
+  const set = violationSet('INVALID_ARGUMENT', [], true);
   set.rule('limit', () => {
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100)
       bad('limit is a whole number of plans from 1 to 100.', 'INVALID_ARGUMENT', {field: 'limit'});

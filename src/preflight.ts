@@ -169,7 +169,7 @@ export function authorizeExecution(
     throw new MirrorError('LIVE_WRITES_DISABLED', 'This deployment permits reads and dry-run previews only.', {}, 403);
   if (actor.role === 'reader' && !job) throw connectorReadOnly(actor);
   // r25-violations-waves-3d: the three things a live call must state are independent, so one refusal lists whichever are missing.
-  const set = violationSet('DRY_RUN_REQUIRED', ['CONFIRMATION_REQUIRED', 'IDEMPOTENCY_REQUIRED']);
+  const set = violationSet('DRY_RUN_REQUIRED', ['CONFIRMATION_REQUIRED', 'IDEMPOTENCY_REQUIRED'], true);
   set.rule('dry_run', () => {
     if (input.dry_run !== false)
       throw new MirrorError('DRY_RUN_REQUIRED', 'Live execution must explicitly set dry_run=false.');

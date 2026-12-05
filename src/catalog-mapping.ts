@@ -59,7 +59,7 @@ export function catalogMappingSettings(d: CatalogDestination, r: JsonObject): Ca
   // r25-violations-waves-3d: every broken rule at once; the rules that read the columns wait for their shape.
   const fields = catalogSourceFields(d),
     columns = r.columns,
-    set = violationSet('INVALID_CATALOG_MAPPING'),
+    set = violationSet('INVALID_CATALOG_MAPPING', [], true),
     shaped = set.rule('columns', () => {
       if (!columns || typeof columns !== 'object' || Array.isArray(columns))
         refuse('INVALID_CATALOG_MAPPING', 'Choose the source column of each mapped product field.');

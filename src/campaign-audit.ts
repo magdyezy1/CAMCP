@@ -483,7 +483,7 @@ export function auditCampaign(input: CampaignAuditInput): CampaignAuditResult {
       'The native campaign identifier differs from the requested campaign.',
     );
   // r25-violations-waves-3d: the date and the check names are independent input rules; the report rules below read the report and stay after them.
-  const set = violationSet('INVALID_DATE_RANGE', ['INVALID_AUDIT_CHECK']);
+  const set = violationSet('INVALID_DATE_RANGE', ['INVALID_AUDIT_CHECK'], true);
   set.rule('as_of', () => {
     if (input.as_of !== undefined && !date(input.as_of))
       throw new MirrorError('INVALID_DATE_RANGE', 'Audit observation date must be a valid YYYY-MM-DD calendar date.');

@@ -191,7 +191,7 @@ const mediaOperation = /upload|image|video|media|asset/i;
 export function toolHelp(ctx: HelpContext, input: JsonObject): JsonObject {
   guardInput(input);
   // r25-violations-waves-3d: every broken rule at once, each naming its field.
-  const set = violationSet('INVALID_ARGUMENT');
+  const set = violationSet('INVALID_ARGUMENT', [], true);
   for (const key of Object.keys(input))
     set.rule(key, () => {
       if (!helpArguments.includes(key))

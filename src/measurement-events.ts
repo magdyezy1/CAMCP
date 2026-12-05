@@ -21,7 +21,7 @@ export async function measurementEvents(store: Store, call: ToolCall, actor: Act
     minutes = config.minutes ?? 30,
     stream = config.stream_id;
   // r25-violations-waves-3d: every broken rule at once.
-  const set = violationSet('INVALID_ARGUMENT');
+  const set = violationSet('INVALID_ARGUMENT', [], true);
   set.rule('event_names', () => {
     if (
       !Array.isArray(names) ||

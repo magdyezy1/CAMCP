@@ -197,7 +197,7 @@ export function connectionDisconnect(
 ): JsonObject {
   access(store, actor);
   // r25-violations-waves-3d: the argument rule and the connection ID are independent.
-  const set = violationSet('INVALID_ARGUMENT', ['CONNECTION_ID_REQUIRED']),
+  const set = violationSet('INVALID_ARGUMENT', ['CONNECTION_ID_REQUIRED'], true),
     id = input.connection_id;
   set.rule('arguments', () => {
     if (

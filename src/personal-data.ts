@@ -211,7 +211,7 @@ export function hashPeople(
   if (!object(people))
     fail('PERSONAL_DATA_REQUIRED', 'Send the people as people: {schema, rows, hashed?} beside the request.');
   // r25-violations-waves-3d: every broken header rule at once; the row limit reads the rows and, being a size limit, stops the checks.
-  const set = violationSet('PERSONAL_DATA_INVALID');
+  const set = violationSet('PERSONAL_DATA_INVALID', [], true);
   set.rule('people', () => {
     const extra = Object.keys(people).filter(k => !['schema', 'rows', 'hashed'].includes(k));
     if (extra.length)
@@ -400,7 +400,7 @@ export function confirmations(input: unknown, direction: Direction, platform: st
       {statements: statement},
     );
   // r25-violations-waves-3d: every broken confirmation at once (the owner's own three-refusal case); the law and PDPL rules read the countries.
-  const set = violationSet('PERSONAL_DATA_CONFIRMATION_REQUIRED', ['INVALID_ARGUMENT']);
+  const set = violationSet('PERSONAL_DATA_CONFIRMATION_REQUIRED', ['INVALID_ARGUMENT'], true);
   set.rule('personal_data', () => {
     const extra = Object.keys(input).filter(
       k => !['countries', 'law', 'consent_confirmed', 'platform_terms_confirmed', 'pdpl'].includes(k),

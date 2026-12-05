@@ -34,7 +34,7 @@ export async function measurementGoogleGoals(
   const requirements = input.requirements ?? {};
   validate(requirements, ['currency']);
   // r25-violations-waves-3d: every broken rule at once.
-  const set = violationSet('INVALID_ARGUMENT'),
+  const set = violationSet('INVALID_ARGUMENT', [], true),
     account = normalizeAccount(gateway, input.account_id);
   set.rule('currency', () => {
     if (

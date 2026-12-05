@@ -130,7 +130,7 @@ export function creativeLibrary(store: Store, actor: Actor, input: JsonObject): 
     validate(input.metadata, ['name', 'tags'], 4096, 'creative metadata');
     const {name, tags = []} = input.metadata;
     // r25-violations-waves-3d: the metadata and the revision are independent rules.
-    const set = violationSet('INVALID_ARGUMENT');
+    const set = violationSet('INVALID_ARGUMENT', [], true);
     set.rule('metadata', () => {
       if (
         typeof name !== 'string' ||
@@ -168,7 +168,7 @@ export function creativeLibrary(store: Store, actor: Actor, input: JsonObject): 
   }
   const limit = input.limit ?? 30;
   // r25-violations-waves-3d: every broken rule at once; the platform rule reads a platform that passed its text rule.
-  const listSet = violationSet('INVALID_ARGUMENT'),
+  const listSet = violationSet('INVALID_ARGUMENT', [], true),
     keyOk: Record<string, boolean> = {};
   listSet.rule('limit', () => {
     if (!Number.isInteger(limit) || limit < 1 || limit > 100) bad('Use a page size of 1–100.');

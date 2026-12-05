@@ -92,7 +92,7 @@ export function validatePlaybook(p: JsonObject, declarations?: (recipeId?: strin
   noSecrets(p);
   if (p.report_presentation !== undefined) presentationStyle(p.report_presentation);
   // r25-violations-waves-3d: every broken rule at once; a rule that reads a field waits for that field's shape.
-  const set = violationSet('INVALID_PROFILE'),
+  const set = violationSet('INVALID_PROFILE', [], true),
     shaped: Record<string, boolean> = {};
   for (const key of ['utm', 'defaults', 'templates', 'variables', 'conversion_mappings'])
     shaped[key] = set.rule(key, () => {

@@ -362,7 +362,11 @@ export function assertPlatformFile(
   const imageLimit = mediaImageLimit(input.platform, adAsset),
     mp4Only = mp4OnlyPlatforms.includes(input.platform);
   // r25-violations-waves-3d: every broken rule at once, with each rule's own code (the first stays the old first refusal).
-  const set = violationSet('MEDIA_TYPE_UNSUPPORTED', ['MEDIA_CHANGED', 'LINKEDIN_VIDEO_OWNER_REQUIRED', 'MEDIA_TOO_LARGE']);
+  const set = violationSet(
+    'MEDIA_TYPE_UNSUPPORTED',
+    ['MEDIA_CHANGED', 'LINKEDIN_VIDEO_OWNER_REQUIRED', 'MEDIA_TOO_LARGE'],
+    true,
+  );
   set.rule('expected_sha256', () => {
     if (input.expected_sha256 !== undefined && input.expected_sha256 !== file.sha256)
       fail('MEDIA_CHANGED', 'The file to upload is not the one planned (expected_sha256). Plan the push again.', {

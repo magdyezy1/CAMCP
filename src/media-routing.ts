@@ -141,7 +141,7 @@ export function nativeMediaInput(plan: CompiledRequest, connectionId?: string): 
     'UNSUPPORTED_MEDIA_PARAMETER',
     'INVALID_ARGUMENT',
     'MEDIA_TYPE_MISMATCH',
-  ]);
+  ], true);
   const hasSource = set.rule('url', () => {
     if (!sources.length)
       throw new MirrorError(
@@ -257,7 +257,7 @@ export function workflowMediaInput(args: JsonObject, connectionId?: string): Jso
       'ACCOUNT_REQUIRED',
       'UNSUPPORTED_MEDIA_PARAMETER',
       'MEDIA_ACTION_UNSUPPORTED',
-    ]),
+    ], true),
     targetsOk = set.rule('target_platforms', () => {
       if (targets !== undefined && (!Array.isArray(targets) || targets.length !== 1))
         throw new MirrorError(

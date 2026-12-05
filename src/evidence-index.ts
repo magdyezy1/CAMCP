@@ -13,7 +13,7 @@ export function evidenceIndex(store: Store, actor: Actor, input: JsonObject) {
   const limit = input.limit ?? 30,
     search = input.search ?? '';
   // r25-violations-waves-3d: every broken rule at once.
-  const set = violationSet('INVALID_ARGUMENT');
+  const set = violationSet('INVALID_ARGUMENT', [], true);
   set.rule('limit', () => {
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) bad('Use an evidence page size of 1–100.');
   });

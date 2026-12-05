@@ -55,7 +55,7 @@ export function calibrateAllocation(report: JsonObject, ids: unknown, options: J
     age = options.maximum_age_days ?? 7,
     share = options.central_share_percent ?? 80;
   // r25-violations-waves-3d: the options and the IDs are judged together; the evidence rules below read the report and stay after them.
-  const set = violationSet('INVALID_ARGUMENT');
+  const set = violationSet('INVALID_ARGUMENT', [], true);
   set.rule('options', () => {
     if (
       !Number.isInteger(training) ||

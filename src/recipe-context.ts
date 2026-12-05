@@ -669,7 +669,7 @@ export function clientBriefs(store: Store, actor: Actor, input: JsonObject): Jso
   validate(b, ['name', 'recipe', 'profile_id', 'business']);
   noSecrets(b);
   // r25-violations-waves-3d: every broken rule at once, with the recipe and input codes of the single refusals.
-  const set = violationSet('INVALID_ARGUMENT', ['RECIPE_NOT_FOUND', 'RECIPE_INPUT_REQUIRED']),
+  const set = violationSet('INVALID_ARGUMENT', ['RECIPE_NOT_FOUND', 'RECIPE_INPUT_REQUIRED'], true),
     recipe = campaignRecipes.find(r => r.id === b.recipe);
   set.rule('name', () => {
     if (typeof b.name !== 'string' || !b.name.trim() || b.name.length > 100) bad('Brief name must be 1–100 characters.');

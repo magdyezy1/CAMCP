@@ -344,7 +344,7 @@ export function normalizeOverviewV4Source(input: JsonObject, capabilities: Overv
   const source = structuredClone(input),
     levels = source.levels ?? [source.level ?? overviewV4SourceDefaults.levels[0]];
   // r25-violations-waves-3d: every broken rule at once; a rule that reads the levels, the options or the statuses waits for them.
-  const set = violationSet('INVALID_REPORT_SOURCE', ['INVALID_REPORT_LEVEL', 'INVALID_NATIVE_METRICS']);
+  const set = violationSet('INVALID_REPORT_SOURCE', ['INVALID_REPORT_LEVEL', 'INVALID_NATIVE_METRICS'], true);
   for (const [alias, field] of Object.entries(capabilities.scope_aliases ?? {}))
     set.rule(alias, () => {
       if (source[alias] === undefined) return;

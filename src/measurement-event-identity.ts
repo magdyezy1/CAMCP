@@ -103,7 +103,7 @@ export async function measurementEventIdentity(store: Store, call: ToolCall, act
     first = calendarDay(from),
     last = calendarDay(to);
   // r25-violations-waves-3d: every broken rule at once; the window rules wait for a mode that names them.
-  const set = violationSet('INVALID_ARGUMENT'),
+  const set = violationSet('INVALID_ARGUMENT', [], true),
     modeOk = set.rule('mode', () => {
       if (mode !== 'core_report' && mode !== 'realtime_user_scope')
         bad('Choose mode core_report (property calendar dates) or realtime_user_scope (the last 1–30 minutes).');

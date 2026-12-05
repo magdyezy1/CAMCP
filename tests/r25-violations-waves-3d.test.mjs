@@ -23,6 +23,7 @@ import {connectionDisconnect} from '../dist/src/connection-disconnect.js';
 import {syncMeasurementConnection} from '../dist/src/measurement-connection-sync.js';
 import {connectionDiagnostics} from '../dist/src/connection-diagnostics.js';
 import {authorizeExecution} from '../dist/src/preflight.js';
+import {campaignRecipes} from '../dist/src/campaign-recipes.js';
 import {nativeMediaInput, workflowMediaInput} from '../dist/src/media-routing.js';
 import {confirmations, hashPeople} from '../dist/src/personal-data.js';
 import {normalizeOverviewV4Source} from '../dist/src/overview-v4.js';
@@ -118,12 +119,10 @@ test('client playbook: every shape, UTM, template and defaults rule together; a 
       validatePlaybook({templates: Object.fromEntries(Array.from({length: 51}, (_, i) => ['t' + i, i ? [{}] : []]))}),
     ),
     'INVALID_PROFILE',
-    'templates',
   );
   alone(
     caught(() => validatePlaybook({defaults: {common: {budget: 1}}}, () => ['budget'])),
     'INVALID_PROFILE',
-    'defaults',
   );
 });
 
@@ -436,7 +435,6 @@ test('live execution: the dry-run flag, the confirmation and the idempotency key
       authorizeExecution({role: 'operator'}, {readOnly: false}, {dry_run: false, confirmed: true}, {allowWrites: true}),
     ),
     'IDEMPOTENCY_REQUIRED',
-    'idempotency_key',
   );
 });
 
@@ -529,6 +527,195 @@ test('overview v4 source: the levels, statuses and delivered_only together; the 
   assert.equal(e.details.violations[1].code, 'INVALID_REPORT_SOURCE');
 });
 
+// A refusal that breaks one rule keeps exactly its old envelope: where the old throw carried no field, the answer carries none.
+test('a lone refusal answers with exactly the details its old throw carried', async () => {
+  const exact = (e, code, details) => {
+    assertRefused(e, code, {status: 400});
+    assert.deepEqual(e.details, details);
+  };
+  const d = Object.values(catalogDestinations)[0],
+    required = d.sourceFields.required.filter(k => k !== 'currency');
+  exact(
+    caught(() =>
+      catalogMappingSettings(d, {
+        columns: Object.fromEntries(required.map(k => [k, k])),
+        fixed_currency: 'USD',
+        image_mode: 'wide',
+      }),
+    ),
+    'INVALID_CATALOG_MAPPING',
+    {},
+  );
+  exact(caught(() => validatePlaybook({naming: 7})), 'INVALID_PROFILE', {});
+  exact(
+    await caughtAsync(() =>
+      measurementEvents({}, {}, admin, {
+        gateway: 'ga4_native_action',
+        account_id: '123',
+        requirements: {event_names: ['ok'], minutes: 99},
+      }),
+    ),
+    'INVALID_ARGUMENT',
+    {},
+  );
+  exact(
+    await caughtAsync(() =>
+      measurementGoogleGoals({}, {}, {}, {}, admin, {
+        gateway: 'google_ads_native_action',
+        account_id: '123',
+        requirements: {currency: 'usd'},
+      }),
+    ),
+    'INVALID_ARGUMENT',
+    {},
+  );
+  exact(
+    await caughtAsync(() =>
+      searchOverlap({}, {}, admin, {
+        gateway: 'google_ads_native_action',
+        account_id: '123',
+        requirements: {site_url: 'sc-domain:example.com', date_from: '2026-01-01', date_to: '2026-01-02', max_rows: 0},
+      }),
+    ),
+    'INVALID_ARGUMENT',
+    {},
+  );
+  exact(caught(() => calibrateAllocation({}, [], {})), 'INVALID_ARGUMENT', {});
+  exact(
+    caught(() =>
+      auditCampaign({platform: 'google', account_id: '1', campaign_id: '1', campaign: {}, as_of: 'x'}),
+    ),
+    'INVALID_DATE_RANGE',
+    {},
+  );
+  exact(
+    caught(() => responseControls('google_ads_native_action', {raw: {}}, {max_items: 0})),
+    'INVALID_PARAMETER',
+    {},
+  );
+  exact(
+    caught(() =>
+      creativeLibrary(store, admin, {
+        action: 'save_asset_metadata',
+        confirmed: true,
+        asset_id: 'a',
+        metadata: {name: 'ok'},
+        revision: -1,
+      }),
+    ),
+    'INVALID_ARGUMENT',
+    {},
+  );
+  exact(caught(() => evidenceIndex(store, admin, {limit: 0})), 'INVALID_ARGUMENT', {});
+  exact(caught(() => creativeLibrary(store, admin, {action: 'list', limit: 0})), 'INVALID_ARGUMENT', {});
+  exact(
+    caught(() =>
+      clientBriefs(store, admin, {action: 'save_brief', brief: {name: ' ', recipe: campaignRecipes[0].id, business: {}}}),
+    ),
+    'INVALID_ARGUMENT',
+    {},
+  );
+  exact(
+    await caughtAsync(() =>
+      measurementEventIdentity({}, {}, admin, {
+        gateway: 'ga4_native_action',
+        account_id: '123',
+        requirements: {
+          mode: 'core_report',
+          event_name: 'ok',
+          test_id: 'amcp-test-12345678',
+          date_from: '2026-01-01',
+          date_to: '2026-01-02',
+          stream_id: 'x',
+        },
+      }),
+    ),
+    'INVALID_ARGUMENT',
+    {},
+  );
+  exact(
+    caught(() =>
+      assertPlatformFile({platform: 'meta', expected_sha256: 'a'}, {sha256: 'b', size: 1, mime: 'image/png', kind: 'image'}, false),
+    ),
+    'MEDIA_CHANGED',
+    {expected_sha256: 'a', actual_sha256: 'b'},
+  );
+  const uuid = '123e4567-e89b-42d3-a456-426614174000';
+  exact(
+    caught(() => connectionDisconnect(store, 'google_ads_native_action', 'nope', {action: 'x', connection_id: uuid}, admin)),
+    'INVALID_ARGUMENT',
+    {},
+  );
+  exact(
+    await caughtAsync(() =>
+      syncMeasurementConnection(store, {}, {}, 'ga4_native_action', 'nope', {connection_id: uuid}, admin, 'r'),
+    ),
+    'INVALID_ARGUMENT',
+    {},
+  );
+  exact(
+    caught(() =>
+      connectionDiagnostics(store, 'ga4_native_action', 'ga4_connection_ops', {action: 'status', bogus: 1}, admin, false),
+    ),
+    'INVALID_ARGUMENT',
+    {},
+  );
+  exact(
+    caught(() => authorizeExecution({role: 'operator'}, {readOnly: false}, {dry_run: false, confirmed: true}, {allowWrites: true})),
+    'IDEMPOTENCY_REQUIRED',
+    {},
+  );
+  exact(
+    caught(() =>
+      nativeMediaInput({
+        gateway: 'meta_native_action',
+        method: 'POST',
+        path: '/v25.0/act_1/adimages',
+        action: 'a',
+        accountId: '1',
+        query: {},
+        headers: {},
+        body: {url: 'https://a.example/x.png', foo: 1},
+      }),
+    ),
+    'UNSUPPORTED_MEDIA_PARAMETER',
+    {parameter: 'foo'},
+  );
+  exact(
+    caught(() => workflowMediaInput({target_platforms: 'meta', action: 'UPLOAD_FROM_URL'})),
+    'MEDIA_TARGET_REQUIRED',
+    {},
+  );
+  exact(
+    caught(() => confirmations({countries: [], consent_confirmed: true, platform_terms_confirmed: true}, 'add', 'Meta')),
+    'PERSONAL_DATA_CONFIRMATION_REQUIRED',
+    {},
+  );
+  exact(
+    caught(() => hashPeople({schema: ['email'], hashed: 'yes', rows: ['a@b.c']}, {keys: {email: {}}, platform: 'X', maxRows: 5}, 'add')),
+    'PERSONAL_DATA_INVALID',
+    {},
+  );
+  exact(
+    caught(() =>
+      normalizeOverviewV4Source(
+        {delivered_only: 'x'},
+        {
+          levels: [{id: 'campaign'}],
+          scope_aliases: {},
+          option_names: [],
+          defaults: {},
+          supported_statuses: ['all'],
+          delivery_metrics: [],
+          status_basis: 'none',
+        },
+      ),
+    ),
+    'INVALID_REPORT_SOURCE',
+    {},
+  );
+});
+
 test('connection status: the arguments, the flag and the connection ID together', () => {
   together(
     caught(() =>
@@ -559,6 +746,5 @@ test('connection status: the arguments, the flag and the connection ID together'
       ),
     ),
     'INVALID_ARGUMENT',
-    'arguments',
   );
 });

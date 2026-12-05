@@ -68,7 +68,7 @@ export function connectionDiagnostics(
   if (!kind) invalid('This diagnostic supports status only.');
   const allowed = kind === 'qanda' ? ['action'] : ['action', 'connection_id', 'dry_run'];
   // r25-violations-waves-3d: every broken argument rule at once; the connection ID is judged only for a status that takes one.
-  const set = violationSet('INVALID_ARGUMENT');
+  const set = violationSet('INVALID_ARGUMENT', [], true);
   set.rule('arguments', () => {
     if (Object.keys(input).some(k => !allowed.includes(k)))
       invalid('Status does not accept authorization codes, state, redirect overrides or synchronization arguments.');
