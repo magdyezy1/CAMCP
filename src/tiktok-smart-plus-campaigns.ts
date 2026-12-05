@@ -424,7 +424,9 @@ export function tiktokSmartPlusCampaignImpact(plan: CompiledRequest, state: unkn
             : 'website conversion catalog'
           : 'website conversion'
         : b.objective_type === 'APP_PROMOTION'
-          ? 'app promotion'
+          ? b.catalog_enabled === true
+            ? 'app promotion catalog'
+            : 'app promotion'
           : b.catalog_enabled === true
             ? 'lead generation catalog'
             : 'lead generation') +
@@ -548,6 +550,7 @@ export const tiktokSmartPlusCampaignFamily: ReviewedFamily = defineFamily({
       'tests/tiktok-smart-plus-search.test.mjs',
       'tests/smartplus-app-rest.test.mjs',
       'tests/smartplus-catalog.test.mjs',
+      'tests/smartplus-catalog-3b.test.mjs',
     ],
   ],
   kind: tiktokSmartPlusCampaignKind,
