@@ -7,6 +7,7 @@ import {defineFamily, familyCodeError, type OneCodeRefusal, readOf} from './fami
 import type {CompiledRequest, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 import {stable} from './security.js';
+import {violationSet} from './violation-set.js';
 
 export const appleEntityContracts = {
   adgroup: {collection: 'adgroups', model: 'AdGroup', parents: {campaignId: 'campaigns'}, paused: true},
@@ -52,12 +53,25 @@ export function appleEntityKind(p: CompiledRequest): Kind | undefined {
 export function assertAppleEntityWrite(p: CompiledRequest): void {
   const kind = appleEntityKind(p);
   if (!kind) return;
-  if (Object.keys(p.query).length) fail('Apple entity mutations do not accept URL query overrides.');
+  // r25-violations-waves-3c: every rule of the request together. The paused-creation refusal is another documented code of this contract.
+  const set = violationSet('INVALID_APPLE_REQUEST', ['PAUSED_CREATION_REQUIRED'], true);
+  set.rule('query', () => {
+    if (Object.keys(p.query).length) fail('Apple entity mutations do not accept URL query overrides.');
+  });
   if (p.method === 'DELETE') {
-    if (p.body !== undefined && (!obj(p.body) || Object.keys(p.body).length)) fail('Apple DELETE has no payload.');
-    return;
+    set.rule('body', () => {
+      if (p.body !== undefined && (!obj(p.body) || Object.keys(p.body).length)) fail('Apple DELETE has no payload.');
+    });
+    return set.done();
   }
-  if (!obj(p.body) || !Object.keys(p.body).length) fail('Provide a nonempty native Apple payload.');
+  // The body shape is a guard: every rule below reads the payload.
+  if (
+    !set.rule('body', () => {
+      if (!obj(p.body) || !Object.keys(p.body).length) fail('Provide a nonempty native Apple payload.');
+    }) ||
+    !obj(p.body)
+  )
+    return set.done();
   const body = p.body,
     contract = appleEntityContracts[kind],
     models = appleModelEvidence().models;
@@ -108,52 +122,70 @@ export function assertAppleEntityWrite(p: CompiledRequest): void {
         fail('Money currency must be a three-letter uppercase code.', {field});
     }
   };
-  visit(contract.model + (p.method === 'POST' ? 'Create' : 'Update'), body, '');
-  for (const key of ['name', 'text']) if (body[key] !== undefined && !body[key].trim()) fail(key + ' cannot be blank.');
+  const modeled = set.rule('body', () => visit(contract.model + (p.method === 'POST' ? 'Create' : 'Update'), body, ''));
+  // The blank rule reads a name or text the pinned model has judged to be a string: it runs only after the model held.
+  for (const key of ['name', 'text'])
+    if (modeled)
+      set.rule(key, () => {
+        if (body[key] !== undefined && !body[key].trim()) fail(key + ' cannot be blank.');
+      });
   for (const key of Object.keys(contract.parents))
-    if (body[key] != null && !id(body[key])) fail(key + ' must be a positive resource ID.');
+    set.rule(key, () => {
+      if (body[key] != null && !id(body[key])) fail(key + ' must be a positive resource ID.');
+    });
   // r25-active-campaigns (owner 2026-12-02): an ad group or ad may be created ENABLED, with spend_change_confirmed and allow_activation.
   // A keyword stays PAUSED: its status enum is ACTIVE, which the owner's activation rule for Apple (ENABLED) cannot see.
-  if (
-    p.method === 'POST' &&
-    contract.paused &&
-    body.status !== 'PAUSED' &&
-    !(body.status === 'ENABLED' && kind !== 'keyword')
-  )
-    throw new MirrorError(
-      'PAUSED_CREATION_REQUIRED',
-      'New Apple ad groups and ads require explicit status PAUSED, or ENABLED with spend_change_confirmed. Keywords require PAUSED.',
-    );
-  if (
-    kind === 'negative_keyword' &&
-    p.method === 'POST' &&
-    ['campaignId', 'adGroupId'].filter(k => body[k] != null).length !== 1
-  )
-    fail('A negative keyword requires exactly one campaignId or adGroupId parent.');
-  if (kind === 'shared_budget' && body.adAccountIds !== undefined) {
-    const ids = body.adAccountIds;
+  set.rule('status', () => {
     if (
-      !Array.isArray(ids) ||
-      !ids.length ||
-      ids.length > 100 ||
-      ids.some(v => !id(v)) ||
-      new Set(ids.map(String)).size !== ids.length ||
-      !ids.map(String).includes(p.accountId!)
+      p.method === 'POST' &&
+      contract.paused &&
+      body.status !== 'PAUSED' &&
+      !(body.status === 'ENABLED' && kind !== 'keyword')
     )
-      fail(
-        'Shared budgets require 1–100 distinct accounts including account_id; every account needs a write grant on this connection.',
+      throw new MirrorError(
+        'PAUSED_CREATION_REQUIRED',
+        'New Apple ad groups and ads require explicit status PAUSED, or ENABLED with spend_change_confirmed. Keywords require PAUSED.',
       );
-  }
+  });
+  if (kind === 'negative_keyword' && p.method === 'POST')
+    set.rule('campaignId', () => {
+      if (['campaignId', 'adGroupId'].filter(k => body[k] != null).length !== 1)
+        fail('A negative keyword requires exactly one campaignId or adGroupId parent.');
+    });
+  if (kind === 'shared_budget' && body.adAccountIds !== undefined)
+    set.rule('adAccountIds', () => {
+      const ids = body.adAccountIds;
+      if (
+        !Array.isArray(ids) ||
+        !ids.length ||
+        ids.length > 100 ||
+        ids.some(v => !id(v)) ||
+        new Set(ids.map(String)).size !== ids.length ||
+        !ids.map(String).includes(p.accountId!)
+      )
+        fail(
+          'Shared budgets require 1–100 distinct accounts including account_id; every account needs a write grant on this connection.',
+        );
+    });
+  let timed = true;
   for (const key of ['startTime', 'endTime'])
-    if (
-      body[key] != null &&
-      (typeof body[key] !== 'string' ||
-        !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(body[key]) ||
-        !Number.isFinite(Date.parse(body[key])))
-    )
-      fail(key + ' must be an explicit ISO timestamp with a timezone.');
-  if (body.startTime && body.endTime && Date.parse(body.startTime) >= Date.parse(body.endTime))
-    fail('endTime must follow startTime.');
+    timed =
+      set.rule(key, () => {
+        if (
+          body[key] != null &&
+          (typeof body[key] !== 'string' ||
+            !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(body[key]) ||
+            !Number.isFinite(Date.parse(body[key])))
+        )
+          fail(key + ' must be an explicit ISO timestamp with a timezone.');
+      }) && timed;
+  // The order rule reads both timestamps: it runs only when both held.
+  if (timed)
+    set.rule('endTime', () => {
+      if (body.startTime && body.endTime && Date.parse(body.startTime) >= Date.parse(body.endTime))
+        fail('endTime must follow startTime.');
+    });
+  set.done();
 }
 function read(p: CompiledRequest, path: string, account = p.accountId!, optional = false): CompiledRequest {
   return readOf(p, {

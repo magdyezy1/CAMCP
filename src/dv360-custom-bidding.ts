@@ -5,6 +5,7 @@ import type {ReviewedFamily} from './reviewed-family.js';
 import {assertDV360WriteScope} from './dv360-scope.js';
 import {accountConflict} from './account-id.js';
 import {defineFamily, fail, stateReadOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Advertiser-owned custom bidding algorithms on Display & Video 360 API v4, per the pinned Discovery document
@@ -60,10 +61,9 @@ function name(v: unknown): void {
 export function assertDV360Bidding(p: CompiledRequest): void {
   const kind = dv360BiddingKind(p);
   if (!kind) return;
-  if (Object.keys(p.headers ?? {}).length) invalid('Custom bidding writes take no header overrides.');
   const b = p.body;
-  if (!obj(b)) invalid('Provide the CustomBiddingAlgorithm body.');
-  if (b.advertiserId !== p.accountId || !id(b.advertiserId))
+  // The account scope runs first and is never collected (r25-violations-waves-3c).
+  if (obj(b) && (b.advertiserId !== p.accountId || !id(b.advertiserId)))
     fail(
       'ACCOUNT_SCOPE_MISMATCH',
       'advertiserId in the body must be the selected advertiser; partner-owned algorithms are outside this contract.',
@@ -72,42 +72,69 @@ export function assertDV360Bidding(p: CompiledRequest): void {
       accountConflict(b.advertiserId),
       403,
     );
-  if (kind === 'create') {
-    if (Object.keys(p.query).length) invalid('Creation takes no query parameters.');
-    const extra = Object.keys(b).filter(
-      k => !['advertiserId', 'displayName', 'customBiddingAlgorithmType', 'entityStatus'].includes(k),
-    );
-    if (extra.length)
-      invalid(
-        (extra.some(k => ['partnerId', 'sharedAdvertiserIds', 'thirdPartyOptimizationPartner'].includes(k))
-          ? 'Partner ownership, sharing and third-party partners are outside this contract. '
-          : '') +
-          'Unqualified fields: ' +
-          extra.join(', ') +
-          '.',
-      );
-    name(b.displayName);
-    if (!types.includes(b.customBiddingAlgorithmType))
-      invalid('customBiddingAlgorithmType is SCRIPT_BASED or RULE_BASED.');
+  const set = violationSet('INVALID_DV360_CUSTOM_BIDDING', [], true);
+  set.rule('headers', () => {
+    if (Object.keys(p.headers ?? {}).length) invalid('Custom bidding writes take no header overrides.');
+  });
+  if (!obj(b)) {
+    set.rule('body', () => invalid('Provide the CustomBiddingAlgorithm body.'));
+    return set.done();
+  }
+  const status = () => {
     if (b.entityStatus !== undefined && !statuses.includes(b.entityStatus))
       invalid('entityStatus is ENTITY_STATUS_ACTIVE or ENTITY_STATUS_ARCHIVED.');
-    return;
+  };
+  if (kind === 'create') {
+    set.rule('query', () => {
+      if (Object.keys(p.query).length) invalid('Creation takes no query parameters.');
+    });
+    set.rule('body', () => {
+      const extra = Object.keys(b).filter(
+        k => !['advertiserId', 'displayName', 'customBiddingAlgorithmType', 'entityStatus'].includes(k),
+      );
+      if (extra.length)
+        invalid(
+          (extra.some(k => ['partnerId', 'sharedAdvertiserIds', 'thirdPartyOptimizationPartner'].includes(k))
+            ? 'Partner ownership, sharing and third-party partners are outside this contract. '
+            : '') +
+            'Unqualified fields: ' +
+            extra.join(', ') +
+            '.',
+        );
+    });
+    set.rule('displayName', () => name(b.displayName));
+    set.rule('customBiddingAlgorithmType', () => {
+      if (!types.includes(b.customBiddingAlgorithmType))
+        invalid('customBiddingAlgorithmType is SCRIPT_BASED or RULE_BASED.');
+    });
+    set.rule('entityStatus', status);
+    return set.done();
   }
-  if (Object.keys(p.query).some(k => k !== 'updateMask') || typeof p.query.updateMask !== 'string')
-    invalid('A patch takes only updateMask in the query; the advertiser rides in the body.');
+  // The mask is read from the query: it is judged only when the query held.
+  const queried = set.rule('query', () => {
+    if (Object.keys(p.query).some(k => k !== 'updateMask') || typeof p.query.updateMask !== 'string')
+      invalid('A patch takes only updateMask in the query; the advertiser rides in the body.');
+  });
   const mask = String(p.query.updateMask).split(',');
-  if (
-    !mask.length ||
-    mask.some(f => !['displayName', 'entityStatus'].includes(f)) ||
-    new Set(mask).size !== mask.length
-  )
-    invalid('updateMask lists displayName, entityStatus or both; the type and owner are immutable.');
-  const fields = Object.keys(b).filter(k => k !== 'advertiserId');
-  if (fields.some(k => !mask.includes(k)) || mask.some(k => !Object.hasOwn(b, k)))
-    invalid('The body carries advertiserId and exactly the fields named in updateMask.');
-  if (b.displayName !== undefined) name(b.displayName);
-  if (b.entityStatus !== undefined && !statuses.includes(b.entityStatus))
-    invalid('entityStatus is ENTITY_STATUS_ACTIVE or ENTITY_STATUS_ARCHIVED.');
+  const masked =
+    queried &&
+    set.rule('updateMask', () => {
+      if (
+        !mask.length ||
+        mask.some(f => !['displayName', 'entityStatus'].includes(f)) ||
+        new Set(mask).size !== mask.length
+      )
+        invalid('updateMask lists displayName, entityStatus or both; the type and owner are immutable.');
+    });
+  if (masked)
+    set.rule('body', () => {
+      const fields = Object.keys(b).filter(k => k !== 'advertiserId');
+      if (fields.some(k => !mask.includes(k)) || mask.some(k => !Object.hasOwn(b, k)))
+        invalid('The body carries advertiserId and exactly the fields named in updateMask.');
+    });
+  if (b.displayName !== undefined) set.rule('displayName', () => name(b.displayName));
+  set.rule('entityStatus', status);
+  set.done();
 }
 /** Writes and algorithm reads name the selected advertiser; partner access is never used. */
 export function authorizeDV360Bidding(p: CompiledRequest, c: Connection, account: string): boolean {
