@@ -4,6 +4,7 @@ import {mediaLinkUrl} from './media-link.js';
 import {createHash} from 'node:crypto';
 import type {ContractProfile} from './contract-profile.js';
 import {stable} from './security.js';
+import {violationSet} from './violation-set.js';
 import type {CompiledRequest, JsonObject} from './types.js';
 
 export const mediaPlatforms = ['meta', 'tiktok', 'snapchat', 'google_ads', 'linkedin', 'x_ads', 'dv360'];
@@ -134,21 +135,33 @@ export function nativeMediaInput(plan: CompiledRequest, connectionId?: string): 
   if (route.platform === 'google_ads' && route.media_type === 'image' && !sourceKeys.some(k => body[k] !== undefined))
     return;
   const sources = sourceKeys.filter(k => body[k] !== undefined).map(k => body[k]);
-  if (!sources.length)
-    throw new MirrorError(
-      'MEDIA_SOURCE_REQUIRED',
-      'Put the file’s link in payload.url: a public HTTPS link or a Google Drive share link (a file uploaded on the AMCP website goes through amcp_media with its source_id). AMCP fetches and transfers it on the server; do not download it in the MCP client.',
-      {
-        example: {
-          action: plan.action,
-          account_id: plan.accountId,
-          payload: {url: 'https://drive.google.com/file/d/FILE_ID/view'},
+  // r25-violations-waves-3d: every broken rule at once, each with its own code; only the alias rule reads the sources.
+  const set = violationSet('MEDIA_SOURCE_REQUIRED', [
+    'CONFLICTING_PARAMETER',
+    'UNSUPPORTED_MEDIA_PARAMETER',
+    'INVALID_ARGUMENT',
+    'MEDIA_TYPE_MISMATCH',
+  ]);
+  const hasSource = set.rule('url', () => {
+    if (!sources.length)
+      throw new MirrorError(
+        'MEDIA_SOURCE_REQUIRED',
+        'Put the file’s link in payload.url: a public HTTPS link or a Google Drive share link (a file uploaded on the AMCP website goes through amcp_media with its source_id). AMCP fetches and transfers it on the server; do not download it in the MCP client.',
+        {
+          example: {
+            action: plan.action,
+            account_id: plan.accountId,
+            payload: {url: 'https://drive.google.com/file/d/FILE_ID/view'},
+          },
+          review_tool: 'amcp_write',
         },
-        review_tool: 'amcp_write',
-      },
-    );
-  if (sources.some(v => typeof v !== 'string' || v !== sources[0]))
-    throw new MirrorError('CONFLICTING_PARAMETER', 'Media source URL aliases must identify the same file.');
+      );
+  });
+  if (hasSource)
+    set.rule('url', () => {
+      if (sources.some(v => typeof v !== 'string' || v !== sources[0]))
+        throw new MirrorError('CONFLICTING_PARAMETER', 'Media source URL aliases must identify the same file.');
+    });
   const adAsset = route.dv360_target === 'ad_asset',
     allowed = new Set([
       ...sourceKeys,
@@ -167,43 +180,59 @@ export function nativeMediaInput(plan: CompiledRequest, connectionId?: string): 
       ...(adAsset ? ['adAssetType', 'syntheticContentAttestationStatus'] : []),
     ]);
   for (const k of Object.keys(body))
-    if (!allowed.has(k))
+    set.rule(k, () => {
+      if (!allowed.has(k))
+        throw new MirrorError(
+          'UNSUPPORTED_MEDIA_PARAMETER',
+          'This server-side import does not consume this native field. Remove it or use its dedicated native contract.',
+          {parameter: k},
+        );
+    });
+  set.rule('adAssetType', () => {
+    if (adAsset && body.adAssetType !== undefined && body.adAssetType !== 'AD_ASSET_TYPE_IMAGE')
+      throw new MirrorError(
+        'INVALID_ARGUMENT',
+        'DV360 uploads only AD_ASSET_TYPE_IMAGE ad assets; YouTube video ad assets are created by video ID with DV360_ADVERTISERS_AD_ASSETS_CREATE.',
+      );
+  });
+  set.rule('syntheticContentAttestationStatus', () => {
+    if (
+      adAsset &&
+      body.syntheticContentAttestationStatus !== undefined &&
+      !['NOT_SYNTHETIC', 'IS_SYNTHETIC'].includes(body.syntheticContentAttestationStatus)
+    )
+      throw new MirrorError(
+        'INVALID_ARGUMENT',
+        'syntheticContentAttestationStatus is NOT_SYNTHETIC or IS_SYNTHETIC; omit it when there is no attestation.',
+      );
+  });
+  set.rule('query', () => {
+    if (
+      Object.keys(plan.query).some(k => !(['linkedin', 'snapchat'].includes(route.platform) && k === 'action')) ||
+      plan.headers['X-HTTP-Method-Override'] ||
+      (plan.headers['X-RestLi-Method'] &&
+        !['ACTION', 'CREATE'].includes(plan.headers['X-RestLi-Method'].toUpperCase()))
+    )
       throw new MirrorError(
         'UNSUPPORTED_MEDIA_PARAMETER',
-        'This server-side import does not consume this native field. Remove it or use its dedicated native contract.',
-        {parameter: k},
+        'Media imports cannot contain query mutations or method overrides.',
       );
-  if (adAsset && body.adAssetType !== undefined && body.adAssetType !== 'AD_ASSET_TYPE_IMAGE')
-    throw new MirrorError(
-      'INVALID_ARGUMENT',
-      'DV360 uploads only AD_ASSET_TYPE_IMAGE ad assets; YouTube video ad assets are created by video ID with DV360_ADVERTISERS_AD_ASSETS_CREATE.',
-    );
-  if (
-    adAsset &&
-    body.syntheticContentAttestationStatus !== undefined &&
-    !['NOT_SYNTHETIC', 'IS_SYNTHETIC'].includes(body.syntheticContentAttestationStatus)
-  )
-    throw new MirrorError(
-      'INVALID_ARGUMENT',
-      'syntheticContentAttestationStatus is NOT_SYNTHETIC or IS_SYNTHETIC; omit it when there is no attestation.',
-    );
-  if (
-    Object.keys(plan.query).some(k => !(['linkedin', 'snapchat'].includes(route.platform) && k === 'action')) ||
-    plan.headers['X-HTTP-Method-Override'] ||
-    (plan.headers['X-RestLi-Method'] && !['ACTION', 'CREATE'].includes(plan.headers['X-RestLi-Method'].toUpperCase()))
-  )
-    throw new MirrorError(
-      'UNSUPPORTED_MEDIA_PARAMETER',
-      'Media imports cannot contain query mutations or method overrides.',
-    );
-  if (body.upload_type !== undefined && !['UPLOAD_BY_URL', 'UPLOAD_BY_FILE'].includes(body.upload_type))
-    throw new MirrorError('INVALID_ARGUMENT', 'Unsupported media upload type.');
+  });
+  set.rule('upload_type', () => {
+    if (body.upload_type !== undefined && !['UPLOAD_BY_URL', 'UPLOAD_BY_FILE'].includes(body.upload_type))
+      throw new MirrorError('INVALID_ARGUMENT', 'Unsupported media upload type.');
+  });
   const names = ['name', 'title', 'file_name', 'filename'].filter(k => body[k] !== undefined).map(k => body[k]);
-  if (names.some(n => typeof n !== 'string' || n !== names[0]))
-    throw new MirrorError('CONFLICTING_PARAMETER', 'Media name aliases must agree.');
+  set.rule('name', () => {
+    if (names.some(n => typeof n !== 'string' || n !== names[0]))
+      throw new MirrorError('CONFLICTING_PARAMETER', 'Media name aliases must agree.');
+  });
   const declared = body.media_type ?? (typeof body.type === 'string' ? body.type.toLowerCase() : undefined);
-  if (route.media_type && declared && route.media_type !== declared)
-    throw new MirrorError('MEDIA_TYPE_MISMATCH', 'The requested media type conflicts with the native upload route.');
+  set.rule('media_type', () => {
+    if (route.media_type && declared && route.media_type !== declared)
+      throw new MirrorError('MEDIA_TYPE_MISMATCH', 'The requested media type conflicts with the native upload route.');
+  });
+  set.done();
   return {
     action: 'prepare',
     platform: route.platform,
@@ -221,22 +250,42 @@ export function nativeMediaInput(plan: CompiledRequest, connectionId?: string): 
 }
 export function workflowMediaInput(args: JsonObject, connectionId?: string): JsonObject {
   const targets = args.target_platforms;
-  if (targets !== undefined && (!Array.isArray(targets) || targets.length !== 1))
-    throw new MirrorError(
-      'MEDIA_TARGET_REQUIRED',
-      'Prepare one account per review. Repeat the same Drive link for each desired platform; no client download is needed.',
-    );
-  const target = targets?.[0];
-  if (
-    target &&
-    ((args.platform !== undefined && mediaPlatform(args.platform) !== mediaPlatform(target.platform)) ||
-      (args.account_id !== undefined && args.account_id !== target.account_id))
-  )
-    throw new MirrorError('CONFLICTING_PARAMETER', 'Media target aliases must agree.');
-  const platform = mediaPlatform(target?.platform ?? args.platform),
-    account = args.account_id ?? target?.account_id;
-  if (typeof account !== 'string' || !account)
-    throw new MirrorError('ACCOUNT_REQUIRED', 'Select an advertising account for the upload.');
+  // r25-violations-waves-3d: every broken rule at once, each with its own code; the rules that read the target wait for it.
+  const set = violationSet('MEDIA_TARGET_REQUIRED', [
+      'CONFLICTING_PARAMETER',
+      'MEDIA_PLATFORM_UNSUPPORTED',
+      'ACCOUNT_REQUIRED',
+      'UNSUPPORTED_MEDIA_PARAMETER',
+      'MEDIA_ACTION_UNSUPPORTED',
+    ]),
+    targetsOk = set.rule('target_platforms', () => {
+      if (targets !== undefined && (!Array.isArray(targets) || targets.length !== 1))
+        throw new MirrorError(
+          'MEDIA_TARGET_REQUIRED',
+          'Prepare one account per review. Repeat the same Drive link for each desired platform; no client download is needed.',
+        );
+    }),
+    target = targetsOk ? targets?.[0] : undefined;
+  let platform = '',
+    account: any;
+  if (targetsOk) {
+    set.rule('target_platforms', () => {
+      if (
+        target &&
+        ((args.platform !== undefined && mediaPlatform(args.platform) !== mediaPlatform(target.platform)) ||
+          (args.account_id !== undefined && args.account_id !== target.account_id))
+      )
+        throw new MirrorError('CONFLICTING_PARAMETER', 'Media target aliases must agree.');
+    });
+    set.rule('platform', () => {
+      platform = mediaPlatform(target?.platform ?? args.platform);
+    });
+    set.rule('account_id', () => {
+      account = args.account_id ?? target?.account_id;
+      if (typeof account !== 'string' || !account)
+        throw new MirrorError('ACCOUNT_REQUIRED', 'Select an advertising account for the upload.');
+    });
+  }
   const supported = new Set([
     'action',
     'platform',
@@ -257,15 +306,20 @@ export function workflowMediaInput(args: JsonObject, connectionId?: string): Jso
     'timeout_ms',
   ]);
   for (const k of Object.keys(args))
-    if (!supported.has(k))
-      throw new MirrorError('UNSUPPORTED_MEDIA_PARAMETER', 'This URL import does not consume this parameter.', {
-        parameter: k,
-      });
-  if (!['UPLOAD_FROM_URL', 'UPLOAD_FROM_URL_VIA_SESSION', 'QUEUE_GOOGLE_DRIVE_IMPORT'].includes(args.action))
-    throw new MirrorError(
-      'MEDIA_ACTION_UNSUPPORTED',
-      'Use UPLOAD_FROM_URL with a public link or a Google Drive link, then execute the returned review with amcp_write. The MCP client does not need a local file or signed upload URL.',
-    );
+    set.rule(k, () => {
+      if (!supported.has(k))
+        throw new MirrorError('UNSUPPORTED_MEDIA_PARAMETER', 'This URL import does not consume this parameter.', {
+          parameter: k,
+        });
+    });
+  set.rule('action', () => {
+    if (!['UPLOAD_FROM_URL', 'UPLOAD_FROM_URL_VIA_SESSION', 'QUEUE_GOOGLE_DRIVE_IMPORT'].includes(args.action))
+      throw new MirrorError(
+        'MEDIA_ACTION_UNSUPPORTED',
+        'Use UPLOAD_FROM_URL with a public link or a Google Drive link, then execute the returned review with amcp_write. The MCP client does not need a local file or signed upload URL.',
+      );
+  });
+  set.done();
   let url = args.url;
   if (args.google_drive_file_id !== undefined) {
     if (typeof args.google_drive_file_id !== 'string' || !/^[A-Za-z0-9_-]{10,200}$/.test(args.google_drive_file_id))

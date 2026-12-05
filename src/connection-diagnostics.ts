@@ -73,9 +73,11 @@ export function connectionDiagnostics(
     if (Object.keys(input).some(k => !allowed.includes(k)))
       invalid('Status does not accept authorization codes, state, redirect overrides or synchronization arguments.');
   });
-  set.rule('dry_run', () => {
-    if (input.dry_run !== undefined && typeof input.dry_run !== 'boolean') invalid('dry_run must be a boolean.');
-  });
+  // The Q&A status takes no dry_run or connection_id, so its unknown-argument rule is the whole answer.
+  if (kind !== 'qanda')
+    set.rule('dry_run', () => {
+      if (input.dry_run !== undefined && typeof input.dry_run !== 'boolean') invalid('dry_run must be a boolean.');
+    });
   if (kind !== 'qanda')
     set.rule('connection_id', () => {
       if (

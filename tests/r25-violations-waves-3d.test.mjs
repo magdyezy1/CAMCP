@@ -23,6 +23,9 @@ import {connectionDisconnect} from '../dist/src/connection-disconnect.js';
 import {syncMeasurementConnection} from '../dist/src/measurement-connection-sync.js';
 import {connectionDiagnostics} from '../dist/src/connection-diagnostics.js';
 import {authorizeExecution} from '../dist/src/preflight.js';
+import {nativeMediaInput, workflowMediaInput} from '../dist/src/media-routing.js';
+import {confirmations, hashPeople} from '../dist/src/personal-data.js';
+import {normalizeOverviewV4Source} from '../dist/src/overview-v4.js';
 
 // r25-violations-waves-3d: AMCP's own tools (recipe, campaign, measurement, allocation, media, overview and the rest). Each site answers every
 // broken independent rule at once, each entry naming its field, and keeps the old first refusal as the envelope; a rule that reads what
@@ -67,7 +70,7 @@ const admin = {role: 'admin', tenantId: 't1', userId: 'u1'};
 test('catalog mapping: every column, currency and image rule together; the column rules need the columns shape', () => {
   const d = Object.values(catalogDestinations)[0],
     first = catalogSourceFields(d)[0];
-  together(
+  const mapped = together(
     caught(() =>
       catalogMappingSettings(d, {columns: {[first]: ' padded ', nope: 'x'}, fixed_currency: 'usd', image_mode: 'wide'}),
     ),
@@ -76,6 +79,8 @@ test('catalog mapping: every column, currency and image rule together; the colum
     undefined,
     'columns',
   );
+  // Three rules share the field `columns`: the envelope is the unknown-field rule, as before.
+  assert.match(mapped.message, /does not take these product fields/);
   together(
     caught(() => catalogMappingSettings(d, {columns: 'x', image_mode: 'wide'})),
     'INVALID_CATALOG_MAPPING',
@@ -106,6 +111,14 @@ test('client playbook: every shape, UTM, template and defaults rule together; a 
     'INVALID_PROFILE',
     ['utm', 'templates', 'defaults'],
     3,
+  );
+  // Past the template count limit the checks stop: no template is walked.
+  alone(
+    caught(() =>
+      validatePlaybook({templates: Object.fromEntries(Array.from({length: 51}, (_, i) => ['t' + i, i ? [{}] : []]))}),
+    ),
+    'INVALID_PROFILE',
+    'templates',
   );
   alone(
     caught(() => validatePlaybook({defaults: {common: {budget: 1}}}, () => ['budget'])),
@@ -263,14 +276,14 @@ test('campaign audit: the observation date and the check names together, with th
 
 test('response controls: the field list, its paths, the item limit and the flag together', () => {
   together(
-    caught(() => responseControls('google_ads_native_action', 'x', {result_fields: 'x', max_items: 0, compact: 'y'})),
+    caught(() => responseControls('google_ads_native_action', {raw: {}}, {result_fields: 'x', max_items: 0, compact: 'y'})),
     'INVALID_PARAMETER',
     ['result_fields', 'max_items', 'compact'],
     3,
     'result_fields',
   );
   together(
-    caught(() => responseControls('google_ads_native_action', 'x', {result_fields: [''], max_items: 0})),
+    caught(() => responseControls('google_ads_native_action', {raw: {}}, {result_fields: [''], max_items: 0})),
     'INVALID_PARAMETER',
     ['result_fields', 'max_items'],
     2,
@@ -305,10 +318,18 @@ test('creative library: the metadata and revision together; the list filters tog
 
 test('dashboard: the view, offset, filters and sections together; full takes no filters', () => {
   together(
-    caught(() => dashboard(store, admin, false, {view: 'x', offset: 1, gateway: '', sections: ['nope'], limit: 5})),
+    caught(() => dashboard(store, admin, false, {offset: 1, gateway: '', sections: ['nope'], limit: 5})),
     'INVALID_ARGUMENT',
-    ['view', 'offset', 'gateway', 'sections'],
-    4,
+    ['offset', 'gateway', 'sections'],
+    3,
+    'offset',
+  );
+  // A refused view leaves the filters and paging of any view unjudged.
+  together(
+    caught(() => dashboard(store, admin, false, {view: 'Full', offset: 1, sections: ['accounts', 'campaigns'], limit: 5})),
+    'INVALID_ARGUMENT',
+    ['view', 'offset'],
+    2,
     'view',
   );
   together(
@@ -332,10 +353,17 @@ test('evidence index: the page, offset, search, account scope and preset togethe
 
 test('capabilities: the view, offset and page together; the graph takes no paging', () => {
   together(
-    caught(() => capabilities(store, {}, admin, false, {view: 'x', offset: 1, limit: 0})),
+    caught(() => capabilities(store, {}, admin, false, {offset: 1, limit: 0})),
     'INVALID_ARGUMENT',
-    ['view', 'offset', 'limit'],
-    3,
+    ['offset', 'limit'],
+    2,
+    'offset',
+  );
+  together(
+    caught(() => capabilities(store, {}, admin, false, {view: 'Graph', offset: 1, limit: 30})),
+    'INVALID_ARGUMENT',
+    ['view', 'offset'],
+    2,
     'view',
   );
   together(
@@ -412,6 +440,95 @@ test('live execution: the dry-run flag, the confirmation and the idempotency key
   );
 });
 
+test('native media import: the missing link, an unsupported field and the upload type together, each with its own code', () => {
+  const plan = {
+    gateway: 'meta_native_action',
+    method: 'POST',
+    path: '/v25.0/act_1/adimages',
+    action: 'a',
+    accountId: '1',
+    query: {},
+    headers: {},
+    body: {foo: 1, upload_type: 'X'},
+  };
+  const e = together(
+    caught(() => nativeMediaInput(plan)),
+    'MEDIA_SOURCE_REQUIRED',
+    ['url', 'foo', 'upload_type'],
+    3,
+    'url',
+  );
+  assert.deepEqual(
+    e.details.violations.map(v => v.code),
+    ['MEDIA_SOURCE_REQUIRED', 'UNSUPPORTED_MEDIA_PARAMETER', 'INVALID_ARGUMENT'],
+  );
+});
+
+test('workflow media import: the target, an unsupported parameter and the action together; the target rules wait for a target', () => {
+  const e = together(
+    caught(() => workflowMediaInput({target_platforms: 'meta', foo: 1, action: 'NOPE'})),
+    'MEDIA_TARGET_REQUIRED',
+    ['target_platforms', 'foo', 'action'],
+    3,
+    'target_platforms',
+  );
+  assert.deepEqual(
+    e.details.violations.map(v => v.code),
+    ['MEDIA_TARGET_REQUIRED', 'UNSUPPORTED_MEDIA_PARAMETER', 'MEDIA_ACTION_UNSUPPORTED'],
+  );
+});
+
+test('personal data confirmations: the countries, consent and platform terms together (the owner’s three-refusal case)', () => {
+  const e = together(
+    caught(() => confirmations({countries: [], consent_confirmed: false, platform_terms_confirmed: false}, 'add', 'Meta')),
+    'PERSONAL_DATA_CONFIRMATION_REQUIRED',
+    ['countries', 'consent_confirmed', 'platform_terms_confirmed'],
+    3,
+    'countries',
+  );
+  assert.ok(e.details.violations.every(v => !v.code || v.code === 'PERSONAL_DATA_CONFIRMATION_REQUIRED'));
+  // The law rule reads the countries: with none valid it is not judged.
+  together(
+    caught(() => confirmations({countries: [], law: 'x', consent_confirmed: true, platform_terms_confirmed: false}, 'add', 'Meta')),
+    'PERSONAL_DATA_CONFIRMATION_REQUIRED',
+    ['countries', 'platform_terms_confirmed'],
+    2,
+    'countries',
+  );
+});
+
+test('people hashing: the schema, the hashed flag and the rows together', () => {
+  together(
+    caught(() =>
+      hashPeople({schema: ['nope'], hashed: 'yes', rows: []}, {keys: {email: {}}, platform: 'X', maxRows: 5}, 'add'),
+    ),
+    'PERSONAL_DATA_INVALID',
+    ['schema', 'hashed', 'rows'],
+    3,
+    'schema',
+  );
+});
+
+test('overview v4 source: the levels, statuses and delivered_only together; the status support rule waits for the statuses', () => {
+  const capabilities = {
+    levels: [{id: 'campaign'}],
+    scope_aliases: {},
+    option_names: [],
+    defaults: {},
+    supported_statuses: ['all'],
+    delivery_metrics: [],
+    status_basis: 'none',
+  };
+  const e = together(
+    caught(() => normalizeOverviewV4Source({levels: ['zzz'], statuses: ['nope'], delivered_only: 'x'}, capabilities)),
+    'INVALID_REPORT_LEVEL',
+    ['levels', 'statuses', 'delivered_only'],
+    3,
+    'levels',
+  );
+  assert.equal(e.details.violations[1].code, 'INVALID_REPORT_SOURCE');
+});
+
 test('connection status: the arguments, the flag and the connection ID together', () => {
   together(
     caught(() =>
@@ -427,6 +544,21 @@ test('connection status: the arguments, the flag and the connection ID together'
     'INVALID_ARGUMENT',
     ['arguments', 'dry_run', 'connection_id'],
     3,
+    'arguments',
+  );
+  // The Q&A status takes no dry_run: its unknown-argument rule is the whole answer.
+  alone(
+    caught(() =>
+      connectionDiagnostics(
+        store,
+        'google_business_native_action',
+        'gmb_qanda_ops',
+        {action: 'status', dry_run: 'yes'},
+        admin,
+        false,
+      ),
+    ),
+    'INVALID_ARGUMENT',
     'arguments',
   );
 });

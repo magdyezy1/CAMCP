@@ -121,7 +121,7 @@ export function dashboard(store: Store, actor: Actor, allowWrites: boolean, inpu
   const view = input.view ?? 'summary';
   // r25-violations-waves-3d: every broken rule at once, each naming its field; the paging rules read sections that passed.
   const set = violationSet('INVALID_ARGUMENT');
-  set.rule('view', () => {
+  const viewOk = set.rule('view', () => {
     if (view !== 'summary' && view !== 'full')
       bad('dashboard view is "summary" (the default) or "full".', 'INVALID_ARGUMENT', {field: 'view'});
   });
@@ -131,6 +131,8 @@ export function dashboard(store: Store, actor: Actor, allowWrites: boolean, inpu
         field: 'offset',
       });
   });
+  // The filter and paging rules belong to a view: a refused view leaves them unjudged.
+  if (!viewOk) set.done();
   if (view === 'full') {
     for (const key of ['sections', 'gateway', 'connection_id', 'account_id', 'limit', 'cursor'])
       set.rule(key, () => {

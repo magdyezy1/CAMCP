@@ -287,7 +287,7 @@ export function capabilities(
   const view = input.view ?? (graphByDefault ? 'graph' : 'summary');
   // r25-violations-waves-3d: every broken rule at once, each naming its field.
   const set = violationSet('INVALID_ARGUMENT');
-  set.rule('view', () => {
+  const viewOk = set.rule('view', () => {
     if (view !== 'summary' && view !== 'graph')
       bad('view is "summary" (the default) or "graph".', 'INVALID_ARGUMENT', {field: 'view'});
   });
@@ -297,6 +297,8 @@ export function capabilities(
         field: 'offset',
       });
   });
+  // The paging rules belong to a view: a refused view leaves them unjudged.
+  if (!viewOk) set.done();
   if (view === 'graph') {
     for (const key of ['limit', 'cursor'])
       set.rule(key, () => {

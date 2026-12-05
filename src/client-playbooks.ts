@@ -113,10 +113,14 @@ export function validatePlaybook(p: JsonObject, declarations?: (recipeId?: strin
           bad('Use supported UTM names and string templates up to 2,048 characters.', 'INVALID_PROFILE');
       });
   if (shaped.templates) {
-    set.rule('templates', () => {
-      if (Object.keys(p.templates ?? {}).length > 50)
-        bad('Keep at most 50 named campaign templates.', 'INVALID_PROFILE');
-    });
+    // The count is a size limit: past it the checks stop.
+    if (
+      !set.rule('templates', () => {
+        if (Object.keys(p.templates ?? {}).length > 50)
+          bad('Keep at most 50 named campaign templates.', 'INVALID_PROFILE');
+      })
+    )
+      set.done();
     for (const [name, steps] of Object.entries(p.templates ?? {}))
       set.rule('templates.' + name, () => {
         if (!Array.isArray(steps) || !steps.length || steps.length > 50 || steps.some(s => !obj(s)))
