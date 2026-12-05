@@ -672,7 +672,8 @@ export function clientBriefs(store: Store, actor: Actor, input: JsonObject): Jso
   const set = violationSet('INVALID_ARGUMENT', ['RECIPE_NOT_FOUND', 'RECIPE_INPUT_REQUIRED'], true),
     recipe = campaignRecipes.find(r => r.id === b.recipe);
   set.rule('name', () => {
-    if (typeof b.name !== 'string' || !b.name.trim() || b.name.length > 100) bad('Brief name must be 1–100 characters.');
+    if (typeof b.name !== 'string' || !b.name.trim() || b.name.length > 100)
+      bad('Brief name must be 1–100 characters.');
   });
   set.rule('recipe', () => {
     if (!recipe) throw new MirrorError('RECIPE_NOT_FOUND', 'Choose an available campaign recipe.');

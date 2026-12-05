@@ -30,7 +30,9 @@ export async function measurementEvents(store: Store, call: ToolCall, actor: Act
       names.some(v => typeof v !== 'string' || !/^\p{L}[\p{L}\p{N}_]{0,39}$/u.test(v)) ||
       new Set(names).size !== names.length
     )
-      bad('Choose 1–20 distinct exact GA4 event names, up to 40 letters, digits or underscores, starting with a letter.');
+      bad(
+        'Choose 1–20 distinct exact GA4 event names, up to 40 letters, digits or underscores, starting with a letter.',
+      );
   });
   set.rule('minutes', () => {
     if (!Number.isInteger(minutes) || minutes < 1 || minutes > 30) bad('Choose a recent window of 1–30 minutes.');

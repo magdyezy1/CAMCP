@@ -29,10 +29,7 @@ export function evidenceIndex(store: Store, actor: Actor, input: JsonObject) {
     set.rule(key, () => {
       if (
         input[key] !== undefined &&
-        (typeof input[key] !== 'string' ||
-          !input[key] ||
-          input[key].length > 200 ||
-          /[\x00-\x1f\x7f]/.test(input[key]))
+        (typeof input[key] !== 'string' || !input[key] || input[key].length > 200 || /[\x00-\x1f\x7f]/.test(input[key]))
       )
         bad('Use an exact ' + key + '.');
     });

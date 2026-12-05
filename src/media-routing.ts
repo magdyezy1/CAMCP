@@ -136,12 +136,11 @@ export function nativeMediaInput(plan: CompiledRequest, connectionId?: string): 
     return;
   const sources = sourceKeys.filter(k => body[k] !== undefined).map(k => body[k]);
   // r25-violations-waves-3d: every broken rule at once, each with its own code; only the alias rule reads the sources.
-  const set = violationSet('MEDIA_SOURCE_REQUIRED', [
-    'CONFLICTING_PARAMETER',
-    'UNSUPPORTED_MEDIA_PARAMETER',
-    'INVALID_ARGUMENT',
-    'MEDIA_TYPE_MISMATCH',
-  ], true);
+  const set = violationSet(
+    'MEDIA_SOURCE_REQUIRED',
+    ['CONFLICTING_PARAMETER', 'UNSUPPORTED_MEDIA_PARAMETER', 'INVALID_ARGUMENT', 'MEDIA_TYPE_MISMATCH'],
+    true,
+  );
   const hasSource = set.rule('url', () => {
     if (!sources.length)
       throw new MirrorError(
@@ -210,8 +209,7 @@ export function nativeMediaInput(plan: CompiledRequest, connectionId?: string): 
     if (
       Object.keys(plan.query).some(k => !(['linkedin', 'snapchat'].includes(route.platform) && k === 'action')) ||
       plan.headers['X-HTTP-Method-Override'] ||
-      (plan.headers['X-RestLi-Method'] &&
-        !['ACTION', 'CREATE'].includes(plan.headers['X-RestLi-Method'].toUpperCase()))
+      (plan.headers['X-RestLi-Method'] && !['ACTION', 'CREATE'].includes(plan.headers['X-RestLi-Method'].toUpperCase()))
     )
       throw new MirrorError(
         'UNSUPPORTED_MEDIA_PARAMETER',
@@ -251,13 +249,17 @@ export function nativeMediaInput(plan: CompiledRequest, connectionId?: string): 
 export function workflowMediaInput(args: JsonObject, connectionId?: string): JsonObject {
   const targets = args.target_platforms;
   // r25-violations-waves-3d: every broken rule at once, each with its own code; the rules that read the target wait for it.
-  const set = violationSet('MEDIA_TARGET_REQUIRED', [
-      'CONFLICTING_PARAMETER',
-      'MEDIA_PLATFORM_UNSUPPORTED',
-      'ACCOUNT_REQUIRED',
-      'UNSUPPORTED_MEDIA_PARAMETER',
-      'MEDIA_ACTION_UNSUPPORTED',
-    ], true),
+  const set = violationSet(
+      'MEDIA_TARGET_REQUIRED',
+      [
+        'CONFLICTING_PARAMETER',
+        'MEDIA_PLATFORM_UNSUPPORTED',
+        'ACCOUNT_REQUIRED',
+        'UNSUPPORTED_MEDIA_PARAMETER',
+        'MEDIA_ACTION_UNSUPPORTED',
+      ],
+      true,
+    ),
     targetsOk = set.rule('target_platforms', () => {
       if (targets !== undefined && (!Array.isArray(targets) || targets.length !== 1))
         throw new MirrorError(

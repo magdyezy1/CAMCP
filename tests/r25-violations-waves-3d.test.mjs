@@ -275,7 +275,9 @@ test('campaign audit: the observation date and the check names together, with th
 
 test('response controls: the field list, its paths, the item limit and the flag together', () => {
   together(
-    caught(() => responseControls('google_ads_native_action', {raw: {}}, {result_fields: 'x', max_items: 0, compact: 'y'})),
+    caught(() =>
+      responseControls('google_ads_native_action', {raw: {}}, {result_fields: 'x', max_items: 0, compact: 'y'}),
+    ),
     'INVALID_PARAMETER',
     ['result_fields', 'max_items', 'compact'],
     3,
@@ -307,7 +309,9 @@ test('creative library: the metadata and revision together; the list filters tog
     'metadata',
   );
   together(
-    caught(() => creativeLibrary(store, admin, {action: 'list', limit: 0, search: 5, platform: 5, original_sha256: 'x'})),
+    caught(() =>
+      creativeLibrary(store, admin, {action: 'list', limit: 0, search: 5, platform: 5, original_sha256: 'x'}),
+    ),
     'INVALID_ARGUMENT',
     ['limit', 'search', 'platform', 'original_sha256'],
     4,
@@ -325,7 +329,9 @@ test('dashboard: the view, offset, filters and sections together; full takes no 
   );
   // A refused view leaves the filters and paging of any view unjudged.
   together(
-    caught(() => dashboard(store, admin, false, {view: 'Full', offset: 1, sections: ['accounts', 'campaigns'], limit: 5})),
+    caught(() =>
+      dashboard(store, admin, false, {view: 'Full', offset: 1, sections: ['accounts', 'campaigns'], limit: 5}),
+    ),
     'INVALID_ARGUMENT',
     ['view', 'offset'],
     2,
@@ -478,7 +484,9 @@ test('workflow media import: the target, an unsupported parameter and the action
 
 test('personal data confirmations: the countries, consent and platform terms together (the owner’s three-refusal case)', () => {
   const e = together(
-    caught(() => confirmations({countries: [], consent_confirmed: false, platform_terms_confirmed: false}, 'add', 'Meta')),
+    caught(() =>
+      confirmations({countries: [], consent_confirmed: false, platform_terms_confirmed: false}, 'add', 'Meta'),
+    ),
     'PERSONAL_DATA_CONFIRMATION_REQUIRED',
     ['countries', 'consent_confirmed', 'platform_terms_confirmed'],
     3,
@@ -487,7 +495,9 @@ test('personal data confirmations: the countries, consent and platform terms tog
   assert.ok(e.details.violations.every(v => !v.code || v.code === 'PERSONAL_DATA_CONFIRMATION_REQUIRED'));
   // The law rule reads the countries: with none valid it is not judged.
   together(
-    caught(() => confirmations({countries: [], law: 'x', consent_confirmed: true, platform_terms_confirmed: false}, 'add', 'Meta')),
+    caught(() =>
+      confirmations({countries: [], law: 'x', consent_confirmed: true, platform_terms_confirmed: false}, 'add', 'Meta'),
+    ),
     'PERSONAL_DATA_CONFIRMATION_REQUIRED',
     ['countries', 'platform_terms_confirmed'],
     2,
@@ -546,7 +556,11 @@ test('a lone refusal answers with exactly the details its old throw carried', as
     'INVALID_CATALOG_MAPPING',
     {},
   );
-  exact(caught(() => validatePlaybook({naming: 7})), 'INVALID_PROFILE', {});
+  exact(
+    caught(() => validatePlaybook({naming: 7})),
+    'INVALID_PROFILE',
+    {},
+  );
   exact(
     await caughtAsync(() =>
       measurementEvents({}, {}, admin, {
@@ -580,11 +594,13 @@ test('a lone refusal answers with exactly the details its old throw carried', as
     'INVALID_ARGUMENT',
     {},
   );
-  exact(caught(() => calibrateAllocation({}, [], {})), 'INVALID_ARGUMENT', {});
   exact(
-    caught(() =>
-      auditCampaign({platform: 'google', account_id: '1', campaign_id: '1', campaign: {}, as_of: 'x'}),
-    ),
+    caught(() => calibrateAllocation({}, [], {})),
+    'INVALID_ARGUMENT',
+    {},
+  );
+  exact(
+    caught(() => auditCampaign({platform: 'google', account_id: '1', campaign_id: '1', campaign: {}, as_of: 'x'})),
     'INVALID_DATE_RANGE',
     {},
   );
@@ -606,11 +622,22 @@ test('a lone refusal answers with exactly the details its old throw carried', as
     'INVALID_ARGUMENT',
     {},
   );
-  exact(caught(() => evidenceIndex(store, admin, {limit: 0})), 'INVALID_ARGUMENT', {});
-  exact(caught(() => creativeLibrary(store, admin, {action: 'list', limit: 0})), 'INVALID_ARGUMENT', {});
+  exact(
+    caught(() => evidenceIndex(store, admin, {limit: 0})),
+    'INVALID_ARGUMENT',
+    {},
+  );
+  exact(
+    caught(() => creativeLibrary(store, admin, {action: 'list', limit: 0})),
+    'INVALID_ARGUMENT',
+    {},
+  );
   exact(
     caught(() =>
-      clientBriefs(store, admin, {action: 'save_brief', brief: {name: ' ', recipe: campaignRecipes[0].id, business: {}}}),
+      clientBriefs(store, admin, {
+        action: 'save_brief',
+        brief: {name: ' ', recipe: campaignRecipes[0].id, business: {}},
+      }),
     ),
     'INVALID_ARGUMENT',
     {},
@@ -635,14 +662,20 @@ test('a lone refusal answers with exactly the details its old throw carried', as
   );
   exact(
     caught(() =>
-      assertPlatformFile({platform: 'meta', expected_sha256: 'a'}, {sha256: 'b', size: 1, mime: 'image/png', kind: 'image'}, false),
+      assertPlatformFile(
+        {platform: 'meta', expected_sha256: 'a'},
+        {sha256: 'b', size: 1, mime: 'image/png', kind: 'image'},
+        false,
+      ),
     ),
     'MEDIA_CHANGED',
     {expected_sha256: 'a', actual_sha256: 'b'},
   );
   const uuid = '123e4567-e89b-42d3-a456-426614174000';
   exact(
-    caught(() => connectionDisconnect(store, 'google_ads_native_action', 'nope', {action: 'x', connection_id: uuid}, admin)),
+    caught(() =>
+      connectionDisconnect(store, 'google_ads_native_action', 'nope', {action: 'x', connection_id: uuid}, admin),
+    ),
     'INVALID_ARGUMENT',
     {},
   );
@@ -655,13 +688,22 @@ test('a lone refusal answers with exactly the details its old throw carried', as
   );
   exact(
     caught(() =>
-      connectionDiagnostics(store, 'ga4_native_action', 'ga4_connection_ops', {action: 'status', bogus: 1}, admin, false),
+      connectionDiagnostics(
+        store,
+        'ga4_native_action',
+        'ga4_connection_ops',
+        {action: 'status', bogus: 1},
+        admin,
+        false,
+      ),
     ),
     'INVALID_ARGUMENT',
     {},
   );
   exact(
-    caught(() => authorizeExecution({role: 'operator'}, {readOnly: false}, {dry_run: false, confirmed: true}, {allowWrites: true})),
+    caught(() =>
+      authorizeExecution({role: 'operator'}, {readOnly: false}, {dry_run: false, confirmed: true}, {allowWrites: true}),
+    ),
     'IDEMPOTENCY_REQUIRED',
     {},
   );
@@ -687,12 +729,20 @@ test('a lone refusal answers with exactly the details its old throw carried', as
     {},
   );
   exact(
-    caught(() => confirmations({countries: [], consent_confirmed: true, platform_terms_confirmed: true}, 'add', 'Meta')),
+    caught(() =>
+      confirmations({countries: [], consent_confirmed: true, platform_terms_confirmed: true}, 'add', 'Meta'),
+    ),
     'PERSONAL_DATA_CONFIRMATION_REQUIRED',
     {},
   );
   exact(
-    caught(() => hashPeople({schema: ['email'], hashed: 'yes', rows: ['a@b.c']}, {keys: {email: {}}, platform: 'X', maxRows: 5}, 'add')),
+    caught(() =>
+      hashPeople(
+        {schema: ['email'], hashed: 'yes', rows: ['a@b.c']},
+        {keys: {email: {}}, platform: 'X', maxRows: 5},
+        'add',
+      ),
+    ),
     'PERSONAL_DATA_INVALID',
     {},
   );
@@ -713,6 +763,42 @@ test('a lone refusal answers with exactly the details its old throw carried', as
     ),
     'INVALID_REPORT_SOURCE',
     {},
+  );
+  // Where the old throw named its field and facts, the lone answer keeps them as they were.
+  exact(
+    caught(() => toolHelp({}, {include_guidance: 'y'})),
+    'INVALID_ARGUMENT',
+    {field: 'include_guidance'},
+  );
+  exact(
+    caught(() => listPlans(store, admin, {state: 'zzz'})),
+    'INVALID_ARGUMENT',
+    {
+      field: 'state',
+      allowed: ['draft', 'awaiting_review', 'in_progress', 'attention', 'complete', 'cancelled', 'superseded'],
+    },
+  );
+  exact(
+    caught(() => dashboard(store, admin, false, {sections: ['nope']})),
+    'INVALID_ARGUMENT',
+    {
+      field: 'sections',
+      allowed: [
+        'accounts',
+        'providers',
+        'connections',
+        'readiness',
+        'verified_writes',
+        'evidence',
+        'campaigns',
+        'features',
+      ],
+    },
+  );
+  exact(
+    caught(() => capabilities(store, {}, admin, false, {limit: 0})),
+    'INVALID_ARGUMENT',
+    {field: 'limit', max: 25},
   );
 });
 
