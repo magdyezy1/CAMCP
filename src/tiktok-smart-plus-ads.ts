@@ -1947,6 +1947,10 @@ export const tiktokSmartPlusAdFamily: ReviewedFamily = defineFamily({
       return read;
     }),
   prerequisites: (plan, state) => tiktokSmartPlusAdPrerequisites(plan, state),
+  // The catalog overview's counts reach the rules whole (a state read keeps what the volatile table drops, so the rule reads the count); the
+  // hash drops them by name afterwards, so a count that moved, or a read that failed at execute, is never a changed state (review S1-1).
+  snapshotValue: (plan, read, data) =>
+    (read as {tiktokCatalogKit?: {role?: string}}).tiktokCatalogKit?.role === 'overview' ? data : undefined,
   // The pixel an Instant Form ad names, with whether the advertiser owns it, beside the review of the create (r25-m4-smartedits, T5; a shared
   // pixel is reported).
   impact: (plan, state) => {

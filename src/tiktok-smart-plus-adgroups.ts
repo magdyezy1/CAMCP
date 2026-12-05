@@ -1316,7 +1316,7 @@ export function tiktokSmartPlusAdgroupImpact(plan: CompiledRequest, state: unkno
         'Smart+ campaign ' +
           b.campaign_id +
           (campaign.catalog_enabled === true
-            ? ' is a lead generation catalog campaign: only an Instant Form ad group belongs to it.'
+            ? ' is a lead generation catalog campaign: not built here for this ad group (the guide also documents Website and TikTok Direct Message ad groups with a catalog; AMCP qualifies only the Instant Form one).'
             : ' is not a lead generation campaign without catalog.'),
       );
   } else if (minis) {

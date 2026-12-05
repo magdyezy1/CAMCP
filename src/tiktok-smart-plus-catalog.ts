@@ -181,7 +181,9 @@ export function assertCatalogAdgroup(
     if (kind.lead || kind.minis)
       invalid(
         named[0]!,
-        'A catalog ad group is a website or an app ad group: lead generation and Growth Max ad groups take no catalog here.',
+        kind.lead
+          ? 'Not built here: the Website and TikTok Direct Message lead generic ad groups with a catalog are documented (create-upgraded-smart-lead-generic-catalog-ads), but AMCP qualifies only the Instant Form one.'
+          : 'A catalog ad group is a website or an app ad group: Growth Max ad groups take no catalog here.',
       );
     if (named.length !== 2)
       invalid(
@@ -633,9 +635,11 @@ export function catalogAdFollowReads(b: JsonObject, row: JsonObject) {
     ? tiktokCatalogReadSpecs(String(row.catalog_authorized_bc_id), String(row.catalog_id), productSetOf(b), true)
     : [];
 }
-/** The catalog overview of a review (`{overview: {known, approved, rejected, processing}}`), when it was read. */
+/** The catalog overview of a review (`{catalog_counts_read_now: {known, approved, rejected, processing}}`), when it was read. */
 export const overviewStateOf = (state: unknown[]) =>
-  state.map(s => (obj(s) && obj(s.overview) ? s.overview : undefined)).find(c => c !== undefined);
+  state
+    .map(s => (obj(s) && obj(s.catalog_counts_read_now) ? s.catalog_counts_read_now : undefined))
+    .find(c => c !== undefined);
 /** The number of approved products a review's overview knows, or undefined (not read, or TikTok gave no count). */
 const approvedOf = (state: unknown[]): number | undefined => {
   const o = overviewStateOf(state);
@@ -752,7 +756,7 @@ export function catalogAdPrerequisites(
       'adgroup_id',
       'Catalog ad group ' +
         b.adgroup_id +
-        ' is not in a sales catalog campaign (website or app destination, no Search) or a lead generic one: these ads are not built for it.',
+        ' is not in a sales catalog campaign (website or app destination, no Search) or a lead generic Instant Form one: these ads are not built for it (the Website and TikTok Direct Message lead generic ad groups are documented, and not built here).',
     );
   const catalog = catalogStateOf(state);
   if (!catalog)
@@ -838,10 +842,12 @@ export function catalogAdPrerequisites(
       );
     // "To ensure successful delivery, use the COLLAGE_CAROUSEL value only when your catalog contains at least eight products ... If you set this field to
     // ["COLLAGE_CAROUSEL"] when the catalog has fewer than eight products, an error will occur" (create-an-upgraded-smart-ad, read 2026-12-04): the count is the
-    // catalog overview's `approved`, read for this review (get-the-overview-of-a-catalog, read 2026-12-05). A count TikTok did not give is not a reason to refuse.
+    // catalog overview's `approved`, read for this review (get-the-overview-of-a-catalog, read 2026-12-05). A count TikTok did not give is not a reason to refuse,
+    // and only the one-element list is the documented error (a mixed list is noted in the review, review S2-1).
     if (
       Array.isArray(media.catalog_carousel_settings) &&
-      media.catalog_carousel_settings.includes('COLLAGE_CAROUSEL') &&
+      media.catalog_carousel_settings.length === 1 &&
+      media.catalog_carousel_settings[0] === 'COLLAGE_CAROUSEL' &&
       approved !== undefined &&
       approved < 8
     )

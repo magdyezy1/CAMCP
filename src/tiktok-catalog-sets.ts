@@ -211,7 +211,9 @@ const roles: Record<string, Role> = {
     path: '/v1.3/catalog/overview/',
     action: 'tiktok_catalog_overview_get',
     query: c => ({bc_id: String(c.bc), catalog_id: String(c.catalog)}),
-    soft: {overview: {known: false}},
+    // The counts move by themselves and the read may fail at execute, so they live under one key the TikTok review table drops by name
+    // (`catalog_counts_read_now`, src/tiktok-adapter.ts): the review shows them and a rule reads them, but they never decide STATE_CHANGED (review S1-1).
+    soft: {catalog_counts_read_now: {known: false}},
     project(data) {
       const count = (v: unknown) => {
         const n = typeof v === 'string' && v.trim() !== '' ? Number(v) : v;
@@ -219,7 +221,7 @@ const roles: Record<string, Role> = {
       };
       const approved = count(data.approved);
       return {
-        overview: {
+        catalog_counts_read_now: {
           known: approved !== null,
           approved,
           rejected: count(data.rejected),

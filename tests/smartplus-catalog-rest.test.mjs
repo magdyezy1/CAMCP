@@ -406,7 +406,7 @@ const ecommerceRow = leadRow({
   catalog_type: 'ECOMMERCE',
 });
 const overview = approved => ({
-  overview: {known: approved !== undefined, approved: approved ?? null, rejected: 0, processing: 2},
+  catalog_counts_read_now: {known: approved !== undefined, approved: approved ?? null, rejected: 0, processing: 2},
 });
 const identity = {
   identity_info: {
@@ -441,6 +441,24 @@ test('approved products: COLLAGE_CAROUSEL needs eight, shown before the ad is cr
   );
   assert.doesNotThrow(() => collageCall(8));
   assert.doesNotThrow(() => collageCall(undefined), 'no count, no refusal');
+  // only the one-element list is the documented error: a mixed list with fewer than eight is not refused (review S2-1)
+  const mixed = {
+    ...collage,
+    catalog_creative_info: {
+      catalog_media_settings: ['IMAGE'],
+      catalog_carousel_settings: ['IMAGE_CAROUSEL', 'COLLAGE_CAROUSEL'],
+    },
+  };
+  assert.doesNotThrow(() =>
+    catalogAdPrerequisites(
+      {adgroup_id: '88', ad_configuration: mixed},
+      webGroup(),
+      ecommerceRow,
+      withCounts(5),
+      [identity],
+      invalid,
+    ),
+  );
   // the review
   const review = approved =>
     catalogAdImpact({ad_configuration: collage}, webGroup(), withCounts(approved)).catalog_ad.approved_products;
