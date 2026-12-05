@@ -210,5 +210,11 @@ export function classifyProviderError(input: ProviderErrorInput): ProviderErrorC
   // return-code table (src/tiktok-adapter.ts; https://business-api.tiktok.com/portal/docs/return-codes/v2.0, read
   // 2026-11-06, which the 2026-10-08 review could not render). A code that table does not map, and a provider whose
   // profile classifies nothing, keeps PLATFORM_ERROR in a 200 body with layer `unknown` and its numeric code.
-  return billing({...base, code: legacyCode, layer: layerOf(legacyCode), retryable: legacyRetryable, documented: false});
+  return billing({
+    ...base,
+    code: legacyCode,
+    layer: layerOf(legacyCode),
+    retryable: legacyRetryable,
+    documented: false,
+  });
 }

@@ -8,7 +8,14 @@ const classify = (gateway, status, body, inBody = false) =>
   classifyProviderError({gateway, status, headers: new Headers(), body, readOnly: false, inBody});
 const billingRemedy = /no valid payment method, an outstanding balance, or no funding/;
 const remedyOf = c =>
-  errorRemedy(new MirrorError(c.code, 'Synthetic.', {layer: c.layer, provider_code: c.providerCode, submission: 'rejected', http_status: 200}));
+  errorRemedy(
+    new MirrorError(c.code, 'Synthetic.', {
+      layer: c.layer,
+      provider_code: c.providerCode,
+      submission: 'rejected',
+      http_status: 200,
+    }),
+  );
 
 test('TikTok 40002 with the live billing sentence is a billing refusal with the billing remedy', () => {
   const c = classify(
@@ -45,7 +52,8 @@ test('X Ads FUNDING_INSTRUMENT_EXCEEDS_AVAILABLE_CREDIT_LIMIT is a billing refus
   assert.match(remedyOf(c).action, billingRemedy);
   // Another X refusal is not.
   assert.notEqual(
-    classify('x_ads_native_action', 404, {errors: [{code: 'FUNDING_INSTRUMENT_NOT_FOUND', message: 'Synthetic.'}]}).layer,
+    classify('x_ads_native_action', 404, {errors: [{code: 'FUNDING_INSTRUMENT_NOT_FOUND', message: 'Synthetic.'}]})
+      .layer,
     'billing',
   );
 });
@@ -74,9 +82,15 @@ test('Microsoft Advertising operation errors 1143 and 2204 are billing refusals,
   assert.notEqual(classify('microsoft_ads_native_action', 400, body(1141)).layer, 'billing');
   assert.notEqual(classify('microsoft_ads_native_action', 400, body(11430)).layer, 'billing');
   // The number inside another field (an ID, an amount, a message) is not the error code.
-  const other = {OperationErrors: [{Code: 1141, Message: 'Account 1143 and balance 2204 are checked.', Details: '"Code":1143'}], Id: 1143};
+  const other = {
+    OperationErrors: [{Code: 1141, Message: 'Account 1143 and balance 2204 are checked.', Details: '"Code":1143'}],
+    Id: 1143,
+  };
   assert.notEqual(classify('microsoft_ads_native_action', 400, other).layer, 'billing');
-  assert.equal(remedyOf(classify('microsoft_ads_native_action', 400, other)).action.includes('no valid payment method'), false);
+  assert.equal(
+    remedyOf(classify('microsoft_ads_native_action', 400, other)).action.includes('no valid payment method'),
+    false,
+  );
 });
 
 test('Google Ads NO_EFFECTIVE_BILLING inside another field keeps the old remedy', () => {
@@ -85,7 +99,13 @@ test('Google Ads NO_EFFECTIVE_BILLING inside another field keeps the old remedy'
       code: 400,
       status: 'INVALID_ARGUMENT',
       message: 'NO_EFFECTIVE_BILLING',
-      details: [{errors: [{errorCode: {requestError: 'BAD_REQUEST'}, message: 'identityVerificationError NO_EFFECTIVE_BILLING'}]}],
+      details: [
+        {
+          errors: [
+            {errorCode: {requestError: 'BAD_REQUEST'}, message: 'identityVerificationError NO_EFFECTIVE_BILLING'},
+          ],
+        },
+      ],
     },
   };
   const c = classify('google_ads_native_action', 400, other);
