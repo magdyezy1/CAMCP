@@ -64,6 +64,7 @@ import {tiktokSmartPlusCampaignProjection} from './tiktok-smart-plus-campaigns.j
 import {tiktokSmartPlusAdgroupProjection} from './tiktok-smart-plus-adgroups.js';
 import {stable} from './security.js';
 import {errorInteger, errorObject} from './provider-error-core.js';
+import {tiktokBilling} from './provider-billing.js';
 import type {ProviderErrorClass, ProviderErrorContext, ProviderErrorInput} from './provider-error-taxonomy.js';
 import {tiktokPreviewPlan, tiktokPreviewRoute, tiktokPreviewVariantPath} from './tiktok-preview-reads.js';
 import {tiktokCommentScope} from './tiktok-ad-comments.js';
@@ -782,6 +783,7 @@ export const tiktokHooks: ProviderHooks = Object.freeze({
     errors: Object.freeze({
       code: (body: unknown) => errorInteger(errorObject(body).code),
       classify: classifyTikTokError,
+      billing: tiktokBilling,
       // G9: a refusal's code is all TikTok gives structurally (its parameter errors name a field only in free text, which
       // is never parsed here); its message is third-party text, kept in details.provider_message.
       tokens: (body: unknown) => {
