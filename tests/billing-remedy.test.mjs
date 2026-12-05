@@ -73,6 +73,24 @@ test('Microsoft Advertising operation errors 1143 and 2204 are billing refusals,
   }
   assert.notEqual(classify('microsoft_ads_native_action', 400, body(1141)).layer, 'billing');
   assert.notEqual(classify('microsoft_ads_native_action', 400, body(11430)).layer, 'billing');
+  // The number inside another field (an ID, an amount, a message) is not the error code.
+  const other = {OperationErrors: [{Code: 1141, Message: 'Account 1143 and balance 2204 are checked.', Details: '"Code":1143'}], Id: 1143};
+  assert.notEqual(classify('microsoft_ads_native_action', 400, other).layer, 'billing');
+  assert.equal(remedyOf(classify('microsoft_ads_native_action', 400, other)).action.includes('no valid payment method'), false);
+});
+
+test('Google Ads NO_EFFECTIVE_BILLING inside another field keeps the old remedy', () => {
+  const other = {
+    error: {
+      code: 400,
+      status: 'INVALID_ARGUMENT',
+      message: 'NO_EFFECTIVE_BILLING',
+      details: [{errors: [{errorCode: {requestError: 'BAD_REQUEST'}, message: 'identityVerificationError NO_EFFECTIVE_BILLING'}]}],
+    },
+  };
+  const c = classify('google_ads_native_action', 400, other);
+  assert.notEqual(c.layer, 'billing');
+  assert.doesNotMatch(remedyOf(c).action, billingRemedy);
 });
 
 test('a gateway with no documented billing refusal is never read as one', () => {
