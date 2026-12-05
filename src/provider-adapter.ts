@@ -1231,6 +1231,8 @@ export interface ResolveStage {
    * afterwards knows which of its values it chose itself, as against one the caller typed, and proves only the first.
    */
   readonly earlier?: JsonObject;
+  /** The ID of the review being prepared, which exists before anything is read: the source of a key the provider requires and AMCP fills (TikTok's Smart+ request_id). */
+  readonly reviewId?: string;
   /**
    * Tells the scope guard what a list read this hook made through `open` just now names, as a native read of that list would: the IDs an account's own
    * collection shows are the account's for five minutes (src/scope.ts). A hook uses it only after a live read of an account-scoped list has named the

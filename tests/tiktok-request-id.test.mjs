@@ -177,15 +177,17 @@ test('a Smart+ campaign create with no request_id prepares, the review shows the
   }
 });
 
-test('the filled key is the same for the same request and differs for another request or another name', async () => {
+test('two separate reviews of the same body get different keys, and each execute sends exactly the key its review showed', async () => {
   const f = standardCreates(world(), {tenant: 'request-id-fill-derived'});
   try {
     const first = (await prepareSmartCampaign(f, smartCampaign())).data,
-      again = (await prepareSmartCampaign(f, smartCampaign())).data,
-      other = (await prepareSmartCampaign(f, smartCampaign({campaign_name: 'Another'}))).data;
+      again = (await prepareSmartCampaign(f, smartCampaign())).data;
     assert.notEqual(first.review_id, again.review_id);
-    assert.equal(again.request.body.request_id, first.request.body.request_id);
-    assert.notEqual(other.request.body.request_id, first.request.body.request_id);
+    assert.notEqual(again.request.body.request_id, first.request.body.request_id);
+    assert.equal((await f.execute(again)).success, true);
+    assert.equal(f.sent[0].body.request_id, again.request.body.request_id);
+    assert.equal((await f.execute(first)).success, true);
+    assert.equal(f.sent[1].body.request_id, first.request.body.request_id);
   } finally {
     f.close();
   }

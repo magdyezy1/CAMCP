@@ -802,7 +802,8 @@ export class WriteReviewService {
     plan: CompiledRequest,
     connectionId: unknown,
     callWith: (field: string, value: unknown) => JsonObject,
-    earlier?: JsonObject,
+    earlier: JsonObject | undefined,
+    reviewId: string,
   ): Promise<JsonObject | undefined> {
     // A provider with an administrator binding panel keeps its own `resolve` (TikTok's); one without has it under `automatic` (r25-auto-xrg).
     const hooks = providerHooks(plan.gateway),
@@ -818,6 +819,7 @@ export class WriteReviewService {
           // What the login's stored attachments hold for this request's account, as this actor sees it (r25-auto-tiktok).
           attached: this.attachedOf(actor, plan.gateway, plan.accountId, connectionId),
           ...(earlier ? {earlier} : {}),
+          reviewId,
           // What a list read of the hook's own, made just now through the reader above, names (r25-auto-xrg): the scope guard learns it as it does from a native read.
           observe: (read, data) =>
             new ScopeGuard(this.registry, this.store).observe(
@@ -1634,12 +1636,14 @@ export class WriteReviewService {
     // so it never gets here, and an execute runs a review that already holds what was found. Before the identity below, so that a
     // typed value and a found one are the same request to the guard against creating twice. What the compile could not do without
     // (`early`, above) is what is said; no provider both completes a call's arguments and resolves its request, so there is nothing to join.
-    const resolved = await this.found(
+    const reviewId = randomUUID(),
+      resolved = await this.found(
         actor,
         plan,
         input.connection_id ?? nativeArgs.connection_id,
         callWith,
         early?.found,
+        reviewId,
       ),
       found = early?.found ?? resolved;
     // What the account's stored attachments settle in the request (a creative's Page or Instagram account) is part of the request as sent: it goes
@@ -1657,8 +1661,7 @@ export class WriteReviewService {
     // stages and the summary see the request that will be sent, and the fingerprint below covers it.
     // Only a review's own fill may set this (r25-restate-verbatim, review S4): a request that arrives carrying it is judged as any other.
     delete plan.readRestated;
-    const reviewId = randomUUID(),
-      deduped = reviewHooks(plan.gateway)?.dedupeBody?.(plan, reviewId);
+    const deduped = reviewHooks(plan.gateway)?.dedupeBody?.(plan, reviewId);
     if (deduped) plan.body = deduped;
     this.people(plan, input);
     assertLocatedShape(plan);

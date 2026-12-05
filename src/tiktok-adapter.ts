@@ -921,7 +921,7 @@ export const tiktokHooks: ProviderHooks = Object.freeze({
     // key de-duplicates only within 10 seconds, so a key that is new for every review would switch off TikTok's own same-name
     // refusal across reviews and add nothing within a review, which is sent once. A key the caller supplies is frozen and sent as it
     // is. Whether AMCP sends one waits for the live check LV-10 (see WriteReviewHooks.dedupeBody). The one exception is a Smart+ campaign
-    // or ad group create, where TikTok makes the key required: its resolve fills one, derived from the request (src/tiktok-attached.ts).
+    // or ad group create, where TikTok makes the key required: its resolve fills one, derived from the review's ID (src/tiktok-attached.ts).
     prerequisites(plan: CompiledRequest, values: unknown[]) {
       // An ad update in TikTok's own shape changes the ads of the ad group it names (R2.5 M4, L1-03).
       tiktokAdUpdatePrerequisites(plan, values);
