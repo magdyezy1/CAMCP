@@ -4,6 +4,7 @@ import {Store} from '../dist/src/store.js';
 import {Registry} from '../dist/src/catalog.js';
 import {MirrorService} from '../dist/src/service.js';
 import {NativeTransport} from '../dist/src/transport.js';
+import {DelegatedNativeCompiler} from '../dist/src/delegated-native.js';
 
 /**
  * r25-m4b-smartinsight, last look S2-A: a live native read answers with the warnings its own request checks added (an unlisted report name
@@ -107,11 +108,17 @@ test('a Tag Manager read is not told its bindings must be checked before executi
     store,
     new NativeTransport(async () => Response.json({account: []})),
   );
-  const r = await service.call(
-    'gtm_native_action',
-    {operation: 'gtm_ops', arguments: {action: 'LIST_ACCOUNTS'}},
-    actor,
-  );
+  // Proof that the read reaches the delegated compiler: its plan carries the note a live read must not repeat.
+  const plan = new DelegatedNativeCompiler().compile('gtm_native_action', {
+    operation: 'gtm_ops',
+    arguments: {action: 'LIST_ACCOUNTS'},
+  });
+  assert.ok(plan.readOnly && plan.warnings.some(w => /must be checked before execution/.test(w)));
+  const call = (extra = {}) =>
+      service.call('gtm_native_action', {operation: 'gtm_ops', arguments: {action: 'LIST_ACCOUNTS', ...extra}}, actor),
+    r = await call();
+  assert.equal(r.success, true, JSON.stringify(r).slice(0, 400));
+  assert.equal('warnings' in r.data, false);
   assert.doesNotMatch(JSON.stringify(r), /must be checked before execution/);
   assert.doesNotMatch(JSON.stringify(r), /Request routing compiled locally/);
 });
