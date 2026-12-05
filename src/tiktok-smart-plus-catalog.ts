@@ -279,18 +279,10 @@ export const shoppingRetargetingKeys: readonly string[] = [
   'shopping_ads_retargeting_custom_audience_relation',
 ];
 const retargetingDays = [1, 2, 3, 7, 14, 30, 60, 90, 180];
-export function assertShoppingRetargeting(spec: JsonObject, mode: string, invalid: Invalid, rule: SetRule = throwing) {
-  const named = shoppingRetargetingKeys.filter(k => spec[k] !== undefined);
-  if (!named.length) return;
+// MANUAL only: these keys are in the MANUAL list of a catalog ad group alone (`catalogManualTargeting`), so the shape refuses them under AUTOMATIC targeting.
+export function assertShoppingRetargeting(spec: JsonObject, invalid: Invalid, rule: SetRule = throwing) {
+  if (!shoppingRetargetingKeys.some(k => spec[k] !== undefined)) return;
   const at = 'targeting_spec/';
-  const first = named[0]!;
-  rule(at + first, () => {
-    if (mode !== 'MANUAL')
-      invalid(
-        at + first,
-        first + ' is valid only with custom (MANUAL) targeting: send targeting_optimization_mode MANUAL.',
-      );
-  });
   const type = spec.shopping_ads_retargeting_type;
   const typed = rule(at + 'shopping_ads_retargeting_type', () => {
     if (type !== undefined && !has(type, ['LAB1', 'LAB2', 'LAB3', 'OFF']))

@@ -1110,7 +1110,7 @@ export function assertTiktokSmartPlusAdgroup(plan: CompiledRequest, body: JsonOb
     const spec = body.targeting_spec,
       {mode} = tiktokSmartPlusTargetingMode(body);
     assertCatalogManualTargeting(spec, invalid, set.rule);
-    if (mode === 'MANUAL') assertShoppingRetargeting(spec, mode, invalid, set.rule);
+    if (mode === 'MANUAL') assertShoppingRetargeting(spec, invalid, set.rule);
   }
   // The catalog of a catalog ad group (r25-smartplus-catalog): its shape, and the app targeting type of Sales to an app. A rule of its own, so that it
   // and the targeting rule report together (review S3-2).

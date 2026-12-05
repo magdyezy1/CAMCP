@@ -208,7 +208,7 @@ export function tiktokTargetingProjection(v: unknown, keys: string[]): JsonObjec
         ? value
             .filter(obj)
             .map(a => ({code: a.code, days: a.days}))
-            .sort((x, y) => (String(x.code) < String(y.code) ? -1 : 1))
+            .sort((x, y) => (JSON.stringify(x) < JSON.stringify(y) ? -1 : 1))
         : value;
     else if (key === 'actions')
       out[key] = Array.isArray(value)
