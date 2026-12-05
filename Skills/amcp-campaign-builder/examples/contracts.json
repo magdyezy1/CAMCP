@@ -118,7 +118,7 @@
       "arguments": {
         "action": "tiktok_catalog_update",
         "account_id": "123",
-        "payload": {"bc_id": "9001", "catalog_id": "5001", "name": "Renamed catalog"}
+        "payload": {"bc_id":"9001","catalog_id":"5001","name":"Renamed catalog"}
       }
     },
     {
@@ -126,7 +126,7 @@
       "arguments": {
         "action": "tiktok_catalog_feed_delete",
         "account_id": "123",
-        "payload": {"bc_id": "9001", "catalog_id": "5001", "feed_id": "801"}
+        "payload": {"bc_id":"9001","catalog_id":"5001","feed_id":"801"}
       }
     },
     {
@@ -134,7 +134,7 @@
       "arguments": {
         "action": "tiktok_catalog_product_delete",
         "account_id": "123",
-        "payload": {"bc_id": "9001", "catalog_id": "5001", "sku_ids": ["SKU-1"]}
+        "payload": {"bc_id":"9001","catalog_id":"5001","sku_ids":["SKU-1"]}
       }
     },
     {
@@ -142,7 +142,7 @@
       "arguments": {
         "action": "tiktok_catalog_set_delete",
         "account_id": "123",
-        "payload": {"bc_id": "9001", "catalog_id": "5001", "product_set_ids": ["31"]}
+        "payload": {"bc_id":"9001","catalog_id":"5001","product_set_ids":["31"]}
       }
     },
     {
@@ -150,7 +150,7 @@
       "arguments": {
         "action": "tiktok_catalog_video_delete",
         "account_id": "123",
-        "payload": {"bc_id": "9001", "catalog_id": "5001", "catalog_video_ids": ["11_22_33_aa"]}
+        "payload": {"bc_id":"9001","catalog_id":"5001","catalog_video_ids":["11_22_33_aa"]}
       }
     },
     {
@@ -158,7 +158,7 @@
       "arguments": {
         "action": "tiktok_catalog_eventsource_bind",
         "account_id": "123",
-        "payload": {"bc_id": "9001", "catalog_id": "5001", "pixel_code": "CPIX1"}
+        "payload": {"bc_id":"9001","catalog_id":"5001","pixel_code":"CPIX1"}
       }
     },
     {
@@ -166,7 +166,7 @@
       "arguments": {
         "action": "tiktok_catalog_capitalize_migrate",
         "account_id": "123",
-        "payload": {"bc_id": "9001", "catalog_id": "6001"}
+        "payload": {"bc_id":"9001","catalog_id":"6001"}
       }
     },
     {
@@ -174,7 +174,7 @@
       "arguments": {
         "action": "tiktok_pixel_event_delete",
         "account_id": "123",
-        "payload": {"event_id": "e1"}
+        "payload": {"event_id":"e1"}
       }
     },
     {

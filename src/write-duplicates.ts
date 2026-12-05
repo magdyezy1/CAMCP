@@ -183,13 +183,16 @@ export function earlierCreates(
             ? 'executing'
             : 'uncertain',
       named = readable(store, actor, id),
-      checkable = findCreated(review.plan) !== undefined;
+      lookup = findCreated(review.plan),
+      checkable = lookup !== undefined;
     (state === 'complete' ? completed : unresolved).push({
       id,
       state,
       match: identical ? 'identical' : 'same_object',
       checkable,
-      stuck: checkable && (checked?.reason === 'undated_match' || checked?.checks_exhausted === true),
+      stuck:
+        checkable &&
+        (checked?.reason === 'undated_match' || checked?.checks_exhausted === true || lookup.neverAbsent === true),
       ...(partial ? {partial: true} : {}),
       ...(named
         ? {

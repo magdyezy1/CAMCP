@@ -6,7 +6,15 @@ import {MirrorService} from '../dist/src/service.js';
 import {NativeTransport} from '../dist/src/transport.js';
 import {saveSpendPolicy} from '../dist/src/spend-policy.js';
 import {setDeprecationClock} from '../dist/src/provider-deprecations.js';
-import {tiktokCopyCreatedAs, tiktokCopyRequestIdRoutes} from '../dist/src/tiktok-copy-tasks.js';
+import {Compiler} from '../dist/src/compiler.js';
+import {applyExecutionRisk} from '../dist/src/execution-risk.js';
+import {assertActivationAllowedByRequest} from '../dist/src/spend-policy.js';
+import {
+  tiktokCopyCreatedAs,
+  tiktokCopyPolicyAmounts,
+  tiktokCopyRequestIdRoutes,
+  tiktokCopyTaskProblems,
+} from '../dist/src/tiktok-copy-tasks.js';
 import {pinBeforeTiktokCutoff, restoreClockAfter} from './helpers/tiktok-cutoff-clock.mjs';
 
 /**
@@ -218,6 +226,7 @@ function fixture(kind, {type = kind.type, objective = kind.objective, group = {}
     store,
     requests,
     writes,
+    campaigns,
     call,
     // A change beyond a cap the owner set is executed by the workspace owner only (CAP_OVERRIDE_OWNER_REQUIRED).
     executeAsOwner: (id, extra = {}) =>
@@ -635,10 +644,11 @@ for (const [label, kind] of Object.entries(kinds)) {
     }
   });
 
-  // The lead's review S1-1: a lost copy is never judged absent, and a campaign of its name never confirms it. Nothing offers a replacement.
+  // The lead's review S1-1 and the lead's decision S2-4 (2026-12-06): a lost copy is never judged absent, so nothing offers a replacement;
+  // a campaign of the copy's new name made after the send is shown as found, so the person may accept it.
   for (const lostMode of ['late', 'lost'])
     test(
-      label + ': a lost copy (' + lostMode + ') stays uncertain after a lookup, with no replacement and no second send',
+      label + ': a lost copy (' + lostMode + ') is never absent, has no replacement and is never sent twice',
       async () => {
         const f = fixture(kind);
         try {
@@ -647,7 +657,11 @@ for (const [label, kind] of Object.entries(kinds)) {
           await f.execute(p.data.review_id);
           f.mode('');
           const r = await f.reconcile(p.data.review_id);
-          assert.equal(r.data.classification, 'indeterminate', JSON.stringify(r.data).slice(0, 600));
+          assert.equal(
+            r.data.classification,
+            lostMode === 'lost' ? 'appears_applied' : 'indeterminate',
+            JSON.stringify(r.data).slice(0, 600),
+          );
           assert.equal(r.data.next_call?.arguments?.supersedes_review_id, undefined);
           const again = await f.execute(p.data.review_id);
           assert.notEqual(again.success, true);
@@ -714,18 +728,34 @@ for (const [label, kind] of Object.entries(kinds)) {
     },
   );
 
+  // Last look S1-A: Q14 removes the spend flag for an ENABLE child under a DISABLE copy, never the owner's activation switch.
   test(
-    label + ': an ad group ENABLE override under a DISABLE copy asks for no spend flag and no activation',
+    label +
+      ': an ad group or ad ENABLE under a DISABLE copy asks no spend flag, but the owner’s activation switch holds',
     async () => {
+      const body = payload({
+        deep_copy_mode: 'CUSTOM',
+        adgroup_list: [
+          {
+            adgroup_id: '1900000000000001',
+            operation_status: 'ENABLE',
+            ad_list: [{[kind.adId]: '2000000000000001', operation_status: 'ENABLE'}],
+          },
+        ],
+      });
+      const off = fixture(kind);
+      try {
+        policyOf(off, {allow_activation: false});
+        const p = await off.prepare(body);
+        assert.equal(p.error?.code, 'POLICY_ACTIVATION_FORBIDDEN', JSON.stringify(p.error ?? p.data).slice(0, 400));
+        assert.equal(off.writes.length, 0);
+      } finally {
+        off.store.close();
+      }
       const f = fixture(kind);
       try {
-        policyOf(f, {allow_activation: false});
-        const p = await f.prepare(
-          payload({
-            deep_copy_mode: 'CUSTOM',
-            adgroup_list: [{adgroup_id: '1900000000000001', operation_status: 'ENABLE', ad_list: []}],
-          }),
-        );
+        policyOf(f, {allow_activation: true});
+        const p = await f.prepare(body);
         assert.equal(p.success, true, JSON.stringify(p.error ?? p.data).slice(0, 400));
         assert.equal(p.data.execute_requirements.spend_change_confirmed, false);
         assert.equal((await f.execute(p.data.review_id)).success, true);
@@ -734,6 +764,238 @@ for (const [label, kind] of Object.entries(kinds)) {
       }
     },
   );
+
+  // Last look S1-A, the plan's preflight: a copy that names ENABLE, as the campaign or as a child, is stopped before an earlier step runs.
+  test(label + ': a plan’s preflight stops a copy that names ENABLE when the owner forbids activation', () => {
+    const store = new Store(':memory:', key);
+    try {
+      saveSpendPolicy(store, owner, {
+        scope: 'workspace',
+        confirmed: true,
+        policy: {ask_mode: 'spending', allow_activation: false},
+      });
+      const compile = extra =>
+        applyExecutionRisk(
+          new Compiler(new Registry()).compile(
+            gateway,
+            {action: kind.action, account_id: account, payload: payload(extra), dry_run: true},
+            {mode: 'strict', flags: {}},
+          ),
+        );
+      assert.throws(
+        () => assertActivationAllowedByRequest(store, actor, compile({operation_status: 'ENABLE'})),
+        /activat/i,
+      );
+      assert.throws(
+        () =>
+          assertActivationAllowedByRequest(
+            store,
+            actor,
+            compile({
+              deep_copy_mode: 'CUSTOM',
+              adgroup_list: [{adgroup_id: '1900000000000001', operation_status: 'ENABLE', ad_list: []}],
+            }),
+          ),
+        /activat/i,
+      );
+      assert.doesNotThrow(() => assertActivationAllowedByRequest(store, actor, compile({})));
+    } finally {
+      store.close();
+    }
+  });
+
+  // Last look S1-B: deep_cpa_bid is a bid the engine caps on any create, so a copied manual ad group's is measured too; bid_price as well.
+  test(label + ': every bid field the copy keeps is measured against the bid cap', async () => {
+    for (const field of ['bid_price', 'conversion_bid_price', 'deep_cpa_bid']) {
+      const f = fixture(kind, {group: {conversion_bid_price: undefined, [field]: 50}});
+      try {
+        policyOf(f, {allow_activation: true, enforcement: 'block', max_bid_native: 1});
+        const r = await f.prepare(payload({operation_status: 'ENABLE'}));
+        assert.equal(
+          r.error?.code,
+          'POLICY_AMOUNT_UNSUPPORTED',
+          field + ': ' + JSON.stringify(r.error ?? r.data).slice(0, 300),
+        );
+        assert.match(JSON.stringify(r.error), new RegExp(field));
+        assert.equal(f.writes.length, 0);
+      } finally {
+        f.store.close();
+      }
+    }
+  });
+
+  // Last look S2-5: a lifetime ad group budget goes against the total cap, never the daily one.
+  test(label + ': a lifetime ad group budget is measured against the total cap and not the daily cap', async () => {
+    const f = fixture(kind, {group: {budget_mode: 'BUDGET_MODE_TOTAL', budget: 80}});
+    try {
+      policyOf(f, {allow_activation: true, enforcement: 'block', max_budget_native: 60, max_total_budget_native: 500});
+      const r = await f.prepare(payload({budget: 10}));
+      assert.equal(r.success, true, JSON.stringify(r.error ?? r.data).slice(0, 400));
+    } finally {
+      f.store.close();
+    }
+    const over = fixture(kind, {group: {budget_mode: 'BUDGET_MODE_TOTAL', budget: 80}});
+    try {
+      policyOf(over, {
+        allow_activation: true,
+        enforcement: 'block',
+        max_budget_native: 60,
+        max_total_budget_native: 50,
+      });
+      const r = await over.prepare(payload({budget: 10}));
+      assert.match(String(r.error?.code), /^POLICY_/, JSON.stringify(r.error ?? r.data).slice(0, 300));
+    } finally {
+      over.store.close();
+    }
+  });
+
+  // Last look S2-5: an identity the request names is read for the advertiser, at prepare.
+  test(label + ': an ad identity the request names is read for the advertiser', async () => {
+    const f = fixture(kind);
+    try {
+      const who = {identity_id: '4000000000000001', identity_type: 'CUSTOMIZED_USER'};
+      const ad =
+        kind.type === 'MANUAL'
+          ? {[kind.adId]: '2000000000000001', ...who}
+          : {[kind.adId]: '2000000000000001', creative_list: [{creative_info: who}]};
+      const p = await f.prepare(
+        payload({deep_copy_mode: 'CUSTOM', adgroup_list: [{adgroup_id: '1900000000000001', ad_list: [ad]}]}),
+      );
+      assert.equal(p.success, true, JSON.stringify(p.error ?? p.data).slice(0, 400));
+      assert.ok(
+        p.data.state_reads.some(r => r.path === '/v1.3/identity/info/'),
+        JSON.stringify(p.data.state_reads),
+      );
+    } finally {
+      f.store.close();
+    }
+  });
+
+  // Last look S2-5: an ad group the source list shows under another campaign is not this campaign's tree.
+  test(label + ': an ad group listed under another campaign is an unread tree, never copied', async () => {
+    const f = fixture(kind, {group: {campaign_id: '1800000000000777'}});
+    try {
+      const r = await f.prepare(payload());
+      assert.equal(r.error?.code, 'INCOMPLETE_STATE', JSON.stringify(r.error ?? r.data).slice(0, 300));
+      assert.equal(f.writes.length, 0);
+    } finally {
+      f.store.close();
+    }
+  });
+
+  // Last look S2-5 and S3-1: no task ID with adgroup_error_list is proof of nothing created only where the page says so (the manual one).
+  test(
+    label + ': an answer with no task and an ad group error list is a rejection only on the manual route',
+    async () => {
+      const {tiktokCopyRejectionIsNonApplied} = await import('../dist/src/tiktok-copy-tasks.js');
+      const f = fixture(kind);
+      try {
+        const plan = {gateway: 'tiktok_native_action', method: 'POST', path: kind.create};
+        const answer = {
+          code: 0,
+          data: {task_id: '', adgroup_error_list: [{adgroup_id: '1900000000000001', error_message: 'x'}]},
+        };
+        // The manual page says this answer means nothing was created; Smart+ is unverified (LV-46), so it is never taken as that proof.
+        assert.equal(tiktokCopyRejectionIsNonApplied(plan, 200, answer), kind.type === 'MANUAL');
+        assert.equal(tiktokCopyRejectionIsNonApplied(plan, 200, {code: 0, data: {task_id: 'task-1'}}), false);
+      } finally {
+        f.store.close();
+      }
+    },
+  );
+
+  // Last look S3-8: rta_id is a string on the page; the verified answer says what it did not read back.
+  test(label + ': rta_id is typed as text and a verified copy names what is not read back', async () => {
+    const f = fixture(kind);
+    try {
+      const bad = await f.prepare(payload({rta_id: 5}));
+      assert.equal(
+        bad.error?.code,
+        'INVALID_TIKTOK_CAMPAIGN_COPY',
+        JSON.stringify(bad.error ?? bad.data).slice(0, 200),
+      );
+      const p = await f.prepare(payload(kind.type === 'MANUAL' ? {rta_id: '12345'} : {}));
+      assert.equal(p.success, true, JSON.stringify(p.error ?? p.data).slice(0, 200));
+      assert.equal((await f.execute(p.data.review_id)).success, true);
+      const v = await f.verify(p.data.review_id);
+      assert.match(JSON.stringify(v.data), /not read back/);
+    } finally {
+      f.store.close();
+    }
+  });
+
+  // Last look S2-5: a copy whose campaign is not the name or status that was reviewed fails the read-back.
+  test(label + ': a copied campaign of another name or status fails the verification', async () => {
+    for (const [field, value] of [
+      ['campaign_name', 'Something else'],
+      ['operation_status', 'ENABLE'],
+    ]) {
+      const f = fixture(kind);
+      try {
+        const p = await f.prepare(payload());
+        assert.equal((await f.execute(p.data.review_id)).success, true);
+        f.campaigns.set(copied, {...f.campaigns.get(copied), [field]: value});
+        const v = await f.verify(p.data.review_id);
+        assert.equal(v.data.status, 'failed', field + ': ' + JSON.stringify(v).slice(0, 400));
+        assert.match(JSON.stringify(v.data.checks), new RegExp(field));
+      } finally {
+        f.store.close();
+      }
+    }
+  });
+
+  // Last look S3-9: the review says which children are ENABLE and what the others take.
+  test(label + ': the review names the children that are ENABLE and what the rest take', async () => {
+    const f = fixture(kind);
+    try {
+      const p = await f.prepare(
+        payload({
+          deep_copy_mode: 'CUSTOM',
+          adgroup_list: [
+            {
+              adgroup_id: '1900000000000001',
+              operation_status: 'ENABLE',
+              ad_list: [{[kind.adId]: '2000000000000001'}],
+            },
+          ],
+        }),
+      );
+      assert.equal(p.success, true, JSON.stringify(p.error ?? p.data).slice(0, 400));
+      const children = p.data.creative_impact.children;
+      assert.deepEqual(children.named_enable, {ad_groups: 1, ads: 0});
+      assert.match(children.status_of_the_rest, /take the source’s status/);
+    } finally {
+      f.store.close();
+    }
+  });
+
+  // Last look S3-2: the filled key's sentence says what the copy pages say of it.
+  test(label + ': the filled request_id is described as TikTok describes it for a copy', async () => {
+    const f = fixture(kind);
+    try {
+      const {request_id: _key, ...keyless} = payload();
+      const p = await f.prepare(keyless);
+      assert.match(JSON.stringify(p.data), /holds it for 10 seconds only/);
+    } finally {
+      f.store.close();
+    }
+  });
+
+  // Last look S2-4: the refusal of an identical copy names the exit that works.
+  test(label + ': the refusal of an identical copy while the first is uncertain names a changed request', async () => {
+    const f = fixture(kind);
+    try {
+      f.mode('lost');
+      const p = await f.prepare(payload());
+      await f.execute(p.data.review_id);
+      f.mode('');
+      const again = await f.prepare(payload());
+      assert.equal(again.error?.code, 'DUPLICATE_OF_UNCERTAIN_WRITE');
+      assert.match(JSON.stringify(again.error), /change the request/);
+    } finally {
+      f.store.close();
+    }
+  });
 
   // The lead's review S1-2 and S2-1: the budgets and bids the copied ad groups keep from the source are read and judged by the owner's caps.
   test(
@@ -881,6 +1143,41 @@ test('a lost copy is looked up as the campaign it made: by the caller’s name, 
   });
   assert.equal(tiktokCopyCreatedAs(plan(kinds.manual.create, {campaign_id: source}), []), undefined);
   assert.equal(tiktokCopyCreatedAs(plan('/v1.3/campaign/create/', {campaign_name: 'x'}), state), undefined);
+});
+
+// Last look S2-1: a plan's preflight reads no tree, so unread ad groups are a finding only where a cap they feed is set.
+test('unread ad groups are unmeasured only under a policy with a cap the tree feeds', () => {
+  const plan = {gateway, method: 'POST', path: kinds.manual.create, accountId: account, body: payload()};
+  assert.equal(tiktokCopyPolicyAmounts(plan, [], {}).unsupported, undefined);
+  assert.equal(
+    tiktokCopyPolicyAmounts(plan, [], {enforcement: 'block', allow_activation: true}).unsupported,
+    undefined,
+  );
+  for (const cap of ['max_budget_native', 'max_total_budget_native', 'max_daily_increase_native', 'max_bid_native'])
+    assert.deepEqual(
+      tiktokCopyPolicyAmounts(plan, [], {[cap]: 100}).unsupported,
+      [{field: 'adgroup_list', reason: 'unmapped'}],
+      cap,
+    );
+});
+
+// Last look S2-5 and S3-4: what a finished task must show, against the ad groups asked for or the source's.
+test('a task that copied fewer ad groups than asked for, or than the source has, is a problem', () => {
+  const done = n => ({
+    task_result: {
+      campaign_id: copied,
+      adgroup_result_list: Array.from({length: n}, (_, i) => ({adgroup_id: '19000000000001' + i})),
+    },
+  });
+  assert.match(
+    tiktokCopyTaskProblems(done(1), {deep_copy_mode: 'CUSTOM', adgroup_list: [{}, {}]}).join(' '),
+    /copied 1 of the 2 ad groups asked for/,
+  );
+  assert.match(
+    tiktokCopyTaskProblems(done(1), {}, {adgroups: [{}, {}], ads: []}).join(' '),
+    /copied 1 of the 2 ad groups of the source/,
+  );
+  assert.deepEqual(tiktokCopyTaskProblems(done(2), {}, {adgroups: [{}, {}], ads: []}), []);
 });
 
 test('both copy routes, and only they, are in the request_id fill’s route set', () => {

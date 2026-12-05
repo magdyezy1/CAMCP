@@ -34,12 +34,11 @@ import type {TransportResult} from './transport.js';
  * Promotion and Lead Generation sources (src/tiktok-manual-cutoff.ts: tiktokManualCutoffCopy).
  *
  * Safety. A copy builds a whole campaign tree in one call. It is a reviewed write like any create (prepare, then execute within the review
- * window): the new campaign is created DISABLE unless the caller names ENABLE, and only ENABLE asks for spend_change_confirmed and the owner's
- * activation switch (an ad group or ad that defaults ENABLE under a DISABLE campaign serves nothing: Q14, owner 2026-11-15). The owner's caps
- * see every budget the request names and the source campaign's own. Budgets of the copied ad groups that the request does not name are the
- * source's and are not read here (the review reads the source campaign only), so under a strict cap they are a POLICY_AMOUNT_UNSUPPORTED
- * finding where the budgets live on the ad groups. The task is read back, never sent twice: verification reads the check read once per
- * call (pending while RUNNING) and, on SUCCESS, the new campaign.
+ * window): operation_status is always named (DISABLE, or ENABLE for a copy that serves), and only a campaign ENABLE asks for
+ * spend_change_confirmed (an ad group or ad under a DISABLE campaign serves nothing: Q14, owner 2026-11-15), while the owner's activation
+ * switch holds for every ENABLE in the body, children included. The review reads the source's ad groups and ads with its own reader, and the
+ * owner's caps see the campaign budget, each copied ad group's budget (the override or the source's) and each copied bid. The task is read
+ * back, never sent twice: verification reads the check read once per call (pending while RUNNING) and, on SUCCESS, the new campaign.
  *
  * Not done here: a plan step's `$ref` to the new campaign ID (the ID exists only after the task completes; the verification check names it).
  */
@@ -158,7 +157,7 @@ const routes: Record<'manual' | 'smart', CopyRoute> = {
         'TIKTOK_SHOP, WEBSITE or APP',
       ],
       is_advanced_dedicated_campaign: T.bool,
-      rta_id: T.id,
+      rta_id: T.text, // the page types it as a string (last look, S3-8)
       po_number: T.text,
     },
     adgroup: {
@@ -493,6 +492,26 @@ export function tiktokCopyPrerequisites(plan: CompiledRequest, state: unknown[],
   });
 }
 
+/**
+ * What the copy's ad groups and ads will be set to: the ones the request names ENABLE (they serve once the copy is turned on, and under
+ * the owner's activation switch), and the rest, which take the source's status (TikTok's default for a child is ENABLE).
+ */
+export function tiktokCopyChildren(b: JsonObject): JsonObject {
+  const groups = b.deep_copy_mode === 'CUSTOM' && Array.isArray(b.adgroup_list) ? b.adgroup_list.filter(obj) : [];
+  const ads = groups.flatMap(g => (Array.isArray(g.ad_list) ? g.ad_list.filter(obj) : []));
+  const count = (list: JsonObject[], status: string) => list.filter(c => c.operation_status === status).length;
+  return {
+    named_enable: {ad_groups: count(groups, 'ENABLE'), ads: count(ads, 'ENABLE')},
+    named_disable: {ad_groups: count(groups, 'DISABLE'), ads: count(ads, 'DISABLE')},
+    status_of_the_rest:
+      b.deep_copy_mode === 'CUSTOM'
+        ? 'Ad groups and ads that name no operation_status take the source’s status (TikTok’s default for a child is ENABLE).'
+        : 'Every ad group and ad takes the source’s status (TikTok’s default for a child is ENABLE).',
+    meaning:
+      'Children set or defaulting to ENABLE serve once the copied campaign is turned on; the owner’s activation switch applies to every child named ENABLE.',
+  };
+}
+
 export function tiktokCopyImpact(plan: CompiledRequest, state: unknown[], route: CopyRoute): JsonObject {
   const b = body(plan),
     row = sourceRow(plan, state),
@@ -533,6 +552,8 @@ export function tiktokCopyImpact(plan: CompiledRequest, state: unknown[], route:
       budget: b.budget ?? 'the source campaign’s',
       ad_groups: custom && Array.isArray(b.adgroup_list) ? b.adgroup_list.length : 'all',
     },
+    // Lead decision S3-9 (2026-12-06): children may be ENABLE or default under a DISABLE copy (Q14), but the review says which.
+    children: tiktokCopyChildren(b),
     time_zone: 'Schedules are UTC (YYYY-MM-DD HH:MM:SS).',
     // What the copy duplicates of the source's ad groups (budgets and bids they keep unless the request names another budget), as the review read it.
     copied_ad_groups: (tree ? copiedGroups(b, tree) : []).map(({row: g, budget}) => ({
@@ -566,7 +587,10 @@ const treeOf = (state: unknown[]): Tree | undefined => {
     .find(Boolean);
   return t && Array.isArray(t.adgroups) && Array.isArray(t.ads) ? (t as unknown as Tree) : undefined;
 };
-const bidFields = ['bid_price', 'conversion_bid_price'];
+// deep_cpa_bid too: the engine reads it as a bid on any create (last look, S1-B).
+const bidFields = ['bid_price', 'conversion_bid_price', 'deep_cpa_bid'];
+/** The caps the source's tree feeds: with none of them set, a copy has nothing the tree could breach. */
+const treeCaps = ['max_budget_native', 'max_total_budget_native', 'max_daily_increase_native', 'max_bid_native'];
 /** The ad groups the copy makes: every one of the source's, or the listed ones with the budget the request gives them. */
 function copiedGroups(b: JsonObject, tree: Tree): {row: JsonObject; budget: unknown}[] {
   const listed =
@@ -599,8 +623,11 @@ export function tiktokCopyPolicyAmounts(plan: CompiledRequest, before: unknown, 
         unsupported.push({field: path, reason: 'unmapped'});
     };
   amount('/budget', 'campaign:copy', b.budget ?? row?.budget, isLifetime(row));
-  if (!tree) unsupported.push({field: 'adgroup_list', reason: 'unmapped'});
-  else
+  // Unread ad groups are unmeasured only where a cap could be breached by them (last look, S2-1): a plan's preflight reads no tree.
+  if (!tree) {
+    if (treeCaps.some(k => policy[k] !== undefined && policy[k] !== null))
+      unsupported.push({field: 'adgroup_list', reason: 'unmapped'});
+  } else
     for (const {row: g, budget} of copiedGroups(b, tree)) {
       const id = String(g.adgroup_id);
       amount('/adgroup/' + id + '/budget', 'adgroup:' + id, budget, isLifetime(g));
@@ -609,7 +636,10 @@ export function tiktokCopyPolicyAmounts(plan: CompiledRequest, before: unknown, 
           const bid = g[field];
           if (bid === undefined || bid === null || bid === 0 || bid === '0') continue;
           if (!(Number(bid) <= Number(policy.max_bid_native)))
-            unsupported.push({field: '/adgroup/' + id + '/' + field, reason: 'unmapped'});
+            unsupported.push({
+              field: '/adgroup/' + id + '/' + field + ' (the copy keeps a bid above max_bid_native)',
+              reason: 'unmapped',
+            });
         }
     }
   return {creating: true, amounts, old: [], ...(unsupported.length ? {unsupported} : {})};
@@ -625,12 +655,17 @@ export function tiktokCopyOutcome(d: JsonObject): boolean {
       (Array.isArray(data.adgroup_error_list) && data.adgroup_error_list.length === 0))
   );
 }
-/** "If errors occur (adgroup_error_list is not empty), task ID will not be generated": nothing was created. */
+/**
+ * "If errors occur (adgroup_error_list is not empty), task ID will not be generated": nothing was created. Only the manual page says so
+ * (last look, S3-1); the Smart+ page's row names the errors and no empty task ID, so there the answer stays uncertain. UNVERIFIED for
+ * Smart+ until the live check LV-46.
+ */
 export function tiktokCopyRejectionIsNonApplied(plan: CompiledRequest, status: number, answer: JsonObject): boolean {
   const data = obj(answer.data) ? answer.data : {};
   return (
     tiktokRejectionIsNonApplied(plan, status, answer) ||
-    (status === 200 &&
+    (tiktokCopyRoute(plan)?.smart === false &&
+      status === 200 &&
       answer.code === 0 &&
       (data.task_id === '' || data.task_id === undefined) &&
       Array.isArray(data.adgroup_error_list) &&
@@ -641,7 +676,7 @@ export function tiktokCopyRejectionIsNonApplied(plan: CompiledRequest, status: n
 const problems = (list: unknown): string[] =>
   (Array.isArray(list) ? list : []).slice(0, 10).map(e => redact(String(e).slice(0, 300)));
 /** What a finished task says went wrong, as closed facts (counts and the provider's own error texts, redacted); empty when every part copied. */
-export function tiktokCopyTaskProblems(answer: JsonObject, b: JsonObject): string[] {
+export function tiktokCopyTaskProblems(answer: JsonObject, b: JsonObject, tree?: Tree): string[] {
   const out: string[] = [],
     result = obj(answer.task_result) ? answer.task_result : {},
     info = obj(answer.task_info) ? answer.task_info : {},
@@ -652,6 +687,9 @@ export function tiktokCopyTaskProblems(answer: JsonObject, b: JsonObject): strin
   if (!groups.length) out.push('The task copied no ad group.');
   if (b.deep_copy_mode === 'CUSTOM' && Array.isArray(b.adgroup_list) && groups.length !== b.adgroup_list.length)
     out.push('The task copied ' + groups.length + ' of the ' + b.adgroup_list.length + ' ad groups asked for.');
+  // A DEFAULT copy takes every undeleted ad group of the source, as the review read them (last look, S3-4).
+  if (b.deep_copy_mode !== 'CUSTOM' && tree && groups.length !== tree.adgroups.length)
+    out.push('The task copied ' + groups.length + ' of the ' + tree.adgroups.length + ' ad groups of the source.');
   if (info.total_ad_count !== undefined && info.total_ad_count !== info.success_ad_count)
     out.push('The task copied ' + info.success_ad_count + ' of ' + info.total_ad_count + ' ads.');
   groups.forEach((g, i) => {
@@ -716,7 +754,7 @@ export async function verifyTiktokCopy(plan: CompiledRequest, v: Verification, r
         provider_status: state,
         problems: problems(obj(answer.task_result) ? answer.task_result.campaign_error_infos : []),
       });
-    const bad = tiktokCopyTaskProblems(answer, b),
+    const bad = tiktokCopyTaskProblems(answer, b, treeOf(v.state)),
       result = obj(answer.task_result) ? answer.task_result : {};
     campaign = typeof result.campaign_id === 'string' && numId(result.campaign_id) ? result.campaign_id : undefined;
     checks.push({task_id: task, provider_status: state, ...(campaign ? {campaign_id: campaign} : {})});
@@ -757,6 +795,8 @@ export async function verifyTiktokCopy(plan: CompiledRequest, v: Verification, r
         campaign_id: campaign,
         campaign_name: row!.campaign_name ?? null,
         operation_status: row!.operation_status,
+        // What the read-back does not cover (last look, S3-4): the task's own result and the campaign are checked, the copied ad groups are not.
+        not_verified: 'Ad group budgets, schedules and overrides of the copy are not read back.',
       },
     ],
     resources: [{campaign_id: campaign, account_id: plan.accountId, meaning: 'The campaign this copy task created.'}],
@@ -860,7 +900,15 @@ async function readTree(
       tree: {
         campaign_id: campaign,
         adgroups: groups.map(g => ({
-          ...pick(g, ['adgroup_name', 'budget_mode', 'budget', 'bid_type', 'bid_price', 'conversion_bid_price']),
+          ...pick(g, [
+            'adgroup_name',
+            'budget_mode',
+            'budget',
+            'bid_type',
+            'bid_price',
+            'conversion_bid_price',
+            'deep_cpa_bid',
+          ]),
           adgroup_id: String(g.adgroup_id),
         })),
         ads: ads
@@ -934,8 +982,9 @@ function copyFamily(route: CopyRoute): ReviewedFamily {
         'This copy is created enabled and starts serving once TikTok has built it. Review the budgets and provide spend_change_confirmed=true.',
     },
     activates: copyStartsServing,
+    // Only the spend-text scan is exempt (Q14: an ENABLE child under a DISABLE copy asks no spend flag). The activation scan stays on: the owner's
+    // switch holds under a paused parent too, so an ENABLE ad group or ad in the body is refused when allow_activation is false (last look, S1-A).
     exemptFromSpendTextMatch: true,
-    exemptFromActivationScan: true,
     policyAmounts: (plan, before, policy) => tiktokCopyPolicyAmounts(plan, before, policy),
     outcome: (plan, result) => tiktokCopyOutcome(obj(result.data) ? result.data : {}),
     rejectionIsNonApplied: (plan, status, answer) => tiktokCopyRejectionIsNonApplied(plan, status, answer),

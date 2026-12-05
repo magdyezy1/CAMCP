@@ -187,18 +187,15 @@ export function tiktokCreated(
     const inner = tiktokCreated({...plan, path: copied.path, body: copied.body}, read_, context);
     if (!inner) return inner;
     // The lead's review S1-1 (never a second copy): the copy is built after TikTok answers (about five minutes for a Smart+ one), so a campaign
-    // list that lacks the name proves nothing, and a campaign of that name is shown but never taken for this copy (a same-named campaign, an
-    // earlier copy's, would be): the lookup finds nothing and proves nothing. Only the task's own read settles a copy, and its ID is what was lost.
+    // list that lacks the name proves nothing: absence is never shown (`complete` is false unless something was found), and a copy has no
+    // replacement. A campaign of the copy's new name, created after the send in this advertiser, is shown as found (the lead's decision,
+    // 2026-12-06, S2-4): the user may accept it as the copy. The lookup is marked `neverAbsent`, so the guard's refusal names the exit that works.
     return {
       ...inner,
+      neverAbsent: true,
       match(responses, submittedAt, checkedAt) {
         const m = inner.match(responses, submittedAt, checkedAt);
-        return {
-          ...m,
-          found: [],
-          undated: [...(m.undated ?? []), ...m.found.map(f => ({id: f.id, name: f.name}))],
-          complete: false,
-        };
+        return m.found.length ? m : {...m, complete: false};
       },
     };
   }

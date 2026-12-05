@@ -980,12 +980,18 @@ function fillRequestId(
     // 1 to 2^63 - 1, never 0: the range the contract accepts.
     value = String((digest.readBigUInt64BE(0) % 9223372036854775807n) + 1n);
   complete(plan, advertiser, {body: {...b, request_id: value}});
+  // A copy task page says the key holds within a 10-second cache time, then a new request (last look, S3-2).
+  const holds = keyedCopyRoutes.has(routeOf(plan))
+    ? 'TikTok requires one on this create and holds it for 10 seconds only (after that the same key is a new request)'
+    : 'TikTok requires one on this create and uses it to create the object only once';
   return {
     value,
     message:
       'request_id ' +
       value +
-      ', filled by AMCP: TikTok requires one on this create and uses it to create the object only once. It is derived from this review, so a later review of the same request has another key, except a replacement of an uncertain create, which keeps the key of the review it replaces. Send your own request_id to use one.',
+      ', filled by AMCP: ' +
+      holds +
+      '. It is derived from this review, so a later review of the same request has another key, except a replacement of an uncertain create, which keeps the key of the review it replaces. Send your own request_id to use one.',
   };
 }
 /** An inspect's judgement of a keyless Smart+ create (the hook of `ResourceBindingHooks.inspectProbe`): the same request with a key present, and what a prepare does. */

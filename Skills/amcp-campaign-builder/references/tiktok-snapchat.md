@@ -1350,20 +1350,26 @@ Value", "Lookback window")
   `tiktok_campaign_copy_task_create` a manual one, inside the same advertiser, as one asynchronous TikTok
   task. Both are allowlist-only: AMCP never refuses on the list, TikTok's `40118` is a definitive refusal
   (nothing is created) and the answer says to ask TikTok to allowlist the advertiser.
-- Send `campaign_id` (the source), a `request_id` (a string holding a 64-bit integer: TikTok's key for
-  the task) and, optionally, `campaign_name` (TikTok's default is `COPIED_` and the source's name),
-  `budget`, one shared schedule (UTC `YYYY-MM-DD HH:MM:SS`) and `deep_copy_mode`: `DEFAULT` copies every
-  ad group and ad; `CUSTOM` copies only `adgroup_list`, each with its overrides and `ad_list`.
-- The copy is created `DISABLE`. Only an explicit `operation_status: "ENABLE"` makes a copy that serves,
-  and then execute needs `spend_change_confirmed` and the owner's activation switch, as every active create.
-  The owner's budget caps see the copy's budget and every ad group budget the request names; the review
-  does not read the source's ad groups.
+- Send `campaign_id` (the source) and `operation_status`, and, optionally, `campaign_name` (TikTok's
+  default is `COPIED_` and the source's name), `budget`, one shared schedule (UTC `YYYY-MM-DD HH:MM:SS`)
+  and `deep_copy_mode`: `DEFAULT` copies every ad group and ad; `CUSTOM` copies only `adgroup_list`, each
+  with its overrides and `ad_list`. Leave `request_id` out: AMCP fills one (TikTok holds the key for 10
+  seconds only) and the review says so; a `request_id` of your own is kept.
+- `operation_status` is always named: `DISABLE` for a paused copy (a request without it is refused), or
+  `ENABLE` for a copy that serves, which needs `spend_change_confirmed` and the owner's activation switch.
+  An ad group or ad named `ENABLE` also needs the activation switch; the review lists which children are
+  `ENABLE` and that the rest take the source's status.
+- The review reads the source's ad groups and ads. The owner's caps see the campaign budget, each copied
+  ad group's budget (your override or the source's) and each copied bid; a bid above the bid cap is a
+  refusal that names the ad group.
 - A source of the other kind is refused with the other action named. From 2027-01-01 a manual non-Search
   Sales, App Promotion or Lead Generation source is refused (`PROVIDER_DEPRECATED`) as its create is.
 - `verify` reads the task: `pending` while TikTok reports `RUNNING` (manual: about a minute, Smart+: about
   five), `verified` when the new campaign exists with every ad group and ad copied, `failed` with the
-  provider's own errors when only part was. Never send the copy again: a lost answer is looked up by the
-  new campaign's name (`reconcile`), and an identical copy is refused while the first is uncertain.
+  provider's own errors when only part was. Never send the copy again: after a lost answer `reconcile`
+  looks for a campaign of the new name made after the send (found: accept it), but it never shows that
+  none exists, and a copy has no replacement. An identical copy is refused while the first is uncertain;
+  change the request (another new name) to make a different copy.
 - A plan cannot yet `$ref` the new campaign's ID: it exists only once the task finishes (the verification
   names it).
 
