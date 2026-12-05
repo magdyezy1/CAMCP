@@ -200,7 +200,7 @@ function shape(row: JsonObject, creating: boolean, set: RuleSet, at: string) {
         ];
         if (
           required.some(k => row[k] === undefined) ||
-          nested.valueSettings!.some(k => row.valueSettings?.[k] === undefined)
+          (leaves.valueSettings !== false && nested.valueSettings!.some(k => row.valueSettings?.[k] === undefined))
         )
           fail(
             'Provide the complete business definition: primary/secondary, category, counting, attribution, windows, value/currency behavior and call duration where applicable.',
@@ -257,7 +257,8 @@ export function assertGoogleConversionAction(p: CompiledRequest) {
     )
       fail('Review 1–25 atomic operations with resource-name receipts and no header/query overrides.');
   });
-  if (!Array.isArray(body.operations) || !body.operations.length) return set.done();
+  // A list that is missing, empty or over the size limit is refused alone: its operations are not read.
+  if (!Array.isArray(body.operations) || !body.operations.length || body.operations.length > 25) return set.done();
   const seen = new Set<string>();
   (body.operations as unknown[]).forEach((op, i) => {
     const at = 'operations[' + i + ']';
@@ -281,7 +282,8 @@ export function assertGoogleConversionAction(p: CompiledRequest) {
       const before = set.found.length;
       shape(r, o.create !== undefined, set, where);
       const whole = set.found.length === before;
-      if (o.create) key = 'name:' + r.name;
+      // A create without a name, or with a refused one, has no name to repeat.
+      if (o.create) key = r.name !== undefined && named(r.name) ? 'name:' + r.name : undefined;
       else key = take(set, where + '.resourceName', () => resource(p, r.resourceName));
       if (o.update && whole)
         set.rule(at + '.updateMask', () => {

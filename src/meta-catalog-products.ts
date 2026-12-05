@@ -211,7 +211,8 @@ export function assertMetaCatalogProductFields(b: JsonObject, into?: ReturnType<
       invalid('inventory is a whole number of at least 0.');
   });
   set.rule('currency', () => {
-    if (typeof b.currency !== 'string' || !/^[A-Z]{3}$/.test(b.currency)) invalid('currency is an ISO 4217 code.');
+    if (b.currency !== undefined && (typeof b.currency !== 'string' || !/^[A-Z]{3}$/.test(b.currency)))
+      invalid('currency is an ISO 4217 code.');
   });
   set.rule('allow_upsert', () => {
     if (b.allow_upsert !== undefined && typeof b.allow_upsert !== 'boolean') invalid('allow_upsert is true or false.');

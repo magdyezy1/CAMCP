@@ -90,7 +90,8 @@ export function assertLinkedInConversion(p: CompiledRequest) {
   if (!linkedinConversionKind(p)) return;
   account(p);
   // r25-violations-waves-2a: every broken rule at once; a pair that did not parse stops the rules that compare against it.
-  const set = violationSet('INVALID_CONVERSION_LINK'),
+  // A value that does not parse is INVALID_RESTLI_QUERY, recorded with its own code, so an earlier broken rule stays the first refusal.
+  const set = violationSet('INVALID_CONVERSION_LINK', ['INVALID_RESTLI_QUERY']),
     pairs = conversionPairs(p, set),
     batch = !single(p),
     method = p.headers['X-RestLi-Method']?.toUpperCase();

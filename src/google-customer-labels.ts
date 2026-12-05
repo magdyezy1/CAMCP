@@ -77,12 +77,15 @@ export function assertGoogleCustomerLabels(p: CompiledRequest): void {
   (body.operations as unknown[]).forEach((op, i) => {
     const at = 'operations[' + i + ']';
     // A create is outside the contract whatever else is wrong, so it stands at once.
-    if (object(op) && Object.hasOwn(op, 'create'))
+    if (object(op) && Object.hasOwn(op, 'create')) {
+      // What an earlier rule recorded is refused first, as before (the old first refusal).
+      set.done();
       throw new MirrorError(
         'WRITE_CONTRACT_UNAVAILABLE',
         "Applying a label to a customer is outside the reviewed contract: Google's v25 reference marks both CustomerLabel fields output only and gives a create no resource name. Only removal is reviewed.",
         {operation: 'create', source: 'https://developers.google.com/google-ads/api/reference/rpc/v25/CustomerLabel'},
       );
+    }
     if (!set.rule(at, () => !object(op) && fail('Each operation removes one customer label.'))) return;
     const o = op as JsonObject;
     set.rule(at, () => only(o, ['remove']));

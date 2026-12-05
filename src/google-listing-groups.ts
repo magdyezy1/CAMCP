@@ -222,7 +222,10 @@ function operations(p: CompiledRequest, into?: RuleSet): {groups: string[]; ops:
     return true;
   };
   const joins = (g: string, field: string, i: number) => {
+    const before = groups.size;
     groups.add(g);
+    // The limit is said once, by the operation that brought the first group over it: a group already counted adds nothing.
+    if (groups.size === before) return;
     run(field, () => {
       if (groups.size > maxGroups)
         invalid(

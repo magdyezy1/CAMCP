@@ -165,7 +165,8 @@ export function assertLinkedInRule(p: CompiledRequest) {
   const selected = accountUrn(p),
     m = mode(p);
   // r25-violations-waves-2a: every broken rule at once; the REST.li mode is a guard (the query rule reads it), and the rows are judged by ruleInputs.
-  const set = violationSet('INVALID_CONVERSION_RULE');
+  // A string `ids` that does not parse is INVALID_RESTLI_QUERY, a rule of the contract recorded with its own code, so an earlier broken rule stays the first refusal.
+  const set = violationSet('INVALID_CONVERSION_RULE', ['INVALID_RESTLI_QUERY']);
   if (
     !set.rule('X-RestLi-Method', () => {
       if (

@@ -695,3 +695,324 @@ test('Meta catalog import: the request rules and each product together', () => {
   );
   first(e, 'catalog_id');
 });
+
+// --- Review fixes (the Opus review of 24869fbf) -----------------------------------------------------------------------------------
+// S1: a code the set does not collect never replaces the old first refusal; one broken rule answers the old envelope.
+test('S1-1 Google customer labels: a create stands after the rules before it, and alone it is WRITE_CONTRACT_UNAVAILABLE', () => {
+  const path = '/v25/customers/' + customer + '/customerLabels:mutate';
+  const labels = (operations, extra = {}) => () =>
+    assertGoogleCustomerLabels({...gads('/customerLabels:mutate', {operations}, extra), path});
+  const removal = /removes one customer label/;
+  const e = caught(labels([5, {create: {}}]));
+  assertRefused(e, 'INVALID_CUSTOMER_LABEL_REMOVAL', {status: 400, message: removal});
+  assert.equal(e.details.violations, undefined);
+  assertRefused(caught(labels([{create: {}}], {query: {x: '1'}})), 'INVALID_CUSTOMER_LABEL_REMOVAL', {
+    status: 400,
+    message: /exact customer route/,
+  });
+  const create = caught(labels([{create: {}}]));
+  assertRefused(create, 'WRITE_CONTRACT_UNAVAILABLE', {status: 400});
+  assert.equal(create.details.operation, 'create');
+});
+
+test('S1-2 LinkedIn conversion rules: an unparsable ids is INVALID_RESTLI_QUERY, and an earlier broken rule stays the first refusal', () => {
+  const batch = (headers = {}) =>
+    assertLinkedInRule(
+      li(
+        'POST',
+        '/rest/conversions',
+        {entities: {}},
+        {
+          headers: {'X-RestLi-Method': 'BATCH_PARTIAL_UPDATE', ...headers},
+          query: {account: 'urn:li:sponsoredAccount:507', ids: 'List(1'},
+        },
+      ),
+    );
+  const e = together(caught(() => batch({'X-Foo': '1'})), 'INVALID_CONVERSION_RULE', ['headers', 'body'], 2);
+  first(e, 'headers', /versioned REST\.li 2\.0/);
+  assert.equal(e.status, 400);
+  assert.deepEqual(
+    e.details.violations.map(v => v.code),
+    ['INVALID_CONVERSION_RULE', 'INVALID_RESTLI_QUERY'],
+  );
+  const lone = caught(() => batch());
+  assertRefused(lone, 'INVALID_RESTLI_QUERY', {status: 400, message: /REST\.li List/});
+  assert.equal(lone.details.violations, undefined);
+});
+
+test('S1-3 LinkedIn conversion links: an unparsable value is INVALID_RESTLI_QUERY, and an earlier broken rule stays the first refusal', () => {
+  const pair = {campaign: 'urn:li:sponsoredCampaign:1', conversion: 'urn:lla:llaPartnerConversion:2'};
+  const put = (body, ids, headers = {}) =>
+    assertLinkedInConversion(li('PUT', '/rest/campaignConversions', body, {headers, query: {ids}}));
+  const e = together(
+    caught(() => put({entities: {'(campaign:': {}}}, [pair], {'X-Foo': '1'})),
+    'INVALID_CONVERSION_LINK',
+    ['headers', 'body.entities'],
+    2,
+  );
+  first(e, 'headers', /native versioned REST\.li 2\.0/);
+  assert.equal(e.status, 400);
+  assert.deepEqual(
+    e.details.violations.map(v => v.code),
+    ['INVALID_CONVERSION_LINK', 'INVALID_RESTLI_QUERY'],
+  );
+  const second = together(
+    caught(() => put({entities: {}}, [{campaign: 'x'}, '(campaign:'])),
+    'INVALID_CONVERSION_LINK',
+    ['ids[0]', 'ids[1]'],
+    2,
+  );
+  first(second, 'ids[0]', /exact campaign and conversion URN pair/);
+  assertRefused(caught(() => put({entities: {}}, ['(campaign:'])), 'INVALID_RESTLI_QUERY', {status: 400});
+});
+
+test('S1-4 Meta catalog import: a bad sale price does not replace the allow_upsert refusal', () => {
+  const product = {retailer_id: 'a', name: 'n', price: '10', currency: 'USD', image_url: 'https://a.example/i.png'};
+  const e = together(
+    caught(() =>
+      metaCatalogIngestion({
+        gateway: 'meta_native_action',
+        catalog_id: '1',
+        products: [{...product, sale_price: 'zz'}],
+      }),
+    ),
+    'INVALID_ARGUMENT',
+    ['allow_upsert', 'sale_price'],
+    2,
+  );
+  first(e, 'allow_upsert', /Explicitly choose/);
+  assert.equal(e.status, 400);
+  assert.deepEqual(
+    e.details.violations.map(v => v.code),
+    ['INVALID_ARGUMENT', 'INVALID_CATALOG_SALE'],
+  );
+});
+
+// S2
+test('S2-1 Meta catalog import: a refused allow_upsert is one violation, not judged again for each product', () => {
+  const product = {retailer_id: 'a', name: 'n', price: '10', currency: 'USD', image_url: 'https://a.example/i.png'};
+  for (const allow_upsert of ['yes', null])
+    alone(
+      caught(() =>
+        metaCatalogIngestion({gateway: 'meta_native_action', catalog_id: '1', allow_upsert, products: [product]}),
+      ),
+      'INVALID_ARGUMENT',
+      'allow_upsert',
+    );
+});
+
+test('S2-2 Meta catalog products: a missing currency is "Required", not also "not an ISO code"', () => {
+  const e = caught(() =>
+    assertMetaCatalogProductFields({retailer_id: 'r', name: 'n', price: 100, image_url: 'https://a.example/i.png'}),
+  );
+  assertRefused(e, 'INVALID_META_CATALOG_PRODUCT', {status: 400, message: /Required: currency/});
+  assert.equal(e.details.violations, undefined);
+  assert.deepEqual(e.details.fields, ['currency']);
+});
+
+test('S2-3 Google listing group build: a mixed-kind target list does not read its kind', () => {
+  const build = (action, payload) => () =>
+    parseListingGroupBuild({gateway: 'google_ads_native_action', arguments: {action, account_id: '123', payload}});
+  const mixed = [{asset_group_id: '1'}, {ad_group_id: '2'}];
+  const a = alone(
+    caught(
+      build('AMCP_MATCH_LISTING_GROUPS', {targets: mixed, list: {item_ids: ['a']}, cpc_bid_micros: '100'}),
+    ),
+    'INVALID_ARGUMENT',
+    'payload.targets',
+  );
+  assert.match(a.message, /never both/);
+  const b = alone(
+    caught(build('AMCP_COPY_LISTING_GROUPS', {targets: mixed, source: {asset_group_id: '3'}})),
+    'INVALID_ARGUMENT',
+    'payload.targets',
+  );
+  assert.match(b.message, /never both/);
+});
+
+test('S2-4 Google list: a refused header or a blank cell is said once, and the rows are not read by a refused header', () => {
+  const parsed = value => () => {
+    const set = violationSet('INVALID_ARGUMENT');
+    parseList(value, set);
+    set.done();
+  };
+  const header = alone(caught(parsed({csv: 'name,code\n,123'})), 'INVALID_ARGUMENT', 'payload.list.csv');
+  assert.match(header.message, /more than one column/);
+  const blank = alone(caught(parsed({csv: 'item_id,title\n,x'})), 'INVALID_ARGUMENT', 'payload.list.csv');
+  assert.match(blank.message, /has no item id/);
+  const bare = alone(caught(parsed({csv: 'a\n \nb'})), 'INVALID_ARGUMENT', 'payload.list.csv');
+  assert.match(bare.message, /has no item id/);
+});
+
+test('S2-5 Google conversion actions: two creates without a name are not the same name twice', () => {
+  const row = {type: 'WEBPAGE', status: 'ENABLED', category: 'PURCHASE'};
+  const e = together(
+    caught(() =>
+      assertGoogleConversionAction(
+        gads('/conversionActions:mutate', {operations: [{create: row}, {create: {...row}}]}),
+      ),
+    ),
+    'INVALID_CONVERSION_ACTION',
+    ['operations[0].create', 'operations[1].create'],
+    2,
+  );
+  assert.ok(!e.details.violations.some(v => /only once/.test(v.message)), 'no name, so no duplicate name');
+});
+
+test('S2-6 size limits refuse alone: conversion actions, build targets and list rows are not read past their limit', () => {
+  const creates = Array.from({length: 26}, (_, i) => ({
+    create: {name: 'n' + i, category: i === 25 ? 'NOPE' : 'PURCHASE', type: 'WEBPAGE', status: 'ENABLED'},
+  }));
+  const ops = alone(
+    caught(() => assertGoogleConversionAction(gads('/conversionActions:mutate', {operations: creates}))),
+    'INVALID_CONVERSION_ACTION',
+    'operations',
+  );
+  assert.match(ops.message, /1–25/);
+  const targets = [...Array.from({length: 40}, (_, i) => ({ad_group_id: String(i + 1)})), 5];
+  const build = alone(
+    caught(() =>
+      parseListingGroupBuild({
+        gateway: 'google_ads_native_action',
+        arguments: {
+          action: 'AMCP_MATCH_LISTING_GROUPS',
+          account_id: '123',
+          payload: {targets, list: {item_ids: ['a']}},
+        },
+      }),
+    ),
+    'INVALID_ARGUMENT',
+    'payload.targets',
+  );
+  assert.match(build.message, /at most 40 targets/);
+  const csv = Array.from({length: 20001}, (_, i) => (i === 5 ? ' ' : 'a' + i)).join('\n');
+  const set = violationSet('INVALID_ARGUMENT');
+  parseList({csv}, set);
+  const rows = alone(caught(() => set.done()), 'INVALID_ARGUMENT', 'payload.list.csv');
+  assert.match(rows.message, /at most 20000 lines/);
+});
+
+test('S2-7 Google listing groups: the group limit is said once, by the operation that passed it', () => {
+  const name = (group, node) => 'customers/' + customer + '/assetGroupListingGroupFilters/' + group + '~' + node;
+  const operations = [...Array.from({length: 11}, (_, i) => ({remove: name(i + 1, 1)})), {remove: name(1, 2)}];
+  const e = alone(
+    caught(() =>
+      assertGoogleListingGroups(
+        gads('/assetGroupListingGroupFilters:mutate', {operations}, {
+          path: '/v25/customers/' + customer + '/assetGroupListingGroupFilters:mutate',
+        }),
+      ),
+    ),
+    'INVALID_LISTING_GROUP',
+    'operations[10].remove',
+  );
+  assert.match(e.message, /asset group number 11/);
+});
+
+// S2-8: the paths no test sent a mutant through.
+test('S2-8 Google listing groups: two broken operations are both judged by the review', () => {
+  const create = group => ({
+    create: {
+      assetGroup: 'customers/' + customer + '/assetGroups/' + group,
+      type: 'UNIT_INCLUDED',
+      listingSource: 'SHOPPING',
+      resourceName: 'junk',
+    },
+  });
+  together(
+    caught(() =>
+      assertGoogleListingGroups(
+        gads('/assetGroupListingGroupFilters:mutate', {operations: [create(5), create(6)]}, {
+          path: '/v25/customers/' + customer + '/assetGroupListingGroupFilters:mutate',
+        }),
+      ),
+    ),
+    'INVALID_LISTING_GROUP',
+    ['operations[0].create.resourceName', 'operations[1].create.resourceName'],
+    2,
+  );
+});
+
+test('S2-8 Google conversion actions: the rules a type adds are judged with the row', () => {
+  const row = {
+    name: 'n',
+    category: 'PURCHASE',
+    type: 'AD_CALL',
+    status: 'ENABLED',
+    primaryForGoal: true,
+    countingType: 'ONE_PER_CLICK',
+    clickThroughLookbackWindowDays: 30,
+    phoneCallDurationSeconds: 60,
+    viewThroughLookbackWindowDays: 5,
+    valueSettings: {defaultValue: 1, defaultCurrencyCode: 'USD', alwaysUseDefaultValue: false},
+    attributionModelSettings: {attributionModel: 'GOOGLE_ADS_LAST_CLICK'},
+  };
+  together(
+    caught(() => assertGoogleConversionAction(gads('/conversionActions:mutate', {operations: [{create: row}]}))),
+    'INVALID_CONVERSION_ACTION',
+    ['operations[0].create.viewThroughLookbackWindowDays', 'operations[0].create.valueSettings.alwaysUseDefaultValue'],
+    2,
+  );
+});
+
+test('S2-8 Meta catalog products: a review judges the headers and every field of a product object together', () => {
+  const product = {retailer_id: 'r', name: ' ', price: 100, currency: 'usd', image_url: 'https://a.example/i.png'};
+  together(
+    caught(() =>
+      assertMetaCatalogProduct(
+        meta('meta_product_catalog_id_products_create', 'POST', '123/products', product, {query: {x: '1'}}),
+      ),
+    ),
+    'INVALID_META_CATALOG_PRODUCT',
+    ['headers', 'name', 'currency'],
+    3,
+  );
+});
+
+test('S2-8 Meta catalog import: the import limit, a product field rule and a sale rule are collected with their own codes', () => {
+  const product = {retailer_id: 'a', name: 'n', price: '10', currency: 'USD', image_url: 'https://a.example/i.png'};
+  const limit = together(
+    caught(() =>
+      metaCatalogIngestion({gateway: 'meta_native_action', catalog_id: 'abc', allow_upsert: true, products: []}),
+    ),
+    'INVALID_ARGUMENT',
+    ['catalog_id', 'products'],
+    2,
+  );
+  assert.deepEqual(
+    limit.details.violations.map(v => v.code),
+    ['INVALID_ARGUMENT', 'CATALOG_IMPORT_LIMIT'],
+  );
+  const products = together(
+    caught(() =>
+      metaCatalogIngestion({
+        gateway: 'meta_native_action',
+        catalog_id: '1',
+        allow_upsert: true,
+        products: [
+          {...product, description: 'x'.repeat(5001)},
+          {...product, retailer_id: 'b', sale_price: 'zz'},
+        ],
+      }),
+    ),
+    'INVALID_META_CATALOG_PRODUCT',
+    ['description', 'sale_price'],
+    2,
+  );
+  assert.deepEqual(
+    products.details.violations.map(v => v.code),
+    ['INVALID_META_CATALOG_PRODUCT', 'INVALID_CATALOG_SALE'],
+  );
+});
+
+test('S2-8 LinkedIn tracking: a foreign account stands first, before a broken header', () => {
+  const key = '(adEntity:(sponsoredAccount:urn:li:sponsoredAccount:999))';
+  const e = caught(() =>
+    assertLinkedInTracking(
+      li('PUT', '/rest/adTrackingParameters/' + encodeURIComponent(key), {customValueParameters: {a: 'b'}}, {
+        headers: {'X-Foo': '1'},
+      }),
+    ),
+  );
+  assertRefused(e, 'ACCOUNT_SCOPE_MISMATCH', {status: 403});
+});

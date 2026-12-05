@@ -176,6 +176,7 @@ export function parseList(value: unknown, into?: RuleSet): ParsedList | undefine
     })
   )
     return undefined;
+  const blank = new Set<number>();
   let given: unknown[] = [],
     received = '',
     read: Pick<ParsedList, 'header' | 'column'> = {};
@@ -211,8 +212,10 @@ export function parseList(value: unknown, into?: RuleSet): ParsedList | undefine
     const names = (rows[0] ?? []).map(c => c.trim().toLowerCase()),
       at = names.findIndex(c => idColumns.includes(c)),
       body = at >= 0 ? rows.slice(1) : rows;
-    if (at < 0)
-      run(field + '.csv', () => {
+    // A refused header leaves no column to read the rows by, so the answer stops there.
+    if (
+      at < 0 &&
+      !run(field + '.csv', () => {
         // No header the list knows: the file is one id a line and nothing else, or it is refused. A Shopify export (`Handle,Variant SKU`), a
         // file with ";" (`item_id;title`) and a title line (`Product ID`) were read as ids, and a tree was built from them (the Opus review, S2-1).
         const wide = rows.findIndex(r => r.length > 1),
@@ -235,16 +238,24 @@ export function parseList(value: unknown, into?: RuleSet): ParsedList | undefine
             field + '.csv',
             {row: row + 1, accepted: ['item_id', 'id', 'offer_id', 'sku']},
           );
-      });
-    run(field + '.csv', () => {
-      if (body.length > maxListRows)
-        bad('payload.list.csv holds at most ' + maxListRows + ' lines.', field + '.csv', {limit: maxListRows});
-    });
+      })
+    )
+      return undefined;
+    // A list over the size limit is refused alone: its rows are not read.
+    if (
+      !run(field + '.csv', () => {
+        if (body.length > maxListRows)
+          bad('payload.list.csv holds at most ' + maxListRows + ' lines.', field + '.csv', {limit: maxListRows});
+      })
+    )
+      return undefined;
     given = body.map((r, i) => {
       const cell = (r[Math.max(at, 0)] ?? '').trim();
-      run(field + '.csv', () => {
+      // A blank cell is said once, by its row rule: the id rule below skips it.
+      const held = run(field + '.csv', () => {
         if (!cell) bad('A row of payload.list.csv has no item id.', field + '.csv', {row: i + 1});
       });
+      if (!held) blank.add(i);
       return cell;
     });
     received = text as string;
@@ -252,6 +263,7 @@ export function parseList(value: unknown, into?: RuleSet): ParsedList | undefine
   }
   const seen = new Map<string, string>();
   for (const [i, raw] of given.entries()) {
+    if (blank.has(i)) continue;
     const id = typeof raw === 'number' && Number.isSafeInteger(raw) ? String(raw) : raw;
     const held = run(field, () => {
       if (typeof id !== 'string' || !id.trim() || id.trim().length > maxIdLength || /[\x00-\x1f\x7f]/.test(id))
@@ -387,7 +399,9 @@ export function parseListingGroupBuild(input: JsonObject): BuildCall {
     if (!Array.isArray(list) || !list.length)
       bad('payload.targets lists the ad groups or asset groups to change.', 'payload.targets', {limit: maxTargets});
   });
-  if (listed) {
+  // A list over the size limit is refused alone: its targets are not parsed.
+  if (
+    listed &&
     set.rule('payload.targets', () => {
       if ((list as unknown[]).length > maxTargets)
         bad(
@@ -401,16 +415,21 @@ export function parseListingGroupBuild(input: JsonObject): BuildCall {
             limit: maxTargets,
           },
         );
-    });
+    })
+  ) {
     const found = (list as unknown[]).map(t => take(set, 'payload.targets', () => targetOf(t, 'payload.targets')));
     // The kind and the duplicate rules read every target, so they run when each target held.
     if (found.every(t => t)) {
       targets = found as Target[];
-      kind = targets[0]!.kind;
-      set.rule('payload.targets', () => {
-        if (targets.some(t => t.kind !== kind))
-          bad('The targets are all ad groups or all asset groups, never both.', 'payload.targets');
-      });
+      const first = targets[0]!.kind;
+      // The kind is known only when the targets agree on it: the rules that read it wait for this one.
+      if (
+        set.rule('payload.targets', () => {
+          if (targets.some(t => t.kind !== first))
+            bad('The targets are all ad groups or all asset groups, never both.', 'payload.targets');
+        })
+      )
+        kind = first;
       set.rule('payload.targets', () => {
         if (new Set(targets.map(t => t.id)).size !== targets.length) bad('A target is named twice.', 'payload.targets');
       });
