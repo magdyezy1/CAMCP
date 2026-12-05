@@ -1036,7 +1036,8 @@ test('S2-8 Meta catalog import: the import limit, a product field rule and a sal
       }),
     ),
     'INVALID_META_CATALOG_PRODUCT',
-    ['description', 'sale_price'],
+    // r25-violations-waves-3b (2a last look S3-1): a product's entry carries its product path, as X's do.
+    ['products[0].description', 'sale_price'],
     2,
   );
   assert.deepEqual(
