@@ -905,6 +905,7 @@ test('Google image usage: the view, the asset and the limit are judged at once',
   f.store.putDocument(f.actor.tenantId, 'workspace_asset', 'asset-143', f.asset);
   const r = await f.call({reference_view: 'nope', limit: 1001});
   assert.equal(r.success, false);
+  assert.equal(r.error.code, 'INVALID_ARGUMENT');
   assert.deepEqual(
     r.error.details.violations.map(v => v.field),
     ['reference_view', 'asset_id', 'limit'],
