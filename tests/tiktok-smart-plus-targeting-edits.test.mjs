@@ -1,0 +1,350 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {Store} from '../dist/src/store.js';
+import {Registry} from '../dist/src/catalog.js';
+import {MirrorService} from '../dist/src/service.js';
+import {NativeTransport} from '../dist/src/transport.js';
+import {saveSpendPolicy} from '../dist/src/spend-policy.js';
+import {
+  assertTiktokSmartPlusAdgroupUpdate,
+  tiktokSmartPlusAdgroupUpdateFamily,
+  tiktokSmartPlusAdgroupUpdateImpact,
+  tiktokSmartPlusAdgroupUpdatePath,
+  tiktokSmartPlusAdgroupUpdatePrerequisites,
+  tiktokSmartPlusAdgroupUpdateVerification,
+} from '../dist/src/tiktok-smart-plus-adgroup-updates.js';
+
+/**
+ * r25-m4b-smartsettings, E5 and E9. "Update an Upgraded Smart+ Ad Group" (content_slug update-an-upgraded-smart-ad-group, v1.3, read 2026-12-06) still does
+ * not say whether a targeting_spec replaces or merges, so a targeting edit is a full restatement; it widens or narrows who is reached, so it is a spend edit.
+ * Synthetic IDs only.
+ */
+const TIKTOK = '31313131-3131-4313-8313-313131313131',
+  gateway = 'tiktok_native_action',
+  account = '123';
+const actor = {tenantId: 'tiktok-smart-plus-targeting-edits', userId: 'operator', role: 'operator'},
+  owner = {...actor, role: 'admin'},
+  key = Buffer.alloc(32, 91).toString('base64');
+const group = (extra = {}) => ({
+  adgroup_id: '300',
+  campaign_id: '80',
+  adgroup_name: 'Group 300',
+  operation_status: 'DISABLE',
+  promotion_type: 'WEBSITE',
+  placement_type: 'PLACEMENT_TYPE_AUTOMATIC',
+  targeting_optimization_mode: 'AUTOMATIC',
+  suggestion_audience_enabled: false,
+  targeting_spec: {location_ids: ['6252001'], languages: ['en'], spc_audience_age: 'OVER_EIGHTEEN'},
+  ...extra,
+});
+const campaignRow = (extra = {}) => ({
+  campaign_id: '80',
+  objective_type: 'WEB_CONVERSIONS',
+  sales_destination: 'WEBSITE',
+  smart_plus_adgroup_mode: 'MULTIPLE',
+  ...extra,
+});
+const audience = (id, extra = {}) => ({audience_details: {audience_id: id, is_creator: true, is_valid: true, ...extra}});
+
+// ---------- the family, through the service: spend gate, one write, read-back ----------
+function fixture() {
+  const store = new Store(':memory:', key),
+    connection = {
+      id: TIKTOK,
+      tenantId: actor.tenantId,
+      gateway,
+      accounts: [account],
+      writeAccounts: [account],
+      enabled: true,
+      label: 'Synthetic TikTok',
+      scopes: [],
+    };
+  store.putConnection(owner, connection, {accessToken: 'synthetic'});
+  saveSpendPolicy(store, owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending'}});
+  const groups = {300: group()},
+    writes = [];
+  let n = 0;
+  const ok = data => Response.json({code: 0, message: 'OK', request_id: 'r' + ++n, data});
+  const transport = new NativeTransport(async (raw, init = {}) => {
+    const u = new URL(String(raw)),
+      path = u.pathname.replace(/^\/open_api/, ''),
+      method = init.method ?? 'GET';
+    if (method === 'GET' && path === '/v1.3/smart_plus/adgroup/get/') {
+      const f = JSON.parse(u.searchParams.get('filtering')),
+        rows = Object.values(groups).filter(g => f.adgroup_ids?.includes(g.adgroup_id));
+      return ok({list: structuredClone(rows), page_info: {page: 1, page_size: 100, total_number: rows.length, total_page: 1}});
+    }
+    if (method === 'GET' && path === '/v1.3/smart_plus/campaign/get/')
+      return ok({list: [campaignRow()], page_info: {page: 1, page_size: 100, total_number: 1, total_page: 1}});
+    if (method === 'GET' && path === '/v1.3/dmp/custom_audience/get/') {
+      const ids = JSON.parse(u.searchParams.get('custom_audience_ids'));
+      return ok({list: ids.map(id => audience(id))});
+    }
+    if (method === 'POST' && path === '/v1.3/smart_plus/adgroup/update/') {
+      const b = JSON.parse(init.body);
+      writes.push(b);
+      const {advertiser_id, adgroup_id, ...changes} = b;
+      // The restated targeting replaces the stored one here; TikTok's page does not say, which is why AMCP only ever sends the whole.
+      Object.assign(groups[adgroup_id], changes);
+      return ok(structuredClone(groups[adgroup_id]));
+    }
+    throw new Error('Unexpected TikTok request ' + method + ' ' + path);
+  });
+  const service = new MirrorService(new Registry(), store, transport, undefined, {
+    allowWrites: true,
+    requireBeforeState: true,
+    maxBudgetChange: 0,
+  });
+  const call = (tool, input) => service.call(tool, input, actor);
+  return {
+    store,
+    groups,
+    writes,
+    prepare: payload =>
+      call('amcp_write', {
+        action: 'prepare',
+        gateway,
+        connection_id: TIKTOK,
+        arguments: {action: 'tiktok_smart_plus_adgroup_update', account_id: account, payload},
+      }),
+    execute: (id, extra = {}) =>
+      call('amcp_write', {action: 'execute', review_id: id, idempotency_key: id, confirmed: true, ...extra}),
+    verify: id => call('amcp_campaign', {action: 'verify', review_id: id}),
+  };
+}
+
+test('a full targeting edit needs spend_change_confirmed, shows each field before and after, executes once and verifies', async () => {
+  const f = fixture();
+  try {
+    const p = await f.prepare({
+      adgroup_id: '300',
+      targeting_optimization_mode: 'AUTOMATIC',
+      targeting_spec: {location_ids: ['102358', '6252001'], languages: ['en'], spc_audience_age: 'OVER_EIGHTEEN'},
+    });
+    assert.equal(p.success, true, JSON.stringify(p.error ?? p.data).slice(0, 500));
+    const t = p.data.creative_impact.changes.targeting;
+    assert.deepEqual(t.fields.location_ids, {before: ['6252001'], after: ['102358', '6252001']});
+    assert.deepEqual(t.unchanged, ['languages', 'spc_audience_age']);
+    assert.equal(p.data.execute_requirements.spend_change_confirmed, true);
+    assert.equal((await f.execute(p.data.review_id)).error?.code, 'SPEND_CONFIRMATION_REQUIRED');
+    assert.equal(f.writes.length, 0);
+    assert.equal((await f.execute(p.data.review_id, {spend_change_confirmed: true})).success, true);
+    assert.equal(f.writes.length, 1);
+    assert.deepEqual(f.writes[0].targeting_spec.location_ids, ['102358', '6252001']);
+    const v = await f.verify(p.data.review_id);
+    assert.equal(v.data.status, 'verified', JSON.stringify(v).slice(0, 500));
+  } finally {
+    f.store.close();
+  }
+});
+
+test('a partial targeting is refused with the complete targeting as details.fix, and nothing is sent', async () => {
+  const f = fixture();
+  try {
+    // The ad group has languages and an age: a targeting_spec that names only the locations might be read by TikTok as the whole targeting.
+    const r = await f.prepare({adgroup_id: '300', targeting_spec: {location_ids: ['102358']}});
+    assert.equal(r.error?.code, 'INVALID_TIKTOK_SMART_PLUS_ADGROUP_UPDATE', JSON.stringify(r).slice(0, 400));
+    assert.equal(r.error.details.fix_base, 'payload');
+    assert.deepEqual(r.error.details.fix, [
+      {
+        path: '/targeting_spec',
+        value: {location_ids: ['102358'], languages: ['en'], spc_audience_age: 'OVER_EIGHTEEN'},
+      },
+    ]);
+    assert.equal(r.error.details.next_call.tool, 'amcp_write');
+    assert.deepEqual(r.error.details.next_call.arguments.arguments.payload.targeting_spec, r.error.details.fix[0].value);
+    assert.equal(f.writes.length, 0);
+  } finally {
+    f.store.close();
+  }
+});
+
+// ---------- the rules, on the family's own functions ----------
+const plan = body => ({
+  gateway,
+  accountId: account,
+  action: 'tiktok_smart_plus_adgroup_update',
+  method: 'POST',
+  path: tiktokSmartPlusAdgroupUpdatePath,
+  query: {},
+  body: {adgroup_id: '300', ...body},
+});
+const reads = [{path: '/v1.3/smart_plus/adgroup/get/'}, {path: '/v1.3/smart_plus/campaign/get/'}];
+const state = (g, campaign = campaignRow(), ...more) => [{data: {list: [g]}}, {data: {list: [campaign]}}, ...more];
+const prerequisites = (body, g = group(), campaign = campaignRow(), ...more) =>
+  tiktokSmartPlusAdgroupUpdatePrerequisites(plan(body), state(g, campaign, ...more), reads);
+const refused = (fn, text) =>
+  assert.throws(fn, e => {
+    const said = JSON.stringify([e.code, e.message, e.details]);
+    return e.code === 'INVALID_TIKTOK_SMART_PLUS_ADGROUP_UPDATE' && said.includes(text);
+  });
+
+test('a field of another mode is refused, in the shape when the request names the mode and in the review when the ad group does', () => {
+  const body = {targeting_optimization_mode: 'AUTOMATIC', targeting_spec: {location_ids: ['1'], age_groups: ['AGE_25_34']}};
+  refused(() => assertTiktokSmartPlusAdgroupUpdate(plan(body), plan(body).body), 'targeting_spec/age_groups');
+  // No mode in the request: the ad group's own (AUTOMATIC) decides, at the review.
+  refused(
+    () => prerequisites({targeting_spec: {location_ids: ['6252001'], languages: ['en'], spc_audience_age: 'OVER_EIGHTEEN', gender: 'GENDER_MALE'}}),
+    'targeting_spec/gender',
+  );
+  // The same field is fine in MANUAL.
+  const manual = {targeting_optimization_mode: 'MANUAL', targeting_spec: {location_ids: ['1'], age_groups: ['AGE_25_34']}};
+  assert.doesNotThrow(() => assertTiktokSmartPlusAdgroupUpdate(plan(manual), plan(manual).body));
+  // Audience suggestions belong to AUTOMATIC targeting.
+  refused(
+    () =>
+      assertTiktokSmartPlusAdgroupUpdate(
+        plan({targeting_optimization_mode: 'MANUAL', suggestion_audience_enabled: true, targeting_spec: {location_ids: ['1']}}),
+        {adgroup_id: '300', targeting_optimization_mode: 'MANUAL', suggestion_audience_enabled: true, targeting_spec: {location_ids: ['1']}},
+      ),
+    'suggestion_audience_enabled',
+  );
+});
+
+test('a change between MANUAL and AUTOMATIC restates the whole targeting', () => {
+  const manualGroup = group({
+    targeting_optimization_mode: 'MANUAL',
+    targeting_spec: {location_ids: ['6252001'], age_groups: ['AGE_25_34'], languages: ['en']},
+  });
+  // The mode alone: the settings the new mode keeps (locations, languages) must be restated, handed back whole.
+  assert.throws(
+    () => prerequisites({targeting_optimization_mode: 'AUTOMATIC'}, manualGroup),
+    e =>
+      e.code === 'INVALID_TIKTOK_SMART_PLUS_ADGROUP_UPDATE' &&
+      e.details.fix[0].path === '/targeting_spec' &&
+      !('age_groups' in e.details.fix[0].value) &&
+      e.details.fix[0].value.location_ids[0] === '6252001' &&
+      e.details.next_call.arguments.arguments.payload.targeting_optimization_mode === 'AUTOMATIC',
+  );
+  // Restated for the new mode, it passes (the manual-only age group is the old mode's and is not carried).
+  assert.doesNotThrow(() =>
+    prerequisites(
+      {targeting_optimization_mode: 'AUTOMATIC', targeting_spec: {location_ids: ['6252001'], languages: ['en']}},
+      manualGroup,
+    ),
+  );
+  // And the other way: AUTOMATIC to MANUAL.
+  assert.doesNotThrow(() =>
+    prerequisites(
+      {
+        targeting_optimization_mode: 'MANUAL',
+        targeting_spec: {location_ids: ['6252001'], languages: ['en'], spc_audience_age: 'OVER_EIGHTEEN', age_groups: ['AGE_18_24']},
+      },
+      group(),
+    ),
+  );
+});
+
+test('an audience the edit adds must be an owned one, as at the create; one the ad group already names is not asked again', () => {
+  const body = {targeting_spec: {location_ids: ['6252001'], languages: ['en'], spc_audience_age: 'OVER_EIGHTEEN', excluded_audience_ids: ['501']}};
+  assert.doesNotThrow(() => prerequisites(body, group(), campaignRow(), {data: {list: [audience('501')]}}));
+  refused(
+    () => prerequisites(body, group(), campaignRow(), {data: {list: [audience('501', {is_creator: false})]}}),
+    'shared with this advertiser',
+  );
+  assert.throws(
+    () => prerequisites(body, group(), campaignRow(), {data: {list: []}}),
+    e => e.code === 'STATE_TARGET_MISMATCH',
+  );
+  // Already the ad group's own (shared with it): restated without a new check.
+  const held = group({
+    targeting_spec: {location_ids: ['6252001'], languages: ['en'], spc_audience_age: 'OVER_EIGHTEEN', excluded_audience_ids: ['501']},
+  });
+  assert.doesNotThrow(() => prerequisites(body, held, campaignRow(), {data: {list: [audience('501', {is_creator: false})]}}));
+});
+
+test('the campaign judges the targeting: RTA takes no audiences or suggestions, special ad categories take no ZIP codes, all ages needs MULTIPLE', () => {
+  const spec = extra => ({location_ids: ['6252001'], languages: ['en'], spc_audience_age: 'OVER_EIGHTEEN', ...extra});
+  refused(
+    () => prerequisites({targeting_spec: spec({excluded_audience_ids: ['501']})}, group(), campaignRow({rta_id: '9'}), {data: {list: [audience('501')]}}),
+    'uses RTA',
+  );
+  refused(
+    () => prerequisites({targeting_spec: spec({zipcode_ids: ['90210']})}, group(), campaignRow({special_industries: ['CREDIT']})),
+    'targeting_spec/zipcode_ids',
+  );
+  assert.doesNotThrow(() => prerequisites({targeting_spec: spec({zipcode_ids: ['90210']})}, group(), campaignRow()));
+  // ALL ages (allowlist-only, gated): TikTok's 40118 answers an advertiser without it; only a single-ad-group campaign is refused here.
+  refused(
+    () => prerequisites({targeting_spec: spec({spc_audience_age: 'ALL'})}, group(), campaignRow({smart_plus_adgroup_mode: 'SINGLE'})),
+    'smart_plus_adgroup_mode',
+  );
+  assert.doesNotThrow(() => prerequisites({targeting_spec: spec({spc_audience_age: 'ALL'})}));
+  // No campaign read, no review.
+  assert.throws(
+    () => tiktokSmartPlusAdgroupUpdatePrerequisites(plan({targeting_spec: spec()}), [{data: {list: [group()]}}], [reads[0]]),
+    e => e.code === 'STATE_READ_FAILED',
+  );
+});
+
+test('a setting the ad group has that no table lists is not lost: the edit is refused, and a read of one not set is no obstacle', () => {
+  const odd = group({targeting_spec: {location_ids: ['6252001'], mystery_setting: ['1']}});
+  refused(() => prerequisites({targeting_spec: {location_ids: ['6252001']}}, odd), 'mystery_setting');
+  // TikTok's own echo (brand_safety_type) is restated as read, never changed.
+  const echoed = group({targeting_spec: {location_ids: ['6252001'], brand_safety_type: 'STANDARD_INVENTORY'}});
+  assert.doesNotThrow(() =>
+    prerequisites({targeting_spec: {location_ids: ['6252001'], brand_safety_type: 'STANDARD_INVENTORY'}}, echoed),
+  );
+  refused(
+    () => prerequisites({targeting_spec: {location_ids: ['6252001'], brand_safety_type: 'LIMITED_INVENTORY'}}, echoed),
+    'brand_safety_type',
+  );
+});
+
+test('the gate is kept: a targeting edit is a spend edit, the three flags are not, and the review reads field by field', () => {
+  const needs = body => tiktokSmartPlusAdgroupUpdateFamily.spendConfirmation.needed(plan(body));
+  assert.equal(needs({targeting_spec: {location_ids: ['1']}}), true);
+  assert.equal(needs({targeting_optimization_mode: 'MANUAL'}), true);
+  assert.equal(needs({suggestion_audience_enabled: false}), true);
+  for (const flag of ['organic_comment_disabled', 'is_hfss', 'is_lhf_compliance']) assert.equal(needs({[flag]: true}), false, flag);
+  assert.equal(needs({adgroup_name: 'x'}), false);
+  const g = group();
+  const impact = tiktokSmartPlusAdgroupUpdateImpact(
+    plan({targeting_spec: {location_ids: ['6252001'], spc_audience_age: 'OVER_TWENTY_FIVE'}}),
+    [{data: {list: [g]}}],
+  );
+  // Removing languages and changing the age are both shown; the location is unchanged.
+  assert.deepEqual(impact.changes.targeting.fields.languages, {before: ['en'], after: null});
+  assert.deepEqual(impact.changes.targeting.fields.spc_audience_age, {before: 'OVER_EIGHTEEN', after: 'OVER_TWENTY_FIVE'});
+  assert.deepEqual(impact.changes.targeting.unchanged, ['location_ids']);
+  assert.match(impact.targeting_effect, /spend_change_confirmed/);
+  assert.equal('targeting_spec' in impact.changes, false);
+});
+
+test('the read-back compares the restated targeting as sets, as the create does', () => {
+  const [v] = tiktokSmartPlusAdgroupUpdateVerification(
+    plan({targeting_optimization_mode: 'AUTOMATIC', targeting_spec: {location_ids: ['2', '1'], languages: ['en']}}),
+  );
+  assert.deepEqual(v.expected.targeting_spec, {location_ids: ['1', '2'], languages: ['en']});
+  assert.equal(v.expected.targeting_optimization_mode, 'AUTOMATIC');
+});
+
+test('the flags: shapes, and the page’s own conditions against the ad group', () => {
+  const shape = body => assertTiktokSmartPlusAdgroupUpdate(plan(body), plan(body).body);
+  for (const flag of ['organic_comment_disabled', 'is_hfss', 'is_lhf_compliance'])
+    refused(() => shape({[flag]: 'yes'}), flag);
+  assert.doesNotThrow(() => shape({organic_comment_disabled: true}));
+  // organic_comment_disabled: automatic placement, or selected placements that include TikTok.
+  assert.doesNotThrow(() => prerequisites({organic_comment_disabled: true}));
+  refused(
+    () => prerequisites({organic_comment_disabled: true}, group({placement_type: 'PLACEMENT_TYPE_NORMAL', placements: ['PLACEMENT_PANGLE']})),
+    'organic_comment_disabled',
+  );
+  assert.doesNotThrow(() =>
+    prerequisites({organic_comment_disabled: true}, group({placement_type: 'PLACEMENT_TYPE_NORMAL', placements: ['PLACEMENT_TIKTOK']})),
+  );
+  // is_hfss: MANUAL targeting only (the ad group's, or the one this edit sets).
+  refused(() => prerequisites({is_hfss: true}), 'is_hfss');
+  assert.doesNotThrow(() => prerequisites({is_hfss: true}, group({targeting_optimization_mode: 'MANUAL'})));
+});
+
+test('the rules the ad group edit already had still hold beside the new ones', () => {
+  // Nothing to change, an unknown key, a bad name and a bad bid are still refused (the older suites pin each; this one pins that they still sit together).
+  refused(() => assertTiktokSmartPlusAdgroupUpdate(plan({}), plan({}).body), 'Send at least one of');
+  refused(() => assertTiktokSmartPlusAdgroupUpdate(plan({pixel_id: '1'}), plan({pixel_id: '1'}).body), 'pixel_id');
+  refused(() => assertTiktokSmartPlusAdgroupUpdate(plan({targeting_spec: {}}), plan({targeting_spec: {}}).body), 'targeting_spec');
+  refused(
+    () => assertTiktokSmartPlusAdgroupUpdate(plan({targeting_spec: {location_ids: ['x']}}), plan({targeting_spec: {location_ids: ['x']}}).body),
+    'location_ids',
+  );
+});

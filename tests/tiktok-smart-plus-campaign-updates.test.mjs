@@ -165,7 +165,8 @@ test('only documented name, budget and PO edits are accepted, before any request
       'zero budget': {campaign_id: '80', budget: 0},
       'three decimals': {campaign_id: '80', budget: 500.005},
       'text budget': {campaign_id: '80', budget: '600'},
-      'goal-based': {campaign_id: '80', budget_auto_adjust_strategy: 'AUTO_BUDGET_INCREASE'},
+      // r25-m4b-smartsettings: the strategy is built; without its budget_mode in the same request it is refused (tests/tiktok-smart-plus-settings.test.mjs).
+      'goal-based without budget_mode': {campaign_id: '80', budget_auto_adjust_strategy: 'AUTO_BUDGET_INCREASE'},
       'status': {campaign_id: '80', operation_status: 'DISABLE'},
       'long PO': {campaign_id: '80', po_number: 'P'.repeat(101)},
     };

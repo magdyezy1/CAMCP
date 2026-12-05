@@ -952,10 +952,10 @@ test('targeting of catalog ad groups: ZIP codes up to 3,000 with the locations, 
     }),
     'targeting_spec/operating_systems',
   );
-  // an ad group without a catalog is as it was
+  // an ad group without a catalog still needs location_ids beside its ZIP codes (r25-m4b-smartsettings, G17: ZIP codes are an automatic and manual setting of every ad group; only a catalog one may name them alone)
   groupNo(
     webGroup({catalog_id: undefined, catalog_authorized_bc_id: undefined, targeting_spec: {zipcode_ids: ['90210']}}),
-    'targeting_spec/zipcode_ids',
+    'targeting_spec/location_ids',
   );
 });
 

@@ -4,12 +4,19 @@ import {MirrorError} from './errors.js';
 import type {CompiledRequest, JsonObject} from './types.js';
 import {defineFamily} from './family-kit.js';
 import {violationSet} from './violation-set.js';
+import {tiktokSettingsAllowlistNotice, withSettingsAllowlistHint} from './tiktok-smart-plus-settings.js';
 
 /**
  * Upgraded Smart+ ad group budget updates, per API for Business v1.3 "Update the budgets of Upgraded Smart+ Ad
  * Groups" and "Get Upgraded Smart+ Ad Groups" (checked 2026-09-26). `budget` changes take effect immediately for up
- * to 20 ad groups; `scheduled_budget` is allowlist-only and outside this contract. With Goal-based budget increase
- * (AUTO_BUDGET_INCREASE) the budget is the initial daily budget that TikTok may raise during the day.
+ * to 20 ad groups. With Goal-based budget increase (AUTO_BUDGET_INCREASE) the budget is the initial daily budget that TikTok may raise during the day.
+ *
+ * r25-m4b-smartsettings (E8; the same page, read 2026-12-06): `scheduled_budget` (up to 20 items of `adgroup_id` and `scheduled_budget`; allowlist-only) schedules
+ * a change that "takes effect from 00:00 the following day" in the ad account's time zone. For an ad group without campaign budget optimization the value is its
+ * new dynamic daily budget. For one under campaign budget optimization the page asks for `min_budget`, `max_budget` or both, which it lists in no request table,
+ * so that case is refused as not qualified, with that reason. The page does not say whether `budget` and `scheduled_budget` may be sent together, so one of
+ * them is sent per request. The page documents no read of a scheduled amount, so the write is not verified field by field (the review says so). The new amount is
+ * compared with the ad group's budget now under the owner's spending policy, like an immediate change.
  */
 export const tiktokSmartPlusBudgetPath = '/v1.3/smart_plus/adgroup/budget/update/';
 const getPath = '/v1.3/smart_plus/adgroup/get/';
@@ -23,49 +30,55 @@ export const tiktokSmartPlusBudgetKind = (p: CompiledRequest) =>
 function invalid(field: string, message: string): never {
   throw new MirrorError('INVALID_TIKTOK_SMART_PLUS_BUDGET', message, {field});
 }
-const rowsOf = (plan: CompiledRequest) =>
-  ((plan.body as JsonObject).budget as JsonObject[]).map(r => ({
+/** The list this request carries: the immediate budgets, or the scheduled ones. */
+const fieldOf = (b: JsonObject) => (b.scheduled_budget !== undefined ? 'scheduled_budget' : 'budget');
+const rowsOf = (plan: CompiledRequest) => {
+  const field = fieldOf(plan.body as JsonObject);
+  return ((plan.body as JsonObject)[field] as JsonObject[]).map(r => ({
     adgroup_id: String(r.adgroup_id),
-    value: r.budget as number,
+    value: r[field] as number,
   }));
+};
 
 /** Validates the request before review; nothing here reads or contacts TikTok. */
 export function assertTiktokSmartPlusBudget(plan: CompiledRequest, body: JsonObject): void {
   // Every independent rule is judged and the update is refused once with all that are broken (r25-violations-waves-1).
   const set = violationSet('INVALID_TIKTOK_SMART_PLUS_BUDGET');
   set.rule('body', () => {
-    const extra = Object.keys(body).find(k => !['advertiser_id', 'budget'].includes(k));
-    if (extra)
-      invalid(
-        extra,
-        '"' +
-          extra +
-          '" is outside the qualified Smart+ budget contract' +
-          (extra === 'scheduled_budget' ? '; scheduled Smart+ budgets are allowlist-only.' : '.'),
-      );
+    const extra = Object.keys(body).find(k => !['advertiser_id', 'budget', 'scheduled_budget'].includes(k));
+    if (extra) invalid(extra, '"' + extra + '" is outside the qualified Smart+ budget contract.');
   });
   set.rule('advertiser_id', () => {
     if (body.advertiser_id !== undefined && String(body.advertiser_id) !== plan.accountId)
       invalid('advertiser_id', 'advertiser_id must equal the selected advertiser.');
   });
-  const rows = body.budget;
-  set.rule('budget', () => {
+  // TikTok's page says either has to be set and does not say that both may be sent together: one list per request.
+  set.rule('scheduled_budget', () => {
+    if (body.budget !== undefined && body.scheduled_budget !== undefined)
+      invalid(
+        'scheduled_budget',
+        'Send budget or scheduled_budget, one per request: TikTok’s page says either has to be set and does not say that both may be sent together.',
+      );
+  });
+  const field = fieldOf(body),
+    rows = body[field];
+  set.rule(field, () => {
     if (!Array.isArray(rows) || !rows.length || rows.length > 20)
-      invalid('budget', 'budget must list 1 to 20 ad groups.');
+      invalid(field, field + ' must list 1 to 20 ad groups.');
   });
   const seen = new Set<string>();
   if (Array.isArray(rows))
     rows.slice(0, 20).forEach((r: unknown, i: number) => {
-      set.rule('budget/' + i, () => {
-        if (!obj(r)) invalid('budget/' + i, 'Each entry must be an object.');
-        const bad = Object.keys(r).find(k => !['adgroup_id', 'budget'].includes(k));
-        if (bad) invalid('budget/' + i + '/' + bad, '"' + bad + '" is outside the qualified Smart+ budget contract.');
-        if (!numeric(r.adgroup_id)) invalid('budget/' + i + '/adgroup_id', 'adgroup_id must be a numeric TikTok ID.');
-        if (seen.has(r.adgroup_id)) invalid('budget/' + i + '/adgroup_id', 'Each ad group may appear once.');
+      set.rule(field + '/' + i, () => {
+        if (!obj(r)) invalid(field + '/' + i, 'Each entry must be an object.');
+        const bad = Object.keys(r).find(k => !['adgroup_id', field].includes(k));
+        if (bad) invalid(field + '/' + i + '/' + bad, '"' + bad + '" is outside the qualified Smart+ budget contract.');
+        if (!numeric(r.adgroup_id)) invalid(field + '/' + i + '/adgroup_id', 'adgroup_id must be a numeric TikTok ID.');
+        if (seen.has(r.adgroup_id)) invalid(field + '/' + i + '/adgroup_id', 'Each ad group may appear once.');
         seen.add(r.adgroup_id);
-        const v = r.budget;
+        const v = r[field];
         if (typeof v !== 'number' || !Number.isFinite(v) || v <= 0 || Math.abs(v * 100 - Math.round(v * 100)) > 1e-9)
-          invalid('budget/' + i + '/budget', 'budget must be a positive number with at most two decimals.');
+          invalid(field + '/' + i + '/' + field, field + ' must be a positive number with at most two decimals.');
       });
     });
   set.done();
@@ -86,7 +99,8 @@ const current = (state: unknown[]) =>
   state.flatMap(s => (obj(s) && obj(s.data) && Array.isArray(s.data.list) ? s.data.list : [])) as JsonObject[];
 /** Against the normalized review state: each ad group exists and has its own lifetime or dynamic daily budget. */
 export function tiktokSmartPlusBudgetImpact(plan: CompiledRequest, state: unknown[]): JsonObject {
-  const groups = current(state);
+  const groups = current(state),
+    scheduled = fieldOf(plan.body as JsonObject) === 'scheduled_budget';
   const changes = rowsOf(plan).map(r => {
     const g = groups.find(x => String(x.adgroup_id) === r.adgroup_id);
     if (!g)
@@ -102,7 +116,10 @@ export function tiktokSmartPlusBudgetImpact(plan: CompiledRequest, state: unknow
           r.adgroup_id +
           ' has no ad group budget of its own (' +
           (g.budget_mode ?? 'no budget mode') +
-          '); campaign-budget-optimized ad groups need their campaign budget changed instead.',
+          '); campaign-budget-optimized ad groups need their campaign budget changed instead' +
+          (scheduled
+            ? ', and TikTok’s page asks them for min_budget or max_budget, which it lists in no request table, so AMCP does not schedule a budget for one.'
+            : '.'),
       );
     return {
       adgroup_id: r.adgroup_id,
@@ -110,6 +127,12 @@ export function tiktokSmartPlusBudgetImpact(plan: CompiledRequest, state: unknow
       budget_mode: g.budget_mode,
       before: g.budget,
       after: r.value,
+      ...(scheduled
+        ? {
+            schedule:
+              'The new amount becomes this ad group’s dynamic daily budget from 00:00 the following day, in the ad account’s time zone; its budget today is unchanged.',
+          }
+        : {}),
       ...(g.budget_auto_adjust_strategy === 'AUTO_BUDGET_INCREASE'
         ? {
             goal_based_increase:
@@ -122,7 +145,10 @@ export function tiktokSmartPlusBudgetImpact(plan: CompiledRequest, state: unknow
     provider: 'tiktok',
     scope: 'smart_plus_adgroup_budgets',
     may_affect_serving: true,
-    effect: 'Replaces the budgets of the listed Upgraded Smart+ ad groups immediately.',
+    effect: scheduled
+      ? 'Schedules a new daily budget for each listed Upgraded Smart+ ad group, from 00:00 the following day in the ad account’s time zone. TikTok documents no read of a scheduled amount, so AMCP cannot verify it afterwards field by field.'
+      : 'Replaces the budgets of the listed Upgraded Smart+ ad groups immediately.',
+    ...(scheduled ? tiktokSettingsAllowlistNotice({scheduled_budget: []}) : {}),
     changes,
     source: 'https://business-api.tiktok.com/portal/docs/update-the-budgets-of-upgraded-smart-ad-groups/v1.3',
   };
@@ -131,7 +157,8 @@ export function tiktokSmartPlusBudgetImpact(plan: CompiledRequest, state: unknow
 export function tiktokSmartPlusBudgetPolicyAmounts(plan: CompiledRequest, before: unknown) {
   if (!tiktokSmartPlusBudgetKind(plan)) return;
   const groups = current(Array.isArray(before) ? before : []),
-    rows = rowsOf(plan);
+    rows = rowsOf(plan),
+    field = fieldOf(plan.body as JsonObject);
   const amount = (path: string, key: string, v: unknown) => {
     if (typeof v !== 'number' || !Number.isFinite(v))
       throw new MirrorError(
@@ -144,10 +171,10 @@ export function tiktokSmartPlusBudgetPolicyAmounts(plan: CompiledRequest, before
   };
   return {
     creating: false,
-    amounts: rows.map((r, i) => amount('/budget/' + i + '/budget', 'adgroup:' + r.adgroup_id, r.value)),
+    amounts: rows.map((r, i) => amount('/' + field + '/' + i + '/' + field, 'adgroup:' + r.adgroup_id, r.value)),
     old: rows.map((r, i) =>
       amount(
-        '/budget/' + i + '/budget',
+        '/' + field + '/' + i + '/' + field,
         'adgroup:' + r.adgroup_id,
         groups.find(x => String(x.adgroup_id) === r.adgroup_id)?.budget,
       ),
@@ -159,7 +186,11 @@ export function tiktokSmartPlusBudgetVerification(plan: CompiledRequest) {
   return rowsOf(plan).map(r => ({
     path: getPath,
     query: {advertiser_id: plan.accountId, filtering: {adgroup_ids: [r.adgroup_id]}, page_size: 100},
-    expected: {adgroup_id: r.adgroup_id, budget: r.value},
+    // A scheduled amount has no read: the ad group is read back (it must still exist) and nothing else is claimed (the review says so).
+    expected:
+      fieldOf(plan.body as JsonObject) === 'scheduled_budget'
+        ? {adgroup_id: r.adgroup_id}
+        : {adgroup_id: r.adgroup_id, budget: r.value},
     id: r.adgroup_id,
   }));
 }
@@ -167,7 +198,11 @@ export function tiktokSmartPlusBudgetVerification(plan: CompiledRequest) {
 /** Registers this family with the reviewed write lifecycle (src/reviewed-families.ts). */
 export const tiktokSmartPlusBudgetFamily: ReviewedFamily = defineFamily({
   name: 'tiktok_smart_plus_budgets',
-  files: ['src/tiktok-smart-plus-budgets.ts', ['tests/tiktok-smart-plus-budgets.test.mjs']],
+  files: [
+    'src/tiktok-smart-plus-budgets.ts',
+    ['tests/tiktok-smart-plus-budgets.test.mjs', 'tests/tiktok-smart-plus-settings.test.mjs'],
+  ],
+  safeError: withSettingsAllowlistHint,
   kind: tiktokSmartPlusBudgetKind,
   assert: (plan, gateway) => {
     assertNoMethodOverride(plan);

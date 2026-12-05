@@ -7,6 +7,14 @@ import {defineFamily} from './family-kit.js';
 import {tiktokAdvertiserRead} from './tiktok-advertiser-state.js';
 import {impossibleRule, violationSet} from './violation-set.js';
 import {assertCatalogCampaign, catalogCampaignNotice, catalogCampaignSummary} from './tiktok-smart-plus-catalog.js';
+import {tiktokAudienceGetPath} from './tiktok-paths.js';
+import {assertTiktokOwnedAudiences} from './tiktok-targeting.js';
+import {
+  assertBudgetStrategy,
+  assertCampaignSettings,
+  tiktokSettingsAllowlistNotice,
+  withSettingsAllowlistHint,
+} from './tiktok-smart-plus-settings.js';
 
 /**
  * Paused Upgraded Smart+ website-conversion and lead-generation campaigns, per API for Business v1.3 "Create an
@@ -64,6 +72,14 @@ const keys = [
   // r25-smartplus-catalog: the catalog campaigns (src/tiktok-smart-plus-catalog.ts).
   'catalog_enabled',
   'catalog_type',
+  // r25-m4b-smartsettings (C10, C11; create-an-upgraded-smart-campaign, read 2026-12-06): promotional campaigns, the customer lifecycle strategy with its
+  // excluded audiences, the RTA product selection and the goal-based and safe budget increases. Each allowlist-only setting is gated, never refused here.
+  'is_promotional_campaign',
+  'rta_product_selection_enabled',
+  'customer_lifecycle_strategy',
+  'excluded_audience_ids',
+  'budget_auto_adjust_strategy',
+  'scale_budget_setting',
 ];
 // `app_id` stays a known key so that its own refusal (above) says why, instead of "outside the contract".
 /**
@@ -277,11 +293,69 @@ export function assertTiktokSmartPlusCampaign(plan: CompiledRequest, body: JsonO
     if (body.rta_bid_enabled !== undefined) {
       if (typeof body.rta_bid_enabled !== 'boolean')
         invalid('rta_bid_enabled', 'rta_bid_enabled must be true or false.');
-      if (body.rta_bid_enabled && (body.rta_id === undefined || body.app_promotion_type !== 'APP_RETARGETING'))
+      // Valid with rta_id for an APP_RETARGETING campaign, or for a Sales to an app one (create-an-upgraded-smart-campaign, read 2026-12-06).
+      if (
+        body.rta_bid_enabled &&
+        (body.rta_id === undefined ||
+          !(
+            body.app_promotion_type === 'APP_RETARGETING' ||
+            (body.objective_type === 'WEB_CONVERSIONS' && body.sales_destination === 'APP')
+          ))
+      )
         invalid(
           'rta_bid_enabled',
-          'rta_bid_enabled true is valid for an APP_RETARGETING campaign that names rta_id (create-an-upgraded-smart-campaign, scenario 2).',
+          'rta_bid_enabled true is valid with rta_id for an APP_RETARGETING campaign or a Sales to an app campaign (create-an-upgraded-smart-campaign).',
         );
+    }
+  });
+  // r25-m4b-smartsettings (C10): the promotional, RTA product selection and customer lifecycle fields; their shapes, then where each applies.
+  set.rule('settings', () => assertCampaignSettings(body, invalid));
+  set.rule('is_promotional_campaign', () => {
+    if (
+      body.is_promotional_campaign === true &&
+      !(
+        (body.objective_type === 'APP_PROMOTION' && body.app_promotion_type === 'APP_INSTALL') ||
+        (body.objective_type === 'WEB_CONVERSIONS' && body.sales_destination === 'WEBSITE')
+      )
+    )
+      invalid(
+        'is_promotional_campaign',
+        'is_promotional_campaign is valid for APP_INSTALL app promotion and for website conversion campaigns (create-an-upgraded-smart-campaign).',
+      );
+  });
+  set.rule('rta_product_selection_enabled', () => {
+    if (
+      body.rta_product_selection_enabled === true &&
+      !(body.objective_type === 'WEB_CONVERSIONS' && body.sales_destination === 'APP')
+    )
+      invalid('rta_product_selection_enabled', 'rta_product_selection_enabled is valid for a Sales to an app campaign with rta_id.');
+  });
+  set.rule('customer_lifecycle_strategy', () => {
+    const strategy = body.customer_lifecycle_strategy,
+      excluded = body.excluded_audience_ids;
+    if (
+      strategy !== undefined &&
+      !(
+        ['WEBSITE', 'APP', 'WEB_AND_APP'].includes(body.sales_destination) &&
+        body.catalog_enabled === true &&
+        body.catalog_type === 'ECOMMERCE'
+      )
+    )
+      invalid('customer_lifecycle_strategy', 'customer_lifecycle_strategy is valid for e-commerce catalog Sales campaigns (create-an-upgraded-smart-campaign).');
+    if (strategy === 'ACQUIRE_NEW_CUSTOMERS' && excluded === undefined)
+      invalid('excluded_audience_ids', 'ACQUIRE_NEW_CUSTOMERS needs excluded_audience_ids: at least one Website Traffic or App Activity custom audience.');
+    if (excluded !== undefined && strategy !== 'ACQUIRE_NEW_CUSTOMERS')
+      invalid('excluded_audience_ids', 'excluded_audience_ids belongs to customer_lifecycle_strategy ACQUIRE_NEW_CUSTOMERS.');
+  });
+  // The budget strategy (C11): its mode is the one in effect, and it needs campaign budget optimization on and a campaign that is no Search one.
+  set.rule('budget_strategy', () => {
+    if (body.budget_auto_adjust_strategy === undefined && body.scale_budget_setting === undefined) return;
+    assertBudgetStrategy(body, invalid, body.budget_mode ?? tiktokSmartPlusCampaignSettings(body).mode, false);
+    if (body.budget_auto_adjust_strategy !== 'UNSET') {
+      if (body.budget_optimize_on === false || body.is_search_campaign === true || body.app_promotion_type === 'MINIS')
+        invalid('budget_auto_adjust_strategy', 'A budget increase needs campaign budget optimization on, no Search campaign and no MINIS app promotion.');
+      if (body.budget === undefined)
+        invalid('budget', 'A budget increase starts from the campaign budget: send budget (the initial daily budget).');
     }
   });
   // A Search campaign (R2.5 M4): TikTok documents it for WEB_CONVERSIONS, LEAD_GENERATION and APP_PROMOTION (create-an-upgraded-smart-campaign:
@@ -335,7 +409,12 @@ export function assertTiktokSmartPlusCampaign(plan: CompiledRequest, body: JsonO
   const moded =
     optimized &&
     set.rule('budget_mode', () => {
-      if (!(cbo ? cboModes : limitModes).includes(mode))
+      // BUDGET_MODE_DAY with campaign budget optimization is the safe budget increase's mode (r25-m4b-smartsettings, C11).
+      if (
+        !(cbo ? [...cboModes, ...(body.budget_auto_adjust_strategy === 'SCALE_BUDGET' ? ['BUDGET_MODE_DAY'] : [])] : limitModes).includes(
+          mode,
+        )
+      )
         invalid(
           'budget_mode',
           cbo
@@ -458,7 +537,30 @@ export function tiktokSmartPlusCampaignImpact(plan: CompiledRequest, state: unkn
             },
           }
         : {}),
-      ...(b.rta_id !== undefined ? {rta: {rta_id: b.rta_id, rta_bid_enabled: b.rta_bid_enabled === true}} : {}),
+      ...(b.rta_id !== undefined
+        ? {
+            rta: {
+              rta_id: b.rta_id,
+              rta_bid_enabled: b.rta_bid_enabled === true,
+              ...(b.rta_product_selection_enabled !== undefined
+                ? {rta_product_selection_enabled: b.rta_product_selection_enabled}
+                : {}),
+            },
+          }
+        : {}),
+      ...(b.is_promotional_campaign !== undefined ? {is_promotional_campaign: b.is_promotional_campaign} : {}),
+      ...(b.customer_lifecycle_strategy !== undefined
+        ? {
+            customer_lifecycle_strategy: b.customer_lifecycle_strategy,
+            excluded_audience_ids: b.excluded_audience_ids ?? [],
+          }
+        : {}),
+      ...(b.budget_auto_adjust_strategy !== undefined
+        ? {
+            budget_auto_adjust_strategy: b.budget_auto_adjust_strategy,
+            ...(b.scale_budget_setting !== undefined ? {scale_budget_setting: b.scale_budget_setting} : {}),
+          }
+        : {}),
     },
     ...(b.gaming_ad_compliance_agreement === 'ON'
       ? {
@@ -473,6 +575,8 @@ export function tiktokSmartPlusCampaignImpact(plan: CompiledRequest, state: unkn
         }
       : {}),
     ...(search ? {allowlist: tiktokSmartPlusSearchAllowlistNotice} : {}),
+    // The allowlist-only settings of this create (C10, C11), as one fixed sentence naming them (the RTA one above says its own; a Search one wins the key).
+    ...(search ? {} : tiktokSettingsAllowlistNotice(b)),
     ...catalogCampaignNotice(b),
     budget_meaning:
       mode === 'BUDGET_MODE_INFINITE'
@@ -513,6 +617,18 @@ export function tiktokSmartPlusCampaignVerification(plan: CompiledRequest, resul
     ...(b.postback_window_mode !== undefined ? {postback_window_mode: b.postback_window_mode} : {}),
     ...(b.rta_bid_enabled !== undefined ? {rta_bid_enabled: b.rta_bid_enabled} : {}),
     ...(b.rta_id !== undefined ? {rta_id: b.rta_id} : {}),
+    ...(b.rta_product_selection_enabled !== undefined
+      ? {rta_product_selection_enabled: b.rta_product_selection_enabled}
+      : {}),
+    ...(b.is_promotional_campaign !== undefined ? {is_promotional_campaign: b.is_promotional_campaign} : {}),
+    ...(b.customer_lifecycle_strategy !== undefined
+      ? {customer_lifecycle_strategy: b.customer_lifecycle_strategy}
+      : {}),
+    ...(Array.isArray(b.excluded_audience_ids)
+      ? {excluded_audience_ids: [...b.excluded_audience_ids].map(String).sort()}
+      : {}),
+    ...(b.budget_auto_adjust_strategy !== undefined ? {budget_auto_adjust_strategy: b.budget_auto_adjust_strategy} : {}),
+    ...(b.scale_budget_setting !== undefined ? {scale_budget_setting: b.scale_budget_setting} : {}),
     // A Search campaign reads back as one (R2.5 M4); a key the body did not send is not asked of the read. A false that was sent is read
     // against a row with no such key (tiktokSmartPlusCampaignProjection: TikTok's get examples carry none on a campaign that is not Search).
     ...(b.is_search_campaign !== undefined ? {is_search_campaign: b.is_search_campaign} : {}),
@@ -536,10 +652,14 @@ export function tiktokSmartPlusCampaignVerification(plan: CompiledRequest, resul
  */
 export function tiktokSmartPlusCampaignProjection(row: unknown): JsonObject | undefined {
   if (!obj(row)) return undefined;
-  const base = Object.hasOwn(row, 'is_search_campaign') ? row : {...row, is_search_campaign: false};
-  return Array.isArray(base.special_industries)
-    ? {...base, special_industries: [...base.special_industries].map(String).sort()}
-    : base;
+  const base = Object.hasOwn(row, 'is_search_campaign') ? row : {...row, is_search_campaign: false},
+    sorted = Array.isArray(base.special_industries)
+      ? {...base, special_industries: [...base.special_industries].map(String).sort()}
+      : base;
+  // The audiences a campaign excludes are a set, in no stated order (r25-m4b-smartsettings).
+  return Array.isArray(sorted.excluded_audience_ids)
+    ? {...sorted, excluded_audience_ids: [...sorted.excluded_audience_ids].map(String).sort()}
+    : sorted;
 }
 
 /** Registers this family with the reviewed write lifecycle (src/reviewed-families.ts). */
@@ -555,6 +675,7 @@ export const tiktokSmartPlusCampaignFamily: ReviewedFamily = defineFamily({
       'tests/smartplus-app-rest.test.mjs',
       'tests/smartplus-catalog.test.mjs',
       'tests/smartplus-catalog-3b.test.mjs',
+      'tests/tiktok-smart-plus-settings.test.mjs',
     ],
   ],
   kind: tiktokSmartPlusCampaignKind,
@@ -568,12 +689,24 @@ export const tiktokSmartPlusCampaignFamily: ReviewedFamily = defineFamily({
     const b = plan.body as JsonObject,
       apps = stateRead('/v1.3/app/list/', {advertiser_id: id});
     apps.action = 'tiktok_app_list_get';
+    // The audiences a campaign excludes are read as the ad group create reads its audiences, and must be the advertiser's own (r25-m4b-smartsettings, C10).
+    const audiences = Array.isArray(b.excluded_audience_ids)
+      ? stateRead(tiktokAudienceGetPath, {advertiser_id: id, custom_audience_ids: [...new Set<string>(b.excluded_audience_ids)].sort()})
+      : undefined;
+    if (audiences) audiences.action = 'tiktok_dmp_custom_audience_get';
     // An iOS 14 dedicated campaign names its app: the advertiser's app list, read now, must show it (and its SKAN eligibility).
-    return [tiktokAdvertiserRead(stateRead, id), ...(b.campaign_type === 'IOS14_CAMPAIGN' ? [apps] : [])];
+    return [
+      tiktokAdvertiserRead(stateRead, id),
+      ...(b.campaign_type === 'IOS14_CAMPAIGN' ? [apps] : []),
+      ...(audiences ? [audiences] : []),
+    ];
   },
+  safeError: withSettingsAllowlistHint,
   impact: (plan, state) => {
     const b = plan.body as JsonObject;
     if (b.campaign_type === 'IOS14_CAMPAIGN') tiktokIos14AppCheck(b, state);
+    if (Array.isArray(b.excluded_audience_ids))
+      assertTiktokOwnedAudiences(state, b.excluded_audience_ids, invalid, 'Smart+ campaigns');
     return tiktokSmartPlusCampaignImpact(plan, state);
   },
   outcome: (plan, result) => {
