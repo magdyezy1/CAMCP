@@ -169,7 +169,8 @@ export function assertTiktokSmartPlusCampaign(plan: CompiledRequest, body: JsonO
             : 'Only website conversion campaigns take a sales_destination.',
         );
     });
-  if (objective) set.rule('catalog_enabled', () => assertCatalogCampaign(body, invalid));
+  // Each rule of the catalog fields is a rule of the set (r25-smartplus-catalog-rest, review S4).
+  if (objective) assertCatalogCampaign(body, invalid, set.rule);
   // APP_PROMOTION ("Create an Upgraded Smart+ Campaign", content_slug create-an-upgraded-smart-campaign, v1.3, read 2026-12-03): app_promotion_type is
   // required (APP_INSTALL or APP_RETARGETING; MINIS is the Growth Max guide's, with its own fields). `app_id` is a campaign field only for an iOS 14
   // dedicated campaign (campaign_type IOS14_CAMPAIGN, not qualified here); a regular campaign's app is its ad groups' (the ad group's app_id).
@@ -424,7 +425,9 @@ export function tiktokSmartPlusCampaignImpact(plan: CompiledRequest, state: unkn
           : 'website conversion'
         : b.objective_type === 'APP_PROMOTION'
           ? 'app promotion'
-          : 'lead generation') +
+          : b.catalog_enabled === true
+            ? 'lead generation catalog'
+            : 'lead generation') +
       (search ? ' Search' : '') +
       (b.operation_status === 'ENABLE'
         ? ' campaign. It starts serving as soon as reviewed ad groups and ads exist, so execute needs spend_change_confirmed.'

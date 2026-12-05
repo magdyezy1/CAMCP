@@ -27,6 +27,7 @@ import {
   shoppingTree,
 } from './google-shopping-tree.js';
 import {copyListingGroups, listingGroupBuildGateway, listingGroupBuildNames} from './google-listing-group-routes.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Product trees built from a source (r25-fr-listings, the owner's friction report A2, 2026-11-27: "No copy, file upload or match this list.
@@ -136,104 +137,179 @@ function csvRows(text: string): string[][] {
   end();
   return rows;
 }
-/** The list of a match, checked: 1 to 4,998 distinct ids (without regard to case) of 1 to 100 printable characters, from `item_ids` or `csv`. */
-export function parseList(value: unknown): ParsedList {
+type RuleSet = ReturnType<typeof violationSet>;
+/** A rule that answers a value: the value when the rule held, undefined when it was refused (and recorded in the set). */
+function take<T>(set: RuleSet, field: string, fn: () => T): T | undefined {
+  let out: T | undefined;
+  return set.rule(field, () => {
+    out = fn();
+  })
+    ? out
+    : undefined;
+}
+/**
+ * The list of a match, checked: 1 to 4,998 distinct ids (without regard to case) of 1 to 100 printable characters, from `item_ids` or `csv`.
+ * With `into` (the build call's own check, r25-violations-waves-2a) the broken rules are collected there, the shape and the source being
+ * guards of what reads them, and the answer is undefined when any broke; without it the first broken rule is refused.
+ */
+export function parseList(value: unknown): ParsedList;
+export function parseList(value: unknown, into: RuleSet): ParsedList | undefined;
+export function parseList(value: unknown, into?: RuleSet): ParsedList | undefined {
+  let ok = true;
+  const run = (fld: string, fn: () => void): boolean => {
+    const held = into ? into.rule(fld, fn) : (fn(), true);
+    ok = ok && held;
+    return held;
+  };
   const field = 'payload.list';
-  if (!obj(value)) bad('payload.list is {item_ids: [...]} or {csv: "..."}.', field);
-  const keys = Object.keys(value);
-  if (keys.length !== 1 || !['item_ids', 'csv'].includes(keys[0]!))
-    bad(
-      'payload.list takes exactly one of item_ids (a list of ids) and csv (text with one id a line, or a column named item_id, id, offer_id or sku).',
-      field,
-      {allowed: ['item_ids', 'csv']},
-    );
-  let given: unknown[],
-    received: string,
+  if (!run(field, () => !obj(value) && bad('payload.list is {item_ids: [...]} or {csv: "..."}.', field)))
+    return undefined;
+  const v = value as JsonObject,
+    keys = Object.keys(v);
+  if (
+    !run(field, () => {
+      if (keys.length !== 1 || !['item_ids', 'csv'].includes(keys[0]!))
+        bad(
+          'payload.list takes exactly one of item_ids (a list of ids) and csv (text with one id a line, or a column named item_id, id, offer_id or sku).',
+          field,
+          {allowed: ['item_ids', 'csv']},
+        );
+    })
+  )
+    return undefined;
+  const blank = new Set<number>();
+  let given: unknown[] = [],
+    received = '',
     read: Pick<ParsedList, 'header' | 'column'> = {};
   if (keys[0] === 'item_ids') {
-    if (!Array.isArray(value.item_ids) || value.item_ids.length > maxListRows)
-      bad('payload.list.item_ids is a list of item ids, at most ' + maxListRows + ' lines.', field + '.item_ids', {
-        limit: maxListRows,
-      });
-    given = value.item_ids;
-    received = stable(value.item_ids);
+    if (
+      !run(field + '.item_ids', () => {
+        if (!Array.isArray(v.item_ids) || v.item_ids.length > maxListRows)
+          bad('payload.list.item_ids is a list of item ids, at most ' + maxListRows + ' lines.', field + '.item_ids', {
+            limit: maxListRows,
+          });
+      })
+    )
+      return undefined;
+    given = v.item_ids;
+    received = stable(v.item_ids);
   } else {
-    const text = value.csv;
-    if (typeof text !== 'string' || Buffer.byteLength(text) > maxCsvBytes)
-      bad('payload.list.csv is text of at most 192 KiB.', field + '.csv', {limit_bytes: maxCsvBytes});
-    const rows = csvRows(text.replace(/^﻿/, '')),
-      names = (rows[0] ?? []).map(c => c.trim().toLowerCase()),
+    const text = v.csv;
+    if (
+      !run(field + '.csv', () => {
+        if (typeof text !== 'string' || Buffer.byteLength(text) > maxCsvBytes)
+          bad('payload.list.csv is text of at most 192 KiB.', field + '.csv', {limit_bytes: maxCsvBytes});
+      })
+    )
+      return undefined;
+    let rows: string[][] = [];
+    // An unclosed quote is the end of what can be read; the rules that read the rows stop there.
+    if (
+      !run(field + '.csv', () => {
+        rows = csvRows((text as string).replace(/^﻿/, ''));
+      })
+    )
+      return undefined;
+    const names = (rows[0] ?? []).map(c => c.trim().toLowerCase()),
       at = names.findIndex(c => idColumns.includes(c)),
       body = at >= 0 ? rows.slice(1) : rows;
-    if (at < 0) {
-      // No header the list knows: the file is one id a line and nothing else, or it is refused. A Shopify export (`Handle,Variant SKU`), a
-      // file with ";" (`item_id;title`) and a title line (`Product ID`) were read as ids, and a tree was built from them (the Opus review, S2-1).
-      const wide = rows.findIndex(r => r.length > 1),
-        semicolon = rows.findIndex(r => r.some(c => c.includes(';'))),
-        title = rows.length && rows[0]!.length === 1 && /\s/.test(rows[0]![0]!.trim()) ? 0 : -1,
-        row = [wide, semicolon, title].find(i => i >= 0);
-      if (row !== undefined)
-        bad(
-          'payload.list.csv has ' +
-            (wide >= 0
-              ? 'more than one column'
-              : semicolon >= 0
-                ? 'a ";"'
-                : 'a first line that is a title, not an item id') +
-            ' (line ' +
-            (row + 1) +
-            ') and no first line that names the item id column: make that line ' +
-            acceptedHeaders +
-            ', or send one item id a line and nothing else.',
-          field + '.csv',
-          {row: row + 1, accepted: ['item_id', 'id', 'offer_id', 'sku']},
-        );
-    }
-    if (body.length > maxListRows)
-      bad('payload.list.csv holds at most ' + maxListRows + ' lines.', field + '.csv', {limit: maxListRows});
+    // A refused header leaves no column to read the rows by, so the answer stops there.
+    if (
+      at < 0 &&
+      !run(field + '.csv', () => {
+        // No header the list knows: the file is one id a line and nothing else, or it is refused. A Shopify export (`Handle,Variant SKU`), a
+        // file with ";" (`item_id;title`) and a title line (`Product ID`) were read as ids, and a tree was built from them (the Opus review, S2-1).
+        const wide = rows.findIndex(r => r.length > 1),
+          semicolon = rows.findIndex(r => r.some(c => c.includes(';'))),
+          title = rows.length && rows[0]!.length === 1 && /\s/.test(rows[0]![0]!.trim()) ? 0 : -1,
+          row = [wide, semicolon, title].find(i => i >= 0);
+        if (row !== undefined)
+          bad(
+            'payload.list.csv has ' +
+              (wide >= 0
+                ? 'more than one column'
+                : semicolon >= 0
+                  ? 'a ";"'
+                  : 'a first line that is a title, not an item id') +
+              ' (line ' +
+              (row + 1) +
+              ') and no first line that names the item id column: make that line ' +
+              acceptedHeaders +
+              ', or send one item id a line and nothing else.',
+            field + '.csv',
+            {row: row + 1, accepted: ['item_id', 'id', 'offer_id', 'sku']},
+          );
+      })
+    )
+      return undefined;
+    // A list over the size limit is refused alone: its rows are not read.
+    if (
+      !run(field + '.csv', () => {
+        if (body.length > maxListRows)
+          bad('payload.list.csv holds at most ' + maxListRows + ' lines.', field + '.csv', {limit: maxListRows});
+      })
+    )
+      return undefined;
     given = body.map((r, i) => {
       const cell = (r[Math.max(at, 0)] ?? '').trim();
-      if (!cell) bad('A row of payload.list.csv has no item id.', field + '.csv', {row: i + 1});
+      // A blank cell is said once, by its row rule: the id rule below skips it.
+      const held = run(field + '.csv', () => {
+        if (!cell) bad('A row of payload.list.csv has no item id.', field + '.csv', {row: i + 1});
+      });
+      if (!held) blank.add(i);
       return cell;
     });
-    received = text;
+    received = text as string;
     read = {header: at >= 0 ? rows[0]![at]!.trim() : null, column: Math.max(at, 0) + 1};
   }
   const seen = new Map<string, string>();
   for (const [i, raw] of given.entries()) {
+    if (blank.has(i)) continue;
     const id = typeof raw === 'number' && Number.isSafeInteger(raw) ? String(raw) : raw;
-    if (typeof id !== 'string' || !id.trim() || id.trim().length > maxIdLength || /[\x00-\x1f\x7f]/.test(id))
-      bad(
-        'Each item id is text of 1 to ' + maxIdLength + ' printable characters; the one at index ' + i + ' is not.',
-        field,
-        {index: i, limit: maxIdLength},
-      );
-    const trimmed = id.trim(),
+    const held = run(field, () => {
+      if (typeof id !== 'string' || !id.trim() || id.trim().length > maxIdLength || /[\x00-\x1f\x7f]/.test(id))
+        bad(
+          'Each item id is text of 1 to ' + maxIdLength + ' printable characters; the one at index ' + i + ' is not.',
+          field,
+          {index: i, limit: maxIdLength},
+        );
+    });
+    // The "Other" rule and the set read the id as text, so they wait for the id's own rule.
+    if (!held) continue;
+    const trimmed = (id as string).trim(),
       key = trimmed.toLowerCase();
     // "*" names the excluded "Other" node of a tree (a unit of that name would collide with it): it is no product (the Opus review, S4).
-    if (trimmed === '*')
-      bad(
-        'An item id of "' +
-          trimmed +
-          '" (index ' +
-          i +
-          ') is the name of the excluded "Other" node, not a product: leave it out.',
-        field,
-        {index: i},
-      );
-    if (!seen.has(key)) seen.set(key, trimmed);
+    const named = run(field, () => {
+      if (trimmed === '*')
+        bad(
+          'An item id of "' +
+            trimmed +
+            '" (index ' +
+            i +
+            ') is the name of the excluded "Other" node, not a product: leave it out.',
+          field,
+          {index: i},
+        );
+    });
+    if (named && !seen.has(key)) seen.set(key, trimmed);
   }
-  if (!seen.size) bad('payload.list holds no item id.', field);
-  if (seen.size > maxItemIds)
-    bad(
-      'A tree holds at most 5,000 nodes: payload.list has ' +
-        seen.size +
-        ' distinct item ids and may have ' +
-        maxItemIds +
-        '.',
-      field,
-      {limit: maxItemIds, unique: seen.size},
-    );
+  // An empty list is said when there is no id at all; ids that each broke a rule above are not "no item id".
+  run(field, () => {
+    if (!given.length) bad('payload.list holds no item id.', field);
+  });
+  run(field, () => {
+    if (seen.size > maxItemIds)
+      bad(
+        'A tree holds at most 5,000 nodes: payload.list has ' +
+          seen.size +
+          ' distinct item ids and may have ' +
+          maxItemIds +
+          '.',
+        field,
+        {limit: maxItemIds, unique: seen.size},
+      );
+  });
+  if (!ok) return undefined;
   return {
     ids: [...seen.values()],
     rows: given.length,
@@ -270,75 +346,163 @@ function targetOf(value: unknown, field: string): Target {
 }
 const label = (t: Target): JsonObject => ({[t.kind + '_id']: t.id});
 
-/** The call of a build, checked before anything is read: its arguments, the targets, the source or the list. */
+/** The call of a build, checked before anything is read: its arguments, the targets, the source or the list. Every broken rule is answered at once (r25-violations-waves-2a). */
 export function parseListingGroupBuild(input: JsonObject): BuildCall {
   const args = input.arguments as JsonObject,
-    action = upper(args.action);
+    action = upper(args.action),
+    set = violationSet('INVALID_ARGUMENT');
   for (const key of Object.keys(input))
-    if (
-      ![
-        'action',
-        'gateway',
-        'arguments',
-        'connection_id',
-        'provider_check',
-        'supersedes_review_id',
-        'evidence',
-      ].includes(key)
-    )
-      bad(action + ' takes action, gateway, arguments, connection_id, provider_check and supersedes_review_id.', key);
+    set.rule(key, () => {
+      if (
+        ![
+          'action',
+          'gateway',
+          'arguments',
+          'connection_id',
+          'provider_check',
+          'supersedes_review_id',
+          'evidence',
+        ].includes(key)
+      )
+        bad(action + ' takes action, gateway, arguments, connection_id, provider_check and supersedes_review_id.', key);
+    });
   for (const key of Object.keys(args))
-    if (!['action', 'account_id', 'customer_id', 'connection_id', 'payload'].includes(key))
-      bad(action + ' takes action, account_id, connection_id and payload in arguments.', 'arguments.' + key);
-  if (
-    args.account_id !== undefined &&
-    args.customer_id !== undefined &&
-    String(args.account_id) !== String(args.customer_id)
-  )
-    bad('account_id and customer_id name different customers.', 'arguments.account_id');
-  const account = accountOf(args.account_id ?? args.customer_id),
+    set.rule('arguments.' + key, () => {
+      if (!['action', 'account_id', 'customer_id', 'connection_id', 'payload'].includes(key))
+        bad(action + ' takes action, account_id, connection_id and payload in arguments.', 'arguments.' + key);
+    });
+  set.rule('arguments.account_id', () => {
+    if (
+      args.account_id !== undefined &&
+      args.customer_id !== undefined &&
+      String(args.account_id) !== String(args.customer_id)
+    )
+      bad('account_id and customer_id name different customers.', 'arguments.account_id');
+  });
+  const account = take(set, 'arguments.account_id', () => accountOf(args.account_id ?? args.customer_id)),
     payload = args.payload,
     copying = action === copyListingGroups;
-  if (!obj(payload)) bad(action + ' takes a payload.', 'arguments.payload');
-  const allowed = copying ? ['source', 'targets'] : ['targets', 'list', 'cpc_bid_micros'];
-  for (const key of Object.keys(payload))
-    if (!allowed.includes(key)) bad('payload.' + key + ' is not accepted.', 'payload.' + key, {allowed});
-  const list = payload.targets;
-  if (!Array.isArray(list) || !list.length)
-    bad('payload.targets lists the ad groups or asset groups to change.', 'payload.targets', {limit: maxTargets});
-  if (list.length > maxTargets)
-    bad(
-      'One review takes at most ' +
-        maxTargets +
-        ' targets, a part of the group for each; this has ' +
-        list.length +
-        '.',
-      'payload.targets',
-      {
-        limit: maxTargets,
-      },
-    );
-  const targets = list.map(t => targetOf(t, 'payload.targets'));
-  const kind = targets[0]!.kind;
-  if (targets.some(t => t.kind !== kind))
-    bad('The targets are all ad groups or all asset groups, never both.', 'payload.targets');
-  if (new Set(targets.map(t => t.id)).size !== targets.length) bad('A target is named twice.', 'payload.targets');
-  const connectionId = input.connection_id ?? args.connection_id;
+  // The payload is what every rule below reads: without one the request-level refusals are the answer.
+  if (!set.rule('arguments.payload', () => !obj(payload) && bad(action + ' takes a payload.', 'arguments.payload'))) {
+    set.done();
+    throw new MirrorError('INVALID_ARGUMENT', action + ' takes a payload.', {field: 'arguments.payload'});
+  }
+  const body = payload as JsonObject,
+    allowed = copying ? ['source', 'targets'] : ['targets', 'list', 'cpc_bid_micros'];
+  for (const key of Object.keys(body))
+    set.rule('payload.' + key, () => {
+      if (!allowed.includes(key)) bad('payload.' + key + ' is not accepted.', 'payload.' + key, {allowed});
+    });
+  const list = body.targets;
+  let targets: Target[] = [],
+    kind: GroupKind | undefined;
+  const listed = set.rule('payload.targets', () => {
+    if (!Array.isArray(list) || !list.length)
+      bad('payload.targets lists the ad groups or asset groups to change.', 'payload.targets', {limit: maxTargets});
+  });
+  // A list over the size limit is refused alone: its targets are not parsed.
   if (
-    input.connection_id !== undefined &&
-    args.connection_id !== undefined &&
-    input.connection_id !== args.connection_id
-  )
-    bad('Connection IDs must agree.', 'connection_id');
-  if (connectionId !== undefined && typeof connectionId !== 'string') bad('connection_id is text.', 'connection_id');
-  if (input.provider_check !== undefined && typeof input.provider_check !== 'boolean')
-    bad('provider_check is a boolean that prepare takes.', 'provider_check');
-  if (input.supersedes_review_id !== undefined && typeof input.supersedes_review_id !== 'string')
-    bad('supersedes_review_id is the ID of a review.', 'supersedes_review_id');
+    listed &&
+    set.rule('payload.targets', () => {
+      if ((list as unknown[]).length > maxTargets)
+        bad(
+          'One review takes at most ' +
+            maxTargets +
+            ' targets, a part of the group for each; this has ' +
+            (list as unknown[]).length +
+            '.',
+          'payload.targets',
+          {
+            limit: maxTargets,
+          },
+        );
+    })
+  ) {
+    const found = (list as unknown[]).map(t => take(set, 'payload.targets', () => targetOf(t, 'payload.targets')));
+    // The kind and the duplicate rules read every target, so they run when each target held.
+    if (found.every(t => t)) {
+      targets = found as Target[];
+      const first = targets[0]!.kind;
+      // The kind is known only when the targets agree on it: the rules that read it wait for this one.
+      if (
+        set.rule('payload.targets', () => {
+          if (targets.some(t => t.kind !== first))
+            bad('The targets are all ad groups or all asset groups, never both.', 'payload.targets');
+        })
+      )
+        kind = first;
+      set.rule('payload.targets', () => {
+        if (new Set(targets.map(t => t.id)).size !== targets.length) bad('A target is named twice.', 'payload.targets');
+      });
+    }
+  }
+  const connectionId = input.connection_id ?? args.connection_id;
+  set.rule('connection_id', () => {
+    if (
+      input.connection_id !== undefined &&
+      args.connection_id !== undefined &&
+      input.connection_id !== args.connection_id
+    )
+      bad('Connection IDs must agree.', 'connection_id');
+  });
+  set.rule('connection_id', () => {
+    if (connectionId !== undefined && typeof connectionId !== 'string') bad('connection_id is text.', 'connection_id');
+  });
+  set.rule('provider_check', () => {
+    if (input.provider_check !== undefined && typeof input.provider_check !== 'boolean')
+      bad('provider_check is a boolean that prepare takes.', 'provider_check');
+  });
+  set.rule('supersedes_review_id', () => {
+    if (input.supersedes_review_id !== undefined && typeof input.supersedes_review_id !== 'string')
+      bad('supersedes_review_id is the ID of a review.', 'supersedes_review_id');
+  });
+  let source: Target | undefined, parsed: ParsedList | undefined, bid: string | undefined;
+  if (copying) {
+    if (
+      set.rule('payload.source', () => {
+        if (body.source === undefined)
+          bad('payload.source names the ad group or asset group to copy.', 'payload.source');
+      })
+    ) {
+      source = take(set, 'payload.source', () => targetOf(body.source, 'payload.source'));
+      // The kind and the own-target rules read the source and the targets, so they run when both held.
+      const s = source;
+      if (s && kind) {
+        set.rule('payload.targets', () => {
+          if (s.kind !== kind) bad('The source and the targets are of one kind.', 'payload.targets');
+        });
+        set.rule('payload.targets', () => {
+          if (targets.some(t => t.id === s.id)) bad('The source cannot be one of its own targets.', 'payload.targets');
+        });
+      }
+    }
+  } else {
+    if (
+      set.rule('payload.list', () => {
+        if (body.list === undefined) bad('payload.list gives the item ids to include.', 'payload.list');
+      })
+    )
+      parsed = parseList(body.list, set);
+    if (body.cpc_bid_micros !== undefined) {
+      const raw = typeof body.cpc_bid_micros === 'number' ? String(body.cpc_bid_micros) : body.cpc_bid_micros;
+      if (
+        set.rule('payload.cpc_bid_micros', () => {
+          if (typeof raw !== 'string' || !/^\d{1,19}$/.test(raw))
+            bad('payload.cpc_bid_micros is a whole number of micros, as a decimal string.', 'payload.cpc_bid_micros');
+        })
+      )
+        bid = raw as string;
+      set.rule('payload.cpc_bid_micros', () => {
+        if (kind === 'asset_group')
+          bad('A Performance Max filter takes no bid: leave cpc_bid_micros out.', 'payload.cpc_bid_micros');
+      });
+    }
+  }
+  set.done();
   const call: BuildCall = {
     action,
-    kind,
-    account,
+    kind: kind!,
+    account: account!,
     targets,
     ...(connectionId !== undefined ? {connectionId} : {}),
     ...(input.supersedes_review_id !== undefined ? {supersedes: input.supersedes_review_id as string} : {}),
@@ -351,24 +515,11 @@ export function parseListingGroupBuild(input: JsonObject): BuildCall {
     },
   };
   if (copying) {
-    if (payload.source === undefined)
-      bad('payload.source names the ad group or asset group to copy.', 'payload.source');
-    const source = targetOf(payload.source, 'payload.source');
-    if (source.kind !== kind) bad('The source and the targets are of one kind.', 'payload.targets');
-    if (targets.some(t => t.id === source.id)) bad('The source cannot be one of its own targets.', 'payload.targets');
-    call.source = source;
+    call.source = source!;
     return call;
   }
-  if (payload.list === undefined) bad('payload.list gives the item ids to include.', 'payload.list');
-  call.list = parseList(payload.list);
-  if (payload.cpc_bid_micros !== undefined) {
-    const bid = typeof payload.cpc_bid_micros === 'number' ? String(payload.cpc_bid_micros) : payload.cpc_bid_micros;
-    if (typeof bid !== 'string' || !/^\d{1,19}$/.test(bid))
-      bad('payload.cpc_bid_micros is a whole number of micros, as a decimal string.', 'payload.cpc_bid_micros');
-    if (kind === 'asset_group')
-      bad('A Performance Max filter takes no bid: leave cpc_bid_micros out.', 'payload.cpc_bid_micros');
-    call.bid = bid;
-  }
+  call.list = parsed!;
+  if (bid !== undefined) call.bid = bid;
   return call;
 }
 

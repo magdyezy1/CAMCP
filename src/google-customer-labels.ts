@@ -8,6 +8,7 @@ import {googleAdsReviewVolatile} from './google-review-volatile.js';
 import type {CompiledRequest, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 import {googleAdsCustomers} from './google-version.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Removing labels from a Google Ads customer (CustomerLabelService.MutateCustomerLabels, Google Ads API v25; discovery
@@ -54,29 +55,46 @@ const targets = (p: CompiledRequest): string[] =>
   googleJson(p.body).operations.map((op: JsonObject) => name(p, op.remove));
 export function assertGoogleCustomerLabels(p: CompiledRequest): void {
   const body = googleJson(p.body);
-  if (!object(body)) fail('Provide native customer label operations.');
-  only(body, ['operations', 'partialFailure']);
-  if (p.path.split('/')[3] !== account(p) || Object.keys(p.query).length || Object.keys(p.headers).length)
-    fail('Use the exact customer route without query or header overrides.');
-  if (
-    !Array.isArray(body.operations) ||
-    !body.operations.length ||
-    body.operations.length > 100 ||
-    (body.partialFailure !== undefined && body.partialFailure !== false)
-  )
-    fail('Remove 1–100 customer labels atomically, with partialFailure omitted or false.');
-  for (const op of body.operations) {
-    if (object(op) && Object.hasOwn(op, 'create'))
+  // r25-violations-waves-2a: every broken rule at once; the body and the operation list are guards, and the duplicate rule reads the names that held.
+  const set = violationSet('INVALID_CUSTOMER_LABEL_REMOVAL');
+  if (!set.rule('body', () => !object(body) && fail('Provide native customer label operations.'))) return set.done();
+  set.rule('body', () => only(body, ['operations', 'partialFailure']));
+  set.rule('path', () => {
+    if (p.path.split('/')[3] !== account(p) || Object.keys(p.query).length || Object.keys(p.headers).length)
+      fail('Use the exact customer route without query or header overrides.');
+  });
+  const listed = set.rule('operations', () => {
+    if (
+      !Array.isArray(body.operations) ||
+      !body.operations.length ||
+      body.operations.length > 100 ||
+      (body.partialFailure !== undefined && body.partialFailure !== false)
+    )
+      fail('Remove 1–100 customer labels atomically, with partialFailure omitted or false.');
+  });
+  if (!listed) return set.done();
+  const names: string[] = [];
+  (body.operations as unknown[]).forEach((op, i) => {
+    const at = 'operations[' + i + ']';
+    // A create is outside the contract whatever else is wrong, so it stands at once.
+    if (object(op) && Object.hasOwn(op, 'create')) {
+      // What an earlier rule recorded is refused first, as before (the old first refusal).
+      set.done();
       throw new MirrorError(
         'WRITE_CONTRACT_UNAVAILABLE',
         "Applying a label to a customer is outside the reviewed contract: Google's v25 reference marks both CustomerLabel fields output only and gives a create no resource name. Only removal is reviewed.",
         {operation: 'create', source: 'https://developers.google.com/google-ads/api/reference/rpc/v25/CustomerLabel'},
       );
-    if (!object(op)) fail('Each operation removes one customer label.');
-    only(op, ['remove']);
-    name(p, op.remove);
-  }
-  if (new Set(targets(p)).size !== body.operations.length) fail('Each customer label must occur only once.');
+    }
+    if (!set.rule(at, () => !object(op) && fail('Each operation removes one customer label.'))) return;
+    const o = op as JsonObject;
+    set.rule(at, () => only(o, ['remove']));
+    if (set.rule(at + '.remove', () => void name(p, o.remove))) names.push(String(o.remove));
+  });
+  set.rule('operations', () => {
+    if (new Set(names).size !== names.length) fail('Each customer label must occur only once.');
+  });
+  set.done();
 }
 function read(p: CompiledRequest): CompiledRequest {
   return readOf(p, {

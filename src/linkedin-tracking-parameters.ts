@@ -4,6 +4,7 @@ import type {CompiledRequest, Connection, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {defineFamily, fail, readOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * LinkedIn dynamic UTM tracking parameters, per "Dynamic UTM Tracking" of the Marketing API (li-lms-2026-09, checked
@@ -93,21 +94,40 @@ export function linkedinTrackingPlan(p: CompiledRequest): CompiledRequest {
     return p;
   }
 }
-function parameters(v: unknown, label: string, dynamic: boolean, p: CompiledRequest): JsonObject {
-  if (v === undefined) return {};
-  if (!object(v)) invalid(label + ' maps parameter names to values.');
-  for (const [name, value] of Object.entries(v)) {
-    if (!parameterName.test(name))
-      invalid(label + '.' + name + ': a parameter name has 1–100 URL-safe characters (letters, digits, _ . ~ -).');
+type RuleSet = ReturnType<typeof violationSet>;
+/** One parameter map: its shape is a guard, then each name and value is judged on its own. `shaped` is false when the map is not an object. */
+function parameters(
+  v: unknown,
+  label: string,
+  dynamic: boolean,
+  p: CompiledRequest,
+  set: RuleSet,
+): {names: string[]; shaped: boolean} {
+  if (v === undefined) return {names: [], shaped: true};
+  if (!set.rule(label, () => !object(v) && invalid(label + ' maps parameter names to values.')))
+    return {names: [], shaped: false};
+  const map = v as JsonObject;
+  for (const [name, value] of Object.entries(map)) {
+    set.rule(label + '.' + name, () => {
+      if (!parameterName.test(name))
+        invalid(label + '.' + name + ': a parameter name has 1–100 URL-safe characters (letters, digits, _ . ~ -).');
+    });
     if (dynamic) {
-      if (!linkedinDynamicValues.includes(value as string))
-        invalid(label + '.' + name + ' is one of ' + linkedinDynamicValues.join(', ') + '.');
-      if (value === 'CREATIVE_NAME' && version(p) < 202606)
-        invalid('CREATIVE_NAME needs LinkedIn-Version 202606 or later.');
-    } else if (typeof value !== 'string' || !value || [...value].length > 500 || /[\u0000-\u001f\u007f]/.test(value))
-      invalid(label + '.' + name + ' is a text of 1–500 characters without control characters.');
+      set.rule(label + '.' + name, () => {
+        if (!linkedinDynamicValues.includes(value as string))
+          invalid(label + '.' + name + ' is one of ' + linkedinDynamicValues.join(', ') + '.');
+      });
+      set.rule(label + '.' + name, () => {
+        if (value === 'CREATIVE_NAME' && version(p) < 202606)
+          invalid('CREATIVE_NAME needs LinkedIn-Version 202606 or later.');
+      });
+    } else
+      set.rule(label + '.' + name, () => {
+        if (typeof value !== 'string' || !value || [...value].length > 500 || /[\u0000-\u001f\u007f]/.test(value))
+          invalid(label + '.' + name + ' is a text of 1–500 characters without control characters.');
+      });
   }
-  return v;
+  return {names: Object.keys(map), shaped: true};
 }
 export function assertLinkedInTracking(p: CompiledRequest): void {
   const kind = linkedinTrackingKind(p);
@@ -115,55 +135,86 @@ export function assertLinkedInTracking(p: CompiledRequest): void {
   const selected = account(p),
     e = entityOf(p),
     method = p.headers['X-RestLi-Method']?.toUpperCase();
-  if (
-    Object.keys(p.headers).some(
-      k => !['LinkedIn-Version', 'X-Restli-Protocol-Version', 'X-RestLi-Method'].includes(k),
-    ) ||
-    p.headers['X-Restli-Protocol-Version'] !== '2.0.0' ||
-    !/^20\d{4}$/.test(p.headers['LinkedIn-Version'] ?? '')
-  )
-    invalid('Use the native versioned REST.li 2.0 contract without other headers.');
-  if (method !== undefined && method !== (kind === 'put' ? 'UPDATE' : 'DELETE'))
-    invalid('The REST.li method must match this ' + p.method + '.');
-  if (e.type === 'sponsoredAccount') {
-    if (e.id !== selected)
-      fail('ACCOUNT_SCOPE_MISMATCH', 'Account-level tracking parameters must name the selected ad account.', {}, 403);
-    if (version(p) < 202608)
-      invalid(
-        'Account-level tracking parameters need LinkedIn-Version 202608 or later; configure AMCP_LINKEDIN_API_VERSION, or set them on each campaign.',
-      );
-  }
+  // The account scope is the access boundary: it is judged first and never collected (r25-violations-waves-2a).
+  if (e.type === 'sponsoredAccount' && e.id !== selected)
+    fail('ACCOUNT_SCOPE_MISMATCH', 'Account-level tracking parameters must name the selected ad account.', {}, 403);
+  const set = violationSet('INVALID_LINKEDIN_TRACKING');
+  set.rule('headers', () => {
+    if (
+      Object.keys(p.headers).some(
+        k => !['LinkedIn-Version', 'X-Restli-Protocol-Version', 'X-RestLi-Method'].includes(k),
+      ) ||
+      p.headers['X-Restli-Protocol-Version'] !== '2.0.0' ||
+      !/^20\d{4}$/.test(p.headers['LinkedIn-Version'] ?? '')
+    )
+      invalid('Use the native versioned REST.li 2.0 contract without other headers.');
+  });
+  set.rule('X-RestLi-Method', () => {
+    if (method !== undefined && method !== (kind === 'put' ? 'UPDATE' : 'DELETE'))
+      invalid('The REST.li method must match this ' + p.method + '.');
+  });
+  if (e.type === 'sponsoredAccount')
+    set.rule('LinkedIn-Version', () => {
+      if (version(p) < 202608)
+        invalid(
+          'Account-level tracking parameters need LinkedIn-Version 202608 or later; configure AMCP_LINKEDIN_API_VERSION, or set them on each campaign.',
+        );
+    });
   const query = Object.keys(p.query);
   if (kind === 'delete') {
-    if (query.length) invalid('Deleting tracking parameters takes no query parameters.');
-    if (p.body !== undefined && p.body !== null && (!object(p.body) || Object.keys(p.body).length))
-      invalid('Deleting tracking parameters takes no body.');
-    return;
+    set.rule('query', () => {
+      if (query.length) invalid('Deleting tracking parameters takes no query parameters.');
+    });
+    set.rule('body', () => {
+      if (p.body !== undefined && p.body !== null && (!object(p.body) || Object.keys(p.body).length))
+        invalid('Deleting tracking parameters takes no body.');
+    });
+    return set.done();
   }
-  if (
-    query.some(k => k !== 'idempotencyToken') ||
-    (p.query.idempotencyToken !== undefined &&
-      (typeof p.query.idempotencyToken !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(p.query.idempotencyToken)))
-  )
-    invalid('The only query parameter is idempotencyToken, the token of the current parameters.');
+  set.rule('query', () => {
+    if (
+      query.some(k => k !== 'idempotencyToken') ||
+      (p.query.idempotencyToken !== undefined &&
+        (typeof p.query.idempotencyToken !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(p.query.idempotencyToken)))
+    )
+      invalid('The only query parameter is idempotencyToken, the token of the current parameters.');
+  });
   const b = p.body;
-  if (!object(b)) invalid('Provide the native tracking parameter object.');
-  const extra = Object.keys(b).filter(
-    k => !['dynamicValueParameters', 'customValueParameters', 'adEntity'].includes(k),
-  );
-  if (extra.length) invalid('Unqualified fields: ' + extra.join(', ') + '.');
-  if (
-    b.adEntity !== undefined &&
-    (!object(b.adEntity) || Object.keys(b.adEntity).length !== 1 || b.adEntity[e.type] !== e.urn)
-  )
-    invalid('adEntity in the body must be the entity of the path.');
-  const d = parameters(b.dynamicValueParameters, 'dynamicValueParameters', true, p),
-    c = parameters(b.customValueParameters, 'customValueParameters', false, p),
-    names = [...Object.keys(d), ...Object.keys(c)];
-  if (!names.length) invalid('Send at least one parameter; DELETE removes all of them.');
-  if (names.length > maxParameters) invalid('Send at most ' + maxParameters + ' parameters.');
-  if (new Set(names.map(n => n.toLowerCase())).size !== names.length)
-    invalid('A parameter name appears twice (names compare without case); the landing page URL would carry it twice.');
+  if (!set.rule('body', () => !object(b) && invalid('Provide the native tracking parameter object.')))
+    return set.done();
+  const body = b as JsonObject;
+  set.rule('body', () => {
+    const extra = Object.keys(body).filter(
+      k => !['dynamicValueParameters', 'customValueParameters', 'adEntity'].includes(k),
+    );
+    if (extra.length) invalid('Unqualified fields: ' + extra.join(', ') + '.');
+  });
+  set.rule('adEntity', () => {
+    if (
+      body.adEntity !== undefined &&
+      (!object(body.adEntity) || Object.keys(body.adEntity).length !== 1 || body.adEntity[e.type] !== e.urn)
+    )
+      invalid('adEntity in the body must be the entity of the path.');
+  });
+  const d = parameters(body.dynamicValueParameters, 'dynamicValueParameters', true, p, set),
+    c = parameters(body.customValueParameters, 'customValueParameters', false, p, set),
+    names = [...d.names, ...c.names];
+  // The count and duplicate rules read both maps, so they run when each map is an object.
+  if (d.shaped && c.shaped) {
+    set.rule('parameters', () => {
+      if (!names.length) invalid('Send at least one parameter; DELETE removes all of them.');
+    });
+    set.rule('parameters', () => {
+      if (names.length > maxParameters) invalid('Send at most ' + maxParameters + ' parameters.');
+    });
+    set.rule('parameters', () => {
+      if (new Set(names.map(n => n.toLowerCase())).size !== names.length)
+        invalid(
+          'A parameter name appears twice (names compare without case); the landing page URL would carry it twice.',
+        );
+    });
+  }
+  set.done();
 }
 export function assertLinkedInTrackingScope(c: Connection, write = false): void {
   if (!c.scopes.some(s => (write ? s === 'rw_ads' : ['r_ads', 'rw_ads'].includes(s))))

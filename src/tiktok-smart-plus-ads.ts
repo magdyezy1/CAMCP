@@ -1286,6 +1286,14 @@ export function tiktokSmartPlusAdPrerequisites(plan: CompiledRequest, values: un
     if (b.page_list !== undefined)
       invalid('page_list', 'Ad group ' + b.adgroup_id + ' is a Growth Max ad group; its ads take no Instant Form.');
   }
+  // The lead generic guide documents a catalog for the Website and TikTok Direct Message ad groups too; AMCP's ads there are the next package's (r25-smartplus-catalog-3).
+  if (catalog && leadDestination !== undefined && leadDestination !== 'instant_form')
+    invalid(
+      'adgroup_id',
+      'AMCP does not create lead generic catalog ads for Website or Direct Message ad groups yet, nor for the other lead destinations (ad group ' +
+        b.adgroup_id +
+        '): add the ad in Ads Manager, or use an Instant Form ad group.',
+    );
   if (!website && !lead && !otherLead && !app && !minis)
     invalid(
       'adgroup_id',
@@ -1922,6 +1930,7 @@ export const tiktokSmartPlusAdFamily: ReviewedFamily = defineFamily({
       'tests/smartplus-app-rest.test.mjs',
       'tests/smartplus-catalog.test.mjs',
       'tests/smartplus-catalog-service.test.mjs',
+      'tests/smartplus-catalog-rest.test.mjs',
     ],
   ],
   kind: tiktokSmartPlusAdKind,
@@ -1946,6 +1955,10 @@ export const tiktokSmartPlusAdFamily: ReviewedFamily = defineFamily({
       return read;
     }),
   prerequisites: (plan, state) => tiktokSmartPlusAdPrerequisites(plan, state),
+  // The catalog overview's counts reach the rules whole (a state read keeps what the volatile table drops, so the rule reads the count); the
+  // hash drops them by name afterwards, so a count that moved, or a read that failed at execute, is never a changed state (review S1-1).
+  snapshotValue: (plan, read, data) =>
+    (read as {tiktokCatalogKit?: {role?: string}}).tiktokCatalogKit?.role === 'overview' ? data : undefined,
   // The pixel an Instant Form ad names, with whether the advertiser owns it, beside the review of the create (r25-m4-smartedits, T5; a shared
   // pixel is reported).
   impact: (plan, state) => {

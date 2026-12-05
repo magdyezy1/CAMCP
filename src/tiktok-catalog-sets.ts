@@ -232,6 +232,48 @@ const roles: Record<string, Role> = {
       };
     },
   },
+  // r25-smartplus-catalog-rest (get-product-sets, read 2026-12-05): "If this field [product_set_id] is passed, the system will only return the specified
+  // product set": the Smart+ ad's read of its set asks for that one, a role of its own so the product set family's own read keeps its query.
+  smart_set: {
+    path: '/v1.3/catalog/set/get/',
+    action: 'tiktok_catalog_set_get',
+    query: c => ({
+      bc_id: String(c.bc),
+      catalog_id: String(c.catalog),
+      product_set_id: String(c.set),
+      return_product_count: false,
+    }),
+    project(data, c) {
+      if (!Array.isArray(data.list)) unverified('TikTok did not list the catalog’s product sets.');
+      const row = (data.list as unknown[]).filter(obj).find(r => String(r.product_set_id) === String(c.set));
+      return {set: {present: !!row}};
+    },
+  },
+  // r25-smartplus-catalog-rest (get-the-overview-of-a-catalog, read 2026-12-05): the numbers of products by audit status. It informs a review (the
+  // counts the catalog formats ask for), so an answer TikTok does not give is "not known", never a refusal.
+  overview: {
+    path: '/v1.3/catalog/overview/',
+    action: 'tiktok_catalog_overview_get',
+    query: c => ({bc_id: String(c.bc), catalog_id: String(c.catalog)}),
+    // The counts move by themselves and the read may fail at execute, so they live under one key the TikTok review table drops by name
+    // (`catalog_counts_read_now`, src/tiktok-adapter.ts): the review shows them and a rule reads them, but they never decide STATE_CHANGED (review S1-1).
+    soft: {catalog_counts_read_now: {known: false}},
+    project(data) {
+      const count = (v: unknown) => {
+        const n = typeof v === 'string' && v.trim() !== '' ? Number(v) : v;
+        return typeof n === 'number' && Number.isInteger(n) && n >= 0 ? n : null;
+      };
+      const approved = count(data.approved);
+      return {
+        catalog_counts_read_now: {
+          known: approved !== null,
+          approved,
+          rejected: count(data.rejected),
+          processing: count(data.processing),
+        },
+      };
+    },
+  },
   // The advertiser's Upgraded Smart+ ads: a catalog ad names its product set in `ad_configuration.product_set_id` (the Get Upgraded Smart+ Ads
   // page, read 2026-11-30), so an enabled one that names a set about to be deleted is found here (review S2-3).
   smart_ads: {
@@ -509,14 +551,18 @@ const routes: Record<string, Route> = {
  * of this family, built from the same roles and marked as this family's own (`tiktokCatalogKit`), so that its reader, its projection and the re-read of
  * a provider assignment apply to them at prepare and at execute, and the scope check admits them only for a catalog bound to the advertiser.
  */
-export function tiktokCatalogReadSpecs(bc: string, catalog: string, set?: string) {
-  const spec = (key: 'smart_catalog' | 'set', ctx: JsonObject) => ({
+export function tiktokCatalogReadSpecs(bc: string, catalog: string, set?: string, overview = false) {
+  const spec = (key: 'smart_catalog' | 'smart_set' | 'overview', ctx: JsonObject) => ({
     path: roles[key]!.path,
     action: roles[key]!.action,
     query: roles[key]!.query(ctx),
     kit: {family: 'tiktok_catalog_sets', role: key, ctx} as JsonObject,
   });
-  return [spec('smart_catalog', {bc, catalog}), ...(set !== undefined ? [spec('set', {bc, catalog, set})] : [])];
+  return [
+    spec('smart_catalog', {bc, catalog}),
+    ...(set !== undefined ? [spec('smart_set', {bc, catalog, set})] : []),
+    ...(overview ? [spec('overview', {bc, catalog})] : []),
+  ];
 }
 /** The product set read of a catalog (the set list, `/catalog/set/get/`): the same list role the product set family reads. */
 export const tiktokCatalogSetListRead = (bc: string, catalog: string) => ({

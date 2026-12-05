@@ -17,6 +17,7 @@ import {
   readMetaSharedIn,
 } from './meta-catalogs.js';
 import {defineFamily, fail, readOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Products of Meta catalogs, one at a time, opened by the owner on 2026-09-29. Meta's "Product Catalog Products"
@@ -150,54 +151,93 @@ const amount = (v: number, currency: unknown) => {
 export function assertMetaCatalogProduct(p: CompiledRequest): void {
   if (!metaCatalogProductKind(p)) return;
   if (!numeric(account(p.accountId))) invalid('Select one Meta ad account.');
-  if (Object.keys(p.headers).length || Object.keys(p.query).length)
-    invalid('Send the product in the body, without query or header overrides.');
-  if (!object(p.body)) invalid('Send the product as a native object.');
-  assertMetaCatalogProductFields(p.body);
+  // r25-violations-waves-2a: every broken rule at once; the body object is a guard of the field rules.
+  const set = violationSet('INVALID_META_CATALOG_PRODUCT');
+  set.rule('headers', () => {
+    if (Object.keys(p.headers).length || Object.keys(p.query).length)
+      invalid('Send the product in the body, without query or header overrides.');
+  });
+  if (!set.rule('body', () => !object(p.body) && invalid('Send the product as a native object.'))) return set.done();
+  assertMetaCatalogProductFields(p.body as JsonObject, set);
+  set.done();
 }
-/** Shared by local import previews and native reviews; source values are validated without normalization. */
-export function assertMetaCatalogProductFields(b: JsonObject): void {
-  const extra = Object.keys(b).filter(k => !allowed.includes(k));
-  if (extra.length)
-    invalid(
-      'Unqualified product fields: ' +
-        extra.join(', ') +
-        ' (shops, checkout, app links, variants and compliance fields stay outside AMCP; one product per request).',
-      {fields: extra},
-    );
-  const missing = required.filter(k => b[k] === undefined);
-  if (missing.length) invalid('Required: ' + missing.join(', ') + '.', {fields: missing});
+/** Shared by local import previews and native reviews; source values are validated without normalization. With `into` the rules join that set. */
+export function assertMetaCatalogProductFields(b: JsonObject, into?: ReturnType<typeof violationSet>): void {
+  const set = into ?? violationSet('INVALID_META_CATALOG_PRODUCT');
+  set.rule('body', () => {
+    const extra = Object.keys(b).filter(k => !allowed.includes(k));
+    if (extra.length)
+      invalid(
+        'Unqualified product fields: ' +
+          extra.join(', ') +
+          ' (shops, checkout, app links, variants and compliance fields stay outside AMCP; one product per request).',
+        {fields: extra},
+      );
+  });
+  set.rule('body', () => {
+    const missing = required.filter(k => b[k] === undefined);
+    if (missing.length) invalid('Required: ' + missing.join(', ') + '.', {fields: missing});
+  });
   for (const [k, max] of Object.entries(texts))
-    if (b[k] !== undefined && !text(b[k], max))
-      invalid(k + ' has 1 to ' + max + ' characters without surrounding spaces.', {field: k});
+    set.rule(k, () => {
+      if (b[k] !== undefined && !text(b[k], max))
+        invalid(k + ' has 1 to ' + max + ' characters without surrounding spaces.', {field: k});
+    });
   for (const [k, values] of Object.entries(enums))
-    if (b[k] !== undefined && !values.includes(b[k])) invalid(k + ' is one of: ' + values.join(', ') + '.', {field: k});
-  for (const k of urls) if (b[k] !== undefined && !https(b[k])) invalid(k + ' is an HTTPS address.', {field: k});
-  if (
-    b.additional_image_urls !== undefined &&
-    (!Array.isArray(b.additional_image_urls) ||
-      b.additional_image_urls.length > 20 ||
-      !b.additional_image_urls.every(https))
-  )
-    invalid('additional_image_urls is a list of at most 20 HTTPS addresses.');
+    set.rule(k, () => {
+      if (b[k] !== undefined && !values.includes(b[k]))
+        invalid(k + ' is one of: ' + values.join(', ') + '.', {field: k});
+    });
+  for (const k of urls)
+    set.rule(k, () => {
+      if (b[k] !== undefined && !https(b[k])) invalid(k + ' is an HTTPS address.', {field: k});
+    });
+  set.rule('additional_image_urls', () => {
+    if (
+      b.additional_image_urls !== undefined &&
+      (!Array.isArray(b.additional_image_urls) ||
+        b.additional_image_urls.length > 20 ||
+        !b.additional_image_urls.every(https))
+    )
+      invalid('additional_image_urls is a list of at most 20 HTTPS addresses.');
+  });
   for (const k of amounts)
-    if (b[k] !== undefined && (!Number.isSafeInteger(b[k]) || b[k] < 0))
-      invalid(k + ' is a whole number of hundredths of the currency ("599" for 5.99).', {field: k});
-  if (b.inventory !== undefined && (!Number.isSafeInteger(b.inventory) || b.inventory < 0))
-    invalid('inventory is a whole number of at least 0.');
-  if (typeof b.currency !== 'string' || !/^[A-Z]{3}$/.test(b.currency)) invalid('currency is an ISO 4217 code.');
-  if (b.allow_upsert !== undefined && typeof b.allow_upsert !== 'boolean') invalid('allow_upsert is true or false.');
+    set.rule(k, () => {
+      if (b[k] !== undefined && (!Number.isSafeInteger(b[k]) || b[k] < 0))
+        invalid(k + ' is a whole number of hundredths of the currency ("599" for 5.99).', {field: k});
+    });
+  set.rule('inventory', () => {
+    if (b.inventory !== undefined && (!Number.isSafeInteger(b.inventory) || b.inventory < 0))
+      invalid('inventory is a whole number of at least 0.');
+  });
+  set.rule('currency', () => {
+    if (b.currency !== undefined && (typeof b.currency !== 'string' || !/^[A-Z]{3}$/.test(b.currency)))
+      invalid('currency is an ISO 4217 code.');
+  });
+  set.rule('allow_upsert', () => {
+    if (b.allow_upsert !== undefined && typeof b.allow_upsert !== 'boolean') invalid('allow_upsert is true or false.');
+  });
+  const dated: Record<string, boolean> = {};
   for (const k of dates)
-    if (b[k] !== undefined && (typeof b[k] !== 'string' || !Number.isFinite(Date.parse(b[k]))))
-      invalid(k + ' is an ISO 8601 date and time.', {field: k});
-  if ((b.sale_price_start_date !== undefined || b.sale_price_end_date !== undefined) && b.sale_price === undefined)
-    invalid('Sale dates need a sale_price.');
-  if (
-    b.sale_price_start_date !== undefined &&
-    b.sale_price_end_date !== undefined &&
-    Date.parse(b.sale_price_end_date) <= Date.parse(b.sale_price_start_date)
-  )
-    invalid('sale_price_end_date is after sale_price_start_date.');
+    dated[k] = set.rule(k, () => {
+      if (b[k] !== undefined && (typeof b[k] !== 'string' || !Number.isFinite(Date.parse(b[k]))))
+        invalid(k + ' is an ISO 8601 date and time.', {field: k});
+    });
+  set.rule('sale_price', () => {
+    if ((b.sale_price_start_date !== undefined || b.sale_price_end_date !== undefined) && b.sale_price === undefined)
+      invalid('Sale dates need a sale_price.');
+  });
+  // The order reads both dates as dates, so it is judged when each date held.
+  if (dated.sale_price_start_date && dated.sale_price_end_date)
+    set.rule('sale_price_end_date', () => {
+      if (
+        b.sale_price_start_date !== undefined &&
+        b.sale_price_end_date !== undefined &&
+        Date.parse(b.sale_price_end_date) <= Date.parse(b.sale_price_start_date)
+      )
+        invalid('sale_price_end_date is after sale_price_start_date.');
+    });
+  if (!into) set.done();
 }
 export function assertMetaCatalogProductScope(c: Connection, write = false): void {
   assertMetaCatalogScope(c, write, 'Catalog product changes');

@@ -547,6 +547,8 @@ const tiktokReviewVolatile: ReviewVolatile = Object.freeze([
   'modify_time',
   'request_id',
   'audit_status',
+  // The catalog overview's counts, read anew at every review and execute (r25-smartplus-catalog-rest, review S1-1): shown, and read by a rule, never hashed.
+  'catalog_counts_read_now',
   'signed-host:ads.tiktok.com',
   'signed-host:*.tiktokcdn.com',
   'signed-host:*.tiktokcdn-us.com',
