@@ -110,17 +110,17 @@ export function snapchatCatalogIngestion(input: JsonObject) {
       const sold =
         priced &&
         set.rule(at + '.sale_price', () => {
-        sale = catalogSale(p, i);
-        if (sale && !/^\d{1,12}(\.\d{1,6})?$/.test(sale.amount))
-          bad(
-            'Use a nonnegative decimal sale price, optionally followed by the product currency.',
-            'INVALID_CATALOG_SALE',
-            {
-              field: 'sale_price',
-              product: i + 1,
-            },
-          );
-      });
+          sale = catalogSale(p, i);
+          if (sale && !/^\d{1,12}(\.\d{1,6})?$/.test(sale.amount))
+            bad(
+              'Use a nonnegative decimal sale price, optionally followed by the product currency.',
+              'INVALID_CATALOG_SALE',
+              {
+                field: 'sale_price',
+                product: i + 1,
+              },
+            );
+        });
       if (sold) products.push({...p, ...(sale ? {sale_price: sale.amount} : {})});
     });
   set.done();

@@ -218,9 +218,12 @@ export function assertSnapProductSet(p: CompiledRequest): void {
     )
       return;
     const o = s as JsonObject;
-    if (kind === 'update' && set.rule(at + '.id', () => {
+    if (
+      kind === 'update' &&
+      set.rule(at + '.id', () => {
         if (!snapId(o.id)) invalid(at + '.id names the product set to update.');
-      }))
+      })
+    )
       set.rule(at + '.id', () => {
         if (ids.has(o.id as string)) invalid('Each product set appears once per request.');
         ids.add(o.id as string);

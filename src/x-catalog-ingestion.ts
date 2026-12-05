@@ -1,4 +1,4 @@
-import {bad, fingerprint, validate} from './workspace-core.js';
+﻿import {bad, fingerprint, validate} from './workspace-core.js';
 import type {JsonObject} from './types.js';
 import {violationSet} from './violation-set.js';
 import {assertXCatalogProductFields} from './x-catalog-products.js';
@@ -33,7 +33,7 @@ export function xCatalogIngestion(input: JsonObject) {
   });
   const listed = set.rule('products', () => {
     if (!Array.isArray(input.products) || !input.products.length || input.products.length > 50)
-      bad('Import 1–50 products per reviewed plan.', 'CATALOG_IMPORT_LIMIT');
+      bad('Import 1â€“50 products per reviewed plan.', 'CATALOG_IMPORT_LIMIT');
   });
   set.rule('allow_upsert', () => {
     if (input.allow_upsert !== true)
@@ -71,10 +71,10 @@ export function xCatalogIngestion(input: JsonObject) {
       const sold =
         currency &&
         set.rule(at + '.sale_price', () => {
-        sale = catalogSale(p, i);
-        if (sale && (p.sale_price_start_date === undefined) !== (p.sale_price_end_date === undefined))
-          bad('X needs both the sale start and the sale end, or neither.', 'INVALID_CATALOG_SALE', {product: i + 1});
-      });
+          sale = catalogSale(p, i);
+          if (sale && (p.sale_price_start_date === undefined) !== (p.sale_price_end_date === undefined))
+            bad('X needs both the sale start and the sale end, or neither.', 'INVALID_CATALOG_SALE', {product: i + 1});
+        });
       if (!unique || !currency || !sold) return;
       const product: JsonObject = {
         id: p.retailer_id,
@@ -92,7 +92,7 @@ export function xCatalogIngestion(input: JsonObject) {
           ? {sale_price_effective_date: p.sale_price_start_date + '/' + p.sale_price_end_date}
           : {}),
       };
-      if (set.rule(at, () => assertXCatalogProductFields(product))) native.push(product);
+      if (set.rule(at, () => assertXCatalogProductFields(product, at + '.'))) native.push(product);
     });
   set.done();
   const source_hash = fingerprint(input.products),

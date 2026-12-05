@@ -153,7 +153,8 @@ export function assertSnapConversion(p: CompiledRequest): void {
         if (!keys.includes(q.key as string)) invalid(rt + '.key is one of ' + keys.join(', ') + '.');
       });
       const operated = set.rule(rt + '.operator', () => {
-        if (!operators.includes(q.operator as string)) invalid(rt + '.operator is one of ' + operators.join(', ') + '.');
+        if (!operators.includes(q.operator as string))
+          invalid(rt + '.operator is one of ' + operators.join(', ') + '.');
       });
       if (keyed && operated)
         set.rule(rt + '.operator', () => {

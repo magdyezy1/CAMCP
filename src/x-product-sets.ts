@@ -99,7 +99,8 @@ function checkFilters(v: unknown): void {
       return;
     const o = f as JsonObject;
     const attributed = set.rule(at + '.attribute', () => {
-      if (!attributes.includes(String(o.attribute))) invalid('filter attribute is one of ' + attributes.join(', ') + '.');
+      if (!attributes.includes(String(o.attribute)))
+        invalid('filter attribute is one of ' + attributes.join(', ') + '.');
     });
     set.rule(at + '.operator', () => {
       if (!operators.includes(String(o.operator))) invalid('filter operator is one of ' + operators.join(', ') + '.');

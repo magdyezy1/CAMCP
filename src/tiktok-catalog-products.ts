@@ -166,7 +166,8 @@ function checkProducts(b: JsonObject, requireAll: boolean): string[] {
     for (const key of Object.keys(o))
       all =
         set.rule(at + '.' + key, () => {
-          if (!productKeys.has(key)) invalid(code, at + '.' + key, '"' + key + '" is not a product field TikTok’s pages list.');
+          if (!productKeys.has(key))
+            invalid(code, at + '.' + key, '"' + key + '" is not a product field TikTok’s pages list.');
         }) && all;
     const given = idKeys.filter(k => o[k] !== undefined);
     const one = set.rule(at, () => {
@@ -196,7 +197,8 @@ function checkProducts(b: JsonObject, requireAll: boolean): string[] {
     if (one && requireAll && given[0] === 'sku_id')
       for (const need of ['title', 'description', 'availability', 'brand', 'image_url'])
         set.rule(at + '.' + need, () => {
-          if (o[need] === undefined) invalid(code, at + '.' + need, need + ' is required for a new E-commerce product.');
+          if (o[need] === undefined)
+            invalid(code, at + '.' + need, need + ' is required for a new E-commerce product.');
         });
   });
   if (all)

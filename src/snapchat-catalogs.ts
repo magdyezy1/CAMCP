@@ -126,7 +126,8 @@ export function assertSnapCatalog(p: CompiledRequest): void {
         invalid('source is the catalog source Snapchat set on creation.');
     });
     set.rule('settings', () => {
-      if (c.settings !== undefined && !object(c.settings)) invalid('settings is the catalog settings Snapchat returned.');
+      if (c.settings !== undefined && !object(c.settings))
+        invalid('settings is the catalog settings Snapchat returned.');
     });
   }
   // A catalog that names no organization takes the one in the path, which the review proves is the ad account's (or completes, when the

@@ -70,7 +70,8 @@ export function assertTiktokPixel(p: CompiledRequest, gatewayShape: () => void):
       invalid('advertiser_id', 'advertiser_id must equal the selected advertiser.');
   });
   set.rule('pixel_name', () => {
-    if (typeof b.pixel_name !== 'string' || !b.pixel_name.trim()) invalid('pixel_name', 'pixel_name must not be empty.');
+    if (typeof b.pixel_name !== 'string' || !b.pixel_name.trim())
+      invalid('pixel_name', 'pixel_name must not be empty.');
   });
   set.rule('pixel_category', () => {
     if (kind === 'create' && b.pixel_category !== undefined && !categories.includes(b.pixel_category as string))

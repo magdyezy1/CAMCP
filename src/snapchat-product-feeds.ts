@@ -75,7 +75,8 @@ function checkSchedule(s: unknown): void {
   const set = violationSet('INVALID_SNAPCHAT_PRODUCT_FEED');
   if (
     !set.rule('schedule', () => {
-      if (!object(s)) invalid('schedule is required: Snapchat fetches the feed from it (file uploads stay outside AMCP).');
+      if (!object(s))
+        invalid('schedule is required: Snapchat fetches the feed from it (file uploads stay outside AMCP).');
     })
   )
     return set.done();

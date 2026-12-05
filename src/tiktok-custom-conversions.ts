@@ -287,9 +287,7 @@ export function assertTiktokCustomConversion(plan: CompiledRequest, body: JsonOb
                 invalid(path + '/values', 'Currency values must be documented currency codes.');
               if (kind === 'number') {
                 const pattern =
-                  o.parameter === 'NUM_ITEMS'
-                    ? /^(?:0|[1-9][0-9]{0,9})$/
-                    : /^(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,2})?$/;
+                  o.parameter === 'NUM_ITEMS' ? /^(?:0|[1-9][0-9]{0,9})$/ : /^(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,2})?$/;
                 if (!pattern.test(v) || Number(v) > 1e9)
                   invalid(
                     path + '/values',

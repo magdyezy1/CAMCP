@@ -1,4 +1,4 @@
-import {test} from 'node:test';
+﻿import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {assertRefused} from './helpers/assert-refused.mjs';
 import {assertSnapProductFeed} from '../dist/src/snapchat-product-feeds.js';
@@ -59,7 +59,14 @@ const alone = (e, code, field) => {
   return e;
 };
 const base = {query: {}, headers: {}};
-const snap = (method, path, body) => ({...base, gateway: 'snapchat_native_action', method, path, accountId: 'acc1', body});
+const snap = (method, path, body) => ({
+  ...base,
+  gateway: 'snapchat_native_action',
+  method,
+  path,
+  accountId: 'acc1',
+  body,
+});
 const tt = (path, body) => ({...base, gateway: 'tiktok_native_action', method: 'POST', path, accountId: 'adv1', body});
 const x = (method, path, body) => ({...base, gateway: 'x_ads_native_action', method, path, accountId: 'acc1', body});
 
@@ -82,16 +89,16 @@ test('Snapchat product feed: every feed rule and every schedule rule together; t
   // A schedule that is no object is one violation of its own; an unknown interval leaves the table rules unjudged.
   const ok = {catalog_id: 'cat1', name: 'n', default_currency: 'USD'};
   alone(
-    caught(() =>
-      assertSnapProductFeed(snap('POST', path, {product_feeds: [{...ok, schedule: 'x'}]})),
-    ),
+    caught(() => assertSnapProductFeed(snap('POST', path, {product_feeds: [{...ok, schedule: 'x'}]}))),
     'INVALID_SNAPCHAT_PRODUCT_FEED',
     'schedule',
   );
   alone(
     caught(() =>
       assertSnapProductFeed(
-        snap('POST', path, {product_feeds: [{...ok, schedule: {url: 'https://a.example/f.csv', interval_type: 'YEARLY', hour: 99}}]}),
+        snap('POST', path, {
+          product_feeds: [{...ok, schedule: {url: 'https://a.example/f.csv', interval_type: 'YEARLY', hour: 99}}],
+        }),
       ),
     ),
     'INVALID_SNAPCHAT_PRODUCT_FEED',
@@ -152,9 +159,7 @@ test('Snapchat custom conversions: item, rule and value rules together; comparis
     caught(() =>
       assertSnapConversion(
         snap('POST', path, {
-          custom_conversions: [
-            {name: ' ', event_type: 'x', rules: [{key: 'nope', operator: 'EQUAL_TO', values: []}]},
-          ],
+          custom_conversions: [{name: ' ', event_type: 'x', rules: [{key: 'nope', operator: 'EQUAL_TO', values: []}]}],
         }),
       ),
     ),
@@ -402,11 +407,15 @@ test('TikTok saved audience: unknown key and name together', () => {
 });
 
 test('TikTok catalog feed: every schedule rule together; interval_count needs a held interval_type', () => {
-  const feed = schedule => ({bc_id: '1', catalog_id: '2', feed_name: 'f', update_mode: 'INCREMENTAL', schedule_param: schedule});
+  const feed = schedule => ({
+    bc_id: '1',
+    catalog_id: '2',
+    feed_name: 'f',
+    update_mode: 'INCREMENTAL',
+    schedule_param: schedule,
+  });
   const run = schedule =>
-    caught(() =>
-      tiktokCatalogFeedFamily.assert(tt('/v1.3/catalog/feed/create/', feed(schedule)), () => {}),
-    );
+    caught(() => tiktokCatalogFeedFamily.assert(tt('/v1.3/catalog/feed/create/', feed(schedule)), () => {}));
   const e = together(
     run({
       source: {uri: 'ftp://u:p@x.example/y.csv', username: 'a'},
@@ -434,7 +443,9 @@ test('TikTok catalog feed: every schedule rule together; interval_count needs a 
 test('TikTok catalog bind: the login account stays first and alone; the two IDs answer together', () => {
   const connection = {id: 'c1', gateway: 'tiktok_native_action', accounts: ['a1']};
   together(
-    caught(() => bindTiktokCatalog(undefined, {userId: 'u'}, connection, {account_id: 'a1', bc_id: 'x y', catalog_id: 'bad id'})),
+    caught(() =>
+      bindTiktokCatalog(undefined, {userId: 'u'}, connection, {account_id: 'a1', bc_id: 'x y', catalog_id: 'bad id'}),
+    ),
     'INVALID_ARGUMENT',
     ['bc_id', 'catalog_id'],
     2,
@@ -456,7 +467,13 @@ test('TikTok catalog set: every condition judged; value rules need a held field 
       ),
     );
   together(
-    run({and: [5, {field: 'nope', operation: 'EQUAL', value: 'x'}, {field: 'condition', operation: 'EQUAL', value: 'BROKEN'}]}),
+    run({
+      and: [
+        5,
+        {field: 'nope', operation: 'EQUAL', value: 'x'},
+        {field: 'condition', operation: 'EQUAL', value: 'BROKEN'},
+      ],
+    }),
     'INVALID_TIKTOK_CATALOG_SET',
     ['conditions.and[0]', 'conditions.and[1].field', 'conditions.and[2].value'],
     3,
@@ -471,7 +488,14 @@ test('TikTok catalog set: every condition judged; value rules need a held field 
 });
 
 test('TikTok catalog products: each product judged; a product with no single identifier is judged by that alone', () => {
-  const full = {sku_id: 'a', title: 't', description: 'd', availability: 'IN_STOCK', brand: 'b', image_url: 'https://a.example/i.jpg'};
+  const full = {
+    sku_id: 'a',
+    title: 't',
+    description: 'd',
+    availability: 'IN_STOCK',
+    brand: 'b',
+    image_url: 'https://a.example/i.jpg',
+  };
   const run = products =>
     caught(() =>
       tiktokCatalogProductFamily.assert(
@@ -511,8 +535,16 @@ test('X catalog product fields: every rule together; sale and stock rules read h
     brand: 'b',
   };
   // A sale price in a bad form leaves the lower-than-price rule unjudged.
-  alone(caught(() => assertXCatalogProductFields({...full, sale_price: 'cheap'})), 'INVALID_X_CATALOG_PRODUCT', 'sale_price');
-  alone(caught(() => assertXCatalogProductFields({...full, inventory: 'many'})), 'INVALID_X_CATALOG_PRODUCT', 'inventory');
+  alone(
+    caught(() => assertXCatalogProductFields({...full, sale_price: 'cheap'})),
+    'INVALID_X_CATALOG_PRODUCT',
+    'sale_price',
+  );
+  alone(
+    caught(() => assertXCatalogProductFields({...full, inventory: 'many'})),
+    'INVALID_X_CATALOG_PRODUCT',
+    'inventory',
+  );
 });
 
 test('X custom audience: unknown key, name and description together', () => {
@@ -580,7 +612,14 @@ test('X scheduled feed: each field of the body and the repeat rule together', ()
   alone(
     caught(() =>
       assertXScheduledFeed(
-        x('POST', '/12/product_catalogs/1/scheduled_feeds', {...body, feed_url: 'https://x.example/f.csv', feed_format: 'CSV', start_time: '01:30', time_zone: 'UTC', frequency: 'HOUR'}),
+        x('POST', '/12/product_catalogs/1/scheduled_feeds', {
+          ...body,
+          feed_url: 'https://x.example/f.csv',
+          feed_format: 'CSV',
+          start_time: '01:30',
+          time_zone: 'UTC',
+          frequency: 'HOUR',
+        }),
       ),
     ),
     'INVALID_X_SCHEDULED_FEED',
@@ -719,10 +758,12 @@ test('X catalog ingestion: the request rules answer together with their own code
   );
   assertRefused(product, 'INVALID_X_CATALOG_IMPORT');
   assert.equal(product.details.field, 'catalog_id');
-  assert.equal(codes(product).title, 'INVALID_X_CATALOG_PRODUCT');
-  const sale = caught(() => xCatalogIngestion({catalog_id: 'bad', allow_upsert: true, products: [{...a, sale_price: 'cheap'}]}));
+  assert.equal(codes(product)['products[0].title'], 'INVALID_X_CATALOG_PRODUCT');
+  const sale = caught(() =>
+    xCatalogIngestion({catalog_id: 'bad', allow_upsert: true, products: [{...a, sale_price: 'cheap'}]}),
+  );
   assertRefused(sale, 'INVALID_X_CATALOG_IMPORT');
-  assert.equal(codes(sale)['products[0].sale_price'], 'INVALID_CATALOG_SALE');
+  assert.equal(codes(sale).sale_price, 'INVALID_CATALOG_SALE');
   const retire = caught(() =>
     xCatalogIngestion({
       catalog_id: 'bad',
@@ -733,7 +774,9 @@ test('X catalog ingestion: the request rules answer together with their own code
   );
   assert.equal(codes(retire).retire_retailer_ids, 'INVALID_CATALOG_RETIREMENT');
   assert.ok('catalog_id' in codes(retire));
-  const unknown = caught(() => xCatalogIngestion({catalog_id: 'bad', allow_upsert: true, products: [{...a, bogus: 1}]}));
+  const unknown = caught(() =>
+    xCatalogIngestion({catalog_id: 'bad', allow_upsert: true, products: [{...a, bogus: 1}]}),
+  );
   assertRefused(unknown, 'INVALID_X_CATALOG_IMPORT');
   assert.equal(codes(unknown)['products[0]'], 'INVALID_ARGUMENT');
 });
@@ -769,13 +812,8 @@ test('Snapchat catalog ingestion: codes nest under the first refusal; a refused 
     'INVALID_ARGUMENT',
     'products[0].price',
   );
-  const sale = caught(() =>
-    snapchatCatalogIngestion({catalog_id: 'bad id!', products: [{...p, sale_price: 'cheap'}]}),
-  );
+  const sale = caught(() => snapchatCatalogIngestion({catalog_id: 'bad id!', products: [{...p, sale_price: 'cheap'}]}));
   assertRefused(sale, 'INVALID_SNAPCHAT_CATALOG_COMPARISON');
   assert.equal(sale.details.field, 'catalog_id');
-  assert.equal(
-    sale.details.violations.find(v => v.field === 'products[0].sale_price').code,
-    'INVALID_CATALOG_SALE',
-  );
+  assert.equal(sale.details.violations.find(v => v.field === 'sale_price').code, 'INVALID_CATALOG_SALE');
 });

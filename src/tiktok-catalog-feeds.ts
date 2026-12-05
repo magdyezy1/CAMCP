@@ -97,18 +97,24 @@ function checkSchedule(b: JsonObject): void {
   // r25-violations-waves-2b (#62): every schedule rule is judged and the feed is refused once with all. Nothing runs on a schedule or a source
   // that is no object; the interval_count reads an interval_type that held.
   const set = violationSet(code);
-  if (!set.rule('schedule_param', () => !obj(s) && invalid(code, 'schedule_param', 'schedule_param must be an object.')))
+  if (
+    !set.rule('schedule_param', () => !obj(s) && invalid(code, 'schedule_param', 'schedule_param must be an object.'))
+  )
     return set.done();
   const sp = s as JsonObject;
   for (const key of Object.keys(sp))
     set.rule('schedule_param.' + key, () => {
-      if (!scheduleKeys.includes(key))
-        invalid(code, 'schedule_param.' + key, '"' + key + '" is not a schedule field.');
+      if (!scheduleKeys.includes(key)) invalid(code, 'schedule_param.' + key, '"' + key + '" is not a schedule field.');
     });
   const src = sp.source;
   let uri: unknown;
   if (src !== undefined) {
-    if (!set.rule('schedule_param.source', () => !obj(src) && invalid(code, 'schedule_param.source', 'source must be an object.')))
+    if (
+      !set.rule(
+        'schedule_param.source',
+        () => !obj(src) && invalid(code, 'schedule_param.source', 'source must be an object.'),
+      )
+    )
       return set.done();
     const so = src as JsonObject;
     for (const key of Object.keys(so))

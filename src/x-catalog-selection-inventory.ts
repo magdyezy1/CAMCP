@@ -46,7 +46,8 @@ export function listedSelectionRequested(input: JsonObject): string[] | undefine
   // The other three rules are X's own contract: on another gateway the gateway refusal stands alone.
   if (
     !set.rule('gateway', () => {
-      if (input.gateway !== 'x_ads_native_action') bad('Selection of listed products is qualified for X catalogs only.');
+      if (input.gateway !== 'x_ads_native_action')
+        bad('Selection of listed products is qualified for X catalogs only.');
     })
   ) {
     set.done();
@@ -63,9 +64,14 @@ export function listedSelectionRequested(input: JsonObject): string[] | undefine
   });
   set.rule('products', () => {
     if (
-      ['products', 'retailer_ids', 'allow_upsert', 'inspect_other_listed_products', 'absent_source_policy', 'name'].some(
-        k => input[k] !== undefined,
-      ) ||
+      [
+        'products',
+        'retailer_ids',
+        'allow_upsert',
+        'inspect_other_listed_products',
+        'absent_source_policy',
+        'name',
+      ].some(k => input[k] !== undefined) ||
       ['retire_retailer_ids', 'retire_availability', 'source'].some(k => catalogRequirement(input, k) !== undefined)
     )
       bad('A listed selection takes native product keys, not supplied products or retailer IDs.');
