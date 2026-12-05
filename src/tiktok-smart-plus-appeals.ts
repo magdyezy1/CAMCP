@@ -5,7 +5,7 @@ import type {TransportResult} from './transport.js';
 import type {CompiledRequest, JsonObject} from './types.js';
 import {defineFamily} from './family-kit.js';
 import {violationSet} from './violation-set.js';
-import {projectSmartPlusReview, smartPlusReviewInfoPath} from './tiktok-smart-plus-review-status.js';
+import {projectSmartPlusReview, smartPlusRejected, smartPlusReviewInfoPath} from './tiktok-smart-plus-review-status.js';
 
 /**
  * Appealing the rejection of an Upgraded Smart+ ad (package r25-m4b-smartinsight, matrix R5), per API for Business v1.3 "Appeal rejection of
@@ -16,19 +16,22 @@ import {projectSmartPlusReview, smartPlusReviewInfoPath} from './tiktok-smart-pl
  * `code` 0 and an empty `data`, so the write is confirmed by `code` and read back from the review info (`appeal_status` leaves NOT_APPEALED).
  * It replaces the earlier evidence-withheld entry (src/withheld-writes.ts): the page is readable signed out.
  *
- * The review reads the ad's review info first (src/tiktok-smart-plus-review-status.ts). It refuses an ad TikTok reports as ALL_AVAILABLE
- * (nothing was rejected) and one whose appeal is already APPEALING (a second appeal would repeat the first); an ad TikTok reports as
- * PART_AVAILABLE or UNAVAILABLE, with any earlier appeal state, goes through, because the page names no further condition. An ad the
- * advertiser does not have is not in the answer, and is refused as a missing target. The appeal spends nothing and deletes nothing; it can
- * only lead TikTok to re-review the ad, which then serves by its own status. Attachment links can be signed, so the review shows their
- * number and hosts, never a link. UNVERIFIED: what an attachment link must point to (the owner's earlier idea of media from amcp_media
- * only is not on the page, so it is not enforced); whether APPEALING shows at once after the write.
+ * The review first reads the ad with the advertiser-scoped /smart_plus/ad/get/ filtered by its ID: an ad that list does not return is
+ * refused as not this account's (STATE_TARGET_MISMATCH) before anything of the ad's review is read into an answer. It then reads the ad's
+ * review info (src/tiktok-smart-plus-review-status.ts). It refuses an ad and every creative TikTok reports as ALL_AVAILABLE with no
+ * rejection (nothing was rejected; an ALL_AVAILABLE ad with a rejected creative is appealable, the page names no rule against it) and an
+ * ad whose appeal is already APPEALING: that refusal is AMCP's duplicate protection (the 2026-11-19 principle), which the page's "wait for
+ * some time" after an appeal supports, not a rule of the page. An ad TikTok reports as PART_AVAILABLE or UNAVAILABLE, with any earlier
+ * appeal state, goes through. The appeal spends nothing and deletes nothing, but an approved appeal lets an ad that is ENABLE deliver, and
+ * the impact says so. Attachment links can be signed, so the review shows their number and hosts, never a link. The only limits are the
+ * page's (text, at most 100 links) and AMCP's guard against control characters in the reason. UNVERIFIED: what an attachment link must
+ * point to, and how long the appeal state takes to show (the read-back stays pending, not a mismatch, until it does).
  */
 export const tiktokSmartPlusAppealPath = '/v1.3/smart_plus/ad/appeal/';
 export const tiktokSmartPlusAppealSource =
   'https://business-api.tiktok.com/portal/docs/appeal-rejection-of-an-upgraded-smart-ad/v1.3';
-const maxAttachments = 100,
-  maxReason = 10000;
+const maxAttachments = 100;
+const adGetPath = '/v1.3/smart_plus/ad/get/';
 const numeric = (v: unknown): v is string => typeof v === 'string' && /^[1-9][0-9]{0,31}$/.test(v);
 const obj = (v: unknown): v is JsonObject => !!v && typeof v === 'object' && !Array.isArray(v);
 
@@ -62,19 +65,16 @@ export function assertTiktokSmartPlusAppeal(plan: CompiledRequest, body: JsonObj
   set.rule('appeal_reason', () => {
     const r = body.appeal_reason;
     if (r === undefined) return;
-    if (typeof r !== 'string' || !r.trim() || r.length > maxReason || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(r))
-      invalid('appeal_reason', 'appeal_reason is the text of the appeal, 1-' + maxReason + ' characters, without control characters.');
+    // AMCP's own guard, not the page's: control characters other than a line break are not text.
+    if (typeof r !== 'string' || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(r))
+      invalid('appeal_reason', 'appeal_reason is the text of the appeal, without control characters.');
   });
   set.rule('attachment_list', () => {
     const a = body.attachment_list;
     if (a === undefined) return;
-    if (
-      !Array.isArray(a) ||
-      !a.length ||
-      a.length > maxAttachments ||
-      !a.every(u => typeof u === 'string' && u.length <= 2048 && /^https:\/\/[^\s/]+/i.test(u))
-    )
-      invalid('attachment_list', 'attachment_list lists 1-' + maxAttachments + ' attachment links, each an https link.');
+    // The page: "List of attachment links", "Max size: 100". Nothing else is stated, so nothing else is refused.
+    if (!Array.isArray(a) || a.length > maxAttachments || !a.every(u => typeof u === 'string'))
+      invalid('attachment_list', 'attachment_list lists at most ' + maxAttachments + ' attachment links, as strings.');
   });
   set.done();
 }
@@ -103,7 +103,11 @@ export function tiktokSmartPlusAppealSnapshots(
   plan: CompiledRequest,
   stateRead: (path: string, query?: JsonObject) => CompiledRequest,
 ): CompiledRequest[] {
-  return [infoRead(stateRead, plan.accountId, String(object(plan.body).smart_plus_ad_id))];
+  const id = String(object(plan.body).smart_plus_ad_id),
+    // The advertiser-scoped list proves the ad is this account's before its review info is used (the pattern of the creative status family).
+    owned = stateRead(adGetPath, {advertiser_id: plan.accountId, filtering: {smart_plus_ad_ids: [id]}, page_size: 100});
+  owned.action = 'tiktok_smart_plus_ad_get';
+  return [owned, infoRead(stateRead, plan.accountId, id)];
 }
 /** Reads the review info and keeps its projection: the ad's state, found or not (never a link or a frame). */
 export async function readTiktokSmartPlusAppeal(
@@ -114,8 +118,14 @@ export async function readTiktokSmartPlusAppeal(
   if (!marker) return next(read);
   const r = await next({...read, tiktokSmartPlusAppeal: undefined} as CompiledRequest),
     d = obj(r.data) ? r.data : {};
-  if (r.status !== 200 || d.code !== 0 || !obj(d.data))
-    unverified('TikTok did not confirm success with the review info of the Upgraded Smart+ ad.');
+  if (r.status !== 200) unverified('TikTok did not answer the review info of the Upgraded Smart+ ad.');
+  // An error answer for the ID (a foreign or unknown ad) is not the review's to judge: the ownership read decides first, so it is kept as unreadable.
+  if (d.code !== 0 || !obj(d.data))
+    return {
+      status: 200,
+      headers: {},
+      data: {tiktok_smart_plus_appeal: {smart_plus_ad_id: marker.smart_plus_ad_id, found: false, unreadable: true}},
+    };
   const projected = projectSmartPlusReview(d.data);
   if (!projected) unverified('TikTok’s review info of Upgraded Smart+ ads has an unknown shape.');
   const ad = projected!.ads.find(a => a.smart_plus_ad_id === marker.smart_plus_ad_id);
@@ -146,20 +156,40 @@ export const tiktokSmartPlusAppealState = (read: CompiledRequest, data: JsonObje
 const adIn = (state: unknown[]): JsonObject | undefined =>
   state.map(s => (obj(s) ? s.tiktok_smart_plus_appeal : undefined)).find(obj) as JsonObject | undefined;
 
+/** The ad's row in the advertiser-scoped list read, and nothing else: a row of another advertiser is not it. */
+const ownedRow = (plan: CompiledRequest, state: unknown[]): JsonObject | undefined =>
+  state
+    .flatMap(s => (obj(s) && obj(s.data) && Array.isArray(s.data.list) ? s.data.list : []))
+    .find(
+      (r: unknown) =>
+        obj(r) &&
+        String(r.smart_plus_ad_id) === String(object(plan.body).smart_plus_ad_id) &&
+        (r.advertiser_id === undefined || String(r.advertiser_id) === plan.accountId),
+    ) as JsonObject | undefined;
 /** At prepare and again at execute: the ad is the advertiser's, something is rejected, and no appeal is being processed. */
 export function tiktokSmartPlusAppealPrerequisites(plan: CompiledRequest, state: unknown[]): void {
   const id = String(object(plan.body).smart_plus_ad_id),
     found = adIn(state);
+  // Ownership first, so that nothing of an ad that is not this account's is read into an answer.
+  if (!ownedRow(plan, state))
+    throw new MirrorError(
+      'STATE_TARGET_MISMATCH',
+      'Smart+ ad ' + id + ' was not returned by TikTok’s ad list for the selected advertiser.',
+      {smart_plus_ad_id: id},
+    );
+  if (found?.unreadable === true)
+    unverified('TikTok did not return the review info of Smart+ ad ' + id + ', which the advertiser’s ad list holds.');
   if (!found || found.found !== true || !obj(found.ad))
     throw new MirrorError(
       'STATE_TARGET_MISMATCH',
       'Smart+ ad ' + id + ' was not returned by TikTok’s review info for the selected advertiser.',
       {smart_plus_ad_id: id},
     );
-  const {review_status, appeal_status} = found.ad;
-  if (review_status === 'ALL_AVAILABLE')
-    invalid('smart_plus_ad_id', 'Smart+ ad ' + id + ' passed review (ALL_AVAILABLE); there is no rejection to appeal.');
-  if (appeal_status === 'APPEALING')
+  // The creatives are judged as well as the ad: an ad that is available everywhere can hold a rejected creative.
+  if (!smartPlusRejected(found.ad, Array.isArray(found.creatives) ? found.creatives : []))
+    invalid('smart_plus_ad_id', 'Smart+ ad ' + id + ' and its creatives passed review (ALL_AVAILABLE); there is no rejection to appeal.');
+  // AMCP's duplicate protection (the 2026-11-19 principle), not a rule of the page, which says to wait some time after an appeal.
+  if (found.ad.appeal_status === 'APPEALING')
     invalid('smart_plus_ad_id', 'An appeal of Smart+ ad ' + id + ' is already being processed (APPEALING).');
 }
 
@@ -174,15 +204,18 @@ export function tiktokSmartPlusAppealImpact(plan: CompiledRequest, state: unknow
   const b = object(plan.body),
     found = adIn(state),
     ad = obj(found?.ad) ? found.ad : {},
+    row = ownedRow(plan, state),
     links = Array.isArray(b.attachment_list) ? (b.attachment_list as string[]) : [];
   return {
     provider: 'tiktok',
     scope: 'smart_plus_ad_appeal',
-    may_affect_serving: false,
+    // An approved appeal lets an ad that is ENABLE deliver and spend by its own budget; a paused ad stays paused.
+    may_affect_serving: row?.operation_status === 'ENABLE',
     effect:
-      'Asks TikTok to review the rejection of this Upgraded Smart+ ad again. Nothing is edited, spent or deleted; if the appeal succeeds the ad can deliver by its own status. TikTok answers without detail, so the result is read from the ad’s review info afterwards.',
+      'Asks TikTok to review the rejection of this Upgraded Smart+ ad again. Nothing is edited or deleted, and the appeal itself spends nothing; but if it is approved, an ad that is on (operation_status ENABLE) can deliver and spend by its own budget. TikTok answers without detail, and the appeal state can take time to show, so the result is read from the ad’s review info afterwards.',
     ad: {
       smart_plus_ad_id: b.smart_plus_ad_id,
+      operation_status: typeof row?.operation_status === 'string' ? row.operation_status : null,
       review_status: ad.review_status ?? null,
       appeal_status: ad.appeal_status ?? null,
       rejection: ad.rejection ?? null,
@@ -210,8 +243,11 @@ export function tiktokSmartPlusAppealObserved(read: CompiledRequest, data: JsonO
   if (!isTiktokSmartPlusAppealRead(read)) return gatewayObserved();
   const s = object(data.tiktok_smart_plus_appeal),
     status = object(s.ad).appeal_status;
-  return {appealed: typeof status === 'string' ? appealedStates.includes(status) : null};
+  // NOT_APPEALED right after the write is TikTok not showing the appeal yet ("wait for some time"), so it is unknown, never a mismatch.
+  return {appealed: typeof status === 'string' && appealedStates.includes(status) ? true : null};
 }
+/** The uncertain appeal is reconciled from the review info, which names the ad. */
+const appealTargets = (plan: CompiledRequest): JsonObject => ({smart_plus_ad_id: String(object(plan.body).smart_plus_ad_id)});
 
 /** Registers this family with the reviewed write lifecycle (src/reviewed-families.ts). */
 export const tiktokSmartPlusAppealFamily: ReviewedFamily = defineFamily({
@@ -233,6 +269,10 @@ export const tiktokSmartPlusAppealFamily: ReviewedFamily = defineFamily({
   outcome: tiktokSmartPlusAppealOutcome,
   verification: tiktokSmartPlusAppealVerification,
   observed: tiktokSmartPlusAppealObserved,
+  namedTargets: appealTargets,
+  // The page: after an appeal "wait for some time" before reading the review info again.
+  retryReadAfterMs: 60000,
+  operation: () => ({operation: 'change', entity: 'ad appeal'}),
   // An appeal changes no budget, bid or status: the spend text match does not apply (the appeal_reason may say any word).
   exemptFromSpendTextMatch: true,
 });

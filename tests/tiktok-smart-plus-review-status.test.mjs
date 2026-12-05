@@ -130,6 +130,21 @@ test('review: true adds each ad’s review state, rejection tokens and next step
   assert.deepEqual(JSON.parse(review.query.smart_plus_ad_ids), ['7003', '7004']);
 });
 
+test('an ad available as a whole with a rejected creative still has a next step, and a reason is cleaned, not dropped', async t => {
+  const answer = structuredClone(reviewInfo);
+  answer.material_review_infos.push({
+    ad_material_id: 'm2',
+    smart_plus_ad_id: '7003',
+    review_status: 'UNAVAILABLE',
+    reject_info: [{reasons: ['Misleading claim.\nSee https://policy.example/x']}],
+  });
+  const r = await fixture(t, answer).call({...adRows, review: true}),
+    good = r.data.rows[0].review;
+  assert.equal(good.review_status, 'ALL_AVAILABLE');
+  assert.equal(good.next.appeal, 'tiktok_smart_plus_ad_appeal');
+  assert.deepEqual(good.creatives[0].rejection.reasons, ['Misleading claim. See [link removed]']);
+});
+
 test('without review: true no review info is read, and the rows are as before', async t => {
   const f = fixture(t),
     r = await f.call(adRows);

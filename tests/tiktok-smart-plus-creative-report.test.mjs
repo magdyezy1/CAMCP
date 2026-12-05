@@ -99,7 +99,6 @@ test('the 400-ID rule names the split, and the other limits refuse before any re
   const refused = [
     // no time breakdown in the overview
     ['overview', {dimensions: ['campaign_id', 'stat_time_day'], ...window}],
-    ['overview', {dimensions: ['no_such_dimension'], ...window}],
     ['overview', {dimensions: ['campaign_id']}],
     ['overview', {dimensions: ['campaign_id'], start_date: '2025-01-01', end_date: '2026-11-30'}],
     ['overview', {dimensions: ['campaign_id'], filtering: {campaign_ids: ids(201, 'c')}, ...window}],
@@ -112,6 +111,25 @@ test('the 400-ID rule names the split, and the other limits refuse before any re
   ];
   for (const [kind, query] of refused) assertRefused(await f.run(kind, query), 'INVALID_TIKTOK_MATERIAL_REPORT');
   assert.equal(f.calls.length, 0, 'nothing was sent');
+});
+
+test('a dimension, filter or metric the pages do not list is sent with a warning, never refused', async t => {
+  const f = fixture(t);
+  const overview = await f.run('overview', {
+    dimensions: ['campaign_id', 'smart_plus_creative_id'],
+    filtering: {campaign_ids: [], some_new_filter: ['1']},
+    metrics: [],
+    ...window,
+  });
+  assert.equal(overview.success, true, JSON.stringify(overview).slice(0, 500));
+  assert.match(JSON.stringify(overview), /smart_plus_creative_id is not a dimension the overview report page lists/);
+  // Listed on the overview page, not on the breakdown page's list.
+  const breakdown = await f.run('breakdown', {dimensions: ['campaign_id', 'stat_time_day'], ...window});
+  assert.equal(breakdown.success, true, JSON.stringify(breakdown).slice(0, 500));
+  assert.match(JSON.stringify(breakdown), /campaign_id is not a dimension the breakdown report page lists/);
+  const listed = await f.run('breakdown', {dimensions: ['main_material_id', 'stat_time_day'], ...window});
+  assert.doesNotMatch(JSON.stringify(listed), /is not a dimension/);
+  assert.equal(f.calls.length, 3);
 });
 
 test('every broken rule is named at once', async t => {

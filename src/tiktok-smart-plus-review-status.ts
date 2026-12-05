@@ -16,9 +16,15 @@ export const smartPlusReviewInfoSource =
 export const smartPlusReviewMaxIds = 100;
 const obj = (v: unknown): v is JsonObject => !!v && typeof v === 'object' && !Array.isArray(v);
 const token = (v: unknown): string | null => (typeof v === 'string' && /^[A-Za-z0-9_.-]{1,64}$/.test(v) ? v : null);
-/** A reason TikTok wrote: kept when it is short plain text without a link or a control character. */
-const reason = (v: unknown): string | null =>
-  typeof v === 'string' && v.length > 0 && v.length <= 300 && !/[\u0000-\u001f\u007f]|https?:|www\./i.test(v) ? v : null;
+/** A reason TikTok wrote: control characters become spaces, a link is replaced and a long text is cut (marked), never dropped. */
+const reason = (v: unknown): string | null => {
+  if (typeof v !== 'string' || !v.trim()) return null;
+  const clean = v
+    .replace(/[\u0000-\u001f\u007f]+/g, ' ')
+    .replace(/(?:https?:\/\/|www\.)\S+/gi, '[link removed]')
+    .trim();
+  return clean.length > 300 ? clean.slice(0, 300) + ' [cut]' : clean;
+};
 const tokens = (v: unknown): string[] =>
   Array.isArray(v)
     ? v
@@ -54,12 +60,19 @@ function rejection(info: unknown): JsonObject {
  * What to do next, from the two states. An ad that serves everywhere needs nothing; an appeal that is being processed is waited for;
  * anything else rejected (wholly or in some regions) is edited or appealed. The names are AMCP's reviewed writes.
  */
-export function smartPlusReviewNext(review: unknown, appeal: unknown): JsonObject | null {
-  if (review === 'ALL_AVAILABLE') return null;
+export function smartPlusReviewNext(review: unknown, appeal: unknown, creativeRejected = false): JsonObject | null {
+  if (review === 'ALL_AVAILABLE' && !creativeRejected) return null;
   if (appeal === 'APPEALING')
     return {action: 'wait', note: 'TikTok is processing an appeal; read this status again later.'};
   return {edit: 'tiktok_smart_plus_ad_update', appeal: 'tiktok_smart_plus_ad_appeal'};
 }
+
+const hasReasons = (x: unknown): boolean => obj(x) && obj(x.rejection) && Array.isArray(x.rejection.reasons) && x.rejection.reasons.length > 0;
+/** A projected ad or creative that TikTok does not report as deliverable everywhere, or that carries a rejection. */
+const rejected = (x: unknown): boolean => obj(x) && (x.review_status !== 'ALL_AVAILABLE' || hasReasons(x));
+/** True when the ad, or any of its creatives (projected as `projectSmartPlusReview` gives them), is rejected in whole or in part. */
+export const smartPlusRejected = (ad: unknown, creatives: unknown[]): boolean =>
+  rejected(ad) || creatives.some(rejected);
 
 /**
  * The projection of one review-info answer (`data`), or undefined when it is not one: ads by ID, each with its state and, for a rejected
@@ -95,6 +108,10 @@ export function projectSmartPlusReview(data: unknown): {ads: JsonObject[]; creat
       rejection: rejection(m.reject_info),
     });
   }
+  // An ad that is available everywhere but holds a rejected creative still has something to edit or appeal.
+  for (const ad of ads)
+    if (ad.next === null && creatives.some(c => c.smart_plus_ad_id === ad.smart_plus_ad_id && rejected(c)))
+      ad.next = smartPlusReviewNext(ad.review_status, ad.appeal_status, true);
   const byId = (a: JsonObject, b: JsonObject) => (String(a.smart_plus_ad_id) < String(b.smart_plus_ad_id) ? -1 : 1);
   return {ads: ads.sort(byId), creatives: creatives.sort((a, b) => String(a.ad_material_id).localeCompare(String(b.ad_material_id)))};
 }

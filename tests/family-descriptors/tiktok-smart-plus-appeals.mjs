@@ -1,6 +1,6 @@
 // tiktok_smart_plus_appeals: POST /v1.3/smart_plus/ad/appeal/ (API for Business v1.3). The decisive field is the ad's `review_status`
 // in its review info (GET /v1.3/smart_plus/ad/review_info/), the state an appeal is made against; the appeal answers an empty data.
-import {failed, ok} from './_tiktok.mjs';
+import {failed, list, ok} from './_tiktok.mjs';
 
 export default {
   family: 'tiktok_smart_plus_appeals',
@@ -23,10 +23,16 @@ export default {
       },
     },
   }),
-  unpaginated: 'review_info answers the ads asked for by ID (at most 100) in one response; TikTok pages only its list reads',
   partialCodes: ['PLATFORM_ERROR', 'WRITE_REJECTED'],
   isWrite: ({method, path}) => method === 'POST' && path.endsWith('/v1.3/smart_plus/ad/appeal/'),
   provider({method, url, path, body, state, mode}) {
+    if (method === 'GET' && path.endsWith('/v1.3/smart_plus/ad/get/')) {
+      const ids = JSON.parse(url.searchParams.get('filtering')).smart_plus_ad_ids;
+      return list(
+        ids.filter(id => state.ads[id]).map(id => ({smart_plus_ad_id: id, adgroup_id: '300', operation_status: 'ENABLE'})),
+        mode.paginate,
+      );
+    }
     if (method === 'GET' && path.endsWith('/v1.3/smart_plus/ad/review_info/')) {
       const ids = JSON.parse(url.searchParams.get('smart_plus_ad_ids'));
       return ok({

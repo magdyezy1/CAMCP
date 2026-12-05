@@ -25,6 +25,17 @@ const levels = ['advertiser_id', 'campaign_id', 'adgroup_id', 'smart_plus_ad_id'
     'call_to_action_entity_id',
     'interactive_add_on_entity_id',
   ],
+  // "Supported dimensions for Upgraded Smart+ Creative Breakdown Reports" (slug supported-dimensions-for-upgraded-smart-creative-breakdown-reports, read 2026-12-05).
+  breakdownDimensions = [
+    'main_material_id',
+    'ad_text_entity_id',
+    'call_to_action_entity_id',
+    'interactive_add_on_entity_id',
+    'stat_time_hour',
+    'stat_time_day',
+    'stat_time_week',
+    'stat_time_month',
+  ],
   materialTypes = [
     'VIDEO_NON_SPARK_ADS',
     'VIDEO_SPARK_ADS',
@@ -70,15 +81,16 @@ function invalid(field: string, message: string, details: JsonObject = {}): neve
 }
 
 /** Checks one creative report read before any request; every broken rule is named at once (src/violation-set.ts). */
-export function assertTiktokMaterialReport(p: CompiledRequest): void {
-  const kind = tiktokMaterialReportRoute(p);
-  if (!kind) return;
+export function assertTiktokMaterialReport(p: CompiledRequest): string[] {
+  const kind = tiktokMaterialReportRoute(p),
+    warnings: string[] = [];
+  if (!kind) return warnings;
   const q = p.query as JsonObject,
     set = violationSet('INVALID_TIKTOK_MATERIAL_REPORT'),
     dims = val(q.dimensions),
     filtering = val(q.filtering);
   set.rule('dimensions', () => {
-    if (!Array.isArray(dims) || !dims.length || !dims.every(d => typeof d === 'string' && /^[a-z][a-z0-9_]{0,63}$/.test(d)))
+    if (!Array.isArray(dims) || !dims.length || !dims.every(d => typeof d === 'string'))
       invalid('dimensions', 'dimensions lists the dimensions to group by, for example campaign_id and main_material_id.');
     if (kind === 'overview') {
       const time = (dims as string[]).find(d => d.startsWith('stat_time_'));
@@ -90,24 +102,35 @@ export function assertTiktokMaterialReport(p: CompiledRequest): void {
             '). Use the breakdown report (/smart_plus/material_report/breakdown/) for hour, day, week or month.',
           {use: 'tiktok_smart_plus_material_report_breakdown_run'},
         );
-      const other = (dims as string[]).find(d => !overviewDimensions.includes(d));
-      if (other)
-        invalid('dimensions', '"' + other + '" is not a dimension of the overview report: ' + overviewDimensions.join(', ') + '.');
     }
+    // A dimension the page does not list is TikTok's to judge (the owner's rule, never refuse what the platform accepts): it warns.
+    const listed = kind === 'overview' ? overviewDimensions : breakdownDimensions,
+      unlisted = (dims as string[]).filter(d => !listed.includes(d));
+    if (unlisted.length)
+      warnings.push(
+        unlisted.join(', ') +
+          ' is not a dimension the ' +
+          kind +
+          ' report page lists (' +
+          listed.join(', ') +
+          '); TikTok decides whether it accepts it.',
+      );
   });
   set.rule('metrics', () => {
+    // The metric names are the page's list of several hundred; they are TikTok's to judge, so only the type is checked here.
     const m = val(q.metrics);
-    if (m !== undefined && (!Array.isArray(m) || !m.length || !m.every(x => typeof x === 'string' && /^[a-z][a-z0-9_]{0,63}$/.test(x))))
+    if (m !== undefined && (!Array.isArray(m) || !m.every(x => typeof x === 'string')))
       invalid('metrics', 'metrics lists metric names such as spend, impressions or clicks.');
   });
   set.rule('filtering', () => {
     if (filtering === undefined) return;
     if (!obj(filtering)) invalid('filtering', 'filtering is an object of ID lists.');
     const allowed = [...parentLists, 'main_material_types', ...sharedLists],
-      unknown = Object.keys(filtering).find(k => !allowed.includes(k));
-    if (unknown) invalid('filtering', '"' + unknown + '" is not a filter of the creative reports: ' + allowed.join(', ') + '.');
+      unknown = Object.keys(filtering).filter(k => !allowed.includes(k));
+    if (unknown.length)
+      warnings.push(unknown.join(', ') + ' is not a filter the report pages list (' + allowed.join(', ') + '); TikTok decides.');
     for (const [k, v] of Object.entries(filtering))
-      if (!Array.isArray(v) || !v.length || !v.every(x => typeof x === 'string' && x.length > 0))
+      if (allowed.includes(k) && (!Array.isArray(v) || !v.every(x => typeof x === 'string')))
         invalid('filtering.' + k, k + ' lists IDs as strings.');
     const named = parentLists.filter(k => filtering[k] !== undefined);
     if (named.length > 1)
@@ -161,9 +184,10 @@ export function assertTiktokMaterialReport(p: CompiledRequest): void {
     if (size === undefined || size < 1 || size > 100) invalid('page_size', 'page_size is 1-100.');
   });
   set.done();
+  return warnings;
 }
-/** Compiler hook (src/tiktok-adapter.ts): a creative report read is checked and otherwise planned as before. */
+/** Compiler hook (src/tiktok-adapter.ts): a creative report read is checked and otherwise planned as before, with a warning for each name the pages do not list. */
 export function tiktokMaterialReportPlan(p: CompiledRequest): CompiledRequest {
-  assertTiktokMaterialReport(p);
-  return p;
+  const warnings = assertTiktokMaterialReport(p);
+  return warnings.length ? {...p, warnings: [...p.warnings, ...warnings]} : p;
 }
