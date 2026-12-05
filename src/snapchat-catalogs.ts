@@ -1,5 +1,6 @@
 import type {ReviewedFamily} from './reviewed-family.js';
 import {stable} from './security.js';
+import {violationSet} from './violation-set.js';
 import {restateView} from './plain-update.js';
 import type {CompiledRequest, Connection, DeclaredOperation, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
@@ -103,27 +104,47 @@ export function assertSnapCatalog(p: CompiledRequest): void {
   const partial = kind === 'update' && p.readRestated !== true,
     c = partial ? {...catalogStandIn, ...item(p)} : item(p),
     fields = ['organization_id', 'name', 'vertical', 'event_sources', ...(kind === 'update' ? ['id', ...carried] : [])];
-  const extra = Object.keys(item(p)).filter(k => !fields.includes(k));
-  if (extra.length) invalid('A catalog takes ' + fields.join(', ') + '; unqualified: ' + extra.join(', ') + '.');
+  // r25-violations-waves-2b (#24): every catalog rule is judged and the write is refused once with all (the shape guards above stay first).
+  const set = violationSet('INVALID_SNAPCHAT_CATALOG');
+  set.rule('catalogs', () => {
+    const extra = Object.keys(item(p)).filter(k => !fields.includes(k));
+    if (extra.length) invalid('A catalog takes ' + fields.join(', ') + '; unqualified: ' + extra.join(', ') + '.');
+  });
   if (kind === 'update') {
-    if (!snapId(c.id)) invalid('id names the catalog to update.');
+    set.rule('id', () => {
+      if (!snapId(c.id)) invalid('id names the catalog to update.');
+    });
     // `source` and `settings` are the catalog's own, which the review adds from what it read when the request leaves them out. The organization is the
     // review's to complete from the ad account, so it is not missing.
     for (const k of fields)
-      if (c[k] === undefined && !carried.includes(k) && k !== 'organization_id')
-        invalid('An update sends the whole catalog: ' + k + ' is missing.');
-    if (c.source !== undefined && !text(c.source, 64))
-      invalid('source is the catalog source Snapchat set on creation.');
-    if (c.settings !== undefined && !object(c.settings)) invalid('settings is the catalog settings Snapchat returned.');
+      set.rule(k, () => {
+        if (c[k] === undefined && !carried.includes(k) && k !== 'organization_id')
+          invalid('An update sends the whole catalog: ' + k + ' is missing.');
+      });
+    set.rule('source', () => {
+      if (c.source !== undefined && !text(c.source, 64))
+        invalid('source is the catalog source Snapchat set on creation.');
+    });
+    set.rule('settings', () => {
+      if (c.settings !== undefined && !object(c.settings))
+        invalid('settings is the catalog settings Snapchat returned.');
+    });
   }
   // A catalog that names no organization takes the one in the path, which the review proves is the ad account's (or completes, when the
   // path holds the name for the ad account's own); one that names another is refused as it was (r25-auto-meta-snap).
-  if (c.organization_id !== undefined && c.organization_id !== orgOf(p))
-    invalid('organization_id is the organization in the path.');
-  if (!text(c.name, 375)) invalid('name has 1 to 375 characters without surrounding spaces.');
-  if (c.vertical !== 'COMMERCE')
-    invalid('AMCP writes COMMERCE catalogs (hotel, place and flight catalogs stay outside).');
-  if (c.event_sources !== undefined) {
+  set.rule('organization_id', () => {
+    if (c.organization_id !== undefined && c.organization_id !== orgOf(p))
+      invalid('organization_id is the organization in the path.');
+  });
+  set.rule('name', () => {
+    if (!text(c.name, 375)) invalid('name has 1 to 375 characters without surrounding spaces.');
+  });
+  set.rule('vertical', () => {
+    if (c.vertical !== 'COMMERCE')
+      invalid('AMCP writes COMMERCE catalogs (hotel, place and flight catalogs stay outside).');
+  });
+  set.rule('event_sources', () => {
+    if (c.event_sources === undefined) return;
     const list = c.event_sources;
     if (
       !Array.isArray(list) ||
@@ -134,7 +155,8 @@ export function assertSnapCatalog(p: CompiledRequest): void {
       invalid(
         'event_sources lists different pixels of the ad account as {id, type: "PIXEL"} (Snap App IDs stay outside AMCP).',
       );
-  }
+  });
+  set.done();
 }
 const read = (
   p: CompiledRequest,

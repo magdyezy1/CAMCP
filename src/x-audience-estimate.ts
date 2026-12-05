@@ -1,5 +1,6 @@
 import {familyErrors, type ReasonFirstRefusal} from './family-kit.js';
 import {stable, sha256} from './security.js';
+import {violationSet} from './violation-set.js';
 import type {CompiledRequest, Connection, JsonObject} from './types.js';
 
 const gateway = 'x_ads_native_action',
@@ -81,63 +82,115 @@ export function validateXAudienceEstimate(p: CompiledRequest): void {
   if (!xAudienceEstimateRoute(p)) return;
   if (!p.accountId || p.path.split('/')[3] !== p.accountId)
     fail('The estimate must identify the selected X advertising account.', 'ACCOUNT_SCOPE_MISMATCH');
-  if (
-    Object.keys(p.headers).length ||
-    Object.keys(p.query).some(k => k !== 'operator_type') ||
-    (p.query.operator_type !== undefined && !['EQ', 'NE'].includes(p.query.operator_type))
-  )
-    fail(
-      'Use only the native JSON criteria and optional EQ/NE operator_type query; headers and method overrides are not accepted.',
-    );
-  const b = p.body;
-  if (
-    !object(b) ||
-    Object.keys(b).length !== 1 ||
-    !Array.isArray(b.targeting_criteria) ||
-    !b.targeting_criteria.length ||
-    b.targeting_criteria.length > 200
-  )
-    fail("Supply targeting_criteria with 1–200 criteria. This is AMCP's request bound, not a claimed vendor maximum.");
-  const seen = new Set<string>();
-  let ages = 0,
-    hasPrimary = false;
-  for (const c of (b as JsonObject).targeting_criteria) {
+  // r25-violations-waves-2b (#66): the request's rules and every criterion's are judged and the estimate is refused once with all (the account
+  // above stays first and alone). A criterion of the wrong shape is judged by that alone; the duplicate, age, ID and primary rules read
+  // criteria that held; the reference count reads every criterion's type, so it runs when all held.
+  const set = violationSet('INVALID_X_AUDIENCE_ESTIMATE');
+  set.rule('request', () => {
     if (
-      !object(c) ||
-      Object.keys(c).some(k => !['targeting_type', 'targeting_value', 'operator_type'].includes(k)) ||
-      !types.has(c.targeting_type) ||
-      !text(c.targeting_value, 1024) ||
-      (c.operator_type !== undefined && !['EQ', 'NE'].includes(c.operator_type))
+      Object.keys(p.headers).length ||
+      Object.keys(p.query).some(k => k !== 'operator_type') ||
+      (p.query.operator_type !== undefined && !['EQ', 'NE'].includes(p.query.operator_type))
     )
       fail(
-        'Use a documented targeting_type, native string targeting_value and optional EQ/NE operator_type. APP_LIST/TAP exclusions and comparison operators need their own estimate contract.',
+        'Use only the native JSON criteria and optional EQ/NE operator_type query; headers and method overrides are not accepted.',
       );
-    const key = c.targeting_type + ':' + c.targeting_value;
-    if (seen.has(key)) fail('Do not duplicate or both include and exclude the same criterion.');
-    seen.add(key);
-    if (c.targeting_type === 'AGE' && ++ages > 1) fail('X supports one age bucket in a targeting set.');
-    if (primary.has(c.targeting_type)) hasPrimary = true;
+  });
+  const b = p.body;
+  if (
+    !set.rule('targeting_criteria', () => {
+      if (
+        !object(b) ||
+        Object.keys(b).length !== 1 ||
+        !Array.isArray(b.targeting_criteria) ||
+        !b.targeting_criteria.length ||
+        b.targeting_criteria.length > 200
+      )
+        fail(
+          "Supply targeting_criteria with 1–200 criteria. This is AMCP's request bound, not a claimed vendor maximum.",
+        );
+    })
+  )
+    return set.done();
+  const seen = new Set<string>();
+  let ages = 0,
+    hasPrimary = false,
+    all = true;
+  ((b as JsonObject).targeting_criteria as unknown[]).forEach((c, i) => {
+    const at = 'targeting_criteria[' + i + ']';
     if (
-      (privateUser.has(c.targeting_type) || c.targeting_type === 'SIMILAR_TO_FOLLOWERS_OF_USER') &&
-      !userId.test(c.targeting_value)
-    )
-      fail('Follower and engagement targeting require exact decimal user IDs as strings.');
+      !set.rule(at, () => {
+        if (
+          !object(c) ||
+          Object.keys(c).some(k => !['targeting_type', 'targeting_value', 'operator_type'].includes(k)) ||
+          !types.has(c.targeting_type) ||
+          !text(c.targeting_value, 1024) ||
+          (c.operator_type !== undefined && !['EQ', 'NE'].includes(c.operator_type))
+        )
+          fail(
+            'Use a documented targeting_type, native string targeting_value and optional EQ/NE operator_type. APP_LIST/TAP exclusions and comparison operators need their own estimate contract.',
+          );
+      })
+    ) {
+      all = false;
+      return;
+    }
+    const o = c as JsonObject;
+    const key = o.targeting_type + ':' + o.targeting_value;
     if (
-      /^(?:CUSTOM_AUDIENCE(?:_EXPANDED)?|CAMPAIGN_ENGAGEMENT(?:_LOOKALIKE)?)$/.test(c.targeting_type) &&
-      !native.test(c.targeting_value)
+      !set.rule(at, () => {
+        if (seen.has(key)) fail('Do not duplicate or both include and exclude the same criterion.');
+        seen.add(key);
+      })
     )
-      fail('Use an exact native custom-audience or campaign ID.');
-  }
-  if (!hasPrimary)
-    fail(
-      'X requires a primary criterion for audience estimates: followers, custom audiences, interests, keywords or TV. Discover or ask for the intended criterion; do not invent one.',
-    );
-  if (Buffer.byteLength(JSON.stringify(b)) > 128 * 1024) fail("The criteria exceed AMCP's 128 KiB request bound.");
-  const refs = (b as JsonObject).targeting_criteria.filter((c: JsonObject) =>
-    /^(?:CUSTOM_AUDIENCE|CAMPAIGN_ENGAGEMENT)/.test(c.targeting_type),
-  );
-  if (new Set(refs.map((c: JsonObject) => c.targeting_type.split('_')[0] + ':' + c.targeting_value)).size > 25)
-    fail('An estimate can reference at most 25 distinct account-owned audiences/campaigns.');
+      all = false;
+    if (
+      !set.rule(at + '.targeting_value', () => {
+        if (o.targeting_type === 'AGE' && ++ages > 1) fail('X supports one age bucket in a targeting set.');
+      })
+    )
+      all = false;
+    if (primary.has(o.targeting_type as string)) hasPrimary = true;
+    if (
+      !set.rule(at + '.targeting_value', () => {
+        if (
+          (privateUser.has(o.targeting_type as string) || o.targeting_type === 'SIMILAR_TO_FOLLOWERS_OF_USER') &&
+          !userId.test(o.targeting_value as string)
+        )
+          fail('Follower and engagement targeting require exact decimal user IDs as strings.');
+      })
+    )
+      all = false;
+    if (
+      !set.rule(at + '.targeting_value', () => {
+        if (
+          /^(?:CUSTOM_AUDIENCE(?:_EXPANDED)?|CAMPAIGN_ENGAGEMENT(?:_LOOKALIKE)?)$/.test(o.targeting_type as string) &&
+          !native.test(o.targeting_value as string)
+        )
+          fail('Use an exact native custom-audience or campaign ID.');
+      })
+    )
+      all = false;
+  });
+  if (all)
+    set.rule('targeting_criteria', () => {
+      if (!hasPrimary)
+        fail(
+          'X requires a primary criterion for audience estimates: followers, custom audiences, interests, keywords or TV. Discover or ask for the intended criterion; do not invent one.',
+        );
+    });
+  set.rule('request', () => {
+    if (Buffer.byteLength(JSON.stringify(b)) > 128 * 1024) fail("The criteria exceed AMCP's 128 KiB request bound.");
+  });
+  if (all)
+    set.rule('targeting_criteria', () => {
+      const refs = ((b as JsonObject).targeting_criteria as JsonObject[]).filter(c =>
+        /^(?:CUSTOM_AUDIENCE|CAMPAIGN_ENGAGEMENT)/.test(c.targeting_type),
+      );
+      if (new Set(refs.map(c => c.targeting_type.split('_')[0] + ':' + c.targeting_value)).size > 25)
+        fail('An estimate can reference at most 25 distinct account-owned audiences/campaigns.');
+    });
+  set.done();
 }
 export function xAudienceEstimatePlan(p: CompiledRequest): CompiledRequest {
   if (!xAudienceEstimateRoute(p)) return p;

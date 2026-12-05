@@ -18,6 +18,7 @@ import {
   type Fetch,
 } from './x-catalogs.js';
 import {createsOnPost, defineFamily} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Scheduled feeds of X catalogs, opened by the owner on 2026-09-29. X Ads API v12, "Catalog Management API Reference"
@@ -92,16 +93,28 @@ export function assertXScheduledFeed(p: CompiledRequest): void {
   }
   const b = p.body;
   if (!object(b)) invalid('Send the feed as {' + fields.join(', ') + '}.');
-  if (b.username !== undefined || b.password !== undefined)
-    invalid('Credentials never pass through AMCP. Use a feed address the host serves without them.');
-  const extra = Object.keys(b).filter(k => !fields.includes(k));
-  if (extra.length) invalid('A feed takes ' + fields.join(', ') + '; unqualified: ' + extra.join(', ') + '.');
-  if (kind === 'create') {
-    const missing = fields.filter(k => k !== 'repeat' && b[k] === undefined);
-    if (missing.length) invalid('A new feed needs ' + missing.join(', ') + '.');
-  } else if (!Object.keys(b).length) invalid('Name what changes: ' + fields.join(', ') + '.');
-  for (const [k, v] of Object.entries(b)) checkField(k, v);
-  if (kind === 'create') checkRepeat(b.frequency, b.repeat);
+  // r25-violations-waves-2b (#40, #68): every rule is judged and the write is refused once with all (the account above stays first and alone);
+  // each field of the body is judged by its own rule, and the repeat rule reads a frequency and a repeat that held.
+  const set = violationSet('INVALID_X_SCHEDULED_FEED');
+  set.rule('username', () => {
+    if (b.username !== undefined || b.password !== undefined)
+      invalid('Credentials never pass through AMCP. Use a feed address the host serves without them.');
+  });
+  set.rule('body', () => {
+    const extra = Object.keys(b).filter(k => !fields.includes(k));
+    if (extra.length) invalid('A feed takes ' + fields.join(', ') + '; unqualified: ' + extra.join(', ') + '.');
+  });
+  set.rule('body', () => {
+    if (kind === 'create') {
+      const missing = fields.filter(k => k !== 'repeat' && b[k] === undefined);
+      if (missing.length) invalid('A new feed needs ' + missing.join(', ') + '.');
+    } else if (!Object.keys(b).length) invalid('Name what changes: ' + fields.join(', ') + '.');
+  });
+  const held: Record<string, boolean> = {};
+  for (const [k, v] of Object.entries(b)) held[k] = set.rule(k, () => checkField(k, v));
+  if (kind === 'create' && held.frequency !== false && held.repeat !== false)
+    set.rule('repeat', () => checkRepeat(b.frequency, b.repeat));
+  set.done();
 }
 const stateRead = (p: CompiledRequest, state: State): Read => ({
   ...(xCatalogRead(p, '/12/accounts/' + p.accountId + '/promotable_users', {count: 200}) as Read),

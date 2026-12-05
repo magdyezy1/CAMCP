@@ -1,6 +1,7 @@
 import type {ReviewedFamily} from './reviewed-family.js';
 import type {CompiledRequest, Connection, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
+import {violationSet} from './violation-set.js';
 import {defineFamily, fail, stateReadOf} from './family-kit.js';
 
 /**
@@ -88,50 +89,98 @@ export function assertSnapConversion(p: CompiledRequest): void {
     b.custom_conversions.length > maxItems
   )
     invalid('Send {custom_conversions: [...]} with 1–' + maxItems + ' conversions.');
-  const names = new Set<string>();
+  // r25-violations-waves-2b (#26): every conversion's and rule's rules are judged and the create is refused once with all. An item that is no
+  // object (or names a foreign key) is judged by its shape alone; the duplicate-name rule reads a name that held, the comparison rule a key and
+  // an operator that held, and the number rule a key and a values list that held.
+  const names = new Set<string>(),
+    set = violationSet('INVALID_SNAPCHAT_CUSTOM_CONVERSION');
   (b.custom_conversions as unknown[]).forEach((c, i) => {
     const at = 'custom_conversions[' + i + ']';
-    if (!object(c) || Object.keys(c).some(k => !['name', 'description', 'event_type', 'rules'].includes(k)))
-      invalid(at + ' takes name, description, event_type and rules.');
     if (
-      typeof c.name !== 'string' ||
-      !c.name.trim() ||
-      c.name !== c.name.trim() ||
-      [...c.name].length > 375 ||
-      /[\u0000-\u001f]/.test(c.name)
+      !set.rule(at, () => {
+        if (!object(c) || Object.keys(c).some(k => !['name', 'description', 'event_type', 'rules'].includes(k)))
+          invalid(at + ' takes name, description, event_type and rules.');
+      })
     )
-      invalid(at + '.name has 1–375 characters without surrounding spaces or control characters.');
-    if (names.has(c.name.toLowerCase())) invalid('Each conversion name appears once per request.');
-    names.add(c.name.toLowerCase());
-    if (
-      c.description !== undefined &&
-      (typeof c.description !== 'string' ||
-        [...c.description].length > 1000 ||
-        /[\u0000-\u0008\u000b-\u001f]/.test(c.description))
-    )
-      invalid(at + '.description has at most 1000 characters.');
-    if (typeof c.event_type !== 'string' || !/^[A-Z][A-Z0-9_]{1,63}$/.test(c.event_type))
-      invalid(at + '.event_type is a Snap pixel event type such as PURCHASE.');
-    if (!Array.isArray(c.rules) || !c.rules.length || c.rules.length > 20) invalid(at + '.rules lists 1–20 rules.');
-    (c.rules as unknown[]).forEach((r, j) => {
-      const rt = at + '.rules[' + j + ']';
-      if (!object(r) || Object.keys(r).some(k => !['key', 'values', 'operator'].includes(k)))
-        invalid(rt + ' takes key, values and operator.');
-      if (!keys.includes(r.key)) invalid(rt + '.key is one of ' + keys.join(', ') + '.');
-      if (!operators.includes(r.operator)) invalid(rt + '.operator is one of ' + operators.join(', ') + '.');
-      if (comparisons.includes(r.operator) !== numericKeys.includes(r.key))
-        invalid(rt + ': comparison operators apply to price and number_items, and those keys take comparisons only.');
+      return;
+    const o = c as JsonObject;
+    const named = set.rule(at + '.name', () => {
       if (
-        !Array.isArray(r.values) ||
-        !r.values.length ||
-        r.values.length > 50 ||
-        r.values.some((x: unknown) => typeof x !== 'string' || !x.trim() || [...x].length > 512)
+        typeof o.name !== 'string' ||
+        !o.name.trim() ||
+        o.name !== o.name.trim() ||
+        [...o.name].length > 375 ||
+        /[\u0000-\u001f]/.test(o.name)
       )
-        invalid(rt + '.values lists 1–50 non-empty strings of up to 512 characters.');
-      if (numericKeys.includes(r.key) && (r.values.length !== 1 || !/^\d+(\.\d{1,6})?$/.test(r.values[0])))
-        invalid(rt + '.values holds one number for ' + r.key + '.');
+        invalid(at + '.name has 1–375 characters without surrounding spaces or control characters.');
+    });
+    if (named)
+      set.rule(at + '.name', () => {
+        const lower = (o.name as string).toLowerCase();
+        if (names.has(lower)) invalid('Each conversion name appears once per request.');
+        names.add(lower);
+      });
+    set.rule(at + '.description', () => {
+      if (
+        o.description !== undefined &&
+        (typeof o.description !== 'string' ||
+          [...o.description].length > 1000 ||
+          /[\u0000-\u0008\u000b-\u001f]/.test(o.description))
+      )
+        invalid(at + '.description has at most 1000 characters.');
+    });
+    set.rule(at + '.event_type', () => {
+      if (typeof o.event_type !== 'string' || !/^[A-Z][A-Z0-9_]{1,63}$/.test(o.event_type))
+        invalid(at + '.event_type is a Snap pixel event type such as PURCHASE.');
+    });
+    if (
+      !set.rule(at + '.rules', () => {
+        if (!Array.isArray(o.rules) || !o.rules.length || o.rules.length > 20) invalid(at + '.rules lists 1–20 rules.');
+      })
+    )
+      return;
+    (o.rules as unknown[]).forEach((r, j) => {
+      const rt = at + '.rules[' + j + ']';
+      if (
+        !set.rule(rt, () => {
+          if (!object(r) || Object.keys(r).some(k => !['key', 'values', 'operator'].includes(k)))
+            invalid(rt + ' takes key, values and operator.');
+        })
+      )
+        return;
+      const q = r as JsonObject;
+      const keyed = set.rule(rt + '.key', () => {
+        if (!keys.includes(q.key as string)) invalid(rt + '.key is one of ' + keys.join(', ') + '.');
+      });
+      const operated = set.rule(rt + '.operator', () => {
+        if (!operators.includes(q.operator as string))
+          invalid(rt + '.operator is one of ' + operators.join(', ') + '.');
+      });
+      if (keyed && operated)
+        set.rule(rt + '.operator', () => {
+          if (comparisons.includes(q.operator as string) !== numericKeys.includes(q.key as string))
+            invalid(
+              rt + ': comparison operators apply to price and number_items, and those keys take comparisons only.',
+            );
+        });
+      const valued = set.rule(rt + '.values', () => {
+        if (
+          !Array.isArray(q.values) ||
+          !q.values.length ||
+          q.values.length > 50 ||
+          q.values.some((x: unknown) => typeof x !== 'string' || !x.trim() || [...x].length > 512)
+        )
+          invalid(rt + '.values lists 1–50 non-empty strings of up to 512 characters.');
+      });
+      if (keyed && valued)
+        set.rule(rt + '.values', () => {
+          const values = q.values as string[];
+          if (numericKeys.includes(q.key as string) && (values.length !== 1 || !/^\d+(\.\d{1,6})?$/.test(values[0]!)))
+            invalid(rt + '.values holds one number for ' + q.key + '.');
+        });
     });
   });
+  set.done();
 }
 export function assertSnapConversionScope(_c: Connection): void {}
 const read = (p: CompiledRequest, path: string, state: Read['snapConversionState']): Read =>

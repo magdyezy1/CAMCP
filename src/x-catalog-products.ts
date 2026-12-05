@@ -30,6 +30,7 @@ import {
   type Fetch,
 } from './x-catalogs.js';
 import {defineFamily} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Products of X catalogs, opened by the owner on 2026-09-29. X Ads API v12, "Catalog Management API Reference"
@@ -92,59 +93,93 @@ const keyOf = (p: CompiledRequest): string =>
 const images = (v: unknown): string[] =>
   (Array.isArray(v) ? v.map(String) : typeof v === 'string' ? v.split(',') : []).map(x => x.trim()).filter(Boolean);
 /** Native field validation shared with source-to-destination previews; it does not read or grant ownership. */
-export function assertXCatalogProductFields(x: JsonObject): void {
-  const extra = Object.keys(x).filter(k => !required.includes(k) && !optional.includes(k));
-  if (extra.length)
-    invalid(
-      (extra.some(k => ['item_group_id', 'item_group_key'].includes(k))
-        ? 'Product variants stay outside AMCP: X lists one product of a group, so the others could not be read back. '
-        : extra.includes('product_key')
-          ? 'product_key is the ID X generates; the product is named by id. '
-          : '') +
-        'Unqualified: ' +
-        extra.join(', ') +
-        '.',
-    );
-  const missing = required.filter(k => x[k] === undefined);
-  if (missing.length) invalid('A product needs ' + missing.join(', ') + '.');
-  if (x.brand === undefined && x.gtin === undefined && x.mpn === undefined)
-    invalid('A product needs brand, gtin or mpn: X requires one when the others are not available.');
-  if (!text(x.id, 100)) invalid('id is the SKU or another unique ID of 1 to 100 characters.');
-  if (!text(x.title, 150)) invalid('title has 1 to 150 characters (X: "Max 150 characters").');
-  if (
-    typeof x.description !== 'string' ||
-    !text(x.description.replace(/\r?\n/g, ' '), 5000) ||
-    /<[a-z!/]/i.test(x.description)
-  )
-    invalid('description is plain text of 1 to 5000 characters: X "does not support HTML".');
+export function assertXCatalogProductFields(x: JsonObject, path = ''): void {
+  // r25-violations-waves-2b (#36): every rule is judged and the product is refused once with all. A rule on a field that is absent says nothing
+  // beyond the missing-fields rule (a required field's own rule runs when it is there); the sale rule reads a price and a sale price that held,
+  // and the stock rule an inventory that held.
+  const set = violationSet('INVALID_X_CATALOG_PRODUCT'),
+    rule = (field: string, check: () => void) => set.rule(path + field, check);
+  rule('product', () => {
+    const extra = Object.keys(x).filter(k => !required.includes(k) && !optional.includes(k));
+    if (extra.length)
+      invalid(
+        (extra.some(k => ['item_group_id', 'item_group_key'].includes(k))
+          ? 'Product variants stay outside AMCP: X lists one product of a group, so the others could not be read back. '
+          : extra.includes('product_key')
+            ? 'product_key is the ID X generates; the product is named by id. '
+            : '') +
+          'Unqualified: ' +
+          extra.join(', ') +
+          '.',
+      );
+  });
+  rule('product', () => {
+    const missing = required.filter(k => x[k] === undefined);
+    if (missing.length) invalid('A product needs ' + missing.join(', ') + '.');
+  });
+  rule('brand', () => {
+    if (x.brand === undefined && x.gtin === undefined && x.mpn === undefined)
+      invalid('A product needs brand, gtin or mpn: X requires one when the others are not available.');
+  });
+  rule('id', () => {
+    if (x.id !== undefined && !text(x.id, 100)) invalid('id is the SKU or another unique ID of 1 to 100 characters.');
+  });
+  rule('title', () => {
+    if (x.title !== undefined && !text(x.title, 150))
+      invalid('title has 1 to 150 characters (X: "Max 150 characters").');
+  });
+  rule('description', () => {
+    if (
+      x.description !== undefined &&
+      (typeof x.description !== 'string' ||
+        !text(x.description.replace(/\r?\n/g, ' '), 5000) ||
+        /<[a-z!/]/i.test(x.description))
+    )
+      invalid('description is plain text of 1 to 5000 characters: X "does not support HTML".');
+  });
   for (const [k, values] of Object.entries(enums))
-    if (x[k] !== undefined && !values.includes(String(x[k]))) invalid(k + ' is one of: ' + values.join(', ') + '.');
+    rule(k, () => {
+      if (x[k] !== undefined && !values.includes(String(x[k]))) invalid(k + ' is one of: ' + values.join(', ') + '.');
+    });
+  const priced: Record<string, boolean> = {};
   for (const k of ['price', 'sale_price'])
-    if (x[k] !== undefined && !catalogPrice(x[k]))
-      invalid(k + ' is an amount, a space and the ISO 4217 currency code, with "." as decimal point: "60.00 USD".');
-  if (x.sale_price !== undefined) {
-    const sale = catalogPrice(x.sale_price)!,
-      price = catalogPrice(x.price)!;
-    if (sale.currency !== price.currency || sale.units >= price.units)
-      invalid('sale_price is lower than price, in the same currency.');
-  }
+    priced[k] = rule(k, () => {
+      if (x[k] !== undefined && !catalogPrice(x[k]))
+        invalid(k + ' is an amount, a space and the ISO 4217 currency code, with "." as decimal point: "60.00 USD".');
+    });
+  if (x.sale_price !== undefined && x.price !== undefined && priced.price && priced.sale_price)
+    rule('sale_price', () => {
+      const sale = catalogPrice(x.sale_price)!,
+        price = catalogPrice(x.price)!;
+      if (sale.currency !== price.currency || sale.units >= price.units)
+        invalid('sale_price is lower than price, in the same currency.');
+    });
   for (const k of ['link', 'mobile_link', 'image_link'])
-    if (x[k] !== undefined && !httpsUrl(x[k])) invalid(k + ' is an HTTPS address without credentials.');
-  if (x.additional_image_link !== undefined) {
+    rule(k, () => {
+      if (x[k] !== undefined && !httpsUrl(x[k])) invalid(k + ' is an HTTPS address without credentials.');
+    });
+  rule('additional_image_link', () => {
+    if (x.additional_image_link === undefined) return;
     const list = images(x.additional_image_link);
     if (typeof x.additional_image_link !== 'string' || !list.length || list.length > 10 || !list.every(httpsUrl))
       invalid('additional_image_link is a comma-separated list of up to 10 HTTPS image addresses.');
-  }
-  if (x.inventory !== undefined && !(Number.isInteger(x.inventory) && x.inventory >= 0 && x.inventory <= 1e9))
-    invalid('inventory is a whole number of items available to sell.');
-  if (x.availability === 'in stock' && x.inventory !== undefined && Number(x.inventory) < 1)
-    invalid('inventory is at least 1 when availability is "in stock".');
-  if (x.sale_price_effective_date !== undefined) {
+  });
+  const stocked = rule('inventory', () => {
+    if (x.inventory !== undefined && !(Number.isInteger(x.inventory) && x.inventory >= 0 && x.inventory <= 1e9))
+      invalid('inventory is a whole number of items available to sell.');
+  });
+  if (stocked)
+    rule('inventory', () => {
+      if (x.availability === 'in stock' && x.inventory !== undefined && Number(x.inventory) < 1)
+        invalid('inventory is at least 1 when availability is "in stock".');
+    });
+  rule('sale_price_effective_date', () => {
+    if (x.sale_price_effective_date === undefined) return;
     const parts = typeof x.sale_price_effective_date === 'string' ? x.sale_price_effective_date.split('/') : [];
     const [from, to] = parts.map(v => (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(v) ? Date.parse(v) : NaN));
     if (parts.length !== 2 || !Number.isFinite(from) || !Number.isFinite(to) || from! >= to!)
       invalid('sale_price_effective_date is an ISO 8601 start and end joined by "/", the start first.');
-  }
+  });
   for (const k of [
     'brand',
     'gtin',
@@ -159,7 +194,10 @@ export function assertXCatalogProductFields(x: JsonObject): void {
     'custom_label_3',
     'custom_label_4',
   ])
-    if (x[k] !== undefined && !text(x[k], 1000)) invalid(k + ' is text of 1 to 1000 characters.');
+    rule(k, () => {
+      if (x[k] !== undefined && !text(x[k], 1000)) invalid(k + ' is text of 1 to 1000 characters.');
+    });
+  set.done();
 }
 export function assertXCatalogProduct(p: CompiledRequest): void {
   const kind = xCatalogProductKind(p);
