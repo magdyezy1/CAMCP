@@ -83,11 +83,13 @@ test('catalog campaign: an app destination needs a catalog; website and app, oth
     campaign({objective_type: 'LEAD_GENERATION', sales_destination: undefined, catalog_type: 'ECOMMERCE'}),
     'catalog_type',
   );
+  // r25-smartplus-catalog-3b: app promotion takes the app catalog types (ONLINE_TO_OFFLINE, TRAVEL_ENTERTAINMENT: smartplus-catalog-3b.test.mjs), so an e-commerce one is refused by its type.
   campaignNo(
     campaign({objective_type: 'APP_PROMOTION', sales_destination: undefined, app_promotion_type: 'APP_INSTALL'}),
-    'catalog_enabled',
+    'catalog_type',
   );
-  campaignNo(campaign({is_search_campaign: true}), 'is_search_campaign');
+  // r25-smartplus-catalog-3b: only an e-commerce catalog of a sales to a website campaign may be a Search campaign (the Catalog Search page).
+  campaignNo(campaign({is_search_campaign: true, catalog_type: 'TRAVEL_ENTERTAINMENT'}), 'is_search_campaign');
   campaignNo(campaign({sales_destination: 'APP', campaign_type: 'IOS14_CAMPAIGN', app_id: '778'}), 'campaign_type');
 });
 test('catalog campaign: the review names the catalog and the Mini series allowlist; the read-back compares both fields', () => {
@@ -293,10 +295,11 @@ test('catalog ad group review: the campaign and the catalog read just now must a
   reviewNo(webGroup({}), campaignRow(), [catalogState({present: false})], 'STATE_TARGET_MISMATCH');
   reviewNo(webGroup({}), campaignRow(), [], 'STATE_READ_FAILED');
   // a Search campaign, another objective, or the wrong destination
+  // (r25-smartplus-catalog-3b: a Search campaign with an e-commerce catalog is the Catalog Search one; another catalog type is still no Search campaign.)
   reviewNo(
     webGroup({}),
-    campaignRow({is_search_campaign: true}),
-    [catalogState()],
+    campaignRow({is_search_campaign: true, catalog_type: 'TRAVEL_ENTERTAINMENT'}),
+    [catalogState({catalog_type: 'HOTEL'})],
     'INVALID_TIKTOK_SMART_PLUS_ADGROUP',
     'campaign_id',
   );
@@ -897,7 +900,11 @@ test('catalog ad review: the ad group’s catalog and the campaign decide; a pro
   );
   prerequisitesNo(
     catalogAd({}),
-    stateOf({row: campaignRow({is_search_campaign: true})}),
+    // (r25-smartplus-catalog-3b: only an e-commerce catalog of a sales to a website campaign may be a Search campaign.)
+    stateOf({
+      row: campaignRow({is_search_campaign: true, catalog_type: 'TRAVEL_ENTERTAINMENT'}),
+      catalog: catalogState({catalog_type: 'HOTEL'}),
+    }),
     'INVALID_TIKTOK_SMART_PLUS_AD',
     'adgroup_id',
   );
@@ -926,13 +933,8 @@ test('catalog ad review: the catalog kinds, catalog settings and product informa
   const travel = campaignRow({catalog_type: 'TRAVEL_ENTERTAINMENT'}),
     generic = campaignRow({catalog_type: 'GENERIC'}),
     travelState = group => stateOf({row: travel, catalog: catalogState({catalog_type: 'HOTEL'}), group});
-  // a travel catalog's creative guide is not built: posts, not catalog creatives
-  prerequisitesNo(
-    catalogAd({}),
-    travelState(),
-    'INVALID_TIKTOK_SMART_PLUS_AD',
-    'ad_configuration.catalog_creative_toggle',
-  );
+  // r25-smartplus-catalog-3b: the catalog creatives of a travel catalog are sent (the app travel guide describes them; TikTok decides, live check), not refused
+  prerequisitesOk(catalogAd({}), travelState());
   // e-commerce only: the carousel settings and the CATALOG version of product information
   prerequisitesNo(
     catalogAd({
@@ -1295,7 +1297,7 @@ test('S3-2: a catalog shape error and a targeting error are reported together', 
       fieldsOf(e).includes('targeting_spec/interest_category_ids'),
   );
 });
-test('S3-3: a Sales to an app ad group in automatic mode takes the page�s list: audiences and gender, no operating systems', () => {
+test('S3-3: a Sales to an app ad group in automatic mode takes the page’s list: audiences and gender, no operating systems', () => {
   const spec = extra => ({location_ids: ['6252001'], app_targeting_type: 'PROSPECT', ...extra});
   groupOk(
     appGroup({
@@ -1310,7 +1312,7 @@ test('S3-3: a Sales to an app ad group in automatic mode takes the page�s list
   );
   groupNo(appGroup({targeting_spec: spec({operating_systems: ['ANDROID']})}), 'targeting_spec/operating_systems');
 });
-test('S3-4: product_ids or sku_ids follow the catalog�s is_multi_country; S3-6: the catalog�s own Business Center must be the ad group�s', () => {
+test('S3-4: product_ids or sku_ids follow the catalog’s is_multi_country; S3-6: the catalog’s own Business Center must be the ad group’s', () => {
   const sku = catalogAd({product_specific_type: 'CUSTOMIZED_PRODUCTS', sku_ids: ['s1']}),
     ids = catalogAd({product_specific_type: 'CUSTOMIZED_PRODUCTS', product_ids: ['p1']});
   const multi = catalogState({is_multi_country: true}),
@@ -1363,7 +1365,7 @@ test('S3-5: CAROUSEL_LABEL cards, INSTALL with the ACTIVE event on a catalog app
     e => /not built/.test(e.message),
   );
 });
-test('S4: a deeplink�s parameters are compared as written (an encoded value is no mismatch)', () => {
+test('S4: a deeplink’s parameters are compared as written (an encoded value is no mismatch)', () => {
   const group = adgroupRow({promotion_type: 'APP_ANDROID', optimization_goal: 'CLICK'}),
     row = campaignRow({sales_destination: 'APP'}),
     app = ac =>

@@ -2,6 +2,7 @@ import {createHash} from 'node:crypto';
 import {MirrorError} from './errors.js';
 import {fail} from './family-kit.js';
 import {phoneScope} from './security.js';
+import {violationSet} from './violation-set.js';
 import type {CompiledRequest, JsonObject} from './types.js';
 
 /**
@@ -209,30 +210,45 @@ export function hashPeople(
 ): HashedBatch {
   if (!object(people))
     fail('PERSONAL_DATA_REQUIRED', 'Send the people as people: {schema, rows, hashed?} beside the request.');
-  const extra = Object.keys(people).filter(k => !['schema', 'rows', 'hashed'].includes(k));
-  if (extra.length)
-    fail('PERSONAL_DATA_INVALID', 'people takes schema, rows and hashed; unqualified: ' + extra.join(', ') + '.');
+  // r25-violations-waves-3d: every broken header rule at once; the row limit reads the rows and, being a size limit, stops the checks.
+  const set = violationSet('PERSONAL_DATA_INVALID', [], true);
+  set.rule('people', () => {
+    const extra = Object.keys(people).filter(k => !['schema', 'rows', 'hashed'].includes(k));
+    if (extra.length)
+      fail('PERSONAL_DATA_INVALID', 'people takes schema, rows and hashed; unqualified: ' + extra.join(', ') + '.');
+  });
   const schema = (Array.isArray(people.schema) ? people.schema : [people.schema]).map(k => String(k));
-  if (!schema.length || schema.some(k => !Object.hasOwn(spec.keys, k)) || new Set(schema).size !== schema.length)
-    fail('PERSONAL_DATA_INVALID', 'schema names each key once, from ' + Object.keys(spec.keys).join(', ') + '.', {
-      accepted: Object.keys(spec.keys),
-    });
-  if (people.hashed !== undefined && typeof people.hashed !== 'boolean')
-    fail('PERSONAL_DATA_INVALID', 'hashed is true or false.');
+  set.rule('schema', () => {
+    if (!schema.length || schema.some(k => !Object.hasOwn(spec.keys, k)) || new Set(schema).size !== schema.length)
+      fail('PERSONAL_DATA_INVALID', 'schema names each key once, from ' + Object.keys(spec.keys).join(', ') + '.', {
+        accepted: Object.keys(spec.keys),
+      });
+  });
+  set.rule('hashed', () => {
+    if (people.hashed !== undefined && typeof people.hashed !== 'boolean')
+      fail('PERSONAL_DATA_INVALID', 'hashed is true or false.');
+  });
   const prehashed = people.hashed === true,
     limit = Math.min(spec.maxRows, maxRows);
-  if (!Array.isArray(people.rows) || !people.rows.length)
-    fail('PERSONAL_DATA_INVALID', 'rows lists the people, one row per person.');
-  if (people.rows.length > limit)
-    fail(
-      'PERSONAL_DATA_INVALID',
-      'One upload holds at most ' +
-        limit +
-        ' rows (' +
-        spec.platform +
-        '’s batch size, and AMCP’s limit of 10,000). Split the list.',
-      {rows: people.rows.length, max_rows: limit},
-    );
+  if (
+    set.rule('rows', () => {
+      if (!Array.isArray(people.rows) || !people.rows.length)
+        fail('PERSONAL_DATA_INVALID', 'rows lists the people, one row per person.');
+    })
+  )
+    set.rule('rows', () => {
+      if (people.rows.length > limit)
+        fail(
+          'PERSONAL_DATA_INVALID',
+          'One upload holds at most ' +
+            limit +
+            ' rows (' +
+            spec.platform +
+            '’s batch size, and AMCP’s limit of 10,000). Split the list.',
+          {rows: people.rows.length, max_rows: limit},
+        );
+    });
+  set.done();
   const refused: Record<string, number> = {},
     unique = new Set<string>(),
     kept: Row[] = [],
@@ -383,49 +399,67 @@ export function confirmations(input: unknown, direction: Direction, platform: st
       'Adding people needs personal_data: {countries, consent_confirmed, platform_terms_confirmed} beside the request, confirmed by the uploader.',
       {statements: statement},
     );
-  const extra = Object.keys(input).filter(
-    k => !['countries', 'law', 'consent_confirmed', 'platform_terms_confirmed', 'pdpl'].includes(k),
-  );
-  if (extra.length)
-    fail(
-      'INVALID_ARGUMENT',
-      'personal_data takes countries, law, consent_confirmed, platform_terms_confirmed and pdpl; unqualified: ' +
-        extra.join(', ') +
-        '.',
+  // r25-violations-waves-3d: every broken confirmation at once (the owner's own three-refusal case); the law and PDPL rules read the countries.
+  const set = violationSet('PERSONAL_DATA_CONFIRMATION_REQUIRED', ['INVALID_ARGUMENT'], true);
+  set.rule('personal_data', () => {
+    const extra = Object.keys(input).filter(
+      k => !['countries', 'law', 'consent_confirmed', 'platform_terms_confirmed', 'pdpl'].includes(k),
     );
-  const countries = Array.isArray(input.countries) ? input.countries.map(c => String(c)) : [];
-  if (!countries.length || countries.some(c => !/^[A-Z]{2}$/.test(c)) || new Set(countries).size !== countries.length)
-    fail(
-      'PERSONAL_DATA_CONFIRMATION_REQUIRED',
-      'Name the countries of the people in the list, as ISO 3166-1 alpha-2 codes (SA, AE, ...): a list with no country is refused.',
-    );
-  const laws: string[] = [],
-    unnamed = countries.filter(c => !lawOf(c));
-  for (const c of countries) {
-    const law = lawOf(c);
-    if (law && !laws.includes(law)) laws.push(law);
-  }
-  if (unnamed.length) {
-    const law = typeof input.law === 'string' ? input.law.trim() : '';
-    if (!law || law.length > 300 || /[\u0000-\u001f]/.test(law))
+    if (extra.length)
       fail(
-        'PERSONAL_DATA_CONFIRMATION_REQUIRED',
-        'Name the privacy law that applies to the people in ' +
-          unnamed.join(', ') +
-          ' in law (at most 300 characters).',
-        {countries: unnamed},
+        'INVALID_ARGUMENT',
+        'personal_data takes countries, law, consent_confirmed, platform_terms_confirmed and pdpl; unqualified: ' +
+          extra.join(', ') +
+          '.',
       );
-    laws.push(unnamed.join(', ') + ': ' + law + ' (named by the uploader)');
-  } else if (input.law !== undefined)
-    fail('INVALID_ARGUMENT', 'law is for countries AMCP does not name a law for; these countries need none.');
-  if (input.consent_confirmed !== true)
-    fail('PERSONAL_DATA_CONFIRMATION_REQUIRED', 'Confirm consent: ' + statement.consent, {
-      field: 'consent_confirmed',
+  });
+  const countries = Array.isArray(input.countries) ? input.countries.map(c => String(c)) : [],
+    countriesOk = set.rule('countries', () => {
+      if (
+        !countries.length ||
+        countries.some(c => !/^[A-Z]{2}$/.test(c)) ||
+        new Set(countries).size !== countries.length
+      )
+        fail(
+          'PERSONAL_DATA_CONFIRMATION_REQUIRED',
+          'Name the countries of the people in the list, as ISO 3166-1 alpha-2 codes (SA, AE, ...): a list with no country is refused.',
+        );
     });
-  if (input.platform_terms_confirmed !== true)
-    fail('PERSONAL_DATA_CONFIRMATION_REQUIRED', 'Confirm the platform terms: ' + statement.platform_terms, {
-      field: 'platform_terms_confirmed',
+  const laws: string[] = [],
+    unnamed = countriesOk ? countries.filter(c => !lawOf(c)) : [];
+  if (countriesOk) {
+    for (const c of countries) {
+      const law = lawOf(c);
+      if (law && !laws.includes(law)) laws.push(law);
+    }
+    set.rule('law', () => {
+      if (unnamed.length) {
+        const law = typeof input.law === 'string' ? input.law.trim() : '';
+        if (!law || law.length > 300 || /[\u0000-\u001f]/.test(law))
+          fail(
+            'PERSONAL_DATA_CONFIRMATION_REQUIRED',
+            'Name the privacy law that applies to the people in ' +
+              unnamed.join(', ') +
+              ' in law (at most 300 characters).',
+            {countries: unnamed},
+          );
+        laws.push(unnamed.join(', ') + ': ' + law + ' (named by the uploader)');
+      } else if (input.law !== undefined)
+        fail('INVALID_ARGUMENT', 'law is for countries AMCP does not name a law for; these countries need none.');
     });
+  }
+  set.rule('consent_confirmed', () => {
+    if (input.consent_confirmed !== true)
+      fail('PERSONAL_DATA_CONFIRMATION_REQUIRED', 'Confirm consent: ' + statement.consent, {
+        field: 'consent_confirmed',
+      });
+  });
+  set.rule('platform_terms_confirmed', () => {
+    if (input.platform_terms_confirmed !== true)
+      fail('PERSONAL_DATA_CONFIRMATION_REQUIRED', 'Confirm the platform terms: ' + statement.platform_terms, {
+        field: 'platform_terms_confirmed',
+      });
+  });
   const pdplStatements = {
     consent: 'The people in Saudi Arabia consented to marketing use, or another basis the PDPL allows applies.',
     transfer_abroad:
@@ -433,17 +467,21 @@ export function confirmations(input: unknown, direction: Direction, platform: st
     withdrawal_removal:
       'People who withdraw consent are removed from this list, through AMCP’s removal or ' + platform + '.',
   };
-  const saudi = countries.includes('SA');
-  if (saudi) {
-    const p = object(input.pdpl) ? input.pdpl : {};
-    const missing = Object.keys(pdplStatements).filter(k => p[k] !== true);
-    if (missing.length || Object.keys(p).some(k => !Object.hasOwn(pdplStatements, k)))
-      fail(
-        'PERSONAL_DATA_CONFIRMATION_REQUIRED',
-        'People in Saudi Arabia need the PDPL’s three confirmations in pdpl: {consent, transfer_abroad, withdrawal_removal}, each true.',
-        {missing, statements: pdplStatements},
-      );
-  } else if (input.pdpl !== undefined) fail('INVALID_ARGUMENT', 'pdpl is for people in Saudi Arabia (SA).');
+  const saudi = countriesOk && countries.includes('SA');
+  if (countriesOk)
+    set.rule('pdpl', () => {
+      if (saudi) {
+        const p = object(input.pdpl) ? input.pdpl : {};
+        const missing = Object.keys(pdplStatements).filter(k => p[k] !== true);
+        if (missing.length || Object.keys(p).some(k => !Object.hasOwn(pdplStatements, k)))
+          fail(
+            'PERSONAL_DATA_CONFIRMATION_REQUIRED',
+            'People in Saudi Arabia need the PDPL’s three confirmations in pdpl: {consent, transfer_abroad, withdrawal_removal}, each true.',
+            {missing, statements: pdplStatements},
+          );
+      } else if (input.pdpl !== undefined) fail('INVALID_ARGUMENT', 'pdpl is for people in Saudi Arabia (SA).');
+    });
+  set.done();
   return {
     countries,
     laws,

@@ -9,7 +9,7 @@
 // dedupe check (LV-10), and that check has not run. So a standard create is sent as the caller wrote it: the request the review
 // shows, the frozen plan and the body sent hold no request_id of AMCP's, nothing in the lifecycle can add one, and a key the caller
 // supplies is frozen and sent exactly as it is. The answers below are synthetic.
-import test from 'node:test';
+import test, {before, after} from 'node:test';
 import assert from 'node:assert/strict';
 import {Store} from '../dist/src/store.js';
 import {Registry} from '../dist/src/catalog.js';
@@ -19,6 +19,18 @@ import {registeredProviderHooks, providerHooks} from '../dist/src/provider-hooks
 import {advertiserWorld, answer} from './helpers/tiktok-advertiser-noise.mjs';
 import {standardBodies, standardCreates} from './helpers/tiktok-standard-creates.mjs';
 import {assertRefused} from './helpers/assert-refused.mjs';
+import {requestIdentity} from '../dist/src/write-duplicates.js';
+import {smartPlusReconcileFixture} from './helpers/tiktok-smart-plus-reconcile-fixture.mjs';
+
+// The reconcile waits are shortened for the replacement test, as tests/tiktok-smart-plus-reconcile.test.mjs does.
+before(() => {
+  process.env.AMCP_WRITE_RECONCILE_DELAY_MS = '0';
+  process.env.AMCP_WRITE_RECONCILE_ROUND_MS = '0';
+});
+after(() => {
+  delete process.env.AMCP_WRITE_RECONCILE_DELAY_MS;
+  delete process.env.AMCP_WRITE_RECONCILE_ROUND_MS;
+});
 
 const world = () => advertiserWorld({rotating: false});
 const hasKey = (body, name) => Object.hasOwn(body, name);
@@ -78,7 +90,7 @@ test('nothing in the request differs from one review to the next: the same reque
   }
 });
 
-test('nothing in the code path can add one: no provider declares the review hook that sets a deduplication key, and the review shows no key named request_id', async () => {
+test('no provider declares the review hook that sets a deduplication key (a Smart+ key is the resolve hook’s own fill), and a standard create shows no key named request_id', async () => {
   // The hook of the first version (WriteReviewHooks.dedupeBody) stays a seam, with nothing behind it: a provider that declared it
   // would send a key AMCP made, which Q16 holds back until LV-10 says how TikTok treats one. A declaration fails here, and in the
   // exact hook lists of tests/provider-review-hooks.test.mjs, until that decision is made.
@@ -111,7 +123,7 @@ test('a request_id the caller supplies is frozen as it is, never replaced', asyn
   }
 });
 
-test('an ad create takes no request_id and a Smart+ create takes the caller’s own, sent exactly; without one a Smart+ create is still refused', async () => {
+test('an ad create takes no request_id and a Smart+ create takes the caller’s own, sent exactly', async () => {
   const f = standardCreates(world(), {tenant: 'request-id-none'});
   try {
     const ad = (await f.prepare('ad')).data;
@@ -138,22 +150,202 @@ test('an ad create takes no request_id and a Smart+ create takes the caller’s 
     assert.equal(smart.data.request.body.request_id, '700100200300');
     assert.equal((await f.execute(smart.data)).success, true);
     assert.equal(f.sent[1].body.request_id, '700100200300');
-    // Without one a Smart+ create is still refused: AMCP supplies none where TikTok's contract asks the caller for it.
-    const missing = await f.write({
-      action: 'prepare',
-      arguments: {
-        action: 'tiktok_smart_plus_campaign_create',
-        account_id: f.world.id,
-        payload: {
-          operation_status: 'DISABLE',
-          objective_type: 'WEB_CONVERSIONS',
-          sales_destination: 'WEBSITE',
-          campaign_name: 'Smart+ synthetic',
-          budget: 250,
-        },
-      },
+  } finally {
+    f.close();
+  }
+});
+
+// r25-request-id-fill (live finding on production a85cdb7c; owner 2026-12-01: never make users type what AMCP can make): TikTok makes
+// request_id REQUIRED on a Smart+ campaign and ad group create, so AMCP fills it there and says so. A classic create is never filled.
+const smartCampaign = extra => ({
+  operation_status: 'DISABLE',
+  objective_type: 'WEB_CONVERSIONS',
+  sales_destination: 'WEBSITE',
+  campaign_name: 'Smart+ synthetic',
+  budget: 250,
+  ...extra,
+});
+const positive64 = value => /^[1-9][0-9]{0,18}$/.test(value) && BigInt(value) <= 9223372036854775807n;
+const prepareSmartCampaign = (f, payload) =>
+  f.write({
+    action: 'prepare',
+    arguments: {action: 'tiktok_smart_plus_campaign_create', account_id: f.world.id, payload},
+  });
+
+test('a Smart+ campaign create with no request_id prepares, the review shows the key AMCP filled and says so, and execute sends exactly that key', async () => {
+  const f = standardCreates(world(), {tenant: 'request-id-fill-campaign'});
+  try {
+    const prepared = await prepareSmartCampaign(f, smartCampaign());
+    assert.equal(prepared.success, true, JSON.stringify(prepared).slice(0, 800));
+    const key = prepared.data.request.body.request_id;
+    assert.equal(typeof key, 'string');
+    assert.ok(positive64(key), key);
+    assert.match(JSON.stringify(prepared.data), /request_id \d+, filled by AMCP/);
+    assert.equal((await f.execute(prepared.data)).success, true);
+    assert.equal(f.sent[0].body.request_id, key);
+  } finally {
+    f.close();
+  }
+});
+
+test('two separate reviews of the same body get different keys, and its execute sends exactly the key its review showed', async () => {
+  const f = standardCreates(world(), {tenant: 'request-id-fill-derived'});
+  try {
+    const first = (await prepareSmartCampaign(f, smartCampaign())).data,
+      again = (await prepareSmartCampaign(f, smartCampaign())).data;
+    assert.notEqual(first.review_id, again.review_id);
+    assert.notEqual(again.request.body.request_id, first.request.body.request_id);
+    assert.equal((await f.execute(again)).success, true);
+    assert.equal(f.sent[0].body.request_id, again.request.body.request_id);
+    // The earlier review's own key stays what it showed (the stored plan), whatever the later one sent.
+    assert.equal(
+      f.store.document(f.tenant, 'write_review', first.review_id).plan.body.request_id,
+      first.request.body.request_id,
+    );
+  } finally {
+    f.close();
+  }
+});
+
+test('a Smart+ campaign create with a request_id of the caller keeps it and says nothing of filling one', async () => {
+  const f = standardCreates(world(), {tenant: 'request-id-fill-kept'});
+  try {
+    const prepared = await prepareSmartCampaign(f, smartCampaign({request_id: '700100200300'}));
+    assert.equal(prepared.success, true, JSON.stringify(prepared).slice(0, 800));
+    assert.equal(prepared.data.request.body.request_id, '700100200300');
+    assert.doesNotMatch(JSON.stringify(prepared.data), /filled by AMCP/);
+    assert.equal((await f.execute(prepared.data)).success, true);
+    assert.equal(f.sent[0].body.request_id, '700100200300');
+    // A bad value of the caller is not replaced either: the contract refuses it.
+    assertRefused(
+      await prepareSmartCampaign(f, smartCampaign({request_id: 'abc'})),
+      'INVALID_TIKTOK_SMART_PLUS_CAMPAIGN',
+    );
+  } finally {
+    f.close();
+  }
+});
+
+test('a classic campaign and ad group create is never filled: the review holds no request_id and the sent body none', async () => {
+  const f = standardCreates(world(), {tenant: 'request-id-fill-classic'});
+  try {
+    for (const kind of ['campaign', 'adgroup']) {
+      const review = (await f.prepare(kind)).data;
+      assert.deepEqual(valuesNamed(review, 'request_id'), [], kind);
+      assert.equal((await f.execute(review)).success, true);
+    }
+    for (const sent of f.sent) assert.equal(hasKey(sent.body, 'request_id'), false);
+  } finally {
+    f.close();
+  }
+});
+
+test('a Smart+ ad group create with no request_id is filled and says so; its caller’s own key is kept', async () => {
+  // A valid Smart+ ad group payload (the reconcile fixture's), so prepare must succeed: nothing here is guarded by a condition.
+  const f = smartPlusReconcileFixture({tenant: 'request-id-fill-adgroup'});
+  try {
+    const prepared = await f.prepare('adgroup', ({request_id: _key, ...rest}) => rest);
+    assert.equal(prepared.success, true, JSON.stringify(prepared).slice(0, 800));
+    const key = prepared.data.request.body.request_id;
+    assert.ok(positive64(key), String(key));
+    assert.match(JSON.stringify(prepared.data), /request_id \d+, filled by AMCP/);
+    assert.equal((await f.execute(prepared.data.review_id)).success, true);
+    assert.equal(f.sent[0].body.request_id, key);
+    const own = await f.prepare('adgroup');
+    assert.equal(own.success, true, JSON.stringify(own).slice(0, 800));
+    assert.equal(own.data.request.body.request_id, '810200300502');
+    assert.doesNotMatch(JSON.stringify(own.data), /filled by AMCP/);
+  } finally {
+    f.close();
+  }
+});
+
+test('a replacement of an uncertain Smart+ create that is the same request sends the key of the review it replaces, never a new one', async () => {
+  const f = smartPlusReconcileFixture({tenant: 'request-id-fill-replace'});
+  try {
+    const dropKey = ({request_id: _key, ...rest}) => rest,
+      {id} = await f.lose('campaign', {applied: false, edit: dropKey}),
+      first = f.sent[0].body.request_id;
+    assert.ok(positive64(first), String(first));
+    const reconciled = await f.call('amcp_write', {action: 'reconcile', review_id: id});
+    assert.equal(reconciled.data?.classification, 'appears_not_applied', JSON.stringify(reconciled).slice(0, 900));
+    const replacement = await f.call('amcp_write', reconciled.data.next_call.arguments);
+    assert.equal(replacement.success, true, JSON.stringify(replacement).slice(0, 800));
+    assert.equal(replacement.data.request.body.request_id, first);
+    assert.match(JSON.stringify(replacement.data), /kept from the uncertain review it replaces/);
+    assert.equal((await f.execute(replacement.data.review_id)).success, true);
+    assert.equal(f.sent[1].body.request_id, first);
+  } finally {
+    f.close();
+  }
+});
+
+test('a replacement whose request CHANGED is a new create and gets a fresh key, not the key of the review it replaces (F1)', async () => {
+  const f = smartPlusReconcileFixture({tenant: 'request-id-fill-replace-changed'});
+  try {
+    const dropKey = ({request_id: _key, ...rest}) => rest,
+      {id} = await f.lose('campaign', {applied: false, edit: dropKey}),
+      first = f.sent[0].body.request_id;
+    const reconciled = await f.call('amcp_write', {action: 'reconcile', review_id: id});
+    assert.equal(reconciled.data?.classification, 'appears_not_applied', JSON.stringify(reconciled).slice(0, 900));
+    const next = structuredClone(reconciled.data.next_call.arguments);
+    next.arguments.payload.campaign_name = 'Changed after the lost create';
+    const replacement = await f.call('amcp_write', next);
+    assert.equal(replacement.success, true, JSON.stringify(replacement).slice(0, 800));
+    const key = replacement.data.request.body.request_id;
+    assert.ok(positive64(key), String(key));
+    assert.notEqual(key, first);
+    assert.doesNotMatch(JSON.stringify(replacement.data), /kept from the uncertain review it replaces/);
+    assert.equal((await f.execute(replacement.data.review_id)).success, true);
+    assert.equal(f.sent[1].body.request_id, key);
+  } finally {
+    f.close();
+  }
+});
+
+test('an inspect of a Smart+ create with no request_id does not refuse it and says that a prepare fills one', async () => {
+  const f = standardCreates(world(), {tenant: 'request-id-fill-inspect'});
+  try {
+    const inspected = await f.write({
+      action: 'inspect',
+      arguments: {action: 'tiktok_smart_plus_campaign_create', account_id: f.world.id, payload: smartCampaign()},
     });
-    assertRefused(missing, 'INVALID_TIKTOK_SMART_PLUS_CAMPAIGN');
+    assert.equal(inspected.success, true, JSON.stringify(inspected).slice(0, 800));
+    assert.equal(inspected.data.review_contract_supported, true, JSON.stringify(inspected.data).slice(0, 800));
+    assert.match(inspected.data.found_at_prepare, /AMCP fills one when this is prepared/);
+    assert.equal(hasKey(inspected.data.request.body, 'request_id'), false, 'the request shown is the caller’s');
+    assert.equal(f.sent.length, 0);
+  } finally {
+    f.close();
+  }
+});
+
+test('the identity the guard against creating twice compares ignores request_id, so a filled key never makes one request two', () => {
+  const plan = key => ({
+    gateway: 'tiktok_native_action',
+    accountId: '7000000000000000002',
+    action: 'tiktok_smart_plus_campaign_create',
+    method: 'POST',
+    path: '/open_api/v1.3/smart_plus/campaign/create/',
+    query: {},
+    body: smartCampaign({request_id: key}),
+  });
+  assert.equal(requestIdentity(plan('111')), requestIdentity(plan('222')));
+  assert.notEqual(
+    requestIdentity(plan('111')),
+    requestIdentity({...plan('111'), body: smartCampaign({request_id: '1', budget: 1})}),
+  );
+});
+
+test('the same Smart+ create prepared again while the first is uncertain is still caught by the guard against creating twice', async () => {
+  const f = smartPlusReconcileFixture();
+  try {
+    const dropKey = ({request_id: _key, ...rest}) => rest,
+      {id} = await f.lose('campaign', {applied: true, edit: dropKey}),
+      sentBefore = f.sent.length;
+    const again = await f.prepare('campaign', dropKey);
+    assertRefused(again, 'DUPLICATE_OF_UNCERTAIN_WRITE', {writes: () => f.sent.length - sentBefore});
+    assert.equal(again.error.details.earlier_review_id, id);
   } finally {
     f.close();
   }

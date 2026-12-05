@@ -223,6 +223,11 @@ const webUrl = (v: unknown): v is string => {
   }
 };
 const creatives = (b: JsonObject) => infos(b.creative_list as JsonObject[]);
+/** The creatives of a catalog creative ad beside its one carousel: single video uploads and posts (r25-smartplus-catalog-3b). */
+const catalogSingleVideos = (b: JsonObject): JsonObject[] =>
+  (Array.isArray(b.creative_list) ? b.creative_list : []).filter(
+    (c: unknown) => obj(c) && obj(c.creative_info) && creativeKind(c.creative_info) !== 'carousel',
+  );
 /** The identity type every creative of the ad shares, or undefined where they differ (the scenario of end cards is one custom identity). */
 const identityTypeOf = (b: JsonObject) => {
   const types = new Set(creatives(b).map(c => c.identity_type));
@@ -338,7 +343,7 @@ export function assertTiktokSmartPlusAd(plan: CompiledRequest, body: JsonObject)
   // A lead generic catalog carousel (r25-smartplus-catalog-3a) names its identity, end card image and music itself.
   const leadCreatives = catalogCreative(body) && leadCreative(body.creative_list);
   if (leadCreatives) checkLeadCatalogCreatives(body.creative_list, found, collect, invalid);
-  else if (catalogCreative(body)) checkCatalogCreatives(body.creative_list, found, collect, invalid);
+  else if (catalogCreative(body)) checkCatalogCreatives(body.creative_list, found, collect, invalid, body.ad_text_list);
   else kind = checkSparkCreatives(body.creative_list, found);
   checkAdTexts(body.ad_text_list, kind, found, true);
   if (body.end_card_list !== undefined) checkEndCards(body.end_card_list, found);
@@ -1055,8 +1060,18 @@ export function tiktokSmartPlusAdReads(plan: CompiledRequest): Read[] {
       {...catalogIdentityRead(id, leadCreativeInfo(b.creative_list) ?? {}), push: 'lead_identity' as const},
       ...(assetReads(id, b.creative_list) as AssetRead[]),
     );
-  else if (catalogCreative(b)) reads.push(catalogIdentityRead(id, b.ad_configuration as JsonObject));
-  else
+  else if (catalogCreative(b)) {
+    reads.push(catalogIdentityRead(id, b.ad_configuration as JsonObject));
+    // The single videos beside the carousel are read as any Spark Ad's: their identity (and posts), and the library for an upload (r25-smartplus-catalog-3b).
+    const extra = catalogSingleVideos(b);
+    reads.push(
+      ...sparkReads(
+        id,
+        extra.filter(c => infos([c])[0]?.identity_type !== undefined),
+      ),
+      ...(assetReads(id, extra) as AssetRead[]),
+    );
+  } else
     reads.push(...sparkReads(id, b.creative_list as JsonObject[]), ...(assetReads(id, b.creative_list) as AssetRead[]));
   if (b.page_list !== undefined || multiInstantForm(b) !== undefined) reads.push(tiktokInstantFormRead(id));
   reads.push(...leadAdReads(id, b));
@@ -1445,7 +1460,21 @@ export function tiktokSmartPlusAdPrerequisites(plan: CompiledRequest, values: un
   }
   // T5 (r25-m4-smartedits): an Instant Form lead ad may name a pixel; a website ad takes none of its own, as its pixel is its ad group's.
   const pixel = tiktokAdPixel(b.ad_configuration);
-  if (pixel !== undefined) tiktokRefuseCreatedPixel(tiktokPixelGroupKind(group), plan);
+  if (pixel !== undefined)
+    tiktokRefuseCreatedPixel(
+      tiktokPixelGroupKind(
+        group,
+        data
+          .flatMap(d => (Array.isArray(d.list) ? d.list : []))
+          .find(
+            (r: JsonObject) =>
+              String(r?.campaign_id) === String(group.campaign_id) &&
+              r?.objective_type !== undefined &&
+              !Object.hasOwn(r, 'adgroup_id'),
+          ) as JsonObject | undefined,
+      ),
+      plan,
+    );
   if (
     group.placement_type === 'PLACEMENT_TYPE_NORMAL' &&
     !(Array.isArray(group.placements) && group.placements.includes('PLACEMENT_TIKTOK'))
@@ -1468,6 +1497,11 @@ export function tiktokSmartPlusAdPrerequisites(plan: CompiledRequest, values: un
         '.',
     );
   if (!catalogCreative(b)) sparkPrerequisites(b.creative_list as JsonObject[], data);
+  else
+    sparkPrerequisites(
+      catalogSingleVideos(b).filter(c => infos([c])[0]?.identity_type !== undefined),
+      data,
+    );
   if (b.page_list !== undefined)
     tiktokInstantFormCheck((b.page_list as JsonObject[])[0]!.page_id as string, values, invalid);
   if (multiInstantForm(b) !== undefined) tiktokInstantFormCheck(multiInstantForm(b) as string, values, invalid);
@@ -1632,7 +1666,28 @@ export function tiktokSmartPlusAdImpact(plan: CompiledRequest, state: unknown[])
     },
     // A post is shown as it always was; an upload by what it is made of (its video and cover, or its images and music).
     creatives: creatives(b).map(c => {
-      if (catalogCreatives) return {kind: 'catalog_carousel', ad_format: c.ad_format, music_id: musicOf(c)};
+      // A single video beside the catalog carousel (r25-smartplus-catalog-3b; live check: the page names no read-back for it).
+      if (catalogCreatives)
+        return creativeKind(c) === 'video'
+          ? {
+              kind: 'video',
+              ad_format: c.ad_format,
+              video_id: videoOf(c),
+              cover_image_id: imagesOf(c)[0],
+              ...(c.identity_type !== undefined
+                ? {identity_type: c.identity_type, identity_id: c.identity_id, ...bcOf(c)}
+                : {}),
+            }
+          : creativeKind(c) === 'pull'
+            ? {
+                kind: 'post',
+                ad_format: c.ad_format,
+                tiktok_item_id: c.tiktok_item_id,
+                identity_type: c.identity_type,
+                identity_id: c.identity_id,
+                ...bcOf(c),
+              }
+            : {kind: 'catalog_carousel', ad_format: c.ad_format, music_id: musicOf(c)};
       const kind = creativeKind(c),
         who = {ad_format: c.ad_format, identity_type: c.identity_type, identity_id: c.identity_id};
       return kind === 'video'
@@ -1651,6 +1706,9 @@ export function tiktokSmartPlusAdImpact(plan: CompiledRequest, state: unknown[])
             }
           : {tiktok_item_id: c.tiktok_item_id, ...who};
     }),
+    ...(catalogCreatives && Array.isArray(b.ad_text_list)
+      ? {ad_texts: (b.ad_text_list as JsonObject[]).map(t => (obj(t) ? t.ad_text : undefined))}
+      : {}),
     ...(push
       ? {
           ad_texts: (b.ad_text_list as JsonObject[]).map(t => t.ad_text),
@@ -1849,12 +1907,13 @@ export function tiktokSmartPlusAdVerification(plan: CompiledRequest, result: Jso
     ? (b.creative_list as JsonObject[]).map(c => ({
         ...c,
         creative_info: {
-          ...(c.creative_info as JsonObject),
           identity_type: (b.ad_configuration as JsonObject).identity_type,
           identity_id: (b.ad_configuration as JsonObject).identity_id,
           ...((b.ad_configuration as JsonObject).identity_authorized_bc_id !== undefined
             ? {identity_authorized_bc_id: (b.ad_configuration as JsonObject).identity_authorized_bc_id}
             : {}),
+          // A single video that names its own Spark identity keeps it.
+          ...(c.creative_info as JsonObject),
         },
       }))
     : b.creative_list;
@@ -1952,6 +2011,7 @@ export const tiktokSmartPlusAdFamily: ReviewedFamily = defineFamily({
       'tests/smartplus-catalog-service.test.mjs',
       'tests/smartplus-catalog-rest.test.mjs',
       'tests/smartplus-catalog-3a.test.mjs',
+      'tests/smartplus-catalog-3b.test.mjs',
     ],
   ],
   kind: tiktokSmartPlusAdKind,

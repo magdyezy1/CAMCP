@@ -118,7 +118,7 @@ export function assertTiktokSmartPlusCampaign(plan: CompiledRequest, body: JsonO
     )
       invalid(
         'request_id',
-        'request_id is required: a string holding a positive 64-bit integer, which TikTok uses to create the campaign only once.',
+        'request_id, when sent, must be a string holding a positive 64-bit integer, which TikTok uses to create the campaign only once; leave it out and AMCP fills one at prepare.',
       );
   });
   // r25-active-campaigns (owner 2026-12-02): ENABLE is TikTok's own default for a new Smart+ campaign (the page above), so it may be sent
@@ -428,7 +428,9 @@ export function tiktokSmartPlusCampaignImpact(plan: CompiledRequest, state: unkn
               : 'website conversion catalog'
           : 'website conversion'
         : b.objective_type === 'APP_PROMOTION'
-          ? 'app promotion'
+          ? b.catalog_enabled === true
+            ? 'app promotion catalog'
+            : 'app promotion'
           : b.catalog_enabled === true
             ? 'lead generation catalog'
             : 'lead generation') +
@@ -552,6 +554,7 @@ export const tiktokSmartPlusCampaignFamily: ReviewedFamily = defineFamily({
       'tests/tiktok-smart-plus-search.test.mjs',
       'tests/smartplus-app-rest.test.mjs',
       'tests/smartplus-catalog.test.mjs',
+      'tests/smartplus-catalog-3b.test.mjs',
     ],
   ],
   kind: tiktokSmartPlusCampaignKind,

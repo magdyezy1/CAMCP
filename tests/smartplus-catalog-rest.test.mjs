@@ -87,12 +87,12 @@ test('catalog campaign rules are a violation set: every broken rule, the depende
     () => assertTiktokSmartPlusCampaign(plan, campaign({catalog_enabled: 'yes', catalog_type: 'ECOMMERCE'})),
     e => assertRefused(e, 'INVALID_TIKTOK_SMART_PLUS_CAMPAIGN') && !fieldsOf(e).includes('catalog_type'),
   );
-  // an objective that is no catalog objective: its catalog_type rule does not run
+  // an objective that is no campaign objective: its catalog_type rule does not run (r25-smartplus-catalog-3b: APP_PROMOTION is a catalog objective now)
   assert.throws(
     () =>
       assertTiktokSmartPlusCampaign(
         plan,
-        campaign({objective_type: 'APP_PROMOTION', app_promotion_type: 'APP_INSTALL', catalog_type: 'ECOMMERCE'}),
+        campaign({objective_type: 'NOT_AN_OBJECTIVE', app_promotion_type: 'APP_INSTALL', catalog_type: 'ECOMMERCE'}),
       ),
     e => assertRefused(e, 'INVALID_TIKTOK_SMART_PLUS_CAMPAIGN') && !fieldsOf(e).includes('catalog_type'),
   );

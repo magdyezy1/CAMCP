@@ -155,6 +155,15 @@ function fixture({bind = 'administrator', sets = [{product_set_id: '81', product
         : ok({approved: state.approved ?? 12, rejected: 0, processing: 1});
     if (method === 'GET' && path === '/v1.3/bc/asset/advertiser/assigned/')
       return ok({...page(state.assigned ? [{advertiser_id: account}] : [])});
+    // r25-smartplus-catalog-3b: the advertiser's apps (an app promotion catalog ad group names one) and the library reads of an upload beside the carousel.
+    if (method === 'GET' && path === '/v1.3/app/list/') {
+      state.appReads = (state.appReads ?? 0) + 1;
+      return ok(state.appsAnswer?.(state.appReads) ?? {apps: state.apps ?? []});
+    }
+    if (method === 'GET' && path === '/v1.3/file/video/ad/search/')
+      return ok(page(JSON.parse(q('filtering')).video_ids.map(id => ({video_id: id, id}))));
+    if (method === 'GET' && path === '/v1.3/file/image/ad/search/')
+      return ok(page(JSON.parse(q('filtering')).image_ids.map(id => ({image_id: id, id, is_carousel_usable: true}))));
     if (method === 'GET' && path === '/v1.3/identity/info/')
       return ok({
         identity_info: {
@@ -163,6 +172,7 @@ function fixture({bind = 'administrator', sets = [{product_set_id: '81', product
           identity_authorized_bc_id: '7000',
           available_status: 'AVAILABLE',
           can_pull_video: true,
+          can_push_video: q('identity_id') !== state.noPush,
           is_gpppa: false,
           ...(state.canManage !== undefined ? {can_manage_message: state.canManage} : {}),
         },
@@ -854,6 +864,56 @@ test('a WEB_AND_APP ad group: the app list is read, each app of app_config must 
     f.store.close();
   }
 });
+
+// ---------- r25-smartplus-catalog-3b (docs read 2026-12-05; see tests/smartplus-catalog-3b.test.mjs) ----------
+const asAppPromotion = (f, type = 'ONLINE_TO_OFFLINE') => {
+  Object.assign(f.campaignRow, {
+    objective_type: 'APP_PROMOTION',
+    app_promotion_type: 'APP_INSTALL',
+    catalog_type: type,
+  });
+  delete f.campaignRow.sales_destination;
+  f.state.catalogKind = type === 'ONLINE_TO_OFFLINE' ? type : 'HOTEL';
+  f.state.apps = [{app_id: '777', platform: 'ANDROID'}];
+};
+const appCatalogGroup = extra =>
+  group({
+    promotion_type: 'APP_ANDROID',
+    app_id: '777',
+    optimization_goal: 'IN_APP_EVENT',
+    optimization_event: 'SHOPPING',
+    billing_event: 'OCPM',
+    product_source: 'CATALOG',
+    targeting_spec: {location_ids: ['102358']},
+    ...extra,
+  });
+test('an app online-to-offline ad group is read against its campaign and an ONLINE_TO_OFFLINE catalog, prepared and executed once; an omitted product_source is filled', async () => {
+  const f = fixture();
+  try {
+    asAppPromotion(f);
+    const p = await prepareGroup(f, appCatalogGroup());
+    assert.equal(p.success, true, JSON.stringify(p.error ?? p).slice(0, 700));
+    assert.equal(p.data.creative_impact.adgroup.catalog.destination, 'APP_PROMOTION');
+    assert.equal(f.count('/v1.3/catalog/get/'), 1);
+    const done = await f.execute(p.data.review_id);
+    assert.equal(done.success, true, JSON.stringify(done.error ?? done).slice(0, 700));
+    assert.equal(f.writes.length, 1);
+    assert.equal(f.writes[0].b.product_source, 'CATALOG');
+    // Without product_source: the campaign row proves it, so it is filled and said, never asked for (the refusal is the review's when that read failed).
+    const none = await prepareGroup(f, appCatalogGroup({product_source: undefined}));
+    assert.equal(none.success, true, JSON.stringify(none.error ?? none).slice(0, 700));
+    assert.equal(none.data.request.body.product_source, 'CATALOG');
+    assert.match(JSON.stringify(none.data), /product_source CATALOG, set automatically/);
+    // A catalog of another type: refused with nothing more written.
+    f.state.catalogKind = 'ECOM';
+    const kind = await prepareGroup(f, appCatalogGroup());
+    assertRefused(kind, 'INVALID_TIKTOK_SMART_PLUS_ADGROUP', {writes: () => f.writes.length - 1});
+    assert.equal(kind.error.details.field, 'catalog_id');
+    assert.equal(f.writes.length, 1);
+  } finally {
+    f.store.close();
+  }
+});
 test('a WEB_AND_APP ad: a website ad of the campaign prepares, with the Spark identity in its carousel (review S2-4)', async () => {
   const f = fixture();
   try {
@@ -872,6 +932,19 @@ test('a WEB_AND_APP ad: a website ad of the campaign prepares, with the Spark id
     // its identity in ad_configuration (the sales shape) prepares as well
     const sales = await prepareAd(f, adBody());
     assert.equal(sales.success, true, JSON.stringify(sales.error ?? sales).slice(0, 700));
+  } finally {
+    f.store.close();
+  }
+});
+test('the app list is read as TikTok answers it (data.apps); an answer without apps is a failed read with nothing written', async () => {
+  const f = fixture();
+  try {
+    asAppPromotion(f);
+    // The discovery reads the list twice before the review's own read: only the review's read answers without apps.
+    f.state.appsAnswer = n => (n > 2 ? {list: []} : undefined);
+    assertRefused(await prepareGroup(f, appCatalogGroup()), 'STATE_READ_FAILED', {writes: () => f.writes.length});
+    assert.equal(f.state.appReads, 3);
+    assert.equal(f.writes.length, 0);
   } finally {
     f.store.close();
   }
@@ -948,6 +1021,90 @@ test('an edit of a catalog ad: another product set is restated and sent, a switc
     const toggled = await prepareEdit(f, {catalog_creative_toggle: true});
     assertRefused(toggled, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length - 2});
     assert.equal(f.writes.length, 2);
+  } finally {
+    f.store.close();
+  }
+});
+test('a Catalog Search ad group and its ad: an e-commerce catalog of a Search campaign prepares; another catalog type is refused with nothing written', async () => {
+  const f = fixture();
+  try {
+    Object.assign(f.campaignRow, {
+      is_search_campaign: true,
+      budget_optimize_on: false,
+      budget_mode: 'BUDGET_MODE_INFINITE',
+    });
+    delete f.campaignRow.budget;
+    const search = group({
+      targeting_optimization_mode: 'MANUAL',
+      targeting_spec: {location_ids: ['102358']},
+      placement_type: 'PLACEMENT_TYPE_NORMAL',
+      placements: ['PLACEMENT_TIKTOK'],
+      search_keywords: [{keyword: 'running shoes', match_type: 'PHRASE_WORD'}],
+      budget_mode: 'BUDGET_MODE_DYNAMIC_DAILY_BUDGET',
+      budget: 50,
+    });
+    const g = await prepareGroup(f, search);
+    assert.equal(g.success, true, JSON.stringify(g.error ?? g).slice(0, 700));
+    const a = await prepareAd(f);
+    assert.equal(a.success, true, JSON.stringify(a.error ?? a).slice(0, 700));
+    Object.assign(f.campaignRow, {catalog_type: 'TRAVEL_ENTERTAINMENT'});
+    f.state.catalogKind = 'HOTEL';
+    const other = await prepareAd(f);
+    assertRefused(other, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
+    assert.equal(other.error.details.field, 'adgroup_id');
+    assert.equal(f.writes.length, 0);
+  } finally {
+    f.store.close();
+  }
+});
+test('an app travel ad: a destination catalog refuses customized products with nothing written; ALL prepares (review S2-4)', async () => {
+  const f = fixture();
+  try {
+    asAppPromotion(f, 'TRAVEL_ENTERTAINMENT');
+    f.state.catalogKind = 'DESTINATION';
+    Object.assign(f.groups.get('9100'), {promotion_type: 'APP_ANDROID', optimization_goal: 'INSTALL'});
+    const app = (ac = {}) => adBody(ac, {landing_page_url_list: undefined});
+    const custom = await prepareAd(f, app({product_specific_type: 'CUSTOMIZED_PRODUCTS', product_ids: ['p1']}));
+    assertRefused(custom, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
+    assert.equal(custom.error.details.field, 'ad_configuration.product_specific_type');
+    const all = await prepareAd(f, app());
+    assert.equal(all.success, true, JSON.stringify(all.error ?? all).slice(0, 700));
+    assert.equal(f.writes.length, 0);
+  } finally {
+    f.store.close();
+  }
+});
+test('a single video beside the carousel, with its own Spark identity, prepares; its identity and library are read (review S1-1)', async () => {
+  const f = fixture();
+  try {
+    const video = {
+      creative_info: {
+        ad_format: 'SINGLE_VIDEO',
+        video_info: {video_id: 'v-1'},
+        image_info: [{web_uri: 'ad-site/cover-1.jpg'}],
+        identity_type: 'BC_AUTH_TT',
+        identity_id: 'idn-2',
+        identity_authorized_bc_id: '7000',
+      },
+    };
+    const body = adBody(
+      {},
+      {
+        creative_list: [adBody().creative_list[0], video],
+        ad_text_list: [{ad_text: 'Shop the sale'}],
+      },
+    );
+    const p = await prepareAd(f, body);
+    assert.equal(p.success, true, JSON.stringify(p.error ?? p).slice(0, 700));
+    assert.equal(p.data.creative_impact.creatives[1].kind, 'video');
+    assert.equal(p.data.creative_impact.creatives[1].identity_id, 'idn-2');
+    assert.ok(f.requests.includes('GET /v1.3/file/video/ad/search/'));
+    assert.ok(f.requests.includes('GET /v1.3/identity/info/'));
+    // The video's own identity is proven as any Spark Ad's: one that cannot publish uploads is refused with nothing written.
+    f.state.noPush = 'idn-2';
+    const refused = await prepareAd(f, body);
+    assertRefused(refused, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
+    assert.match(refused.error.message, /idn-2 cannot publish uploads/);
   } finally {
     f.store.close();
   }
