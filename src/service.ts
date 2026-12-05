@@ -1975,6 +1975,8 @@ export class MirrorService {
         data: scrubbed.value,
         ...(scrubbed.redacted ? {url_secrets_redacted: scrubbed.redacted} : {}),
         ...(found ? {found_automatically: found} : {}),
+        // The request checks' warnings (an unlisted report name TikTok judges itself, Apple's extension note) reach a live read as a dry run shows them.
+        ...(plan.warnings.length ? {warnings: plan.warnings} : {}),
         // Names and places, never values: this is under data, which the envelope labels untrusted, and the audit keeps it.
         ...(drifts.length ? {vendor_schema_drift: mergeVendorDrift(drifts)} : {}),
         ...(generation ? {generation} : {}),

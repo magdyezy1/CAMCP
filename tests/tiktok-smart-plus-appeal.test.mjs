@@ -267,7 +267,7 @@ test('an appeal that began between prepare and execute is refused at execute wit
     const p = await f.prepare({smart_plus_ad_id: '6100'});
     f.ads[6100].appeal_status = 'APPEALING';
     const r = await f.execute(p.data.review_id);
-    assert.equal(r.success, false);
+    assertRefused(r, 'INVALID_TIKTOK_SMART_PLUS_APPEAL');
     assert.equal(f.writes.length, 0);
   } finally {
     f.store.close();
@@ -338,9 +338,9 @@ test('a lost answer is never sent again and the ad whose appeal is already proce
     const p = await f.prepare({smart_plus_ad_id: '6100'});
     assert.equal(p.success, true, JSON.stringify(p).slice(0, 300));
     const first = await f.execute(p.data.review_id);
-    assert.equal(first.success, false);
+    assertRefused(first, 'WRITE_OUTCOME_UNCERTAIN');
     const again = await f.execute(p.data.review_id);
-    assert.equal(again.success, false);
+    assertRefused(again, 'WRITE_OUTCOME_UNCERTAIN');
     assert.equal(f.writes.length, 1, 'one request only');
   } finally {
     f.store.close();

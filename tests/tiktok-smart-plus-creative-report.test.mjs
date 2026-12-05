@@ -141,7 +141,11 @@ test('a dimension, filter or metric the pages do not list is sent with a warning
     ...window,
   });
   assert.equal(overview.success, true, JSON.stringify(overview).slice(0, 500));
-  // A live read sends the request; the warnings are read from the dry run of the same request (request.warnings).
+  // The live read carries the warning too (shared path: src/service.ts native read outcome), as the dry run shows it in request.warnings.
+  assert.match(
+    JSON.stringify(overview.data.warnings),
+    /smart_plus_creative_id is not a dimension the overview report page lists/,
+  );
   const dry = await f.run(
     'overview',
     {
