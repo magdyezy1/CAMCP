@@ -1,6 +1,5 @@
 import {providerHttpErrorCode} from './errors.js';
 import {providerHooks} from './provider-hooks.js';
-import {billingRefusal} from './provider-billing.js';
 import type {ErrorEnvelope} from './provider-adapter.js';
 import {credentialFree, hideOpaqueCredentials, redact} from './security.js';
 import {
@@ -204,7 +203,7 @@ export function classifyProviderError(input: ProviderErrorInput): ProviderErrorC
   const documented = envelope(gateway)?.classify?.(input, {base, legacyCode, legacyRetryable, layerOf});
   // A billing refusal (no payment method, an outstanding balance, no funding) is the layer `billing` wherever nothing more specific was found.
   const billing = (c: ProviderErrorClass): ProviderErrorClass =>
-    c.layer === 'unknown' && billingRefusal(gateway, body, c.providerCode) ? {...c, layer: 'billing'} : c;
+    c.layer === 'unknown' && envelope(gateway)?.billing?.(body, c.providerCode) === true ? {...c, layer: 'billing'} : c;
   if (documented) return billing(documented);
   // TikTok reports token and QPS failures inside HTTP 200 bodies. Its wire profile classifies the codes of its official
   // return-code table (src/tiktok-adapter.ts; https://business-api.tiktok.com/portal/docs/return-codes/v2.0, read

@@ -265,6 +265,8 @@ export interface ErrorEnvelope {
   bodyRequestId?(body: unknown): string | undefined;
   /** The provider's own code, from its documented error shape, in place of the generic shapes. */
   code?(body: unknown): string | number | undefined;
+  /** Whether the refusal says the account has no valid payment method, an outstanding balance or no funding (src/provider-billing.ts). */
+  billing?(body: unknown, providerCode: string | number | undefined): boolean;
   /** A refusal its documented tables classify (Meta's codes, Google Ads' quota errors...); undefined for the generic. */
   classify?(input: ProviderErrorInput, context: ProviderErrorContext): ProviderErrorClass | undefined;
   /**
