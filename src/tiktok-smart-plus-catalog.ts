@@ -94,13 +94,9 @@ export function assertCatalogCampaign(b: JsonObject, invalid: Invalid, rule: Set
   }
   const lead = b.objective_type === 'LEAD_GENERATION',
     appPromo = b.objective_type === 'APP_PROMOTION';
-  const objective = rule('catalog_enabled', () => {
-    if (b.objective_type !== 'WEB_CONVERSIONS' && !lead && !appPromo)
-      invalid(
-        'catalog_enabled',
-        'Catalog campaigns are qualified for the sales objective (WEB_CONVERSIONS, with a website or an app destination), for lead generic catalogs (LEAD_GENERATION with catalog_type GENERIC) and for app promotion catalogs (APP_PROMOTION with catalog_type ONLINE_TO_OFFLINE or TRAVEL_ENTERTAINMENT, allowlist-only at TikTok).',
-      );
-  });
+  // The caller (the campaign set) runs this only for an objective that held: WEB_CONVERSIONS, LEAD_GENERATION or APP_PROMOTION, each a catalog objective now, so the
+  // earlier inner objective rule was unreachable and is gone (review of 3b). A direct caller with another objective gets no catalog_type rule.
+  const objective = b.objective_type === 'WEB_CONVERSIONS' || lead || appPromo;
   // A Search catalog campaign is the sales-to-a-website, e-commerce one (create-an-upgraded-smart-e-commerce-search-ads-campaign-for-web, read 2026-12-05); the lead generic
   // and app pages say Search off.
   rule('is_search_campaign', () => {
@@ -291,11 +287,8 @@ export function assertShoppingRetargeting(spec: JsonObject, mode: string, invali
   });
   const type = spec.shopping_ads_retargeting_type;
   const typed = rule(at + 'shopping_ads_retargeting_type', () => {
-    if (!has(type, ['LAB1', 'LAB2', 'LAB3', 'OFF']))
-      invalid(
-        at + 'shopping_ads_retargeting_type',
-        'shopping_ads_retargeting_type is LAB1, LAB2, LAB3 or OFF, and the other shopping ads retargeting settings need it.',
-      );
+    if (type !== undefined && !has(type, ['LAB1', 'LAB2', 'LAB3', 'OFF']))
+      invalid(at + 'shopping_ads_retargeting_type', 'shopping_ads_retargeting_type is LAB1, LAB2, LAB3 or OFF.');
   });
   if (!typed) return;
   rule(at + 'shopping_ads_retargeting_actions_days', () => {
@@ -306,21 +299,21 @@ export function assertShoppingRetargeting(spec: JsonObject, mode: string, invali
           at + 'shopping_ads_retargeting_actions_days',
           'LAB1 and LAB2 need shopping_ads_retargeting_actions_days: ' + retargetingDays.join(', ') + '.',
         );
-    } else if (days !== undefined)
+    } else if (days !== undefined && (typeof days !== 'number' || !retargetingDays.includes(days)))
+      // (A value sent with another type is not refused: the page states no rule for it, and TikTok decides; review S2-3.)
       invalid(
         at + 'shopping_ads_retargeting_actions_days',
-        'shopping_ads_retargeting_actions_days goes with LAB1 or LAB2.',
+        'shopping_ads_retargeting_actions_days is one of ' + retargetingDays.join(', ') + '.',
       );
   });
   for (const k of ['included_custom_actions', 'excluded_custom_actions'])
     rule(at + k, () => {
       const list = spec[k];
       if (list === undefined) return;
-      if (type !== 'LAB3') invalid(at + k, k + ' goes with shopping_ads_retargeting_type LAB3.');
+      // Each item: "code" VIEW_PRODUCT, ADD_TO_CART or PURCHASE, "days" 1-180 (the page's value ranges).
       if (
         !Array.isArray(list) ||
         !list.length ||
-        list.length > 3 ||
         !list.every(
           a =>
             obj(a) &&
@@ -329,13 +322,9 @@ export function assertShoppingRetargeting(spec: JsonObject, mode: string, invali
             Number.isInteger(a.days) &&
             (a.days as number) >= 1 &&
             (a.days as number) <= 180,
-        ) ||
-        new Set(list.map(a => a.code)).size !== list.length
+        )
       )
-        invalid(
-          at + k,
-          k + ' lists up to three {code, days}: a code of VIEW_PRODUCT, ADD_TO_CART or PURCHASE once each, and days 1 to 180.',
-        );
+        invalid(at + k, k + ' lists {code, days}: a code of VIEW_PRODUCT, ADD_TO_CART or PURCHASE, and days 1 to 180.');
     });
   rule(at + 'included_custom_actions', () => {
     if (type === 'LAB3' && spec.included_custom_actions === undefined && spec.excluded_custom_actions === undefined)
@@ -346,7 +335,7 @@ export function assertShoppingRetargeting(spec: JsonObject, mode: string, invali
     if (relation === undefined) return;
     if (!has(relation, ['OR', 'AND']))
       invalid(at + 'shopping_ads_retargeting_custom_audience_relation', 'The relation is OR or AND.');
-    if (type === 'OFF' || !(Array.isArray(spec.audience_ids) && spec.audience_ids.length))
+    if (!has(type, ['LAB1', 'LAB2', 'LAB3']) || !(Array.isArray(spec.audience_ids) && spec.audience_ids.length))
       invalid(
         at + 'shopping_ads_retargeting_custom_audience_relation',
         'The relation is valid only with LAB1, LAB2 or LAB3 and audience_ids (TikTok’s page).',
@@ -362,13 +351,28 @@ export const catalogManualTargeting: readonly string[] = [
   'saved_audience_id',
   'is_hfss',
   'is_lhf_compliance',
+  'isp_ids',
+  'purchase_intention_keyword_ids',
 ];
+/** What a catalog ad group's automatic targeting adds to the lists of the page (zipcode_ids: "location_ids or zipcode_ids or both" for travel; the app travel guide's suggestions list purchase intention). */
+export const catalogAutomaticTargeting: readonly string[] = ['zipcode_ids', 'purchase_intention_keyword_ids'];
 export function assertCatalogManualTargeting(spec: JsonObject, invalid: Invalid, rule: SetRule = throwing) {
   const at = 'targeting_spec/';
+  for (const k of ['isp_ids', 'purchase_intention_keyword_ids'])
+    rule(at + k, () => {
+      const v = spec[k];
+      if (v !== undefined && (!Array.isArray(v) || !v.length || !v.every(idOk) || new Set(v).size !== v.length))
+        invalid(at + k, k + ' lists unique IDs.');
+    });
   rule(at + 'zipcode_ids', () => {
     const z = spec.zipcode_ids;
-    if (z !== undefined && (!Array.isArray(z) || !z.length || z.length > 100 || !z.every(idOk) || new Set(z).size !== z.length))
-      invalid(at + 'zipcode_ids', 'zipcode_ids lists up to 100 unique ZIP code IDs.');
+    // "Max size: 3,000. If you provide both location_ids and zipcode_ids, the combined total cannot exceed 3,000 per ad group" (create-an-upgraded-smart-ad-group; review S1-3).
+    const located = Array.isArray(spec.location_ids) ? spec.location_ids.length : 0;
+    if (
+      z !== undefined &&
+      (!Array.isArray(z) || !z.length || z.length + located > 3000 || !z.every(idOk) || new Set(z).size !== z.length)
+    )
+      invalid(at + 'zipcode_ids', 'zipcode_ids lists unique ZIP code IDs, up to 3,000 with location_ids together.');
   });
   rule(at + 'spending_power', () => {
     if (spec.spending_power !== undefined && !has(spec.spending_power, ['ALL', 'HIGH']))
@@ -495,7 +499,7 @@ export function catalogAdgroupCheck(
     if (b.product_source !== 'CATALOG')
       invalid(
         'product_source',
-        'An app promotion catalog ad group needs product_source CATALOG (AMCP fills it in when the catalog is found).',
+        'An app promotion catalog ad group needs product_source CATALOG (AMCP sets it when it can read the campaign; send it yourself if that read failed).',
       );
     if (spec.app_targeting_type !== undefined)
       invalid(
@@ -657,12 +661,35 @@ export function checkCatalogCreatives(
       musicIdPattern.test(ci.music_info.music_id)
     );
   };
-  const video = (e: unknown) => {
+  // A single video beside the carousel (the guides' examples): an upload (video_info and one cover, Spark Ads Push) or a video post (tiktok_item_id, Spark Ads Pull), with or
+  // without the Spark identity inside the creative ("For Spark Ads identities, specify values for identity_type and identity_id within the creative_info object"); a post
+  // needs one. The identity is read by the review as for any Spark Ad (review S1-1 of 3b).
+  const video = (e: unknown, upload?: boolean) => {
     const ci = obj(e) && Object.keys(e).every(k => k === 'creative_info') && obj(e.creative_info) ? e.creative_info : undefined;
+    if (
+      !ci ||
+      !Object.keys(ci).every(k =>
+        ['ad_format', 'video_info', 'image_info', 'tiktok_item_id', 'identity_type', 'identity_id', 'identity_authorized_bc_id'].includes(k),
+      ) ||
+      ci.ad_format !== 'SINGLE_VIDEO'
+    )
+      return false;
+    const named = ['identity_type', 'identity_id', 'identity_authorized_bc_id'].some(k => ci[k] !== undefined);
+    if (
+      named &&
+      !(
+        has(ci.identity_type, ['TT_USER', 'BC_AUTH_TT', 'AUTH_CODE']) &&
+        typeof ci.identity_id === 'string' &&
+        /^[A-Za-z0-9_-]{1,64}$/.test(ci.identity_id) &&
+        (ci.identity_type === 'BC_AUTH_TT') === (ci.identity_authorized_bc_id !== undefined) &&
+        (ci.identity_authorized_bc_id === undefined || /^[1-9][0-9]{0,31}$/.test(String(ci.identity_authorized_bc_id)))
+      )
+    )
+      return false;
+    if (ci.tiktok_item_id !== undefined)
+      return upload !== true && named && ci.video_info === undefined && ci.image_info === undefined && /^[1-9][0-9]{0,31}$/.test(String(ci.tiktok_item_id));
     return (
-      !!ci &&
-      Object.keys(ci).every(k => ['ad_format', 'video_info', 'image_info'].includes(k)) &&
-      ci.ad_format === 'SINGLE_VIDEO' &&
+      upload !== false &&
       obj(ci.video_info) &&
       Object.keys(ci.video_info).every(k => k === 'video_id') &&
       typeof ci.video_info.video_id === 'string' &&
@@ -677,17 +704,18 @@ export function checkCatalogCreatives(
   const listed = rule(found, () => {
     const entries = Array.isArray(list) ? list : [];
     const carousels = entries.filter(carousel).length,
-      videos = entries.filter(video).length;
-    if (!entries.length || entries.length > maxCreatives || carousels !== 1 || carousels + videos !== entries.length)
+      videos = entries.filter(e => video(e)).length;
+    // "Single video: Specify a total of 1 to 50 items" (create-upgraded-smart-e-commerce-catalog-ads): the videos are counted without the carousel (review S2-2).
+    if (carousels !== 1 || carousels + videos !== entries.length || videos > maxCreatives)
       invalid(
         'creative_list',
-        'With catalog_creative_toggle true, creative_list is one catalog carousel, [{"creative_info": {"ad_format": "CATALOG_CAROUSEL", "music_info": {"music_id": "<a piece of music for catalog carousels>"}}}], and may add single videos, {"creative_info": {"ad_format": "SINGLE_VIDEO", "video_info": {"video_id": "<a video of the library>"}, "image_info": [{"web_uri": "<its cover>"}]}} (up to ' +
+        'With catalog_creative_toggle true, creative_list is one catalog carousel, [{"creative_info": {"ad_format": "CATALOG_CAROUSEL", "music_info": {"music_id": "<a piece of music for catalog carousels>"}}}], and may add single videos: an upload, {"creative_info": {"ad_format": "SINGLE_VIDEO", "video_info": {"video_id": "<a video of the library>"}, "image_info": [{"web_uri": "<its cover>"}]}}, or a video post, {"creative_info": {"ad_format": "SINGLE_VIDEO", "tiktok_item_id": "<a post>", "identity_type", "identity_id"}} (up to ' +
           maxCreatives +
-          ' creatives in all); the identity is in ad_configuration.',
+          '); the identity of the catalog creatives is in ad_configuration, and a single video may name its own Spark identity.',
       );
   });
-  // The ad texts of the single videos ("ad_text_list" beside them, 1 to 5): their shape is `checkAdTexts`'s; here only that they are there.
-  if (listed && Array.isArray(list) && list.some(video))
+  // The ad texts of the uploaded single videos ("ad_text_list" beside them, 1 to 5; a post uses its own text): their shape is `checkAdTexts`'s; here only that they are there.
+  if (listed && Array.isArray(list) && list.some(e => video(e, true)))
     rule(found, () => {
       if (texts === undefined)
         invalid(

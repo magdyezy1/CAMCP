@@ -25,6 +25,7 @@ import {
   catalogAdgroupCheck,
   catalogAdgroupReads,
   catalogAppGoals,
+  catalogAutomaticTargeting,
   catalogManualTargeting,
 } from './tiktok-smart-plus-catalog.js';
 
@@ -1053,8 +1054,9 @@ export function assertTiktokSmartPlusAdgroup(plan: CompiledRequest, body: JsonOb
     const catalogApp = tiktokSmartPlusAppAdgroup(body) && body.catalog_id !== undefined;
     // An app promotion catalog ad group with audience suggestions (r25-smartplus-catalog-3b): it names product_source CATALOG as a Sales to an app one may, so the
     // suggestion list applies and the review (`catalogAdgroupCheck`) refuses what its campaign does not take.
-    const catalogApp0 = catalogApp && !(body.product_source === 'CATALOG' && suggest);
-    const base =
+    const ambiguousApp = catalogApp && body.product_source === 'CATALOG';
+    const catalogApp0 = catalogApp && !(ambiguousApp && suggest);
+    const base0 =
       mode === 'MANUAL'
         ? // A catalog ad group's custom targeting also lists shopping ads retargeting and the catalog Search page's settings (create-an-upgraded-smart-ad-group, read 2026-12-04).
           body.catalog_id !== undefined
@@ -1068,6 +1070,12 @@ export function assertTiktokSmartPlusAdgroup(plan: CompiledRequest, body: JsonOb
             : tiktokSmartPlusMinisAdgroup(body)
               ? [...automatic, 'gender', 'zipcode_ids']
               : automatic;
+    // A catalog ad group's automatic lists add zipcode_ids and purchase intention (the travel guide); an app group that may be an app promotion one (it sends product_source
+    // CATALOG) also takes the operating system of the page's list for app ad groups, and the review judges it against its campaign (r25-smartplus-catalog-3b, review S2-1).
+    const base =
+      mode !== 'MANUAL' && body.catalog_id !== undefined
+        ? [...base0, ...catalogAutomaticTargeting, ...(ambiguousApp ? ['operating_systems'] : [])]
+        : base0;
     // Sales to an app names its app targeting type in the targeting (create-an-upgraded-smart-ad-group: "targeting_spec.app_targeting_type").
     const allowed = catalogApp ? [...base, 'app_targeting_type'] : base;
     const ignored = Object.keys(spec).find(k => !allowed.includes(k));
@@ -1094,13 +1102,16 @@ export function assertTiktokSmartPlusAdgroup(plan: CompiledRequest, body: JsonOb
       path: 'targeting_spec/',
       maxAges: ['AGE_18_24', 'AGE_25_34', 'AGE_35_44', 'AGE_45_54', 'AGE_55_100'],
       // "location_ids and/or zipcode_ids" (the catalog Search page, read 2026-12-05).
-      requireLocations: !(body.catalog_id !== undefined && mode === 'MANUAL' && spec.zipcode_ids !== undefined),
+      requireLocations: !(body.catalog_id !== undefined && spec.zipcode_ids !== undefined),
     });
-    if (body.catalog_id !== undefined && mode === 'MANUAL') {
-      assertCatalogManualTargeting(spec, invalid);
-      assertShoppingRetargeting(spec, mode, invalid);
-    }
   });
+  // The catalog ad group's own targeting settings: each its own rule, so they report with the rest of the targeting (review S3).
+  if (obj(body.targeting_spec) && body.catalog_id !== undefined) {
+    const spec = body.targeting_spec,
+      {mode} = tiktokSmartPlusTargetingMode(body);
+    assertCatalogManualTargeting(spec, invalid, set.rule);
+    if (mode === 'MANUAL') assertShoppingRetargeting(spec, mode, invalid, set.rule);
+  }
   // The catalog of a catalog ad group (r25-smartplus-catalog): its shape, and the app targeting type of Sales to an app. A rule of its own, so that it
   // and the targeting rule report together (review S3-2).
   set.rule('catalog_id', () => {

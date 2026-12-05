@@ -60,7 +60,7 @@ const pixelRow = (state: unknown[], pixel: string) =>
 
 /** How an ad group admits an ad-level pixel: the Instant Form lead group AMCP creates, a website group (its pixel is the group's), or neither. */
 export type TiktokPixelGroupKind = 'instant_form' | 'website' | 'other';
-export function tiktokPixelGroupKind(group: JsonObject): TiktokPixelGroupKind {
+export function tiktokPixelGroupKind(group: JsonObject, campaign?: JsonObject): TiktokPixelGroupKind {
   if (group.promotion_type === 'LEAD_GENERATION' && group.promotion_target_type === 'INSTANT_PAGE')
     return 'instant_form';
   // r25-tracking-gaps item 4 (lead, 2026-12-03): scenario 1 of "Create an Upgraded Smart+ Ad" and "Update an Upgraded Smart+ Ad" (read 2026-12-03,
@@ -71,7 +71,9 @@ export function tiktokPixelGroupKind(group: JsonObject): TiktokPixelGroupKind {
   if (
     ['APP_ANDROID', 'APP_IOS'].includes(group.promotion_type) &&
     ['INSTALL', 'IN_APP_EVENT', 'VALUE'].includes(group.optimization_goal) &&
-    !catalogGroup(group)
+    // r25-smartplus-catalog-3b (review S1-2): an app online-to-offline or app travel catalog ad group is an app promotion one, whose ad-level pixel both pages document
+    // ("tracking_pixel_id: Specify a valid value or not specified"); the campaign row tells it from Sales to an app (WEB_CONVERSIONS).
+    (!catalogGroup(group) || campaign?.objective_type === 'APP_PROMOTION')
   )
     return 'instant_form';
   // The direct message, instant messaging app and phone call guides list `tracking_pixel_id` (optional) among the ad's tracking, and scenario 2

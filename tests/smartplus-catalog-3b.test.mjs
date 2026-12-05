@@ -12,6 +12,7 @@ import {
 } from '../dist/src/tiktok-smart-plus-ads.js';
 import {resolveTiktokAttached} from '../dist/src/tiktok-attached.js';
 import {tiktokTargetingProjection} from '../dist/src/tiktok-targeting.js';
+import {tiktokPixelGroupKind} from '../dist/src/tiktok-smart-plus-pixels.js';
 import {assertRefused} from './helpers/assert-refused.mjs';
 
 // r25-smartplus-catalog-3b: Catalog Search campaigns, app online-to-offline and app travel catalogs (and the iOS 14 dedicated online-to-offline one), the travel DESTINATION
@@ -343,12 +344,23 @@ test('shopping ads retargeting: LAB1 and LAB2 with their days, LAB3 with its act
     manual({shopping_ads_retargeting_type: 'LAB3', excluded_custom_actions: [{code: 'PURCHASE', days: 181}]}),
     t + 'excluded_custom_actions',
   );
-  groupNo(
-    manual({shopping_ads_retargeting_type: 'LAB1', shopping_ads_retargeting_actions_days: 7, included_custom_actions: [{code: 'PURCHASE', days: 7}]}),
-    t + 'included_custom_actions',
+  // what no page sentence refuses is sent: days or actions beside another type, more than three actions, a repeated code, a missing type (TikTok decides)
+  groupOk(manual({shopping_ads_retargeting_actions_days: 7}));
+  groupOk(manual({shopping_ads_retargeting_type: 'LAB3', included_custom_actions: [{code: 'PURCHASE', days: 7}], shopping_ads_retargeting_actions_days: 7}));
+  groupOk(manual({shopping_ads_retargeting_type: 'LAB1', shopping_ads_retargeting_actions_days: 7, included_custom_actions: [{code: 'PURCHASE', days: 7}]}));
+  groupOk(
+    manual({
+      shopping_ads_retargeting_type: 'LAB3',
+      included_custom_actions: [
+        {code: 'PURCHASE', days: 7},
+        {code: 'PURCHASE', days: 8},
+        {code: 'ADD_TO_CART', days: 7},
+        {code: 'VIEW_PRODUCT', days: 7},
+      ],
+    }),
   );
-  groupNo(manual({shopping_ads_retargeting_actions_days: 7}), t + 'shopping_ads_retargeting_type');
   groupNo(manual({shopping_ads_retargeting_type: 'LAB9'}), t + 'shopping_ads_retargeting_type');
+  groupNo(manual({shopping_ads_retargeting_actions_days: 8}), t + 'shopping_ads_retargeting_actions_days');
   groupNo(
     manual({
       shopping_ads_retargeting_type: 'LAB1',
@@ -456,11 +468,21 @@ test('catalog creatives: single videos beside the catalog carousel, with ad text
     'creative_list',
   );
   adNo(catalogAd({}, {creative_list: [carousel, singleVideo({video_info: {}})], ad_text_list: texts}), 'creative_list');
+  // the guides' own examples: the Spark identity inside the creative, and a video post (which needs no ad texts)
+  const who = {identity_type: 'BC_AUTH_TT', identity_id: 'idn-2', identity_authorized_bc_id: '7000'};
+  adOk(catalogAd({}, {creative_list: [carousel, singleVideo(who)], ad_text_list: texts}));
+  adOk(catalogAd({}, {creative_list: [carousel, singleVideo({identity_type: 'TT_USER', identity_id: 'tt-2'})], ad_text_list: texts}));
+  const post = extra => ({creative_info: {ad_format: 'SINGLE_VIDEO', tiktok_item_id: '9001', ...who, ...extra}});
+  adOk(catalogAd({}, {creative_list: [carousel, post()]}));
+  adOk(catalogAd({}, {creative_list: [carousel, post({identity_type: 'AUTH_CODE', identity_authorized_bc_id: undefined})]}));
+  adNo(catalogAd({}, {creative_list: [carousel, post({identity_type: undefined, identity_id: undefined, identity_authorized_bc_id: undefined})]}), 'creative_list');
+  adNo(catalogAd({}, {creative_list: [carousel, post({video_info: {video_id: 'v-1'}})]}), 'creative_list');
   adNo(catalogAd({}, {creative_list: [carousel, singleVideo({identity_id: 'x'})], ad_text_list: texts}), 'creative_list');
-  adNo(
-    catalogAd({}, {creative_list: [carousel, ...Array.from({length: 50}, () => singleVideo())], ad_text_list: texts}),
-    'creative_list',
-  );
+  adNo(catalogAd({}, {creative_list: [carousel, singleVideo({identity_type: 'CUSTOMIZED_USER', identity_id: 'x'})], ad_text_list: texts}), 'creative_list');
+  // "a total of 1 to 50" single videos: the carousel is not counted
+  const fifty = Array.from({length: 50}, (_, i) => singleVideo({video_info: {video_id: 'v-' + i}}));
+  adOk(catalogAd({}, {creative_list: [carousel, ...fifty], ad_text_list: texts}));
+  adNo(catalogAd({}, {creative_list: [carousel, ...fifty, singleVideo()], ad_text_list: texts}), 'creative_list');
   // a carousel alone needs no texts (as before)
   adOk(catalogAd({}));
 });
@@ -593,6 +615,33 @@ test('catalog ad review: single videos are shown beside the carousel, with their
     {kind: 'video', ad_format: 'SINGLE_VIDEO', video_id: 'v-1', cover_image_id: 'ad-site/cover-1.jpg'},
   ]);
   assert.deepEqual(r.ad_texts, ['Shop the sale']);
+});
+
+test('an ad-level pixel is documented for app online-to-offline and app travel ads, and still not for Sales to an app ones (review S1-2)', () => {
+  const group = appAdgroup();
+  assert.equal(tiktokPixelGroupKind(group, appRow()), 'instant_form');
+  assert.equal(tiktokPixelGroupKind(group, appRow({catalog_type: 'TRAVEL_ENTERTAINMENT'})), 'instant_form');
+  assert.equal(tiktokPixelGroupKind(group, campaignRow({sales_destination: 'APP'})), 'other');
+  assert.equal(tiktokPixelGroupKind(group), 'other');
+});
+test('targeting of catalog ad groups: ZIP codes up to 3,000 with the locations, ISPs, purchase intention; zip-only travel locations; the app list of the page for app promotion', () => {
+  const zips = n => Array.from({length: n}, (_, i) => String(10000 + i));
+  groupOk(searchGroup({targeting_spec: {zipcode_ids: zips(3000)}}));
+  groupNo(searchGroup({targeting_spec: {zipcode_ids: zips(3001)}}), 'targeting_spec/zipcode_ids');
+  groupNo(searchGroup({targeting_spec: {location_ids: ['6252001'], zipcode_ids: zips(3000)}}), 'targeting_spec/zipcode_ids');
+  groupOk(searchGroup({targeting_spec: {location_ids: ['6252001'], isp_ids: ['11', '12'], purchase_intention_keyword_ids: ['5']}}));
+  groupNo(searchGroup({targeting_spec: {location_ids: ['6252001'], isp_ids: ['11', '11']}}), 'targeting_spec/isp_ids');
+  // an automatic catalog ad group may name ZIP codes alone, as the travel guide says
+  groupOk(webGroup({targeting_spec: {zipcode_ids: ['90210']}}));
+  groupOk(webGroup({suggestion_audience_enabled: true, targeting_spec: {location_ids: ['6252001'], purchase_intention_keyword_ids: ['5']}}));
+  // an app ad group that may be an app promotion one takes the operating system of the page's app list
+  groupOk(o2oGroup({targeting_spec: {location_ids: ['6252001'], operating_systems: ['ANDROID']}}));
+  groupNo(
+    o2oGroup({product_source: undefined, targeting_spec: {location_ids: ['6252001'], app_targeting_type: 'PROSPECT', operating_systems: ['ANDROID']}}),
+    'targeting_spec/operating_systems',
+  );
+  // an ad group without a catalog is as it was
+  groupNo(webGroup({catalog_id: undefined, catalog_authorized_bc_id: undefined, targeting_spec: {zipcode_ids: ['90210']}}), 'targeting_spec/zipcode_ids');
 });
 
 // ---------- discovery ----------

@@ -1276,7 +1276,7 @@ test('S3-2: a catalog shape error and a targeting error are reported together', 
       fieldsOf(e).includes('targeting_spec/interest_category_ids'),
   );
 });
-test('S3-3: a Sales to an app ad group in automatic mode takes the page�s list: audiences and gender, no operating systems', () => {
+test('S3-3: a Sales to an app ad group in automatic mode takes the page’s list: audiences and gender, no operating systems', () => {
   const spec = extra => ({location_ids: ['6252001'], app_targeting_type: 'PROSPECT', ...extra});
   groupOk(
     appGroup({
@@ -1291,7 +1291,7 @@ test('S3-3: a Sales to an app ad group in automatic mode takes the page�s list
   );
   groupNo(appGroup({targeting_spec: spec({operating_systems: ['ANDROID']})}), 'targeting_spec/operating_systems');
 });
-test('S3-4: product_ids or sku_ids follow the catalog�s is_multi_country; S3-6: the catalog�s own Business Center must be the ad group�s', () => {
+test('S3-4: product_ids or sku_ids follow the catalog’s is_multi_country; S3-6: the catalog’s own Business Center must be the ad group�s', () => {
   const sku = catalogAd({product_specific_type: 'CUSTOMIZED_PRODUCTS', sku_ids: ['s1']}),
     ids = catalogAd({product_specific_type: 'CUSTOMIZED_PRODUCTS', product_ids: ['p1']});
   const multi = catalogState({is_multi_country: true}),
@@ -1344,7 +1344,7 @@ test('S3-5: CAROUSEL_LABEL cards, INSTALL with the ACTIVE event on a catalog app
     e => /not built/.test(e.message),
   );
 });
-test('S4: a deeplink�s parameters are compared as written (an encoded value is no mismatch)', () => {
+test('S4: a deeplink’s parameters are compared as written (an encoded value is no mismatch)', () => {
   const group = adgroupRow({promotion_type: 'APP_ANDROID', optimization_goal: 'CLICK'}),
     row = campaignRow({sales_destination: 'APP'}),
     app = ac =>
