@@ -575,6 +575,17 @@ test('Google Performance Max recipe: every broken input of the brief is judged a
   assert.ok(e.details.violations.every(v => v.code), 'mixed codes: every entry names one');
 });
 
+test('S1-4 recipes: a brief with every list missing is refused by its fields, never read as undefined', () => {
+  for (const build of [
+    () => buildGooglePmaxRecipe({account_id: '1234567890', name: 'n'}),
+    () => buildGoogleSearchRecipe('google_search', {account_id: '1234567890', name: 'n'}),
+  ]) {
+    const e = caught(build);
+    assert.ok(!(e instanceof TypeError), String(e));
+    assert.ok(e.code && Array.isArray(e.details.violations), e.message);
+  }
+});
+
 test('Google Search recipe: the brief is judged at once, with its own codes', () => {
   const e = caught(() => buildGoogleSearchRecipe('google_search', {account_id: '1', name: 'n'}));
   assert.ok(Array.isArray(e.details.violations), e.message);

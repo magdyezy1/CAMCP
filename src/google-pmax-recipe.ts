@@ -275,8 +275,12 @@ export function buildGooglePmaxRecipe(b: JsonObject): JsonObject {
   // The two dates are judged here and set below, by the one reader the Search recipes use too.
   got('dates', () => recipeDates(b, () => undefined));
   set.done();
-  // Every rule held, so every value is there.
-  const amount = amountHeld!;
+  // Every rule held, so every value should be there; a value that is not is refused by its own field, never read.
+  if (!headlines || !longHeadlines || !descriptions || !images || !squares || !logos || !portraits || !tallPortraits)
+    return invalid('Provide the text and image lists.', 'headlines');
+  if (!locations || !languages || !url || amountHeld === undefined)
+    return invalid('Provide the locations, languages, landing page and budget.', 'country_criterion_ids');
+  const amount = amountHeld;
   const name = (kind: string, n: number) => 'customers/' + account + '/' + kind + '/-' + n,
     budget = name('campaignBudgets', 1),
     campaign = name('campaigns', 2),
@@ -304,9 +308,9 @@ export function buildGooglePmaxRecipe(b: JsonObject): JsonObject {
     campaignCreate[k + '_time'] = b[k] + (k === 'start_date' ? ' 00:00:00' : ' 23:59:59');
   });
   const textAssets: [string, string][] = [
-    ...headlines!.map(t => ['HEADLINE', t] as [string, string]),
-    ...longHeadlines!.map(t => ['LONG_HEADLINE', t] as [string, string]),
-    ...descriptions!.map(t => ['DESCRIPTION', t] as [string, string]),
+    ...headlines.map(t => ['HEADLINE', t] as [string, string]),
+    ...longHeadlines.map(t => ['LONG_HEADLINE', t] as [string, string]),
+    ...descriptions.map(t => ['DESCRIPTION', t] as [string, string]),
     ['BUSINESS_NAME', b.business_name],
   ];
   const ops: JsonObject[] = [
@@ -322,12 +326,12 @@ export function buildGooglePmaxRecipe(b: JsonObject): JsonObject {
       },
     },
     {campaign_operation: {create: campaignCreate}},
-    ...locations!.map(id => ({
+    ...locations.map(id => ({
       campaign_criterion_operation: {
         create: {campaign, location: {geo_target_constant: 'geoTargetConstants/' + id}},
       },
     })),
-    ...languages!.map(id => ({
+    ...languages.map(id => ({
       campaign_criterion_operation: {
         create: {campaign, language: {language_constant: 'languageConstants/' + id}},
       },
@@ -341,7 +345,7 @@ export function buildGooglePmaxRecipe(b: JsonObject): JsonObject {
           resource_name: group,
           name: groupName,
           campaign,
-          final_urls: [url!.href],
+          final_urls: [url.href],
           // Under the paused campaign the asset group starts ENABLED; enabling the campaign is the one activation.
           status: 'ENABLED',
         },
@@ -350,21 +354,21 @@ export function buildGooglePmaxRecipe(b: JsonObject): JsonObject {
     ...textAssets.map(([field_type], i) => ({
       asset_group_asset_operation: {create: {asset_group: group, asset: name('assets', 100 + i), field_type}},
     })),
-    ...images!.map(a => ({
+    ...images.map(a => ({
       asset_group_asset_operation: {create: {asset_group: group, asset: a, field_type: 'MARKETING_IMAGE'}},
     })),
-    ...squares!.map(a => ({
+    ...squares.map(a => ({
       asset_group_asset_operation: {create: {asset_group: group, asset: a, field_type: 'SQUARE_MARKETING_IMAGE'}},
     })),
-    ...portraits!.map(a => ({
+    ...portraits.map(a => ({
       asset_group_asset_operation: {create: {asset_group: group, asset: a, field_type: 'PORTRAIT_MARKETING_IMAGE'}},
     })),
-    ...tallPortraits!.map(a => ({
+    ...tallPortraits.map(a => ({
       asset_group_asset_operation: {
         create: {asset_group: group, asset: a, field_type: 'TALL_PORTRAIT_MARKETING_IMAGE'},
       },
     })),
-    ...logos!.map(a => ({
+    ...logos.map(a => ({
       asset_group_asset_operation: {create: {asset_group: group, asset: a, field_type: 'LOGO'}},
     })),
   ];
@@ -410,15 +414,15 @@ export function buildGooglePmaxRecipe(b: JsonObject): JsonObject {
       // The count of every field type the build links; a portrait list left out links none and is not shown (the website's preview prints
       // every count and checks that they add up to the links).
       asset_counts: {
-        HEADLINE: headlines!.length,
-        LONG_HEADLINE: longHeadlines!.length,
-        DESCRIPTION: descriptions!.length,
+        HEADLINE: headlines.length,
+        LONG_HEADLINE: longHeadlines.length,
+        DESCRIPTION: descriptions.length,
         BUSINESS_NAME: 1,
-        MARKETING_IMAGE: images!.length,
-        SQUARE_MARKETING_IMAGE: squares!.length,
-        ...(portraits!.length ? {PORTRAIT_MARKETING_IMAGE: portraits!.length} : {}),
-        ...(tallPortraits!.length ? {TALL_PORTRAIT_MARKETING_IMAGE: tallPortraits!.length} : {}),
-        LOGO: logos!.length,
+        MARKETING_IMAGE: images.length,
+        SQUARE_MARKETING_IMAGE: squares.length,
+        ...(portraits.length ? {PORTRAIT_MARKETING_IMAGE: portraits.length} : {}),
+        ...(tallPortraits.length ? {TALL_PORTRAIT_MARKETING_IMAGE: tallPortraits.length} : {}),
+        LOGO: logos.length,
       },
       bidding_effect:
         'Maximize Conversions uses the daily budget to seek conversions across Google’s channels. It does not guarantee a cost per conversion or result. Activation is separate.',

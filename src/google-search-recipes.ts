@@ -288,13 +288,16 @@ export function buildGoogleSearchRecipe(id: string, b: JsonObject): JsonObject {
   got('dates', () => recipeDates(b, () => undefined));
   set.done();
   // Every rule held, so every value is there.
-  const url = urlHeld!,
+  // A value that is missing here is refused by its own field, never read.
+  if (!urlHeld || !textHeld || euHeld === undefined || amountHeld === undefined || !locationsHeld || !languagesHeld)
+    throw new MirrorError('RECIPE_INPUT_REQUIRED', 'Provide the complete brief.', {missing_fields: ['destination_url']});
+  const url = urlHeld,
     roas = roasHeld,
-    {headlines, descriptions, keywords} = textHeld!,
-    euDeclaration = euHeld!,
+    {headlines, descriptions, keywords} = textHeld,
+    euDeclaration = euHeld,
     goalPolicy = goalHeld,
     valuePolicy = valueHeld,
-    amount = amountHeld!,
+    amount = amountHeld,
     bid = bidHeld;
   add('budget', 'google_ads_v23_campaign_budget_mutate_campaign_budgets', {
     operations: [
@@ -339,8 +342,8 @@ export function buildGoogleSearchRecipe(id: string, b: JsonObject): JsonObject {
     },
     ['budget'],
   );
-  const locations = locationsHeld!,
-    languages = languagesHeld!;
+  const locations = locationsHeld,
+    languages = languagesHeld;
   add(
     'targeting',
     'google_ads_v23_campaign_criterion_mutate_campaign_criteria',
