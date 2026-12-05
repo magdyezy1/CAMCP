@@ -9,6 +9,7 @@ import type {
   StateTarget,
 } from './provider-adapter.js';
 import type {CompiledRequest, Connection, JsonObject} from './types.js';
+import {metaEnumRules} from './meta-enums.js';
 import type {ReviewVolatile} from './review-state-core.js';
 import {flatResourceTelemetry} from './review-flat-telemetry.js';
 import type {Store} from './store.js';
@@ -377,6 +378,7 @@ export const metaHooks: ProviderHooks = Object.freeze({
   compile: metaCompile,
   catalog: metaCatalog,
   checks: Object.freeze({
+    enums: metaEnumRules,
     // Meta's campaign and v26 request rules come first.
     request(plan: CompiledRequest) {
       validateMetaCampaign(plan);
