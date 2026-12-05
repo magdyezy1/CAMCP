@@ -3,6 +3,7 @@ import type {Actor, JsonObject} from './types.js';
 import {ownsRecord} from './actor-identity.js';
 import {MirrorError} from './errors.js';
 import {audit, bad, fingerprint, identifier, validate, writer} from './workspace-core.js';
+import {violationSet} from './violation-set.js';
 import {mediaPlatforms} from './media-routing.js';
 import {normalizeAccount} from './scope.js';
 import {providerHooks} from './provider-hooks.js';
@@ -128,25 +129,32 @@ export function creativeLibrary(store: Store, actor: Actor, input: JsonObject): 
       bad('Confirm saving this library name and tags. Provider media is unchanged.', 'CONFIRMATION_REQUIRED');
     validate(input.metadata, ['name', 'tags'], 4096, 'creative metadata');
     const {name, tags = []} = input.metadata;
-    if (
-      typeof name !== 'string' ||
-      !name.trim() ||
-      name.length > 160 ||
-      /[\u0000-\u001f\u007f]/.test(name) ||
-      !Array.isArray(tags) ||
-      tags.length > 20 ||
-      tags.some(t => typeof t !== 'string' || !t.trim() || t.length > 40 || /[\u0000-\u001f\u007f]/.test(t))
-    )
-      bad('Use a name up to 160 characters and at most 20 tags of 40 characters each.');
-    if (!Number.isSafeInteger(input.revision) || input.revision < 0)
-      bad('Supply the current metadata_revision, or 0 for new metadata.');
+    // r25-violations-waves-3d: the metadata and the revision are independent rules.
+    const set = violationSet('INVALID_ARGUMENT', [], true);
+    set.rule('metadata', () => {
+      if (
+        typeof name !== 'string' ||
+        !name.trim() ||
+        name.length > 160 ||
+        /[\u0000-\u001f\u007f]/.test(name) ||
+        !Array.isArray(tags) ||
+        tags.length > 20 ||
+        tags.some(t => typeof t !== 'string' || !t.trim() || t.length > 40 || /[\u0000-\u001f\u007f]/.test(t))
+      )
+        bad('Use a name up to 160 characters and at most 20 tags of 40 characters each.');
+    });
+    set.rule('revision', () => {
+      if (!Number.isSafeInteger(input.revision) || input.revision < 0)
+        bad('Supply the current metadata_revision, or 0 for new metadata.');
+    });
+    set.done();
     return store.transaction(() => {
       const row = assetRow(store, actor, input.asset_id);
       if (row.metadata_revision !== input.revision)
         throw new MirrorError('REVISION_CONFLICT', 'Reload the asset before updating its metadata.', {}, 409);
       store.putDocument(actor.tenantId, 'creative_metadata', row.id, {
         name: name.trim(),
-        tags: [...new Set(tags.map(t => t.trim().toLowerCase()))],
+        tags: [...new Set((tags as string[]).map(t => t.trim().toLowerCase()))],
         updated_at: Date.now(),
         updated_by: actor.userId,
       });
@@ -159,14 +167,27 @@ export function creativeLibrary(store: Store, actor: Actor, input: JsonObject): 
     return {...safeView(row, actor), ...usage(store, actor, row.id, input, decode(row.metadata)), network_requests: 0};
   }
   const limit = input.limit ?? 30;
-  if (!Number.isInteger(limit) || limit < 1 || limit > 100) bad('Use a page size of 1–100.');
+  // r25-violations-waves-3d: every broken rule at once; the platform rule reads a platform that passed its text rule.
+  const listSet = violationSet('INVALID_ARGUMENT', [], true),
+    keyOk: Record<string, boolean> = {};
+  listSet.rule('limit', () => {
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100) bad('Use a page size of 1–100.');
+  });
   for (const key of ['search', 'tag', 'platform', 'account_id', 'connection_id'])
-    if (input[key] !== undefined && (typeof input[key] !== 'string' || input[key].length > 200))
-      bad('Use a short exact ' + key + '.');
-  if (input.platform && !mediaPlatforms.includes(input.platform)) bad('Choose a supported media platform.');
+    keyOk[key] = listSet.rule(key, () => {
+      if (input[key] !== undefined && (typeof input[key] !== 'string' || input[key].length > 200))
+        bad('Use a short exact ' + key + '.');
+    });
+  if (keyOk.platform)
+    listSet.rule('platform', () => {
+      if (input.platform && !mediaPlatforms.includes(input.platform)) bad('Choose a supported media platform.');
+    });
   // "Same original" (MED-04 B): the receipts of one original across accounts, by the SHA-256 their reviews recorded.
-  if (input.original_sha256 !== undefined && !/^[0-9a-f]{64}$/.test(input.original_sha256))
-    bad('Use the exact original SHA-256: 64 lowercase hexadecimal characters.');
+  listSet.rule('original_sha256', () => {
+    if (input.original_sha256 !== undefined && !/^[0-9a-f]{64}$/.test(input.original_sha256))
+      bad('Use the exact original SHA-256: 64 lowercase hexadecimal characters.');
+  });
+  listSet.done();
   // The working client (SEC-08): only media of the accounts the client profile binds, within current access.
   const client = optionalClientView(store, actor, input.profile_id);
   const filters = {

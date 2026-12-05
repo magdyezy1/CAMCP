@@ -63,8 +63,8 @@ import {assertTiktokSmartPlusSearchKeywords} from './tiktok-smart-plus-adgroups.
  * the key). The lead's decision L3 (2026-11-20): the key is derived from the PLAN's ID and the step's ID, and frozen in the step when
  * create_from_recipe saves the plan, not from the brief, because two identical briefs of two days must not send one key (TikTok could
  * answer the second plan with the first plan's object, which the guard against creating twice does not see once the first create has
- * settled). This does not reopen Q16 (owner, 2026-11-15; R2.5 M2): AMCP adds no key to a create a caller sends; the pack is the caller
- * here, and TikTok demands a key. The compile leaves a placeholder that no request can carry (the contract of each create refuses it);
+ * settled). This does not reopen Q16 (owner, 2026-11-15; R2.5 M2): AMCP adds no key to a classic create a caller sends; the pack is the caller
+ * here, and TikTok demands a key (a single Smart+ write with none gets one from its review, src/tiktok-attached.ts, r25-request-id-fill). The compile leaves a placeholder that no request can carry (the contract of each create refuses it);
  * the plan engine gives it its value through `bindToPlan` where the plan is saved, and the read-only preflight checks a compiled recipe
  * with a probe plan ID.
  *

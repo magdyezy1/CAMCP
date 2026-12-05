@@ -170,7 +170,7 @@ test('only paused website and lead campaigns with documented budgets are accepte
       return v;
     };
     const cases = {
-      'no request_id': drop('request_id'),
+      // r25-request-id-fill: a missing request_id is filled by AMCP (tests/tiktok-request-id.test.mjs); a bad one of the caller stays refused:
       'text request_id': campaign({request_id: 'abc'}),
       'huge request_id': campaign({request_id: '9223372036854775808'}),
       // r25-active-campaigns (owner 2026-12-02, "every platform"): the case 'enabled' (ENABLE, refused here) moved to the test after this one:

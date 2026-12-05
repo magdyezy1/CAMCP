@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import {MirrorError} from './errors.js';
 import {attachedMissing, choiceRefusal, foundAutomatically, type AttachedCandidate} from './attached-candidates.js';
 import {stateReadOf} from './family-kit.js';
@@ -855,6 +856,55 @@ async function fillProductSet(
     product_set: {id: only.id},
   };
 }
+/**
+ * The request_id of a Smart+ campaign or ad group create that names none (r25-request-id-fill; owner 2026-12-01: never make users type what AMCP
+ * can make). TikTok's create pages make it required and use it to create the object once, so the contract refuses a create without it. Only these
+ * two routes: a classic create takes the key optionally, and a key there switches off TikTok's own same-name refusal (src/write-review.ts, the
+ * removed `dedupeBody`). The key comes from the review's ID (lead, 2026-12-05): TikTok de-duplicates by it with no stated window, so a key from the
+ * request would make a deliberate later create of the same body (a re-create after a delete) a false refusal. A review is executed once and never
+ * retried, so the key is stable where it matters; a re-prepare of an uncertain create is caught by the create-twice guard (src/write-duplicates.ts),
+ * whose identity drops request_id. A caller's own value, valid or not, is kept.
+ */
+function fillRequestId(
+  plan: CompiledRequest,
+  advertiser: string,
+  reviewId: string | undefined,
+): {value: string; message: string} | undefined {
+  const b = plan.body;
+  if (!obj(b) || b.request_id !== undefined || !reviewId) return undefined;
+  const digest = createHash('sha256')
+      .update('amcp-tiktok-single-write-request-id\n' + reviewId)
+      .digest(),
+    // 1 to 2^63 - 1, never 0: the range the contract accepts.
+    value = String((digest.readBigUInt64BE(0) % 9223372036854775807n) + 1n);
+  complete(plan, advertiser, {body: {...b, request_id: value}});
+  return {
+    value,
+    message:
+      'request_id ' +
+      value +
+      ', filled by AMCP: TikTok requires one on this create and uses it to create the object only once. It is derived from this review, so a later review of the same request has another key, except a replacement of an uncertain create, which keeps the key of the review it replaces. Send your own request_id to use one.',
+  };
+}
+/** An inspect's judgement of a keyless Smart+ create (the hook of `ResourceBindingHooks.inspectProbe`): the same request with a key present, and what a prepare does. */
+export function tiktokInspectProbe(plan: CompiledRequest): {plan: CompiledRequest; message: string} | undefined {
+  const b = plan.body,
+    route = routeOf(plan);
+  if (
+    plan.gateway !== gateway ||
+    (plan.origin && plan.origin !== origin) ||
+    plan.method !== 'POST' ||
+    (route !== smartAdgroupCreateRoute && route !== smartCampaignCreateRoute) ||
+    !obj(b) ||
+    b.request_id !== undefined
+  )
+    return undefined;
+  return {
+    plan: {...plan, body: {...b, request_id: '1'}},
+    message:
+      'request_id is left out: TikTok requires one on this create, and AMCP fills one when this is prepared and says so in the review. Send your own request_id to use one.',
+  };
+}
 async function fillApp(
   plan: CompiledRequest,
   stage: ResolveStage,
@@ -1095,8 +1145,18 @@ export async function resolveTiktokAttached(
   if (plan.method === 'GET' && plan.readOnly && route === musicAuthorizationRoute)
     return admitIdentity(plan, stage, advertiser);
   if (plan.method === 'POST' && route === eventSourceBindRoute) return chooseEventSource(plan, stage);
-  if (plan.method === 'POST' && (route === smartAdgroupCreateRoute || route === smartCampaignCreateRoute))
-    return fillApp(plan, stage, advertiser);
+  if (plan.method === 'POST' && (route === smartAdgroupCreateRoute || route === smartCampaignCreateRoute)) {
+    // The key goes in first: the shape check before every discovery read refuses a create without it.
+    const key = fillRequestId(plan, advertiser, stage.reviewId),
+      app = await fillApp(plan, stage, advertiser);
+    if (!key) return app;
+    return {
+      ...app,
+      advertiser_id: advertiser,
+      request_id: {value: key.value},
+      message: [key.message, app?.message].filter(m => typeof m === 'string').join(' '),
+    };
+  }
   if (plan.method === 'POST' && route === smartAdCreateRoute) return fillProductSet(plan, stage, advertiser);
   return undefined;
 }

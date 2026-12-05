@@ -2,6 +2,7 @@ import {bad, fingerprint, noSecrets, obj, pointer, validate} from './workspace-c
 import type {JsonObject} from './types.js';
 import {presentationStyle} from './report-packs.js';
 import {MirrorError} from './errors.js';
+import {violationSet} from './violation-set.js';
 
 /** Templates are deterministic substitution, never executable code or an authorization grant. */
 export function expandTemplate(value: any, variables: JsonObject): any {
@@ -90,42 +91,73 @@ function defaultsWithoutDeclarations(defaults: JsonObject, declarations: (recipe
 export function validatePlaybook(p: JsonObject, declarations?: (recipeId?: string) => string[]) {
   noSecrets(p);
   if (p.report_presentation !== undefined) presentationStyle(p.report_presentation);
+  // r25-violations-waves-3d: every broken rule at once; a rule that reads a field waits for that field's shape.
+  const set = violationSet('INVALID_PROFILE', [], true),
+    shaped: Record<string, boolean> = {};
   for (const key of ['utm', 'defaults', 'templates', 'variables', 'conversion_mappings'])
-    if (p[key] !== undefined && !obj(p[key])) bad(key + ' must be a named object.', 'INVALID_PROFILE');
-  if (p.naming !== undefined && typeof p.naming !== 'string' && !obj(p.naming))
-    bad('Use a naming template or named templates.', 'INVALID_PROFILE');
-  for (const [key, value] of Object.entries(p.utm ?? {}))
+    shaped[key] = set.rule(key, () => {
+      if (p[key] !== undefined && !obj(p[key])) bad(key + ' must be a named object.', 'INVALID_PROFILE');
+    });
+  set.rule('naming', () => {
+    if (p.naming !== undefined && typeof p.naming !== 'string' && !obj(p.naming))
+      bad('Use a naming template or named templates.', 'INVALID_PROFILE');
+  });
+  if (shaped.utm)
+    for (const [key, value] of Object.entries(p.utm ?? {}))
+      set.rule('utm.' + key, () => {
+        if (
+          !['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'utm_id'].includes(key) ||
+          typeof value !== 'string' ||
+          value.length > 2048
+        )
+          bad('Use supported UTM names and string templates up to 2,048 characters.', 'INVALID_PROFILE');
+      });
+  if (shaped.templates) {
+    // The count is a size limit: past it the checks stop.
     if (
-      !['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'utm_id'].includes(key) ||
-      typeof value !== 'string' ||
-      value.length > 2048
+      !set.rule('templates', () => {
+        if (Object.keys(p.templates ?? {}).length > 50)
+          bad('Keep at most 50 named campaign templates.', 'INVALID_PROFILE');
+      })
     )
-      bad('Use supported UTM names and string templates up to 2,048 characters.', 'INVALID_PROFILE');
-  if (Object.keys(p.templates ?? {}).length > 50) bad('Keep at most 50 named campaign templates.', 'INVALID_PROFILE');
-  for (const steps of Object.values(p.templates ?? {}))
-    if (!Array.isArray(steps) || !steps.length || steps.length > 50 || steps.some(s => !obj(s)))
-      bad('Each template needs 1–50 explicit campaign steps.', 'INVALID_PROFILE');
-  if (
-    p.defaults?.recipes !== undefined &&
-    (!obj(p.defaults.recipes) || Object.values(p.defaults.recipes).some(v => !obj(v)))
-  )
-    bad('Recipe defaults are objects keyed by recipe ID.', 'INVALID_PROFILE');
-  // Shared defaults apply to every recipe that takes the field (CMP-06).
-  if (p.defaults?.common !== undefined && !obj(p.defaults.common))
-    bad('Shared defaults (defaults.common) are a named object.', 'INVALID_PROFILE');
+      set.done();
+    for (const [name, steps] of Object.entries(p.templates ?? {}))
+      set.rule('templates.' + name, () => {
+        if (!Array.isArray(steps) || !steps.length || steps.length > 50 || steps.some(s => !obj(s)))
+          bad('Each template needs 1–50 explicit campaign steps.', 'INVALID_PROFILE');
+      });
+  }
+  const recipesOk =
+      !shaped.defaults ||
+      set.rule('defaults.recipes', () => {
+        if (
+          p.defaults?.recipes !== undefined &&
+          (!obj(p.defaults.recipes) || Object.values(p.defaults.recipes).some(v => !obj(v)))
+        )
+          bad('Recipe defaults are objects keyed by recipe ID.', 'INVALID_PROFILE');
+      }),
+    // Shared defaults apply to every recipe that takes the field (CMP-06).
+    commonOk =
+      !shaped.defaults ||
+      set.rule('defaults.common', () => {
+        if (p.defaults?.common !== undefined && !obj(p.defaults.common))
+          bad('Shared defaults (defaults.common) are a named object.', 'INVALID_PROFILE');
+      });
   // A declaration is the person's own statement in each brief, never a default (R2.5 field3 fix round, the lead's review S2-2): a playbook that
   // names one under its defaults is refused when it is saved, so an administrator learns it then. Only the names of the fields are reported.
-  if (declarations) {
-    const fields = playbookDeclarations(p, declarations);
-    if (fields.length)
-      bad(
-        'A client playbook cannot supply a declaration; each brief states it. The details name the fields.',
-        'INVALID_PROFILE',
-        {
-          fields,
-        },
-      );
-  }
+  if (declarations && shaped.defaults && recipesOk && commonOk)
+    set.rule('defaults', () => {
+      const fields = playbookDeclarations(p, declarations);
+      if (fields.length)
+        bad(
+          'A client playbook cannot supply a declaration; each brief states it. The details name the fields.',
+          'INVALID_PROFILE',
+          {
+            fields,
+          },
+        );
+    });
+  set.done();
 }
 /**
  * A saved playbook's preview, or a draft's. With `declarations` (src/recipe-context.ts recipeDeclarations), a playbook that names declarations under its

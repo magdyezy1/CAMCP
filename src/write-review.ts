@@ -79,6 +79,7 @@ import {
   assertCreateNotRepeated,
   createsObjects,
   earlierCreates,
+  identityOf,
   refuseRepeatedCreate,
   repeatedCreateWarning,
   requestIdentity,
@@ -289,6 +290,8 @@ export function locateRefusedRecord(
     }
   }
 }
+const asRecord = (v: unknown): JsonObject | undefined =>
+  v && typeof v === 'object' && !Array.isArray(v) ? (v as JsonObject) : undefined;
 /**
  * The caller's arguments with one more value, for the call that prepares the same request with a choice made (`ResolveStage.callWith`): a
  * parameter of the call, or, for `payload.<field>`, that field of the payload as the caller sent it (`payload`, or `body`), replaced whole, or,
@@ -802,7 +805,8 @@ export class WriteReviewService {
     plan: CompiledRequest,
     connectionId: unknown,
     callWith: (field: string, value: unknown) => JsonObject,
-    earlier?: JsonObject,
+    earlier: JsonObject | undefined,
+    reviewId: string,
   ): Promise<JsonObject | undefined> {
     // A provider with an administrator binding panel keeps its own `resolve` (TikTok's); one without has it under `automatic` (r25-auto-xrg).
     const hooks = providerHooks(plan.gateway),
@@ -818,6 +822,7 @@ export class WriteReviewService {
           // What the login's stored attachments hold for this request's account, as this actor sees it (r25-auto-tiktok).
           attached: this.attachedOf(actor, plan.gateway, plan.accountId, connectionId),
           ...(earlier ? {earlier} : {}),
+          reviewId,
           // What a list read of the hook's own, made just now through the reader above, names (r25-auto-xrg): the scope guard learns it as it does from a native read.
           observe: (read, data) =>
             new ScopeGuard(this.registry, this.store).observe(
@@ -1561,7 +1566,9 @@ export class WriteReviewService {
       }
       try {
         this.people(plan, input, true);
-        assertLocatedShape(plan);
+        // A key a prepare fills is judged here as present (TikTok's Smart+ request_id), so an inspect never asks for it; the request shown is the caller's.
+        const probe = providerHooks(plan.gateway)?.resourceBindings?.inspectProbe?.(plan);
+        assertLocatedShape(probe?.plan ?? plan);
         familyOf(plan)?.available?.(plan);
         this.secrets(plan);
         const reads = snapshotPlans(plan, this.registry),
@@ -1578,6 +1585,7 @@ export class WriteReviewService {
           contract_evidence: executionEvidence(plan, evidence),
           state_reads: reads.map(r => ({method: r.method, path: r.path})),
           live_permissions_verified: false,
+          ...(probe ? {found_at_prepare: probe.message} : {}),
           account_capability: accountCapability,
           provider_check_available: providerValidationRequest(plan) !== undefined,
           // T2 (R25 M1): a request with no provider check says why, and that this is not AMCP's own state check.
@@ -1634,12 +1642,14 @@ export class WriteReviewService {
     // so it never gets here, and an execute runs a review that already holds what was found. Before the identity below, so that a
     // typed value and a found one are the same request to the guard against creating twice. What the compile could not do without
     // (`early`, above) is what is said; no provider both completes a call's arguments and resolves its request, so there is nothing to join.
-    const resolved = await this.found(
+    const reviewId = randomUUID(),
+      resolved = await this.found(
         actor,
         plan,
         input.connection_id ?? nativeArgs.connection_id,
         callWith,
         early?.found,
+        reviewId,
       ),
       found = early?.found ?? resolved;
     // What the account's stored attachments settle in the request (a creative's Page or Instagram account) is part of the request as sent: it goes
@@ -1652,13 +1662,12 @@ export class WriteReviewService {
     const identity = requestIdentity(plan);
     // R2.5 M2 (L1-09, Q16): a provider that declares `dedupeBody` takes the deduplication key of its own now, from the review's ID,
     // which exists before anything is read. No provider declares it (the lead's review S1-1: TikTok's was removed, because a key
-    // per review switches off TikTok's own same-name refusal), so every body is still the caller's. A key would go into a body of its
+    // per review switches off TikTok's own same-name refusal), so every body is still the caller's, except a TikTok Smart+ create's request_id, which the provider's `resolve` fills from the review's ID above (r25-request-id-fill). A key would go into a body of its
     // own, so the caller's arguments (which prepare_input keeps, and a later prepare starts from) stay as sent; the shape and state
     // stages and the summary see the request that will be sent, and the fingerprint below covers it.
     // Only a review's own fill may set this (r25-restate-verbatim, review S4): a request that arrives carrying it is judged as any other.
     delete plan.readRestated;
-    const reviewId = randomUUID(),
-      deduped = reviewHooks(plan.gateway)?.dedupeBody?.(plan, reviewId);
+    const deduped = reviewHooks(plan.gateway)?.dedupeBody?.(plan, reviewId);
     if (deduped) plan.body = deduped;
     this.people(plan, input);
     assertLocatedShape(plan);
@@ -1694,6 +1703,23 @@ export class WriteReviewService {
     // is asked again with that identity, and it is the one stored. A provider that declares dedupeBody has a key in its body that differs
     // for every review: it keeps the identity it had.
     const settled = earlier && !deduped ? requestIdentity(plan) : identity;
+    // r25-request-id-fill (Opus review S1-1): a filled key must behave as if the caller had typed it. A replacement of an uncertain create
+    // that is the same request sends the key of the review it replaces (its stored, sent body), never a new one: the first send may still
+    // land, and TikTok de-duplicates by this key. A changed request is a new create and keeps its own key.
+    const filled = asRecord(found?.request_id),
+      body = asRecord(plan.body);
+    if (supersedes && found && filled && body && body.request_id === filled.value) {
+      const old = optional(this.store, actor.tenantId, 'write_review', supersedes),
+        kept = asRecord(asRecord(old?.plan)?.body)?.request_id;
+      if (old && identityOf(old) === settled && typeof kept === 'string') {
+        plan.body = {...body, request_id: kept};
+        found.request_id = {value: kept, kept: true};
+        if (typeof found.message === 'string')
+          found.message =
+            found.message.split(String(filled.value)).join(kept) +
+            ' This is a replacement of the same request, so the key is kept from the uncertain review it replaces, never a new one: if the first send still lands, TikTok makes the object once.';
+      }
+    }
     if (earlier && settled !== identity) {
       const again = earlierCreates(this.store, actor, plan, settled, [supersedes]);
       if (again.unresolved.length) refuseRepeatedCreate(again.unresolved);
