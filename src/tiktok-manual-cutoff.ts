@@ -191,7 +191,6 @@ export function tiktokManualCutoffCopy(campaign: JsonObject): void {
     field: 'campaign_id',
     campaign_id: String(campaign.campaign_id),
     ...objective,
-    use_action_copy: 'tiktok_smart_plus_campaign_copy_task_create',
   });
 }
 /** A clone of a classic campaign that TikTok stops creating is refused from the day, after the campaign row and before anything else is read. */

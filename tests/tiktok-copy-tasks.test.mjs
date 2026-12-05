@@ -1,4 +1,4 @@
-import test from 'node:test';
+import test, {after, before} from 'node:test';
 import assert from 'node:assert/strict';
 import {Store} from '../dist/src/store.js';
 import {Registry} from '../dist/src/catalog.js';
@@ -29,6 +29,7 @@ const kinds = {
     check: '/v1.3/smart_plus/campaign/copy/task/check/',
     get: '/v1.3/smart_plus/campaign/get/',
     type: 'UPGRADED_SMART_PLUS',
+    adId: 'smart_plus_ad_id',
     objective: 'WEB_CONVERSIONS',
     other: 'tiktok_campaign_copy_task_create',
   },
@@ -38,6 +39,7 @@ const kinds = {
     check: '/v1.3/campaign/copy/task/check/',
     get: '/v1.3/campaign/get/',
     type: 'MANUAL',
+    adId: 'ad_id',
     objective: 'TRAFFIC',
     other: 'tiktok_smart_plus_campaign_copy_task_create',
   },
@@ -49,7 +51,19 @@ const payload = (extra = {}) => ({
   campaign_name: 'AR launch',
   ...extra,
 });
-function fixture(kind, {type = kind.type, objective = kind.objective} = {}) {
+function fixture(kind, {type = kind.type, objective = kind.objective, group = {}} = {}) {
+  const groups = [
+    {
+      adgroup_id: '1900000000000001',
+      campaign_id: source,
+      adgroup_name: 'EN group',
+      budget_mode: 'BUDGET_MODE_DAY',
+      budget: 50,
+      conversion_bid_price: 5,
+      ...group,
+    },
+  ];
+  const ads = [{[kind.adId]: '2000000000000001', adgroup_id: '1900000000000001', ad_name: 'EN ad'}];
   const store = new Store(':memory:', key);
   store.putConnection(
     owner,
@@ -95,23 +109,44 @@ function fixture(kind, {type = kind.type, objective = kind.objective} = {}) {
     if (method === 'GET' && path === '/v1.3/advertiser/info/')
       return ok({list: [{advertiser_id: account, name: 'Synthetic', currency: 'SAR', timezone: 'Asia/Riyadh', status: 'STATUS_ENABLE'}]});
     if (method === 'GET' && path === kind.get) {
-      const ids = JSON.parse(url.searchParams.get('filtering')).campaign_ids;
+      // The reconciliation lists the advertiser's campaigns in a creation window; a read by ID asks for campaign_ids.
+      const ids = JSON.parse(url.searchParams.get('filtering')).campaign_ids ?? [...campaigns.keys()];
       const list = ids
         .filter(id => campaigns.has(id))
         .map(id => structuredClone(campaigns.get(id)))
         .filter(r => path !== '/v1.3/smart_plus/campaign/get/' || r.campaign_automation_type === 'UPGRADED_SMART_PLUS');
       return ok({list, page_info: {page: 1, page_size: 10, total_number: list.length, total_page: 1}});
     }
+    // The source's ad groups and ads (the review's tree), each by the filter the review sends.
+    if (method === 'GET' && path === kind.get.replace('campaign', 'adgroup')) {
+      const ids = JSON.parse(url.searchParams.get('filtering')).campaign_ids;
+      const list = ids.includes(source) ? structuredClone(groups) : [];
+      return ok({list, page_info: {page: 1, page_size: 100, total_number: list.length, total_page: 1}});
+    }
+    if (method === 'GET' && path === kind.get.replace('campaign', 'ad')) {
+      const ids = JSON.parse(url.searchParams.get('filtering')).adgroup_ids;
+      const list = ads.filter(a => ids.includes(a.adgroup_id)).map(a => structuredClone(a));
+      return ok({list, page_info: {page: 1, page_size: 100, total_number: list.length, total_page: 1}});
+    }
+    if (method === 'GET' && (path === '/v1.3/dmp/custom_audience/get/' || path === '/v1.3/identity/info/'))
+      return ok(
+        path === '/v1.3/identity/info/'
+          ? {identity_info: {identity_id: url.searchParams.get('identity_id'), identity_type: url.searchParams.get('identity_type')}}
+          : {list: JSON.parse(url.searchParams.get('custom_audience_ids')).map(id => ({audience_details: {audience_id: id}}))},
+      );
     if (method === 'POST' && path === kind.create) {
       const b = JSON.parse(init.body);
       writes.push(b);
-      campaigns.set(copied, {
-        ...campaigns.get(source),
-        campaign_id: copied,
-        campaign_name: b.campaign_name ?? 'COPIED_EN launch',
-        operation_status: b.operation_status ?? 'DISABLE',
-      });
-      if (mode === 'lost') throw new Error('Synthetic accepted response lost');
+      // 'late': TikTok accepted the copy but has not built the campaign yet when its answer is lost.
+      if (mode !== 'late')
+        campaigns.set(copied, {
+          ...campaigns.get(source),
+          campaign_id: copied,
+          campaign_name: b.campaign_name ?? 'COPIED_EN launch',
+          operation_status: b.operation_status ?? 'DISABLE',
+          create_time: new Date().toISOString().slice(0, 19).replace('T', ' '),
+        });
+      if (mode === 'lost' || mode === 'late') throw new Error('Synthetic accepted response lost');
       if (mode === 'errors')
         return ok({task_id: '', adgroup_error_list: [{adgroup_id: '1900000000000001', error_message: 'start time is earlier than now'}]});
       if (mode === 'allowlist') return Response.json({code: 40118, message: 'not allowlisted', request_id: 'r' + ++n, data: {}});
@@ -120,6 +155,7 @@ function fixture(kind, {type = kind.type, objective = kind.objective} = {}) {
     if (method === 'GET' && path === kind.check) {
       assert.equal(url.searchParams.get('task_id'), 'task-1');
       if (mode === 'running' && ++checks === 1) return ok({task_status: 'RUNNING'});
+      if (mode === 'failure') return ok({task_status: 'FAILURE', task_result: {campaign_error_infos: ['system error']}});
       const fail = mode === 'partial';
       return ok({
         task_status: 'SUCCESS',
@@ -166,8 +202,18 @@ function fixture(kind, {type = kind.type, objective = kind.objective} = {}) {
     execute: (id, extra = {}) =>
       call('amcp_write', {action: 'execute', review_id: id, idempotency_key: id, confirmed: true, ...extra}),
     verify: id => call('amcp_campaign', {action: 'verify', review_id: id}),
+    reconcile: id => call('amcp_write', {action: 'reconcile', review_id: id}),
   };
 }
+// The reconciliation reads at once in these tests (as tests/tiktok-smart-plus-reconcile.test.mjs does).
+before(() => {
+  process.env.AMCP_WRITE_RECONCILE_DELAY_MS = '0';
+  process.env.AMCP_WRITE_RECONCILE_ROUND_MS = '0';
+});
+after(() => {
+  delete process.env.AMCP_WRITE_RECONCILE_DELAY_MS;
+  delete process.env.AMCP_WRITE_RECONCILE_ROUND_MS;
+});
 const policyOf = (f, extra) =>
   saveSpendPolicy(f.store, owner, {scope: 'workspace', confirmed: true, policy: {ask_mode: 'spending', ...extra}});
 
@@ -180,7 +226,7 @@ for (const [label, kind] of Object.entries(kinds)) {
       assert.equal(p.success, true, JSON.stringify(p.error ?? p.data).slice(0, 400));
       assert.deepEqual(
         p.data.state_reads.map(r => r.path),
-        ['/v1.3/advertiser/info/', kind.get],
+        ['/v1.3/advertiser/info/', kind.get, kind.get.replace('campaign', 'adgroup')],
       );
       assert.equal(p.data.creative_impact.may_affect_serving, false);
       assert.equal(p.data.creative_impact.copy.operation_status, 'DISABLE');
@@ -238,6 +284,8 @@ for (const [label, kind] of Object.entries(kinds)) {
         'no request_id': drop('request_id'),
         'text request_id': payload({request_id: 'abc'}),
         'no campaign': drop('campaign_id'),
+        // The lead's review S2-3: the status is always named, never left to TikTok's default.
+        'no operation_status': drop('operation_status'),
         'bad status': payload({operation_status: 'PAUSED'}),
         'extra key': payload({is_search_campaign: true}),
         'three decimals': payload({budget: 10.005}),
@@ -373,7 +421,145 @@ for (const [label, kind] of Object.entries(kinds)) {
       f.store.close();
     }
   });
+
+  // The lead's review S1-1: a lost copy is never judged absent, and a campaign of its name never confirms it. Nothing offers a replacement.
+  for (const lostMode of ['late', 'lost'])
+    test(label + ': a lost copy (' + lostMode + ') stays uncertain after a lookup, with no replacement and no second send', async () => {
+      const f = fixture(kind);
+      try {
+        f.mode(lostMode);
+        const p = await f.prepare(payload());
+        await f.execute(p.data.review_id);
+        f.mode('');
+        const r = await f.reconcile(p.data.review_id);
+        assert.equal(r.data.classification, 'indeterminate', JSON.stringify(r.data).slice(0, 600));
+        assert.equal(r.data.next_call?.arguments?.supersedes_review_id, undefined);
+        const again = await f.execute(p.data.review_id);
+        assert.notEqual(again.success, true);
+        assert.equal(f.writes.length, 1);
+      } finally {
+        f.store.close();
+      }
+    });
+
+  test(label + ': a task that FAILED, or answers a state the pages do not name, is failed or pending and never copied again', async () => {
+    const f = fixture(kind);
+    try {
+      f.mode('failure');
+      const p = await f.prepare(payload());
+      assert.equal((await f.execute(p.data.review_id)).success, true);
+      assert.equal((await f.verify(p.data.review_id)).data.status, 'failed');
+      assert.equal(f.writes.length, 1);
+    } finally {
+      f.store.close();
+    }
+  });
+
+  test(label + ': ad groups and ads the request names must be the source campaign’s own, and its audiences are read for the advertiser', async () => {
+    const f = fixture(kind);
+    try {
+      const ad = {[kind.adId]: '2000000000000001'};
+      const named = (g, extra = {}) =>
+        payload({deep_copy_mode: 'CUSTOM', adgroup_list: [{adgroup_id: '1900000000000001', ad_list: [ad], ...g}], ...extra});
+      const other = await f.prepare(named({adgroup_id: '1900000000000009'}));
+      assert.equal(other.error?.code, 'STATE_TARGET_MISMATCH', JSON.stringify(other.error ?? other.data).slice(0, 300));
+      const foreign = await f.prepare(named({ad_list: [{[kind.adId]: '2000000000000009'}]}));
+      assert.equal(foreign.error?.code, 'STATE_TARGET_MISMATCH', JSON.stringify(foreign.error ?? foreign.data).slice(0, 300));
+      assert.equal(f.writes.length, 0);
+      const audience = kind.type === 'MANUAL' ? {audience_ids: ['3000000000000001']} : {targeting_spec: {audience_ids: ['3000000000000001']}};
+      const ok = await f.prepare(named(audience));
+      assert.equal(ok.success, true, JSON.stringify(ok.error ?? ok.data).slice(0, 300));
+      assert.ok(ok.data.state_reads.some(r => r.path === '/v1.3/dmp/custom_audience/get/'));
+    } finally {
+      f.store.close();
+    }
+  });
+
+  test(label + ': an ad group ENABLE override under a DISABLE copy asks for no spend flag and no activation', async () => {
+    const f = fixture(kind);
+    try {
+      policyOf(f, {allow_activation: false});
+      const p = await f.prepare(
+        payload({deep_copy_mode: 'CUSTOM', adgroup_list: [{adgroup_id: '1900000000000001', operation_status: 'ENABLE', ad_list: []}]}),
+      );
+      assert.equal(p.success, true, JSON.stringify(p.error ?? p.data).slice(0, 400));
+      assert.equal(p.data.execute_requirements.spend_change_confirmed, false);
+      assert.equal((await f.execute(p.data.review_id)).success, true);
+    } finally {
+      f.store.close();
+    }
+  });
+
+  // The lead's review S1-2 and S2-1: the budgets and bids the copied ad groups keep from the source are read and judged by the owner's caps.
+  test(label + ': the source ad groups’ own budgets and bids are measured against the owner’s caps (block and confirm)', async () => {
+    const budget = fixture(kind, {group: {budget: 80}});
+    try {
+      policyOf(budget, {allow_activation: true, enforcement: 'block', max_budget_native: 60});
+      const r = await budget.prepare(payload({budget: 10, operation_status: 'ENABLE'}));
+      assert.equal(r.error?.code, 'POLICY_BUDGET_LIMIT', JSON.stringify(r.error ?? r.data).slice(0, 400));
+      assert.equal(budget.writes.length, 0);
+    } finally {
+      budget.store.close();
+    }
+    const fits = fixture(kind);
+    try {
+      policyOf(fits, {allow_activation: true, enforcement: 'block', max_budget_native: 60});
+      const r = await fits.prepare(payload({budget: 10, operation_status: 'ENABLE'}));
+      assert.equal(r.success, true, JSON.stringify(r.error ?? r.data).slice(0, 400));
+      assert.equal(r.data.creative_impact.copied_ad_groups[0].budget, 50);
+    } finally {
+      fits.store.close();
+    }
+    const bid = fixture(kind);
+    try {
+      policyOf(bid, {allow_activation: true, enforcement: 'block', max_bid_native: 1});
+      const r = await bid.prepare(payload({operation_status: 'ENABLE'}));
+      assert.equal(r.error?.code, 'POLICY_AMOUNT_UNSUPPORTED', JSON.stringify(r.error ?? r.data).slice(0, 400));
+      assert.match(JSON.stringify(r.error), /conversion_bid_price/);
+      assert.equal(bid.writes.length, 0);
+    } finally {
+      bid.store.close();
+    }
+    const confirm = fixture(kind);
+    try {
+      policyOf(confirm, {allow_activation: true, enforcement: 'confirm', max_bid_native: 1});
+      const p = await confirm.prepare(payload({operation_status: 'ENABLE'}));
+      assert.equal(p.success, true, JSON.stringify(p.error ?? p.data).slice(0, 400));
+      const refused = await confirm.execute(p.data.review_id, {spend_change_confirmed: true});
+      assert.notEqual(refused.success, true, JSON.stringify(refused).slice(0, 300));
+      assert.equal(confirm.writes.length, 0);
+      const sent = await confirm.execute(p.data.review_id, {spend_change_confirmed: true, cap_override_confirmed: true});
+      assert.equal(sent.success, true, JSON.stringify(sent).slice(0, 400));
+    } finally {
+      confirm.store.close();
+    }
+    // A budget the review cannot read as a number is unmeasured, never passed (block refuses it).
+    const unread = fixture(kind, {group: {budget: 'many'}});
+    try {
+      policyOf(unread, {allow_activation: true, enforcement: 'block', max_budget_native: 500});
+      const r = await unread.prepare(payload({operation_status: 'ENABLE'}));
+      assert.equal(r.error?.code, 'POLICY_AMOUNT_UNSUPPORTED', JSON.stringify(r.error ?? r.data).slice(0, 400));
+    } finally {
+      unread.store.close();
+    }
+  });
 }
+
+test('the manual cut-off is asked again at execute', async t => {
+  restoreClockAfter(t);
+  pinBeforeTiktokCutoff();
+  const f = fixture(kinds.manual, {objective: 'WEB_CONVERSIONS'});
+  try {
+    const p = await f.prepare(payload());
+    assert.equal(p.success, true, JSON.stringify(p.error ?? p.data).slice(0, 300));
+    setDeprecationClock(() => Date.parse('2027-01-01T00:00:00Z'));
+    const r = await f.execute(p.data.review_id);
+    assert.equal(r.error?.code, 'PROVIDER_DEPRECATED', JSON.stringify(r.error ?? r.data).slice(0, 300));
+    assert.equal(f.writes.length, 0);
+  } finally {
+    f.store.close();
+  }
+});
 
 test('a source of the other kind is refused with the route that copies it, before anything is sent', async () => {
   const smart = fixture(kinds.smart, {type: 'MANUAL'});

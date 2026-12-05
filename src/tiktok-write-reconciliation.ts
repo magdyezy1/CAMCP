@@ -183,7 +183,25 @@ export function tiktokCreated(
   // r25-m4b-smartcopy: a lost campaign copy task made one campaign, found on the list of its kind by its name (the caller's, or COPIED_ and the
   // source's), as the create of that kind is: the two share a lookup key, so an unresolved copy and a create of one name hold each other back.
   const copied = tiktokCopyCreatedAs(plan, context.state);
-  if (copied) return tiktokCreated({...plan, path: copied.path, body: copied.body}, read_, context);
+  if (copied) {
+    const inner = tiktokCreated({...plan, path: copied.path, body: copied.body}, read_, context);
+    if (!inner) return inner;
+    // The lead's review S1-1 (never a second copy): the copy is built after TikTok answers (about five minutes for a Smart+ one), so a campaign
+    // list that lacks the name proves nothing, and a campaign of that name is shown but never taken for this copy (a same-named campaign, an
+    // earlier copy's, would be): the lookup finds nothing and proves nothing. Only the task's own read settles a copy, and its ID is what was lost.
+    return {
+      ...inner,
+      match(responses, submittedAt, checkedAt) {
+        const m = inner.match(responses, submittedAt, checkedAt);
+        return {
+          ...m,
+          found: [],
+          undated: [...(m.undated ?? []), ...m.found.map(f => ({id: f.id, name: f.name}))],
+          complete: false,
+        };
+      },
+    };
+  }
   const spec = plan.method === 'POST' && Object.hasOwn(kinds, plan.path) ? kinds[plan.path] : undefined,
     body = object(plan.body);
   if (!spec || !plan.accountId) return undefined;

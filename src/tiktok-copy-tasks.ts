@@ -9,6 +9,8 @@ import {tiktokAdvertiserRead} from './tiktok-advertiser-state.js';
 import {violationSet} from './violation-set.js';
 import {tiktokManualCutoffCopy} from './tiktok-manual-cutoff.js';
 import {tiktokRejectionIsNonApplied} from './tiktok-write-rejection.js';
+import {tiktokAudienceGetPath} from './tiktok-paths.js';
+import type {TransportResult} from './transport.js';
 
 /**
  * TikTok's asynchronous campaign copy tasks, manual and Upgraded Smart+ (R2.5 M4b, package r25-m4b-smartcopy; matrix R9 and L1-12).
@@ -54,6 +56,11 @@ export interface CopyRoute {
   checkAction: string;
   get: string;
   getAction: string;
+  /** The lists that read the source's ad groups and ads (the review's tree). */
+  adgroupGet: string;
+  adgroupAction: string;
+  adGet: string;
+  adAction: string;
   /** The create route whose reconciliation lookup this copy shares (the new campaign is found on the campaign list by name). */
   createdAs: string;
   /** The route that copies the other kind of campaign. */
@@ -131,6 +138,10 @@ const routes: Record<'manual' | 'smart', CopyRoute> = {
     checkAction: 'tiktok_campaign_copy_task_check',
     get: '/v1.3/campaign/get/',
     getAction: 'tiktok_campaign_get',
+    adgroupGet: '/v1.3/adgroup/get/',
+    adgroupAction: 'tiktok_adgroup_get',
+    adGet: '/v1.3/ad/get/',
+    adAction: 'tiktok_ad_get',
     createdAs: '/v1.3/campaign/create/',
     other: 'tiktok_smart_plus_campaign_copy_task_create',
     top: {
@@ -186,6 +197,10 @@ const routes: Record<'manual' | 'smart', CopyRoute> = {
     checkAction: 'tiktok_smart_plus_campaign_copy_task_check',
     get: '/v1.3/smart_plus/campaign/get/',
     getAction: 'tiktok_smart_plus_campaign_get',
+    adgroupGet: '/v1.3/smart_plus/adgroup/get/',
+    adgroupAction: 'tiktok_smart_plus_adgroup_get',
+    adGet: '/v1.3/smart_plus/ad/get/',
+    adAction: 'tiktok_smart_plus_ad_get',
     createdAs: '/v1.3/smart_plus/campaign/create/',
     other: 'tiktok_campaign_copy_task_create',
     top: {...shared, dayparting: T.dayparting},
@@ -278,6 +293,11 @@ export function assertTiktokCopyTask(plan: CompiledRequest, b: JsonObject, route
         'request_id',
         'request_id is required: a string holding a positive 64-bit integer, which TikTok uses to create the copy task only once.',
       );
+  });
+  // The body always carries the status that was reviewed (the lead's review S2-3): TikTok's DISABLE default is not relied on.
+  set.rule('operation_status', () => {
+    if (b.operation_status === undefined)
+      invalid('operation_status', 'Name operation_status: DISABLE for a paused copy, or ENABLE to start serving with spend_change_confirmed.');
   });
   set.rule('virtual_objective_type', () => {
     if (!route.smart && (b.virtual_objective_type === undefined) !== (b.sales_destination === undefined))
@@ -403,12 +423,38 @@ export function tiktokCopyPrerequisites(plan: CompiledRequest, state: unknown[],
       ...row,
       ...(typeof b.virtual_objective_type === 'string' ? {virtual_objective_type: b.virtual_objective_type} : {}),
     });
+  // The ad groups and ads a CUSTOM copy names must be the source campaign's own (the lead's review S2-2), at prepare and again at execute.
+  const tree = treeOf(state);
+  if (!tree) throw new MirrorError('INCOMPLETE_STATE', 'The source campaign’s ad groups were not read.', {}, 502);
+  if (!tree.adgroups.length)
+    throw new MirrorError('STATE_TARGET_MISMATCH', 'Campaign ' + b.campaign_id + ' has no undeleted ad group to copy.', {
+      campaign_id: b.campaign_id,
+      field: 'campaign_id',
+    });
+  if (b.deep_copy_mode !== 'CUSTOM' || !Array.isArray(b.adgroup_list)) return;
+  b.adgroup_list.filter(obj).forEach((g, i) => {
+    if (!tree.adgroups.some(r => String(r.adgroup_id) === String(g.adgroup_id)))
+      throw new MirrorError(
+        'STATE_TARGET_MISMATCH',
+        'Ad group ' + g.adgroup_id + ' is not an undeleted ad group of campaign ' + b.campaign_id + '.',
+        {adgroup_id: g.adgroup_id, campaign_id: b.campaign_id, field: 'adgroup_list/' + i + '/adgroup_id'},
+      );
+    (Array.isArray(g.ad_list) ? g.ad_list.filter(obj) : []).forEach((a, j) => {
+      if (!tree.ads.some(r => String(r.ad_id) === String(a[route.adId]) && String(r.adgroup_id) === String(g.adgroup_id)))
+        throw new MirrorError(
+          'STATE_TARGET_MISMATCH',
+          'Ad ' + a[route.adId] + ' is not an undeleted ad of ad group ' + g.adgroup_id + '.',
+          {ad_id: a[route.adId], adgroup_id: g.adgroup_id, field: 'adgroup_list/' + i + '/ad_list/' + j + '/' + route.adId},
+        );
+    });
+  });
 }
 
 export function tiktokCopyImpact(plan: CompiledRequest, state: unknown[], route: CopyRoute): JsonObject {
   const b = body(plan),
     row = sourceRow(plan, state),
     advertiser = rowsOf(state).find(r => r.advertiser_id !== undefined && r.campaign_id === undefined),
+    tree = treeOf(state),
     custom = b.deep_copy_mode === 'CUSTOM',
     on = enabled(plan);
   return {
@@ -445,8 +491,14 @@ export function tiktokCopyImpact(plan: CompiledRequest, state: unknown[], route:
       ad_groups: custom && Array.isArray(b.adgroup_list) ? b.adgroup_list.length : 'all',
     },
     time_zone: 'Schedules are UTC (YYYY-MM-DD HH:MM:SS).',
-    unread_budgets:
-      'Ad group budgets that this request does not name are the source ad groups’ own; the review reads the source campaign only.',
+    // What the copy duplicates of the source's ad groups (budgets and bids they keep unless the request names another budget), as the review read it.
+    copied_ad_groups: (tree ? copiedGroups(b, tree) : []).map(({row: g, budget}) => ({
+      adgroup_id: g.adgroup_id,
+      budget: budget ?? null,
+      budget_mode: g.budget_mode ?? null,
+      bid_price: g.bid_price ?? null,
+      conversion_bid_price: g.conversion_bid_price ?? null,
+    })),
     allowlist: tiktokCopyAllowlistNotice,
     ...(route.smart
       ? {}
@@ -460,26 +512,62 @@ export function tiktokCopyImpact(plan: CompiledRequest, state: unknown[], route:
   };
 }
 
-/** The budgets the request names and the source campaign's own, for the owner's caps; budgets it leaves to the copy are unmeasured. */
-export function tiktokCopyPolicyAmounts(plan: CompiledRequest, before: unknown, route: CopyRoute) {
+interface Tree {
+  adgroups: JsonObject[];
+  ads: JsonObject[];
+}
+/** The source's ad groups and ads, as the review's own read kept them (the family reader below); undefined when the state has none. */
+const treeOf = (state: unknown[]): Tree | undefined => {
+  const t = state
+    .map(s => (obj(s) ? (obj(s.tree) ? s.tree : obj(s.data) && obj(s.data.tree) ? s.data.tree : undefined) : undefined))
+    .find(Boolean);
+  return t && Array.isArray(t.adgroups) && Array.isArray(t.ads) ? (t as unknown as Tree) : undefined;
+};
+const bidFields = ['bid_price', 'conversion_bid_price'];
+/** The ad groups the copy makes: every one of the source's, or the listed ones with the budget the request gives them. */
+function copiedGroups(b: JsonObject, tree: Tree): {row: JsonObject; budget: unknown}[] {
+  const listed = b.deep_copy_mode === 'CUSTOM' && Array.isArray(b.adgroup_list) ? b.adgroup_list.filter(obj) : undefined;
+  return tree.adgroups.flatMap(row => {
+    const over = listed?.find(g => String(g.adgroup_id) === String(row.adgroup_id));
+    return listed && !over ? [] : [{row, budget: over?.budget ?? row.budget}];
+  });
+}
+const isLifetime = (row: JsonObject | undefined) => row?.budget_mode === 'BUDGET_MODE_TOTAL';
+
+/**
+ * Every budget and bid the copy will have, for the owner's caps, as a create of the same objects is judged (the lead's review S1-2, S2-1):
+ * the campaign's budget (the request's, or the source's), and for each copied ad group the request's override or the source's budget. The
+ * copied ad groups keep the source's bids, which the policy engine cannot take from a family as bids, so a bid above `max_bid_native` is a
+ * finding that names the ad group (POLICY_AMOUNT_UNSUPPORTED, which the cap's enforcement mode handles like every cap finding). A state
+ * with no tree is a copy whose ad groups were not read: that is unmeasured too, never passed.
+ */
+export function tiktokCopyPolicyAmounts(plan: CompiledRequest, before: unknown, policy: JsonObject = {}) {
   const b = body(plan),
-    row = sourceRow(plan, Array.isArray(before) ? before : []),
-    amounts: {path: string; key: string; amount: number; decimal?: string}[] = [],
-    amount = (path: string, key: string, v: unknown) => {
-      if (typeof v === 'number' && Number.isFinite(v) && v > 0) amounts.push({path, key, amount: v, decimal: String(v)});
+    state = Array.isArray(before) ? before : [],
+    row = sourceRow(plan, state),
+    tree = treeOf(state),
+    amounts: {path: string; key: string; amount: number; decimal?: string; lifetime?: boolean}[] = [],
+    unsupported: {field: string; reason: 'unmapped'}[] = [],
+    amount = (path: string, key: string, v: unknown, lifetime: boolean) => {
+      if (typeof v === 'number' && Number.isFinite(v) && v > 0)
+        amounts.push({path, key, amount: v, decimal: String(v), ...(lifetime ? {lifetime} : {})});
+      else if (v !== undefined && v !== null && v !== 0 && v !== '0') unsupported.push({field: path, reason: 'unmapped'});
     };
-  amount('/budget', 'campaign:copy', b.budget ?? row?.budget);
-  const groups = b.deep_copy_mode === 'CUSTOM' && Array.isArray(b.adgroup_list) ? b.adgroup_list.filter(obj) : [];
-  groups.forEach((g, i) => amount('/adgroup_list/' + i + '/budget', 'adgroup:' + g.adgroup_id, g.budget));
-  // Where the budgets live on the ad groups, the ones the request does not name are the source's, which this review does not read.
-  const own = route.smart ? row?.budget_optimize_on === false : row?.budget_mode === 'BUDGET_MODE_INFINITE',
-    unread = b.deep_copy_mode !== 'CUSTOM' || groups.some(g => g.budget === undefined);
-  return {
-    creating: true,
-    amounts,
-    old: [],
-    ...(own && unread ? {unsupported: [{field: 'adgroup_list', reason: 'unmapped' as const}]} : {}),
-  };
+  amount('/budget', 'campaign:copy', b.budget ?? row?.budget, isLifetime(row));
+  if (!tree) unsupported.push({field: 'adgroup_list', reason: 'unmapped'});
+  else
+    for (const {row: g, budget} of copiedGroups(b, tree)) {
+      const id = String(g.adgroup_id);
+      amount('/adgroup/' + id + '/budget', 'adgroup:' + id, budget, isLifetime(g));
+      if (policy.max_bid_native !== undefined)
+        for (const field of bidFields) {
+          const bid = g[field];
+          if (bid === undefined || bid === null || bid === 0 || bid === '0') continue;
+          if (!(Number(bid) <= Number(policy.max_bid_native)))
+            unsupported.push({field: '/adgroup/' + id + '/' + field, reason: 'unmapped'});
+        }
+    }
+  return {creating: true, amounts, old: [], ...(unsupported.length ? {unsupported} : {})};
 }
 
 export function tiktokCopyOutcome(d: JsonObject): boolean {
@@ -561,13 +649,14 @@ export async function verifyTiktokCopy(plan: CompiledRequest, v: Verification, r
       ),
     );
     const state = answer.task_status;
-    if (state === 'RUNNING')
+    // Only FAILURE is a failed task (the pages' states: RUNNING, SUCCESS, FAILURE): any other answer is a task not settled, never a reason to copy again (review S3-3).
+    if (state !== 'SUCCESS' && state !== 'FAILURE')
       return {
         status: 'pending',
-        checks: [{task_id: task, status: 'pending', provider_status: state, meaning: 'TikTok is still building the copy; verify again later. Never send the copy again.'}],
+        checks: [{task_id: task, status: 'pending', provider_status: typeof state === 'string' ? state : null, meaning: 'TikTok is still building the copy; verify again later. Never send the copy again.'}],
       };
-    if (state !== 'SUCCESS')
-      return fail({task_id: task, provider_status: typeof state === 'string' ? state : null, problems: problems(obj(answer.task_result) ? answer.task_result.campaign_error_infos : [])});
+    if (state === 'FAILURE')
+      return fail({task_id: task, provider_status: state, problems: problems(obj(answer.task_result) ? answer.task_result.campaign_error_infos : [])});
     const bad = tiktokCopyTaskProblems(answer, b),
       result = obj(answer.task_result) ? answer.task_result : {};
     campaign = typeof result.campaign_id === 'string' && numId(result.campaign_id) ? result.campaign_id : undefined;
@@ -605,6 +694,106 @@ export async function verifyTiktokCopy(plan: CompiledRequest, v: Verification, r
   };
 }
 
+type Read = CompiledRequest & {tiktokCopyTree?: true};
+/**
+ * The audiences and identities a CUSTOM copy's overrides name (review S2-2): each is read for the advertiser at prepare and again at execute, and
+ * TikTok's own read refuses one that is not the advertiser's. An AUTH_CODE identity is a creator's code, never read.
+ */
+function overrideRefs(b: JsonObject, route: CopyRoute) {
+  const audiences = new Set<string>(),
+    identities = new Map<string, JsonObject>();
+  const identity = (o: unknown) => {
+    if (!obj(o) || !numId(o.identity_id) || !['CUSTOMIZED_USER', 'TT_USER', 'BC_AUTH_TT'].includes(o.identity_type as string))
+      return;
+    if (o.identity_type === 'BC_AUTH_TT' && !numId(o.identity_authorized_bc_id)) return;
+    identities.set(o.identity_type + '/' + o.identity_id, {
+      identity_id: o.identity_id,
+      identity_type: o.identity_type,
+      ...(o.identity_type === 'BC_AUTH_TT' ? {identity_authorized_bc_id: o.identity_authorized_bc_id} : {}),
+    });
+  };
+  if (b.deep_copy_mode === 'CUSTOM' && Array.isArray(b.adgroup_list))
+    for (const g of b.adgroup_list.filter(obj)) {
+      const spec = route.smart ? (obj(g.targeting_spec) ? g.targeting_spec : {}) : g;
+      for (const k of ['audience_ids', 'excluded_audience_ids'])
+        for (const a of Array.isArray(spec[k]) ? spec[k] : []) if (numId(a)) audiences.add(a);
+      for (const ad of Array.isArray(g.ad_list) ? g.ad_list.filter(obj) : []) {
+        identity(ad);
+        for (const c of Array.isArray(ad.creative_list) ? ad.creative_list.filter(obj) : []) identity(c.creative_info);
+      }
+    }
+  return {audiences: [...audiences].sort(), identities: [...identities.values()]};
+}
+const unreadTree = (message: string): never => {
+  throw new MirrorError('INCOMPLETE_STATE', message, {}, 502);
+};
+/** One TikTok list, every page (at most 10), as rows; anything else than a whole list is an unread state. */
+async function listAll(
+  read: Read,
+  next: (p: CompiledRequest) => Promise<TransportResult>,
+  path: string,
+  action: string,
+  filtering: JsonObject,
+): Promise<JsonObject[]> {
+  const rows: JsonObject[] = [];
+  for (let page = 1, total = 1; page <= total; page++) {
+    if (page > 10) unreadTree('The source campaign has more ad groups or ads than one review reads.');
+    const r = await next({
+      ...read,
+      tiktokCopyTree: undefined,
+      path,
+      action,
+      query: {advertiser_id: read.query.advertiser_id, filtering, page_size: 100, page},
+    } as CompiledRequest);
+    const d = r.status === 200 && obj(r.data) && r.data.code === 0 && obj(r.data.data) ? r.data.data : undefined;
+    if (!d || !Array.isArray(d.list)) unreadTree('TikTok did not list the source campaign’s ad groups or ads.');
+    const n = Number(obj(d!.page_info) ? ((d!.page_info as JsonObject).total_page ?? 1) : 1);
+    if (!Number.isInteger(n) || n < 0) unreadTree('TikTok returned an invalid page count.');
+    if (page === 1) total = Math.max(n, 1);
+    rows.push(...(d!.list as unknown[]).filter(obj));
+  }
+  return rows;
+}
+const pick = (row: JsonObject, keys: string[]): JsonObject =>
+  Object.fromEntries(keys.filter(k => row[k] !== undefined).map(k => [k, row[k]]));
+const byId = (key: string) => (a: JsonObject, b: JsonObject) => (String(a[key]) < String(b[key]) ? -1 : String(a[key]) > String(b[key]) ? 1 : 0);
+/**
+ * The source's ad groups (by campaign) and their ads (by ad group), projected to what the review judges: IDs, budgets and bids. Kept in a
+ * family reader because the generic Smart+ ad group projection drops budgets and the generic check wants ad group IDs.
+ */
+async function readTree(
+  read: Read,
+  next: (p: CompiledRequest) => Promise<TransportResult>,
+  route: CopyRoute,
+): Promise<TransportResult> {
+  const campaign = String(((read.query.filtering as JsonObject | undefined)?.campaign_ids as unknown[] | undefined)?.[0] ?? ''),
+    groups = (await listAll(read, next, route.adgroupGet, route.adgroupAction, {campaign_ids: [campaign]})).sort(
+      byId('adgroup_id'),
+    );
+  // TikTok filters by the campaign; a row that names another is not this campaign's tree.
+  if (groups.some(g => g.campaign_id !== undefined && String(g.campaign_id) !== campaign))
+    unreadTree('TikTok listed an ad group of another campaign.');
+  const ids = groups.map(g => String(g.adgroup_id)),
+    ads: JsonObject[] = [];
+  for (let at = 0; at < ids.length; at += 100)
+    ads.push(...(await listAll(read, next, route.adGet, route.adAction, {adgroup_ids: ids.slice(at, at + 100)})));
+  return {
+    status: 200,
+    headers: {},
+    data: {
+      tree: {
+        campaign_id: campaign,
+        adgroups: groups.map(g => ({
+          ...pick(g, ['adgroup_name', 'budget_mode', 'budget', 'bid_type', 'bid_price', 'conversion_bid_price']),
+          adgroup_id: String(g.adgroup_id),
+        })),
+        ads: ads
+          .map(a => ({ad_id: String(a[route.adId]), adgroup_id: String(a.adgroup_id), ...pick(a, ['ad_name'])}))
+          .sort(byId('ad_id')),
+      },
+    },
+  };
+}
 function copyFamily(route: CopyRoute): ReviewedFamily {
   return defineFamily({
     name: route.family,
@@ -623,7 +812,39 @@ function copyFamily(route: CopyRoute): ReviewedFamily {
           page_size: 10,
         });
       source.action = route.getAction;
-      return [tiktokAdvertiserRead(stateRead, normalizeAccount(plan.gateway, plan.accountId!)), source];
+      // The source's ad groups and ads, read by the family's own reader (the lead's review S1-2, S2-1, S2-2): marked, so that no generic
+      // projection drops the budgets and bids the owner's caps judge.
+      const tree: Read = {
+        ...stateRead(route.adgroupGet, {
+          advertiser_id: plan.accountId,
+          filtering: {campaign_ids: typeof b.campaign_id === 'string' ? [b.campaign_id] : []},
+          page_size: 100,
+        }),
+        tiktokCopyTree: true,
+      };
+      tree.action = route.adgroupAction;
+      const id = normalizeAccount(plan.gateway, plan.accountId!),
+        {audiences, identities} = overrideRefs(b, route),
+        audienceReads = Array.from({length: Math.ceil(audiences.length / 100)}, (_, n) => {
+          const r = stateRead(tiktokAudienceGetPath, {
+            advertiser_id: id,
+            custom_audience_ids: audiences.slice(n * 100, n * 100 + 100),
+          });
+          r.action = 'tiktok_dmp_custom_audience_get';
+          return r;
+        }),
+        identityReads = identities.map(q => {
+          const r = stateRead('/v1.3/identity/info/', {advertiser_id: id, ...q});
+          r.action = 'tiktok_identity_info_get';
+          return r;
+        });
+      return [tiktokAdvertiserRead(stateRead, id), source, tree, ...audienceReads, ...identityReads];
+    },
+    isRead: p => p.gateway === gateway && !!(p as Read).tiktokCopyTree,
+    reader: (read, next) => (!(read as Read).tiktokCopyTree ? next(read) : readTree(read as Read, next, route)),
+    validateState(p, r) {
+      if (!(p as Read).tiktokCopyTree || r.status !== 200 || !obj(r.data))
+        throw new MirrorError('INCOMPLETE_STATE', 'The source campaign’s ad groups were not read.', {}, 502);
     },
     prerequisites: (plan, state) => tiktokCopyPrerequisites(plan, state, route),
     impact: (plan, state) => tiktokCopyImpact(plan, state, route),
@@ -636,7 +857,7 @@ function copyFamily(route: CopyRoute): ReviewedFamily {
     activates: enabled,
     exemptFromSpendTextMatch: true,
     exemptFromActivationScan: true,
-    policyAmounts: (plan, before) => tiktokCopyPolicyAmounts(plan, before, route),
+    policyAmounts: (plan, before, policy) => tiktokCopyPolicyAmounts(plan, before, policy),
     outcome: (plan, result) => tiktokCopyOutcome(obj(result.data) ? result.data : {}),
     rejectionIsNonApplied: (plan, status, answer) => tiktokCopyRejectionIsNonApplied(plan, status, answer),
     safeError: e =>
