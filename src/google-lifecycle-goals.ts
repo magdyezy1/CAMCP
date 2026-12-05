@@ -130,9 +130,9 @@ function checkBlock(kind: Kind, block: string, value: unknown, where: string, ru
   for (const flag of ['enable_bid_adjustments_for_loyalty_members', 'show_targeted_loyalty_member_benefits_in_pla'])
     if (allowed.includes(flag))
       rule(where + '.' + flag, () => {
-      if (v[flag] !== undefined && typeof v[flag] !== 'boolean')
-        invalid(where + '.' + flag + ' must be true or false.', where + '.' + flag);
-    });
+        if (v[flag] !== undefined && typeof v[flag] !== 'boolean')
+          invalid(where + '.' + flag + ' must be true or false.', where + '.' + flag);
+      });
   rule(where + '.value_settings_override', () => {
     if (
       block === 'campaign_new_customer_acquisition_settings' &&
@@ -227,7 +227,12 @@ function operations(p: CompiledRequest, set?: ReturnType<typeof violationSet>): 
       return;
     }
     const record = o[type];
-    if (!rule(where + '.' + type, () => !object(record) && invalid(where + '.' + type + ' must be an object.', where + '.' + type)))
+    if (
+      !rule(
+        where + '.' + type,
+        () => !object(record) && invalid(where + '.' + type + ' must be an object.', where + '.' + type),
+      )
+    )
       return;
     const r = record as JsonObject;
     const present = blocks.filter(b => r[b] !== undefined);

@@ -520,11 +520,11 @@ function validateRecord(kind: string, c: Contract, r: JsonObject, creating: bool
   // r25-violations-waves-3a: every broken rule of the record at once, in the old order. The family checks above (keyword plans, custom
   // segments, user lists, asset sets) answer a list of their own, which is recorded rule by rule; a value that is not an object stops the
   // rules that read its keys; the conversion-variable name rule reads a name that held.
-  const set = violationSet('INVALID_CONFIGURATION_MUTATION', [
-    'INVALID_CUSTOM_SEGMENT',
-    'INVALID_GOOGLE_USER_LIST',
-    'ASSET_SET_VARIANT_UNQUALIFIED',
-  ], true);
+  const set = violationSet(
+    'INVALID_CONFIGURATION_MUTATION',
+    ['INVALID_CUSTOM_SEGMENT', 'INVALID_GOOGLE_USER_LIST', 'ASSET_SET_VARIANT_UNQUALIFIED'],
+    true,
+  );
   set.rule('record', () => assertKeywordPlanRecord(kind, r, creating));
   set.rule('record', () => assertGoogleSegmentRecord(kind, r, creating));
   set.rule('record', () => assertGoogleUserListRecord(kind, r, creating));
@@ -578,7 +578,9 @@ function validateRecord(kind: string, c: Contract, r: JsonObject, creating: bool
           typeof value.stringValue !== 'string' ||
           !value.stringValue.trim()
         )
-          invalid('A customizer value requires type and nonempty stringValue; the provider enforces native formatting.');
+          invalid(
+            'A customizer value requires type and nonempty stringValue; the provider enforces native formatting.',
+          );
       });
     }
   }
@@ -629,7 +631,9 @@ function validateRecord(kind: string, c: Contract, r: JsonObject, creating: bool
   }
   if (kind === 'customerNegativeCriteria' && creating) {
     const kinds = c.create.filter(k => r[k] !== undefined);
-    if (set.rule('criterion', () => kinds.length !== 1 && invalid('Choose exactly one customer exclusion criterion.'))) {
+    if (
+      set.rule('criterion', () => kinds.length !== 1 && invalid('Choose exactly one customer exclusion criterion.'))
+    ) {
       const type = kinds[0]!,
         fields: Record<string, string[]> = {
           ipBlock: ['ipAddress'],
@@ -643,7 +647,9 @@ function validateRecord(kind: string, c: Contract, r: JsonObject, creating: bool
           mobileApplication: ['appId', 'name'],
         },
         value = r[type];
-      if (set.rule(type, () => !object(value) && invalid('A customer exclusion requires its native criterion object.'))) {
+      if (
+        set.rule(type, () => !object(value) && invalid('A customer exclusion requires its native criterion object.'))
+      ) {
         set.rule(type, () => keys(value, fields[type]!));
         for (const field of fields[type]!)
           if (field !== 'name' || Object.hasOwn(value, field))

@@ -69,7 +69,14 @@ function targets(p: CompiledRequest, set?: ReturnType<typeof violationSet>): Tar
   // without one (the reads and the state) the first refusal stands, as before.
   const rule = (field: string, check: () => void): boolean => (set ? set.rule(field, check) : (check(), true));
   const body = googleJson(p.body);
-  if (!rule('operation', () => (!object(body) || !object(body.operation)) && fail('Supply the native operation with its shareablePreviews list.')))
+  if (
+    !rule(
+      'operation',
+      () =>
+        (!object(body) || !object(body.operation)) &&
+        fail('Supply the native operation with its shareablePreviews list.'),
+    )
+  )
     return [];
   rule('operation', () => only(body, ['operation']));
   rule('operation', () => only(body.operation, ['shareablePreviews']));
@@ -77,7 +84,9 @@ function targets(p: CompiledRequest, set?: ReturnType<typeof violationSet>): Tar
   if (
     !rule(
       'operation.shareablePreviews',
-      () => (!Array.isArray(list) || !list.length || list.length > 25) && fail('Review 1–25 distinct previews per request.'),
+      () =>
+        (!Array.isArray(list) || !list.length || list.length > 25) &&
+        fail('Review 1–25 distinct previews per request.'),
     )
   )
     return [];

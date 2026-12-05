@@ -153,9 +153,7 @@ test('Business Profile lodging: every mask path, list item and key is judged; an
   first(e, 'name');
   // The list: each item and each key of an item is its own rule (the nested check).
   together(
-    caught(() =>
-      assertBusinessLodging(lodging({guestUnits: [{codes: ['a'], label: 'l', foo: 1}, 5]}, 'guestUnits')),
-    ),
+    caught(() => assertBusinessLodging(lodging({guestUnits: [{codes: ['a'], label: 'l', foo: 1}, 5]}, 'guestUnits'))),
     'INVALID_BUSINESS_LODGING_EDIT',
     ['guestUnits[0].foo', 'guestUnits[1]'],
     2,
@@ -197,7 +195,7 @@ test('Google keyword plan record: every field is judged; duplicate targets are j
   alone(
     caught(() => assertKeywordPlanRecord('keywordPlanCampaigns', {geoTargets: twice}, false)),
     'INVALID_CONFIGURATION_MUTATION',
-    'geoTargets',
+    null,
   );
   alone(
     caught(() => assertKeywordPlanRecord('keywordPlans', {forecastPeriod: 5}, false)),
@@ -220,12 +218,15 @@ test('Google user access: the route, the legacy action and every field are judge
     4,
   );
   first(e, 'path');
-  alone(caught(() => assertGoogleAccess(access(undefined))), 'INVALID_GOOGLE_ACCESS', null);
+  alone(
+    caught(() => assertGoogleAccess(access(undefined))),
+    'INVALID_GOOGLE_ACCESS',
+    null,
+  );
 });
 
 test('Google experiments: every operation field, the action and the envelope are judged; a lifecycle call judges its body', () => {
-  const exp = (body, extra = {}) =>
-    gads('/experiments:mutate', body, {action: 'CREATE_EXPERIMENT', ...extra});
+  const exp = (body, extra = {}) => gads('/experiments:mutate', body, {action: 'CREATE_EXPERIMENT', ...extra});
   const e = together(
     caught(() =>
       assertGoogleExperiments(
@@ -261,9 +262,7 @@ test('Business Profile access: every field is judged; the role list is judged af
   });
   const e = together(
     caught(() =>
-      assertBusinessAccess(
-        create({admin: 'bad', account: 'x', role: 'PRIMARY_OWNER'}, {headers: {h: '1'}}),
-      ),
+      assertBusinessAccess(create({admin: 'bad', account: 'x', role: 'PRIMARY_OWNER'}, {headers: {h: '1'}})),
     ),
     'INVALID_BUSINESS_ACCESS',
     ['headers', 'admin', 'account', 'role'],
@@ -291,9 +290,7 @@ test('Business Profile place action: the query, the destination, the type and th
   });
   const e = together(
     caught(() =>
-      assertPlaceAction(
-        link({uri: 'not a url', placeActionType: 'NOPE', isPreferred: 'y'}, {headers: {h: '1'}}),
-      ),
+      assertPlaceAction(link({uri: 'not a url', placeActionType: 'NOPE', isPreferred: 'y'}, {headers: {h: '1'}})),
     ),
     'INVALID_PLACE_ACTION',
     ['query', 'uri', 'placeActionType', 'isPreferred'],
@@ -316,9 +313,7 @@ test('Google asset set: the merchant feed fields are judged at once; the require
   );
   first(e, 'merchantCenterFeed.merchantId');
   alone(
-    caught(() =>
-      assertAssetSetRecord({type: 'MERCHANT_CENTER_FEED', merchantCenterFeed: {feedLabel: 'OK'}}, true),
-    ),
+    caught(() => assertAssetSetRecord({type: 'MERCHANT_CENTER_FEED', merchantCenterFeed: {feedLabel: 'OK'}}, true)),
     'INVALID_CONFIGURATION_MUTATION',
     null,
   );
@@ -351,9 +346,7 @@ test('Google YouTube uploads: the mask, the upload object and the privacy are ju
   const upd = body => gads('/youTubeVideoUploads:update', body);
   const e = together(
     caught(() =>
-      assertGoogleUploads(
-        upd({youTubeVideoUpload: {resourceName: 'x', videoPrivacy: 'BAD'}, updateMask: 'wrong'}),
-      ),
+      assertGoogleUploads(upd({youTubeVideoUpload: {resourceName: 'x', videoPrivacy: 'BAD'}, updateMask: 'wrong'})),
     ),
     'INVALID_GOOGLE_YOUTUBE_UPLOAD',
     ['body', 'youTubeVideoUpload', 'youTubeVideoUpload.videoPrivacy'],
@@ -371,9 +364,7 @@ test('Google automatic assets: the query and each entry are judged; the repeat r
   const ad = (entries, extra = {}) =>
     gads('/adGroupAds/5~6:removeAutomaticallyCreatedAssets', {assetsWithFieldType: entries}, extra);
   const e = together(
-    caught(() =>
-      assertGoogleAutoAssets(ad([{asset: 'x', assetFieldType: 'HEADLINE'}, 5], {query: {a: '1'}})),
-    ),
+    caught(() => assertGoogleAutoAssets(ad([{asset: 'x', assetFieldType: 'HEADLINE'}, 5], {query: {a: '1'}}))),
     'INVALID_GOOGLE_AUTO_ASSET_REMOVAL',
     ['request', 'assetsWithFieldType[0]', 'assetsWithFieldType[1]'],
     3,
@@ -442,9 +433,7 @@ test('Google Standard Shopping tree review: the query, each operation shape and 
     set.found.map(v => v.field),
     ['operations[0].create.adGroup', 'operations[0].create.listingGroup.type', 'operations[0].create.negative'],
   );
-  const lone = caught(() =>
-    shoppingCreate('123', {adGroup: 'bad', listingGroup: {type: 'BOGUS'}}, 'operations[0]', 0),
-  );
+  const lone = caught(() => shoppingCreate('123', {adGroup: 'bad', listingGroup: {type: 'BOGUS'}}, 'operations[0]', 0));
   alone(lone, 'INVALID_SHOPPING_LISTING_GROUP', 'operations[0].create.adGroup');
 });
 
@@ -460,9 +449,7 @@ test('Business Profile notifications: the mask, the topic and the types are judg
       {updateMask},
     );
   const e = together(
-    caught(() =>
-      assertBusinessNotification(note({pubsubTopic: 'bad', notificationTypes: ['NOPE']}, 'pubsubTopic')),
-    ),
+    caught(() => assertBusinessNotification(note({pubsubTopic: 'bad', notificationTypes: ['NOPE']}, 'pubsubTopic'))),
     'INVALID_BUSINESS_NOTIFICATION',
     ['updateMask', 'pubsubTopic', 'notificationTypes'],
     3,
@@ -474,7 +461,9 @@ test('Google recommendation dismissal: partialFailure does not stop the walk; ea
   const dismiss = body => ({...gads('/recommendations:dismiss', body)});
   const e = together(
     caught(() =>
-      assertGoogleDismissal(dismiss({operations: [{resourceName: 'x'}, {resourceName: 'y', extra: 1}], partialFailure: true})),
+      assertGoogleDismissal(
+        dismiss({operations: [{resourceName: 'x'}, {resourceName: 'y', extra: 1}], partialFailure: true}),
+      ),
     ),
     'INVALID_RECOMMENDATION_DISMISSAL',
     ['partialFailure', 'operations[0].resourceName', 'operations[1]', 'operations[1].resourceName'],
@@ -508,20 +497,20 @@ test('Google tree rules: every node is judged; the path rules wait for the node 
       node('b', 'UNIT', 'a', {productBrand: {value: 'y'}}),
     ].map(n => [n.name, n]),
   );
-  const e = together(caught(() => assertTree(shoppingTree, tree)), 'INVALID_SHOPPING_LISTING_GROUP', [], 2);
-  assert.deepEqual(
-    e.details.violations.map(v => v.rule).sort(),
-    ['subdivision_children', 'unit_children'],
+  const e = together(
+    caught(() => assertTree(shoppingTree, tree)),
+    'INVALID_SHOPPING_LISTING_GROUP',
+    [],
+    2,
   );
+  assert.deepEqual(e.details.violations.map(v => v.rule).sort(), ['subdivision_children', 'unit_children']);
 });
 
 test('Google generation: the inputs of a text request are judged at once; the scope of a context stands first', () => {
   const text = (body, extra = {}) => gads('/assetGenerations:generateText', body, extra);
   const e = together(
     caught(() =>
-      validateGoogleGeneration(
-        text({advertisingChannelType: 'BAD', assetFieldTypes: ['X'], freeformPrompt: 5}),
-      ),
+      validateGoogleGeneration(text({advertisingChannelType: 'BAD', assetFieldTypes: ['X'], freeformPrompt: 5})),
     ),
     'INVALID_VENDOR_BODY',
     ['advertisingChannelType', 'assetFieldTypes', 'finalUrl', 'freeformPrompt'],
@@ -530,9 +519,12 @@ test('Google generation: the inputs of a text request are judged at once; the sc
   assertRefused(
     caught(() =>
       validateGoogleGeneration(
-        text({existingGenerationContext: {existingAssetGroup: 'customers/999/assetGroups/1'}, assetFieldTypes: ['X']}, {
-          query: {x: '1'},
-        }),
+        text(
+          {existingGenerationContext: {existingAssetGroup: 'customers/999/assetGroups/1'}, assetFieldTypes: ['X']},
+          {
+            query: {x: '1'},
+          },
+        ),
       ),
     ),
     'ACCOUNT_SCOPE_MISMATCH',
@@ -574,7 +566,10 @@ test('Google Performance Max recipe: every broken input of the brief is judged a
   assert.ok(Array.isArray(e.details.violations), e.message);
   for (const f of ['account_id', 'business_name']) assert.ok(fieldsOf(e).includes(f), f + ' in ' + fieldsOf(e));
   first(e, 'account_id');
-  assert.ok(e.details.violations.every(v => v.code), 'mixed codes: every entry names one');
+  assert.ok(
+    e.details.violations.every(v => v.code),
+    'mixed codes: every entry names one',
+  );
 });
 
 test('S1-4 recipes: a brief with every list missing is refused by its fields, never read as undefined', () => {
@@ -643,7 +638,11 @@ test('Google atomic build envelope: validate_only, other keys and partial_failur
   });
   const e = together(
     caught(() =>
-      assertGoogleAtomicBuild(plan({validate_only: true, foo: 1, partial_failure: true}), () => {}, () => {}),
+      assertGoogleAtomicBuild(
+        plan({validate_only: true, foo: 1, partial_failure: true}),
+        () => {},
+        () => {},
+      ),
     ),
     'INVALID_GOOGLE_BUILD',
     ['validate_only', 'foo', 'partial_failure'],
@@ -662,17 +661,30 @@ test('Google lifecycle goals: the envelope, the block and the identity fields ar
             create: {
               campaign: 'x',
               goal: 'y',
-              campaign_new_customer_acquisition_settings: {target_option: 'BAD', value_settings_override: {value_multiplier: 'x'}},
+              campaign_new_customer_acquisition_settings: {
+                target_option: 'BAD',
+                value_settings_override: {value_multiplier: 'x'},
+              },
             },
           },
         ],
       }),
     ),
   );
-  together(e, 'INVALID_GOOGLE_LIFECYCLE_GOAL', ['partial_failure', 'operations[0].create.campaign', 'operations[0].create.goal']);
+  together(e, 'INVALID_GOOGLE_LIFECYCLE_GOAL', [
+    'partial_failure',
+    'operations[0].create.campaign',
+    'operations[0].create.goal',
+  ]);
   first(e, 'partial_failure');
-  assert.ok(fieldsOf(e).some(f => f.endsWith('.target_option')), fieldsOf(e).join(', '));
-  assert.ok(fieldsOf(e).some(f => f.endsWith('.value_multiplier')), fieldsOf(e).join(', '));
+  assert.ok(
+    fieldsOf(e).some(f => f.endsWith('.target_option')),
+    fieldsOf(e).join(', '),
+  );
+  assert.ok(
+    fieldsOf(e).some(f => f.endsWith('.value_multiplier')),
+    fieldsOf(e).join(', '),
+  );
 });
 
 test('Google portfolio strategy: the name and every field of the scheme are judged at once', () => {
@@ -690,14 +702,18 @@ test('Google shareable previews: the route, each preview and its resource are ju
   const e = together(
     caught(() =>
       assertGooglePreview(
-        gads(':generateShareablePreviews', {
-          operation: {
-            shareablePreviews: [
-              {assetGroup: 'x', previewType: 'UI_PREVIEW'},
-              {adGroupAd: 'y', previewType: 'UI_PREVIEW'},
-            ],
+        gads(
+          ':generateShareablePreviews',
+          {
+            operation: {
+              shareablePreviews: [
+                {assetGroup: 'x', previewType: 'UI_PREVIEW'},
+                {adGroupAd: 'y', previewType: 'UI_PREVIEW'},
+              ],
+            },
           },
-        }),
+          {path: '/v25/customers/123:generateShareablePreviews'},
+        ),
       ),
     ),
     'INVALID_PREVIEW_REQUEST',
@@ -752,9 +768,11 @@ test('S1-2 / S1-3 configuration and Search recipe keep the old first refusal', (
     }),
   );
   const f = fieldsOf(lists);
-  assert.ok(f.includes('country_criterion_ids') && f.includes('dates'), f.join(', '));
-  assert.ok(f.indexOf('country_criterion_ids') < f.indexOf('dates'), f.join(', '));
-  const bid = caught(() => buildGoogleSearchRecipe('google_search_target_cpa', {account_id: '1', name: 'n', target_cpa: true}));
+  assert.ok(f.includes('country_criterion_ids') && f.includes('start_date'), f.join(', '));
+  assert.ok(f.indexOf('country_criterion_ids') < f.indexOf('start_date'), f.join(', '));
+  const bid = caught(() =>
+    buildGoogleSearchRecipe('google_search_target_cpa', {account_id: '1', name: 'n', target_cpa: true}),
+  );
   assert.equal(fieldsOf(bid).filter(x => x === 'target_cpa').length, 1, fieldsOf(bid).join(', '));
 });
 
@@ -762,15 +780,11 @@ test('S2 dependent rules: one violation where the input of the next rule was ref
   alone(
     caught(() =>
       assertGoogleExperiments(
-        gads(
-          '/experiments/5:scheduleExperiment',
-          {campaignBudgetMappings: [{}]},
-          {action: 'GRADUATE_EXPERIMENT'},
-        ),
+        gads('/experiments/5:scheduleExperiment', {campaignBudgetMappings: [{}]}, {action: 'GRADUATE_EXPERIMENT'}),
       ),
     ),
     'INVALID_GOOGLE_EXPERIMENT',
-    'action',
+    null,
   );
   const lodging = (body, updateMask) =>
     biz(
@@ -784,18 +798,18 @@ test('S2 dependent rules: one violation where the input of the next rule was ref
     );
   alone(
     caught(() =>
-      assertBusinessLodging(
-        lodging({services: {languagesSpoken: [{languageCode: 5}]}}, 'services.languagesSpoken'),
-      ),
+      assertBusinessLodging(lodging({services: {languagesSpoken: [{languageCode: 5}]}}, 'services.languagesSpoken')),
     ),
     'INVALID_BUSINESS_LODGING_EDIT',
     null,
   );
-  alone(caught(() => assertBusinessLodging(lodging({}, '*'))), 'INVALID_BUSINESS_LODGING_EDIT', 'updateMask');
+  alone(
+    caught(() => assertBusinessLodging(lodging({}, '*'))),
+    'INVALID_BUSINESS_LODGING_EDIT',
+    null,
+  );
   const parent = caught(() =>
-    assertBusinessLodging(
-      lodging({policies: {checkinTime: {hours: 99}}}, 'policies,policies.checkinTime'),
-    ),
+    assertBusinessLodging(lodging({policies: {checkinTime: {hours: 99}}}, 'policies,policies.checkinTime')),
   );
   together(parent, 'INVALID_BUSINESS_LODGING_EDIT', ['updateMask'], 2);
   alone(
@@ -813,7 +827,7 @@ test('S2 dependent rules: one violation where the input of the next rule was ref
       ),
     ),
     'INVALID_BUSINESS_LOCATION_ATTRIBUTE',
-    'query',
+    null,
   );
   const node = (name, type, parent, caseValue) => ({name, type, parent, caseValue, negative: false});
   const tree = new Map(
@@ -866,14 +880,12 @@ test('S2 dependent rules: one violation where the input of the next rule was ref
       ),
     ),
     'INVALID_PORTFOLIO_STRATEGY',
-    'targetCpa',
+    null,
   );
   alone(
-    caught(() =>
-      assertKeywordPlanRecord('keywordPlans', {forecastPeriod: {dateInterval: 'NEXT_WEEK', foo: 1}}, false),
-    ),
+    caught(() => assertKeywordPlanRecord('keywordPlans', {forecastPeriod: {dateInterval: 'NEXT_WEEK', foo: 1}}, false)),
     'INVALID_CONFIGURATION_MUTATION',
-    'forecastPeriod',
+    null,
   );
   alone(
     caught(() =>
@@ -883,13 +895,13 @@ test('S2 dependent rules: one violation where the input of the next rule was ref
       ),
     ),
     'INVALID_CONFIGURATION_MUTATION',
-    'merchantCenterFeed',
+    null,
   );
 });
 
 test('Google image usage: the view, the asset and the limit are judged at once', async t => {
   const f = googleImageUsageFixture(t);
-  f.asset.media_type = 'video';
+  f.asset.media_id = 'bad';
   f.store.putDocument(f.actor.tenantId, 'workspace_asset', 'asset-143', f.asset);
   const r = await f.call({reference_view: 'nope', limit: 1001});
   assert.equal(r.success, false);

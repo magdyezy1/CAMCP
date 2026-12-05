@@ -172,9 +172,7 @@ function experimentOps(p: CompiledRequest, ops: JsonObject[], verb: string | und
       const named1 = set.rule(at + '.create.name', () => text(cc.name, at + '.create.name', 1024));
       const typed = set.rule(at + '.create.type', () => {
         if (!Object.hasOwn(channels, cc.type))
-          invalid(
-            at + '.create.type is one of ' + Object.keys(channels).join(', ') + ' (system-managed experiments).',
-          );
+          invalid(at + '.create.type is one of ' + Object.keys(channels).join(', ') + ' (system-managed experiments).');
       });
       set.rule(at + '.create.suffix', () => text(cc.suffix, at + '.create.suffix', 255));
       set.rule(at + '.create.status', () => {
@@ -183,8 +181,14 @@ function experimentOps(p: CompiledRequest, ops: JsonObject[], verb: string | und
       });
       if (cc.description !== undefined)
         set.rule(at + '.create.description', () => text(cc.description, at + '.create.description', 2048));
-      const start = cc.startDate === undefined ? undefined : got(set, at + '.create.startDate', () => day(cc.startDate, at + '.create.startDate')),
-        end = cc.endDate === undefined ? undefined : got(set, at + '.create.endDate', () => day(cc.endDate, at + '.create.endDate'));
+      const start =
+          cc.startDate === undefined
+            ? undefined
+            : got(set, at + '.create.startDate', () => day(cc.startDate, at + '.create.startDate')),
+        end =
+          cc.endDate === undefined
+            ? undefined
+            : got(set, at + '.create.endDate', () => day(cc.endDate, at + '.create.endDate'));
       set.rule(at, () => {
         if (start && end && end < start) invalid(at + ': the end date is before the start date.');
       });
@@ -261,12 +265,15 @@ function experimentOps(p: CompiledRequest, ops: JsonObject[], verb: string | und
     if (mask.includes('description'))
       set.rule(at + '.update.description', () => text(u.description, at + '.update.description', 2048));
     if (mask.includes('suffix')) set.rule(at + '.update.suffix', () => text(u.suffix, at + '.update.suffix', 255));
-    if (mask.includes('startDate')) set.rule(at + '.update.startDate', () => void day(u.startDate, at + '.update.startDate'));
+    if (mask.includes('startDate'))
+      set.rule(at + '.update.startDate', () => void day(u.startDate, at + '.update.startDate'));
     if (mask.includes('endDate')) set.rule(at + '.update.endDate', () => void day(u.endDate, at + '.update.endDate'));
   });
 }
 function armOps(p: CompiledRequest, ops: JsonObject[], verb: string | undefined, set: VSet): void {
-  const kinds = ops.map((op, i) => got(set, 'operations[' + i + ']', () => oneOf(op, 'operations[' + i + ']', verb, p.action)));
+  const kinds = ops.map((op, i) =>
+    got(set, 'operations[' + i + ']', () => oneOf(op, 'operations[' + i + ']', verb, p.action)),
+  );
   // The rules of the arms read every operation's kind, so they wait for all of them.
   if (kinds.some(k => !k)) return;
   if (
@@ -285,9 +292,7 @@ function armOps(p: CompiledRequest, ops: JsonObject[], verb: string | undefined,
       !set.rule('operations', () => {
         if (ops.length < 2 || ops.length > maxArms)
           invalid(
-            'An experiment has one control arm and 1–' +
-              (maxArms - 1) +
-              ' treatment arms, all created in one request.',
+            'An experiment has one control arm and 1–' + (maxArms - 1) + ' treatment arms, all created in one request.',
           );
       })
     )

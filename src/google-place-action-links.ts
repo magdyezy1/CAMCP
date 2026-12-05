@@ -198,7 +198,9 @@ export function assertPlaceAction(p: CompiledRequest) {
         mask.some(k => !mutable.includes(k) || !Object.hasOwn(b, k) || b[k] === null) ||
         Object.keys(b).some(k => k !== 'name' && !mask.includes(k))
       )
-        fail('The updateMask must cover exactly the supplied mutable fields; use false explicitly to clear preference.');
+        fail(
+          'The updateMask must cover exactly the supplied mutable fields; use false explicitly to clear preference.',
+        );
     });
   }
   set.done();

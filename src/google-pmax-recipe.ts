@@ -117,13 +117,11 @@ export function buildGooglePmaxRecipe(b: JsonObject): JsonObject {
   // (invalid, required, destination, text limit, money, date), which the set lists with their codes; the first one is the old first
   // refusal. A rule that reads a value another rule judged runs only after that value held (the short description reads the descriptions,
   // the image total the three lists, the numeric-ID rule the two lists). A code the set does not collect stands after what was recorded.
-  const set = violationSet('RECIPE_INPUT_INVALID', [
-    'RECIPE_INPUT_REQUIRED',
-    'DESTINATION_REQUIRED',
-    'AD_TEXT_LIMIT',
-    'INVALID_RECIPE_MONEY',
-    'RECIPE_DATE_INVALID',
-  ], true);
+  const set = violationSet(
+    'RECIPE_INPUT_INVALID',
+    ['RECIPE_INPUT_REQUIRED', 'DESTINATION_REQUIRED', 'AD_TEXT_LIMIT', 'INVALID_RECIPE_MONEY', 'RECIPE_DATE_INVALID'],
+    true,
+  );
   const got = <T>(field: string, fn: () => T): T | undefined => {
     let out: T | undefined;
     try {
@@ -170,11 +168,13 @@ export function buildGooglePmaxRecipe(b: JsonObject): JsonObject {
       throw new MirrorError('DESTINATION_REQUIRED', 'Use a full HTTPS landing page URL.');
     }
   });
-  const url = parsed && got('destination_url', () => {
-    if (parsed.protocol !== 'https:' || parsed.username || parsed.password)
-      throw new MirrorError('DESTINATION_REQUIRED', 'Use a public HTTPS landing page URL without credentials.');
-    return parsed;
-  });
+  const url =
+    parsed &&
+    got('destination_url', () => {
+      if (parsed.protocol !== 'https:' || parsed.username || parsed.password)
+        throw new MirrorError('DESTINATION_REQUIRED', 'Use a public HTTPS landing page URL without credentials.');
+      return parsed;
+    });
   const headlines = got('headlines', () => texts(b, 'headlines', 'HEADLINE')),
     longHeadlines = got('long_headlines', () => texts(b, 'long_headlines', 'LONG_HEADLINE')),
     descriptions = got('descriptions', () => texts(b, 'descriptions', 'DESCRIPTION'));
@@ -263,14 +263,12 @@ export function buildGooglePmaxRecipe(b: JsonObject): JsonObject {
     'positive_geo_target_type',
     () =>
       recipeEnum(b, 'positive_geo_target_type', googlePmaxRecipe.inputs.positive_geo_target_type, true) as
-        | string
-        | undefined,
+        string | undefined,
   );
   // Final URL expansion, opted in or out; left out, Google's default applies (the lead's addition, AMCP-08). Read by its declared values.
   const expansion = got(
     'final_url_expansion',
-    () =>
-      recipeEnum(b, 'final_url_expansion', googlePmaxRecipe.inputs.final_url_expansion, true) as string | undefined,
+    () => recipeEnum(b, 'final_url_expansion', googlePmaxRecipe.inputs.final_url_expansion, true) as string | undefined,
   );
   // The two dates are judged here and set below, by the one reader the Search recipes use too.
   got('dates', () => recipeDates(b, () => undefined));

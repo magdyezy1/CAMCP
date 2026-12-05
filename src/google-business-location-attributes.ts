@@ -149,8 +149,7 @@ export function assertBusinessAttribute(p: CompiledRequest): void {
             obj(r) &&
             Object.keys(r).every(k => ['setValues', 'unsetValues'].includes(k)) &&
             ['setValues', 'unsetValues'].every(
-              k =>
-                r[k] === undefined || (Array.isArray(r[k]) && (r[k] as unknown[]).every(x => typeof x === 'string')),
+              k => r[k] === undefined || (Array.isArray(r[k]) && (r[k] as unknown[]).every(x => typeof x === 'string')),
             );
         const all = ok
           ? [

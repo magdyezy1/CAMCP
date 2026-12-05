@@ -370,10 +370,6 @@ export function assertBusinessLodging(p: CompiledRequest): void {
   const fields = new Map<string, Field>();
   let resolved = typeof p.query.updateMask === 'string';
   if (resolved) {
-    set.rule('updateMask', () => {
-      if (p.query.updateMask === '*')
-        invalid('updateMask "*" would also unset every field left empty; list the fields to change.');
-    });
     // The "*" mask is refused whole: the size and the paths are not judged after it.
     const star = set.rule('updateMask', () => {
       if (p.query.updateMask === '*')

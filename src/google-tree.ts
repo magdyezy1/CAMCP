@@ -348,7 +348,9 @@ export function assertTree(a: TreeAdapter, tree: Map<string, TreeNode>): void {
     const kids = nodes.filter(k => k.parent === n.name);
     if (!a.isSubdivision(n)) {
       if (kids.length)
-        run(wholeTree, () => invalid(a.code, 'Unit ' + n.name + ' cannot have children.', treeDetails('unit_children', n)));
+        run(wholeTree, () =>
+          invalid(a.code, 'Unit ' + n.name + ' cannot have children.', treeDetails('unit_children', n)),
+        );
       continue;
     }
     const enough = run(wholeTree, () => {
@@ -397,7 +399,11 @@ export function assertTree(a: TreeAdapter, tree: Map<string, TreeNode>): void {
       const values = held.filter(d => !d.other).map(d => d.value);
       run(wholeTree, () => {
         if (new Set(values).size !== values.length)
-          invalid(a.code, 'Subdivision ' + n.name + ' repeats a product group value.', treeDetails('repeated_value', n));
+          invalid(
+            a.code,
+            'Subdivision ' + n.name + ' repeats a product group value.',
+            treeDetails('repeated_value', n),
+          );
       });
     }
     kids.forEach((k, i) => {

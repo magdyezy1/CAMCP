@@ -114,10 +114,12 @@ export function assertGoogleSubscriptions(p: CompiledRequest): void {
     let type: string | undefined;
     if (o.create !== undefined) {
       const c = o.create;
-      if (set.rule(at + '.create', () => {
-        if (!object(c) || Object.keys(c).some(k => !['type', 'status'].includes(k)))
-          invalid(at + '.create is {type, status}; Google names the subscription after its type.');
-      })) {
+      if (
+        set.rule(at + '.create', () => {
+          if (!object(c) || Object.keys(c).some(k => !['type', 'status'].includes(k)))
+            invalid(at + '.create is {type, status}; Google names the subscription after its type.');
+        })
+      ) {
         const cc = c as JsonObject;
         if (
           set.rule(at + '.create.type', () => {

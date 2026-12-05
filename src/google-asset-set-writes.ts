@@ -129,7 +129,8 @@ export function assertAssetSetRecord(r: JsonObject, creating: boolean) {
       const m = feed as JsonObject;
       set.rule('merchantCenterFeed', () => keys(m, ['merchantId', 'feedLabel']));
       const merchant = set.rule('merchantCenterFeed.merchantId', () => {
-        if (m.merchantId !== undefined && !id(String(m.merchantId))) invalid('merchantId must be a positive decimal ID.');
+        if (m.merchantId !== undefined && !id(String(m.merchantId)))
+          invalid('merchantId must be a positive decimal ID.');
       });
       if (merchant)
         set.rule('merchantCenterFeed.merchantId', () => {
@@ -180,12 +181,7 @@ export function assertAssetSetRecord(r: JsonObject, creating: boolean) {
         if (filter.businessNameFilter !== undefined)
           set.rule(at + '.businessNameFilter', () => {
             const n = filter.businessNameFilter;
-            if (
-              !object(n) ||
-              n.filterType !== 'EXACT' ||
-              typeof n.businessName !== 'string' ||
-              !n.businessName
-            )
+            if (!object(n) || n.filterType !== 'EXACT' || typeof n.businessName !== 'string' || !n.businessName)
               invalid('Business-name filtering requires an explicit EXACT name.');
             keys(n, ['businessName', 'filterType']);
           });

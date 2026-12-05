@@ -349,7 +349,11 @@ export function validateGoogleGeneration(p: CompiledRequest): void {
       // The impression-share rules read the strategy, which was named when its rule held.
       if (strategy && b.biddingInfo.biddingStrategyType === 'TARGET_IMPRESSION_SHARE') {
         const t = b.biddingInfo.targetImpressionShareInfo;
-        if (step('targetImpressionShareMicros', () => positiveMicros(t?.targetImpressionShareMicros, 'targetImpressionShareMicros')))
+        if (
+          step('targetImpressionShareMicros', () =>
+            positiveMicros(t?.targetImpressionShareMicros, 'targetImpressionShareMicros'),
+          )
+        )
           step('targetImpressionShareInfo', () => {
             if (
               BigInt(t.targetImpressionShareMicros) > 1000000n ||
@@ -370,7 +374,9 @@ export function validateGoogleGeneration(p: CompiledRequest): void {
       step('merchantCenterAccountId', () => positiveMicros(b.merchantCenterAccountId, 'merchantCenterAccountId'));
   }
   if (b.budgetInfo !== undefined)
-    step('budgetInfo.currentBudget', () => positiveMicros(b.budgetInfo?.currentBudget, 'budgetInfo.currentBudget', true));
+    step('budgetInfo.currentBudget', () =>
+      positiveMicros(b.budgetInfo?.currentBudget, 'budgetInfo.currentBudget', true),
+    );
   // The CPA and ROAS rules read the strategy, so they wait for a strategy that was not refused.
   if (!strategyRefused && b.biddingInfo?.targetCpaMicros !== undefined) {
     if (
@@ -379,7 +385,9 @@ export function validateGoogleGeneration(p: CompiledRequest): void {
           invalid('biddingInfo.targetCpaMicros', 'Use a CPA-compatible bidding strategy.');
       })
     )
-      step('biddingInfo.targetCpaMicros', () => positiveMicros(b.biddingInfo.targetCpaMicros, 'biddingInfo.targetCpaMicros'));
+      step('biddingInfo.targetCpaMicros', () =>
+        positiveMicros(b.biddingInfo.targetCpaMicros, 'biddingInfo.targetCpaMicros'),
+      );
   }
   step('biddingInfo.targetRoas', () => {
     if (

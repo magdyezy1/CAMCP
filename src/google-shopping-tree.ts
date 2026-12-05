@@ -330,17 +330,17 @@ export function shoppingCreate(
   const named = !grouped
     ? create.resourceName === undefined
     : rule(at + '.create.resourceName', () => {
-      if (create.resourceName !== undefined && (!own || !own.id.startsWith('-') || own.adGroup !== adGroup))
-        invalid(
-          at +
-            '.create.resourceName must be a temporary name customers/' +
-            c +
-            '/adGroupCriteria/' +
-            adGroup +
-            '~-N.',
-          {operation: i, field: at + '.create.resourceName', rule: 'node_name'},
-        );
-    });
+        if (create.resourceName !== undefined && (!own || !own.id.startsWith('-') || own.adGroup !== adGroup))
+          invalid(
+            at +
+              '.create.resourceName must be a temporary name customers/' +
+              c +
+              '/adGroupCriteria/' +
+              adGroup +
+              '~-N.',
+            {operation: i, field: at + '.create.resourceName', rule: 'node_name'},
+          );
+      });
   // The unnamed-subdivision rule reads the name, so it waits for a name that held.
   if (named)
     rule(at + '.create.resourceName', () => {
@@ -468,7 +468,9 @@ export function assertGoogleShoppingTree(p: CompiledRequest): void {
   // validateOnly has a sentence of its own, which names what validates a review (r25-fr-listings, the owner's friction report A3).
   const validating = object(b) ? Object.keys(b).find(isValidateOnlyKey) : undefined;
   const clean = validating
-    ? run(validating, () => invalid(validateOnlySentence, {field: validating, allowed: bodyKeys, instead: 'provider_check'}))
+    ? run(validating, () =>
+        invalid(validateOnlySentence, {field: validating, allowed: bodyKeys, instead: 'provider_check'}),
+      )
     : true;
   // The shape rule would name the same key again, so a request that was refused for validateOnly is judged only when its body is no object.
   if (

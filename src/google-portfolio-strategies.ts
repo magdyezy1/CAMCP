@@ -75,7 +75,12 @@ export function googlePortfolioKind(p: CompiledRequest): boolean {
     /^\/v\d+\/customers\/\d+\/biddingStrategies:mutate$/.test(p.path)
   );
 }
-function values(scheme: string, input: JsonObject, complete: boolean, set?: ReturnType<typeof violationSet>): JsonObject {
+function values(
+  scheme: string,
+  input: JsonObject,
+  complete: boolean,
+  set?: ReturnType<typeof violationSet>,
+): JsonObject {
   // r25-violations-waves-3a: with a violation set (the review of a request) every field is judged, and the rules that read the held values
   // (the impression-share and tolerance bounds, the complete target, the CPC floor) run only when every field held; without one (the
   // state and the desired state of a review) the first refusal stands, as before.

@@ -126,14 +126,18 @@ export function buildGoogleSearchRecipe(id: string, b: JsonObject): JsonObject {
   // r25-violations-waves-3a: every broken input of the brief at once, in the old order. The brief's refusals are the contract's own codes,
   // which the set lists with their codes; the first one is the old first refusal. A code the set does not collect stands after what was
   // recorded. The values are read after the set held: a rule that reads another input's value runs only when that input held.
-  const set = violationSet('RECIPE_INPUT_INVALID', [
-    'RECIPE_INPUT_REQUIRED',
-    'DESTINATION_REQUIRED',
-    'AD_TEXT_LIMIT',
-    'INVALID_RECIPE_MONEY',
-    'INVALID_RECIPE_ROAS',
-    'RECIPE_DATE_INVALID',
-  ], true);
+  const set = violationSet(
+    'RECIPE_INPUT_INVALID',
+    [
+      'RECIPE_INPUT_REQUIRED',
+      'DESTINATION_REQUIRED',
+      'AD_TEXT_LIMIT',
+      'INVALID_RECIPE_MONEY',
+      'INVALID_RECIPE_ROAS',
+      'RECIPE_DATE_INVALID',
+    ],
+    true,
+  );
   const got = <T>(field: string, fn: () => T): T | undefined => {
     let out: T | undefined;
     try {
@@ -279,7 +283,9 @@ export function buildGoogleSearchRecipe(id: string, b: JsonObject): JsonObject {
   const locationsHeld = got('country_criterion_ids', () =>
       strings(b.country_criterion_ids, 'country_criterion_ids', 1, 20),
     ),
-    languagesHeld = got('language_criterion_ids', () => strings(b.language_criterion_ids, 'language_criterion_ids', 1, 10));
+    languagesHeld = got('language_criterion_ids', () =>
+      strings(b.language_criterion_ids, 'language_criterion_ids', 1, 10),
+    );
   if (locationsHeld && languagesHeld)
     got('country_criterion_ids', () => {
       if ([...locationsHeld, ...languagesHeld].some(id => !/^\d+$/.test(id)))
@@ -290,7 +296,9 @@ export function buildGoogleSearchRecipe(id: string, b: JsonObject): JsonObject {
   // Every rule held, so every value is there.
   // A value that is missing here is refused by its own field, never read.
   if (!urlHeld || !textHeld || euHeld === undefined || amountHeld === undefined || !locationsHeld || !languagesHeld)
-    throw new MirrorError('RECIPE_INPUT_REQUIRED', 'Provide the complete brief.', {missing_fields: ['destination_url']});
+    throw new MirrorError('RECIPE_INPUT_REQUIRED', 'Provide the complete brief.', {
+      missing_fields: ['destination_url'],
+    });
   const url = urlHeld,
     roas = roasHeld,
     {headlines, descriptions, keywords} = textHeld,

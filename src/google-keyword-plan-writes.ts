@@ -76,7 +76,12 @@ export function assertKeywordPlanRecord(kind: string, r: JsonObject, creating: b
   const set = violationSet('INVALID_CONFIGURATION_MUTATION', [], true);
   if (r.forecastPeriod !== undefined && r.forecastPeriod !== null) {
     const f = r.forecastPeriod;
-    if (set.rule('forecastPeriod', () => !object(f) && invalid('forecastPeriod must be a native object or explicit null to clear it.'))) {
+    if (
+      set.rule(
+        'forecastPeriod',
+        () => !object(f) && invalid('forecastPeriod must be a native object or explicit null to clear it.'),
+      )
+    ) {
       const fp = f as JsonObject;
       // The one-key rule counts the keys, so it waits for the keys the contract allows.
       if (set.rule('forecastPeriod', () => keys(fp, ['dateInterval', 'dateRange'])))
