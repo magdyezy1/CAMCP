@@ -113,6 +113,7 @@ import {tiktokAdgroupConversionPrerequisites} from './tiktok-adgroup-conversions
 import {tiktokCtaPortfolioPrerequisites} from './tiktok-cta-portfolios.js';
 import {tiktokManualAdIdentityPrerequisites, tiktokManualAdRoutePrerequisites} from './tiktok-manual-ad-identities.js';
 import {tiktokManualCutoffPrerequisites, tiktokManualCutoffShape} from './tiktok-manual-cutoff.js';
+import {tiktokEnumRules} from './tiktok-enums.js';
 import {tiktokInstantFormFollowUps} from './tiktok-instant-forms.js';
 import {
   tiktokAdUpdateImpact,
@@ -644,6 +645,7 @@ export const tiktokHooks: ProviderHooks = Object.freeze({
   compile: tiktokCompile,
   contracts: tiktokContracts,
   checks: Object.freeze({
+    enums: tiktokEnumRules,
     shape: Object.freeze({after: tiktokWriteShape}),
     state: Object.freeze({
       // Published Instant Forms cannot be read by ID; every page is read through follow-up reads

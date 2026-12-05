@@ -528,6 +528,8 @@ export interface GatewayChecks {
   contract?(plan: CompiledRequest): void;
   /** The provider's generic write contract before the reviewed routes (the measurement providers' resource writes). */
   routeWrite?(plan: CompiledRequest): void;
+  /** The documented value lists of enum-typed body fields, checked after the family's own rules (src/enum-checks.ts, r25-enum-checks). */
+  readonly enums?: readonly import('./enum-checks.js').EnumRule[];
   readonly shape?: WriteShapeChecks;
   readonly state?: StateChecks;
 }

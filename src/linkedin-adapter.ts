@@ -10,6 +10,7 @@ import {
   type StateTarget,
 } from './provider-adapter.js';
 import type {CompiledRequest, Connection, DeclaredOperation, JsonObject} from './types.js';
+import {linkedinEnumRules} from './linkedin-enums.js';
 import {linkedinReviewVolatile} from './linkedin-review-volatile.js';
 import {linkedinAccountState} from './linkedin-account-state.js';
 import {readRole} from './review-state-core.js';
@@ -380,6 +381,7 @@ export const linkedinHooks: ProviderHooks = Object.freeze({
     }),
   }),
   checks: Object.freeze({
+    enums: linkedinEnumRules,
     shape: Object.freeze({
       // An entity POST is a native PARTIAL_UPDATE patch.
       afterQuery(plan: CompiledRequest, body: JsonObject) {

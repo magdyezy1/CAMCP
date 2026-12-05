@@ -8,6 +8,7 @@ import type {
   StateTarget,
 } from './provider-adapter.js';
 import type {CompiledRequest, Credentials, JsonObject} from './types.js';
+import {xEnumRules} from './x-enums.js';
 import type {TransportResult} from './transport.js';
 import {assertXTargeting} from './x-targeting-writes.js';
 import {xReviewVolatile} from './x-review-volatile.js';
@@ -95,6 +96,7 @@ export const xHooks: ProviderHooks = Object.freeze({
   // Its login holds its OAuth 1.0a app's consumer secret, which a renewal after an app change needs.
   refresh: Object.freeze({appSecret: (c: Credentials) => c.consumerSecret}),
   checks: Object.freeze({
+    enums: xEnumRules,
     shape: Object.freeze({
       // New campaigns and line items may start PAUSED or ACTIVE (owner 2026-12-02: X ads launch only active; an ACTIVE line item needs its
       // campaign read, src/x-entity-batches.ts); a targeting criterion follows its own contract.
