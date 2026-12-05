@@ -363,7 +363,8 @@ test('only documented paused website conversion ad groups are accepted, before a
       },
       spec = s => adgroup({}, {location_ids: ['102358'], ...s});
     const cases = {
-      'no request_id': drop('request_id'),
+      // r25-request-id-fill: a missing request_id is filled by AMCP (tests/tiktok-request-id.test.mjs); a bad one of the caller is refused.
+      'bad request_id': adgroup({request_id: 'abc'}),
       // R2.5 M4 (r25-m4-smartweb, L1-05): ENABLE is no longer refused by the shape of the request: it is allowed under a campaign the review
       // reads DISABLE and refused (PARENT_SERVING) under one that serves, which tests/tiktok-smart-plus-enable-children.test.mjs proves. This
       // case keeps the status gate on a value that is neither of the two. (Since r25-m4-smartops, Q1: under a campaign that serves it asks

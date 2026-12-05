@@ -1,6 +1,7 @@
 import {MirrorError} from './errors.js';
 import type {Action, JsonObject} from './types.js';
 import {nativeFields, assertSameAlias} from './parameters.js';
+import {violationSet} from './violation-set.js';
 export interface ResponseControls {
   fields?: string[];
   maxItems?: number;
@@ -77,29 +78,41 @@ export function responseControls(gateway: string, action: Action, input: JsonObj
   assertSameAlias(input.result_fields, alias, 'result_fields/fields');
   const fields = input.result_fields ?? alias;
   // A list of paths is an array of text; anything else is told so, by example (a client that cannot type the argument sends it as text).
-  if (fields !== undefined && !Array.isArray(fields))
-    throw new MirrorError(
-      'INVALID_PARAMETER',
-      'result_fields must be an array of field paths, for example [\"campaign.name\"].',
-    );
+  // r25-violations-waves-3d: every broken rule at once; the path rule reads the list the first rule accepted.
+  const set = violationSet('INVALID_PARAMETER', [], true);
   if (
-    fields !== undefined &&
-    (!Array.isArray(fields) ||
-      fields.some(
-        f =>
-          typeof f !== 'string' ||
-          !f ||
-          f.split('.').some((p: string) => !p || ['__proto__', 'prototype', 'constructor'].includes(p)),
-      ))
+    set.rule('result_fields', () => {
+      if (fields !== undefined && !Array.isArray(fields))
+        throw new MirrorError(
+          'INVALID_PARAMETER',
+          'result_fields must be an array of field paths, for example [\"campaign.name\"].',
+        );
+    })
   )
-    throw new MirrorError('INVALID_PARAMETER', 'result_fields must contain nonempty field paths.');
-  if (
-    input.max_items !== undefined &&
-    (!Number.isInteger(input.max_items) || input.max_items < 1 || input.max_items > 10000)
-  )
-    throw new MirrorError('INVALID_PARAMETER', 'max_items must be an integer from 1 to 10000.');
-  if (input.compact !== undefined && typeof input.compact !== 'boolean')
-    throw new MirrorError('INVALID_PARAMETER', 'compact must be boolean.');
+    set.rule('result_fields', () => {
+      if (
+        fields !== undefined &&
+        fields.some(
+          (f: unknown) =>
+            typeof f !== 'string' ||
+            !f ||
+            f.split('.').some((p: string) => !p || ['__proto__', 'prototype', 'constructor'].includes(p)),
+        )
+      )
+        throw new MirrorError('INVALID_PARAMETER', 'result_fields must contain nonempty field paths.');
+    });
+  set.rule('max_items', () => {
+    if (
+      input.max_items !== undefined &&
+      (!Number.isInteger(input.max_items) || input.max_items < 1 || input.max_items > 10000)
+    )
+      throw new MirrorError('INVALID_PARAMETER', 'max_items must be an integer from 1 to 10000.');
+  });
+  set.rule('compact', () => {
+    if (input.compact !== undefined && typeof input.compact !== 'boolean')
+      throw new MirrorError('INVALID_PARAMETER', 'compact must be boolean.');
+  });
+  set.done();
   return fields?.length || input.max_items !== undefined || input.compact
     ? {
         ...(fields?.length ? {fields} : {}),

@@ -13,6 +13,7 @@ import {normalizeAccount} from './scope.js';
 import {accountMetadataView, resolveAccountMetadata} from './account-metadata.js';
 import {profileWithinAccess, visibleProfile} from './client-scope.js';
 import {currentContractProfile, isClientCall} from './contract-profile.js';
+import {violationSet} from './violation-set.js';
 // Business inputs a client playbook may default per recipe. Regulated declarations, goal policies, resource IDs and
 // currency stay in each brief, where preflight checks them.
 export const profileDefaultKeys = [
@@ -667,11 +668,25 @@ export function clientBriefs(store: Store, actor: Actor, input: JsonObject): Jso
   if (!obj(b)) bad('Supply the brief: {name, recipe, profile_id?, business}.');
   validate(b, ['name', 'recipe', 'profile_id', 'business']);
   noSecrets(b);
-  if (typeof b.name !== 'string' || !b.name.trim() || b.name.length > 100) bad('Brief name must be 1–100 characters.');
-  const recipe = campaignRecipes.find(r => r.id === b.recipe);
-  if (!recipe) throw new MirrorError('RECIPE_NOT_FOUND', 'Choose an available campaign recipe.');
-  if (!obj(b.business)) bad('Supply the business inputs as an object.', 'RECIPE_INPUT_REQUIRED');
-  if (JSON.stringify(b.business).length > 32768) bad('Keep a brief’s business inputs under 32 KB.');
+  // r25-violations-waves-3d: every broken rule at once, with the recipe and input codes of the single refusals.
+  const set = violationSet('INVALID_ARGUMENT', ['RECIPE_NOT_FOUND', 'RECIPE_INPUT_REQUIRED'], true),
+    recipe = campaignRecipes.find(r => r.id === b.recipe);
+  set.rule('name', () => {
+    if (typeof b.name !== 'string' || !b.name.trim() || b.name.length > 100)
+      bad('Brief name must be 1–100 characters.');
+  });
+  set.rule('recipe', () => {
+    if (!recipe) throw new MirrorError('RECIPE_NOT_FOUND', 'Choose an available campaign recipe.');
+  });
+  if (
+    set.rule('business', () => {
+      if (!obj(b.business)) bad('Supply the business inputs as an object.', 'RECIPE_INPUT_REQUIRED');
+    })
+  )
+    set.rule('business', () => {
+      if (JSON.stringify(b.business).length > 32768) bad('Keep a brief’s business inputs under 32 KB.');
+    });
+  set.done();
   const profile =
     b.profile_id === undefined || b.profile_id === null || b.profile_id === ''
       ? undefined
@@ -690,8 +705,8 @@ export function clientBriefs(store: Store, actor: Actor, input: JsonObject): Jso
     id,
     {
       name: b.name.trim(),
-      recipe: recipe.id,
-      objective: recipeObjective(recipe.id),
+      recipe: recipe!.id,
+      objective: recipeObjective(recipe!.id),
       profile_id: profile?.id ?? null,
       profile_revision: profile?.revision ?? null,
       business: b.business,
@@ -702,7 +717,7 @@ export function clientBriefs(store: Store, actor: Actor, input: JsonObject): Jso
     },
     input.revision,
   );
-  audit(store, actor, 'client_brief_saved', {id, revision: record.revision, recipe: recipe.id});
+  audit(store, actor, 'client_brief_saved', {id, revision: record.revision, recipe: recipe!.id});
   return record;
 }
 /** The business objective a recipe serves, for grouping briefs and the website's objective-first chooser. */

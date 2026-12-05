@@ -4,6 +4,7 @@ import type {Store} from './store.js';
 import type {Actor, Connection, JsonObject} from './types.js';
 import {recordedCredentialHealth} from './connection-health.js';
 import {providerHooks, registeredProviderHooks} from './provider-hooks.js';
+import {violationSet} from './violation-set.js';
 
 /** Each gateway's connection operation, from its adapter (ARC-01, wave 4c round 6: src/<provider>-adapter.ts). */
 const operations: Record<string, string> = Object.fromEntries(
@@ -66,9 +67,27 @@ export function connectionDiagnostics(
   const kind = connectionDiagnosticKind(gateway, operation, input.action);
   if (!kind) invalid('This diagnostic supports status only.');
   const allowed = kind === 'qanda' ? ['action'] : ['action', 'connection_id', 'dry_run'];
-  if (Object.keys(input).some(k => !allowed.includes(k)))
-    invalid('Status does not accept authorization codes, state, redirect overrides or synchronization arguments.');
-  if (input.dry_run !== undefined && typeof input.dry_run !== 'boolean') invalid('dry_run must be a boolean.');
+  // r25-violations-waves-3d: every broken argument rule at once; the connection ID is judged only for a status that takes one.
+  const set = violationSet('INVALID_ARGUMENT', [], true);
+  set.rule('arguments', () => {
+    if (Object.keys(input).some(k => !allowed.includes(k)))
+      invalid('Status does not accept authorization codes, state, redirect overrides or synchronization arguments.');
+  });
+  // The Q&A status takes no dry_run or connection_id, so its unknown-argument rule is the whole answer.
+  if (kind !== 'qanda')
+    set.rule('dry_run', () => {
+      if (input.dry_run !== undefined && typeof input.dry_run !== 'boolean') invalid('dry_run must be a boolean.');
+    });
+  if (kind !== 'qanda')
+    set.rule('connection_id', () => {
+      if (
+        input.connection_id !== undefined &&
+        (typeof input.connection_id !== 'string' ||
+          !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(input.connection_id))
+      )
+        invalid('Select an exact connection UUID.');
+    });
+  set.done();
   if (kind === 'qanda')
     return {
       ...businessQandaRetirement,
@@ -80,12 +99,6 @@ export function connectionDiagnostics(
       next_action:
         'Remove Q&A API and Q&A notification dependencies; additional OAuth scopes cannot restore a discontinued service.',
     };
-  if (
-    input.connection_id !== undefined &&
-    (typeof input.connection_id !== 'string' ||
-      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(input.connection_id))
-  )
-    invalid('Select an exact connection UUID.');
   const all = store
     .connectionsFor(actor)
     .filter(c => c.gateway === gateway)
