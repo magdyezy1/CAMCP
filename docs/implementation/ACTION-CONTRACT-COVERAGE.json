@@ -88012,7 +88012,8 @@
         "tests/tiktok-smart-plus-lead-destinations.test.mjs",
         "tests/smartplus-app-rest.test.mjs",
         "tests/smartplus-catalog.test.mjs",
-        "tests/smartplus-catalog-service.test.mjs"
+        "tests/smartplus-catalog-service.test.mjs",
+        "tests/smartplus-catalog-rest.test.mjs"
       ],
       "live_qualification": "unverified",
       "family": "tiktok_smart_plus_ads",
@@ -88168,7 +88169,8 @@
         "tests/tiktok-smart-plus-lead-destinations.test.mjs",
         "tests/smartplus-app-rest.test.mjs",
         "tests/smartplus-catalog.test.mjs",
-        "tests/smartplus-catalog-service.test.mjs"
+        "tests/smartplus-catalog-service.test.mjs",
+        "tests/smartplus-catalog-rest.test.mjs"
       ],
       "live_qualification": "unverified",
       "family": "tiktok_smart_plus_adgroups",
@@ -88485,7 +88487,8 @@
         "tests/tiktok-smart-plus-lead-destinations.test.mjs",
         "tests/smartplus-app-rest.test.mjs",
         "tests/smartplus-catalog.test.mjs",
-        "tests/smartplus-catalog-service.test.mjs"
+        "tests/smartplus-catalog-service.test.mjs",
+        "tests/smartplus-catalog-rest.test.mjs"
       ],
       "live_qualification": "unverified",
       "family": "tiktok_smart_plus_ads",
@@ -88706,7 +88709,8 @@
         "tests/tiktok-smart-plus-lead-destinations.test.mjs",
         "tests/smartplus-app-rest.test.mjs",
         "tests/smartplus-catalog.test.mjs",
-        "tests/smartplus-catalog-service.test.mjs"
+        "tests/smartplus-catalog-service.test.mjs",
+        "tests/smartplus-catalog-rest.test.mjs"
       ],
       "live_qualification": "unverified",
       "family": "tiktok_smart_plus_adgroups",

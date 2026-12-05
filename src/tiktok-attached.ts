@@ -8,7 +8,12 @@ import {tiktokAttributionWindowPath, tiktokValidWindows} from './tiktok-attribut
 import {assertTiktokSmartPlusAdgroup} from './tiktok-smart-plus-adgroups.js';
 import {assertTiktokSmartPlusCampaign} from './tiktok-smart-plus-campaigns.js';
 import {assertTiktokSmartPlusAd} from './tiktok-smart-plus-ads.js';
-import {catalogCampaignTypes, catalogGroup, catalogKindsFor} from './tiktok-smart-plus-catalog.js';
+import {
+  catalogFillCampaign,
+  catalogGroup,
+  catalogKindsFor,
+  leadCatalogDestination,
+} from './tiktok-smart-plus-catalog.js';
 import {tiktokPreviewRoute, validateTiktokPreviewRead} from './tiktok-preview-reads.js';
 
 /**
@@ -697,13 +702,8 @@ async function fillCatalog(
   // review's own check says what a catalog campaign's ad group needs.
   if (!lookup.candidates.length) return;
   const campaign = await campaignRow(plan, stage, advertiser, b.campaign_id);
-  if (
-    campaign?.catalog_enabled !== true ||
-    campaign.objective_type !== 'WEB_CONVERSIONS' ||
-    !Object.hasOwn(catalogCampaignTypes, String(campaign.sales_destination)) ||
-    !catalogCampaignTypes[String(campaign.sales_destination)]!.includes(String(campaign.catalog_type))
-  )
-    return;
+  // A sales catalog campaign of a type its destination takes, or a lead generic one under an Instant Form ad group (r25-smartplus-catalog-rest).
+  if (!campaign || !catalogFillCampaign(campaign, b)) return;
   const kinds = catalogKindsFor(campaign);
   if (lookup.candidates.length > catalogCandidateLimit)
     throw refusal(
@@ -931,6 +931,13 @@ async function fillApp(
       // No window fill for a Growth Max ad group (S3-2): both guides' attribution row says "Not specified" and that click_attribution_window defaults to
       // THIRTY_DAYS, and a window cannot be updated once set, so TikTok's own default is left to TikTok.
       return undefined;
+    }
+    if (leadCatalogDestination(b)) {
+      // The catalog of a lead generic campaign's Instant Form, Website or TikTok Direct Message ad group (r25-smartplus-catalog-rest; create-upgraded-smart-lead-generic-catalog-ads, read 2026-12-05).
+      await fillCatalog(plan, stage, advertiser, b, next, said);
+      if (!said.length) return undefined;
+      complete(plan, advertiser, {body: next});
+      return {advertiser_id: advertiser, message: said.join(' ')};
     }
     if (b.promotion_type === 'WEBSITE') {
       // The catalog of a catalog campaign's ad group (r25-smartplus-catalog), then the windows of a conversion goal.
