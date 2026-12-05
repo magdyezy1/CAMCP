@@ -272,7 +272,13 @@ function operations(p: CompiledRequest, into?: RuleSet): {groups: string[]; ops:
  * With `into` the create's broken rules are collected there (the keys and the asset group stop the rules after them, and the case
  * value is judged only under a held parent) and the answer is undefined when any broke; without it the first one is refused.
  */
-export function pmaxCreate(c: string, r: unknown, at: string, i: number, temporary?: boolean): {group: string; node: TreeNode};
+export function pmaxCreate(
+  c: string,
+  r: unknown,
+  at: string,
+  i: number,
+  temporary?: boolean,
+): {group: string; node: TreeNode};
 export function pmaxCreate(
   c: string,
   r: unknown,
@@ -467,7 +473,7 @@ export function assertGoogleListingGroups(p: CompiledRequest): void {
     names = new Set<string>();
   for (const op of ops) {
     const name = op.remove ?? op.create!.name;
-    set.rule(op.remove ? op.at : op.create!.at + '.resourceName', () => {
+    set.rule(op.remove ? op.at! : op.create!.at + '.resourceName', () => {
       if (names.has(name))
         invalid(name + ' appears twice in this review.', {
           operation: op.remove ? op.op : op.create!.op,

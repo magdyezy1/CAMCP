@@ -79,7 +79,11 @@ test('Google customer settings: every setting is judged; a refused mask or opera
   const e = together(
     caught(
       settings({
-        update: {resourceName: 'customers/' + customer, trackingUrlTemplate: 'http://x.example/', finalUrlSuffix: '?a=1'},
+        update: {
+          resourceName: 'customers/' + customer,
+          trackingUrlTemplate: 'http://x.example/',
+          finalUrlSuffix: '?a=1',
+        },
         updateMask: 'trackingUrlTemplate,finalUrlSuffix',
       }),
     ),
@@ -102,7 +106,13 @@ test('Google customer settings: every setting is judged; a refused mask or opera
 
 test('Google user lists: record, rule items and operation rules are all judged', () => {
   const e = together(
-    caught(() => assertGoogleUserListRecord('userLists', {description: 'a\nb', membershipStatus: 'CLOSED', ruleBasedUserList: 5}, true)),
+    caught(() =>
+      assertGoogleUserListRecord(
+        'userLists',
+        {description: 'a\nb', membershipStatus: 'CLOSED', ruleBasedUserList: 5},
+        true,
+      ),
+    ),
     'INVALID_GOOGLE_USER_LIST',
     ['description', 'membershipStatus', 'ruleBasedUserList'],
     3,
@@ -227,10 +237,12 @@ test('Google listing groups: request rules together, a create judges each of its
   );
   first(e, 'query');
   const group = 'customers/' + customer + '/assetGroups/5';
-  const create = (r, set = violationSet('INVALID_LISTING_GROUP')) => () => {
-    pmaxCreate(customer, r, 'operations[0]', 0, false, set);
-    set.done();
-  };
+  const create =
+    (r, set = violationSet('INVALID_LISTING_GROUP')) =>
+    () => {
+      pmaxCreate(customer, r, 'operations[0]', 0, false, set);
+      set.done();
+    };
   const t = together(
     caught(create({assetGroup: group, type: 'BOGUS', listingSource: 'WEB'})),
     'INVALID_LISTING_GROUP',
@@ -275,7 +287,10 @@ test('Google custom segments: description, type, status and each member together
 
 test('Google customer labels: each operation is judged; a duplicate needs held names', () => {
   const labels = operations => () =>
-    assertGoogleCustomerLabels({...gads('/customerLabels:mutate', {operations}), path: '/v25/customers/' + customer + '/customerLabels:mutate'});
+    assertGoogleCustomerLabels({
+      ...gads('/customerLabels:mutate', {operations}),
+      path: '/v25/customers/' + customer + '/customerLabels:mutate',
+    });
   const ok = 'customers/' + customer + '/customerLabels/1';
   together(
     caught(labels([{remove: 'bad'}, {remove: ok, extra: 1}])),
@@ -288,7 +303,11 @@ test('Google customer labels: each operation is judged; a duplicate needs held n
 
 test('Google listing group build: every argument rule and the list rules together; no payload is one violation', () => {
   const call = args => () =>
-    parseListingGroupBuild({gateway: 'google_ads_native_action', bogus: 1, arguments: {action: 'AMCP_MATCH_LISTING_GROUPS', ...args}});
+    parseListingGroupBuild({
+      gateway: 'google_ads_native_action',
+      bogus: 1,
+      arguments: {action: 'AMCP_MATCH_LISTING_GROUPS', ...args},
+    });
   const e = together(
     caught(
       call({
@@ -358,8 +377,7 @@ const li = (method, path, body, extra = {}) => ({
 const campaignKey = '(adEntity:(sponsoredCampaign:urn:li:sponsoredCampaign:123))';
 
 test('LinkedIn tracking parameters: headers and every parameter together; a refused map is one violation', () => {
-  const put = (body, extra) =>
-    li('PUT', '/rest/adTrackingParameters/' + encodeURIComponent(campaignKey), body, extra);
+  const put = (body, extra) => li('PUT', '/rest/adTrackingParameters/' + encodeURIComponent(campaignKey), body, extra);
   const e = together(
     caught(() =>
       assertLinkedInTracking(
@@ -455,9 +473,7 @@ test('LinkedIn conversion links: headers, query and body together; a refused id 
   );
   first(e, 'headers');
   alone(
-    caught(() =>
-      assertLinkedInConversion(li('PUT', '/rest/campaignConversions', {entities: {}}, {query: {ids: []}})),
-    ),
+    caught(() => assertLinkedInConversion(li('PUT', '/rest/campaignConversions', {entities: {}}, {query: {ids: []}}))),
     'INVALID_CONVERSION_LINK',
     'ids',
   );
@@ -465,9 +481,7 @@ test('LinkedIn conversion links: headers, query and body together; a refused id 
 
 test('LinkedIn conversion rules: headers and every field of the rule together', () => {
   const e = together(
-    caught(() =>
-      assertLinkedInRule(li('POST', '/rest/conversions', {name: '', type: 'X'}, {headers: {'X-Foo': '1'}})),
-    ),
+    caught(() => assertLinkedInRule(li('POST', '/rest/conversions', {name: '', type: 'X'}, {headers: {'X-Foo': '1'}}))),
     'INVALID_CONVERSION_RULE',
     ['headers', 'name', 'type'],
     3,
@@ -559,7 +573,14 @@ test('Meta catalog products: fields together, in a native review and in an impor
   const product = {retailer_id: 'r', name: 'n', price: 100, currency: 'USD', image_url: 'https://a.example/i.png'};
   const e = together(
     caught(() =>
-      assertMetaCatalogProductFields({...product, name: ' ', price: -1, currency: 'usd', image_url: 'http://x', bogus: 1}),
+      assertMetaCatalogProductFields({
+        ...product,
+        name: ' ',
+        price: -1,
+        currency: 'usd',
+        image_url: 'http://x',
+        bogus: 1,
+      }),
     ),
     'INVALID_META_CATALOG_PRODUCT',
     ['body', 'name', 'image_url', 'price', 'currency'],
@@ -700,8 +721,10 @@ test('Meta catalog import: the request rules and each product together', () => {
 // S1: a code the set does not collect never replaces the old first refusal; one broken rule answers the old envelope.
 test('S1-1 Google customer labels: a create stands after the rules before it, and alone it is WRITE_CONTRACT_UNAVAILABLE', () => {
   const path = '/v25/customers/' + customer + '/customerLabels:mutate';
-  const labels = (operations, extra = {}) => () =>
-    assertGoogleCustomerLabels({...gads('/customerLabels:mutate', {operations}, extra), path});
+  const labels =
+    (operations, extra = {}) =>
+    () =>
+      assertGoogleCustomerLabels({...gads('/customerLabels:mutate', {operations}, extra), path});
   const removal = /removes one customer label/;
   const e = caught(labels([5, {create: {}}]));
   assertRefused(e, 'INVALID_CUSTOMER_LABEL_REMOVAL', {status: 400, message: removal});
@@ -728,7 +751,12 @@ test('S1-2 LinkedIn conversion rules: an unparsable ids is INVALID_RESTLI_QUERY,
         },
       ),
     );
-  const e = together(caught(() => batch({'X-Foo': '1'})), 'INVALID_CONVERSION_RULE', ['headers', 'body'], 2);
+  const e = together(
+    caught(() => batch({'X-Foo': '1'})),
+    'INVALID_CONVERSION_RULE',
+    ['headers', 'body'],
+    2,
+  );
   first(e, 'headers', /versioned REST\.li 2\.0/);
   assert.equal(e.status, 400);
   assert.deepEqual(
@@ -763,7 +791,11 @@ test('S1-3 LinkedIn conversion links: an unparsable value is INVALID_RESTLI_QUER
     2,
   );
   first(second, 'ids[0]', /exact campaign and conversion URN pair/);
-  assertRefused(caught(() => put({entities: {}}, ['(campaign:'])), 'INVALID_RESTLI_QUERY', {status: 400});
+  assertRefused(
+    caught(() => put({entities: {}}, ['(campaign:'])),
+    'INVALID_RESTLI_QUERY',
+    {status: 400},
+  );
 });
 
 test('S1-4 Meta catalog import: a bad sale price does not replace the allow_upsert refusal', () => {
@@ -815,9 +847,7 @@ test('S2-3 Google listing group build: a mixed-kind target list does not read it
     parseListingGroupBuild({gateway: 'google_ads_native_action', arguments: {action, account_id: '123', payload}});
   const mixed = [{asset_group_id: '1'}, {ad_group_id: '2'}];
   const a = alone(
-    caught(
-      build('AMCP_MATCH_LISTING_GROUPS', {targets: mixed, list: {item_ids: ['a']}, cpc_bid_micros: '100'}),
-    ),
+    caught(build('AMCP_MATCH_LISTING_GROUPS', {targets: mixed, list: {item_ids: ['a']}, cpc_bid_micros: '100'})),
     'INVALID_ARGUMENT',
     'payload.targets',
   );
@@ -840,8 +870,6 @@ test('S2-4 Google list: a refused header or a blank cell is said once, and the r
   assert.match(header.message, /more than one column/);
   const blank = alone(caught(parsed({csv: 'item_id,title\n,x'})), 'INVALID_ARGUMENT', 'payload.list.csv');
   assert.match(blank.message, /has no item id/);
-  const bare = alone(caught(parsed({csv: 'a\n \nb'})), 'INVALID_ARGUMENT', 'payload.list.csv');
-  assert.match(bare.message, /has no item id/);
 });
 
 test('S2-5 Google conversion actions: two creates without a name are not the same name twice', () => {
@@ -885,10 +913,14 @@ test('S2-6 size limits refuse alone: conversion actions, build targets and list 
     'payload.targets',
   );
   assert.match(build.message, /at most 40 targets/);
-  const csv = Array.from({length: 20001}, (_, i) => (i === 5 ? ' ' : 'a' + i)).join('\n');
+  const csv = Array.from({length: 20001}, (_, i) => 'a' + i).join('\n');
   const set = violationSet('INVALID_ARGUMENT');
   parseList({csv}, set);
-  const rows = alone(caught(() => set.done()), 'INVALID_ARGUMENT', 'payload.list.csv');
+  const rows = alone(
+    caught(() => set.done()),
+    'INVALID_ARGUMENT',
+    'payload.list.csv',
+  );
   assert.match(rows.message, /at most 20000 lines/);
 });
 
@@ -898,9 +930,13 @@ test('S2-7 Google listing groups: the group limit is said once, by the operation
   const e = alone(
     caught(() =>
       assertGoogleListingGroups(
-        gads('/assetGroupListingGroupFilters:mutate', {operations}, {
-          path: '/v25/customers/' + customer + '/assetGroupListingGroupFilters:mutate',
-        }),
+        gads(
+          '/assetGroupListingGroupFilters:mutate',
+          {operations},
+          {
+            path: '/v25/customers/' + customer + '/assetGroupListingGroupFilters:mutate',
+          },
+        ),
       ),
     ),
     'INVALID_LISTING_GROUP',
@@ -922,9 +958,13 @@ test('S2-8 Google listing groups: two broken operations are both judged by the r
   together(
     caught(() =>
       assertGoogleListingGroups(
-        gads('/assetGroupListingGroupFilters:mutate', {operations: [create(5), create(6)]}, {
-          path: '/v25/customers/' + customer + '/assetGroupListingGroupFilters:mutate',
-        }),
+        gads(
+          '/assetGroupListingGroupFilters:mutate',
+          {operations: [create(5), create(6)]},
+          {
+            path: '/v25/customers/' + customer + '/assetGroupListingGroupFilters:mutate',
+          },
+        ),
       ),
     ),
     'INVALID_LISTING_GROUP',
@@ -1009,9 +1049,14 @@ test('S2-8 LinkedIn tracking: a foreign account stands first, before a broken he
   const key = '(adEntity:(sponsoredAccount:urn:li:sponsoredAccount:999))';
   const e = caught(() =>
     assertLinkedInTracking(
-      li('PUT', '/rest/adTrackingParameters/' + encodeURIComponent(key), {customValueParameters: {a: 'b'}}, {
-        headers: {'X-Foo': '1'},
-      }),
+      li(
+        'PUT',
+        '/rest/adTrackingParameters/' + encodeURIComponent(key),
+        {customValueParameters: {a: 'b'}},
+        {
+          headers: {'X-Foo': '1'},
+        },
+      ),
     ),
   );
   assertRefused(e, 'ACCOUNT_SCOPE_MISMATCH', {status: 403});

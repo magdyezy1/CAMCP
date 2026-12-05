@@ -180,8 +180,7 @@ export function assertGoogleCustomerSettings(p: CompiledRequest): void {
         return;
       }
       if (f === 'videoBrandSafetySuitability') {
-        if (!suitability.includes(String(v)))
-          invalid('videoBrandSafetySuitability is ' + suitability.join(', ') + '.');
+        if (!suitability.includes(String(v))) invalid('videoBrandSafetySuitability is ' + suitability.join(', ') + '.');
         return;
       }
       if (

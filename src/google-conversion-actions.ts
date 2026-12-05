@@ -174,9 +174,7 @@ function shape(row: JsonObject, creating: boolean, set: RuleSet, at: string) {
   if (row.attributionModelSettings && leaves.attributionModelSettings !== false)
     rule(set, at + '.attributionModelSettings', () => {
       if (!attribution.includes(row.attributionModelSettings.attributionModel))
-        fail(
-          'Only Google last-click and data-driven attribution are qualified. Eligibility remains a provider check.',
-        );
+        fail('Only Google last-click and data-driven attribution are qualified. Eligibility remains a provider check.');
     });
   if (creating) {
     const typed = rule(set, at + '.type', () => {
@@ -292,7 +290,11 @@ export function assertGoogleConversionAction(p: CompiledRequest) {
             leaves = Object.keys(r)
               .filter(k => k !== 'resourceName')
               .flatMap(k => (nested[k] ? Object.keys(r[k]).map(f => k + '.' + f) : [k]));
-          if (!leaves.length || new Set(mask).size !== mask.length || stable([...mask].sort()) !== stable(leaves.sort()))
+          if (
+            !leaves.length ||
+            new Set(mask).size !== mask.length ||
+            stable([...mask].sort()) !== stable(leaves.sort())
+          )
             fail(
               'The native mask must match every explicit mutable leaf. Nulls, whole-object masks, wildcards and implicit clearing are unsupported.',
             );

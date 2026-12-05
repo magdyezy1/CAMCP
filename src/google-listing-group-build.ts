@@ -162,7 +162,8 @@ export function parseList(value: unknown, into?: RuleSet): ParsedList | undefine
     return held;
   };
   const field = 'payload.list';
-  if (!run(field, () => !obj(value) && bad('payload.list is {item_ids: [...]} or {csv: "..."}.', field))) return undefined;
+  if (!run(field, () => !obj(value) && bad('payload.list is {item_ids: [...]} or {csv: "..."}.', field)))
+    return undefined;
   const v = value as JsonObject,
     keys = Object.keys(v);
   if (
@@ -455,13 +456,12 @@ export function parseListingGroupBuild(input: JsonObject): BuildCall {
     if (input.supersedes_review_id !== undefined && typeof input.supersedes_review_id !== 'string')
       bad('supersedes_review_id is the ID of a review.', 'supersedes_review_id');
   });
-  let source: Target | undefined,
-    parsed: ParsedList | undefined,
-    bid: string | undefined;
+  let source: Target | undefined, parsed: ParsedList | undefined, bid: string | undefined;
   if (copying) {
     if (
       set.rule('payload.source', () => {
-        if (body.source === undefined) bad('payload.source names the ad group or asset group to copy.', 'payload.source');
+        if (body.source === undefined)
+          bad('payload.source names the ad group or asset group to copy.', 'payload.source');
       })
     ) {
       source = take(set, 'payload.source', () => targetOf(body.source, 'payload.source'));

@@ -119,8 +119,7 @@ function checkSchedule(v: unknown, field: string, into?: RuleSet): void {
   });
   run('', () => {
     const extra = Object.keys(s).filter(k => !scheduleKeys.includes(k));
-    if (extra.length)
-      invalid(field + ' takes ' + scheduleKeys.join(', ') + '; unqualified: ' + extra.join(', ') + '.');
+    if (extra.length) invalid(field + ' takes ' + scheduleKeys.join(', ') + '; unqualified: ' + extra.join(', ') + '.');
   });
   run('.url', () => {
     let url: URL | undefined;

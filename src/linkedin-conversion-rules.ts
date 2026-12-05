@@ -195,9 +195,7 @@ export function assertLinkedInRule(p: CompiledRequest) {
       (p.query.account !== undefined && p.query.account !== selected) ||
       (!creating(p) && p.query.account !== selected)
     )
-      fail(
-        'Bind the request to its exact account. Automatic campaign association is a separate unqualified workflow.',
-      );
+      fail('Bind the request to its exact account. Automatic campaign association is a separate unqualified workflow.');
   });
   // The rows are judged together by ruleInputs (their own violations are listed); the account of each row is judged when they all held.
   let inputs: {ids: string[]; values: JsonObject[]} | undefined;

@@ -67,9 +67,7 @@ export function conversionPairs(p: CompiledRequest, into?: RuleSet): Pair[] | un
   let values: unknown;
   if (
     !run('ids', () => {
-      values = single(p)
-        ? [pair(decodeURIComponent(p.path.slice('/rest/campaignConversions/'.length)))]
-        : p.query.ids;
+      values = single(p) ? [pair(decodeURIComponent(p.path.slice('/rest/campaignConversions/'.length)))] : p.query.ids;
       if (typeof values === 'string') values = parseLinkedInValue(values);
       if (!Array.isArray(values) || !values.length || values.length > 25)
         fail('Review 1–25 distinct campaign/conversion pairs.');
@@ -83,7 +81,8 @@ export function conversionPairs(p: CompiledRequest, into?: RuleSet): Pair[] | un
     if (!run('ids[' + i + ']', () => void pairs.push(pair(v)))) whole = false;
   });
   // The duplicate rule compares every pair, so it runs when each pair held.
-  if (whole) run('ids', () => new Set(pairs.map(pairKey)).size !== pairs.length && fail('Each pair may appear only once.'));
+  if (whole)
+    run('ids', () => new Set(pairs.map(pairKey)).size !== pairs.length && fail('Each pair may appear only once.'));
   return !into || whole ? pairs : undefined;
 }
 export function assertLinkedInConversion(p: CompiledRequest) {
@@ -127,7 +126,13 @@ export function assertLinkedInConversion(p: CompiledRequest) {
       });
     return set.done();
   }
-  if (!set.rule('body', () => (!only(p.body, ['entities']) || !object(p.body.entities)) && fail('Batch PUT requires a native entities map.')))
+  if (
+    !set.rule(
+      'body',
+      () =>
+        (!only(p.body, ['entities']) || !object(p.body.entities)) && fail('Batch PUT requires a native entities map.'),
+    )
+  )
     return set.done();
   const found = new Set<string>();
   let whole = true;

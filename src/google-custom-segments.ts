@@ -115,13 +115,13 @@ export function assertGoogleSegmentRecord(kind: string, row: JsonObject, creatin
   if (row.members !== undefined && present) {
     const list = row.members;
     const sized = set.rule('members', () => {
-      if (!Array.isArray(list) || list.length > 1000) fail('A complete segment supports at most 1000 members per review.');
+      if (!Array.isArray(list) || list.length > 1000)
+        fail('A complete segment supports at most 1000 members per review.');
     });
     if (!sized) return set.done();
     // Each member's checks run one after another on one value, so a member is one violation; the duplicate rule needs every member held.
     const held = (list as unknown[]).map((v, i) => set.rule('members[' + i + ']', () => void member(v, interest)));
-    if (held.every(Boolean))
-      set.rule('members', () => void members(list, interest));
+    if (held.every(Boolean)) set.rule('members', () => void members(list, interest));
   }
   set.done();
 }

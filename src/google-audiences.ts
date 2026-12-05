@@ -162,7 +162,8 @@ export function assertGoogleAudienceRecord(r: JsonObject, creating: boolean, cus
       invalid('Only CUSTOMER-scoped audiences are qualified; asset-group audiences cannot carry a name.');
   });
   set.rule('assetGroup', () => {
-    if (r.assetGroup !== undefined) invalid('assetGroup applies only to asset-group audiences, which are not qualified.');
+    if (r.assetGroup !== undefined)
+      invalid('assetGroup applies only to asset-group audiences, which are not qualified.');
   });
   set.rule('name', () => {
     if (creating && typeof r.name !== 'string') invalid('A customer-scoped audience needs a name.');
