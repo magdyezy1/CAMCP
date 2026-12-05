@@ -130,7 +130,12 @@ import {
 import {tiktokCreated} from './tiktok-write-reconciliation.js';
 import {tiktokNameLookup} from './tiktok-name-lookup.js';
 import {resolveTiktokCatalogRequest, tiktokCatalogBindingHooks, tiktokCatalogOrigin} from './tiktok-catalog-scope.js';
-import {resolveTiktokAttached, tiktokAttachedAdmits, tiktokQualifiedRefusal} from './tiktok-attached.js';
+import {
+  resolveTiktokAttached,
+  tiktokAttachedAdmits,
+  tiktokInspectProbe,
+  tiktokQualifiedRefusal,
+} from './tiktok-attached.js';
 import {catalogCreateRoute, locationCurrencyRoute, withCatalogCountry} from './tiktok-catalog-regions.js';
 import {tiktokAdvertiserInfoPath, tiktokAdvertiserQuery, tiktokAdvertiserState} from './tiktok-advertiser-state.js';
 import {tiktokClone} from './tiktok-campaign-clone.js';
@@ -627,6 +632,7 @@ export const tiktokHooks: ProviderHooks = Object.freeze({
   // in the Business Center and the currency of a catalog request, then in the attachments (r25-auto-tiktok): the two touch no request alike.
   resourceBindings: Object.freeze({
     ...tiktokCatalogBindingHooks,
+    inspectProbe: tiktokInspectProbe,
     async resolve(plan: CompiledRequest, stage: ResolveStage): Promise<JsonObject | undefined> {
       const center = await resolveTiktokCatalogRequest(plan, stage),
         attached = await resolveTiktokAttached(plan, stage);

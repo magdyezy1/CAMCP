@@ -883,7 +883,26 @@ function fillRequestId(
     message:
       'request_id ' +
       value +
-      ', filled by AMCP: TikTok requires one on this create and uses it to create the object only once. It is derived from this review, so a later review of the same request has another key; send your own request_id to use one.',
+      ', filled by AMCP: TikTok requires one on this create and uses it to create the object only once. It is derived from this review, so a later review of the same request has another key, except a replacement of an uncertain create, which keeps the key of the review it replaces. Send your own request_id to use one.',
+  };
+}
+/** An inspect's judgement of a keyless Smart+ create (the hook of `ResourceBindingHooks.inspectProbe`): the same request with a key present, and what a prepare does. */
+export function tiktokInspectProbe(plan: CompiledRequest): {plan: CompiledRequest; message: string} | undefined {
+  const b = plan.body,
+    route = routeOf(plan);
+  if (
+    plan.gateway !== gateway ||
+    (plan.origin && plan.origin !== origin) ||
+    plan.method !== 'POST' ||
+    (route !== smartAdgroupCreateRoute && route !== smartCampaignCreateRoute) ||
+    !obj(b) ||
+    b.request_id !== undefined
+  )
+    return undefined;
+  return {
+    plan: {...plan, body: {...b, request_id: '1'}},
+    message:
+      'request_id is left out: TikTok requires one on this create, and AMCP fills one when this is prepared and says so in the review. Send your own request_id to use one.',
   };
 }
 async function fillApp(

@@ -1187,6 +1187,11 @@ export interface ResourceBindingHooks {
    * sentence of AMCP's, and the answer's `data` is marked untrusted as every provider text is.
    */
   resolve?(plan: CompiledRequest, stage: ResolveStage): Promise<JsonObject | undefined>;
+  /**
+   * An inspect never fills (it makes no lookup and sends nothing), so a key that a prepare fills would be refused as missing: this returns the plan to
+   * judge with the key present, and the sentence that says a prepare fills it; undefined for a request that needs none (TikTok's Smart+ request_id).
+   */
+  inspectProbe?(plan: CompiledRequest): {plan: CompiledRequest; message: string} | undefined;
 }
 /**
  * What `ResourceBindingHooks.bind` may read live (r25-bind-panel): one kind of the login's website discovery (src/<provider>-login.ts),

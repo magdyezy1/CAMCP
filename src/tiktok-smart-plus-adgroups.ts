@@ -850,7 +850,7 @@ export function assertTiktokSmartPlusAdgroup(plan: CompiledRequest, body: JsonOb
     )
       invalid(
         'request_id',
-        'request_id is required: a string holding a positive 64-bit integer, which TikTok uses to create the ad group only once.',
+        'request_id, when sent, must be a string holding a positive 64-bit integer, which TikTok uses to create the ad group only once; leave it out and AMCP fills one at prepare.',
       );
   });
   set.rule('campaign_id', () => {
