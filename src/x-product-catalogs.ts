@@ -20,6 +20,7 @@ import {
   type Fetch,
 } from './x-catalogs.js';
 import {createsOnPost, defineFamily} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * X product catalogs, opened by the owner on 2026-09-29. X Ads API v12, "Catalog Management API Reference" (docs.x.com,
@@ -61,15 +62,24 @@ export function assertXCatalog(p: CompiledRequest): void {
   const b = p.body,
     fields = kind === 'create' ? ['name', 'user_id'] : ['name'];
   if (!object(b)) invalid('Send the catalog as {' + fields.join(', ') + '}.');
-  const extra = Object.keys(b).filter(k => !fields.includes(k));
-  if (extra.length)
-    invalid('A catalog ' + kind + ' takes ' + fields.join(' and ') + '; unqualified: ' + extra.join(', ') + '.');
-  if (!text(b.name, nameBound))
-    invalid('name has 1 to ' + nameBound + ' characters without surrounding spaces or control characters.');
-  if (kind === 'create' && (typeof b.user_id !== 'string' || !xSnowflake.test(b.user_id)))
-    invalid(
-      "user_id is required: the ID, as a string, of the FULL promotable user of the selected ad account whose catalog this is (X's one catalog per user).",
-    );
+  // r25-violations-waves-2b (#39): every rule is judged and the write is refused once with all (the account above stays first and alone).
+  const set = violationSet('INVALID_X_CATALOG');
+  set.rule('body', () => {
+    const extra = Object.keys(b).filter(k => !fields.includes(k));
+    if (extra.length)
+      invalid('A catalog ' + kind + ' takes ' + fields.join(' and ') + '; unqualified: ' + extra.join(', ') + '.');
+  });
+  set.rule('name', () => {
+    if (!text(b.name, nameBound))
+      invalid('name has 1 to ' + nameBound + ' characters without surrounding spaces or control characters.');
+  });
+  set.rule('user_id', () => {
+    if (kind === 'create' && (typeof b.user_id !== 'string' || !xSnowflake.test(b.user_id)))
+      invalid(
+        "user_id is required: the ID, as a string, of the FULL promotable user of the selected ad account whose catalog this is (X's one catalog per user).",
+      );
+  });
+  set.done();
 }
 const stateRead = (p: CompiledRequest, state: State): Read => ({
   ...(xCatalogRead(p, '/12/accounts/' + p.accountId + '/promotable_users', {count: 200}) as Read),

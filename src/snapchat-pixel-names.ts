@@ -1,6 +1,7 @@
 import type {ReviewedFamily} from './reviewed-family.js';
 import type {CompiledRequest, Connection, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
+import {violationSet} from './violation-set.js';
 import {defineFamily, fail, stateReadOf} from './family-kit.js';
 
 /**
@@ -57,19 +58,41 @@ export function assertSnapPixelName(p: CompiledRequest): void {
     b.pixels.length > maxItems
   )
     invalid('Send {pixels: [...]} with 1–' + maxItems + ' pixels.');
-  const ids = new Set<string>();
+  // r25-violations-waves-2b (#27): every pixel's rules are judged and the rename is refused once with all; a pixel whose shape was refused is
+  // judged by that alone, and the duplicate rule reads an id that held.
+  const ids = new Set<string>(),
+    set = violationSet('INVALID_SNAPCHAT_PIXEL_NAME');
   (b.pixels as unknown[]).forEach((x, i) => {
     const at = 'pixels[' + i + ']';
-    if (!object(x) || Object.keys(x).sort().join() !== ['id', 'name', owner].sort().join())
-      invalid(at + ' takes id, name and ' + owner + '; only the name of a pixel changes.');
-    if (!snapId(x.id)) invalid(at + '.id names the pixel.');
-    if (ids.has(x.id)) invalid('Each pixel appears once per request.');
-    ids.add(x.id);
-    if (x[owner] !== ownerOf(p))
-      invalid(at + '.' + owner + ' is the ' + (level === 'account' ? 'ad account' : 'organization') + ' in the path.');
-    if (!text(x.name, 1, 375))
-      invalid(at + '.name has 1–375 characters without surrounding spaces or control characters.');
+    if (
+      !set.rule(at, () => {
+        if (!object(x) || Object.keys(x).sort().join() !== ['id', 'name', owner].sort().join())
+          invalid(at + ' takes id, name and ' + owner + '; only the name of a pixel changes.');
+      })
+    )
+      return;
+    const o = x as JsonObject;
+    if (
+      set.rule(at + '.id', () => {
+        if (!snapId(o.id)) invalid(at + '.id names the pixel.');
+      })
+    )
+      set.rule(at + '.id', () => {
+        if (ids.has(o.id as string)) invalid('Each pixel appears once per request.');
+        ids.add(o.id as string);
+      });
+    set.rule(at + '.' + owner, () => {
+      if (o[owner] !== ownerOf(p))
+        invalid(
+          at + '.' + owner + ' is the ' + (level === 'account' ? 'ad account' : 'organization') + ' in the path.',
+        );
+    });
+    set.rule(at + '.name', () => {
+      if (!text(o.name, 1, 375))
+        invalid(at + '.name has 1–375 characters without surrounding spaces or control characters.');
+    });
   });
+  set.done();
 }
 function read(p: CompiledRequest, path: string, extra: Partial<Read> = {}): Read {
   return stateReadOf<Read>(

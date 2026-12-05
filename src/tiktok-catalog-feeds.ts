@@ -17,6 +17,7 @@ import {
 import {tiktokCatalogIdPattern} from './tiktok-catalog-scope.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {defineFamily, fail} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * TikTok catalog feeds: create, update, switch the schedule and delete (r25-m4b-catalogs, stage D). Pages read 2026-11-29
@@ -93,58 +94,93 @@ const feedsOf = (states: JsonObject[]): JsonObject[] => {
 function checkSchedule(b: JsonObject): void {
   const s = b.schedule_param;
   if (s === undefined) return;
-  if (!obj(s)) invalid(code, 'schedule_param', 'schedule_param must be an object.');
-  for (const key of Object.keys(s))
-    if (!scheduleKeys.includes(key)) invalid(code, 'schedule_param.' + key, '"' + key + '" is not a schedule field.');
-  const src = s.source;
+  // r25-violations-waves-2b (#62): every schedule rule is judged and the feed is refused once with all. Nothing runs on a schedule or a source
+  // that is no object; the interval_count reads an interval_type that held.
+  const set = violationSet(code);
+  if (
+    !set.rule('schedule_param', () => !obj(s) && invalid(code, 'schedule_param', 'schedule_param must be an object.'))
+  )
+    return set.done();
+  const sp = s as JsonObject;
+  for (const key of Object.keys(sp))
+    set.rule('schedule_param.' + key, () => {
+      if (!scheduleKeys.includes(key)) invalid(code, 'schedule_param.' + key, '"' + key + '" is not a schedule field.');
+    });
+  const src = sp.source;
   let uri: unknown;
   if (src !== undefined) {
-    if (!obj(src)) invalid(code, 'schedule_param.source', 'source must be an object.');
-    for (const key of Object.keys(src))
-      if (key === 'username' || key === 'password')
+    if (
+      !set.rule(
+        'schedule_param.source',
+        () => !obj(src) && invalid(code, 'schedule_param.source', 'source must be an object.'),
+      )
+    )
+      return set.done();
+    const so = src as JsonObject;
+    for (const key of Object.keys(so))
+      set.rule('schedule_param.source.' + key, () => {
+        if (key === 'username' || key === 'password')
+          invalid(
+            code,
+            'schedule_param.source.' + key,
+            'A password-protected feed is outside the reviewed contract: AMCP does not carry a feed password through a review. Host the feed without a password.',
+          );
+        else if (key !== 'uri')
+          invalid(code, 'schedule_param.source.' + key, '"' + key + '" is not a feed source field.');
+      });
+    uri = so.uri;
+    if (uri !== undefined)
+      set.rule('schedule_param.source.uri', () => {
+        let url: URL | undefined;
+        try {
+          url = new URL(String(uri));
+        } catch {
+          /* refused below */
+        }
+        if (typeof uri !== 'string' || !url || !['http:', 'https:', 'ftp:', 'sftp:'].includes(url.protocol))
+          invalid(code, 'schedule_param.source.uri', 'uri must be a URL that starts with http, https, ftp or sftp.');
+        if (url.username || url.password)
+          invalid(code, 'schedule_param.source.uri', 'uri must not carry a user name or password.');
+      });
+  }
+  const type = sp.interval_type;
+  const typed = set.rule('schedule_param.interval_type', () => {
+    if (type !== undefined && !Object.hasOwn(intervalCounts, String(type)))
+      invalid(code, 'schedule_param.interval_type', 'interval_type must be HOURLY, DAILY or MONTHLY.');
+  });
+  if (typed)
+    set.rule('schedule_param.interval_count', () => {
+      if (
+        sp.interval_count !== undefined &&
+        !(typeof type === 'string' && int(sp.interval_count, 1, intervalCounts[type] ?? 0))
+      )
         invalid(
           code,
-          'schedule_param.source.' + key,
-          'A password-protected feed is outside the reviewed contract: AMCP does not carry a feed password through a review. Host the feed without a password.',
+          'schedule_param.interval_count',
+          'interval_count must be 1 to 23 hourly, 1 to 30 daily or 1 to 12 monthly.',
         );
-      else if (key !== 'uri')
-        invalid(code, 'schedule_param.source.' + key, '"' + key + '" is not a feed source field.');
-    uri = src.uri;
-    if (uri !== undefined) {
-      let url: URL | undefined;
-      try {
-        url = new URL(String(uri));
-      } catch {
-        /* refused below */
-      }
-      if (typeof uri !== 'string' || !url || !['http:', 'https:', 'ftp:', 'sftp:'].includes(url.protocol))
-        invalid(code, 'schedule_param.source.uri', 'uri must be a URL that starts with http, https, ftp or sftp.');
-      if (url!.username || url!.password)
-        invalid(code, 'schedule_param.source.uri', 'uri must not carry a user name or password.');
-    }
-  }
-  const type = s.interval_type;
-  if (type !== undefined && !Object.hasOwn(intervalCounts, String(type)))
-    invalid(code, 'schedule_param.interval_type', 'interval_type must be HOURLY, DAILY or MONTHLY.');
-  if (
-    s.interval_count !== undefined &&
-    !(typeof type === 'string' && int(s.interval_count, 1, intervalCounts[type] ?? 0))
-  )
-    invalid(
-      code,
-      'schedule_param.interval_count',
-      'interval_count must be 1 to 23 hourly, 1 to 30 daily or 1 to 12 monthly.',
-    );
-  if (s.timezone !== undefined && (typeof s.timezone !== 'string' || !s.timezone.trim()))
-    invalid(code, 'schedule_param.timezone', 'timezone must be a time zone name such as Africa/Accra.');
-  if (s.day_of_month !== undefined && !int(s.day_of_month, 1, 31))
-    invalid(code, 'schedule_param.day_of_month', 'day_of_month must be a day of the month.');
-  if (s.hour !== undefined && !int(s.hour, 0, 23)) invalid(code, 'schedule_param.hour', 'hour must be 0 to 23.');
-  if (s.minute !== undefined && !int(s.minute, 0, 59))
-    invalid(code, 'schedule_param.minute', 'minute must be 0 to 59.');
-  const given = [uri, type, s.timezone].filter(v => v !== undefined).length;
-  if (given > 0 && given < 3)
-    invalid(code, 'schedule_param', 'uri, interval_type and timezone are required together (TikTok’s page).');
+    });
+  set.rule('schedule_param.timezone', () => {
+    if (sp.timezone !== undefined && (typeof sp.timezone !== 'string' || !sp.timezone.trim()))
+      invalid(code, 'schedule_param.timezone', 'timezone must be a time zone name such as Africa/Accra.');
+  });
+  set.rule('schedule_param.day_of_month', () => {
+    if (sp.day_of_month !== undefined && !int(sp.day_of_month, 1, 31))
+      invalid(code, 'schedule_param.day_of_month', 'day_of_month must be a day of the month.');
+  });
+  set.rule('schedule_param.hour', () => {
+    if (sp.hour !== undefined && !int(sp.hour, 0, 23)) invalid(code, 'schedule_param.hour', 'hour must be 0 to 23.');
+  });
+  set.rule('schedule_param.minute', () => {
+    if (sp.minute !== undefined && !int(sp.minute, 0, 59))
+      invalid(code, 'schedule_param.minute', 'minute must be 0 to 59.');
+  });
+  set.rule('schedule_param', () => {
+    const given = [uri, type, sp.timezone].filter(v => v !== undefined).length;
+    if (given > 0 && given < 3)
+      invalid(code, 'schedule_param', 'uri, interval_type and timezone are required together (TikTok’s page).');
+  });
+  set.done();
 }
 const overwrites = (b: JsonObject) => b.update_mode === 'OVERWRITE';
 const scheduleView = (b: JsonObject) => {

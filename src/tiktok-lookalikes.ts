@@ -5,6 +5,7 @@ import {MirrorError} from './errors.js';
 import type {CompiledRequest, JsonObject} from './types.js';
 import {tiktokAudienceGetPath, tiktokLookalikePath} from './tiktok-paths.js';
 import {defineFamily} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 import {tiktokAdvertiserRead} from './tiktok-advertiser-state.js';
 
 /**
@@ -75,35 +76,64 @@ function only(v: JsonObject, keys: string[], path: string) {
 
 /** Validates the request before review; nothing here reads or contacts TikTok. */
 export function assertTiktokLookalike(plan: CompiledRequest, body: JsonObject): void {
-  only(body, ['advertiser_id', 'custom_audience_name', 'lookalike_spec'], '');
-  if (body.advertiser_id !== undefined && String(body.advertiser_id) !== plan.accountId)
-    invalid('advertiser_id', 'advertiser_id must equal the selected advertiser.');
-  if (typeof body.custom_audience_name !== 'string' || !body.custom_audience_name.trim())
-    invalid('custom_audience_name', 'custom_audience_name must be nonempty text.');
-  if ([...body.custom_audience_name].length > 128)
-    invalid('custom_audience_name', 'custom_audience_name has a documented maximum of 128 characters.');
+  // r25-violations-waves-2b (#30): every rule is judged and the create is refused once with all; the spec's rules run only when the spec is an
+  // object, and the name's length reads a name that is nonempty text.
+  const set = violationSet('INVALID_TIKTOK_LOOKALIKE');
+  set.rule('request', () => only(body, ['advertiser_id', 'custom_audience_name', 'lookalike_spec'], ''));
+  set.rule('advertiser_id', () => {
+    if (body.advertiser_id !== undefined && String(body.advertiser_id) !== plan.accountId)
+      invalid('advertiser_id', 'advertiser_id must equal the selected advertiser.');
+  });
+  if (
+    set.rule('custom_audience_name', () => {
+      if (typeof body.custom_audience_name !== 'string' || !body.custom_audience_name.trim())
+        invalid('custom_audience_name', 'custom_audience_name must be nonempty text.');
+    })
+  )
+    set.rule('custom_audience_name', () => {
+      if ([...(body.custom_audience_name as string)].length > 128)
+        invalid('custom_audience_name', 'custom_audience_name has a documented maximum of 128 characters.');
+    });
   const spec = body.lookalike_spec;
-  if (!obj(spec)) invalid('lookalike_spec', 'lookalike_spec must be an object.');
-  only(
-    spec,
-    ['source_audience_id', 'include_source', 'mobile_os', 'placements', 'location_ids', 'audience_size'],
-    'lookalike_spec/',
+  if (
+    !set.rule('lookalike_spec', () => {
+      if (!obj(spec)) invalid('lookalike_spec', 'lookalike_spec must be an object.');
+    })
+  )
+    return set.done();
+  const s = spec as JsonObject;
+  set.rule('lookalike_spec', () =>
+    only(
+      s,
+      ['source_audience_id', 'include_source', 'mobile_os', 'placements', 'location_ids', 'audience_size'],
+      'lookalike_spec/',
+    ),
   );
-  if (!digits(spec.source_audience_id))
-    invalid('lookalike_spec/source_audience_id', 'source_audience_id must be a TikTok audience ID.');
-  if (typeof spec.include_source !== 'boolean')
-    invalid('lookalike_spec/include_source', 'include_source is required and must be true or false.');
-  if (!['ALL', 'IOS', 'ANDROID'].includes(spec.mobile_os))
-    invalid('lookalike_spec/mobile_os', 'mobile_os must be ALL, IOS or ANDROID.');
-  const list = (field: string, values: string[]) => {
-    const v = spec[field];
-    if (!Array.isArray(v) || !v.length || new Set(v).size !== v.length || !v.every(x => values.includes(x)))
-      invalid('lookalike_spec/' + field, field + ' must list unique values from: ' + values.join(', ') + '.');
-  };
+  set.rule('lookalike_spec/source_audience_id', () => {
+    if (!digits(s.source_audience_id))
+      invalid('lookalike_spec/source_audience_id', 'source_audience_id must be a TikTok audience ID.');
+  });
+  set.rule('lookalike_spec/include_source', () => {
+    if (typeof s.include_source !== 'boolean')
+      invalid('lookalike_spec/include_source', 'include_source is required and must be true or false.');
+  });
+  set.rule('lookalike_spec/mobile_os', () => {
+    if (!['ALL', 'IOS', 'ANDROID'].includes(s.mobile_os as string))
+      invalid('lookalike_spec/mobile_os', 'mobile_os must be ALL, IOS or ANDROID.');
+  });
+  const list = (field: string, values: string[]) =>
+    set.rule('lookalike_spec/' + field, () => {
+      const v = s[field];
+      if (!Array.isArray(v) || !v.length || new Set(v).size !== v.length || !v.every(x => values.includes(x)))
+        invalid('lookalike_spec/' + field, field + ' must list unique values from: ' + values.join(', ') + '.');
+    });
   list('placements', placements);
   list('location_ids', locations);
-  if (!['NARROW', 'BALANCED', 'BROAD'].includes(spec.audience_size))
-    invalid('lookalike_spec/audience_size', 'audience_size must be NARROW, BALANCED or BROAD.');
+  set.rule('lookalike_spec/audience_size', () => {
+    if (!['NARROW', 'BALANCED', 'BROAD'].includes(s.audience_size as string))
+      invalid('lookalike_spec/audience_size', 'audience_size must be NARROW, BALANCED or BROAD.');
+  });
+  set.done();
 }
 
 /** The seed audience is read before review and again before execution. */

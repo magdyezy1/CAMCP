@@ -7,6 +7,7 @@ import type {CompiledRequest, DeclaredOperation, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {defineFamily, fail, stateReadOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Renaming and deleting TikTok custom conversions of pixels, per API for Business v1.3 "Update a Custom Conversion",
@@ -58,18 +59,29 @@ export function assertTiktokConversionEdit(p: CompiledRequest): void {
     invalid('This request takes ' + allowed.join(', ') + '; rules, events and the event source cannot change.');
   if (String(b.advertiser_id) !== p.accountId)
     fail('ACCOUNT_SCOPE_MISMATCH', 'advertiser_id must be the selected advertiser.', {}, 403);
-  if (!numeric(b.custom_conversion_id)) invalid('custom_conversion_id is the numeric ID of the custom conversion.');
-  if (kind === 'delete') return;
-  if (b.name === undefined && b.description === undefined) invalid('An update sets name, description or both.');
-  if (b.name !== undefined) {
+  // r25-violations-waves-2b (#32): the shape guard and the account scope above stay first; the id and the update's own rules are judged
+  // together and refused once with all.
+  const set = violationSet('INVALID_TIKTOK_CUSTOM_CONVERSION_EDIT');
+  set.rule('custom_conversion_id', () => {
+    if (!numeric(b.custom_conversion_id)) invalid('custom_conversion_id is the numeric ID of the custom conversion.');
+  });
+  if (kind === 'delete') return set.done();
+  set.rule('name', () => {
+    if (b.name === undefined && b.description === undefined) invalid('An update sets name, description or both.');
+  });
+  set.rule('name', () => {
+    if (b.name === undefined) return;
     const problem = tiktokConversionNameProblem(b.name);
     if (problem) invalid(problem);
-  }
-  if (
-    b.description !== undefined &&
-    (typeof b.description !== 'string' || [...b.description].length > 500 || emoji.test(b.description))
-  )
-    invalid('description is text of at most 500 characters without emoji.');
+  });
+  set.rule('description', () => {
+    if (
+      b.description !== undefined &&
+      (typeof b.description !== 'string' || [...b.description].length > 500 || emoji.test(b.description))
+    )
+      invalid('description is text of at most 500 characters without emoji.');
+  });
+  set.done();
 }
 const read = (p: CompiledRequest, action: string, path: string, query: JsonObject, state?: State): Read =>
   stateReadOf<Read>(p, action, path, {advertiser_id: p.accountId, ...query}, {tiktokConversionEditState: state});

@@ -22,6 +22,7 @@ import {
   type Fetch,
 } from './x-catalogs.js';
 import {createsOnPost, defineFamily} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Product sets of X catalogs, opened by the owner on 2026-09-29. X Ads API v12, "Catalog Management" and its API
@@ -84,17 +85,40 @@ function keysOf(v: unknown): string[] {
 function checkFilters(v: unknown): void {
   if (!Array.isArray(v) || !v.length || v.length > maxFilters)
     invalid('filters lists 1 to ' + maxFilters + ' filters of {attribute, operator, value}.');
-  for (const f of v as unknown[]) {
-    if (!object(f) || Object.keys(f).some(k => !['attribute', 'operator', 'value'].includes(k)))
-      invalid('Each filter is {attribute, operator, value}.');
-    if (!attributes.includes(String(f.attribute))) invalid('filter attribute is one of ' + attributes.join(', ') + '.');
-    if (!operators.includes(String(f.operator))) invalid('filter operator is one of ' + operators.join(', ') + '.');
-    if (!text(f.value, 1000)) invalid('filter value is text of 1 to 1000 characters.');
-    if (['price', 'sale_price'].includes(String(f.attribute)) && !priceFormat.test(String(f.value)))
-      invalid('A ' + String(f.attribute) + ' filter value is an amount and currency code, such as "100.00 USD".');
-    if (f.attribute === 'inventory' && !/^\d{1,9}$/.test(String(f.value)))
-      invalid('An inventory filter value is a whole number, such as "5".');
-  }
+  // r25-violations-waves-2b (#38, the filters): every filter's rules are judged and the filters are refused once with all; a filter of the wrong shape is
+  // judged by that alone, and the format rules read an attribute and a value that held.
+  const set = violationSet('INVALID_X_PRODUCT_SET');
+  (v as unknown[]).forEach((f, i) => {
+    const at = 'filters[' + i + ']';
+    if (
+      !set.rule(at, () => {
+        if (!object(f) || Object.keys(f).some(k => !['attribute', 'operator', 'value'].includes(k)))
+          invalid('Each filter is {attribute, operator, value}.');
+      })
+    )
+      return;
+    const o = f as JsonObject;
+    const attributed = set.rule(at + '.attribute', () => {
+      if (!attributes.includes(String(o.attribute)))
+        invalid('filter attribute is one of ' + attributes.join(', ') + '.');
+    });
+    set.rule(at + '.operator', () => {
+      if (!operators.includes(String(o.operator))) invalid('filter operator is one of ' + operators.join(', ') + '.');
+    });
+    const valued = set.rule(at + '.value', () => {
+      if (!text(o.value, 1000)) invalid('filter value is text of 1 to 1000 characters.');
+    });
+    if (!attributed || !valued) return;
+    set.rule(at + '.value', () => {
+      if (['price', 'sale_price'].includes(String(o.attribute)) && !priceFormat.test(String(o.value)))
+        invalid('A ' + String(o.attribute) + ' filter value is an amount and currency code, such as "100.00 USD".');
+    });
+    set.rule(at + '.value', () => {
+      if (o.attribute === 'inventory' && !/^\d{1,9}$/.test(String(o.value)))
+        invalid('An inventory filter value is a whole number, such as "5".');
+    });
+  });
+  set.done();
 }
 export function assertXProductSet(p: CompiledRequest): void {
   const kind = xProductSetKind(p);
@@ -114,28 +138,44 @@ export function assertXProductSet(p: CompiledRequest): void {
     kind === 'create'
       ? ['name', 'description', 'type', b.type === 'FILTERED' ? 'filters' : 'product_keys']
       : ['name', 'description', 'product_keys'];
-  const extra = Object.keys(b).filter(k => !fields.includes(k));
-  if (extra.length)
-    invalid(
-      (kind === 'update' && extra.some(k => ['type', 'filters'].includes(k))
-        ? 'X does not support updating FILTERED product sets or a set type: create a new set and delete this one. '
-        : '') +
-        'This request takes ' +
-        fields.join(', ') +
-        '; unqualified: ' +
-        extra.join(', ') +
-        '.',
-    );
-  if (kind === 'update' && !Object.keys(b).length) invalid('Name what changes: name, description or product_keys.');
-  if ((kind === 'create' || b.name !== undefined) && !text(b.name, 255))
-    invalid('name has 1 to 255 characters without surrounding spaces or control characters.');
-  if (b.description !== undefined && !text(b.description, 1000))
-    invalid('description has 1 to 1000 characters without surrounding spaces or control characters.');
+  // r25-violations-waves-2b (#38): every rule is judged and the write is refused once with all (the account scope above stays first and alone).
+  // The filters or the keys are judged by the type that held; a type that was refused leaves them unjudged.
+  const set = violationSet('INVALID_X_PRODUCT_SET');
+  set.rule('body', () => {
+    const extra = Object.keys(b).filter(k => !fields.includes(k));
+    if (extra.length)
+      invalid(
+        (kind === 'update' && extra.some(k => ['type', 'filters'].includes(k))
+          ? 'X does not support updating FILTERED product sets or a set type: create a new set and delete this one. '
+          : '') +
+          'This request takes ' +
+          fields.join(', ') +
+          '; unqualified: ' +
+          extra.join(', ') +
+          '.',
+      );
+  });
+  set.rule('body', () => {
+    if (kind === 'update' && !Object.keys(b).length) invalid('Name what changes: name, description or product_keys.');
+  });
+  set.rule('name', () => {
+    if ((kind === 'create' || b.name !== undefined) && !text(b.name, 255))
+      invalid('name has 1 to 255 characters without surrounding spaces or control characters.');
+  });
+  set.rule('description', () => {
+    if (b.description !== undefined && !text(b.description, 1000))
+      invalid('description has 1 to 1000 characters without surrounding spaces or control characters.');
+  });
   if (kind === 'create') {
-    if (!['MANUAL', 'FILTERED'].includes(String(b.type))) invalid('type is MANUAL or FILTERED.');
-    if (b.type === 'FILTERED') checkFilters(b.filters);
-    else keysOf(b.product_keys);
-  } else if (b.product_keys !== undefined) keysOf(b.product_keys);
+    const typed = set.rule('type', () => {
+      if (!['MANUAL', 'FILTERED'].includes(String(b.type))) invalid('type is MANUAL or FILTERED.');
+    });
+    if (typed) {
+      if (b.type === 'FILTERED') set.rule('filters', () => checkFilters(b.filters));
+      else set.rule('product_keys', () => void keysOf(b.product_keys));
+    }
+  } else if (b.product_keys !== undefined) set.rule('product_keys', () => void keysOf(b.product_keys));
+  set.done();
 }
 const stateRead = (p: CompiledRequest, state: State): Read => ({
   ...(xCatalogRead(p, '/12/accounts/' + p.accountId + '/promotable_users', {count: 200}) as Read),
