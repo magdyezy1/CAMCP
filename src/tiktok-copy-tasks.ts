@@ -3,7 +3,7 @@ import {MirrorError} from './errors.js';
 import {redact} from './security.js';
 import type {ReviewedFamily, Verification, Verified} from './reviewed-family.js';
 import type {CompiledRequest, JsonObject} from './types.js';
-import {createsOnPostAs, defineFamily, readOf} from './family-kit.js';
+import {createsOnPostAs, defineFamily, fail, readOf} from './family-kit.js';
 import {normalizeAccount} from './account-id.js';
 import {tiktokAdvertiserRead} from './tiktok-advertiser-state.js';
 import {violationSet} from './violation-set.js';
@@ -228,7 +228,7 @@ const routes: Record<'manual' | 'smart', CopyRoute> = {
   },
 };
 export const tiktokCopyRoutes = [routes.manual, routes.smart];
-/** Both creates require request_id (the pages): the paths a request_id fill (package r25-request-id-fill) must name when it merges. */
+/** Both creates require request_id (the pages): the paths src/tiktok-attached.ts fills a missing one for (r25-request-id-fill's mechanism). */
 export const tiktokCopyRequestIdRoutes: readonly string[] = tiktokCopyRoutes.map(r => r.create);
 export const tiktokCopyAllowlistNotice =
   'TikTok’s asynchronous campaign copy is allowlist-only: an advertiser that is not on its allowlist is refused with code 40118 and nothing is created.';
@@ -242,16 +242,23 @@ function invalid(field: string, message: string): never {
   throw new MirrorError(code, message, {field});
 }
 type Rules = ReturnType<typeof violationSet>;
-function typed(set: Rules, at: string, o: JsonObject, spec: Spec) {
+/** Judges each field's type; returns the keys whose type held, so a rule that reads one is judged only after its input passed. */
+function typed(set: Rules, at: string, o: JsonObject, spec: Spec): Set<string> {
+  const held = new Set<string>();
   set.rule(at + 'fields', () => {
     const extra = Object.keys(o).find(k => !Object.hasOwn(spec, k));
     if (extra) invalid(at + extra, '"' + extra + '" is outside the documented copy task contract.');
   });
   for (const [key, [ok, what]] of Object.entries(spec))
-    if (o[key] !== undefined)
-      set.rule(at + key, () => {
-        if (!ok(o[key])) invalid(at + key, key + ' must be ' + what + '.');
-      });
+    if (o[key] !== undefined) {
+      if (
+        set.rule(at + key, () => {
+          if (!ok(o[key])) invalid(at + key, key + ' must be ' + what + '.');
+        })
+      )
+        held.add(key);
+    }
+  return held;
 }
 function schedule(set: Rules, at: string, o: JsonObject) {
   set.rule(at + 'schedule_start_time', () => {
@@ -277,23 +284,16 @@ function schedule(set: Rules, at: string, o: JsonObject) {
 /** Validates the request before review; nothing here reads or contacts TikTok. */
 export function assertTiktokCopyTask(plan: CompiledRequest, b: JsonObject, route: CopyRoute): void {
   // Every independent rule is judged and the copy is refused once with all that are broken (r25-violations-waves).
-  const set = violationSet(code);
-  typed(set, '', b, route.top);
-  set.rule('advertiser_id', () => {
-    if (b.advertiser_id !== undefined && String(b.advertiser_id) !== plan.accountId)
-      invalid('advertiser_id', 'advertiser_id must equal the selected advertiser.');
-  });
+  // The account scope is the access boundary: it is judged first, stands alone and is never collected (r25-violations-waves, loneAsOld).
+  if (b.advertiser_id !== undefined && String(b.advertiser_id) !== plan.accountId)
+    fail('ACCOUNT_SCOPE_MISMATCH', 'advertiser_id must be the selected advertiser.', {}, 403);
+  const set = violationSet(code, [], true),
+    topHeld = typed(set, '', b, route.top);
   set.rule('campaign_id', () => {
     if (b.campaign_id === undefined) invalid('campaign_id', 'campaign_id, the campaign to copy, is required.');
   });
-  // Both pages require the key ("Idempotency key", a string of a 64-bit integer). Until the request_id fill of r25-request-id-fill merges, the caller's own.
-  set.rule('request_id', () => {
-    if (b.request_id === undefined)
-      invalid(
-        'request_id',
-        'request_id is required: a string holding a positive 64-bit integer, which TikTok uses to create the copy task only once.',
-      );
-  });
+  // Both pages require the key ("Idempotency key", a string of a 64-bit integer): a prepare fills one when the caller names none
+  // (r25-request-id-fill, tiktokCopyRequestIdRoutes), and a caller's own is checked by its type above.
   // The body always carries the status that was reviewed (the lead's review S2-3): TikTok's DISABLE default is not relied on.
   set.rule('operation_status', () => {
     if (b.operation_status === undefined)
@@ -306,12 +306,17 @@ export function assertTiktokCopyTask(plan: CompiledRequest, b: JsonObject, route
   schedule(set, '', b);
   const custom = b.deep_copy_mode === 'CUSTOM',
     groups = b.adgroup_list;
-  set.rule('adgroup_list', () => {
-    if (custom && (!Array.isArray(groups) || !groups.length || groups.length > route.maxGroups))
-      invalid('adgroup_list', 'deep_copy_mode CUSTOM needs adgroup_list with 1 to ' + route.maxGroups + ' ad groups.');
-    if (!custom && groups !== undefined)
-      invalid('adgroup_list', 'TikTok ignores adgroup_list unless deep_copy_mode is CUSTOM: send CUSTOM, or leave the list out.');
-  });
+  // Reads deep_copy_mode and the list's own type: judged only when both held (a bad mode is already named, and is not "not CUSTOM").
+  const listInputs =
+    (b.deep_copy_mode === undefined || topHeld.has('deep_copy_mode')) &&
+    (groups === undefined || topHeld.has('adgroup_list'));
+  if (listInputs)
+    set.rule('adgroup_list', () => {
+      if (custom && (!Array.isArray(groups) || !groups.length || groups.length > route.maxGroups))
+        invalid('adgroup_list', 'deep_copy_mode CUSTOM needs adgroup_list with 1 to ' + route.maxGroups + ' ad groups.');
+      if (!custom && groups !== undefined)
+        invalid('adgroup_list', 'TikTok ignores adgroup_list unless deep_copy_mode is CUSTOM: send CUSTOM, or leave the list out.');
+    });
   if (custom && Array.isArray(groups)) {
     const seen = new Set<string>();
     groups.slice(0, route.maxGroups).forEach((g: unknown, i: number) => {

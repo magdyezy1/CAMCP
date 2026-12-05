@@ -194,6 +194,7 @@ function fixture(kind, {type = kind.type, objective = kind.objective, group = {}
     store,
     requests,
     writes,
+    call,
     mode: v => {
       mode = v;
     },
@@ -281,8 +282,9 @@ for (const [label, kind] of Object.entries(kinds)) {
         return v;
       };
       const cases = {
-        'no request_id': drop('request_id'),
+        // A missing request_id is filled by AMCP (r25-request-id-fill's mechanism), so only a caller's bad one is refused.
         'text request_id': payload({request_id: 'abc'}),
+        'zero request_id': payload({request_id: '0'}),
         'no campaign': drop('campaign_id'),
         // The lead's review S2-3: the status is always named, never left to TikTok's default.
         'no operation_status': drop('operation_status'),
@@ -320,6 +322,101 @@ for (const [label, kind] of Object.entries(kinds)) {
       const both = await f.prepare({...payload({request_id: 'abc', budget: 10.005})});
       assert.ok(JSON.stringify(both.error).includes('request_id') && JSON.stringify(both.error).includes('budget'), 'all at once');
       assert.equal(f.requests.length, 0);
+    } finally {
+      f.store.close();
+    }
+  });
+
+  // r25-m4b-smartcopy, violationSet(code, [], true): the account scope stands alone and first, and a rule that reads another field waits for it.
+  test(label + ': another advertiser is refused alone with the scope code, and a rule waits for the field it reads', async () => {
+    const f = fixture(kind);
+    try {
+      const scope = await f.prepare(payload({advertiser_id: '999', budget: 10.005, operation_status: 'PAUSED'}));
+      assert.equal(scope.error?.code, 'ACCOUNT_SCOPE_MISMATCH', JSON.stringify(scope.error ?? scope.data).slice(0, 300));
+      assert.equal(scope.error?.details?.violations, undefined, 'the scope is never collected with other rules');
+      // A mode TikTok does not know is named once; the ad group list is not also called "ignored because the mode is not CUSTOM".
+      const mode = await f.prepare(payload({deep_copy_mode: 'custom', adgroup_list: [{adgroup_id: '1900000000000001'}]}));
+      assert.equal(mode.error?.code, 'INVALID_TIKTOK_CAMPAIGN_COPY', JSON.stringify(mode.error ?? mode.data).slice(0, 300));
+      assert.equal(mode.error?.details?.field, 'deep_copy_mode');
+      assert.equal(mode.error?.details?.violations, undefined, JSON.stringify(mode.error?.details?.violations));
+      // Independent rules are still answered together.
+      const two = await f.prepare(payload({deep_copy_mode: 'custom', budget: 10.005}));
+      assert.equal(two.error?.details?.violations_count, 2, JSON.stringify(two.error?.details).slice(0, 400));
+      assert.equal(f.requests.length, 0);
+    } finally {
+      f.store.close();
+    }
+  });
+
+  // r25-m4b-smartcopy, the request_id of both copy task creates (both pages require it): the mechanism of r25-request-id-fill, src/tiktok-attached.ts.
+  const positive64 = v => typeof v === 'string' && /^[1-9][0-9]{0,18}$/.test(v) && BigInt(v) <= 9223372036854775807n;
+  const keyless = (extra = {}) => {
+    const {request_id: _key, ...rest} = payload(extra);
+    return rest;
+  };
+  test(label + ': a caller’s request_id is kept, and a missing one is filled from the review, shown, and sent exactly', async () => {
+    const f = fixture(kind);
+    try {
+      const own = await f.prepare(payload());
+      assert.equal(own.success, true, JSON.stringify(own.error ?? own.data).slice(0, 400));
+      assert.equal(own.data.request.body.request_id, '700100200301');
+      assert.doesNotMatch(JSON.stringify(own.data), /filled by AMCP/);
+      const p = await f.prepare(keyless());
+      assert.equal(p.success, true, JSON.stringify(p.error ?? p.data).slice(0, 400));
+      const shown = p.data.request.body.request_id;
+      assert.ok(positive64(shown), String(shown));
+      assert.notEqual(shown, '700100200301');
+      assert.match(JSON.stringify(p.data), /filled by AMCP/);
+      assert.equal((await f.execute(p.data.review_id)).success, true);
+      assert.equal(f.writes.length, 1);
+      assert.equal(f.writes[0].request_id, shown, 'execute sends exactly the key the review showed');
+    } finally {
+      f.store.close();
+    }
+  });
+
+  test(label + ': two reviews, and a changed request, get fresh keys; an inspect says that a prepare fills one', async () => {
+    const f = fixture(kind);
+    try {
+      const a = await f.prepare(keyless()),
+        b = await f.prepare(keyless()),
+        changed = await f.prepare(keyless({campaign_name: 'AR launch two'}));
+      const keys = [a, b, changed].map(r => r.data?.request?.body?.request_id);
+      assert.ok(keys.every(positive64), JSON.stringify(keys));
+      assert.equal(new Set(keys).size, 3, 'a key per review');
+      const inspected = await f.inspect(keyless());
+      assert.equal(inspected.success, true, JSON.stringify(inspected).slice(0, 500));
+      assert.equal(inspected.data.review_contract_supported, true, JSON.stringify(inspected.data).slice(0, 500));
+      assert.match(inspected.data.found_at_prepare, /AMCP fills one when this is prepared/);
+      assert.equal(f.writes.length, 0);
+    } finally {
+      f.store.close();
+    }
+  });
+
+  // A copy is never judged "not applied" (the lead's review S1-1), so no replacement of an uncertain copy exists: the key of the first send is never
+  // reused for a second copy, and never replaced by another. The reuse of a replaced review's key is the shared code of src/write-review.ts, pinned
+  // for the Smart+ creates in tests/tiktok-request-id.test.mjs.
+  test(label + ': after a lost send no replacement is possible, so the sent key never goes with a second copy', async () => {
+    const f = fixture(kind);
+    try {
+      f.mode('lost');
+      const p = await f.prepare(keyless());
+      await f.execute(p.data.review_id);
+      const sent = f.writes[0].request_id;
+      assert.ok(positive64(sent), String(sent));
+      f.mode('');
+      const r = await f.reconcile(p.data.review_id);
+      assert.equal(r.data.next_call?.arguments?.supersedes_review_id, undefined);
+      const replacement = await f.call('amcp_write', {
+        action: 'prepare',
+        gateway,
+        connection_id: TIKTOK,
+        supersedes_review_id: p.data.review_id,
+        arguments: {action: kind.action, account_id: account, payload: keyless()},
+      });
+      assert.notEqual(replacement.success, true, JSON.stringify(replacement).slice(0, 400));
+      assert.equal(f.writes.length, 1);
     } finally {
       f.store.close();
     }
@@ -629,6 +726,6 @@ test('a lost copy is looked up as the campaign it made: by the caller’s name, 
   assert.equal(tiktokCopyCreatedAs(plan('/v1.3/campaign/create/', {campaign_name: 'x'}), state), undefined);
 });
 
-test('both copy routes are named for the request_id fill', () => {
+test('both copy routes, and only they, are in the request_id fill’s route set', () => {
   assert.deepEqual([...tiktokCopyRequestIdRoutes], [kinds.manual.create, kinds.smart.create]);
 });
