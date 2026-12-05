@@ -107,8 +107,10 @@ export function assertCatalogCampaign(b: JsonObject, invalid: Invalid, rule: Set
   // A Search catalog campaign is the sales-to-a-website, e-commerce one (create-an-upgraded-smart-e-commerce-search-ads-campaign-for-web, read 2026-12-05); the lead generic
   // and app pages say Search off.
   rule('is_search_campaign', () => {
+    // A MINIS campaign's own rule already says it is no Search campaign: one field is reported once (review S3-4 of 3a).
     if (
       b.is_search_campaign === true &&
+      !(appPromo && b.app_promotion_type === 'MINIS') &&
       !(b.objective_type === 'WEB_CONVERSIONS' && b.sales_destination === 'WEBSITE' && b.catalog_type === 'ECOMMERCE')
     )
       invalid(
@@ -234,7 +236,13 @@ export function assertCatalogAdgroup(
       !Array.isArray(apps) ||
       apps.length < 1 ||
       apps.length > 2 ||
-      !apps.every(a => obj(a) && Object.keys(a).every(k => k === 'app_id') && typeof a.app_id === 'string' && /^[1-9][0-9]{0,31}$/.test(a.app_id)) ||
+      !apps.every(
+        a =>
+          obj(a) &&
+          Object.keys(a).every(k => k === 'app_id') &&
+          typeof a.app_id === 'string' &&
+          /^[1-9][0-9]{0,31}$/.test(a.app_id),
+      ) ||
       new Set(apps.map((a: JsonObject) => a.app_id)).size !== apps.length
     )
       invalid(
@@ -584,7 +592,11 @@ export function catalogAdgroupCheck(
           return rows.length
             ? ' This advertiser lists: ' +
                 rows
-                  .map((r: JsonObject) => String(r.app_id) + (typeof r.platform === 'string' ? ' (' + r.platform.replace(/[^A-Z]/g, '') + ')' : ''))
+                  .map(
+                    (r: JsonObject) =>
+                      String(r.app_id) +
+                      (typeof r.platform === 'string' ? ' (' + r.platform.replace(/[^A-Z]/g, '') + ')' : ''),
+                  )
                   .join(', ') +
                 '.'
             : '';
@@ -702,7 +714,10 @@ export function catalogAdgroupCheck(
       app_config.push({app_id: a.app_id, platform: typeof row.platform === 'string' ? row.platform : null});
     }
     if (new Set(platforms).size !== platforms.length)
-      invalid('app_config', 'app_config names two apps of one platform: it holds at most one Android app and one iOS app.');
+      invalid(
+        'app_config',
+        'app_config names two apps of one platform: it holds at most one Android app and one iOS app.',
+      );
   }
   return {
     catalog_id: b.catalog_id,
@@ -941,7 +956,10 @@ export function checkCatalogCreatives(
 export function checkLeadCatalogCreatives(list: unknown, found: Violation[], rule: Rule, invalid: Invalid): void {
   rule(found, () => {
     const one = Array.isArray(list) && list.length === 1 && obj(list[0]) ? list[0] : undefined,
-      ci = one && Object.keys(one).every(k => k === 'creative_info') && obj(one.creative_info) ? one.creative_info : undefined;
+      ci =
+        one && Object.keys(one).every(k => k === 'creative_info') && obj(one.creative_info)
+          ? one.creative_info
+          : undefined;
     const keys = ['ad_format', 'identity_type', 'identity_id', 'identity_authorized_bc_id', 'image_info', 'music_info'];
     if (
       !ci ||
@@ -985,7 +1003,8 @@ export function checkLeadCatalogCreatives(list: unknown, found: Violation[], rul
       ci &&
       has(ci.identity_type, ['TT_USER', 'BC_AUTH_TT']) &&
       ((ci.identity_type === 'BC_AUTH_TT') !== (ci.identity_authorized_bc_id !== undefined) ||
-        (ci.identity_authorized_bc_id !== undefined && !/^[1-9][0-9]{0,31}$/.test(String(ci.identity_authorized_bc_id))))
+        (ci.identity_authorized_bc_id !== undefined &&
+          !/^[1-9][0-9]{0,31}$/.test(String(ci.identity_authorized_bc_id))))
     )
       invalid(
         'creative_list/identity_authorized_bc_id',
@@ -1252,11 +1271,17 @@ export function catalogKeyChange(
   if (key === 'product_specific_type')
     return has(value, ['ALL', 'PRODUCT_SET', 'CUSTOMIZED_PRODUCTS'])
       ? undefined
-      : fixable('A catalog ad keeps product_specific_type ALL, PRODUCT_SET or CUSTOMIZED_PRODUCTS (UNSET is for an ad without a catalog).');
+      : fixable(
+          'A catalog ad keeps product_specific_type ALL, PRODUCT_SET or CUSTOMIZED_PRODUCTS (UNSET is for an ad without a catalog).',
+        );
   if (key === 'product_set_id')
     return idOk(value) ? undefined : fixable('product_set_id must be the ID of a product set of the catalog.');
   if (key === 'product_ids' || key === 'sku_ids')
-    return Array.isArray(value) && value.length >= 1 && value.length <= 20 && value.every(idOk) && new Set(value).size === value.length
+    return Array.isArray(value) &&
+      value.length >= 1 &&
+      value.length <= 20 &&
+      value.every(idOk) &&
+      new Set(value).size === value.length
       ? undefined
       : fixable(key + ' lists 1 to 20 different product IDs of the catalog (the update page: "Max size: 20").');
   // The catalog creatives of an ad are not edited here (review S2-3, 2026-12-05): a change of the toggle or of catalog_creative_info is refused as not qualified,
@@ -1272,7 +1297,9 @@ export function catalogKeyChange(
     text: 'Not qualified yet: change the catalog creatives in TikTok Ads Manager, or create a new ad with the settings wanted.',
   };
   if (key === 'catalog_creative_toggle') {
-    const heldMedia = obj(current.catalog_creative_info) ? current.catalog_creative_info.catalog_media_settings : undefined;
+    const heldMedia = obj(current.catalog_creative_info)
+      ? current.catalog_creative_info.catalog_media_settings
+      : undefined;
     return value === false && Array.isArray(heldMedia) && heldMedia.length
       ? notQualified(
           'catalog_creative_toggle cannot be updated to false: TikTok’s update page says "If catalog_media_settings is specified during ad creation, you cannot update catalog_creative_toggle to false" (update-an-upgraded-smart-ad, read 2026-12-05), and this ad holds catalog_media_settings.',
@@ -1466,7 +1493,9 @@ export function catalogAdPrerequisites(
         ? has(campaign.catalog_type, appCatalogTypes)
         : campaign.objective_type === 'WEB_CONVERSIONS' &&
           knownSales(campaign) &&
-          (campaign.sales_destination === 'WEB_AND_APP' ? !app : campaign.sales_destination === (app ? 'APP' : 'WEBSITE')))
+          (campaign.sales_destination === 'WEB_AND_APP'
+            ? !app
+            : campaign.sales_destination === (app ? 'APP' : 'WEBSITE')))
   )
     invalid(
       'adgroup_id',
@@ -1682,7 +1711,9 @@ export function catalogAdPrerequisites(
       if (group.promotion_type === 'LEAD_GEN_CLICK_TO_TT_DIRECT_MESSAGE' && info.can_manage_message === false)
         invalid(
           'creative_list/identity_id',
-          'Identity ' + String(who.identity_id) + ' cannot manage messages (can_manage_message is false), which a TikTok Direct Message ad needs.',
+          'Identity ' +
+            String(who.identity_id) +
+            ' cannot manage messages (can_manage_message is false), which a TikTok Direct Message ad needs.',
         );
       // The end card image must be usable in a carousel ("is_carousel_usable must be true"): refused only when the advertiser's library says false.
       const image = imagesOfCarousel(b.creative_list);
@@ -1853,7 +1884,9 @@ export function catalogAdImpact(b: JsonObject, group: JsonObject | undefined, st
             'Catalog single image is allowlist-only at TikTok: an advertiser that is not allowlisted is refused by TikTok and nothing is created.' +
             // "SINGLE_IMAGE with ALL needs approved exactly 1" (the e-commerce guide: "Ensure ... for delivery", so a note and no refusal; review S3-2).
             (ac.product_specific_type === 'ALL' && approved !== undefined && approved !== 1
-              ? ' The e-commerce guide asks for exactly one approved product with ALL for delivery: this catalog has ' + approved + '.'
+              ? ' The e-commerce guide asks for exactly one approved product with ALL for delivery: this catalog has ' +
+                approved +
+                '.'
               : ''),
         }
       : {}),

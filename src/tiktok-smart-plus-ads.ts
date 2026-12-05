@@ -1904,19 +1904,19 @@ export function tiktokSmartPlusAdVerification(plan: CompiledRequest, result: Jso
   // (A lead generic carousel names its identity itself, which the read-back carries as sent.)
   const creativeList =
     catalogCreative(b) && !leadCreative(b.creative_list)
-    ? (b.creative_list as JsonObject[]).map(c => ({
-        ...c,
-        creative_info: {
-          identity_type: (b.ad_configuration as JsonObject).identity_type,
-          identity_id: (b.ad_configuration as JsonObject).identity_id,
-          ...((b.ad_configuration as JsonObject).identity_authorized_bc_id !== undefined
-            ? {identity_authorized_bc_id: (b.ad_configuration as JsonObject).identity_authorized_bc_id}
-            : {}),
-          // A single video that names its own Spark identity keeps it.
-          ...(c.creative_info as JsonObject),
-        },
-      }))
-    : b.creative_list;
+      ? (b.creative_list as JsonObject[]).map(c => ({
+          ...c,
+          creative_info: {
+            identity_type: (b.ad_configuration as JsonObject).identity_type,
+            identity_id: (b.ad_configuration as JsonObject).identity_id,
+            ...((b.ad_configuration as JsonObject).identity_authorized_bc_id !== undefined
+              ? {identity_authorized_bc_id: (b.ad_configuration as JsonObject).identity_authorized_bc_id}
+              : {}),
+            // A single video that names its own Spark identity keeps it.
+            ...(c.creative_info as JsonObject),
+          },
+        }))
+      : b.creative_list;
   const sent = tiktokSmartPlusAdProjection(
     {
       creative_list: creativeList,

@@ -163,7 +163,15 @@ function fixture({bind = 'administrator', sets = [{product_set_id: '81', product
     if (method === 'GET' && path === '/v1.3/file/video/ad/search/')
       return ok(page(JSON.parse(q('filtering')).video_ids.map(id => ({video_id: id, id}))));
     if (method === 'GET' && path === '/v1.3/file/image/ad/search/')
-      return ok(page(JSON.parse(q('filtering')).image_ids.map(id => ({image_id: id, id, is_carousel_usable: true}))));
+      return ok(
+        page(
+          JSON.parse(q('filtering')).image_ids.map(id => ({
+            image_id: id,
+            id,
+            is_carousel_usable: state.imageUsable ?? true,
+          })),
+        ),
+      );
     if (method === 'GET' && path === '/v1.3/identity/info/')
       return ok({
         identity_info: {
@@ -178,24 +186,8 @@ function fixture({bind = 'administrator', sets = [{product_set_id: '81', product
         },
       });
     // r25-smartplus-catalog-3a: the end card image library, the welcome message, the app list and the ads an edit reads and updates.
-    if (method === 'GET' && path === '/v1.3/file/image/ad/search/')
-      return ok({
-        list: JSON.parse(q('filtering')).image_ids.map(id => ({
-          image_id: id,
-          id,
-          is_carousel_usable: state.imageUsable ?? true,
-        })),
-        page_info: {page: 1, page_size: 100, total_number: 1, total_page: 1},
-      });
     if (method === 'GET' && path === '/v1.3/creative/auto_message/get/')
       return ok({list: [{auto_message_id: '55', audit_status: 'PASS'}], page_info: {page: 1, total_page: 1}});
-    if (method === 'GET' && path === '/v1.3/app/list/')
-      return ok({
-        apps: [
-          {app_id: '777', platform: 'ANDROID', is_attribution_flex_enable: false},
-          {app_id: '888', platform: 'IOS', is_attribution_flex_enable: false},
-        ],
-      });
     if (method === 'POST' && path === '/v1.3/smart_plus/ad/update/') {
       const b = JSON.parse(init.body);
       writes.push({path, b});
@@ -830,6 +822,10 @@ test('a lead generic Direct Message ad with catalog creatives is prepared and ex
 });
 const asWebsiteAndApp = f => {
   Object.assign(f.campaignRow, {sales_destination: 'WEB_AND_APP'});
+  f.state.apps = [
+    {app_id: '777', platform: 'ANDROID', is_attribution_flex_enable: false},
+    {app_id: '888', platform: 'IOS', is_attribution_flex_enable: false},
+  ];
   Object.assign(f.groups.get('9100'), {optimization_goal: 'CONVERT'});
 };
 const websiteAndAppGroup = extra =>
@@ -922,10 +918,7 @@ test('a WEB_AND_APP ad: a website ad of the campaign prepares, with the Spark id
     f.campaignRow.catalog_type = 'GENERIC';
     const p = await prepareAd(
       f,
-      leadCreativeAd(
-        {product_display_field_list: undefined},
-        {creative_list: [leadCarousel({image_info: undefined})]},
-      ),
+      leadCreativeAd({product_display_field_list: undefined}, {creative_list: [leadCarousel({image_info: undefined})]}),
     );
     assert.equal(p.success, true, JSON.stringify(p.error ?? p).slice(0, 900));
     assert.equal(f.writes.length, 0);
@@ -964,7 +957,6 @@ test('an undocumented lead destination that names no catalog prepares with a war
         billing_event: 'CPC',
         catalog_id: undefined,
         catalog_authorized_bc_id: undefined,
-        phone_info: {phone_region_code: 'US', phone_region_calling_code: '+1', phone_number: '12638282'},
       }),
     );
     assert.equal(p.success, true, JSON.stringify(p.error ?? p).slice(0, 700));
@@ -1009,7 +1001,11 @@ test('an edit of a catalog ad: another product set is restated and sent, a switc
     assert.equal(done.success, true, JSON.stringify(done.error ?? done).slice(0, 900));
     assert.equal(f.writes.length, 1);
     assert.equal(f.writes[0].b.ad_configuration.product_set_id, '82');
-    assert.equal(f.writes[0].b.ad_configuration.product_specific_type, 'PRODUCT_SET', 'the type is restated from the read');
+    assert.equal(
+      f.writes[0].b.ad_configuration.product_specific_type,
+      'PRODUCT_SET',
+      'the type is restated from the read',
+    );
     // PRODUCT_SET to ALL: the old type's key is left out of what is sent
     const all = await prepareEdit(f, {product_specific_type: 'ALL'});
     assert.equal(all.success, true, JSON.stringify(all.error ?? all).slice(0, 900));

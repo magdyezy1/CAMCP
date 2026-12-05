@@ -174,19 +174,22 @@ test('F2: an ad group with no catalog hears what TikTok lists: none (how to crea
       /Sync the login in Connections/.test(e.message),
   );
   // a typed Business Center is named
-  await assert.rejects(
-    discover(webGroup({...noCatalogIds, catalog_authorized_bc_id: '7299'}), {catalogs: []}),
-    e => /in Business Center 7299/.test(e.message),
+  await assert.rejects(discover(webGroup({...noCatalogIds, catalog_authorized_bc_id: '7299'}), {catalogs: []}), e =>
+    /in Business Center 7299/.test(e.message),
   );
   // none attached and the list not read yet: AMCP says it has not read it
   await assert.rejects(
     discover(group, {catalogs: [], state: 'unread'}),
-    e => e.code === 'INVALID_TIKTOK_SMART_PLUS_ADGROUP' && /has not read this account’s catalog list yet/.test(e.message),
+    e =>
+      e.code === 'INVALID_TIKTOK_SMART_PLUS_ADGROUP' && /has not read this account’s catalog list yet/.test(e.message),
   );
   // a catalog of another kind: what TikTok lists is named
   await assert.rejects(
     discover(group, {catalogs: [attachedCatalog('7101', '7200', 'Hotels')], types: {7101: 'HOTEL'}}),
-    e => assertRefused(e, 'RESOURCE_SCOPE_REQUIRED') && /lists 1 catalog for this advertiser/.test(e.message) && /HOTEL/.test(e.message),
+    e =>
+      assertRefused(e, 'RESOURCE_SCOPE_REQUIRED') &&
+      /lists 1 catalog for this advertiser/.test(e.message) &&
+      /HOTEL/.test(e.message),
   );
   // several of the kind: the choice, with the catalogs only
   await assert.rejects(
@@ -217,7 +220,10 @@ test('F2: an ad group with no catalog hears what TikTok lists: none (how to crea
   // another failure may pass: a Sync is suggested, and no Business Center is named unless the caller typed it
   await assert.rejects(
     discover(group, {catalogs: [], state: 'incomplete', reasons: ['ASSET_RESPONSE_INVALID']}),
-    e => /could not be read to the end \(ASSET_RESPONSE_INVALID\)/.test(e.message) && /Sync the login/.test(e.message) && !/Business Center \d/.test(e.message),
+    e =>
+      /could not be read to the end \(ASSET_RESPONSE_INVALID\)/.test(e.message) &&
+      /Sync the login/.test(e.message) &&
+      !/Business Center \d/.test(e.message),
   );
   // the one catalog found on such a list is named in a choice of one, with the reason, and never filled
   await assert.rejects(
@@ -266,7 +272,9 @@ test('S3: an undocumented lead destination with no catalog is sent with a warnin
   });
   assert.throws(
     () => assertTiktokSmartPlusAdgroup(groupPlan(click), click),
-    e => fieldsOf(e).includes('click_attribution_window') && /The CLICK goal takes no attribution/.test(e.details.violations?.[0]?.message ?? e.message),
+    e =>
+      fieldsOf(e).includes('click_attribution_window') &&
+      /The CLICK goal takes no attribution/.test(e.details.violations?.[0]?.message ?? e.message),
   );
   // the guide's placement for these ad groups is PLACEMENT_TIKTOK: another one is a note
   const other = webGroup({
@@ -275,7 +283,10 @@ test('S3: an undocumented lead destination with no catalog is sent with a warnin
     placement_type: 'PLACEMENT_TYPE_NORMAL',
     placements: ['PLACEMENT_TIKTOK', 'PLACEMENT_PANGLE'],
   });
-  assert.match(catalogAdgroupCheck(other, lead, [catalogState({catalog_type: 'GENERIC'})], invalidThrow).placement_note, /PLACEMENT_TIKTOK/);
+  assert.match(
+    catalogAdgroupCheck(other, lead, [catalogState({catalog_type: 'GENERIC'})], invalidThrow).placement_note,
+    /PLACEMENT_TIKTOK/,
+  );
 });
 test('S3: the catalog rules report one field once for an objective that takes no catalog (APP_PROMOTION MINIS)', () => {
   const body = {
@@ -293,7 +304,9 @@ test('S3: the catalog rules report one field once for an objective that takes no
   };
   assert.throws(
     () => assertTiktokSmartPlusCampaign(plan, body),
-    e => assertRefused(e, 'INVALID_TIKTOK_SMART_PLUS_CAMPAIGN') && fieldsOf(e).filter(f => f === 'is_search_campaign').length === 1,
+    e =>
+      assertRefused(e, 'INVALID_TIKTOK_SMART_PLUS_CAMPAIGN') &&
+      fieldsOf(e).filter(f => f === 'is_search_campaign').length === 1,
   );
 });
 
@@ -345,22 +358,53 @@ test('WEB_AND_APP: the ad group is a website ad group with app_config (one or tw
 });
 test('WEB_AND_APP: the review judges the apps against the advertiser’s app list and the campaign’s destination; the app list is read', () => {
   const row = campaignRow({sales_destination: 'WEB_AND_APP'});
-  const apps = {data: {apps: [{app_id: '777', platform: 'ANDROID'}, {app_id: '888', platform: 'IOS'}]}};
-  const review = reviewGroup(wapGroup({}), row, catalogState(), apps);
+  const apps = {
+    data: {
+      apps: [
+        {app_id: '777', platform: 'ANDROID'},
+        {app_id: '888', platform: 'IOS'},
+      ],
+    },
+  };
+  // The conversion goal's pixel is read and judged now (integration), so the fixture lists it.
+  const pixels = {data: {pixels: [{pixel_id: '7001'}]}};
+  const review = reviewGroup(wapGroup({}), row, catalogState(), apps, pixels);
   assert.equal(review.adgroup.catalog.destination, 'WEB_AND_APP');
   assert.deepEqual(review.adgroup.catalog.apps.map(a => a.platform).sort(), ['ANDROID', 'IOS']);
   // an app that is not the advertiser's, two apps of one platform, and an ad group without its apps
-  reviewNo(wapGroup({}), row, [catalogState(), {data: {apps: [{app_id: '777', platform: 'ANDROID'}]}}], 'STATE_TARGET_MISMATCH');
   reviewNo(
     wapGroup({}),
     row,
-    [catalogState(), {data: {apps: [{app_id: '777', platform: 'ANDROID'}, {app_id: '888', platform: 'ANDROID'}]}}],
+    [catalogState(), {data: {apps: [{app_id: '777', platform: 'ANDROID'}]}}, pixels],
+    'STATE_TARGET_MISMATCH',
+  );
+  reviewNo(
+    wapGroup({}),
+    row,
+    [
+      catalogState(),
+      {
+        data: {
+          apps: [
+            {app_id: '777', platform: 'ANDROID'},
+            {app_id: '888', platform: 'ANDROID'},
+          ],
+        },
+      },
+      pixels,
+    ],
     'INVALID_TIKTOK_SMART_PLUS_ADGROUP',
     'app_config',
   );
   reviewNo(webGroup({}), row, [catalogState()], 'INVALID_TIKTOK_SMART_PLUS_ADGROUP', 'app_config');
   // app_config under a website campaign is refused for the destination
-  reviewNo(wapGroup({}), campaignRow(), [catalogState(), apps], 'INVALID_TIKTOK_SMART_PLUS_ADGROUP', 'campaign_id');
+  reviewNo(
+    wapGroup({}),
+    campaignRow(),
+    [catalogState(), apps, pixels],
+    'INVALID_TIKTOK_SMART_PLUS_ADGROUP',
+    'campaign_id',
+  );
   // a website and app campaign without a catalog is the non-catalog guide's, which is not built
   reviewNo(
     webGroup({...noCatalogIds}),
@@ -372,12 +416,12 @@ test('WEB_AND_APP: the review judges the apps against the advertiser’s app lis
   const reads = tiktokSmartPlusAdgroupReads({...groupPlan(wapGroup({})), accountId: tt});
   assert.ok(reads.some(r => r.path === '/v1.3/app/list/'));
   // the apps are a set in the read-back
-  const [v] = tiktokSmartPlusAdgroupVerification(groupPlan(wapGroup({})), {data: {adgroup_id: '91'}});
+  const [v] = tiktokSmartPlusAdgroupVerification(groupPlan(wapGroup({})), {data: {data: {adgroup_id: '91'}}});
   assert.deepEqual(v.expected.app_config, ['777', '888']);
-  assert.deepEqual(
-    tiktokSmartPlusAdgroupProjection({app_config: [{app_id: '888'}, {app_id: '777'}]}).app_config,
-    ['777', '888'],
-  );
+  assert.deepEqual(tiktokSmartPlusAdgroupProjection({app_config: [{app_id: '888'}, {app_id: '777'}]}).app_config, [
+    '777',
+    '888',
+  ]);
 });
 
 // ---------- edits of a catalog ad ----------
@@ -391,18 +435,30 @@ test('edits of a catalog ad: its catalog keys change by the update page’s limi
   assert.deepEqual(changedKeyViolations(held, {...held}), []);
   // another product set; a malformed one is fixable
   assert.deepEqual(changedKeyViolations(held, {...held, product_set_id: '82'}), []);
-  assert.equal(changedKeyViolations(held, {...held, product_set_id: 'a b'})[0].field, 'ad_configuration.product_set_id');
+  assert.equal(
+    changedKeyViolations(held, {...held, product_set_id: 'a b'})[0].field,
+    'ad_configuration.product_set_id',
+  );
   // PRODUCT_SET to ALL: the old type's key is not restated, so the edit is whole (the page: with ALL "you don't need to input product_set_id")
   const toAll = restateConfiguration(held, {product_specific_type: 'ALL'}, {ad: '1', push: false});
   assert.equal(toAll.config.product_set_id, undefined);
   assert.deepEqual(changedKeyViolations(held, toAll.config), []);
   // CUSTOMIZED_PRODUCTS to PRODUCT_SET with the new key: product_ids is left behind in the read only
   const custom = {product_specific_type: 'CUSTOMIZED_PRODUCTS', product_ids: ['p1'], call_to_action_id: '700'};
-  const toSet = restateConfiguration(custom, {product_specific_type: 'PRODUCT_SET', product_set_id: '82'}, {ad: '1', push: false});
+  const toSet = restateConfiguration(
+    custom,
+    {product_specific_type: 'PRODUCT_SET', product_set_id: '82'},
+    {ad: '1', push: false},
+  );
   assert.equal(toSet.config.product_ids, undefined);
   assert.deepEqual(changedKeyViolations(custom, toSet.config), []);
   // the new type's own key is the page's requirement
-  assert.ok(changedKeyViolations(custom, restateConfiguration(custom, {product_specific_type: 'PRODUCT_SET'}, {ad: '1', push: false}).config).length);
+  assert.ok(
+    changedKeyViolations(
+      custom,
+      restateConfiguration(custom, {product_specific_type: 'PRODUCT_SET'}, {ad: '1', push: false}).config,
+    ).length,
+  );
   // ALL to CUSTOMIZED_PRODUCTS with its products is a clean change; one list only, at most 20
   const all = {product_specific_type: 'ALL', call_to_action_id: '700'};
   assert.deepEqual(
@@ -438,7 +494,10 @@ test('edits of a catalog ad: its catalog keys change by the update page’s limi
   const bare = {...all, catalog_creative_toggle: true};
   const bareOff = changedKeyViolations(bare, {...bare, catalog_creative_toggle: false});
   assert.equal(bareOff[0].alternatives[0].kind, 'not_qualified', 'no media settings held: no API limit is claimed');
-  assert.equal(changedKeyViolations(all, {...all, catalog_creative_toggle: true})[0].alternatives[0].kind, 'not_qualified');
+  assert.equal(
+    changedKeyViolations(all, {...all, catalog_creative_toggle: true})[0].alternatives[0].kind,
+    'not_qualified',
+  );
   const info = changedKeyViolations(creatives, {
     ...creatives,
     catalog_creative_info: {catalog_carousel_settings: ['COLLAGE_CAROUSEL']},
@@ -494,7 +553,8 @@ const adCall = body => ({
   path: '/v1.3/smart_plus/ad/create/',
   body,
 });
-const adOk = body => assert.doesNotThrow(() => assertTiktokSmartPlusAd(adCall(body), body), JSON.stringify(body).slice(0, 200));
+const adOk = body =>
+  assert.doesNotThrow(() => assertTiktokSmartPlusAd(adCall(body), body), JSON.stringify(body).slice(0, 200));
 const adNo = (body, field) =>
   assert.throws(
     () => assertTiktokSmartPlusAd(adCall(body), body),
@@ -506,30 +566,71 @@ test('lead generic catalog creatives: the carousel names its identity, end card 
   // the identity is the carousel's, not ad_configuration's
   adNo(leadAd({identity_type: 'TT_USER', identity_id: 'idn-1'}), 'ad_configuration.identity_type');
   adNo(leadAd({}, {creative_list: [leadCarousel({identity_type: 'CUSTOMIZED_USER'})]}), 'creative_list/identity_type');
-  adNo(leadAd({}, {creative_list: [leadCarousel({identity_authorized_bc_id: undefined})]}), 'creative_list/identity_authorized_bc_id');
+  adNo(
+    leadAd({}, {creative_list: [leadCarousel({identity_authorized_bc_id: undefined})]}),
+    'creative_list/identity_authorized_bc_id',
+  );
   // the end card image is optional in the shape (the website and app guide's carousel has none) and the lead group's state requires it
   adOk(leadAd({}, {creative_list: [leadCarousel({image_info: undefined})]}));
   adNo(leadAd({}, {creative_list: [leadCarousel({music_info: undefined})]}), 'creative_list');
   adNo(leadAd({}, {creative_list: [leadCarousel(), leadCarousel()]}), 'creative_list');
   // a single video beside the carousel does not turn the creatives into the wrong kind (3b builds it); it is refused here as not qualified yet
   adNo(
-    leadAd({}, {creative_list: [{creative_info: {ad_format: 'SINGLE_VIDEO', identity_type: 'TT_USER', identity_id: 'tt-1', video_info: {video_id: 'v1'}, image_info: [{web_uri: 'c1'}]}}, leadCarousel()]}),
+    leadAd(
+      {},
+      {
+        creative_list: [
+          {
+            creative_info: {
+              ad_format: 'SINGLE_VIDEO',
+              identity_type: 'TT_USER',
+              identity_id: 'tt-1',
+              video_info: {video_id: 'v1'},
+              image_info: [{web_uri: 'c1'}],
+            },
+          },
+          leadCarousel(),
+        ],
+      },
+    ),
     'creative_list',
   );
   // product information: at most two display fields and two GENERIC tags (three with both prices)
-  adNo(leadAd({product_display_field_list: ['RATING', 'PRICE', 'DESCRIPTION']}), 'ad_configuration.product_display_field_list');
+  adNo(
+    leadAd({product_display_field_list: ['RATING', 'PRICE', 'DESCRIPTION']}),
+    'ad_configuration.product_display_field_list',
+  );
   adNo(leadAd({product_display_field_list: ['STARS']}), 'ad_configuration.product_display_field_list');
   adNo(leadAd({product_info: {catalog_tag_list: ['PRICE']}}), 'ad_configuration.product_info.catalog_tag_list');
   adNo(
-    leadAd({product_info: {catalog_tag_list: ['GENERIC_RATING', 'GENERIC_PRICE', 'GENERIC_SALE_PRICE']}}),
+    leadAd({product_info: {catalog_tag_list: ['GENERIC_RATING', 'GENERIC_PRICE', 'GENERIC_DESCRIPTION']}}),
     'ad_configuration.product_info.catalog_tag_list',
   );
   adOk(leadAd({product_info: {catalog_tag_list: ['GENERIC_PRICE', 'GENERIC_SALE_PRICE', 'GENERIC_RATING']}}));
+  adNo(
+    leadAd({
+      product_info: {
+        catalog_tag_list: ['GENERIC_PRICE', 'GENERIC_SALE_PRICE', 'GENERIC_RATING', 'GENERIC_DESCRIPTION'],
+      },
+    }),
+    'ad_configuration.product_info.catalog_tag_list',
+  );
   // product_display_field_list goes with lead generic creatives only
   adNo(
     leadAd(
       {catalog_creative_toggle: false, product_info_enabled: undefined, product_info: undefined},
-      {creative_list: [{creative_info: {ad_format: 'SINGLE_VIDEO', tiktok_item_id: '9001', identity_type: 'TT_USER', identity_id: 'tt-1'}}]},
+      {
+        creative_list: [
+          {
+            creative_info: {
+              ad_format: 'SINGLE_VIDEO',
+              tiktok_item_id: '9001',
+              identity_type: 'TT_USER',
+              identity_id: 'tt-1',
+            },
+          },
+        ],
+      },
     ),
     'ad_configuration.product_display_field_list',
   );
@@ -573,7 +674,13 @@ const identity = extra => ({
     },
   },
 });
-const leadState = ({group = leadGroupRow(), row = leadCampaignRow(), who = identity(), images = true, welcome} = {}) => [
+const leadState = ({
+  group = leadGroupRow(),
+  row = leadCampaignRow(),
+  who = identity(),
+  images = true,
+  welcome,
+} = {}) => [
   {data: {list: [group]}},
   {data: {list: [row]}},
   catalogState({catalog_type: 'GENERIC'}),
@@ -591,28 +698,66 @@ const prereqNo = (body, state, code, field) =>
   );
 test('the ads of a lead generic Website ad group with a catalog: posts bound to it, and catalog creatives with the identity read and the end card image checked', () => {
   const postAd = leadAd(
-    {catalog_creative_toggle: false, product_info_enabled: undefined, product_info: undefined, product_display_field_list: undefined},
+    {
+      catalog_creative_toggle: false,
+      product_info_enabled: undefined,
+      product_info: undefined,
+      product_display_field_list: undefined,
+    },
     {
       creative_list: [
-        {creative_info: {ad_format: 'SINGLE_VIDEO', tiktok_item_id: '9001', identity_type: 'TT_USER', identity_id: 'tt-1'}},
+        {
+          creative_info: {
+            ad_format: 'SINGLE_VIDEO',
+            tiktok_item_id: '9001',
+            identity_type: 'TT_USER',
+            identity_id: 'tt-1',
+          },
+        },
       ],
     },
   );
   const post = {
-    data: {identity_info: {identity_id: 'tt-1', identity_type: 'TT_USER', available_status: 'AVAILABLE', can_pull_video: true}},
+    data: {
+      identity_info: {
+        identity_id: 'tt-1',
+        identity_type: 'TT_USER',
+        available_status: 'AVAILABLE',
+        can_pull_video: true,
+      },
+    },
   };
-  const posts = {data: {identity_id: 'tt-1', identity_type: 'TT_USER', video_details: [{item_id: '9001', item_type: 'VIDEO'}]}};
+  const posts = {
+    data: {identity_id: 'tt-1', identity_type: 'TT_USER', video_details: [{item_id: '9001', item_type: 'VIDEO'}]},
+  };
   prereqOk(postAd, [...leadState({who: post, images: undefined}), posts]);
   // catalog creatives: the identity of the carousel, and the end card image
   prereqOk(leadAd(), leadState());
-  prereqNo(leadAd(), leadState({who: identity({available_status: 'UNAVAILABLE'})}), 'INVALID_TIKTOK_SMART_PLUS_AD', 'creative_list/identity_id');
-  prereqNo(leadAd(), leadState({who: identity({is_gpppa: true})}), 'INVALID_TIKTOK_SMART_PLUS_AD', 'creative_list/identity_id');
+  prereqNo(
+    leadAd(),
+    leadState({who: identity({available_status: 'UNAVAILABLE'})}),
+    'INVALID_TIKTOK_SMART_PLUS_AD',
+    'creative_list/identity_id',
+  );
+  prereqNo(
+    leadAd(),
+    leadState({who: identity({is_gpppa: true})}),
+    'INVALID_TIKTOK_SMART_PLUS_AD',
+    'creative_list/identity_id',
+  );
   prereqNo(leadAd(), leadState({who: null}), 'STATE_TARGET_MISMATCH');
   prereqNo(leadAd(), leadState({images: false}), 'INVALID_TIKTOK_SMART_PLUS_AD', 'creative_list/image_info');
   // a sales-shaped carousel (identity in ad_configuration) is not a lead one
   prereqNo(
     leadAd(
-      {identity_type: 'BC_AUTH_TT', identity_id: 'idn-1', identity_authorized_bc_id: '7000', product_display_field_list: undefined, product_info_enabled: undefined, product_info: undefined},
+      {
+        identity_type: 'BC_AUTH_TT',
+        identity_id: 'idn-1',
+        identity_authorized_bc_id: '7000',
+        product_display_field_list: undefined,
+        product_info_enabled: undefined,
+        product_info: undefined,
+      },
       {creative_list: [{creative_info: {ad_format: 'CATALOG_CAROUSEL', music_info: {music_id: 'music-1'}}}]},
     ),
     leadState(),
@@ -622,7 +767,12 @@ test('the ads of a lead generic Website ad group with a catalog: posts bound to 
   // the lead group needs the end card image and CATALOG product information (judged at the state: the shape leaves them to the group's kind)
   const noImage = leadAd({}, {creative_list: [leadCarousel({image_info: undefined})]});
   prereqNo(noImage, leadState({images: undefined}), 'INVALID_TIKTOK_SMART_PLUS_AD', 'creative_list/image_info');
-  prereqNo(leadAd({product_info_enabled: undefined, product_info: undefined}), leadState(), 'INVALID_TIKTOK_SMART_PLUS_AD', 'ad_configuration.product_info_enabled');
+  prereqNo(
+    leadAd({product_info_enabled: undefined, product_info: undefined}),
+    leadState(),
+    'INVALID_TIKTOK_SMART_PLUS_AD',
+    'ad_configuration.product_info_enabled',
+  );
   // a website and app campaign's carousel may name its Spark identity itself, with generic product information, and needs no end card image (S2-4)
   const wapRow = leadCampaignRow({objective_type: 'WEB_CONVERSIONS', sales_destination: 'WEB_AND_APP'});
   const wapGroup = leadGroupRow({promotion_type: 'WEBSITE', promotion_target_type: undefined});
@@ -630,12 +780,25 @@ test('the ads of a lead generic Website ad group with a catalog: posts bound to 
   // ... which a plain website campaign's carousel may not: its identity is in ad_configuration
   prereqNo(
     noImage,
-    leadState({row: leadCampaignRow({objective_type: 'WEB_CONVERSIONS', sales_destination: 'WEBSITE', catalog_type: 'ECOMMERCE'}), group: wapGroup, images: undefined}),
+    leadState({
+      row: leadCampaignRow({
+        objective_type: 'WEB_CONVERSIONS',
+        sales_destination: 'WEBSITE',
+        catalog_type: 'ECOMMERCE',
+      }),
+      group: wapGroup,
+      images: undefined,
+    }),
     'INVALID_TIKTOK_SMART_PLUS_AD',
     'creative_list',
   );
   // the campaign must be a lead generic one
-  prereqNo(leadAd(), leadState({row: leadCampaignRow({catalog_type: 'ECOMMERCE'})}), 'INVALID_TIKTOK_SMART_PLUS_AD', 'adgroup_id');
+  prereqNo(
+    leadAd(),
+    leadState({row: leadCampaignRow({catalog_type: 'ECOMMERCE'})}),
+    'INVALID_TIKTOK_SMART_PLUS_AD',
+    'adgroup_id',
+  );
   // the review shows the identity where it is, the end card image and the display fields
   const impact = tiktokSmartPlusAdImpact(adCall(leadAd()), leadState());
   assert.equal(impact.catalog_ad.creatives.identity.identity_id, 'idn-1');
@@ -655,11 +818,21 @@ test('the ads of a lead generic Direct Message ad group with a catalog: the welc
   const dmAd = (ac = {}, extra = {}) =>
     leadAd(
       {call_to_action_id: undefined, ...ac},
-      {landing_page_url_list: undefined, auto_message_list: [{auto_message_id: '55'}], call_to_action_list: [{call_to_action: 'SEND_MESSAGE'}], ...extra},
+      {
+        landing_page_url_list: undefined,
+        auto_message_list: [{auto_message_id: '55'}],
+        call_to_action_list: [{call_to_action: 'SEND_MESSAGE'}],
+        ...extra,
+      },
     );
   const welcome = {data: {auto_messages: [{auto_message_id: '55', rejected: false}]}};
   prereqOk(dmAd(), leadState({group: dmGroup, welcome}));
-  prereqNo(dmAd(), leadState({group: dmGroup, welcome, who: identity({can_manage_message: false})}), 'INVALID_TIKTOK_SMART_PLUS_AD', 'creative_list/identity_id');
+  prereqNo(
+    dmAd(),
+    leadState({group: dmGroup, welcome, who: identity({can_manage_message: false})}),
+    'INVALID_TIKTOK_SMART_PLUS_AD',
+    'creative_list/identity_id',
+  );
   // a known TikTok answer only: no can_manage_message in the read refuses nothing
   prereqOk(dmAd(), leadState({group: dmGroup, welcome, who: identity({can_manage_message: true})}));
   // the Direct Message ad's own rules apply: no landing page
@@ -675,7 +848,13 @@ test('the ads of a lead generic Direct Message ad group with a catalog: the welc
   assert.deepEqual(v.expected.creative_list[0].image_ids, ['img-1']);
 });
 test('S3 notes of the ad: the COLLAGE count is judged after the catalog’s type rules, and SINGLE_IMAGE with ALL notes a count other than one', () => {
-  const group = {adgroup_id: '88', promotion_type: 'WEBSITE', optimization_goal: 'CLICK', catalog_id: '7100', catalog_authorized_bc_id: '7200'};
+  const group = {
+    adgroup_id: '88',
+    promotion_type: 'WEBSITE',
+    optimization_goal: 'CLICK',
+    catalog_id: '7100',
+    catalog_authorized_bc_id: '7200',
+  };
   const body = ac => ({adgroup_id: '88', ad_configuration: ac});
   const impact = catalogAdImpact(
     body({
