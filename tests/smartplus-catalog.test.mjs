@@ -1291,7 +1291,7 @@ test('S3-3: a Sales to an app ad group in automatic mode takes the page’s list
   );
   groupNo(appGroup({targeting_spec: spec({operating_systems: ['ANDROID']})}), 'targeting_spec/operating_systems');
 });
-test('S3-4: product_ids or sku_ids follow the catalog’s is_multi_country; S3-6: the catalog’s own Business Center must be the ad group�s', () => {
+test('S3-4: product_ids or sku_ids follow the catalog’s is_multi_country; S3-6: the catalog’s own Business Center must be the ad group’s', () => {
   const sku = catalogAd({product_specific_type: 'CUSTOMIZED_PRODUCTS', sku_ids: ['s1']}),
     ids = catalogAd({product_specific_type: 'CUSTOMIZED_PRODUCTS', product_ids: ['p1']});
   const multi = catalogState({is_multi_country: true}),
