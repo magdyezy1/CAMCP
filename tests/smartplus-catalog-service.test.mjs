@@ -552,13 +552,13 @@ test('a lead generic Direct Message ad group with a catalog prepares, and the re
     asLeadGeneric(f);
     const p = await prepareGroup(f, dmCatalogGroup());
     assert.equal(p.success, true, JSON.stringify(p.error ?? p).slice(0, 700));
-    assert.match(p.data.creative_impact.adgroup.catalog.catalog_ads, /r25-smartplus-catalog-3/);
+    assert.equal(p.data.creative_impact.adgroup.catalog.catalog_ads, undefined);
     assert.equal(f.writes.length, 0);
   } finally {
     f.store.close();
   }
 });
-test('a lead generic Website ad group with a catalog prepares, its pixel read, and the review says AMCP creates no catalog ads in it yet', async () => {
+test('a lead generic Website ad group with a catalog prepares and its pixel is read (its ads are built, r25-smartplus-catalog-3a)', async () => {
   const f = fixture();
   try {
     asLeadGeneric(f);
@@ -572,7 +572,7 @@ test('a lead generic Website ad group with a catalog prepares, its pixel read, a
       }),
     );
     assert.equal(p.success, true, JSON.stringify(p.error ?? p).slice(0, 700));
-    assert.match(p.data.creative_impact.adgroup.catalog.catalog_ads, /r25-smartplus-catalog-3/);
+    assert.equal(p.data.creative_impact.adgroup.catalog.catalog_ads, undefined);
     assert.equal(f.writes.length, 0);
   } finally {
     f.store.close();
@@ -594,7 +594,7 @@ test('a lead generic Website ad group with a catalog takes the CLICK goal: CPC, 
     );
     assert.equal(p.success, true, JSON.stringify(p.error ?? p).slice(0, 700));
     assert.equal(f.count('/v1.3/pixel/list/'), 0);
-    assert.match(p.data.creative_impact.adgroup.catalog.catalog_ads, /r25-smartplus-catalog-3/);
+    assert.equal(p.data.creative_impact.adgroup.catalog.catalog_ads, undefined);
   } finally {
     f.store.close();
   }
@@ -647,13 +647,14 @@ test('a lead generic Instant Form ad of posts with ALL is prepared and executed 
     assert.equal(f.writes[0].b.ad_configuration.product_specific_type, 'ALL');
     const toggled = await prepareAd(f, leadAd(adBody()));
     assertRefused(toggled, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length - 1});
-    assert.equal(toggled.error.details.field, 'ad_configuration.catalog_creative_toggle');
+    // a sales-shaped catalog carousel (identity in ad_configuration) is not a lead generic one: refused as the wrong kind (r25-smartplus-catalog-3a)
+    assert.equal(toggled.error.details.field, 'creative_list');
     assert.equal(f.writes.length, 1, 'nothing more was written');
   } finally {
     f.store.close();
   }
 });
-test('an ad of a lead generic Direct Message ad group with a catalog is refused as not built yet, fixable, with nothing written', async () => {
+test('an ad of a lead generic Direct Message ad group with a catalog is judged as a Direct Message ad (no landing page: its welcome message and CTA), no longer refused as not built, with nothing written', async () => {
   const f = fixture();
   try {
     asLeadGeneric(f);
@@ -663,11 +664,8 @@ test('an ad of a lead generic Direct Message ad group with a catalog is refused 
     });
     const r = await prepareAd(f, postAd());
     assertRefused(r, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
-    assert.equal(r.error.details.field, 'adgroup_id');
-    assert.match(
-      r.error.message,
-      /does not create lead generic catalog ads for Website or Direct Message ad groups yet/,
-    );
+    assert.doesNotMatch(r.error.message, /does not create lead generic catalog ads/);
+    assert.match(r.error.message, /direct message/i);
     assert.equal(f.writes.length, 0);
   } finally {
     f.store.close();
