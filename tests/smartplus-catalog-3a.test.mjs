@@ -167,7 +167,8 @@ test('F2: an ad group with no catalog hears what TikTok lists: none (how to crea
   await assert.rejects(
     discover(group, {catalogs: []}),
     e =>
-      e.code === 'INVALID_TIKTOK_SMART_PLUS_ADGROUP' &&
+      // One code for every F2 refusal (r25-smartplus-catalog-4, review S3-3 of 3a): the fix is a catalog, a Sync or the typed IDs.
+      assertRefused(e, 'RESOURCE_SCOPE_REQUIRED') &&
       e.details.field === 'catalog_id' &&
       /TikTok lists no catalog of that kind for this advertiser/.test(e.message) &&
       /Create a catalog of type ECOM/.test(e.message) &&
@@ -180,8 +181,7 @@ test('F2: an ad group with no catalog hears what TikTok lists: none (how to crea
   // none attached and the list not read yet: AMCP says it has not read it
   await assert.rejects(
     discover(group, {catalogs: [], state: 'unread'}),
-    e =>
-      e.code === 'INVALID_TIKTOK_SMART_PLUS_ADGROUP' && /has not read this account’s catalog list yet/.test(e.message),
+    e => assertRefused(e, 'RESOURCE_SCOPE_REQUIRED') && /has not read this account’s catalog list yet/.test(e.message),
   );
   // a catalog of another kind: what TikTok lists is named
   await assert.rejects(
@@ -211,7 +211,7 @@ test('F2: an ad group with no catalog hears what TikTok lists: none (how to crea
   await assert.rejects(
     discover(group, {catalogs: [], state: 'incomplete', reasons: ['ASSET_SYNC_LIMIT']}),
     e =>
-      e.code === 'INVALID_TIKTOK_SMART_PLUS_ADGROUP' &&
+      assertRefused(e, 'RESOURCE_SCOPE_REQUIRED') &&
       /longer than one read covers/.test(e.message) &&
       /Send catalog_id and catalog_authorized_bc_id yourself/.test(e.message) &&
       /administrator to bind/.test(e.message) &&
@@ -324,17 +324,30 @@ const campaign = extra => ({
   catalog_type: 'ECOMMERCE',
   ...extra,
 });
-test('WEB_AND_APP: a website and app catalog campaign takes e-commerce, travel and generic catalogs, and no catalog less one', () => {
+test('WEB_AND_APP: a website and app catalog campaign takes e-commerce, travel and generic catalogs, and no mini series; without a catalog it is the non-catalog guide’s (r25-smartplus-catalog-4)', () => {
   for (const catalog_type of ['ECOMMERCE', 'TRAVEL_ENTERTAINMENT', 'GENERIC'])
     assert.doesNotThrow(() => assertTiktokSmartPlusCampaign(plan, campaign({catalog_type})), catalog_type);
-  for (const body of [
-    campaign({catalog_type: 'MINI_SERIES'}),
-    campaign({catalog_enabled: false, catalog_type: undefined}),
-  ])
-    assert.throws(
-      () => assertTiktokSmartPlusCampaign(plan, body),
-      e => assertRefused(e, 'INVALID_TIKTOK_SMART_PLUS_CAMPAIGN'),
-    );
+  assert.throws(
+    () => assertTiktokSmartPlusCampaign(plan, campaign({catalog_type: 'MINI_SERIES'})),
+    e => assertRefused(e, 'INVALID_TIKTOK_SMART_PLUS_CAMPAIGN'),
+  );
+  // create-upgraded-smart-non-catalog-ads-with-website-and-app-optimization (read 2026-12-06): catalog_enabled false
+  assert.doesNotThrow(() =>
+    assertTiktokSmartPlusCampaign(plan, campaign({catalog_enabled: false, catalog_type: undefined})),
+  );
+  // a catalog_type with no catalog is still refused, and an app destination still needs its catalog
+  assert.throws(
+    () => assertTiktokSmartPlusCampaign(plan, campaign({catalog_enabled: false})),
+    e => assertRefused(e, 'INVALID_TIKTOK_SMART_PLUS_CAMPAIGN'),
+  );
+  assert.throws(
+    () =>
+      assertTiktokSmartPlusCampaign(
+        plan,
+        campaign({sales_destination: 'APP', catalog_enabled: false, catalog_type: undefined}),
+      ),
+    e => assertRefused(e, 'INVALID_TIKTOK_SMART_PLUS_CAMPAIGN'),
+  );
 });
 const wapGroup = extra =>
   webGroup({
@@ -353,7 +366,8 @@ test('WEB_AND_APP: the ad group is a website ad group with app_config (one or tw
   groupNo(wapGroup({app_config: [{app_id: '777'}, {app_id: '777'}]}), 'app_config');
   groupNo(wapGroup({app_config: [{app_id: '1'}, {app_id: '2'}, {app_id: '3'}]}), 'app_config');
   groupNo(wapGroup({app_config: [{app_id: 'x y'}]}), 'app_config');
-  groupNo(wapGroup({...noCatalogIds}), 'app_config');
+  // no "goes with a catalog" shape rule (S3-10; the non-catalog guide takes app_config without one): the campaign row decides, in the review
+  groupOk(wapGroup({...noCatalogIds}));
   groupNo(wapGroup({promotion_type: 'APP_ANDROID'}), 'app_config');
 });
 test('WEB_AND_APP: the review judges the apps against the advertiser’s app list and the campaign’s destination; the app list is read', () => {
@@ -405,14 +419,40 @@ test('WEB_AND_APP: the review judges the apps against the advertiser’s app lis
     'INVALID_TIKTOK_SMART_PLUS_ADGROUP',
     'campaign_id',
   );
-  // a website and app campaign without a catalog is the non-catalog guide's, which is not built
+  // a website and app campaign without a catalog (the non-catalog guide, r25-smartplus-catalog-4): the ad group names app_config and no catalog
+  const plainRow = campaignRow({sales_destination: 'WEB_AND_APP', catalog_enabled: false, catalog_type: undefined});
+  const plain = reviewGroup(wapGroup({...noCatalogIds}), plainRow, apps, pixels);
+  assert.equal(plain.adgroup.catalog, undefined);
+  assert.equal(plain.adgroup.website_and_app.destination, 'WEB_AND_APP');
+  assert.deepEqual(plain.adgroup.website_and_app.apps.map(a => a.platform).sort(), ['ANDROID', 'IOS']);
+  // without app_config it is refused for the app_config (with the advertiser's own app IDs when the list was read), never for the campaign
   reviewNo(
-    webGroup({...noCatalogIds}),
-    campaignRow({sales_destination: 'WEB_AND_APP', catalog_enabled: false, catalog_type: undefined}),
-    [],
+    wapGroup({...noCatalogIds, app_config: undefined}),
+    plainRow,
+    [apps, pixels],
     'INVALID_TIKTOK_SMART_PLUS_ADGROUP',
-    'campaign_id',
+    'app_config',
   );
+  assert.throws(
+    () => reviewGroup(wapGroup({...noCatalogIds, app_config: undefined}), plainRow, apps, pixels),
+    e => /This advertiser lists: 777 \(ANDROID\), 888 \(IOS\)/.test(e.message),
+  );
+  // an app that is not the advertiser's, and app_config under a website campaign that is no website and app one
+  reviewNo(
+    wapGroup({...noCatalogIds}),
+    plainRow,
+    [{data: {apps: [{app_id: '777', platform: 'ANDROID'}]}}, pixels],
+    'STATE_TARGET_MISMATCH',
+  );
+  reviewNo(
+    wapGroup({...noCatalogIds}),
+    campaignRow({catalog_enabled: false, catalog_type: undefined}),
+    [apps, pixels],
+    'INVALID_TIKTOK_SMART_PLUS_ADGROUP',
+    'app_config',
+  );
+  // a catalog on an ad group of a campaign with none is still refused
+  reviewNo(wapGroup({}), plainRow, [catalogState(), apps, pixels], 'INVALID_TIKTOK_SMART_PLUS_ADGROUP', 'catalog_id');
   const reads = tiktokSmartPlusAdgroupReads({...groupPlan(wapGroup({})), accountId: tt});
   assert.ok(reads.some(r => r.path === '/v1.3/app/list/'));
   // the apps are a set in the read-back
@@ -498,12 +538,48 @@ test('edits of a catalog ad: its catalog keys change by the update page’s limi
     changedKeyViolations(all, {...all, catalog_creative_toggle: true})[0].alternatives[0].kind,
     'not_qualified',
   );
-  const info = changedKeyViolations(creatives, {
-    ...creatives,
-    catalog_creative_info: {catalog_carousel_settings: ['COLLAGE_CAROUSEL']},
+  // r25-smartplus-catalog-4 (review S2-3c): the sub-keys a caller leaves out are the read's, so a partial catalog_creative_info is judged whole and is a clean change
+  const merged = restateConfiguration(
+    creatives,
+    {catalog_creative_info: {catalog_carousel_settings: ['COLLAGE_CAROUSEL']}},
+    {ad: '1', push: false},
+  ).config;
+  assert.deepEqual(merged.catalog_creative_info, {
+    catalog_media_settings: ['IMAGE'],
+    catalog_carousel_settings: ['COLLAGE_CAROUSEL'],
   });
-  assert.equal(info[0].alternatives[0].kind, 'not_qualified');
-  assert.equal(info[0].field, 'ad_configuration.catalog_creative_info');
+  assert.deepEqual(changedKeyViolations(creatives, merged), []);
+  // "cannot subsequently update catalog_carousel_settings to an empty list": an api_limit, only for an ad that holds a carousel list
+  const emptied = changedKeyViolations(creatives, {
+    ...creatives,
+    catalog_creative_info: {catalog_media_settings: ['IMAGE'], catalog_carousel_settings: []},
+  });
+  assert.equal(emptied[0].alternatives[0].kind, 'api_limit');
+  assert.equal(emptied[0].field, 'ad_configuration.catalog_creative_info');
+  // removing IMAGE is an api_limit only when carousel settings are held (the page's condition); without them it is a clean change
+  const noImage = {
+    ...creatives,
+    catalog_creative_info: {catalog_media_settings: ['VIDEO'], catalog_carousel_settings: ['IMAGE_CAROUSEL']},
+  };
+  assert.ok(changedKeyViolations(creatives, noImage).length, 'carousel settings are not valid without IMAGE');
+  const mediaOnly = {...all, catalog_creative_toggle: true, catalog_creative_info: {catalog_media_settings: ['IMAGE', 'VIDEO']}};
+  assert.deepEqual(
+    changedKeyViolations(mediaOnly, {...mediaOnly, catalog_creative_info: {catalog_media_settings: ['VIDEO']}}),
+    [],
+    'no carousel settings held: removing IMAGE is no API limit',
+  );
+  const heldCarousel = {
+    ...creatives,
+    catalog_creative_info: {catalog_media_settings: ['IMAGE', 'VIDEO'], catalog_carousel_settings: ['IMAGE_CAROUSEL']},
+  };
+  const dropped = changedKeyViolations(heldCarousel, {
+    ...heldCarousel,
+    catalog_creative_info: {catalog_media_settings: ['VIDEO']},
+  });
+  assert.ok(dropped.length);
+  // an ad whose read holds no catalog creatives is not given any: a switch of kind, refused with the fix (a new ad)
+  const switchOn = changedKeyViolations(all, {...all, catalog_creative_info: {catalog_media_settings: ['IMAGE']}});
+  assert.match(switchOn[0].alternatives[0].text, /Create a new ad/);
   // restated unchanged, the creative settings are no change
   assert.deepEqual(changedKeyViolations(creatives, {...creatives}), []);
   // an ad whose read shows no catalog keeps the earlier refusals

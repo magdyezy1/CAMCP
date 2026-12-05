@@ -187,11 +187,17 @@ export const catalogCampaignSummary = (b: JsonObject): JsonObject =>
     ? {catalog: {enabled: true, catalog_type: b.catalog_type, sales_destination: b.sales_destination}}
     : {};
 /** What a review of a catalog campaign says of its allowlist and of what comes next. */
+const appConfigNotice =
+  ' A website and app (WEB_AND_APP) campaign’s ad groups name app_config, one or two apps (an Android app, an iOS app, or both) from the advertiser’s app list: AMCP fills it in when the advertiser lists exactly one app, and offers the apps as a choice when it lists several.';
 export function catalogCampaignNotice(b: JsonObject): JsonObject {
-  if (b.catalog_enabled !== true) return {};
+  if (b.catalog_enabled !== true)
+    return b.objective_type === 'WEB_CONVERSIONS' && b.sales_destination === 'WEB_AND_APP'
+      ? {website_and_app_campaign: appConfigNotice.trim()}
+      : {};
   return {
     catalog_campaign:
       'A catalog campaign’s ad groups name a catalog (catalog_id and catalog_authorized_bc_id: AMCP fills them in when the advertiser has exactly one catalog of the matching type) and its ads choose the products (product_specific_type).' +
+      (b.sales_destination === 'WEB_AND_APP' ? appConfigNotice : '') +
       (b.catalog_type === 'MINI_SERIES'
         ? ' Mini series catalog ads are allowlist-only at TikTok: an advertiser that is not allowlisted is refused by TikTok and nothing is created.'
         : '') +
@@ -254,8 +260,9 @@ export function assertCatalogAdgroup(
         'app_config',
         'app_config belongs to the WEBSITE ad group of a website and app (WEB_AND_APP) catalog campaign: promotion_type is WEBSITE.',
       );
-    if (!named.length)
-      invalid('app_config', 'app_config goes with a catalog (catalog_id and catalog_authorized_bc_id).');
+    // No "goes with a catalog" refusal (S3-10, the F3 pattern; and the non-catalog WEB_AND_APP guide, create-upgraded-smart-non-catalog-ads-with-website-and-app-optimization,
+    // read 2026-12-06, takes app_config without a catalog): the campaign row says whether the ad group is a website and app one, and `catalogAdgroupCheck` and
+    // `plainAppConfigCheck` judge it there, after discovery.
   }
   if (named.length) {
     if (kind.minis)
@@ -583,24 +590,7 @@ export function catalogAdgroupCheck(
       'Smart+ campaign ' +
         b.campaign_id +
         ' is a website and app (WEB_AND_APP) catalog campaign: its ad groups need app_config, the one or two apps (an Android app, an iOS app, or both) from /app/list/.' +
-        // The app list of the review is the advertiser's own: its IDs are named so that nobody has to look them up (review S3-9).
-        (() => {
-          const rows = state
-            .flatMap(s => (obj(s) && obj(s.data) && Array.isArray(s.data.apps) ? s.data.apps : []))
-            .filter((r: JsonObject) => obj(r) && /^[1-9][0-9]{0,31}$/.test(String(r.app_id)))
-            .slice(0, 10);
-          return rows.length
-            ? ' This advertiser lists: ' +
-                rows
-                  .map(
-                    (r: JsonObject) =>
-                      String(r.app_id) +
-                      (typeof r.platform === 'string' ? ' (' + r.platform.replace(/[^A-Z]/g, '') + ')' : ''),
-                  )
-                  .join(', ') +
-                '.'
-            : '';
-        })(),
+        appListNote(state),
     );
   if ((!lead && !appPromo && campaign.sales_destination !== destination) || !has(campaign.catalog_type, allowed))
     invalid(
@@ -697,28 +687,7 @@ export function catalogAdgroupCheck(
         '.',
     );
   // WEB_AND_APP: each app of app_config is one of the advertiser's (the app list of the review), at most one of each platform.
-  let app_config: JsonObject[] | undefined;
-  if (destination === 'WEB_AND_APP' && Array.isArray(b.app_config)) {
-    const rows = state.flatMap(s => (obj(s) && obj(s.data) && Array.isArray(s.data.apps) ? s.data.apps : [])),
-      platforms: string[] = [];
-    app_config = [];
-    for (const a of b.app_config as JsonObject[]) {
-      const row = rows.find((r: JsonObject) => obj(r) && String(r.app_id) === a.app_id) as JsonObject | undefined;
-      if (!row)
-        throw new MirrorError(
-          'STATE_TARGET_MISMATCH',
-          'App ' + String(a.app_id) + ' was not returned for the selected advertiser.',
-          {app_id: a.app_id},
-        );
-      if (typeof row.platform === 'string') platforms.push(row.platform);
-      app_config.push({app_id: a.app_id, platform: typeof row.platform === 'string' ? row.platform : null});
-    }
-    if (new Set(platforms).size !== platforms.length)
-      invalid(
-        'app_config',
-        'app_config names two apps of one platform: it holds at most one Android app and one iOS app.',
-      );
-  }
+  const app_config = destination === 'WEB_AND_APP' ? appConfigRows(b, state, invalid) : undefined;
   return {
     catalog_id: b.catalog_id,
     catalog_authorized_bc_id: b.catalog_authorized_bc_id,
@@ -762,11 +731,75 @@ export function catalogAdgroupCheck(
           // What the guide says that AMCP sends without judging (create-upgraded-smart-catalog-ads-with-website-and-app-optimization, read 2026-12-05): the goals are
           // CONVERT and VALUE (VALUE with optimization_event SHOPPING), the ads’ landing page is a universal link or an Android App Link, and generic catalogs take IMAGE or
           // TEMPLATE_VIDEO media settings. TikTok’s answer decides; the ad’s identity in ad_configuration as a custom identity is not qualified yet.
-          website_and_app_note:
-            'The website and app guide lists the goals CONVERT, and VALUE with optimization_event SHOPPING; its ads’ landing page is an Apple universal link or an Android App Link, and a generic catalog’s media settings are IMAGE or TEMPLATE_VIDEO. AMCP sends what the request names and TikTok decides (live check pending).',
+          website_and_app_note: websiteAndAppNote,
         }
       : {}),
   };
+}
+const websiteAndAppNote =
+  'The website and app guide lists the goals CONVERT, and VALUE with optimization_event SHOPPING; its ads’ landing page is an Apple universal link or an Android App Link, and a generic catalog’s media settings are IMAGE or TEMPLATE_VIDEO. AMCP sends what the request names and TikTok decides (live check pending).';
+const appIdOk = (v: unknown) => /^[1-9][0-9]{0,31}$/.test(String(v));
+/** The advertiser's own app list of a review, as the IDs and platforms the refusal names, so that nobody has to look them up (review S3-9 of 3a). */
+const appListOf = (state: unknown[]): JsonObject[] =>
+  state
+    .flatMap(s => (obj(s) && obj(s.data) && Array.isArray(s.data.apps) ? s.data.apps : []))
+    .filter((r: JsonObject) => obj(r) && appIdOk(r.app_id)) as JsonObject[];
+/** What the refusal of a missing app_config says of the advertiser's apps: the IDs, always (r25-smartplus-catalog-4, S3-9; owner 2026-12-01). */
+function appListNote(state: unknown[]): string {
+  // The review reads /app/list/ only for an ad group that names app_config; discovery (`fillAppConfig`) reads it otherwise, and says the same words.
+  if (!state.some(s => obj(s) && obj(s.data) && Array.isArray(s.data.apps))) return '';
+  const rows = appListOf(state).slice(0, 10);
+  return rows.length
+    ? ' This advertiser lists: ' +
+        rows
+          .map(r => String(r.app_id) + (typeof r.platform === 'string' ? ' (' + r.platform.replace(/[^A-Z]/g, '') + ')' : ''))
+          .join(', ') +
+        '.'
+    : ' TikTok lists no app for this advertiser (read /app/list/): add one in TikTok Events Manager first.';
+}
+/** The apps of an app_config as the review's app list proves them (each listed; at most one of each platform). */
+function appConfigRows(b: JsonObject, state: unknown[], invalid: Invalid): JsonObject[] | undefined {
+  if (!Array.isArray(b.app_config)) return undefined;
+  const rows = appListOf(state),
+    platforms: string[] = [],
+    out: JsonObject[] = [];
+  for (const a of b.app_config as JsonObject[]) {
+    const row = rows.find(r => String(r.app_id) === a.app_id);
+    if (!row)
+      throw new MirrorError(
+        'STATE_TARGET_MISMATCH',
+        'App ' + String(a.app_id) + ' was not returned for the selected advertiser.',
+        {app_id: a.app_id},
+      );
+    if (typeof row.platform === 'string') platforms.push(row.platform);
+    out.push({app_id: a.app_id, platform: typeof row.platform === 'string' ? row.platform : null});
+  }
+  if (new Set(platforms).size !== platforms.length)
+    invalid('app_config', 'app_config names two apps of one platform: it holds at most one Android app and one iOS app.');
+  return out;
+}
+/**
+ * The website ad group of a website and app (WEB_AND_APP) campaign WITHOUT a catalog (create-upgraded-smart-non-catalog-ads-with-website-and-app-optimization, read
+ * 2026-12-06: promotion_type WEBSITE, `app_config` "App IDs for an Android app, an iOS app, or both" from /app/list/, goals CONVERT or VALUE, a pixel). The campaign row says
+ * whether app_config belongs; the apps are the advertiser's own, read just now. Undefined for an ad group outside a WEB_AND_APP campaign that names no app_config.
+ */
+export function plainAppConfigCheck(b: JsonObject, campaign: JsonObject, state: unknown[], invalid: Invalid): JsonObject | undefined {
+  const wa = campaign.objective_type === 'WEB_CONVERSIONS' && campaign.sales_destination === 'WEB_AND_APP';
+  if (b.app_config === undefined && !wa) return undefined;
+  if (!wa)
+    invalid(
+      'app_config',
+      'app_config belongs to the ad groups of a website and app (WEB_AND_APP) campaign; Smart+ campaign ' + b.campaign_id + ' is not one.',
+    );
+  if (b.app_config === undefined)
+    invalid(
+      'app_config',
+      'Smart+ campaign ' +
+        b.campaign_id +
+        ' is a website and app (WEB_AND_APP) campaign: its ad groups need app_config, the one or two apps (an Android app, an iOS app, or both) from /app/list/.' +
+        appListNote(state),
+    );
+  return {destination: 'WEB_AND_APP', apps: appConfigRows(b, state, invalid), website_and_app_note: websiteAndAppNote};
 }
 /** The reads of a catalog ad group's review: its catalog (the catalog family's own read, so that the scope check and the assignment re-read apply). */
 export function catalogAdgroupReads(b: JsonObject) {
@@ -849,6 +882,63 @@ export const catalogCreative = (b: JsonObject): boolean =>
  * with `ad_text_list` on the ad). The page names no count for them beside the carousel: the 1 to 50 of a list without the toggle is the cap here, and whether TikTok accepts a
  * Spark identity's upload there is for the live check.
  */
+/**
+ * A single video beside the catalog carousel (the guides' examples; the lead generic guide too, "Catalog carousel and single video", review S3-7 of 3a): an upload (video_info
+ * and one cover, Spark Ads Push) or a video post (tiktok_item_id, Spark Ads Pull), with or without the Spark identity inside the creative ("For Spark Ads identities, specify
+ * values for identity_type and identity_id within the creative_info object"); a post needs one. The identity is read by the review as for any Spark Ad (review S1-1 of 3b).
+ */
+export function catalogSingleVideoOk(e: unknown, upload?: boolean): boolean {
+  const ci =
+    obj(e) && Object.keys(e).every(k => k === 'creative_info') && obj(e.creative_info) ? e.creative_info : undefined;
+  if (
+    !ci ||
+    !Object.keys(ci).every(k =>
+      [
+        'ad_format',
+        'video_info',
+        'image_info',
+        'tiktok_item_id',
+        'identity_type',
+        'identity_id',
+        'identity_authorized_bc_id',
+      ].includes(k),
+    ) ||
+    ci.ad_format !== 'SINGLE_VIDEO'
+  )
+    return false;
+  const named = ['identity_type', 'identity_id', 'identity_authorized_bc_id'].some(k => ci[k] !== undefined);
+  if (
+    named &&
+    !(
+      has(ci.identity_type, ['TT_USER', 'BC_AUTH_TT', 'AUTH_CODE']) &&
+      typeof ci.identity_id === 'string' &&
+      /^[A-Za-z0-9_-]{1,64}$/.test(ci.identity_id) &&
+      (ci.identity_type === 'BC_AUTH_TT') === (ci.identity_authorized_bc_id !== undefined) &&
+      (ci.identity_authorized_bc_id === undefined || /^[1-9][0-9]{0,31}$/.test(String(ci.identity_authorized_bc_id)))
+    )
+  )
+    return false;
+  if (ci.tiktok_item_id !== undefined)
+    return (
+      upload !== true &&
+      named &&
+      ci.video_info === undefined &&
+      ci.image_info === undefined &&
+      /^[1-9][0-9]{0,31}$/.test(String(ci.tiktok_item_id))
+    );
+  return (
+    upload !== false &&
+    obj(ci.video_info) &&
+    Object.keys(ci.video_info).every(k => k === 'video_id') &&
+    typeof ci.video_info.video_id === 'string' &&
+    videoIdPattern.test(ci.video_info.video_id) &&
+    Array.isArray(ci.image_info) &&
+    ci.image_info.length === 1 &&
+    obj(ci.image_info[0]) &&
+    Object.keys(ci.image_info[0]).every(k => k === 'web_uri') &&
+    imageId(ci.image_info[0].web_uri)
+  );
+}
 export function checkCatalogCreatives(
   list: unknown,
   found: Violation[],
@@ -869,61 +959,7 @@ export function checkCatalogCreatives(
       musicIdPattern.test(ci.music_info.music_id)
     );
   };
-  // A single video beside the carousel (the guides' examples): an upload (video_info and one cover, Spark Ads Push) or a video post (tiktok_item_id, Spark Ads Pull), with or
-  // without the Spark identity inside the creative ("For Spark Ads identities, specify values for identity_type and identity_id within the creative_info object"); a post
-  // needs one. The identity is read by the review as for any Spark Ad (review S1-1 of 3b).
-  const video = (e: unknown, upload?: boolean) => {
-    const ci =
-      obj(e) && Object.keys(e).every(k => k === 'creative_info') && obj(e.creative_info) ? e.creative_info : undefined;
-    if (
-      !ci ||
-      !Object.keys(ci).every(k =>
-        [
-          'ad_format',
-          'video_info',
-          'image_info',
-          'tiktok_item_id',
-          'identity_type',
-          'identity_id',
-          'identity_authorized_bc_id',
-        ].includes(k),
-      ) ||
-      ci.ad_format !== 'SINGLE_VIDEO'
-    )
-      return false;
-    const named = ['identity_type', 'identity_id', 'identity_authorized_bc_id'].some(k => ci[k] !== undefined);
-    if (
-      named &&
-      !(
-        has(ci.identity_type, ['TT_USER', 'BC_AUTH_TT', 'AUTH_CODE']) &&
-        typeof ci.identity_id === 'string' &&
-        /^[A-Za-z0-9_-]{1,64}$/.test(ci.identity_id) &&
-        (ci.identity_type === 'BC_AUTH_TT') === (ci.identity_authorized_bc_id !== undefined) &&
-        (ci.identity_authorized_bc_id === undefined || /^[1-9][0-9]{0,31}$/.test(String(ci.identity_authorized_bc_id)))
-      )
-    )
-      return false;
-    if (ci.tiktok_item_id !== undefined)
-      return (
-        upload !== true &&
-        named &&
-        ci.video_info === undefined &&
-        ci.image_info === undefined &&
-        /^[1-9][0-9]{0,31}$/.test(String(ci.tiktok_item_id))
-      );
-    return (
-      upload !== false &&
-      obj(ci.video_info) &&
-      Object.keys(ci.video_info).every(k => k === 'video_id') &&
-      typeof ci.video_info.video_id === 'string' &&
-      videoIdPattern.test(ci.video_info.video_id) &&
-      Array.isArray(ci.image_info) &&
-      ci.image_info.length === 1 &&
-      obj(ci.image_info[0]) &&
-      Object.keys(ci.image_info[0]).every(k => k === 'web_uri') &&
-      imageId(ci.image_info[0].web_uri)
-    );
-  };
+  const video = catalogSingleVideoOk;
   const listed = rule(found, () => {
     const entries = Array.isArray(list) ? list : [];
     const carousels = entries.filter(carousel).length,
@@ -951,17 +987,31 @@ export function checkCatalogCreatives(
  * The creative_list of a lead generic catalog creative ad (create-upgraded-smart-lead-generic-catalog-ads, read 2026-12-05, "catalog_creative_toggle true"): the
  * catalog carousel names its Spark identity itself (identity_type, identity_id and, for BC_AUTH_TT, identity_authorized_bc_id), one end card image ("image_info:
  * one end card image ... is_carousel_usable true") and a music ("music_info ... valid for Catalog Carousel Ads"). The guide's example also lists single videos
- * beside the carousel ("video_info ... Optional"); they are not built here. An AUTH_CODE identity names an existing post and is not a carousel's.
+ * beside the carousel ("video_info ... Optional"), built since r25-smartplus-catalog-4 with the AUTH_CODE identity the Website and Instant Form row lists.
  */
-export function checkLeadCatalogCreatives(list: unknown, found: Violation[], rule: Rule, invalid: Invalid): void {
+export function checkLeadCatalogCreatives(
+  list: unknown,
+  found: Violation[],
+  rule: Rule,
+  invalid: Invalid,
+  texts?: unknown,
+): void {
+  // The carousel is the one entry with ad_format CATALOG_CAROUSEL; single videos beside it are allowed (the guide's combination "Catalog carousel and single video",
+  // review S3-7 of 3a; r25-smartplus-catalog-4), as beside a sales carousel (`checkCatalogCreatives`).
+  const entries = Array.isArray(list) ? list : [],
+    isCarousel = (e: unknown) => obj(e) && obj(e.creative_info) && e.creative_info.ad_format === 'CATALOG_CAROUSEL',
+    carousels = entries.filter(isCarousel),
+    videos = entries.filter(e => catalogSingleVideoOk(e));
   rule(found, () => {
-    const one = Array.isArray(list) && list.length === 1 && obj(list[0]) ? list[0] : undefined,
+    const one = carousels.length === 1 && obj(carousels[0]) ? carousels[0] : undefined,
       ci =
         one && Object.keys(one).every(k => k === 'creative_info') && obj(one.creative_info)
           ? one.creative_info
           : undefined;
     const keys = ['ad_format', 'identity_type', 'identity_id', 'identity_authorized_bc_id', 'image_info', 'music_info'];
     if (
+      carousels.length + videos.length !== entries.length ||
+      videos.length > maxCreatives ||
       !ci ||
       Object.keys(ci).some(k => !keys.includes(k)) ||
       ci.ad_format !== 'CATALOG_CAROUSEL' ||
@@ -981,15 +1031,27 @@ export function checkLeadCatalogCreatives(list: unknown, found: Violation[], rul
     )
       invalid(
         'creative_list',
-        'With catalog_creative_toggle true and a Spark identity in the carousel (a lead generic or website and app catalog ad), creative_list is one catalog carousel: [{"creative_info": {"ad_format": "CATALOG_CAROUSEL", "identity_type": "TT_USER", "identity_id": "<the TikTok account>", "image_info": [{"web_uri": "<the end card image ID, which a lead generic ad needs>"}], "music_info": {"music_id": "<a piece of music for catalog carousels>"}}}] (a BC_AUTH_TT identity adds identity_authorized_bc_id). A single video beside the carousel is not qualified here yet.',
+        'With catalog_creative_toggle true and a Spark identity in the carousel (a lead generic or website and app catalog ad), creative_list is one catalog carousel: [{"creative_info": {"ad_format": "CATALOG_CAROUSEL", "identity_type": "TT_USER", "identity_id": "<the TikTok account>", "image_info": [{"web_uri": "<the end card image ID, which a lead generic ad needs>"}], "music_info": {"music_id": "<a piece of music for catalog carousels>"}}}] (a BC_AUTH_TT identity adds identity_authorized_bc_id), and may add single videos beside it (up to ' +
+          maxCreatives +
+          '): {"creative_info": {"ad_format": "SINGLE_VIDEO", "video_info": {"video_id": "<a video of the library>"}, "image_info": [{"web_uri": "<its cover>"}]}}, or a video post with its identity.',
       );
   });
+  // The ad texts of the uploaded single videos (1 to 5; a post uses its own): their shape is `checkAdTexts`'s, here only that they are there.
+  if (videos.some(e => catalogSingleVideoOk(e, true)))
+    rule(found, () => {
+      if (texts === undefined)
+        invalid(
+          'ad_text_list',
+          'Single videos beside the catalog carousel need ad_text_list: 1-' + maxAdTexts + ' ad texts, each {ad_text}.',
+        );
+    });
   rule(found, () => {
     const ci = leadCreativeInfo(list);
-    if (ci && !has(ci.identity_type, ['TT_USER', 'BC_AUTH_TT']))
+    // AUTH_CODE is listed for the Website and Instant Form identity (the lead generic guide, review S3-7 of 3a); a custom identity of a non-Spark ad sits in ad_configuration.
+    if (ci && !has(ci.identity_type, ['TT_USER', 'BC_AUTH_TT', 'AUTH_CODE']))
       invalid(
         'creative_list/identity_type',
-        'A catalog carousel with its identity in creative_info runs as a Spark Ad: identity_type is TT_USER or BC_AUTH_TT here (the guides also list AUTH_CODE, and a custom identity for non-Spark ads: not qualified yet).',
+        'A catalog carousel with its identity in creative_info runs as a Spark Ad: identity_type is TT_USER, BC_AUTH_TT or AUTH_CODE here (a custom identity of a non-Spark ad is named in ad_configuration).',
       );
   });
   rule(found, () => {
@@ -1001,7 +1063,7 @@ export function checkLeadCatalogCreatives(list: unknown, found: Violation[], rul
     const ci = leadCreativeInfo(list);
     if (
       ci &&
-      has(ci.identity_type, ['TT_USER', 'BC_AUTH_TT']) &&
+      has(ci.identity_type, ['TT_USER', 'BC_AUTH_TT', 'AUTH_CODE']) &&
       ((ci.identity_type === 'BC_AUTH_TT') !== (ci.identity_authorized_bc_id !== undefined) ||
         (ci.identity_authorized_bc_id !== undefined &&
           !/^[1-9][0-9]{0,31}$/.test(String(ci.identity_authorized_bc_id))))
@@ -1072,10 +1134,12 @@ export function checkCatalogConfiguration(
   // only when the type held. The old first refusal (type, then ID, then Business Center) is kept.
   if (toggle && !lead) {
     const typed = rule(found, () => {
-      if (!has(c.identity_type, ['TT_USER', 'BC_AUTH_TT']))
+      // CUSTOMIZED_USER (a non-Spark identity) is named in ad_configuration (create-upgraded-smart-non-catalog-ads-with-website-and-app-optimization and its catalog
+      // guide, read 2026-12-05 and 2026-12-06; r25-smartplus-catalog-4, review S2-4 of 3a): the campaign decides whether TikTok takes it, and its answer stands.
+      if (!has(c.identity_type, ['TT_USER', 'BC_AUTH_TT', 'CUSTOMIZED_USER']))
         invalid(
           at + 'identity_type',
-          'A catalog creative ad runs as a Spark Ad: identity_type is TT_USER or BC_AUTH_TT (custom identities are not qualified).',
+          'A catalog creative ad names its identity in ad_configuration: identity_type is TT_USER, BC_AUTH_TT or CUSTOMIZED_USER.',
         );
     });
     rule(found, () => {
@@ -1189,14 +1253,28 @@ export function checkCatalogConfiguration(
   if (lead && c.product_info_enabled === 'CATALOG' && obj(c.product_info))
     rule(found, () => {
       const info = c.product_info as JsonObject,
-        other = Object.keys(info).find(k => k !== 'catalog_tag_list');
+        tags = info.catalog_tag_list,
+        // An e-commerce catalog's ad with its identity in the carousel (the website and app guide, r25-smartplus-catalog-4, review S2-4 of 3a) lists the e-commerce tags and cards;
+        // which kind of tags the catalog takes is the state's (`productInformation`).
+        ecommerceKind = Array.isArray(tags) && tags.length > 0 && tags.every(t => has(t, ecommerceTags)),
+        other = Object.keys(info).find(k => k !== 'catalog_tag_list' && !(ecommerceKind && k === 'product_card_type'));
       if (other)
         invalid(
           at + 'product_info.' + (/^[a-z_]{1,64}$/.test(other) ? other : 'key'),
           'The generic catalog version of product information takes catalog_tag_list only.',
         );
-      const tags = info.catalog_tag_list;
-      if (
+      if (ecommerceKind) {
+        if (!uniqueOf(tags, ecommerceTags, 1, 4))
+          invalid(
+            at + 'product_info.catalog_tag_list',
+            'catalog_tag_list lists up to four of ' + ecommerceTags.join(', ') + ' for an e-commerce catalog.',
+          );
+        if (info.product_card_type !== undefined && !uniqueOf(info.product_card_type, cardTypes, 1, cardTypes.length))
+          invalid(
+            at + 'product_info.product_card_type',
+            'product_card_type lists at least one of ' + cardTypes.join(', ') + '.',
+          );
+      } else if (
         tags !== undefined &&
         !(
           Array.isArray(tags) &&
@@ -1292,10 +1370,6 @@ export function catalogKeyChange(
     kind: 'impossible',
     alternatives,
   });
-  const ads = {
-    kind: 'not_qualified' as const,
-    text: 'Not qualified yet: change the catalog creatives in TikTok Ads Manager, or create a new ad with the settings wanted.',
-  };
   if (key === 'catalog_creative_toggle') {
     const heldMedia = obj(current.catalog_creative_info)
       ? current.catalog_creative_info.catalog_media_settings
@@ -1310,19 +1384,81 @@ export function catalogKeyChange(
             },
           ],
         )
-      : notQualified(
-          'AMCP does not change catalog_creative_toggle of an existing ad in an edit: the ad’s creative_list changes with it.',
-          [ads],
+      : // A switch between catalog creatives and posts or uploads changes the kind of ad (its creative_list changes with it): refused with the fix, a new ad (r25-smartplus-catalog-4).
+        notQualified(
+          'catalog_creative_toggle is not switched in an edit: an ad with catalog creatives and an ad of posts or uploads are two kinds of ad, and the ad’s creative_list changes with the switch.',
+          [
+            {
+              kind: 'not_qualified',
+              text:
+                'Create a new ad in the same ad group with catalog_creative_toggle ' +
+                String(value === true) +
+                ' and its own creatives (tiktok_smart_plus_ad_create); the ad that is there stays as it is.',
+            },
+          ],
         );
   }
   if (key === 'product_info_enabled')
     return value === 'CATALOG' || value === 'UNSET'
       ? undefined
       : fixable('A catalog ad uses product_info_enabled CATALOG or UNSET: NON_CATALOG is for ads without a catalog.');
-  if (key === 'catalog_creative_info')
+  if (key === 'catalog_creative_info') return catalogCreativeInfoChange(value, current, field, notQualified);
+  return undefined;
+}
+/**
+ * An edit of `catalog_creative_info` of an ad that holds catalog creatives (r25-smartplus-catalog-4, review S2-3 of 3a). The sub-keys the caller leaves out are the read's
+ * (`restateConfiguration` merges them), so `value` is the whole object the edit ends with, judged by the update page's conditions (update-an-upgraded-smart-ad, read
+ * 2026-12-05) and no broader: "you cannot update catalog_media_settings to remove the value IMAGE" holds "if catalog_carousel_settings is specified during ad creation",
+ * and the carousel list "cannot subsequently" be updated to an empty list. A catalog_creative_info on an ad whose read holds no catalog creatives is a switch of kind.
+ */
+function catalogCreativeInfoChange(
+  value: unknown,
+  current: JsonObject,
+  field: string,
+  notQualified: (message: string, alternatives: Violation['alternatives']) => Violation,
+): Violation | undefined {
+  const fixable = (message: string): Violation => ({field, message});
+  if (current.catalog_creative_toggle !== true)
     return notQualified(
-      'AMCP does not change catalog_creative_info of an existing ad in an edit: its sub-settings (media, template, carousel) are replaced together with the creatives, and the page’s limits on them (IMAGE and the carousel list stay once set) are conditional.',
-      [ads],
+      'catalog_creative_info goes with catalog creatives (catalog_creative_toggle true), which this ad does not hold; AMCP does not turn them on in an edit (a different kind of ad).',
+      [
+        {
+          kind: 'not_qualified',
+          text: 'Create a new ad in the same ad group with catalog_creative_toggle true and its catalog creatives (tiktok_smart_plus_ad_create).',
+        },
+      ],
+    );
+  const held = obj(current.catalog_creative_info) ? current.catalog_creative_info : {},
+    info = obj(value) ? value : undefined;
+  if (!info || Object.keys(info).some(k => !['catalog_media_settings', 'catalog_template_video_id', 'catalog_carousel_settings'].includes(k)))
+    return fixable('catalog_creative_info holds catalog_media_settings, catalog_template_video_id and catalog_carousel_settings only.');
+  const media = info.catalog_media_settings,
+    template = info.catalog_template_video_id,
+    carousel = info.catalog_carousel_settings;
+  if (media !== undefined && !uniqueOf(media, mediaSettings, 1, 3))
+    return fixable('catalog_media_settings lists one to three of VIDEO, IMAGE and TEMPLATE_VIDEO.');
+  const heldCarousel = Array.isArray(held.catalog_carousel_settings) ? held.catalog_carousel_settings : [],
+    heldMedia = Array.isArray(held.catalog_media_settings) ? held.catalog_media_settings : [];
+  // "cannot subsequently update catalog_carousel_settings to an empty list": only an ad that holds a carousel list (a list the read does not return is never guessed).
+  if (Array.isArray(carousel) && carousel.length === 0 && heldCarousel.length)
+    return notQualified(
+      'catalog_carousel_settings cannot be updated to an empty list: TikTok’s update page says "you cannot subsequently update catalog_carousel_settings to an empty list" (update-an-upgraded-smart-ad, read 2026-12-05).',
+      [{kind: 'api_limit', text: 'API limit: TikTok’s update does not empty the carousel settings of an ad that holds some.'}],
+    );
+  // "you cannot update catalog_media_settings to remove the value IMAGE" if catalog_carousel_settings was specified at creation: the read shows whether it holds some.
+  if (Array.isArray(media) && heldMedia.includes('IMAGE') && !media.includes('IMAGE') && heldCarousel.length)
+    return notQualified(
+      'catalog_media_settings cannot drop IMAGE: TikTok’s update page says that when catalog_carousel_settings was specified at creation you cannot update catalog_media_settings to remove the value IMAGE (update-an-upgraded-smart-ad, read 2026-12-05), and this ad holds catalog_carousel_settings.',
+      [{kind: 'api_limit', text: 'API limit: TikTok’s update does not remove IMAGE from the media settings of an ad that holds carousel settings.'}],
+    );
+  // The value rules, after the page's limits (a list that cannot change is no body error to fix).
+  if (template !== undefined && (!idOk(template) || !(Array.isArray(media) && media.includes('TEMPLATE_VIDEO'))))
+    return fixable(
+      'catalog_template_video_id is the ID of a video template of the catalog and goes with TEMPLATE_VIDEO in catalog_media_settings.',
+    );
+  if (carousel !== undefined && (!uniqueOf(carousel, carouselSettings, 1, 3) || !(Array.isArray(media) && media.includes('IMAGE'))))
+    return fixable(
+      'catalog_carousel_settings lists one to three of IMAGE_CAROUSEL, COLLAGE_CAROUSEL and SINGLE_IMAGE, and goes with IMAGE in catalog_media_settings.',
     );
   return undefined;
 }
@@ -1406,6 +1542,29 @@ function productInformation(ac: JsonObject, campaign: JsonObject, invalid: Inval
       'ad_configuration.product_info_enabled',
       'product_info on a catalog ad needs product_info_enabled CATALOG.',
     );
+  // Carousel creatives with their identity inside (lead generic, website and app): the tags are the catalog's kind, GENERIC_* for a generic catalog and the e-commerce tags
+  // (with product cards) for an e-commerce one (r25-smartplus-catalog-4, review S2-4 of 3a).
+  if (leadCreatives && mode === 'CATALOG' && obj(ac.product_info)) {
+    const tags = Array.isArray(ac.product_info.catalog_tag_list) ? ac.product_info.catalog_tag_list : [],
+      genericTags = tags.some(t => String(t).startsWith('GENERIC_'));
+    if (tags.length && ecommerce && genericTags)
+      invalid(
+        'ad_configuration.product_info.catalog_tag_list',
+        'An e-commerce catalog’s product information lists ' + ecommerceTags.join(', ') + ', not GENERIC_* tags.',
+      );
+    if (tags.length && !ecommerce && !genericTags)
+      invalid(
+        'ad_configuration.product_info.catalog_tag_list',
+        'A ' +
+          String(campaign.catalog_type).replace(/[^A-Z_]/g, '') +
+          ' catalog’s product information lists GENERIC_* tags (up to two; three with GENERIC_PRICE and GENERIC_SALE_PRICE), not the e-commerce ones.',
+      );
+    if (!ecommerce && ac.product_info.product_card_type !== undefined)
+      invalid(
+        'ad_configuration.product_info.product_card_type',
+        'Product cards belong to e-commerce catalogs; this catalog’s product information takes catalog_tag_list only.',
+      );
+  }
   if (obj(ac.product_info) && !web && ac.product_info.product_card_type !== undefined)
     invalid(
       'ad_configuration.product_info.product_card_type',
@@ -1690,7 +1849,12 @@ export function catalogAdPrerequisites(
           String(who.identity_authorized_bc_id) +
           '.',
       );
-    if (info.available_status !== 'AVAILABLE')
+    // A custom identity (CUSTOMIZED_USER) may carry no availability status: it is refused only on a status that says otherwise.
+    if (
+      who.identity_type === 'CUSTOMIZED_USER'
+        ? typeof info.available_status === 'string' && info.available_status !== 'AVAILABLE'
+        : info.available_status !== 'AVAILABLE'
+    )
       invalid(
         at + 'identity_id',
         'Identity ' +

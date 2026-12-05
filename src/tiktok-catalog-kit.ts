@@ -1,4 +1,3 @@
-import {MirrorError} from './errors.js';
 import type {CompiledRequest, Connection, DeclaredOperation, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 import type {Store} from './store.js';
@@ -14,6 +13,7 @@ import {
   verifyTiktokAssignment,
 } from './tiktok-catalog-scope.js';
 import {lookupKey} from './created-agreement.js';
+import {providerFailure} from './tiktok-catalog-regions.js';
 
 /**
  * The shared engine of the TikTok catalog write families beyond the catalog itself (r25-m4b-catalogs, stages C to E and
@@ -145,8 +145,8 @@ export function catalogFamily(spec: Spec): FamilyDeclaration {
       const d = role.soft
         ? okData(
             await once(p).catch(e => {
-              if (e instanceof MirrorError && e.details.http_status === undefined && e.code !== 'UPSTREAM_UNAVAILABLE')
-                throw e;
+              // The shared test of a provider failure (review S3-5 of 3a): AMCP's own checks stand, and a non-MirrorError is a bug, never swallowed.
+              if (!providerFailure(e)) throw e;
               return {status: 0, headers: {}, data: undefined};
             }),
           )

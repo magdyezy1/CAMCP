@@ -406,7 +406,10 @@ export function restateConfiguration(
         ? {...(obj(config.tracking_info) ? config.tracking_info : {}), ...value}
         : key === 'product_info' && obj(value) && obj(config.product_info)
           ? config.product_info
-          : value;
+          : // The sub-keys of catalog_creative_info a caller leaves out are the read's (r25-smartplus-catalog-4, review S2-3c of 3a): nobody types what the read proves.
+            key === 'catalog_creative_info' && obj(value) && obj(current.catalog_creative_info)
+            ? {...current.catalog_creative_info, ...value}
+            : value;
   return {config, violations, unsent};
 }
 

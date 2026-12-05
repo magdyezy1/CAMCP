@@ -546,8 +546,23 @@ function shapeHolds(plan: CompiledRequest, body: JsonObject, patch: JsonObject):
     return false;
   }
 }
-/** The Smart+ campaign row of this ID, read just now, or undefined. */
-async function campaignRow(
+/** The campaign rows one resolve stage has read (r25-smartplus-catalog-4, S3-6): a stage lives for one resolve, so each campaign is read once by it. */
+const campaignReads = new WeakMap<ResolveStage, Map<string, Promise<JsonObject | undefined>>>();
+/** The Smart+ campaign row of this ID, read just now (once for the stage), or undefined. */
+function campaignRow(
+  plan: CompiledRequest,
+  stage: ResolveStage,
+  advertiser: string,
+  id: unknown,
+): Promise<JsonObject | undefined> {
+  const reads = campaignReads.get(stage) ?? new Map<string, Promise<JsonObject | undefined>>(),
+    key = advertiser + ':' + String(id);
+  campaignReads.set(stage, reads);
+  const held = reads.get(key) ?? readCampaignRow(plan, stage, advertiser, id);
+  reads.set(key, held);
+  return held;
+}
+async function readCampaignRow(
   plan: CompiledRequest,
   stage: ResolveStage,
   advertiser: string,
@@ -710,8 +725,8 @@ async function fillCatalog(
   // F2 (live finding, 2026-12-05): an ad group of a catalog campaign that names no catalog hears what discovery found, also when the advertiser has none attached.
   const why = incompleteWhy(lookup, typed);
   if (!lookup.candidates.length)
-    throw new MirrorError(
-      'INVALID_TIKTOK_SMART_PLUS_ADGROUP',
+    // One code for every F2 refusal (review S3-3 of 3a): the fix is a catalog, a Sync or the typed IDs, not the body.
+    throw refusal(
       catalogLead(b, campaign) +
         (why ??
           attachedMissing(
@@ -1005,6 +1020,62 @@ export function tiktokInspectProbe(plan: CompiledRequest): {plan: CompiledReques
       'request_id is left out: TikTok requires one on this create, and AMCP fills one when this is prepared and says so in the review. Send your own request_id to use one.',
   };
 }
+/**
+ * The apps of a website and app (WEB_AND_APP) ad group that names none (r25-smartplus-catalog-4, review S3-9 of 3a; owner 2026-12-01: nobody types what the API proves;
+ * create-upgraded-smart-non-catalog-ads-with-website-and-app-optimization, read 2026-12-06: `app_config` "App IDs for an Android app, an iOS app, or both", from /app/list/).
+ * The campaign row says it is a website and app campaign; the advertiser's app list, read just now, is the proof. Exactly one app is filled in. One app of each platform
+ * is a choice (each alone, or both); several of one platform a choice of those. None says what TikTok lacks. Every refusal lists the app IDs. An app_config the caller gave
+ * is never replaced. The shape check comes first, so a body its rules refuse sends no request here.
+ */
+async function fillAppConfig(
+  plan: CompiledRequest,
+  stage: ResolveStage,
+  advertiser: string,
+  b: JsonObject,
+  next: JsonObject,
+  said: string[],
+): Promise<void> {
+  if (b.app_config !== undefined || next.app_config !== undefined) return;
+  if (!shapeHolds(plan, next, {app_config: [{app_id: '1'}]})) return;
+  const campaign = await campaignRow(plan, stage, advertiser, b.campaign_id);
+  if (!campaign || campaign.objective_type !== 'WEB_CONVERSIONS' || campaign.sales_destination !== 'WEB_AND_APP') return;
+  const apps = await appRows(plan, stage, advertiser),
+    listed = apps.map(a => ({
+      id: String(a.app_id),
+      platform: typeof a.platform === 'string' ? a.platform.replace(/[^A-Z]/g, '') : undefined,
+      ...(typeof a.app_name === 'string' && a.app_name.trim() ? {name: a.app_name.trim().slice(0, 100)} : {}),
+    })),
+    lead =
+      'Smart+ campaign ' +
+      String(b.campaign_id).replace(/[^0-9]/g, '') +
+      ' is a website and app (WEB_AND_APP) campaign: its ad groups need app_config, the one or two apps (an Android app, an iOS app, or both) from /app/list/. ';
+  if (!listed.length)
+    throw refusal(
+      lead +
+        'TikTok lists no app for this advertiser (read ' +
+        appListRoute +
+        '). Add the app in TikTok Events Manager, then try again; or send app_config yourself.',
+      {account_id: advertiser, field: 'app_config'},
+    );
+  if (listed.length === 1) {
+    next.app_config = [{app_id: listed[0]!.id}];
+    said.push(foundAutomatically('TikTok app (app_config)', {id: listed[0]!.id, proof: appListRoute}));
+    return;
+  }
+  // One app of each platform may be sent together: that is one more choice, "both" (ids joined by "+"); several of a platform are a choice of each alone.
+  const android = listed.filter(a => a.platform === 'ANDROID'),
+    ios = listed.filter(a => a.platform === 'IOS'),
+    both = listed.length === 2 && android.length === 1 && ios.length === 1;
+  const choice = choiceRefusal(
+    {code: 'TIKTOK_APP_CHOICE_REQUIRED', label: 'TikTok app', plural: 'TikTok apps', field: 'app_config'},
+    [
+      ...listed.map(a => ({id: a.id, ...(a.name ? {name: a.name} : {}), ...(a.platform ? {name: (a.name ? a.name + ' ' : '') + '(' + a.platform + ')'} : {})})),
+      ...(both ? [{id: android[0]!.id + '+' + ios[0]!.id, name: 'both apps (the Android and the iOS app)'}] : []),
+    ],
+    id => stage.callWith('payload.app_config', id.split('+').map(app_id => ({app_id}))),
+  );
+  throw new MirrorError(choice.code, lead + choice.message, choice.details, choice.status);
+}
 async function fillApp(
   plan: CompiledRequest,
   stage: ResolveStage,
@@ -1092,6 +1163,8 @@ async function fillApp(
     if (b.promotion_type === 'WEBSITE') {
       // The catalog of a catalog campaign's ad group (r25-smartplus-catalog), then the windows of a conversion goal.
       await fillCatalog(plan, stage, advertiser, b, next, said);
+      // The apps of a website and app campaign (r25-smartplus-catalog-4), after the catalog: the shape check sees the catalog that was found.
+      await fillAppConfig(plan, stage, advertiser, b, next, said);
       if (['CONVERT', 'VALUE'].includes(b.optimization_goal)) await fillWindows(plan, stage, advertiser, b, next, said);
       if (!said.length) return undefined;
       complete(plan, advertiser, {body: next});

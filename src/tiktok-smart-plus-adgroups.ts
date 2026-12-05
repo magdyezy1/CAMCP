@@ -27,6 +27,7 @@ import {
   catalogAppGoals,
   catalogAutomaticTargeting,
   catalogManualTargeting,
+  plainAppConfigCheck,
 } from './tiktok-smart-plus-catalog.js';
 
 /**
@@ -1541,16 +1542,14 @@ export function tiktokSmartPlusAdgroupImpact(plan: CompiledRequest, state: unkno
     }
   } else if (
     campaign.objective_type !== 'WEB_CONVERSIONS' ||
-    // A website and app campaign (r25-smartplus-catalog-3a) takes this website ad group when it is a catalog one with app_config (`catalogAdgroupCheck`
-    // judges that); a WEB_AND_APP campaign without a catalog is the non-catalog guide's, which is not built.
-    !(
-      campaign.sales_destination === 'WEBSITE' ||
-      (campaign.sales_destination === 'WEB_AND_APP' && campaign.catalog_enabled === true)
-    )
+    // A website and app campaign takes this website ad group with app_config, with a catalog (r25-smartplus-catalog-3a, `catalogAdgroupCheck`) or without one
+    // (r25-smartplus-catalog-4: create-upgraded-smart-non-catalog-ads-with-website-and-app-optimization, read 2026-12-06; `plainAppConfigCheck`).
+    !(campaign.sales_destination === 'WEBSITE' || campaign.sales_destination === 'WEB_AND_APP')
   )
     invalid('campaign_id', 'Smart+ campaign ' + b.campaign_id + ' is not a website conversion campaign.');
   // A catalog ad group and a catalog campaign go together; the catalog is the one read just now (r25-smartplus-catalog).
-  const catalog = catalogAdgroupCheck(b, campaign, state, invalid);
+  const catalog = catalogAdgroupCheck(b, campaign, state, invalid),
+    websiteAndApp = catalog === undefined ? plainAppConfigCheck(b, campaign, state, invalid) : undefined;
   if (search) {
     // Lead Search (r25-m4b-smartlead, matrix C9; the five "Create an Upgraded Smart+ Lead Generation Search Ads Campaign with optimization location
     // as ..." pages, read 2026-11-29): the Instant Form, website (goal CONVERT only), direct message, instant messaging app and phone call forms
@@ -1792,6 +1791,7 @@ export function tiktokSmartPlusAdgroupImpact(plan: CompiledRequest, state: unkno
     adgroup: {
       name: b.adgroup_name,
       ...(catalog ? {catalog} : {}),
+      ...(websiteAndApp ? {website_and_app: websiteAndApp} : {}),
       ...(minis
         ? {
             minis: {
@@ -2084,6 +2084,7 @@ export const tiktokSmartPlusAdgroupFamily: ReviewedFamily = defineFamily({
       'tests/smartplus-catalog-service.test.mjs',
       'tests/smartplus-catalog-rest.test.mjs',
       'tests/smartplus-catalog-3a.test.mjs',
+      'tests/smartplus-catalog-4.test.mjs',
       'tests/smartplus-catalog-3b.test.mjs',
     ],
   ],
