@@ -12,6 +12,8 @@ import {assertTiktokOwnedAudiences} from './tiktok-targeting.js';
 import {
   assertBudgetStrategy,
   assertCampaignSettings,
+  ceilingPolicyAmounts,
+  raisingStrategy,
   tiktokSettingsAllowlistNotice,
   withSettingsAllowlistHint,
 } from './tiktok-smart-plus-settings.js';
@@ -328,7 +330,10 @@ export function assertTiktokSmartPlusCampaign(plan: CompiledRequest, body: JsonO
       body.rta_product_selection_enabled === true &&
       !(body.objective_type === 'WEB_CONVERSIONS' && body.sales_destination === 'APP')
     )
-      invalid('rta_product_selection_enabled', 'rta_product_selection_enabled is valid for a Sales to an app campaign with rta_id.');
+      invalid(
+        'rta_product_selection_enabled',
+        'rta_product_selection_enabled is valid for a Sales to an app campaign with rta_id.',
+      );
   });
   set.rule('customer_lifecycle_strategy', () => {
     const strategy = body.customer_lifecycle_strategy,
@@ -341,11 +346,20 @@ export function assertTiktokSmartPlusCampaign(plan: CompiledRequest, body: JsonO
         body.catalog_type === 'ECOMMERCE'
       )
     )
-      invalid('customer_lifecycle_strategy', 'customer_lifecycle_strategy is valid for e-commerce catalog Sales campaigns (create-an-upgraded-smart-campaign).');
+      invalid(
+        'customer_lifecycle_strategy',
+        'customer_lifecycle_strategy is valid for e-commerce catalog Sales campaigns (create-an-upgraded-smart-campaign).',
+      );
     if (strategy === 'ACQUIRE_NEW_CUSTOMERS' && excluded === undefined)
-      invalid('excluded_audience_ids', 'ACQUIRE_NEW_CUSTOMERS needs excluded_audience_ids: at least one Website Traffic or App Activity custom audience.');
+      invalid(
+        'excluded_audience_ids',
+        'ACQUIRE_NEW_CUSTOMERS needs excluded_audience_ids: at least one Website Traffic or App Activity custom audience.',
+      );
     if (excluded !== undefined && strategy !== 'ACQUIRE_NEW_CUSTOMERS')
-      invalid('excluded_audience_ids', 'excluded_audience_ids belongs to customer_lifecycle_strategy ACQUIRE_NEW_CUSTOMERS.');
+      invalid(
+        'excluded_audience_ids',
+        'excluded_audience_ids belongs to customer_lifecycle_strategy ACQUIRE_NEW_CUSTOMERS.',
+      );
   });
   // The budget strategy (C11): its mode is the one in effect, and it needs campaign budget optimization on and a campaign that is no Search one.
   set.rule('budget_strategy', () => {
@@ -353,7 +367,10 @@ export function assertTiktokSmartPlusCampaign(plan: CompiledRequest, body: JsonO
     assertBudgetStrategy(body, invalid, body.budget_mode ?? tiktokSmartPlusCampaignSettings(body).mode, false);
     if (body.budget_auto_adjust_strategy !== 'UNSET') {
       if (body.budget_optimize_on === false || body.is_search_campaign === true || body.app_promotion_type === 'MINIS')
-        invalid('budget_auto_adjust_strategy', 'A budget increase needs campaign budget optimization on, no Search campaign and no MINIS app promotion.');
+        invalid(
+          'budget_auto_adjust_strategy',
+          'A budget increase needs campaign budget optimization on, no Search campaign and no MINIS app promotion.',
+        );
       if (body.budget === undefined)
         invalid('budget', 'A budget increase starts from the campaign budget: send budget (the initial daily budget).');
     }
@@ -411,9 +428,11 @@ export function assertTiktokSmartPlusCampaign(plan: CompiledRequest, body: JsonO
     set.rule('budget_mode', () => {
       // BUDGET_MODE_DAY with campaign budget optimization is the safe budget increase's mode (r25-m4b-smartsettings, C11).
       if (
-        !(cbo ? [...cboModes, ...(body.budget_auto_adjust_strategy === 'SCALE_BUDGET' ? ['BUDGET_MODE_DAY'] : [])] : limitModes).includes(
-          mode,
-        )
+        !(
+          cbo
+            ? [...cboModes, ...(body.budget_auto_adjust_strategy === 'SCALE_BUDGET' ? ['BUDGET_MODE_DAY'] : [])]
+            : limitModes
+        ).includes(mode)
       )
         invalid(
           'budget_mode',
@@ -627,7 +646,9 @@ export function tiktokSmartPlusCampaignVerification(plan: CompiledRequest, resul
     ...(Array.isArray(b.excluded_audience_ids)
       ? {excluded_audience_ids: [...b.excluded_audience_ids].map(String).sort()}
       : {}),
-    ...(b.budget_auto_adjust_strategy !== undefined ? {budget_auto_adjust_strategy: b.budget_auto_adjust_strategy} : {}),
+    ...(b.budget_auto_adjust_strategy !== undefined
+      ? {budget_auto_adjust_strategy: b.budget_auto_adjust_strategy}
+      : {}),
     ...(b.scale_budget_setting !== undefined ? {scale_budget_setting: b.scale_budget_setting} : {}),
     // A Search campaign reads back as one (R2.5 M4); a key the body did not send is not asked of the read. A false that was sent is read
     // against a row with no such key (tiktokSmartPlusCampaignProjection: TikTok's get examples carry none on a campaign that is not Search).
@@ -691,7 +712,10 @@ export const tiktokSmartPlusCampaignFamily: ReviewedFamily = defineFamily({
     apps.action = 'tiktok_app_list_get';
     // The audiences a campaign excludes are read as the ad group create reads its audiences, and must be the advertiser's own (r25-m4b-smartsettings, C10).
     const audiences = Array.isArray(b.excluded_audience_ids)
-      ? stateRead(tiktokAudienceGetPath, {advertiser_id: id, custom_audience_ids: [...new Set<string>(b.excluded_audience_ids)].sort()})
+      ? stateRead(tiktokAudienceGetPath, {
+          advertiser_id: id,
+          custom_audience_ids: [...new Set<string>(b.excluded_audience_ids)].sort(),
+        })
       : undefined;
     if (audiences) audiences.action = 'tiktok_dmp_custom_audience_get';
     // An iOS 14 dedicated campaign names its app: the advertiser's app list, read now, must show it (and its SKAN eligibility).
@@ -708,6 +732,14 @@ export const tiktokSmartPlusCampaignFamily: ReviewedFamily = defineFamily({
     if (Array.isArray(b.excluded_audience_ids))
       assertTiktokOwnedAudiences(state, b.excluded_audience_ids, invalid, 'Smart+ campaigns');
     return tiktokSmartPlusCampaignImpact(plan, state);
+  },
+  // A strategy that raises a day's budget on its own counts its ceiling (the safe increase) or its worst case (goal-based), and needs a spending policy.
+  requiresSpendPolicy: plan => raisingStrategy(plan.body as JsonObject),
+  policyAmounts: plan => {
+    const b = plan.body as JsonObject;
+    return raisingStrategy(b) && b.budget !== undefined
+      ? ceilingPolicyAmounts('campaign', 'new', b, undefined, true)
+      : undefined;
   },
   outcome: (plan, result) => {
     const d = responseData(result);

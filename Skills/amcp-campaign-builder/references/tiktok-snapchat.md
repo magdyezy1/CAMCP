@@ -342,10 +342,14 @@ Ads" and "Get Smart Text recommendations"
   positive amounts of at most two decimals in the account currency. `scheduled_budget:
   [{adgroup_id, scheduled_budget}]` (allowlist-only at TikTok: an advertiser without it gets code
   40118 and nothing changes) schedules a new dynamic daily budget from 00:00 the following day in the
-  account's time zone; send `budget` or `scheduled_budget`, not both. An ad group under campaign budget
-  optimization is refused (the page asks it for `min_budget` or `max_budget` and lists no request field
-  for them), and a scheduled amount cannot be read back, so the review says it is not verified
-  field by field. Other keys fail with `INVALID_TIKTOK_SMART_PLUS_BUDGET`.
+  account's time zone; send `budget` or `scheduled_budget`, not both. A scheduled budget needs a
+  spending policy on the account. For an ad group under campaign budget optimization the value sets
+  its maximum daily budget control (TikTok may ask for a `min_budget` or `max_budget` set at the
+  create), so it is sent and TikTok's answer decides; against a lifetime budget or no budget of its
+  own the amount is judged whole by the caps, never as a cut. A scheduled amount cannot be read back,
+  so the review says it is not verified field by field and the page documents no way to cancel it.
+  An ad group on a budget strategy counts the ceiling of a day. Other keys fail with
+  `INVALID_TIKTOK_SMART_PLUS_BUDGET`.
 - The review reads the ad groups from `/smart_plus/adgroup/get/` before review and again before
   execution. Each must be returned (`STATE_TARGET_MISMATCH`) and have its own lifetime or dynamic
   daily budget; campaign-budget-optimized ad groups are refused (change the campaign budget).
@@ -525,8 +529,11 @@ Ads" and "Get Smart Text recommendations"
   owned audiences only) and/or the budget strategy: `budget_auto_adjust_strategy`
   (`AUTO_BUDGET_INCREASE`, `SCALE_BUDGET`, `UNSET`; allowlist-only, no direct switch between the two
   increases) with `budget_mode` (sent only with the strategy; `BUDGET_MODE_DAY` for `SCALE_BUDGET`) and
-  `scale_budget_setting` `{target_cpa, increase_budget}`. The ceiling a safe budget increase can reach
-  (budget plus increase) is what the owner's caps judge, and the edit needs `spend_change_confirmed`.
+  `scale_budget_setting` `{target_cpa, increase_budget}` (also on an ad group edit). The most a day can
+  spend is what the owner's caps judge, at every create and edit and for a budget-only edit of an
+  object already on a strategy: budget plus increase for `SCALE_BUDGET`, and for
+  `AUTO_BUDGET_INCREASE` the worst case of 10 compounding 20% steps (the page does not say whether
+  they compound). Both need a spending policy on the account and `spend_change_confirmed`.
   An advertiser without the allowlist gets TikTok's code 40118 and nothing changes (the refusal says
   what to ask TikTok for). The RTA and customer lifecycle fields are set at create only. Status changes
   use the Smart+ status family; other keys are refused with

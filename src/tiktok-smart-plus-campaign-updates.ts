@@ -10,6 +10,8 @@ import {assertTiktokOwnedAudiences} from './tiktok-targeting.js';
 import {
   assertBudgetStrategy,
   assertCampaignSettings,
+  ceilingPolicyAmounts,
+  raisingStrategy,
   tiktokSettingsAllowlistNotice,
   withSettingsAllowlistHint,
 } from './tiktok-smart-plus-settings.js';
@@ -72,7 +74,9 @@ export function assertTiktokSmartPlusCampaignUpdate(plan: CompiledRequest, body:
                 'A campaign is paused or enabled through the Smart+ campaign status family.',
               ),
             ]
-          : ['rta_id', 'rta_bid_enabled', 'rta_product_selection_enabled', 'customer_lifecycle_strategy'].includes(extra)
+          : ['rta_id', 'rta_bid_enabled', 'rta_product_selection_enabled', 'customer_lifecycle_strategy'].includes(
+                extra,
+              )
             ? [
                 {
                   kind: 'api_limit',
@@ -100,12 +104,8 @@ export function assertTiktokSmartPlusCampaignUpdate(plan: CompiledRequest, body:
       invalid('campaign_name', 'Send at least one of ' + editable.join(', ') + '.');
   });
   // r25-m4b-smartsettings (E2, C10, C11): the shapes of the page's further fields and the strategy's pairing rules.
-  rule(() =>
-    assertCampaignSettings(
-      {is_promotional_campaign: body.is_promotional_campaign, excluded_audience_ids: body.excluded_audience_ids},
-      invalid,
-    ),
-  );
+  rule(() => assertCampaignSettings({is_promotional_campaign: body.is_promotional_campaign}, invalid));
+  rule(() => assertCampaignSettings({excluded_audience_ids: body.excluded_audience_ids}, invalid));
   rule(() => {
     if (['budget_auto_adjust_strategy', 'budget_mode', 'scale_budget_setting'].some(k => body[k] !== undefined))
       assertBudgetStrategy(body, invalid, body.budget_mode, true);
@@ -165,7 +165,8 @@ const campaignOf = (plan: CompiledRequest, state: unknown[]) =>
 /** What a budget strategy edit does to the money, in the page's own terms (TikTok's pages, read 2026-12-06). */
 const strategyEffect = (b: JsonObject): string => {
   const s = b.scale_budget_setting as JsonObject | undefined;
-  return b.budget_auto_adjust_strategy === 'SCALE_BUDGET'
+  return b.budget_auto_adjust_strategy === 'SCALE_BUDGET' ||
+    (b.budget_auto_adjust_strategy === undefined && s !== undefined)
     ? 'Sets the safe budget increase: the daily budget starts at the budget and rises by ' +
         String(s?.increase_budget) +
         ' while the cost per result stays within ' +
@@ -206,12 +207,21 @@ export function tiktokSmartPlusCampaignUpdateImpact(plan: CompiledRequest, state
     raising = ['AUTO_BUDGET_INCREASE', 'SCALE_BUDGET'];
   // r25-m4b-smartsettings (E2, C10, C11): the page's conditions, judged against the campaign row the review read.
   if (b.budget_mode !== undefined && c.budget_optimize_on === false)
-    invalid('budget_mode', 'Campaign ' + b.campaign_id + ' has campaign budget optimization off, and budget_mode is updated only with it on.');
+    invalid(
+      'budget_mode',
+      'Campaign ' +
+        b.campaign_id +
+        ' has campaign budget optimization off, and budget_mode is updated only with it on.',
+    );
   if (strategy !== undefined) {
     if (raising.includes(strategy as string) && raising.includes(held) && strategy !== held)
       invalid(
         'budget_auto_adjust_strategy',
-        'Campaign ' + b.campaign_id + ' uses ' + held + ': TikTok does not switch between AUTO_BUDGET_INCREASE and SCALE_BUDGET directly. Set UNSET first, then the other.',
+        'Campaign ' +
+          b.campaign_id +
+          ' uses ' +
+          held +
+          ': TikTok does not switch between AUTO_BUDGET_INCREASE and SCALE_BUDGET directly. Set UNSET first, then the other.',
       );
     if (raising.includes(strategy as string) && (c.budget_optimize_on === false || c.app_promotion_type === 'MINIS'))
       invalid(
@@ -220,28 +230,113 @@ export function tiktokSmartPlusCampaignUpdateImpact(plan: CompiledRequest, state
       );
     if (
       strategy === 'SCALE_BUDGET' &&
-      (!['APP_PROMOTION', 'WEB_CONVERSIONS', 'LEAD_GENERATION'].includes(c.objective_type) || c.is_search_campaign === true)
+      (!['APP_PROMOTION', 'WEB_CONVERSIONS', 'LEAD_GENERATION'].includes(c.objective_type) ||
+        c.is_search_campaign === true)
     )
-      invalid('budget_auto_adjust_strategy', 'SCALE_BUDGET applies to app promotion, website conversion and lead generation campaigns that are not Search.');
+      invalid(
+        'budget_auto_adjust_strategy',
+        'SCALE_BUDGET applies to app promotion, website conversion and lead generation campaigns that are not Search.',
+      );
   }
-  if (b.is_promotional_campaign !== undefined && !(c.objective_type === 'APP_PROMOTION' && c.app_promotion_type === 'APP_INSTALL'))
-    invalid('is_promotional_campaign', 'is_promotional_campaign is valid for app promotion campaigns of type APP_INSTALL only.');
+  if (strategy === undefined && b.scale_budget_setting !== undefined && held !== 'SCALE_BUDGET')
+    throw new MirrorError(
+      campaignCode,
+      'Campaign ' +
+        b.campaign_id +
+        ' does not use SCALE_BUDGET (it uses ' +
+        held +
+        '), and scale_budget_setting belongs to it. Send budget_auto_adjust_strategy SCALE_BUDGET with budget_mode BUDGET_MODE_DAY and the setting together (details.fix).',
+      {
+        field: 'scale_budget_setting',
+        fix_base: 'payload',
+        fix: [
+          {path: '/budget_auto_adjust_strategy', value: 'SCALE_BUDGET'},
+          {path: '/budget_mode', value: 'BUDGET_MODE_DAY'},
+        ],
+        next_call: {
+          tool: 'amcp_write',
+          arguments: {
+            action: 'prepare',
+            gateway: plan.gateway,
+            arguments: {
+              action: 'tiktok_smart_plus_campaign_update',
+              account_id: plan.accountId,
+              payload: {
+                ...b,
+                advertiser_id: undefined,
+                budget_auto_adjust_strategy: 'SCALE_BUDGET',
+                budget_mode: 'BUDGET_MODE_DAY',
+              },
+            },
+          },
+        },
+      },
+    );
+  if (
+    b.is_promotional_campaign !== undefined &&
+    !(c.objective_type === 'APP_PROMOTION' && c.app_promotion_type === 'APP_INSTALL')
+  )
+    invalid(
+      'is_promotional_campaign',
+      'is_promotional_campaign is valid for app promotion campaigns of type APP_INSTALL only.',
+    );
   if (b.excluded_audience_ids !== undefined) {
     if (c.customer_lifecycle_strategy !== 'ACQUIRE_NEW_CUSTOMERS')
-      invalid('excluded_audience_ids', 'Campaign ' + b.campaign_id + ' does not use customer_lifecycle_strategy ACQUIRE_NEW_CUSTOMERS, which excluded_audience_ids needs.');
+      invalid(
+        'excluded_audience_ids',
+        'Campaign ' +
+          b.campaign_id +
+          ' does not use customer_lifecycle_strategy ACQUIRE_NEW_CUSTOMERS, which excluded_audience_ids needs.',
+      );
     const sent = (b.excluded_audience_ids as string[]).map(String),
       current = Array.isArray(c.excluded_audience_ids) ? (c.excluded_audience_ids as unknown[]).map(String) : [],
       left = current.filter(a => !sent.includes(a));
     // TikTok does not say whether the list replaces or merges: only a list that keeps every audience the campaign excludes is sent.
     if (left.length) {
       const merged = [...new Set([...current, ...sent])].sort();
+      if (merged.length > 20)
+        invalid(
+          'excluded_audience_ids',
+          'The campaign already excludes ' +
+            current.length +
+            ' audience(s) and TikTok takes at most 20: this list and the held ones make ' +
+            merged.length +
+            '.',
+        );
       throw new MirrorError(
         campaignCode,
-        'Campaign ' + b.campaign_id + ' excludes ' + left.length + ' audience(s) this list leaves out, and TikTok may take a list as the whole one, so AMCP never sends part of one. Send the complete list (details.fix) as excluded_audience_ids. Nothing was sent.',
-        {field: 'excluded_audience_ids', fix_base: 'payload', fix: [{path: '/excluded_audience_ids', value: merged}]},
+        'Campaign ' +
+          b.campaign_id +
+          ' excludes ' +
+          left.length +
+          ' audience(s) this list leaves out, and TikTok may take a list as the whole one, so AMCP never sends part of one. Send the complete list (details.fix) as excluded_audience_ids; details.next_call is that call. Nothing was sent.',
+        {
+          field: 'excluded_audience_ids',
+          fix_base: 'payload',
+          fix: [{path: '/excluded_audience_ids', value: merged}],
+          next_call: {
+            tool: 'amcp_write',
+            arguments: {
+              action: 'prepare',
+              gateway: plan.gateway,
+              arguments: {
+                action: 'tiktok_smart_plus_campaign_update',
+                account_id: plan.accountId,
+                payload: {...b, advertiser_id: undefined, excluded_audience_ids: merged},
+              },
+            },
+          },
+        },
       );
     }
-    assertTiktokOwnedAudiences(state, sent.filter(a => !current.includes(a)), invalid, 'Smart+ campaigns');
+    if (sent.length > 20)
+      invalid('excluded_audience_ids', 'excluded_audience_ids lists 1 to 20 unique custom audience IDs.');
+    assertTiktokOwnedAudiences(
+      state,
+      sent.filter(a => !current.includes(a)),
+      invalid,
+      'Smart+ campaigns',
+    );
   }
   const changes: JsonObject = {};
   for (const k of editable) if (b[k] !== undefined) changes[k] = {before: c[k] ?? null, after: b[k]};
@@ -250,7 +345,12 @@ export function tiktokSmartPlusCampaignUpdateImpact(plan: CompiledRequest, state
   return {
     provider: 'tiktok',
     scope: 'smart_plus_campaign_edits',
-    may_affect_serving: b.budget !== undefined || budgetEdit,
+    // No page says that the promotional flag or an exclusion leaves delivery alone: both are counted as affecting serving.
+    may_affect_serving:
+      b.budget !== undefined ||
+      budgetEdit ||
+      b.is_promotional_campaign !== undefined ||
+      b.excluded_audience_ids !== undefined,
     effect:
       b.budget !== undefined
         ? (cbo
@@ -262,7 +362,9 @@ export function tiktokSmartPlusCampaignUpdateImpact(plan: CompiledRequest, state
           (budgetEdit ? ' ' + strategyEffect(b) : '')
         : budgetEdit
           ? strategyEffect(b)
-          : 'Renames the campaign or changes its PO number, promotional or excluded audiences setting; delivery is unchanged.',
+          : b.is_promotional_campaign !== undefined || b.excluded_audience_ids !== undefined
+            ? 'Changes the promotional setting or the audiences the campaign excludes; TikTok’s page does not say how this changes delivery, so it is reviewed as one that can.'
+            : 'Renames the campaign or changes its PO number; delivery is unchanged.',
     ...(strategy === 'UNSET' && held === 'SCALE_BUDGET'
       ? {
           note: 'Going from SCALE_BUDGET to UNSET needs a budget of at least the ad group spend (TikTok’s page); AMCP does not read the spend, so TikTok’s answer decides.',
@@ -283,38 +385,29 @@ export function tiktokSmartPlusCampaignUpdateImpact(plan: CompiledRequest, state
 export function tiktokSmartPlusCampaignUpdatePolicyAmounts(plan: CompiledRequest, before: unknown) {
   if (!tiktokSmartPlusCampaignUpdateKind(plan)) return;
   const b = plan.body as JsonObject;
-  const scale = b.budget_auto_adjust_strategy === 'SCALE_BUDGET' && obj(b.scale_budget_setting) ? b.scale_budget_setting : undefined;
-  if (b.budget === undefined && !scale) return {creating: false, amounts: [], old: []};
-  const current = campaignOf(plan, Array.isArray(before) ? before : [])?.budget;
-  if (typeof current !== 'number' || !Number.isFinite(current))
-    throw new MirrorError(
-      'POLICY_BASELINE_REQUIRED',
-      'The current Smart+ campaign budget is not a finite native amount.',
-      {field: '/budget'},
-      409,
-    );
-  const key = 'campaign:' + b.campaign_id,
-    amounts = [],
-    old = [];
-  if (b.budget !== undefined) {
-    amounts.push({path: '/budget', key, amount: b.budget as number, decimal: String(b.budget)});
-    old.push({path: '/budget', key, amount: current, decimal: String(current)});
-  }
-  // The safe budget increase can take a day's spend up to the budget plus the increase (the page's example: 50 and an increase of 50 reach 100): that
-  // ceiling is what the owner's caps judge, against the budget now in effect.
-  if (scale) {
-    const ceiling = ((b.budget as number | undefined) ?? current) + (scale.increase_budget as number);
-    amounts.push({path: '/scale_budget_setting/increase_budget', key: key + ':ceiling', amount: ceiling, decimal: String(ceiling)});
-    old.push({path: '/scale_budget_setting/increase_budget', key: key + ':ceiling', amount: current, decimal: String(current)});
-  }
-  return {creating: false, amounts, old};
+  // The budget with its strategy, judged at the most a day can spend: the safe increase's ceiling, the goal-based increase's worst case, and for a
+  // budget-only edit of a campaign already on one of them the held strategy's ceiling (the helper reads it from the campaign row).
+  return (
+    ceilingPolicyAmounts(
+      'campaign',
+      b.campaign_id,
+      b,
+      campaignOf(plan, Array.isArray(before) ? before : []),
+      false,
+    ) ?? {
+      creating: false,
+      amounts: [],
+      old: [],
+    }
+  );
 }
 export function tiktokSmartPlusCampaignUpdateVerification(plan: CompiledRequest) {
   const b = plan.body as JsonObject,
     expected: JsonObject = {campaign_id: b.campaign_id};
   // "Get Upgraded Smart+ Campaigns" returns every one of these (read 2026-12-06); excluded audiences are a set (the projection in src/tiktok-smart-plus-campaigns.ts).
   for (const k of editable) if (b[k] !== undefined && k !== 'excluded_audience_ids') expected[k] = b[k];
-  if (Array.isArray(b.excluded_audience_ids)) expected.excluded_audience_ids = [...b.excluded_audience_ids].map(String).sort();
+  if (Array.isArray(b.excluded_audience_ids))
+    expected.excluded_audience_ids = [...b.excluded_audience_ids].map(String).sort();
   return [
     {
       path: '/v1.3/smart_plus/campaign/get/',
@@ -344,7 +437,12 @@ export const tiktokSmartPlusCampaignUpdateFamily: ReviewedFamily = defineFamily(
     read.action = r.action;
     // The audiences a campaign excludes are read as the ad group create reads its audiences (the owner check is on the ones the edit adds).
     const ids = (plan.body as JsonObject).excluded_audience_ids,
-      audiences = Array.isArray(ids) ? stateRead(tiktokAudienceGetPath, {advertiser_id: plan.accountId, custom_audience_ids: [...new Set(ids.map(String))].sort()}) : undefined;
+      audiences = Array.isArray(ids)
+        ? stateRead(tiktokAudienceGetPath, {
+            advertiser_id: plan.accountId,
+            custom_audience_ids: [...new Set(ids.map(String))].sort(),
+          })
+        : undefined;
     if (audiences) audiences.action = 'tiktok_dmp_custom_audience_get';
     return audiences ? [read, audiences] : [read];
   },
@@ -356,4 +454,19 @@ export const tiktokSmartPlusCampaignUpdateFamily: ReviewedFamily = defineFamily(
       read: {...verificationRead(v.path, v.query), action: 'tiktok_smart_plus_campaign_get'},
     })),
   policyAmounts: (plan, before) => tiktokSmartPlusCampaignUpdatePolicyAmounts(plan, before),
+  // A strategy that raises a day's budget by itself needs a spending policy on the account (the Meta budget schedules' precedent, 2026-09-29).
+  requiresSpendPolicy: plan => raisingStrategy(plan.body as JsonObject),
+  spendConfirmation: {
+    needed: plan =>
+      [
+        'budget',
+        'budget_auto_adjust_strategy',
+        'budget_mode',
+        'scale_budget_setting',
+        'is_promotional_campaign',
+        'excluded_audience_ids',
+      ].some(k => (plan.body as JsonObject)[k] !== undefined),
+    message:
+      'A budget, a budget strategy, the promotional setting or the excluded audiences change how much a campaign spends or whom it reaches. Review them, then provide spend_change_confirmed=true.',
+  },
 });

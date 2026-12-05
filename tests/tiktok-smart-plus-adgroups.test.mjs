@@ -384,11 +384,12 @@ test('only documented paused website conversion ad groups are accepted, before a
       'mini game window': adgroup({click_attribution_window: 'THIRTY_DAYS', view_attribution_window: 'ONE_DAY'}),
       'manual field in automatic': spec({age_groups: ['AGE_25_34']}),
       'suggestions in manual': adgroup({targeting_optimization_mode: 'MANUAL', suggestion_audience_enabled: true}),
-      // r25-m4b-smartsettings (G17): all ages (allowlist-only, gated) and ZIP codes are built (tests/tiktok-smart-plus-settings.test.mjs).
+      // r25-m4b-smartsettings (G17): all ages (allowlist-only, gated) is built (tests/tiktok-smart-plus-settings.test.mjs); ZIP codes stay a catalog setting.
       'teen targeting': adgroup(
         {targeting_optimization_mode: 'MANUAL'},
         {location_ids: ['102358'], age_groups: ['AGE_13_17']},
       ),
+      'zip codes': spec({zipcode_ids: ['1']}),
       'no locations': adgroup({}, {languages: ['en']}),
       'budget without mode': adgroup({budget: 100}),
       'lifetime from now': adgroup({budget_mode: 'BUDGET_MODE_TOTAL', budget: 1000}),
@@ -408,7 +409,8 @@ test('only documented paused website conversion ad groups are accepted, before a
         'INVALID_TIKTOK_SMART_PLUS_ADGROUP',
         name + ': ' + JSON.stringify(r.error ?? r.data).slice(0, 300),
       );
-      assert.equal(f.requests.length - seen, 0, name + ': ' + f.requests.join(', '));
+      // ZIP codes are documented for catalog ad groups (r25-smartplus-catalog-3b), so discovery reads the campaign once to learn that it is not a catalog one; the refusal follows it.
+      assert.equal(f.requests.length - seen, name === 'zip codes' ? 1 : 0, name + ': ' + f.requests.join(', '));
     }
   } finally {
     f.store.close();

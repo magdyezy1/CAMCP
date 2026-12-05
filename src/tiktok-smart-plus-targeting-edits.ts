@@ -35,14 +35,17 @@ const manualExtra = [
   'purchase_intention_keyword_ids',
   'smart_interest_behavior_enabled',
   'smart_audience_enabled',
-  'blocked_pangle_app_ids',
 ];
+// A placement-level control listed under neither mode ("It only takes effect when TikTok Ad Network placement is selected") and returned inside targeting_spec:
+// kept and restated under both modes, since dropping it would let ads serve on apps the advertiser blocked.
+const modeFree = ['blocked_pangle_app_ids'];
 // Read back by TikTok and listed by no update table: restated only as read, never changed (the response example's targeting_spec carries brand_safety_type).
 const echoed = ['brand_safety_type', 'app_targeting_type'];
 const editKeys = (mode: string, suggest: boolean, catalog: boolean): string[] => [
   ...new Set([
     ...tiktokSmartPlusModeKeys(mode, suggest),
     ...echoed,
+    ...modeFree,
     ...(mode === 'MANUAL'
       ? [...manualExtra, ...(catalog ? catalogManualTargeting : [])]
       : [
@@ -56,13 +59,15 @@ const known = new Set<string>([
   ...tiktokSmartPlusModeKeys('AUTOMATIC', false),
   ...tiktokSmartPlusModeKeys('AUTOMATIC', true),
   ...manualExtra,
+  ...modeFree,
   ...echoed,
   ...catalogManualTargeting,
   ...catalogAutomaticTargeting,
   'audience_ids',
   'gender',
 ]);
-const filled = (v: unknown) => v !== undefined && v !== null && v !== '' && v !== false && !(Array.isArray(v) && !v.length);
+const filled = (v: unknown) =>
+  v !== undefined && v !== null && v !== '' && v !== false && !(Array.isArray(v) && !v.length);
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const label = (mode: string, suggest: boolean) =>
   mode === 'MANUAL'
@@ -99,7 +104,10 @@ export function assertTargetingEditShape(b: JsonObject, invalid: Invalid): void 
   // Catalog ad groups are told apart by their state, so the shape admits their keys and the review judges the rest.
   if (mode !== undefined) checkKeys(spec, mode as string, b.suggestion_audience_enabled === true, true, invalid);
   validateTiktokTargeting(spec, invalid, {path: 'targeting_spec/', requireLocations: false});
-  if (spec.spc_audience_age !== undefined && !['ALL', 'OVER_EIGHTEEN', 'OVER_TWENTY_FIVE'].includes(spec.spc_audience_age))
+  if (
+    spec.spc_audience_age !== undefined &&
+    !['ALL', 'OVER_EIGHTEEN', 'OVER_TWENTY_FIVE'].includes(spec.spc_audience_age)
+  )
     invalid('targeting_spec/spc_audience_age', 'spc_audience_age must be ALL, OVER_EIGHTEEN or OVER_TWENTY_FIVE.');
   assertCatalogManualTargeting(spec, invalid);
   assertShoppingRetargeting(spec, invalid);
@@ -120,11 +128,15 @@ export function addedAudiences(b: JsonObject, g: JsonObject): string[] {
   const spec = obj(b.targeting_spec) ? b.targeting_spec : {},
     cur = obj(g.targeting_spec) ? g.targeting_spec : {},
     have = new Set<string>(
-      ['audience_ids', 'excluded_audience_ids'].flatMap(k => (Array.isArray(cur[k]) ? (cur[k] as unknown[]).map(String) : [])),
+      ['audience_ids', 'excluded_audience_ids'].flatMap(k =>
+        Array.isArray(cur[k]) ? (cur[k] as unknown[]).map(String) : [],
+      ),
     );
   return [
     ...new Set<string>(
-      ['audience_ids', 'excluded_audience_ids'].flatMap(k => (Array.isArray(spec[k]) ? (spec[k] as unknown[]).map(String) : [])),
+      ['audience_ids', 'excluded_audience_ids'].flatMap(k =>
+        Array.isArray(spec[k]) ? (spec[k] as unknown[]).map(String) : [],
+      ),
     ),
   ]
     .filter(a => !have.has(a))
@@ -159,7 +171,11 @@ function handBack(plan: CompiledRequest, names: string[], merged: JsonObject, mo
           arguments: {
             action: 'tiktok_smart_plus_adgroup_update',
             account_id: plan.accountId,
-            payload: {...rest, ...(mode !== undefined ? {targeting_optimization_mode: mode} : {}), targeting_spec: merged},
+            payload: {
+              ...rest,
+              ...(mode !== undefined ? {targeting_optimization_mode: mode} : {}),
+              targeting_spec: merged,
+            },
           },
         },
         meaning:
@@ -186,7 +202,10 @@ export function targetingEditPrerequisites(
     sent = obj(b.targeting_spec) ? b.targeting_spec : undefined,
     catalog = g.catalog_id !== undefined && g.catalog_id !== null && !['', '0'].includes(String(g.catalog_id));
   if (b.suggestion_audience_enabled === true && mode === 'MANUAL')
-    invalid('suggestion_audience_enabled', 'Ad group ' + id + ' uses MANUAL targeting, which takes no audience suggestions.');
+    invalid(
+      'suggestion_audience_enabled',
+      'Ad group ' + id + ' uses MANUAL targeting, which takes no audience suggestions.',
+    );
   if (!campaign) throw new MirrorError('STATE_READ_FAILED', 'The campaign of ad group ' + id + ' was not read.');
   if (sent) {
     checkKeys(sent, mode, suggest, catalog, invalid);
@@ -194,25 +213,39 @@ export function targetingEditPrerequisites(
       invalid('targeting_spec/age_groups', 'Only app promotion ad groups may target 13 to 17 year olds.');
     for (const k of echoed)
       if (sent[k] !== undefined && !same(sent[k], cur[k]))
-        invalid('targeting_spec/' + k, k + ' is read back by TikTok and listed by no update table, so it is only restated as it is.');
-    if (sent.location_ids === undefined && !(sent.zipcode_ids !== undefined && catalog))
-      invalid('targeting_spec/location_ids', 'The restated targeting needs location_ids: the ad group’s own are not kept by an edit that leaves them out.');
+        invalid(
+          'targeting_spec/' + k,
+          k + ' is read back by TikTok and listed by no update table, so it is only restated as it is.',
+        );
     adgroupSettingsCampaignCheck({}, sent, campaign, invalid);
   }
   const rta = campaign.rta_id !== undefined && campaign.rta_id !== null && !['', '0'].includes(String(campaign.rta_id));
   if (rta) {
     if (suggest && b.suggestion_audience_enabled === true)
-      invalid('suggestion_audience_enabled', 'suggestion_audience_enabled cannot be true when RTA is enabled at the campaign level.');
-    const named = ['audience_ids', 'excluded_audience_ids'].find(k => Array.isArray(sent?.[k]) && (sent![k] as unknown[]).length);
+      invalid(
+        'suggestion_audience_enabled',
+        'suggestion_audience_enabled cannot be true when RTA is enabled at the campaign level.',
+      );
+    const named = ['audience_ids', 'excluded_audience_ids'].find(k => {
+      const list = sent?.[k];
+      return Array.isArray(list) && list.length > 0;
+    });
     if (named)
-      invalid('targeting_spec/' + named, 'Campaign ' + campaign.campaign_id + ' uses RTA (rta_id): TikTok supports no ' + named + ' for its ad groups.');
+      invalid(
+        'targeting_spec/' + named,
+        'Campaign ' + campaign.campaign_id + ' uses RTA (rta_id): TikTok supports no ' + named + ' for its ad groups.',
+      );
   }
   // A setting TikTok returns that no table lists cannot be restated, so an edit that restates the targeting would lose it.
   const lost = Object.keys(cur).filter(k => !known.has(k) && filled(cur[k]) && /^[a-z][a-z0-9_]{0,63}$/.test(k));
   if (lost.length && (sent || mode !== curMode))
     invalid(
       'targeting_spec',
-      'Ad group ' + id + ' has targeting settings this edit does not know (' + lost.join(', ') + '), which a restated targeting would lose. Edit its targeting where they were set.',
+      'Ad group ' +
+        id +
+        ' has targeting settings this edit does not know (' +
+        lost.join(', ') +
+        '), which a restated targeting would lose. Edit its targeting where they were set.',
     );
   const allowed = editKeys(mode, suggest, catalog),
     kept: JsonObject = {};
@@ -221,6 +254,12 @@ export function targetingEditPrerequisites(
     missing = Object.keys(kept).filter(k => sent?.[k] === undefined);
   if (missing.length && (sent || changed))
     handBack(plan, missing, {...kept, ...(sent ?? {})}, b.targeting_optimization_mode as string | undefined);
+  // Judged after the hand-back: a spec without locations is handed back with the ad group's own, and refused plainly only where it has none to keep.
+  if (sent && sent.location_ids === undefined && !(sent.zipcode_ids !== undefined && catalog))
+    invalid(
+      'targeting_spec/location_ids',
+      'The restated targeting needs location_ids, and ad group ' + id + ' has none to keep.',
+    );
   if (!sent && changed)
     invalid(
       'targeting_spec',
@@ -232,7 +271,9 @@ export function targetingEditPrerequisites(
 export function targetingEditChanges(b: JsonObject, g: JsonObject): JsonObject {
   const cur = obj(g.targeting_spec) ? g.targeting_spec : {},
     sent = obj(b.targeting_spec) ? b.targeting_spec : undefined,
-    names = [...new Set([...Object.keys(sent ?? {}), ...Object.keys(cur).filter(k => filled(cur[k]) && known.has(k))])].sort(),
+    names = [
+      ...new Set([...Object.keys(sent ?? {}), ...Object.keys(cur).filter(k => filled(cur[k]) && known.has(k))]),
+    ].sort(),
     before = tiktokTargetingProjection(cur, names),
     after = sent ? tiktokTargetingProjection(sent, names) : before,
     fields: JsonObject = {},

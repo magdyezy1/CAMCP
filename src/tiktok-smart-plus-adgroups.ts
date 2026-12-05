@@ -32,6 +32,8 @@ import {
   adgroupSettingsCampaignCheck,
   assertAdgroupSettings,
   assertBudgetStrategy,
+  ceilingPolicyAmounts,
+  raisingStrategy,
   tiktokSettingsAllowlistNotice,
   withSettingsAllowlistHint,
 } from './tiktok-smart-plus-settings.js';
@@ -257,15 +259,9 @@ function assertValueFields(b: JsonObject): void {
   if (b.value_rule_set_id !== undefined && !tiktokNumericId(b.value_rule_set_id))
     invalid('value_rule_set_id', 'value_rule_set_id must be the numeric ID of a value rule set of the advertiser.');
 }
-// zipcode_ids is in the AUTOMATIC list of the create and update pages (read 2026-12-06; r25-m4b-smartsettings, G17).
-const automatic = [
-  'location_ids',
-  'zipcode_ids',
-  'spc_audience_age',
-  'languages',
-  'operating_systems',
-  'excluded_audience_ids',
-];
+// zipcode_ids stays a catalog ad group's setting: "When you create other types of Upgraded Smart+ Campaigns, zipcode_ids is not supported"
+// (create-an-upgraded-smart-ad-group, read 2026-12-06), so TikTok may ignore it silently and the review would show targeting that is not applied.
+const automatic = ['location_ids', 'spc_audience_age', 'languages', 'operating_systems', 'excluded_audience_ids'];
 /** A Sales to an app catalog ad group, automatic targeting, suggestions off (create-an-upgraded-smart-ad-group, read 2026-12-04). */
 const catalogAppAutomatic = [
   'location_ids',
@@ -287,7 +283,6 @@ const suggestions = [
 ];
 const manual = [
   'location_ids',
-  'zipcode_ids',
   'age_groups',
   'gender',
   'languages',
@@ -1172,9 +1167,11 @@ export function assertTiktokSmartPlusAdgroup(plan: CompiledRequest, body: JsonOb
     // BUDGET_MODE_DAY is the safe budget increase's mode (SCALE_BUDGET, allowlist-only; r25-m4b-smartsettings).
     if (
       body.budget_mode !== undefined &&
-      !['BUDGET_MODE_TOTAL', 'BUDGET_MODE_DYNAMIC_DAILY_BUDGET', ...(body.budget_auto_adjust_strategy === 'SCALE_BUDGET' ? ['BUDGET_MODE_DAY'] : [])].includes(
-        body.budget_mode,
-      )
+      ![
+        'BUDGET_MODE_TOTAL',
+        'BUDGET_MODE_DYNAMIC_DAILY_BUDGET',
+        ...(body.budget_auto_adjust_strategy === 'SCALE_BUDGET' ? ['BUDGET_MODE_DAY'] : []),
+      ].includes(body.budget_mode)
     )
       invalid('budget_mode', 'budget_mode must be BUDGET_MODE_TOTAL or BUDGET_MODE_DYNAMIC_DAILY_BUDGET.');
     if ((body.budget_mode === undefined) !== (body.budget === undefined))
@@ -1239,11 +1236,27 @@ export function assertTiktokSmartPlusAdgroup(plan: CompiledRequest, body: JsonOb
       if (body[k] !== undefined && typeof body[k] !== 'boolean') invalid(k, k + ' must be true or false.');
   });
   // r25-m4b-smartsettings (G17, E9): the sub-placements, the deep funnel, the flags, the ZIP codes of a plain ad group and the ad group's budget strategy.
-  set.rule('settings', () => assertAdgroupSettings(body, invalid));
-  set.rule('zipcode_ids', () => {
-    if (obj(body.targeting_spec) && body.targeting_spec.zipcode_ids !== undefined && body.catalog_id === undefined)
-      assertCatalogManualTargeting({zipcode_ids: body.targeting_spec.zipcode_ids, location_ids: body.targeting_spec.location_ids}, invalid);
-  });
+  // Each independent group of settings is its own rule, so a request that breaks two hears both at once.
+  const pick = (keys: string[]) => Object.fromEntries(keys.filter(k => body[k] !== undefined).map(k => [k, body[k]]));
+  set.rule('tiktok_subplacements', () =>
+    assertAdgroupSettings(pick(['tiktok_subplacements', 'placement_type', 'placements']), invalid),
+  );
+  set.rule('deep_funnel', () =>
+    assertAdgroupSettings(
+      pick([
+        'promotion_type',
+        'deep_funnel_optimization_status',
+        'deep_funnel_event_source',
+        'deep_funnel_event_source_id',
+        'deep_funnel_optimization_event',
+      ]),
+      invalid,
+    ),
+  );
+  for (const k of ['organic_comment_disabled', 'is_hfss', 'is_lhf_compliance'])
+    set.rule(k, () =>
+      assertAdgroupSettings(pick([k, 'targeting_optimization_mode', 'placement_type', 'placements']), invalid),
+    );
   set.rule('budget_strategy', () => {
     if (body.budget_auto_adjust_strategy !== undefined || body.scale_budget_setting !== undefined)
       assertBudgetStrategy(body, invalid, body.budget_mode, false);
@@ -2165,6 +2178,14 @@ export const tiktokSmartPlusAdgroupFamily: ReviewedFamily = defineFamily({
   // 40118 on multiple location selection or on choosing the TikTok account of a direct message group says what to ask TikTok (r25-m4b-smartlead).
   safeError: (e, plan) => leadSafeError(withSettingsAllowlistHint(leadAllowlistHint(e, plan), plan), plan),
   safeOutcome: leadSafeOutcome,
+  // The ad group's own budget strategy raises a day's budget on its own: its ceiling or worst case counts, and the account needs a spending policy.
+  requiresSpendPolicy: plan => raisingStrategy(plan.body as JsonObject),
+  policyAmounts: plan => {
+    const b = plan.body as JsonObject;
+    return raisingStrategy(b) && b.budget !== undefined
+      ? ceilingPolicyAmounts('adgroup', 'new', b, undefined, true)
+      : undefined;
+  },
   outcome: (plan, result) => {
     const d = responseData(result);
     return d.code === 0 && !!tiktokSmartPlusAdgroupId(d);

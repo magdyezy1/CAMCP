@@ -1,5 +1,6 @@
 import {MirrorError} from './errors.js';
 import type {CompiledRequest, JsonObject} from './types.js';
+import type {PolicyAmounts} from './reviewed-family.js';
 
 /**
  * The remaining Upgraded Smart+ campaign and ad group settings (package r25-m4b-smartsettings; matrix E2, E8, E9, C10, C11, G17). Read on
@@ -20,7 +21,6 @@ import type {CompiledRequest, JsonObject} from './types.js';
 export type Invalid = (field: string, message: string) => never;
 const obj = (v: unknown): v is JsonObject => !!v && typeof v === 'object' && !Array.isArray(v);
 const positive = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0;
-const money = (v: unknown): v is number => positive(v) && Math.abs(v * 100 - Math.round(v * 100)) <= 1e-9;
 const idOk = (v: unknown) => typeof v === 'string' && /^[1-9][0-9]{0,31}$/.test(v);
 
 /** The allowlist-only settings a request carries, named as TikTok's pages name them (for the review and for the 40118 remedy). */
@@ -33,7 +33,8 @@ export function tiktokSettingsAllowlistFeatures(b: JsonObject): string[] {
   if (b.customer_lifecycle_strategy !== undefined) out.push('customer lifecycle strategy');
   if (b.rta_id !== undefined) out.push('RTA');
   if (b.is_promotional_campaign === true) out.push('promotional campaigns');
-  if (Array.isArray(b.tiktok_subplacements) && b.tiktok_subplacements.length) out.push('Lemon8 and PineDrama placements');
+  if (Array.isArray(b.tiktok_subplacements) && b.tiktok_subplacements.length)
+    out.push('Lemon8 and PineDrama placements');
   if (b.deep_funnel_event_source === 'CRM') out.push('deep funnel optimization with CRM events');
   if (spec.spc_audience_age === 'ALL') out.push('targeting all ages (spc_audience_age ALL)');
   return out;
@@ -81,7 +82,10 @@ export function assertBudgetStrategy(b: JsonObject, invalid: Invalid, mode: unkn
   const s = b.budget_auto_adjust_strategy,
     setting = b.scale_budget_setting;
   if (s !== undefined && !['AUTO_BUDGET_INCREASE', 'SCALE_BUDGET', 'UNSET'].includes(s as string))
-    invalid('budget_auto_adjust_strategy', 'budget_auto_adjust_strategy is AUTO_BUDGET_INCREASE, SCALE_BUDGET or UNSET.');
+    invalid(
+      'budget_auto_adjust_strategy',
+      'budget_auto_adjust_strategy is AUTO_BUDGET_INCREASE, SCALE_BUDGET or UNSET.',
+    );
   if (update && b.budget_mode !== undefined) {
     if (s === undefined)
       invalid('budget_mode', 'budget_mode is updated only together with budget_auto_adjust_strategy (TikTok’s page).');
@@ -91,7 +95,8 @@ export function assertBudgetStrategy(b: JsonObject, invalid: Invalid, mode: unkn
   if (s === 'SCALE_BUDGET' && mode !== 'BUDGET_MODE_DAY')
     invalid(
       update ? 'budget_mode' : 'budget_auto_adjust_strategy',
-      'SCALE_BUDGET (safe budget increase) needs budget_mode BUDGET_MODE_DAY' + (update ? ' in the same request.' : '.'),
+      'SCALE_BUDGET (safe budget increase) needs budget_mode BUDGET_MODE_DAY' +
+        (update ? ' in the same request.' : '.'),
     );
   if (s === 'AUTO_BUDGET_INCREASE' && mode !== 'BUDGET_MODE_DYNAMIC_DAILY_BUDGET')
     invalid(
@@ -99,7 +104,7 @@ export function assertBudgetStrategy(b: JsonObject, invalid: Invalid, mode: unkn
       'AUTO_BUDGET_INCREASE (goal-based budget increase) needs budget_mode BUDGET_MODE_DYNAMIC_DAILY_BUDGET' +
         (update ? ' in the same request.' : '.'),
     );
-  if (s === 'SCALE_BUDGET') {
+  if (s === 'SCALE_BUDGET' || (update && s === undefined && setting !== undefined)) {
     if (
       !obj(setting) ||
       Object.keys(setting).some(k => !['target_cpa', 'increase_budget'].includes(k)) ||
@@ -114,8 +119,71 @@ export function assertBudgetStrategy(b: JsonObject, invalid: Invalid, mode: unkn
     // account currency and the total needs the budget, so each is judged only where it is known; TikTok's answer decides the rest.
     if (positive(b.budget) && (setting.target_cpa as number) >= b.budget + (setting.increase_budget as number))
       invalid('scale_budget_setting/target_cpa', 'target_cpa must be less than budget plus increase_budget.');
-  } else if (setting !== undefined)
+  } else if (setting !== undefined && !(update && s === undefined))
+    // An edit may restate the setting of an object already on SCALE_BUDGET: the review judges it against the strategy read.
     invalid('scale_budget_setting', 'scale_budget_setting belongs to budget_auto_adjust_strategy SCALE_BUDGET.');
+}
+
+/** A request that sets a strategy that raises a day's budget on its own, or the safe increase's setting (the owner's condition: a spending policy must protect the account). */
+export const raisingStrategy = (b: JsonObject): boolean =>
+  b.budget_auto_adjust_strategy === 'AUTO_BUDGET_INCREASE' ||
+  b.budget_auto_adjust_strategy === 'SCALE_BUDGET' ||
+  b.scale_budget_setting !== undefined;
+const ceil2 = (n: number) => Math.ceil(n * 100 - 1e-9) / 100;
+/**
+ * The most a day can spend under the budget and its strategy. SCALE_BUDGET: the budget plus increase_budget (the page's example: 50 and an increase of 50 reach 100).
+ * AUTO_BUDGET_INCREASE: "increase by 20%, up to 10 times per day"; the page does not say whether the steps compound, so the fail-closed reading counts them
+ * compounding (1.2 to the 10th, about 6.19 times the budget), as the owner's caps must not be judged on the smaller reading until the owner chooses it.
+ */
+export function budgetCeiling(strategy: unknown, budget: unknown, setting: unknown): number | undefined {
+  if (typeof budget !== 'number' || !Number.isFinite(budget)) return undefined;
+  if (strategy === 'AUTO_BUDGET_INCREASE') return ceil2(budget * 1.2 ** 10);
+  if (strategy === 'SCALE_BUDGET') {
+    const inc = obj(setting) ? setting.increase_budget : undefined;
+    return typeof inc === 'number' && Number.isFinite(inc) ? ceil2(budget + inc) : undefined;
+  }
+  return budget;
+}
+/**
+ * The owner-policy amounts of a budget, with its strategy: the ceiling in effect after the request (the request's fields, else the object's own as read),
+ * against the ceiling in effect now. One amount per object under `<kind>:ID:ceiling` when either holds a raising strategy, so a budget-only edit of an object on
+ * SCALE_BUDGET is judged at its ceiling and nothing is counted twice. Undefined when the request touches no budget field.
+ */
+export function ceilingPolicyAmounts(
+  kind: string,
+  id: unknown,
+  b: JsonObject,
+  held: JsonObject | undefined,
+  creating: boolean,
+): PolicyAmounts | undefined {
+  const touches =
+    b.budget !== undefined || b.budget_auto_adjust_strategy !== undefined || b.scale_budget_setting !== undefined;
+  if (!touches) return undefined;
+  const strategy = b.budget_auto_adjust_strategy ?? held?.budget_auto_adjust_strategy,
+    setting = b.scale_budget_setting ?? held?.scale_budget_setting,
+    budget = b.budget ?? held?.budget,
+    after = budgetCeiling(strategy, budget, setting),
+    now = creating
+      ? undefined
+      : budgetCeiling(held?.budget_auto_adjust_strategy, held?.budget, held?.scale_budget_setting),
+    raising = (s: unknown) => s === 'AUTO_BUDGET_INCREASE' || s === 'SCALE_BUDGET';
+  if (after === undefined || (!creating && now === undefined))
+    throw new MirrorError(
+      'POLICY_BASELINE_REQUIRED',
+      'The current budget and strategy of the ' +
+        kind +
+        ' are not finite native amounts, so the most a day can spend cannot be judged.',
+      {field: '/budget'},
+      409,
+    );
+  const key =
+      kind + ':' + String(id) + (raising(strategy) || raising(held?.budget_auto_adjust_strategy) ? ':ceiling' : ''),
+    path = b.budget !== undefined ? '/budget' : '/budget_auto_adjust_strategy';
+  return {
+    creating,
+    amounts: [{path, key, amount: after, decimal: String(after)}],
+    old: creating ? [] : [{path, key, amount: now as number, decimal: String(now)}],
+  };
 }
 
 /** The campaign fields of C10 and C11 that a create or an edit shares: shapes only, the campaign's own rules decide where each applies. */
@@ -164,10 +232,18 @@ export function assertAdgroupSettings(b: JsonObject, invalid: Invalid): void {
         'tiktok_subplacements needs placement_type PLACEMENT_TYPE_NORMAL with PLACEMENT_TIKTOK in placements.',
       );
   }
-  const deep = ['deep_funnel_optimization_status', 'deep_funnel_event_source', 'deep_funnel_event_source_id', 'deep_funnel_optimization_event'];
+  const deep = [
+    'deep_funnel_optimization_status',
+    'deep_funnel_event_source',
+    'deep_funnel_event_source_id',
+    'deep_funnel_optimization_event',
+  ];
   if (deep.some(k => b[k] !== undefined)) {
     if (b.promotion_type !== 'LEAD_GENERATION')
-      invalid('deep_funnel_optimization_status', 'Deep funnel optimization is valid for promotion_type LEAD_GENERATION only.');
+      invalid(
+        'deep_funnel_optimization_status',
+        'Deep funnel optimization is valid for promotion_type LEAD_GENERATION only.',
+      );
     if (!['ON', 'OFF'].includes(b.deep_funnel_optimization_status as string))
       invalid('deep_funnel_optimization_status', 'deep_funnel_optimization_status is ON or OFF.');
     if (b.deep_funnel_optimization_status === 'ON') {
@@ -178,8 +254,14 @@ export function assertAdgroupSettings(b: JsonObject, invalid: Invalid): void {
           'deep_funnel_event_source_id',
           'deep_funnel_event_source_id is the numeric ID of the pixel (/pixel/list/), offline event set (/offline/get/) or CRM event set (/crm/list/).',
         );
-      if (typeof b.deep_funnel_optimization_event !== 'string' || !/^[A-Z][A-Z0-9_]{0,63}$/.test(b.deep_funnel_optimization_event))
-        invalid('deep_funnel_optimization_event', 'deep_funnel_optimization_event is a standard event name such as SHOPPING.');
+      if (
+        typeof b.deep_funnel_optimization_event !== 'string' ||
+        !/^[A-Z][A-Z0-9_]{0,63}$/.test(b.deep_funnel_optimization_event)
+      )
+        invalid(
+          'deep_funnel_optimization_event',
+          'deep_funnel_optimization_event is a standard event name such as SHOPPING.',
+        );
     } else
       for (const k of deep.slice(1))
         if (b[k] !== undefined) invalid(k, k + ' is sent only with deep_funnel_optimization_status ON.');
@@ -200,30 +282,55 @@ export function assertAdgroupSettings(b: JsonObject, invalid: Invalid): void {
 }
 
 /** The ad group settings against the campaign row the review read (TikTok's pages, 2026-12-06). */
-export function adgroupSettingsCampaignCheck(b: JsonObject, spec: JsonObject, campaign: JsonObject, invalid: Invalid): void {
+export function adgroupSettingsCampaignCheck(
+  b: JsonObject,
+  spec: JsonObject,
+  campaign: JsonObject,
+  invalid: Invalid,
+): void {
   const rta = campaign.rta_id !== undefined && campaign.rta_id !== null && !['', '0'].includes(String(campaign.rta_id));
   if (Array.isArray(b.tiktok_subplacements) && b.tiktok_subplacements.length) {
     if (!['APP_PROMOTION', 'LEAD_GENERATION', 'WEB_CONVERSIONS'].includes(campaign.objective_type as string))
-      invalid('tiktok_subplacements', 'tiktok_subplacements applies to app promotion, lead generation and website conversion campaigns.');
+      invalid(
+        'tiktok_subplacements',
+        'tiktok_subplacements applies to app promotion, lead generation and website conversion campaigns.',
+      );
     if (b.tiktok_subplacements.includes('LEMON8') && rta)
       invalid('tiktok_subplacements', 'LEMON8 is not supported when the campaign uses RTA (rta_id).');
-    if (b.tiktok_subplacements.includes('LEMON8') && campaign.objective_type === 'LEAD_GENERATION' && b.promotion_type !== 'LEAD_GENERATION')
-      invalid('tiktok_subplacements', 'LEMON8 in a lead generation campaign needs the ad group promotion_type LEAD_GENERATION.');
+    if (
+      b.tiktok_subplacements.includes('LEMON8') &&
+      campaign.objective_type === 'LEAD_GENERATION' &&
+      b.promotion_type !== 'LEAD_GENERATION'
+    )
+      invalid(
+        'tiktok_subplacements',
+        'LEMON8 in a lead generation campaign needs the ad group promotion_type LEAD_GENERATION.',
+      );
   }
   if (
     spec.zipcode_ids !== undefined &&
     Array.isArray(campaign.special_industries) &&
     campaign.special_industries.length
   )
-    invalid('targeting_spec/zipcode_ids', 'ZIP code targeting is not supported in a campaign with special ad categories.');
+    invalid(
+      'targeting_spec/zipcode_ids',
+      'ZIP code targeting is not supported in a campaign with special ad categories.',
+    );
   // "ALL ... only when campaign smart_plus_adgroup_mode is MULTIPLE": judged only when the campaign row says its mode.
   if (
     spec.spc_audience_age === 'ALL' &&
     campaign.smart_plus_adgroup_mode !== undefined &&
     campaign.smart_plus_adgroup_mode !== 'MULTIPLE'
   )
-    invalid('targeting_spec/spc_audience_age', 'spc_audience_age ALL needs a campaign whose smart_plus_adgroup_mode is MULTIPLE.');
-  if (b.budget_auto_adjust_strategy !== undefined && b.budget_auto_adjust_strategy !== 'UNSET' && campaign.budget_optimize_on !== false)
+    invalid(
+      'targeting_spec/spc_audience_age',
+      'spc_audience_age ALL needs a campaign whose smart_plus_adgroup_mode is MULTIPLE.',
+    );
+  if (
+    b.budget_auto_adjust_strategy !== undefined &&
+    b.budget_auto_adjust_strategy !== 'UNSET' &&
+    campaign.budget_optimize_on !== false
+  )
     invalid(
       'budget_auto_adjust_strategy',
       'An ad group budget strategy needs a campaign without campaign budget optimization (budget_optimize_on false).',

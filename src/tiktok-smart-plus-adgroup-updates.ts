@@ -22,6 +22,15 @@ import {
   targetingEditKeys,
   targetingEditPrerequisites,
 } from './tiktok-smart-plus-targeting-edits.js';
+import {
+  adgroupSettingsCampaignCheck,
+  assertBudgetStrategy,
+  budgetCeiling,
+  ceilingPolicyAmounts,
+  raisingStrategy,
+  tiktokSettingsAllowlistNotice,
+  withSettingsAllowlistHint,
+} from './tiktok-smart-plus-settings.js';
 
 /**
  * Upgraded Smart+ ad group edits, per API for Business v1.3 "Update an Upgraded Smart+ Ad Group" and "Get Upgraded
@@ -96,6 +105,10 @@ const editable = [
   'organic_comment_disabled',
   'is_hfss',
   'is_lhf_compliance',
+  // The page's budget strategy fields ("You can only update the budget mode when you want to update budget_auto_adjust_strategy"; no switch between the two raising strategies).
+  'budget_auto_adjust_strategy',
+  'budget_mode',
+  'scale_budget_setting',
 ];
 /** The fields the classic ad group edit shares by name, for the route refusal of src/tiktok-manual-ad-identities.ts (r25-fr-tiktok-route). */
 export const tiktokSmartPlusAdgroupEditable: readonly string[] = editable;
@@ -115,7 +128,13 @@ const spending = [
   'targeting_optimization_mode',
   'suggestion_audience_enabled',
   'targeting_spec',
+  // A budget strategy raises a day's budget on its own.
+  'budget_auto_adjust_strategy',
+  'budget_mode',
+  'scale_budget_setting',
 ];
+const strategyKeys = ['budget_auto_adjust_strategy', 'budget_mode', 'scale_budget_setting'];
+const strategyEdit = (b: JsonObject) => strategyKeys.some(k => b[k] !== undefined);
 /** The edits of the keywords of a Search ad group (R2.5 M4): the ones that read the group's campaign. */
 const searchKeys = ['search_keywords', 'automated_keywords_enabled'];
 const searchEdit = (b: JsonObject) => searchKeys.some(k => b[k] !== undefined);
@@ -141,7 +160,7 @@ function outsideContract(plan: CompiledRequest, body: JsonObject, extra: string)
   const route = (action: string, payload: JsonObject, text: string) => routeAlternative(plan, action, payload, text),
     group = numeric(body.adgroup_id) ? {adgroup_id: body.adgroup_id} : {},
     alternatives: Alternative[] =
-      extra === 'budget' || extra === 'budget_auto_adjust_strategy'
+      extra === 'budget'
         ? [
             route(
               'tiktok_smart_plus_adgroup_budget_update',
@@ -176,11 +195,11 @@ function outsideContract(plan: CompiledRequest, body: JsonObject, extra: string)
       '"' +
       extra +
       '" is outside the qualified Smart+ ad group edit contract' +
-      (extra === 'budget' || extra === 'budget_auto_adjust_strategy'
+      (extra === 'budget'
         ? '; change budgets through the Smart+ ad group budget family.'
         : extra === 'operation_status'
-            ? '; pause or enable through the Smart+ status family.'
-            : '.'),
+          ? '; pause or enable through the Smart+ status family.'
+          : '.'),
     kind: 'impossible',
     alternatives,
   };
@@ -267,6 +286,9 @@ export function assertTiktokSmartPlusAdgroupUpdate(plan: CompiledRequest, body: 
   });
   // r25-m4b-smartsettings (E5, E9): the targeting's shape, and the three flags.
   rule(() => assertTargetingEditShape(body, invalid));
+  rule(() => {
+    if (strategyEdit(body)) assertBudgetStrategy(body, invalid, body.budget_mode, true);
+  });
   for (const k of ['organic_comment_disabled', 'is_hfss', 'is_lhf_compliance'])
     rule(() => {
       if (body[k] !== undefined && typeof body[k] !== 'boolean') invalid(k, k + ' must be true or false.');
@@ -351,7 +373,8 @@ export function tiktokSmartPlusAdgroupUpdateCampaignRead(
     !(
       searchEdit(plan.body as JsonObject) ||
       (plan.body as JsonObject).value_rule_set_id !== undefined ||
-      targetingEdit(plan.body as JsonObject)
+      targetingEdit(plan.body as JsonObject) ||
+      strategyEdit(plan.body as JsonObject)
     ) ||
     read.path !== getPath ||
     !Array.isArray((read.query?.filtering as JsonObject | undefined)?.adgroup_ids)
@@ -581,10 +604,46 @@ export function tiktokSmartPlusAdgroupUpdatePrerequisites(
       campaign =
         at < 0
           ? undefined
-          : rows([values[at]]).find(r => !Object.hasOwn(r, 'adgroup_id') && String(r.campaign_id) === String(g.campaign_id));
+          : rows([values[at]]).find(
+              r => !Object.hasOwn(r, 'adgroup_id') && String(r.campaign_id) === String(g.campaign_id),
+            );
     targetingEditPrerequisites(plan, g, campaign, invalid);
     const added = addedAudiences(b, g);
     if (added.length) assertTiktokOwnedAudiences(values, added, invalid, 'Smart+ ad groups');
+  }
+  // The budget strategy (the page's conditions against the ad group and campaign rows): no direct switch between the two raising strategies, a setting
+  // alone only for an ad group on SCALE_BUDGET, and no campaign budget optimization.
+  if (strategyEdit(b)) {
+    const at = reads.findIndex(r => r.path === campaignGetPath),
+      campaign =
+        at < 0
+          ? undefined
+          : rows([values[at]]).find(
+              r => !Object.hasOwn(r, 'adgroup_id') && String(r.campaign_id) === String(g.campaign_id),
+            ),
+      held = (g.budget_auto_adjust_strategy ?? 'UNSET') as string,
+      s = b.budget_auto_adjust_strategy as string | undefined,
+      raising = ['AUTO_BUDGET_INCREASE', 'SCALE_BUDGET'];
+    if (!campaign) throw new MirrorError('STATE_READ_FAILED', 'The campaign of ad group ' + id + ' was not read.');
+    if (s !== undefined && raising.includes(s) && raising.includes(held) && s !== held)
+      invalid(
+        'budget_auto_adjust_strategy',
+        'Ad group ' +
+          id +
+          ' uses ' +
+          held +
+          ': TikTok does not switch between AUTO_BUDGET_INCREASE and SCALE_BUDGET directly. Set UNSET first, then the other.',
+      );
+    if (s === undefined && b.scale_budget_setting !== undefined && held !== 'SCALE_BUDGET')
+      invalid(
+        'scale_budget_setting',
+        'Ad group ' +
+          id +
+          ' does not use SCALE_BUDGET (it uses ' +
+          held +
+          '), and scale_budget_setting belongs to it: send budget_auto_adjust_strategy SCALE_BUDGET and budget_mode BUDGET_MODE_DAY with it.',
+      );
+    adgroupSettingsCampaignCheck({budget_auto_adjust_strategy: s}, {}, campaign, invalid);
   }
   // E9: the page's own conditions, judged against the ad group's row where the row says (a row that does not say leaves it to TikTok).
   if (
@@ -594,10 +653,18 @@ export function tiktokSmartPlusAdgroupUpdatePrerequisites(
   )
     invalid(
       'organic_comment_disabled',
-      'Ad group ' + id + ' does not place on TikTok, and organic_comment_disabled is valid with automatic placement or with PLACEMENT_TIKTOK selected.',
+      'Ad group ' +
+        id +
+        ' does not place on TikTok, and organic_comment_disabled is valid with automatic placement or with PLACEMENT_TIKTOK selected.',
     );
-  if (b.is_hfss !== undefined && (b.targeting_optimization_mode ?? g.targeting_optimization_mode ?? 'AUTOMATIC') !== 'MANUAL')
-    invalid('is_hfss', 'Ad group ' + id + ' does not use MANUAL targeting, and is_hfss is valid with MANUAL targeting only.');
+  if (
+    b.is_hfss !== undefined &&
+    (b.targeting_optimization_mode ?? g.targeting_optimization_mode ?? 'AUTOMATIC') !== 'MANUAL'
+  )
+    invalid(
+      'is_hfss',
+      'Ad group ' + id + ' does not use MANUAL targeting, and is_hfss is valid with MANUAL targeting only.',
+    );
   if (b.value_rule_set_id !== undefined) {
     const at = reads.findIndex(r => r.path === campaignGetPath),
       campaign =
@@ -822,6 +889,23 @@ export function tiktokSmartPlusAdgroupUpdateImpact(plan: CompiledRequest, state:
             'Restates the whole targeting of this ad group (TikTok does not say whether a partial targeting_spec replaces or merges), so who it reaches can widen or narrow: each field is listed with its value before and after. Widening needs spend_change_confirmed.',
         }
       : {}),
+    ...tiktokSettingsAllowlistNotice({...b, ...(obj(b.targeting_spec) ? {targeting_spec: b.targeting_spec} : {})}),
+    ...(strategyEdit(b)
+      ? {
+          strategy_effect:
+            'Changes the ad group’s budget strategy: a day can spend up to ' +
+            String(
+              budgetCeiling(
+                b.budget_auto_adjust_strategy ?? g.budget_auto_adjust_strategy,
+                g.budget,
+                b.scale_budget_setting ?? g.scale_budget_setting,
+              ) ?? 'an amount AMCP cannot compute',
+            ) +
+            ' (the budget plus the safe increase, or the goal-based increase’s worst case), against ' +
+            String(budgetCeiling(g.budget_auto_adjust_strategy, g.budget, g.scale_budget_setting) ?? 'unknown') +
+            ' now. The owner’s caps judge that amount.',
+        }
+      : {}),
     ...(b.automated_keywords_enabled === true
       ? {
           // S4-1: the manual Search page lists an allowlist for automated keywords; the Smart+ pages say none, so TikTok's answer decides.
@@ -913,9 +997,19 @@ export const tiktokSmartPlusAdgroupUpdateFamily: ReviewedFamily = defineFamily({
       ...v,
       read: {...verificationRead(v.path, v.query), action: 'tiktok_smart_plus_adgroup_get'},
     })),
+  safeError: withSettingsAllowlistHint,
+  // A targeting restatement can widen delivery, so an owner policy with allow_activation=false sees it (fail closed: any restatement can widen).
+  activates: plan => targetingEdit(plan.body as JsonObject),
+  requiresSpendPolicy: plan => raisingStrategy(plan.body as JsonObject),
+  policyAmounts: (plan, before) => {
+    const b = plan.body as JsonObject;
+    return strategyEdit(b)
+      ? ceilingPolicyAmounts('adgroup', b.adgroup_id, b, targetOf(plan, Array.isArray(before) ? before : []), false)
+      : undefined;
+  },
   spendConfirmation: {
     needed: plan => !!tiktokSmartPlusAdgroupUpdateServing(plan),
     message:
-      'Bid, schedule (type, start and end time), dayparting, keyword and targeting edits change when, at what price and where the ad group spends or whom it reaches, and a bid edit also changes the other ad groups of the campaign. Review them, then provide spend_change_confirmed=true.',
+      'Bid, schedule (type, start and end time), dayparting, keyword, targeting and budget strategy edits change when, at what price and where the ad group spends or whom it reaches, and a bid edit also changes the other ad groups of the campaign. Review them, then provide spend_change_confirmed=true.',
   },
 });
