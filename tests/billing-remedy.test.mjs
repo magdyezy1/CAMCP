@@ -64,6 +64,17 @@ test('Google Ads identityVerificationError NO_EFFECTIVE_BILLING is a billing ref
   assert.notEqual(classify('google_ads_native_action', 400, body('BILLING_NOT_ON_MONTHLY_INVOICING')).layer, 'billing');
 });
 
+test('Microsoft Advertising operation errors 1143 and 2204 are billing refusals, another code is not', () => {
+  const body = code => ({OperationErrors: [{Code: code, Message: 'Synthetic.', ErrorCode: 'Synthetic'}]});
+  for (const code of [1143, 2204]) {
+    const c = classify('microsoft_ads_native_action', 400, body(code));
+    assert.equal(c.layer, 'billing', String(code));
+    assert.match(remedyOf(c).action, billingRemedy);
+  }
+  assert.notEqual(classify('microsoft_ads_native_action', 400, body(1141)).layer, 'billing');
+  assert.notEqual(classify('microsoft_ads_native_action', 400, body(11430)).layer, 'billing');
+});
+
 test('a gateway with no documented billing refusal is never read as one', () => {
   for (const gateway of ['meta_native_action', 'snapchat_native_action', 'reddit_native_action'])
     assert.notEqual(
