@@ -59,18 +59,16 @@ export function assertGoogleDismissal(p: CompiledRequest): void {
     if (p.path.split('/')[3] !== account(p) || Object.keys(p.query).length || Object.keys(p.headers).length)
       fail('Use the exact customer route without query or header overrides.');
   });
-  if (
-    !set.rule('operations', () => {
-      if (
-        !Array.isArray(body.operations) ||
-        !body.operations.length ||
-        body.operations.length > 100 ||
-        (body.partialFailure !== undefined && body.partialFailure !== false)
-      )
-        fail('Dismiss 1–100 recommendations atomically, with partialFailure omitted or false.');
-    })
-  )
-    return set.done();
+  // The list and partialFailure share one sentence; the list is the guard, and a partialFailure that is not false does not stop the walk.
+  const listed = set.rule('operations', () => {
+    if (!Array.isArray(body.operations) || !body.operations.length || body.operations.length > 100)
+      fail('Dismiss 1–100 recommendations atomically, with partialFailure omitted or false.');
+  });
+  set.rule('partialFailure', () => {
+    if (body.partialFailure !== undefined && body.partialFailure !== false)
+      fail('Dismiss 1–100 recommendations atomically, with partialFailure omitted or false.');
+  });
+  if (!listed) return set.done();
   const names: string[] = [];
   (body.operations as unknown[]).forEach((op, i) => {
     const at = 'operations[' + i + ']';
