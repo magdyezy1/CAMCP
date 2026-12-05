@@ -4,6 +4,7 @@ import {MirrorError} from './errors.js';
 import {defineFamily, familyCodeError, type OneCodeRefusal} from './family-kit.js';
 import type {CompiledRequest, JsonObject} from './types.js';
 import {microsoftAssociationContracts, microsoftExtensionTypes} from './microsoft-association-contracts.js';
+import {violationSet} from './violation-set.js';
 type Compile = (input: JsonObject) => CompiledRequest;
 
 // The contract data lives in a leaf that src/microsoft-native.ts reads while it is evaluated (ARC-04).
@@ -37,37 +38,58 @@ export function extensionTypes(value: unknown): string[] {
 export function assertMicrosoftAssociation(p: CompiledRequest) {
   const b = p.body as JsonObject,
     rows = b.AdExtensionIdToEntityIdAssociations;
-  if (!['Account', 'Campaign', 'AdGroup'].includes(b.AssociationType))
-    fail('Choose one AssociationType: Account, Campaign or AdGroup.');
-  if (
-    !Array.isArray(rows) ||
-    !rows.length ||
-    rows.length > 100 ||
-    rows.some(
-      r =>
-        !obj(r) ||
-        Object.keys(r).some(k => !['AdExtensionId', 'EntityId'].includes(k)) ||
-        ['AdExtensionId', 'EntityId'].some(
-          k => typeof r[k] !== 'string' || !/^[1-9][0-9]{0,18}$/.test(r[k]) || BigInt(r[k]) > 9223372036854775807n,
-        ),
+  // r25-violations-waves-3b: every independent rule of the association is judged at once; a rule that reads the rows or the types waits for them.
+  const set = violationSet('INVALID_MICROSOFT_ASSOCIATION', [], true);
+  set.rule('AssociationType', () => {
+    if (!['Account', 'Campaign', 'AdGroup'].includes(b.AssociationType))
+      fail('Choose one AssociationType: Account, Campaign or AdGroup.');
+  });
+  const shaped = set.rule('AdExtensionIdToEntityIdAssociations', () => {
+    if (
+      !Array.isArray(rows) ||
+      !rows.length ||
+      rows.length > 100 ||
+      rows.some(
+        r =>
+          !obj(r) ||
+          Object.keys(r).some(k => !['AdExtensionId', 'EntityId'].includes(k)) ||
+          ['AdExtensionId', 'EntityId'].some(
+            k => typeof r[k] !== 'string' || !/^[1-9][0-9]{0,18}$/.test(r[k]) || BigInt(r[k]) > 9223372036854775807n,
+          ),
+      )
     )
-  )
-    fail('Use 1â€“100 exact positive 64-bit string AdExtensionId/EntityId pairs.');
-  if (new Set(rows.map((r: JsonObject) => r.EntityId + '/' + r.AdExtensionId)).size !== rows.length)
-    fail('Association pairs must be unique.');
+      fail('Use 1–100 exact positive 64-bit string AdExtensionId/EntityId pairs.');
+  });
+  // The pair rules read every row, so they wait for the rows to be shaped.
+  if (shaped)
+    set.rule('AdExtensionIdToEntityIdAssociations', () => {
+      if (new Set(rows.map((r: JsonObject) => r.EntityId + '/' + r.AdExtensionId)).size !== rows.length)
+        fail('Association pairs must be unique.');
+    });
   const types = p.scopeContext?.microsoftExtensionTypes;
-  if (!types?.length)
-    return fail('Provide ad_extension_types from discovery so exact asset content can be read for review.');
-  extensionTypes(types.join(' '));
-  if (b.AssociationType === 'Account' && rows.some((r: JsonObject) => r.EntityId !== p.accountId))
-    fail('Account associations must name the selected account.');
-  if (b.AssociationType === 'AdGroup' && !p.scopeContext?.campaignId)
-    fail('Ad-group associations require campaign_id for exact parent validation.');
-  if (
-    (types.includes('CallAdExtension') && b.AssociationType !== 'Campaign') ||
-    (types.includes('LocationAdExtension') && b.AssociationType === 'AdGroup')
-  )
-    fail('Call extensions are campaign-only; location extensions cannot attach to ad groups.');
+  const typed = set.rule('ad_extension_types', () => {
+    if (!types?.length)
+      fail('Provide ad_extension_types from discovery so exact asset content can be read for review.');
+  });
+  if (typed) set.rule('ad_extension_types', () => void extensionTypes(types!.join(' ')));
+  if (shaped && b.AssociationType === 'Account')
+    set.rule('AdExtensionIdToEntityIdAssociations', () => {
+      if (rows.some((r: JsonObject) => r.EntityId !== p.accountId))
+        fail('Account associations must name the selected account.');
+    });
+  if (b.AssociationType === 'AdGroup')
+    set.rule('campaign_id', () => {
+      if (!p.scopeContext?.campaignId) fail('Ad-group associations require campaign_id for exact parent validation.');
+    });
+  if (typed)
+    set.rule('AssociationType', () => {
+      if (
+        (types!.includes('CallAdExtension') && b.AssociationType !== 'Campaign') ||
+        (types!.includes('LocationAdExtension') && b.AssociationType === 'AdGroup')
+      )
+        fail('Call extensions are campaign-only; location extensions cannot attach to ad groups.');
+    });
+  set.done();
 }
 function reader(p: CompiledRequest, compile: Compile) {
   return (action: string, payload: JsonObject) => compile({action, account_id: p.accountId, payload});

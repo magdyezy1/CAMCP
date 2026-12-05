@@ -3,6 +3,7 @@ import type {CompiledRequest, Connection, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {defineFamily, fail, readOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * LinkedIn Insight Tag domains, per "Conversion Tracking" of the Marketing API (li-lms-2025-10 to li-lms-2026-09, checked
@@ -110,23 +111,54 @@ function patch(v: unknown, at: string): boolean {
     invalid(at + ' sets only blocked (true or false): {patch: {$set: {blocked}}}.');
   return (v as JsonObject).patch.$set.blocked;
 }
-function domainKeys(p: CompiledRequest): Key[] {
-  let values: unknown = linkedinDomainKind(p) === 'single' ? [pathKey(p)] : p.query.ids;
-  if (typeof values === 'string') {
-    try {
-      values = parseLinkedInValue(values);
-    } catch {
-      invalid(shape);
-    }
-  }
-  if (!Array.isArray(values) || !values.length || values.length > maxBatch) invalid('Name 1–' + maxBatch + ' domains.');
-  const keys = (values as unknown[]).map(key);
-  if (new Set(keys.map(keyText)).size !== keys.length) invalid('Each domain appears once.');
+type RuleSet = ReturnType<typeof violationSet>;
+/**
+ * The keys a request names. With a `set` (the assert, r25-violations-waves-3b) every key is judged and every broken rule is recorded, so
+ * the keys that held are returned; the list rules stop the walk (the rules after them read the list), and the duplicate rule waits for
+ * every key. Without a set the first refusal is thrown, as before.
+ */
+function domainKeys(p: CompiledRequest, set?: RuleSet): Key[] {
+  const run = (field: string, f: () => void): boolean => (set ? set.rule(field, f) : (f(), true)),
+    single = linkedinDomainKind(p) === 'single',
+    at = single ? 'path' : 'ids';
+  let values: unknown;
+  if (
+    !run(at, () => {
+      values = single ? [pathKey(p)] : p.query.ids;
+      if (typeof values === 'string') {
+        try {
+          values = parseLinkedInValue(values);
+        } catch {
+          invalid(shape);
+        }
+      }
+    })
+  )
+    return [];
+  if (
+    !run(at, () =>
+      !Array.isArray(values) || !values.length || values.length > maxBatch
+        ? invalid('Name 1–' + maxBatch + ' domains.')
+        : undefined,
+    )
+  )
+    return [];
+  const keys: Key[] = [];
+  let clean = true;
+  (values as unknown[]).forEach((v, i) => {
+    if (!run(at + '[' + i + ']', () => void keys.push(key(v)))) clean = false;
+  });
+  if (clean)
+    run(at, () => {
+      if (new Set(keys.map(keyText)).size !== keys.length) invalid('Each domain appears once.');
+    });
   for (const k of keys)
-    if (k.account !== accountUrn(p))
-      invalid(
-        'Domain ' + k.domainName + ' names ' + k.account + '; update only domains of the selected sponsored account.',
-      );
+    run(at, () => {
+      if (k.account !== accountUrn(p))
+        invalid(
+          'Domain ' + k.domainName + ' names ' + k.account + '; update only domains of the selected sponsored account.',
+        );
+    });
   return keys;
 }
 /** The blocked value wanted for each domain name. */
@@ -145,38 +177,79 @@ export function assertLinkedInDomain(p: CompiledRequest): void {
   const kind = linkedinDomainKind(p);
   if (!kind) return;
   account(p);
-  const method = p.headers['X-RestLi-Method']?.toUpperCase();
-  if (
-    Object.keys(p.headers).some(
-      k => !['LinkedIn-Version', 'X-Restli-Protocol-Version', 'X-RestLi-Method'].includes(k),
-    ) ||
-    p.headers['X-Restli-Protocol-Version'] !== '2.0.0' ||
-    !/^20\d{4}$/.test(p.headers['LinkedIn-Version'] ?? '')
-  )
-    invalid('Use the native versioned REST.li 2.0 contract without other headers.');
-  if (kind === 'single' && method !== undefined && method !== 'PARTIAL_UPDATE')
-    invalid('A domain update is a PARTIAL_UPDATE.');
-  if (kind === 'batch' && method !== 'BATCH_PARTIAL_UPDATE')
-    invalid('Several domains are updated with X-RestLi-Method BATCH_PARTIAL_UPDATE and ids.');
-  const keys = domainKeys(p),
+  // r25-violations-waves-3b: every independent rule answers at once; the account selection above stays first and alone.
+  const rules = violationSet('INVALID_LINKEDIN_INSIGHT_DOMAIN', [], true),
+    method = p.headers['X-RestLi-Method']?.toUpperCase();
+  rules.rule('headers', () => {
+    if (
+      Object.keys(p.headers).some(
+        k => !['LinkedIn-Version', 'X-Restli-Protocol-Version', 'X-RestLi-Method'].includes(k),
+      ) ||
+      p.headers['X-Restli-Protocol-Version'] !== '2.0.0' ||
+      !/^20\d{4}$/.test(p.headers['LinkedIn-Version'] ?? '')
+    )
+      invalid('Use the native versioned REST.li 2.0 contract without other headers.');
+  });
+  rules.rule('headers', () => {
+    if (kind === 'single' && method !== undefined && method !== 'PARTIAL_UPDATE')
+      invalid('A domain update is a PARTIAL_UPDATE.');
+    if (kind === 'batch' && method !== 'BATCH_PARTIAL_UPDATE')
+      invalid('Several domains are updated with X-RestLi-Method BATCH_PARTIAL_UPDATE and ids.');
+  });
+  const n0 = rules.found.length,
+    keys = domainKeys(p, rules),
+    keysHeld = rules.found.length === n0,
     b = p.body;
-  if (!object(b)) invalid('Provide the native patch body.');
+  if (!object(b)) {
+    rules.rule('body', () => invalid('Provide the native patch body.'));
+    // The query rule does not read the body.
+    rules.rule('query', () => {
+      if (kind === 'single' ? Object.keys(p.query).length : Object.keys(p.query).some(k => k !== 'ids'))
+        invalid(
+          kind === 'single' ? 'A single domain update takes no query parameters.' : 'A batch update takes only ids.',
+        );
+    });
+    return rules.done();
+  }
   if (kind === 'single') {
-    if (Object.keys(p.query).length) invalid('A single domain update takes no query parameters.');
-    patch(b, 'The body');
-    return;
+    rules.rule('query', () => {
+      if (Object.keys(p.query).length) invalid('A single domain update takes no query parameters.');
+    });
+    rules.rule('body', () => void patch(b, 'The body'));
+    return rules.done();
   }
-  if (Object.keys(p.query).some(k => k !== 'ids')) invalid('A batch update takes only ids.');
-  if (Object.keys(b).some(k => k !== 'entities') || !object(b.entities))
-    invalid('A batch update sends {entities: {key: {patch: {$set: {blocked}}}}}.');
+  rules.rule('query', () => {
+    if (Object.keys(p.query).some(k => k !== 'ids')) invalid('A batch update takes only ids.');
+  });
+  // The entities shape guards the walk below.
+  if (
+    !rules.rule('entities', () => {
+      if (Object.keys(b).some(k => k !== 'entities') || !object(b.entities))
+        invalid('A batch update sends {entities: {key: {patch: {$set: {blocked}}}}}.');
+    })
+  )
+    return rules.done();
   const seen = new Set<string>();
-  for (const [k, v] of Object.entries(b.entities)) {
-    const t = keyText(key(k));
-    if (seen.has(t) || !keys.some(x => keyText(x) === t)) invalid('Every entity key must match one of the ids, once.');
-    seen.add(t);
-    patch(v, 'Entity ' + t);
+  let matched = true;
+  for (const [k, v] of Object.entries(b.entities as JsonObject)) {
+    let t = '';
+    const ok = rules.rule('entities', () => {
+      t = keyText(key(k));
+      // The match half reads the id list, so it waits for every id to hold (S2-3); an entity key is still judged once.
+      if (seen.has(t) || (keysHeld && !keys.some(x => keyText(x) === t)))
+        invalid('Every entity key must match one of the ids, once.');
+      seen.add(t);
+    });
+    if (!ok) matched = false;
+    // The patch of an entity whose key was refused is still judged, under the key as written.
+    rules.rule('entities', () => void patch(v, 'Entity ' + (t || k)));
   }
-  if (seen.size !== keys.length) invalid('Every id needs one entity.');
+  // Fewer keys than ids is only a fact once every id was read and every entity matched one.
+  if (keysHeld && matched)
+    rules.rule('entities', () => {
+      if (seen.size !== keys.length) invalid('Every id needs one entity.');
+    });
+  rules.done();
 }
 export function assertLinkedInDomainScope(c: Connection, write = false): void {
   if (!c.scopes.some(s => (write ? s === 'rw_ads' : ['r_ads', 'rw_ads'].includes(s))))

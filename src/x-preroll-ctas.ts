@@ -2,6 +2,7 @@ import type {CompiledRequest, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {defineFamily, fail, stateReadOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Call-to-action buttons of X Ads pre-roll line items, Ads API v12 (Creatives reference, "Preroll Call To Actions";
@@ -51,36 +52,63 @@ export function assertXPrerollCta(p: CompiledRequest): void {
   const kind = xPrerollCtaKind(p);
   if (!kind) return;
   if (account(p) !== p.accountId) fail('ACCOUNT_SCOPE_MISMATCH', 'The request must use the selected account.', {}, 403);
-  if (Object.keys(p.query).length || Object.keys(p.headers ?? {}).length)
-    invalid('Pre-roll call-to-action writes take their parameters in the body, without query or header overrides.');
+  // r25-violations-waves-3b: every broken independent rule at once, in the old order; the scope check above stays first and alone.
+  const set = violationSet('INVALID_X_PREROLL_CTA', [], true);
+  set.rule('query', () => {
+    if (Object.keys(p.query).length || Object.keys(p.headers ?? {}).length)
+      invalid('Pre-roll call-to-action writes take their parameters in the body, without query or header overrides.');
+  });
   const b = p.body === undefined ? {} : p.body;
-  if (!object(b)) invalid('Provide the native call-to-action parameters.');
+  // The body shape is a guard: nothing below reads a body that was refused.
+  if (
+    !set.rule('body', () => {
+      if (!object(b)) invalid('Provide the native call-to-action parameters.');
+    })
+  )
+    return set.done();
+  const v = b as JsonObject;
   const allowed =
     kind === 'create'
       ? ['line_item_id', 'call_to_action', 'call_to_action_url']
       : kind === 'update'
         ? ['call_to_action', 'call_to_action_url']
         : [];
-  const extra = Object.keys(b).filter(k => !allowed.includes(k));
-  if (extra.length)
-    invalid(
-      (kind === 'update' && extra.includes('line_item_id')
-        ? 'The line item of a call to action does not change; delete it and create one for the other line item. '
-        : '') +
-        'Unqualified fields: ' +
-        extra.join(', ') +
-        '.',
-    );
-  if (kind === 'delete') return;
-  if (kind === 'create' && (typeof b.line_item_id !== 'string' || !nativeId.test(b.line_item_id)))
-    invalid('line_item_id is the native ID of a pre-roll line item of the selected account.');
-  if (kind === 'create' && (b.call_to_action === undefined || b.call_to_action_url === undefined))
-    invalid('A call to action needs call_to_action and call_to_action_url.');
-  if (kind === 'update' && b.call_to_action === undefined && b.call_to_action_url === undefined)
-    invalid('Send call_to_action, call_to_action_url or both.');
-  if (b.call_to_action !== undefined && !buttons.includes(b.call_to_action))
-    invalid('call_to_action is one of ' + buttons.join(', ') + '.');
-  if (b.call_to_action_url !== undefined) destination(b.call_to_action_url);
+  set.rule('body', () => {
+    const extra = Object.keys(v).filter(k => !allowed.includes(k));
+    if (extra.length)
+      invalid(
+        (kind === 'update' && extra.includes('line_item_id')
+          ? 'The line item of a call to action does not change; delete it and create one for the other line item. '
+          : '') +
+          'Unqualified fields: ' +
+          extra.join(', ') +
+          '.',
+      );
+  });
+  if (kind === 'delete') return set.done();
+  if (kind === 'create') {
+    set.rule('line_item_id', () => {
+      if (typeof v.line_item_id !== 'string' || !nativeId.test(v.line_item_id))
+        invalid('line_item_id is the native ID of a pre-roll line item of the selected account.');
+    });
+    set.rule('call_to_action', () => {
+      if (v.call_to_action === undefined || v.call_to_action_url === undefined)
+        invalid('A call to action needs call_to_action and call_to_action_url.');
+    });
+  } else
+    set.rule('call_to_action', () => {
+      if (v.call_to_action === undefined && v.call_to_action_url === undefined)
+        invalid('Send call_to_action, call_to_action_url or both.');
+    });
+  set.rule('call_to_action', () => {
+    if (v.call_to_action !== undefined && !buttons.includes(v.call_to_action))
+      invalid('call_to_action is one of ' + buttons.join(', ') + '.');
+  });
+  // `destination` is one chained rule (shape, then parse, then protocol): each step reads what the one before accepted.
+  set.rule('call_to_action_url', () => {
+    if (v.call_to_action_url !== undefined) destination(v.call_to_action_url);
+  });
+  set.done();
 }
 function read(p: CompiledRequest, path: string, query: JsonObject = {}): Read {
   return stateReadOf<Read>(p, 'AMCP_X_PREROLL_CTA_READ', '/12/accounts/' + account(p) + path, query, {

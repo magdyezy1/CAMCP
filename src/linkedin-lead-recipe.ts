@@ -1,4 +1,5 @@
 import {MirrorError} from './errors.js';
+import {violationSet} from './violation-set.js';
 import type {MirrorService} from './service.js';
 import type {Actor, CompiledRequest, JsonObject} from './types.js';
 import {fingerprint} from './workspace-core.js';
@@ -70,57 +71,114 @@ function invalid(message: string, field: string, code = 'RECIPE_INPUT_INVALID', 
 }
 const numeric = (v: unknown): v is string => typeof v === 'string' && /^[1-9][0-9]{0,18}$/.test(v);
 /** A LinkedIn decimal amount in the account currency, at most as many places as the currency has. */
-function amount(v: unknown, currency: string): string {
-  const digits = currencyMinorDigits(currency);
-  if (digits === undefined) invalid('Unknown account currency.', 'currency', 'INVALID_RECIPE_MONEY');
-  if ((typeof v !== 'string' && typeof v !== 'number') || !/^\d{1,9}(?:\.\d+)?$/.test(String(v)))
-    invalid('Use a positive decimal daily budget in account currency.', 'daily_budget', 'INVALID_RECIPE_MONEY');
+type RuleSet = ReturnType<typeof violationSet>;
+/**
+ * r25-violations-waves-3b: the currency and the budget are judged together; the precision and the sign need both a known currency and a
+ * budget of the right shape, so they run only then. Gives the amount once every rule held.
+ */
+function amount(v: unknown, currency: string, set: RuleSet): string | undefined {
+  const digits = currencyMinorDigits(currency),
+    known = set.rule('currency', () => {
+      if (digits === undefined) invalid('Unknown account currency.', 'currency', 'INVALID_RECIPE_MONEY');
+    }),
+    shaped = set.rule('daily_budget', () => {
+      if ((typeof v !== 'string' && typeof v !== 'number') || !/^\d{1,9}(?:\.\d+)?$/.test(String(v)))
+        invalid('Use a positive decimal daily budget in account currency.', 'daily_budget', 'INVALID_RECIPE_MONEY');
+    });
+  if (!known || !shaped) return;
   const [whole, fraction = ''] = String(v).split('.');
-  if (fraction.length > digits! && /[1-9]/.test(fraction.slice(digits)))
-    invalid(
-      'The daily budget has more decimal places than the account currency.',
-      'daily_budget',
-      'INVALID_RECIPE_MONEY',
-    );
+  if (
+    !set.rule('daily_budget', () => {
+      if (fraction.length > digits! && /[1-9]/.test(fraction.slice(digits)))
+        invalid(
+          'The daily budget has more decimal places than the account currency.',
+          'daily_budget',
+          'INVALID_RECIPE_MONEY',
+        );
+    })
+  )
+    return;
   const kept = fraction.slice(0, digits).replace(/0+$/, ''),
     text = String(BigInt(whole!)) + (kept ? '.' + kept : '');
-  if (Number(text) <= 0)
-    invalid('Use a positive decimal daily budget in account currency.', 'daily_budget', 'INVALID_RECIPE_MONEY');
+  if (
+    !set.rule('daily_budget', () => {
+      if (Number(text) <= 0)
+        invalid('Use a positive decimal daily budget in account currency.', 'daily_budget', 'INVALID_RECIPE_MONEY');
+    })
+  )
+    return;
   return text;
 }
 
 /** Compiles a LinkedIn lead generation brief; existing reviewed routes only, nothing is read or sent. */
 export function buildLinkedinLeadRecipe(b: JsonObject): JsonObject {
-  if (!numeric(b.account_id)) invalid('Use the exact numeric LinkedIn ad account ID.', 'account_id');
-  if (!b.name.trim() || /\p{Extended_Pictographic}/u.test(b.name))
-    invalid('Use a campaign name without emoji.', 'name');
+  // r25-violations-waves-3b: every broken input answers at once, in the old order. The political declaration, which is refused as a
+  // prerequisite, is one more rule of the brief; its entry keeps its own code.
+  const set = violationSet(
+    'RECIPE_INPUT_INVALID',
+    ['RECIPE_INPUT_REQUIRED', 'RECIPE_DATE_INVALID', 'INVALID_RECIPE_MONEY', 'RECIPE_PREREQUISITES_REQUIRED'],
+    true,
+  );
+  set.rule('account_id', () => {
+    if (!numeric(b.account_id)) invalid('Use the exact numeric LinkedIn ad account ID.', 'account_id');
+  });
+  set.rule('name', () => {
+    if (typeof b.name !== 'string' || !b.name.trim() || /\p{Extended_Pictographic}/u.test(b.name))
+      invalid('Use a campaign name without emoji.', 'name');
+  });
   const locations = b.location_urns;
-  if (
-    !Array.isArray(locations) ||
-    !locations.length ||
-    locations.length > 50 ||
-    locations.some(l => typeof l !== 'string' || !/^urn:li:geo:[1-9][0-9]{0,18}$/.test(l)) ||
-    new Set(locations).size !== locations.length
-  )
-    invalid('Choose 1–50 distinct LinkedIn location URNs (urn:li:geo:…).', 'location_urns');
+  set.rule('location_urns', () => {
+    if (
+      !Array.isArray(locations) ||
+      !locations.length ||
+      locations.length > 50 ||
+      locations.some(l => typeof l !== 'string' || !/^urn:li:geo:[1-9][0-9]{0,18}$/.test(l)) ||
+      new Set(locations).size !== locations.length
+    )
+      invalid('Choose 1–50 distinct LinkedIn location URNs (urn:li:geo:…).', 'location_urns');
+  });
   const locale = /^([a-z]{2})_([A-Z]{2})$/.exec(String(b.locale));
-  if (!locale) invalid('Use the campaign locale as language_COUNTRY, for example en_US.', 'locale');
-  if (typeof b.post_urn !== 'string' || !/^urn:li:(?:share|ugcPost):[1-9][0-9]{0,19}$/.test(b.post_urn))
-    invalid('Use the URN of an existing post: urn:li:share:… or urn:li:ugcPost:….', 'post_urn');
-  if (!numeric(b.lead_form_id)) invalid('Use the numeric ID of a lead form of this ad account.', 'lead_form_id');
-  const callToAction = recipeEnum(b, 'call_to_action', linkedinLeadRecipe.inputs.call_to_action) as string;
-  // Political advertising needs a tailored native plan: the declaration is the person's own and is never defaulted (AMCP-08).
-  // A declared POLITICAL is not a value to correct: political advertising needs a tailored native plan, so it is refused as a prerequisite, and the
-  // answer never invites the one value this recipe takes, which would be a false declaration (the lead's review S3-2).
-  if (recipeFolds(b.political_intent, 'POLITICAL'))
-    throw new MirrorError('RECIPE_PREREQUISITES_REQUIRED', 'Political advertising needs a tailored native plan.', {
-      field: 'political_intent',
+  set.rule('locale', () => {
+    if (!locale) invalid('Use the campaign locale as language_COUNTRY, for example en_US.', 'locale');
+  });
+  set.rule('post_urn', () => {
+    if (typeof b.post_urn !== 'string' || !/^urn:li:(?:share|ugcPost):[1-9][0-9]{0,19}$/.test(b.post_urn))
+      invalid('Use the URN of an existing post: urn:li:share:… or urn:li:ugcPost:….', 'post_urn');
+  });
+  set.rule('lead_form_id', () => {
+    if (!numeric(b.lead_form_id)) invalid('Use the numeric ID of a lead form of this ad account.', 'lead_form_id');
+  });
+  let callToAction = '' as string,
+    politicalIntent = '' as string,
+    start = 0 as number,
+    end = undefined as number | undefined;
+  set.rule('call_to_action', () => {
+    callToAction = recipeEnum(b, 'call_to_action', linkedinLeadRecipe.inputs.call_to_action) as string;
+  });
+  set.rule('political_intent', () => {
+    // Political advertising needs a tailored native plan: the declaration is the person's own and is never defaulted (AMCP-08).
+    // A declared POLITICAL is not a value to correct: political advertising needs a tailored native plan, so it is refused as a prerequisite, and the
+    // answer never invites the one value this recipe takes, which would be a false declaration (the lead's review S3-2).
+    if (recipeFolds(b.political_intent, 'POLITICAL'))
+      throw new MirrorError('RECIPE_PREREQUISITES_REQUIRED', 'Political advertising needs a tailored native plan.', {
+        field: 'political_intent',
+      });
+    politicalIntent = recipeEnum(b, 'political_intent', linkedinLeadRecipe.inputs.political_intent) as string;
+  });
+  const counted = amount(b.daily_budget, b.currency, set),
+    started = set.rule('start_time', () => {
+      start = recipeTimestamp(b, 'start_time', linkedinLeadRecipe.inputs.start_time)!.time;
+    }),
+    ended = set.rule('end_time', () => {
+      end = recipeTimestamp(b, 'end_time', linkedinLeadRecipe.inputs.end_time, true)?.time;
     });
-  const politicalIntent = recipeEnum(b, 'political_intent', linkedinLeadRecipe.inputs.political_intent) as string;
-  const budget = amount(b.daily_budget, b.currency),
-    start = recipeTimestamp(b, 'start_time', linkedinLeadRecipe.inputs.start_time)!.time,
-    end = recipeTimestamp(b, 'end_time', linkedinLeadRecipe.inputs.end_time, true)?.time;
-  if (end !== undefined && end <= start) invalid('End time must follow start time.', 'end_time', 'RECIPE_DATE_INVALID');
+  // The order of the two times reads both.
+  if (started && ended && end !== undefined)
+    set.rule('end_time', () => {
+      if (end! <= start) invalid('End time must follow start time.', 'end_time', 'RECIPE_DATE_INVALID');
+    });
+  set.done();
+  const budget = counted!;
   const account = 'urn:li:sponsoredAccount:' + b.account_id,
     schedule = {start, ...(end !== undefined ? {end} : {})};
   const step = (

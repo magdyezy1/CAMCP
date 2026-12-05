@@ -1,4 +1,5 @@
 import {bad, fingerprint, validate} from './workspace-core.js';
+import {MirrorError} from './errors.js';
 import type {JsonObject} from './types.js';
 import {assertMetaCatalogProductFields} from './meta-catalog-products.js';
 import {violationSet} from './violation-set.js';
@@ -107,11 +108,24 @@ export function metaCatalogIngestion(input: JsonObject) {
         // A refused allow_upsert is not judged again as a product field.
         ...(typeof input.allow_upsert === 'boolean' ? {allow_upsert: input.allow_upsert} : {}),
       };
-      assertMetaCatalogProductFields(payload);
+      // r25-violations-waves-3b (2a last look S3-1): the product's own rules carry its path, as X's do.
+      assertMetaCatalogProductFields(payload, undefined, 'products[' + i + '].');
       products.push(payload);
     }),
   );
-  set.done();
+  try {
+    set.done();
+  } catch (e) {
+    // A lone product refusal keeps the field it had before the path was added (a lone refusal's field never changes).
+    if (
+      e instanceof MirrorError &&
+      e.code === 'INVALID_META_CATALOG_PRODUCT' &&
+      !e.details.violations &&
+      typeof e.details.field === 'string'
+    )
+      e.details.field = e.details.field.replace(/^products\[\d+\]\./, '');
+    throw e;
+  }
   const source_hash = fingerprint(input.products),
     steps = products.map((payload: JsonObject, i: number) => ({
       id: 'product-' + (i + 1),

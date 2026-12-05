@@ -4,6 +4,7 @@ import type {CompiledRequest, Connection, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {defineFamily, fail, readOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * LinkedIn brand lift tests, per the Brand Lift Testing pages of the Marketing API (Overview, Lift Test Management API,
@@ -111,40 +112,87 @@ function text(v: unknown, label: string, max: number, optional = false): void {
     );
 }
 const version = (p: CompiledRequest) => Number(p.headers['LinkedIn-Version']);
-function entity(p: CompiledRequest, v: unknown): void {
-  if (!object(v) || Object.keys(v).length !== 1) invalid('liftEntity names the account or its campaign groups.');
-  if ('account' in v) {
-    if (v.account !== accountUrn(p)) invalid('liftEntity.account is the selected sponsored account.');
+type RuleSet = ReturnType<typeof violationSet>;
+// r25-violations-waves-3b: the liftEntity rules answer together; a shape, a list or a size rule that failed ends the walk, because the
+// rules after it read what it judged.
+function entity(p: CompiledRequest, v: unknown, set: RuleSet): void {
+  if (
+    !set.rule('liftEntity', () =>
+      !object(v) || Object.keys(v).length !== 1
+        ? invalid('liftEntity names the account or its campaign groups.')
+        : undefined,
+    )
+  )
+    return;
+  const e = v as JsonObject;
+  if ('account' in e) {
+    set.rule('liftEntity', () => {
+      if (e.account !== accountUrn(p)) invalid('liftEntity.account is the selected sponsored account.');
+    });
     return;
   }
-  if ('campaignGroup' in v)
-    invalid(
-      'liftEntity.campaignGroup is the 202510 form; send campaignGroups, a list, with LinkedIn-Version 202511 or later.',
+  if ('campaignGroup' in e) {
+    set.rule('liftEntity', () =>
+      invalid(
+        'liftEntity.campaignGroup is the 202510 form; send campaignGroups, a list, with LinkedIn-Version 202511 or later.',
+      ),
     );
-  if (!('campaignGroups' in v) || !Array.isArray(v.campaignGroups) || !v.campaignGroups.length)
-    invalid('liftEntity is {account} or {campaignGroups: [...]}.');
-  if (version(p) < 202511) invalid('liftEntity.campaignGroups needs LinkedIn-Version 202511 or later.');
-  const list = v.campaignGroups as unknown[];
-  if (list.length > 50) invalid('A lift test covers at most 50 campaign groups.');
-  const ids = list.map(groupId);
-  if (ids.some(id => !id)) invalid('liftEntity.campaignGroups lists sponsored campaign group URNs.');
-  if (new Set(ids).size !== ids.length) invalid('liftEntity.campaignGroups lists each campaign group once.');
-}
-function schedule(v: unknown, now: number): {start: number; end: number} {
+    return;
+  }
   if (
-    !object(v) ||
-    Object.keys(v).sort().join() !== 'end,start' ||
-    !Number.isSafeInteger(v.start) ||
-    !Number.isSafeInteger(v.end)
+    !set.rule('liftEntity', () => {
+      if (!('campaignGroups' in e) || !Array.isArray(e.campaignGroups) || !e.campaignGroups.length)
+        invalid('liftEntity is {account} or {campaignGroups: [...]}.');
+    })
   )
-    invalid('schedule is {start, end} in epoch milliseconds.');
-  const start = v.start as number,
-    end = v.end as number;
-  if (end % day !== day - quarter) invalid('schedule.end is at 23:45 UTC.');
-  if (end <= now || end > now + 180 * day) invalid('schedule.end is in the future and within 180 days.');
-  if (end - start + quarter < 3 * day) invalid('A lift test runs for at least 3 days.');
-  if (end - start > 90 * day) invalid('A lift test runs for at most 90 days.');
-  return {start, end};
+    return;
+  set.rule('liftEntity', () => {
+    if (version(p) < 202511) invalid('liftEntity.campaignGroups needs LinkedIn-Version 202511 or later.');
+  });
+  const list = e.campaignGroups as unknown[];
+  if (
+    !set.rule('liftEntity', () => {
+      if (list.length > 50) invalid('A lift test covers at most 50 campaign groups.');
+    })
+  )
+    return;
+  const ids = list.map(groupId);
+  if (
+    set.rule('liftEntity', () => {
+      if (ids.some(id => !id)) invalid('liftEntity.campaignGroups lists sponsored campaign group URNs.');
+    })
+  )
+    set.rule('liftEntity', () => {
+      if (new Set(ids).size !== ids.length) invalid('liftEntity.campaignGroups lists each campaign group once.');
+    });
+}
+function schedule(v: unknown, now: number, set: RuleSet): void {
+  if (
+    !set.rule('schedule', () => {
+      if (
+        !object(v) ||
+        Object.keys(v).sort().join() !== 'end,start' ||
+        !Number.isSafeInteger(v.start) ||
+        !Number.isSafeInteger(v.end)
+      )
+        invalid('schedule is {start, end} in epoch milliseconds.');
+    })
+  )
+    return;
+  const start = (v as JsonObject).start as number,
+    end = (v as JsonObject).end as number;
+  set.rule('schedule', () => {
+    if (end % day !== day - quarter) invalid('schedule.end is at 23:45 UTC.');
+  });
+  set.rule('schedule', () => {
+    if (end <= now || end > now + 180 * day) invalid('schedule.end is in the future and within 180 days.');
+  });
+  set.rule('schedule', () => {
+    if (end - start + quarter < 3 * day) invalid('A lift test runs for at least 3 days.');
+  });
+  set.rule('schedule', () => {
+    if (end - start > 90 * day) invalid('A lift test runs for at most 90 days.');
+  });
 }
 function checkStart(start: number, now: number): void {
   if (start % day !== 0) invalid('schedule.start is at 00:00 UTC.');
@@ -154,82 +202,120 @@ export function assertLinkedInLift(p: CompiledRequest): void {
   const kind = linkedinLiftKind(p);
   if (!kind) return;
   account(p);
-  const method = p.headers['X-RestLi-Method']?.toUpperCase();
-  if (
-    Object.keys(p.headers).some(
-      k => !['LinkedIn-Version', 'X-Restli-Protocol-Version', 'X-RestLi-Method'].includes(k),
-    ) ||
-    p.headers['X-Restli-Protocol-Version'] !== '2.0.0' ||
-    !/^20\d{4}$/.test(p.headers['LinkedIn-Version'] ?? '')
-  )
-    invalid('Use the native versioned REST.li 2.0 contract without other headers.');
-  if (
-    (kind === 'create' && method !== undefined && method !== 'CREATE') ||
-    (kind === 'update' && method !== 'PARTIAL_UPDATE') ||
-    (kind === 'delete' && method !== undefined && method !== 'DELETE') ||
-    (kind === 'surveys' && method !== undefined && method !== 'BATCH_DELETE')
-  )
-    invalid(
-      kind === 'update'
-        ? 'A lift test update is a PARTIAL_UPDATE (X-RestLi-Method).'
-        : 'The REST.li method must match this ' + p.method + '.',
-    );
+  // r25-violations-waves-3b: every independent rule answers at once; the account selection above stays first and alone.
+  const rules = violationSet('INVALID_LINKEDIN_LIFT_TEST', [], true),
+    method = p.headers['X-RestLi-Method']?.toUpperCase();
+  rules.rule('headers', () => {
+    if (
+      Object.keys(p.headers).some(
+        k => !['LinkedIn-Version', 'X-Restli-Protocol-Version', 'X-RestLi-Method'].includes(k),
+      ) ||
+      p.headers['X-Restli-Protocol-Version'] !== '2.0.0' ||
+      !/^20\d{4}$/.test(p.headers['LinkedIn-Version'] ?? '')
+    )
+      invalid('Use the native versioned REST.li 2.0 contract without other headers.');
+  });
+  rules.rule('headers', () => {
+    if (
+      (kind === 'create' && method !== undefined && method !== 'CREATE') ||
+      (kind === 'update' && method !== 'PARTIAL_UPDATE') ||
+      (kind === 'delete' && method !== undefined && method !== 'DELETE') ||
+      (kind === 'surveys' && method !== undefined && method !== 'BATCH_DELETE')
+    )
+      invalid(
+        kind === 'update'
+          ? 'A lift test update is a PARTIAL_UPDATE (X-RestLi-Method).'
+          : 'The REST.li method must match this ' + p.method + '.',
+      );
+  });
   if (kind === 'surveys') {
-    if (Object.keys(p.query).some(k => k !== 'ids')) invalid('A survey deletion takes only ids=List(...).');
-    const ids = metricsOf(p);
-    if (!ids.length || ids.some(m => !metrics.includes(m)) || new Set(ids).size !== ids.length)
-      invalid('ids lists survey questions once each by key metric: ' + metrics.join(', ') + '.');
-  } else if (Object.keys(p.query).length) invalid('Lift test writes take no query parameters.');
+    rules.rule('query', () => {
+      if (Object.keys(p.query).some(k => k !== 'ids')) invalid('A survey deletion takes only ids=List(...).');
+    });
+    rules.rule('ids', () => {
+      const ids = metricsOf(p);
+      if (!ids.length || ids.some(m => !metrics.includes(m)) || new Set(ids).size !== ids.length)
+        invalid('ids lists survey questions once each by key metric: ' + metrics.join(', ') + '.');
+    });
+  } else
+    rules.rule('query', () => {
+      if (Object.keys(p.query).length) invalid('Lift test writes take no query parameters.');
+    });
   if (kind === 'delete' || kind === 'surveys') {
-    if (p.body !== undefined && p.body !== null && (!object(p.body) || Object.keys(p.body).length))
-      invalid('A deletion takes no body.');
-    return;
+    rules.rule('body', () => {
+      if (p.body !== undefined && p.body !== null && (!object(p.body) || Object.keys(p.body).length))
+        invalid('A deletion takes no body.');
+    });
+    return rules.done();
   }
   const b = p.body;
-  if (!object(b)) invalid('Provide the native lift test body.');
-  if (
-    kind === 'update' &&
-    (Object.keys(b).some(k => k !== 'patch') ||
-      !object(b.patch) ||
-      Object.keys(b.patch).some(k => k !== '$set') ||
-      !object(b.patch.$set) ||
-      !Object.keys(b.patch.$set).length)
-  )
-    invalid('The patch sets whole top-level fields with $set.');
+  if (!object(b)) {
+    rules.rule('body', () => invalid('Provide the native lift test body.'));
+    return rules.done();
+  }
+  if (kind === 'update')
+    rules.rule('patch', () => {
+      if (
+        Object.keys(b).some(k => k !== 'patch') ||
+        !object(b.patch) ||
+        Object.keys(b.patch).some(k => k !== '$set') ||
+        !object(b.patch.$set) ||
+        !Object.keys(b.patch.$set).length
+      )
+        invalid('The patch sets whole top-level fields with $set.');
+    });
   const v = values(p),
     allowed = kind === 'create' ? ['account', ...fields] : fields,
     extra = Object.keys(v).filter(k => !allowed.includes(k));
   if (extra.length)
-    invalid(
-      (extra.includes('account') ? 'The account of a lift test never changes. ' : '') +
-        'Unqualified fields: ' +
-        extra.join(', ') +
-        '.',
+    rules.rule('fields', () =>
+      invalid(
+        (extra.includes('account') ? 'The account of a lift test never changes. ' : '') +
+          'Unqualified fields: ' +
+          extra.join(', ') +
+          '.',
+      ),
     );
   const now = Date.now();
+  let stateHeld = true;
   if (kind === 'create') {
-    if (v.account !== accountUrn(p)) invalid('account is the selected sponsored account.');
+    rules.rule('account', () => {
+      if (v.account !== accountUrn(p)) invalid('account is the selected sponsored account.');
+    });
     for (const f of ['name', 'brandName', 'brandNameLocale', 'schedule', 'userState', 'liftEntity'])
-      if (v[f] === undefined) invalid('A new lift test needs ' + f + '.');
-    if (v.userState !== 'DRAFT')
-      invalid('A new lift test starts as DRAFT: survey questions come first, then an update to READY.');
-    checkStart((v.schedule as JsonObject)?.start as number, now);
+      if (v[f] === undefined) rules.rule(f, () => invalid('A new lift test needs ' + f + '.'));
+    // A missing state, or a missing schedule, is already refused by the rule above.
+    if (v.userState !== undefined)
+      stateHeld = rules.rule('userState', () => {
+        if (v.userState !== 'DRAFT')
+          invalid('A new lift test starts as DRAFT: survey questions come first, then an update to READY.');
+      });
+    if (v.schedule !== undefined)
+      rules.rule('schedule', () => checkStart((v.schedule as JsonObject)?.start as number, now));
   }
-  if (v.name !== undefined) text(v.name, 'name', 200);
-  if (v.brandName !== undefined) text(v.brandName, 'brandName', 200);
-  text(v.description, 'description', 1000, true);
-  if (
-    v.brandNameLocale !== undefined &&
-    (!object(v.brandNameLocale) ||
-      Object.keys(v.brandNameLocale).sort().join() !== 'country,language' ||
-      !/^[a-z]{2}$/.test(String(v.brandNameLocale.language)) ||
-      !/^[A-Z]{2}$/.test(String(v.brandNameLocale.country)))
-  )
-    invalid('brandNameLocale is {language, country}: a lowercase ISO 639 and an uppercase ISO 3166 code.');
-  if (v.userState !== undefined && !['DRAFT', 'READY', 'CANCELED'].includes(v.userState as string))
-    invalid('userState is DRAFT, READY or CANCELED.');
-  if (v.schedule !== undefined) schedule(v.schedule, now);
-  if (v.liftEntity !== undefined) entity(p, v.liftEntity);
+  if (v.name !== undefined) rules.rule('name', () => text(v.name, 'name', 200));
+  if (v.brandName !== undefined) rules.rule('brandName', () => text(v.brandName, 'brandName', 200));
+  rules.rule('description', () => text(v.description, 'description', 1000, true));
+  if (v.brandNameLocale !== undefined)
+    rules.rule('brandNameLocale', () => {
+      const l = v.brandNameLocale;
+      if (
+        !object(l) ||
+        Object.keys(l).sort().join() !== 'country,language' ||
+        !/^[a-z]{2}$/.test(String(l.language)) ||
+        !/^[A-Z]{2}$/.test(String(l.country))
+      )
+        invalid('brandNameLocale is {language, country}: a lowercase ISO 639 and an uppercase ISO 3166 code.');
+    });
+  // A create's state that its own rule refused is not judged a second time.
+  if (v.userState !== undefined && stateHeld)
+    rules.rule('userState', () => {
+      if (!['DRAFT', 'READY', 'CANCELED'].includes(v.userState as string))
+        invalid('userState is DRAFT, READY or CANCELED.');
+    });
+  if (v.schedule !== undefined) schedule(v.schedule, now, rules);
+  if (v.liftEntity !== undefined) entity(p, v.liftEntity, rules);
+  rules.done();
 }
 export function assertLinkedInLiftScope(c: Connection, write = false): void {
   if (!c.scopes.some(s => (write ? s === 'rw_ads' : ['r_ads', 'rw_ads'].includes(s))))

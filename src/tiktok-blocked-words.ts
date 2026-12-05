@@ -2,6 +2,7 @@ import type {CompiledRequest, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {defineFamily, fail, stateReadOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Ad comment blocked words, per TikTok API for Business v1.3 "Create blocked words", "Update a blocked word", "Delete
@@ -68,18 +69,30 @@ export function assertTiktokBlockedWords(p: CompiledRequest): void {
     invalid('This request takes advertiser_id and ' + allowed.join(', ') + '.');
   if (String(b.advertiser_id) !== p.accountId)
     fail('ACCOUNT_SCOPE_MISMATCH', 'advertiser_id must be the selected advertiser.', {}, 403);
+  // r25-violations-waves-3b (#69): create and delete have one list rule (its duplicate check reads the list, so it stays in the same
+  // rule); an update's difference rule waits for both words; an export's list and language are independent.
+  const set = violationSet('INVALID_TIKTOK_BLOCKED_WORD', [], true);
   if (kind === 'create' || kind === 'delete') {
-    words(b.blocked_words, 'blocked_words', true);
-    return;
+    set.rule('blocked_words', () => void words(b.blocked_words, 'blocked_words', true));
+  } else if (kind === 'update') {
+    if (
+      set.rule('old_word', () => {
+        if (!word(b.old_word) || !word(b.new_word))
+          invalid(
+            'old_word and new_word are words of 1–30 characters without surrounding spaces or control characters.',
+          );
+      })
+    )
+      set.rule('new_word', () => {
+        if (fold(String(b.old_word)) === fold(String(b.new_word))) invalid('new_word must differ from old_word.');
+      });
+  } else {
+    set.rule('blocked_words', () => void words(b.blocked_words, 'blocked_words', false));
+    set.rule('lang', () => {
+      if (b.lang !== undefined && !langs.includes(b.lang as string)) invalid('lang is EN, JA or ZH.');
+    });
   }
-  if (kind === 'update') {
-    if (!word(b.old_word) || !word(b.new_word))
-      invalid('old_word and new_word are words of 1–30 characters without surrounding spaces or control characters.');
-    if (fold(b.old_word) === fold(b.new_word)) invalid('new_word must differ from old_word.');
-    return;
-  }
-  words(b.blocked_words, 'blocked_words', false);
-  if (b.lang !== undefined && !langs.includes(b.lang as string)) invalid('lang is EN, JA or ZH.');
+  set.done();
 }
 const read = (p: CompiledRequest, action: string, path: string, query: JsonObject, state: State): Read =>
   stateReadOf<Read>(p, action, path, {advertiser_id: p.accountId, ...query}, {tiktokBlockedWordState: state});

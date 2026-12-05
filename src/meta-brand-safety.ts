@@ -4,6 +4,7 @@ import {stable} from './security.js';
 import type {CompiledRequest, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 import {metaPrefix, metaRoute} from './meta-version.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Account-level Meta brand safety, per the Marketing API references "Ad Account Account Controls", "Ad Account Business
@@ -59,87 +60,141 @@ function targets(value: unknown, field: string, key: 'key' | 'id', shape: RegExp
   )
     invalid(field + ' must list 1–1000 distinct targets with a native ' + key + '.');
 }
-function controls(b: JsonObject): void {
-  if (Object.keys(b).some(k => !['audience_controls', 'placement_controls'].includes(k)))
-    invalid('Account controls take audience_controls and placement_controls only.');
+/** r25-violations-waves-3b: every control rule of one request is judged at once; a block reads its own part only after that part is an object. */
+function controls(b: JsonObject, set: ReturnType<typeof violationSet>): void {
+  set.rule('body', () => {
+    if (Object.keys(b).some(k => !['audience_controls', 'placement_controls'].includes(k)))
+      invalid('Account controls take audience_controls and placement_controls only.');
+  });
   const a = b.audience_controls;
-  if (!obj(a)) invalid('audience_controls is required.');
-  if (Object.keys(a).some(k => !['age_min', 'geo_locations', 'excluded_geo_locations', 'exclusions'].includes(k)))
-    invalid('audience_controls takes age_min, geo_locations, excluded_geo_locations and exclusions only.');
-  if (a.age_min !== undefined && (!Number.isInteger(a.age_min) || a.age_min < 18 || a.age_min > 25))
-    invalid('age_min raises the minimum age from 18 up to 25.');
-  if (a.geo_locations !== undefined) {
-    const g = a.geo_locations;
-    if (!obj(g) || !Object.keys(g).length || Object.keys(g).some(k => !['countries', 'regions'].includes(k)))
-      invalid('geo_locations includes countries and regions only.');
-    if (
-      g.countries !== undefined &&
-      (!Array.isArray(g.countries) ||
-        !g.countries.length ||
-        g.countries.some((c: unknown) => typeof c !== 'string' || !/^[A-Z]{2}$/.test(c)) ||
-        new Set(g.countries).size !== g.countries.length)
-    )
-      invalid('geo_locations.countries must list distinct two-letter country codes.');
-    if (g.regions !== undefined) targets(g.regions, 'geo_locations.regions', 'key', numeric, ['name']);
-  }
-  if (a.excluded_geo_locations !== undefined) {
-    const g = a.excluded_geo_locations;
-    if (
-      !obj(g) ||
-      !Object.keys(g).length ||
-      Object.keys(g).some(k => !['regions', 'cities', 'zips', 'geo_markets'].includes(k))
-    )
-      invalid('excluded_geo_locations excludes regions, cities, zips and geo_markets only.');
-    if (g.regions !== undefined) targets(g.regions, 'excluded_geo_locations.regions', 'key', numeric, ['name']);
-    if (g.cities !== undefined) targets(g.cities, 'excluded_geo_locations.cities', 'key', numeric, ['name']);
-    if (g.zips !== undefined)
-      targets(g.zips, 'excluded_geo_locations.zips', 'key', /^[A-Z]{2}:[A-Za-z0-9 -]{2,12}$/, ['name']);
-    if (g.geo_markets !== undefined)
-      targets(g.geo_markets, 'excluded_geo_locations.geo_markets', 'key', /^DMA:\d{3}$/, ['name']);
-  }
-  if (a.exclusions !== undefined) {
-    const x = a.exclusions;
-    if (
-      !obj(x) ||
-      !Object.keys(x).length ||
-      Object.keys(x).some(k => !['interests', 'work_employers', 'work_positions'].includes(k))
-    )
-      invalid('exclusions excludes interests, work_employers and work_positions only.');
-    for (const [k, v] of Object.entries(x)) targets(v, 'exclusions.' + k, 'id', numeric, ['name']);
+  // The audience rules read audience_controls, so they wait for it to be an object.
+  if (
+    set.rule('audience_controls', () => {
+      if (!obj(a)) invalid('audience_controls is required.');
+    })
+  ) {
+    set.rule('audience_controls', () => {
+      if (Object.keys(a).some(k => !['age_min', 'geo_locations', 'excluded_geo_locations', 'exclusions'].includes(k)))
+        invalid('audience_controls takes age_min, geo_locations, excluded_geo_locations and exclusions only.');
+    });
+    if (a.age_min !== undefined)
+      set.rule('audience_controls.age_min', () => {
+        if (!Number.isInteger(a.age_min) || a.age_min < 18 || a.age_min > 25)
+          invalid('age_min raises the minimum age from 18 up to 25.');
+      });
+    if (a.geo_locations !== undefined) {
+      const g = a.geo_locations;
+      // countries and regions are read only from a geo_locations object.
+      if (
+        set.rule('audience_controls.geo_locations', () => {
+          if (!obj(g) || !Object.keys(g).length || Object.keys(g).some(k => !['countries', 'regions'].includes(k)))
+            invalid('geo_locations includes countries and regions only.');
+        })
+      ) {
+        if (g.countries !== undefined)
+          set.rule('audience_controls.geo_locations.countries', () => {
+            if (
+              !Array.isArray(g.countries) ||
+              !g.countries.length ||
+              g.countries.some((c: unknown) => typeof c !== 'string' || !/^[A-Z]{2}$/.test(c)) ||
+              new Set(g.countries).size !== g.countries.length
+            )
+              invalid('geo_locations.countries must list distinct two-letter country codes.');
+          });
+        if (g.regions !== undefined)
+          set.rule('audience_controls.geo_locations.regions', () =>
+            targets(g.regions, 'geo_locations.regions', 'key', numeric, ['name']),
+          );
+      }
+    }
+    if (a.excluded_geo_locations !== undefined) {
+      const g = a.excluded_geo_locations;
+      if (
+        set.rule('audience_controls.excluded_geo_locations', () => {
+          if (
+            !obj(g) ||
+            !Object.keys(g).length ||
+            Object.keys(g).some(k => !['regions', 'cities', 'zips', 'geo_markets'].includes(k))
+          )
+            invalid('excluded_geo_locations excludes regions, cities, zips and geo_markets only.');
+        })
+      ) {
+        const at = 'audience_controls.excluded_geo_locations.';
+        if (g.regions !== undefined)
+          set.rule(at + 'regions', () =>
+            targets(g.regions, 'excluded_geo_locations.regions', 'key', numeric, ['name']),
+          );
+        if (g.cities !== undefined)
+          set.rule(at + 'cities', () => targets(g.cities, 'excluded_geo_locations.cities', 'key', numeric, ['name']));
+        if (g.zips !== undefined)
+          set.rule(at + 'zips', () =>
+            targets(g.zips, 'excluded_geo_locations.zips', 'key', /^[A-Z]{2}:[A-Za-z0-9 -]{2,12}$/, ['name']),
+          );
+        if (g.geo_markets !== undefined)
+          set.rule(at + 'geo_markets', () =>
+            targets(g.geo_markets, 'excluded_geo_locations.geo_markets', 'key', /^DMA:\d{3}$/, ['name']),
+          );
+      }
+    }
+    if (a.exclusions !== undefined) {
+      const x = a.exclusions;
+      if (
+        set.rule('audience_controls.exclusions', () => {
+          if (
+            !obj(x) ||
+            !Object.keys(x).length ||
+            Object.keys(x).some(k => !['interests', 'work_employers', 'work_positions'].includes(k))
+          )
+            invalid('exclusions excludes interests, work_employers and work_positions only.');
+        })
+      )
+        for (const [k, v] of Object.entries(x))
+          set.rule('audience_controls.exclusions.' + k, () => targets(v, 'exclusions.' + k, 'id', numeric, ['name']));
+    }
   }
   if (b.placement_controls !== undefined) {
     const pc = b.placement_controls;
-    if (
-      !obj(pc) ||
-      Object.keys(pc).some(k => k !== 'placement_exclusions') ||
-      !Array.isArray(pc.placement_exclusions) ||
-      pc.placement_exclusions.some((v: unknown) => typeof v !== 'string' || !placements.includes(v)) ||
-      new Set(pc.placement_exclusions).size !== pc.placement_exclusions.length
-    )
-      invalid('placement_controls.placement_exclusions may list only ' + placements.join(', ') + '.');
+    set.rule('placement_controls', () => {
+      if (
+        !obj(pc) ||
+        Object.keys(pc).some(k => k !== 'placement_exclusions') ||
+        !Array.isArray(pc.placement_exclusions) ||
+        pc.placement_exclusions.some((v: unknown) => typeof v !== 'string' || !placements.includes(v)) ||
+        new Set(pc.placement_exclusions).size !== pc.placement_exclusions.length
+      )
+        invalid('placement_controls.placement_exclusions may list only ' + placements.join(', ') + '.');
+    });
   }
 }
 export function assertMetaBrandSafety(p: CompiledRequest): void {
   const kind = metaBrandSafetyKind(p);
   if (!kind) return;
+  // The account scope stays first and alone (r25-violations-waves-3b).
   if (p.path.split('/')[2] !== 'act_' + p.accountId)
     fail('ACCOUNT_SCOPE_MISMATCH', 'The request must use the selected ad account.');
-  if (Object.keys(p.query).length || Object.keys(p.headers).length)
-    invalid('Brand safety reviews take no query or header overrides.');
+  const set = violationSet('INVALID_META_BRAND_SAFETY', [], true);
+  set.rule('query', () => {
+    if (Object.keys(p.query).length || Object.keys(p.headers).length)
+      invalid('Brand safety reviews take no query or header overrides.');
+  });
   const b = obj(p.body) ? p.body : undefined;
-  if (!b) invalid('Provide the native request object.');
-  if (kind === 'controls') {
-    controls(b!);
-    return;
+  if (!b) {
+    set.rule('body', () => invalid('Provide the native request object.'));
+    return set.done();
   }
-  if (
-    Object.keys(b!).some(k => k !== 'name') ||
-    typeof b!.name !== 'string' ||
-    !b!.name.trim() ||
-    b!.name !== b!.name.trim() ||
-    [...b!.name].length > 255
-  )
-    invalid('A publisher block list takes only a name of 1–255 characters.');
+  if (kind === 'controls') controls(b, set);
+  else
+    set.rule('name', () => {
+      if (
+        Object.keys(b).some(k => k !== 'name') ||
+        typeof b.name !== 'string' ||
+        !b.name.trim() ||
+        b.name !== b.name.trim() ||
+        [...b.name].length > 255
+      )
+        invalid('A publisher block list takes only a name of 1–255 characters.');
+    });
+  set.done();
 }
 export function metaBrandSafetyReads(p: CompiledRequest): CompiledRequest[] {
   const kind = metaBrandSafetyKind(p)!;

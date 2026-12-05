@@ -3,6 +3,7 @@ import type {CompiledRequest, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
 import type {ReviewedFamily} from './reviewed-family.js';
 import {defineFamily, fail, stateReadOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Scheduled Tweets of an X Ads account, Ads API v12 (Creatives reference and guide, "Scheduled Tweets"; docs.x.com copy
@@ -66,57 +67,114 @@ export function assertXScheduled(p: CompiledRequest): void {
   const kind = xScheduledKind(p);
   if (!kind) return;
   if (account(p) !== p.accountId) fail('ACCOUNT_SCOPE_MISMATCH', 'The request must use the selected account.', {}, 403);
-  if (Object.keys(p.query).length || Object.keys(p.headers ?? {}).length)
-    invalid('Scheduled Tweet writes take their parameters in the body, without query or header overrides.');
-  if (kind !== 'create' && !snowflake.test(tweetOf(p))) invalid('The path names a scheduled Tweet ID.');
+  // r25-violations-waves-3b: every broken independent rule at once, in the old order; the scope check above stays first and alone.
+  const set = violationSet('INVALID_X_SCHEDULED_TWEET', [], true);
+  set.rule('query', () => {
+    if (Object.keys(p.query).length || Object.keys(p.headers ?? {}).length)
+      invalid('Scheduled Tweet writes take their parameters in the body, without query or header overrides.');
+  });
+  if (kind !== 'create')
+    set.rule('path', () => {
+      if (!snowflake.test(tweetOf(p))) invalid('The path names a scheduled Tweet ID.');
+    });
   if (kind === 'delete') {
-    if (p.body !== undefined && !(object(p.body) && !Object.keys(p.body).length)) invalid('A deletion takes no body.');
-    return;
+    set.rule('body', () => {
+      if (p.body !== undefined && !(object(p.body) && !Object.keys(p.body).length))
+        invalid('A deletion takes no body.');
+    });
+    return set.done();
   }
   const b = p.body;
-  if (!object(b)) invalid('Provide the native scheduled Tweet parameters.');
+  // The body shape is a guard: nothing below reads a body that was refused.
+  if (
+    !set.rule('body', () => {
+      if (!object(b)) invalid('Provide the native scheduled Tweet parameters.');
+    })
+  )
+    return set.done();
+  const v = b as JsonObject;
   const allowed =
     kind === 'create'
       ? ['as_user_id', 'scheduled_at', 'text', 'card_uri', 'media_keys', 'nullcast']
       : ['text', 'card_uri', 'media_keys', 'nullcast'];
-  const extra = Object.keys(b).filter(k => !allowed.includes(k));
-  if (extra.length)
-    invalid(
-      (kind === 'update' && extra.includes('scheduled_at')
-        ? 'The publication time does not change here; delete the scheduled Tweet and schedule a new one. '
-        : '') +
-        'Unqualified fields: ' +
-        extra.join(', ') +
-        '.',
-    );
-  if (kind === 'update' && !Object.keys(b).length) invalid('Send text, card_uri, media_keys or nullcast.');
+  set.rule('body', () => {
+    const extra = Object.keys(v).filter(k => !allowed.includes(k));
+    if (extra.length)
+      invalid(
+        (kind === 'update' && extra.includes('scheduled_at')
+          ? 'The publication time does not change here; delete the scheduled Tweet and schedule a new one. '
+          : '') +
+          'Unqualified fields: ' +
+          extra.join(', ') +
+          '.',
+      );
+  });
+  if (kind === 'update')
+    set.rule('body', () => {
+      if (!Object.keys(v).length) invalid('Send text, card_uri, media_keys or nullcast.');
+    });
   if (kind === 'create') {
-    if (typeof b.as_user_id !== 'string' || !snowflake.test(b.as_user_id))
-      invalid('as_user_id is the user ID of a promotable user of the account.');
-    const at =
-      typeof b.scheduled_at === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?(\.\d{1,3})?Z$/.test(b.scheduled_at)
-        ? Date.parse(b.scheduled_at)
-        : NaN;
-    if (!Number.isFinite(at)) invalid('scheduled_at is an ISO 8601 UTC time such as 2030-01-01T09:00:00Z.');
-    if (at < Date.now() + margin)
-      invalid('scheduled_at must be at least 10 minutes ahead (X requires 5 at execution).');
+    set.rule('as_user_id', () => {
+      if (typeof v.as_user_id !== 'string' || !snowflake.test(v.as_user_id))
+        invalid('as_user_id is the user ID of a promotable user of the account.');
+    });
+    let at = NaN;
+    const timed = set.rule('scheduled_at', () => {
+      at =
+        typeof v.scheduled_at === 'string' &&
+        /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?(\.\d{1,3})?Z$/.test(v.scheduled_at)
+          ? Date.parse(v.scheduled_at)
+          : NaN;
+      if (!Number.isFinite(at)) invalid('scheduled_at is an ISO 8601 UTC time such as 2030-01-01T09:00:00Z.');
+    });
+    // The lead time reads the time, so it waits for it.
+    if (timed)
+      set.rule('scheduled_at', () => {
+        if (at < Date.now() + margin)
+          invalid('scheduled_at must be at least 10 minutes ahead (X requires 5 at execution).');
+      });
   }
-  if (b.nullcast !== undefined && b.nullcast !== true)
-    invalid('This contract schedules promoted-only Tweets: nullcast is true (the default).');
-  if (b.text !== undefined) tweetText(b.text);
-  if (b.card_uri !== undefined && (typeof b.card_uri !== 'string' || (b.card_uri !== '' && !cardUri.test(b.card_uri))))
-    invalid('card_uri is a card URI such as card://1234567890, or an empty string to remove the card.');
-  if (b.media_keys !== undefined) {
-    if (typeof b.media_keys !== 'string')
+  set.rule('nullcast', () => {
+    if (v.nullcast !== undefined && v.nullcast !== true)
+      invalid('This contract schedules promoted-only Tweets: nullcast is true (the default).');
+  });
+  const texted = set.rule('text', () => {
+    if (v.text !== undefined) tweetText(v.text);
+  });
+  const carded = set.rule('card_uri', () => {
+    if (
+      v.card_uri !== undefined &&
+      (typeof v.card_uri !== 'string' || (v.card_uri !== '' && !cardUri.test(v.card_uri)))
+    )
+      invalid('card_uri is a card URI such as card://1234567890, or an empty string to remove the card.');
+  });
+  // The key list is read only once the value is the string the contract takes.
+  const mediaIsText = set.rule('media_keys', () => {
+    if (v.media_keys !== undefined && typeof v.media_keys !== 'string')
       invalid('media_keys is the comma-separated string of media keys, or an empty string to remove the media.');
-    const ids = keysOf(b.media_keys);
-    if (ids.length > 4 || ids.some(x => !mediaKey.test(x)) || new Set(ids).size !== ids.length)
-      invalid('media_keys names at most four distinct media keys without spaces.');
-  }
-  if (typeof b.card_uri === 'string' && b.card_uri && keysOf(b.media_keys).length)
-    invalid('A scheduled Tweet has a card or media, not both.');
-  if (kind === 'create' && !(typeof b.text === 'string' && b.text.trim()) && !keysOf(b.media_keys).length)
-    invalid('A scheduled Tweet needs text or media.');
+  });
+  const mediaed =
+    mediaIsText &&
+    set.rule('media_keys', () => {
+      const ids = keysOf(v.media_keys);
+      if (
+        v.media_keys !== undefined &&
+        (ids.length > 4 || ids.some(x => !mediaKey.test(x)) || new Set(ids).size !== ids.length)
+      )
+        invalid('media_keys names at most four distinct media keys without spaces.');
+    });
+  // The two rules below read the card and the media, so each waits for the values it reads.
+  if (carded && mediaed)
+    set.rule('card_uri', () => {
+      if (typeof v.card_uri === 'string' && v.card_uri && keysOf(v.media_keys).length)
+        invalid('A scheduled Tweet has a card or media, not both.');
+    });
+  if (kind === 'create' && texted && mediaed)
+    set.rule('text', () => {
+      if (!(typeof v.text === 'string' && v.text.trim()) && !keysOf(v.media_keys).length)
+        invalid('A scheduled Tweet needs text or media.');
+    });
+  set.done();
 }
 function read(p: CompiledRequest, path: string, query: JsonObject = {}): Read {
   return stateReadOf<Read>(p, 'AMCP_X_SCHEDULED_TWEET_READ', '/12/accounts/' + account(p) + path, query, {
