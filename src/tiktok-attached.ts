@@ -714,7 +714,11 @@ async function fillCatalog(
       'INVALID_TIKTOK_SMART_PLUS_ADGROUP',
       catalogLead(b, campaign) +
         (why ??
-          attachedMissing(lookup.state, 'catalog', catalogLacks(campaign, kinds, typed, {listed: 0, other: [], unknown: []}))),
+          attachedMissing(
+            lookup.state,
+            'catalog',
+            catalogLacks(campaign, kinds, typed, {listed: 0, other: [], unknown: []}),
+          )),
       {field: 'catalog_id', account_id: advertiser},
     );
   if (lookup.candidates.length > catalogCandidateLimit)
@@ -790,7 +794,10 @@ async function fillCatalog(
  * met again by every Sync, so it never suggests one: the catalog IDs are typed, or an administrator binds the catalog. Any other failure may be transient, and a
  * Sync is suggested. A Business Center is named only when the caller typed it. Undefined for a list that was read, and for one that says nothing of why.
  */
-const incompleteWhy = (lookup: {state: string; reasons?: readonly string[]}, typed: string | undefined): string | undefined => {
+const incompleteWhy = (
+  lookup: {state: string; reasons?: readonly string[]},
+  typed: string | undefined,
+): string | undefined => {
   if (lookup.state !== 'incomplete' || !lookup.reasons?.length) return undefined;
   const bc = typed !== undefined ? ' (Business Center ' + typed + ')' : '';
   return lookup.reasons.includes('ASSET_SYNC_LIMIT')
