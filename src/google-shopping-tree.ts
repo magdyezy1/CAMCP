@@ -326,9 +326,10 @@ export function shoppingCreate(
   });
   const own = create.resourceName === undefined ? undefined : parseNode(c, create.resourceName, temporary);
   // The name is compared with the ad group, so it is judged when the ad group held.
-  const named =
-    !grouped ||
-    rule(at + '.create.resourceName', () => {
+  // Without a held ad group the name is not compared; the unnamed-subdivision rule then reads only whether a name was sent.
+  const named = !grouped
+    ? create.resourceName === undefined
+    : rule(at + '.create.resourceName', () => {
       if (create.resourceName !== undefined && (!own || !own.id.startsWith('-') || own.adGroup !== adGroup))
         invalid(
           at +

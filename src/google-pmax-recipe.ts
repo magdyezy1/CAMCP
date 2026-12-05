@@ -410,15 +410,15 @@ export function buildGooglePmaxRecipe(b: JsonObject): JsonObject {
       // The count of every field type the build links; a portrait list left out links none and is not shown (the website's preview prints
       // every count and checks that they add up to the links).
       asset_counts: {
-        HEADLINE: headlines.length,
-        LONG_HEADLINE: longHeadlines.length,
-        DESCRIPTION: descriptions.length,
+        HEADLINE: headlines!.length,
+        LONG_HEADLINE: longHeadlines!.length,
+        DESCRIPTION: descriptions!.length,
         BUSINESS_NAME: 1,
-        MARKETING_IMAGE: images.length,
-        SQUARE_MARKETING_IMAGE: squares.length,
-        ...(portraits.length ? {PORTRAIT_MARKETING_IMAGE: portraits.length} : {}),
-        ...(tallPortraits.length ? {TALL_PORTRAIT_MARKETING_IMAGE: tallPortraits.length} : {}),
-        LOGO: logos.length,
+        MARKETING_IMAGE: images!.length,
+        SQUARE_MARKETING_IMAGE: squares!.length,
+        ...(portraits!.length ? {PORTRAIT_MARKETING_IMAGE: portraits!.length} : {}),
+        ...(tallPortraits!.length ? {TALL_PORTRAIT_MARKETING_IMAGE: tallPortraits!.length} : {}),
+        LOGO: logos!.length,
       },
       bidding_effect:
         'Maximize Conversions uses the daily budget to seek conversions across Google’s channels. It does not guarantee a cost per conversion or result. Activation is separate.',

@@ -421,9 +421,11 @@ export function assertGoogleExperiments(p: CompiledRequest): void {
       named(experimentPattern(p), target(p), 'The experiment', 'customers/{customer}/experiments/{experiment}'),
     );
     const verb = legacy[p.action];
-    set.rule('action', () => {
+    // The body is judged by the verb of the path, so it waits for an action that fits that verb.
+    const fits = set.rule('action', () => {
       if (verb && verb[0] !== kind) invalid(p.action + ' does not ' + kind + ' experiments.');
     });
+    if (!fits) return set.done();
     const shaped = set.rule('body', () => {
       if (b !== undefined && b !== null && !object(b)) invalid('Send an object body.');
     });

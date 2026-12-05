@@ -520,7 +520,11 @@ function validateRecord(kind: string, c: Contract, r: JsonObject, creating: bool
   // r25-violations-waves-3a: every broken rule of the record at once, in the old order. The family checks above (keyword plans, custom
   // segments, user lists, asset sets) answer a list of their own, which is recorded rule by rule; a value that is not an object stops the
   // rules that read its keys; the conversion-variable name rule reads a name that held.
-  const set = violationSet('INVALID_CONFIGURATION_MUTATION', ['INVALID_CUSTOM_SEGMENT', 'INVALID_GOOGLE_USER_LIST']);
+  const set = violationSet('INVALID_CONFIGURATION_MUTATION', [
+    'INVALID_CUSTOM_SEGMENT',
+    'INVALID_GOOGLE_USER_LIST',
+    'ASSET_SET_VARIANT_UNQUALIFIED',
+  ]);
   set.rule('record', () => assertKeywordPlanRecord(kind, r, creating));
   set.rule('record', () => assertGoogleSegmentRecord(kind, r, creating));
   set.rule('record', () => assertGoogleUserListRecord(kind, r, creating));

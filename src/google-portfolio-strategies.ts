@@ -84,6 +84,8 @@ function values(scheme: string, input: JsonObject, complete: boolean, set?: Retu
   rule(scheme, () => only(input, schemes[scheme]!));
   const out: JsonObject = {};
   for (const [field, value] of Object.entries(input)) {
+    // A key the scheme does not accept was refused above and is not judged again.
+    if (set && !schemes[scheme]!.includes(field)) continue;
     rule(scheme + '.' + field, () => {
       if (field === 'location') {
         if (!['ANYWHERE_ON_PAGE', 'TOP_OF_PAGE', 'ABSOLUTE_TOP_OF_PAGE'].includes(value))

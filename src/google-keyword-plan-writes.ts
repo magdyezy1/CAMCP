@@ -78,10 +78,11 @@ export function assertKeywordPlanRecord(kind: string, r: JsonObject, creating: b
     const f = r.forecastPeriod;
     if (set.rule('forecastPeriod', () => !object(f) && invalid('forecastPeriod must be a native object or explicit null to clear it.'))) {
       const fp = f as JsonObject;
-      set.rule('forecastPeriod', () => keys(fp, ['dateInterval', 'dateRange']));
-      set.rule('forecastPeriod', () => {
-        if (Object.keys(fp).length !== 1) invalid('Select one forecast dateInterval or dateRange.');
-      });
+      // The one-key rule counts the keys, so it waits for the keys the contract allows.
+      if (set.rule('forecastPeriod', () => keys(fp, ['dateInterval', 'dateRange'])))
+        set.rule('forecastPeriod', () => {
+          if (Object.keys(fp).length !== 1) invalid('Select one forecast dateInterval or dateRange.');
+        });
       set.rule('forecastPeriod.dateInterval', () => {
         if (fp.dateInterval !== undefined && !['NEXT_WEEK', 'NEXT_MONTH', 'NEXT_QUARTER'].includes(fp.dateInterval))
           invalid('Use a documented relative forecast interval.');

@@ -373,15 +373,18 @@ export function assertTree(a: TreeAdapter, tree: Map<string, TreeNode>): void {
     // The rules on the dimensions read every child's, and the "Other" counts need the children to be at least two.
     const held = dims.filter((d): d is ReturnType<typeof dimension> => !!d);
     if (held.length !== dims.length) continue;
-    run(wholeTree, () => {
-      if (new Set(held.map(d => d.key)).size !== 1)
-        invalid(
-          a.code,
-          'All children of ' + n.name + ' must use the same dimension (and level or index).',
-          treeDetails('mixed_dimensions', n, '', {dimensions: [...new Set(held.map(d => d.key))]}),
-        );
-    });
-    if (enough) {
+    // The mixed-dimension rule needs children; the "Other" and repeat rules need children of one dimension.
+    const uniform =
+      enough &&
+      run(wholeTree, () => {
+        if (new Set(held.map(d => d.key)).size !== 1)
+          invalid(
+            a.code,
+            'All children of ' + n.name + ' must use the same dimension (and level or index).',
+            treeDetails('mixed_dimensions', n, '', {dimensions: [...new Set(held.map(d => d.key))]}),
+          );
+      });
+    if (uniform) {
       const others = held.filter(d => d.other).length;
       run(wholeTree, () => {
         if (others !== 1)

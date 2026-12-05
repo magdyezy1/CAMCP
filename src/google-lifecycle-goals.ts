@@ -118,17 +118,18 @@ function checkBlock(kind: Kind, block: string, value: unknown, where: string, ru
       if (!allowed.includes(k))
         invalid(where + '.' + k + ' is not a field of ' + block + '.', where + '.' + k, {allowed});
     });
-  checkValues(
-    v.value_settings ?? v.value_settings_override,
-    where + (kind === 'goals' ? '.value_settings' : '.value_settings_override'),
-    rule,
-  );
-  rule(where + '.target_option', () => {
-    if (v.target_option !== undefined && !['TARGET_ALL', 'TARGET_SPECIFIC'].includes(v.target_option))
-      invalid(where + '.target_option must be TARGET_ALL or TARGET_SPECIFIC.', where + '.target_option');
-  });
+  // A key the block does not allow was refused above and is not judged again.
+  const valuesKey = kind === 'goals' ? 'value_settings' : 'value_settings_override';
+  if (allowed.includes(v.value_settings !== undefined ? 'value_settings' : 'value_settings_override'))
+    checkValues(v.value_settings ?? v.value_settings_override, where + '.' + valuesKey, rule);
+  if (allowed.includes('target_option'))
+    rule(where + '.target_option', () => {
+      if (v.target_option !== undefined && !['TARGET_ALL', 'TARGET_SPECIFIC'].includes(v.target_option))
+        invalid(where + '.target_option must be TARGET_ALL or TARGET_SPECIFIC.', where + '.target_option');
+    });
   for (const flag of ['enable_bid_adjustments_for_loyalty_members', 'show_targeted_loyalty_member_benefits_in_pla'])
-    rule(where + '.' + flag, () => {
+    if (allowed.includes(flag))
+      rule(where + '.' + flag, () => {
       if (v[flag] !== undefined && typeof v[flag] !== 'boolean')
         invalid(where + '.' + flag + ' must be true or false.', where + '.' + flag);
     });

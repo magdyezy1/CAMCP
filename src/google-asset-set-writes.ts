@@ -118,11 +118,12 @@ export function assertAssetSetRecord(r: JsonObject, creating: boolean) {
     )
       invalid('Location groups require an existing positive parent asset-set ID; other feed types cannot set it.');
   });
-  set.rule('merchantCenterFeed', () => {
+  const feedPresent = set.rule('merchantCenterFeed', () => {
     if (creating && (r.type === 'MERCHANT_CENTER_FEED' ? !r.merchantCenterFeed : r.merchantCenterFeed !== undefined))
       invalid('merchantCenterFeed must be supplied only for a MERCHANT_CENTER_FEED set.');
   });
-  if (r.merchantCenterFeed !== undefined) {
+  // The contents are judged only for a feed this set may carry: a value that must be dropped is not fixed field by field.
+  if (feedPresent && r.merchantCenterFeed !== undefined) {
     const feed = r.merchantCenterFeed;
     if (set.rule('merchantCenterFeed', () => !object(feed) && invalid('merchantCenterFeed must be a native object.'))) {
       const m = feed as JsonObject;
@@ -143,7 +144,7 @@ export function assertAssetSetRecord(r: JsonObject, creating: boolean) {
       });
     }
   }
-  set.rule('businessProfileLocationGroup', () => {
+  const groupPresent = set.rule('businessProfileLocationGroup', () => {
     if (
       creating &&
       (r.type === 'BUSINESS_PROFILE_DYNAMIC_LOCATION_GROUP'
@@ -152,7 +153,7 @@ export function assertAssetSetRecord(r: JsonObject, creating: boolean) {
     )
       invalid('Business Profile location-group filters must match the asset-set type.');
   });
-  if (r.businessProfileLocationGroup !== undefined) {
+  if (groupPresent && r.businessProfileLocationGroup !== undefined) {
     const group = r.businessProfileLocationGroup;
     if (
       set.rule(

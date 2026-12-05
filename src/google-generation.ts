@@ -159,7 +159,8 @@ export function validateGoogleGeneration(p: CompiledRequest): void {
       invalid('request', 'These fixed RPCs accept a JSON body without caller header or query overrides.');
   });
   try {
-    step('request', () => validateGoogleRequest(p));
+    // Google's Discovery refusal stops the checks, as before: the rules below never see a body that failed the schema.
+    if (!step('request', () => validateGoogleRequest(p))) return set.done();
   } catch (e) {
     // A code the set does not collect stands, after the rule recorded before it (the old first refusal).
     set.done();
@@ -259,11 +260,14 @@ export function validateGoogleGeneration(p: CompiledRequest): void {
   );
   // The rules that read the recommendation types wait for the list to hold.
   const types = typed ? (b.recommendationTypes as string[]) : [];
-  let strategy = false;
-  if (types.some(t => t === 'CAMPAIGN_BUDGET' || biddingTypes.includes(t)))
+  let strategy = false,
+    strategyRefused = false;
+  if (types.some(t => t === 'CAMPAIGN_BUDGET' || biddingTypes.includes(t))) {
     strategy = step('biddingInfo.biddingStrategyType', () =>
       knownEnum(b.biddingInfo?.biddingStrategyType, 'biddingInfo.biddingStrategyType'),
     );
+    strategyRefused = !strategy;
+  }
   if (types.some(t => biddingTypes.includes(t)))
     step('conversionTrackingStatus', () => knownEnum(b.conversionTrackingStatus, 'conversionTrackingStatus'));
   if (types.includes('SITELINK_ASSET'))
@@ -367,7 +371,8 @@ export function validateGoogleGeneration(p: CompiledRequest): void {
   }
   if (b.budgetInfo !== undefined)
     step('budgetInfo.currentBudget', () => positiveMicros(b.budgetInfo?.currentBudget, 'budgetInfo.currentBudget', true));
-  if (b.biddingInfo?.targetCpaMicros !== undefined) {
+  // The CPA and ROAS rules read the strategy, so they wait for a strategy that was not refused.
+  if (!strategyRefused && b.biddingInfo?.targetCpaMicros !== undefined) {
     if (
       step('biddingInfo.targetCpaMicros', () => {
         if (!['TARGET_CPA', 'MAXIMIZE_CONVERSIONS'].includes(b.biddingInfo.biddingStrategyType))
@@ -378,6 +383,7 @@ export function validateGoogleGeneration(p: CompiledRequest): void {
   }
   step('biddingInfo.targetRoas', () => {
     if (
+      !strategyRefused &&
       b.biddingInfo?.targetRoas !== undefined &&
       (!['TARGET_ROAS', 'MAXIMIZE_CONVERSION_VALUE'].includes(b.biddingInfo.biddingStrategyType) ||
         !(b.biddingInfo.targetRoas > 0))

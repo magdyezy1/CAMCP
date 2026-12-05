@@ -281,6 +281,7 @@ function check(type: string, v: unknown, at: string, message = '', set: VSet = t
   }
   const fields = schema.get(type);
   if (!fields || !obj(v)) invalid(at + ' is a ' + type + ' object.');
+  const keysBefore = set.found.length;
   for (const [k, x] of Object.entries(v as JsonObject)) {
     set.rule(at + '.' + k, () => {
       const f = fields!.get(k);
@@ -298,6 +299,8 @@ function check(type: string, v: unknown, at: string, message = '', set: VSet = t
         invalid(at + ' sets both ' + k.slice(0, -9) + ' and ' + k + '; they are one union.');
     });
   }
+  // The object rule reads codes, label and languageCode, so it waits for every key of this object to hold.
+  if (set.found.length !== keysBefore) return;
   set.rule(at, () => {
     if (
       type === 'GuestUnitType' &&
@@ -371,19 +374,31 @@ export function assertBusinessLodging(p: CompiledRequest): void {
       if (p.query.updateMask === '*')
         invalid('updateMask "*" would also unset every field left empty; list the fields to change.');
     });
-    const sized = set.rule('updateMask', () => {
-      if (!mask.length || mask.length > maxPaths || new Set(mask).size !== mask.length)
-        invalid('updateMask lists 1–' + maxPaths + ' distinct field paths.');
+    // The "*" mask is refused whole: the size and the paths are not judged after it.
+    const star = set.rule('updateMask', () => {
+      if (p.query.updateMask === '*')
+        invalid('updateMask "*" would also unset every field left empty; list the fields to change.');
     });
+    const sized =
+      star &&
+      set.rule('updateMask', () => {
+        if (!mask.length || mask.length > maxPaths || new Set(mask).size !== mask.length)
+          invalid('updateMask lists 1–' + maxPaths + ' distinct field paths.');
+      });
     if (!sized) resolved = false;
     else {
+      // A path refused for naming its parent is not resolved again.
+      const skipped = new Set<string>();
       for (const m of mask)
-        set.rule('updateMask', () => {
-          if (mask.some(o => o !== m && m.startsWith(o + '.')))
-            invalid('updateMask names ' + m + ' and its parent; name one of them.');
-        });
-      for (const m of mask) set.rule('updateMask', () => void fields.set(m, resolve(m)));
-      resolved = fields.size === mask.length;
+        if (
+          !set.rule('updateMask', () => {
+            if (mask.some(o => o !== m && m.startsWith(o + '.')))
+              invalid('updateMask names ' + m + ' and its parent; name one of them.');
+          })
+        )
+          skipped.add(m);
+      for (const m of mask) if (!skipped.has(m)) set.rule('updateMask', () => void fields.set(m, resolve(m)));
+      resolved = skipped.size === 0 && fields.size === mask.length;
     }
   }
   const shaped = set.rule('body', () => {

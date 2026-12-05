@@ -69,12 +69,12 @@ export function assertBusinessAttribute(p: CompiledRequest): void {
   set.rule('headers', () => {
     if (Object.keys(p.headers ?? {}).length) invalid('Attribute edits take no header overrides.');
   });
-  set.rule('query', () => {
+  const queried = set.rule('query', () => {
     if (Object.keys(p.query).some(k => k !== 'attributeMask') || typeof p.query.attributeMask !== 'string')
       invalid('An attribute edit takes only attributeMask in the query.');
   });
   const mask = maskOf(p);
-  set.rule('attributeMask', () => {
+  const masked = set.rule('attributeMask', () => {
     // A mask that is not a string was refused with the query: the same fact is not told twice.
     if (typeof p.query.attributeMask !== 'string') return;
     if (
@@ -112,9 +112,11 @@ export function assertBusinessAttribute(p: CompiledRequest): void {
       if (names.has(String(o.name))) invalid(at + ' repeats ' + String(o.name) + '.');
     });
     names.add(String(o.name));
-    set.rule(at, () => {
-      if (!mask.includes(String(o.name))) invalid(at + ' is not in attributeMask; Business Profile would ignore it.');
-    });
+    // The mask rule reads a mask that held.
+    if (queried && masked)
+      set.rule(at, () => {
+        if (!mask.includes(String(o.name))) invalid(at + ' is not in attributeMask; Business Profile would ignore it.');
+      });
     const fields = ['values', 'uriValues', 'repeatedEnumValue'].filter(k => o[k] !== undefined);
     set.rule(at, () => {
       if (

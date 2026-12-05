@@ -486,7 +486,7 @@ test('Google brand guidelines: the campaign, the brand assets and the colors are
     caught(() =>
       assertGoogleBrandGuidelines(
         gads('/campaigns:enablePMaxBrandGuidelines', {
-          operations: [{campaign: 'x', autoPopulateBrandAssets: true, brandAssets: {}, mainColor: '#fff'}],
+          operations: [{campaign: 'x', autoPopulateBrandAssets: true, brandAssets: {}, mainColor: '#ffffff'}],
         }),
       ),
     ),
@@ -542,9 +542,11 @@ test('Google configuration records: the fields of a label are judged at once', (
   const e = together(
     caught(() =>
       assertGoogleConfiguration(
-        gads('/labels:mutate', {
-          operations: [{create: {name: '', textLabel: {backgroundColor: 'red', description: 5}}}],
-        }),
+        gads(
+          '/labels:mutate',
+          {operations: [{create: {name: '', textLabel: {backgroundColor: 'red', description: 5}}}]},
+          {action: 'CREATE_LABEL'},
+        ),
       ),
     ),
     'INVALID_CONFIGURATION_MUTATION',
@@ -552,6 +554,17 @@ test('Google configuration records: the fields of a label are judged at once', (
     3,
   );
   first(e, 'name');
+  // S1-2: the asset-set variant refusal is a code of the contract; a bad name before it keeps the old first refusal.
+  const variant = caught(() =>
+    assertGoogleConfiguration(
+      gads(
+        '/assetSets:mutate',
+        {operations: [{create: {name: '', type: 'LOCATION_SYNC'}}]},
+        {action: 'CREATE_ASSET_SET'},
+      ),
+    ),
+  );
+  first(variant, 'name');
 });
 
 test('Google Performance Max recipe: every broken input of the brief is judged at once, with its own code', () => {
@@ -683,6 +696,182 @@ test('Google shareable previews: the route, each preview and its resource are ju
     3,
   );
   first(e, 'operation.shareablePreviews[0].assetGroup');
+});
+
+// The pre-review fixes: every dependent rule runs only after its input passed, so each of these is exactly one violation.
+test('S1-1 generation: a Discovery refusal stops the checks; the bidding rules wait for the strategy', () => {
+  const rec = (body, path = '/v23/customers/123/recommendations:generate') =>
+    gads('/recommendations:generate', body, {path, action: 'GENERATE_RECOMMENDATIONS'});
+  const v25 = caught(() =>
+    validateGoogleGeneration(
+      rec(
+        {advertisingChannelType: 'SEARCH', recommendationTypes: ['CAMPAIGN_BUDGET'], positiveLocationsIds: {length: 1}},
+        '/v25/customers/123/recommendations:generate',
+      ),
+    ),
+  );
+  assertRefused(v25, 'INVALID_VENDOR_BODY');
+  assert.equal(v25.details.violations, undefined, v25.message);
+  alone(
+    caught(() =>
+      validateGoogleGeneration(
+        rec({
+          advertisingChannelType: 'SEARCH',
+          recommendationTypes: ['SET_TARGET_CPA'],
+          conversionTrackingStatus: 'CONVERSION_TRACKING_MANAGED_BY_SELF',
+          biddingInfo: {biddingStrategyType: 'UNSPECIFIED', targetCpaMicros: '1000'},
+        }),
+      ),
+    ),
+    'INVALID_VENDOR_BODY',
+    'biddingInfo.biddingStrategyType',
+  );
+});
+
+test('S1-2 / S1-3 configuration and Search recipe keep the old first refusal', () => {
+  const lists = caught(() =>
+    buildGoogleSearchRecipe('google_search', {
+      account_id: '1',
+      name: 'n',
+      country_criterion_ids: ['abc'],
+      language_criterion_ids: ['1000'],
+      start_date: '2026-02-30',
+    }),
+  );
+  const f = fieldsOf(lists);
+  assert.ok(f.includes('country_criterion_ids') && f.includes('dates'), f.join(', '));
+  assert.ok(f.indexOf('country_criterion_ids') < f.indexOf('dates'), f.join(', '));
+  const bid = caught(() => buildGoogleSearchRecipe('google_search_target_cpa', {account_id: '1', name: 'n', target_cpa: true}));
+  assert.equal(fieldsOf(bid).filter(x => x === 'target_cpa').length, 1, fieldsOf(bid).join(', '));
+});
+
+test('S2 dependent rules: one violation where the input of the next rule was refused', () => {
+  alone(
+    caught(() =>
+      assertGoogleExperiments(
+        gads(
+          '/experiments/5:scheduleExperiment',
+          {campaignBudgetMappings: [{}]},
+          {action: 'GRADUATE_EXPERIMENT'},
+        ),
+      ),
+    ),
+    'INVALID_GOOGLE_EXPERIMENT',
+    'action',
+  );
+  const lodging = (body, updateMask) =>
+    biz(
+      'https://mybusinesslodging.googleapis.com',
+      'PATCH',
+      'gmb_lodging_ops/UPDATE_LODGING',
+      '/v1/locations/123/lodging',
+      'locations/123',
+      {metadata: {updateTime: '2026-01-01T00:00:00Z'}, ...body},
+      {updateMask},
+    );
+  alone(
+    caught(() =>
+      assertBusinessLodging(
+        lodging({services: {languagesSpoken: [{languageCode: 5}]}}, 'services.languagesSpoken'),
+      ),
+    ),
+    'INVALID_BUSINESS_LODGING_EDIT',
+    'services.languagesSpoken[0].languageCode',
+  );
+  alone(caught(() => assertBusinessLodging(lodging({}, '*'))), 'INVALID_BUSINESS_LODGING_EDIT', 'updateMask');
+  const parent = caught(() =>
+    assertBusinessLodging(
+      lodging({policies: {checkinTime: {hours: 99}}}, 'policies,policies.checkinTime'),
+    ),
+  );
+  together(parent, 'INVALID_BUSINESS_LODGING_EDIT', ['updateMask'], 2);
+  alone(
+    caught(() =>
+      assertBusinessAttribute(
+        biz(
+          'https://mybusinessbusinessinformation.googleapis.com',
+          'PATCH',
+          'gmb_location_ops/UPDATE_LOCATION_ATTRIBUTES',
+          '/v1/locations/123/attributes',
+          'locations/123',
+          {name: 'locations/123/attributes', attributes: [{name: 'attributes/a', values: [true]}]},
+          {},
+        ),
+      ),
+    ),
+    'INVALID_BUSINESS_LOCATION_ATTRIBUTE',
+    'query',
+  );
+  const node = (name, type, parent, caseValue) => ({name, type, parent, caseValue, negative: false});
+  const tree = new Map(
+    [
+      node('r', 'SUBDIVISION', undefined, undefined),
+      node('a', 'UNIT', 'r', {productBrand: {value: 'x'}}),
+      node('b', 'UNIT', 'r', {productBrand: {}}),
+      node('s', 'SUBDIVISION', 'r', {productBrand: {value: 'z'}}),
+    ].map(n => [n.name, n]),
+  );
+  const empty = caught(() => assertTree(shoppingTree, tree));
+  assertRefused(empty, 'INVALID_SHOPPING_LISTING_GROUP');
+  assert.equal(empty.details.rule, 'subdivision_children');
+  const set = violationSet('INVALID_SHOPPING_LISTING_GROUP');
+  shoppingCreate(
+    '123',
+    {adGroup: 'bad', resourceName: 'bad', listingGroup: {type: 'SUBDIVISION'}},
+    'operations[0]',
+    0,
+    false,
+    set,
+  );
+  assert.deepEqual(
+    set.found.map(v => v.field),
+    ['operations[0].create.adGroup'],
+  );
+  const goal = (settings, id = 'x') =>
+    caught(() =>
+      assertGoogleLifecycleGoals(
+        gads('/CampaignGoalConfigs:mutate', {
+          operations: [
+            {
+              create: {
+                campaign: 'customers/123/campaigns/1',
+                goal: 'customers/123/goals/2',
+                campaign_retention_settings: settings,
+              },
+            },
+          ],
+        }),
+      ),
+    );
+  alone(goal({value_settings: {foo: 1}}), 'INVALID_GOOGLE_LIFECYCLE_GOAL');
+  alone(
+    caught(() =>
+      assertGooglePortfolio(
+        gads('/biddingStrategies:mutate', {
+          operations: [{create: {name: 'n', targetCpa: {targetCpaMicros: '1000', foo: 'x'}}}],
+        }),
+      ),
+    ),
+    'INVALID_PORTFOLIO_STRATEGY',
+    'targetCpa',
+  );
+  alone(
+    caught(() =>
+      assertKeywordPlanRecord('keywordPlans', {forecastPeriod: {dateInterval: 'NEXT_WEEK', foo: 1}}, false),
+    ),
+    'INVALID_CONFIGURATION_MUTATION',
+    'forecastPeriod',
+  );
+  alone(
+    caught(() =>
+      assertAssetSetRecord(
+        {type: 'STATIC_LOCATION_GROUP', locationGroupParentAssetSetId: '1', merchantCenterFeed: {merchantId: 'x'}},
+        true,
+      ),
+    ),
+    'INVALID_CONFIGURATION_MUTATION',
+    'merchantCenterFeed',
+  );
 });
 
 test('Google image usage: the view, the asset and the limit are judged at once', async t => {

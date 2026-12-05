@@ -260,18 +260,31 @@ export function buildGoogleSearchRecipe(id: string, b: JsonObject): JsonObject {
   });
   // Budgets and CPC bids in the currency's own precision (WRT-07): Google refuses 500.5 JPY.
   const amountHeld = got('daily_budget', () => currencyMicros(b.daily_budget, b.currency, 'daily budget')),
-    bidHeld = got('bid', () =>
-      conversionSearch
-        ? conversionSearch.targetCpa
-          ? money(b.target_cpa, 1e6, 'target CPA')
-          : undefined
-        : currencyMicros(
-            clicks ? b.cpc_bid_ceiling : b.cpc_bid,
-            b.currency,
-            clicks ? 'campaign CPC ceiling' : 'CPC bid',
-          ),
-    ),
+    // The bid re-reads the target CPA or the ceiling, so it waits for their own type rules to hold.
+    bidHeld = set.found.some(v => v.field === 'target_cpa' || v.field === 'cpc_bid_ceiling')
+      ? undefined
+      : got(conversionSearch ? 'target_cpa' : clicks ? 'cpc_bid_ceiling' : 'cpc_bid', () =>
+          conversionSearch
+            ? conversionSearch.targetCpa
+              ? money(b.target_cpa, 1e6, 'target CPA')
+              : undefined
+            : currencyMicros(
+                clicks ? b.cpc_bid_ceiling : b.cpc_bid,
+                b.currency,
+                clicks ? 'campaign CPC ceiling' : 'CPC bid',
+              ),
+        ),
     response = '/data/results/0/resourceName';
+  // The location and language lists and their numeric rule come before the dates, as they always did.
+  const locationsHeld = got('country_criterion_ids', () =>
+      strings(b.country_criterion_ids, 'country_criterion_ids', 1, 20),
+    ),
+    languagesHeld = got('language_criterion_ids', () => strings(b.language_criterion_ids, 'language_criterion_ids', 1, 10));
+  if (locationsHeld && languagesHeld)
+    got('country_criterion_ids', () => {
+      if ([...locationsHeld, ...languagesHeld].some(id => !/^\d+$/.test(id)))
+        throw new MirrorError('RECIPE_INPUT_INVALID', 'Use native numeric Google geo/language criterion IDs.');
+    });
   got('dates', () => recipeDates(b, () => undefined));
   set.done();
   // Every rule held, so every value is there.
@@ -326,10 +339,8 @@ export function buildGoogleSearchRecipe(id: string, b: JsonObject): JsonObject {
     },
     ['budget'],
   );
-  const locations = strings(b.country_criterion_ids, 'country_criterion_ids', 1, 20),
-    languages = strings(b.language_criterion_ids, 'language_criterion_ids', 1, 10);
-  if ([...locations, ...languages].some(id => !/^\d+$/.test(id)))
-    throw new MirrorError('RECIPE_INPUT_INVALID', 'Use native numeric Google geo/language criterion IDs.');
+  const locations = locationsHeld!,
+    languages = languagesHeld!;
   add(
     'targeting',
     'google_ads_v23_campaign_criterion_mutate_campaign_criteria',
