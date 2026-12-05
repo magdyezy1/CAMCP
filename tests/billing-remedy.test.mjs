@@ -147,7 +147,7 @@ test('through the service: the same refusal in an answer the proof does not cove
   try {
     const review = (await f.prepare('campaign', payload => payload)).data;
     const first = await f.execute(review);
-    assert.equal(first.success, false);
+    assertRefused(first, 'UPSTREAM_ERROR');
     assert.equal(first.error.details.layer, 'billing');
     assert.notEqual(first.error.details.submission, 'rejected');
     assert.equal(f.claimState(review), 'uncertain');
