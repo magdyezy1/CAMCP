@@ -60,7 +60,7 @@ export function assertGoogleSubscriptions(p: CompiledRequest): void {
   // r25-violations-waves-3a: every broken rule at once, in the old order. The body shape and the operation list are guards (a list over
   // the limit is not walked); an operation whose shape was refused stops the rules that read it; the duplicate rule reads the type of an
   // operation whose type held.
-  const set = violationSet('INVALID_GOOGLE_RECOMMENDATION_SUBSCRIPTION');
+  const set = violationSet('INVALID_GOOGLE_RECOMMENDATION_SUBSCRIPTION', [], true);
   set.rule('request', () => {
     if (Object.keys(p.query).length || Object.keys(p.headers).length)
       invalid('Subscription reviews take no query or header overrides.');

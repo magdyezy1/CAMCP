@@ -110,7 +110,7 @@ export function assertAssetSetRecord(r: JsonObject, creating: boolean) {
   // r25-violations-waves-3a: every broken rule at once, in the old order. The qualified-variant refusal above is a different code and
   // stands first, as before. A value that is not an object stops the rules that read its keys; the required-merchantId rule waits for the
   // merchantId rule.
-  const set = violationSet('INVALID_CONFIGURATION_MUTATION');
+  const set = violationSet('INVALID_CONFIGURATION_MUTATION', [], true);
   set.rule('locationGroupParentAssetSetId', () => {
     if (
       creating &&

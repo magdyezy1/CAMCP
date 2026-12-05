@@ -55,7 +55,7 @@ export function assertGoogleUploads(p: CompiledRequest): void {
     fail('ACCOUNT_SCOPE_MISMATCH', 'The path must use the selected customer.', {}, 403);
   // r25-violations-waves-3a: every broken rule at once, in the old order; the request object is the guard, the videoPrivacy rule waits
   // for the upload object, and a removal list over its limit is not walked.
-  const set = violationSet('INVALID_GOOGLE_YOUTUBE_UPLOAD');
+  const set = violationSet('INVALID_GOOGLE_YOUTUBE_UPLOAD', [], true);
   set.rule('request', () => {
     if (Object.keys(p.query).length || Object.keys(p.headers).length)
       invalid('These reviews take no query or header overrides.');

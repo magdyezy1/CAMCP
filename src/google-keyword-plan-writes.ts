@@ -73,7 +73,7 @@ export function assertKeywordPlanRecord(kind: string, r: JsonObject, creating: b
   if (!keywordPlanResources[kind]) return;
   // r25-violations-waves-3a: every broken field at once, in the old order. A value that is not an object stops the rules that read its
   // keys; the duplicate rule reads only targets that held; the negative rules read a negative that held.
-  const set = violationSet('INVALID_CONFIGURATION_MUTATION');
+  const set = violationSet('INVALID_CONFIGURATION_MUTATION', [], true);
   if (r.forecastPeriod !== undefined && r.forecastPeriod !== null) {
     const f = r.forecastPeriod;
     if (set.rule('forecastPeriod', () => !object(f) && invalid('forecastPeriod must be a native object or explicit null to clear it.'))) {

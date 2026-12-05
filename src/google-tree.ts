@@ -331,7 +331,7 @@ export function assertTree(a: TreeAdapter, tree: Map<string, TreeNode>): void {
   // r25-violations-waves-3a: every broken rule of every node at once, in the old order (node by node). The adapter's own hooks may throw
   // a code the set does not collect: the rules recorded before it are refused first, as before. The path rules read the dimension of every
   // node, so they run only when the node rules held.
-  const set = violationSet(a.code);
+  const set = violationSet(a.code, [], true);
   const run = (field: string, check: () => void): boolean => {
     try {
       return set.rule(field, check);

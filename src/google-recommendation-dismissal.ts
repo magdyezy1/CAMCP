@@ -52,7 +52,7 @@ export function assertGoogleDismissal(p: CompiledRequest): void {
   const body = googleJson(p.body);
   // r25-violations-waves-3a: every broken rule at once, in the old order; the body and the operation list are guards, and the duplicate
   // rule reads the names of operations that held.
-  const set = violationSet('INVALID_RECOMMENDATION_DISMISSAL');
+  const set = violationSet('INVALID_RECOMMENDATION_DISMISSAL', [], true);
   if (!set.rule('body', () => !object(body) && fail('Provide native dismissal operations.'))) return set.done();
   set.rule('body', () => only(body, ['operations', 'partialFailure']));
   set.rule('path', () => {

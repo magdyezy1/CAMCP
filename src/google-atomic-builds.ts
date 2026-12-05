@@ -227,7 +227,7 @@ function envelope(plan: CompiledRequest): {account: string; body: JsonObject} {
   const account = /\/customers\/(\d+)\//.exec(plan.path)![1]!,
     body = snakeKeys(plan.body) as JsonObject;
   // r25-violations-waves-3a: every broken rule of the envelope at once, in the old order; the body object is the guard.
-  const set = violationSet('INVALID_GOOGLE_BUILD');
+  const set = violationSet('INVALID_GOOGLE_BUILD', [], true);
   if (set.rule('payload', () => !object(body) && invalid('Send the build as {mutate_operations: [...]}.', 'payload'))) {
     const unknown = Object.keys(body).filter(k => !['mutate_operations', 'partial_failure'].includes(k));
     // validate_only has a sentence of its own, which names what validates a review (r25-fr-listings, the owner's friction report A3).
@@ -241,13 +241,14 @@ function envelope(plan: CompiledRequest): {account: string; body: JsonObject} {
       );
     // The sentence above names the validate_only key, so the list below holds the other keys.
     const others = unknown.filter(k => !isValidateOnlyKey(k));
-    if (others.length)
-      set.rule(others[0]!, () =>
+    const firstOther = others[0];
+    if (firstOther !== undefined)
+      set.rule(firstOther, () =>
         invalid(
           'A build takes mutate_operations and optionally partial_failure: false; ' +
             others.join(', ') +
             ' is not accepted.',
-          others[0]!,
+          firstOther,
           {allowed: ['mutate_operations', 'partial_failure']},
         ),
       );

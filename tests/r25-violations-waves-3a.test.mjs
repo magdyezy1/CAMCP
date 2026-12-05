@@ -62,10 +62,12 @@ const together = (e, code, expected, count) => {
   assert.ok(e.details.violations.every(v => v.message && v.field !== undefined));
   return e;
 };
+// `field` null: the old throw carried no details at all, so the lone refusal answers exactly that (loneAsOld), not even a field.
 const alone = (e, code, field) => {
   assertRefused(e, code);
   assert.equal(e.details.violations, undefined, 'one violation, not a list: ' + e.message);
-  if (field !== undefined) assert.equal(e.details.field, field);
+  if (field === null) assert.deepEqual(e.details, {});
+  else if (field !== undefined) assert.equal(e.details.field, field);
   return e;
 };
 // The envelope is the first violation, as the throw-first code answered it.
@@ -115,7 +117,7 @@ test('Business Profile location edit: every field and period is judged; a refuse
   alone(
     caught(() => assertBusinessLocationEdit(edit({websiteUri: 'https://a.example/'}, {updateMask: 5}))),
     'INVALID_BUSINESS_LOCATION_EDIT',
-    'query',
+    null,
   );
   assertRefused(
     caught(() => assertBusinessLocationEdit({...edit({labels: 'x'}), accountId: 'locations/999', headers: {x: '1'}})),
@@ -161,7 +163,7 @@ test('Business Profile lodging: every mask path, list item and key is judged; an
   alone(
     caught(() => assertBusinessLodging(lodging({bogus: 1}, 'bogus'))),
     'INVALID_BUSINESS_LODGING_EDIT',
-    'updateMask',
+    null,
   );
 });
 
@@ -200,7 +202,7 @@ test('Google keyword plan record: every field is judged; duplicate targets are j
   alone(
     caught(() => assertKeywordPlanRecord('keywordPlans', {forecastPeriod: 5}, false)),
     'INVALID_CONFIGURATION_MUTATION',
-    'forecastPeriod',
+    null,
   );
 });
 
@@ -218,7 +220,7 @@ test('Google user access: the route, the legacy action and every field are judge
     4,
   );
   first(e, 'path');
-  alone(caught(() => assertGoogleAccess(access(undefined))), 'INVALID_GOOGLE_ACCESS', 'operation');
+  alone(caught(() => assertGoogleAccess(access(undefined))), 'INVALID_GOOGLE_ACCESS', null);
 });
 
 test('Google experiments: every operation field, the action and the envelope are judged; a lifecycle call judges its body', () => {
@@ -271,7 +273,7 @@ test('Business Profile access: every field is judged; the role list is judged af
   alone(
     caught(() => assertBusinessAccess(create({admin: 'a@b.example', role: 'PRIMARY_OWNER'}))),
     'INVALID_BUSINESS_ACCESS',
-    'role',
+    null,
   );
 });
 
@@ -318,7 +320,7 @@ test('Google asset set: the merchant feed fields are judged at once; the require
       assertAssetSetRecord({type: 'MERCHANT_CENTER_FEED', merchantCenterFeed: {feedLabel: 'OK'}}, true),
     ),
     'INVALID_CONFIGURATION_MUTATION',
-    'merchantCenterFeed.merchantId',
+    null,
   );
 });
 
@@ -361,7 +363,7 @@ test('Google YouTube uploads: the mask, the upload object and the privacy are ju
   alone(
     caught(() => assertGoogleUploads(gads('/youTubeVideoUploads:remove', {resourceNames: 'x'}))),
     'INVALID_GOOGLE_YOUTUBE_UPLOAD',
-    'resourceNames',
+    null,
   );
 });
 
@@ -381,7 +383,7 @@ test('Google automatic assets: the query and each entry are judged; the repeat r
   alone(
     caught(() => assertGoogleAutoAssets(ad([same, same]))),
     'INVALID_GOOGLE_AUTO_ASSET_REMOVAL',
-    'request',
+    null,
   );
 });
 
@@ -787,7 +789,7 @@ test('S2 dependent rules: one violation where the input of the next rule was ref
       ),
     ),
     'INVALID_BUSINESS_LODGING_EDIT',
-    'services.languagesSpoken[0].languageCode',
+    null,
   );
   alone(caught(() => assertBusinessLodging(lodging({}, '*'))), 'INVALID_BUSINESS_LODGING_EDIT', 'updateMask');
   const parent = caught(() =>

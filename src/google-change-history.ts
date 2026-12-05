@@ -48,7 +48,7 @@ function day(value: unknown): number | null {
 export async function googleChangeHistory(store: Store, call: ToolCall, actor: Actor, input: JsonObject) {
   // r25-violations-waves-3a: every broken input at once, in the old order; the connection (the account scope) is resolved after the
   // inputs, as before. A code the set does not collect (the input guard) stands after what was recorded.
-  const set = violationSet('INVALID_ARGUMENT');
+  const set = violationSet('INVALID_ARGUMENT', [], true);
   const step = (field: string, check: () => void): boolean => {
     try {
       return set.rule(field, check);

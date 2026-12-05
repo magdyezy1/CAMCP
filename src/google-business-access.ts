@@ -76,7 +76,7 @@ export function assertBusinessAccess(p: CompiledRequest): void {
     b = p.body;
   // r25-violations-waves-3a: every broken rule at once, in the old order. The grant-to-path match above is the account scope, so it
   // stands first; the payload shape is the guard of the rules that read the body; the role enum is judged after the transfer refusal held.
-  const set = violationSet('INVALID_BUSINESS_ACCESS');
+  const set = violationSet('INVALID_BUSINESS_ACCESS', [], true);
   set.rule('headers', () => {
     if (Object.keys(p.headers).length) fail('Business access changes do not accept header overrides.');
   });

@@ -118,7 +118,7 @@ export async function googleImageUsage(
     selectedResource = pmaxBrand ? 'campaign_asset' : pmax ? 'asset_group_asset' : 'ad_group_ad_asset_view';
   // r25-violations-waves-3a: the view, the asset's qualification and the limit are judged at once, in the old order; the asset itself
   // (its owner and account) was resolved above and stands first.
-  const set = violationSet('INVALID_ARGUMENT', ['ASSET_USAGE_UNQUALIFIED']);
+  const set = violationSet('INVALID_ARGUMENT', ['ASSET_USAGE_UNQUALIFIED'], true);
   set.rule('reference_view', () => {
     if (!['ad_images', 'performance_max', 'performance_max_brand'].includes(referenceView))
       bad(

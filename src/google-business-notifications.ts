@@ -97,7 +97,7 @@ export function assertBusinessNotification(p: CompiledRequest) {
   const name = account(p) + '/notificationSetting';
   // r25-violations-waves-3a: every broken rule at once, in the old order; the account grant above is the scope and stands first, the
   // body object is the guard, and the disable rule reads a topic and a type list that held.
-  const set = violationSet('INVALID_BUSINESS_NOTIFICATION');
+  const set = violationSet('INVALID_BUSINESS_NOTIFICATION', [], true);
   if (!set.rule('body', () => !object(p.body) && fail('Provide the native notification setting and exact update mask.')))
     return set.done();
   const b = p.body as JsonObject;

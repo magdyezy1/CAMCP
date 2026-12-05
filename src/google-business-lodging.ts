@@ -358,7 +358,7 @@ export function assertBusinessLodging(p: CompiledRequest): void {
     );
   // r25-violations-waves-3a: every broken rule at once, in the old order. The mask is judged only when the query gave a string; a mask
   // beyond its size stops the rules that walk it; the body is the guard of the value rules; a value rule reads only masks that resolved.
-  const set = violationSet('INVALID_BUSINESS_LODGING_EDIT');
+  const set = violationSet('INVALID_BUSINESS_LODGING_EDIT', [], true);
   set.rule('headers', () => {
     if (Object.keys(p.headers ?? {}).length) invalid('Lodging edits take no header overrides.');
   });

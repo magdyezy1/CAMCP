@@ -96,7 +96,7 @@ export function assertGoogleAccess(p: CompiledRequest): void {
   const b = googleJson(p.body);
   // r25-violations-waves-3a: every broken rule at once, in the old order. The body, the operation, the verb and the supported-verb rules
   // are guards of the rules that read them; the account selection is collected (its sentence is true), as in the customer labels.
-  const set = violationSet('INVALID_GOOGLE_ACCESS');
+  const set = violationSet('INVALID_GOOGLE_ACCESS', [], true);
   if (!set.rule('body', () => !object(b) && fail('Provide one native operation.'))) return set.done();
   set.rule('body', () => only(b, ['operation']));
   set.rule('path', () => {

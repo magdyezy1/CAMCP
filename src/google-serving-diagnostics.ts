@@ -428,7 +428,7 @@ export async function googleServingDiagnostics(store: Store, call: ToolCall, act
   // r25-violations-waves-3a: every broken input at once, in the old order; the connection (the account scope) is resolved after the
   // inputs, as before. A code the set does not collect (the input guard) stands after what was recorded. The account rule reads the
   // account text, so it waits for it to be one.
-  const set = violationSet('INVALID_ARGUMENT', ['DIAGNOSTICS_UNSUPPORTED_GATEWAY']);
+  const set = violationSet('INVALID_ARGUMENT', ['DIAGNOSTICS_UNSUPPORTED_GATEWAY'], true);
   const step = (field: string, check: () => void): boolean => {
     try {
       return set.rule(field, check);

@@ -77,7 +77,7 @@ export function assertGoogleBrandGuidelines(p: CompiledRequest): void {
   // r25-violations-waves-3a: every broken rule at once, in the old order. The body and the operation list are guards (a list over its
   // limit is not walked); an operation that is not an object stops its own rules; the asset rules of brandAssets read lists that held; the
   // repeat rules read the assets and the campaign that held.
-  const set = violationSet('INVALID_BRAND_GUIDELINES');
+  const set = violationSet('INVALID_BRAND_GUIDELINES', [], true);
   set.rule('request', () => {
     if (Object.keys(p.query).length || Object.keys(p.headers).length)
       invalid('Brand guideline reviews take no query or header overrides.');

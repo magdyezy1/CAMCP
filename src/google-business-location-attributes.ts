@@ -65,7 +65,7 @@ export function assertBusinessAttribute(p: CompiledRequest): void {
     );
   // r25-violations-waves-3a: every broken rule at once, in the old order. The body shape is the guard of the attributes; an attribute
   // whose name was refused stops the rules that read it; the mask rule judges the mask (a mask over its size is not matched).
-  const set = violationSet('INVALID_BUSINESS_LOCATION_ATTRIBUTE');
+  const set = violationSet('INVALID_BUSINESS_LOCATION_ATTRIBUTE', [], true);
   set.rule('headers', () => {
     if (Object.keys(p.headers ?? {}).length) invalid('Attribute edits take no header overrides.');
   });

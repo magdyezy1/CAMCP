@@ -143,7 +143,7 @@ function values(scheme: string, input: JsonObject, complete: boolean, set?: Retu
 function shape(row: JsonObject, creating: boolean) {
   // r25-violations-waves-3a: the keys, the name, the scheme choice and every scheme's fields are judged at once; a scheme that is not an
   // object stops its own field rules.
-  const set = violationSet('INVALID_PORTFOLIO_STRATEGY');
+  const set = violationSet('INVALID_PORTFOLIO_STRATEGY', [], true);
   set.rule('row', () => only(row, ['name', ...Object.keys(schemes), ...(creating ? [] : ['resourceName'])]));
   if (row.name !== undefined) set.rule('name', () => void name(row.name));
   const selected = Object.keys(schemes).filter(s => row[s] !== undefined);

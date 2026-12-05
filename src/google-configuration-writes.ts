@@ -524,7 +524,7 @@ function validateRecord(kind: string, c: Contract, r: JsonObject, creating: bool
     'INVALID_CUSTOM_SEGMENT',
     'INVALID_GOOGLE_USER_LIST',
     'ASSET_SET_VARIANT_UNQUALIFIED',
-  ]);
+  ], true);
   set.rule('record', () => assertKeywordPlanRecord(kind, r, creating));
   set.rule('record', () => assertGoogleSegmentRecord(kind, r, creating));
   set.rule('record', () => assertGoogleUserListRecord(kind, r, creating));

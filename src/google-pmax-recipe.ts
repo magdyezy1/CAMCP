@@ -123,7 +123,7 @@ export function buildGooglePmaxRecipe(b: JsonObject): JsonObject {
     'AD_TEXT_LIMIT',
     'INVALID_RECIPE_MONEY',
     'RECIPE_DATE_INVALID',
-  ]);
+  ], true);
   const got = <T>(field: string, fn: () => T): T | undefined => {
     let out: T | undefined;
     try {

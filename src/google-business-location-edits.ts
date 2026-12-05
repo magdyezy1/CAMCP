@@ -157,7 +157,7 @@ export function assertBusinessLocationEdit(p: CompiledRequest): void {
     );
   // r25-violations-waves-3a: every broken rule at once, in the old order. The body is the guard of the rules that read it; the mask rule
   // judges only a string mask, and the body-against-mask rule only a held mask.
-  const set = violationSet('INVALID_BUSINESS_LOCATION_EDIT');
+  const set = violationSet('INVALID_BUSINESS_LOCATION_EDIT', [], true);
   set.rule('headers', () => {
     if (Object.keys(p.headers ?? {}).length) invalid('Location edits take no header overrides.');
   });

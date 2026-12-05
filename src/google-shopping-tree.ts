@@ -448,7 +448,7 @@ export function assertGoogleShoppingTree(p: CompiledRequest): void {
   // r25-violations-waves-3a: every broken rule at once, in the old order. The scope above stands first; the body shape and the operation
   // count are guards; a code the set does not collect (the chain limit, the Google request check) stands, after the rules recorded
   // before it, as before; the operations are read only when their shape held; the duplicate rule reads the operations that held.
-  const set = violationSet(shoppingTreeCode);
+  const set = violationSet(shoppingTreeCode, [], true);
   const run = (field: string, check: () => void): boolean => {
     try {
       return set.rule(field, check);

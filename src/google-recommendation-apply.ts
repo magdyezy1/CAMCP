@@ -60,7 +60,7 @@ export function assertGoogleApply(p: CompiledRequest): void {
     fail('ACCOUNT_SCOPE_MISMATCH', 'The path must use the selected customer.', {}, 403);
   // r25-violations-waves-3a: every broken rule at once, in the old order; the body, the operation list and an operation's keys are
   // guards, and the parameter rules of keyword read a keyword object that held.
-  const set = violationSet('INVALID_GOOGLE_RECOMMENDATION_APPLY');
+  const set = violationSet('INVALID_GOOGLE_RECOMMENDATION_APPLY', [], true);
   set.rule('request', () => {
     if (Object.keys(p.query).length || Object.keys(p.headers).length)
       invalid('Recommendation reviews take no query or header overrides.');

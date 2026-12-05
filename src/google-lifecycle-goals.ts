@@ -328,7 +328,7 @@ function operations(p: CompiledRequest, set?: ReturnType<typeof violationSet>): 
   return out;
 }
 export function assertGoogleLifecycleGoals(p: CompiledRequest) {
-  const set = violationSet('INVALID_GOOGLE_LIFECYCLE_GOAL');
+  const set = violationSet('INVALID_GOOGLE_LIFECYCLE_GOAL', [], true);
   operations(p, set);
   set.done();
 }

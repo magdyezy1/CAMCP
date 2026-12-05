@@ -123,7 +123,7 @@ function got<T>(rule: (field: string, check: () => void) => boolean, field: stri
 }
 export function assertGooglePreview(p: CompiledRequest): void {
   // r25-violations-waves-3a: the route, the previews and the repeats are judged at once.
-  const set = violationSet('INVALID_PREVIEW_REQUEST');
+  const set = violationSet('INVALID_PREVIEW_REQUEST', [], true);
   set.rule('path', () => {
     if (
       p.path !== googleAdsCustomers + cid(p) + ':generateShareablePreviews' ||

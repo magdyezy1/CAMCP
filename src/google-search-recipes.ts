@@ -133,7 +133,7 @@ export function buildGoogleSearchRecipe(id: string, b: JsonObject): JsonObject {
     'INVALID_RECIPE_MONEY',
     'INVALID_RECIPE_ROAS',
     'RECIPE_DATE_INVALID',
-  ]);
+  ], true);
   const got = <T>(field: string, fn: () => T): T | undefined => {
     let out: T | undefined;
     try {

@@ -46,7 +46,7 @@ export async function syncBusinessConnection(
   ];
   // r25-violations-waves-3a: every broken input at once, in the old order. The administrator check above is the authority and stands
   // first. A code the set does not collect (the discovery options' own) stands after what was recorded.
-  const set = violationSet('INVALID_ARGUMENT', ['CONNECTION_ID_REQUIRED']);
+  const set = violationSet('INVALID_ARGUMENT', ['CONNECTION_ID_REQUIRED'], true);
   const step = <T>(field: string, check: () => T): T | undefined => {
     let out: T | undefined;
     try {
@@ -87,7 +87,9 @@ export async function syncBusinessConnection(
       throw new MirrorError('CONNECTION_ID_REQUIRED', 'Select the connection UUID.');
   });
   set.done();
-  const options = optionsHeld!;
+  // Unreachable: a refused options rule was recorded and done() raised it. The guard narrows the type.
+  if (!optionsHeld) throw new MirrorError('INVALID_ARGUMENT', 'Use valid discovery options.');
+  const options = optionsHeld;
   const choices = store.connectionsFor(actor).filter(c => c.gateway === gateway),
     defaults = choices.filter(c => c.enabled && c.isDefault);
   const connection = input.connection_id

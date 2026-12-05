@@ -410,7 +410,7 @@ export function assertGoogleExperiments(p: CompiledRequest): void {
   if (p.path.split('/')[3] !== account(p))
     fail('ACCOUNT_SCOPE_MISMATCH', 'The path must use the selected customer.', {}, 403);
   // r25-violations-waves-3a: every broken rule at once, in the old order; the body shape and the operation list are guards.
-  const set = violationSet('INVALID_GOOGLE_EXPERIMENT');
+  const set = violationSet('INVALID_GOOGLE_EXPERIMENT', [], true);
   set.rule('request', () => {
     if (Object.keys(p.query).length || Object.keys(p.headers).length)
       invalid('Experiment reviews take no query or header overrides.');

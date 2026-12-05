@@ -70,7 +70,7 @@ export function assertGoogleAutoAssets(p: CompiledRequest): void {
     fail('ACCOUNT_SCOPE_MISMATCH', 'The path must use the selected customer.', {}, 403);
   // r25-violations-waves-3a: every broken rule at once, in the old order; the request object is the guard, the list size stops the walk
   // of its entries, and the duplicate rule reads the entries once every one of them held.
-  const set = violationSet('INVALID_GOOGLE_AUTO_ASSET_REMOVAL');
+  const set = violationSet('INVALID_GOOGLE_AUTO_ASSET_REMOVAL', [], true);
   set.rule('request', () => {
     if (Object.keys(p.query).length || Object.keys(p.headers).length)
       invalid('These reviews take no query or header overrides.');

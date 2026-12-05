@@ -152,7 +152,7 @@ export function validateGoogleGeneration(p: CompiledRequest): void {
         );
     }
   }
-  const set = violationSet('INVALID_VENDOR_BODY');
+  const set = violationSet('INVALID_VENDOR_BODY', [], true);
   const step = set.rule;
   step('request', () => {
     if (Object.keys(p.query).length || Object.keys(p.headers).length)

@@ -158,7 +158,7 @@ export function assertPlaceAction(p: CompiledRequest) {
   location(p);
   // r25-violations-waves-3a: every broken rule at once, in the old order; the location grant above is the scope and stands first, and the
   // payload shape is the guard of the rules that read the body.
-  const set = violationSet('INVALID_PLACE_ACTION');
+  const set = violationSet('INVALID_PLACE_ACTION', [], true);
   set.rule('query', () => {
     if (Object.keys(p.headers).length || Object.keys(p.query).some(k => kind !== 'patch' || k !== 'updateMask'))
       fail('Only the exact PATCH updateMask query is supported; do not override headers or response fields.');
