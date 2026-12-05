@@ -5,6 +5,7 @@ import {linkedinAccountState} from './linkedin-account-state.js';
 import {linkedinConversionConfiguration} from './linkedin-conversion-state.js';
 import type {CompiledRequest, Connection, JsonObject} from './types.js';
 import type {TransportResult} from './transport.js';
+import {violationSet} from './violation-set.js';
 
 type Pair = {campaign: string; conversion: string};
 type LinkRead = CompiledRequest & {linkedinConversionState?: Pair[]; linkedinConversionPage?: true};
@@ -54,53 +55,101 @@ export function linkedinConversionPlan(p: CompiledRequest): CompiledRequest {
     return p;
   }
 }
-export function conversionPairs(p: CompiledRequest): Pair[] {
-  let values: unknown = single(p)
-    ? [pair(decodeURIComponent(p.path.slice('/rest/campaignConversions/'.length)))]
-    : p.query.ids;
-  if (typeof values === 'string') values = parseLinkedInValue(values);
-  if (!Array.isArray(values) || !values.length || values.length > 25)
-    fail('Review 1–25 distinct campaign/conversion pairs.');
-  const pairs = (values as unknown[]).map(pair);
-  if (new Set(pairs.map(pairKey)).size !== pairs.length) fail('Each pair may appear only once.');
-  return pairs;
+type RuleSet = ReturnType<typeof violationSet>;
+/**
+ * The campaign and conversion pairs of the request. With `into` (the review's own check, r25-violations-waves-2a) each broken pair
+ * is collected there and the answer is undefined when any broke; without it the first broken rule is refused.
+ */
+export function conversionPairs(p: CompiledRequest): Pair[];
+export function conversionPairs(p: CompiledRequest, into: RuleSet): Pair[] | undefined;
+export function conversionPairs(p: CompiledRequest, into?: RuleSet): Pair[] | undefined {
+  const run = (field: string, fn: () => void): boolean => (into ? into.rule(field, fn) : (fn(), true));
+  let values: unknown;
+  if (
+    !run('ids', () => {
+      values = single(p) ? [pair(decodeURIComponent(p.path.slice('/rest/campaignConversions/'.length)))] : p.query.ids;
+      if (typeof values === 'string') values = parseLinkedInValue(values);
+      if (!Array.isArray(values) || !values.length || values.length > 25)
+        fail('Review 1–25 distinct campaign/conversion pairs.');
+    })
+  )
+    return undefined;
+  const pairs: Pair[] = [],
+    list = values as unknown[];
+  let whole = true;
+  list.forEach((v, i) => {
+    if (!run('ids[' + i + ']', () => void pairs.push(pair(v)))) whole = false;
+  });
+  // The duplicate rule compares every pair, so it runs when each pair held.
+  if (whole)
+    run('ids', () => new Set(pairs.map(pairKey)).size !== pairs.length && fail('Each pair may appear only once.'));
+  return !into || whole ? pairs : undefined;
 }
 export function assertLinkedInConversion(p: CompiledRequest) {
   if (!linkedinConversionKind(p)) return;
   account(p);
-  const pairs = conversionPairs(p),
+  // r25-violations-waves-2a: every broken rule at once; a pair that did not parse stops the rules that compare against it.
+  // A value that does not parse is INVALID_RESTLI_QUERY, recorded with its own code, so an earlier broken rule stays the first refusal.
+  const set = violationSet('INVALID_CONVERSION_LINK', ['INVALID_RESTLI_QUERY']),
+    pairs = conversionPairs(p, set),
     batch = !single(p),
     method = p.headers['X-RestLi-Method']?.toUpperCase();
-  if (
-    Object.keys(p.headers).some(
-      k => !['LinkedIn-Version', 'X-Restli-Protocol-Version', 'X-RestLi-Method'].includes(k),
-    ) ||
-    p.headers['X-Restli-Protocol-Version'] !== '2.0.0' ||
-    !/^20\d{4}$/.test(p.headers['LinkedIn-Version'] ?? '')
-  )
-    fail('Use the native versioned REST.li 2.0 contract without method tunneling.');
-  if (method !== undefined && method !== (batch ? 'BATCH_' : '') + (p.method === 'PUT' ? 'UPDATE' : 'DELETE'))
-    fail('REST.li method must match this exact PUT/DELETE operation.');
-  if (Object.keys(p.query).some(k => !batch || k !== 'ids'))
-    fail('Only batch ids are accepted; additional finders/actions are not qualified.');
+  set.rule('headers', () => {
+    if (
+      Object.keys(p.headers).some(
+        k => !['LinkedIn-Version', 'X-Restli-Protocol-Version', 'X-RestLi-Method'].includes(k),
+      ) ||
+      p.headers['X-Restli-Protocol-Version'] !== '2.0.0' ||
+      !/^20\d{4}$/.test(p.headers['LinkedIn-Version'] ?? '')
+    )
+      fail('Use the native versioned REST.li 2.0 contract without method tunneling.');
+  });
+  set.rule('X-RestLi-Method', () => {
+    if (method !== undefined && method !== (batch ? 'BATCH_' : '') + (p.method === 'PUT' ? 'UPDATE' : 'DELETE'))
+      fail('REST.li method must match this exact PUT/DELETE operation.');
+  });
+  set.rule('query', () => {
+    if (Object.keys(p.query).some(k => !batch || k !== 'ids'))
+      fail('Only batch ids are accepted; additional finders/actions are not qualified.');
+  });
   if (p.method === 'DELETE') {
-    if (p.body !== undefined && p.body !== null && (!object(p.body) || Object.keys(p.body).length))
-      fail('Deletion has no request body.');
-    return;
+    set.rule('body', () => {
+      if (p.body !== undefined && p.body !== null && (!object(p.body) || Object.keys(p.body).length))
+        fail('Deletion has no request body.');
+    });
+    return set.done();
   }
   if (!batch) {
-    if (pairKey(pair(p.body)) !== pairKey(pairs[0]!)) fail('Path and body must identify the same pair.');
-    return;
+    if (pairs)
+      set.rule('body', () => {
+        if (pairKey(pair(p.body)) !== pairKey(pairs[0]!)) fail('Path and body must identify the same pair.');
+      });
+    return set.done();
   }
-  if (!only(p.body, ['entities']) || !object(p.body.entities)) fail('Batch PUT requires a native entities map.');
+  if (
+    !set.rule(
+      'body',
+      () =>
+        (!only(p.body, ['entities']) || !object(p.body.entities)) && fail('Batch PUT requires a native entities map.'),
+    )
+  )
+    return set.done();
   const found = new Set<string>();
-  for (const [key, value] of Object.entries((p.body as JsonObject).entities)) {
-    const k = pairKey(pair(key));
-    if (found.has(k) || k !== pairKey(pair(value)) || !pairs.some(v => pairKey(v) === k))
-      fail('Every batch entity key, value and query id must match exactly.');
-    found.add(k);
-  }
-  if (found.size !== pairs.length) fail('Every requested pair needs one entity.');
+  let whole = true;
+  for (const [key, value] of Object.entries((p.body as JsonObject).entities))
+    if (pairs)
+      whole =
+        set.rule('body.entities', () => {
+          const k = pairKey(pair(key));
+          if (found.has(k) || k !== pairKey(pair(value)) || !pairs.some(v => pairKey(v) === k))
+            fail('Every batch entity key, value and query id must match exactly.');
+          found.add(k);
+        }) && whole;
+  if (pairs && whole)
+    set.rule('body.entities', () => {
+      if (found.size !== pairs.length) fail('Every requested pair needs one entity.');
+    });
+  set.done();
 }
 export function assertLinkedInConversionScope(c: Connection, write = false) {
   if (!c.scopes.some(s => (write ? s === 'rw_ads' : ['r_ads', 'rw_ads'].includes(s))))

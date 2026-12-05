@@ -18,6 +18,7 @@ import {
   readMetaSharedIn,
 } from './meta-catalogs.js';
 import {defineFamily, fail, readOf} from './family-kit.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Product sets of Meta catalogs, opened by the owner on 2026-09-29 ("Product catalogs: make it available").
@@ -101,87 +102,126 @@ function filterOf(p: CompiledRequest): JsonObject | undefined {
   if (!object(f)) invalid('filter must be a JSON object of rules.');
   return f;
 }
-/** One rule: {} (every item), {and|or: [rules]}, or {field: {operator: value}}. */
-function checkRule(rule: unknown, depth: number, count: {n: number}): void {
-  if (!object(rule)) invalid('Each filter rule is an object.');
-  if (++count.n > maxRules) invalid('A filter holds at most ' + maxRules + ' rules.');
-  if (depth > maxDepth) invalid('Filter rules nest at most ' + maxDepth + ' levels.');
-  const keys = Object.keys(rule);
-  if (!keys.length) {
-    if (depth > 0) invalid('An empty rule is allowed only as the whole filter (every item of the catalog).');
-    return;
-  }
-  if (keys.length !== 1) invalid('Each rule names one field, or combines rules with and / or.');
-  const key = keys[0]!,
-    value = rule[key];
-  if (key === 'and' || key === 'or') {
-    if (!Array.isArray(value) || value.length < 1 || value.length > 50)
-      invalid(key + ' takes a list of 1 to 50 rules.');
-    for (const r of value) checkRule(r, depth + 1, count);
-    return;
-  }
-  if (!/^[a-z][a-z0-9_]{0,63}$/.test(key)) invalid('"' + key + '" is not a catalog field name.');
-  if (!object(value) || Object.keys(value).length !== 1)
-    invalid('Field ' + key + ' takes one operator: {"operator": value}.');
-  const [op, arg] = Object.entries(value)[0]!;
-  if (listOperators.includes(op)) {
-    if (
-      !Array.isArray(arg) ||
-      !arg.length ||
-      arg.length > 1000 ||
-      !arg.every(x => text(x, 500) || (typeof x === 'number' && Number.isFinite(x)))
-    )
-      invalid(op + ' on ' + key + ' takes a list of 1 to 1,000 values.');
-  } else if (textOperators.includes(op)) {
-    if ((op === 'starts_with' || op === 'i_starts_with') && key !== 'category')
-      invalid(op + ' is documented for the category field only; use contains.');
-    if (!(text(arg, 500) || ((op === 'eq' || op === 'neq') && typeof arg === 'number' && Number.isFinite(arg))))
-      invalid(op + ' on ' + key + ' takes one value.');
-  } else if (numberOperators.includes(op)) {
-    if (typeof arg !== 'number' || !Number.isFinite(arg)) invalid(op + ' on ' + key + ' takes a number.');
-  } else
-    invalid(
-      '"' +
-        op +
-        '" is not a documented filter operator: ' +
-        [...listOperators, ...textOperators, ...numberOperators].join(', ') +
-        '.',
-    );
+type RuleSet = ReturnType<typeof violationSet>;
+/**
+ * One rule: {} (every item), {and|or: [rules]}, or {field: {operator: value}}. A rule's own checks read each other (its shape, its key,
+ * its operator), so they are one violation; the rules a combination holds are judged one by one, each under its own path
+ * (r25-violations-waves-2a). Past the rule limit the rest of the filter is not walked: that limit is the violation.
+ */
+function checkRule(rule: unknown, depth: number, count: {n: number}, into: RuleSet, at: string): void {
+  if (count.n > maxRules) return;
+  let children: unknown[] = [];
+  let key = '';
+  const held = into.rule(at, () => {
+    if (!object(rule)) invalid('Each filter rule is an object.');
+    if (++count.n > maxRules) invalid('A filter holds at most ' + maxRules + ' rules.');
+    if (depth > maxDepth) invalid('Filter rules nest at most ' + maxDepth + ' levels.');
+    const keys = Object.keys(rule);
+    if (!keys.length) {
+      if (depth > 0) invalid('An empty rule is allowed only as the whole filter (every item of the catalog).');
+      return;
+    }
+    if (keys.length !== 1) invalid('Each rule names one field, or combines rules with and / or.');
+    key = keys[0]!;
+    const value = rule[key];
+    if (key === 'and' || key === 'or') {
+      if (!Array.isArray(value) || value.length < 1 || value.length > 50)
+        invalid(key + ' takes a list of 1 to 50 rules.');
+      children = value;
+      return;
+    }
+    if (!/^[a-z][a-z0-9_]{0,63}$/.test(key)) invalid('"' + key + '" is not a catalog field name.');
+    if (!object(value) || Object.keys(value).length !== 1)
+      invalid('Field ' + key + ' takes one operator: {"operator": value}.');
+    const [op, arg] = Object.entries(value)[0]!;
+    if (listOperators.includes(op)) {
+      if (
+        !Array.isArray(arg) ||
+        !arg.length ||
+        arg.length > 1000 ||
+        !arg.every(x => text(x, 500) || (typeof x === 'number' && Number.isFinite(x)))
+      )
+        invalid(op + ' on ' + key + ' takes a list of 1 to 1,000 values.');
+    } else if (textOperators.includes(op)) {
+      if ((op === 'starts_with' || op === 'i_starts_with') && key !== 'category')
+        invalid(op + ' is documented for the category field only; use contains.');
+      if (!(text(arg, 500) || ((op === 'eq' || op === 'neq') && typeof arg === 'number' && Number.isFinite(arg))))
+        invalid(op + ' on ' + key + ' takes one value.');
+    } else if (numberOperators.includes(op)) {
+      if (typeof arg !== 'number' || !Number.isFinite(arg)) invalid(op + ' on ' + key + ' takes a number.');
+    } else
+      invalid(
+        '"' +
+          op +
+          '" is not a documented filter operator: ' +
+          [...listOperators, ...textOperators, ...numberOperators].join(', ') +
+          '.',
+      );
+  });
+  if (held) children.forEach((r, i) => checkRule(r, depth + 1, count, into, at + '.' + key + '[' + i + ']'));
 }
 export function assertMetaProductSet(p: CompiledRequest): void {
   const kind = metaProductSetKind(p);
   if (!kind) return;
   if (!numeric(account(p.accountId))) invalid('Select one Meta ad account.');
-  if (Object.keys(p.headers).length) invalid('Product set requests take no header overrides.');
+  // r25-violations-waves-2a: every broken rule at once; the body object is a guard, and the filter is walked when it parsed.
+  const set = violationSet('INVALID_META_PRODUCT_SET', []);
+  set.rule('headers', () => {
+    if (Object.keys(p.headers).length) invalid('Product set requests take no header overrides.');
+  });
   if (kind === 'delete') {
-    if (Object.keys(p.query).length || (p.body !== undefined && !(object(p.body) && !Object.keys(p.body).length)))
+    set.rule('query', () => {
+      if (Object.keys(p.query).length || (p.body !== undefined && !(object(p.body) && !Object.keys(p.body).length)))
+        invalid(
+          'Deleting a product set takes no parameters. allow_live_product_set_deletion stays refused: a set that live ads use is not deleted.',
+        );
+    });
+    return set.done();
+  }
+  set.rule('query', () => {
+    if (Object.keys(p.query).length) invalid('Send the product set fields in the body.');
+  });
+  if (!set.rule('body', () => !object(p.body) && invalid('Send the product set as a native object.')))
+    return set.done();
+  const b = p.body as JsonObject;
+  set.rule('body', () => {
+    const extra = Object.keys(b).filter(k => !['name', 'filter', 'retailer_id'].includes(k));
+    if (extra.length)
       invalid(
-        'Deleting a product set takes no parameters. allow_live_product_set_deletion stays refused: a set that live ads use is not deleted.',
+        'A product set takes name, filter and retailer_id; unqualified fields: ' +
+          extra.join(', ') +
+          ' (shop publishing and collection metadata stay outside AMCP).',
+        {fields: extra},
       );
-    return;
+  });
+  set.rule('name', () => {
+    if (kind === 'create' && b.name === undefined) invalid('name is required.');
+  });
+  set.rule('body', () => {
+    if (kind === 'update' && !Object.keys(b).length) invalid('Name at least one field to change.');
+  });
+  set.rule('name', () => {
+    if (b.name !== undefined && !text(b.name, 255)) invalid('name has 1 to 255 characters without surrounding spaces.');
+  });
+  set.rule('retailer_id', () => {
+    if (b.retailer_id !== undefined && !text(b.retailer_id, 100))
+      invalid('retailer_id has 1 to 100 characters without surrounding spaces.');
+  });
+  let f: JsonObject | undefined;
+  // The filter's size and rules read the parsed filter, so they run when it parsed.
+  if (
+    set.rule('filter', () => {
+      f = filterOf(p);
+    }) &&
+    f !== undefined
+  ) {
+    const parsed = f as JsonObject;
+    const sized = set.rule('filter', () => {
+      if (Buffer.byteLength(JSON.stringify(parsed)) > maxFilterBytes) invalid('filter is at most 500 KiB.');
+    });
+    if (sized) checkRule(parsed, 0, {n: 0}, set, 'filter');
   }
-  if (Object.keys(p.query).length) invalid('Send the product set fields in the body.');
-  if (!object(p.body)) invalid('Send the product set as a native object.');
-  const allowed = ['name', 'filter', 'retailer_id'];
-  const extra = Object.keys(p.body).filter(k => !allowed.includes(k));
-  if (extra.length)
-    invalid(
-      'A product set takes name, filter and retailer_id; unqualified fields: ' +
-        extra.join(', ') +
-        ' (shop publishing and collection metadata stay outside AMCP).',
-      {fields: extra},
-    );
-  const b = p.body;
-  if (kind === 'create' && b.name === undefined) invalid('name is required.');
-  if (kind === 'update' && !Object.keys(b).length) invalid('Name at least one field to change.');
-  if (b.name !== undefined && !text(b.name, 255)) invalid('name has 1 to 255 characters without surrounding spaces.');
-  if (b.retailer_id !== undefined && !text(b.retailer_id, 100))
-    invalid('retailer_id has 1 to 100 characters without surrounding spaces.');
-  const f = filterOf(p);
-  if (f !== undefined) {
-    if (Buffer.byteLength(JSON.stringify(f)) > maxFilterBytes) invalid('filter is at most 500 KiB.');
-    checkRule(f, 0, {n: 0});
-  }
+  set.done();
 }
 export function assertMetaProductSetScope(c: Connection, write = false): void {
   assertMetaCatalogScope(c, write, 'Product set changes');

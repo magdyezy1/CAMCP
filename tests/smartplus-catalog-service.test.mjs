@@ -133,14 +133,22 @@ function fixture({bind = 'administrator', sets = [{product_set_id: '81', product
           {
             catalog_id: catalog,
             catalog_name: 'Synthetic catalog',
-            catalog_type: 'ECOM',
+            catalog_type: state.catalogKind ?? 'ECOM',
             bc_info: {bc_id: state.catalogBc},
             catalog_conf: {is_multi_country: false},
           },
         ]),
       );
     }
-    if (method === 'GET' && path === '/v1.3/catalog/set/get/') return ok(page(state.sets));
+    if (method === 'GET' && path === '/v1.3/catalog/set/get/') {
+      (state.setQueries ??= []).push(q('product_set_id'));
+      return ok(page(state.sets));
+    }
+    // r25-smartplus-catalog-rest: the catalog overview (get-the-overview-of-a-catalog, read 2026-12-05), asked for by every catalog ad review.
+    if (method === 'GET' && path === '/v1.3/catalog/overview/')
+      return state.overviewFails
+        ? Response.json({code: 40001, message: 'synthetic failure', request_id: 'r' + ++n})
+        : ok({approved: state.approved ?? 12, rejected: 0, processing: 1});
     if (method === 'GET' && path === '/v1.3/bc/asset/advertiser/assigned/')
       return ok({...page(state.assigned ? [{advertiser_id: account}] : [])});
     if (method === 'GET' && path === '/v1.3/identity/info/')
@@ -153,6 +161,38 @@ function fixture({bind = 'administrator', sets = [{product_set_id: '81', product
           can_pull_video: true,
           is_gpppa: false,
         },
+      });
+    // The published Instant Forms of the advertiser (a lead ad names one in page_list).
+    if (method === 'GET' && path === '/v1.3/page/get/') {
+      const list =
+        q('status') === 'PUBLISHED' && q('business_type') === 'LEAD_GEN'
+          ? [{page_id: '7700149', status: 'PUBLISHED'}]
+          : [];
+      return ok({list, page_info: {page: 1, page_size: 100, total_number: list.length, total_page: 1}});
+    }
+    // The pixel a Website lead ad group names (r25-smartplus-catalog-rest, review S2-2), and the post of an ad of posts.
+    if (method === 'GET' && path === '/v1.3/pixel/list/')
+      return ok({
+        pixels:
+          q('pixel_id') === '7001'
+            ? [
+                {
+                  pixel_id: '7001',
+                  pixel_code: 'C7001',
+                  pixel_name: 'Site pixel',
+                  asset_ownership: {ownership_status: true},
+                },
+              ]
+            : [],
+        page_info: {page: 1, page_size: 10, total_number: 1, total_page: 1},
+      });
+    if (method === 'GET' && path === '/v1.3/identity/video/info/')
+      return ok({
+        video_details: JSON.parse(q('item_ids')).map(id => ({
+          item_id: id,
+          item_type: 'VIDEO',
+          status: 'ITEM_STATUS_HESITATE_RECOMMEND',
+        })),
       });
     if (method === 'GET' && path === '/v1.3/creative/portfolio/get/')
       return ok({
@@ -201,7 +241,7 @@ function fixture({bind = 'administrator', sets = [{product_set_id: '81', product
     });
   const execute = id => call('amcp_write', {action: 'execute', review_id: id, idempotency_key: id, confirmed: true});
   const count = path => requests.filter(r => r === 'GET ' + path).length;
-  return {store, state, requests, writes, groups, prepare, execute, count};
+  return {store, state, requests, writes, groups, campaignRow, prepare, execute, count};
 }
 const prepareGroup = (f, payload = group()) => f.prepare(payload, 'tiktok_smart_plus_adgroup_create');
 const prepareAd = (f, payload = adBody()) => f.prepare(payload, 'tiktok_smart_plus_ad_create');
@@ -332,6 +372,326 @@ test('catalog settings on an ad of an ad group without a catalog are refused at 
       if (field) assert.equal(r.error.details.field, field);
     }
     assert.equal(f.writes.length, 0);
+  } finally {
+    f.store.close();
+  }
+});
+
+// ---- r25-smartplus-catalog-rest (get-the-overview-of-a-catalog and get-product-sets, read 2026-12-05) ----
+test('a catalog ad review shows the approved products read just now, and reads them again at execute', async () => {
+  const f = fixture();
+  try {
+    f.state.approved = 12;
+    const p = await prepareAd(f);
+    assert.equal(p.success, true, JSON.stringify(p.error ?? p).slice(0, 700));
+    assert.deepEqual(p.data.creative_impact.catalog_ad.approved_products, {approved: 12, rejected: 0, processing: 1});
+    assert.equal(f.count('/v1.3/catalog/overview/'), 1);
+    const done = await f.execute(p.data.review_id);
+    assert.equal(done.success, true, JSON.stringify(done.error ?? done).slice(0, 700));
+    assert.equal(f.count('/v1.3/catalog/overview/') >= 2, true, 'read again at execute');
+  } finally {
+    f.store.close();
+  }
+});
+test('COLLAGE_CAROUSEL needs eight approved products: fewer is refused with nothing written, a count TikTok does not give is no reason to refuse', async () => {
+  const f = fixture();
+  try {
+    const collage = adBody({
+      catalog_creative_info: {catalog_media_settings: ['IMAGE'], catalog_carousel_settings: ['COLLAGE_CAROUSEL']},
+    });
+    f.state.approved = 5;
+    const few = await prepareAd(f, collage);
+    assertRefused(few, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
+    assert.equal(few.error.details.field, 'ad_configuration.catalog_creative_info.catalog_carousel_settings');
+    f.state.approved = 8;
+    assert.equal((await prepareAd(f, collage)).success, true, 'eight approved products are enough');
+    f.state.overviewFails = true;
+    const unknown = await prepareAd(f, collage);
+    assert.equal(unknown.success, true, JSON.stringify(unknown.error ?? unknown).slice(0, 700));
+    assert.match(unknown.data.creative_impact.catalog_ad.approved_products, /not known/);
+    assert.equal(f.writes.length, 0, 'a review writes nothing');
+  } finally {
+    f.store.close();
+  }
+});
+// ---- review S1-1: the counts are shown and read by a rule, and never decide a changed state ----
+test('a count that grows between prepare and execute is no changed state (review S1-1)', async () => {
+  const f = fixture();
+  try {
+    f.state.approved = 12;
+    const p = await prepareAd(f);
+    assert.equal(p.success, true, JSON.stringify(p.error ?? p).slice(0, 700));
+    f.state.approved = 13;
+    const done = await f.execute(p.data.review_id);
+    assert.equal(done.success, true, JSON.stringify(done.error ?? done).slice(0, 700));
+    assert.equal(f.writes.length, 1);
+  } finally {
+    f.store.close();
+  }
+});
+test('a count read that fails at execute is no changed state, and an unreadable count never refuses (review S1-1)', async () => {
+  const f = fixture();
+  try {
+    const p = await prepareAd(f);
+    assert.equal(p.success, true, JSON.stringify(p.error ?? p).slice(0, 700));
+    f.state.overviewFails = true;
+    const done = await f.execute(p.data.review_id);
+    assert.equal(done.success, true, JSON.stringify(done.error ?? done).slice(0, 700));
+    assert.equal(f.writes.length, 1);
+  } finally {
+    f.store.close();
+  }
+});
+test('a COLLAGE_CAROUSEL ad prepared with nine approved is refused at execute when the count is five, with nothing written (review S1-1)', async () => {
+  const f = fixture();
+  try {
+    const collage = adBody({
+      catalog_creative_info: {catalog_media_settings: ['IMAGE'], catalog_carousel_settings: ['COLLAGE_CAROUSEL']},
+    });
+    f.state.approved = 9;
+    const p = await prepareAd(f, collage);
+    assert.equal(p.success, true, JSON.stringify(p.error ?? p).slice(0, 700));
+    f.state.approved = 5;
+    const done = await f.execute(p.data.review_id);
+    assertRefused(done, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
+    assert.equal(f.writes.length, 0);
+  } finally {
+    f.store.close();
+  }
+});
+test('only ["COLLAGE_CAROUSEL"] is refused under eight approved: a mixed list prepares and the review says so (review S2-1)', async () => {
+  const f = fixture();
+  try {
+    f.state.approved = 5;
+    const mixed = await prepareAd(
+      f,
+      adBody({
+        catalog_creative_info: {
+          catalog_media_settings: ['IMAGE'],
+          catalog_carousel_settings: ['IMAGE_CAROUSEL', 'COLLAGE_CAROUSEL'],
+        },
+      }),
+    );
+    assert.equal(mixed.success, true, JSON.stringify(mixed.error ?? mixed).slice(0, 700));
+    assert.match(mixed.data.creative_impact.catalog_collage, /has 5/);
+  } finally {
+    f.store.close();
+  }
+});
+
+// ---- review S2-4: the lead generic ad group, and the mini series ad, through the real service ----
+const leadCatalogGroup = extra =>
+  group({
+    campaign_id: '90',
+    promotion_type: 'LEAD_GENERATION',
+    promotion_target_type: 'INSTANT_PAGE',
+    optimization_goal: 'LEAD_GENERATION',
+    bid_type: 'BID_TYPE_CUSTOM',
+    conversion_bid_price: 12.5,
+    billing_event: 'OCPM',
+    placement_type: 'PLACEMENT_TYPE_NORMAL',
+    placements: ['PLACEMENT_TIKTOK'],
+    targeting_spec: {location_ids: ['102358'], spc_audience_age: 'OVER_EIGHTEEN'},
+    ...extra,
+  });
+const asLeadGeneric = f => {
+  Object.assign(f.campaignRow, {objective_type: 'LEAD_GENERATION', catalog_type: 'GENERIC'});
+  delete f.campaignRow.sales_destination;
+  f.state.catalogKind = 'GENERIC';
+};
+test('a lead generic Instant Form ad group is read against its campaign and a GENERIC catalog, and an unbound catalog is refused with nothing written (review S2-4)', async () => {
+  const f = fixture();
+  try {
+    asLeadGeneric(f);
+    const p = await prepareGroup(f, leadCatalogGroup());
+    assert.equal(p.success, true, JSON.stringify(p.error ?? p).slice(0, 700));
+    assert.equal(p.data.creative_impact.adgroup.catalog.catalog_type, 'GENERIC');
+    assert.equal(f.count('/v1.3/catalog/get/'), 1);
+    const unbound = await prepareGroup(f, leadCatalogGroup({catalog_id: '7101'}));
+    assertRefused(unbound, 'RESOURCE_SCOPE_REQUIRED', {writes: () => f.writes.length});
+    assert.equal(f.writes.length, 0);
+  } finally {
+    f.store.close();
+  }
+});
+// An ad of posts bound to the catalog (toggle false): the identity is in the creative, the ad configuration names none.
+const postAd = (ac = {}) =>
+  adBody(
+    {
+      catalog_creative_toggle: false,
+      identity_type: undefined,
+      identity_id: undefined,
+      identity_authorized_bc_id: undefined,
+      ...ac,
+    },
+    {
+      creative_list: [
+        {
+          creative_info: {
+            ad_format: 'SINGLE_VIDEO',
+            tiktok_item_id: '9001',
+            identity_type: 'TT_USER',
+            identity_id: 'tt-1',
+          },
+        },
+      ],
+    },
+  );
+const dmCatalogGroup = () =>
+  leadCatalogGroup({
+    promotion_type: 'LEAD_GEN_CLICK_TO_TT_DIRECT_MESSAGE',
+    promotion_target_type: undefined,
+    optimization_goal: 'CLICK',
+    bid_type: 'BID_TYPE_NO_BID',
+    conversion_bid_price: undefined,
+    billing_event: 'CPC',
+  });
+test('a lead generic Direct Message ad group with a catalog prepares, and the review says AMCP creates no catalog ads in it yet', async () => {
+  const f = fixture();
+  try {
+    asLeadGeneric(f);
+    const p = await prepareGroup(f, dmCatalogGroup());
+    assert.equal(p.success, true, JSON.stringify(p.error ?? p).slice(0, 700));
+    assert.match(p.data.creative_impact.adgroup.catalog.catalog_ads, /r25-smartplus-catalog-3/);
+    assert.equal(f.writes.length, 0);
+  } finally {
+    f.store.close();
+  }
+});
+test('a lead generic Website ad group with a catalog prepares, its pixel read, and the review says AMCP creates no catalog ads in it yet', async () => {
+  const f = fixture();
+  try {
+    asLeadGeneric(f);
+    const p = await prepareGroup(
+      f,
+      leadCatalogGroup({
+        promotion_target_type: 'EXTERNAL_WEBSITE',
+        optimization_goal: 'CONVERT',
+        pixel_id: '7001',
+        optimization_event: 'FORM',
+      }),
+    );
+    assert.equal(p.success, true, JSON.stringify(p.error ?? p).slice(0, 700));
+    assert.match(p.data.creative_impact.adgroup.catalog.catalog_ads, /r25-smartplus-catalog-3/);
+    assert.equal(f.writes.length, 0);
+  } finally {
+    f.store.close();
+  }
+});
+test('a lead generic Website ad group with a catalog takes the CLICK goal: CPC, no pixel read (review R1)', async () => {
+  const f = fixture();
+  try {
+    asLeadGeneric(f);
+    const p = await prepareGroup(
+      f,
+      leadCatalogGroup({
+        promotion_target_type: 'EXTERNAL_WEBSITE',
+        optimization_goal: 'CLICK',
+        bid_type: 'BID_TYPE_NO_BID',
+        conversion_bid_price: undefined,
+        billing_event: 'CPC',
+      }),
+    );
+    assert.equal(p.success, true, JSON.stringify(p.error ?? p).slice(0, 700));
+    assert.equal(f.count('/v1.3/pixel/list/'), 0);
+    assert.match(p.data.creative_impact.adgroup.catalog.catalog_ads, /r25-smartplus-catalog-3/);
+  } finally {
+    f.store.close();
+  }
+});
+test('a phone call lead ad group that names a catalog prepares with a warning, never a refusal (review R3)', async () => {
+  const f = fixture();
+  try {
+    asLeadGeneric(f);
+    const p = await prepareGroup(
+      f,
+      leadCatalogGroup({
+        promotion_type: 'LEAD_GEN_CLICK_TO_CALL',
+        promotion_target_type: undefined,
+        optimization_goal: 'CLICK',
+        bid_type: 'BID_TYPE_NO_BID',
+        conversion_bid_price: undefined,
+        billing_event: 'CPC',
+      }),
+    );
+    assert.equal(p.success, true, JSON.stringify(p.error ?? p).slice(0, 700));
+    assert.match(p.data.creative_impact.adgroup.catalog.catalog_warning, /TikTok decides/);
+    assert.equal(f.writes.length, 0);
+  } finally {
+    f.store.close();
+  }
+});
+// ---- review R4: the lead generic Instant Form ad of posts, through the real service ----
+const leadAd = (base = postAd({product_specific_type: 'ALL'})) => ({
+  ...base,
+  page_list: [{page_id: '7700149'}],
+  landing_page_url_list: undefined,
+});
+const asInstantFormGroup = f =>
+  Object.assign(f.groups.get('9100'), {
+    promotion_type: 'LEAD_GENERATION',
+    promotion_target_type: 'INSTANT_PAGE',
+    optimization_goal: 'LEAD_GENERATION',
+  });
+test('a lead generic Instant Form ad of posts with ALL is prepared and executed once; toggle true is refused with nothing written (review R4)', async () => {
+  const f = fixture();
+  try {
+    asLeadGeneric(f);
+    asInstantFormGroup(f);
+    const p = await prepareAd(f, leadAd());
+    assert.equal(p.success, true, JSON.stringify(p.error ?? p).slice(0, 700));
+    assert.equal(p.data.creative_impact.catalog_ad.products.product_specific_type, 'ALL');
+    const done = await f.execute(p.data.review_id);
+    assert.equal(done.success, true, JSON.stringify(done.error ?? done).slice(0, 700));
+    assert.equal(f.writes.length, 1);
+    assert.equal(f.writes[0].b.ad_configuration.product_specific_type, 'ALL');
+    const toggled = await prepareAd(f, leadAd(adBody()));
+    assertRefused(toggled, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length - 1});
+    assert.equal(toggled.error.details.field, 'ad_configuration.catalog_creative_toggle');
+    assert.equal(f.writes.length, 1, 'nothing more was written');
+  } finally {
+    f.store.close();
+  }
+});
+test('an ad of a lead generic Direct Message ad group with a catalog is refused as not built yet, fixable, with nothing written', async () => {
+  const f = fixture();
+  try {
+    asLeadGeneric(f);
+    Object.assign(f.groups.get('9100'), {
+      promotion_type: 'LEAD_GEN_CLICK_TO_TT_DIRECT_MESSAGE',
+      optimization_goal: 'CLICK',
+    });
+    const r = await prepareAd(f, postAd());
+    assertRefused(r, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
+    assert.equal(r.error.details.field, 'adgroup_id');
+    assert.match(
+      r.error.message,
+      /does not create lead generic catalog ads for Website or Direct Message ad groups yet/,
+    );
+    assert.equal(f.writes.length, 0);
+  } finally {
+    f.store.close();
+  }
+});
+test('a mini series catalog ad names one series: ALL is refused at prepare with nothing written (review S2-4)', async () => {
+  const f = fixture();
+  try {
+    Object.assign(f.campaignRow, {catalog_type: 'MINI_SERIES'});
+    f.state.catalogKind = 'MINI_SERIES';
+    const all = await prepareAd(f, postAd({product_specific_type: 'ALL'}));
+    assertRefused(all, 'INVALID_TIKTOK_SMART_PLUS_AD', {writes: () => f.writes.length});
+    assert.equal(all.error.details.field, 'ad_configuration.product_specific_type');
+    assert.equal(f.writes.length, 0);
+  } finally {
+    f.store.close();
+  }
+});
+test('the product set of a catalog ad is read by its ID', async () => {
+  const f = fixture();
+  try {
+    const p = await prepareAd(f, adBody({product_specific_type: 'PRODUCT_SET', product_set_id: '81'}));
+    assert.equal(p.success, true, JSON.stringify(p.error ?? p).slice(0, 700));
+    assert.deepEqual(f.state.setQueries, ['81'], 'the set read names the set it wants');
   } finally {
     f.store.close();
   }

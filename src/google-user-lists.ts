@@ -1,5 +1,6 @@
 import {MirrorError} from './errors.js';
 import type {JsonObject} from './types.js';
+import {violationSet} from './violation-set.js';
 
 /**
  * Rule-based Google Ads user lists (website and app visitors), per the v23 UserList, RuleBasedUserListInfo,
@@ -47,120 +48,210 @@ function keys(v: JsonObject, allowed: string[], at: string) {
 /** Operation-level checks, before the generic configuration field checks, so each refusal says why. */
 export function assertGoogleUserListOperation(kind: string, op: JsonObject): void {
   if (kind !== 'userLists') return;
-  if (op.remove !== undefined)
-    invalid('User list removal is not qualified: a removed list stops the campaigns and ad groups that target it.');
+  // r25-violations-waves-2a: every broken rule at once.
+  const set = violationSet('INVALID_GOOGLE_USER_LIST');
+  set.rule('remove', () => {
+    if (op.remove !== undefined)
+      invalid('User list removal is not qualified: a removed list stops the campaigns and ad groups that target it.');
+  });
   const r = op.create ?? op.update;
-  if (!obj(r)) return;
-  const other = ['crmBasedUserList', 'logicalUserList', 'basicUserList', 'lookalikeUserList', 'similarUserList'].find(
-    k => r[k] !== undefined,
-  );
-  if (other)
-    invalid(
-      other === 'crmBasedUserList'
-        ? 'Customer Match lists upload customer data and are not qualified here; create a rule-based list.'
-        : '"' + other + '" lists are not qualified; create a rule-based list.',
-    );
-  if (r.membershipLifeSpan !== undefined)
-    invalid('membershipLifeSpan is ignored for rule-based lists; set lookbackWindowDays on each rule instead.');
+  if (obj(r)) {
+    set.rule('create', () => {
+      const other = [
+        'crmBasedUserList',
+        'logicalUserList',
+        'basicUserList',
+        'lookalikeUserList',
+        'similarUserList',
+      ].find(k => r[k] !== undefined);
+      if (other)
+        invalid(
+          other === 'crmBasedUserList'
+            ? 'Customer Match lists upload customer data and are not qualified here; create a rule-based list.'
+            : '"' + other + '" lists are not qualified; create a rule-based list.',
+        );
+    });
+    set.rule('membershipLifeSpan', () => {
+      if (r.membershipLifeSpan !== undefined)
+        invalid('membershipLifeSpan is ignored for rule-based lists; set lookbackWindowDays on each rule instead.');
+    });
+  }
+  set.done();
 }
-function ruleItem(item: unknown, at: string) {
-  if (!obj(item)) invalid(at + ' must be a rule item object.');
-  keys(item, ['name', 'stringRuleItem', 'numberRuleItem', 'dateRuleItem'], at);
-  if (typeof item.name !== 'string' || !ruleName.test(item.name))
-    invalid(
-      at +
-        '.name must be a tag parameter name such as url__ or ref_url__ (letters, digits and underscores, not starting with a digit).',
-    );
-  const kinds = ['stringRuleItem', 'numberRuleItem', 'dateRuleItem'].filter(k => item[k] !== undefined);
-  if (kinds.length !== 1) invalid(at + ' needs exactly one of stringRuleItem, numberRuleItem and dateRuleItem.');
+type RuleSet = ReturnType<typeof violationSet>;
+/** One rule item; the type and the kind object guard what reads them, and the URL rule reads a value that held. */
+function ruleItem(item: unknown, at: string, set: RuleSet) {
+  if (!set.rule(at, () => !obj(item) && invalid(at + ' must be a rule item object.'))) return;
+  const it = item as JsonObject;
+  set.rule(at, () => keys(it, ['name', 'stringRuleItem', 'numberRuleItem', 'dateRuleItem'], at));
+  set.rule(at + '.name', () => {
+    if (typeof it.name !== 'string' || !ruleName.test(it.name))
+      invalid(
+        at +
+          '.name must be a tag parameter name such as url__ or ref_url__ (letters, digits and underscores, not starting with a digit).',
+      );
+  });
+  const kinds = ['stringRuleItem', 'numberRuleItem', 'dateRuleItem'].filter(k => it[k] !== undefined);
+  if (
+    !set.rule(at, () => {
+      if (kinds.length !== 1) invalid(at + ' needs exactly one of stringRuleItem, numberRuleItem and dateRuleItem.');
+    })
+  )
+    return;
   const kind = kinds[0]!,
-    v = item[kind];
-  if (!obj(v)) invalid(at + '.' + kind + ' must be an object.');
+    v = it[kind];
+  if (!set.rule(at + '.' + kind, () => !obj(v) && invalid(at + '.' + kind + ' must be an object.'))) return;
+  const o = v as JsonObject;
   if (kind === 'stringRuleItem') {
-    keys(v, ['operator', 'value'], at + '.' + kind);
-    if (!stringOps.includes(v.operator))
-      invalid(at + '.stringRuleItem.operator must be one of ' + stringOps.join(', ') + '.');
-    if (typeof v.value !== 'string' || !v.value || [...v.value].length > 1024 || /[\u0000-\u001f]/.test(v.value))
-      invalid(at + '.stringRuleItem.value must be nonempty text of at most 1024 characters.');
-    if (['url__', 'ref_url__'].includes(item.name) && /["'()\t\n\r]/.test(v.value))
-      invalid(at + '.stringRuleItem.value: URL rules cannot contain quotes, parentheses, tabs or newlines.');
+    set.rule(at + '.' + kind, () => keys(o, ['operator', 'value'], at + '.' + kind));
+    set.rule(at + '.stringRuleItem.operator', () => {
+      if (!stringOps.includes(o.operator))
+        invalid(at + '.stringRuleItem.operator must be one of ' + stringOps.join(', ') + '.');
+    });
+    const text = set.rule(at + '.stringRuleItem.value', () => {
+      if (typeof o.value !== 'string' || !o.value || [...o.value].length > 1024 || /[\u0000-\u001f]/.test(o.value))
+        invalid(at + '.stringRuleItem.value must be nonempty text of at most 1024 characters.');
+    });
+    if (text)
+      set.rule(at + '.stringRuleItem.value', () => {
+        if (['url__', 'ref_url__'].includes(it.name) && /["'()\t\n\r]/.test(o.value))
+          invalid(at + '.stringRuleItem.value: URL rules cannot contain quotes, parentheses, tabs or newlines.');
+      });
   } else if (kind === 'numberRuleItem') {
-    keys(v, ['operator', 'value'], at + '.' + kind);
-    if (!numberOps.includes(v.operator))
-      invalid(at + '.numberRuleItem.operator must be one of ' + numberOps.join(', ') + '.');
-    if (typeof v.value !== 'number' || !Number.isFinite(v.value))
-      invalid(at + '.numberRuleItem.value must be a number.');
+    set.rule(at + '.' + kind, () => keys(o, ['operator', 'value'], at + '.' + kind));
+    set.rule(at + '.numberRuleItem.operator', () => {
+      if (!numberOps.includes(o.operator))
+        invalid(at + '.numberRuleItem.operator must be one of ' + numberOps.join(', ') + '.');
+    });
+    set.rule(at + '.numberRuleItem.value', () => {
+      if (typeof o.value !== 'number' || !Number.isFinite(o.value))
+        invalid(at + '.numberRuleItem.value must be a number.');
+    });
   } else {
-    keys(v, ['operator', 'value', 'offsetInDays'], at + '.' + kind);
-    if (!dateOps.includes(v.operator))
-      invalid(at + '.dateRuleItem.operator must be one of ' + dateOps.join(', ') + '.');
-    if ((v.value === undefined) === (v.offsetInDays === undefined))
-      invalid(at + '.dateRuleItem needs value or offsetInDays, not both; Google lets value override offsetInDays.');
-    if (v.value !== undefined && (typeof v.value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v.value)))
-      invalid(at + '.dateRuleItem.value must be YYYY-MM-DD, in the customer time zone.');
-    if (v.offsetInDays !== undefined && !integer(v.offsetInDays, -3650, 3650))
-      invalid(at + '.dateRuleItem.offsetInDays must be a whole number of days.');
+    set.rule(at + '.' + kind, () => keys(o, ['operator', 'value', 'offsetInDays'], at + '.' + kind));
+    set.rule(at + '.dateRuleItem.operator', () => {
+      if (!dateOps.includes(o.operator))
+        invalid(at + '.dateRuleItem.operator must be one of ' + dateOps.join(', ') + '.');
+    });
+    set.rule(at + '.dateRuleItem', () => {
+      if ((o.value === undefined) === (o.offsetInDays === undefined))
+        invalid(at + '.dateRuleItem needs value or offsetInDays, not both; Google lets value override offsetInDays.');
+    });
+    set.rule(at + '.dateRuleItem.value', () => {
+      if (o.value !== undefined && (typeof o.value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(o.value)))
+        invalid(at + '.dateRuleItem.value must be YYYY-MM-DD, in the customer time zone.');
+    });
+    set.rule(at + '.dateRuleItem.offsetInDays', () => {
+      if (o.offsetInDays !== undefined && !integer(o.offsetInDays, -3650, 3650))
+        invalid(at + '.dateRuleItem.offsetInDays must be a whole number of days.');
+    });
   }
 }
-function operand(o: unknown, at: string) {
-  if (!obj(o)) invalid(at + ' must be an operand object.');
-  keys(o, ['rule', 'lookbackWindowDays'], at);
-  if (!integer(o.lookbackWindowDays, 1, 540))
-    invalid(
-      at +
-        '.lookbackWindowDays must be 1-540 days: rule-based lists ignore membershipLifeSpan, so each rule states how far back visits count.',
-    );
+function operand(op: unknown, at: string, set: RuleSet) {
+  if (!set.rule(at, () => !obj(op) && invalid(at + ' must be an operand object.'))) return;
+  const o = op as JsonObject;
+  set.rule(at, () => keys(o, ['rule', 'lookbackWindowDays'], at));
+  set.rule(at + '.lookbackWindowDays', () => {
+    if (!integer(o.lookbackWindowDays, 1, 540))
+      invalid(
+        at +
+          '.lookbackWindowDays must be 1-540 days: rule-based lists ignore membershipLifeSpan, so each rule states how far back visits count.',
+      );
+  });
   const r = o.rule;
-  if (!obj(r)) invalid(at + '.rule must be an object.');
-  keys(r, ['ruleType', 'ruleItemGroups'], at + '.rule');
-  if (r.ruleType !== undefined && r.ruleType !== 'OR_OF_ANDS')
-    invalid(at + '.rule.ruleType: flexible rule lists support only OR_OF_ANDS.');
-  const groups = r.ruleItemGroups;
-  if (!Array.isArray(groups) || !groups.length || groups.length > maxGroups)
-    invalid(at + '.rule.ruleItemGroups must hold 1-' + maxGroups + ' groups.');
-  groups.forEach((g: unknown, i: number) => {
+  if (!set.rule(at + '.rule', () => !obj(r) && invalid(at + '.rule must be an object.'))) return;
+  const rule = r as JsonObject;
+  set.rule(at + '.rule', () => keys(rule, ['ruleType', 'ruleItemGroups'], at + '.rule'));
+  set.rule(at + '.rule.ruleType', () => {
+    if (rule.ruleType !== undefined && rule.ruleType !== 'OR_OF_ANDS')
+      invalid(at + '.rule.ruleType: flexible rule lists support only OR_OF_ANDS.');
+  });
+  const groups = rule.ruleItemGroups;
+  if (
+    !set.rule(at + '.rule.ruleItemGroups', () => {
+      if (!Array.isArray(groups) || !groups.length || groups.length > maxGroups)
+        invalid(at + '.rule.ruleItemGroups must hold 1-' + maxGroups + ' groups.');
+    })
+  )
+    return;
+  (groups as unknown[]).forEach((g: unknown, i: number) => {
     const gat = at + '.rule.ruleItemGroups[' + i + ']';
-    if (!obj(g)) invalid(gat + ' must be an object.');
-    keys(g, ['ruleItems'], gat);
-    if (!Array.isArray(g.ruleItems) || !g.ruleItems.length || g.ruleItems.length > maxItems)
-      invalid(gat + '.ruleItems must hold 1-' + maxItems + ' items.');
-    g.ruleItems.forEach((item: unknown, j: number) => ruleItem(item, gat + '.ruleItems[' + j + ']'));
+    if (!set.rule(gat, () => !obj(g) && invalid(gat + ' must be an object.'))) return;
+    const group = g as JsonObject;
+    set.rule(gat, () => keys(group, ['ruleItems'], gat));
+    const items = group.ruleItems;
+    if (
+      !set.rule(gat + '.ruleItems', () => {
+        if (!Array.isArray(items) || !items.length || items.length > maxItems)
+          invalid(gat + '.ruleItems must hold 1-' + maxItems + ' items.');
+      })
+    )
+      return;
+    (items as unknown[]).forEach((item: unknown, j: number) => ruleItem(item, gat + '.ruleItems[' + j + ']', set));
   });
 }
 /** Record checks after the generic field checks: an open rule-based list with explicit operators and lookback windows. */
 export function assertGoogleUserListRecord(kind: string, r: JsonObject, creating: boolean): void {
   if (kind !== 'userLists') return;
-  if (
-    r.description !== undefined &&
-    (typeof r.description !== 'string' || [...r.description].length > 1024 || /[\u0000\r\n]/.test(r.description))
-  )
-    invalid('description must be at most 1024 characters without line breaks.');
-  if (r.membershipStatus !== undefined && !(creating ? ['OPEN'] : ['OPEN', 'CLOSED']).includes(r.membershipStatus))
-    invalid(
-      creating ? 'Create the list OPEN; a CLOSED list collects no one.' : 'membershipStatus must be OPEN or CLOSED.',
-    );
-  if (!creating) return;
+  const set = violationSet('INVALID_GOOGLE_USER_LIST');
+  set.rule('description', () => {
+    if (
+      r.description !== undefined &&
+      (typeof r.description !== 'string' || [...r.description].length > 1024 || /[\u0000\r\n]/.test(r.description))
+    )
+      invalid('description must be at most 1024 characters without line breaks.');
+  });
+  set.rule('membershipStatus', () => {
+    if (r.membershipStatus !== undefined && !(creating ? ['OPEN'] : ['OPEN', 'CLOSED']).includes(r.membershipStatus))
+      invalid(
+        creating ? 'Create the list OPEN; a CLOSED list collects no one.' : 'membershipStatus must be OPEN or CLOSED.',
+      );
+  });
+  if (!creating) return set.done();
   const rb = r.ruleBasedUserList;
-  if (!obj(rb)) invalid('ruleBasedUserList must be an object.');
-  keys(rb, ['prepopulationStatus', 'flexibleRuleUserList'], 'ruleBasedUserList');
-  if (rb.prepopulationStatus !== undefined && rb.prepopulationStatus !== 'REQUESTED')
-    invalid(
-      'prepopulationStatus is REQUESTED (include matching visitors from the last 30 days, Display only) or omitted.',
-    );
-  const f = rb.flexibleRuleUserList;
-  if (!obj(f)) invalid('ruleBasedUserList.flexibleRuleUserList is required.');
-  keys(f, ['inclusiveRuleOperator', 'inclusiveOperands', 'exclusiveOperands'], 'flexibleRuleUserList');
-  if (f.inclusiveRuleOperator !== 'AND' && f.inclusiveRuleOperator !== 'OR')
-    invalid('flexibleRuleUserList.inclusiveRuleOperator must be AND or OR.');
-  if (!Array.isArray(f.inclusiveOperands) || !f.inclusiveOperands.length || f.inclusiveOperands.length > maxOperands)
-    invalid('flexibleRuleUserList.inclusiveOperands must hold 1-' + maxOperands + ' operands.');
+  if (!set.rule('ruleBasedUserList', () => !obj(rb) && invalid('ruleBasedUserList must be an object.')))
+    return set.done();
+  const b = rb as JsonObject;
+  set.rule('ruleBasedUserList', () => keys(b, ['prepopulationStatus', 'flexibleRuleUserList'], 'ruleBasedUserList'));
+  set.rule('ruleBasedUserList.prepopulationStatus', () => {
+    if (b.prepopulationStatus !== undefined && b.prepopulationStatus !== 'REQUESTED')
+      invalid(
+        'prepopulationStatus is REQUESTED (include matching visitors from the last 30 days, Display only) or omitted.',
+      );
+  });
+  const flex = b.flexibleRuleUserList;
   if (
-    f.exclusiveOperands !== undefined &&
-    (!Array.isArray(f.exclusiveOperands) || f.exclusiveOperands.length > maxOperands)
+    !set.rule(
+      'ruleBasedUserList.flexibleRuleUserList',
+      () => !obj(flex) && invalid('ruleBasedUserList.flexibleRuleUserList is required.'),
+    )
   )
-    invalid('flexibleRuleUserList.exclusiveOperands holds at most ' + maxOperands + ' operands.');
-  f.inclusiveOperands.forEach((o: unknown, i: number) => operand(o, 'inclusiveOperands[' + i + ']'));
-  (f.exclusiveOperands ?? []).forEach((o: unknown, i: number) => operand(o, 'exclusiveOperands[' + i + ']'));
+    return set.done();
+  const f = flex as JsonObject;
+  set.rule('flexibleRuleUserList', () =>
+    keys(f, ['inclusiveRuleOperator', 'inclusiveOperands', 'exclusiveOperands'], 'flexibleRuleUserList'),
+  );
+  set.rule('flexibleRuleUserList.inclusiveRuleOperator', () => {
+    if (f.inclusiveRuleOperator !== 'AND' && f.inclusiveRuleOperator !== 'OR')
+      invalid('flexibleRuleUserList.inclusiveRuleOperator must be AND or OR.');
+  });
+  const inclusive = set.rule('flexibleRuleUserList.inclusiveOperands', () => {
+    if (!Array.isArray(f.inclusiveOperands) || !f.inclusiveOperands.length || f.inclusiveOperands.length > maxOperands)
+      invalid('flexibleRuleUserList.inclusiveOperands must hold 1-' + maxOperands + ' operands.');
+  });
+  const exclusive = set.rule('flexibleRuleUserList.exclusiveOperands', () => {
+    if (
+      f.exclusiveOperands !== undefined &&
+      (!Array.isArray(f.exclusiveOperands) || f.exclusiveOperands.length > maxOperands)
+    )
+      invalid('flexibleRuleUserList.exclusiveOperands holds at most ' + maxOperands + ' operands.');
+  });
+  // An operand list is walked only when its own size rule held.
+  if (inclusive)
+    f.inclusiveOperands.forEach((o: unknown, i: number) => operand(o, 'inclusiveOperands[' + i + ']', set));
+  if (exclusive)
+    (f.exclusiveOperands ?? []).forEach((o: unknown, i: number) => operand(o, 'exclusiveOperands[' + i + ']', set));
+  set.done();
 }
 /** For updates: the existing list is a rule-based list this account can edit. */
 export function validateGoogleUserListState(found: JsonObject): void {

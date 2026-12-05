@@ -170,6 +170,10 @@ const ADDED = {
   // the name, which is one entry here (M4a merge 7).
   tiktok_native_action: {
     audit_status: 'TikTok’s review of a Search Ads keyword, which completes by itself after the ad group is created',
+    // r25-smartplus-catalog-rest (2026-12-05): AMCP's own key for the catalog overview's approved, rejected and processing counts, read anew at every
+    // review and execute (get-the-overview-of-a-catalog); the counts move as TikTok audits the feed, and no rule hashes them.
+    catalog_counts_read_now:
+      'the catalog overview’s product counts by audit status, which TikTok’s audit changes by itself',
   },
   // L4-13: X states these per read, and its batch family already left them out (src/x-entity-batches.ts).
   x_ads_native_action: {servable: 'X computes it per read', reasons_not_servable: 'X computes it per read'},
