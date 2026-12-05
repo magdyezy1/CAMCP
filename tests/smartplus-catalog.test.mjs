@@ -20,7 +20,7 @@ import {
   tiktokSmartPlusAdReads,
   tiktokSmartPlusAdVerification,
 } from '../dist/src/tiktok-smart-plus-ads.js';
-import {changedKeyViolations} from '../dist/src/tiktok-smart-plus-restate.js';
+import {changedKeyViolations, restateConfiguration} from '../dist/src/tiktok-smart-plus-restate.js';
 import {resolveTiktokAttached} from '../dist/src/tiktok-attached.js';
 import {assertRefused} from './helpers/assert-refused.mjs';
 
@@ -476,14 +476,14 @@ test('catalog ad group fill: the one catalog of the campaign’s kind is filled,
     fill(webGroup(noCatalogIds), {catalogs: [attachedCatalog('7100', '7200', 'Shop')], types: {}}),
     x => assertRefused(x, 'RESOURCE_SCOPE_REQUIRED'),
   );
-  // a list that was not read to its end proves nothing: the one catalog is not filled
+  // a list that was not read to its end proves nothing: the one catalog is not filled, but it is named (a choice of one, F2 review S1-1)
   await assert.rejects(
     fill(webGroup(noCatalogIds), {
       catalogs: [attachedCatalog('7100', '7200', 'Shop')],
       types: {7100: 'ECOM'},
       state: 'incomplete',
     }),
-    x => assertRefused(x, 'RESOURCE_SCOPE_REQUIRED') && /did not finish/.test(x.message),
+    x => assertRefused(x, 'TIKTOK_CATALOG_CHOICE_REQUIRED') && x.details.candidates.map(c => c.id).join() === '7100',
   );
   // a typed catalog_id is the caller's: untouched, and no catalog is read
   // (the typed Business Center is the one that holds an attached catalog, so only the typed catalog_id keeps it from being replaced)
@@ -1174,8 +1174,13 @@ test('restating a catalog ad’s configuration unchanged is no change; a catalog
     call_to_action_id: '700',
   };
   assert.deepEqual(changedKeyViolations(current, {...current}), []);
-  // the type changes but the old type's key is left over, which AMCP cannot clear: refused, naming the type
-  assert.ok(changedKeyViolations(current, {...current, product_specific_type: 'ALL'}).length > 0);
+  // the type changes: the old type's key is not restated (S2-2), so the edit is whole and TikTok decides
+  const toAll = restateConfiguration(current, {product_specific_type: 'ALL'}, {ad: '1', push: false});
+  assert.equal(toAll.config.product_set_id, undefined);
+  assert.deepEqual(changedKeyViolations(current, toAll.config), []);
+  // the new type's own key is the page's requirement
+  const all = {product_specific_type: 'ALL', call_to_action_id: '700'};
+  assert.ok(changedKeyViolations(all, {...all, product_specific_type: 'PRODUCT_SET'}).length > 0);
   // another product set of the catalog is a qualified change
   assert.deepEqual(changedKeyViolations(current, {...current, product_set_id: '82'}), []);
   // an ad without a catalog (UNSET) keeps the earlier refusals
@@ -1225,7 +1230,7 @@ test('S2-3: a candidate whose proof read failed is unknown: nothing is filled, t
       types: {7102: 'ECOM'},
       fail: ['7102'],
     }),
-    x => assertRefused(x, 'RESOURCE_SCOPE_REQUIRED') && /did not finish/.test(x.message),
+    x => assertRefused(x, 'RESOURCE_SCOPE_REQUIRED') && /did not return a record AMCP can use/.test(x.message),
   );
   // a row with no catalog_type cannot be judged against the campaign's kind
   await assert.rejects(

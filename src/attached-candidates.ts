@@ -45,6 +45,11 @@ export type AttachedState = 'read' | 'incomplete' | 'unread';
 export interface AttachedLookup {
   readonly candidates: AttachedCandidate[];
   readonly state: AttachedState;
+  /**
+   * Why an `incomplete` list is (r25-smartplus-catalog-3a, F2): the codes of the failures that name this account or the whole kind (`ASSET_SYNC_LIMIT`,
+   * `ASSET_RESPONSE_INVALID`...), never their text. Absent for a list that was read.
+   */
+  readonly reasons?: readonly string[];
 }
 
 export interface AttachedQuery {
@@ -114,7 +119,16 @@ export function attachedFrom(doc: JsonObject | undefined, gateway: string, query
       group.complete !== true &&
       (!diagnostics.length ||
         diagnostics.some(d => d.account_id === undefined || normalizeAccount(gateway, d.account_id) === wanted));
-  return {candidates, state: failed ? 'incomplete' : 'read'};
+  if (!failed) return {candidates, state: 'read'};
+  const reasons = [
+    ...new Set(
+      diagnostics
+        .filter(d => d.account_id === undefined || normalizeAccount(gateway, d.account_id) === wanted)
+        .map(d => (typeof d.code === 'string' && /^[A-Z_]{1,64}$/.test(d.code) ? d.code : undefined))
+        .filter((c): c is string => c !== undefined),
+    ),
+  ];
+  return {candidates, state: 'incomplete', ...(reasons.length ? {reasons} : {})};
 }
 
 /**

@@ -705,11 +705,13 @@ async function fillCatalog(
   if (!campaign || !catalogFillCampaign(campaign, b)) return;
   const kinds = catalogKindsFor(campaign);
   // F2 (live finding, 2026-12-05): an ad group of a catalog campaign that names no catalog hears what discovery found, also when the advertiser has none attached.
+  const why = incompleteWhy(lookup, typed);
   if (!lookup.candidates.length)
     throw new MirrorError(
       'INVALID_TIKTOK_SMART_PLUS_ADGROUP',
       catalogLead(b, campaign) +
-        attachedMissing(lookup.state, 'catalog', catalogLacks(campaign, kinds, typed, {listed: 0, other: [], unknown: []})),
+        (why ??
+          attachedMissing(lookup.state, 'catalog', catalogLacks(campaign, kinds, typed, {listed: 0, other: [], unknown: []}))),
       {field: 'catalog_id', account_id: advertiser},
     );
   if (lookup.candidates.length > catalogCandidateLimit)
@@ -738,8 +740,9 @@ async function fillCatalog(
   }
   const lacks = catalogLacks(campaign, kinds, typed, {listed, other, unknown: unknown.map(u => u.id)});
   const candidates = [...usable, ...unknown];
-  if (candidates.length > 1)
-    throw choiceRefusal(
+  // Several are a choice; so is the one catalog found on a list that could not be read to its end: it is named, never filled (F2, review S1-1).
+  if (candidates.length > 1 || (usable.length === 1 && lookup.state !== 'read')) {
+    const choice = choiceRefusal(
       {code: 'TIKTOK_CATALOG_CHOICE_REQUIRED', label: 'TikTok catalog', plural: 'TikTok catalogs', field: 'catalog_id'},
       candidates.map(c => ({id: c.id, ...(c.name ? {name: c.name} : {})})),
       id => {
@@ -755,6 +758,8 @@ async function fillCatalog(
         };
       },
     );
+    throw why ? new MirrorError(choice.code, choice.message + ' ' + why, choice.details, choice.status) : choice;
+  }
   if (usable.length === 1 && lookup.state === 'read') {
     const only = usable[0]!;
     next.catalog_id = only.id;
@@ -764,9 +769,9 @@ async function fillCatalog(
   }
   throw refusal(
     catalogLead(b, campaign) +
-      attachedMissing(unknown.length || usable.length ? 'incomplete' : lookup.state, 'catalog', lacks) +
-      // A catalog whose read failed says why it cannot be used, beside the incomplete-list sentence (F2).
-      (unknown.length ? ' ' + lacks : ''),
+      (why ?? attachedMissing(lookup.state, 'catalog', lacks)) +
+      // A catalog whose read failed says why it cannot be used, beside the sentence of a list that was not read to its end (F2).
+      (lookup.state !== 'read' && (unknown.length || listed) ? ' ' + lacks : ''),
     {
       account_id: advertiser,
     },
@@ -776,6 +781,25 @@ async function fillCatalog(
  * What an ad group of a catalog campaign that names no catalog is told first (live finding F2, 2026-12-05): the campaign and what it needs. The review's own check
  * says the same words, so a refusal of discovery and one of the review read alike.
  */
+/**
+ * Why a catalog list that could not be read to its end could not (live finding F2 and review S1-1, 2026-12-05): the codes of the failures the sync stored
+ * (`AttachedLookup.reasons`). A cap (`ASSET_SYNC_LIMIT`: a Business Center that lists more catalogs, or advertisers, than one run reads, mostly other advertisers') is
+ * met again by every Sync, so it never suggests one: the catalog IDs are typed, or an administrator binds the catalog. Any other failure may be transient, and a
+ * Sync is suggested. A Business Center is named only when the caller typed it. Undefined for a list that was read, and for one that says nothing of why.
+ */
+const incompleteWhy = (lookup: {state: string; reasons?: readonly string[]}, typed: string | undefined): string | undefined => {
+  if (lookup.state !== 'incomplete' || !lookup.reasons?.length) return undefined;
+  const bc = typed !== undefined ? ' (Business Center ' + typed + ')' : '';
+  return lookup.reasons.includes('ASSET_SYNC_LIMIT')
+    ? 'TikTok’s catalog lists for this login are longer than one read covers' +
+        bc +
+        ': a Business Center lists more catalogs, mostly other advertisers’, than AMCP can match to advertisers in one run, so it cannot say which catalog belongs to this advertiser, and a Sync reads the same cap again. Send catalog_id and catalog_authorized_bc_id yourself (AMCP’s read of that catalog proves them), or ask an administrator to bind the catalog to this advertiser.'
+    : 'A Business Center of this login could not be read to the end' +
+        bc +
+        ' (' +
+        lookup.reasons.join(', ') +
+        '), so AMCP cannot say which catalog belongs to this advertiser. Sync the login in Connections and try again, or send catalog_id and catalog_authorized_bc_id yourself.';
+};
 const catalogLead = (b: JsonObject, campaign: JsonObject): string =>
   'Smart+ campaign ' +
   String(b.campaign_id).replace(/[^0-9]/g, '') +

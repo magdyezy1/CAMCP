@@ -1052,7 +1052,7 @@ export function tiktokSmartPlusAdReads(plan: CompiledRequest): Read[] {
   // searched in the advertiser's library for is_carousel_usable.
   if (catalogCreative(b) && leadCreative(b.creative_list))
     reads.push(
-      catalogIdentityRead(id, leadCreativeInfo(b.creative_list) ?? {}),
+      {...catalogIdentityRead(id, leadCreativeInfo(b.creative_list) ?? {}), push: 'lead_identity' as const},
       ...(assetReads(id, b.creative_list) as AssetRead[]),
     );
   else if (catalogCreative(b)) reads.push(catalogIdentityRead(id, b.ad_configuration as JsonObject));
@@ -1226,6 +1226,10 @@ export function tiktokSmartPlusAdState(read: CompiledRequest, d: JsonObject): Js
           is_gpppa: i.is_gpppa ?? null,
           // Only for an identity an upload is published under (r25-m4b-smartpush; "Get info about an identity", read 2026-11-21).
           ...(pushReadOf(read) === 'identity' ? {can_push_video: i.can_push_video ?? null} : {}),
+          // The lead generic ad's identity "must return can_manage_message as true" for a Direct Message ad (create-upgraded-smart-lead-generic-catalog-ads, read
+          // 2026-12-05); kept only for the identity read of a lead carousel (its own mark), so that no other review's state changes. Whether /identity/info/
+          // returns it is for the live check: a field it does not return is null, and only a known false refuses.
+          ...(pushReadOf(read) === 'lead_identity' ? {can_manage_message: i.can_manage_message ?? null} : {}),
         },
       },
     };

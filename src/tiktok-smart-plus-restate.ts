@@ -344,8 +344,16 @@ export function restateConfiguration(
     if (kept) unsent[key] = value;
     else cannot(keyName(key), unlisted);
   };
+  // A catalog ad whose edit changes product_specific_type does not carry the old type's keys back (r25-smartplus-catalog-3a, review S2-2): the page asks for the
+  // new type's keys only, and "you don't need to input product_set_id and product_ids" with ALL. The same rule at review and at execute (the stored plan holds
+  // the new type, which differs from the read's the same way).
+  const switched =
+    isCatalogAd(current) &&
+    typeof sent.product_specific_type === 'string' &&
+    sent.product_specific_type !== current.product_specific_type;
   for (const [key, value] of Object.entries(current)) {
     if (sent[key] !== undefined && key !== 'tracking_info' && key !== 'product_info') continue;
+    if (switched && ['product_set_id', 'product_ids', 'sku_ids'].includes(key)) continue;
     if (!documentedConfigurationKeys.includes(key)) {
       if (!notSet(value)) notListed(key, value);
       continue;

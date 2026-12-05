@@ -16,7 +16,7 @@ import {
   tiktokSmartPlusAdVerification,
 } from '../dist/src/tiktok-smart-plus-ads.js';
 import {catalogAdImpact, catalogAdgroupCheck, catalogFillCampaign} from '../dist/src/tiktok-smart-plus-catalog.js';
-import {changedKeyViolations} from '../dist/src/tiktok-smart-plus-restate.js';
+import {changedKeyViolations, restateConfiguration} from '../dist/src/tiktok-smart-plus-restate.js';
 import {resolveTiktokAttached} from '../dist/src/tiktok-attached.js';
 import {assertRefused} from './helpers/assert-refused.mjs';
 
@@ -126,7 +126,7 @@ const createPlan = body => ({
   warnings: [],
 });
 const attachedCatalog = (id, container, name) => ({id, container, name, proof: '/v1.3/bc/asset/get/'});
-const stageOf = ({catalogs = [], state = 'read', row = campaignRow(), types = {}, fail = []}) => ({
+const stageOf = ({catalogs = [], state = 'read', reasons, row = campaignRow(), types = {}, fail = []}) => ({
   open: () => async read => {
     const path = read.path.replace(/^\/open_api/, '');
     if (path === '/v1.3/catalog/get/' && fail.includes(read.query.catalog_id))
@@ -156,6 +156,7 @@ const stageOf = ({catalogs = [], state = 'read', row = campaignRow(), types = {}
         ? catalogs.filter(c => options?.container === undefined || c.container === options.container)
         : [],
     state,
+    ...(reasons ? {reasons} : {}),
   }),
   learn: () => {},
 });
@@ -203,6 +204,34 @@ test('F2: an ad group with no catalog hears what TikTok lists: none (how to crea
       /other advertisers’ catalogs/.test(e.message) &&
       /send catalog_id and catalog_authorized_bc_id yourself/.test(e.message),
   );
+  // the list could not be read because a Business Center lists more catalogs than one run reads (live finding): why, and a next step that works (no Sync)
+  await assert.rejects(
+    discover(group, {catalogs: [], state: 'incomplete', reasons: ['ASSET_SYNC_LIMIT']}),
+    e =>
+      e.code === 'INVALID_TIKTOK_SMART_PLUS_ADGROUP' &&
+      /longer than one read covers/.test(e.message) &&
+      /Send catalog_id and catalog_authorized_bc_id yourself/.test(e.message) &&
+      /administrator to bind/.test(e.message) &&
+      !/Sync the login/.test(e.message),
+  );
+  // another failure may pass: a Sync is suggested, and no Business Center is named unless the caller typed it
+  await assert.rejects(
+    discover(group, {catalogs: [], state: 'incomplete', reasons: ['ASSET_RESPONSE_INVALID']}),
+    e => /could not be read to the end \(ASSET_RESPONSE_INVALID\)/.test(e.message) && /Sync the login/.test(e.message) && !/Business Center \d/.test(e.message),
+  );
+  // the one catalog found on such a list is named in a choice of one, with the reason, and never filled
+  await assert.rejects(
+    discover(group, {
+      catalogs: [attachedCatalog('7100', '7200', 'Shop')],
+      types: {7100: 'ECOM'},
+      state: 'incomplete',
+      reasons: ['ASSET_SYNC_LIMIT'],
+    }),
+    e =>
+      assertRefused(e, 'TIKTOK_CATALOG_CHOICE_REQUIRED') &&
+      e.details.candidates.map(c => c.id).join() === '7100' &&
+      /longer than one read covers/.test(e.message),
+  );
   // the one catalog of the kind is still filled, and a campaign that is no catalog campaign is left alone
   const plan1 = createPlan(group);
   const said = await resolveTiktokAttached(
@@ -215,8 +244,7 @@ test('F2: an ad group with no catalog hears what TikTok lists: none (how to crea
     await discover(group, {catalogs: [], row: campaignRow({catalog_enabled: false, catalog_type: undefined})}),
     undefined,
   );
-  // a Search catalog campaign is refused by its review, so no catalog is found for it first (review S3-9)
-  assert.equal(catalogFillCampaign(campaignRow({is_search_campaign: true}), group), false);
+  assert.equal(catalogFillCampaign(campaignRow(), group), true);
 });
 
 // ---------- the S3 notes of the catalog module ----------
@@ -364,11 +392,17 @@ test('edits of a catalog ad: its catalog keys change by the update page’s limi
   // another product set; a malformed one is fixable
   assert.deepEqual(changedKeyViolations(held, {...held, product_set_id: '82'}), []);
   assert.equal(changedKeyViolations(held, {...held, product_set_id: 'a b'})[0].field, 'ad_configuration.product_set_id');
-  // PRODUCT_SET to ALL leaves product_set_id behind, which cannot be cleared: refused, naming the type
-  assert.equal(
-    changedKeyViolations(held, {...held, product_specific_type: 'ALL'})[0].field,
-    'ad_configuration.product_specific_type',
-  );
+  // PRODUCT_SET to ALL: the old type's key is not restated, so the edit is whole (the page: with ALL "you don't need to input product_set_id")
+  const toAll = restateConfiguration(held, {product_specific_type: 'ALL'}, {ad: '1', push: false});
+  assert.equal(toAll.config.product_set_id, undefined);
+  assert.deepEqual(changedKeyViolations(held, toAll.config), []);
+  // CUSTOMIZED_PRODUCTS to PRODUCT_SET with the new key: product_ids is left behind in the read only
+  const custom = {product_specific_type: 'CUSTOMIZED_PRODUCTS', product_ids: ['p1'], call_to_action_id: '700'};
+  const toSet = restateConfiguration(custom, {product_specific_type: 'PRODUCT_SET', product_set_id: '82'}, {ad: '1', push: false});
+  assert.equal(toSet.config.product_ids, undefined);
+  assert.deepEqual(changedKeyViolations(custom, toSet.config), []);
+  // the new type's own key is the page's requirement
+  assert.ok(changedKeyViolations(custom, restateConfiguration(custom, {product_specific_type: 'PRODUCT_SET'}, {ad: '1', push: false}).config).length);
   // ALL to CUSTOMIZED_PRODUCTS with its products is a clean change; one list only, at most 20
   const all = {product_specific_type: 'ALL', call_to_action_id: '700'};
   assert.deepEqual(
@@ -390,7 +424,8 @@ test('edits of a catalog ad: its catalog keys change by the update page’s limi
       product_ids: Array.from({length: 21}, (_, i) => 'p' + i),
     }).length,
   );
-  // catalog creatives: never turned off ("you cannot update catalog_creative_toggle to false"), not turned on here, IMAGE and the carousel list are kept
+  // catalog creatives (review S2-3): the page's "cannot turn off" limit is an api_limit only for an ad that holds catalog_media_settings, quoted with its
+  // condition; any other change of the toggle or of catalog_creative_info is not qualified here (never a rule broader than the page)
   const creatives = {
     ...all,
     catalog_creative_toggle: true,
@@ -399,25 +434,19 @@ test('edits of a catalog ad: its catalog keys change by the update page’s limi
   const off = changedKeyViolations(creatives, {...creatives, catalog_creative_toggle: false});
   assert.equal(off[0].kind, 'impossible');
   assert.equal(off[0].alternatives[0].kind, 'api_limit');
-  assert.equal(changedKeyViolations(all, {...all, catalog_creative_toggle: true})[0].kind, 'impossible');
-  assert.deepEqual(
-    changedKeyViolations(creatives, {
-      ...creatives,
-      catalog_creative_info: {catalog_media_settings: ['IMAGE', 'VIDEO'], catalog_carousel_settings: ['COLLAGE_CAROUSEL']},
-    }),
-    [],
-  );
-  assert.ok(
-    changedKeyViolations(creatives, {...creatives, catalog_creative_info: {catalog_media_settings: ['VIDEO']}}).length,
-    'IMAGE cannot be removed',
-  );
-  assert.ok(
-    changedKeyViolations(creatives, {
-      ...creatives,
-      catalog_creative_info: {catalog_media_settings: ['IMAGE'], catalog_carousel_settings: []},
-    }).length,
-    'the carousel list cannot become empty',
-  );
+  assert.match(off[0].message, /If catalog_media_settings is specified during ad creation/);
+  const bare = {...all, catalog_creative_toggle: true};
+  const bareOff = changedKeyViolations(bare, {...bare, catalog_creative_toggle: false});
+  assert.equal(bareOff[0].alternatives[0].kind, 'not_qualified', 'no media settings held: no API limit is claimed');
+  assert.equal(changedKeyViolations(all, {...all, catalog_creative_toggle: true})[0].alternatives[0].kind, 'not_qualified');
+  const info = changedKeyViolations(creatives, {
+    ...creatives,
+    catalog_creative_info: {catalog_carousel_settings: ['COLLAGE_CAROUSEL']},
+  });
+  assert.equal(info[0].alternatives[0].kind, 'not_qualified');
+  assert.equal(info[0].field, 'ad_configuration.catalog_creative_info');
+  // restated unchanged, the creative settings are no change
+  assert.deepEqual(changedKeyViolations(creatives, {...creatives}), []);
   // an ad whose read shows no catalog keeps the earlier refusals
   const plain = {product_specific_type: 'UNSET', call_to_action_id: '700'};
   assert.ok(changedKeyViolations(plain, {...plain, product_specific_type: 'ALL'}).length);
@@ -478,11 +507,16 @@ test('lead generic catalog creatives: the carousel names its identity, end card 
   adNo(leadAd({identity_type: 'TT_USER', identity_id: 'idn-1'}), 'ad_configuration.identity_type');
   adNo(leadAd({}, {creative_list: [leadCarousel({identity_type: 'CUSTOMIZED_USER'})]}), 'creative_list/identity_type');
   adNo(leadAd({}, {creative_list: [leadCarousel({identity_authorized_bc_id: undefined})]}), 'creative_list/identity_authorized_bc_id');
-  adNo(leadAd({}, {creative_list: [leadCarousel({image_info: undefined})]}), 'creative_list');
+  // the end card image is optional in the shape (the website and app guide's carousel has none) and the lead group's state requires it
+  adOk(leadAd({}, {creative_list: [leadCarousel({image_info: undefined})]}));
   adNo(leadAd({}, {creative_list: [leadCarousel({music_info: undefined})]}), 'creative_list');
   adNo(leadAd({}, {creative_list: [leadCarousel(), leadCarousel()]}), 'creative_list');
-  // product information is CATALOG, with at most two display fields and two GENERIC tags (three with both prices)
-  adNo(leadAd({product_info_enabled: undefined}), 'ad_configuration.product_info_enabled');
+  // a single video beside the carousel does not turn the creatives into the wrong kind (3b builds it); it is refused here as not qualified yet
+  adNo(
+    leadAd({}, {creative_list: [{creative_info: {ad_format: 'SINGLE_VIDEO', identity_type: 'TT_USER', identity_id: 'tt-1', video_info: {video_id: 'v1'}, image_info: [{web_uri: 'c1'}]}}, leadCarousel()]}),
+    'creative_list',
+  );
+  // product information: at most two display fields and two GENERIC tags (three with both prices)
   adNo(leadAd({product_display_field_list: ['RATING', 'PRICE', 'DESCRIPTION']}), 'ad_configuration.product_display_field_list');
   adNo(leadAd({product_display_field_list: ['STARS']}), 'ad_configuration.product_display_field_list');
   adNo(leadAd({product_info: {catalog_tag_list: ['PRICE']}}), 'ad_configuration.product_info.catalog_tag_list');
@@ -582,6 +616,21 @@ test('the ads of a lead generic Website ad group with a catalog: posts bound to 
       {creative_list: [{creative_info: {ad_format: 'CATALOG_CAROUSEL', music_info: {music_id: 'music-1'}}}]},
     ),
     leadState(),
+    'INVALID_TIKTOK_SMART_PLUS_AD',
+    'creative_list',
+  );
+  // the lead group needs the end card image and CATALOG product information (judged at the state: the shape leaves them to the group's kind)
+  const noImage = leadAd({}, {creative_list: [leadCarousel({image_info: undefined})]});
+  prereqNo(noImage, leadState({images: undefined}), 'INVALID_TIKTOK_SMART_PLUS_AD', 'creative_list/image_info');
+  prereqNo(leadAd({product_info_enabled: undefined, product_info: undefined}), leadState(), 'INVALID_TIKTOK_SMART_PLUS_AD', 'ad_configuration.product_info_enabled');
+  // a website and app campaign's carousel may name its Spark identity itself, with generic product information, and needs no end card image (S2-4)
+  const wapRow = leadCampaignRow({objective_type: 'WEB_CONVERSIONS', sales_destination: 'WEB_AND_APP'});
+  const wapGroup = leadGroupRow({promotion_type: 'WEBSITE', promotion_target_type: undefined});
+  prereqOk(noImage, leadState({row: wapRow, group: wapGroup, images: undefined}));
+  // ... which a plain website campaign's carousel may not: its identity is in ad_configuration
+  prereqNo(
+    noImage,
+    leadState({row: leadCampaignRow({objective_type: 'WEB_CONVERSIONS', sales_destination: 'WEBSITE', catalog_type: 'ECOMMERCE'}), group: wapGroup, images: undefined}),
     'INVALID_TIKTOK_SMART_PLUS_AD',
     'creative_list',
   );
