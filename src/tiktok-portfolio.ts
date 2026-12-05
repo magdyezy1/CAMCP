@@ -3,6 +3,7 @@ import type {Store} from './store.js';
 import type {Actor, JsonObject} from './types.js';
 import {openCursor, sealCursor} from './signed-cursor.js';
 import {portfolioAuthority, portfolioReader, withPortfolioBudget, type PortfolioAdapter} from './portfolio-runner.js';
+import {projectSmartPlusReview} from './tiktok-smart-plus-review-status.js';
 
 const gateway = 'tiktok_native_action';
 const nativeId = (v: unknown): v is string => typeof v === 'string' && /^[1-9][0-9]{0,31}$/.test(v);
@@ -86,7 +87,12 @@ const smartFields = (entity: string) =>
 /** Standard advertiser-scoped list routes, and with smart_plus the Upgraded Smart+ ones. GMV Max and other specialized routes remain independent. */
 export async function tiktokPortfolioPage(store: Store, call: ToolCall, actor: Actor, input: JsonObject) {
   const config = input.requirements ?? {};
-  validate(config, ['entity', 'campaign_id', 'adgroup_id', 'smart_plus']);
+  validate(config, ['entity', 'campaign_id', 'adgroup_id', 'smart_plus', 'review']);
+  // r25-m4b-smartinsight (matrix R4): review: true adds each Upgraded Smart+ ad's review status to its row, read with the ad review info of the
+  // page's ads (src/tiktok-smart-plus-review-status.ts). It is a read of the same page, so no new action exists.
+  if (config.review !== undefined && typeof config.review !== 'boolean') bad('review is true or false.');
+  if (config.review === true && !(config.smart_plus === true && (config.entity ?? 'campaign') === 'ad'))
+    bad('review: true lists the review status of Upgraded Smart+ ads: use it with smart_plus: true and entity: ad.');
   // R2.5 M5 (r25-m5-verify, L1-13): smart_plus: true lists the Upgraded Smart+ campaigns, ad groups or ads (their own get routes, the ones the Smart+ writes read) in
   // place of the standard ones; each row says smart_plus: true. Without it the standard rows are exactly as before.
   if (config.smart_plus !== undefined && typeof config.smart_plus !== 'boolean') bad('smart_plus is true or false.');
@@ -266,6 +272,23 @@ export async function tiktokPortfolioPage(store: Store, call: ToolCall, actor: A
           native,
         };
       });
+      if (config.review === true && rows.length) {
+        const info = await read('tiktok_smart_plus_ad_review_info_get', {
+            advertiser_id: account,
+            smart_plus_ad_ids: rows.map(r => r.id),
+            extra_info_setting: {include_reject_info: true},
+          }),
+          projected = projectSmartPlusReview(info);
+        // The page's ads and no others: a foreign or missing row would put one ad's review on another.
+        if (!projected || projected.ads.some(a => !rows.some(r => r.id === a.smart_plus_ad_id)))
+          invalid('TikTok returned an unreadable or foreign review info.');
+        for (const row of rows as JsonObject[]) {
+          const ad = projected!.ads.find(a => a.smart_plus_ad_id === row.id);
+          row.review = ad
+            ? {...ad, creatives: projected!.creatives.filter(c => c.smart_plus_ad_id === row.id)}
+            : {review_status: null, note: 'TikTok returned no review info for this ad.'};
+        }
+      }
       if (inventory.more && page >= 100)
         bad('This TikTok inventory reached its 100-page bound. Restart inventory.', 'PORTFOLIO_INCOMPLETE');
       const cursor = inventory.more
@@ -290,7 +313,7 @@ export async function tiktokPortfolioPage(store: Store, call: ToolCall, actor: A
         next_cursor: cursor ? sealCursor(cursor, authorization) : null,
         captured_at: Date.now(),
         meaning:
-          'Current TikTok standard campaign/ad-group/ad route inventory, excluding deleted entities. Native money keeps its JSON type and account-currency units, without conversion; budget_mode determines its meaning. Operation and secondary status remain separate and do not prove serving. Smart+ rows come only with smart_plus: true; GMV Max and specialized route coverage is not implied. Page counts may change; this is not a point-in-time snapshot. This read grants no write authority.',
+          'Current TikTok standard campaign/ad-group/ad route inventory, excluding deleted entities. Native money keeps its JSON type and account-currency units, without conversion; budget_mode determines its meaning. Operation and secondary status remain separate and do not prove serving. Smart+ rows come only with smart_plus: true, and an ad row carries its review status with review: true; GMV Max and specialized route coverage is not implied. Page counts may change; this is not a point-in-time snapshot. This read grants no write authority.',
       };
     },
   );

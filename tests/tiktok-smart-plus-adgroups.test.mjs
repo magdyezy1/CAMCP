@@ -344,7 +344,8 @@ test('paused Smart+ ad group creation is a reviewed TikTok family; ad appeals st
       action: 'inspect',
       gateway,
       connection_id: TIKTOK,
-      arguments: f.args({smart_plus_ad_id: '9200000000000001'}, 'tiktok_smart_plus_ad_appeal'),
+      // r25-m4b-smartinsight: the Smart+ ad appeal is a reviewed family now; the classic ad group appeal is still withheld.
+      arguments: f.args({adgroup_id: '9200000000000001'}, 'tiktok_adgroup_appeal'),
     });
     assert.notEqual(u.data?.review_contract_supported, true, JSON.stringify(u));
     assert.equal(f.requests.length, 0);

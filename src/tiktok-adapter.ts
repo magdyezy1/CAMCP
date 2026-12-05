@@ -66,6 +66,7 @@ import {stable} from './security.js';
 import {errorInteger, errorObject} from './provider-error-core.js';
 import type {ProviderErrorClass, ProviderErrorContext, ProviderErrorInput} from './provider-error-taxonomy.js';
 import {tiktokPreviewPlan, tiktokPreviewRoute, tiktokPreviewVariantPath} from './tiktok-preview-reads.js';
+import {tiktokMaterialReportPlan} from './tiktok-smart-plus-material-reports.js';
 import {tiktokCommentScope} from './tiktok-ad-comments.js';
 import {
   tiktokIntegratedReport,
@@ -589,7 +590,8 @@ const tiktokCompile: CompileHooks = Object.freeze({
     const commentScope = tiktokCommentScope(draft.route, input.comment_scope);
     return commentScope ? {tiktokCommentScope: commentScope} : undefined;
   },
-  afterJob: tiktokPreviewPlan,
+  // r25-m4b-smartinsight: the Upgraded Smart+ creative report reads are checked against their pages' limits, then planned as before.
+  afterJob: (plan: CompiledRequest) => tiktokMaterialReportPlan(tiktokPreviewPlan(plan)),
 });
 /** Wave 4c (transport and catalog): what TikTok's report task reads add to their action contract rows. */
 const reportTaskNote: ContractNote = Object.freeze({

@@ -983,6 +983,28 @@ do it, and cannot end an authorization either. Two reviewed families take the re
 - The receipt must name every requested creative. Verification reads the ad and compares each
   creative's status.
 
+## TikTok Upgraded Smart+ review status, appeals and creative reports
+
+- **Review status (read):** `amcp_workspace portfolio` for TikTok with `requirements: {entity: 'ad', campaign_id, adgroup_id,
+  smart_plus: true, review: true}` adds a `review` to each Upgraded Smart+ ad row, read with
+  `/smart_plus/ad/review_info/` for the page's ads: `review_status` (`ALL_AVAILABLE`, `PART_AVAILABLE`, `UNAVAILABLE`),
+  `appeal_status`, the rejection reasons, regions, placements and content types, the review of each creative, and the next
+  step (edit with `tiktok_smart_plus_ad_update`, or appeal). No link or violation frame is shown. `review` without
+  `smart_plus: true` and `entity: 'ad'` is refused as `INVALID_ARGUMENT`.
+- **Appeal (write):** `tiktok_smart_plus_ad_appeal` takes `smart_plus_ad_id`, an optional `appeal_reason` and an optional
+  `attachment_list` of up to 100 https links. It is a reviewed write (prepare, then execute) and spends nothing. The review reads
+  the ad's review info: an ad TikTok reports as `ALL_AVAILABLE` or whose appeal is `APPEALING` is refused with
+  `INVALID_TIKTOK_SMART_PLUS_APPEAL`; an ad not in the advertiser's answer is `STATE_TARGET_MISMATCH`. The review shows the reason
+  text and the number and hosts of the attachment links, never a link. TikTok answers with an empty `data`; verification reads the
+  review info and expects `appeal_status` to have left `NOT_APPEALED`. TikTok says to wait before reading the result. Unverified: what
+  an attachment link must point to.
+- **Creative reports (read):** `tiktok_smart_plus_material_report_overview_run` and `..._breakdown_run` are checked before any request
+  (`INVALID_TIKTOK_MATERIAL_REPORT`, every broken rule at once): the overview has no time breakdown (use the breakdown report for
+  `stat_time_*`); campaign, ad group and ad ID lists hold at most 200 and exclude one another; the main material, ad text, call to
+  action and interactive add-on ID lists share 400 IDs, and the refusal names how many requests the split needs;
+  `main_material_ids` needs `main_material_types` of exactly one type; a window is at most 365 days (7 with `stat_time_hour`);
+  `page_size` is 1-100.
+
 ## TikTok Upgraded Smart+ deletion
 
 - `tiktok_smart_plus_campaign_status_update`, `tiktok_smart_plus_adgroup_status_update` and
